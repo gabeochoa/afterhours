@@ -1,9 +1,3 @@
-// Gap #657: a pinch is a gesture, not a bare delta.
-//
-// The state machine is driven through the injector and the script verbs,
-// which write what a monitor writes; the windowed half is that the backend
-// installed a monitor at all, with no macro and no call from the app, and
-// that an event posted to a real window comes back with its point.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -14,10 +8,8 @@
 #include <afterhours/src/plugins/e2e_testing/command_handlers.h>
 #include <afterhours/src/plugins/input_system.h>
 
-#include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <thread>
 
 #include "macos_windowed_drive.h"
 
@@ -43,13 +35,7 @@ static void reset() {
 }
 
 #if defined(__APPLE__) && defined(__OBJC__)
-// What a window can prove, and what it cannot. There is no public
-// constructor for a magnify event -- otherEventWithType: throws
-// NSInternalInconsistencyException for one, which is how this was found --
-// so no test can put fingers on a trackpad. What is checked here is the
-// half that was missing in the app that filed the gap: the backend installed
-// a monitor when it created the window, with no macro and no call from the
-// app, in a build that never defined AFTER_HOURS_ENABLE_MACOS_GESTURES.
+// No public magnify-event constructor, so this only proves monitor install.
 static void check_windowed() {
   reset();
   testing::test_input::detail::test_mode = false;
@@ -68,7 +54,6 @@ static void check_windowed() {
     g::end_drawing();
     if (frames < 5)
       return;
-    // sapp_run never returns on macOS, so the verdict is reached here.
     std::printf("windowed: monitor installed by the backend=%d\n",
                 gestures::gesture_availability() ==
                         gestures::Availability::Available
@@ -88,7 +73,6 @@ static void check_windowed() {
 #endif
 
 int main() {
-  // A gesture across frames, with the hand drifting.
   {
     reset();
     check(input::pinch().phase == Phase::None, "nothing before a gesture");
@@ -128,7 +112,6 @@ int main() {
     next_frame();
     check(input::pinch().phase == Phase::None, "then gone");
 
-    // The next gesture is a different one, anchored elsewhere.
     next_frame();
     testing::input_injector::set_pinch_gesture(0.1f, 400, 300, Phase::Began);
     const auto third = input::pinch();
@@ -137,7 +120,6 @@ int main() {
           "a new gesture does not inherit the last one's scale");
   }
 
-  // The old spelling still works, and does not take the gesture away.
   {
     reset();
     testing::input_injector::set_mouse_position(60, 60);
@@ -149,7 +131,6 @@ int main() {
     check(input::is_pinching(), "and live");
   }
 
-  // The same monitor's other gestures.
   {
     reset();
     testing::input_injector::set_rotate_gesture(0.f, 200, 100, Phase::Began);
@@ -168,7 +149,6 @@ int main() {
     check(input::rotate().active(), "a live one stays live");
   }
 
-  // Script verbs.
   {
     reset();
     testing::HandlePinchCommand handler;

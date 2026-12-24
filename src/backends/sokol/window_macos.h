@@ -13,7 +13,6 @@
 
 #include "../../gestures_macos.h"
 
-
 namespace afterhours::graphics::window_macos_detail {
 
 inline std::optional<std::pair<int, int>> &pending_size() {
@@ -169,17 +168,6 @@ extern "C" void metal_install_live_resize_draw(void) {
       resize, reinterpret_cast<IMP>(window_did_resize_and_draw));
 }
 
-// ── Trackpad gestures, installed by the backend ──
-//
-// Here rather than behind a macro because this translation unit is already
-// Objective-C++ and already linked against AppKit: a Metal app should not
-// have to discover an opt-in, add -fblocks, and call something at startup to
-// be told a person pinched. A local monitor, handing every event back, so
-// sokol's view and anything else in the responder chain still see them.
-//
-// The anchor is the event's own location converted into the content view's
-// top-left logical space -- not the pointer's position when a frame reads
-// it, which is the whole gap.
 extern "C" void metal_install_gesture_monitor(void) {
   static id monitor = nil;
   if (monitor)

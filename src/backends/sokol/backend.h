@@ -491,7 +491,6 @@ inline void sokol_init_cb() {
   g_pass_action.colors[0].clear_value = {0.0f, 0.0f, 0.0f, 1.0f};
 
 #if defined(SOKOL_METAL)
-  // The window exists now, which is when a trackpad can pinch it.
   ::metal_install_gesture_monitor();
 #endif
 

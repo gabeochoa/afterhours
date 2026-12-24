@@ -91,12 +91,8 @@ inline bool wheel_fresh = false;
 // Same bargain as MouseState::press_read: survive until read, then stop.
 inline bool wheel_read = false;
 
-// Trackpad gestures write gestures:: state directly, so a script and a
-// trackpad are one implementation. What is kept here is only whether a
-// bare delta was injected this frame, because that spelling has to end the
-// gesture it started when nobody states a phase.
 inline bool pinch_fresh = false;
-inline bool pinch_auto_end = false;
+inline bool pinch_auto_end = false; // bare pinch ends after a quiet frame
 
 struct PendingClick {
   bool pending = false;
@@ -444,8 +440,6 @@ inline Position consume_wheel() {
   return Position{detail::wheel.x, detail::wheel.y};
 }
 
-/// One gesture event, as a monitor would deliver it: a phase, a point in
-/// content space, and this event's magnification.
 inline void set_pinch_gesture(float delta, float x, float y,
                               gestures::Phase phase) {
   detail::mouse.active = true;
@@ -454,9 +448,6 @@ inline void set_pinch_gesture(float delta, float x, float y,
   gestures::detail::note_pinch(phase, delta, x, y, 0, true);
 }
 
-/// A bare delta at the pointer, the old spelling. It begins a gesture if
-/// none is live and ends it when a frame passes with no more of it, so a
-/// script that only ever said `pinch 0.2` does not leave one open forever.
 inline void set_pinch(float delta) {
   set_pinch_gesture(delta, detail::mouse.pos.x, detail::mouse.pos.y,
                     gestures::Phase::Changed);
@@ -474,7 +465,6 @@ inline void set_swipe(float dx, float dy, float x, float y) {
   gestures::detail::note_swipe({dx, dy, x, y, 0, true});
 }
 
-/// This frame's delta, once, matching the hardware accessor.
 inline float consume_pinch() { return gestures::consume_pinch_delta(); }
 inline bool is_pinching() { return gestures::is_pinching(); }
 

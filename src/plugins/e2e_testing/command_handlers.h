@@ -569,14 +569,7 @@ struct HandleAnimationModeCommand : System<PendingE2ECommand> {
     }
 };
 
-// 'pinch <delta> [x y [began|changed|ended|cancelled]]', and the same
-// monitor's other verbs: 'rotate <degrees> [x y [phase]]',
-// 'smart_magnify x y', 'swipe <dx> <dy> x y'.
-//
-// A bare delta was all a script could say, so a gesture that anchors on a
-// pane, crosses a threshold and is cancelled could not be regression-tested
-// at all -- and cancellation is exactly where reconstructing one from a bool
-// goes wrong. +0.01 = grow 1%, NSEvent.magnification units.
+// pinch/rotate <delta> [x y [phase]]; smart_magnify x y; swipe dx dy x y
 struct HandlePinchCommand : System<PendingE2ECommand> {
     static std::optional<gestures::Phase> phase_named(const std::string &name) {
         if (name == "began") return gestures::Phase::Began;

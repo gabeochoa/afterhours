@@ -987,15 +987,7 @@ struct input : developer::Plugin {
     }
 #endif
 
-    // ── Trackpad gestures ──────────────────────────────────────────────────
-    // Outside the backend arms on purpose: the gesture is read from a local
-    // NSEvent monitor that is app-wide, installed by whichever backend made
-    // the window, and every other platform reads the nothing gestures::
-    // already returns. No @notimplemented arm -- a machine with no trackpad
-    // is not an error, it just never pinches. Injected gestures write the
-    // same state, so test mode is not a second implementation to keep in
-    // step.
-
+    // App-wide monitor, so outside the backend arms; injection uses same state.
     static MousePosition gesture_point_to_content(float x, float y,
                                                   bool content_space) {
         if (content_space)
@@ -1019,58 +1011,30 @@ struct input : developer::Plugin {
         return {mapped.x, mapped.y};
     }
 
-    /// The gesture rather than its residue: phase, the anchor it began at in
-    /// content space, cumulative magnification since it began, and this
-    /// frame's delta -- the same answer for every reader in the frame.
-    static gestures::Pinch pinch() {
-        auto g = gestures::pinch();
-        const auto anchor =
-            gesture_point_to_content(g.anchor_x, g.anchor_y, g.content_space);
-        const auto now = gesture_point_to_content(g.x, g.y, g.content_space);
-        g.anchor_x = anchor.x;
-        g.anchor_y = anchor.y;
-        g.x = now.x;
-        g.y = now.y;
+    template <typename G> static G gesture_to_content(G g) {
+        const auto at = gesture_point_to_content(g.x, g.y, g.content_space);
+        if constexpr (requires { g.anchor_x; }) {
+            const auto anchor = gesture_point_to_content(
+                g.anchor_x, g.anchor_y, g.content_space);
+            g.anchor_x = anchor.x;
+            g.anchor_y = anchor.y;
+        }
+        g.x = at.x;
+        g.y = at.y;
         g.content_space = true;
         return g;
     }
-    static gestures::Rotate rotate() {
-        auto g = gestures::rotate();
-        const auto anchor =
-            gesture_point_to_content(g.anchor_x, g.anchor_y, g.content_space);
-        const auto now = gesture_point_to_content(g.x, g.y, g.content_space);
-        g.anchor_x = anchor.x;
-        g.anchor_y = anchor.y;
-        g.x = now.x;
-        g.y = now.y;
-        g.content_space = true;
-        return g;
-    }
+    static gestures::Pinch pinch() { return gesture_to_content(gestures::pinch()); }
+    static gestures::Rotate rotate() { return gesture_to_content(gestures::rotate()); }
     static std::optional<gestures::SmartMagnify> smart_magnify() {
         auto g = gestures::smart_magnify();
-        if (g) {
-            const auto at = gesture_point_to_content(g->x, g->y, g->content_space);
-            g->x = at.x;
-            g->y = at.y;
-            g->content_space = true;
-        }
-        return g;
+        return g ? std::optional(gesture_to_content(*g)) : g;
     }
     static std::optional<gestures::Swipe> swipe() {
         auto g = gestures::swipe();
-        if (g) {
-            const auto at = gesture_point_to_content(g->x, g->y, g->content_space);
-            g->x = at.x;
-            g->y = at.y;
-            g->content_space = true;
-        }
-        return g;
+        return g ? std::optional(gesture_to_content(*g)) : g;
     }
 
-    /// Magnification since the previous frame; 0 when no pinch is active.
-    /// +0.01 means "grow by 1%", matching NSEvent.magnification. The old
-    /// spelling, for callers composing `zoom *= 1 + delta`; pinch() above is
-    /// what a caller that needs to know where, or whether it ended, wants.
     static float get_pinch_delta() { return gestures::consume_pinch_delta(); }
 
     static bool is_pinching() { return gestures::is_pinching(); }

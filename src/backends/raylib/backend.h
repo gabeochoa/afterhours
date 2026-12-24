@@ -424,8 +424,6 @@ struct RaylibPlatformAPI {
   static void init_window(int w, int h, const char *title) {
     cursor_mode_state() = CursorMode::Free;
     raylib::InitWindow(w, h, title);
-    // A no-op without AFTER_HOURS_ENABLE_MACOS_GESTURES; with it, nobody
-    // has to remember the call.
     gestures::install_pinch_monitor();
   }
 

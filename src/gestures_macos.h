@@ -1,42 +1,8 @@
 #pragma once
 
-// Trackpad gestures on macOS: pinch, rotate, smart magnify and swipe.
-//
-// Nothing below the app can see these otherwise: raylib's gesture module
-// drives off one synthetic touch point so PINCH_IN/OUT never fire on desktop,
-// GLFW's content view does not implement -magnifyWithEvent: so the event dies
-// in the responder chain, and a native pinch is not a scroll event (the
-// ctrl+wheel convention is browsers synthesising one for web content).
-//
-// What an app gets is the gesture, not its residue. This used to be two
-// atomics -- an accumulated delta and a bool -- which threw away
-// locationInWindow, collapsed began/changed/ended/cancelled into that bool,
-// did not say which window the gesture belonged to, and drained on read, so
-// exactly one reader per frame got it and a second read zero with no way to
-// tell that from stillness. A delta alone cannot name the pane under the
-// fingers honestly: the current pointer is close until the delta spans a slow
-// frame or the hand drifts across a pane boundary mid-gesture, and then the
-// zoom anchors somewhere the fingers never were. A threshold with hysteresis
-// needs the gesture's own start and cumulative scale, which a bool and a
-// drained delta force every app to reconstruct and get subtly wrong at
-// cancellation.
-//
-// So: phase, the anchor the gesture began at, where it is now, cumulative
-// since it began, and this frame's delta, the same for every reader in the
-// frame. Smart magnify, rotate and swipe are the same monitor with more masks.
-//
-// Who installs it. The sokol backend does, when it creates the window, from
-// its Objective-C++ translation unit (backends/sokol/window_macos.h), so a
-// Metal app needs no macro and no build change -- partly because nothing
-// announced the opt-in existed, an app filed the tokens and shipped no pinch.
-// Raylib still needs AFTER_HOURS_ENABLE_MACOS_GESTURES with
-// `-fblocks -framework AppKit`, because that backend has no Objective-C++
-// unit to put a monitor in and forcing one on twenty projects so one can
-// pinch is the wrong trade; its init_window installs it then, so nobody has
-// to remember a call either way.
-//
-// Points are the content view's, top-left, logical. input:: converts them
-// through the letterbox; a monitor cannot see it.
+// macOS trackpad gestures; points are top-left logical, converted to content
+// space by input::. Raylib needs AFTER_HOURS_ENABLE_MACOS_GESTURES and
+// -fblocks -framework AppKit; the sokol backend installs its own monitor.
 
 #include <cstdint>
 #include <mutex>
@@ -44,8 +10,7 @@
 
 #include "mouse_edges.h"
 
-// Deliberately not logging.h: the sokol implementation unit includes this
-// after AppKit, whose syslog macros rewrite LOG_INFO out from under it.
+// Not logging.h: AppKit's syslog macros rewrite LOG_INFO in the sokol TU.
 #include <cstdio>
 
 namespace afterhours {
@@ -53,44 +18,24 @@ namespace gestures {
 
 enum class Phase { None, Began, Changed, Ended, Cancelled };
 
-struct Pinch {
+struct TrackedGesture {
   Phase phase = Phase::None;
-  float anchor_x = 0.f; // where the fingers were when it began
-  float anchor_y = 0.f;
-  float x = 0.f; // and where they are now
-  float y = 0.f;
-  // Magnification since it began, in NSEvent units: 0.30 is a third bigger
-  // than the gesture started, which is the number a threshold is written
-  // against. scale() is the same thing as a factor.
-  float cumulative = 0.f;
-  float delta = 0.f; // this frame's, the same for every reader
+  float anchor_x = 0.f, anchor_y = 0.f; // where it began
+  float x = 0.f, y = 0.f;
+  float cumulative = 0.f; // since it began (magnification, or degrees)
+  float delta = 0.f;      // this frame's, the same for every reader
   std::uint64_t id = 0;
-  long window = 0; // NSWindow windowNumber, 0 when there was no window
+  long window = 0; // NSWindow windowNumber, 0 if none
   bool content_space = false;
+  bool active() const {
+    return phase == Phase::Began || phase == Phase::Changed;
+  }
+};
+struct Pinch : TrackedGesture {
   float scale() const { return 1.f + cumulative; }
-  bool active() const {
-    return phase == Phase::Began || phase == Phase::Changed;
-  }
 };
+struct Rotate : TrackedGesture {};
 
-struct Rotate {
-  Phase phase = Phase::None;
-  float anchor_x = 0.f;
-  float anchor_y = 0.f;
-  float x = 0.f;
-  float y = 0.f;
-  float cumulative = 0.f; // degrees since it began
-  float delta = 0.f;
-  std::uint64_t id = 0;
-  long window = 0;
-  bool content_space = false;
-  bool active() const {
-    return phase == Phase::Began || phase == Phase::Changed;
-  }
-};
-
-// A two-finger double tap: no scale of its own, because what it means is
-// "the thing under this point, fitted".
 struct SmartMagnify {
   float x = 0.f;
   float y = 0.f;
@@ -169,9 +114,7 @@ template <typename Gesture> inline Gesture snapshot_of(Track<Gesture> &track) {
     track.pending_delta = 0.f;
     track.snapshot_frame = now;
     track.has_snapshot = true;
-    // An ended gesture is shown for the frame that read it and then is
-    // gone, so the next frame does not have to tell an old end from a new
-    // one. Its id is what says which gesture it was.
+    // Shown for the frame that read it, then gone.
     if (track.current.phase == Phase::Ended ||
         track.current.phase == Phase::Cancelled)
       track.current = {};
@@ -222,7 +165,6 @@ inline void discrete_snapshot(State &s) {
 
 } // namespace detail
 
-/// This frame's pinch, the same for every reader.
 inline Pinch pinch() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
@@ -246,9 +188,6 @@ inline std::optional<Swipe> swipe() {
   return s.swipe_snapshot;
 }
 
-/// The old spelling: this frame's delta, once. Kept because consumers
-/// compose `zoom *= 1 + delta` with it, and made frame-stable underneath so
-/// calling it does not take the gesture away from pinch() readers.
 inline float consume_pinch_delta() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
@@ -265,8 +204,6 @@ inline bool is_pinching() { return pinch().active(); }
 inline void reset() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
-  const bool installed = s.monitor_installed;
-  const bool attempted = s.monitor_attempted;
   s.pinch = {};
   s.rotate = {};
   s.pending_smart.reset();
@@ -275,8 +212,6 @@ inline void reset() {
   s.swipe_snapshot.reset();
   s.has_discrete = false;
   s.legacy_delta_taken = false;
-  s.monitor_installed = installed;
-  s.monitor_attempted = attempted;
 }
 
 enum class Availability { Available, Unavailable, Unknown };
@@ -294,8 +229,6 @@ namespace afterhours {
 namespace gestures {
 
 namespace detail {
-// NSEventType values, spelled out rather than included, to keep AppKit
-// headers out of a C++ TU.
 inline constexpr unsigned long kTypeRotate = 18;
 inline constexpr unsigned long kTypeMagnify = 30;
 inline constexpr unsigned long kTypeSwipe = 31;
@@ -327,12 +260,7 @@ inline Phase phase_of(unsigned long phase) {
 }
 } // namespace detail
 
-/// Call once after the window exists. Idempotent, and raylib's init_window
-/// already does it.
-///
-/// A *local* monitor sees events headed for this app and hands them back
-/// untouched, so nothing downstream loses the event -- unlike swallowing it or
-/// subclassing the view.
+// Local monitor; hands every event back untouched.
 inline void install_pinch_monitor() {
   {
     auto &s = detail::state();
@@ -386,8 +314,6 @@ inline void install_pinch_monitor() {
           if (content) {
             const detail::NSRectLike frame =
                 reinterpret_cast<GetRect>(objc_msgSend)(content, sel("frame"));
-            // Bottom-left window coordinates to the content's top-left,
-            // which is the space every other point here is in.
             x = static_cast<float>(at.x - frame.origin.x);
             y = static_cast<float>(frame.size.height -
                                    (at.y - frame.origin.y));
@@ -432,9 +358,6 @@ inline Availability gesture_availability() {
 
 #else
 
-/// No monitor to install from here. On sokol the backend installs its own
-/// when it creates the window, so availability below can still become
-/// Available in a build that never defined the macro.
 inline void install_pinch_monitor() {}
 
 inline Availability gesture_availability() {
