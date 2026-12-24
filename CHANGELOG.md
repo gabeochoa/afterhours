@@ -6,8 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **mk() ID conflicts name the call and the fix.** Two widgets landing on one identity in a frame used to lose a row in silence; the library now warns once per call site with the source location, the debug names that collided, the parent chain and siblings, and the spelling that would have separated them (`mk_instance`, `ImmScope`, an index, or a keyed position). `imm::last_mk_conflict()` gives tests and debug panels the same struct, and the survivor is entered once, so layout no longer flings it off the panel.
-
+- **mk() ID conflicts name the call and the fix:** a warning once per call site plus `imm::last_mk_conflict()`, and the survivor is entered once.
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 
 - **Batched rotation now covers borders, custom draws, decorations, and slider dragging.** The immediate renderer already rotated whole widgets, while the batched path shifted custom-draw rects and left borders, shadows, bevels, nine-slices, checkbox marks, and selection rectangles unturned; over-paint missed rotation in both renderers. A slider also unrotates the pointer into its track's frame, so a rotated settings panel no longer needs its own pointer maths. Covered by the new pixel and drag cases in `subtree_rotation_test`.

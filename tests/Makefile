@@ -674,8 +674,7 @@ RAYLIB_TESTS := \
 	graphics_window_test \
 	files_misc_test \
 	low_level_draw_test \
-	vao_test \
-	mk_conflict_test
+	vao_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test

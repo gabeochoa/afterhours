@@ -763,10 +763,8 @@ inline std::string debug_name_of(const Entity &entity) {
              : std::string();
 }
 
-// The same entity under the same parent twice in one build. This is the one
-// place the fact is unambiguous -- children were cleared at the top of the
-// frame -- and the mk() record still knows which call produced the identity,
-// so the diagnostic can name the loop instead of shrugging at a missing row.
+// Children were cleared at the top of the frame, so a second arrival under
+// the same parent is a conflict, never a rebuild.
 inline void report_mk_conflict(Entity &entity, Entity &parent,
                                const std::string &existing_name,
                                const std::string &incoming_name) {
@@ -815,8 +813,6 @@ inline void report_mk_conflict(Entity &entity, Entity &parent,
 
   mk_conflict_storage() = diag;
   mk_conflict_total()++;
-  // Once per call site: a conflicting loop conflicts every frame, and 60
-  // copies a second is how a useful warning becomes wallpaper.
   warn_once(fmt::format("{}:{}", diag.hash, diag.entity_id), "{}",
             diag.message());
 }
@@ -827,8 +823,7 @@ Entity &parent, const ComponentConfig &config,
                                    ComponentType component_type =
                                        ComponentType::Div) {
   bool created = false;
-  // Read before the debug name below is overwritten, and only on the rare
-  // path: copying a name for every widget every frame isn't free.
+  // Read before the debug name is overwritten below.
   const auto &existing_children = parent.get<UIComponent>().children;
   const bool conflict =
       std::find(existing_children.begin(), existing_children.end(),
@@ -862,9 +857,7 @@ Entity &parent, const ComponentConfig &config,
         !config.debug_name.empty()
             ? config.debug_name
             : (!config.label.empty() ? config.label : debug_name));
-    // Don't enter it twice: layout would add the parent offset once per
-    // entry and fling the survivor across the screen, which hides the very
-    // widget the diagnostic is about. The last config still wins.
+    // Entered once, or layout adds the parent offset per entry.
   } else {
     parent_cmp.add_child(entity.id);
   }

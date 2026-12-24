@@ -36,25 +36,19 @@ struct UIElementRecord {
   // Identity, not just the ID. IDs are reused, so a stale record that only
   // remembers one can retire whatever fresh entity inherited it.
   std::weak_ptr<Entity> entity;
-  // What mk() was asked, kept so a conflict can name the call that caused it
-  // long after the hash has thrown the answer away.
+  // What mk() was asked, so a conflict can name the call.
   std::optional<std::source_location> call_site;
   EntityID other_id = -1;
   std::vector<EntityID> instance_keys;
   bool keyed = false;
 };
 
-// One widget in a conflict's neighbourhood.
 struct MkConflictNode {
   EntityID id = -1;
   std::string debug_name;
 };
 
-// A mk() identity claimed twice in one build. Children are cleared and
-// rebuilt each frame, so the same entity arriving under the same parent a
-// second time is never a rebuild -- it's a loop, or a subtree function
-// called twice, landing on one entity while the caller expects two. The
-// second config wins and the first widget quietly isn't there.
+// A mk() identity claimed twice in one build; the last config wins.
 struct MkConflictDiagnostic {
   EntityID entity_id = -1;
   EntityID parent_id = -1;
@@ -110,9 +104,7 @@ inline size_t &mk_conflict_total() {
   return total;
 }
 
-/// The most recent conflict, for tests and debug overlays. The warning is
-/// printed once per call site; this keeps updating, because a panel wants
-/// the conflict that's happening now rather than the first one ever.
+/// The most recent conflict; the warning itself prints once per call site.
 inline std::optional<MkConflictDiagnostic> last_mk_conflict() {
   return mk_conflict_storage();
 }
@@ -124,7 +116,6 @@ inline void clear_last_mk_conflict() {
   mk_conflict_total() = 0;
 }
 
-// Which spelling separates these two widgets, given the one that didn't.
 inline std::string mk_conflict_fix(EntityID other_id,
                                    const std::vector<EntityID> &instance_keys,
                                    bool has_key) {
