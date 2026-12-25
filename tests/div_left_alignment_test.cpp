@@ -12,7 +12,6 @@ using namespace afterhours::ui::imm;
 using ui_test::ImmTestHarness;
 
 namespace {
-// Same first glyph, very different lengths: the bright edge is comparable.
 const char *kLabels[] = {
     "M",
     "Master",
@@ -73,7 +72,7 @@ void check_rendered_edges(ImmTestHarness &h, FontManager &fonts,
   const auto [lo, hi] = std::minmax_element(edges.begin(), edges.end());
   CHECK(*hi - *lo <= 3); // autofit can move a glyph bearing
 }
-} // namespace
+}
 
 TEST(left_aligned_divs_share_one_edge) {
   ImmTestHarness h;
