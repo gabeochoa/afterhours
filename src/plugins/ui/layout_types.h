@@ -37,8 +37,8 @@ enum struct Dim {
   Children,
   ScreenPercent,
   Expand, // Fill remaining space proportionally by weight (like CSS flex-grow)
-  Design, // 1280x720 design units, one uniform min-scale on both axes
-  NativePixels, // Screen pixels in every scaling mode
+  Design, // 1280x720, uniform min-scale
+  NativePixels,
 };
 
 inline std::ostream &operator<<(std::ostream &os, const Dim &dim) {
@@ -263,10 +263,10 @@ inline float design_to_pixels(float value, float screen_height,
   }
   return value * design_scale(screen_width, screen_height);
 }
-} // namespace detail
+}
 
 // Resolve a Size to pixels given a screen dimension (height for h720, width
-// for w1280). Does NOT apply ui_scale; design needs both screen axes.
+// for w1280). No ui_scale; design needs both axes.
 inline float resolve_to_pixels(const Size &size, float screen_dimension,
                                float screen_height = -1.f,
                                float screen_width = -1.f) {
@@ -314,7 +314,7 @@ inline float resolve_to_pixels(const Size &size, float screen_dimension,
                : detail::design_to_pixels(size.value, screen_height,
                                           screen_width);
   case Dim::NativePixels:
-    return size.value; // handled above; here so the switch stays exhaustive
+    return size.value;
   case Dim::ScreenPercent:
     return size.value * (size.screen_reference == ScreenReference::Height && screen_height >= 0.f
                              ? screen_height : screen_dimension);
@@ -341,7 +341,7 @@ inline float resolve_to_logical_pixels(const Size &size,
 
 // The one site every font-size resolution should go through.
 namespace detail {
-// Percent of width; height dimension preserves h720() on both axes.
+// Percent=width; height preserves h720().
 inline float resolve_screen_size(const Size &size, int screen_w, int screen_h,
                                  ScalingMode mode, float ui_scale = 1.f) {
   if (size.dim == Dim::Percent)
@@ -352,7 +352,7 @@ inline float resolve_screen_size(const Size &size, int screen_w, int screen_h,
                            static_cast<float>(screen_h),
                            static_cast<float>(screen_w));
 }
-} // namespace detail
+}
 
 inline float resolve_font_size(const Size &size, float screen_dimension,
                                ScalingMode mode, float ui_scale, float text_scale,
@@ -425,9 +425,9 @@ inline ComponentSize design_xy(float width, float height) {
 }
 
 enum class StageScaling {
-  Letterboxed, // Centred 1280x720 stage, uniform min-scale, bars either side
-  Adaptive,    // Whole window, logical pixels, layout reflows on resize
-  NativePixels, // Whole window, screen pixels, nothing scales at all
+  Letterboxed,
+  Adaptive,
+  NativePixels,
 };
 
 struct DesignStageGeometry {

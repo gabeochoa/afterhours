@@ -211,7 +211,7 @@ bool press_fires(ImmTestHarness &h, EntityID id, float x, float y) {
       .down;
 }
 
-} // namespace
+}
 
 TEST(one_scale_for_both_axes_and_the_old_helpers_keep_theirs) {
   check_near(design_scale(1280, 720), 1.f, "exact stage scale");
@@ -436,7 +436,7 @@ TEST(both_renderers_hand_on_draw_the_box_that_was_laid_out) {
 
 TEST(text_borders_and_measurement_follow_the_stage) {
   ImmTestHarness h;
-  put_on_screen(h, 640, 720); // scale 0.5, bars top and bottom
+  put_on_screen(h, 640, 720);
   auto stage = design_stage(h.context(), mk(h.root(), 0));
   check_near(stage.scale(), 0.5f, "half-size stage");
   auto text = label(h.context(), mk(stage.ent(), 0), "Hello",
