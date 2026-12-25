@@ -732,8 +732,8 @@ ink_bounds(const Image &image,
 }
 
 struct SpriteInk {
-  RectangleType source{}; // the atlas cell, image coordinates
-  RectangleType ink{};    // tight alpha bounds inside it, image coordinates
+  RectangleType source{}; // image coordinates
+  RectangleType ink{}; // tight alpha bounds, image coordinates
 
   RectangleType rendered_ink(RectangleType dest) const {
     if (source.width == 0.f || source.height == 0.f)

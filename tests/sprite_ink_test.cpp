@@ -20,7 +20,7 @@ Image atlas() {
   draw_rectangle(*img, RectangleType{10, 6, 12, 20}, Color{240, 90, 70, 255});
   return *img;
 }
-} // namespace
+}
 
 TEST(ink_bounds_are_tight_clipped_and_thresholded) {
   Image img = atlas();
