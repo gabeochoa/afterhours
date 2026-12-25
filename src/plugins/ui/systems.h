@@ -296,6 +296,12 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
       context.has_interacted = true;
     }
 
+    if constexpr (magic_enum::enum_contains<InputAction>("ValueUp") ||
+                  magic_enum::enum_contains<InputAction>("ValueDown")) {
+      if (auto *mapping =
+              EntityHelper::get_singleton_cmp<input::ProvidesInputMapping>())
+        context.refresh_value_actions(mapping->mapping);
+    }
     {
       input::PossibleInputCollector inpc = input::get_input_collector();
       if (inpc.has_value()) {
@@ -1550,6 +1556,31 @@ private:
 
       process_derived_children(child, child_component);
     }
+  }
+};
+
+template <typename InputAction>
+struct HandleValueInput : SystemWithUIContext<ui::HasValueListener> {
+  UIContext<InputAction> *context = nullptr;
+
+  bool should_iterate() const override {
+    return UIContext<InputAction>::has_value_action_pair();
+  }
+
+  virtual void once(float) override {
+    context = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+  }
+
+  virtual void for_each_with(Entity &entity, UIComponent &component,
+                             HasValueListener &listener, float) override {
+    if (!context || !component.was_rendered_to_screen ||
+        !context->has_focus(entity.id) || is_disabled(entity) ||
+        !context->is_input_allowed(entity.id))
+      return;
+    if (context->value_up_pressed())
+      listener.cb(entity, 1);
+    else if (context->value_down_pressed())
+      listener.cb(entity, -1);
   }
 };
 
