@@ -448,7 +448,8 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
 
       // Distinct translucent tint, NOT theme.accent (which can equal the text
       // color, e.g. amber-on-amber, making selected text unreadable).
-      Color sel_color{70, 130, 220, 110};
+      const Color sel_color =
+          config.text_selection_color.value_or(ctx.theme.selection);
       (void)div(
           ctx, mk(field_entity, 1),
           ComponentConfig()
@@ -462,13 +463,16 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
               .with_render_layer(config.render_layer + 5));
     }
 
-    constexpr float CURSOR_WIDTH = 2.0f;
+    const float CURSOR_WIDTH =
+        config.text_caret_width.value_or(ctx.theme.caret_width);
 
     (void)div(
         ctx, mk(field_entity, 0),
         ComponentConfig()
             .with_size(ComponentSize(pixels(CURSOR_WIDTH), pixels(cursor_height)))
-            .with_custom_background(ctx.theme.font)
+            .with_custom_background(config.text_caret_color.value_or(
+                ctx.theme.caret.value_or(
+                    config.custom_text_color.value_or(ctx.theme.font))))
               .with_corner_radius(0)
             .with_absolute_position(cursor_x, cursor_y)
             .with_opacity(show_cursor ? 1.0f : 0.0f)
