@@ -620,6 +620,41 @@ struct HasCircularProgressState : BaseComponent {
   }
 };
 
+// Boxes only; text and interactive parts keep entities.
+// Build-time value: drags move parts next frame.
+struct WidgetPartStyle {
+  Color color{0, 0, 0, 0};
+  std::bitset<4> corners;
+  float roundness = 0.5f;
+  std::optional<float> radius_px;
+  int segments = 8;
+  // inherit_from() bordered every part; keeping it matches the pixels.
+  std::optional<Border> border;
+};
+
+struct HasWidgetParts : BaseComponent {
+  enum class Kind { ProgressBar, Slider, ToggleKnob, RadioMark };
+  Kind kind = Kind::ProgressBar;
+  float value = 0.f; // fraction, slider value, or switch animation
+  bool styled = false;
+  bool selected = false;
+  bool has_fill = false;
+  Size knob_size = pixels(16.f);
+  Size track_thickness = pixels(8.f);
+  WidgetPartStyle track;
+  WidgetPartStyle fill;
+  WidgetPartStyle handle;
+
+  void reset(Kind k) {
+    kind = k;
+    value = 0.f;
+    styled = selected = has_fill = false;
+    knob_size = pixels(16.f);
+    track_thickness = pixels(8.f);
+    track = fill = handle = WidgetPartStyle{};
+  }
+};
+
 // Overflow behavior for a UI box on a given axis.
 //   Visible — children can overflow; no clipping (default).
 //   Hidden  — children are clipped to the box bounds.

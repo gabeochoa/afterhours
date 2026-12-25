@@ -83,7 +83,7 @@ TEST(toggle_switch_label_track_gap_and_knob_insets) {
   Rectangle row = rect_of(toggle);
   UIComponent *label = h.find("toggle_label");
   UIComponent *track = h.find("toggle_track");
-  UIComponent *knob = h.find("toggle_knob");
+  auto knob = h.part_rect("toggle_track", "toggle_knob");
   CHECK(label && track && knob);
   if (!label || !track || !knob)
     return;
@@ -98,8 +98,8 @@ TEST(toggle_switch_label_track_gap_and_knob_insets) {
   // Label + gap + track account for the whole row width.
   CHECK_APPROX(label->rect().width + 8.f + track->rect().width, row.width);
   // Knob inset by pad=4 from the track's leading edge (value off).
-  CHECK_APPROX(knob->rect().x - track->rect().x, 4.f);
-  CHECK_APPROX(knob->rect().width, 20.f);
+  CHECK_APPROX((*knob).x - track->rect().x, 4.f);
+  CHECK_APPROX((*knob).width, 20.f);
   // Track vertically centered in the 40px row.
   CHECK_APPROX(track->rect().y - row.y, 6.f);
 }

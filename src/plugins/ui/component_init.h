@@ -515,6 +515,44 @@ inline void apply_nine_slice(Entity &entity, const ComponentConfig &config) {
     hn->nine_slice = config.nine_slice_config.value();
 }
 
+inline std::optional<Color>
+resolved_background_color(HasUIContext auto &ctx, const ComponentConfig &config,
+                          bool overlay = false) {
+  if (Theme::is_valid(config.color_usage))
+    return ctx.theme.from_usage(config.color_usage, config.disabled);
+  if (config.color_usage == Theme::Usage::Custom) {
+    if (!config.custom_color.has_value())
+      return colors::UI_PINK;
+    // Disabled custom colours dim like theme colours.
+    return config.disabled
+               ? ctx.theme.disabled_variant(config.custom_color.value())
+               : config.custom_color.value();
+  }
+  if (config.color_usage == Theme::Usage::None ||
+      (!overlay && config.color_usage == Theme::Usage::Default))
+    // Transparent, so reused divs don't keep stale backgrounds.
+    return colors::transparent();
+  return std::nullopt;
+}
+
+// overwrite_defaults lands theme corners exactly where the child got them.
+inline WidgetPartStyle widget_part_style(HasUIContext auto &ctx,
+                                         ComponentConfig config) {
+  overwrite_defaults(ctx, config, ComponentType::Div, false);
+  WidgetPartStyle style;
+  style.color = resolved_background_color(ctx, config)
+                    .value_or(colors::transparent());
+  if (config.rounded_corners.has_value() && config.rounded_corners->any()) {
+    style.corners = config.rounded_corners.value();
+    style.roundness = config.roundness.value_or(0.5f);
+    style.radius_px = config.corner_radius;
+    style.segments = config.segments.value_or(8);
+  }
+  if (config.has_border())
+    style.border = config.border_config.value();
+  return style;
+}
+
 // Most of this already behaves as an overlay: every field guards on has_value()
 // or a sentinel, so an unset one is skipped. A few branches instead force a
 // reset, which is what stops a reused entity keeping last frame's state. Pass
@@ -586,29 +624,9 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                                           config.font_weight);
   }
 
-  if (Theme::is_valid(config.color_usage)) {
-    entity.addComponentIfMissing<HasColor>(
-        ctx.theme.from_usage(config.color_usage, config.disabled));
-    entity.get<HasColor>().set(
-        ctx.theme.from_usage(config.color_usage, config.disabled));
-  } else if (config.color_usage == Theme::Usage::Custom) {
-    if (config.custom_color.has_value()) {
-      // Dim like the theme branch above; without it disabled looked enabled.
-      const Color custom =
-          config.disabled ? ctx.theme.disabled_variant(config.custom_color.value())
-                          : config.custom_color.value();
-      entity.addComponentIfMissing<HasColor>(custom);
-      entity.get<HasColor>().set(custom);
-    } else {
-      entity.addComponentIfMissing<HasColor>(colors::UI_PINK);
-      entity.get<HasColor>().set(colors::UI_PINK);
-    }
-  } else if (config.color_usage == Theme::Usage::None ||
-             (!overlay && config.color_usage == Theme::Usage::Default)) {
-    // Auto-add transparent background for elements that don't specify
-    // a color, so child divs don't retain stale backgrounds.
-    entity.addComponentIfMissing<HasColor>(colors::transparent());
-    entity.get<HasColor>().set(colors::transparent());
+  if (const auto background = resolved_background_color(ctx, config, overlay)) {
+    entity.addComponentIfMissing<HasColor>(*background);
+    entity.get<HasColor>().set(*background);
   }
   // Hover and the background inset, reset on a full apply for the same
   // reason the fill is: a config that stopped naming them has withdrawn

@@ -421,6 +421,7 @@ lighting_zones_test \
 	draw_sort_test \
 	gradient_line_test \
 	gradient_line_pixel_test \
+	compound_widget_entities_test \
 	config_size_test \
 	config_strings_test \
 	overdraw_audit_test \
@@ -567,6 +568,7 @@ RAYLIB_TESTS := \
 	ui_glow_test \
 	border_only_test \
 	gradient_line_pixel_test \
+	compound_widget_entities_test \
 	text_visibility_test \
 	image_tint_test \
 	scroll_input_gate_test \

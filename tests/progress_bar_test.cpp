@@ -38,13 +38,13 @@ TEST(progress_bar_percent_sizing_fills_track) {
                ProgressBarLabelStyle::Percentage);
   h.layout_only();
 
-  UIComponent *track = h.find("progress_track");
-  UIComponent *fill = h.find("progress_fill");
-  CHECK(track != nullptr);
-  CHECK(fill != nullptr);
+  auto track = h.part_rect("pb", "progress_track");
+  auto fill = h.part_rect("pb", "progress_fill");
+  CHECK(track.has_value());
+  CHECK(fill.has_value());
   if (track && fill) {
-    Rectangle tr = track->rect();
-    Rectangle fr = fill->rect();
+    Rectangle tr = *track;
+    Rectangle fr = *fill;
     CHECK_APPROX(tr.width, 200.f);  // 50% of 400
     CHECK_APPROX(tr.height, 70.f);  // 70% of 100 (not 0.7*0.7*100)
     CHECK_APPROX(fr.height, tr.height);      // fill fills the track height
@@ -67,13 +67,13 @@ TEST(progress_bar_pixel_sizing_fills_track) {
                ProgressBarLabelStyle::Percentage);
   h.layout_only();
 
-  UIComponent *track = h.find("progress_track");
-  UIComponent *fill = h.find("progress_fill");
-  CHECK(track != nullptr);
-  CHECK(fill != nullptr);
+  auto track = h.part_rect("pb", "progress_track");
+  auto fill = h.part_rect("pb", "progress_fill");
+  CHECK(track.has_value());
+  CHECK(fill.has_value());
   if (track && fill) {
-    Rectangle tr = track->rect();
-    Rectangle fr = fill->rect();
+    Rectangle tr = *track;
+    Rectangle fr = *fill;
     CHECK_APPROX(tr.height, 28.f);
     CHECK_APPROX(fr.height, tr.height);
     CHECK_APPROX(fr.width, tr.width * 0.25f);
@@ -96,12 +96,11 @@ TEST(progress_bar_full_value_is_one_full_width_box) {
                ProgressBarLabelStyle::Percentage);
   h.layout_only();
 
-  UIComponent *track = h.find("progress_track");
-  UIComponent *fill = h.find("progress_fill");
-  CHECK(track != nullptr);
-  CHECK(fill == nullptr); // no second box on top of an identical one
+  auto track = h.part_rect("pb", "progress_track");
+  CHECK(track.has_value());
+  CHECK(!h.part_rect("pb", "progress_fill"));
   if (track)
-    CHECK_APPROX(track->rect().width, 400.f);
+    CHECK_APPROX(track->width, 400.f);
 }
 
 // Non-finite input draws empty and labels "—" (no NaN cast to int).
@@ -124,9 +123,9 @@ TEST(progress_bar_nonfinite_draws_empty_with_dash) {
     h.layout_only();
 
     CHECK(result.as<float>() == 0.f);
-    CHECK(h.find("progress_track") != nullptr);
-    CHECK(h.find("progress_fill") == nullptr);
-    UIComponent *label = h.find("progress_label");
+    CHECK(h.part_rect("pb", "progress_track").has_value());
+    CHECK(!h.part_rect("pb", "progress_fill"));
+    UIComponent *label = h.find("pb");
     CHECK(label != nullptr);
     if (label) {
       auto ent = UICollectionHolder::getEntityForID(label->id);
@@ -150,7 +149,7 @@ TEST(progress_bar_nonfinite_fraction_label_is_dash) {
                ProgressBarLabelStyle::Fraction, 0.f, 10.f);
   h.layout_only();
 
-  UIComponent *label = h.find("progress_label");
+  UIComponent *label = h.find("pb");
   CHECK(label != nullptr);
   if (label) {
     auto ent = UICollectionHolder::getEntityForID(label->id);
@@ -172,7 +171,7 @@ TEST(progress_bar_finite_labels_unchanged) {
                ProgressBarLabelStyle::Fraction, 0.f, 4.f);
   h.layout_only();
 
-  UIComponent *label = h.find("progress_label");
+  UIComponent *label = h.find("pb");
   CHECK(label != nullptr);
   if (label) {
     auto ent = UICollectionHolder::getEntityForID(label->id);

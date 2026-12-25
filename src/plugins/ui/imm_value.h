@@ -64,33 +64,6 @@ static void update_label_entity(Entity &entity, const std::string &new_text) {
   }
 }
 
-// Helper function to find and update handle label
-static void update_handle_label(Entity &handle_entity, float value) {
-  UIComponent &handle_cmp = handle_entity.get<UIComponent>();
-  for (EntityID child_id : handle_cmp.children) {
-    Entity &child_entity = UICollectionHolder::getEntityForIDEnforce(child_id);
-    if (child_entity.has<ui::HasLabel>()) {
-      update_label_entity(child_entity,
-                          std::to_string(std::lround(value * 100)));
-      break;
-    }
-  }
-}
-
-// Helper function to find and update main label
-static void update_main_label(Entity &slider_entity,
-                              const std::string &original_label, float value,
-                              SliderHandleValueLabelPosition position) {
-  UIComponent &slider_cmp = slider_entity.get<UIComponent>();
-  if (!slider_cmp.children.empty()) {
-    EntityID main_label_id = slider_cmp.children[0];
-    Entity &main_label_entity =
-        UICollectionHolder::getEntityForIDEnforce(main_label_id);
-    std::string new_text = generate_label_text(original_label, value, position);
-    update_label_entity(main_label_entity, new_text);
-  }
-}
-
 static float slider_size_px(const Size &sz, float track_w, float screen_w,
                             float screen_h) {
   if (sz.dim == Dim::Percent)
@@ -192,8 +165,7 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   if (!sliderState.changed_since)
     sliderState.value = detail::sanitize_fraction(owned_value);
 
-  // Create value update function
-  auto apply_slider_value = [&sliderState, original_label, handle_label_position, styled, knob_size](
+  auto apply_slider_value = [&sliderState, handle_label_position](
                                 Entity &target, float new_value_pct) {
     if (!std::isfinite(new_value_pct))
       return; // degenerate maths (e.g. 0-width track) keeps the old value
@@ -202,47 +174,14 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
       return;
     sliderState.value = clamped;
     sliderState.changed_since = true;
-
-    UIComponent &cmp = target.get<UIComponent>();
-    if (!cmp.children.empty()) {
-      EntityID child_id = cmp.children[0];
+    if (handle_label_position != SliderHandleValueLabelPosition::OnHandle)
+      return;
+    for (EntityID child_id : target.get<UIComponent>().children) {
       Entity &child = UICollectionHolder::getEntityForIDEnforce(child_id);
-      UIComponent &child_cmp = child.get<UIComponent>();
-      if (styled) {
-        const Rectangle r = cmp.rect();
-        const float hw = detail::slider_size_px(knob_size, r.width, 1280.f, 720.f);
-        const float frac = r.width > 0.f ? hw / r.width : 0.f;
-        child_cmp.set_desired_margin(
-            percent(sliderState.value * (1.f - frac)), Axis::left);
-        child_cmp.set_desired_margin(
-            pixels(r.height > 0.f ? (r.height - hw) * 0.5f : 0.f),
-            Axis::top);
-        if (cmp.children.size() > 1) {
-          Entity &track_ent =
-              UICollectionHolder::getEntityForIDEnforce(cmp.children[1]);
-          UIComponent &track_cmp = track_ent.get<UIComponent>();
-          if (!track_cmp.children.empty()) {
-            Entity &fill_ent = UICollectionHolder::getEntityForIDEnforce(
-                track_cmp.children[0]);
-            const float centre =
-                sliderState.value * (1.f - frac) + frac * 0.5f;
-            fill_ent.get<UIComponent>().set_desired_width(percent(centre));
-          }
-        }
-      } else {
-        child_cmp.set_desired_margin(
-            percent(sliderState.value * 0.75f), Axis::left);
-      }
-
-      // Update labels based on position
-      if (handle_label_position == SliderHandleValueLabelPosition::OnHandle) {
-        detail::update_handle_label(child, sliderState.value);
-      } else if (handle_label_position ==
-                     SliderHandleValueLabelPosition::WithLabel ||
-                 handle_label_position ==
-                     SliderHandleValueLabelPosition::WithLabelNewLine) {
-        detail::update_main_label(target, original_label, sliderState.value,
-                                  handle_label_position);
+      if (child.has<ui::HasLabel>()) {
+        detail::update_label_entity(
+            child, std::to_string(std::lround(sliderState.value * 100)));
+        break;
       }
     }
   };
@@ -309,7 +248,6 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
           ? knob_px / prev_rect.width
           : (knob_size.dim == Dim::Percent ? knob_size.value : 0.f);
   const float knob_left_frac = sliderState.value * (1.f - knob_frac);
-  const float knob_centre_frac = knob_left_frac + knob_frac * 0.5f;
 
   auto handle_config =
       styled ? ComponentConfig::inherit_from(config, "slider_handle")
@@ -337,43 +275,40 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   if (styled && slider_style.handle.has_value())
     handle_config.with_custom_background(slider_style.handle.value());
 
-  auto handle = div(ctx, mk(slider_bg, 0), handle_config);
-  handle.cmp()
-      .set_desired_width(handle_config.size.x_axis)
-      .set_desired_height(styled ? knob_size : percent(1.f));
-  handle.ent().template addComponentIfMissing<InFocusCluster>();
+  // Background owns listeners, state, and focus; hit-testing uses its rect.
+  auto &parts = slider_bg.template addComponentIfMissing<HasWidgetParts>();
+  parts.reset(HasWidgetParts::Kind::Slider);
+  parts.value = sliderState.value;
+  parts.styled = styled;
+  parts.knob_size = knob_size;
+  parts.track_thickness = track_thickness_sz;
+  parts.handle = detail::widget_part_style(ctx, handle_config);
 
   if (styled) {
     auto track_config =
         ComponentConfig::inherit_from(config, "slider_track")
-            .with_size(ComponentSize{percent(1.f), track_thickness_sz})
             .with_rounded_corners(elem_corners)
-            .with_debug_name("slider_track")
-            .with_render_layer(config.render_layer + 1);
+            .with_debug_name("slider_track");
     default_color_usage(track_config, Theme::Usage::Secondary);
     if (slider_style.track.has_value())
       track_config.with_custom_background(slider_style.track.value());
-    auto track = div(ctx, mk(slider_bg, 1), track_config);
-    track.ent().template addComponentIfMissing<InFocusCluster>();
+    parts.track = detail::widget_part_style(ctx, track_config);
 
     auto fill_corners = RoundedCorners(elem_corners);
     if (sliderState.value < 0.99f)
       fill_corners.sharp(TOP_RIGHT).sharp(BOTTOM_RIGHT);
     auto fill_config =
         ComponentConfig::inherit_from(config, "slider_fill")
-            .with_size(ComponentSize{percent(knob_centre_frac), percent(1.f)})
-            .with_absolute_position()
             .with_rounded_corners(fill_corners)
-            .with_debug_name("slider_fill")
-            .with_render_layer(config.render_layer + 2);
+            .with_debug_name("slider_fill");
     default_color_usage(fill_config, Theme::Usage::Primary);
     if (slider_style.fill.has_value())
       fill_config.with_custom_background(slider_style.fill.value());
-    auto fill = div(ctx, mk(track.ent(), 0), fill_config);
-    fill.ent().template addComponentIfMissing<InFocusCluster>();
+    parts.fill = detail::widget_part_style(ctx, fill_config);
+    parts.has_fill = true;
   }
 
-  // Add handle label if needed
+  // Real text entity keeps truncation and the text registry.
   if (handle_label_position == SliderHandleValueLabelPosition::OnHandle) {
     std::string handle_label_text =
         std::to_string(std::lround(sliderState.value * 100));
@@ -383,9 +318,11 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_size(ComponentSize{children(), children()})
             .with_color_usage(Theme::Usage::Primary)
             .with_render_layer(config.render_layer + 3)
-            .with_font(config.font_name, config.font_size);
+            .with_font(config.font_name, config.font_size)
+            .with_absolute_position()
+            .with_margin(handle_config.margin);
 
-    auto handle_label = div(ctx, mk(handle.ent()), handle_label_config);
+    auto handle_label = div(ctx, mk(slider_bg, 0), handle_label_config);
     handle_label.ent().template addComponentIfMissing<InFocusCluster>();
   }
 
@@ -578,60 +515,45 @@ ElementResult progress_bar(
     label_text = original_label + ": " + label_text;
   }
 
-  // Create background track. It fills the progress_bar entity (percent(1.0)),
-  // NOT config.size — the entity is already config.size, so re-applying it to
-  // the track compounds a percent size against the entity (e.g. percent(0.7)
-  // becomes 0.7 * 0.7 of the parent). The fill/label below then fill the track.
+  // Fraction of final rect cannot compound percent sizes.
   auto track_corners = config.rounded_corners.value_or(RoundedCorners().get());
   // At 100% the fill covers the track exactly; one box, not two.
   const bool full = normalized > 0.999f;
-  auto track = div(ctx, mk(entity, 0),
-                   ComponentConfig::inherit_from(config, "progress_track")
-                       .with_size(ComponentSize{percent(1.0f), percent(1.0f)})
-                       .with_color_usage(full ? Theme::Usage::Primary
-                                              : Theme::Usage::Secondary)
-                       .with_rounded_corners(RoundedCorners(track_corners))
-                       .with_skip_tabbing(true)
-                       .with_render_layer(config.render_layer));
-
-  // Create fill bar (width based on normalized value)
-  // The fill is a child of the track, so its size must be relative to the
-  // track: width = percent(normalized), height = percent(1.0). Re-applying
-  // config.size here would resolve against the track and compound the fraction
-  // (e.g. a percent height of 0.7 * 0.7), leaving the fill shorter/narrower
-  // than the track and offset from it. Pixel-sized tracks still work because
-  // percent-of-track resolves to the right pixels.
-  Size fill_width = percent(normalized);
+  auto &parts = entity.template addComponentIfMissing<HasWidgetParts>();
+  parts.reset(HasWidgetParts::Kind::ProgressBar);
+  parts.value = normalized;
+  parts.track = detail::widget_part_style(
+      ctx, ComponentConfig::inherit_from(config, "progress_track")
+               .with_color_usage(full ? Theme::Usage::Primary
+                                      : Theme::Usage::Secondary)
+               .with_rounded_corners(RoundedCorners(track_corners)));
 
   // Something to show, and not just a repaint of the whole track.
-  if (normalized > 0.001f && !full) {
+  parts.has_fill = normalized > 0.001f && !full;
+  if (parts.has_fill) {
     auto fill_corners = RoundedCorners(track_corners);
     // If not fully filled, make right side sharp for clean edge
-    if (normalized < 0.99f) {
+    if (normalized < 0.99f)
       fill_corners.sharp(TOP_RIGHT).sharp(BOTTOM_RIGHT);
-    }
-
-    div(ctx, mk(track.ent(), 0),
-        ComponentConfig::inherit_from(config, "progress_fill")
-            .with_size(ComponentSize{fill_width, percent(1.0f)})
-            .with_absolute_position()
-            .with_color_usage(Theme::Usage::Primary)
-            .with_rounded_corners(fill_corners)
-            .with_skip_tabbing(true)
-            .with_render_layer(config.render_layer + 1));
+    parts.fill = detail::widget_part_style(
+        ctx, ComponentConfig::inherit_from(config, "progress_fill")
+                 .with_color_usage(Theme::Usage::Primary)
+                 .with_rounded_corners(fill_corners));
   }
 
-  // Add label on top if specified
+  // Real label keeps contrast/registry; tooltips don't inherit.
   if (!label_text.empty()) {
-    // Not absolute: the only flow child covers the track, and layer stacks it.
-    div(ctx, mk(track.ent(), 1),
-        ComponentConfig::inherit_from(config, "progress_label")
-            .with_size(ComponentSize{percent(1.0f), percent(1.0f)})
-            .with_label(label_text)
-            .with_color_usage(Theme::Usage::None)
-            .with_auto_text_color(true)
-            .with_skip_tabbing(true)
-            .with_render_layer(config.render_layer + 2));
+    auto label_config = ComponentConfig::inherit_from(config, "progress_label")
+                            .with_label(label_text)
+                            .with_color_usage(Theme::Usage::None)
+                            .with_auto_text_color(true);
+    label_config.tooltip_text = config.tooltip_text;
+    label_config.tooltip_delay = config.tooltip_delay;
+    label_config.tooltip_placement = config.tooltip_placement;
+    label_config.tooltip_font_size = config.tooltip_font_size;
+    label_config.tooltip_padding = config.tooltip_padding;
+    label_config.tooltip_gap = config.tooltip_gap;
+    detail::apply_label(ctx, entity, label_config);
   }
 
   detail::apply_accessibility(
