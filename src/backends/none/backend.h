@@ -1,4 +1,3 @@
-// Headless recording is a real session; a window is a named refusal.
 #pragma once
 
 #include "../../graphics_common.h"
@@ -71,7 +70,7 @@ struct AutoRegister {
   AutoRegister() { ensure_registered(); }
 };
 inline AutoRegister auto_register{};
-} // namespace detail
+}
 
-} // namespace none_backend
-} // namespace afterhours::graphics
+}
+}

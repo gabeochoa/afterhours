@@ -1,5 +1,3 @@
-// Raylib's two headless paths: only init() renders.
-
 #ifndef AFTER_HOURS_USE_RAYLIB
 #define AFTER_HOURS_USE_RAYLIB
 #endif

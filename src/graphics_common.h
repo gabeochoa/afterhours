@@ -345,7 +345,7 @@ struct RunConfig {
 
   frame_loop::Mode frame_mode = frame_loop::Mode::Continuous;
 
-  // Unmet = run doesn't start; recheck caller-made capabilities (fonts).
+  // Checked before the init callback; unmet stops run().
   BackendRequirements requirements;
   std::function<void(const InitFailure &)> on_init_failure;
 };
@@ -391,7 +391,6 @@ inline PresentedFrame presented_frame(int canvas_w, int canvas_h, int window_w,
 
 struct BackendInterface {
   bool (*init)(const Config &) = nullptr;
-  // Optional: without them failures say "false", capabilities unknown.
   std::optional<InitFailure> (*try_init)(const Config &) = nullptr;
   BackendCapabilities (*capabilities)() = nullptr;
   void (*shutdown)() = nullptr;
@@ -446,7 +445,7 @@ inline RenderTextureType &dummy_texture() {
 
 } // namespace detail
 
-// Live report, rebuilt each call; don't hold a copy.
+// Rebuilt each call.
 inline BackendCapabilities capabilities() {
   BackendCapabilities caps;
   auto &backend = get_backend();
@@ -530,7 +529,7 @@ inline bool run_requirements_met(
 inline bool run_requirements_met(const RunConfig &cfg) {
   return run_requirements_met(cfg.requirements, cfg.on_init_failure);
 }
-} // namespace detail
+}
 
 inline bool init(const Config &cfg) {
   detail::frame_count() = 0;
@@ -539,10 +538,7 @@ inline bool init(const Config &cfg) {
 
 inline void shutdown();
 
-/// init() keeping the reason; unmet requirements leave no session.
-///
-///     auto got = graphics::try_init(cfg, BackendRequirements::offscreen_test());
-///     if (!got) return fail(got.error().message);
+/// Unmet requirements leave no session.
 inline ah_std::expected<BackendCapabilities, InitFailure>
 try_init(const Config &cfg, const BackendRequirements &req = {}) {
   detail::frame_count() = 0;

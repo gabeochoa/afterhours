@@ -475,6 +475,6 @@ inline const bool probe_registered = [] {
   };
   return true;
 }();
-} // namespace test_input_capability_detail
+}
 } // namespace testing
 } // namespace afterhours

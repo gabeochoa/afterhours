@@ -56,7 +56,7 @@ inline void close_audio() {
   audio_opened() = false;
 }
 
-// run() mode: run(headless) makes no GPU, unlike init(headless).
+// run(headless) makes no GPU, unlike init(headless).
 inline std::optional<DisplayMode> &run_display() {
   static std::optional<DisplayMode> display;
   return display;
@@ -135,7 +135,6 @@ inline BackendCapabilities raylib_capabilities() {
   caps.audio = raylib::IsAudioDeviceReady()
                    ? Capability::yes("an audio device is open")
                    : Capability::no("no audio device is open");
-  // Default font only; a glyphless handle still estimates.
   const raylib::Font font = get_default_font();
   caps.real_text_metrics =
       font.glyphs && font.glyphCount > 0

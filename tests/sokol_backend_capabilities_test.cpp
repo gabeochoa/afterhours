@@ -1,4 +1,4 @@
-// Sokol headless creates its own device. Own process: Metal won't re-init.
+// Own process: Metal won't re-init.
 
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)

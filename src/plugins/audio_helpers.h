@@ -1162,7 +1162,6 @@ inline SoundType beep(float freq, float seconds) {
 } // namespace synth
 
 namespace audio_capability_detail {
-// Sokol's audio device lives here, not in graphics.
 inline const bool probe_registered = [] {
   graphics::capability_detail::audio_device_probe() =
       []() -> graphics::Capability {
@@ -1176,6 +1175,6 @@ inline const bool probe_registered = [] {
   };
   return true;
 }();
-} // namespace audio_capability_detail
+}
 
 } // namespace afterhours

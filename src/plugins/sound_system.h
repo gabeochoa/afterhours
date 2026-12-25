@@ -1862,12 +1862,11 @@ struct SoundPlugin {
 static_assert(InstallablePlugin<SoundPlugin>);
 
 namespace sound_capability_detail {
-// The switch outranks the device in capabilities().
 inline const bool probe_registered = [] {
     graphics::capability_detail::audio_switch_probe() =
         [] { return sound_system::audio_enabled(); };
     return true;
 }();
-}  // namespace sound_capability_detail
+}
 
 }  // namespace afterhours

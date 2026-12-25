@@ -1,4 +1,3 @@
-// What a backend actually did; headless differs per backend.
 #pragma once
 
 #include "config.h"
@@ -47,18 +46,15 @@ struct Capability {
   }
 };
 
-// A snapshot; capabilities() rebuilds it live, so ask again.
 struct BackendCapabilities {
-  // "raylib" / "sokol" / "none" / "unregistered"
   std::string backend = "unregistered";
   bool initialized = false;
   std::optional<DisplayMode> display;
   Capability window;
   Capability gpu;
-  // Target drawable and readable back; not implied by gpu.
   Capability offscreen_render;
   Capability audio;
-  // Real glyph advances for the default font, not an estimate.
+  // Default font only.
   Capability real_text_metrics;
   Capability synthetic_input;
 };
@@ -95,7 +91,6 @@ struct InitFailure {
     OffscreenTargetFailed,
     ReinitializationRefused,
     RequirementsUnmet,
-    // A backend registered only the old bool init, so false is all it said.
     BackendFailed,
   };
   Kind kind = Kind::BackendFailed;
@@ -167,7 +162,6 @@ check_requirements(const BackendRequirements &req,
 
 namespace capability_detail {
 
-// Plugin probes, so graphics needn't know the sound system.
 inline std::function<Capability()> &audio_device_probe() {
   static std::function<Capability()> probe;
   return probe;
@@ -181,6 +175,6 @@ inline std::function<Capability()> &synthetic_input_probe() {
   return probe;
 }
 
-} // namespace capability_detail
+}
 
-} // namespace afterhours::graphics
+}

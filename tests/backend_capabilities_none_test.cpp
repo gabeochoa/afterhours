@@ -1,5 +1,3 @@
-// None: headless succeeds, windows and GPUs refuse by name. E2E on.
-
 #define AFTER_HOURS_USE_NONE
 #define FMT_HEADER_ONLY
 #include <afterhours/src/drawing_helpers.h>
