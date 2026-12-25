@@ -629,10 +629,9 @@ struct HasCircularProgressState : BaseComponent {
 //             When content fits, behaves like Visible (no clipping, no scroll).
 enum class Overflow { Visible, Hidden, Scroll, Auto };
 
-// WhileActive: bar only while scrolling or hovered, then a fade.
 enum class ScrollbarVisibility { Always, Never, WhileActive };
 
-// Counts frame dt, not a clock, so tests advance it exactly and pauses keep bars.
+// Frame dt, not a clock: tests advance it exactly.
 struct ScrollActivity {
   static constexpr float kNever = 1.0e6f;
   float seconds_since_activity = kNever;
@@ -703,7 +702,7 @@ struct HasScrollView : BaseComponent {
     return viewport_size.value_or(Vector2Type{0, 0});
   }
 
-  // Jumps move offset, target, and last_eased together; jump_to notes real moves, since ease can't see them.
+  // jump_to notes real moves; ease can't see jumps.
   void scroll_to_top() { jump_to({scroll_offset.x, 0.f}); }
   void scroll_to_bottom() { jump_to({scroll_offset.x, bottom_offset()}); }
   void scroll_to_left() { jump_to({0.f, scroll_offset.y}); }
@@ -754,7 +753,7 @@ public:
     last_eased_offset = scroll_offset;
   }
 
-  // Ease toward target; movement also detects direct offset writes, while clamp/anchor resync last_eased and do not count.
+  // Movement counts; clamp/anchor resync last_eased, so they don't.
   void ease_scroll(float dt) {
     activity.seconds_since_activity += std::max(dt, 0.f);
     // A caller that assigns scroll_offset directly (scroll-to-top, scrollbar

@@ -125,7 +125,7 @@ struct Scene {
   }
 };
 
-} // namespace
+}
 
 TEST(the_bool_keeps_its_old_meaning) {
   HasScrollView sv;
@@ -211,7 +211,6 @@ TEST(the_bar_appears_holds_fades_and_leaves) {
 }
 
 TEST(every_kind_of_scrolling_counts) {
-  // Direct offset write: no system sees it, movement does.
   CHECK(near(bar_alpha(after_frame([](HasScrollView &sv) { sv.scroll_offset.y = 180.f; })), 1.f));
   {
     HasScrollView sv = view();
@@ -235,7 +234,7 @@ TEST(every_kind_of_scrolling_counts) {
       if (sv.scroll_offset.y != sv.scroll_target.y)
         CHECK(near(bar_alpha(sv), 1.f));
     }
-    CHECK(elapsed > kHold + kFade); // it really did outlast the fade
+    CHECK(elapsed > kHold + kFade);
     CHECK(near(sv.scroll_offset.y, 500.f));
     advance(sv, kHold + kFade + 0.1f);
     CHECK(near(bar_alpha(sv), 0.f));
@@ -427,7 +426,7 @@ void check_no_reflow(bool batched) {
   CHECK_APPROX(resting_w, 200.f);
 }
 
-} // namespace
+}
 
 TEST(rendered_alpha_both_renderers) {
   for (bool batched : {false, true}) check_rendered_alpha(batched);
