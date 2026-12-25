@@ -1127,6 +1127,43 @@ inline TextEffects effects_for_part(TextEffects effects, float begin,
   return effects;
 }
 
+// Paint extent keeps a shadow/stroke that reaches into the clip.
+struct LineSpan {
+  std::size_t first = 0;
+  std::size_t last = 0; // one past
+};
+
+inline TextPaintExtent line_paint(float font_size, float line_h,
+                                  const TextEffects &effects,
+                                  const std::optional<TextStroke> &stroke) {
+  TextPaintExtent paint = effects.paint_extent(stroke);
+  const float spill = std::max(0.f, (font_size - line_h) * 0.5f);
+  paint.top += spill;
+  paint.bottom += spill;
+  return paint;
+}
+
+inline LineSpan visible_line_span(RectangleType rect, float y0, float line_h,
+                                  std::size_t count,
+                                  std::optional<RectangleType> clip,
+                                  TextPaintExtent paint = {}) {
+  if (!clip || line_h <= 0.f || count == 0)
+    return {0, count};
+  if (clip->width <= 0.f || clip->height <= 0.f ||
+      rect.x + rect.width + paint.right <= clip->x ||
+      rect.x - paint.left >= clip->x + clip->width)
+    return {0, 0};
+  const auto clamp = [count](double at) {
+    return static_cast<std::size_t>(
+        std::clamp(at, 0.0, static_cast<double>(count)));
+  };
+  const std::size_t first =
+      clamp(std::floor((clip->y - paint.bottom - y0) / line_h));
+  const std::size_t last = clamp(
+      std::ceil((clip->y + clip->height + paint.top - y0) / line_h));
+  return {first, std::max(first, last)};
+}
+
 inline void draw_text_overflow_debug(RectangleType rect) {
   const Color overlay{255, 50, 50, 60}, border{255, 50, 50, 200};
   const float t = 2.0f;
@@ -1215,6 +1252,7 @@ inline void paint_label_text_selection(UIContext<InputAction> &context,
                                        float block_top, float block_height,
                                        float avail_width, float wrap_width,
                                        float font_size, float line_height,
+                                       std::optional<RectangleType> clip,
                                        DrawRect &&draw) {
   if (!entity.template has<HasSelectableText>() ||
       context.text_selection_entity != entity.id || !context.has_selection())
@@ -1234,9 +1272,13 @@ inline void paint_label_text_selection(UIContext<InputAction> &context,
       block_left,
       block_top + std::max(0.f, (block_height - sel.layout.total_height()) *
                                     0.5f)};
+  const detail::LineSpan span = detail::visible_line_span(
+      RectangleType{block_left, block_top, avail_width, block_height},
+      origin.y, line_height, sel.layout.line_count(), clip);
   for (const RectangleType &r : selectable_text::selection_rects(
            sel.layout, hasLabel.label, context.selection_range(), origin,
-           line_height, hasLabel.alignment, avail_width, measure))
+           line_height, hasLabel.alignment, avail_width, measure, span.first,
+           span.last))
     draw(r, context.theme.selection);
 }
 
@@ -1258,7 +1300,8 @@ static inline bool draw_text_in_rect(
     bool register_text = true,
     // Pinned row height; 0 means the measured one. It stacks the multiline
     // split and, with a pinned font size, decides whether the text fits.
-    float line_height_px = 0.0f, TextEffects effects = {}) {
+    float line_height_px = 0.0f, TextEffects effects = {},
+    std::optional<RectangleType> clip = std::nullopt) {
   if (!effects.shadow.has_value())
     effects.shadow = shadow;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -1340,9 +1383,15 @@ static inline bool draw_text_in_rect(
       if (show_debug_indicator && !parent->text_fits)
         detail::draw_text_overflow_debug(rect);
       // Vertically center the block within the rect.
-      float y = rect.y + std::max(0.f, (rect.height - total_h) * 0.5f);
+      const float y0 = rect.y + std::max(0.f, (rect.height - total_h) * 0.5f);
       bool truncated = !parent->text_fits;
-      for (const auto &ln : lines) {
+      const detail::LineSpan span = detail::visible_line_span(
+          rect, y0, line_h, lines.size(),
+          rotation == 0.f ? clip : std::nullopt,
+          detail::line_paint(font_size, line_h, effects, stroke));
+      float y = y0 + line_h * static_cast<float>(span.first);
+      for (std::size_t at = span.first; at < span.last; at++) {
+        const auto &ln = lines[at];
         // A line that does not fully fit is dropped, not drawn: the
         // own-box clip would otherwise slice it mid-glyph.
         if (y + line_h <= rect.y + rect.height + 0.5f) {
@@ -1432,7 +1481,8 @@ static inline bool draw_runs_in_rect(
     Vector2Type inset = default_text_inset(),
     bool register_text = true,
     // Pinned row height; 0 means the measured one.
-    float line_height_px = 0.0f, TextEffects effects = {}) {
+    float line_height_px = 0.0f, TextEffects effects = {},
+    std::optional<RectangleType> clip = std::nullopt) {
   if (runs.empty() || rect.width <= 0.f)
     return false;
   if (!effects.shadow.has_value())
@@ -1511,9 +1561,14 @@ static inline bool draw_runs_in_rect(
     }
   }
   const float total_h = line_h * static_cast<float>(lines.size());
-  float y = rect.y + std::max(0.f, (rect.height - total_h) * 0.5f);
+  const float y0 = rect.y + std::max(0.f, (rect.height - total_h) * 0.5f);
+  const detail::LineSpan span = detail::visible_line_span(
+      rect, y0, line_h, lines.size(), rotation == 0.f ? clip : std::nullopt,
+      detail::line_paint(font_size, line_h, effects, stroke));
+  float y = y0 + line_h * static_cast<float>(span.first);
 
-  for (const auto &line : lines) {
+  for (std::size_t at = span.first; at < span.last; at++) {
+    const auto &line = lines[at];
     if (line.empty()) {
       y += line_h; // blank line from a "\n\n"
       continue;
@@ -2365,7 +2420,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
             hasLabel.text_overflow == TextOverflow::Wrap && explicit_fs > 0.f
                 ? std::max(0.f, label_rect.width - 2.f * immediate_inset.x)
                 : 1e9f,
-            sel_fs, sel_lh,
+            sel_fs, sel_lh, rotation == 0.f ? ancestor_clip : std::nullopt,
             [](const RectangleType &r, Color c) { draw_rectangle(r, c); });
       }
       // Without this branch with_styled_label is a no-op here, so the same
@@ -2376,13 +2431,14 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
             SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation, centerX,
             centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
             explicit_fs, hasLabel.label, immediate_inset, false, label_line_h,
-            effects);
+            effects, ancestor_clip);
       } else {
         entity.get<HasLabel>().truncated = draw_text_in_rect(
             font_manager, hasLabel.label.c_str(), label_rect, hasLabel.alignment,
             font_col, SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation,
             centerX, centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
-            explicit_fs, true, immediate_inset, false, label_line_h, effects);
+            explicit_fs, true, immediate_inset, false, label_line_h, effects,
+            ancestor_clip);
       }
       if (clip_label) {
         if (ancestor_clip)
@@ -3134,6 +3190,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
               context, entity, hasLabel, cmp, label_rect.x, label_rect.y,
               label_rect.height, label_rect.width,
               sel_wraps ? label_rect.width : 1e9f, sel_fs, sel_lh,
+              rotation == 0.f ? ancestor_clip : std::nullopt,
               [&](const RectangleType &r, Color c) {
                 buffer.add_rectangle(r, c, layer, entity.id, rotation,
                                      world_center_x, world_center_y);
@@ -3206,9 +3263,15 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                       ? label_line_h
                       : measure_text(font, "Ag", font_size, spacing).y;
               const float total_h = line_h * static_cast<float>(lines.size());
-              float y = label_rect.y +
-                        std::max(0.f, (label_rect.height - total_h) * 0.5f);
-              for (const auto &line : lines) {
+              const float y0 = label_rect.y +
+                               std::max(0.f, (label_rect.height - total_h) * 0.5f);
+              const detail::LineSpan span = detail::visible_line_span(
+                  label_rect, y0, line_h, lines.size(),
+                  rotation == 0.f ? ancestor_clip : std::nullopt,
+                  detail::line_paint(font_size, line_h, effects, stroke));
+              float y = y0 + line_h * static_cast<float>(span.first);
+              for (std::size_t at = span.first; at < span.last; at++) {
+                const auto &line = lines[at];
                 if (line.empty()) {
                   y += line_h; // blank line from a "\n\n"
                   continue;

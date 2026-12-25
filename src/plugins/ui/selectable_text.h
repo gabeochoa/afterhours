@@ -2,6 +2,7 @@
 
 
 #include <algorithm>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -82,11 +83,13 @@ selection_rects(const text_input::TextLayoutCache &cache,
                 std::string_view source, text_selection::Range range,
                 Vector2Type origin, float line_height,
                 TextAlignment alignment, float avail_width,
-                MeasureFn &&measure) {
+                MeasureFn &&measure, size_t first_row = 0,
+                size_t last_row = static_cast<size_t>(-1)) {
   std::vector<RectangleType> rects;
   if (range.empty())
     return rects;
-  for (size_t row = 0; row < cache.line_count(); row++) {
+  const size_t end = std::min(last_row, cache.line_count());
+  for (size_t row = std::min(first_row, end); row < end; row++) {
     const text_input::VisualLine &line = cache.line(row);
     if (line.end_offset() <= range.start || line.source_offset >= range.end)
       continue;
