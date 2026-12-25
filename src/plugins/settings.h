@@ -77,16 +77,16 @@ struct settings : developer::Plugin {
   enum struct FileStatus {
     NotChecked,
     Missing,
-    Ours,     // stamped with this identity, a version we can read
-    Legacy,   // unmarked, but recognised as ours from before the guard
-    Unmarked, // unmarked and unrecognised; refused unless accepted
-    Foreign,  // stamped by another app, or missing our required keys
-    Corrupt,  // unparseable, not an object, or a malformed stamp
-    TooNew,   // ours, written by a newer version than this build reads
+    Ours,
+    Legacy, // unmarked, recognised
+    Unmarked, // unmarked, refused unless accepted
+    Foreign, // another app/missing keys
+    Corrupt, // unparseable/malformed stamp
+    TooNew,
   };
 
   struct SchemaGuard {
-    std::string identity; // e.g. "wm_afterhours"; stable across renames
+    std::string identity; // stable across renames
     int version = 1;
     std::vector<std::string> legacy_required_keys;
     bool accept_unmarked = false;
