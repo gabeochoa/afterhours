@@ -21,7 +21,6 @@ static std::string chunks_of(const GapBufferStorage &g, int *count = nullptr) {
 }
 
 int main() {
-  // Seeded boundary edits versus std::string.
   const std::vector<std::string> pieces = {
       "a", "hello ", "\n", "é", "日本語", "🎉", "e\xcc\x81", "the quick brown fox ",
       std::string(500, 'x'), "", "—", "tail"};

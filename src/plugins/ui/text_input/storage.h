@@ -55,7 +55,7 @@ struct StringStorage {
   void clear() { data.clear(); }
 };
 
-// Caret gap for owned documents; string-bound imm widgets still flatten.
+// String-bound imm widgets still flatten every frame.
 struct GapBufferStorage {
   GapBufferStorage() : buffer(4096), gap_end(4096) {}
   explicit GapBufferStorage(std::string_view initial) { assign(initial); }
@@ -97,7 +97,6 @@ struct GapBufferStorage {
     return out;
   }
 
-  // Cached copy; chunks avoid it entirely.
   std::string_view flattened() const {
     if (!flat_valid) {
       flat.resize(size());
@@ -135,7 +134,7 @@ struct GapBufferStorage {
     if (len == 0)
       return;
     if (pos + len == gap_start) {
-      gap_start = pos; // backspace: the gap just swallows it
+      gap_start = pos;
     } else {
       move_gap(pos);
       gap_end += len;
