@@ -35,6 +35,24 @@ already registered `ProvidesCurrentResolution`, setup defers to it.
 For finer control the pieces are still public. `init_ui_plugin()`,
 `register_before_ui_updates()`, `register_after_ui_updates()`.
 
+### Which renderer you get
+
+Unbatched (`RenderImm`) on every convenience path, including `ui::run()`.
+`ui::register_batched_render_systems()` collects an arena command buffer first,
+dropping redundant scissor/shader/blend transitions, grouping adjacent
+primitives, and optionally stable-sorting by layer. It does not merge geometry:
+expect less state churn, not fewer GPU submissions.
+
+```cpp
+ui::setup<>(systems, std::make_unique<MyUI>());
+ui::register_batched_render_systems<DefaultAction>(systems); // or the default
+```
+
+`ui::run()` has no knob; batched means owning the loop. Never register both:
+each drains `context.render_cmds`. `tests/render_parity_test.cpp` renders a
+settings screen byte-identically both ways (0 of 480,000 pixels), with timing
+favouring neither, so measure your screen before opting in.
+
 ### Input actions
 
 Every widget system is templated on an `InputAction` enum and looks its actions

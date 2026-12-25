@@ -30,8 +30,9 @@ int main() {
 ```
 
 `ui::run()` owns window setup, the default keymap, system registration, the
-frame loop and teardown. See `examples/catalog/ui/hello`; the catalog has ~50
-runnable examples.
+frame loop and teardown, with the unbatched renderer. Batched is opt-in and
+means owning your loop; see `src/plugins/ui/README.md`. Examples:
+`examples/catalog/ui/hello` and ~50 more in the catalog.
 
 ## Compiler options
 

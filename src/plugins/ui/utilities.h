@@ -461,6 +461,7 @@ static Entity &setup_with_resolution(SystemManager &sm,
 ///
 /// Defaults InputAction to DefaultAction. Returns the UI root. The pieces this
 /// composes stay public for custom ordering.
+/// setup() is update only; pair with one render registration below.
 template<typename InputAction = DefaultAction, typename... UserSystems>
 static Entity &setup(SystemManager &sm, UserSystems &&...user_systems) {
     return setup_with_resolution<InputAction>(
@@ -468,6 +469,7 @@ static Entity &setup(SystemManager &sm, UserSystems &&...user_systems) {
         std::forward<UserSystems>(user_systems)...);
 }
 
+/// Default renderer; never register both, each drains render_cmds.
 template<typename InputAction>
 static void register_render_systems(
     SystemManager &sm, InputAction toggle_debug = InputAction::None) {
