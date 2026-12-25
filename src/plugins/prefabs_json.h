@@ -140,7 +140,7 @@ inline bool resolve(const std::string &name, const Json &doc,
   done[name] = std::move(bundle);
   return true;
 }
-} // namespace detail_json
+}
 
 inline bool load_json(Registry &registry, const Catalog &catalog,
                       const Json &doc, std::string *error = nullptr) {
@@ -158,7 +158,7 @@ inline bool load_json(Registry &registry, const Catalog &catalog,
     }
   if (!why.empty()) {
     if (error) *error = why;
-    return false; // nothing defined: the document stands or falls whole
+    return false; // document is all-or-nothing
   }
   for (const auto &[name, spec] : doc.items()) {
     (void)spec;
@@ -167,4 +167,4 @@ inline bool load_json(Registry &registry, const Catalog &catalog,
   return true;
 }
 
-} // namespace afterhours::prefabs
+}

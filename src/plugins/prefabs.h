@@ -32,7 +32,7 @@ struct Bundle {
   void add(ComponentSpec spec) {
     for (auto &part : parts)
       if (part.id == spec.id) {
-        part = std::move(spec); // later wins, position kept
+        part = std::move(spec);
         return;
       }
     parts.push_back(std::move(spec));
@@ -77,7 +77,7 @@ template <typename T> void replace(Entity &entity, T value) {
   entity.removeComponentIfExists<T>();
   entity.addComponent<T>(std::move(value));
 }
-} // namespace detail_bundle
+}
 
 template <typename T>
 ComponentSpec component(std::vector<std::string> fields = {}) {
