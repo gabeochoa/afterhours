@@ -39,8 +39,8 @@ RectangleType disc_box(const RGBACapture &c) {
     }
   return {float(x0), float(y0), float(x1 - x0 + 1), float(y1 - y0 + 1)};
 }
-constexpr int LW = 640, LH = 360; // the scene the game lays out in
-constexpr int WW = 640, WH = 520; // a taller window than the scene
+constexpr int LW = 640, LH = 360;
+constexpr int WW = 640, WH = 520;
 void draw_scene() {
   graphics::clear_background(Color{238, 196, 132, 255});
   draw_rectangle({0, 250, LW, 110}, {196, 140, 92, 255});
@@ -56,7 +56,7 @@ void draw_scene() {
   }
   draw_rectangle_outline({4, 4, LW - 8, LH - 8}, {38, 42, 54, 255}, 4.f);
 }
-} // namespace
+}
 
 int main() {
   graphics::Config config;
@@ -136,7 +136,7 @@ int main() {
     end_texture_mode();
     return capture_render_texture_rgba(window);
   };
-  auto before = present({0, 0, float(WW), float(WH)}); // no state: identity
+  auto before = present({0, 0, float(WW), float(WH)});
   auto after = present(view.dest());
   check(before.has_value() && after.has_value(), "captured both presents");
   write_shot(*before, "before.png");
