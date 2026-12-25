@@ -117,12 +117,10 @@ std::vector<MenuItem> edit_items() {
           MenuItem{"Look up \"harbour\"", "", false, false}};
 }
 
-// Text stays away from these samples, so the page colour is the control.
 void check_shadow_band(const RGBACapture &cap, RectangleType panel) {
   const int page = brightness(cap, 70.f, 545.f);
   const float right = panel.x + panel.width + 4.f;
   const float below = panel.y + panel.height + 5.f;
-  // Row boundaries included: row shadows would break at the separator.
   for (float y = panel.y + 18.f; y < panel.y + panel.height - 4.f; y += 11.f)
     CHECK(brightness(cap, right, y) < page - 150);
   CHECK(brightness(cap, panel.x + panel.width * 0.5f, below) < page - 150);
@@ -132,7 +130,7 @@ void check_shadow_band(const RGBACapture &cap, RectangleType panel) {
                    panel.y + panel.height * 0.5f) == page);
 }
 
-} // namespace
+}
 
 TEST(context_menu_shadow_lifts_the_panel_off_the_page) {
   ImmTestHarness h;

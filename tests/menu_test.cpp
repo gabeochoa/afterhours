@@ -1219,9 +1219,8 @@ int shadowed_entities() {
       n++;
   return n;
 }
-} // namespace
+}
 
-// Count the whole tree: the shadow must not become inheritable.
 TEST(menu_shadow_lands_on_the_panel_and_nowhere_else) {
   ImmTestHarness h;
   bool open = true;

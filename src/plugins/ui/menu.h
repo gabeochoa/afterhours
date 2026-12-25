@@ -94,7 +94,7 @@ template <typename Ctx> bool focus_within(Ctx &ctx, EntityID id) {
   return ctx.focus_in_subtree(id);
 }
 
-// Not inheritable on purpose: every row would take one and stripe the panel.
+// Shadows stay non-inheritable, or every row stripes the panel.
 inline void copy_panel_shadow(ComponentConfig &panel,
                               const ComponentConfig &config) {
   if (config.shadow_config.has_value())
@@ -390,7 +390,7 @@ int dropdown_menu(HasUIContext auto &ctx, EntityParent ep_pair,
   // inherit_from, which drops position -- the holder is what gets placed, and
   // the menu anchors to its rect.
   ComponentConfig holder = config;
-  // The panel gets the shadow; the closed trigger shouldn't keep it.
+  // Shadow belongs to the panel, not the closed trigger.
   holder.shadow_config.reset();
   holder.with_debug_name("dropdown_menu");
   init_component(ctx, ep_pair, holder, ComponentType::Div, false,
