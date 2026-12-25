@@ -51,19 +51,28 @@ inline std::string fontstash_name(const char *name) {
 inline void mesh_font_fallbacks(FONScontext *ctx, int new_id);
 inline const char *drawable_text(int font_id, const char *text,
                                  std::string &storage);
+
+// Shutdown resets: freed context address can be reused.
+inline void reset_font_tracking() {
+  graphics::metal_detail::g_font_fallback_ctx = nullptr;
+  graphics::metal_detail::g_font_fallback_pairs.clear();
+  graphics::metal_detail::g_font_ids.clear();
+  graphics::metal_detail::g_font_coverage.clear();
+  graphics::metal_detail::g_missing_glyphs_warned.clear();
+  graphics::metal_detail::g_active_font = FONS_INVALID;
+}
+
 inline Font register_loaded_font(FONScontext *ctx, int id,
                                  font_coverage::Ranges *ranges) {
-  if (ranges)
-    graphics::metal_detail::g_font_coverage[id] = std::move(*ranges);
   // Font ids belong to one fontstash context; a new context resets
   // tracking, since ids from a dead context are meaningless in a new
-  // one. Production never recreates the context; tests do.
+  // one. Tests recreate context; shutdown covers reused address.
   if (ctx != graphics::metal_detail::g_font_fallback_ctx) {
+    reset_font_tracking();
     graphics::metal_detail::g_font_fallback_ctx = ctx;
-    graphics::metal_detail::g_font_fallback_pairs.clear();
-    graphics::metal_detail::g_font_ids.clear();
-    graphics::metal_detail::g_active_font = FONS_INVALID;
   }
+  if (ranges)
+    graphics::metal_detail::g_font_coverage[id] = std::move(*ranges);
   // Track loaded fonts and set the first one as active default
   auto &md = graphics::metal_detail::g_font_ids;
   if (std::find(md.begin(), md.end(), id) == md.end())
@@ -411,6 +420,7 @@ inline bool font_has_glyph(const Font font, int codepoint) {
                                static_cast<uint32_t>(codepoint));
 }
 
+// One warning per codepoint; fallback/dropped stay quiet.
 inline const char *drawable_text(int font_id, const char *text,
                                  std::string &storage) {
   const auto covered = [&](uint32_t cp) {
@@ -422,8 +432,19 @@ inline const char *drawable_text(int font_id, const char *text,
         return true;
     return false;
   };
-  return font_coverage::visible_text(text, covered, storage) ? storage.c_str()
-                                                             : text;
+  // Set, not warn_once: recreation must drop it.
+  const auto missing = [](uint32_t cp) {
+    if (!graphics::metal_detail::g_missing_glyphs_warned.insert(cp).second)
+      return;
+    log_warn("no loaded font has a glyph for U+{:04X}, which draws as a "
+             "replacement glyph. Load a face that covers it -- every loaded "
+             "face already falls back to every other -- or draw the mark as "
+             "a vector.",
+             cp);
+  };
+  return font_coverage::visible_text(text, covered, storage, missing)
+             ? storage.c_str()
+             : text;
 }
 
 } // namespace afterhours
