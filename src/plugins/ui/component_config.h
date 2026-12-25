@@ -553,7 +553,6 @@ struct ComponentConfig {
     dropdown_open_indicator = open;
     return *this;
   }
-  // A ceiling, not a floor: a small window still wins.
   ComponentConfig &with_dropdown_max_visible_rows(size_t rows) {
     dropdown_max_visible_rows = rows;
     return *this;
