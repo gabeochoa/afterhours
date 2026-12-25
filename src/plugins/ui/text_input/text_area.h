@@ -159,7 +159,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   state.cut_disabled = config.text_cut_disabled;
   state.paste_disabled = config.text_paste_disabled;
 
-  // Queued menu edits: host sync and flags done, wrap not yet measured.
   consume_queued_edit_commands(entity, state, text);
 
   if (state.disabled) {

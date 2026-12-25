@@ -764,13 +764,11 @@ enum class EditCommand {
   Redo,
 };
 
-/// State alone. Deletions take the selection; readonly/disabled refuse
-/// mutations (not Copy/SelectAll).
+/// State alone; readonly/disabled refuse mutations.
 /// Returns true if the command did
 /// something (for Paste: the clipboard was non-empty; for Copy: there was
 /// a selection to copy).
-/// Bound fields need the bound overload or queue_edit_command: their
-/// init would read a state-only edit as a host replacement and drop it.
+/// Bound fields need bound overload/queue, or edit drops.
 inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
   const bool mutation = cmd != EditCommand::Copy && cmd != EditCommand::SelectAll;
   if (mutation && s.readonly)
@@ -850,8 +848,7 @@ inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
   return false;
 }
 
-/// Bound form: host rewrite wins first, then the command; bound takes
-/// the result, so caret/selection/undo survive the next widget call.
+/// Host rewrite first; bound takes result.
 template <typename State>
   requires AnyTextInputState<State>
 inline bool apply_edit_command(State &s, std::string &bound,
@@ -870,8 +867,7 @@ inline bool apply_edit_command(State &s, std::string &bound,
 /// Dispatch a command onto whichever text state an entity carries -- the
 /// single-line field's or the text area's. A text area's line index is
 /// rebuilt after a mutation, as its widget does. False when the entity has
-/// no text state, or the command did nothing. State only: see above;
-/// focused-entity senders want queue_edit_command.
+/// no text state, or nothing did. Focused: queue_edit_command.
 inline bool apply_edit_command_to_entity(Entity &entity, EditCommand cmd) {
   if (entity.has<HasTextAreaState>()) {
     auto &s = entity.get<HasTextAreaState>();
@@ -894,9 +890,6 @@ inline bool apply_edit_command_to_entity(Entity &entity, std::string &bound,
   return false;
 }
 
-// Queue lives on the entity, not an id map: ids recycle, components
-// do not outlive their field.
-
 struct HasPendingEditCommands : BaseComponent {
   struct Queued {
     EditCommand command;
@@ -905,7 +898,6 @@ struct HasPendingEditCommands : BaseComponent {
   std::vector<Queued> commands;
 };
 
-/// State owner for an inner field or outer widget; nullptr if neither.
 inline Entity *text_state_owner(Entity &entity) {
   if (entity.has<HasTextAreaState>() || entity.has<HasTextInputState>())
     return &entity;
@@ -919,10 +911,7 @@ inline Entity *text_state_owner(Entity &entity) {
   return nullptr;
 }
 
-/// Queue an edit to run in the field's next widget call, in order,
-/// after host sync and config. False if not a text field. Disabled
-/// drops the batch; it expires after the frame after queueing (menu
-/// picks often arrive post-build). UI thread only.
+/// Next widget call; disabled drops, expires after next frame. UI thread.
 inline bool queue_edit_command(Entity &entity, EditCommand cmd) {
   Entity *owner = text_state_owner(entity);
   if (!owner)
@@ -939,7 +928,6 @@ inline bool queue_edit_command(EntityID id, EditCommand cmd) {
   return queue_edit_command(entity.asE(), cmd);
 }
 
-/// Drain queued edits; true if any did something.
 template <typename State>
   requires AnyTextInputState<State>
 inline bool consume_queued_edit_commands(Entity &entity, State &s,
@@ -949,7 +937,7 @@ inline bool consume_queued_edit_commands(Entity &entity, State &s,
   auto &pending = entity.get<HasPendingEditCommands>();
   if (pending.commands.empty())
     return false;
-  // Swap first: a clipboard provider may queue another edit.
+  // Swap first: clipboard may queue another edit.
   std::vector<HasPendingEditCommands::Queued> batch;
   batch.swap(pending.commands);
 

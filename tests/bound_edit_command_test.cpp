@@ -1,5 +1,3 @@
-// Every widget case rebuilds after the edit: state-only checks are
-// what let the bug ship.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/ui/text_input/component.h>
@@ -23,7 +21,6 @@ Entity *find_by_name(const char *name) {
   return nullptr;
 }
 
-// Harness begin_frame() does not move the frame clock.
 void advance_frame() {
   mouse_edges::close_frame();
   (void)mouse_edges::frame();
@@ -77,7 +74,7 @@ struct Area {
   }
 };
 
-} // namespace
+}
 
 TEST(bound_edit_changes_the_string_and_keeps_earlier_undo_history) {
   clipboard::MemoryProvider memory;
@@ -88,7 +85,7 @@ TEST(bound_edit_changes_the_string_and_keeps_earlier_undo_history) {
   CHECK(text_input::apply_edit_command(f.state(), f.text,
                                        EditCommand::DeleteBack));
   CHECK(f.text == "hell");
-  f.build(); // the frame that used to restore "hello" and clear the stack
+  f.build();
   CHECK(f.text == "hell");
   CHECK(f.state().undo_stack.size() == 1);
 
@@ -102,7 +99,7 @@ TEST(bound_edit_changes_the_string_and_keeps_earlier_undo_history) {
   CHECK(text_input::apply_edit_command(f.state(), f.text, EditCommand::Undo));
   CHECK(f.text == "hell");
   CHECK(text_input::apply_edit_command(f.state(), f.text, EditCommand::Undo));
-  CHECK(f.text == "hello"); // all the way back through the earlier edit
+  CHECK(f.text == "hello");
   f.build();
   CHECK(f.text == "hello");
 }
@@ -124,7 +121,7 @@ TEST(menu_paste_by_focus_id_lands_in_the_bound_string) {
   advance_frame();
   f.build();
   CHECK(f.text == "hello world");
-  CHECK(f.changed); // the widget reports it, so an app can save the draft
+  CHECK(f.changed);
 
   CHECK(text_input::queue_edit_command(f.h.context().focus_id,
                                        EditCommand::Undo));
@@ -172,7 +169,7 @@ TEST(a_batch_queued_after_the_field_built_still_gets_the_next_frame) {
   f.build();
   clipboard::set_text("!");
   CHECK(text_input::queue_edit_command(*f.outer, EditCommand::Paste));
-  advance_frame(); // the field had already built when the menu pick arrived
+  advance_frame();
   f.build();
   CHECK(f.text == "hello!");
 }
@@ -206,7 +203,7 @@ TEST(queued_cut_and_copy_see_the_selection) {
   CHECK(text_input::queue_edit_command(*f.outer, EditCommand::Copy));
   f.build();
   CHECK(clipboard::get_text() == " world");
-  CHECK(f.text == "hello world"); // copy is not a mutation
+  CHECK(f.text == "hello world");
 
   CHECK(text_input::queue_edit_command(*f.outer, EditCommand::Cut));
   f.build();
@@ -226,7 +223,7 @@ TEST(a_disabled_field_drops_the_batch_rather_than_deferring_it) {
   CHECK(f.text == "hello");
   f.disabled = false;
   f.build();
-  CHECK(f.text == "hello"); // not waiting around for the field to come back
+  CHECK(f.text == "hello");
 }
 
 TEST(a_readonly_field_refuses_the_mutation_but_not_the_selection) {
@@ -237,7 +234,7 @@ TEST(a_readonly_field_refuses_the_mutation_but_not_the_selection) {
   clipboard::set_text("!");
   CHECK(text_input::queue_edit_command(*f.outer, EditCommand::Paste));
   CHECK(text_input::queue_edit_command(*f.outer, EditCommand::SelectAll));
-  f.readonly = true; // this frame's config is what counts
+  f.readonly = true;
   f.build();
   CHECK(f.text == "hello");
   CHECK(f.state().has_selection());
@@ -288,7 +285,7 @@ TEST(text_area_menu_paste_keeps_its_lines_and_its_history) {
   a.build();
   CHECK(a.text == "one\ntwo\nthree");
   CHECK(a.changed);
-  CHECK(a.state().line_count() == 3); // the line index followed the paste
+  CHECK(a.state().line_count() == 3);
   CHECK(a.state().undo_stack.size() == 2);
 
   CHECK(text_input::queue_edit_command(*a.outer, EditCommand::Undo));
