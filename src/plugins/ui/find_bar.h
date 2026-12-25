@@ -26,12 +26,12 @@ struct FindEntry {
 
 struct FindMatch {
   std::string entry;
-  size_t begin = 0; // UTF-8 byte offsets into the entry's text
+  size_t begin = 0; // UTF-8 byte offsets
   size_t end = 0;
   bool operator==(const FindMatch &) const = default;
 };
 
-// Surfaces register text (tree-walking misses virtual/folded rows); ASCII-only case fold.
+// Surfaces register text (walks miss folded rows); ASCII case fold.
 class FindSession {
 public:
   void add(FindEntry entry) {
@@ -303,7 +303,7 @@ bool find_action_pressed(auto &ctx, std::string_view name, int key,
   return find_chord_pressed(key, modifiers);
 }
 
-} // namespace detail
+}
 
 ElementResult find_bar(HasUIContext auto &ctx, EntityParent ep_pair,
                        FindSession &session,
@@ -477,6 +477,6 @@ ElementResult searchable_disclosure(
   return result;
 }
 
-} // namespace imm
-} // namespace ui
-} // namespace afterhours
+}
+}
+}

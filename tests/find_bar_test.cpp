@@ -63,7 +63,7 @@ void open_frame(ImmTestHarness &h, FindSession &find) {
   frame(h, find);
 }
 
-} // namespace
+}
 
 TEST(cmd_f_opens_focuses_and_selects_the_query) {
   ImmTestHarness h;
