@@ -99,8 +99,8 @@ struct HasTextInputStateT : BaseComponent {
       : storage(initial_text), cursor_position(initial_text.size()),
         max_length(max_len), cursor_blink_rate(blink_rate) {}
 
-  // Convenience accessors
-  std::string text() const { return storage.str(); }
+  std::string text() const { return std::string(storage.flattened()); }
+  std::string_view flattened() const { return storage.flattened(); }
   size_t text_size() const { return storage.size(); }
 
   bool has_selection() const {
@@ -117,8 +117,8 @@ struct HasTextInputStateT : BaseComponent {
   }
   std::string selected_text() const {
     if (!has_selection()) return "";
-    return storage.str().substr(selection_start(),
-                                selection_end() - selection_start());
+    return storage.substr(selection_start(),
+                          selection_end() - selection_start());
   }
   void clear_selection() { selection_anchor.reset(); }
 };

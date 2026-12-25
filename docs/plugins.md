@@ -241,6 +241,20 @@ Set `enforce_min_touch_target = true` in `UIStylingDefaults::get().get_validatio
 
 The check uses click/drag listener bounds after transforms, scrolling, ancestor clipping and window clipping. Hidden, disabled, pointer-ignored and fully clipped controls are excluded. Partially clipped controls use their remaining clickable area. Register validation updates after UI layout and the overlay after UI rendering, before ending the frame. Both collection modes are supported.
 
+## Text storage
+
+`TextStorage`, `StringStorage`, and `GapBufferStorage` for documents read in pieces:
+
+```cpp
+afterhours::text_input::HasTextInputStateT<GapBufferStorage> field{initial, 0};
+field.storage.for_each_chunk([&](std::string_view run) { draw(run); });
+std::string line = field.storage.substr(start, length);  // copies just that
+```
+
+Readers take zero-copy chunks, `substr`, or cached `flattened()` invalidated by mutation; `text()` copies. Measured 200 KB: 20,000 caret inserts 43 ms string vs 0.2 ms gap; flattening 2,000 edits 13 ms vs 112 ms insert-plus-copy.
+
+Imm widgets bind `std::string &` and flatten per frame, so gap buffer does not speed `text_area`; undo snapshots strings. Custom backends need `flattened`, `substr`, `at`, `for_each_chunk`.
+
 ## Checkbox marks
 
 `ui::imm::checkbox` draws a font-independent checkmark when checked and leaves the unchecked indicator empty. Marks use the existing text color, alignment and inset settings, scale with the control, and respect disabled styling and opacity. `with_checkbox_indicators("yes", "no")` supplies custom text; `("", "")` hides both indicators. The supplied boolean is authoritative on every call; pending clicks toggle that value. External changes update the mark without reporting user input. See WM’s `checkboxes` screen.

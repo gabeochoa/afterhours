@@ -477,6 +477,7 @@ lighting_zones_test \
 	text_area_wrap_cache_test \
 	text_input_test \
 	text_input_on_submit_test \
+	text_storage_test \
 	toast_test \
 	text_wrap_test \
 	inline_objects_test \

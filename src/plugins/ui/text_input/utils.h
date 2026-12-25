@@ -28,7 +28,7 @@ using afterhours::ui::sanitize_utf8;
 
 // Get number of bytes in a UTF-8 character starting at pos
 // Find start of previous UTF-8 character
-inline size_t utf8_prev_char_start(const std::string &str, size_t pos) {
+inline size_t utf8_prev_char_start(std::string_view str, size_t pos) {
   if (pos == 0 || str.empty())
     return 0;
   size_t p = pos - 1;
@@ -170,7 +170,7 @@ inline void replace_text_externally(State &s, const std::string &text) {
   s.storage.clear();
   s.storage.insert(0, sanitize_utf8(text));
   s.cursor_position = std::min(s.cursor_position, s.text_size());
-  const std::string stored = s.text();
+  const std::string_view stored = s.flattened();
   if (s.cursor_position > 0 && s.cursor_position < stored.size() &&
       (static_cast<unsigned char>(stored[s.cursor_position]) & 0xC0) == 0x80)
     s.cursor_position = utf8_prev_char_start(stored, s.cursor_position);
@@ -185,7 +185,7 @@ inline void replace_text_externally(State &s, const std::string &text) {
 inline bool delete_before_cursor(AnyTextInputState auto &s) {
   if (s.cursor_position == 0 || s.text_size() == 0)
     return false;
-  std::string txt = s.text();
+  const std::string_view txt = s.flattened();
   size_t prev = ui::prev_grapheme_start(txt, s.cursor_position);
   s.storage.erase(prev, s.cursor_position - prev);
   s.cursor_position = prev;
@@ -197,7 +197,7 @@ inline bool delete_before_cursor(AnyTextInputState auto &s) {
 inline bool delete_at_cursor(AnyTextInputState auto &s) {
   if (s.cursor_position >= s.text_size())
     return false;
-  std::string txt = s.text();
+  const std::string_view txt = s.flattened();
   s.storage.erase(s.cursor_position,
                   ui::next_grapheme_end(txt, s.cursor_position) -
                       s.cursor_position);
@@ -208,13 +208,13 @@ inline bool delete_at_cursor(AnyTextInputState auto &s) {
 // Move cursor left by one UTF-8 char
 inline void move_cursor_left(AnyTextInputState auto &s) {
   if (s.cursor_position > 0)
-    s.cursor_position = ui::prev_grapheme_start(s.text(), s.cursor_position);
+    s.cursor_position = ui::prev_grapheme_start(s.flattened(), s.cursor_position);
 }
 
 // Move cursor right by one UTF-8 char
 inline void move_cursor_right(AnyTextInputState auto &s) {
   if (s.cursor_position < s.text_size())
-    s.cursor_position = ui::next_grapheme_end(s.text(), s.cursor_position);
+    s.cursor_position = ui::next_grapheme_end(s.flattened(), s.cursor_position);
 }
 
 // Update blink timer, returns true if cursor visible
@@ -277,19 +277,19 @@ inline std::pair<size_t, size_t> select_word_at(
 
 // Move cursor left by one word
 inline void move_cursor_word_left(AnyTextInputState auto &s) {
-  s.cursor_position = find_word_start(s.text(), s.cursor_position);
+  s.cursor_position = find_word_start(s.flattened(), s.cursor_position);
 }
 
 // Move cursor right by one word
 inline void move_cursor_word_right(AnyTextInputState auto &s) {
-  s.cursor_position = find_word_end(s.text(), s.cursor_position);
+  s.cursor_position = find_word_end(s.flattened(), s.cursor_position);
 }
 
 // Delete word before cursor (Ctrl+Backspace / Alt+Backspace)
 inline bool delete_word_before_cursor(AnyTextInputState auto &s) {
   if (s.cursor_position == 0 || s.text_size() == 0)
     return false;
-  size_t ws = find_word_start(s.text(), s.cursor_position);
+  size_t ws = find_word_start(s.flattened(), s.cursor_position);
   s.storage.erase(ws, s.cursor_position - ws);
   s.cursor_position = ws;
   s.changed_since = true;
@@ -300,7 +300,7 @@ inline bool delete_word_before_cursor(AnyTextInputState auto &s) {
 inline bool delete_word_after_cursor(AnyTextInputState auto &s) {
   if (s.cursor_position >= s.text_size())
     return false;
-  size_t we = find_word_end(s.text(), s.cursor_position);
+  size_t we = find_word_end(s.flattened(), s.cursor_position);
   s.storage.erase(s.cursor_position, we - s.cursor_position);
   s.changed_since = true;
   return true;
@@ -328,7 +328,7 @@ inline size_t find_line_end(std::string_view text, size_t pos) {
 
 // Delete from cursor to the start of its line (macOS Cmd+Backspace).
 inline bool delete_to_line_start(AnyTextInputState auto &s) {
-  const size_t start = find_line_start(s.text(), s.cursor_position);
+  const size_t start = find_line_start(s.flattened(), s.cursor_position);
   if (start == s.cursor_position)
     return false;
   s.storage.erase(start, s.cursor_position - start);
@@ -340,7 +340,7 @@ inline bool delete_to_line_start(AnyTextInputState auto &s) {
 // Delete from cursor to the end of its line (macOS Ctrl+K). The newline
 // itself is not consumed, matching deleteToEndOfLine.
 inline bool delete_to_line_end(AnyTextInputState auto &s) {
-  const size_t end = find_line_end(s.text(), s.cursor_position);
+  const size_t end = find_line_end(s.flattened(), s.cursor_position);
   if (end == s.cursor_position)
     return false;
   s.storage.erase(s.cursor_position, end - s.cursor_position);
@@ -433,7 +433,7 @@ inline void move_cursor_visual_row(AnyTextAreaState auto &s, int delta,
     return;
   const size_t target = static_cast<size_t>(static_cast<int>(row) + delta);
 
-  const std::string text = s.text();
+  const std::string_view text = s.flattened();
   const std::string cur = cache.line_text(text, row);
   const size_t col = std::min(cache.column_at_offset(s.cursor_position),
                               cur.size());
@@ -503,7 +503,7 @@ inline bool delete_before_cursor_multiline(AnyTextAreaState auto &s) {
   if (s.cursor_position == 0 || s.text_size() == 0)
     return false;
 
-  std::string txt = s.text();
+  const std::string_view txt = s.flattened();
   size_t prev = ui::prev_grapheme_start(txt, s.cursor_position);
 
   // Check if we're deleting a newline
@@ -528,7 +528,7 @@ inline bool delete_at_cursor_multiline(AnyTextAreaState auto &s) {
   if (s.cursor_position >= s.text_size())
     return false;
 
-  std::string txt = s.text();
+  const std::string_view txt = s.flattened();
 
   // Check if we're deleting a newline
   bool deleting_newline = (txt[s.cursor_position] == '\n');
