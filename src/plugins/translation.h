@@ -169,7 +169,7 @@ struct translation_plugin : developer::Plugin {
       return empty;
     }
 
-    // Stateless per-key fallback, so switches cannot leave previous language.
+    // Stateless, so switches can't leave the previous language.
     const TranslatableStringType *find(StringKeyEnum key) const {
       for (const Language wanted : {current_language, Language::English}) {
         const auto language = translations.find(wanted);
@@ -219,7 +219,6 @@ struct translation_plugin : developer::Plugin {
 
   static void register_update_systems(SystemManager &) {}
 
-  // Test this: fallback must not let partial locales stay quiet.
   static std::vector<std::string>
   completeness_problems(const LanguageMap &translations) {
     if (translations.empty())
@@ -255,7 +254,7 @@ struct translation_plugin : developer::Plugin {
       for (const auto &[key, source] : english->second) {
         const auto it = strings.find(key);
         if (it == strings.end())
-          continue; // completeness_problems owns missing keys; lookup falls back per key
+          continue; // completeness_problems reports these
         auto want = ui::inline_tokens(source.get_text());
         auto got = ui::inline_tokens(it->second.get_text());
         std::sort(want.begin(), want.end());
