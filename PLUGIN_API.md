@@ -27,6 +27,8 @@ PluginContext(systems).use(WeatherPlugin{.wind = 2.f});
 Check a plugin at compile time with
 `static_assert(InstallablePlugin<WeatherPlugin>);`.
 
+For a complete plugin outside the library, copy `examples/catalog/plugins/external_plugin`.
+
 ## Stage
 
 Systems run by stage, in registration order inside a stage.
