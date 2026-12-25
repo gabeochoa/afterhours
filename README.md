@@ -66,8 +66,8 @@ AFTER_HOURS_USE_PSX
 AFTER_HOURS_IMM_UI
 - enables the immediate-mode UI helpers (div/button/slider/...)
 
-AFTER_HOURS_INCLUDE_DERIVED_CHILDREN
-- Allows access to for_each_with_derived which will return all entities which match a component or a components children (TODO add an example) 
+Derived components (no define)
+- A system matches the exact component type it named. Set `include_derived_children = true` in the system's constructor to match that component or anything derived from it; the manager then calls `for_each_with_derived` instead of `for_each_with`, handing you the base reference, so virtuals dispatch and subclass fields don't. It scans every entity rather than the membership candidates, which is why it is opt-in. There is no `AFTER_HOURS_INCLUDE_DERIVED_CHILDREN` define; this section used to claim there was. See examples/catalog/core/derived_children.
 
 AFTER_HOURS_REPLACE_LOGGING
 - afterhours then defines no logging; the host must declare all five of these before including any afterhours header:
