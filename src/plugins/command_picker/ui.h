@@ -21,6 +21,22 @@ struct PanelState : BaseComponent {
   bool focus_requested = true;
 };
 
+inline std::vector<ui::TextSpan> highlighted(std::string_view label,
+                                             const std::vector<fuzzy::Range> &ranges,
+                                             Color plain, Color matched) {
+  std::vector<ui::TextSpan> spans;
+  size_t at = 0;
+  for (const auto &range : ranges) {
+    if (range.begin > at)
+      spans.push_back({std::string(label.substr(at, range.begin - at)), plain});
+    spans.push_back({std::string(label.substr(range.begin, range.end - range.begin)),
+                     matched, colors::FontWeight::Bold});
+    at = range.end;
+  }
+  if (at < label.size()) spans.push_back({std::string(label.substr(at)), plain});
+  return spans;
+}
+
 }
 
 inline bool panel(ui::imm::HasUIContext auto &ctx, ui::imm::EntityParent parent,
@@ -114,9 +130,17 @@ inline bool panel(ui::imm::HasUIContext auto &ctx, ui::imm::EntityParent parent,
     text.with_size({percent(1.f), percent(0.5f)}).with_alignment(TextAlignment::Left)
         .with_text_overflow(TextOverflow::Ellipsis).with_ignore_pointer_events();
     auto title = text;
-    div(ctx, mk(column.ent(), 0), title.with_label(entry.label)
-        .with_custom_text_color(row_config.custom_text_color.value_or(
-            i == picker.selected() ? ctx.theme.accent : ctx.theme.font)));
+    const auto &ranges = picker.label_ranges(i);
+    if (ranges.empty()) {
+      title.with_label(entry.label).with_custom_text_color(
+          row_config.custom_text_color.value_or(
+              i == picker.selected() ? ctx.theme.accent : ctx.theme.font));
+    } else {
+      title.with_styled_label(detail::highlighted(
+          entry.label, ranges,
+          row_config.custom_text_color.value_or(ctx.theme.font), ctx.theme.accent));
+    }
+    div(ctx, mk(column.ent(), 0), title);
     auto description_config = text;
     div(ctx, mk(column.ent(), 1), description_config.with_label(description)
         .with_custom_text_color(ctx.theme.font_muted).apply_overrides(style.detail));

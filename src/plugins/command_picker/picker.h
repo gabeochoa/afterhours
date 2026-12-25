@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../fuzzy_match.h"
 #include "../terminal/console.h"
 
 namespace afterhours::command_picker {
@@ -13,23 +14,12 @@ struct Entry {
 
 namespace detail {
 
-inline std::optional<int> match_score(std::string_view text, std::string_view query) {
-  size_t position = 0;
-  int score = 0;
-  size_t previous = std::string_view::npos;
-  for (unsigned char c : query) {
-    if (std::isspace(c)) continue;
-    const auto start = position;
-    while (position < text.size() &&
-           std::tolower(static_cast<unsigned char>(text[position])) != std::tolower(c)) ++position;
-    if (position == text.size()) return {};
-    score += 10;
-    if (position == 0 || !std::isalnum(static_cast<unsigned char>(text[position - 1]))) score += 12;
-    if (previous != std::string_view::npos && position == previous + 1) score += 8;
-    score -= static_cast<int>(std::min(position - start, size_t{20}));
-    previous = position++;
-  }
-  return score;
+inline std::string without_whitespace(std::string_view query) {
+  std::string out;
+  for (char c : query)
+    if (std::string_view(" \t\n\r\f\v").find(c) == std::string_view::npos)
+      out += c;
+  return out;
 }
 
 }
@@ -55,30 +45,46 @@ class Picker {
     result = {};
     selected_ = 0;
     matches_.clear();
-    std::vector<std::pair<int, size_t>> ranked;
+    ranges_by_match.clear();
+    const std::string wanted = detail::without_whitespace(query);
+    struct Ranked {
+      int score;
+      size_t index;
+      std::vector<fuzzy::Range> ranges;
+    };
+    std::vector<Ranked> ranked;
     for (size_t i = 0; i < entries_.size(); ++i) {
       const auto &entry = entries_[i];
-      const auto label = detail::match_score(entry.label, query);
-      const auto command = detail::match_score(entry.command, query);
-      const auto category = detail::match_score(entry.category, query);
+      const auto label = fuzzy::match(wanted, entry.label);
+      const auto command = fuzzy::match(wanted, entry.command);
+      const auto category = fuzzy::match(wanted, entry.category);
       if (!label && !command && !category) continue;
-      ranked.emplace_back(std::max({label.value_or(-100000), command.value_or(-100000),
-                                    category.value_or(-100000)}), i);
+      const auto score = [](const std::optional<fuzzy::Match> &found) {
+        return found ? found->score : -100000;
+      };
+      ranked.push_back({std::max({score(label), score(command), score(category)}), i,
+                        label ? label->ranges : std::vector<fuzzy::Range>{}});
     }
     std::stable_sort(ranked.begin(), ranked.end(), [&](const auto &a, const auto &b) {
-      if (a.first != b.first) return a.first > b.first;
-      const auto &left = entries_[a.second];
-      const auto &right = entries_[b.second];
+      if (a.score != b.score) return a.score > b.score;
+      const auto &left = entries_[a.index];
+      const auto &right = entries_[b.index];
       if (left.category != right.category) return left.category < right.category;
       return left.label < right.label;
     });
-    for (const auto &[score, index] : ranked) matches_.push_back(index);
+    for (auto &found : ranked) {
+      matches_.push_back(found.index);
+      ranges_by_match.push_back(std::move(found.ranges));
+    }
     return true;
   }
 
   size_t count() const { return matches_.size(); }
   size_t selected() const { return selected_; }
   const Entry &entry(size_t match) const { return entries_.at(matches_.at(match)); }
+  const std::vector<fuzzy::Range> &label_ranges(size_t match) const {
+    return ranges_by_match.at(match);
+  }
 
   void select(size_t match) {
     if (match >= count()) return;
@@ -116,6 +122,7 @@ class Picker {
  private:
   std::vector<Entry> entries_;
   std::vector<size_t> matches_;
+  std::vector<std::vector<fuzzy::Range>> ranges_by_match;
   size_t selected_ = 0;
   std::string previous_query_;
   bool dirty_ = true;

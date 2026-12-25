@@ -90,6 +90,7 @@ ALL_TESTS := \
 	wheel_delta_kind_test \
 	command_picker_test \
 	command_picker_ui_test \
+	fuzzy_match_test \
 	terminal_test \
 	terminal_commands_test \
 	three_d_commands_test \
