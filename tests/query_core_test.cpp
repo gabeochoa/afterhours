@@ -1,5 +1,3 @@
-// Position+compatibility; SKIP_ENTITY_QUERY_MODIFICATIONS must work.
-
 #define SKIP_ENTITY_QUERY_MODIFICATIONS
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
@@ -47,7 +45,6 @@ struct CustomQuery : EntityQuery<CustomQuery> {
   }
 };
 
-// One core, one set of nested types, whatever the fluent type is.
 static_assert(std::is_same_v<EntityQuery<>::Modification,
                              EntityQuery<CustomQuery>::Modification>);
 static_assert(
@@ -59,7 +56,6 @@ static_assert(std::is_same_v<EntityQuery<>::QueryOptions,
 static_assert(sizeof(EntityQuery<>) == sizeof(EntityQueryCore));
 static_assert(sizeof(EntityQuery<>) <= 200);
 
-// CRTP still does the one job it is left with.
 static_assert(std::is_same_v<decltype(std::declval<CustomQuery &>().take(1)),
                              CustomQuery &>);
 static_assert(
@@ -77,7 +73,7 @@ static std::vector<int> scores_of(const RefEntities &entities) {
 }
 
 int main() {
-  // Tag filter: membership seeding would hide take position.
+  // Seeding would hide take position.
   {
     EntityCollection ec;
     for (int i = 0; i < 6; i++) {
@@ -88,7 +84,6 @@ int main() {
     }
     ec.cleanup();
 
-    // First two entities are 0 and 1, and only 1 is tagged.
     CHECK((scores_of(EntityQuery(ec).take(2).whereHasTag(TagId{3}).gen()) ==
            std::vector<int>{1}));
     CHECK((scores_of(EntityQuery(ec).whereHasTag(TagId{3}).take(2).gen()) ==
@@ -110,12 +105,12 @@ int main() {
                          .whereHasTag(TagId{3})
                          .gen()) == std::vector<int>{5, 3}));
 
-    // Re-running one query still sees a spent take(), as it always has.
+    // Re-run sees spent take().
     auto spent = EntityQuery(ec).take(2);
     CHECK(spent.gen().size() == 2);
     CHECK(spent.values_ignore_cache({}).empty());
 
-    // Copy has own count; shared_ptr used to empty it.
+    // Copy has own count.
     auto original = EntityQuery(ec).take(2);
     auto copy = original;
     CHECK(original.gen().size() == 2);
@@ -190,14 +185,12 @@ int main() {
         [&streamed](Entity &) { streamed++; });
     CHECK(streamed == 3);
 
-    // whereIndexed under SKIP_..., formerly uncompilable.
     ec.add_index<Alpha>([](const Alpha &a) { return a.group; });
     CHECK(EntityQuery(ec).whereIndexed<Alpha>(1).gen().size() == 2);
     CHECK(EntityQuery(ec).whereIndexed<Alpha>(1).take(1).gen().size() == 1);
     CHECK(EntityQuery(ec).whereIndexed<Alpha>(7).gen().empty());
   }
 
-  // Nested spellings register, even cross query type.
   {
     EntityCollection ec;
     std::vector<EntityID> ids;
@@ -257,7 +250,6 @@ int main() {
               .score_at_least(1)
               .gen()
               .size() == 1);
-    // A Modification from the custom type on a plain query.
     CHECK(EntityQuery(ec)
               .add_mod(new CustomQuery::ScoreAtLeast(3))
               .gen()

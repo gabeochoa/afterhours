@@ -26,18 +26,16 @@
 #endif
 namespace afterhours {
 
-// Query engine, no template parameter, nothing virtual.
 struct EntityQueryCore {
     using FilterFn = std::function<bool(const Entity &)>;
     using OrderByFn = std::function<bool(const Entity &, const Entity &)>;
 
-    // Custom mods still register via add_mod() as FilterFn mod.
     struct Modification {
         virtual ~Modification() = default;
         virtual bool operator()(const Entity &) const = 0;
     };
 
-    // Public spellings; query records data. SKIP_... accepted, does nothing.
+    // SKIP_... accepted, does nothing.
     struct Not : Modification {
         std::unique_ptr<Modification> mod;
         explicit Not(Modification *m) : mod(m) {}
@@ -328,7 +326,7 @@ struct EntityQueryCore {
         return results[random_index];
     }
 
-    // Defaults spelled out: nested struct incomplete here.
+    // Nested struct incomplete here.
     EntityQueryCore(const QueryOptions &options = {false, false}
 #if defined(AFTER_HOURS_DEBUG)
                 ,
@@ -390,7 +388,7 @@ struct EntityQueryCore {
     explicit EntityQueryCore(const Entities &entsIn) : entities(entsIn) {}
 
    protected:
-    // Ordered data; limit in mod, copies copy count not share it.
+    // Copies copy limit count.
     struct Mod {
         enum struct Kind : std::uint8_t {
             Limit,
@@ -406,10 +404,8 @@ struct EntityQueryCore {
 
         Kind kind;
         bool negated = false;
-        // Entity id, limit amount, or tag id, by kind.
         int value = 0;
         mutable int taken = 0;
-        // Component ids are capped at max_num_components, an array extent.
         std::uint32_t component_id = 0;
         TagBitset tags{};
         FilterFn filter;
@@ -418,7 +414,7 @@ struct EntityQueryCore {
             bool result = false;
             switch (kind) {
                 case Kind::Limit:
-                    // >= so take(n) yields n, not n+1.
+                    // >= so take(n) yields n.
                     if (taken >= value) return false;
                     taken++;
                     return true;
@@ -429,7 +425,7 @@ struct EntityQueryCore {
                     result = entity.cleanup;
                     break;
                 case Kind::Component:
-                    // has<T>() by id; debug traces don't fire per entity.
+                    // Debug traces don't fire per entity.
                     result = entity.componentSet.test(component_id);
                     break;
                 case Kind::Tag:
@@ -548,7 +544,7 @@ struct EntityQueryCore {
     // How many mods were registered before the orderby; they run before the
     // sort.
     std::optional<size_t> orderby_index;
-    // Chain order: take/orderby mean their position.
+    // Chain order is position.
     std::vector<Mod> mods;
     mutable RefEntities ents;
     mutable bool ran_query = false;
@@ -684,13 +680,12 @@ struct EntityQueryCore {
     }
 };
 
-// CRTP spelling only; engine is core's.
 template<typename Derived = void>  //
 struct EntityQuery : EntityQueryCore {
     using TReturn =
         std::conditional_t<std::is_same_v<Derived, void>, EntityQuery, Derived>;
 
-    // Public before the split, so public still.
+    // Public before split.
     using EntityQueryCore::seed_from_id;
 
     EntityQuery(const QueryOptions &options = {}
@@ -726,13 +721,12 @@ struct EntityQuery : EntityQueryCore {
 
     explicit EntityQuery(const Entities &entsIn) : EntityQueryCore(entsIn) {}
 
-    // Heap Modification*, owned by query from here.
+    // Heap, owned by query.
     TReturn &add_mod(Modification *mod) {
         push_custom_mod(mod);
         return self();
     }
 
-    // add_filter: preferred way to register filters in new code.
     TReturn &add_filter(FilterFn fn) {
         push_filter(std::move(fn));
         return self();
@@ -745,10 +739,7 @@ struct EntityQuery : EntityQueryCore {
 
     TReturn &first() { return take(1); }
 
-    // The entities registered under `key` in an index built by
-    // EntityCollection::add_index. The filter is always added and is on its
-    // own the correct answer, so seeding is purely a narrowing of what gets
-    // walked: an unseedable query still returns the same set, just slower.
+    // Filter always correct; seed narrows.
     template<typename C, typename Key>
     TReturn &whereIndexed(const Key &key) {
         const EntityCollection *collection = source_collection();
@@ -760,8 +751,7 @@ struct EntityQuery : EntityQueryCore {
             Entities candidates;
             for (const EntityHandle h : collection->indexed<C, Key>(key)) {
                 ++EntityCollection::stats().bucket_resolves;
-                // A row whose entity died since the last rebuild resolves to
-                // nothing and is dropped, which is why buckets hold handles.
+                // Buckets hold handles: dead rows drop.
                 if (const OptEntity e = collection->resolve(h))
                     candidates.push_back(
                         collection->getEntityAsSharedPtr(e.asE()));
@@ -848,10 +838,7 @@ struct EntityQuery : EntityQueryCore {
         return self();
     }
 
-    // -----------------------------------------------------------------------
-    // Component-scoped filters. Both imply has<T>() and
-    // short-circuit on it, so the predicate never sees a missing component.
-    // -----------------------------------------------------------------------
+    // Imply has<T>(); predicate never missing.
     template<typename T, typename Fn>
     TReturn &whereComponentAndLambda(Fn &&pred) {
         note_required(components::get_type_id<T>());
@@ -860,7 +847,7 @@ struct EntityQuery : EntityQueryCore {
         });
     }
 
-    // The value is copied into the filter; a FilterFn outlives the call.
+    // Value copied: FilterFn outlives call.
     template<typename T, typename M>
     TReturn &whereFieldHasValue(M T::*field, std::type_identity_t<M> value) {
         note_required(components::get_type_id<T>());
@@ -869,8 +856,7 @@ struct EntityQuery : EntityQueryCore {
         });
     }
 
-    // Sort the whole set by projected key; pairs with gen_min_by/gen_max_by,
-    // so orderByMin(k).gen_first() and gen_min_by(k) agree.
+    // Agrees with gen_min_by/gen_max_by.
     template<typename KeyFn>
     TReturn &orderByMin(KeyFn key_fn) {
         return orderByLambda([key_fn](const Entity &a, const Entity &b) {
@@ -885,9 +871,6 @@ struct EntityQuery : EntityQueryCore {
         });
     }
 
-    // -----------------------------------------------------------------------
-    // Template tag overloads, delegating to the TagId/Bitset versions above.
-    // -----------------------------------------------------------------------
     template<typename TEnum, std::enable_if_t<std::is_enum_v<TEnum>, int> = 0>
     auto &whereHasTag(const TEnum tag_enum) {
         return whereHasTag(static_cast<TagId>(tag_enum));
