@@ -4,6 +4,7 @@
 #include <bitset>
 #include <functional>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -217,6 +218,9 @@ struct ComponentConfig {
   // Bevel border configuration
   std::optional<BevelBorder> bevel_config;
 
+  // Pointer, not inline (304 bytes); builders clone on write.
+  std::shared_ptr<const StateEdges> state_edges;
+
   // Text stroke/outline configuration
   std::optional<TextStroke> text_stroke_config;
 
@@ -424,6 +428,57 @@ struct ComponentConfig {
                               float thickness = 1.0f) {
     bevel_config = BevelBorder{light, dark, thickness, style};
     return *this;
+  }
+  // Hover: Split mode only, and skip-hover (the fill) doesn't stop it.
+  StateEdges &state_edges_for_write() {
+    auto edges = std::make_shared<StateEdges>(
+        state_edges ? *state_edges : StateEdges{});
+    state_edges = edges;
+    return *edges;
+  }
+  ComponentConfig &with_hover_border(const Border &border) {
+    state_edges_for_write().hover_border = border;
+    return *this;
+  }
+  ComponentConfig &with_hover_border(Color color, Size thickness,
+                                     BorderStyle style = BorderStyle::Solid) {
+    return with_hover_border(Border::all(color, thickness, style));
+  }
+  ComponentConfig &with_hover_border(Color color, float thickness = 1.0f,
+                                     BorderStyle style = BorderStyle::Solid) {
+    return with_hover_border(color, pixels(thickness), style);
+  }
+  ComponentConfig &with_pressed_border(const Border &border) {
+    state_edges_for_write().pressed_border = border;
+    return *this;
+  }
+  ComponentConfig &with_pressed_border(Color color, Size thickness,
+                                       BorderStyle style = BorderStyle::Solid) {
+    return with_pressed_border(Border::all(color, thickness, style));
+  }
+  ComponentConfig &with_pressed_border(Color color, float thickness = 1.0f,
+                                       BorderStyle style = BorderStyle::Solid) {
+    return with_pressed_border(color, pixels(thickness), style);
+  }
+  ComponentConfig &with_hover_bevel(const BevelBorder &bevel) {
+    state_edges_for_write().hover_bevel = bevel;
+    return *this;
+  }
+  ComponentConfig &with_hover_bevel(BevelStyle style,
+                                    Color light = Color{255, 255, 255, 255},
+                                    Color dark = Color{128, 128, 128, 255},
+                                    float thickness = 1.0f) {
+    return with_hover_bevel(BevelBorder{light, dark, thickness, style});
+  }
+  ComponentConfig &with_pressed_bevel(const BevelBorder &bevel) {
+    state_edges_for_write().pressed_bevel = bevel;
+    return *this;
+  }
+  ComponentConfig &with_pressed_bevel(BevelStyle style,
+                                      Color light = Color{255, 255, 255, 255},
+                                      Color dark = Color{128, 128, 128, 255},
+                                      float thickness = 1.0f) {
+    return with_pressed_bevel(BevelBorder{light, dark, thickness, style});
   }
   // Button variant APIs
   ComponentConfig &with_button_variant(ButtonVariant variant) {
@@ -1617,6 +1672,14 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.segments = overrides.segments;
     if (overrides.bevel_config.has_value())
       merged.bevel_config = overrides.bevel_config;
+    if (overrides.state_edges) {
+      StateEdges &edges = merged.state_edges_for_write();
+      const StateEdges &from = *overrides.state_edges;
+      if (from.hover_border) edges.hover_border = from.hover_border;
+      if (from.pressed_border) edges.pressed_border = from.pressed_border;
+      if (from.hover_bevel) edges.hover_bevel = from.hover_bevel;
+      if (from.pressed_bevel) edges.pressed_bevel = from.pressed_bevel;
+    }
     if (overrides.nine_slice_config.has_value())
       merged.nine_slice_config = overrides.nine_slice_config;
 

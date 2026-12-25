@@ -475,6 +475,12 @@ inline void apply_border(Entity &entity, const ComponentConfig &config) {
     hb->border = config.border_config.value();
 }
 
+inline void apply_state_edges(Entity &entity, const ComponentConfig &config) {
+  if (auto *edges = entity.toggleComponent<HasStateEdges>(
+          config.state_edges && config.state_edges->any()))
+    edges->edges = *config.state_edges;
+}
+
 inline void apply_bevel(Entity &entity, const ComponentConfig &config) {
   entity.toggleComponent<HasBevelBorder>(
       config.has_bevel(),
@@ -813,6 +819,7 @@ Entity &parent, const ComponentConfig &config,
   apply_glow(entity, config);
   apply_border(entity, config);
   apply_bevel(entity, config);
+  apply_state_edges(entity, config);
   apply_nine_slice(entity, config);
   apply_on_draw(entity, config);
   apply_gradient_line(entity, config);
