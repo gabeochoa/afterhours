@@ -56,7 +56,7 @@ ComponentConfig rail() {
       .with_debug_name("strip");
 }
 
-} // namespace
+}
 
 TEST(two_thousand_marks_are_one_entity_in_both_renderers) {
   for (int batched = 0; batched < 2; ++batched) {

@@ -888,8 +888,6 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
   return g;
 }
 
-// Strip geometry lives here because the hit test and renderers may not
-// include the imm headers. imm::strip is the API.
 struct HasStrip : BaseComponent {
   struct Slot {
     float offset = 0.f;

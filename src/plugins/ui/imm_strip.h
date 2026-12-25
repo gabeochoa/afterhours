@@ -52,12 +52,7 @@ template <typename Payload> struct StripResult {
   Entity &ent() const { return element.ent(); }
 };
 
-/// A strip of marks as one entity, hit-tested in its final on-screen frame.
-/// Items are copied onto it; invalid ones keep their index and are skipped,
-/// and items past the end draw but never hit. No keyboard or per-item
-/// accessibility on purpose — name the strip, and give the thing it
-/// summarises the keyboard path.
-/// The range is a template so a vector deduces its payload; a span wouldn't.
+/// No keyboard or per-item accessibility; name the strip itself.
 template <typename ItemsRange, typename Draw>
 auto strip(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
            const ItemsRange &items_range, Draw &&draw,
@@ -98,8 +93,7 @@ auto strip(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
 
   if (!config.draw_only && !config.ignore_pointer_events)
     config.with_hoverable();
-  // Read the component at render time: hover resolves after layout, in this
-  // frame, so a build-time capture would paint last frame's.
+  // Read hover at render time, or it paints last frame's.
   config.with_on_draw_fg(
       [id = entity.id, caller_fg = config.on_draw_fg,
        draw = std::forward<Draw>(draw)](

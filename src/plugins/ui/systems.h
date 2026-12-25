@@ -692,8 +692,7 @@ template <typename InputAction>
 struct EndUIContextManager : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &, UIContext<InputAction> &context,
                              float) override {
-    // Housekeeping isn't gated on focus: a pressed hoverable that takes
-    // none stayed active, and no later press could be claimed from ROOT.
+    // Not gated on focus, or a pressed hoverable stays active.
     if (context.mouse.left_down) {
       if (context.is_active(context.ROOT)) {
         context.set_active(context.FAKE);
