@@ -54,7 +54,7 @@ void early_toast_lookup(EntityCollection &collection, int &line) {
   (void)collection.get_singleton_cmp<Toast>();
 }
 
-} // namespace
+}
 
 int main() {
   log_sink_fn = [](const char *, const char *message) {
