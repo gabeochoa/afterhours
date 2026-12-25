@@ -242,7 +242,7 @@ inline bool overlaps(RectangleType a, RectangleType b) {
 
 } // namespace rect
 
-// Fluent spelling of rect::; converts implicitly to/from RectangleType.
+// Converts implicitly to/from RectangleType.
 struct Rect {
   float x = 0.f;
   float y = 0.f;
