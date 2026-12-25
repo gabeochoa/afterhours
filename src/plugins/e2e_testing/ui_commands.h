@@ -101,50 +101,39 @@ inline RefEntities resolve_ui_candidates(
     const std::string &needle, EntityID scope, UIMatchKind kind,
     UIVisibility vis,
     const std::function<bool(Entity &)> &extra = nullptr) {
-  RefEntities out;
   // TODO: make kind/visibility first-class query modifiers (whereRendered/whereClickable?) instead of hand-rolled predicates here.
-  for (Entity &e : ui_query()
-           .whereHasComponent<ui::UIComponent>()
-           .whereLambdaIf(kind == UIMatchKind::DebugName,
-                          [&](const Entity &cand) {
-                            return cand.has<ui::UIComponentDebug>() &&
-                                   cand.get<ui::UIComponentDebug>().name() ==
-                                       needle;
-                          })
-           .whereLambdaIf(kind == UIMatchKind::TextExact,
-                          [&](const Entity &cand) {
-                            return cand.has<ui::HasLabel>() &&
-                                   cand.get<ui::HasLabel>().label == needle;
-                          })
-           .whereLambdaIf(kind == UIMatchKind::TextSubstring,
-                          [&](const Entity &cand) {
-                            return cand.has<ui::HasLabel>() &&
-                                   cand.get<ui::HasLabel>().label.find(
-                                       needle) != std::string::npos;
-                          })
-           .whereLambdaIf(scope != -1,
-                          [&](const Entity &cand) {
-                            return is_within_scope(cand, scope);
-                          })
-           .whereLambdaIf(vis == UIVisibility::Rendered,
-                          [&](const Entity &cand) {
-                            return cand.get<ui::UIComponent>()
-                                .was_rendered_to_screen;
-                          })
-           .whereLambdaIf(vis == UIVisibility::RenderedPartiallyVisible,
-                          [&](const Entity &cand) {
-                            return cand.get<ui::UIComponent>()
-                                       .was_rendered_to_screen &&
-                                   is_partially_visible(cand);
-                          })
-           .whereLambdaIf(vis == UIVisibility::Clickable,
-                          [&](const Entity &cand) {
-                            return cand.get<ui::UIComponent>()
-                                       .was_rendered_to_screen &&
-                                   visible_center(const_cast<Entity &>(cand))
-                                       .has_value();
-                          })
-           .gen()) {
+  const RefEntities matched =
+      kind == UIMatchKind::DebugName
+          ? ui::entities_by_debug_name(needle)
+          : ui_query()
+                .whereHasComponent<ui::UIComponent>()
+                .whereLambdaIf(kind == UIMatchKind::TextExact,
+                               [&](const Entity &cand) {
+                                 return cand.has<ui::HasLabel>() &&
+                                        cand.get<ui::HasLabel>().label ==
+                                            needle;
+                               })
+                .whereLambdaIf(kind == UIMatchKind::TextSubstring,
+                               [&](const Entity &cand) {
+                                 return cand.has<ui::HasLabel>() &&
+                                        cand.get<ui::HasLabel>().label.find(
+                                            needle) != std::string::npos;
+                               })
+                .gen();
+  RefEntities out;
+  for (Entity &e : matched) {
+    if (!e.has<ui::UIComponent>())
+      continue;
+    if (scope != -1 && !is_within_scope(e, scope))
+      continue;
+    if (vis != UIVisibility::Any &&
+        !e.get<ui::UIComponent>().was_rendered_to_screen)
+      continue;
+    if (vis == UIVisibility::RenderedPartiallyVisible &&
+        !is_partially_visible(e))
+      continue;
+    if (vis == UIVisibility::Clickable && !visible_center(e).has_value())
+      continue;
     if (extra && !extra(e)) continue;
     out.push_back(e);
   }
@@ -187,12 +176,8 @@ struct ScopeOutcome {
 };
 inline ScopeOutcome resolve_scope_entity(const std::string &scope_name) {
   ScopeOutcome out;
-  for (Entity &e : ui_query()
-           .whereHasComponent<ui::UIComponentDebug>()
-           .whereLambda([&](const Entity &cand) {
-             return cand.get<ui::UIComponentDebug>().name_value == scope_name;
-           })
-           .gen()) {
+  // name(), not name_value: an unknown widget kept its old string there.
+  for (Entity &e : ui::entities_by_debug_name(scope_name)) {
     out.id = e.id;
     out.count++;
   }

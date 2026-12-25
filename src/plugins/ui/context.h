@@ -84,6 +84,35 @@ static inline bool is_mouse_inside(const input::MousePosition &mouse_pos,
          mouse_pos.y >= rect.y && mouse_pos.y <= rect.y + rect.height;
 }
 
+namespace detail {
+// Verify identity and current name, or pooled shells answer.
+inline Entity *debug_name_entity(const DebugNameEntry &entry,
+                                 std::string_view name) {
+  OptEntity entity =
+      UICollectionHolder::get().collection.getEntityForID(entry.id);
+  if (!entity.valid() || !entity.asE().has<UIComponentDebug>() ||
+      &entity.asE().get<UIComponentDebug>() != entry.component ||
+      entity.asE().get<UIComponentDebug>().name() != name)
+    return nullptr;
+  return &entity.asE();
+}
+} // namespace detail
+
+// UI collection only; names aren't unique, so return all.
+inline RefEntities entities_by_debug_name(std::string_view name) {
+  RefEntities out;
+  for (const auto &entry : detail::debug_name_entries(name))
+    if (Entity *entity = detail::debug_name_entity(entry, name))
+      out.push_back(*entity);
+  return out;
+}
+
+inline Entity *find_by_debug_name(std::string_view name) {
+  for (const auto &entry : detail::debug_name_entries(name))
+    if (Entity *entity = detail::debug_name_entity(entry, name))
+      return entity;
+  return nullptr;
+}
 struct RenderInfo {
   EntityID id;
   int layer = 0;
@@ -321,14 +350,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   bool has_focus(EntityID id) const { return focus_id == id; }
 
   [[nodiscard]] EntityID entity_by_debug_name(std::string_view name) const {
-    const auto entity = EntityQuery<>(UICollectionHolder::get().collection,
-                                      {.ignore_temp_warning = true})
-                            .whereHasComponent<UIComponentDebug>()
-                            .whereLambda([&](const Entity &e) {
-                              return e.get<UIComponentDebug>().name() == name;
-                            })
-                            .gen_first();
-    return entity ? entity.asE().id : ROOT;
+    const Entity *entity = find_by_debug_name(name);
+    return entity ? entity->id : ROOT;
   }
 
   // Hover/focus by debug name, for render and game systems that know a

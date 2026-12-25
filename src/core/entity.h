@@ -249,6 +249,10 @@ struct Entity {
 #endif
 
     auto component = std::make_unique<T>(std::forward<TArgs>(args)...);
+    // Opt-in: a component that indexes itself doesn't know its owner yet.
+    if constexpr (requires { component->on_attached(id); }) {
+      component->on_attached(id);
+    }
     const ComponentID component_id = components::get_type_id<T>();
     componentArray[component_id] = std::move(component);
     componentSet.set(component_id, true);

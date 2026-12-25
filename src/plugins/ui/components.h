@@ -48,6 +48,53 @@ struct Degrees {
 // Helper function for cleaner syntax: degrees(-90.0f)
 constexpr Degrees degrees(float v) { return Degrees(v); }
 
+struct UIComponentDebug;
+
+namespace detail {
+// Entries name the component too: pooling frees ids with shells attached.
+struct DebugNameEntry {
+  EntityID id;
+  const UIComponentDebug *component;
+};
+struct DebugNameHash {
+  using is_transparent = void;
+  std::size_t operator()(std::string_view name) const {
+    return std::hash<std::string_view>{}(name);
+  }
+};
+using DebugNameIndex = std::unordered_map<std::string,
+    std::vector<DebugNameEntry>, DebugNameHash, std::equal_to<>>;
+inline DebugNameIndex &debug_name_index() {
+  static auto *index = new DebugNameIndex;
+  return *index;
+}
+inline void index_debug_name(const std::string &name, EntityID id,
+                             const UIComponentDebug *component) {
+  debug_name_index()[name].push_back({id, component});
+}
+inline void unindex_debug_name(const std::string &name,
+                               const UIComponentDebug *component) {
+  auto &index = debug_name_index();
+  auto it = index.find(name);
+  if (it == index.end())
+    return;
+  auto &bucket = it->second;
+  bucket.erase(std::remove_if(bucket.begin(), bucket.end(),
+                              [&](const DebugNameEntry &entry) {
+                                return entry.component == component;
+                              }),
+               bucket.end());
+  if (bucket.empty()) // auto-derived names would keep every label ever shown
+    index.erase(it);
+}
+// A copy, because filtering candidates may build UI and rename things.
+inline std::vector<DebugNameEntry> debug_name_entries(std::string_view name) {
+  const auto &index = debug_name_index();
+  auto it = index.find(name);
+  return it == index.end() ? std::vector<DebugNameEntry>{} : it->second;
+}
+} // namespace detail
+
 struct UIComponentDebug : BaseComponent {
   enum struct Type {
     unknown,
@@ -56,23 +103,49 @@ struct UIComponentDebug : BaseComponent {
   } type;
 
   std::string name_value;
+  EntityID owner = -1;
 
   UIComponentDebug(Type type_) : type(type_) {}
   UIComponentDebug(const std::string &name_)
       : type(Type::custom), name_value(name_) {}
+  // Indexed by identity; a copy would claim the entity twice.
+  UIComponentDebug(const UIComponentDebug &) = delete;
+  UIComponentDebug &operator=(const UIComponentDebug &) = delete;
+  UIComponentDebug(UIComponentDebug &&) = delete;
+  UIComponentDebug &operator=(UIComponentDebug &&) = delete;
+  ~UIComponentDebug() override {
+    if (owner >= 0)
+      detail::unindex_debug_name(name(), this);
+  }
+
+  void on_attached(EntityID id) {
+    owner = id;
+    detail::index_debug_name(name(), owner, this);
+  }
 
   void set(const std::string &name_) {
     if (name_ == "") {
-      type = Type::unknown;
+      if (type == Type::unknown)
+        return;
+      rename([&] { type = Type::unknown; });
       return;
     }
-    type = Type::custom;
-    name_value = name_;
+    // init_component re-asserts names every frame; that costs a compare.
+    if (type == Type::custom && name_value == name_)
+      return;
+    rename([&] {
+      type = Type::custom;
+      name_value = name_;
+    });
   }
 
   void set_from_label(const std::string &name_) {
-    type = Type::auto_label;
-    name_value = name_;
+    if (type == Type::auto_label && name_value == name_)
+      return;
+    rename([&] {
+      type = Type::auto_label;
+      name_value = name_;
+    });
   }
 
   std::string name() const {
@@ -81,6 +154,15 @@ struct UIComponentDebug : BaseComponent {
       return name_value;
     }
     return std::string(magic_enum::enum_name<UIComponentDebug::Type>(type));
+  }
+
+private:
+  template <typename Change> void rename(Change &&change) {
+    if (owner >= 0)
+      detail::unindex_debug_name(name(), this);
+    change();
+    if (owner >= 0)
+      detail::index_debug_name(name(), owner, this);
   }
 };
 
