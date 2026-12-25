@@ -13,6 +13,7 @@
 #include "backends/sokol/backend.h"
 #endif
 
+#include "plugins/synthetic_input.h"
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 #include "plugins/e2e_testing/test_input.h"
 #endif
@@ -358,42 +359,30 @@ inline void begin_shader_mode(ShaderType &shader) {
 }
 inline void end_shader_mode() { PlatformAPI::end_shader_mode(); }
 
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 inline bool is_key_pressed(int key) {
-  return testing::test_input::is_key_pressed(
+  return synthetic_input::queued::is_key_pressed(
       key, [](int k) { return PlatformAPI::is_key_pressed(k); });
 }
 inline bool is_key_down(int key) {
-  return testing::test_input::is_key_down(
+  return synthetic_input::queued::is_key_down(
       key, [](int k) { return PlatformAPI::is_key_down(k); });
 }
 inline bool is_key_released(int key) {
-  return testing::test_input::is_key_released(
+  return synthetic_input::queued::is_key_released(
       key, [](int k) { return PlatformAPI::is_key_released(k); });
 }
 inline bool is_key_pressed_repeat(int key) {
-  return testing::test_input::is_key_pressed(
+  return synthetic_input::queued::is_key_pressed(
       key, [](int k) { return PlatformAPI::is_key_pressed_repeat(k); });
 }
 inline int get_key_pressed() {
-  return testing::test_input::get_key_pressed(
+  return synthetic_input::queued::get_key_pressed(
       [] { return PlatformAPI::get_key_pressed(); });
 }
-#else
-inline bool is_key_pressed(int key) { return PlatformAPI::is_key_pressed(key); }
-inline bool is_key_down(int key) { return PlatformAPI::is_key_down(key); }
-inline bool is_key_released(int key) {
-  return PlatformAPI::is_key_released(key);
+inline int get_char_pressed() {
+  return synthetic_input::queued::get_char_pressed(
+      [] { return PlatformAPI::get_char_pressed(); });
 }
-inline bool is_key_pressed_repeat(int key) {
-  return PlatformAPI::is_key_pressed_repeat(key);
-}
-#endif
-inline int get_char_pressed() { return PlatformAPI::get_char_pressed(); }
-#ifndef AFTER_HOURS_ENABLE_E2E_TESTING
-inline int get_key_pressed() { return PlatformAPI::get_key_pressed(); }
-#endif
-
 
 namespace detail {
 // Raylib's own pressed query loses presses on macOS, so both this API
@@ -409,60 +398,36 @@ inline bool mouse_button_pressed(int btn) {
 }
 } // namespace detail
 
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 inline bool is_mouse_button_pressed(int btn) {
-  return testing::test_input::is_mouse_button_pressed(
+  return synthetic_input::queued::is_mouse_button_pressed(
       btn, [](int b) { return detail::mouse_button_pressed(b); });
 }
 
 inline bool is_mouse_button_down(int btn) {
-  return testing::test_input::is_mouse_button_down(
+  return synthetic_input::queued::is_mouse_button_down(
       btn, [](int b) { return PlatformAPI::is_mouse_button_down(b); });
 }
 
 inline bool is_mouse_button_released(int btn) {
-  return testing::test_input::is_mouse_button_released(
+  return synthetic_input::queued::is_mouse_button_released(
       btn, [](int b) { return PlatformAPI::is_mouse_button_released(b); });
 }
 
 inline bool is_mouse_button_up(int btn) {
-  return testing::test_input::is_mouse_button_up(
+  return synthetic_input::queued::is_mouse_button_up(
       btn, [](int b) { return PlatformAPI::is_mouse_button_up(b); });
 }
 
 inline float get_mouse_wheel_move() {
-  return testing::test_input::get_mouse_wheel_move(
+  return synthetic_input::queued::get_mouse_wheel_move(
       [] { return PlatformAPI::get_mouse_wheel_move(); });
 }
 
 inline auto get_mouse_position() {
-  return testing::test_input::get_mouse_position<
+  return synthetic_input::queued::get_mouse_position<
       decltype(PlatformAPI::get_mouse_position())>(
       [] { return PlatformAPI::get_mouse_position(); });
 }
-#else
-inline bool is_mouse_button_pressed(int btn) {
-  return detail::mouse_button_pressed(btn);
-}
-
-inline bool is_mouse_button_down(int btn) {
-  return PlatformAPI::is_mouse_button_down(btn);
-}
-
-inline bool is_mouse_button_released(int btn) {
-  return PlatformAPI::is_mouse_button_released(btn);
-}
-
-inline bool is_mouse_button_up(int btn) {
-  return PlatformAPI::is_mouse_button_up(btn);
-}
-
-inline float get_mouse_wheel_move() {
-  return PlatformAPI::get_mouse_wheel_move();
-}
-
-inline auto get_mouse_position() { return PlatformAPI::get_mouse_position(); }
-#endif
 inline auto get_screen_to_world_2d(const PlatformAPI::Vec2 &position,
                                    const PlatformAPI::Camera2D &camera) {
   return PlatformAPI::get_screen_to_world_2d(position, camera);
