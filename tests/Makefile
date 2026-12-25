@@ -983,7 +983,6 @@ $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 
-# Vulkan tests: Windows cross-links via zig, Linux runs headless. Not in `all`;
 # no .d tracking, so delete output/win or output/linux to force a rebuild.
 VULKAN_TESTS := sokol_blend_test sokol_geometry_test sokol_raw_draw_test sokol_effect_uniforms_test sokol_texture_raii_test sokol_cpu_image_test sokol_mesh3d_test sokol_audio_engine_test sokol_graphics_window_test sokol_files_misc_test sokol_math3d_test sokol_low_level_draw_test sokol_vao_test sokol_hidpi_test \
 	sokol_resize_test sokol_include_order_test sokol_screenshot_test
