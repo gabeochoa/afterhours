@@ -24,8 +24,7 @@ namespace afterhours::jobs {
 
 enum class Priority { Foreground, Background };
 
-// No COOP/COEP means no pthreads and std::thread aborts; drain() then
-// runs work inline. AFTERHOURS_JOBS_SINGLE_THREAD forces that arm.
+// No pthreads (COOP/COEP-free web): drain() runs work inline.
 inline constexpr bool threads_available =
 #if defined(AFTERHOURS_JOBS_SINGLE_THREAD) && AFTERHOURS_JOBS_SINGLE_THREAD
     false;
@@ -35,7 +34,6 @@ inline constexpr bool threads_available =
     true;
 #endif
 
-// Deferred get() runs on the caller, so nothing deadlocks.
 template <class Fn> auto async(Fn &&fn) {
   return std::async(threads_available ? std::launch::async
                                       : std::launch::deferred,
@@ -202,7 +200,6 @@ private:
   }
 
 public:
-  // Budgeted drain spreads inline work; plain drain() runs everything.
   size_t drain(double budget_ms) {
     if (!threads_available) pump(budget_ms);
     return drain_ready();
