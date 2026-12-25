@@ -37,7 +37,7 @@ int main() {
     EntityCollection ec;
     auto &e = ec.createEntity();
     e.addComponent<Tagged<ThrowCooldown>>(0.6f, timer::Expiry::Remove);
-    e.addComponent<Tagged<Module>>(2.0f); // Keep
+    e.addComponent<Tagged<Module>>(2.0f);
     e.addComponent<Tagged<Character>>(0.5f, timer::Expiry::Restart);
     ec.cleanup();
     SystemManager sm;
