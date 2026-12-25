@@ -155,7 +155,6 @@ int main() {
             adopting.decode(adopting.encode(*legacy.value)).status ==
                 DecodeStatus::Ok,
         "legacy re-encodes as the current envelope");
-  // Damaged/truncated envelopes must not fall through to the legacy decoder.
   for (const char *bad : {"v=x", "", "afterhours-storage-codec/1\nx\nv=5",
                           "afterhours-storage-codec/1"})
     check(adopting.decode(bad).status == DecodeStatus::Corrupt, bad);
