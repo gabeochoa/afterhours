@@ -2,6 +2,7 @@
 
 #include <format>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -10,13 +11,19 @@
 
 #include "settings.h"
 
+#if __has_include(<magic_enum/magic_enum.hpp>)
+#include <magic_enum/magic_enum.hpp>
+#else
+#include "../../vendor/magic_enum/magic_enum.hpp"
+#endif
+
 #if defined(AFTER_HOURS_ENABLE_E2E_TESTING)
 #include "e2e_testing/command_handlers.h"
 #endif
 
 namespace afterhours {
 
-enum class SettingKind { Bool, Int, Float, String };
+enum class SettingKind { Bool, Int, Float, String, Enum };
 
 template <typename T> struct SettingField {
   std::string name;
@@ -28,6 +35,26 @@ template <typename T> struct SettingField {
   std::function<std::string(const T &)> to_string;
 };
 
+// magic_enum sees -128..128 by default; widen it before this header.
+template <typename E> std::string_view enum_name_or_empty(E value) {
+  static_assert(std::is_enum_v<E>);
+  return magic_enum::enum_name(value);
+}
+template <typename E>
+E enum_from_saved_name(std::string_view name, E fallback) {
+  static_assert(std::is_enum_v<E>);
+  if (auto value = magic_enum::enum_cast<E>(name)) return *value;
+  return fallback;
+}
+template <typename E> std::string enum_valid_names() {
+  std::string out;
+  for (const auto name : magic_enum::enum_names<E>()) {
+    if (!out.empty()) out += ", ";
+    out += name;
+  }
+  return out;
+}
+
 namespace detail {
 
 template <typename M> constexpr SettingKind setting_kind_for() {
@@ -37,6 +64,8 @@ template <typename M> constexpr SettingKind setting_kind_for() {
     return SettingKind::Int;
   else if constexpr (std::is_floating_point_v<M>)
     return SettingKind::Float;
+  else if constexpr (std::is_enum_v<M>)
+    return SettingKind::Enum;
   else
     return SettingKind::String;
 }
@@ -71,15 +100,78 @@ template <typename M> std::string format_setting_value(const M &value) {
     return std::format("{}", value);
 }
 
-} // namespace detail
+template <typename T, typename M>
+SettingField<T> enum_setting_field(std::string_view name, M T::*member,
+                                   std::optional<M> enum_fallback) {
+  // Default fallback is the lowest-valued enumerator.
+  const M fallback = enum_fallback.value_or(magic_enum::enum_values<M>().front());
+  SettingField<T> field;
+  field.name = std::string(name);
+  field.kind = SettingKind::Enum;
+  field.to_json = [member, fallback, name = field.name](const T &obj) {
+    std::string_view text = enum_name_or_empty(obj.*member);
+    if (text.empty()) {
+      log_warn("setting '{}': value {} is not an enumerator, saving '{}'",
+               name, static_cast<long long>(obj.*member),
+               enum_name_or_empty(fallback));
+      text = enum_name_or_empty(fallback);
+    }
+    return json(std::string(text));
+  };
+  // Files are tolerant (fallback, not a refused file); scripts are strict.
+  field.check_json = [name = field.name](const json &j, std::string &err) {
+    if (j.is_string() || j.is_number_integer()) return true;
+    err = std::format("setting '{}': expected enum name, got {}", name,
+                      j.type_name());
+    return false;
+  };
+  field.set_json = [member, fallback, name = field.name](T &obj,
+                                                          const json &j) {
+    if (j.is_string()) {
+      const std::string text = j.get<std::string>();
+      if (auto value = magic_enum::enum_cast<M>(text)) {
+        obj.*member = *value;
+        return;
+      }
+      log_warn("setting '{}': unknown name '{}', using '{}'", name, text,
+               enum_name_or_empty(fallback));
+    } else {
+      const auto number =
+          static_cast<std::underlying_type_t<M>>(j.get<long long>());
+      if (auto value = magic_enum::enum_cast<M>(number)) {
+        obj.*member = *value;
+        return;
+      }
+      log_warn("setting '{}': legacy number {} names nothing, using '{}'",
+               name, j.get<long long>(), enum_name_or_empty(fallback));
+    }
+    obj.*member = fallback;
+  };
+  field.set_string = [member, name = field.name](T &obj, std::string_view text,
+                                                  std::string &err) {
+    auto value = magic_enum::enum_cast<M>(text);
+    if (!value) {
+      err = std::format("setting '{}': unknown name '{}' (valid: {})", name,
+                        text, enum_valid_names<M>());
+      return false;
+    }
+    obj.*member = *value;
+    return true;
+  };
+  field.to_string = [member, fallback](const T &obj) {
+    const std::string_view text = enum_name_or_empty(obj.*member);
+    return std::string(text.empty() ? enum_name_or_empty(fallback) : text);
+  };
+  return field;
+}
 
 template <typename T, typename M>
-SettingField<T> setting_field(std::string_view name, M T::*member) {
+SettingField<T> basic_setting_field(std::string_view name, M T::*member) {
   static_assert(std::is_same_v<M, bool> || std::is_integral_v<M> ||
                     std::is_floating_point_v<M> ||
                     std::is_same_v<M, std::string>,
                 "setting_field supports bool, int, long, float, double, "
-                "std::string members");
+                "std::string or enum members");
   SettingField<T> field;
   field.name = std::string(name);
   field.kind = detail::setting_kind_for<M>();
@@ -123,6 +215,17 @@ SettingField<T> setting_field(std::string_view name, M T::*member) {
     return detail::format_setting_value(obj.*member);
   };
   return field;
+}
+
+} // namespace detail
+
+template <typename T, typename M>
+SettingField<T> setting_field(std::string_view name, M T::*member,
+                              std::type_identity_t<std::optional<M>> enum_fallback = std::nullopt) {
+  if constexpr (std::is_enum_v<M>)
+    return detail::enum_setting_field(name, member, enum_fallback);
+  else
+    return detail::basic_setting_field(name, member);
 }
 
 template <typename T, typename... Fields>
