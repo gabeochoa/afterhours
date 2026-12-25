@@ -255,6 +255,22 @@ Readers take zero-copy chunks, `substr`, or cached `flattened()` invalidated by 
 
 Imm widgets bind `std::string &` and flatten per frame, so gap buffer does not speed `text_area`; undo snapshots strings. Custom backends need `flattened`, `substr`, `at`, `for_each_chunk`.
 
+## One text field, either shape
+
+`HasTextInputState` and `HasTextAreaState` are the same component, and `text_field()` draws it in whichever shape the config says:
+
+```cpp
+text_field(ctx, mk(parent), draft,
+           ComponentConfig{}
+               .with_size(ComponentSize{percent(1.f), pixels(36)})
+               .with_multiline(grown)
+               .with_auto_grow()
+               .with_max_lines(5)
+               .with_submit_on_enter());
+```
+
+Use `text_field` rather than branching between the widget names: an imm entity's identity is its call site, so the branch is two fields however unified the state is. The cap, paste and Escape follow the shape; a hand-built state starts single-line (`set_multiline(true)` for a document).
+
 ## Checkbox marks
 
 `ui::imm::checkbox` draws a font-independent checkmark when checked and leaves the unchecked indicator empty. Marks use the existing text color, alignment and inset settings, scale with the control, and respect disabled styling and opacity. `with_checkbox_indicators("yes", "no")` supplies custom text; `("", "")` hides both indicators. The supplied boolean is authoritative on every call; pending clicks toggle that value. External changes update the mark without reporting user input. See WM’s `checkboxes` screen.

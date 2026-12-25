@@ -122,6 +122,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   auto &state = init_state<HasTextInputState>(
       entity,
       [&](HasTextInputState &s) {
+        s.set_multiline(false);
         if (s.text() != text)
           replace_text_externally(s, text);
         s.changed_since = false;
@@ -238,7 +239,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       field_config.with_border(ctx.theme.control_border(ctx.theme.secondary), 1.f);
   }
 
-  auto field_result = div(ctx, mk(entity, has_label ? 1 : 0), field_config);
+  auto field_result = div(ctx, detail::text_field_pair(entity), field_config);
 
   auto &field_entity = field_result.ent();
   field_entity.template addComponentIfMissing<ConsumesDirectionalInput>();
@@ -478,12 +479,13 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_render_layer(config.render_layer + 10));
   }
 
-  // Click to focus, position cursor, handle multi-click and shift+click
+  // Refreshed each frame: the field may have been the other widget last frame.
   field_entity.template addComponentIfMissing<HasClickListener>(
-      [&ctx](Entity &ent) {
+                          [](Entity &) {})
+      .cb = [&ctx](Entity &ent) {
         // The state is on the widget's outer entity, not on this field.
         HasTextInputState *sp = state_for_field<HasTextInputState>(ent);
-        if (!sp) return;
+        if (!sp || sp->multiline) return;
         auto &s = *sp;
         if (s.disabled) return;
         ctx.set_focus(ent.id);
@@ -574,7 +576,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
           s.cursor_position = click_pos;
         }
         reset_blink(s);
-      });
+      };
 
   // Handle input when focused
   if (state.is_focused) {
