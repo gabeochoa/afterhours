@@ -187,6 +187,9 @@ static Entity &init_ui_plugin() {
     default_coll.permanent_ids.insert(ui_root.id);
 #endif
 
+    // Temp in both collections in split mode.
+    EntityHelper::merge_entity_arrays_for(ui_root);
+
     return ui_root;
 }
 
@@ -406,15 +409,19 @@ static void register_layout_systems(SystemManager &sm) {
         std::make_unique<ui::UIPluginLayoutBridge<InputAction>>());
 }
 
+static inline void ensure_tooltip_state() {
+    if (EntityHelper::has_singleton<ui::TooltipState>()) return;
+    Entity &e = EntityHelper::createPermanentEntity();
+    e.addComponent<ui::TooltipState>();
+    EntityHelper::registerSingleton<ui::TooltipState>(e);
+    EntityHelper::merge_entity_arrays_for(e);
+}
+
 template<typename InputAction>
 static void register_post_layout_systems(SystemManager &sm) {
     sm.register_update_system(
         std::make_unique<ui::UIPluginPostLayoutBridge<InputAction>>());
-    if (!EntityHelper::has_singleton<ui::TooltipState>()) {
-        Entity &e = EntityHelper::createPermanentEntity();
-        e.addComponent<ui::TooltipState>();
-        EntityHelper::registerSingleton<ui::TooltipState>(e);
-    }
+    ensure_tooltip_state();
     sm.register_update_system(
         std::make_unique<ui::UpdateTooltips<InputAction>>());
 }
@@ -423,11 +430,7 @@ template<typename InputAction>
 static void register_after_ui_updates(SystemManager &sm) {
     sm.register_update_system(
         std::make_unique<ui::UIPluginPostUpdateBridge<InputAction>>());
-    if (!EntityHelper::has_singleton<ui::TooltipState>()) {
-        Entity &e = EntityHelper::createPermanentEntity();
-        e.addComponent<ui::TooltipState>();
-        EntityHelper::registerSingleton<ui::TooltipState>(e);
-    }
+    ensure_tooltip_state();
     sm.register_update_system(
         std::make_unique<ui::UpdateTooltips<InputAction>>());
 }
@@ -450,6 +453,8 @@ static Entity &setup_with_resolution(SystemManager &sm,
     // Fold: one register_update_system() call per system, in argument order.
     (sm.register_update_system(std::forward<UserSystems>(user_systems)), ...);
     register_after_ui_updates<InputAction>(sm);
+    // Also covers entities a user system constructor created.
+    EntityHelper::merge_entity_arrays_for(ui_root);
     return ui_root;
 }
 

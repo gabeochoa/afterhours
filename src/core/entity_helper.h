@@ -178,6 +178,15 @@ struct EntityHelper {
     get_default_collection().merge_entity_arrays();
   }
 
+  // Owner and default can differ.
+  // Merge keeps refs valid and drops cleanup-marked entities.
+  static void merge_entity_arrays_for(const Entity &entity) {
+    if (entity.ah_owner_collection)
+      entity.ah_owner_collection->merge_entity_arrays();
+    if (entity.ah_owner_collection != &get_default_collection())
+      merge_entity_arrays();
+  }
+
   template <typename Component> static void registerSingleton(Entity &ent) {
     get_default_collection().registerSingleton<Component>(ent);
   }
