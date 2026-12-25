@@ -425,8 +425,7 @@ struct UIPluginRenderBridge : System<> {
     }
 };
 
-// Opt-in pointer/wheel pass against last layout: no rebuild, no draw.
-// Keys, text, window events and drag groups owe a full frame.
+// Pointer/wheel only; keys, text, window events and drags owe a frame.
 struct RetainedInputResult {
     bool ran = false;
     bool needs_full_frame = false;
