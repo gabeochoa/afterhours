@@ -172,9 +172,9 @@ This pairs with the files plugin: a `.app` puts the binary in
 Linux `.desktop` and Windows packaging are not implemented; `--platform` errors
 for them rather than producing something untested.
 
-## Web (Emscripten / raylib)
+## Web (Emscripten)
 
-`tools/web.mk` + `tools/web/shell.html` package a raylib game as
+`tools/web.mk` + `tools/web/shell.html` package a game as
 `index.html` / `.js` / `.wasm` / `.data`. Opt-in. include the makefile when you
 want `make web`:
 
@@ -190,8 +190,22 @@ RAYLIB_WEB_SRC := /path/to/raylib   # source tree; builds PLATFORM_WEB .a
 include vendor/afterhours/tools/web.mk
 ```
 
-Prerequisites: Emscripten SDK on PATH (or at `EMSDK`, default `F:/emsdk` with
-MSYS path fix), and a raylib **source** checkout for `make web-raylib`.
+Sokol needs no library beyond the SDK:
+
+```make
+WEB_BACKEND := sokol
+WEB_NAME := MyGame
+WEB_SRCS := $(SRC_FILES) vendor/afterhours/src/plugins/files.cpp \
+    vendor/afterhours/vendor/yyjson/yyjson.c
+WEB_TEST_ARGS := --query testsave=1 --expect-storage my_save_v2
+include vendor/afterhours/tools/web.mk
+```
+
+Shared sokol TU added unless named; `.c` compiles as C; empty `WEB_RESOURCES_DIR` means none. Sokol allows memory growth because sokol_app drives requestAnimationFrame and no miniaudio view must survive.
+
+`make web-test` serves and boots the build in headless Chrome, failing JS exceptions, bad requests, missing wasm request, blank canvas, or absent localStorage save.
+
+Prerequisites: Emscripten on PATH, at `~/emsdk`, or at `EMSDK`; raylib also needs its source checkout.
 
 Gotchas encoded in the flags (re-test audio if you change them):
 
@@ -213,8 +227,7 @@ defined; no-ops are unnecessary because desktop never includes `web.h`):
 - `graphics::web_apply_fullscreen` / `web_request_fullscreen_now` /
   `web_exit_fullscreen` / `web_is_fullscreen`
 
-The sokol demo under `examples/web/` is separate (Metal/WebGL2 via sokol_app);
-use `tools/web.mk` for raylib games.
+`examples/web/` is the in-tree sokol consumer.
 
 ## behaviour changes worth knowing
 
