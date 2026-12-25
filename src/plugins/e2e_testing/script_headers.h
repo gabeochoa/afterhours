@@ -29,7 +29,7 @@ struct ScriptHeaders {
     std::vector<std::string> flags;
     std::vector<std::string> requirements;
     std::string batch;
-    // One word after `# spawn:`; more words are a process in spawns.
+    // One word after `# spawn:`; more words are a process.
     std::string spawn_location;
     std::vector<SpawnSpec> spawns;
     std::vector<WaitForLogSpec> wait_for_logs;

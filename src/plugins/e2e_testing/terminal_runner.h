@@ -1,8 +1,5 @@
 #pragma once
 
-// Opt-in bridge: run an E2E script from the in-game terminal. Level
-// switching stays the game's, through on_script (false refuses the run).
-
 #include "../terminal/console.h"
 #include "runner.h"
 #include "script_headers.h"
@@ -19,9 +16,10 @@ namespace afterhours::testing {
 
 struct TerminalTestConfig {
     std::filesystem::path script_dir = "tests";
+    // False refuses; level switching is the game's job.
     std::function<bool(const ScriptHeaders &, const std::filesystem::path &)>
         on_script;
-    // One fixed step; empty ticks the runner alone (E2EApp games pass theirs).
+    // One fixed step; empty ticks the runner alone.
     std::function<void(float)> tick;
     float default_speed = 1.f;
     float default_timeout_seconds = 10.f;
@@ -68,7 +66,7 @@ class TerminalTestRunner {
             return {"e2e: " + headers.errors.front(), false};
         if (config_.on_script && !config_.on_script(headers, path))
             return {"e2e: the game refused '" + name + "'", false};
-        // Always set: the last script's timeout must not govern this one.
+        // Always set, or the last script's timeout carries over.
         runner_.set_timeout(headers.timeout_seconds.value_or(
             config_.default_timeout_seconds));
         if (speed > 0) speed_ = speed;
@@ -104,7 +102,7 @@ class TerminalTestRunner {
         return text;
     }
 
-    // Once a frame, after the console drains. Speed repeats dt.
+    // Once a frame, after the console drains.
     void update(float dt) {
         if (!active_) return;
         credit_ += speed_;
@@ -179,4 +177,4 @@ class TerminalTestRunner {
     std::string current_;
 };
 
-} // namespace afterhours::testing
+}
