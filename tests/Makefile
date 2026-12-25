@@ -452,6 +452,9 @@ lighting_zones_test \
 	image_raylib_test \
 	texture_usable_test \
 	texture_usable_raylib_test \
+	load_texture_max_test \
+	load_texture_max_raylib_test \
+	load_texture_max_psx_test \
 	texture_rgba_io_test \
 	per_draw_filter_test \
 	stepper_test \
@@ -503,6 +506,7 @@ ALL_TESTS += render_capture_metal_test
 ALL_TESTS += triangle_winding_metal_test
 ALL_TESTS += image_metal_test
 ALL_TESTS += texture_usable_metal_test
+ALL_TESTS += load_texture_max_metal_test
 # Sokol is Metal here, so macOS-only; renders headless, no window.
 ALL_TESTS += sokol_blend_test
 ALL_TESTS += sokol_capture_test
@@ -973,6 +977,15 @@ $(OUT)/texture_usable_metal_test: texture_usable_test.cpp ../examples/web/sokol_
 
 $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/load_texture_max_metal_test: load_texture_max_test.cpp ../examples/web/sokol_impl.cc ../src/image_resample.h
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
+
+$(OUT)/load_texture_max_raylib_test: load_texture_max_test.cpp ../src/image_resample.h
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/load_texture_max_psx_test: load_texture_max_test.cpp ../src/image_resample.h
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_PSX $< -o $@
 
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@

@@ -748,8 +748,8 @@ struct OwnedTexture {
     return *this;
   }
 
-  static OwnedTexture load(const char *path) {
-    return OwnedTexture{load_texture(path)};
+  static OwnedTexture load(const char *path, int max_dimension = 0) {
+    return OwnedTexture{load_texture(path, max_dimension)};
   }
   static OwnedTexture from_rgba(std::span<const uint8_t> rgba, int w, int h,
                                 int filter = TEXTURE_FILTER_BILINEAR) {

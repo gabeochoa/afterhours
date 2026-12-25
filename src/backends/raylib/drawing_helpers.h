@@ -29,6 +29,7 @@ namespace raylib {
 #include "../../render_capture.h"
 #include "../../developer.h"
 #include "../../graphics.h"
+#include "../../image_resample.h"
 #include "../../render_counters.h"
 #include "../../plugins/color.h"
 #include "../../plugins/texture_manager.h"
@@ -1009,7 +1010,31 @@ inline constexpr int TEXTURE_WRAP_CLAMP = raylib::TEXTURE_WRAP_CLAMP;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT =
     raylib::TEXTURE_WRAP_MIRROR_REPEAT;
 
-inline TextureType load_texture(const char *path) {
+// Resident cap (<=0 none); in-cap loader keeps DDS compressed.
+inline TextureType load_texture(const char *path, int max_dimension = 0) {
+  if (max_dimension > 0) {
+    raylib::Image image = raylib::LoadImage(path);
+    if (image.data == nullptr)
+      return TextureType{};
+    const image_resample::Size fitted =
+        image_resample::fit(image.width, image.height, max_dimension);
+    if (fitted.width != image.width || fitted.height != image.height) {
+      raylib::ImageFormat(&image, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+      const std::vector<std::uint8_t> shrunk = image_resample::downscale_rgba(
+          static_cast<const std::uint8_t *>(image.data), image.width,
+          image.height, fitted);
+      raylib::UnloadImage(image);
+      if (shrunk.empty())
+        return TextureType{};
+      raylib::Image small{const_cast<std::uint8_t *>(shrunk.data()),
+                          fitted.width, fitted.height, 1,
+                          raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+      auto texture = raylib::LoadTextureFromImage(small);
+      if (texture.id != 0) render_counters::note_create();
+      return texture;
+    }
+    raylib::UnloadImage(image);
+  }
   auto texture = raylib::LoadTexture(path);
   if (texture.id != 0) render_counters::note_create();
   return texture;

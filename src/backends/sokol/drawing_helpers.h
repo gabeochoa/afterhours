@@ -19,6 +19,7 @@
 #include "../../low_level_state.h"
 #include "../../render_capture.h"
 #include "../../graphics.h"
+#include "../../image_resample.h"
 #include "../../render_counters.h"
 #include "../../plugins/color.h"
 #include "../../plugins/texture_manager.h"
@@ -2177,7 +2178,8 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
 
 } // namespace metal_texture_detail
 
-inline TextureType load_texture(const char *path) {
+// Resident cap (<=0 none); size is resident, not natural.
+inline TextureType load_texture(const char *path, int max_dimension = 0) {
   int w = 0, h = 0, comp = 0;
   // Force 4 channels (RGBA8) to match the fixed pixel format below.
   unsigned char *pixels = stbi_load(path, &w, &h, &comp, 4);
@@ -2186,7 +2188,17 @@ inline TextureType load_texture(const char *path) {
               stbi_failure_reason());
     return TextureType{};
   }
-  TextureType tex = metal_texture_detail::load_texture_from_pixels(pixels, w, h, TEXTURE_FILTER_BILINEAR, /*dynamic=*/true);
+  const image_resample::Size fitted = image_resample::fit(w, h, max_dimension);
+  const std::vector<std::uint8_t> shrunk =
+      fitted.width == w && fitted.height == h
+          ? std::vector<std::uint8_t>{}
+          : image_resample::downscale_rgba(pixels, w, h, fitted);
+  const bool failed = (fitted.width != w || fitted.height != h) && shrunk.empty();
+  TextureType tex =
+      failed ? TextureType{}
+             : metal_texture_detail::load_texture_from_pixels(
+                   shrunk.empty() ? pixels : shrunk.data(), fitted.width,
+                   fitted.height, TEXTURE_FILTER_BILINEAR, /*dynamic=*/true);
   stbi_image_free(pixels);
   return tex;
 }

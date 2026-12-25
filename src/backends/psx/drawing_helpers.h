@@ -17,6 +17,7 @@
 #include "../../low_level_state.h"
 #include "../../developer.h"
 #include "../../graphics_common.h"
+#include "../../image_resample.h"
 #include "../../plugins/color.h"
 #include "../../plugins/texture_manager.h"
 #include "budget.h"
@@ -437,14 +438,16 @@ inline TextureType make_budgeted_texture(int w, int h, const char *name) {
   return tex;
 }
 
-inline TextureType load_texture(const char *path) {
+// Budget charges resident size; honour cap without decoding.
+inline TextureType load_texture(const char *path, int max_dimension = 0) {
   int w = 0, h = 0, comp = 0;
   if (path == nullptr || !stbi_info(path, &w, &h, &comp)) {
     log_warn("psx load_texture: cannot read image header for '{}'",
              path ? path : "<null>");
     return TextureType{};
   }
-  return make_budgeted_texture(w, h, path);
+  const image_resample::Size fitted = image_resample::fit(w, h, max_dimension);
+  return make_budgeted_texture(fitted.width, fitted.height, path);
 }
 
 inline TextureType load_texture_from_rgba(const std::uint8_t *, int w, int h,

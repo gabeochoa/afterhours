@@ -449,7 +449,7 @@ inline constexpr int TEXTURE_WRAP_REPEAT = 0;
 inline constexpr int TEXTURE_WRAP_CLAMP = 1;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT = 2;
 
-inline TextureType load_texture(const char *) {
+inline TextureType load_texture(const char *, int = 0) {
   log_error("@notimplemented load_texture");
   return TextureType{};
 }
