@@ -151,6 +151,18 @@ template <typename T> struct Library {
   virtual T convert_filename_to_object(const char *name,
                                        const char *filename) = 0;
 
+  bool erase(const std::string &name) {
+    auto it = storage.find(name);
+    if (it == storage.end()) return false;
+    unload(it->second);
+    storage.erase(it);
+    auto handle = handle_by_name.find(name);
+    if (handle != handle_by_name.end() &&
+        handle->second < name_for_handle.size())
+      name_for_handle[handle->second].reset();
+    return true;
+  }
+
   void unload_all() {
     log_info("Library<{}> loaded {} items", type_name<T>(), storage.size());
     for (auto kv : storage) {

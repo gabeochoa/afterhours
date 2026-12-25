@@ -14,8 +14,13 @@
 // fail, so ModelLibrary::load returns false there instead of drawing nothing.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <deque>
+#include <filesystem>
 #include <cstring>
+#include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,6 +40,7 @@
 #include "color.h"
 #include "eye_position.h"
 #include "math3d.h"
+#include "model_library.h"
 
 namespace afterhours {
 
@@ -980,8 +986,8 @@ struct ModelLibrary {
   // False, with nothing stored, when the file does not load or the name is
   // taken. Library::load would store the empty model and report success.
   bool load(const char *filename, const char *name) {
-    if (impl.contains(name)) {
-      log_warn("ModelLibrary: '{}' is already loaded, ignoring {}", name,
+    if (impl.contains(name) || state(name) == ModelState::PENDING) {
+      log_warn("ModelLibrary: '{}' is already loaded or queued, ignoring {}", name,
                filename);
       return false;
     }
@@ -992,6 +998,7 @@ struct ModelLibrary {
       return false;
     }
     (void)impl.add(name, model);
+    remember(name, filename, std::nullopt);
     return true;
   }
 
@@ -1022,12 +1029,137 @@ struct ModelLibrary {
 
   [[nodiscard]] size_t size() const { return impl.size(); }
 
+  // Render thread only: LoadModel decodes and uploads in one call.
+
+  enum struct ModelState { UNKNOWN, PENDING, RESIDENT, FAILED, EVICTED };
+
+  struct PumpBudget {
+    double ms = 4.0;
+    size_t bytes = std::numeric_limits<size_t>::max();
+    int max_models = std::numeric_limits<int>::max();
+  };
+
+  struct PumpResult {
+    int loaded = 0;
+    int failed = 0;
+    size_t remaining = 0;
+    size_t bytes = 0;
+    double elapsed_ms = 0.0;
+  };
+
+  float release_grace_seconds = 5.f;
+
+  bool load_deferred(const char *filename, const char *name) {
+    return load_deferred(filename, name, std::nullopt);
+  }
+
+  bool load_deferred(const char *filename, const char *name,
+                     graphics::ShaderType shader) {
+    return load_deferred(filename, name, std::optional(shader));
+  }
+
+  // The first file always loads, or an oversize queue would wedge.
+  PumpResult pump(PumpBudget budget) {
+    const auto start = std::chrono::steady_clock::now();
+    const auto elapsed = [&] {
+      return std::chrono::duration<double, std::milli>(
+                 std::chrono::steady_clock::now() - start)
+          .count();
+    };
+    PumpResult result;
+    while (!queue.empty()) {
+      const int done = result.loaded + result.failed;
+      if (done > 0 &&
+          (elapsed() >= budget.ms || done >= budget.max_models ||
+           result.bytes + known[queue.front()].bytes > budget.bytes))
+        break;
+      if (done == 0 && budget.max_models <= 0) break;
+      const std::string name = std::move(queue.front());
+      queue.pop_front();
+      Known &entry = known[name];
+      result.bytes += entry.bytes;
+      ModelType model = load_model(entry.filename.c_str());
+      if (!is_model_loaded(model)) {
+        log_error("ModelLibrary: deferred load of '{}' from {} failed", name,
+                  entry.filename);
+        unload_model(model);
+        entry.failed = true;
+        result.failed++;
+        continue;
+      }
+      if (entry.shader) set_model_shader(model, *entry.shader);
+      (void)impl.add(name.c_str(), model);
+      entry.failed = false;
+      result.loaded++;
+    }
+    result.remaining = queue.size();
+    result.elapsed_ms = elapsed();
+    return result;
+  }
+
+  PumpResult pump(double budget_ms) { return pump(PumpBudget{.ms = budget_ms}); }
+
+  bool pin(const std::string &name) {
+    auto it = known.find(name);
+    if (it == known.end()) return false;
+    it->second.pins++;
+    it->second.grace_left.reset();
+    if (state(name) == ModelState::EVICTED) queue.push_back(name);
+    return true;
+  }
+
+  bool release(const std::string &name) {
+    auto it = known.find(name);
+    if (it == known.end()) return false;
+    it->second.pins = std::max(0, it->second.pins - 1);
+    if (it->second.pins == 0 && impl.contains(name))
+      it->second.grace_left = release_grace_seconds;
+    return true;
+  }
+
+  int tick(float dt) {
+    int evicted = 0;
+    for (auto &[name, entry] : known) {
+      if (!entry.grace_left || entry.pins > 0) continue;
+      *entry.grace_left -= dt;
+      if (*entry.grace_left > 0.f) continue;
+      entry.grace_left.reset();
+      evicted += impl.erase(name) ? 1 : 0;
+    }
+    return evicted;
+  }
+
+  [[nodiscard]] ModelState state(const std::string &name) const {
+    if (impl.contains(name)) return ModelState::RESIDENT;
+    if (std::find(queue.begin(), queue.end(), name) != queue.end())
+      return ModelState::PENDING;
+    auto it = known.find(name);
+    if (it == known.end()) return ModelState::UNKNOWN;
+    return it->second.failed ? ModelState::FAILED : ModelState::EVICTED;
+  }
+
+  [[nodiscard]] size_t pending_count() const { return queue.size(); }
+
+  [[nodiscard]] int pins(const std::string &name) const {
+    auto it = known.find(name);
+    return it == known.end() ? 0 : it->second.pins;
+  }
+
+  // glTF/GLB only; other formats answer nothing.
+  [[nodiscard]] std::optional<Bounds> header_bounds(
+      const std::string &name) const {
+    auto it = known.find(name);
+    return it == known.end() ? std::nullopt : it->second.bounds;
+  }
+
   // Library::unload_all frees the models but keeps the entries; clearing them
   // means a later get() fails loudly instead of handing back freed GPU data.
   void unload_all() {
     impl.unload_all();
     impl.storage.clear();
     impl.reset_handles();
+    queue.clear();
+    known.clear();
   }
 
 private:
@@ -1038,6 +1170,46 @@ private:
     }
     void unload(ModelType model) override { unload_model(model); }
   } impl;
+
+  struct Known {
+    std::string filename;
+    size_t bytes = 0;
+    std::optional<graphics::ShaderType> shader;
+    std::optional<Bounds> bounds;
+    std::optional<float> grace_left;
+    int pins = 0;
+    bool failed = false;
+  };
+
+  std::deque<std::string> queue;
+  std::unordered_map<std::string, Known> known;
+
+  void remember(const std::string &name, const std::string &filename,
+                std::optional<graphics::ShaderType> shader) {
+    Known &entry = known[name];
+    entry.filename = filename;
+    entry.shader = shader;
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(filename, ec);
+    entry.bytes = ec ? 0 : static_cast<size_t>(size);
+    if (auto parsed = gltf_bounds_from_file(filename.c_str()))
+      entry.bounds = Bounds{{parsed->min[0], parsed->min[1], parsed->min[2]},
+                            {parsed->max[0], parsed->max[1], parsed->max[2]}};
+  }
+
+  bool load_deferred(const char *filename, const char *name,
+                     std::optional<graphics::ShaderType> shader) {
+    const ModelState current = state(name);
+    if (current == ModelState::RESIDENT || current == ModelState::PENDING) {
+      log_warn("ModelLibrary: '{}' is already {}, ignoring {}", name,
+               current == ModelState::RESIDENT ? "loaded" : "queued", filename);
+      return false;
+    }
+    remember(name, filename, shader);
+    known[name].failed = false;
+    queue.push_back(name);
+    return true;
+  }
 };
 
 } // namespace afterhours
