@@ -79,7 +79,6 @@ inline bool same_face(const TextSpan &a, const TextSpan &b) {
          text_span_size_scale(a) == text_span_size_scale(b);
 }
 
-// End index and joined text of the same-face stretch starting at i.
 inline std::pair<size_t, std::string> same_face_stretch(const TextRunLine &line,
                                                         size_t i) {
   size_t j = i;
@@ -89,14 +88,7 @@ inline std::pair<size_t, std::string> same_face_stretch(const TextRunLine &line,
   return {j, joined};
 }
 
-// Where one run's glyphs and rules land inside its line box.
-//
-// Both renderers centre the measured text in the rect they're handed, and
-// neither exposes a baseline, so a script can't just be drawn smaller in
-// the same rect: that centres it on the line rather than raising it. This
-// works backwards from where the label's own baseline lands, using the
-// backend's ascent for both sizes, and hands back the rect offset that puts
-// the run's baseline where it belongs; line metrics give big runs room.
+// Renderers centre text and expose no baseline; offsets work backwards.
 struct TextRunGeometry {
   float font_size = 0.f;
   float rect_y_offset = 0.f; // add to the line's top for the draw rect
@@ -118,10 +110,7 @@ inline TextRunGeometry text_run_geometry(const TextSpan &run, float font_size,
                                          float run_measured_h,
                                          float run_ascent) {
   TextRunGeometry g;
-  // Resolvers already treat an object as a box on the line.
   g.font_size = text_span_font_size(run, font_size);
-  // The draw path centres normal text of the measured height in the line
-  // box; every run hangs off that baseline, so a big run sits on the line.
   const float normal_baseline =
       (line_height - normal_measured_h) * 0.5f + normal_ascent;
   g.baseline_y =
@@ -173,7 +162,6 @@ text_run_rules(const TextSpan &run, float x, float line_top, float advance,
   return rules;
 }
 
-// A run above the nominal line pushes it down; centring would clip that run.
 struct TextLineMetrics {
   float height = 0.f;
   float content_y_offset = 0.f;
@@ -670,7 +658,6 @@ measure_wrapped(const std::string &text, float max_width,
   return m;
 }
 
-// Same for runs; each line is as tall as its tallest run needs.
 template <typename MeasureFn, typename GeometryFn>
 static inline WrappedTextMetrics
 measure_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
@@ -890,7 +877,6 @@ inline float line_prefix_width(const detail::TextRunLine &line, size_t upto,
 }
 } // namespace detail_sel
 
-// Local to the block's top left; mismatched metrics answer 0.
 template <typename MeasureFn>
 inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
                              Vector2Type local,
@@ -930,9 +916,6 @@ inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
       measure);
 }
 
-// One rect per line the range covers. A range inside a single line yields one
-// rect; a range spanning three yields three, with the first and last partial.
-// Metrics give each line its own band; mismatched metrics give none.
 template <typename MeasureFn>
 inline std::vector<RectangleType> selection_rects(
     const std::vector<detail::TextRunLine> &lines, Range range,

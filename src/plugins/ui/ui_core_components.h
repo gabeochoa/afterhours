@@ -644,7 +644,7 @@ struct TextSpan {
   // highlighted because they joined that run. An inline object takes none.
   std::optional<Color> background_color = std::nullopt;
   TextBaseline baseline = TextBaseline::Normal;
-  // Multiple of the label's size, replacing the script scale; invalid is unset.
+  // Label-size multiple, replacing the script scale; invalid is unset.
   std::optional<float> size_scale = std::nullopt;
   // Label ems, positive down. Inline objects take neither field.
   std::optional<float> baseline_shift_em = std::nullopt;

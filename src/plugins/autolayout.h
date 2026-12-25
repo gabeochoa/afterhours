@@ -373,10 +373,7 @@ struct AutoLayout {
                     ? ent.get<UIComponentDebug>().name()
                     : fmt::format("entity_{}", widget.id));
     }
-    // Runs only when something in them isn't ordinary text at the label's
-    // size. Plain and styled labels keep the string path they've always
-    // measured through, which also means this still measures a bold span
-    // in the component's face; sized runs get their own size and line.
+    // Ordinary spans keep the string path (bold in the component's face).
     const bool has_objects = text_spans_need_run_layout(label.spans);
     const auto measure_runs = [&](float max_w) {
       if (!has_objects)

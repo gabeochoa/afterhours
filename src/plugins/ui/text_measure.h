@@ -80,7 +80,7 @@ measure_text_wrapped(const std::string &text, float max_width,
       });
 }
 
-/// Styled runs, matching a `Dim::Text` box; weights use the named face.
+/// Weights measure in the named face.
 inline detail::WrappedTextMetrics
 measure_text_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
                           const std::string &font_name, float font_size,

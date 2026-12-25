@@ -1146,7 +1146,6 @@ inline TextRunGeometry run_geometry_for(Font base, Font face,
                            text_ascent(face, run_size));
 }
 
-// A pinned row height wins outright, big run or not.
 template <typename GeometryFn>
 inline std::vector<TextLineMetrics>
 lines_metrics_for(const std::vector<TextRunLine> &lines, float line_height,
@@ -1569,8 +1568,7 @@ static inline bool draw_runs_in_rect(
     const float line_top = y;
     y += metrics[li].height;
     if (line.empty())
-      continue; // blank line from a "\n\n"
-    // A line that doesn't fully fit is dropped whole, not sliced.
+      continue;
     if (line_top + metrics[li].height > rect.y + rect.height + 0.5f) {
       truncated = true;
       continue;
@@ -3323,7 +3321,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                 const float line_top = y;
                 y += metrics[li].height;
                 if (line.empty())
-                  continue; // blank line from a "\n\n"
+                  continue;
                 // A line that does not fully fit is dropped, not drawn:
                 // the own-box clip would otherwise slice it mid-glyph.
                 if (line_top + metrics[li].height >

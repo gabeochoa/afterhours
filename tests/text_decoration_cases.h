@@ -416,7 +416,7 @@ inline void check_span_size(bool batched) {
           letters.height());
   CHECK(big.count > 300 && letters.count > 200);
   CHECK(big.height() > letters.height() * 1.7f);
-  CHECK(std::abs(big.bottom - letters.bottom) <= 3); // one baseline
+  CHECK(std::abs(big.bottom - letters.bottom) <= 3);
   CHECK(big.top < letters.top - 20);
 
   Frame small_f = render(
@@ -474,9 +474,9 @@ inline void check_line_growth(bool batched) {
           "y %d..%d (%d px)\n",
           big.top, big.bottom, big.height(), letters.top, letters.bottom,
           second.top, second.bottom, second.count);
-  CHECK(big.height() > letters.height() * 1.7f); // not clipped to the box
+  CHECK(big.height() > letters.height() * 1.7f);
   CHECK(big.top >= 58);
-  CHECK(second.count > 300); // the line under it survived
+  CHECK(second.count > 300);
   CHECK(second.top > big.bottom);
 
   ComponentConfig pinned =
@@ -848,7 +848,6 @@ inline void check_span_size_layout() {
   CHECK(below.height == 140.f && below.content_y_offset == 0.f);
   CHECK(text_line_metrics({}, 100.f, geom).height == 100.f);
 
-  // Tight face: the underline itself must grow the line.
   TextSpan ruled = base;
   ruled.underline = true;
   const auto tight = [](const TextSpan &s) {
@@ -860,7 +859,7 @@ inline void check_span_size_layout() {
   CHECK(text_span_size_scale(sup) == 0.7f);
   CHECK(text_span_baseline_shift_em(sup) == -0.30f);
   sup.size_scale = 0.5f;
-  CHECK(text_span_size_scale(sup) == 0.5f); // not half of 0.7
+  CHECK(text_span_size_scale(sup) == 0.5f);
   CHECK(text_span_baseline_shift_em(sup) == -0.30f);
   sup.baseline_shift_em = -0.6f;
   CHECK(geom(sup).font_size == 50.f);
@@ -870,7 +869,7 @@ inline void check_span_size_layout() {
   sup.baseline_shift_em = 0.f;
   CHECK(text_span_sits_on_line(sup) && geom(sup).rect_y_offset == 0.f);
   CHECK(same_face(sup, base) && !same_face(big, base));
-  CHECK(same_face(shifted, base)); // a shift isn't an advance
+  CHECK(same_face(shifted, base));
 
   for (float bad : {0.f, -2.f, std::numeric_limits<float>::quiet_NaN(),
                     std::numeric_limits<float>::infinity()}) {
@@ -938,7 +937,6 @@ inline void check_span_size_layout() {
             lines, Vector2Type{0.f, 0.f}, std::vector<TextLineMetrics>{},
             mock) == 0);
 
-  // Summing runs would answer 44; joined stretches keep the spacing.
   const auto spaced = [](const std::string &s, const TextSpan &run) {
     const float n = static_cast<float>(s.size());
     return (n * 10.f + (n > 0.f ? (n - 1.f) * 2.f : 0.f)) *
