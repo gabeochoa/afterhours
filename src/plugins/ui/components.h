@@ -277,7 +277,7 @@ struct HasNavigationBarState : ui::HasDropdownState {
       : HasNavigationBarState(Options(opts.begin(), opts.end()), opt_changed) {}
 };
 
-} // namespace ui
+}
 
 template <> struct component_base<ui::HasDropdownState> {
   using type = ui::HasCheckboxState;

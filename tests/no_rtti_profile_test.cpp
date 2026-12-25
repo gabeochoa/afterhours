@@ -1,5 +1,3 @@
-// All five RTTI roots exercised, twice.
-
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
 
@@ -44,7 +42,7 @@ struct Dog : Animal {
 
 struct Puppy : Dog {};
 
-// Undeclared: exact only, every profile.
+// Undeclared: exact only.
 struct Cat : Animal {};
 
 struct Regen : System<Health> {
@@ -79,7 +77,7 @@ struct Extension {
   int value = 0;
 };
 
-} // namespace
+}
 
 template <> struct afterhours::component_base<Dog> {
   using type = Animal;
@@ -103,12 +101,11 @@ TEST(declared_ancestry_walks_the_whole_chain) {
   CHECK(entity.get_with_child<Dog>().good == 1);
   const Entity &read_only = entity;
   CHECK(read_only.get_with_child<Animal>().legs == 4);
-  // The slot is the identity an erased pointer no longer carries.
+  // Slot is identity pointer lost.
   CHECK((components::component_is_a<Animal>(
       components::get_type_id<Puppy>())));
   CHECK((!components::component_is_a<Puppy>(
       components::get_type_id<Animal>())));
-  // Both types known here, so this one is still a compile-time answer.
   Puppy puppy;
   CHECK(child_of<Animal>(&puppy));
   CHECK(!child_of<Health>(&puppy));
@@ -118,7 +115,7 @@ TEST(declared_ancestry_walks_the_whole_chain) {
   CHECK(cat.has<Cat>() && cat.has_child_of<Cat>());
   CHECK(!cat.has_child_of<Animal>());
 
-  // Ancestry is tokens; ids still first use.
+  // Ids still first use.
   CHECK(components::get_type_id<Puppy>() != components::get_type_id<Dog>());
 }
 
@@ -143,9 +140,8 @@ TEST(derived_systems_and_exact_queries) {
   systems.register_update_system(std::move(counter));
   systems.tick(collection.get_entities_for_mod(), 0.016f);
 
-  // The puppy and the exact animal. The cat declared nothing.
   CHECK(counted->derived == 2 && counted->legs == 8);
-  // Queries were exact before this and stay exact.
+  // Queries stay exact.
   CHECK(EntityQuery(collection).whereHasComponent<Animal>().gen().size() == 1);
   CHECK(EntityQuery(collection).whereHasComponent<Puppy>().gen().size() == 1);
   EntityHelper::set_default_collection(nullptr);
@@ -182,7 +178,7 @@ TEST(index_tokens_refuse_the_wrong_key) {
   CHECK((!collection.index_predicate<Health, int>(20)(a)));
   CHECK((!collection.index_predicate<Health, float>(20.f)(b)));
 
-  // A hand-stuffed index of the wrong component is not believed either.
+  // Hand-stuffed wrong index not believed.
   auto wrong = std::make_unique<EntityCollection::Index<Animal, int>>();
   wrong->key_of = [](const Animal &animal) { return animal.legs; };
   collection.indexes[components::get_type_id<Health>()] = std::move(wrong);
@@ -205,7 +201,6 @@ TEST(animation_keys_are_type_names) {
 }
 
 TEST(system_names_are_captured) {
-  // Unregistered: the pack, which is all System<Health> can know.
   Regen unregistered;
   CHECK(named_for(unregistered, "System<"));
   CHECK(named_for(unregistered, "Health"));
@@ -218,12 +213,11 @@ TEST(system_names_are_captured) {
   systems.register_system(Stage::PostUpdate, std::make_unique<CountAnimals>());
   CHECK(named_for(*systems.update_systems_.back(), "Regen"));
   CHECK(named_for(*systems.fixed_update_systems_.back(), "Regen"));
-  // An override still wins over the capture.
+  // Override wins over capture.
   CHECK(systems.render_systems_.back()->name() == "friendly-name");
   CHECK(named_for(*systems.post_update_systems.back(), "CountAnimals"));
   CHECK(systems.systems_in_group("fixed").size() == 1);
 
-  // A callback, a plugin, and a lambda factory all erase somewhere.
   systems.register_update_system([](float) {});
   CHECK(named_for(*systems.update_systems_.back(), "CallbackSystem"));
   EntityCollection collection;
@@ -232,7 +226,7 @@ TEST(system_names_are_captured) {
   CHECK(named_for(*systems.update_systems_.back(), "Regen"));
   CHECK(named_for(*make_update_system([](float) {}), "LambdaUpdateSystem"));
 
-  // Erased first = pack name; named_system keeps derived.
+  // Erased first = pack name.
   std::unique_ptr<SystemBase> erased = std::make_unique<Regen>();
   systems.register_update_system(std::move(erased));
   CHECK(!named_for(*systems.update_systems_.back(), "Regen"));
@@ -241,11 +235,10 @@ TEST(system_names_are_captured) {
   systems.register_update_system(std::move(factory));
   CHECK(named_for(*systems.update_systems_.back(), "Regen"));
 
-  // The crash handler reads name().data() as a C string.
+  // Crash handler reads C string.
   const std::string_view name = systems.update_systems_.back()->name();
   CHECK(name.data()[name.size()] == '\0');
 
-  // Bridge vectors erase on the way in and still know their systems.
   const auto layout = ui::make_layout_systems<ui_test::TestInputAction>();
   bool saw_layout = false;
   for (const auto &system : layout)
@@ -254,7 +247,7 @@ TEST(system_names_are_captured) {
 }
 
 TEST(vtables_and_any_survive) {
-  // -fno-rtti removes type identity, not virtual dispatch.
+  // Virtual dispatch remains.
   static bool destroyed = false;
   struct Loud : Animal {
     ~Loud() override { destroyed = true; }
@@ -264,7 +257,7 @@ TEST(vtables_and_any_survive) {
   }
   CHECK(destroyed);
 
-  // Apple libc++ any fallback; MSVC not claimed.
+  // MSVC any not claimed.
   ui::imm::ComponentConfig config;
   config.extensions.push_back(Extension{7});
   config.extensions.push_back(std::string("other"));

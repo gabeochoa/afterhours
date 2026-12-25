@@ -18,7 +18,7 @@ constexpr size_t max_num_components = AFTER_HOURS_MAX_COMPONENTS;
 
 using ComponentID = size_t;
 
-// Specialize component_base<T> to declare base; undeclared = exact only, all profiles.
+// Undeclared = exact only, all profiles.
 template <typename T> struct component_base {
   using type = void;
 };
@@ -36,7 +36,7 @@ inline ComponentID get_unique_id() noexcept {
   return lastID++;
 }
 
-// Chain only if base declared; tokens don't spend component ids.
+// Tokens don't spend component ids.
 struct Ancestry {
   TypeToken exact = nullptr;
   bool (*is_a)(TypeToken) = nullptr;
@@ -65,7 +65,7 @@ template <typename T> consteval bool (*ancestry_for())(TypeToken) {
     return &is_a<T>;
 }
 
-// With id; overflow clamp keeps first holder's answer.
+// Overflow clamp keeps first answer.
 inline ComponentID register_component(TypeToken exact,
                                       bool (*is_a)(TypeToken)) noexcept {
   const ComponentID id = get_unique_id();
@@ -83,7 +83,6 @@ template <typename T> inline ComponentID get_type_id() noexcept {
   return typeID;
 }
 
-// Is the component stored under this exact id a T, by declaration?
 template <typename T>
 inline bool component_is_a(ComponentID id) noexcept {
   if (id >= max_num_components)

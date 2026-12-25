@@ -1,6 +1,6 @@
 #pragma once
 
-// Hello test-frames unconditionally; binaries assert flags.
+// Binaries assert flags.
 
 #define FMT_HEADER_ONLY
 #include <cstdio>
@@ -44,4 +44,4 @@ inline int run(const char *label) {
   return screen.frames == 3 ? 0 : 1;
 }
 
-} // namespace lite_hello
+}

@@ -20,7 +20,7 @@
 namespace afterhours {
 using TagId = std::uint8_t;
 using TagBitset = std::bitset<AFTER_HOURS_MAX_ENTITY_TAGS>;
-// Erased pointer: use slot identity, compile error here.
+// Slot identity; compile error here.
 template <typename Base, typename Derived> bool child_of(Derived *derived) {
   static_assert(!(std::is_base_of_v<Derived, Base> &&
                   !std::is_same_v<Derived, Base>),

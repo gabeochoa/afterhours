@@ -1,5 +1,3 @@
-// Keeps theme_io exception blocker gone.
-
 #include "lite_hello.h"
 
 static_assert(AFTER_HOURS_EXCEPTIONS == 0,

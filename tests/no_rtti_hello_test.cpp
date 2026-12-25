@@ -1,5 +1,3 @@
-// RTTI off, and both flags.
-
 #include "lite_hello.h"
 
 static_assert(AFTER_HOURS_RTTI == 0,

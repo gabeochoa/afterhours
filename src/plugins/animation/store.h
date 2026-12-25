@@ -77,7 +77,7 @@ inline Entity &root_entity() {
 }
 
 template <typename E> size_t track_key(E key) {
-  // Same-named anonymous-namespace enums share tracks; name it.
+  // Same-named anon enums share tracks.
   static const size_t type_salt = [] {
     const std::string_view name = type_name<E>();
     return static_cast<size_t>(core_hash(std::span<const std::uint8_t>(

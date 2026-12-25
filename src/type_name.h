@@ -2,7 +2,7 @@
 
 #include <string>
 
-// consteval: constexpr is a function/type at -O0.
+// constexpr is function/type at -O0.
 template <typename T> [[nodiscard]] consteval auto type_name() {
   std::string_view name, prefix, suffix;
 #ifdef __clang__

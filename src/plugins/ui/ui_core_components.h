@@ -365,7 +365,6 @@ struct UIComponent : BaseComponent {
   }
 };
 
-// final: has_child_of in one test.
 struct FontManager final : BaseComponent {
   std::string active_font = UIComponent::DEFAULT_FONT;
   std::map<std::string, Font> fonts;

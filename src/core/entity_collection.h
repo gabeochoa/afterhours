@@ -103,7 +103,7 @@ struct EntityCollection {
   // bucket would hand back something indistinguishable from a live entity. A
   // handle fails the generation check and resolves to nothing instead.
   struct IndexBase {
-    // Whole Index type checked, hand-stuffed included.
+    // Hand-stuffed index checked too.
     TypeToken type = nullptr;
 
     IndexBase() = default;
@@ -183,7 +183,7 @@ struct EntityCollection {
                 type_name<C>());
       return none;
     }
-    // Token, not blind cast: wrong key is silent wrong answer.
+    // Wrong key is silent wrong answer.
     auto *idx = it->second->type == type_token<Index<C, Key>>()
                     ? static_cast<Index<C, Key> *>(it->second.get())
                     : nullptr;

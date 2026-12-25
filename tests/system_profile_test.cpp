@@ -140,7 +140,6 @@ TEST(dump_profile_json_emits_snapshot_as_json) {
 }
 
 TEST(a_system_reports_its_own_type_name) {
-  // Captured at typed registration.
   SystemManager sm;
   sm.register_update_system(std::make_unique<UnnamedUpdateSystem>());
   const std::string n(sm.update_systems_.back()->name());
@@ -148,7 +147,7 @@ TEST(a_system_reports_its_own_type_name) {
   CHECK(n.find("UnnamedUpdateSystem") != std::string::npos);
   CHECK(n.ends_with("UnnamedUpdateSystem"));
 
-  // Unregistered name got weaker without typeid.
+  // Unregistered name weaker.
   UnnamedUpdateSystem unregistered;
   const std::string pack(unregistered.name());
   printf("  unregistered name: %s\n", pack.c_str());

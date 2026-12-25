@@ -779,7 +779,7 @@ $(OUT)/json_test: $(YYJSON_OBJ)
 $(OUT)/no_exceptions_profile_test: ../src/plugins/files.cpp ../src/plugins/file_watcher.cpp ../src/plugins/settings.cpp $(YYJSON_OBJ)
 $(OUT)/no_exceptions_profile_test: CXXFLAGS_T += -fno-exceptions -DAFTER_HOURS_USE_NONE
 $(OUT)/no_exceptions_hello_test: CXXFLAGS_T += -fno-exceptions
-# Both flags too: pair is what console asks for.
+# Both flags: console pair.
 $(OUT)/no_rtti_profile_test: CXXFLAGS_T += -fno-rtti -DAFTER_HOURS_USE_NONE
 $(OUT)/no_rtti_hello_test: CXXFLAGS_T += -fno-rtti
 $(OUT)/no_exceptions_no_rtti_profile_test: CXXFLAGS_T += -fno-exceptions -fno-rtti -DAFTER_HOURS_USE_NONE -DAFTERHOURS_TEST_BOTH_FLAGS

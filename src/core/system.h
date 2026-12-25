@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <algorithm>
@@ -104,7 +103,7 @@ class SystemBase {
     SystemBase() {}
     virtual ~SystemBase() {}
 
-    // Captured name, owned (crash handler needs terminator).
+    // Owned: crash handler needs terminator.
     virtual std::string_view name() const {
         return captured_name_.empty() ? std::string_view("afterhours::SystemBase")
                                       : std::string_view(captured_name_);
@@ -177,7 +176,7 @@ class SystemBase {
 template<typename S>
 concept IsSystem = std::is_base_of_v<SystemBase, S>;
 
-// Capture before factory/vector erases it.
+// Capture before erasure.
 template<typename S>
 std::unique_ptr<S> named_system(std::unique_ptr<S> system) {
     static_assert(IsSystem<S>, "named_system needs a system");
@@ -800,7 +799,7 @@ struct SystemManager {
         }
     }
 
-    // Typed deduction keeps derived name; erased overloads remain.
+    // Typed keeps derived name.
     template<typename S>
         requires(IsSystem<S> && !std::is_same_v<S, SystemBase>)
     void register_update_system(std::unique_ptr<S> system) {
