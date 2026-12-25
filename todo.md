@@ -207,9 +207,6 @@ These came from the same review, but they aren't bug-sweep work:
 - D27: scroll anchoring/preserve-on-prepend and next-offset/velocity hints need review.
   Scrollbars, virtual rows and keyboard reveal already exist.
 - D28: retained-layout/dirty-skip needs a measured workload and complete invalidation.
-- D38: decide whether groups should use arrows internally and Tab between groups while
-  keeping children pointer-focusable. Tray structural skipping must not override public
-  skip-tabbing intent. Keyboard scroll-into-view was subsequently implemented.
 - D32: slider knob compression, crowded tab labels and hard breaks inside long words
   remain low-priority presentation/layout questions.
 - Split region `{size, config}` pairs remain deferred because `restyle` already covers

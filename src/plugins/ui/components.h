@@ -187,6 +187,10 @@ struct InFocusCluster : BaseComponent {};
 
 struct FocusScope : BaseComponent {};
 
+struct HasFocusGroup : BaseComponent {
+  EntityHandle remembered = EntityHandle::invalid();
+};
+
 struct FocusProxy : BaseComponent {
   EntityID target = -1;
 };

@@ -703,8 +703,11 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
       context.set_active(context.ROOT);
     }
     if (!context.focused_ids.contains(context.focus_id)) {
-      EntityID target = context.ROOT;
-      if (context.prev_focus_index >= 0 && !context.focus_order.empty()) {
+      EntityID target = context.focus_owner(context.focus_id);
+      if (!context.focused_ids.contains(target))
+        target = context.tab_stop_for(context.focus_id, context.focus_order);
+      if (target == context.ROOT && context.prev_focus_index >= 0 &&
+          !context.focus_order.empty()) {
         const auto slot = std::min(
             static_cast<std::size_t>(context.prev_focus_index),
             context.focus_order.size() - 1);
@@ -712,8 +715,10 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
       }
       context.set_focus(target, FocusSource::Grab);
     }
+    const EntityID stop =
+        context.tab_stop_for(context.focus_id, context.focus_order);
     const auto it = std::find(context.focus_order.begin(),
-                              context.focus_order.end(), context.focus_id);
+                              context.focus_order.end(), stop);
     context.prev_focus_index =
         context.focus_id == context.ROOT || it == context.focus_order.end()
             ? -1
@@ -1162,7 +1167,7 @@ struct CloseDropdownOnClickOutside : System<HasDropdownState, UIComponent> {
 // Single source of truth for "can this widget take focus?" - shared by
 // HandleTabbing and the FollowsMostRecentInput hover arbitration so the two can
 // never drift. Focusable <=> has a click, drag or left/right listener, not SkipWhenTabbing,
-// not ShouldHide, was rendered this frame, and input is allowed.
+// not ShouldHide, rendered, input allowed; group members yes, tray children/root no.
 template <typename InputAction>
 bool can_be_focused(UIContext<InputAction> &ctx, const Entity &e) {
   return !e.hasTag(UITag::DrawOnly) && ctx.is_tab_focusable(e);
@@ -1187,10 +1192,12 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
 
   virtual void for_each_with(Entity &entity, UIComponent &,
                              float) override {
-    if (!can_be_focused(*context, entity))
+    if (!can_be_focused(*context, entity)) {
+      if (context->has_focus(entity.id))
+        context->process_tabbing(entity.id);
       return;
+    }
 
-    // Valid things to tab to...
     context->try_to_grab(entity.id);
     context->process_tabbing(entity.id);
   }
@@ -1225,12 +1232,14 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
       if (!child_opt.has_value())
         continue;
       Entity &child = child_opt.asE();
-      // Mark all children as skip-tabbing
-      child.addComponentIfMissing<SkipWhenTabbing>();
-      // Only navigable if it has a click listener and is rendered
       if (child.has<HasClickListener>() && child.has<UIComponent>() &&
           child.get<UIComponent>().was_rendered_to_screen &&
-          !is_disabled(child)) {
+          !child.get<UIComponent>().skip_when_tabbing &&
+          !child.get<UIComponent>().should_hide &&
+          child.is_missing<ShouldHide>() &&
+          child.is_missing<DoesNotTakeFocus>() &&
+          !detail::in_inert_subtree(child) &&
+          context->is_input_allowed(child_id) && !is_disabled(child)) {
         tray.navigable_children.push_back(child_id);
       }
     }
@@ -1242,9 +1251,7 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
     int count = (int)tray.navigable_children.size();
     tray.selection_index = std::clamp(tray.selection_index, 0, count - 1);
 
-    // Follow the mouse. Tray children are SkipWhenTabbing, so the usual
-    // hover/click focus paths cannot reach them -- without this, clicking or
-    // hovering an item leaves selection_index on the previous one and the next
+    // Follow the mouse, or selection stays on the prior item and the next
     // arrow press jumps somewhere unrelated.
     for (int i = 0; i < count; i++) {
       const EntityID cid = tray.navigable_children[(size_t)i];

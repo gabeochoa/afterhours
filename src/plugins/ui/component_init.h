@@ -247,6 +247,7 @@ inline void apply_flags(Entity &entity, const ComponentConfig &config) {
   if (config.consumes_directional_input)
     entity.addComponentIfMissing<ConsumesDirectionalInput>();
   entity.toggleComponent<FocusScope>(config.focus_scope);
+  entity.toggleComponent<HasFocusGroup>(config.focus_group);
   entity.toggleComponent<IgnorePointerEvents>(config.ignore_pointer_events);
   entity.toggleComponent<Inert>(config.inert);
   entity.toggleComponent<DoesNotTakeFocus>(!config.takes_focus);

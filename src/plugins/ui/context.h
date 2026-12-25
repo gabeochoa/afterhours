@@ -20,6 +20,7 @@
 #else
 #include "../../../vendor/magic_enum/magic_enum.hpp"
 #endif
+#include <map>
 #include <set>
 #include <string_view>
 #include <vector>
@@ -114,6 +115,13 @@ enum struct FocusSource {
   Explicit
 };
 
+enum struct TabOrderMode { Tree, Visual };
+
+namespace detail {
+static inline RectangleType apply_ancestor_transform(const Entity &entity,
+                                                     RectangleType rect);
+}
+
 // The focusable ids for one frame, in a flat buffer that keeps its
 // capacity. This was a std::set cleared and refilled every frame, which
 // cost a tree-node allocation per focusable widget.
@@ -159,6 +167,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   FocusedIdSet focused_ids;
   std::vector<EntityID> focus_order;
+  TabOrderMode tab_order_mode = TabOrderMode::Tree;
 
   EntityID text_selection_entity = ROOT;
   text_selection::Selection label_text_selection;
@@ -379,6 +388,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       focus_set_line = static_cast<int>(loc.line());
     }
     focus_id = id;
+    remember_focus_group_member(id);
   }
 
   [[nodiscard]] EntityHandle capture_focus() const {
@@ -534,6 +544,9 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     focused_ids.clear();
     focus_order.clear();
     prev_focus_index = -1;
+    for (const auto &e : UICollectionHolder::get().collection.get_entities())
+      if (e && e->template has<HasFocusGroup>())
+        e->template get<HasFocusGroup>().remembered = EntityHandle::invalid();
     render_cmds.clear();
     input_gates.clear();
     last_action = InputAction::None;
@@ -678,11 +691,272 @@ template <typename InputAction> struct UIContext final : BaseComponent {
            opt.asE().template has<ConsumesDirectionalInput>();
   }
 
+private:
+  [[nodiscard]] EntityID tray_parent(EntityID id) const {
+    OptEntity opt = UICollectionHolder::getEntityForID(id);
+    if (!opt.valid() || opt.asE().template is_missing<UIComponent>())
+      return ROOT;
+    const EntityID parent_id = opt.asE().template get<UIComponent>().parent;
+    OptEntity parent = UICollectionHolder::getEntityForID(parent_id);
+    return parent.valid() && parent.asE().template has<HasTray>() ? parent_id
+                                                                    : ROOT;
+  }
+
+  [[nodiscard]] bool is_tray_child(const Entity &e) const {
+    return tray_parent(e.id) != ROOT;
+  }
+
+  [[nodiscard]] EntityID effective_focus(EntityID id) const {
+    const EntityID tray = tray_parent(id);
+    return tray == ROOT ? id : tray;
+  }
+
+  [[nodiscard]] std::vector<EntityID> focus_candidates() const {
+    std::vector<EntityID> candidates;
+    std::set<EntityID> visited;
+    const auto take = [&](Entity &entity) {
+      if (!is_tab_focusable(entity))
+        return;
+      if (is_disabled(entity) && nearest_focus_group(entity.id) != ROOT)
+        return;
+      candidates.push_back(entity.id);
+    };
+    const auto visit = [&](auto &&self, Entity &entity) -> void {
+      if (!visited.insert(entity.id).second)
+        return;
+      take(entity);
+      if (!entity.template has<UIComponent>())
+        return;
+      for (EntityID child_id : entity.get<UIComponent>().children) {
+        OptEntity child = UICollectionHolder::getEntityForID(child_id);
+        if (child.has_value() && child.asE().template has<UIComponent>())
+          self(self, child.asE());
+      }
+    };
+    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
+      if (e && e->template has<UIComponent>() &&
+          e->get<UIComponent>().parent == -1)
+        visit(visit, *e);
+    }
+    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
+      if (e && !visited.contains(e->id))
+        take(*e);
+    }
+    return tab_order_mode == TabOrderMode::Visual
+               ? visual_focus_order(std::move(candidates))
+               : candidates;
+  }
+
+  [[nodiscard]] std::vector<EntityID>
+  visual_focus_order(std::vector<EntityID> candidates) const { // rows by >=half overlap
+    struct Placed {
+      EntityID id;
+      RectangleType rect;
+    };
+    std::vector<Placed> placed;
+    placed.reserve(candidates.size());
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+      OptEntity opt = UICollectionHolder::getEntityForID(candidates[i]);
+      RectangleType rect{};
+      if (opt.valid() && opt.asE().template has<UIComponent>()) {
+        const Entity &e = opt.asE();
+        rect = e.template get<UIComponent>().rect();
+        if (e.template has<HasUIModifiers>())
+          rect = e.template get<HasUIModifiers>().apply_modifier(rect);
+        rect = detail::apply_ancestor_transform(e, rect);
+      }
+      placed.push_back({candidates[i], rect});
+    }
+    std::stable_sort(placed.begin(), placed.end(),
+                     [](const Placed &a, const Placed &b) {
+                       if (a.rect.y != b.rect.y)
+                         return a.rect.y < b.rect.y;
+                       if (a.rect.height != b.rect.height)
+                         return a.rect.height < b.rect.height;
+                       return a.rect.x < b.rect.x;
+                     });
+
+    const auto same_row = [](const RectangleType &anchor,
+                             const RectangleType &rect) {
+      const float shorter = std::min(anchor.height, rect.height);
+      if (shorter <= 0.f) {
+        const float centre = rect.y + rect.height * 0.5f;
+        return centre >= anchor.y && centre <= anchor.y + anchor.height;
+      }
+      const float overlap =
+          std::min(anchor.y + anchor.height, rect.y + rect.height) -
+          std::max(anchor.y, rect.y);
+      return overlap >= shorter * 0.5f;
+    };
+
+    std::vector<std::vector<Placed>> rows;
+    RectangleType anchor{};
+    for (const Placed &item : placed) {
+      if (rows.empty() || !same_row(anchor, item.rect)) {
+        rows.push_back({item});
+        anchor = item.rect;
+        continue;
+      }
+      rows.back().push_back(item);
+      if (item.rect.height > 0.f && item.rect.height < anchor.height)
+        anchor = item.rect;
+    }
+
+    std::vector<EntityID> order;
+    order.reserve(candidates.size());
+    for (auto &row : rows) {
+      std::stable_sort(row.begin(), row.end(),
+                       [](const Placed &a, const Placed &b) {
+                         if (a.rect.x != b.rect.x)
+                           return a.rect.x < b.rect.x;
+                         return a.rect.y < b.rect.y;
+                       });
+      for (const Placed &item : row)
+        order.push_back(item.id);
+    }
+    return order;
+  }
+
+  [[nodiscard]] EntityID
+  focus_group_stop(EntityID group,
+                   const std::vector<EntityID> &members) const {
+    if (members.empty())
+      return ROOT;
+    if (std::find(members.begin(), members.end(), focus_id) != members.end())
+      return focus_id;
+    OptEntity owner = UICollectionHolder::getEntityForID(group);
+    if (owner.valid() && owner.asE().template has<HasFocusGroup>()) {
+      const EntityHandle remembered =
+          owner.asE().template get<HasFocusGroup>().remembered;
+      if (remembered.is_valid()) {
+        OptEntity member = UICollectionHolder::resolve(remembered);
+        if (member.valid() &&
+            std::find(members.begin(), members.end(), member.asE().id) !=
+                members.end())
+          return member.asE().id;
+      }
+    }
+    return members.front();
+  }
+
+  void remember_focus_group_member(EntityID id) {
+    id = effective_focus(id);
+    const EntityID group = nearest_focus_group(id);
+    if (group == ROOT)
+      return;
+    OptEntity owner = UICollectionHolder::getEntityForID(group);
+    OptEntity member = UICollectionHolder::getEntityForID(id);
+    if (owner.valid() && member.valid() &&
+        owner.asE().template has<HasFocusGroup>())
+      owner.asE().template get<HasFocusGroup>().remembered =
+          UICollectionHolder::handle_for(member.asE());
+  }
+
+  [[nodiscard]] bool navigation_action_pending(InputAction action) const {
+    if (last_action == action)
+      return true;
+    const auto idx = magic_enum::enum_index<InputAction>(action);
+    return idx.has_value() && all_actions_repeat[idx.value()];
+  }
+
+  bool consume_navigation_action(InputAction action) {
+    const bool once = pressed(action);
+    bool repeat = false;
+    if (const auto idx = magic_enum::enum_index<InputAction>(action);
+        idx.has_value()) {
+      repeat = all_actions_repeat[idx.value()];
+      all_actions_repeat.reset(idx.value());
+    }
+    return once || repeat;
+  }
+
+  // False leaves the key untouched for a member that owns its arrows.
+  bool process_focus_group_arrows() {
+    const EntityID group = nearest_focus_group(focus_id);
+    if (group == ROOT)
+      return false;
+    OptEntity owner = UICollectionHolder::getEntityForID(group);
+    OptEntity focused = UICollectionHolder::getEntityForID(focus_id);
+    if (!owner.valid() || !focused.valid() ||
+        owner.asE().template is_missing<UIComponent>())
+      return false;
+    if (focused.asE().template has<ConsumesDirectionalInput>())
+      return false;
+    const UIComponent &cmp = owner.asE().template get<UIComponent>();
+    const bool horizontal = cmp.flex_direction == FlexDirection::Row;
+    if (horizontal && focused.asE().template has<HasLeftRightListener>())
+      return false;
+    bool pending = false;
+    if (horizontal) {
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetLeft"))
+        pending = pending || navigation_action_pending(InputAction::WidgetLeft);
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetRight"))
+        pending = pending || navigation_action_pending(InputAction::WidgetRight);
+    } else {
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp"))
+        pending = pending || navigation_action_pending(InputAction::WidgetUp);
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown"))
+        pending = pending || navigation_action_pending(InputAction::WidgetDown);
+    }
+    if (!pending)
+      return false;
+
+    const EntityID scope = nearest_focus_scope(focus_id);
+    std::vector<EntityID> members;
+    for (EntityID id : focus_candidates())
+      if (nearest_focus_group(id) == group &&
+          nearest_focus_scope(id) == scope)
+        members.push_back(id);
+    if (members.empty())
+      return false;
+
+    int dir = 0;
+    if (horizontal) {
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetLeft")) {
+        if (consume_navigation_action(InputAction::WidgetLeft))
+          dir = -1;
+      }
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetRight")) {
+        if (dir == 0 && consume_navigation_action(InputAction::WidgetRight))
+          dir = 1;
+      }
+      if (cmp.flex_row_reversed && tab_order_mode == TabOrderMode::Tree)
+        dir = -dir;
+    } else {
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp")) {
+        if (consume_navigation_action(InputAction::WidgetUp))
+          dir = -1;
+      }
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown")) {
+        if (dir == 0 && consume_navigation_action(InputAction::WidgetDown))
+          dir = 1;
+      }
+    }
+    if (dir == 0)
+      return false;
+
+    const auto it = std::find(members.begin(), members.end(), focus_id);
+    if (it == members.end()) {
+      set_focus(focus_group_stop(group, members), FocusSource::Explicit);
+    } else {
+      const long n = static_cast<long>(members.size());
+      const long idx = (static_cast<long>(it - members.begin()) + dir) % n;
+      set_focus(members[static_cast<std::size_t>(idx < 0 ? idx + n : idx)],
+                FocusSource::Explicit);
+    }
+    focus_order = build_tab_order();
+    return true;
+  }
+
+public:
   [[nodiscard]] bool is_tab_focusable(const Entity &e) const {
     if (!e.template has_any<HasClickListener, HasDragListener,
                             HasLeftRightListener>())
       return false;
-    if (e.template has_any<SkipWhenTabbing, DoesNotTakeFocus, ShouldHide>())
+    if (e.template has_any<SkipWhenTabbing, DoesNotTakeFocus, ShouldHide,
+                           HasFocusGroup>())
+      return false;
+    if (is_tray_child(e))
       return false;
     EntityID cur_id = e.id;
     for (int depth = 0; depth < 64 && cur_id >= 0; ++depth) {
@@ -702,30 +976,53 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return is_input_allowed(e.id);
   }
 
-  [[nodiscard]] std::vector<EntityID> build_tab_order() const {
-    std::vector<EntityID> order;
-    std::set<EntityID> visited;
-    const auto visit = [&](auto &&self, Entity &entity) -> void {
-      if (!visited.insert(entity.id).second)
-        return;
-      if (is_tab_focusable(entity))
-        order.push_back(entity.id);
-      if (!entity.template has<UIComponent>())
-        return;
-      for (EntityID child_id : entity.get<UIComponent>().children) {
-        OptEntity child = UICollectionHolder::getEntityForID(child_id);
-        if (child.has_value() && child.asE().template has<UIComponent>())
-          self(self, child.asE());
-      }
-    };
-    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
-      if (e && e->template has<UIComponent>() &&
-          e->get<UIComponent>().parent == -1)
-        visit(visit, *e);
+  [[nodiscard]] EntityID nearest_focus_group(EntityID id) const {
+    EntityID cur = id;
+    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
+      OptEntity opt = UICollectionHolder::getEntityForID(cur);
+      if (!opt.valid() || !opt.asE().template has<UIComponent>())
+        return ROOT;
+      cur = opt.asE().get<UIComponent>().parent;
+      if (cur < 0)
+        return ROOT;
+      OptEntity parent = UICollectionHolder::getEntityForID(cur);
+      if (!parent.valid())
+        return ROOT;
+      if (parent.asE().template has<HasFocusGroup>())
+        return parent.asE().id;
     }
-    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
-      if (e && !visited.contains(e->id) && is_tab_focusable(*e))
-        order.push_back(e->id);
+    return ROOT;
+  }
+
+  [[nodiscard]] std::vector<EntityID>
+  focus_group_members(EntityID group) const {
+    std::vector<EntityID> members;
+    for (EntityID id : focus_candidates())
+      if (nearest_focus_group(id) == group)
+        members.push_back(id);
+    return members;
+  }
+
+  [[nodiscard]] std::vector<EntityID> build_tab_order() const {
+    const std::vector<EntityID> candidates = focus_candidates();
+    using Slice = std::pair<EntityID, EntityID>;
+    std::map<Slice, std::vector<EntityID>> slices;
+    for (EntityID id : candidates)
+      if (const EntityID group = nearest_focus_group(id); group != ROOT)
+        slices[{group, nearest_focus_scope(id)}].push_back(id);
+
+    std::vector<EntityID> order;
+    std::set<Slice> placed;
+    for (EntityID id : candidates) {
+      const EntityID group = nearest_focus_group(id);
+      if (group == ROOT) {
+        order.push_back(id);
+        continue;
+      }
+      const Slice slice{group, nearest_focus_scope(id)};
+      if (!placed.insert(slice).second)
+        continue;
+      order.push_back(focus_group_stop(group, slices[slice]));
     }
     return order;
   }
@@ -758,13 +1055,40 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return scoped;
   }
 
+  [[nodiscard]] EntityID focus_owner(EntityID id) const {
+    return effective_focus(id);
+  }
+
+  [[nodiscard]] EntityID
+  tab_stop_for(EntityID id, const std::vector<EntityID> &order) const {
+    if (std::find(order.begin(), order.end(), id) != order.end())
+      return id;
+    id = effective_focus(id);
+    if (std::find(order.begin(), order.end(), id) != order.end())
+      return id;
+    OptEntity opt = UICollectionHolder::getEntityForID(id);
+    const EntityID group =
+        opt.valid() && opt.asE().template has<HasFocusGroup>()
+            ? id
+            : nearest_focus_group(id);
+    if (group == ROOT)
+      return ROOT;
+    const EntityID scope = nearest_focus_scope(id);
+    for (EntityID stop : order)
+      if (nearest_focus_group(stop) == group &&
+          nearest_focus_scope(stop) == scope)
+        return stop;
+    return ROOT;
+  }
+
   void move_focus(int dir) {
     const std::vector<EntityID> order = build_tab_order();
     focus_order = order;
     const std::vector<EntityID> scoped = tab_order_for(focus_id, order);
     if (scoped.empty())
       return;
-    const auto it = std::find(scoped.begin(), scoped.end(), focus_id);
+    const EntityID anchor = tab_stop_for(focus_id, scoped);
+    const auto it = std::find(scoped.begin(), scoped.end(), anchor);
     if (it == scoped.end()) {
       set_focus(dir < 0 ? scoped.back() : scoped.front(),
                 FocusSource::Explicit);
@@ -778,24 +1102,25 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   void process_tabbing(EntityID id) {
     if (has_focus(id)) {
-      // Arrow Up/Down move focus just like Tab / Shift+Tab, EXCEPT when the
-      // focused element owns them (a tray stepping its children, a spinbox
-      // adjusting a value) or the app has taken them over wholesale.
-      const bool arrows_navigate =
-          theme.arrows_tab && !focused_consumes_directional_input();
       bool forward = false, backward = false;
       if constexpr (magic_enum::enum_contains<InputAction>("WidgetNext")) {
         forward = pressed(InputAction::WidgetNext);
-        if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown")) {
-          if (arrows_navigate && pressed(InputAction::WidgetDown))
-            forward = true;
-        }
       }
       if constexpr (magic_enum::enum_contains<InputAction>("WidgetBack")) {
-        backward = pressed(InputAction::WidgetBack);
-        if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp")) {
-          if (arrows_navigate && pressed(InputAction::WidgetUp))
-            backward = true;
+        backward = !forward && pressed(InputAction::WidgetBack);
+      }
+      const bool in_group =
+          !forward && !backward && process_focus_group_arrows();
+      if (!in_group && !forward && !backward) {
+        const bool arrows_navigate =
+            theme.arrows_tab && !focused_consumes_directional_input();
+        if (arrows_navigate) {
+          if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown")) {
+            forward = pressed(InputAction::WidgetDown);
+          }
+          if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp")) {
+            backward = !forward && pressed(InputAction::WidgetUp);
+          }
         }
       }
       if (forward) {
