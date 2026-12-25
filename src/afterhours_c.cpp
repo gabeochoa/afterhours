@@ -200,7 +200,7 @@ bool carries_all(const Entity &entity,
   return true;
 }
 
-} // namespace
+}
 
 struct ah_world {
   EntityCollection collection;
@@ -394,7 +394,7 @@ ah_entity create_entity(ah_world *world, bool permanent) {
   });
 }
 
-} // namespace
+}
 
 extern "C" {
 
@@ -1092,7 +1092,7 @@ float ah_input_gamepad_axis(int32_t gamepad, int32_t axis) {
                            gamepad, axis, raylib::GetGamepadAxisMovement);
 }
 
-} // extern "C"
+}
 
 namespace {
 
@@ -1117,7 +1117,7 @@ ah_result check_gamepad(int32_t gamepad, bool connected) {
   return AH_OK;
 }
 
-} // namespace
+}
 
 extern "C" {
 
@@ -1302,7 +1302,7 @@ ah_bool ah_files_initialized(void) {
   return files::get_provider() ? 1 : 0;
 }
 
-} // extern "C"
+}
 
 namespace {
 
@@ -1323,7 +1323,7 @@ template <typename F> ah_result path_out(char **out, bool needs_provider, F &&ge
   });
 }
 
-} // namespace
+}
 
 extern "C" {
 
@@ -1408,6 +1408,6 @@ ah_result ah_files_write_atomic(const char *path, const void *bytes,
   });
 }
 
-} // extern "C"
+}
 
 #include "plugins/files.cpp"

@@ -339,11 +339,11 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(ah_input_test_mode());
   CHECK(AH_KEY_A == 65 && AH_KEY_SPACE == 32 && AH_KEY_ESCAPE == 256);
   CHECK(ah_input_inject_key_down(AH_KEY_A) == AH_OK);
-  CHECK(!ah_input_key_pressed(AH_KEY_A)); /* matures a frame late */
+  CHECK(!ah_input_key_pressed(AH_KEY_A));
   CHECK(ah_input_key_down(AH_KEY_A));
   ah_input_reset_frame();
   CHECK(ah_input_key_pressed(AH_KEY_A));
-  CHECK(ah_input_key_pressed(AH_KEY_A)); /* every reader in the frame */
+  CHECK(ah_input_key_pressed(AH_KEY_A));
   CHECK(ah_input_pop_key_pressed() == AH_KEY_A);
   CHECK(ah_input_pop_key_pressed() == 0);
   CHECK(ah_input_inject_key_up(AH_KEY_A) == AH_OK);
@@ -366,13 +366,13 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
   ah_vec2 delta = ah_input_mouse_delta();
   CHECK(delta.x == 3.0f && delta.y == -4.0f);
   mouse = ah_input_mouse_position();
-  CHECK(mouse.x == 10.0f && mouse.y == 20.0f); /* look isn't location */
+  CHECK(mouse.x == 10.0f && mouse.y == 20.0f);
   CHECK(ah_input_inject_mouse_wheel(0.5f, -2.0f) == AH_OK);
   ah_vec2 wheel = ah_input_mouse_wheel();
   CHECK(wheel.x == 0.5f && wheel.y == -2.0f);
   ah_input_reset_frame();
   wheel = ah_input_mouse_wheel();
-  CHECK(wheel.x == 0.0f && wheel.y == 0.0f); /* read was its last frame */
+  CHECK(wheel.x == 0.0f && wheel.y == 0.0f);
 
   CHECK(ah_input_inject_mouse_button(AH_MOUSE_LEFT, 1) == AH_OK);
   CHECK(ah_input_mouse_button_pressed(AH_MOUSE_LEFT));
@@ -380,7 +380,7 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(ah_input_mouse_button_down(AH_MOUSE_LEFT));
   CHECK(!ah_input_mouse_button_pressed(AH_MOUSE_LEFT));
   ah_input_reset_frame();
-  CHECK(ah_input_mouse_button_down(AH_MOUSE_LEFT)); /* held */
+  CHECK(ah_input_mouse_button_down(AH_MOUSE_LEFT));
   CHECK(ah_input_inject_mouse_button(AH_MOUSE_LEFT, 0) == AH_OK);
   CHECK(ah_input_mouse_button_released(AH_MOUSE_LEFT));
   CHECK(ah_input_inject_mouse_button(AH_MOUSE_SIDE, 1) ==

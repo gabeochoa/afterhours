@@ -1,6 +1,6 @@
-/* Plain C11; compile src/afterhours_c.cpp once (raylib only, includes files.cpp).
- * Caller frees string/buffer outputs; userdata must outlive its attachment.
- * Errors are values (thread-local last error); one world per thread at a time. */
+/* C11; compile afterhours_c.cpp once (raylib; includes files.cpp).
+ * Caller frees outputs; userdata must outlive its attachment.
+ * Errors are values (thread-local last); one world per thread. */
 #ifndef AFTERHOURS_C_H
 #define AFTERHOURS_C_H
 
@@ -431,4 +431,4 @@ ah_result ah_files_write_atomic(const char *path, const void *bytes,
 }
 #endif
 
-#endif /* AFTERHOURS_C_H */
+#endif
