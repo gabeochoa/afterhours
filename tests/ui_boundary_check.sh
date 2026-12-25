@@ -17,7 +17,7 @@ if grep -rn -E '#include.*(animation|ui_motion)' src/plugins/ui/rendering.h; the
   echo "ui boundary violated: rendering includes animation" >&2
   exit 1
 fi
-# Logging needs std::format; fmt stays only in translation (named args).
+# fmt only in translation (named args).
 fmt_users=$(grep -rln -E '#include.*fmt/|fmt::' src || true)
 case "$fmt_users" in
   *src/plugins/translation.h*) ;;

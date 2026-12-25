@@ -38,7 +38,6 @@ TEST(chart_options_defaults_and_colors) {
   CHECK(label_colored);
 }
 
-// Pin drawn float text: std::format must spell these as fmt did.
 TEST(chart_float_labels_keep_their_spelling) {
   ImmTestHarness h;
   LineChartOptions opts;
@@ -58,11 +57,11 @@ TEST(chart_float_labels_keep_their_spelling) {
   auto drawn = [&](const std::string &want) {
     return std::find(texts.begin(), texts.end(), want) != texts.end();
   };
-  CHECK(drawn("1.23e+03")); // high, {:.3g}
-  CHECK(drawn("0"));        // low, no trailing .0
-  CHECK(drawn("0.0001"));   // start, not 1e-04 at this precision
-  CHECK(drawn("1e+06"));    // end
-  CHECK(drawn("2.67 ms"));  // selected point, {:.2f} rounds the stored double
+  CHECK(drawn("1.23e+03"));
+  CHECK(drawn("0"));
+  CHECK(drawn("0.0001"));
+  CHECK(drawn("1e+06"));
+  CHECK(drawn("2.67 ms"));
 }
 
 int main() { return ui_test::run_registered_tests("chart_options_test"); }

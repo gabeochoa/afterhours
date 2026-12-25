@@ -158,7 +158,7 @@ TEST(overlay_and_cleanup_visit_a_shared_root_once) {
   config() = {};
 }
 
-// Unspecced floats differ: std::format writes 1e+06/1e-04, fmt did not.
+// std::format writes 1e+06/1e-04; fmt did not.
 TEST(touch_target_message_float_spelling) {
   ui_test::ImmTestHarness h;
   h.begin_frame();
