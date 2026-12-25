@@ -22,7 +22,13 @@ content size tracks the window's aspect; on sokol it is the logical
 window size; without a backend it is 1280x720.
 
 If you never register the singleton, the transform is identity: no
-letterbox, and nothing breaks.
+letterbox, and nothing breaks. An app with no system manager can own the
+same state itself instead: `window_manager::State view{{1280, 720}}`, then
+`view.set_window(w, h)` or `view.refresh_window()` when the window changes.
+`view.dest()`, `view.scale()` and `view.window_to_content(p)` run through
+the same arithmetic as the singleton path, because there's only one copy of
+it. `try_window_to_content` is the version that tells you the cursor is over
+a bar rather than handing the raw point back.
 
 ## Presenting your own render texture
 

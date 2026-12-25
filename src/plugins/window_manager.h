@@ -265,43 +265,41 @@ struct window_manager : developer::Plugin {
     float scale = 1.f;    // content pixels per window pixel
   };
 
-  // Identity when there is no resolution to letterbox against, so a caller
-  // that does not use one is unaffected.
-  static Viewport content_viewport(int window_w, int window_h) {
+  static Viewport content_viewport(Resolution content, int window_w,
+                                   int window_h) {
     Viewport vp;
     vp.dest = RectangleType{0.f, 0.f, static_cast<float>(window_w),
                             static_cast<float>(window_h)};
-    const auto *pcr =
-        EntityHelper::get_singleton_cmp<ProvidesCurrentResolution>();
-    if (pcr == nullptr || window_w <= 0 || window_h <= 0)
+    if (window_w <= 0 || window_h <= 0 || content.width <= 0 ||
+        content.height <= 0)
       return vp;
-
-    const Resolution effective = pcr->should_refetch
-                                     ? fetch_current_resolution()
-                                     : pcr->current_resolution;
-    const float content_w = static_cast<float>(effective.width);
-    const float content_h = static_cast<float>(effective.height);
-    if (content_w <= 0.f || content_h <= 0.f)
-      return vp;
-
     const auto [dest_w, dest_h] = graphics::letterbox_content_size(
-        static_cast<int>(content_w), static_cast<int>(content_h), window_w,
-        window_h);
+        content.width, content.height, window_w, window_h);
     const auto [dest_x, dest_y] = graphics::window_centre_position(
         0, 0, window_w, window_h, dest_w, dest_h);
     vp.dest = RectangleType{static_cast<float>(dest_x),
                             static_cast<float>(dest_y),
                             static_cast<float>(dest_w),
                             static_cast<float>(dest_h)};
-    vp.scale = dest_w > 0 ? content_w / static_cast<float>(dest_w) : 1.f;
+    vp.scale = dest_w > 0 ? static_cast<float>(content.width) /
+                                static_cast<float>(dest_w)
+                          : 1.f;
     return vp;
+  }
+
+  static Viewport content_viewport(int window_w, int window_h) {
+    const auto *pcr =
+        EntityHelper::get_singleton_cmp<ProvidesCurrentResolution>();
+    if (pcr == nullptr)
+      return content_viewport(Resolution{}, window_w, window_h);
+    return content_viewport(pcr->should_refetch ? fetch_current_resolution()
+                                                : pcr->current_resolution,
+                            window_w, window_h);
   }
 
   // Outside the letterbox returns the point unchanged, matching what
   // get_mouse_position did with a cursor over a bar.
-  static Vector2Type window_to_content(Vector2Type p, int window_w,
-                                       int window_h) {
-    const Viewport vp = content_viewport(window_w, window_h);
+  static Vector2Type window_to_content(Vector2Type p, const Viewport &vp) {
     if (p.x < vp.dest.x || p.x > vp.dest.x + vp.dest.width ||
         p.y < vp.dest.y || p.y > vp.dest.y + vp.dest.height)
       return p;
@@ -309,14 +307,88 @@ struct window_manager : developer::Plugin {
                        (p.y - vp.dest.y) * vp.scale};
   }
 
-  static Vector2Type content_to_window(Vector2Type p, int window_w,
-                                       int window_h) {
-    const Viewport vp = content_viewport(window_w, window_h);
+  static Vector2Type content_to_window(Vector2Type p, const Viewport &vp) {
     if (vp.scale <= 0.f)
       return p;
     return Vector2Type{vp.dest.x + p.x / vp.scale,
                        vp.dest.y + p.y / vp.scale};
   }
+
+  static Vector2Type window_to_content(Vector2Type p, int window_w,
+                                       int window_h) {
+    return window_to_content(p, content_viewport(window_w, window_h));
+  }
+
+  static Vector2Type content_to_window(Vector2Type p, int window_w,
+                                       int window_h) {
+    return content_to_window(p, content_viewport(window_w, window_h));
+  }
+
+  // Caller-owned logical/window size; logical 0 is identity.
+  struct State {
+    Resolution logical{};
+    int window_w = 0;
+    int window_h = 0;
+
+    State() = default;
+    explicit State(Resolution logical_size) : logical(logical_size) {}
+    State(Resolution logical_size, int w, int h)
+        : logical(logical_size), window_w(w), window_h(h) {}
+
+    void set_window(int w, int h) {
+      window_w = w;
+      window_h = h;
+    }
+    // Raw size: fitting twice would lose the bars.
+    void refresh_window() {
+      const Resolution raw = fetch_raw_window_size();
+      set_window(raw.width, raw.height);
+    }
+    void set_logical(Resolution size) { logical = size; }
+
+    [[nodiscard]] Viewport viewport() const {
+      return content_viewport(logical, window_w, window_h);
+    }
+    [[nodiscard]] RectangleType dest() const { return viewport().dest; }
+    [[nodiscard]] float scale() const { return viewport().scale; }
+    [[nodiscard]] float window_scale() const {
+      const float s = scale();
+      return s > 0.f ? 1.f / s : 1.f;
+    }
+    [[nodiscard]] bool letterboxed() const {
+      const RectangleType d = dest();
+      return d.x > 0.f || d.y > 0.f || d.width < window_w ||
+             d.height < window_h;
+    }
+    [[nodiscard]] bool contains(Vector2Type window_point) const {
+      const RectangleType d = dest();
+      return window_point.x >= d.x && window_point.y >= d.y &&
+             window_point.x < d.x + d.width &&
+             window_point.y < d.y + d.height;
+    }
+
+    [[nodiscard]] Vector2Type window_to_content(Vector2Type p) const {
+      return window_manager::window_to_content(p, viewport());
+    }
+    [[nodiscard]] std::optional<Vector2Type>
+    try_window_to_content(Vector2Type p) const {
+      if (!contains(p)) return std::nullopt;
+      return window_to_content(p);
+    }
+    [[nodiscard]] Vector2Type content_to_window(Vector2Type p) const {
+      return window_manager::content_to_window(p, viewport());
+    }
+    [[nodiscard]] RectangleType content_rect_to_window(RectangleType r) const {
+      const Vector2Type o = content_to_window(Vector2Type{r.x, r.y});
+      const float s = window_scale();
+      return {o.x, o.y, r.width * s, r.height * s};
+    }
+    [[nodiscard]] RectangleType window_rect_to_content(RectangleType r) const {
+      const Viewport vp = viewport();
+      return {(r.x - vp.dest.x) * vp.scale, (r.y - vp.dest.y) * vp.scale,
+              r.width * vp.scale, r.height * vp.scale};
+    }
+  };
 
   struct PresentedFrame {
     int window_w = 0;
