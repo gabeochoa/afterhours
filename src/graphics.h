@@ -228,7 +228,7 @@ inline const bool backend_seed_installed = [] {
   };
   return true;
 }();
-} // namespace clock_detail
+}
 
 // Real monotonic time, even when simulation is frozen.
 inline double get_wall_time() {

@@ -29,9 +29,8 @@ inline uint64_t hash_label(std::string_view label) {
 using BackendSeedFn = void (*)(unsigned int);
 inline BackendSeedFn backend_seed = nullptr;
 
-}  // namespace detail
+}
 
-// Opt-in: get_time() changes only after enable().
 struct Clock {
     bool frozen = false;
     double elapsed = 0.0;
@@ -92,7 +91,7 @@ inline Clock &global() {
 
 namespace detail {
 inline bool enabled = false;
-}  // namespace detail
+}
 
 inline Clock &enable() {
     detail::enabled = true;
@@ -127,5 +126,5 @@ inline uint64_t seed_for(std::string_view label) {
     return global().seed_for(label);
 }
 
-}  // namespace deterministic_clock
-}  // namespace afterhours
+}
+}
