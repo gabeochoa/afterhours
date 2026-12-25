@@ -1025,6 +1025,19 @@ inline void with_primitive_rotation(RectangleType rect, float rotation,
   pop_rotation();
 }
 
+// Raylib turns glyphs in the draw; sokol needs the matrix pushed.
+template <typename Fn>
+inline void with_batched_text_rotation(
+    [[maybe_unused]] RectangleType rect, [[maybe_unused]] float rotation,
+    [[maybe_unused]] float rot_center_x,
+    [[maybe_unused]] float rot_center_y, Fn &&fn) {
+#if defined(AFTER_HOURS_SOKOL)
+  with_primitive_rotation(rect, rotation, rot_center_x, rot_center_y, fn);
+#else
+  fn();
+#endif
+}
+
 // Batched renderer that executes render commands
 class BatchedRenderer {
 public:
@@ -1491,10 +1504,15 @@ private:
             ? std::optional<TextStroke>(TextStroke{cmd.data.text.stroke_color,
                                                    cmd.data.text.stroke_thickness})
             : std::nullopt;
-    const int layers = text_effect::draw_layers(
-        font, cmd.data.text.text, startPos, fontSize, spacing,
-        cmd.data.text.color, stroke, effects, cmd.data.text.rotation,
-        cmd.data.text.rot_center_x, cmd.data.text.rot_center_y);
+    int layers = 0;
+    with_batched_text_rotation(
+        cmd.data.text.rect, cmd.data.text.rotation,
+        cmd.data.text.rot_center_x, cmd.data.text.rot_center_y, [&] {
+          layers = text_effect::draw_layers(
+              font, cmd.data.text.text, startPos, fontSize, spacing,
+              cmd.data.text.color, stroke, effects, cmd.data.text.rotation,
+              cmd.data.text.rot_center_x, cmd.data.text.rot_center_y);
+        });
     for (int i = 0; i < layers; ++i)
       note_draw(true);
   }
@@ -1528,9 +1546,14 @@ private:
       if (u.has_gradient)
         unit.gradient =
             TextGradient{u.gradient_from, u.gradient_to, u.gradient_horizontal};
-      const int layers = text_effect::draw_layers(
-          font, u.text, pos, u.font_size, spacing, u.color, stroke, unit,
-          rotation, center_x, center_y);
+      int layers = 0;
+      with_batched_text_rotation(
+          RectangleType{pos.x, pos.y, size.x, size.y}, rotation, center_x,
+          center_y, [&] {
+            layers = text_effect::draw_layers(
+                font, u.text, pos, u.font_size, spacing, u.color, stroke,
+                unit, rotation, center_x, center_y);
+          });
       for (int n = 0; n < layers; ++n)
         note_draw(true);
     }
