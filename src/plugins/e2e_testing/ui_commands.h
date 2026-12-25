@@ -314,8 +314,7 @@ inline ElementPointResult element_point(
                      rect.y + off_at(2, rect.height)};
   return r;
 }
-// Centre first, then other visible points; ResolveHitTarget decides who
-// receives each, and ROOT (nothing hit-testable) still gets the point.
+// ROOT still gets the point: nothing hit-testable covers it.
 template <typename InputAction>
 ElementPointResult click_point(Entity &target) {
   ElementPointResult r;
@@ -384,7 +383,6 @@ std::optional<Position> click_point_or_fail(PendingE2ECommand &cmd,
   return result.point;
 }
 
-// The Rendered fallback lets a hidden match say why, not "not found".
 inline UIResolution resolve_click_target(const std::string &needle,
                                          EntityID scope, UIMatchKind kind) {
   UIResolution res =

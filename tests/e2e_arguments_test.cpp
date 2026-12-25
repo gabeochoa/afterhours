@@ -1026,7 +1026,7 @@ TEST(click_by_name_stays_on_screen_and_off_overlays) {
     return cmd;
   };
 
-  { // off-screen with no clip ancestor: no centre, and the error says so
+  {
     ui_test::ImmTestHarness h;
     setup(h);
     named(h, 0, 900, 100, 100, "off_screen");
@@ -1045,7 +1045,7 @@ TEST(click_by_name_stays_on_screen_and_off_overlays) {
     auto plain = click(h, "plain");
     CHECK(plain.is_consumed() && plain.error_message.empty());
   }
-  { // fully covered by a later listener
+  {
     ui_test::ImmTestHarness h;
     setup(h);
     named(h, 0, 100, 100, 100, "target");
@@ -1058,7 +1058,7 @@ TEST(click_by_name_stays_on_screen_and_off_overlays) {
     CHECK(cmd.is_consumed() &&
           cmd.error_message.find("covered by 'cover'") != std::string::npos);
   }
-  { // centre covered, left part exposed: click what a user could
+  {
     ui_test::ImmTestHarness h;
     setup(h);
     named(h, 0, 100, 100, 100, "target");
@@ -1070,7 +1070,7 @@ TEST(click_by_name_stays_on_screen_and_off_overlays) {
     auto cmd = click(h, "target");
     CHECK(cmd.is_consumed() && cmd.error_message.empty());
   }
-  { // a modal's input gate, with nothing painted over the target
+  {
     ui_test::ImmTestHarness h;
     setup(h);
     auto target = named(h, 0, 100, 100, 100, "target");
@@ -1082,7 +1082,7 @@ TEST(click_by_name_stays_on_screen_and_off_overlays) {
     CHECK(cmd.is_consumed() &&
           cmd.error_message.find("input gate") != std::string::npos);
   }
-  { // a label inside its button is the button receiving the click
+  {
     ui_test::ImmTestHarness h;
     setup(h);
     auto button = named(h, 0, 100, 100, 160, "button");
