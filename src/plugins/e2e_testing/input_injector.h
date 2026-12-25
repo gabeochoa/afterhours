@@ -533,6 +533,29 @@ inline std::vector<std::string> take_unread_presses() {
   return out;
 }
 
+// Drop edges/queued, keep held.
+inline void drain_keyboard() {
+  detail::synthetic_press_count.fill(0);
+  detail::synthetic_press_delay.fill(0);
+  detail::synthetic_release_count.fill(0);
+  detail::synthetic_release_delay.fill(0);
+  std::queue<detail::QueuedPress>().swap(detail::key_press_queue);
+  detail::synthetic_press_read.fill(true);
+  detail::key_hold = {};
+}
+
+inline bool release_consumed_mouse_button(int button) {
+  auto &m = detail::mouse;
+  bool *fields[][3] = {{&m.left_down, &m.just_pressed, &m.just_released},
+                       {&m.right_down, &m.right_just_pressed,
+                        &m.right_just_released},
+                       {&m.middle_down, &m.middle_just_pressed,
+                        &m.middle_just_released}};
+  if (button < 0 || button > 2 || !*fields[button][0]) return false;
+  *fields[button][0] = *fields[button][1] = false;
+  *fields[button][2] = true;
+  return true;
+}
 /// Clear all synthetic input state
 inline void reset_all() {
   detail::synthetic_keys.fill(false);

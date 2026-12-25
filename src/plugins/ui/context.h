@@ -190,10 +190,44 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   bool pointer_owned_externally = false;
 
   void claim_pointer_ownership() {
+    if (!pointer_owned_externally)
+      external_input::claim();
     pointer_owned_externally = true;
     hot_id = prev_hot_id = active_id = prev_active_id = ROOT;
+    last_action = InputAction::None;
+    last_action_modifiers = 0;
+    all_actions.reset();
+    all_actions_repeat.reset();
   }
-  void release_pointer_ownership() { pointer_owned_externally = false; }
+  void release_pointer_ownership() {
+    if (!pointer_owned_externally)
+      return;
+    pointer_owned_externally = false;
+    input::drain_keyboard();
+    external_input::release();
+    last_action = InputAction::None;
+    last_action_modifiers = 0;
+    all_actions.reset();
+    all_actions_repeat.reset();
+  }
+
+  // After tracker: consumed release is not click.
+  bool report_externally_consumed_release(int button) {
+    const bool was_down =
+        input::report_externally_consumed_mouse_release(button);
+    if (button == 0) {
+      mouse.left_down = false;
+      mouse.just_pressed = mouse.just_released = false;
+      mouse.press_moved = false;
+    } else if (button == 1) {
+      mouse.right_down = false;
+      mouse.right_just_pressed = mouse.right_just_released = false;
+    } else if (button == 2) {
+      mouse.middle_down = false;
+      mouse.middle_just_pressed = mouse.middle_just_released = false;
+    }
+    return was_down;
+  }
   [[nodiscard]] bool pointer_is_owned_externally() const {
     return pointer_owned_externally;
   }
@@ -526,7 +560,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     hot_id = ROOT;
     active_id = ROOT;
     clear_text_selection();
-    pointer_owned_externally = false;
+    release_pointer_ownership();
     // Pristine, not just unfocused: has_interacted/focus_modality left set
     // would draw (or suppress) a ring the fresh context would not.
     has_interacted = false;

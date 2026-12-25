@@ -14,6 +14,14 @@
 namespace afterhours::graphics {
 enum class DisplayMode { Windowed, Headless };
 
+enum class DriveFrameResult {
+  Ran,
+  NoWindow,
+  AlreadyInFrame,
+  DidNotRun,
+  Unsupported,
+};
+
 enum class CursorMode { Free, Hidden, Captured };
 
 inline CursorMode &cursor_mode_state() {
@@ -302,6 +310,7 @@ concept PlatformBackend = requires {
 
   // ── Application control ──
   { T::request_quit() } -> std::same_as<void>;
+  { T::drive_one_frame() } -> std::same_as<DriveFrameResult>;
 };
 
 struct RunConfig {

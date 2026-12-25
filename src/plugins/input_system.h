@@ -17,6 +17,7 @@
 #include "../core/system.h"
 #include "../developer.h"
 #include "../drawing_helpers.h"
+#include "../external_input.h"
 #include "../gestures_macos.h"
 #include "window_manager.h"
 
@@ -221,6 +222,7 @@ struct input : developer::Plugin {
         return raylib::IsWindowFocused();
     }
     static bool is_key_pressed(const KeyCode keycode) {
+        if (external_input::owned()) return false;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::is_key_pressed(keycode,
                                                    raylib::IsKeyPressed);
@@ -229,6 +231,7 @@ struct input : developer::Plugin {
 #endif
     }
     static bool is_key_pressed_repeat(const KeyCode keycode) {
+        if (external_input::owned()) return false;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::is_key_pressed(keycode,
                                                    raylib::IsKeyPressedRepeat);
@@ -237,6 +240,7 @@ struct input : developer::Plugin {
 #endif
     }
     static bool is_key_down(const KeyCode keycode) {
+        if (external_input::owned()) return false;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::is_key_down(keycode, raylib::IsKeyDown);
 #else
@@ -244,6 +248,7 @@ struct input : developer::Plugin {
 #endif
     }
     static bool peek_key_down(const KeyCode keycode) {
+        if (external_input::owned()) return false;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::peek_key_down(keycode, raylib::IsKeyDown);
 #else
@@ -251,6 +256,7 @@ struct input : developer::Plugin {
 #endif
     }
     static int get_char_pressed() {
+        if (external_input::owned()) return 0;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::get_char_pressed(raylib::GetCharPressed);
 #else
@@ -753,6 +759,7 @@ struct input : developer::Plugin {
                    : WheelDeltaKind::Notched;
     }
     static int get_char_pressed() {
+        if (external_input::owned()) return 0;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::get_char_pressed(
             []() { return graphics::MetalPlatformAPI::get_char_pressed(); });
@@ -761,6 +768,7 @@ struct input : developer::Plugin {
 #endif
     }
     static bool is_key_pressed(const KeyCode keycode) {
+        if (external_input::owned()) return false;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::is_key_pressed(keycode, [](int k) {
             return graphics::MetalPlatformAPI::is_key_pressed(k);
@@ -770,6 +778,7 @@ struct input : developer::Plugin {
 #endif
     }
     static bool is_key_pressed_repeat(const KeyCode keycode) {
+        if (external_input::owned()) return false;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::is_key_pressed(keycode, [](int k) {
             return graphics::MetalPlatformAPI::is_key_pressed_repeat(k);
@@ -779,6 +788,7 @@ struct input : developer::Plugin {
 #endif
     }
     static bool is_key_down(const KeyCode keycode) {
+        if (external_input::owned()) return false;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::is_key_down(keycode, [](int k) {
             return graphics::MetalPlatformAPI::is_key_down(k);
@@ -788,6 +798,7 @@ struct input : developer::Plugin {
 #endif
     }
     static bool peek_key_down(const KeyCode keycode) {
+        if (external_input::owned()) return false;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::peek_key_down(keycode, [](int k) {
             return graphics::MetalPlatformAPI::is_key_down(k);
@@ -924,6 +935,7 @@ struct input : developer::Plugin {
         return WheelDeltaKind::Notched;
     }
     static int get_char_pressed() {
+        if (external_input::owned()) return 0;
         log_error("@notimplemented get_char_pressed");
         return 0;
     }
@@ -1025,6 +1037,46 @@ struct input : developer::Plugin {
         }
 #endif
         return gestures::gesture_availability();
+    }
+
+    // Owned keyboard silent; context drains queues.
+    static void drain_keyboard() {
+#ifdef AFTER_HOURS_SOKOL
+        auto &s = graphics::metal_detail::input_state();
+        for (int i = 0; i < graphics::metal_detail::MAX_KEYS; i++)
+            s.key_pressed[i] = s.key_released[i] = s.key_repeat[i] = false;
+        s.char_queue_head = s.char_queue_tail;
+        s.key_queue_len = 0;
+        s.key_queue_read = 0;
+#elif defined(AFTER_HOURS_USE_RAYLIB)
+        if (raylib::IsWindowReady()) {
+            while (raylib::GetCharPressed() > 0) {}
+            while (raylib::GetKeyPressed() > 0) {}
+        }
+#endif
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+        testing::test_input::drain_keyboard();
+#endif
+    }
+
+    // AppKit consumed release; unstick with backend edge.
+    static bool report_externally_consumed_mouse_release(int button) {
+        bool was_down = false;
+#ifdef AFTER_HOURS_SOKOL
+        auto &s = graphics::metal_detail::input_state();
+        if (button >= 0 && button < graphics::metal_detail::MAX_MOUSE_BUTTONS &&
+            s.mouse_down[button]) {
+            s.mouse_down[button] = false;
+            s.mouse_pressed[button] = false;
+            s.mouse_released[button] = true;
+            was_down = true;
+        }
+#endif
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+        was_down = testing::input_injector::release_consumed_mouse_button(button) ||
+                   was_down;
+#endif
+        return was_down;
     }
 
     enum struct DeviceMedium {

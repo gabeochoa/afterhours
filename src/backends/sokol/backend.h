@@ -75,6 +75,10 @@ extern "C" void metal_set_window_min_size(int width, int height);
 extern "C" bool metal_window_resize_pending(void);
 extern "C" void metal_install_live_resize_draw(void);
 #endif
+// SOKOL_METAL, not legacy alias.
+#if defined(SOKOL_METAL) && defined(__APPLE__)
+extern "C" int metal_drive_one_frame(void);
+#endif
 
 // Implemented in capture_impl.h (the SOKOL_IMPL Objective-C++ TU), which is
 // only compiled under SOKOL_METAL. Declare under the same condition so web
@@ -494,19 +498,28 @@ inline void sokol_init_cb() {
 }
 
 inline void sokol_frame_cb() {
+  if (g_in_frame_callback)
+    return;
+  // Caller chose rate; cadence would drop frames.
+  const bool driven = g_drive_frame_pending;
+  g_drive_frame_pending = false;
   const bool requested =
-      g_on_demand ? frame_loop::consume_frame_request() : false;
+      (g_on_demand || driven) ? frame_loop::consume_frame_request() : false;
   const auto decision = g_cadence.on_callback(
-      sapp_frame_duration(), requested,
+      sapp_frame_duration(), requested || driven,
       g_on_demand ? frame_loop::Mode::OnDemand : frame_loop::Mode::Continuous,
       g_target_fps);
-  frame_loop::note_frame(decision.admitted);
-  if (!decision.admitted)
+  const bool admitted = driven || decision.admitted;
+  frame_loop::note_frame(admitted);
+  if (!admitted)
     return;
   const double lap = stm_sec(stm_laptime(&g_last_frame_tick));
   g_frame_dt = lap > 0.0 ? lap : sapp_frame_duration();
+  g_in_frame_callback = true;
   if (g_frame_fn)
     g_frame_fn();
+  g_in_frame_callback = false;
+  ++g_frame_callbacks_run;
   input_begin_frame();
 }
 
@@ -1330,6 +1343,25 @@ struct MetalPlatformAPI {
       metal_detail::g_headless_quit = true;
     else
       sapp_request_quit();
+  }
+
+  static DriveFrameResult drive_one_frame() {
+#if !defined(SOKOL_METAL) || !defined(__APPLE__)
+    return DriveFrameResult::Unsupported;
+#else
+    if (metal_detail::g_headless || !metal_detail::g_initialized)
+      return DriveFrameResult::NoWindow;
+    if (metal_detail::g_in_frame_callback)
+      return DriveFrameResult::AlreadyInFrame;
+    const std::uint64_t before = metal_detail::g_frame_callbacks_run;
+    metal_detail::g_drive_frame_pending = true;
+    const bool drew = ::metal_drive_one_frame() != 0;
+    // Never leave mark for ordinary callback.
+    metal_detail::g_drive_frame_pending = false;
+    if (metal_detail::g_frame_callbacks_run != before)
+      return DriveFrameResult::Ran;
+    return drew ? DriveFrameResult::DidNotRun : DriveFrameResult::NoWindow;
+#endif
   }
 
   // ── Unified run loop ──

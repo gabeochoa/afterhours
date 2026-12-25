@@ -478,6 +478,11 @@ inline void end_mode_2d() { PlatformAPI::end_mode_2d(); }
 
 inline void request_quit() { PlatformAPI::request_quit(); }
 
+// Main thread, never in frame; macOS sokol ignores cadence.
+inline DriveFrameResult drive_one_frame() {
+  return PlatformAPI::drive_one_frame();
+}
+
 inline void run(const RunConfig &cfg) { PlatformAPI::run(cfg); }
 
 } // namespace afterhours::graphics

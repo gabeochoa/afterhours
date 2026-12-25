@@ -292,11 +292,21 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
     context.focus_source = FocusSource::Grab;
     // A click on the already-focused widget does not move focus, so
     // set_focus never sees it.
-    if (context.mouse.just_pressed) {
+    if (context.mouse.just_pressed && !context.pointer_owned_externally) {
       context.has_interacted = true;
     }
 
-    {
+    if (context.pointer_owned_externally) {
+      input::drain_keyboard();
+      context.all_actions.reset();
+      context.all_actions_repeat.reset();
+      if (input::PossibleInputCollector inpc = input::get_input_collector();
+          inpc.has_value()) {
+        inpc.inputs().clear();
+        inpc.inputs_pressed().clear();
+        inpc.inputs_pressed_repeat().clear();
+      }
+    } else {
       input::PossibleInputCollector inpc = input::get_input_collector();
       if (inpc.has_value()) {
         context.all_actions = inputs_as_bits(inpc.inputs());

@@ -43,6 +43,9 @@ inline frame_loop::CadenceDriver g_cadence;
 inline uint64_t g_last_frame_tick = 0;
 inline double g_frame_dt = 0.0;
 inline bool g_on_demand = false;
+inline bool g_in_frame_callback = false;
+inline bool g_drive_frame_pending = false;
+inline std::uint64_t g_frame_callbacks_run = 0;
 
 inline uint64_t g_start_time = 0;
 inline double g_simulated_time = 0.0;
