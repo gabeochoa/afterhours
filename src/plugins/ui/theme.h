@@ -7,12 +7,9 @@
 #include <map>
 #include <optional>
 #include <string>
-#if __has_include(<magic_enum/magic_enum.hpp>)
-#include <magic_enum/magic_enum.hpp>
-#else
-#include "../../../vendor/magic_enum/magic_enum.hpp"
-#endif
+#include <string_view>
 
+#include "../../enum_table.h"
 #include "../color.h"
 #include "../language.h" // only needs translation::Language, not translation.h's fmt-heavy machinery
 
@@ -44,6 +41,27 @@ enum class HighlightMode {
   Split,
   FollowsMostRecentInput,
 };
+
+inline constexpr enum_table::Entry<ClickActivationMode>
+    CLICK_ACTIVATION_MODE_NAMES[] = {
+        {ClickActivationMode::Default, "Default"},
+        {ClickActivationMode::Press, "Press"},
+        {ClickActivationMode::Release, "Release"},
+};
+
+inline constexpr std::string_view
+click_activation_mode_name(ClickActivationMode mode) {
+  return enum_table::name_of(CLICK_ACTIVATION_MODE_NAMES, mode);
+}
+
+inline constexpr enum_table::Entry<HighlightMode> HIGHLIGHT_MODE_NAMES[] = {
+    {HighlightMode::Split, "Split"},
+    {HighlightMode::FollowsMostRecentInput, "FollowsMostRecentInput"},
+};
+
+inline constexpr std::string_view highlight_mode_name(HighlightMode mode) {
+  return enum_table::name_of(HIGHLIGHT_MODE_NAMES, mode);
+}
 
 // Text stroke/outline configuration for labels
 // Renders text with an outline effect by drawing the text at offsets
@@ -357,6 +375,29 @@ struct Theme {
     None,
   };
 
+  // Adding usage means adding here.
+  static constexpr enum_table::Entry<Usage> USAGE_NAMES[] = {
+      {Usage::Font, "Font"},
+      {Usage::DarkFont, "DarkFont"},
+      {Usage::FontMuted, "FontMuted"},
+      {Usage::Background, "Background"},
+      {Usage::Surface, "Surface"},
+      {Usage::Primary, "Primary"},
+      {Usage::Secondary, "Secondary"},
+      {Usage::Accent, "Accent"},
+      {Usage::Error, "Error"},
+      {Usage::Success, "Success"},
+      {Usage::Warning, "Warning"},
+      {Usage::Focus, "Focus"},
+      {Usage::Custom, "Custom"},
+      {Usage::Default, "Default"},
+      {Usage::None, "None"},
+  };
+
+  static constexpr std::string_view usage_name(Usage cu) {
+    return enum_table::name_of(USAGE_NAMES, cu);
+  }
+
   static bool is_valid(Usage cu) {
     switch (cu) {
     case Usage::Font:
@@ -532,7 +573,7 @@ struct Theme {
     auto it = language_fonts.find(lang);
     if (it == language_fonts.end()) {
       log_warn("Theme missing font config for language: {}",
-               magic_enum::enum_name(lang));
+               translation::language_name(lang));
       // Return first available as fallback
       assert(!language_fonts.empty() &&
              "Theme must define at least one language font");
@@ -559,7 +600,7 @@ struct Theme {
     if (!is_valid(cu)) {
       log_warn("You should not be fetching '{}' color usage from theme, "
                "UI library should handle this??",
-               magic_enum::enum_name(cu));
+               usage_name(cu));
     }
     Color color = color_ref(cu);
     return disabled ? disabled_variant(color) : color;

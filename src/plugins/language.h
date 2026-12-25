@@ -6,10 +6,26 @@
 // (<fmt/args.h> + <fmt/format.h>, ~0.4s to parse per TU). translation.h itself
 // includes this, so existing users are unaffected.
 
+#include <string_view>
+
+#include "../enum_table.h"
+
 namespace afterhours {
 namespace translation {
 
 enum struct Language { English, Korean, Japanese, Thai, Arabic };
+
+inline constexpr enum_table::Entry<Language> LANGUAGE_NAMES[] = {
+    {Language::English, "English"},
+    {Language::Korean, "Korean"},
+    {Language::Japanese, "Japanese"},
+    {Language::Thai, "Thai"},
+    {Language::Arabic, "Arabic"},
+};
+
+inline constexpr std::string_view language_name(Language language) {
+  return enum_table::name_of(LANGUAGE_NAMES, language);
+}
 
 } // namespace translation
 } // namespace afterhours

@@ -926,7 +926,7 @@ struct modal : developer::Plugin {
             Modal &top_modal = top_entity.get<Modal>();
 
             // Check for escape key (via InputAction if available)
-            if constexpr (magic_enum::enum_contains<InputAction>("MenuBack")) {
+            if constexpr (requires { InputAction::MenuBack; }) {
                 if (context->last_action == InputAction::MenuBack &&
                     !detail::focus_in_temporary_layer(*context)) {
                     context->pressed(InputAction::MenuBack);

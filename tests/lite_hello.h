@@ -2,7 +2,9 @@
 
 // Binaries assert flags.
 
+#ifndef AFTER_HOURS_LITE_RUNTIME
 #define FMT_HEADER_ONLY
+#endif
 #include <cstdio>
 
 #include <afterhours/ah.h>

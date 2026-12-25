@@ -1,10 +1,11 @@
-
 #pragma once
 
 #include <cstdlib>
 
 #include <cstdio>
 #include <version> // __cpp_lib_format / __has_include, without pulling <format>
+
+#include "monotonic_clock.h"
 
 // Decide whether the full std::format-based logger is available/wanted.
 //
@@ -17,14 +18,20 @@
 //     fall back to no-op logging so afterhours builds out of the box. Log
 //     output isn't part of the library's behavioral contract.
 // Define AFTER_HOURS_REQUIRE_FORMAT to turn a missing <format> back into a hard
-// error instead of silently going lean.
-#if defined(__cpp_lib_format) && __has_include(<format>)
+// error instead of lean. Lite has checked formatter; format/chrono stay out.
+#ifndef AFTER_HOURS_HAS_FORMAT
+#if defined(AFTER_HOURS_LITE_RUNTIME)
+// __has_include lands in .d.
+#define AFTER_HOURS_HAS_FORMAT 0
+#elif defined(__cpp_lib_format) && __has_include(<format>)
 #define AFTER_HOURS_HAS_FORMAT 1
 #else
 #define AFTER_HOURS_HAS_FORMAT 0
 #endif
+#endif
 
-#if !AFTER_HOURS_HAS_FORMAT && defined(AFTER_HOURS_REQUIRE_FORMAT)
+#if !AFTER_HOURS_HAS_FORMAT && defined(AFTER_HOURS_REQUIRE_FORMAT) &&          \
+    !defined(AFTER_HOURS_LITE_RUNTIME)
 #error "afterhours: <format> not available (need libstdc++ 13+/libc++ 17+ or a newer compiler). Unset AFTER_HOURS_REQUIRE_FORMAT to fall back to no-op logging."
 #endif
 
@@ -61,7 +68,8 @@ enum {
   VENDOR_LOG_ERROR = 4
 };
 
-#if (defined(AFTER_HOURS_LEAN_LOGGING) || !AFTER_HOURS_HAS_FORMAT) &&           \
+#if (defined(AFTER_HOURS_LEAN_LOGGING) ||                                      \
+     (!AFTER_HOURS_HAS_FORMAT && !defined(AFTER_HOURS_LITE_RUNTIME))) &&       \
     !defined(AFTER_HOURS_REPLACE_LOGGING)
 
 #include <string_view>
@@ -90,8 +98,7 @@ inline void log_once_per(Duration, int, const char *, Args &&...) {}
 #elif !defined(AFTER_HOURS_REPLACE_LOGGING)
 
 #include <atomic>
-#include <chrono>
-#include <format>
+#include <cstdint>
 #include <mutex>
 #include <source_location>
 #include <string>
@@ -99,7 +106,8 @@ inline void log_once_per(Duration, int, const char *, Args &&...) {}
 #include <type_traits>
 #include <unordered_map>
 
-// C++20 format-based logging with {} placeholders
+#include "format_text.h"
+
 
 namespace afterhours {
 
@@ -148,42 +156,42 @@ inline void log_v(LogSeverity level, std::string_view message) {
 }
 
 template <typename... Args>
-inline void log_v(LogSeverity level, std::format_string<Args...> fmt,
+inline void log_v(LogSeverity level, afterhours::format_string<Args...> fmt,
                   Args &&...args) {
   if (level < get_log_level())
     return;
-  const std::string message = std::format(fmt, std::forward<Args>(args)...);
+  const std::string message = format_text(fmt, std::forward<Args>(args)...);
   log_v(level, std::string_view{message});
 }
 
 } // namespace afterhours
 
 template <typename... Args>
-inline void log_trace(std::format_string<Args...> fmt, Args &&...args) {
+inline void log_trace(afterhours::format_string<Args...> fmt, Args &&...args) {
   afterhours::log_v(afterhours::LogSeverity::LOG_TRACE, fmt,
                     std::forward<Args>(args)...);
 }
 
 template <typename... Args>
-inline void log_info(std::format_string<Args...> fmt, Args &&...args) {
+inline void log_info(afterhours::format_string<Args...> fmt, Args &&...args) {
   afterhours::log_v(afterhours::LogSeverity::LOG_INFO, fmt,
                     std::forward<Args>(args)...);
 }
 
 template <typename... Args>
-inline void log_warn(std::format_string<Args...> fmt, Args &&...args) {
+inline void log_warn(afterhours::format_string<Args...> fmt, Args &&...args) {
   afterhours::log_v(afterhours::LogSeverity::LOG_WARN, fmt,
                     std::forward<Args>(args)...);
 }
 
 template <typename... Args>
-inline void log_error(std::format_string<Args...> fmt, Args &&...args) {
+inline void log_error(afterhours::format_string<Args...> fmt, Args &&...args) {
   afterhours::log_v(afterhours::LogSeverity::LOG_ERROR, fmt,
                     std::forward<Args>(args)...);
 }
 
 template <typename... Args>
-inline void log_clean(std::format_string<Args...>, Args &&...) {
+inline void log_clean(afterhours::format_string<Args...>, Args &&...) {
   // For now, clean logging is disabled
 }
 
@@ -192,13 +200,25 @@ namespace afterhours::detail {
 // A format string that also remembers where it was written, so
 // log_once_per can throttle each call site on its own.
 template <typename... Args> struct once_format_string {
-  std::format_string<Args...> fmt;
+  afterhours::format_string<Args...> fmt;
   std::source_location loc;
   template <typename T>
   consteval once_format_string(
       T &&s, std::source_location l = std::source_location::current())
       : fmt(std::forward<T>(s)), loc(l) {}
 };
+
+// Chrono by count/period, unnamed.
+template <typename Duration> std::int64_t interval_ns(Duration interval) {
+  if constexpr (std::is_same_v<Duration, afterhours::time_span>) {
+    return interval.nanoseconds;
+  } else {
+    using Period = typename Duration::period;
+    return static_cast<std::int64_t>(static_cast<long double>(interval.count()) *
+                                     Period::num * 1000000000.0L /
+                                     Period::den);
+  }
+}
 
 } // namespace afterhours::detail
 
@@ -220,14 +240,14 @@ inline void log_once_per(
   const std::string key = std::string(fmt.loc.file_name()) + ":" +
                           std::to_string(fmt.loc.line()) + ":" +
                           std::string(fmt.fmt.get());
-  static std::unordered_map<std::string, std::chrono::steady_clock::time_point>
-      last;
+  static std::unordered_map<std::string, std::int64_t> last;
   static std::mutex mutex;
-  const auto now = std::chrono::steady_clock::now();
+  const std::int64_t now = afterhours::steady_now_ns();
   {
     std::lock_guard<std::mutex> lock(mutex);
     const auto it = last.find(key);
-    if (it != last.end() && now - it->second < interval)
+    if (it != last.end() &&
+        now - it->second < afterhours::detail::interval_ns(interval))
       return;
     last[key] = now;
   }

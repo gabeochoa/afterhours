@@ -4,10 +4,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <filesystem>
 #include <string>
 #include <vector>
 
+#include "file_system.h"
 #include "font_coverage.h"
 #include "warn_once.h"
 
@@ -114,7 +114,7 @@ inline std::string name_string(const unsigned char *d, size_t n, size_t face,
   return best;
 }
 
-inline bool is_font_file(const std::filesystem::path &p) {
+inline bool is_font_file(const fs::path &p) {
   std::string ext = p.extension().string();
   for (char &c : ext)
     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -174,11 +174,11 @@ list_fonts_in(const std::vector<std::string> &dirs) {
   Catalog catalog;
   for (const std::string &dir : dirs) {
     std::error_code ec;
-    if (!std::filesystem::is_directory(dir, ec))
+    if (!fs::is_directory(dir, ec))
       continue;
-    for (std::filesystem::recursive_directory_iterator
+    for (fs::recursive_directory_iterator
              it(dir,
-                std::filesystem::directory_options::skip_permission_denied,
+                fs::directory_options::skip_permission_denied,
                 ec),
              end;
          it != end; it.increment(ec)) {

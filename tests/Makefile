@@ -168,6 +168,9 @@ ALL_TESTS := \
 	no_rtti_hello_test \
 	no_exceptions_no_rtti_profile_test \
 	no_exceptions_no_rtti_hello_test \
+	lite_runtime_profile_test \
+	lite_runtime_hello_test \
+	lite_runtime_ui_test \
 	mcp_server_test \
 	settings_save_test \
 	settings_comment_test \
@@ -547,6 +550,8 @@ ALL_TESTS += staging_texture_leak_test
 endif
 
 RAYLIB_TESTS := \
+	lite_runtime_hello_test \
+	lite_runtime_ui_test \
 	no_exceptions_hello_test \
 	no_rtti_hello_test \
 	no_exceptions_no_rtti_hello_test \
@@ -788,6 +793,22 @@ $(OUT)/no_exceptions_no_rtti_profile_test: no_rtti_profile_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $(filter %.cpp %.cc %.o,$^) $(LDFLAGS_T) -o $@
 $(OUT)/no_exceptions_no_rtti_hello_test: no_rtti_hello_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $(filter %.cpp %.cc %.o,$^) $(LDFLAGS_T) -o $@
+
+# Multi-source -MD writes last only.
+LITE_RUNTIME_FLAGS := -DAFTER_HOURS_LITE_RUNTIME -fno-exceptions -fno-rtti
+$(OUT)/lite_runtime_hello_test: lite_runtime_hello_test.cpp lite_hello.h lite_runtime_check.h lite_runtime_dep_check.py
+	$(CXX) $(CXXFLAGS_RAYLIB) $(LITE_RUNTIME_FLAGS) -MD -MP -MF $@.d -MT $@ $(INCLUDES_RAYLIB) -c $< -o $@.o
+	python3 lite_runtime_dep_check.py $@.d
+	$(CXX) $@.o $(LDFLAGS_RAYLIB) -o $@
+$(OUT)/lite_runtime_ui_test: lite_runtime_ui_test.cpp lite_runtime_check.h lite_runtime_dep_check.py
+	$(CXX) $(CXXFLAGS_RAYLIB) $(LITE_RUNTIME_FLAGS) -DAFTERHOURS_ENABLE_PROFILING=1 -MD -MP -MF $@.d -MT $@ $(INCLUDES_RAYLIB) -c $< -o $@.o
+	python3 lite_runtime_dep_check.py $@.d
+	$(CXX) $@.o $(LDFLAGS_RAYLIB) -o $@
+$(OUT)/lite_runtime_profile_test: lite_runtime_profile_test.cpp lite_runtime_check.h lite_runtime_dep_check.py ../src/plugins/files.cpp $(YYJSON_OBJ)
+	$(CXX) $(CXXFLAGS) $(LITE_RUNTIME_FLAGS) -DAFTER_HOURS_USE_NONE -MD -MP -MF $@.d -MT $@ $(INCLUDES) -c lite_runtime_profile_test.cpp -o $@.o
+	$(CXX) $(CXXFLAGS) $(LITE_RUNTIME_FLAGS) -DAFTER_HOURS_USE_NONE -MD -MP -MF $@.files.d -MT $@ $(INCLUDES) -c ../src/plugins/files.cpp -o $@.files.o
+	python3 lite_runtime_dep_check.py $@.d $@.files.d
+	$(CXX) $@.o $@.files.o $(YYJSON_OBJ) -o $@
 $(OUT)/mcp_server_test: $(YYJSON_OBJ)
 $(OUT)/settings_comment_test: $(YYJSON_OBJ)
 $(OUT)/settings_table_test: $(YYJSON_OBJ)
@@ -1039,6 +1060,7 @@ check-boundaries:
 	bash ../check_plugin_boundaries.sh
 	sh ui_boundary_check.sh
 	sh theme_bypass_check.sh
+	python3 lite_runtime_dep_check.py --self-test --cxx "$(CXX)"
 .PHONY: check-boundaries
 test: check-boundaries all
 	@fail=0; for t in $(ALL_TESTS); do \
@@ -1050,6 +1072,7 @@ test: check-boundaries all
 clean:
 	rm -rf $(TEST_BINS) $(addsuffix .d,$(TEST_BINS)) $(addsuffix .dSYM,$(TEST_BINS))
 	rm -f input_system_mouse_delta_backend_smoke.o smoke_raylib.o smoke_sokol.o
+	rm -f $(OUT)/lite_runtime_*_test.o $(OUT)/lite_runtime_*_test.files.o $(OUT)/lite_runtime_*_test.files.d
 	rm -rf $(INCLUDE_ROOT)
 	rm -rf $(WIN_VULKAN_OUT)
 

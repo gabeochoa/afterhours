@@ -4,8 +4,6 @@
 #include <array>
 #include <bitset>
 #include <cmath>
-#include <chrono>
-#include <fstream>
 #include <string>
 #include <utility>
 
@@ -17,7 +15,7 @@
 #include "element_result.h"
 #include "measure_config.h"
 #include "entity_management.h"
-#include "fmt/format.h"
+#include "../../format_text.h"
 #include "rendering.h"
 #include "rounded_corners.h"
 
@@ -157,7 +155,7 @@ ElementResult button_group(HasUIContext auto &ctx, EntityParent ep_pair,
     if (button(
             ctx, mk(entity, i),
             ComponentConfig::inherit_from(config,
-                                          fmt::format("button group {}", i))
+                                          format_text("button group {}", i))
                 .with_size(config.size)
                 .with_label(i < labels.size() ? std::string(labels[i]) : ""))) {
       clicked = true;
@@ -225,7 +223,7 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
 
     auto label_config =
         ComponentConfig::inherit_from(
-            config, fmt::format("checkbox label {}", config.debug_name))
+            config, format_text("checkbox label {}", config.debug_name))
             .with_size(config.size)
             .with_label(label);
     apply_color(label_config);
@@ -251,7 +249,7 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
   // Build toggle button config with checkbox visual defaults
   auto toggle_config =
       ComponentConfig::inherit_from(
-          config, fmt::format("checkbox indiv from {}", config.debug_name))
+          config, format_text("checkbox indiv from {}", config.debug_name))
           .with_size(config.size);
   apply_color(toggle_config);
   // The row's height is the caller's intent: a fixed size, or the
@@ -336,7 +334,7 @@ checkbox_group(HasUIContext auto &ctx, EntityParent ep_pair,
     if (checkbox(
             ctx, mk(entity, i), value,
             ComponentConfig::inherit_from(config,
-                                          fmt::format("checkbox row {}", i))
+                                          format_text("checkbox row {}", i))
                 .with_size(config.size)
                 .with_label(i < labels.size() ? std::string(labels[i]) : "")
                 .with_color_usage(Theme::Usage::None)
@@ -404,7 +402,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                           .with_flex_direction(FlexDirection::Row)
                           .with_align_items(AlignItems::Center)
                           .with_padding(Padding{.left = pixels(6)})
-                          .with_debug_name(fmt::format("radio_{}", i)));
+                          .with_debug_name(format_text("radio_{}", i)));
 
     if (row) {
       selected_index = i;
@@ -423,7 +421,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                         .with_roundness(1.0f)
                         .with_margin(Margin{.right = pixels(10)})
                         .with_skip_tabbing(true)
-                        .with_debug_name(fmt::format("radio_ring_{}", i)));
+                        .with_debug_name(format_text("radio_ring_{}", i)));
 
     // Inner filled dot when selected
     if (is_selected) {
@@ -437,7 +435,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
               .with_rounded_corners(RoundedCorners().all_round())
               .with_roundness(1.0f)
               .with_skip_tabbing(true)
-              .with_debug_name(fmt::format("radio_dot_{}", i)));
+              .with_debug_name(format_text("radio_dot_{}", i)));
     } else {
       // Subtle dash for unselected state (non-color differentiation)
       float dash_w = visual_circle_sz * 0.4f;
@@ -451,7 +449,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
               .with_translate(dash_x, dash_y)
               .with_custom_background(ctx.theme.font_muted)
               .with_skip_tabbing(true)
-              .with_debug_name(fmt::format("radio_dash_{}", i)));
+              .with_debug_name(format_text("radio_dash_{}", i)));
     }
 
     // Label - positioned after circle
@@ -463,7 +461,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                 .with_font(config.font_name, config.font_size)
                 .with_custom_text_color(ctx.theme.font)
                 .with_skip_tabbing(true)
-                .with_debug_name(fmt::format("radio_label_{}", i)));
+                .with_debug_name(format_text("radio_label_{}", i)));
 
     // Force left alignment
     if (label_ent.ent().template has<HasLabel>()) {

@@ -18,12 +18,14 @@
 #include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
+#ifndef AFTER_HOURS_LITE_RUNTIME
 #include <istream>
+#include <ostream>
+#include <sstream>
+#endif
 #include <map>
 #include <memory>
 #include <optional>
-#include <ostream>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -351,6 +353,8 @@ public:
     return parse_impl(text, options, allow_exceptions);
   }
 
+#ifndef AFTER_HOURS_LITE_RUNTIME
+  // Lite parses text it has.
   static Json parse(std::istream &input, JsonParseOptions options) {
     std::stringstream buffer;
     buffer << input.rdbuf();
@@ -370,6 +374,7 @@ public:
     buffer << input.rdbuf();
     return parse_impl(buffer.str(), options, allow_exceptions);
   }
+#endif
 
   static Json parse(const char *first, const char *last, std::nullptr_t,
                     bool allow_exceptions = true,
@@ -859,6 +864,7 @@ public:
 
   friend bool operator!=(const Json &a, const Json &b) { return !(a == b); }
 
+#ifndef AFTER_HOURS_LITE_RUNTIME
   friend std::ostream &operator<<(std::ostream &out, const Json &value) {
     return out << value.dump();
   }
@@ -869,6 +875,7 @@ public:
     value = Json::parse(buffer.str());
     return in;
   }
+#endif
 
 private:
   static Json parse_impl(std::string_view text, JsonParseOptions options,

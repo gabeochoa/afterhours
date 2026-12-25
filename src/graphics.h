@@ -5,8 +5,6 @@
 #include "shader_failures.h"
 #include "window_helpers.h"
 
-#include <fstream>
-
 #ifdef AFTER_HOURS_USE_RAYLIB
 #include "backends/raylib/backend.h"
 #elif defined(AFTER_HOURS_SOKOL)
@@ -239,10 +237,7 @@ inline bool is_shader_valid(const ShaderType &shader) {
 namespace shader_detail {
 inline bool readable_file(const char *path) {
   std::error_code ec;
-  if (!std::filesystem::is_regular_file(path, ec))
-    return false;
-  std::ifstream in(path);
-  return in.good();
+  return fs::is_regular_file(path, ec) && file_is_readable(fs::path(path));
 }
 
 // Raylib reads a missing file as no source at all and quietly substitutes

@@ -3,9 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
-#include <chrono>
 #include <cmath>
-#include <fstream>
 #include <limits>
 #include <string>
 #include <utility>
@@ -18,7 +16,7 @@
 #include "element_result.h"
 #include "measure_config.h"
 #include "entity_management.h"
-#include "fmt/format.h"
+#include "../../format_text.h"
 #include "rendering.h"
 #include "rounded_corners.h"
 
@@ -399,7 +397,7 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   owned_value = sliderState.value;
   detail::apply_accessibility(
       entity, config, AccessibleRole::Slider, original_label,
-      fmt::format("{}%", std::lround(sliderState.value * 100)));
+      format_text("{}%", std::lround(sliderState.value * 100)));
   entity.template addComponentIfMissing<FocusClusterRoot>();
   // Consumed on read, not cleared at the top of the build: the drag system runs
   // after it, so clearing first threw away the change it had just recorded and
@@ -468,7 +466,7 @@ ElementResult pagination(HasUIContext auto &ctx, EntityParent ep_pair,
   for (size_t i = 0; i < options.size(); i++) {
     if (button(ctx, mk(entity, child_index + i),
                ComponentConfig::inherit_from(config,
-                                             fmt::format("option {}", i + 1))
+                                             format_text("option {}", i + 1))
                    // Share whatever the arrows leave. A fixed 150px per option
                    // meant five pages needed 850px whatever the container was.
                    .with_size(ComponentSize{expand(), config.size.y_axis})
@@ -556,12 +554,12 @@ ElementResult progress_bar(
   case ProgressBarLabelStyle::Percentage:
     label_text = invalid
                      ? "—"
-                     : fmt::format("{}%", static_cast<int>(normalized * 100));
+                     : format_text("{}%", static_cast<int>(normalized * 100));
     break;
   case ProgressBarLabelStyle::Fraction:
     label_text =
         invalid ? "—"
-                : fmt::format("{}/{}", fraction_int(value),
+                : format_text("{}/{}", fraction_int(value),
                               fraction_int(max_value));
     break;
   case ProgressBarLabelStyle::Custom:
@@ -636,7 +634,7 @@ ElementResult progress_bar(
 
   detail::apply_accessibility(
       entity, config, AccessibleRole::ProgressBar, original_label,
-      fmt::format("{}%", static_cast<int>(normalized * 100)));
+      format_text("{}%", static_cast<int>(normalized * 100)));
   return ElementResult{false, entity, normalized};
 }
 
@@ -1094,14 +1092,14 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
   for (int i = 0; i < max_value; ++i) {
     const bool filled = i < shown;
     auto star_config =
-        ComponentConfig::inherit_from(config, fmt::format("rating star {}", i))
+        ComponentConfig::inherit_from(config, format_text("rating star {}", i))
             .with_size(ComponentSize{pixels(star), pixels(star)})
             .with_label("")
             .with_background(Theme::Usage::None)
             .with_disabled(config.disabled)
-            .with_debug_name(fmt::format("rating_star_{}", i))
+            .with_debug_name(format_text("rating_star_{}", i))
             .with_accessible(AccessibleRole::Button,
-                             fmt::format("Rate {} of {}", i + 1, max_value))
+                             format_text("Rate {} of {}", i + 1, max_value))
             .with_on_draw_fg([=](RectangleType r) {
               const Vector2Type center{r.x + r.width * 0.5f,
                                        r.y + r.height * 0.5f};
@@ -1149,7 +1147,7 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
 
   detail::apply_accessibility(
       entity, config, AccessibleRole::Slider, original_label,
-      fmt::format("{} of {}", value, max_value));
+      format_text("{} of {}", value, max_value));
   tray.selection_index = std::clamp(value - 1, 0, max_value - 1);
   return ElementResult{changed, entity, value};
 }

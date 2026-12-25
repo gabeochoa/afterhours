@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef AFTER_HOURS_LITE_RUNTIME
+#error "capture_async is not in the lite runtime profile: std::future brings <chrono> and its formatter with it. Capture synchronously, or own the thread. See docs/lite-profile.md"
+#endif
+
 #include <chrono>
 #include <cstdint>
 #include <filesystem>

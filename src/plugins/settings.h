@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef AFTER_HOURS_LITE_RUNTIME
+#error "settings is not in the lite runtime profile: it is std::filesystem, streams, and a game-supplied serializer. files::read_string and write_string_atomic are. See docs/lite-profile.md"
+#endif
+
 #include <filesystem>
 #include <fstream>
 #include <iterator>

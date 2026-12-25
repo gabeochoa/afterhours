@@ -1,8 +1,9 @@
 #pragma once
 
+#include "../../file_system.h"
+
 #ifdef AFTER_HOURS_USE_RAYLIB
 
-#include <filesystem>
 #include <string>
 
 #if defined(__APPLE__) || defined(__linux__)
@@ -176,7 +177,7 @@ struct RaylibHeadless {
   /// Uses glFlush/glFinish to ensure GPU operations complete before capture.
   /// @param path The filesystem path to save the PNG to.
   /// @return true if the export succeeded, false otherwise.
-  inline bool capture_frame(const std::filesystem::path &path) {
+  inline bool capture_frame(const fs::path &path) {
     // Validate render texture is initialized
     if (render_texture.id == 0) {
       return false;

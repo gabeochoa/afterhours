@@ -4,7 +4,6 @@
 #include <cassert>
 #include <map>
 #include <source_location>
-#include <sstream>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>

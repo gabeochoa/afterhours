@@ -1,12 +1,12 @@
 #pragma once
 
 #include "config.h"
+#include "file_system.h"
 #include "frame_loop.h"
 #include "mouse_edges.h"
 #include <cmath>
 #include <concepts>
 #include <cstdint>
-#include <filesystem>
 #include <functional>
 #include <string>
 #include <utility>
@@ -167,7 +167,7 @@ struct Config {
 
 template <typename T>
 concept GraphicsBackend =
-    requires(T t, const Config &cfg, const std::filesystem::path &path) {
+    requires(T t, const Config &cfg, const fs::path &path) {
       { t.init(cfg) } -> std::same_as<bool>;
       { t.shutdown() } -> std::same_as<void>;
       { t.is_headless() } -> std::same_as<bool>;
@@ -389,8 +389,8 @@ struct BackendInterface {
   void (*shutdown)() = nullptr;
   void (*begin_frame)() = nullptr;
   void (*end_frame)() = nullptr;
-  bool (*capture_frame)(const std::filesystem::path &) = nullptr;
-  bool (*capture_presented_frame)(const std::filesystem::path &, int, int) =
+  bool (*capture_frame)(const fs::path &) = nullptr;
+  bool (*capture_presented_frame)(const fs::path &, int, int) =
       nullptr;
   float (*get_delta_time)() = nullptr;
   bool (*is_headless)() = nullptr;
@@ -417,7 +417,7 @@ namespace detail {
 
 struct AutoCaptureState {
   int interval = 0;
-  std::filesystem::path directory;
+  fs::path directory;
   bool enabled = false;
 };
 
@@ -466,7 +466,7 @@ inline void begin_frame() {
   }
 }
 
-inline bool capture_frame(const std::filesystem::path &path) {
+inline bool capture_frame(const fs::path &path) {
   auto &backend = get_backend();
   if (backend.capture_frame) {
     return backend.capture_frame(path);
@@ -474,7 +474,7 @@ inline bool capture_frame(const std::filesystem::path &path) {
   return false;
 }
 
-inline bool capture_presented_frame(const std::filesystem::path &path,
+inline bool capture_presented_frame(const fs::path &path,
                                     int window_w, int window_h) {
   auto &backend = get_backend();
   if (backend.capture_presented_frame) {
@@ -500,7 +500,7 @@ inline void end_frame() {
   }
 }
 
-inline void capture_every_n_frames(int n, const std::filesystem::path &dir) {
+inline void capture_every_n_frames(int n, const fs::path &dir) {
   auto &state = detail::auto_capture_state();
   if (n <= 0) {
     state.enabled = false;
@@ -514,7 +514,7 @@ inline void capture_every_n_frames(int n, const std::filesystem::path &dir) {
   // A directory that cannot be made fails the capture that writes into
   // it, with that path in the message. Throwing here named neither.
   std::error_code ec;
-  std::filesystem::create_directories(dir, ec);
+  fs::create_directories(dir, ec);
 }
 
 inline void stop_auto_capture() {

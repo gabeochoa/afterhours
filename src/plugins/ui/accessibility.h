@@ -1,16 +1,11 @@
 #pragma once
 
-#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
-#if __has_include(<magic_enum/magic_enum.hpp>)
-#include <magic_enum/magic_enum.hpp>
-#else
-#include "../../../vendor/magic_enum/magic_enum.hpp"
-#endif
 
 #include "../../ecs.h"
+#include "../../enum_table.h"
 
 namespace afterhours {
 
@@ -43,19 +38,27 @@ inline constexpr AccessibleRole accessible_roles[] = {
     AccessibleRole::Image,    AccessibleRole::ProgressBar,
     AccessibleRole::Tab,      AccessibleRole::Link,
     AccessibleRole::None};
+
+inline constexpr enum_table::Entry<AccessibleRole> ACCESSIBLE_ROLE_NAMES[] = {
+    {AccessibleRole::None, "none"},
+    {AccessibleRole::Button, "button"},
+    {AccessibleRole::Checkbox, "checkbox"},
+    {AccessibleRole::Radio, "radio"},
+    {AccessibleRole::Slider, "slider"},
+    {AccessibleRole::Switch, "switch"},
+    {AccessibleRole::Stepper, "stepper"},
+    {AccessibleRole::Dropdown, "dropdown"},
+    {AccessibleRole::TextInput, "text_input"},
+    {AccessibleRole::Text, "text"},
+    {AccessibleRole::Group, "group"},
+    {AccessibleRole::Image, "image"},
+    {AccessibleRole::ProgressBar, "progress_bar"},
+    {AccessibleRole::Tab, "tab"},
+    {AccessibleRole::Link, "link"},
+};
+
 inline std::string accessible_role_name(AccessibleRole role) {
-  std::string out;
-  std::string_view name = magic_enum::enum_name(role);
-  for (size_t i = 0; i < name.size(); i++) {
-    char c = name[i];
-    if (c >= 'A' && c <= 'Z') {
-      if (i > 0) out.push_back('_');
-      out.push_back(static_cast<char>(c - 'A' + 'a'));
-    } else {
-      out.push_back(c);
-    }
-  }
-  return out;
+  return std::string(enum_table::name_of(ACCESSIBLE_ROLE_NAMES, role));
 }
 
 inline bool accessible_role_from_name(std::string_view s,

@@ -28,7 +28,7 @@
 #include "../texture_manager.h"
 #include "components.h"
 #include "context.h"
-#include "fmt/format.h"
+#include "../../format_text.h"
 #include "render_primitives.h"
 #include "systems.h"
 #include "theme.h"
@@ -852,7 +852,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
       constexpr size_t kMaxLogged = 64;
       static std::unordered_set<std::string> logged_explicit;
       const std::string key =
-          fmt::format("{}x{}@{}", (int)container.width / kBucket,
+          format_text("{}x{}@{}", (int)container.width / kBucket,
                       (int)container.height / kBucket, (int)font_size);
       if (logged_explicit.size() < kMaxLogged &&
           logged_explicit.insert(key).second) {
@@ -1738,7 +1738,7 @@ struct RenderDebugAutoLayoutRoots : SystemWithUIContext<AutoLayoutRoot> {
     // Get cached entity mapping
     this->cache = EntityHelper::get_singleton_cmp<UIEntityMappingCache>();
 
-    draw_text(fmt::format("mouse({}, {})", this->context->mouse.pos.x,
+    draw_text(format_text("mouse({}, {})", this->context->mouse.pos.x,
                           this->context->mouse.pos.y)
                   .c_str(),
               0.0f, 0.0f, fontSize,
@@ -1783,7 +1783,7 @@ struct RenderDebugAutoLayoutRoots : SystemWithUIContext<AutoLayoutRoot> {
       component_name = cmpdebug.name();
     }
 
-    const std::string widget_str = fmt::format(
+    const std::string widget_str = format_text(
         "{:03} (x{:05.2f} y{:05.2f}) w{:05.2f}xh{:05.2f} {}", (int)entity.id,
         cmp.x(), cmp.y(), cmp.rect().width, cmp.rect().height, component_name);
 

@@ -1,8 +1,9 @@
 
 #pragma once
 
+#include "../../file_system.h"
+
 #include <algorithm>
-#include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
@@ -446,7 +447,7 @@ inline std::string bundled_default_font_path() {
 #ifdef AFTERHOURS_ROBOTO_FONT_PATH
   return AFTERHOURS_ROBOTO_FONT_PATH;
 #else
-  return (std::filesystem::path(__FILE__).parent_path() / ".." / ".." /
+  return (fs::path(__FILE__).parent_path() / ".." / ".." /
           "assets" / "fonts" / "Roboto-Regular.ttf")
       .string();
 #endif

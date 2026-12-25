@@ -68,6 +68,7 @@ struct UIComponent : BaseComponent {
       return data[static_cast<size_t>(axis)];
     }
 
+#ifndef AFTER_HOURS_LITE_RUNTIME
   private:
     friend std::ostream &operator<<(std::ostream &os,
                                     const AxisArray<T, axes> &p) {
@@ -77,6 +78,7 @@ struct UIComponent : BaseComponent {
       }
       return os;
     }
+#endif
   };
 
   bool padding_is_default = false;

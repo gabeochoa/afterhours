@@ -2,10 +2,13 @@
 #pragma once
 
 #include <algorithm>
+#ifndef AFTER_HOURS_LITE_RUNTIME
 #include <chrono>
+#include <ostream>
+#endif
 #include <cmath>
 #include <optional>
-#include <sstream>
+#include <string>
 #include <vector>
 
 #include "../core/base_component.h"
@@ -40,10 +43,11 @@ struct window_manager : developer::Plugin {
     int width = 0;
     int height = 0;
 
+#ifndef AFTER_HOURS_LITE_RUNTIME
     friend std::ostream &operator<<(std::ostream &os, const Resolution &rez) {
-      os << "(" << rez.width << "," << rez.height << ")";
-      return os;
+      return os << static_cast<std::string>(rez);
     }
+#endif
 
     bool operator==(const Resolution &other) const {
       return width == other.width && height == other.height;
@@ -54,9 +58,7 @@ struct window_manager : developer::Plugin {
     }
 
     operator std::string() const {
-      std::ostringstream oss;
-      oss << "(" << width << "," << height << ")";
-      return oss.str();
+      return "(" + std::to_string(width) + "," + std::to_string(height) + ")";
     }
   };
 
@@ -447,7 +449,12 @@ struct window_manager : developer::Plugin {
       }
 
       log_once_per(
-          std::chrono::minutes(1), VENDOR_LOG_WARN,
+#ifdef AFTER_HOURS_LITE_RUNTIME
+          time_span::minutes(1),
+#else
+          std::chrono::minutes(1),
+#endif
+          VENDOR_LOG_WARN,
           "Could not find the current resolution {} as an available "
           "resolution, using closest match {}",
           static_cast<std::string>(pcr.current_resolution).c_str(),

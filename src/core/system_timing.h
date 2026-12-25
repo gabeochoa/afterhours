@@ -22,14 +22,38 @@ inline const char *running_system() { return detail::running_system(); }
 
 #if AFTERHOURS_ENABLE_PROFILING
 #include <array>
+#ifndef AFTER_HOURS_LITE_RUNTIME
 #include <chrono>
+#endif
 #include <cstdint>
 #include <string_view>
+
+#include "../monotonic_clock.h"
 
 namespace afterhours {
 enum struct SystemPhase;
 namespace profiling::detail {
+#ifdef AFTER_HOURS_LITE_RUNTIME
+// Tests move steady_clock stamps.
+struct Clock {
+    using time_point = std::int64_t;
+    static time_point now() { return steady_now_ns(); }
+};
+inline double milliseconds_between(Clock::time_point from, Clock::time_point to) {
+    return static_cast<double>(to - from) / 1000000.0;
+}
+inline double seconds_between(Clock::time_point from, Clock::time_point to) {
+    return static_cast<double>(to - from) / 1000000000.0;
+}
+#else
 using Clock = std::chrono::steady_clock;
+inline double milliseconds_between(Clock::time_point from, Clock::time_point to) {
+    return std::chrono::duration<double, std::milli>(to - from).count();
+}
+inline double seconds_between(Clock::time_point from, Clock::time_point to) {
+    return std::chrono::duration<double>(to - from).count();
+}
+#endif
 using Callback = void (*)(void *, std::string_view, SystemPhase, double, int);
 struct Observer {
     std::uint64_t token = 0;
@@ -74,7 +98,7 @@ struct TimingScope {
     }
     ~TimingScope() {
         if (!active) return;
-        const double elapsed = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        const double elapsed = milliseconds_between(start, Clock::now());
         for (std::size_t i = 0; i < observers.size(); ++i) {
             const auto observer = observers[i];
             if (!tokens[i] || observer.token != tokens[i]) continue;

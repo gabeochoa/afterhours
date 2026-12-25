@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../format_text.h"
+
 #include "../color.h"
 #include "imm_components.h"
 #include "menu.h"
@@ -290,7 +292,7 @@ inline bool preset_panel(HasUIContext auto &ctx, EntityParent body_pair,
         break;
       const Color preset = presets[idx];
       auto chip = ComponentConfig::inherit_from(
-                      config, fmt::format("color_preset_{}", idx))
+                      config, format_text("color_preset_{}", idx))
                       .with_size(ComponentSize{pixels(layout.chip_w),
                                                pixels(layout.chip_h)})
                       .with_custom_background(preset)
@@ -434,11 +436,11 @@ inline bool editor_vertical_keys(HasUIContext auto &ctx,
     return false;
   using Action = typename std::remove_cvref_t<decltype(ctx)>::value_type;
   float dv = 0.f;
-  if constexpr (magic_enum::enum_contains<Action>("WidgetUp")) {
+  if constexpr (requires { Action::WidgetUp; }) {
     if (ctx.pressed_or_repeat(Action::WidgetUp))
       dv += 0.01f;
   }
-  if constexpr (magic_enum::enum_contains<Action>("WidgetDown")) {
+  if constexpr (requires { Action::WidgetDown; }) {
     if (ctx.pressed_or_repeat(Action::WidgetDown))
       dv -= 0.01f;
   }
@@ -495,7 +497,7 @@ inline void editor_compare_row(HasUIContext auto &ctx,
   div(ctx, mk(row.ent(), 3),
       ComponentConfig::inherit_from(config, "color_editor_alpha_value")
           .with_size(ComponentSize{percent(0.28f), pixels(item_h)})
-          .with_label(fmt::format(
+          .with_label(format_text(
               "A {}%",
               static_cast<int>(std::round(after.a / 255.f * 100.f))))
           .with_alignment(TextAlignment::Right)
@@ -677,9 +679,9 @@ ElementResult color_channel_rows(HasUIContext auto &ctx,
   static constexpr std::array<const char *, 4> letters = {"H", "S", "V", "A"};
   const std::array<std::string, 4> readouts = {
       std::to_string(static_cast<int>(std::round(hsv.h))),
-      fmt::format("{}%", static_cast<int>(std::round(hsv.s * 100.f))),
-      fmt::format("{}%", static_cast<int>(std::round(hsv.v * 100.f))),
-      fmt::format("{}%",
+      format_text("{}%", static_cast<int>(std::round(hsv.s * 100.f))),
+      format_text("{}%", static_cast<int>(std::round(hsv.v * 100.f))),
+      format_text("{}%",
                   static_cast<int>(std::round(channels[3] * 100.f)))};
 
   bool changed = false;

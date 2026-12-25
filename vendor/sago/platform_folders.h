@@ -332,11 +332,10 @@ SOFTWARE.
 
 #include <cstdio>
 #include <cstdlib>
-#include <iostream>
 #include <stdexcept>
 
 // afterhours local patch: this vendored copy also builds with
-// -fno-exceptions. A user with no home directory, a relative XDG path, or
+// -fno-exceptions, C stdio Linux files. No home/XDG, or
 // a Windows known folder that will not resolve has no path to return, and
 // the files plugin constructor asking has no error channel, so without
 // exceptions it says what happened and aborts instead of inventing a
@@ -488,11 +487,9 @@ static std::string GetAppDataLocal() {
 #else
 #include <sys/types.h>
 
-#include <fstream>
 #include <map>
 // For strlen and strtok
 #include <cstring>
-#include <sstream>
 // Typically Linux. For easy reading the comments will just say Linux but should
 // work with most *nixes
 
@@ -538,18 +535,23 @@ namespace sago {
 namespace internal {
 void appendExtraFoldersTokenizer(const char* envName, const char* envValue,
                                  std::vector<std::string>& folders) {
-    std::stringstream ss(envValue);
-    std::string value;
-    while (std::getline(ss, value, ':')) {
-        if (value[0] == '/') {
+    const std::string text(envValue);
+    for (std::size_t at = 0; at < text.size();) {
+        const std::size_t colon = text.find(':', at);
+        const std::string value = text.substr(
+            at, colon == std::string::npos ? colon : colon - at);
+        at = colon == std::string::npos ? text.size() : colon + 1;
+        if (!value.empty() && value[0] == '/') {
             folders.push_back(value);
         } else {
             // Unless the system is wrongly configured this should never
             // happen... But of course some systems will be incorectly
             // configured. The XDG documentation indicates that the folder
             // should be ignored but that the program should continue.
-            std::cerr << "Skipping path \"" << value << "\" in \"" << envName
-                      << "\" because it does not start with a \"/\"\n";
+            std::fprintf(stderr,
+                         "Skipping path \"%s\" in \"%s\" because it does "
+                         "not start with a \"/\"\n",
+                         value.c_str(), envName);
         }
     }
 }
@@ -619,9 +621,21 @@ struct PlatformFolders::PlatformFoldersData {
 
 static void PlatformFoldersAddFromFile(
     const std::string& filename, std::map<std::string, std::string>& folders) {
-    std::ifstream infile(filename.c_str());
-    std::string line;
-    while (std::getline(infile, line)) {
+    std::FILE* infile = std::fopen(filename.c_str(), "rb");
+    if (!infile) {
+        return;
+    }
+    std::string text;
+    char buffer[4096];
+    while (const std::size_t got = std::fread(buffer, 1, sizeof buffer, infile)) {
+        text.append(buffer, got);
+    }
+    std::fclose(infile);
+    for (std::size_t at = 0; at < text.size();) {
+        const std::size_t newline = text.find('\n', at);
+        const std::string line = text.substr(
+            at, newline == std::string::npos ? newline : newline - at);
+        at = newline == std::string::npos ? text.size() : newline + 1;
         if (line.length() == 0 || line.at(0) == '#' ||
             line.substr(0, 4) != "XDG_" ||
             line.find("_DIR") == std::string::npos) {
@@ -638,8 +652,10 @@ static void PlatformFoldersAddFromFile(
                                          ? std::string::npos
                                          : line.find('"', valueStart + 1);
         if (valueEnd == std::string::npos) {
-            std::cerr << "WARNING: Failed to process \"" << line << "\" from \""
-                      << filename << "\". Error: malformed line\n";
+            std::fprintf(stderr,
+                         "WARNING: Failed to process \"%s\" from \"%s\". "
+                         "Error: malformed line\n",
+                         line.c_str(), filename.c_str());
             continue;
         }
         folders[line.substr(0, splitPos)] =
