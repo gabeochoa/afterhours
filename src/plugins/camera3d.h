@@ -14,7 +14,7 @@ namespace afterhours {
 
 struct Camera3DFrame {
   float dt = 0.f;
-  float elapsed = 0.f; // seconds of update() so far, this frame included
+  float elapsed = 0.f;
 };
 
 // Transients never accumulate: each update starts from the rest camera.
@@ -247,4 +247,4 @@ struct Camera3DPlugin {
 };
 static_assert(InstallablePlugin<Camera3DPlugin>);
 
-} // namespace afterhours
+}
