@@ -8,9 +8,9 @@
 #include <span>
 
 #include "host_types.h"
+#include "matrix.h"
 #include "graphics_types.h"
 #include "plugins/color.h"
-#include "plugins/math3d.h"
 
 namespace afterhours {
 

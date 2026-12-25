@@ -1,34 +1,27 @@
-
 #pragma once
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <optional>
-#include <sstream>
+#include <limits>
+#include <ostream>
+#include <string>
 #include <vector>
 
 #include "../core/base_component.h"
 #include "../core/entity_query.h"
 #include "../core/system.h"
 #include "../developer.h"
-// Only the backend branches below use graphics:: (metal_detail / is_headless /
-// set_window_size). graphics.h #errors without a backend, so guard the include
-// to keep backend-agnostic consumers (e.g. the layout tests) building.
-#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
-#include "../graphics.h"
+// graphics.h #errors without a backend.
+#ifdef AFTER_HOURS_SOKOL
+#include "../backends/sokol/metal_state.h"
 #endif
 #include "../logging.h"
 #include "../warn_once.h"
 #include "../window_helpers.h"
 
-// Forward declarations: sapp_* from sokol_app.h, and the Cocoa resize
-// helper defined in the app's .mm translation unit (Metal only).
-#ifdef AFTER_HOURS_SOKOL
-extern "C" int sapp_width(void);
-extern "C" int sapp_height(void);
-extern "C" float sapp_dpi_scale(void);
-#endif
+// Defined in the app's .mm TU.
 #ifdef AFTER_HOURS_USE_METAL
 extern "C" void metal_set_window_size(int width, int height);
 #endif
@@ -54,9 +47,7 @@ struct window_manager : developer::Plugin {
     }
 
     operator std::string() const {
-      std::ostringstream oss;
-      oss << "(" << width << "," << height << ")";
-      return oss.str();
+      return "(" + std::to_string(width) + "," + std::to_string(height) + ")";
     }
   };
 
@@ -204,10 +195,10 @@ struct window_manager : developer::Plugin {
   }
 
   // Windowed resize is Cocoa-only (sokol_impl.mm) on Metal. Headless
-  // resizes the offscreen render target (MetalPlatformAPI::set_window_size).
+  // asks the offscreen target to resize at the next frame.
   static void set_window_size(const int width, const int height) {
-    if (graphics::is_headless()) {
-      graphics::set_window_size(width, height);
+    if (graphics::metal_detail::g_headless) {
+      graphics::metal_detail::request_headless_resize(width, height);
       return;
     }
 #ifdef AFTER_HOURS_USE_METAL

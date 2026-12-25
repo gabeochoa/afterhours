@@ -2,13 +2,16 @@
 
 #include "../../config.h"
 #include "../../frame_loop.h"
+#include "../../graphics_types.h"
 
 #ifdef AFTER_HOURS_SOKOL
 
+#include <algorithm>
 #include <cstdint>
 #include <fontstash/fontstash.h>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -93,6 +96,26 @@ struct BlurPipelineState {
   bool failed = false;
 };
 inline BlurPipelineState g_blur_pipeline;
+
+inline RenderTextureType g_headless_rt{};
+inline std::optional<std::pair<int, int>> g_pending_headless_size;
+inline std::optional<std::pair<int, int>> g_headless_min_size;
+inline int g_pending_headless_scale = 0;
+
+inline bool request_headless_resize(int width, int height) {
+  if (!g_headless || !g_initialized || width <= 0 || height <= 0)
+    return false;
+  if (g_headless_min_size) {
+    width = std::max(width, g_headless_min_size->first);
+    height = std::max(height, g_headless_min_size->second);
+  }
+  const int scale = std::max(1, g_headless_rt.scale);
+  const int limit = sg_query_limits().max_image_size_2d / scale;
+  if (width > limit || height > limit)
+    return false;
+  g_pending_headless_size = std::pair{width, height};
+  return true;
+}
 
 } // namespace afterhours::graphics::metal_detail
 
