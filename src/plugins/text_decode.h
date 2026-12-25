@@ -219,4 +219,4 @@ inline DecodedText decode_text(std::string_view bytes,
   return TextDecoder(options).finish(bytes);
 }
 
-} // namespace afterhours
+}

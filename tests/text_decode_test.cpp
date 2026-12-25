@@ -18,7 +18,7 @@ void check(bool ok, const char *what) {
 }
 const std::string REPLACEMENT = "\xEF\xBF\xBD";
 const std::string GRIN = "\xF0\x9F\x98\x80";
-} // namespace
+}
 
 int main() {
   const auto plain = decode_text("hello \xC3\xA9\n");
