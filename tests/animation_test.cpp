@@ -757,7 +757,7 @@ int main() {
     motion::Track<float> c;
     c.from(0.f).to(1.f, motion::ease(0.1f, motion::linear()));
     auto handle = c.on_complete_handle([&] { fired++; });
-    c.to(2.f, motion::ease(0.1f, motion::linear())); // redirect drops it
+    c.to(2.f, motion::ease(0.1f, motion::linear()));
     c.advance(0.2f);
     check(fired == 0 && handle.cancelled(),
           "a completion handle is dropped on redirect");

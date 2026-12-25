@@ -1021,7 +1021,7 @@ TEST(wait_for_motion_retries_until_tracks_settle) {
   motion::set_max_dt(0.1f);
   HandleWaitForMotionCommand{}.for_each_with(e, cmd, 0.05f);
   CHECK(cmd.is_consumed());
-  CHECK(!cmd.is_wait_command()); // a looping track must time out, not hang
+  CHECK(!cmd.is_wait_command());
 }
 
 int main() { return ui_test::run_registered_tests("E2E arguments"); }

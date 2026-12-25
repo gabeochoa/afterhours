@@ -87,7 +87,7 @@ struct HasTracks : BaseComponent {
       std::erase_if(timers, [](const Timer &t) { return t.left <= 0.f; });
       for (auto &t : due)
         if (t.fn)
-          t.fn(); // after erase: a callback may schedule the next timer
+          t.fn(); // after erase: may reschedule
     }
   }
 

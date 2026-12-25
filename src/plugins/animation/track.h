@@ -218,7 +218,7 @@ template <typename T> struct Track {
   }
   Track &to(T v, Mode mode, T velocity) {
     vel = C::to(velocity);
-    is_active = true; // so to() treats this as a handoff, not a start
+    is_active = true; // handoff, not start
     return to(v, std::move(mode));
   }
   Track &after(float seconds) {
@@ -502,7 +502,6 @@ private:
                                 (time + h - std::max(time - h, 0.f))
                           : 0.f;
             const float u = len > 0.f ? std::clamp(time / len, 0.f, 1.f) : 1.f;
-            // Correction starts at the inherited derivative, zero by the end.
             const float blend = time * (1.f - u) * (1.f - u);
             const float blend_d = (1.f - u) * (1.f - 3.f * u);
             for (size_t i = 0; i < N; ++i) {
