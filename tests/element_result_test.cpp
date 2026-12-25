@@ -92,7 +92,7 @@ bool press_fires(ImmTestHarness &h, const ElementResult &target, float x,
   return target.ent().get<HasClickListener>().down;
 }
 
-} // namespace
+}
 
 TEST(chips_live_in_an_array_and_still_work) {
   ImmTestHarness h;
@@ -166,7 +166,7 @@ TEST(a_retired_widget_stops_resolving_even_when_its_id_comes_back) {
 
   UICollectionHolder::get().collection.cleanup();
   CHECK(!chips[2].live());
-  CHECK(chips[2].id() == gone_id); // historical, and named as such
+  CHECK(chips[2].id() == gone_id);
 
   Entity &fresh = UICollectionHolder::get().collection.createEntity();
   fresh.addComponent<UIComponent>(fresh.id);

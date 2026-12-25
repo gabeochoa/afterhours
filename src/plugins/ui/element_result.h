@@ -16,7 +16,7 @@ namespace ui {
 
 namespace imm {
 
-// Handle, not a reference: storable, and live()/resolve() answer honestly.
+// Handle, not a reference: storable across frames.
 struct ElementResult {
   ElementResult() = default;
 
