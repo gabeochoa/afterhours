@@ -336,7 +336,7 @@ CAMetalLayer *presented_layer() {
   return [layer isKindOfClass:[CAMetalLayer class]] ? (CAMetalLayer *)layer
                                                      : nil;
 }
-} // namespace
+}
 
 extern "C" void metal_presented_capture_enable(bool enabled) {
   auto &state = presented_state();

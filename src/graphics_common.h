@@ -387,7 +387,7 @@ inline PresentedFrame presented_frame(int canvas_w, int canvas_h, int window_w,
   return pf;
 }
 
-// RGBA, top row first, at the drawable size. Enable capture before the frame you want; an earlier drawable was framebuffer-only.
+// RGBA, top row first. Enable before the frame; earlier ones can't read back.
 struct PresentedPixels {
   int width = 0;
   int height = 0;
