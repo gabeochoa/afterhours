@@ -32,10 +32,6 @@ src/plugins/e2e_testing/script_headers.h for the canonical spec):
     # tier: visual, slow     selected with --tier; untagged means fast
     # @slow / # @xfail why   tier shorthand / expected failure
 
-Private port/temp/HOME per job (--inherit-home opts out), helpers shared.
---seed shuffles, --tier selects, --batch-size re-runs failed/missing solo.
-Exit 0 only without failure, timeout, or XPASS. See docs/e2e_parallel_runner.md.
-
 Deferred on purpose: screenshot baseline diffing
 (expect_screenshot / --update-baselines), networked-multiplayer
 orchestration beyond spawn/port/log-wait, and CI integration.
@@ -205,13 +201,13 @@ class Job:
 @dataclass
 class Result:
     job: Job
-    status: str  # PASS FAIL TIMEOUT SKIP ERROR XFAIL XPASS
+    status: str
     duration: float = 0.0
     exit_code: int | None = None
     reason: str = ""
     tail: list[str] = field(default_factory=list)
     tmpdir: str = ""
-    rerun: str = ""  # "flaky" / "real" after a batch failure, else ""
+    rerun: str = ""
 
 
 def free_port() -> int:
@@ -312,7 +308,7 @@ class Runner:
                 "XDG_DATA_HOME": str(home / ".local" / "share"),
                 "XDG_STATE_HOME": str(home / ".local" / "state"),
             })
-        # Headers win over shell/private HOME; runner names last; no $VAR.
+        # Runner-owned names go last.
         env.update({k: expand(v, values) for k, v in declared.items()})
         env.pop("E2E_SCRIPT", None)
         env.pop("E2E_SCRIPT_DIR", None)

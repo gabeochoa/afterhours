@@ -268,7 +268,7 @@ class RunnerTests(unittest.TestCase):
         marks = dict(line.split("=", 1) for line in self.marks(marker))
         self.assertEqual(marks["with"], "pro")
         self.assertEqual(marks["sibling"], "<unset>")
-        self.assertEqual(marks["tmp"], marks["owned"])  # placeholders expand
+        self.assertEqual(marks["tmp"], marks["owned"])
 
     def test_private_home_hides_another_runs_save(self) -> None:
         marker = self.dir / "marks.txt"
@@ -384,7 +384,7 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("flaky=2", proc.stdout)
         marks = self.marks(marker)
         self.assertEqual(sum(m.startswith("batch ") for m in marks), 1, marks)
-        self.assertNotIn("solo-good", marks)  # a batch pass is believed
+        self.assertNotIn("solo-good", marks)
         for name in ("solo-flaky", "solo-missing", "solo-off"):
             self.assertIn(name, marks)
 
@@ -401,8 +401,8 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("run=4 passed=4", proc.stdout)
         homes = [m.split(" ", 1)[1] for m in self.marks(marker)
                  if m.startswith("batch ")]
-        self.assertEqual(len(homes), 2, homes)  # one process per env
-        self.assertNotEqual(homes[0], homes[1])  # each with its own HOME
+        self.assertEqual(len(homes), 2, homes)
+        self.assertNotEqual(homes[0], homes[1])
 
     def test_batch_size_with_command_needs_a_batch_command(self) -> None:
         one = self.script("one", "fixture_print ok\n")
