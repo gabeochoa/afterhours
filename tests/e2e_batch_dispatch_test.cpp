@@ -78,7 +78,7 @@ std::string repeat(const std::string &line, int n) {
   return out;
 }
 
-} // namespace
+}
 
 TEST(a_check_run_costs_one_dispatch_and_one_settle) {
   int batched = 0, serial = 0;
@@ -134,11 +134,11 @@ TEST(each_check_times_out_on_its_own_budget) {
   CHECK(f.runner.is_finished());
   CHECK(f.runner.has_failed());
   CHECK(get_command_error_count() == 1);
-  CHECK(marked); // the script goes on, as a serial timeout let it
+  CHECK(marked);
 }
 
 TEST(absence_and_wait_until_are_barriers) {
-  // Third case fails unknown (no assert_ui_text handler here); size is the point.
+  // Third case has no handler here; batch size is the point.
   const std::pair<const char *, bool> cases[] = {
       {"expect_text Alpha\nexpect_no_text Beta\nexpect_text Alpha\n", true},
       {"wait_until 2 expect_text Alpha\nexpect_text Alpha\n", true},
@@ -160,7 +160,7 @@ TEST(instant_knobs_run_in_script_order) {
     a = cmd.arg_as<int>(0);
   });
   f.runner.register_instant_command("derive_b", [&](PendingE2ECommand &) {
-    b = a + 1; // reads what the knob before it wrote
+    b = a + 1;
   });
   f.runner.set_property_getter(
       [&](const std::string &k) { return k == "b" ? std::to_string(b) : ""; });

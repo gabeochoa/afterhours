@@ -548,7 +548,6 @@ class E2ERunner {
         slow_mode_ = enabled;
         slow_delay_ = delay_seconds;
     }
-    // Same-kind check/instant runs share a tick; barriers and mixed kinds don't.
     // Instant knobs run in script order; systems would use registration order.
     using InstantHandler = std::function<void(PendingE2ECommand &)>;
     void register_instant_command(std::string name, InstantHandler fn) {
@@ -687,7 +686,7 @@ class E2ERunner {
         const std::size_t limit =
             kind == DispatchKind::Barrier ? 1 : max_batch_;
         std::size_t dispatched = 0;
-        wait_time_ = 0.0f;  // the run pays its longest settle once
+        wait_time_ = 0.0f;
         wait_ticks_ = 0;
         while (index_ < commands_.size() && dispatched < limit) {
             const ParsedCommand &next = commands_[index_];
@@ -910,7 +909,7 @@ class E2ERunner {
             (cmd.name == "validate" && property_getter_ &&
              cmd.args.size() >= 2))
             return DispatchKind::Instant;
-        // Positive retrying reads only; absence, overflow, pixels, pack checks bar.
+        // Positive retrying reads only; absence and overflow are barriers.
         static constexpr std::array<std::string_view, 16> checks = {
             "expect_text", "expect_text_i", "expect_text_fully_visible",
             "assert_ui", "assert_ui_text", "expect_point_in", "expect_focused",
