@@ -620,8 +620,8 @@ struct HasCircularProgressState : BaseComponent {
   }
 };
 
-// Only boxes: measured text and anything clickable, focusable, or tabbable
-// keeps an entity. Value is build-time, so drags move parts next frame, as layout did.
+// Boxes only; text and interactive parts keep entities.
+// Build-time value: drags move parts next frame.
 struct WidgetPartStyle {
   Color color{0, 0, 0, 0};
   std::bitset<4> corners;

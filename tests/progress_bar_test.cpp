@@ -98,7 +98,7 @@ TEST(progress_bar_full_value_is_one_full_width_box) {
 
   auto track = h.part_rect("pb", "progress_track");
   CHECK(track.has_value());
-  CHECK(!h.part_rect("pb", "progress_fill")); // no second box on an identical one
+  CHECK(!h.part_rect("pb", "progress_fill"));
   if (track)
     CHECK_APPROX(track->width, 400.f);
 }

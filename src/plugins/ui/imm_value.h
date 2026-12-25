@@ -165,7 +165,6 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   if (!sliderState.changed_since)
     sliderState.value = detail::sanitize_fraction(owned_value);
 
-  // Parts use build value; only on-handle text updates in place.
   auto apply_slider_value = [&sliderState, handle_label_position](
                                 Entity &target, float new_value_pct) {
     if (!std::isfinite(new_value_pct))
@@ -309,7 +308,7 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
     parts.has_fill = true;
   }
 
-  // Text entity keeps truncation, pseudo-locales, and visible-text registry.
+  // Real text entity keeps truncation and the text registry.
   if (handle_label_position == SliderHandleValueLabelPosition::OnHandle) {
     std::string handle_label_text =
         std::to_string(std::lround(sliderState.value * 100));
@@ -542,7 +541,7 @@ ElementResult progress_bar(
                  .with_rounded_corners(fill_corners));
   }
 
-  // Real HasLabel preserves contrast and registry; tooltip fields do not inherit.
+  // Real label keeps contrast/registry; tooltips don't inherit.
   if (!label_text.empty()) {
     auto label_config = ComponentConfig::inherit_from(config, "progress_label")
                             .with_label(label_text)

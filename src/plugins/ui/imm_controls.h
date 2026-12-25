@@ -430,7 +430,6 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                          : ComponentConfig{}.with_custom_background(
                                ctx.theme.font_muted));
 
-    // Margin replaces the ring and its gap in the row.
     auto label_ent =
         div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
@@ -577,7 +576,7 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_alignment(TextAlignment::Center)
             .with_skip_tabbing(true));
 
-    // Indicator text must be covered by the knob, so that opt-in keeps its entity.
+  // Indicator text needs a knob entity to cover it.
   float knob_x = pad + travel * state.animation_progress;
   const auto knob_config =
       ComponentConfig{}

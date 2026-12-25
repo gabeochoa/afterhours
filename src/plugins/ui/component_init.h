@@ -515,7 +515,6 @@ inline void apply_nine_slice(Entity &entity, const ComponentConfig &config) {
     hn->nine_slice = config.nine_slice_config.value();
 }
 
-// Nullopt in overlay mode when the config names no colour.
 inline std::optional<Color>
 resolved_background_color(HasUIContext auto &ctx, const ComponentConfig &config,
                           bool overlay = false) {
@@ -524,15 +523,14 @@ resolved_background_color(HasUIContext auto &ctx, const ComponentConfig &config,
   if (config.color_usage == Theme::Usage::Custom) {
     if (!config.custom_color.has_value())
       return colors::UI_PINK;
-    // Dim like the theme branch above; without it disabled looked enabled.
+    // Disabled custom colours dim like theme colours.
     return config.disabled
                ? ctx.theme.disabled_variant(config.custom_color.value())
                : config.custom_color.value();
   }
   if (config.color_usage == Theme::Usage::None ||
       (!overlay && config.color_usage == Theme::Usage::Default))
-    // Auto-add transparent background for elements that don't specify
-    // a color, so child divs don't retain stale backgrounds.
+    // Transparent, so reused divs don't keep stale backgrounds.
     return colors::transparent();
   return std::nullopt;
 }

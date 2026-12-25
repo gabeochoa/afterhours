@@ -1,5 +1,3 @@
-// Exact entity counts and geometry; pixel scene in both renderers, SHOT_DIR keeps PNGs.
-
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 
@@ -25,7 +23,7 @@ std::size_t widget_entities(ImmTestHarness &h) {
 
 bool near(float a, float b) { return std::fabs(a - b) < 0.05f; }
 
-} // namespace
+}
 
 TEST(a_progress_bar_is_one_entity) {
   ImmTestHarness h;
@@ -34,7 +32,7 @@ TEST(a_progress_bar_is_one_entity) {
       h.context(), mk(h.root(), 0), 0.37f,
       ComponentConfig{}.with_size({pixels(360), pixels(28)}).with_label("XP"));
   h.layout_only();
-  CHECK(widget_entities(h) == 1); // was root, track, fill, label
+  CHECK(widget_entities(h) == 1);
   CHECK(result.ent().get<HasLabel>().label == "XP: 37%");
   CHECK(result.ent().get<HasAccessibility>().role ==
         AccessibleRole::ProgressBar);
@@ -142,7 +140,7 @@ TEST(switch_and_radio_marks_are_painted) {
     toggle_switch(h.context(), mk(h.root(), 0), on,
                   ComponentConfig{}.with_size({pixels(220), pixels(36)}).with_label("Music"));
     h.layout_only();
-    CHECK(widget_entities(h) == 3); // row, label, track
+    CHECK(widget_entities(h) == 3);
     const auto knob = h.part_rect("toggle_track", "toggle_knob");
     UIComponent *track = h.find("toggle_track");
     CHECK(knob && track);
@@ -155,7 +153,6 @@ TEST(switch_and_radio_marks_are_painted) {
     CHECK(track_ent.has<HasClickListener>());
   }
   {
-    // Indicators keep the knob entity so it can cover text.
     ImmTestHarness h;
     h.begin_frame();
     bool off = false;
@@ -173,7 +170,7 @@ TEST(switch_and_radio_marks_are_painted) {
     radio_group(h.context(), mk(h.root(), 0), options, selected,
                 ComponentConfig{}.with_size({pixels(220), pixels(40)}));
     h.layout_only();
-    CHECK(widget_entities(h) == 7); // tray plus a button and label per option
+    CHECK(widget_entities(h) == 7);
     for (int i = 0; i < 3; ++i) {
       const std::string row = "radio_" + std::to_string(i);
       CHECK(h.part_rect(row, "radio_ring").has_value());
@@ -192,7 +189,6 @@ TEST(switch_and_radio_marks_are_painted) {
 
 TEST(first_frame_and_tooltip_are_not_collateral) {
   {
-    // First frame: final rect, not last frame's.
     ImmTestHarness h;
     h.begin_frame();
     float value = 0.5f;
@@ -222,7 +218,6 @@ TEST(first_frame_and_tooltip_are_not_collateral) {
 }
 
 TEST(widgets_whose_children_are_controls_keep_them) {
-  // Controls and sizing text keep entities by decision.
   {
     ImmTestHarness h;
     h.begin_frame();
@@ -326,7 +321,7 @@ Frame render_scene(bool batched, const char *shot) {
       h.context().render_cmds.clear();
   }
   Frame frame;
-  frame.entities = widget_entities(h) + 1; // plus the root
+  frame.entities = widget_entities(h) + 1;
   graphics::begin_frame();
   graphics::clear_background(Color{24, 26, 34, 255});
   if (batched)
@@ -341,7 +336,7 @@ Frame render_scene(bool batched, const char *shot) {
   return frame;
 }
 
-} // namespace
+}
 
 TEST(compound_widgets_render_the_same_in_both_renderers) {
   const Frame imm = render_scene(false, "after.png");
@@ -351,7 +346,7 @@ TEST(compound_widgets_render_the_same_in_both_renderers) {
     return;
   printf("    scene: %zu UI entities\n", imm.entities);
   CHECK(imm.entities == batched.entities);
-  // Exact except tilted label, where rotated text already disagreed on main.
+  // Tilted label exempt: rotated text already disagreed on main.
   std::size_t different = 0, tilted_text = 0;
   for (int y = 0; y < imm.capture->height; ++y)
     for (int x = 0; x < imm.capture->width; ++x) {
@@ -368,17 +363,17 @@ TEST(compound_widgets_render_the_same_in_both_renderers) {
          different, tilted_text);
   CHECK(different == 0);
 
-  const Color fill = imm.pixel(100, 74);   // progress fill, 37% of 360
-  const Color track = imm.pixel(300, 74);  // past it
+  const Color fill = imm.pixel(100, 74);
+  const Color track = imm.pixel(300, 74);
   CHECK(fill.b > 150 && fill.r < 100);
   CHECK(track.b < 110);
-  const Color knob = imm.pixel(322, 348);  // styled slider knob
+  const Color knob = imm.pixel(322, 348);
   CHECK(knob.r > 200 && knob.g > 200 && knob.b > 200);
   const Color switch_knob = imm.pixel(626, 238);
   CHECK(switch_knob.r > 200 && switch_knob.g > 200);
-  const Color dot = imm.pixel(438, 396);   // selected radio
+  const Color dot = imm.pixel(438, 396);
   CHECK(dot.b > 150);
-  const Color clipped = imm.pixel(790, 234); // outside the clip box
+  const Color clipped = imm.pixel(790, 234);
   CHECK(clipped.r < 40 && clipped.g < 40);
 }
 

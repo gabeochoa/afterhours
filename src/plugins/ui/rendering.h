@@ -38,7 +38,6 @@ namespace afterhours {
 namespace ui {
 
 
-// Name is the child entity's old debug name.
 struct WidgetPart {
   std::string_view name;
   RectangleType rect{};
@@ -57,7 +56,7 @@ struct WidgetParts {
   }
 };
 
-// Shared geometry from final rect, so renderers cannot drift and frame one is right.
+// Geometry from final rect keeps renderers in sync from frame one.
 inline WidgetParts widget_parts_for(const Entity &entity,
                                     RectangleType owner, float screen_width,
                                     float screen_height, ScalingMode mode,
@@ -102,7 +101,6 @@ inline WidgetParts widget_parts_for(const Entity &entity,
                               owner.width, thickness};
     const float travel = std::max(0.f, owner.width - knob);
     add("slider_track", track, w.track);
-    // Fill ends under the knob centre.
     add("slider_fill",
         {track.x, track.y, w.value * travel + knob * 0.5f, track.height},
         w.fill);
@@ -119,7 +117,6 @@ inline WidgetParts widget_parts_for(const Entity &entity,
     break;
   }
   case HasWidgetParts::Kind::RadioMark: {
-    // After 6px padding; label margin keeps downstream still.
     const RectangleType ring{owner.x + 6.f,
                              owner.y + (owner.height - 24.f) * 0.5f, 24.f,
                              24.f};
@@ -134,7 +131,6 @@ inline WidgetParts widget_parts_for(const Entity &entity,
   return out;
 }
 
-// Laid-out geometry for tests and overlays; nullopt when part is absent.
 inline std::optional<RectangleType>
 widget_part_rect(const Entity &entity, std::string_view name) {
   if (!entity.has<UIComponent>())
@@ -224,7 +220,7 @@ static inline RectangleType fill_rect_for(const Entity &entity,
   return {draw_rect.x + inset->x, draw_rect.y + inset->y, w, h};
 }
 
-// Boxes, borders, and order decided once: after owner border, before label.
+// Painted after the owner border, before the label.
 template <typename InputAction, typename EmitBox, typename EmitStroke,
           typename EmitRect>
 static inline void
