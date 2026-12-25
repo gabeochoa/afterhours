@@ -89,14 +89,14 @@ struct trigger_volume : developer::Plugin {
   enum class Entrants {
     One,
     Count,
-    All, // every candidate passed in
+    All,
   };
   enum class DwellPhase { Idle, Filling, Cooldown, Latched };
 
   struct DwellConfig {
     float fill_seconds = 2.f;
     float cooldown_seconds = 0.f;
-    float decay_per_second = 1.f; // dwell seconds lost a second when unsatisfied
+    float decay_per_second = 1.f;
     Entrants need = Entrants::One;
     int required_count = 1;
     bool require_empty_to_rearm = true;

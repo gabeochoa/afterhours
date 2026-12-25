@@ -59,4 +59,4 @@ bar_3d(const Camera3D &cam, Vector3Type anchor, Vector2Type size_px,
   return p.rect;
 }
 
-} // namespace afterhours::progress
+}

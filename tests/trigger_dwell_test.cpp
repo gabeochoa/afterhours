@@ -115,9 +115,9 @@ int main() {
     auto green = [&](int x, int y) {
       return shot->pixels[(static_cast<size_t>(y) * shot->width + x) * 4 + 1];
     };
-    CHECK(green(330, 311) > 150);  // filling bar is lit early
-    CHECK(green(470, 311) < 80);   // and dark past 65%
-    CHECK(green(70, 311) < 80);    // idle bar is empty
+    CHECK(green(330, 311) > 150);
+    CHECK(green(470, 311) < 80);
+    CHECK(green(70, 311) < 80);
   }
   Camera3D cam{};
   cam.position = {0, 2, 6};
