@@ -3,7 +3,9 @@
 #include <afterhours/src/core/text_cache.h>
 
 #include <cstdio>
+#include <memory>
 #include <string>
+#include <utility>
 
 using namespace afterhours;
 
@@ -18,6 +20,7 @@ static void check(bool cond, const char *expr, int line) {
 }
 #define CHECK(expr) check((expr), #expr, __LINE__)
 
+static int counted_copies = 0;
 static std::size_t str_cost(const std::string &v) { return v.size(); }
 
 int main() {
@@ -131,6 +134,83 @@ int main() {
     CHECK(cache.size() <= 2);
     cache.clear();
     CHECK(cache.size() == 0 && cache.accounted_bytes() == 0);
+  }
+
+  {
+    ByteCache<std::string, std::string> c(
+        64, [](const std::string &key, const std::string &value) {
+          return key.capacity() + value.size() + 16;
+        });
+    const std::string key = "a-key-long-enough-to-allocate";
+    CHECK(c.put(key, std::string("12345")));
+    CHECK(c.accounted_bytes() == key.capacity() + 5 + 16);
+    CHECK(c.stats().resident_bytes == c.accounted_bytes());
+    CHECK(c.stats().retained_bytes == 0);
+  }
+
+  {
+    ByteCache<std::string, std::string> c(10, &str_cost);
+    auto held = c.put_shared("a", std::string("12345"));
+    CHECK(held && *held == "12345");
+    CHECK(c.put("b", std::string("12345")));
+    CHECK(c.get("b") != nullptr);
+    CHECK(!c.put("c", std::string("123456")));
+    CHECK(c.contains("a") && c.contains("b") && !c.contains("c"));
+    CHECK(*held == "12345");
+    CHECK(c.resident_bytes() == 10 && c.retained_bytes() == 0);
+    c.erase("a");
+    CHECK(c.resident_bytes() == 5 && c.retained_bytes() == 5);
+    CHECK(c.accounted_bytes() == 10);
+    held.reset();
+    CHECK(c.retained_bytes() == 0);
+    CHECK(c.put("c", std::string("12345")));
+  }
+
+  {
+    ByteCache<int, std::string> c(10, &str_cost);
+    c.put(1, std::string("12345"));
+    auto held = c.get_shared(1);
+    c.clear();
+    CHECK(c.empty() && c.resident_bytes() == 0 && c.retained_bytes() == 5);
+    CHECK(held && *held == "12345");
+    CHECK(!c.put(2, std::string("123456")));
+    held.reset();
+    CHECK(c.accounted_bytes() == 0 && c.put(2, std::string("123456")));
+  }
+
+  {
+    struct Counted {
+      int id = 0;
+      explicit Counted(int i) : id(i) {}
+      Counted(const Counted &other) : id(other.id) { ++counted_copies; }
+      Counted(Counted &&) = default;
+      bool operator==(const Counted &) const = default;
+    };
+    struct CountedHash {
+      std::size_t operator()(const Counted &key) const {
+        return static_cast<std::size_t>(key.id);
+      }
+    };
+    ByteCache<Counted, std::string,
+              std::function<std::size_t(const Counted &, const std::string &)>,
+              CountedHash>
+        c(100, [](const Counted &, const std::string &v) { return v.size(); });
+    Counted key(7);
+    counted_copies = 0;
+    CHECK(c.put(std::move(key), std::string("value")));
+    CHECK(counted_copies == 0);
+    CHECK(c.get(Counted(7)) != nullptr);
+    CHECK(counted_copies == 0);
+  }
+
+  {
+    ByteCache<int, std::string> c(100, &str_cost);
+    c.put(1, std::string("12345"));
+    auto held = c.get_shared(1);
+    c.set_cost([](const int &, const std::string &v) { return v.size() * 2; });
+    CHECK(c.accounted_bytes() == 10 && c.retained_bytes() == 0);
+    c.erase(1);
+    CHECK(c.retained_bytes() == 10);
   }
 
   std::printf("%d/%d checks passed\n", checks - failures, checks);
