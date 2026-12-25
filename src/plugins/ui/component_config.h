@@ -1461,7 +1461,6 @@ struct ComponentConfig {
 
     if (overrides.has_any_rounded_corners())
       merged.rounded_corners = overrides.rounded_corners;
-    // One radius spelling wins the merge; the others go.
     if (overrides.corner_radii.has_value()) {
       merged.corner_radii = overrides.corner_radii;
       merged.corner_radius.reset();

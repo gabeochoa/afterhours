@@ -345,7 +345,7 @@ inline std::string corner_detail(CornerShape shape, int segments) {
          ";segments=" + std::to_string(segments);
 }
 
-// A lone edge owns the full arc at both ends; `only_edge` is a BorderEdge or -1.
+// A lone edge owns both arcs; `only_edge` is a BorderEdge or -1.
 template <typename Emit>
 void for_each_rounded_ring_triangle(const RoundedOutline &outer,
                                     const RoundedOutline &inner,
@@ -401,8 +401,7 @@ inline RoundedOutline inner_outline(RectangleType rect, CornerShape shape,
 }
 } // namespace detail
 
-// Centre fan, so a translucent fill can't double-blend; raylib's
-// DrawRectangleCustom leaves holes under unequal radii.
+// Fan, not DrawRectangleCustom: unequal radii leave holes in it.
 inline void draw_rectangle_corners(const RectangleType rect, CornerShape shape,
                                    const int segments, const Color color) {
   if (capture::enabled()) {

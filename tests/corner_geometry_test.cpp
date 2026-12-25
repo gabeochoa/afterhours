@@ -71,7 +71,7 @@ Frame scene(bool batched) {
         h.root(), h.context(), fonts, 0.f);
   return grab();
 }
-} // namespace
+}
 
 TEST(each_radius_lands_on_its_own_corner) {
   const RectangleType rect{10, 20, 200, 120};

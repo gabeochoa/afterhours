@@ -328,8 +328,7 @@ inline float resolve_roundness(const std::optional<float> &radius_px,
   return std::clamp(2.f * radius_px.value() / shorter, 0.f, 1.f);
 }
 
-// Nullopt is the legacy invariant: no radii and no curve means the old
-// backend calls. Resolved against the rect actually being painted.
+// Nullopt keeps legacy backend calls; resolve against the painted rect.
 inline std::optional<CornerShape>
 resolve_corner_shape(const HasRoundedCorners &corners,
                      const RectangleType &rect) {

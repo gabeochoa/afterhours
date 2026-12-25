@@ -1,8 +1,5 @@
 #pragma once
 
-// Shared outline for four radii and a curve; legacy single-radius calls
-// don't go through it, so existing widgets keep their exact backend calls.
-
 #include <algorithm>
 #include <array>
 #include <bitset>
@@ -51,7 +48,6 @@ struct RoundedOutline {
 };
 
 namespace detail {
-// Largest factor <= `limit` whose adjacent corners still fit every side.
 inline float corner_side_limit(RectangleType rect, CornerRadii r, float limit) {
   const auto side = [&](float length, float a, float b) {
     if (a + b > 0.f) limit = std::min(limit, length / (a + b));
@@ -71,8 +67,7 @@ inline CornerRadii clamp_corner_radii(RectangleType rect, CornerRadii radii) {
   return radii.scaled(detail::corner_side_limit(rect, radii, 1.f));
 }
 
-// Always 4*(steps+1) points (TR, BR, BL, TL), sharp duplicates kept, so
-// inner and outer outlines pair point for point.
+// Always 4*(steps+1) points (TR, BR, BL, TL), duplicates kept.
 inline RoundedOutline rounded_outline(RectangleType rect, CornerShape shape,
                                       int segments) {
   RoundedOutline out;
@@ -80,9 +75,7 @@ inline RoundedOutline rounded_outline(RectangleType rect, CornerShape shape,
   out.radii = clamp_corner_radii(rect, shape.radii);
   const CornerRadii r = out.radii;
 
-  // One cubic per corner, tangent 1.6r out (Figma's 60% smoothing), reduced
-  // globally on a tight side. At 1.0 the control below is the circle-fitting
-  // cubic, so a capsule degrades to circular; this isn't G2 or Apple's path.
+  // 1.6r tangent (Figma 60%); a capsule degrades to circular, not G2.
   const float m = shape.curve == CornerCurve::Continuous
                       ? std::clamp(detail::corner_side_limit(rect, r, 1.6f),
                                    1.f, 1.6f)
