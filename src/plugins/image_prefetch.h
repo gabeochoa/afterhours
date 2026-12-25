@@ -1,6 +1,5 @@
 #pragma once
 
-// Decode images on a jobs::Pool before the load step that needs them.
 // CPU only; call texture_from_image on the context thread.
 
 #include "../image.h"
@@ -86,7 +85,6 @@ class ImagePrefetch {
     return std::move(entry->image);
   }
 
-  // Cancels queued decodes without waiting for running ones.
   void clear() {
     std::map<std::string, std::shared_ptr<Entry>> dropped;
     {
@@ -110,4 +108,4 @@ class ImagePrefetch {
   std::map<std::string, std::shared_ptr<Entry>> entries_;
 };
 
-} // namespace afterhours
+}
