@@ -834,7 +834,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return tray == ROOT ? focus_id : tray;
   }
 
-  // Tab: a group is one stop, at its first member's place in tree order.
   void move_focus(int dir) {
     const std::vector<EntityID> order = build_tab_order();
     focus_order = order;
@@ -883,7 +882,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     set_focus(entry, FocusSource::Explicit);
   }
 
-  // Arrows wrap inside a group; outside one they keep the flat walk.
   void move_focus_arrow(int dir) {
     const std::vector<EntityID> order = build_tab_order();
     focus_order = order;
@@ -904,9 +902,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   void process_tabbing(EntityID id) {
     if (has_focus(id)) {
-      // Arrow Up/Down move focus, EXCEPT when the focused element owns them
-      // (a tray stepping its children, a spinbox adjusting a value) or the
-      // app has taken them over wholesale.
       const bool arrows_navigate =
           theme.arrows_tab && !focused_consumes_directional_input();
       int tab_dir = 0;

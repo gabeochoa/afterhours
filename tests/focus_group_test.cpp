@@ -276,7 +276,7 @@ void save_shot(ImmTestHarness &h, const char *path, EntityID ringed,
   img.data = nullptr;
 }
 
-} // namespace
+}
 
 TEST(groups_are_one_tab_stop_and_arrows_wrap_inside) {
   ImmTestHarness h;
