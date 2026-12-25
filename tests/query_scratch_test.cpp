@@ -3,10 +3,14 @@
 #include <fmt/format.h>
 
 #include <afterhours/ah.h>
+#include <afterhours/src/memory/query_arena.h>
 
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
+#include <array>
+#include <memory_resource>
 #include <new>
 #include <vector>
 
@@ -65,6 +69,7 @@ static void check(bool cond, const char *expr, const char *file, int line) {
 #define CHECK(expr) check((expr), #expr, __FILE__, __LINE__)
 
 struct Tag : BaseComponent {};
+struct Score : BaseComponent { int value = 0; };
 
 static std::vector<int> ids_of(const RefEntities &r) {
   std::vector<int> ids;
@@ -87,8 +92,11 @@ int main() {
   constexpr int kIters = 8;
 
   EntityCollection ec;
-  for (int i = 0; i < kCount; ++i)
-    ec.createEntity().addComponent<Tag>();
+  for (int i = 0; i < kCount; ++i) {
+    Entity &e = ec.createEntity();
+    e.addComponent<Tag>();
+    e.addComponent<Score>().value = kCount - i;
+  }
   ec.cleanup();
 
   {
@@ -123,6 +131,78 @@ int main() {
   auto fresh = EntityQuery(ec).whereHasComponent<Tag>().gen();
   CHECK(ids_of(fresh) == ids_of(scratch));
   CHECK(scratch.capacity() >= scratch.size());
+
+
+  {
+    Arena frame(256 * 1024);
+    begin_count();
+    auto cooks = gen_arena(EntityQuery(ec).whereHasComponent<Tag>(), frame);
+    auto again = gen_arena(EntityQuery(ec).whereHasComponent<Tag>(), frame);
+    auto ordered = gen_arena(
+        EntityQuery(ec).whereHasComponent<Tag>().orderByLambda([](const Entity &a, const Entity &b) {
+          return a.get<Score>().value < b.get<Score>().value;
+        }),
+        frame);
+    end_count();
+
+    CHECK(count_big_allocs == 0);
+    CHECK(cooks.size() == static_cast<size_t>(kCount));
+    CHECK(again.size() == cooks.size() && ordered.size() == cooks.size());
+    CHECK(cooks.data() != again.data());
+    std::sort(cooks.begin(), cooks.end(), [](const Entity &a, const Entity &b) {
+      return a.id > b.id;
+    });
+    CHECK(cooks[0].get().id > cooks[1].get().id);
+    CHECK(again[0].get().id < again[1].get().id);
+    CHECK(ordered[0].get().get<Score>().value == 1);
+    CHECK(ordered[ordered.size() - 1].get().get<Score>().value == kCount);
+    const size_t peak = frame.used();
+    frame.reset();
+    CHECK(frame.used() == 0);
+    auto next_frame = gen_arena(EntityQuery(ec).whereHasComponent<Tag>(), frame);
+    CHECK(next_frame.size() == static_cast<size_t>(kCount));
+    CHECK(frame.used() <= peak);
+  }
+
+  {
+    std::array<std::byte, 64 * 1024> buffer;
+    std::pmr::monotonic_buffer_resource pool(buffer.data(), buffer.size(),
+                                             std::pmr::null_memory_resource());
+    std::pmr::vector<RefEntity> results(&pool);
+    begin_count();
+    EntityQuery(ec).whereHasComponent<Tag>().gen_into(results);
+    end_count();
+    CHECK(count_big_allocs == 0);
+    CHECK(results.size() == static_cast<size_t>(kCount));
+    CHECK(ids_of(fresh).front() == results.front().get().id);
+  }
+
+  {
+    Arena small(4096);
+    auto none = gen_arena(
+        EntityQuery(ec).whereHasComponent<Tag>().add_filter([](const Entity &) {
+          return false;
+        }),
+        small);
+    CHECK(none.empty());
+  }
+
+
+  {
+    Arena frame(64 * 1024);
+    auto top = gen_arena(
+        EntityQuery(ec)
+            .whereHasComponent<Tag>()
+            .orderByLambda([](const Entity &a, const Entity &b) {
+              return a.get<Score>().value < b.get<Score>().value;
+            })
+            .add_filter(
+                [](const Entity &e) { return e.get<Score>().value <= 5; }),
+        frame);
+    CHECK(top.size() == 5);
+    CHECK(top[0].get().get<Score>().value == 1 &&
+          top[4].get().get<Score>().value == 5);
+  }
 
   printf("\n%d/%d checks passed\n", tests_passed, tests_run);
   return tests_passed == tests_run ? 0 : 1;
