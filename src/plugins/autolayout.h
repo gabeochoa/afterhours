@@ -196,7 +196,6 @@ struct AutoLayout {
     child.computed_rel[Axis::X] = place(container_w, ox, extent_x, place_x);
     child.computed_rel[Axis::Y] =
         place(container_h, oy, snapped_extent(child, Axis::Y), place_y);
-    // RTL mirrors only leading anchors; trailing and center stay put.
     if (child.rtl_mirrored && place_x == Place::Start)
       child.computed_rel[Axis::X] =
           container_w - child.computed_rel[Axis::X] - extent_x;
@@ -1923,7 +1922,7 @@ struct AutoLayout {
       if (child.absolute) {
         resolve_absolute_rel(child, container_w, container_h);
         compute_relative_positions(child);
-        // Again: wrapping may have resized it; descendants stay relative.
+        // Again: wrapping may have resized it.
         resolve_absolute_rel(child, container_w, container_h);
         continue;
       }
@@ -2293,7 +2292,7 @@ struct AutoLayout {
     };
     place_self();
     al.compute_relative_positions(widget);
-    // Again, as above; this also restores a rootless zeroed offset.
+    // Again: wrapping may resize it; restores a rootless zeroed offset.
     place_self();
     al.compute_rect_bounds(widget);
   }

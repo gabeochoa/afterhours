@@ -677,7 +677,7 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     auto &uic = entity.get<UIComponent>();
     auto scaling = uic.resolved_scaling_mode;
     float uis = ctx.theme.ui_scale;
-    // Percent absolute offsets are left for the solver, which knows the parent.
+    // Percent offsets stay 0 here; the solver knows the parent.
     const auto resolved = [&](const Size &size, float screen) {
       return uic.absolute && size.dim == Dim::Percent
                  ? 0.f

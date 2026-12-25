@@ -1,5 +1,3 @@
-// Exact rects for center/edge anchors. AH_SHOT_PATH also renders a PNG.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/graphics.h>
@@ -27,7 +25,6 @@ struct PseudoGuard {
   }
 };
 
-// 400x300 with 20px padding: a 360x260 content box at (20, 20).
 Entity &padded_parent(ImmTestHarness &h) {
   auto parent = div(h.context(), mk(h.root(), 0),
                     ComponentConfig{}
@@ -72,7 +69,7 @@ void check_anchors(std::initializer_list<AnchorCase> cases) {
     check_rect(h, c.name, c.x, c.y, 80.f, 40.f);
 }
 
-} // namespace
+}
 
 TEST(center_fixed_panel_in_the_content_box) {
   ImmTestHarness h;
@@ -143,7 +140,6 @@ TEST(center_children_sized_panel) {
   check_rect(h, "panel_title", 140.f, 120.f, 120.f, 30.f);
 }
 
-// Wrapping sets the final height after the first absolute resolve.
 TEST(center_wrapped_children_sized_panel) {
   ImmTestHarness h;
   h.begin_frame();
@@ -418,7 +414,7 @@ void build_shot(ImmTestHarness &h) {
                .with_corner_radius(9.f));
 }
 
-} // namespace
+}
 
 TEST(render_centered_panels_when_a_screenshot_is_requested) {
   if (!shot_path)
@@ -436,7 +432,6 @@ TEST(render_centered_panels_when_a_screenshot_is_requested) {
   build_shot(h);
   h.layout_only(false, {1280, 720});
 
-  // Assert equal space on both sides before capturing.
   for (const auto &[box_name, panel_name] :
        {std::pair{"shot_left", "shot_fixed"},
         std::pair{"shot_right", "shot_children"}}) {

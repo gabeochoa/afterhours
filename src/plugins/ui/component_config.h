@@ -162,7 +162,6 @@ struct ComponentConfig {
   float rotation = 0.0f;
   Size translate_x = pixels(0.0f);
   Size translate_y = pixels(0.0f);
-  // Which point of the parent's content box (x,y) measures from.
   AbsoluteAnchor absolute_anchor = AbsoluteAnchor::LeadingTop;
 
   AccessibleConfig accessible;
@@ -1180,7 +1179,6 @@ struct ComponentConfig {
                                           float y) {
     return with_absolute_position(anchor, pixels(x), pixels(y));
   }
-  // Centered in the parent's content box once this size is final.
   ComponentConfig &with_absolute_center(Size x, Size y) {
     return with_absolute_position(AbsoluteAnchor::Center, x, y);
   }
