@@ -201,7 +201,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
         fn();
   }
 
-  // was_rendered_to_screen is last frame's. Chained next frame; discard queued only.
+  // Render flag lags a frame; discard hits queued chains only.
   using PostBuildOwner = std::uint64_t;
   static constexpr PostBuildOwner no_post_build_owner = 0;
   struct PostBuildAction {
