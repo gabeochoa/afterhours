@@ -151,7 +151,6 @@ template <typename T> struct Library {
   virtual T convert_filename_to_object(const char *name,
                                        const char *filename) = 0;
 
-  // Frees one entry and forgets its handle.
   bool erase(const std::string &name) {
     auto it = storage.find(name);
     if (it == storage.end()) return false;

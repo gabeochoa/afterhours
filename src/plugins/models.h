@@ -1029,8 +1029,7 @@ struct ModelLibrary {
 
   [[nodiscard]] size_t size() const { return impl.size(); }
 
-  // Deferred loads run on the calling (render) thread: raylib LoadModel
-  // decodes and uploads in one call, so pump() budgets which files start.
+  // Render thread only: LoadModel decodes and uploads in one call.
 
   enum struct ModelState { UNKNOWN, PENDING, RESIDENT, FAILED, EVICTED };
 
