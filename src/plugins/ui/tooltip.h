@@ -215,7 +215,6 @@ struct RenderTooltip : System<UIContext<InputAction>> {
   }
 };
 
-// Drawing with render registration; updating with systems.
 #ifdef AH_COMPILED
 extern template struct UpdateTooltips<DefaultAction>;
 extern template struct RenderTooltip<DefaultAction>;

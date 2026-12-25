@@ -1,4 +1,4 @@
-// No renderer here; setup/run carry caller's pack.
+// No renderer; pack is caller's.
 
 #include "../plugins/ui/component_init.h"
 #include "../plugins/ui/rendering.h"
@@ -23,5 +23,5 @@ template void register_layout_systems<DefaultAction>(SystemManager &);
 template void register_post_layout_systems<DefaultAction>(SystemManager &);
 template void register_after_ui_updates<DefaultAction>(SystemManager &);
 
-} // namespace ui
-} // namespace afterhours
+}
+}

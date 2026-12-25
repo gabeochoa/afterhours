@@ -1,4 +1,4 @@
-// Bridge alone: runtime bool references both renderers.
+// Runtime bool references both.
 
 #include "../plugins/ui/component_init.h"
 #include "../plugins/ui/rendering.h"
@@ -14,5 +14,5 @@ template void register_render_systems<DefaultAction>(SystemManager &,
 template void register_batched_render_systems<DefaultAction>(SystemManager &,
                                                               DefaultAction);
 
-} // namespace ui
-} // namespace afterhours
+}
+}

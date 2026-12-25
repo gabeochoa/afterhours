@@ -2598,7 +2598,7 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
   }
 };
 
-// Bridge: delete lines as systems move; check catches omissions.
+// Delete as systems move; check omissions.
 #ifdef AH_COMPILED
 extern template struct BeginUIContextManager<DefaultAction>;
 extern template struct PublishContextTheme<DefaultAction>;
@@ -2624,6 +2624,6 @@ extern template struct HandleScrollbarDrag<DefaultAction>;
 extern template struct HandleScrollInput<DefaultAction>;
 #endif
 
-} // namespace ui
+}
 
 } // namespace afterhours

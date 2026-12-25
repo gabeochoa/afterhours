@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""DefaultAction bridge: drift, answers, suppression, granularity."""
 
 import argparse
 import os
@@ -11,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 from compiled_library_check import check, failures, run
 
-# Optional headers excluded: library mustn't force them on games.
+# Optional headers excluded.
 HEADERS = ["systems", "rendering", "tooltip", "utilities"]
 UNITS = ["ui_default_systems", "ui_default_setup", "ui_default_keymap",
          "ui_default_render",
@@ -20,12 +19,7 @@ UNITS = ["ui_default_systems", "ui_default_setup", "ui_default_keymap",
 DEFAULT = "afterhours::ui::DefaultAction"
 
 DEFAULT_SOURCE = r'''
-// One DefaultAction app on the none backend, which records draws. The
-// modes are the registrations an app can choose between, in separate
-// processes because setup creates permanent singletons: immediate,
-// batched, the split layout/post-layout loop, and the system lists on
-// their own. Every number printed has to be the same compiled and
-// header-only, and the program refuses a frame that drew nothing.
+// Separate processes: permanent singletons.
 
 #include <cstdio>
 #include <cstring>
@@ -176,9 +170,6 @@ int main(int argc, char **argv) {
 }'''
 
 CUSTOM_SOURCE = r'''
-// The same app with a game's own action enum. Nothing about it is in
-// the library: the systems, the bridge and the renderer instantiate
-// from the headers, in compiled mode exactly as header-only.
 
 #include <cstdio>
 #include <string>
@@ -191,9 +182,7 @@ using namespace afterhours;
 using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
 
-// The UI vocabulary fused with a game's own actions, in a different order
-// from DefaultAction, so nothing can pass by being the same enum under
-// another name.
+// Different order: not same enum renamed.
 enum struct GameAction {
   None,
   Jump,
@@ -280,7 +269,6 @@ int main() {
              : 1;
 }'''
 
-# Other renderer has no business in executable.
 RENDERER_SOURCE = r'''
 #include <cstdio>
 #include <afterhours/ah.h>
@@ -320,7 +308,7 @@ SOURCES = {
     "setup_only": SETUP_SOURCE,
 }
 
-# Backend only in config; non-default limit pins Entity size.
+# Non-default limit pins Entity.
 CONFIG = """
 #define AFTER_HOURS_USE_NONE 1
 #define AFTER_HOURS_MAX_COMPONENTS 192
@@ -347,7 +335,6 @@ $(PROGRAMS): %: %.o $(AH_CONFIG_CHECK_OBJ) $(AH_LIB)
 
 
 def lists():
-    """The closed set as the headers and the units each state it."""
     headers = "\n".join((ROOT / f"src/plugins/ui/{name}.h").read_text()
                         for name in HEADERS)
     units = "\n".join((ROOT / f"src/lib/{name}.cpp").read_text()
@@ -385,7 +372,7 @@ def check_lists():
     check(len(functions) >= 11 and functions == built,
           f"every setup function is instantiated ({len(functions)})",
           f"declared {sorted(functions)}, built {sorted(built)}")
-    # Pack is part of type: no closed set.
+    # Pack in type: no closed set.
     check(not functions & {"setup", "setup_with_resolution", "run",
                            "register_render_systems_after_ui",
                            "register_batched_render_systems_after_ui"},
@@ -397,7 +384,7 @@ def check_lists():
 
 
 def symbols(path):
-    """(type, demangled name) from nm, on either nm spelling."""
+    """Either nm spelling."""
     rows = []
     for line in run(["nm", "-C", str(path)]).stdout.splitlines():
         match = re.match(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+(.+)$",
@@ -408,7 +395,7 @@ def symbols(path):
 
 
 def bodies(rows, name, action=DEFAULT):
-    """Defined members minus implicit ctor/dtor; vtable separate."""
+    """Minus implicit ctor/dtor."""
     member = re.compile(
         rf"afterhours::ui::{name}<{re.escape(action)}[^>]*>::")
     return [symbol for kind, symbol in rows
@@ -451,7 +438,6 @@ def build(work, args):
 
 
 def header_only(work, args, name):
-    """The same source, same config, no AH_COMPILED and nothing to link."""
     flags = [args.cxx, "-std=c++20", "-O0", "-g",
              "-isystem", str(work / "include"),
              "-isystem", str(ROOT / "vendor")]
@@ -508,7 +494,7 @@ def check_symbols(work, systems, functions):
     called = [name for name in sorted(functions)
               if any(kind == "U" and f"::{name}<{DEFAULT}>(" in symbol
                      for kind, symbol in unit)]
-    # All functions called, or check describes empty app.
+    # All called, or empty app.
     check(called == sorted(functions),
           "and calls every one of them in the archive",
           f"called {called}")
@@ -536,7 +522,7 @@ def check_symbols(work, systems, functions):
         check(bodies(found, wanted) and not bodies(found, unwanted) and
               not bodies(found, "UIPluginRenderBridge"),
               f"constructing the {label} renderer links only that one")
-    # Keymap unit must not reach a system.
+    # Keymap must not reach system.
     keymap = symbols(work / "build/afterhours/obj/src/lib/"
                      "ui_default_keymap.cpp.o")
     check(any(kind != "U" and f"::default_keymap<{DEFAULT}>(" in symbol

@@ -663,7 +663,7 @@ static int run(const graphics::Config &cfg, UserSystems &&...user_systems) {
 }
 #endif
 
-// Not static (cross-unit); pack-typed setup/run deliberately absent.
+// Not static; pack setup absent.
 #ifdef AH_COMPILED
 extern template Entity &init_ui_plugin<DefaultAction>();
 extern template std::vector<std::unique_ptr<SystemBase>>

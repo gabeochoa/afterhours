@@ -1,4 +1,4 @@
-// Explicit instantiation: every member compiles every backend.
+// Every member, every backend.
 
 #include "../plugins/ui/component_init.h"
 #include "../plugins/ui/rendering.h"
@@ -31,5 +31,5 @@ template struct HandleScrollbarDrag<DefaultAction>;
 template struct HandleScrollInput<DefaultAction>;
 template struct UpdateTooltips<DefaultAction>;
 
-} // namespace ui
-} // namespace afterhours
+}
+}

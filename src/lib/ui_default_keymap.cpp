@@ -1,4 +1,4 @@
-// Alone: custom-enum games call keymap, mustn't link bridges.
+// Alone: custom games mustn't link bridges.
 
 #include "../plugins/ui/component_init.h"
 #include "../plugins/ui/rendering.h"
@@ -11,5 +11,5 @@ namespace ui {
 template input::ProvidesInputMapping::GameMapping
 default_keymap<DefaultAction>();
 
-} // namespace ui
-} // namespace afterhours
+}
+}

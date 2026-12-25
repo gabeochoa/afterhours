@@ -123,7 +123,7 @@ MAKEFILE = """
 AH_ROOT := {root}
 AH_CONFIG := afterhours_config.h
 AH_BUILD_DIR := build/afterhours
-# Core only, or no-groups builds every group.
+# Core only, or every group.
 AH_LIB_GROUPS := core
 AH_COMMON_FLAGS := -I$(AH_ROOT) -isystem $(AH_ROOT)/vendor
 CXX := {cxx}

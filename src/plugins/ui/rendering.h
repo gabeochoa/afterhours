@@ -3544,7 +3544,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
   }
 };
 
-// Separate units; callback helpers aren't closed, stay header.
+// Callback helpers aren't closed.
 #ifdef AH_COMPILED
 extern template struct RenderDebugAutoLayoutRoots<DefaultAction>;
 extern template struct RenderImm<DefaultAction>;
