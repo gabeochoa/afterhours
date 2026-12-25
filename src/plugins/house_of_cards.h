@@ -271,6 +271,7 @@ uniform float radius;
 uniform int grid;
 uniform int tile;
 uniform int steps;
+uniform float lodAlpha; // swap alpha, or its t when dithering
 out vec4 finalColor;
 )";
 
@@ -357,6 +358,8 @@ void main() {
   vec4 c2 = sample_view(k2, O, D, h2, n2);
   vec4 c = w.x * c0 + w.y * c1 + w.z * c2;
   if (c.a < 0.5) discard;
+  lod_discard_dithered(lodAlpha);
+  float out_alpha = lodDither == 0 ? lodAlpha : 1.0;
   vec3 albedo = (c.rgb / c.a) * colDiffuse.rgb;
 #ifdef LIT
   // Blend hit points and normals the way the colours were, then light.
@@ -364,9 +367,9 @@ void main() {
   vec3 n = w.x * c0.a * n0 + w.y * c1.a * n1 + w.z * c2.a * n2;
   vec3 world_pos = (fragModel * vec4(hit, 1.0)).xyz;
   vec3 world_normal = normalize(fragNormalMat * n);
-  finalColor = vec4(lighting(albedo, world_pos, world_normal), 1.0);
+  finalColor = vec4(lighting(albedo, world_pos, world_normal), out_alpha);
 #else
-  finalColor = vec4(albedo, 1.0);
+  finalColor = vec4(albedo, out_alpha);
 #endif
 })";
 } // namespace detail
@@ -564,6 +567,7 @@ inline void unload(Cards &cards) {
 inline ShaderType load_shader(const char *lighting = nullptr) {
   std::string fs = std::string("#version 330\n") +
                    (lighting ? "#define LIT\n" : "") + detail::CARD_FS_HEAD +
+                   detail_models::LOD_DITHER_GLSL +
                    (lighting ? lighting : "") + detail::CARD_FS_BODY;
   ShaderType shader = graphics::load_shader_from_memory_named(
       "afterhours.house_of_cards", detail::CARD_VS, fs.c_str());
@@ -586,13 +590,17 @@ inline ShaderType load_shader(const char *lighting = nullptr) {
   return shader;
 }
 
+struct DrawOptions {
+  int parallax_steps = 2; // 0 is flat
+  float alpha = 1.f;
+  LodDither dither = LodDither::Off;
+};
+
 // One instanced draw for every copy. `transforms` place the model as they
-// would for draw_model_instanced. parallax_steps is how many times each view
-// refines the hit with its depth; 0 treats the views as flat cards.
 inline void draw_instanced(Cards &cards, ShaderType shader,
                            const MatrixType *transforms, int count,
                            const Camera3D &camera,
-                           int parallax_steps = 2) {
+                           const DrawOptions &options) {
   if (count <= 0) return;
   const Meta &m = cards.meta;
   auto set = [&](const char *name, const void *value, int type) {
@@ -604,9 +612,19 @@ inline void draw_instanced(Cards &cards, ShaderType shader,
   set("radius", &m.radius, raylib::SHADER_UNIFORM_FLOAT);
   set("grid", &m.grid, raylib::SHADER_UNIFORM_INT);
   set("tile", &m.tile, raylib::SHADER_UNIFORM_INT);
-  set("steps", &parallax_steps, raylib::SHADER_UNIFORM_INT);
+  set("steps", &options.parallax_steps, raylib::SHADER_UNIFORM_INT);
+  set("lodAlpha", &options.alpha, raylib::SHADER_UNIFORM_FLOAT);
+  (void)set_lod_dither(shader, options.dither);
   cards.material.shader = shader;
   raylib::DrawMeshInstanced(cards.quad, cards.material, transforms, count);
+}
+
+inline void draw_instanced(Cards &cards, ShaderType shader,
+                           const MatrixType *transforms, int count,
+                           const Camera3D &camera,
+                           int parallax_steps = 2) {
+  draw_instanced(cards, shader, transforms, count, camera,
+                 DrawOptions{parallax_steps, 1.f, LodDither::Off});
 }
 
 // Eye-position-only form: draw_instanced reads nothing else from the camera,
