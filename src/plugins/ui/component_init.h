@@ -344,6 +344,7 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
     tip->font_size = config.tooltip_font_size;
     tip->padding = config.tooltip_padding;
     tip->gap = config.tooltip_gap;
+    tip->direction = config.text_direction;
   }
 
   if (config.label.empty() && !entity.has<ui::HasLabel>())
@@ -354,6 +355,7 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
       .set_disabled(config.disabled)
       .set_alignment(config.label_alignment)
       .set_text_overflow(config.text_overflow)
+      .set_text_direction(config.text_direction)
       .set_letter_spacing(config.letter_spacing.value_or(0.f))
       .set_text_inset(config.text_inset)
       .set_line_height(config.text_area_line_height)
@@ -375,26 +377,14 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
   // Tokens become runs here, where the colour is resolved and the
   // pseudo-locale has already had its say, so a doubled or mirrored
   // sentence carries its watermelons with it.
+  // HasLabel stays logical; layout orders each row.
   if (config.rich_label) {
     auto spans = parse_inline_text(
         lbl.label, lbl.explicit_text_color.value_or(ctx.theme.font));
     std::string joined;
     for (const auto &span : spans) joined += span.text;
-    spans = shape_spans(spans);
-    joined.clear();
-    for (const auto &span : spans) joined += span.text;
     lbl.set_label(joined);
     lbl.set_spans(std::move(spans));
-  } else if (contains_arabic(lbl.label)) {
-    if (lbl.spans.empty())
-      lbl.set_label(shape_arabic(lbl.label));
-    else {
-      auto spans = shape_spans(lbl.spans);
-      std::string joined;
-      for (const auto &span : spans) joined += span.text;
-      lbl.set_label(joined);
-      lbl.set_spans(std::move(spans));
-    }
   }
 
   // Set background_hint for auto-contrast text color (Garnish integration)

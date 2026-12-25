@@ -44,7 +44,8 @@ inline ElementResult line_chart(HasUIContext auto &ctx, EntityParent parent,
                            mouse, font, text_color, grid_color](RectangleType rect) {
         if (rect.width < 120 || rect.height < 90) return;
         auto draw_text = [font](const char *text, float x, float y, float size, Color color) {
-            draw_text_ex(font, text, {x, y}, size, 1, color);
+            const std::string visual = bidi::visual_text(text ? text : "");
+            draw_text_ex(font, visual.c_str(), {x, y}, size, 1, color);
         };
         const float label_size = std::max(1.f, options.label_font_size);
         const RectangleType plot = chart_plot_bounds(rect, label_size);

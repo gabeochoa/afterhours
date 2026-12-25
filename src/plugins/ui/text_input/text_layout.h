@@ -38,6 +38,7 @@ struct TextLayoutCache {
   float cached_wrap_width_ = 0.f;
   float cached_line_height_ = 0.f;
   uint64_t cached_measure_key_ = 0;
+  ui::TextDirection direction_ = ui::TextDirection::Auto;
   bool has_cache_ = false;
 
   /// Rebuild layout from text.
@@ -47,11 +48,14 @@ struct TextLayoutCache {
   /// @param measure_fn Function to measure text width: (string_view) -> float
   template <typename MeasureFn>
   void rebuild(std::string_view text, float wrap_width, float line_height,
-               MeasureFn measure_fn, uint64_t measure_key = 0) {
+               MeasureFn measure_fn, uint64_t measure_key = 0,
+               ui::TextDirection direction = ui::TextDirection::Auto) {
     if (has_cache_ && cached_measure_key_ == measure_key &&
         cached_wrap_width_ == wrap_width &&
-        cached_line_height_ == line_height && cached_text_ == text)
+        cached_line_height_ == line_height && cached_text_ == text &&
+        direction_ == direction)
       return;
+    direction_ = direction;
     lines_.clear();
     total_height_ = 0.f;
     max_width_ = 0.f;
@@ -62,9 +66,11 @@ struct TextLayoutCache {
     const float width = wrap_width > 0.f ? wrap_width : 1e9f;
     float y = 0.f;
     for (const ui::detail::WrappedLine &line : ui::detail::wrap_lines(
-             source, width, [&](const std::string &s) {
+             source, width,
+             [&](const std::string &s) {
                return measure_fn(std::string_view(s));
-             })) {
+             },
+             direction)) {
       lines_.push_back({line.begin, line.end - line.begin, y, line.width});
       max_width_ = std::max(max_width_, line.width);
       y += line_height;
@@ -85,6 +91,15 @@ struct TextLayoutCache {
   }
 
   [[nodiscard]] const std::vector<VisualLine> &lines() const { return lines_; }
+
+  [[nodiscard]] ui::bidi::Line bidi_line(std::string_view source,
+                                         size_t index) const {
+    const VisualLine &l = line(index);
+    const std::string row = line_text(source, index);
+    return ui::bidi::order_line(
+        row, l.source_offset,
+        ui::bidi::direction_at(source, l.source_offset, direction_));
+  }
   [[nodiscard]] float total_height() const { return total_height_; }
   [[nodiscard]] float max_width() const { return max_width_; }
   [[nodiscard]] size_t line_count() const { return lines_.size(); }
@@ -158,15 +173,10 @@ inline size_t offset_at_point(const TextLayoutCache &cache,
   if (cache.line_count() == 0)
     return 0;
   const size_t row = cache.line_at_y(local.y, line_height);
-  const std::string text = cache.line_text(source, row);
-  // Walks UTF-8 characters, so a multi-byte glyph is never split.
-  const size_t within = ui::text_selection::detail_sel::offset_nearest_x(
-      text, local.x, std::forward<MeasureFn>(measure));
-  return cache.line(row).source_offset + within;
+  return ui::bidi::offset_at_x(cache.bidi_line(source, row), local.x,
+                               std::forward<MeasureFn>(measure));
 }
 
-/// One rect per visual row the range covers: a range inside one row yields one
-/// rect, a range spanning three yields three with the first and last partial.
 /// `origin` is the block's top left.
 template <typename MeasureFn>
 inline std::vector<RectangleType>
@@ -183,20 +193,12 @@ selection_rects(const TextLayoutCache &cache, std::string_view source,
     // contributes nothing on its own.
     if (l.end_offset() <= start || l.source_offset >= end)
       continue;
-
-    const std::string text = cache.line_text(source, row);
-    const size_t from = start > l.source_offset ? start - l.source_offset : 0;
-    const size_t to =
-        end < l.end_offset() ? end - l.source_offset : text.size();
-    if (to <= from || from > text.size())
-      continue;
-
-    const float x0 = measure(std::string_view(text).substr(0, from));
-    const float x1 = measure(std::string_view(text).substr(0, to));
-    rects.push_back(RectangleType{origin.x + x0,
-                                  origin.y + line_height *
-                                                 static_cast<float>(row),
-                                  x1 - x0, line_height});
+    auto bands = ui::bidi::selection_rects(
+        cache.bidi_line(source, row), start, end,
+        Vector2Type{origin.x,
+                    origin.y + line_height * static_cast<float>(row)},
+        line_height, measure);
+    rects.insert(rects.end(), bands.begin(), bands.end());
   }
   return rects;
 }

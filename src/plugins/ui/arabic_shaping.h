@@ -1,15 +1,8 @@
 #pragma once
 
-// Arabic letters join, and a font atlas only knows how to draw codepoints in
-// a row. This turns logical text into presentation forms in visual order:
-// the form each letter takes depends on its neighbours, then each Arabic
-// word reverses, then the words of an RTL paragraph reverse too.
-//
-// It isn't the Unicode bidi algorithm. Numbers and Latin words inside an
-// Arabic sentence keep their own order and move as words, which covers game
-// copy; nested embeddings and explicit controls don't get interpreted.
-// Diacritics ride with the letter before them.
+// Logical Arabic shaping only; bidi.h below owns order.
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -22,20 +15,40 @@ namespace ui {
 
 namespace arabic_detail {
 
+struct Decoded {
+  uint32_t cp = 0;
+  size_t begin = 0;
+  size_t end = 0;
+};
+
+// Forgiving UTF-8: malformed input yields bytes, never an error.
+inline Decoded decode_one(std::string_view s, size_t &i, size_t base = 0) {
+  const unsigned char c = static_cast<unsigned char>(s[i]);
+  uint32_t cp = c;
+  size_t len = 1;
+  if (c >= 0xF0) { cp = c & 7; len = 4; }
+  else if (c >= 0xE0) { cp = c & 15; len = 3; }
+  else if (c >= 0xC0) { cp = c & 31; len = 2; }
+  len = std::min(len, s.size() - i);
+  for (size_t k = 1; k < len; ++k)
+    cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
+  Decoded out{cp, base + i, base + i + len};
+  i += len;
+  return out;
+}
+
 inline std::vector<uint32_t> decode(std::string_view s) {
   std::vector<uint32_t> out;
-  for (size_t i = 0; i < s.size();) {
-    const unsigned char c = static_cast<unsigned char>(s[i]);
-    uint32_t cp = c;
-    size_t len = 1;
-    if (c >= 0xF0) { cp = c & 7; len = 4; }
-    else if (c >= 0xE0) { cp = c & 15; len = 3; }
-    else if (c >= 0xC0) { cp = c & 31; len = 2; }
-    for (size_t k = 1; k < len && i + k < s.size(); ++k)
-      cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
-    out.push_back(cp);
-    i += len;
-  }
+  for (size_t i = 0; i < s.size();)
+    out.push_back(decode_one(s, i).cp);
+  return out;
+}
+
+inline std::vector<Decoded> decode_with_offsets(std::string_view s,
+                                                size_t base = 0) {
+  std::vector<Decoded> out;
+  for (size_t i = 0; i < s.size();)
+    out.push_back(decode_one(s, i, base));
   return out;
 }
 
@@ -119,120 +132,99 @@ inline Forms forms(uint32_t cp) {
   }
 }
 
-// One word, logical order in, visual order out.
-inline std::vector<uint32_t> shape_word(const std::vector<uint32_t> &in) {
-  // Letters with their marks attached.
-  std::vector<std::vector<uint32_t>> letters;
-  for (uint32_t cp : in)
-    if (is_mark(cp) && !letters.empty()) letters.back().push_back(cp);
-    else letters.push_back({cp});
-  const auto joins_forward = [&](size_t i) { // to the next letter
-    return i < letters.size() && forms(letters[i][0]).ini != 0;
+// Consumed counts clusters, so lam-alef still covers both letters.
+struct ShapedBase {
+  size_t index = 0;
+  size_t consumed = 1;
+  uint32_t cp = 0;
+};
+
+inline std::vector<ShapedBase> shape_bases(const std::vector<uint32_t> &bases) {
+  const auto joins_forward = [&](size_t i) {
+    return i < bases.size() && forms(bases[i]).ini != 0;
   };
   const auto joins_back = [&](size_t i) {
-    return i < letters.size() && forms(letters[i][0]).fin != 0;
+    return i < bases.size() && forms(bases[i]).fin != 0;
   };
-  std::vector<std::vector<uint32_t>> shaped;
-  for (size_t i = 0; i < letters.size(); ++i) {
-    const Forms f = forms(letters[i][0]);
-    if (!f.iso) { shaped.push_back(letters[i]); continue; }
+  std::vector<ShapedBase> out;
+  out.reserve(bases.size());
+  for (size_t i = 0; i < bases.size(); ++i) {
+    const Forms f = forms(bases[i]);
+    if (!f.iso) {
+      out.push_back({i, 1, bases[i]});
+      continue;
+    }
     // Lam-alef is mandatory, not a nicety: unligatured it reads as a typo.
-    if (letters[i][0] == 0x0644 && i + 1 < letters.size() &&
-        (letters[i + 1][0] >= 0x0622 && letters[i + 1][0] <= 0x0627)) {
+    if (bases[i] == 0x0644 && i + 1 < bases.size() &&
+        (bases[i + 1] >= 0x0622 && bases[i + 1] <= 0x0627)) {
       const bool back = i > 0 && joins_forward(i - 1);
       uint32_t lig = 0xFEFB;
-      switch (letters[i + 1][0]) {
+      switch (bases[i + 1]) {
       case 0x0622: lig = 0xFEF5; break;
       case 0x0623: lig = 0xFEF7; break;
       case 0x0625: lig = 0xFEF9; break;
       default: break;
       }
-      shaped.push_back({lig + (back ? 1 : 0)});
+      out.push_back({i, 2, lig + (back ? 1 : 0)});
       i++;
       continue;
     }
     const bool back = i > 0 && joins_forward(i - 1) && joins_back(i);
-    const bool fwd = joins_forward(i) && i + 1 < letters.size() && joins_back(i + 1);
+    const bool fwd = joins_forward(i) && i + 1 < bases.size() && joins_back(i + 1);
     uint32_t cp = f.iso;
     if (back && fwd && f.med) cp = f.med;
     else if (back && f.fin) cp = f.fin;
     else if (fwd && f.ini) cp = f.ini;
-    auto letter = letters[i];
-    letter[0] = cp;
-    shaped.push_back(std::move(letter));
+    out.push_back({i, 1, cp});
   }
-  std::vector<uint32_t> out;
-  for (auto it = shaped.rbegin(); it != shaped.rend(); ++it)
-    out.insert(out.end(), it->begin(), it->end());
+  return out;
+}
+
+inline bool has_arabic(std::string_view text) {
+  bool any_high = false;
+  for (unsigned char c : text)
+    any_high |= c >= 0x80;
+  if (!any_high)
+    return false;
+  for (size_t i = 0; i < text.size();)
+    if (is_arabic(decode_one(text, i).cp))
+      return true;
+  return false;
+}
+
+// Idempotent, which lets measurement shape logical or visual text.
+inline std::string shaped_logical(std::string_view text) {
+  if (!has_arabic(text))
+    return std::string(text);
+  std::vector<std::vector<uint32_t>> clusters;
+  for (uint32_t cp : decode(text))
+    if (is_mark(cp) && !clusters.empty()) clusters.back().push_back(cp);
+    else clusters.push_back({cp});
+  std::vector<uint32_t> bases;
+  bases.reserve(clusters.size());
+  for (const auto &c : clusters)
+    bases.push_back(c[0]);
+  std::string out;
+  for (const ShapedBase &shaped : shape_bases(bases)) {
+    encode(out, shaped.cp);
+    for (size_t k = 0; k < shaped.consumed; ++k)
+      for (size_t m = 1; m < clusters[shaped.index + k].size(); ++m)
+        encode(out, clusters[shaped.index + k][m]);
+  }
   return out;
 }
 
 } // namespace arabic_detail
 
 inline bool contains_arabic(std::string_view text) {
-  for (uint32_t cp : arabic_detail::decode(text))
-    if (arabic_detail::is_arabic(cp))
-      return true;
-  return false;
+  return arabic_detail::has_arabic(text);
 }
 
-// Visual order for one paragraph of plain text.
-inline std::string shape_arabic(std::string_view text) {
-  if (!contains_arabic(text))
-    return std::string(text);
-  const auto cps = arabic_detail::decode(text);
-  std::vector<std::vector<uint32_t>> words;
-  std::vector<uint32_t> word;
-  const auto flush = [&] {
-    if (!word.empty()) { words.push_back(word); word.clear(); }
-  };
-  for (uint32_t cp : cps)
-    if (cp == ' ' || cp == '\n') { flush(); words.push_back({cp}); }
-    else word.push_back(cp);
-  flush();
-  std::string out;
-  for (auto it = words.rbegin(); it != words.rend(); ++it) {
-    bool arabic = false;
-    for (uint32_t cp : *it) arabic |= arabic_detail::is_arabic(cp);
-    const auto visual = arabic ? arabic_detail::shape_word(*it) : *it;
-    for (uint32_t cp : visual) arabic_detail::encode(out, cp);
-  }
-  return out;
-}
-
-// The same for runs, where an inline object is a word of its own. That's
-// what puts the watermelon on the correct side of an Arabic sentence
-// without the translator doing anything special.
-inline std::vector<TextSpan> shape_spans(const std::vector<TextSpan> &spans) {
-  bool any = false;
-  for (const auto &s : spans) any |= !s.object && contains_arabic(s.text);
-  if (!any)
-    return spans;
-  std::vector<TextSpan> words;
-  for (const auto &span : spans) {
-    if (span.object) { words.push_back(span); continue; }
-    std::string word;
-    const auto flush = [&] {
-      if (!word.empty()) {
-        auto w = span; w.text = word; words.push_back(w); word.clear();
-      }
-    };
-    for (char c : span.text)
-      if (c == ' ' || c == '\n') {
-        flush();
-        auto w = span; w.text = std::string(1, c); words.push_back(w);
-      } else word += c;
-    flush();
-  }
-  std::vector<TextSpan> out;
-  for (auto it = words.rbegin(); it != words.rend(); ++it) {
-    auto w = *it;
-    if (!w.object)
-      w.text = contains_arabic(w.text) ? shape_arabic(w.text) : w.text;
-    out.push_back(std::move(w));
-  }
-  return out;
+inline std::string shape_arabic_logical(std::string_view text) {
+  return arabic_detail::shaped_logical(text);
 }
 
 } // namespace ui
 } // namespace afterhours
+
+#include "bidi.h"

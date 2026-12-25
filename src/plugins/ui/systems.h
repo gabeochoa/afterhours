@@ -1447,7 +1447,8 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
                                  : 1e9f;
     selectable_text::refresh_layout(selectable, label.label, wrap_width,
                                     font_size, line_height,
-                                    label.text_effects.scale_x(), measure);
+                                    label.text_effects.scale_x(), measure,
+                                    label.text_direction);
 
     const Vector2Type origin{
         shifted.x + inset.x,

@@ -585,6 +585,13 @@ enum struct TextOverflow {
   Wrap,     // Text wraps to multiple lines to fit the container width
 };
 
+// Auto is UAX #9 P2/P3. Direction is not alignment.
+enum struct TextDirection {
+  Auto,
+  LeftToRight,
+  RightToLeft,
+};
+
 // One styled run of text within a styled label.
 //
 // `weight` resolves against the FontManager as base + "@bold" etc., falling
@@ -613,6 +620,17 @@ struct TextSpan {
   Color color;
   colors::FontWeight weight = colors::FontWeight::Regular;
   std::optional<InlineObject> object;
+
+  // Layout output; logical_text is set only when it differs from text.
+  size_t logical_begin = std::string::npos;
+  size_t logical_end = std::string::npos;
+  std::string logical_text;
+  int bidi_level = 0;
+  TextDirection paragraph_direction = TextDirection::Auto;
+
+  [[nodiscard]] const std::string &logical() const {
+    return logical_text.empty() ? text : logical_text;
+  }
 };
 
 inline bool operator==(const TextSpan &a, const TextSpan &b) {
@@ -631,6 +649,7 @@ struct HasCheckboxMark : BaseComponent {};
 struct HasLabel : BaseComponent {
   TextAlignment alignment = TextAlignment::None;
   TextOverflow text_overflow = TextOverflow::Clip;
+  TextDirection text_direction = TextDirection::Auto;
   bool truncated = false;
   float letter_spacing = 0.f; // Additional spacing between characters (pixels)
   // Per-side space between this label and its box; unset means Theme's value.
@@ -689,6 +708,11 @@ struct HasLabel : BaseComponent {
 
   auto &set_text_overflow(TextOverflow overflow) {
     text_overflow = overflow;
+    return *this;
+  }
+
+  auto &set_text_direction(TextDirection direction) {
+    text_direction = direction;
     return *this;
   }
 

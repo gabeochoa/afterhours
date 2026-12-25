@@ -287,7 +287,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                                ? viewport_width
                                : 0.f;
   state.layout_cache.rebuild(display_text, wrap_width, line_height,
-                             line_width, measure_key);
+                             line_width, measure_key, config.text_direction);
   const auto &vlines = state.layout_cache.lines();
 
   // Rows are VISUAL from here down: with wrapping on, one source line can
@@ -295,8 +295,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   // further off with every wrap above it.
   const size_t cursor_row =
       state.layout_cache.line_at_offset(state.cursor_position);
-  const size_t cursor_col =
-      state.layout_cache.column_at_offset(state.cursor_position);
 
   // Update focus state
   if (!state.disabled) {
@@ -370,6 +368,11 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         placeholder_row ? config.placeholder
                         : (row.empty() ? " " : row); // Space prevents zero-height
 
+    const TextDirection row_direction =
+        placeholder_row
+            ? config.text_direction
+            : bidi::direction_at(display_text, vlines[i].source_offset,
+                                 config.text_direction);
     const float row_scale =
         field_cmp.resolved_scaling_mode == ScalingMode::Adaptive
             ? ctx.theme.ui_scale
@@ -390,6 +393,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                                         : config.custom_text_color.value_or(
                                               ctx.theme.font))
             .with_alignment(TextAlignment::Left)
+            .with_text_direction(row_direction)
             .with_translate(0.f, -std::fmod(state.scroll_offset_y, line_height))
             .with_skip_tabbing(true)
             .with_render_layer(config.render_layer + 2)
@@ -442,14 +446,10 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
     float cursor_x = pad_left;
     float cursor_height = std::max(line_height * 0.8f, 12.f);
 
-    // Measured through the same line_width the wrap used, so the caret lands
-    // on the break the text actually took.
-    if (cursor_row >= first_visible_line) {
-      const std::string row_text =
-          state.layout_cache.line_text(display_text, cursor_row);
-      cursor_x += line_width(std::string_view(row_text).substr(
-          0, std::min(cursor_col, row_text.size())));
-    }
+    if (cursor_row >= first_visible_line)
+      cursor_x += bidi::caret_x(state.layout_cache.bidi_line(display_text,
+                                                              cursor_row),
+                                state.cursor_position, line_width);
 
     // Calculate cursor Y position based on row
     float cursor_y =
@@ -769,7 +769,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
     // Ensure cursor stays visible after any input
     if (text_changed) {
       state.layout_cache.rebuild(state.text(), wrap_width, line_height,
-                                 line_width, measure_key);
+                                 line_width, measure_key,
+                                 config.text_direction);
       state.ensure_cursor_visible_at_row(
           state.layout_cache.line_at_offset(state.cursor_position),
           viewport_height, state.layout_cache.line_count());

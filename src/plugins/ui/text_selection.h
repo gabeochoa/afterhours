@@ -3,7 +3,7 @@
 #include <list>
 #include <unordered_map>
 
-#include "text_units.h"
+#include "bidi.h"
 
 // Text selection geometry, with no graphics backend.
 //
@@ -107,7 +107,8 @@ inline std::uint64_t &misses() {
 inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
                              float max_width, float font_size, float spacing,
                              const std::string &font_name,
-                             float horizontal_scale = 1.f) {
+                             float horizontal_scale = 1.f,
+                             TextDirection direction = TextDirection::Auto) {
   std::uint64_t h = 1469598103934665603ull;
   const auto mix = [&h](std::uint64_t v) {
     h ^= v;
@@ -130,6 +131,7 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
   mix(static_cast<std::uint64_t>(font_size * 64.f));
   mix(static_cast<std::uint64_t>(spacing * 64.f));
   mix(static_cast<std::uint64_t>(horizontal_scale * 4096.f));
+  mix(static_cast<std::uint64_t>(direction));
   return h;
 }
 
@@ -292,7 +294,9 @@ struct JoinedRuns {
       if (stop > seg &&
           (stop == end || runs[run_at(stop)].object ||
            runs[run_at(stop)].weight != weight)) {
-        total += measure(text.substr(seg, stop - seg), weight);
+        total += measure(shape_arabic_logical(
+                             std::string_view(text).substr(seg, stop - seg)),
+                         weight);
         seg = stop;
       }
     }
@@ -313,11 +317,28 @@ struct JoinedRuns {
         continue;
       TextSpan part{text.substr(pos, stop - pos), runs[r].color,
                     runs[r].weight, runs[r].object};
+      part.logical_begin = pos;
+      part.logical_end = stop;
       if (merge_same_style && !part.object && !out.empty() &&
-          !out.back().object && same_style(out.back(), part))
+          !out.back().object && same_style(out.back(), part)) {
         out.back().text += part.text;
-      else
+        out.back().logical_end = part.logical_end;
+      } else
         out.push_back(std::move(part));
+      pos = stop;
+    }
+    return out;
+  }
+
+  [[nodiscard]] std::vector<bidi::SourceRun> source_runs(size_t begin,
+                                                          size_t end) const {
+    std::vector<bidi::SourceRun> out;
+    for (size_t pos = begin, r = run_at(begin); pos < end && r < runs.size();
+         r++) {
+      const size_t stop = std::min(end, run_ends[r]);
+      if (stop > pos)
+        out.push_back({std::string_view(text).substr(pos, stop - pos), pos, r,
+                       runs[r].object.has_value()});
       pos = stop;
     }
     return out;
@@ -327,7 +348,8 @@ struct JoinedRuns {
 template <typename MeasureFn>
 static inline std::vector<TextRunLine>
 wrap_runs_to_width(const std::vector<TextSpan> &runs, float max_width,
-                   MeasureFn &&measure, float em_px = 0.f) {
+                   MeasureFn &&measure, float em_px = 0.f,
+                   TextDirection direction = TextDirection::Auto) {
   const JoinedRuns joined(runs, em_px);
   const auto measure_range = [&](size_t begin, size_t end) {
     return joined.measure_range(begin, end, measure);
@@ -335,7 +357,22 @@ wrap_runs_to_width(const std::vector<TextSpan> &runs, float max_width,
   std::vector<TextRunLine> lines;
   for (const WrappedLine &range :
        wrap_ranges(joined.text, max_width, measure_range)) {
-    lines.push_back(joined.slice(range.begin, range.end, true));
+    // Wrap logically first, then order this row.
+    const std::string_view row =
+        std::string_view(joined.text).substr(range.begin, range.end - range.begin);
+    const TextDirection paragraph =
+        bidi::direction_at(joined.text, range.begin, direction);
+    if (row.empty() || !bidi::needs_ordering(row, paragraph)) {
+      TextRunLine line = joined.slice(range.begin, range.end, true);
+      for (TextSpan &span : line)
+        span.paragraph_direction = paragraph;
+      lines.push_back(std::move(line));
+      continue;
+    }
+    lines.push_back(bidi::visual_spans(
+        bidi::order_source_runs(joined.source_runs(range.begin, range.end),
+                                paragraph),
+        runs, joined.text));
   }
   return lines;
 }
@@ -361,6 +398,13 @@ ellipsize_runs(const std::vector<TextSpan> &runs, float max_width,
     out.push_back(TextSpan{"...", runs.front().color, runs.front().weight});
   else
     out.back().text += "...";
+  size_t pos = 0;
+  for (TextSpan &span : out) {
+    span.logical_begin = pos;
+    span.logical_end = pos + span.text.size();
+    span.logical_text.clear();
+    pos = span.logical_end;
+  }
   return out;
 }
 
@@ -404,33 +448,51 @@ text_run_offsets(const TextRunLine &line, MeasureFn &&measure,
   return offsets;
 }
 
+inline std::string visual_range(std::string_view text, size_t begin, size_t end,
+                                TextDirection direction) {
+  const std::string_view row = text.substr(begin, end - begin);
+  const TextDirection paragraph = bidi::direction_at(text, begin, direction);
+  return bidi::needs_ordering(row, paragraph)
+             ? bidi::order_line(row, begin, paragraph).visual_text()
+             : shape_arabic_logical(row);
+}
+
 template <typename MeasureFn>
 static inline std::vector<std::string>
 wrap_text_to_width(const std::string &text, float max_width,
-                   MeasureFn &&measure) {
-  if (text.empty() || max_width <= 0.f)
+                   MeasureFn &&measure,
+                   TextDirection direction = TextDirection::Auto) {
+  if (text.empty())
     return {text};
+  if (max_width <= 0.f)
+    return {bidi::visual_text(text, direction)};
   std::vector<std::string> lines;
   for (const WrappedLine &line :
        wrap_ranges(text, max_width, [&](size_t begin, size_t end) {
-         return measure(text.substr(begin, end - begin));
+         return measure(shape_arabic_logical(
+             std::string_view(text).substr(begin, end - begin)));
        }))
-    lines.push_back(text.substr(line.begin, line.end - line.begin));
+    lines.push_back(visual_range(text, line.begin, line.end, direction));
   return lines;
 }
 
 template <typename MeasureFn>
 static inline std::vector<WrappedLine>
-wrap_lines(const std::string &text, float max_width, MeasureFn &&measure) {
+wrap_lines(const std::string &text, float max_width, MeasureFn &&measure,
+           TextDirection direction = TextDirection::Auto) {
   std::vector<WrappedLine> lines =
       max_width <= 0.f
           ? std::vector<WrappedLine>{{0, text.size()}}
           : wrap_ranges(text, max_width, [&](size_t begin, size_t end) {
-              return measure(text.substr(begin, end - begin));
+              return measure(shape_arabic_logical(
+                  std::string_view(text).substr(begin, end - begin)));
             });
   for (WrappedLine &line : lines)
     if (line.end > line.begin)
-      line.width = measure(text.substr(line.begin, line.end - line.begin));
+      line.width = max_width <= 0.f
+                       ? measure(bidi::visual_text(text, direction))
+                       : measure(visual_range(text, line.begin, line.end,
+                                              direction));
   return lines;
 }
 
@@ -446,9 +508,11 @@ struct WrappedTextMetrics {
 template <typename Measure2DFn>
 static inline WrappedTextMetrics
 measure_wrapped(const std::string &text, float max_width,
-                Measure2DFn &&measure2d) {
+                Measure2DFn &&measure2d,
+                TextDirection direction = TextDirection::Auto) {
   std::vector<std::string> lines = wrap_text_to_width(
-      text, max_width, [&](const std::string &s) { return measure2d(s).x; });
+      text, max_width, [&](const std::string &s) { return measure2d(s).x; },
+      direction);
   WrappedTextMetrics m;
   m.line_count = static_cast<int>(lines.size());
   // Line height from a representative non-empty line (blank lines still occupy
@@ -471,9 +535,11 @@ measure_wrapped(const std::string &text, float max_width,
 template <typename MeasureFn>
 static inline WrappedTextMetrics
 measure_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
-                     MeasureFn &&measure, float em_px, float line_h) {
+                     MeasureFn &&measure, float em_px, float line_h,
+                     TextDirection direction = TextDirection::Auto) {
   WrappedTextMetrics m;
-  const auto lines = wrap_runs_to_width(runs, max_width, measure, em_px);
+  const auto lines =
+      wrap_runs_to_width(runs, max_width, measure, em_px, direction);
   m.line_count = static_cast<int>(lines.size());
   for (const auto &line : lines) {
     float w = 0.f;
@@ -578,17 +644,57 @@ select_word_at(std::string_view text, size_t pos,
   return {start, end};
 }
 
-// The text of a wrapped line, runs concatenated.
+namespace detail_sel {
+
+// Hand-built lines without ranges count as already logical.
+inline std::vector<const TextSpan *> logical_runs(const detail::TextRunLine &line) {
+  std::vector<const TextSpan *> runs;
+  for (const auto &run : line)
+    runs.push_back(&run);
+  if (std::all_of(runs.begin(), runs.end(), [](const TextSpan *r) {
+        return r->logical_begin != std::string::npos;
+      }))
+    std::sort(runs.begin(), runs.end(), [](const TextSpan *a, const TextSpan *b) {
+      return a->logical_begin < b->logical_begin;
+    });
+  return runs;
+}
+
+inline bidi::Line bidi_line(const detail::TextRunLine &line) {
+  const auto runs = logical_runs(line);
+  if (runs.empty())
+    return bidi::Line{};
+  std::vector<bidi::SourceRun> source;
+  size_t pos = runs.front()->logical_begin == std::string::npos
+                   ? 0
+                   : runs.front()->logical_begin;
+  for (size_t i = 0; i < runs.size(); ++i) {
+    const size_t begin =
+        runs[i]->logical_begin == std::string::npos ? pos : runs[i]->logical_begin;
+    source.push_back({runs[i]->logical(), begin, i, runs[i]->object.has_value()});
+    pos = begin + runs[i]->logical().size();
+  }
+  return bidi::order_source_runs(source, line.front().paragraph_direction);
+}
+
+} // namespace detail_sel
+
+// Logical text: offsets and clipboard, not drawing order.
 inline std::string line_text(const detail::TextRunLine &line) {
+  std::string out;
+  for (const TextSpan *run : detail_sel::logical_runs(line))
+    out += run->logical();
+  return out;
+}
+
+inline std::string visual_line_text(const detail::TextRunLine &line) {
   std::string out;
   for (const auto &run : line)
     out += run.text;
   return out;
 }
 
-// The full text these lines represent, lines joined by '\n'. All offsets in
-// this header index into this string.
-//
+// The full logical text these lines represent, lines joined by '\n'.
 // For hard-broken content this reproduces the source exactly. Soft wrapping
 // does not round-trip: the wrap consumes the space it broke at, so a soft
 // break becomes '\n' here where the source had ' '. A caller that needs the
@@ -639,9 +745,6 @@ inline size_t offset_nearest_x(const std::string &text, float x,
 }
 } // namespace detail_sel
 
-// Which byte a point lands on. `local` is relative to the text block's top
-// left. Above the first line clamps to 0; below the last clamps to the end,
-// which is what a drag that runs off the bottom should do.
 template <typename MeasureFn>
 inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
                              Vector2Type local, float line_height,
@@ -653,15 +756,13 @@ inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
   int row = static_cast<int>(local.y / line_height);
   row = std::clamp(row, 0, static_cast<int>(lines.size()) - 1);
 
-  const std::string text = line_text(lines[static_cast<size_t>(row)]);
-  const size_t within =
-      detail_sel::offset_nearest_x(text, local.x, measure);
-  return starts[static_cast<size_t>(row)] + within;
+  const bidi::Line line = detail_sel::bidi_line(lines[static_cast<size_t>(row)]);
+  if (line.empty())
+    return starts[static_cast<size_t>(row)];
+  const size_t logical = bidi::offset_at_x(line, local.x, measure);
+  return starts[static_cast<size_t>(row)] + (logical - line.logical_begin);
 }
 
-// One rect per line the range covers. A range inside a single line yields one
-// rect; a range spanning three yields three, with the first and last partial.
-// `origin` is the block's top left.
 template <typename MeasureFn>
 inline std::vector<RectangleType>
 selection_rects(const std::vector<detail::TextRunLine> &lines, Range range,
@@ -687,12 +788,13 @@ selection_rects(const std::vector<detail::TextRunLine> &lines, Range range,
     if (to <= from)
       continue;
 
-    const float x0 = measure(text.substr(0, from));
-    const float x1 = measure(text.substr(0, to));
-    rects.push_back(RectangleType{origin.x + x0,
-                                  origin.y + line_height *
-                                                 static_cast<float>(row),
-                                  x1 - x0, line_height});
+    const bidi::Line line = detail_sel::bidi_line(lines[row]);
+    const Vector2Type row_origin{
+        origin.x, origin.y + line_height * static_cast<float>(row)};
+    auto bands = bidi::selection_rects(line, line.logical_begin + from,
+                                       line.logical_begin + to, row_origin,
+                                       line_height, measure);
+    rects.insert(rects.end(), bands.begin(), bands.end());
   }
   return rects;
 }

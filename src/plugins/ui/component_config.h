@@ -128,6 +128,7 @@ struct ComponentConfig {
   // inheritable options
   TextAlignment label_alignment = TextAlignment::None;
   TextOverflow text_overflow = TextOverflow::Clip;
+  TextDirection text_direction = TextDirection::Auto;
   std::optional<float> letter_spacing;
   // Per-side space between this label and its own box, overriding
   // Theme::text_inset. Unset means the theme's value.
@@ -612,6 +613,10 @@ struct ComponentConfig {
   /// single line instead. A hard '\n' breaks either way.
   ComponentConfig &with_text_overflow(TextOverflow overflow) {
     text_overflow = overflow;
+    return *this;
+  }
+  ComponentConfig &with_text_direction(TextDirection direction) {
+    text_direction = direction;
     return *this;
   }
   ComponentConfig &with_letter_spacing(float spacing) {
@@ -1623,6 +1628,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     // Text detail
     if (overrides.text_overflow != TextOverflow::Clip)
       merged.text_overflow = overrides.text_overflow;
+    if (overrides.text_direction != TextDirection::Auto)
+      merged.text_direction = overrides.text_direction;
     if (overrides.letter_spacing.has_value())
       merged.letter_spacing = overrides.letter_spacing;
     if (overrides.text_inset.has_value())
@@ -1751,6 +1758,7 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
   // Copies only inheritable fields from parent into this config
   ComponentConfig &apply_inheritable_from(const ComponentConfig &parent) {
     label_alignment = parent.label_alignment;
+    text_direction = parent.text_direction;
     disabled = parent.disabled;
     hidden = parent.hidden;
     skip_when_tabbing = parent.skip_when_tabbing;

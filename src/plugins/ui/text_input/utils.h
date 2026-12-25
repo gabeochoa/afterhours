@@ -434,26 +434,10 @@ inline void move_cursor_visual_row(AnyTextAreaState auto &s, int delta,
   const size_t target = static_cast<size_t>(static_cast<int>(row) + delta);
 
   const std::string text = s.text();
-  const std::string cur = cache.line_text(text, row);
-  const size_t col = std::min(cache.column_at_offset(s.cursor_position),
-                              cur.size());
-  const float want_x = measure(std::string_view(cur).substr(0, col));
-
-  const std::string dst = cache.line_text(text, target);
-  size_t best = 0;
-  float best_dist = std::abs(want_x);
-  for (size_t i = 0; i < dst.size();) {
-    const size_t len = utf8_char_length(dst, i);
-    const size_t next = i + (len > 0 ? len : 1);
-    const float dist =
-        std::abs(want_x - measure(std::string_view(dst).substr(0, next)));
-    if (dist < best_dist) {
-      best_dist = dist;
-      best = next;
-    }
-    i = next;
-  }
-  s.cursor_position = cache.line(target).source_offset + best;
+  const float want_x = ui::bidi::caret_x(cache.bidi_line(text, row),
+                                         s.cursor_position, measure);
+  s.cursor_position =
+      ui::bidi::offset_at_x(cache.bidi_line(text, target), want_x, measure);
 }
 
 /// Move cursor to the start of the current line.

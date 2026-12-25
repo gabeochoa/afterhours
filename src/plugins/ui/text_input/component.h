@@ -68,24 +68,14 @@ template <typename InputAction> inline void report_missing_editing_actions() {
              type_name<InputAction>(), unavailable);
 }
 
-// Given a local x coordinate within a text field, find the byte offset
-// in the display text that's closest to that position.
-inline size_t pixel_x_to_byte_offset(const std::string &text, float local_x,
-                                     Font font, float font_size) {
-  size_t result = 0;
-  float best_dist = std::abs(local_x);
-  for (size_t i = 0; i < text.size();) {
-    size_t next = ui::next_grapheme_end(text, i);
-    std::string sub = text.substr(0, next);
-    Vector2Type sz = measure_text(font, sub.c_str(), font_size, 1.f);
-    float dist = std::abs(local_x - sz.x);
-    if (dist < best_dist) {
-      best_dist = dist;
-      result = next;
-    }
-    i = next;
-  }
-  return result;
+inline size_t pixel_x_to_byte_offset(
+    const std::string &text, float local_x, Font font, float font_size,
+    TextDirection direction = TextDirection::Auto) {
+  return bidi::offset_at_x(
+      bidi::order_line(text, 0, bidi::paragraph_direction(text, direction)),
+      local_x, [&](const std::string &t) {
+        return measure_text(font, t.c_str(), font_size, 1.f).x;
+      });
 }
 
 /// Creates a single-line text input field.
@@ -251,6 +241,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   const bool show_placeholder =
       display_text.empty() && !config.placeholder.empty();
   field_label.label = show_placeholder ? config.placeholder : display_text;
+  field_label.text_direction = config.text_direction;
   // Entities persist across frames, so the muted colour has to be cleared
   // again rather than only set.
   if (show_placeholder)
@@ -355,6 +346,9 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
 
     float pad_left = field_cmp.computed_padd[Axis::left];
     float pad_top = field_cmp.computed_padd[Axis::top];
+    const bidi::Line ordered = bidi::order_line(
+        display_text, 0,
+        bidi::paragraph_direction(display_text, config.text_direction));
 
     float cursor_height = actual_font_size;
     float cursor_y = 0.f;
@@ -388,15 +382,13 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       // aligns with the DrawTextEx origin where measure_text values apply.
       float text_start_x = -DRAW_TEXT_MARGIN;
 
-      if (!display_text.empty() && display_cursor_pos > 0) {
-        size_t safe_pos = std::min(display_cursor_pos, display_text.size());
-        std::string text_before = display_text.substr(0, safe_pos);
-        Vector2Type text_size =
-            measure_text(font, text_before.c_str(), actual_font_size, 1.f);
-        cursor_x = text_start_x + text_size.x;
-      } else {
-        cursor_x = text_start_x;
-      }
+      cursor_x = text_start_x;
+      if (!display_text.empty())
+        cursor_x += bidi::caret_x(
+            ordered, std::min(display_cursor_pos, display_text.size()),
+            [&](const std::string &t) {
+              return measure_text(font, t.c_str(), actual_font_size, 1.f).x;
+            });
 
       // Horizontal scroll: keep cursor visible within the content area
       float content_w = field_rect.width - pad_left -
@@ -422,16 +414,6 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
                                    : config.font_name;
       Font font = font_manager->get_font(font_name);
 
-      float sel_text_x = -DRAW_TEXT_MARGIN;
-
-      auto measure_x = [&](size_t byte_pos) -> float {
-        if (byte_pos == 0 || display_text.empty()) return sel_text_x;
-        size_t safe = std::min(byte_pos, display_text.size());
-        std::string sub = display_text.substr(0, safe);
-        Vector2Type sz = measure_text(font, sub.c_str(), actual_font_size, 1.f);
-        return sel_text_x + sz.x;
-      };
-
       size_t sel_start_byte = state.selection_start();
       size_t sel_end_byte = state.selection_end();
       if (config.mask_char) {
@@ -442,24 +424,29 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
             codepoint_index_for_byte_offset(state.text(), sel_end_byte);
       }
 
-      float sel_x1 = measure_x(sel_start_byte) - state.scroll_offset_x;
-      float sel_x2 = measure_x(sel_end_byte) - state.scroll_offset_x;
-      float sel_width = std::max(sel_x2 - sel_x1, 2.f);
-
       // Distinct translucent tint, NOT theme.accent (which can equal the text
       // color, e.g. amber-on-amber, making selected text unreadable).
       Color sel_color{70, 130, 220, 110};
-      (void)div(
-          ctx, mk(field_entity, 1),
-          ComponentConfig()
-              .with_size(ComponentSize(pixels(sel_width), pixels(cursor_height)))
-              .with_custom_background(sel_color)
-              .with_corner_radius(0)
-              .with_absolute_position(sel_x1, cursor_y)
-              .with_skip_tabbing(true)
-              .with_skip_grid_snap()
-              .with_debug_name("selection")
-              .with_render_layer(config.render_layer + 5));
+      int sel_key = 1;
+      for (const RectangleType &band : bidi::selection_rects(
+               ordered, sel_start_byte, sel_end_byte,
+               Vector2Type{-DRAW_TEXT_MARGIN - state.scroll_offset_x,
+                           cursor_y},
+               cursor_height, [&](const std::string &t) {
+                 return measure_text(font, t.c_str(), actual_font_size, 1.f).x;
+               }))
+        (void)div(
+            ctx, mk(field_entity, sel_key++),
+            ComponentConfig()
+                .with_size(ComponentSize(pixels(std::max(band.width, 2.f)),
+                                         pixels(cursor_height)))
+                .with_custom_background(sel_color)
+                .with_corner_radius(0)
+                .with_absolute_position(band.x, band.y)
+                .with_skip_tabbing(true)
+                .with_skip_grid_snap()
+                .with_debug_name("selection")
+                .with_render_layer(config.render_layer + 5));
     }
 
     constexpr float CURSOR_WIDTH = 2.0f;
@@ -532,8 +519,10 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
             s.text().empty()
                 ? std::string()
                 : (ent.has<HasLabel>() ? ent.get<HasLabel>().label : s.text());
-        const size_t display_pos =
-            pixel_x_to_byte_offset(dt, local_x, font, afs);
+        const size_t display_pos = pixel_x_to_byte_offset(
+            dt, local_x, font, afs,
+            ent.has<HasLabel>() ? ent.get<HasLabel>().text_direction
+                                : TextDirection::Auto);
         const size_t click_pos =
             s.masked ? byte_offset_for_codepoint(s.text(), display_pos)
                      : display_pos;

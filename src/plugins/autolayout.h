@@ -327,7 +327,8 @@ struct AutoLayout {
                                         text_scale);
     float spacing = 1.f + label.letter_spacing;
 
-    const auto measure_one = [&](const std::string &s) -> Vector2Type {
+    const auto measure_one = [&](const std::string &raw) -> Vector2Type {
+      const std::string s = ui::shape_arabic_logical(raw);
       Vector2Type measured;
       if (external_measure_text)
         measured = external_measure_text(font_name, s, font_size, spacing);
@@ -376,13 +377,14 @@ struct AutoLayout {
                     [](const TextSpan &s) { return s.object.has_value(); });
     const auto measure_runs = [&](float max_w) {
       if (!has_objects)
-        return ui::detail::measure_wrapped(content, max_w, measure_one);
+        return ui::detail::measure_wrapped(content, max_w, measure_one,
+                                            label.text_direction);
       return ui::detail::measure_wrapped_runs(
           label.spans, max_w,
           [&](const std::string &t, colors::FontWeight) {
             return measure_one(t).x;
           },
-          font_size, measure_one("Ag").y);
+          font_size, measure_one("Ag").y, label.text_direction);
     };
     Vector2Type result;
     int line_count = 1;
