@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 
 #include "logging.h"
 
@@ -16,8 +17,11 @@ struct FrameRateStats {
   }
 
   bool add(float dt) {
-    if (dt < 0.f) {
-      log_warn("FrameRateStats: negative dt {} ignored", dt);
+    // A zero first frame would inflate fps.
+    if (dt == 0.f)
+      return false;
+    if (dt < 0.f || !std::isfinite(dt)) {
+      log_warn("FrameRateStats: invalid dt {} ignored", dt);
       return false;
     }
     elapsed += static_cast<double>(dt);
@@ -36,7 +40,14 @@ struct FrameRateStats {
   }
 
   [[nodiscard]] bool ready() const { return has_window; }
-  [[nodiscard]] float fps() const { return last_fps; }
+  // Partial window until one closes; ready() says which this is.
+  [[nodiscard]] float fps() const {
+    if (has_window)
+      return last_fps;
+    return elapsed > 0.0 ? static_cast<float>(frames / elapsed) : 0.f;
+  }
+  [[nodiscard]] bool has_frames() const { return has_window || frames > 0; }
+  void reset() { *this = FrameRateStats(window); }
   [[nodiscard]] float avg_frame_ms() const { return last_avg_ms; }
   [[nodiscard]] float max_frame_ms() const { return last_max_ms; }
 

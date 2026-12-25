@@ -999,10 +999,14 @@ struct MetalPlatformAPI {
     // No sokol_app in headless: sapp_frame_duration() is invalid. Advance the
     // sim at a fixed step so frame-driven logic still progresses.
     if (metal_detail::g_headless)
-      return 1.0f / 60.0f;
+      return metal_detail::g_headless_dt;
     return static_cast<float>(metal_detail::g_frame_dt);
   }
   static float get_fps() {
+    if (const auto fps = measured_fps())
+      return *fps;
+    if (metal_detail::g_headless)
+      return 0.0f;
     float dt = get_frame_time();
     return dt > 0.0f ? 1.0f / dt : 0.0f;
   }
@@ -1415,10 +1419,13 @@ struct MetalPlatformAPI {
     headless.height = cfg.height;
     headless.hidpi = cfg.capture_scale > 1;
     headless.hidpi_scale = cfg.capture_scale;
+    headless.target_fps = cfg.target_fps;
     if (!metal_backend::metal_init(headless)) {
       log_error("sokol run: headless initialisation failed");
       return;
     }
+    if (cfg.fixed_dt > 0.f)
+      metal_detail::g_headless_dt = cfg.fixed_dt;
     metal_detail::g_headless_quit = false;
     if (cfg.init)
       cfg.init();
@@ -1465,6 +1472,10 @@ inline bool metal_init(const Config &cfg) {
     metal_detail::g_headless = true;
     metal_detail::g_headless_w = cfg.width;
     metal_detail::g_headless_h = cfg.height;
+    metal_detail::g_headless_dt =
+        cfg.target_fps > 0
+            ? (1.0f / static_cast<float>(cfg.target_fps)) * cfg.time_scale
+            : 1.0f / 60.0f;
 
     sg_desc desc{};
 #ifdef AFTER_HOURS_USE_VULKAN
@@ -1583,7 +1594,7 @@ inline float metal_get_delta_time() {
   // No sokol_app in headless: sapp_frame_duration() is invalid, so advance the
   // sim at a fixed step.
   if (metal_detail::g_headless)
-    return 1.0f / 60.0f;
+    return metal_detail::g_headless_dt;
   return MetalPlatformAPI::get_frame_time();
 }
 

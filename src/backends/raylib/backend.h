@@ -578,8 +578,20 @@ struct RaylibPlatformAPI {
     }
     return raylib::GetScreenHeight();
   }
-  static float get_frame_time() { return raylib::GetFrameTime(); }
-  static float get_fps() { return static_cast<float>(raylib::GetFPS()); }
+  static float get_frame_time() {
+    // No window: raylib's frame timer never ticks headless.
+    if (raylib_backend::raylib_is_headless())
+      return raylib_backend::raylib_get_delta_time();
+    return raylib::GetFrameTime();
+  }
+  static float get_fps() {
+    // GetFPS() only for windowed loops that never call end_frame().
+    if (const auto fps = measured_fps())
+      return *fps;
+    if (raylib_backend::raylib_is_headless())
+      return 0.f;
+    return static_cast<float>(raylib::GetFPS());
+  }
   static double get_time() {
     if (raylib_backend::raylib_is_headless())
       return raylib_backend::raylib_simulated_time();

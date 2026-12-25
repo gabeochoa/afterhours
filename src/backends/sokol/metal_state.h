@@ -46,6 +46,7 @@ inline bool g_on_demand = false;
 
 inline uint64_t g_start_time = 0;
 inline double g_simulated_time = 0.0;
+inline float g_headless_dt = 1.0f / 60.0f;
 
 inline FONScontext *g_fons_ctx = nullptr;
 inline std::vector<int> g_font_ids;
