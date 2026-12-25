@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 
 #include "../key_codes.h"
 #include "command_handlers.h"
@@ -1559,6 +1560,38 @@ inline std::string format_hex_color(const Color &c) {
   return std::format("#{:02x}{:02x}{:02x}{:02x}", c.r, c.g, c.b, c.a);
 }
 
+// Drawn pixels, not raw Size (h720(2) is not 2px everywhere).
+inline float border_side_px(const Entity &entity, const ui::BorderSide &side) {
+  auto *pcr = EntityHelper::get_singleton_cmp<
+      window_manager::ProvidesCurrentResolution>();
+  const float screen_height = pcr ? static_cast<float>(pcr->height()) : 720.f;
+  return ui::resolve_to_pixels(
+      side.thickness, screen_height,
+      entity.get<ui::UIComponent>().resolved_scaling_mode,
+      ui::imm::ThemeDefaults::get().get_theme().ui_scale);
+}
+
+inline std::string describe_border(const Entity &entity,
+                                   const ui::Border &border) {
+  const std::array<std::pair<const char *, const ui::BorderSide *>, 4> sides{{
+      {"top", &border.top},
+      {"right", &border.right},
+      {"bottom", &border.bottom},
+      {"left", &border.left},
+  }};
+  std::string out;
+  for (const auto &[name, side] : sides) {
+    if (!out.empty())
+      out += ", ";
+    out += side->has_border()
+               ? std::format("{} {}@{}px", name,
+                             format_hex_color(side->color),
+                             format_dim(border_side_px(entity, *side)))
+               : std::format("{} none", name);
+  }
+  return out;
+}
+
 inline bool is_within_scope(const Entity &entity, EntityID scope) {
   EntityID current = entity.id;
   for (int depth = 0; depth < 64 && current != -1; ++depth) {
@@ -1688,6 +1721,55 @@ inline std::string check_ui_property(const Entity &entity,
       return std::format("{}={} but got {}", prop, format_hex_color(want),
                          format_hex_color(actual));
     return "";
+  }
+  else if (prop == "border" || prop == "border_thickness") {
+    // Uniform per property; per-side refused, style not asserted.
+    if (!entity.has<ui::HasBorder>() ||
+        !entity.get<ui::HasBorder>().border.has_border())
+      return std::format("{}={} but element has no border", prop, expected);
+    const ui::Border &border = entity.get<ui::HasBorder>().border;
+    const std::array sides{border.top, border.right, border.bottom,
+                           border.left};
+    const bool all_drawn = std::all_of(
+        sides.begin(), sides.end(),
+        [](const ui::BorderSide &s) { return s.has_border(); });
+    if (prop == "border") {
+      Color want;
+      if (!parse_hex_color(expected, want))
+        return std::format("border={} is not a #rrggbb[aa] colour", expected);
+      const bool uniform =
+          all_drawn &&
+          std::all_of(sides.begin(), sides.end(), [&](const ui::BorderSide &s) {
+            return s.color.r == border.top.color.r &&
+                   s.color.g == border.top.color.g &&
+                   s.color.b == border.top.color.b &&
+                   s.color.a == border.top.color.a;
+          });
+      if (!uniform)
+        return std::format(
+            "border={} but the border is per-side ({})", expected,
+            describe_border(entity, border));
+      Color actual = border.top.color;
+      const float opacity = ui::detail::compute_effective_opacity(entity);
+      if (opacity < 1.0f) actual = colors::opacity_pct(actual, opacity);
+      if (actual.r != want.r || actual.g != want.g || actual.b != want.b ||
+          actual.a != want.a)
+        return std::format("border={} but got {}", format_hex_color(want),
+                           format_hex_color(actual));
+      return "";
+    }
+    const float px = border_side_px(entity, border.top);
+    const bool uniform =
+        all_drawn &&
+        std::all_of(sides.begin(), sides.end(), [&](const ui::BorderSide &s) {
+          return std::fabs(border_side_px(entity, s) - px) <= 0.01f;
+        });
+    if (!uniform)
+      return std::format(
+          "border_thickness={} but the border is per-side ({})", expected,
+          describe_border(entity, border));
+    actual_float = px;
+    actual_int = std::lroundf(px);
   }
   else {
     return std::format("unknown property '{}'", prop);

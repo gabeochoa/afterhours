@@ -324,6 +324,31 @@ TEST(auto_grow_stops_at_max_lines) {
   CHECK_APPROX(capped, three);
 }
 
+TEST(assert_ui_border_sees_the_focus_ring) {
+  ImmTestHarness h;
+  std::string text = "draft";
+  auto emit = [&] {
+    h.begin_frame();
+    text_area(h.context(), mk(h.root(), 0), text, area_config(200.f, 60.f));
+    h.layout_only();
+  };
+  auto edge = [&] {
+    Entity &field =
+        UICollectionHolder::getEntityForID(h.find("text_area_field")->id)
+            .asE();
+    const std::string accent = testing::ui_commands::format_hex_color(
+        h.context().theme.accent);
+    return testing::ui_commands::check_ui_property(field, "border", accent) +
+           testing::ui_commands::check_ui_property(field, "border_thickness",
+                                                   "2");
+  };
+  emit();
+  CHECK(!edge().empty());
+  h.context().focus_id = h.find("text_area_field")->id;
+  emit();
+  CHECK(edge().empty());
+}
+
 // ---------------------------------------------------------------------------
 // Enter vs Shift+Enter
 // ---------------------------------------------------------------------------
