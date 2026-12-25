@@ -2641,7 +2641,7 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
             chosen = &c;
       }
       if (!chosen)
-        return; // nobody's keys: leave them for the app
+        return;
       HasScrollView &sv = *chosen->scroll;
       const bool vertical = sv.vertical_enabled;
       const Vector2Type viewport = sv.viewport_or_zero();
@@ -2661,7 +2661,7 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
         return;
       Vector2Type to = sv.scroll_target;
       (vertical ? to.y : to.x) = *wanted;
-      sv.glide_to(to); // clamps, animates, and instant motion lands it
+      sv.glide_to(to);
     }
   }
 

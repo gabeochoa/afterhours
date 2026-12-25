@@ -42,10 +42,10 @@ struct Scene {
           ComponentConfig{}.with_size({pixels(200), pixels(300)}));
     }
     h.layout_only();
-    sv().content_size = {200, 500}; // 400 of travel, page is 100
+    sv().content_size = {200, 500};
     if (other) other->get<HasScrollView>().content_size = {200, 300};
     h.context().mouse.pos = {50, 50};
-    frame(); // measure viewports the way a real frame does
+    frame();
   }
   ~Scene() {
     inj::reset_all();
@@ -87,12 +87,12 @@ struct Scene {
     drag.for_each_with(*view, view->get<UIComponent>(), sv(), FRAME);
   }
 };
-} // namespace
+}
 
 TEST(page_home_and_end_move_the_view_under_the_pointer) {
   Scene s{ComponentConfig{}.with_keyboard_scroll()};
   s.key(ui_test::TestInputAction::ScrollPageDown);
-  CHECK_APPROX(s.sv().scroll_target.y, 100.f); // one viewport
+  CHECK_APPROX(s.sv().scroll_target.y, 100.f);
   s.key(ui_test::TestInputAction::ScrollPageDown);
   CHECK_APPROX(s.sv().scroll_target.y, 200.f);
   s.key(ui_test::TestInputAction::ScrollPageUp);
@@ -100,7 +100,7 @@ TEST(page_home_and_end_move_the_view_under_the_pointer) {
   s.key(ui_test::TestInputAction::ScrollEnd);
   CHECK_APPROX(s.sv().scroll_target.y, 400.f);
   s.key(ui_test::TestInputAction::ScrollPageDown);
-  CHECK_APPROX(s.sv().scroll_target.y, 400.f); // clamped, not past it
+  CHECK_APPROX(s.sv().scroll_target.y, 400.f);
   s.key(ui_test::TestInputAction::ScrollHome);
   CHECK_APPROX(s.sv().scroll_target.y, 0.f);
   s.settle();
@@ -139,7 +139,7 @@ TEST(progress_and_entering_rows_report_what_is_on_screen) {
   CHECK(entered.size() == 2);
   CHECK(!progress.empty() && progress.back() == 0.f);
   s.frame();
-  CHECK(entered.size() == 2); // still visible is not entering again
+  CHECK(entered.size() == 2);
 
   s.sv().scroll_to({0, 100});
   s.frame();
@@ -165,11 +165,11 @@ TEST(the_hit_margin_grabs_the_thumb_and_hover_is_known) {
   s.h.context().mouse.left_down = true;
   s.scrollbar_frame();
   CHECK(s.sv().dragging_scrollbar);
-  CHECK_APPROX(s.sv().scroll_offset.y, 0.f); // grabbed, did not jump
+  CHECK_APPROX(s.sv().scroll_offset.y, 0.f);
   s.h.context().mouse.just_pressed = false;
   s.h.context().mouse.pos = {188, 60};
   s.scrollbar_frame();
-  CHECK(s.sv().scroll_offset.y > 100.f); // and the drag really scrolls
+  CHECK(s.sv().scroll_offset.y > 100.f);
 
   Scene plain;
   plain.h.context().mouse.pos = {188, 10};
@@ -196,7 +196,7 @@ TEST(a_throw_has_a_release_velocity_and_a_held_still_drag_does_not) {
   inj::set_mouse_position(70, 35);
   m.update(FRAME, -1);
   CHECK(m.just_released);
-  CHECK(m.release_velocity.x > 400.f); // ~600px/s of actual movement
+  CHECK(m.release_velocity.x > 400.f);
   CHECK(m.release_velocity.y > 200.f);
 
   inj::detail::mouse.left_down = true;
