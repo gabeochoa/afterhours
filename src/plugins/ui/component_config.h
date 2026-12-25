@@ -51,6 +51,11 @@ using afterhours::ui::GradientFill;
 using afterhours::ui::LineStroke;
 enum struct ButtonVariant { Filled, Outline, Ghost };
 
+struct SliderKeys {
+  float step = 0.01f;
+  float page = 0.10f;
+};
+
 struct SliderStyle {
   std::optional<Color> track;
   std::optional<Color> fill;
@@ -254,6 +259,7 @@ struct ComponentConfig {
   std::optional<std::string> checkbox_unchecked_indicator;
 
   std::optional<SliderStyle> slider_style;
+  std::optional<SliderKeys> slider_keys;
 
   // Glyphs on a toggle_switch track. Unset draws nothing.
   std::optional<std::string> toggle_on_indicator;
@@ -524,6 +530,10 @@ struct ComponentConfig {
   }
   ComponentConfig &with_slider_style(const SliderStyle &style) {
     slider_style = style;
+    return *this;
+  }
+  ComponentConfig &with_slider_keys(SliderKeys keys = SliderKeys{}) {
+    slider_keys = keys;
     return *this;
   }
 
@@ -1689,6 +1699,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
         merged.checkbox_unchecked_indicator = overrides.checkbox_unchecked_indicator;
     if (overrides.slider_style.has_value())
       merged.slider_style = overrides.slider_style;
+    if (overrides.slider_keys.has_value())
+      merged.slider_keys = overrides.slider_keys;
     if (overrides.toggle_on_indicator.has_value())
       if (merged.toggle_on_indicator != overrides.toggle_on_indicator) merged.toggle_on_indicator = overrides.toggle_on_indicator;
     if (overrides.toggle_off_indicator.has_value())
