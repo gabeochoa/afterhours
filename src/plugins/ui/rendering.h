@@ -1019,7 +1019,6 @@ inline void register_label_for_testing(const Entity &entity,
 }
 #endif
 
-// A stated disabled colour wins; any other colour is dimmed once.
 inline Color resolve_label_color(const HasLabel &hasLabel, const Theme &theme) {
   if (hasLabel.is_disabled && hasLabel.disabled_text_color.has_value())
     return hasLabel.disabled_text_color.value();

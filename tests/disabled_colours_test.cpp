@@ -47,7 +47,7 @@ void token_button(bool batched, bool disabled) {
     CHECK(painted(calls, kDisabledInk) == 0);
   }
 }
-} // namespace
+}
 
 TEST(token_disabled_immediate) { token_button(false, true); }
 TEST(token_disabled_batched) { token_button(true, true); }
