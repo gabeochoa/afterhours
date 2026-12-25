@@ -1,4 +1,4 @@
-// Representative settings screen both ways. Timing printed, never asserted.
+// Timing printed, never asserted.
 
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
@@ -41,7 +41,6 @@ void write_shot(const RGBACapture &c, const char *name) {
   img.data = nullptr;
 }
 
-// Absolute placement: layout is not under test.
 void build_scene(ui_test::ImmTestHarness &h, raylib::Texture tex) {
   h.begin_frame();
   auto &ctx = h.context();
@@ -179,7 +178,6 @@ void build_scene(ui_test::ImmTestHarness &h, raylib::Texture tex) {
             .with_font_size(pixels(19))
             .with_render_layer(10));
 
-  // Blending order is where a command buffer can differ.
   div(ctx, next(),
       ComponentConfig{}
           .with_size({pixels(300), pixels(90)})
@@ -241,7 +239,7 @@ Run render_scene(bool batched) {
           commands.size()};
 }
 
-} // namespace
+}
 
 TEST(batched_and_unbatched_agree_on_a_settings_screen) {
   const Run unbatched = render_scene(false);

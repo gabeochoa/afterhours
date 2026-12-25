@@ -469,9 +469,7 @@ static Entity &setup(SystemManager &sm, UserSystems &&...user_systems) {
         std::forward<UserSystems>(user_systems)...);
 }
 
-/// Default unbatched renderer. Batched drops redundant state transitions but
-/// does not merge geometry; see src/plugins/ui/README.md. Never register both:
-/// each drains context.render_cmds. ui::run() has no batched knob.
+/// Default renderer; never register both, each drains render_cmds.
 template<typename InputAction>
 static void register_render_systems(
     SystemManager &sm, InputAction toggle_debug = InputAction::None) {
@@ -481,7 +479,6 @@ static void register_render_systems(
     sm.register_render_system(std::make_unique<ui::RenderTooltip<InputAction>>());
 }
 
-/// Batched alternative; see register_render_systems().
 template<typename InputAction>
 static void register_batched_render_systems(
     SystemManager &sm, InputAction toggle_debug = InputAction::None) {
