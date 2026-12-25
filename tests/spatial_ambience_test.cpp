@@ -48,7 +48,7 @@ static sa::Ambience make(Heard &heard) {
   };
   a.surface_at = [](Vec3 p) {
     if (p.x > 14.f && p.x < 20.f)
-      return std::string("wood"); // the bridge
+      return std::string("wood");
     return std::string(p.x < 8.f ? "grass" : p.x <= 14.f ? "gravel" : "sand");
   };
   a.add_surface({.surface = "grass",
@@ -129,7 +129,6 @@ int main() {
     walker.update(0.1f, {x, 0, 4}, false);
   check(walker.steps_taken() == before, "airborne feet are quiet");
 
-  // A full walk through three zones.
   Heard scene;
   auto level = make(scene);
   std::vector<std::map<std::string, float>> history;
@@ -159,7 +158,6 @@ int main() {
     crossfade = std::max(crossfade, std::min(g.at("meadow"), g.at("stream")));
   check(crossfade > 0.1f, "meadow and stream really overlap mid-crossfade");
 
-  // Real sink, audio disabled.
   sound_system::set_audio_enabled(false);
   sound_system::set_recording(true);
   sound_system::clear_play_log();

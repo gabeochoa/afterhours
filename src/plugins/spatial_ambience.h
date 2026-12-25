@@ -1,7 +1,5 @@
 #pragma once
 
-// Footsteps per ground surface and crossfading ambience zones.
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -65,7 +63,7 @@ struct Config {
   float fade_in_per_second = 4.f;
   float fade_out_per_second = 2.5f;
   float teleport_distance = 2.f;
-  float audible_gain = 0.16f; // a zone captions itself past this
+  float audible_gain = 0.16f;
   float caption_repeat = 3.f;
 };
 
@@ -121,7 +119,6 @@ struct Ambience {
         state.inside = false;
         events.push_back({state.zone.name, ZoneEventKind::Exited});
       }
-      // Caption on becoming audible, not every frame.
       if (caption_hook && !state.zone.caption.empty() &&
           before < config.audible_gain && state.gain >= config.audible_gain)
         caption_hook(state.zone.name, state.zone.caption, state.zone.center,
@@ -166,7 +163,6 @@ private:
     if (!grounded || config.stride <= 0.f)
       return;
     stride_progress += moved;
-    // Cap catch-up so a hitch isn't a drumroll.
     for (int i = 0; i < 3 && stride_progress >= config.stride; i++) {
       stride_progress -= config.stride;
       step(listener);
@@ -202,7 +198,6 @@ private:
   }
 };
 
-// Zone loops are ambient voices, so buses and pan stay with sound_system.
 inline Sink sound_system_sink() {
   struct Loop {
     sound_system::VoiceHandle voice;
@@ -232,5 +227,5 @@ inline Sink sound_system_sink() {
   return sink;
 }
 
-} // namespace spatial_ambience
-} // namespace afterhours
+}
+}
