@@ -23,7 +23,6 @@ ComponentConfig row_config(const std::string &name, float y) {
   return named(fmt::format("row_{}", name), 240, 40, 0, y).with_label(name);
 }
 
-// One call site, one parent, no key: three rows, one identity.
 void build_conflicting_rows(ui_test::ImmTestHarness &h, Entity &column) {
   const char *names[] = {"Audio", "Video", "Display"};
   for (int i = 0; i < 3; ++i) {
@@ -51,7 +50,7 @@ bool contains(const std::string &text, const std::string &needle) {
   return text.find(needle) != std::string::npos;
 }
 
-} // namespace
+}
 
 TEST(conflict_names_the_call_the_tree_and_the_fix) {
   ui_test::ImmTestHarness h;
@@ -87,7 +86,6 @@ TEST(conflict_names_the_call_the_tree_and_the_fix) {
   CHECK(diag->siblings[0].debug_name == "tab_header");
   CHECK(contains(diag->suggested_fix, "mk_instance(parent, item.id)"));
   CHECK(contains(diag->suggested_fix, "mk(parent, i)"));
-  // Once per call site, so the printed warning is the first conflict's.
   CHECK(contains(CAPTURED_WARNINGS, "mk() ID conflict"));
   CHECK(contains(CAPTURED_WARNINGS, "row_Video"));
   CHECK(contains(CAPTURED_WARNINGS, "tab_column"));
@@ -126,7 +124,7 @@ TEST(the_fix_depends_on_the_spelling_that_conflicted) {
     ui_test::ImmTestHarness h;
     h.begin_frame();
     for (int i = 0; i < 2; ++i) {
-      ImmScope scope(42); // the same key for both subtrees
+      ImmScope scope(42);
       div(h.context(), mk(h.root()), row_config("Scoped", 48.f * i));
     }
     const auto diag = last_mk_conflict();

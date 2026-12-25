@@ -36,7 +36,6 @@ struct UIElementRecord {
   // Identity, not just the ID. IDs are reused, so a stale record that only
   // remembers one can retire whatever fresh entity inherited it.
   std::weak_ptr<Entity> entity;
-  // What mk() was asked, so a conflict can name the call.
   std::optional<std::source_location> call_site;
   EntityID other_id = -1;
   std::vector<EntityID> instance_keys;
@@ -48,7 +47,6 @@ struct MkConflictNode {
   std::string debug_name;
 };
 
-// A mk() identity claimed twice in one build; the last config wins.
 struct MkConflictDiagnostic {
   EntityID entity_id = -1;
   EntityID parent_id = -1;
@@ -63,7 +61,7 @@ struct MkConflictDiagnostic {
   std::string existing_debug_name;
   std::string incoming_debug_name;
   std::vector<MkConflictNode> parent_chain; // parent first, then upward
-  std::vector<MkConflictNode> siblings;     // the parent's other children
+  std::vector<MkConflictNode> siblings;
   std::string suggested_fix;
   size_t build_frame = 0;
 
@@ -104,7 +102,6 @@ inline size_t &mk_conflict_total() {
   return total;
 }
 
-/// The most recent conflict; the warning itself prints once per call site.
 inline std::optional<MkConflictDiagnostic> last_mk_conflict() {
   return mk_conflict_storage();
 }

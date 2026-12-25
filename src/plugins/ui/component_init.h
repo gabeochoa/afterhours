@@ -763,8 +763,7 @@ inline std::string debug_name_of(const Entity &entity) {
              : std::string();
 }
 
-// Children were cleared at the top of the frame, so a second arrival under
-// the same parent is a conflict, never a rebuild.
+// Children were cleared this frame, so a second arrival is a conflict.
 inline void report_mk_conflict(Entity &entity, Entity &parent,
                                const std::string &existing_name,
                                const std::string &incoming_name) {
