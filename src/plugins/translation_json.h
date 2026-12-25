@@ -126,7 +126,7 @@ inline std::optional<Json> parse(std::string_view text, std::string_view where,
   }
 }
 
-} // namespace translation_json_detail
+}
 
 template <typename Plugin>
 TranslationLoad<Plugin> parse_translation_json(std::string_view text,
@@ -221,4 +221,4 @@ reload_translations(typename Plugin::ProvidesTranslation &provides,
   return loaded.problems;
 }
 
-} // namespace afterhours::translation
+}

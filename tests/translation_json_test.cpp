@@ -33,7 +33,7 @@ void write(const fs::path &p, const std::string &text) {
   fs::create_directories(p.parent_path());
   std::ofstream(p) << text;
 }
-} // namespace
+}
 
 int main() {
   const auto good = parse_translation_json<Plugin>(R"({
