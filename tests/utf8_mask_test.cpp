@@ -126,7 +126,7 @@ float bullets_w(size_t n) {
       .x;
 }
 
-} // namespace
+}
 
 TEST(a_bullet_mask_renders_in_both_renderers) {
   for (bool batched : {false, true}) {
@@ -145,8 +145,8 @@ TEST(a_bullet_mask_renders_in_both_renderers) {
                             int(fr.x + fr.width) - 2, int(fr.y + fr.height) - 2);
     printf("    %s: bullet ink %d, seven bullets measure %.0fpx\n",
            batched ? "batched" : "immediate", ink, bullets_w(7));
-    CHECK(ink > 70 && ink < 900); // seven dots, not seven boxes
-    CHECK(bullets_w(7) > 40.f);     // the font has the glyph
+    CHECK(ink > 70 && ink < 900);
+    CHECK(bullets_w(7) > 40.f);
   }
 }
 
@@ -162,7 +162,7 @@ TEST(the_caret_measures_bullets_not_bytes) {
   Scene s("hunter2", ComponentConfig{}.with_mask_char(kBullet));
   s.frames();
   s.focus();
-  s.frames(); // select-on-focus happens here, not over the setup below
+  s.frames();
   auto *st = s.state();
   CHECK(st != nullptr);
   if (!st)
@@ -189,13 +189,13 @@ TEST(the_selection_band_covers_the_bullets_it_selected) {
   Scene s("hunter2", ComponentConfig{}.with_mask_char(kBullet));
   s.frames();
   s.focus();
-  s.frames(); // select-on-focus happens here, not over the setup below
+  s.frames();
   auto *st = s.state();
   CHECK(st != nullptr);
   if (!st)
     return;
   st->selection_anchor = 1;
-  st->cursor_position = 5; // four bullets
+  st->cursor_position = 5;
   st->scroll_offset_x = 0.f;
   s.frames();
   Entity *band = s.named("selection");
