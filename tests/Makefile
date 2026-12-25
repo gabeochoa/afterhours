@@ -454,6 +454,7 @@ lighting_zones_test \
 	texture_usable_raylib_test \
 	texture_rgba_io_test \
 	per_draw_filter_test \
+	texture_sampling_test \
 	stepper_test \
 	bg_inset_test \
 	styling_test \
@@ -532,6 +533,7 @@ ALL_TESTS += web_metal_symbols_test
 ALL_TESTS += sokol_lazy_gl_test
 ALL_TESTS += sokol_include_order_test
 ALL_TESTS += sokol_wrappers_test
+ALL_TESTS += texture_sampling_metal_test
 ALL_TESTS += sokol_frame_dt_test
 ALL_TESTS += sokol_msaa_test
 ALL_TESTS += sokol_cmd_chords_test
@@ -976,6 +978,12 @@ $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/texture_sampling_test: texture_sampling_test.cpp
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/texture_sampling_metal_test: texture_sampling_test.cpp ../examples/web/sokol_impl.cc
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
 
 # Windows/Vulkan cross-build (from macOS, via zig). The .exes link on the Mac
 # and run on the Windows box. They render headless and read pixels back, so

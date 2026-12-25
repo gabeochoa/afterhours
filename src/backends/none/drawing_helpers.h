@@ -3,6 +3,7 @@
 #include "../../render_capture.h"
 
 #include "../../blend.h"
+#include "../../texture_sampling.h"
 
 #include <algorithm>
 #include <bitset>
@@ -443,8 +444,9 @@ inline std::vector<uint8_t> capture_screen_to_memory() {
   return {};
 }
 
-inline constexpr int TEXTURE_FILTER_BILINEAR = 1;
-inline constexpr int TEXTURE_FILTER_TRILINEAR = 2;
+inline constexpr int TEXTURE_FILTER_POINT = sampling::kFilterPoint;
+inline constexpr int TEXTURE_FILTER_BILINEAR = sampling::kFilterBilinear;
+inline constexpr int TEXTURE_FILTER_TRILINEAR = sampling::kFilterTrilinear;
 inline constexpr int TEXTURE_WRAP_REPEAT = 0;
 inline constexpr int TEXTURE_WRAP_CLAMP = 1;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT = 2;
@@ -458,7 +460,7 @@ inline TextureType load_texture(const char *) {
 inline bool texture_is_usable() { return false; }
 
 inline TextureType load_texture_from_rgba(const std::uint8_t *, int, int,
-                                          int = TEXTURE_FILTER_BILINEAR) {
+                                          int = TEXTURE_FILTER_TRILINEAR) {
   log_error("@notimplemented load_texture_from_rgba");
   return TextureType{};
 }
@@ -487,6 +489,12 @@ inline void gen_texture_mipmaps(TextureType &) {
 inline void set_texture_filter(TextureType &, int) {
   log_error("@notimplemented set_texture_filter");
 }
+
+inline void set_texture_anisotropy(TextureType &, int) {
+  warn_once(0, "@notimplemented set_texture_anisotropy on the none backend");
+}
+inline int texture_anisotropy(const TextureType &) { return 1; }
+inline int texture_filter(const TextureType &) { return TEXTURE_FILTER_POINT; }
 
 inline void set_texture_wrap(TextureType &, int) {
   warn_once(0, "@notimplemented set_texture_wrap on the none backend");

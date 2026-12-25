@@ -697,6 +697,7 @@ struct MetalPlatformAPI {
   static constexpr int MOUSE_CURSOR_RESIZE_ALL = 9;
   static constexpr int MOUSE_CURSOR_NOT_ALLOWED = 10;
   static constexpr int TEXTURE_FILTER_POINT = 0;
+  static constexpr int TEXTURE_FILTER_TRILINEAR = 2;
   static constexpr int SHADER_UNIFORM_VEC2 = 1;
   static constexpr int SHADER_UNIFORM_FLOAT = 0;
   static constexpr int SHADER_UNIFORM_VEC4 = 3;

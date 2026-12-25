@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../../blend.h"
+#include "../../texture_sampling.h"
 
 #include <bitset>
 #include <algorithm>
@@ -902,28 +903,54 @@ inline void draw_texture_rec(TextureType tex, RectangleType src,
   raylib::DrawTextureRec(tex, src, pos, tint);
 }
 
-inline std::unordered_map<unsigned int, int> &known_texture_filters() {
-  static std::unordered_map<unsigned int, int> m;
+// Raylib has no sampling getter, so remember it here.
+inline std::unordered_map<unsigned int, sampling::State> &
+known_texture_sampling() {
+  static std::unordered_map<unsigned int, sampling::State> m;
   return m;
 }
 
-inline int known_texture_filter(TextureType tex) {
-  const auto &m = known_texture_filters();
+inline sampling::State known_sampling(TextureType tex) {
+  const auto &m = known_texture_sampling();
   const auto it = m.find(tex.id);
-  return it == m.end() ? raylib::TEXTURE_FILTER_POINT : it->second;
+  return it == m.end() ? sampling::State{sampling::kFilterPoint, 1}
+                       : it->second;
 }
+
+
+namespace detail_sampling {
+// Anisotropy last: rlTextureParameters resets it to 1 on every call.
+inline sampling::State apply(TextureType &tex, sampling::State wanted) {
+  if (tex.id == 0)
+    return wanted;
+  if (wanted.filter == sampling::kFilterTrilinear && tex.mipmaps <= 1)
+    raylib::GenTextureMipmaps(&tex);
+  if (wanted.filter == sampling::kFilterTrilinear && tex.mipmaps <= 1) {
+    wanted = {sampling::kFilterBilinear, 1}; // incomplete mips sample black
+  }
+  raylib::SetTextureFilter(tex, wanted.filter);
+  if (wanted.anisotropy > 1)
+    raylib::rlTextureParameters(tex.id, RL_TEXTURE_FILTER_ANISOTROPIC,
+                                wanted.anisotropy);
+  known_texture_sampling()[tex.id] = wanted;
+  return wanted;
+}
+} // namespace detail_sampling
 
 inline void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
                              Vector2Type origin, float rotation, Color tint,
                              int filter) {
-  const int saved = known_texture_filter(tex);
-  if (filter >= 0 && filter != saved) {
-    raylib::rlDrawRenderBatchActive();
-    raylib::SetTextureFilter(tex, filter);
-    raylib::DrawTexturePro(tex, src, dest, origin, rotation, tint);
-    raylib::rlDrawRenderBatchActive();
-    raylib::SetTextureFilter(tex, saved);
-    return;
+  const sampling::State saved = known_sampling(tex);
+  if (filter >= 0) {
+    const sampling::State wanted = sampling::with_filter(saved, filter);
+    if (!(wanted == saved)) {
+      raylib::rlDrawRenderBatchActive();
+      detail_sampling::apply(tex, wanted);
+      raylib::DrawTexturePro(tex, src, dest, origin, rotation, tint);
+      raylib::rlDrawRenderBatchActive();
+      detail_sampling::apply(tex, saved);
+      return;
+    }
   }
   raylib::DrawTexturePro(tex, src, dest, origin, rotation, tint);
 }
@@ -1001,6 +1028,7 @@ inline std::vector<uint8_t> capture_screen_to_memory() {
   return result;
 }
 
+inline constexpr int TEXTURE_FILTER_POINT = raylib::TEXTURE_FILTER_POINT;
 inline constexpr int TEXTURE_FILTER_BILINEAR = raylib::TEXTURE_FILTER_BILINEAR;
 inline constexpr int TEXTURE_FILTER_TRILINEAR =
     raylib::TEXTURE_FILTER_TRILINEAR;
@@ -1011,7 +1039,11 @@ inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT =
 
 inline TextureType load_texture(const char *path) {
   auto texture = raylib::LoadTexture(path);
-  if (texture.id != 0) render_counters::note_create();
+  if (texture.id != 0) {
+    render_counters::note_create();
+    detail_sampling::apply(texture,
+                           sampling::from_filter(TEXTURE_FILTER_TRILINEAR));
+  }
   return texture;
 }
 
@@ -1022,7 +1054,7 @@ inline bool texture_is_usable() {
 
 inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
                                           int h,
-                                          int filter = TEXTURE_FILTER_BILINEAR) {
+                                          int filter = TEXTURE_FILTER_TRILINEAR) {
   if (rgba == nullptr || w <= 0 || h <= 0) {
     log_error("load_texture_from_rgba: invalid pixel data ({}x{})", w, h);
     std::abort();
@@ -1035,8 +1067,7 @@ inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
     return texture;
   }
   render_counters::note_create();
-  raylib::SetTextureFilter(texture, filter);
-  known_texture_filters()[texture.id] = filter;
+  detail_sampling::apply(texture, sampling::from_filter(filter));
   return texture;
 }
 
@@ -1098,6 +1129,7 @@ read_texture_rgba(TextureType texture,
 
 inline void unload_texture(TextureType &texture) {
   if (texture.id != 0) {
+    known_texture_sampling().erase(texture.id); // GL reuses ids
     raylib::UnloadTexture(texture);
     texture = TextureType{};
   }
@@ -1106,19 +1138,37 @@ inline void unload_texture(TextureType &texture) {
 inline void gen_texture_mipmaps(TextureType &texture) {
   if (texture.id != 0) {
     raylib::GenTextureMipmaps(&texture);
+    detail_sampling::apply(texture, known_sampling(texture));
   }
 }
 
 inline void set_texture_filter(TextureType &texture, int filter) {
-  if (texture.id != 0) {
-    raylib::SetTextureFilter(texture, filter);
-    known_texture_filters()[texture.id] = filter;
-  }
+  if (texture.id != 0)
+    detail_sampling::apply(
+        texture, sampling::with_filter(known_sampling(texture), filter));
+}
+
+inline void set_texture_anisotropy(TextureType &texture, int anisotropy) {
+  if (texture.id != 0)
+    detail_sampling::apply(texture, sampling::with_anisotropy(
+                                        known_sampling(texture), anisotropy));
+}
+
+inline int texture_anisotropy(const TextureType &texture) {
+  return known_sampling(texture).anisotropy;
+}
+
+inline int texture_filter(const TextureType &texture) {
+  return known_sampling(texture).filter;
 }
 
 inline void set_texture_wrap(TextureType &texture, int wrap) {
   if (texture.id != 0) {
     raylib::SetTextureWrap(texture, wrap);
+    const sampling::State state = known_sampling(texture);
+    if (state.anisotropy > 1)
+      raylib::rlTextureParameters(texture.id, RL_TEXTURE_FILTER_ANISOTROPIC,
+                                  state.anisotropy);
   }
 }
 
@@ -1127,7 +1177,7 @@ inline void draw_fps(int x, int y) { raylib::DrawFPS(x, y); }
 inline TextureType
 load_texture_with_color_key(const char *path, const Color key,
                             const Color replacement,
-                            int filter = TEXTURE_FILTER_BILINEAR) {
+                            int filter = TEXTURE_FILTER_TRILINEAR) {
   raylib::Image img = raylib::LoadImage(path);
   if (img.data == nullptr) {
     return TextureType{};
@@ -1137,8 +1187,7 @@ load_texture_with_color_key(const char *path, const Color key,
   raylib::UnloadImage(img);
   if (texture.id != 0) {
     render_counters::note_create();
-    raylib::SetTextureFilter(texture, filter);
-    known_texture_filters()[texture.id] = filter;
+    detail_sampling::apply(texture, sampling::from_filter(filter));
   }
   return texture;
 }

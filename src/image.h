@@ -703,7 +703,7 @@ inline std::optional<Image> image_from_screen() {
 }
 
 inline OwnedTexture texture_from_image(
-    const Image &image, int filter = TEXTURE_FILTER_BILINEAR) {
+    const Image &image, int filter = TEXTURE_FILTER_TRILINEAR) {
   if (!image_valid(image))
     return {};
   return OwnedTexture::from_rgba(image.rgba, image.width, image.height,
