@@ -434,7 +434,7 @@ static void register_after_ui_updates(SystemManager &sm) {
 
 namespace detail {
 
-// Ports, not prebuilt systems: construction order after init preserved.
+// Ports preserve construction order.
 struct UISetupPorts {
     Entity &(*init)();
     void (*register_before)(SystemManager &);
@@ -448,7 +448,6 @@ UISetupPorts ui_setup_ports() {
             &register_after_ui_updates<InputAction>};
 }
 
-// Only place pack remains a pack.
 template<typename... UserSystems>
 std::vector<std::unique_ptr<SystemBase>> collect_user_systems(
     UserSystems &&...user_systems) {
@@ -458,7 +457,6 @@ std::vector<std::unique_ptr<SystemBase>> collect_user_systems(
     return systems;
 }
 
-// Non-template; inline until compiled UI TU exists.
 inline Entity &setup_erased(
     SystemManager &sm, const window_manager::Resolution &rez,
     std::vector<std::unique_ptr<SystemBase>> user_systems,
@@ -486,9 +484,8 @@ inline void append_render_systems(
         sm.register_render_system(std::move(system));
 }
 
-}  // namespace detail
+}
 
-/// setup() with an explicit starting resolution.
 template<typename InputAction = DefaultAction, typename... UserSystems>
 static Entity &setup_with_resolution(SystemManager &sm,
                                      const window_manager::Resolution &rez,
@@ -653,13 +650,12 @@ static input::ProvidesInputMapping::GameMapping default_keymap() {
 #if defined(AFTER_HOURS_USE_RAYLIB)
 namespace detail {
 
-// One per action enum, where a lambda in run() would be one per pack.
+// One per enum, not per pack.
 template<typename InputAction>
 void register_default_render(SystemManager &sm) {
     register_render_systems<InputAction>(sm);
 }
 
-// Frame loop behind ports; inline until compiled UI TU.
 inline int run_erased(
     const graphics::Config &cfg,
     std::vector<std::unique_ptr<SystemBase>> user_systems,
@@ -718,17 +714,9 @@ inline int run_erased(
     return 0;
 }
 
-}  // namespace detail
+}
 
-/// Opens a window, wires input + UI, and runs the frame loop until the window
-/// closes. Returns a main()-style exit code.
-///
-///     int main() { return ui::run<>({.title = "hello"},
-///                                   std::make_unique<MySystem>()); }
-///
-/// This is the whole-app convenience path. Anything it decides for you --
-/// keymap, resolution singleton, clear color, system order -- is reachable
-/// piecemeal via graphics::init + default_keymap + setup + the loop above.
+/// Whole-app path; returns exit code.
 template<typename InputAction = DefaultAction, typename... UserSystems>
 static int run(const graphics::Config &cfg, UserSystems &&...user_systems) {
     return detail::run_erased(

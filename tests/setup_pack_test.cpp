@@ -1,4 +1,4 @@
-// Order is the quiet break; setup gets one call/process.
+// Setup once per process.
 
 #ifndef AFTER_HOURS_USE_NONE
 #define AFTER_HOURS_USE_NONE 1
@@ -105,7 +105,7 @@ int main() {
 
   systems.run(1.f / 60.f);
 
-  // Marker overrides mutable once, so each appears once.
+  // Mutable once: each appears once.
   CHECK((ticked == std::vector<int>{1, 2, 0, 3, 4, 5}));
   CHECK(button_id != -1);
   if (button_id != -1) {
