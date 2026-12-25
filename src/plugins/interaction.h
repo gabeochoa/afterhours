@@ -5,12 +5,12 @@
 
 namespace afterhours::interaction {
 
-// Distance is caller-measured (XZ, XY, a trigger test); this only picks.
+// Distance is caller-measured; this only picks.
 template <typename T> struct Candidate {
   T target;
   float distance = 0.f;
   float radius = 0.f;
-  int priority = 0;   // higher wins, however far inside its radius it is
+  int priority = 0;   // higher wins
   int tiebreak = 0;   // lower wins an exact tie; use an entity id
   bool enabled = true;
 };
