@@ -523,7 +523,7 @@ struct ReducedGuard {
   explicit ReducedGuard(bool on) { motion::set_reduced(on); }
   ~ReducedGuard() { motion::set_reduced(false); }
 };
-} // namespace
+}
 
 TEST(edge_modals_slide_in_opaque_and_centred_ones_scale) {
   for (auto anchor : {ModalAnchor::Right, ModalAnchor::Bottom,
@@ -542,7 +542,7 @@ TEST(edge_modals_slide_in_opaque_and_centred_ones_scale) {
                                                          : mods.translate_y;
     const float way = (anchor == ModalAnchor::Left ||
                        anchor == ModalAnchor::Top) ? -1.f : 1.f;
-    CHECK(way * travel > 20.f);          // still out towards its edge
+    CHECK(way * travel > 20.f);
     CHECK(way * travel < 300.f);
     CHECK_APPROX(panel.ent().get<HasOpacity>().value, 1.f);
     advance_modal_tracks(h, 0.6f);
@@ -599,7 +599,7 @@ TEST(stacked_and_swapped_modals_share_one_held_backdrop) {
   emit();
   advance_modal_tracks(h, 0.8f);
   h.begin_frame(); emit();
-  b_open = true; // stacked: two panels, still one dim between them
+  b_open = true;
   h.begin_frame(); emit();
   auto dims = backdrop_opacities(h);
   CHECK(dims.size() == 2);
@@ -631,7 +631,7 @@ TEST(covered_modal_recedes_and_comes_back) {
   advance_modal_tracks(h, 0.8f);
   b_open = true;
   h.begin_frame(); emit();
-  h.begin_frame(); emit(); // next frame the lower modal can see it's covered
+  h.begin_frame(); emit();
   advance_modal_tracks(h, 1.2f);
   h.begin_frame(); emit();
   CHECK(std::fabs(a->get<HasUIModifiers>().scale - 0.96f) < 0.005f);
@@ -667,11 +667,11 @@ TEST(an_exiting_modal_hands_clicks_back_and_finishes_early) {
   open = false;
   h.begin_frame(); emit();
   CHECK(modal::detail::get_modal_root().modal_stack.size() == 1);
-  CHECK(h.context().is_input_allowed(trigger_id)); // clicks pass at once
+  CHECK(h.context().is_input_allowed(trigger_id));
   advance_modal_tracks(h, 1.f);
   h.begin_frame(); emit();
   CHECK(modal::detail::get_modal_root().modal_stack.size() == 1);
-  advance_modal_tracks(h, 0.7f); // presence under .02, track had .3s left
+  advance_modal_tracks(h, 0.7f);
   h.begin_frame(); emit();
   CHECK(modal::detail::get_modal_root().modal_stack.empty());
 }
@@ -709,10 +709,10 @@ TEST(drawer_rubber_bands_then_springs_back_or_leaves_with_the_throw) {
       h.begin_frame(); emit();
     }
   };
-  drag(-200.f, 30); // far against the edge, slowly
+  drag(-200.f, 30);
   const float rubber = panel->get<HasUIModifiers>().translate_x;
   CHECK(rubber < -20.f);
-  CHECK(rubber > -120.f); // compressed, not 200 and not dead
+  CHECK(rubber > -120.f);
   mouse.left_down = false; mouse.just_released = true;
   h.begin_frame(); emit();
   mouse.just_released = false;
@@ -721,7 +721,7 @@ TEST(drawer_rubber_bands_then_springs_back_or_leaves_with_the_throw) {
   h.begin_frame(); emit();
   CHECK(std::fabs(panel->get<HasUIModifiers>().translate_x) < 2.f);
 
-  drag(50.f, 2); // short, but thrown
+  drag(50.f, 2);
   mouse.left_down = false; mouse.just_released = true;
   h.begin_frame(); emit();
   mouse.just_released = false;
@@ -748,7 +748,7 @@ TEST(reduced_motion_fades_a_drawer_without_sliding_it) {
   CHECK(std::fabs(panel.ent().get<HasUIModifiers>().translate_x) < 1.f);
   CHECK(panel.ent().get<HasOpacity>().value > 0.f);
   CHECK(panel.ent().get<HasOpacity>().value < 1.f);
-  advance_modal_tracks(h, 0.12f); // 150ms, not the 600ms the caller asked for
+  advance_modal_tracks(h, 0.12f);
   h.begin_frame(); emit();
   CHECK_APPROX(panel.ent().get<HasOpacity>().value, 1.f);
 }

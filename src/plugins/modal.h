@@ -72,16 +72,16 @@ constexpr size_t kPushBackTrack = 902;
 constexpr size_t kDragTrack = 903;
 
 struct ModalMotion {
-    bool transform = true;       // centre scales, edges slide from their edge
+    bool transform = true; // centre scales, edges slide
     bool fast_backdrop_exit = true;
-    bool backdrop_handover = true; // one dim across stacked/swapped modals
-    bool push_back = true;         // covered modals recede
-    bool drag_to_close = false;    // a gesture shouldn't appear unasked
+    bool backdrop_handover = true;
+    bool push_back = true;
+    bool drag_to_close = false;
     float center_from_scale = 0.96f;
     float push_back_scale = 0.96f;
     float push_back_opacity = 0.75f;
     float backdrop_exit_seconds = 0.15f;
-    float drag_threshold = 0.35f;  // fraction of the panel's travel
+    float drag_threshold = 0.35f; // fraction of travel
     float drag_velocity_px_s = 600.f;
 };
 
@@ -185,7 +185,7 @@ struct modal : developer::Plugin {
         ModalAnchor anchor = ModalAnchor::Center;
         bool dragging = false;
         bool exit_from_drag = false;
-        float drag_start = 0.f; // pointer along the close axis, at the grab
+        float drag_start = 0.f;
         float drag_last = 0.f;
         float drag_velocity = 0.f;
         EntityID backdrop_entity = -1;
@@ -331,8 +331,7 @@ struct modal : developer::Plugin {
                           .template track<float>(key);
             return t.started() ? t.value() : fallback;
         }
-        // Handover members share one dim: the most present member's alpha,
-        // drawn by the topmost so it sits above the panels it covers.
+        // Shared dim: most-present alpha, drawn by topmost.
         struct Backdrop { float alpha = 0.f; EntityID owner = -1; };
         static Backdrop shared_backdrop() {
             Backdrop out;
