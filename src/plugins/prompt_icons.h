@@ -106,7 +106,7 @@ inline void draw_prompt_icon(int button, ControllerKind kind, RectangleType r,
   const Vector2Type c{r.x + r.width / 2.f, r.y + r.height / 2.f};
   draw_circle_v(c, s / 2.f, plate);
   const float t = std::max(2.f, s * 0.07f);
-  const float g = s * 0.24f; // glyph half-size
+  const float g = s * 0.24f;
   if (kind == ControllerKind::PlayStation && button >= 5 && button <= 8) {
     const Color colours[] = {Color{64, 224, 178, 255}, Color{255, 99, 105, 255},
                              Color{110, 160, 255, 255}, Color{255, 150, 200, 255}};
@@ -155,5 +155,5 @@ inline void draw_prompt_icon(int button, ControllerKind kind, RectangleType r,
                      size, colour);
 }
 
-} // namespace prompt_icons
-} // namespace afterhours
+}
+}
