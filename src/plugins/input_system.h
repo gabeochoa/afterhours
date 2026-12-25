@@ -1,4 +1,3 @@
-
 #pragma once
 #include <algorithm>
 #include <array>
@@ -57,7 +56,6 @@ struct input : developer::Plugin {
         float mouse_delta_scale = MOUSE_DELTA_SCALE;
     };
 
-    // Values live in input_types.h; input:: spellings stay.
     using MouseButton = input_types::MouseButton;
     using MousePosition = input_types::MousePosition;
     using KeyCode = input_types::KeyCode;
@@ -1615,7 +1613,7 @@ inline PointerSample sample_pointer() {
           input::is_mouse_button_down(1), input::is_mouse_button_down(2)};
 }
 
-} // namespace input_types
+}
 
 // Compile-time verification that input satisfies the PluginCore concept
 static_assert(developer::PluginCore<input>,

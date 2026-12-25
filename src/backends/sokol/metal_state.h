@@ -12,7 +12,7 @@
 #include <set>
 #include <utility>
 #include <vector>
-// May arrive before backend.h, so make its NO_ENTRY choice here.
+// May arrive first: make NO_ENTRY choice here.
 #ifndef SOKOL_NO_ENTRY
 #define SOKOL_NO_ENTRY
 #endif

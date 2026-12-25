@@ -200,7 +200,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   MousePointerState mouse;
   InputAction last_action = InputAction::None;
   uint8_t last_action_modifiers = 0;
-  // Sampled with the action; asking the backend later could disagree.
+  // Sampled with the action.
   uint8_t modifiers_at_last_action = 0;
   InputBitset all_actions;
   InputBitset all_actions_repeat;

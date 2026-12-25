@@ -1,6 +1,5 @@
 #pragma once
 
-// Input values without a backend; input_system.h defines the sampler.
 
 #include <cstdint>
 #include <variant>
@@ -24,11 +23,10 @@ using MousePosition = raylib::Vector2;
 using GamepadAxis = raylib::GamepadAxis;
 using GamepadButton = raylib::GamepadButton;
 #else
-// Vector2Type, so host replacement applies here too.
 using MousePosition = Vector2Type;
 using GamepadAxis = int;
 
-// Distinct from int, or AnyInput gets duplicate alternatives.
+// Distinct from int: AnyInput alternatives.
 struct GamepadButton {
   int value = 0;
   GamepadButton() = default;
@@ -44,7 +42,7 @@ struct PointerSample {
   bool middle_down = false;
 };
 
-// Defined in input_system.h; samplers include it.
+// Defined in input_system.h.
 PointerSample sample_pointer();
 
 enum struct DeviceMedium {
@@ -130,4 +128,4 @@ using AnyInput =
     std::variant<KeyChord, GamepadAxisWithDir, GamepadButton, MouseAxisWithDir>;
 using ValidInputs = std::vector<AnyInput>;
 
-} // namespace afterhours::input_types
+}

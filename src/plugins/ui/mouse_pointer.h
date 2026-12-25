@@ -92,7 +92,6 @@ struct MousePointerState {
     return dx * dx + dy * dy > move_dead_zone_px * move_dead_zone_px;
   }
 
-  // Tests/replays hand in the sample, no backend needed.
   void update(float dt, EntityID hot_id) {
     update(dt, hot_id, input_types::sample_pointer());
   }

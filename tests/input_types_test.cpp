@@ -1,5 +1,3 @@
-// Input values and UI context with no backend in the TU.
-
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
@@ -52,7 +50,6 @@ int main() {
   CHECK(context.mouse.delta.x == 4.f);
   CHECK(context.mouse.click_count == 1);
 
-  // Exact = modifiers when the action arrived.
   context.last_action = ui::DefaultAction::WidgetPress;
   context.last_action_modifiers = KeyChord::MOD_CTRL;
   context.modifiers_at_last_action = KeyChord::MOD_CTRL | KeyChord::MOD_SHIFT;
