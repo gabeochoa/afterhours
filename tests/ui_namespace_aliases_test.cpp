@@ -1,5 +1,3 @@
-// Compile is most of the test: ui:: spellings, then both namespaces open.
-
 #ifndef AFTER_HOURS_USE_NONE
 #define AFTER_HOURS_USE_NONE 1
 #endif
