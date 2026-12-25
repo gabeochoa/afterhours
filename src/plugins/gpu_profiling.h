@@ -1,10 +1,5 @@
 #pragma once
 
-// GPU time per render pass via GL_TIME_ELAPSED queries, harvested frames
-// later so async mode never stalls. Passes are sequential (GL has one active
-// query) and boundaries flush raylib's batch. macOS raylib only; elsewhere
-// start() fails with reason(), never 0 ms.
-
 #include "profiling.h"
 
 #include <cstdint>
@@ -39,7 +34,6 @@ struct PassSample {
   }
 };
 
-// Interface so tests decide when results are ready, not a real GPU.
 struct QueryBackend {
   virtual ~QueryBackend() = default;
   virtual bool supported(std::string &reason) = 0;
@@ -115,7 +109,7 @@ inline std::unique_ptr<QueryBackend> default_backend(std::string &reason) {
 
 struct ProfilerOptions {
   Mode mode = Mode::Async;
-  std::size_t max_pending = 32; // beyond this, passes drop and count
+  std::size_t max_pending = 32;
 };
 
 class Profiler {
@@ -161,6 +155,7 @@ class Profiler {
     running_ = false;
   }
 
+  // GL has one active query, so nesting is refused, not merged.
   bool begin_pass(std::string_view name) {
     if (!running_) return false;
     if (active_query_) {
@@ -265,4 +260,4 @@ class Profiler {
   std::uint64_t dropped_ = 0, refused_nested_ = 0;
 };
 
-} // namespace afterhours::profiling::gpu
+}

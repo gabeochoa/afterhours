@@ -18,7 +18,6 @@ static void check(bool c, const std::string &what) {
   else std::fprintf(stderr, "  FAIL: %s\n", what.c_str());
 }
 
-// Finishes two polls after a pass ends.
 struct FakeGl : gpu::QueryBackend {
   std::uint32_t next = 1, active = 0;
   std::map<std::uint32_t, int> polls_left;
