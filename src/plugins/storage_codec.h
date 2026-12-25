@@ -2,6 +2,7 @@
 
 
 #include <charconv>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -10,6 +11,8 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "../core/hash.h"
 
 namespace afterhours::storage {
 
@@ -30,6 +33,9 @@ template <typename T> struct DecodeResult {
   std::optional<T> value;
   int found_version = 0;
   int current_version = 0;
+  // v1 reads unverified; encode writes checksummed v2 only.
+  int envelope_version = 0;
+  bool checksum_verified = false;
   std::string message;
 
   [[nodiscard]] bool ok() const {
@@ -39,37 +45,117 @@ template <typename T> struct DecodeResult {
 };
 
 namespace detail {
-inline constexpr std::string_view MAGIC = "afterhours-storage-codec/1";
+inline constexpr std::string_view MAGIC_PREFIX = "afterhours-storage-codec/";
+inline constexpr std::string_view MAGIC = "afterhours-storage-codec/2";
+inline constexpr int ENVELOPE_VERSION = 2;
 
-inline std::optional<int> parse_version(std::string_view text) {
-  if (text.empty()) return std::nullopt;
-  int value = 0;
-  const auto r = std::from_chars(text.data(), text.data() + text.size(), value);
-  if (r.ec != std::errc{} || r.ptr != text.data() + text.size())
+template <typename T>
+std::optional<T> parse_number(std::string_view text, int base = 10) {
+  T value{};
+  const auto r =
+      std::from_chars(text.data(), text.data() + text.size(), value, base);
+  if (text.empty() || r.ec != std::errc{} ||
+      r.ptr != text.data() + text.size())
     return std::nullopt;
   return value;
 }
+
+// Corruption only; covering the header protects the version.
+inline std::uint64_t envelope_checksum(std::string_view header,
+                                       std::string_view payload) {
+  const std::string bytes = std::string(header) + std::string(payload);
+  return core_hash(
+      {reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size()});
+}
+
+inline std::string checksum_text(std::uint64_t checksum) {
+  constexpr std::string_view digits = "0123456789abcdef";
+  std::string out(16, '0');
+  for (int i = 15; i >= 0; --i) {
+    out[static_cast<std::size_t>(i)] = digits[checksum & 0xF];
+    checksum >>= 4;
+  }
+  return out;
+}
+
+inline std::optional<std::uint64_t> parse_checksum(std::string_view text) {
+  return text.size() == 16 ? parse_number<std::uint64_t>(text, 16)
+                           : std::nullopt;
+}
+
 struct Envelope {
+  int envelope_version = 0;
   int version = 0;
   std::string_view payload;
   std::string_view error;
+  bool too_new = false;
+  bool checksum_verified = false;
 };
 
+// Version in the magic; line 3 misreads hex-starting v1 payloads.
 inline Envelope parse_envelope(std::string_view text) {
+  Envelope env;
   const auto first = text.find('\n');
-  if (first == std::string_view::npos || text.substr(0, first) != MAGIC)
-    return {0, {}, "not a storage-codec envelope"};
+  const std::string_view magic =
+      first == std::string_view::npos ? text : text.substr(0, first);
+  if (!magic.starts_with(MAGIC_PREFIX)) {
+    env.error = "not a storage-codec envelope";
+    return env;
+  }
+  const auto envelope = parse_number<int>(magic.substr(MAGIC_PREFIX.size()));
+  if (!envelope || *envelope < 1) {
+    env.error = "not a storage-codec envelope";
+    return env;
+  }
+  env.envelope_version = *envelope;
+  if (*envelope > ENVELOPE_VERSION) {
+    env.too_new = true;
+    env.error = "envelope version is newer than this build";
+    return env;
+  }
+  if (first == std::string_view::npos) {
+    env.error = "envelope has no payload separator";
+    return env;
+  }
   const auto rest = text.substr(first + 1);
   const auto second = rest.find('\n');
-  if (second == std::string_view::npos)
-    return {0, {}, "envelope has no payload separator"};
-  const auto found = parse_version(rest.substr(0, second));
-  if (!found || *found < 1)
-    return {0, {}, "envelope has a malformed version"};
-  return {*found, rest.substr(second + 1), {}};
+  if (second == std::string_view::npos) {
+    env.error = "envelope has no payload separator";
+    return env;
+  }
+  const auto found = parse_number<int>(rest.substr(0, second));
+  if (!found || *found < 1) {
+    env.error = "envelope has a malformed version";
+    return env;
+  }
+  env.version = *found;
+  const auto body = rest.substr(second + 1);
+  if (*envelope == 1) {
+    env.payload = body;
+    return env;
+  }
+  const auto third = body.find('\n');
+  if (third == std::string_view::npos) {
+    env.error = "envelope has no payload separator";
+    return env;
+  }
+  const auto stored = parse_checksum(body.substr(0, third));
+  if (!stored) {
+    env.error = "envelope has a malformed checksum";
+    return env;
+  }
+  env.payload = body.substr(third + 1);
+  if (*stored !=
+      envelope_checksum(text.substr(0, text.size() - body.size()), env.payload)) {
+    env.error = "envelope checksum doesn't match";
+    return env;
+  }
+  env.checksum_verified = true;
+  return env;
 }
 }
 
+// Payload version; nullopt if the checksum fails.
 inline std::optional<int> peek_version(std::string_view text) {
   const auto env = detail::parse_envelope(text);
   return env.error.empty() ? std::optional<int>(env.version) : std::nullopt;
@@ -114,13 +200,14 @@ public:
 
   [[nodiscard]] std::string encode(const T &value) const {
     const std::string body = encode_fn(value);
-    const std::string version_str = std::to_string(version);
+    std::string header(detail::MAGIC);
+    header += '\n';
+    header += std::to_string(version);
+    header += '\n';
     std::string out;
-    out.reserve(detail::MAGIC.size() + 1 + version_str.size() + 1 +
-                body.size());
-    out.append(detail::MAGIC);
-    out += '\n';
-    out += version_str;
+    out.reserve(header.size() + 17 + body.size());
+    out += header;
+    out += detail::checksum_text(detail::envelope_checksum(header, body));
     out += '\n';
     out += body;
     return out;
@@ -131,11 +218,14 @@ public:
     result.current_version = version;
 
     const auto env = detail::parse_envelope(text);
+    result.envelope_version = env.envelope_version;
+    result.found_version = env.version;
+    result.checksum_verified = env.checksum_verified;
     if (!env.error.empty()) {
+      if (env.too_new) result.status = DecodeStatus::TooNew;
       result.message = std::string(env.error);
       return result;
     }
-    result.found_version = env.version;
     std::string payload(env.payload);
 
     if (env.version > version) {
