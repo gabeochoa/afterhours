@@ -189,7 +189,7 @@ struct files : developer::Plugin {
 
   static bool maybe_install_e2e_test_roots(int argc, char *argv[]);
 
-  // PluginCore signature only; it aborts, because there is no safe default name.
+  // PluginCore signature only; aborts, no safe default name.
   static void add_singleton_components(Entity &entity) {
     add_singleton_components(entity, "", "resources");
   }
