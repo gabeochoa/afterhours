@@ -623,7 +623,6 @@ ElementResult color_swatch_button(HasUIContext auto &ctx, EntityParent ep_pair,
   auto [entity, parent] = deref(ep_pair);
   const float item_h = color_swatch_detail::row_height(ctx, config);
   const float pad_left = color_swatch_detail::button_pad(ctx, Axis::X);
-  const float pad_top = color_swatch_detail::button_pad(ctx, Axis::Y);
   const float chip_w = item_h * 1.5f;
   const float chip_h = std::max(10.f, item_h - 12.f);
 
@@ -637,8 +636,8 @@ ElementResult color_swatch_button(HasUIContext auto &ctx, EntityParent ep_pair,
   auto chip_config = ComponentConfig::inherit_from(config, "color_chip")
                          .with_size(ComponentSize{pixels(chip_w),
                                                   pixels(chip_h)})
-                         .with_absolute_position(
-                             0.f, (item_h - chip_h) * 0.5f - pad_top)
+                         .with_absolute_position(pad_left,
+                                                 (item_h - chip_h) * 0.5f)
                          .with_corner_radius(4.f)
                          .with_custom_background(value)
                          .with_ignore_pointer_events()

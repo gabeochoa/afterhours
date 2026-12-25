@@ -110,6 +110,16 @@ struct UIComponent : BaseComponent {
   bool should_hide = false;
   bool was_rendered_to_screen = false;
   bool absolute = false;
+  // Buttons: absolute children anchor to the box; containers keep content box.
+  bool absolute_children_use_box = false;
+  float absolute_extent(Axis a) const {
+    return absolute_children_use_box
+               ? computed[a]
+               : fmaxf(0.f, computed[a] - computed_padd[a]);
+  }
+  float absolute_padding(Axis a) const {
+    return absolute_children_use_box ? 0.f : computed_padd[a];
+  }
   bool skip_grid_snap = false;
   bool skip_when_tabbing = false;
   std::optional<float> focus_ring_offset;
