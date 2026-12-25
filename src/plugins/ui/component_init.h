@@ -799,6 +799,9 @@ Entity &parent, const ComponentConfig &config,
     hb->mode = *config.blend_mode;
   if (config.blur > 0.f)
     entity.addComponentIfMissing<HasBlur>().radius = config.blur;
+  if (auto *hc =
+          entity.toggleComponent<HasClipPath>(config.clip_path.has_value()))
+    hc->path = *config.clip_path;
   if (config.origin_x != 0.5f || config.origin_y != 0.5f) {
     auto &mods = entity.addComponentIfMissing<HasUIModifiers>();
     mods.origin_x = config.origin_x;

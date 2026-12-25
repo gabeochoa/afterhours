@@ -958,6 +958,41 @@ static inline WorldTransform resolve_world_transform(const Entity &entity,
   return out;
 }
 
+// Outermost clipped ancestor; nested panels paint into its capture.
+static inline const Entity *clip_path_root(const Entity &entity) {
+  const Entity *root = nullptr;
+  const Entity *current = &entity;
+  for (int depth = 0; depth < 64; ++depth) {
+    if (current->has<HasClipPath>())
+      root = current;
+    if (!current->has<UIComponent>())
+      break;
+    OptEntity parent =
+        UICollectionHolder::getEntityForID(current->get<UIComponent>().parent);
+    if (!parent.valid())
+      break;
+    current = &parent.asE();
+  }
+  return root;
+}
+
+// The box points map onto; 2D rotation stays in the captured pixels.
+static inline RectangleType clip_path_flat_rect(const Entity &root) {
+  RectangleType rect = root.get<UIComponent>().rect();
+  if (root.has<HasUIModifiers>())
+    rect = root.get<HasUIModifiers>().apply_modifier(rect);
+  return apply_ancestor_transform(root, rect);
+}
+
+static inline std::vector<Vector2Type>
+clip_path_screen_points(const Entity &root) {
+  const RectangleType rect = clip_path_flat_rect(root);
+  std::vector<Vector2Type> out;
+  for (const Vector2Type p : root.get<HasClipPath>().path.points)
+    out.push_back({rect.x + p.x * rect.width, rect.y + p.y * rect.height});
+  return out;
+}
+
 } // namespace detail
 
 } // namespace ui

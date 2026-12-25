@@ -86,6 +86,7 @@ struct ComponentConfig {
   bool debug_wrap = false;
   Size flex_gap = pixels(0.0f); // Spacing between children (CSS gap)
   bool clip_children = false;   // Enable scissor clipping for children
+  std::optional<ClipPath> clip_path;
   bool draggable_children =
       false; // Enable drag-and-drop reordering of children
 
@@ -997,6 +998,16 @@ struct ComponentConfig {
     return *this;
   }
 
+  /// Normalized polygon, points may exceed the box; raylib, else unclipped.
+  ComponentConfig &with_clip_path(std::span<const Vector2Type> points) {
+    clip_path = ClipPath{{points.begin(), points.end()}};
+    return *this;
+  }
+  ComponentConfig &with_clip_path(std::initializer_list<Vector2Type> points) {
+    return with_clip_path(
+        std::span<const Vector2Type>{points.begin(), points.size()});
+  }
+
   /// Set overflow behavior on a single axis (Axis::X or Axis::Y).
   ComponentConfig &with_overflow(Overflow overflow, Axis axis) {
     if (axis == Axis::X)
@@ -1590,6 +1601,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     // Clipping, overflow and scaling
     if (overrides.clip_children)
       merged.clip_children = true;
+    if (overrides.clip_path.has_value())
+      merged.clip_path = overrides.clip_path;
     if (overrides.draggable_children)
       merged.draggable_children = true;
     if (overrides.scaling_mode.has_value())
