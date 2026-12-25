@@ -1,6 +1,5 @@
 #pragma once
 
-// Portable accessibility tree plus queued actions; see docs/plugins.md.
 
 #include <cstdint>
 #include <mutex>
@@ -195,7 +194,7 @@ inline bool reachable(const Entity &entity) {
          !ui::detail::in_inert_subtree(entity);
 }
 
-} // namespace detail
+}
 
 // Queue for the next publish; false if unknown, disabled, or not offered.
 inline bool perform(std::uint64_t identity, Action action) {
@@ -214,7 +213,7 @@ inline bool perform(std::uint64_t identity, Action action) {
       return false;
     detail::queue().emplace_back(identity, action);
   }
-  frame_loop::request_frame(); // wake an on-demand loop
+  frame_loop::request_frame();
   return true;
 }
 
@@ -222,10 +221,9 @@ namespace detail {
 
 inline bool queue_from_platform(std::uint64_t identity, int action) {
   return action >= AH_AT_PRESS && action <= AH_AT_FOCUS &&
-         perform(identity, static_cast<Action>(action)); // same order
+         perform(identity, static_cast<Action>(action));
 }
 
-// A segment is not a tab stop: select it, then focus its tray.
 inline bool focus_through_tray(Entity &entity, EntityID &tray_id) {
   EntityID parent_id =
       entity.has<UIComponent>() ? entity.get<UIComponent>().parent : -1;
@@ -350,9 +348,9 @@ template <typename InputAction> struct Builder {
     if (emit && role == AccessibleRole::Group &&
         accessible_is_blank(name) &&
         accessible_is_blank(semantics->description))
-      emit = false; // unnamed group is layout
+      emit = false;
     if (emit && role == AccessibleRole::Image && accessible_is_blank(name))
-      emit = false; // unnamed image is decoration
+      emit = false;
 
     const RectangleType frame = emit ? visible_rect(entity, screen)
                                      : RectangleType{};
@@ -490,7 +488,7 @@ inline bool sync(void *target, int target_kind) {
 #endif
 }
 
-} // namespace detail
+}
 
 // After post-layout and HandleClicks, or a replayed press gets cleared.
 template <typename InputAction>
@@ -533,7 +531,7 @@ inline void detach() {
 #endif
 }
 
-} // namespace afterhours::ui::accessibility_bridge
+}
 
 namespace afterhours::ui {
 
@@ -549,4 +547,4 @@ struct PublishAccessibilityBridge : System<UIContext<InputAction>> {
   }
 };
 
-} // namespace afterhours::ui
+}

@@ -1,6 +1,6 @@
 #pragma once
 
-// C seam to the platform unit; frames are clipped, y-down logical points.
+// Frames are clipped, y-down logical points.
 
 #include <cstdint>
 
@@ -30,7 +30,7 @@ enum AhAtAction {
 
 enum AhAtTarget {
   AH_AT_WINDOW, // an NSWindow*, or null for the backend's own window
-  AH_AT_VIEW,   // an NSView* the canvas is drawn in
+  AH_AT_VIEW,
 };
 
 struct AhAtElement {
@@ -78,4 +78,4 @@ bool ah_at_sync(void *native_target, int target_kind,
 
 void ah_at_detach();
 
-} // extern "C"
+}

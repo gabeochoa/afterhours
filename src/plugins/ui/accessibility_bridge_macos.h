@@ -1,6 +1,6 @@
 #pragma once
 
-// AppKit adapter, one implementation unit per binary; objects outlive frames.
+// One implementation unit per binary.
 
 #if defined(__APPLE__)
 
@@ -22,7 +22,7 @@ inline AhAtActionFn &action_fn() {
 inline bool queue(std::uint64_t identity, int action) {
   return action_fn() && action_fn()(identity, action);
 }
-} // namespace ah_at_macos
+}
 
 @interface AhAtElementObject : NSAccessibilityElement
 @property std::uint64_t ahIdentity;
@@ -212,7 +212,7 @@ inline void release_records() {
   state().native.clear();
 }
 
-} // namespace ah_at_macos
+}
 
 extern "C" {
 
@@ -409,7 +409,6 @@ bool ah_at_sync(void *native_target, int target_kind,
 
     st.records = std::move(incoming);
 
-    // Frame-only movement notifies nobody; AT reads frames on demand.
     if (now_focused != was_focused) {
       fresh.focus_notifications++;
       id element = now_focused ? st.records[now_focused].object : view;
@@ -439,6 +438,6 @@ void ah_at_detach() {
   }
 }
 
-} // extern "C"
+}
 
-#endif // __APPLE__
+#endif

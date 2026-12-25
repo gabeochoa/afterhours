@@ -410,7 +410,6 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
       selected_index = i;
       changed = true;
     }
-    // The words sit on a label child, so the row names itself.
     detail::apply_accessibility(row.ent(), ComponentConfig{},
                                 AccessibleRole::Radio, labels[i],
                                 i == selected_index ? "on" : "off");

@@ -1,5 +1,4 @@
 
-// Real AppKit objects, no window: no VoiceOver cursor is proven here.
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/ui/accessibility_bridge.h>
 #include <afterhours/src/plugins/ui/accessibility_bridge_macos.h>
@@ -82,7 +81,7 @@ bool frame_is(id object, CGFloat x, CGFloat y, CGFloat w, CGFloat h) {
          close_to(frame.size.width, w) && close_to(frame.size.height, h);
 }
 
-} // namespace
+}
 
 TEST(a_drawn_screen_becomes_appkit_elements) {
   @autoreleasepool {
@@ -176,7 +175,7 @@ TEST(a_drawn_screen_becomes_appkit_elements) {
     CHECK(at::last_sync().updated == 8);
     CHECK(at::last_sync().layout_notifications == 0);
     CHECK(at::last_sync().value_notifications == 0);
-    CHECK(frame_is(save, 20, 350, 120, 40)); // its parent moved with it
+    CHECK(frame_is(save, 20, 350, 120, 40));
     at::publish(h.context());
     CHECK(at::apply_to_view((__bridge void *)view));
 

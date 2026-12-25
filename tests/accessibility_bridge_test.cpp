@@ -96,7 +96,7 @@ void run_clicks(ImmTestHarness &h) {
                            e->get<HasClickListener>(), 0.f);
 }
 
-} // namespace
+}
 
 TEST(a_widget_is_one_element_however_many_entities_it_took) {
   Harness h;
@@ -442,7 +442,7 @@ TEST(radios_say_their_names_and_which_one_is_on) {
     CHECK(group->children[1].value == "on");
     CHECK(group->children[0].pressable);
   }
-  CHECK(count_named("Small") == 1); // not again from its label child
+  CHECK(count_named("Small") == 1);
 }
 
 TEST(a_text_field_says_what_is_on_screen_and_takes_focus) {
@@ -472,7 +472,7 @@ TEST(a_text_field_says_what_is_on_screen_and_takes_focus) {
   CHECK(password && !password->pressable && password->focusable);
   const at::Element *field = at::find_by_identifier("name_field");
   CHECK(field && field->name == "Name");
-  CHECK(field && field->value.empty()); // a placeholder isn't typed text
+  CHECK(field && field->value.empty());
 
   CHECK(password && at::perform(password->identity, at::Action::Focus));
   at::publish(ctx);

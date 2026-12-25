@@ -786,7 +786,6 @@ $(OUT)/native_dialogs_async_test: ../src/plugins/native_dialogs.cpp
 $(OUT)/native_dialogs_macos_test: native_dialogs_macos_test.mm ../src/plugins/native_dialogs_macos.mm
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) $(filter %.mm,$^) -framework Cocoa -o $@
 
-# Real AppKit objects on a test-owned view.
 $(OUT)/accessibility_bridge_macos_test: CXXFLAGS_T += -DAFTER_HOURS_ENABLE_MACOS_ACCESSIBILITY -x objective-c++
 $(OUT)/accessibility_bridge_macos_test: LDFLAGS_T += -framework AppKit
 
