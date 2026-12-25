@@ -251,6 +251,12 @@ Uniform UI borders draw inside the component bounds at their configured width, w
 
 `with_skip_tabbing(true)` excludes a control from keyboard traversal without changing pointer input. Passing false or omitting it on a later frame restores traversal. A manually added `SkipWhenTabbing` tag remains independent and must be removed by its owner. Config state is available as `UIComponent::skip_when_tabbing`.
 
+## Snapshot undo
+
+`SnapshotHistory<Snapshot>` in `src/plugins/command_history.h` is undo for a tool with no commands to record. Capture the state before the frame's widgets run, then hand over both ends with `record_edit(frame_start, theme, suppressed, target)`, and call `undo(theme)` to step back.
+
+Consecutive changed frames are one gesture, so a drag undoes in one step instead of sixty. An unchanged frame closes the gesture, a different target name closes it too, and `close_gesture()` covers a tool that knows the pointer came up. The suppressed flag leaves the history alone for frames that weren't the person's doing, like undo itself or an import. Snapshots that can't spell `operator==` pass their comparison as the second template argument.
+
 ## Level scopes
 
 Include `src/core/level_scope.h` to switch levels inside one state. A `LevelScope` represents one load, owns its cleanup callbacks, and tracks every collection that holds the world. Entities those collections create while the scope is active belong to the load, including gameplay spawns, while permanent entities stay app-owned.

@@ -363,6 +363,7 @@ lighting_zones_test \
 	cleanup_order_test \
 	attachment_test \
 	canonical_snapshot_test \
+	snapshot_coalescing_test \
 	event_phases_test \
 	draw_only_test \
 	entity_pool_test \
