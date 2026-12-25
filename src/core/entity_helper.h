@@ -178,8 +178,8 @@ struct EntityHelper {
     get_default_collection().merge_entity_arrays();
   }
 
-  // Owner and default can differ. Merge is runner promotion: references stay
-  // valid, cleanup-marked drops, index snapshots cannot be invalidated.
+  // Owner and default can differ.
+  // Merge keeps refs valid and drops cleanup-marked entities.
   static void merge_entity_arrays_for(const Entity &entity) {
     if (entity.ah_owner_collection)
       entity.ah_owner_collection->merge_entity_arrays();

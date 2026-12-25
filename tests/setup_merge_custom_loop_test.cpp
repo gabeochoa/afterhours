@@ -38,7 +38,6 @@ enum struct Layer { Game };
 int main() {
   printf("=== piecemeal setup merges its singletons ===\n\n");
 
-  // Pending survives; cleanup-marked drops as any merge would.
   auto &ui_coll = ui::UICollectionHolder::get().collection;
   Entity &pending_ui = ui_coll.createEntity();
   pending_ui.addComponent<ui::UIComponentDebug>("pending");

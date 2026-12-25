@@ -409,7 +409,6 @@ static void register_layout_systems(SystemManager &sm) {
         std::make_unique<ui::UIPluginLayoutBridge<InputAction>>());
 }
 
-// One helper so neither registration path can miss the merge.
 static inline void ensure_tooltip_state() {
     if (EntityHelper::has_singleton<ui::TooltipState>()) return;
     Entity &e = EntityHelper::createPermanentEntity();
