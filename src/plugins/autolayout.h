@@ -1960,7 +1960,7 @@ struct AutoLayout {
         }
 
         if (should_warn) {
-          // Before warn_once, every pass, or stripe shows one frame.
+          // Before warn_once, every pass.
           child.layout_violation.wrap = true;
           warn_once(get_child_debug_name() + " in " +
                         get_parent_debug_name() + ": " + warn_reason,
@@ -2086,7 +2086,7 @@ struct AutoLayout {
                                            accumulated_snap_tolerance_y +
                                            BASE_OVERFLOW_TOLERANCE;
       if ((overflows_x || overflows_y) && !is_scroll_view) {
-        // Plain geometry, no tolerance; before warn_once.
+        // Plain geometry, no tolerance.
         child.layout_violation.overflow = true;
         if (overflows_x)
           child.layout_violation.past_right = child_end_x - sx;

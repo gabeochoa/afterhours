@@ -521,8 +521,7 @@ struct Theme {
   // floor is separate and still clamps.
   float min_font_size_warn_720p = 0.f;
 
-  // Runtime (not build flag) red stripe over child past parent content.
-  // Off draws nothing; text-in-own-box is AFTERHOURS_DEBUG_TEXT_OVERFLOW.
+  // Runtime stripe; off draws nothing.
   bool show_layout_violations = false;
 
   // ===== Font configuration =====

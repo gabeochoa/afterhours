@@ -348,7 +348,7 @@ void check_padding_and_layers(bool batched) {
   }
 }
 
-} // namespace
+}
 
 TEST(immediate_overflow_stripe) { check_overflow_stripe(false); }
 TEST(batched_overflow_stripe) { check_overflow_stripe(true); }

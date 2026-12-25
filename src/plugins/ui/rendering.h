@@ -1647,11 +1647,10 @@ draw_texture_in_rect(texture_manager::Texture texture, RectangleType rect,
 
 namespace detail {
 
-// Layout decided; do not re-detect here. Stripe = part past parent;
-// wrap-only gets leading bar; overflow wins over wrap bar.
+// Layout decided; wrap-only gets leading bar.
 struct LayoutViolationStripe {
   RectangleType rect;
-  // Shape cannot say orientation (narrow+tall stripe).
+  // Shape cannot say orientation.
   bool off_the_bottom = false;
 };
 
@@ -1665,7 +1664,7 @@ layout_violation_stripes(const Entity &entity) {
   if (!v.any())
     return out;
 
-  // Margin box: amounts include margin.
+  // Margin box.
   RectangleType box{cmp.computed_rel[Axis::X], cmp.computed_rel[Axis::Y],
                     std::max(0.f, cmp.computed[Axis::X]) +
                         cmp.computed_margin[Axis::X],
@@ -1674,7 +1673,6 @@ layout_violation_stripes(const Entity &entity) {
   const float laid_out_w = box.width, laid_out_h = box.height;
   if (entity.has<HasUIModifiers>())
     box = entity.get<HasUIModifiers>().apply_modifier(box);
-  // Scale read back off transformed box.
   box = apply_ancestor_transform(entity, box);
   const float scale_x = laid_out_w > 0.f ? box.width / laid_out_w : 1.f;
   const float scale_y = laid_out_h > 0.f ? box.height / laid_out_h : 1.f;
@@ -1705,11 +1703,11 @@ inline constexpr Color kLayoutViolationFill{255, 40, 40, 110};
 inline constexpr Color kLayoutViolationEdge{255, 40, 40, 255};
 inline constexpr float kLayoutViolationEdgePx = 2.f;
 
-// After layer widgets, deliberately unclipped (scissor would hide it).
+// Unclipped: scissor would hide stripe.
 template <typename InputAction, typename Draw>
 void draw_layer_layout_violations(UIContext<InputAction> &context,
                                   size_t begin, size_t end, Draw draw) {
-  // Context theme, not build-time snapshot: debug key answers now.
+  // Context theme, not build snapshot.
   if (!context.theme.show_layout_violations)
     return;
   for (size_t index = begin; index < end; ++index) {

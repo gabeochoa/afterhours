@@ -27,10 +27,9 @@ namespace ui {
 
 struct AutoLayoutRoot : BaseComponent {};
 
-// Last pass detection, recorded at warning site before warn_once.
-// Amounts past parent content box; clean pass clears.
+// Last pass; clean pass clears.
 struct LayoutViolation {
-  // May land inside after wrapping: amounts can be zero.
+  // May land inside after wrapping.
   bool wrap = false;
   bool overflow = false;
   float past_right = 0.f;
