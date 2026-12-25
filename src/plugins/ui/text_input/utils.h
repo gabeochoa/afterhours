@@ -4,6 +4,7 @@
 #include "../../clipboard.h"
 #include "../../input_system.h"
 #include "../../../core/key_codes.h"
+#include "../../../mouse_edges.h"
 #include "../text_selection.h"
 #include "../text_units.h"
 #include "../ui_collection.h"
@@ -12,9 +13,11 @@
 #include "state.h"
 #include "text_area_state.h"
 #include <cctype>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace afterhours {
 namespace text_input {
@@ -761,13 +764,11 @@ enum class EditCommand {
   Redo,
 };
 
-/// Run one EditCommand against a state. Deletions take the selection when
-/// there is one, like the keys do. Mutations are refused while readonly, and
-/// Copy, Cut, and Paste are refused when the field disables them. Copy and
-/// SelectAll are not mutations.
+/// State alone; readonly/disabled refuse mutations.
 /// Returns true if the command did
 /// something (for Paste: the clipboard was non-empty; for Copy: there was
 /// a selection to copy).
+/// Bound fields need bound overload/queue, or edit drops.
 inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
   const bool mutation = cmd != EditCommand::Copy && cmd != EditCommand::SelectAll;
   if (mutation && s.readonly)
@@ -810,9 +811,12 @@ inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
     return true;
   }
   case EditCommand::Undo:
-    return s.undo();
-  case EditCommand::Redo:
-    return s.redo();
+  case EditCommand::Redo: {
+    const bool did = cmd == EditCommand::Undo ? s.undo() : s.redo();
+    if (did)
+      reset_blink(s);
+    return did;
+  }
   case EditCommand::DeleteBack:
   case EditCommand::DeleteForward:
   case EditCommand::DeleteWordBack:
@@ -844,11 +848,26 @@ inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
   return false;
 }
 
+/// Host rewrite first; bound takes result.
+template <typename State>
+  requires AnyTextInputState<State>
+inline bool apply_edit_command(State &s, std::string &bound,
+                               EditCommand cmd) {
+  if (s.text() != bound)
+    replace_text_externally(s, bound);
+  const bool did = apply_edit_command(s, cmd);
+  if constexpr (AnyTextAreaState<State>) {
+    if (did)
+      s.rebuild_line_index();
+  }
+  bound = s.text();
+  return did;
+}
+
 /// Dispatch a command onto whichever text state an entity carries -- the
 /// single-line field's or the text area's. A text area's line index is
 /// rebuilt after a mutation, as its widget does. False when the entity has
-/// no text state, or the command did nothing. An app with a focused entity
-/// (ctx.focus_id) sends menu/toolbar edits through here.
+/// no text state, or nothing did. Focused: queue_edit_command.
 inline bool apply_edit_command_to_entity(Entity &entity, EditCommand cmd) {
   if (entity.has<HasTextAreaState>()) {
     auto &s = entity.get<HasTextAreaState>();
@@ -862,6 +881,86 @@ inline bool apply_edit_command_to_entity(Entity &entity, EditCommand cmd) {
   return false;
 }
 
+inline bool apply_edit_command_to_entity(Entity &entity, std::string &bound,
+                                         EditCommand cmd) {
+  if (entity.has<HasTextAreaState>())
+    return apply_edit_command(entity.get<HasTextAreaState>(), bound, cmd);
+  if (entity.has<HasTextInputState>())
+    return apply_edit_command(entity.get<HasTextInputState>(), bound, cmd);
+  return false;
+}
+
+struct HasPendingEditCommands : BaseComponent {
+  struct Queued {
+    EditCommand command;
+    std::uint64_t queued_frame;
+  };
+  std::vector<Queued> commands;
+};
+
+inline Entity *text_state_owner(Entity &entity) {
+  if (entity.has<HasTextAreaState>() || entity.has<HasTextInputState>())
+    return &entity;
+  if (!entity.has<ui::UIComponent>())
+    return nullptr;
+  OptEntity parent = ui::UICollectionHolder::getEntityForID(
+      entity.get<ui::UIComponent>().parent);
+  if (parent.has_value() && (parent.asE().has<HasTextAreaState>() ||
+                             parent.asE().has<HasTextInputState>()))
+    return &parent.asE();
+  return nullptr;
+}
+
+/// Next widget call; disabled drops, expires after next frame. UI thread.
+inline bool queue_edit_command(Entity &entity, EditCommand cmd) {
+  Entity *owner = text_state_owner(entity);
+  if (!owner)
+    return false;
+  owner->addComponentIfMissing<HasPendingEditCommands>().commands.push_back(
+      {cmd, mouse_edges::frame()});
+  return true;
+}
+
+inline bool queue_edit_command(EntityID id, EditCommand cmd) {
+  OptEntity entity = ui::UICollectionHolder::getEntityForID(id);
+  if (!entity.has_value())
+    return false;
+  return queue_edit_command(entity.asE(), cmd);
+}
+
+template <typename State>
+  requires AnyTextInputState<State>
+inline bool consume_queued_edit_commands(Entity &entity, State &s,
+                                         std::string &bound) {
+  if (!entity.has<HasPendingEditCommands>())
+    return false;
+  auto &pending = entity.get<HasPendingEditCommands>();
+  if (pending.commands.empty())
+    return false;
+  // Swap first: clipboard may queue another edit.
+  std::vector<HasPendingEditCommands::Queued> batch;
+  batch.swap(pending.commands);
+
+  if (s.disabled)
+    return false;
+
+  const std::uint64_t now = mouse_edges::frame();
+  size_t expired = 0;
+  bool did_any = false;
+  for (const auto &queued : batch) {
+    if (now > queued.queued_frame + 1) {
+      ++expired;
+      continue;
+    }
+    did_any = apply_edit_command(s, bound, queued.command) || did_any;
+  }
+  if (expired > 0)
+    log_warn("text_input: dropped {} queued edit command(s) for entity {} -- "
+             "the field did not build in the frame they were queued in or "
+             "the one after it",
+             expired, entity.id);
+  return did_any;
+}
 
 } // namespace text_input
 } // namespace afterhours

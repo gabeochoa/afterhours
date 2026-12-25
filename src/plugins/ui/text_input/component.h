@@ -140,6 +140,8 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   state.paste_disabled = config.text_paste_disabled;
   state.escape_blurs = config.text_escape_blurs;
 
+  consume_queued_edit_commands(entity, state, text);
+
   // Disabled: skip focus entirely, render with reduced opacity
   if (state.disabled) {
     config.opacity = std::min(config.opacity, ctx.theme.disabled_opacity);
