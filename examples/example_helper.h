@@ -8,7 +8,6 @@
 // AFTER_HOURS_EXAMPLE_TEST_INPUT for synthetic clicks in headless UI tests.
 // Define AFTER_HOURS_EXAMPLE_E2E for the script-runner harness.
 // Examples should only opt into the sections they actually demonstrate.
-// Build file must put afterhours on the path (-isystem).
 
 #include <cmath>
 #include <cstdio>

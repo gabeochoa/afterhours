@@ -8,7 +8,6 @@
 #
 # The import lib is a build output, not checked in.
 
-# Pin <afterhours/...> to this checkout, not a sibling.
 AFTERHOURS_ROOT := $(realpath ../..)
 INCLUDE_ROOT := $(CURDIR)/.afh-include
 $(shell mkdir -p $(INCLUDE_ROOT) && ln -sfn $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours)

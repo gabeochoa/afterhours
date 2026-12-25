@@ -2,7 +2,7 @@
 #include <cstdio>
 #include <string>
 
-// Relative on purpose: -isystem would silence the pedantic warnings.
+// Relative: -isystem would silence pedantic warnings.
 #include "../../../../src/graphics_common.h"
 
 int main() {

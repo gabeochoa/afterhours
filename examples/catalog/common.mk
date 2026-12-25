@@ -22,7 +22,7 @@ ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../..)
 OUT  := $(ROOT)/output
 $(shell mkdir -p $(OUT))
 
-# Make's builtin CXX=c++ counts as defined, so ?= never fires.
+# Builtin CXX=c++ counts as defined.
 ifeq ($(origin CXX),default)
 CXX := clang++
 endif
@@ -51,12 +51,12 @@ endif
 # (or fails outright). Same pattern as examples/Makefile: a private include
 # dir holding a symlink named exactly `afterhours` -> this checkout root.
 AFH_INCLUDE := $(ROOT)/examples/catalog/.afh-include
-# Create once: ln -sfn unlinks headers under parallel compiles.
+# Create once: relinking breaks parallel compiles.
 $(shell mkdir -p $(AFH_INCLUDE); \
     [ -L $(AFH_INCLUDE)/afterhours ] || ln -s $(ROOT) $(AFH_INCLUDE)/afterhours 2>/dev/null; \
     [ "$$(readlink $(AFH_INCLUDE)/afterhours)" = "$(ROOT)" ] || ln -sfn $(ROOT) $(AFH_INCLUDE)/afterhours)
 
-# C++20; -isystem library, so warnings grade the example.
+# -isystem library: warnings grade the example.
 # -MD, not -MMD: vendor headers arrive via -isystem, and -MMD omits system
 # headers by definition, so dependency tracking would silently cover nothing.
 # $(ROOT)/vendor is magic_enum/fmt.

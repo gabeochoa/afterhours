@@ -8,7 +8,6 @@
 # `make web` is one em++ invocation (emcc doesn't link libc++) and
 # needs nothing but the Emscripten SDK (see README).
 
-# Pin <afterhours/...> to this checkout, not a sibling.
 AFTERHOURS_ROOT := $(realpath ../..)
 INCLUDE_ROOT := $(CURDIR)/.afh-include
 $(shell mkdir -p $(INCLUDE_ROOT) && ln -sfn $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours)
