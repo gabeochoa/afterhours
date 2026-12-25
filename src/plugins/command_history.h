@@ -174,7 +174,6 @@ make_command(std::function<void(State &)> do_fn,
 }
 
 /// A pause or a different target breaks coalescing.
-/// `Equal` covers snapshots that can't spell operator==.
 template <typename Snapshot, typename Equal = std::equal_to<Snapshot>>
 struct SnapshotHistory {
   std::vector<Snapshot> undo_stack;
@@ -192,7 +191,7 @@ struct SnapshotHistory {
   [[nodiscard]] size_t redo_count() const { return redo_stack.size(); }
   [[nodiscard]] bool gesture_open() const { return open; }
 
-  /// `suppressed` (undo, an import) leaves the open gesture as it was.
+  /// `suppressed` leaves an open gesture open.
   void record_edit(const Snapshot &frame_start, const Snapshot &frame_end,
                    bool suppressed = false, std::string_view target = {}) {
     if (suppressed)
