@@ -1018,7 +1018,7 @@ inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
       tint, segments);
 }
 
-// dst must be active; kernel carried here so glass needs no resources dir.
+// dst must be the active target.
 inline bool blur_render_texture_region(const graphics::RenderTextureType &src,
                                        const graphics::RenderTextureType &dst,
                                        RectangleType src_rect,

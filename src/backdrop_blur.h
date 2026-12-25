@@ -123,7 +123,7 @@ blur_region(graphics::RenderTextureType &source, RectangleType rect,
     region.held.push_back(next);
     if (!begin_texture_mode(next->rt))
       return false;
-    // Clear depth too: a fresh raylib target's depth is whatever the driver gave.
+    // Clear depth too: a fresh raylib target's depth is driver garbage.
     detail::clear_layer_background(Color{0, 0, 0, 0});
     const bool ok = blur_render_texture_region(
         *current, next->rt, current_rect,
