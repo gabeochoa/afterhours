@@ -83,7 +83,6 @@ bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
   return true;
 }
 
-// Parent content origin, last layout: where an absolute (0,0) child lands.
 inline Vector2Type content_origin(const UIComponent &parent) {
   return {parent.computed_rel[Axis::X] + parent.computed_margin[Axis::left] +
               parent.computed_padd[Axis::left],
@@ -440,11 +439,10 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   const bool was_open =
       entity.template has<HasMenuState>() &&
       entity.template get<HasMenuState>().was_open_last_frame;
-  // Steady closed builds nothing; history spelling also avoids mk().
   if (!open && !was_open) return ElementResult{false, entity};
   auto &state = entity.template addComponentIfMissing<HasMenuState>();
 
-  // Absolute zero-size holder: flow cannot move it, so first frame knows it.
+  // Absolute zero-size holder: known on first frame.
   ComponentConfig root_config =
       ComponentConfig::inherit_from(config, "popover_root")
           .with_size(ComponentSize{pixels(0.f), pixels(0.f)})
@@ -473,7 +471,6 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   const auto placed = overlay::place(anchor, width, height, ctx.screen_width,
                                      ctx.screen_height, preferred);
 
-  // Parent last layout (same staleness holder rect had).
   const Vector2Type root_at =
       detail::content_origin(parent.template get<UIComponent>());
 
@@ -502,13 +499,12 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   return ElementResult{true, panel.ent()};
 }
 
-// Caller-owned, one per popover, not shared.
+// Caller-owned, one per popover.
 struct PopoverHistory {
   bool was_open = false;
 };
 
-// Mints nothing steady-closed (parent+slot, no mk()). Nullopt when body
-// should not run; caller close runs once, dismissal returns final frame.
+// Nothing minted steady-closed; dismissal returns final frame.
 inline std::optional<ElementResult> popover(
     HasUIContext auto &ctx, Entity &parent, EntityID slot,
     PopoverHistory &history, const RectangleType &anchor, bool &open,
@@ -519,7 +515,7 @@ inline std::optional<ElementResult> popover(
     return std::nullopt;
   ElementResult panel = popover(ctx, mk(parent, slot, location), anchor, open,
                                 preferred, config);
-  // open as left, not as arrived: dismissal already ran its transition.
+  // Open as left: dismissal already transitioned.
   history.was_open = open;
   return panel ? std::optional(panel) : std::nullopt;
 }
