@@ -9,7 +9,7 @@
 
 namespace afterhours::code_lexer {
 
-// A scanner, not a parser: fragments degrade to mostly right, not nothing.
+// A scanner, not a parser: fragments degrade, not vanish.
 
 enum class Language { Plain, C, Cpp, Python, JavaScript, Json, Hash, Sql, Slash };
 enum class Mode { Code, LineComment, BlockComment, Single, Double, Template, TripleSingle, TripleDouble, Raw };
@@ -61,7 +61,7 @@ inline Language language(std::string_view path) {
   return Language::Plain;
 }
 
-// An unknown tag is Plain, never another language's keywords.
+// Unknown tag = Plain, never a guess.
 inline Language language_from_tag(std::string_view tag) {
   std::string lower(tag);
   for (char &c : lower)
@@ -91,7 +91,7 @@ inline Language language_from_tag(std::string_view tag) {
   return Language::Plain;
 }
 
-// Cache one per line and re-lex only from the first changed incoming state.
+// Cache per line; re-lex from the first changed incoming state.
 struct State {
   Mode mode = Mode::Code;
   unsigned char skip = 0;
@@ -331,7 +331,7 @@ inline std::vector<Token> tokenize(std::string_view text, Language lang,
   return out;
 }
 
-// The newline must still reach the scanner, or a line comment never ends.
+// The newline must reach the scanner, or line comments never end.
 inline std::vector<Token> tokenize_line(std::string_view text, Language lang,
                                         State &state, bool newline = true) {
   std::vector<Token> tokens = tokenize(text, lang, state);

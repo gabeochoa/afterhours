@@ -10,7 +10,7 @@
 
 namespace afterhours::markdown {
 
-// Quotes, ordered lists, rules and nested emphasis come back as paragraph text.
+// Quotes, ordered lists, rules, nested emphasis: paragraph text.
 
 enum class Kind { Heading, Paragraph, ListItem, Code, Image, Table, Blank };
 
@@ -24,7 +24,7 @@ struct Span {
   size_t begin = 0; // bytes of the block's visible text
   size_t end = 0;
   Style style = Style::Link;
-  std::string target; // links and images only
+  std::string target;
 };
 
 struct Block {
@@ -112,7 +112,7 @@ inline std::string inline_spans(std::string_view text, std::vector<Span> &spans,
               std::string_view::npos) {
         std::string target = detail::link_target(text, close + 2, end);
         const std::string_view label = text.substr(i + 1, close - i - 1);
-        // Web targets survive too; opening one is the app's call.
+        // Web targets survive; opening is the app's call.
         if (target.empty())
           out += label;
         else
@@ -147,7 +147,7 @@ inline std::string inline_spans(std::string_view text, std::vector<Span> &spans,
   return out;
 }
 
-// GitHub's heading anchor: lowercase, spaces to '-', punctuation dropped.
+// GitHub's heading anchor.
 inline std::string slug(std::string_view heading) {
   std::string out;
   for (const unsigned char c : heading) {
