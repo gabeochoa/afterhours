@@ -233,7 +233,7 @@ std::pair<int, std::vector<std::string>> pose_renderer(bool legacy,
                       true);
   return {visited, draw_signature()};
 }
-} // namespace
+}
 
 template <typename Renderer> void check_renderer(const char *name) {
   std::size_t total = 0;

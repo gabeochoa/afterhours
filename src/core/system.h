@@ -34,7 +34,7 @@ namespace afterhours {
 template<typename T>
 struct Not {};
 
-// This component may be a subclass; the callback still receives T&.
+// May be a subclass; callbacks still get T&.
 template<typename T>
 struct Derived {
     static_assert(std::is_base_of_v<BaseComponent, T>,
@@ -535,7 +535,6 @@ struct System
         }
     }
 
-    // One exact singleton holder is the only entity that can match.
     template<typename>
     struct OnlySingletons;
     template<typename... Cs>
