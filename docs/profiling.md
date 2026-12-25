@@ -80,3 +80,10 @@ nice -n 10 make -C tests -j2 profiling-render-benchmark PROFILING_FONT=/path/to/
 The layout benchmark excludes drawing. The renderer benchmark uses Raylib and waits
 for GPU completion. Optional arguments select frame count, font and refresh cap;
 see [measurements](profiling-measurements.md) for the exact runs and limits.
+
+## GPU passes
+
+`gpu::Profiler`: `start()` with a live GL context, `auto p = profiler.pass("world")`
+per pass, `end_frame()` each frame, `publish(collector)` for `gpu.<pass>` counters.
+Passes can't nest; macOS raylib only, elsewhere `reason()` says why. `shutdown()`
+before the context dies.
