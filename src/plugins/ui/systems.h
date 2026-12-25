@@ -137,6 +137,11 @@ static inline bool in_inert_subtree(const Entity &entity) {
   return false;
 }
 
+static inline bool pointer_opted_out(const Entity &entity) {
+  return entity.has<IgnorePointerEvents>() ||
+         entity.hasTag(UITag::DrawOnly) || in_inert_subtree(entity);
+}
+
 // Nearest ancestor (not self) that can drag: it may claim a press that
 // started on a child once the pointer moves past the drag threshold.
 static inline EntityID nearest_drag_ancestor(EntityID id) {
@@ -939,8 +944,7 @@ private:
                    Hoverable>())
       return false;
     // Opted out of hit-testing entirely: the element behind it wins instead.
-    if (e.has<IgnorePointerEvents>() || e.hasTag(UITag::DrawOnly) ||
-        detail::in_inert_subtree(e))
+    if (detail::pointer_opted_out(e))
       return false;
     if (!cmp.was_rendered_to_screen)
       return false;
@@ -2210,6 +2214,8 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
               continue;
 
             Entity &child = child_opt.asE();
+            if (detail::pointer_opted_out(child))
+              continue;
             auto &child_cmp = child.get<UIComponent>();
             const RectangleType drawn =
                 detail::apply_ancestor_transform(child, child_cmp.rect());
@@ -2364,7 +2370,8 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
     if (!cmp.was_rendered_to_screen || cmp.should_hide ||
         entity.has<ShouldHide>() ||
         context->pointer_is_owned_externally() ||
-        !context->is_input_allowed(entity.id)) {
+        !context->is_input_allowed(entity.id) ||
+        detail::pointer_opted_out(entity)) {
       scroll.dragging_scrollbar = false;
       return;
     }
@@ -2561,7 +2568,8 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
       return;
 
     if (!context || context->pointer_is_owned_externally() ||
-        !context->is_input_allowed(entity.id))
+        !context->is_input_allowed(entity.id) ||
+        detail::pointer_opted_out(entity))
       return;
 
     if (!detail::point_in_hit_rect(entity, cmp, context->mouse.pos))

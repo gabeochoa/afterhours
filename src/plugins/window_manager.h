@@ -180,8 +180,8 @@ struct window_manager : developer::Plugin {
       return headless_resolution;
     }
     return Resolution{
-        .width = static_cast<int>(static_cast<float>(w) / dpi),
-        .height = static_cast<int>(static_cast<float>(h) / dpi),
+        .width = static_cast<int>(std::round(static_cast<float>(w) / dpi)),
+        .height = static_cast<int>(std::round(static_cast<float>(h) / dpi)),
     };
   }
 
@@ -261,8 +261,8 @@ struct window_manager : developer::Plugin {
   // It also has an inverse now, which an OS cursor rect, an IME candidate
   // window or a drag hit region all need.
   struct Viewport {
-    RectangleType dest{}; // content's rect in window space
-    float scale = 1.f;    // content pixels per window pixel
+    RectangleType dest{}; // logical window pixels
+    float scale = 1.f; // content per logical pixel
   };
 
   // Identity when there is no resolution to letterbox against, so a caller
@@ -297,16 +297,24 @@ struct window_manager : developer::Plugin {
     return vp;
   }
 
-  // Outside the letterbox returns the point unchanged, matching what
-  // get_mouse_position did with a cursor over a bar.
   static Vector2Type window_to_content(Vector2Type p, int window_w,
                                        int window_h) {
     const Viewport vp = content_viewport(window_w, window_h);
-    if (p.x < vp.dest.x || p.x > vp.dest.x + vp.dest.width ||
-        p.y < vp.dest.y || p.y > vp.dest.y + vp.dest.height)
-      return p;
     return Vector2Type{(p.x - vp.dest.x) * vp.scale,
                        (p.y - vp.dest.y) * vp.scale};
+  }
+
+  static Vector2Type window_delta_to_content(Vector2Type d, int window_w,
+                                             int window_h) {
+    const float scale = content_viewport(window_w, window_h).scale;
+    return Vector2Type{d.x * scale, d.y * scale};
+  }
+  static Vector2Type content_delta_to_window(Vector2Type d, int window_w,
+                                             int window_h) {
+    const float scale = content_viewport(window_w, window_h).scale;
+    if (scale <= 0.f)
+      return d;
+    return Vector2Type{d.x / scale, d.y / scale};
   }
 
   static Vector2Type content_to_window(Vector2Type p, int window_w,
