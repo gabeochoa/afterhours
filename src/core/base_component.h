@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <memory>
 #include <type_traits>
 #include <vector>
@@ -30,12 +31,34 @@ inline ComponentID get_unique_id() noexcept {
   return lastID++;
 }
 
+inline std::array<bool, max_num_components> &destroy_on_cleanup_table() {
+  static std::array<bool, max_num_components> table{};
+  return table;
+}
+inline bool &any_destroy_on_cleanup() {
+  static bool any = false;
+  return any;
+}
 } // namespace internal
+
+template <typename T, typename = void>
+struct destroys_on_cleanup : std::false_type {};
+template <typename T>
+struct destroys_on_cleanup<
+    T, std::void_t<decltype(T::destroy_on_cleanup)>>
+    : std::bool_constant<T::destroy_on_cleanup> {};
 
 template <typename T> inline ComponentID get_type_id() noexcept {
   static_assert(std::is_base_of<BaseComponent, T>::value,
                 "T must inherit from BaseComponent");
-  static ComponentID typeID{internal::get_unique_id()};
+  static const ComponentID typeID = [] {
+    const ComponentID id = internal::get_unique_id();
+    if constexpr (destroys_on_cleanup<T>::value) {
+      internal::destroy_on_cleanup_table()[id] = true;
+      internal::any_destroy_on_cleanup() = true;
+    }
+    return id;
+  }();
   return typeID;
 }
 } // namespace components
