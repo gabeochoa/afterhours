@@ -51,7 +51,6 @@ inline std::uint64_t laid_out_generation() {
 }
 
 namespace detail {
-// Repeated bumps collapse.
 inline void bump_layout_generation() {
   layout_generation_storage() = laid_out_generation_storage() + 1;
 }

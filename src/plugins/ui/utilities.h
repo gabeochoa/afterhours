@@ -293,8 +293,7 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
         std::make_unique<ui::HandleSelectOnFocus<InputAction>>());
     systems.push_back(
         std::make_unique<ui::ComputeVisualFocusId<InputAction>>());
-    // Gated relayout + idempotent scroll remeasure/sync.
-    // Hits already dispatched on seen rects; moved pointer results lag one frame.
+    // Hits use seen rects; moved-pointer results lag one frame.
     {
         auto relayout = std::make_unique<ui::RunAutoLayout>();
         relayout->only_if_invalidated = true;

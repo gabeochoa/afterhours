@@ -2171,7 +2171,6 @@ struct AutoLayout {
     al.solve_violations(widget);
     al.compute_relative_positions(widget);
     al.compute_rect_bounds(widget);
-    // Stamp only; pass acknowledges.
     al.stamp_generation(widget, detail::current_layout_stamp());
   }
 
