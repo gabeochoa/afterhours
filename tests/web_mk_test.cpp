@@ -1,4 +1,4 @@
-// Real make, dry runs only: no emcc here, and HOME is a temp dir so a real emsdk cannot leak in.
+// Dry runs; temp HOME keeps a real emsdk out.
 
 #include <array>
 #include <cstdio>

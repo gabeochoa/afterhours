@@ -11,15 +11,7 @@
 #   OBJ_DIR := ./output
 #   include vendor/afterhours/tools/web.mk
 #
-# Defaults: ~/emsdk (PATH em++ wins), raylib cloned into $(OBJ_DIR)/raylib-src. Overrides:
-#
-#   EMSDK := F:/emsdk                   # an emsdk that isn't in your home dir
-#   RAYLIB_WEB_SRC := /path/to/raylib   # a checkout you already have
-#   RAYLIB_WEB_VERSION := 5.5           # tag the automatic clone checks out
-#   WEB_AUTO_CLONE_RAYLIB := 0          # never touch the network; print how
-#   WEB_INITIAL_MEMORY := 268435456     # 256 MB, if 128 MB isn't enough
-#   WEB_USE_ASYNCIFY := 0               # your loop is emscripten_set_main_loop
-#
+# Defaults: ~/emsdk (PATH em++ wins), raylib cloned into $(OBJ_DIR)/raylib-src.
 # Optional before include:
 #   define WEB_STAGE_TRIM
 #   	rm -rf $(1)/dev_only_assets
@@ -28,7 +20,6 @@
 # Known-good link flags (do not "improve" without re-testing audio):
 #   - no ALLOW_MEMORY_GROWTH (miniaudio ScriptProcessorNode + HEAPF32 views)
 #   - EXPORTED_RUNTIME_METHODS includes HEAPF32
-#   - ASYNCIFY for a blocking main loop (WEB_USE_ASYNCIFY := 0 for a callback loop)
 #   - tools/web/shell.html (fullscreen gesture + full-bleed canvas)
 
 # Directory of this file (…/afterhours/tools/), even when included from a game.
@@ -64,7 +55,6 @@ ifeq ($(shell command -v em++ >/dev/null 2>&1 && echo ok),)
   ifneq ($(wildcard $(EMSCRIPTEN)/em++)$(wildcard $(EMSCRIPTEN)/em++.bat),)
     export PATH := $(EMSCRIPTEN_PATH):$(EMSDK_PATH):$(EMSDK_NODE_PATH):$(PATH)
     export EMSDK
-    # node.exe on Windows, bin/node elsewhere.
     ifneq ($(wildcard $(EMSDK_NODE_DIR)/node.exe),)
       export EMSDK_NODE := $(EMSDK_NODE_DIR)/node.exe
     else ifneq ($(wildcard $(EMSDK_NODE_DIR)/bin/node),)
@@ -78,7 +68,7 @@ RAYLIB_WEB_VERSION ?= 5.5
 WEB_AUTO_CLONE_RAYLIB ?= 1
 RAYLIB_WEB_A ?= $(RAYLIB_WEB_SRC)/src/libraylib.a
 
-# 128 MB: mobile Safari kills 512 MB tabs, and ALLOW_MEMORY_GROWTH detaches miniaudio's HEAPF32.
+# 128 MB: mobile Safari kills 512 MB; growth detaches miniaudio HEAPF32.
 WEB_INITIAL_MEMORY ?= 134217728
 
 # On by default: off under a blocking loop is a hung tab, not a smaller game.
