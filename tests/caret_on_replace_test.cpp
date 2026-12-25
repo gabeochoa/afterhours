@@ -64,21 +64,21 @@ struct Area {
   }
 };
 
-} // namespace
+}
 
 TEST(a_host_seeded_empty_field_continues_at_the_end) {
   Area a;
   a.set_placement = true;
   a.placement = CaretOnReplace::End;
-  a.build(); // created empty, so the caret is 0
+  a.build();
   CHECK(a.state().cursor_position == 0);
 
-  a.text = "mine"; // the host rebinds the draft
+  a.text = "mine";
   a.build();
   CHECK(a.state().text() == "mine");
   CHECK(a.state().cursor_position == 4);
   a.type(" again");
-  CHECK(a.text == "mine again"); // not " againmine"
+  CHECK(a.text == "mine again");
 }
 
 TEST(the_default_still_keeps_the_caret_where_it_was) {
@@ -145,7 +145,7 @@ TEST(a_replacement_still_drops_the_selection_and_the_history) {
   CHECK(a.state().cursor_position == a.text.size());
   CHECK(!a.state().selection_anchor.has_value());
   CHECK(a.state().undo_stack.empty());
-  CHECK(!a.state().undo()); // undo must not resurrect the replaced draft
+  CHECK(!a.state().undo());
   CHECK(a.text == "a different\ndraft entirely");
   CHECK(a.state().line_count() == 2);
   CHECK(a.state().preferred_column == 0);
@@ -195,7 +195,7 @@ TEST(the_helper_takes_the_placement_directly) {
   CHECK(s.cursor_position == 4);
   s.cursor_position = 1;
   text_input::replace_text_externally(s, "MINE");
-  CHECK(s.cursor_position == 1); // Keep is the default argument too
+  CHECK(s.cursor_position == 1);
 }
 
 int main() { return ui_test::run_registered_tests("caret_on_replace"); }

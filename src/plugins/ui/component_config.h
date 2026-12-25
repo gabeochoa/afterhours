@@ -60,7 +60,6 @@ struct SliderStyle {
 };
 enum struct IconPosition { Left, Right };
 
-// Keep (default, normalization) or End (host rebinds whole draft).
 enum struct CaretOnReplace { Keep, End };
 
 struct ComponentConfig {

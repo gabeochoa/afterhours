@@ -159,13 +159,11 @@ inline bool insert_char(AnyTextInputState auto &s, int codepoint) {
   return true;
 }
 
-/// Mirrors imm::CaretOnReplace without including ComponentConfig.
 enum class CaretPlacement { Keep, End };
 
 /// The host replaced the bound text between frames (per-frame normalization
 /// like uppercase/digits-only, or a different string bound to the same
-/// field). Keep clamped caret by default; End for rebound drafts.
-/// Selection/undo drop either way.
+/// field). Keep caret default; End for drafts. Selection/undo drop.
 template <typename State>
 inline void replace_text_externally(State &s, const std::string &text,
                                     CaretPlacement placement =
@@ -184,7 +182,6 @@ inline void replace_text_externally(State &s, const std::string &text,
   s.undo_index = 0;
   if constexpr (AnyTextAreaState<State>) {
     s.rebuild_line_index();
-    // Preferred column/scroll pointed at old text.
     s.preferred_column = 0;
     s.last_scroll_cursor_position.reset();
   }
