@@ -139,8 +139,7 @@ pseudo_localize_spans(const std::vector<TextSpan> &spans, PseudoLocale mode) {
 
 namespace detail {
 
-// Borrow the original when the mode changes nothing (pseudo_localize
-// must copy); otherwise transform once into caller-owned storage.
+// Borrow original if unchanged; else transform once into caller storage.
 inline const std::string &localized_or_original(const std::string &text,
                                                 PseudoLocale mode,
                                                 std::string &storage) {
@@ -160,7 +159,7 @@ localized_spans_or_original(const std::vector<TextSpan> &spans,
   return storage;
 }
 
-} // namespace detail
+}
 
 } // namespace ui
 } // namespace afterhours

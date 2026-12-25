@@ -22,7 +22,6 @@ namespace ui {
 
 namespace arabic_detail {
 
-// Allocation-free codepoint walk; returning false stops it.
 template <typename Visit>
 inline void for_each_codepoint(std::string_view s, Visit &&visit) {
   for (size_t i = 0; i < s.size();) {

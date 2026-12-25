@@ -1,6 +1,3 @@
-// Long text must cost no more allocations than short when pseudo is off.
-// Delta, not absolute: counts depend on stdlib growth policy.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/ui/pseudo_locale.h>
@@ -35,11 +32,10 @@ struct PseudoGuard {
 
 constexpr int kFrames = 100;
 
-// Operator-new calls on frames 2..100 (frame 1 warms capacity).
 std::size_t steady_allocs(const ComponentConfig &config) {
   ui_test::ImmTestHarness h;
   Entity &ent = h.coll.createEntity();
-  imm::detail::apply_label(h.context(), ent, config); // frame 1: components + capacity
+  imm::detail::apply_label(h.context(), ent, config);
   g_allocs = 0;
   g_counting = true;
   for (int frame = 2; frame <= kFrames; ++frame)
@@ -55,7 +51,7 @@ TextSpan span(const std::string &text, Color color) {
   return out;
 }
 
-} // namespace
+}
 
 TEST(none_long_text_costs_no_more_than_short) {
   PseudoGuard guard(PseudoLocale::None);
