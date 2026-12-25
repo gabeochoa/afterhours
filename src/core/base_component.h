@@ -79,5 +79,5 @@ template <typename T, typename Stored> auto &component_ref(Stored &stored) {
     return static_cast<std::conditional_t<std::is_const_v<Stored>, const T, T> &>(
         stored);
 }
-} // namespace components::internal
+}
 } // namespace afterhours

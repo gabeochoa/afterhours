@@ -9,7 +9,7 @@ int score_after_a_second() {
   Hand hand{0.f, 0.f, 3};
   for (int i = 0; i < 4; ++i)
     advance(run, hand, 0.25f);
-  return score(run); // one stone thrown: 10 - 1
+  return score(run);
 }
 
-} // namespace rules
+}

@@ -30,4 +30,4 @@ inline void advance(Run &run, Hand &hand, float dt) {
 int score_after_a_second();
 int score(const Run &run);
 
-} // namespace rules
+}
