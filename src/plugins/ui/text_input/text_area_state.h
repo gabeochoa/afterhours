@@ -17,7 +17,7 @@ struct TextAreaConfig {
   bool single_line = false; // Enter submits; pasted breaks become spaces
 };
 
-// glyph_origin is byte 0 as drawn (scroll in); height leads auto-grow by a frame.
+// glyph_origin: byte 0 as drawn. Height leads auto-grow by a frame.
 struct TextAreaGeometry {
   float glyph_origin_x = 0.f;
   float glyph_origin_y = 0.f;

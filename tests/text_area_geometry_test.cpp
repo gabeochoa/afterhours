@@ -113,7 +113,7 @@ ComponentConfig base() {
       .with_line_height(pixels(24))
       .with_word_wrap(false);
 }
-} // namespace
+}
 
 TEST(caller_padding_is_honoured_and_published) {
   Area f("hello\nsecond\nthird",
@@ -166,7 +166,7 @@ TEST(auto_grow_height_is_the_wrap_just_built) {
   f.settle();
   CHECK_APPROX(f.state().geometry().height, 44.f);
   f.value = "one\ntwo\nthree";
-  f.emit(); // the box lags a frame; the published height does not
+  f.emit();
   const auto g = f.state().geometry();
   CHECK(g.visual_rows == 3);
   CHECK(g.capped_rows == 2);
