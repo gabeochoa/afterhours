@@ -14,6 +14,7 @@
 #include "../type_name.h"
 #include "base_component.h"
 #include "bitset.h"
+#include "ecs_counters.h"
 #include "entity_handle.h"
 #include "pointer_policy.h"
 
@@ -158,7 +159,9 @@ struct Entity {
   }
 
   template <typename T> [[nodiscard]] bool has() const {
-    const bool result = componentSet[components::get_type_id<T>()];
+    const ComponentID component_id = components::get_type_id<T>();
+    detail::note_ecs_has(component_id);
+    const bool result = componentSet[component_id];
 #if defined(AFTER_HOURS_DEBUG)
     log_trace("checking component {} {} on entity {}",
               components::get_type_id<T>(), type_name<T>(), id);
@@ -334,6 +337,8 @@ struct Entity {
   }
 
   template <typename T> [[nodiscard]] T &get() {
+    const ComponentID component_id = components::get_type_id<T>();
+    detail::note_ecs_get(component_id);
     warnIfMissingComponent<T>();
 #ifdef __clang__
 #pragma clang diagnostic push
@@ -342,15 +347,15 @@ struct Entity {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wreturn-local-addr"
 #endif
-    return static_cast<T &>(
-        *componentArray.at(components::get_type_id<T>()).get());
+    return static_cast<T &>(*componentArray.at(component_id).get());
   }
 
   template <typename T> [[nodiscard]] const T &get() const {
+    const ComponentID component_id = components::get_type_id<T>();
+    detail::note_ecs_get(component_id);
     warnIfMissingComponent<T>();
 
-    return static_cast<const T &>(
-        *componentArray.at(components::get_type_id<T>()).get());
+    return static_cast<const T &>(*componentArray.at(component_id).get());
 #ifdef __clang__
 #pragma clang diagnostic pop
 #elif defined(__GNUC__)

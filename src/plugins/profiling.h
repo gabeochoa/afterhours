@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../core/ecs_counters.h"
 #include "../core/system.h"
 #include <algorithm>
 #include <cmath>
@@ -49,6 +50,7 @@ struct Snapshot {
     std::vector<Spike> spikes;
     std::vector<SystemSample> systems;
     std::vector<Counter> counters;
+    EcsCounters ecs;
     std::uint64_t frames = 0;
     std::uint64_t dropped_system_samples = 0;
     double fps = 0, average_frame_ms = 0, p50_ms = 0, p95_ms = 0, p99_ms = 0;
@@ -137,6 +139,11 @@ class Collector {
         token_ = detail::subscribe(this, [](void *context, std::string_view name, SystemPhase phase, double ms, int entity_count) {
             static_cast<Collector *>(context)->record(name, phase, ms, entity_count);
         });
+        if (token_) {
+            // Stopped work isn't this collector's.
+            ecs_baseline_ = ::afterhours::detail::ecs_counters_now();
+            ::afterhours::detail::ecs_counters_begin_recording();
+        }
         frame_start_ = detail::Clock::now();
         return token_ != 0;
 #else
@@ -148,6 +155,7 @@ class Collector {
         if (!token_) return;
         detail::unsubscribe(token_);
         token_ = 0;
+        ::afterhours::detail::ecs_counters_end_recording();
         for (auto &[key, value] : systems_) {
             value.frame_ms = 0;
             value.frame_calls = 0;
@@ -181,6 +189,8 @@ class Collector {
         stop();
         systems_.clear();
         counters_.clear();
+        ecs_total_ = {};
+        ecs_last_frame_ = {};
         spikes_.clear();
         frames_ = dropped_ = 0;
         last_process_ = {};
@@ -205,6 +215,14 @@ class Collector {
         history_[frame_index] = elapsed_ms;
         ++frames_;
         sample_process();
+        {
+            const auto now = ::afterhours::detail::ecs_counters_now();
+            const auto delta =
+                ::afterhours::detail::ecs_counters_since(now, ecs_baseline_);
+            ::afterhours::detail::ecs_counters_add(ecs_total_, delta);
+            ecs_last_frame_ = delta.totals;
+            ecs_baseline_ = now;
+        }
         for (auto &[key, value] : systems_) {
             value.sample.last_frame_ms = std::exchange(value.frame_ms, 0);
             value.recent_ms += value.sample.last_frame_ms - value.history[frame_index];
@@ -254,6 +272,7 @@ class Collector {
         result.frames = frames_;
         result.dropped_system_samples = dropped_;
         result.counters = counters_;
+        result.ecs = ::afterhours::detail::ecs_counters_snapshot(ecs_total_, ecs_last_frame_);
         const auto count = std::min<std::uint64_t>(frames_, history_.size());
         result.systems.reserve(systems_.size());
         for (const auto &[key, value] : systems_) {
@@ -319,6 +338,9 @@ class Collector {
     std::vector<double> history_;
     std::map<Key, Accum, Less> systems_;
     std::vector<Counter> counters_;
+    ::afterhours::detail::EcsCounterSample ecs_baseline_;
+    ::afterhours::detail::EcsCounterSample ecs_total_;
+    EcsCounterTotals ecs_last_frame_;
     std::vector<Spike> spikes_;
     std::uint64_t token_ = 0, frames_ = 0, dropped_ = 0;
     detail::Clock::time_point frame_start_{};
