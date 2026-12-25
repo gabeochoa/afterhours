@@ -98,6 +98,7 @@ struct ComponentConfig {
   Overflow overflow_x = Overflow::Visible;
   Overflow overflow_y = Overflow::Visible;
   bool scrollbar_gutter = false;
+  std::optional<ScrollbarVisibility> scrollbar_visibility; // unset won't reset app timing
 
   // Background color settings
   Theme::Usage color_usage = Theme::Usage::Default;
@@ -1018,6 +1019,11 @@ struct ComponentConfig {
     return *this;
   }
 
+  ComponentConfig &with_scrollbar_visibility(ScrollbarVisibility v) {
+    scrollbar_visibility = v;
+    return *this;
+  }
+
   /// Enable drag-and-drop reordering of this container's children.
   /// Equivalent to what drag_group() used to do.
   ComponentConfig &with_draggable_children(bool enabled = true) {
@@ -1600,6 +1606,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.overflow_y = overrides.overflow_y;
     if (overrides.scrollbar_gutter)
       merged.scrollbar_gutter = true;
+    if (overrides.scrollbar_visibility.has_value())
+      merged.scrollbar_visibility = overrides.scrollbar_visibility;
 
     // Colour and corner detail
     if (overrides.hover_color.has_value())

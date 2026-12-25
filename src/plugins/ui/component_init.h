@@ -566,6 +566,8 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
       sv.auto_overflow = (config.overflow_x == Overflow::Auto ||
                           config.overflow_y == Overflow::Auto);
       sv.scrollbar_gutter = config.scrollbar_gutter;
+      if (config.scrollbar_visibility.has_value())
+        sv.set_scrollbar_visibility(*config.scrollbar_visibility);
     } else if (entity.has<HasScrollView>() &&
                entity.get<HasScrollView>().config_owned) {
       entity.removeComponentIfExists<HasScrollView>();

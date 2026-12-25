@@ -820,12 +820,14 @@ inline void scroll_to_entity(const Entity &entity) {
     if (entity.has<HasUIModifiers>())
       target = entity.get<HasUIModifiers>().apply_modifier(target);
     const auto viewport = detail::apply_ancestor_transform(parent.asE(), parent_cmp.rect());
+    const Vector2Type before = scroll.scroll_offset;
     if (scroll.horizontal_enabled)
       scroll.scroll_offset.x += focus_scroll_delta(target.x, target.width, viewport.x, viewport.width);
     if (scroll.vertical_enabled)
       scroll.scroll_offset.y += focus_scroll_delta(target.y, target.height, viewport.y, viewport.height);
     scroll.scroll_target = scroll.scroll_offset;
     scroll.clamp_scroll();
+    scroll.note_activity_if_moved(before);
   }
 }
 
@@ -2117,6 +2119,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
               (1.f - std::max(0.f, near_edge + extent - pos) / margin);
     if (delta == 0.f)
       return;
+    const Vector2Type before = scroll.scroll_offset;
     if (horizontal) {
       scroll.scroll_offset.x += delta;
       scroll.scroll_target.x += delta;
@@ -2125,6 +2128,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
       scroll.scroll_target.y += delta;
     }
     scroll.clamp_scroll();
+    scroll.note_activity_if_moved(before);
   }
 
   /// Remove all drag tags and clean up ephemeral entities.
@@ -2412,8 +2416,10 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
     if (scroll.dragging_scrollbar) {
       if (!context->mouse.left_down) {
         scroll.dragging_scrollbar = false;
+        scroll.note_scroll_activity();
         return;
       }
+      scroll.note_scroll_activity();
       apply(scroll.drag_is_vertical,
             (scroll.drag_is_vertical ? my : mx) - scroll.drag_grab_offset);
       // Keep swallowing while held, or the release lands on the content.
@@ -2443,6 +2449,7 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
       }
       scroll.dragging_scrollbar = true;
       scroll.drag_is_vertical = vertical;
+      scroll.note_scroll_activity();
       apply(vertical, (vertical ? my : mx) - scroll.drag_grab_offset);
       context->set_hot(context->ROOT);
       context->set_active(context->ROOT);
@@ -2500,6 +2507,7 @@ struct SyncScrollViews : System<HasScrollView> {
       if (it == drivers.end())
         continue;
 
+      const Vector2Type before = sv.scroll_offset;
       if (sv.vertical_enabled) {
         sv.scroll_target.y = it->second.target.y;
         sv.scroll_offset.y = it->second.offset.y;
@@ -2509,6 +2517,7 @@ struct SyncScrollViews : System<HasScrollView> {
         sv.scroll_offset.x = it->second.offset.x;
       }
       sv.clamp_scroll();
+      sv.note_activity_if_moved(before);
       // Post-clamp, or a clamped view reads as a driver.
       sv.last_synced = sv.scroll_target;
     }
@@ -2541,6 +2550,7 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
     // return), so an in-progress smooth-scroll glide keeps animating even when
     // the cursor leaves the view. No-op (snaps) when scroll_smoothing >= 1.
     scroll_state.ease_scroll(dt);
+    scroll_state.activity.pointer_over = false; // before returns, or a modal holds the bar open
 
     // In auto mode, skip scroll input when content fits in viewport
     if (scroll_state.auto_overflow) {
@@ -2566,6 +2576,7 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
 
     if (!detail::point_in_hit_rect(entity, cmp, context->mouse.pos))
       return;
+    scroll_state.activity.pointer_over = true;
 
     Vector2Type wheel_v = input::get_mouse_wheel_move_v();
     const float wheel_speed =
@@ -2594,6 +2605,10 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
     }
 
     scroll_state.clamp_scroll();
+    // Ease already ran; target != offset also excludes a notch at the end.
+    if (scroll_state.scroll_target.x != scroll_state.scroll_offset.x ||
+        scroll_state.scroll_target.y != scroll_state.scroll_offset.y)
+      scroll_state.note_scroll_activity();
   }
 };
 

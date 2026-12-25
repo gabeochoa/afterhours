@@ -521,6 +521,9 @@ struct Theme {
   // floor is separate and still clamps.
   float min_font_size_warn_720p = 0.f;
 
+  float scrollbar_hold_seconds = 0.8f;
+  float scrollbar_fade_seconds = 0.35f;
+
   // ===== Font configuration =====
   // Per-language font configuration
   std::map<translation::Language, FontConfig> language_fonts;

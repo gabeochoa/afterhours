@@ -65,4 +65,44 @@ TEST(shift_wheel_scrolls_a_horizontal_view) {
   testing::test_input::detail::test_mode = false;
 }
 
+TEST(a_wheel_notch_shows_a_while_active_bar_on_that_frame) {
+  ui_test::ImmTestHarness h;
+  testing::test_input::detail::test_mode = true;
+  testing::input_injector::reset_all();
+  h.begin_frame();
+  auto view = div(h.context(), mk(h.root(), 0), ComponentConfig{}
+      .with_size({pixels(200), pixels(100)})
+      .with_absolute_position(0, 0)
+      .with_overflow(Overflow::Scroll, Axis::Y)
+      .with_scrollbar_visibility(ScrollbarVisibility::WhileActive));
+  h.layout_only();
+  auto &scroll = view.ent().get<HasScrollView>();
+  scroll.content_size = {200, 600};
+  Theme theme;
+  CHECK(scrollbar_alpha(scroll, theme) == 0.f);
+
+  wheel_over(h, view.ent(), {50, 50}, 0, -1);
+  CHECK(scroll.scroll_target.y > 0.f);
+  CHECK(scroll.activity.pointer_over);
+  CHECK(scroll.activity.seconds_since_activity == 0.f);
+  CHECK(scrollbar_alpha(scroll, theme) == 1.f);
+
+  scroll.scroll_offset = scroll.scroll_target = scroll.last_eased_offset = {0, 500};
+  scroll.activity.seconds_since_activity = 5.f;
+  wheel_over(h, view.ent(), {50, 50}, 0, -1);
+  CHECK_APPROX(scroll.scroll_target.y, 500);
+  CHECK(scroll.activity.seconds_since_activity > 5.f);
+
+  wheel_over(h, view.ent(), {50, 50}, 0, 1);
+  CHECK(scroll.activity.seconds_since_activity == 0.f);
+
+  scroll.scroll_offset = scroll.last_eased_offset = scroll.scroll_target;
+  scroll.activity.seconds_since_activity = 5.f;
+  wheel_over(h, view.ent(), {500, 500}, 0, 0);
+  CHECK(!scroll.activity.pointer_over);
+  CHECK(scrollbar_alpha(scroll, theme) == 0.f);
+  testing::input_injector::reset_all();
+  testing::test_input::detail::test_mode = false;
+}
+
 int main() { return ui_test::run_registered_tests("wheel input"); }

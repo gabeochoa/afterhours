@@ -629,6 +629,20 @@ struct HasCircularProgressState : BaseComponent {
 //             When content fits, behaves like Visible (no clipping, no scroll).
 enum class Overflow { Visible, Hidden, Scroll, Auto };
 
+enum class ScrollbarVisibility { Always, Never, WhileActive };
+
+// Frame dt, not a clock: tests advance it exactly.
+struct ScrollActivity {
+  static constexpr float kNever = 1.0e6f;
+  float seconds_since_activity = kNever;
+  bool pointer_over = false;
+
+  void note_activity() { seconds_since_activity = 0.f; }
+  [[nodiscard]] bool ever_active() const {
+    return seconds_since_activity < kNever;
+  }
+};
+
 // Scroll view state - enables scrolling content within a clipped viewport
 struct HasScrollView : BaseComponent {
   Vector2Type scroll_offset = {0, 0}; // Current (rendered) scroll position
@@ -688,31 +702,26 @@ struct HasScrollView : BaseComponent {
     return viewport_size.value_or(Vector2Type{0, 0});
   }
 
-  // Jump to an end in one call. Offset, target and last_eased move together:
-  // writing only the offset reads as a caller edit the next ease undoes by
-  // gliding back toward the stale target (hanabi #476). One function per
-  // direction, so no axis is ever selected at run time.
-  void scroll_to_top() {
-    scroll_offset.y = scroll_target.y = last_eased_offset.y = 0.f;
-  }
-  void scroll_to_bottom() {
-    scroll_offset.y = scroll_target.y = last_eased_offset.y = bottom_offset();
-  }
-  void scroll_to_left() {
-    scroll_offset.x = scroll_target.x = last_eased_offset.x = 0.f;
-  }
+  // jump_to notes real moves; ease can't see jumps.
+  void scroll_to_top() { jump_to({scroll_offset.x, 0.f}); }
+  void scroll_to_bottom() { jump_to({scroll_offset.x, bottom_offset()}); }
+  void scroll_to_left() { jump_to({0.f, scroll_offset.y}); }
+  void scroll_to_right() { jump_to({right_offset(), scroll_offset.y}); }
 
   // Jump to a content offset in one call, on both axes at once. Clamped to
   // the measured extents; an unmeasured view takes the raw value and clamps
   // on its first measure (same sentinel rule as the ends).
-  void scroll_to(Vector2Type offset) {
+  void scroll_to(Vector2Type offset) { jump_to(offset); }
+
+private:
+  void jump_to(Vector2Type offset) {
+    const Vector2Type before = scroll_offset;
     scroll_offset = scroll_target = last_eased_offset = offset;
     clamp_scroll();
-  }
-  void scroll_to_right() {
-    scroll_offset.x = scroll_target.x = last_eased_offset.x = right_offset();
+    note_activity_if_moved(before);
   }
 
+public:
   // Furthest valid offset per axis. Unmeasured: a sentinel the first clamp
   // brings to the real max.
   [[nodiscard]] float bottom_offset() const {
@@ -744,16 +753,22 @@ struct HasScrollView : BaseComponent {
     last_eased_offset = scroll_offset;
   }
 
-  // Ease the rendered offset toward the target, once per frame.
+  // Movement counts; clamp/anchor resync last_eased, so they don't.
   void ease_scroll(float dt) {
+    activity.seconds_since_activity += std::max(dt, 0.f);
     // A caller that assigns scroll_offset directly (scroll-to-top, scrollbar
     // drag) is authoritative: bring the target along instead of reverting it.
     if (scroll_offset.x != last_eased_offset.x ||
-        scroll_offset.y != last_eased_offset.y)
+        scroll_offset.y != last_eased_offset.y) {
       scroll_target = scroll_offset;
+      activity.note_activity();
+    }
 
     if (motion::is_instant() || scroll_smoothing >= 1.0f ||
         scroll_smoothing <= 0.0f) {
+      if (scroll_offset.x != scroll_target.x ||
+          scroll_offset.y != scroll_target.y)
+        activity.note_activity();
       scroll_offset = scroll_target;
       last_eased_offset = scroll_offset;
       return;
@@ -769,19 +784,37 @@ struct HasScrollView : BaseComponent {
         return tgt; // settle exactly, no perpetual sub-pixel redraw
       return cur + d * alpha;
     };
+    const Vector2Type before = scroll_offset;
     scroll_offset.y = step(scroll_offset.y, scroll_target.y);
     scroll_offset.x = step(scroll_offset.x, scroll_target.x);
+    note_activity_if_moved(before);
     last_eased_offset = scroll_offset;
+  }
 
+  void note_scroll_activity() { activity.note_activity(); }
+  void note_activity_if_moved(Vector2Type before) {
+    if (scroll_offset.x != before.x || scroll_offset.y != before.y)
+      activity.note_activity();
   }
 
   // Check if content exceeds viewport (scrolling needed)
   bool needs_scroll_y() const { return content_size.y > viewport_or_zero().y; }
   bool needs_scroll_x() const { return content_size.x > viewport_or_zero().x; }
 
-  // Off for a view that supplies its own bar, or where one would be noise.
   bool show_scrollbar = true;
+  ScrollbarVisibility scrollbar_timing = ScrollbarVisibility::Always;
+  ScrollActivity activity;
   bool scrollbar_gutter = false;
+
+  [[nodiscard]] ScrollbarVisibility scrollbar_visibility() const {
+    return show_scrollbar ? scrollbar_timing : ScrollbarVisibility::Never;
+  }
+  void set_scrollbar_visibility(ScrollbarVisibility visibility) {
+    show_scrollbar = visibility != ScrollbarVisibility::Never;
+    scrollbar_timing = visibility == ScrollbarVisibility::Never
+                           ? ScrollbarVisibility::Always
+                           : visibility;
+  }
   // Set while the thumb is held. The drag owns scroll_offset until released.
   bool dragging_scrollbar = false;
   bool drag_is_vertical = true;
@@ -827,6 +860,32 @@ struct HasVirtualListIndex : BaseComponent {
   }
 };
 
+// Instant motion keeps the hold and drops only the fade.
+inline float scrollbar_alpha(const HasScrollView &scroll, const Theme &theme) {
+  switch (scroll.scrollbar_visibility()) {
+  case ScrollbarVisibility::Never:
+    return 0.f;
+  case ScrollbarVisibility::Always:
+    return 1.f;
+  case ScrollbarVisibility::WhileActive:
+    break;
+  }
+  if (scroll.dragging_scrollbar || scroll.activity.pointer_over)
+    return 1.f;
+  const float since = scroll.activity.seconds_since_activity;
+  const float hold = std::max(0.f, theme.scrollbar_hold_seconds);
+  if (!(since >= 0.f))
+    return 0.f; // NaN from a caller's dt shouldn't pin a bar on screen
+  if (since < hold)
+    return 1.f;
+  const float fade = motion::is_instant()
+                         ? 0.f
+                         : std::max(0.f, theme.scrollbar_fade_seconds);
+  if (fade <= 0.f)
+    return 0.f;
+  return std::clamp(1.f - (since - hold) / fade, 0.f, 1.f);
+}
+
 // Where a scroll view's bar goes; empty when it needs none. Pure, so it is
 // testable without a renderer and both render paths read the same answer.
 struct ScrollbarGeometry {
@@ -858,7 +917,8 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
                                             float min_thumb_px) {
   ScrollbarGeometry g;
   const bool needed = vertical ? scroll.needs_scroll_y() : scroll.needs_scroll_x();
-  if (!scroll.show_scrollbar || !needed)
+  // WhileActive keeps geometry at rest so the track can still take a press.
+  if (scroll.scrollbar_visibility() == ScrollbarVisibility::Never || !needed)
     return g;
 
   const float thickness = std::max(1.f, thickness_px);

@@ -1664,12 +1664,14 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
     const auto metrics = scrollbar_metrics(
         scroll, cmp.resolved_scaling_mode, context.screen_height);
     const auto [has_clip, clip] = detail::compute_intersected_clip_rect(entity);
-    const float opacity = detail::compute_effective_opacity(entity);
+    const Theme &theme = theme_for(entity, context.theme);
+    const float bar_alpha = scrollbar_alpha(scroll, theme);
+    if (bar_alpha <= 0.f) continue;
+    const float opacity = detail::compute_effective_opacity(entity) * bar_alpha;
     const auto draw_axis = [&](bool vertical) {
       const auto geometry = scrollbar_geometry(
           scroll, view, vertical, metrics.thickness, metrics.min_thumb);
       if (!geometry.visible) return;
-      const Theme &theme = theme_for(entity, context.theme);
       const auto track = colors::opacity_pct(scroll.scrollbar_track_color.value_or(
           theme.from_usage(scroll.scrollbar_track_usage)), opacity);
       const auto thumb = colors::opacity_pct(scroll.scrollbar_thumb_color.value_or(
