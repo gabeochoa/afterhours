@@ -140,7 +140,7 @@ int main() {
     check(settings::get_provider<T>()->dirty,
           "a failed write doesn't pretend the change reached disk");
     check(!settings::shutdown<T>(), "and shutdown reports the failure");
-    settings::get_provider<T>()->dirty = false; // let the destructor rest
+    settings::get_provider<T>()->dirty = false;
   }
 
   std::printf("  missing-file warnings across the whole run: %d\n",
