@@ -86,6 +86,7 @@ struct ComponentConfig {
   bool debug_wrap = false;
   Size flex_gap = pixels(0.0f); // Spacing between children (CSS gap)
   bool clip_children = false;   // Enable scissor clipping for children
+  bool rotated_clip = false;
   bool draggable_children =
       false; // Enable drag-and-drop reordering of children
 
@@ -1013,6 +1014,11 @@ struct ComponentConfig {
     return *this;
   }
 
+  ComponentConfig &with_rotated_clip(bool enabled = true) {
+    rotated_clip = enabled;
+    return *this;
+  }
+
   ComponentConfig &with_scrollbar_gutter(bool enabled = true) {
     scrollbar_gutter = enabled;
     return *this;
@@ -1590,6 +1596,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     // Clipping, overflow and scaling
     if (overrides.clip_children)
       merged.clip_children = true;
+    if (overrides.rotated_clip)
+      merged.rotated_clip = true;
     if (overrides.draggable_children)
       merged.draggable_children = true;
     if (overrides.scaling_mode.has_value())

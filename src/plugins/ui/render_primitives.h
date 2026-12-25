@@ -117,6 +117,8 @@ enum class RenderPrimitiveType {
   Image,
   ScissorStart,
   ScissorEnd,
+  RotatedClipStart,
+  RotatedClipEnd,
   ShaderStart,
   ShaderEnd,
   BlendStart,
@@ -268,6 +270,12 @@ struct RenderPrimitive {
       int width;
       int height;
     } scissor;
+
+    struct {
+      const RotatedClipShape *shapes;
+      size_t count;
+      RectangleType fallback;
+    } rotated_clip;
 
     struct {
       graphics::ShaderType *shader;
@@ -471,6 +479,21 @@ public:
 
   static RenderPrimitive scissor_end(int layer, EntityID entity_id = -1) {
     return RenderPrimitive(RenderPrimitiveType::ScissorEnd, layer, entity_id);
+  }
+
+  static RenderPrimitive rotated_clip_start(const RotatedClipShape *shapes,
+                                            size_t count,
+                                            RectangleType fallback, int layer,
+                                            EntityID entity_id = -1) {
+    RenderPrimitive cmd(RenderPrimitiveType::RotatedClipStart, layer,
+                        entity_id);
+    cmd.data.rotated_clip = {shapes, count, fallback};
+    return cmd;
+  }
+  static RenderPrimitive rotated_clip_end(int layer,
+                                          EntityID entity_id = -1) {
+    return RenderPrimitive(RenderPrimitiveType::RotatedClipEnd, layer,
+                           entity_id);
   }
 
   static RenderPrimitive shader_start(graphics::ShaderType *shader, int layer,
@@ -940,6 +963,28 @@ public:
     commands_.push_back(RenderPrimitive::scissor_end(layer, entity_id));
   }
 
+  void add_rotated_clip_start(std::span<const RotatedClipShape> shapes,
+                              RectangleType fallback, int layer,
+                              EntityID entity_id = -1) {
+    RotatedClipShape *copy =
+        arena_->create_array_uninitialized<RotatedClipShape>(shapes.size());
+    if (!copy) {
+      log_arena_exhausted("rotated clip shapes",
+                          shapes.size() * sizeof(RotatedClipShape));
+      add_scissor_start(static_cast<int>(fallback.x),
+                        static_cast<int>(fallback.y),
+                        static_cast<int>(fallback.width),
+                        static_cast<int>(fallback.height), layer, entity_id);
+      return;
+    }
+    std::copy(shapes.begin(), shapes.end(), copy);
+    commands_.push_back(RenderPrimitive::rotated_clip_start(
+        copy, shapes.size(), fallback, layer, entity_id));
+  }
+  void add_rotated_clip_end(int layer, EntityID entity_id = -1) {
+    commands_.push_back(RenderPrimitive::rotated_clip_end(layer, entity_id));
+  }
+
   void add_shader_start(graphics::ShaderType *shader, int layer, EntityID entity_id = -1) {
     commands_.push_back(RenderPrimitive::shader_start(shader, layer, entity_id));
   }
@@ -1051,6 +1096,8 @@ public:
     statistics.total_commands = commands.size();
 
     std::optional<std::array<int, 4>> active_clip;
+    ::afterhours::detail::RotatedClipDetour detour;
+    bool detour_fallback = false;
     blend::Mode active_blend = blend::current();
     std::optional<graphics::ShaderType> active_shader;
     size_t i = 0;
@@ -1189,6 +1236,51 @@ public:
         i++;
         break;
 
+      case RenderPrimitiveType::RotatedClipStart: {
+        if (active_clip) {
+          end_scissor_mode();
+          active_clip.reset();
+        }
+        const auto &clip = cmd.data.rotated_clip;
+        if (!detour.begin(std::span<const RotatedClipShape>(clip.shapes,
+                                                            clip.count))) {
+          detour_fallback = true;
+          begin_scissor_mode(static_cast<int>(clip.fallback.x),
+                             static_cast<int>(clip.fallback.y),
+                             static_cast<int>(clip.fallback.width),
+                             static_cast<int>(clip.fallback.height));
+        }
+        statistics.scissor_operations++;
+        i++;
+        break;
+      }
+
+      case RenderPrimitiveType::RotatedClipEnd: {
+        if (detour.active && i + 1 < commands.size() &&
+            commands[i + 1].type == RenderPrimitiveType::RotatedClipStart) {
+          const auto &next = commands[i + 1].data.rotated_clip;
+          if (next.count == detour.shapes.size() &&
+              std::equal(next.shapes, next.shapes + next.count,
+                         detour.shapes.begin())) {
+            i += 2;
+            break;
+          }
+        }
+        if (active_clip) {
+          end_scissor_mode();
+          active_clip.reset();
+        }
+        if (detour_fallback) {
+          end_scissor_mode();
+          detour_fallback = false;
+        } else {
+          detour.end();
+        }
+        statistics.scissor_operations++;
+        i++;
+        break;
+      }
+
       case RenderPrimitiveType::ShaderStart: {
         auto *shader = cmd.data.shader.shader;
         if (!shader || shader->id == 0 ||
@@ -1239,7 +1331,10 @@ public:
           break;
         }
         if (active_blend != blend::Mode::Alpha) {
-          set_blend_mode(blend::Mode::Alpha);
+          if (detour.active)
+            detour.apply_content_blend();
+          else
+            set_blend_mode(blend::Mode::Alpha);
           active_blend = blend::Mode::Alpha;
           statistics.blend_operations++;
         }
@@ -1285,6 +1380,7 @@ public:
         break;
       }
     }
+    detour.end();
 #if AFTERHOURS_ENABLE_PROFILING
     statistics.creates =
         static_cast<size_t>(render_counters::take_creates());

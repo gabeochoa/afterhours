@@ -358,6 +358,16 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
   rt = {};
 }
 
+namespace detail {
+inline bool offscreen_detour_supported() { return false; }
+inline void flush_before_offscreen() {}
+inline bool begin_offscreen_detour(graphics::RenderTextureType &,
+                                   RectangleType) {
+  return false;
+}
+inline void end_offscreen_detour() {}
+}
+
 inline void begin_texture_mode(graphics::RenderTextureType &) {
   log_error("@notimplemented begin_texture_mode");
 }

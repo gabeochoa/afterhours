@@ -548,6 +548,7 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                       config.overflow_y == Overflow::Scroll;
     if (needs_clip) {
       entity.toggleComponent<HasClipChildren>(true);
+      entity.get<HasClipChildren>().rotated = config.rotated_clip;
     } else if (!overlay) {
       entity.toggleComponent<HasClipChildren>(false);
     }

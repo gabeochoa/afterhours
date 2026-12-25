@@ -5,6 +5,8 @@
 #include <array>
 #include <bitset>
 #include <cmath>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -899,6 +901,235 @@ struct RenderTarget {
     Scope &operator=(const Scope &) = delete;
   };
 };
+
+// Frame-logical; an active camera isn't included.
+struct RotatedClipShape {
+  RectangleType rect{};
+  float rotation = 0.f;
+  float roundness = 0.f;
+  int segments = 8;
+  std::bitset<4> corners;
+
+  bool operator==(const RotatedClipShape &o) const {
+    return rect.x == o.rect.x && rect.y == o.rect.y &&
+           rect.width == o.rect.width && rect.height == o.rect.height &&
+           rotation == o.rotation && roundness == o.roundness &&
+           segments == o.segments && corners == o.corners;
+  }
+
+  [[nodiscard]] Vector2Type centre() const {
+    return {rect.x + rect.width * .5f, rect.y + rect.height * .5f};
+  }
+  [[nodiscard]] bool contains(Vector2Type point) const {
+    if (!(rect.width > 0.f) || !(rect.height > 0.f))
+      return false;
+    const Vector2Type c = centre();
+    const float rad = -rotation * PI / 180.f;
+    const float co = std::cos(rad), si = std::sin(rad);
+    const float dx = point.x - c.x, dy = point.y - c.y;
+    const Vector2Type local{c.x + dx * co - dy * si,
+                            c.y + dx * si + dy * co};
+    const auto polygon =
+        detail::rounded_gradient_polygon(rect, roundness, segments, corners);
+    bool inside = false;
+    for (size_t i = 0, j = polygon.count - 1; i < polygon.count; j = i++) {
+      const Vector2Type a = polygon.points[i], b = polygon.points[j];
+      if ((a.y > local.y) != (b.y > local.y) &&
+          local.x < (b.x - a.x) * (local.y - a.y) / (b.y - a.y) + a.x)
+        inside = !inside;
+    }
+    return inside;
+  }
+  [[nodiscard]] RectangleType bounds() const {
+    const Vector2Type c = centre();
+    const float rad = rotation * PI / 180.f;
+    const float co = std::abs(std::cos(rad)), si = std::abs(std::sin(rad));
+    const float w = rect.width * co + rect.height * si;
+    const float h = rect.width * si + rect.height * co;
+    return {c.x - w * .5f, c.y - h * .5f, w, h};
+  }
+};
+
+inline bool rotated_clip_supported() {
+  return detail::offscreen_detour_supported();
+}
+
+namespace detail {
+// Leaked: a static destructor would outlive the GPU context.
+struct ClipTargetPool {
+  std::uint64_t epoch = 0;
+  std::vector<std::unique_ptr<RenderTarget>> targets;
+  RenderTarget *acquire(int w, int h) {
+    if (epoch != graphics::context_epoch()) {
+      epoch = graphics::context_epoch();
+      for (auto &t : targets)
+        t->owns = false;
+      targets.clear();
+    }
+    for (size_t i = 0; i < targets.size(); ++i) {
+      if (targets[i]->width() == w && targets[i]->height() == h) {
+        auto found = std::move(targets[i]);
+        targets.erase(targets.begin() + static_cast<std::ptrdiff_t>(i));
+        targets.push_back(std::move(found));
+        return targets.back().get();
+      }
+    }
+    flush_before_offscreen();
+    auto target = std::make_unique<RenderTarget>();
+    target->ensure(w, h);
+    if (!target->valid())
+      return nullptr;
+    if (targets.size() >= 8)
+      targets.erase(targets.begin());
+    targets.push_back(std::move(target));
+    return targets.back().get();
+  }
+};
+inline ClipTargetPool &clip_target_pool() {
+  static ClipTargetPool *pool = new ClipTargetPool();
+  return *pool;
+}
+
+inline void erase_clip_complement(const RotatedClipShape &shape,
+                                  RectangleType bounds) {
+  const auto flat = rounded_gradient_polygon(shape.rect, shape.roundness,
+                                             shape.segments, shape.corners);
+  if (flat.count < 3)
+    return;
+  const Vector2Type c = shape.centre();
+  const float rad = shape.rotation * PI / 180.f;
+  const float co = std::cos(rad), si = std::sin(rad);
+  std::array<Vector2Type, 268> points{};
+  float area = 0.f;
+  for (size_t i = 0; i < flat.count; ++i) {
+    const float dx = flat.points[i].x - c.x, dy = flat.points[i].y - c.y;
+    points[i] = {c.x + dx * co - dy * si, c.y + dx * si + dy * co};
+  }
+  for (size_t i = 0; i < flat.count; ++i) {
+    const Vector2Type a = points[i], b = points[(i + 1) % flat.count];
+    area += a.x * b.y - b.x * a.y;
+  }
+  // Convex shape: edge half-planes cover exactly its complement.
+  const float reach = bounds.width + bounds.height + 8.f;
+  const float sign = area >= 0.f ? 1.f : -1.f;
+  for (size_t i = 0; i < flat.count; ++i) {
+    const Vector2Type a = points[i], b = points[(i + 1) % flat.count];
+    const float ex = b.x - a.x, ey = b.y - a.y;
+    const float len = std::sqrt(ex * ex + ey * ey);
+    if (len <= 0.f)
+      continue;
+    const Vector2Type dir{ex / len, ey / len};
+    const Vector2Type out{sign * dir.y, -sign * dir.x};
+    const Vector2Type p0{a.x - dir.x * reach, a.y - dir.y * reach};
+    const Vector2Type p1{b.x + dir.x * reach, b.y + dir.y * reach};
+    const Vector2Type p2{p1.x + out.x * reach, p1.y + out.y * reach};
+    const Vector2Type p3{p0.x + out.x * reach, p0.y + out.y * reach};
+    draw_triangle(p0, p1, p2, Color{255, 255, 255, 255});
+    draw_triangle(p0, p2, p3, Color{255, 255, 255, 255});
+  }
+}
+
+inline blend::Separate erase_blend() {
+  using F = blend::Factor;
+  return {F::Zero, F::Zero, F::Zero, F::Zero};
+}
+
+struct RotatedClipDetour {
+  std::vector<RotatedClipShape> shapes;
+  RectangleType bounds{};
+  RenderTarget *target = nullptr;
+  bool active = false;
+  bool empty = false;
+  blend::Mode previous_blend = blend::Mode::Alpha;
+  blend::Separate previous_separate;
+
+  // Separate blend: raylib alpha would quarter half alpha.
+  void apply_content_blend() { set_blend_mode_separate(blend::Separate{}); }
+
+  bool begin(std::span<const RotatedClipShape> wanted) {
+    shapes.assign(wanted.begin(), wanted.end());
+    active = false;
+    empty = shapes.empty();
+    if (empty)
+      return true;
+    bounds = shapes.front().bounds();
+    for (size_t i = 1; i < shapes.size(); ++i)
+      bounds = rect::intersection(bounds, shapes[i].bounds());
+    if (!(bounds.width > 0.f) || !(bounds.height > 0.f)) {
+      empty = true;
+      return true;
+    }
+    const float x0 = std::floor(bounds.x), y0 = std::floor(bounds.y);
+    bounds = {x0, y0, std::ceil(bounds.x + bounds.width) - x0,
+              std::ceil(bounds.y + bounds.height) - y0};
+    if (!offscreen_detour_supported())
+      return false;
+    const int scale = std::max(1, graphics::render_scale());
+    target = clip_target_pool().acquire(
+        static_cast<int>(bounds.width) * scale,
+        static_cast<int>(bounds.height) * scale);
+    if (!target || !begin_offscreen_detour(target->rt, bounds)) {
+      target = nullptr;
+      return false;
+    }
+    active = true;
+    previous_blend = blend::current();
+    previous_separate = blend::current_separate();
+    {
+      blend_separate_scope erase(erase_blend());
+      draw_rectangle(bounds, Color{255, 255, 255, 255});
+    }
+    apply_content_blend();
+    return true;
+  }
+
+  void end() {
+    if (!active)
+      return;
+    active = false;
+    {
+      blend_separate_scope erase(erase_blend());
+      for (const auto &shape : shapes)
+        erase_clip_complement(shape, bounds);
+    }
+    if (previous_blend == blend::Mode::CustomSeparate)
+      set_blend_mode_separate(previous_separate);
+    else
+      set_blend_mode(previous_blend);
+    end_offscreen_detour();
+    const float w = static_cast<float>(target->width());
+    const float h = static_cast<float>(target->height());
+    // Target is premultiplied; src-over would darken it again.
+    blend_scope composite(blend::Mode::AlphaPremultiply);
+#ifdef AFTER_HOURS_USE_RAYLIB
+    const RectangleType src{0.f, 0.f, w, -h};
+#else
+    const RectangleType src{0.f, 0.f, w, h};
+#endif
+    draw_texture_pro(target->texture(), src, bounds, {0.f, 0.f}, 0.f,
+                     Color{255, 255, 255, 255});
+    target = nullptr;
+  }
+};
+}
+
+// False runs nothing; the caller picks a fallback.
+template <typename Fn>
+inline bool with_rotated_clip(std::span<const RotatedClipShape> shapes,
+                              Fn &&fn) {
+  detail::RotatedClipDetour detour;
+  if (!detour.begin(shapes))
+    return false;
+  if (!detour.empty)
+    fn();
+  detour.end();
+  return true;
+}
+template <typename Fn>
+inline bool with_rotated_clip(const RotatedClipShape &shape, Fn &&fn) {
+  return with_rotated_clip(std::span<const RotatedClipShape>(&shape, 1),
+                           std::forward<Fn>(fn));
+}
 
 // RAII scissor: begins on construction, ends on destruction. Nesting
 // replaces rather than intersects, matching begin_scissor_mode.

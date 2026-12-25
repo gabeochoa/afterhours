@@ -633,7 +633,9 @@ inline void end_shader_mode() { graphics::end_shader_mode(); }
 
 inline void begin_scissor_mode(int x, int y, int width, int height) {
   const int s = graphics::render_scale();
-  raylib::BeginScissorMode(x * s, y * s, width * s, height * s);
+  const auto r = graphics::detail::scissor_transform().apply(
+      x, y, width, height, static_cast<float>(s));
+  raylib::BeginScissorMode(r.x, r.y, r.w, r.h);
 }
 
 // End scissor mode (stop clipping)
@@ -871,6 +873,47 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
 inline void end_texture_mode() {
   detail_lowlevel::active_framebuffer_id() = 0;
   raylib::EndTextureMode();
+}
+
+namespace detail {
+// Frame is a render texture; refuse a caller's own target.
+inline bool offscreen_detour_supported() {
+  return graphics::get_render_texture().id != 0;
+}
+inline void flush_before_offscreen() { raylib::rlDrawRenderBatchActive(); }
+inline void set_logical_ortho(float left, float right, float bottom,
+                              float top) {
+  raylib::rlDrawRenderBatchActive();
+  raylib::rlMatrixMode(RL_PROJECTION);
+  raylib::rlLoadIdentity();
+  raylib::rlOrtho(left, right, bottom, top, 0.0, 1.0);
+  raylib::rlMatrixMode(RL_MODELVIEW);
+  raylib::rlLoadIdentity();
+}
+inline bool begin_offscreen_detour(graphics::RenderTextureType &rt,
+                                   RectangleType bounds) {
+  auto &frame = graphics::get_render_texture();
+  if (frame.id == 0 || rt.id == 0)
+    return false;
+  const std::uint32_t active = detail_lowlevel::active_framebuffer_id();
+  if (active != 0 && active != frame.id)
+    return false;
+  raylib::rlDrawRenderBatchActive();
+  begin_texture_mode(rt);
+  set_logical_ortho(bounds.x, bounds.x + bounds.width,
+                    bounds.y + bounds.height, bounds.y);
+  graphics::detail::scissor_transform() = {1.f, -bounds.x, -bounds.y};
+  return true;
+}
+inline void end_offscreen_detour() {
+  graphics::detail::scissor_transform() = {};
+  end_texture_mode();
+  auto &frame = graphics::get_render_texture();
+  begin_texture_mode(frame);
+  const float s = static_cast<float>(graphics::render_scale());
+  set_logical_ortho(0.f, frame.texture.width / s, frame.texture.height / s,
+                    0.f);
+}
 }
 
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &dst, RectangleType src) {

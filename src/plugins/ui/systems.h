@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -37,76 +38,92 @@ static inline RectangleType intersect_rects(const RectangleType &a,
   return rect::intersection(a, b);
 }
 
-// Walk the full ancestor chain and intersect ALL clip rects (HasScrollView and
-// HasClipChildren). This handles arbitrary nesting of clip containers. The one
-// source of truth used by both render (rendering.h scissor) and hit-testing
-// (HandleClicks below), so a row scissored out of a scroll viewport is also not
-// clickable. Auto-overflow scroll views that don't need scrolling are excluded.
-// Returns {true, rect} if any clip ancestor was found, {false, {}} otherwise.
-static inline std::pair<bool, RectangleType>
-compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
+template <typename Fn>
+static inline void for_each_clip_container(const Entity &entity,
+                                           bool include_self, Fn &&fn) {
   if (!entity.has<UIComponent>())
-    return {false, {}};
-
-  EntityID pid = entity.get<UIComponent>().parent;
-  bool found = false;
-  RectangleType result = {};
-
-  // An element that declares Overflow::Hidden clips its own drawing too, not
-  // just its children's. Its label is drawn as part of the element rather than
-  // as a child, so without this a text_input's value paints straight out past
-  // the end of the field. Scroll views are excluded: their rect IS the
-  // viewport, and the renderer already treats them as defining their own.
-  // include_self=false is for the focus ring: it is painted around the
-  // element, outside its rect, so the element's own clip must not eat it
-  // (ancestor clips still apply).
+    return;
   if (include_self && entity.has<HasClipChildren>() &&
-      !entity.has<HasScrollView>()) {
-    result = entity.get<UIComponent>().rect();
-    if (entity.has<HasUIModifiers>())
-      result = entity.get<HasUIModifiers>().apply_modifier(result);
-    result = apply_ancestor_transform(entity, result);
-    found = true;
-  }
-
+      !entity.has<HasScrollView>())
+    fn(entity);
+  EntityID pid = entity.get<UIComponent>().parent;
   int guard = 0;
   while (pid >= 0 && guard < 64) {
     OptEntity opt_parent = UICollectionHolder::getEntityForID(pid);
     if (!opt_parent.valid())
       break;
     Entity &parent = opt_parent.asE();
-
     if (parent.has_any<HasScrollView, HasClipChildren>()) {
-      if (parent.has<HasScrollView>()) {
-        const HasScrollView &sv = parent.get<HasScrollView>();
-        if (sv.auto_overflow && !sv.needs_scroll_y() &&
-            !sv.needs_scroll_x()) {
-          if (!parent.has<UIComponent>())
-            break;
-          pid = parent.get<UIComponent>().parent;
-          ++guard;
-          continue;
-        }
-      }
-
-      RectangleType ancestor_rect = parent.get<UIComponent>().rect();
-      if (parent.has<HasUIModifiers>())
-        ancestor_rect = parent.get<HasUIModifiers>().apply_modifier(ancestor_rect);
-      ancestor_rect = apply_ancestor_transform(parent, ancestor_rect);
-      if (!found) {
-        result = ancestor_rect;
-        found = true;
-      } else {
-        result = intersect_rects(result, ancestor_rect);
-      }
+      const bool idle_auto =
+          parent.has<HasScrollView>() &&
+          parent.get<HasScrollView>().auto_overflow &&
+          !parent.get<HasScrollView>().needs_scroll_y() &&
+          !parent.get<HasScrollView>().needs_scroll_x();
+      if (!idle_auto)
+        fn(parent);
     }
-
     if (!parent.has<UIComponent>())
       break;
     pid = parent.get<UIComponent>().parent;
     ++guard;
   }
+}
+
+static inline RectangleType clip_container_rect(const Entity &container) {
+  RectangleType rect = container.get<UIComponent>().rect();
+  if (container.has<HasUIModifiers>())
+    rect = container.get<HasUIModifiers>().apply_modifier(rect);
+  return rect;
+}
+
+static inline std::pair<bool, RectangleType>
+compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
+  bool found = false;
+  RectangleType result = {};
+  for_each_clip_container(entity, include_self, [&](const Entity &c) {
+    const RectangleType rect =
+        apply_ancestor_transform(c, clip_container_rect(c));
+    result = found ? intersect_rects(result, rect) : rect;
+    found = true;
+  });
   return {found, result};
+}
+
+struct ClipChain {
+  std::vector<RotatedClipShape> shapes;
+  [[nodiscard]] bool exact() const {
+    return std::any_of(shapes.begin(), shapes.end(),
+                       [](const auto &s) { return s.rotation != 0.f; });
+  }
+  [[nodiscard]] bool contains(Vector2Type point) const {
+    return std::all_of(shapes.begin(), shapes.end(),
+                       [&](const auto &s) { return s.contains(point); });
+  }
+  bool operator==(const ClipChain &) const = default;
+};
+
+static inline ClipChain clip_chain(const Entity &entity,
+                                   bool include_self = true) {
+  ClipChain chain;
+  for_each_clip_container(entity, include_self, [&](const Entity &c) {
+    const RectangleType rect = clip_container_rect(c);
+    if (!c.has<HasClipChildren>() || !c.get<HasClipChildren>().rotated) {
+      chain.shapes.push_back(
+          RotatedClipShape{apply_ancestor_transform(c, rect), 0.f, 0.f, 8, {}});
+      return;
+    }
+    const WorldTransform world = resolve_world_transform(c, rect);
+    RotatedClipShape shape{world.rect, world.rotation, 0.f, 8, {}};
+    if (c.has<HasRoundedCorners>()) {
+      const auto &corners = c.get<HasRoundedCorners>();
+      shape.roundness =
+          resolve_roundness(corners.radius_px, corners.roundness, world.rect);
+      shape.segments = corners.segments;
+      shape.corners = corners.get();
+    }
+    chain.shapes.push_back(shape);
+  });
+  return chain;
 }
 
 // Clip a hit-test rect to the entity's effective clip viewport, so a widget
@@ -183,9 +200,15 @@ static inline bool point_in_hit_rect(const Entity &entity,
   }
   const WorldTransform world = resolve_world_transform(entity, rect);
   rect = world.rect;
-  auto [has_clip, clip] = compute_intersected_clip_rect(entity);
-  if (has_clip && !is_mouse_inside(pos, clip))
-    return false;
+  const ClipChain chain = clip_chain(entity);
+  if (chain.exact() && rotated_clip_supported()) {
+    if (!chain.contains({pos.x, pos.y}))
+      return false;
+  } else {
+    auto [has_clip, clip] = compute_intersected_clip_rect(entity);
+    if (has_clip && !is_mouse_inside(pos, clip))
+      return false;
+  }
   if (world.rotation == 0.f)
     return is_mouse_inside(pos, rect);
   HasUIModifiers rotated;
