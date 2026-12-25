@@ -35,7 +35,7 @@ std::vector<ui::imm::MenuItem> menu_items(
   return out;
 }
 
-// Rows the app added itself have no id, so they answer nothing here.
+// App-added rows have no id, so they return nullopt.
 template <typename Id>
 std::optional<Id> chosen_id(const std::vector<ui::imm::MenuItem> &items, int index) {
   if (index < 0 || static_cast<size_t>(index) >= items.size()) return std::nullopt;

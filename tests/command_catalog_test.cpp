@@ -151,7 +151,6 @@ int main() {
   assert(contains(problems, "has no key"));
   assert(contains(problems, "has no label"));
   assert(contains(problems, "binding with no key"));
-  // A bare R and an explicit no-modifiers R collect on the same presses.
   assert(contains(problems, "R is bound to both 'redo' and 'quit'"));
 
   command_picker::Picker old{{{"save", "Save document", "File", "Ctrl+S"}}};
