@@ -36,6 +36,77 @@ inline void set_color(const Color c) { sgl_c4b(c.r, c.g, c.b, c.a); }
 // call site compiles regardless of definition order.
 inline void draw_circle_v(Vector2Type center, float radius, Color color);
 
+namespace metal_draw_detail {
+
+// False: caller keeps its single fontstash call.
+inline bool draw_text_with_colour(FONScontext *ctx, int fid,
+                                  const char *content, float x, float y,
+                                  float font_size, float spacing,
+                                  const Color color) {
+  const float dpi = graphics::metal_detail::dpi_scale();
+  const std::vector<TextRun> runs =
+      colour_runs(fid, content, font_em_px(fid, font_size * dpi));
+  if (runs.empty())
+    return false;
+  const float device = dpi > 1.01f ? dpi : 1.f;
+  fonsSetFont(ctx, fid);
+  fonsSetAlign(ctx, FONS_ALIGN_LEFT | FONS_ALIGN_TOP);
+  fonsSetColor(ctx, sfons_rgba(color.r, color.g, color.b, color.a));
+  fonsSetSpacing(ctx, (spacing - 1.f) * device);
+  fonsSetSize(ctx, font_size * device);
+  float ascender = 0.f, descender = 0.f, lineh = 0.f;
+  fonsVertMetrics(ctx, &ascender, &descender, &lineh);
+  const float baseline = y + ascender / device;
+  float pen = x;
+  for (const TextRun &run : runs) {
+    if (!run.glyph) {
+      if (device > 1.f) {
+        const float inv = 1.0f / device;
+        sgl_push_matrix();
+        sgl_scale(inv, inv, 1.0f);
+        fonsDrawText(ctx, pen * device, y * device, run.text.c_str(),
+                     nullptr);
+        sgl_pop_matrix();
+      } else {
+        fonsDrawText(ctx, pen, y, run.text.c_str(), nullptr);
+      }
+      pen += fonsTextAdvance(ctx, run.text.c_str(), nullptr) / device;
+      continue;
+    }
+    const color_glyph::Glyph &glyph = *run.glyph;
+    const float scale = (run.em_px / glyph.raster_em) / dpi;
+    const sg_view view =
+        graphics::metal_detail::color_atlas_view(glyph.slot.page);
+    if (view.id) {
+      const float qx = pen + glyph.left * scale;
+      const float qy = baseline + glyph.top * scale;
+      const float qw = static_cast<float>(glyph.slot.width) * scale;
+      const float qh = static_cast<float>(glyph.slot.height) * scale;
+      constexpr float page = static_cast<float>(color_glyph::kPageSize);
+      const float u0 = static_cast<float>(glyph.slot.x) / page;
+      const float v0 = static_cast<float>(glyph.slot.y) / page;
+      const float u1 =
+          static_cast<float>(glyph.slot.x + glyph.slot.width) / page;
+      const float v1 =
+          static_cast<float>(glyph.slot.y + glyph.slot.height) / page;
+      sgl_enable_texture();
+      sgl_texture(view, graphics::metal_detail::color_atlas_sampler());
+      sgl_begin_quads();
+      sgl_c4b(255, 255, 255, color.a);
+      sgl_v2f_t2f(qx, qy, u0, v0);
+      sgl_v2f_t2f(qx + qw, qy, u1, v0);
+      sgl_v2f_t2f(qx + qw, qy + qh, u1, v1);
+      sgl_v2f_t2f(qx, qy + qh, u0, v1);
+      sgl_end();
+      sgl_disable_texture();
+    }
+    pen += glyph.advance * scale + (spacing - 1.f);
+  }
+  return true;
+}
+
+} // namespace metal_draw_detail
+
 inline void draw_text_ex(const afterhours::Font font, const char *content,
                          const Vector2Type position, const float font_size,
                          const float spacing, const Color color,
@@ -49,6 +120,10 @@ inline void draw_text_ex(const afterhours::Font font, const char *content,
   int fid = (font.id != FONS_INVALID) ? font.id
                                       : graphics::metal_detail::g_active_font;
   if (fid == FONS_INVALID)
+    return;
+  if (metal_draw_detail::draw_text_with_colour(
+          ctx, fid, content, position.x, position.y, font_size, spacing,
+          color))
     return;
   fonsSetFont(ctx, fid);
   fonsSetAlign(ctx, FONS_ALIGN_LEFT | FONS_ALIGN_TOP);
@@ -81,6 +156,10 @@ inline void draw_text(const char *content, const float x, const float y,
                   content ? content : "");
   auto *ctx = graphics::metal_detail::g_fons_ctx;
   if (!ctx || graphics::metal_detail::g_active_font == FONS_INVALID)
+    return;
+  if (metal_draw_detail::draw_text_with_colour(
+          ctx, graphics::metal_detail::g_active_font, content, x, y,
+          font_size, 1.f, color))
     return;
   fonsSetFont(ctx, graphics::metal_detail::g_active_font);
   fonsSetAlign(ctx, FONS_ALIGN_LEFT | FONS_ALIGN_TOP);
@@ -655,6 +734,16 @@ inline void draw_text_pro(const afterhours::Font font, const char *content,
                                       : graphics::metal_detail::g_active_font;
   if (fid == FONS_INVALID)
     return;
+  sgl_push_matrix();
+  sgl_translate(position.x, position.y, 0.0f);
+  // Y-down ortho already makes +z clockwise; don't negate.
+  sgl_rotate(rotation, 0.0f, 0.0f, 1.0f);
+  if (metal_draw_detail::draw_text_with_colour(
+          ctx, fid, content, -origin.x, -origin.y, font_size, spacing,
+          color)) {
+    sgl_pop_matrix();
+    return;
+  }
   fonsSetFont(ctx, fid);
   fonsSetAlign(ctx, FONS_ALIGN_LEFT | FONS_ALIGN_TOP);
   fonsSetColor(ctx, sfons_rgba(color.r, color.g, color.b, color.a));
@@ -662,11 +751,6 @@ inline void draw_text_pro(const afterhours::Font font, const char *content,
   content = afterhours::drawable_text(fid, content, shown);
   float dpi = graphics::metal_detail::dpi_scale();
   fonsSetSpacing(ctx, (spacing - 1.f) * dpi);
-  sgl_push_matrix();
-  sgl_translate(position.x, position.y, 0.0f);
-  // Screen-space clockwise (raylib convention): in the y-down ortho a
-  // positive z-rotation already turns +x toward +y, so no negation.
-  sgl_rotate(rotation, 0.0f, 0.0f, 1.0f);
   if (dpi > 1.01f) {
     float inv = 1.0f / dpi;
     fonsSetSize(ctx, font_size * dpi);
@@ -1509,6 +1593,7 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
     unwind_camera_stack();
     if (graphics::metal_detail::g_fons_ctx)
       sfons_flush(graphics::metal_detail::g_fons_ctx);
+    graphics::metal_detail::flush_color_glyph_atlas();
     sgl_context_draw(sgl_get_context());
     sg_end_pass();
     graphics::metal_detail::g_pass_active = false;
@@ -1588,6 +1673,7 @@ inline void end_texture_mode() {
     unwind_camera_stack();
     if (graphics::metal_detail::g_fons_ctx)
       sfons_flush(graphics::metal_detail::g_fons_ctx);
+    graphics::metal_detail::flush_color_glyph_atlas();
     sgl_context_draw(sgl_get_context());
     sg_end_pass();
     graphics::metal_detail::g_pass_active = false;

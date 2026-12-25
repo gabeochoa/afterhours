@@ -1,6 +1,7 @@
 
 #pragma once
 
+#include "../../color_glyph.h"
 #include "../../font_coverage.h"
 #include "../../measure_memo.h"
 
@@ -11,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,10 +53,26 @@ inline std::string fontstash_name(const char *name) {
 inline void mesh_font_fallbacks(FONScontext *ctx, int new_id);
 inline const char *drawable_text(int font_id, const char *text,
                                  std::string &storage);
+
+struct TextRun {
+  std::string text;
+  const color_glyph::Glyph *glyph = nullptr;
+  float em_px = 0.f;
+};
+inline std::vector<TextRun> colour_runs(int font_id, const char *content,
+                                        float em_device_px);
+inline float font_em_px(int font_id, float size) {
+  const auto &known = graphics::metal_detail::g_font_size_per_point;
+  const auto it = known.find(font_id);
+  return size / (it != known.end() ? it->second : 1.2f); // unrecorded face
+}
 inline Font register_loaded_font(FONScontext *ctx, int id,
-                                 font_coverage::Ranges *ranges) {
+                                 font_coverage::Ranges *ranges,
+                                 std::optional<float> size_per_point = {}) {
   if (ranges)
     graphics::metal_detail::g_font_coverage[id] = std::move(*ranges);
+  if (size_per_point && *size_per_point > 0.f)
+    graphics::metal_detail::g_font_size_per_point[id] = *size_per_point;
   // Font ids belong to one fontstash context; a new context resets
   // tracking, since ids from a dead context are meaningless in a new
   // one. Production never recreates the context; tests do.
@@ -95,7 +113,9 @@ inline Font load_font_from_memory(const unsigned char *data, int size,
     font_coverage::Ranges ranges;
     const bool has_cmap =
         font_coverage::parse_cmap(data, static_cast<size_t>(size), ranges);
-    return register_loaded_font(ctx, existing, has_cmap ? &ranges : nullptr);
+    return register_loaded_font(
+        ctx, existing, has_cmap ? &ranges : nullptr,
+        font_coverage::font_size_per_point(data, static_cast<size_t>(size)));
   }
   font_coverage::Ranges ranges;
   const bool has_cmap =
@@ -111,7 +131,9 @@ inline Font load_font_from_memory(const unsigned char *data, int size,
     log_warn("Failed to load font from memory: {}", name);
     return Font{FONS_INVALID};
   }
-  return register_loaded_font(ctx, id, has_cmap ? &ranges : nullptr);
+  return register_loaded_font(
+      ctx, id, has_cmap ? &ranges : nullptr,
+      font_coverage::font_size_per_point(data, static_cast<size_t>(size)));
 }
 
 inline Font load_font_from_file(const char *file, int = 0) {
@@ -131,7 +153,8 @@ inline Font load_font_from_file(const char *file, int = 0) {
   if (existing != FONS_INVALID) {
     font_coverage::Ranges ranges;
     const bool has_cmap = font_coverage::parse_file(file, ranges);
-    return register_loaded_font(ctx, existing, has_cmap ? &ranges : nullptr);
+    return register_loaded_font(ctx, existing, has_cmap ? &ranges : nullptr,
+                                font_coverage::font_size_per_point(file));
   }
   std::vector<unsigned char> bytes;
   if (!font_coverage::read_file(file, bytes)) {
@@ -265,6 +288,7 @@ inline void unload_font(Font &font) {
   auto &md = graphics::metal_detail::g_font_ids;
   md.erase(std::remove(md.begin(), md.end(), id), md.end());
   graphics::metal_detail::g_font_coverage.erase(id);
+  graphics::metal_detail::g_font_size_per_point.erase(id);
   auto &pairs = graphics::metal_detail::g_font_fallback_pairs;
   std::erase_if(pairs, [id](const std::pair<int, int> &p) {
     return p.first == id || p.second == id;
@@ -289,9 +313,10 @@ inline void prewarm_text(const Font font, const char *text,
                                       : graphics::metal_detail::g_active_font;
   if (fid == FONS_INVALID)
     return;
+  const float dpi = graphics::metal_detail::dpi_scale();
+  (void)colour_runs(fid, text, font_em_px(fid, size * dpi));
   std::string shown;
   text = drawable_text(fid, text, shown);
-  const float dpi = graphics::metal_detail::dpi_scale();
   fonsSetFont(ctx, fid);
   fonsSetAlign(ctx, FONS_ALIGN_LEFT | FONS_ALIGN_TOP);
   fonsSetSize(ctx, dpi > 1.01f ? size * dpi : size);
@@ -317,8 +342,10 @@ inline Vector2Type measure_text(const Font font, const char *text,
     return Vector2Type{0, 0};
   // dpi is part of the answer, so it is part of the key.
   const float dpi_now = graphics::metal_detail::dpi_scale();
-  const std::uint64_t font_id = (static_cast<std::uint64_t>(fid) << 32) ^
-                                static_cast<std::uint64_t>(dpi_now * 1024.f);
+  const std::uint64_t font_id =
+      (static_cast<std::uint64_t>(fid) << 32) ^
+      static_cast<std::uint64_t>(dpi_now * 1024.f) ^
+      (color_glyph::generation() * 0x9E3779B97F4A7C15ull);
   const auto key = measure_memo::key_for(text ? text : "", size, spacing,
                                           font_id);
   Vector2Type cached{};
@@ -334,7 +361,20 @@ inline Vector2Type measure_text(const Font font, const char *text,
   // Advance, not the ink box: ink drops the side bearings, so text sized from
   // it comes up short and clips.
   std::string shown;
-  float w = fonsTextAdvance(ctx, drawable_text(fid, text, shown), nullptr) / dpi;
+  float w = 0.f;
+  const std::vector<TextRun> runs =
+      colour_runs(fid, text, font_em_px(fid, size * dpi));
+  if (runs.empty()) {
+    w = fonsTextAdvance(ctx, drawable_text(fid, text, shown), nullptr) / dpi;
+  } else {
+    for (const TextRun &run : runs) {
+      if (run.glyph)
+        w += run.glyph->advance * (run.em_px / run.glyph->raster_em) / dpi +
+             (spacing - 1.f);
+      else
+        w += fonsTextAdvance(ctx, run.text.c_str(), nullptr) / dpi;
+    }
+  }
   float ascender, descender, lineh;
   fonsVertMetrics(ctx, &ascender, &descender, &lineh);
   const Vector2Type measured{w, lineh / dpi};
@@ -425,5 +465,156 @@ inline const char *drawable_text(int font_id, const char *text,
   return font_coverage::visible_text(text, covered, storage) ? storage.c_str()
                                                              : text;
 }
+
+// Empty if nothing resolved; colour wins over a monochrome base.
+inline std::vector<TextRun> colour_runs(int font_id, const char *content,
+                                        float em_device_px) {
+  if (!content || !color_glyph::has_provider() ||
+      !color_glyph::may_contain(content))
+    return {};
+  const std::string_view text(content);
+  std::vector<TextRun> runs;
+  std::string pending;
+  bool any_colour = false;
+  const auto flush = [&] {
+    if (pending.empty())
+      return;
+    std::string shown;
+    runs.push_back(
+        {drawable_text(font_id, pending.c_str(), shown), nullptr, 0.f});
+    pending.clear();
+  };
+  for (const color_glyph::Segment &seg : color_glyph::segment(text)) {
+    const std::string_view piece = text.substr(seg.begin, seg.end - seg.begin);
+    const color_glyph::Glyph *glyph =
+        seg.colour ? color_glyph::glyph_for(piece, em_device_px) : nullptr;
+    if (!glyph) {
+      pending += piece;
+      continue;
+    }
+    flush();
+    any_colour = true;
+    runs.push_back({"", glyph, em_device_px});
+  }
+  if (!any_colour)
+    return {};
+  flush();
+  return runs;
+}
+
+namespace graphics::metal_detail {
+
+struct ColorAtlasPage {
+  sg_image image{};
+  sg_view view{};
+  std::uint32_t updated_frame = ~0u;
+};
+
+inline std::vector<ColorAtlasPage> &color_atlas_gpu_pages() {
+  static std::vector<ColorAtlasPage> pages;
+  return pages;
+}
+inline std::uint64_t &color_atlas_gpu_generation() {
+  static std::uint64_t generation = 0;
+  return generation;
+}
+inline sg_sampler &color_atlas_gpu_sampler() {
+  static sg_sampler sampler{};
+  return sampler;
+}
+
+inline void color_atlas_release_gpu() {
+  if (sg_isvalid()) {
+    for (ColorAtlasPage &page : color_atlas_gpu_pages()) {
+      if (page.view.id)
+        sg_destroy_view(page.view);
+      if (page.image.id)
+        sg_destroy_image(page.image);
+    }
+    if (color_atlas_gpu_sampler().id)
+      sg_destroy_sampler(color_atlas_gpu_sampler());
+  }
+  color_atlas_gpu_pages().clear();
+  color_atlas_gpu_sampler() = {};
+  for (color_glyph::Page &page : color_glyph::pages())
+    page.dirty = true;
+}
+
+inline void color_atlas_sync_generation() {
+  if (color_atlas_gpu_generation() == color_glyph::generation())
+    return;
+  color_atlas_release_gpu();
+  color_atlas_gpu_generation() = color_glyph::generation();
+}
+
+inline sg_view color_atlas_view(int page) {
+  color_atlas_sync_generation();
+  auto &gpu = color_atlas_gpu_pages();
+  if (!sg_isvalid() || page < 0 ||
+      page >= static_cast<int>(color_glyph::pages().size()))
+    return {};
+  if (static_cast<int>(gpu.size()) <= page)
+    gpu.resize(static_cast<std::size_t>(page) + 1);
+  ColorAtlasPage &entry = gpu[static_cast<std::size_t>(page)];
+  if (entry.view.id)
+    return entry.view;
+  sg_image_desc desc{};
+  desc.usage.dynamic_update = true;
+  desc.width = color_glyph::kPageSize;
+  desc.height = color_glyph::kPageSize;
+  desc.pixel_format = SG_PIXELFORMAT_RGBA8;
+  desc.num_mipmaps = 1;
+  desc.label = "color-glyph-atlas";
+  entry.image = sg_make_image(&desc);
+  if (sg_query_image_state(entry.image) != SG_RESOURCESTATE_VALID) {
+    log_error("colour glyph atlas: sg_make_image failed; emoji will not "
+              "draw this run");
+    sg_destroy_image(entry.image);
+    entry.image = {};
+    return {};
+  }
+  sg_view_desc view_desc{};
+  view_desc.texture.image = entry.image;
+  view_desc.label = "color-glyph-atlas-view";
+  entry.view = sg_make_view(&view_desc);
+  return entry.view;
+}
+
+inline sg_sampler color_atlas_sampler() {
+  sg_sampler &sampler = color_atlas_gpu_sampler();
+  if (!sampler.id && sg_isvalid()) {
+    sg_sampler_desc desc{};
+    desc.min_filter = SG_FILTER_LINEAR;
+    desc.mag_filter = SG_FILTER_LINEAR;
+    desc.wrap_u = SG_WRAP_CLAMP_TO_EDGE;
+    desc.wrap_v = SG_WRAP_CLAMP_TO_EDGE;
+    desc.label = "color-glyph-atlas-sampler";
+    sampler = sg_make_sampler(&desc);
+  }
+  return sampler;
+}
+
+// One sokol update per image/frame; later glyphs wait a frame.
+inline void flush_color_glyph_atlas() {
+  color_atlas_sync_generation();
+  if (!sg_isvalid())
+    return;
+  auto &pages = color_glyph::pages();
+  for (std::size_t i = 0; i < pages.size(); i++) {
+    if (!pages[i].dirty || !color_atlas_view(static_cast<int>(i)).id)
+      continue;
+    ColorAtlasPage &entry = color_atlas_gpu_pages()[i];
+    if (entry.updated_frame == g_frame_index)
+      continue;
+    sg_image_data data{};
+    data.mip_levels[0].ptr = pages[i].rgba.data();
+    data.mip_levels[0].size = pages[i].rgba.size();
+    sg_update_image(entry.image, &data);
+    entry.updated_frame = g_frame_index;
+    pages[i].dirty = false;
+  }
+}
+
+} // namespace graphics::metal_detail
 
 } // namespace afterhours

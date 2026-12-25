@@ -521,6 +521,7 @@ inline void sokol_cleanup_cb() {
     sgl_shutdown();
     g_sgl_ready = false;
   }
+  metal_detail::color_atlas_release_gpu();
   sg_shutdown();
   g_initialized = false;
 }
@@ -953,6 +954,7 @@ struct MetalPlatformAPI {
     if (metal_detail::g_fons_ctx) {
       sfons_flush(metal_detail::g_fons_ctx);
     }
+    metal_detail::flush_color_glyph_atlas();
     // Render all sokol_gl draw calls
     sgl_draw();
     sg_end_pass();
@@ -1547,6 +1549,7 @@ inline void metal_shutdown() {
     sgl_shutdown();
     metal_detail::g_sgl_ready = false;
   }
+  metal_detail::color_atlas_release_gpu();
   sg_shutdown();
 #ifdef AFTER_HOURS_USE_VULKAN
   vulkan_destroy_headless_environment();
