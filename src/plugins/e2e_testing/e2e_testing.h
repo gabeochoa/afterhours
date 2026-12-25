@@ -26,8 +26,7 @@
 // Semantic actions: Use 'action WidgetLeft' instead of 'key LEFT' (via
 // ui_commands.h)
 //
-// Perf commands come with register_builtin_handlers(); fps needs no provider,
-// system timings and p99 still need builtin_profile::enable() or set_provider().
+// Timings/p99 need builtin_profile::enable() or set_provider().
 #pragma once
 
 #include "../key_codes.h"

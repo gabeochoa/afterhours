@@ -1003,7 +1003,6 @@ struct MetalPlatformAPI {
     return static_cast<float>(metal_detail::g_frame_dt);
   }
   static float get_fps() {
-    // Stats first; instantaneous fallback only windowed, headless starts at 0.
     if (const auto fps = measured_fps())
       return *fps;
     if (metal_detail::g_headless)

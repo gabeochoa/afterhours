@@ -1,4 +1,3 @@
-// Fake backend for cases real headless will not produce on demand.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_SOKOL)
 #define AFTER_HOURS_USE_NONE 1
 #endif

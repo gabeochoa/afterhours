@@ -1,4 +1,3 @@
-// Perf E2E commands; a provider wins, fps otherwise defaults to frame stats.
 #pragma once
 #include <utility>
 #include <map>
