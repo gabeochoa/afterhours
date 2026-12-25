@@ -187,6 +187,10 @@ struct InFocusCluster : BaseComponent {};
 
 struct FocusScope : BaseComponent {};
 
+struct FocusGroup : BaseComponent {
+  EntityID last_focused = -1;
+};
+
 struct FocusProxy : BaseComponent {
   EntityID target = -1;
 };

@@ -137,6 +137,7 @@ struct ComponentConfig {
   std::optional<CursorType> cursor_type; // Cursor to show on hover
   bool skip_when_tabbing = false;
   bool focus_scope = false;
+  bool focus_group = false;
   std::optional<float> focus_ring_offset;
   // Per-component ring thickness, overriding Theme::focus_ring_thickness.
   // Unset means the theme's value; 0 opts this component out of the ring.
@@ -825,6 +826,11 @@ struct ComponentConfig {
     focus_scope = scope;
     return *this;
   }
+  /// One Tab stop for the subtree; arrows move inside it.
+  ComponentConfig &with_focus_group(bool group = true) {
+    focus_group = group;
+    return *this;
+  }
   ComponentConfig &with_focus_ring_offset(float offset) {
     focus_ring_offset = offset;
     return *this;
@@ -1376,6 +1382,7 @@ struct ComponentConfig {
   bool is_hidden() const { return hidden; }
   bool skips_when_tabbing() const { return skip_when_tabbing; }
   bool is_focus_scope() const { return focus_scope; }
+  bool is_focus_group() const { return focus_group; }
   bool selects_on_focus() const { return select_on_focus; }
   bool has_click_activation_override() const {
     return click_activation != ClickActivationMode::Default;
@@ -1456,6 +1463,8 @@ struct ComponentConfig {
       merged.skip_when_tabbing = overrides.skip_when_tabbing;
     if (overrides.is_focus_scope())
       merged.focus_scope = true;
+    if (overrides.is_focus_group())
+      merged.focus_group = true;
     if (overrides.focus_ring_offset.has_value())
       merged.focus_ring_offset = overrides.focus_ring_offset;
     if (overrides.focus_ring_thickness.has_value())

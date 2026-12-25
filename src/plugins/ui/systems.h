@@ -712,8 +712,9 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
       }
       context.set_focus(target, FocusSource::Grab);
     }
+    const EntityID order_id = context.current_tab_id(context.focus_order);
     const auto it = std::find(context.focus_order.begin(),
-                              context.focus_order.end(), context.focus_id);
+                              context.focus_order.end(), order_id);
     context.prev_focus_index =
         context.focus_id == context.ROOT || it == context.focus_order.end()
             ? -1
@@ -744,8 +745,7 @@ struct ComputeVisualFocusId : System<UIContext<InputAction>> {
         ctx->focus_source != FocusSource::Explicit &&
         ctx->mouse.moved_this_frame && ctx->hot_id != ctx->ROOT) {
       const OptEntity hot = UICollectionHolder::getEntityForID(ctx->hot_id);
-      if (hot.has_value() && can_be_focused(*ctx, hot.asE()) &&
-          hot.asE().is_missing<DoesNotTakeFocus>())
+      if (hot.has_value() && can_be_pointer_focused(*ctx, hot.asE()))
         ctx->set_focus(ctx->hot_id, FocusSource::Pointer);
     }
     ctx->visual_focus_id = ctx->ROOT;
@@ -1009,7 +1009,7 @@ struct HandleClicks : SystemWithUIContext<ui::HasClickListener> {
     const bool under_drag_parent =
         detail::nearest_drag_ancestor(entity.id) != context->ROOT;
     if (!under_drag_parent && context->mouse_activates(entity.id)) {
-      if (entity.is_missing<DoesNotTakeFocus>())
+      if (can_be_pointer_focused(*context, entity))
         context->set_focus(entity.id, FocusSource::Pointer);
       hasClickListener.cb(entity);
       hasClickListener.down = true;
@@ -1017,7 +1017,7 @@ struct HandleClicks : SystemWithUIContext<ui::HasClickListener> {
     if (under_drag_parent && context->mouse.just_released &&
         context->is_active(entity.id) && context->is_hot(entity.id) &&
         !context->mouse.press_moved) {
-      if (entity.is_missing<DoesNotTakeFocus>())
+      if (can_be_pointer_focused(*context, entity))
         context->set_focus(entity.id, FocusSource::Pointer);
       hasClickListener.cb(entity);
       hasClickListener.down = true;
@@ -1159,13 +1159,15 @@ struct CloseDropdownOnClickOutside : System<HasDropdownState, UIComponent> {
   }
 };
 
-// Single source of truth for "can this widget take focus?" - shared by
-// HandleTabbing and the FollowsMostRecentInput hover arbitration so the two can
-// never drift. Focusable <=> has a click, drag or left/right listener, not SkipWhenTabbing,
-// not ShouldHide, was rendered this frame, and input is allowed.
+// Only the Tab form skips tray children; explicit skips refuse both.
 template <typename InputAction>
 bool can_be_focused(UIContext<InputAction> &ctx, const Entity &e) {
   return !e.hasTag(UITag::DrawOnly) && ctx.is_tab_focusable(e);
+}
+
+template <typename InputAction>
+bool can_be_pointer_focused(UIContext<InputAction> &ctx, const Entity &e) {
+  return !e.hasTag(UITag::DrawOnly) && ctx.is_pointer_focusable(e);
 }
 
 template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
@@ -1187,12 +1189,17 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
 
   virtual void for_each_with(Entity &entity, UIComponent &,
                              float) override {
-    if (!can_be_focused(*context, entity))
+    if (can_be_focused(*context, entity)) {
+      context->try_to_grab(entity.id);
+      context->process_tabbing(entity.id);
       return;
-
-    // Valid things to tab to...
-    context->try_to_grab(entity.id);
-    context->process_tabbing(entity.id);
+    }
+    // Pointer focus is live focus, and Tab still has to leave it.
+    if (can_be_pointer_focused(*context, entity)) {
+      context->focused_ids.insert(entity.id);
+      if (context->has_focus(entity.id))
+        context->process_tabbing(entity.id);
+    }
   }
 };
 
@@ -1225,12 +1232,8 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
       if (!child_opt.has_value())
         continue;
       Entity &child = child_opt.asE();
-      // Mark all children as skip-tabbing
-      child.addComponentIfMissing<SkipWhenTabbing>();
-      // Only navigable if it has a click listener and is rendered
-      if (child.has<HasClickListener>() && child.has<UIComponent>() &&
-          child.get<UIComponent>().was_rendered_to_screen &&
-          !is_disabled(child)) {
+      if (child.has<HasClickListener>() &&
+          can_be_pointer_focused(*context, child)) {
         tray.navigable_children.push_back(child_id);
       }
     }
@@ -1242,10 +1245,6 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
     int count = (int)tray.navigable_children.size();
     tray.selection_index = std::clamp(tray.selection_index, 0, count - 1);
 
-    // Follow the mouse. Tray children are SkipWhenTabbing, so the usual
-    // hover/click focus paths cannot reach them -- without this, clicking or
-    // hovering an item leaves selection_index on the previous one and the next
-    // arrow press jumps somewhere unrelated.
     for (int i = 0; i < count; i++) {
       const EntityID cid = tray.navigable_children[(size_t)i];
       if (cid != context->hot_id)
@@ -1259,7 +1258,11 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
       break;
     }
 
-    if (!context->has_focus(entity.id))
+    const bool child_focused =
+        std::find(tray.navigable_children.begin(),
+                  tray.navigable_children.end(),
+                  context->focus_id) != tray.navigable_children.end();
+    if (!context->has_focus(entity.id) && !child_focused)
       return;
 
     // Determine axis from flex direction
@@ -1300,7 +1303,12 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
       tray.navigation_delta += dir;
       // Keyboard movement inside a tray is keyboard focus, ring included,
       // even when the tray only held focus because it was grabbed first.
-      context->set_focus(entity.id, FocusSource::Explicit);
+      context->set_focus(
+          child_focused
+              ? tray.navigable_children[static_cast<size_t>(
+                    tray.selection_index)]
+              : entity.id,
+          FocusSource::Explicit);
     }
 
     // WidgetPress activates selected child
@@ -1344,7 +1352,7 @@ struct HandleDrags : SystemWithUIContext<ui::HasDragListener> {
 
     // No WidgetPress branch: drag callbacks read the mouse. Arrows own keys.
     if (context->is_active(entity.id)) {
-      if (entity.is_missing<DoesNotTakeFocus>())
+      if (can_be_pointer_focused(*context, entity))
         context->set_focus(entity.id, FocusSource::Pointer);
       hasDragListener.down = true;
       hasDragListener.cb(entity);

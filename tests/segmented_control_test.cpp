@@ -140,8 +140,11 @@ TEST(segmented_control_arrows_select_and_label_does_not_paint) {
   CHECK(!s.build(ComponentConfig{}.with_label("Range")));
   CHECK(!s.control->has<HasLabel>());
   CHECK(s.control->get<HasAccessibility>().name == "Range");
-  for (size_t i = 0; i < 3; ++i)
-    CHECK(s.segment(i)->has<SkipWhenTabbing>());
+  for (size_t i = 0; i < 3; ++i) {
+    CHECK(!s.segment(i)->has<SkipWhenTabbing>());
+    CHECK(!s.h.context().is_tab_focusable(*s.segment(i)));
+    CHECK(s.h.context().is_pointer_focusable(*s.segment(i)));
+  }
   EntityHelper::registerSingleton<UIContext<ui_test::TestInputAction>>(
       s.h.context_entity());
   s.h.context().set_focus(s.control->id, FocusSource::Explicit);
