@@ -554,8 +554,7 @@ struct RaylibPlatformAPI {
   // ── Frame ──
   static void begin_drawing() { raylib::BeginDrawing(); }
   static void end_drawing() {
-    // Unread chars die with frame. Before EndDrawing: it polls next
-    // frame input, so draining after would eat that.
+    // Before EndDrawing polls next frame.
     if (raylib::IsWindowReady())
       while (raylib::GetCharPressed() > 0) {
       }

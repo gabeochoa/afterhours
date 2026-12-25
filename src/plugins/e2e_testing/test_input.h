@@ -174,7 +174,7 @@ inline void reset_frame() {
   detail::key_consumed = false;
   detail::char_consumed = false;
 
-  // Unread chars die with frame; queued keys keep own rules.
+  // Chars die with frame; keys keep rules.
   {
     std::queue<KeyPress> kept;
     while (!detail::key_queue.empty()) {

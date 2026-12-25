@@ -81,7 +81,7 @@ struct Fields {
   }
 };
 
-} // namespace
+}
 
 TEST(typing_at_a_disabled_field_does_not_land_later) {
   Typing t;
@@ -92,7 +92,7 @@ TEST(typing_at_a_disabled_field_does_not_land_later) {
 
   t.type("abc");
   f.build();
-  CHECK(f.first.empty()); // a disabled field shows nothing, as before
+  CHECK(f.first.empty());
   t.idle_frame();
   f.build();
 
@@ -100,7 +100,7 @@ TEST(typing_at_a_disabled_field_does_not_land_later) {
   CHECK(f.focus("text_input_field"));
   t.type("d");
   f.build();
-  CHECK(f.first == "d"); // not "abcd"
+  CHECK(f.first == "d");
 }
 
 TEST(a_sheet_covered_card_keeps_nothing_for_later) {

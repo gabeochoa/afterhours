@@ -87,8 +87,8 @@ int main() {
   check(read_all() == "a", "control codes stay out of the queue");
   end_frame();
 
-  type_char(0x00E9); // é
-  type_char(0x4E2D); // 中
+  type_char(0x00E9);
+  type_char(0x4E2D);
   check(g::get_char_pressed() == 0x00E9, "é reads back");
   end_frame();
   check(g::get_char_pressed() == 0, "an unread 中 doesn't wait around");

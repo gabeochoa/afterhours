@@ -393,7 +393,7 @@ inline InputState &input_state() {
   return s;
 }
 
-// Clears edges after frame callback (despite name).
+// After frame callback, despite name.
 inline void input_begin_frame() {
   auto &s = input_state();
   for (int i = 0; i < MAX_KEYS; i++) {
@@ -412,7 +412,6 @@ inline void input_begin_frame() {
   s.scroll_precise = false;
   s.key_queue_len = 0;
   s.key_queue_read = 0;
-  // Unread chars die with frame.
   s.char_queue_head = s.char_queue_tail;
 }
 
