@@ -136,7 +136,7 @@ TEST(a_held_modifier_is_not_a_press) {
          "release_modifier shift\n");
   f.frames();
   CHECK(f.runner.is_finished());
-  CHECK(!f.runner.has_failed()); // no unread press to report
+  CHECK(!f.runner.has_failed());
   CHECK(f.listener->clicks.size() == 1);
 
   test_input::reset_all();

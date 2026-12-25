@@ -184,9 +184,7 @@ struct HandleHoldKeyCommand : System<PendingE2ECommand> {
     }
 };
 
-// hold_modifier/release_modifier ctrl|shift|alt|super (aliases, several
-// at once): held without a press, unlike hold_key, and taps in between
-// do not end the hold.
+// Held without press; taps do not end hold.
 struct HandleHoldModifierCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
@@ -198,7 +196,7 @@ struct HandleHoldModifierCommand : System<PendingE2ECommand> {
                      " needs a modifier: ctrl, shift, alt or super");
             return;
         }
-        // Validate all names first: a typo must not strand the first.
+        // Validate all first: typo must not strand first.
         std::vector<int> codes;
         for (const std::string &arg : cmd.args) {
             const int code = modifier_from_name(arg);

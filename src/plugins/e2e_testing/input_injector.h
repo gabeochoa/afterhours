@@ -38,7 +38,6 @@ inline std::array<int, 512> synthetic_press_delay{};
 inline std::array<int, 512> synthetic_release_count{};
 inline std::array<int, 512> synthetic_release_delay{};
 inline std::array<bool, 512> synthetic_press_read{};
-// Script-held modifiers; here so every reset_all() forgets them.
 inline std::array<bool, 512> script_held_modifiers{};
 inline std::vector<std::string> unread_presses;
 
@@ -173,7 +172,7 @@ inline void set_key_up(int key) {
   }
 }
 
-/// set_key_held, not down: a hold must not arrive as a press.
+/// Held, not down: no press edge.
 inline void hold_modifier(int key) {
   if (key < 0 || key >= 512)
     return;
@@ -185,7 +184,7 @@ inline bool modifier_is_script_held(int key) {
   return key >= 0 && key < 512 && detail::script_held_modifiers[key];
 }
 
-/// Natural script end does not reset_all(); this must not leak Ctrl.
+/// Natural end skips reset_all(); do not leak Ctrl.
 inline void release_held_modifiers() {
   for (int key = 0; key < 512; key++)
     if (detail::script_held_modifiers[key])

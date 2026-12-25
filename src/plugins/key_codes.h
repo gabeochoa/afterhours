@@ -334,14 +334,13 @@ inline std::string key_to_name(int key) {
   return "KEY " + std::to_string(key);
 }
 
-// Left modifier code for a name/alias (case-insensitive), or 0.
 inline int modifier_from_name(const std::string &name) {
   static constexpr std::array<std::pair<std::string_view, int>, 11> names = {{
       {"CTRL", keys::LEFT_CONTROL},
       {"CONTROL", keys::LEFT_CONTROL},
       {"SHIFT", keys::LEFT_SHIFT},
       {"ALT", keys::LEFT_ALT},
-      {"OPTION", keys::LEFT_ALT}, // Mac name for Alt
+      {"OPTION", keys::LEFT_ALT},
       {"SUPER", keys::LEFT_SUPER},
       {"CMD", keys::LEFT_SUPER},
       {"COMMAND", keys::LEFT_SUPER},
