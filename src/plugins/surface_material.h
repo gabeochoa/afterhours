@@ -1,7 +1,5 @@
 #pragma once
 
-// Ray hits carrying a surface material, over shapes and a heightfield.
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -16,12 +14,12 @@
 namespace afterhours {
 
 using MaterialID = std::uint32_t;
-inline constexpr MaterialID NO_MATERIAL = 0; // games own the rest
+inline constexpr MaterialID NO_MATERIAL = 0;
 
 struct SurfaceHit {
   RayCollisionType collision;
   MaterialID material = NO_MATERIAL;
-  int shape_index = -1; // -1 for the heightfield
+  int shape_index = -1;
   bool from_heightfield = false;
 
   [[nodiscard]] explicit operator bool() const { return collision.hit; }
@@ -62,7 +60,6 @@ struct CollisionShape {
   }
 };
 
-// Material precedence: grid cell, then callback, then default.
 struct HeightfieldSurface {
   std::function<float(float x, float z)> height;
   IndexedGrid<MaterialID> materials;
@@ -70,7 +67,7 @@ struct HeightfieldSurface {
   MaterialID default_material = NO_MATERIAL;
   // X and Z bound the march. Y is ignored, since the callback owns height.
   BoundingBoxType bounds{{-50.f, 0.f, -50.f}, {50.f, 0.f, 50.f}};
-  float step = 0.5f; // march step; smaller catches narrower ridges
+  float step = 0.5f;
 
   [[nodiscard]] MaterialID material(float x, float z) const {
     if (auto cell = materials.sample(x, z)) return *cell;
@@ -128,7 +125,7 @@ struct HeightfieldSurface {
       return p.y - height(p.x, p.z);
     };
     float previous_t = enter, previous_above = above(enter);
-    if (previous_above < 0.f) return out; // entered underground
+    if (previous_above < 0.f) return out;
     const float stride = std::max(step, 0.01f);
     for (float t = std::min(enter + stride, leave);; t = std::min(t + stride, leave)) {
       const float here = above(t);
@@ -177,4 +174,4 @@ raycast_surface(RayType ray, std::span<const CollisionShape> shapes,
   return best;
 }
 
-} // namespace afterhours
+}
