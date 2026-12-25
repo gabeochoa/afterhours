@@ -25,7 +25,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 failures = []
 
-# Core bodies; file seam called in compiled_files_check.py.
 MAIN = r'''
 #include <chrono>
 #include <cstdint>

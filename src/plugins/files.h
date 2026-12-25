@@ -163,7 +163,6 @@ struct files : developer::Plugin {
   // caller's own .tmp file.
   static constexpr const char *TEMP_SUFFIX = file_io::TEMP_SUFFIX;
 
-  // No singleton/platform_folders; theme_io uses file_io seam.
 
   static bool path_within_root(const fs::path &base, const fs::path &p);
 

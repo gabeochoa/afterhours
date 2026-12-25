@@ -1,6 +1,5 @@
 #pragma once
 
-// Through file_io seam, never files plugin.
 
 #include "theme_io.h"
 
@@ -15,7 +14,7 @@ namespace afterhours {
 namespace ui {
 namespace theme_io {
 
-// Case/underscore-insensitive keys: font_muted = FontMuted.
+// Case/underscore-insensitive keys.
 AH_DEF std::string normalize(std::string_view s) {
   std::string out;
   out.reserve(s.size());
@@ -28,7 +27,6 @@ AH_DEF std::string normalize(std::string_view s) {
   return out;
 }
 
-// "FontMuted" -> "font_muted", so written files match the C++ field names.
 AH_DEF std::string to_snake(std::string_view camel) {
   std::string out;
   for (size_t i = 0; i < camel.size(); i++) {
@@ -45,7 +43,7 @@ AH_DEF std::string to_snake(std::string_view camel) {
 }
 
 
-/// #RGB is not accepted; only #RRGGBB and #RRGGBBAA. Alpha defaults to opaque.
+/// #RRGGBB/#RRGGBBAA only; alpha opaque.
 AH_DEF std::optional<Color> parse_color(std::string_view text) {
   if (!text.empty() && text.front() == '#')
     text.remove_prefix(1);
@@ -82,7 +80,7 @@ AH_DEF std::string format_color(const Color &c) {
   return std::string(buf);
 }
 
-/// Rejects trailing garbage and nan/inf strtof accepts.
+/// Rejects trailing garbage, nan/inf.
 AH_DEF std::optional<float> parse_float(std::string_view text) {
   const std::string owned(text);
   try {
@@ -118,9 +116,7 @@ AH_DEF ApplyResult read_into(std::string_view text, Theme &theme) {
                                                : text.substr(newline + 1);
     line_number++;
 
-    // Comments have to be stripped per-side of the '=', because a color value
-    // legitimately starts with '#'. On the key side any '#' is a comment; on
-    // the value side only a '#' after the first character is.
+    // Strip comments per side: colors start #.
     const size_t equals = line.find('=');
     if (equals == std::string_view::npos) {
       if (const size_t comment = line.find('#');
@@ -137,7 +133,7 @@ AH_DEF ApplyResult read_into(std::string_view text, Theme &theme) {
 
     const std::string_view key = trim(line.substr(0, equals));
     if (key.find('#') != std::string_view::npos)
-      continue; // the whole line is commented out, e.g. "# primary = #FFF"
+      continue;
 
     std::string_view value = trim(line.substr(equals + 1));
     const size_t value_comment =
@@ -159,7 +155,6 @@ AH_DEF ApplyResult read_into(std::string_view text, Theme &theme) {
       result.errors++;
     };
 
-    // Colors, keyed by Theme::Usage name.
     if (auto usage = enum_from<Theme::Usage>(key);
         usage && Theme::is_valid(*usage)) {
       if (auto color = parse_color(value)) {
@@ -224,7 +219,7 @@ AH_DEF std::string to_string(const Theme &theme) {
 
   for (Theme::Usage usage : magic_enum::enum_values<Theme::Usage>()) {
     if (!Theme::is_valid(usage))
-      continue; // Custom/Default/None are markers, not colors.
+      continue; // markers, not colors
     out << to_snake(magic_enum::enum_name(usage)) << " = "
         << format_color(theme.color_ref(usage)) << "\n";
   }
@@ -273,8 +268,7 @@ AH_DEF void HotReloadTheme::once(float dt) {
   std::error_code ec;
   const auto modified = std::filesystem::last_write_time(path, ec);
   if (ec) {
-    // No file yet: write the live theme out once so there is something to
-    // edit, rather than making the user learn the format from the source.
+    // Seed once so there is a file to edit.
     if (!tried_seed) {
       tried_seed = true;
       if (save(imm::ThemeDefaults::get().theme, path))
@@ -292,10 +286,7 @@ AH_DEF void HotReloadTheme::once(float dt) {
 
   Theme fresh;
   const ApplyResult result = read_into(*text, fresh);
-  // ponytail: catches the common case of reading while an editor is
-  // mid-write (file momentarily empty). A partially-flushed file that still
-  // has some valid lines will apply and then correct itself on the next
-  // save; atomic read-retry if that turns out to be annoying in practice.
+  // Empty mid-write file: keep live theme.
   if (result.applied == 0) {
     log_warn("theme file {} had nothing usable; keeping current theme",
              path.string());
@@ -304,6 +295,6 @@ AH_DEF void HotReloadTheme::once(float dt) {
   imm::ThemeDefaults::get().theme = fresh;
 }
 
-} // namespace theme_io
-} // namespace ui
-} // namespace afterhours
+}
+}
+}

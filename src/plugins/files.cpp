@@ -1,6 +1,6 @@
 #define AFTERHOURS_FILES_CPP_COMPILED
 
-// Header-only none-backend trick; compiled uses game's one config.
+// Compiled uses game's one config.
 #if defined(_WIN32) && !defined(AH_COMPILED) && \
     !defined(AFTER_HOURS_COMPILED)
 #undef AFTER_HOURS_USE_RAYLIB
@@ -32,7 +32,7 @@
 #pragma GCC diagnostic ignored "-Wunused-variable"
 #endif
 
-// Raylib/winuser clash: rename Windows decls for this include.
+// Rename Windows decls for this include.
 #if defined(_WIN32) && defined(AFTER_HOURS_USE_RAYLIB)
 #define CloseWindow afterhours_win32_CloseWindow
 #define ShowCursor afterhours_win32_ShowCursor

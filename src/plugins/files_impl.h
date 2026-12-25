@@ -1,6 +1,5 @@
 #pragma once
 
-// Journal helpers in detail, not 366 lines in the header.
 
 #include "files.h"
 
@@ -41,10 +40,7 @@ AH_DEF void file_group_notify(FileGroupStage stage,
     hook(stage, index);
 }
 
-// Absolute at write time, so recovery finds the same files even when the
-// next process starts somewhere else. Lexical only: resolving symlinks
-// would change which file a member names, since the atomic rename
-// replaces a symlink rather than following it.
+// Absolute, lexical: rename replaces symlink.
 AH_DEF std::optional<fs::path> file_group_normalize(const fs::path &path) {
   if (path.empty())
     return std::nullopt;
@@ -83,8 +79,7 @@ AH_DEF fs::path file_group_parent(const fs::path &path) {
 
 AH_DEF std::string file_group_sync_dir(const fs::path &dir) {
 #ifdef __EMSCRIPTEN__
-  // The save directories live in memory and this code doesn't own any
-  // persistent mount's sync, so fsync here would prove nothing.
+  // In-memory: fsync would prove nothing.
   (void)dir;
   return {};
 #else
@@ -92,9 +87,7 @@ AH_DEF std::string file_group_sync_dir(const fs::path &dir) {
 #endif
 }
 
-// A directory created for a first save needs its own entry synced, not
-// just its contents. Otherwise a power loss can drop the whole directory
-// after the journal that explained it has already been retired.
+// Sync new directory's own entry.
 AH_DEF std::string file_group_ensure_parent(const fs::path &path) {
   const fs::path dir = file_group_parent(path);
   std::error_code ec;
@@ -125,8 +118,7 @@ AH_DEF std::string file_group_ensure_parent(const fs::path &path) {
   return {};
 }
 
-// Corruption detection, not tamper evidence. Any changed byte changes the
-// result, which is all the journal needs from it.
+// Corruption, not tamper evidence.
 AH_DEF std::uint64_t file_group_checksum(std::string_view bytes) {
   std::uint64_t hash = 14695981039346656037ull; // FNV-1a 64
   for (const char c : bytes) {
@@ -167,10 +159,7 @@ file_group_read_field(std::string_view bytes, std::size_t &pos,
   return field;
 }
 
-// afterhours-file-group/1\n, member count, then a length-prefixed UTF-8
-// path and contents for each member, then the commit marker and a checksum
-// over everything before it. Paths travel as UTF-8 because string() would
-// lose them through the ANSI code page on Windows.
+// Paths UTF-8, not ANSI string().
 AH_DEF std::string file_group_encode(const std::vector<FileGroupWrite> &group) {
   std::string out = std::string(FILE_GROUP_PREFIX) + "1\n";
   std::size_t total = out.size() + FILE_GROUP_COMMIT.size() + 16;
@@ -208,9 +197,7 @@ AH_DEF FileGroupJournal file_group_decode(const fs::path &journal,
   };
   if (!bytes.starts_with(FILE_GROUP_PREFIX))
     return refuse(FileGroupRecovery::Corrupt, "not a file group journal");
-  // The version comes before the checksum check on purpose: a journal
-  // from a newer library won't validate under this one's rules, and
-  // calling it corrupt would be a lie about the player's save.
+  // Version before checksum: newer isn't corrupt.
   const std::size_t newline = bytes.find('\n');
   if (newline == std::string_view::npos)
     return refuse(FileGroupRecovery::Corrupt, "the header is truncated");
@@ -275,9 +262,7 @@ AH_DEF FileGroupJournal file_group_decode(const fs::path &journal,
   return result;
 }
 
-// Shared by the writer and recovery, which is what makes replay the same
-// operation rather than a second implementation of it. Any failure keeps
-// the journal, since the members on disk may already be a mixture.
+// Any failure keeps journal.
 AH_DEF bool file_group_apply(const fs::path &journal,
                              const std::vector<FileGroupWrite> &group) {
   for (std::size_t i = 0; i < group.size(); i++) {
@@ -313,8 +298,7 @@ AH_DEF bool file_group_apply(const fs::path &journal,
     return false;
   }
   file_group_notify(FileGroupStage::JournalRemoved);
-  // Not a failure: the members are durable, and a journal a power loss
-  // brings back replays those same contents.
+  // Resurrected journal replays same contents.
   if (const std::string why = file_group_sync_dir(file_group_parent(journal));
       !why.empty())
     log_warn("file group: retired {} but couldn't sync its directory: {}",
@@ -345,8 +329,7 @@ AH_DEF FileGroupRecovery recover_file_group_locked(const fs::path &journal) {
     return FileGroupRecovery::Corrupt;
   }
 
-  // Straight from disk, never through the virtual-file callbacks. An asset
-  // pack shouldn't be able to invent a pending save or hide a real one.
+  // Disk only, never virtual callbacks.
   std::ifstream in(journal, std::ios::binary);
   if (!in) {
     log_warn("recover_file_group: {} couldn't be opened", journal.string());
@@ -359,8 +342,7 @@ AH_DEF FileGroupRecovery recover_file_group_locked(const fs::path &journal) {
     return FileGroupRecovery::Failed;
   }
 
-  // The whole journal validates before any member moves, so a damaged one
-  // can't half-apply itself on the way to being refused.
+  // Validate whole journal before moving.
   const FileGroupJournal decoded = file_group_decode(journal, bytes);
   if (decoded.error != FileGroupRecovery::Clean) {
     log_warn("recover_file_group: {} can't be replayed ({}), so nothing "
@@ -388,7 +370,7 @@ AH_DEF FileGroupRecovery recover_file_group_locked(const fs::path &journal) {
              : FileGroupRecovery::Failed;
 }
 
-} // namespace files_detail
+}
 
 AH_DEF bool files::path_within_root(const fs::path &base, const fs::path &p) {
   auto b = base.begin();
@@ -502,10 +484,7 @@ AH_DEF bool files::write_file_group(const fs::path &journal_path,
   file_group_notify(FileGroupStage::BeforeJournal);
   if (!file_io::write_string_atomic(*journal, file_group_encode(group)))
     return false;
-  // write_string_atomic only warns when its directory sync fails. The
-  // group needs the stronger reading: no member may move until the
-  // journal's rename is durable, or a power loss could keep the members
-  // and lose the record that explains them.
+  // No member until journal rename durable.
   if (const std::string why =
           file_group_sync_dir(file_group_parent(*journal));
       !why.empty()) {
@@ -580,4 +559,4 @@ AH_DEF int files::sweep_temp_files(const fs::path &dir) {
   return removed;
 }
 
-} // namespace afterhours
+}

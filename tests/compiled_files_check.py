@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Theme game (no files.cpp) + files game, both modes, same answers."""
 
 import argparse
 import sys
@@ -38,8 +37,6 @@ int main() {
   fs::remove_all("data", ec);
   fs::create_directories("data");
 
-  // A hand-edited file: a comment, a partial override, a clamp, a typo
-  // and a line that is not a setting at all.
   Theme theme;
   const auto result = tio::read_into(
       "# mine\n"
@@ -73,8 +70,6 @@ int main() {
               loaded && tio::to_string(*loaded) == tio::to_string(theme));
   std::printf("missing=%d\n", tio::load("data/nope.theme").has_value());
 
-  // Registered through the files plugin, read by theme loading, with no
-  // file on disk and no files unit on the link line.
   files::set_load_file_text_callback([](const fs::path &path) {
     if (path.filename() == "pack.theme")
       return std::optional<std::string>("primary = #FF0000\n"
@@ -87,8 +82,6 @@ int main() {
   files::set_load_file_text_callback(nullptr);
   std::printf("packed gone=%d\n", tio::load("data/pack.theme").has_value());
 
-  // Hot reload: seed what is not there, then take an edit, then refuse
-  // an empty file rather than swapping in a default theme.
   imm::ThemeDefaults::get().theme = theme;
   tio::HotReloadTheme hot("data/hot.theme", 0.25f);
   hot.once(0.f);
@@ -137,8 +130,6 @@ int main() {
   fs::create_directories("data/sub");
   fs::create_directories("outside");
 
-  // Atomic writes, parents made, bytes as well as text, and a missing
-  // file that is nullopt rather than an exception.
   std::printf("write=%d overwrite=%d read=%s bytes=%zu missing=%d "
               "exists=%d%d dir=%d\n",
               files::write_string_atomic("data/nested/deeper/f.txt", "one"),
@@ -155,7 +146,6 @@ int main() {
               files::load_file_data("data/raw.bin") == raw,
               files::load_file_text("data/nested/deeper/f.txt")->c_str());
 
-  // The virtual seam, both spellings, and falling through to disk.
   files::set_load_file_data_callback([](const fs::path &path) {
     if (path.filename() == "pack.bin")
       return std::optional<std::vector<std::uint8_t>>{{7, 8, 9}};
@@ -174,7 +164,6 @@ int main() {
   files::set_load_file_data_callback(nullptr);
   files::set_load_file_text_callback(nullptr);
 
-  // Confined paths: in, folded, escaping, absolute, and a symlink out.
   fs::create_directory_symlink(fs::absolute("outside"), "data/escape", ec);
   const auto plain = files::resolve_confined("data", "sub/../a.txt");
   std::printf("confined plain=%s escape=%d absolute=%d symlink=%d "
@@ -186,9 +175,6 @@ int main() {
               files::path_within_root("data", "data/sub"),
               files::path_within_root("data", "data_backup"));
 
-  // A group, a clean recovery, a journal left by a writer that died
-  // between members (the hook throws where the tests fork and kill),
-  // and a journal nobody should trust.
   const fs::path journal = "data/save.afh-journal";
   std::printf("group=%d sheet=%s clean=%d\n",
               files::write_file_group(
@@ -228,8 +214,6 @@ int main() {
               files::write_file_group(
                   journal, {{"data/sheet.txt", "x"}, {"data/sheet.txt", "y"}}));
 
-  // Leftover temps from a process that is gone, and a file that only
-  // looks like one.
   files::write_string_atomic("data/sub/a.txt.999999.0.afh-tmp", "stale");
   files::write_string_atomic("data/sub/keep.tmp", "mine");
   std::printf("pid=%ld/%ld swept=%d kept=%d\n",
@@ -238,8 +222,7 @@ int main() {
               files::sweep_temp_files("data"),
               fs::exists("data/sub/keep.tmp"));
 
-  // The platform half that was always in files.cpp, under test roots so
-  // nothing here writes to a real save folder.
+  // Test roots: no real save folder.
   files::TestRoots roots;
   files::ProvidesResourcePaths paths("compiled_files_check", "resources");
   paths.resource_folder_path = fs::absolute("data/resources");
@@ -295,7 +278,7 @@ game: game.o $(AH_CONFIG_CHECK_OBJ) $(AH_LIB)
 -include game.o.d
 """
 
-# Theme-only probe: game includes files.h on purpose.
+# Game includes files.h on purpose.
 PROBE = '''
 #include <string>
 #include "src/plugins/ui.h"
@@ -411,7 +394,7 @@ def main():
               "files: the journal replayed and the rubbish was refused",
               files or "")
 
-        # Dependency list: a link cannot see what ui.h parses.
+        # Link can't see what ui.h parses.
         (work / "probe.cpp").write_text(PROBE)
         (work / "afterhours_config.h").write_text(CONFIG)
         probe = run(common_flags(args, work) + ["-DAH_COMPILED=1",

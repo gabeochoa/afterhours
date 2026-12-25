@@ -1,6 +1,5 @@
 #pragma once
 
-// POSIX fsync / Win32 wide paths+MoveFileExW.
 
 #include "file_io.h"
 
@@ -117,7 +116,7 @@ AH_DEF bool process_alive(long pid) {
 }
 #endif
 
-} // namespace detail
+}
 
 AH_DEF LoadDataCallback &load_data_callback() {
   static LoadDataCallback cb;
@@ -218,5 +217,5 @@ AH_DEF std::optional<std::string> read_string(const fs::path &path) {
   return std::nullopt;
 }
 
-} // namespace file_io
-} // namespace afterhours
+}
+}
