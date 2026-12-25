@@ -64,7 +64,6 @@ struct Separate {
     return s;
   }
 
-  // Source RGB whole, destination alpha untouched: a final blit.
   static Separate opaque_preserving_alpha() {
     return {.src_rgb = Factor::One,
             .dst_rgb = Factor::Zero,

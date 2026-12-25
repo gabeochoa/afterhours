@@ -24,8 +24,7 @@ inline RectangleType letterbox_dest() {
       .dest;
 }
 
-// Blending composites a finished frame again; opaque black first makes
-// the preserved alpha 1, and blend factors stay correctly batch-ordered.
+// Black first preserves alpha 1; blend factors stay batch-ordered.
 inline void draw_texture_opaque(TextureType tex, RectangleType src,
                                 RectangleType dest,
                                 graphics::ShaderType *shader = nullptr) {

@@ -35,7 +35,7 @@ int main() {
   RenderTarget screen; screen.ensure(128, 64);
   {
     RenderTarget::Scope scope(screen);
-    graphics::clear_background(Color{0,0,255,255});  // not black, on purpose
+    graphics::clear_background(Color{0,0,255,255});
     draw_texture_pro(frame.texture(), {0,0,64,-64}, {0,0,64,64}, {0,0}, 0,
                      colors::WHITE);
     draw_texture_opaque(frame.texture(), {0,0,64,-64}, {64,0,64,64});
