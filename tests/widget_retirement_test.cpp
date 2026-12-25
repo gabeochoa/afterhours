@@ -113,7 +113,7 @@ static void test_clear_destroys_rather_than_orphans() {
 // identity, so calling mk_keyed from four lines would be four slots.
 static EntityID build_slot(Entity &parent, size_t key, bool *changed) {
   const EntityID id = imm::mk_keyed(parent, 0, key, changed).first.get().id;
-  imm::ui_build_frame++; // each call here is a frame
+  imm::ui_build_frame++;
   return id;
 }
 
