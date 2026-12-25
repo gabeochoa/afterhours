@@ -327,23 +327,27 @@ struct AutoLayout {
                                         text_scale);
     float spacing = 1.f + label.letter_spacing;
 
-    const auto measure_one = [&](const std::string &s) -> Vector2Type {
+    const auto measure_at = [&](const std::string &s,
+                                float size) -> Vector2Type {
       Vector2Type measured;
       if (external_measure_text)
-        measured = external_measure_text(font_name, s, font_size, spacing);
+        measured = external_measure_text(font_name, s, size, spacing);
       else if (auto *text_cache =
                    EntityHelper::get_singleton_cmp<ui::TextMeasureCache>())
-        measured = text_cache->measure(s, font_name, font_size, spacing);
+        measured = text_cache->measure(s, font_name, size, spacing);
       else {
         auto font_manager = EntityHelper::get_singleton_cmp<FontManager>();
         auto font = font_manager->get_font(font_name);
-        measured = measure_text(font, s.c_str(), font_size, spacing);
+        measured = measure_text(font, s.c_str(), size, spacing);
       }
       // The squeeze is measurement, applied here so wrapping, the box and
       // every constraint built on them see the same advance the renderer
       // draws. The cache underneath stays unsqueezed and shared.
       measured.x *= label.text_effects.scale_x();
       return measured;
+    };
+    const auto measure_one = [&](const std::string &s) {
+      return measure_at(s, font_size);
     };
 
     // A multi-line label is not the size of its joined string: it is as wide
@@ -369,18 +373,18 @@ struct AutoLayout {
                     ? ent.get<UIComponentDebug>().name()
                     : fmt::format("entity_{}", widget.id));
     }
-    // Runs only when something in them isn't text. Plain and styled labels
-    // keep the string path they've always measured through.
-    const bool has_objects =
-        std::any_of(label.spans.begin(), label.spans.end(),
-                    [](const TextSpan &s) { return s.object.has_value(); });
+    const bool has_objects = std::any_of(
+        label.spans.begin(), label.spans.end(), [](const TextSpan &s) {
+          return s.object.has_value() || s.baseline != TextBaseline::Normal;
+        });
     const auto measure_runs = [&](float max_w) {
       if (!has_objects)
         return ui::detail::measure_wrapped(content, max_w, measure_one);
       return ui::detail::measure_wrapped_runs(
           label.spans, max_w,
-          [&](const std::string &t, colors::FontWeight) {
-            return measure_one(t).x;
+          [&](const std::string &t, const TextSpan &run) {
+            return measure_at(t, text_span_font_size(run.baseline, font_size))
+                .x;
           },
           font_size, measure_one("Ag").y);
     };

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <list>
+#include <type_traits>
 #include <unordered_map>
 
 #include "text_units.h"
@@ -56,6 +57,72 @@ namespace detail {
 
 // One visual line, as coloured runs.
 using TextRunLine = std::vector<TextSpan>;
+
+template <typename MeasureFn>
+inline float measure_run(MeasureFn &measure, const std::string &text,
+                         const TextSpan &run) {
+  if constexpr (std::is_invocable_v<MeasureFn &, const std::string &,
+                                     const TextSpan &>)
+    return measure(text, run);
+  else
+    return measure(text, run.weight);
+}
+inline bool same_face(const TextSpan &a, const TextSpan &b) {
+  return a.weight == b.weight && a.baseline == b.baseline;
+}
+
+struct TextRunGeometry {
+  float font_size = 0.f;
+  float rect_y_offset = 0.f;
+  float baseline_y = 0.f; // from line top
+  float underline_y = 0.f; // rule top, from line top
+  float strikethrough_y = 0.f;
+  float rule_thickness = 0.f;
+};
+
+inline TextRunGeometry text_run_geometry(const TextSpan &run, float font_size,
+                                         float line_height,
+                                         float normal_measured_h,
+                                         float normal_ascent,
+                                         float run_measured_h,
+                                         float run_ascent) {
+  TextRunGeometry g;
+  const TextBaseline baseline =
+      run.object ? TextBaseline::Normal : run.baseline;
+  g.font_size = text_span_font_size(baseline, font_size);
+  const float normal_baseline =
+      (line_height - normal_measured_h) * 0.5f + normal_ascent;
+  const float shift = baseline == TextBaseline::Superscript
+                          ? -0.30f * font_size
+                          : baseline == TextBaseline::Subscript
+                                ? 0.16f * font_size
+                                : 0.f;
+  g.baseline_y = normal_baseline + shift;
+  g.rect_y_offset =
+      g.baseline_y - run_ascent - (line_height - run_measured_h) * 0.5f;
+  if (baseline == TextBaseline::Normal)
+    g.rect_y_offset = 0.f;
+  g.rule_thickness = std::max(1.f, g.font_size / 14.f);
+  g.underline_y = g.baseline_y + 0.10f * g.font_size;
+  g.strikethrough_y =
+      g.baseline_y - 0.28f * g.font_size - g.rule_thickness * 0.5f;
+  return g;
+}
+
+inline std::vector<RectangleType>
+text_run_rules(const TextSpan &run, float x, float line_top, float advance,
+               const TextRunGeometry &g) {
+  std::vector<RectangleType> rules;
+  if (run.object || advance <= 0.f)
+    return rules;
+  if (run.underline)
+    rules.push_back(
+        {x, line_top + g.underline_y, advance, g.rule_thickness});
+  if (run.strikethrough)
+    rules.push_back(
+        {x, line_top + g.strikethrough_y, advance, g.rule_thickness});
+  return rules;
+}
 
 // Greedy word-wrap over styled runs. Over-wide words break between graphemes;
 // '\n' is a hard break, so '\n\n' leaves a blank line.
@@ -118,6 +185,11 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
       mix(c);
     mix(0xff); // run boundary, so ["ab"]["c"] and ["a"]["bc"] differ
     mix(static_cast<std::uint64_t>(r.weight));
+    mix(static_cast<std::uint64_t>(r.baseline));
+    mix((r.underline ? 0x11ull : 0ull) | (r.strikethrough ? 0x22ull : 0ull));
+    if (r.decoration_color)
+      mix(r.decoration_color->r | (r.decoration_color->g << 8) |
+          (r.decoration_color->b << 16) | (r.decoration_color->a << 24));
     mix(r.color.r | (r.color.g << 8) | (r.color.b << 16) | (r.color.a << 24));
     if (r.object) {
       for (unsigned char c : r.object->key) mix(c);
@@ -288,11 +360,11 @@ struct JoinedRuns {
         seg = stop;
         continue;
       }
-      const colors::FontWeight weight = runs[run_at(seg)].weight;
+      const TextSpan &stretch = runs[run_at(seg)];
       if (stop > seg &&
           (stop == end || runs[run_at(stop)].object ||
-           runs[run_at(stop)].weight != weight)) {
-        total += measure(text.substr(seg, stop - seg), weight);
+           !same_face(runs[run_at(stop)], stretch))) {
+        total += measure_run(measure, text.substr(seg, stop - seg), stretch);
         seg = stop;
       }
     }
@@ -302,17 +374,18 @@ struct JoinedRuns {
   [[nodiscard]] std::vector<TextSpan> slice(size_t begin, size_t end,
                                             bool merge_same_style) const {
     const auto same_style = [](const TextSpan &a, const TextSpan &b) {
-      return a.color.r == b.color.r && a.color.g == b.color.g &&
-             a.color.b == b.color.b && a.color.a == b.color.a &&
-             a.weight == b.weight;
+      TextSpan probe = a;
+      probe.text = b.text;
+      probe.object = b.object;
+      return probe == b;
     };
     std::vector<TextSpan> out;
     for (size_t pos = begin, r = run_at(begin); pos < end; r++) {
       const size_t stop = std::min(end, run_ends[r]);
       if (stop == pos)
         continue;
-      TextSpan part{text.substr(pos, stop - pos), runs[r].color,
-                    runs[r].weight, runs[r].object};
+      TextSpan part = runs[r];
+      part.text = text.substr(pos, stop - pos);
       if (merge_same_style && !part.object && !out.empty() &&
           !out.back().object && same_style(out.back(), part))
         out.back().text += part.text;
@@ -349,16 +422,28 @@ ellipsize_runs(const std::vector<TextSpan> &runs, float max_width,
   const JoinedRuns joined(runs, em_px);
   if (joined.measure_range(0, joined.text.size(), measure) <= max_width)
     return runs;
+  const auto cut_run = [&](size_t at) -> const TextSpan & {
+    return runs[std::min(joined.run_at(at == 0 ? 0 : at - 1),
+                         runs.size() - 1)];
+  };
   const size_t keep = fit_text_prefix(
       joined.text, max_width, [&](const std::string &s) {
+        const TextSpan &run = cut_run(s.size());
         return joined.measure_range(0, s.size(), measure) +
-               measure("...", joined.weight_at(s.size()));
+               (run.object ? measure_run(measure, "...", runs.front())
+                           : measure_run(measure, "...", run));
       });
+  const auto dots = [&](const TextSpan &style) {
+    TextSpan span = style;
+    span.text = "...";
+    span.object.reset();
+    return span;
+  };
   if (keep == 0)
-    return {TextSpan{"...", runs.front().color, runs.front().weight}};
+    return {dots(runs.front())};
   std::vector<TextSpan> out = joined.slice(0, keep, false);
   if (out.back().object)
-    out.push_back(TextSpan{"...", runs.front().color, runs.front().weight});
+    out.push_back(dots(runs.front()));
   else
     out.back().text += "...";
   return out;
@@ -388,16 +473,16 @@ text_run_offsets(const TextRunLine &line, MeasureFn &&measure,
     size_t j = i;
     std::string joined;
     while (j < line.size() && !line[j].object &&
-           line[j].weight == line[i].weight) {
+           same_face(line[j], line[i])) {
       joined += line[j].text;
       j++;
     }
     size_t prefix = 0;
     for (size_t k = i; k < j; k++) {
-      offsets[k] = stretch_x + (prefix == 0 ? 0.f : measure(joined.substr(0, prefix), line[i].weight));
+      offsets[k] = stretch_x + (prefix == 0 ? 0.f : measure_run(measure, joined.substr(0, prefix), line[i]));
       prefix += line[k].text.size();
     }
-    stretch_x += measure(joined, line[i].weight);
+    stretch_x += measure_run(measure, joined, line[i]);
     i = j;
   }
   total_width = stretch_x;
@@ -639,6 +724,29 @@ inline size_t offset_nearest_x(const std::string &text, float x,
 }
 } // namespace detail_sel
 
+namespace detail_sel {
+template <typename MeasureFn>
+inline float line_prefix_width(const detail::TextRunLine &line, size_t upto,
+                               MeasureFn &measure) {
+  if constexpr (std::is_invocable_v<MeasureFn &, const std::string &,
+                                     const TextSpan &>) {
+    float total = 0.f;
+    size_t at = 0;
+    for (const auto &run : line) {
+      if (at >= upto)
+        break;
+      const size_t take = std::min(run.text.size(), upto - at);
+      if (take)
+        total += measure(run.text.substr(0, take), run);
+      at += run.text.size();
+    }
+    return total;
+  } else {
+    return measure(line_text(line).substr(0, upto));
+  }
+}
+}
+
 // Which byte a point lands on. `local` is relative to the text block's top
 // left. Above the first line clamps to 0; below the last clamps to the end,
 // which is what a drag that runs off the bottom should do.
@@ -653,9 +761,12 @@ inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
   int row = static_cast<int>(local.y / line_height);
   row = std::clamp(row, 0, static_cast<int>(lines.size()) - 1);
 
-  const std::string text = line_text(lines[static_cast<size_t>(row)]);
-  const size_t within =
-      detail_sel::offset_nearest_x(text, local.x, measure);
+  const auto &line = lines[static_cast<size_t>(row)];
+  const std::string text = line_text(line);
+  const size_t within = detail_sel::offset_nearest_x(
+      text, local.x, [&](const std::string &prefix) {
+        return detail_sel::line_prefix_width(line, prefix.size(), measure);
+      });
   return starts[static_cast<size_t>(row)] + within;
 }
 
@@ -687,8 +798,8 @@ selection_rects(const std::vector<detail::TextRunLine> &lines, Range range,
     if (to <= from)
       continue;
 
-    const float x0 = measure(text.substr(0, from));
-    const float x1 = measure(text.substr(0, to));
+    const float x0 = detail_sel::line_prefix_width(lines[row], from, measure);
+    const float x1 = detail_sel::line_prefix_width(lines[row], to, measure);
     rects.push_back(RectangleType{origin.x + x0,
                                   origin.y + line_height *
                                                  static_cast<float>(row),

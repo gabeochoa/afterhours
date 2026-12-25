@@ -1127,6 +1127,25 @@ inline TextEffects effects_for_part(TextEffects effects, float begin,
   return effects;
 }
 
+inline TextRunGeometry run_geometry_for(Font base, Font face,
+                                        const TextSpan &run, float font_size,
+                                        float line_height, float spacing) {
+  const float run_size = text_span_font_size(run.baseline, font_size);
+  const auto height = [&](Font f, float size) {
+    const float h = measure_text(f, "Ag", size, spacing).y;
+    return h > 0.f ? h : size;
+  };
+  return text_run_geometry(run, font_size, line_height,
+                           height(base, font_size),
+                           text_ascent(base, font_size), height(face, run_size),
+                           text_ascent(face, run_size));
+}
+
+inline float run_advance(const std::vector<float> &offsets, size_t i,
+                         float line_width) {
+  return (i + 1 < offsets.size() ? offsets[i + 1] : line_width) - offsets[i];
+}
+
 inline void draw_text_overflow_debug(RectangleType rect) {
   const Color overlay{255, 50, 50, 60}, border{255, 50, 50, 200};
   const float t = 2.0f;
@@ -1461,8 +1480,10 @@ static inline bool draw_runs_in_rect(
   const auto font_for = [&](colors::FontWeight w) {
     return fm.get_font(fm.resolve_weighted(base_font, w));
   };
-  const auto weighted_width = [&](const std::string &s, colors::FontWeight w) {
-    return measure_text(font_for(w), s.c_str(), font_size, spacing).x *
+  const auto weighted_width = [&](const std::string &s, const TextSpan &run) {
+    return measure_text(font_for(run.weight), s.c_str(),
+                        text_span_font_size(run.baseline, font_size), spacing)
+               .x *
            effects.scale_x();
   };
 
@@ -1541,8 +1562,11 @@ static inline bool draw_runs_in_rect(
     for (size_t ri = 0; ri < line.size(); ri++) {
       const auto &run = line[ri];
       const float w = run.object ? run.object->width_em * font_size
-                                 : weighted_width(run.text, run.weight);
-      RectangleType run_rect{x + offsets[ri], y, w, line_h};
+                                 : weighted_width(run.text, run);
+      const detail::TextRunGeometry geom = detail::run_geometry_for(
+          font, font_for(run.weight), run, font_size, line_h, spacing);
+      RectangleType run_rect{x + offsets[ri], y + geom.rect_y_offset, w,
+                             line_h};
       if (run.object) {
         if (const auto tex = inline_object_texture(*run.object))
           // position_texture's convention: dest is the bottom-right,
@@ -1567,12 +1591,29 @@ static inline bool draw_runs_in_rect(
               fm, run.text, run_rect, TextAlignment::Left, run.color,
               /*show_debug_indicator=*/false, stroke, std::nullopt, rotation,
               rot_center_x, rot_center_y, TextOverflow::Clip, letter_spacing,
-              font_size, false, Vector2Type{0.f, 0.f}, register_text, line_h,
+              geom.font_size, false, Vector2Type{0.f, 0.f}, register_text,
+              line_h,
               detail::effects_for_part(effects, offsets[ri],
                                        offsets[ri] + w, line_w)) ||
           truncated;
       if (swap)
         fm.set_active(base_font);
+      const Color rule_color = run.decoration_color.value_or(run.color);
+      for (const RectangleType &rule : detail::text_run_rules(
+               run, x + offsets[ri], y,
+               detail::run_advance(offsets, ri, line_w), geom)) {
+        if (rotation != 0.f)
+          push_rotation((rot_center_x != 0.f || rot_center_y != 0.f)
+                            ? rot_center_x
+                            : run_rect.x + run_rect.width / 2.f,
+                        (rot_center_x != 0.f || rot_center_y != 0.f)
+                            ? rot_center_y
+                            : run_rect.y + run_rect.height / 2.f,
+                        rotation);
+        draw_rectangle(rule, rule_color);
+        if (rotation != 0.f)
+          pop_rotation();
+      }
     }
     y += line_h;
   }
@@ -3168,9 +3209,11 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                 sw == colors::FontWeight::Regular ? cmp.font_weight : sw);
           };
           const auto weighted_width = [&](const std::string &s,
-                                          colors::FontWeight sw) {
-            return measure_text(font_manager.get_font(name_for(sw)), s.c_str(),
-                                font_size, spacing)
+                                          const TextSpan &run) {
+            return measure_text(font_manager.get_font(name_for(run.weight)),
+                                s.c_str(),
+                                text_span_font_size(run.baseline, font_size),
+                                spacing)
                        .x *
                    effects.scale_x();
           };
@@ -3219,7 +3262,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                   y += line_h;
                   continue;
                 }
-                if (line.size() == 1 && !line[0].object) {
+                if (line.size() == 1 && !line[0].object &&
+                    !line[0].decorated() &&
+                    line[0].baseline == TextBaseline::Normal) {
                   // Same call shape as before, so plain wrapped text does
                   // not shift.
                   RectangleType lr{label_rect.x, y, label_rect.width, line_h};
@@ -3241,8 +3286,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                     const auto &run = line[ri];
                     const float w = run.object
                                         ? run.object->width_em * font_size
-                                        : weighted_width(run.text, run.weight);
-                    RectangleType sr{x + offsets[ri], y, w, line_h};
+                                        : weighted_width(run.text, run);
+                    const detail::TextRunGeometry geom = detail::run_geometry_for(
+                        font, font_manager.get_font(name_for(run.weight)), run,
+                        font_size, line_h, spacing);
+                    RectangleType sr{x + offsets[ri], y + geom.rect_y_offset,
+                                     w, line_h};
                     if (run.object) {
                       if (const auto tex = inline_object_texture(*run.object))
                         buffer.add_image({sr.x + w, sr.y + (line_h + font_size) * 0.5f, w, font_size},
@@ -3252,12 +3301,18 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                       continue;
                     }
                     buffer.add_text(
-                        sr, run.text, name_for(run.weight), font_size,
+                        sr, run.text, name_for(run.weight), geom.font_size,
                         run.color, TextAlignment::Left, layer, entity.id, stroke,
                         std::nullopt, rotation, centerX, centerY,
                         hasLabel.letter_spacing,
                         detail::effects_for_part(effects, offsets[ri],
                                                  offsets[ri] + w, line_w));
+                    for (const RectangleType &rule : detail::text_run_rules(
+                             run, x + offsets[ri], y,
+                             detail::run_advance(offsets, ri, line_w), geom))
+                      buffer.add_rectangle(
+                          rule, run.decoration_color.value_or(run.color), layer,
+                          entity.id, rotation, centerX, centerY);
                   }
                 }
                 y += line_h;
