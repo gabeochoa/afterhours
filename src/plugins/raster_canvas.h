@@ -37,7 +37,7 @@ inline Pixel blend_over(Pixel source, Pixel dest) {
           static_cast<std::uint8_t>(std::lround(out_a * 255.f))};
 }
 
-// Coverage blends once per segment, or overlapping stamps bead a translucent brush.
+// Blend coverage once per segment, or translucent brushes bead.
 inline PixelRect dab_segment(PixelBuffer &buffer, CanvasPoint from,
                              CanvasPoint to, Brush brush) {
   if (!buffer.valid() || !std::isfinite(from.x) || !std::isfinite(from.y) ||
@@ -266,7 +266,7 @@ private:
   }
 };
 
-// Non-finite points drop and the rest clamp, so a corrupt save stays on the pad.
+// Non-finite points drop; the rest clamp.
 inline int draw_normalized_strokes(
     RasterCanvas &canvas,
     std::span<const std::vector<std::pair<float, float>>> strokes,
