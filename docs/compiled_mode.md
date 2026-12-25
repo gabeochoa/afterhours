@@ -48,6 +48,48 @@ assigned by first use through function-local statics, so two copies of the
 ECS in one process would assign different ids. One static archive per
 config, linked into one executable.
 
+## The library and the glue
+
+`tools/afterhours_lib_sources.txt`: one `<group> <source>` per line, read by
+Make, embedded by Zig. No condition column; units self-guard. `.c` gets C
+flags, `.mm` is skipped off Apple. Groups follow dependencies; `core` is
+not optional, and no groups means every group (say `core` if that is all
+you want).
+
+```make
+AH_CONFIG       := afterhours_config.h
+AH_BUILD_DIR    := build/afterhours
+AH_COMMON_FLAGS := -Ivendor -isystem vendor/afterhours/vendor \
+                   -I$(RAYLIB_INCLUDE) -DFMT_HEADER_ONLY
+all: game
+include vendor/afterhours/tools/afterhours_lib.mk
+
+game.o: game.cpp
+	$(CXX) $(AH_COMMON_FLAGS) $(AH_CXXFLAGS) $(AH_COMPILED_FLAGS) \
+	    -O0 -g -MD -MP -c $< -o $@
+game: game.o $(AH_CONFIG_CHECK_OBJ) $(AH_LIB)
+	$(CXX) $^ -o $@
+```
+
+Zig: one `Options` to `addLibrary` and `configureGame`. Library objects get
+`-O2 -gline-tables-only`; the game's mode only keeps defines agreeing.
+
+Library half only. PCH/cache/debug/game objects are `tools/afterhours.mk`
+and `.zig`: put `-DAH_COMPILED=1` and the config in that glue's defines,
+include it first, and the library adopts its flags and compiler.
+
+### What is in it today
+
+| Unit | Bodies | Stayed inline |
+|---|---|---|
+| `color` | HSV, hex strings, luminance, contrast, WCAG, auto text colour, contrast search, font weight | `constexpr` constructors and channel arithmetic: darken, lighten, lerp, opacity, mix, brightness |
+| `compression` | stored-block compressor, the whole inflater and its `BitReader` and `Huffman` types | nothing |
+| `hash` | the `core_hash` loop | the two constants |
+| `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
+
+All `core` (drawing calls colour). `examples/catalog/utility/compiled_hello`
+builds hello both ways and times clean vs touched.
+
 ## The fingerprint
 
 An archive says nothing about the config it was built with, so
@@ -119,9 +161,11 @@ and it compiles in both modes in the suite. The steps:
    applies to one backend or feature guards itself with the config macro
    and compiles to nothing elsewhere, rather than the glue learning to
    read a config file it does not own.
-5. **List the unit** in the library's source list, in the group its
-   dependencies put it in rather than the folder it came from. Something
-   the backend calls cannot be in a group a backend-only game leaves out.
+5. **List the unit** in `tools/afterhours_lib_sources.txt`, one
+   `<group> <source>` line, in the group its dependencies put it in rather
+   than the folder it came from. Something the backend calls cannot be in
+   a group a backend-only game leaves out. Make and Zig both read that
+   file, so there is no second list to update.
 6. **Test both modes.** The existing tests for the subsystem in
    header-only, and a compiled program that calls the moved bodies and
    gets the same answer. A move that only compiles is not a move that
@@ -166,7 +210,7 @@ Details that come up every time:
 
 ## By hand
 
-Nothing here needs build glue:
+The glue above is the supported way in, but nothing here needs it:
 
 ```sh
 FLAGS="-std=c++20 -DAH_COMPILED=1 -DAFTER_HOURS_USER_CONFIG='\"afterhours_config.h\"' -I. -Ivendor -isystem vendor/afterhours/vendor"

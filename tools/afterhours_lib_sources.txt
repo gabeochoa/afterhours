@@ -1,0 +1,7 @@
+# Units self-guard; .mm off Apple skipped.
+
+core src/lib/config_fingerprint.cpp
+core src/lib/color.cpp
+core src/lib/compression.cpp
+core src/lib/hash.cpp
+core src/lib/local_time.cpp

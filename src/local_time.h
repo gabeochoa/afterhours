@@ -2,9 +2,10 @@
 
 #include <array>
 #include <chrono>
-#include <ctime>
 #include <optional>
 #include <string_view>
+
+#include "config.h"
 
 namespace afterhours {
 
@@ -30,24 +31,13 @@ struct SerializableLocalDateTime {
   }
 };
 
-[[nodiscard]] inline std::optional<SerializableLocalDateTime>
-to_local_time(std::chrono::system_clock::time_point when) {
-  const std::time_t t = std::chrono::system_clock::to_time_t(when);
-  std::tm tm{};
-#if defined(_WIN32)
-  if (localtime_s(&tm, &t) != 0)
-    return std::nullopt;
-#else
-  if (localtime_r(&t, &tm) == nullptr)
-    return std::nullopt;
-#endif
-  return SerializableLocalDateTime{tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
-                       tm.tm_wday,        tm.tm_hour,    tm.tm_min,
-                       tm.tm_sec};
-}
+[[nodiscard]] std::optional<SerializableLocalDateTime>
+to_local_time(std::chrono::system_clock::time_point when);
 
-[[nodiscard]] inline std::optional<SerializableLocalDateTime> local_time_now() {
-  return to_local_time(std::chrono::system_clock::now());
-}
+[[nodiscard]] std::optional<SerializableLocalDateTime> local_time_now();
 
 } // namespace afterhours
+
+#ifndef AH_COMPILED
+#include "local_time_impl.h"
+#endif
