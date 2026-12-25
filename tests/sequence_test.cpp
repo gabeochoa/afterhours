@@ -99,7 +99,7 @@ int main() {
           "progress is within the step, not the sequence");
     check(events.size() == 1 && events[0] == "start crt",
           "on_start fires on the first update");
-    boot.update(3.5f); // 0.6 left of CRT, all 2.4 of camera, 0.5 into hands
+    boot.update(3.5f);
     check(boot.current() == Boot::Hands, "carry crosses two boundaries");
     check(near(boot.step_elapsed(), 0.5f) && near(boot.progress(), 0.5f),
           "carry lands the leftover in the next step");
@@ -156,7 +156,7 @@ int main() {
     boot.update(0.25f);
     check(boot.current() == Boot::Crt,
           "a true predicate doesn't cut the minimum duration");
-    boot.update(0.25f); // duration elapses with the predicate true
+    boot.update(0.25f);
     check(boot.current() == Boot::Camera && near(boot.step_elapsed(), 0.f),
           "completes the moment both are satisfied");
 
@@ -243,7 +243,7 @@ int main() {
                draw_text("CAMERA FEED", 230, 165, 28, Color{230, 240, 245, a});
              }});
     old.update(1.7f);
-    old.update(1.44f); // well into the camera hold
+    old.update(1.44f);
     const float a_early = old.alpha();
     check(old.index() == 1 && near(a_early, 1.f),
           "old path: alpha is 1 well into the hold");
@@ -271,7 +271,7 @@ int main() {
                 {Boot::Hands, 1.6f},
                 {Boot::Comms, 2.0f},
                 {Boot::Scanner, 1.4f}});
-  boot.update(1.2f + 1.44f); // camera at exactly 60%
+  boot.update(1.2f + 1.44f);
   check(near(boot.progress(), 0.6f), "camera is at 60% for the shot");
   auto mid = render_boot(boot);
   const int bar_y = static_cast<int>(row0) + 10;
@@ -288,7 +288,7 @@ int main() {
         "a future module's bar hasn't started");
   write_shot(mid, "after.png");
 
-  boot.update(0.96f + 1.6f + 0.5f); // finish camera+hands, 0.5 into comms
+  boot.update(0.96f + 1.6f + 0.5f);
   check(boot.current() == Boot::Comms && near(boot.progress(), 0.25f),
         "later moment: comms at 25%");
   auto later = render_boot(boot);

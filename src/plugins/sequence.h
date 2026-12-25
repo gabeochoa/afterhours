@@ -89,7 +89,7 @@ template <typename Id> struct Sequence {
       const float duration = std::max(0.f, s.duration);
       if (step_time_ >= duration) {
         if (!s.done_when || s.done_when()) { complete_current(); continue; }
-        step_time_ += dt; // the whole update is predicate hold
+        step_time_ += dt;
         return;
       }
       if (dt <= 0.f) return;
@@ -98,11 +98,11 @@ template <typename Id> struct Sequence {
       step_time_ = duration;
       dt -= need;
       if (s.done_when && !s.done_when()) {
-        step_time_ += dt; // duration elapsed, work hasn't; rest is hold
+        step_time_ += dt;
         return;
       }
       complete_current();
-      if (policy_ == Overshoot::Discard) return; // leftover is the point
+      if (policy_ == Overshoot::Discard) return;
     }
   }
 
@@ -160,4 +160,4 @@ private:
   bool finished_fired_ = false;
 };
 
-} // namespace afterhours::sequence
+}
