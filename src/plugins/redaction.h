@@ -185,7 +185,7 @@ struct RedactedCommand {
   std::string error;
 };
 
-// Secret flags consume next argument; found secrets scrub output too.
+// A secret flag also consumes the next argument.
 [[nodiscard]] inline RedactedCommand
 redact_command(std::span<const std::string> arguments, std::string output,
                std::string error) {
