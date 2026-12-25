@@ -1,6 +1,6 @@
 #pragma once
 
-// Mono samples plus reveal plan; sound library owns playback.
+// Sound library owns playback.
 
 #include <algorithm>
 #include <array>
@@ -510,7 +510,6 @@ inline Plan plan(std::string_view original, const Voice &v) {
   return out;
 }
 
-// RBJ band-pass, 0 dB peak gain: one formant of the vocal tract.
 struct Resonator {
   float b0 = 0, b2 = 0, a1 = 0, a2 = 0;
   float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
