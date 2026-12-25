@@ -341,7 +341,7 @@ inline void check_box_sizing() {
   CHECK(flat > 0.f && sub > 0.f && sub < flat - 5.f);
 }
 
-} // namespace text_decoration
+}
 
 TEST(layout_believes_scripts_and_rules) { text_decoration::check_layout(); }
 TEST(box_sized_to_a_script_is_narrower) { text_decoration::check_box_sizing(); }

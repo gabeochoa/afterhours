@@ -73,9 +73,9 @@ inline bool same_face(const TextSpan &a, const TextSpan &b) {
 
 struct TextRunGeometry {
   float font_size = 0.f;
-  float rect_y_offset = 0.f; // add to the line's top for the draw rect
-  float baseline_y = 0.f;    // from the line's top
-  float underline_y = 0.f;   // top of the rule, from the line's top
+  float rect_y_offset = 0.f;
+  float baseline_y = 0.f; // from line top
+  float underline_y = 0.f; // rule top, from line top
   float strikethrough_y = 0.f;
   float rule_thickness = 0.f;
 };
@@ -745,7 +745,7 @@ inline float line_prefix_width(const detail::TextRunLine &line, size_t upto,
     return measure(line_text(line).substr(0, upto));
   }
 }
-} // namespace detail_sel
+}
 
 // Which byte a point lands on. `local` is relative to the text block's top
 // left. Above the first line clamps to 0; below the last clamps to the end,
