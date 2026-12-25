@@ -1,5 +1,5 @@
 /*
-Vendored patch (afterhours): inline definitions inside the guard, for multi-TU use.
+Vendored patch: inline definitions inside the guard for multi-TU use.
 
 Its is under the MIT license, to encourage reuse by cut-and-paste.
 
@@ -785,4 +785,4 @@ inline std::string getSaveGamesFolder2() {
 }
 
 }  // namespace sago
-#endif /* PLATFORM_FOLDERS_H */
+#endif
