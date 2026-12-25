@@ -402,7 +402,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                                              : "text_area_line"));
   }
 
-  // One selection band per visual row, in content coordinates.
   if (state.is_focused && state.has_selection()) {
     // Distinct translucent tint rather than theme.accent, which can equal the
     // text colour and make the selected text unreadable.

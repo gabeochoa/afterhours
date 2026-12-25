@@ -38,7 +38,6 @@ struct HasTextAreaStateT : HasTextInputStateT<Storage> {
   // installed them -- so the measurement inputs live here, not in a capture.
   std::string render_font_name;
   float render_font_size = 0.f;
-  // Listeners cannot see the theme, so the build publishes the inset.
   float render_text_inset_x = 0.f;
 
   HasTextAreaStateT() = default;

@@ -26,7 +26,6 @@ inline void place_resolved(Entity &entity, RectangleType box, float scale) {
   cmp.desired[ui::Axis::Y] = ui::pixels(box.height / s);
 }
 
-// Text that no longer fills the field comes back to the start first.
 inline float input_scroll_delta(float caret, float right, float content_w,
                                 float scroll_x) {
   if (content_w <= 0.f)

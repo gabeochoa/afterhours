@@ -1,4 +1,3 @@
-// Compared against captured draw calls, not re-derived renderer arithmetic.
 // At 800x600 the area padding and inset do not cancel.
 #include "ui_test_harness.h"
 
@@ -153,7 +152,7 @@ struct Area {
   ti::HasTextAreaState &state() { return entity->get<ti::HasTextAreaState>(); }
 };
 
-} // namespace
+}
 
 TEST(a_search_caret_and_band_sit_on_the_glyphs) {
   for (bool batched : {false, true}) {
@@ -248,7 +247,7 @@ TEST(the_scroll_is_decided_before_the_label_is_written) {
   f.focus_and_settle();
   f.state().clear_selection();
   f.state().cursor_position = 80;
-  f.emit(); // one frame: the text must already have moved with the caret
+  f.emit();
   f.s.render();
   const auto *text = text_call(std::string(80, 'x'));
   Entity *caret = f.s.find("cursor");
