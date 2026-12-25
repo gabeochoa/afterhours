@@ -299,6 +299,8 @@ inline void clear_screen_buffers() {
       detail_lowlevel::state().clear_color);
 }
 
+inline bool clear_depth() { return detail_lowlevel::backend_clear_depth(); }
+
 // --- Immediate draws ---
 
 inline void begin_draw(DrawMode mode) {

@@ -1,6 +1,8 @@
 
 #pragma once
 
+extern "C" void glClear(unsigned int mask);
+
 #include "../../blend.h"
 
 #include <bitset>
@@ -1188,6 +1190,16 @@ inline void backend_set_clear_color(Color color) {
 }
 inline void backend_clear_screen_buffers(Color) {
   raylib::rlClearScreenBuffers();
+}
+inline bool backend_clear_depth() {
+  constexpr unsigned int kDepthBufferBit = 0x00000100;
+  raylib::rlDrawRenderBatchActive();
+  // Flush drops the FBO binding; depth mask must be on to clear.
+  if (active_framebuffer_id() != 0)
+    raylib::rlEnableFramebuffer(active_framebuffer_id());
+  raylib::rlEnableDepthMask();
+  ::glClear(kDepthBufferBit);
+  return true;
 }
 // rlgl only organizes vertices as LINES/TRIANGLES/QUADS: Points and
 // strips accumulate here and expand on end_draw.

@@ -529,6 +529,11 @@ inline void backend_set_clear_color(Color) {}
 inline void backend_clear_screen_buffers(Color color) {
   capture::record("clear", RectangleType{0, 0, 0, 0}, color, "");
 }
+inline bool backend_clear_depth() {
+  capture::record("clear_depth", RectangleType{0, 0, 0, 0},
+                  Color{255, 255, 255, 255}, "");
+  return true;
+}
 inline void backend_begin_draw(DrawMode mode) {
   const auto text = std::to_string(static_cast<int>(mode));
   capture::record("begin_draw", RectangleType{0, 0, 0, 0},
