@@ -11,7 +11,6 @@
 #include <type_traits>
 
 #include "../../warn_once.h"
-#include "../autolayout.h"
 #include "../color.h"
 #include "../texture_manager.h"
 #include "accessibility.h"
@@ -22,7 +21,11 @@
 #include "text_unit_motion.h"
 #include "render_primitives.h"
 #include "rounded_corners.h"
+#include "layout_types.h"
 #include "styling_defaults.h"
+#include "text_selection.h"
+#include "ui_collection.h"
+#include "ui_core_components.h"
 #include "theme.h"
 
 namespace afterhours {

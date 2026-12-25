@@ -1,5 +1,6 @@
 
 #include "../../../../ah.h"
+#include "../../../../src/plugins/autolayout.h"
 #include "../../../../src/plugins/ui/component_init.h"
 #include "../../../../src/plugins/ui/imm_components.h"
 

@@ -6,6 +6,8 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
+- **Component config no longer includes the layout solver.** `component_config.h` and `styling_defaults.h` include the components, layout types, text selection, and UI collection headers they actually use, which `autolayout.h` used to re-export for them. Apps that named `AutoLayout`, the window manager, or fmt through a config include need that include themselves now; `ui.h` is unchanged. Covered by `component_config_header_test`.
+
 - **Widget headers no longer include the renderer.** Clip chains, hit rects, and point-in-tree tests moved from `ui/systems.h` to `ui/hit_geometry.h`, so a file that only builds immediate-mode UI stops parsing `rendering.h` and `systems.h`. `ui.h` and the systems and rendering headers keep their old contents; a screen that used renderer names through an `imm_*` include now includes `ui/rendering.h` itself. Covered by `imm_hit_geometry_test`.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
