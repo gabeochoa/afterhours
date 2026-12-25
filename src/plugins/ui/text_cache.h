@@ -125,7 +125,6 @@ public:
   void set_max_age(uint32_t frames) { max_age_ = frames; }
   void set_max_entries(size_t count) {
     max_entries_ = count;
-    // Zero keeps one entry.
     cache.set_budget((count == 0 ? 1 : count) * ENTRY_COST);
     for (auto it = last_used_generation.begin();
          it != last_used_generation.end();) {

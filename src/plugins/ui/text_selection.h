@@ -201,7 +201,6 @@ inline std::list<Entry>::iterator find_entry(std::uint64_t hash,
   return lru().end();
 }
 
-// View borrows runs/font_name through lookup/store.
 inline KeyView key_for(const std::vector<TextSpan> &runs, float max_width,
                        float font_size, float spacing,
                        const std::string &font_name) {
@@ -494,8 +493,8 @@ wrap_lines(const std::string &text, float max_width, MeasureFn &&measure) {
   return lines;
 }
 
-// Exactly wrap_lines, emitted when final. Last grapheme held: combining/ZWJ/CRLF/UTF-8 may extend it.
-// Bounded line+word, spaces counted. Assumes measure never shrinks as text grows.
+// Matches wrap_lines; last grapheme held, it may still extend.
+// Bounded line+word; assumes measure never shrinks as text grows.
 // Non-positive width buffers whole stream. First call locks width.
 struct WrapChunkState {
   bool locked = false;
@@ -509,10 +508,10 @@ struct WrapChunkState {
   size_t base = 0;
   std::string line_text; // line begin .. last complete word's end
   size_t gap = 0;        // spaces after line_text, before the current word
-  std::string word_text; // current, still unterminated word
+  std::string word_text;
   bool in_word = false;
   bool line_has_word = false;
-  std::string single_line_text; // single_line_mode only
+  std::string single_line_text;
 
   [[nodiscard]] size_t buffered_bytes() const {
     return line_text.size() + word_text.size() + single_line_text.size();
@@ -530,7 +529,7 @@ inline size_t incomplete_utf8_tail(std::string_view s) {
     if (c < 0x80)
       return 0;
     if ((c & 0xC0) == 0x80)
-      continue; // continuation byte; keep looking for its lead
+      continue;
     const size_t expected = (c & 0xE0) == 0xC0   ? 2
                             : (c & 0xF0) == 0xE0 ? 3
                             : (c & 0xF8) == 0xF0 ? 4
@@ -628,7 +627,7 @@ inline void speculative_break(WrapChunkState &state,
     split_graphemes(segment, graphemes);
     if (graphemes.size() < 2)
       break;
-    size_t stable_count = graphemes.size() - 1; // hold the last grapheme
+    size_t stable_count = graphemes.size() - 1;
     const size_t tail = incomplete_utf8_tail(segment);
     while (stable_count > 0 &&
            graphemes[stable_count - 1].end > segment.size() - tail)
@@ -712,7 +711,7 @@ wrap_chunk(WrapChunkState &state, std::string_view chunk, float max_width,
       wrap_chunk_detail::complete_word(state, out, width, measure);
       pos = term + 1;
       if (chunk[term] == ' ')
-        state.gap = 1; // the terminating space opens the next gap
+        state.gap = 1;
       else
         wrap_chunk_detail::end_paragraph(state, out, false, measure);
     } else {
