@@ -44,6 +44,7 @@
 /// Or use the backward-compatible ui::imm::text_input() / ui::imm::text_area().
 
 #include "component.h"
+#include "controller.h"
 #include "line_index.h"
 #include "raw_text_edit.h"
 #include "selection.h"

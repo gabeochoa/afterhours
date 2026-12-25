@@ -12,6 +12,7 @@
 #include "../entity_management.h"
 #include "../rendering.h"
 #include "../rounded_corners.h"
+#include "controller.h"
 #include "state.h"
 #include "utils.h"
 
@@ -113,10 +114,19 @@ inline size_t pixel_x_to_byte_offset(const std::string &text, float local_x,
 /// ```
 ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
                          std::string &text,
-                         ComponentConfig config = ComponentConfig()) {
+                         ComponentConfig config = ComponentConfig(),
+                         TextInputController *controller = nullptr) {
   auto [entity, parent] = deref(ep_pair);
   using InputAction =
       typename std::remove_reference_t<decltype(ctx)>::value_type;
+
+  TextInputController::Pending pending =
+      controller ? controller->take_pending()
+                 : TextInputController::Pending{};
+  const bool replacement_changed =
+      pending.text.has_value() && *pending.text != text;
+  if (pending.text)
+    text = *pending.text;
 
   // Initialize state
   auto &state = init_state<HasTextInputState>(
@@ -139,6 +149,11 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   state.cut_disabled = config.text_cut_disabled;
   state.paste_disabled = config.text_paste_disabled;
   state.escape_blurs = config.text_escape_blurs;
+
+  if (replacement_changed)
+    state.scroll_offset_x = 0.f;
+  if (pending.selection)
+    detail::apply_selection_request(state, *pending.selection);
 
   // Disabled: skip focus entirely, render with reduced opacity
   if (state.disabled) {
@@ -304,6 +319,11 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
+  if (pending.focus && !state.disabled) {
+    ctx.set_focus(entity.id);
+    reset_blink(state);
+  }
+
   // Update focus state - check if this field OR the parent container has focus
   if (!state.disabled) {
     field_entity.template addComponentIfMissing<InFocusCluster>();
@@ -316,7 +336,10 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   // Mouse clicks position the cursor via the click listener instead.
   if (state.is_focused && !state.was_focused) {
     bool mouse_caused_focus = ctx.focus_modality == FocusSource::Pointer;
-    if (!mouse_caused_focus && state.text_size() > 0) {
+    const bool caller_placed_caret =
+        pending.focus || pending.selection.has_value();
+    if (!mouse_caused_focus && !caller_placed_caret &&
+        state.text_size() > 0) {
       state.selection_anchor = 0;
       state.cursor_position = state.text_size();
       reset_blink(state);
@@ -829,12 +852,19 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   return result;
 }
 
+ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
+                         std::string &text, TextInputController &controller,
+                         ComponentConfig config = ComponentConfig()) {
+  return text_input(ctx, ep_pair, text, config, &controller);
+}
+
 } // namespace text_input
 
 // Backward compatibility - expose in ui::imm namespace
 namespace ui {
 namespace imm {
 using afterhours::text_input::text_input;
+using afterhours::text_input::TextInputController;
 } // namespace imm
 } // namespace ui
 
