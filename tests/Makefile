@@ -408,6 +408,7 @@ lighting_zones_test \
 	pagination_test \
 	random_engine_test \
 	math_noise_helpers_test \
+	noise_test \
 	render_order_test \
 	draw_over_test \
 	imm_draw_order_test \
@@ -668,6 +669,7 @@ RAYLIB_TESTS := \
 	effect_uniforms_test \
 	texture_raii_test \
 	cpu_image_test \
+	noise_test \
 	mesh3d_test \
 	audio_engine_test \
 	graphics_window_test \
