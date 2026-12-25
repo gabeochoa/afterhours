@@ -3,8 +3,10 @@
 #include "config.h"
 #include "graphics_common.h"
 #include "shader_failures.h"
+#include "sim_clock.h"
 #include "window_helpers.h"
 
+#include <chrono>
 #include <fstream>
 
 #ifdef AFTER_HOURS_USE_RAYLIB
@@ -211,7 +213,29 @@ inline int get_screen_width() { return PlatformAPI::get_screen_width(); }
 inline int get_screen_height() { return PlatformAPI::get_screen_height(); }
 inline float get_frame_time() { return PlatformAPI::get_frame_time(); }
 inline float get_fps() { return PlatformAPI::get_fps(); }
-inline double get_time() { return PlatformAPI::get_time(); }
+inline double get_time() {
+  if (deterministic_clock::enabled())
+    return deterministic_clock::seconds();
+  return PlatformAPI::get_time();
+}
+
+namespace clock_detail {
+inline const std::chrono::steady_clock::time_point wall_start =
+    std::chrono::steady_clock::now();
+inline const bool backend_seed_installed = [] {
+  deterministic_clock::detail::backend_seed = [](unsigned int seed) {
+    PlatformAPI::set_random_seed(seed);
+  };
+  return true;
+}();
+}
+
+// Real monotonic time, even when simulation is frozen.
+inline double get_wall_time() {
+  return std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                       clock_detail::wall_start)
+      .count();
+}
 
 inline int measure_text(const char *text, int fontSize) {
   return PlatformAPI::measure_text(text, fontSize);

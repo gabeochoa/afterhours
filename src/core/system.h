@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "../mouse_edges.h"
+#include "../sim_clock.h"
 #include <functional>
 #include <memory>
 #include <string>
@@ -689,6 +690,17 @@ struct SystemManager {
     int max_fixed_ticks = 0;
     float accumulator = 0.f;
 
+    // Fixed step advances it once; parallel worlds need one clock each.
+    deterministic_clock::Clock *sim_clock = nullptr;
+
+    void set_sim_clock(deterministic_clock::Clock *clock) {
+        sim_clock = clock;
+    }
+
+    void use_deterministic_clock() {
+        sim_clock = &deterministic_clock::enable();
+    }
+
     std::vector<std::unique_ptr<SystemBase>> update_systems_;
     std::vector<std::unique_ptr<SystemBase>> fixed_update_systems_;
     std::vector<std::unique_ptr<SystemBase>> render_systems_;
@@ -867,7 +879,8 @@ struct SystemManager {
     }
 
     void fixed_tick(Entities &entities, const float dt) {
-        run_update_list(fixed_update_systems_, entities, dt,
+        const float sim = sim_clock ? sim_clock->advance(dt) : dt;
+        run_update_list(fixed_update_systems_, entities, sim,
                         SystemPhase::FixedUpdate, false);
     }
 
