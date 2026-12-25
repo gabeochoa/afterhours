@@ -1493,7 +1493,7 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
 }
 
 namespace detail_rt {
-// Commit on end: sokol_gl uploads a context once per frame, so a second pass would replay stale vertices.
+// sokol_gl uploads once per frame; commit or pass two replays vertices.
 inline void end_pass_and_commit() {
   sg_end_pass();
   graphics::metal_detail::g_pass_active = false;
@@ -1513,7 +1513,6 @@ inline void begin(graphics::RenderTextureType &rt,
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
   if (rt.sgl_ctx_id == 0) {
     const auto cdesc = sg_query_image_desc({rt.color_img_id});
-    // NONE tells sokol_gl pipelines not to ask for depth.
     const sg_pixel_format depth_fmt =
         rt.depth_img_id ? sg_query_image_desc({rt.depth_img_id}).pixel_format
                         : SG_PIXELFORMAT_NONE;
@@ -1558,7 +1557,6 @@ inline void begin(graphics::RenderTextureType &rt,
 
   sg_pass pass{};
   if (clear_color) {
-    // Load action, so tiles never read old contents.
     pass.action.colors[0].load_action = SG_LOADACTION_CLEAR;
     pass.action.colors[0].clear_value = {clear_color->r / 255.f,
                                          clear_color->g / 255.f,
@@ -1589,7 +1587,7 @@ inline void begin(graphics::RenderTextureType &rt,
 
   sgl_defaults();
   if (rt.sample_count > 1 || rt.depth_view_id == 0) {
-    // Depth format and samples must match this context, not default blend pipeline.
+    // Blend pipeline must match this context's depth/samples.
     static std::unordered_map<uint32_t, uint32_t> msaa_blend_pips;
     auto it = msaa_blend_pips.find(rt.sgl_ctx_id);
     if (it == msaa_blend_pips.end()) {
@@ -1628,7 +1626,7 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   detail_rt::begin(rt, nullptr);
 }
 
-// Prefer for whole-target repaints: plain begin loads, then clear paints over.
+// Clears in the load action; prefer for whole-target repaints.
 inline void begin_texture_mode(graphics::RenderTextureType &rt, Color clear) {
   detail_rt::begin(rt, &clear);
 }
@@ -2520,7 +2518,7 @@ inline sgl_pipeline state_pipeline() {
   const GlState &st = gl_state();
   const blend::Mode mode = blend::current();
   const blend::Separate sep = blend::current_separate();
-  // Context patches depth format and samples into pipeline identity.
+  // Context id carries depth format/samples in the key.
   const std::string key =
       std::to_string(sgl_get_context().id) + "|" +
       graphics::metal_detail::separate_key(sep) + "|" +

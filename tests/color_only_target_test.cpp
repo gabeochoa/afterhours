@@ -1,4 +1,4 @@
-// Benchmark asserts no speedup: tile-GPU numbers are not CI's to owe.
+// Benchmark asserts no speedup; CI GPUs don't owe tile numbers.
 
 #include <algorithm>
 #include <chrono>
@@ -152,7 +152,6 @@ int main() {
   check(reopened && at(*reopened, 200, 120) == std::array<int, 3>{12, 90, 40},
         "clear on an open pass still clears");
 
-  // Near first, far second, depth on.
   auto cubes = [&](g::RenderTextureType &rt) {
     begin_texture_mode(rt, CLEAR);
     Camera3D cam{};
@@ -261,7 +260,7 @@ int main() {
       draw();
       end_texture_mode();
     }
-    const auto img = capture_render_texture_rgba(arm.rt); // sync
+    const auto img = capture_render_texture_rgba(arm.rt);
     const auto t1 = std::chrono::steady_clock::now();
     check(img.has_value() && img->width == BW, "benchmark target read back");
     return std::chrono::duration<double, std::micro>(t1 - t0).count() / n;
@@ -271,7 +270,7 @@ int main() {
   for (const auto &[label, draw] : scenes) {
     for (auto &arm : arms) {
       arm.per_cycle_us.clear();
-      (void)run(arm, 20, draw); // warm pipelines and contexts
+      (void)run(arm, 20, draw);
     }
     for (int rep = 0; rep < REPS; rep++)
       for (auto &arm : arms) // interleaved, so thermal drift is shared
