@@ -300,7 +300,7 @@ pub fn add(b: *std.Build, exe: *std.Build.Step.Compile, options: Options) void {
 
 pub const CollectOptions = struct {
     depth: enum { flat, recursive } = .recursive,
-    /// Result-spelled paths or directory prefixes, e.g. `src/testing/`.
+    /// Result-spelled paths or directory prefixes.
     exclude: []const []const u8 = &.{},
 };
 
