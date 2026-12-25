@@ -513,6 +513,8 @@ inline void sokol_frame_cb() {
 inline void sokol_cleanup_cb() {
   if (g_cleanup_fn)
     g_cleanup_fn();
+  g_frame_open = false;
+  pop_frame_pool();
   if (g_fons_ctx) {
     sfons_destroy(g_fons_ctx);
     g_fons_ctx = nullptr;
@@ -889,7 +891,15 @@ struct MetalPlatformAPI {
 
   // ── Frame ──
   static void begin_drawing() {
-    metal_detail::g_frame_index++;
+    if (metal_detail::g_frame_open) {
+      // Open pass = nested; none = resume same pool.
+      if (metal_detail::g_pass_active)
+        return;
+    } else {
+      metal_detail::g_frame_open = true;
+      metal_detail::push_frame_pool();
+      metal_detail::g_frame_index++;
+    }
     metal_detail::ensure_sokol_gl_and_fonts();
     // Headless: no swapchain — render into the offscreen texture instead. This
     // sets up the ortho projection + GL→Metal fixup internally, so we return.
@@ -899,11 +909,14 @@ struct MetalPlatformAPI {
       return;
     }
 
+    if (metal_detail::g_pass_active)
+      ::afterhours::end_texture_mode();
     sg_pass pass{};
     pass.action = metal_detail::g_pass_action;
     pass.swapchain = sglue_swapchain();
     sg_begin_pass(&pass);
     metal_detail::g_pass_active = true;
+    metal_detail::g_frame_dirty = true;
 
     // Set up sokol_gl orthographic projection for 2D drawing.
     // With high_dpi=true the framebuffer may be larger than the logical
@@ -930,35 +943,45 @@ struct MetalPlatformAPI {
   }
 
   static void end_drawing() {
+    // Sokol asserts on bare end/commit.
+    if (!metal_detail::g_frame_open && !metal_detail::g_pass_active &&
+        !metal_detail::g_frame_dirty)
+      return;
+    metal_detail::g_frame_open = false;
     // Headless: close the offscreen pass (flushes fontstash + sokol_gl draws)
     // and submit the GPU work so the render texture is ready for readback.
     if (metal_detail::g_headless) {
       ::afterhours::end_texture_mode();
-      sg_commit();
-    metal_detail::g_frame_dirty = false;
+      if (metal_detail::g_frame_dirty)
+        sg_commit();
+      metal_detail::g_frame_dirty = false;
       metal_detail::g_simulated_time +=
           static_cast<double>(get_frame_time());
+      metal_detail::pop_frame_pool();
       return;
     }
 
-    if (metal_detail::g_camera_mode_depth != 0) {
-      while (metal_detail::g_camera_mode_depth > 0) {
-        sgl_matrix_mode_modelview();
-        sgl_pop_matrix();
-        --metal_detail::g_camera_mode_depth;
+    if (metal_detail::g_pass_active) {
+      if (metal_detail::g_camera_mode_depth != 0) {
+        while (metal_detail::g_camera_mode_depth > 0) {
+          sgl_matrix_mode_modelview();
+          sgl_pop_matrix();
+          --metal_detail::g_camera_mode_depth;
+        }
+        log_warn("Unbalanced begin_mode_2d/end_mode_2d; camera stack reset at frame end");
       }
-      log_warn("Unbalanced begin_mode_2d/end_mode_2d; camera stack reset at frame end");
+      if (metal_detail::g_fons_ctx) {
+        sfons_flush(metal_detail::g_fons_ctx);
+      }
+      sgl_draw();
+      sg_end_pass();
+      metal_detail::g_pass_active = false;
+      metal_detail::g_active_rt_color_view_id = 0;
     }
-    // Flush fontstash texture updates
-    if (metal_detail::g_fons_ctx) {
-      sfons_flush(metal_detail::g_fons_ctx);
-    }
-    // Render all sokol_gl draw calls
-    sgl_draw();
-    sg_end_pass();
-    metal_detail::g_pass_active = false;
-    sg_commit();
+    if (metal_detail::g_frame_dirty)
+      sg_commit();
     metal_detail::g_frame_dirty = false;
+    metal_detail::pop_frame_pool();
   }
 
   static void clear_background(::afterhours::ColorLike auto c) {
@@ -1535,6 +1558,8 @@ inline bool metal_init(const Config &cfg) {
 inline void metal_shutdown() {
   if (!metal_detail::g_headless)
     return;
+  metal_detail::g_frame_open = false;
+  metal_detail::pop_frame_pool();
   metal_detail::g_pending_headless_size.reset();
   metal_detail::g_pending_headless_scale = 0;
   metal_detail::g_headless_min_size.reset();

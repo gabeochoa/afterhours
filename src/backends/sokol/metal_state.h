@@ -16,6 +16,12 @@
 // Declarations only (no SOKOL_IMPL); include-guard makes this safe to repeat.
 #include <sokol/sokol_app.h>
 
+// Declared: plain C++ TUs include this.
+#if defined(__APPLE__)
+extern "C" void *objc_autoreleasePoolPush(void);
+extern "C" void objc_autoreleasePoolPop(void *pool);
+#endif
+
 namespace afterhours::graphics::metal_detail {
 
 // ── Headless (windowless) rendering state ──
@@ -72,6 +78,24 @@ inline bool g_window_focused = false;
 inline bool g_window_hidden = false;
 inline std::uint32_t g_frame_index = 0;
 inline bool g_frame_dirty = false;
+// Flag: resume begin has no matching end.
+inline bool g_frame_open = false;
+inline void *g_frame_pool = nullptr;
+
+// Frame pool drains sg_begin_pass autoreleases.
+inline void push_frame_pool() {
+#if defined(__APPLE__)
+  g_frame_pool = objc_autoreleasePoolPush();
+#endif
+}
+
+inline void pop_frame_pool() {
+#if defined(__APPLE__)
+  if (g_frame_pool)
+    objc_autoreleasePoolPop(g_frame_pool);
+#endif
+  g_frame_pool = nullptr;
+}
 
 struct ShaderRuntimeState {
   bool ps1_enabled = false;
