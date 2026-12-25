@@ -98,6 +98,10 @@ AFTER_HOURS_REPLACE_LOGGING
 #define log_once_per(duration, level, ...) do {} while (0)
 ```
 
+AFTER_HOURS_COMPILED_LOGGING
+- the default logger's sink (formatting, the stream, `log_sink_fn`, the `log_once_per` throttle map) is compiled once from `src/logging.cpp` instead of inlined into every TU that logs. Add that file to the target and define this for the whole target, on the command line: a TU that sees it and a TU that does not disagree about whether the sink is inline
+- call sites do not change, and compile-time format checking stays, so `<format>` stays too. Without the define nothing needs linking, as before. Lean and replaced logging have no sink, and `src/logging.cpp` is empty there
+
 AFTER_HOURS_REPLACE_VALIDATE
 - the host defines `VALIDATE(condition, message)`; same one-statement rule
 

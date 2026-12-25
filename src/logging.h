@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <cstdlib>
@@ -92,14 +91,26 @@ inline void log_once_per(Duration, int, const char *, Args &&...) {}
 #include <atomic>
 #include <chrono>
 #include <format>
-#include <mutex>
 #include <source_location>
-#include <string>
 #include <string_view>
 #include <type_traits>
-#include <unordered_map>
 
-// C++20 format-based logging with {} placeholders
+#if defined(AFTER_HOURS_LOGGING_IMPLEMENTATION)
+#define AFTER_HOURS_LOG_DEF
+#define AFTER_HOURS_LOG_BODIES 1
+#elif defined(AFTER_HOURS_COMPILED_LOGGING)
+#define AFTER_HOURS_LOG_DEF
+#define AFTER_HOURS_LOG_BODIES 0
+#else
+#define AFTER_HOURS_LOG_DEF inline
+#define AFTER_HOURS_LOG_BODIES 1
+#endif
+
+#if AFTER_HOURS_LOG_BODIES
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#endif
 
 namespace afterhours {
 
@@ -116,7 +127,23 @@ inline LogSeverity get_log_level() {
   return min_log_level_storage().load(std::memory_order_relaxed);
 }
 
-inline void log_v(LogSeverity level, std::string_view message) {
+AFTER_HOURS_LOG_DEF void log_v(LogSeverity level, std::string_view message);
+
+namespace detail {
+
+// args is caller's frame: format now, store nothing.
+AFTER_HOURS_LOG_DEF void log_erased(LogSeverity level, std::string_view fmt,
+                                    std::format_args args);
+AFTER_HOURS_LOG_DEF void log_once_erased(LogSeverity level,
+                                         std::chrono::nanoseconds interval,
+                                         const char *file, unsigned int line,
+                                         std::string_view fmt,
+                                         std::format_args args);
+
+}
+
+#if AFTER_HOURS_LOG_BODIES
+AFTER_HOURS_LOG_DEF void log_v(LogSeverity level, std::string_view message) {
   if (level < get_log_level())
     return;
   const char *tag = "[INFO]";
@@ -147,13 +174,44 @@ inline void log_v(LogSeverity level, std::string_view message) {
     log_sink_fn(tag, text.c_str());
 }
 
+namespace detail {
+
+AFTER_HOURS_LOG_DEF void log_erased(LogSeverity level, std::string_view fmt,
+                                    std::format_args args) {
+  const std::string message = std::vformat(fmt, args);
+  log_v(level, std::string_view{message});
+}
+
+AFTER_HOURS_LOG_DEF void log_once_erased(LogSeverity level,
+                                         std::chrono::nanoseconds interval,
+                                         const char *file, unsigned int line,
+                                         std::string_view fmt,
+                                         std::format_args args) {
+  const std::string key =
+      std::string(file) + ":" + std::to_string(line) + ":" + std::string(fmt);
+  static std::unordered_map<std::string, std::chrono::steady_clock::time_point>
+      last;
+  static std::mutex mutex;
+  const auto now = std::chrono::steady_clock::now();
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto it = last.find(key);
+    if (it != last.end() && now - it->second < interval)
+      return;
+    last[key] = now;
+  }
+  log_erased(level, fmt, args);
+}
+
+}
+#endif
+
 template <typename... Args>
 inline void log_v(LogSeverity level, std::format_string<Args...> fmt,
                   Args &&...args) {
   if (level < get_log_level())
     return;
-  const std::string message = std::format(fmt, std::forward<Args>(args)...);
-  log_v(level, std::string_view{message});
+  detail::log_erased(level, fmt.get(), std::make_format_args(args...));
 }
 
 } // namespace afterhours
@@ -217,22 +275,14 @@ inline void log_once_per(
                                                            : LogSeverity::LOG_TRACE;
   if (level < afterhours::get_log_level())
     return;
-  const std::string key = std::string(fmt.loc.file_name()) + ":" +
-                          std::to_string(fmt.loc.line()) + ":" +
-                          std::string(fmt.fmt.get());
-  static std::unordered_map<std::string, std::chrono::steady_clock::time_point>
-      last;
-  static std::mutex mutex;
-  const auto now = std::chrono::steady_clock::now();
-  {
-    std::lock_guard<std::mutex> lock(mutex);
-    const auto it = last.find(key);
-    if (it != last.end() && now - it->second < interval)
-      return;
-    last[key] = now;
-  }
-  afterhours::log_v(level, fmt.fmt, std::forward<Args>(args)...);
+  afterhours::detail::log_once_erased(
+      level, std::chrono::duration_cast<std::chrono::nanoseconds>(interval),
+      fmt.loc.file_name(), fmt.loc.line(), fmt.fmt.get(),
+      std::make_format_args(args...));
 }
+
+#undef AFTER_HOURS_LOG_DEF
+#undef AFTER_HOURS_LOG_BODIES
 
 #else
 
