@@ -1,6 +1,5 @@
-// Capture transport for policy, one real httplib post to 127.0.0.1.
 #include <afterhours/src/plugins/telemetry_transport.h>
-// Both telemetry headers must fit one TU; this is the HTTPS-safe order.
+// HTTPS-safe include order.
 #include <afterhours/src/plugins/telemetry.h>
 
 #include <atomic>

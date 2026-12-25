@@ -1,12 +1,9 @@
 #pragma once
 
-// Batched telemetry POSTed as JSON: Client queues and retries, Provider owns
-// the wire format, Transport posts bytes. Post-only; true means handed off.
-// HTTPS: web uses fetch; desktop defines AFTERHOURS_TELEMETRY_HTTPS, includes
-// this before telemetry.h, and links ssl/crypto (macOS: + CoreFoundation,
-// Security). Without TLS, https logs and returns false.
-// enabled=false reads and mints no ids until set_enabled(true).
-// No endpoint or key is baked in. Targets must compile vendor/yyjson/yyjson.c.
+// Desktop HTTPS: define AFTERHOURS_TELEMETRY_HTTPS, include before telemetry.h.
+// Link ssl/crypto (+CoreFoundation/Security on macOS).
+// Compile vendor/yyjson/yyjson.c.
+// enabled=false reads/mints no ids until set_enabled(true).
 
 #include <algorithm>
 #include <chrono>
@@ -122,7 +119,6 @@ using ui::sanitize_utf8;
 
 inline Json prop_to_json(const PropValue &v) {
   if (const auto *j = std::get_if<Json>(&v)) {
-    // Bad caller JSON costs this prop, not the batch.
     try {
       (void)j->dump();
     } catch (const JsonError &) {
@@ -153,9 +149,6 @@ inline Json props_to_json(const Props &props, bool skip_event_data) {
 
 }
 
-// Wire shape: {game, game_version, build, platform, install_id, session_id,
-// events:[{event, ts, props}]}. Over max_event_props_bytes (0 = no limit),
-// event_data goes first, then props become {"_dropped":"props_too_large"}.
 inline std::string batch_to_json(const Context &ctx,
                                  const std::vector<Event> &events,
                                  std::size_t max_event_props_bytes = 0) {
@@ -186,7 +179,6 @@ inline std::string batch_to_json(const Context &ctx,
   root["events"] = list;
   return root.dump();
 }
-// Desktop fallback when httplib is not on the include path.
 struct LogTransport : Transport {
   bool post(const Request &request) override {
     std::fprintf(stderr, "[telemetry] POST %s\n%s\n", request.url.c_str(),
@@ -196,7 +188,6 @@ struct LogTransport : Transport {
   [[nodiscard]] std::string_view name() const override { return "log"; }
 };
 
-// Flip `result` to stand in for a down backend.
 struct CaptureTransport : Transport {
   std::vector<Request> requests;
   bool result = true;
@@ -209,7 +200,7 @@ struct CaptureTransport : Transport {
 
 #ifdef __EMSCRIPTEN__
 struct FetchTransport : Transport {
-  // EM_ASM takes scalars; split out so the web-sim test gives JS these bytes.
+  // EM_ASM takes scalars; the web-sim test gives JS these bytes.
   static std::string headers_json(const Request &request) {
     Json headers = Json::object();
     headers["Content-Type"] = request.content_type;
@@ -232,7 +223,7 @@ struct FetchTransport : Transport {
           } catch (e) {}
         },
         request.url.c_str(), request.body.c_str(), headers.c_str());
-    return true; // handed to fetch; delivery is fire-and-forget
+    return true;
   }
   [[nodiscard]] std::string_view name() const override { return "fetch"; }
 };
@@ -275,7 +266,7 @@ struct HttpLibTransport : Transport {
       return false;
 
     std::string_view port_text;
-    if (host_port.starts_with("[")) { // [::1]:8080
+    if (host_port.starts_with("[")) {
       const std::size_t close = host_port.find(']');
       if (close == std::string_view::npos)
         return false;
@@ -395,7 +386,6 @@ struct HttpJsonProvider : Provider {
   [[nodiscard]] std::string_view name() const override { return "http-json"; }
 };
 
-// Counts and discards; no network, no console output.
 struct NullProvider : Provider {
   std::uint64_t batches = 0;
   std::uint64_t events = 0;
@@ -431,7 +421,7 @@ struct Config {
   std::string build_id;
   std::string platform;       // empty = detected
   std::size_t max_queue = 256; // oldest events go first past this
-  std::size_t max_batch = 50;  // events per post
+  std::size_t max_batch = 50;
   float flush_interval_s = 30.f;
   int max_send_attempts = 4;
   std::int64_t retry_base_ms = 1000; // doubles per consecutive failure
@@ -439,9 +429,9 @@ struct Config {
   // Desktop install-id file; empty = per-launch id. Web uses storage_key.
   std::string install_id_path;
   std::string storage_key; // web; empty = game_id + "_install_id"
-  std::string install_id_override; // tests
-  std::string session_id_override; // tests
-  std::function<std::int64_t()> now_ms; // tests; empty = wall clock
+  std::string install_id_override;
+  std::string session_id_override;
+  std::function<std::int64_t()> now_ms; // empty = wall clock
 };
 
 namespace detail {
@@ -467,7 +457,6 @@ inline std::string load_or_create_install_id(const Config &cfg,
   if (!cfg.install_id_override.empty())
     return cfg.install_id_override;
 
-  // Only a parseable RFC 9562 id is trusted.
   auto usable = [](const std::string &text) {
     const auto parsed = UUID::parse(text);
     return parsed.has_value() && parsed->is_rfc9562();
@@ -528,7 +517,6 @@ inline std::string load_or_create_install_id(const Config &cfg,
 
 }
 
-// Game-owned, no singleton. Tick update(dt), or call flush() where it suits.
 class Client {
 public:
   Client(Config cfg, std::unique_ptr<Provider> provider)
@@ -604,7 +592,6 @@ public:
         .attempts = 0});
   }
 
-  // Nested data rides in props["event_data"].
   void track(std::string_view event_name, Props props, Json event_data) {
     if (!event_data.is_null())
       props["event_data"] = std::move(event_data);
@@ -625,7 +612,6 @@ public:
     quit_props_ = std::move(callback);
   }
 
-  // At most once, so call it from every exit path you've got.
   void track_game_quit() {
     if (!enabled() || quit_sent_)
       return;
@@ -641,7 +627,7 @@ public:
   // A page restored from the back/forward cache is a live session again.
   void rearm_quit() { quit_sent_ = false; }
 
-  // Explicit flush ignores backoff and stops at the first failed batch.
+  // Explicit flush ignores backoff.
   bool flush() {
     if (!enabled())
       return queue_.empty();

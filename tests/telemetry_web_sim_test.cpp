@@ -1,5 +1,4 @@
-// Emscripten arm under the web sim; the mock EM_ASM discards the JS, so
-// web_sim/telemetry_js_probe.mjs runs those exact bytes in Node. No real fetch, wasm memory, or CORS.
+// Mock EM_ASM discards JS; telemetry_js_probe.mjs runs those bytes in Node.
 
 #include <afterhours/src/plugins/telemetry_transport.h>
 

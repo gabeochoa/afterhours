@@ -1,6 +1,4 @@
-// Runs the exact JS in telemetry_transport.h's EM_ASM blocks, which the web
-// sim mock discards. Stub fetch/localStorage; still not a browser.
-//   node telemetry_js_probe.mjs <header> <headers-json from the C++ test>
+// node telemetry_js_probe.mjs <header> <headers-json> (stub fetch, not a browser)
 
 import { readFileSync } from "node:fs";
 
