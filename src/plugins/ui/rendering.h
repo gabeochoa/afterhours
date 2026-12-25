@@ -30,6 +30,7 @@
 #include "components.h"
 #include "context.h"
 #include "hit_geometry.h"
+#include "label_color.h"
 #include "fmt/format.h"
 #include "render_primitives.h"
 #include "systems.h"
@@ -66,8 +67,6 @@ static inline RectangleType apply_text_offset(RectangleType rect,
   }
   return rect;
 }
-
-static inline float compute_effective_opacity(const Entity &entity);
 
 static inline const Theme &theme_for(const Entity &entity,
                                      const Theme &fallback) {
@@ -222,29 +221,6 @@ void draw_drag_preview(Entity &overlay, Draw draw) {
   root.parent = parent;
   if (had_opacity) source.asE().get<HasOpacity>().value = original_opacity;
   else source.asE().removeComponent<HasOpacity>();
-}
-
-static inline float compute_effective_opacity(const Entity &entity) {
-  float result = 1.0f;
-  EntityID current_id = entity.id;
-  int guard = 0;
-  while (current_id >= 0 && guard < 64) {
-    OptEntity opt_cur = UICollectionHolder::getEntityForID(current_id);
-    if (!opt_cur.valid())
-      break;
-    const Entity &cur = opt_cur.asE();
-    if (cur.has<HasOpacity>()) {
-      result *= std::clamp(cur.get<HasOpacity>().value, 0.0f, 1.0f);
-    }
-    if (!cur.has<UIComponent>())
-      break;
-    EntityID pid = cur.get<UIComponent>().parent;
-    if (pid < 0 || pid == current_id)
-      break;
-    current_id = pid;
-    ++guard;
-  }
-  return std::clamp(result, 0.0f, 1.0f);
 }
 
 // Find the nearest ancestor with HasScrollView or HasClipChildren
@@ -721,22 +697,6 @@ inline void register_label_for_testing(const Entity &entity,
 }
 #endif
 
-// Explicit override, else auto-contrast, else theme font; disabled in each.
-// Shared by RenderImm and RenderBatched, which had identical copies.
-// Disabled text darkens by 0.5 while disabled backgrounds use
-// Theme::disabled_variant -- kept as-is, see todo.md D14b.
-inline Color resolve_label_color(const HasLabel &hasLabel, const Theme &theme) {
-  if (hasLabel.explicit_text_color.has_value()) {
-    const Color c = hasLabel.explicit_text_color.value();
-    return hasLabel.is_disabled ? colors::darken(c, 0.5f) : c;
-  }
-  if (hasLabel.background_hint.has_value()) {
-    const Color c = colors::auto_text_color(hasLabel.background_hint.value(),
-                                            theme.font, theme.darkfont);
-    return hasLabel.is_disabled ? colors::darken(c, 0.5f) : c;
-  }
-  return theme.from_usage(Theme::Usage::Font, hasLabel.is_disabled);
-}
 } // namespace detail
 
 // Public wrap-aware text measurement. Returns the {width, height, line_count}
