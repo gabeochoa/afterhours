@@ -202,6 +202,9 @@ struct HasTray : BaseComponent {
   // too, so a widget whose value follows arrows needs to tell them apart.
   int navigation_delta = 0;
   std::vector<EntityID> navigable_children; // rebuilt each frame
+  bool navigable_descendants = false;
+  // Arrow axis when layout isn't it (a column of lines reads left-right).
+  std::optional<FlexDirection> navigation_direction;
 
   // Key repeat timing
   float repeat_timer = 0.f;
