@@ -1,8 +1,5 @@
 #pragma once
 
-// Load-time placement over terrain/water/canopy callbacks.
-// A missing surface returns nullopt, not y=0.
-
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -35,22 +32,22 @@ inline std::optional<Anchor> anchor_from_string(std::string_view text) {
 }
 
 struct Surfaces {
-  // nullopt means "not here": outside the level, or no water at that point.
+  // nullopt = no surface here.
   std::function<std::optional<float>(float x, float z)> terrain_height;
   std::function<std::optional<float>(float x, float z)> water_height;
-  // Optional; otherwise derived from terrain_height.
+  // Optional; derived if unset.
   std::function<std::optional<Vec3>(float x, float z)> terrain_normal;
   std::function<std::vector<Vec3>(Vec3 around, float radius)> canopy_points;
 };
 
 struct Options {
-  Vec2 half_extents{0.f, 0.f}; // footprint in local x/z, for the min anchor
+  Vec2 half_extents{0.f, 0.f}; // local x/z
   float yaw_deg = 0.f;
-  std::optional<Vec3> point_at; // beats yaw_deg, and turns the footprint too
-  float snap = 0.f;             // x/z grid, applied before sampling
-  Vec3 offset{};                // applied last, in world space
-  float normal_strength = 0.f;  // 0 stays upright, 1 sits flush on a slope
-  float normal_epsilon = 0.5f;  // sample distance for a derived normal
+  std::optional<Vec3> point_at; // wins over yaw_deg
+  float snap = 0.f;             // before sampling
+  Vec3 offset{};                // applied last
+  float normal_strength = 0.f;  // 0 upright, 1 flush
+  float normal_epsilon = 0.5f;
   float canopy_radius = 10.f;
 };
 
@@ -106,7 +103,7 @@ inline std::optional<Vec3> normal_at(const Surfaces &surfaces, float x, float z,
        (*back - *front) / (2.f * epsilon)});
 }
 
-} // namespace detail
+}
 
 inline std::optional<Placement> anchor(const Surfaces &surfaces, Anchor kind,
                                        Vec3 position, Options options = {}) {
@@ -137,7 +134,6 @@ inline std::optional<Placement> anchor(const Surfaces &surfaces, Anchor kind,
   case Anchor::TerrainMinFootprint: {
     if (!surfaces.terrain_height)
       return std::nullopt;
-    // 3x3 turned footprint; the minimum buries the foundation.
     const Vec3 forward = forward_of(yaw);
     const Vec3 right{-forward.z, 0.f, forward.x};
     std::optional<float> lowest;
@@ -196,14 +192,14 @@ inline std::optional<Placement> anchor(const Surfaces &surfaces, Anchor kind,
 }
 
 struct Door {
-  Vec3 sill{};       // centre of the threshold, at its top
-  float yaw_deg = 0.f; // the way the door faces, which is where steps go
+  Vec3 sill{};       // threshold centre, at its top
+  float yaw_deg = 0.f; // outward
   float width = 1.f;
 };
 
 struct StepOptions {
   float max_rise = 0.18f;
-  float run = 0.28f; // tread depth
+  float run = 0.28f;
 };
 
 struct Step {
@@ -216,10 +212,9 @@ struct Step {
 struct Steps {
   std::vector<Step> steps; // nearest the door first
   float rise = 0.f;
-  Vec3 ground{}; // where a player stands before the first step
+  Vec3 ground{};
 };
 
-// Even rises; ground is resampled where the steps land (slopes).
 inline std::optional<Steps> auto_steps(const Surfaces &surfaces, Door door,
                                        StepOptions options = {}) {
   if (!surfaces.terrain_height || options.max_rise <= 0.f || options.run <= 0.f)
@@ -236,7 +231,7 @@ inline std::optional<Steps> auto_steps(const Surfaces &surfaces, Door door,
     ground = {at.x, *y, at.z};
     const float height = door.sill.y - *y;
     if (height < -0.02f)
-      return std::nullopt; // buried sill: the level data is wrong
+      return std::nullopt;
     rises = std::max(0, static_cast<int>(std::ceil(height / options.max_rise)));
     const float landed = static_cast<float>(std::max(0, rises - 1)) * options.run +
                          options.run * 0.5f;
@@ -247,7 +242,7 @@ inline std::optional<Steps> auto_steps(const Surfaces &surfaces, Door door,
   Steps out;
   out.ground = ground;
   if (rises <= 1)
-    return out; // one comfortable step up needs no geometry
+    return out;
   out.rise = (door.sill.y - ground.y) / static_cast<float>(rises);
   for (int i = 0; i < rises - 1; i++) {
     const float at = (static_cast<float>(i) + 0.5f) * options.run;
@@ -262,5 +257,5 @@ inline std::optional<Steps> auto_steps(const Surfaces &surfaces, Door door,
   return out;
 }
 
-} // namespace world_anchor
-} // namespace afterhours
+}
+}
