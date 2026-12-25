@@ -580,8 +580,7 @@ inline void draw_texture_ex(const TextureType tex,
                    Vector2Type{0.f, 0.f}, rotation, tint);
 }
 
-// Mode::CustomSeparate means the factors already set; pass a blend::Separate
-// to name this blit's own.
+// Mode::CustomSeparate reuses the factors already set.
 inline void draw_texture_pro(const TextureType tex, const RectangleType src,
                              const RectangleType dest,
                              const Vector2Type origin, const float rotation,
