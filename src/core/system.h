@@ -34,6 +34,13 @@ namespace afterhours {
 template<typename T>
 struct Not {};
 
+// May be a subclass; callbacks still get T&.
+template<typename T>
+struct Derived {
+    static_assert(std::is_base_of_v<BaseComponent, T>,
+                  "Derived<T>: T must inherit from BaseComponent");
+};
+
 namespace tags {
 template<auto... TagEnums>
 struct All {};
@@ -73,6 +80,19 @@ template<typename T>
 struct is_not_component<Not<T>> : std::true_type {};
 
 template<typename T>
+struct is_component<Derived<T>,
+                    std::enable_if_t<std::is_base_of_v<BaseComponent, T>>>
+    : std::true_type {};
+template<typename T>
+struct is_derived_component : std::false_type {};
+template<typename T>
+struct is_derived_component<Derived<T>> : std::true_type {};
+template<typename T>
+struct unwrap_derived : std::type_identity<T> {};
+template<typename T>
+struct unwrap_derived<Derived<T>> : std::type_identity<T> {};
+
+template<typename T>
 struct is_tag_type : std::false_type {};
 template<auto... Es>
 struct is_tag_type<tags::All<Es...>> : std::true_type {};
@@ -104,6 +124,12 @@ struct filter_components<T, Rest...> {
     using type = std::conditional_t<is_component<T>::value &&
                                         !is_not_component<T>::value,
                                     typename list_prepend<prev, T>::type, prev>;
+};
+template<typename>
+struct unwrap_components;
+template<typename... Ts>
+struct unwrap_components<type_list<Ts...>> {
+    using type = type_list<typename unwrap_derived<Ts>::type...>;
 };
 namespace detail {
 // typeid hands back a mangled name. Called once per system, off the frame path.
@@ -220,8 +246,10 @@ struct SystemForEachBase<type_list<>> {
 template<typename... Components>
 struct System
     : SystemBase,
-      SystemForEachBase<typename filter_components<Components...>::type> {
-    using ComponentsOnly = typename filter_components<Components...>::type;
+      SystemForEachBase<typename unwrap_components<
+          typename filter_components<Components...>::type>::type> {
+    using QueryComponents = typename filter_components<Components...>::type;
+    using ComponentsOnly = typename unwrap_components<QueryComponents>::type;
     using ForEachBase = SystemForEachBase<ComponentsOnly>;
 
     template<typename>
@@ -239,12 +267,12 @@ struct System
         template<typename C>
         static bool check_component(const Entity &entity) {
             if constexpr (is_not_component<C>::value) {
-                // Handle Not<T> - check that entity does NOT have the component
                 using ComponentType = typename unwrap_not<C>::type;
                 return !entity.template has<ComponentType>();
+            } else if constexpr (is_derived_component<C>::value) {
+                return entity
+                    .template has_child_of<typename unwrap_derived<C>::type>();
             } else {
-                // Handle regular component - check that entity HAS the
-                // component
                 return entity.template has<C>();
             }
         }
@@ -256,9 +284,8 @@ struct System
                 using ComponentType = typename unwrap_not<C>::type;
                 return !entity.template has_child_of<ComponentType>();
             } else {
-                // Handle regular component - check that entity HAS the
-                // component
-                return entity.template has_child_of<C>();
+                return entity
+                    .template has_child_of<typename unwrap_derived<C>::type>();
             }
         }
     };
@@ -288,6 +315,15 @@ struct System
     };
 #endif
 
+    template<typename C, typename E>
+    static auto &component_for(E &entity) {
+        if constexpr (is_derived_component<C>::value)
+            return entity
+                .template get_with_child<typename unwrap_derived<C>::type>();
+        else
+            return entity.template get<C>();
+    }
+
     template<typename>
     struct CallWithComponents;
     template<typename... Cs>
@@ -295,13 +331,13 @@ struct System
         template<typename Self>
         static void call(Self *self, Entity &entity, const float dt) {
             static_cast<ForEachBase *>(self)->for_each_with(
-                entity, entity.template get<Cs>()..., dt);
+                entity, component_for<Cs>(entity)..., dt);
         }
         template<typename Self>
         static void call_const(const Self *self, const Entity &entity,
                                const float dt) {
             static_cast<const ForEachBase *>(self)->for_each_with(
-                entity, entity.template get<Cs>()..., dt);
+                entity, component_for<Cs>(entity)..., dt);
         }
     };
 #ifdef _WIN32
@@ -347,13 +383,19 @@ struct System
         template<typename Self>
         static void call(Self *self, Entity &entity, const float dt) {
             static_cast<ForEachBase *>(self)->for_each_with_derived(
-                entity, entity.template get_with_child<Cs>()..., dt);
+                entity,
+                entity.template get_with_child<
+                    typename unwrap_derived<Cs>::type>()...,
+                dt);
         }
         template<typename Self>
         static void call_const(const Self *self, const Entity &entity,
                                const float dt) {
             static_cast<const ForEachBase *>(self)->for_each_with_derived(
-                entity, entity.template get_with_child<Cs>()..., dt);
+                entity,
+                entity.template get_with_child<
+                    typename unwrap_derived<Cs>::type>()...,
+                dt);
         }
     };
 #ifdef _WIN32
@@ -465,60 +507,54 @@ struct System
 
     void for_each(Entity &entity, const float dt) override {
         if (!tags_ok(entity)) return;
-        bool has_all = HasAllComponents<ComponentsOnly>::value(entity);
+        bool has_all = HasAllComponents<QueryComponents>::value(entity);
         if (has_all) {
-            CallWithComponents<ComponentsOnly>::call(this, entity, dt);
+            CallWithComponents<QueryComponents>::call(this, entity, dt);
         }
     }
 
     void for_each_derived(Entity &entity, const float dt) override {
         if (!tags_ok(entity)) return;
-        if (HasAllComponents<ComponentsOnly>::value_child(entity)) {
-            CallWithChildComponents<ComponentsOnly>::call(this, entity, dt);
+        if (HasAllComponents<QueryComponents>::value_child(entity)) {
+            CallWithChildComponents<QueryComponents>::call(this, entity, dt);
         }
     }
 
     void for_each_derived(const Entity &entity, const float dt) const override {
         if (!tags_ok(entity)) return;
-        if (HasAllComponents<ComponentsOnly>::value_child(entity)) {
-            CallWithChildComponents<ComponentsOnly>::call_const(this, entity,
+        if (HasAllComponents<QueryComponents>::value_child(entity)) {
+            CallWithChildComponents<QueryComponents>::call_const(this, entity,
                                                                 dt);
         }
     }
 
     void for_each(const Entity &entity, const float dt) const override {
         if (!tags_ok(entity)) return;
-        if (HasAllComponents<ComponentsOnly>::value(entity)) {
-            CallWithComponents<ComponentsOnly>::call_const(this, entity, dt);
+        if (HasAllComponents<QueryComponents>::value(entity)) {
+            CallWithComponents<QueryComponents>::call_const(this, entity, dt);
         }
     }
 
-    // Every component this system wants is a registered singleton, so at most
-    // one entity holds them all and the rest cannot match. Hand that entity
-    // back and the caller skips the scan. Null means scan as before.
     template<typename>
     struct OnlySingletons;
     template<typename... Cs>
     struct OnlySingletons<type_list<Cs...>> {
         static OptEntity find(const EntityCollection &coll) {
             OptEntity match;
-            const bool ok = (one<Cs>(coll, match) && ...);
-            return ok ? match : OptEntity{};
+            (one<Cs>(coll, match) || ...);
+            return match;
         }
 
        private:
         template<typename C>
         static bool one(const EntityCollection &coll, OptEntity &match) {
-            // Not<T> rules entities out rather than in, so it says nothing
-            // about where to look. for_each still checks it.
-            if constexpr (is_not_component<C>::value) return true;
-            else {
+            if constexpr (is_not_component<C>::value ||
+                          is_derived_component<C>::value) {
+                return false;
+            } else {
                 OptEntity ent = coll.singleton_entity_if_registered(
                     components::get_type_id<C>());
                 if (!ent.has_value()) return false;
-                // Two singletons on different entities: nothing has both.
-                if (match.has_value() && match.value() != ent.value())
-                    return false;
                 match = ent;
                 return true;
             }
@@ -526,10 +562,9 @@ struct System
     };
 
     OptEntity only_possible_match(const EntityCollection &coll) const override {
-        // A derived component is not the one in the singleton map, so the
-        // entity holding it is not the one we would find.
+        // The legacy flag leaves no exact singleton to bound the scan.
         if (include_derived_children) return {};
-        return OnlySingletons<ComponentsOnly>::find(coll);
+        return OnlySingletons<QueryComponents>::find(coll);
     }
 
     template<typename>
@@ -537,14 +572,24 @@ struct System
     template<typename... Cs>
     struct PositiveIds<type_list<Cs...>> {
         static const std::vector<ComponentID> &get() {
-            static const std::vector<ComponentID> ids{
-                components::get_type_id<Cs>()...};
+            static const std::vector<ComponentID> ids = [] {
+                std::vector<ComponentID> out;
+                (add<Cs>(out), ...);
+                return out;
+            }();
             return ids;
+        }
+
+       private:
+        template<typename C>
+        static void add(std::vector<ComponentID> &out) {
+            if constexpr (!is_derived_component<C>::value)
+                out.push_back(components::get_type_id<C>());
         }
     };
 
     const std::vector<ComponentID> *membership_requirements() const override {
-        const auto &ids = PositiveIds<ComponentsOnly>::get();
+        const auto &ids = PositiveIds<QueryComponents>::get();
         return ids.empty() ? nullptr : &ids;
     }
 
