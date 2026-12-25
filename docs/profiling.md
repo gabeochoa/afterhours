@@ -29,6 +29,7 @@ already covers spot values; zones are for whole blocks of work.
   per frame. Recent uses retained history, overall uses completed frames since reset.
   Snapshots exclude unfinished work. Inclusive nested timings can overlap; do not sum
   them as exclusive frame cost. FPS/percentiles use recent history.
+- `Snapshot::instructions_per_frame` (macOS, whole process); empty without a counter.
 - macOS process CPU/RAM sample at most twice a second. 100% CPU means one core.
   Unsupported/initial samples are empty optionals; `sample_process=false` disables probes.
 - `AFTERHOURS_PROFILE_COUNTER(collector, "Queue", "jobs", expression)` avoids evaluating
@@ -59,7 +60,7 @@ compiles it out.
 supply optional FPS, p99 and top entries through `set_provider(...)`; explicitly call
 `register_perf_commands(sm)`. Commands are `dump_profile [count]`,
 `dump_profile --json`, `reset_profile`, `expect_fps_above <fps>` and
-`expect_p99_below <ms>`. `--json` logs one single-line JSON object with the
+`expect_p99_below <ms>` and `expect_instructions_below <n>`. `--json` logs one single-line JSON object with the
 full builtin-collector snapshot (frames, fps, percentiles, per-system
 mean/average/recent/peak/last/calls, counters) for machine consumers; a
 snapshot-diff tool is deliberately deferred. `reset_profile` clears

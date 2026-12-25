@@ -1,9 +1,12 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #if defined(__APPLE__)
+#include <libproc.h>
 #include <mach/mach.h>
 #include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 namespace afterhours::profiling {
@@ -11,6 +14,20 @@ struct ProcessMetrics {
     std::optional<double> cpu_seconds;
     std::optional<double> resident_mb;
 };
+
+// Whole process, all threads; macOS only, empty where there's no counter.
+inline std::optional<std::uint64_t> instructions_retired() {
+#if defined(__APPLE__)
+    rusage_info_v4 info{};
+    if (proc_pid_rusage(getpid(), RUSAGE_INFO_V4,
+                        reinterpret_cast<rusage_info_t *>(&info)) == 0 &&
+        info.ri_instructions > 0)
+        return info.ri_instructions;
+    // Zero = virtualised Mac with no PMU (seen in CI), not a measurement.
+#endif
+    return std::nullopt;
+}
+
 inline ProcessMetrics process_metrics() {
     ProcessMetrics result;
 #if defined(__APPLE__)

@@ -130,7 +130,12 @@ inline std::string snapshot_json(const profiling::Snapshot &snapshot) {
             sample.recent_average_frame_ms, sample.peak_frame_ms,
             sample.last_frame_ms, sample.calls);
     }
-    out << "],\"counters\":[";
+    out << "],\"average_instructions_per_frame\":";
+    if (snapshot.average_instructions_per_frame)
+        out << std::format("{:.0f}", *snapshot.average_instructions_per_frame);
+    else
+        out << "null";
+    out << ",\"counters\":[";
     bool first_counter = true;
     for (const auto &counter : snapshot.counters) {
         if (!first_counter) out << ',';
@@ -293,11 +298,39 @@ struct HandleResetProfileCommand : System<PendingE2ECommand> {
     }
 };
 
+struct HandleExpectInstructionsBelowCommand : System<PendingE2ECommand> {
+    void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_instructions_below")) return;
+        if (!cmd.has_args(1)) {
+            cmd.fail("expect_instructions_below requires: max_instructions");
+            return;
+        }
+        const auto snapshot = profiling::default_collector().snapshot();
+        if (!snapshot.average_instructions_per_frame) {
+            cmd.fail("expect_instructions_below unavailable: no instruction "
+                     "counter on this platform, or no frames recorded");
+            return;
+        }
+        const double limit = cmd.arg_as<double>(0);
+        const double average = *snapshot.average_instructions_per_frame;
+        if (average > limit) {
+            cmd.fail(std::format(
+                "instructions per frame {:.0f} is above maximum {:.0f}",
+                average, limit));
+            return;
+        }
+        log_info("expect_instructions_below: {:.0f} <= {:.0f} (PASS)", average,
+                 limit);
+        cmd.consume();
+    }
+};
+
 inline void register_perf_commands(SystemManager &sm) {
     sm.register_update_system(std::make_unique<HandleDumpProfileCommand>());
     sm.register_update_system(std::make_unique<HandleResetProfileCommand>());
     sm.register_update_system(std::make_unique<HandleExpectFpsAboveCommand>());
     sm.register_update_system(std::make_unique<HandleExpectP99BelowCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectInstructionsBelowCommand>());
 }
 
 }  // namespace perf_commands
