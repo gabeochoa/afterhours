@@ -219,7 +219,7 @@ private:
   EntityID id_ = -1;
 };
 
-// set() retargets only when the goal changes, so per-frame calls are safe.
+// Retargets only on goal change; per-frame safe.
 template <typename T = float> struct AnimatedValue {
   Track<T> track;
   Mode mode{Spring::smooth()};

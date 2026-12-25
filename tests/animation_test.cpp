@@ -855,7 +855,7 @@ int main() {
       check(!screen.anim(Prop::Slide).started() && !screen.any_active(),
             "reset() is the whole screen cleanup");
       screen.anim(Prop::Slide).from(0.f).to(50.f, Spring{});
-    } // scope dies with motion in flight
+    }
     EntityHelper::cleanup();
     sm.run(0.05f);
     check(motion::active_track_count() == 0,
