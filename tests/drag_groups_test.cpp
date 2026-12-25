@@ -98,9 +98,9 @@ struct Env {
   }
 
   void pick_up(float x, float y) {
-    frame(x, y, true, true);   // press: armed, nothing hidden yet
+    frame(x, y, true, true);
     CHECK(!state->dragging);
-    frame(x + 12, y + 12, true); // past the threshold
+    frame(x + 12, y + 12, true);
     CHECK(state->dragging);
   }
 
@@ -130,17 +130,17 @@ Env &env() { static Env e; return e; }
 
 constexpr float kShop = 130, kLoot = 390, kVault = 650, kTop = 48;
 
-} // namespace
+}
 
 TEST(a_group_that_refuses_the_item_shows_no_gap_and_cancels) {
   Env &f = env();
   f.reset();
   f.frame(0, 0, false);
-  f.pick_up(kShop, kTop);          // Sword, out of shop
-  f.frame(kLoot, kTop, true);      // loot takes only loot
+  f.pick_up(kShop, kTop);
+  f.frame(kLoot, kTop, true);
   CHECK(f.state->drop_blocked);
   CHECK(!find_drag_tagged(DragTag::HoverGroup).valid());
-  f.frame(kLoot, kTop, true);      // layout has now run with that hover
+  f.frame(kLoot, kTop, true);
   CHECK(!f.spacer_in("loot"));
   CHECK(!f.spacer_in("shop"));
   f.frame(kLoot, kTop, false);
@@ -157,8 +157,8 @@ TEST(an_accepted_cross_group_drop_carries_names_and_rects) {
   f.reset();
   f.frame(0, 0, false);
   const auto gem = f.h.find("card_Gem")->rect();
-  f.pick_up(kLoot, kTop);              // Gem, out of loot
-  f.frame(kShop, 200, true);           // shop accepts loot; bottom of the list
+  f.pick_up(kLoot, kTop);
+  f.frame(kShop, 200, true);
   CHECK(!f.state->drop_blocked);
   f.frame(kShop, 200, true);
   CHECK(f.spacer_in("shop"));
@@ -213,7 +213,7 @@ TEST(releasing_outside_every_group_is_a_drag_out_not_a_reorder) {
     CHECK(e.source_group_id == "shop");
     CHECK(e.target_group == -1 && e.target_index == -1);
     CHECK(e.release_rect.y > 400);
-    CHECK_APPROX(e.target_rect.x, e.source_rect.x); // home is the fallback
+    CHECK_APPROX(e.target_rect.x, e.source_rect.x);
   }
 }
 
@@ -277,7 +277,7 @@ TEST(unnamed_groups_still_take_everything) {
   target.addComponent<HasDragGroup>();
   CHECK(drag_group_accepts(source, target));
   target.get<HasDragGroup>().accept_from = std::vector<std::string>{"loot"};
-  CHECK(!drag_group_accepts(source, target)); // unnamed source cannot match
+  CHECK(!drag_group_accepts(source, target));
   source.addComponent<HasDragGroup>().id = "loot";
   CHECK(drag_group_accepts(source, target));
 }
