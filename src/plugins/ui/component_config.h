@@ -46,7 +46,6 @@ struct TextureConfig {
 // - Make it obvious which components need new features when adding them
 // See: https://en.cppreference.com/w/cpp/language/constraints
 
-// Render types only, not buffer/renderer.
 using afterhours::ui::GradientFill;
 using afterhours::ui::LineStroke;
 enum struct ButtonVariant { Filled, Outline, Ghost };

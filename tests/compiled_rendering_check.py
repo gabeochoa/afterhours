@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Same widgets both modes; config closure checked from .d."""
 
 import argparse
 import platform
@@ -18,11 +17,6 @@ struct Scene {
   EntityID scrolled = -1;
 };
 
-// One scene with something for every moved body to do: a gradient with
-// interior stops, lines, a border, glow and shadow, opacity, custom
-// draws behind, in front and over the subtree, wrapped and styled text
-// with effects, a focused button, a scroll view taller than its
-// viewport, a diagonal and a hidden widget that must draw nothing.
 Scene build_scene(ui_test::ImmTestHarness &h) {
   h.begin_frame();
   Scene scene;
@@ -141,8 +135,7 @@ NONE_MAIN = r'''
 #include <utility>
 #include <vector>
 
-// Config first: the harness picks the none backend when no macro is
-// visible, and in a compiled game the backend lives in the config file.
+// Config first: backend lives there.
 #include "src/config.h"
 #include "tests/ui_test_harness.h"
 
@@ -399,8 +392,7 @@ RAYLIB_MAIN = r'''
 #include <utility>
 #include <vector>
 
-// Config first: the harness picks the none backend when no macro is
-// visible, and in a compiled game the backend lives in the config file.
+// Config first: backend lives there.
 #include "src/config.h"
 #include "tests/ui_test_harness.h"
 #include <afterhours/src/graphics.h>
@@ -418,10 +410,7 @@ Color pixel(const RGBACapture &capture, int x, int y) {
 
 void show_frame(const char *what, const RGBACapture &capture) {
   std::printf("%s %dx%d\n", what, capture.width, capture.height);
-  // Interiors, not edges: a one-pixel antialiasing difference between an
-  // -O2 library and an -O0 header is not what this test is about, and a
-  // renderer that drops a gradient, a line, a scrollbar or a custom draw
-  // still fails every one of these.
+  // Interiors, not AA edges.
   for (auto [x, y] : {std::pair{40, 120}, {200, 120}, {350, 120}, {26, 30},
                       {355, 30}, {40, 240}, {90, 312}, {500, 70}, {510, 225},
                       {690, 320}, {700, 500}, {28, 140}, {620, 70}}) {
@@ -438,8 +427,7 @@ void show_frame(const char *what, const RGBACapture &capture) {
     yellow += r > 200 && g > 170 && b < 120;
     lit += r + g + b > 60;
   }
-  // Buckets of a hundred pixels, so the counts say the scene was painted
-  // without pretending two optimisation levels rasterise identically.
+  // Buckets: optimisation levels differ.
   std::printf("  buckets red %d green %d blue %d yellow %d lit %d\n",
               red / 100, green / 100, blue / 100, yellow / 100, lit / 1000);
 }
@@ -477,8 +465,7 @@ int main() {
       show_frame(batched ? "batched scene" : "immediate scene", *capture);
   }
 
-  // The buffer on its own, so a command kind the widget scene does not
-  // emit still has to land on the frame.
+  // Buffer alone: unemitted kinds land.
   Arena arena(Arena::DEFAULT_CAPACITY);
   RenderCommandBuffer buffer(arena);
   const std::vector<GradientStop> stops{{0.5f, Color{0, 220, 0, 255}}};
@@ -559,9 +546,7 @@ using namespace afterhours;
 using namespace afterhours::ui;
 
 int main() {
-  // Collecting, not executing: there is no GPU here, and the sokol
-  // pixel tests own that. This is the ui units building and linking on
-  // sokol with the one SOKOL_IMPL unit beside them.
+  // Collecting only; sokol pixels elsewhere.
   Arena arena(64 * 1024);
   RenderCommandBuffer buffer(arena);
   buffer.add_gradient_rectangle({10, 10, 120, 40}, Color{255, 0, 0, 255},

@@ -1,6 +1,6 @@
 #pragma once
 
-// Same order: render loop inlines batch helpers at -O2.
+// Render loop inlines helpers at -O2.
 
 #include "render_primitives.h"
 
@@ -60,7 +60,7 @@ AH_DEF TextEffects unpack_text_effects(const TextEffectData *packed,
   return out;
 }
 
-} // namespace afterhours::ui::detail
+}
 
 namespace afterhours::ui {
 
@@ -172,7 +172,7 @@ AH_DEF void RenderCommandBuffer::add_text(const RectangleType &rect, const std::
               TextEffects effects) {
   if (!effects.shadow.has_value())
     effects.shadow = shadow;
-  // Copy strings to arena for stable pointers
+  // Arena copy: stable pointers.
   char *text_copy = arena_->create_array_uninitialized<char>(text.size() + 1);
   if (!text_copy) {
     log_arena_exhausted("text", text.size() + 1);
@@ -204,7 +204,6 @@ AH_DEF void RenderCommandBuffer::add_text(const RectangleType &rect, const std::
   cmd.data.text.rot_center_x = rot_center_x;
   cmd.data.text.rot_center_y = rot_center_y;
 
-  // Stroke data
   cmd.data.text.has_stroke = stroke.has_value() && stroke->has_stroke();
   if (cmd.data.text.has_stroke) {
     cmd.data.text.stroke_thickness = stroke->thickness;
@@ -364,7 +363,7 @@ AH_DEF void RenderCommandBuffer::sort() {
 
 AH_DEF void BatchedRenderer::render(const RenderCommandBuffer &buffer, FontManager &fonts) {
   text_effect::begin_frame();
-  statistics = {}; // Reset stats
+  statistics = {};
   const auto &commands = buffer.commands();
   statistics.total_commands = commands.size();
 
@@ -540,7 +539,7 @@ AH_DEF void BatchedRenderer::render(const RenderCommandBuffer &buffer, FontManag
       break;
 
     case RenderPrimitiveType::BlendStart:
-      // set_blend_mode flushes on change, so a redundant start is not free.
+      // Blend change flushes; redundant isn't free.
       if (cmd.data.blend.mode != active_blend) {
         set_blend_mode(cmd.data.blend.mode);
         active_blend = cmd.data.blend.mode;
@@ -553,7 +552,7 @@ AH_DEF void BatchedRenderer::render(const RenderCommandBuffer &buffer, FontManag
       if (i + 1 < commands.size() &&
           commands[i + 1].type == RenderPrimitiveType::BlendStart &&
           commands[i + 1].data.blend.mode == active_blend) {
-        i += 2; // adjacent End/Start of the active mode draws nothing apart
+        i += 2; // adjacent End/Start draws nothing
         break;
       }
       if (active_blend != blend::Mode::Alpha) {
@@ -704,7 +703,6 @@ AH_DEF void BatchedRenderer::render_outline_batch(const ArenaVector<RenderPrimit
                         : outline.rect.y + outline.rect.height * .5f,
                     outline.rotation);
     if (outline.thickness > 1.0f) {
-      // Draw multiple outlines for thickness effect
       for (float t = 0; t < outline.thickness; t += 1.0f) {
         RectangleType thickRect = {outline.rect.x - t, outline.rect.y - t,
                                    outline.rect.width + t * 2.0f,
@@ -734,10 +732,7 @@ AH_DEF void BatchedRenderer::render_rounded_outline_batch(const ArenaVector<Rend
                       : outline.rect.y + outline.rect.height * .5f,
                   outline.rotation);
     if (outline.thickness > 1.0f) {
-      // roundness is a FRACTION of the shorter side, so reusing it on the
-      // grown rect grows the radius too and the rings bow apart at the
-      // corners. An outward offset of t keeps them concentric only if the
-      // radius also grows by t.
+      // Radius grows by t: concentric rings.
       const float base =
           std::min(outline.rect.width, outline.rect.height);
       const float r0 = outline.roundness * 0.5f * base;
@@ -781,9 +776,7 @@ AH_DEF void BatchedRenderer::render_text(const RenderPrimitive &cmd, FontManager
   Vector2Type startPos = {cmd.data.text.rect.x, cmd.data.text.rect.y};
   Vector2Type textSize =
       measure_text_utf8(font, cmd.data.text.text, fontSize, spacing);
-  // Alignment sees the squeezed advance, exactly as position_text_ex does
-  // for the immediate path. Centring on the unsqueezed width here is how
-  // the two renderers would drift apart.
+  // Squeezed advance, as immediate path.
   textSize.x *= effects.scale_x();
   startPos.y =
       cmd.data.text.rect.y + (cmd.data.text.rect.height - textSize.y) / 2.0f;
@@ -894,8 +887,8 @@ AH_DEF void BatchedRenderer::render_nine_slice(const RenderPrimitive &cmd) {
 }
 
 AH_DEF Arena &get_render_arena() {
-  static Arena arena(2 * 1024 * 1024); // 2MB for render commands
+  static Arena arena(2 * 1024 * 1024);
   return arena;
 }
 
-} // namespace afterhours::ui
+}

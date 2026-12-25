@@ -33,7 +33,7 @@
 #include "systems.h"
 #include "theme.h"
 
-// Ordinary functions now: overflow warning once/process. Not self-contained.
+// Overflow warning once/process.
 
 namespace afterhours {
 

@@ -1,6 +1,5 @@
 #pragma once
 
-// Same order: text path inlines its helpers at -O2.
 
 #include "rendering.h"
 
@@ -256,7 +255,7 @@ AH_DEF void collect_over_paint(RenderCommandBuffer &buffer, const OverPaint &pai
   if (clipped) buffer.add_scissor_end(paint.layer, paint.entity_id);
 }
 
-} // namespace afterhours::ui::detail
+}
 
 namespace afterhours::ui {
 
@@ -283,7 +282,7 @@ AH_DEF void warn_ignored_label_padding(const Entity &entity,
   const float padd = cmp.computed_padd[Axis::X] + cmp.computed_padd[Axis::Y];
   if (padd <= 0.f)
     return;
-  // Once per run: wm alone has 541 of these.
+  // Once per run.
   static bool warned = false;
   static int suppressed = 0;
   if (warned) {
@@ -310,8 +309,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
                  bool report_overflow,
                  float line_height_px,
                  const TextEffects &effects) {
-  // Early return for empty text - prevents infinite loop in font size
-  // calculation
+  // Empty would loop in font sizing.
   if (text.empty()) {
     return TextPositionResult{
         .rect =
@@ -327,18 +325,14 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
 
   Font font = fm.get_active_font();
 
-  // Calculate the maximum text size based on the container size and margins
   Vector2Type max_text_size = Vector2Type{
       .x = container.width - 2 * margin_px.x,
       .y = container.height - 2 * margin_px.y,
   };
 
-  // Check for invalid container (negative or zero usable space)
   if (max_text_size.x <= 0 || max_text_size.y <= 0) {
 #ifdef AFTERHOURS_DEBUG_TEXT_OVERFLOW
-    // Only warn when overflow persists across multiple frames. Elements with
-    // percent/absolute sizing may have zero dimensions on their first layout
-    // frame before the autolayout pass resolves them.
+    // First layout frame may be zero-sized.
     static std::unordered_map<std::string, int> overflow_frame_count;
     overflow_frame_count[text]++;
     if (overflow_frame_count[text] == 3) {
@@ -359,21 +353,14 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
         .text_fits = false,
     };
   }
-  // TODO add some caching here?
 
   float font_size;
   bool text_fits;
 
-  // "Does it fit" has to be asked of the layout the text will actually be
-  // drawn as. A wrapping or hard-broken label measured as one long line is
-  // always wider than its box, so every one of them reported as overflowing --
-  // which is both wrong and loud, since the warning fires per frame per size
-  // and a dragged box is a new size every frame.
+  // Measure drawn layout, not one line.
   const bool measures_as_block = text_overflow == TextOverflow::Wrap ||
                                  text.find('\n') != std::string::npos;
-  // `pinned` is set only where the font size is pinned as well. Auto-fit
-  // still sizes the font against the face's own line, because a row height
-  // on its own says nothing about how large the glyphs in it should be.
+  // Auto-fit ignores pinned row height.
   const auto measure_laid_out = [&](float size, bool pinned = false) {
     const auto measured = [&](const std::string &s) {
       Vector2Type v = measure_text(font, s.c_str(), size, 1.f + extra_spacing);
@@ -394,11 +381,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   };
 
   if (explicit_font_size > 0.f) {
-    // Exact-size mode: use the requested size directly (never downscale to fit).
-    // Text may overflow; report that accurately via text_fits so the overflow
-    // debug indicator + warning cover explicitly-sized text too (previously
-    // hardcoded true, so an oversized explicit font silently clipped).
-    // Report it, do not only resize it silently.
+    // Exact size: report, don't downscale.
     if (const float warn_at =
             imm::ThemeDefaults::get().theme.min_font_size_warn_720p;
         warn_at > 0.f && explicit_font_size < warn_at) {
@@ -411,28 +394,13 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
       log_warn("LBL '{}' fs={} box={}x{}", text.substr(0, 14), font_size,
                container.width, container.height);
     Vector2Type ts = measure_laid_out(font_size, true);
-    // Height is judged against the box, not the box less the inset. The
-    // inset cancels out of the centring below and the label is scissored to
-    // its box, so charging it called an exactly-sized box clipped when
-    // nothing was going to clip it. Auto-fit still reserves the inset,
-    // because there the inset is what the font is being sized to leave.
-    // Half a pixel, as the line-drawing loop allows: a pinned 30px row
-    // twice over is a 60px box, whatever float rounding says.
+    // Height vs box, not less inset; +0.5px.
     text_fits = ts.y <= container.height + 0.5f &&
                 (text_overflow == TextOverflow::Ellipsis ||
                  ts.x <= max_text_size.x + 0.5f);
 #ifdef AFTERHOURS_DEBUG_TEXT_OVERFLOW
     if (!text_fits && report_overflow) {
-      // Keyed on the LAYOUT, not the string. Keying on text meant an editable
-      // field logged a fresh line on every keystroke -- and grew this set
-      // without bound for the life of the process. The container and font are
-      // the actionable part anyway; the string is only there to locate it.
-      //
-      // Quantised, because a container being *dragged* is a new exact size
-      // every frame, which brings back both the per-frame spam and the
-      // unbounded set. A resize crosses a 25px bucket rarely enough to stay
-      // readable while still reporting each distinct size it settles at. The
-      // cap is the backstop for anything that defeats the bucketing.
+      // Quantised layout key: drags must not spam.
       constexpr int kBucket = 25;
       constexpr size_t kMaxLogged = 64;
       static std::unordered_set<std::string> logged_explicit;
@@ -441,8 +409,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
                       (int)container.height / kBucket, (int)font_size);
       if (logged_explicit.size() < kMaxLogged &&
           logged_explicit.insert(key).second) {
-        // Name the API: with_wrap() is flex wrap and does nothing here, and
-        // that is the first thing people reach for.
+        // with_wrap() is flex wrap, not this.
         log_warn("Text '{}' at explicit font {} overflows container {}x{} "
                  "(margins {}x{}) - it will be clipped, not downscaled. To "
                  "wrap it use with_text_overflow(TextOverflow::Wrap); "
@@ -456,13 +423,11 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
     }
 #endif
   } else {
-    // Use binary search to find largest font size that fits
     float low = MIN_FONT_SIZE;
-    float high = std::min(max_text_size.y, 200.f); // Cap at reasonable max
+    float high = std::min(max_text_size.y, 200.f);
     font_size = low;
 
-    // When text_overflow is Ellipsis, text will be truncated to fit width,
-    // so only constrain font size by height.
+    // Ellipsis truncates: height only.
     const bool width_constrained = (text_overflow != TextOverflow::Ellipsis);
 
     while (high - low > 0.5f) {
@@ -478,14 +443,12 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
       }
     }
 
-    // The search starts at the floor and only ever raises, so asking whether
-    // font_size landed below it is always false. Measure instead.
+    // Search only raises; measure instead.
     const Vector2Type fitted = measure_laid_out(font_size);
     text_fits = fitted.y <= max_text_size.y &&
                 (!width_constrained || fitted.x <= max_text_size.x);
     if (!text_fits) {
 #ifdef AFTERHOURS_DEBUG_TEXT_OVERFLOW
-      // Only log once per unique text to avoid spamming
       static std::unordered_set<std::string> logged_texts;
       if (logged_texts.find(text) == logged_texts.end()) {
         logged_texts.insert(text);
@@ -499,39 +462,29 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
     }
   }
 
-  // Measure with final font size for accurate positioning. The height
-  // stays the face's own even under a pinned row: glyphs centre in the box
-  // by where they actually are, while the row says what they occupy.
+  // Glyph height stays face's own.
   Vector2Type text_size =
       measure_text(font, text.c_str(), font_size, 1.f + extra_spacing);
   text_size.x *= effects.scale_x();
 
-  // Calculate the text position based on the alignment and margins
   Vector2Type position;
   switch (alignment) {
   default:
     log_warn("Unknown alignment: {}", static_cast<int>(alignment));
     [[fallthrough]];
-  case TextAlignment::None: // None defaults to Left alignment
+  case TextAlignment::None:
   case TextAlignment::Left:
     position = Vector2Type{
-        // No first-glyph bearing: every backend's text draw already puts
-        // the glyph at its own offset inside the advance, so adding it
-        // here counted it twice -- and only on raylib, where the other
-        // renderer didn't, which moved left-aligned labels by a bearing
-        // when an app flipped use_batched.
+        // No bearing: backends already add it.
         .x = container.x + margin_px.x,
         .y = container.y + margin_px.y +
              (container.height - 2 * margin_px.y - text_size.y) / 2,
     };
     break;
   case TextAlignment::Center: {
-    // Calculate centered position, but clamp to prevent starting before
-    // container left edge
     float centered_offset =
         (container.width - 2 * margin_px.x - text_size.x) / 2;
     float text_x = container.x + margin_px.x + centered_offset;
-    // Clamp so text never starts before container left edge
     text_x = std::max(container.x + margin_px.x, text_x);
     position = Vector2Type{
         .x = text_x,
@@ -561,7 +514,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   };
 }
 
-} // namespace afterhours::ui
+}
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 
 namespace afterhours::ui::detail {
@@ -571,7 +524,7 @@ AH_DEF void register_label_for_testing(const Entity &entity,
                                        RectangleType bounds,
                                        float screen_width, float screen_height) {
   if (!testing::test_input::detail::test_mode) return;
-  // A watermelon should read as one in a dump, not as U+FFFC.
+  // Watermelon, not U+FFFC, in dumps.
   std::string readable = text;
   if (entity.has<HasLabel>() && has_inline_objects(entity.get<HasLabel>().spans))
     readable = inline_alt_text(entity.get<HasLabel>().spans);
@@ -590,7 +543,7 @@ AH_DEF void register_label_for_testing(const Entity &entity,
       viewport.x, viewport.y, viewport.width, viewport.height);
 }
 
-} // namespace afterhours::ui::detail
+}
 #endif
 
 namespace afterhours::ui::detail {
@@ -608,7 +561,7 @@ AH_DEF Color resolve_label_color(const HasLabel &hasLabel, const Theme &theme) {
   return theme.from_usage(Theme::Usage::Font, hasLabel.is_disabled);
 }
 
-} // namespace afterhours::ui::detail
+}
 
 namespace afterhours::ui {
 
@@ -625,7 +578,7 @@ measure_text_wrapped(TextMeasureCache &cache, std::string_view text,
       });
 }
 
-} // namespace afterhours::ui
+}
 
 namespace afterhours::ui::detail {
 
@@ -687,7 +640,7 @@ AH_DEF void draw_text_overflow_debug(RectangleType rect) {
       RectangleType{rect.x + rect.width - t, rect.y, t, rect.height}, border);
 }
 
-} // namespace afterhours::ui::detail
+}
 
 namespace afterhours::ui {
 
@@ -739,7 +692,6 @@ AH_DEF bool draw_text_in_rect(
   if (!effects.shadow.has_value())
     effects.shadow = shadow;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-  // Register text for E2E testing assertions (only visible-in-viewport text)
   if (register_text && testing::test_input::detail::test_mode) {
     auto *pcr = EntityHelper::get_singleton_cmp<
         window_manager::ProvidesCurrentResolution>();
@@ -752,22 +704,14 @@ AH_DEF bool draw_text_in_rect(
 
   (void)register_text;
 
-  // Multi-line: split into lines and draw each stacked vertically. Two ways in
-  // -- a hard '\n', which always breaks, or TextOverflow::Wrap with an explicit
-  // font size (soft wrapping is only well-defined at a known size). Each line
-  // is drawn with Clip and contains no '\n', so this never re-enters.
-  //
-  // Hard breaks are handled here rather than left to the backend: raylib's
-  // DrawTextEx honours '\n' but sokol and the recording backend do not, so
-  // without this the same label renders differently per backend.
+  // Hard breaks here: backends disagree.
   const bool has_hard_break = text.find('\n') != std::string::npos;
   const bool soft_wraps =
       text_overflow == TextOverflow::Wrap && explicit_font_size > 0.f;
   if ((has_hard_break || soft_wraps) && !text.empty() && rect.width > 0.f) {
     Font font = fm.get_active_font();
     float spacing = 1.f + letter_spacing;
-    // No pinned size: auto-fit as the single-line path would, then shrink so
-    // every line fits rather than just the first.
+    // Shrink so every line fits.
     float font_size = explicit_font_size;
     std::optional<TextPositionResult> parent;
     if (font_size <= 0.f) {
@@ -777,7 +721,7 @@ AH_DEF bool draw_text_in_rect(
                                 line_height_px, effects);
       font_size = parent->rect.height;
     }
-    // Only soft-wrap when asked; otherwise break on '\n' alone.
+    // Soft-wrap only when asked.
     float max_width = soft_wraps ? rect.width - 2.f * inset.x : 1e9f;
 
     auto line_width = [&](const std::string &s) {
@@ -785,7 +729,7 @@ AH_DEF bool draw_text_in_rect(
              effects.scale_x();
     };
 
-    // Greedy word wrap. Words wider than max_width break between graphemes.
+    // Wide words break between graphemes.
     std::vector<std::string> lines =
         detail::wrap_text_to_width(text, max_width, line_width);
 
@@ -793,8 +737,7 @@ AH_DEF bool draw_text_in_rect(
       float line_h = line_height_px > 0.f
                          ? line_height_px
                          : measure_text(font, "Ag", font_size, spacing).y;
-      // A pinned row height is the caller's row, so the font is not shrunk
-      // to fit it; lines past the bottom are dropped by the loop below.
+      // Pinned row: drop lines, don't shrink.
       if (line_height_px <= 0.f && explicit_font_size <= 0.f &&
           rect.height > 0.f) {
         const float want = line_h * static_cast<float>(lines.size());
@@ -804,11 +747,7 @@ AH_DEF bool draw_text_in_rect(
         }
       }
       float total_h = line_h * static_cast<float>(lines.size());
-      // Whether the block fits is this call's question, asked once of the
-      // whole block. The per-line calls below get a rect exactly one row
-      // tall, so letting them answer it painted an indicator per line --
-      // and under a pinned row tighter than the face, every line of a
-      // block that fits perfectly well said it didn't.
+      // Block fit asked once, not per line.
       if (!parent)
         parent = position_text_ex(fm, text, rect, alignment, inset,
                                   explicit_font_size, letter_spacing,
@@ -816,12 +755,10 @@ AH_DEF bool draw_text_in_rect(
                                   line_height_px, effects);
       if (show_debug_indicator && !parent->text_fits)
         detail::draw_text_overflow_debug(rect);
-      // Vertically center the block within the rect.
       float y = rect.y + std::max(0.f, (rect.height - total_h) * 0.5f);
       bool truncated = !parent->text_fits;
       for (const auto &ln : lines) {
-        // A line that does not fully fit is dropped, not drawn: the
-        // own-box clip would otherwise slice it mid-glyph.
+        // Unfitting line dropped, not sliced.
         if (y + line_h <= rect.y + rect.height + 0.5f) {
           RectangleType line_rect{rect.x, y, rect.width, line_h};
           draw_text_in_rect(fm, ln, line_rect, alignment, color,
@@ -837,7 +774,6 @@ AH_DEF bool draw_text_in_rect(
       }
       return truncated;
     }
-    // Single line that fits: fall through to normal single-line rendering.
   }
 
   const TextPositionResult result = position_text_ex(
@@ -846,14 +782,11 @@ AH_DEF bool draw_text_in_rect(
   if (show_debug_indicator && !result.text_fits)
     detail::draw_text_overflow_debug(rect);
 
-  // Effectively zero, as in nothing to rasterise. This used to test
-  // MIN_FONT_SIZE, so any text below the floor was silently not drawn, and the
-  // clamp above was the only thing keeping that from happening.
+  // Zero only: floor test hid small text.
   if (result.rect.height < 1.f) {
     return !text.empty();
   }
 
-  // Handle text overflow ellipsis truncation
   std::string truncated_text;
   const std::string &render_text = [&]() -> const std::string & {
     if (text_overflow != TextOverflow::Ellipsis || text.empty()) {
@@ -910,8 +843,7 @@ AH_DEF bool draw_runs_in_rect(
 
   Font font = fm.get_active_font();
   float font_size = explicit_font_size;
-  // Asked of the joined text, as the batched path asks it, so both
-  // renderers report the same overflow for the same styled label.
+  // Joined text, as batched path.
   const std::optional<TextPositionResult> parent =
       joined.empty() ? std::nullopt
                      : std::optional<TextPositionResult>(position_text_ex(
@@ -924,9 +856,7 @@ AH_DEF bool draw_runs_in_rect(
     detail::draw_text_overflow_debug(rect);
   const float spacing = 1.f + letter_spacing;
 
-  // Per-run weight resolves against the ACTIVE font's family. resolve_weighted
-  // returns the base name when that variant was never loaded, so an app with
-  // no bold face renders regular rather than throwing in get_font.
+  // Missing variant renders regular.
   const std::string base_font = fm.active_font;
   const auto font_for = [&](colors::FontWeight w) {
     return fm.get_font(fm.resolve_weighted(base_font, w));
@@ -946,14 +876,13 @@ AH_DEF bool draw_runs_in_rect(
     }
   }
 
-  // Only wrap when asked and a size is known, matching draw_text_in_rect.
   const bool wants_wrap =
       text_overflow == TextOverflow::Wrap && explicit_font_size > 0.f;
   const float wrap_width = wants_wrap ? (rect.width - 2.f * inset.x) : 1e9f;
   if (wrap_width <= 0.f)
     return false;
 
-  // Memoised: this runs every frame, usually on text that hasn't changed.
+  // Memoised: runs every frame.
   const std::uint64_t wrap_key = detail::wrap_memo::key_for(
       *runs_ptr, wrap_width, font_size, spacing, base_font,
       effects.scale_x());
@@ -969,9 +898,7 @@ AH_DEF bool draw_runs_in_rect(
                      ? line_height_px
                      : measure_text(font, "Ag", font_size, spacing).y;
   bool truncated = parent && !parent->text_fits;
-  // Auto-fit above sized the font against the joined text, i.e. for a single
-  // line. Hard breaks still split it, so shrink to fit every line. A pinned
-  // row height is not shrunk: lines past the bottom are dropped below.
+  // Hard breaks: shrink every line.
   if (line_height_px <= 0.f && explicit_font_size <= 0.f && lines.size() > 1 &&
       rect.height > 0.f) {
     const float want = line_h * static_cast<float>(lines.size());
@@ -985,11 +912,10 @@ AH_DEF bool draw_runs_in_rect(
 
   for (const auto &line : lines) {
     if (line.empty()) {
-      y += line_h; // blank line from a "\n\n"
+      y += line_h; // blank line from "\n\n"
       continue;
     }
-    // A line that does not fully fit is dropped, not drawn: the
-    // own-box clip would otherwise slice it mid-glyph.
+    // Unfitting line dropped, not sliced.
     if (y + line_h > rect.y + rect.height + 0.5f) {
       truncated = true;
       y += line_h;
@@ -999,8 +925,7 @@ AH_DEF bool draw_runs_in_rect(
     const std::vector<float> offsets =
         detail::text_run_offsets(line, weighted_width, line_w, font_size);
 
-    // Mirror position_text_ex's alignment maths so a label lands in the same
-    // place whether it is drawn as plain text or as styled runs.
+    // Mirror position_text_ex alignment.
     float x = rect.x + inset.x;
     if (alignment == TextAlignment::Center)
       x = std::max(rect.x + inset.x,
@@ -1015,8 +940,7 @@ AH_DEF bool draw_runs_in_rect(
       RectangleType run_rect{x + offsets[ri], y, w, line_h};
       if (run.object) {
         if (const auto tex = inline_object_texture(*run.object))
-          // position_texture's convention: dest is the bottom-right,
-          // because the origin passed along is the whole size.
+          // Dest is bottom-right here.
           texture_manager::draw_texture_pro(
               tex->texture, tex->source,
               {run_rect.x + w,
@@ -1024,14 +948,12 @@ AH_DEF bool draw_runs_in_rect(
               Vector2Type{w, font_size}, 0.f, run.color);
         continue;
       }
-      // draw_text_in_rect draws with the ACTIVE font, so the weight has to be
-      // swapped in around the call and put back afterwards.
+      // Swap weight in, put active back.
       const std::string want = fm.resolve_weighted(base_font, run.weight);
       const bool swap = want != fm.active_font;
       if (swap)
         fm.set_active(want);
-      // Same as the per-line calls above: a run's rect is sized to that run,
-      // so charging it margins would report overflow for every one of them.
+      // Run rect: margins would false-overflow.
       truncated =
           draw_text_in_rect(
               fm, run.text, run_rect, TextAlignment::Left, run.color,
@@ -1054,7 +976,6 @@ position_texture(texture_manager::Texture, Vector2Type size,
                  RectangleType container,
                  texture_manager::HasTexture::Alignment alignment,
                  Vector2Type margin_px) {
-  // Calculate the text position based on the alignment and margins
   Vector2Type position;
 
   switch (alignment) {
@@ -1077,7 +998,6 @@ position_texture(texture_manager::Texture, Vector2Type size,
     };
     break;
   default:
-    // Handle unknown alignment (shouldn't happen)
     break;
   }
 
@@ -1130,4 +1050,4 @@ AH_DEF void draw_radial_glow(Vector2Type center, float radius_x,
   }
 }
 
-} // namespace afterhours::ui
+}

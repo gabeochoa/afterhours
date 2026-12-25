@@ -14,7 +14,6 @@
 #include "border_rendering.h"
 #include "ui_core_components.h"
 
-// Command types, same arena layout; compiles alone.
 
 namespace afterhours {
 namespace ui {
@@ -26,19 +25,14 @@ struct TextUnitInstance {
   float font_size;
   Color color;
   float rotation = 0.f;
-  // This unit's slice of a line gradient. Plain fields rather than an
-  // optional, because units are copied into uninitialized arena memory.
+  // Plain fields: uninitialized arena.
   bool has_gradient = false;
   Color gradient_from{};
   Color gradient_to{};
   bool gradient_horizontal = true;
 };
 
-// TextEffects flattened for the command buffer. A text command carries a
-// pointer to one of these only when it has an effect worth rasterising,
-// because putting it in the union would grow every rectangle in the frame
-// by the size of a decoration almost none of them have. The shadow's colour
-// and offset keep their old fields; only the blur is new here.
+// Pointer only: union stays small.
 struct TextEffectData {
   float horizontal_scale;
   float shadow_blur;
@@ -76,12 +70,8 @@ enum class RenderPrimitiveType {
   Custom
 };
 
-// Render primitive struct with union for different primitive data
 struct RenderPrimitive {
-  // A per-widget custom-draw callback. Receives the widget's final on-screen
-  // rect and draws with the raw afterhours::draw_* primitives. Owned by the
-  // widget's HasOnDraw component (below); a Custom command holds a pointer to
-  // it so RenderPrimitive stays trivially destructible for the arena.
+  // Pointer: primitive trivially destructible.
   using CustomDrawFn = std::function<void(RectangleType)>;
 
   struct DrawContext {
@@ -109,9 +99,8 @@ struct RenderPrimitive {
 
   RenderPrimitiveType type;
   int layer = 0;
-  EntityID entity_id = -1; // For debugging
+  EntityID entity_id = -1;
 
-  // Union of all primitive data types
   union PrimitiveData {
     struct {
       Vector2Type start, end;
@@ -125,7 +114,7 @@ struct RenderPrimitive {
       float roundness;
       int segments;
       std::bitset<4> corners;
-      float rotation; // Rotation in degrees (clockwise, around center)
+      float rotation; // degrees, clockwise, centre
       float rot_center_x;
       float rot_center_y;
     } rectangle;
@@ -137,7 +126,7 @@ struct RenderPrimitive {
       int segments;
       std::bitset<4> corners;
       BorderEdge edge;
-      float thickness; // Line thickness for outline (0 = default thin line)
+      float thickness; // 0 = default thin
       float rotation;
       float rot_center_x;
       float rot_center_y;
@@ -145,7 +134,7 @@ struct RenderPrimitive {
 
     struct {
       RectangleType rect;
-      // Stops between the ends, in arena memory; empty for a two-stop fill.
+      // Arena; empty for two-stop.
       const GradientStop *inner_stops;
       size_t inner_stop_count;
       Color from;
@@ -160,16 +149,14 @@ struct RenderPrimitive {
     } gradient;
     struct {
       RectangleType rect;
-      const char *text; // Points into arena memory
+      const char *text; // arena memory
       const char *font_name;
       float font_size;
       Color color;
       TextAlignment alignment;
-      // Rotation data (for rotating text with its parent component)
-      float rotation;     // Rotation angle in degrees
-      float rot_center_x; // Rotation center X (component center)
-      float rot_center_y; // Rotation center Y (component center)
-      // Optional stroke/shadow data
+      float rotation;
+      float rot_center_x;
+      float rot_center_y;
       bool has_stroke;
       float stroke_thickness;
       Color stroke_color;
@@ -205,7 +192,7 @@ struct RenderPrimitive {
       RectangleType source_rect;
       TextureType texture;
       Color tint;
-      int filter = -1; // Per-draw filter override; -1 = texture's own
+      int filter = -1; // -1 = texture's own
       float rotation;
       float rot_center_x;
       float rot_center_y;
@@ -266,7 +253,6 @@ struct RenderPrimitive {
       float rot_center_y;
     } custom;
 
-    // Default constructor for union
     PrimitiveData() { std::memset(this, 0, sizeof(PrimitiveData)); }
   } data;
 
@@ -274,7 +260,6 @@ struct RenderPrimitive {
       : type(RenderPrimitiveType::Rectangle), layer(0), entity_id(-1), data() {}
 
 private:
-  // Helper constructor for factory methods
   RenderPrimitive(RenderPrimitiveType t, int l, EntityID eid)
       : type(t), layer(l), entity_id(eid), data() {}
 
@@ -283,7 +268,6 @@ public:
                               float thickness, Color color, int layer,
                               EntityID entity_id);
 
-  // Factory methods for cleaner construction
   static RenderPrimitive rectangle(const RectangleType &rect, Color fill,
                                    int layer, EntityID entity_id = -1,
                                    float rotation = 0.0f,
@@ -312,8 +296,7 @@ public:
                             float rotation = 0.f, float rot_center_x = 0.f,
                             float rot_center_y = 0.f);
 
-  // `inner_stops` must outlive the render pass; the command buffer copies
-  // them into its arena, the way it already does for text units.
+  // Inner stops must outlive pass.
   static RenderPrimitive gradient_rectangle(
       const RectangleType &rect, Color from, Color to, bool horizontal,
       int layer, EntityID entity_id = -1, float rotation = 0.0f,
@@ -377,28 +360,18 @@ public:
                                 float rot_center_y = 0.f);
 };
 
-// Static assertion to ensure RenderPrimitive is trivially destructible for
-// ArenaVector
 static_assert(std::is_trivially_destructible_v<RenderPrimitive>,
               "RenderPrimitive must be trivially destructible for ArenaVector");
 
-// Per-widget custom-draw callbacks, invoked during the render pass with the
-// widget's final on-screen rect. `bg` draws behind the widget's own fill; `fg`
-// on top of all its primitives. Lets callers draw visuals imm can't express
-// (gradients, feeds, brackets) inline, without a debug-name rect lookup or
-// separate BG/FG render systems. Set via ComponentConfig::with_on_draw_bg/fg.
+// bg behind fill, fg on own primitives.
 struct HasOnDraw : BaseComponent {
   RenderPrimitive::DrawCallback bg;
   RenderPrimitive::DrawCallback fg;
-  // Drawn after the widget's whole subtree, unlike fg (own primitives only).
+  // After whole subtree, unlike fg.
   RenderPrimitive::CustomDrawFn over;
 };
 
-// The ends stay inline and only the stops between them live in a vector,
-// so the two-stop fill every existing caller asks for still allocates
-// nothing and `from`/`to` keep meaning what they always did. Interior
-// stops arrive normalized (see normalized_gradient_stops), a hard edge at
-// an end included.
+// Two-stop fill allocates nothing.
 struct GradientFill {
   Color from{0, 0, 0, 255};
   Color to{0, 0, 0, 255};
@@ -420,20 +393,12 @@ struct LineStroke {
 };
 
 struct HasGradient : BaseComponent, GradientFill {};
-// Several lines, painted in order, so a cross or a ticks row is one widget
-// rather than one widget per stroke.
 struct HasLine : BaseComponent {
   std::vector<LineStroke> lines;
 };
 using afterhours::gradient_lerp;
 
-// The single colour auto-contrast should judge a gradient by. Text may sit
-// anywhere on the fill (left-aligned text on a horizontal gradient sits on
-// the `from` stop), so the hint is the worst-case stop, not the midpoint:
-// light text is judged by the lightest stop and dark text by the darkest,
-// and the hint is whichever stop makes the better of those two worst cases
-// win. A midpoint hint reads fine at the centre and can be illegible at an
-// end the text actually covers.
+// Worst-case stop, not midpoint.
 Color gradient_background_hint(const GradientFill &fill);
 inline Color gradient_background_hint(Color from, Color to) {
   return gradient_background_hint(GradientFill{from, to});
@@ -444,8 +409,8 @@ inline Vector2Type line_point(const RectangleType &rect, Vector2Type normalized)
                      rect.y + normalized.y * rect.height};
 }
 
-} // namespace ui
-} // namespace afterhours
+}
+}
 
 #ifndef AH_COMPILED
 #include "render_types_impl.h"

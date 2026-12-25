@@ -285,4 +285,4 @@ AH_DEF Color gradient_background_hint(const GradientFill &fill) {
   return worst_light >= worst_dark ? darkest : lightest;
 }
 
-} // namespace afterhours::ui
+}

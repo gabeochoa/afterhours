@@ -10,7 +10,6 @@
 #include "../../memory/arena.h"
 #include "render_types.h"
 
-// Accessors inline; everything adding a command moved.
 
 namespace afterhours {
 namespace ui {
