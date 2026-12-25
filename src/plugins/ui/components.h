@@ -795,6 +795,35 @@ struct HasScrollView : BaseComponent {
   Theme::Usage scrollbar_thumb_usage = Theme::Usage::FontMuted;
   std::optional<ColorType> scrollbar_track_color;
   std::optional<ColorType> scrollbar_thumb_color;
+  Size scrollbar_track_inset_begin = pixels(0.f);
+  Size scrollbar_track_inset_end = pixels(0.f);
+  Size scrollbar_track_inset_edge = pixels(0.f);
+  Size scrollbar_thumb_inset = pixels(0.f);
+};
+
+// Begin/end along bar, edge from view, thumb inset across it.
+struct ScrollbarStyle {
+  Size thickness = h720(6.f);
+  Size min_thumb = h720(24.f);
+  std::optional<ColorType> track_color;
+  std::optional<ColorType> thumb_color;
+  Size track_inset_begin = pixels(0.f);
+  Size track_inset_end = pixels(0.f);
+  Size track_inset_edge = pixels(0.f);
+  Size thumb_inset = pixels(0.f);
+  bool show = true;
+
+  void apply_to(HasScrollView &scroll) const {
+    scroll.scrollbar_thickness = thickness;
+    scroll.scrollbar_min_thumb = min_thumb;
+    scroll.scrollbar_track_color = track_color;
+    scroll.scrollbar_thumb_color = thumb_color;
+    scroll.scrollbar_track_inset_begin = track_inset_begin;
+    scroll.scrollbar_track_inset_end = track_inset_end;
+    scroll.scrollbar_track_inset_edge = track_inset_edge;
+    scroll.scrollbar_thumb_inset = thumb_inset;
+    scroll.show_scrollbar = show;
+  }
 };
 
 // Retained row geometry for a measured virtual_list (hanabi #420). The
@@ -835,56 +864,83 @@ struct ScrollbarGeometry {
   RectangleType thumb{};
 };
 
-/// Thickness and minimum thumb, resolved to pixels. Both the draw and the drag
-/// need these, and a scrollbar you cannot grab where you can see it is exactly
-/// what two copies of this arithmetic would produce.
 struct ScrollbarMetrics {
   float thickness = 0.f;
   float min_thumb = 0.f;
+  float track_inset_begin = 0.f;
+  float track_inset_end = 0.f;
+  float track_inset_edge = 0.f;
+  float thumb_inset = 0.f;
 };
 inline ScrollbarMetrics scrollbar_metrics(const HasScrollView &scroll,
                                           ScalingMode mode, float screen_h,
                                           float ui_scale = 1.f) {
-  return {resolve_to_pixels(scroll.scrollbar_thickness, screen_h, mode, ui_scale),
-          resolve_to_pixels(scroll.scrollbar_min_thumb, screen_h, mode, ui_scale)};
+  const auto px = [&](const Size &size) {
+    return resolve_to_pixels(size, screen_h, mode, ui_scale);
+  };
+  return {px(scroll.scrollbar_thickness), px(scroll.scrollbar_min_thumb),
+          px(scroll.scrollbar_track_inset_begin),
+          px(scroll.scrollbar_track_inset_end),
+          px(scroll.scrollbar_track_inset_edge),
+          px(scroll.scrollbar_thumb_inset)};
 }
 
-/// `view` is the scroll view's on-screen rect, `vertical` picks the axis, and
-/// the two sizes arrive already resolved to pixels -- the caller has the screen
-/// dimensions, and keeping them out of here keeps this a pure function.
+/// Sizes arrive resolved to pixels, keeping this geometry pure.
 inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
                                             const RectangleType &view,
-                                            bool vertical, float thickness_px,
-                                            float min_thumb_px) {
+                                            bool vertical,
+                                            const ScrollbarMetrics &m) {
   ScrollbarGeometry g;
   const bool needed = vertical ? scroll.needs_scroll_y() : scroll.needs_scroll_x();
   if (!scroll.show_scrollbar || !needed)
     return g;
 
-  const float thickness = std::max(1.f, thickness_px);
+  const float thickness = std::max(1.f, m.thickness);
   const float extent = vertical ? view.height : view.width;
   const float content = vertical ? scroll.content_size.y : scroll.content_size.x;
   const float offset = vertical ? scroll.scroll_offset.y : scroll.scroll_offset.x;
   if (extent <= 0.f || content <= 0.f)
     return g;
+  const float begin = std::max(0.f, m.track_inset_begin);
+  const float end = std::max(0.f, m.track_inset_end);
+  const float edge = std::max(0.f, m.track_inset_edge);
+  const float track_len = extent - begin - end;
+  if (track_len <= 0.f)
+    return g;
 
-  // Floored to stay grabbable, which is why travel below is (extent - len) and
-  // not the plain ratio -- the ratio parks it short of the end on long content.
-  const float len =
-      std::min(extent, std::max(min_thumb_px, extent * (extent / content)));
+  // Thumb and travel read the track, not the view.
+  const float len = std::min(
+      track_len, std::max(m.min_thumb, track_len * (extent / content)));
   const float max_scroll = std::max(0.f, content - extent);
   const float progress = max_scroll > 0.f ? std::clamp(offset / max_scroll, 0.f, 1.f) : 0.f;
-  const float travel = std::max(0.f, extent - len);
+  const float travel = std::max(0.f, track_len - len);
+  const float thumb_inset =
+      std::clamp(m.thumb_inset, 0.f, std::max(0.f, thickness * 0.5f - 0.5f));
+  const float thumb_thickness = thickness - thumb_inset * 2.f;
 
   g.visible = true;
   if (vertical) {
-    g.track = {view.x + view.width - thickness, view.y, thickness, view.height};
-    g.thumb = {g.track.x, view.y + progress * travel, thickness, len};
+    g.track = {view.x + view.width - edge - thickness, view.y + begin,
+               thickness, track_len};
+    g.thumb = {g.track.x + thumb_inset, g.track.y + progress * travel,
+               thumb_thickness, len};
   } else {
-    g.track = {view.x, view.y + view.height - thickness, view.width, thickness};
-    g.thumb = {view.x + progress * travel, g.track.y, len, thickness};
+    g.track = {view.x + begin, view.y + view.height - edge - thickness,
+               track_len, thickness};
+    g.thumb = {g.track.x + progress * travel, g.track.y + thumb_inset, len,
+               thumb_thickness};
   }
   return g;
+}
+
+// Legacy caller form: insets need a screen height, so they stay zero here.
+inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
+                                            const RectangleType &view,
+                                            bool vertical, float thickness_px,
+                                            float min_thumb_px) {
+  return scrollbar_geometry(
+      scroll, view, vertical,
+      ScrollbarMetrics{.thickness = thickness_px, .min_thumb = min_thumb_px});
 }
 
 // Marker component that enables scissor clipping for children

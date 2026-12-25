@@ -2381,17 +2381,17 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
     // scrollbar_geometry does, so the thumb lands under the cursor.
     const auto apply = [&](bool vertical, float near_edge) {
       const ScrollbarGeometry g =
-          scrollbar_geometry(scroll, view, vertical, m.thickness, m.min_thumb);
+          scrollbar_geometry(scroll, view, vertical, m);
       if (!g.visible)
         return;
       const float extent = vertical ? view.height : view.width;
       const float len = vertical ? g.thumb.height : g.thumb.width;
-      const float travel = extent - len;
+      const float travel = (vertical ? g.track.height : g.track.width) - len;
       const float content = vertical ? scroll.content_size.y : scroll.content_size.x;
       const float max_scroll = std::max(0.f, content - extent);
       if (travel <= 0.f || max_scroll <= 0.f)
         return;
-      const float origin = vertical ? view.y : view.x;
+      const float origin = vertical ? g.track.y : g.track.x;
       const float pos = std::clamp(near_edge - origin, 0.f, travel);
       const float value = (pos / travel) * max_scroll;
       // Both, explicitly. ease_scroll spots a direct write by comparing
@@ -2427,7 +2427,7 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
 
     const auto try_grab = [&](bool vertical) -> bool {
       const ScrollbarGeometry g =
-          scrollbar_geometry(scroll, view, vertical, m.thickness, m.min_thumb);
+          scrollbar_geometry(scroll, view, vertical, m);
       if (!g.visible || !inside(g.track, mx, my))
         return false;
 
