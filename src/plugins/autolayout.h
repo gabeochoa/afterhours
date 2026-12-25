@@ -147,17 +147,58 @@ struct AutoLayout {
     };
     const float ox = offset(Axis::X, container_w);
     const float oy = offset(Axis::Y, container_h);
-    const bool trail_x = child.absolute_anchor == AbsoluteAnchor::TrailingTop ||
-                         child.absolute_anchor == AbsoluteAnchor::TrailingBottom;
-    const bool trail_y = child.absolute_anchor == AbsoluteAnchor::LeadingBottom ||
-                         child.absolute_anchor == AbsoluteAnchor::TrailingBottom;
-    child.computed_rel[Axis::X] =
-        trail_x ? container_w - ox - snapped_extent(child, Axis::X) : ox;
+    enum struct Place { Start, Center, End };
+    Place place_x = Place::Start;
+    Place place_y = Place::Start;
+    switch (child.absolute_anchor) {
+    case AbsoluteAnchor::LeadingTop:
+      break;
+    case AbsoluteAnchor::TrailingTop:
+      place_x = Place::End;
+      break;
+    case AbsoluteAnchor::LeadingBottom:
+      place_y = Place::End;
+      break;
+    case AbsoluteAnchor::TrailingBottom:
+      place_x = place_y = Place::End;
+      break;
+    case AbsoluteAnchor::CenterTop:
+      place_x = Place::Center;
+      break;
+    case AbsoluteAnchor::LeadingCenter:
+      place_y = Place::Center;
+      break;
+    case AbsoluteAnchor::Center:
+      place_x = place_y = Place::Center;
+      break;
+    case AbsoluteAnchor::TrailingCenter:
+      place_x = Place::End;
+      place_y = Place::Center;
+      break;
+    case AbsoluteAnchor::CenterBottom:
+      place_x = Place::Center;
+      place_y = Place::End;
+      break;
+    }
+    const auto place = [](float container, float off, float extent,
+                          Place where) {
+      switch (where) {
+      case Place::Start:
+        return off;
+      case Place::Center:
+        return (container - extent) * 0.5f + off;
+      case Place::End:
+        return container - off - extent;
+      }
+      return off;
+    };
+    const float extent_x = snapped_extent(child, Axis::X);
+    child.computed_rel[Axis::X] = place(container_w, ox, extent_x, place_x);
     child.computed_rel[Axis::Y] =
-        trail_y ? container_h - oy - snapped_extent(child, Axis::Y) : oy;
-    if (child.rtl_mirrored && !trail_x)
-      child.computed_rel[Axis::X] = container_w - child.computed_rel[Axis::X] -
-                                    snapped_extent(child, Axis::X);
+        place(container_h, oy, snapped_extent(child, Axis::Y), place_y);
+    if (child.rtl_mirrored && place_x == Place::Start)
+      child.computed_rel[Axis::X] =
+          container_w - child.computed_rel[Axis::X] - extent_x;
   }
 
   auto &set_grid_snapping(bool enabled) {
@@ -1881,6 +1922,8 @@ struct AutoLayout {
       if (child.absolute) {
         resolve_absolute_rel(child, container_w, container_h);
         compute_relative_positions(child);
+        // Again: wrapping may have resized it.
+        resolve_absolute_rel(child, container_w, container_h);
         continue;
       }
 
@@ -2233,17 +2276,24 @@ struct AutoLayout {
     al.calculate_those_with_parents(widget);
     al.calculate_those_with_children(widget);
     al.solve_violations(widget);
-    if (widget.absolute && widget.parent != -1) {
-      UIComponent &parent = al.cmp(widget.parent);
-      al.resolve_absolute_rel(
-          widget,
-          fmaxf(0.f, parent.computed[Axis::X] - parent.computed_padd[Axis::X]),
-          fmaxf(0.f, parent.computed[Axis::Y] - parent.computed_padd[Axis::Y]));
-    } else if (widget.absolute) {
-      widget.computed_rel[Axis::X] = widget.absolute_pos_x;
-      widget.computed_rel[Axis::Y] = widget.absolute_pos_y;
-    }
+    const auto place_self = [&] {
+      if (widget.absolute && widget.parent != -1) {
+        UIComponent &parent = al.cmp(widget.parent);
+        al.resolve_absolute_rel(
+            widget,
+            fmaxf(0.f,
+                  parent.computed[Axis::X] - parent.computed_padd[Axis::X]),
+            fmaxf(0.f,
+                  parent.computed[Axis::Y] - parent.computed_padd[Axis::Y]));
+      } else if (widget.absolute) {
+        widget.computed_rel[Axis::X] = widget.absolute_pos_x;
+        widget.computed_rel[Axis::Y] = widget.absolute_pos_y;
+      }
+    };
+    place_self();
     al.compute_relative_positions(widget);
+    // Again: wrapping may resize it; restores a rootless zeroed offset.
+    place_self();
     al.compute_rect_bounds(widget);
   }
 

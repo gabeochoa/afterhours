@@ -162,7 +162,6 @@ struct ComponentConfig {
   float rotation = 0.0f;
   Size translate_x = pixels(0.0f);
   Size translate_y = pixels(0.0f);
-  // Trailing: (x,y) insets from far edges; explicit size grows inward.
   AbsoluteAnchor absolute_anchor = AbsoluteAnchor::LeadingTop;
 
   AccessibleConfig accessible;
@@ -1179,6 +1178,12 @@ struct ComponentConfig {
   ComponentConfig &with_absolute_position(AbsoluteAnchor anchor, float x,
                                           float y) {
     return with_absolute_position(anchor, pixels(x), pixels(y));
+  }
+  ComponentConfig &with_absolute_center(Size x, Size y) {
+    return with_absolute_position(AbsoluteAnchor::Center, x, y);
+  }
+  ComponentConfig &with_absolute_center(float x = 0.f, float y = 0.f) {
+    return with_absolute_center(pixels(x), pixels(y));
   }
   ComponentConfig &with_internal(bool internal = true) {
     is_internal = internal;

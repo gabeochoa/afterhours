@@ -674,14 +674,19 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     }
     // Use scaling-mode-aware overload so absolute positions scale with
     // ui_scale in Adaptive mode (web-like zoom).
-    auto scaling = entity.get<UIComponent>().resolved_scaling_mode;
-    float uis = ctx.theme.ui_scale;
-    float resolved_tx = resolve_to_pixels(config.translate_x, screen_width,
-                                          scaling, uis, screen_height);
-    float resolved_ty = resolve_to_pixels(config.translate_y, screen_height,
-                                          scaling, uis, screen_height);
-
     auto &uic = entity.get<UIComponent>();
+    auto scaling = uic.resolved_scaling_mode;
+    float uis = ctx.theme.ui_scale;
+    // Percent offsets stay 0 here; the solver knows the parent.
+    const auto resolved = [&](const Size &size, float screen) {
+      return uic.absolute && size.dim == Dim::Percent
+                 ? 0.f
+                 : resolve_to_pixels(size, screen, scaling, uis,
+                                     screen_height);
+    };
+    float resolved_tx = resolved(config.translate_x, screen_width);
+    float resolved_ty = resolved(config.translate_y, screen_height);
+
     if (uic.absolute) {
       // For absolute elements, translate IS their position. Store it on
       // UIComponent so the layout system can use it directly (to position
