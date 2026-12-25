@@ -318,7 +318,7 @@ inline float resolve_roundness(const std::optional<float> &radius_px,
   return std::clamp(2.f * radius_px.value() / shorter, 0.f, 1.f);
 }
 
-/// Per-tooltip paint in pixels; unset fields read the theme at render.
+/// Unset fields read the theme; sizes are pixels.
 struct TooltipStyle {
   std::optional<float> corner_radius;
   std::optional<std::bitset<4>> rounded_corners;

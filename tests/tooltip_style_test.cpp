@@ -72,7 +72,7 @@ void show(ui_test::ImmTestHarness &h, EntityID id) {
   update.for_each_with(h.context_entity(), h.context(), 1.f);
 }
 
-} // namespace
+}
 
 TEST(empty_style_is_the_theme_exactly) {
   Theme theme;
@@ -179,7 +179,6 @@ TEST(default_and_overridden_tooltips_render_side_by_side) {
   graphics::clear_background(BACKDROP);
   RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
       h.root(), h.context(), fonts, 0.f);
-  // One tooltip shows at a time, so drive update+render once per tab.
   RenderTooltip<ui_test::TestInputAction> renderer;
   show(h, plain.ent().id);
   CHECK(state.is_showing());

@@ -159,7 +159,6 @@ struct ResolvedTooltipStyle {
   std::optional<float> border_thickness;
 };
 
-// Empty style must resolve exactly to the theme.
 inline ResolvedTooltipStyle resolve_tooltip_style(const TooltipStyle &style,
                                                   const Theme &theme,
                                                   const RectangleType &box) {
@@ -178,7 +177,7 @@ inline ResolvedTooltipStyle resolve_tooltip_style(const TooltipStyle &style,
   return out;
 }
 
-} // namespace detail
+}
 
 // Drawn last and outside the layout tree, so it sits over whatever it
 // describes rather than being clipped by it.
