@@ -304,7 +304,7 @@ extern "C" const void *metal_create_system_device(void) {
   return (__bridge_retained const void *)dev;
 }
 
-// Pre-check MSL: sokol asserts when destroying a failed shader. *error is malloc'd.
+// Pre-check MSL: sokol asserts on failure. *error is malloc'd.
 extern "C" bool metal_check_shader_source(const char *source, char **error) {
   *error = nullptr;
   id<MTLDevice> device = (__bridge id<MTLDevice>)sg_mtl_device();

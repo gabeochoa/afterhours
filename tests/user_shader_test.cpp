@@ -116,7 +116,6 @@ int main() {
   check(g::last_shader_compile_error().empty(), "a good compile says nothing");
 
   {
-    // Translucent white underneath detects a sokol_gl repaint over the shader.
     const auto shot = frame([&] {
       draw_rectangle(RectangleType{0, 0, W, H}, Color{255, 255, 255, 128});
       check(draw_shader_rect(gradient, RectangleType{20, 20, 100, 80},

@@ -95,8 +95,7 @@ inline ActivePass g_active_pass;
 // Framebuffer pixels, or none; sokol_gl only records scissor in its own list.
 inline std::optional<std::array<int, 4>> g_pass_scissor;
 
-// sokol_gl redraws its whole list if flushed twice and drops later vertices, so
-// direct draws queue between its layers; the counter rewinds at commit.
+// sokol_gl repaints if flushed twice, so direct draws queue between layers.
 inline int g_sgl_layer = 0;
 inline int g_pass_first_layer = 0;
 struct PendingDirectDraw {

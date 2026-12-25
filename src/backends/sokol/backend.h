@@ -1280,7 +1280,7 @@ struct MetalPlatformAPI {
     const sg_shader compiled = sg_make_shader(&sd);
     metal_detail::g_sokol_log_capture = nullptr;
     if (sg_query_shader_state(compiled) != SG_RESOURCESTATE_VALID) {
-      // Not destroyed: sokol asserts on a failed shader (see metal_check_shader_source).
+      // Not destroyed: sokol asserts on a failed shader.
       return fail(compiler.empty() ? "sokol refused a shader Metal had "
                                      "already accepted"
                                    : compiler);

@@ -107,7 +107,7 @@ inline void draw_text(const char *content, const float x, const float y,
 }
 
 inline void draw_rectangle(const RectangleType rect, const Color color) {
-  // Shader mode covers rectangles only; other sokol_gl geometry keeps its shader.
+  // Shader mode covers rectangles only.
   if (const std::uint32_t active = graphics::metal_detail::g_active_shader_id) {
     auto it = graphics::metal_detail::g_shaders.find(active);
     if (it != graphics::metal_detail::g_shaders.end() && it->second.user()) {
@@ -1750,7 +1750,7 @@ fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
 
 namespace metal_shader_detail {
 
-// Pipelines are per blend/target: sokol refuses a swapchain pipeline in an MSAA pass.
+// Sokol refuses a swapchain pipeline in an MSAA pass.
 inline sg_pipeline pipeline_for(graphics::metal_detail::ShaderRecord &rec,
                                 const graphics::metal_detail::ActivePass &pass,
                                 blend::Mode mode,
