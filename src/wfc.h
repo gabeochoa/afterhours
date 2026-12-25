@@ -57,7 +57,7 @@ template <typename Tile> struct Tileset {
 
 template <typename Tile> struct Options {
   int max_attempts = 32;
-  std::map<std::pair<int, int>, Tile> pins; // (x, y) -> required tile
+  std::map<std::pair<int, int>, Tile> pins;
 };
 
 template <typename Tile> struct Result {
@@ -91,7 +91,7 @@ bool propagate(const Tileset<Tile> &set, int w, int h,
       const int neighbour = ny * w + nx;
       const std::uint64_t next = possible[neighbour] & supported;
       if (next == 0)
-        return false; // contradiction
+        return false;
       if (next != possible[neighbour]) {
         possible[neighbour] = next;
         queue.push_back(neighbour);
@@ -100,7 +100,7 @@ bool propagate(const Tileset<Tile> &set, int w, int h,
   }
   return true;
 }
-} // namespace detail
+}
 
 template <typename Tile>
 Result<Tile> solve(const Tileset<Tile> &set, int width, int height,
@@ -161,7 +161,7 @@ Result<Tile> solve(const Tileset<Tile> &set, int width, int height,
         }
       }
       if (candidates.empty())
-        break; // every cell decided
+        break;
       const int cell =
           candidates[static_cast<size_t>(rng.get_index(candidates))];
       double total = 0.0;
@@ -265,4 +265,4 @@ Validation validate(const Result<Tile> &map,
   return out;
 }
 
-} // namespace afterhours::wfc
+}
