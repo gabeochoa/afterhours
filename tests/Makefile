@@ -342,6 +342,7 @@ lighting_zones_test \
 	effect_uniforms_test \
 	texture_raii_test \
 	cpu_image_test \
+	pixel_history_test \
 	mesh3d_test \
 	audio_engine_test \
 	graphics_window_test \
