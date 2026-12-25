@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <algorithm>
@@ -642,7 +641,7 @@ inline int run_system_over_erased(const SystemBase &system,
     return visited;
 }
 
-}  // namespace detail
+}
 
 inline int run_system_over(SystemBase &system, Entities &entities,
                            const float dt, const EntityCollection &coll,

@@ -1,5 +1,3 @@
-// Const virtuals, derived scans, missing=null. Debug variant too.
-
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
 
@@ -82,7 +80,6 @@ int main() {
     CHECK(const_e.get_id(alpha_id) == &const_e.get<Alpha>());
     CHECK(component_generation<Alpha>() > before);
 
-    // Installed by id, read by type, and the other way round.
     e.install_id(bravo_id, std::make_unique<Bravo>());
     CHECK(e.has<Bravo>());
     CHECK(e.has<Alpha, Bravo>());
@@ -100,7 +97,6 @@ int main() {
     CHECK(e.get_id(alpha_id) == nullptr);
     CHECK(component_generation<Alpha>() > installed);
 
-    // Derived components still scan, by dynamic_cast, as they must.
     Entity child;
     child.addComponent<AlphaChild>().value = 3;
     CHECK(!child.has<Alpha>());
@@ -130,14 +126,14 @@ int main() {
     CHECK(alpha == &host.get<Alpha>());
     CHECK(bravo == nullptr);
 
-    // A second registration logs and does not overwrite, as before.
+    // Second registration doesn't overwrite.
     Entity &other = ec.createEntity();
     other.addComponent<Alpha>().value = 99;
     ec.registerSingleton<Alpha>(other);
     ec.cleanup();
     CHECK(ec.get_singleton_cmp<Alpha>()->value == 11);
 
-    // Missing=null; reference spelling shares one dummy.
+    // Missing=null; one dummy.
     CHECK(ec.get_singleton_cmp<Never>() == nullptr);
     CHECK(ec.get_singleton_cmp_const<Never>() == nullptr);
     CHECK(&ec.get_singleton<Never>().get() ==
@@ -145,7 +141,6 @@ int main() {
     CHECK(!ec.singleton_entity_if_registered(components::get_type_id<Never>())
                .has_value());
 
-    // A null in the map, and a registered entity without the component.
     ec.singletonMap[components::get_type_id<Never>()] = nullptr;
     CHECK(ec.get_singleton_cmp<Never>() == nullptr);
     ec.register_singleton_id(bravo_id, host, "Bravo");
@@ -172,7 +167,7 @@ int main() {
                                "begin", "alpha 0", "alpha 1", "alpha 2",
                                "end"}));
 
-    // The const pass is the whole reason this was a template.
+    // Const pass was the template.
     Probe const_probe;
     const Probe &as_const = const_probe;
     CHECK(run_system_over(as_const, entities, 0.f, ec, false) == 3);
@@ -181,7 +176,6 @@ int main() {
                                     "const alpha 1", "const alpha 2",
                                     "const end"}));
 
-    // Through SystemBase, which is how the manager and the UI runner call it.
     Probe erased;
     SystemBase &base = erased;
     CHECK(run_system_over(base, entities, 0.f, ec, false) == 3);
@@ -190,7 +184,6 @@ int main() {
     CHECK(erased.events.size() == 10);
     CHECK(erased.events[5] == "const begin");
 
-    // Derived children scan everything and reach the child.
     Probe derived;
     derived.include_derived_children = true;
     CHECK(run_system_over(derived, entities, 0.f, ec, false) == 5);
@@ -222,7 +215,6 @@ int main() {
     Probe &managed_ref = *managed;
     systems.register_render_system(std::move(managed));
     systems.render_all(0.f);
-    // Manager renders default collection; pins passes opened/closed.
     CHECK(managed_ref.events.size() == 4);
     CHECK(managed_ref.events[0] == "begin");
     CHECK(managed_ref.events[2] == "const begin");

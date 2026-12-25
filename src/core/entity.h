@@ -158,7 +158,7 @@ struct Entity {
     id = new_id;
   }
 
-  // Id cores; matching id to installed type is caller's job.
+  // Matching id to type is caller's.
   [[nodiscard]] bool has_id(const ComponentID component_id) const {
     return component_id < max_num_components &&
            componentSet.test(component_id);
@@ -177,7 +177,7 @@ struct Entity {
                : nullptr;
   }
 
-  // Quiet and idempotent. removeComponent<T>() is the spelling that logs.
+  // Quiet, idempotent; typed logs.
   void remove_id(const ComponentID component_id) {
     if (!has_id(component_id))
       return;
@@ -260,7 +260,7 @@ struct Entity {
   template <typename T, typename... TArgs> T &addComponent(TArgs &&...args) {
     const ComponentID component_id = components::get_type_id<T>();
 #if defined(AFTER_HOURS_DEBUG)
-    // Before constructing: duplicate aborts without constructor.
+    // Duplicate aborts before constructor.
     note_adding_id(component_id, type_name<T>());
 #endif
     install_id(component_id,
@@ -438,7 +438,6 @@ struct Entity {
 
 #if defined(AFTER_HOURS_DEBUG)
  private:
-  // Debug traces once; only name differed.
   bool has_id_logged(const ComponentID component_id,
                      std::string_view name) const {
     const bool result = has_id(component_id);

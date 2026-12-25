@@ -575,7 +575,7 @@ struct EntityCollection {
     temp_entities.clear();
   }
 
-  // Singleton cores; no dummy Entity per missing type.
+  // No dummy per missing type.
   void register_singleton_id(const ComponentID id, Entity &ent,
                              std::string_view name = {}) {
     if (singletonMap.contains(id)) {
@@ -588,7 +588,7 @@ struct EntityCollection {
 
   RefEntity singleton_entity_id(const ComponentID id,
                                 std::string_view name = {}) const {
-    // One lazy dummy; checkers want singleton_component_id (null).
+    // One lazy dummy; null checker exists.
     const auto dummy_entity = []() -> Entity & {
       static Entity dummy;
       return dummy;
@@ -613,7 +613,7 @@ struct EntityCollection {
     return *it->second;
   }
 
-  // Null directly: downcasting null was UB UBSan trapped on.
+  // Null directly: downcast was UB.
   BaseComponent *singleton_component_id(const ComponentID id,
                                         std::string_view name = {}) const {
     Entity &ent = singleton_entity_id(id, name);
@@ -675,7 +675,6 @@ struct EntityCollection {
         components::get_type_id<Component>(), type_name<Component>()));
   }
 
-  // get_singleton_cmp but for matching multiple singleton components at the same time
   template <typename... Components>
   std::tuple<Components *...> get_unique() const {
     return {get_singleton_cmp<Components>()...};
