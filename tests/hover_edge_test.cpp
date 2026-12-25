@@ -24,7 +24,6 @@ ComponentConfig button_config() {
       .with_skip_grid_snap(true)
       .disable_rounded_corners()
       .with_custom_background(FILL)
-      // The point of the combination: the edge moves, the colour does not.
       .with_skip_hover_override();
 }
 ComponentConfig toolbar() {
@@ -69,7 +68,6 @@ struct Frame {
   }
 };
 enum class Pointer { Away, Hover, Pressed };
-// Hot and active come from ResolveHitTarget, not ids the test wrote in.
 Frame render(bool batched, ComponentConfig config, Pointer pointer,
              HighlightMode mode = HighlightMode::Split) {
   ImmTestHarness h;
@@ -97,20 +95,20 @@ Frame render(bool batched, ComponentConfig config, Pointer pointer,
   CHECK(f.shot.has_value());
   return f;
 }
-} // namespace
+}
 
 TEST(flat_raised_sunken_in_both_renderers) {
   std::vector<std::vector<unsigned char>> frames;
   for (bool batched : {false, true}) {
     const Frame rest = render(batched, toolbar(), Pointer::Away);
-    CHECK(rest.is(180, 100, FILL)); // flat: no edge at rest
+    CHECK(rest.is(180, 100, FILL));
     CHECK(rest.is(180, 159, FILL));
     const Frame hover = render(batched, toolbar(), Pointer::Hover);
-    CHECK(hover.is(180, 100, LIGHT)); // light catches the top
+    CHECK(hover.is(180, 100, LIGHT));
     CHECK(hover.is(100, 130, LIGHT));
     CHECK(hover.is(180, 159, DARK));
     CHECK(hover.is(259, 130, DARK));
-    CHECK(hover.is(180, 130, FILL)); // skip_hover_override held the fill
+    CHECK(hover.is(180, 130, FILL));
     const Frame pressed = render(batched, toolbar(), Pointer::Pressed);
     CHECK(pressed.is(180, 100, DARK));
     CHECK(pressed.is(100, 130, DARK));
@@ -119,7 +117,7 @@ TEST(flat_raised_sunken_in_both_renderers) {
     frames.push_back(hover.shot->pixels);
     frames.push_back(pressed.shot->pixels);
   }
-  // No text in these scenes, so the renderers owe each other every pixel.
+  // No text here, so exact pixel equality between renderers is fair.
   CHECK(frames[0] == frames[2]);
   CHECK(frames[1] == frames[3]);
 }
@@ -132,14 +130,13 @@ TEST(border_states_cascade_per_edge) {
     CHECK(hover.is(180, 103, FILL));
     CHECK(render(batched, bordered(), Pointer::Pressed).is(180, 102, PRESS_RED));
 
-    // Per-edge cascade; an empty pressed border then removes it.
     ComponentConfig mixed = bordered();
     mixed.state_edges_for_write().pressed_border.reset();
     mixed.with_pressed_bevel(BevelStyle::Sunken, LIGHT, DARK, 2.f);
     CHECK(render(batched, mixed, Pointer::Pressed).is(180, 102, HOVER_BLUE));
     mixed.with_pressed_border(Border{});
     const Frame bare = render(batched, mixed, Pointer::Pressed);
-    CHECK(bare.is(180, 100, DARK)); // the sunken bevel, no border over it
+    CHECK(bare.is(180, 100, DARK));
     CHECK(bare.is(180, 103, FILL));
 
     Border top;
@@ -155,14 +152,12 @@ TEST(border_states_cascade_per_edge) {
 
 TEST(disabled_and_highlight_modes) {
   for (bool batched : {false, true}) {
-    // The resolver still lets a disabled button be hot.
     ComponentConfig off = toolbar();
     off.with_disabled(true);
     const Frame disabled = render(batched, off, Pointer::Hover);
     CHECK(!disabled.is(180, 100, LIGHT));
     CHECK(disabled.pixel(180, 100).r == disabled.pixel(180, 130).r);
 
-    // The ring is the only highlight here, but a press still shows.
     const auto recent = HighlightMode::FollowsMostRecentInput;
     CHECK(render(batched, toolbar(), Pointer::Hover, recent).is(180, 100, FILL));
     CHECK(render(batched, toolbar(), Pointer::Pressed, recent).is(180, 100, DARK));
@@ -179,7 +174,6 @@ TEST(no_state_edges_moves_nothing) {
     CHECK(render(batched, plain, Pointer::Hover).shot->pixels == rest);
     CHECK(render(batched, plain, Pointer::Pressed).shot->pixels == rest);
   }
-  // An override naming one slot keeps the other three.
   ComponentConfig base = toolbar().with_hover_border(HOVER_BLUE, pixels(2));
   base.apply_overrides_from(
       ComponentConfig{}.with_pressed_border(PRESS_RED, pixels(2)));
@@ -187,7 +181,6 @@ TEST(no_state_edges_moves_nothing) {
   CHECK(base.state_edges->pressed_border.has_value());
   CHECK(base.state_edges->hover_bevel.has_value());
   CHECK(base.state_edges->pressed_bevel.has_value());
-  // Clone-on-write: restyling a copy leaves the original alone.
   ComponentConfig original = toolbar();
   ComponentConfig copied = original;
   copied.with_hover_border(PRESS_RED, pixels(2));
@@ -196,8 +189,7 @@ TEST(no_state_edges_moves_nothing) {
 }
 
 TEST(screenshot) {
-  // Hot and active name one widget each, so each button is its own real
-  // render with its own pointer, composed into one capture.
+  // Hot/active name one widget each, so each button renders alone.
   graphics::begin_frame();
   graphics::clear_background(Color{0, 128, 128, 255});
   const auto label = [](ImmTestHarness &h, int i, const char *text, float x,
@@ -275,7 +267,7 @@ TEST(screenshot) {
       CHECK(h.context().is_hot(b.ent().id));
     }
     draw_harness(h, batched);
-    batched = !batched; // the capture itself alternates renderers
+    batched = !batched;
   }
   graphics::end_frame();
   auto png = capture_render_texture_png(graphics::get_render_texture());

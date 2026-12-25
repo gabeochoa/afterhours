@@ -153,8 +153,7 @@ gradient_fill_for(const UIContext<InputAction> &context, const Entity &entity,
   return fill;
 }
 
-// Pressed needs active AND hot, so clearing hot on a drag away un-presses
-// the button instead of leaving it sunken. Disabled widgets never react.
+// Pressed needs hot too, or dragging away leaves the button sunken.
 template <typename InputAction>
 static inline std::pair<bool, bool>
 edge_states(const UIContext<InputAction> &context, const Entity &entity) {
@@ -200,7 +199,6 @@ bevel_for(const UIContext<InputAction> &context, const Entity &entity) {
                       &StateEdges::pressed_bevel, &HasBevelBorder::bevel);
 }
 
-// Every rect a bevel inks, outer layer first; both renderers share it.
 template <typename Fn>
 void for_each_bevel_rect(const Entity &entity, const BevelBorder &bevel,
                          RectangleType draw_rect, float effective_opacity,

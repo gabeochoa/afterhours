@@ -553,8 +553,7 @@ struct HasBevelBorder : BaseComponent {
   explicit HasBevelBorder(const BevelBorder &b) : bevel(b) {}
 };
 
-// Unset means the state says nothing about that edge; a set-but-empty
-// Border{} (or BevelStyle::None) takes the edge away. Per edge, like CSS.
+// Unset says nothing; Border{}/BevelStyle::None removes the edge.
 struct StateEdges {
   std::optional<Border> hover_border;
   std::optional<Border> pressed_border;

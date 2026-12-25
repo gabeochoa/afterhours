@@ -218,7 +218,7 @@ struct ComponentConfig {
   // Bevel border configuration
   std::optional<BevelBorder> bevel_config;
 
-  // 304 bytes inline, so behind a pointer; builders clone on write.
+  // Pointer, not inline (304 bytes); builders clone on write.
   std::shared_ptr<const StateEdges> state_edges;
 
   // Text stroke/outline configuration
@@ -429,8 +429,7 @@ struct ComponentConfig {
     bevel_config = BevelBorder{light, dark, thickness, style};
     return *this;
   }
-  // Hover is Split-only but ignores with_skip_hover_override (that names
-  // the fill); pressed paints in either mode and wins per edge.
+  // Hover: Split mode only, and skip-hover (the fill) doesn't stop it.
   StateEdges &state_edges_for_write() {
     auto edges = std::make_shared<StateEdges>(
         state_edges ? *state_edges : StateEdges{});
@@ -1673,7 +1672,6 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.segments = overrides.segments;
     if (overrides.bevel_config.has_value())
       merged.bevel_config = overrides.bevel_config;
-    // Per slot: naming only the pressed edge keeps the base hover one.
     if (overrides.state_edges) {
       StateEdges &edges = merged.state_edges_for_write();
       const StateEdges &from = *overrides.state_edges;
