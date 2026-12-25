@@ -102,7 +102,7 @@ LONG WINAPI on_unhandled(EXCEPTION_POINTERS *pointers) {
                          : EXCEPTION_CONTINUE_SEARCH;
 }
 
-} // namespace
+}
 
 void windows_write_backtrace(std::FILE *out) {
   void *frames[64];
@@ -160,6 +160,6 @@ void windows_uninstall() {
   fault_context = nullptr;
 }
 
-} // namespace afterhours::crash::detail
+}
 
 #endif
