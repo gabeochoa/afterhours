@@ -34,7 +34,7 @@ ComponentConfig stepper_cfg(float y) {
       .with_font_size(pixels(30.f))
       .with_padding(Padding::all(pixels(10.f)));
 }
-} // namespace
+}
 
 TEST(clamped_stepper_bounds_render) {
   ImmTestHarness h;

@@ -810,11 +810,9 @@ delayed_busy(HasUIContext auto &ctx, EntityParent ep_pair,
 /// // Show prev/current/next:
 /// if (stepper(ctx, mk(parent), opts, idx, {}, 3)) { /* changed */ }
 /// ```
-// Clamp stops at the ends; Wrap cycles. Wrap stays the default.
 enum class StepperEnds { Wrap, Clamp };
 
 namespace detail {
-// Returns the same index at a clamped end, so no change is reported.
 inline size_t stepped_index(size_t index, size_t count, int dir, bool wraps) {
   if (count == 0)
     return 0;

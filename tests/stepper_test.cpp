@@ -358,7 +358,7 @@ ComponentConfig stepper_cfg(float width = 360) {
       .with_size({pixels(width), pixels(48)})
       .with_font(UIComponent::DEFAULT_FONT, pixels(18));
 }
-} // namespace
+}
 
 TEST(clamped_stepper_stops_at_both_ends) {
   ImmTestHarness h;
