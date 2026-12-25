@@ -318,6 +318,7 @@ lighting_zones_test \
 	collection_binding_test \
 	c_api_world_test \
 	c_api_graphics_test \
+	c_api_assets_test \
 	files_atomic_write_test \
 	files_file_group_test \
 	files_confined_path_test \
@@ -648,6 +649,7 @@ RAYLIB_TESTS := \
 	fixed_timestep_test \
 	c_api_world_test \
 	c_api_graphics_test \
+	c_api_assets_test \
 	time_scale_substeps_test \
 	audio_lifecycle_test \
 	sound_playback_test \
@@ -753,6 +755,11 @@ $(OUT)/c_api_graphics_consumer.o: c_api_graphics_consumer.c ../src/afterhours_c.
 	$(CC) -std=c11 -Wall -Wextra -Wpedantic -Werror -g -c $< -o $@
 
 $(OUT)/c_api_graphics_test: $(AH_C_OBJ) $(OUT)/c_api_graphics_consumer.o
+
+$(OUT)/c_api_assets_consumer.o: c_api_assets_consumer.c ../src/afterhours_c.h
+	$(CC) -std=c11 -Wall -Wextra -Wpedantic -Werror -g -c $< -o $@
+
+$(OUT)/c_api_assets_test: $(AH_C_OBJ) $(OUT)/c_api_assets_consumer.o
 
 YYJSON_OBJ := $(OUT)/yyjson.o
 $(YYJSON_OBJ): ../vendor/yyjson/yyjson.c ../vendor/yyjson/yyjson.h

@@ -831,6 +831,187 @@ ah_result ah_graphics_capture_frame_to_file(const char *path);
 ah_result ah_render_texture_capture_to_file(const ah_render_texture *texture,
                                             const char *path);
 
+/* Handles carry context epoch; stale ones refuse, destroy only frees. */
+typedef struct ah_vec3 {
+  float x;
+  float y;
+  float z;
+} ah_vec3;
+
+typedef struct ah_mat4 {
+  float m[16];
+} ah_mat4;
+
+ah_mat4 ah_mat4_identity(void);
+ah_mat4 ah_mat4_translate(float x, float y, float z);
+ah_mat4 ah_mat4_scale(float x, float y, float z);
+ah_mat4 ah_mat4_rotate(ah_vec3 axis, float degrees);
+ah_mat4 ah_mat4_multiply(ah_mat4 left, ah_mat4 right);
+
+typedef struct ah_font ah_font;
+
+ah_font *ah_font_load(const char *path, int32_t pixel_size);
+ah_font *ah_font_load_memory(const void *bytes, size_t length,
+                             const char *name, int32_t pixel_size);
+ah_font *ah_font_default(void);
+void ah_font_destroy(ah_font *font);
+uint64_t ah_font_context_epoch(const ah_font *font);
+ah_result ah_font_info(const ah_font *font, int32_t *out_base_size,
+                       int32_t *out_glyph_count);
+ah_bool ah_font_has_glyph(const ah_font *font, int32_t codepoint);
+ah_result ah_font_measure(const ah_font *font, const char *text, float size,
+                          float spacing, ah_vec2 *out_size);
+ah_result ah_draw_text(const ah_font *font, const char *text, ah_vec2 position,
+                       float size, float spacing, ah_color color);
+
+typedef enum ah_texture_filter {
+  AH_TEXTURE_POINT = 0,
+  AH_TEXTURE_BILINEAR = 1,
+  AH_TEXTURE_TRILINEAR = 2
+} ah_texture_filter;
+
+typedef enum ah_texture_wrap {
+  AH_TEXTURE_REPEAT = 0,
+  AH_TEXTURE_CLAMP = 1,
+  AH_TEXTURE_MIRROR_REPEAT = 2
+} ah_texture_wrap;
+
+typedef struct ah_texture ah_texture;
+
+ah_texture *ah_texture_load(const char *path);
+ah_texture *ah_texture_from_rgba(const unsigned char *pixels, size_t length,
+                                 int32_t width, int32_t height);
+void ah_texture_destroy(ah_texture *texture);
+uint64_t ah_texture_context_epoch(const ah_texture *texture);
+ah_result ah_texture_size(const ah_texture *texture, int32_t *out_width,
+                          int32_t *out_height);
+ah_result ah_texture_set_filter(ah_texture *texture, ah_texture_filter filter);
+ah_result ah_texture_set_wrap(ah_texture *texture, ah_texture_wrap wrap);
+ah_result ah_texture_gen_mipmaps(ah_texture *texture);
+ah_result ah_texture_update_rgba(ah_texture *texture,
+                                 const unsigned char *pixels, size_t length);
+ah_result ah_texture_read_rgba(const ah_texture *texture, ah_image *out_image);
+
+ah_result ah_draw_texture(const ah_texture *texture, ah_vec2 position,
+                          ah_color tint);
+ah_result ah_draw_texture_rec(const ah_texture *texture, ah_rect source,
+                              ah_vec2 position, ah_color tint);
+ah_result ah_draw_texture_pro(const ah_texture *texture, ah_rect source,
+                              ah_rect dest, ah_vec2 origin, float rotation,
+                              ah_color tint);
+
+typedef struct ah_mesh ah_mesh;
+typedef struct ah_material ah_material;
+
+typedef struct ah_mesh_desc {
+  uint32_t struct_size; /* sizeof(ah_mesh_desc) */
+  const float *vertices; /* three floats per vertex */
+  const float *normals;  /* may be NULL; up if so */
+  const float *texcoords; /* may be NULL; two floats per vertex */
+  size_t vertex_count;
+  const uint32_t *indices;
+  size_t index_count; /* a multiple of three, and required */
+} ah_mesh_desc;
+
+/* Indexed only, indices <=65535; arrays copied. */
+ah_mesh *ah_mesh_create(const ah_mesh_desc *desc);
+ah_mesh *ah_mesh_cube(float width, float height, float length);
+ah_mesh *ah_mesh_plane(float width, float length, int32_t res_x,
+                       int32_t res_z);
+ah_mesh *ah_mesh_sphere(float radius, int32_t rings, int32_t slices);
+void ah_mesh_destroy(ah_mesh *mesh);
+uint64_t ah_mesh_context_epoch(const ah_mesh *mesh);
+ah_result ah_mesh_counts(const ah_mesh *mesh, int32_t *out_vertices,
+                         int32_t *out_triangles);
+ah_result ah_mesh_bounds(const ah_mesh *mesh, ah_vec3 *out_min,
+                         ah_vec3 *out_max);
+ah_result ah_mesh_set_draw_triangles(ah_mesh *mesh, int32_t triangles);
+int32_t ah_mesh_draw_triangles(const ah_mesh *mesh);
+
+/* Diffuse only; texture stays caller-owned. */
+ah_material *ah_material_create(void);
+void ah_material_destroy(ah_material *material);
+uint64_t ah_material_context_epoch(const ah_material *material);
+ah_result ah_material_set_diffuse_color(ah_material *material, ah_color color);
+ah_result ah_material_set_diffuse_texture(ah_material *material,
+                                          const ah_texture *texture);
+
+typedef struct ah_camera2d {
+  ah_vec2 offset;
+  ah_vec2 target;
+  float rotation; /* degrees */
+  float zoom;
+} ah_camera2d;
+
+typedef enum ah_projection {
+  AH_PERSPECTIVE = 0,
+  AH_ORTHOGRAPHIC = 1
+} ah_projection;
+
+typedef struct ah_camera3d {
+  ah_vec3 position;
+  ah_vec3 target;
+  ah_vec3 up;
+  float fovy; /* degrees, or the ortho height */
+  int32_t projection; /* ah_projection */
+} ah_camera3d;
+
+ah_result ah_draw_begin_2d(ah_camera2d camera);
+ah_result ah_draw_end_2d(void);
+ah_result ah_draw_begin_3d(ah_camera3d camera);
+ah_result ah_draw_end_3d(void);
+ah_result ah_camera2d_screen_to_world(ah_camera2d camera, ah_vec2 screen,
+                                      ah_vec2 *out_world);
+ah_result ah_camera2d_world_to_screen(ah_camera2d camera, ah_vec2 world,
+                                      ah_vec2 *out_screen);
+
+ah_result ah_draw_mesh(const ah_mesh *mesh, const ah_material *material,
+                       ah_mat4 transform);
+ah_result ah_draw_mesh_tinted(const ah_mesh *mesh, ah_mat4 transform,
+                              ah_color tint);
+ah_result ah_draw_cube(ah_vec3 position, ah_vec3 size, ah_color color);
+ah_result ah_draw_sphere(ah_vec3 position, float radius, ah_color color);
+ah_result ah_draw_plane(ah_vec3 center, ah_vec2 size, ah_color color);
+ah_result ah_draw_line_3d(ah_vec3 from, ah_vec3 to, ah_color color);
+ah_result ah_draw_grid(int32_t slices, float spacing);
+
+typedef enum ah_blend_mode {
+  AH_BLEND_ALPHA = 0,
+  AH_BLEND_ADDITIVE = 1,
+  AH_BLEND_MULTIPLIED = 2,
+  AH_BLEND_ALPHA_PREMULTIPLY = 3,
+  AH_BLEND_CUSTOM_SEPARATE = 4
+} ah_blend_mode;
+
+/* Draw state is unscoped and stays set across targets. */
+ah_result ah_draw_set_blend_mode(ah_blend_mode mode);
+ah_blend_mode ah_draw_blend_mode(void);
+ah_result ah_draw_begin_scissor(int32_t x, int32_t y, int32_t width,
+                                int32_t height);
+ah_result ah_draw_end_scissor(void);
+ah_result ah_draw_set_depth_test(ah_bool enabled);
+ah_result ah_draw_set_depth_mask(ah_bool enabled);
+ah_result ah_draw_set_backface_culling(ah_bool enabled);
+ah_result ah_draw_set_clip_planes(float near_plane, float far_plane);
+ah_result ah_draw_clip_planes(float *out_near, float *out_far);
+ah_result ah_draw_flush(void);
+
+typedef enum ah_draw_mode {
+  AH_DRAW_POINTS = 0,
+  AH_DRAW_LINES = 1,
+  AH_DRAW_LINE_STRIP = 2,
+  AH_DRAW_TRIANGLES = 3,
+  AH_DRAW_TRIANGLE_STRIP = 4,
+  AH_DRAW_QUADS = 5
+} ah_draw_mode;
+
+ah_result ah_draw_begin(ah_draw_mode mode);
+ah_result ah_draw_end(void);
+ah_result ah_draw_vertex(ah_vec3 position);
+ah_result ah_draw_vertex_color(ah_color color);
+ah_result ah_draw_vertex_texcoord(float u, float v);
+ah_result ah_draw_vertex_normal(ah_vec3 normal);
+
 #ifdef __cplusplus
 }
 #endif
