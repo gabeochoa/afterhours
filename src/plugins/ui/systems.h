@@ -16,6 +16,7 @@
 #include "components.h"
 #include "context.h"
 #include "entity_management.h"
+#include "label_layout.h"
 #include "selectable_text.h"
 #include "text_measure.h"
 #include "fmt/format.h"
@@ -1401,65 +1402,25 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
     if (label.label.empty())
       return;
 
-    RectangleType rect = component.rect();
-    if (entity.has<HasUIModifiers>())
-      rect = entity.get<HasUIModifiers>().apply_modifier(rect);
-    rect = detail::apply_ancestor_transform(entity, rect);
-    const Vector2Type inset =
-        resolve_text_inset(context->theme, label.text_inset);
-    const std::string font_name = component.resolved_font_name();
+    FontManager fallback;
+    FontManager *fonts = EntityHelper::get_singleton_cmp<FontManager>();
+    if (!fonts) {
+      fallback.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+      fallback.load_font(UIComponent::UNSET_FONT, get_default_font());
+      fonts = &fallback;
+    }
     const float screen_h =
         context->screen_height > 0.f ? context->screen_height : 720.f;
-    const float ui_scale = imm::ThemeDefaults::get().theme.ui_scale;
-    const float font_size =
-        resolve_to_pixels(component.font_size, screen_h,
-                          component.resolved_scaling_mode, ui_scale);
-    const float spacing = 1.f + label.letter_spacing;
-    auto measure = [&](const auto &s) {
-      return measure_text_line(std::string(s), font_name, font_size, spacing,
-                               label.effects())
-          .x;
-    };
-    float line_height =
-        label.line_height.has_value()
-            ? resolve_to_pixels(*label.line_height, screen_h,
-                                component.resolved_scaling_mode, ui_scale)
-            : measure_text_line("Ag", font_name, font_size, spacing).y;
-    if (line_height <= 0.f)
-      line_height = font_size;
-    if (line_height <= 0.f)
+    const detail::LabelScreenBox where =
+        detail::label_screen_box(entity, component, context->theme.ui_scale);
+    const detail::LabelLayout layout = detail::layout_entity_label(
+        entity, *fonts, context->theme, screen_h, where.draw_rect, Color{},
+        label.effects(), false);
+    if (layout.lines.empty())
       return;
-
-    // Mirrors detail::apply_text_offset in rendering.h, which this header
-    // cannot see: Right moves only the right edge, Center shifts the box.
-    RectangleType shifted = rect;
-    shifted.y += label.text_y_offset;
-    if (label.alignment == TextAlignment::Right)
-      shifted.width = std::max(0.f, shifted.width + label.text_x_offset);
-    else if (label.alignment == TextAlignment::Center)
-      shifted.x += label.text_x_offset;
-    else {
-      shifted.x += label.text_x_offset;
-      shifted.width = std::max(0.f, shifted.width - label.text_x_offset);
-    }
-    const float wrap_width = label.text_overflow == TextOverflow::Wrap
-                                 ? std::max(0.f, shifted.width - 2.f * inset.x)
-                                 : 1e9f;
-    selectable_text::refresh_layout(selectable, label.label, wrap_width,
-                                    font_size, line_height,
-                                    label.text_effects.scale_x(), measure);
-
-    const Vector2Type origin{
-        shifted.x + inset.x,
-        shifted.y +
-            std::max(0.f, (rect.height - selectable.layout.total_height()) *
-                              0.5f)};
-    const Vector2Type local{context->mouse.pos.x - origin.x,
-                            context->mouse.pos.y - origin.y};
-    const float avail = std::max(0.f, shifted.width - 2.f * inset.x);
-    const size_t pos = selectable_text::offset_at(
-        selectable.layout, label.label, local, line_height, label.alignment,
-        avail, measure);
+    const Vector2Type point = detail::rotate_point_around(
+        context->mouse.pos, where.rot_center, -where.rotation);
+    const size_t pos = layout.byte_offset_at(point);
 
     if (pressed_here) {
       const bool shift = input::is_key_down(keys::LEFT_SHIFT) ||

@@ -15,6 +15,7 @@ namespace afterhours {
 namespace ui {
 
 struct HasSelectableText : BaseComponent {
+  // Kept for readers; selection now asks label_layout.h and won't fill it.
   text_input::TextLayoutCache layout;
   std::string cached_text;
   float cached_wrap_width = -1.f;

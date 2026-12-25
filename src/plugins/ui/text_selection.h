@@ -70,6 +70,18 @@ using TextRunLine = std::vector<TextSpan>;
 // The single wrapping primitive is wrap_ranges, over source byte offsets;
 // this and wrap_text_to_width both slice its ranges, so plain and styled break
 // identically by construction.
+struct WrappedLine {
+  size_t begin = 0;
+  size_t end = 0;
+  float width = 0.f;
+};
+
+// Ranges matter: a soft break consumes whitespace the lines don't add up to.
+struct WrappedRuns {
+  std::vector<TextRunLine> lines;
+  std::vector<WrappedLine> ranges;
+};
+
 namespace wrap_memo {
 
 // LRU on content + width, same shape as measure_memo. The draw path otherwise
@@ -80,7 +92,7 @@ constexpr std::size_t kMaxEntries = 512;
 struct Entry {
   std::uint64_t key;
   std::uint64_t generation = 0;
-  std::vector<TextRunLine> lines;
+  WrappedRuns wrapped;
 };
 
 inline std::list<Entry> &lru() {
@@ -104,26 +116,15 @@ inline std::uint64_t &misses() {
 // face, the size, the spacing and the squeeze. Omitting the size served one
 // size's line breaks to every other size of the same text, and a squeeze
 // changes the breaks in exactly the same way.
-inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
-                             float max_width, float font_size, float spacing,
-                             const std::string &font_name,
-                             float horizontal_scale = 1.f) {
-  std::uint64_t h = 1469598103934665603ull;
+inline std::uint64_t hash_wrap_question(float max_width, float font_size,
+                                        float spacing,
+                                        const std::string &font_name,
+                                        float horizontal_scale,
+                                        std::uint64_t h) {
   const auto mix = [&h](std::uint64_t v) {
     h ^= v;
     h *= 1099511628211ull;
   };
-  for (const auto &r : runs) {
-    for (unsigned char c : r.text)
-      mix(c);
-    mix(0xff); // run boundary, so ["ab"]["c"] and ["a"]["bc"] differ
-    mix(static_cast<std::uint64_t>(r.weight));
-    mix(r.color.r | (r.color.g << 8) | (r.color.b << 16) | (r.color.a << 24));
-    if (r.object) {
-      for (unsigned char c : r.object->key) mix(c);
-      mix(static_cast<std::uint64_t>(r.object->width_em * 4096.f));
-    }
-  }
   for (unsigned char c : font_name)
     mix(c);
   mix(static_cast<std::uint64_t>(max_width * 64.f));
@@ -133,7 +134,49 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
   return h;
 }
 
-inline const std::vector<TextRunLine> *lookup(std::uint64_t key) {
+inline std::uint64_t hash_wrap_run(std::string_view text, colors::FontWeight weight,
+                                   Color color, const InlineObject *object,
+                                   std::uint64_t h) {
+  const auto mix = [&h](std::uint64_t v) {
+    h ^= v;
+    h *= 1099511628211ull;
+  };
+  for (unsigned char c : text)
+    mix(c);
+  mix(0xff); // run boundary, so ["ab"]["c"] and ["a"]["bc"] differ
+  mix(static_cast<std::uint64_t>(weight));
+  mix(color.r | (color.g << 8) | (color.b << 16) | (color.a << 24));
+  if (object) {
+    for (unsigned char c : object->key) mix(c);
+    mix(static_cast<std::uint64_t>(object->width_em * 4096.f));
+  }
+  return h;
+}
+
+inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
+                             float max_width, float font_size, float spacing,
+                             const std::string &font_name,
+                             float horizontal_scale = 1.f) {
+  std::uint64_t h = 1469598103934665603ull;
+  for (const auto &r : runs)
+    h = hash_wrap_run(r.text, r.weight, r.color,
+                      r.object ? &*r.object : nullptr, h);
+  return hash_wrap_question(max_width, font_size, spacing, font_name,
+                            horizontal_scale, h);
+}
+
+inline std::uint64_t key_for_text(std::string_view text, Color color,
+                                  float max_width, float font_size,
+                                  float spacing, const std::string &font_name,
+                                  float horizontal_scale = 1.f) {
+  const std::uint64_t h = hash_wrap_run(
+      text, colors::FontWeight::Regular, color, nullptr,
+      1469598103934665603ull);
+  return hash_wrap_question(max_width, font_size, spacing, font_name,
+                            horizontal_scale, h);
+}
+
+inline const WrappedRuns *lookup(std::uint64_t key) {
   auto &idx = index();
   const auto it = idx.find(key);
   if (it == idx.end()) {
@@ -148,11 +191,10 @@ inline const std::vector<TextRunLine> *lookup(std::uint64_t key) {
   }
   lru().splice(lru().begin(), lru(), it->second);
   hits()++;
-  return &it->second->lines;
+  return &it->second->wrapped;
 }
 
-inline const std::vector<TextRunLine> &store(std::uint64_t key,
-                                             std::vector<TextRunLine> lines) {
+inline const WrappedRuns &store(std::uint64_t key, WrappedRuns wrapped) {
   auto &idx = index();
   const auto dup = idx.find(key);
   if (dup != idx.end()) {
@@ -163,9 +205,9 @@ inline const std::vector<TextRunLine> &store(std::uint64_t key,
     idx.erase(lru().back().key);
     lru().pop_back();
   }
-  lru().push_front({key, measure_memo::generation(), std::move(lines)});
+  lru().push_front({key, measure_memo::generation(), std::move(wrapped)});
   idx[key] = lru().begin();
-  return lru().front().lines;
+  return lru().front().wrapped;
 }
 
 inline void clear() {
@@ -174,12 +216,6 @@ inline void clear() {
 }
 
 } // namespace wrap_memo
-
-struct WrappedLine {
-  size_t begin = 0;
-  size_t end = 0;
-  float width = 0.f;
-};
 
 template <typename MeasureRangeFn>
 static inline std::vector<WrappedLine>
@@ -325,43 +361,64 @@ struct JoinedRuns {
 };
 
 template <typename MeasureFn>
-static inline std::vector<TextRunLine>
-wrap_runs_to_width(const std::vector<TextSpan> &runs, float max_width,
-                   MeasureFn &&measure, float em_px = 0.f) {
+static inline WrappedRuns
+wrap_runs_to_width_ex(const std::vector<TextSpan> &runs, float max_width,
+                      MeasureFn &&measure, float em_px = 0.f) {
   const JoinedRuns joined(runs, em_px);
   const auto measure_range = [&](size_t begin, size_t end) {
     return joined.measure_range(begin, end, measure);
   };
-  std::vector<TextRunLine> lines;
-  for (const WrappedLine &range :
-       wrap_ranges(joined.text, max_width, measure_range)) {
-    lines.push_back(joined.slice(range.begin, range.end, true));
-  }
-  return lines;
+  WrappedRuns out;
+  out.ranges = wrap_ranges(joined.text, max_width, measure_range);
+  out.lines.reserve(out.ranges.size());
+  for (const WrappedLine &range : out.ranges)
+    out.lines.push_back(joined.slice(range.begin, range.end, true));
+  return out;
 }
 
 template <typename MeasureFn>
-static inline std::vector<TextSpan>
-ellipsize_runs(const std::vector<TextSpan> &runs, float max_width,
-               MeasureFn &&measure, float em_px = 0.f) {
-  if (runs.empty() || max_width <= 0.f)
-    return runs;
+static inline std::vector<TextRunLine>
+wrap_runs_to_width(const std::vector<TextSpan> &runs, float max_width,
+                   MeasureFn &&measure, float em_px = 0.f) {
+  return wrap_runs_to_width_ex(runs, max_width, measure, em_px).lines;
+}
+
+// keep is where real source bytes stop; the dots belong to none.
+struct EllipsizedRuns {
+  std::vector<TextSpan> runs;
+  size_t keep = 0;
+  bool truncated = false;
+};
+
+template <typename MeasureFn>
+static inline EllipsizedRuns
+ellipsize_runs_ex(const std::vector<TextSpan> &runs, float max_width,
+                  MeasureFn &&measure, float em_px = 0.f) {
   const JoinedRuns joined(runs, em_px);
-  if (joined.measure_range(0, joined.text.size(), measure) <= max_width)
-    return runs;
+  if (runs.empty() || max_width <= 0.f ||
+      joined.measure_range(0, joined.text.size(), measure) <= max_width)
+    return {runs, joined.text.size(), false};
   const size_t keep = fit_text_prefix(
       joined.text, max_width, [&](const std::string &s) {
         return joined.measure_range(0, s.size(), measure) +
                measure("...", joined.weight_at(s.size()));
       });
   if (keep == 0)
-    return {TextSpan{"...", runs.front().color, runs.front().weight}};
+    return {{TextSpan{"...", runs.front().color, runs.front().weight}}, 0,
+            true};
   std::vector<TextSpan> out = joined.slice(0, keep, false);
   if (out.back().object)
     out.push_back(TextSpan{"...", runs.front().color, runs.front().weight});
   else
     out.back().text += "...";
-  return out;
+  return {std::move(out), keep, true};
+}
+
+template <typename MeasureFn>
+static inline std::vector<TextSpan>
+ellipsize_runs(const std::vector<TextSpan> &runs, float max_width,
+               MeasureFn &&measure, float em_px = 0.f) {
+  return ellipsize_runs_ex(runs, max_width, measure, em_px).runs;
 }
 
 // Where each run of a laid-out line starts, and how wide the line is.
