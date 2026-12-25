@@ -24,9 +24,9 @@ struct Node {
   bool vertical = false;  // Split: false = columns side by side
   std::vector<std::unique_ptr<Node>> children;
   std::vector<float> weights;
-  std::vector<std::string> panels;  // Tabs
+  std::vector<std::string> panels;
   int active = 0;
-  std::string panel;  // Leaf
+  std::string panel;
 
   static std::unique_ptr<Node> leaf(std::string id) {
     auto n = std::make_unique<Node>();
@@ -156,7 +156,7 @@ inline bool insert_beside(std::unique_ptr<Node> &slot,
     return false;
   }
   if (!slot->contains(target)) return false;
-  if (edge == 4) {  // tabify
+  if (edge == 4) {
     std::string moving_id = moving->active_panel();
     if (slot->kind == Node::Kind::Tabs) {
       slot->panels.push_back(moving_id);
@@ -234,7 +234,7 @@ inline float toolbar_x_ending_before(float desired_x, float reserve_left,
 inline constexpr float kHeaderControlsReserve = 80.f;
 
 struct Style {
-  std::string font; // empty takes the UI default font
+  std::string font; // empty: UI default
   std::optional<Color> preview;
   std::optional<Color> accent;
 };
@@ -292,7 +292,7 @@ inline float wheel_move() {
   return 0.f;
 #endif
 }
-} // namespace detail
+}
 
 template <typename Ctx> struct PanelDef {
   std::string title;
@@ -309,15 +309,15 @@ template <typename Ctx> struct Workspace {
   Style style;
   bool escape_pressed = false;
 
-  RectangleType view{0, 0, 1280, 720};         // camera rect (workspace units)
+  RectangleType view{0, 0, 1280, 720};         // workspace units
   RectangleType view_target{0, 0, 1280, 720};
-  RectangleType root_rect{0, 0, 1280, 720};    // workspace space size
+  RectangleType root_rect{0, 0, 1280, 720};
   bool root_ready = false;
   std::vector<RectangleType> history;
   int hist_at = -1;
 
-  std::map<std::string, RectangleType> rects;  // panel -> workspace rect
-  std::map<std::string, Node *> hosts;         // panel -> host node
+  std::map<std::string, RectangleType> rects;
+  std::map<std::string, Node *> hosts;
   struct Divider {
     Node *split;
     int index;
@@ -332,7 +332,7 @@ template <typename Ctx> struct Workspace {
   Vector2Type drag_pos{0, 0};
   bool drag_moved = false;
   std::string drop_target;
-  int drop_edge = -1;       // 0..3 edges, 4 center, 5 float, 6..9 root edges
+  int drop_edge = -1;       // 0..3 edges, 4 center, 5 float, 6..9 root, 10 reorder, 11 tab
   RectangleType drop_preview{0, 0, 0, 0};
   Node *drag_divider_split = nullptr;
   int drag_divider_index = -1;
@@ -347,7 +347,7 @@ template <typename Ctx> struct Workspace {
   int drop_tab_index = -1;  // insertion index for edge 10/11
   bool suppress_tab_click = false;
 
-  static constexpr float kToolbarWidth = 452.f;  // 5 buttons * 84 + 4 * 8
+  static constexpr float kToolbarWidth = 452.f;
 
   void reset_camera_history() {
     view = view_target = root_rect;
@@ -920,7 +920,7 @@ template <typename Ctx> struct Workspace {
       return;
     }
 
-    drop_edge = 5;  // float
+    drop_edge = 5;
     drop_target = "";
     drop_preview = {mpos.x - drag_grab.x, mpos.y - drag_grab.y, 220.f, 40.f};
 
@@ -951,10 +951,10 @@ template <typename Ctx> struct Workspace {
         drop_tab_index = insertion;
         drop_preview = {line_x - 2.f, sr.y + 3.f, 4.f, header_h - 6.f};
         if (host == drag_tab_host) {
-          drop_edge = 10;  // reorder inside the source strip
+          drop_edge = 10;
           drop_target.clear();
         } else {
-          drop_edge = 11;  // insert as a tab in another host
+          drop_edge = 11;
           drop_target = active_id;
         }
         header_target = true;
@@ -1001,8 +1001,7 @@ template <typename Ctx> struct Workspace {
       }
     }
 
-    // Hysteresis, except zones of one panel: holding a tabify preview
-    // would make its split edges unreachable.
+    // hysteresis, except one panel's zones (split edges must stay reachable)
     const bool same_panel_zones = drop_target == prev_target &&
                                   !drop_target.empty() && prev_edge >= 0 &&
                                   prev_edge <= 4 && drop_edge >= 0 &&
@@ -1033,12 +1032,12 @@ template <typename Ctx> struct Workspace {
     if (float_ws.width < 40.f) float_ws.width = 360.f;
     if (float_ws.height < 40.f) float_ws.height = 260.f;
 
-    if (drop_edge == 10) {  // reorder inside the source tab strip
+    if (drop_edge == 10) {
       if (drag_tab_host && move_tab_to(*drag_tab_host, id, drop_tab_index))
         focused = id;
       return;
     }
-    if (drop_edge == 11) {  // insert as a tab in another host
+    if (drop_edge == 11) {
       const std::string target_panel = drop_target;
       const int insertion = drop_tab_index;
       if (target_panel.empty()) return;
@@ -1069,7 +1068,7 @@ template <typename Ctx> struct Workspace {
       return;
     }
 
-    if (drop_edge == 5) {  // float (or move float)
+    if (drop_edge == 5) {
       RectangleType wr = float_ws;
       wr.width = std::max(old_screen.width / std::max(cam_k(area), 0.05f), 200.f);
       wr.height = std::max(old_screen.height / std::max(cam_k(area), 0.05f), 150.f);
@@ -1078,8 +1077,8 @@ template <typename Ctx> struct Workspace {
     }
     detach_panel(id);
     auto leaf = Node::leaf(id);
-    if (drop_edge >= 6) {  // root edges
-      const int edge = drop_edge - 6;  // 0 left 1 right 2 top 3 bottom
+    if (drop_edge >= 6) {
+      const int edge = drop_edge - 6;
       if (!doc.root) {
         doc.root = std::move(leaf);
         return;
@@ -1315,5 +1314,5 @@ template <typename Ctx> struct Workspace {
   }
 };
 
-} // namespace dock
-} // namespace afterhours
+}
+}

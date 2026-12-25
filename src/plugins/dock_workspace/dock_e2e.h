@@ -83,5 +83,5 @@ inline void register_dock_commands(SystemManager &sm, Workspace<Ctx> &ws) {
       });
 }
 
-} // namespace dock
-} // namespace afterhours
+}
+}

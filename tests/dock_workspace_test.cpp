@@ -86,7 +86,7 @@ struct Env {
   }
 };
 Env &env() { static Env e; return e; }
-} // namespace
+}
 
 TEST(the_tree_splits_tabs_and_serializes) {
   using dock::Node;
@@ -103,7 +103,7 @@ TEST(the_tree_splits_tabs_and_serializes) {
   CHECK(tabs->panels[0] == "c" && tabs->active == 0);
   CHECK(dock::move_tab_to(*tabs, "c", 3));
   CHECK(tabs->panels[2] == "c" && tabs->active == 2);
-  CHECK(dock::move_tab_to(*tabs, "b", 2)); // across its own centre: no move
+  CHECK(dock::move_tab_to(*tabs, "b", 2));
   CHECK(tabs->panels[1] == "b");
   CHECK(!dock::move_tab_to(*tabs, "missing", 0));
 
@@ -162,7 +162,7 @@ TEST(a_tab_drags_inside_its_strip) {
   f.drag_to(editor.x - 40, editor.y);
   CHECK(f.ws.dragging);
   CHECK(f.ws.drag_from_tab);
-  CHECK(f.ws.drop_edge == 10); // reorder inside the source strip
+  CHECK(f.ws.drop_edge == 10);
   f.release();
   CHECK(f.editor_tabs() ==
         std::vector<std::string>({"notes", "editor", "build"}));
@@ -174,7 +174,7 @@ TEST(a_tab_dragged_out_of_its_panel_floats) {
   f.reset();
   const Vector2Type notes = f.tab_center("editor", "notes");
   f.press(notes.x, notes.y);
-  f.drag_to(520, 330, 16); // the body of its own panel is no one's target
+  f.drag_to(520, 330, 16);
   CHECK(f.ws.drop_label() == "Float");
   f.release();
   CHECK(f.ws.is_floating("notes"));
@@ -187,8 +187,8 @@ TEST(a_panel_header_drags_to_a_split_and_escape_cancels) {
   Env &f = env();
   f.reset();
   const std::string before = dock::serialize_doc(f.ws.doc);
-  f.press(90, 17); // files header
-  f.drag_to(700, 300, 18); // right side of the editor panel
+  f.press(90, 17);
+  f.drag_to(700, 300, 18);
   CHECK(f.ws.dragging);
   CHECK(f.ws.drop_edge == 1);
   CHECK(f.ws.drop_target == "editor");
@@ -253,7 +253,7 @@ TEST(e2e_commands_drive_and_check_the_layout) {
     return &cmd;
   };
   CHECK(run("dock_expect_panel", {"editor"})->is_consumed());
-  CHECK(!run("dock_expect_panel", {"nope"})->is_consumed()); // retries
+  CHECK(!run("dock_expect_panel", {"nope"})->is_consumed());
   CHECK(run("dock_expect_layout", {dock::serialize_doc(f.ws.doc)})->is_consumed());
   CHECK(run("dock_frame", {"editor"})->is_consumed());
   CHECK(f.ws.focused == "editor");
