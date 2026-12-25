@@ -129,9 +129,26 @@ inline bool process_alive(long pid) {
 }
 
 struct files : developer::Plugin {
+  // An empty field keeps that root's platform default.
+  struct Roots {
+    fs::path resource;
+    fs::path save;
+    fs::path config;
+    fs::path cache;
+
+    [[nodiscard]] Roots with_overrides(const Roots &overrides) const {
+      const auto pick = [](const fs::path &base, const fs::path &over) {
+        return over.empty() ? base : over;
+      };
+      return {pick(resource, overrides.resource), pick(save, overrides.save),
+              pick(config, overrides.config), pick(cache, overrides.cache)};
+    }
+  };
+
   struct ProvidesResourcePaths : BaseComponent {
     std::string game_name;
     std::string root_folder = "resources";
+    // Construction roots; scopes overlay these in the getters.
     fs::path resource_folder_path;
     fs::path save_folder_path;
     fs::path config_folder_path;
@@ -142,20 +159,27 @@ struct files : developer::Plugin {
     // platform_folders.h in header
     ProvidesResourcePaths(const std::string &game_name,
                           const std::string &root_folder);
+    ProvidesResourcePaths(const std::string &game_name, const Roots &roots,
+                          const std::string &root_folder = "resources");
 
-    // Inline getters (trivial)
+    [[nodiscard]] Roots get_roots() const {
+      return Roots{resource_folder_path, save_folder_path, config_folder_path,
+                   cache_folder_path}
+          .with_overrides(scoped_roots());
+    }
+
     [[nodiscard]] fs::path get_resource_path(const std::string &group,
                                              const std::string &name) const {
-      return resource_folder_path / fs::path(group) / fs::path(name);
+      return get_roots().resource / fs::path(group) / fs::path(name);
     }
 
-    [[nodiscard]] fs::path get_save_path() const { return save_folder_path; }
+    [[nodiscard]] fs::path get_save_path() const { return get_roots().save; }
 
     [[nodiscard]] fs::path get_config_path() const {
-      return config_folder_path;
+      return get_roots().config;
     }
 
-    [[nodiscard]] fs::path get_cache_path() const { return cache_folder_path; }
+    [[nodiscard]] fs::path get_cache_path() const { return get_roots().cache; }
 
     // Implementation in files.cpp
     void for_resources_in_group(
@@ -170,22 +194,44 @@ struct files : developer::Plugin {
     bool ensure_directory_exists(const fs::path &path);
   };
 
+  // Init isn't thread-safe; install the provider before spawning workers.
   struct TestRoots {
-    fs::path root;
+    fs::path root; // empty for borrowed caller roots, which we never delete
     fs::path save;
     fs::path config;
+    fs::path cache;
     fs::path temp;
 
     TestRoots();
+    explicit TestRoots(const Roots &roots);
     ~TestRoots();
     TestRoots(const TestRoots &) = delete;
     TestRoots &operator=(const TestRoots &) = delete;
 
+    [[nodiscard]] Roots get_roots() const {
+      const Roots under = previous ? previous->get_roots() : Roots{};
+      return under.with_overrides(scoped);
+    }
+
   private:
     TestRoots *previous = nullptr;
-    std::optional<std::pair<fs::path, fs::path>> provider_paths;
+    Roots scoped;
   };
-  inline static TestRoots *active_test_roots = nullptr;
+  inline static thread_local TestRoots *active_test_roots = nullptr;
+
+private:
+  inline static std::atomic<TestRoots *> installed_test_roots{nullptr};
+
+  static Roots scoped_roots() {
+    Roots out;
+    if (TestRoots *installed = installed_test_roots.load())
+      out = out.with_overrides(installed->get_roots());
+    if (active_test_roots)
+      out = out.with_overrides(active_test_roots->get_roots());
+    return out;
+  }
+
+public:
 
   static bool maybe_install_e2e_test_roots(int argc, char *argv[]);
 
@@ -200,6 +246,10 @@ struct files : developer::Plugin {
   static void
   add_singleton_components(Entity &entity, const std::string &game_name,
                            const std::string &root_folder = "resources");
+  static void add_singleton_components(Entity &entity,
+                                       const std::string &game_name,
+                                       const Roots &roots,
+                                       const std::string &root_folder = "resources");
 
   static void enforce_singletons(SystemManager &sm);
 
@@ -210,6 +260,10 @@ struct files : developer::Plugin {
 
   static void init(const std::string &game_name,
                    const std::string &root_folder = "resources");
+  static void init(const std::string &game_name, const Roots &roots,
+                   const std::string &root_folder = "resources");
+
+  static Roots get_roots();
 
   static fs::path get_resource_path(const std::string &group,
                                     const std::string &name);
@@ -1041,9 +1095,11 @@ static_assert(developer::PluginCore<files>,
 struct FilesPlugin {
   std::string game_name{};
   std::string root_folder = "resources";
+  files::Roots roots{};
 
   void install(PluginContext &ctx) const {
-    ctx.ensure_singleton<files::ProvidesResourcePaths>(game_name, root_folder);
+    ctx.ensure_singleton<files::ProvidesResourcePaths>(game_name, roots,
+                                                        root_folder);
   }
 };
 static_assert(InstallablePlugin<FilesPlugin>);

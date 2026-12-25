@@ -118,18 +118,26 @@ std::filesystem::path e2e_tmp_base() {
 }
 
 namespace {
-std::pair<std::filesystem::path, std::filesystem::path>
-default_roots(const std::string &game_name) {
-  if (files::active_test_roots)
-    return {files::active_test_roots->save, files::active_test_roots->config};
-  if (const fs::path e2e = e2e_tmp_base(); !e2e.empty())
-    return {e2e / "save", e2e / "config"};
+files::Roots default_roots(const std::string &game_name,
+                           const std::string &root_folder) {
+  files::Roots out;
 #ifdef __EMSCRIPTEN__
-  return {fs::path("/save") / game_name, fs::path("/config") / game_name};
+  out.resource = fs::path("/") / fs::path(root_folder);
+  out.save = fs::path("/save") / game_name;
+  out.config = fs::path("/config") / game_name;
+  out.cache = fs::path("/cache") / game_name;
 #else
-  return {fs::path(sago::getSaveGamesFolder1()) / game_name,
-          sago::getConfigHome() / fs::path(game_name)};
+  out.resource = resolve_resource_root(root_folder);
+  out.save = fs::path(sago::getSaveGamesFolder1()) / game_name;
+  out.config = sago::getConfigHome() / fs::path(game_name);
+  out.cache = fs::path(sago::getCacheDir()) / fs::path(game_name);
 #endif
+  if (const fs::path e2e = e2e_tmp_base(); !e2e.empty()) {
+    out.save = e2e / "save";
+    out.config = e2e / "config";
+    out.cache = e2e / "cache";
+  }
+  return out;
 }
 } // namespace
 
@@ -137,32 +145,31 @@ default_roots(const std::string &game_name) {
 // platform_folders on native, and Emscripten virtual filesystem paths on web.
 files::ProvidesResourcePaths::ProvidesResourcePaths(
     const std::string &game_name, const std::string &root_folder)
+    : ProvidesResourcePaths(game_name, Roots{}, root_folder) {}
+
+files::ProvidesResourcePaths::ProvidesResourcePaths(
+    const std::string &game_name, const Roots &roots,
+    const std::string &root_folder)
     : game_name(game_name), root_folder(root_folder) {
+  const Roots resolved =
+      default_roots(game_name, root_folder).with_overrides(roots);
+  resource_folder_path = resolved.resource;
+  save_folder_path = resolved.save;
+  config_folder_path = resolved.config;
+  cache_folder_path = resolved.cache;
+
+  // Resolve before touching disk, so replaced defaults never appear.
+  const Roots effective = get_roots();
 #ifdef __EMSCRIPTEN__
-  // Emscripten virtual filesystem: files preloaded with --preload-file are
-  // available at the mount point. Save/config use in-memory directories.
-  std::tie(save_folder_path, config_folder_path) = default_roots(game_name);
-  resource_folder_path = fs::path("/") / fs::path(root_folder);
-  cache_folder_path = fs::path("/cache") / fs::path(game_name);
-  fs::create_directories(cache_folder_path);
-
-  if (!fs::exists(save_folder_path)) {
-    fs::create_directories(save_folder_path);
-  }
-  if (!fs::exists(config_folder_path)) {
-    fs::create_directories(config_folder_path);
-  }
+  fs::create_directories(effective.cache);
+  if (!fs::exists(effective.save))
+    fs::create_directories(effective.save);
+  if (!fs::exists(effective.config))
+    fs::create_directories(effective.config);
 #else
-  // Native: use platform-specific directories
-  std::tie(save_folder_path, config_folder_path) = default_roots(game_name);
-  resource_folder_path = resolve_resource_root(root_folder);
-  cache_folder_path = fs::path(sago::getCacheDir()) / fs::path(game_name);
-
-  if (!fs::exists(save_folder_path)) {
-    bool was_created = fs::create_directories(save_folder_path);
-    if (was_created) {
-      log_info("Created save folder: %s", save_folder_path.string().c_str());
-    }
+  if (!fs::exists(effective.save)) {
+    if (fs::create_directories(effective.save))
+      log_info("Created save folder: %s", effective.save.string().c_str());
   }
 #endif
 }
@@ -171,7 +178,7 @@ void files::ProvidesResourcePaths::for_resources_in_group(
     const std::string &group,
     const std::function<void(std::string, std::string, std::string)> &cb)
     const {
-  auto folder_path = resource_folder_path / fs::path(group);
+  auto folder_path = get_roots().resource / fs::path(group);
 
   try {
     auto dir_iter = fs::directory_iterator{folder_path};
@@ -189,7 +196,7 @@ void files::ProvidesResourcePaths::for_resources_in_group(
 void files::ProvidesResourcePaths::for_resources_in_folder(
     const std::string &group, const std::string &folder,
     const std::function<void(std::string, std::string)> &cb) const {
-  auto folder_path = resource_folder_path / fs::path(group) / fs::path(folder);
+  auto folder_path = get_roots().resource / fs::path(group) / fs::path(folder);
 
   try {
     auto dir_iter = fs::directory_iterator{folder_path};
@@ -219,7 +226,14 @@ bool files::ProvidesResourcePaths::ensure_directory_exists(
 void files::add_singleton_components(Entity &entity,
                                      const std::string &game_name,
                                      const std::string &root_folder) {
-  entity.addComponent<ProvidesResourcePaths>(game_name, root_folder);
+  add_singleton_components(entity, game_name, Roots{}, root_folder);
+}
+
+void files::add_singleton_components(Entity &entity,
+                                     const std::string &game_name,
+                                     const Roots &roots,
+                                     const std::string &root_folder) {
+  entity.addComponent<ProvidesResourcePaths>(game_name, roots, root_folder);
   EntityHelper::registerSingleton<ProvidesResourcePaths>(entity);
 }
 
@@ -237,6 +251,11 @@ files::ProvidesResourcePaths *files::get_provider() {
 }
 
 void files::init(const std::string &game_name, const std::string &root_folder) {
+  init(game_name, Roots{}, root_folder);
+}
+
+void files::init(const std::string &game_name, const Roots &roots,
+                 const std::string &root_folder) {
   // Check if already initialized by checking singleton map directly
   if (EntityHelper::get_default_collection()
           .has_singleton<ProvidesResourcePaths>()) {
@@ -246,7 +265,7 @@ void files::init(const std::string &game_name, const std::string &root_folder) {
 
   // Create singleton entity
   Entity &entity = EntityHelper::createPermanentEntity();
-  add_singleton_components(entity, game_name, root_folder);
+  add_singleton_components(entity, game_name, roots, root_folder);
   EntityHelper::merge_entity_arrays();
 
   // A crash leaves a temp behind, and a write-once path never rewrites it, so
@@ -264,12 +283,13 @@ bool files::maybe_install_e2e_test_roots(int argc, char *argv[]) {
         key == "--test-script-dir")
       e2e = true;
   }
-  if (!e2e || active_test_roots)
+  if (!e2e || active_test_roots || installed_test_roots.load())
     return false;
   if (const char *opt_out = std::getenv("AFTERHOURS_NO_E2E_TEMPROOTS");
       opt_out && opt_out[0])
     return false;
-  new TestRoots();
+  // Process-wide too, or a later worker reaches the player's folders.
+  installed_test_roots.store(new TestRoots());
   return true;
 }
 
@@ -291,17 +311,27 @@ files::TestRoots::TestRoots() {
   }
   save = root / "save";
   config = root / "config";
+  cache = root / "cache";
   temp = root / "temp";
-  for (const fs::path &dir : {save, config, temp})
+  for (const fs::path &dir : {save, config, cache, temp})
     fs::create_directory(dir);
+  scoped = Roots{.save = save, .config = config, .cache = cache};
 
   previous = active_test_roots;
   active_test_roots = this;
-  if (auto *provider = get_provider()) {
-    provider_paths = {provider->save_folder_path, provider->config_folder_path};
-    provider->save_folder_path = save;
-    provider->config_folder_path = config;
-  }
+}
+
+files::TestRoots::TestRoots(const Roots &roots) : scoped(roots) {
+  save = roots.save;
+  config = roots.config;
+  cache = roots.cache;
+  std::error_code ec;
+  for (const fs::path &dir : {save, config, cache})
+    if (!dir.empty())
+      fs::create_directories(dir, ec);
+
+  previous = active_test_roots;
+  active_test_roots = this;
 }
 
 files::TestRoots::~TestRoots() {
@@ -310,11 +340,10 @@ files::TestRoots::~TestRoots() {
     std::abort();
   }
   active_test_roots = previous;
-  auto *provider = get_provider();
-  if (provider && provider->save_folder_path == save) {
-    std::tie(provider->save_folder_path, provider->config_folder_path) =
-        provider_paths ? *provider_paths : default_roots(provider->game_name);
-  }
+  TestRoots *installed = this;
+  installed_test_roots.compare_exchange_strong(installed, nullptr);
+  if (root.empty())
+    return;
   std::error_code ec;
   fs::remove_all(root, ec);
   if (ec)
@@ -375,6 +404,15 @@ fs::path files::get_cache_path() {
     return fs::path();
   }
   return provider->get_cache_path();
+}
+
+files::Roots files::get_roots() {
+  auto *provider = get_provider();
+  if (!provider) {
+    log_error("Files plugin not initialized. Call files::init() first.");
+    return Roots{};
+  }
+  return provider->get_roots();
 }
 
 fs::path files::get_executable_dir() {
