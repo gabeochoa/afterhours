@@ -290,6 +290,7 @@ extern "C" int metal_capture_render_texture_png_to_memory(
   return 1;
 }
 
+#include "native_island_macos.h"
 #include "window_macos.h"
 
 // Create the system default Metal device for headless (windowless) rendering,
