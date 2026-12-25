@@ -1355,8 +1355,9 @@ struct HandleUnknownCommand : System<PendingE2ECommand> {
 
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
-        if (cmd.is_consumed() || cmd.is_retry() || cmd.is_running())
-            return;  // A handler owns these, or already finished them
+        if (cmd.is_consumed() || cmd.is_retry() || cmd.is_running() ||
+            cmd.runner_owned)
+            return;
         if (handled_elsewhere.contains(cmd.name)) {
             cmd.retry_with(std::format(
                 "'{}' waited for a state that handles it", cmd.name));
@@ -1438,7 +1439,11 @@ struct E2ECommandCleanupSystem : System<PendingE2ECommand> {
                                            cmd.name == "expect_text_fully_visible" ||
                                            cmd.name == "expect_text_i" ||
                                            cmd.name == "expect_no_text";
-            if (is_text_assertion && !cmd.args.empty()) {
+            if (cmd.runner_owned && cmd.is("screenshot_fresh")) {
+                error_msg =
+                    "screenshot_fresh: no render happened after it was "
+                    "dispatched, so there was no fresh frame to capture";
+            } else if (is_text_assertion && !cmd.args.empty()) {
                 // One label per line, untruncated: a 200-char cap prints the
                 // same first dozen labels for every failure on a given screen,
                 // so the evidence stops distinguishing the failures.

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -10,6 +11,7 @@
 #include "../../drawing_helpers.h"
 #include "../../graphics.h"
 #include "../../random_engine.h"
+#include "../../video_recorder.h"
 #include "e2e_testing.h"
 #include "harness.h"
 #include "platform_test_input.h"
@@ -26,6 +28,13 @@ struct E2EApp {
   std::string pending_screenshot;
   std::function<const graphics::RenderTextureType *()> screenshot_source;
   int exit_code = 0;
+  mutable std::unique_ptr<video::VideoRecorder> recorder;
+  mutable std::string recording_error;
+  std::uint64_t renders_seen = 0;
+
+  video::RecordStats recording_stats() const {
+    return recorder ? recorder->stats() : video::RecordStats{};
+  }
 
   static std::unique_ptr<E2EApp>
   create(int argc, char *argv[],
@@ -120,6 +129,7 @@ struct E2EApp {
   }
 
   void post_render(const graphics::RenderTextureType &target) {
+    record_render(target);
     if (pending_screenshot.empty())
       return;
     const std::string name = std::move(pending_screenshot);
@@ -144,8 +154,61 @@ struct E2EApp {
 
   int finish() const {
     runner.print_results();
-    return runner.is_finished() && !runner.has_failed() ? 0 : 1;
+    if (!args.record_video.empty() && !recorder && recording_error.empty())
+      recording_error =
+          "video: --record-video was given, but no rendered frame "
+          "reached post_render() (attach() needs screenshot_source set)";
+    if (recorder) {
+      const bool recorded = recorder->finish();
+      const auto stats = recorder->stats();
+      if (!recorded && recording_error.empty())
+        recording_error = recorder->error();
+      if (recorded) {
+        log_info("e2e: recorded {} frames at {}x{} {}fps to {}{}",
+                 stats.written, stats.width, stats.height, stats.fps,
+                 args.record_video,
+                 stats.dropped
+                     ? std::format(", dropped {} the encoder couldn't "
+                                   "keep up with",
+                                   stats.dropped)
+                     : std::string{});
+      }
+    }
+    if (!recording_error.empty())
+      log_warn("e2e: {}", recording_error);
+    return runner.is_finished() && !runner.has_failed() &&
+                   recording_error.empty()
+               ? 0
+               : 1;
   }
+
+private:
+  void record_render(const graphics::RenderTextureType &target) {
+    if (args.record_video.empty() || !recording_error.empty())
+      return;
+    const std::uint64_t interval =
+        args.capture_interval > 0
+            ? static_cast<std::uint64_t>(args.capture_interval)
+            : 1;
+    if (renders_seen++ % interval != 0)
+      return;
+    if (!recorder) {
+      const std::filesystem::path path = args.record_video;
+      if (path.has_parent_path())
+        std::filesystem::create_directories(path.parent_path());
+      recorder = std::make_unique<video::VideoRecorder>(video::RecordConfig{
+          args.record_video, args.record_fps, args.record_encoder, 8});
+    }
+    auto frame = capture_render_texture_rgba(target);
+    if (!frame) {
+      recording_error =
+          "video: this backend couldn't read back a rendered frame";
+      return;
+    }
+    recorder->record(std::move(*frame));
+    recording_error = recorder->error();
+  }
+
 };
 
 } // namespace testing
