@@ -1,4 +1,4 @@
-# <group> <source>; units self-guard, .mm skipped off Apple. No config_check.
+# Units self-guard; .mm off Apple skipped.
 
 core src/lib/config_fingerprint.cpp
 core src/lib/color.cpp

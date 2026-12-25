@@ -26,4 +26,4 @@ AH_DEF std::optional<SerializableLocalDateTime> local_time_now() {
   return to_local_time(std::chrono::system_clock::now());
 }
 
-} // namespace afterhours
+}

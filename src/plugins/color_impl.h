@@ -1,6 +1,5 @@
 #pragma once
 
-// Pow/fmod/string/search bodies; channel arithmetic stays inline.
 
 #include "color.h"
 
@@ -125,7 +124,6 @@ AH_DEF Color hover_variant(const Color &color) {
 AH_DEF float contrast_ratio(const Color &foreground, const Color &background) {
   float l1 = luminance(foreground);
   float l2 = luminance(background);
-  // Ensure l1 is the lighter luminance
   if (l1 < l2) {
     std::swap(l1, l2);
   }
@@ -156,8 +154,7 @@ AH_DEF bool meets_wcag_aaa(const Color &foreground, const Color &background) {
 }
 
 AH_DEF Color auto_text_color(const Color &background) {
-  // Use luminance threshold of ~0.179 (W3C recommendation for text)
-  // This is derived from the contrast ratio formula
+  // W3C text threshold.
   if (luminance(background) > 0.179f) {
     return UI_BLACK;
   }
@@ -170,12 +167,10 @@ AH_DEF Color auto_text_color(const Color &background, const Color &light_option,
   float light_contrast = contrast_ratio(light_option, background);
   float dark_contrast = contrast_ratio(dark_option, background);
 
-  // Pick the better of the two provided options
   Color best_option =
       (light_contrast > dark_contrast) ? light_option : dark_option;
   float best_contrast = std::max(light_contrast, dark_contrast);
 
-  // If neither achieves minimum contrast, fall back to pure white/black
   if (best_contrast < min_contrast) {
     float white_contrast = contrast_ratio(UI_WHITE, background);
     float black_contrast = contrast_ratio(UI_BLACK, background);
@@ -189,26 +184,24 @@ AH_DEF Color ensure_contrast(const Color &color, const Color &background,
                              float min_contrast) {
   float current = contrast_ratio(color, background);
   if (current >= min_contrast) {
-    return color; // Already meets requirement
+    return color;
   }
 
-  // Determine if we should lighten or darken the color
   float bg_lum = luminance(background);
   bool should_lighten = bg_lum < 0.5f;
 
-  // Binary search for the right adjustment amount
   Color result = color;
   float lo = 0.0f, hi = 1.0f;
-  for (int i = 0; i < 16; ++i) { // 16 iterations for precision
+  for (int i = 0; i < 16; ++i) {
     float mid = (lo + hi) / 2.0f;
     Color candidate =
         should_lighten ? lighten(color, mid) : darken(color, 1.0f - mid);
     float ratio = contrast_ratio(candidate, background);
     if (ratio >= min_contrast) {
       result = candidate;
-      hi = mid; // Try less adjustment
+      hi = mid;
     } else {
-      lo = mid; // Need more adjustment
+      lo = mid;
     }
   }
   return result;
@@ -216,13 +209,10 @@ AH_DEF Color ensure_contrast(const Color &color, const Color &background,
 
 AH_DEF Color contrasting_shade(const Color &color,
                                float target_contrast) {
-  // Create a contrasting version by adjusting luminance significantly
   float lum = luminance(color);
   if (lum > 0.5f) {
-    // Color is light, create a dark shade
     return ensure_contrast(darken(color, 0.3f), color, target_contrast);
   } else {
-    // Color is dark, create a light shade
     return ensure_contrast(lighten(color, 0.5f), color, target_contrast);
   }
 }
@@ -231,16 +221,15 @@ AH_DEF FontWeight suggested_font_weight(const Color &foreground,
                                         const Color &background) {
   float ratio = contrast_ratio(foreground, background);
   if (ratio >= 7.0f) {
-    return FontWeight::Light; // High contrast, any weight works
+    return FontWeight::Light;
   }
   if (ratio >= 4.5f) {
-    return FontWeight::Regular; // AA compliant, normal weight
+    return FontWeight::Regular;
   }
   if (ratio >= 3.0f) {
-    return FontWeight::Medium; // Large text threshold, bump weight
+    return FontWeight::Medium;
   }
-  // Below AA, recommend bolder fonts for readability
   return FontWeight::Bold;
 }
 
-} // namespace afterhours::colors
+}

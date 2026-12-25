@@ -1,21 +1,16 @@
-//! Static library in-game; same Options both calls. docs/compiled_mode.md.
-
 const std = @import("std");
 
 pub const Options = struct {
-    /// afterhours, relative to the build root, as in tools/afterhours.zig.
     root: []const u8,
     target: std.Build.ResolvedTarget,
-    /// Game's mode; library objects still -O2.
+    /// Library objects still -O2.
     optimize: std.builtin.OptimizeMode = .Debug,
-    /// The game's afterhours_config.h, relative to the build root.
     config: ?[]const u8 = null,
-    /// Groups to build. Empty means every group in the list.
+    /// Empty means every group.
     groups: []const []const u8 = &.{},
-    /// Include directories, relative to the build root or absolute.
     include_dirs: []const []const u8 = &.{},
     system_include_dirs: []const []const u8 = &.{},
-    /// Defines/target, both sides. Not optimisation or include paths.
+    /// Not optimisation or include paths.
     common_flags: []const []const u8 = &.{},
     cxxflags: []const []const u8 = &.{ "-std=c++20", "-Wall", "-Wextra" },
     cflags: []const []const u8 = &.{"-std=c99"},
@@ -49,7 +44,6 @@ fn contains(names: []const []const u8, name: []const u8) bool {
     return false;
 }
 
-/// Units these options select, for games with own build steps.
 pub fn sources(b: *std.Build, options: Options) []const []const u8 {
     const all = rows(b);
     var known: std.ArrayList([]const u8) = .empty;
@@ -118,13 +112,13 @@ pub fn addLibrary(b: *std.Build, options: Options) *std.Build.Step.Compile {
     const module = b.createModule(.{
         .target = options.target,
         .optimize = options.optimize,
-        // Zig Debug instruments C; library must not be the slow half.
+        // Zig Debug instruments C.
         .sanitize_c = .off,
         .link_libcpp = true,
     });
     configure(b, module, options);
 
-    // Per language: -std=c++20 is not a C flag.
+    // -std=c++20 is not a C flag.
     var cxx: std.ArrayList([]const u8) = .empty;
     var c: std.ArrayList([]const u8) = .empty;
     for (sources(b, options)) |source| {
@@ -157,7 +151,6 @@ pub fn addLibrary(b: *std.Build, options: Options) *std.Build.Step.Compile {
     });
 }
 
-/// Game's half: config, check unit, archive.
 pub fn configureGame(
     b: *std.Build,
     module: *std.Build.Module,

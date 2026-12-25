@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Build one game both ways, same answers. --zig adds Zig glue."""
 
 import argparse
 import os
@@ -12,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 failures = []
 
-# Call every library body: unlinked, not uncompiled, is the failure.
+# Unlinked is the failure.
 MAIN = r'''
 #include <chrono>
 #include <cstdint>
@@ -63,8 +62,7 @@ int main() {
               colors::to_hex_string(colors::mix(colour, colors::UI_WHITE))
                   .c_str());
 
-  // Stored blocks of our own, and a dynamic-Huffman zlib stream written by
-  // zlib, so the inflater is tested against something that is not us.
+  // Inflater vs real zlib, not us.
   std::vector<std::uint8_t> data;
   for (int i = 0; i < 70000; i++)
     data.push_back(static_cast<std::uint8_t>(i * 31 + i / 7));
@@ -186,7 +184,7 @@ def make_game(work, cxx):
           "compiled and header-only answer byte for byte the same",
           header_only.stderr + compiled.stdout + "---\n" + plain.stdout)
 
-    # Config edit must rebuild both sides.
+    # Config edit rebuilds both sides.
     (work / "afterhours_config.h").write_text(
         CONFIG.replace("192", "200"))
     rebuilt = run(["make", "-j2"], cwd=work)
@@ -203,7 +201,6 @@ def make_game(work, cxx):
     check(core.returncode != 0,
           "leaving core out is refused", core.stdout + core.stderr)
 
-    # Dry-run C/.mm skip before a subsystem needs it.
     manifest = work / "sources.txt"
     manifest.write_text(
         "core src/lib/config_fingerprint.cpp\n"

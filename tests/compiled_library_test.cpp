@@ -1,5 +1,3 @@
-// Runs compiled_library_check.py.
-
 #include <cstdlib>
 
 #ifndef AFTERHOURS_REPO_ROOT

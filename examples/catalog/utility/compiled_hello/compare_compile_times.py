@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Time hello header-only vs library; interleaved, CPU+wall+load."""
 
 import argparse
 import os
@@ -78,7 +77,7 @@ def main():
         ("compiled", OUT / "hello_compiled.o", OUT / "hello_compiled"),
     ]
     for rep in range(args.reps):
-        # Alternate order: cold cache/busier machine must not pick a side.
+        # Alternate order: cache must not pick a side.
         for name, obj, exe in (modes if rep % 2 == 0 else modes[::-1]):
             remove(obj, exe)
             touched[name].append(make(exe))

@@ -10,4 +10,4 @@ AH_DEF std::uint64_t core_hash(std::span<const std::uint8_t> bytes) {
   return h;
 }
 
-} // namespace afterhours
+}

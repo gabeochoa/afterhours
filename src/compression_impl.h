@@ -1,6 +1,6 @@
 #pragma once
 
-// Named types, not anonymous: same entity in every header-only TU.
+// Named: anonymous differs per TU.
 
 #include "compression.h"
 
@@ -49,7 +49,6 @@ struct BitReader {
 };
 
 struct Huffman {
-  // Canonical Huffman decode table: counts per code length + offsets.
   std::uint16_t counts[16] = {};
   std::vector<std::uint16_t> symbols;
 
@@ -58,13 +57,13 @@ struct Huffman {
     for (int i = 0; i < n; i++)
       counts[lengths[i]]++;
     if (counts[0] == n)
-      return false; // no codes
+      return false;
     int left = 1;
     for (int len = 1; len < 16; len++) {
       left <<= 1;
       left -= counts[len];
       if (left < 0)
-        return false; // over-subscribed
+        return false;
     }
     std::uint16_t offs[16] = {};
     std::uint16_t next = 0;
@@ -150,7 +149,7 @@ AH_DEF bool inflate(std::span<const std::uint8_t> deflate,
         return false;
       const std::uint32_t len = deflate[br.pos] |
                                 (static_cast<std::uint32_t>(deflate[br.pos + 1]) << 8);
-      br.pos += 4; // len + nlen (nlen one-complement not verified)
+      br.pos += 4; // nlen not verified
       br.bitbuf = 0;
       br.bitcnt = 0;
       if (br.pos + len > deflate.size())
@@ -221,7 +220,7 @@ AH_DEF bool inflate(std::span<const std::uint8_t> deflate,
   return false;
 }
 
-} // namespace detail_deflate
+}
 
 AH_DEF std::vector<std::uint8_t>
 compress_data(std::span<const std::uint8_t> data) {
@@ -231,7 +230,7 @@ compress_data(std::span<const std::uint8_t> data) {
   do {
     const size_t chunk = std::min<size_t>(65535, data.size() - pos);
     const bool last = pos + chunk >= data.size();
-    out.push_back(last ? 0x01 : 0x00); // BFINAL + stored, byte-aligned
+    out.push_back(last ? 0x01 : 0x00); // BFINAL + stored
     out.push_back(static_cast<std::uint8_t>(chunk & 0xff));
     out.push_back(static_cast<std::uint8_t>((chunk >> 8) & 0xff));
     const std::uint16_t nlen = static_cast<std::uint16_t>(~chunk);
@@ -271,4 +270,4 @@ decompress_data(std::span<const std::uint8_t> data) {
   return out;
 }
 
-} // namespace afterhours
+}

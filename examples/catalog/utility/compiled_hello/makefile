@@ -1,5 +1,3 @@
-# make test compares outputs, make compare times. Not common.mk (objects).
-
 ROOT := $(abspath ../../../..)
 OUT := $(ROOT)/output/compiled_hello
 CXX ?= clang++
@@ -13,11 +11,10 @@ ifeq ($(strip $(BREW_PREFIX)),)
     BREW_PREFIX := /opt/homebrew
 endif
 
-# Pin <afterhours/...> to this checkout, not a sibling.
 INCLUDE_ROOT := $(OUT)/include
 $(shell mkdir -p $(INCLUDE_ROOT) && ln -sfn $(ROOT) $(INCLUDE_ROOT)/afterhours)
 
-# Shared flags; no -O/-g, those differ by mode.
+# No -O/-g: differ by mode.
 AH_ROOT := $(ROOT)
 AH_CONFIG := afterhours_config.h
 AH_BUILD_DIR := $(OUT)/afterhours
@@ -43,7 +40,7 @@ build: $(HEADER_ONLY) $(COMPILED)
 
 include $(ROOT)/tools/afterhours_lib.mk
 
-# -MD, not -MMD, for the isystem reason afterhours_lib.mk gives.
+# -MD, not -MMD (-isystem).
 $(OUT)/hello_header_only.o: main.cpp ../../ui/hello/main.cpp afterhours_config.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(AH_COMMON_FLAGS) $(AH_CXXFLAGS) $(AH_CONFIG_FLAGS) -O0 -g \
