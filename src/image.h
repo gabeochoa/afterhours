@@ -567,7 +567,9 @@ inline std::optional<Image> gen_image_value_noise(int width, int height,
   if (!image || scale <= 0.f)
     return std::nullopt;
   const auto hash = [](int x, int y) {
-    std::uint32_t h = static_cast<std::uint32_t>(x * 374761393 + y * 668265263);
+    // Unsigned: signed overflowed at x=6; same bytes.
+    std::uint32_t h = static_cast<std::uint32_t>(x) * 374761393u +
+                      static_cast<std::uint32_t>(y) * 668265263u;
     h = (h ^ (h >> 13)) * 1274126177u;
     return static_cast<float>((h ^ (h >> 16)) & 0xffffff) / 16777215.f;
   };

@@ -342,6 +342,7 @@ lighting_zones_test \
 	effect_uniforms_test \
 	texture_raii_test \
 	cpu_image_test \
+	value_noise_ubsan_test \
 	mesh3d_test \
 	audio_engine_test \
 	graphics_window_test \
@@ -950,6 +951,7 @@ $(OUT)/vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_low_level_draw_test: ../src/plugins/files.cpp
 $(OUT)/cpu_image_test: ../src/plugins/files.cpp
+$(OUT)/value_noise_ubsan_test: CXXFLAGS_T += -fsanitize=undefined -fno-sanitize-recover=all
 $(OUT)/mesh3d_test: ../src/plugins/files.cpp
 $(OUT)/audio_engine_test: ../src/plugins/files.cpp
 $(OUT)/graphics_window_test: ../src/plugins/files.cpp
