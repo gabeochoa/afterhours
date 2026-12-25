@@ -175,12 +175,9 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   // exists while the tree is being built. It converges in a frame, the same
   // deal text_input's height-derived font size makes.
   if (config.text_area_auto_grow) {
-    const size_t rows = std::max<size_t>(1, state.layout_cache.line_count());
-    const size_t capped = config.text_area_max_lines > 0
-                              ? std::min(rows, config.text_area_max_lines)
-                              : rows;
-    config.size.y_axis =
-        pixels(static_cast<float>(capped) * line_height + vertical_padding);
+    config.size.y_axis = pixels(static_cast<float>(state.capped_rows()) *
+                                    line_height +
+                                vertical_padding);
   }
 
   config.flex_direction = FlexDirection::Column;
