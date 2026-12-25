@@ -247,9 +247,9 @@ public:
     float max_height = 0.f;
     float extra_spacing = 0.f;
     float scale_x = 1.f;
-    float backend_scale = 1.f; // sokol DPI
+    float backend_scale = 1.f;
     int overflow = 0;
-    uint64_t generation = 0; // measure_memo's
+    uint64_t generation = 0;
   };
   struct Answer {
     float font_size = 0.f;

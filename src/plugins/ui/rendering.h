@@ -777,7 +777,6 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   float font_size;
   bool text_fits;
 
-  // Explicit sizes aren't cached: one measure is cheaper than a key.
   float backend_scale = 1.f;
 #ifdef AFTER_HOURS_SOKOL
   backend_scale = graphics::metal_detail::dpi_scale();

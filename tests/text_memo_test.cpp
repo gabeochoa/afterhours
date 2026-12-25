@@ -253,7 +253,7 @@ FontManager fit_fonts() {
   fm.set_active("face");
   return fm;
 }
-} // namespace
+}
 
 TEST(auto_fit_measures_once_and_then_remembers) {
   ui_test::ImmTestHarness h;
