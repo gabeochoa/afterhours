@@ -334,8 +334,7 @@ struct sound_system : developer::Plugin {
             return it == range_by_name.end() ? fallback : it->second;
         }
 
-        // Closed captions: playing stamps last_caption() and hands it to
-        // the sink, if attached (closed_captions.h owns queue and drawing).
+        // Playing stamps last_caption() and feeds the sink if attached.
         static constexpr float DEFAULT_CAPTION_DURATION = 4.f;
 
         struct Caption {
@@ -351,7 +350,6 @@ struct sound_system : developer::Plugin {
             captions_[name] = Caption{text, 0.f, duration, priority};
         }
 
-        // Called on every captioned play, positioned when the play was.
         using CaptionSink = std::function<void(
             const std::string &name, const Caption &caption,
             std::optional<Vector3Type> position)>;

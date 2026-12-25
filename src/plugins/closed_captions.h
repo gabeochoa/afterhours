@@ -1,8 +1,5 @@
 #pragma once
 
-// Directional closed captions: attach() once and captioned sounds show
-// themselves; draw() renders the stack, visible() feeds themed UI.
-
 #include <algorithm>
 #include <bitset>
 #include <chrono>
@@ -52,7 +49,7 @@ struct Queue {
   Queue() = default;
   explicit Queue(Config cfg) : config(cfg) {}
 
-  // Seconds; hand in a pausable game clock so pauses don't age captions.
+  // Seconds; a pausable clock keeps pauses from ageing captions.
   void set_clock(std::function<float()> fn) { clock = std::move(fn); }
 
   [[nodiscard]] float now() const {
@@ -64,7 +61,6 @@ struct Queue {
 
   void clear() { entries.clear(); }
 
-  // False when off, empty, or outranked by everything in a full queue.
   bool push(std::string_view channel, std::string_view text,
             std::optional<Vector3Type> position = std::nullopt,
             float duration = 2.6f, float priority = 1.f) {
@@ -107,7 +103,7 @@ struct Queue {
     return true;
   }
 
-  // Entries past max_visible keep ageing; a late caption names the wrong moment.
+  // Hidden entries keep ageing; late captions name the wrong moment.
   [[nodiscard]] std::vector<Entry> visible() {
     prune(now());
     std::vector<Entry> out = entries;
@@ -147,7 +143,7 @@ inline Queue &queue() {
   return shared;
 }
 
-// The sink holds target by reference, so target must outlive the attachment.
+// The sink holds target by reference; target must outlive it.
 inline void attach(Queue &target) {
   sound_system::SoundLibrary::get().set_caption_sink(
       [&target](const std::string &name,
@@ -266,5 +262,5 @@ inline void draw(float screen_width, float screen_height, Style style = {}) {
   draw(queue(), screen_width, screen_height, sound_system::listener(), style);
 }
 
-} // namespace closed_captions
-} // namespace afterhours
+}
+}
