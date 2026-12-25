@@ -131,7 +131,7 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
   mix(static_cast<std::uint64_t>(font_size * 64.f));
   mix(static_cast<std::uint64_t>(static_cast<std::int64_t>(spacing * 64.f)));
   mix(static_cast<std::uint64_t>(horizontal_scale * 4096.f));
-  mix(tabular_numbers ? 0x7ab1ull : 0x9a1ull); // digits widen, breaks move
+  mix(tabular_numbers ? 0x7ab1ull : 0x9a1ull);
   return h;
 }
 

@@ -14,10 +14,10 @@
 namespace afterhours {
 namespace ui {
 
-// Opt-in: raylib adds historical +1/gap, sokol subtracts it; em has no constant.
+// Raylib +1/gap, sokol subtracts it; em has no constant.
 inline float tracking_em(float font_px, float em) {
   if (!std::isfinite(font_px) || font_px <= 0.f || !std::isfinite(em))
-    return 1.f; // the historical constant, rather than a broken advance
+    return 1.f;
   const float extra = em * font_px;
 #ifdef AFTER_HOURS_SOKOL
   return 1.f + extra;
@@ -98,7 +98,7 @@ Vector2Type measure_with_tabular(const std::string &text, bool tabular,
 
 struct TabularToken {
   std::string text;
-  float x = 0.f; // draw origin, relative to the line's origin
+  float x = 0.f;
   float width = 0.f;
   bool digit = false;
 };
@@ -125,7 +125,7 @@ std::vector<TabularToken> tabular_tokens(const std::string &text,
     const float natural = measure(text.substr(0, end)).x - token.width;
     token.x = natural + shift;
     if (digit && cell > token.width) {
-      token.x += (cell - token.width) * 0.5f; // centred, like a real figure
+      token.x += (cell - token.width) * 0.5f;
       shift += cell - token.width;
     }
     tokens.push_back(std::move(token));
@@ -134,6 +134,6 @@ std::vector<TabularToken> tabular_tokens(const std::string &text,
   return tokens;
 }
 
-} // namespace detail
-} // namespace ui
-} // namespace afterhours
+}
+}
+}

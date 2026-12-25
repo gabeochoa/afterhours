@@ -618,7 +618,7 @@ struct ComponentConfig {
   }
   ComponentConfig &with_letter_spacing(float spacing) {
     letter_spacing = spacing;
-    letter_spacing_em.reset(); // last spelling wins, never both
+    letter_spacing_em.reset(); // last spelling wins
     return *this;
   }
   ComponentConfig &with_letter_spacing_em(float em) {

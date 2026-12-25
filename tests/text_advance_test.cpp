@@ -67,7 +67,7 @@ static std::vector<DrawCall> drawn_text(bool batched, ComponentConfig config) {
 TEST(em_tracking_has_no_constant_in_it) {
   CHECK_APPROX(tracking_em(20.f, 0.05f), 1.f);
   CHECK_APPROX(tracking_em(40.f, 0.05f), 2.f);
-  CHECK_APPROX(tracking_em(20.f, 0.f), 0.f); // the face's own advances
+  CHECK_APPROX(tracking_em(20.f, 0.f), 0.f);
   CHECK_APPROX(tracking_em(20.f, -0.02f), -0.4f);
   CHECK_APPROX(TextAdvance{}.spacing(20.f, 0.f), 1.f);
   CHECK_APPROX(TextAdvance{}.spacing(20.f, 3.f), 4.f);
@@ -83,9 +83,9 @@ TEST(em_tracking_moves_measure_and_both_renderers_the_same) {
     CHECK(plain.size() == 1 && em.size() == 1 && zero.size() == 1);
     if (plain.empty() || em.empty() || zero.empty())
       continue;
-    CHECK_APPROX(plain[0].rect.x, 400.f - 43.f); // 1px constant
-    CHECK_APPROX(em[0].rect.x, 400.f - 46.f);    // 0.1em of 20 = 2 a gap
-    CHECK_APPROX(zero[0].rect.x, 400.f - 40.f);  // constant gone
+    CHECK_APPROX(plain[0].rect.x, 400.f - 43.f);
+    CHECK_APPROX(em[0].rect.x, 400.f - 46.f);
+    CHECK_APPROX(zero[0].rect.x, 400.f - 40.f);
   }
   ui_test::ImmTestHarness h;
   install_face(h);
@@ -116,13 +116,13 @@ TEST(tabular_digits_line_up_in_measure_and_draw) {
   for (bool batched : {false, true}) {
     const auto ones = drawn_text(batched, box("x111x").with_tabular_numbers());
     const auto eights = drawn_text(batched, box("x888x").with_tabular_numbers());
-    CHECK(ones.size() == 5 && eights.size() == 5); // x, digit, digit, digit, x
+    CHECK(ones.size() == 5 && eights.size() == 5);
     if (ones.size() != 5 || eights.size() != 5)
       continue;
     CHECK_APPROX(ones.front().rect.x, eights.front().rect.x);
     CHECK_APPROX(ones.back().rect.x, eights.back().rect.x);
     CHECK(ones[1].rect.x > eights[1].rect.x + 2.f);
-    CHECK_APPROX(ones[1].rect.x - eights[1].rect.x, 3.f); // (12-6)/2
+    CHECK_APPROX(ones[1].rect.x - eights[1].rect.x, 3.f);
   }
 }
 
@@ -267,7 +267,7 @@ TEST(the_auto_fit_floor_follows_the_zoom_only_when_asked) {
   theme.min_font_size = 0.f;
   theme.min_font_scales_with_ui_scale = false;
   theme.ui_scale = 2.f;
-  CHECK_APPROX(fitted(), MIN_FONT_SIZE); // default pixels don't move
+  CHECK_APPROX(fitted(), MIN_FONT_SIZE);
   theme.min_font_scales_with_ui_scale = true;
   theme.text_scale = 1.f;
   CHECK_APPROX(fitted(), MIN_FONT_SIZE * 2.f);

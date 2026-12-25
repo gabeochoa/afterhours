@@ -63,7 +63,7 @@ static Ink ink_of(bool batched, const std::vector<ComponentConfig> &configs) {
   for (int y = 0; y < capture->height; ++y)
     for (int x = 0; x < capture->width; ++x) {
       const size_t at = (static_cast<size_t>(y) * capture->width + x) * 4;
-      if (capture->pixels[at] < 90) // background is 18
+      if (capture->pixels[at] < 90)
         continue;
       ink.left = std::min(ink.left, x);
       ink.right = std::max(ink.right, x);
@@ -85,9 +85,9 @@ TEST(tabular_glyphs_end_where_their_neighbours_do) {
             batched ? "batched" : "immediate", p1.right, p8.right, t1.right,
             t8.right);
     CHECK(p1.count > 300 && t1.count > 300);
-    CHECK(p8.right - p1.right > 12);          // the face really is proportional
-    CHECK(std::abs(t8.right - t1.right) <= 2); // the x didn't move
-    CHECK(t1.right >= p8.right - 4);           // widened to the widest digit
+    CHECK(p8.right - p1.right > 12);
+    CHECK(std::abs(t8.right - t1.right) <= 2);
+    CHECK(t1.right >= p8.right - 4);
   }
 }
 
@@ -101,7 +101,7 @@ TEST(em_tracking_widens_real_glyphs_with_the_size) {
           plain.right - plain.left, loose.right - loose.left,
           tight.right - tight.left);
   CHECK(loose.right - plain.right >= 28);
-  CHECK(plain.right - tight.right >= 4); // dropping the constant is visible
+  CHECK(plain.right - tight.right >= 4);
 }
 
 int main() {
