@@ -454,6 +454,7 @@ lighting_zones_test \
 	texture_usable_raylib_test \
 	texture_rgba_io_test \
 	per_draw_filter_test \
+	circle_segments_raylib_test \
 	stepper_test \
 	bg_inset_test \
 	styling_test \
@@ -975,6 +976,9 @@ $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/circle_segments_raylib_test: circle_segments_raylib_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 
 # Windows/Vulkan cross-build (from macOS, via zig). The .exes link on the Mac

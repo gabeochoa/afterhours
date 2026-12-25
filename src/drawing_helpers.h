@@ -15,6 +15,8 @@
 // Rect geometry lives beside the draw calls that consume it.
 #include "rect.h"
 
+#include "arc_segments.h"
+
 #ifdef AFTER_HOURS_USE_RAYLIB
 #include "backends/raylib/drawing_helpers.h"
 #elif defined(AFTER_HOURS_SOKOL)

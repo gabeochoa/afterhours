@@ -4,7 +4,7 @@
 // the style of sokol_blend_test: headless Metal, offscreen readback.
 //
 //   #78 draw_circle_v truncated its centre to int (sokol only; raylib
-//       passes the float centre through).
+//       passes float through); fixed 32 chords showed flats.
 //   #25 a rounded rect with mixed round/sharp corners drew a diagonal
 //       slice across the sharp corners.
 //   #80/#110 boxes rasterize 1px bigger / shifted up-left: probed with a
@@ -17,6 +17,7 @@
 #endif
 
 #include <afterhours/src/graphics.h>
+#include <afterhours/src/arc_segments.h>
 #include <afterhours/src/backends/sokol/drawing_helpers.h>
 
 #include "ui_test_harness.h"
@@ -101,6 +102,124 @@ int main() {
       check(std::abs(cx - 20.9) < 0.35 && std::abs(cy - 20.9) < 0.35,
             "#78 circle centroid sits at the fractional centre");
     }
+  }
+
+  {
+    namespace arc = afterhours::arc;
+    bool small_unchanged = true;
+    for (const float r : {0.5f, 1.f, 3.7f, 4.f, 8.f, 16.f, 20.f, 32.f, 50.f})
+      small_unchanged =
+          small_unchanged && arc::segments_for_radius(r) == 32;
+    check(small_unchanged, "#78 small circles keep exactly 32 chords");
+    check(arc::segments_for_radius(200.f) > 32 &&
+              arc::segments_for_radius(400.f) >
+                  arc::segments_for_radius(200.f) &&
+              arc::segments_for_radius(1000.f) >
+                  arc::segments_for_radius(400.f),
+          "#78 the count grows with the radius");
+    check(arc::segments_for_radius(1e9f) == arc::kMaxSegments &&
+              arc::segments_for_radius(-5.f) == 32 &&
+              arc::segments_for_radius(0.f) == 32,
+          "#78 a stray radius is clamped, not cast from a NaN");
+    bool within = true;
+    for (float r = 1.f; r <= 3000.f; r *= 1.25f) {
+      const int n = arc::segments_for_radius(r);
+      const double sagitta = r * (1.0 - std::cos(3.14159265358979 / n));
+      within = within && sagitta <= 0.26;
+    }
+    check(within, "#78 no chord sags more than a quarter pixel inside");
+    check(arc::segments_for_sweep(100.f, 360.f) ==
+                  arc::segments_for_radius(100.f) &&
+              arc::segments_for_sweep(100.f, 90.f) <
+                  arc::segments_for_radius(100.f) &&
+              arc::segments_for_sweep(100.f, -90.f) ==
+                  arc::segments_for_sweep(100.f, 90.f) &&
+              arc::segments_for_sweep(100.f, 0.f) == 4,
+          "#78 a sweep gets its share of the whole turn");
+
+    auto deficit = [&](const std::vector<uint8_t> &px, float cx, float cy,
+                       float r, long &outside) {
+      long missing = 0;
+      outside = 0;
+      for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+          const double d = std::hypot(x + 0.5 - cx, y + 0.5 - cy);
+          if (d <= r - 0.5 && !lit(px, x, y)) missing++;
+          if (d >= r + 0.5 && lit(px, x, y)) outside++;
+        }
+      return missing;
+    };
+
+    const float cx = -160.f, cy = -160.f, r = 330.f;
+    long outside_new = 0, outside_old = 0;
+    auto now = render([&] { afterhours::draw_circle_v({cx, cy}, r, WHITE); });
+    auto was = render([&] {
+      afterhours::draw_circle_sector({cx, cy}, r, 0.f, 360.f, 32, WHITE);
+    });
+    const long missing_new = deficit(now, cx, cy, r, outside_new);
+    const long missing_old = deficit(was, cx, cy, r, outside_old);
+    printf("  #78 r=330 rim deficit: 32 chords %ld px, adaptive (%d) %ld px; "
+           "outside %ld/%ld\n",
+           missing_old, arc::segments_for_radius(r), missing_new, outside_old,
+           outside_new);
+    check(missing_old > 40, "#78 the old 32 chords really did cut the rim");
+    check(missing_new * 3 < missing_old,
+          "#78 adaptive chords put the rim back on the circle");
+    check(outside_new == 0, "#78 and don't paint outside it");
+
+    auto ring = render([&] {
+      afterhours::draw_ring_segment(cx, cy, 0.f, r, 0.f, 360.f, 0, WHITE);
+    });
+    auto sector = render([&] {
+      afterhours::draw_circle_sector({cx, cy}, r, 0.f, 360.f, 0, WHITE);
+    });
+    long ring_differs = 0, sector_differs = 0;
+    for (int y = 0; y < H; y++)
+      for (int x = 0; x < W; x++) {
+        if (lit(ring, x, y) != lit(now, x, y)) ring_differs++;
+        if (lit(sector, x, y) != lit(now, x, y)) sector_differs++;
+      }
+    printf("  #78 rim disagreement with the disc: ring %ld px, sector %ld px\n",
+           ring_differs, sector_differs);
+    check(ring_differs == 0, "#78 a ring shares the disc's rim");
+    check(sector_differs == 0, "#78 so does a sector");
+
+    auto octagon = render([&] {
+      afterhours::draw_ring_segment(100.f, 100.f, 0.f, 90.f, 0.f, 360.f, 8,
+                                    WHITE);
+    });
+    long outside_oct = 0;
+    const long missing_oct = deficit(octagon, 100.f, 100.f, 90.f, outside_oct);
+    printf("  #78 explicit 8 chords: %ld px inside its circle unpainted\n",
+           missing_oct);
+    check(missing_oct > 500, "#78 an explicit count still draws that polygon");
+
+    auto dot = render(
+        [] { afterhours::draw_circle_v(Vector2Type{15.5f, 15.5f}, 3.7f, WHITE); });
+    long outside_dot = 0;
+    check(deficit(dot, 15.5f, 15.5f, 3.7f, outside_dot) == 0 && outside_dot == 0,
+          "#78 the 3.7px dot still covers its circle exactly");
+
+    auto outline = render(
+        [&] { afterhours::draw_circle_lines_v({cx, cy}, r, WHITE); });
+    long stray = 0, rim = 0;
+    for (int y = 0; y < H; y++)
+      for (int x = 0; x < W; x++)
+        if (lit(outline, x, y)) {
+          rim++;
+          if (std::abs(std::hypot(x + 0.5 - cx, y + 0.5 - cy) - r) > 1.5) stray++;
+        }
+    printf("  #78 outline: %ld px, %ld of them off the circle\n", rim, stray);
+    check(rim > 100 && stray == 0, "#78 the outline follows the circle");
+
+    auto gradient = render([&] {
+      afterhours::draw_circle_gradient(static_cast<int>(cx), static_cast<int>(cy),
+                                       r, WHITE, WHITE);
+    });
+    long outside_grad = 0;
+    const long missing_grad = deficit(gradient, cx, cy, r, outside_grad);
+    check(missing_grad == missing_new && outside_grad == 0,
+          "#78 a gradient disc shares the filled disc's rim");
   }
 
   // #25: only the top-left corner rounded (bit 3). The sharp corners must

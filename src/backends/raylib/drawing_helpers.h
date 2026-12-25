@@ -1,6 +1,7 @@
 
 #pragma once
 
+#include "../../arc_segments.h"
 #include "../../blend.h"
 
 #include <bitset>
@@ -364,6 +365,7 @@ inline void draw_rectangle_gradient_ex(const RectangleType rect, const Color tl,
   raylib::DrawRectangleGradientEx(rect, tl, bl, tr, br);
 }
 
+// Raylib gradient fan fixed.
 inline void draw_circle_gradient(int centerX, int centerY, float radius,
                                  Color inner, Color outer) {
 #if RAYLIB_VERSION_MAJOR >= 6
@@ -424,9 +426,13 @@ inline void draw_texture_npatch(const raylib::Texture2D texture,
 }
 
 // Draw a ring segment (arc with thickness)
+// segments<4: shared, not halved heuristic.
 inline void draw_ring_segment(float centerX, float centerY, float innerRadius,
                               float outerRadius, float startAngle,
                               float endAngle, int segments, Color color) {
+  if (segments < 4)
+    segments = arc::segments_for_sweep(std::max(innerRadius, outerRadius),
+                                       endAngle - startAngle);
   raylib::DrawRing(raylib::Vector2{centerX, centerY}, innerRadius, outerRadius,
                    startAngle, endAngle, segments, color);
 }
@@ -434,8 +440,8 @@ inline void draw_ring_segment(float centerX, float centerY, float innerRadius,
 // Draw a full ring (circle with hole)
 inline void draw_ring(float centerX, float centerY, float innerRadius,
                       float outerRadius, int segments, Color color) {
-  raylib::DrawRing(raylib::Vector2{centerX, centerY}, innerRadius, outerRadius,
-                   0.0f, 360.0f, segments, color);
+  draw_ring_segment(centerX, centerY, innerRadius, outerRadius, 0.0f, 360.0f,
+                    segments, color);
 }
 
 // Draw a ring outline (inner + outer arcs with end caps)
@@ -446,6 +452,9 @@ inline void draw_ring_lines(float centerX, float centerY, float innerRadius,
                   RectangleType{centerX - outerRadius, centerY - outerRadius,
                                 2 * outerRadius, 2 * outerRadius},
                   color, "");
+  if (segments < 4)
+    segments = arc::segments_for_sweep(std::max(innerRadius, outerRadius),
+                                       endAngle - startAngle);
   raylib::DrawRingLines(raylib::Vector2{centerX, centerY}, innerRadius,
                         outerRadius, startAngle, endAngle, segments, color);
 }
@@ -681,18 +690,44 @@ inline RectangleType get_collision_rec(RectangleType a, RectangleType b) {
 }
 
 // Circle drawing primitives
-inline void draw_circle(int centerX, int centerY, float radius, Color color) {
-  raylib::DrawCircle(centerX, centerY, radius, color);
-}
-
+// SectorLines draws radii, so outline emitted here.
 inline void draw_circle_v(Vector2Type center, float radius, Color color) {
   capture::record("circle", RectangleType{center.x - radius, center.y - radius, 2 * radius, 2 * radius}, color, "");
-  raylib::DrawCircleV(center, radius, color);
+  raylib::DrawCircleSector(center, radius, 0.0f, 360.0f,
+                           arc::segments_for_radius(radius), color);
 }
 
-inline void draw_circle_lines(int centerX, int centerY, float radius,
-                              Color color) {
-  raylib::DrawCircleLines(centerX, centerY, radius, color);
+inline void draw_circle(int centerX, int centerY, float radius, Color color) {
+  raylib::DrawCircleSector(
+      raylib::Vector2{static_cast<float>(centerX),
+                      static_cast<float>(centerY)},
+      radius, 0.0f, 360.0f, arc::segments_for_radius(radius), color);
+}
+
+namespace detail_arc {
+inline void circle_lines(Vector2Type center, float radius, Color color) {
+  const int segments = arc::segments_for_radius(radius);
+  // Bind shapes texture, not last draw.
+  const raylib::Texture2D shapes = raylib::GetShapesTexture();
+  const raylib::Rectangle rec = raylib::GetShapesTextureRectangle();
+  const float u = (rec.x + rec.width * 0.5f) / static_cast<float>(shapes.width);
+  const float v =
+      (rec.y + rec.height * 0.5f) / static_cast<float>(shapes.height);
+  raylib::rlSetTexture(shapes.id);
+  raylib::rlBegin(RL_LINES);
+  raylib::rlColor4ub(color.r, color.g, color.b, color.a);
+  for (int i = 0; i < segments; i++) {
+    for (const int j : {i, i + 1}) {
+      const float a =
+          static_cast<float>(j) * 2.0f * PI / static_cast<float>(segments);
+      raylib::rlTexCoord2f(u, v);
+      raylib::rlVertex2f(center.x + radius * std::cos(a),
+                         center.y + radius * std::sin(a));
+    }
+  }
+  raylib::rlEnd();
+  raylib::rlSetTexture(0);
+}
 }
 
 inline void draw_circle_lines_v(Vector2Type center, float radius,
@@ -701,24 +736,34 @@ inline void draw_circle_lines_v(Vector2Type center, float radius,
                   RectangleType{center.x - radius, center.y - radius,
                                 2 * radius, 2 * radius},
                   color, "");
-  raylib::DrawCircleLinesV(center, radius, color);
+  detail_arc::circle_lines(center, radius, color);
+}
+
+inline void draw_circle_lines(int centerX, int centerY, float radius,
+                              Color color) {
+  detail_arc::circle_lines(
+      Vector2Type{static_cast<float>(centerX), static_cast<float>(centerY)},
+      radius, color);
 }
 
 inline void draw_circle_sector(Vector2Type center, float radius,
                                float startAngle, float endAngle, int segments,
                                Color color) {
-  raylib::DrawCircleSector(center, radius, startAngle, endAngle, segments,
-                           color);
+  raylib::DrawCircleSector(
+      center, radius, startAngle, endAngle,
+      arc::sector_segments(radius, endAngle - startAngle, segments),
+      color);
 }
 
 inline void draw_circle_sector_lines(Vector2Type center, float radius,
                                      float startAngle, float endAngle,
                                      int segments, Color color) {
-  raylib::DrawCircleSectorLines(center, radius, startAngle, endAngle, segments,
-                                color);
+  raylib::DrawCircleSectorLines(
+      center, radius, startAngle, endAngle,
+      arc::sector_segments(radius, endAngle - startAngle, segments),
+      color);
 }
 
-// Ellipse drawing primitives
 inline void draw_ellipse(int centerX, int centerY, float radiusH, float radiusV,
                          Color color) {
   raylib::DrawEllipse(centerX, centerY, radiusH, radiusV, color);

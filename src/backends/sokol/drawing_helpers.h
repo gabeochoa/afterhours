@@ -1,6 +1,7 @@
 
 #pragma once
 
+#include "../../arc_segments.h"
 #include "../../blend.h"
 
 #include <bitset>
@@ -401,7 +402,7 @@ inline void draw_rectangle_gradient_ex(const RectangleType rect, const Color tl,
 
 inline void draw_circle_gradient(int centerX, int centerY, float radius,
                                  Color inner, Color outer) {
-  constexpr int SEGMENTS = 40;
+  const int SEGMENTS = arc::segments_for_radius(radius);
   const float cx = static_cast<float>(centerX);
   const float cy = static_cast<float>(centerY);
   sgl_begin_triangles();
@@ -505,15 +506,8 @@ inline void draw_ring_segment(float centerX, float centerY, float innerRadius,
     endAngle = tmp;
   }
 
-  if (segments < 4) {
-    // Estimate segments from a smooth-error heuristic (matches raylib).
-    float th =
-        acosf(2.0f * powf(1.0f - 0.5f / outerRadius, 2.0f) - 1.0f);
-    segments =
-        static_cast<int>((endAngle - startAngle) / (th * RAD2DEG) / 2.0f);
-    if (segments <= 0)
-      segments = 4;
-  }
+  if (segments < 4)
+    segments = arc::segments_for_sweep(outerRadius, endAngle - startAngle);
 
   // Special case: a degenerate inner radius makes this a circle sector.
   const float stepLength =
@@ -577,14 +571,8 @@ inline void draw_ring_lines(float centerX, float centerY, float innerRadius,
     startAngle = endAngle;
     endAngle = tmp;
   }
-  if (segments < 4) {
-    float th =
-        acosf(2.0f * powf(1.0f - 0.5f / outerRadius, 2.0f) - 1.0f);
-    segments =
-        static_cast<int>((endAngle - startAngle) / (th * RAD2DEG) / 2.0f);
-    if (segments <= 0)
-      segments = 4;
-  }
+  if (segments < 4)
+    segments = arc::segments_for_sweep(outerRadius, endAngle - startAngle);
   const float step = (endAngle - startAngle) / static_cast<float>(segments);
   metal_draw_detail::set_color(color);
   for (int ring = 0; ring < 2; ring++) {
@@ -895,7 +883,7 @@ inline RectangleType get_collision_rec(RectangleType a, RectangleType b) {
 
 inline void draw_circle_filled(float cx, float cy, float radius,
                                Color color) {
-  constexpr int SEGMENTS = 32;
+  const int SEGMENTS = arc::segments_for_radius(radius);
   sgl_begin_triangle_strip();
   metal_draw_detail::set_color(color);
   for (int i = 0; i <= SEGMENTS; i++) {
@@ -919,7 +907,7 @@ inline void draw_circle_v(Vector2Type center, float radius, Color color) {
 
 inline void draw_circle_lines(int centerX, int centerY, float radius,
                               Color color) {
-  constexpr int SEGMENTS = 32;
+  const int SEGMENTS = arc::segments_for_radius(radius);
   sgl_begin_line_strip();
   metal_draw_detail::set_color(color);
   float cx = static_cast<float>(centerX);
@@ -938,7 +926,7 @@ inline void draw_circle_lines_v(Vector2Type center, float radius,
                   RectangleType{center.x - radius, center.y - radius,
                                 2 * radius, 2 * radius},
                   color, "");
-  constexpr int SEGMENTS = 32;
+  const int SEGMENTS = arc::segments_for_radius(radius);
   sgl_begin_line_strip();
   metal_draw_detail::set_color(color);
   for (int i = 0; i <= SEGMENTS; i++) {
@@ -967,15 +955,7 @@ inline void draw_circle_sector(Vector2Type center, float radius,
     endAngle = tmp;
   }
 
-  const int minSegments =
-      static_cast<int>(ceilf((endAngle - startAngle) / 90.0f));
-  if (segments < minSegments) {
-    float th = acosf(2.0f * powf(1.0f - 0.5f / radius, 2.0f) - 1.0f);
-    segments =
-        static_cast<int>((endAngle - startAngle) / (th * RAD2DEG) / 2.0f);
-    if (segments <= 0)
-      segments = minSegments;
-  }
+  segments = arc::sector_segments(radius, endAngle - startAngle, segments);
 
   const float stepLength =
       (endAngle - startAngle) / static_cast<float>(segments);
@@ -1009,15 +989,7 @@ inline void draw_circle_sector_lines(Vector2Type center, float radius,
     endAngle = tmp;
   }
 
-  const int minSegments =
-      static_cast<int>(ceilf((endAngle - startAngle) / 90.0f));
-  if (segments < minSegments) {
-    float th = acosf(2.0f * powf(1.0f - 0.5f / radius, 2.0f) - 1.0f);
-    segments =
-        static_cast<int>((endAngle - startAngle) / (th * RAD2DEG) / 2.0f);
-    if (segments <= 0)
-      segments = minSegments;
-  }
+  segments = arc::sector_segments(radius, endAngle - startAngle, segments);
 
   // Draw the cap lines to the center only when the sector is not a full
   // circle (matches raylib's showCapLines behaviour).
@@ -1042,7 +1014,8 @@ inline void draw_circle_sector_lines(Vector2Type center, float radius,
 // Draw a filled ellipse as a triangle fan (a circle scaled per-axis).
 inline void draw_ellipse(int centerX, int centerY, float radiusH,
                          float radiusV, Color color) {
-  constexpr int SEGMENTS = 36;
+  const int SEGMENTS =
+      arc::segments_for_radius(std::max(radiusH, radiusV));
   const float cx = static_cast<float>(centerX);
   const float cy = static_cast<float>(centerY);
   metal_draw_detail::set_color(color);
@@ -1061,7 +1034,8 @@ inline void draw_ellipse(int centerX, int centerY, float radiusH,
 // Draw the outline of an ellipse as a closed line loop.
 inline void draw_ellipse_lines(int centerX, int centerY, float radiusH,
                                float radiusV, Color color) {
-  constexpr int SEGMENTS = 36;
+  const int SEGMENTS =
+      arc::segments_for_radius(std::max(radiusH, radiusV));
   const float cx = static_cast<float>(centerX);
   const float cy = static_cast<float>(centerY);
   metal_draw_detail::set_color(color);
