@@ -22,18 +22,24 @@ namespace ui {
 
 namespace arabic_detail {
 
+// Permissive: masked, truncated as-is.
+inline uint32_t decode_one(std::string_view s, size_t i, size_t &len) {
+  const unsigned char c = static_cast<unsigned char>(s[i]);
+  uint32_t cp = c;
+  len = 1;
+  if (c >= 0xF0) { cp = c & 7; len = 4; }
+  else if (c >= 0xE0) { cp = c & 15; len = 3; }
+  else if (c >= 0xC0) { cp = c & 31; len = 2; }
+  for (size_t k = 1; k < len && i + k < s.size(); ++k)
+    cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
+  return cp;
+}
+
 inline std::vector<uint32_t> decode(std::string_view s) {
   std::vector<uint32_t> out;
   for (size_t i = 0; i < s.size();) {
-    const unsigned char c = static_cast<unsigned char>(s[i]);
-    uint32_t cp = c;
     size_t len = 1;
-    if (c >= 0xF0) { cp = c & 7; len = 4; }
-    else if (c >= 0xE0) { cp = c & 15; len = 3; }
-    else if (c >= 0xC0) { cp = c & 31; len = 2; }
-    for (size_t k = 1; k < len && i + k < s.size(); ++k)
-      cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
-    out.push_back(cp);
+    out.push_back(decode_one(s, i, len));
     i += len;
   }
   return out;
@@ -169,10 +175,18 @@ inline std::vector<uint32_t> shape_word(const std::vector<uint32_t> &in) {
 
 } // namespace arabic_detail
 
+// Same decoder; <0xC0 never Arabic.
 inline bool contains_arabic(std::string_view text) {
-  for (uint32_t cp : arabic_detail::decode(text))
-    if (arabic_detail::is_arabic(cp))
+  for (size_t i = 0; i < text.size();) {
+    if (static_cast<unsigned char>(text[i]) < 0xC0) {
+      i++;
+      continue;
+    }
+    size_t len = 1;
+    if (arabic_detail::is_arabic(arabic_detail::decode_one(text, i, len)))
       return true;
+    i += len;
+  }
   return false;
 }
 

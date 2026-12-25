@@ -197,6 +197,7 @@ ALL_TESTS := \
 	chart_options_test \
 	system_profile_test \
 	allocation_counters_test \
+	per_frame_allocations_test \
 	system_groups_test \
 	plugin_context_test \
 	profiling_test \
