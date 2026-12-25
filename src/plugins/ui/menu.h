@@ -58,6 +58,8 @@ inline constexpr int kNoMenuSelection = -1;
 // Tracks the opening edge, panel, and focus to restore on dismissal.
 struct HasMenuState : BaseComponent {
   bool was_open_last_frame = false;
+  bool anchor_press_began_while_open = false;
+  bool anchor_press_ended = false;
   EntityID panel = -1;
   EntityHandle restore_focus = EntityHandle::invalid();
 };
@@ -92,6 +94,52 @@ bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
 // The upward walk lives on UIContext so the hover query shares it.
 template <typename Ctx> bool focus_within(Ctx &ctx, EntityID id) {
   return ctx.focus_in_subtree(id);
+}
+
+template <typename Ctx>
+// Press dismisses; latch suppresses later click, expires if dragged off.
+void apply_anchor_toggle(Ctx &ctx, HasMenuState *state, Entity &anchor,
+                         bool &open) {
+  if (!anchor.template has<HasClickListener>()) {
+    warn_once(anchor.id,
+              "popover anchor {} has no click listener, so clicking it can "
+              "never toggle the panel. Anchor to a button(), or keep the "
+              "rect spelling and own `open` yourself.",
+              anchor.id);
+    return;
+  }
+  const bool disabled = is_disabled(anchor);
+  const bool clicked = anchor.template get<HasClickListener>().down && !disabled;
+  if (!state) {
+    if (clicked)
+      open = !open;
+    return;
+  }
+  if (clicked) {
+    if (state->anchor_press_began_while_open)
+      state->anchor_press_began_while_open = state->anchor_press_ended = false;
+    else
+      open = !open;
+  } else if (state->anchor_press_ended) {
+    state->anchor_press_began_while_open = state->anchor_press_ended = false;
+  }
+  if (ctx.mouse.just_pressed) {
+    if (!state->anchor_press_began_while_open) {
+      state->anchor_press_began_while_open =
+          open && state->was_open_last_frame && !disabled &&
+          is_point_inside_entity_tree(anchor.id, ctx.mouse.pos);
+      state->anchor_press_ended = false;
+    }
+  }
+  if (ctx.mouse.just_released && state->anchor_press_began_while_open)
+    state->anchor_press_ended = true;
+}
+
+inline RectangleType anchor_screen_rect(const Entity &anchor) {
+  RectangleType rect = anchor.get<UIComponent>().rect();
+  if (anchor.has<HasUIModifiers>())
+    rect = anchor.get<HasUIModifiers>().apply_modifier(rect);
+  return ui::detail::apply_ancestor_transform(anchor, rect);
 }
 } // namespace detail
 
@@ -388,15 +436,22 @@ int dropdown_menu(HasUIContext auto &ctx, EntityParent ep_pair,
 
   // Square too: an open menu butts straight up against the trigger, and a
   // rounded trigger notches that seam.
-  if (button(ctx, mk(entity, 0),
+  auto trigger =
+      button(ctx, mk(entity, 0),
              ComponentConfig::inherit_from(config, "dropdown_menu_trigger")
                  .with_size(ComponentSize{percent(1.0f), config.size.y_axis})
                  .disable_rounded_corners()
-                 .with_label(label)))
-    open = !open;
+                 .with_label(label));
+
+  auto menu_pair = mk(entity, 1);
+  auto [menu_entity, menu_parent] = deref(menu_pair);
+  (void)menu_parent;
+  detail::apply_anchor_toggle(
+      ctx, &menu_entity.template addComponentIfMissing<HasMenuState>(),
+      trigger.ent(), open);
 
   const RectangleType anchor = entity.template get<UIComponent>().rect();
-  return menu_list(ctx, mk(entity, 1), items, anchor, open,
+  return menu_list(ctx, menu_pair, items, anchor, open,
                    overlay::Placement::Below, config);
 }
 
@@ -488,6 +543,30 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   state.was_open_last_frame = open;
 
   return ElementResult{true, panel.ent()};
+}
+
+inline ElementResult
+popover(HasUIContext auto &ctx, EntityParent ep_pair, Entity &anchor,
+        bool &open, overlay::Placement preferred = overlay::Placement::Below,
+        ComponentConfig config = ComponentConfig()) {
+  auto [entity, parent] = deref(ep_pair);
+  (void)parent;
+  detail::apply_anchor_toggle(
+      ctx,
+      entity.template has<HasMenuState>()
+          ? &entity.template get<HasMenuState>()
+          : nullptr,
+      anchor, open);
+  return popover(ctx, ep_pair, detail::anchor_screen_rect(anchor), open,
+                 preferred, config);
+}
+
+inline ElementResult
+popover(HasUIContext auto &ctx, EntityParent ep_pair,
+        const ElementResult &anchor, bool &open,
+        overlay::Placement preferred = overlay::Placement::Below,
+        ComponentConfig config = ComponentConfig()) {
+  return popover(ctx, ep_pair, anchor.ent(), open, preferred, config);
 }
 
 } // namespace imm
