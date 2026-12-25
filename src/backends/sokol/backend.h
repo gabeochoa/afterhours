@@ -75,7 +75,7 @@ extern "C" void metal_set_window_min_size(int width, int height);
 extern "C" bool metal_window_resize_pending(void);
 extern "C" void metal_install_live_resize_draw(void);
 #endif
-// SOKOL_METAL, not legacy alias. 1 if synchronous draw issued.
+// SOKOL_METAL, not legacy alias.
 #if defined(SOKOL_METAL) && defined(__APPLE__)
 extern "C" int metal_drive_one_frame(void);
 #endif
@@ -500,7 +500,7 @@ inline void sokol_init_cb() {
 inline void sokol_frame_cb() {
   if (g_in_frame_callback)
     return;
-  // Driven: caller chose rate; cadence would drop half / all on-demand.
+  // Caller chose rate; cadence would drop frames.
   const bool driven = g_drive_frame_pending;
   g_drive_frame_pending = false;
   const bool requested =
@@ -1356,7 +1356,7 @@ struct MetalPlatformAPI {
     const std::uint64_t before = metal_detail::g_frame_callbacks_run;
     metal_detail::g_drive_frame_pending = true;
     const bool drew = ::metal_drive_one_frame() != 0;
-    // Never leave mark set for ordinary callback.
+    // Never leave mark for ordinary callback.
     metal_detail::g_drive_frame_pending = false;
     if (metal_detail::g_frame_callbacks_run != before)
       return DriveFrameResult::Ran;

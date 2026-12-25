@@ -70,10 +70,10 @@ struct Fixture {
 
 void press_key(int key) {
   testing::input_injector::set_key_down(key);
-  testing::input_injector::reset_frame(); // the press lands next frame
+  testing::input_injector::reset_frame();
 }
 
-} // namespace
+}
 
 int main() {
   {
@@ -135,7 +135,7 @@ int main() {
 
     f.reset_input();
     f.ctx->claim_pointer_ownership();
-    f.collect_widget_down(); // collected before the UI ran this frame
+    f.collect_widget_down();
     f.begin_frame();
     check(f.ctx->last_action == Action::None,
           "an owned frame takes no action from the collector");
@@ -185,7 +185,7 @@ int main() {
     Entity &other_entity = EntityHelper::createEntity();
     auto &other = other_entity.addComponent<ui::UIContext<Action>>();
     f.ctx->claim_pointer_ownership();
-    f.ctx->claim_pointer_ownership(); // same context, still one claim
+    f.ctx->claim_pointer_ownership();
     other.claim_pointer_ownership();
     f.ctx->release_pointer_ownership();
     check(external_input::owned(), "one tracker closing doesn't hand back another's input");

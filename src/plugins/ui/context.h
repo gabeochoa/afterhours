@@ -189,7 +189,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   bool pointer_owned_externally = false;
 
-  // Tracker has pointer+keyboard; claim before, release after.
   void claim_pointer_ownership() {
     if (!pointer_owned_externally)
       external_input::claim();
@@ -204,7 +203,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     if (!pointer_owned_externally)
       return;
     pointer_owned_externally = false;
-    // Drain before handing back.
     input::drain_keyboard();
     external_input::release();
     last_action = InputAction::None;
@@ -213,7 +211,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     all_actions_repeat.reset();
   }
 
-  // After tracker, before release; consumed release is not a click.
+  // After tracker: consumed release is not click.
   bool report_externally_consumed_release(int button) {
     const bool was_down =
         input::report_externally_consumed_mouse_release(button);

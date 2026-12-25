@@ -137,7 +137,7 @@ int green_at(int x, int y) {
   if (!cap) return -1;
   return cap->pixels[(static_cast<size_t>(y) * 480 + x) * 4 + 1];
 }
-} // namespace
+}
 
 static void windowed_menu() {
   alarm(20);
@@ -160,7 +160,7 @@ static void windowed_menu() {
     afterhours::draw_render_texture(rt, 0, 0, afterhours::Color{255, 255, 255, 255});
     g::end_drawing();
     if (tracking && tracking_frames == 12)
-      green_while_tracking = green_at(160, 100); // bar reaches 180 by now
+      green_while_tracking = green_at(160, 100);
     if (windowed_frames == 8 && !menu_done) {
       menu_done = true;
       green_before = green_at(160, 100);
@@ -197,7 +197,7 @@ static void windowed_menu() {
     if (windowed_frames > 900)
       g::request_quit();
   };
-  // NSApp run never returns: assertions in cleanup, exit code there.
+  // NSApp never returns: assert in cleanup.
   cfg.cleanup = [] {
   alarm(0);
   check(tracking_frames >= 12, "frames kept running while AppKit tracked the menu");

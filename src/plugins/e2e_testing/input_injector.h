@@ -533,7 +533,7 @@ inline std::vector<std::string> take_unread_presses() {
   return out;
 }
 
-// Drop edges/queued, keep held; tracker keys must not replay/unread.
+// Drop edges/queued, keep held.
 inline void drain_keyboard() {
   detail::synthetic_press_count.fill(0);
   detail::synthetic_press_delay.fill(0);

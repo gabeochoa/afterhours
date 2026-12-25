@@ -152,7 +152,6 @@ extern "C" int metal_live_resize_draw_count(void) {
   return afterhours::graphics::window_macos_detail::live_resize_draw_count();
 }
 
-// Synchronous draw any run-loop mode; 1 if issued, backend counts runs.
 extern "C" int metal_drive_one_frame(void) {
   using namespace afterhours::graphics::window_macos_detail;
   if (![NSThread isMainThread])

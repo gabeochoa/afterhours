@@ -15,11 +15,11 @@ namespace afterhours::graphics {
 enum class DisplayMode { Windowed, Headless };
 
 enum class DriveFrameResult {
-  Ran,            // the app's frame callback ran to completion
-  NoWindow,       // headless, or no live window/view yet
-  AlreadyInFrame, // refused re-entry; nothing was drawn
-  DidNotRun,      // a draw was issued but no frame callback ran
-  Unsupported,    // this backend has no foreign-run-loop frame
+  Ran,
+  NoWindow,
+  AlreadyInFrame,
+  DidNotRun,
+  Unsupported,
 };
 
 enum class CursorMode { Free, Hidden, Captured };

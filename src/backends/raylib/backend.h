@@ -720,7 +720,7 @@ struct RaylibPlatformAPI {
 
   static void request_quit() { quit_flag() = true; }
 
-  // EndDrawing polls; nested tracker would be pumped from under itself.
+  // EndDrawing polls; do not pump nested tracker.
   static DriveFrameResult drive_one_frame() {
     return DriveFrameResult::Unsupported;
   }

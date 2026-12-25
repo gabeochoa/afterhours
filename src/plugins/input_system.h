@@ -1039,8 +1039,7 @@ struct input : developer::Plugin {
         return gestures::gesture_availability();
     }
 
-    // Owned: keyboard readers silent (graphics:: stays raw). Queues outlive
-    // frames, so context drains every owned frame and on release.
+    // Owned keyboard silent; context drains queues.
     static void drain_keyboard() {
 #ifdef AFTER_HOURS_SOKOL
         auto &s = graphics::metal_detail::input_state();
@@ -1060,8 +1059,7 @@ struct input : developer::Plugin {
 #endif
     }
 
-    // AppKit consumed release; unstick button with one backend edge.
-    // Prefer UIContext form when in reach.
+    // AppKit consumed release; unstick with backend edge.
     static bool report_externally_consumed_mouse_release(int button) {
         bool was_down = false;
 #ifdef AFTER_HOURS_SOKOL

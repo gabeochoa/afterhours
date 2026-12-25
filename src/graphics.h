@@ -478,8 +478,7 @@ inline void end_mode_2d() { PlatformAPI::end_mode_2d(); }
 
 inline void request_quit() { PlatformAPI::request_quit(); }
 
-// One frame now from foreign run-loop mode (menu tracking). Main thread,
-// never in frame; macOS sokol admits regardless cadence, others say so.
+// Main thread, never in frame; macOS sokol ignores cadence.
 inline DriveFrameResult drive_one_frame() {
   return PlatformAPI::drive_one_frame();
 }
