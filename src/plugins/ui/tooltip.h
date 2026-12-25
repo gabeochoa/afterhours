@@ -9,6 +9,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "../../developer.h"
 #include "components.h"
@@ -29,6 +30,7 @@ struct HasTooltip : BaseComponent {
   std::optional<Size> font_size;
   float padding = 8.f;
   float gap = 4.f;
+  EntityID label_entity = -1;
 
   HasTooltip() = default;
   HasTooltip(std::string t, float d, overlay::Placement p,
@@ -54,6 +56,43 @@ struct TooltipState : BaseComponent {
 
   bool is_showing() const { return showing != -1 && !text.empty(); }
 };
+
+inline void set_tooltip_label(Entity &owner, EntityID label) {
+  if (owner.has<HasTooltip>())
+    owner.get<HasTooltip>().label_entity = label;
+}
+
+namespace detail {
+
+inline bool tooltip_suppressed_as_untruncated(Entity &owner) {
+  const auto &tip = owner.get<HasTooltip>();
+  if (tip.label_entity >= 0) {
+    OptEntity found = UICollectionHolder::getEntityForID(tip.label_entity);
+    return found.valid() && found.asE().has<HasLabel>() &&
+           !found.asE().get<HasLabel>().truncated;
+  }
+  bool matching = false;
+  std::vector<EntityID> stack{owner.id};
+  for (int visited = 0; !stack.empty() && visited < 512; ++visited) {
+    const EntityID id = stack.back();
+    stack.pop_back();
+    OptEntity found = UICollectionHolder::getEntityForID(id);
+    if (!found.valid() || !found.asE().has<UIComponent>())
+      continue;
+    Entity &e = found.asE();
+    if (e.has<HasLabel>() && !e.get<HasLabel>().label.empty() &&
+        e.get<HasLabel>().label == tip.text) {
+      if (e.get<HasLabel>().truncated)
+        return false;
+      matching = true;
+    }
+    const auto &children = e.get<UIComponent>().children;
+    stack.insert(stack.end(), children.rbegin(), children.rend());
+  }
+  return matching;
+}
+
+}
 
 template <typename InputAction>
 struct UpdateTooltips : System<UIContext<InputAction>> {
@@ -81,12 +120,9 @@ struct UpdateTooltips : System<UIContext<InputAction>> {
           break;
         Entity &e = oe.asE();
         if (e.has<HasTooltip>() && e.has<UIComponent>() &&
-            !(e.has<HasLabel>() &&
-              !e.get<HasLabel>().label.empty() &&
-              e.get<HasTooltip>().text == e.get<HasLabel>().label &&
-              !e.get<HasLabel>().truncated)) {
+            !detail::tooltip_suppressed_as_untruncated(e)) {
           owner = id;
-          anchor = e.get<UIComponent>().rect();
+          anchor = detail::apply_ancestor_transform(e, e.get<UIComponent>().rect());
           text = e.get<HasTooltip>().text;
           delay = e.get<HasTooltip>().delay;
           placement = e.get<HasTooltip>().placement;
