@@ -9,12 +9,12 @@
 namespace afterhours::shaders {
 
 inline constexpr const char *DEFAULT_LIGHTING =
-    R"AFTERHOURS_GLSL(uniform vec3 lightDir;     // direction the light travels, world space
+    R"AFTERHOURS_GLSL(uniform vec3 lightDir; // world space, direction of travel
 uniform vec3 lightColor;
 uniform vec3 ambientColor;
 uniform vec3 fogColor;
-uniform float fogNear;     // fog starts here...
-uniform float fogFar;      // ...and is solid here; fogFar <= fogNear is off
+uniform float fogNear;
+uniform float fogFar; // fogFar <= fogNear is off
 vec3 lighting(vec3 albedo, vec3 world_pos, vec3 world_normal) {
   float diffuse = max(dot(world_normal, -normalize(lightDir)), 0.0);
   vec3 lit = albedo * (ambientColor + lightColor * diffuse);
@@ -47,11 +47,7 @@ vec3 view_dir(int k) {
   return octa_decode(vec2(k % grid, k / grid) / float(grid - 1));
 }
 
-// Premultiplied colour of the eye ray as baked view k saw it, and where it
-// hit (model space) and the normal there. The nearest views are close to the
-// camera direction, so a few fixed-point steps converge: intersect the ray
-// with the plane at height h along dk, move h to the baked depth there, and
-// go again.
+// Fixed-point: intersect at h, move h to baked depth, repeat.
 vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
   hit = vec3(0.0);
   n = vec3(0.0);
@@ -87,8 +83,7 @@ void main() {
   vec3 O = fragCam;
   vec3 D = normalize(fragPos - fragCam);
   vec3 v = normalize(fragCam - center);
-  // The camera direction lands in one cell of the view grid; blend the
-  // three corners of the triangle it falls in.
+  // Blend the view-grid triangle containing the camera.
   vec2 g = octa_encode(v) * float(grid - 1);
   vec2 cell = min(floor(g), vec2(grid - 2));
   vec2 f = g - cell;
@@ -110,7 +105,6 @@ void main() {
   if (c.a < 0.5) discard;
   vec3 albedo = (c.rgb / c.a) * colDiffuse.rgb;
 #ifdef LIT
-  // Blend hit points and normals the way the colours were, then light.
   vec3 hit = (w.x * c0.a * h0 + w.y * c1.a * h1 + w.z * c2.a * h2) / c.a;
   vec3 n = w.x * c0.a * n0 + w.y * c1.a * n1 + w.z * c2.a * n2;
   vec3 world_pos = (fragModel * vec4(hit, 1.0)).xyz;
@@ -127,7 +121,7 @@ inline constexpr const char *HOUSE_OF_CARDS_CARD_FS_HEAD =
 flat in vec3 fragCam;
 flat in mat4 fragModel;
 flat in mat3 fragNormalMat;
-uniform sampler2D texture0; // colour atlas
+uniform sampler2D texture0;
 uniform sampler2D depthTex;
 uniform sampler2D normalTex;
 uniform vec3 camPos;
@@ -150,7 +144,7 @@ uniform vec3 center;
 uniform float radius;
 out vec3 fragPos;
 flat out vec3 fragCam;
-flat out mat4 fragModel;    // for lighting: model space to world
+flat out mat4 fragModel;
 flat out mat3 fragNormalMat;
 
 vec3 up_for(vec3 d) { return abs(d.y) > 0.999 ? vec3(0, 0, 1) : vec3(0, 1, 0); }
@@ -158,15 +152,13 @@ vec3 up_for(vec3 d) { return abs(d.y) > 0.999 ? vec3(0, 0, 1) : vec3(0, 1, 0); }
 void main() {
   fragModel = instanceTransform;
   fragNormalMat = transpose(inverse(mat3(instanceTransform)));
-  // Everything below is in the model's own space, where the bake happened.
+  // Model space, where the bake happened.
   vec3 cam = (inverse(instanceTransform) * vec4(camPos, 1.0)).xyz;
   vec3 to = cam - center;
   float dist = length(to);
   vec3 d = to / dist;
   vec3 r = normalize(cross(up_for(d), d));
   vec3 u = cross(d, r);
-  // The quad sits in the plane through the centre, grown to cover the
-  // bounding sphere's silhouette from this distance.
   float half_size = radius * dist /
                     sqrt(max(dist * dist - radius * radius, 0.01 * radius * radius));
   // GenMeshPlane lies in XZ facing +Y; x -> r, z -> -u keeps it facing us.
@@ -307,4 +299,4 @@ inline constexpr std::array<
         {"models_lit.vs.glsl", MODELS_LIT_VS},
     }};
 
-} // namespace afterhours::shaders
+}

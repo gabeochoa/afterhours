@@ -1,4 +1,3 @@
-// The generated header must match the .glsl directory byte for byte.
 #include <cstdio>
 #include <filesystem>
 #include <fstream>

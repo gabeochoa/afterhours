@@ -182,7 +182,7 @@ inline raylib::Image read_target(const raylib::RenderTexture2D &rt) {
   return img;
 }
 
-// GLSL in src/plugins/shaders/; head/body split around the game lighting fn.
+// Head/body split around game lighting function.
 inline const char *DEPTH_VS = shaders::HOUSE_OF_CARDS_DEPTH_VS;
 inline const char *DEPTH_FS = shaders::HOUSE_OF_CARDS_DEPTH_FS;
 inline const char *NORMAL_VS = shaders::HOUSE_OF_CARDS_NORMAL_VS;

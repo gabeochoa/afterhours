@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/plugins/shaders_generated.h from src/plugins/shaders/*.glsl.
-
-Edit the .glsl files, then run this (--check exits 1 if stale).
-tests/shader_files_test.cpp fails when header and files disagree.
-Not sokol-shdc: these are raylib GLSL 330 with a game lighting function
-spliced in, which shdc's dialect rejects, and shdc isn't on our machines.
-"""
+"""Generate shaders_generated.h; raylib GLSL splice, not sokol-shdc."""
 
 import re
 import sys
@@ -62,7 +56,7 @@ def generate() -> str:
         out.append(f'        {{"{path.name}", {identifier(path.name)}}},')
     out.append("    }};")
     out.append("")
-    out.append("} // namespace afterhours::shaders")
+    out.append("}")
     return "\n".join(out) + "\n"
 
 

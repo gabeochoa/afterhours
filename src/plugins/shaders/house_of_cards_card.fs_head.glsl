@@ -2,7 +2,7 @@ in vec3 fragPos;
 flat in vec3 fragCam;
 flat in mat4 fragModel;
 flat in mat3 fragNormalMat;
-uniform sampler2D texture0; // colour atlas
+uniform sampler2D texture0;
 uniform sampler2D depthTex;
 uniform sampler2D normalTex;
 uniform vec3 camPos;

@@ -19,11 +19,7 @@ vec3 view_dir(int k) {
   return octa_decode(vec2(k % grid, k / grid) / float(grid - 1));
 }
 
-// Premultiplied colour of the eye ray as baked view k saw it, and where it
-// hit (model space) and the normal there. The nearest views are close to the
-// camera direction, so a few fixed-point steps converge: intersect the ray
-// with the plane at height h along dk, move h to the baked depth there, and
-// go again.
+// Fixed-point: intersect at h, move h to baked depth, repeat.
 vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
   hit = vec3(0.0);
   n = vec3(0.0);
@@ -59,8 +55,7 @@ void main() {
   vec3 O = fragCam;
   vec3 D = normalize(fragPos - fragCam);
   vec3 v = normalize(fragCam - center);
-  // The camera direction lands in one cell of the view grid; blend the
-  // three corners of the triangle it falls in.
+  // Blend the view-grid triangle containing the camera.
   vec2 g = octa_encode(v) * float(grid - 1);
   vec2 cell = min(floor(g), vec2(grid - 2));
   vec2 f = g - cell;
@@ -82,7 +77,6 @@ void main() {
   if (c.a < 0.5) discard;
   vec3 albedo = (c.rgb / c.a) * colDiffuse.rgb;
 #ifdef LIT
-  // Blend hit points and normals the way the colours were, then light.
   vec3 hit = (w.x * c0.a * h0 + w.y * c1.a * h1 + w.z * c2.a * h2) / c.a;
   vec3 n = w.x * c0.a * n0 + w.y * c1.a * n1 + w.z * c2.a * n2;
   vec3 world_pos = (fragModel * vec4(hit, 1.0)).xyz;
