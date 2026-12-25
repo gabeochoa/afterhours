@@ -17,7 +17,7 @@ int callstack_calls = 0;
 int callstack_flags = 0;
 int callstack_maxbytes = 0;
 bool callstack_out_was_null = false;
-} // namespace
+}
 
 extern "C" int emscripten_get_callstack(int flags, char *out, int maxbytes) {
   callstack_calls++;
