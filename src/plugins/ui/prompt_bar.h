@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+#include "../prompt_atlas.h"
 #include "component_config.h"
 #include "element_result.h"
 #include "entity_management.h"
@@ -19,7 +20,15 @@ struct PromptItem {
   std::string key;
   std::string label;
   std::function<void()> on_press = {};
+  std::optional<prompt_atlas::Sprite> sprite = {};
 };
+
+inline PromptItem prompt_item(prompt_atlas::Resolved resolved,
+                              std::string label,
+                              std::function<void()> on_press = {}) {
+  return PromptItem{resolved.text, std::move(label), std::move(on_press),
+                    resolved.sprite};
+}
 
 inline ElementResult keycap(HasUIContext auto &ctx, EntityParent ep_pair,
                             std::string_view key,
@@ -142,7 +151,20 @@ inline ElementResult prompt_bar_impl(HasUIContext auto &ctx,
     else
       resolved_keycap.with_debug_name(
           fmt::format("{}_{}", keycap_config.debug_name, i));
-    keycap(ctx, mk(item_entity, 0), item.key, resolved_keycap);
+    if (item.sprite && item.sprite->source.height > 0.f) {
+      if (resolved_keycap.size.is_default) {
+        constexpr float SPRITE_HEIGHT = 28.f;
+        resolved_keycap.with_size(ComponentSize{
+            pixels(SPRITE_HEIGHT * item.sprite->source.width /
+                   item.sprite->source.height),
+            pixels(SPRITE_HEIGHT)});
+      }
+      resolved_keycap.with_skip_tabbing(true);
+      sprite(ctx, mk(item_entity, 0), item.sprite->texture,
+             item.sprite->source, resolved_keycap);
+    } else {
+      keycap(ctx, mk(item_entity, 0), item.key, resolved_keycap);
+    }
 
     ComponentConfig resolved_label =
         ComponentConfig{}

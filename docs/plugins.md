@@ -266,3 +266,18 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Prompt atlases
+
+`src/plugins/prompt_atlas.h` resolves keys and gamepad buttons to regions of a sheet you loaded, by code or icon name. Resolution always returns text too, so a missing region is a keycap rather than a hole.
+
+```cpp
+prompt_atlas::Atlas atlas(sheet);
+atlas.add_name("keyboard_w", {0, 0, 64, 64});
+auto resolved = atlas.binding(binding); // sprite, or nullopt, plus text
+prompt_bar(ctx, mk(parent), {prompt_item(resolved, "Move")});
+```
+
+Code entries win over name entries; raylib name lookups go through `input::icon_for_key`/`icon_for_button`, and other names (say `atlas.name("playstation_cross", "Cross")`) are yours to register. Chords with modifiers, sticks, and mouse axes stay text. `atlas.prompt(...)` keeps the label on the `input_prompts::Prompt` you already have.
+
+Without art, `prompt_atlas::generate()` after graphics init draws every key plus buttons 1..17 into an owned texture; the pad art is positional. Sokol has no default face, so load a font first or pass `Style::font` — generation refuses when it can't measure text, and it refuses on none too.
