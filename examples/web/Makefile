@@ -24,7 +24,7 @@ demo: main.cpp sokol_impl.cc
 	clang++ main.o sokol_impl.o $(FRAMEWORKS) -o demo
 
 # ---- Web build (Emscripten, WebGL2) -----------------------------------------
-# em++, not emcc: this is C++ and emcc does not link the C++ runtime.
+# em++, not emcc: emcc doesn't link the C++ runtime.
 web: main.cpp sokol_impl.cc
 	em++ $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL $(INCLUDES) main.cpp sokol_impl.cc \
 	    -sUSE_WEBGL2=1 -sFULL_ES3=1 -sALLOW_MEMORY_GROWTH=1 -o index.html

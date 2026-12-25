@@ -94,7 +94,7 @@ jobs:
           output/mcp_server_test.exe
 
   web:
-    # Real Emscripten (pinned), since the web_sim mock can't prove the SDK agrees.
+    # Pinned real Emscripten; the mock can't prove the SDK agrees.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
