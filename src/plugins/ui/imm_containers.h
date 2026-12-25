@@ -562,9 +562,6 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 
-// breadcrumbs() lives in breadcrumbs.h: its dropdowns are menu_list(),
-// and menu.h includes this file.
-
 /// Frame style variants for decorative_frame()
 enum struct DecorativeFrameStyle {
   KraftPaper, // Layered borders with corner accents (scrapbook feel)

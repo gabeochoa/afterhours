@@ -159,7 +159,7 @@ TEST(breadcrumbs_click_frame_renders_one_current) {
 
   CHECK(f.click("breadcrumb_0"));
   CHECK(f.current == 0);
-  CHECK(f.children().size() == 10);  // + the zero-size menu holder
+  CHECK(f.children().size() == 10);
   CHECK(f.current_count() == 1);
   Entity *current = f.child_named("breadcrumb_current");
   CHECK(current != nullptr);
@@ -201,7 +201,7 @@ TEST(breadcrumbs_forward_click_frame_renders_one_current) {
 
   CHECK(f.click("breadcrumb_4"));
   CHECK(f.current == 4);
-  CHECK(f.children().size() == 10);  // + the zero-size menu holder
+  CHECK(f.children().size() == 10);
   CHECK(f.current_count() == 1);
   Entity *current = f.child_named("breadcrumb_current");
   CHECK(current != nullptr);
@@ -264,7 +264,7 @@ TEST(breadcrumbs_one_item_is_current_only) {
   UIComponent *root = h.find("crumbs");
   CHECK(root != nullptr);
   if (root)
-    CHECK(root->children.size() == 2);  // the crumb and the menu holder
+    CHECK(root->children.size() == 2);
   UIComponent *only = h.find("breadcrumb_current");
   CHECK(only != nullptr);
   CHECK(h.find("breadcrumb_separator_0") == nullptr);
@@ -300,7 +300,6 @@ TEST(breadcrumbs_separators_count_order_and_geometry) {
   if (!root_ent)
     return;
   UIComponent *root = &root_ent->get<UIComponent>();
-  // 5 crumbs + 4 separators + the zero-size menu holder.
   CHECK(root->children.size() == 10);
 
   float prev_right = -1.f;
@@ -389,7 +388,6 @@ struct Trail {
     };
     options.on_sibling = [this](size_t segment, size_t sibling) {
       sibling_calls.emplace_back(segment, sibling);
-      // What an app does: rewrite the segment, drop what hung below it.
       items[segment].label = items[segment].siblings[sibling];
       items.resize(segment + 1);
     };
@@ -417,7 +415,6 @@ struct Trail {
   }
 
   void walk(Entity &e, std::vector<Entity *> &out) {
-    // A dismissed menu stays in the tree that frame, hidden.
     if (e.has<ShouldHide>() || (e.has<UIComponent>() && e.get<UIComponent>().should_hide))
       return;
     out.push_back(&e);
@@ -453,7 +450,6 @@ struct Trail {
     e->get<HasClickListener>().down = true;
     return frame();
   }
-  // Everything drawn, minus the menu holder and its dropdown.
   float extent() {
     Entity *root = find("crumbs");
     if (!root)
@@ -486,7 +482,7 @@ struct SingletonContext {
   }
 };
 
-}  // namespace
+}
 
 TEST(unbounded_trail_keeps_every_crumb_and_adds_chevrons_where_useful) {
   Trail t;
@@ -497,7 +493,7 @@ TEST(unbounded_trail_keeps_every_crumb_and_adds_chevrons_where_useful) {
   CHECK(t.find("breadcrumb_overflow_1") == nullptr);
   CHECK(t.find("breadcrumb_siblings_4") != nullptr);
   CHECK(t.find("breadcrumb_siblings_5") != nullptr);
-  CHECK(t.find("breadcrumb_siblings_0") == nullptr);  // no siblings
+  CHECK(t.find("breadcrumb_siblings_0") == nullptr);
 
   Trail plain;
   plain.options.on_sibling = nullptr;
@@ -510,15 +506,15 @@ TEST(a_narrow_trail_collapses_the_middle_and_still_offers_it) {
   t.width(420.f);
   t.frame();
   t.frame();
-  CHECK(t.find("breadcrumb_0") != nullptr);              // Home survives
+  CHECK(t.find("breadcrumb_0") != nullptr);
   CHECK(t.label("breadcrumb_current") == "Tuesday notes");
-  CHECK(t.find("breadcrumb_4") != nullptr);              // its parent too
+  CHECK(t.find("breadcrumb_4") != nullptr);
   CHECK(t.find("breadcrumb_1") == nullptr);
   CHECK(t.find("breadcrumb_3") == nullptr);
   CHECK(t.label("breadcrumb_overflow_1") == "...");
   CHECK(t.extent() <= 420.5f);
 
-  CHECK(!t.click("breadcrumb_overflow_1"));  // opening isn't a change
+  CHECK(!t.click("breadcrumb_overflow_1"));
   CHECK(t.label("menu_item_0") == "Documents");
   CHECK(t.label("menu_item_1") == "Writing");
   CHECK(t.label("menu_item_2") == "Quarterly reports");
@@ -531,7 +527,7 @@ TEST(the_current_crumb_survives_in_the_middle_and_at_absurd_widths) {
   Trail t;
   t.items.push_back({.label = "Figures"});
   t.items.push_back({.label = "Final"});
-  t.current = 3;  // Quarterly reports, with crumbs on both sides
+  t.current = 3;
   t.width(320.f);
   t.frame();
   CHECK(t.label("breadcrumb_current") == "Quarterly reports");
@@ -611,13 +607,13 @@ TEST(sibling_dropdown_marks_where_you_are_and_rewrites_the_path) {
   CHECK(!t.click("breadcrumb_siblings_5"));
   CHECK(t.label("menu_item_0") == "Monday notes");
   CHECK(t.label("menu_item_1") == "Tuesday notes");
-  CHECK(t.find("menu_mark_1") != nullptr);  // the radio dot
+  CHECK(t.find("menu_mark_1") != nullptr);
   CHECK(t.find("menu_mark_0") == nullptr);
   const auto menu = t.rect("menu_list");
   CHECK(menu.y >= t.rect("crumbs").y + 30.f);
   CHECK(menu.x + menu.width <= 800.5f);
 
-  CHECK(t.click("menu_item_2"));  // Wednesday notes
+  CHECK(t.click("menu_item_2"));
   CHECK(t.sibling_calls.size() == 1);
   CHECK(t.sibling_calls[0] == std::make_pair(size_t(5), size_t(2)));
   CHECK(t.current == 5);
@@ -627,14 +623,14 @@ TEST(sibling_dropdown_marks_where_you_are_and_rewrites_the_path) {
   Trail same;
   same.frame();
   same.click("breadcrumb_siblings_4");
-  CHECK(!same.click("menu_item_1"));  // Drafts itself
+  CHECK(!same.click("menu_item_1"));
   CHECK(same.sibling_calls.empty());
   CHECK(same.current == 5);
 
   Trail up;
   up.frame();
   up.click("breadcrumb_siblings_4");
-  CHECK(up.click("menu_item_2"));  // Published
+  CHECK(up.click("menu_item_2"));
   CHECK(up.current == 4);
   up.frame();
   CHECK(up.label("breadcrumb_current") == "Published");
@@ -652,7 +648,7 @@ TEST(disabled_trails_open_nothing_and_a_resize_closes_a_stale_menu) {
   r.frame();
   r.click("breadcrumb_siblings_4");
   CHECK(r.find("menu_list") != nullptr);
-  r.width(190.f);  // Drafts no longer fits
+  r.width(190.f);
   r.frame();
   CHECK(r.find("breadcrumb_4") == nullptr);
   CHECK(r.find("menu_list") == nullptr);
@@ -748,7 +744,7 @@ TEST(gap_and_adaptive_scaling_are_in_the_budget) {
   a.h.context().scaling_mode = ScalingMode::Adaptive;
   a.h.context().theme.ui_scale = 1.5f;
   a.h.context().set_theme(a.h.context().theme);
-  a.width(420.f);  // logical, so 630 screen pixels
+  a.width(420.f);
   a.frame();
   a.frame();
   CHECK(a.label("breadcrumb_current") == "Tuesday notes");
@@ -854,8 +850,8 @@ TEST(render_collapsed_trail_with_sibling_dropdown_to_png) {
   frame();
   frame();
   open_it = true;
-  frame();  // records the chevron press
-  frame();  // the dropdown opens under a laid-out trail
+  frame();
+  frame();
   frame();
   CHECK(h.find("breadcrumb_overflow_1") != nullptr);
   CHECK(h.find("menu_list") != nullptr);

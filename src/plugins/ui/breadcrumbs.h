@@ -1,7 +1,5 @@
 #pragma once
 
-// Beside menu.h, not in imm_containers.h: the dropdowns are menu_list().
-
 #include <algorithm>
 #include <functional>
 #include <optional>
@@ -19,25 +17,25 @@ namespace imm {
 
 struct BreadcrumbItem {
   std::string label;
-  // May or may not include the segment itself.
+  // May include the segment; unset sibling_index finds it by label.
   std::vector<std::string> siblings;
-  // Unset looks up the label, which fails when two siblings share a name.
   std::optional<size_t> sibling_index;
 };
 
 struct BreadcrumbConfig {
-  // Screen pixels; zero uses the component size (pinned, percent, expand).
+  // Screen px; 0 uses the component size.
   float max_width = 0.f;
   std::string overflow_label = "...";
-  // (segment, sibling). The app rewrites the path; no callback, no chevrons.
+  // (segment, sibling); unset means no chevrons.
   std::function<void(size_t, size_t)> on_sibling;
-  ComponentConfig menu;  // row height/width and surface, as in menu_list
+  ComponentConfig menu;
 };
 
 struct HasBreadcrumbState : BaseComponent {
   bool menu_open = false;
-  int open_segment = -1;  // segment whose siblings are showing
-  int open_hidden = -1;   // first hidden crumb of the showing "..."
+  // -1 = none; open_hidden is the "..." entry's first hidden index.
+  int open_segment = -1;
+  int open_hidden = -1;
 };
 
 namespace detail {
@@ -46,7 +44,7 @@ struct BreadcrumbEntry {
   bool overflow = false;
   size_t index = 0;
   std::vector<size_t> hidden;
-  float cap = 0.f;  // label width to ellipsize to, 0 for natural
+  float cap = 0.f;
   RectangleType anchor{};
 };
 
@@ -68,9 +66,9 @@ inline float breadcrumb_edge(const Size &size, float available,
   return 0.f;
 }
 
-}  // namespace detail
+}
 
-// Opening a dropdown isn't a change; picking a crumb or sibling is.
+// Opening a menu isn't a change; picking is.
 inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
                                  const std::vector<BreadcrumbItem> &items,
                                  size_t &current_index,
@@ -104,8 +102,7 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
   const float screen_w = std::max(1.f, ctx.screen_width);
   const float screen_h = std::max(1.f, ctx.screen_height);
 
-  // Percent and expand() read last frame's parent rect, so an expanding
-  // slot spends its first frame uncollapsed.
+  // Percent/expand read last frame's parent rect: frame 1 is uncollapsed.
   float budget = options.max_width;
   if (budget <= 0.f) {
     const float parent_w = parent.template has<UIComponent>()
@@ -122,7 +119,6 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
               detail::breadcrumb_edge(config.padding.right, budget, screen_w,
                                       screen_h, mode, ui_scale);
 
-  // measure_config() shares layout's text cache; crumbs add 4px a side.
   const auto label_width = [&](std::string_view text) {
     ComponentConfig measured = config;
     measured.with_label(std::string(text))
@@ -140,7 +136,7 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
   std::vector<float> crumb_w(items.size());
   for (size_t i = 0; i < items.size(); ++i) {
     crumb_w[i] = label_width(items[i].label);
-    // The current crumb is bold and measurement doesn't know that yet.
+    // Current is bold; measurement doesn't know yet.
     if (i == current)
       crumb_w[i] *= 1.05f;
   }
@@ -185,8 +181,6 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
     return total + gap * static_cast<float>(elements);
   };
 
-  // Home and current always survive. The rest return end-first, then
-  // outward from current, each only if the whole trail still fits.
   std::vector<size_t> all(items.size());
   for (size_t i = 0; i < items.size(); ++i)
     all[i] = i;
@@ -217,7 +211,6 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
     std::sort(visible.begin(), visible.end());
     entries = entries_for(visible);
 
-    // Still too wide: ellipsize labels rather than dropping a crumb.
     if (total_width(entries) > budget) {
       float labels = 0.f;
       for (const auto &entry : entries)
@@ -366,7 +359,6 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
   detail::apply_accessibility(entity, config, AccessibleRole::Group, label_str,
                               items[current].label);
 
-  // An open menu must still exist in this frame's trail, or it closes.
   std::vector<MenuItem> menu_items;
   RectangleType anchor = entity.template get<UIComponent>().rect();
   std::vector<size_t> hidden;
@@ -420,7 +412,6 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
                    150.f * px, std::max(150.f * px, std::min(320.f * px, screen_w)));
     menu_config.with_size(ComponentSize{pixels(width / px), pixels(32.f)});
   }
-  // Without this the rows take the button default, in primary blue.
   if (menu_config.color_usage == Theme::Usage::Default)
     menu_config.with_background(Theme::Usage::Surface);
   if (!menu_config.has_border())
@@ -429,15 +420,14 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
     menu_config.with_font(config.font_name, config.font_size);
   menu_config.with_render_layer(config.render_layer);
 
-  // Called while closed too, so the holder exists before the first open.
-  // menu_list closes itself on a choice, so remember what was showing.
+  // Runs closed too (the holder); it closes itself on a choice.
   const int showing_segment = state.open_segment;
   const auto menu_pair = mk(entity, 10000);
   const int chosen = menu_list(ctx, menu_pair, menu_items, anchor,
                                state.menu_open, overlay::Placement::Below,
                                menu_config);
   if (just_opened && state.menu_open) {
-    // The tray keeps its selection between menus; start on the current one.
+    // The tray's selection survives between menus.
     auto &holder = deref(menu_pair).first;
     if (holder.template has<HasMenuState>()) {
       auto panel = UICollectionHolder::getEntityForID(
@@ -486,6 +476,6 @@ ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
                      options);
 }
 
-}  // namespace imm
-}  // namespace ui
-}  // namespace afterhours
+}
+}
+}
