@@ -1,6 +1,6 @@
 #pragma once
 
-// Installed by the sokol implementation unit so measuring-only units gain no CoreText link.
+// In the sokol impl unit so measuring-only units don't link CoreText.
 #if defined(__APPLE__)
 
 #include <CoreGraphics/CoreGraphics.h>
@@ -29,7 +29,7 @@ template <typename T> struct Released {
   explicit operator bool() const { return ref != nullptr; }
 };
 
-// CoreText substitutes LastResort instead of refusing; refuse it here so the library replacement wins.
+// CoreText substitutes LastResort; refuse it here.
 inline bool line_is_real(CTLineRef line) {
   CFArrayRef runs = CTLineGetGlyphRuns(line);
   if (!runs || CFArrayGetCount(runs) == 0)

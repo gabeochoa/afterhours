@@ -466,7 +466,7 @@ inline const char *drawable_text(int font_id, const char *text,
                                                              : text;
 }
 
-// Empty when nothing colour resolved. A colour cluster wins over a monochrome face covering its base.
+// Empty if nothing resolved; colour wins over a monochrome base.
 inline std::vector<TextRun> colour_runs(int font_id, const char *content,
                                         float em_device_px) {
   if (!content || !color_glyph::has_provider() ||
@@ -594,7 +594,7 @@ inline sg_sampler color_atlas_sampler() {
   return sampler;
 }
 
-// Sokol allows one update per image per frame; a later new glyph stays dirty until the next frame.
+// One sokol update per image/frame; later glyphs wait a frame.
 inline void flush_color_glyph_atlas() {
   color_atlas_sync_generation();
   if (!sg_isvalid())

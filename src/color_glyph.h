@@ -15,7 +15,7 @@
 
 namespace afterhours::color_glyph {
 
-// Straight RGBA, top row first. left/top are relative to the pen/baseline; top is negative for a glyph on the line.
+// Straight RGBA top-first; top is negative on the baseline.
 struct Raster {
   int width = 0;
   int height = 0;
@@ -25,7 +25,7 @@ struct Raster {
   std::vector<std::uint8_t> rgba;
 };
 
-// The size is an em in device pixels, not the backend font size; nullopt falls back to outline text.
+// Em in device pixels, not font size; nullopt means outline.
 using Provider =
     std::function<std::optional<Raster>(std::string_view, float)>;
 
@@ -41,7 +41,7 @@ inline bool in(std::uint32_t cp, std::uint32_t lo, std::uint32_t hi) {
   return cp >= lo && cp <= hi;
 }
 
-// Coarse ranges are safe because the provider can refuse; text defaults stay out.
+// Coarse is safe: provider may refuse. Text defaults stay out.
 inline bool emoji_presentation(std::uint32_t cp) {
   static constexpr std::pair<std::uint32_t, std::uint32_t> ranges[] = {
       {0x231A, 0x231B}, {0x23E9, 0x23EC}, {0x23F0, 0x23F0},

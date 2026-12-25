@@ -38,7 +38,7 @@ inline void draw_circle_v(Vector2Type center, float radius, Color color);
 
 namespace metal_draw_detail {
 
-// False means nothing colour resolved, so the caller keeps its single fontstash call.
+// False: caller keeps its single fontstash call.
 inline bool draw_text_with_colour(FONScontext *ctx, int fid,
                                   const char *content, float x, float y,
                                   float font_size, float spacing,
@@ -736,8 +736,7 @@ inline void draw_text_pro(const afterhours::Font font, const char *content,
     return;
   sgl_push_matrix();
   sgl_translate(position.x, position.y, 0.0f);
-  // Screen-space clockwise (raylib convention): in the y-down ortho a
-  // positive z-rotation already turns +x toward +y, so no negation.
+  // Y-down ortho already makes +z clockwise; don't negate.
   sgl_rotate(rotation, 0.0f, 0.0f, 1.0f);
   if (metal_draw_detail::draw_text_with_colour(
           ctx, fid, content, -origin.x, -origin.y, font_size, spacing,

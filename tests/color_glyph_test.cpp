@@ -82,13 +82,13 @@ static void atlas() {
 
   const cg::Glyph *a = cg::glyph_for("a-cluster", 32.4f);
   CHECK(a != nullptr);
-  CHECK(a && a->raster_em == 32.f); // whole device pixels
+  CHECK(a && a->raster_em == 32.f);
   CHECK(a && a->advance == 32.f);
   CHECK(a && a->slot.page == 0);
   const int after_first = asked;
-  CHECK(cg::glyph_for("a-cluster", 31.6f) == a); // same quantised size
+  CHECK(cg::glyph_for("a-cluster", 31.6f) == a);
   CHECK(asked == after_first);
-  CHECK(cg::glyph_for("a-cluster", 16.f) != a); // a size is its own raster
+  CHECK(cg::glyph_for("a-cluster", 16.f) != a);
 
   CHECK(cg::glyph_for("refuse", 32.f) == nullptr);
   const int after_refusal = asked;
@@ -127,7 +127,7 @@ static void atlas() {
     return r;
   });
   CHECK(cg::glyph_for("liar", 32.f) == nullptr);
-  CHECK(cg::pages().empty()); // the old provider's art went with it
+  CHECK(cg::pages().empty());
 
   const std::uint64_t generation = cg::generation();
   cg::set_provider({});
