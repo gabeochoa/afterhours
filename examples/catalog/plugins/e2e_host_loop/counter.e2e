@@ -1,0 +1,14 @@
+wait_until 5 expect_text Count 0
+
+click_ui add
+expect_text Count 1
+click_ui add
+expect_text Count 2
+
+toggle_checkbox double_taps
+expect_checkbox double_taps true
+click_ui add
+expect_text Count 4
+
+assert_ui count "text=Count 4" w=240 h=40 hidden=false
+screenshot counter

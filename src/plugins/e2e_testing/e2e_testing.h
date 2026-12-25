@@ -15,12 +15,14 @@
 //   register_unknown_handler(system_manager);
 //   register_cleanup(system_manager);
 //
+// Host loop: copy examples/catalog/plugins/e2e_host_loop.
 // Architecture:
 //   input_injector  - Low-level synthetic key/mouse state
 //   test_input      - High-level input queue with frame awareness
 //   VisibleTextRegistry - Track rendered text for assertions
 //   PendingE2ECommand   - ECS component for command dispatch
 //   E2ERunner           - Script DSL parser that creates command entities
+//   E2EApp (app.h)      - host loop, screenshots, exit code
 //
 // Custom commands: Create systems that handle PendingE2ECommand
 // Semantic actions: Use 'action WidgetLeft' instead of 'key LEFT' (via
