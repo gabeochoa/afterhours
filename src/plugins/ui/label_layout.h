@@ -1,7 +1,5 @@
 #pragma once
 
-// One label layout, shared by both renderers, selection and text_rects().
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -127,7 +125,7 @@ inline void warn_ignored_label_padding(const Entity &entity,
 
 struct TextPositionResult {
   RectangleType rect;
-  bool text_fits; // false if font was clamped to minimum (text won't fit)
+  bool text_fits;
 };
 
 static inline TextPositionResult
@@ -250,7 +248,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
 #endif
   } else {
     float low = MIN_FONT_SIZE;
-    float high = std::min(max_text_size.y, 200.f); // Cap at reasonable max
+    float high = std::min(max_text_size.y, 200.f);
     font_size = low;
 
     const bool width_constrained = (text_overflow != TextOverflow::Ellipsis);
@@ -296,7 +294,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   default:
     log_warn("Unknown alignment: {}", static_cast<int>(alignment));
     [[fallthrough]];
-  case TextAlignment::None: // None defaults to Left alignment
+  case TextAlignment::None:
   case TextAlignment::Left:
     position = Vector2Type{
         // No glyph bearing here; backend text draws already include it.
@@ -844,14 +842,7 @@ static inline LabelLayout layout_entity_label(const Entity &entity,
 
 } // namespace detail
 
-/// One screen rect per visual line a byte range touches, from the layout
-/// the renderers draw. Offsets index `HasLabel::label`; ask after layout.
-/// Ranges clamp, empty or reversed ones answer nothing, and a boundary
-/// inside a grapheme takes the whole grapheme. Breaks, ellipsised bytes
-/// and dropped lines have no rect. These are layout geometry, not what
-/// survived a scissor. Anything the layout doesn't describe -- rotation,
-/// unit motion, a checkbox mark, a drag preview, a hidden or unsized
-/// widget, tooltips, a text area's whole document -- answers empty.
+/// Ask after layout; empty for anything this layout doesn't describe.
 [[nodiscard]] inline std::vector<RectangleType>
 text_rects(const Entity &entity, size_t begin, size_t end, FontManager &fonts,
            const Theme &theme, float screen_height) {

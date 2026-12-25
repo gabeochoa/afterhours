@@ -2,7 +2,6 @@
 #define AFTER_HOURS_USE_SOKOL
 #endif
 
-// Real faces and pixels: the recording backend can't tell faces apart.
 #include <afterhours/src/backends/sokol/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
 

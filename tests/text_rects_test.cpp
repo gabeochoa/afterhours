@@ -136,7 +136,7 @@ const DrawCall *drawn(const Scene &s, const std::string &text) {
   return nullptr;
 }
 
-} // namespace
+}
 
 TEST(a_styled_phrase_split_across_a_wrap_answers_with_both_lines) {
   const std::string text = "alpha beta gamma delta epsilon";
@@ -181,7 +181,7 @@ TEST(hard_breaks_and_blank_lines_keep_their_rows) {
     check_near(s.rects[1].y - s.rects[0].y, 60.f,
                "the blank line still takes a row");
   }
-  CHECK(run(cfg, 3, 5, false).rects.empty()); // the two breaks themselves
+  CHECK(run(cfg, 3, 5, false).rects.empty());
 }
 
 TEST(alignment_inset_and_offset_are_the_renderers) {

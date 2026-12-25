@@ -165,7 +165,6 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
                             horizontal_scale, h);
 }
 
-// The one-run key without copying the label into a span every frame.
 inline std::uint64_t key_for_text(std::string_view text, Color color,
                                   float max_width, float font_size,
                                   float spacing, const std::string &font_name,

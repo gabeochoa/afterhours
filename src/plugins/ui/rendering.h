@@ -846,8 +846,7 @@ inline void draw_label_layout(FontManager &fonts, const LabelLayout &layout,
   });
 }
 
-// The text command gets the glyphs' own box, read left, so the executor
-// doesn't align a second time.
+// Glyphs' own box, read left, so the executor doesn't re-align.
 inline void collect_label_layout(RenderCommandBuffer &buffer,
                                  const LabelLayout &layout, int layer,
                                  EntityID entity_id,
