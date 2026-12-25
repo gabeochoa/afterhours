@@ -28,7 +28,7 @@ int main() {
   assert(prefix > boundary && boundary > scattered);
   assert(fuzzy::match("save", "Save")->score > fuzzy::match("save", "Save As...")->score);
 
-  // "café ☕": é is bytes 3-5 and the cup is 6-9, so no range may start inside.
+  // é and ☕ are multibyte; no range may split them.
   const std::string cafe = "caf\xC3\xA9 \xE2\x98\x95";
   assert(ranges("\xC3\xA9", cafe) == (std::vector<R>{{3, 5}}));
   assert(ranges("\xE2\x98\x95", cafe) == (std::vector<R>{{6, 9}}));

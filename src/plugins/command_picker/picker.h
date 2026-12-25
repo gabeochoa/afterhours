@@ -14,7 +14,6 @@ struct Entry {
 
 namespace detail {
 
-// Typing a space shouldn't demand one in the label, so the picker strips it.
 inline std::string without_whitespace(std::string_view query) {
   std::string out;
   for (char c : query)

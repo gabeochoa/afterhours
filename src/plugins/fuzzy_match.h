@@ -41,7 +41,7 @@ inline char fold(char c) {
 
 }
 
-// Best subsequence alignment, not the greedy leftmost; only ASCII folds case.
+// Best alignment, not greedy leftmost; only ASCII folds case.
 inline std::optional<Match> match(std::string_view query, std::string_view text) {
   const auto wanted = detail::codepoints(query);
   const auto held = detail::codepoints(text);
