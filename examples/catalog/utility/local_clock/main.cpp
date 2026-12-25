@@ -1,7 +1,7 @@
 #include <cstdio>
 #include <string>
 
-#include "../../../../src/local_time.h"
+#include <afterhours/src/local_time.h>
 
 int main() {
   const auto now = afterhours::local_time_now();

@@ -1,6 +1,6 @@
-#include "../../../../ah.h"
-#include "../../../../src/plugins/e2e_testing/e2e_testing.h"
-#include "../../../../src/plugins/e2e_testing/harness.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/e2e_testing/e2e_testing.h>
+#include <afterhours/src/plugins/e2e_testing/harness.h>
 
 using namespace afterhours;
 using namespace afterhours::testing;

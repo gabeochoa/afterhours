@@ -1,7 +1,7 @@
 #define AFTER_HOURS_EXAMPLE_GRAPHICS
 #include "../../../example_helper.h"
-#include "../../../../src/backends/sokol/drawing_helpers.h"
-#include "../../../../src/core/key_codes.h"
+#include <afterhours/src/backends/sokol/drawing_helpers.h>
+#include <afterhours/src/core/key_codes.h>
 
 #include <cstdio>
 

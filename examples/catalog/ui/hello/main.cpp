@@ -9,10 +9,10 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "../../../../ah.h"
-#include "../../../../src/graphics.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/graphics.h>
 #define AFTER_HOURS_IMM_UI
-#include "../../../../src/plugins/ui.h"
+#include <afterhours/src/plugins/ui.h>
 
 using namespace afterhours;
 using namespace afterhours::ui;

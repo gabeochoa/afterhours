@@ -1,8 +1,8 @@
 #include <cstdio>
 #include <filesystem>
 
-#include "../../../../src/graphics.h"
-#include "../../../../src/backends/sokol/drawing_helpers.h"
+#include <afterhours/src/graphics.h>
+#include <afterhours/src/backends/sokol/drawing_helpers.h>
 
 namespace graphics = afterhours::graphics;
 

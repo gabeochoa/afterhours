@@ -22,7 +22,10 @@ ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../..)
 OUT  := $(ROOT)/output
 $(shell mkdir -p $(OUT))
 
-CXX  ?= clang++
+# Builtin CXX=c++ counts as defined.
+ifeq ($(origin CXX),default)
+CXX := clang++
+endif
 NAME ?= $(notdir $(CURDIR))
 SRCS ?= main.cpp
 
@@ -48,8 +51,12 @@ endif
 # (or fails outright). Same pattern as examples/Makefile: a private include
 # dir holding a symlink named exactly `afterhours` -> this checkout root.
 AFH_INCLUDE := $(ROOT)/examples/catalog/.afh-include
-$(shell mkdir -p $(AFH_INCLUDE) && ln -sfn $(ROOT) $(AFH_INCLUDE)/afterhours)
+# Create once: relinking breaks parallel compiles.
+$(shell mkdir -p $(AFH_INCLUDE); \
+    [ -L $(AFH_INCLUDE)/afterhours ] || ln -s $(ROOT) $(AFH_INCLUDE)/afterhours 2>/dev/null; \
+    [ "$$(readlink $(AFH_INCLUDE)/afterhours)" = "$(ROOT)" ] || ln -sfn $(ROOT) $(AFH_INCLUDE)/afterhours)
 
+# -isystem library: warnings grade the example.
 # -MD, not -MMD: vendor headers arrive via -isystem, and -MMD omits system
 # headers by definition, so dependency tracking would silently cover nothing.
 # $(ROOT)/vendor is magic_enum/fmt.
@@ -58,7 +65,7 @@ $(shell mkdir -p $(AFH_INCLUDE) && ln -sfn $(ROOT) $(AFH_INCLUDE)/afterhours)
 # foo.exe.d, which is what the -include below looks for. The result compiles
 # and looks healthy while tracking nothing: editing a header rebuilds nothing
 # and you test a stale binary.
-FLAGS = -std=c++23 -Wall -Wextra -Wpedantic -Wuninitialized -Wshadow \
+FLAGS = -std=c++20 -Wall -Wextra -Wpedantic -Wuninitialized -Wshadow \
         -Wconversion -g -isystem $(ROOT)/vendor -isystem $(BREW_PREFIX)/include \
         -isystem $(AFH_INCLUDE) -DFMT_HEADER_ONLY -MD -MP -MF $(EXE).d $(EXTRA_FLAGS)
 

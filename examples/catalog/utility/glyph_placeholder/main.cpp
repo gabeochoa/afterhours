@@ -2,8 +2,8 @@
 #include <cstdio>
 #include <string>
 
-#include "../../../../ah.h"
-#include "../../../../src/font_helper.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/font_helper.h>
 
 int main(int, char **) {
   raylib::SetTraceLogLevel(raylib::LOG_WARNING);

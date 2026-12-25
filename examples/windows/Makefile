@@ -8,9 +8,10 @@
 #
 # The import lib is a build output, not checked in.
 
-# <afterhours/...> lives under vendor/ ; <sokol/...>,<fontstash/...> under
-# vendor/afterhours/vendor/.
-INCLUDES := -isystem ../../.. -isystem ../../vendor
+AFTERHOURS_ROOT := $(realpath ../..)
+INCLUDE_ROOT := $(CURDIR)/.afh-include
+$(shell mkdir -p $(INCLUDE_ROOT) && ln -sfn $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours)
+INCLUDES := -isystem $(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor
 CXXFLAGS := -std=c++20
 
 VULKAN_INCLUDE := ../../vendor/vulkan/include

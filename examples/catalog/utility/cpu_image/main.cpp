@@ -2,7 +2,7 @@
 
 #define AFTER_HOURS_EXAMPLE_GRAPHICS
 #include "../../../example_helper.h"
-#include "../../../../src/image.h"
+#include <afterhours/src/image.h>
 
 using namespace afterhours;
 using namespace afterhours::examples;

@@ -1,8 +1,8 @@
 #include <cassert>
 #include <cstdio>
 
-#include "../../../../ah.h"
-#include "../../../../src/drawing_helpers.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/drawing_helpers.h>
 
 int main(int, char **) {
   raylib::SetTraceLogLevel(raylib::LOG_WARNING);

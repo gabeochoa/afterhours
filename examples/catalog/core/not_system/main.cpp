@@ -5,7 +5,7 @@
 #define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_ENTITY_QUERY
 #define AFTER_HOURS_SYSTEM
-#include "../../../../ah.h"
+#include <afterhours/ah.h>
 #include "../../shared/vector.h"
 
 // System<Not<SkipMe>> visits every entity that does NOT have SkipMe

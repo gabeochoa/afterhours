@@ -1,8 +1,8 @@
 #include <cassert>
 #include <iostream>
 
-#include "../../../../src/core/snapshot.h"
-#include "../../../../src/ecs.h"
+#include <afterhours/src/core/snapshot.h>
+#include <afterhours/src/ecs.h>
 
 using namespace afterhours;
 

@@ -1,8 +1,8 @@
 #include <cstdio>
 #include <string_view>
 
-#include "../../../../ah.h"
-#include "../../../../src/plugins/ui/text_measure.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/ui/text_measure.h>
 
 int main() {
   afterhours::set_measure_text_fn(

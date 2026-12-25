@@ -3,7 +3,7 @@
 #define AFTER_HOURS_EXAMPLE_UI
 #define AFTER_HOURS_EXAMPLE_GRAPHICS
 #include "../../../example_helper.h"
-#include "../../../../src/plugins/ui/text_input/component.h"
+#include <afterhours/src/plugins/ui/text_input/component.h>
 
 using namespace afterhours;
 using namespace afterhours::examples;

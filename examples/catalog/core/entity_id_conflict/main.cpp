@@ -2,9 +2,9 @@
 #include <vector>
 
 #include "../../../example_helper.h"
-#include "../../../../src/plugins/autolayout.h"
+#include <afterhours/src/plugins/autolayout.h>
 #define AFTER_HOURS_IMM_UI
-#include "../../../../src/plugins/ui.h"
+#include <afterhours/src/plugins/ui.h>
 
 namespace afterhours {
 

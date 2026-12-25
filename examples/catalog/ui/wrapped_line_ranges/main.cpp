@@ -4,8 +4,8 @@
 #include <string>
 #include <vector>
 
-#include "../../../../ah.h"
-#include "../../../../src/plugins/ui/text_selection.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/ui/text_selection.h>
 
 int main(int, char **) {
   using afterhours::ui::detail::wrap_lines;

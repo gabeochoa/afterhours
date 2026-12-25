@@ -6,7 +6,7 @@
 #define AFTER_HOURS_EXAMPLE_GRAPHICS
 #define AFTER_HOURS_EXAMPLE_TEST_INPUT
 #include "../../../example_helper.h"
-#include "../../../../src/plugins/e2e_testing/e2e_testing.h"
+#include <afterhours/src/plugins/e2e_testing/e2e_testing.h>
 
 using namespace afterhours;
 using namespace afterhours::examples;

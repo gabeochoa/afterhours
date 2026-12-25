@@ -1,7 +1,7 @@
 #include <cstdio>
 
-#include "../../../../src/graphics_common.h"
-#include "../../../../src/plugins/audio_helpers.h"
+#include <afterhours/src/graphics_common.h>
+#include <afterhours/src/plugins/audio_helpers.h>
 
 namespace audio = afterhours;
 

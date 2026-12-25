@@ -1,5 +1,5 @@
-#include "../../../../ah.h"
-#include "../../../../src/plugins/files.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/files.h>
 
 using namespace afterhours;
 

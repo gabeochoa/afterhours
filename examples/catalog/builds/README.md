@@ -4,7 +4,7 @@ Three programs, each the smallest supported way to use afterhours for one kind o
 
 | Example | Backend define | Needs | Display, GL or audio |
 |---|---|---|---|
-| `pure_ecs` | `-DAFTER_HOURS_USE_NONE` | a C++23 compiler | none |
+| `pure_ecs` | `-DAFTER_HOURS_USE_NONE` | a C++20 compiler | none |
 | `logic_only_ui` | `-DAFTER_HOURS_USE_NONE` | + fmt headers (`brew install fmt` / `libfmt-dev`) | none |
 | `offscreen_render` | `-DAFTER_HOURS_USE_RAYLIB` | + raylib (`brew install raylib`, or `pkg-config raylib`) | an offscreen GL context, no window |
 
@@ -14,7 +14,7 @@ cd examples/catalog/builds/logic_only_ui && make
 cd examples/catalog/builds/offscreen_render && make
 ```
 
-Each makefile is the whole recipe: set `EXTRA_FLAGS` / `LDFLAGS`, then `include ../../common.mk`. `common.mk` adds `-isystem <afterhours>/vendor` (magic_enum) and builds to `output/<name>.exe` (`.exe` on every platform).
+Each makefile is the whole recipe: set `EXTRA_FLAGS` / `LDFLAGS`, then `include ../../common.mk`. `common.mk` adds afterhours and `<afterhours>/vendor` (magic_enum) as `-isystem` and builds to `output/<name>.exe` (`.exe` on every platform).
 
 ## Which one a test suite wants
 

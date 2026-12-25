@@ -1,8 +1,8 @@
-#include "../../../../ah.h"
-#include "../../../../src/plugins/autolayout.h"
-#include "../../../../src/plugins/e2e_testing/ui_commands.h"
-#include "../../../../src/plugins/ui/component_init.h"
-#include "../../../../src/plugins/ui/imm_components.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/autolayout.h>
+#include <afterhours/src/plugins/e2e_testing/ui_commands.h>
+#include <afterhours/src/plugins/ui/component_init.h>
+#include <afterhours/src/plugins/ui/imm_components.h>
 
 #include <cstdio>
 #include <format>

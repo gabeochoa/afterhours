@@ -2,8 +2,8 @@
 #include <cmath>
 #include <cstdio>
 
-#include "../../../../ah.h"
-#include "../../../../src/font_coverage.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/font_coverage.h>
 
 int main(int, char **) {
   const auto per_point = afterhours::font_coverage::font_size_per_point(FONT_PATH);

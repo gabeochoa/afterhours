@@ -1,6 +1,6 @@
 #include <cstdio>
 
-#include "../../../../src/frame_rate_stats.h"
+#include <afterhours/src/frame_rate_stats.h>
 
 int main() {
   afterhours::FrameRateStats stats(2.f);

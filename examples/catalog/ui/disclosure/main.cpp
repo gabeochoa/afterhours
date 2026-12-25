@@ -2,7 +2,7 @@
 
 #define AFTER_HOURS_EXAMPLE_UI
 #include "../../../example_helper.h"
-#include "../../../../src/plugins/ui/disclosure.h"
+#include <afterhours/src/plugins/ui/disclosure.h>
 
 using namespace afterhours;
 using namespace afterhours::examples;

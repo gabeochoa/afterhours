@@ -1,6 +1,6 @@
 #include <cstdio>
 
-#include "../../../../src/plugins/input_system.h"
+#include <afterhours/src/plugins/input_system.h>
 
 using afterhours::input;
 

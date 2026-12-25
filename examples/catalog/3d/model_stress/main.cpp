@@ -30,13 +30,13 @@
 #define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_ENTITY_QUERY
 #define AFTER_HOURS_SYSTEM
-#include "../../../../ah.h"
-#include "../../../../src/core/key_codes.h"
-#include "../../../../src/drawing_helpers.h"
-#include "../../../../src/drawing_helpers_3d.h"
-#include "../../../../src/graphics.h"
-#include "../../../../src/plugins/house_of_cards.h"
-#include "../../../../src/plugins/models.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/core/key_codes.h>
+#include <afterhours/src/drawing_helpers.h>
+#include <afterhours/src/drawing_helpers_3d.h>
+#include <afterhours/src/graphics.h>
+#include <afterhours/src/plugins/house_of_cards.h>
+#include <afterhours/src/plugins/models.h>
 
 using namespace afterhours;
 

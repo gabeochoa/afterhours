@@ -2,8 +2,8 @@
 
 #include "../../shared/vector.h"
 
-#include "../../../../ah.h"
-#include "../../../../src/plugins/ui.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/ui.h>
 
 enum struct Action { Up, Down };
 

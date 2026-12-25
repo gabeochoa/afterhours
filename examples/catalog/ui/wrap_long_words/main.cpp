@@ -2,8 +2,8 @@
 #include <cstdio>
 #include <string>
 
-#include "../../../../ah.h"
-#include "../../../../src/plugins/ui/text_selection.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/ui/text_selection.h>
 
 int main(int, char **) {
   const auto monospace = [](const std::string &s) {

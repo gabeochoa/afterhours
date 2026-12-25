@@ -1,8 +1,8 @@
 #include <cmath>
 #define AFTER_HOURS_EXAMPLE_UI
 #include "../../../example_helper.h"
-#include "../../../../src/plugins/autolayout.h"
-#include "../../../../src/plugins/e2e_testing/ui_commands.h"
+#include <afterhours/src/plugins/autolayout.h>
+#include <afterhours/src/plugins/e2e_testing/ui_commands.h>
 
 using namespace afterhours;
 using namespace afterhours::examples;

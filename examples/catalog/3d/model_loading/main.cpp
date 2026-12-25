@@ -10,11 +10,11 @@
 #include <filesystem>
 #include <format>
 
-#include "../../../../ah.h"
-#include "../../../../src/drawing_helpers.h"
-#include "../../../../src/drawing_helpers_3d.h"
-#include "../../../../src/graphics.h"
-#include "../../../../src/plugins/models.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/drawing_helpers.h>
+#include <afterhours/src/drawing_helpers_3d.h>
+#include <afterhours/src/graphics.h>
+#include <afterhours/src/plugins/models.h>
 
 using namespace afterhours;
 
