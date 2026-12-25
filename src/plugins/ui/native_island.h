@@ -109,7 +109,6 @@ inline RectangleType on_screen(const Entity &entity, RectangleType window) {
   return empty(window) ? r : rect::intersection(r, window);
 }
 
-// Transparent containers and label boxes are not occluders.
 inline bool paints(const Entity &entity) {
   if (entity.has<HasImage>())
     return true;

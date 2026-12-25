@@ -1,4 +1,4 @@
-// Default run orders a real NSWindow front; --png composites snapshots because a window photograph needs screen-recording permission.
+// Default run orders a real NSWindow front; --png writes snapshots.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) &&    \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL

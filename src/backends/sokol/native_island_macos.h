@@ -50,7 +50,7 @@ inline bool is_or_inside(NSResponder *responder, NSView *view) {
   return false;
 }
 
-// A subview sits above the whole canvas, so occluders are cut out even-odd; rounded corners square off.
+// Subview is above canvas: mask occluders out, squares rounded corners.
 inline void mask_occluders(NSView *container,
                            const AhIslandPlacement &placement) {
   if (placement.occluder_count <= 0) {

@@ -25,7 +25,7 @@ bool rect_is(RectangleType r, float x, float y, float w, float h) {
          std::fabs(r.width - w) < 1 && std::fabs(r.height - h) < 1;
 }
 
-} // namespace
+}
 
 TEST(an_island_is_a_node_with_a_rect_a_name_and_a_tab_stop) {
   ImmTestHarness h;
