@@ -148,4 +148,4 @@ struct Panel {
   }
 };
 
-} // namespace afterhours::inspector
+}

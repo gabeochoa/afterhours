@@ -68,7 +68,7 @@ template <typename M> std::string show(const M &v) {
   else if constexpr (std::is_same_v<M, std::string>) return v;
   else return std::to_string(v);
 }
-} // namespace detail
+}
 
 template <typename T, typename M> Field field(std::string name, M T::*member) {
   return {std::move(name), detail::kind_of<M>(), false,
@@ -271,4 +271,4 @@ struct Inspector {
   };
 };
 
-} // namespace afterhours::inspector
+}
