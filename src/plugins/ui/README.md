@@ -100,11 +100,80 @@ own only when you want UI actions fused with your game bindings.
 |----------|-------------|
 | `pixels(N)` | Fixed pixel size |
 | `percent(0.5f)` | Fraction of parent (0–1) |
-| `screen_pct(0.3f)` | Fraction of screen height |
+| `screen_pct(0.3f)` | Fraction of the screen on that axis |
 | `h720(40)` | Pixels at 720p baseline, scales with resolution |
 | `w1280(100)` | Pixels at 1280p baseline, scales with resolution |
 | `children()` | Shrink-wrap to content |
 | `expand(weight)` / `flex_grow(weight)` | Fill remaining space proportionally |
+
+## Nested containers
+
+Each axis needs one owner: the screen, a definite parent, or the content.
+Most broken layouts ask two at once, usually a `children()` parent holding
+`percent()` children.
+
+Break-ross's shop is the working shape, runnable at
+[`examples/catalog/ui/nested_shop_layout`](../../../examples/catalog/ui/nested_shop_layout/):
+
+```cpp
+auto panel = div(ctx, mk(root, 1), ComponentConfig{}
+    .with_size({percent(0.64f), percent(0.82f)})       // definite, both axes
+    .with_absolute_position(w1280(230.f), h720(64.f))
+    .with_flex_direction(FlexDirection::Column)
+    .with_padding(/* 24 each side */).with_gap(h720(12.f)));
+div(ctx, mk(panel.ent(), 0), ComponentConfig{}.with_label("Ross's art shop")
+    .with_size({percent(0.70f), h720(42.f)}));          // of the content area
+auto items = div(ctx, mk(panel.ent(), 3), ComponentConfig{}
+    .with_size({percent(1.f), expand()})                // what's left over
+    .with_flex_direction(FlexDirection::Column)
+    .with_padding(/* ... */).with_gap(h720(10.f)));
+for (int i = 0; i < 5; ++i)
+  button(ctx, mk(items.ent(), i), ComponentConfig{}.with_label(stock[i])
+      .with_size({percent(1.f), h720(62.f)}));
+auto footer = div(ctx, mk(panel.ent(), 4), ComponentConfig{}
+    .with_size({percent(1.f), children()})              // as tall as its button
+    .with_flex_direction(FlexDirection::Row));
+```
+
+Children of an absolute parent need no special configuration: the solver lays
+the subtree out as ordinary flow, provided the panel has a definite size on
+that axis.
+
+| Size | Who decides |
+|------|-------------|
+| `children()` | Flow children, plus gaps and this box's padding |
+| `percent(f)` | The parent's content area, minus the child's own margins |
+| `expand(w)` | Whatever a definite parent has left after siblings and gaps |
+
+- `children()` sums the main axis and maxes the cross axis. Padding goes
+  around the result and child margins count as part of the child; absolute
+  and hidden children don't contribute, and a labelled leaf measures its text.
+- `expand()` splits leftover main-axis space by weight and stretches across
+  the content box on the cross axis. Under a `children()` parent it collapses
+  to 0 with a warning, and a percent child of a `children()` axis is an
+  error the solver won't re-resolve. Give the parent a definite size instead.
+- In the shop, the expanding items column keeps the footer on the panel's
+  bottom, while the `children()` footer shortens that column rather than
+  clipping a taller checkout button.
+
+### Absolute positioning, translate and margins
+
+`with_absolute_position(x, y)` and the four corner anchors measure from the
+parent's content box, so 0 lands inside the padding. For an absolute element
+the offset is layout position and the render translate is cleared; on a flow
+element `with_translate()` only moves the drawing.
+
+Don't position an absolute panel with margins. `rect()` never subtracts a
+margin from an absolute size, so `pixels(200)` with a 50px margin stays 200
+wide, but percent sizing subtracts the element's own margins first:
+`percent(0.5f)` of a 400px parent with a 40px left margin comes out 160 wide.
+Put the distance in the offset.
+
+Padding reserves space inside a definite box and is added around a
+`children()` box; `with_gap()` only puts space between flow children. Each
+padding side resolves against its own axis, so `Padding::all(h720(24))`
+makes the left inset 24/720 of the screen width — use `w1280()` horizontally
+and `h720()` vertically.
 
 ## Composition and lifetime
 
