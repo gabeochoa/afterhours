@@ -16,7 +16,7 @@
 // Declarations only (no SOKOL_IMPL); include-guard makes this safe to repeat.
 #include <sokol/sokol_app.h>
 
-// Declared, not imported: plain C++ TUs include this.
+// Declared: plain C++ TUs include this.
 #if defined(__APPLE__)
 extern "C" void *objc_autoreleasePoolPush(void);
 extern "C" void objc_autoreleasePoolPop(void *pool);
@@ -78,12 +78,11 @@ inline bool g_window_focused = false;
 inline bool g_window_hidden = false;
 inline std::uint32_t g_frame_index = 0;
 inline bool g_frame_dirty = false;
-// Flag not count: resume begin has no matching end.
+// Flag: resume begin has no matching end.
 inline bool g_frame_open = false;
 inline void *g_frame_pool = nullptr;
 
-// sg_begin_pass autoreleases Metal objects; render loop is not a run
-// loop, so frame pool drains them.
+// Frame pool drains sg_begin_pass autoreleases.
 inline void push_frame_pool() {
 #if defined(__APPLE__)
   g_frame_pool = objc_autoreleasePoolPush();

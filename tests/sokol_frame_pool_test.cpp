@@ -97,7 +97,7 @@ int main() {
   check(shot.has_value(), "the frame reads back");
   if (shot) {
     check(pixel_is(*shot, 8, 32, 255, 0, 0), "work before the texture pass landed");
-    // Resumed rect not asserted: sokol_gl multi-pass limit, pre-existing.
+    // Resumed rect unasserted: sokol_gl multi-pass limit.
   }
   afterhours::begin_texture_mode(child);
   afterhours::draw_rectangle(RectangleType{0, 0, 16, 16}, Color{0, 0, 255, 255});

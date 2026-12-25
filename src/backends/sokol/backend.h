@@ -892,12 +892,11 @@ struct MetalPlatformAPI {
   // ── Frame ──
   static void begin_drawing() {
     if (metal_detail::g_frame_open) {
-      // Open pass = nested begin; none = resume same frame/pool.
+      // Open pass = nested; none = resume same pool.
       if (metal_detail::g_pass_active)
         return;
     } else {
       metal_detail::g_frame_open = true;
-      // Before anything touching Metal.
       metal_detail::push_frame_pool();
       metal_detail::g_frame_index++;
     }
@@ -944,7 +943,7 @@ struct MetalPlatformAPI {
   }
 
   static void end_drawing() {
-    // No frame/work: sokol asserts on bare end/commit.
+    // Sokol asserts on bare end/commit.
     if (!metal_detail::g_frame_open && !metal_detail::g_pass_active &&
         !metal_detail::g_frame_dirty)
       return;
@@ -982,7 +981,6 @@ struct MetalPlatformAPI {
     if (metal_detail::g_frame_dirty)
       sg_commit();
     metal_detail::g_frame_dirty = false;
-    // After commit.
     metal_detail::pop_frame_pool();
   }
 
