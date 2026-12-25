@@ -121,6 +121,23 @@ inline Placed place(const RectangleType &anchor, float w, float h,
   return out;
 }
 
+// Overlaps the parent so the pointer can't fall through a gap.
+inline Placed place_submenu(const RectangleType &parent, float row_y, float w,
+                            float h, float screen_w, float screen_h,
+                            float overlap = 4.f, float inset = 4.f) {
+  const float to_right = parent.x + parent.width - overlap;
+  const float to_left = parent.x + overlap - w;
+  const bool fits_right = to_right + w <= screen_w - inset;
+  const bool fits_left = to_left >= inset;
+  Placed out;
+  out.flipped = !fits_right && fits_left;
+  out.used = out.flipped ? Placement::Left : Placement::Right;
+  out.x = std::clamp(out.flipped ? to_left : to_right, inset,
+                     std::max(inset, screen_w - w - inset));
+  out.y = std::clamp(row_y, inset, std::max(inset, screen_h - h - inset));
+  return out;
+}
+
 } // namespace overlay
 } // namespace ui
 } // namespace afterhours

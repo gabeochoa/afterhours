@@ -400,6 +400,7 @@ lighting_zones_test \
 	menu_test \
 	color_swatch_test \
 	overlay_placement_test \
+	utility_styled_submenu_test \
 	tooltip_test \
 	delayed_busy_test \
 	progress_bar_test \
