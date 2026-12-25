@@ -152,7 +152,7 @@ static inline EntityID nearest_drag_ancestor(EntityID id) {
   return -1;
 }
 
-// Ancestry, not a flag: reused entities can't keep last frame's camera.
+// Ancestry, not a flag: reused entities shed last frame's camera.
 struct WorldPlacement {
   EntityID panel = -1;
   WorldAnchor anchor;
@@ -955,7 +955,6 @@ struct ResolveHitTarget : SystemWithUIContext<> {
       visit(*e, resolution);
     }
 
-    // Screen chrome wins; z decides within the world.
     const EntityID winner =
         resolution.screen != context->ROOT ? resolution.screen
                                            : resolution.world;

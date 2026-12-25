@@ -737,7 +737,7 @@ struct ComponentConfig {
     render_layer = layer;
     return *this;
   }
-  // World units; screen renderers skip it, WorldQueue draws it at z.
+  // World units; only WorldQueue draws it, at z.
   ComponentConfig &with_world_anchor(WorldCamera camera, float z = 0.f) {
     world_anchor = WorldAnchor{camera, z};
     skip_grid_snap = true;

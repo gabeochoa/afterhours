@@ -811,7 +811,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     last_processed = id;
   }
 
-  // Declared each frame; only the game knows its own nodes.
+  // Declared each frame.
   struct WorldOccluder {
     WorldCamera camera;
     float z = 0.f;

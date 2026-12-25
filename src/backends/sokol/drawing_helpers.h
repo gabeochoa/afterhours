@@ -763,7 +763,6 @@ inline void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_sh
 inline void end_shader_mode() { graphics::end_shader_mode(); }
 
 inline void begin_scissor_mode(int x, int y, int w, int h) {
-  // Scissor operates in framebuffer pixels; scale logical coords by DPI.
   // Headless reports dpi 1 even when supersampled.
   const float dpi = graphics::metal_detail::g_headless
                         ? static_cast<float>(graphics::render_scale())
@@ -804,7 +803,7 @@ inline void pop_world_transform() {
   sgl_matrix_mode_modelview();
   sgl_pop_matrix();
 }
-} // namespace detail
+}
 
 inline void draw_line(int x1, int y1, int x2, int y2, Color color) {
   sgl_begin_lines();

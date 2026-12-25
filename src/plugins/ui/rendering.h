@@ -3590,9 +3590,9 @@ static inline std::set<EntityID> subtree_ids(EntityID root) {
   }
   return ids;
 }
-} // namespace detail
+}
 
-// Panels paint immediately even in batched apps, or z order is lost.
+// Panels paint immediately, even batched, or z order is lost.
 template <typename InputAction> struct WorldQueue {
   WorldCamera camera;
 

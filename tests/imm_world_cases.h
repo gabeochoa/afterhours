@@ -127,7 +127,6 @@ inline std::optional<RGBACapture> render(float zoom, bool batched_screen,
   graphics::begin_frame();
   graphics::clear_background(BACKDROP);
   WorldQueue<ui_test::TestInputAction> queue(camera_at(zoom));
-  // Out of order on purpose.
   queue.draw(10.f, [] { draw_node({360, 220, 260, 190}, FRONT, "OUTPUT"); });
   queue.panel(built.panel);
   queue.draw(1.f, [] { draw_node({60, 90, 260, 180}, BEHIND, "CAMERA"); });
@@ -170,7 +169,7 @@ inline void press(ui_test::ImmTestHarness &h, Vector2Type screen) {
   resolver.resolve();
 }
 
-} // namespace imm_world_cases
+}
 
 using namespace imm_world_cases;
 

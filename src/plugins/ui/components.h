@@ -891,7 +891,6 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
 // Unlike HasScrollView, this only clips without scroll functionality
 struct HasClipChildren : BaseComponent {};
 
-// Plain data for backends without graphics; no rotation (scissors can't).
 struct WorldCamera {
   Vector2Type offset{0.f, 0.f};
   Vector2Type target{0.f, 0.f};

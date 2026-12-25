@@ -663,7 +663,7 @@ inline void push_world_transform(Vector2Type offset, Vector2Type target,
   raylib::rlTranslatef(-target.x, -target.y, 0.f);
 }
 inline void pop_world_transform() { raylib::rlPopMatrix(); }
-} // namespace detail
+}
 
 // Line drawing primitives
 inline void draw_line(int x1, int y1, int x2, int y2, Color color) {
