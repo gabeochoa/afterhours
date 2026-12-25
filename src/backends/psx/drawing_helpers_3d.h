@@ -17,7 +17,7 @@ inline bool backend_clear_depth() {
                   Color{255, 255, 255, 255}, "");
   return true;
 }
-} // namespace detail_lowlevel
+}
 
 // Headless 3D: draws record through capture::record (ops visible to
 // expect_drawn) instead of logging @notimplemented; projection math is
