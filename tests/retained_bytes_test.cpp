@@ -46,7 +46,7 @@ static void live_pending_and_unknown() {
   Entity &b = ec.createEntity();
   b.addComponent<Transcript>().claimed = 500;
   b.addComponent<Small>();
-  ec.cleanup(); // merge
+  ec.cleanup();
   Entity &pending = ec.createEntity();
   pending.addComponent<Small>();
   check(calls == 0,
@@ -99,7 +99,7 @@ static void pooled_payload_is_not_free() {
             doomed.awaiting_cleanup_bytes() == 4000,
         "marked but unswept is neither live nor gone");
 
-  ec.cleanup(); // the ordinary sweep pools the shell, components and all
+  ec.cleanup();
   const auto snap = registry.snapshot(ec);
   check(snap.live_entities == 0 && snap.live_bytes() == 0, "nothing live");
   check(snap.pooled_shells == 2, "both reserved shells are in the pool");
@@ -111,7 +111,7 @@ static void pooled_payload_is_not_free() {
   check(row && row->pooled.components == 1 && row->live.components == 0,
         "the row says which state the bytes are in");
 
-  Entity &recycled = ec.createEntity(); // recycle() is what frees them
+  Entity &recycled = ec.createEntity();
   recycled.addComponent<Small>();
   const auto after = registry.snapshot(ec);
   check(after.pooled_bytes() == 0 && after.live_bytes() == 16,

@@ -15,12 +15,9 @@
 #include "../type_name.h"
 #include "entity_collection.h"
 
-// Retained-byte attribution, opt in: registered callbacks, one walk
-// per snapshot, unregistered types report unknown, not a wrong sizeof.
-// No hooks; ecs.h does not include this.
+// Opt-in retained bytes; unregistered is unknown, not sizeof.
 namespace afterhours::retained {
 
-// bytes empty while unknown: zero would be a claim nobody made.
 struct Tally {
   size_t components = 0;
   std::optional<uint64_t> bytes;
@@ -28,19 +25,16 @@ struct Tally {
 
 struct ComponentRow {
   ComponentID id = 0;
-  // Empty if unregistered (no ComponentID name table exists).
   std::string_view name;
   Tally live;
   Tally pooled;
   Tally awaiting_cleanup;
-  // Owned by another collection; apart from live so snapshots don't
-  // bill one entity twice.
+  // Another collection: apart from live, never billed twice.
   Tally aliased;
 
   bool known() const { return live.bytes.has_value(); }
 };
 
-// Not ECS-owned. used only where the source can say both (Arena).
 struct ExternalRow {
   std::string name;
   uint64_t bytes = 0;
@@ -48,17 +42,17 @@ struct ExternalRow {
 };
 
 struct Snapshot {
-  std::vector<ComponentRow> components; // by ComponentID, present types only
+  std::vector<ComponentRow> components;
   std::vector<ExternalRow> external;
 
   size_t live_entities = 0;
-  size_t pending_entities = 0; // live, not yet merged out of temp_entities
+  size_t pending_entities = 0;
   size_t awaiting_cleanup_entities = 0;
   size_t aliased_entities = 0;
   size_t pooled_shells = 0;
   size_t pooled_shells_with_components = 0;
 
-  // Known bytes only; pair with unknown count before quoting.
+  // Known bytes only; pair with unknown count.
   uint64_t live_bytes() const { return total(&ComponentRow::live); }
   uint64_t pooled_bytes() const { return total(&ComponentRow::pooled); }
   uint64_t awaiting_cleanup_bytes() const {
@@ -105,15 +99,13 @@ private:
   }
 };
 
-// Heap capacity, or 0 for short-string storage.
 inline uint64_t heap_bytes(const std::string &value) {
   const auto *data = reinterpret_cast<const char *>(value.data());
   const auto *begin = reinterpret_cast<const char *>(&value);
   if (data >= begin && data < begin + sizeof(value)) return 0;
-  return static_cast<uint64_t>(value.capacity()) + 1; // the terminator
+  return static_cast<uint64_t>(value.capacity()) + 1;
 }
 
-// Heap capacity; elements' own heap is the callback's to sum.
 template <class T> uint64_t heap_bytes(const std::vector<T> &value) {
   return static_cast<uint64_t>(value.capacity()) * sizeof(T);
 }
@@ -128,9 +120,7 @@ class Registry {
   std::unordered_set<std::string> external_names;
 
 public:
-  // Bytes dropping one instance would give back, heap it exclusively
-  // retains included; shared caches go through add_external. First
-  // registration wins.
+  // Exclusive heap included; shared via add_external. First wins.
   template <class T, class Measure> bool add(Measure measure) {
     const ComponentID id = components::get_type_id<T>();
     if (entries.contains(id)) return false;
@@ -159,7 +149,7 @@ public:
     return true;
   }
 
-  // Capacity is retained, used beside it. Arena must outlive registry.
+  // Arena must outlive registry.
   bool add_arena(std::string name, const Arena &arena) {
     if (name.empty() || !external_names.insert(name).second) return false;
     externals.push_back([name = std::move(name), &arena] {
@@ -169,8 +159,7 @@ public:
     return true;
   }
 
-  // One walk on the owning thread; callbacks must not mutate the
-  // collection. Shells/container capacity are counts, not bytes.
+  // Owning thread; callbacks must not mutate collection.
   Snapshot snapshot(const EntityCollection &collection) const {
     Snapshot out;
     std::map<ComponentID, ComponentRow> rows;
@@ -236,4 +225,4 @@ public:
   }
 };
 
-} // namespace afterhours::retained
+}
