@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for visual_baseline: python3 -m unittest test_visual_baseline."""
 import json
 import struct
 import sys

@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""Survey a game at named points, then rank what actually changed.
-
-    python3 tools/visual_baseline.py capture --manifest survey.json --out before --jobs 4
-    python3 tools/visual_baseline.py diff before after --out report --fail-over-pct 0
-
-Manifest: {"seed": 1337,
-  "command": "./game --survey {point} --seed {seed} --frozen --shot {out}",
-  "points": [{"name": "valley/ridge", "args": {"time": "dusk"}}, "valley/lake"]}
-Capture resumes by skipping points already present. PNGs must be 8-bit
-non-interlaced RGB/RGBA/grey; anything else is reported, not guessed at.
-"""
+"""Survey named points and rank pixel drift; 8-bit non-interlaced PNG only."""
 
 from __future__ import annotations
 
@@ -259,7 +249,6 @@ def capture(args) -> int:
     seed = args.seed if args.seed is not None else manifest.get("seed", 1337)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    # Record what this baseline asked for, not today's manifest file.
     (out / "manifest.json").write_text(json.dumps(
         {**manifest, "seed": seed, "command": command,
          "captured": time.strftime("%Y-%m-%dT%H:%M:%S")}, indent=2) + "\n")
