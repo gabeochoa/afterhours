@@ -260,10 +260,9 @@ struct window_manager : developer::Plugin {
   // render texture had to re-derive it and keep the two in step by comment.
   // It also has an inverse now, which an OS cursor rect, an IME candidate
   // window or a drag hit region all need.
-  // Units: docs/units.md.
   struct Viewport {
-    RectangleType dest{}; // content's rect, in logical window pixels
-    float scale = 1.f;    // content pixels per logical window pixel
+    RectangleType dest{}; // logical window pixels
+    float scale = 1.f; // content per logical pixel
   };
 
   // Identity when there is no resolution to letterbox against, so a caller

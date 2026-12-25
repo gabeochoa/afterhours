@@ -80,7 +80,7 @@ TEST(a_point_on_a_bar_maps_outside_the_content) {
   set_content_resolution(1280, 720);
   const auto left = window_manager::window_to_content({10.f, 400.f}, 2000, 720);
   CHECK(left.x < 0.f);
-  CHECK(near(left.x, -350.f)); // pillar is 360 wide at scale 1
+  CHECK(near(left.x, -350.f));
   CHECK(near(left.y, 400.f));
   const auto right =
       window_manager::window_to_content({1990.f, 400.f}, 2000, 720);
