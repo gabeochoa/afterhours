@@ -93,7 +93,7 @@ int main() {
 
   test_input::reset_all();
   inj::set_key_down(keys::C);
-  test_input::reset_frame(); // nobody sampled anything
+  test_input::reset_frame();
   check(inj::consume_press(keys::C),
         "an unread press is still there for the next frame's readers");
   test_input::reset_frame();
@@ -150,7 +150,7 @@ int main() {
   check(!inj::is_gamepad_button_down(0, gamepad_buttons::RIGHT_FACE_DOWN),
         "and the tap lets go on schedule");
   inj::set_gamepad_button_down(0, gamepad_buttons::RIGHT_FACE_DOWN);
-  test_input::reset_frame(); // unread
+  test_input::reset_frame();
   check(inj::consume_gamepad_press(0, gamepad_buttons::RIGHT_FACE_DOWN),
         "an unread pad press survives one reset");
 
