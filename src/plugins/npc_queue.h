@@ -107,4 +107,4 @@ struct Line {
   EntityID announced_ = -1;
 };
 
-} // namespace afterhours::npc_queue
+}

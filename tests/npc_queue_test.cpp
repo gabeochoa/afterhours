@@ -24,8 +24,8 @@ int main() {
   line.capacity = 3;
 
   CHECK(line.join(10) == 0 && line.join(11) == 1 && line.join(12) == 2);
-  CHECK(line.join(11) == 1);          // asking again keeps the place
-  CHECK(!line.join(13).has_value());  // full
+  CHECK(line.join(11) == 1);
+  CHECK(!line.join(13).has_value());
   CHECK(std::fabs(line.slot_position(2).z - 1.6f) < 0.001f);
   CHECK(line.at_front() == 10);
 
