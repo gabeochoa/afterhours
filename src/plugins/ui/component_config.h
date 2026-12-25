@@ -186,6 +186,7 @@ struct ComponentConfig {
   std::optional<Size> tooltip_font_size;
   float tooltip_padding = 8.f;
   float tooltip_gap = 4.f;
+  std::optional<TooltipStyle> tooltip_style;
   RenderPrimitive::DrawCallback on_draw_bg;
   RenderPrimitive::DrawCallback on_draw_fg;
   RenderPrimitive::CustomDrawFn on_draw_over;
@@ -727,6 +728,16 @@ struct ComponentConfig {
   }
   ComponentConfig &with_tooltip_gap(float gap) {
     tooltip_gap = gap;
+    return *this;
+  }
+  ComponentConfig &with_tooltip_style(TooltipStyle style) {
+    tooltip_style = style;
+    return *this;
+  }
+  ComponentConfig &with_tooltip_corner_radius(float radius) {
+    if (!tooltip_style)
+      tooltip_style = TooltipStyle{};
+    tooltip_style->corner_radius = radius;
     return *this;
   }
   // Hit rule for overlaps: highest layer wins; on a tie the element later
@@ -1520,6 +1531,9 @@ struct ComponentConfig {
       merged.tooltip_padding = overrides.tooltip_padding;
       merged.tooltip_gap = overrides.tooltip_gap;
     }
+    // Outside the text check: an override may style the base tooltip.
+    if (overrides.tooltip_style.has_value())
+      merged.tooltip_style = overrides.tooltip_style;
     if (!overrides.debug_name.empty())
 if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.debug_name;
     if (overrides.has_accessible_override())
