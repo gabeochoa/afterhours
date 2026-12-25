@@ -17,16 +17,16 @@ const char *archivo() {
   static const std::string path = fixture("ArchivoNarrow-Regular.ttf");
   return path.c_str();
 }
-} // namespace
+}
 
 TEST(a_real_face_is_loaded_and_says_what_it_covers) {
   const Font font = load_font_from_file(atkinson());
   CHECK(is_font_loaded(font));
   CHECK(font_has_glyph(font, 'A'));
-  CHECK(font_has_glyph(font, 0x00E9)); // é
-  CHECK(font_has_glyph(font, 0x03C0)); // π
-  CHECK(font_has_glyph(font, 0x00B2)); // ²
-  CHECK(!font_has_glyph(font, 0x2603)); // snowman
+  CHECK(font_has_glyph(font, 0x00E9));
+  CHECK(font_has_glyph(font, 0x03C0));
+  CHECK(font_has_glyph(font, 0x00B2));
+  CHECK(!font_has_glyph(font, 0x2603));
   CHECK(!font_has_glyph(font, 0x21B5));
   CHECK(!font_has_glyph(font, -1));
 }
@@ -35,7 +35,7 @@ TEST(two_faces_disagree_and_the_same_face_is_the_same_face) {
   const Font a = load_font_from_file(atkinson());
   const Font b = load_font_from_file(archivo());
   CHECK(!font_same_face(a, b));
-  CHECK(!font_has_glyph(a, 0x014D)); // ō
+  CHECK(!font_has_glyph(a, 0x014D));
   CHECK(font_has_glyph(b, 0x014D));
   CHECK(font_same_face(a, load_font_from_file(atkinson())));
   CHECK(font_same_face(a, load_font_at_display_size(atkinson(), 32)));

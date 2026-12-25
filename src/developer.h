@@ -117,7 +117,6 @@ struct MyColor {
 
 #ifndef FontType
 #ifdef AFTER_HOURS_USE_NONE
-// Coverage keyed to id; 0 = no font.
 struct MyFont {
   int id = 0;
 };

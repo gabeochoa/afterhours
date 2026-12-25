@@ -24,10 +24,9 @@ inline int display_scaled_size(int nominal) { return nominal; }
 
 namespace none_font_detail {
 
-// Coverage only (no raster). Keyed path/name like sokol; ids never reused.
+// Coverage only; ids never reused.
 struct Record {
   std::string key;
-  // Unreadable cmap: unknown, not missing.
   std::optional<font_coverage::Ranges> coverage;
 };
 
@@ -40,7 +39,7 @@ inline int &next_id() {
   return id;
 }
 
-// Reject error pages/truncation headless too.
+// Reject error pages/truncation.
 inline bool looks_like_a_face(const unsigned char *data, std::size_t size) {
   if (!data || size < 12)
     return false;
@@ -91,7 +90,7 @@ inline Font load_file(const char *file) {
   return record_load(key, bytes.data(), bytes.size(), file);
 }
 
-} // namespace none_font_detail
+}
 
 inline Font load_font_from_file(const char *file, int = 0) {
   return none_font_detail::load_file(file);
@@ -186,7 +185,7 @@ inline bool is_font_loaded(const Font &font) {
 }
 inline std::vector<int> glyph_packing_failures(const Font &) { return {}; }
 
-// No cmap = true (unknown); no font = false.
+// No cmap = true; no font = false.
 inline bool font_has_glyph(const Font font, int codepoint) {
   if (codepoint < 0)
     return false;
