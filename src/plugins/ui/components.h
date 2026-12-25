@@ -10,6 +10,7 @@
 #include "../../../vendor/magic_enum/magic_enum.hpp"
 #endif
 #include <algorithm>
+#include <bitset>
 #include <functional>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
@@ -825,6 +826,46 @@ struct HasVirtualListIndex : BaseComponent {
     dirty_to = std::max(dirty_to, last);
     prefix_from = std::min(prefix_from, first);
   }
+};
+
+/// A card over rows [first, last); sizes are in the list's row units.
+struct VirtualRowRegion {
+  size_t first = 0;
+  size_t last = 0;
+  Color border_color{0, 0, 0, 0};
+  float border_thickness = 1.f;
+  float corner_radius = 0.f;
+  std::bitset<4> corners = std::bitset<4>().set();
+  float left_inset = 0.f;
+  float right_inset = 0.f;
+  std::optional<Color> background;
+};
+
+// Relative to a built row, so padding, gap and spacer can't drift it.
+struct VirtualRowRegionGeometry {
+  EntityID anchor = -1;
+  float top = 0.f;
+  float height = 0.f;
+  float left_inset = 0.f;
+  float right_inset = 0.f;
+};
+
+struct BuiltVirtualRowRegion {
+  VirtualRowRegionGeometry geometry;
+  Color border_color{0, 0, 0, 0};
+  float border_thickness = 0.f;
+  float corner_radius = 0.f;
+  std::bitset<4> corners = std::bitset<4>().set();
+  std::optional<Color> background;
+};
+
+struct HasVirtualRowRegions : BaseComponent {
+  std::vector<VirtualRowRegion> regions;
+  std::vector<BuiltVirtualRowRegion> built;
+};
+
+struct HasVirtualRowRegionClip : BaseComponent {
+  VirtualRowRegionGeometry geometry;
 };
 
 // Where a scroll view's bar goes; empty when it needs none. Pure, so it is

@@ -5,6 +5,7 @@
 #include <bitset>
 #include <chrono>
 #include <fstream>
+#include <span>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -160,6 +161,11 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
   auto &cmp = entity.template get<UIComponent>();
   auto &scroll = entity.template get<HasScrollView>();
   scroll.unbuilt_content_size.y = 0.f;
+  auto *row_regions = entity.template has<HasVirtualRowRegions>()
+                          ? &entity.template get<HasVirtualRowRegions>()
+                          : nullptr;
+  if (row_regions)
+    row_regions->built.clear();
   if (count == 0) {
     scroll.scroll_offset.y = 0.f;
     scroll.scroll_target.y = 0.f;
@@ -330,6 +336,7 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
     for (auto it = key_index->key_slots.begin(); it != key_index->key_slots.end();)
       it = live.contains(it->first) ? std::next(it) : key_index->key_slots.erase(it);
   }
+  size_t region_index = 0;
   for (size_t i = first; i < last; ++i) {
     bool now_a_different_item = false;
     EntityID slot = static_cast<EntityID>(i % capacity);
@@ -361,9 +368,62 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
       if (ctx.is_hot(re.id))
         ctx.set_hot(ctx.ROOT);
     }
+    if (row_regions) {
+      while (region_index < row_regions->regions.size() &&
+             std::min(row_regions->regions[region_index].last, count) <= i)
+        region_index++;
+      const VirtualRowRegion *region = nullptr;
+      if (region_index < row_regions->regions.size()) {
+        const auto &candidate = row_regions->regions[region_index];
+        if (candidate.first <= i && i < std::min(candidate.last, count))
+          region = &candidate;
+      }
+      if (!region) {
+        row.ent().template removeComponentIfExists<HasVirtualRowRegionClip>();
+      } else {
+        if (i == std::max(region->first, first)) {
+          const size_t region_last = std::min(region->last, count);
+          BuiltVirtualRowRegion built;
+          built.geometry = {row.ent().id,
+                            rows.offset_of(region->first) - rows.offset_of(i),
+                            rows.offset_of(region_last - 1) +
+                                rows.height_of(region_last - 1) -
+                                rows.offset_of(region->first),
+                            region->left_inset * rows.scale,
+                            region->right_inset * rows.scale};
+          built.border_color = region->border_color;
+          built.border_thickness =
+              std::max(0.f, region->border_thickness * rows.scale);
+          built.corner_radius =
+              std::max(0.f, region->corner_radius * rows.scale);
+          built.corners = region->corners;
+          built.background = region->background;
+          row_regions->built.push_back(built);
+        }
+        auto clip = row_regions->built.back().geometry;
+        const float thickness = row_regions->built.back().border_thickness;
+        clip.top += thickness;
+        clip.height = std::max(0.f, clip.height - 2.f * thickness);
+        clip.left_inset += thickness;
+        clip.right_inset += thickness;
+        row.ent().template addComponentIfMissing<HasVirtualRowRegionClip>()
+            .geometry = clip;
+      }
+    }
     render_row(i, row.ent());
   }
   return {true, entity};
+}
+
+/// Call before building the list; regions shouldn't overlap, empty clears.
+inline void set_virtual_row_regions(
+    Entity &list, std::span<const VirtualRowRegion> regions) {
+  auto &state = list.template addComponentIfMissing<HasVirtualRowRegions>();
+  state.regions.assign(regions.begin(), regions.end());
+  std::stable_sort(state.regions.begin(), state.regions.end(),
+                   [](const VirtualRowRegion &a, const VirtualRowRegion &b) {
+                     return a.first < b.first;
+                   });
 }
 
 /// Every row the same height.

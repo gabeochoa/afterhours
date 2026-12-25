@@ -43,6 +43,20 @@ static inline RectangleType intersect_rects(const RectangleType &a,
 // (HandleClicks below), so a row scissored out of a scroll viewport is also not
 // clickable. Auto-overflow scroll views that don't need scrolling are excluded.
 // Returns {true, rect} if any clip ancestor was found, {false, {}} otherwise.
+static inline std::optional<RectangleType>
+virtual_row_region_rect(const VirtualRowRegionGeometry &geometry) {
+  const OptEntity anchor =
+      UICollectionHolder::getEntityForID(geometry.anchor);
+  if (!anchor.valid() || !anchor.asE().template has<UIComponent>())
+    return std::nullopt;
+  const RectangleType row = anchor.asE().template get<UIComponent>().rect();
+  const RectangleType rect{
+      row.x + geometry.left_inset, row.y + geometry.top,
+      std::max(0.f, row.width - geometry.left_inset - geometry.right_inset),
+      geometry.height};
+  return apply_ancestor_transform(anchor.asE(), rect);
+}
+
 static inline std::pair<bool, RectangleType>
 compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
   if (!entity.has<UIComponent>())
@@ -67,6 +81,25 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
       result = entity.get<HasUIModifiers>().apply_modifier(result);
     result = apply_ancestor_transform(entity, result);
     found = true;
+  }
+
+  {
+    const Entity *current = &entity;
+    for (int depth = 0; current && depth < 64; depth++) {
+      if (current->has<HasVirtualRowRegionClip>()) {
+        if (const auto region = virtual_row_region_rect(
+                current->get<HasVirtualRowRegionClip>().geometry)) {
+          result = found ? intersect_rects(result, *region) : *region;
+          found = true;
+        }
+        break;
+      }
+      if (!current->has<UIComponent>())
+        break;
+      const EntityID parent_id = current->get<UIComponent>().parent;
+      const OptEntity parent = UICollectionHolder::getEntityForID(parent_id);
+      current = parent.valid() ? &parent.asE() : nullptr;
+    }
   }
 
   int guard = 0;

@@ -425,6 +425,7 @@ lighting_zones_test \
 	config_strings_test \
 	overdraw_audit_test \
 	virtual_list_test \
+	virtual_row_region_test \
 	folded_range_test \
 	text_action_names_test \
 	sizing_repro_test \
@@ -565,6 +566,7 @@ RAYLIB_TESTS := \
 	font_unload_manager_test \
 	border_width_test \
 	ui_glow_test \
+	virtual_row_region_test \
 	border_only_test \
 	gradient_line_pixel_test \
 	text_visibility_test \

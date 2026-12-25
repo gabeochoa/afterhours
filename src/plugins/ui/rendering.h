@@ -616,6 +616,135 @@ inline void collect_over_paint(RenderCommandBuffer &buffer, const OverPaint &pai
   if (clipped) buffer.add_scissor_end(paint.layer, paint.entity_id);
 }
 
+struct RowRegionPaint {
+  EntityID entity_id;
+  size_t after_command;
+  int layer;
+  bool background;
+};
+
+// Backgrounds after the list; borders after its last same-layer descendant.
+template <typename InputAction>
+inline std::vector<RowRegionPaint>
+prepare_row_region_paints(const UIContext<InputAction> &context) {
+  std::vector<RowRegionPaint> out;
+  for (size_t i = 0; i < context.render_cmds.size(); ++i) {
+    auto opt = UICollectionHolder::getEntityForID(context.render_cmds[i].id);
+    if (!opt.valid() || !opt->template has<HasVirtualRowRegions>() ||
+        opt->template get<HasVirtualRowRegions>().built.empty())
+      continue;
+    const Entity &entity = opt.asE();
+    if (is_hidden_for_render(entity))
+      continue;
+    std::set<EntityID> descendants{entity.id};
+    std::vector<EntityID> pending{entity.id};
+    while (!pending.empty()) {
+      const auto id = pending.back();
+      pending.pop_back();
+      auto child = UICollectionHolder::getEntityForID(id);
+      if (!child.valid() || !child->template has<UIComponent>())
+        continue;
+      for (auto next : child->template get<UIComponent>().children)
+        if (descendants.insert(next).second)
+          pending.push_back(next);
+    }
+    size_t after = i;
+    for (size_t j = context.render_cmds.size(); j > 0; --j)
+      if (context.render_cmds[j - 1].layer == context.render_cmds[i].layer &&
+          descendants.contains(context.render_cmds[j - 1].id)) {
+        after = j - 1;
+        break;
+      }
+    out.push_back({entity.id, i, context.render_cmds[i].layer, true});
+    out.push_back({entity.id, after, context.render_cmds[i].layer, false});
+  }
+  return out;
+}
+
+inline std::optional<RectangleType>
+row_region_viewport(const Entity &entity) {
+  const RectangleType view = on_draw_rect(entity);
+  const auto [has_clip, clip] = compute_intersected_clip_rect(entity);
+  return has_clip ? intersect_rects(view, clip) : view;
+}
+
+template <typename Fill, typename Border>
+inline void for_each_row_region(const RowRegionPaint &paint, Fill &&fill,
+                                Border &&border) {
+  auto opt = UICollectionHolder::getEntityForID(paint.entity_id);
+  if (!opt.valid() || !opt->template has<HasVirtualRowRegions>())
+    return;
+  const Entity &entity = opt.asE();
+  const float opacity = compute_effective_opacity(entity);
+  for (const auto &region : entity.get<HasVirtualRowRegions>().built) {
+    const auto rect = virtual_row_region_rect(region.geometry);
+    if (!rect || rect->width <= 0.f || rect->height <= 0.f)
+      continue;
+    const float roundness =
+        resolve_roundness(region.corner_radius, 0.f, *rect);
+    if (paint.background) {
+      if (region.background && region.background->a > 0)
+        fill(*rect, colors::opacity_pct(*region.background, opacity),
+             roundness, region.corners);
+    } else if (region.border_thickness > 0.f && region.border_color.a > 0) {
+      border(*rect, colors::opacity_pct(region.border_color, opacity),
+             roundness, region.corners, region.border_thickness);
+    }
+  }
+}
+
+inline void draw_row_region_paint(const RowRegionPaint &paint) {
+  auto opt = UICollectionHolder::getEntityForID(paint.entity_id);
+  if (!opt.valid())
+    return;
+  const auto clip = row_region_viewport(opt.asE());
+  if (!clip || clip->width <= 0.f || clip->height <= 0.f)
+    return;
+  begin_scissor_mode(static_cast<int>(clip->x), static_cast<int>(clip->y),
+                     static_cast<int>(clip->width),
+                     static_cast<int>(clip->height));
+  capture::Scope attribute(paint.entity_id, paint.layer);
+  for_each_row_region(
+      paint,
+      [](RectangleType rect, Color color, float roundness,
+         std::bitset<4> corners) {
+        draw_rectangle_rounded(rect, roundness, 12, color, corners);
+      },
+      [](RectangleType rect, Color color, float roundness,
+         std::bitset<4> corners, float thickness) {
+        draw_uniform_border(rect, roundness, 12, corners, thickness, color);
+      });
+  end_scissor_mode();
+}
+
+inline void collect_row_region_paint(RenderCommandBuffer &buffer,
+                                     const RowRegionPaint &paint) {
+  auto opt = UICollectionHolder::getEntityForID(paint.entity_id);
+  if (!opt.valid())
+    return;
+  const auto clip = row_region_viewport(opt.asE());
+  if (!clip || clip->width <= 0.f || clip->height <= 0.f)
+    return;
+  buffer.add_scissor_start(static_cast<int>(clip->x),
+                           static_cast<int>(clip->y),
+                           static_cast<int>(clip->width),
+                           static_cast<int>(clip->height), paint.layer,
+                           paint.entity_id);
+  for_each_row_region(
+      paint,
+      [&](RectangleType rect, Color color, float roundness,
+          std::bitset<4> corners) {
+        buffer.add_rounded_rectangle(rect, color, roundness, 12, corners,
+                                     paint.layer, paint.entity_id);
+      },
+      [&](RectangleType rect, Color color, float roundness,
+          std::bitset<4> corners, float thickness) {
+        buffer.add_border(rect, color, roundness, 12, corners, thickness,
+                          paint.layer, paint.entity_id);
+      });
+  buffer.add_scissor_end(paint.layer, paint.entity_id);
+}
+
 } // namespace detail
 
 // The public focus-ring resolution: what both renderers draw for the
@@ -2547,6 +2676,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
+    const auto region_paints = detail::prepare_row_region_paints(context);
     const auto scrollbar = [](const RenderInfo &cmd, RectangleType rect,
                               ColorType color, bool has_clip, RectangleType clip) {
       capture::Scope attribute(cmd.id, cmd.layer);
@@ -2576,6 +2706,9 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       }
       if (focus_paint && focus_paint->after_command == index)
         detail::draw_focus_paint(*focus_paint);
+      for (const auto &region : region_paints)
+        if (region.after_command == index)
+          detail::draw_row_region_paint(region);
       for (const auto &over : over_paints)
         if (over.after_command == index) detail::draw_over_paint(over);
     }
@@ -3497,6 +3630,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // Collect all commands
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
+    const auto region_paints = detail::prepare_row_region_paints(context);
     const auto scrollbar = [&](const RenderInfo &cmd, RectangleType rect,
                                ColorType color, bool has_clip, RectangleType clip) {
       if (has_clip)
@@ -3527,6 +3661,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       }
       if (focus_paint && focus_paint->after_command == index)
         detail::collect_focus_paint(buffer, *focus_paint);
+      for (const auto &region : region_paints)
+        if (region.after_command == index)
+          detail::collect_row_region_paint(buffer, region);
       for (const auto &over : over_paints)
         if (over.after_command == index) detail::collect_over_paint(buffer, over);
     }
