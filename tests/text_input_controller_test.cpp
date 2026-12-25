@@ -52,7 +52,7 @@ EntityID field_id(ElementResult &result) {
   return result.ent().get<FocusProxy>().target;
 }
 
-} // namespace
+}
 
 TEST(a_new_field_takes_focus_selection_and_the_queued_key) {
   ImmTestHarness h;

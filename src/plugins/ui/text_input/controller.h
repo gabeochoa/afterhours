@@ -97,7 +97,7 @@ inline void apply_selection_request(HasTextInputState &state,
   state.cursor_blink_timer = 0.f;
 }
 
-} // namespace detail
+}
 
-} // namespace text_input
-} // namespace afterhours
+}
+}
