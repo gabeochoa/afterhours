@@ -32,7 +32,20 @@ struct ElementResult {
 
   ElementResult(Entity &ent) : result(true), element(ent) {}
 
+  // Bool stays text-changed.
+  static ElementResult for_text_field(Entity &ref, bool changed,
+                                      bool submitted) {
+    ElementResult out{changed, ref};
+    out.text_changed = changed;
+    out.text_submitted = submitted;
+    return out;
+  }
+
   operator bool() const { return result; }
+
+  // Text fields only; this call only.
+  bool changed() const { return text_changed; }
+  bool submitted() const { return text_submitted; }
   EntityID id() const { return element.id; }
   Entity &ent() const { return element; }
   UIComponent &cmp() const { return element.get<UIComponent>(); }
@@ -79,6 +92,8 @@ struct ElementResult {
 
 private:
   bool result = false;
+  bool text_changed = false;
+  bool text_submitted = false;
   Entity &element;
   std::variant<float, int, bool, unsigned long> data = 0.f;
 };

@@ -28,6 +28,33 @@ void two_frames(ImmTestHarness &h, const std::function<void()> &emit) {
     h.layout_only();
   }
 }
+
+void one_frame(ImmTestHarness &h, const std::function<void()> &emit) {
+  h.begin_frame();
+  emit();
+  h.layout_only();
+}
+
+void press_enter(ImmTestHarness &h, const std::function<void()> &emit,
+                 bool shift = false) {
+  testing::input_injector::reset_all();
+  if (shift)
+    testing::input_injector::set_key_held(keys::LEFT_SHIFT);
+  h.context().last_action = ui_test::TestInputAction::WidgetPress;
+  one_frame(h, emit);
+  testing::input_injector::reset_all();
+  h.context().last_action = ui_test::TestInputAction::None;
+}
+
+struct Facts {
+  bool as_bool = false;
+  bool changed = false;
+  bool submitted = false;
+};
+
+Facts facts_of(const ElementResult &r) {
+  return {static_cast<bool>(r), r.changed(), r.submitted()};
+}
 } // namespace
 
 TEST(on_submit_sees_this_frames_captures_not_the_first_frames) {
@@ -123,6 +150,130 @@ TEST(text_area_on_submit_fires_without_newline) {
   emit();
   h.layout_only();
   CHECK(!submitted);
+}
+
+TEST(text_input_result_keeps_changed_and_submitted_apart) {
+  ImmTestHarness h;
+  std::string text = "hi";
+  int calls = 0;
+  Facts last;
+  auto emit = [&] {
+    last = facts_of(imm::text_input(
+        h.context(), mk(h.root(), 0), text,
+        ComponentConfig{}
+            .with_size({pixels(220), pixels(40)})
+            .with_on_submit([&](std::string_view) { calls++; })));
+  };
+  two_frames(h, emit);
+  CHECK(!last.as_bool && !last.changed && !last.submitted);
+  Entity *field = find_by_name("text_input_field");
+  CHECK(field != nullptr);
+  if (!field) return;
+  h.context().set_focus(field->id);
+
+  press_enter(h, emit);
+  CHECK(last.submitted);
+  CHECK(!last.changed);
+  CHECK(!last.as_bool);
+  CHECK(calls == 1);
+  one_frame(h, emit);
+  CHECK(!last.submitted && !last.changed && !last.as_bool);
+
+  testing::test_input::detail::test_mode = true;
+  testing::test_input::reset_all();
+  testing::test_input::push_text("!");
+  one_frame(h, emit);
+  testing::test_input::reset_all();
+  testing::test_input::detail::test_mode = false;
+  CHECK(last.changed && last.as_bool && !last.submitted);
+  CHECK(calls == 1);
+  one_frame(h, emit);
+  CHECK(!last.changed && !last.as_bool && !last.submitted);
+
+  testing::test_input::detail::test_mode = true;
+  testing::test_input::push_text("?");
+  press_enter(h, emit);
+  testing::test_input::reset_all();
+  testing::test_input::detail::test_mode = false;
+  CHECK(last.changed && last.as_bool && last.submitted);
+  CHECK(calls == 2);
+  one_frame(h, emit);
+  CHECK(!last.changed && !last.submitted);
+}
+
+namespace {
+struct AreaProbe {
+  ImmTestHarness h;
+  std::string text = "ab";
+  int calls = 0;
+  Facts last;
+  ComponentConfig cfg;
+
+  explicit AreaProbe(ComponentConfig config) : cfg(std::move(config)) {
+    cfg.with_size({pixels(200), pixels(100)})
+        .with_on_submit([this](std::string_view) { calls++; });
+    two_frames(h, [this] { emit(); });
+    if (Entity *field = find_by_name("text_area_field"))
+      h.context().set_focus(field->id);
+  }
+  void emit() {
+    last = facts_of(
+        text_input::text_area(h.context(), mk(h.root(), 0), text, cfg));
+  }
+  void enter(bool shift = false) {
+    press_enter(h, [this] { emit(); }, shift);
+  }
+  void idle() { one_frame(h, [this] { emit(); }); }
+};
+}
+
+TEST(text_area_result_follows_its_enter_rules) {
+  {
+    AreaProbe plain{ComponentConfig{}};
+    plain.enter();
+    CHECK(!plain.last.submitted);
+    CHECK(plain.last.changed && plain.last.as_bool);
+    CHECK(plain.calls == 0);
+    CHECK(plain.text.find('\n') != std::string::npos);
+    plain.idle();
+    CHECK(!plain.last.changed && !plain.last.submitted);
+  }
+  {
+    AreaProbe composer{ComponentConfig{}.with_submit_on_enter()};
+    composer.enter();
+    CHECK(composer.last.submitted);
+    CHECK(!composer.last.changed && !composer.last.as_bool);
+    CHECK(composer.calls == 1);
+    CHECK(composer.text == "ab");
+    composer.idle();
+    CHECK(!composer.last.submitted);
+    composer.enter(true);
+    CHECK(!composer.last.submitted);
+    CHECK(composer.last.changed && composer.last.as_bool);
+    CHECK(composer.calls == 1);
+    CHECK(composer.text.find('\n') != std::string::npos);
+  }
+  {
+    AreaProbe single{ComponentConfig{}.with_single_line()};
+    single.enter();
+    CHECK(single.last.submitted && !single.last.changed);
+    single.idle();
+    single.enter(true);
+    CHECK(single.last.submitted && !single.last.changed);
+    CHECK(single.calls == 2);
+    CHECK(single.text == "ab");
+  }
+}
+
+TEST(other_widgets_report_neither_text_fact) {
+  ImmTestHarness h;
+  h.begin_frame();
+  auto box = imm::div(h.context(), mk(h.root(), 0),
+                      ComponentConfig{}.with_size({pixels(100), pixels(40)}));
+  CHECK(static_cast<bool>(box));
+  CHECK(!box.changed());
+  CHECK(!box.submitted());
+  h.layout_only();
 }
 
 int main() { return ui_test::run_registered_tests("text_input_on_submit"); }
