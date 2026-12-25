@@ -1,5 +1,3 @@
-// UBSan, recovery off (Makefile); hashes from the signed version on main.
-
 #define AFTER_HOURS_USE_NONE
 #include <afterhours/src/image.h>
 
