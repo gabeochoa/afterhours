@@ -48,8 +48,37 @@ int main() {
   check(!occluded(), "resume clears occlusion");
   check(take().size() == 2, "suspend/resume both queued in order");
 
+  using afterhours::os::Appearance;
+  check(last_appearance() == Appearance::Unknown,
+        "no appearance reported yet, which claims nothing about the desktop");
+  Event dark{Type::AppearanceChanged};
+  dark.appearance = Appearance::Dark;
+  push(dark);
+  check(last_appearance() == Appearance::Dark,
+        "last_appearance polls the flip before take");
+  evs = take();
+  check(evs.size() == 1 && evs[0].type == Type::AppearanceChanged &&
+            evs[0].appearance == Appearance::Dark && evs[0].width == 0 &&
+            evs[0].height == 0 && evs[0].scale == 0.f,
+        "appearance change carries the new value and no geometry");
+  check(last_scale() == 2.f, "a geometry-less event leaves the scale alone");
+
+  Event unknown{Type::AppearanceChanged};
+  push(unknown);
+  check(last_appearance() == Appearance::Dark,
+        "an unknown appearance never overwrites a value the queue saw");
+  take();
+
+  push({Type::Resized, 640, 480, 2.f});
+  evs = take();
+  check(evs.size() == 1 && evs[0].width == 640 && evs[0].height == 480 &&
+            evs[0].scale == 2.f && evs[0].appearance == Appearance::Unknown,
+        "the four-field initializer still means type, size and scale");
+
   clear();
-  check(take().empty() && !occluded() && last_scale() == 0.f, "clear resets");
+  check(take().empty() && !occluded() && last_scale() == 0.f &&
+            last_appearance() == Appearance::Unknown,
+        "clear resets");
 
   printf("window_events: %d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;
