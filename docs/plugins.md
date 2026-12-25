@@ -142,6 +142,29 @@ The older `capture_render_texture_to_memory` now consistently returns encoded PN
 
 Backend tests capture the same nonsquare target with a translucent red top and opaque blue bottom. They verify dimensions, channel order, orientation, alpha, legacy PNG signatures, byte-for-byte PNG decode versus RGBA, and failed readback. No CPU image editing or mutable texture upload API is added here.
 
+## Named frames in tests
+
+Compare in-memory captures without a committed baseline. Register `src/plugins/e2e_testing/named_frames.h` with the game's render-target capture:
+
+```cpp
+ScreenshotBaselineOptions opts;
+opts.logical_size = ImageSize{1280, 720};
+sm.register_update_system(std::make_unique<HandleNamedFramesCommand>(
+    [&] { return image_from_capture(capture_render_texture_rgba(target)); },
+    opts));
+```
+
+```
+capture_frame before
+click_ui merge
+capture_frame after
+expect_frame_changed before after 900 60 200 120
+expect_frame_unchanged before after 0 0 800 720
+clear_frames
+```
+
+Logical regions work across device scales; out-of-frame regions and mismatched aspects are refused, nothing touches disk, and an optional last number is mismatch percent. `capture_frame` waits for next render; raw-draw hosts that never clear visible-text pass `false` last and settle frames themselves. Duplicate names fail until `clear_frames`. C++ can use `NamedFrames` directly.
+
 ## E2E key chords
 
 `key Cmd+A` holds the actual Super modifier (Command on macOS, Windows/Super elsewhere). `Cmd`, `Super`, `Win` and `Meta` are case-insensitive aliases; `Ctrl` remains Control and `Option` means Alt. Combine modifiers with `+`. Scripts that intended Control must use `Ctrl+`, not `Cmd+`.
