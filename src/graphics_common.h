@@ -486,7 +486,7 @@ inline bool screenshot_path_ready(const char *filename,
   }
   return true;
 }
-} // namespace detail
+}
 
 inline bool capture_frame(const std::filesystem::path &path) {
   auto &backend = get_backend();
