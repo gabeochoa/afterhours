@@ -56,10 +56,7 @@ namespace afterhours::graphics {
 
 enum class ShaderDialect { Glsl, Metal };
 
-// Uniforms are declared, not reflected (Metal won't describe a buffer): list
-// fields in MSL struct order for `constant Uniforms &u [[buffer(0)]]`, and
-// raylib unpacks the same declaration/block into GLSL uniforms. A size with
-// no fields is sokol-only typeless; one sampler is the sampled texture.
+// Declared, not reflected: fields in MSL order; typeless is sokol-only.
 enum class ShaderUniformKind {
   Float,
   Vec2,
@@ -82,8 +79,7 @@ struct ShaderUniformField {
 
 namespace shader_uniform_detail {
 
-// Indexed by ShaderUniformKind. Packed is the CPU size (vec3 = 12); Metal
-// alignment is also the array stride (vec3 = 16).
+// Packed CPU size vs Metal stride: a vec3 is 12 vs 16.
 inline std::size_t packed_size(ShaderUniformKind kind) {
   constexpr std::size_t sizes[] = {4, 8, 12, 16, 4, 8, 12, 16, 64, 0};
   return sizes[static_cast<int>(kind)];
