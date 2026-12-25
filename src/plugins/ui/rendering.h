@@ -706,6 +706,7 @@ inline void warn_ignored_label_padding(const Entity &entity,
 struct TextPositionResult {
   RectangleType rect;
   bool text_fits; // false if font was clamped to minimum (text won't fit)
+  float text_width = 0.f;
 };
 
 static inline TextPositionResult
@@ -778,6 +779,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
 
   float font_size;
   bool text_fits;
+  float laid_out_width = 0.f;
 
   // "Does it fit" has to be asked of the layout the text will actually be
   // drawn as. A wrapping or hard-broken label measured as one long line is
@@ -826,6 +828,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
       log_warn("LBL '{}' fs={} box={}x{}", text.substr(0, 14), font_size,
                container.width, container.height);
     Vector2Type ts = measure_laid_out(font_size, true);
+    laid_out_width = ts.x;
     // Height is judged against the box, not the box less the inset. The
     // inset cancels out of the centring below and the label is scissored to
     // its box, so charging it called an exactly-sized box clipped when
@@ -896,6 +899,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
     // The search starts at the floor and only ever raises, so asking whether
     // font_size landed below it is always false. Measure instead.
     const Vector2Type fitted = measure_laid_out(font_size);
+    laid_out_width = fitted.x;
     text_fits = fitted.y <= max_text_size.y &&
                 (!width_constrained || fitted.x <= max_text_size.x);
     if (!text_fits) {
@@ -973,6 +977,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
               .height = font_size,
           },
       .text_fits = text_fits,
+      .text_width = laid_out_width,
   };
 }
 
@@ -1258,7 +1263,8 @@ static inline bool draw_text_in_rect(
     bool register_text = true,
     // Pinned row height; 0 means the measured one. It stacks the multiline
     // split and, with a pinned font size, decides whether the text fits.
-    float line_height_px = 0.0f, TextEffects effects = {}) {
+    float line_height_px = 0.0f, TextEffects effects = {},
+    TextPositionResult *measured = nullptr) {
   if (!effects.shadow.has_value())
     effects.shadow = shadow;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -1337,6 +1343,8 @@ static inline bool draw_text_in_rect(
                                   explicit_font_size, letter_spacing,
                                   text_overflow, report_overflow,
                                   line_height_px, effects);
+      if (measured)
+        *measured = *parent;
       if (show_debug_indicator && !parent->text_fits)
         detail::draw_text_overflow_debug(rect);
       // Vertically center the block within the rect.
@@ -1366,6 +1374,8 @@ static inline bool draw_text_in_rect(
   const TextPositionResult result = position_text_ex(
       fm, text, rect, alignment, inset, explicit_font_size, letter_spacing,
       text_overflow, report_overflow, line_height_px, effects);
+  if (measured)
+    *measured = result;
   if (show_debug_indicator && !result.text_fits)
     detail::draw_text_overflow_debug(rect);
 
@@ -1432,7 +1442,8 @@ static inline bool draw_runs_in_rect(
     Vector2Type inset = default_text_inset(),
     bool register_text = true,
     // Pinned row height; 0 means the measured one.
-    float line_height_px = 0.0f, TextEffects effects = {}) {
+    float line_height_px = 0.0f, TextEffects effects = {},
+    TextPositionResult *measured = nullptr) {
   if (runs.empty() || rect.width <= 0.f)
     return false;
   if (!effects.shadow.has_value())
@@ -1448,6 +1459,8 @@ static inline bool draw_runs_in_rect(
                            fm, joined, rect, alignment, inset,
                            explicit_font_size, letter_spacing, text_overflow,
                            true, line_height_px, effects));
+  if (measured && parent)
+    *measured = *parent;
   if (font_size <= 0.f)
     font_size = parent ? parent->rect.height : MIN_FONT_SIZE;
   if (show_debug_indicator && parent && !parent->text_fits)
@@ -2370,20 +2383,25 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       }
       // Without this branch with_styled_label is a no-op here, so the same
       // UI renders differently depending on `use_batched`.
+      TextPositionResult measured{{0.f, 0.f, 0.f, 0.f}, true, 0.f};
       if (!hasLabel.spans.empty()) {
         entity.get<HasLabel>().truncated = draw_runs_in_rect(
             font_manager, hasLabel.spans, label_rect, hasLabel.alignment,
             SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation, centerX,
             centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
             explicit_fs, hasLabel.label, immediate_inset, false, label_line_h,
-            effects);
+            effects, &measured);
       } else {
         entity.get<HasLabel>().truncated = draw_text_in_rect(
             font_manager, hasLabel.label.c_str(), label_rect, hasLabel.alignment,
             font_col, SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation,
             centerX, centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
-            explicit_fs, true, immediate_inset, false, label_line_h, effects);
+            explicit_fs, true, immediate_inset, false, label_line_h, effects,
+            &measured);
       }
+      entity.get<HasLabel>().measured_text_width = measured.text_width;
+      entity.get<HasLabel>().measured_font_size = measured.rect.height;
+      entity.get<HasLabel>().measured_text_inset = immediate_inset;
       if (clip_label) {
         if (ancestor_clip)
           begin_scissor_mode(static_cast<int>(ancestor_clip->x),
@@ -3041,6 +3059,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           // An element that clips on purpose has already answered the question
           // the overflow warning asks.
           !entity.template has<HasClipChildren>(), label_line_h, effects);
+      entity.get<HasLabel>().measured_text_width = result.text_width;
+      entity.get<HasLabel>().measured_font_size = result.rect.height;
+      entity.get<HasLabel>().measured_text_inset = label_inset;
 
       // Clip is the documented default ("text is clipped at container
       // boundary"), but nothing scissored a label to its own box, so an

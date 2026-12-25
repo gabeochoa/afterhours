@@ -1482,8 +1482,19 @@ inline void dump_ui_node(std::string &out, const Entity &entity, int depth) {
                      format_dim(rect.x), format_dim(rect.y),
                      format_dim(rect.width), format_dim(rect.height));
 
-  if (entity.has<ui::HasLabel>())
-    out += " text=\"" + xml_escape(truncate_text(entity.get<ui::HasLabel>().label)) + "\"";
+  if (entity.has<ui::HasLabel>()) {
+    const auto &label = entity.get<ui::HasLabel>();
+    out += " text=\"" + xml_escape(truncate_text(label.label)) + "\"";
+    if (!label.label.empty())
+      out += std::format(
+          " truncated=\"{}\" text_width=\"{}\" font_size=\"{}\" "
+          "text_inset_x=\"{}\" text_inset_y=\"{}\"",
+          label.truncated ? "true" : "false",
+          format_dim(label.measured_text_width),
+          format_dim(label.measured_font_size),
+          format_dim(label.measured_text_inset.x),
+          format_dim(label.measured_text_inset.y));
+  }
 
   if (entity.has<ui::HasAccessibility>()) {
     const auto &a = entity.get<ui::HasAccessibility>();
@@ -1653,6 +1664,27 @@ inline std::string check_ui_property(const Entity &entity,
     if (actual != expected)
       return std::format("{}=\"{}\" but got \"{}\"", prop, expected, actual);
     return "";
+  }
+  else if (prop == "truncated" || prop == "text_width" ||
+           prop == "font_size" || prop == "text_inset_x" ||
+           prop == "text_inset_y") {
+    if (!entity.has<ui::HasLabel>())
+      return std::format("{}={} but element has no label", prop, expected);
+    const auto &label = entity.get<ui::HasLabel>();
+    if (prop == "truncated") {
+      const std::string actual = label.truncated ? "true" : "false";
+      return actual == expected
+                 ? ""
+                 : std::format("truncated={} but got {} (text_width={} w={})",
+                               expected, actual,
+                               format_dim(label.measured_text_width),
+                               format_dim(rect.width));
+    }
+    actual_float = prop == "text_width"     ? label.measured_text_width
+                   : prop == "font_size"    ? label.measured_font_size
+                   : prop == "text_inset_x" ? label.measured_text_inset.x
+                                             : label.measured_text_inset.y;
+    actual_int = std::lroundf(actual_float);
   }
   else if (prop == "scroll_x" || prop == "scroll_y") {
     if (!entity.has<ui::HasScrollView>())

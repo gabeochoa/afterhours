@@ -632,6 +632,9 @@ struct HasLabel : BaseComponent {
   TextAlignment alignment = TextAlignment::None;
   TextOverflow text_overflow = TextOverflow::Clip;
   bool truncated = false;
+  float measured_text_width = 0.f;
+  float measured_font_size = 0.f;
+  Vector2Type measured_text_inset{0.f, 0.f};
   float letter_spacing = 0.f; // Additional spacing between characters (pixels)
   // Per-side space between this label and its box; unset means Theme's value.
   std::optional<Vector2Type> text_inset;

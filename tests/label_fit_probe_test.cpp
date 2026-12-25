@@ -1,0 +1,83 @@
+#include "ui_test_harness.h"
+
+using namespace afterhours;
+using namespace afterhours::ui;
+using namespace afterhours::ui::imm;
+using namespace afterhours::testing::ui_commands;
+using ui_test::ImmTestHarness;
+
+int main() { return ui_test::run_registered_tests("label fit probe"); }
+
+namespace {
+struct Scene {
+  ImmTestHarness h;
+  Entity *tab = nullptr;
+  Entity *wide = nullptr;
+
+  Scene() {
+    auto make = [&](int slot, float w, const char *text, const char *name) {
+      return &div(h.context(), mk(h.root(), slot),
+                  ComponentConfig{}
+                      .with_size({pixels(w), pixels(30)})
+                      .with_label(text)
+                      .with_font_size(pixels(20))
+                      .with_text_inset(12.f, 4.f)
+                      .with_text_overflow(TextOverflow::Ellipsis)
+                      .with_debug_name(name))
+                  .ent();
+    };
+    tab = make(0, 120, "a really quite long parent path", "tab");
+    wide = make(1, 400, "short", "wide");
+  }
+};
+
+void check_scene(Scene &s) {
+  const auto &tab = s.tab->get<HasLabel>();
+  CHECK(tab.truncated);
+  CHECK_APPROX(tab.measured_text_width, 310.f);
+  CHECK_APPROX(tab.measured_font_size, 20.f);
+  CHECK_APPROX(tab.measured_text_inset.x, 12.f);
+  CHECK_APPROX(tab.measured_text_inset.y, 4.f);
+  CHECK(!s.wide->get<HasLabel>().truncated);
+  CHECK_APPROX(s.wide->get<HasLabel>().measured_text_width, 50.f);
+
+  std::string xml;
+  dump_ui_node(xml, *s.tab, 0);
+  for (const char *attr : {"truncated=\"true\"", "text_width=\"310\"",
+                           "font_size=\"20\"", "text_inset_x=\"12\"",
+                           "text_inset_y=\"4\""})
+    CHECK(xml.find(attr) != std::string::npos);
+  for (auto [prop, value] : {std::pair{"truncated", "true"},
+                             {"text_width", "310"}, {"font_size", "20"},
+                             {"text_inset_x", "12"}})
+    CHECK(check_ui_property(*s.tab, prop, value).empty());
+  CHECK(check_ui_property(*s.wide, "truncated", "false").empty());
+  const std::string failure = check_ui_property(*s.tab, "truncated", "false");
+  CHECK(failure.find("text_width=310") != std::string::npos);
+  CHECK(failure.find("w=120") != std::string::npos);
+  CHECK(!check_ui_property(*s.tab, "text_width", "100").empty());
+}
+}
+
+TEST(immediate_renderer_records_label_fit) {
+  Scene s;
+  s.h.render();
+  check_scene(s);
+}
+
+TEST(batched_renderer_records_the_same_label_fit) {
+  Scene s;
+  s.h.render_batched();
+  check_scene(s);
+}
+
+TEST(fit_properties_name_a_missing_label) {
+  ImmTestHarness h;
+  auto plain = div(h.context(), mk(h.root(), 0),
+                   ComponentConfig{}.with_size({pixels(80), pixels(20)}));
+  h.layout_only();
+  for (auto [prop, value] :
+       {std::pair{"truncated", "false"}, {"text_width", "0"}})
+    CHECK(check_ui_property(plain.ent(), prop, value).find("no label") !=
+          std::string::npos);
+}
