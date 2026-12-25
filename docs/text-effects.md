@@ -103,6 +103,12 @@ instead of no effect. Text that changes every frame, like a timer, is the
 case to watch: it rasterises every frame, though only into a line-sized
 texture.
 
+Effects and strokes also share one GPU-handle allowance, half the smallest
+sokol pool by default and the same 128 on raylib, with retired handles
+counted until the next pass. A line past it draws as plain copies rather
+than failing an image creation. `text_raster::handle_stats()` reports what's
+held; `set_handle_allowance()` moves the limit.
+
 Effects are for labels. Text inputs and text areas don't inherit them,
 because a squeezed caret and selection model is a different job from display
 type.
