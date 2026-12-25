@@ -252,7 +252,7 @@ TEST(enter_and_exit_take_the_same_time_whatever_the_dwell) {
   const int brief_frames = exit_frames(brief.ent());
   const int long_frames = exit_frames(long_lived.ent());
   CHECK(brief_frames == long_frames);
-  CHECK(std::abs(brief_frames - 13) <= 1); // 200ms exit + the step that starts it
+  CHECK(std::abs(brief_frames - 13) <= 1);
 }
 
 TEST(dismiss_leaves_instead_of_vanishing_and_a_resend_revives_it) {
@@ -294,7 +294,7 @@ TEST(siblings_glide_into_the_gap_while_a_toast_fades) {
   CHECK(above < bottom - 10.f);
   first.ent().get<toast::Toast>().dismiss();
   layout.once(1.f / 60.f);
-  CHECK_APPROX(second.cmp().rect().y, above); // target moved, toast has not
+  CHECK_APPROX(second.cmp().rect().y, above);
   step_toast(first.ent(), 0.07f);
   step_toast(second.ent(), 0.07f);
   layout.once(1.f / 60.f);
@@ -326,7 +326,7 @@ void swipe(ui_test::ImmTestHarness &h, Entity &e, float dx, int frames) {
   layout.once(1.f / 60.f);
   h.context().mouse.just_released = false;
 }
-} // namespace
+}
 
 TEST(slow_swipe_past_the_line_dismisses_and_carries_on_out) {
   ui_test::ImmTestHarness h;
@@ -336,7 +336,7 @@ TEST(slow_swipe_past_the_line_dismisses_and_carries_on_out) {
                             {.duration = 30.f, .swipe_dismiss = true});
   EntityHelper::merge_entity_arrays();
   step_toast(notice.ent(), 0.3f);
-  swipe(h, notice.ent(), 170.f, 30); // slow: velocity alone would not do it
+  swipe(h, notice.ent(), 170.f, 30);
   auto &t = notice.ent().get<toast::Toast>();
   CHECK(t.is_exiting());
   CHECK(t.swipe_track.target() > 170.f);
@@ -366,7 +366,7 @@ TEST(short_quick_flick_dismisses_but_a_short_slow_drag_springs_back) {
                           {.duration = 30.f, .swipe_dismiss = true});
   EntityHelper::merge_entity_arrays();
   step_toast(fast.ent(), 0.3f);
-  swipe(h, fast.ent(), 40.f, 2); // same distance, flick speed
+  swipe(h, fast.ent(), 40.f, 2);
   CHECK(fast.ent().get<toast::Toast>().is_exiting());
 }
 
@@ -428,7 +428,7 @@ TEST(reduced_motion_keeps_a_short_fade_and_drops_the_travel) {
   CHECK_APPROX(notice.cmp().rect().y, resting_y);
   CHECK(notice.ent().get<HasOpacity>().value > 0.f);
   CHECK(notice.ent().get<HasOpacity>().value < 1.f);
-  step_toast(notice.ent(), 0.12f); // past 150ms, well before the 250ms enter
+  step_toast(notice.ent(), 0.12f);
   CHECK_APPROX(notice.ent().get<toast::Toast>().presence(), 1.f);
   motion::set_instant(true);
   notice.ent().get<toast::Toast>().dismiss();

@@ -39,15 +39,15 @@ struct toast : developer::Plugin {
         float enter_seconds = 0.25f;
         float exit_seconds = 0.20f;
         float slide_px = 24.f;
-        float swipe_threshold = 0.35f;      // fraction of the toast's width
-        float swipe_velocity_px_s = 600.f;  // a flick counts before the line
+        float swipe_threshold = 0.35f; // fraction of width
+        float swipe_velocity_px_s = 600.f;
     };
     static inline std::optional<Motion> MOTION;
 
     struct Options {
         float duration = 0.f;
-        bool pinned = false;          // stays until dismissed or swiped
-        bool swipe_dismiss = false;   // implies Motion{} if none is set
+        bool pinned = false;
+        bool swipe_dismiss = false; // implies Motion{}
         bool length_scaled_duration = false;
         float seconds_per_word = 0.35f;
         std::optional<Motion> motion;
