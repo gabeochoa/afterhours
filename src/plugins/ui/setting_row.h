@@ -26,7 +26,7 @@ enum struct SettingRowControlType {
   Integer,  // Stepper over a signed range, without an option list
   Display,  // Read-only value display (no interaction)
   Dropdown,
-  Custom, // caller-built, via setting_row_custom
+  Custom,
 };
 
 /// Configuration for a setting row control value
@@ -138,7 +138,7 @@ struct SettingRowConfig {
   }
 };
 
-/// Config already carries the row height, font, and slot overrides.
+/// Config comes preset with height, font, slot overrides.
 struct SettingRowControl {
   float row_height = 44.0f;
   bool disabled = false;
@@ -165,7 +165,7 @@ inline void enforce_row_state(Entity &slot, bool disabled, bool skip_tabbing) {
     enforce_row_state(e, disabled, skip_tabbing);
   }
 }
-} // namespace detail
+}
 
 /// Renders a labeled setting row with the pattern:
 /// [Icon] Label .............. [Control]
@@ -486,7 +486,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
   case SettingRowControlType::Custom: {
     if constexpr (std::is_invocable_v<ValueT &, decltype(ctx), Entity &,
                                       const SettingRowControl &>) {
-      // Overrides may restyle, but the row re-pins height/disabled/tabbing.
+      // Overrides restyle; the row re-pins height/disabled/tabbing.
       auto control_cfg =
           ComponentConfig::inherit_from(config, "setting_row_custom");
       control_cfg.with_size(ComponentSize{

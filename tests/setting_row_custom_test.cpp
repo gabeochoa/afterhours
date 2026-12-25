@@ -82,7 +82,7 @@ ComponentConfig row_box(const std::string &name) {
       .with_debug_name(name);
 }
 
-} // namespace
+}
 
 TEST(changed_fires_exactly_when_the_callback_says) {
   ImmTestHarness h;
