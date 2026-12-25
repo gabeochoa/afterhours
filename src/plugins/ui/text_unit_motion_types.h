@@ -1,6 +1,5 @@
 #pragma once
 
-// Text-unit request/state, no tracks (text_unit_motion.h drives them).
 
 #include <cmath>
 #include <cstddef>
@@ -89,5 +88,5 @@ struct UnitDraw {
   float scale = 1.f;
 };
 
-} // namespace ui
-} // namespace afterhours
+}
+}

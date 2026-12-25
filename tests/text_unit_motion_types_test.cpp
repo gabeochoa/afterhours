@@ -1,5 +1,3 @@
-// Types only; the dependency file is the claim.
-
 #define AFTER_HOURS_USE_NONE 1
 
 #include <afterhours/src/plugins/ui/text_unit_motion_types.h>
@@ -28,7 +26,7 @@ int main() {
   CHECK(near(stagger_delay(0, 5, 0.04f, motion.order), 0.08f));
   CHECK(near(stagger_delay(4, 5, 0.04f, StaggerOrder::Reverse), 0.f));
   CHECK(near(stagger_delay(0, 0, 0.04f, StaggerOrder::Forward), 0.f));
-  // The random order is a seeded permutation, not a dice roll per call.
+  // Seeded permutation, not per-call dice.
   CHECK(near(stagger_delay(3, 16, 0.04f, StaggerOrder::Random, 7),
              stagger_delay(3, 16, 0.04f, StaggerOrder::Random, 7)));
 

@@ -1,6 +1,5 @@
 #pragma once
 
-// Track-driving half; only init and renderer include this.
 
 #include <cstddef>
 #include <string>
