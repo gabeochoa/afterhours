@@ -117,8 +117,7 @@ struct E2EApp {
     runner.tick(dt);
     EntityHelper::merge_entity_arrays();
     handlers.tick_all(EntityHelper::get_entities_for_mod(), dt);
-    // tick_all() hosts never sweep, so consumed commands piled up. Only
-    // commands go: marked game entities are the game's, UI has its own collection.
+    // Only commands: marked game entities are the game's.
     runner.forget_finished_commands();
     EntityHelper::cleanup_if(
         [](const Entity &e) { return e.has<PendingE2ECommand>(); });

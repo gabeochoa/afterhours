@@ -793,8 +793,7 @@ public:
     cleanup_if([](const Entity &) { return true; });
   }
 
-  // Sweep only accepted marked entities; the merge first still drops marked
-  // temp entities whatever the predicate says.
+  // Merge drops marked temp entities regardless of predicate.
   template <typename Pred> void cleanup_if(Pred should_sweep) {
     merge_entity_arrays();
     Entities &entities = get_entities_for_mod();
