@@ -14,6 +14,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -75,12 +76,13 @@ struct UIComponentDebug : BaseComponent {
     name_value = name_;
   }
 
-  std::string name() const {
+  // View; ends on rename/destroy.
+  std::string_view name() const {
     if (type == UIComponentDebug::Type::custom ||
         type == UIComponentDebug::Type::auto_label) {
       return name_value;
     }
-    return std::string(magic_enum::enum_name<UIComponentDebug::Type>(type));
+    return magic_enum::enum_name<UIComponentDebug::Type>(type);
   }
 };
 
