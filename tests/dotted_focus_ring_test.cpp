@@ -50,7 +50,6 @@ struct Frame {
     return n;
   }
 };
-// 200x80 at (100,100), inset 6: a 2px ring's band is y=105..106.
 Frame render(bool batched, bool theme_dotted,
              std::optional<bool> config_dotted = {}, bool rounded = false,
              bool contrast = false, float thickness = 2.f,
@@ -95,7 +94,7 @@ Frame render(bool batched, bool theme_dotted,
   CHECK(f.shot.has_value());
   return f;
 }
-} // namespace
+}
 
 TEST(dots_and_gaps_where_the_solid_ring_was) {
   std::vector<std::vector<unsigned char>> frames;
@@ -157,7 +156,6 @@ TEST(component_overrides_theme_and_zero_still_opts_out) {
 }
 
 TEST(screenshot) {
-  // One focus at a time, so each control gets its own render.
   graphics::begin_frame();
   graphics::clear_background(Color{0, 128, 128, 255});
   const auto label = [](ImmTestHarness &h, int i, const char *text, float x,

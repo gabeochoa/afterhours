@@ -473,7 +473,7 @@ struct Theme {
   float focus_ring_thickness =
       3.0f; // Thickness of focus ring outline (2-3px for visibility)
   bool focus_ring_contrast = true;
-  // Bool, not BorderStyle: theme.h can't see that enum (include order).
+  // Bool: theme.h can't see BorderStyle (include order).
   bool focus_ring_dotted = false;
   float focus_ring_offset =
       4.0f; // Distance from element edge to focus ring. Positive insets (ring

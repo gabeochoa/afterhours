@@ -544,7 +544,7 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
   return {};
 }
 
-// Border inks inward, solid ring outward: shift thickness-1 to share its band.
+// Border inks inward, ring outward; shift thickness-1 to match.
 template <typename Fn>
 void for_each_dotted_focus_stroke(const FocusRing &ring, Fn &&fn) {
   const auto pattern = [](float thickness) {
