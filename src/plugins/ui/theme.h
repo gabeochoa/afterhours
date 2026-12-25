@@ -335,6 +335,18 @@ struct FontSizing {
 
 using FontSize = FontSizing::Tier;
 
+// Each field resolves independently.
+struct TooltipStyle {
+  std::optional<Color> background;
+  std::optional<Color> foreground;
+  std::optional<Color> border;
+  std::optional<float> corner_radius; // pixels; takes over the corner mask
+
+  bool empty() const {
+    return !background && !foreground && !border && !corner_radius;
+  }
+};
+
 struct Theme {
   enum struct Usage {
     Font,
@@ -400,6 +412,7 @@ struct Theme {
   std::optional<Color> border_muted;
   std::optional<Color> surface_raised;
   float panel_corner_radius = 12.f;
+  TooltipStyle tooltip_style;
 
   float divider_min_hit_thickness = 12.f;
 
@@ -746,6 +759,11 @@ public:
   Builder &with_roundness(float r) {
     theme_.roundness = r;
     theme_.corner_radius.reset();
+    return *this;
+  }
+
+  Builder &with_tooltip_style(const TooltipStyle &style) {
+    theme_.tooltip_style = style;
     return *this;
   }
 

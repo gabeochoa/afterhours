@@ -7,6 +7,8 @@
 // dropdown uses, so a tooltip on an element near an edge turns to the other
 // side instead of going off screen.
 
+#include <bitset>
+#include <cmath>
 #include <optional>
 #include <string>
 
@@ -29,13 +31,14 @@ struct HasTooltip : BaseComponent {
   std::optional<Size> font_size;
   float padding = 8.f;
   float gap = 4.f;
+  std::optional<TooltipStyle> style;
 
   HasTooltip() = default;
   HasTooltip(std::string t, float d, overlay::Placement p,
              std::optional<Size> fs = std::nullopt, float pad = 8.f,
-             float g = 4.f)
+             float g = 4.f, std::optional<TooltipStyle> s = std::nullopt)
       : text(std::move(t)), delay(d), placement(p), font_size(fs),
-        padding(pad), gap(g) {}
+        padding(pad), gap(g), style(s) {}
 };
 
 // Which tooltip is up, and how long its element has been hovered. Singleton:
@@ -51,6 +54,7 @@ struct TooltipState : BaseComponent {
   std::optional<Size> font_size;
   float padding = 8.f;
   float gap = 4.f;
+  std::optional<TooltipStyle> style;
 
   bool is_showing() const { return showing != -1 && !text.empty(); }
 };
@@ -73,6 +77,7 @@ struct UpdateTooltips : System<UIContext<InputAction>> {
     std::optional<Size> font_size;
     float padding = 8.f;
     float gap = 4.f;
+    std::optional<TooltipStyle> style;
 
     auto find_owner = [&](EntityID start) {
       for (int id = start; id >= 0;) {
@@ -93,6 +98,7 @@ struct UpdateTooltips : System<UIContext<InputAction>> {
           font_size = e.get<HasTooltip>().font_size;
           padding = e.get<HasTooltip>().padding;
           gap = e.get<HasTooltip>().gap;
+          style = e.get<HasTooltip>().style;
           return;
         }
         if (!e.has<UIComponent>())
@@ -138,8 +144,47 @@ struct UpdateTooltips : System<UIContext<InputAction>> {
     state->font_size = font_size;
     state->padding = padding;
     state->gap = gap;
+    state->style = style;
   }
 };
+
+namespace detail {
+
+struct ResolvedTooltipStyle {
+  Color background;
+  Color foreground;
+  Color border;
+  float roundness;
+  std::bitset<4> corners;
+};
+
+inline ResolvedTooltipStyle
+resolve_tooltip_style(const Theme &theme,
+                      const std::optional<TooltipStyle> &widget,
+                      const RectangleType &box) {
+  const TooltipStyle own = widget.value_or(TooltipStyle{});
+  const TooltipStyle &themed = theme.tooltip_style;
+
+  const Color background = own.background.value_or(
+      themed.background.value_or(theme.raised_surface()));
+  const Color foreground = own.foreground.value_or(themed.foreground.value_or(
+      colors::auto_text_color(background, theme.font, theme.darkfont)));
+  const Color border =
+      own.border.value_or(themed.border.value_or(theme.subtle_border()));
+
+  const std::optional<float> radius =
+      own.corner_radius ? own.corner_radius : themed.corner_radius;
+  if (!radius.has_value()) {
+    return {background, foreground, border,
+            resolve_roundness(theme.corner_radius, theme.roundness, box),
+            theme.rounded_corners};
+  }
+  const float px = std::isfinite(*radius) ? std::max(0.f, *radius) : 0.f;
+  return {background, foreground, border,
+          resolve_roundness(px, 0.f, box), std::bitset<4>().set()};
+}
+
+}
 
 // Drawn last and outside the layout tree, so it sits over whatever it
 // describes rather than being clipped by it.
@@ -191,23 +236,20 @@ struct RenderTooltip : System<UIContext<InputAction>> {
         context.screen_width, context.screen_height, state->placement, state->gap * scale);
 
     const RectangleType box{placed.x, placed.y, w, h};
-    const float roundness = resolve_roundness(context.theme.corner_radius,
-                                             context.theme.roundness, box);
-    const auto background = context.theme.raised_surface();
-    draw_rectangle_rounded(box, roundness, context.theme.segments, background,
-                           context.theme.rounded_corners);
-    draw_rectangle_rounded_lines(box, roundness, context.theme.segments,
-        context.theme.subtle_border(), context.theme.rounded_corners);
+    const auto paint =
+        detail::resolve_tooltip_style(context.theme, state->style, box);
+    draw_rectangle_rounded(box, paint.roundness, context.theme.segments,
+                           paint.background, paint.corners);
+    draw_rectangle_rounded_lines(box, paint.roundness, context.theme.segments,
+                                 paint.border, paint.corners);
     begin_scissor_mode(static_cast<int>(box.x + padding),
                        static_cast<int>(box.y + padding),
                        static_cast<int>(std::max(0.f, w - padding * 2.f)),
                        static_cast<int>(std::max(0.f, h - padding * 2.f)));
     float y = box.y + padding;
-    const auto foreground = colors::auto_text_color(
-        background, context.theme.font, context.theme.darkfont);
     for (const auto &line : lines) {
       draw_text_ex(font, line.c_str(), Vector2Type{box.x + padding, y},
-                   font_size, 1.f, foreground);
+                   font_size, 1.f, paint.foreground);
       y += line_height;
     }
     end_scissor_mode();

@@ -115,6 +115,7 @@ ALL_TESTS := \
 	label_clip_test \
 	label_test \
 	tooltip_truncated_test \
+	tooltip_style_test \
 	batched_text_overflow_test \
 	scroll_clip_decoration_test \
 	animation_test \
@@ -569,6 +570,7 @@ RAYLIB_TESTS := \
 	gradient_line_pixel_test \
 	text_visibility_test \
 	image_tint_test \
+	tooltip_style_test \
 	scroll_input_gate_test \
 	middle_click_test \
 	wheel_input_test \
