@@ -48,8 +48,8 @@ inline void text_right(Font f, const std::string &t, float right, float y,
 inline int lines_in(float height, const Style &s) {
   return height <= 0.f ? 0 : static_cast<int>(height / line_h(s));
 }
-} // namespace detail
-} // namespace afterhours::debug_overlay
+}
+}
 
 namespace afterhours::terminal {
 
@@ -94,7 +94,7 @@ inline void draw_console(const Console &console, RectangleType rect,
   }
 }
 
-} // namespace afterhours::terminal
+}
 
 namespace afterhours::profiling {
 
@@ -188,4 +188,4 @@ inline void draw_profiler(const Snapshot &snapshot, RectangleType rect,
         style.error);
 }
 
-} // namespace afterhours::profiling
+}

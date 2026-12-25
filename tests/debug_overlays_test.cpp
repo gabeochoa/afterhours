@@ -47,7 +47,7 @@ void draw_scene() {
   draw_rectangle({0, 0, W, 40}, {52, 44, 38, 255});
   draw_text("SALT FLAT   day 14   water 3", 16, 10, 20, {246, 232, 200, 255});
 }
-} // namespace
+}
 
 int main() {
   graphics::Config config;
@@ -78,7 +78,7 @@ int main() {
                              "plant-the-wasteland/saves/slot-very-long-name/"
                              "world.json.and.then.some.more.of.it"};
                        }});
-  for (int i = 0; i < 8; ++i) console.execute("water"); // push the tail along
+  for (int i = 0; i < 8; ++i) console.execute("water");
   console.execute("spawn 4");
   console.execute("nonsense");
   console.execute("where");
