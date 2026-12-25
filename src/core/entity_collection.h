@@ -575,92 +575,64 @@ struct EntityCollection {
     temp_entities.clear();
   }
 
-  template <typename Component> void registerSingleton(Entity &ent) {
-    const ComponentID id = components::get_type_id<Component>();
-
+  // No dummy per missing type.
+  void register_singleton_id(const ComponentID id, Entity &ent,
+                             std::string_view name = {}) {
     if (singletonMap.contains(id)) {
-      log_error("Already had registered singleton {}", type_name<Component>());
+      log_error("Already had registered singleton {}", name);
     }
 
     singletonMap.emplace(id, &ent);
-    log_info("Registered singleton {} for {} ({})", ent.id,
-             type_name<Component>(), id);
+    log_info("Registered singleton {} for {} ({})", ent.id, name, id);
   }
 
-  template <typename Component, typename... Args>
-  Component &add_singleton(Args &&...args) {
-    Entity &ent = createPermanentEntity();
-    Component &cmp = ent.addComponent<Component>(std::forward<Args>(args)...);
-    registerSingleton<Component>(ent);
-    merge_entity_arrays();
-    return cmp;
-  }
-
-  template <typename Component> RefEntity get_singleton() const {
-    const ComponentID id = components::get_type_id<Component>();
+  RefEntity singleton_entity_id(const ComponentID id,
+                                std::string_view name = {}) const {
+    // One lazy dummy; null checker exists.
+    const auto dummy_entity = []() -> Entity & {
+      static Entity dummy;
+      return dummy;
+    };
     const auto it = singletonMap.find(id);
     if (it == singletonMap.end()) {
-      // Warn once per component id, not every frame — a missing singleton is
+      // Warn once per component id, not every frame. A missing singleton is
       // queried per-frame and would otherwise flood the log.
       static std::unordered_set<ComponentID> warned;
       if (warned.insert(id).second) {
         log_warn("Singleton map is missing value for component {} ({}). Did "
                  "you register this component previously?",
-                 id, type_name<Component>());
+                 id, name);
       }
-      // Return a reference to a static dummy entity to avoid crash
-      // This should never happen in proper usage, but prevents segfault
-      static Entity dummy_entity;
-      return dummy_entity;
+      return dummy_entity();
     }
-    auto *entity_ptr = it->second;
-    if (!entity_ptr) {
-      log_error("Singleton map contains null pointer for component {} ({})", id,
-                type_name<Component>());
-      static Entity dummy_entity;
-      return dummy_entity;
+    if (!it->second) {
+      log_error("Singleton map contains null pointer for component {} ({})",
+                id, name);
+      return dummy_entity();
     }
-    return *entity_ptr;
+    return *it->second;
   }
 
-  // Null when there is no such singleton. It used to reach that null by taking
-  // the address of a downcast of a null component on the dummy entity, which
-  // is UB that clang and g++ happened to turn into the right answer. A build
-  // with UBSan on, which is what zig c++ gives you in Debug, trapped on the
-  // first singleton queried before registration and killed the process.
-  // Callers that require the singleton want get_singleton_cmp_enforce, which
-  // logs and aborts.
-  template <typename Component> Component *get_singleton_cmp() const {
-    Entity &ent = get_singleton<Component>();
-    if (!ent.has<Component>())
-      return nullptr;
-    return &(ent.get<Component>());
+  // Null directly: downcast was UB.
+  BaseComponent *singleton_component_id(const ComponentID id,
+                                        std::string_view name = {}) const {
+    Entity &ent = singleton_entity_id(id, name);
+    return ent.has_id(id) ? ent.get_id(id) : nullptr;
   }
 
-  template <typename Component>
-  const Component *get_singleton_cmp_const() const {
-    Entity &ent = get_singleton<Component>();
-    if (!ent.has<Component>())
-      return nullptr;
-    return &(ent.get<Component>());
-  }
-
-  // get_singleton_cmp but for matching multiple singleton components at the same time
-  template <typename... Components>
-  std::tuple<Components *...> get_unique() const {
-    return {get_singleton_cmp<Components>()...};
-  }
-
-  template <typename Component> Component &get_singleton_cmp_enforce() const {
-    const ComponentID id = components::get_type_id<Component>();
+  Entity &singleton_entity_enforce_id(const ComponentID id,
+                                      std::string_view name = {}) const {
     const auto it = singletonMap.find(id);
     if (it == singletonMap.end()) {
       log_error("get_singleton_cmp_enforce: Missing required singleton {} ({})",
-                id, type_name<Component>());
+                id, name);
       std::abort();
     }
-    Entity &ent = *it->second;
-    return ent.get<Component>();
+    return *it->second;
+  }
+
+  bool has_singleton_id(const ComponentID id) const {
+    return singletonMap.contains(id);
   }
 
   // Empty when it is not registered, and quiet about it. get_singleton warns,
@@ -673,9 +645,49 @@ struct EntityCollection {
     return *it->second;
   }
 
+  template <typename Component> void registerSingleton(Entity &ent) {
+    register_singleton_id(components::get_type_id<Component>(), ent,
+                          type_name<Component>());
+  }
+
+  template <typename Component, typename... Args>
+  Component &add_singleton(Args &&...args) {
+    Entity &ent = createPermanentEntity();
+    Component &cmp = ent.addComponent<Component>(std::forward<Args>(args)...);
+    registerSingleton<Component>(ent);
+    merge_entity_arrays();
+    return cmp;
+  }
+
+  template <typename Component> RefEntity get_singleton() const {
+    return singleton_entity_id(components::get_type_id<Component>(),
+                               type_name<Component>());
+  }
+
+  template <typename Component> Component *get_singleton_cmp() const {
+    return static_cast<Component *>(singleton_component_id(
+        components::get_type_id<Component>(), type_name<Component>()));
+  }
+
+  template <typename Component>
+  const Component *get_singleton_cmp_const() const {
+    return static_cast<const Component *>(singleton_component_id(
+        components::get_type_id<Component>(), type_name<Component>()));
+  }
+
+  template <typename... Components>
+  std::tuple<Components *...> get_unique() const {
+    return {get_singleton_cmp<Components>()...};
+  }
+
+  template <typename Component> Component &get_singleton_cmp_enforce() const {
+    return singleton_entity_enforce_id(components::get_type_id<Component>(),
+                                       type_name<Component>())
+        .template get<Component>();
+  }
+
   template <typename Component> bool has_singleton() const {
-    const ComponentID id = components::get_type_id<Component>();
-    return singletonMap.contains(id);
+    return has_singleton_id(components::get_type_id<Component>());
   }
 
   void markIDForCleanup(const int e_id) {

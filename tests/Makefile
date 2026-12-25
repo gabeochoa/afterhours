@@ -241,6 +241,8 @@ ALL_TESTS := \
 	ui_idle_cost_test \
 	mk_cost_test \
 	cached_singleton_test \
+	component_id_core_test \
+	component_id_core_debug_test \
 	press_delay_test \
 	graphics_key_injection_test \
 	e2e_gamepad_test \

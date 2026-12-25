@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <algorithm>
@@ -580,23 +579,34 @@ struct SystemProfileHook {
     explicit operator bool() const { return begin && end; }
 };
 
+namespace detail {
+
 // One iteration pass, shared by every phase and by the UI collection runner.
-// Templated on the system so the const render pass still picks the const
-// for_each overloads. Returns entities visited (entries iterated, not matches).
-template<typename Sys>
-inline int run_system_over(Sys &system, Entities &entities, const float dt,
-                            const EntityCollection &coll,
-                            const bool skip_cleanup) {
+// mutable_system null on const pass; returns entries iterated.
+inline int run_system_over_erased(const SystemBase &system,
+                                  SystemBase *mutable_system,
+                                  Entities &entities, const float dt,
+                                  const EntityCollection &coll,
+                                  const bool skip_cleanup) {
     if (!system.should_iterate()) return 0;
-    system.on_iteration_begin(dt);
+    if (mutable_system)
+        mutable_system->on_iteration_begin(dt);
+    else
+        system.on_iteration_begin(dt);
     int visited = 0;
 
-    auto visit = [&](auto &entity) {
+    auto visit = [&](Entity &entity) {
         ++visited;
-        if (system.include_derived_children)
+        if (mutable_system) {
+            if (system.include_derived_children)
+                mutable_system->for_each_derived(entity, dt);
+            else
+                mutable_system->for_each(entity, dt);
+        } else if (system.include_derived_children) {
             system.for_each_derived(entity, dt);
-        else
+        } else {
             system.for_each(entity, dt);
+        }
     };
 
     if (OptEntity only = system.only_possible_match(coll);
@@ -624,8 +634,27 @@ inline int run_system_over(Sys &system, Entities &entities, const float dt,
             visit(*entity);
         }
     }
-    system.on_iteration_end(dt);
+    if (mutable_system)
+        mutable_system->on_iteration_end(dt);
+    else
+        system.on_iteration_end(dt);
     return visited;
+}
+
+}
+
+inline int run_system_over(SystemBase &system, Entities &entities,
+                           const float dt, const EntityCollection &coll,
+                           const bool skip_cleanup) {
+    return detail::run_system_over_erased(system, &system, entities, dt, coll,
+                                          skip_cleanup);
+}
+
+inline int run_system_over(const SystemBase &system, Entities &entities,
+                           const float dt, const EntityCollection &coll,
+                           const bool skip_cleanup) {
+    return detail::run_system_over_erased(system, nullptr, entities, dt, coll,
+                                          skip_cleanup);
 }
 
 struct SystemManager {
