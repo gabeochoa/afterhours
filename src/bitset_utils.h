@@ -115,7 +115,7 @@ inline void for_each_enabled_bit_core(
   }
 }
 
-} // namespace detail
+}
 
 template <size_t N, typename Cb>
 void for_each_enabled_bit(const std::bitset<N> &bitset, Cb &&cb) {

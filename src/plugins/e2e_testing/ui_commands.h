@@ -300,7 +300,7 @@ inline ElementPointResult element_point(
 }
 namespace detail {
 
-// Function table per enum; context looked up at run (session reset).
+// Context looked up at run.
 struct UIContextOps {
   void *(*find)();
   EntityID (*focus_id)(void *);
@@ -316,9 +316,8 @@ struct UIContextOps {
   std::string_view (*first_action_name)();
 };
 
-} // namespace detail
+}
 
-// One looked-up context, for the length of one command.
 struct UIContextAccess {
   void *context = nullptr;
   const detail::UIContextOps *ops = nullptr;
@@ -329,7 +328,7 @@ struct UIContextAccess {
   EntityID root_id() const { return ops->root_id(context); }
   bool has_focus(EntityID id) const { return ops->has_focus(context, id); }
   bool is_hot(EntityID id) const { return ops->is_hot(context, id); }
-  // Location travels: dump_focus names command, not thunk.
+  // Location names command, not thunk.
   void set_focus(EntityID id, std::source_location loc =
                                   std::source_location::current()) const {
     ops->set_focus(context, id, loc);
@@ -346,7 +345,7 @@ struct UIContextAccess {
   }
 };
 
-// Default port finds nothing, reported as missing context.
+// Default finds nothing.
 struct UIContextPort {
   const detail::UIContextOps *ops = nullptr;
 
@@ -2175,7 +2174,7 @@ inline void register_ui_commands_core(SystemManager &sm,
       std::make_unique<draw_commands::HandleExpectDrawCallsBelowCommand>());
 }
 
-} // namespace detail
+}
 
 template <typename InputAction>
 void register_ui_commands(SystemManager &sm,

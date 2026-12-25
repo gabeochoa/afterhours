@@ -74,7 +74,7 @@ namespace fs = std::filesystem;
 
 namespace settings_detail {
 
-// Borrowed serialize/apply; log words as arguments, byte-identical.
+// Log words byte-identical.
 inline std::string read_all(std::ifstream &ifs) {
   return std::string((std::istreambuf_iterator<char>(ifs)),
                      std::istreambuf_iterator<char>());
@@ -123,7 +123,7 @@ inline bool save_file_core(
   }
 }
 
-} // namespace settings_detail
+}
 
 struct settings : developer::Plugin {
   // Template-based settings component for game-specific data
@@ -178,7 +178,7 @@ struct settings : developer::Plugin {
     return resolve_path(provider->settings_file);
   }
 
-  // Bool: startup quiet about unnamed file, explicit load isn't.
+  // Startup quiet; explicit isn't.
   static bool load_settings_core(
       const std::string &settings_file, bool warn_if_empty,
       FunctionRef<bool(const fs::path &)> load_at) {
@@ -318,7 +318,6 @@ struct settings : developer::Plugin {
         [&] { return provider->data.to_string(); });
   }
 
-  // Format named once.
   template <typename SettingsData>
   static bool load_provider_at(ProvidesSettings<SettingsData> *provider,
                                const fs::path &settings_path) {
@@ -343,7 +342,6 @@ struct settings : developer::Plugin {
 #endif
   }
 
-  // System to load settings on startup
   template <typename SettingsData>
   struct SettingsLoadSystem : System<ProvidesSettings<SettingsData>> {
     virtual void once(float) override {

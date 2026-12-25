@@ -887,7 +887,7 @@ inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
                                         debug_name, component_type);
 }
 
-// Callback not kept; no std::function per component/frame.
+// Callback not kept.
 template <typename Component, typename Cb, typename... CArgs>
 Component &init_state(Entity &entity, Cb &&cb, CArgs &&...args) {
   auto &cmp =

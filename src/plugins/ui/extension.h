@@ -26,7 +26,7 @@ inline void register_init_hook(InitHook hook) {
   init_hooks().push_back(std::move(hook));
 }
 
-// Stored hooks stay std::function; running needs address only.
+// Stored hooks stay std::function.
 inline void run_init_hooks_core(void *ctx, Entity &entity,
                                 const ComponentConfig &config) {
   for (const InitHook &hook : init_hooks())

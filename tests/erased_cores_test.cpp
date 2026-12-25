@@ -1,5 +1,3 @@
-// Wrong context, mutated transitions, logs, throwing serializer, int actions.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/bitset_utils.h>
@@ -91,7 +89,7 @@ void press_action(int action) {
       input::DeviceMedium::Keyboard, 0, action, 1.f, 0.f));
 }
 
-} // namespace
+}
 
 TEST(action_commands_reach_the_context_they_were_registered_for) {
   ImmTestHarness h;
@@ -134,7 +132,7 @@ TEST(action_commands_reach_the_context_they_were_registered_for) {
                                                             0.f);
   CHECK(!bad_hold.error_message.empty());
 
-  // No port = missing context, not whichever singleton exists.
+  // No port = missing context.
   auto no_port = pending_for("expect_no_focus", {});
   ui_commands::HandleExpectNoFocusCommand{}.for_each_with(h.root(), no_port,
                                                            0.f);
@@ -150,7 +148,6 @@ TEST(two_action_enums_register_the_same_commands) {
   CHECK(first.update_systems_.size() == second.update_systems_.size());
   CHECK(first.update_systems_.size() > 30);
 
-  // And the second enum's own action is the one its port parses.
   ImmTestHarness h;
   Entity &entity = h.coll.createEntity();
   auto &ctx = entity.addComponent<ui::UIContext<SecondAction>>();
@@ -233,10 +230,9 @@ TEST(one_action_check_for_every_backend_spelling) {
       input::check_single_action_impl(0, chord, held, no_buttons, no_axes);
   CHECK(hit.value == 1.f && hit.matched_key == 'B');
   CHECK(hit.matched_explicit);
-  // By value in the shell, as it always was, so the copy was asked.
+  // By value: copy was asked.
   CHECK(held.calls == 0);
 
-  // Strongest wins; activity records both.
   const input::ValidInputs pad = {
       input::AnyInput{input::GamepadButton{7}},
       input::AnyInput{input::GamepadAxisWithDir{2, 1}}};
@@ -277,7 +273,6 @@ TEST(layered_mappings_do_not_need_their_enums_to_merge) {
       Layer::Walking);
   CHECK(layers.get_bindings(2).size() == 1);
   CHECK(layers.open_overlay(Layer::Drawing));
-  // The overlay borrowed E, so walking keeps W and loses its E action.
   CHECK(layers.effective_bindings(1).size() == 1);
   CHECK(layers.effective_bindings(2).empty());
   CHECK(layers.effective_bindings(3).size() == 1);
@@ -312,7 +307,6 @@ TEST(app_state_hooks_observe_the_state_they_are_leaving) {
   app_states::State<int> counted{2};
   CHECK(counted.set(-7) && counted.current() == -7);
 
-  // Not an enum and not an integer, so it keeps the template.
   app_states::State<std::string> named{std::string("menu")};
   int entered = 0;
   named.on_enter([&](const std::string &) { entered++; });
@@ -341,13 +335,12 @@ TEST(transitions_read_the_vector_a_caller_can_still_mutate) {
   system.once(0.f);
   CHECK(has_state->state.is(App::Game));
 
-  // After construction: registration copy would miss it.
+  // After construction must count.
   system.transitions.push_back({App::Game, Act::Toggle, App::Pause});
   press_action(8);
   system.once(0.f);
   CHECK(has_state->state.is(App::Pause));
 
-  // An int action, which is what AppStatesPlugin defaults to.
   app_states::TransitionSystem<App, int> by_int({{App::Pause, 4, App::Menu}});
   press_action(4);
   by_int.once(0.f);
@@ -393,7 +386,7 @@ std::filesystem::path settings_dir() {
   return dir;
 }
 
-} // namespace
+}
 
 TEST(settings_io_is_one_body_for_every_type_and_format) {
   namespace fs = std::filesystem;
@@ -415,7 +408,7 @@ TEST(settings_io_is_one_body_for_every_type_and_format) {
   CHECK(settings::load_from_raw_string(&b_back, dir / "b.txt"));
   CHECK(b_back.data.volume == 80);
 
-  // Failures, not escapes; last good file survives.
+  // Last good file survives.
   a.data = {"new", true};
   CHECK(!settings::save_to_json(&a, dir / "a.json"));
   CHECK(!settings::save_to_raw_string(&a, dir / "a.txt"));

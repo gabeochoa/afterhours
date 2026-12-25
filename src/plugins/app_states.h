@@ -16,7 +16,7 @@ namespace afterhours {
 
 namespace app_states_detail {
 
-// Non-enum/int state keeps template (string is legitimate).
+// String state legitimate: template.
 template<typename E>
 struct GenericState {
   E current_value;
@@ -35,7 +35,6 @@ struct GenericState {
   }
 };
 
-// Stored hooks stay std::function; id wide.
 using StateCore = GenericState<long long>;
 
 template<typename E>
@@ -61,7 +60,7 @@ struct ErasedTransition {
   long long to;
 };
 
-// Borrowed accessor: mutable vector counts, no frame allocation.
+// Mutable vector counts.
 inline void run_transitions_core(
     StateCore &state, size_t count,
     FunctionRef<ErasedTransition(size_t)> transition_at) {
@@ -75,7 +74,7 @@ inline void run_transitions_core(
   }
 }
 
-} // namespace app_states_detail
+}
 
 struct app_states : developer::Plugin {
   template<typename E, typename Action>
@@ -197,7 +196,7 @@ struct app_states : developer::Plugin {
       auto *has_state = EntityHelper::get_singleton_cmp<HasState<E>>();
       if (!has_state) return;
       if constexpr (std::is_enum_v<E> || std::is_integral_v<E>) {
-        // Int action works; is_pressed<Action> used to refuse.
+        // Int action works.
         app_states_detail::run_transitions_core(
             *has_state->state.core(), transitions.size(), [&](size_t i) {
               const auto &transition = transitions[i];

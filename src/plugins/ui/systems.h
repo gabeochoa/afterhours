@@ -415,7 +415,6 @@ struct PublishContextTheme : System<UIContext<InputAction>> {
 
 namespace detail {
 
-// Plain recursion, not self-capturing std::function.
 inline void collect_dirty_components(UIComponent &w,
                                      std::vector<UIComponent *> &dirty) {
   if (w.size_dirty)
@@ -436,7 +435,7 @@ inline void clear_size_dirty(UIComponent &w) {
   }
 }
 
-} // namespace detail
+}
 
 struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
   UIEntityMappingCache *cache = nullptr;
