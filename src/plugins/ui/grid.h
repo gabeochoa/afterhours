@@ -12,7 +12,6 @@
 //                   GridConfig{}.with_rows(3).with_cols(4)
 //                       .with_cell_border(BorderWeight::Thin, line_color));
 //   grid_cell(ctx, tbl, r, c, ComponentConfig{}.with_label(text));
-// grid_measure_columns measures cells about to be built, for with_col_widths.
 
 #include <vector>
 
@@ -46,7 +45,6 @@ struct GridMeasureOptions {
   float max_column_px = 320.f;
   float min_column_px = 24.f;
   float extra_px = 0.f;
-  // Borders paint inside box; counting keeps inset clear of line.
   bool count_border = true;
 };
 
@@ -216,12 +214,9 @@ inline ElementResult grid_cell(HasUIContext auto &ctx, ElementResult grid_elem,
   return div(ctx, mk(row_opt.asE(), col), cell);
 }
 
-// Measured up front: imm stamps tracks before cells exist, so no
-// layout auto-track second pass.
+// Up front: tracks stamp before cells exist.
 
-// Same defaults merge + measure_config as layout. Drift: theme scale
-// (not layout-handed), no context scaling_mode. Declared px wins;
-// expand/percent/empty do not vote; leaf padding not charged.
+// Theme scale, no context mode; expand/percent/empty abstain.
 inline float grid_measure_cell(const ComponentConfig &cell,
                                const GridMeasureOptions &options = {}) {
   ComponentConfig merged = cell;
@@ -238,7 +233,7 @@ inline float grid_measure_cell(const ComponentConfig &cell,
                            static_cast<float>(std::max(ns.top, ns.bottom)));
   }
 
-  // Default 200px placeholder is overwritten by track; measure text.
+  // Default 200px overwritten by track; measure text.
   const bool declared = cell.has_size_override() &&
                         (merged.size.x_axis.dim == Dim::Pixels ||
                          merged.size.x_axis.dim == Dim::ScreenPercent);
@@ -288,7 +283,6 @@ grid_measure_columns(const std::vector<std::vector<ComponentConfig>> &rows,
   return tracks;
 }
 
-// Build cells from this same style config.
 inline std::vector<Size> grid_measure_columns(
     const std::vector<std::vector<std::string>> &rows,
     const ComponentConfig &cell_style = {},

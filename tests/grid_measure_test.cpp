@@ -19,7 +19,7 @@ ComponentConfig cell(const std::string &text) {
   return out;
 }
 
-} // namespace
+}
 
 TEST(the_widest_cell_sets_the_column) {
   ImmTestHarness h;
@@ -34,8 +34,8 @@ TEST(the_widest_cell_sets_the_column) {
   std::printf("  tracks %.0f %.0f %.0f\n", tracks[0].value, tracks[1].value,
               tracks[2].value);
   CHECK(tracks[0].dim == Dim::Pixels);
-  CHECK_APPROX(tracks[0].value, 10.f * 8 + 12);  // shard-0007, not "Shard"
-  CHECK_APPROX(tracks[2].value, 5.f * 8 + 12);   // 1,204
+  CHECK_APPROX(tracks[0].value, 10.f * 8 + 12);
+  CHECK_APPROX(tracks[2].value, 5.f * 8 + 12);
   CHECK(tracks[0].value < tracks[1].value);
   CHECK(tracks[2].value < tracks[0].value);
 }
@@ -51,7 +51,7 @@ TEST(one_sentence_cannot_take_the_lane) {
     CHECK(capped[0].value < 40.f);
   }
   GridMeasureOptions roomy;
-  roomy.max_column_px = 0.f; // no cap
+  roomy.max_column_px = 0.f;
   const auto uncapped =
       grid_measure_columns({{"a", sentence}}, style(), roomy);
   CHECK(uncapped.size() == 2);
@@ -157,7 +157,7 @@ TEST(a_cell_with_its_own_width_keeps_it_and_flexible_cells_dont_vote) {
   ComponentConfig share = cell("a very long label that wants a share");
   share.with_size({percent(0.5f), pixels(32)});
   CHECK_APPROX(grid_measure_cell(share), 0.f);
-  CHECK_APPROX(grid_measure_cell(style()), 0.f); // no label at all
+  CHECK_APPROX(grid_measure_cell(style()), 0.f);
 
   const auto tracks =
       grid_measure_columns({{cell("shard"), filler}, {cell("s"), cell("ok")}});
