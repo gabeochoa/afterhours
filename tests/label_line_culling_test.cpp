@@ -33,7 +33,6 @@ struct Painted {
   bool truncated = false;
 };
 
-// 100px clip; 20px lines 8-13 can show.
 Painted paint(bool batched, int count, bool styled = false,
               bool selectable = false, bool clipped = true,
               float rotation = 0.f, bool rich = false) {
@@ -73,7 +72,7 @@ Painted paint(bool batched, int count, bool styled = false,
   return out;
 }
 
-} // namespace
+}
 
 TEST(a_tall_label_draws_the_lines_its_clip_shows) {
   for (const bool batched : {false, true}) {
