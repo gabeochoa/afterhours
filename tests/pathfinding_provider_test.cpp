@@ -154,8 +154,8 @@ int main() {
       adjacent &= std::abs(v.x - prev.x) + std::abs(v.y - prev.y) == tile;
       prev = v;
     }
-    CHECK(clean);    // no step lands in a wall
-    CHECK(centred);  // every step is a tile centre
+    CHECK(clean);
+    CHECK(centred);
     CHECK(adjacent);
     CHECK(path.size() == 15);
     CHECK(route == "(0,1)(0,2)(0,3)(0,4)(0,5)(1,5)(2,5)(2,6)(3,6)(4,6)"

@@ -28,7 +28,7 @@ namespace afterhours {
 struct pathfinding : developer::Plugin {
   using Vec2 = Vector2Type;
 
-  // Ours, not std::hash: a host may already specialize that for raylib::Vector2.
+  // not std::hash: a host may already specialize it for Vector2
   struct Vec2Hash {
     size_t operator()(const Vec2 &v) const noexcept {
       const size_t hx = std::hash<float>{}(v.x);
