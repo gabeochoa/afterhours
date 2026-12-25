@@ -91,6 +91,9 @@ extern "C" void metal_reset_first_frame_early_draw(void);
 #endif
 extern "C" bool metal_capture_render_texture(uint32_t color_img_id, int width,
                                              int height, const char *path);
+extern "C" void metal_live_resize_frame_begin(void);
+extern "C" void metal_live_resize_frame_capture(void);
+extern "C" void metal_live_resize_frame_end(void);
 #endif
 
 // Implemented in vulkan_device.h (the SOKOL_IMPL TU), headless device only.
@@ -899,6 +902,9 @@ struct MetalPlatformAPI {
       return;
     }
 
+#if defined(SOKOL_METAL)
+    ::metal_live_resize_frame_begin();
+#endif
     sg_pass pass{};
     pass.action = metal_detail::g_pass_action;
     pass.swapchain = sglue_swapchain();
@@ -957,7 +963,13 @@ struct MetalPlatformAPI {
     sgl_draw();
     sg_end_pass();
     metal_detail::g_pass_active = false;
+#if defined(SOKOL_METAL)
+    ::metal_live_resize_frame_capture();
+#endif
     sg_commit();
+#if defined(SOKOL_METAL)
+    ::metal_live_resize_frame_end();
+#endif
     metal_detail::g_frame_dirty = false;
   }
 

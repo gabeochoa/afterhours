@@ -5,9 +5,12 @@
 
 #import <AppKit/AppKit.h>
 #import <MetalKit/MetalKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <optional>
 #include <utility>
 
@@ -125,6 +128,88 @@ inline void window_did_resize_and_draw(id delegate, SEL selector,
   ++live_resize_draw_count();
 }
 
+// Skip no step: missing waitUntilScheduled wedges drags. SOKOL_IMPL only.
+struct Transaction {
+  bool active = false;
+  id<MTLCommandBuffer> command_buffer = nil;
+  int count = 0, waits = 0;
+};
+inline Transaction &transaction() {
+  static Transaction s;
+  return s;
+}
+
+inline bool transaction_enabled() {
+  const char *e = std::getenv("AFTERHOURS_LIVE_RESIZE_TRANSACTION");
+  for (const char *off : {"0", "false", "no", "off"})
+    if (e && std::strcmp(e, off) == 0)
+      return false; // the planted control
+  return true;
+}
+
+inline CAMetalLayer *metal_layer(NSWindow *window) {
+  CALayer *layer = [[window contentView] layer];
+  return [layer isKindOfClass:[CAMetalLayer class]] ? (CAMetalLayer *)layer
+                                                     : nil;
+}
+
+} // namespace afterhours::graphics::window_macos_detail
+
+extern "C" void metal_live_resize_frame_begin(void) {
+  using namespace afterhours::graphics::window_macos_detail;
+  if (!_sapp.valid) // sapp_macos_get_window asserts, it doesn't answer nil
+    return;
+  NSWindow *window = (__bridge NSWindow *)sapp_macos_get_window();
+  if (!window)
+    return;
+  CAMetalLayer *layer = metal_layer(window);
+  if (!layer)
+    return;
+  if (!transaction_enabled() || ![window inLiveResize]) {
+    if (layer.presentsWithTransaction)
+      layer.presentsWithTransaction = NO;
+    return;
+  }
+  if (transaction().active)
+    return;
+  if (!layer.presentsWithTransaction)
+    layer.presentsWithTransaction = YES;
+  [CATransaction begin];
+  transaction().active = true;
+  transaction().command_buffer = nil;
+}
+
+extern "C" void metal_live_resize_frame_capture(void) {
+  using namespace afterhours::graphics::window_macos_detail;
+  if (transaction().active)
+    transaction().command_buffer = _sg.mtl.cmd_buffer;
+}
+
+extern "C" void metal_live_resize_frame_end(void) {
+  using namespace afterhours::graphics::window_macos_detail;
+  if (!transaction().active)
+    return;
+  transaction().active = false;
+  if (transaction().command_buffer != nil) {
+    [transaction().command_buffer waitUntilScheduled];
+    ++transaction().waits;
+  }
+  transaction().command_buffer = nil;
+  [CATransaction commit];
+  ++transaction().count;
+}
+
+extern "C" bool metal_live_resize_transaction_enabled(void) {
+  return afterhours::graphics::window_macos_detail::transaction_enabled();
+}
+extern "C" bool metal_live_resize_transaction_active(void) {
+  return afterhours::graphics::window_macos_detail::transaction().active;
+}
+extern "C" int metal_live_resize_transaction_count(void) {
+  return afterhours::graphics::window_macos_detail::transaction().count;
+}
+extern "C" int metal_live_resize_transaction_wait_count(void) {
+  return afterhours::graphics::window_macos_detail::transaction().waits;
 }
 
 extern "C" void metal_set_window_size(int width, int height) {
