@@ -5,10 +5,9 @@
 
 namespace afterhours {
 
-// Here, not plugins/appearance.h, to avoid an include cycle.
 namespace os {
 enum struct Appearance { Light, Dark, Unknown };
-} // namespace os
+}
 
 namespace window_events {
 
@@ -27,7 +26,7 @@ struct Event {
   int width = 0;
   int height = 0;
   float scale = 0.f;
-  // Last: positional {type,width,height,scale} must keep meaning it.
+  // Last: positional {type,width,height,scale} keeps meaning.
   os::Appearance appearance = os::Appearance::Unknown;
 };
 
@@ -80,7 +79,6 @@ inline float last_scale() {
   return s.scale;
 }
 
-// Queue memory only; os::appearance() is the query.
 inline os::Appearance last_appearance() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
@@ -96,5 +94,5 @@ inline void clear() {
   s.appearance = os::Appearance::Unknown;
 }
 
-} // namespace window_events
-} // namespace afterhours
+}
+}

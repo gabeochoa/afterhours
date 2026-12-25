@@ -1,8 +1,6 @@
 #pragma once
 
-// OS light/dark: a read-only query safe before any window, plus an opt-in
-// observer. macOS via the ObjC runtime C API (no .mm, AppKit headers, or
-// blocks); elsewhere Unknown, which must never overwrite a user choice.
+// macOS ObjC runtime; elsewhere Unknown, never overwrite choice.
 
 #include <mutex>
 
@@ -26,7 +24,7 @@ inline id ns_string(const char *text) {
   return ((CStringSend)objc_msgSend)(
       string_class, sel_registerName("stringWithUTF8String:"), text);
 }
-} // namespace detail
+}
 #endif
 
 inline Appearance appearance() {
@@ -58,10 +56,10 @@ namespace detail {
 
 struct AppearanceObserverState {
   std::mutex mutex;
-  // Same notification covers accent colour; unchanged must stay quiet.
+  // Accent colour shares notification; unchanged stays quiet.
   Appearance last = Appearance::Unknown;
   bool installed = false;
-  void *observer = nullptr; // the retained Objective-C object, on macOS
+  void *observer = nullptr;
 };
 inline AppearanceObserverState &appearance_observer_state() {
   static AppearanceObserverState s;
@@ -76,19 +74,18 @@ inline bool publish_appearance_change(Appearance next) {
   s.last = next;
   window_events::Event e{window_events::Type::AppearanceChanged};
   e.appearance = next;
-  // Push before requesting, or the woken frame drains too early.
+  // Push before requesting, or woken frame drains early.
   window_events::push(e);
   frame_loop::request_frame();
   return true;
 }
 
-// Notification carries no value; ask appearance().
 inline bool handle_appearance_notification() {
   return publish_appearance_change(appearance());
 }
 
 #if defined(__APPLE__)
-// A typo here fails silently.
+// Typo fails silently.
 inline constexpr const char *kAppearanceNotification =
     "AppleInterfaceThemeChangedNotification";
 
@@ -97,11 +94,9 @@ inline void appearance_notification_imp(id, SEL, id) {
 }
 #endif
 
-} // namespace detail
+}
 
-/// Opt-in, idempotent, main thread. Install queues nothing; real flips
-/// queue AppearanceChanged + a frame request via the main run loop.
-/// False off macOS (no observer yet), without a warning.
+/// Opt-in, idempotent, main thread; false off macOS.
 inline bool install_appearance_observer() {
 #if defined(__APPLE__)
   using IdSend = id (*)(id, SEL);
@@ -133,13 +128,12 @@ inline bool install_appearance_observer() {
       sel_registerName("init"));
   if (!observer) return false;
 
-  // Seed under the lock before registering; no run loop pumps in here.
   s.last = appearance();
   ((AddObserver)objc_msgSend)(center,
                               sel_registerName("addObserver:selector:name:"
                                                "object:"),
                               observer, changed, name, nullptr);
-  // Center holds observers weakly; kept for the process.
+  // Center holds observers weakly; kept for process.
   s.observer = (void *)observer;
   s.installed = true;
   return true;

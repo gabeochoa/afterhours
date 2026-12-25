@@ -89,7 +89,7 @@ int main() {
             events::take().empty(),
         "installing again leaves the one observer in place");
 
-  // No real distributed post: it broadcasts to the login session.
+  // No distributed post: broadcasts to login session.
   check(!os::detail::handle_appearance_notification() &&
             events::take().empty(),
         "a notification with no flip behind it stays quiet, which is what an "
