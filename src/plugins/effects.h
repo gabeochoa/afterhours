@@ -54,12 +54,11 @@ struct ShaderFiles {
   std::string fragment_path;
 };
 
-// Shader #include, relative to the including file, with #line kept true.
 struct ShaderSource {
   bool ok = false;
   std::string source;
   std::vector<std::string> files; // #line source numbers index into this
-  std::string error;              // one line, ready to log
+  std::string error;
   std::string error_file;
   int error_line = 0;
 };
@@ -70,7 +69,6 @@ inline std::string shader_path_key(std::string_view path) {
   return std::filesystem::path(path).lexically_normal().string();
 }
 
-// Include path, "" for other lines, nullopt for malformed includes.
 inline std::optional<std::string> include_target(std::string_view line) {
   size_t i = 0;
   while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i])))
@@ -157,7 +155,7 @@ inline ShaderSource resolve(const std::string &key, const std::string &text) {
   if (!out.ok) out.source.clear();
   return out;
 }
-} // namespace detail
+}
 
 inline ShaderSource resolve_shader_includes(std::string_view path) {
   ShaderSource out;
@@ -273,7 +271,7 @@ struct Effect {
     return *this;
   }
 
-  // Kept for games that call it; the resolver owns the stack now.
+  // Public compatibility wrapper; the stack is ignored.
   static bool expand_includes(const std::string &file_path, std::string &out,
                               std::vector<std::string> &stack) {
     (void)stack;
