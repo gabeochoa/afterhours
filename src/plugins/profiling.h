@@ -53,6 +53,7 @@ struct Snapshot {
     std::uint64_t dropped_system_samples = 0;
     double fps = 0, average_frame_ms = 0, p50_ms = 0, p95_ms = 0, p99_ms = 0;
     std::optional<double> cpu_percent, resident_mb;
+    std::optional<double> thread_cpu_seconds; // recording CPU, across stops
 };
 
 
@@ -138,6 +139,7 @@ class Collector {
             static_cast<Collector *>(context)->record(name, phase, ms, entity_count);
         });
         frame_start_ = detail::Clock::now();
+        if (token_ != 0 && options_.sample_process) cpu_baseline = thread_cpu_seconds();
         return token_ != 0;
 #else
         return false;
@@ -148,6 +150,12 @@ class Collector {
         if (!token_) return;
         detail::unsubscribe(token_);
         token_ = 0;
+        if (cpu_baseline) {
+            if (const auto now = thread_cpu_seconds())
+                cpu_accumulated += std::max(0., *now - *cpu_baseline);
+            cpu_measured = true;
+            cpu_baseline.reset();
+        }
         for (auto &[key, value] : systems_) {
             value.frame_ms = 0;
             value.frame_calls = 0;
@@ -186,6 +194,9 @@ class Collector {
         last_process_ = {};
         cpu_percent_.reset();
         resident_mb_.reset();
+        cpu_baseline.reset();
+        cpu_accumulated = 0;
+        cpu_measured = false;
         process_time_ = {};
         if (restart) start();
 #endif
@@ -251,6 +262,14 @@ class Collector {
         result.spikes = spikes_;
         result.cpu_percent = cpu_percent_;
         result.resident_mb = resident_mb_;
+        if (cpu_measured || cpu_baseline) {
+            double seconds = cpu_accumulated;
+            if (cpu_baseline) {
+                if (const auto now = thread_cpu_seconds())
+                    seconds += std::max(0., *now - *cpu_baseline);
+            }
+            result.thread_cpu_seconds = seconds;
+        }
         result.frames = frames_;
         result.dropped_system_samples = dropped_;
         result.counters = counters_;
@@ -325,6 +344,9 @@ class Collector {
     detail::Clock::time_point process_time_{};
     ProcessMetrics last_process_{};
     std::optional<double> cpu_percent_, resident_mb_;
+    std::optional<double> cpu_baseline;
+    double cpu_accumulated = 0;
+    bool cpu_measured = false;
     void sample_process() {
         if (!options_.sample_process) return;
         const auto now = detail::Clock::now();

@@ -202,6 +202,7 @@ ALL_TESTS := \
 	profiling_test \
 	profiling_disabled_test \
 	profiling_collapsed_test \
+	soak_latency_probe_test \
 	spike_capture_test \
 	render_counters_test \
 	render_counters_disabled_test \
