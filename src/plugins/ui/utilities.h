@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <map>
 #include <string>
 #if __has_include(<magic_enum/magic_enum.hpp>)
 #include <magic_enum/magic_enum.hpp>
@@ -228,6 +230,42 @@ inline void run_systems_on_ui_entities(
     }
 }
 
+template<typename InputAction>
+inline UIContext<InputAction> *retained_context() {
+    return EntityHelper::get_singleton_cmp<UIContext<InputAction>>();
+}
+
+template<typename InputAction>
+inline void invalidate_retained_tree() {
+    if (auto *ctx = retained_context<InputAction>()) {
+        ctx->retained_tree_valid = false;
+        ctx->retained_delivery_pending = false;
+    }
+}
+
+template<typename InputAction>
+inline void publish_retained_tree() {
+    auto *ctx = retained_context<InputAction>();
+    if (!ctx)
+        return;
+    ctx->tree_generation++;
+    ctx->retained_tree_valid = true;
+    ctx->retained_input_resolved = false;
+    ctx->retained_delivery_pending = false;
+    for (const auto &entity :
+         UICollectionHolder::get().collection.get_entities()) {
+        if (!entity)
+            continue;
+        if ((entity->has<HasClickListener>() &&
+             entity->get<HasClickListener>().down) ||
+            (entity->has<HasDragListener>() &&
+             entity->get<HasDragListener>().down))
+            ctx->retained_delivery_pending = true;
+    }
+    if (ctx->retained_delivery_pending)
+        frame_loop::request_frame(frame_loop::FrameReason::State);
+}
+
 // Bridge system: runs ClearUIComponentChildren + BeginUIContextManager
 // on UI collection entities.
 template<typename InputAction>
@@ -245,6 +283,7 @@ struct UIPluginPreUpdateBridge : System<> {
     bool should_iterate() const override { return false; }
 
     virtual void once(float dt) override {
+        invalidate_retained_tree<InputAction>();
         // Model thumbnails render here, before any UI pass opens a target
         // of its own.
         ui::update_inline_objects();
@@ -324,6 +363,7 @@ struct UIPluginPostLayoutBridge : System<> {
         run_systems_on_ui_entities(systems, dt);
         imm::retire_unbuilt_ui_elements();
         UICollectionHolder::get().collection.cleanup();
+        publish_retained_tree<InputAction>();
     }
 };
 
@@ -346,6 +386,7 @@ struct UIPluginPostUpdateBridge : System<> {
         // Before cleanup(), which is what actually frees what this marks.
         imm::retire_unbuilt_ui_elements();
         UICollectionHolder::get().collection.cleanup();
+        publish_retained_tree<InputAction>();
     }
 };
 
@@ -377,6 +418,205 @@ struct UIPluginRenderBridge : System<> {
         }
 #endif
         run_systems_on_ui_entities(systems, dt, /*is_render=*/true);
+    }
+};
+
+// Pointer/wheel only; keys, text, window events and drags owe a frame.
+struct RetainedInputResult {
+    bool ran = false;
+    bool needs_full_frame = false;
+    float dt = 0.f; // since last full frame, not last callback
+    input_activity::Snapshot activity;
+    std::uint64_t tree_generation = 0;
+    EntityID hot_id = -1;
+    EntityID focus_id = -1;
+    EntityID active_id = -1;
+};
+
+template<typename InputAction = DefaultAction>
+struct RetainedInputPass {
+    std::vector<std::unique_ptr<SystemBase>> systems;
+    CloseDropdownOnClickOutside<InputAction> *dropdown = nullptr;
+    RevealKeyboardFocus<InputAction> *reveal = nullptr;
+    float accumulated_dt = 0.f;
+
+    template<typename T> T *add() {
+        auto system = std::make_unique<T>();
+        T *raw = system.get();
+        systems.push_back(std::move(system));
+        return raw;
+    }
+    RetainedInputPass() {
+        add<HandleTabbing<InputAction>>();
+        add<InputExclusivitySystem<InputAction>>();
+        add<ResolveHitTarget<InputAction>>();
+        add<HandleScrollbarDrag<InputAction>>();
+        add<HandleClicks<InputAction>>();
+        add<HandleTrayNavigation<InputAction>>();
+        add<HandleScrollInput<InputAction>>();
+        add<SyncScrollViews>();
+        dropdown = add<CloseDropdownOnClickOutside<InputAction>>();
+        add<HandleDrags<InputAction>>();
+        add<ComputeVisualFocusId<InputAction>>();
+        reveal = add<RevealKeyboardFocus<InputAction>>();
+        add<EndUIContextManager<InputAction>>();
+    }
+
+    [[nodiscard]] bool available() const {
+        const auto *ctx = retained_context<InputAction>();
+        return ctx && ctx->retained_tree_valid &&
+               !ctx->retained_delivery_pending;
+    }
+
+    void invalidate() { invalidate_retained_tree<InputAction>(); }
+
+    RetainedInputResult run(float dt) {
+        accumulated_dt += dt;
+        RetainedInputResult result;
+        result.dt = accumulated_dt;
+        auto owe_a_frame = [&] {
+            result.needs_full_frame = true;
+            accumulated_dt = 0.f;
+            return result;
+        };
+        auto *ctx = retained_context<InputAction>();
+        if (!ctx)
+            return owe_a_frame();
+        result.tree_generation = ctx->tree_generation;
+        result.activity = input::pending_activity();
+        result.hot_id = ctx->hot_id;
+        result.focus_id = ctx->focus_id;
+        result.active_id = ctx->active_id;
+        if (!ctx->retained_tree_valid || ctx->retained_delivery_pending)
+            return owe_a_frame();
+
+        using Bits = input_activity::Bits; // decline before mouse update
+        if (result.activity.contains(Bits::Key) ||
+            result.activity.contains(Bits::Text) ||
+            result.activity.contains(Bits::Window))
+            return owe_a_frame();
+        const bool mouse_held = input::is_mouse_button_down(0) ||
+                                input::is_mouse_button_down(1) ||
+                                input::is_mouse_button_down(2);
+        if (!result.activity.contains(Bits::Pointer) &&
+            !result.activity.contains(Bits::Wheel) && !mouse_held) {
+            return scroll_gliding() ? owe_a_frame() : result;
+        }
+        if (drag_group_at_risk(mouse_held))
+            return owe_a_frame();
+
+        const Observed before = observe(*ctx);
+        dropdown->prev_mouse_down = ctx->mouse.left_down;
+        reveal->previous_focus = ctx->focus_id;
+        reveal->previous_visual = ctx->visual_focus_id;
+
+        // Actions cleared, not stale: a tray mustn't repeat an arrow.
+        ctx->dt = dt;
+        ctx->last_action = InputAction::None;
+        ctx->last_action_modifiers = 0;
+        ctx->all_actions.reset();
+        ctx->all_actions_repeat.reset();
+        ctx->mouse.update(dt, ctx->hot_id);
+        ctx->focus_source = FocusSource::Grab;
+        if (ctx->mouse.just_pressed)
+            ctx->has_interacted = true;
+        ctx->prev_hot_id = ctx->hot_id;
+        ctx->prev_active_id = ctx->active_id;
+        ctx->hot_id = ctx->ROOT;
+
+        run_systems_on_ui_entities(systems, dt);
+        result.ran = true;
+        result.hot_id = ctx->hot_id;
+        result.focus_id = ctx->focus_id;
+        result.active_id = ctx->active_id;
+
+        const Observed after = observe(*ctx);
+        const auto &mouse = ctx->mouse;
+        const bool edges = mouse.just_pressed || mouse.just_released ||
+                           mouse.right_just_pressed ||
+                           mouse.right_just_released ||
+                           mouse.middle_just_pressed ||
+                           mouse.middle_just_released;
+        if (!edges && before == after && !after.click && !after.drag &&
+            !scroll_gliding())
+            return result;
+
+        // Edges back for emit; fence stops post-layout applying them again.
+        ctx->retained_mouse_edges = {mouse.just_pressed, mouse.just_released,
+                                     mouse.right_just_pressed,
+                                     mouse.right_just_released,
+                                     mouse.middle_just_pressed,
+                                     mouse.middle_just_released};
+        ctx->retained_input_resolved = true;
+        ctx->retained_delivery_pending = true;
+        return owe_a_frame();
+    }
+
+   private:
+    struct Observed {
+        EntityID hot = -1;
+        EntityID focus = -1;
+        EntityID active = -1;
+        EntityID visual = -1;
+        std::map<EntityID, std::array<float, 4>> scroll;
+        std::map<EntityID, bool> dropdowns;
+        std::map<EntityID, int> trays;
+        bool click = false;
+        bool drag = false;
+        bool operator==(const Observed &) const = default;
+    };
+
+    static Observed observe(const UIContext<InputAction> &ctx) {
+        Observed out;
+        out.hot = ctx.hot_id;
+        out.focus = ctx.focus_id;
+        out.active = ctx.active_id;
+        out.visual = ctx.visual_focus_id;
+        for (const auto &entity :
+             UICollectionHolder::get().collection.get_entities()) {
+            if (!entity)
+                continue;
+            if (entity->has<HasScrollView>()) {
+                const auto &s = entity->get<HasScrollView>();
+                out.scroll[entity->id] = {s.scroll_offset.x, s.scroll_offset.y,
+                                          s.scroll_target.x, s.scroll_target.y};
+            }
+            if (entity->has<HasDropdownState>())
+                out.dropdowns[entity->id] = entity->get<HasDropdownState>().on;
+            if (entity->has<HasTray>())
+                out.trays[entity->id] = entity->get<HasTray>().selection_index;
+            out.click = out.click || (entity->has<HasClickListener>() &&
+                                      entity->get<HasClickListener>().down);
+            out.drag = out.drag || (entity->has<HasDragListener>() &&
+                                    entity->get<HasDragListener>().down);
+        }
+        return out;
+    }
+
+    static bool scroll_gliding() {
+        for (const auto &entity :
+             UICollectionHolder::get().collection.get_entities()) {
+            if (!entity || !entity->has<HasScrollView>())
+                continue;
+            const auto &s = entity->get<HasScrollView>();
+            if (s.scroll_offset.x != s.scroll_target.x ||
+                s.scroll_offset.y != s.scroll_target.y)
+                return true;
+        }
+        return false;
+    }
+
+    static bool drag_group_at_risk(bool mouse_held) {
+        if (const auto *state = EntityHelper::get_singleton_cmp<DragGroupState>();
+            state && (state->dragging || state->armed))
+            return true;
+        if (!mouse_held)
+            return false;
+        for (const auto &entity :
+             UICollectionHolder::get().collection.get_entities())
+            if (entity && entity->hasTag(DragTag::Group))
+                return true;
+        return false;
     }
 };
 
