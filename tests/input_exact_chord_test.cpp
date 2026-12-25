@@ -10,7 +10,7 @@
 namespace {
 std::array<bool, 512> key_down{};
 std::array<bool, 512> key_pressed{};
-}  // namespace
+}
 
 namespace raylib {
 Vector2 GetMouseDelta() { return {0.f, 0.f}; }
@@ -24,7 +24,7 @@ bool IsMouseButtonDown(int) { return false; }
 bool IsGamepadButtonPressed(int, int) { return false; }
 bool IsGamepadButtonDown(int, int) { return false; }
 float GetGamepadAxisMovement(int, int) { return 0.f; }
-}  // namespace raylib
+}
 
 using namespace afterhours;
 using Chord = input::KeyChord;
@@ -72,7 +72,7 @@ void test_the_whole_truth_table() {
     CHECK(matches(Chord{keys::TAB}, mods));
     CHECK(matches(Chord{keys::TAB, Chord::MOD_CTRL}, mods) ==
           ((mods & Chord::MOD_CTRL) == Chord::MOD_CTRL));
-    CHECK(matches(Chord{keys::TAB, 0}, mods)); // subset of nothing
+    CHECK(matches(Chord{keys::TAB, 0}, mods));
     CHECK(matches(Chord::exactly(keys::TAB), mods) == (mods == 0));
     CHECK(matches(Chord::exactly(keys::TAB, Chord::MOD_CTRL), mods) ==
           (mods == Chord::MOD_CTRL));

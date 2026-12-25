@@ -98,8 +98,7 @@ inline std::string encode(const input::AnyInput &binding) {
     return std::visit([](const auto &value) -> std::string {
         using T = std::decay_t<decltype(value)>;
         if constexpr (std::is_same_v<T, input::KeyChord>) {
-            // Sixth field only if exact: old records byte-identical, old
-            // builds refuse rather than widen.
+            // Sixth field only if exact: old builds refuse.
             std::string record = "v1:key:" + std::to_string(value.key) + ":" +
                    std::to_string(value.required_modifiers) + ":" +
                    std::to_string(value.has_explicit_modifiers);

@@ -1080,7 +1080,7 @@ struct input : developer::Plugin {
     struct KeyChord {
         KeyCode key = 0;
         uint8_t required_modifiers = 0;
-        // In step with match; older code/saves read this.
+        // In step with match; older saves read this.
         bool has_explicit_modifiers = false;
         ModifierMatch modifier_match = ModifierMatch::Any;
 
@@ -1105,7 +1105,6 @@ struct input : developer::Plugin {
             return chord;
         }
 
-        // One decision; old-bool-only chord reads Subset.
         bool modifiers_match(uint8_t current) const {
             if (modifier_match == ModifierMatch::Exact)
                 return current == required_modifiers;
@@ -1369,8 +1368,7 @@ struct input : developer::Plugin {
             is_key_down);
     }
 
-    // Looser same-key actions suppressed. Exact never suppressed and
-    // suppresses all else (subset test would erase exactly-none).
+    // Exact never suppressed; suppresses looser same key.
     static void suppress_permissive_duplicates(std::vector<ActionDone> &actions) {
         struct Claim {
             KeyCode key;
