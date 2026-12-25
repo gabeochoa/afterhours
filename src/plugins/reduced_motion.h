@@ -31,7 +31,7 @@ inline std::optional<bool> reduce_transparency_known() {
   const auto enabled = detail::win_personalize(L"EnableTransparency");
   return enabled ? std::optional<bool>(*enabled == 0) : std::nullopt;
 #else
-  return std::nullopt; // GNOME has no such key; do not invent one
+  return std::nullopt; // no GNOME key
 #endif
 }
 inline bool reduce_transparency_enabled() {

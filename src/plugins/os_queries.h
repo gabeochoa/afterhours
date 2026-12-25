@@ -71,7 +71,7 @@ inline std::optional<bool> win_spi_bool(unsigned action) {
 }
 #elif defined(__linux__)
 inline std::optional<std::string> gsettings_get(const char *schema_key) {
-  // schema_key is always our literal, never caller text.
+  // Always our literal, never caller text.
   std::string command = "gsettings get ";
   command += schema_key;
   command += " 2>/dev/null";
@@ -92,6 +92,6 @@ inline std::optional<bool> gsettings_bool(const char *schema_key) {
 }
 #endif
 
-} // namespace detail
-} // namespace os
-} // namespace afterhours
+}
+}
+}

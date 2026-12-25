@@ -8,8 +8,7 @@
 // no .mm translation unit is forced on consumers. The default is absent in
 // light mode and "Dark" in dark mode, and the OS keeps it current when the
 // appearance follows the Auto schedule. Linking needs the Objective-C
-// runtime, which macOS apps already pull in with AppKit. Callers must only
-// seed when the app has no stored value yet.
+// runtime, which macOS apps already pull in with AppKit.
 
 #include "os_queries.h"
 

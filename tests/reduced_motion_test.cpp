@@ -47,7 +47,7 @@ int main() {
   {
     afterhours::ui::Theme t;
     t.selection.a = 80;
-    t.font_muted = t.surface; // invisible muted text
+    t.font_muted = t.surface;
     t.apply_accessibility(true, true);
     check(t.selection.a == 255 && t.reduce_transparency && t.high_contrast,
           "reduce transparency makes theme colours opaque");
