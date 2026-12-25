@@ -1,5 +1,3 @@
-// Real forked relaunch must return child exit code.
-
 #include <cstdio>
 #include <filesystem>
 #include <string>
