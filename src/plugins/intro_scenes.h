@@ -54,7 +54,7 @@ inline IntroSequence::Step step(const Theme &theme,
   s.draw = std::move(draw);
   return s;
 }
-} // namespace detail
+}
 
 inline IntroSequence::Step logo_card(Theme theme, std::string title,
                                      std::string subtitle = {}) {
@@ -137,4 +137,4 @@ inline IntroSequence::Step loading_scene(Theme theme, Loading &loading,
       true);
 }
 
-} // namespace afterhours::intro
+}
