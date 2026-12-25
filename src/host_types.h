@@ -1,15 +1,12 @@
 #pragma once
 
-// Host-replaceable types only; developer.h re-exports this.
 
 #include "config.h"
 
 #include <cstdarg>
 #include <cstdint>
 
-// When the raylib backend is selected, auto-set type macros to raylib types.
-// Consumers can still override by defining the macros before including this
-// header. Requires raylib to be included (in namespace raylib) beforehand.
+// Define macros first to override; raylib first.
 #ifdef AFTER_HOURS_USE_RAYLIB
 #if !defined(RAYLIB_H)
 #if defined(__has_include)
@@ -50,7 +47,7 @@ namespace raylib {
 #ifndef MeshType
 #define MeshType raylib::Mesh
 #endif
-#endif // AFTER_HOURS_USE_RAYLIB
+#endif
 
 namespace afterhours {
 #ifndef PI
@@ -60,16 +57,13 @@ constexpr float PI = 3.14159265358979323846f;
 constexpr float DEG2RAD = PI / 180.0f;
 #endif
 #ifndef RAD2DEG
-constexpr float RAD2DEG = 57.29577951308232f; // 180 / PI
+constexpr float RAD2DEG = 57.29577951308232f;
 #endif
-} // namespace afterhours
+}
 
 #ifndef TextureType
 #ifdef AFTER_HOURS_SOKOL
-// sokol backend: the texture carries GPU handles (sg_image / sg_view /
-// sg_sampler ids) so load_texture / draw_texture_* can bind it. Mirrors
-// graphics::RenderTextureType's handle layout. Scoped to the sokol backend so
-// other backends (e.g. "none") don't pay for fields they never use.
+// Mirrors RenderTextureType handle layout.
 struct MyTexture {
   float width = 0;
   float height = 0;
@@ -84,7 +78,6 @@ struct MyTexture {
   uint64_t budget_id = 0;
 };
 #else
-// Fallback / "none" backend: no GPU, so a texture is just its dimensions.
 struct MyTexture {
   float width = 0;
   float height = 0;
@@ -197,14 +190,7 @@ struct MyMatrix {
 using MatrixType = MyMatrix;
 #endif
 
-// The raylib backend defines the type names as macros (RectangleType ->
-// raylib::Rectangle, ...), so `afterhours::RectangleType` would wrongly expand
-// to `afterhours::raylib::Rectangle` and fail to compile. Capture the macro
-// targets under temp names, drop the macros, then re-expose them as REAL type
-// aliases inside namespace afterhours (with a global re-export so existing
-// unqualified `RectangleType` usage keeps working). Placed after the fallback
-// block above so the #undef can't re-trigger it. (Non-raylib backends already
-// use real `using` aliases.)
+// Macros would expand afterhours::raylib::; undef after fallback.
 #ifdef AFTER_HOURS_USE_RAYLIB
 namespace afterhours::detail_rl_types {
 using v2 = Vector2Type;
@@ -217,7 +203,7 @@ using col = ColorType;
 using font = FontType;
 using bbox = BoundingBoxType;
 using mesh = MeshType;
-} // namespace afterhours::detail_rl_types
+}
 #undef Vector2Type
 #undef Vector3Type
 #undef Vector4Type
@@ -239,7 +225,7 @@ using ColorType = detail_rl_types::col;
 using FontType = detail_rl_types::font;
 using BoundingBoxType = detail_rl_types::bbox;
 using MeshType = detail_rl_types::mesh;
-} // namespace afterhours
+}
 using afterhours::BoundingBoxType;
 using afterhours::MeshType;
 using afterhours::ColorType;
@@ -250,11 +236,10 @@ using afterhours::Vector2Type;
 using afterhours::Vector3Type;
 using afterhours::Vector4Type;
 using afterhours::MatrixType;
-#endif // AFTER_HOURS_USE_RAYLIB
+#endif
 
 namespace afterhours {
 
-// Low-level draw enums (shared by low_level_draw.h and backend helpers).
 enum class DrawMode {
   Points,
   Lines,
@@ -272,5 +257,5 @@ enum class MatrixMode {
 constexpr float distance_sq(const Vector2Type a, const Vector2Type b) {
   return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
 }
-} // namespace afterhours
+}
 using afterhours::distance_sq;

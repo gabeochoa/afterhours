@@ -1,5 +1,3 @@
-// No ECS, and host Vector2Type replacement still wins.
-
 #define AFTER_HOURS_USE_NONE 1
 
 struct HostVec2 {
