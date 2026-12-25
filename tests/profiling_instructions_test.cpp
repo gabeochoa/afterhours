@@ -39,7 +39,6 @@ static testing::PendingE2ECommand gate(const char *limit) {
 int main() {
   const auto first = profiling::instructions_retired();
   if (!first) {
-    // No counter: everything downstream must say unavailable, not zero.
     profiling::Collector collector({.sample_process = false});
     check(collector.start(), "collector starts without a counter");
     work(1000000);
@@ -74,9 +73,9 @@ int main() {
   profiling::Collector collector({.sample_process = false});
   check(collector.start(), "collector starts");
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  collector.end_frame(20.0);   // waited
+  collector.end_frame(20.0);
   work(4000000);
-  collector.end_frame(16.0);   // worked
+  collector.end_frame(16.0);
   const auto snapshot = collector.snapshot();
   check(snapshot.instructions_per_frame.size() == 2, "one count per frame");
   const auto waited = snapshot.instructions_per_frame[0];

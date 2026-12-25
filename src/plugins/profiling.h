@@ -67,7 +67,7 @@ inline std::optional<double> average_instructions(
     for (const auto n : counts) sum += static_cast<double>(n);
     return sum / static_cast<double>(counts.size());
 }
-} // namespace detail
+}
 
 inline Snapshot select_frames(const Snapshot &source, std::size_t first, std::size_t last) {
     Snapshot result;
