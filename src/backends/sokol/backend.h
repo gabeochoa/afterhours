@@ -174,7 +174,6 @@ inline void apply_headless_resize() {
   graphics::render_scale() = scale;
 }
 
-// An open pass deadlocks a readback wait on the serial queue; an ended one needs its commit.
 inline void commit_if_dirty() {
   if (g_frame_dirty) {
     sg_commit();
@@ -953,7 +952,7 @@ struct MetalPlatformAPI {
   static void end_drawing() {
     // Headless: close the offscreen pass (flushes fontstash + sokol_gl draws)
     // and submit the GPU work so the render texture is ready for readback.
-    // A capture may have committed already; sokol asserts on a second commit.
+    // A capture may have committed; sokol asserts on a second commit.
     if (metal_detail::g_headless) {
       ::afterhours::end_texture_mode();
       metal_detail::commit_if_dirty();
@@ -971,11 +970,9 @@ struct MetalPlatformAPI {
         }
         log_warn("Unbalanced begin_mode_2d/end_mode_2d; camera stack reset at frame end");
       }
-      // Flush fontstash texture updates
       if (metal_detail::g_fons_ctx) {
         sfons_flush(metal_detail::g_fons_ctx);
       }
-      // Render all sokol_gl draw calls
       sgl_draw();
       sg_end_pass();
       metal_detail::g_pass_active = false;

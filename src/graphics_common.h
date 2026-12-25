@@ -466,7 +466,7 @@ inline void begin_frame() {
   }
 }
 
-// Capture a completed frame; sokol refuses, loudly, while a pass is open.
+// Sokol refuses while a pass is open, so capture a finished frame.
 inline bool capture_frame(const std::filesystem::path &path) {
   auto &backend = get_backend();
   if (backend.capture_frame) {

@@ -1,5 +1,3 @@
-// Dangerous calls run under a watchdog, so a regression exits 124, not a hang.
-
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/image.h>
 #include <afterhours/src/backends/sokol/drawing_helpers.h>
@@ -293,7 +291,7 @@ int main() {
                 .has_value();
           }),
           "capturing an ended pass commits it");
-    g::end_drawing(); // reaching the next line is the point
+    g::end_drawing();
     const auto rgba =
         afterhours::capture_render_texture_rgba(g::get_render_texture());
     check(rgba.has_value() &&
