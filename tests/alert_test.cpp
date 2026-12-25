@@ -34,8 +34,9 @@ bool icon_color_is(ImmTestHarness &h, Color expected) {
   return false;
 }
 
-void check_inside_root(ImmTestHarness &h, const std::string &name) {
-  UIComponent *root = h.find("alert");
+void check_inside_root(ImmTestHarness &h, const std::string &name,
+                       const std::string &root_name = "alert") {
+  UIComponent *root = h.find(root_name);
   UIComponent *child = h.find(name);
   CHECK(root != nullptr);
   CHECK(child != nullptr);
@@ -175,10 +176,10 @@ TEST(geometry_within_root) {
   alert(h.context(), mk(h.root(), 0), "Body text",
         ComponentConfig{}.with_label("Title"), AlertLevel::Error, true);
   h.layout_only();
-  check_inside_root(h, "alert_icon");
-  check_inside_root(h, "alert_title");
-  check_inside_root(h, "alert_message");
-  check_inside_root(h, "alert_close");
+  check_inside_root(h, "alert_icon", "Title alert");
+  check_inside_root(h, "alert_title", "Title alert");
+  check_inside_root(h, "alert_message", "Title alert");
+  check_inside_root(h, "alert_close", "Title alert");
 }
 
 TEST(custom_colors_and_size_respected) {
@@ -241,8 +242,8 @@ TEST(caller_font_reaches_text_and_long_messages_wrap) {
     CHECK(close->get<HasAccessibility>().role == AccessibleRole::Button);
     CHECK(close->get<HasAccessibility>().name == "Dismiss alert");
   }
-  check_inside_root(h, "alert_message");
-  check_inside_root(h, "alert_close");
+  check_inside_root(h, "alert_message", "Heads up alert");
+  check_inside_root(h, "alert_close", "Heads up alert");
 }
 
 TEST(alert_chrome_scales_with_resolution) {

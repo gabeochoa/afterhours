@@ -756,6 +756,14 @@ inline void apply_restyle(HasUIContext auto &ctx, Entity &entity,
   }
 }
 
+// Composites clear config.label before init.
+inline std::string labelled_debug_name(std::string_view label,
+                                       std::string_view kind,
+                                       std::string_view fallback = {}) {
+  if (label.empty())
+    return std::string(fallback.empty() ? kind : fallback);
+  return fmt::format("{} {}", label, kind);
+}
 inline bool add_missing_components(HasUIContext auto &ctx, Entity &entity,
 Entity &parent, const ComponentConfig &config,
                                    const std::string &debug_name = "",
@@ -782,6 +790,9 @@ Entity &parent, const ComponentConfig &config,
     entity.get<UIComponentDebug>().set_from_label(
         debug_name.empty() ? config.label
                            : fmt::format("{} {}", config.label, debug_name));
+  } else if (!debug_name.empty()) {
+    // Reused slots must follow relabels.
+    entity.get<UIComponentDebug>().set(debug_name);
   }
 
   UIComponent &parent_cmp = parent.get<UIComponent>();

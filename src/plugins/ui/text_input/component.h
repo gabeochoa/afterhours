@@ -169,7 +169,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
 
   config.flex_direction = FlexDirection::Row;
   init_component(ctx, ep_pair, config, ComponentType::TextInput, false,
-                 "text_input");
+                 imm::detail::labelled_debug_name(label, "text_input"));
 
   auto base_corners = RoundedCorners(
       config.rounded_corners.value_or(ctx.theme.rounded_corners));

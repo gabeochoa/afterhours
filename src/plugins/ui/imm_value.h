@@ -128,7 +128,8 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   config.with_color_usage(Theme::Usage::None);
   // Use Row layout so label and background sit side-by-side, not stacked
   config.with_flex_direction(FlexDirection::Row);
-  init_component(ctx, ep_pair, config, ComponentType::Slider, true, "slider");
+  init_component(ctx, ep_pair, config, ComponentType::Slider, true,
+                 detail::labelled_debug_name(original_label, "slider"));
   config.color_usage = original_color_usage;
 
   // Create main label (only when label is provided)
@@ -449,7 +450,8 @@ ElementResult pagination(HasUIContext auto &ctx, EntityParent ep_pair,
   config.label = "";
 
   bool first_time = init_component(
-      ctx, ep_pair, config, ComponentType::Pagination, false, "pagination");
+      ctx, ep_pair, config, ComponentType::Pagination, false,
+      detail::labelled_debug_name(label_str, "pagination"));
 
   int child_index = 0;
 
@@ -526,7 +528,8 @@ ElementResult progress_bar(
 
   // Initialize as a non-interactive div
   init_component(ctx, ep_pair, config, ComponentType::Div, false,
-                 "progress_bar");
+                 detail::labelled_debug_name(original_label,
+                                             "progress_bar"));
 
   // Non-finite input has no meaningful fraction; it draws empty below.
   const bool non_finite = !std::isfinite(value) ||
@@ -1067,7 +1070,8 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
         children(star * max_value + gap * (max_value - 1)),
         pixels(star + pad_y)});
   }
-  init_component(ctx, ep_pair, config, ComponentType::Rating, false, "rating");
+  init_component(ctx, ep_pair, config, ComponentType::Rating, false,
+                 detail::labelled_debug_name(original_label, "rating"));
 
   HasTray &tray =
       detail::init_widget_tray(entity, config.disabled || options.read_only);
