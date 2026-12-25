@@ -109,7 +109,7 @@ Frame render(bool batched, bool area, ComponentConfig config, bool focused,
   CHECK(f.shot.has_value());
   return f;
 }
-} // namespace
+}
 
 TEST(default_is_exactly_the_border_both_widgets_hard_coded) {
   for (bool batched : {false, true})

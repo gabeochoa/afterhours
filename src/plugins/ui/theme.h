@@ -480,7 +480,7 @@ struct Theme {
 
   ClickActivationMode click_activation_mode = ClickActivationMode::Press;
 
-  // Unset colour is accent; thickness 0 keeps resting edge (bool: include order).
+  // Unset = accent, 0 = resting edge; bool for include order.
   std::optional<Color> text_focus_border_color;
   float text_focus_border_thickness = 2.0f;
   bool text_focus_border_dotted = false;

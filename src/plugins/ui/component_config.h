@@ -982,7 +982,6 @@ struct ComponentConfig {
       BorderStyle style = BorderStyle::Solid) {
     return with_text_focus_border(color, pixels(thickness), style);
   }
-  // Focus leaves the resting edge alone.
   ComponentConfig &without_text_focus_border() {
     text_focus_border = TextFocusBorder{Color{}, pixels(0.f)};
     return *this;
