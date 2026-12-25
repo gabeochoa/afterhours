@@ -96,7 +96,7 @@ struct ScriptArguments {
         return result;
     }
 
-    // Only a scope may follow; anything else is a parse error, not a drop.
+    // Only a scope may follow; else parse error.
     std::vector<std::string> trailing_scopes() {
         std::vector<std::string> scopes;
         while (error.empty() && !empty()) {
@@ -113,8 +113,7 @@ struct ScriptArguments {
         return scopes;
     }
 
-    // Quoted text, then optional scope. Unquoted rest stays literal,
-    // a trailing under= included.
+    // Quoted text + optional scope; unquoted rest literal.
     std::string rest_with_scopes(std::vector<std::string> &scopes) {
         if (empty() || input.peek() != '"') return rest();
         auto result = next();

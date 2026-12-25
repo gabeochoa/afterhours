@@ -71,13 +71,11 @@ enum struct UIVisibility {
   Rendered,
   RenderedPartiallyVisible,
   Clickable,
-  // Built by the most recent build, on screen or not: Any counts retired
-  // ghosts, Rendered loses fields below the fold.
+  // Most recent build, on screen or not.
   BuiltLastFrame,
 };
 
-// Latest live stamp is the most recent build, either side of the sweep.
-// No record (hand-made entity): fall back to the rendered flag.
+// No record: fall back to rendered flag.
 using BuiltLedger = std::unordered_map<EntityID, bool>;
 inline BuiltLedger built_ledger() {
   std::unordered_map<EntityID, size_t> stamps;

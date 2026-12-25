@@ -1,5 +1,3 @@
-// Real .e2e scripts through the runner: the parser and the handlers
-// each held half the bug.
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/e2e_testing/runner.h>
 
@@ -87,7 +85,7 @@ void build_two_panes(ImmTestHarness &h) {
   h.layout_only();
 }
 
-} // namespace
+}
 
 TEST(quoted_input_text_takes_a_trailing_scope) {
   ImmTestHarness h;
@@ -106,8 +104,6 @@ expect_input_text composer "right pane" in=split_right
 
 TEST(a_retired_composer_does_not_answer_to_its_old_name) {
   ImmTestHarness h;
-  // Same names rebuilt elsewhere; the old entities keep rects for the
-  // 90-frame grace and the harness marks everything rendered.
   h.begin_frame();
   auto old_pane = ui::imm::div(h.context(), ui::imm::mk(h.root(), 0),
                                ui::imm::ComponentConfig{}
