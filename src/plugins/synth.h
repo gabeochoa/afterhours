@@ -1,7 +1,5 @@
 #pragma once
 
-// `synth::beep` in audio_helpers.h still covers a tone you play directly.
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -26,7 +24,7 @@ inline size_t frames_for(float seconds, int sample_rate) {
              : 0;
 }
 
-// No attack ramp, which is what makes a short one read as a tap.
+// No attack ramp: short tones read as taps.
 inline std::vector<float> tone(float freq, float seconds, float decay = 25.f,
                                int sample_rate = SAMPLE_RATE) {
   const size_t frames = frames_for(seconds, sample_rate);
@@ -73,7 +71,6 @@ inline std::vector<float> noise_burst(float seconds = 0.09f,
   float low = 0.f;
   for (size_t i = 0; i < frames; ++i) {
     state = state * 1664525u + 1013904223u;
-    // Bipolar; the donor's version sat on a DC hump.
     const float noise =
         static_cast<float>(state >> 9) / 4194304.f - 1.f;
     low += amount * (noise - low);
@@ -88,7 +85,6 @@ struct Note {
   float start = 0.f;
 };
 
-// Same starts make a ding, staggered starts a fanfare.
 inline std::vector<float> melody(std::span<const Note> notes, float seconds,
                                  float decay = 5.f, float gain = 0.3f,
                                  int sample_rate = SAMPLE_RATE) {
@@ -116,7 +112,7 @@ inline std::vector<float> melody(std::span<const Note> notes, float seconds,
     peak = std::max(peak, std::fabs(v));
   if (peak > 0.9f)
     for (float &v : out)
-      v *= 0.9f / peak; // scale down; hard clamping here would be clipping
+      v *= 0.9f / peak;
   return out;
 }
 
@@ -132,7 +128,7 @@ inline std::vector<float> arpeggio(std::span<const float> freqs,
   return melody(notes, seconds, decay, gain, sample_rate);
 }
 
-// Tick with frame dt; no clock, so a test can prove the cap exactly.
+// Tick with frame dt; no clock.
 struct RateLimiter {
   float interval = 1.f / 12.f;
   float cooldown = 0.f;

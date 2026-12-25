@@ -66,7 +66,6 @@ int main() {
             peak_of(rustle, rustle.size() - 100) < peak_of(rustle),
         "noise burst fades at both ends");
 
-  // The donor's noise was unipolar; this would have caught it.
   float mean = 0.f;
   bool negative = false, positive = false;
   for (float x : rustle) {
