@@ -30,7 +30,7 @@ namespace afterhours::video {
 // Bounded queue: block by default, or drop_when_full; POSIX only.
 struct RecordConfig {
   std::string path;            // H.264 in whatever container this names
-  int fps = 30;                // what the encoder is told the frames are
+  int fps = 30;
   std::string encoder = "ffmpeg";
   std::size_t queue_frames = 8;
   bool drop_when_full = false;
@@ -235,7 +235,7 @@ private:
         std::unique_lock<std::mutex> lock(mutex_);
         ready_.wait(lock, [&] { return closing_ || !queue_.empty(); });
         if (queue_.empty())
-          return; // closing, and the tail has been written
+          return;
         frame = std::move(queue_.front());
         queue_.pop();
         space_.notify_one();
@@ -252,7 +252,7 @@ private:
           if (error_.empty())
             error_ = std::string("video: the encoder stopped reading: ") +
                      std::strerror(errno);
-          space_.notify_all(); // nobody will drain the queue now
+          space_.notify_all();
           return;
         }
         sent += static_cast<std::size_t>(n);
@@ -282,4 +282,4 @@ private:
 #endif
 };
 
-} // namespace afterhours::video
+}

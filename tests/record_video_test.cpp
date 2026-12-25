@@ -139,14 +139,14 @@ int main() {
     });
     runner.load_script(script.string());
     SystemManager systems;
-    register_all_handlers(systems); // includes unknown + cleanup
+    register_all_handlers(systems);
     for (int i = 0; i < 5; i++) {
       runner.tick(1.f / 60.f);
       systems.run(1.f / 60.f);
     }
     check(captures == 0 && !runner.is_finished(),
           "screenshot_fresh waits instead of being eaten as unknown");
-    VisibleTextRegistry::instance().clear(); // a render lands
+    VisibleTextRegistry::instance().clear();
     for (int i = 0; i < 60 && !runner.is_finished(); i++) {
       runner.tick(1.f / 60.f);
       systems.run(1.f / 60.f);

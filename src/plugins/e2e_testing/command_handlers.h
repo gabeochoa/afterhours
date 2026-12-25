@@ -1357,7 +1357,7 @@ struct HandleUnknownCommand : System<PendingE2ECommand> {
                                float) override {
         if (cmd.is_consumed() || cmd.is_retry() || cmd.is_running() ||
             cmd.runner_owned)
-            return;  // A handler or the runner owns these
+            return;
         if (handled_elsewhere.contains(cmd.name)) {
             cmd.retry_with(std::format(
                 "'{}' waited for a state that handles it", cmd.name));
