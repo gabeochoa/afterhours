@@ -675,6 +675,9 @@ RAYLIB_TESTS := \
 	low_level_draw_test \
 	vao_test
 
+ALL_TESTS += closed_captions_test
+RAYLIB_TESTS += closed_captions_test
+
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
 endif

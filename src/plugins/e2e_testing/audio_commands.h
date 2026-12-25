@@ -14,6 +14,7 @@
 #endif
 
 #include "../../logging.h"
+#include "../closed_captions.h"
 #include "../sound_system.h"
 #include "pending_command.h"
 
@@ -266,6 +267,31 @@ struct HandleExpectSoundPanCommand : System<PendingE2ECommand> {
     }
 };
 
+// expect_caption [birdsong]: substring of a live caption, retried until live.
+struct HandleExpectCaptionCommand : System<PendingE2ECommand> {
+    void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_caption")) return;
+        if (!cmd.has_args(1)) {
+            cmd.fail("expect_caption requires: TEXT");
+            return;
+        }
+        std::string want;
+        for (const std::string &arg : cmd.args)
+            want += (want.empty() ? "" : " ") + arg;
+        auto &captions = closed_captions::queue();
+        if (!captions.contains(want)) {
+            std::string live;
+            for (const auto &entry : captions.visible())
+                live += (live.empty() ? "" : ", ") + entry.display_text();
+            cmd.retry_with(std::format("expect_caption: no '{}' (live: {})",
+                                       want, live.empty() ? "none" : live));
+            return;
+        }
+        log_info("expect_caption: '{}' is live (PASS)", want.c_str());
+        cmd.consume();
+    }
+};
+
 inline void register_audio_commands(SystemManager &sm) {
     sm.register_update_system(
         std::make_unique<HandleExpectSoundPlayedCommand>());
@@ -276,6 +302,7 @@ inline void register_audio_commands(SystemManager &sm) {
         std::make_unique<HandleExpectSoundLevelCommand>());
     sm.register_update_system(
         std::make_unique<HandleExpectSoundPanCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectCaptionCommand>());
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     sm.register_update_system(std::make_unique<HandleSetVolumeCommand>());
     sm.register_update_system(std::make_unique<HandleExpectVolumeCommand>());

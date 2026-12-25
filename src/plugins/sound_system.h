@@ -334,20 +334,28 @@ struct sound_system : developer::Plugin {
             return it == range_by_name.end() ? fallback : it->second;
         }
 
-        // Closed captions: a sound name maps to accessibility text. Playing
-        // the sound stamps the caption; last_caption() is the query UI uses.
-        // No rendering here by design.
+        // Playing stamps last_caption() and feeds the sink if attached.
         static constexpr float DEFAULT_CAPTION_DURATION = 4.f;
 
         struct Caption {
             std::string text;
             float started_at = 0.f;
             float duration = DEFAULT_CAPTION_DURATION;
+            float priority = 1.f;
         };
 
         void set_caption(const std::string &name, const std::string &text,
-                         float duration = DEFAULT_CAPTION_DURATION) {
-            captions_[name] = Caption{text, 0.f, duration};
+                         float duration = DEFAULT_CAPTION_DURATION,
+                         float priority = 1.f) {
+            captions_[name] = Caption{text, 0.f, duration, priority};
+        }
+
+        using CaptionSink = std::function<void(
+            const std::string &name, const Caption &caption,
+            std::optional<Vector3Type> position)>;
+
+        void set_caption_sink(CaptionSink sink) {
+            caption_sink = std::move(sink);
         }
 
         void clear_caption(const std::string &name) { captions_.erase(name); }
@@ -368,11 +376,13 @@ struct sound_system : developer::Plugin {
             return last_;
         }
 
-        void note_played(const std::string &name) {
+        void note_played(const std::string &name,
+                         std::optional<Vector3Type> position = std::nullopt) {
             auto it = captions_.find(name);
             if (it == captions_.end()) return;
             last_ = it->second;
             last_->started_at = now();
+            if (caption_sink) caption_sink(name, *last_, position);
         }
 
         void play(const char *const name) { play_loaded(name); }
@@ -405,7 +415,8 @@ struct sound_system : developer::Plugin {
                                    pan, pitch,
                                    positional ? std::optional<Vector3Type>(position)
                                               : std::nullopt});
-            note_played(name);
+            note_played(name, positional ? std::optional<Vector3Type>(position)
+                                         : std::nullopt);
         }
 
         void stop(const std::string &name) {
@@ -608,6 +619,7 @@ struct sound_system : developer::Plugin {
         std::map<std::string, Fade> fades;
         std::map<std::string, Caption> captions_;
         std::optional<Caption> last_;
+        CaptionSink caption_sink;
         std::function<float()> caption_clock_ = [] {
             return std::chrono::duration<float>(
                        std::chrono::steady_clock::now().time_since_epoch())
@@ -1006,7 +1018,9 @@ struct sound_system : developer::Plugin {
                             (void)s;
 #endif
                             lib.play_loaded(alias_name);
-                            lib.note_played(base);
+                            // The alias already captioned itself if it could.
+                            if (!lib.has_caption(alias_name))
+                                lib.note_played(base);
                             idx = (try_index + 1) % names.size();
                             return;
                         }
@@ -1818,9 +1832,11 @@ struct sound_system : developer::Plugin {
                                    voice->position});
         }
         if (voice->instances[0].kind == VoiceKind::Sound) {
-            SoundLibrary::get().note_played(voice->instances[0].name);
-            if (voice->instances[0].name != resolved[0].base)
-                SoundLibrary::get().note_played(resolved[0].base);
+            auto &lib = SoundLibrary::get();
+            const std::string &captioned =
+                lib.has_caption(resolved[0].base) ? resolved[0].base
+                                                  : voice->instances[0].name;
+            lib.note_played(captioned, voice->position);
         }
         if (audio_enabled_) start_backend(*voice);
         return handle;
