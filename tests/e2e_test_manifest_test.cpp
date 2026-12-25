@@ -80,7 +80,6 @@ TEST(manifest_lands_at_discovery_and_the_run_completes_it) {
   runner.set_results_path(dir.path("results.json"));
   runner.load_scripts_from_directory(dir.directory.string());
 
-  // The file a crashed run leaves behind.
   const std::string early = dir.read("results.json");
   const auto early_check = check_test_results_json(early);
   CHECK(early.find("\"version\": 1") != std::string::npos);

@@ -1,4 +1,4 @@
-// Manifest checker. Separate header: includers must compile yyjson.c as C.
+// Separate header: includers must compile yyjson.c as C.
 #pragma once
 
 #include <map>
@@ -23,7 +23,6 @@ struct TestResultsCheck {
     bool ok() const { return problems.empty(); }
 };
 
-// Checks ids, counts, flags, skip reasons, and mode against the manifest.
 inline TestResultsCheck check_test_results_json(std::string_view text) {
     TestResultsCheck check;
     // Const: mutable operator[] would insert checked keys.
@@ -169,5 +168,5 @@ inline TestResultsCheck check_test_results_json(std::string_view text) {
     return check;
 }
 
-}  // namespace testing
-}  // namespace afterhours
+}
+}

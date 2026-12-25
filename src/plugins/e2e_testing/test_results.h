@@ -1,4 +1,3 @@
-// Results model plus JSON/JUnit writers; JSON carries its discovery manifest.
 #pragma once
 
 #include <cmath>
@@ -40,13 +39,12 @@ inline std::string_view test_kind_name(TestKind kind) {
     return kind == TestKind::Native ? "native" : "e2e";
 }
 
-// Writers derive everything from status, so hand-built structs can't drift.
+// Writers use status, not passed/timed_out.
 struct ScriptResult {
-    // Unique in a run ("e2e:menu"); collisions get "#2".
     std::string id;
     TestKind kind = TestKind::E2E;
     std::string name;
-    std::string path;  // empty for native tests
+    std::string path;
     bool expected_to_pass = true;
     bool passed = false;
     int error_count = 0;
@@ -55,7 +53,6 @@ struct ScriptResult {
     TestStatus status = TestStatus::NotRun;
     std::string message;
     std::string skip_reason;
-    // Only where measured; skipped/unrun have none.
     std::optional<double> duration_seconds;
 
     void set_status(TestStatus next) {
@@ -78,12 +75,10 @@ inline bool modes_mismatch(std::string_view requested, std::string_view actual) 
     return known(requested) && known(actual) && requested != actual;
 }
 
-// Modes are strings; the host reports the actual one, a mismatch fails.
 struct TestRunReport {
     std::string requested_mode = "unknown";
     std::string actual_mode = "unknown";
     std::vector<ScriptResult> tests;
-    // Problems no single test owns.
     std::vector<std::string> run_errors;
     bool finished = false;
 
@@ -112,7 +107,7 @@ struct TestRunReport {
     }
 };
 
-// fail() accumulates; failures before a skip() still fail.
+// Failures before skip() still fail.
 class NativeTestContext {
    public:
     void fail(std::string message) {
@@ -137,7 +132,6 @@ using NativeTestFn = std::function<void(NativeTestContext &)>;
 
 namespace detail {
 
-// Strict decode (no overlongs/surrogates); invalid bytes become U+FFFD.
 struct DecodedChar {
     std::uint32_t codepoint;
     std::size_t bytes;
@@ -206,7 +200,7 @@ inline std::string json_quote(std::string_view text) {
     return out + "\"";
 }
 
-// XML 1.0 controls become U+FFFD; tab/newline/CR need references to round-trip.
+// XML 1.0: controls become U+FFFD; tab/newline/CR need references.
 inline std::string xml_escape(std::string_view text) {
     std::string out;
     for (std::size_t i = 0; i < text.size();) {
@@ -285,9 +279,8 @@ inline bool write_atomically(const std::string &path, const std::string &text,
     return true;
 }
 
-}  // namespace detail
+}
 
-// Schema v1: old keys keep their meanings, the manifest makes them checkable.
 inline std::string test_results_json(const TestRunReport &report) {
     std::string manifest;
     std::string scripts;
@@ -351,7 +344,6 @@ inline std::string test_results_json(const TestRunReport &report) {
         errors, report.success(), report.is_complete());
 }
 
-// Assertions are failures; timeouts/parse errors/exceptions/unrun are errors.
 inline std::string test_results_junit_xml(const TestRunReport &report,
                                           std::string_view suite = "afterhours") {
     const std::vector<std::string> problems = detail::runner_problems(report);
@@ -359,7 +351,6 @@ inline std::string test_results_junit_xml(const TestRunReport &report,
                        report.count(TestStatus::TimedOut) +
                        report.count(TestStatus::NotRun) +
                        (problems.empty() ? 0 : 1);
-    // Suite time only when every test was timed.
     std::optional<double> total;
     if (problems.empty() && !report.tests.empty()) {
         total = 0.0;
@@ -460,5 +451,5 @@ inline bool write_test_results_junit(const std::string &path,
                                     "JUnit results");
 }
 
-}  // namespace testing
-}  // namespace afterhours
+}
+}

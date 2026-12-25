@@ -144,7 +144,6 @@ struct E2EApp {
 
   int finish() const {
     runner.print_results();
-    // is_finished() only knows scripts; exit_code() knows the run.
     return runner.exit_code();
   }
 };

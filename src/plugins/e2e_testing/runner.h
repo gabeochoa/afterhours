@@ -476,7 +476,6 @@ class E2ERunner {
 
             auto script_cmds = parse_script(script_path);
             if (script_cmds.empty()) {
-                // Empty at discovery, so it fails at discovery.
                 result.set_status(TestStatus::Error);
                 result.error_count = 1;
                 result.message = "script has no commands or cannot be read";
@@ -505,7 +504,7 @@ class E2ERunner {
         refresh_result_files();
     }
 
-    // Host sets actual mode; the runner never echoes the request as fact.
+    // The runner never echoes the request as actual.
     void set_requested_mode(std::string mode) {
         requested_mode_ = mode.empty() ? "unknown" : std::move(mode);
         refresh_result_files();
@@ -515,7 +514,7 @@ class E2ERunner {
         refresh_result_files();
     }
 
-    // Same manifest and exit code; registration problems fail the run.
+    // Registration problems fail the run.
     bool register_native_test(std::string name, NativeTestFn fn) {
         if (name.empty() || !fn) {
             return reject("native test registration needs a name and a "
@@ -536,7 +535,7 @@ class E2ERunner {
         return true;
     }
 
-    // Exceptions become errors; an abort leaves the test not_run on disk.
+    // An abort leaves the test not_run on disk.
     void run_native_tests() {
         for (auto &native : native_tests_) {
             auto &result = native.result;
@@ -583,7 +582,7 @@ class E2ERunner {
         refresh_result_files();
     }
 
-    // Unstarted tests only; a typo fails the run.
+    // A typo fails the run.
     bool skip_test(std::string_view id, std::string reason) {
         if (reason.empty()) {
             return reject("skip_test('" + std::string(id) +
@@ -927,7 +926,6 @@ class E2ERunner {
         return run;
     }
 
-    // Unlike has_failed(), unrun tests count against this.
     int exit_code() const { return report().exit_code(); }
 
     bool write_results_json(const std::string &path) const {
@@ -1043,7 +1041,6 @@ class E2ERunner {
                      cmd.line_number, cmd.name, cmd.parse_error);
             failed_ = true;
             current_script_errors_++;
-            // Never asserted anything: an error, not a failure.
             current_script_hard_errors_++;
             return;
         }
@@ -1261,7 +1258,6 @@ class E2ERunner {
         elapsed_time_ = 0.0f;
     }
 
-    // Settled scripts keep their stream place; the tick steps over them.
     void advance_past_settled_scripts() {
         while (current_script_idx_ < script_results_.size() &&
                script_results_[current_script_idx_].status !=
@@ -1332,7 +1328,7 @@ class E2ERunner {
             single.message = "script has no commands or cannot be read";
             return single;
         }
-        if (!finished_) return single;  // no result yet
+        if (!finished_) return single;
         single.duration_seconds = single_duration_;
         if (timed_out_) {
             single.set_status(TestStatus::TimedOut);

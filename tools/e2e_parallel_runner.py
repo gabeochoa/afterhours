@@ -408,7 +408,6 @@ STATUS_NAMES = {"PASS": "pass", "FAIL": "fail", "TIMEOUT": "timeout",
 
 
 def assign_test_ids(jobs: list[Job]) -> None:
-    """e2e:<stem>, with #2 for a stem another directory already took."""
     taken: set[str] = set()
     for job in jobs:
         base = f"e2e:{job.name}"
@@ -576,7 +575,7 @@ def write_results_junit(results: list[Result], path: str, **kwargs) -> None:
 
 
 def check_results(text: str) -> list[str]:
-    """Reasons this isn't a complete run (mirror of the C++ checker)."""
+    """Mirror of the C++ checker; keep them in sync."""
     try:
         root = json.loads(text)
     except ValueError as exc:
