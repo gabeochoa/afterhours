@@ -14,6 +14,7 @@
 #include "../../blend.h"
 #include "../../file_drop.h"
 #include "../../graphics_common.h"
+#include "../../live_resize.h"
 #include "../../logging.h"
 #include "../../warn_once.h"
 #include "../../window_events.h"
@@ -1361,6 +1362,7 @@ struct MetalPlatformAPI {
     metal_detail::g_on_demand =
         cfg.frame_mode == frame_loop::Mode::OnDemand;
     frame_loop::set_mode(cfg.frame_mode);
+    live_resize::set_sync_draw_enabled(cfg.live_resize_sync_draw);
     frame_loop::request_frame();
 
     if (cfg.display == DisplayMode::Headless) {

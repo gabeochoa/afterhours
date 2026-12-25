@@ -11,6 +11,7 @@
 #include <optional>
 #include <utility>
 
+#include "../../live_resize.h"
 
 namespace afterhours::graphics::window_macos_detail {
 
@@ -28,10 +29,6 @@ inline bool &apply_scheduled() {
 }
 inline bool &drawing_for_resize() {
   static bool s = false;
-  return s;
-}
-inline int &live_resize_draw_count() {
-  static int s = 0;
   return s;
 }
 
@@ -114,6 +111,11 @@ inline void window_did_resize_and_draw(id delegate, SEL selector,
 
   if (drawing_for_resize())
     return;
+  // Asked last: suppressed means a real draw turned away.
+  if (!afterhours::live_resize::sync_draw_enabled()) {
+    afterhours::live_resize::detail::note_sync_draw_suppressed();
+    return;
+  }
   window.backgroundColor =
       [NSColor colorWithSRGBRed:0 green:0 blue:0 alpha:1];
   MTKView *view = (MTKView *)window.contentView;
@@ -122,7 +124,7 @@ inline void window_did_resize_and_draw(id delegate, SEL selector,
   drawing_for_resize() = true;
   [view draw];
   drawing_for_resize() = false;
-  ++live_resize_draw_count();
+  afterhours::live_resize::detail::note_sync_draw();
 }
 
 }
@@ -149,7 +151,15 @@ extern "C" bool metal_window_resize_pending(void) {
 }
 
 extern "C" int metal_live_resize_draw_count(void) {
-  return afterhours::graphics::window_macos_detail::live_resize_draw_count();
+  return afterhours::live_resize::sync_draw_count();
+}
+
+extern "C" int metal_live_resize_draw_suppressed_count(void) {
+  return afterhours::live_resize::sync_draw_suppressed_count();
+}
+
+extern "C" bool metal_live_resize_sync_draw_enabled(void) {
+  return afterhours::live_resize::sync_draw_enabled();
 }
 
 extern "C" void metal_install_live_resize_draw(void) {
