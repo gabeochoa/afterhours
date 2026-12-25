@@ -24,6 +24,9 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#endif
 
 namespace afterhours::graphics {
 
@@ -36,6 +39,27 @@ inline Backend &storage() {
   static Backend backend;
   return backend;
 }
+
+#if defined(__EMSCRIPTEN__)
+// Raylib HideCursor kills web mousemove, so CSS hides; lock stays raylib.
+inline bool &web_cursor_hidden() {
+  static bool hidden = false;
+  return hidden;
+}
+inline int &web_cursor_shape() {
+  static int shape = 0; // MOUSE_CURSOR_DEFAULT
+  return shape;
+}
+inline void web_canvas_cursor(bool hidden) {
+  EM_ASM(
+      {
+        var canvas = (typeof Module !== 'undefined' && Module.canvas) ||
+                     document.getElementById('canvas');
+        if (canvas) canvas.style.cursor = $0 ? 'none' : '';
+      },
+      hidden ? 1 : 0);
+}
+#endif
 
 inline bool &audio_opened() {
   static bool opened = false;
@@ -476,12 +500,40 @@ struct RaylibPlatformAPI {
                ? raylib_backend::raylib_get_render_texture().texture.height
                : raylib::GetRenderHeight();
   }
-  static void hide_cursor() { raylib::HideCursor(); }
-  static void show_cursor() { raylib::ShowCursor(); }
+  static void hide_cursor() {
+#if defined(__EMSCRIPTEN__)
+    raylib_backend::web_cursor_hidden() = true;
+    raylib_backend::web_canvas_cursor(true);
+#else
+    raylib::HideCursor();
+#endif
+  }
+  static void show_cursor() {
+#if defined(__EMSCRIPTEN__)
+    raylib_backend::web_cursor_hidden() = false;
+    raylib_backend::web_canvas_cursor(false);
+    raylib::SetMouseCursor(raylib_backend::web_cursor_shape());
+#else
+    raylib::ShowCursor();
+#endif
+  }
   static void enable_cursor() { raylib::EnableCursor(); }
   static void disable_cursor() { raylib::DisableCursor(); }
-  static bool is_cursor_hidden() { return raylib::IsCursorHidden(); }
-  static void set_mouse_cursor(int cursor) { raylib::SetMouseCursor(cursor); }
+  static bool is_cursor_hidden() {
+#if defined(__EMSCRIPTEN__)
+    return raylib_backend::web_cursor_hidden() || raylib::IsCursorHidden();
+#else
+    return raylib::IsCursorHidden();
+#endif
+  }
+  static void set_mouse_cursor(int cursor) {
+#if defined(__EMSCRIPTEN__)
+    raylib_backend::web_cursor_shape() = cursor;
+    // Raylib writes the canvas style itself, which would unhide it.
+    if (raylib_backend::web_cursor_hidden()) return;
+#endif
+    raylib::SetMouseCursor(cursor);
+  }
   static void set_random_seed(unsigned int seed) {
     raylib::SetRandomSeed(seed);
   }
@@ -524,11 +576,11 @@ struct RaylibPlatformAPI {
     switch (mode) {
     case CursorMode::Free:
       raylib::EnableCursor();
-      raylib::ShowCursor();
+      show_cursor();
       break;
     case CursorMode::Hidden:
       raylib::EnableCursor();
-      raylib::HideCursor();
+      hide_cursor();
       break;
     case CursorMode::Captured:
       raylib::DisableCursor();
