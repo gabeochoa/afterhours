@@ -1,6 +1,5 @@
 #pragma once
 
-// Skinned raylib models: clips by name, with speed, looping, crossfades.
 // CPU skinning means each AnimatedModel owns its model copy.
 
 #include "models.h"
@@ -25,14 +24,14 @@ struct AnimatedModel {
   struct ClipInfo {
     std::string name;
     int frames = 0;
-    float duration = 0.f; // seconds, frames at the load-time fps
+    float duration = 0.f; // seconds
   };
 
   struct PlayOptions {
-    float speed = 1.f;     // 2 is double time, negative plays backwards
+    float speed = 1.f;     // negative plays backwards
     bool loop = true;
     float start_time = 0.f;
-    float crossfade = 0.f; // seconds blending out of the previous clip
+    float crossfade = 0.f; // seconds
   };
 
   AnimatedModel() = default;
@@ -123,7 +122,6 @@ struct AnimatedModel {
     return out;
   }
 
-  // An unknown name changes nothing and answers false.
   bool play(std::string_view name) { return play(name, PlayOptions{}); }
   bool play(std::string_view name, PlayOptions options) {
     const int i = find(name);
@@ -179,7 +177,7 @@ struct AnimatedModel {
       return;
     advance(*current, dt);
     if (previous) {
-      advance(*previous, dt); // the old clip keeps moving while it fades
+      advance(*previous, dt);
       fade_elapsed += std::fabs(dt);
       if (fade_elapsed >= fade_total)
         previous.reset();
@@ -268,7 +266,6 @@ private:
             slerp(a.rotation, b.rotation, f), lerp(a.scale, b.scale, f)};
   }
 
-  // Crossfade: mix both poses, hand raylib one frame.
   void apply() {
     if (!current)
       return;
@@ -305,13 +302,12 @@ struct HasAnimatedModel : BaseComponent {
   }
 };
 
-// Clocks only; drawing stays with the game and its 3D pass.
 struct AnimatedModelUpdateSystem : System<HasAnimatedModel> {
   void for_each_with(Entity &, HasAnimatedModel &animated, float dt) override {
     animated.animator.update(dt);
   }
 };
 
-} // namespace afterhours
+}
 
-#endif // AFTER_HOURS_USE_RAYLIB
+#endif

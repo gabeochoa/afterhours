@@ -222,7 +222,7 @@ inline std::filesystem::path write() {
   return path;
 }
 
-} // namespace fixture
+}
 
 int main() {
   raylib::SetTraceLogLevel(raylib::LOG_ERROR);
@@ -303,7 +303,7 @@ int main() {
   pure_wave.load(path);
   pure_bow.load(path);
   pure_wave.play("wave");
-  pure_wave.seek(0.7f); // 0.5 plus the 0.2 it kept playing through the fade
+  pure_wave.seek(0.7f);
   pure_bow.play("bow");
   pure_bow.seek(0.8f);
   for (int bone : {2, 5, 6}) {
