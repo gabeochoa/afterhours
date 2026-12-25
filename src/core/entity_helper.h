@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <source_location>
 #include <utility>
 #include <vector>
 
@@ -188,26 +189,36 @@ struct EntityHelper {
         std::forward<Args>(args)...);
   }
 
-  template <typename Component> static RefEntity get_singleton() {
-    return get_default_collection().get_singleton<Component>();
-  }
-
-  template <typename Component> static Component *get_singleton_cmp() {
-    return get_default_collection().get_singleton_cmp<Component>();
+  template <typename Component>
+  static RefEntity get_singleton(const std::source_location location =
+                                     std::source_location::current()) {
+    return get_default_collection().get_singleton<Component>(location);
   }
 
   template <typename Component>
-  static const Component *get_singleton_cmp_const() {
-    return get_default_collection().get_singleton_cmp_const<Component>();
+  static Component *get_singleton_cmp(const std::source_location location =
+                                          std::source_location::current()) {
+    return get_default_collection().get_singleton_cmp<Component>(location);
+  }
+
+  template <typename Component>
+  static const Component *get_singleton_cmp_const(
+      const std::source_location location = std::source_location::current()) {
+    return get_default_collection().get_singleton_cmp_const<Component>(
+        location);
   }
 
   template <typename... Components>
-  static std::tuple<Components *...> get_unique() {
-    return get_default_collection().get_unique<Components...>();
+  static std::tuple<Components *...> get_unique(
+      const std::source_location location = std::source_location::current()) {
+    return get_default_collection().get_unique<Components...>(location);
   }
 
-  template <typename Component> static Component &get_singleton_cmp_enforce() {
-    return get_default_collection().get_singleton_cmp_enforce<Component>();
+  template <typename Component>
+  static Component &get_singleton_cmp_enforce(
+      const std::source_location location = std::source_location::current()) {
+    return get_default_collection().get_singleton_cmp_enforce<Component>(
+        location);
   }
 
   template <typename Component> static bool has_singleton() {
@@ -285,8 +296,10 @@ template <typename Component> bool has_singleton() {
   return EntityHelper::has_singleton<Component>();
 }
 
-template <typename Component> Component &get_singleton() {
-  return EntityHelper::get_singleton_cmp_enforce<Component>();
+template <typename Component>
+Component &get_singleton(const std::source_location location =
+                             std::source_location::current()) {
+  return EntityHelper::get_singleton_cmp_enforce<Component>(location);
 }
 
 } // namespace afterhours
