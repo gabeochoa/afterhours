@@ -489,11 +489,18 @@ inline void sokol_init_cb() {
   g_pass_action.colors[0].load_action = SG_LOADACTION_CLEAR;
   g_pass_action.colors[0].clear_value = {0.0f, 0.0f, 0.0f, 1.0f};
 
+  if (!detail::run_requirements_met(g_requirements, g_on_init_failure)) {
+    g_run_refused = true;
+    sapp_request_quit();
+    return;
+  }
   if (g_init_fn)
     g_init_fn();
 }
 
 inline void sokol_frame_cb() {
+  if (g_run_refused)
+    return;
   const bool requested =
       g_on_demand ? frame_loop::consume_frame_request() : false;
   const auto decision = g_cadence.on_callback(
@@ -511,8 +518,9 @@ inline void sokol_frame_cb() {
 }
 
 inline void sokol_cleanup_cb() {
-  if (g_cleanup_fn)
+  if (g_cleanup_fn && !g_run_refused)
     g_cleanup_fn();
+  g_run_refused = false;
   if (g_fons_ctx) {
     sfons_destroy(g_fons_ctx);
     g_fons_ctx = nullptr;
@@ -667,6 +675,7 @@ inline void sokol_event_cb(const sapp_event *ev) {
 
 namespace metal_backend {
 inline bool metal_init(const Config &cfg);
+inline std::optional<InitFailure> metal_try_init(const Config &cfg);
 inline void metal_shutdown();
 } // namespace metal_backend
 
@@ -1351,6 +1360,9 @@ struct MetalPlatformAPI {
       log_warn("RunConfig window position is ignored: sapp_desc has no "
                "position field, so the sokol backend cannot place the "
                "window before creation");
+    metal_detail::g_requirements = cfg.requirements;
+    metal_detail::g_on_init_failure = cfg.on_init_failure;
+    metal_detail::g_run_refused = false;
     metal_detail::g_init_fn = cfg.init;
     metal_detail::g_frame_fn = cfg.frame;
     metal_detail::g_cleanup_fn = cfg.cleanup;
@@ -1415,8 +1427,15 @@ struct MetalPlatformAPI {
     headless.height = cfg.height;
     headless.hidpi = cfg.capture_scale > 1;
     headless.hidpi_scale = cfg.capture_scale;
-    if (!metal_backend::metal_init(headless)) {
-      log_error("sokol run: headless initialisation failed");
+    if (auto failure = metal_backend::metal_try_init(headless)) {
+      failure->capabilities = capabilities();
+      log_error("sokol run: {}", failure->message);
+      if (cfg.on_init_failure)
+        cfg.on_init_failure(*failure);
+      return;
+    }
+    if (!detail::run_requirements_met(cfg)) {
+      metal_backend::metal_shutdown();
       return;
     }
     metal_detail::g_headless_quit = false;
@@ -1440,7 +1459,7 @@ static_assert(PlatformBackend<MetalPlatformAPI>,
 
 namespace metal_backend {
 
-inline bool metal_init(const Config &cfg) {
+inline std::optional<InitFailure> metal_try_init(const Config &cfg) {
   if (cfg.audio)
     log_warn("Config::audio is ignored: the sokol backend has no audio device");
   if (cfg.display == DisplayMode::Headless) {
@@ -1450,9 +1469,10 @@ inline bool metal_init(const Config &cfg) {
     // root-causes it on a Metal consumer. See POLISH_PASS_AFTERHOURS_GAPS.md.
     static bool ever_initialised = false;
     if (ever_initialised) {
-      log_error("metal backend cannot be re-initialised after shutdown; run "
-                "one graphics session per process");
-      return false;
+      return InitFailure{
+          InitFailure::Kind::ReinitializationRefused,
+          "the Metal backend cannot be re-initialised after shutdown; run "
+          "one graphics session per process"};
     }
     ever_initialised = true;
 
@@ -1470,25 +1490,28 @@ inline bool metal_init(const Config &cfg) {
 #ifdef AFTER_HOURS_USE_VULKAN
     sg_vulkan_environment vk_env{};
     if (!vulkan_create_headless_environment(&vk_env)) {
-      log_error("vulkan headless: device creation failed");
       metal_detail::g_headless = false;
-      return false;
+      return InitFailure{InitFailure::Kind::DeviceCreationFailed,
+                         "vulkan headless device creation failed"};
     }
     desc.environment.vulkan = vk_env;
 #elif defined(SOKOL_METAL)
     const void *device = metal_create_system_device();
     if (!device) {
-      log_error("metal headless: MTLCreateSystemDefaultDevice failed (no GPU?)");
       metal_detail::g_headless = false;
-      return false;
+      return InitFailure{
+          InitFailure::Kind::DeviceCreationFailed,
+          "MTLCreateSystemDefaultDevice failed; this machine may have no "
+          "Metal GPU to give the run"};
     }
     desc.environment.metal.device = device;
 #else
     // No Metal/Vulkan device to create under (e.g. SOKOL_GLES3 web build);
     // say so instead of referencing Metal symbols that do not exist there.
-    log_error("sokol headless: unsupported graphics API for device creation");
     metal_detail::g_headless = false;
-    return false;
+    return InitFailure{
+        InitFailure::Kind::UnsupportedMode,
+        "this sokol graphics API can't create a headless device"};
 #endif
     // No swapchain to query, so give load_render_texture sane defaults.
     desc.environment.defaults.color_format = SG_PIXELFORMAT_BGRA8;
@@ -1505,7 +1528,8 @@ inline bool metal_init(const Config &cfg) {
       log_error("metal headless: sg_setup failed");
 #endif
       metal_detail::g_headless = false;
-      return false;
+      return InitFailure{InitFailure::Kind::DeviceCreationFailed,
+                         "sg_setup left sokol_gfx invalid"};
     }
     stm_setup();
     metal_detail::g_start_time = stm_now();
@@ -1519,17 +1543,71 @@ inline bool metal_init(const Config &cfg) {
         cfg.width * scale, cfg.height * scale, cfg.msaa_samples);
     metal_detail::g_headless_rt.scale = scale;
     if (metal_detail::g_headless_rt.color_img_id == 0) {
-      log_error("metal headless: offscreen render texture creation failed "
-                "({}x{})",
-                cfg.width, cfg.height);
-      return false;
+      // No half-session: g_initialized was already true here.
+      metal_shutdown();
+      return InitFailure{InitFailure::Kind::OffscreenTargetFailed,
+                         "the device exists but the offscreen render "
+                         "texture wouldn't be created"};
     }
-    return true;
+    return std::nullopt;
   }
   // Sokol owns the app lifecycle via sapp_run() in MetalPlatformAPI::run().
   // Keep the windowed graphics::init() path unsupported (use graphics::run).
-  log_error("@notimplemented graphics::init on sokol backend; use graphics::run");
-  return false;
+  return InitFailure{
+      InitFailure::Kind::UnsupportedMode,
+      "windowed graphics::init isn't supported on sokol, because "
+      "sokol_app owns the lifecycle; use graphics::run, or ask init for "
+      "headless"};
+}
+
+inline bool metal_init(const Config &cfg) { return !metal_try_init(cfg); }
+
+inline BackendCapabilities metal_capabilities() {
+  BackendCapabilities caps;
+  caps.backend = "sokol";
+  caps.initialized = metal_detail::g_initialized;
+  if (caps.initialized)
+    caps.display = metal_detail::g_headless ? DisplayMode::Headless
+                                            : DisplayMode::Windowed;
+  caps.window =
+      caps.initialized && !metal_detail::g_headless
+          ? Capability::yes("sokol_app has a window")
+          : Capability::no(caps.initialized ? "this session is windowless"
+                                            : "no session is active");
+  if (caps.initialized && sg_isvalid()) {
+    caps.gpu = Capability::yes(
+        metal_detail::g_headless
+            ? "headless sokol created its own GPU device"
+            : "sokol_gfx is set up against the window");
+  } else if (caps.initialized) {
+    caps.gpu = Capability::no("sg_setup left sokol_gfx invalid");
+  } else {
+    caps.gpu = Capability::no("no device exists yet");
+  }
+  caps.offscreen_render =
+      metal_detail::g_headless &&
+              metal_detail::g_headless_rt.color_img_id != 0
+          ? Capability::yes("the headless render texture exists")
+          : Capability::no(caps.initialized
+                               ? "the backend made no render target in this "
+                                 "session"
+                               : "no render target exists yet");
+  caps.audio = Capability::no(
+      "sokol graphics opens no audio device, and audio_helpers isn't in "
+      "this process");
+  if (!metal_detail::g_fons_ctx) {
+    caps.real_text_metrics = Capability::no(
+        "the fontstash context doesn't exist yet; it arrives lazily with "
+        "the first font or draw");
+  } else if (metal_detail::g_active_font == FONS_INVALID) {
+    caps.real_text_metrics =
+        Capability::no("fontstash exists but no font is loaded, so "
+                       "measurement returns zero");
+  } else {
+    caps.real_text_metrics =
+        Capability::yes("fontstash has a loaded font");
+  }
+  return caps;
 }
 
 inline void metal_shutdown() {
@@ -1620,6 +1698,8 @@ inline void ensure_registered() {
   if (!registered) {
     BackendInterface iface{};
     iface.init = metal_init;
+    iface.try_init = metal_try_init;
+    iface.capabilities = metal_capabilities;
     iface.shutdown = metal_shutdown;
     iface.begin_frame = metal_begin_frame;
     iface.end_frame = metal_end_frame;

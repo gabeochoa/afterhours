@@ -19,6 +19,7 @@
 #include "../../graphics_common.h"
 #include "../../plugins/color.h"
 #include "../../plugins/texture_manager.h"
+#include "backend.h"
 #include "font_helper.h"
 #include "../../warn_once.h"
 

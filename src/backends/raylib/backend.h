@@ -56,18 +56,92 @@ inline void close_audio() {
   audio_opened() = false;
 }
 
-inline bool raylib_init(const Config &cfg) {
-  bool ok = false;
+// run(headless) makes no GPU, unlike init(headless).
+inline std::optional<DisplayMode> &run_display() {
+  static std::optional<DisplayMode> display;
+  return display;
+}
+
+inline std::optional<InitFailure> raylib_try_init(const Config &cfg) {
+  std::optional<InitFailure> failure;
   if (cfg.display == DisplayMode::Headless) {
     storage() = RaylibHeadless{};
-    ok = std::get<RaylibHeadless>(storage()).init(cfg);
+    failure = std::get<RaylibHeadless>(storage()).try_init(cfg);
   } else {
     storage() = RaylibWindowed{};
-    ok = std::get<RaylibWindowed>(storage()).init(cfg);
+    failure = std::get<RaylibWindowed>(storage()).try_init(cfg);
   }
-  if (ok && cfg.audio)
+  if (failure) {
+    storage() = std::monostate{};
+    return failure;
+  }
+  if (cfg.audio)
     open_audio();
-  return ok;
+  return std::nullopt;
+}
+
+inline bool raylib_init(const Config &cfg) { return !raylib_try_init(cfg); }
+
+inline BackendCapabilities raylib_capabilities() {
+  BackendCapabilities caps;
+  caps.backend = "raylib";
+  const bool window_ready = raylib::IsWindowReady();
+  bool init_session = false;
+  bool render_texture = false;
+  std::visit(
+      [&](auto &backend) {
+        using T = std::decay_t<decltype(backend)>;
+        if constexpr (!std::is_same_v<T, std::monostate>) {
+          init_session = backend.initialized;
+          render_texture = backend.render_texture.id != 0;
+          if (backend.initialized)
+            caps.display = std::is_same_v<T, RaylibHeadless>
+                               ? DisplayMode::Headless
+                               : DisplayMode::Windowed;
+        }
+      },
+      storage());
+  if (!caps.display)
+    caps.display = run_display();
+  caps.initialized = init_session || run_display().has_value();
+  caps.window = window_ready
+                    ? Capability::yes("raylib has a window ready")
+                    : Capability::no(caps.initialized
+                                         ? "this session opened no window"
+                                         : "no session is active");
+  if (init_session) {
+    caps.gpu = Capability::yes(
+        caps.display == DisplayMode::Headless
+            ? "init() created an offscreen GL context"
+            : "the window carries a GL context");
+    caps.offscreen_render =
+        render_texture
+            ? Capability::yes("init() made a render texture")
+            : Capability::no("the render texture is gone");
+  } else if (run_display() == DisplayMode::Headless) {
+    caps.gpu = Capability::no(
+        "raylib's run() only skips the window and creates no GL context; "
+        "graphics::init() is the offscreen path");
+    caps.offscreen_render = Capability::no(
+        "run() made no render target, and there's no context to make one");
+  } else if (window_ready) {
+    caps.gpu = Capability::yes("the window carries a GL context");
+    caps.offscreen_render = Capability::no(
+        "run() creates no backend render target; init() does");
+  } else {
+    caps.gpu = Capability::no("no GL context exists yet");
+    caps.offscreen_render = Capability::no("no render target exists yet");
+  }
+  caps.audio = raylib::IsAudioDeviceReady()
+                   ? Capability::yes("an audio device is open")
+                   : Capability::no("no audio device is open");
+  const raylib::Font font = get_default_font();
+  caps.real_text_metrics =
+      font.glyphs && font.glyphCount > 0
+          ? Capability::yes("the default font has glyph advances")
+          : Capability::no(
+                "no default font glyphs loaded, so text is estimated");
+  return caps;
 }
 
 inline void raylib_shutdown() {
@@ -268,6 +342,8 @@ inline void ensure_registered() {
   if (!registered) {
     BackendInterface iface{};
     iface.init = raylib_init;
+    iface.try_init = raylib_try_init;
+    iface.capabilities = raylib_capabilities;
     iface.shutdown = raylib_shutdown;
     iface.begin_frame = raylib_begin_frame;
     iface.end_frame = raylib_end_frame;
@@ -736,8 +812,17 @@ struct RaylibPlatformAPI {
       if (cfg.target_fps > 0)
         set_target_fps(cfg.target_fps);
     }
+    raylib_backend::run_display() = cfg.display;
     if (cfg.audio)
       raylib_backend::open_audio();
+    if (!detail::run_requirements_met(cfg)) {
+      raylib_backend::close_audio();
+      if (!headless && raylib::IsWindowReady())
+        close_window();
+      raylib_backend::run_display().reset();
+      file_drop::set_enabled(false);
+      return;
+    }
     frame_loop::set_mode(cfg.frame_mode);
     frame_loop::request_frame();
     if (cfg.init)
@@ -780,6 +865,7 @@ struct RaylibPlatformAPI {
     raylib_backend::close_audio();
     if (!headless)
       close_window();
+    raylib_backend::run_display().reset();
     file_drop::set_enabled(false);
   }
 };

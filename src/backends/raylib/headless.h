@@ -42,10 +42,13 @@ struct RaylibHeadless {
   /// Creates a headless GL context, initializes rlgl, and sets up a render
   /// texture.
   /// @return true if initialization succeeded, false on any failure.
-  inline bool init(const Config &cfg) {
-    // Validate config parameters
+  inline bool init(const Config &cfg) { return !try_init(cfg); }
+
+  inline std::optional<InitFailure> try_init(const Config &cfg) {
     if (cfg.width <= 0 || cfg.height <= 0 || cfg.target_fps <= 0) {
-      return false;
+      return InitFailure{InitFailure::Kind::InvalidConfig,
+                         "headless raylib needs a positive size and target "
+                         "fps"};
     }
 
     config = cfg;
@@ -58,7 +61,10 @@ struct RaylibHeadless {
 
     // Initialize headless GL context
     if (!gl.init(cfg.width * render_scale_, cfg.height * render_scale_)) {
-      return false;
+      return InitFailure{
+          InitFailure::Kind::DeviceCreationFailed,
+          "raylib headless couldn't create an offscreen GL context; this "
+          "machine may have no GPU or driver to give it one"};
     }
 
     // Load GL extensions via rlgl
@@ -82,11 +88,13 @@ struct RaylibHeadless {
     if (render_texture.id == 0) {
       raylib::rlglClose();
       gl.shutdown();
-      return false;
+      return InitFailure{InitFailure::Kind::OffscreenTargetFailed,
+                         "the GL context exists but raylib wouldn't make "
+                         "the offscreen render texture"};
     }
 
     initialized = true;
-    return true;
+    return std::nullopt;
   }
 
   /// Shutdown the backend, releasing the render texture, rlgl, and GL context.

@@ -1,7 +1,9 @@
 #pragma once
 
+#include "backend_capabilities.h"
 #include "config.h"
 #include "frame_loop.h"
+#include "logging.h"
 #include "mouse_edges.h"
 #include <cmath>
 #include <concepts>
@@ -12,7 +14,6 @@
 #include <utility>
 
 namespace afterhours::graphics {
-enum class DisplayMode { Windowed, Headless };
 
 enum class CursorMode { Free, Hidden, Captured };
 
@@ -343,6 +344,10 @@ struct RunConfig {
   std::function<void()> cleanup = nullptr;
 
   frame_loop::Mode frame_mode = frame_loop::Mode::Continuous;
+
+  // Checked before the init callback; unmet stops run().
+  BackendRequirements requirements;
+  std::function<void(const InitFailure &)> on_init_failure;
 };
 
 struct PresentedFrame {
@@ -386,6 +391,8 @@ inline PresentedFrame presented_frame(int canvas_w, int canvas_h, int window_w,
 
 struct BackendInterface {
   bool (*init)(const Config &) = nullptr;
+  std::optional<InitFailure> (*try_init)(const Config &) = nullptr;
+  BackendCapabilities (*capabilities)() = nullptr;
   void (*shutdown)() = nullptr;
   void (*begin_frame)() = nullptr;
   void (*end_frame)() = nullptr;
@@ -438,13 +445,123 @@ inline RenderTextureType &dummy_texture() {
 
 } // namespace detail
 
+// Rebuilt each call.
+inline BackendCapabilities capabilities() {
+  BackendCapabilities caps;
+  auto &backend = get_backend();
+  if (backend.capabilities) {
+    caps = backend.capabilities();
+  } else {
+    const bool registered = backend.init || backend.try_init;
+    if (registered)
+      caps.backend = "registered";
+    const char *why = registered
+                          ? "this backend registered no capability report"
+                          : "no backend is registered in this process";
+    const Capability base =
+        registered ? Capability::unknown(why) : Capability::no(why);
+    caps.window = caps.gpu = caps.offscreen_render = caps.audio = base;
+    caps.real_text_metrics = Capability::unknown(why);
+  }
+  if (auto &probe = capability_detail::audio_device_probe())
+    caps.audio = probe();
+  if (auto &switched = capability_detail::audio_switch_probe();
+      switched && !switched()) {
+    caps.audio = Capability::no(
+        std::string("audio is switched off by sound_system::set_audio_enabled(false)") +
+        (caps.audio.available() ? ", though a device is open" : ""));
+  }
+  if (auto &probe = capability_detail::synthetic_input_probe()) {
+    caps.synthetic_input = probe();
+  } else {
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+    caps.synthetic_input = Capability::unknown(
+        "e2e testing is compiled in, but test_input hasn't registered in "
+        "this process");
+#else
+    caps.synthetic_input = Capability::no(
+        "AFTER_HOURS_ENABLE_E2E_TESTING isn't defined, so nothing reads "
+        "the injector");
+#endif
+  }
+  return caps;
+}
+
+inline std::optional<InitFailure>
+check_requirements(const BackendRequirements &req) {
+  return check_requirements(req, capabilities());
+}
+
+namespace detail {
+inline std::optional<InitFailure> backend_try_init(const Config &cfg) {
+  if (cfg.width <= 0 || cfg.height <= 0)
+    return InitFailure{InitFailure::Kind::InvalidConfig,
+                       "config asks for a " + std::to_string(cfg.width) +
+                           "x" + std::to_string(cfg.height) + " surface"};
+  auto &backend = get_backend();
+  if (backend.try_init)
+    return backend.try_init(cfg);
+  if (backend.init) {
+    if (backend.init(cfg))
+      return std::nullopt;
+    return InitFailure{InitFailure::Kind::BackendFailed,
+                       "the backend's init returned false and it doesn't "
+                       "report why"};
+  }
+  return InitFailure{InitFailure::Kind::NoBackend,
+                     "no graphics backend is registered in this process; "
+                     "include the backend header before calling init"};
+}
+
+inline bool run_requirements_met(
+    const BackendRequirements &requirements,
+    const std::function<void(const InitFailure &)> &on_failure) {
+  if (!requirements.any())
+    return true;
+  const auto failure = check_requirements(requirements);
+  if (!failure)
+    return true;
+  log_error("graphics::run won't start: {}", failure->message);
+  if (on_failure)
+    on_failure(*failure);
+  return false;
+}
+inline bool run_requirements_met(const RunConfig &cfg) {
+  return run_requirements_met(cfg.requirements, cfg.on_init_failure);
+}
+}
+
 inline bool init(const Config &cfg) {
   detail::frame_count() = 0;
-  auto &backend = get_backend();
-  if (backend.init) {
-    return backend.init(cfg);
+  return !detail::backend_try_init(cfg);
+}
+
+inline void shutdown();
+
+/// Unmet requirements leave no session.
+inline ah_std::expected<BackendCapabilities, InitFailure>
+try_init(const Config &cfg, const BackendRequirements &req = {}) {
+  detail::frame_count() = 0;
+  if (req.display && *req.display != cfg.display) {
+    InitFailure failure{
+        InitFailure::Kind::RequirementsUnmet,
+        std::string("the config asks for ") +
+            (cfg.display == DisplayMode::Headless ? "headless" : "windowed") +
+            " and the requirements ask for the other one",
+        {"display mode"}};
+    return ah_std::unexpected(std::move(failure));
   }
-  return false;
+  if (auto failure = detail::backend_try_init(cfg)) {
+    if (!failure->capabilities)
+      failure->capabilities = capabilities();
+    return ah_std::unexpected(std::move(*failure));
+  }
+  const BackendCapabilities caps = capabilities();
+  if (auto failure = check_requirements(req, caps)) {
+    shutdown();
+    return ah_std::unexpected(std::move(*failure));
+  }
+  return caps;
 }
 
 inline void shutdown() {

@@ -2,6 +2,7 @@
 // Frame-aware input queue with backend wrapping
 #pragma once
 
+#include "../../backend_capabilities.h"
 #include "input_injector.h"
 
 #include <queue>
@@ -454,5 +455,26 @@ inline float get_mouse_wheel_move(BackendFn backend_fn) {
 } // namespace test_input
 
 inline bool is_e2e_running() { return test_input::detail::e2e_running; }
+
+namespace test_input_capability_detail {
+inline const bool probe_registered = [] {
+  graphics::capability_detail::synthetic_input_probe() =
+      []() -> graphics::Capability {
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+    return graphics::Capability::yes(
+        test_input::detail::test_mode
+            ? "the injector is live and test mode is on"
+            : "the injector is compiled in; test mode is off, so injected "
+              "keys read and the mouse doesn't");
+#else
+    return graphics::Capability::no(
+        "the test input headers are in, but "
+        "AFTER_HOURS_ENABLE_E2E_TESTING isn't, so nothing reads the "
+        "injector");
+#endif
+  };
+  return true;
+}();
+}
 } // namespace testing
 } // namespace afterhours

@@ -26,10 +26,13 @@ struct RaylibWindowed {
   /// consistent capture.
   /// @return true if initialization succeeded, false if window or render
   /// texture creation failed.
-  bool init(const Config &cfg) {
-    // Validate config parameters
+  bool init(const Config &cfg) { return !try_init(cfg); }
+
+  std::optional<InitFailure> try_init(const Config &cfg) {
     if (cfg.width <= 0 || cfg.height <= 0 || cfg.target_fps <= 0) {
-      return false;
+      return InitFailure{InitFailure::Kind::InvalidConfig,
+                         "windowed raylib needs a positive size and target "
+                         "fps"};
     }
 
     config = cfg;
@@ -47,7 +50,9 @@ struct RaylibWindowed {
 
     // Check if window was created successfully
     if (!raylib::IsWindowReady()) {
-      return false;
+      return InitFailure{InitFailure::Kind::WindowCreationFailed,
+                         "raylib's InitWindow left no window ready; there's "
+                         "probably no display on this machine"};
     }
 
     raylib::SetTargetFPS(cfg.target_fps);
@@ -67,11 +72,13 @@ struct RaylibWindowed {
     // Check if render texture was created successfully
     if (render_texture.id == 0) {
       raylib::CloseWindow();
-      return false;
+      return InitFailure{InitFailure::Kind::OffscreenTargetFailed,
+                         "the window exists but raylib wouldn't make its "
+                         "render texture"};
     }
 
     initialized = true;
-    return true;
+    return std::nullopt;
   }
 
   /// Shutdown the backend, releasing resources and closing the window.
