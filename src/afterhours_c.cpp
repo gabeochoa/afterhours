@@ -1,0 +1,1413 @@
+#ifndef AFTER_HOURS_ENABLE_E2E_TESTING
+#define AFTER_HOURS_ENABLE_E2E_TESTING 1
+#endif
+
+#include "config.h"
+
+#if !defined(AFTER_HOURS_USE_RAYLIB)
+#error "the C facade builds against the raylib backend only for now; its header carries no raylib types, so another backend can land behind the same ABI"
+#endif
+
+#include "afterhours_c.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <new>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "ecs.h"
+#include "graphics.h"
+#include "plugins/e2e_testing/test_input.h"
+#include "plugins/files.h"
+#include "plugins/key_codes.h"
+
+namespace {
+
+using namespace afterhours;
+
+#define AH_CHECK_KEY(name)                                                     \
+  static_assert(AH_KEY_##name == keys::name, "AH_KEY_" #name " drifted");
+#define AH_KEYS(CHECK) \
+  CHECK(APOSTROPHE) CHECK(COMMA) CHECK(MINUS) CHECK(PERIOD) CHECK(SLASH) CHECK(ZERO) \
+  CHECK(ONE) CHECK(TWO) CHECK(THREE) CHECK(FOUR) CHECK(FIVE) CHECK(SIX) \
+  CHECK(SEVEN) CHECK(EIGHT) CHECK(NINE) CHECK(SEMICOLON) CHECK(EQUAL) CHECK(A) \
+  CHECK(B) CHECK(C) CHECK(D) CHECK(E) CHECK(F) CHECK(G) \
+  CHECK(H) CHECK(I) CHECK(J) CHECK(K) CHECK(L) CHECK(M) \
+  CHECK(N) CHECK(O) CHECK(P) CHECK(Q) CHECK(R) CHECK(S) \
+  CHECK(T) CHECK(U) CHECK(V) CHECK(W) CHECK(X) CHECK(Y) \
+  CHECK(Z) CHECK(LEFT_BRACKET) CHECK(BACKSLASH) CHECK(RIGHT_BRACKET) CHECK(GRAVE) CHECK(SPACE) \
+  CHECK(ESCAPE) CHECK(ENTER) CHECK(TAB) CHECK(BACKSPACE) CHECK(INSERT) CHECK(RIGHT) \
+  CHECK(LEFT) CHECK(DOWN) CHECK(UP) CHECK(PAGE_UP) CHECK(PAGE_DOWN) CHECK(HOME) \
+  CHECK(END) CHECK(CAPS_LOCK) CHECK(SCROLL_LOCK) CHECK(NUM_LOCK) CHECK(PRINT_SCREEN) CHECK(PAUSE) \
+  CHECK(F1) CHECK(F2) CHECK(F3) CHECK(F4) CHECK(F5) CHECK(F6) \
+  CHECK(F7) CHECK(F8) CHECK(F9) CHECK(F10) CHECK(F11) CHECK(F12) \
+  CHECK(LEFT_SHIFT) CHECK(LEFT_CONTROL) CHECK(LEFT_ALT) CHECK(LEFT_SUPER) CHECK(RIGHT_SHIFT) CHECK(RIGHT_CONTROL) \
+  CHECK(RIGHT_ALT) CHECK(RIGHT_SUPER) CHECK(KB_MENU) CHECK(KP_0) CHECK(KP_1) CHECK(KP_2) \
+  CHECK(KP_3) CHECK(KP_4) CHECK(KP_5) CHECK(KP_6) CHECK(KP_7) CHECK(KP_8) \
+  CHECK(KP_9) CHECK(KP_DECIMAL) CHECK(KP_DIVIDE) CHECK(KP_MULTIPLY) CHECK(KP_SUBTRACT) CHECK(KP_ADD) \
+  CHECK(KP_ENTER) CHECK(KP_EQUAL)
+AH_KEYS(AH_CHECK_KEY)
+#undef AH_KEYS
+#undef AH_CHECK_KEY
+static_assert(AH_KEY_NULL == keys::NULL_KEY);
+static_assert(AH_KEY_DELETE == keys::DELETE_KEY);
+static_assert(AH_MOUSE_LEFT == mouse_buttons::LEFT);
+static_assert(AH_MOUSE_BACK == mouse_buttons::BACK);
+static_assert(AH_GAMEPAD_RIGHT_THUMB == gamepad_buttons::RIGHT_THUMB);
+static_assert(AH_GAMEPAD_AXIS_RIGHT_TRIGGER == gamepad_axes::RIGHT_TRIGGER);
+
+struct LastError {
+  ah_result code = AH_OK;
+  std::string message;
+};
+thread_local LastError last_error;
+
+ah_result fail(ah_result code, std::string message) {
+  last_error.code = code;
+  last_error.message = std::move(message);
+  return code;
+}
+ah_result invalid(const char *message) {
+  return fail(AH_ERROR_INVALID_ARGUMENT, message);
+}
+ah_result not_found(const char *message) {
+  return fail(AH_ERROR_NOT_FOUND, message);
+}
+ah_result bad_state(const char *message) {
+  return fail(AH_ERROR_INVALID_STATE, message);
+}
+
+template <typename F> auto attempt(F &&body) -> std::optional<decltype(body())> {
+  last_error = {};
+  try {
+    return body();
+  } catch (const std::bad_alloc &) {
+    fail(AH_ERROR_OUT_OF_MEMORY, "allocation failed");
+  } catch (const std::exception &e) {
+    fail(AH_ERROR_BACKEND, e.what());
+  } catch (...) {
+    fail(AH_ERROR_BACKEND, "unknown C++ exception");
+  }
+  return std::nullopt;
+}
+template <typename F> ah_result guarded(F &&body) {
+  const auto result = attempt(std::forward<F>(body));
+  return result ? *result : last_error.code;
+}
+template <typename T, typename F> T guarded_value(T fallback, F &&body) {
+  const auto result = attempt(std::forward<F>(body));
+  return result ? *result : fallback;
+}
+
+char *copy_string(const std::string &text) {
+  char *out = static_cast<char *>(std::malloc(text.size() + 1));
+  if (!out)
+    throw std::bad_alloc();
+  std::memcpy(out, text.data(), text.size() + 1);
+  return out;
+}
+
+bool finite_nonnegative(float value) {
+  return std::isfinite(value) && value >= 0.f;
+}
+
+struct Blob {
+  void *bytes = nullptr;
+  size_t allocated = 0;
+  size_t alignment = 1;
+  ah_component_destroy_fn destroy = nullptr;
+  void *userdata = nullptr;
+
+  Blob() = default;
+  Blob(size_t size, size_t align, const void *initial,
+       ah_component_destroy_fn fn, void *user)
+      : allocated(std::max<size_t>(size, 1)), alignment(align), destroy(fn),
+        userdata(user) {
+    bytes = ::operator new(allocated, std::align_val_t(alignment));
+    if (initial && size)
+      std::memcpy(bytes, initial, size);
+    else
+      std::memset(bytes, 0, allocated);
+  }
+  Blob(const Blob &) = delete;
+  Blob &operator=(const Blob &) = delete;
+  Blob(Blob &&other) noexcept
+      : bytes(other.bytes), allocated(other.allocated),
+        alignment(other.alignment), destroy(other.destroy),
+        userdata(other.userdata) {
+    other.bytes = nullptr;
+  }
+  ~Blob() { reset(); }
+
+  void reset() {
+    if (!bytes)
+      return;
+    void *owned = bytes;
+    bytes = nullptr;
+    if (destroy) {
+      try {
+        destroy(owned, userdata);
+      } catch (...) {
+      }
+    }
+    ::operator delete(owned, allocated, std::align_val_t(alignment));
+  }
+};
+
+struct BlobComponents : BaseComponent {
+  std::map<ah_component, Blob> blobs;
+};
+
+struct ComponentInfo {
+  std::string name;
+  size_t size = 0;
+  size_t alignment = 1;
+  ah_component_destroy_fn destroy = nullptr;
+  void *userdata = nullptr;
+};
+
+struct SystemState {
+  std::string label;
+  bool enabled = true;
+  ah_system_stats stats{};
+};
+
+BlobComponents *blobs_of(Entity &entity) {
+  return entity.has<BlobComponents>() ? &entity.get<BlobComponents>()
+                                       : nullptr;
+}
+const BlobComponents *blobs_of(const Entity &entity) {
+  return entity.has<BlobComponents>() ? &entity.get<BlobComponents>()
+                                       : nullptr;
+}
+
+bool carries_all(const Entity &entity,
+                 const std::vector<ah_component> &required) {
+  if (required.empty())
+    return true;
+  const BlobComponents *blobs = blobs_of(entity);
+  if (!blobs)
+    return false;
+  for (const ah_component component : required)
+    if (!blobs->blobs.contains(component))
+      return false;
+  return true;
+}
+
+}
+
+struct ah_world {
+  EntityCollection collection;
+  SystemManager systems;
+  std::vector<ComponentInfo> components;
+  std::map<ah_system, std::shared_ptr<SystemState>> system_states;
+  ah_system next_system = 1;
+  uint64_t ticks = 0;
+  float time_scale = 1.f;
+  bool frozen = false;
+  int driving = 0;
+};
+
+namespace {
+
+ah_entity handle_of(ah_world &world, const Entity &entity) {
+  const EntityHandle handle = world.collection.handle_for(entity);
+  return {handle.slot, handle.gen};
+}
+
+Entity *resolve(ah_world &world, ah_entity entity) {
+  OptEntity found =
+      world.collection.resolve(EntityHandle{entity.slot, entity.generation});
+  return found.has_value() ? found.value() : nullptr;
+}
+const Entity *resolve(const ah_world &world, ah_entity entity) {
+  OptEntity found =
+      world.collection.resolve(EntityHandle{entity.slot, entity.generation});
+  return found.has_value() ? found.value() : nullptr;
+}
+
+const ComponentInfo *component_info(const ah_world &world,
+                                    ah_component component) {
+  if (component == 0 || component > world.components.size())
+    return nullptr;
+  return &world.components[component - 1];
+}
+
+ah_result check_required(const ah_world &world, const ah_component *required,
+                         size_t count, std::vector<ah_component> &out) {
+  if (count && !required)
+    return invalid("required components are NULL but the count isn't");
+  out.assign(required, required + count);
+  for (const ah_component component : out)
+    if (!component_info(world, component))
+      return invalid("a required component isn't registered in this world");
+  std::sort(out.begin(), out.end());
+  if (std::adjacent_find(out.begin(), out.end()) != out.end())
+    return invalid("a required component appears twice");
+  return AH_OK;
+}
+
+void clear_blobs(Entity &entity) {
+  if (BlobComponents *blobs = blobs_of(entity))
+    blobs->blobs.clear();
+}
+
+void cleanup_now(ah_world &world) {
+  std::vector<EntityType> marked;
+  for (const auto &entity : world.collection.get_entities())
+    if (entity && entity->cleanup)
+      marked.push_back(entity);
+  for (const auto &entity : world.collection.temp_entities)
+    if (entity && entity->cleanup)
+      marked.push_back(entity);
+  for (const auto &entity : marked)
+    clear_blobs(*entity);
+  world.collection.cleanup();
+}
+
+struct Drive {
+  ah_world &world;
+  EntityHelper::ScopedCollection scope;
+  explicit Drive(ah_world &w) : world(w), scope(w.collection) {
+    world.driving++;
+  }
+  ~Drive() { world.driving--; }
+};
+
+void run_fixed_ticks(ah_world &world, int32_t ticks) {
+  for (int32_t i = 0; i < ticks; i++) {
+    world.collection.merge_entity_arrays();
+    world.systems.fixed_tick(world.collection.get_entities_for_mod(),
+                             world.systems.fixed_tick_rate);
+    world.ticks++;
+  }
+}
+
+ah_result ticks_for(ah_world &world, float dt, int32_t &out_ticks) {
+  const double rate = world.systems.fixed_tick_rate;
+  const double total = static_cast<double>(world.systems.accumulator) + dt;
+  const double whole = std::floor(total / rate);
+  if (whole > 2147483647.0)
+    return invalid("that dt asks for more fixed ticks than fit in int32");
+  int32_t ticks = static_cast<int32_t>(whole);
+  world.systems.accumulator =
+      static_cast<float>(total - static_cast<double>(ticks) * rate);
+  if (world.systems.max_fixed_ticks > 0)
+    ticks = std::min(ticks, world.systems.max_fixed_ticks);
+  out_ticks = ticks;
+  return AH_OK;
+}
+
+float scaled_dt(const ah_world &world, float dt) {
+  return world.frozen ? 0.f : dt * world.time_scale;
+}
+
+struct EntityCallback {
+  ah_world *world = nullptr;
+  std::vector<ah_component> required;
+  ah_entity_system_fn callback = nullptr;
+  void *userdata = nullptr;
+  std::shared_ptr<SystemState> state;
+
+  void ran() { state->stats.runs++; }
+  void visit(Entity &entity, float dt) {
+    if (!carries_all(entity, required))
+      return;
+    state->stats.entities++;
+    callback(world, handle_of(*world, entity), dt, userdata);
+  }
+};
+
+struct BlobSystem : System<BlobComponents> {
+  EntityCallback call;
+  explicit BlobSystem(EntityCallback c) : call(std::move(c)) {}
+  std::string_view name() const override { return call.state->label; }
+  bool should_run(float) const override { return call.state->enabled; }
+  void once(float) override { call.ran(); }
+  void for_each_with(Entity &entity, BlobComponents &, float dt) override {
+    call.visit(entity, dt);
+  }
+};
+
+struct AllEntitiesSystem : System<> {
+  EntityCallback call;
+  explicit AllEntitiesSystem(EntityCallback c) : call(std::move(c)) {}
+  std::string_view name() const override { return call.state->label; }
+  bool should_run(float) const override { return call.state->enabled; }
+  void once(float) override { call.ran(); }
+  void for_each_with(Entity &entity, float dt) override {
+    call.visit(entity, dt);
+  }
+};
+
+struct OnceSystem : System<> {
+  ah_world *world = nullptr;
+  ah_once_system_fn callback = nullptr;
+  void *userdata = nullptr;
+  std::shared_ptr<SystemState> state;
+  std::string_view name() const override { return state->label; }
+  bool should_run(float) const override { return state->enabled; }
+  bool should_iterate() const override { return false; }
+  void once(float dt) override {
+    state->stats.runs++;
+    callback(world, dt, userdata);
+  }
+};
+
+bool stage_of(ah_stage stage, Stage &out) {
+  static constexpr Stage stages[] = {Stage::PreUpdate, Stage::FixedUpdate,
+                                     Stage::Update, Stage::PostUpdate,
+                                     Stage::PreRender, Stage::Render,
+                                     Stage::OverlayRender};
+  if (stage < 0 || static_cast<size_t>(stage) >= std::size(stages))
+    return false;
+  out = stages[stage];
+  return true;
+}
+
+std::shared_ptr<SystemState> new_system(ah_world &world, ah_system &id) {
+  auto state = std::make_shared<SystemState>();
+  id = world.next_system++;
+  state->label = "ah_c_system_" + std::to_string(id);
+  world.system_states.emplace(id, state);
+  return state;
+}
+
+ah_entity create_entity(ah_world *world, bool permanent) {
+  return guarded_value<ah_entity>(ah_entity_invalid(), [&]() -> ah_entity {
+    if (!world) {
+      invalid("world is NULL");
+      return ah_entity_invalid();
+    }
+    Entity &entity = permanent ? world->collection.createPermanentEntity()
+                                : world->collection.createEntity();
+    const ah_entity handle = handle_of(*world, entity);
+    if (!world->driving)
+      world->collection.merge_entity_arrays();
+    return handle;
+  });
+}
+
+}
+
+extern "C" {
+
+const char *ah_result_string(ah_result result) {
+  static constexpr const char *names[] = {
+      "ok", "invalid argument", "not found", "invalid state",
+      "unsupported", "backend failure", "out of memory"};
+  return result >= 0 && static_cast<size_t>(result) < std::size(names)
+             ? names[result]
+             : "unknown result";
+}
+
+ah_result ah_last_error(void) { return last_error.code; }
+const char *ah_last_error_message(void) { return last_error.message.c_str(); }
+
+void ah_buffer_free(ah_buffer *buffer) {
+  if (!buffer)
+    return;
+  std::free(buffer->data);
+  buffer->data = nullptr;
+  buffer->length = 0;
+}
+
+void ah_string_free(char *text) { std::free(text); }
+
+ah_version ah_api_version(void) {
+  return {AH_C_API_VERSION_MAJOR, AH_C_API_VERSION_MINOR,
+          AH_C_API_VERSION_PATCH};
+}
+
+ah_result ah_backend_info_query(ah_backend_info *out_info) {
+  return guarded([&]() -> ah_result {
+    if (!out_info)
+      return invalid("backend info out parameter is NULL");
+    if (out_info->struct_size < sizeof(ah_backend_info))
+      return invalid("ah_backend_info.struct_size is smaller than this "
+                     "library's struct; the binding is older than the ABI");
+    const uint32_t given = out_info->struct_size;
+    *out_info = {};
+    out_info->struct_size = given;
+    out_info->api_version = ah_api_version();
+    out_info->backend = AH_BACKEND_RAYLIB;
+    out_info->backend_name = "raylib";
+    out_info->raylib_version = {RAYLIB_VERSION_MAJOR, RAYLIB_VERSION_MINOR,
+                                RAYLIB_VERSION_PATCH};
+    out_info->raylib_version_string = RAYLIB_VERSION;
+    return AH_OK;
+  });
+}
+
+ah_world *ah_world_create(void) {
+  return guarded_value<ah_world *>(nullptr, [] { return new ah_world(); });
+}
+
+void ah_world_destroy(ah_world *world) {
+  if (!world)
+    return;
+  if (world->driving) {
+    fail(AH_ERROR_INVALID_STATE,
+         "a world can't be destroyed from inside its own system");
+    return;
+  }
+  last_error = {};
+  for (const auto &entity : world->collection.get_entities())
+    if (entity)
+      clear_blobs(*entity);
+  for (const auto &entity : world->collection.temp_entities)
+    if (entity)
+      clear_blobs(*entity);
+  delete world;
+}
+
+ah_result ah_world_register_component(ah_world *world,
+                                      const ah_component_desc *desc,
+                                      ah_component *out_component) {
+  return guarded([&]() -> ah_result {
+    if (!world || !desc || !out_component)
+      return invalid("world, descriptor, and out parameter are required");
+    if (desc->struct_size < sizeof(ah_component_desc))
+      return invalid("ah_component_desc.struct_size is too small");
+    if (!desc->name || !desc->name[0])
+      return invalid("a component needs a name");
+    const size_t alignment = desc->alignment ? desc->alignment : 1;
+    if ((alignment & (alignment - 1)) != 0 || alignment > 256)
+      return invalid("component alignment must be a power of two up to 256");
+    if (desc->size > (size_t{1} << 31))
+      return invalid("component size is implausibly large");
+    if (ah_world_find_component(world, desc->name))
+      return bad_state("this world already has a component by that name");
+    world->components.push_back({desc->name, desc->size, alignment,
+                                 desc->destroy, desc->destroy_userdata});
+    *out_component = static_cast<ah_component>(world->components.size());
+    return AH_OK;
+  });
+}
+
+ah_component ah_world_find_component(const ah_world *world, const char *name) {
+  if (!world || !name)
+    return 0;
+  for (size_t i = 0; i < world->components.size(); i++)
+    if (world->components[i].name == name)
+      return static_cast<ah_component>(i + 1);
+  return 0;
+}
+
+const char *ah_world_component_name(const ah_world *world,
+                                    ah_component component) {
+  if (!world)
+    return nullptr;
+  const ComponentInfo *info = component_info(*world, component);
+  return info ? info->name.c_str() : nullptr;
+}
+
+ah_entity ah_world_create_entity(ah_world *world) {
+  return create_entity(world, false);
+}
+
+ah_entity ah_world_create_permanent_entity(ah_world *world) {
+  return create_entity(world, true);
+}
+
+ah_result ah_world_mark_entity_for_cleanup(ah_world *world, ah_entity entity) {
+  return guarded([&]() -> ah_result {
+    if (!world)
+      return invalid("world is NULL");
+    Entity *found = resolve(*world, entity);
+    if (!found)
+      return not_found("that entity handle doesn't resolve in this world");
+    found->cleanup = true;
+    return AH_OK;
+  });
+}
+
+ah_bool ah_world_entity_alive(const ah_world *world, ah_entity entity) {
+  return world && resolve(*world, entity) ? 1 : 0;
+}
+
+ah_bool ah_world_entity_pending_cleanup(const ah_world *world,
+                                        ah_entity entity) {
+  const Entity *found = world ? resolve(*world, entity) : nullptr;
+  return found && found->cleanup ? 1 : 0;
+}
+
+ah_result ah_world_entity_id(const ah_world *world, ah_entity entity,
+                             int32_t *out_id) {
+  return guarded([&]() -> ah_result {
+    if (!world || !out_id)
+      return invalid("world and out parameter are required");
+    const Entity *found = resolve(*world, entity);
+    if (!found)
+      return not_found("that entity handle doesn't resolve in this world");
+    *out_id = found->id;
+    return AH_OK;
+  });
+}
+
+ah_result ah_world_add_component(ah_world *world, ah_entity entity,
+                                 ah_component component, const void *initial,
+                                 void **out_bytes) {
+  return guarded([&]() -> ah_result {
+    if (!world)
+      return invalid("world is NULL");
+    const ComponentInfo *info = component_info(*world, component);
+    if (!info)
+      return invalid("that component isn't registered in this world");
+    Entity *found = resolve(*world, entity);
+    if (!found)
+      return not_found("that entity handle doesn't resolve in this world");
+    BlobComponents &blobs = found->addComponentIfMissing<BlobComponents>();
+    if (blobs.blobs.contains(component))
+      return bad_state("the entity already carries that component");
+    Blob blob(info->size, info->alignment, initial, info->destroy,
+              info->userdata);
+    void *bytes = blob.bytes;
+    blobs.blobs.emplace(component, std::move(blob));
+    if (out_bytes)
+      *out_bytes = bytes;
+    return AH_OK;
+  });
+}
+
+void *ah_world_get_component(ah_world *world, ah_entity entity,
+                             ah_component component) {
+  return guarded_value<void *>(nullptr, [&]() -> void * {
+    if (!world || !component_info(*world, component))
+      return nullptr;
+    Entity *found = resolve(*world, entity);
+    BlobComponents *blobs = found ? blobs_of(*found) : nullptr;
+    if (!blobs)
+      return nullptr;
+    const auto it = blobs->blobs.find(component);
+    return it == blobs->blobs.end() ? nullptr : it->second.bytes;
+  });
+}
+
+ah_bool ah_world_has_component(const ah_world *world, ah_entity entity,
+                               ah_component component) {
+  if (!world)
+    return 0;
+  const Entity *found = resolve(*world, entity);
+  const BlobComponents *blobs = found ? blobs_of(*found) : nullptr;
+  return blobs && blobs->blobs.contains(component) ? 1 : 0;
+}
+
+ah_result ah_world_remove_component(ah_world *world, ah_entity entity,
+                                    ah_component component) {
+  return guarded([&]() -> ah_result {
+    if (!world)
+      return invalid("world is NULL");
+    if (!component_info(*world, component))
+      return invalid("that component isn't registered in this world");
+    Entity *found = resolve(*world, entity);
+    if (!found)
+      return not_found("that entity handle doesn't resolve in this world");
+    BlobComponents *blobs = blobs_of(*found);
+    if (!blobs || !blobs->blobs.contains(component))
+      return not_found("the entity doesn't carry that component");
+    blobs->blobs.erase(component);
+    if (blobs->blobs.empty() && !world->driving)
+      found->removeComponent<BlobComponents>();
+    return AH_OK;
+  });
+}
+
+size_t ah_world_entity_count(const ah_world *world) {
+  if (!world)
+    return 0;
+  size_t count = 0;
+  for (const auto &entity : world->collection.get_entities())
+    count += entity && !entity->cleanup;
+  for (const auto &entity : world->collection.temp_entities)
+    count += entity && !entity->cleanup;
+  return count;
+}
+
+size_t ah_world_pending_entity_count(const ah_world *world) {
+  return world ? world->collection.temp_entities.size() : 0;
+}
+size_t ah_world_component_count(const ah_world *world) {
+  return world ? world->components.size() : 0;
+}
+size_t ah_world_system_count(const ah_world *world) {
+  return world ? world->system_states.size() : 0;
+}
+
+size_t ah_world_component_entity_count(const ah_world *world,
+                                       ah_component component) {
+  if (!world || !component_info(*world, component))
+    return 0;
+  size_t count = 0;
+  const auto scan = [&](const Entities &entities) {
+    for (const auto &entity : entities) {
+      const BlobComponents *blobs = entity ? blobs_of(*entity) : nullptr;
+      count += blobs && blobs->blobs.contains(component);
+    }
+  };
+  scan(world->collection.get_entities());
+  scan(world->collection.temp_entities);
+  return count;
+}
+
+ah_result ah_world_for_each(ah_world *world, const ah_component *required,
+                            size_t required_count,
+                            void (*callback)(ah_world *, ah_entity, void *),
+                            void *userdata) {
+  return guarded([&]() -> ah_result {
+    if (!world || !callback)
+      return invalid("world and callback are required");
+    std::vector<ah_component> wanted;
+    if (const ah_result r = check_required(*world, required, required_count,
+                                           wanted);
+        r != AH_OK)
+      return r;
+    std::vector<ah_entity> snapshot;
+    for (const auto &entity : world->collection.get_entities())
+      if (entity && carries_all(*entity, wanted))
+        snapshot.push_back(handle_of(*world, *entity));
+    world->driving++;
+    for (const ah_entity entity : snapshot)
+      callback(world, entity, userdata);
+    world->driving--;
+    return AH_OK;
+  });
+}
+
+ah_result ah_world_merge_entities(ah_world *world) {
+  return guarded([&]() -> ah_result {
+    if (!world)
+      return invalid("world is NULL");
+    if (world->driving)
+      return bad_state("entities can't merge from inside a system");
+    EntityHelper::ScopedCollection scope(world->collection);
+    world->collection.merge_entity_arrays();
+    return AH_OK;
+  });
+}
+
+ah_result ah_world_cleanup(ah_world *world) {
+  return guarded([&]() -> ah_result {
+    if (!world)
+      return invalid("world is NULL");
+    if (world->driving)
+      return bad_state("cleanup can't run from inside a system");
+    EntityHelper::ScopedCollection scope(world->collection);
+    cleanup_now(*world);
+    return AH_OK;
+  });
+}
+
+ah_result ah_world_clear_entities(ah_world *world, ah_bool include_permanent) {
+  return guarded([&]() -> ah_result {
+    if (!world)
+      return invalid("world is NULL");
+    if (world->driving)
+      return bad_state("entities can't be cleared from inside a system");
+    EntityHelper::ScopedCollection scope(world->collection);
+    const auto permanent = [&](const Entity &entity) {
+      return world->collection.permanent_ids.contains(entity.id);
+    };
+    std::vector<EntityType> doomed;
+    for (const auto &entity : world->collection.get_entities())
+      if (entity && (include_permanent || !permanent(*entity)))
+        doomed.push_back(entity);
+    for (const auto &entity : world->collection.temp_entities)
+      if (entity && (include_permanent || !permanent(*entity)))
+        doomed.push_back(entity);
+    for (const auto &entity : doomed)
+      clear_blobs(*entity);
+    world->collection.delete_all_entities(include_permanent != 0);
+    return AH_OK;
+  });
+}
+
+ah_result ah_world_add_entity_system(ah_world *world, ah_stage stage,
+                                     const char *group,
+                                     const ah_component *required,
+                                     size_t required_count,
+                                     ah_entity_system_fn callback,
+                                     void *userdata, ah_system *out_system) {
+  return guarded([&]() -> ah_result {
+    if (!world || !callback)
+      return invalid("world and callback are required");
+    if (world->driving)
+      return bad_state("systems can't be added from inside a system");
+    Stage where;
+    if (!stage_of(stage, where))
+      return invalid("unknown stage");
+    std::vector<ah_component> wanted;
+    if (const ah_result r = check_required(*world, required, required_count,
+                                           wanted);
+        r != AH_OK)
+      return r;
+    ah_system id = 0;
+    EntityCallback call{world, wanted, callback, userdata,
+                        new_system(*world, id)};
+    std::unique_ptr<SystemBase> system =
+        wanted.empty()
+            ? std::unique_ptr<SystemBase>(
+                  std::make_unique<AllEntitiesSystem>(std::move(call)))
+            : std::unique_ptr<SystemBase>(
+                  std::make_unique<BlobSystem>(std::move(call)));
+    world->systems.register_system(where, std::move(system),
+                                   group ? group : "");
+    if (out_system)
+      *out_system = id;
+    return AH_OK;
+  });
+}
+
+ah_result ah_world_add_once_system(ah_world *world, ah_stage stage,
+                                   const char *group,
+                                   ah_once_system_fn callback, void *userdata,
+                                   ah_system *out_system) {
+  return guarded([&]() -> ah_result {
+    if (!world || !callback)
+      return invalid("world and callback are required");
+    if (world->driving)
+      return bad_state("systems can't be added from inside a system");
+    Stage where;
+    if (!stage_of(stage, where))
+      return invalid("unknown stage");
+    ah_system id = 0;
+    auto system = std::make_unique<OnceSystem>();
+    system->world = world;
+    system->callback = callback;
+    system->userdata = userdata;
+    system->state = new_system(*world, id);
+    world->systems.register_system(where, std::move(system),
+                                   group ? group : "");
+    if (out_system)
+      *out_system = id;
+    return AH_OK;
+  });
+}
+
+ah_result ah_world_set_system_enabled(ah_world *world, ah_system system,
+                                      ah_bool enabled) {
+  return guarded([&]() -> ah_result {
+    if (!world)
+      return invalid("world is NULL");
+    const auto it = world->system_states.find(system);
+    if (it == world->system_states.end())
+      return not_found("that system isn't in this world");
+    it->second->enabled = enabled != 0;
+    return AH_OK;
+  });
+}
+
+ah_bool ah_world_system_enabled(const ah_world *world, ah_system system) {
+  if (!world)
+    return 0;
+  const auto it = world->system_states.find(system);
+  return it != world->system_states.end() && it->second->enabled ? 1 : 0;
+}
+
+ah_result ah_world_set_group_enabled(ah_world *world, const char *group,
+                                     ah_bool enabled) {
+  return guarded([&]() -> ah_result {
+    if (!world || !group || !group[0])
+      return invalid("world and a group name are required");
+    world->systems.set_group_enabled(group, enabled != 0);
+    return AH_OK;
+  });
+}
+
+ah_bool ah_world_group_enabled(const ah_world *world, const char *group) {
+  return world && group && world->systems.group_enabled(group) ? 1 : 0;
+}
+
+ah_result ah_world_system_stats(const ah_world *world, ah_system system,
+                                ah_system_stats *out_stats) {
+  return guarded([&]() -> ah_result {
+    if (!world || !out_stats)
+      return invalid("world and out parameter are required");
+    const auto it = world->system_states.find(system);
+    if (it == world->system_states.end())
+      return not_found("that system isn't in this world");
+    *out_stats = it->second->stats;
+    return AH_OK;
+  });
+}
+
+ah_result ah_world_set_fixed_dt(ah_world *world, float fixed_dt) {
+  return guarded([&]() -> ah_result {
+    if (!world)
+      return invalid("world is NULL");
+    if (!std::isfinite(fixed_dt) || fixed_dt <= 0.f)
+      return invalid("the fixed dt has to be positive and finite");
+    world->systems.fixed_tick_rate = fixed_dt;
+    return AH_OK;
+  });
+}
+
+float ah_world_fixed_dt(const ah_world *world) {
+  return world ? world->systems.fixed_tick_rate : 0.f;
+}
+
+ah_result ah_world_set_max_fixed_ticks(ah_world *world, int32_t max_ticks) {
+  return guarded([&]() -> ah_result {
+    if (!world || max_ticks < 0)
+      return invalid("world is required and the cap can't be negative");
+    world->systems.max_fixed_ticks = max_ticks;
+    return AH_OK;
+  });
+}
+
+ah_result ah_world_set_time_scale(ah_world *world, float scale) {
+  return guarded([&]() -> ah_result {
+    if (!world || !finite_nonnegative(scale))
+      return invalid("the time scale has to be finite and not negative");
+    world->time_scale = scale;
+    return AH_OK;
+  });
+}
+
+float ah_world_time_scale(const ah_world *world) {
+  return world ? world->time_scale : 0.f;
+}
+
+ah_result ah_world_set_frozen(ah_world *world, ah_bool frozen) {
+  return guarded([&]() -> ah_result {
+    if (!world)
+      return invalid("world is NULL");
+    world->frozen = frozen != 0;
+    return AH_OK;
+  });
+}
+
+ah_bool ah_world_frozen(const ah_world *world) {
+  return world && world->frozen ? 1 : 0;
+}
+
+uint64_t ah_world_tick_count(const ah_world *world) {
+  return world ? world->ticks : 0;
+}
+
+double ah_world_sim_seconds(const ah_world *world) {
+  return world ? static_cast<double>(world->ticks) *
+                     world->systems.fixed_tick_rate
+               : 0.0;
+}
+
+ah_result ah_world_reset_clock(ah_world *world) {
+  return guarded([&]() -> ah_result {
+    if (!world)
+      return invalid("world is NULL");
+    if (world->driving)
+      return bad_state("the clock can't reset from inside a system");
+    world->ticks = 0;
+    world->systems.accumulator = 0.f;
+    return AH_OK;
+  });
+}
+
+ah_result ah_world_run(ah_world *world, float dt) {
+  return guarded([&]() -> ah_result {
+    if (!world || !finite_nonnegative(dt))
+      return invalid("world is required and dt can't be negative");
+    if (world->driving)
+      return bad_state("the world is already running a system");
+    int32_t ticks = 0;
+    if (const ah_result r = ticks_for(*world, scaled_dt(*world, dt), ticks);
+        r != AH_OK)
+      return r;
+    Drive drive(*world);
+    run_fixed_ticks(*world, ticks);
+    world->collection.merge_entity_arrays();
+    world->systems.tick_all(world->collection.get_entities_for_mod(),
+                            scaled_dt(*world, dt));
+    cleanup_now(*world);
+    world->systems.render(world->collection.get_entities_for_mod(), dt);
+    return AH_OK;
+  });
+}
+
+ah_result ah_world_update(ah_world *world, float dt) {
+  return guarded([&]() -> ah_result {
+    if (!world || !finite_nonnegative(dt))
+      return invalid("world is required and dt can't be negative");
+    if (world->driving)
+      return bad_state("the world is already running a system");
+    Drive drive(*world);
+    world->collection.merge_entity_arrays();
+    world->systems.tick_all(world->collection.get_entities_for_mod(),
+                            scaled_dt(*world, dt));
+    cleanup_now(*world);
+    return AH_OK;
+  });
+}
+
+ah_result ah_world_fixed(ah_world *world, float dt, int32_t *out_ticks) {
+  return guarded([&]() -> ah_result {
+    if (!world || !finite_nonnegative(dt))
+      return invalid("world is required and dt can't be negative");
+    if (world->driving)
+      return bad_state("the world is already running a system");
+    int32_t ticks = 0;
+    if (const ah_result r = ticks_for(*world, scaled_dt(*world, dt), ticks);
+        r != AH_OK)
+      return r;
+    {
+      Drive drive(*world);
+      run_fixed_ticks(*world, ticks);
+      cleanup_now(*world);
+    }
+    if (out_ticks)
+      *out_ticks = ticks;
+    return AH_OK;
+  });
+}
+
+ah_result ah_world_fixed_steps(ah_world *world, int32_t steps) {
+  return guarded([&]() -> ah_result {
+    if (!world || steps < 0)
+      return invalid("world is required and steps can't be negative");
+    if (world->driving)
+      return bad_state("the world is already running a system");
+    Drive drive(*world);
+    run_fixed_ticks(*world, steps);
+    cleanup_now(*world);
+    return AH_OK;
+  });
+}
+
+ah_result ah_world_render(ah_world *world, float dt) {
+  return guarded([&]() -> ah_result {
+    if (!world || !finite_nonnegative(dt))
+      return invalid("world is required and dt can't be negative");
+    if (world->driving)
+      return bad_state("the world is already running a system");
+    Drive drive(*world);
+    world->collection.merge_entity_arrays();
+    world->systems.render(world->collection.get_entities_for_mod(), dt);
+    return AH_OK;
+  });
+}
+
+double ah_time_seconds(void) { return graphics::get_time(); }
+float ah_time_frame_seconds(void) { return graphics::get_frame_time(); }
+float ah_time_delta_seconds(void) { return graphics::get_delta_time(); }
+float ah_time_fps(void) { return graphics::get_fps(); }
+
+void ah_input_set_test_mode(ah_bool enabled) {
+  testing::test_input::detail::test_mode = enabled != 0;
+}
+ah_bool ah_input_test_mode(void) {
+  return testing::test_input::detail::test_mode ? 1 : 0;
+}
+void ah_input_reset_frame(void) { testing::test_input::reset_frame(); }
+void ah_input_clear_injected(void) { testing::test_input::reset_all(); }
+
+ah_bool ah_input_key_pressed(int32_t key) {
+  return key >= 0 && key < 512 && graphics::is_key_pressed(key) ? 1 : 0;
+}
+ah_bool ah_input_key_pressed_repeat(int32_t key) {
+  return key >= 0 && key < 512 && graphics::is_key_pressed_repeat(key) ? 1
+                                                                        : 0;
+}
+ah_bool ah_input_key_down(int32_t key) {
+  return key >= 0 && key < 512 && graphics::is_key_down(key) ? 1 : 0;
+}
+ah_bool ah_input_key_released(int32_t key) {
+  return key >= 0 && key < 512 && graphics::is_key_released(key) ? 1 : 0;
+}
+int32_t ah_input_pop_key_pressed(void) { return graphics::get_key_pressed(); }
+int32_t ah_input_char_pressed(void) {
+  return testing::test_input::get_char_pressed(
+      [] { return graphics::PlatformAPI::get_char_pressed(); });
+}
+
+ah_vec2 ah_input_mouse_position(void) {
+  const auto pos = graphics::get_mouse_position();
+  return {pos.x, pos.y};
+}
+
+ah_vec2 ah_input_mouse_delta(void) {
+  if (testing::test_input::detail::test_mode) {
+    const auto delta = testing::input_injector::get_mouse_delta();
+    return {delta.x, delta.y};
+  }
+  const raylib::Vector2 delta = raylib::GetMouseDelta();
+  return {delta.x, delta.y};
+}
+
+ah_vec2 ah_input_mouse_wheel(void) {
+  if (testing::test_input::detail::test_mode) {
+    const auto wheel = testing::input_injector::consume_wheel();
+    return {wheel.x, wheel.y};
+  }
+  const raylib::Vector2 wheel = raylib::GetMouseWheelMoveV();
+  return {wheel.x, wheel.y};
+}
+
+ah_bool ah_input_mouse_button_pressed(int32_t button) {
+  return button >= 0 && button < 7 && graphics::is_mouse_button_pressed(button)
+             ? 1
+             : 0;
+}
+ah_bool ah_input_mouse_button_down(int32_t button) {
+  return button >= 0 && button < 7 && graphics::is_mouse_button_down(button)
+             ? 1
+             : 0;
+}
+ah_bool ah_input_mouse_button_released(int32_t button) {
+  return button >= 0 && button < 7 &&
+                 graphics::is_mouse_button_released(button)
+             ? 1
+             : 0;
+}
+
+ah_bool ah_input_gamepad_available(int32_t gamepad) {
+  return gamepad >= 0 &&
+                 testing::test_input::is_gamepad_available(
+                     gamepad, raylib::IsGamepadAvailable)
+             ? 1
+             : 0;
+}
+ah_bool ah_input_gamepad_button_pressed(int32_t gamepad, int32_t button) {
+  return gamepad >= 0 &&
+                 testing::test_input::is_gamepad_button_pressed(
+                     gamepad, button, raylib::IsGamepadButtonPressed)
+             ? 1
+             : 0;
+}
+ah_bool ah_input_gamepad_button_down(int32_t gamepad, int32_t button) {
+  return gamepad >= 0 &&
+                 testing::test_input::is_gamepad_button_down(
+                     gamepad, button, raylib::IsGamepadButtonDown)
+             ? 1
+             : 0;
+}
+float ah_input_gamepad_axis(int32_t gamepad, int32_t axis) {
+  return gamepad < 0 ? 0.f
+                     : testing::test_input::get_gamepad_axis(
+                           gamepad, axis, raylib::GetGamepadAxisMovement);
+}
+
+}
+
+namespace {
+
+ah_result check_key(int32_t key) {
+  return key < 0 || key >= 512 ? invalid("key codes run 0..511") : AH_OK;
+}
+
+template <typename F> ah_result inject_key(int32_t key, F &&fn) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = check_key(key); r != AH_OK)
+      return r;
+    fn(key);
+    return AH_OK;
+  });
+}
+
+ah_result check_gamepad(int32_t gamepad, bool connected) {
+  if (!testing::input_injector::is_valid_gamepad(gamepad))
+    return invalid("that gamepad id is out of range");
+  if (connected && !testing::input_injector::is_gamepad_available(gamepad))
+    return bad_state("that gamepad isn't connected in the injector");
+  return AH_OK;
+}
+
+}
+
+extern "C" {
+
+ah_result ah_input_inject_key_down(int32_t key) { return inject_key(key, testing::input_injector::set_key_down); }
+
+ah_result ah_input_inject_key_held(int32_t key) { return inject_key(key, testing::input_injector::set_key_held); }
+
+ah_result ah_input_inject_key_up(int32_t key) { return inject_key(key, testing::input_injector::set_key_up); }
+
+ah_result ah_input_inject_key_tap(int32_t key) { return inject_key(key, testing::test_input::push_key); }
+
+ah_result ah_input_inject_char(int32_t codepoint) {
+  return guarded([&]() -> ah_result {
+    if (codepoint <= 0 || codepoint > 0x10ffff ||
+        (codepoint >= 0xd800 && codepoint <= 0xdfff))
+      return invalid("that isn't a Unicode scalar value");
+    testing::test_input::push_char(codepoint);
+    return AH_OK;
+  });
+}
+
+ah_result ah_input_inject_text(const char *text) {
+  return guarded([&]() -> ah_result {
+    if (!text)
+      return invalid("text is NULL");
+    return testing::test_input::push_text(text)
+               ? AH_OK
+               : invalid("that text isn't valid UTF-8");
+  });
+}
+
+ah_result ah_input_inject_mouse_position(float x, float y) {
+  return guarded([&]() -> ah_result {
+    if (!std::isfinite(x) || !std::isfinite(y))
+      return invalid("the mouse position has to be finite");
+    testing::test_input::set_mouse_position(x, y);
+    return AH_OK;
+  });
+}
+
+ah_result ah_input_inject_mouse_delta(float x, float y) {
+  return guarded([&]() -> ah_result {
+    if (!std::isfinite(x) || !std::isfinite(y))
+      return invalid("the mouse delta has to be finite");
+    auto &mouse = testing::input_injector::detail::mouse;
+    mouse.active = true;
+    mouse.delta.x += x;
+    mouse.delta.y += y;
+    return AH_OK;
+  });
+}
+
+ah_result ah_input_inject_mouse_wheel(float x, float y) {
+  return guarded([&]() -> ah_result {
+    if (!std::isfinite(x) || !std::isfinite(y))
+      return invalid("the wheel delta has to be finite");
+    testing::input_injector::set_mouse_wheel(x, y);
+    return AH_OK;
+  });
+}
+
+ah_result ah_input_inject_mouse_button(int32_t button, ah_bool down) {
+  return guarded([&]() -> ah_result {
+    if (button == AH_MOUSE_RIGHT) {
+      testing::test_input::set_right_button_down(down != 0);
+      return AH_OK;
+    }
+    if (button != AH_MOUSE_LEFT && button != AH_MOUSE_MIDDLE) {
+      if (button < 0 || button >= 7)
+        return invalid("that mouse button is out of range");
+      return fail(AH_ERROR_UNSUPPORTED,
+                  "the injector models left, right, and middle only");
+    }
+    auto &mouse = testing::input_injector::detail::mouse;
+    mouse.active = true;
+    mouse.auto_release = false;
+    mouse.press_frames = 0;
+    const bool want = down != 0;
+    const bool left = button == AH_MOUSE_LEFT;
+    bool &is_down = left ? mouse.left_down : mouse.middle_down;
+    if (is_down != want) {
+      is_down = want;
+      if (want) {
+        (left ? mouse.just_pressed : mouse.middle_just_pressed) = true;
+        (left ? mouse.press_read : mouse.middle_press_read) = false;
+      } else {
+        (left ? mouse.just_released : mouse.middle_just_released) = true;
+      }
+    }
+    return AH_OK;
+  });
+}
+
+ah_result ah_input_inject_click(int32_t button, float x, float y) {
+  return guarded([&]() -> ah_result {
+    if (!std::isfinite(x) || !std::isfinite(y))
+      return invalid("the click position has to be finite");
+    switch (button) {
+    case AH_MOUSE_LEFT:
+      testing::test_input::simulate_click(x, y);
+      return AH_OK;
+    case AH_MOUSE_RIGHT:
+      testing::test_input::simulate_right_click(x, y);
+      return AH_OK;
+    case AH_MOUSE_MIDDLE:
+      testing::test_input::simulate_middle_click(x, y);
+      return AH_OK;
+    default:
+      if (button < 0 || button >= 7)
+        return invalid("that mouse button is out of range");
+      return fail(AH_ERROR_UNSUPPORTED,
+                  "the injector models left, right, and middle only");
+    }
+  });
+}
+
+ah_result ah_input_inject_gamepad_available(int32_t gamepad, ah_bool available) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = check_gamepad(gamepad, false); r != AH_OK)
+      return r;
+    testing::input_injector::set_gamepad_available(gamepad, available != 0);
+    return AH_OK;
+  });
+}
+
+ah_result ah_input_inject_gamepad_button(int32_t gamepad, int32_t button,
+                                         ah_bool down) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = check_gamepad(gamepad, true); r != AH_OK)
+      return r;
+    if (!testing::input_injector::is_valid_gamepad_button(button))
+      return invalid("that gamepad button is out of range");
+    if (down)
+      testing::input_injector::set_gamepad_button_down(gamepad, button);
+    else
+      testing::input_injector::set_gamepad_button_up(gamepad, button);
+    return AH_OK;
+  });
+}
+
+ah_result ah_input_inject_gamepad_tap(int32_t gamepad, int32_t button) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = check_gamepad(gamepad, true); r != AH_OK)
+      return r;
+    if (!testing::input_injector::is_valid_gamepad_button(button))
+      return invalid("that gamepad button is out of range");
+    testing::input_injector::tap_gamepad_button(gamepad, button);
+    return AH_OK;
+  });
+}
+
+ah_result ah_input_inject_gamepad_axis(int32_t gamepad, int32_t axis,
+                                       float value) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = check_gamepad(gamepad, true); r != AH_OK)
+      return r;
+    if (!testing::input_injector::is_valid_gamepad_axis(axis))
+      return invalid("that gamepad axis is out of range");
+    if (!std::isfinite(value))
+      return invalid("the axis value has to be finite");
+    testing::input_injector::set_gamepad_axis(gamepad, axis, value);
+    return AH_OK;
+  });
+}
+
+ah_result ah_files_init(const char *game_name, const char *root_folder) {
+  return guarded([&]() -> ah_result {
+    if (!game_name || !game_name[0])
+      return invalid("files need a game name");
+    auto scope = EntityHelper::ScopedCollection::use_default();
+    if (files::get_provider())
+      return bad_state("files are already initialized in this process");
+    files::init(game_name, root_folder ? root_folder : "resources");
+    return files::get_provider() ? AH_OK
+                                 : fail(AH_ERROR_BACKEND,
+                                        "files didn't register a provider");
+  });
+}
+
+ah_bool ah_files_initialized(void) {
+  auto scope = EntityHelper::ScopedCollection::use_default();
+  return files::get_provider() ? 1 : 0;
+}
+
+}
+
+namespace {
+
+template <typename F> ah_result path_out(char **out, bool needs_provider, F &&get) {
+  return guarded([&]() -> ah_result {
+    if (!out)
+      return invalid("path out parameter is NULL");
+    *out = nullptr;
+    auto scope = EntityHelper::ScopedCollection::use_default();
+    if (needs_provider && !files::get_provider())
+      return bad_state("files aren't initialized yet");
+    const std::filesystem::path path = get();
+    if (path.empty())
+      return fail(AH_ERROR_UNSUPPORTED,
+                  "this platform doesn't report that path");
+    *out = copy_string(path.string());
+    return AH_OK;
+  });
+}
+
+}
+
+extern "C" {
+
+ah_result ah_files_save_path(char **out_path) {
+  return path_out(out_path, true, [] { return files::get_save_path(); });
+}
+ah_result ah_files_config_path(char **out_path) {
+  return path_out(out_path, true, [] { return files::get_config_path(); });
+}
+ah_result ah_files_cache_path(char **out_path) {
+  return path_out(out_path, true, [] { return files::get_cache_path(); });
+}
+ah_result ah_files_resource_path(const char *group, const char *name,
+                                 char **out_path) {
+  if (!group || !name)
+    return guarded([] { return invalid("group and name are required"); });
+  return path_out(out_path, true,
+                  [&] { return files::get_resource_path(group, name); });
+}
+ah_result ah_files_executable_dir(char **out_path) {
+  return path_out(out_path, false, [] { return files::get_executable_dir(); });
+}
+ah_result ah_files_documents_path(char **out_path) {
+  return path_out(out_path, false,
+                  [] { return files::get_documents_path(); });
+}
+
+const char *ah_files_temp_suffix(void) { return files::TEMP_SUFFIX; }
+
+ah_bool ah_files_exists(const char *path) {
+  return path && files::file_exists(path) ? 1 : 0;
+}
+ah_bool ah_files_directory_exists(const char *path) {
+  return path && files::directory_exists(path) ? 1 : 0;
+}
+
+ah_result ah_files_ensure_directory(const char *path) {
+  return guarded([&]() -> ah_result {
+    if (!path || !path[0])
+      return invalid("a directory path is required");
+    auto scope = EntityHelper::ScopedCollection::use_default();
+    if (!files::get_provider())
+      return bad_state("files aren't initialized yet");
+    return files::ensure_directory_exists(path)
+               ? AH_OK
+               : fail(AH_ERROR_BACKEND, "the directory couldn't be created");
+  });
+}
+
+ah_result ah_files_read(const char *path, ah_buffer *out_bytes) {
+  return guarded([&]() -> ah_result {
+    if (!path || !out_bytes)
+      return invalid("path and out parameter are required");
+    *out_bytes = {};
+    const auto bytes = files::read_bytes(path);
+    if (!bytes)
+      return not_found("that file couldn't be read");
+    if (!bytes->empty()) {
+      out_bytes->data =
+          static_cast<unsigned char *>(std::malloc(bytes->size()));
+      if (!out_bytes->data)
+        throw std::bad_alloc();
+      std::memcpy(out_bytes->data, bytes->data(), bytes->size());
+      out_bytes->length = bytes->size();
+    }
+    return AH_OK;
+  });
+}
+
+ah_result ah_files_write_atomic(const char *path, const void *bytes,
+                                size_t length) {
+  return guarded([&]() -> ah_result {
+    if (!path || !path[0] || (length && !bytes))
+      return invalid("a path is required, and bytes for a nonzero length");
+    const std::string_view content(
+        length ? static_cast<const char *>(bytes) : "", length);
+    return files::write_string_atomic(path, content)
+               ? AH_OK
+               : fail(AH_ERROR_BACKEND,
+                      "the atomic writer failed; it returns one bool, so "
+                      "there's no step to report");
+  });
+}
+
+}
+
+#include "plugins/files.cpp"
