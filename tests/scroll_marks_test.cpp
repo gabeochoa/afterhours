@@ -54,7 +54,7 @@ std::vector<capture::DrawnCall> rects(Color c) {
       out.push_back(call);
   return out;
 }
-} // namespace
+}
 
 TEST(the_track_is_a_map_of_the_content) {
   HasScrollView s;
@@ -63,10 +63,10 @@ TEST(the_track_is_a_map_of_the_content) {
   const ScrollbarMetrics plain{.thickness = 14, .min_thumb = 24};
   const auto g = scrollbar_geometry(s, {10, 20, 200, 200}, true, plain);
   auto r = scroll_mark_rect({0, 0, kHit, Axis::Y}, s, true, g);
-  CHECK(r && r->y == 20.f && r->height == 2.f); // the floor
+  CHECK(r && r->y == 20.f && r->height == 2.f);
   r = scroll_mark_rect({400, 80, kHit, Axis::Y}, s, true, g);
   CHECK(r.has_value());
-  CHECK_APPROX(r->y, 120.f); // halfway down a 200px track
+  CHECK_APPROX(r->y, 120.f);
   CHECK_APPROX(r->height, 20.f);
   CHECK_APPROX(r->width, 14.f);
   r = scroll_mark_rect({800, 0, kHit, Axis::Y}, s, true, g);
@@ -115,9 +115,9 @@ void rendered(bool batched, bool classic) {
                   view_config(style).with_scroll_marks({
                       {80, 16, kHit, Axis::Y},
                       {400, 80, kHit, Axis::Y},
-                      {400, 16, kError, Axis::Y}, // later wins the overlap
+                      {400, 16, kError, Axis::Y},
                       {760, 16, kError, Axis::Y},
-                      {400, 16, kHit, Axis::X}, // wrong axis, not painted
+                      {400, 16, kHit, Axis::X},
                   }));
   div(h.context(), mk(view.ent(), 0),
       ComponentConfig{}.with_size({pixels(200), pixels(800)}));
@@ -139,7 +139,7 @@ void rendered(bool batched, bool classic) {
   }
   CHECK(hit_at >= 0 && error_at > hit_at);
 }
-} // namespace
+}
 TEST(marks_render_immediate) { rendered(false, false); }
 TEST(marks_render_batched) { rendered(true, false); }
 TEST(marks_ride_classic_chrome_in_both) {

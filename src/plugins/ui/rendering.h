@@ -1744,7 +1744,6 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
       // Every colour below carries the same opacity, so a bar that fades
       // (#682's WhileActive multiplies it in here) fades as one assembly
       // instead of leaving its bevels behind at full strength.
-      // After the thumb, in vector order; a later mark wins an overlap.
       const auto marks = [&] {
         for (const auto &mark : scroll.scroll_marks)
           if (const auto r = scroll_mark_rect(mark, scroll, vertical, geometry))
