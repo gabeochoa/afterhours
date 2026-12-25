@@ -98,6 +98,10 @@ AFTER_HOURS_REPLACE_LOGGING
 #define log_once_per(duration, level, ...) do {} while (0)
 ```
 
+AFTER_HOURS_LOG_ERROR_ABORTS
+- `log_error` prints, hands the line to `log_sink_fn`, then aborts. Off by default: errors from the built-in logger are non-fatal, which is a behaviour change that compiles cleanly for a game whose own logger asserted, so this restores the assert in one define. `log_v` at `LOG_ERROR` does not abort, because routed backend errors arrive that way. `VALIDATE` and a missing singleton abort either way
+- the built-in logger's other knobs are runtime calls, all defaulting to today's output: `afterhours::set_log_source_location(true)` prefixes lines that know their call site with `file:line:`, `set_log_category_level(afterhours::singleton_log_category, LogSeverity::LOG_WARN)` quiets the "Registered singleton" chatter without touching the global level, and `log_in_category(level, "audio", "...")` puts a game's own lines under a category. A category with a level uses it instead of the global one, in both directions; `set_log_category_prefix(true)` shows `[category]` in the line
+
 AFTER_HOURS_REPLACE_VALIDATE
 - the host defines `VALIDATE(condition, message)`; same one-statement rule
 

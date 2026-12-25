@@ -50,6 +50,9 @@ enum class LogSeverity {
   LOG_ERROR = 4,
 };
 
+// Startup chatter only; singleton errors stay uncategorized.
+inline constexpr const char *singleton_log_category = "ecs.singleton";
+
 } // namespace afterhours
 
 // The level argument to log_once_per, including for hosts that replace
@@ -76,6 +79,26 @@ inline void log_v(LogSeverity, std::string_view) {}
 
 template <typename... Args>
 inline void log_v(LogSeverity, const char *, Args &&...) {}
+
+inline void set_log_category_level(std::string_view, LogSeverity) {}
+
+inline void clear_log_category_level(std::string_view) {}
+
+inline LogSeverity get_log_category_level(std::string_view) {
+  return get_log_level();
+}
+
+inline void set_log_source_location(bool) {}
+
+inline bool log_source_location_shown() { return false; }
+
+inline void set_log_category_prefix(bool) {}
+
+inline bool log_category_prefix_shown() { return false; }
+
+template <typename... Args>
+inline void log_in_category(LogSeverity, std::string_view, const char *,
+                            Args &&...) {}
 
 } // namespace afterhours
 
@@ -116,8 +139,46 @@ inline LogSeverity get_log_level() {
   return min_log_level_storage().load(std::memory_order_relaxed);
 }
 
-inline void log_v(LogSeverity level, std::string_view message) {
-  if (level < get_log_level())
+namespace detail {
+
+template <typename... Args> struct located_format_string {
+  std::format_string<Args...> fmt;
+  std::source_location loc;
+  template <typename T>
+    requires(!std::same_as<std::decay_t<T>, located_format_string> &&
+             !std::same_as<std::decay_t<T>, std::format_string<Args...>>)
+  consteval located_format_string(
+      T &&s, std::source_location l = std::source_location::current())
+      : fmt(std::forward<T>(s)), loc(l) {}
+  located_format_string(
+      std::format_string<Args...> f,
+      std::source_location l = std::source_location::current())
+      : fmt(f), loc(l) {}
+};
+
+inline std::atomic<bool> log_source_location{false};
+
+inline std::atomic<bool> log_category_prefix{false};
+
+inline std::mutex log_category_mutex;
+
+inline std::unordered_map<std::string, LogSeverity> log_category_levels;
+
+// A set category level replaces the global, both directions.
+inline LogSeverity log_threshold(std::string_view category) {
+  if (!category.empty()) {
+    std::lock_guard<std::mutex> lock(log_category_mutex);
+    const auto it = log_category_levels.find(std::string(category));
+    if (it != log_category_levels.end())
+      return it->second;
+  }
+  return get_log_level();
+}
+
+inline void emit_log(LogSeverity level, std::string_view category,
+                     const std::source_location *loc,
+                     std::string_view message) {
+  if (level < log_threshold(category))
     return;
   const char *tag = "[INFO]";
   std::FILE *stream = stdout;
@@ -139,7 +200,20 @@ inline void log_v(LogSeverity level, std::string_view message) {
     stream = stderr;
     break;
   }
-  const std::string text{message};
+  std::string text;
+  if (loc && log_source_location.load(std::memory_order_relaxed)) {
+    text += loc->file_name();
+    text += ":";
+    text += std::to_string(loc->line());
+    text += ": ";
+  }
+  if (!category.empty() &&
+      log_category_prefix.load(std::memory_order_relaxed)) {
+    text += "[";
+    text += category;
+    text += "] ";
+  }
+  text += message;
   static std::recursive_mutex mutex;
   std::lock_guard<std::recursive_mutex> lock(mutex);
   std::fprintf(stream, "%s %s\n", tag, text.c_str());
@@ -147,39 +221,115 @@ inline void log_v(LogSeverity level, std::string_view message) {
     log_sink_fn(tag, text.c_str());
 }
 
+}
+
+inline void set_log_category_level(std::string_view category,
+                                   LogSeverity level) {
+  if (category.empty())
+    return;
+  std::lock_guard<std::mutex> lock(detail::log_category_mutex);
+  detail::log_category_levels[std::string(category)] = level;
+}
+
+inline void clear_log_category_level(std::string_view category) {
+  std::lock_guard<std::mutex> lock(detail::log_category_mutex);
+  detail::log_category_levels.erase(std::string(category));
+}
+
+inline LogSeverity get_log_category_level(std::string_view category) {
+  return detail::log_threshold(category);
+}
+
+inline void set_log_source_location(bool shown) {
+  detail::log_source_location.store(shown,
+                                              std::memory_order_relaxed);
+}
+
+inline bool log_source_location_shown() {
+  return detail::log_source_location.load(
+      std::memory_order_relaxed);
+}
+
+inline void set_log_category_prefix(bool shown) {
+  detail::log_category_prefix.store(shown,
+                                              std::memory_order_relaxed);
+}
+
+inline bool log_category_prefix_shown() {
+  return detail::log_category_prefix.load(
+      std::memory_order_relaxed);
+}
+
+inline void log_v(LogSeverity level, std::string_view message) {
+  detail::emit_log(level, {}, nullptr, message);
+}
+
 template <typename... Args>
-inline void log_v(LogSeverity level, std::format_string<Args...> fmt,
+inline void log_v(LogSeverity level,
+                  detail::located_format_string<std::type_identity_t<Args>...>
+                      fmt,
                   Args &&...args) {
   if (level < get_log_level())
     return;
-  const std::string message = std::format(fmt, std::forward<Args>(args)...);
-  log_v(level, std::string_view{message});
+  const std::string message =
+      std::format(fmt.fmt, std::forward<Args>(args)...);
+  detail::emit_log(level, {}, &fmt.loc, message);
+}
+
+template <typename... Args>
+inline void log_in_category(
+    LogSeverity level, std::string_view category,
+    detail::located_format_string<std::type_identity_t<Args>...> fmt,
+    Args &&...args) {
+  if (level < detail::log_threshold(category))
+    return;
+  const std::string message =
+      std::format(fmt.fmt, std::forward<Args>(args)...);
+  detail::emit_log(level, category, &fmt.loc, message);
 }
 
 } // namespace afterhours
 
 template <typename... Args>
-inline void log_trace(std::format_string<Args...> fmt, Args &&...args) {
+inline void log_trace(
+    afterhours::detail::located_format_string<
+        std::type_identity_t<Args>...> fmt,
+    Args &&...args) {
   afterhours::log_v(afterhours::LogSeverity::LOG_TRACE, fmt,
                     std::forward<Args>(args)...);
 }
 
 template <typename... Args>
-inline void log_info(std::format_string<Args...> fmt, Args &&...args) {
+inline void log_info(
+    afterhours::detail::located_format_string<
+        std::type_identity_t<Args>...> fmt,
+    Args &&...args) {
   afterhours::log_v(afterhours::LogSeverity::LOG_INFO, fmt,
                     std::forward<Args>(args)...);
 }
 
 template <typename... Args>
-inline void log_warn(std::format_string<Args...> fmt, Args &&...args) {
+inline void log_warn(
+    afterhours::detail::located_format_string<
+        std::type_identity_t<Args>...> fmt,
+    Args &&...args) {
   afterhours::log_v(afterhours::LogSeverity::LOG_WARN, fmt,
                     std::forward<Args>(args)...);
 }
 
 template <typename... Args>
-inline void log_error(std::format_string<Args...> fmt, Args &&...args) {
+inline void log_error(
+    afterhours::detail::located_format_string<
+        std::type_identity_t<Args>...> fmt,
+    Args &&...args) {
   afterhours::log_v(afterhours::LogSeverity::LOG_ERROR, fmt,
                     std::forward<Args>(args)...);
+#if defined(AFTER_HOURS_LOG_ERROR_ABORTS)
+  // log_error only; routed log_v errors never abort.
+  std::fflush(stderr);
+  std::fflush(stdout);
+  std::abort();
+#endif
 }
 
 template <typename... Args>
@@ -187,28 +337,13 @@ inline void log_clean(std::format_string<Args...>, Args &&...) {
   // For now, clean logging is disabled
 }
 
-namespace afterhours::detail {
-
-// A format string that also remembers where it was written, so
-// log_once_per can throttle each call site on its own.
-template <typename... Args> struct once_format_string {
-  std::format_string<Args...> fmt;
-  std::source_location loc;
-  template <typename T>
-  consteval once_format_string(
-      T &&s, std::source_location l = std::source_location::current())
-      : fmt(std::forward<T>(s)), loc(l) {}
-};
-
-} // namespace afterhours::detail
-
 // The int is a VENDOR_LOG_* level. Throttling keys on the call site and
 // the format text, so two warnings never share a window just because
 // they share a level.
 template <typename Duration, typename... Args>
 inline void log_once_per(
     Duration interval, int vendor_level,
-    afterhours::detail::once_format_string<std::type_identity_t<Args>...> fmt,
+    afterhours::detail::located_format_string<std::type_identity_t<Args>...> fmt,
     Args &&...args) {
   using afterhours::LogSeverity;
   const LogSeverity level = vendor_level >= VENDOR_LOG_ERROR ? LogSeverity::LOG_ERROR
@@ -231,7 +366,9 @@ inline void log_once_per(
       return;
     last[key] = now;
   }
-  afterhours::log_v(level, fmt.fmt, std::forward<Args>(args)...);
+  const std::string message =
+      std::format(fmt.fmt, std::forward<Args>(args)...);
+  afterhours::detail::emit_log(level, {}, &fmt.loc, message);
 }
 
 #else
@@ -248,6 +385,26 @@ inline void log_v(LogSeverity, std::string_view) {}
 
 template <typename... Args>
 inline void log_v(LogSeverity, const char *, Args &&...) {}
+
+inline void set_log_category_level(std::string_view, LogSeverity) {}
+
+inline void clear_log_category_level(std::string_view) {}
+
+inline LogSeverity get_log_category_level(std::string_view) {
+  return get_log_level();
+}
+
+inline void set_log_source_location(bool) {}
+
+inline bool log_source_location_shown() { return false; }
+
+inline void set_log_category_prefix(bool) {}
+
+inline bool log_category_prefix_shown() { return false; }
+
+template <typename... Args>
+inline void log_in_category(LogSeverity, std::string_view, const char *,
+                            Args &&...) {}
 
 } // namespace afterhours
 

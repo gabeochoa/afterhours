@@ -43,6 +43,20 @@ int main() {
   log_trace("stub trace {}", 1);
   log_info("stub info");
   log_once_per(std::chrono::milliseconds(1), 7, "stub once");
+  afterhours::set_log_category_level(afterhours::singleton_log_category,
+                                     afterhours::LogSeverity::LOG_WARN);
+  afterhours::clear_log_category_level("audio");
+  afterhours::set_log_source_location(true);
+  afterhours::set_log_category_prefix(true);
+  if (afterhours::log_source_location_shown() ||
+      afterhours::log_category_prefix_shown() ||
+      afterhours::get_log_category_level("audio") !=
+          afterhours::LogSeverity::LOG_INFO) {
+    std::fprintf(stderr, "stub category knobs should stay off\n");
+    return 1;
+  }
+  afterhours::log_in_category(afterhours::LogSeverity::LOG_INFO, "audio",
+                              "stub categorized {}", 1);
   std::printf("logging_stubs_test: ok\n");
   return 0;
 }
