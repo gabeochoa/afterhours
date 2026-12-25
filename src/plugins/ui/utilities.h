@@ -284,7 +284,6 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
     systems.push_back(
         std::make_unique<ui::HandleScrollInput<InputAction>>());
     systems.push_back(std::make_unique<ui::SyncScrollViews>());
-    // Scroll moved after layout; repin.
     systems.push_back(std::make_unique<ui::ApplyStickyChildren>());
     systems.push_back(
         std::make_unique<ui::CloseDropdownOnClickOutside<InputAction>>());

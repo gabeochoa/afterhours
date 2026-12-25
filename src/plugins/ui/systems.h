@@ -639,7 +639,7 @@ private:
   }
 };
 
-// Shift whole subtree. Repin after measure/sync/focus reveal; absolute target is idempotent.
+// Repin after measure/sync/reveal; absolute target, so idempotent.
 struct ApplyStickyChildren : System<HasSticky, UIComponent> {
   virtual void for_each_with(Entity &entity, HasSticky &sticky,
                              UIComponent &cmp, float) override {

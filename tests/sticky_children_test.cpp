@@ -495,7 +495,7 @@ TEST(sticky_pipeline_repins_after_scroll_input) {
 
   const EntityID view_id = build();
   auto &sv = UICollectionHolder::getEntityForID(view_id).asE().get<HasScrollView>();
-  sv.scroll_smoothing = 0.5f; // glide: ease moves offset halfway each frame
+  sv.scroll_smoothing = 0.5f;
   sv.scroll_target.y = 120.f;
 
   layout.once(dt);
