@@ -20,9 +20,7 @@ namespace g = afterhours::graphics;
 
 extern "C" void metal_set_accepts_first_mouse(bool accepts);
 
-// Default run checks the class only. AFTERHOURS_WINDOWED_TEST=1 (plus
-// AFTERHOURS_TEST_ACCEPTS_FIRST_MOUSE=0 for the off arm) uses a real window;
-// neither presses from outside, which needs #667's driver and focus theft.
+// AFTERHOURS_WINDOWED_TEST=1 opens a real window; default checks the class.
 static int checks = 0;
 static int failures = 0;
 static void check(bool condition, const char *message) {
