@@ -382,4 +382,228 @@ TEST(public_wrap_text_lines_matches_the_detail_helper) {
           got[i].width == want[i].width);
 }
 
+// Reference is the replaced word-by-word walk, kept verbatim.
+namespace {
+template <typename MeasureRangeFn>
+static inline std::vector<afterhours::ui::detail::WrappedLine>
+wrap_ranges_word_by_word(const std::string &text, float max_width,
+            MeasureRangeFn &&measure_range) {
+  std::vector<afterhours::ui::detail::WrappedLine> lines;
+  size_t source_begin = 0;
+  while (true) {
+    const size_t nl = text.find('\n', source_begin);
+    const size_t source_end = nl == std::string::npos ? text.size() : nl;
+    if (measure_range(source_begin, source_end) <= max_width) {
+      lines.push_back({source_begin, source_end});
+      if (nl == std::string::npos)
+        return lines;
+      source_begin = nl + 1;
+      continue;
+    }
+    size_t begin = source_begin;
+    size_t end = source_begin;
+    size_t i = source_begin;
+    while (i < source_end) {
+      size_t word = i;
+      while (word < source_end && text[word] == ' ')
+        word++;
+      if (word == source_end)
+        break;
+      size_t word_end = word;
+      while (word_end < source_end && text[word_end] != ' ')
+        word_end++;
+      if (end > begin && measure_range(begin, word_end) > max_width) {
+        lines.push_back({begin, end});
+        begin = word;
+      }
+      if ((end <= begin || begin == word) &&
+          measure_range(begin, word_end) > max_width) {
+        const size_t base = begin;
+        std::vector<afterhours::ui::UnitSpan> graphemes;
+        afterhours::ui::split_graphemes(std::string_view(text).substr(base, word_end - base),
+                        graphemes);
+        size_t first = 0;
+        while (measure_range(base + graphemes[first].begin, word_end) >
+               max_width) {
+          size_t lo = first + 1;
+          size_t hi = graphemes.size();
+          while (lo < hi) {
+            const size_t mid = lo + (hi - lo + 1) / 2;
+            if (measure_range(base + graphemes[first].begin,
+                              base + graphemes[mid - 1].end) <= max_width)
+              lo = mid;
+            else
+              hi = mid - 1;
+          }
+          if (lo == graphemes.size())
+            break;
+          lines.push_back({base + graphemes[first].begin,
+                           base + graphemes[lo - 1].end});
+          first = lo;
+        }
+        begin = base + graphemes[first].begin;
+      }
+      end = word_end;
+      i = word_end;
+    }
+    lines.push_back({begin, source_end});
+    if (nl == std::string::npos)
+      return lines;
+    source_begin = nl + 1;
+  }
+}
+
+float proportional(const std::string &s) {
+  float width = 0.f;
+  for (size_t i = 0; i < s.size(); i++) {
+    const char c = s[i];
+    width += c == ' '    ? 4.f
+             : c == 'i' || c == 'l' || c == '.' || c == ',' ? 3.f
+             : c == 'm' || c == 'w' || c == 'A' || c == 'V' ? 13.f
+                                                            : 8.f;
+    if (i > 0)
+      width += 1.f;
+    if (i > 0 && ((s[i - 1] == 'A' && c == 'V') ||
+                  (s[i - 1] == 'T' && c == 'o') ||
+                  (s[i - 1] == 'y' && c == 'e')))
+      width -= 3.f;
+  }
+  return width;
+}
+
+float per_codepoint(const std::string &s) {
+  size_t points = 0;
+  for (unsigned char c : s)
+    if ((c & 0xC0) != 0x80)
+      points++;
+  return points == 0 ? 0.f : static_cast<float>(points) * 12.f +
+                                   static_cast<float>(points - 1) * 2.f;
+}
+struct WrapWork {
+  std::size_t lines, want, fast_calls, fast_bytes, slow_calls, slow_bytes;
+};
+WrapWork compare_wrap_work(const std::string &text, float width) {
+  size_t calls = 0, bytes = 0;
+  const auto counted = [&](const std::string &s) {
+    calls++;
+    bytes += s.size();
+    return measure10(s);
+  };
+  const auto lines =
+      afterhours::ui::detail::wrapped_line_count(text, width, counted);
+  const size_t fast_calls = calls, fast_bytes = bytes;
+  calls = bytes = 0;
+  const auto want = wrap_ranges_word_by_word(
+      text, width, [&](size_t b, size_t e) {
+        return counted(text.substr(b, e - b));
+      });
+  return {lines, want.size(), fast_calls, fast_bytes, calls, bytes};
+}
+}
+
+TEST(galloping_wrap_agrees_with_the_word_by_word_walk) {
+  const std::string corpus[] = {
+      "the quick brown fox jumps over the lazy dog and then keeps going "
+      "for a while longer than one line could possibly hold",
+      "  indented words here and more words after them to wrap around",
+      "a    b    c     d e      f",
+      "trailing spaces have width   ",
+      "                    ",
+      "x",
+      "alpha\n\nbeta gamma delta epsilon zeta eta theta",
+      "see abcdefghij ok then supercalifragilisticexpialidocious done",
+      "AVAILABLE Total yield AV To ye AVAILABLE Total yield",
+      "one\ttwo three\tfour five six seven",
+      "\xC3\xA9t\xC3\xA9 \xE6\x97\xa5\xE6\x9C\xAC\xE8\xAA\x9E \xF0\x9F\x98\x80 smile "
+      "cafe\xCC\x81 combining marks " "e\xCC\x81" "e\xCC\x81" "e\xCC\x81" "e\xCC\x81",
+      "a b c d e f g h i j k l m n o p q r s t u v w x y z",
+      "word " "word " "word " "word " "word " "word " "word " "word "
+      "word " "word " "word " "word " "word " "word " "word " "word",
+      "no-spaces-at-all-in-this-one-just-a-long-hyphenated-thing-to-break",
+  };
+  const std::function<float(const std::string &)> metrics[] = {
+      measure10, proportional, per_codepoint};
+  int cases = 0;
+  int disagreements = 0;
+  for (const auto &metric : metrics)
+    for (const std::string &text : corpus)
+      for (float width = 5.f; width <= 600.f; width += 7.5f) {
+        cases++;
+        const auto range = [&](size_t begin, size_t end) {
+          return metric(text.substr(begin, end - begin));
+        };
+        const auto want = wrap_ranges_word_by_word(text, width, range);
+        const auto got =
+            afterhours::ui::detail::wrap_ranges(text, width, range);
+        const std::size_t count =
+            afterhours::ui::detail::wrapped_line_count(text, width, metric);
+        bool same = got.size() == want.size() && count == want.size();
+        for (size_t i = 0; same && i < want.size(); i++)
+          same = got[i].begin == want[i].begin && got[i].end == want[i].end;
+        if (!same) {
+          if (disagreements < 3)
+            fprintf(stderr,
+                    "        width %.1f: %zu lines against %zu, count %zu, "
+                    "text \"%s\"\n",
+                    width, got.size(), want.size(), count, text.c_str());
+          disagreements++;
+        }
+      }
+  CHECK(cases > 3000);
+  CHECK(disagreements == 0);
+}
+
+TEST(wrapped_line_count_measures_far_less_than_a_walk) {
+  std::string text;
+  for (int i = 0; i < 400; i++)
+    text += i ? " word" : "word";
+  const auto uniform = compare_wrap_work(text, 1000.f);
+  CHECK(uniform.lines == uniform.want);
+  CHECK(uniform.lines == 20);
+  printf("        400 words: %zu measures / %zu bytes against %zu / %zu\n",
+         uniform.fast_calls, uniform.fast_bytes, uniform.slow_calls,
+         uniform.slow_bytes);
+  CHECK(uniform.fast_calls * 2 < uniform.slow_calls);
+  CHECK(uniform.fast_bytes * 2 < uniform.slow_bytes);
+
+  std::string prose;
+  const char *vocabulary[] = {"a", "transcript", "of", "messages",
+                              "wrapping", "in", "a", "column", "whose",
+                              "width", "changed", "under", "it"};
+  for (int i = 0; i < 400; i++) {
+    if (i)
+      prose += ' ';
+    prose += vocabulary[(i * 7 + i / 13) % 13];
+  }
+  const auto uneven = compare_wrap_work(prose, 700.f);
+  CHECK(uneven.lines == uneven.want);
+  printf("        uneven: %zu measures / %zu bytes against %zu / %zu\n",
+         uneven.fast_calls, uneven.fast_bytes, uneven.slow_calls,
+         uneven.slow_bytes);
+  CHECK(uneven.fast_calls * 2 < uneven.slow_calls);
+  CHECK(uneven.fast_bytes < uneven.slow_bytes);
+
+  size_t calls = 0;
+  const auto counted = [&](const std::string &s) {
+    calls++;
+    return measure10(s);
+  };
+  CHECK(afterhours::ui::detail::wrapped_line_count(text, 100000.f, counted) ==
+        1);
+  CHECK(calls == 1);
+  CHECK(afterhours::ui::detail::wrapped_line_count("", 100.f, measure10) == 1);
+  CHECK(afterhours::ui::detail::wrapped_line_count("a b\nc", 0.f, measure10) ==
+        1);
+}
+
+TEST(public_wrapped_line_count_matches_wrap_text) {
+  ui_test::ImmTestHarness h;
+  const std::string text =
+      "the quick brown fox jumps over the lazy dog\nand again, at length, "
+      "until the box has to grow";
+  for (float width : {60.f, 100.f, 173.f, 1000.f})
+    CHECK(afterhours::ui::wrapped_line_count(text, width, "__default", 20.f) ==
+          afterhours::ui::wrap_text(text, width, "__default", 20.f).size());
+}
+
 int main() { return ui_test::run_registered_tests("text wrap tests"); }

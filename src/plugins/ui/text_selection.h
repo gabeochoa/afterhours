@@ -261,73 +261,127 @@ struct WrappedLine {
   float width = 0.f;
 };
 
+// Candidates are measured whole; this assumes prefix width doesn't shrink.
+template <typename MeasureRangeFn, typename EmitFn>
+static inline void wrap_ranges_into(const std::string &text, float max_width,
+                                    MeasureRangeFn &&measure_range,
+                                    EmitFn &&emit) {
+  std::vector<std::pair<size_t, size_t>> words;
+  std::vector<UnitSpan> graphemes;
+  size_t source_begin = 0;
+  while (true) {
+    const size_t nl = text.find('\n', source_begin);
+    const size_t source_end = nl == std::string::npos ? text.size() : nl;
+    const float source_width = measure_range(source_begin, source_end);
+    if (source_width <= max_width) {
+      emit(source_begin, source_end);
+    } else {
+      words.clear();
+      for (size_t i = source_begin; i < source_end;) {
+        if (text[i] == ' ') {
+          i++;
+          continue;
+        }
+        size_t word_end = i;
+        while (word_end < source_end && text[word_end] != ' ')
+          word_end++;
+        words.emplace_back(i, word_end);
+        i = word_end;
+      }
+      if (words.empty()) {
+        emit(source_begin, source_end);
+      } else {
+        const size_t last = words.size() - 1;
+        size_t begin = source_begin;
+        size_t first = 0;
+        size_t hint = std::max<size_t>(
+            1, static_cast<size_t>(static_cast<float>(words.size()) *
+                                   max_width / source_width));
+        while (true) {
+          if (measure_range(begin, words[first].second) > max_width) {
+            const size_t base = begin;
+            const size_t word_end = words[first].second;
+            split_graphemes(
+                std::string_view(text).substr(base, word_end - base),
+                graphemes);
+            size_t at = 0;
+            while (measure_range(base + graphemes[at].begin, word_end) >
+                   max_width) {
+              size_t lo = at + 1;
+              size_t hi = graphemes.size();
+              while (lo < hi) {
+                const size_t mid = lo + (hi - lo + 1) / 2;
+                if (measure_range(base + graphemes[at].begin,
+                                  base + graphemes[mid - 1].end) <= max_width)
+                  lo = mid;
+                else
+                  hi = mid - 1;
+              }
+              if (lo == graphemes.size())
+                break;
+              emit(base + graphemes[at].begin, base + graphemes[lo - 1].end);
+              at = lo;
+            }
+            begin = base + graphemes[at].begin;
+          }
+
+          size_t lo = first;
+          size_t hi = last;
+          bool hi_overflows = false;
+          const size_t guess = std::min(last, first + hint - 1);
+          if (guess > first) {
+            if (measure_range(begin, words[guess].second) <= max_width)
+              lo = guess;
+            else {
+              hi = guess;
+              hi_overflows = true;
+            }
+          }
+          for (size_t step = 1; !hi_overflows && lo < last; step *= 2) {
+            const size_t candidate = std::min(last, lo + step);
+            if (measure_range(begin, words[candidate].second) > max_width) {
+              hi = candidate;
+              hi_overflows = true;
+              break;
+            }
+            lo = candidate;
+          }
+          if (hi_overflows) {
+            while (hi - lo > 1) {
+              const size_t mid = lo + (hi - lo) / 2;
+              if (measure_range(begin, words[mid].second) <= max_width)
+                lo = mid;
+              else
+                hi = mid;
+            }
+          }
+          hint = lo - first + 1;
+          if (lo == last) {
+            emit(begin, source_end);
+            break;
+          }
+          emit(begin, words[lo].second);
+          first = lo + 1;
+          begin = words[first].first;
+        }
+      }
+    }
+    if (nl == std::string::npos)
+      return;
+    source_begin = nl + 1;
+  }
+}
+
 template <typename MeasureRangeFn>
 static inline std::vector<WrappedLine>
 wrap_ranges(const std::string &text, float max_width,
             MeasureRangeFn &&measure_range) {
   std::vector<WrappedLine> lines;
-  size_t source_begin = 0;
-  while (true) {
-    const size_t nl = text.find('\n', source_begin);
-    const size_t source_end = nl == std::string::npos ? text.size() : nl;
-    if (measure_range(source_begin, source_end) <= max_width) {
-      lines.push_back({source_begin, source_end});
-      if (nl == std::string::npos)
-        return lines;
-      source_begin = nl + 1;
-      continue;
-    }
-    size_t begin = source_begin;
-    size_t end = source_begin;
-    size_t i = source_begin;
-    while (i < source_end) {
-      size_t word = i;
-      while (word < source_end && text[word] == ' ')
-        word++;
-      if (word == source_end)
-        break;
-      size_t word_end = word;
-      while (word_end < source_end && text[word_end] != ' ')
-        word_end++;
-      if (end > begin && measure_range(begin, word_end) > max_width) {
-        lines.push_back({begin, end});
-        begin = word;
-      }
-      if ((end <= begin || begin == word) &&
-          measure_range(begin, word_end) > max_width) {
-        const size_t base = begin;
-        std::vector<UnitSpan> graphemes;
-        split_graphemes(std::string_view(text).substr(base, word_end - base),
-                        graphemes);
-        size_t first = 0;
-        while (measure_range(base + graphemes[first].begin, word_end) >
-               max_width) {
-          size_t lo = first + 1;
-          size_t hi = graphemes.size();
-          while (lo < hi) {
-            const size_t mid = lo + (hi - lo + 1) / 2;
-            if (measure_range(base + graphemes[first].begin,
-                              base + graphemes[mid - 1].end) <= max_width)
-              lo = mid;
-            else
-              hi = mid - 1;
-          }
-          if (lo == graphemes.size())
-            break;
-          lines.push_back({base + graphemes[first].begin,
-                           base + graphemes[lo - 1].end});
-          first = lo;
-        }
-        begin = base + graphemes[first].begin;
-      }
-      end = word_end;
-      i = word_end;
-    }
-    lines.push_back({begin, source_end});
-    if (nl == std::string::npos)
-      return lines;
-    source_begin = nl + 1;
-  }
+  wrap_ranges_into(text, max_width, measure_range,
+                   [&](size_t begin, size_t end) {
+                     lines.push_back({begin, end});
+                   });
+  return lines;
 }
 
 struct JoinedRuns {
@@ -463,6 +517,16 @@ text_run_offsets(const TextRunLine &line, MeasureFn &&measure,
   return offsets;
 }
 
+template <typename MeasureFn> struct RangeProbe {
+  const std::string &text;
+  MeasureFn &measure;
+  std::string probe;
+  float operator()(size_t begin, size_t end) {
+    probe.assign(text, begin, end - begin);
+    return measure(probe);
+  }
+};
+
 template <typename MeasureFn>
 static inline std::vector<std::string>
 wrap_text_to_width(const std::string &text, float max_width,
@@ -470,26 +534,36 @@ wrap_text_to_width(const std::string &text, float max_width,
   if (text.empty() || max_width <= 0.f)
     return {text};
   std::vector<std::string> lines;
-  for (const WrappedLine &line :
-       wrap_ranges(text, max_width, [&](size_t begin, size_t end) {
-         return measure(text.substr(begin, end - begin));
-       }))
-    lines.push_back(text.substr(line.begin, line.end - line.begin));
+  RangeProbe probe{text, measure};
+  wrap_ranges_into(text, max_width, probe, [&](size_t begin, size_t end) {
+    lines.push_back(text.substr(begin, end - begin));
+  });
   return lines;
 }
 
 template <typename MeasureFn>
 static inline std::vector<WrappedLine>
 wrap_lines(const std::string &text, float max_width, MeasureFn &&measure) {
+  RangeProbe measure_range{text, measure};
   std::vector<WrappedLine> lines =
-      max_width <= 0.f
-          ? std::vector<WrappedLine>{{0, text.size()}}
-          : wrap_ranges(text, max_width, [&](size_t begin, size_t end) {
-              return measure(text.substr(begin, end - begin));
-            });
+      max_width <= 0.f ? std::vector<WrappedLine>{{0, text.size()}}
+                       : wrap_ranges(text, max_width, measure_range);
   for (WrappedLine &line : lines)
     if (line.end > line.begin)
-      line.width = measure(text.substr(line.begin, line.end - line.begin));
+      line.width = measure_range(line.begin, line.end);
+  return lines;
+}
+
+template <typename MeasureFn>
+static inline std::size_t
+wrapped_line_count(const std::string &text, float max_width,
+                   MeasureFn &&measure) {
+  if (text.empty() || max_width <= 0.f)
+    return 1;
+  RangeProbe probe{text, measure};
+  std::size_t lines = 0;
+  wrap_ranges_into(text, max_width, probe,
+                   [&](size_t, size_t) { lines++; });
   return lines;
 }
 
@@ -769,18 +843,29 @@ template <typename Measure2DFn>
 static inline WrappedTextMetrics
 measure_wrapped(const std::string &text, float max_width,
                 Measure2DFn &&measure2d) {
-  std::vector<std::string> lines = wrap_text_to_width(
-      text, max_width, [&](const std::string &s) { return measure2d(s).x; });
   WrappedTextMetrics m;
-  m.line_count = static_cast<int>(lines.size());
   // Line height from a representative non-empty line (blank lines still occupy
   // one line of height); fall back to the whole-text measure.
   float line_h = 0.f;
-  for (const auto &l : lines) {
-    Vector2Type ls = measure2d(l);
+  std::string probe;
+  const auto note = [&](size_t begin, size_t end) {
+    m.line_count++;
+    probe.assign(text, begin, end - begin);
+    const Vector2Type ls = measure2d(probe);
     m.width = std::max(m.width, ls.x);
-    if (!l.empty())
+    if (end > begin)
       line_h = std::max(line_h, ls.y);
+  };
+  if (text.empty() || max_width <= 0.f) {
+    note(0, text.size());
+  } else {
+    wrap_ranges_into(
+        text, max_width,
+        [&](size_t begin, size_t end) {
+          probe.assign(text, begin, end - begin);
+          return measure2d(probe).x;
+        },
+        note);
   }
   if (line_h <= 0.f)
     line_h = measure2d(text).y;
