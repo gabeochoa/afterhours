@@ -266,6 +266,8 @@ struct ComponentConfig {
   static constexpr const char *DEFAULT_DROPDOWN_OPEN = " ^";
   std::optional<std::string> dropdown_open_indicator;
   std::optional<std::string> dropdown_closed_indicator;
+  // 0 is uncapped.
+  size_t dropdown_max_visible_rows = 0;
 
   // Text area (multiline) configuration
   std::optional<Size> text_area_line_height; // Line height (default: 20px)
@@ -549,6 +551,10 @@ struct ComponentConfig {
                                             const std::string &open) {
     dropdown_closed_indicator = closed;
     dropdown_open_indicator = open;
+    return *this;
+  }
+  ComponentConfig &with_dropdown_max_visible_rows(size_t rows) {
+    dropdown_max_visible_rows = rows;
     return *this;
   }
 
@@ -1697,6 +1703,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       if (merged.dropdown_open_indicator != overrides.dropdown_open_indicator) merged.dropdown_open_indicator = overrides.dropdown_open_indicator;
     if (overrides.dropdown_closed_indicator.has_value())
       if (merged.dropdown_closed_indicator != overrides.dropdown_closed_indicator) merged.dropdown_closed_indicator = overrides.dropdown_closed_indicator;
+    if (overrides.dropdown_max_visible_rows != 0)
+      merged.dropdown_max_visible_rows = overrides.dropdown_max_visible_rows;
 
     // Button and icon
     if (overrides.button_variant != ButtonVariant::Filled)
