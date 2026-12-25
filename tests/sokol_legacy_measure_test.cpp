@@ -23,7 +23,6 @@ static void check(bool cond, const std::string &what) {
   }
 }
 
-// Iterator, not fonsDrawText: no vertices outside a pass.
 static void pack(FONScontext *ctx, const char *text) {
   FONStextIter iter;
   FONSquad quad{};

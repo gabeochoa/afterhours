@@ -1013,8 +1013,7 @@ struct MetalPlatformAPI {
   }
 
   // ── Text measurement ──
-  // UI advances, not fonsTextBounds: bounds omits atlas-refused glyphs.
-  // Rasterises nothing; uncovered codepoints measure the placeholder.
+  // UI advances, not fonsTextBounds (omits refused glyphs).
   static int measure_text(const char *text, int font_size) {
     if (!text || font_size <= 0)
       return 0;
