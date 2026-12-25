@@ -83,7 +83,6 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
     found = true;
   }
 
-  // Card interior as a rectangle: rounding it would need an offscreen pass.
   {
     const Entity *current = &entity;
     for (int depth = 0; current && depth < 64; depth++) {

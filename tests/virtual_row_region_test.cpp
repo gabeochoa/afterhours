@@ -124,7 +124,7 @@ size_t count_color(const std::vector<uint8_t> &pixels, Color c) {
   return n;
 }
 
-} // namespace
+}
 
 TEST(only_window_regions_are_built_and_none_is_an_entity) {
   Fixture f;
@@ -151,7 +151,6 @@ TEST(rows_clip_to_the_card_and_the_border_paints_in_both_renderers) {
     const auto pixels = f.render(batched);
     if (pixels.empty())
       return;
-    // Card x 96..692, y 80..368; escaping row y 200..224.
     CHECK(is(px(pixels, 96, 210), EDGE));
     CHECK(is(px(pixels, 689, 210), ESCAPE));
     CHECK(is(px(pixels, 691, 210), EDGE));
@@ -257,7 +256,6 @@ TEST(measured_rows_and_gap_place_the_card) {
   CHECK(capture.has_value());
   if (!capture)
     return;
-  // Padding 12 + rows 10+40 + two 4px gaps puts the card at y 70..137.
   CHECK(is(px(capture->pixels, 150, 70), EDGE));
   CHECK(is(px(capture->pixels, 150, 137), EDGE));
   CHECK(!is(px(capture->pixels, 150, 66), EDGE));
