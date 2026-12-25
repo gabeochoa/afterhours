@@ -58,6 +58,32 @@ struct HasTracks : BaseComponent {
       t.advance(dt);
   }
 
+  bool any_moving() const {
+    auto moving = [](const auto &tracks) {
+      for (const auto &[k, t] : tracks)
+        if (t.moving())
+          return true;
+      return false;
+    };
+    return moving(floats) || moving(vec2s) || moving(rects) ||
+           moving(colors);
+  }
+
+  std::optional<float> next_delay() const {
+    std::optional<float> best;
+    auto consider = [&best](const auto &tracks) {
+      for (const auto &[k, t] : tracks)
+        if (const auto delay = t.delay_remaining();
+            delay && (!best || *delay < *best))
+          best = delay;
+    };
+    consider(floats);
+    consider(vec2s);
+    consider(rects);
+    consider(colors);
+    return best;
+  }
+
   size_t size() const {
     return floats.size() + vec2s.size() + rects.size() + colors.size();
   }
@@ -91,10 +117,34 @@ template <typename T = float, typename E> Track<T> &anim(E key, EntityID id) {
 
 struct AdvanceTracks : System<HasTracks> {
   size_t total = 0;
-  void once(const float) override { total = 0; }
+  bool moving = false;
+  std::optional<float> delay;
+  void once(const float) override {
+    total = 0;
+    moving = false;
+    delay.reset();
+  }
   void for_each_with(Entity &, HasTracks &tracks, const float dt) override {
     tracks.advance(scaled_dt(dt));
     total += tracks.size();
+    moving = moving || tracks.any_moving();
+    if (const auto next = tracks.next_delay();
+        next && (!delay || *next < *delay))
+      delay = next;
+  }
+
+  // Paused/zero scale declares neither.
+  bool wants_continuous_frames() const override {
+    return moving && !is_paused() && time_scale() > 0.f;
+  }
+  std::optional<double> next_frame_at() const override {
+    if (!delay || is_paused() || !(time_scale() > 0.f))
+      return std::nullopt;
+    return frame_loop::now_seconds() +
+           static_cast<double>(*delay) / time_scale();
+  }
+  frame_loop::FrameReason frame_reason() const override {
+    return frame_loop::FrameReason::Animation;
   }
   void after(const float) override {
     AFTERHOURS_PROFILE_COUNTER(profiling::default_collector(), "motion.tracks",

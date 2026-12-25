@@ -1080,7 +1080,9 @@ struct RaylibPlatformAPI {
         if (decision.admitted) {
           const uint64_t boundaries =
               raylib_backend::host_input_state().drawing_boundaries;
+          frame_loop::begin_admitted_frame();
           run_frame();
+          frame_loop::end_admitted_frame();
           // A frame that never drew still took the input it was admitted for.
           if (raylib_backend::host_input_state().drawing_boundaries ==
               boundaries)
@@ -1103,7 +1105,9 @@ struct RaylibPlatformAPI {
       while (!quit_flag()) {
         frame_loop::consume_frame_request();
         frame_loop::note_frame(true);
+        frame_loop::begin_admitted_frame();
         run_frame();
+        frame_loop::end_admitted_frame();
       }
     }
     if (cfg.cleanup)

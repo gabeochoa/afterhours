@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace afterhours::frame_loop {
 
@@ -82,7 +83,7 @@ enum class CadenceClass { Immediate, Periodic, Continuous };
 // What admitted a frame. Base is Mode::Continuous with nobody asking for
 // anything, kept apart from Continuous so an idle-cost log can tell a host
 // that is simply running from one an animation is holding open.
-enum class Admission { None, Immediate, Periodic, Continuous, Base };
+enum class Admission { None, Immediate, Periodic, Continuous, Base, Deadline };
 
 struct CadenceDemand {
   CadenceClass cadence = CadenceClass::Continuous;
@@ -112,6 +113,17 @@ struct AdmissionInput {
     if (periodic_interval == 0.0 || interval_seconds < periodic_interval)
       periodic_interval = interval_seconds;
     periodic_reasons |= reason;
+  }
+  std::optional<double> next_deadline;
+  FrameReason deadline_reasons = FrameReason::None;
+
+  void add_deadline(double at, FrameReason reason) {
+    if (!next_deadline || at < *next_deadline) {
+      next_deadline = at;
+      deadline_reasons = reason;
+    } else if (at == *next_deadline) {
+      deadline_reasons |= reason;
+    }
   }
   void add_demand(const CadenceDemand &demand) {
     if (demand.cadence == CadenceClass::Continuous)
@@ -159,6 +171,10 @@ struct State {
   Mode mode = Mode::Continuous;
   FrameReason pending = FrameReason::None;
   std::map<std::string, CadenceDemand> demands;
+  // Unbuilt widget has nothing to withdraw.
+  std::map<std::string, CadenceDemand> frame_demands;
+  std::map<std::string, std::pair<double, FrameReason>> deadlines;
+  bool frame_in_progress = false;
   // Bumped on every request, demand change and mode change, so a host
   // sleeping until its next scheduled frame can tell that the schedule it
   // went to sleep on is no longer the schedule.
@@ -191,9 +207,14 @@ inline void notify_wake() {
 inline AdmissionInput input_locked(const State &s) {
   AdmissionInput input;
   input.immediate_reasons = s.pending;
-  for (const auto &[key, demand] : s.demands) {
+  for (const auto *demands : {&s.demands, &s.frame_demands})
+    for (const auto &[key, demand] : *demands) {
+      (void)key;
+      input.add_demand(demand);
+    }
+  for (const auto &[key, deadline] : s.deadlines) {
     (void)key;
-    input.add_demand(demand);
+    input.add_deadline(deadline.first, deadline.second);
   }
   return input;
 }
@@ -336,6 +357,97 @@ inline std::map<std::string, CadenceDemand> cadence_demands() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
   return s.demands;
+}
+
+// Cleared next admitted frame; outside frame wakes.
+namespace detail {
+inline void declared() {
+  bool in_frame = false;
+  {
+    std::lock_guard lock(state().mutex);
+    in_frame = state().frame_in_progress;
+  }
+  if (!in_frame)
+    notify_wake();
+}
+inline bool declare_frame_demand(std::string_view key, CadenceDemand demand) {
+  if (key.empty() || (demand.cadence == CadenceClass::Periodic &&
+                      !(demand.interval_seconds > 0.0)))
+    return false;
+  if (!any(demand.reason))
+    demand.reason = demand.cadence == CadenceClass::Periodic
+                        ? FrameReason::Timer
+                        : FrameReason::Animation;
+  auto &s = state();
+  {
+    std::lock_guard lock(s.mutex);
+    s.frame_demands[std::string(key)] = demand;
+    s.generation++;
+  }
+  declared();
+  return true;
+}
+}
+
+inline bool declare_next_frame_at(std::string_view key, double at_seconds,
+                                  FrameReason reason = FrameReason::Timer) {
+  if (key.empty() || at_seconds != at_seconds)
+    return false;
+  auto &s = detail::state();
+  {
+    std::lock_guard lock(s.mutex);
+    s.deadlines[std::string(key)] = {
+        at_seconds, any(reason) ? reason : FrameReason::Timer};
+    s.generation++;
+  }
+  detail::declared();
+  return true;
+}
+
+inline bool declare_next_frame_in(std::string_view key, double delay_seconds,
+                                  FrameReason reason = FrameReason::Timer) {
+  if (!(delay_seconds >= 0.0))
+    return false;
+  return declare_next_frame_at(key, now_seconds() + delay_seconds, reason);
+}
+
+inline bool declare_continuous(
+    std::string_view key, FrameReason reason = FrameReason::Animation) {
+  return detail::declare_frame_demand(
+      key, {CadenceClass::Continuous, 0.0, reason});
+}
+
+inline bool declare_periodic(std::string_view key, double interval_seconds,
+                             FrameReason reason = FrameReason::Timer) {
+  return detail::declare_frame_demand(
+      key, {CadenceClass::Periodic, interval_seconds, reason});
+}
+
+inline std::map<std::string, std::pair<double, FrameReason>> frame_deadlines() {
+  auto &s = detail::state();
+  std::lock_guard lock(s.mutex);
+  return s.deadlines;
+}
+
+inline void clear_frame_declarations() {
+  auto &s = detail::state();
+  std::lock_guard lock(s.mutex);
+  s.frame_demands.clear();
+  s.deadlines.clear();
+}
+
+inline void begin_admitted_frame() {
+  auto &s = detail::state();
+  std::lock_guard lock(s.mutex);
+  s.frame_demands.clear();
+  s.deadlines.clear();
+  s.frame_in_progress = true;
+}
+
+inline void end_admitted_frame() {
+  auto &s = detail::state();
+  std::lock_guard lock(s.mutex);
+  s.frame_in_progress = false;
 }
 
 // What is being asked for right now, without consuming any of it.
@@ -498,11 +610,18 @@ public:
   seconds_until_next_frame(const AdmissionInput &input) const {
     if (any(input.immediate_reasons))
       return 0.0;
-    const auto regular = regular_period(input);
-    if (!regular)
-      return std::nullopt;
-    const double left = regular->period - elapsed_;
-    return left > 0.0 ? left : 0.0;
+    std::optional<double> next;
+    if (const auto regular = regular_period(input)) {
+      const double left = regular->period - elapsed_;
+      next = left > 0.0 ? left : 0.0;
+    }
+    if (input.next_deadline) {
+      const double left = *input.next_deadline - now_;
+      const double due = left > 0.0 ? left : 0.0;
+      if (!next || due < *next)
+        next = due;
+    }
+    return next;
   }
 
   [[nodiscard]] CadenceStats cadence_stats() const { return stats_; }
@@ -554,6 +673,10 @@ private:
       // next callback for no reason anyone asked for.
       admission = Admission::Immediate;
       reasons = input.immediate_reasons;
+    } else if (input.next_deadline && now_ >= *input.next_deadline - 1e-12) {
+      // Deadline past cap.
+      admission = Admission::Deadline;
+      reasons = input.deadline_reasons;
     } else if (const auto regular = regular_period(input);
                regular && elapsed_ >= regular->period - 1e-12) {
       admission = regular->admission;
