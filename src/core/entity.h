@@ -101,6 +101,24 @@ template <typename T>
   return component_generation(components::get_type_id<T>());
 }
 
+// Only an actual tag change bumps this; UI init toggles tags every frame.
+inline std::array<std::atomic<std::size_t>, AFTER_HOURS_MAX_ENTITY_TAGS>
+    TAG_MUTATION_GENS{};
+inline void note_tag_mutation(TagId id) {
+  if (id < AFTER_HOURS_MAX_ENTITY_TAGS)
+    TAG_MUTATION_GENS[id].fetch_add(1, std::memory_order_relaxed);
+}
+inline std::size_t tag_mutation_gen(TagId id) {
+  if (id >= AFTER_HOURS_MAX_ENTITY_TAGS)
+    return 0;
+  return TAG_MUTATION_GENS[id].load(std::memory_order_relaxed);
+}
+inline void note_tag_mutations(const TagBitset &tags) {
+  for (TagId id = 0; id < AFTER_HOURS_MAX_ENTITY_TAGS; ++id)
+    if (tags.test(id))
+      note_tag_mutation(id);
+}
+
 struct Entity {
   EntityID id;
   int entity_type = 0;
@@ -147,6 +165,7 @@ struct Entity {
 
   void recycle(EntityID new_id) {
     clear_components();
+    note_tag_mutations(tags);
     tags.reset();
     cleanup = false;
     level_scope_id = NO_LEVEL_SCOPE;
@@ -370,9 +389,10 @@ struct Entity {
   }
 
   void enableTag(const TagId tag_id) {
-    if (tag_id >= AFTER_HOURS_MAX_ENTITY_TAGS)
+    if (tag_id >= AFTER_HOURS_MAX_ENTITY_TAGS || tags.test(tag_id))
       return;
     tags.set(tag_id);
+    note_tag_mutation(tag_id);
   }
 
   template <typename TEnum, std::enable_if_t<std::is_enum_v<TEnum>, int> = 0>
@@ -381,9 +401,10 @@ struct Entity {
   }
 
   void disableTag(const TagId tag_id) {
-    if (tag_id >= AFTER_HOURS_MAX_ENTITY_TAGS)
+    if (tag_id >= AFTER_HOURS_MAX_ENTITY_TAGS || !tags.test(tag_id))
       return;
     tags.reset(tag_id);
+    note_tag_mutation(tag_id);
   }
 
   template <typename TEnum, std::enable_if_t<std::is_enum_v<TEnum>, int> = 0>
