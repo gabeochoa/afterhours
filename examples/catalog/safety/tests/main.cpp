@@ -114,7 +114,6 @@ TEST_CASE("AutoLayoutCalculateStandaloneWithText", "[AutoLayout]") {
 
     al.reset_and_calculate_standalone(cmp);
 
-    // 7 chars at 10px plus both 8px insets.
     REQUIRE(cmp.computed[Axis::X] == Approx(86.f));
     REQUIRE(cmp.computed[Axis::Y] == Approx(20.f));
 
