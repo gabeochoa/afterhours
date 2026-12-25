@@ -120,6 +120,18 @@ Pass `prompt_for(mapping, action, collector, preference)` to read the effective 
 
 English text is the default. `format_binding(binding, key_name)` accepts an app-owned key-name lookup, for example to show Return instead of Enter. `prompt_for` accepts an optional `BindingFormatter` for the entire binding. Use this for localization so modifier names, ordering and separators can follow the locale. The library does not impose a translation catalog or global mutable label map. Default gamepad labels describe button positions without assuming a controller brand. Persistence remains in a separate optional header.
 
+## Interaction arbitration
+
+Include `src/plugins/interaction.h` when several features could claim the interact button. Each contributes a caller-measured distance, radius, and priority; `interaction::choose` returns one or none. Priority beats distance, exact ties go to the lower `tiebreak` (pass an entity id), and disabled, out-of-radius, and NaN candidates never win.
+
+```cpp
+std::vector<interaction::Candidate<EntityID>> candidates = {
+    {flag.id, flag_dist, 2.f, 0, flag.id},
+    {pole.id, pole_dist, 2.f, 1, pole.id},
+};
+if (auto picked = interaction::choose<EntityID>(candidates)) show_prompt(picked->target);
+```
+
 ## Native dialogs
 
 Include `src/plugins/native_dialogs.h`. Compile `native_dialogs_macos.mm` and link Cocoa on macOS; compile `native_dialogs.cpp` elsewhere. The public types and calls are identical. Other platforms currently return `Unsupported`.
