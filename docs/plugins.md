@@ -266,3 +266,7 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Memory pressure
+
+`memory_pressure::start()` turns on the platform source — a dispatch memory-pressure source on macOS, an honest `false` from `supported()` everywhere else. The source only queues a level and requests a frame; `SystemManager::tick` distributes the queue once, before any system runs, so `memory_pressure::subscribe([](Level l) { ... })` handlers always run on the manager's thread and decide for themselves what to drop. The library's text memos purge at `Warning` and its outline and text-effects raster caches at `Critical`, while font atlases stay put because nothing here can reload a face an app handed in. `memory_pressure::simulate(Level::Critical)` is public for tests: it takes the same queue-and-tick path an OS event takes, so an app can prove its handlers without pressuring a real machine.

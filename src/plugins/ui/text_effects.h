@@ -32,6 +32,7 @@
 
 #include "../../capture.h"
 #include "../../drawing_helpers.h"
+#include "../../memory_pressure.h"
 #include "../../warn_once.h"
 #include "text_stroke.h"
 #include "theme.h"
@@ -848,6 +849,14 @@ inline void clear_cache() {
 #endif
 }
 
+inline void subscribe_to_memory_pressure() {
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  memory_pressure::subscribe_once([](memory_pressure::Level level) {
+    if (level == memory_pressure::Level::Critical) clear_cache();
+  });
+#endif
+}
+
 // Draws one line and everything behind it, and says how many layers it
 // painted. Both renderers call this with the position their own layout
 // chose, which is what keeps placement in one place and paint in another.
@@ -858,6 +867,7 @@ inline int draw_layers(Font font, const std::string &text, Vector2Type position,
                        float center_x = 0.f, float center_y = 0.f) {
   if (text.empty() || !(size > 0.f) || !std::isfinite(size))
     return 0;
+  subscribe_to_memory_pressure();
   if (!effects.needs_raster())
     return detail::draw_plain_layers(font, position, text, size, spacing,
                                      color, stroke, effects, rotation,
