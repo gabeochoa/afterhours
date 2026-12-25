@@ -3,7 +3,7 @@
 #include <cmath>
 
 #include "../../ecs.h"
-#include "../input_system.h"
+#include "../input_types.h"
 
 namespace afterhours {
 
@@ -13,12 +13,12 @@ struct MousePointerState {
   // pos and delta are in the same space as UIComponent::rect() -- letterbox
   // and resolution scaling are already applied. Callers reaching for the
   // backend's raw mouse instead have to redo that conversion by hand.
-  input::MousePosition pos{-1.f, -1.f};
+  input_types::MousePosition pos{-1.f, -1.f};
 
   // Movement since the previous frame. Derived from pos rather than the
   // backend's mouse delta, which is raw window pixels. Zero when there is no
   // cursor, and no dead zone, unlike moved_this_frame below.
-  input::MousePosition delta{};
+  input_types::MousePosition delta{};
 
   bool left_down = false;
   bool just_pressed = false;
@@ -39,7 +39,7 @@ struct MousePointerState {
   int click_count = 0;
   float clock_s = 0.f;
   float last_click_time = -1.f;
-  input::MousePosition last_click_pos{};
+  input_types::MousePosition last_click_pos{};
   EntityID last_click_target = -1;
 
   static constexpr float multi_click_time_s = 0.4f;
@@ -65,7 +65,7 @@ struct MousePointerState {
     last_click_target = -1;
   }
 
-  input::MousePosition press_pos{};
+  input_types::MousePosition press_pos{};
   bool press_moved = false;
   bool moved_this_frame = false; // pos changed since last frame (any button)
 
@@ -82,7 +82,7 @@ struct MousePointerState {
   // explicitly or NaN decides by accident: with no cursor at all (headless)
   // `!=` reported movement on every frame forever, while a plain distance test
   // would let one NaN frame poison `prev` and report *no* movement forever.
-  [[nodiscard]] bool moved_since(const input::MousePosition &prev) const {
+  [[nodiscard]] bool moved_since(const input_types::MousePosition &prev) const {
     const bool now_ok = std::isfinite(pos.x) && std::isfinite(pos.y);
     if (!now_ok)
       return false; // no cursor: not moving
@@ -93,12 +93,17 @@ struct MousePointerState {
   }
 
   void update(float dt, EntityID hot_id) {
+    update(dt, hot_id, input_types::sample_pointer());
+  }
+
+  void update(float dt, EntityID hot_id,
+              const input_types::PointerSample &sample) {
     const auto prev_pos = pos;
-    pos = input::get_mouse_position();
+    pos = sample.pos;
     // A backend with no cursor yet (pre-init sokol) can report NaN; pin
     // it off-screen so every read below sees the pre-event position.
     if (!std::isfinite(pos.x) || !std::isfinite(pos.y)) {
-      pos = input::MousePosition{-1.f, -1.f};
+      pos = input_types::MousePosition{-1.f, -1.f};
     }
     moved_this_frame = moved_since(prev_pos);
     // No dead zone here, unlike moved_this_frame: a drag has to track every
@@ -107,22 +112,22 @@ struct MousePointerState {
     const bool have_both = std::isfinite(pos.x) && std::isfinite(pos.y) &&
                            std::isfinite(prev_pos.x) &&
                            std::isfinite(prev_pos.y);
-    delta = have_both ? input::MousePosition{pos.x - prev_pos.x,
+    delta = have_both ? input_types::MousePosition{pos.x - prev_pos.x,
                                              pos.y - prev_pos.y}
-                      : input::MousePosition{0.f, 0.f};
+                      : input_types::MousePosition{0.f, 0.f};
 
     const bool prev_left_down = left_down;
-    left_down = input::is_mouse_button_down(0);
+    left_down = sample.left_down;
     just_pressed = !prev_left_down && left_down;
     just_released = prev_left_down && !left_down;
 
     const bool prev_right_down = right_down;
-    right_down = input::is_mouse_button_down(1);
+    right_down = sample.right_down;
     right_just_pressed = !prev_right_down && right_down;
     right_just_released = prev_right_down && !right_down;
 
     const bool prev_middle_down = middle_down;
-    middle_down = input::is_mouse_button_down(2);
+    middle_down = sample.middle_down;
     middle_just_pressed = !prev_middle_down && middle_down;
     middle_just_released = prev_middle_down && !middle_down;
 

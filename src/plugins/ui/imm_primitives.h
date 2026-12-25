@@ -11,7 +11,6 @@
 
 #include "../../ecs.h"
 #include "overlay.h"
-#include "../input_system.h"
 #include "component_init.h"
 #include "components.h"
 #include "element_result.h"

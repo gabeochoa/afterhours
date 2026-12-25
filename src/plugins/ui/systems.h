@@ -113,6 +113,7 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
     context.dt = dt;
     context.last_action = InputAction::None;
     context.last_action_modifiers = 0;
+    context.modifiers_at_last_action = 0;
     // Before anything builds UI, so teardown cannot free what is iterating.
     context.run_deferred();
     // Apply theme defaults first. begin_frame drops whatever theme the last
@@ -140,6 +141,9 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
           context.last_action = static_cast<InputAction>(actions_done.action);
           context.last_action_modifiers = actions_done.required_modifiers;
         }
+        // None backend logs every key asked about.
+        if (context.last_action != InputAction::None)
+          context.modifiers_at_last_action = input::get_current_modifiers();
       }
     }
 

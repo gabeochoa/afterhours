@@ -1,4 +1,3 @@
-
 #pragma once
 #include <algorithm>
 #include <array>
@@ -12,6 +11,7 @@
 
 #include "../core/base_component.h"
 #include "../core/entity_query.h"
+#include "input_types.h"
 #include "key_codes.h"
 #include "wheel_delta.h"
 #include "../core/system.h"
@@ -42,7 +42,7 @@ void draw_text(const char *content, float x, float y, float font_size,
 struct input : developer::Plugin {
     static constexpr float DEADZONE = 0.25f;
     static constexpr float MOUSE_DELTA_SCALE = 40.f;
-    static constexpr int MAX_GAMEPAD_ID = 8;
+    static constexpr int MAX_GAMEPAD_ID = input_types::MAX_GAMEPAD_ID;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     static_assert(testing::input_injector::GAMEPAD_COUNT == MAX_GAMEPAD_ID);
 #endif
@@ -56,9 +56,23 @@ struct input : developer::Plugin {
         float mouse_delta_scale = MOUSE_DELTA_SCALE;
     };
 
-    using MouseButton = int;
+    using MouseButton = input_types::MouseButton;
+    using MousePosition = input_types::MousePosition;
+    using KeyCode = input_types::KeyCode;
+    using GamepadID = input_types::GamepadID;
+    using GamepadAxis = input_types::GamepadAxis;
+    using GamepadButton = input_types::GamepadButton;
+    using DeviceMedium = input_types::DeviceMedium;
+    using ActionDone = input_types::ActionDone;
+    using ActionDoneInputAction = input_types::ActionDoneInputAction;
+    using KeyChord = input_types::KeyChord;
+    using GamepadAxisWithDir = input_types::GamepadAxisWithDir;
+    using MouseAxis = input_types::MouseAxis;
+    using MouseAxisWithDir = input_types::MouseAxisWithDir;
+    using AnyInput = input_types::AnyInput;
+    using ValidInputs = input_types::ValidInputs;
 
-    static constexpr int MAX_MOUSE_BUTTONS = 8;
+    static constexpr int MAX_MOUSE_BUTTONS = input_types::MAX_MOUSE_BUTTONS;
 
     // Per-frame mouse press edges, shared with the graphics API (see
     // mouse_edges.h for what a frame is). The first reader of a frame
@@ -121,12 +135,6 @@ struct input : developer::Plugin {
    public:
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-    using MousePosition = raylib::Vector2;
-    using KeyCode = int;
-    using GamepadID = int;
-    using GamepadAxis = raylib::GamepadAxis;
-    using GamepadButton = raylib::GamepadButton;
-
     static MousePosition get_mouse_position() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         if (testing::test_input::detail::test_mode) {
@@ -655,21 +663,6 @@ struct input : developer::Plugin {
 
 #elif defined(AFTER_HOURS_SOKOL)
     // ── Sokol backend — delegates to MetalPlatformAPI input state ──
-    using MousePosition = MyVec2;
-    using KeyCode = int;
-    using GamepadID = int;
-    using GamepadAxis = int;
-
-    // GamepadButton must be a distinct type (not int) so that
-    // AnyInput = variant<KeyCode, GamepadAxisWithDir, GamepadButton>
-    // doesn't have duplicate int alternatives.
-    struct GamepadButton {
-        int value = 0;
-        GamepadButton() = default;
-        explicit GamepadButton(int v) : value(v) {}
-        bool operator==(const GamepadButton &) const = default;
-    };
-
     // The backend hands back window space; the letterbox is applied here
     // because backend.h cannot see window_manager. Same split as raylib.
     static MousePosition letterboxed_mouse_position() {
@@ -882,21 +875,6 @@ struct input : developer::Plugin {
 
 #else
     // ── No backend — all stubs return defaults ──
-    using MousePosition = MyVec2;
-    using KeyCode = int;
-    using GamepadID = int;
-    using GamepadAxis = int;
-
-    // GamepadButton must be a distinct type (not int) so that
-    // AnyInput = variant<KeyCode, GamepadAxisWithDir, GamepadButton>
-    // doesn't have duplicate int alternatives.
-    struct GamepadButton {
-        int value = 0;
-        GamepadButton() = default;
-        explicit GamepadButton(int v) : value(v) {}
-        bool operator==(const GamepadButton &) const = default;
-    };
-
     // TODO good luck ;)
     static MousePosition get_mouse_position() {
         log_error("@notimplemented get_mouse_position");
@@ -1036,108 +1014,14 @@ struct input : developer::Plugin {
         return gestures::gesture_availability();
     }
 
-    enum struct DeviceMedium {
-        None,
-        Keyboard,
-        GamepadButton,
-        GamepadAxis,
-        MouseAxis,
-    };
-
-    struct ActionDone {
-        DeviceMedium medium;
-        GamepadID id;
-        int action;
-        float amount_pressed;
-        float length_pressed;
-        KeyCode matched_key = 0;
-        uint8_t required_modifiers = 0;
-        bool has_explicit_modifiers = false;
-
-        ActionDone() = default;
-        ActionDone(const ActionDone &) = default;
-        ActionDone(ActionDone &&) = default;
-        ActionDone &operator=(const ActionDone &) = default;
-        ActionDone &operator=(ActionDone &&) = default;
-
-        ActionDone(DeviceMedium m, GamepadID i, int a, float amount,
-                   float length, KeyCode key = 0, uint8_t mods = 0,
-                   bool explicit_mods = false)
-            : medium(m),
-              id(i),
-              action(a),
-              amount_pressed(amount),
-              length_pressed(length),
-              matched_key(key),
-              required_modifiers(mods),
-              has_explicit_modifiers(explicit_mods) {}
-    };
-
-    using ActionDoneInputAction = ActionDone;
-
-    struct KeyChord {
-        KeyCode key = 0;
-        uint8_t required_modifiers = 0;
-        bool has_explicit_modifiers = false;
-
-        static constexpr uint8_t MOD_SHIFT = 1;
-        static constexpr uint8_t MOD_CTRL  = 2;
-        static constexpr uint8_t MOD_ALT   = 4;
-        static constexpr uint8_t MOD_SUPER = 8;
-
-        KeyChord() = default;
-        // NOLINTNEXTLINE(google-explicit-constructor)
-        KeyChord(KeyCode k)
-            : key(k), required_modifiers(0), has_explicit_modifiers(false) {}
-        KeyChord(KeyCode k, uint8_t mods)
-            : key(k), required_modifiers(mods), has_explicit_modifiers(true) {}
-        bool operator==(const KeyChord &) const = default;
-    };
-
     static uint8_t get_current_modifiers() {
-        uint8_t mods = 0;
-        if (is_key_down(keys::LEFT_SHIFT) || is_key_down(keys::RIGHT_SHIFT))
-            mods |= KeyChord::MOD_SHIFT;
-        if (is_key_down(keys::LEFT_CONTROL) || is_key_down(keys::RIGHT_CONTROL))
-            mods |= KeyChord::MOD_CTRL;
-        if (is_key_down(keys::LEFT_ALT) || is_key_down(keys::RIGHT_ALT))
-            mods |= KeyChord::MOD_ALT;
-        if (is_key_down(keys::LEFT_SUPER) || is_key_down(keys::RIGHT_SUPER))
-            mods |= KeyChord::MOD_SUPER;
-        return mods;
+        return input_types::modifiers_from(is_key_down);
     }
 
     template <typename KeyCheckFn>
     static uint8_t modifiers_from(KeyCheckFn key_check) {
-        uint8_t mods = 0;
-        if (key_check(keys::LEFT_SHIFT) || key_check(keys::RIGHT_SHIFT))
-            mods |= KeyChord::MOD_SHIFT;
-        if (key_check(keys::LEFT_CONTROL) || key_check(keys::RIGHT_CONTROL))
-            mods |= KeyChord::MOD_CTRL;
-        if (key_check(keys::LEFT_ALT) || key_check(keys::RIGHT_ALT))
-            mods |= KeyChord::MOD_ALT;
-        if (key_check(keys::LEFT_SUPER) || key_check(keys::RIGHT_SUPER))
-            mods |= KeyChord::MOD_SUPER;
-        return mods;
+        return input_types::modifiers_from(key_check);
     }
-
-    struct GamepadAxisWithDir {
-        GamepadAxis axis;
-        int dir = -1;
-        bool operator==(const GamepadAxisWithDir &) const = default;
-    };
-
-    enum struct MouseAxis { X, Y };
-
-    struct MouseAxisWithDir {
-        MouseAxis axis;
-        int dir = -1;
-        bool operator==(const MouseAxisWithDir &) const = default;
-    };
-
-    using AnyInput =
-        std::variant<KeyChord, GamepadAxisWithDir, GamepadButton, MouseAxisWithDir>;
-    using ValidInputs = std::vector<AnyInput>;
 
     static float visit_key(const int keycode) {
         return is_key_pressed(keycode) ? 1.f : 0.f;
@@ -1721,6 +1605,15 @@ struct input : developer::Plugin {
     // Renderer Systems:
     // RenderConnectedGamepads
 };
+
+namespace input_types {
+
+inline PointerSample sample_pointer() {
+  return {input::get_mouse_position(), input::is_mouse_button_down(0),
+          input::is_mouse_button_down(1), input::is_mouse_button_down(2)};
+}
+
+}
 
 // Compile-time verification that input satisfies the PluginCore concept
 static_assert(developer::PluginCore<input>,
