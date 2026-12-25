@@ -236,6 +236,7 @@ ALL_TESTS := \
 	icon_sizing_test \
 	settings_presets_test \
 	singleton_iteration_test \
+	plain_component_test \
 	get_unique_test \
 	singleton_add_test \
 	ui_idle_cost_test \
@@ -744,6 +745,11 @@ $(OUT)/ui_update_lifecycle_single_test: ui_update_lifecycle_single_test.cpp
 
 $(OUT)/touch_target_single_test: touch_target_single_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
+
+# No afterhours include path: that is the test.
+$(OUT)/plain_component_rules.o: plain_component_rules.cpp plain_component_rules.h
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+$(OUT)/plain_component_test: $(OUT)/plain_component_rules.o
 
 $(OUT)/entity_mapping_test: ../examples/entity_mapping_test_helper.cpp
 $(OUT)/entity_mapping_test: INCLUDES_T += -I../examples
