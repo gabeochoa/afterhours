@@ -247,6 +247,12 @@ The check uses click/drag listener bounds after transforms, scrolling, ancestor 
 
 Uniform UI borders draw inside the component bounds at their configured width, with widths resolved for the component’s scaling mode. Rounded and mixed corners preserve the outer radius; oversized widths fill the available interior. Focus rings use separate outward outlines.
 
+## Previous frame's UI tree
+
+`ui::resolved_children(id)` returns the children an element had in the tree the last clear pass took apart, in layout order, and `ui::resolved_parent(id)` returns its parent there. Both work during the build pass, when `UIComponent::children` is still being rebuilt and `rect()` still holds what that frame laid out. The structure stays put until the next clear, but rects don't: once the new layout runs they belong to the new frame, so read the two together before layout, and walk the live lists after it.
+
+The snapshot holds generation-checked handles, so a child retired since the clear drops out instead of returning as whatever reused its id. A widget that wasn't built that frame has no parent and no children in it, and unknown or non-UI ids simply come back empty.
+
 ## Tab navigation
 
 `with_skip_tabbing(true)` excludes a control from keyboard traversal without changing pointer input. Passing false or omitting it on a later frame restores traversal. A manually added `SkipWhenTabbing` tag remains independent and must be removed by its owner. Config state is available as `UIComponent::skip_when_tabbing`.

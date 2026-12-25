@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <set>
@@ -135,6 +136,14 @@ struct UIComponent : BaseComponent {
 
   EntityID parent = -1;
   std::vector<EntityID> children;
+
+  struct ResolvedTreeSnapshot {
+    std::vector<EntityHandle> children;
+    std::uint64_t children_epoch = 0;
+    EntityHandle parent = EntityHandle::invalid();
+    std::uint64_t parent_epoch = 0;
+  };
+  ResolvedTreeSnapshot resolved_tree_;
 
   std::string font_name = UNSET_FONT;
   Size font_size = pixels(50.f);

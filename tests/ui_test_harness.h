@@ -212,9 +212,11 @@ struct ImmTestHarness {
   // of each frame in any multi-frame test.
   void begin_frame() {
     coll.merge_entity_arrays();
+    ClearUIComponentChildren clear;
+    clear.once(0.f);
     for (const auto &e : coll.get_entities())
       if (e && e->has<UIComponent>())
-        e->get<UIComponent>().children.clear();
+        clear.for_each_with(*e, e->get<UIComponent>(), 0.f);
   }
 
   // grid_snap defaults off, but apps ship with it on (wm does), and it changes

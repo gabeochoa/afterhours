@@ -16,6 +16,7 @@
 #include "components.h"
 #include "context.h"
 #include "entity_management.h"
+#include "resolved_tree.h"
 #include "selectable_text.h"
 #include "text_measure.h"
 #include "fmt/format.h"
@@ -332,8 +333,12 @@ struct ClearVisibity : System<UIComponent> {
 };
 
 struct ClearUIComponentChildren : System<UIComponent> {
-  virtual void for_each_with(Entity &, UIComponent &cmp, float) override {
-    cmp.children.clear();
+  virtual void once(float) override {
+    detail::begin_resolved_tree_snapshot();
+  }
+
+  virtual void for_each_with(Entity &entity, UIComponent &cmp, float) override {
+    detail::snapshot_and_clear_children(entity, cmp);
   }
 };
 
