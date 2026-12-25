@@ -73,21 +73,59 @@ inline void draw_text_with_shadow(const Font font, const char *text,
   draw_text_ex(font, text, Vector2Type{x, y}, size, spacing, color);
 }
 
-// Rounded rects sized in pixels, not in `with_roundness` fractions of the
-// short side: the same `px` radius on a row and on a panel. `roundness` in
-// the backend calls is a fraction of half the short side, and the default
-// corner mask is empty (a square fill that silently discards the radius),
-// so these convert and always pass the all-corners mask.
+// Backend roundness is a fraction of half the short side (capsule = 1).
 inline float roundness_for_px(const RectangleType rect, const float px) {
   const float s = std::min(rect.width, rect.height);
-  return s <= 0.f ? 0.f : std::min(0.5f, px * 2.f / s);
+  return s > 0.f && px > 0.f ? std::min(1.f, px * 2.f / s) : 0.f;
+}
+
+inline void draw_rectangle_rounded_radius(
+    const RectangleType rect, const float radius_px, const Color color,
+    const int segments = 8,
+    const std::bitset<4> corners = std::bitset<4>().set()) {
+  draw_rectangle_rounded(rect, roundness_for_px(rect, radius_px), segments,
+                         color, corners);
+}
+
+// No thick masked backend call; inset concentric strokes, thickness rounded.
+inline void draw_rectangle_rounded_lines_radius(
+    const RectangleType rect, const float radius_px, const float thickness,
+    const Color color, const int segments = 8,
+    const std::bitset<4> corners = std::bitset<4>().set()) {
+  if (!(thickness > 0.f))
+    return;
+  if (corners.all()) {
+    draw_rectangle_rounded_lines_ex(rect, roundness_for_px(rect, radius_px),
+                                    segments, thickness, color);
+    return;
+  }
+  const int layers = std::max(1, static_cast<int>(std::round(thickness)));
+  for (int i = 0; i < layers; ++i) {
+    const float inset = static_cast<float>(i);
+    const RectangleType r{rect.x + inset, rect.y + inset,
+                          rect.width - 2.f * inset,
+                          rect.height - 2.f * inset};
+    if (!(r.width > 0.f) || !(r.height > 0.f))
+      break;
+    draw_rectangle_rounded_lines(
+        r, roundness_for_px(r, std::max(0.f, radius_px - inset)), segments,
+        color, corners);
+  }
+}
+
+// Degrees clockwise about the centre, as the backend rotated call defines it.
+inline void draw_rectangle_rounded_rotated_radius(
+    const RectangleType rect, const float radius_px, const Color color,
+    const float rotation, const int segments = 8,
+    const std::bitset<4> corners = std::bitset<4>().set()) {
+  draw_rectangle_rounded_rotated(rect, roundness_for_px(rect, radius_px),
+                                 segments, color, corners, rotation);
 }
 
 inline void draw_rectangle_rounded_px(const RectangleType rect,
                                         const float px, const Color color,
                                         const int segments = 8) {
-  draw_rectangle_rounded(rect, roundness_for_px(rect, px), segments, color,
-                         std::bitset<4>().set());
+  draw_rectangle_rounded_radius(rect, px, color, segments);
 }
 
 inline void draw_rectangle_rounded_lines_px(const RectangleType rect,
@@ -95,8 +133,7 @@ inline void draw_rectangle_rounded_lines_px(const RectangleType rect,
                                               const float thickness,
                                               const Color color,
                                               const int segments = 8) {
-  draw_rectangle_rounded_lines_ex(rect, roundness_for_px(rect, px), segments,
-                                  thickness, color);
+  draw_rectangle_rounded_lines_radius(rect, px, thickness, color, segments);
 }
 
 // One stop of a linear gradient. `position` runs 0..1 along the gradient
