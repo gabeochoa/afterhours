@@ -17,7 +17,7 @@ namespace afterhours {
 namespace ui {
 namespace imm {
 
-enum class MenuMark { None, Check, Radio };
+enum class MenuMark { None, Check, Radio, Mixed };
 
 struct MenuItem {
   std::string label;
@@ -48,6 +48,15 @@ struct MenuItem {
     m.shortcut = std::move(shortcut);
     m.mark = MenuMark::Radio;
     m.checked = checked;
+    return m;
+  }
+  // checked=true, or the mark gate won't draw it.
+  static MenuItem mixed(std::string label, std::string shortcut = "") {
+    MenuItem m;
+    m.label = std::move(label);
+    m.shortcut = std::move(shortcut);
+    m.mark = MenuMark::Mixed;
+    m.checked = true;
     return m;
   }
 };
@@ -349,6 +358,11 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                   afterhours::draw_line_ex({x + size * 0.43f, y + size * 0.73f},
                                              {x + size * 0.82f, y + size * 0.25f},
                                              size / 11.f, mark_color);
+                } else if (mark == MenuMark::Mixed) {
+                  afterhours::draw_line_ex(
+                      {x + size * 0.20f, r.y + r.height * 0.5f},
+                      {x + size * 0.82f, r.y + r.height * 0.5f}, size / 11.f,
+                      mark_color);
                 } else {
                   afterhours::draw_circle_v(
                       {r.x + r.width * 0.5f, r.y + r.height * 0.5f},

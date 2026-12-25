@@ -1211,4 +1211,44 @@ TEST(short_menu_needs_no_scroll_view) {
                  __LINE__);
 }
 
+TEST(menu_mixed_mark_reserves_the_column_and_still_chooses) {
+  ImmTestHarness h;
+  bool open = true;
+  const std::vector<MenuItem> items = {
+      MenuItem::mixed("Italic in part of the selection", "Cmd+I"),
+      MenuItem{"Plain", "", false, false}};
+  auto emit = [&] {
+    return context_menu(h.context(), mk(h.root(), 0), items,
+                        Vector2Type{100, 100}, open,
+                        ComponentConfig{}.with_size(
+                            ComponentSize{pixels(260), pixels(28)}));
+  };
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  ui_test::check(count_named("menu_mark_") == 1,
+                 "a mixed item builds exactly its own mark", __FILE__,
+                 __LINE__);
+  for (const char *name : {"menu_item_0", "menu_item_1"}) {
+    auto *row = h.find(name);
+    ui_test::check(row != nullptr, "the row exists", __FILE__, __LINE__);
+    if (!row) continue;
+    auto entity = UICollectionHolder::getEntityForID(row->id);
+    const auto &inset = entity->get<HasLabel>().text_inset;
+    ui_test::check(inset.has_value() && inset->x >= 27.5f,
+                   "mixed alone still reserves the mark column for every row",
+                   __FILE__, __LINE__);
+  }
+
+  auto *item = h.find("menu_item_0");
+  CHECK(item != nullptr);
+  if (!item) return;
+  UICollectionHolder::getEntityForID(item->id)
+      ->get<HasClickListener>()
+      .down = true;
+  h.begin_frame();
+  CHECK(emit() == 0);
+  h.layout_only();
+}
+
 int main() { return ui_test::run_registered_tests("menu"); }
