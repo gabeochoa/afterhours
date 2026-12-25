@@ -75,7 +75,7 @@ enum struct UIVisibility {
   BuiltLastFrame, // latest build ledger; ghosts keep entities for 90 frames
 };
 
-// Max live stamp is the latest build on either side of it; hand-made entities fall back to rendered.
+// Max live stamp is the latest build; hand-made entities use rendered.
 struct BuiltLedger {
   std::unordered_map<EntityID, bool> recorded;
 };
@@ -1940,9 +1940,7 @@ struct HandleExpectNoUICommand : System<PendingE2ECommand> {
   }
 };
 
-// Caret/byte verbs read the draw capture, not a second derivation of the
-// renderer: a re-derivation would agree with the widget exactly where it's
-// wrong. Masked fields are refused (glyph edges aren't byte edges).
+// Read the draw capture; re-deriving would agree where the widget is wrong.
 struct HandleCaretCommands : System<PendingE2ECommand> {
   static constexpr float kTolerance = 0.75f; // origin snapping, not misalignment
   static constexpr int kSamples = 30;

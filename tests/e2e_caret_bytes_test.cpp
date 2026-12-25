@@ -1,4 +1,3 @@
-// Raylib headless: the recording backend's measure is arithmetic, not a face.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/e2e_testing/runner.h>
@@ -155,7 +154,7 @@ struct Scene {
   }
 };
 
-} // namespace
+}
 
 TEST(a_click_on_a_narrow_glyph_edge_lands_on_that_byte) {
   Scene scene;
