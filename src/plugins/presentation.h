@@ -12,10 +12,10 @@
 
 namespace afterhours {
 
-// Call every frame until false once; stopping mid-exit leaks gate/opacity/backdrop/focus.
+// Call until false once; mid-exit stop leaks gate/opacity/backdrop/focus.
 // AdvanceTracks must run or fade stalls in that state.
-// Destroyed/recycled/hidden/unfocusable trigger restores ROOT; reopen keeps capture.
-// No backdrop default. Emit after background; screen is in-flow 100%, backdrop layout-root.
+// Dead/hidden/unfocusable trigger restores ROOT; reopen keeps capture.
+// Emit after background; screen in-flow 100%, backdrop at layout root.
 struct presentation {
     struct Config {
         std::optional<motion::Mode> enter_motion;
