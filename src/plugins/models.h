@@ -277,8 +277,7 @@ inline void apply_lighting(ShaderType shader, const Lighting &l) {
   apply_lighting(shader, l, eye_position::get());
 }
 
-// One DrawMeshInstanced per mesh. Instance attributes are disabled and
-// divisors reset on return, so plain draws of the same mesh stay valid.
+// Attributes off, divisors reset: plain draws of same mesh stay valid.
 inline void draw_model_instanced_tinted(const ModelType &model, ShaderType shader,
                                         const MatrixType *transforms,
                                         const Color *tints, int count);
