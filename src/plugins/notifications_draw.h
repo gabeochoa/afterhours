@@ -1,0 +1,60 @@
+#pragma once
+
+#include "../drawing_helpers.h"
+#include "notifications.h"
+
+#include <algorithm>
+
+namespace afterhours::notifications {
+
+struct DrawStyle {
+  Color panel{22, 30, 40, 255};
+  Color ink{230, 240, 245, 255};
+  Color dim{150, 170, 185, 255};
+  Color accent{60, 170, 220, 255};
+  Color urgent{240, 80, 60, 255};
+  int urgent_priority = 5;
+  float font_size = 18.0f;
+  float padding = 12.0f;
+  float gap = 8.0f;
+};
+
+inline float item_height(const Item &item, const DrawStyle &style) {
+  float h = 2.0f * style.padding + 6.0f; // expiry bar, or its empty space
+  if (!item.sender().empty()) h += style.font_size + 6.0f;
+  h += static_cast<float>(item.lines().size()) * (style.font_size + 4.0f);
+  return h;
+}
+
+inline float draw_queue(const Queue &queue, RectangleType rect,
+                        const DrawStyle &style = {}) {
+  float y = rect.y;
+  for (const Item *item : queue.visible()) {
+    const float h = item_height(*item, style);
+    draw_rectangle(RectangleType{rect.x, y, rect.width, h}, style.panel);
+    draw_rectangle(
+        RectangleType{rect.x, y, 6.0f, h},
+        item->priority() >= style.urgent_priority ? style.urgent : style.accent);
+    float text_y = y + style.padding;
+    const float text_x = rect.x + 6.0f + style.padding;
+    if (!item->sender().empty()) {
+      draw_text(item->sender().c_str(), text_x, text_y, style.font_size,
+                style.ink);
+      text_y += style.font_size + 6.0f;
+    }
+    for (const std::string &line : item->lines()) {
+      draw_text(line.c_str(), text_x, text_y, style.font_size, style.dim);
+      text_y += style.font_size + 4.0f;
+    }
+    if (!item->permanent()) {
+      const float bar_w = std::max(0.0f, rect.width - 6.0f);
+      draw_rectangle(RectangleType{rect.x + 6.0f, y + h - 4.0f,
+                                   bar_w * (1.0f - item->progress()), 4.0f},
+                     style.accent);
+    }
+    y += h + style.gap;
+  }
+  return y > rect.y ? y - style.gap - rect.y : 0.0f;
+}
+
+}
