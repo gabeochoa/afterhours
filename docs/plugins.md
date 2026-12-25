@@ -49,6 +49,15 @@ Search matches command lines, labels and categories using case-insensitive ASCII
 
 `picker.query`, `set_entries()`, and `result` support app control. `Style` provides search, row, selected-row and detail overrides. For custom rendering, include only `picker.h` and use `refresh()`, `count()`, `entry()`, `select()` / `move()` and `activate(console)`. WM's `command_picker` screen demonstrates counter, color, grid and zoom commands.
 
+## Command catalog
+
+A game with a pause menu, a rebinding screen and controller help has three places to type "Ctrl+S", and they drift. `command_catalog::CommandCatalog<Id>` in `src/plugins/command_catalog.h` holds the commands once, as data: id, stable key, label, category, description, bindings, search terms, and optional `enabled` / `checked` predicates. No surface stores shortcut text. `shortcut_text()` formats it from the binding through `input_prompts`, so a rebind changes every surface and a gamepad player sees the pad binding.
+
+
+`menu_items()` and `chosen_id<Id>()` live in `src/plugins/ui/command_menu.h`, so the catalog itself doesn't pull in the UI. `MenuItem` gained an optional `id`, which means dispatch names a command instead of trusting a row index; separators and rows the app adds itself simply don't have one. Menus keep disabled rows greyed, the palette leaves them out, and `search(query)` keeps them, because settings is where you'd rebind a command you can't run right now. Search ranks an exact label above a prefix, a word prefix, a substring, search terms, category and description; an empty query returns the table in order.
+
+`input_mapping()` hands the same bindings to `InputPlugin`, `set_bindings()` rebinds, and `problems()` reports duplicate ids, keys and binding conflicts as sentences you can show. Ctrl+Z beside Ctrl+Shift+Z isn't a conflict: input matches modifiers by subset and then suppresses the less specific chord, so both collect and only Redo survives. That isn't exact matching, though. Ctrl+Shift+Z still fires Undo when Redo isn't bound at all, which matters if you're migrating an action map that compared modifiers for equality. Predicates run when a surface is built, so they can read live app state; the state they capture has to outlive the catalog.
+
 ## Timing charts
 
 Include `src/plugins/charts.h` for backend-independent point bounds and nearest-sample lookup. Include `src/plugins/ui/line_chart.h` for `ui::imm::line_chart`.
