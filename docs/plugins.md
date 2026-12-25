@@ -162,6 +162,12 @@ Quote arguments containing spaces: `assert_ui header "text=My Project" hidden=fa
 
 Text commands such as `type`, `expect_text` and the value in `expect_input_text` still accept the unquoted rest of the line verbatim. To use escapes there, quote the entire text. Custom handlers receive decoded arguments and should not tokenize them again.
 
+## E2E caret and byte pointer commands
+
+`expect_input_caret <field> <byte> [anchor <byte>|anchor=none] [under=<scope>]` keeps the direction a normalised selection range throws away. `click_text_byte`, `drag_text_bytes` and `double_click_text_byte` put a real pointer on the glyph edge before a byte, and `expect_caret_aligned <field> [with_selection] [with_placeholder <name>]` measures the caret, band and hint against the glyphs. The probe captures a frame rather than re-deriving the renderer, then reports a signed distance with row, byte and both rects; the blink and capture state are restored however a command ends.
+
+A field must be focused and a `FontManager` must exist. Masked fields are refused by the capture commands (glyph edges aren't byte edges), scrolled-out rows fail by name, and a drag does only what the widget itself does with one.
+
 ## E2E wall-clock waits
 
 `wait SECONDS` and `wait_until SECONDS cmd ...` count the host's `dt`, so `--time-scale 4` makes them four times faster in real time and a slow headless tick makes them slower. That is right for anything the frame loop drives. A thread, subprocess or socket keeps real time instead, so use `wait_wall SECONDS` to pause the script for that long on `steady_clock`, or `wait_until_wall SECONDS cmd ...` to retry a check until a real-time deadline. Frames keep running during both. The per-script timeout pauses until the deadline, and `is_idle_waiting()` stays false, so the host renders every frame. An expired `wait_until_wall` fails the script with the last mismatch, e.g. `wait_until_wall 2s: worker still busy`. A custom handler that calls `retry()` inside one is not timed out after 30 frames.

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 
+#include "../../capture.h"
 #include "../key_codes.h"
 #include "command_handlers.h"
 #include "draw_commands.h"
@@ -29,6 +30,7 @@
 #include <functional>
 #include <map>
 #include <string_view>
+#include <unordered_map>
 #include <magic_enum/magic_enum.hpp>
 
 namespace afterhours {
@@ -70,7 +72,38 @@ enum struct UIVisibility {
   Rendered,
   RenderedPartiallyVisible,
   Clickable,
+  BuiltLastFrame, // latest build ledger; ghosts keep entities for 90 frames
 };
+
+// Max live stamp is the latest build; hand-made entities use rendered.
+struct BuiltLedger {
+  std::unordered_map<EntityID, bool> recorded;
+};
+inline BuiltLedger built_ledger() {
+  std::unordered_map<EntityID, size_t> stamps;
+  size_t latest = 0;
+  bool any = false;
+  for (const auto &[hash, record] : ui::imm::existing_ui_elements) {
+    (void)hash;
+    if (!ui::imm::live_ui_entity(record.entity, record.id)) continue;
+    size_t &stamp = stamps[record.id];
+    stamp = std::max(stamp, record.last_built_frame);
+    latest = std::max(latest, record.last_built_frame);
+    any = true;
+  }
+  BuiltLedger ledger;
+  if (any)
+    for (const auto &[id, stamp] : stamps)
+      ledger.recorded[id] = stamp == latest;
+  return ledger;
+}
+inline bool built_last_frame(const Entity &entity, const BuiltLedger &ledger) {
+  if (const auto it = ledger.recorded.find(entity.id);
+      it != ledger.recorded.end())
+    return it->second;
+  return entity.has<ui::UIComponent>() &&
+         entity.get<ui::UIComponent>().was_rendered_to_screen;
+}
 inline bool is_within_scope(const Entity &entity, EntityID scope);
 inline bool is_partially_visible(const Entity &entity);
 inline std::string describe_candidate(Entity &entity) {
@@ -102,6 +135,8 @@ inline RefEntities resolve_ui_candidates(
     UIVisibility vis,
     const std::function<bool(Entity &)> &extra = nullptr) {
   RefEntities out;
+  const BuiltLedger ledger =
+      vis == UIVisibility::BuiltLastFrame ? built_ledger() : BuiltLedger{};
   // TODO: make kind/visibility first-class query modifiers (whereRendered/whereClickable?) instead of hand-rolled predicates here.
   for (Entity &e : ui_query()
            .whereHasComponent<ui::UIComponent>()
@@ -144,11 +179,24 @@ inline RefEntities resolve_ui_candidates(
                                    visible_center(const_cast<Entity &>(cand))
                                        .has_value();
                           })
+           .whereLambdaIf(vis == UIVisibility::BuiltLastFrame,
+                          [&](const Entity &cand) {
+                            return built_last_frame(cand, ledger);
+                          })
            .gen()) {
     if (extra && !extra(e)) continue;
     out.push_back(e);
   }
   return out;
+}
+
+inline std::string describe_candidates(RefEntities &candidates) {
+  std::string list;
+  for (Entity &e : candidates) {
+    if (!list.empty()) list += "; ";
+    list += describe_candidate(e);
+  }
+  return list;
 }
 
 struct UIResolution {
@@ -167,15 +215,10 @@ inline UIResolution resolve_ui_single(
     return out;
   }
   if (candidates.empty()) return out;
-  std::string list;
-  for (Entity &e : candidates) {
-    if (!list.empty()) list += "; ";
-    list += describe_candidate(e);
-  }
   out.ambiguous =
       std::format("{} elements match '{}'; scope it with under=<scope> "
                   "(in=<scope> accepted as alias) — candidates: {}",
-                  candidates.size(), needle, list);
+                  candidates.size(), needle, describe_candidates(candidates));
   return out;
 }
 
@@ -187,10 +230,12 @@ struct ScopeOutcome {
 };
 inline ScopeOutcome resolve_scope_entity(const std::string &scope_name) {
   ScopeOutcome out;
+  const BuiltLedger ledger = built_ledger();
   for (Entity &e : ui_query()
            .whereHasComponent<ui::UIComponentDebug>()
            .whereLambda([&](const Entity &cand) {
-             return cand.get<ui::UIComponentDebug>().name_value == scope_name;
+             return cand.get<ui::UIComponentDebug>().name_value == scope_name &&
+                    built_last_frame(cand, ledger);
            })
            .gen()) {
     out.id = e.id;
@@ -1846,14 +1891,9 @@ struct HandleAssertUITextCommand : System<PendingE2ECommand> {
       return;
     }
     if (candidates.size() > 1) {
-      std::string list;
-      for (Entity &e : candidates) {
-        if (!list.empty()) list += "; ";
-        list += describe_candidate(e);
-      }
       cmd.fail(std::format("{} elements match '{}'; scope it with under=<scope> "
                            "(in=<scope> accepted as alias) — candidates: {}",
-                           candidates.size(), text, list));
+                           candidates.size(), text, describe_candidates(candidates)));
       return;
     }
     Entity &entity = candidates[0].get();
@@ -1897,6 +1937,521 @@ struct HandleExpectNoUICommand : System<PendingE2ECommand> {
       return;
     }
     cmd.consume();
+  }
+};
+
+// Read the draw capture; re-deriving would agree where the widget is wrong.
+struct HandleCaretCommands : System<PendingE2ECommand> {
+  static constexpr float kTolerance = 0.75f; // origin snapping, not misalignment
+  static constexpr int kSamples = 30;
+
+  int samples_ = 0;
+  int phase_ = 0;
+  float x1_ = 0.f, y1_ = 0.f, x2_ = 0.f, y2_ = 0.f;
+  bool capture_was_enabled_ = false;
+  EntityID blink_field_ = -1;
+  float blink_rate_ = 0.f, blink_timer_ = 0.f;
+
+  static text_input::HasTextInputState *state_of(Entity &entity) {
+    if (entity.has<text_input::HasTextAreaState>())
+      return &entity.get<text_input::HasTextAreaState>();
+    if (entity.has<text_input::HasTextInputState>())
+      return &entity.get<text_input::HasTextInputState>();
+    return nullptr;
+  }
+  static std::string name_of(const Entity &entity) {
+    return entity.has<ui::UIComponentDebug>()
+               ? entity.get<ui::UIComponentDebug>().name()
+               : std::string();
+  }
+  static void collect(Entity &entity, std::vector<Entity *> &out) {
+    out.push_back(&entity);
+    if (!entity.has<ui::UIComponent>()) return;
+    for (const EntityID child : entity.get<ui::UIComponent>().children) {
+      auto opt = ui::UICollectionHolder::getEntityForID(child);
+      if (opt.valid()) collect(opt.asE(), out);
+    }
+  }
+
+  static const capture::DrawnCall *drawn(const Entity &entity,
+                                         const char *op_a,
+                                         const char *op_b = nullptr) {
+    const capture::DrawnCall *out = nullptr;
+    for (const auto &call : capture::calls()) {
+      if (call.entity_id != static_cast<int>(entity.id)) continue;
+      if (call.op == op_a || (op_b && call.op == op_b)) out = &call;
+    }
+    return out;
+  }
+
+  static std::string face_of(const Entity &entity, ui::FontManager &fonts) {
+    const auto &cmp = entity.get<ui::UIComponent>();
+    return fonts.resolve_weighted(cmp.resolved_font_name(), cmp.font_weight);
+  }
+  static float advance(const Entity &line, ui::FontManager &fonts,
+                       const std::string &face, const std::string &text,
+                       float size) {
+    if (text.empty()) return 0.f;
+    const float spacing =
+        1.f + line.get<ui::HasLabel>().letter_spacing;
+    return measure_text(fonts.get_font(face), text.c_str(), size, spacing).x;
+  }
+
+  struct Line {
+    Entity *entity = nullptr;
+    const capture::DrawnCall *call = nullptr;
+    std::string text;
+    size_t column = 0;
+    size_t row = 0;
+    std::string error;
+  };
+  static Line line_for_byte(Entity &root, size_t byte) {
+    Line out;
+    auto *state = state_of(root);
+    const std::string text = state->text();
+    if (byte > text.size()) {
+      out.error = std::format("byte {} is past the {} bytes in the field",
+                              byte, text.size());
+      return out;
+    }
+    if (byte < text.size() &&
+        (static_cast<unsigned char>(text[byte]) & 0xc0) == 0x80) {
+      out.error =
+          std::format("byte {} is inside a character, not at its edge", byte);
+      return out;
+    }
+    std::vector<Entity *> tree;
+    collect(root, tree);
+    std::vector<Entity *> lines;
+    for (Entity *entity : tree) {
+      const std::string name = name_of(*entity);
+      if (name == "text_area_line" || name == "text_area_placeholder" ||
+          name == "text_input_field")
+        lines.push_back(entity);
+    }
+    if (lines.empty()) {
+      out.error = "no line in the field's tree";
+      return out;
+    }
+    out.text = text;
+    out.column = byte;
+    out.entity = lines.front();
+    if (root.has<text_input::HasTextAreaState>()) {
+      auto &area = root.get<text_input::HasTextAreaState>();
+      if (area.layout_cache.line_count() == 0) {
+        out.error = "the field has not laid its text out yet";
+        return out;
+      }
+      out.row = area.layout_cache.line_at_offset(byte);
+      out.column = area.layout_cache.column_at_offset(byte);
+      out.text = area.layout_cache.line_text(text, out.row);
+      const size_t first =
+          area.area_config.line_height > 0.f
+              ? static_cast<size_t>(area.scroll_offset_y /
+                                    area.area_config.line_height)
+              : 0;
+      std::sort(lines.begin(), lines.end(), [](Entity *a, Entity *b) {
+        return get_screen_rect(*a).y < get_screen_rect(*b).y;
+      });
+      if (out.row < first || out.row - first >= lines.size()) {
+        out.error = std::format("row {} is outside the {} drawn lines from {}",
+                                out.row, lines.size(), first);
+        return out;
+      }
+      out.entity = lines[out.row - first];
+    }
+    out.call = drawn(*out.entity, "text");
+    if (!out.call) out.error = "the frame painted no glyphs for the field";
+    return out;
+  }
+
+  static bool take_scope(PendingE2ECommand &cmd,
+                         std::vector<std::string> &args,
+                         std::string &scope_name) {
+    std::string error;
+    args = split_scope_props(cmd, 0, scope_name, error);
+    if (error.empty()) return true;
+    cmd.fail(std::format("{}: {}", cmd.name, error));
+    return false;
+  }
+  static bool byte_arg(PendingE2ECommand &cmd, const std::string &text,
+                       size_t &out) {
+    const auto [ptr, ec] =
+        std::from_chars(text.data(), text.data() + text.size(), out);
+    if (ec == std::errc{} && ptr == text.data() + text.size()) return true;
+    cmd.fail(std::format("{}: '{}' is not a byte offset", cmd.name, text));
+    return false;
+  }
+
+  virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
+    if (cmd.is_consumed()) return;
+    if (cmd.is("expect_input_caret")) return expect_caret(cmd);
+    if (cmd.is("expect_caret_aligned")) return aligned(cmd);
+    if (cmd.is("click_text_byte") || cmd.is("drag_text_bytes") ||
+        cmd.is("double_click_text_byte"))
+      return pointer(cmd);
+  }
+
+private:
+  Entity *field_or_done(PendingE2ECommand &cmd, const std::string &name,
+                        const std::string &scope_name) {
+    EntityID scope = -1;
+    if (!scope_or_done(cmd, cmd.name, scope_name, true, scope)) return nullptr;
+    auto found = resolve_ui_single(
+        name, scope, UIMatchKind::DebugName, UIVisibility::BuiltLastFrame,
+        [](Entity &e) { return state_of(e) != nullptr; });
+    if (found.entity.valid()) return &found.entity.asE();
+    if (!found.ambiguous.empty())
+      cmd.fail(std::format("{}: {}", cmd.name, found.ambiguous));
+    else
+      cmd.retry_with(std::format("{}: no built text field named '{}'",
+                                 cmd.name, name));
+    return nullptr;
+  }
+
+  void expect_caret(PendingE2ECommand &cmd) {
+    std::vector<std::string> args = cmd.args;
+    std::string scope_name;
+    if (!take_scope(cmd, args, scope_name)) return;
+    if (args.size() < 2) {
+      cmd.fail("expect_input_caret requires <field> <byte> "
+               "[anchor <byte>|anchor=none] [under=<scope>]");
+      return;
+    }
+    size_t want = 0;
+    if (!byte_arg(cmd, args[1], want)) return;
+    std::optional<std::optional<size_t>> want_anchor;
+    for (size_t i = 2; i < args.size(); ++i) {
+      std::string value;
+      if (args[i] == "anchor" && i + 1 < args.size())
+        value = args[++i];
+      else if (args[i].starts_with("anchor="))
+        value = args[i].substr(7);
+      else {
+        cmd.fail(std::format("expect_input_caret: unknown arg '{}'", args[i]));
+        return;
+      }
+      if (want_anchor) {
+        cmd.fail("expect_input_caret: one anchor, not two");
+        return;
+      }
+      if (value == "none") {
+        want_anchor = std::optional<size_t>();
+      } else {
+        size_t anchor = 0;
+        if (!byte_arg(cmd, value, anchor)) return;
+        want_anchor = anchor;
+      }
+    }
+    Entity *root = field_or_done(cmd, args[0], scope_name);
+    if (!root) return;
+    const auto *state = state_of(*root);
+    if (state->cursor_position == want &&
+        (!want_anchor || state->selection_anchor == *want_anchor)) {
+      cmd.consume();
+      return;
+    }
+    cmd.retry_with(std::format(
+        "expect_input_caret '{}': caret={} anchor={} text='{}', expected "
+        "caret={}{}",
+        args[0], state->cursor_position,
+        state->selection_anchor ? std::to_string(*state->selection_anchor)
+                                : std::string("none"),
+        state->text(), want,
+        want_anchor ? std::format(" anchor={}",
+                                  *want_anchor ? std::to_string(**want_anchor)
+                                               : std::string("none"))
+                    : std::string()));
+  }
+
+  bool arm(PendingE2ECommand &cmd, Entity *root, bool hold_blink) {
+    if (!cmd.start_running(0.f, [this] { release(); })) return false;
+    samples_ = phase_ = 0;
+    capture_was_enabled_ = capture::enabled();
+    capture::enable();
+    capture::clear();
+    if (hold_blink && root) { // blink phase is wall clock, not alignment
+      auto *state = state_of(*root);
+      blink_field_ = root->id;
+      blink_rate_ = state->cursor_blink_rate;
+      blink_timer_ = state->cursor_blink_timer;
+      state->cursor_blink_timer = 0.f;
+      state->cursor_blink_rate = 10.f;
+    }
+    return true;
+  }
+  void release() {
+    if (blink_field_ >= 0) {
+      if (auto opt = ui::UICollectionHolder::getEntityForID(blink_field_);
+          opt.valid()) {
+        if (auto *state = state_of(opt.asE())) {
+          state->cursor_blink_rate = blink_rate_;
+          state->cursor_blink_timer = blink_timer_;
+        }
+      }
+    }
+    blink_field_ = -1;
+    if (capture_was_enabled_)
+      capture::enable();
+    else
+      capture::disable();
+    samples_ = phase_ = 0;
+  }
+  void again(PendingE2ECommand &cmd, const std::string &report) {
+    if (++samples_ >= kSamples) {
+      cmd.fail(report);
+      return;
+    }
+    cmd.report_progress(report);
+    capture::clear();
+  }
+
+  // Field, fonts, and an armed capture; nullptr means this frame is done.
+  Entity *capture_field(PendingE2ECommand &cmd, const std::string &name,
+                        const std::string &scope_name, bool hold_blink,
+                        ui::FontManager *&fonts) {
+    Entity *root = field_or_done(cmd, name, scope_name);
+    if (!root) return nullptr;
+    if (state_of(*root)->masked) {
+      cmd.fail(std::format(
+          "{} '{}': a masked field draws one character per codepoint, so "
+          "its glyph edges are not its byte edges",
+          cmd.name, name));
+      return nullptr;
+    }
+    fonts = EntityHelper::get_singleton_cmp<ui::FontManager>();
+    if (!fonts) {
+      cmd.fail(std::format(
+          "{}: no FontManager singleton to measure the drawn face with",
+          cmd.name));
+      return nullptr;
+    }
+    return arm(cmd, root, hold_blink) ? nullptr : root;
+  }
+
+  void aligned(PendingE2ECommand &cmd) {
+    std::vector<std::string> args = cmd.args;
+    std::string scope_name;
+    if (!take_scope(cmd, args, scope_name)) return;
+    if (args.empty()) {
+      cmd.fail("expect_caret_aligned requires <field> [with_selection] "
+               "[with_placeholder <name>] [under=<scope>]");
+      return;
+    }
+    bool want_selection = false;
+    std::string placeholder;
+    for (size_t i = 1; i < args.size(); ++i) {
+      if (args[i] == "with_selection")
+        want_selection = true;
+      else if (args[i] == "with_placeholder" && i + 1 < args.size())
+        placeholder = args[++i];
+      else {
+        cmd.fail(std::format("expect_caret_aligned: unknown arg '{}'", args[i]));
+        return;
+      }
+    }
+    ui::FontManager *fonts = nullptr;
+    Entity *root = capture_field(cmd, args[0], scope_name, true, fonts);
+    if (!root) return;
+    auto *state = state_of(*root);
+
+    const auto report_for = [&](const std::string &why) {
+      return std::format("expect_caret_aligned '{}': {}", args[0], why);
+    };
+    std::vector<Entity *> tree;
+    collect(*root, tree);
+    Entity *caret = nullptr;
+    std::vector<Entity *> bands;
+    for (Entity *entity : tree) {
+      const std::string name = name_of(*entity);
+      if (name == "cursor" || name == "text_area_cursor") caret = entity;
+      if (name == "selection" || name == "text_area_selection")
+        bands.push_back(entity);
+    }
+    if (!caret) {
+      again(cmd, report_for("no caret in the field's tree (is it focused?)"));
+      return;
+    }
+    const Line line = line_for_byte(*root, state->cursor_position);
+    if (!line.call) {
+      again(cmd, report_for(line.error));
+      return;
+    }
+    const auto *caret_call = drawn(*caret, "rectangle_rounded", "rectangle");
+    if (!caret_call) {
+      again(cmd, report_for("the frame painted no caret"));
+      return;
+    }
+    const bool area = root->has<text_input::HasTextAreaState>();
+    const std::string face = face_of(*line.entity, *fonts);
+    const float size = line.call->rect.height;
+    const float prefix =
+        advance(*line.entity, *fonts, face, line.text.substr(0, line.column),
+                size);
+    const float want_x = line.call->rect.x + prefix;
+    const auto edge = [&](size_t column) {
+      return line.call->rect.x +
+             advance(*line.entity, *fonts, face, line.text.substr(0, column),
+                     size);
+    };
+    const float dx = caret_call->rect.x - want_x;
+    const float glyph_h =
+        measure_text(fonts->get_font(face), "Ag", size, 1.f).y;
+    // Areas centre the caret in the line; inputs start it with the glyphs.
+    const auto vertical = [&](const RectangleType &rect) {
+      return area ? (rect.y + rect.height * 0.5f) -
+                        (line.call->rect.y + glyph_h * 0.5f)
+                  : rect.y - line.call->rect.y;
+    };
+    const float dy = vertical(caret_call->rect);
+    bool ok = std::fabs(dx) <= kTolerance && std::fabs(dy) <= kTolerance;
+    std::string report = std::format(
+        "dx={:+.2f} dy={:+.2f} (tol {:.2f}) face={} size={:.2f} row={} "
+        "byte={}/{} glyphs at {:.2f},{:.2f} prefix={:.2f} caret at "
+        "{:.2f},{:.2f} {:.1f}x{:.1f} text='{}'",
+        dx, dy, kTolerance, face, size, line.row, state->cursor_position,
+        state->text().size(), line.call->rect.x, line.call->rect.y, prefix,
+        caret_call->rect.x, caret_call->rect.y, caret_call->rect.width,
+        caret_call->rect.height, line.text);
+
+    if (want_selection) {
+      if (bands.size() != 1 || !state->has_selection()) {
+        again(cmd, report_for(report + std::format(
+                                           " | wanted one selection band, "
+                                           "found {} (selection {})",
+                                           bands.size(),
+                                           state->has_selection() ? "yes"
+                                                                  : "no")));
+        return;
+      }
+      const auto *band = drawn(*bands.front(), "rectangle_rounded", "rectangle");
+      if (!band) {
+        again(cmd, report_for(report + " | the frame painted no selection band"));
+        return;
+      }
+      size_t from = state->selection_start();
+      size_t to = state->selection_end();
+      if (area) {
+        const size_t start =
+            root->get<text_input::HasTextAreaState>()
+                .layout_cache.line(line.row)
+                .source_offset;
+        from = from > start ? from - start : 0;
+        to = to > start ? std::min(to - start, line.text.size()) : 0;
+      }
+      const float want_l = edge(from), want_r = edge(to);
+      const float band_dx = band->rect.x - want_l;
+      const float band_dr = band->rect.x + band->rect.width - want_r;
+      const float band_dy = vertical(band->rect);
+      ok = ok && std::fabs(band_dx) <= kTolerance &&
+           std::fabs(band_dr) <= kTolerance && std::fabs(band_dy) <= kTolerance;
+      report += std::format(
+          " | selection dx={:+.2f} dy={:+.2f} right={:+.2f} band at "
+          "{:.2f},{:.2f} {:.2f}x{:.2f}",
+          band_dx, band_dy, band_dr, band->rect.x, band->rect.y,
+          band->rect.width, band->rect.height);
+    }
+    if (!placeholder.empty()) {
+      auto hints = resolve_ui_candidates(placeholder, -1,
+                                         UIMatchKind::DebugName,
+                                         UIVisibility::BuiltLastFrame);
+      const capture::DrawnCall *hint = nullptr;
+      if (hints.size() == 1)
+        for (const auto &call : capture::calls())
+          if (call.entity_id == static_cast<int>(hints[0].get().id) &&
+              call.op == "text" && call.text.size() > 1)
+            hint = &call;
+      if (!state->text().empty() || !hint) {
+        again(cmd, report_for(report +
+                              std::format(" | placeholder '{}': {} built, "
+                                          "painted {}, draft '{}'",
+                                          placeholder, hints.size(),
+                                          hint ? "yes" : "no", state->text())));
+        return;
+      }
+      const float hint_dx = hint->rect.x - want_x;
+      const float hint_dsize = hint->rect.height - size;
+      ok = ok && std::fabs(hint_dx) <= kTolerance &&
+           std::fabs(hint_dsize) <= 0.25f;
+      report += std::format(
+          " | placeholder dx={:+.2f} dsize={:+.2f} hint at {:.2f},{:.2f} "
+          "size={:.2f} '{}'",
+          hint_dx, hint_dsize, hint->rect.x, hint->rect.y, hint->rect.height,
+          hint->text);
+    }
+    if (ok) {
+      log_info("[E2E] caret {}: {}", args[0], report);
+      cmd.consume();
+      return;
+    }
+    again(cmd, report_for(report));
+  }
+
+  void pointer(PendingE2ECommand &cmd) {
+    std::vector<std::string> args = cmd.args;
+    std::string scope_name;
+    if (!take_scope(cmd, args, scope_name)) return;
+    const bool drag = cmd.is("drag_text_bytes");
+    if (args.size() != (drag ? 3u : 2u)) {
+      cmd.fail(std::format("{} requires <field> <byte>{} [under=<scope>]",
+                           cmd.name, drag ? " <byte>" : ""));
+      return;
+    }
+    size_t from = 0, to = 0;
+    if (!byte_arg(cmd, args[1], from)) return;
+    if (drag && !byte_arg(cmd, args[2], to)) return;
+
+    if (phase_ > 0) {
+      ++phase_;
+      if (drag && phase_ == 2) {
+        test_input::set_mouse_position(x2_, y2_);
+      } else if (drag && phase_ >= 3) {
+        test_input::simulate_mouse_release();
+        cmd.consume();
+      } else if (!drag && phase_ >= 4) {
+        test_input::simulate_click(x1_, y1_);
+        cmd.consume();
+      }
+      return;
+    }
+
+    ui::FontManager *fonts = nullptr;
+    Entity *root = capture_field(cmd, args[0], scope_name, false, fonts);
+    if (!root) return;
+
+    const auto point_for =
+        [&](size_t byte) -> std::optional<std::pair<float, float>> {
+      const Line line = line_for_byte(*root, byte);
+      if (!line.call) return std::nullopt;
+      return std::pair{
+          line.call->rect.x +
+              advance(*line.entity, *fonts, face_of(*line.entity, *fonts),
+                      line.text.substr(0, line.column), line.call->rect.height),
+          line.call->rect.y + line.call->rect.height * 0.5f};
+    };
+    const auto first = point_for(from);
+    const auto second = drag ? point_for(to) : first;
+    if (!first || !second) {
+      const Line line = line_for_byte(*root, first ? to : from);
+      again(cmd, std::format("{} '{}': {}", cmd.name, args[0], line.error));
+      return;
+    }
+    x1_ = first->first;
+    y1_ = first->second;
+    x2_ = second->first;
+    y2_ = second->second;
+    log_info("[E2E] {} {} at {:.2f},{:.2f} -> {:.2f},{:.2f}", cmd.name,
+             args[0], x1_, y1_, x2_, y2_);
+    if (cmd.is("click_text_byte")) {
+      test_input::simulate_click(x1_, y1_);
+      cmd.consume();
+      return;
+    }
+    phase_ = 1;
+    if (drag)
+      press_mouse_at(x1_, y1_);
+    else
+      test_input::simulate_click(x1_, y1_);
   }
 };
 
@@ -2064,6 +2619,7 @@ void register_ui_commands(SystemManager &sm,
   sm.register_update_system(std::make_unique<HandleAssertUITextCommand>());
   sm.register_update_system(std::make_unique<HandleExpectPointInCommand>());
   sm.register_update_system(std::make_unique<HandleExpectNoUICommand>());
+  sm.register_update_system(std::make_unique<HandleCaretCommands>());
 
   // Diagnostics
   sm.register_update_system(
