@@ -185,6 +185,7 @@ template <typename MeasureRangeFn>
 static inline std::vector<WrappedLine>
 wrap_ranges(const std::string &text, float max_width,
             MeasureRangeFn &&measure_range) {
+  AFTERHOURS_PROFILE_ZONE("ui.text_wrap");
   std::vector<WrappedLine> lines;
   size_t source_begin = 0;
   while (true) {

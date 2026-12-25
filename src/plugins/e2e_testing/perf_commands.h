@@ -111,9 +111,10 @@ inline const char *phase_name(SystemPhase phase) {
 inline std::string snapshot_json(const profiling::Snapshot &snapshot) {
     std::ostringstream out;
     out << std::format(
-        "{{\"frames\":{},\"fps\":{:.3f},\"average_frame_ms\":{:.3f},"
+        "{{\"clock\":\"{}\",\"frames\":{},\"fps\":{:.3f},\"average_frame_ms\":{:.3f},"
         "\"p50_ms\":{:.3f},\"p95_ms\":{:.3f},\"p99_ms\":{:.3f},"
         "\"dropped_system_samples\":{},\"systems\":[",
+        snapshot.clock == profiling::ClockKind::ThreadCpu ? "thread_cpu" : "wall",
         snapshot.frames, snapshot.fps, snapshot.average_frame_ms,
         snapshot.p50_ms, snapshot.p95_ms, snapshot.p99_ms,
         snapshot.dropped_system_samples);
@@ -122,11 +123,13 @@ inline std::string snapshot_json(const profiling::Snapshot &snapshot) {
         if (!first) out << ',';
         first = false;
         out << std::format(
-            "{{\"name\":\"{}\",\"phase\":\"{}\",\"mean_ms\":{:.3f},"
+            "{{\"name\":\"{}\",\"phase\":\"{}\",\"parent\":\"{}\",\"depth\":{},"
+            "\"mean_ms\":{:.3f},\"mean_self_ms\":{:.3f},\"self_total_ms\":{:.3f},"
             "\"average_frame_ms\":{:.3f},\"recent_average_frame_ms\":{:.3f},"
             "\"peak_frame_ms\":{:.3f},\"last_frame_ms\":{:.3f},\"calls\":{}}}",
             escape_json_string(sample.name), phase_name(sample.phase),
-            sample.mean_ms(), sample.average_frame_ms,
+            escape_json_string(sample.parent), sample.depth, sample.mean_ms(),
+            sample.mean_self_ms(), sample.self_total_ms, sample.average_frame_ms,
             sample.recent_average_frame_ms, sample.peak_frame_ms,
             sample.last_frame_ms, sample.calls);
     }
