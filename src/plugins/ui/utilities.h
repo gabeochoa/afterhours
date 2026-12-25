@@ -405,8 +405,8 @@ struct UIPluginRenderBridge : System<> {
     }
 };
 
-// Exact dynamic type, exactly one match across own bridge type, else false/no change.
-// Setup only: swap destroys old system, dangling if running. Assert result.
+// One exact-type match in its bridge, else false/no change.
+// Setup only: swap destroys the old system. Assert result.
 template<typename InputAction, typename Old, typename New>
 static bool replace_pre_update_system(SystemManager &sm,
                                       std::unique_ptr<New> replacement) {
