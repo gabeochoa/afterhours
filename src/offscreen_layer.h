@@ -152,7 +152,7 @@ struct OffscreenLayer {
     active_ = true;
     detail::clear_layer_background(clear);
     {
-      // clear_background is a blended screen quad; reused layers need a real clear.
+      // clear_background only blends; reused layers need a real clear.
       blend::Separate replace;
       replace.src_rgb = blend::Factor::One;
       replace.dst_rgb = blend::Factor::Zero;

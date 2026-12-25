@@ -860,7 +860,7 @@ inline void set_mouse_cursor(int cursor_id) {
 }
 
 inline graphics::RenderTextureType load_render_texture(int w, int h) {
-  // LoadRenderTexture leaves the caller's framebuffer unbound; flush, then rebind.
+  // LoadRenderTexture unbinds the caller's framebuffer; flush, rebind.
   raylib::rlDrawRenderBatchActive();
   auto rt = raylib::LoadRenderTexture(w, h);
   if (detail_lowlevel::active_framebuffer_id() != 0)

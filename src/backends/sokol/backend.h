@@ -758,7 +758,6 @@ inline void begin_swapchain_pass() {
   sgl_load_pipeline(blend_pipeline_2d());
   sgl_scissor_rect(0, 0, sapp_width(), sapp_height(), true);
   sgl_matrix_mode_projection();
-  // GL clip Z [-1,+1] to Metal [0,+1].
   // clang-format off
   static const float gl_to_metal[16] = {
       1,0,0,0,  0,1,0,0,  0,0,0.5f,0,  0,0,0.5f,1
