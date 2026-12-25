@@ -6,6 +6,8 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
+- **`presets::shake`, `spin` and `pulse` don't need the UI anymore.** They live in `src/plugins/animation/presets.h`, which includes `timeline.h` and nothing else, so a camera in a game with no widgets can take one without the UI context coming along. The keyframes and defaults didn't move with the file, and `animation_presets/basic_presets.h` forwards to the new header, so nothing already including the old path changes.
+
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 
 - **Batched rotation now covers borders, custom draws, decorations, and slider dragging.** The immediate renderer already rotated whole widgets, while the batched path shifted custom-draw rects and left borders, shadows, bevels, nine-slices, checkbox marks, and selection rectangles unturned; over-paint missed rotation in both renderers. A slider also unrotates the pointer into its track's frame, so a rotated settings panel no longer needs its own pointer maths. Covered by the new pixel and drag cases in `subtree_rotation_test`.
