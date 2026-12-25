@@ -20,7 +20,7 @@
 namespace afterhours {
 namespace ui {
 
-// Capture after configuring the theme; no library default stands in for it.
+// Capture after configuring the theme, not from defaults.
 struct UIStylingSnapshot {
   Theme theme;
   Theme app_default;
@@ -71,7 +71,7 @@ struct UISessionReset {
   std::function<void()> on_reset;
 };
 
-// False with no UI context. Non-UI entities, singletons, fonts and the ECS stay.
+// False with no UI context; non-UI entities, singletons, fonts, ECS stay.
 // Call it between frames; it doesn't replace reset_for_new_session().
 template <typename InputAction>
 bool reset_ui_session(const UISessionReset &options = {}) {
