@@ -50,9 +50,6 @@ struct MovementSystem : System<Position, Velocity> {
     }
 };
 
-// Note: Not<T> is declared in system.h but not fully implemented
-// See not_system example for details - the feature is commented out
-
 // Test 2: System with once() and after() hooks
 struct LifecycleTestSystem : System<Position> {
     mutable int once_count = 0;
@@ -152,11 +149,8 @@ int main() {
         }
     }
 
-    // Test 2: System with Not<T> exclusion
-    // Note: Not<T> is declared in system.h but not fully implemented
-    // See not_system example for details - this test is skipped
     std::cout << "\n2. System with Not<T> exclusion..." << std::endl;
-    std::cout << "  (Skipped - Not<T> feature not fully implemented)" << std::endl;
+    std::cout << "  (See the not_system example)" << std::endl;
 
     // Test 3: System lifecycle hooks (once, for_each, after)
     std::cout << "\n3. System lifecycle hooks..." << std::endl;

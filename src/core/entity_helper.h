@@ -188,6 +188,16 @@ struct EntityHelper {
         std::forward<Args>(args)...);
   }
 
+  template <typename Component, typename... Args>
+  static Component &add_singleton_on(Entity &ent, Args &&...args) {
+    return get_default_collection().add_singleton_on<Component>(
+        ent, std::forward<Args>(args)...);
+  }
+
+  template <typename... Components> static Entity &add_singleton_group() {
+    return get_default_collection().add_singleton_group<Components...>();
+  }
+
   template <typename Component> static RefEntity get_singleton() {
     return get_default_collection().get_singleton<Component>();
   }
@@ -231,6 +241,12 @@ struct EntityHelper {
 
   static void invalidate_indexes() {
     get_default_collection().invalidate_indexes();
+  }
+
+  template <typename C, typename Fn>
+  static bool mutate_indexed(Entity &e, Fn &&fn) {
+    return get_default_collection().mutate_indexed<C>(
+        e, std::forward<Fn>(fn));
   }
 
   static void delete_all_entities_NO_REALLY_I_MEAN_ALL() {
@@ -286,6 +302,10 @@ template <typename Component> bool has_singleton() {
 }
 
 template <typename Component> Component &get_singleton() {
+  return EntityHelper::get_singleton_cmp_enforce<Component>();
+}
+
+template <typename Component> Component &singleton() {
   return EntityHelper::get_singleton_cmp_enforce<Component>();
 }
 

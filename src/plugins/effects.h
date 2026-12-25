@@ -216,6 +216,19 @@ struct Effect {
       shader = graphics::load_shader_from_memory_named(
           name, sources.vertex.empty() ? nullptr : sources.vertex.c_str(),
           sources.fragment.c_str());
+    } else if (const bool have_fragment =
+                   std::filesystem::is_regular_file(path);
+               !have_fragment ||
+               (!vs_path.empty() &&
+                !std::filesystem::is_regular_file(vs_path))) {
+      const std::string &missing = have_fragment ? vs_path : path;
+      log_warn("effects: shader '{}' not found at {}, effect stays empty",
+               name, missing);
+      graphics::record_shader_failure(
+          name, vs_path, path,
+          "shader file not found: " + missing);
+      shader = graphics::ShaderType{};
+      return;
     } else {
 #ifdef AFTER_HOURS_SOKOL
       // Sokol shaders are precompiled and matched by file name; GLSL
