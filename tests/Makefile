@@ -366,6 +366,7 @@ lighting_zones_test \
 	event_phases_test \
 	draw_only_test \
 	entity_pool_test \
+	retained_bytes_test \
 	level_scope_test \
 	upstream_plugins_test \
 	session_reset_test \
