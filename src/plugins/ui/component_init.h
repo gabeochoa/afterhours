@@ -621,7 +621,7 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     if (config.skip_hover_override.has_value() || !overlay)
       color.skip_hover_override = config.skip_hover_override.value_or(false);
     if (config.bg_inset.has_value() || !overlay) {
-      // Mirror copy in RTL; caller config reused.
+      // Mirror copy in RTL; config reused.
       color.bg_inset = config.bg_inset;
       if (color.bg_inset && rtl_mirroring(config))
         std::swap(color.bg_inset->left, color.bg_inset->right);

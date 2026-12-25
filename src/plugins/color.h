@@ -553,7 +553,7 @@ public:
   FetchFn fetch_fn = nullptr;
   bool skip_hover_override = false;
   std::optional<Color> hover_color; // Per-component hover background override
-  std::optional<ui::Padding> bg_inset; // fill inset from the widget rect
+  std::optional<ui::Padding> bg_inset;
 
   HasColor(const Color c) : color_(c) {}
   HasColor(const FetchFn &fetch)

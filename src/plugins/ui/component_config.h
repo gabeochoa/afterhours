@@ -468,9 +468,7 @@ struct ComponentConfig {
     skip_hover_override = skip;
     return *this;
   }
-  // Fill only, independent sides. percent=own box, pixels zoom Adaptive,
-  // unset zero, opposing wider than box collapses, negative grows.
-  // Border/shadow/content/hit stay widget rect; radius against fill.
+  // Fill only: percent=own box, radius against fill, hit unchanged.
   ComponentConfig &with_background_inset(Padding inset) {
     bg_inset = inset;
     return *this;

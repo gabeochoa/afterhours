@@ -97,7 +97,6 @@ static inline std::optional<std::pair<BorderEdge, BorderSide>> border_stroke(
   return edge;
 }
 
-// Fill rect only, both renderers. Text/Children/Expand warn once, zero.
 static inline RectangleType fill_rect_for(const Entity &entity,
                                           const UIComponent &cmp,
                                           const RectangleType &draw_rect,
@@ -139,7 +138,6 @@ static inline RectangleType fill_rect_for(const Entity &entity,
           std::max(0.f, draw_rect.height - top - bottom)};
 }
 
-// Box and inset fill separately: pixel radius is per shape.
 static inline float roundness_for(const Entity &entity, RectangleType rect) {
   return entity.has<HasRoundedCorners>()
              ? resolve_roundness(entity.get<HasRoundedCorners>().radius_px,
