@@ -2070,7 +2070,7 @@ typedef struct sapp_desc {
     sapp_html5_desc html5;
     sapp_ios_desc ios;
     sapp_macos_desc macos;
-    sapp_metal_desc metal;   // AFTERHOURS LOCAL PATCH, see sapp_metal_desc
+    sapp_metal_desc metal;   /* AFTERHOURS LOCAL PATCH */
 } sapp_desc;
 
 /* HTML5 specific: request and response structs for

@@ -874,7 +874,7 @@ SOKOL_GL_API_DECL int sgl_max_commands(void);
 SOKOL_GL_API_DECL bool sgl_flush(void);
 SOKOL_GL_API_DECL void sgl_set_begin_callback(void (*callback)(void));
 
-/* AFTERHOURS LOCAL PATCH: after sg_commit(); refuses if any context holds work. */
+/* AFTERHOURS LOCAL PATCH: after commit; refuses if work is held. */
 SOKOL_GL_API_DECL bool sgl_resize_buffers(int max_vertices, int max_commands);
 
 /* draw recorded commands (call inside a sokol-gfx render pass) */

@@ -1683,7 +1683,6 @@ fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
     }
     state.ready = true;
   }
-  // Pipeline cache is per destination format; the shader is shared.
   const auto dst_desc = sg_query_image_desc({dst.color_img_id});
   const sg_pixel_format depth_fmt =
       dst.depth_img_id ? sg_query_image_desc({dst.depth_img_id}).pixel_format

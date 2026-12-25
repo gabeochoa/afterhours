@@ -205,7 +205,7 @@ struct DrawBufferSizes {
   bool operator==(const DrawBufferSizes &) const = default;
 };
 
-// Logical pixels, power-of-two buckets, capped at the old fixed default.
+// Logical pixels, not drawable pixels.
 inline DrawBufferSizes draw_buffer_sizes_for_window(int width, int height) {
   const long long area =
       width > 0 && height > 0 ? 1LL * width * height : 0;
