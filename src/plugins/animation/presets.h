@@ -19,5 +19,5 @@ inline motion::Timeline pulse(float seconds = 0.5f) {
           .curve = motion::curves::ease_in_out_quad};
 }
 
-} // namespace presets
-} // namespace afterhours
+}
+}
