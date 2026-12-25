@@ -19,7 +19,7 @@
 
 namespace afterhours::documents {
 
-// A recovered document has no saved version, so it's dirty at every version.
+// Recovered = no saved version, so dirty at every version.
 struct SavedVersion {
   explicit SavedVersion(std::uint64_t version = 0) : saved(version) {}
   [[nodiscard]] bool dirty(std::uint64_t version) const {
@@ -62,7 +62,7 @@ inline std::string document_sanitize(std::string_view name) {
              : out;
 }
 
-// Sorting must parse the "-n" suffix: lexical order puts "-10" before "-2".
+// Parse the "-n" suffix: lexical order puts "-10" before "-2".
 struct SnapshotName {
   std::string stamp;
   int suffix = 0;
@@ -114,7 +114,7 @@ document_scan_snapshots(const std::filesystem::path &dir) {
 }
 }
 
-// Newest first, duplicates moved to the front rather than repeated.
+// Newest first; duplicates move to the front.
 class RecentFiles {
 public:
   explicit RecentFiles(std::size_t keep = 10) : keep(keep) {}
@@ -135,7 +135,7 @@ public:
   }
   void clear() { entries.clear(); }
 
-  // Explicit, since a file on an unmounted disk isn't gone for good.
+  // Explicit: an unmounted disk isn't gone for good.
   std::size_t prune_missing() {
     const std::size_t before = entries.size();
     std::erase_if(entries, [](const std::filesystem::path &path) {
@@ -152,7 +152,7 @@ public:
     return files::write_string_atomic(file, text);
   }
 
-  // Missing file = empty list; malformed lines drop individually.
+  // Missing file = empty; malformed lines drop individually.
   static RecentFiles load(const std::filesystem::path &file,
                           std::size_t keep = 10) {
     RecentFiles recent(keep);
@@ -186,7 +186,6 @@ struct DocumentSnapshot {
   std::size_t words = 0;
 };
 
-// The hash of document_id (usually the full path) keeps same-named files apart.
 inline std::filesystem::path snapshot_dir(const std::filesystem::path &base,
                                           std::string_view document_id) {
   const std::string name = document_id.empty()
@@ -202,7 +201,7 @@ inline std::filesystem::path snapshot_dir(const std::filesystem::path &base,
                      static_cast<std::uint32_t>(hash ^ (hash >> 32)));
 }
 
-// Local-time stamp, same-second suffix instead of overwriting; keep=0 keeps all.
+// Local stamp; same-second suffix; keep=0 keeps all.
 inline std::optional<std::filesystem::path>
 write_snapshot(const std::filesystem::path &base,
                std::string_view document_id, std::string_view text,
@@ -242,7 +241,7 @@ write_snapshot(const std::filesystem::path &base,
   return path;
 }
 
-// Newest first, straight from the directory; there's no index.
+// Newest first.
 inline std::vector<DocumentSnapshot>
 list_snapshots(const std::filesystem::path &base,
                std::string_view document_id) {
@@ -279,7 +278,7 @@ inline bool write_recovery(const std::filesystem::path &path,
   return files::write_string_atomic(path, content);
 }
 
-// Strictly newer than the save (equal shouldn't resurrect one); untitled always counts.
+// Strictly newer than the save; untitled always counts.
 inline std::optional<std::filesystem::path>
 recovery_candidate(const std::filesystem::path &save_path,
                    const std::filesystem::path &recovery_path) {
