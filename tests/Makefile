@@ -289,6 +289,8 @@ lighting_zones_test \
 	app_states_test \
 	intro_sequence_test \
 	graphics_concepts_pedantic_test \
+	backend_preamble_test \
+	backend_preamble_none_test \
 	fixed_tick_rate_test \
 	sound_playback_test \
 	headless_runconfig_test \
@@ -973,6 +975,12 @@ $(OUT)/texture_usable_metal_test: texture_usable_test.cpp ../examples/web/sokol_
 
 $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/backend_preamble_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -Wshadow -Wconversion -Werror
+$(OUT)/backend_preamble_test: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/backend_preamble_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
+$(OUT)/backend_preamble_none_test: backend_preamble_test.cpp
+	$(CXX) $(CXXFLAGS) -DAFTER_HOURS_USE_NONE -Wshadow -Wconversion -Werror $(DEPFLAGS) $(INCLUDES) $< -o $@
 
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
