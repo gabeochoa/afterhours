@@ -80,10 +80,10 @@ inline motion::Timeline effect_timeline(float seconds = 0.9f) {
 
 struct EffectParams {
   float radius = 6.f;
-  bool vertical = false; // flip/shear/stretch along y instead of x
+  bool vertical = false;
   Vector2Type origin{0.5f, 0.5f};
   float amount = 1.f;
-  bool crossfade = false; // blur also fades, for a dissolve into blur
+  bool crossfade = false;
 };
 
 inline float effect_blur_radius(const EffectPreset &e, float p,
