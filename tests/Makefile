@@ -199,6 +199,8 @@ ALL_TESTS := \
 	allocation_counters_test \
 	system_groups_test \
 	plugin_context_test \
+	telemetry_test \
+	telemetry_web_sim_test \
 	profiling_test \
 	profiling_disabled_test \
 	profiling_collapsed_test \
@@ -499,6 +501,7 @@ lighting_zones_test \
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += bundle_test
 ALL_TESTS += native_dialogs_macos_test
+ALL_TESTS += telemetry_native_macos_test
 ALL_TESTS += render_capture_metal_test
 ALL_TESTS += triangle_winding_metal_test
 ALL_TESTS += image_metal_test
@@ -703,6 +706,9 @@ $(RAYLIB_BINS): LDFLAGS_T  = $(LDFLAGS_RAYLIB)
 
 $(OUT)/crash_handler_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__
 $(OUT)/crash_handler_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
+$(OUT)/telemetry_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__
+$(OUT)/telemetry_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
+$(OUT)/telemetry_web_sim_test: web_sim/telemetry_probe.cpp
 
 # Shift+Enter is a raw is_key_down check, and the key injector is only wired in
 # behind this macro. Without it the backend is asked directly and answers false
@@ -782,6 +788,9 @@ $(OUT)/native_dialogs_async_test: ../src/plugins/native_dialogs.cpp
 
 $(OUT)/native_dialogs_macos_test: native_dialogs_macos_test.mm ../src/plugins/native_dialogs_macos.mm
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) $(filter %.mm,$^) -framework Cocoa -o $@
+
+$(OUT)/telemetry_native_macos_test: telemetry_native_macos_test.cpp ../src/plugins/telemetry_native_macos.mm
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) $(filter %.cpp %.mm,$^) -framework Foundation -o $@
 
 ifeq ($(UNAME_S),Darwin)
 $(OUT)/reduced_motion_test: LDFLAGS_T += -framework AppKit
