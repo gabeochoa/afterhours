@@ -94,4 +94,4 @@ class SoundPlayheads {
   std::unordered_map<Key, Entry> entries_;
 };
 
-} // namespace afterhours
+}
