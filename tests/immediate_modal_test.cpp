@@ -60,7 +60,7 @@ void draw_scene() {
   draw_rectangle({0, 0, W, 40}, {52, 44, 38, 255});
   draw_text("SALT FLAT   day 14   water 3", 16, 10, 20, {246, 232, 200, 255});
 }
-} // namespace
+}
 
 int main() {
   graphics::Config config;
@@ -112,14 +112,14 @@ int main() {
   };
   auto tap = [&](int key) {
     inj::set_key_down(key);
-    inj::reset_frame(); // the press matures on the frame after injection
+    inj::reset_frame();
     auto out = frame();
     inj::set_key_up(key);
     inj::reset_frame();
     return out;
   };
 
-  testing::test_input::set_mouse_position(8.f, 392.f); // parked, off-panel
+  testing::test_input::set_mouse_position(8.f, 392.f);
   inj::reset_frame();
   auto out = frame();
   check(out.open() && state.selected == 0, "opens on the first choice");
@@ -184,7 +184,7 @@ int main() {
   inj::reset_frame();
   inj::reset_frame();
 
-  testing::test_input::simulate_click(12.f, 200.f); // the world behind
+  testing::test_input::simulate_click(12.f, 200.f);
   out = frame();
   check(out.open(), "a backdrop click doesn't answer the prompt by default");
   inj::reset_frame();

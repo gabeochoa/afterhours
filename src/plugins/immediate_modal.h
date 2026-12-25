@@ -115,7 +115,7 @@ inline std::vector<std::string> wrap(Font font, const std::string &text,
   while (lines.size() > 1 && lines.back().empty()) lines.pop_back();
   return lines;
 }
-} // namespace detail
+}
 
 inline Layout layout(const Spec &spec, RectangleType bounds,
                      const Style &style = {}) {
@@ -254,4 +254,4 @@ inline Result row(State &state, const Spec &spec, RectangleType bounds,
   return row(state, spec, bounds, read_input(), style);
 }
 
-} // namespace afterhours::immediate_modal
+}
