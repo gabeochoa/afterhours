@@ -32,6 +32,11 @@ namespace raylib {
 #include "../../render_counters.h"
 #include "../../plugins/color.h"
 #include "../../plugins/texture_manager.h"
+#if defined(__EMSCRIPTEN__)
+#include "depth_texture_emscripten.h"
+#else
+#include "depth_texture_native.h"
+#endif
 #include "font_helper.h"
 
 namespace raylib {
@@ -1552,15 +1557,6 @@ inline int backend_get_framebuffer_height() {
   auto it = fb_sizes().find(active);
   return it != fb_sizes().end() ? it->second.second
                                 : raylib::rlGetFramebufferHeight();
-}
-inline TextureType backend_load_texture_depth(int w, int h,
-                                              bool render_buffer) {
-  TextureType tex{};
-  tex.id = raylib::rlLoadTextureDepth(w, h, render_buffer);
-  tex.width = w;
-  tex.height = h;
-  tex.mipmaps = 1;
-  return tex;
 }
 inline std::unordered_map<std::uint32_t, std::unique_ptr<raylib::rlRenderBatch>> &
 render_batches() {
