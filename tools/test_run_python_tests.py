@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""The runner must fail on nothing, on a red test, and on a missing gate."""
-
 import subprocess
 import sys
 import tempfile
