@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""ah_tests.py selection tests. Run: python3 -m unittest test_ah_tests"""
 
 from __future__ import annotations
 

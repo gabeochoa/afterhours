@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shards, affected-test selection and the test runner (docs/build-speed.md)."""
+"""Test shards, affected selection, runner."""
 
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ import ah_pch  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Rough compile seconds; only the ratio matters, for splitting.
 PROFILE_WEIGHT = {"ui": 6, "graphics": 3, "ecs": 2, "plain": 2}
 TARGET_SHARD_WEIGHT = 300
 
@@ -32,15 +31,15 @@ BUILD_FILES = {
     "tests/Makefile", "tools/ah_compile.py", "tools/ah_pch.py",
     "tools/ah_tests.py",
 }
-# Runtime-loaded, so no .d mentions them: changes run everything.
+# No .d mentions them: changes run everything.
 ASSET_PREFIXES = ("src/assets/", "resources/")
 CODE_SUFFIXES = {".h", ".hpp", ".hxx", ".inl", ".cpp", ".cc", ".mm", ".c",
                  ".m"}
-# Unplaced library/test/vendor code = new file or stale graph: run all.
+# Unplaced code = stale graph: run all.
 CODE_PREFIXES = ("src/", "tests/", "vendor/")
 ROOT_CODE = {"ah.h", "expected.hpp", "ui_test_harness.h"}
 
-# Only unlinked objects; new ones are refused until assigned a test.
+# New objects refused until assigned a test.
 EXTRA_OBJECTS = {
     "web_metal_symbols_test": ("web_probe_web.o", "web_probe_native.o"),
 }
@@ -97,7 +96,7 @@ class Suite:
 
 def make_env() -> dict[str, str]:
     env = dict(os.environ)
-    # No outer jobserver: a dry run or --jobs build may be in a recipe.
+    # No outer jobserver in a recipe.
     for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL"):
         env.pop(name, None)
     return env
@@ -127,7 +126,7 @@ def assign_shards(tests: dict[str, Test]) -> None:
         weight = sum(t.weight for t in members)
         parts = max(1, math.ceil(weight / TARGET_SHARD_WEIGHT))
         for at, test in enumerate(members):
-            # Round robin, so capture_*/e2e_*/text_* don't land in one job.
+            # Round robin, or prefixes land in one job.
             test.shard = group if parts == 1 else f"{group}-{at % parts + 1}"
 
 
@@ -222,12 +221,11 @@ def load_suite(root: Path = ROOT, make_args: list[str] | None = None) -> Suite:
 
 
 def repo_relative(root: Path, name: str) -> str | None:
-    # SDK paths leave before Path sees them (484 depfiles, ~600k paths).
     if name.startswith("/") and not name.startswith(str(root) + "/"):
         return None
     path = Path(name)
     if not path.is_absolute():
-        # Depfiles spell sources from tests/; caller normalises changed paths.
+        # Depfiles spell sources from tests/.
         path = root / "tests" / path
     text = os.path.normpath(str(path))
     include_root = str(root / "output" / ".afh-include" / "afterhours")
@@ -282,7 +280,7 @@ def changed_from_git(root: Path, base: str) -> list[str]:
     merge_base = git("merge-base", base, "HEAD")
     if not merge_base:
         raise ValueError(f"no merge base with {base}")
-    # Merge base vs worktree; --no-renames lists both ends.
+    # --no-renames lists both ends.
     changed = git("diff", "--name-only", "--no-renames", merge_base[0])
     changed += git("ls-files", "--others", "--exclude-standard")
     return sorted(set(changed))
@@ -323,7 +321,6 @@ def affected(suite: Suite, changed: list[str]) -> Selection:
         code = name in ROOT_CODE or (
             name.startswith(CODE_PREFIXES)
             and Path(name).suffix in CODE_SUFFIXES)
-        # Fixture data is placed by the define that named it, below.
         if code and name not in known and not any(
                 data_hit(test, suite.root, name)
                 for test in suite.tests.values()):
@@ -418,7 +415,7 @@ class Result:
 def run_one(suite: Suite, test: Test, timeout: float) -> Result:
     scratch = tempfile.mkdtemp(prefix=f"afterhours-{test.name}-")
     env = dict(os.environ)
-    # TMPDIR per test; absolute /tmp is why variants never overlap.
+    # Absolute /tmp: variants never overlap.
     env["TMPDIR"] = scratch
     started = time.monotonic()
     try:
@@ -451,7 +448,7 @@ def run_tests(suite: Suite, tests: list[Test], jobs: int, timeout: float,
         print("not built (use --build): " + ", ".join(missing),
               file=sys.stderr)
         return 2
-    # Expensive/serial first, so sokol starts at once.
+    # Serial first, so sokol starts at once.
     pending = sorted(tests, key=lambda t: (-t.weight, t.name))
     running: dict[concurrent.futures.Future, Test] = {}
     held: set[str] = set()

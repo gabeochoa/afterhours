@@ -184,7 +184,7 @@ def decide(source: Path, flags: list[str]) -> dict:
     """Backend, profile, added defines and why not, from one real compile."""
     defines = ah_pch.defines_from(flags)
     reason = plain_reason(flags, defines)
-    # Its own configuration; ah_tests.py must not re-derive it from wording.
+    # Don't re-derive it from wording.
     special = reason is not None
     files = local_files(source)
     names = [path.name for path in files]

@@ -1133,7 +1133,7 @@ $(WIN_VULKAN_OUT)/%.exe: $(WIN_VULKAN_OBJ)/%.o $(WIN_VULKAN_OBJ)/sokol_impl.o $(
 win-vulkan: $(WIN_VULKAN_BINS)
 .PHONY: win-vulkan
 
-# Run every selected test, then report: the old loop dropped exit codes.
+# Run all, then report: don't drop exit codes.
 check-boundaries:
 	sh check_test_hygiene.sh
 	bash ../check_plugin_boundaries.sh
@@ -1141,7 +1141,7 @@ check-boundaries:
 	sh theme_bypass_check.sh
 .PHONY: check-boundaries
 
-# ah_tests.py reads make -n + .d graph; missing depfiles select everything.
+# Missing depfiles select everything.
 JOBS ?= 4
 BASE ?= HEAD
 SHARD ?=
@@ -1162,7 +1162,6 @@ affected:
 build-shard:
 	$(AH_TESTS) build --shard "$(SHARD)" --jobs $(JOBS)
 
-# Boundaries are their own CI step, not twelve copies.
 test-shard:
 	$(AH_TESTS) run --shard "$(SHARD)" --build --jobs $(JOBS)
 
