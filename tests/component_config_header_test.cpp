@@ -1,5 +1,3 @@
-// Config+styling without autolayout.h in the closure.
-
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
@@ -42,7 +40,6 @@ int main() {
   defaults.set_scaling_mode(ScalingMode::Proportional);
   CHECK(!DefaultSpacing::is_adaptive());
 
-  // Names autolayout.h used to re-export still arrive with the config.
   text_selection::Selection selection;
   CHECK(!selection.has_selection());
   CHECK(UIComponent::DEFAULT_FONT != nullptr);

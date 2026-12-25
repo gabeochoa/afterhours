@@ -18,7 +18,7 @@ namespace afterhours {
 
 namespace ui {
 
-// Full type in context.h; HasUIContext below only needs the name.
+// Full type in context.h.
 template <typename InputAction> struct UIContext;
 
 namespace imm {
