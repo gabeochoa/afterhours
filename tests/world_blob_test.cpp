@@ -193,7 +193,7 @@ int main() {
   CHECK(result.entities == 5);
   CHECK(target.get_entities().size() == 5);
   CHECK(find(target, junk_id) == nullptr);
-  CHECK(!target.resolve(junk_handle)); // no handle survives a restore
+  CHECK(!target.resolve(junk_handle));
 
   Entity *got_wall = find(target, wall_id);
   CHECK(got_wall && got_wall->entity_type == 99 && got_wall->hasTag(WALL_TAG));
@@ -219,7 +219,7 @@ int main() {
   CHECK(find(target, settings_id) && target.is_permanent(settings_id));
   CHECK(find(target, pending_id) &&
         find(target, pending_id)->get<HasName>().name() == "pending");
-  CHECK(Save::encode(target) == blob); // a round trip, not an approximation
+  CHECK(Save::encode(target) == blob);
 
   EntityCollection noisy;
   std::string noise;
@@ -245,7 +245,7 @@ int main() {
   find(source, customer_id)->get<HasName>().update("moved on");
   auto sync = Save::encode_dynamic_only(source, wall_options());
   CHECK(sync.has_value());
-  CHECK(!Save::encode_dynamic_only(source)); // no predicate, no guess
+  CHECK(!Save::encode_dynamic_only(source));
   auto synced = Save::decode(client, *sync, wall_options());
   CHECK(synced.ok() && synced.dynamic_only);
   CHECK(find(client, wall_id) && find(client, wall_id)->get<Pos>().x == 999.f);
@@ -268,7 +268,7 @@ int main() {
   trailing.push_back(0);
   CHECK(refused(trailing));
   CHECK(refused(Bytes{'n', 'o', 'p', 'e'}));
-  CHECK(refused(*sync)); // dynamic blob, nowhere to put the walls
+  CHECK(refused(*sync));
   CHECK(Save::decode(client, *sync).error ==
         wb::DecodeError::MissingStaticPredicate);
   CHECK(untouched());

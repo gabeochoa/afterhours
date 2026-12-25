@@ -1,7 +1,5 @@
 #pragma once
 
-// Tuple checksum plus schema version; migration stays game-owned.
-
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -340,7 +338,7 @@ template <typename... Components> struct World<std::tuple<Components...>> {
     return encode_mode(collection, options, true);
   }
 
-  // Decode away from live world; fixup after ids resolve.
+  // Fixup runs only after ids resolve.
   static DecodeResult decode(EntityCollection &collection,
                              std::span<const std::uint8_t> blob,
                              const Options &options = {}) {
@@ -474,7 +472,7 @@ template <typename... Components> struct World<std::tuple<Components...>> {
                     "world_blob: bytes left over after the last entity");
 
     if (dynamic_only) {
-      // Merged and pending, without merging before possible refusal.
+      // Read pending too; don't merge before validation finishes.
       Entities preserved;
       const Entities *lists[] = {&collection.get_entities(),
                                  &collection.get_temp()};
@@ -490,7 +488,7 @@ template <typename... Components> struct World<std::tuple<Components...>> {
           preserved.push_back(sp);
         }
       for (const auto &sp : preserved) {
-        // Preserved entities belong to no dead level load.
+        // No dead level load owns these.
         sp->level_scope_id = NO_LEVEL_SCOPE;
         if (collection.is_permanent(sp->id))
           permanent.push_back(sp->id);

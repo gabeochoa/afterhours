@@ -967,8 +967,8 @@ public:
     return permanent_ids.contains(id);
   }
 
-  // Claims ids from free list/generator and moves generations past old world.
-  // False leaves collection untouched; old handles and singletons do not survive.
+  // False leaves the collection untouched.
+  // Old handles and singletons don't survive.
   bool restore_entities(Entities new_entities,
                         const std::vector<EntityID> &permanent = {}) {
     std::unordered_set<EntityID> ids;
