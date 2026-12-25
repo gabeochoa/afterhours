@@ -247,7 +247,7 @@ inline void apply_flags(Entity &entity, const ComponentConfig &config) {
   if (config.consumes_directional_input)
     entity.addComponentIfMissing<ConsumesDirectionalInput>();
   entity.toggleComponent<FocusScope>(config.focus_scope);
-  // Toggled: reused entity must not keep last frame target.
+  // Toggled: reused entity drops old target.
   if (auto *expand = entity.toggleComponent<HasHitExpand>(
           config.hit_expand.has_value())) {
     expand->pad_x = config.hit_expand->x;

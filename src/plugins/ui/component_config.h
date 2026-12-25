@@ -142,7 +142,7 @@ struct ComponentConfig {
   // Unset means the theme's value; 0 opts this component out of the ring.
   std::optional<float> focus_ring_thickness;
   bool ignore_pointer_events = false; // invisible to hit-testing
-  // Hit box only; unset differs from explicit zero.
+  // Unset differs from explicit zero.
   std::optional<Vector2Type> hit_expand;
   bool inert = false;
   bool draw_only = false;
@@ -835,7 +835,6 @@ struct ComponentConfig {
     focus_ring_thickness = thickness;
     return *this;
   }
-  /// Pad hit box each side, drawn size untouched; later call replaces.
   ComponentConfig &with_hit_expand(float pad_x, float pad_y) {
     hit_expand = Vector2Type{pad_x, pad_y};
     return *this;

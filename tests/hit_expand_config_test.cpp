@@ -18,7 +18,7 @@ bool hits(Entity &e, float x, float y) {
   return ui::detail::point_in_hit_rect(e, e.get<UIComponent>(),
                                    input::MousePosition{x, y});
 }
-} // namespace
+}
 
 TEST(a_preset_gives_a_20pt_button_a_24pt_target) {
   ImmTestHarness h;
@@ -34,11 +34,11 @@ TEST(a_preset_gives_a_20pt_button_a_24pt_target) {
   CHECK_APPROX(hit.x, 100.f);
   CHECK_APPROX(hit.width, 48.f);
 
-  CHECK(hits(box.ent(), 124, 99));  // above the drawn button, inside target
-  CHECK(hits(box.ent(), 124, 121)); // and below it
+  CHECK(hits(box.ent(), 124, 99));
+  CHECK(hits(box.ent(), 124, 121));
   CHECK(!hits(box.ent(), 124, 97));
   CHECK(!hits(box.ent(), 124, 123));
-  CHECK(!hits(box.ent(), 99, 110)); // no horizontal padding was asked for
+  CHECK(!hits(box.ent(), 99, 110));
 }
 
 TEST(no_expansion_asked_for_is_no_component) {
