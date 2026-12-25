@@ -18,6 +18,7 @@
 #include "../../developer.h"
 #include "component_config.h"
 #include "imm_components.h"
+#include "measure_config.h"
 
 namespace afterhours {
 namespace ui {
@@ -38,6 +39,14 @@ inline float border_px(BorderWeight w) {
   }
   return 0.f;
 }
+
+struct GridMeasureOptions {
+  // Cap; zero lifts it.
+  float max_column_px = 320.f;
+  float min_column_px = 24.f;
+  float extra_px = 0.f;
+  bool count_border = true;
+};
 
 struct GridConfig {
   int rows = 0;
@@ -203,6 +212,105 @@ inline ElementResult grid_cell(HasUIContext auto &ctx, ElementResult grid_elem,
     cell = cell.with_debug_name("grid_cell");
 
   return div(ctx, mk(row_opt.asE(), col), cell);
+}
+
+// Up front: tracks stamp before cells exist.
+
+// Theme scale, no context mode; expand/percent/empty abstain.
+inline float grid_measure_cell(const ComponentConfig &cell,
+                               const GridMeasureOptions &options = {}) {
+  ComponentConfig merged = cell;
+  if (!merged.is_internal)
+    UIStylingDefaults::get().merge_with_defaults_into(ComponentType::Div,
+                                                       merged);
+  if (merged.font_name != UIComponent::UNSET_FONT)
+    if (auto *fonts = EntityHelper::get_singleton_cmp<FontManager>())
+      merged.font_name = fonts->resolve_weighted(merged.font_name,
+                                                 merged.font_weight);
+  if (merged.nine_slice_config.has_value() && !merged.text_inset.has_value()) {
+    const NineSliceBorder &ns = merged.nine_slice_config.value();
+    merged.with_text_inset(static_cast<float>(std::max(ns.left, ns.right)),
+                           static_cast<float>(std::max(ns.top, ns.bottom)));
+  }
+
+  // Default 200px overwritten by track; measure text.
+  const bool declared = cell.has_size_override() &&
+                        (merged.size.x_axis.dim == Dim::Pixels ||
+                         merged.size.x_axis.dim == Dim::ScreenPercent);
+  const bool no_opinion = cell.has_size_override() &&
+                          (merged.size.x_axis.dim == Dim::Expand ||
+                           merged.size.x_axis.dim == Dim::Percent);
+  if (no_opinion)
+    return 0.f;
+  if (!declared) {
+    if (merged.label.empty())
+      return 0.f;
+    merged.size.x_axis = Size{Dim::Text, -1.f, 1.f};
+  }
+  float width = measure_config(merged, 0.f).size.x;
+  if (width <= 0.f)
+    return 0.f;
+  if (options.count_border && merged.border_config.has_value()) {
+    const float screen_h = detail::measure_screen_dim(Axis::Y);
+    for (const BorderSide &side :
+         {merged.border_config->left, merged.border_config->right})
+      if (side.thickness.dim == Dim::Pixels ||
+          side.thickness.dim == Dim::ScreenPercent)
+        width += detail::measure_edge(side.thickness, 0.f, screen_h);
+  }
+  return width + std::max(0.f, options.extra_px);
+}
+
+inline std::vector<Size>
+grid_measure_columns(const std::vector<std::vector<ComponentConfig>> &rows,
+                     const GridMeasureOptions &options = {}) {
+  std::size_t cols = 0;
+  for (const auto &row : rows)
+    cols = std::max(cols, row.size());
+  std::vector<float> widest(cols, 0.f);
+  for (const auto &row : rows)
+    for (std::size_t c = 0; c < row.size(); ++c)
+      widest[c] = std::max(widest[c], grid_measure_cell(row[c], options));
+
+  std::vector<Size> tracks;
+  tracks.reserve(cols);
+  for (const float width : widest) {
+    float track = std::max(width, std::max(0.f, options.min_column_px));
+    if (options.max_column_px > 0.f)
+      track = std::min(track, options.max_column_px);
+    tracks.push_back(pixels(track));
+  }
+  return tracks;
+}
+
+inline std::vector<Size> grid_measure_columns(
+    const std::vector<std::vector<std::string>> &rows,
+    const ComponentConfig &cell_style = {},
+    const GridMeasureOptions &options = {}) {
+  std::vector<std::vector<ComponentConfig>> configs;
+  configs.reserve(rows.size());
+  for (const auto &row : rows) {
+    std::vector<ComponentConfig> cells;
+    cells.reserve(row.size());
+    for (const auto &text : row) {
+      ComponentConfig cell = cell_style;
+      cell.with_label(text);
+      cells.push_back(std::move(cell));
+    }
+    configs.push_back(std::move(cells));
+  }
+  return grid_measure_columns(configs, options);
+}
+
+inline float grid_tracks_width(const std::vector<Size> &tracks,
+                               float gap_px = 0.f) {
+  float total = 0.f;
+  for (const Size &track : tracks)
+    if (track.dim == Dim::Pixels)
+      total += track.value;
+  if (tracks.size() > 1)
+    total += gap_px * static_cast<float>(tracks.size() - 1);
+  return total;
 }
 
 } // namespace imm
