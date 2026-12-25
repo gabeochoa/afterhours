@@ -765,7 +765,6 @@ struct EntityCollection {
     }
   }
 
-  // #316 ownership maps are contents when present.
   template <typename T>
   static void swap_ownership_maps_if_present(T &a, T &b) {
     if constexpr (requires { a.swap_ownership_maps(b); }) {

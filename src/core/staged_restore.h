@@ -6,7 +6,7 @@
 
 namespace afterhours {
 
-// Live untouched until commit. Contents/permanency replace entire; live config survives.
+// Live untouched until commit; contents/permanency replace, config survives.
 // No handle survives commit; re-derive with handle_for().
 class StagedRestore {
 public:
