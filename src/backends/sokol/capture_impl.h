@@ -304,6 +304,34 @@ extern "C" const void *metal_create_system_device(void) {
   return (__bridge_retained const void *)dev;
 }
 
+// Pre-check MSL: sokol asserts on failure. *error is malloc'd.
+extern "C" bool metal_check_shader_source(const char *source, char **error) {
+  *error = nullptr;
+  id<MTLDevice> device = (__bridge id<MTLDevice>)sg_mtl_device();
+  if (!device || !source) {
+    *error = strdup("no Metal device");
+    return false;
+  }
+  NSError *err = nil;
+  id<MTLLibrary> library =
+      [device newLibraryWithSource:[NSString stringWithUTF8String:source]
+                           options:nil
+                             error:&err];
+  if (!library) {
+    const char *message =
+        err ? [[err localizedDescription] UTF8String] : nullptr;
+    *error = strdup(message ? message : "Metal refused the shader");
+    return false;
+  }
+  if (![library newFunctionWithName:@"_main"]) {
+    *error = strdup("no _main entry point; the fragment program is "
+                    "`fragment float4 _main(AfterhoursFragmentIn in "
+                    "[[stage_in]])`");
+    return false;
+  }
+  return true;
+}
+
 static bool g_first_frame_early_drawn = false;
 static int g_first_frame_early_draw_count = 0;
 static int g_first_frame_early_attempt_count = 0;

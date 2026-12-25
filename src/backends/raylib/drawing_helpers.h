@@ -631,6 +631,53 @@ struct blend_separate_scope {
 inline void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_shader_mode(shader); }
 inline void end_shader_mode() { graphics::end_shader_mode(); }
 
+namespace raylib_shader_detail {
+inline bool draw_quad(graphics::ShaderType &shader, RectangleType rect,
+                      float uv_x, float uv_y, float uv_w, float uv_h,
+                      Color tint, unsigned int texture_id) {
+  if (!graphics::is_shader_valid(shader) || !(rect.width > 0.f) ||
+      !(rect.height > 0.f))
+    return false;
+  capture::record("shader_rect", rect, tint);
+  raylib::BeginShaderMode(shader);
+  // Bare vertices would sample the last bound texture; use the shapes one.
+  raylib::rlSetTexture(texture_id ? texture_id
+                                  : raylib::GetShapesTexture().id);
+  raylib::rlBegin(RL_QUADS);
+  raylib::rlColor4ub(tint.r, tint.g, tint.b, tint.a);
+  const float x[4] = {rect.x, rect.x + rect.width, rect.x + rect.width, rect.x};
+  const float y[4] = {rect.y, rect.y, rect.y + rect.height, rect.y + rect.height};
+  const float u[4] = {uv_x, uv_x + uv_w, uv_x + uv_w, uv_x};
+  const float v[4] = {uv_y, uv_y, uv_y + uv_h, uv_y + uv_h};
+  for (int i = 3; i >= 0; --i) {
+    raylib::rlTexCoord2f(u[i], v[i]);
+    raylib::rlVertex2f(x[i], y[i]);
+  }
+  raylib::rlEnd();
+  raylib::rlSetTexture(0);
+  raylib::EndShaderMode();
+  return true;
+}
+} // namespace raylib_shader_detail
+
+inline bool draw_shader_rect(graphics::ShaderType &shader, RectangleType rect,
+                             Color tint) {
+  return raylib_shader_detail::draw_quad(shader, rect, 0.f, 0.f, 1.f, 1.f,
+                                         tint, 0);
+}
+
+inline bool draw_shader_texture(graphics::ShaderType &shader, TextureType tex,
+                                RectangleType src, RectangleType dest,
+                                Color tint) {
+  if (!tex.id || tex.width <= 0 || tex.height <= 0)
+    return false;
+  return raylib_shader_detail::draw_quad(
+      shader, dest, src.x / static_cast<float>(tex.width),
+      src.y / static_cast<float>(tex.height),
+      src.width / static_cast<float>(tex.width),
+      src.height / static_cast<float>(tex.height), tint, tex.id);
+}
+
 inline void begin_scissor_mode(int x, int y, int width, int height) {
   const int s = graphics::render_scale();
   raylib::BeginScissorMode(x * s, y * s, width * s, height * s);

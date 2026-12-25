@@ -336,6 +336,24 @@ inline ShaderType load_shader_from_memory(const char *vsCode,
                                           const char *fsCode) {
   return load_shader_from_memory_named("", vsCode, fsCode);
 }
+inline ShaderType load_shader_source(const ShaderSourceDesc &desc) {
+  ShaderType shader = PlatformAPI::load_shader_source(desc);
+  shader_detail::note_load(desc.label ? desc.label : "<user shader>",
+                           desc.vertex ? "<memory>" : "",
+                           desc.fragment ? "<memory>" : "", true, shader, "");
+  return shader;
+}
+inline ShaderType load_shader_source(const char *vs_text, const char *fs_text,
+                                     ShaderDialect dialect) {
+  ShaderSourceDesc desc;
+  desc.vertex = vs_text;
+  desc.fragment = fs_text;
+  desc.dialect = dialect;
+  return load_shader_source(desc);
+}
+inline std::string last_shader_compile_error() {
+  return PlatformAPI::last_shader_compile_error();
+}
 inline int get_shader_location_attrib(ShaderType &shader,
                                       const char *attribName) {
   return PlatformAPI::get_shader_location_attrib(shader, attribName);

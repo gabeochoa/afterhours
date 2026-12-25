@@ -35,6 +35,8 @@ inline void set_color(const Color c) { sgl_c4b(c.r, c.g, c.b, c.a); }
 // end-caps, but draw_circle_v is defined further down. Declare it here so the
 // call site compiles regardless of definition order.
 inline void draw_circle_v(Vector2Type center, float radius, Color color);
+inline bool draw_shader_rect(graphics::ShaderType &shader, RectangleType rect,
+                             Color tint);
 
 inline void draw_text_ex(const afterhours::Font font, const char *content,
                          const Vector2Type position, const float font_size,
@@ -105,6 +107,15 @@ inline void draw_text(const char *content, const float x, const float y,
 }
 
 inline void draw_rectangle(const RectangleType rect, const Color color) {
+  // Shader mode covers rectangles only.
+  if (const std::uint32_t active = graphics::metal_detail::g_active_shader_id) {
+    auto it = graphics::metal_detail::g_shaders.find(active);
+    if (it != graphics::metal_detail::g_shaders.end() && it->second.user()) {
+      graphics::ShaderType shader{active};
+      draw_shader_rect(shader, rect, color);
+      return;
+    }
+  }
   capture::record("rectangle", rect, color);
   sgl_begin_quads();
   metal_draw_detail::set_color(color);
@@ -763,20 +774,30 @@ inline void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_sh
 inline void end_shader_mode() { graphics::end_shader_mode(); }
 
 inline void begin_scissor_mode(int x, int y, int w, int h) {
-  // Scissor operates in framebuffer pixels; scale logical coords by DPI.
-  float dpi = graphics::metal_detail::dpi_scale();
-  sgl_scissor_rect(
-      static_cast<int>(static_cast<float>(x) * dpi),
-      static_cast<int>(static_cast<float>(y) * dpi),
-      static_cast<int>(static_cast<float>(w) * dpi),
-      static_cast<int>(static_cast<float>(h) * dpi),
-      true);
+  const auto &pass = graphics::metal_detail::g_active_pass;
+  const float sx = pass.valid && pass.logical_w > 0.f
+                       ? static_cast<float>(pass.physical_w) / pass.logical_w
+                       : graphics::metal_detail::dpi_scale();
+  const float sy = pass.valid && pass.logical_h > 0.f
+                       ? static_cast<float>(pass.physical_h) / pass.logical_h
+                       : graphics::metal_detail::dpi_scale();
+  const std::array<int, 4> rect{static_cast<int>(static_cast<float>(x) * sx),
+                                static_cast<int>(static_cast<float>(y) * sy),
+                                static_cast<int>(static_cast<float>(w) * sx),
+                                static_cast<int>(static_cast<float>(h) * sy)};
+  graphics::metal_detail::g_pass_scissor = rect;
+  sgl_scissor_rect(rect[0], rect[1], rect[2], rect[3], true);
 }
 
 inline void end_scissor_mode() {
-  // Reset scissor to full viewport (framebuffer pixels)
-  sgl_scissor_rect(0, 0, graphics::metal_detail::screen_w(),
-                   graphics::metal_detail::screen_h(), true);
+  graphics::metal_detail::g_pass_scissor.reset();
+  const auto &pass = graphics::metal_detail::g_active_pass;
+  sgl_scissor_rect(0, 0,
+                   pass.valid ? pass.physical_w
+                              : graphics::metal_detail::screen_w(),
+                   pass.valid ? pass.physical_h
+                              : graphics::metal_detail::screen_h(),
+                   true);
 }
 
 inline void push_rotation(float centerX, float centerY, float rotation) {
@@ -1507,9 +1528,7 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   // Flush and end the current pass (swapchain or another offscreen)
   if (graphics::metal_detail::g_pass_active) {
     unwind_camera_stack();
-    if (graphics::metal_detail::g_fons_ctx)
-      sfons_flush(graphics::metal_detail::g_fons_ctx);
-    sgl_context_draw(sgl_get_context());
+    graphics::metal_detail::flush_pass_draws();
     sg_end_pass();
     graphics::metal_detail::g_pass_active = false;
   }
@@ -1564,6 +1583,15 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   const int s = rt.scale > 0 ? rt.scale : 1;
   sgl_ortho(0.0f, static_cast<float>(rt.width / s),
             static_cast<float>(rt.height / s), 0.0f, -1.0f, 1.0f);
+  {
+    const auto cdesc = sg_query_image_desc({rt.color_img_id});
+    const auto ddesc = sg_query_image_desc({rt.depth_img_id});
+    graphics::metal_detail::g_active_pass = graphics::metal_detail::ActivePass{
+        static_cast<float>(rt.width / s), static_cast<float>(rt.height / s),
+        rt.width, rt.height, cdesc.pixel_format, ddesc.pixel_format,
+        cdesc.sample_count, true};
+  }
+  graphics::metal_detail::begin_pass_layers();
 
   graphics::metal_detail::g_in_texture_mode = true;
 }
@@ -1586,9 +1614,7 @@ inline void end_texture_mode() {
 
   if (graphics::metal_detail::g_pass_active) {
     unwind_camera_stack();
-    if (graphics::metal_detail::g_fons_ctx)
-      sfons_flush(graphics::metal_detail::g_fons_ctx);
-    sgl_context_draw(sgl_get_context());
+    graphics::metal_detail::flush_pass_draws();
     sg_end_pass();
     graphics::metal_detail::g_pass_active = false;
     graphics::metal_detail::g_active_rt_color_view_id = 0;
@@ -1703,16 +1729,134 @@ fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
     }
     state.ready = true;
   }
-  sgl_context_draw(sgl_get_context());
-  sg_apply_pipeline(state.pip);
-  sg_bindings bind{};
-  bind.views[0] = {src.tex_view_id};
-  bind.samplers[0] = {src.sampler_id};
-  sg_apply_bindings(&bind);
-  sg_apply_uniforms(0, SG_RANGE(params));
-  sg_apply_uniforms(1, SG_RANGE(params));
-  sg_draw(0, 4, 1);
+  const sg_pipeline pip = state.pip;
+  const auto pass = graphics::metal_detail::g_active_pass;
+  const auto scissor = graphics::metal_detail::g_pass_scissor;
+  const std::uint32_t view = src.tex_view_id, sampler = src.sampler_id;
+  graphics::metal_detail::queue_direct_draw(
+      [pip, pass, scissor, view, sampler, params] {
+        graphics::metal_detail::apply_pass_viewport(pass, scissor);
+        sg_apply_pipeline(pip);
+        sg_bindings bind{};
+        bind.views[0] = {view};
+        bind.samplers[0] = {sampler};
+        sg_apply_bindings(&bind);
+        sg_apply_uniforms(0, SG_RANGE(params));
+        sg_apply_uniforms(1, SG_RANGE(params));
+        sg_draw(0, 4, 1);
+      });
   return true;
+}
+
+namespace metal_shader_detail {
+
+// Sokol refuses a swapchain pipeline in an MSAA pass.
+inline sg_pipeline pipeline_for(graphics::metal_detail::ShaderRecord &rec,
+                                const graphics::metal_detail::ActivePass &pass,
+                                blend::Mode mode,
+                                const blend::Separate &separate) {
+  const std::string key =
+      std::to_string(static_cast<int>(mode)) + "|" +
+      graphics::metal_detail::separate_key(separate) + "|" +
+      std::to_string(static_cast<int>(pass.color_format)) + "|" +
+      std::to_string(static_cast<int>(pass.depth_format)) + "|" +
+      std::to_string(pass.sample_count);
+  if (const auto found = rec.pipelines.find(key); found != rec.pipelines.end())
+    return found->second;
+  sg_pipeline_desc pd{};
+  pd.shader = rec.user_shader;
+  pd.primitive_type = SG_PRIMITIVETYPE_TRIANGLE_STRIP;
+  pd.colors[0].pixel_format = pass.color_format;
+  pd.depth.pixel_format = pass.depth_format;
+  pd.depth.write_enabled = false;
+  pd.depth.compare = SG_COMPAREFUNC_ALWAYS;
+  pd.sample_count = pass.sample_count;
+  graphics::metal_detail::apply_blend(pd, mode, separate);
+  pd.label = "ah-user-shader-pipeline";
+  const sg_pipeline pip = sg_make_pipeline(&pd);
+  if (sg_query_pipeline_state(pip) != SG_RESOURCESTATE_VALID) {
+    log_error("draw_shader_rect: pipeline for '{}' was refused", rec.label);
+    return {};
+  }
+  rec.pipelines.emplace(key, pip);
+  return pip;
+}
+
+inline bool draw_quad(graphics::ShaderType &shader, RectangleType rect,
+                      float uv_x, float uv_y, float uv_w, float uv_h,
+                      Color tint, std::uint32_t view, std::uint32_t sampler) {
+  auto it = graphics::metal_detail::g_shaders.find(shader.id);
+  if (it == graphics::metal_detail::g_shaders.end() || !it->second.user()) {
+    log_error("draw_shader_rect: not a user shader; the builtin shaders "
+              "have their own passes");
+    return false;
+  }
+  const auto pass = graphics::metal_detail::g_active_pass;
+  if (!graphics::metal_detail::g_pass_active || !pass.valid) {
+    log_error("draw_shader_rect: no pass is drawing");
+    return false;
+  }
+  if (!(rect.width > 0.f) || !(rect.height > 0.f))
+    return false;
+  if (it->second.sampled_texture != (view != 0)) {
+    log_error("draw_shader_rect: '{}' {}",
+              it->second.label,
+              it->second.sampled_texture
+                  ? "declared a sampled texture, so it draws with "
+                    "draw_shader_texture()"
+                  : "declared no sampled texture, so there is nothing to "
+                    "bind");
+    return false;
+  }
+  const sg_pipeline pip =
+      pipeline_for(it->second, pass, blend::current(), blend::current_separate());
+  if (!pip.id)
+    return false;
+  const graphics::metal_detail::ShaderQuadParams params{
+      {tint.r / 255.f, tint.g / 255.f, tint.b / 255.f, tint.a / 255.f},
+      {rect.x, rect.y},
+      {rect.width, rect.height},
+      {pass.logical_w, pass.logical_h},
+      {uv_x, uv_y},
+      {uv_w, uv_h}};
+  const auto scissor = graphics::metal_detail::g_pass_scissor;
+  const std::uint32_t id = shader.id;
+  capture::record("shader_rect", rect, tint);
+  graphics::metal_detail::queue_direct_draw(
+      [id, pip, pass, scissor, params, view, sampler] {
+        if (!graphics::metal_detail::g_shaders.contains(id))
+          return;
+        graphics::metal_detail::apply_pass_viewport(pass, scissor);
+        sg_apply_pipeline(pip);
+        if (view) {
+          sg_bindings bind{};
+          bind.views[0] = {view};
+          bind.samplers[0] = {sampler};
+          sg_apply_bindings(&bind);
+        }
+        sg_apply_uniforms(0, SG_RANGE(params));
+        sg_draw(0, 4, 1);
+      });
+  return true;
+}
+
+} // namespace metal_shader_detail
+
+inline bool draw_shader_rect(graphics::ShaderType &shader, RectangleType rect,
+                             Color tint) {
+  return metal_shader_detail::draw_quad(shader, rect, 0.f, 0.f, 1.f, 1.f,
+                                        tint, 0, 0);
+}
+
+inline bool draw_shader_texture(graphics::ShaderType &shader, TextureType tex,
+                                RectangleType src, RectangleType dest,
+                                Color tint) {
+  if (!tex.view_id || !(tex.width > 0.f) || !(tex.height > 0.f))
+    return false;
+  return metal_shader_detail::draw_quad(
+      shader, dest, src.x / tex.width, src.y / tex.height,
+      src.width / tex.width, src.height / tex.height, tint, tex.view_id,
+      tex.sampler_id);
 }
 
 inline bool blur_render_texture(const graphics::RenderTextureType &src,
@@ -1866,10 +2010,20 @@ extern "C" int vulkan_capture_render_texture_png_to_memory(
     uint8_t **out_data, int *out_size);
 #endif
 
+// A readback blit deadlocks behind sokol's uncommitted command buffer.
+inline void commit_before_readback() {
+  if (!graphics::metal_detail::g_pass_active &&
+      graphics::metal_detail::g_frame_dirty) {
+    graphics::metal_detail::commit_frame();
+    graphics::metal_detail::g_frame_dirty = false;
+  }
+}
+
 inline bool capture_render_texture(const graphics::RenderTextureType &rt,
                                    const std::filesystem::path &path) {
   if (rt.color_img_id == 0)
     return false;
+  commit_before_readback();
 #ifdef AFTER_HOURS_USE_VULKAN
   return vulkan_capture_render_texture(render_texture_capture_image_id(rt), rt.width, rt.height,
                                        path.string().c_str());
@@ -1885,14 +2039,7 @@ inline std::optional<RGBACapture>
 capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
   if (rt.color_img_id == 0)
     return {};
-  // The blit below waits for GPU completion; sokol pass work only
-  // reaches the GPU at sg_commit (frame end), so commit first or the
-  // wait deadlocks against the uncommitted pass.
-  if (!graphics::metal_detail::g_pass_active &&
-      graphics::metal_detail::g_frame_dirty) {
-    sg_commit();
-    graphics::metal_detail::g_frame_dirty = false;
-  }
+  commit_before_readback();
 #ifdef AFTER_HOURS_USE_VULKAN
   uint8_t *data = nullptr;
   int size = 0;
@@ -1931,6 +2078,7 @@ capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
 inline std::optional<PNGCapture>
 capture_render_texture_png(const graphics::RenderTextureType &rt) {
   if (rt.color_img_id == 0) return std::nullopt;
+  commit_before_readback();
 #ifdef AFTER_HOURS_USE_VULKAN
   uint8_t *data = nullptr;
   int size = 0;

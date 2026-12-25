@@ -5,10 +5,12 @@
 
 #ifdef AFTER_HOURS_SOKOL
 
+#include <array>
 #include <cstdint>
 #include <fontstash/fontstash.h>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -78,6 +80,30 @@ struct ShaderRuntimeState {
   float resolution[2] = {0.0f, 0.0f};
 };
 inline ShaderRuntimeState g_shader_runtime;
+
+struct ActivePass {
+  float logical_w = 0.f;
+  float logical_h = 0.f;
+  int physical_w = 0;
+  int physical_h = 0;
+  sg_pixel_format color_format = SG_PIXELFORMAT_BGRA8;
+  sg_pixel_format depth_format = SG_PIXELFORMAT_DEPTH_STENCIL;
+  int sample_count = 1;
+  bool valid = false;
+};
+inline ActivePass g_active_pass;
+// Framebuffer pixels, or none; sokol_gl only records scissor in its own list.
+inline std::optional<std::array<int, 4>> g_pass_scissor;
+
+// sokol_gl repaints if flushed twice, so direct draws queue between layers.
+inline int g_sgl_layer = 0;
+inline int g_pass_first_layer = 0;
+struct PendingDirectDraw {
+  std::uint32_t sgl_ctx_id = 0;
+  int after_layer = 0;
+  std::function<void()> draw;
+};
+inline std::vector<PendingDirectDraw> g_pending_direct_draws;
 
 struct BlurPipelineState {
   sg_pipeline pip{};
