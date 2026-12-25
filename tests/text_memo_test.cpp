@@ -222,4 +222,144 @@ TEST(invalidate_font_does_not_count_evicted_or_pruned_entries) {
   CHECK(cache.invalidate_font("ui") == 0);
 }
 
+#ifdef AFTER_HOURS_BACKEND_NONE
+namespace {
+int fit_measures = 0;
+float fit_scale = 1.f;
+void count_measures() {
+  fit_measures = 0;
+  fit_scale = 1.f;
+  set_measure_text_fn([](const char *text, float size, float) {
+    fit_measures++;
+    return Vector2Type{static_cast<float>(std::string_view(text ? text : "")
+                                              .size()) *
+                           size * 0.5f * fit_scale,
+                       size};
+  });
+}
+FontManager fit_fonts() {
+  FontManager fm;
+  fm.load_font("face", Font{});
+  fm.load_font("other", Font{});
+  fm.set_active("face");
+  return fm;
+}
+}
+
+TEST(auto_fit_measures_once_and_then_remembers) {
+  ui_test::ImmTestHarness h;
+  count_measures();
+  FontManager fm = fit_fonts();
+  const RectangleType box{40.f, 50.f, 220.f, 48.f};
+  const auto ask = [&](RectangleType b,
+                       TextAlignment a = TextAlignment::Left) {
+    return position_text_ex(fm, "chapter one", b, a, {5.f, 5.f});
+  };
+  const auto first = ask(box);
+  const int searched = fit_measures;
+  CHECK(searched > 5);
+  for (int frame = 0; frame < 10; frame++) {
+    const auto again = ask(box);
+    CHECK(again.rect.x == first.rect.x && again.rect.y == first.rect.y &&
+          again.rect.width == first.rect.width &&
+          again.rect.height == first.rect.height &&
+          again.text_fits == first.text_fits);
+  }
+  CHECK(fit_measures == searched);
+  CHECK(fm.fit_cache.hits() == 10);
+
+  const auto moved = ask({140.f, 150.f, 220.f, 48.f}, TextAlignment::Right);
+  CHECK(fit_measures == searched);
+  CHECK(moved.rect.height == first.rect.height);
+  CHECK(moved.rect.x > 140.f);
+
+  (void)ask({40.f, 50.f, 220.01f, 48.f});
+  CHECK(fit_measures > searched);
+
+  fm.fit_cache.clear();
+  const auto redone = ask(box);
+  CHECK(redone.rect.height == first.rect.height &&
+        redone.rect.y == first.rect.y && redone.text_fits == first.text_fits);
+}
+
+TEST(wrapping_auto_fit_stops_rewrapping_every_frame) {
+  ui_test::ImmTestHarness h;
+  count_measures();
+  FontManager fm = fit_fonts();
+  const std::string text = "the quick brown fox jumps over the lazy dog again";
+  const RectangleType box{0.f, 0.f, 300.f, 100.f};
+  const auto ask = [&](TextOverflow mode, float spacing = 0.f) {
+    return position_text_ex(fm, text, box, TextAlignment::Left, {5.f, 5.f},
+                            0.f, spacing, mode);
+  };
+  const auto first = ask(TextOverflow::Wrap);
+  const int searched = fit_measures;
+  CHECK(searched > 20);
+  const auto again = ask(TextOverflow::Wrap);
+  CHECK(fit_measures == searched);
+  CHECK(again.rect.height == first.rect.height);
+
+  (void)ask(TextOverflow::Clip);
+  CHECK(fit_measures > searched);
+  const int clipped = fit_measures;
+  (void)ask(TextOverflow::Wrap, 2.f);
+  CHECK(fit_measures > clipped);
+}
+
+TEST(auto_fit_cache_dies_with_its_font) {
+  ui_test::ImmTestHarness h;
+  count_measures();
+  FontManager fm = fit_fonts();
+  const RectangleType box{0.f, 0.f, 220.f, 48.f};
+  const auto ask = [&] {
+    return position_text_ex(fm, "chapter one", box, TextAlignment::Left,
+                            {5.f, 5.f});
+  };
+  const auto first = ask();
+  fm.set_active("other");
+  (void)ask();
+  fm.set_active("face");
+  CHECK(fm.fit_cache.size() == 2);
+
+  CHECK(fm.fit_cache.invalidate_font("face") == 1);
+  fm.set_active("other");
+  const int before = fit_measures;
+  (void)ask();
+  CHECK(fit_measures == before);
+  fm.set_active("face");
+  (void)ask();
+  CHECK(fit_measures > before);
+
+  fit_scale = 2.f;
+  fm.load_font("face", Font{});
+  const auto reloaded = ask();
+  CHECK(reloaded.rect.height < first.rect.height * 0.75f);
+
+  const int explicit_before = fit_measures;
+  (void)position_text_ex(fm, "chapter one", box, TextAlignment::Left,
+                         {5.f, 5.f}, 20.f);
+  (void)position_text_ex(fm, "chapter one", box, TextAlignment::Left,
+                         {5.f, 5.f}, 20.f);
+  CHECK(fit_measures > explicit_before);
+}
+#endif
+
+TEST(text_fit_cache_stays_bounded_and_verifies_its_question) {
+  TextFitCache cache;
+  const auto question = [](std::string_view text, uint64_t generation = 0) {
+    return TextFitCache::Question{text, "face", 100.f, 40.f, 0.f, 1.f, 1.f,
+                                  0, generation};
+  };
+  std::string last;
+  for (size_t i = 0; i < TextFitCache::kMaxEntries + 40; i++) {
+    last = "label " + std::to_string(i);
+    cache.store(question(last), {12.f, true, {50.f, 12.f}});
+  }
+  CHECK(cache.size() == TextFitCache::kMaxEntries);
+  CHECK(!cache.lookup(question("label 0")));
+  CHECK(cache.lookup(question(last)).has_value());
+  CHECK(!cache.lookup(question(last, 1)));
+  CHECK(cache.invalidate_font("nobody") == 0);
+}
+
 int main() { return ui_test::run_registered_tests("text memo"); }

@@ -7,6 +7,8 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <bit>
+#include <optional>
 
 #include "../../byte_cache.h"
 #include "../../developer.h"
@@ -219,6 +221,119 @@ private:
       }
     }
   }
+};
+
+// On FontManager, not shared: the renderer may measure another manager.
+class TextFitCache {
+public:
+  static constexpr size_t kMaxEntries = 512;
+
+  // Exact floats; quantising served one box's lines for another (#292).
+  struct Question {
+    std::string_view text;
+    std::string_view font_name;
+    float max_width = 0.f;
+    float max_height = 0.f;
+    float extra_spacing = 0.f;
+    float scale_x = 1.f;
+    float backend_scale = 1.f;
+    int overflow = 0;
+    uint64_t generation = 0;
+  };
+  struct Answer {
+    float font_size = 0.f;
+    bool text_fits = true;
+    Vector2Type text_size{0.f, 0.f};
+  };
+
+  std::optional<Answer> lookup(const Question &q) {
+    const auto it = index_.find(hash_of(q));
+    if (it == index_.end() || !same(it->second->question, q))
+      return std::nullopt;
+    lru_.splice(lru_.begin(), lru_, it->second);
+    hits_++;
+    return it->second->answer;
+  }
+
+  void store(const Question &q, Answer answer) {
+    const uint64_t hash = hash_of(q);
+    if (const auto dup = index_.find(hash); dup != index_.end()) {
+      lru_.erase(dup->second);
+      index_.erase(dup);
+    }
+    while (index_.size() >= kMaxEntries) {
+      index_.erase(lru_.back().hash);
+      lru_.pop_back();
+    }
+    lru_.push_front(Entry{hash,
+                          Owned{std::string(q.text), std::string(q.font_name),
+                                q.max_width, q.max_height, q.extra_spacing,
+                                q.scale_x, q.backend_scale, q.overflow,
+                                q.generation},
+                          answer});
+    index_[hash] = lru_.begin();
+  }
+
+  size_t invalidate_font(std::string_view font_name) {
+    return std::erase_if(lru_, [&](const Entry &entry) {
+      if (entry.question.font_name != font_name)
+        return false;
+      index_.erase(entry.hash);
+      return true;
+    });
+  }
+
+  void clear() {
+    lru_.clear();
+    index_.clear();
+  }
+  [[nodiscard]] size_t size() const { return index_.size(); }
+  [[nodiscard]] uint64_t hits() const { return hits_; }
+
+private:
+  struct Owned {
+    std::string text;
+    std::string font_name;
+    float max_width, max_height, extra_spacing, scale_x, backend_scale;
+    int overflow;
+    uint64_t generation;
+  };
+  struct Entry {
+    uint64_t hash;
+    Owned question;
+    Answer answer;
+  };
+
+  // Stored question decides the hit, so a hash collision is a miss.
+  static bool same(const Owned &a, const Question &q) {
+    return a.text == q.text && a.font_name == q.font_name &&
+           a.max_width == q.max_width && a.max_height == q.max_height &&
+           a.extra_spacing == q.extra_spacing && a.scale_x == q.scale_x &&
+           a.backend_scale == q.backend_scale && a.overflow == q.overflow &&
+           a.generation == q.generation;
+  }
+  static uint64_t hash_of(const Question &q) {
+    uint64_t h = 14695981039346656037ULL;
+    const auto mix = [&h](uint64_t v) {
+      h ^= v;
+      h *= 1099511628211ULL;
+    };
+    for (unsigned char c : q.text)
+      mix(c);
+    mix(0xff);
+    for (unsigned char c : q.font_name)
+      mix(c);
+    for (float f : {q.max_width, q.max_height, q.extra_spacing, q.scale_x,
+                    q.backend_scale})
+      mix(std::bit_cast<uint32_t>(f));
+    mix(static_cast<uint64_t>(q.overflow));
+    mix(q.generation);
+    return h;
+  }
+
+  std::list<Entry> lru_;
+  std::unordered_map<uint64_t, std::list<Entry>::iterator> index_;
+  uint64_t hits_ = 0;
 };
 
 } // namespace ui
