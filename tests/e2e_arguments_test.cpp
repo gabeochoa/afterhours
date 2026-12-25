@@ -406,7 +406,7 @@ TEST(wall_overrun_spends_ticks_not_seconds) {
   }
   CHECK(runner.has_timed_out());
   CHECK(runner.elapsed_ticks() == 6);
-  CHECK(spins > 6); // the free spins while the clock ran
+  CHECK(spins > 6);
   CHECK(std::chrono::steady_clock::now() - start >=
         std::chrono::milliseconds(50));
 }

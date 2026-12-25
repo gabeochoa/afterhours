@@ -27,8 +27,7 @@ struct E2EArgs {
   // Where `screenshot <name>` should write. Empty means the app decides, which
   // is what every app was hardcoding.
   std::string screenshot_dir;
-  // Seconds spellings, translated once to ticks; --e2e-timeout-ticks
-  // says the budget. Last spelling wins.
+  // Seconds translated once to ticks; last spelling wins.
   float timeout_seconds = 30.0f;
   std::optional<long long> timeout_ticks;
   bool slow_mode = false;

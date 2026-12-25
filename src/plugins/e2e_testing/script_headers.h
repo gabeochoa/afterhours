@@ -25,8 +25,7 @@ struct WaitForLogSpec {
 };
 
 struct ScriptHeaders {
-    // WALL seconds for the process (parallel runner), not tick budget;
-    // more ticks via `# flags: --e2e-timeout-ticks=5000`.
+    // WALL seconds, not tick budget (see --e2e-timeout-ticks).
     std::optional<float> timeout_seconds;
     std::vector<std::string> flags;
     std::vector<std::string> requirements;

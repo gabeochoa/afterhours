@@ -386,11 +386,8 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
 
 class E2ERunner {
    public:
-    // Whole-script deadline in ticks, not host dt. Charged only for ticks
-    // doing script work: waits with nothing pending and unexpired wall
-    // waits are free.
+    // Tick deadline; pending-free/unexpired waits are free.
     static constexpr long long DEFAULT_TIMEOUT_TICKS = 600;
-    // Only for translating pre-tick seconds spellings.
     static constexpr float NOMINAL_TICKS_PER_SECOND = 60.0f;
     static long long ticks_for_nominal_seconds(float seconds) {
         if (seconds <= 0.f) return 0;
@@ -553,7 +550,6 @@ class E2ERunner {
         reset_command_error_count();
     }
 
-    // Next charged tick past this times out; <=0 is no deadline.
     void set_timeout_ticks(long long ticks) { timeout_ticks_ = ticks; }
     long long timeout_ticks() const { return timeout_ticks_; }
     long long elapsed_ticks() const { return elapsed_ticks_; }
@@ -614,7 +610,7 @@ class E2ERunner {
             std::chrono::steady_clock::now() < *wall_deadline;
         if (!waiting_on_the_clock) {
             elapsed_ticks_++;
-            elapsed_time_ += dt;  // report only; nothing is judged on it
+            elapsed_time_ += dt;
         }
         if (timeout_ticks_ > 0 && elapsed_ticks_ > timeout_ticks_) {
             timed_out_ = true;
@@ -1137,7 +1133,7 @@ class E2ERunner {
     float wait_time_ = 0.0f;         // Seconds remaining before next command
     int wait_ticks_ = 0;             // Ticks remaining, for wait_frames
     std::optional<std::chrono::steady_clock::time_point> wall_deadline;
-    float elapsed_time_ = 0.0f;  // Host dt over charged ticks, report only
+    float elapsed_time_ = 0.0f;
     long long elapsed_ticks_ = 0;
     long long timeout_ticks_ = DEFAULT_TIMEOUT_TICKS;
     bool slow_mode_ = false;   // Add delay between commands for visibility
