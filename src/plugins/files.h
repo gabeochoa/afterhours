@@ -137,7 +137,7 @@ struct files : developer::Plugin {
     fs::path config_folder_path;
     fs::path cache_folder_path;
 
-    ProvidesResourcePaths() = default;
+    ProvidesResourcePaths() = delete;
     // Constructor implementation in files.cpp to avoid including
     // platform_folders.h in header
     ProvidesResourcePaths(const std::string &game_name,
@@ -189,10 +189,8 @@ struct files : developer::Plugin {
 
   static bool maybe_install_e2e_test_roots(int argc, char *argv[]);
 
-  // Non-templated version for PluginCore concept compatibility
-  // Note: For actual files functionality, use the overload with game_name.
+  // PluginCore signature only; aborts, no safe default name.
   static void add_singleton_components(Entity &entity) {
-    // Default initialization with empty game name
     add_singleton_components(entity, "", "resources");
   }
 
