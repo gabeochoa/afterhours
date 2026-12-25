@@ -69,8 +69,26 @@
       if (ex && document.fullscreenElement) ex.call(document);
     }
 
+    // Run dependency: main() must not read a save before IndexedDB loads.
+    function mountPersistentStorage() {
+      if (typeof IDBFS === 'undefined') {
+        console.error('afterhours: IDBFS not linked (-lidbfs.js); saves will not survive a reload');
+        return;
+      }
+      ['/save', '/config'].forEach(function (dir) {
+        try { FS.mkdir(dir); } catch (e) {}
+        FS.mount(IDBFS, {}, dir);
+      });
+      Module.addRunDependency('afterhours-idbfs');
+      FS.syncfs(true, function (err) {
+        if (err) console.error('afterhours: IDBFS load failed', err);
+        Module.removeRunDependency('afterhours-idbfs');
+      });
+    }
+
     var Module = {
       canvas: canvas,
+      preRun: [mountPersistentStorage],
       pendingFullscreen: false,
       print: function () { console.log.apply(console, arguments); },
       printErr: function () { console.error.apply(console, arguments); },
