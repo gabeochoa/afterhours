@@ -167,6 +167,7 @@ ALL_TESTS := \
 	settings_comment_test \
 	storage_codec_test \
 	settings_path_test \
+	files_web_storage_test \
 	settings_table_test \
 	files_test_roots_test \
 	files_e2e_temp_roots_test \
@@ -703,6 +704,9 @@ $(RAYLIB_BINS): LDFLAGS_T  = $(LDFLAGS_RAYLIB)
 
 $(OUT)/crash_handler_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__
 $(OUT)/crash_handler_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
+$(OUT)/files_web_storage_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__ -DAFTERHOURS_TEST_ROOT=\"$(AFTERHOURS_ROOT)\"
+$(OUT)/files_web_storage_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
+$(OUT)/files_web_storage_test: ../src/plugins/files.cpp ../src/plugins/settings.cpp $(OUT)/yyjson.o web_sim/emscripten.h web_sim/local_storage_js_probe.mjs
 
 # Shift+Enter is a raw is_key_down check, and the key injector is only wired in
 # behind this macro. Without it the backend is asked directly and answers false

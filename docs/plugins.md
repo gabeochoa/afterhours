@@ -88,7 +88,11 @@ The writer first commits a journal holding every member's full contents, closed 
 
 Call `recover_file_group(journal)` before loading, and load only on `Clean` or `Recovered`. `Corrupt` and `Unsupported` mean the journal couldn't be trusted, so recovery touched nothing and preserved it. `Failed` means a valid journal couldn't finish yet, and the files on disk may still be a mixture. A false return from `write_file_group` needs the same care, because a failure after the commit leaves the journal for recovery rather than rolling anything back. The next group replays a pending journal first, while a damaged one makes the write refuse instead of overwriting evidence.
 
-Calls serialize within a process, but there's no cross-process lock, so one process should own a journal at a time and groups shouldn't share members. The web promise is weaker. Nothing mounts persistent storage, the default save directories live in memory, and a host that mounts its own persistent filesystem still owns when it syncs. Groups recover within a session there; across reloads there's no atomicity to claim.
+Calls serialize within a process, but there's no cross-process lock, so one process should own a journal at a time and groups shouldn't share members. Web groups are not mirrored to localStorage: a reload loses journal and members alike rather than keeping half a group. A save that must survive should be one blob through `write_string_atomic`.
+
+## Settings and saves on the web
+
+`files::write_string_atomic` mirrors into `localStorage` under the full path; `read_bytes`, `read_string`, and `file_exists` consult it first, so settings round-trip with no game JavaScript. Default roots carry the game name; a custom root owns its uniqueness. Invalid UTF-8 goes base64 under a versioned prefix. localStorage is synchronous and a few megabytes an origin: settings and small saves, not screenshots. A refused write returns false.
 
 ## Input binding persistence
 

@@ -140,7 +140,7 @@ files::ProvidesResourcePaths::ProvidesResourcePaths(
     : game_name(game_name), root_folder(root_folder) {
 #ifdef __EMSCRIPTEN__
   // Emscripten virtual filesystem: files preloaded with --preload-file are
-  // available at the mount point. Save/config use in-memory directories.
+  // available at the mount point.
   std::tie(save_folder_path, config_folder_path) = default_roots(game_name);
   resource_folder_path = fs::path("/") / fs::path(root_folder);
   cache_folder_path = fs::path("/cache") / fs::path(game_name);
