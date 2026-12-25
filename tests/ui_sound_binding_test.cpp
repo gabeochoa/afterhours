@@ -1,5 +1,3 @@
-// Real UI pass order: release clicks must survive active_id clearing.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/ui_sound.h>

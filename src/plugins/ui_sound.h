@@ -1,8 +1,7 @@
 #pragma once
 
-// Optional UI/audio bridge: UISoundPlugin<MyAction>("ui_tick", "ui_click").
-// Hover is a hot_id change; HasClickListener::down preserves release and keyboard clicks after active_id clears.
-// Focus movement is silent. Requests use the default collection, which playback iterates.
+// Clicks read HasClickListener::down, which survives active_id clearing.
+// Focus is silent; requests use the default collection playback iterates.
 
 #include <set>
 #include <string>
@@ -62,7 +61,7 @@ template <typename InputAction> struct EmitUISounds : System<> {
   bool should_iterate() const override { return false; }
 
   void once(float) override {
-    // Look up each frame so a rebuilt root cannot leave a dead context.
+    // Per frame: a rebuilt root must not leave a dead context.
     if (auto *found =
             EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>())
       context = found;
@@ -74,7 +73,7 @@ template <typename InputAction> struct EmitUISounds : System<> {
       return;
     const EntityID hot = context->hot_id;
     if (!config.enabled) {
-      // Track while muted so unmuting does not announce a parked cursor.
+      // Track while muted, or unmuting announces a parked cursor.
       last_hot_ = hot;
       return;
     }
@@ -146,7 +145,7 @@ private:
 
 }
 
-// The extra playback system is safe: whichever runs first removes each request.
+// Extra playback is safe: the first runner removes each request.
 template <typename InputAction> struct UISoundPlugin {
   ui_sound::Config config{};
   bool play_in_same_frame = true;
