@@ -43,10 +43,9 @@ inline void apply_text_edit(std::string &text, TextEdit edit,
 // Left stays before text inserted at the endpoint, Right moves after it.
 enum class Gravity { Left, Right };
 
-// Gravity alone can't tell a deletion mark from a styled word.
 enum class InteriorInsert { Expand, KeepLength };
 
-// Chips orphan on any overlapping deletion; styles and links keep what's left.
+// Chips orphan on overlapping deletion; styles/links keep the rest.
 enum class OverlappingDelete { Clip, Drop };
 
 struct RangePolicy {
@@ -56,7 +55,7 @@ struct RangePolicy {
   OverlappingDelete overlapping_delete = OverlappingDelete::Clip;
 };
 
-// With `expected`, a mismatched mark goes quiet instead of colouring wrong words.
+// With `expected`, a mismatch goes quiet, not wrong-word colour.
 struct AnchoredRange {
   size_t start = 0;
   size_t end = 0;
@@ -141,7 +140,7 @@ private:
   }
 };
 
-// A covering deletion clamps it; it never dies, so text can go back somewhere.
+// Covering deletions clamp it; it never dies.
 struct AnchoredPoint {
   size_t offset = 0;
   Gravity gravity = Gravity::Right;
