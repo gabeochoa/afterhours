@@ -62,7 +62,6 @@ inline Vector2Type field_local_point(const UIComponent &cmp,
 /// - Up/Down arrows move by VISUAL row, Left/Right by character
 /// - Alt/Ctrl+Left/Right move by word; Alt/Ctrl+Backspace/Delete erase a word
 /// - Home/End go to the ends of the visual row, not the source line
-/// - Mouse wheel scrolls; unwrapped, horizontal/Shift+wheel follows the line
 /// - Click positions the caret; drag, double-click (word) and triple-click
 ///   (visual row) select; Shift+click and Shift+any movement extend
 /// - Cut/copy/paste, select-all and undo/redo
@@ -415,7 +414,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                                         : config.custom_text_color.value_or(
                                               ctx.theme.font))
             .with_alignment(TextAlignment::Left)
-            .with_text_offset(-state.scroll_offset_x, 0.f) // text moves, box clip does not
+            .with_text_offset(-state.scroll_offset_x, 0.f) // text moves, clip does not
             .with_translate(0.f, -std::fmod(state.scroll_offset_y, line_height))
             .with_skip_tabbing(true)
             .with_render_layer(config.render_layer + 2)

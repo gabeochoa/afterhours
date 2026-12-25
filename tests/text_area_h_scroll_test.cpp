@@ -146,7 +146,7 @@ TEST(the_view_follows_the_caret_to_the_end_of_a_long_line) {
                              int(fr.y + fr.height));
 
     CHECK(inside > 300);
-    CHECK(right == 0);   // and the clip still owns the edges
+    CHECK(right == 0);
     CHECK(left == 0);
   }
 }
