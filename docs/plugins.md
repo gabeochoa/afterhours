@@ -188,6 +188,31 @@ Timeouts quote the latest `report_progress()`, for example `Command 'walk_to' ('
 
 Two things stay with the handler. It has to supply the release callback, since only it knows which keys and steering state it took, and the budget counts `dt`, not wall time.
 
+## E2E native input (macOS)
+
+`native_mode on` hands input to the real window, and the commands after it post CGEvents at the HID tap over real milliseconds. Use it when injected input can't see the bug: AppKit destination resolution, an inactive window, or a frame loop that's gone quiet.
+
+```
+native_mode on
+native_press 120 40
+native_drag_to 400 40 18
+native_release
+native_file_drag 80 300 400 200 /tmp/a.txt /tmp/b.txt
+native_restore_cursor
+native_mode off
+```
+
+Coordinates are content space. Press, drag and release are separate so a script can assert the preview between them. The file drag's source is this executable re-run as another process, so AppKit builds the dragging info and resolves the destination itself; `main` has to say so first:
+
+```cpp
+if (auto source = testing::native_input::maybe_run_drag_source(argc, argv))
+  return *source;
+```
+
+Requirements: sokol/Metal with a real window and `AFTER_HOURS_ENABLE_E2E_TESTING` in the implementation unit too, the Accessibility grant (asked before anything moves, since `CGEventPost` otherwise drops silently), and the machine's one cursor. `native_mode` takes a machine-wide lock, refuses by name if another gate holds it, and restores the pointer. This can't run in CI; it's a local gate beside nothing else that moves the pointer.
+
+`AFTERHOURS_E2E_REAL_CADENCE=1` leaves the frame policy alone; hosts ask `runner.wants_full_cadence()` rather than reading the environment.
+
 ## E2E --time-scale on a fixed-step sim
 
 `--time-scale N` runs N fixed ticks of `fixed_dt` per frame. It never scales dt.

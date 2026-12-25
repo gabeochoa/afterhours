@@ -713,6 +713,9 @@ class E2ERunner {
         if (wait_time_ <= 0) return false;
         return !has_pending_commands();
     }
+    bool wants_full_cadence() const {
+        return native_input::wants_full_cadence(!finished_ && has_commands());
+    }
     bool has_commands() const { return !commands_.empty(); }
     size_t pending_command_count() const {
         size_t n = 0;

@@ -8,6 +8,7 @@
 #import <objc/runtime.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <optional>
 #include <utility>
 
@@ -166,5 +167,360 @@ extern "C" void metal_install_live_resize_draw(void) {
   method_setImplementation(
       resize, reinterpret_cast<IMP>(window_did_resize_and_draw));
 }
+
+namespace afterhours::graphics::window_macos_detail {
+
+inline bool own_method(Class cls, SEL selector) {
+  unsigned int count = 0;
+  Method *methods = class_copyMethodList(cls, &count);
+  bool found = false;
+  for (unsigned int i = 0; i < count; ++i)
+    found = found || method_getName(methods[i]) == selector;
+  free(methods);
+  return found;
+}
+
+template <typename Result>
+Result forward_drag(id view, SEL selector, id<NSDraggingInfo> sender,
+                    Result fallback) {
+  NSWindow *window = [(NSView *)view window];
+  if (![window respondsToSelector:selector])
+    return fallback;
+  using Fn = Result (*)(id, SEL, id<NSDraggingInfo>);
+  return reinterpret_cast<Fn>([window methodForSelector:selector])(window,
+                                                                    selector,
+                                                                    sender);
+}
+inline NSDragOperation forward_drag_operation(id view, SEL selector,
+                                              id<NSDraggingInfo> sender) {
+  return forward_drag(view, selector, sender, NSDragOperationNone);
+}
+inline BOOL forward_drag_bool(id view, SEL selector,
+                              id<NSDraggingInfo> sender) {
+  return forward_drag<BOOL>(view, selector, sender, YES);
+}
+
+} // namespace afterhours::graphics::window_macos_detail
+
+// AppKit resolves the view; own methods keep an app category.
+extern "C" void metal_install_file_drop_destination(void) {
+  using namespace afterhours::graphics::window_macos_detail;
+  if (!_sapp.valid)
+    return;
+  NSWindow *window = (__bridge NSWindow *)sapp_macos_get_window();
+  NSView *content = [window contentView];
+  if (!content)
+    return;
+  Class view = [content class];
+  const struct {
+    SEL selector;
+    IMP implementation;
+  } forwards[] = {
+      {@selector(draggingEntered:),
+       reinterpret_cast<IMP>(forward_drag_operation)},
+      {@selector(draggingUpdated:),
+       reinterpret_cast<IMP>(forward_drag_operation)},
+      {@selector(prepareForDragOperation:),
+       reinterpret_cast<IMP>(forward_drag_bool)},
+      {@selector(performDragOperation:),
+       reinterpret_cast<IMP>(forward_drag_bool)},
+  };
+  for (const auto &forward : forwards) {
+    if (own_method(view, forward.selector))
+      continue;
+    Method window_method =
+        class_getInstanceMethod([window class], forward.selector);
+    class_addMethod(view, forward.selector, forward.implementation,
+                    window_method ? method_getTypeEncoding(window_method)
+                                  : "Q@:@");
+  }
+  [content registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
+}
+
+#if defined(AFTER_HOURS_ENABLE_E2E_TESTING)
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <mach-o/dyld.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern char **environ;
+
+namespace afterhours::graphics::window_macos_detail {
+
+inline NSWindow *native_window() {
+  if (!_sapp.valid)
+    return nil;
+  return (__bridge NSWindow *)sapp_macos_get_window();
+}
+
+inline NSPoint content_to_screen(NSWindow *window, float x, float y) {
+  const NSRect content = [[window contentView] frame];
+  const NSPoint base = NSMakePoint(content.origin.x + x,
+                                   content.origin.y + content.size.height - y);
+  return NSMakePoint(window.frame.origin.x + base.x,
+                     window.frame.origin.y + base.y);
+}
+
+inline CGPoint screen_to_cg(NSPoint screen) {
+  const CGFloat height = [NSScreen screens].firstObject.frame.size.height; // primary screen
+  return CGPointMake(screen.x, height - screen.y);
+}
+
+inline bool &cursor_saved() {
+  static bool s = false;
+  return s;
+}
+inline NSPoint &saved_cursor() {
+  static NSPoint s = {0, 0};
+  return s;
+}
+
+inline void cg_post(int phase, NSPoint screen) {
+  if (!cursor_saved()) {
+    cursor_saved() = true;
+    saved_cursor() = [NSEvent mouseLocation];
+  }
+  const CGEventType types[4] = {kCGEventMouseMoved, kCGEventLeftMouseDown,
+                                kCGEventLeftMouseDragged,
+                                kCGEventLeftMouseUp};
+  CGEventRef event = CGEventCreateMouseEvent(nullptr, types[phase & 3],
+                                             screen_to_cg(screen),
+                                             kCGMouseButtonLeft);
+  if (!event)
+    return;
+  CGEventSetIntegerValueField(event, kCGMouseEventClickState, 1);
+  CGEventPost(kCGHIDEventTap, event);
+  CFRelease(event);
+}
+
+inline pid_t &source_pid() {
+  static pid_t s = 0;
+  return s;
+}
+inline std::string &source_ready() {
+  static std::string s;
+  return s;
+}
+inline std::string &source_result() {
+  static std::string s;
+  return s;
+}
+
+} // namespace afterhours::graphics::window_macos_detail
+
+extern "C" int metal_native_has_window(void) {
+  return afterhours::graphics::window_macos_detail::native_window() != nil;
+}
+
+extern "C" void metal_native_window_size(int *width, int *height) {
+  NSWindow *window = afterhours::graphics::window_macos_detail::native_window();
+  const NSSize size = window ? [[window contentView] frame].size : NSZeroSize;
+  *width = (int)size.width;
+  *height = (int)size.height;
+}
+
+extern "C" void metal_native_activate(void) {
+  NSWindow *window = afterhours::graphics::window_macos_detail::native_window();
+  if (!window)
+    return;
+  [NSApp activateIgnoringOtherApps:YES];
+  [window makeKeyAndOrderFront:nil];
+}
+
+extern "C" int metal_native_can_post(void) {
+  return CGPreflightPostEventAccess() ? 1 : 0;
+}
+
+extern "C" void metal_native_cg_mouse(int phase, float x, float y) {
+  using namespace afterhours::graphics::window_macos_detail;
+  NSWindow *window = native_window();
+  if (!window)
+    return;
+  cg_post(phase, content_to_screen(window, x, y));
+}
+
+extern "C" void metal_native_restore_cursor(void) {
+  using namespace afterhours::graphics::window_macos_detail;
+  if (!cursor_saved())
+    return;
+  cg_post(0, saved_cursor());
+  cursor_saved() = false;
+}
+
+extern "C" int metal_native_file_source_start(const char *paths, float x,
+                                              float y) {
+  using namespace afterhours::graphics::window_macos_detail;
+  NSWindow *window = native_window();
+  if (!window || !paths || !*paths)
+    return 0;
+  char self[4096] = {};
+  uint32_t size = sizeof(self);
+  if (_NSGetExecutablePath(self, &size) != 0)
+    return 0;
+  const std::string stem = "/tmp/afterhours-drag-source-" +
+                           std::to_string(getpid()) + "-" +
+                           std::to_string((long long)time(nullptr));
+  source_ready() = stem + ".ready";
+  source_result() = stem + ".result";
+  const NSPoint centre = content_to_screen(window, x, y);
+  std::vector<std::string> args = {self,
+                                   "--afterhours-drag-source",
+                                   source_ready(),
+                                   source_result(),
+                                   std::to_string(centre.x),
+                                   std::to_string(centre.y)};
+  for (const char *at = paths; *at;) {
+    const char *end = std::strchr(at, '\n');
+    args.emplace_back(at, end ? end : at + std::strlen(at));
+    if (!end)
+      break;
+    at = end + 1;
+  }
+  std::vector<char *> argv;
+  for (std::string &a : args)
+    argv.push_back(a.data());
+  argv.push_back(nullptr);
+  source_pid() = 0;
+  return posix_spawn(&source_pid(), self, nullptr, nullptr, argv.data(),
+                     environ) == 0;
+}
+
+extern "C" int metal_native_file_source_ready(void) {
+  using namespace afterhours::graphics::window_macos_detail;
+  return !source_ready().empty() && access(source_ready().c_str(), F_OK) == 0;
+}
+
+extern "C" int metal_native_file_source_finished(char *out, int cap) {
+  using namespace afterhours::graphics::window_macos_detail;
+  std::FILE *f =
+      source_result().empty() ? nullptr : std::fopen(source_result().c_str(), "r");
+  if (!f)
+    return 0;
+  const std::size_t n =
+      out && cap > 1 ? std::fread(out, 1, (std::size_t)cap - 1, f) : 0;
+  std::fclose(f);
+  if (out && cap > 0)
+    out[n] = '\0';
+  if (source_pid() > 0) {
+    int status = 0;
+    if (waitpid(source_pid(), &status, WNOHANG) == source_pid())
+      source_pid() = 0;
+  }
+  return 1;
+}
+
+extern "C" void metal_native_file_source_stop(void) {
+  using namespace afterhours::graphics::window_macos_detail;
+  if (source_pid() > 0) {
+    kill(source_pid(), SIGTERM);
+    int status = 0;
+    waitpid(source_pid(), &status, 0);
+    source_pid() = 0;
+  }
+  if (!source_ready().empty())
+    unlink(source_ready().c_str());
+  if (!source_result().empty())
+    unlink(source_result().c_str());
+  source_ready().clear();
+  source_result().clear();
+}
+
+@interface AfterhoursDragSourceView : NSView <NSDraggingSource>
+@property(nonatomic, strong) NSArray<NSURL *> *files;
+@property(nonatomic, strong) NSString *resultPath;
+@end
+
+@implementation AfterhoursDragSourceView
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+  (void)event;
+  return YES;
+}
+- (void)drawRect:(NSRect)rect {
+  [[NSColor windowBackgroundColor] setFill];
+  NSRectFill(rect);
+  [@"files" drawAtPoint:NSMakePoint(12, 30)
+         withAttributes:@{
+           NSForegroundColorAttributeName : [NSColor labelColor]
+         }];
+}
+- (NSDragOperation)draggingSession:(NSDraggingSession *)session
+    sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
+  (void)session;
+  (void)context;
+  return NSDragOperationCopy;
+}
+- (void)draggingSession:(NSDraggingSession *)session
+           endedAtPoint:(NSPoint)point
+              operation:(NSDragOperation)operation {
+  (void)session;
+  NSString *line = [NSString
+      stringWithFormat:@"operation=%lu ended=%.0f,%.0f files=%lu\n",
+                       (unsigned long)operation, point.x, point.y,
+                       (unsigned long)self.files.count];
+  [line writeToFile:self.resultPath
+         atomically:YES
+           encoding:NSUTF8StringEncoding
+              error:nil];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC),
+                 dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
+}
+- (void)mouseDown:(NSEvent *)event {
+  NSMutableArray<NSDraggingItem *> *items = [NSMutableArray array];
+  for (NSURL *url in self.files) {
+    NSDraggingItem *item =
+        [[NSDraggingItem alloc] initWithPasteboardWriter:url];
+    [item setDraggingFrame:NSMakeRect(0, 0, 64, 20) contents:nil];
+    [items addObject:item];
+  }
+  [self beginDraggingSessionWithItems:items event:event source:self];
+}
+@end
+
+extern "C" int metal_native_drag_source_main(int argc, char *argv[]) {
+  if (argc < 7)
+    return 2;
+  @autoreleasepool {
+    [NSApplication sharedApplication];
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+    const CGFloat cx = atof(argv[4]), cy = atof(argv[5]);
+    NSWindow *window = [[NSWindow alloc]
+        initWithContentRect:NSMakeRect(cx - 70, cy - 40, 140, 80)
+                  styleMask:NSWindowStyleMaskBorderless
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    window.level = NSFloatingWindowLevel;
+    window.hasShadow = YES;
+    AfterhoursDragSourceView *view =
+        [[AfterhoursDragSourceView alloc] initWithFrame:NSMakeRect(0, 0, 140, 80)];
+    NSMutableArray<NSURL *> *files = [NSMutableArray array];
+    for (int i = 6; i < argc; ++i)
+      [files addObject:[NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[i]]]];
+    view.files = files;
+    view.resultPath = [NSString stringWithUTF8String:argv[3]];
+    window.contentView = view;
+    [window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+    NSString *ready = [NSString stringWithUTF8String:argv[2]];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC),
+                   dispatch_get_main_queue(), ^{
+                     [@"ready\n" writeToFile:ready
+                                  atomically:YES
+                                    encoding:NSUTF8StringEncoding
+                                       error:nil];
+                   });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC),
+                   dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
+    [NSApp run];
+  }
+  return 0;
+}
+#endif
 
 #endif

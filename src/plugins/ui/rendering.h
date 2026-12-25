@@ -996,7 +996,7 @@ inline void register_label_for_testing(const Entity &entity,
                                        const std::string &text,
                                        RectangleType bounds,
                                        float screen_width, float screen_height) {
-  if (!testing::test_input::detail::test_mode) return;
+  if (!testing::test_input::detail::harness_active()) return;
   // A watermelon should read as one in a dump, not as U+FFFC.
   std::string readable = text;
   if (entity.has<HasLabel>() && has_inline_objects(entity.get<HasLabel>().spans))
@@ -1263,7 +1263,7 @@ static inline bool draw_text_in_rect(
     effects.shadow = shadow;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
   // Register text for E2E testing assertions (only visible-in-viewport text)
-  if (register_text && testing::test_input::detail::test_mode) {
+  if (register_text && testing::test_input::detail::harness_active()) {
     auto *pcr = EntityHelper::get_singleton_cmp<
         window_manager::ProvidesCurrentResolution>();
     float vw = pcr ? static_cast<float>(pcr->width()) : 1280.f;
