@@ -642,7 +642,6 @@ struct HasScrollView : BaseComponent {
   size_t virtual_first = 0, virtual_last = 0;
   size_t virtual_visible_first = 0, virtual_visible_last = 0;
   size_t virtual_count = 0;
-  // Applied by the next build, which alone knows the resolved geometry.
   std::optional<size_t> virtual_reveal_row;
 
   // Hold the viewport on whatever child is at the top of it when content is

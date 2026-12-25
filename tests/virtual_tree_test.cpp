@@ -108,7 +108,7 @@ std::vector<VirtualTreeRow> big_tree() {
   return rows;
 }
 
-} // namespace
+}
 
 TEST(ten_thousand_rows_build_only_the_window) {
   Fixture f;

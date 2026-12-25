@@ -195,7 +195,6 @@ struct VirtualTreeRow {
   bool selectable = true;
 };
 
-/// Caller-owned state; expansion can be the set an app already persists.
 struct VirtualTreeState {
   std::set<std::string, std::less<>> collapsed;
   std::string focused_id;
@@ -318,7 +317,6 @@ inline std::optional<size_t> virtual_tree_type_select(
   const std::string folded = virtual_tree_fold(input);
   if (now < state.type_last || now - state.type_last >= timeout)
     state.type_prefix.clear();
-  // A repeated letter cycles its matches; anything else extends the prefix.
   const bool cycle = state.type_prefix.empty() || state.type_prefix == folded;
   state.type_prefix = cycle ? folded : state.type_prefix + folded;
   state.type_last = now;
@@ -335,10 +333,9 @@ inline std::optional<size_t> virtual_tree_type_select(
   return std::nullopt;
 }
 
-} // namespace detail
+}
 
-/// The list is the one tab stop: focus on a recycled row would name a
-/// position rather than a node. A reveal id that hasn't loaded stays pending.
+/// The list is the one tab stop; an unloaded reveal id stays pending.
 VirtualTreeResult virtual_tree(HasUIContext auto &ctx, EntityParent ep_pair,
              std::span<const VirtualTreeRow> rows, VirtualTreeState &state,
              const VirtualTreeConfig &tree_config = VirtualTreeConfig{},
@@ -482,7 +479,6 @@ VirtualTreeResult virtual_tree(HasUIContext auto &ctx, EntityParent ep_pair,
         if constexpr (magic_enum::enum_contains<Action>("WidgetPress"))
           (void)ctx.pressed(Action::WidgetPress);
         ctx.set_focus(entity.id);
-        // Per codepoint, so a fast pair behaves as two keypresses.
         for (size_t at = 0; at < typed.size();) {
           const size_t len = std::max<size_t>(utf8_char_length(typed, at), 1);
           if (const auto pos = detail::virtual_tree_type_select(
