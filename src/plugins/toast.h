@@ -63,7 +63,7 @@ struct toast : developer::Plugin {
         std::optional<ui::Size> font_size;
         std::optional<ui::Size> width;
         std::optional<float> corner_radius;
-        std::optional<std::string> icon; // empty drops the level prefix
+        std::optional<std::string> icon; // empty drops prefix
         std::optional<int> render_layer;
         std::optional<std::string> debug_name;
     };

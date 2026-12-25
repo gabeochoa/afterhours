@@ -23,7 +23,7 @@ struct CtxSingleton {
         components::get_type_id<UIContext<ui_test::TestInputAction>>());
   }
 };
-} // namespace
+}
 
 TEST(a_toast_is_styled_when_it_is_sent) {
   ImmTestHarness h;
