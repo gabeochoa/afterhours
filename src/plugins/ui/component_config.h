@@ -1,6 +1,7 @@
 #pragma once
 
 #include <any>
+#include <cmath>
 #include <bitset>
 #include <functional>
 #include <initializer_list>
@@ -88,6 +89,9 @@ struct ComponentConfig {
   bool clip_children = false;   // Enable scissor clipping for children
   bool draggable_children =
       false; // Enable drag-and-drop reordering of children
+  bool drag_listener = false;
+  std::function<void(Entity &)> on_drag;
+  std::optional<float> drag_threshold_px;
 
   // Per-component scaling mode override.
   // If set, overrides the screen/app-level scaling mode for this component.
@@ -1025,6 +1029,27 @@ struct ComponentConfig {
     return *this;
   }
 
+  /// Drag listener: child tap before threshold, listener wins reorder.
+  ComponentConfig &with_draggable(bool enabled = true) {
+    drag_listener = enabled;
+    return *this;
+  }
+
+  /// Every owned frame, release included.
+  ComponentConfig &
+  with_drag_listener(std::function<void(Entity &)> callback) {
+    drag_listener = true;
+    on_drag = std::move(callback);
+    return *this;
+  }
+
+  /// Rect px, default 6; 0 = any movement.
+  ComponentConfig &with_drag_threshold(float px) {
+    drag_listener = true;
+    drag_threshold_px = std::isfinite(px) ? std::max(0.f, px) : 0.f;
+    return *this;
+  }
+
   /// Override the scaling mode for this specific component.
   /// Proportional: pixels() = fixed hardware pixels (ignores ui_scale).
   /// Adaptive: pixels() = logical pixels * ui_scale (web-like zoom).
@@ -1592,6 +1617,13 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.clip_children = true;
     if (overrides.draggable_children)
       merged.draggable_children = true;
+    if (overrides.drag_listener) {
+      merged.drag_listener = true;
+      if (overrides.on_drag)
+        merged.on_drag = overrides.on_drag;
+      if (overrides.drag_threshold_px.has_value())
+        merged.drag_threshold_px = overrides.drag_threshold_px;
+    }
     if (overrides.scaling_mode.has_value())
       merged.scaling_mode = overrides.scaling_mode;
     if (overrides.overflow_x != Overflow::Visible)
