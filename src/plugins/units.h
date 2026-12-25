@@ -1,6 +1,6 @@
 #pragma once
 
-// Display units. Distances are metres in, speeds metres per second in.
+// Distances metres in, speeds metres per second in.
 
 #include <algorithm>
 #include <cmath>
@@ -13,7 +13,7 @@ namespace afterhours::units {
 
 enum struct UnitSystem { Metric, Imperial };
 
-inline constexpr double metres_per_foot = 0.3048; // exact, by definition
+inline constexpr double metres_per_foot = 0.3048;
 inline constexpr double feet_per_mile = 5280.0;
 
 inline std::string_view name(UnitSystem system) {
@@ -36,14 +36,12 @@ inline double rounded(double value, int decimals) {
   return std::round(value * scale) / scale;
 }
 inline std::string show(double value, int decimals, std::string_view unit) {
-  // -0.04 m at no decimals is "0 m", not "-0 m".
   if (rounded(value, decimals) == 0.0) value = 0.0;
   return std::format("{:.{}f} {}", value, decimals, unit);
 }
-} // namespace detail
+}
 
-// Unit chosen after rounding (999.6 m is "1.0 km"); non-finite is "-".
-// decimals < 0 means one decimal under ten of the shown unit, none above.
+// Unit after rounding; decimals < 0 is one under ten, none above.
 inline std::string format_distance(double metres, UnitSystem system,
                                    int decimals = -1) {
   if (!std::isfinite(metres)) return "-";
@@ -75,4 +73,4 @@ inline std::string format_speed(double metres_per_second, UnitSystem system,
   return detail::show(value, places, imperial ? "mph" : "km/h");
 }
 
-} // namespace afterhours::units
+}
