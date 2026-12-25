@@ -96,7 +96,7 @@ TEST(configured_confirm_keeps_centring_padding_border_and_panel) {
   if (!panel || !header) return;
   CHECK_APPROX(panel->rect().width, 620.f);
   CHECK_APPROX(panel->rect().height, 296.f);
-  CHECK_APPROX(panel->rect().x, 90.f);   // still centred at 800 wide
+  CHECK_APPROX(panel->rect().x, 90.f);
   CHECK_APPROX(panel->rect().y, 152.f);
   CHECK_APPROX(header->rect().x, panel->rect().x + 32.f);
   CHECK_APPROX(header->rect().y, panel->rect().y + 32.f);
@@ -241,7 +241,7 @@ TEST(part_configs_cannot_rename_relabel_or_move_parts_off_the_layer) {
   auto *panel = h.find("modal");
   CHECK(panel != nullptr);
   if (!panel) return;
-  CHECK_APPROX(panel->rect().width, 500.f);  // with_size owns the panel
+  CHECK_APPROX(panel->rect().width, 500.f);
   CHECK(panel->render_layer == 1000);
   for (const char *name : {"modal_header", "modal_title", "dialog_message",
                            "dialog_buttons", "dialog_action_neutral",

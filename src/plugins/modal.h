@@ -153,9 +153,8 @@ struct ModalConfig {
     }
 };
 
-// Part configs merge over defaults; library re-pins labels, names, layers
-// and panel geometry. Dialog-level padding/border/justify/gap win over parts
-// (overrides read zero/FlexStart as unset); a part's font wins over with_font.
+// Parts merge over defaults; labels/names/layers/geometry re-pinned.
+// Dialog box fields win (0/FlexStart=unset); part font wins.
 struct DialogConfig {
     std::optional<ui::Size> width;
     std::optional<ui::Size> height;
