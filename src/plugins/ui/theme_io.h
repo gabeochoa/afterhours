@@ -59,6 +59,16 @@ inline constexpr FloatField float_fields[] = {
     {"text_scale", &Theme::text_scale, 0.5f, 3.f},
 };
 
+struct OptionalColorField {
+  std::string_view name;
+  std::optional<Color> Theme::*member;
+};
+inline constexpr OptionalColorField optional_color_fields[] = {
+    {"border", &Theme::border},
+    {"border_muted", &Theme::border_muted},
+    {"surface_raised", &Theme::surface_raised},
+};
+
 // ---------------------------------------------------------------------------
 // Key matching. A hand-edited file should not care about case or underscores,
 // so "font_muted", "FontMuted" and "fontmuted" all name Usage::FontMuted.
@@ -267,6 +277,37 @@ inline ApplyResult read_into(std::string_view text, Theme &theme) {
     if (matched)
       continue;
 
+    for (const auto &[name, member] : optional_color_fields) {
+      if (key_norm != normalize(name))
+        continue;
+      matched = true;
+      if (normalize(value) == "none") {
+        theme.*member = std::nullopt;
+        result.applied++;
+      } else if (auto color = parse_color(value)) {
+        theme.*member = *color;
+        result.applied++;
+      } else {
+        fail("bad color");
+      }
+      break;
+    }
+    if (matched)
+      continue;
+
+    if (key_norm == normalize("corner_radius")) {
+      if (normalize(value) == "none") {
+        theme.corner_radius = std::nullopt;
+        result.applied++;
+      } else if (auto number = parse_float(value)) {
+        theme.corner_radius = *number;
+        result.applied++;
+      } else {
+        fail("bad number");
+      }
+      continue;
+    }
+
     if (key_norm == normalize("click_activation_mode")) {
       if (auto mode = enum_from<ClickActivationMode>(value)) {
         theme.click_activation_mode = *mode;
@@ -314,6 +355,20 @@ inline std::string to_string(const Theme &theme) {
     (void)hi;
     out << name << " = " << (theme.*member) << "\n";
   }
+
+  out << "\n";
+  for (const auto &[name, member] : optional_color_fields) {
+    out << name << " = ";
+    if (theme.*member)
+      out << format_color(*(theme.*member)) << "\n";
+    else
+      out << "none\n";
+  }
+  out << "corner_radius = ";
+  if (theme.corner_radius)
+    out << *theme.corner_radius << "\n";
+  else
+    out << "none\n";
 
   out << "\nclick_activation_mode = "
       << magic_enum::enum_name(theme.click_activation_mode) << "\n";

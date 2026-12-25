@@ -187,9 +187,9 @@ TEST(malformed_lines_are_reported_and_isolated) {
 TEST(marker_usages_are_not_serialized) {
   Theme theme;
   const std::string text = tio::to_string(theme);
-  CHECK(text.find("custom") == std::string::npos);
-  CHECK(text.find("default") == std::string::npos);
-  CHECK(text.find("none") == std::string::npos);
+  CHECK(text.find("custom =") == std::string::npos);
+  CHECK(text.find("default =") == std::string::npos);
+  CHECK(text.find("\nnone =") == std::string::npos);
 }
 
 TEST(save_and_load_via_disk) {
@@ -251,6 +251,70 @@ TEST(load_keeps_unclamped_field_ranges) {
   CHECK(theme.focus_ring_offset == -3.f);
   CHECK(theme.focus_ring_thickness == 0.f);
   CHECK(theme.roundness == 0.5f);
+}
+
+TEST(optional_overrides_round_trip_set_and_unset) {
+  Theme original;
+  original.border = Color{1, 2, 3, 255};
+  original.border_muted = std::nullopt;
+  original.surface_raised = Color{4, 5, 6, 200};
+  original.corner_radius = 14.f;
+  original.panel_corner_radius = 18.f;
+
+  Theme restored;
+  restored.border = std::nullopt;
+  restored.border_muted = Color{9, 9, 9, 255};
+  restored.surface_raised = std::nullopt;
+  restored.corner_radius = std::nullopt;
+  auto result = tio::read_into(tio::to_string(original), restored);
+  CHECK(result.errors == 0);
+  CHECK(restored.border && same_color(*restored.border, Color{1, 2, 3, 255}));
+  CHECK(!restored.border_muted.has_value());
+  CHECK(restored.surface_raised &&
+        same_color(*restored.surface_raised, Color{4, 5, 6, 200}));
+  CHECK(restored.corner_radius && *restored.corner_radius == 14.f);
+  CHECK(restored.panel_corner_radius == 18.f);
+}
+
+TEST(a_fraction_theme_survives_a_default_base) {
+  Theme fraction;
+  fraction.roundness = 0.4f;
+  fraction.corner_radius = std::nullopt;
+  CHECK(!fraction.corner_radius.has_value());
+  Theme restored;
+  CHECK(restored.corner_radius.has_value());
+  auto result = tio::read_into(tio::to_string(fraction), restored);
+  CHECK(result.errors == 0);
+  CHECK(!restored.corner_radius.has_value());
+  CHECK(restored.roundness == 0.4f);
+}
+
+TEST(absent_is_not_none_and_bad_optionals_cost_one_line) {
+  Theme theme;
+  theme.border = Color{7, 7, 7, 255};
+  theme.corner_radius = 8.f;
+  auto quiet = tio::read_into("primary = #112233\n", theme);
+  CHECK(quiet.errors == 0);
+  CHECK(theme.border && same_color(*theme.border, Color{7, 7, 7, 255}));
+  CHECK(theme.corner_radius && *theme.corner_radius == 8.f);
+
+  auto bad = tio::read_into("border = notacolor\n"
+                            "corner_radius = nan\n"
+                            "surface_raised = NONE\n",
+                            theme);
+  CHECK(bad.errors == 2);
+  CHECK(bad.applied == 1);
+  CHECK(theme.border && same_color(*theme.border, Color{7, 7, 7, 255}));
+  CHECK(theme.corner_radius && *theme.corner_radius == 8.f);
+  CHECK(!theme.surface_raised.has_value());
+
+  Theme both;
+  both.roundness = 0.25f;
+  both.corner_radius = 6.f;
+  Theme again;
+  CHECK(tio::read_into(tio::to_string(both), again).errors == 0);
+  CHECK(again.roundness == 0.25f);
+  CHECK(again.corner_radius && *again.corner_radius == 6.f);
 }
 
 int main() { return ui_test::run_registered_tests("theme_io tests"); }
