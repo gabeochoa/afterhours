@@ -33,6 +33,25 @@ struct MyCommand : System<PendingE2ECommand> {
   }
 };
 
+static std::optional<PNGCapture>
+fake_png(const graphics::RenderTextureType &) {
+  return PNGCapture{{0x89, 'P', 'N', 'G'}};
+}
+static std::unique_ptr<E2EApp> scripted_app(const std::filesystem::path &script,
+                                            const std::string &text,
+                                            const std::string &shots) {
+  std::ofstream(script) << text;
+  std::string path = script.string();
+  char a0[] = "game", a1[] = "--test-script";
+  char *argv[] = {a0, a1, path.data()};
+  return E2EApp::create(3, argv, {}, shots);
+}
+
+static void run_to_end(E2EApp &app) {
+  for (int i = 0; i < 200 && !app.finished(); i++)
+    app.tick(1.f / 60.f);
+}
+
 int main() {
   printf("=== E2EApp ===\n\n");
   EntityCollection collection;
@@ -65,10 +84,12 @@ int main() {
             cmd.consume();
           });
         },
-        "shots");
+        (std::filesystem::temp_directory_path() / "e2e_app_shots").string());
     check(app != nullptr, "a script makes an app");
-    check(app && app->default_screenshot_dir == "shots",
+    check(app && app->default_screenshot_dir.ends_with("e2e_app_shots"),
           "default screenshot dir is kept");
+    if (app)
+      app->screenshot_capture = fake_png;
     check(app && RandomEngine::get().get_seed() == before,
           "create() leaves RandomEngine random");
     if (app)
@@ -83,6 +104,11 @@ int main() {
     check(lambda_arg == 7, "register_command lambda ran with its args");
     check(queued, "screenshot queues its name for post_render");
     check(app && app->finished(), "runner finishes");
+    if (app)
+      app->post_render(graphics::RenderTextureType{});
+    check(std::filesystem::exists(std::filesystem::temp_directory_path() /
+                                  "e2e_app_shots" / "shot_a.png"),
+          "post_render writes the queued screenshot");
     check(app && app->finish() == 0, "a passing run exits 0");
   }
   {
@@ -111,6 +137,77 @@ int main() {
     cfg.cleanup();
     check(game_frames > 0 && app && app->finished() && app->exit_code == 0,
           "wrapped frames run the game and the script to a passing exit");
+  }
+  {
+    auto app = scripted_app(script, "screenshot gone\n", "shots");
+    check(app != nullptr, "capture-failure script loads");
+    if (app) {
+      run_to_end(*app);
+      app->post_render(graphics::RenderTextureType{});
+      check(app->screenshot_failures.size() == 1,
+            "a failed capture is recorded, not just logged");
+      check(app->runner.has_failed(), "and charged to the runner");
+      check(app->finish() == 1, "so the run exits non-zero");
+    }
+  }
+  {
+    auto app = scripted_app(script, "screenshot_optional gone\n", "shots");
+    if (app) {
+      run_to_end(*app);
+      app->post_render(graphics::RenderTextureType{});
+      check(app->screenshot_failures.empty() && app->finish() == 0,
+            "screenshot_optional is the explicit way to allow it");
+    }
+  }
+  {
+    const auto blocker =
+        std::filesystem::temp_directory_path() / "e2e_app_blocker";
+    std::ofstream(blocker) << "not a directory";
+    auto app = scripted_app(script, "screenshot gone\n", blocker.string());
+    if (app) {
+      app->screenshot_capture = fake_png;
+      run_to_end(*app);
+      app->post_render(graphics::RenderTextureType{});
+      check(app->screenshot_failures.size() == 1 && app->finish() == 1,
+            "a failed write fails the script too");
+    }
+    std::filesystem::remove(blocker);
+  }
+  {
+    auto app = scripted_app(script, "screenshot never\n", "shots");
+    if (app) {
+      run_to_end(*app);
+      check(app->finish() == 1,
+            "a screenshot post_render never ran for is not a pass");
+    }
+  }
+  {
+    auto app = scripted_app(script, "screenshot_optional never\n", "shots");
+    if (app) {
+      run_to_end(*app);
+      check(app->finish() == 0, "unless the script said optional");
+    }
+  }
+  {
+    const auto dir = std::filesystem::temp_directory_path() / "e2e_app_batch";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "a_shot.e2e") << "screenshot gone\n";
+    std::ofstream(dir / "b_fine.e2e") << "wait_frames 1\n";
+    std::string path = dir.string();
+    char a0[] = "game", a1[] = "--test-script-dir";
+    char *argv[] = {a0, a1, path.data()};
+    auto app = E2EApp::create(3, argv, {}, "shots");
+    check(app != nullptr, "batch loads");
+    if (app) {
+      run_to_end(*app);
+      app->post_render(graphics::RenderTextureType{});
+      const auto results = app->runner.results();
+      check(results.size() == 2 && !results[0].passed && results[1].passed,
+            "late capture failure lands on the script that asked");
+      check(app->finish() == 1, "and the batch exits non-zero");
+    }
+    std::filesystem::remove_all(dir);
   }
   std::filesystem::remove(script);
   EntityHelper::set_default_collection(nullptr);

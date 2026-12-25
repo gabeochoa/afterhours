@@ -5,7 +5,9 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "../../drawing_helpers.h"
 #include "../../graphics.h"
@@ -24,7 +26,15 @@ struct E2EApp {
   SystemManager handlers;
   std::string default_screenshot_dir;
   std::string pending_screenshot;
+  // Command is consumed before capture; keep optional and asking script here.
+  bool pending_screenshot_optional = false;
+  std::size_t pending_screenshot_script = 0;
+  std::vector<std::string> screenshot_failures;
   std::function<const graphics::RenderTextureType *()> screenshot_source;
+  // Empty means capture_render_texture_png.
+  std::function<std::optional<PNGCapture>(
+      const graphics::RenderTextureType &)>
+      screenshot_capture;
   int exit_code = 0;
 
   static std::unique_ptr<E2EApp>
@@ -40,15 +50,21 @@ struct E2EApp {
     configure_runner(app->runner, app->args);
     E2EApp *self = app.get();
     register_builtin_handlers(app->handlers);
-    app->handlers.register_update_system(
-        std::make_unique<HandleScreenshotCommand>(
-            [self](const std::string &name) {
-              self->pending_screenshot = name;
-              return true;
-            }));
+    auto screenshots = std::make_unique<HandleScreenshotCommand>(
+        [self](const std::string &name) {
+          self->queue_screenshot(name, false);
+          return true;
+        });
+    screenshots->on_optional([self](const std::string &name) {
+      self->queue_screenshot(name, true);
+      return true;
+    });
+    app->handlers.register_update_system(std::move(screenshots));
     app->handlers.register_update_system(
         std::make_unique<HandleResetTestStateCommand>(
-            [self] { self->pending_screenshot.clear(); }));
+            [self] {
+              self->fail_pending_screenshot("was dropped by reset_test_state");
+            }));
     if (register_custom)
       register_custom(app->handlers);
     register_unknown_handler(app->handlers);
@@ -119,32 +135,87 @@ struct E2EApp {
     handlers.tick_all(EntityHelper::get_entities_for_mod(), dt);
   }
 
+  void queue_screenshot(const std::string &name, bool optional) {
+    // One pending capture: a second request means host ticked without rendering.
+    fail_pending_screenshot("was never captured before the next screenshot");
+    pending_screenshot = name;
+    pending_screenshot_optional = optional;
+    pending_screenshot_script = runner.current_script_index();
+  }
+
+  void clear_pending_screenshot() {
+    pending_screenshot.clear();
+    pending_screenshot_optional = false;
+  }
+
   void post_render(const graphics::RenderTextureType &target) {
     if (pending_screenshot.empty())
       return;
-    const std::string name = std::move(pending_screenshot);
-    pending_screenshot.clear();
+    const std::string name = pending_screenshot;
+    const bool optional = pending_screenshot_optional;
+    const std::size_t script = pending_screenshot_script;
+    clear_pending_screenshot();
     const std::filesystem::path path =
         screenshot_path(args, name, default_screenshot_dir);
+    std::error_code ec;
     if (path.has_parent_path())
-      std::filesystem::create_directories(path.parent_path());
-    const auto png = capture_render_texture_png(target);
-    if (!png) {
-      log_warn("e2e: screenshot '{}' failed to capture", name);
+      std::filesystem::create_directories(path.parent_path(), ec);
+    if (ec) {
+      fail_screenshot(name, optional, script,
+                      "cannot create " + path.parent_path().string() +
+                          ": " + ec.message());
       return;
     }
-    std::ofstream out(path, std::ios::binary);
+    const auto png = screenshot_capture
+                         ? screenshot_capture(target)
+                         : capture_render_texture_png(target);
+    if (!png || png->bytes.empty()) {
+      fail_screenshot(name, optional, script, "failed to capture");
+      return;
+    }
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out) {
+      fail_screenshot(name, optional, script,
+                      "cannot open " + path.string() + " for writing");
+      return;
+    }
     out.write(reinterpret_cast<const char *>(png->bytes.data()),
               static_cast<std::streamsize>(png->bytes.size()));
+    out.close();
     if (!out)
-      log_warn("e2e: screenshot '{}' failed to write {}", name, path.string());
+      fail_screenshot(name, optional, script,
+                      "failed to write " + path.string());
   }
 
   bool finished() const { return runner.is_finished(); }
 
-  int finish() const {
+  int finish() {
+    fail_pending_screenshot("was never captured (post_render did not run)");
     runner.print_results();
-    return runner.is_finished() && !runner.has_failed() ? 0 : 1;
+    return runner.is_finished() && !runner.has_failed() &&
+                   screenshot_failures.empty()
+               ? 0
+               : 1;
+  }
+
+private:
+  void fail_screenshot(const std::string &name, bool optional,
+                       std::size_t script, const std::string &what) {
+    const std::string message = "screenshot '" + name + "' " + what;
+    if (optional) {
+      log_info("e2e: optional {}", message);
+      return;
+    }
+    screenshot_failures.push_back(message);
+    runner.record_failure(message, script);
+  }
+
+  void fail_pending_screenshot(const std::string &what) {
+    if (pending_screenshot.empty())
+      return;
+    fail_screenshot(pending_screenshot, pending_screenshot_optional,
+                    pending_screenshot_script, what);
+    clear_pending_screenshot();
   }
 };
 
