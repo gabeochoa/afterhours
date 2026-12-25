@@ -566,7 +566,7 @@ class E2ERunner {
     /// Call each frame with delta time (preferred)
     void tick(float dt) {
         if (finished_ || commands_.empty()) return;
-        // First: settle/timeout/draining would dispatch or double-count.
+        // First: settle/timeout would dispatch or double-count.
         if (budget_expired_pending()) {
             skip_current_script();
             return;
@@ -989,7 +989,7 @@ class E2ERunner {
         }
     }
 
-    // pending_cmds_ shared_ptrs outlive cleanup sweep.
+    // shared_ptrs outlive cleanup sweep.
     bool budget_expired_pending() {
         adopt_external_pending();
         for (const auto &e : pending_cmds_)

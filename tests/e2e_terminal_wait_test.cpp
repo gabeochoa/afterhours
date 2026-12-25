@@ -1,5 +1,3 @@
-// Counted evaluations, no sleeping; sentinel must never dispatch.
-
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/e2e_testing/e2e_testing.h>
@@ -25,7 +23,7 @@ struct RunnerFixture {
 
   bool released = false;
   int evaluations = 0;
-  int arrives_after = 0; // evaluations before the receipt lands
+  int arrives_after = 0;
   bool never_arrives = false;
   std::vector<std::string> order;
   std::string log;
@@ -105,7 +103,7 @@ struct RunnerFixture {
 
 TEST(control_budgeted_wait_is_a_barrier) {
   RunnerFixture f;
-  f.arrives_after = 90; // well past MAX_FRAMES, well inside the budget
+  f.arrives_after = 90;
   f.load("release\n"
          "wait_until 10 expect_receipt\n"
          "note after\n"
