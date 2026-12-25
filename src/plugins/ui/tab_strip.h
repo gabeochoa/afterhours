@@ -65,7 +65,7 @@ struct TabReorder {
   std::string id;
 };
 
-// Screen-space rects, so a host can place its window where the tab was.
+// Rects are screen-space.
 struct TabDetachRequest {
   size_t index;
   std::string id;
@@ -113,7 +113,7 @@ struct TabStripConfig {
   bool detachable = false;
   float detach_distance = 28.f;
   std::function<TabDetachResult(const TabDetachRequest &)> detach_host;
-  // Every attempt reports here; on Detached the app removes the document.
+  // On Detached, the app removes the document.
   std::function<void(const TabDetachRequest &, const TabDetachResult &)>
       on_detach_result;
 };
@@ -193,27 +193,7 @@ inline bool tab_clear_of_strip(const HasTabStripState &state, float distance) {
 
 } // namespace detail
 
-/// Editor tabs over `tabs`, with `active_tab` owned by the caller and
-/// updated on selection, the way tab_container does it. Returns true when
-/// the selection changed on this build.
-///
-/// ```cpp
-/// TabStripConfig strip;
-/// strip.on_close = [&](const TabCloseRequest &r) { ask_or_close(r); };
-/// strip.on_reorder = [&](const TabReorder &m) {
-///   apply_tab_reorder(documents, active, m);
-/// };
-/// tab_strip(ctx, mk(parent), documents, active, strip,
-///           ComponentConfig{}.with_size({percent(1.f), pixels(40)}));
-/// ```
-///
-/// With `detachable`, a tab clear of the bar asks the host for a window;
-/// without a host the typed result is Unsupported. Reorders and detach
-/// attempts run before the build, a close request after it builds,
-/// which means a document the callback erases disappears next frame
-/// rather than halfway through the row that is reading it. Drag motion
-/// comes from the caller's config: with_drag_motion() lifts tab previews
-/// exactly as it lifts cards.
+// Reorders/detach run before build; close after, so it may erase.
 inline ElementResult
 tab_strip(HasUIContext auto &ctx, EntityParent ep_pair,
           const std::vector<TabItem> &tabs, size_t &active_tab,
@@ -223,8 +203,7 @@ tab_strip(HasUIContext auto &ctx, EntityParent ep_pair,
   auto [entity, parent] = deref(ep_pair);
   auto &state = entity.template addComponentIfMissing<HasTabStripState>();
 
-  // A drop from last frame, translated against last frame's window. Only
-  // this strip's own drags leave either queue, listener or not.
+  // Drain own drags even without listeners, using last frame's window.
   if (state.last_visible > 0) {
     if (auto *drags = EntityHelper::get_singleton_cmp<DragGroupState>()) {
       std::vector<TabReorder> moves;
@@ -546,7 +525,6 @@ tab_strip(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
-  // Say what letting go does while the tab can still be dragged back.
   if (strip.detachable && our_drag && drags->pointer_outside &&
       !drags->drop_blocked &&
       detail::tab_clear_of_strip(state, strip.detach_distance) &&
