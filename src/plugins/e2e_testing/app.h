@@ -26,7 +26,7 @@ struct E2EApp {
   std::string pending_screenshot;
   bool pending_screenshot_geometry = false;
   std::function<const graphics::RenderTextureType *()> screenshot_source;
-  // Assign ui_commands::screenshot_geometry_json; a callback keeps app.h independent of the UI commands.
+  // Assign ui_commands::screenshot_geometry_json.
   std::function<std::string()> geometry_source;
   int exit_code = 0;
 
@@ -135,7 +135,7 @@ struct E2EApp {
     handlers.tick_all(EntityHelper::get_entities_for_mod(), dt);
   }
 
-  // Call after drawing and before the next tick, or geometry describes another frame.
+  // After drawing, before next tick, or geometry is another frame.
   void post_render(const graphics::RenderTextureType &target) {
     if (pending_screenshot.empty())
       return;
@@ -152,7 +152,7 @@ struct E2EApp {
       log_warn("e2e: screenshot '{}' failed to capture", name);
       return;
     }
-    // Collect with the pixels, but write only after the PNG lands; a plain recapture drops any stale sidecar.
+    // Write after PNG lands; plain recapture drops stale sidecar.
     const std::string table =
         geometry && geometry_source ? geometry_source() : std::string{};
     {

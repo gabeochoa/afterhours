@@ -169,7 +169,6 @@ inline void register_shared_handlers(SystemManager &sm, SystemManager &pack) {
 // Semantic actions (preferred):  action WidgetLeft, hold WidgetLeft, release
 // Component commands:  click_ui, click_button, toggle_checkbox, set_slider
 // Raw key fallbacks:  tab, enter, escape, arrow
-// Screenshots: add --geometry, or --screenshot-geometry for a run, to write a JSON sidecar.
 
 } // namespace testing
 } // namespace afterhours

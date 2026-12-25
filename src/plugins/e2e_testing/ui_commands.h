@@ -1584,7 +1584,7 @@ inline std::string json_dim(float v) {
   return std::isfinite(v) ? format_dim(v) : "null";
 }
 
-// Logical rects, not capture pixels; screen says what they were resolved against.
+// Logical rects, not capture pixels; screen gives the basis.
 inline std::string screenshot_geometry_json() {
   const auto nodes = collect_screenshot_geometry();
   const auto *resolution = EntityHelper::get_singleton_cmp<

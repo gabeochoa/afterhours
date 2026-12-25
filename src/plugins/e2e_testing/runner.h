@@ -904,7 +904,7 @@ class E2ERunner {
             (cmd.args.empty() || cmd.args[0].empty())) {
             pending.fail("screenshot_fresh requires a name");
         }
-        // No runner callback leaves the command for a registered handler, as E2EApp uses.
+        // No callback: leave it for a handler (E2EApp's split).
         if (cmd.name == "screenshot_presented" && presented_screenshot_fn_ &&
             !cmd.args.empty())
             take_screenshot(presented_screenshot_fn_, pending);

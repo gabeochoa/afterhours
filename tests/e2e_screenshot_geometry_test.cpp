@@ -1,4 +1,3 @@
-// Headless raylib: each PNG is sampled where its own yyjson-parsed table points.
 #define FMT_HEADER_ONLY
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #define AFTER_HOURS_IMM_UI
@@ -233,7 +232,7 @@ void command_syntax() {
         "a name with a dot in it keeps the dot");
 }
 
-} // namespace
+}
 
 int main() {
   printf("Running screenshot geometry tests...\n\n");

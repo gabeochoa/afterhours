@@ -1,6 +1,6 @@
 #pragma once
 
-// Hand-written to keep these headers header-only; yyjson would require its C unit.
+// Hand-written so headers don't require yyjson's C unit.
 
 #include <format>
 #include <string>
