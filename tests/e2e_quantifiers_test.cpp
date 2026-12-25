@@ -85,7 +85,7 @@ void build(ImmTestHarness &h) {
   h.layout_only();
 }
 
-} // namespace
+}
 
 TEST(props_pick_the_widget_and_quantifiers_speak_for_the_kind) {
   ImmTestHarness h;

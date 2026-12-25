@@ -160,7 +160,7 @@ inline std::string describe_candidates(RefEntities &candidates) {
   return list;
 }
 
-// Screen order (x, y, id): creation order drifts as entities reuse.
+// Screen order (x,y,id): creation order drifts on reuse.
 inline void sort_ui_candidates(RefEntities &candidates) {
   std::sort(candidates.begin(), candidates.end(),
             [](const RefEntity &a, const RefEntity &b) {
@@ -172,7 +172,7 @@ inline void sort_ui_candidates(RefEntities &candidates) {
             });
 }
 
-// Trailing #n only; a name may carry # elsewhere.
+// Trailing #n only.
 struct IndexedName {
   std::string name;
   std::optional<size_t> nth;
@@ -1748,7 +1748,6 @@ inline std::string check_ui_property(const Entity &entity,
   return "";
 }
 
-// Malformed can never pass (w=wide used to throw); unsettled retries.
 struct PropOutcome {
   std::string error;
   bool malformed = false;
@@ -1810,9 +1809,7 @@ inline bool parse_ui_props(
   return true;
 }
 
-// assert_ui <name>[#n] props; assert_all_ui/assert_any_ui <name>
-// [count=n] [props]. count= is rendered count before props, so a
-// vanished card still fails. One handler so the three cannot drift.
+// count= is rendered count before props.
 struct HandleAssertUICommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     const bool quantifier = cmd.is("assert_all_ui") || cmd.is("assert_any_ui");
@@ -1865,7 +1862,7 @@ struct HandleAssertUICommand : System<PendingE2ECommand> {
       else cmd.retry_with(std::format("assert_ui '{}': {}", cmd.args[0], o.error));
       return;
     }
-    // Props are part of the lookup: one satisfying widget is the widget.
+    // Props are part of lookup.
     RefEntities satisfying;
     std::string first_error;
     Entity *first_bad = nullptr;
