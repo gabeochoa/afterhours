@@ -39,7 +39,6 @@ inline float slope_degrees(Vector3Type n) {
   return std::acos(std::clamp(u.y, -1.f, 1.f)) * RAD2DEG;
 }
 
-// Negative limit never passes.
 inline bool can_climb(Vector3Type n, float max_slope_deg) {
   if (!(max_slope_deg >= 0.f)) return false;
   return slope_degrees(n) <= max_slope_deg;
@@ -71,7 +70,6 @@ inline Vector3Type move_and_snap(Vector3Type pos, Vector3Type velocity,
 
 }
 
-// Compatibility alias; prefer terrain_steering.
 namespace afterhours {
 namespace terrain_steer = terrain_steering;
 }
