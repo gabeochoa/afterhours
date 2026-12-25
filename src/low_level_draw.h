@@ -6,6 +6,8 @@
 // backend drawing_helpers.h files; matrix/clip/clear state is shadowed
 // here so getters answer identically on every backend.
 
+#include <algorithm>
+#include <cstdio>
 #include <cstdint>
 
 #include "capture.h"
@@ -15,7 +17,6 @@
 #include "plugins/math3d.h"
 
 namespace afterhours {
-
 
 
 // --- Vertex buffers / arrays ---
@@ -47,7 +48,6 @@ enum class FramebufferAttach : int {
   Depth = 1,
   Stencil = 2,
 };
-
 
 
 namespace detail_lowlevel {
@@ -374,5 +374,94 @@ inline void enable_shader(graphics::ShaderType shader) {
   detail_lowlevel::backend_enable_shader(shader);
 }
 inline void disable_shader() { detail_lowlevel::backend_disable_shader(); }
+
+// Caller owns matrix/depth/culling; faces wind counter-clockwise outside.
+// Tiling past 1 needs TEXTURE_WRAP_REPEAT.
+
+namespace detail_lowlevel {
+
+inline void emit_textured_quad(Vector3Type a, Vector3Type b,
+                               Vector3Type c, Vector3Type d, float tile_u,
+                               float tile_v) {
+  const Vector3Type n = vector3_normalize(vector3_cross_product(
+      vector3_subtract(b, a), vector3_subtract(d, a)));
+  normal3f(n.x, n.y, n.z);
+  tex_coord2f(0.f, 0.f);
+  vertex3f(a.x, a.y, a.z);
+  tex_coord2f(0.f, tile_v);
+  vertex3f(b.x, b.y, b.z);
+  tex_coord2f(tile_u, tile_v);
+  vertex3f(c.x, c.y, c.z);
+  tex_coord2f(tile_u, 0.f);
+  vertex3f(d.x, d.y, d.z);
+}
+}
+
+// Counter-clockwise from the visible side, a at top-left. Empty draws nothing.
+inline void draw_textured_quad_3d(TextureType texture, Vector3Type a,
+                                  Vector3Type b, Vector3Type c,
+                                  Vector3Type d, Color tint,
+                                  float tile_u = 1.f, float tile_v = 1.f) {
+  if (texture.width <= 0 || texture.height <= 0)
+    return;
+  if (capture::enabled()) {
+    char tiling[64];
+    std::snprintf(tiling, sizeof tiling, "tile=%g,%g", tile_u, tile_v);
+    const float x0 = std::min(std::min(a.x, b.x), std::min(c.x, d.x));
+    const float x1 = std::max(std::max(a.x, b.x), std::max(c.x, d.x));
+    const float z0 = std::min(std::min(a.z, b.z), std::min(c.z, d.z));
+    const float z1 = std::max(std::max(a.z, b.z), std::max(c.z, d.z));
+    capture::record(
+        "textured_quad_3d", RectangleType{x0, z0, x1 - x0, z1 - z0}, tint,
+        tiling);
+  }
+  set_draw_texture(texture);
+  begin_draw(DrawMode::Quads);
+  color4ub(tint.r, tint.g, tint.b, tint.a);
+  detail_lowlevel::emit_textured_quad(a, b, c, d, tile_u, tile_v);
+  end_draw();
+  set_draw_texture(TextureType{});
+}
+
+// Tiles repeat per world axis. Empty draws nothing; use draw_cube() for flat.
+inline void draw_textured_cube(TextureType texture, Vector3Type pos,
+                               Vector3Type size, Color tint,
+                               float tile_x = 1.f, float tile_y = 1.f,
+                               float tile_z = 1.f) {
+  if (texture.width <= 0 || texture.height <= 0)
+    return;
+  if (capture::enabled()) {
+    char tiling[80];
+    std::snprintf(tiling, sizeof tiling, "tile=%g,%g,%g", tile_x, tile_y,
+                  tile_z);
+    capture::record(
+        "textured_cube",
+        RectangleType{pos.x - size.x / 2.f, pos.z - size.z / 2.f, size.x,
+                      size.z},
+        tint, tiling);
+  }
+  const float hx = size.x / 2.f, hy = size.y / 2.f, hz = size.z / 2.f;
+  const auto v = [&](float x, float y, float z) {
+    return Vector3Type{pos.x + x, pos.y + y, pos.z + z};
+  };
+  set_draw_texture(texture);
+  begin_draw(DrawMode::Quads);
+  color4ub(tint.r, tint.g, tint.b, tint.a);
+  using detail_lowlevel::emit_textured_quad;
+  emit_textured_quad(v(-hx, hy, hz), v(-hx, -hy, hz), v(hx, -hy, hz),
+                     v(hx, hy, hz), tile_x, tile_y);
+  emit_textured_quad(v(hx, hy, -hz), v(hx, -hy, -hz), v(-hx, -hy, -hz),
+                     v(-hx, hy, -hz), tile_x, tile_y);
+  emit_textured_quad(v(-hx, hy, -hz), v(-hx, hy, hz), v(hx, hy, hz),
+                     v(hx, hy, -hz), tile_x, tile_z);
+  emit_textured_quad(v(-hx, -hy, hz), v(-hx, -hy, -hz), v(hx, -hy, -hz),
+                     v(hx, -hy, hz), tile_x, tile_z);
+  emit_textured_quad(v(hx, hy, hz), v(hx, -hy, hz), v(hx, -hy, -hz),
+                     v(hx, hy, -hz), tile_z, tile_y);
+  emit_textured_quad(v(-hx, hy, -hz), v(-hx, -hy, -hz), v(-hx, -hy, hz),
+                     v(-hx, hy, hz), tile_z, tile_y);
+  end_draw();
+  set_draw_texture(TextureType{});
+}
 
 } // namespace afterhours
