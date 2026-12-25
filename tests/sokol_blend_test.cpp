@@ -200,7 +200,6 @@ int main() {
     }
   }
 
-  // 5. Nested resume: blend/camera/scissor.
   {
     auto outer = afterhours::load_render_texture(32, 32);
     auto inner = afterhours::load_render_texture(16, 16);

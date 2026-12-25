@@ -1479,8 +1479,7 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
   rt = {};
 }
 
-// Offscreen end must commit: sokol_gl uploads/rewinds only there, else
-// next pass redraws this one and drops its own.
+// Offscreen end must commit, or the next pass redraws this one.
 inline void finish_active_pass() {
   if (!graphics::metal_detail::g_pass_active)
     return;
@@ -1524,7 +1523,6 @@ inline bool activate_texture_mode(graphics::RenderTextureType &rt) {
     return true;
   }
 
-  // Camera modelview was pushed; end pops it.
   finish_active_pass();
 
   // Switch to the render texture's sgl context (matching pixel format)
@@ -2544,7 +2542,6 @@ inline sgl_pipeline state_pipeline() {
   const GlState &st = gl_state();
   const blend::Mode mode = blend::current();
   const blend::Separate sep = blend::current_separate();
-  // Context formats/samples: swapchain pipeline invalid in MSAA.
   const std::string key =
       graphics::metal_detail::separate_key(sep) + "|" +
       std::to_string(static_cast<int>(mode)) + "|" +

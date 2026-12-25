@@ -180,7 +180,6 @@ TEST(ancestor_clip_transform_do_not_leak_opacity_preserved) {
   auto img = capture_render_texture_rgba(rt);
   CHECK(img.has_value());
   if (img) {
-    // Child over translucent root: (55,100,0), 75% alpha.
     CHECK(near4(px4(*img, 10, 10), 55, 100, 0, 192));
     CHECK(near4(px4(*img, 35, 35), 110, 0, 0, 128));
   }

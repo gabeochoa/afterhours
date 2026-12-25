@@ -1,6 +1,6 @@
 #pragma once
 
-// Premultiplied composite; straight alpha squares translucent alpha. No layer graph.
+// Premultiplied composite; straight alpha squares translucent alpha.
 
 #include "drawing_helpers.h"
 #include "logging.h"
@@ -27,7 +27,6 @@ inline bool render_texture_valid(const graphics::RenderTextureType &rt) {
 #endif
 }
 
-// graphics.h errors on none/PSX.
 inline void clear_layer_background(Color clear) {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
   graphics::clear_background(clear);

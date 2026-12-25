@@ -2428,7 +2428,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
   }
 };
 
-// Detached at origin: ancestor clip/scroll/hidden/transform excluded, opacity kept.
+// Origin, detached from ancestor clip/scroll/hidden/transform; opacity kept.
 // Normal RenderImm path preserves layers/focus/scrollbars; state restored.
 template <typename InputAction>
 void render_subtree_to_texture(RenderImm<InputAction> &renderer,
