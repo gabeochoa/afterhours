@@ -2396,7 +2396,7 @@ ah_mesh *upload(CpuMesh cpu) {
   return mesh.release();
 }
 
-} // namespace
+}
 
 extern "C" {
 
@@ -3280,7 +3280,7 @@ ah_result ah_draw_vertex_normal(ah_vec3 normal) {
   });
 }
 
-} // extern "C"
+}
 
 // files.cpp rides in this unit, last, so the boundary stays one file
 // to compile. Its Windows arm undefines the raylib backend for its own

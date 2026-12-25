@@ -94,9 +94,9 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
       p[2] = light ? 70 : 140;
       p[3] = 255;
     }
-  pixels[0] = 225; pixels[1] = 30; pixels[2] = 40;          /* top-left */
+  pixels[0] = 225; pixels[1] = 30; pixels[2] = 40;
   unsigned char *last = pixels + (3 * 4 + 3) * 4;
-  last[0] = 30; last[1] = 60; last[2] = 225;                 /* bottom-right */
+  last[0] = 30; last[1] = 60; last[2] = 225;
   ah_texture *checker = ah_texture_from_rgba(pixels, sizeof(pixels), 4, 4);
   CHECK(checker != NULL);
   CHECK(ah_texture_from_rgba(pixels, 12, 4, 4) == NULL);
@@ -150,7 +150,7 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
   CHECK(ah_render_texture_begin(view) == AH_OK);
   ah_draw_clear(rgb(16, 22, 38));
   CHECK(ah_draw_mesh(cube, material, ah_mat4_identity()) ==
-        AH_ERROR_INVALID_STATE); /* no camera yet */
+        AH_ERROR_INVALID_STATE);
   CHECK(ah_draw_begin_3d(camera) == AH_OK);
   CHECK(ah_draw_begin_2d((ah_camera2d){{0, 0}, {0, 0}, 0, 1}) ==
         AH_ERROR_INVALID_STATE);
@@ -163,7 +163,7 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
   CHECK(ah_draw_mesh(cube, material, placed) == AH_OK);
   CHECK(ah_draw_sphere((ah_vec3){1.8f, 0.9f, -0.5f}, 0.45f,
                        rgb(240, 170, 60)) == AH_OK);
-  CHECK(ah_render_texture_end() == AH_ERROR_INVALID_STATE); /* camera open */
+  CHECK(ah_render_texture_end() == AH_ERROR_INVALID_STATE);
   CHECK(ah_draw_end_3d() == AH_OK);
   CHECK(ah_render_texture_end() == AH_OK);
   ah_image view_image;
@@ -228,10 +228,10 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
   int ink = count_not(&frame, 40, 36, 320, 140, 238, 236, 228);
   printf("  text ink %d pixels\n", ink);
   CHECK(ink > 900);
-  CHECK(near_pixel(&frame, 68, 170, 225, 30, 40, 4));   /* texture top-left */
-  CHECK(near_pixel(&frame, 188, 290, 30, 60, 225, 4));  /* bottom-right */
-  CHECK(near_pixel(&frame, 248, 220, 200, 70, 60, 4));  /* in the scissor */
-  CHECK(near_pixel(&frame, 292, 220, 238, 236, 228, 4)); /* outside it */
+  CHECK(near_pixel(&frame, 68, 170, 225, 30, 40, 4));
+  CHECK(near_pixel(&frame, 188, 290, 30, 60, 225, 4));
+  CHECK(near_pixel(&frame, 248, 220, 200, 70, 60, 4));
+  CHECK(near_pixel(&frame, 292, 220, 238, 236, 228, 4));
   CHECK(!near_pixel(&frame, 484, 180, 16, 22, 38, 10));
   ah_image_free(&frame);
 
