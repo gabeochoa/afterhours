@@ -751,8 +751,7 @@ private:
              (std::hash<uint32_t>{}(id.key) * 0x9e3779b97f4a7c15ull);
     }
   };
-  // Groups draw in the order they were first seen; the map finds a group in
-  // O(1) for scenes with hundreds of distinct models.
+  // First-seen order for the batcher's life.
   std::vector<Group> groups;
   std::unordered_map<GroupId, size_t, GroupIdHash> index;
 

@@ -7,6 +7,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <memory>
+#include <numbers>
 #include <string_view>
 #include <utility>
 
@@ -62,13 +63,13 @@ namespace raylib {
 
 namespace afterhours {
 #ifndef PI
-constexpr float PI = 3.14159265358979323846f;
+constexpr float PI = std::numbers::pi_v<float>;
 #endif
 #ifndef DEG2RAD
 constexpr float DEG2RAD = PI / 180.0f;
 #endif
 #ifndef RAD2DEG
-constexpr float RAD2DEG = 57.29577951308232f; // 180 / PI
+constexpr float RAD2DEG = 180.0f / PI;
 #endif
 } // namespace afterhours
 
