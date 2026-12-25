@@ -60,6 +60,17 @@ struct SliderStyle {
 };
 enum struct IconPosition { Left, Right };
 
+struct IconDrawContext {
+  RectangleType rect;
+  Color color;
+  bool hovered = false;
+  bool pressed = false;
+  bool disabled = false;
+  bool focused = false;
+  float scale = 1.f;
+};
+using IconDrawFn = std::function<void(const IconDrawContext &)>;
+
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;
   ComponentSize size = ComponentSize(pixels(default_component_size.x),
@@ -284,6 +295,7 @@ struct ComponentConfig {
   std::optional<texture_manager::Rectangle> icon_source_rect;
   IconPosition icon_position = IconPosition::Left;
   std::optional<ComponentSize> icon_size;
+  IconDrawFn icon_draw; // wins over icon_texture
 
   // Nine-slice border configuration
   std::optional<NineSliceBorder> nine_slice_config;
@@ -436,6 +448,13 @@ struct ComponentConfig {
                              texture_manager::Rectangle source_rect) {
     icon_texture = texture;
     icon_source_rect = source_rect;
+    return *this;
+  }
+  ComponentConfig &with_icon_draw(IconDrawFn fn,
+                                  std::string_view accessible_name = "") {
+    icon_draw = std::move(fn);
+    if (!accessible_name.empty() && accessible.name.empty())
+      accessible.name = std::string(accessible_name);
     return *this;
   }
   ComponentConfig &with_icon_position(IconPosition pos) {
@@ -1337,7 +1356,8 @@ struct ComponentConfig {
 
   bool has_nine_slice() const { return nine_slice_config.has_value(); }
   bool has_icon() const {
-    return icon_texture.has_value() && icon_source_rect.has_value();
+    return static_cast<bool>(icon_draw) ||
+           (icon_texture.has_value() && icon_source_rect.has_value());
   }
   bool has_button_variant_override() const {
     return button_variant != ButtonVariant::Filled;
@@ -1709,6 +1729,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.icon_position = overrides.icon_position;
     if (overrides.icon_size.has_value())
       merged.icon_size = overrides.icon_size;
+    if (overrides.icon_draw)
+      merged.icon_draw = overrides.icon_draw;
 
     if (!overrides.extensions.empty())
       merged.extensions = overrides.extensions;

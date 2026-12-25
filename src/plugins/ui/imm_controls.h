@@ -47,6 +47,10 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
+  if (config.icon_draw && config.label.empty() &&
+      config.styled_label.empty() && !config.padding_explicitly_set)
+    config.with_padding(Padding{});
+
   init_component(ctx, ep_pair, config, ComponentType::Button, true, "button");
 
   // Apply flex-direction specifically for buttons so they can drive wrapping
@@ -63,8 +67,10 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
             ? FlexDirection::Row
             : FlexDirection::Column;
 
-    float icon_w = config.icon_source_rect->width;
-    float icon_h = config.icon_source_rect->height;
+    float icon_w =
+        config.icon_source_rect ? config.icon_source_rect->width : 16.f;
+    float icon_h =
+        config.icon_source_rect ? config.icon_source_rect->height : 16.f;
     if (config.icon_size.has_value()) {
       float screen_height = 720.f;
       if (auto *pcr = EntityHelper::get_singleton_cmp<
@@ -89,20 +95,70 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
     }
 
     auto make_icon = [&](int child_id) {
-      sprite(ctx, mk(entity, child_id), config.icon_texture.value(),
-             config.icon_source_rect.value(),
-             ComponentConfig{}
-                 .with_size(ComponentSize{pixels(icon_w), pixels(icon_h)})
-                 .with_self_align(SelfAlign::Center)
-                 .with_skip_tabbing(true)
-                 .with_debug_name("btn_icon"));
+      ComponentConfig icon_config =
+          ComponentConfig{}
+              .with_size(ComponentSize{pixels(icon_w), pixels(icon_h)})
+              .with_self_align(SelfAlign::Center)
+              .with_skip_tabbing(true)
+              .with_ignore_pointer_events()
+              .with_debug_name("btn_icon");
+      if (!config.icon_draw) {
+        sprite(ctx, mk(entity, child_id), config.icon_texture.value(),
+               config.icon_source_rect.value(), icon_config);
+        return;
+      }
+      Color build_color = ctx.theme.font;
+      if (config.text_color_usage == Theme::Usage::Custom &&
+          config.custom_text_color.has_value())
+        build_color = config.custom_text_color.value();
+      else if (Theme::is_valid(config.text_color_usage))
+        build_color = ctx.theme.from_usage(config.text_color_usage);
+      else if (config.auto_text_color)
+        build_color = colors::auto_text_color(
+            config.resolve_background_color(ctx.theme), ctx.theme.font,
+            ctx.theme.darkfont);
+      const EntityID control_id = entity.id;
+      const IconDrawFn draw = config.icon_draw;
+      icon_config.with_transparent_bg().with_on_draw_fg(
+          [&ctx, control_id, draw,
+           build_color](const RenderPrimitive::DrawContext &d) {
+            IconDrawContext icon;
+            icon.rect = d.rect;
+            icon.scale = d.scale;
+            icon.color = build_color;
+            icon.hovered = ctx.is_hot(control_id);
+            icon.pressed = ctx.is_active(control_id);
+            icon.focused = ctx.has_focus(control_id);
+            if (auto opt = UICollectionHolder::getEntityForID(control_id);
+                opt.valid()) {
+              Entity &control = opt.asE();
+              icon.disabled = control.has<IsDisabled>();
+              if (control.has<HasLabel>())
+                icon.color = ui::detail::resolve_label_color(
+                    control.get<HasLabel>(), ctx.theme);
+              else if (icon.disabled)
+                icon.color = colors::darken(build_color, 0.5f);
+              if (control.has<HasClickListener>() &&
+                  control.get<HasClickListener>().down)
+                icon.pressed = true;
+            }
+            draw(icon);
+          });
+      div(ctx, mk(entity, child_id), icon_config);
     };
 
     // The label is not a child, so child index cannot order it against one.
     make_icon(0);
+    const bool drawn_alone = static_cast<bool>(config.icon_draw) &&
+                             config.label.empty() &&
+                             config.styled_label.empty();
     entity.get<UIComponent>().justify_content =
-        config.icon_position == IconPosition::Right ? JustifyContent::FlexEnd
-                                                    : JustifyContent::FlexStart;
+        drawn_alone ? JustifyContent::Center
+                    : config.icon_position == IconPosition::Right
+                          ? JustifyContent::FlexEnd
+                          : JustifyContent::FlexStart;
+    if (drawn_alone)
+      entity.get<UIComponent>().align_items = AlignItems::Center;
   }
 
   entity.addComponentIfMissing<HasClickListener>([](Entity &) {});
