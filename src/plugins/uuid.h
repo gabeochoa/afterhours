@@ -1,11 +1,7 @@
 #pragma once
 
-// UUIDs (RFC 9562), never from the gameplay RNG: ids must not be predictable
-// from a run seed or move a replay's sequence. Default bits are
-// std::random_device per id (a syscall; fine for ids, wrong for particles);
-// init_seeded is tests only. V7 clamps its timestamp and counters within a
-// millisecond, borrowing the next on exhaustion, so one generator never goes
-// backwards. Across processes, same-millisecond order is random.
+// RFC 9562 UUIDs from std::random_device, never the gameplay RNG.
+// V7 is monotonic per generator; same-ms order across processes is random.
 
 #include <array>
 #include <chrono>
@@ -38,7 +34,6 @@ struct UUID {
 
   [[nodiscard]] int version() const { return (bytes[6] >> 4) & 0xF; }
 
-  // Nil is not RFC 9562, so no id yet stays distinguishable.
   [[nodiscard]] bool is_rfc9562() const {
     return (bytes[8] & 0xC0) == 0x80 && version() != 0;
   }
@@ -95,7 +90,7 @@ struct UUID {
 
 namespace uuid {
 
-// Thread-safe; construct your own for a fixed clock or seed.
+// Thread-safe.
 class Generator {
 public:
   using Clock = std::function<std::int64_t()>; // unix milliseconds
@@ -110,7 +105,6 @@ public:
   explicit Generator(Clock clock)
       : clock_(clock ? std::move(clock) : Clock{&system_now_ms}) {}
 
-  // An empty clock becomes the system one.
   Generator(std::uint64_t seed, Clock clock)
       : clock_(clock ? std::move(clock) : Clock{&system_now_ms}) {
     init_seeded(seed);
@@ -128,7 +122,7 @@ public:
     v7_counter_ = 0;
   }
 
-  // V7 still needs an injected clock to reproduce across runs.
+  // Tests only; v7 also needs an injected clock to reproduce.
   void init_seeded(std::uint64_t seed) {
     std::lock_guard<std::mutex> lock(mutex_);
     seeded_.emplace(seed);
@@ -161,7 +155,6 @@ public:
       ms = kMaxMs;
 
     if (ms > last_v7_ms_) {
-      // Random counter start, so processes do not interleave as one stream.
       std::uint8_t two[2];
       fill_random_locked(two, sizeof(two));
       v7_counter_ = static_cast<std::uint32_t>(

@@ -1,4 +1,4 @@
-// Cannot check random_device is the OS CSPRNG; checks it is not the seeded sequence.
+// Checks default ids aren't seeded; can't prove random_device is OS CSPRNG.
 
 #include <afterhours/src/plugins/uuid.h>
 
@@ -68,15 +68,15 @@ void test_v7_clock_going_backwards() {
   std::vector<UUID> ids;
   for (int i = 0; i < 10; i++)
     ids.push_back(g.generate_v7());
-  now = 400000; // NTP steps the clock back 100 seconds
+  now = 400000;
   for (int i = 0; i < 10; i++)
     ids.push_back(g.generate_v7());
   CHECK(strictly_increasing(ids));
   CHECK(ids.back().timestamp_ms() == std::optional<std::int64_t>{500000});
-  now = 499999; // creeping back up, still behind
+  now = 499999;
   ids.push_back(g.generate_v7());
   CHECK(strictly_increasing(ids));
-  now = 500001; // real time takes over again
+  now = 500001;
   ids.push_back(g.generate_v7());
   CHECK(strictly_increasing(ids));
   CHECK(ids.back().timestamp_ms() == std::optional<std::int64_t>{500001});
@@ -146,15 +146,15 @@ void test_parse_round_trips_and_rejects_garbage() {
   const char *garbage[] = {
       "",
       "not a uuid",
-      "018f2e3a7b4c7def8abcdef012345678",     // no hyphens, 32 chars
-      "{018f2e3a-7b4c-7def-8abc-def012345678}", // braced
+      "018f2e3a7b4c7def8abcdef012345678",
+      "{018f2e3a-7b4c-7def-8abc-def012345678}",
       "urn:uuid:018f2e3a-7b4c-7def-8abc-def012345678",
-      "018f2e3a-7b4c-7def-8abc-def01234567",  // one short
-      "018f2e3a-7b4c-7def-8abc-def0123456789", // one long
-      " 018f2e3a-7b4c-7def-8abc-def01234567", // leading space, 36 chars
-      "018f2e3a_7b4c-7def-8abc-def012345678", // wrong separator
-      "018f2e3a-7b4c-7def-8abc-def01234567g", // g isn't hex
-      "018f2e3a-7b4c-7def-8abc-def01234567-", // trailing hyphen
+      "018f2e3a-7b4c-7def-8abc-def01234567",
+      "018f2e3a-7b4c-7def-8abc-def0123456789",
+      " 018f2e3a-7b4c-7def-8abc-def01234567",
+      "018f2e3a_7b4c-7def-8abc-def012345678",
+      "018f2e3a-7b4c-7def-8abc-def01234567g",
+      "018f2e3a-7b4c-7def-8abc-def01234567-",
       "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz",
       "018f2e3a-7b4c-7def-8abc-def01234567\n",
   };
