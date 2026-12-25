@@ -76,7 +76,6 @@ struct EntityQuery {
         return static_cast<TReturn &>(*this);
     }
 
-    // Remember only the id; begin_run() resolves it again each run.
     void seed_from_id(const int id) {
         if (!source || seed_fn) return;
         seed_fn = [id](const EntityCollection &collection) {
@@ -135,7 +134,6 @@ struct EntityQuery {
                 Entities seeded;
                 for (const EntityHandle h : collection.indexed<C, Key>(key)) {
                     ++EntityCollection::stats().bucket_resolves;
-                    // Dead rows resolve to nothing, so buckets hold handles.
                     if (const OptEntity e = collection.resolve(h))
                         seeded.push_back(collection.getEntityAsSharedPtr(e.asE()));
                 }
@@ -456,7 +454,6 @@ struct EntityQuery {
     }
 
    private:
-    // Private, but a braced {.stop_on_first = true} still works.
     struct UnderlyingOptions {
         bool stop_on_first = false;
     };
@@ -778,7 +775,6 @@ struct EntityQuery {
         for (size_t i = begin; i < end; i++) {
             const Mod &mod = mods[i];
             if (mod.limit) {
-                // >= so take(n) yields exactly n.
                 if (mod.taken >= *mod.limit) return false;
                 mod.taken++;
             } else if (mod.modification) {
