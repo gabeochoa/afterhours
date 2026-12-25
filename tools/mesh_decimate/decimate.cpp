@@ -1,4 +1,4 @@
-// decimate <model> <out_prefix> [--cell-fraction 0.12]; OBJ carries no material.
+// OBJ carries no material.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -6,7 +6,7 @@
 
 namespace raylib {
 #include <raylib.h>
-} // namespace raylib
+}
 
 #include <afterhours/ah.h>
 #include "mesh_decimate.h"
@@ -20,7 +20,7 @@ int main(int argc, char **argv) {
                  "[--cell-fraction 0.12]\n");
     return 2;
   }
-  float cell_fraction = 0.12f; // cartographer's middle level
+  float cell_fraction = 0.12f;
   for (int i = 3; i < argc; i++) {
     if (!std::strcmp(argv[i], "--cell-fraction") && i + 1 < argc)
       cell_fraction = static_cast<float>(std::atof(argv[++i]));

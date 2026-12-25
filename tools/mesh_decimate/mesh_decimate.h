@@ -1,8 +1,7 @@
 #pragma once
 
-// Vertex clustering: even spend, no new topology; far levels only. UVs take
-// the cluster's first vertex (averaging crosses atlas sprites). Results share
-// source textures -- unload_decimated_model, never UnloadModel. Needs GL.
+// UVs take first vertex; averaging crosses atlas sprites.
+// Shared textures: unload_decimated_model, never UnloadModel. Needs GL.
 
 
 #ifdef AFTER_HOURS_USE_RAYLIB
@@ -28,7 +27,7 @@ template <typename T> inline T *copy_array(const T *src, size_t count) {
   std::memcpy(out, src, count * sizeof(T));
   return out;
 }
-} // namespace detail
+}
 
 inline raylib::Mesh copy_mesh(const raylib::Mesh &src) {
   raylib::Mesh out{};
@@ -131,7 +130,7 @@ inline raylib::Mesh decimate_mesh(const raylib::Mesh &src, float cell,
     if (!usable) continue;
     if (corner[0] == corner[1] || corner[1] == corner[2] ||
         corner[0] == corner[2])
-      continue; // collapsed to a line or a point
+      continue;
     for (int k = 0; k < 3; k++)
       indices.push_back(static_cast<unsigned short>(corner[k]));
   }
@@ -181,7 +180,7 @@ inline raylib::Mesh decimate_mesh(const raylib::Mesh &src, float cell,
   return out;
 }
 
-} // namespace detail
+}
 
 inline raylib::Mesh decimate_mesh(const raylib::Mesh &src, float cell) {
   return detail::decimate_mesh(src, cell, 8);
@@ -231,6 +230,6 @@ inline void unload_decimated_model(raylib::Model &model) {
   model = {};
 }
 
-} // namespace afterhours::mesh_decimate
+}
 
-#endif // AFTER_HOURS_USE_RAYLIB
+#endif
