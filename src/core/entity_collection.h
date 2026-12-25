@@ -843,6 +843,8 @@ public:
     temp_entities.clear();
     permanent_ids.clear();
     singletonMap.clear();
+    membership_lists_.clear(); // these shared_ptrs would keep the old world alive
+    membership_stamps_.clear();
     // Deleting everything ends every level with it, whether this came
     // from shutdown() or a session reset. A scope left on the stack
     // would stamp whatever the next session creates with a dead load.

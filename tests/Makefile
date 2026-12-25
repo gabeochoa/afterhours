@@ -369,6 +369,7 @@ lighting_zones_test \
 	level_scope_test \
 	upstream_plugins_test \
 	session_reset_test \
+	world_reset_test \
 	entity_query_test \
 	entity_membership_test \
 	temp_warning_caller_test \
