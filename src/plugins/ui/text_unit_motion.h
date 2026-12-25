@@ -149,7 +149,7 @@ inline std::vector<int> diff_units(const std::vector<std::string> &old_units,
   return from;
 }
 
-} // namespace text_unit_detail
+}
 
 struct UnitDraw {
   float x = 0.f;

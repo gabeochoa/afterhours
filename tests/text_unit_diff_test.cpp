@@ -51,7 +51,7 @@ TextUnitMotion words() {
   m.duration = 0.4f;
   return m;
 }
-} // namespace
+}
 
 TEST(an_inserted_prefix_remaps_the_suffix) {
   Units u(words());
@@ -59,7 +59,7 @@ TEST(an_inserted_prefix_remaps_the_suffix) {
   u.settle();
   u.show("one two three four");
   CHECK(u.st().exits.empty());
-  CHECK(u.active(0));                       // "one" is new
+  CHECK(u.active(0));
   CHECK(!u.active(1) && !u.active(2) && !u.active(3));
   CHECK(near(unit_draw(*u.e, 3).opacity, 1.f));
 
@@ -80,7 +80,7 @@ TEST(the_middle_is_diffed_not_replaced_wholesale) {
   u.show("alpha bravo charlie delta echo");
   u.settle();
   u.show("alpha xray charlie yankee echo");
-  CHECK(!u.active(0) && !u.active(2) && !u.active(4)); // charlie stayed
+  CHECK(!u.active(0) && !u.active(2) && !u.active(4));
   CHECK(u.active(1) && u.active(3));
   CHECK(u.st().exits.size() == 2);
   if (u.st().exits.size() == 2)
@@ -107,7 +107,7 @@ TEST(a_removed_unit_fades_and_then_leaves) {
   const size_t key = u.st().exits[0].key;
   CHECK(u.st().exits[0].text == "1240");
   CHECK(near(unit_draw_at(*u.e, key).opacity, 1.f));
-  u.advance(0.2f); // half of the duration
+  u.advance(0.2f);
   const float leaving = unit_draw_at(*u.e, key).opacity;
   const float arriving = unit_draw(*u.e, 1).opacity;
   printf("    mid-crossfade: old %.2f, new %.2f\n", leaving, arriving);
@@ -115,7 +115,7 @@ TEST(a_removed_unit_fades_and_then_leaves) {
   CHECK(arriving > 0.5f && arriving < 1.f);
   CHECK(text_units_active(*u.e));
   u.settle();
-  u.show("score 1860 points"); // same text still prunes the ghost
+  u.show("score 1860 points");
   CHECK(u.st().exits.empty());
   CHECK(u.e->get<motion::HasTracks>().floats.count(key) == 0);
 }
@@ -127,13 +127,13 @@ TEST(the_stagger_is_capped_however_long_the_label_is) {
     for (size_t i = 0; i < 2000; i++)
       worst = std::max(worst, stagger_delay(i, 2000, 0.04f, order, 0, 1.f));
     CHECK(worst <= 1.f + 1e-4f);
-    CHECK(worst > 0.9f); // capped, not collapsed to nothing
+    CHECK(worst > 0.9f);
   }
   CHECK(near(stagger_delay(4, 5, 0.04f, StaggerOrder::Forward, 0, 1.f), 0.16f));
   CHECK(near(stagger_delay(1999, 2000, 0.04f, StaggerOrder::Forward, 0, 0.f),
              79.96f, 0.01f));
 
-  Units u(TextUnitMotion{}); // defaults: chars, 0.04 step, 1s cap
+  Units u(TextUnitMotion{});
   u.show(std::string(2000, 'x'));
   CHECK(u.st().units.size() == 2000);
   u.advance(1.f + 0.35f + 0.01f);
@@ -191,7 +191,7 @@ TEST(empty_text_at_both_ends) {
   u.settle();
   u.show("");
   CHECK(u.st().units.empty());
-  CHECK(u.st().exits.size() == 2); // the line fades out rather than cutting
+  CHECK(u.st().exits.size() == 2);
 }
 
 namespace {
@@ -257,7 +257,7 @@ int differing(const RGBACapture &a, const RGBACapture &b) {
     }
   return n;
 }
-} // namespace
+}
 
 TEST(the_crossfade_paints_both_numbers) {
   Scene s("Score 1240 points");
@@ -272,7 +272,7 @@ TEST(the_crossfade_paints_both_numbers) {
   const RGBACapture mid = s.render();
 
   s.advance(10.f);
-  s.frame(); // prunes the ghost
+  s.frame();
   const RGBACapture after = s.render();
 
   printf("    ink before %d, mid %d, after %d; mid differs from before "
@@ -280,7 +280,7 @@ TEST(the_crossfade_paints_both_numbers) {
          dark(before), dark(mid), dark(after), differing(before, mid),
          differing(after, mid));
   CHECK(dark(before) > 500 && dark(after) > 500);
-  CHECK(differing(before, after) > 200); // the numbers really are different
+  CHECK(differing(before, after) > 200);
   CHECK(differing(before, mid) > 200);
   CHECK(differing(after, mid) > 200);
   CHECK(s.ent->get<HasTextUnitMotion>().exits.empty());
