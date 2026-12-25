@@ -18,6 +18,15 @@
 #define AFTER_HOURS_ENABLE_RANDOM
 #endif
 
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
 #include "../core/base_component.h"
 #include "../developer.h"
 #include "../ecs.h"
@@ -68,5 +77,91 @@ struct RandomPlugin {
   }
 };
 static_assert(InstallablePlugin<RandomPlugin>);
+
+namespace random {
+
+// Ineligible/zero-weight items don't shift the sequence.
+template <typename T, typename Weight, typename Eligible>
+[[nodiscard]] std::optional<std::size_t>
+weighted_index(RNGStream &rng, std::span<const T> items, Weight weight,
+               Eligible eligible) {
+  std::int64_t total = 0;
+  for (const auto &item : items)
+    if (eligible(item) && weight(item) > 0) total += weight(item);
+  if (total == 0) return std::nullopt;
+  if (total > std::numeric_limits<int>::max()) {
+    log_error("weighted_index: total weight {} is too large", total);
+    return std::nullopt;
+  }
+  int roll = rng.get_int(0, static_cast<int>(total) - 1);
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    if (!eligible(items[i]) || weight(items[i]) <= 0) continue;
+    roll -= weight(items[i]);
+    if (roll < 0) return i;
+  }
+  return std::nullopt;
+}
+
+template <typename T, typename Weight, typename Eligible>
+[[nodiscard]] std::optional<T> weighted_pick(RNGStream &rng,
+                                             std::span<const T> items,
+                                             Weight weight,
+                                             Eligible eligible) {
+  auto index = weighted_index(rng, items, weight, eligible);
+  if (!index) return std::nullopt;
+  return items[*index];
+}
+
+template <typename T, typename Weight>
+[[nodiscard]] std::optional<T>
+weighted_pick(RNGStream &rng, std::span<const T> items, Weight weight) {
+  return weighted_pick(rng, items, weight, [](const T &) { return true; });
+}
+
+// Draws without replacement, then refills; duplicates weight it.
+template <typename T> struct ShuffleBag {
+  ShuffleBag() = default;
+  explicit ShuffleBag(std::vector<T> items) : items(std::move(items)) {}
+
+  [[nodiscard]] std::optional<T> draw(RNGStream &rng) {
+    if (items.empty()) return std::nullopt;
+    if (remaining_items.empty()) refill(rng);
+    T picked = std::move(remaining_items.back());
+    remaining_items.pop_back();
+    last = picked;
+    return picked;
+  }
+
+  [[nodiscard]] std::size_t remaining() const { return remaining_items.size(); }
+  [[nodiscard]] std::size_t size() const { return items.size(); }
+  void reset() {
+    remaining_items.clear();
+    last.reset();
+  }
+
+private:
+  void refill(RNGStream &rng) {
+    remaining_items = items;
+    for (std::size_t i = remaining_items.size(); i > 1; --i)
+      std::swap(remaining_items[i - 1],
+                remaining_items[static_cast<std::size_t>(
+                    rng.get_int(0, static_cast<int>(i) - 1))]);
+    if constexpr (std::equality_comparable<T>) {
+      if (last && remaining_items.size() > 1 &&
+          remaining_items.back() == *last)
+        for (std::size_t i = 0; i + 1 < remaining_items.size(); ++i)
+          if (!(remaining_items[i] == *last)) {
+            std::swap(remaining_items[i], remaining_items.back());
+            break;
+          }
+    }
+  }
+
+  std::vector<T> items;
+  std::vector<T> remaining_items;
+  std::optional<T> last;
+};
+
+}
 
 } // namespace afterhours

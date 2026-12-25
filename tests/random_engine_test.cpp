@@ -15,8 +15,10 @@
 #define AFTER_HOURS_ENTITY_QUERY
 #define AFTER_HOURS_SYSTEM
 #include <afterhours/ah.h>
+#include <afterhours/src/plugins/random.h>
 #include <afterhours/src/random_engine.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -216,6 +218,84 @@ void test_gen_random_takes_a_stream() {
   EntityHelper::delete_all_entities_NO_REALLY_I_MEAN_ALL();
 }
 
+void test_weighted_pick() {
+  struct Event { int type; int weight; };
+  const std::vector<Event> events = {{0, 10}, {1, 10}, {2, 3}, {3, 0}, {4, -5}};
+  auto weight = [](const Event &e) { return e.weight; };
+
+  RNGStream rng(std::uint32_t{20261219});
+  std::vector<int> counts(5, 0);
+  for (int i = 0; i < 23000; i++) {
+    auto picked = random::weighted_pick(rng, std::span<const Event>(events), weight);
+    if (!picked) { CHECK(picked.has_value()); return; }
+    counts[static_cast<std::size_t>(picked->type)]++;
+  }
+  CHECK(counts[0] > 9500 && counts[0] < 10500);
+  CHECK(counts[1] > 9500 && counts[1] < 10500);
+  CHECK(counts[2] > 2700 && counts[2] < 3300);
+  CHECK(counts[3] == 0 && counts[4] == 0);
+
+  const std::vector<int> fired = {0, 2};
+  auto eligible = [&](const Event &e) {
+    return std::find(fired.begin(), fired.end(), e.type) == fired.end();
+  };
+  RNGStream gated(std::uint32_t{7}), plain(std::uint32_t{7});
+  const std::vector<Event> only = {{1, 10}};
+  bool same = true;
+  for (int i = 0; i < 50; i++) {
+    auto a = random::weighted_pick(gated, std::span<const Event>(events), weight, eligible);
+    auto b = random::weighted_pick(plain, std::span<const Event>(only), weight);
+    same = same && a && b && a->type == 1 && b->type == 1;
+  }
+  CHECK(same);
+  CHECK(gated.get_int(0, 1000000) == plain.get_int(0, 1000000));
+
+  RNGStream empty_rng(std::uint32_t{1});
+  const std::vector<Event> zeroes = {{0, 0}, {1, 0}};
+  CHECK(!random::weighted_pick(empty_rng, std::span<const Event>(zeroes), weight));
+  CHECK(!random::weighted_pick(empty_rng, std::span<const Event>(events), weight,
+                               [](const Event &) { return false; }));
+  RNGStream fresh(std::uint32_t{1});
+  CHECK(empty_rng.get_int(0, 1000000) == fresh.get_int(0, 1000000));
+}
+
+void test_shuffle_bag() {
+  RNGStream rng(std::uint32_t{4242});
+  random::ShuffleBag<int> bag({0, 1, 2, 3, 4, 5, 6});
+  int previous = -1;
+  for (int cycle = 0; cycle < 30; cycle++) {
+    std::vector<int> drawn;
+    for (int i = 0; i < 7; i++) {
+      auto value = bag.draw(rng);
+      if (!value || *value == previous) {
+        CHECK(value.has_value() && *value != previous);
+        return;
+      }
+      previous = *value;
+      drawn.push_back(*value);
+    }
+    std::sort(drawn.begin(), drawn.end());
+    CHECK((drawn == std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
+    CHECK(bag.remaining() == 0);
+  }
+
+  RNGStream a(std::uint32_t{9}), b(std::uint32_t{9});
+  random::ShuffleBag<int> first({0, 1, 2, 3}), second({0, 1, 2, 3});
+  bool same = true;
+  for (int i = 0; i < 20; i++) same = same && first.draw(a) == second.draw(b);
+  CHECK(same);
+
+  random::ShuffleBag<int> empty;
+  CHECK(!empty.draw(rng).has_value());
+  random::ShuffleBag<int> one({5});
+  CHECK(one.draw(rng) == 5 && one.draw(rng) == 5);
+  random::ShuffleBag<int> weighted({1, 1, 1, 2});
+  std::vector<int> drawn;
+  for (int i = 0; i < 4; i++) drawn.push_back(*weighted.draw(rng));
+  std::sort(drawn.begin(), drawn.end());
+  CHECK((drawn == std::vector<int>{1, 1, 1, 2}));
+}
+
 int main() {
   printf("=== RandomEngine tests ===\n\n");
   struct T { const char *n; void (*f)(); };
@@ -231,6 +311,8 @@ int main() {
     {"stream_save_restores_mid_sequence", test_stream_save_restores_mid_sequence},
     {"streams_are_independent", test_streams_are_independent},
     {"gen_random_takes_a_stream", test_gen_random_takes_a_stream},
+    {"weighted_pick", test_weighted_pick},
+    {"shuffle_bag", test_shuffle_bag},
   };
   for (auto &t : tests) { printf("  Running: %s\n", t.n); t.f(); }
   printf("\n%d/%d checks passed\n", tests_passed, tests_run);
