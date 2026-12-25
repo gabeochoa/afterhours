@@ -493,7 +493,6 @@ inline RectangleType rect_now(Entity &ent) {
   auto &coll = UICollectionHolder::get().collection;
   coll.merge_entity_arrays();
 
-  // Refresh shared cache; local fallback if unregistered.
   std::vector<Entity *> local_mapping;
   const std::vector<Entity *> *mapping = nullptr;
   if (auto *cache = EntityHelper::get_singleton_cmp<UIEntityMappingCache>()) {
