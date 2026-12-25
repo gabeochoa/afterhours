@@ -1162,7 +1162,6 @@ struct CloseDropdownOnClickOutside : System<HasDropdownState, UIComponent> {
 // Single source of truth for "can this widget take focus?" - shared by
 // HandleTabbing and the FollowsMostRecentInput hover arbitration so the two can
 // never drift. Focusable <=> has a click, drag or left/right listener, not SkipWhenTabbing,
-// not ShouldHide, not disabled, was rendered this frame, and input is allowed.
 template <typename InputAction>
 bool can_be_focused(UIContext<InputAction> &ctx, const Entity &e) {
   return !e.hasTag(UITag::DrawOnly) && ctx.is_tab_focusable(e);
