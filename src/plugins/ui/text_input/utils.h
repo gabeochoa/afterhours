@@ -4,6 +4,7 @@
 #include "../../clipboard.h"
 #include "../../input_system.h"
 #include "../../../core/key_codes.h"
+#include "../default_keymap.h"
 #include "../text_selection.h"
 #include "../text_units.h"
 #include "../ui_collection.h"
@@ -348,6 +349,30 @@ inline bool delete_to_line_end(AnyTextInputState auto &s) {
   return true;
 }
 
+// Swap graphemes around the caret and follow them; selections stay alone.
+inline bool transpose_at_cursor(AnyTextInputState auto &s) {
+  if (s.has_selection() || s.cursor_position == 0)
+    return false;
+  const std::string txt = s.text();
+  const size_t at = std::min(s.cursor_position, txt.size());
+  const size_t before = ui::prev_grapheme_start(txt, at);
+  size_t first = before, mid = at, last = at;
+  if (at >= txt.size()) { // swap the last two, caret stays at the end
+    if (before == 0)
+      return false;
+    first = ui::prev_grapheme_start(txt, before);
+    mid = before;
+  } else {
+    last = ui::next_grapheme_end(txt, at);
+    s.cursor_position = last;
+  }
+  s.storage.erase(first, last - first);
+  s.storage.insert(first, txt.substr(mid, last - mid) +
+                              txt.substr(first, mid - first));
+  s.changed_since = true;
+  return true;
+}
+
 // ============ Multiline Text Area Utilities ============
 
 /// Insert a newline at cursor position.
@@ -427,11 +452,13 @@ inline void move_cursor_visual_row(AnyTextAreaState auto &s, int delta,
     return;
 
   const size_t row = cache.line_at_offset(s.cursor_position);
-  if (delta < 0 && row == 0)
+  if (delta == 0)
     return;
-  if (delta > 0 && row + 1 >= cache.line_count())
+  const size_t target = static_cast<size_t>(std::clamp(
+      static_cast<int>(row) + delta, 0,
+      static_cast<int>(cache.line_count()) - 1));
+  if (target == row)
     return;
-  const size_t target = static_cast<size_t>(static_cast<int>(row) + delta);
 
   const std::string text = s.text();
   const std::string cur = cache.line_text(text, row);
@@ -610,70 +637,28 @@ inline void insert_pasted_text(State &s, const std::string &clip) {
   }
 }
 
-inline const auto &default_text_chord_table() {
-  using KeyChord = input::KeyChord;
-  constexpr uint8_t SHIFT = KeyChord::MOD_SHIFT;
-#if defined(__APPLE__)
-  constexpr uint8_t PRIMARY = KeyChord::MOD_SUPER;
-  constexpr uint8_t WORD = KeyChord::MOD_ALT;
-#else
-  constexpr uint8_t PRIMARY = KeyChord::MOD_CTRL;
-  constexpr uint8_t WORD = KeyChord::MOD_CTRL;
-#endif
-  static const std::pair<std::string_view, std::vector<KeyChord>> table[] = {
-      {"TextBackspace", {KeyChord{keys::BACKSPACE, 0}}},
-      {"TextDelete", {KeyChord{keys::DELETE_KEY, 0}}},
-      {"TextCopy", {KeyChord{keys::C, PRIMARY}}},
-      {"TextCut", {KeyChord{keys::X, PRIMARY}}},
-      {"TextPaste", {KeyChord{keys::V, PRIMARY}}},
-      {"TextUndo", {KeyChord{keys::Z, PRIMARY}}},
-      {"TextSelectAll", {KeyChord{keys::A, PRIMARY}}},
-      {"TextRedo", {KeyChord{keys::Z, static_cast<uint8_t>(PRIMARY | SHIFT)}
-#if !defined(__APPLE__)
-                    ,
-                    KeyChord{keys::Y, PRIMARY}
-#endif
-                    }},
-      {"TextDeleteWordBack", {KeyChord{keys::BACKSPACE, WORD}}},
-      {"TextDeleteWordForward", {KeyChord{keys::DELETE_KEY, WORD}}},
-      {"TextWordLeft", {KeyChord{keys::LEFT, WORD}}},
-      {"TextWordRight", {KeyChord{keys::RIGHT, WORD}}},
-      {"TextSelectLeft", {KeyChord{keys::LEFT, SHIFT}}},
-      {"TextSelectRight", {KeyChord{keys::RIGHT, SHIFT}}},
-#if defined(__APPLE__)
-      {"TextHome", {KeyChord{keys::HOME, 0}, KeyChord{keys::LEFT, PRIMARY},
-                    KeyChord{keys::A, KeyChord::MOD_CTRL}}},
-      {"TextEnd", {KeyChord{keys::END, 0}, KeyChord{keys::RIGHT, PRIMARY},
-                   KeyChord{keys::E, KeyChord::MOD_CTRL}}},
-      {"TextDeleteLineBack", {KeyChord{keys::BACKSPACE, PRIMARY}}},
-      {"TextDeleteLineForward", {KeyChord{keys::K, KeyChord::MOD_CTRL}}},
-#else
-      {"TextHome", {KeyChord{keys::HOME, 0}}},
-      {"TextEnd", {KeyChord{keys::END, 0}}},
-      {"TextDeleteLineBack",
-       {KeyChord{keys::BACKSPACE,
-                 static_cast<uint8_t>(KeyChord::MOD_CTRL | SHIFT)}}},
-#endif
-  };
-  return table;
-}
-
 inline bool has_default_text_chord(std::string_view name) {
-  for (const auto &[entry_name, chords] : default_text_chord_table())
-    if (entry_name == name)
-      return !chords.empty();
+  for (const auto &binding : ui::default_text_bindings())
+    if (binding.name == name)
+      return !binding.chords.empty();
   return false;
 }
 
 inline bool default_text_chord_pressed(std::string_view name, bool repeat) {
   const uint8_t mods = input::get_current_modifiers();
-  for (const auto &[entry_name, chords] : default_text_chord_table()) {
-    if (entry_name != name) continue;
-    for (const auto &chord : chords)
-      if (chord.required_modifiers == mods &&
+  for (const auto &binding : ui::default_text_bindings()) {
+    if (binding.name != name) continue;
+    for (const auto &chord : binding.chords) {
+      const bool mods_match =
+          chord.required_modifiers == mods ||
+          (binding.shift_extends &&
+           mods == static_cast<uint8_t>(chord.required_modifiers |
+                                        input::KeyChord::MOD_SHIFT));
+      if (mods_match &&
           (repeat ? input::is_key_pressed_repeat(chord.key)
                   : input::is_key_pressed(chord.key)))
         return true;
+    }
   }
   return false;
 }
@@ -759,6 +744,7 @@ enum class EditCommand {
   Paste,
   Undo,
   Redo,
+  Transpose,
 };
 
 /// Run one EditCommand against a state. Deletions take the selection when
@@ -813,6 +799,13 @@ inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
     return s.undo();
   case EditCommand::Redo:
     return s.redo();
+  case EditCommand::Transpose: {
+    s.push_undo_snapshot();
+    const bool did = transpose_at_cursor(s);
+    if (did)
+      reset_blink(s);
+    return did;
+  }
   case EditCommand::DeleteBack:
   case EditCommand::DeleteForward:
   case EditCommand::DeleteWordBack:

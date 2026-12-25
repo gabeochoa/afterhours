@@ -680,6 +680,10 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
           after_delete(delete_to_line_end(state));
       }
 
+      if (text_action_pressed<InputAction>(ctx, "TextTranspose", true)) {
+        state.push_undo_snapshot();
+        after_delete(transpose_at_cursor(state));
+      }
       // Backspace and Delete take the selection when there is one, rather than
       // one character next to the caret.
       if (text_action_pressed<InputAction>(ctx, "TextBackspace", true)) {
@@ -742,7 +746,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
 
     // Left/Right. Unshifted with a selection, they collapse to its near edge
     // rather than stepping one character from the caret.
-    if (ctx.pressed_or_repeat(InputAction::WidgetLeft))
+    if (ctx.pressed_or_repeat(InputAction::WidgetLeft) ||
+        text_action_pressed<InputAction>(ctx, "TextCharLeft", true))
       navigate([&] {
         if (!shift_held && state.has_selection())
           state.cursor_position = state.selection_start();
@@ -750,7 +755,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
           move_cursor_left(state);
         reset_preferred_column(state);
       });
-    if (ctx.pressed_or_repeat(InputAction::WidgetRight))
+    if (ctx.pressed_or_repeat(InputAction::WidgetRight) ||
+        text_action_pressed<InputAction>(ctx, "TextCharRight", true))
       navigate([&] {
         if (!shift_held && state.has_selection())
           state.cursor_position = state.selection_end();
@@ -761,10 +767,32 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
 
     // Up/Down move by VISUAL line: on a wrapped paragraph, moving by source
     // line would jump the whole paragraph at once.
-    if (ctx.pressed_or_repeat(InputAction::WidgetUp))
+    if (ctx.pressed_or_repeat(InputAction::WidgetUp) ||
+        text_action_pressed<InputAction>(ctx, "TextLineUp", true))
       navigate([&] { move_cursor_visual_row(state, -1, line_width); });
-    if (ctx.pressed_or_repeat(InputAction::WidgetDown))
+    if (ctx.pressed_or_repeat(InputAction::WidgetDown) ||
+        text_action_pressed<InputAction>(ctx, "TextLineDown", true))
       navigate([&] { move_cursor_visual_row(state, +1, line_width); });
+
+    // Document motion last, so Cmd+Up wins over a bare Up fired beside it.
+    {
+      const int page = std::max(
+          1, static_cast<int>(viewport_height / std::max(line_height, 1.f)) - 1);
+      if (text_action_pressed<InputAction>(ctx, "TextPageUp", true))
+        navigate([&] { move_cursor_visual_row(state, -page, line_width); });
+      if (text_action_pressed<InputAction>(ctx, "TextPageDown", true))
+        navigate([&] { move_cursor_visual_row(state, +page, line_width); });
+      if (text_action_pressed<InputAction>(ctx, "TextDocumentStart", true))
+        navigate([&] {
+          state.cursor_position = 0;
+          reset_preferred_column(state);
+        });
+      if (text_action_pressed<InputAction>(ctx, "TextDocumentEnd", true))
+        navigate([&] {
+          state.cursor_position = state.text_size();
+          reset_preferred_column(state);
+        });
+    }
 
     // Ensure cursor stays visible after any input
     if (text_changed) {
