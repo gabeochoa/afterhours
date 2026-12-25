@@ -20,15 +20,80 @@ inline float ease_in_out_quad(float u) {
 }
 } // namespace curves
 
+// Easing: key, then timeline, then curve.
+struct Easing {
+  enum struct Kind { None, Linear, CubicBezier, Steps };
+  Kind kind = Kind::None;
+  float x1 = 0.f, y1 = 0.f, x2 = 1.f, y2 = 1.f;
+  int step_count = 1;
+  bool jump_start = false;
+
+  explicit operator bool() const { return kind != Kind::None; }
+
+  float at(float u) const {
+    u = std::clamp(u, 0.f, 1.f);
+    switch (kind) {
+    case Kind::None:
+    case Kind::Linear:
+      return u;
+    case Kind::Steps: {
+      const int n = std::max(step_count, 1);
+      if (u >= 1.f)
+        return 1.f;
+      const float k = std::floor(u * float(n));
+      return (jump_start ? k + 1.f : k) / float(n);
+    }
+    case Kind::CubicBezier: {
+      // Clamped monotonic for bisection.
+      const float ax = std::clamp(x1, 0.f, 1.f), bx = std::clamp(x2, 0.f, 1.f);
+      auto axis = [](float c1, float c2, float t) {
+        const float r = 1.f - t;
+        return 3.f * r * r * t * c1 + 3.f * r * t * t * c2 + t * t * t;
+      };
+      float lo = 0.f, hi = 1.f;
+      for (int i = 0; i < 32; ++i) {
+        const float mid = 0.5f * (lo + hi);
+        (axis(ax, bx, mid) < u ? lo : hi) = mid;
+      }
+      return axis(y1, y2, 0.5f * (lo + hi));
+    }
+    }
+    return u;
+  }
+  float slope(float u) const {
+    if (kind == Kind::Steps)
+      return 0.f;
+    constexpr float h = 1e-3f;
+    const float a = std::clamp(u - h, 0.f, 1.f), b = std::clamp(u + h, 0.f, 1.f);
+    return b > a ? (at(b) - at(a)) / (b - a) : 0.f;
+  }
+};
+
+inline Easing cubic_bezier(float x1, float y1, float x2, float y2) {
+  return {.kind = Easing::Kind::CubicBezier, .x1 = x1, .y1 = y1, .x2 = x2, .y2 = y2};
+}
+inline Easing linear() { return {.kind = Easing::Kind::Linear}; }
+inline Easing steps(int n, bool jump_start = false) {
+  return {.kind = Easing::Kind::Steps, .step_count = std::max(n, 1),
+          .jump_start = jump_start};
+}
+inline Easing ease_out_strong() { return cubic_bezier(0.23f, 1.f, 0.32f, 1.f); }
+inline Easing ease_in_out_strong() { return cubic_bezier(0.77f, 0.f, 0.175f, 1.f); }
+inline Easing ease_drawer() { return cubic_bezier(0.32f, 0.72f, 0.f, 1.f); }
+inline Easing ease_asymmetric() { return cubic_bezier(0.7f, 0.f, 0.2f, 1.f); }
+
 struct Timeline {
   struct Key {
     float t = 0.f;
     float v = 0.f;
+    Easing easing{}; // unset=timeline's
   };
   enum struct Repeat { Once, Loop, PingPong };
   std::vector<Key> keys;
   Repeat repeat = Repeat::Once;
   float (*curve)(float) = nullptr;
+  Easing easing{};
+  bool curve_whole = false;
 
   float length() const { return keys.empty() ? 0.f : keys.back().t; }
   bool finished(float t) const {
@@ -57,6 +122,11 @@ struct Timeline {
       break;
     }
     }
+    if (curve_whole && len > 0.f) {
+      float u = t / len;
+      u = easing ? easing.at(u) : (curve ? curve(u) : u);
+      t = std::clamp(u, 0.f, 1.f) * len;
+    }
     if (t <= keys.front().t)
       return keys.front().v;
     const auto next = std::upper_bound(
@@ -68,11 +138,24 @@ struct Timeline {
     const Key &b = *next;
     const float span = b.t - a.t;
     float u = span > 0.f ? (t - a.t) / span : 1.f;
-    if (curve)
-      u = curve(u);
+    if (!curve_whole) {
+      if (a.easing)
+        u = a.easing.at(u);
+      else if (easing)
+        u = easing.at(u);
+      else if (curve)
+        u = curve(u);
+    }
     return std::lerp(a.v, b.v, u);
   }
 };
+
+inline Timeline ease(float seconds, Easing easing = ease_out_strong()) {
+  return {.keys = {{0.f, 0.f}, {std::max(seconds, 0.f), 1.f}}, .easing = easing};
+}
+inline Timeline ease(float seconds, float (*curve)(float)) {
+  return {.keys = {{0.f, 0.f}, {std::max(seconds, 0.f), 1.f}}, .curve = curve};
+}
 
 // Instant mode: every animation lands on its final value on the first update.
 //

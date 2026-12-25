@@ -625,6 +625,80 @@ int main() {
           "spring value after 0.35s is independent of step rate");
   }
 
+  {
+    const auto strong = motion::ease_out_strong();
+    check(near(strong.at(0.f), 0.f) && near(strong.at(1.f), 1.f) &&
+              strong.at(0.5f) > 0.85f,
+          "ease_out_strong is most of the way there at half time");
+    check(std::fabs(motion::cubic_bezier(0.f, 0.f, 1.f, 1.f).at(0.37f) - 0.37f) < 1e-4f &&
+              std::fabs(motion::cubic_bezier(0.42f, 0.f, 0.58f, 1.f).at(0.5f) - 0.5f) < 1e-4f,
+          "cubic_bezier(0,0,1,1) is linear and a symmetric curve crosses at .5");
+    check(motion::ease_in_out_strong().at(0.25f) < 0.15f &&
+              motion::ease_drawer().at(0.5f) > 0.7f &&
+              motion::ease_asymmetric().at(0.25f) < 0.1f &&
+              motion::ease_asymmetric().at(0.75f) > 0.9f &&
+              near(motion::linear().at(0.3f), 0.3f),
+          "named curves lean the way their names say");
+    const auto st = motion::steps(4);
+    check(near(st.at(0.f), 0.f) && near(st.at(0.24f), 0.f) &&
+              near(st.at(0.25f), 0.25f) && near(st.at(0.99f), 0.75f) &&
+              near(st.at(1.f), 1.f) &&
+              near(motion::steps(4, true).at(0.f), 0.25f),
+          "steps(4) holds then jumps, jump_start jumps first");
+    const Timeline keys{.keys = {{0.f, 0.f, motion::steps(2)},
+                                {1.f, 10.f, motion::linear()},
+                                {2.f, 20.f}}};
+    check(near(keys.at(0.4f), 0.f) && near(keys.at(0.6f), 5.f) &&
+              near(keys.at(1.5f), 15.f),
+          "a key's easing governs the segment it starts");
+    Timeline whole{.keys = {{0.f, 0.f}, {1.f, 10.f}, {2.f, 20.f}},
+                   .easing = strong, .curve_whole = true};
+    Timeline per{.keys = {{0.f, 0.f}, {1.f, 10.f}, {2.f, 20.f}}, .easing = strong};
+    check(whole.at(1.f) > 15.f && near(per.at(1.f), 10.f),
+          "curve_whole eases once, per-segment restarts at each key");
+    motion::Track<float> tr;
+    tr.from(0.f).to(100.f, motion::ease(0.2f, motion::ease_out_strong()));
+    tr.advance(0.1f);
+    check(tr.value() > 85.f && tr.active(), "motion::ease drives a track in one call");
+    tr.advance(0.2f);
+    check(near(tr.value(), 100.f) && !tr.active(), "motion::ease lands exactly");
+  }
+
+  {
+    const Spring over{.response = 0.3f, .bounce = -1.f};
+    const SpringState st{.x0 = 0.f, .v0 = 0.f, .target = 100.f};
+    float peak = 0.f;
+    for (float t = 0.f; t < 3.f; t += 0.01f)
+      peak = std::max(peak, spring_solve(over, st, t).x);
+    check(peak <= 100.01f && spring_solve(over, st, 0.3f).x <
+                                spring_solve(Spring::smooth(), st, 0.3f).x,
+          "bounce < 0 solves overdamped: no overshoot, slower than critical");
+    check(spring_settle_time(over, st) > spring_settle_time(Spring::smooth(), st) &&
+              std::fabs(spring_solve(over, st, spring_settle_time(over, st)).x - 100.f) < 0.2f,
+          "overdamped settle time covers its long tail");
+    const Spring phys = Spring::from_physics(100.f, 10.f, 1.f);
+    check(std::fabs(afterhours::motion::spring_omega(phys) - 10.f) < 1e-3f &&
+              std::fabs(afterhours::motion::spring_zeta(phys) - 0.5f) < 1e-4f &&
+              Spring::from_physics(100.f, 40.f).bounce < 0.f,
+          "from_physics reproduces omega/zeta and can be overdamped");
+    const float full = spring_settle_time(Spring::smooth(), st);
+    const float seen = afterhours::motion::perceptual_duration(Spring::smooth(), st);
+    check(seen > 0.f && seen < full &&
+              std::fabs(spring_solve(Spring::smooth(), st, seen).x - 100.f) < 2.f,
+          "perceptual duration is when it looks done, before the tail");
+    motion::Track<float> tr;
+    Spring p = Spring::smooth(); p.perceptual = true;
+    tr.from(0.f).to(100.f, p);
+    tr.advance(seen + 0.001f);
+    check(!tr.active() && near(tr.value(), 100.f),
+          "a perceptual spring finishes early and still lands exactly");
+    check(Spring::move().response == Spring::smooth().response &&
+              Spring::press().response == Spring::snappy().response &&
+              Spring::playful().bounce > Spring::drawer().bounce &&
+              Spring::rotate().bounce > 0.f,
+          "named springs map onto the tuned presets");
+  }
+
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) {
     printf("FAILURES: %d\n", checks_run - checks_passed);
