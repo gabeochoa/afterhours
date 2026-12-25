@@ -6,6 +6,8 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
+- **Graphics types split from drawing helpers (`src/graphics_types.h`).** Display and cursor modes, render texture and shader handles, `Camera2D`, `Config`, and `ColorLike` moved out of `graphics_common.h`; rlgl stays there. UI components and context and the input system stop including backend drawing bodies for a shader pointer, a blend mode, and one line of gamepad text, while tooltip includes the drawing helpers it calls. A TU that uses `input::RenderConnectedGamepads` on raylib now includes `drawing_helpers.h` itself. Old graphics and drawing includes keep re-exporting the types. Covered by `graphics_types_test`.
+
 - **Component config no longer includes the layout solver.** `component_config.h` and `styling_defaults.h` include the components, layout types, text selection, and UI collection headers they actually use, which `autolayout.h` used to re-export for them. Apps that named `AutoLayout`, the window manager, or fmt through a config include need that include themselves now; `ui.h` is unchanged. Covered by `component_config_header_test`.
 
 - **Widget headers no longer include the renderer.** Clip chains, hit rects, and point-in-tree tests moved from `ui/systems.h` to `ui/hit_geometry.h`, so a file that only builds immediate-mode UI stops parsing `rendering.h` and `systems.h`. `ui.h` and the systems and rendering headers keep their old contents; a screen that used renderer names through an `imm_*` include now includes `ui/rendering.h` itself. Covered by `imm_hit_geometry_test`.

@@ -5,9 +5,10 @@
 // implementations compile regardless of include order.
 
 #include <cstdint>
+#include <span>
 
 #include "developer.h"
-#include "graphics_common.h"
+#include "graphics_types.h"
 #include "plugins/color.h"
 #include "plugins/math3d.h"
 

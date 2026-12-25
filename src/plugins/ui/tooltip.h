@@ -11,6 +11,7 @@
 #include <string>
 
 #include "../../developer.h"
+#include "../../drawing_helpers.h"
 #include "components.h"
 #include "context.h"
 #include "overlay.h"

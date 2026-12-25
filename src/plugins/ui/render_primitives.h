@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../graphics_common.h"
+#include "../../graphics_types.h"
 
 #include "../../capture.h"
 #include "../../blend.h"

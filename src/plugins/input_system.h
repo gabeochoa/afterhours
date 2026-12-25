@@ -1,4 +1,3 @@
-
 #pragma once
 #include <algorithm>
 #include <array>
@@ -16,7 +15,6 @@
 #include "wheel_delta.h"
 #include "../core/system.h"
 #include "../developer.h"
-#include "../drawing_helpers.h"
 #include "../gestures_macos.h"
 #include "window_manager.h"
 
@@ -29,6 +27,12 @@
 #endif
 
 namespace afterhours {
+
+#ifdef AFTER_HOURS_USE_RAYLIB
+// Defined in drawing_helpers.h.
+void draw_text(const char *content, float x, float y, float font_size,
+               ColorType color);
+#endif
 
 struct input : developer::Plugin {
     static constexpr float DEADZONE = 0.25f;
