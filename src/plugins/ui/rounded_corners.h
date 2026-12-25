@@ -8,8 +8,7 @@ namespace ui {
 
 namespace imm {
 
-// The names below hold on every backend/path; don't swap bits to compensate
-// for raylib taking its corners bottom-right first.
+// Names hold on every backend; don't swap bits for raylib's BR-first order.
 enum CornerPosition {
   TOP_LEFT = 3,
   TOP_RIGHT = 2,

@@ -128,7 +128,6 @@ int main() {
           "outline: sharp BR corner stays square");
   }
 
-  // All masks and paths; this source builds both backends, so each checks itself.
   {
     using namespace afterhours::ui::imm;
     struct Corner { int x, y, ex, ey; const char *name; };
