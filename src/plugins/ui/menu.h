@@ -491,5 +491,8 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 } // namespace imm
+
+using imm::MenuMark;
+
 } // namespace ui
 } // namespace afterhours

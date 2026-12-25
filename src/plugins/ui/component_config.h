@@ -1863,6 +1863,14 @@ inline std::vector<const T *> extensions_all(const ComponentConfig &config) {
 
 } // namespace imm
 
+// Widgets stay imm::; their config and options answer to ui:: too.
+using imm::ButtonVariant;
+using imm::ComponentConfig;
+using imm::ComponentConfigBuilder;
+using imm::IconPosition;
+using imm::SliderStyle;
+using imm::TextureConfig;
+
 } // namespace ui
 
 } // namespace afterhours

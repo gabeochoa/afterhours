@@ -206,5 +206,8 @@ inline ElementResult grid_cell(HasUIContext auto &ctx, ElementResult grid_elem,
 }
 
 } // namespace imm
+
+using imm::BorderWeight;
+
 } // namespace ui
 } // namespace afterhours

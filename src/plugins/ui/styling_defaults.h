@@ -285,6 +285,10 @@ inline Size spacing_to_size(Spacing spacing) {
   return imm::DefaultSpacing::medium();
 }
 
+// Aliases live with the type, so any include chain reaching it works.
+using imm::ComponentType;
+using imm::SliderHandleValueLabelPosition;
+
 } // namespace ui
 
 } // namespace afterhours

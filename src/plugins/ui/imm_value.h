@@ -1157,6 +1157,8 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
 
 } // namespace imm
 
+using imm::ProgressBarLabelStyle;
+
 } // namespace ui
 
 } // namespace afterhours
