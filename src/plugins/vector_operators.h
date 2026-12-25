@@ -6,7 +6,6 @@ namespace afterhours::vector_operators {
 
 // ADL cannot find these: types live elsewhere; using namespace is opt-in.
 // No Color/stream/epsilon equality; vector2_equals is explicit.
-// vector2_equals already says that out loud.
 #define AFTERHOURS_VECTOR_OPERATORS(Type, prefix)                              \
   inline Type operator-(Type a) { return prefix##_negate(a); }               \
   inline Type operator/(Type a, float s) { return prefix##_scale(a, 1.f / s); } \
