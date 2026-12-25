@@ -1458,11 +1458,19 @@ static inline bool draw_runs_in_rect(
   // returns the base name when that variant was never loaded, so an app with
   // no bold face renders regular rather than throwing in get_font.
   const std::string base_font = fm.active_font;
-  const auto font_for = [&](colors::FontWeight w) {
-    return fm.get_font(fm.resolve_weighted(base_font, w));
+  const auto active_face = fm.face_named(base_font);
+  const colors::FontWeight inherited_weight =
+      active_face ? static_cast<colors::FontWeight>(active_face->weight)
+                  : colors::FontWeight::Regular;
+  const bool inherited_italic = active_face && active_face->italic;
+  const auto name_for = [&](const TextSpan &run) {
+    return font_name_for_span(fm, base_font, run, inherited_weight,
+                              inherited_italic);
   };
-  const auto weighted_width = [&](const std::string &s, colors::FontWeight w) {
-    return measure_text(font_for(w), s.c_str(), font_size, spacing).x *
+  const auto weighted_width = [&](const std::string &s, const TextSpan &run) {
+    return measure_text(fm.get_font(name_for(run)), s.c_str(), font_size,
+                        spacing)
+               .x *
            effects.scale_x();
   };
 
@@ -1541,7 +1549,7 @@ static inline bool draw_runs_in_rect(
     for (size_t ri = 0; ri < line.size(); ri++) {
       const auto &run = line[ri];
       const float w = run.object ? run.object->width_em * font_size
-                                 : weighted_width(run.text, run.weight);
+                                 : weighted_width(run.text, run);
       RectangleType run_rect{x + offsets[ri], y, w, line_h};
       if (run.object) {
         if (const auto tex = inline_object_texture(*run.object))
@@ -1556,7 +1564,7 @@ static inline bool draw_runs_in_rect(
       }
       // draw_text_in_rect draws with the ACTIVE font, so the weight has to be
       // swapped in around the call and put back afterwards.
-      const std::string want = fm.resolve_weighted(base_font, run.weight);
+      const std::string want = name_for(run);
       const bool swap = want != fm.active_font;
       if (swap)
         fm.set_active(want);
@@ -3162,14 +3170,13 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           // A span's weight wins when it asks for one; otherwise the run
           // inherits the component's. So a styled label with no per-span
           // weights resolves exactly as it did before spans had weights.
-          const auto name_for = [&](colors::FontWeight sw) {
-            return font_manager.resolve_weighted(
-                cmp.font_name,
-                sw == colors::FontWeight::Regular ? cmp.font_weight : sw);
+          const auto name_for = [&](const TextSpan &run) {
+            return font_name_for_span(font_manager, cmp.font_name, run,
+                                      cmp.font_weight);
           };
           const auto weighted_width = [&](const std::string &s,
-                                          colors::FontWeight sw) {
-            return measure_text(font_manager.get_font(name_for(sw)), s.c_str(),
+                                          const TextSpan &run) {
+            return measure_text(font_manager.get_font(name_for(run)), s.c_str(),
                                 font_size, spacing)
                        .x *
                    effects.scale_x();
@@ -3223,7 +3230,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                   // Same call shape as before, so plain wrapped text does
                   // not shift.
                   RectangleType lr{label_rect.x, y, label_rect.width, line_h};
-                  buffer.add_text(lr, line[0].text, name_for(line[0].weight),
+                  buffer.add_text(lr, line[0].text, name_for(line[0]),
                                   font_size, line[0].color, hasLabel.alignment,
                                   layer, entity.id, stroke, std::nullopt,
                                   rotation, centerX, centerY,
@@ -3241,7 +3248,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                     const auto &run = line[ri];
                     const float w = run.object
                                         ? run.object->width_em * font_size
-                                        : weighted_width(run.text, run.weight);
+                                        : weighted_width(run.text, run);
                     RectangleType sr{x + offsets[ri], y, w, line_h};
                     if (run.object) {
                       if (const auto tex = inline_object_texture(*run.object))
@@ -3252,7 +3259,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                       continue;
                     }
                     buffer.add_text(
-                        sr, run.text, name_for(run.weight), font_size,
+                        sr, run.text, name_for(run), font_size,
                         run.color, TextAlignment::Left, layer, entity.id, stroke,
                         std::nullopt, rotation, centerX, centerY,
                         hasLabel.letter_spacing,

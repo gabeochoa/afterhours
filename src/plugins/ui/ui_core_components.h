@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
@@ -551,14 +552,133 @@ struct FontManager final : BaseComponent {
     }
   }
 
-  // Resolve a (base font name, weight) to a registered weight-variant font name
-  // (convention: "<base>@<weight>"), falling back to the base if no variant is
-  // loaded. Lets callers use with_font_weight() without every font having a
-  // variant registered.
-  //
-  // The fallback warns. Silent, it reads as "no font weight support".
+  struct FontFace {
+    int weight = 400;
+    bool italic = false;
+    std::string path;
+  };
+  struct ResolvedFace {
+    std::string family;
+    std::string name; // registered name
+    std::string path;
+    int requested_weight = 400;
+    int weight = 400;
+    bool requested_italic = false;
+    bool italic = false;
+    [[nodiscard]] bool exact() const {
+      return weight == requested_weight && italic == requested_italic;
+    }
+  };
+
+  bool register_family(const std::string &family,
+                       const std::vector<FontFace> &faces) {
+    bool any = false;
+    for (const FontFace &face : faces) {
+      if (face.path.empty())
+        continue;
+      // exists(), not is_font_loaded: recording backends load no faces.
+      if (!std::filesystem::exists(face.path)) {
+        log_warn("font family '{}': no face at '{}' ({} {}), skipping it",
+                 family, face.path, face.weight,
+                 face.italic ? "italic" : "upright");
+        continue;
+      }
+      add_family_face(family, face, load_font_from_file(face.path.c_str()));
+      any = true;
+    }
+    if (any)
+      alias_family(family);
+    return any;
+  }
+  void register_family_font(const std::string &family, int weight,
+                            bool italic, Font font) {
+    add_family_face(family, FontFace{weight, italic, ""}, font);
+    alias_family(family);
+  }
+  [[nodiscard]] bool has_family(const std::string &family) const {
+    return families_.contains(family);
+  }
+  [[nodiscard]] std::vector<FontFace> family_faces(const std::string &f) const {
+    std::vector<FontFace> out;
+    if (auto it = families_.find(f); it != families_.end())
+      for (const auto &face : it->second)
+        out.push_back(FontFace{face.weight, face.italic, face.path});
+    return out;
+  }
+
+  // Slant first, then the CSS weight rule (400/500 check each other first).
+  [[nodiscard]] std::optional<ResolvedFace>
+  resolved_face(const std::string &family, int weight, bool italic) const {
+    const std::string name = family_of(family);
+    const auto it = families_.find(name);
+    if (it == families_.end() || it->second.empty())
+      return std::nullopt;
+    const FamilyFace *best = nullptr;
+    for (bool slant : {italic, !italic}) {
+      std::vector<const FamilyFace *> faces;
+      for (const auto &face : it->second)
+        if (face.italic == slant)
+          faces.push_back(&face);
+      if (faces.empty())
+        continue;
+      std::sort(faces.begin(), faces.end(), [](const FamilyFace *a,
+                                                const FamilyFace *b) {
+        return a->weight < b->weight;
+      });
+      const auto at = [&](int w) -> const FamilyFace * {
+        for (const FamilyFace *f : faces)
+          if (f->weight == w)
+            return f;
+        return nullptr;
+      };
+      const auto heavier = [&](int w) -> const FamilyFace * {
+        for (const FamilyFace *f : faces)
+          if (f->weight > w)
+            return f;
+        return nullptr;
+      };
+      const auto lighter = [&](int w) -> const FamilyFace * {
+        const FamilyFace *out = nullptr;
+        for (const FamilyFace *f : faces)
+          if (f->weight < w)
+            out = f;
+        return out;
+      };
+      best = at(weight);
+      if (!best && (weight == 400 || weight == 500))
+        best = at(weight == 400 ? 500 : 400);
+      if (!best) {
+        best = weight >= 500 ? heavier(weight) : lighter(weight);
+        if (!best)
+          best = weight >= 500 ? lighter(weight) : heavier(weight);
+      }
+      if (best)
+        break;
+    }
+    if (!best)
+      return std::nullopt;
+    return ResolvedFace{name,    best->name, best->path, weight,
+                        best->weight, italic, best->italic};
+  }
+  [[nodiscard]] std::optional<ResolvedFace>
+  resolved_face(const std::string &family, colors::FontWeight weight,
+                bool italic = false) const {
+    return resolved_face(family, static_cast<int>(weight), italic);
+  }
+  [[nodiscard]] std::optional<ResolvedFace>
+  face_named(const std::string &font_name) const {
+    for (const auto &[family, faces] : families_)
+      for (const auto &face : faces)
+        if (face.name == font_name)
+          return ResolvedFace{family, face.name, face.path, face.weight,
+                              face.weight, face.italic, face.italic};
+    return std::nullopt;
+  }
+
   std::string resolve_weighted(const std::string &base,
                                colors::FontWeight w) const {
+    if (const auto face = resolved_face(base, w, false))
+      return face->name;
     if (w == colors::FontWeight::Regular)
       return base;
     std::string key = base + weight_suffix(w);
@@ -570,6 +690,54 @@ struct FontManager final : BaseComponent {
               key, base);
     return base;
   }
+
+private:
+  struct FamilyFace {
+    int weight = 400;
+    bool italic = false;
+    std::string path;
+    std::string name;
+  };
+  std::map<std::string, std::vector<FamilyFace>> families_;
+  static constexpr colors::FontWeight kWeightSteps[] = {
+      colors::FontWeight::Light, colors::FontWeight::Regular,
+      colors::FontWeight::Medium, colors::FontWeight::SemiBold,
+      colors::FontWeight::Bold};
+
+  std::string family_of(const std::string &name) const {
+    if (families_.contains(name))
+      return name;
+    for (const auto &[family, faces] : families_) {
+      for (const auto &face : faces)
+        if (face.name == name)
+          return family;
+      for (colors::FontWeight w : kWeightSteps)
+        if (name == family + weight_suffix(w))
+          return family;
+    }
+    return name;
+  }
+  void add_family_face(const std::string &family, const FontFace &face,
+                       Font font) {
+    const std::string name = family + "@" + std::to_string(face.weight) +
+                             (face.italic ? "i" : "");
+    auto &faces = families_[family];
+    std::erase_if(faces, [&](const FamilyFace &f) {
+      return f.weight == face.weight && f.italic == face.italic;
+    });
+    faces.push_back(FamilyFace{face.weight, face.italic, face.path, name});
+    load_font(name, font);
+  }
+  void alias_family(const std::string &family) {
+    for (colors::FontWeight w : kWeightSteps)
+      if (const auto face = resolved_face(family, w, false))
+        fonts[family + weight_suffix(w)] = fonts.at(face->name);
+    measure_memo::invalidate();
+    if (auto *cache = EntityHelper::get_singleton_cmp<TextMeasureCache>())
+      cache->clear();
+  }
+
+public:
 };
 
 enum struct TextAlignment {
@@ -613,6 +781,8 @@ struct TextSpan {
   Color color;
   colors::FontWeight weight = colors::FontWeight::Regular;
   std::optional<InlineObject> object;
+  std::string face; // empty = the label's family
+  bool italic = false;
 };
 
 inline bool operator==(const TextSpan &a, const TextSpan &b) {
@@ -620,6 +790,27 @@ inline bool operator==(const TextSpan &a, const TextSpan &b) {
          a.color.g == b.color.g && a.color.b == b.color.b &&
          a.color.a == b.color.a && a.weight == b.weight &&
          a.object == b.object;
+}
+
+inline std::string font_name_for_span(const FontManager &fm,
+                                      const std::string &base,
+                                      const TextSpan &span,
+                                      colors::FontWeight inherited_weight =
+                                          colors::FontWeight::Regular,
+                                      bool inherited_italic = false) {
+  if (span.face.empty() && span.weight == colors::FontWeight::Regular &&
+      !span.italic && inherited_weight == colors::FontWeight::Regular &&
+      !inherited_italic)
+    return base;
+  const std::string family = span.face.empty() ? base : span.face;
+  const colors::FontWeight weight =
+      span.face.empty() && span.weight == colors::FontWeight::Regular
+          ? inherited_weight
+          : span.weight;
+  const bool italic = span.italic || (span.face.empty() && inherited_italic);
+  if (const auto face = fm.resolved_face(family, weight, italic))
+    return face->name;
+  return fm.resolve_weighted(family, weight);
 }
 
 struct HasThemeSnapshot : BaseComponent {
