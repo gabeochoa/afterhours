@@ -640,7 +640,6 @@ struct TextSpan {
   // Unset means the run's own colour. A separate colour is what lets a
   // link keep readable text over an accent rule.
   std::optional<Color> decoration_color = std::nullopt;
-  // Highlight behind this run only; inline objects take none.
   std::optional<Color> background_color = std::nullopt;
   TextBaseline baseline = TextBaseline::Normal;
 

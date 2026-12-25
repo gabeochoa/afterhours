@@ -352,7 +352,6 @@ inline void check_highlight_transform(bool batched) {
           band.left, band.right, band.top, band.bottom, letters.left,
           letters.right, letters.top, letters.bottom);
   CHECK(band.count > 500 && letters.count > 200);
-  // Bounds rule out a flat band and one turned twice.
   CHECK(band.height() > 90 && band.height() < 215);
   CHECK(letters.left >= band.left - 3 && letters.right <= band.right + 3);
   CHECK(letters.top >= band.top - 3 && letters.bottom <= band.bottom + 3);

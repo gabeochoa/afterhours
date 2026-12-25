@@ -72,7 +72,6 @@ inline float measure_run(MeasureFn &measure, const std::string &text,
   else
     return measure(text, run.weight);
 }
-// Paint stays in one stretch; a script boundary is a size boundary.
 inline bool same_face(const TextSpan &a, const TextSpan &b) {
   return a.weight == b.weight && a.baseline == b.baseline;
 }
@@ -92,7 +91,6 @@ struct TextRunGeometry {
   float font_size = 0.f;
   float rect_y_offset = 0.f; // add to the line's top for the draw rect
   float baseline_y = 0.f;    // from the line's top
-  // Measured text box, so a highlight follows a script.
   float extent_y = 0.f;
   float extent_height = 0.f;
   float underline_y = 0.f; // top of the rule, from the line's top
@@ -135,7 +133,6 @@ inline TextRunGeometry text_run_geometry(const TextSpan &run, float font_size,
   return g;
 }
 
-// Advance is the run's line share, so adjacent bands and rules meet.
 inline std::optional<RectangleType>
 text_run_background(const TextSpan &run, float x, float line_top,
                     float advance, const TextRunGeometry &g) {

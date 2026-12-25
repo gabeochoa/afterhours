@@ -1632,7 +1632,6 @@ static inline bool draw_runs_in_rect(
           truncated;
       if (swap)
         fm.set_active(base_font);
-      // Rules after glyphs, so a strike crosses them and the highlight.
       const Color rule_color = detail::run_paint(
           run.decoration_color.value_or(run.color), opacity);
       for (const RectangleType &rule : detail::text_run_rules(
