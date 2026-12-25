@@ -366,8 +366,8 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
       config.custom_text_color.has_value()) {
     lbl.set_explicit_text_color(config.custom_text_color.value());
   } else if (Theme::is_valid(config.text_color_usage)) {
-    lbl.set_explicit_text_color(
-        ctx.theme.from_usage(config.text_color_usage, config.disabled));
+    // Undimmed; resolve_label_color applies disabled once.
+    lbl.set_explicit_text_color(ctx.theme.from_usage(config.text_color_usage));
   } else {
     lbl.clear_explicit_text_color();
   }
@@ -397,10 +397,18 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
     }
   }
 
+  lbl.disabled_text_color = config.disabled_text_color;
+  if (config.disabled)
+    for (auto &span : lbl.spans)
+      span.color = config.disabled_text_color.value_or(
+          ctx.theme.disabled_text_variant(span.color));
+
   // Set background_hint for auto-contrast text color (Garnish integration)
   // Note: Check config directly since HasColor is added later in apply_config()
   if (config.auto_text_color) {
-    if (config.gradient.has_value()) {
+    if (config.disabled && config.disabled_background.has_value()) {
+      lbl.set_background_hint(config.disabled_background.value());
+    } else if (config.gradient.has_value()) {
       // The gradient is the fill the text sits on (it wins over a custom
       // background in both renderers), so it seeds the hint too.
       lbl.set_background_hint(gradient_background_hint(*config.gradient));
@@ -482,7 +490,9 @@ inline void apply_bevel(Entity &entity, const ComponentConfig &config) {
 }
 
 inline void apply_gradient_line(Entity &entity, const ComponentConfig &config) {
-  if (auto *g = entity.toggleComponent<HasGradient>(config.gradient.has_value()))
+  if (auto *g = entity.toggleComponent<HasGradient>(
+          config.gradient.has_value() &&
+          !(config.disabled && config.disabled_background.has_value())))
     static_cast<GradientFill &>(*g) = *config.gradient;
   if (auto *l = entity.toggleComponent<HasLine>(!config.lines.empty()))
     l->lines = config.lines;
@@ -586,7 +596,10 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                                           config.font_weight);
   }
 
-  if (Theme::is_valid(config.color_usage)) {
+  if (config.disabled && config.disabled_background.has_value()) {
+    entity.addComponentIfMissing<HasColor>(config.disabled_background.value());
+    entity.get<HasColor>().set(config.disabled_background.value());
+  } else if (Theme::is_valid(config.color_usage)) {
     entity.addComponentIfMissing<HasColor>(
         ctx.theme.from_usage(config.color_usage, config.disabled));
     entity.get<HasColor>().set(

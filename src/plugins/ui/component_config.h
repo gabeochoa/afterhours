@@ -108,6 +108,8 @@ struct ComponentConfig {
   // Text color settings (explicit override)
   Theme::Usage text_color_usage = Theme::Usage::Default;
   std::optional<Color> custom_text_color;
+  std::optional<Color> disabled_background;
+  std::optional<Color> disabled_text_color;
 
   // When enabled, text color is automatically selected for best contrast
   // against the background color (uses auto_text_color).
@@ -491,6 +493,16 @@ struct ComponentConfig {
   ComponentConfig &with_custom_text_color(Color color) {
     text_color_usage = Theme::Usage::Custom;
     custom_text_color = color;
+    return *this;
+  }
+
+  // Applied exactly as stated; unset keeps the theme's disabled look.
+  ComponentConfig &with_disabled_background(Color color) {
+    disabled_background = color;
+    return *this;
+  }
+  ComponentConfig &with_disabled_text_color(Color color) {
+    disabled_text_color = color;
     return *this;
   }
 
@@ -1384,6 +1396,8 @@ struct ComponentConfig {
   // Resolve the effective background color from color_usage / custom_color.
   // Falls back to Primary if no usage is set.
   Color resolve_background_color(const Theme &theme) const {
+    if (disabled && disabled_background.has_value())
+      return disabled_background.value();
     if (color_usage == Theme::Usage::Custom && custom_color.has_value()) {
       // Matches the live path in component_init.h; this one only feeds variants.
       return disabled ? theme.disabled_variant(custom_color.value())
@@ -1450,6 +1464,10 @@ struct ComponentConfig {
 
     if (overrides.is_disabled())
       merged.disabled = overrides.disabled;
+    if (overrides.disabled_background.has_value())
+      merged.disabled_background = overrides.disabled_background;
+    if (overrides.disabled_text_color.has_value())
+      merged.disabled_text_color = overrides.disabled_text_color;
     if (overrides.is_hidden())
       merged.hidden = overrides.hidden;
     if (overrides.skips_when_tabbing())
@@ -1776,6 +1794,9 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     }
     if (parent.placeholder_color.has_value())
       placeholder_color = parent.placeholder_color;
+    // Text only; each child owns its fill.
+    if (parent.disabled_text_color.has_value())
+      disabled_text_color = parent.disabled_text_color;
     // Same rule: a composite dropped the caller's edge and corner silently.
     if (parent.roundness.has_value())
       roundness = parent.roundness;

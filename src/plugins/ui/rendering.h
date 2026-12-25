@@ -125,10 +125,19 @@ gradient_fill_for(const UIContext<InputAction> &context, const Entity &entity,
   if (!entity.has<HasGradient>())
     return {};
   GradientFill fill = entity.get<HasGradient>();
+  const auto map_stops = [&fill](auto fn) {
+    fill.from = fn(fill.from);
+    fill.to = fn(fill.to);
+    for (auto &stop : fill.inner_stops)
+      stop.color = fn(stop.color);
+  };
   const bool skip_hover = entity.has<HasColor>() &&
                           entity.get<HasColor>().skip_hover_override;
-  if (context.theme.highlight_mode == HighlightMode::Split &&
-      context.is_hot(entity.id) && !skip_hover) {
+  if (entity.has<IsDisabled>()) {
+    const Theme &theme = theme_for(entity, context.theme);
+    map_stops([&theme](Color c) { return theme.disabled_variant(c); });
+  } else if (context.theme.highlight_mode == HighlightMode::Split &&
+             context.is_hot(entity.id) && !skip_hover) {
     const std::optional<Color> hover_color =
         entity.has<HasColor>() ? entity.get<HasColor>().hover_color
                                : std::nullopt;
@@ -136,18 +145,11 @@ gradient_fill_for(const UIContext<InputAction> &context, const Entity &entity,
       fill.from = fill.to = *hover_color;
       fill.inner_stops.clear();
     } else {
-      fill.from = colors::hover_variant(fill.from);
-      fill.to = colors::hover_variant(fill.to);
-      for (auto &stop : fill.inner_stops)
-        stop.color = colors::hover_variant(stop.color);
+      map_stops([](Color c) { return colors::hover_variant(c); });
     }
   }
-  if (effective_opacity < 1.0f) {
-    fill.from = colors::opacity_pct(fill.from, effective_opacity);
-    fill.to = colors::opacity_pct(fill.to, effective_opacity);
-    for (auto &stop : fill.inner_stops)
-      stop.color = colors::opacity_pct(stop.color, effective_opacity);
-  }
+  if (effective_opacity < 1.0f)
+    map_stops([&](Color c) { return colors::opacity_pct(c, effective_opacity); });
   if (!fill.any_visible_stop())
     return {};
   return fill;
@@ -1017,21 +1019,17 @@ inline void register_label_for_testing(const Entity &entity,
 }
 #endif
 
-// Explicit override, else auto-contrast, else theme font; disabled in each.
-// Shared by RenderImm and RenderBatched, which had identical copies.
-// Disabled text darkens by 0.5 while disabled backgrounds use
-// Theme::disabled_variant -- kept as-is, see todo.md D14b.
 inline Color resolve_label_color(const HasLabel &hasLabel, const Theme &theme) {
-  if (hasLabel.explicit_text_color.has_value()) {
-    const Color c = hasLabel.explicit_text_color.value();
-    return hasLabel.is_disabled ? colors::darken(c, 0.5f) : c;
-  }
-  if (hasLabel.background_hint.has_value()) {
-    const Color c = colors::auto_text_color(hasLabel.background_hint.value(),
-                                            theme.font, theme.darkfont);
-    return hasLabel.is_disabled ? colors::darken(c, 0.5f) : c;
-  }
-  return theme.from_usage(Theme::Usage::Font, hasLabel.is_disabled);
+  if (hasLabel.is_disabled && hasLabel.disabled_text_color.has_value())
+    return hasLabel.disabled_text_color.value();
+  const Color color = hasLabel.explicit_text_color.has_value()
+                          ? hasLabel.explicit_text_color.value()
+                      : hasLabel.background_hint.has_value()
+                          ? colors::auto_text_color(
+                                hasLabel.background_hint.value(), theme.font,
+                                theme.darkfont)
+                          : theme.font;
+  return hasLabel.is_disabled ? theme.disabled_text_variant(color) : color;
 }
 } // namespace detail
 

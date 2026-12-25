@@ -654,6 +654,7 @@ struct HasLabel : BaseComponent {
   // Explicit text color override (set via with_text_color())
   // When set, this color is used instead of theme font color or auto-contrast.
   std::optional<Color> explicit_text_color;
+  std::optional<Color> disabled_text_color;
 
   // Text stroke/outline configuration
   // When set, renders text outline behind the main text for better visibility
