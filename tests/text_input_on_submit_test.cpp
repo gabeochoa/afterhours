@@ -225,7 +225,7 @@ struct AreaProbe {
   }
   void idle() { one_frame(h, [this] { emit(); }); }
 };
-} // namespace
+}
 
 TEST(text_area_result_follows_its_enter_rules) {
   {
@@ -247,7 +247,7 @@ TEST(text_area_result_follows_its_enter_rules) {
     CHECK(composer.text == "ab");
     composer.idle();
     CHECK(!composer.last.submitted);
-    composer.enter(true); // Shift+Enter still breaks the line
+    composer.enter(true);
     CHECK(!composer.last.submitted);
     CHECK(composer.last.changed && composer.last.as_bool);
     CHECK(composer.calls == 1);
@@ -258,7 +258,7 @@ TEST(text_area_result_follows_its_enter_rules) {
     single.enter();
     CHECK(single.last.submitted && !single.last.changed);
     single.idle();
-    single.enter(true); // one row: Shift+Enter submits too
+    single.enter(true);
     CHECK(single.last.submitted && !single.last.changed);
     CHECK(single.calls == 2);
     CHECK(single.text == "ab");

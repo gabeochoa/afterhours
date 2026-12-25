@@ -32,7 +32,7 @@ struct ElementResult {
 
   ElementResult(Entity &ent) : result(true), element(ent) {}
 
-  // Bool stays text-changed; submit kept apart.
+  // Bool stays text-changed.
   static ElementResult for_text_field(Entity &ref, bool changed,
                                       bool submitted) {
     ElementResult out{changed, ref};
@@ -43,7 +43,7 @@ struct ElementResult {
 
   operator bool() const { return result; }
 
-  // Text fields only (others false); submitted is this call only.
+  // Text fields only; this call only.
   bool changed() const { return text_changed; }
   bool submitted() const { return text_submitted; }
   EntityID id() const { return element.id; }
