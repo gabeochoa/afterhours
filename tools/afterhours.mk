@@ -1,5 +1,3 @@
-# Game compile glue: PCH, objects, deps, debug, cache, impl. See docs/build-speed.md.
-
 AH_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))..)
 AH_TOOLS := $(AH_ROOT)/tools
 
@@ -29,7 +27,7 @@ ifeq ($(strip $(RAYLIB_PREFIX)),)
 RAYLIB_PREFIX := $(BREW_PREFIX)
 endif
 
-# $(and) is make 4; this tree still builds with the 3.81 macOS ships.
+# Make 3.81 (macOS) has no $(and).
 ifeq ($(AH_BACKEND),sokol)
 ifeq ($(AH_UNAME),Darwin)
 AH_LANGUAGE ?= objective-c++
@@ -49,7 +47,6 @@ else
 $(error AH_BACKEND is "$(AH_BACKEND)"; use raylib, sokol, none or psx)
 endif
 
-# full: types per object. modules: types in PCH. line: backtraces. none: CI.
 ifeq ($(AH_DEBUG),full)
 AH_DEBUG_FLAGS := -g
 else ifeq ($(AH_DEBUG),modules)
@@ -64,7 +61,7 @@ endif
 # yyjson is C and has no PCH to put types in.
 AH_C_DEBUG_FLAGS := $(if $(filter modules,$(AH_DEBUG)),-g,$(AH_DEBUG_FLAGS))
 
-# ccache refuses PCH TUs without this sloppiness; hash_dir stays (debug paths).
+# ccache refuses PCH TUs without this sloppiness.
 AH_CXX := $(CXX)
 AH_CC := $(CC)
 ifeq ($(AH_CACHE),ccache)
@@ -77,7 +74,6 @@ else ifneq ($(AH_CACHE),none)
 $(error AH_CACHE is "$(AH_CACHE)"; use none or ccache)
 endif
 
-# Pin <afterhours/...> to this checkout, not a sibling clone.
 AH_INCLUDE_ROOT := $(abspath $(AH_BUILD_DIR))/.afh-include
 $(shell mkdir -p $(AH_INCLUDE_ROOT) && ln -sfn $(AH_ROOT) $(AH_INCLUDE_ROOT)/afterhours)
 
@@ -91,7 +87,7 @@ AH_COMPILE_FLAGS += -I$(RAYLIB_PREFIX)/include
 endif
 AH_LANGUAGE_FLAG := $(if $(filter objective-c++,$(AH_LANGUAGE)),-x objective-c++)
 
-# -MD, not -MMD: -isystem headers are omitted by -MMD.
+# -MD, not -MMD: -MMD omits -isystem.
 AH_DEPFLAGS = -MD -MP -MF $@.d
 
 AH_IMPL ?= files $(if $(filter sokol,$(AH_BACKEND)),sokol)
@@ -105,7 +101,7 @@ AH_PLAIN_OBJECTS := $(call ah_objects,$(AH_NO_PCH_SRCS))
 AH_OBJECTS := $(AH_UI_OBJECTS) $(AH_GRAPHICS_OBJECTS) $(AH_ECS_OBJECTS) \
     $(AH_PLAIN_OBJECTS) $(AH_IMPL_OBJECTS)
 
-# Computing a PCH path runs --version; skip unused profiles.
+# A PCH path runs --version; skip unused profiles.
 AH_PCH_DIR := $(AH_BUILD_DIR)/pch
 AH_PCH_ARGS = --out $(AH_PCH_DIR) --backend $(AH_BACKEND) \
     --cxx "$(CXX)" --language $(AH_LANGUAGE) \
@@ -137,7 +133,6 @@ endif
 endif
 endif
 
-# Target-specific: one pattern rule, profile rides on the object list.
 AH_PCH_FOR =
 $(AH_UI_OBJECTS): AH_PCH_FOR = $(AH_PCH_UI)
 $(AH_GRAPHICS_OBJECTS): AH_PCH_FOR = $(AH_PCH_GRAPHICS)
@@ -154,7 +149,7 @@ $(AH_PCHS):
 	$(PYTHON3) $(AH_TOOLS)/ah_pch.py build --profile $(AH_PCH_PROFILE) \
 	    $(AH_PCH_ARGS) -- $(AH_COMPILE_FLAGS) > /dev/null
 
-# Check per compile: the alternative is silently compiling the wrong backend.
+# Check per compile, or compile the wrong backend silently.
 define AH_COMPILE
 	@mkdir -p $(dir $@)
 	$(if $(AH_PCH_FOR),$(PYTHON3) $(AH_TOOLS)/ah_pch.py check $< -- $(AH_COMPILE_FLAGS))
@@ -168,7 +163,7 @@ $(AH_BUILD_DIR)/obj/%.o: %.cpp
 $(AH_BUILD_DIR)/obj/%.o: %.cc
 	$(AH_COMPILE)
 
-# Never PCH these: they define compiled sentinels or SOKOL_IMPL.
+# Never PCH: compiled sentinels or SOKOL_IMPL.
 $(AH_BUILD_DIR)/impl/files.o: $(AH_ROOT)/src/plugins/files.cpp
 $(AH_BUILD_DIR)/impl/settings.o: $(AH_ROOT)/src/plugins/settings.cpp
 $(AH_BUILD_DIR)/impl/file_watcher.o: $(AH_ROOT)/src/plugins/file_watcher.cpp

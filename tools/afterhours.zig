@@ -1,10 +1,7 @@
-//! Game compile glue for Zig; same promises as afterhours.mk. See docs/build-speed.md.
-
 const std = @import("std");
 
 pub const Backend = enum { raylib, sokol, none, psx };
 
-/// Same debug profiles as tools/afterhours.mk.
 pub const Debug = enum { full, modules, line, none };
 
 pub const Impl = struct {
@@ -12,26 +9,24 @@ pub const Impl = struct {
     settings: bool = false,
     yyjson: bool = false,
     file_watcher: bool = false,
-    /// Defaults to the sokol backend needing it. Set it only to say no.
+    /// Defaults to sokol needing it; set only to say no.
     sokol: ?bool = null,
 };
 
 pub const Options = struct {
-    /// afterhours, relative to the build root.
     root: []const u8,
     backend: Backend = .raylib,
     ui_sources: []const []const u8 = &.{},
     graphics_sources: []const []const u8 = &.{},
     ecs_sources: []const []const u8 = &.{},
-    /// No PCH: impl files, replaced logging, anything ah_pch.py check refuses.
+    /// No PCH: impl, replaced logging, refused sources.
     plain_sources: []const []const u8 = &.{},
     impl: Impl = .{},
     debug: Debug = .full,
     pch: bool = true,
     pch_dir: []const u8 = "build/afterhours/pch",
-    /// Extra -D spellings, on the command line where a PCH can see them.
+    /// On the command line, where a PCH can see them.
     defines: []const []const u8 = &.{},
-    /// Extra include directories, relative to the build root or absolute.
     include_dirs: []const []const u8 = &.{},
     pch_before: []const []const u8 = &.{},
     pch_after: []const []const u8 = &.{},
@@ -68,7 +63,7 @@ fn backendDefine(backend: Backend) []const u8 {
 }
 
 fn optimizeFlag(optimize: ?std.builtin.OptimizeMode) []const u8 {
-    // A PCH instantiated at another level is another configuration.
+    // Another level is another PCH configuration.
     return switch (optimize orelse .Debug) {
         .Debug => "-O0",
         .ReleaseSafe => "-O2",
@@ -137,7 +132,7 @@ const Glue = struct {
                 build.setName(b.fmt("afterhours {s} PCH", .{name}));
                 self.exe.step.dependOn(&build.step);
 
-                // A source define would silently compile the PCH's meaning.
+                // A source define would take the PCH's meaning.
                 var check: Strings = .empty;
                 append(b, &check, &.{
                     self.options.python,
@@ -164,7 +159,7 @@ const Glue = struct {
     }
 
     fn implSource(self: Glue, sub_path: []const u8) void {
-        // Never with a PCH: these define compiled sentinels or SOKOL_IMPL.
+        // Never PCH: compiled sentinels or SOKOL_IMPL.
         self.exe.root_module.addCSourceFile(.{
             .file = .{ .cwd_relative = self.b.fmt("{s}/{s}", .{ self.root, sub_path }) },
             .flags = self.flags,
@@ -179,7 +174,6 @@ pub fn add(b: *std.Build, exe: *std.Build.Step.Compile, options: Options) void {
     const target = module.resolved_target orelse b.graph.host;
     const objective = options.backend == .sokol and target.result.os.tag == .macos;
 
-    // Pin <afterhours/...> to this checkout, not a sibling clone.
     const include_root = b.fmt("{s}/.afh-include", .{b.pathFromRoot(options.pch_dir)});
     _ = b.run(&.{
         "sh",                                                                                             "-c",
@@ -236,7 +230,7 @@ pub fn add(b: *std.Build, exe: *std.Build.Step.Compile, options: Options) void {
     if (options.impl.settings) glue.implSource("src/plugins/settings.cpp");
     if (options.impl.file_watcher) glue.implSource("src/plugins/file_watcher.cpp");
     if (options.impl.sokol orelse (options.backend == .sokol)) {
-        // The canonical sokol TU is the web example's; no second copy.
+        // The web example's sokol TU; no second copy.
         glue.implSource("examples/web/sokol_impl.cc");
     }
     if (options.impl.yyjson) {
