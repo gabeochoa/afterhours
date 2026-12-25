@@ -199,6 +199,7 @@ ALL_TESTS := \
 	charts_test \
 	chart_options_test \
 	system_profile_test \
+	ui_profile_scope_test \
 	allocation_counters_test \
 	system_groups_test \
 	plugin_context_test \
@@ -629,6 +630,7 @@ RAYLIB_TESTS := \
 	progress_bar_test \
 	render_order_test \
 	setup_test \
+	ui_profile_scope_test \
 	size_constraints_test \
 	slider_test \
 	form_binding_test \
