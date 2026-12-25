@@ -37,7 +37,7 @@
 #include "color.h"
 #include "eye_position.h"
 #include "math3d.h"
-#include "model_library.h" // glTF bounds for models not loaded yet
+#include "model_library.h"
 
 namespace afterhours {
 
@@ -977,8 +977,8 @@ inline bool is_model_loaded(const ModelType &model) {
 }
 
 enum struct ModelLoadState {
-  Unknown, // never loaded, never registered
-  Pending, // registered, waiting its turn in the queue
+  Unknown,
+  Pending,
   Loaded,
   Failed,
 };
@@ -987,7 +987,7 @@ SINGLETON_FWD(ModelLibrary)
 struct ModelLibrary {
   SINGLETON(ModelLibrary)
 
-  // False, with nothing stored, when the file does not load or name is taken.
+  // False and nothing stored if load fails or name is taken.
   bool load(const char *filename, const char *name) {
     if (impl.contains(name)) {
       log_warn("ModelLibrary: '{}' is already loaded, ignoring {}", name,
@@ -1076,7 +1076,7 @@ struct ModelLibrary {
     while (!current.empty()) {
       if (const ModelType *model = try_get(current)) return model;
       if (std::find(seen.begin(), seen.end(), current) != seen.end())
-        return nullptr; // fallbacks in a circle stand in for nothing
+        return nullptr;
       seen.push_back(current);
       auto it = lazy.find(current);
       if (it == lazy.end()) return nullptr;
@@ -1156,8 +1156,8 @@ private:
     bool bounds_tried = false;
     std::optional<Bounds> file_bounds;
   };
-  std::unordered_map<std::string, LazyEntry> lazy; // pending and failed
-  std::vector<std::string> queue;                  // pending, in load order
+  std::unordered_map<std::string, LazyEntry> lazy;
+  std::vector<std::string> queue;
   std::uint64_t generation_ = 0;
 
   bool store(const char *filename, const char *name) {
