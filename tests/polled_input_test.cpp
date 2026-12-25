@@ -13,7 +13,7 @@ void check(bool ok, const char *what) {
   }
 }
 bool near(float a, float b) { return std::fabs(a - b) < 1e-5f; }
-} // namespace
+}
 
 enum class Action { Left, Right, Jump, BareLeft, SelectLeft, Look, Unbound };
 
@@ -116,7 +116,7 @@ int main() {
   frame();
   check(actions.amount(Action::Look) == 0.f, "a first position has no delta");
   testing::test_input::set_mouse_position(120.f, 100.f);
-  actions.update(1.f / 60.f); // no reset_frame: the delta is this frame's
+  actions.update(1.f / 60.f);
   check(near(actions.amount(Action::Look), .5f),
         "20px over a 40px scale is half strength");
 
