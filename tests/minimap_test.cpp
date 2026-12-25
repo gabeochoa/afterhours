@@ -98,7 +98,7 @@ void render(ImmTestHarness &h, bool batched) {
                                                         fonts, 0.f);
   graphics::end_frame();
 }
-} // namespace
+}
 
 TEST(the_viewport_rect_is_the_visible_share) {
   const RectangleType map{100, 50, 90, 400};

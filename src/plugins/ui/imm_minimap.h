@@ -10,7 +10,7 @@ namespace afterhours {
 namespace ui {
 namespace imm {
 
-// Content pixels, so a self-scrolling canvas can use it too.
+// All fields are content pixels.
 struct MinimapView {
   float content = 0.f;
   float offset = 0.f;
@@ -46,7 +46,6 @@ struct MinimapOptions {
   float border_thickness = 1.f;
 };
 
-// Empty when invalid; content that fits is all viewport.
 inline RectangleType minimap_viewport_rect(RectangleType map, Axis axis,
                                            const MinimapView &view) {
   if (!view.valid() || map.width <= 0.f || map.height <= 0.f)
@@ -71,7 +70,6 @@ template <typename Payload> struct MinimapResult {
   Entity &ent() const { return strip.ent(); }
 };
 
-// Strip marks plus a viewport; outside presses centre, inside grab.
 template <typename ItemsRange, typename Draw>
 auto minimap(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
              const ItemsRange &items, Draw &&draw, MinimapView view,
@@ -107,7 +105,6 @@ auto minimap(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
   if (!held)
     state.scrubbing = false;
 
-  // Viewport after the marks, before the caller's foreground.
   const auto caller_fg = config.on_draw_fg;
   config.with_on_draw_fg(
       [axis, view, options, caller_fg](const RenderPrimitive::DrawContext &d) {
@@ -128,6 +125,6 @@ auto minimap(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
   return {std::move(result), scroll_to, state.scrubbing};
 }
 
-} // namespace imm
-} // namespace ui
-} // namespace afterhours
+}
+}
+}
