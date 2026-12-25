@@ -166,15 +166,7 @@ static Entity &init_ui_plugin() {
         .enable_font(ui::UIComponent::DEFAULT_FONT,
                      afterhours::ui::pixels(75.f));
 
-    // Validate InputAction enum
     validate_enum_has_value(InputAction, "None", "any unmapped input");
-    validate_enum_has_value(InputAction, "WidgetMod",
-                            "while held, press WidgetNext to do WidgetBack");
-    validate_enum_has_value(InputAction, "WidgetNext",
-                            "'tab' forward between ui elements");
-    validate_enum_has_value(InputAction, "WidgetBack",
-                            "'tab' back between ui elements");
-    validate_enum_has_value(InputAction, "WidgetPress", "click on element");
     warn_missing_text_actions<InputAction>();
 
     // In split-collection mode, also add root entity to default collection so
@@ -384,13 +376,6 @@ static void enforce_singletons(SystemManager &) {
     // and are accessed via bridge systems, so EnforceSingleton systems
     // (which iterate default collection) are not needed.
     validate_enum_has_value(InputAction, "None", "any unmapped input");
-    validate_enum_has_value(InputAction, "WidgetMod",
-                            "while held, press WidgetNext to do WidgetBack");
-    validate_enum_has_value(InputAction, "WidgetNext",
-                            "'tab' forward between ui elements");
-    validate_enum_has_value(InputAction, "WidgetBack",
-                            "'tab' back between ui elements");
-    validate_enum_has_value(InputAction, "WidgetPress", "click on element");
 }
 
 template<typename InputAction>

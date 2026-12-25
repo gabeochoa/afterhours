@@ -69,10 +69,7 @@ bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
   const bool inside = ctx.focus_in_subtree(state.panel);
   const bool outside_press = ctx.mouse.just_pressed &&
       !is_point_inside_entity_tree(state.panel, ctx.mouse.pos);
-  using Action = std::remove_cvref_t<decltype(ctx.last_action)>;
-  bool escape = false;
-  if constexpr (magic_enum::enum_contains<Action>("MenuBack"))
-    escape = inside && ctx.pressed(Action::MenuBack);
+  const bool escape = inside && ctx.pressed_named("MenuBack");
   if (open && inside && !escape && !outside_press) return false;
   if (inside) ctx.restore_focus(state.restore_focus);
   state.was_open_last_frame = false;

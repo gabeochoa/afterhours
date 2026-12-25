@@ -209,11 +209,10 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     }
 
     // Escape or an outside press closes without changing selection
-    using IA = typename std::remove_reference_t<decltype(ctx)>::value_type;
     const bool outside_press = dropdownState.was_open_last_frame &&
         ctx.mouse.just_pressed &&
         !is_point_inside_entity_tree(entity.id, ctx.mouse.pos);
-    if (ctx.pressed(IA::MenuBack) || outside_press) {
+    if (ctx.pressed_named("MenuBack") || outside_press) {
       dropdownState.on = false;
       EntityID trigger_id =
           entity.get<UIComponent>().children[trigger_child_index];

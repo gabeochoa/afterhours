@@ -998,7 +998,7 @@ struct HandleClicks : SystemWithUIContext<ui::HasClickListener> {
     // mouse_activates below is true for that element and nothing else.
 
     if (context->has_focus(entity.id) &&
-        context->pressed(InputAction::WidgetPress)) {
+        context->pressed_named("WidgetPress")) {
       context->set_focus(entity.id);
       hasClickListener.cb(entity);
       hasClickListener.down = true;
@@ -1266,17 +1266,18 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
     bool horizontal = (component.flex_direction == FlexDirection::Row);
 
     // Arrow key navigation with key repeat
-    auto fwd = horizontal ? InputAction::WidgetRight : InputAction::WidgetDown;
-    auto bck = horizontal ? InputAction::WidgetLeft : InputAction::WidgetUp;
+    const std::string_view fwd = horizontal ? "WidgetRight" : "WidgetDown";
+    const std::string_view bck = horizontal ? "WidgetLeft" : "WidgetUp";
 
     int dir = 0;
-    bool held = context->is_held_down(fwd) || context->is_held_down(bck);
+    bool held = context->is_held_down_named(fwd) ||
+                context->is_held_down_named(bck);
 
-    if (context->pressed(fwd)) {
+    if (context->pressed_named(fwd)) {
       dir = 1;
       tray.repeat_timer = 0.f;
       tray.was_held = false;
-    } else if (context->pressed(bck)) {
+    } else if (context->pressed_named(bck)) {
       dir = -1;
       tray.repeat_timer = 0.f;
       tray.was_held = false;
@@ -1288,7 +1289,7 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
         tray.repeat_timer -= threshold;
         tray.was_held = true;
         // Determine direction from whichever key is held
-        dir = context->is_held_down(fwd) ? 1 : -1;
+        dir = context->is_held_down_named(fwd) ? 1 : -1;
       }
     } else {
       tray.repeat_timer = 0.f;
@@ -1370,10 +1371,8 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
         context->clear_text_selection();
     }
 
-    if constexpr (magic_enum::enum_contains<InputAction>("TextCopy")) {
-      if (context->has_selection() && context->pressed(InputAction::TextCopy))
-        clipboard::set_text(context->selected_text());
-    }
+    if (context->has_selection() && context->pressed_named("TextCopy"))
+      clipboard::set_text(context->selected_text());
 
     if (context->mouse.just_pressed &&
         context->active_id != context->text_selection_entity)
@@ -1497,10 +1496,10 @@ struct HandleLeftRight : SystemWithUIContext<ui::HasLeftRightListener> {
     if (!context->has_focus(entity.id))
       return;
 
-    if (direction_triggered(entity, InputAction::WidgetLeft)) {
+    if (direction_triggered(entity, "WidgetLeft")) {
       listener.cb(entity, -1);
     }
-    if (direction_triggered(entity, InputAction::WidgetRight)) {
+    if (direction_triggered(entity, "WidgetRight")) {
       listener.cb(entity, +1);
     }
 
@@ -1508,11 +1507,11 @@ struct HandleLeftRight : SystemWithUIContext<ui::HasLeftRightListener> {
   }
 
 private:
-  bool direction_triggered(const Entity &entity, InputAction action) {
+  bool direction_triggered(const Entity &entity, std::string_view action) {
     // Sliders and steppers step a value: pace held keys by time, not frames.
     if (entity.has_any<HasStepperState, HasSliderState>())
-      return context->pressed_or_repeat(action);
-    return context->pressed(action) || context->is_held_down(action);
+      return context->pressed_or_repeat_named(action);
+    return context->pressed_named(action) || context->is_held_down_named(action);
   }
 
   void process_derived_children(Entity &parent, UIComponent &parent_component) {
@@ -1541,10 +1540,10 @@ private:
       if (!context->has_focus(child.id))
         continue;
 
-      if (direction_triggered(child, InputAction::WidgetLeft)) {
+      if (direction_triggered(child, "WidgetLeft")) {
         child_listener.cb(child, -1);
       }
-      if (direction_triggered(child, InputAction::WidgetRight)) {
+      if (direction_triggered(child, "WidgetRight")) {
         child_listener.cb(child, +1);
       }
 
@@ -2056,12 +2055,6 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
 
   virtual ~HandleDragGroupsPostLayout() {}
 
-  bool cancel_requested(UIContext<InputAction> &ctx) {
-    if constexpr (magic_enum::enum_contains<InputAction>("MenuBack"))
-      return ctx.pressed(InputAction::MenuBack);
-    return false;
-  }
-
   void cancel_drag(DragGroupState *state) {
     auto dragged_opt = find_drag_tagged(DragTag::DraggedItem);
     if (dragged_opt && dragged_opt.asE().has<UIComponent>())
@@ -2146,7 +2139,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     if (!ctx)
       return;
 
-    if ((state->dragging || state->armed) && cancel_requested(*ctx)) {
+    if ((state->dragging || state->armed) && ctx->pressed_named("MenuBack")) {
       if (state->dragging)
         cancel_drag(state);
       else

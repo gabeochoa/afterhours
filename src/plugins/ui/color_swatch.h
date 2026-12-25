@@ -432,16 +432,11 @@ inline bool editor_vertical_keys(HasUIContext auto &ctx,
                                  HasColorSwatchState &state) {
   if (state.editor_square_id < 0 || !ctx.has_focus(state.editor_square_id))
     return false;
-  using Action = typename std::remove_cvref_t<decltype(ctx)>::value_type;
   float dv = 0.f;
-  if constexpr (magic_enum::enum_contains<Action>("WidgetUp")) {
-    if (ctx.pressed_or_repeat(Action::WidgetUp))
-      dv += 0.01f;
-  }
-  if constexpr (magic_enum::enum_contains<Action>("WidgetDown")) {
-    if (ctx.pressed_or_repeat(Action::WidgetDown))
-      dv -= 0.01f;
-  }
+  if (ctx.pressed_or_repeat_named("WidgetUp"))
+    dv += 0.01f;
+  if (ctx.pressed_or_repeat_named("WidgetDown"))
+    dv -= 0.01f;
   if (dv == 0.f)
     return false;
   colors::HSV hsv = colors::to_hsv(state.editor_value);

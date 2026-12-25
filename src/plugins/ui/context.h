@@ -42,9 +42,7 @@ namespace afterhours {
 
 namespace ui {
 
-/// Every action name the UI plugin looks up. Apps supplying their own
-/// InputAction enum must define all of these; use this one unless you need UI
-/// actions fused with game bindings. Pinned by tests/setup_test.cpp.
+/// Custom enums need only None; absent names stay inert.
 enum struct DefaultAction {
   None,
   // Focus movement and activation.
@@ -558,15 +556,9 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   }
 
   bool pressed_forward_navigation() {
-    if constexpr (magic_enum::enum_contains<InputAction>("WidgetNext")) {
-      if (pressed(InputAction::WidgetNext))
-        return true;
-    }
-    if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown")) {
-      if (theme.arrows_tab && pressed(InputAction::WidgetDown))
-        return true;
-    }
-    return false;
+    if (pressed_named("WidgetNext"))
+      return true;
+    return theme.arrows_tab && pressed_named("WidgetDown");
   }
 
   /// Once per element; otherwise a right-click there is a silent no-op.
@@ -625,19 +617,41 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   [[nodiscard]] bool pressed_or_repeat(const InputAction &name) {
     if (pressed(name)) return true;
-    size_t idx = magic_enum::enum_index<InputAction>(name).value();
-    bool a = all_actions_repeat[idx];
-    if (a) all_actions_repeat[idx] = false;
+    const auto idx = magic_enum::enum_index<InputAction>(name);
+    if (!idx) return false;
+    bool a = all_actions_repeat[*idx];
+    if (a) all_actions_repeat[*idx] = false;
     return a;
   }
 
   [[nodiscard]] bool is_held_down(const InputAction &name) {
-    bool a = all_actions[magic_enum::enum_index<InputAction>(name).value()];
-    if (a) {
-      // ui::sounds::select();
-      all_actions[magic_enum::enum_index<InputAction>(name).value()] = false;
-    }
+    const auto idx = magic_enum::enum_index<InputAction>(name);
+    if (!idx) return false;
+    bool a = all_actions[*idx];
+    if (a) all_actions[*idx] = false;
     return a;
+  }
+
+  /// Aliases are invisible to magic_enum; use a real enumerator.
+  [[nodiscard]] static constexpr std::optional<InputAction>
+  core_action(std::string_view name) {
+    return magic_enum::enum_cast<InputAction>(name);
+  }
+
+  // Call pressed() here, not upfront, to preserve consumption order.
+  [[nodiscard]] bool pressed_named(std::string_view name) {
+    const auto action = core_action(name);
+    return action && pressed(*action);
+  }
+
+  [[nodiscard]] bool pressed_or_repeat_named(std::string_view name) {
+    const auto action = core_action(name);
+    return action && pressed_or_repeat(*action);
+  }
+
+  [[nodiscard]] bool is_held_down_named(std::string_view name) {
+    const auto action = core_action(name);
+    return action && is_held_down(*action);
   }
 
   bool dispatch_focused_shortcut(InputAction action) {
@@ -783,27 +797,14 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       // adjusting a value) or the app has taken them over wholesale.
       const bool arrows_navigate =
           theme.arrows_tab && !focused_consumes_directional_input();
-      bool forward = false, backward = false;
-      if constexpr (magic_enum::enum_contains<InputAction>("WidgetNext")) {
-        forward = pressed(InputAction::WidgetNext);
-        if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown")) {
-          if (arrows_navigate && pressed(InputAction::WidgetDown))
-            forward = true;
-        }
-      }
-      if constexpr (magic_enum::enum_contains<InputAction>("WidgetBack")) {
-        backward = pressed(InputAction::WidgetBack);
-        if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp")) {
-          if (arrows_navigate && pressed(InputAction::WidgetUp))
-            backward = true;
-        }
-      }
+      bool forward = pressed_named("WidgetNext");
+      if (arrows_navigate && pressed_named("WidgetDown"))
+        forward = true;
+      bool backward = pressed_named("WidgetBack");
+      if (arrows_navigate && pressed_named("WidgetUp"))
+        backward = true;
       if (forward) {
-        bool reverse = false;
-        if constexpr (magic_enum::enum_contains<InputAction>("WidgetMod")) {
-          reverse = is_held_down(InputAction::WidgetMod);
-        }
-        move_focus(reverse ? -1 : 1);
+        move_focus(is_held_down_named("WidgetMod") ? -1 : 1);
       } else if (backward) {
         move_focus(-1);
       }
