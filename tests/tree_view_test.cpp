@@ -746,7 +746,7 @@ void outline_scene(TreeFixture &f, const char *footer, Side side_content) {
   };
 }
 
-} // namespace
+}
 
 TEST(tree_keyboard_walk_screenshot) {
   TreeFixture f(true);
@@ -846,8 +846,8 @@ void drag_into(TreeFixture &f, const std::string &id) {
 
 void release_drag(TreeFixture &f) {
   f.mouse_down(false);
-  f.frame(); // the drop lands here
-  f.frame(); // and its release must not come back as a click
+  f.frame();
+  f.frame(); // the release must not come back as a click
   f.mouse_to(-50.f, -50.f);
 }
 
@@ -896,7 +896,7 @@ bool apply_drop(std::vector<TreeNode<std::string>> &roots,
   return true;
 }
 
-} // namespace
+}
 
 TEST(tree_drag_reorders_among_siblings) {
   TreeFixture f = TreeFixture(false, true);
@@ -912,7 +912,7 @@ TEST(tree_drag_reorders_among_siblings) {
   if (f.state().drag && f.state().drag->target) {
     const auto &target = *f.state().drag->target;
     CHECK(target.parent_id == "src");
-    CHECK(target.index == 2); // after removal: ui, util.h, then main.cpp
+    CHECK(target.index == 2);
     CHECK(target.kind == TreeDropKind::Reorder);
     CHECK(!target.into_id);
     UIComponent *line = f.h.find("tree_drop_line");
@@ -976,7 +976,7 @@ TEST(tree_drag_reparents_on_a_line_and_into_a_row) {
   if (g.state().drag && g.state().drag->target) {
     CHECK(g.state().drag->target->into_id == "docs");
     CHECK(g.state().drag->target->parent_id == "docs");
-    CHECK(g.state().drag->target->index == 1); // after guide.md
+    CHECK(g.state().drag->target->index == 1);
     CHECK(g.state().drag->target->kind == TreeDropKind::Reparent);
   }
   CHECK(!painted(g, "tree_drop_line"));
@@ -1027,13 +1027,13 @@ TEST(tree_drag_refuses_itself_and_its_own_descendants) {
   f.frame();
   start_drag(f, "src");
 
-  drag_into(f, "ui"); // a descendant can't become the parent
+  drag_into(f, "ui");
   CHECK(f.state().drag && !f.state().drag->target);
   CHECK(!painted(f, "tree_drop_line"));
   CHECK(painted(f, "tree_drag_ghost"));
-  drag_to_boundary(f, "tree.h", 2); // nor can a line inside the subtree
+  drag_to_boundary(f, "tree.h", 2);
   CHECK(f.state().drag && !f.state().drag->target);
-  drag_into(f, "src"); // nor the node itself
+  drag_into(f, "src");
   CHECK(f.state().drag && !f.state().drag->target);
 
   drag_to_boundary(f, "docs", 0);
@@ -1041,7 +1041,7 @@ TEST(tree_drag_refuses_itself_and_its_own_descendants) {
   drag_into(f, "ui");
   release_drag(f);
   CHECK(f.state().drop_events.empty());
-  CHECK(f.state().is_expanded("src")); // and the release wasn't a click
+  CHECK(f.state().is_expanded("src"));
 }
 
 TEST(tree_drag_escape_cancels_and_holding_does_not_restart) {
@@ -1102,7 +1102,7 @@ TEST(tree_drag_refusals_no_ops_and_outside) {
   TreeFixture f = TreeFixture(false, true);
   f.cfg.can_drop = [](const std::string &,
                       const std::optional<std::string> &parent) {
-    return parent.has_value(); // nothing may become a root
+    return parent.has_value();
   };
   f.frame();
   f.state().expanded_nodes = {"src"};

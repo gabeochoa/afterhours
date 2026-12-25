@@ -51,7 +51,6 @@ struct TreeDropEvent {
   std::optional<std::string> target_parent_id;
   int target_index = 0;
   TreeDropKind kind = TreeDropKind::Reorder;
-  // Row dropped into, if any; that row is target_parent_id.
   std::optional<std::string> into_id;
 };
 
@@ -417,7 +416,6 @@ void tree_reveal_cursor(Entity &scroll_entity, const HasTreeViewState &state,
     scroll.scroll_to({scroll.scroll_offset.x, offset});
 }
 
-// Last build's geometry; rows it didn't have use uniform height.
 struct TreeRowGeometry {
   RectangleType layout{};
   RectangleType drawn{};
@@ -494,7 +492,7 @@ std::optional<TreeDropTarget> tree_make_target(
   const bool same_parent = parent_id == source.parent_id;
   if (same_parent && (insertion_index == source.sibling_index ||
                       insertion_index == source.sibling_index + 1))
-    return std::nullopt; // the node already sits exactly there
+    return std::nullopt;
   const int index = same_parent && insertion_index > source.sibling_index
                         ? insertion_index - 1
                         : insertion_index;
@@ -507,7 +505,6 @@ std::optional<TreeDropTarget> tree_make_target(
                         into_id};
 }
 
-// Pointer x picks depth; a depth the node can't take shows no line.
 template <typename T>
 std::optional<TreeDropTarget> tree_drop_target(
     Entity &scroll_entity, const std::vector<TreeVisibleRow<T>> &rows,
