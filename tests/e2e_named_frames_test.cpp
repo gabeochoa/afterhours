@@ -65,7 +65,7 @@ TEST(identical_scenes_pass_across_device_scales) {
 TEST(missing_stale_and_out_of_frame_assertions_fail) {
   auto frames = logical_frames();
   CHECK(frames.capture("before", scene(1)));
-  CHECK(!frames.capture("before", scene(1, true)));  // no silent overwrite
+  CHECK(!frames.capture("before", scene(1, true)));
   CHECK(!frames.capture("empty", Image{}));
   CHECK(!frames.expect_unchanged("before", "after").passed);
   CHECK(frames.capture("after", scene(1)));
