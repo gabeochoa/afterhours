@@ -2351,8 +2351,7 @@ inline bool update_texture_rgba(TextureType texture,
   return true;
 }
 
-// Handle gone, GPU object deferred to later sg_commit GC. Bulk loops:
-// graphics::flush_deleted_resources() between frames.
+// GPU object deferred to sg_commit GC.
 inline void unload_texture(TextureType &texture) {
   // Post-shutdown (an OwnedTexture outliving graphics::shutdown): the GPU is
   // gone, so there is nothing to release; clear the handle instead of

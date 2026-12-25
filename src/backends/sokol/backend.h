@@ -131,7 +131,7 @@ inline uint32_t g_active_shader_id = 0;
 
 // Offscreen render target for headless (windowless) mode, created in metal_init.
 inline RenderTextureType g_headless_rt{};
-// Kept 1x1 flush target; per-flush target would re-defer its release.
+// Kept: per-flush target would re-defer release.
 inline RenderTextureType g_flush_rt{};
 inline std::optional<std::pair<int, int>> g_pending_headless_size;
 inline std::optional<std::pair<int, int>> g_headless_min_size;
@@ -1572,8 +1572,7 @@ inline bool metal_flush_deleted_resources() {
   }
   if (target->color_img_id == 0)
     return false;
-  // Safe at +INFLIGHT+1, collected before index advances: +2 commits.
-  // Bare sg_commit asserts (no command buffer); empty passes required.
+  // +2 commits; bare sg_commit asserts.
   for (int i = 0; i < SG_NUM_INFLIGHT_FRAMES + 2; ++i) {
 #if defined(__APPLE__)
     void *pool = objc_autoreleasePoolPush();

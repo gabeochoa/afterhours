@@ -555,9 +555,7 @@ inline RenderTextureType &get_render_texture() {
   return detail::dummy_texture();
 }
 
-// Drain deferred GPU releases between frames; presents nothing, keeps
-// frame count/time/target colour. False: no GPU, pass open, or
-// uncommitted work. Several commits; not for a submitting frame loop.
+// Between frames; false if no GPU/pass open/uncommitted.
 inline bool flush_deleted_resources() {
   auto &backend = get_backend();
   return backend.flush_deleted_resources &&

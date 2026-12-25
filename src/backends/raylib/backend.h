@@ -218,7 +218,7 @@ inline RenderTextureType &raylib_get_render_texture() {
 inline bool raylib_flush_deleted_resources() {
   if (std::holds_alternative<std::monostate>(storage()))
     return false;
-  // Draw pending batch first, then finish work reading deleted textures.
+  // Draw batch before finishing deleted-texture work.
   raylib::rlDrawRenderBatchActive();
   glFinish();
   return true;
