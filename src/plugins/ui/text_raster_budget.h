@@ -1,7 +1,6 @@
 #pragma once
 
-// Shared GPU-handle budget for the text raster caches; retired handles
-// still hold their slots until the next pass, so they count as spent.
+// Retired handles still hold slots until the next pass, so they count.
 
 #include <algorithm>
 #include <cstddef>
@@ -67,7 +66,6 @@ inline void release_retired(size_t handles) {
   release(handles);
 }
 
-// One claimed handle, released on destruction in whichever state it's in.
 struct Claim {
   bool held = false;
   bool retired = false;

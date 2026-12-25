@@ -283,7 +283,6 @@ inline void check_renderer_agreement() {
   }
 }
 
-// 124 blurred lines was the frame that exhausted sokol's pools (#672).
 inline void check_handle_allowance() {
   text_effect::clear_cache();
   text_stroke::clear_cache();
