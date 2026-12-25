@@ -6,7 +6,7 @@
 #   make serve  - build web, then serve it on :8000
 #   make clean  - remove build artifacts
 #
-# Objects+depfiles+PCH; no Asyncify (sokol drives requestAnimationFrame).
+# No Asyncify: sokol drives requestAnimationFrame.
 
 # <afterhours/...> lives under vendor/ ; <sokol/...>,<fontstash/...> under
 # vendor/afterhours/vendor/.
@@ -36,7 +36,7 @@ ifneq ($(filter-out none ccache,$(WEB_CACHE)),)
 $(error WEB_CACHE is "$(WEB_CACHE)"; use none or ccache)
 endif
 
-# One directory per profile, so switching never reads the other one's objects.
+# Per profile: never read the other's objects.
 WEB_BUILD := build/web-$(WEB_PROFILE)
 ifeq ($(WEB_PROFILE),dev)
 WEB_PROFILE_FLAGS ?= -O1 -gline-tables-only
@@ -44,11 +44,11 @@ else
 WEB_PROFILE_FLAGS ?= -O2 -DNDEBUG
 endif
 
-# Config on command line, where a PCH can see it.
+# Where a PCH can see it.
 WEB_FLAGS := $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL= \
 	-DAFTERHOURS_SINGLE_RENDER_PASS= $(INCLUDES) $(WEB_PROFILE_FLAGS)
 
-# ccache wraps em++'s clang; sloppiness lets it cache PCH TUs.
+# Sloppiness lets ccache cache PCH TUs.
 ifeq ($(WEB_CACHE),ccache)
 export EM_COMPILER_WRAPPER := ccache
 CCACHE_SLOPPINESS ?= pch_defines,time_macros,include_file_mtime,include_file_ctime
@@ -65,7 +65,7 @@ endif
 
 WEB_OBJECTS := $(WEB_BUILD)/main.o $(WEB_BUILD)/sokol_impl.o
 
-# sokol_impl.cc stays plain (SOKOL_IMPL); -MD, not -MMD (-isystem).
+# sokol_impl plain; -MD, not -MMD.
 $(WEB_BUILD)/main.o: main.cpp
 $(WEB_BUILD)/sokol_impl.o: sokol_impl.cc
 $(WEB_OBJECTS):

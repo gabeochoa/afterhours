@@ -15,4 +15,4 @@ int saved_level() {
   return level;
 }
 
-} // namespace game
+}

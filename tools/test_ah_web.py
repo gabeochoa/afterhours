@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""web.mk tests with fake em++. Run: python3 -m unittest test_ah_web"""
 
 from __future__ import annotations
 
@@ -113,7 +112,7 @@ class WebMkTests(unittest.TestCase):
         self.assertTrue((self.game / "output" / "web-dev"
                          / "index.wasm").is_file())
         compile = next(c for c in self.commands() if " -c src/main.cpp" in c)
-        # Dev profile after copied list: last -O wins, NDEBUG off.
+        # Last -O wins; NDEBUG off.
         self.assertLess(compile.index("-O2"), compile.index("-O1"))
         self.assertIn("-UNDEBUG", compile)
         self.assertNotIn("ASYNCIFY", self.commands()[-1])

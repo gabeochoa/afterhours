@@ -85,9 +85,9 @@ RAYLIB_WEB_SRC ?= F:/raylib-src
 RAYLIB_WEB_A ?= $(RAYLIB_WEB_SRC)/src/libraylib.a
 WEB_INITIAL_MEMORY ?= 536870912
 
-# Release keeps the path it always had, zip included.
+# Release keeps its old path, zip included.
 WEB_OUT := $(OBJ_DIR)/web$(if $(filter dev,$(WEB_PROFILE)),-dev)
-# Beside output, not in it: the zip must not contain a PCH.
+# Beside output: zip must not contain a PCH.
 WEB_BUILD_DIR := $(WEB_OUT)-build
 WEB_OBJ := $(WEB_BUILD_DIR)/obj
 WEB_RES := $(WEB_OUT)/resources
@@ -102,7 +102,7 @@ endif
 ifneq ($(strip $(filter-out %.cpp %.cc %.c,$(WEB_SRCS))),)
 $(error WEB_SRCS has sources this cannot compile: $(filter-out %.cpp %.cc %.c,$(WEB_SRCS)))
 endif
-# Extension stays: src/x.cpp and src/x.c are two objects.
+# x.cpp and x.c are two objects.
 WEB_OBJS := $(addprefix $(WEB_OBJ)/,$(addsuffix .o,$(WEB_SRCS)))
 
 WEB_INCLUDES ?= -isystem vendor/ -Isrc/ -I$(RAYLIB_WEB_SRC)/src
@@ -121,7 +121,7 @@ else
 WEB_PROFILE_FLAGS ?=
 endif
 
-# EM_COMPILER_WRAPPER: ccache wraps em++'s clang, not em++.
+# ccache wraps em++'s clang, not em++.
 ifeq ($(WEB_CACHE),ccache)
 export EM_COMPILER_WRAPPER := ccache
 CCACHE_SLOPPINESS ?= pch_defines,time_macros,include_file_mtime,include_file_ctime
@@ -138,7 +138,7 @@ endif
 WEB_ASYNCIFY_FLAGS := $(if $(filter 1,$(WEB_USE_ASYNCIFY)),\
 	-sASYNCIFY -sASYNCIFY_STACK_SIZE=1048576)
 
-# --allow-optimised (web is -O2); -MD, not -MMD (-isystem).
+# --allow-optimised; -MD, not -MMD.
 WEB_COMPILE_PREFIX :=
 ifneq ($(WEB_PCH),0)
 WEB_COMPILE_PREFIX := $(PYTHON3) $(AH_WEB_MK_DIR)ah_compile.py \
@@ -186,7 +186,7 @@ web-raylib:
 	$(MAKE) -C $(RAYLIB_WEB_SRC)/src PLATFORM=PLATFORM_WEB RAYLIB_LIBTYPE=STATIC
 	@test -f $(RAYLIB_WEB_A) || { echo "expected $(RAYLIB_WEB_A)"; exit 1; }
 
-# Directories are prereqs too: deleting a resource changes no file.
+# Deleting a resource changes no file.
 WEB_RESOURCE_FILES := $(shell find $(WEB_RESOURCES_DIR) \( -type f -o -type d \) 2>/dev/null)
 WEB_RES_STAMP := $(WEB_OUT)/.resources.stamp
 
@@ -216,7 +216,6 @@ $(WEB_OBJ)/%.cpp.o: %.cpp | $(RAYLIB_WEB_A)
 $(WEB_OBJ)/%.cc.o: %.cc | $(RAYLIB_WEB_A)
 	$(WEB_CXX_OBJECT)
 
-# yyjson and friends: C, no PCH, dependencies like everything else.
 $(WEB_OBJ)/%.c.o: %.c | $(RAYLIB_WEB_A)
 	$(WEB_CHECK_EMCC)
 	@mkdir -p $(dir $@)

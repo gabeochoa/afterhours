@@ -6,7 +6,6 @@ ifeq ($(strip $(BREW_PREFIX)),)
 BREW_PREFIX := /opt/homebrew
 endif
 
-# Link afterhours where a game vendors it.
 $(shell mkdir -p vendor && ln -sfn $(AFTERHOURS_ROOT) vendor/afterhours)
 
 WEB_NAME := WebFixture

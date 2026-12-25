@@ -135,7 +135,6 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(ui["profile"], "ui")
 
     def test_an_optimised_game_can_ask_for_the_pch_back(self):
-        # Web -O2 is a game, not a benchmark; later -O1 wins.
         web = self.decide("#include <afterhours/src/plugins/ui.h>\n",
                           ["-O2"], allow_optimised=True)
         self.assertEqual(web["profile"], "ui")

@@ -74,7 +74,7 @@ def plain_reason(flags: list[str], defines: dict[str, str],
                  allow_optimised: bool = False) -> str | None:
     if any(flag.startswith("-Werror") for flag in flags):
         return "a -Werror test exists to parse the headers"
-    # Last -O wins (dev -O1 after a copied -O2).
+    # Last -O wins.
     optimisation = [f for f in flags if f.startswith("-O")]
     if not allow_optimised and optimisation \
             and optimisation[-1] in ("-O2", "-O3", "-Os", "-O4"):

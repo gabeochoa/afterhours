@@ -25,10 +25,10 @@ struct Settings : System<DefaultUIContext> {
   }
 };
 
-} // namespace settings_screen
+}
 
 std::unique_ptr<afterhours::SystemBase> make_settings() {
   return std::make_unique<settings_screen::Settings>();
 }
 
-} // namespace game
+}

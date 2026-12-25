@@ -25,10 +25,10 @@ struct Hud : System<DefaultUIContext> {
   }
 };
 
-} // namespace hud_screen
+}
 
 std::unique_ptr<afterhours::SystemBase> make_hud() {
   return std::make_unique<hud_screen::Hud>();
 }
 
-} // namespace game
+}
