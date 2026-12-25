@@ -31,6 +31,7 @@
 #include <utility>
 
 #include "../../core/system.h"
+#include "../../number_parse.h"
 #include "../files.h"
 #include "theme.h"
 
@@ -144,16 +145,10 @@ inline std::string format_color(const Color &c) {
 /// Rejects trailing garbage ("1.0abc"), which strtof would silently accept,
 /// and the non-finite spellings ("nan", "inf") strtof also accepts.
 inline std::optional<float> parse_float(std::string_view text) {
-  const std::string owned(text);
-  try {
-    size_t consumed = 0;
-    const float value = std::stof(owned, &consumed);
-    if (consumed != owned.size() || !std::isfinite(value))
-      return std::nullopt;
-    return value;
-  } catch (...) {
+  const std::optional<float> value = parse_number<float>(text);
+  if (!value || !std::isfinite(*value))
     return std::nullopt;
-  }
+  return value;
 }
 
 // ---------------------------------------------------------------------------

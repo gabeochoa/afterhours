@@ -21,6 +21,7 @@
 #include <istream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <sstream>
 #include <stdexcept>
@@ -32,6 +33,7 @@
 #include <vector>
 
 #include "../../vendor/yyjson/yyjson.h"
+#include "../exception_policy.h"
 
 namespace afterhours {
 
@@ -45,9 +47,13 @@ struct JsonParseOptions {
   bool allow_inf_nan = false;
 };
 
+struct JsonParseResult;
+
 class Json {
   struct Doc {
     yyjson_mut_doc *doc = nullptr;
+    // Copies/children share last error.
+    std::string error;
     ~Doc() {
       if (doc) yyjson_mut_doc_free(doc);
     }
@@ -65,7 +71,7 @@ class Json {
   static DocPtr make_doc() {
     auto doc = std::make_shared<Doc>();
     doc->doc = yyjson_mut_doc_new(nullptr);
-    if (!doc->doc) throw std::bad_alloc();
+    if (!doc->doc) throw_or_fatal(std::bad_alloc());
     return doc;
   }
 
@@ -80,7 +86,7 @@ class Json {
   yyjson_mut_doc *raw_doc() const { return doc_ ? doc_->doc : nullptr; }
 
   static yyjson_mut_val *checked(yyjson_mut_val *value) {
-    if (!value) throw std::bad_alloc();
+    if (!value) throw_or_fatal(std::bad_alloc());
     return value;
   }
 
@@ -137,20 +143,31 @@ class Json {
                                        key_text.size()));
         yyjson_mut_val *value_val = copy_into(raw_doc(), value);
         if (!yyjson_mut_obj_add(val_, key_val, value_val))
-          throw std::bad_alloc();
+          fail(std::bad_alloc());
       }
     } else {
       init_root(yyjson_mut_arr(raw_doc()));
       for (const Json &item : init) {
         if (!yyjson_mut_arr_append(val_, copy_into(raw_doc(), item)))
-          throw std::bad_alloc();
+          fail(std::bad_alloc());
       }
     }
   }
 
+  template <typename E> [[noreturn]] void fail(const E &error) const {
+    if (doc_) doc_->error = error.what();
+    throw_or_fatal(error);
+  }
+
   [[noreturn]] void type_error(const char *wanted) const {
-    throw JsonError(std::string("JSON type error: expected ") + wanted +
-                    ", got " + type_name());
+    fail(JsonError(std::string("JSON type error: expected ") + wanted +
+                   ", got " + type_name()));
+  }
+
+  static Json failed_parse(std::string message) {
+    Json result;
+    result.doc_->error = std::move(message);
+    return result;
   }
 
   template <typename T> struct is_vector : std::false_type {};
@@ -295,6 +312,17 @@ public:
     return Json(init, Force::Array);
   }
 
+  // Allocation failure isn't parse error.
+  static JsonParseResult parse_result(std::string_view text,
+                                      JsonParseOptions options = {});
+
+  // Successful dump() clears.
+  std::string_view error() const {
+    return doc_ ? std::string_view(doc_->error) : std::string_view{};
+  }
+
+  bool has_error() const { return !error().empty(); }
+
   static Json parse(std::string_view text, JsonParseOptions options) {
     return parse_impl(text, options, true);
   }
@@ -340,8 +368,9 @@ public:
     JsonParseOptions options;
     options.allow_comments = ignore_comments;
     if (!first || last < first) {
-      if (!allow_exceptions) return Json();
-      throw JsonError("JSON parse error: invalid input range");
+      if (!allow_exceptions)
+        return failed_parse("JSON parse error: invalid input range");
+      throw_or_fatal(JsonError("JSON parse error: invalid input range"));
     }
     return parse_impl(
         std::string_view(first, static_cast<size_t>(last - first)), options,
@@ -357,6 +386,15 @@ public:
 
   std::string dump(int indent = -1, char indent_char = ' ',
                    bool ensure_ascii = false) const {
+    if (auto text = try_dump(indent, indent_char, ensure_ascii))
+      return *text;
+    throw_or_fatal(JsonError(std::string(error())));
+  }
+
+  // Infinity is failed save.
+  std::optional<std::string> try_dump(int indent = -1,
+                                      char indent_char = ' ',
+                                      bool ensure_ascii = false) const {
     auto tmp = make_doc();
     yyjson_mut_val *copy = copy_into(tmp->doc, *this);
     yyjson_mut_doc_set_root(tmp->doc, copy);
@@ -375,9 +413,12 @@ public:
     char *text = yyjson_mut_write_opts(tmp->doc, flags, nullptr, &length,
                                        &error);
     if (!text) {
-      throw JsonError(std::string("JSON write error: ") +
-                      (error.msg ? error.msg : "unknown error"));
+      if (doc_)
+        doc_->error = std::string("JSON write error: ") +
+                      (error.msg ? error.msg : "unknown error");
+      return std::nullopt;
     }
+    if (doc_) doc_->error.clear();
     std::string result(text, length);
     std::free(text);
 
@@ -429,43 +470,6 @@ public:
       }
       return output;
     };
-    if (native_two) {
-      auto two_space = dump(2, ' ', ensure_ascii);
-      std::string adjusted;
-      adjusted.reserve(two_space.size());
-      bool in_string = false;
-      bool escaped = false;
-      bool line_start = true;
-      size_t old_indent = 0;
-      for (char c : two_space) {
-        if (line_start && c == ' ') {
-          ++old_indent;
-          continue;
-        }
-        if (line_start && c == '\n') {
-          adjusted.push_back(c);
-          old_indent = 0;
-          continue;
-        }
-        if (line_start) {
-          const size_t depth = old_indent / 2;
-          adjusted.append(depth * static_cast<size_t>(indent), indent_char);
-          line_start = false;
-          old_indent = 0;
-        }
-        adjusted.push_back(c);
-        if (in_string) {
-          if (escaped) escaped = false;
-          else if (c == '\\') escaped = true;
-          else if (c == '"') in_string = false;
-        } else if (c == '"') {
-          in_string = true;
-        } else if (c == '\n') {
-          line_start = true;
-        }
-      }
-      return adjusted;
-    }
     return reindent(result);
   }
 
@@ -529,14 +533,14 @@ public:
   Json at(std::string_view key) const {
     if (!is_object()) type_error("object");
     yyjson_mut_val *found = yyjson_mut_obj_getn(val_, key.data(), key.size());
-    if (!found) throw std::out_of_range("JSON object key not found");
+    if (!found) fail(std::out_of_range("JSON object key not found"));
     return Json(doc_, found);
   }
 
   Json at(size_t index) const {
     if (!is_array()) type_error("array");
     yyjson_mut_val *found = yyjson_mut_arr_get(val_, index);
-    if (!found) throw std::out_of_range("JSON array index out of range");
+    if (!found) fail(std::out_of_range("JSON array index out of range"));
     return Json(doc_, found);
   }
 
@@ -559,7 +563,7 @@ public:
     yyjson_mut_val *child = checked(yyjson_mut_null(raw_doc()));
     yyjson_mut_val *key_val =
         checked(yyjson_mut_strncpy(raw_doc(), key.data(), key.size()));
-    if (!yyjson_mut_obj_add(val_, key_val, child)) throw std::bad_alloc();
+    if (!yyjson_mut_obj_add(val_, key_val, child)) fail(std::bad_alloc());
     return Json(doc_, child);
   }
 
@@ -594,7 +598,7 @@ public:
   }
 
   Json operator[](int index) {
-    if (index < 0) throw std::out_of_range("JSON array index out of range");
+    if (index < 0) fail(std::out_of_range("JSON array index out of range"));
     return (*this)[static_cast<size_t>(index)];
   }
 
@@ -606,7 +610,7 @@ public:
     if (is_null()) yyjson_mut_set_arr(val_);
     if (!is_array()) type_error("array");
     if (!yyjson_mut_arr_append(val_, copy_into(raw_doc(), value)))
-      throw std::bad_alloc();
+      fail(std::bad_alloc());
   }
 
   void update(const Json &other) {
@@ -759,11 +763,11 @@ public:
     if (!pos.current_) return end();
     if (pos.object_) {
       if (!is_object() || pos.obj_iter_.obj != val_)
-        throw std::out_of_range("JSON object iterator out of range");
+        fail(std::out_of_range("JSON object iterator out of range"));
       yyjson_mut_obj_iter_remove(&pos.obj_iter_);
     } else {
       if (!is_array() || pos.arr_iter_.arr != val_)
-        throw std::out_of_range("JSON array iterator out of range");
+        fail(std::out_of_range("JSON array iterator out of range"));
       yyjson_mut_arr_iter_remove(&pos.arr_iter_);
     }
     pos.advance();
@@ -857,36 +861,55 @@ public:
 
 private:
   static Json parse_impl(std::string_view text, JsonParseOptions options,
-                         bool allow_exceptions) {
-    yyjson_read_flag flags = 0;
-    if (options.allow_comments) flags |= YYJSON_READ_ALLOW_COMMENTS;
-    if (options.allow_trailing_commas)
-      flags |= YYJSON_READ_ALLOW_TRAILING_COMMAS;
-    if (options.allow_inf_nan) flags |= YYJSON_READ_ALLOW_INF_AND_NAN;
-
-    yyjson_read_err error{};
-    yyjson_doc *parsed =
-        yyjson_read_opts(const_cast<char *>(text.data()), text.size(), flags,
-                         nullptr, &error);
-    if (!parsed) {
-      if (!allow_exceptions) return Json();
-      throw JsonError(std::string("JSON parse error at ") +
-                      std::to_string(error.pos) + ": " +
-                      (error.msg ? error.msg : "unknown error"));
-    }
-
-    yyjson_mut_doc *mutable_doc = yyjson_doc_mut_copy(parsed, nullptr);
-    yyjson_doc_free(parsed);
-    if (!mutable_doc) throw std::bad_alloc();
-
-    auto doc = wrap_doc(mutable_doc);
-    yyjson_mut_val *root = yyjson_mut_doc_get_root(mutable_doc);
-    if (!root) {
-      root = checked(yyjson_mut_null(mutable_doc));
-      yyjson_mut_doc_set_root(mutable_doc, root);
-    }
-    return Json(std::move(doc), root);
-  }
+                         bool allow_exceptions);
 };
+
+struct JsonParseResult {
+  Json value;
+  std::string error;
+  std::size_t position = 0;
+
+  [[nodiscard]] bool ok() const { return error.empty(); }
+  explicit operator bool() const { return ok(); }
+};
+
+inline JsonParseResult Json::parse_result(std::string_view text,
+                                          JsonParseOptions options) {
+  yyjson_read_flag flags = 0;
+  if (options.allow_comments) flags |= YYJSON_READ_ALLOW_COMMENTS;
+  if (options.allow_trailing_commas)
+    flags |= YYJSON_READ_ALLOW_TRAILING_COMMAS;
+  if (options.allow_inf_nan) flags |= YYJSON_READ_ALLOW_INF_AND_NAN;
+
+  yyjson_read_err read_error{};
+  yyjson_doc *parsed =
+      yyjson_read_opts(const_cast<char *>(text.data()), text.size(), flags,
+                       nullptr, &read_error);
+  if (!parsed) {
+    std::string message = std::string("JSON parse error at ") +
+                          std::to_string(read_error.pos) + ": " +
+                          (read_error.msg ? read_error.msg : "unknown error");
+    return {failed_parse(message), message, read_error.pos};
+  }
+
+  yyjson_mut_doc *mutable_doc = yyjson_doc_mut_copy(parsed, nullptr);
+  yyjson_doc_free(parsed);
+  if (!mutable_doc) throw_or_fatal(std::bad_alloc());
+
+  auto doc = wrap_doc(mutable_doc);
+  yyjson_mut_val *root = yyjson_mut_doc_get_root(mutable_doc);
+  if (!root) {
+    root = checked(yyjson_mut_null(mutable_doc));
+    yyjson_mut_doc_set_root(mutable_doc, root);
+  }
+  return {Json(std::move(doc), root), {}, 0};
+}
+
+inline Json Json::parse_impl(std::string_view text, JsonParseOptions options,
+                             bool allow_exceptions) {
+  JsonParseResult result = parse_result(text, options);
+  if (result.ok() || !allow_exceptions) return result.value;
+  throw_or_fatal(JsonError(result.error));
+}
 
 } // namespace afterhours

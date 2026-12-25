@@ -168,10 +168,9 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             const std::string outer = cmd.name;
             std::string seconds;
             iss >> seconds >> cmd.name;
-            try {
-                cmd.wait_until_seconds = std::stof(seconds);
-            } catch (...) {
-            }
+            if (const auto parsed = parse_number_prefix<float>(seconds);
+                parsed.ok())
+                cmd.wait_until_seconds = *parsed.value;
             if (outer == "wait_until_wall")
                 cmd.wall_seconds = cmd.wait_until_seconds;
             if (cmd.wait_until_seconds <= 0.f || cmd.name == "wait_until" ||
@@ -242,10 +241,9 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             cmd.wait_seconds = seconds;
         } else if (cmd.name == "wait_wall") {
             const std::string seconds = args.next();
-            try {
-                cmd.wall_seconds = std::stof(seconds);
-            } catch (...) {
-            }
+            if (const auto parsed = parse_number_prefix<float>(seconds);
+                parsed.ok())
+                cmd.wall_seconds = *parsed.value;
             if (cmd.wall_seconds <= 0.f)
                 args.error = "wait_wall needs SECONDS > 0";
             cmd.args.push_back(seconds);
@@ -443,9 +441,11 @@ class E2ERunner {
 
         std::vector<std::string> scripts;
         std::error_code ec;
-        for (const auto &entry : std::filesystem::directory_iterator(dir, ec)) {
-            if (entry.path().extension() == ".e2e") {
-                scripts.push_back(entry.path().string());
+        // operator++ throws.
+        for (std::filesystem::directory_iterator it(dir, ec), end;
+             !ec && it != end; it.increment(ec)) {
+            if (it->path().extension() == ".e2e") {
+                scripts.push_back(it->path().string());
             }
         }
         std::sort(scripts.begin(), scripts.end());

@@ -13,6 +13,7 @@
 #include "../core/hash.h"
 #include "../core/pointer_policy.h"
 #include "../ecs.h"
+#include "../exception_policy.h"
 
 namespace afterhours::snapshot {
 
@@ -151,16 +152,23 @@ inline std::uint64_t CanonicalSnapshot::hash() const {
   return core_hash({reinterpret_cast<const std::uint8_t *>(encoded.data()), encoded.size()});
 }
 
-// IdentityFn: std::string(const EntityHandle &). Throws on empty/duplicate.
+struct CanonicalResult {
+  std::optional<CanonicalSnapshot> value;
+  std::string error;
+
+  [[nodiscard]] bool ok() const { return value.has_value(); }
+  explicit operator bool() const { return ok(); }
+};
+
 template <typename IdentityFn>
-CanonicalSnapshot canonicalize(const std::vector<EntityRecord> &records,
-                               IdentityFn &&identity_of) {
+CanonicalResult try_canonicalize(const std::vector<EntityRecord> &records,
+                                 IdentityFn &&identity_of) {
   CanonicalSnapshot out;
   out.entities.reserve(records.size());
   for (const auto &r : records) {
     std::string id = identity_of(r.handle);
     if (id.empty())
-      throw std::invalid_argument("snapshot: empty stable identity");
+      return {std::nullopt, "snapshot: empty stable identity"};
     out.entities.push_back(CanonicalEntity{.identity = std::move(id),
                                            .entity_type = r.entity_type,
                                            .tags = r.tags,
@@ -173,31 +181,59 @@ CanonicalSnapshot canonicalize(const std::vector<EntityRecord> &records,
             });
   for (std::size_t i = 1; i < out.entities.size(); i++)
     if (out.entities[i - 1].identity == out.entities[i].identity)
-      throw std::invalid_argument("snapshot: duplicate stable identity '" +
-                                  out.entities[i].identity + "'");
-  return out;
+      return {std::nullopt, "snapshot: duplicate stable identity '" +
+                                 out.entities[i].identity + "'"};
+  return {std::move(out), {}};
 }
 
-// FieldsFn: std::vector<Field>(const Serializable &). Names are prefixed "<name>.".
+template <typename IdentityFn>
+CanonicalSnapshot canonicalize(const std::vector<EntityRecord> &records,
+                               IdentityFn &&identity_of) {
+  CanonicalResult result =
+      try_canonicalize(records, std::forward<IdentityFn>(identity_of));
+  if (!result.ok())
+    throw_or_fatal(std::invalid_argument(result.error));
+  return std::move(*result.value);
+}
+
+// All identities first.
+template <typename Serializable, typename IdentityFn, typename FieldsFn>
+std::string try_add_components(
+    CanonicalSnapshot &snap,
+    const std::vector<ComponentRecord<Serializable>> &records,
+    IdentityFn &&identity_of, const std::string &name,
+    FieldsFn &&fields_of) {
+  std::unordered_map<std::string, std::size_t> by_id;
+  for (std::size_t i = 0; i < snap.entities.size(); i++)
+    by_id[snap.entities[i].identity] = i;
+  std::vector<std::size_t> targets;
+  targets.reserve(records.size());
+  for (const auto &r : records) {
+    const std::string id = identity_of(r.entity);
+    auto it = by_id.find(id);
+    if (it == by_id.end())
+      return "snapshot: component for unknown identity '" + id + "'";
+    targets.push_back(it->second);
+  }
+  for (std::size_t i = 0; i < records.size(); i++) {
+    auto &fields = snap.entities[targets[i]].fields;
+    for (auto &f : fields_of(records[i].value))
+      fields.emplace_back(name + "." + f.first, std::move(f.second));
+  }
+  for (auto &e : snap.entities) detail::sort_fields(e.fields);
+  return {};
+}
+
 template <typename Serializable, typename IdentityFn, typename FieldsFn>
 void add_components(CanonicalSnapshot &snap,
                     const std::vector<ComponentRecord<Serializable>> &records,
                     IdentityFn &&identity_of, const std::string &name,
                     FieldsFn &&fields_of) {
-  std::unordered_map<std::string, std::size_t> by_id;
-  for (std::size_t i = 0; i < snap.entities.size(); i++)
-    by_id[snap.entities[i].identity] = i;
-  for (const auto &r : records) {
-    const std::string id = identity_of(r.entity);
-    auto it = by_id.find(id);
-    if (it == by_id.end())
-      throw std::invalid_argument("snapshot: component for unknown identity '" +
-                                  id + "'");
-    auto &fields = snap.entities[it->second].fields;
-    for (auto &f : fields_of(r.value))
-      fields.emplace_back(name + "." + f.first, std::move(f.second));
-  }
-  for (auto &e : snap.entities) detail::sort_fields(e.fields);
+  const std::string error = try_add_components(
+      snap, records, std::forward<IdentityFn>(identity_of), name,
+      std::forward<FieldsFn>(fields_of));
+  if (!error.empty())
+    throw_or_fatal(std::invalid_argument(error));
 }
 
 inline std::optional<SnapshotDifference>

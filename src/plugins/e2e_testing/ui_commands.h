@@ -811,13 +811,12 @@ struct HandleSetSliderCommand : System<PendingE2ECommand> {
     auto pos = strip_trailing_scope(cmd, 0, 2, scope_name, scope_err);
     if (!scope_err.empty()) { cmd.fail(scope_err); return; }
     if (pos.size() < 2) { cmd.fail("set_slider requires name and value"); return; }
-    float value = 0.f;
-    try {
-      value = std::stof(pos[1]);
-    } catch (...) {
+    const auto parsed_value = parse_number_prefix<float>(pos[1]);
+    if (!parsed_value.ok()) {
       cmd.fail(std::format("Invalid slider value: {}", pos[1]));
       return;
     }
+    const float value = *parsed_value.value;
     if (render_checkpoint_pending(cmd)) return;
 
     if (owner_line != cmd.line_number) {
@@ -1009,19 +1008,16 @@ struct HandleExpectSliderCommand : System<PendingE2ECommand> {
     auto pos = strip_trailing_scope(cmd, 0, 2, scope_name, scope_err);
     if (!scope_err.empty()) { cmd.fail(scope_err); return; }
     if (pos.size() < 2) { cmd.fail("expect_slider requires name and value"); return; }
-    float expected = 0.f;
-    try {
-      expected = std::stof(pos[1]);
-    } catch (...) {
+    const auto parsed_expected = parse_number_prefix<float>(pos[1]);
+    if (!parsed_expected.ok()) {
       cmd.fail(std::format("Invalid slider value: {}", pos[1]));
       return;
     }
+    const float expected = *parsed_expected.value;
     float tolerance = 0.01f;
     if (pos.size() > 2) {
-      try {
-        tolerance = std::stof(pos[2]);
-      } catch (...) {
-      }
+      if (const auto parsed = parse_number_prefix<float>(pos[2]); parsed.ok())
+        tolerance = *parsed.value;
     }
     EntityID scope = -1;
     if (!scope_or_done(cmd, "expect_slider", scope_name, true, scope)) return;
@@ -1358,12 +1354,9 @@ struct HandlePointerUICommand : System<PendingE2ECommand> {
     } else {
       test_input::set_mouse_position(r.point->x, r.point->y);
       if (wheel) {
-        float dx = 0.f, dy = 0.f;
-        try {
-          dx = std::stof(pos[1]);
-          dy = std::stof(pos[2]);
-        } catch (...) {
-        }
+        // Good dx survives bad dy.
+        const float dx = parse_number_prefix<float>(pos[1]).value.value_or(0.f);
+        const float dy = parse_number_prefix<float>(pos[2]).value.value_or(0.f);
         input_injector::set_mouse_wheel(dx, dy);
       }
     }
@@ -1384,14 +1377,14 @@ struct HandleExpectInputSelectionCommand : System<PendingE2ECommand> {
           "expect_input_selection requires name, start, and end positions");
       return;
     }
-    int expected_start = 0, expected_end = 0;
-    try {
-      expected_start = std::stoi(pos[1]);
-      expected_end = std::stoi(pos[2]);
-    } catch (...) {
+    const auto parsed_start = parse_number_prefix<int>(pos[1]);
+    const auto parsed_end = parse_number_prefix<int>(pos[2]);
+    if (!parsed_start.ok() || !parsed_end.ok()) {
       cmd.fail("expect_input_selection: start and end must be integers");
       return;
     }
+    const int expected_start = *parsed_start.value;
+    const int expected_end = *parsed_end.value;
     EntityID scope = -1;
     if (!scope_or_done(cmd, "expect_input_selection", scope_name, true, scope))
       return;
@@ -1695,13 +1688,18 @@ inline std::string check_ui_property(const Entity &entity,
 
   if (is_int_prop) {
     if (expected.find_first_of(".eE") != std::string::npos) {
-      const float expected_float = std::stof(expected);
-      if (std::fabs(actual_float - expected_float) > 0.01f)
+      const auto parsed = parse_number_prefix<float>(expected);
+      if (!parsed.ok())
+        return std::format("{}={} is not a number", prop, expected);
+      if (std::fabs(actual_float - *parsed.value) > 0.01f)
         return std::format("{}={} but got {}", prop, expected,
                            format_dim(actual_float));
       return "";
     }
-    long expected_int = std::stol(expected);
+    const auto parsed_int = parse_number_prefix<long>(expected);
+    if (!parsed_int.ok())
+      return std::format("{}={} is not a number", prop, expected);
+    const long expected_int = *parsed_int.value;
     if (actual_int != expected_int)
       return std::format("{}={} but got {}", prop, expected_int, actual_int);
   }
@@ -1757,17 +1755,16 @@ struct HandleExpectPointInCommand : System<PendingE2ECommand> {
       cmd.fail("expect_point_in requires: <name> <x> <y>");
       return;
     }
-    float x = 0.f;
-    float y = 0.f;
-    try {
-      auto [sw, sh] = e2e_screen_size();
-      x = cmd.coord_arg(1, sw);
-      y = cmd.coord_arg(2, sh);
-    } catch (...) {
+    auto [sw, sh] = e2e_screen_size();
+    const std::optional<float> parsed_x = cmd.maybe_coord_arg(1, sw);
+    const std::optional<float> parsed_y = cmd.maybe_coord_arg(2, sh);
+    if (!parsed_x || !parsed_y) {
       cmd.fail(std::format("expect_point_in: invalid coordinate '{}' '{}'",
                            pos[1], pos[2]));
       return;
     }
+    const float x = *parsed_x;
+    const float y = *parsed_y;
     if (render_checkpoint_pending(cmd)) return;
     EntityID scope = -1;
     if (!scope_or_done(cmd, "expect_point_in", scope_name, true, scope))

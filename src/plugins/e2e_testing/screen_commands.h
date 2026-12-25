@@ -61,8 +61,13 @@ inline void set_provider(LumaProvider p) {
 inline void set_builtin_provider() {
   auto p = LumaProvider{};
   p.get_mean_luma = []() -> std::optional<float> {
+    std::error_code ec;
+    const std::filesystem::path temp =
+        std::filesystem::temp_directory_path(ec);
+    if (ec)
+      return std::nullopt;
     const auto path =
-        std::filesystem::temp_directory_path() /
+        temp /
         ("afterhours-luma-" +
          std::to_string(
              std::chrono::steady_clock::now().time_since_epoch().count()) +
@@ -70,7 +75,7 @@ inline void set_builtin_provider() {
     if (!graphics::capture_frame(path))
       return std::nullopt;
     auto image = load_image(path);
-    std::filesystem::remove(path);
+    std::filesystem::remove(path, ec);
     if (!image)
       return std::nullopt;
     return mean_luma(*image);

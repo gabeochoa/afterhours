@@ -14,6 +14,8 @@
 #include <variant>
 #include <vector>
 
+#include "../exception_policy.h"
+
 namespace afterhours::native_dialogs {
 
 enum class Kind { OpenFile, SaveFile, Directory };
@@ -67,13 +69,16 @@ class Queue {
             if (async_backend) {
                 start_async(id, request);
             } else {
-                try {
-                    auto result = backend_ ? backend_(request)
-                                           : Result{Error{"No dialog backend"}};
-                    store_completed(id, std::move(result));
-                } catch (const std::exception &e) {
-                    store_completed(id, Error{e.what()});
-                }
+                // Backend failure becomes Error.
+                call_catching_std_exception(
+                    [&] {
+                        auto result = backend_ ? backend_(request)
+                                               : Result{Error{"No dialog backend"}};
+                        store_completed(id, std::move(result));
+                    },
+                    [&](const char *what) {
+                        store_completed(id, Error{what});
+                    });
             }
         }
         drain_inbox();
@@ -115,7 +120,7 @@ class Queue {
             std::lock_guard lock(mutex);
             cancels.emplace(id, CancelFn{});
         }
-        try {
+        const auto start = [&] {
             auto cancel_fn = async_backend(request, [this, id](Result result) {
                 std::lock_guard lock(mutex);
                 if (ignored.erase(id)) return;
@@ -124,11 +129,12 @@ class Queue {
             std::lock_guard lock(mutex);
             if (auto it = cancels.find(id); it != cancels.end())
                 it->second = std::move(cancel_fn);
-        } catch (const std::exception &e) {
+        };
+        call_catching_std_exception(start, [&](const char *what) {
             std::lock_guard lock(mutex);
             cancels.erase(id);
-            inbox.emplace_back(id, Error{e.what()});
-        }
+            inbox.emplace_back(id, Error{what});
+        });
     }
 
     void drain_inbox() {

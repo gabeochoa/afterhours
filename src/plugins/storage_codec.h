@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include "../exception_policy.h"
+
 namespace afterhours::storage {
 
 enum class DecodeStatus { Ok, Migrated, Corrupt, TooNew };
@@ -75,6 +77,8 @@ inline std::optional<int> peek_version(std::string_view text) {
   return env.error.empty() ? std::optional<int>(env.version) : std::nullopt;
 }
 
+template <typename T> struct CodecResult;
+
 template <typename T> class Codec {
 public:
   using EncodeFn = std::function<std::string(const T &)>;
@@ -85,10 +89,9 @@ public:
   Codec(int current_version, EncodeFn encode, DecodeFn decode)
       : version(current_version), encode_fn(std::move(encode)),
         decode_fn(std::move(decode)) {
-    if (version < 1)
-      throw std::invalid_argument("storage::Codec: version must be >= 1");
-    if (!encode_fn || !decode_fn)
-      throw std::invalid_argument("storage::Codec: encode/decode required");
+    if (const std::string error = check(version, encode_fn, decode_fn);
+        !error.empty())
+      throw_or_fatal(std::invalid_argument(error));
   }
 
   Codec(int current_version, EncodeFn encode, DecodeFn decode,
@@ -98,15 +101,38 @@ public:
       migration(static_cast<int>(i) + 1, std::move(migrations[i]));
   }
 
-  Codec &migration(int from_version, MigrationFn fn) {
+  [[nodiscard]] static CodecResult<T>
+  try_create(int current_version, EncodeFn encode, DecodeFn decode,
+             std::vector<MigrationFn> migrations = {}) {
+    if (const std::string error = check(current_version, encode, decode);
+        !error.empty())
+      return {std::nullopt, error};
+    Codec codec(Unchecked{}, current_version, std::move(encode),
+                std::move(decode));
+    for (size_t i = 0; i < migrations.size(); ++i) {
+      if (const std::string error = codec.try_migration(
+              static_cast<int>(i) + 1, std::move(migrations[i]));
+          !error.empty())
+        return {std::nullopt, error};
+    }
+    return {std::move(codec), {}};
+  }
+
+  // Map unchanged on error.
+  std::string try_migration(int from_version, MigrationFn fn) {
     if (from_version < 1 || from_version >= version)
-      throw std::invalid_argument(
-          "storage::Codec: migration source must be in [1, current)");
+      return "storage::Codec: migration source must be in [1, current)";
     if (!fn)
-      throw std::invalid_argument("storage::Codec: empty migration");
+      return "storage::Codec: empty migration";
     if (!migration_map.emplace(from_version, std::move(fn)).second)
-      throw std::invalid_argument(
-          "storage::Codec: duplicate migration for a version");
+      return "storage::Codec: duplicate migration for a version";
+    return {};
+  }
+
+  Codec &migration(int from_version, MigrationFn fn) {
+    if (const std::string error = try_migration(from_version, std::move(fn));
+        !error.empty())
+      throw_or_fatal(std::invalid_argument(error));
     return *this;
   }
 
@@ -172,10 +198,32 @@ public:
   }
 
 private:
+  struct Unchecked {};
+  Codec(Unchecked, int current_version, EncodeFn encode, DecodeFn decode)
+      : version(current_version), encode_fn(std::move(encode)),
+        decode_fn(std::move(decode)) {}
+
+  static std::string check(int current_version, const EncodeFn &encode,
+                           const DecodeFn &decode) {
+    if (current_version < 1)
+      return "storage::Codec: version must be >= 1";
+    if (!encode || !decode)
+      return "storage::Codec: encode/decode required";
+    return {};
+  }
+
   int version;
   EncodeFn encode_fn;
   DecodeFn decode_fn;
   std::map<int, MigrationFn> migration_map;
+};
+
+template <typename T> struct CodecResult {
+  std::optional<Codec<T>> codec;
+  std::string error;
+
+  [[nodiscard]] bool ok() const { return codec.has_value(); }
+  explicit operator bool() const { return ok(); }
 };
 
 inline Codec<std::string> make_string_codec(

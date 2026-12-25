@@ -162,6 +162,8 @@ ALL_TESTS := \
 	music_stream_wrappers_test \
 	synth_beep_test \
 	json_test \
+	no_exceptions_profile_test \
+	no_exceptions_hello_test \
 	mcp_server_test \
 	settings_save_test \
 	settings_comment_test \
@@ -541,6 +543,7 @@ ALL_TESTS += staging_texture_leak_test
 endif
 
 RAYLIB_TESTS := \
+	no_exceptions_hello_test \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
@@ -762,6 +765,10 @@ $(OUT)/spatial_voice_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/audio_stream_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/audio_stream_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/json_test: $(YYJSON_OBJ)
+# Sources static_assert flag.
+$(OUT)/no_exceptions_profile_test: ../src/plugins/files.cpp ../src/plugins/file_watcher.cpp ../src/plugins/settings.cpp $(YYJSON_OBJ)
+$(OUT)/no_exceptions_profile_test: CXXFLAGS_T += -fno-exceptions -DAFTER_HOURS_USE_NONE
+$(OUT)/no_exceptions_hello_test: CXXFLAGS_T += -fno-exceptions
 $(OUT)/mcp_server_test: $(YYJSON_OBJ)
 $(OUT)/settings_comment_test: $(YYJSON_OBJ)
 $(OUT)/settings_table_test: $(YYJSON_OBJ)

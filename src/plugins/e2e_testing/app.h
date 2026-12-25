@@ -126,8 +126,10 @@ struct E2EApp {
     pending_screenshot.clear();
     const std::filesystem::path path =
         screenshot_path(args, name, default_screenshot_dir);
-    if (path.has_parent_path())
-      std::filesystem::create_directories(path.parent_path());
+    if (path.has_parent_path()) {
+      std::error_code ec;
+      std::filesystem::create_directories(path.parent_path(), ec);
+    }
     const auto png = capture_render_texture_png(target);
     if (!png) {
       log_warn("e2e: screenshot '{}' failed to capture", name);

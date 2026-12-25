@@ -23,6 +23,7 @@ namespace ah_std = tl; // fallback to tl::expected/unexpected
 #include <utility>
 #include <vector>
 
+#include "exception_policy.h"
 #include "logging.h"
 #include "type_name.h"
 
@@ -91,18 +92,20 @@ template <typename T> struct Library {
     if (!contains(handle)) {
       log_warn("asking for an item by unknown handle {} for {}", handle,
                type_name<T>());
-      throw std::out_of_range("Library: unknown handle");
+      afterhours::throw_or_fatal(
+          std::out_of_range("Library: unknown handle"));
     }
-    return storage.at(name_for_handle.at(handle).value());
+    return get(*name_for_handle[handle]);
   }
 
   [[nodiscard]] const T &get(Handle handle) const {
     if (!contains(handle)) {
       log_warn("asking for an item by unknown handle {} for {}", handle,
                type_name<T>());
-      throw std::out_of_range("Library: unknown handle");
+      afterhours::throw_or_fatal(
+          std::out_of_range("Library: unknown handle"));
     }
-    return storage.at(name_for_handle.at(handle).value());
+    return get(*name_for_handle[handle]);
   }
 
   [[nodiscard]] bool contains(Handle handle) const {
@@ -114,22 +117,27 @@ template <typename T> struct Library {
     name_for_handle.assign(name_for_handle.size(), std::nullopt);
   }
 
+  // contains() recoverable; missing fatal.
   [[nodiscard]] T &get(const std::string &name) {
-    if (!this->contains(name)) {
+    const auto it = storage.find(name);
+    if (it == storage.end()) {
       log_warn("asking for item: {} but nothing has been loaded with that "
                "name yet {}",
                name.c_str(), type_name<T>());
+      afterhours::throw_or_fatal(std::out_of_range("Library: unknown name"));
     }
-    return storage.at(name);
+    return it->second;
   }
 
   [[nodiscard]] const T &get(const std::string &name) const {
-    if (!this->contains(name)) {
+    const auto it = storage.find(name);
+    if (it == storage.end()) {
       log_warn("asking for item: {} but nothing has been loaded with that "
                "name yet for {}",
                name.c_str(), type_name<T>());
+      afterhours::throw_or_fatal(std::out_of_range("Library: unknown name"));
     }
-    return storage.at(name);
+    return it->second;
   }
 
   [[nodiscard]] bool contains(const std::string &name) const {

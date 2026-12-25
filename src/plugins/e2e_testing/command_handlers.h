@@ -38,6 +38,17 @@ inline std::pair<float, float> e2e_screen_size() {
     return {1280.f, 720.f};  // fallback
 }
 
+// Typo fails command, not runner.
+inline bool coord_args_are_numbers(PendingE2ECommand &cmd, size_t count) {
+    for (size_t i = 0; i < count; ++i) {
+        if (cmd.maybe_coord_arg(i, 1.f)) continue;
+        cmd.fail(std::format("{}: coordinate '{}' is not a number", cmd.name,
+                             cmd.arg(i)));
+        return false;
+    }
+    return true;
+}
+
 namespace resize_steps_detail {
 inline int step = 0;
 inline int start_w = 0, start_h = 0;
@@ -190,6 +201,7 @@ struct HandleClickCommand : System<PendingE2ECommand> {
             cmd.fail("click requires x y arguments");
             return;
         }
+        if (!coord_args_are_numbers(cmd, 2)) return;
 
         auto [sw, sh] = e2e_screen_size();
         test_input::simulate_click(cmd.coord_arg(0, sw), cmd.coord_arg(1, sh));
@@ -206,6 +218,7 @@ struct HandleRightClickCommand : System<PendingE2ECommand> {
             cmd.fail("right_click requires x y arguments");
             return;
         }
+        if (!coord_args_are_numbers(cmd, 2)) return;
 
         auto [sw, sh] = e2e_screen_size();
         test_input::simulate_right_click(cmd.coord_arg(0, sw),
@@ -223,6 +236,7 @@ struct HandleMiddleClickCommand : System<PendingE2ECommand> {
             cmd.fail("middle_click requires x y arguments");
             return;
         }
+        if (!coord_args_are_numbers(cmd, 2)) return;
 
         auto [sw, sh] = e2e_screen_size();
         test_input::simulate_middle_click(cmd.coord_arg(0, sw),
@@ -241,6 +255,7 @@ struct HandleMiddleDownCommand : System<PendingE2ECommand> {
             cmd.fail("middle_down requires x y arguments");
             return;
         }
+        if (!coord_args_are_numbers(cmd, 2)) return;
 
         auto [sw, sh] = e2e_screen_size();
         test_input::set_mouse_position(cmd.coord_arg(0, sw),
@@ -279,6 +294,7 @@ struct HandleRightDownCommand : System<PendingE2ECommand> {
             cmd.fail("right_down requires x y arguments");
             return;
         }
+        if (!coord_args_are_numbers(cmd, 2)) return;
 
         auto [sw, sh] = e2e_screen_size();
         test_input::simulate_right_press(cmd.coord_arg(0, sw),
@@ -318,6 +334,7 @@ struct HandleDoubleClickCommand : System<PendingE2ECommand> {
             cmd.fail("double_click requires x y arguments");
             return;
         }
+        if (!coord_args_are_numbers(cmd, 2)) return;
 
         using namespace double_click_detail;
         auto [sw, sh] = e2e_screen_size();
@@ -367,6 +384,7 @@ struct HandleTripleClickCommand : System<PendingE2ECommand> {
             cmd.fail("triple_click requires x y arguments");
             return;
         }
+        if (!coord_args_are_numbers(cmd, 2)) return;
 
         using namespace triple_click_detail;
         auto [sw, sh] = e2e_screen_size();
@@ -403,6 +421,7 @@ struct HandleDragCommand : System<PendingE2ECommand> {
             cmd.fail("drag requires x1 y1 x2 y2 arguments");
             return;
         }
+        if (!coord_args_are_numbers(cmd, 4)) return;
 
         auto [sw, sh] = e2e_screen_size();
         test_input::simulate_click(cmd.coord_arg(0, sw), cmd.coord_arg(1, sh));
@@ -421,6 +440,7 @@ struct HandleMouseMoveCommand : System<PendingE2ECommand> {
             cmd.fail("mouse_move requires x y arguments");
             return;
         }
+        if (!coord_args_are_numbers(cmd, 2)) return;
 
         auto [sw, sh] = e2e_screen_size();
         test_input::set_mouse_position(cmd.coord_arg(0, sw),
@@ -455,6 +475,7 @@ struct HandleMouseDownCommand : System<PendingE2ECommand> {
             cmd.fail("mouse_down requires x y arguments");
             return;
         }
+        if (!coord_args_are_numbers(cmd, 2)) return;
 
         auto [sw, sh] = e2e_screen_size();
         press_mouse_at(cmd.coord_arg(0, sw), cmd.coord_arg(1, sh));
@@ -619,6 +640,7 @@ struct HandleDragToCommand : System<PendingE2ECommand> {
             cmd.fail("drag_to requires x1 y1 x2 y2 arguments");
             return;
         }
+        if (!coord_args_are_numbers(cmd, 4)) return;
 
         // Keyed on the line, not is_retry: reset_retry() clears Retry back to
         // Ready every frame, so is_retry() reset the phase on every frame and

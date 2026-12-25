@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "../../blend.h"
@@ -1619,8 +1618,10 @@ inline bool textured_quad_render_texture(const graphics::RenderTextureType &src,
   if (state.failed)
     return false;
 #ifdef AFTER_HOURS_USE_VULKAN
+  // Failed stops per-frame error.
   log_error("@notimplemented textured_quad_render_texture on the Vulkan backend");
-  throw std::runtime_error("textured_quad_render_texture is not implemented on the Vulkan backend");
+  state.failed = true;
+  return false;
 #endif
   if (!state.ready) {
     static constexpr const char *VS_SOURCE = R"MSL(

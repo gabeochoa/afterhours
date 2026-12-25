@@ -335,6 +335,28 @@ SOFTWARE.
 #include <iostream>
 #include <stdexcept>
 
+// afterhours patch: -fno-exceptions aborts rather than inventing folder.
+#if defined(_MSC_VER) && !defined(__clang__)
+#if defined(_CPPUNWIND)
+#define SAGO_PLATFORM_FOLDERS_EXCEPTIONS 1
+#else
+#define SAGO_PLATFORM_FOLDERS_EXCEPTIONS 0
+#endif
+#elif defined(__cpp_exceptions)
+#define SAGO_PLATFORM_FOLDERS_EXCEPTIONS 1
+#else
+#define SAGO_PLATFORM_FOLDERS_EXCEPTIONS 0
+#endif
+[[noreturn]] static void sago_platform_folders_fail(const std::string& message) {
+#if SAGO_PLATFORM_FOLDERS_EXCEPTIONS
+    throw std::runtime_error(message);
+#else
+    std::fprintf(stderr, "afterhours: fatal: %s\n", message.c_str());
+    std::fflush(stderr);
+    std::abort();
+#endif
+}
+
 #ifndef _WIN32
 
 #include <pwd.h>
@@ -366,12 +388,12 @@ static std::string getHome() {
     std::vector<char> buffer;
     buffer.resize(bufsize);
     int error_code = getpwuid_r(uid, &pwd, buffer.data(), buffer.size(), &pw);
-    if (error_code) {
-        throw std::runtime_error("Unable to get passwd struct.");
+    if (error_code || !pw) {
+        sago_platform_folders_fail("Unable to get passwd struct.");
     }
     const char* tempRes = pw->pw_dir;
     if (!tempRes) {
-        throw std::runtime_error("User has no home directory");
+        sago_platform_folders_fail("User has no home directory");
     }
     res = tempRes;
     return res;
@@ -413,8 +435,8 @@ std::string win32_utf16_to_utf8(const wchar_t* wstr) {
     }
     if (actualSize == 0) {
         // WideCharToMultiByte return 0 for errors.
-        throw std::runtime_error("UTF16 to UTF8 failed with error code: " +
-                                 std::to_string(GetLastError()));
+        sago_platform_folders_fail("UTF16 to UTF8 failed with error code: " +
+                                   std::to_string(GetLastError()));
     }
     return res;
 }
@@ -438,7 +460,7 @@ static std::string GetKnownWindowsFolder(REFKNOWNFOLDERID folderId,
     FreeCoTaskMemory scopeBoundMemory(wszPath);
 
     if (!SUCCEEDED(hr)) {
-        throw std::runtime_error(errorMsg);
+        sago_platform_folders_fail(errorMsg);
     }
     return sago::internal::win32_utf16_to_utf8(wszPath);
 }
@@ -477,7 +499,7 @@ static void throwOnRelative(const char* envName, const char* envValue) {
             "Environment \"%s\" does not start with an '/'. XDG specifies that "
             "the value must be absolute. The current value is: \"%s\"",
             envName, envValue);
-        throw std::runtime_error(buffer);
+        sago_platform_folders_fail(buffer);
     }
 }
 
@@ -600,19 +622,21 @@ static void PlatformFoldersAddFromFile(
             line.find("_DIR") == std::string::npos) {
             continue;
         }
-        try {
-            std::size_t splitPos = line.find('=');
-            std::string key = line.substr(0, splitPos);
-            std::size_t valueStart = line.find('"', splitPos);
-            std::size_t valueEnd = line.find('"', valueStart + 1);
-            std::string value =
-                line.substr(valueStart + 1, valueEnd - valueStart - 1);
-            folders[key] = value;
-        } catch (std::exception& e) {
+        // afterhours patch: bounds, malformed line skipped both profiles.
+        const std::size_t splitPos = line.find('=');
+        const std::size_t valueStart =
+            splitPos == std::string::npos ? std::string::npos
+                                          : line.find('"', splitPos);
+        const std::size_t valueEnd = valueStart == std::string::npos
+                                         ? std::string::npos
+                                         : line.find('"', valueStart + 1);
+        if (valueEnd == std::string::npos) {
             std::cerr << "WARNING: Failed to process \"" << line << "\" from \""
-                      << filename << "\". Error: " << e.what() << "\n";
+                      << filename << "\". Error: malformed line\n";
             continue;
         }
+        folders[line.substr(0, splitPos)] =
+            line.substr(valueStart + 1, valueEnd - valueStart - 1);
     }
 }
 
@@ -640,12 +664,16 @@ static void PlatformFoldersFillData(
 PlatformFolders::PlatformFolders() {
 #if !defined(_WIN32) && !defined(__APPLE__)
     this->data = new PlatformFolders::PlatformFoldersData();
+#if SAGO_PLATFORM_FOLDERS_EXCEPTIONS
     try {
         PlatformFoldersFillData(data->folders);
     } catch (...) {
         delete this->data;
         throw;
     }
+#else
+    PlatformFoldersFillData(data->folders);
+#endif
 #endif
 }
 

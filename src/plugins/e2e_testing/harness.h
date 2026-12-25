@@ -91,11 +91,11 @@ inline E2EArgs parse_e2e_args(int argc, char *argv[]) {
     } else if (key == "--screenshot-dir") {
       args.screenshot_dir = value();
     } else if (key == "--timeout" || key == "--e2e-timeout") {
-      args.timeout_seconds = std::stof(value());
+      args.timeout_seconds = require_number<float>(value());
     } else if (key == "--slow") {
       args.slow_mode = true;
     } else if (key == "--slow-delay") {
-      args.slow_delay = std::stof(value());
+      args.slow_delay = require_number<float>(value());
       args.slow_mode = true;
     } else if (key == "--update-baselines") {
       args.update_baselines = true;
@@ -106,17 +106,17 @@ inline E2EArgs parse_e2e_args(int argc, char *argv[]) {
       // --e2e-speed is kart's spelling of the same knob. Both accepted rather
       // than making one project rename its scripts.
     } else if (arg == "--time-scale" || arg == "--e2e-speed") {
-      args.time_scale = std::stof(next(i));
+      args.time_scale = require_number<float>(next(i));
     } else if (arg == "--capture-interval") {
-      args.capture_interval = std::stoi(next(i));
+      args.capture_interval = require_number<int>(next(i));
     } else if (arg == "--results-json") {
       args.results_json = next(i);
     } else if (key == "--time-scale" || key == "--e2e-speed") {
-      args.time_scale = std::stof(value());
+      args.time_scale = require_number<float>(value());
     } else if (key == "--capture-interval") {
-      args.capture_interval = std::stoi(value());
+      args.capture_interval = require_number<int>(value());
     } else if (key == "--capture-scale") {
-      const int scale = std::stoi(value());
+      const int scale = require_number<int>(value());
       args.capture_scale = scale > 1 ? scale : 1;
     }
   }
@@ -135,11 +135,13 @@ inline std::string screenshot_path(const E2EArgs &args, const std::string &name,
 }
 
 inline int count_e2e_scripts(const std::string &dir) {
-  if (dir.empty() || !std::filesystem::is_directory(dir))
+  std::error_code ec;
+  if (dir.empty() || !std::filesystem::is_directory(dir, ec))
     return 0;
   int count = 0;
-  for (const auto &entry : std::filesystem::directory_iterator(dir))
-    if (entry.path().extension() == ".e2e")
+  for (std::filesystem::directory_iterator it(dir, ec), end;
+       !ec && it != end; it.increment(ec))
+    if (it->path().extension() == ".e2e")
       ++count;
   return count;
 }

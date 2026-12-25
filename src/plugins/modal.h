@@ -10,6 +10,7 @@
 #include "../core/entity_query.h"
 #include "../core/system.h"
 #include "../developer.h"
+#include "../exception_policy.h"
 #include "../drawing_helpers.h"
 #include "animation.h"
 #include "color.h"
@@ -226,9 +227,9 @@ struct modal : developer::Plugin {
             auto *root = EntityHelper::get_singleton_cmp<ModalRoot>();
             if (!root) {
                 log_error("ModalRoot singleton not found");
-                throw std::runtime_error(
+                throw_or_fatal(std::runtime_error(
                     "ModalRoot not initialized. Call "
-                    "modal::enforce_singletons() first.");
+                    "modal::enforce_singletons() first."));
             }
             return *root;
         }
