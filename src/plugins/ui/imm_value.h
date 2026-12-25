@@ -397,7 +397,7 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   const float key_page = sane(keys_cfg.page, 0.10f);
   const bool opted_in = config.slider_keys.has_value();
   const bool full_keys = opted_in && !config.disabled;
-  // Assign cb: addComponentIfMissing would keep last frame's step.
+  // Assign: IfMissing keeps last frame's step.
   slider_bg.addComponentIfMissing<ui::HasLeftRightListener>(
                 [](Entity &, int) {})
       .cb = [apply_slider_value, &sliderState, opted_in, full_keys, key_step,

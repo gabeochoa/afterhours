@@ -54,11 +54,11 @@ struct Fixture {
       b->get<HasLeftRightListener>().cb(*b, dir);
     testing::input_injector::reset_all();
     testing::test_input::detail::test_mode = false;
-    frame(); // the pending change reaches the caller's value here
+    frame();
   }
 };
 bool near(float a, float b) { return std::fabs(a - b) < 1e-5f; }
-} // namespace
+}
 
 TEST(home_and_end_are_the_ends_of_the_track) {
   Fixture f;
@@ -84,9 +84,9 @@ TEST(pages_and_shift_arrows_move_by_their_own_steps) {
   f.press(keys::PAGE_DOWN);
   f.press(keys::PAGE_DOWN);
   CHECK(near(f.value, 0.40f));
-  f.arrow(1); // the arrow step the slider always had
+  f.arrow(1);
   CHECK(near(f.value, 0.41f));
-  f.arrow(1, true); // ten of them
+  f.arrow(1, true);
   CHECK(near(f.value, 0.51f));
   f.arrow(-1, true);
   CHECK(near(f.value, 0.41f));
@@ -140,13 +140,13 @@ TEST(a_slider_nobody_asked_about_keeps_the_arrows_only) {
 TEST(only_the_focused_slider_answers) {
   Fixture f;
   f.extra.with_slider_keys();
-  f.frame(); // never focused
+  f.frame();
   f.press(keys::END);
   CHECK(near(f.value, 0.5f));
   f.focus();
   f.h.context().add_input_gate("modal", [](EntityID) { return false; });
   f.press(keys::END);
-  CHECK(near(f.value, 0.5f)); // a modal above it owns the keyboard
+  CHECK(near(f.value, 0.5f));
   f.h.context().remove_input_gate("modal");
   f.press(keys::END);
   CHECK(near(f.value, 1.f));
@@ -168,7 +168,7 @@ TEST(the_step_follows_the_config_across_frames) {
   f.frame();
   f.focus();
   f.arrow(1, true);
-  CHECK(near(f.value, 0.51f)); // not opted in yet
+  CHECK(near(f.value, 0.51f));
   f.extra.with_slider_keys(SliderKeys{.step = 0.05f});
   f.frame();
   f.arrow(1);
@@ -176,7 +176,7 @@ TEST(the_step_follows_the_config_across_frames) {
   f.extra = ComponentConfig{};
   f.frame();
   f.arrow(1, true);
-  CHECK(near(f.value, 0.57f)); // withdrawn again
+  CHECK(near(f.value, 0.57f));
   ComponentConfig merged;
   merged.apply_overrides_from(ComponentConfig{}.with_slider_keys());
   CHECK(merged.slider_keys.has_value());
