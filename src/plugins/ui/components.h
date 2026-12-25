@@ -136,9 +136,9 @@ struct DoesNotTakeFocus : BaseComponent {};
 struct Hoverable : BaseComponent {};
 
 struct HasDragListener : BaseComponent {
-  // Held at last HandleDrags; false on release frame (cb still fires).
+  // False on release; callback still fires.
   bool down = false;
-  // Past threshold, latched for press. down has no dead zone.
+  // Latched; down has no dead zone.
   bool dragging = false;
   std::optional<float> threshold_px;
   bool config_owned = false;

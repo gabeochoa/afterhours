@@ -26,7 +26,7 @@ struct Rig {
   template <typename Build>
   void frame(Build &&build, float x, float y, bool down) {
     h.begin_frame();
-    ctx().set_hot(ctx().ROOT); // BeginUIContextManager
+    ctx().set_hot(ctx().ROOT);
     build();
     h.layout_only();
     auto &m = ctx().mouse;
@@ -71,7 +71,7 @@ struct Rig {
       sys.once(0.f);
     }
     if (!down)
-      ctx().set_active(ctx().ROOT); // EndUIContextManager
+      ctx().set_active(ctx().ROOT);
   }
 };
 
@@ -84,7 +84,7 @@ ComponentConfig rail_config(float threshold) {
       .with_debug_name("rail");
 }
 
-} // namespace
+}
 
 TEST(drag_listener_wins_over_reorder_and_plain_rows_still_reorder) {
   Rig r;
@@ -156,33 +156,33 @@ TEST(plain_div_scrubs_with_no_dead_zone_and_holds_hot_and_focus) {
   };
 
   r.frame(build, 112, 50, true);
-  CHECK(callbacks == 1); // the press itself, no threshold first
+  CHECK(callbacks == 1);
   CHECK(r.ctx().is_active(rail));
   CHECK(r.ctx().has_focus(rail));
 
-  r.frame(build, 112, 51, true); // 1px: held, not a drag yet
+  r.frame(build, 112, 51, true);
   CHECK(down_at_build);
   CHECK(!dragging_at_build);
 
-  r.frame(build, 112, 54, true); // 4px, under the global 6
+  r.frame(build, 112, 54, true);
   CHECK(!r.ctx().mouse.press_moved);
-  r.frame(build, 500, 500, true); // swept well off the rail
+  r.frame(build, 500, 500, true);
   CHECK(down_at_build);
   CHECK(dragging_at_build);
-  CHECK(r.ctx().is_hot(rail)); // so the resize cursor holds all sweep
+  CHECK(r.ctx().is_hot(rail));
   CHECK(r.ctx().is_active(rail));
 
-  r.frame(build, 112, 50, true); // back to the anchor: still a drag
+  r.frame(build, 112, 50, true);
   CHECK(dragging_at_build);
   r.frame(build, 112, 50, true);
   CHECK(dragging_at_build);
 
   const int before_release = callbacks;
   r.frame(build, 112, 90, false);
-  CHECK(callbacks == before_release + 1); // final position lands
+  CHECK(callbacks == before_release + 1);
   CHECK(release_y == 90.f);
   r.frame(build, 112, 90, false);
-  CHECK(!down_at_build); // and the next build is not held
+  CHECK(!down_at_build);
   CHECK(!dragging_at_build);
 }
 
@@ -209,15 +209,15 @@ TEST(child_button_tap_and_small_threshold_claim) {
   r.frame(build, 40, 15, true);
   CHECK(r.ctx().is_active(mark));
   r.frame(build, 40, 15, false);
-  CHECK(clicks == 1); // a tap is the child's
+  CHECK(clicks == 1);
   CHECK(drags == 0);
 
   r.frame(build, 40, 15, true);
-  r.frame(build, 44, 15, true); // 4px: past the rail's 2, under the global 6
+  r.frame(build, 44, 15, true);
   CHECK(r.ctx().is_active(rail));
   CHECK(drags >= 1);
   r.frame(build, 44, 15, false);
-  CHECK(clicks == 1); // never a click as well
+  CHECK(clicks == 1);
 }
 
 TEST(large_threshold_row_keeps_a_ten_pixel_tap) {
@@ -237,7 +237,7 @@ TEST(large_threshold_row_keeps_a_ten_pixel_tap) {
     b.ent().get<HasClickListener>().cb = [&](Entity &) { ++clicks; };
   };
   r.frame(build, 40, 15, true);
-  r.frame(build, 50, 15, true); // past the global 6, inside this row's 20
+  r.frame(build, 50, 15, true);
   CHECK(r.ctx().mouse.press_moved);
   CHECK(drags == 0);
   r.frame(build, 50, 15, false);
@@ -262,7 +262,7 @@ TEST(fast_flick_that_crosses_and_releases_is_a_drag_not_a_tap) {
     b.ent().get<HasClickListener>().cb = [&](Entity &) { ++clicks; };
   };
   r.frame(build, 40, 15, true);
-  r.frame(build, 90, 15, false); // crossed and let go between frames
+  r.frame(build, 90, 15, false);
   CHECK(drags == 1);
   CHECK(clicks == 0);
 }
@@ -286,7 +286,7 @@ TEST(hoverable_child_yields_and_hoverable_overlay_wins) {
               .with_hoverable());
     };
     r.frame(build, 40, 15, true);
-    CHECK(drags == 0); // the child took the press
+    CHECK(drags == 0);
     r.frame(build, 60, 15, true);
     CHECK(r.ctx().is_active(rail));
     CHECK(drags >= 1);
@@ -309,7 +309,7 @@ TEST(hoverable_child_yields_and_hoverable_overlay_wins) {
     };
     r.frame(build, 40, 15, true);
     r.frame(build, 90, 15, true);
-    CHECK(drags == 0); // painted on top, and not its child
+    CHECK(drags == 0);
   }
 }
 
@@ -404,7 +404,7 @@ TEST(button_still_activates_on_press_and_then_drags) {
     b.ent().get<HasClickListener>().cb = [&](Entity &) { ++clicks; };
   };
   r.frame(build, 40, 20, true);
-  CHECK(clicks == 1); // theme default is press; a scrubber is a div
+  CHECK(clicks == 1);
   CHECK(drags == 1);
   r.frame(build, 90, 20, true);
   CHECK(drags >= 2);

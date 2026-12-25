@@ -920,7 +920,7 @@ struct ResolveHitTarget : SystemWithUIContext<> {
       visit(*e, winner, best_layer);
     }
 
-    // Ancestor claims past its threshold, release frame included (flick).
+    // Release frame included (flick).
     if (context->mouse.left_down || context->mouse.just_released) {
       const EntityID drag_parent =
           detail::nearest_drag_ancestor(context->active_id);
@@ -1377,7 +1377,7 @@ struct HandleDrags : SystemWithUIContext<ui::HasDragListener> {
           hasDragListener.dragging ||
           context->mouse.moved_past_press(
               detail::drag_threshold_px(entity.id));
-      // down=held not active; cb gets release with dragging latched.
+      // down=held; callback gets latched release.
       hasDragListener.down = context->mouse.left_down;
       if (hasDragListener.cb)
         hasDragListener.cb(entity);
@@ -2251,7 +2251,6 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
             const RectangleType drawn =
                 detail::apply_ancestor_transform(child, child_cmp.rect());
 
-            // One press, one drag: listener already owns it.
             if (detail::press_has_drag_listener(ctx->active_id))
               continue;
             if (detail::point_in_hit_rect(child, child_cmp, ctx->mouse.pos)) {

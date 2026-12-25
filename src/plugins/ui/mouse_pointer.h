@@ -92,7 +92,7 @@ struct MousePointerState {
     return dx * dx + dy * dy > move_dead_zone_px * move_dead_zone_px;
   }
 
-  // Direct ask also answers release frame (press_moved cleared).
+  // Also answers release frame.
   [[nodiscard]] bool moved_past_press(float px) const {
     const float dx = pos.x - press_pos.x;
     const float dy = pos.y - press_pos.y;

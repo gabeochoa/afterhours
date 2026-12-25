@@ -1029,17 +1029,13 @@ struct ComponentConfig {
     return *this;
   }
 
-  /// Press-drag-release on this element. Hit-testable, press+hot locked
-  /// to it, drag_down() immediate next build, dragging() past threshold.
-  /// Child press: tap before threshold, this claims after; listener wins
-  /// over reorder (one drag). Focus/Tab stop unless opted out; button
-  /// click still fires (scrubber = div); own-drag widgets keep callback.
+  /// Drag listener: child tap before threshold, listener wins reorder.
   ComponentConfig &with_draggable(bool enabled = true) {
     drag_listener = enabled;
     return *this;
   }
 
-  /// Callback every owned frame, release included.
+  /// Every owned frame, release included.
   ComponentConfig &
   with_drag_listener(std::function<void(Entity &)> callback) {
     drag_listener = true;
@@ -1047,7 +1043,7 @@ struct ComponentConfig {
     return *this;
   }
 
-  /// Rect pixels, default 6; implies draggable; 0 = any movement.
+  /// Rect px, default 6; 0 = any movement.
   ComponentConfig &with_drag_threshold(float px) {
     drag_listener = true;
     drag_threshold_px = std::isfinite(px) ? std::max(0.f, px) : 0.f;

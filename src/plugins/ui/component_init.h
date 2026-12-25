@@ -261,7 +261,7 @@ inline void apply_flags(Entity &entity, const ComponentConfig &config) {
   }
   entity.toggleComponent<IsDisabled>(config.disabled);
   entity.toggleComponent<ShouldHide>(config.hidden);
-  // Config owns only its listener; widget listener gets threshold, keeps cb.
+  // Widget listener gets threshold, keeps callback.
   if (config.drag_listener) {
     const bool fresh = entity.is_missing<HasDragListener>();
     auto &drag = entity.addComponentIfMissing<HasDragListener>(
