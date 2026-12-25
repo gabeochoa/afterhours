@@ -1,6 +1,6 @@
 #pragma once
 
-// Application entry (one TU): imm.h + systems, renderers, theme I/O.
+// One TU: systems, renderers, theme I/O.
 
 #include "imm.h"
 #include "theme_io.h"

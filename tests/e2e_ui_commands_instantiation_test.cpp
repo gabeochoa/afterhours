@@ -1,4 +1,4 @@
-// Registers full pack: templates hide missing names until built.
+// Templates hide missing names until built.
 
 #define AFTER_HOURS_USE_NONE 1
 #define AFTER_HOURS_ENABLE_E2E_TESTING 1
@@ -17,7 +17,6 @@ int main() {
   SystemManager systems;
   testing::ui_commands::register_full_pack<ui::DefaultAction>(systems);
 
-  // Unknown handler must consume it, not leave it for next frame.
   Entity &entity = collection.createEntity();
   auto &cmd = entity.addComponent<testing::PendingE2ECommand>();
   cmd.name = "no_such_command";

@@ -7,7 +7,6 @@
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
 
-// header_checks.py names any renderer/systems/solver return.
 #include <afterhours/src/plugins/ui/imm.h>
 
 #include <cstdio>

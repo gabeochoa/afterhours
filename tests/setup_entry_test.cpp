@@ -1,5 +1,3 @@
-// setup.h alone must init, lay out and draw with both renderers.
-
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
 
@@ -28,10 +26,9 @@ struct Screen : System<DefaultUIContext> {
     label(ctx, mk(right.ent(), 0), "Panel");
   }
 };
-} // namespace
+}
 
 int main() {
-  // What ui::run() wires: input collector, read by debug renderer.
   input::add_singleton_components(EntityHelper::createEntity(),
                                   ui::default_keymap<DefaultAction>());
   SystemManager systems;
@@ -40,7 +37,6 @@ int main() {
                               std::make_unique<Screen>());
   ui::register_render_systems<DefaultAction>(systems);
 
-  // Batched bridge too: the header owes both renderers.
   SystemManager batched;
   ui::register_batched_render_systems<DefaultAction>(batched);
   ui::register_layout_systems<DefaultAction>(batched);

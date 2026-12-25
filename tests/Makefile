@@ -1025,7 +1025,6 @@ win-vulkan: $(WIN_VULKAN_BINS)
 
 # Runs every test even when one fails, then reports. The old loop dropped each
 # exit code, so only the last test's status escaped and a red suite read green.
-# Slow gate, in check-boundaries so CI and local run the same check.
 check-headers:
 	HEADER_CHECK_CXX="$(CXX)" BREW_PREFIX="$(BREW_PREFIX)" RAYLIB_PREFIX="$(RAYLIB_PREFIX)" python3 header_checks.py
 .PHONY: check-headers

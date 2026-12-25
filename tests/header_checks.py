@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Self-contained headers + closure budgets. --measure prints closures."""
 
 import concurrent.futures
 import os
@@ -43,7 +42,7 @@ IMM_FORBIDDEN = ("src/plugins/ui/rendering.h", "src/plugins/ui/systems.h",
                  "src/plugins/autolayout.h", "src/plugins/ui/theme_io.h",
                  "src/plugins/files.h", "src/plugins/ui/utilities.h")
 
-# Ceilings just over measured; forbidden list is the sharp edge.
+# Forbidden list is the sharp edge.
 BUDGETS = {
     "ah": ("ah.h", "none", 21, 110000, ()),
     "imm": ("src/plugins/ui/imm.h", "none", 108, 889000,
@@ -172,7 +171,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="afterhours-headers-") as work:
         include_flags(work)
 
-        # The gate has to be able to go red before its green means anything.
+        # Gate must be able to go red.
         broken = compile_snippet(
             work, "#include <afterhours/src/clock.h>\n"
                   "int broken = afterhours::no_such_name;\n", "none")
@@ -194,7 +193,7 @@ def main():
                 failures += budget_failures(name, budget, files, size)
 
         if not measure:
-            # setup.h must break the imm.h budget, or the list names nothing real.
+            # setup.h must break the imm.h budget.
             files, size = measured["setup"]
             if not budget_failures("imm", BUDGETS["imm"], files, size):
                 failures.append("self-test: setup.h passes the imm.h budget")

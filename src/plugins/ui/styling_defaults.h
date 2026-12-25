@@ -133,7 +133,7 @@ struct UIStylingDefaults {
   // Validation configuration for design rule enforcement
   ValidationConfig validation;
 
-  // Out of line: ComponentConfig isn't complete here.
+  // ComponentConfig incomplete here.
   UIStylingDefaults();
   ~UIStylingDefaults();
 

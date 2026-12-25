@@ -1,6 +1,6 @@
 #pragma once
 
-// Screen entry: widgets, no renderer/systems/solver. Optional headers stay separate.
+// Widgets only; optional headers separate.
 
 #include "component_config.h"
 #include "component_init.h"
