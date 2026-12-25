@@ -988,9 +988,7 @@ struct input : developer::Plugin {
     }
 #endif
 
-    // Lazy and non-zero only, so a wheel injected after an early read isn't
-    // lost; the mouse-edge clock shares one remainder across managers.
-    // No momentum identity: sokol carries no phase or gesture.
+    // Lazy, non-zero only: a wheel injected after a read must not be lost.
     static wheel::Frame &ensure_wheel_frame() {
         auto &w = wheel::frame();
         const std::uint64_t now = mouse_edges::frame();

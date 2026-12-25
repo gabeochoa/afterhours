@@ -1,7 +1,5 @@
 #pragma once
 
-// Below the input plugin and the test injector, which both reach it.
-
 #include <cstdint>
 
 #include "plugins/wheel_delta.h"

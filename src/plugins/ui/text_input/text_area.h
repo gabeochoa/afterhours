@@ -325,7 +325,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
       state.scroll_offset_y, 0.f,
       std::max(0.f, static_cast<float>(vlines.size()) * line_height - viewport_height));
 
-  // Wheel scrolling on hover; the field claims only what it can use.
   {
     const float max_scroll =
         std::max(0.f, static_cast<float>(vlines.size()) * line_height -

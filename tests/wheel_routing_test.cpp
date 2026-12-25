@@ -60,7 +60,7 @@ struct Nested {
   }
 };
 
-} // namespace
+}
 
 TEST(the_innermost_view_takes_the_notch) {
   Nested n;
@@ -179,7 +179,7 @@ TEST(a_text_area_is_in_the_same_bargain) {
   const auto frame = [&](float dy) {
     input::reset_wheel_routing();
     testing::input_injector::set_mouse_wheel(0, dy);
-    build(); // the field claims during the build
+    build();
     HandleScrollInput<ui_test::TestInputAction> route;
     route.once(0.f);
     route.context = &h.context();
