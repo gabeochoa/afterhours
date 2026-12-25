@@ -751,9 +751,7 @@ private:
              (std::hash<uint32_t>{}(id.key) * 0x9e3779b97f4a7c15ull);
     }
   };
-  // First-seen order for the batcher's life; the map avoids scanning.
-  // Measured (200k random adds, -O2, busy M4 Max): at 500 models the old
-  // scan was 1.0-1.4us/add vs the map's 11-94ns; at 2,000, 4-5us vs 35-86ns.
+  // First-seen order for the batcher's life.
   std::vector<Group> groups;
   std::unordered_map<GroupId, size_t, GroupIdHash> index;
 

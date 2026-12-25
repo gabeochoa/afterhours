@@ -613,7 +613,7 @@ int main() {
     for (size_t i : order) {
       wide.add(many[i], {static_cast<float>(i), 0, 0}, 0.f, {1, 1, 1});
       if (i % 100 == 0)
-        wide.add(many[i], {0, 0, 0}, 0.f, {1, 1, 1}, 7); // a keyed group too
+        wide.add(many[i], {0, 0, 0}, 0.f, {1, 1, 1}, 7);
       wide.add(many[i], {0, 1, 0}, 0.f, {1, 1, 1});
     }
     check(wide.group_count() == 606, "600 models and 6 keys make 606 groups");
