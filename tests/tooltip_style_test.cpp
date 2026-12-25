@@ -128,7 +128,6 @@ ElementResult anchor(ImmTestHarness &h, int slot, float x, float y,
                  .with_tooltip_gap(0.f));
 }
 
-// Fill, not backdrop: a rounded border arc crosses that pixel too.
 std::optional<Painted> painted_anchor(ImmTestHarness &h,
                                       ComponentConfig config = {}) {
   h.begin_frame();
@@ -138,6 +137,7 @@ std::optional<Painted> painted_anchor(ImmTestHarness &h,
   return paint_tooltip(h);
 }
 
+// Fill, not backdrop: a rounded border arc crosses that pixel too.
 bool corner_is_fill(const Painted &p) {
   return same(pixel(p.img, static_cast<int>(p.box.x) + 1,
                     static_cast<int>(p.box.y) + 1),
@@ -148,7 +148,7 @@ RectangleType grown(const RectangleType &r, float by) {
   return {r.x - by, r.y - by, r.width + 2 * by, r.height + 2 * by};
 }
 
-} // namespace
+}
 
 TEST(no_style_anywhere_paints_the_tooltip_it_always_did) {
   ImmTestHarness h;

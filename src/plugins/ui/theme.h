@@ -335,7 +335,7 @@ struct FontSizing {
 
 using FontSize = FontSizing::Tier;
 
-// Each field resolves alone; an empty style is today's tooltip.
+// Each field resolves independently.
 struct TooltipStyle {
   std::optional<Color> background;
   std::optional<Color> foreground;

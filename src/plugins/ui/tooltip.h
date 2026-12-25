@@ -167,7 +167,6 @@ resolve_tooltip_style(const Theme &theme,
 
   const Color background = own.background.value_or(
       themed.background.value_or(theme.raised_surface()));
-  // Automatic text goes against the background that got picked.
   const Color foreground = own.foreground.value_or(themed.foreground.value_or(
       colors::auto_text_color(background, theme.font, theme.darkfont)));
   const Color border =
@@ -185,7 +184,7 @@ resolve_tooltip_style(const Theme &theme,
           resolve_roundness(px, 0.f, box), std::bitset<4>().set()};
 }
 
-} // namespace detail
+}
 
 // Drawn last and outside the layout tree, so it sits over whatever it
 // describes rather than being clipped by it.
