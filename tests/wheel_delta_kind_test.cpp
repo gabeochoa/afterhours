@@ -65,7 +65,7 @@ TEST(precise_speed_defaults_to_todays_feel) {
   CHECK_APPROX(scroll.scroll_speed_precise.value, scroll.scroll_speed.value);
 
   wheel_over(h, view, 0, -1, WheelDeltaKind::Precise);
-  CHECK_APPROX(scroll.scroll_target.y, 20.f); // pixels(20), as the float meant
+  CHECK_APPROX(scroll.scroll_target.y, 20.f);
   testing::input_injector::reset_all();
   testing::test_input::detail::test_mode = false;
 }

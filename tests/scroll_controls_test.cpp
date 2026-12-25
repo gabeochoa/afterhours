@@ -251,7 +251,7 @@ TEST(the_default_bar_is_six_drawn_and_sixteen_to_grab) {
   const auto m = scrollbar_metrics(s.sv(), ScalingMode::Proportional, 720.f);
   CHECK_APPROX(m.thickness, 6.f);
   CHECK_APPROX(m.hit_thickness, 16.f);
-  CHECK_APPROX(m.hover_thickness, 6.f); // widening stays opt-in
+  CHECK_APPROX(m.hover_thickness, 6.f);
   s.h.context().mouse.pos = {188, 10};
   s.h.context().mouse.just_pressed = true;
   s.h.context().mouse.left_down = true;
