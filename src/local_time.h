@@ -75,7 +75,7 @@ inline std::int64_t days_from_civil(int y, int m, int d) {
 }
 }
 
-// Strict ISO 8601, optional fraction/offset; no zone is UTC, invalid dates nullopt.
+// No zone means UTC.
 [[nodiscard]] inline std::optional<std::chrono::system_clock::time_point>
 parse_iso8601(std::string_view s) {
   using namespace local_time_detail;
@@ -90,7 +90,7 @@ parse_iso8601(std::string_view s) {
   if (mo < 1 || mo > 12 || d < 1 || d > days[mo - 1] + (mo == 2 && leap) ||
       h > 23 || mi > 59 || sec > 60)
     return std::nullopt;
-  if (sec == 60) sec = 59; // a leap second clamps, it does not roll the minute
+  if (sec == 60) sec = 59; // leap second clamps
   size_t at = 19;
   std::int64_t millis = 0;
   if (at < s.size() && s[at] == '.') {
@@ -126,7 +126,7 @@ parse_iso8601(std::string_view s) {
       std::chrono::seconds(epoch) + std::chrono::milliseconds(millis));
 }
 
-// Explicit now; future is now, epoch/earlier empty.
+// The epoch and earlier give an empty string.
 [[nodiscard]] inline std::string
 relative_time(std::chrono::system_clock::time_point when,
               std::chrono::system_clock::time_point now) {
