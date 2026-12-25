@@ -889,6 +889,7 @@ struct ResolveHitTarget : SystemWithUIContext<> {
 
     EntityID winner = context->ROOT;
     int best_layer = std::numeric_limits<int>::min();
+    bool best_is_drag_band = false;
 
     // Pre-order is paint order, so a later visit is drawn on top. Walked over
     // the tree rather than the entity array because array order is creation
@@ -898,16 +899,19 @@ struct ResolveHitTarget : SystemWithUIContext<> {
         continue;
       if (e->get<UIComponent>().parent != -1)
         continue;
-      visit(*e, winner, best_layer);
+      visit(*e, winner, best_layer, best_is_drag_band);
     }
 
-    // Past the drag threshold, a draggable ancestor claims the press from
-    // its child, so the child keeps taps and the parent gets drags.
+    // A draggable ancestor claims the press unless the child drags itself.
     if (context->mouse.left_down && context->mouse.press_moved) {
-      const EntityID drag_parent =
-          detail::nearest_drag_ancestor(context->active_id);
-      if (drag_parent != context->ROOT)
-        context->set_active(drag_parent);
+      const OptEntity held =
+          UICollectionHolder::getEntityForID(context->active_id);
+      if (!held.valid() || !held.asE().template has<HasDragListener>()) {
+        const EntityID drag_parent =
+            detail::nearest_drag_ancestor(context->active_id);
+        if (drag_parent != context->ROOT)
+          context->set_active(drag_parent);
+      }
     }
 
     const EntityID locked_active = context->active_id;
@@ -949,21 +953,28 @@ private:
     return context->is_input_allowed(e.id);
   }
 
-  void visit(Entity &entity, EntityID &winner, int &best_layer) {
+  void visit(Entity &entity, EntityID &winner, int &best_layer,
+             bool &best_is_drag_band) {
     UIComponent &cmp = entity.get<UIComponent>();
 
+    // Within a layer, a drag band beats the later-painted pane under it.
+    const bool drag_band =
+        entity.has<HasHitExpand>() && entity.has<HasDragListener>();
     if (is_candidate(entity, cmp) &&
         detail::point_in_hit_rect(entity, cmp, context->mouse.pos) &&
-        // >= rather than >: on a tie the later visit is painted on top.
-        cmp.render_layer >= best_layer) {
+        (cmp.render_layer > best_layer ||
+         (cmp.render_layer == best_layer &&
+          (drag_band || !best_is_drag_band ||
+           context->contains_in_subtree(winner, entity.id))))) {
       best_layer = cmp.render_layer;
+      best_is_drag_band = drag_band;
       winner = entity.id;
     }
 
     for (EntityID child_id : cmp.children) {
       OptEntity child = UICollectionHolder::getEntityForID(child_id);
       if (child.has_value() && child.asE().has<UIComponent>())
-        visit(child.asE(), winner, best_layer);
+        visit(child.asE(), winner, best_layer, best_is_drag_band);
     }
   }
 };
@@ -1346,7 +1357,8 @@ struct HandleDrags : SystemWithUIContext<ui::HasDragListener> {
     if (context->is_active(entity.id)) {
       if (entity.is_missing<DoesNotTakeFocus>())
         context->set_focus(entity.id, FocusSource::Pointer);
-      hasDragListener.down = true;
+      // The callback runs on release (final slider position); `down` mustn't.
+      hasDragListener.down = context->mouse.left_down;
       hasDragListener.cb(entity);
     }
   }
