@@ -68,7 +68,7 @@ struct spatial_index : developer::Plugin {
       if (std::isnan(r) || r < 0.f || !std::isfinite(center.x) ||
           !std::isfinite(center.y))
         return out;
-      const float r2 = r * r; // +inf when r is +inf: contains everything
+      const float r2 = r * r;
       query_box_cells(center.x - r, center.y - r, center.x + r, center.y + r,
                       [&](const Entry &e) {
                         if (distance_sq(e.pos, center) <= r2) out.push_back(e.id);
@@ -113,7 +113,7 @@ struct spatial_index : developer::Plugin {
     // Double clamp avoids NaN/huge float-to-int UB; exact filter follows.
     [[nodiscard]] std::int32_t cell_coord(float v) const {
       const double q = std::floor(static_cast<double>(v) / cell_size_);
-      if (std::isnan(q)) return 0; // guarded by callers; never cast NaN
+      if (std::isnan(q)) return 0;
       constexpr double hi = static_cast<double>(std::numeric_limits<std::int32_t>::max());
       constexpr double lo = static_cast<double>(std::numeric_limits<std::int32_t>::min());
       if (q >= hi) return std::numeric_limits<std::int32_t>::max();

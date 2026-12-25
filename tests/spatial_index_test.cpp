@@ -99,10 +99,10 @@ int main() {
       CHECK(idx.cell_size() == 64.f);
       CHECK(sorted(idx.query_radius({0, 0}, 50)) == brute_radius(all, {0, 0}, 50));
     }
-    idx.set_cell_size(64.f); // same size: no-op, still correct
+    idx.set_cell_size(64.f);
     CHECK(sorted(idx.query_radius({0, 0}, 50)) == brute_radius(all, {0, 0}, 50));
     idx.clear();
-    idx.set_cell_size(3.f); // resize on an empty index
+    idx.set_cell_size(3.f);
     CHECK(idx.empty() && idx.cell_size() == 3.f);
   }
   // Huge/non-finite: no UB or billion-cell walk.
