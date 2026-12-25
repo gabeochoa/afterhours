@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Pure-Python glTF/GLB contact sheets; back faces cull unless --double-sided."""
 
 import argparse
 import base64
