@@ -13,10 +13,10 @@ struct Stats {
   std::size_t dropped_frames = 0;
   int channels = 0;
   int sample_rate = 0;
-  float peak = 0.f;       // loudest sample, either channel
-  float peak_left = 0.f;  // channel 0
-  float peak_right = 0.f; // channel 1, zero when mono
-  double rms = 0.0;       // over every stored sample
+  float peak = 0.f;
+  float peak_left = 0.f;
+  float peak_right = 0.f; // 0 if mono
+  double rms = 0.0;       // stored samples only
   bool active = false;
 };
 
@@ -107,4 +107,4 @@ inline Recorder &recorder() {
   return capture;
 }
 
-} // namespace afterhours::mixed_capture
+}
