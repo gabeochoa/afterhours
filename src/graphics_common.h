@@ -145,7 +145,7 @@ concept ColorLike = requires(C c) {
 
 namespace afterhours::graphics {
 
-// Frame totals across segments/passes; backends without such a buffer report zero.
+// Frame totals across segments; no-buffer backends report zero.
 struct FrameDrawStats {
   std::uint64_t vertices = 0;
   std::uint64_t commands = 0;

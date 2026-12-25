@@ -2204,7 +2204,7 @@ typedef struct _sfons_t {
     sg_sampler smp;
     int cur_width, cur_height;
     bool img_dirty;
-    /* AFTERHOURS LOCAL PATCH: one atlas per segment (one image update/frame). */
+    /* AFTERHOURS LOCAL PATCH: one atlas/segment (one update/frame). */
     sg_image* imgs;
     sg_view* tex_views;
     int img_count;

@@ -847,8 +847,7 @@ SOKOL_GL_API_DECL sgl_context sgl_default_context(void);
 SOKOL_GL_API_DECL int sgl_num_vertices(void);
 SOKOL_GL_API_DECL int sgl_num_commands(void);
 
-/* AFTERHOURS LOCAL PATCH: sgl_flush() frees buffers, sgl_draw() doesn't; read sgl_error() first. */
-/* It refuses inside a primitive or on non-zero layers; the begin callback mustn't begin one. */
+/* AFTERHOURS LOCAL PATCH: flush clears errors; refuses in begin/layers. */
 SOKOL_GL_API_DECL int sgl_num_uniforms(void);
 SOKOL_GL_API_DECL int sgl_max_vertices(void);
 SOKOL_GL_API_DECL int sgl_max_commands(void);
@@ -4192,7 +4191,7 @@ static void _sgl_draw(_sgl_context_t* ctx, int layer_id) {
 /* AFTERHOURS LOCAL PATCH */
 static bool _sgl_flush(_sgl_context_t* ctx) {
     SOKOL_ASSERT(ctx);
-    /* Vertices without a command means overrun; that segment still needs freeing. */
+    /* No command = overrun; that segment still needs freeing. */
     if (ctx->in_begin || (ctx->vertices.next == 0)) {
         return false;
     }

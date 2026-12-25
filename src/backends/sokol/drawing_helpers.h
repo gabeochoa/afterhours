@@ -2602,7 +2602,6 @@ inline void backend_flush_draw_batch() {
   backend_begin_draw(mode);
 }
 inline bool backend_check_draw_batch_limit(int vertices) {
-  // Sokol counts every draw; batch_vertices only saw vertex2f.
   if (!graphics::metal_detail::g_sgl_ready ||
       vertices <= sgl_max_vertices() - sgl_num_vertices())
     return false;
