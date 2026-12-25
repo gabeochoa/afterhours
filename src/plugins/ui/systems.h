@@ -858,6 +858,16 @@ template <typename InputAction> struct RevealKeyboardFocus : System<> {
 template <typename... Components>
 struct SystemWithUIContext : System<UIComponent, Components...> {};
 
+namespace detail {
+template <typename Ctx> bool mouse_click_fires(Ctx &ctx, const Entity &e) {
+  const bool under_drag_parent = nearest_drag_ancestor(e.id) != ctx.ROOT;
+  if (!under_drag_parent)
+    return ctx.mouse_activates(e.id);
+  return ctx.mouse.just_released && ctx.is_active(e.id) && ctx.is_hot(e.id) &&
+         !ctx.mouse.press_moved;
+}
+}
+
 // Decides which single element the mouse is over, before any widget acts on
 // it. Runs ahead of HandleClicks and HandleDrags, which used to resolve this
 // inline per entity in iteration order -- so whoever happened to be visited
@@ -878,18 +888,19 @@ struct ResolveHitTarget : SystemWithUIContext<> {
 
   // Separate from once() so it can be driven with a context assigned directly,
   // without a registered singleton -- which is how the tests reach it.
-  void resolve() {
+  void resolve(bool answer_pointer_queries = true) {
     if (!context)
       return;
     if (context->pointer_is_owned_externally()) {
       context->set_hot(context->ROOT);
       context->set_active(context->ROOT);
+      if (answer_pointer_queries)
+        publish_pointer_queries(context->ROOT, {}, {});
       return;
     }
 
-    EntityID winner = context->ROOT;
-    int best_layer = std::numeric_limits<int>::min();
-
+    Walk walk;
+    walk.winner = context->ROOT;
     // Pre-order is paint order, so a later visit is drawn on top. Walked over
     // the tree rather than the entity array because array order is creation
     // order, which drifts from tree order as imm entities are reused.
@@ -898,8 +909,9 @@ struct ResolveHitTarget : SystemWithUIContext<> {
         continue;
       if (e->get<UIComponent>().parent != -1)
         continue;
-      visit(*e, winner, best_layer);
+      visit(*e, walk);
     }
+    const EntityID winner = walk.winner;
 
     // Past the drag threshold, a draggable ancestor claims the press from
     // its child, so the child keeps taps and the parent gets drags.
@@ -925,6 +937,8 @@ struct ResolveHitTarget : SystemWithUIContext<> {
     if (winner != context->ROOT && context->mouse.left_down &&
         context->is_active(context->ROOT))
       context->set_active(winner);
+    if (answer_pointer_queries)
+      publish_pointer_queries(winner, walk.winner_at, walk.inspected);
   }
 
   virtual void for_each_with(Entity &, UIComponent &, float) override {
@@ -932,12 +946,25 @@ struct ResolveHitTarget : SystemWithUIContext<> {
   }
 
 private:
-  // Every guard HandleClicks applies before it would fire, so resolution and
-  // firing agree on who is eligible.
-  bool is_candidate(const Entity &e, const UIComponent &cmp) const {
-    if (!e.has_any<HasClickListener, HasDragListener, HasSelectableText,
-                   Hoverable>())
-      return false;
+  struct At {
+    int layer = std::numeric_limits<int>::min();
+    int order = -1;
+    bool operator>=(const At &o) const {
+      return layer != o.layer ? layer > o.layer : order >= o.order;
+    }
+  };
+  struct Inspected {
+    EntityID id;
+    At at;
+  };
+  struct Walk {
+    EntityID winner = -1;
+    At winner_at;
+    int order = 0;
+    std::vector<Inspected> inspected;
+  };
+
+  bool hit_eligible(const Entity &e, const UIComponent &cmp) const {
     // Opted out of hit-testing entirely: the element behind it wins instead.
     if (e.has<IgnorePointerEvents>() || e.hasTag(UITag::DrawOnly) ||
         detail::in_inert_subtree(e))
@@ -949,21 +976,70 @@ private:
     return context->is_input_allowed(e.id);
   }
 
-  void visit(Entity &entity, EntityID &winner, int &best_layer) {
-    UIComponent &cmp = entity.get<UIComponent>();
+  bool is_candidate(const Entity &e, const UIComponent &cmp) const {
+    const bool queried = e.has<HasPointerQuery>() &&
+                         e.get<HasPointerQuery>().consuming_requested;
+    if (!queried && !e.has_any<HasClickListener, HasDragListener,
+                               HasSelectableText, Hoverable>())
+      return false;
+    return hit_eligible(e, cmp);
+  }
 
-    if (is_candidate(entity, cmp) &&
-        detail::point_in_hit_rect(entity, cmp, context->mouse.pos) &&
-        // >= rather than >: on a tie the later visit is painted on top.
-        cmp.render_layer >= best_layer) {
-      best_layer = cmp.render_layer;
-      winner = entity.id;
+  void visit(Entity &entity, Walk &walk) {
+    UIComponent &cmp = entity.get<UIComponent>();
+    const At at{cmp.render_layer, walk.order++};
+    const bool candidate = is_candidate(entity, cmp);
+    const bool inspecting = entity.has<HasPointerQuery>() &&
+                            entity.get<HasPointerQuery>().inspector_requested &&
+                            hit_eligible(entity, cmp);
+    if ((candidate || inspecting) &&
+        detail::point_in_hit_rect(entity, cmp, context->mouse.pos)) {
+      if (candidate && at >= walk.winner_at) {
+        walk.winner_at = at;
+        walk.winner = entity.id;
+      }
+      if (inspecting)
+        walk.inspected.push_back({entity.id, at});
     }
 
     for (EntityID child_id : cmp.children) {
       OptEntity child = UICollectionHolder::getEntityForID(child_id);
       if (child.has_value() && child.asE().has<UIComponent>())
-        visit(child.asE(), winner, best_layer);
+        visit(child.asE(), walk);
+    }
+  }
+
+  void publish_pointer_queries(EntityID winner, At winner_at,
+                               const std::vector<Inspected> &inspected) {
+    const Inspected *top = nullptr;
+    for (const Inspected &i : inspected)
+      if (!top || i.at >= top->at)
+        top = &i;
+    const bool top_is_visible =
+        top && (winner == context->ROOT || top->at >= winner_at);
+
+    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
+      if (!e || !e->has<HasPointerQuery>())
+        continue;
+      HasPointerQuery &q = e->get<HasPointerQuery>();
+      q.clicked = q.pressed_inside = q.pointer_inside_non_consuming = false;
+      if (context->mouse.just_pressed)
+        q.press_began_inside = e->id == winner && q.consuming_requested;
+      if (q.consuming_requested && e->has<UIComponent>() &&
+          !is_disabled(*e)) {
+        q.clicked = detail::mouse_click_fires(*context, *e) &&
+                    (!context->mouse.just_released || q.press_began_inside);
+        q.pressed_inside =
+            context->mouse.left_down && q.press_began_inside &&
+            context->is_active(e->id) &&
+            detail::point_in_hit_rect(*e, e->get<UIComponent>(),
+                                      context->mouse.pos);
+      }
+      q.pointer_inside_non_consuming =
+          top_is_visible && top->id == e->id;
+      if (!context->mouse.left_down)
+        q.press_began_inside = false;
+      q.consuming_requested = q.inspector_requested = false;
     }
   }
 };
@@ -1004,19 +1080,7 @@ struct HandleClicks : SystemWithUIContext<ui::HasClickListener> {
       hasClickListener.down = true;
     }
 
-    // Under a draggable ancestor a press is not yet a click: it may become
-    // the parent's drag, so fire only on a release that stayed a tap.
-    const bool under_drag_parent =
-        detail::nearest_drag_ancestor(entity.id) != context->ROOT;
-    if (!under_drag_parent && context->mouse_activates(entity.id)) {
-      if (entity.is_missing<DoesNotTakeFocus>())
-        context->set_focus(entity.id, FocusSource::Pointer);
-      hasClickListener.cb(entity);
-      hasClickListener.down = true;
-    }
-    if (under_drag_parent && context->mouse.just_released &&
-        context->is_active(entity.id) && context->is_hot(entity.id) &&
-        !context->mouse.press_moved) {
+    if (detail::mouse_click_fires(*context, entity)) {
       if (entity.is_missing<DoesNotTakeFocus>())
         context->set_focus(entity.id, FocusSource::Pointer);
       hasClickListener.cb(entity);

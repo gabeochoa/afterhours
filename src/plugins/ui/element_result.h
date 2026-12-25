@@ -75,6 +75,24 @@ struct ElementResult {
     return *this;
   }
 
+  // Asking opts in; answers are last resolution's.
+  // Consumes clicks without becoming a Tab stop.
+  [[nodiscard]] bool clicked() const {
+    auto &q = element.addComponentIfMissing<HasPointerQuery>();
+    q.consuming_requested = true;
+    return q.clicked;
+  }
+  [[nodiscard]] bool pressed_inside() const {
+    auto &q = element.addComponentIfMissing<HasPointerQuery>();
+    q.consuming_requested = true;
+    return q.pressed_inside;
+  }
+  [[nodiscard]] bool pointer_inside_non_consuming() const {
+    auto &q = element.addComponentIfMissing<HasPointerQuery>();
+    q.inspector_requested = true;
+    return q.pointer_inside_non_consuming;
+  }
+
   template <typename T> T as() const { return std::get<T>(data); }
 
 private:
