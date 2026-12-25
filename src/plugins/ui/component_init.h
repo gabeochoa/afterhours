@@ -756,8 +756,7 @@ inline void apply_restyle(HasUIContext auto &ctx, Entity &entity,
   }
 }
 
-// Composites clear config.label before init; explicit names still win and
-// unlabelled widgets keep known fallbacks.
+// Composites clear config.label before init.
 inline std::string labelled_debug_name(std::string_view label,
                                        std::string_view kind,
                                        std::string_view fallback = {}) {
@@ -792,7 +791,7 @@ Entity &parent, const ComponentConfig &config,
         debug_name.empty() ? config.label
                            : fmt::format("{} {}", config.label, debug_name));
   } else if (!debug_name.empty()) {
-    // Reapply: a reused slot must follow relabels and lost explicit names.
+    // Reused slots must follow relabels.
     entity.get<UIComponentDebug>().set(debug_name);
   }
 

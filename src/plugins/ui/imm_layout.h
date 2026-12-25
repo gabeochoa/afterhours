@@ -473,7 +473,6 @@ ElementResult alert(HasUIContext auto &ctx, EntityParent ep_pair,
                          HAS_TITLE ? TITLE : std::string("alert"))
       .with_accessible_value(ACCESSIBLE_VALUE);
   config.label = "";
-  // Title, not the message sentence.
   init_component(ctx, ep_pair, config, ComponentType::Alert, false,
                  detail::labelled_debug_name(TITLE, "alert"));
 

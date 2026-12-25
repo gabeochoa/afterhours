@@ -1,4 +1,4 @@
-// Real e2e handlers: a resolving name can still point at the wrong composite entity.
+// Real handlers: a name can resolve to the wrong entity.
 
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/ui/disclosure.h>
@@ -28,7 +28,7 @@ PendingE2ECommand pending_for(std::string name,
 const std::array<std::string_view, 3> kResolutions{"1280x720", "1920x1080",
                                                    "2560x1440"};
 
-} // namespace
+}
 
 TEST(two_labelled_sliders_answer_separately_to_e2e) {
   ui_test::ImmTestHarness h;
@@ -101,7 +101,6 @@ TEST(labelled_checkbox_and_dropdown_answer_to_e2e) {
   CHECK(pick.is_consumed() && pick.error_message.empty());
 }
 
-// Stepper pinned separately below.
 TEST(the_rest_of_the_composite_family_derives_a_name) {
   ui_test::ImmTestHarness h;
   h.begin_frame();
@@ -251,7 +250,6 @@ TEST(a_relabelled_widget_follows_its_label) {
   CHECK(build(ComponentConfig{}) == "slider");
 }
 
-// Already named; pinned so audit need not be redone.
 TEST(a_stepper_was_already_named_from_its_label) {
   ui_test::ImmTestHarness h;
   h.begin_frame();

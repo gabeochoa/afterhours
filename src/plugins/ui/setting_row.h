@@ -212,7 +212,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
   config.justify_content = JustifyContent::SpaceBetween;
 
   // Initialize the row container
-  // row_config carries label; handlers find state under the row.
+  // Handlers find state under the row.
   init_component(ctx, ep_pair, config, ComponentType::Div, false,
                  config.label.empty() ? detail::labelled_debug_name(
                                             row_config.label, "setting_row")
