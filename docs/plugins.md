@@ -266,3 +266,27 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## World blobs
+
+`src/plugins/world_blob.h` restores a whole collection as it was; curated saves still want `snapshot.h` DTOs or JSON. Tuple is schema:
+
+```cpp
+struct Pos : BaseComponent {
+  float x = 0, y = 0;
+  static bool serialize_blob(auto &a, Pos &self) { return a(self.x, self.y); }
+};
+using Save = world_blob::World<std::tuple<Pos, HasName, Holder>>;
+world_blob::Options options{.schema_version = 3,
+                            .is_static = [](const Entity &e) { return e.hasTag(WALL); },
+                            .fixup = clear_dangling_items};
+auto blob = Save::encode(world, options);
+auto result = Save::decode(world, *blob, options);
+if (!result) log_error("{}", result.message);
+```
+
+Supported fields: fixed-width integers, enums, bool, float/double, strings, vectors, arrays, optionals, pairs, bitsets, `serialize_blob` structs, or `world_blob::Codec<T>`. `EntityHandle` will not compile; store `EntityID`s and resolve in fixup.
+
+Ids/types/tags/permanency travel; cleanup, out-of-tuple components, and singleton registrations do not. `encode_dynamic_only` preserves receiver statics. Decode builds away from live world, so refusals leave it untouched.
+
+Tuple type-name checksum refuses component add/remove/rename/reorder as `SchemaMismatch`; bump `schema_version` for field changes. Migration is the game's envelope.
