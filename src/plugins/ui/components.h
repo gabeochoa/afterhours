@@ -893,6 +893,7 @@ struct HasClipChildren : BaseComponent {};
 
 // Tag IDs for UI overlay input exclusivity.
 enum class UITag : TagId {
+  LibraryOwned = 42,
   DrawOnly = 41,
   InputExclusivity =
       40, // Entity's tree receives exclusive input, blocking all

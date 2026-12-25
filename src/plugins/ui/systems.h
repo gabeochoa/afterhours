@@ -1719,6 +1719,7 @@ struct UpdateDropdownOptions
 
     for (size_t i = 0; i < options.size(); i++) {
       Entity &child = UICollectionHolder::get().collection.createEntity();
+      child.enableTag(UITag::LibraryOwned);
       child.addComponent<UIComponentDebug>("dropdown_option");
       child.addComponent<UIComponent>(child.id)
           .set_desired_width(ui::Size{
@@ -1845,6 +1846,7 @@ private
       for (size_t i = 0; i < options.size(); i++) {
         Entity &grandchild =
             UICollectionHolder::get().collection.createEntity();
+        grandchild.enableTag(UITag::LibraryOwned);
         grandchild.addComponent<UIComponentDebug>("dropdown_option");
         grandchild.addComponent<UIComponent>(grandchild.id)
             .set_desired_width(ui::Size{
@@ -1938,6 +1940,7 @@ inline void create_or_update_drag_overlay(DragGroupState &state, float mouse_x,
   auto &ui_coll = UICollectionHolder::get().collection;
   Entity &overlay = ui_coll.createEntity();
   overlay.enableTag(DragTag::Overlay);
+  overlay.enableTag(UITag::LibraryOwned);
   overlay.addComponent<UIComponentDebug>("drag_overlay");
   auto &overlay_cmp = overlay.addComponent<UIComponent>(overlay.id);
   {
@@ -1983,6 +1986,7 @@ inline void create_or_update_drag_spacer(DragGroupState &state) {
     auto &ui_coll = UICollectionHolder::get().collection;
     Entity &spacer = ui_coll.createEntity();
     spacer.enableTag(DragTag::Spacer);
+    spacer.enableTag(UITag::LibraryOwned);
     spacer.addComponent<UIComponentDebug>("drag_spacer");
     auto &spacer_cmp = spacer.addComponent<UIComponent>(spacer.id);
     spacer_cmp.set_parent(hover_opt.asE().id);

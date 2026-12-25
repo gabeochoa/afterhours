@@ -84,6 +84,23 @@ static inline bool is_mouse_inside(const input::MousePosition &mouse_pos,
          mouse_pos.y >= rect.y && mouse_pos.y <= rect.y + rect.height;
 }
 
+// Tagged library entities only; both collections, temps merged.
+inline RefEntities library_owned_entities() {
+  EntityCollection &ui = UICollectionHolder::get().collection;
+  EntityCollection &fallback = EntityHelper::get_default_collection();
+  ui.merge_entity_arrays();
+  if (&fallback != &ui)
+    fallback.merge_entity_arrays();
+  RefEntities out;
+  std::set<Entity *> seen;
+  for (EntityCollection *collection : {&ui, &fallback})
+    for (const auto &entity : collection->get_entities())
+      if (entity && entity->hasTag(UITag::LibraryOwned) &&
+          seen.insert(entity.get()).second)
+        out.push_back(*entity);
+  return out;
+}
+
 struct RenderInfo {
   EntityID id;
   int layer = 0;

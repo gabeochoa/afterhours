@@ -102,6 +102,7 @@ template<typename InputAction>
 static Entity &init_ui_plugin() {
     auto &ui_coll = UICollectionHolder::get().collection;
     Entity &ui_root = ui_coll.createPermanentEntity();
+    ui_root.enableTag(ui::UITag::LibraryOwned);
 #ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
     // Grab the shared_ptr before anything else merges temp_entities
     auto root_shared = ui_coll.temp_entities.back();
@@ -412,6 +413,7 @@ static void register_post_layout_systems(SystemManager &sm) {
         std::make_unique<ui::UIPluginPostLayoutBridge<InputAction>>());
     if (!EntityHelper::has_singleton<ui::TooltipState>()) {
         Entity &e = EntityHelper::createPermanentEntity();
+        e.enableTag(ui::UITag::LibraryOwned);
         e.addComponent<ui::TooltipState>();
         EntityHelper::registerSingleton<ui::TooltipState>(e);
     }
@@ -425,6 +427,7 @@ static void register_after_ui_updates(SystemManager &sm) {
         std::make_unique<ui::UIPluginPostUpdateBridge<InputAction>>());
     if (!EntityHelper::has_singleton<ui::TooltipState>()) {
         Entity &e = EntityHelper::createPermanentEntity();
+        e.enableTag(ui::UITag::LibraryOwned);
         e.addComponent<ui::TooltipState>();
         EntityHelper::registerSingleton<ui::TooltipState>(e);
     }
