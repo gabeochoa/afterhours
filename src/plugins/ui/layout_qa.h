@@ -1,0 +1,315 @@
+#pragma once
+
+// Rotation audited as unrotated transform box.
+
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "components.h"
+#include "context.h"
+#include "systems.h"
+#include "ui_collection.h"
+
+namespace afterhours {
+namespace ui {
+namespace layout_qa {
+
+struct ElementBounds {
+  EntityID id = -1;
+  EntityID parent = -1;
+  std::string name;
+  RectangleType screen{};
+  std::optional<RectangleType> visible;
+  int layer = 0;
+  bool interactive = false;
+  bool tab_focusable = false;
+  bool in_scroller = false;
+  bool absolute = false;
+  bool opaque = false;
+};
+
+enum struct IssueKind {
+  Overlap,
+  Occluded,
+  OffScreen,
+  PartiallyOffScreen,
+  ParentOverflow,
+  FocusableNotVisible,
+};
+
+struct Issue {
+  IssueKind kind;
+  std::string element;
+  std::string other;
+  RectangleType rect{};
+  RectangleType other_rect{};
+  std::string detail;
+};
+
+struct Options {
+  float viewport_width = 0.f;
+  float viewport_height = 0.f;
+  float tolerance = 2.f;
+  float occlusion_fraction = 0.5f;
+  std::set<std::string> ignore;
+  std::function<bool(const ElementBounds &, const ElementBounds &)>
+      allow_pair;
+};
+
+struct Report {
+  std::vector<ElementBounds> elements;
+  std::vector<Issue> issues;
+  size_t scanned = 0;
+
+  std::vector<Issue> of(IssueKind kind) const {
+    std::vector<Issue> out;
+    for (const Issue &issue : issues)
+      if (issue.kind == kind)
+        out.push_back(issue);
+    return out;
+  }
+  const ElementBounds *bounds_of(const std::string &name) const {
+    for (const ElementBounds &e : elements)
+      if (e.name == name)
+        return &e;
+    return nullptr;
+  }
+  bool clean() const { return scanned > 0 && issues.empty(); }
+};
+
+inline const char *issue_kind_name(IssueKind kind) {
+  switch (kind) {
+  case IssueKind::Overlap: return "OVERLAP";
+  case IssueKind::Occluded: return "OCCLUDED";
+  case IssueKind::OffScreen: return "OFF-SCREEN";
+  case IssueKind::PartiallyOffScreen: return "EDGE";
+  case IssueKind::ParentOverflow: return "PARENT";
+  case IssueKind::FocusableNotVisible: return "FOCUS";
+  }
+  return "UNKNOWN";
+}
+
+namespace detail_qa {
+inline std::optional<RectangleType> intersection(RectangleType a,
+                                                 RectangleType b) {
+  const RectangleType r = detail::intersect_rects(a, b);
+  if (r.width <= 0.f || r.height <= 0.f)
+    return std::nullopt;
+  return r;
+}
+inline bool is_ancestor(EntityID maybe_ancestor, EntityID id) {
+  EntityID current = id;
+  for (int depth = 0; depth < 64 && current >= 0; ++depth) {
+    auto opt = UICollectionHolder::getEntityForID(current);
+    if (!opt.valid() || !opt.asE().has<UIComponent>())
+      return false;
+    current = opt.asE().get<UIComponent>().parent;
+    if (current == maybe_ancestor)
+      return true;
+  }
+  return false;
+}
+inline std::string rect_text(RectangleType r) {
+  return std::format("({:.0f},{:.0f}) {:.0f}x{:.0f}", r.x, r.y, r.width,
+                     r.height);
+}
+}
+
+inline Report audit(Options options = {}) {
+  Report report;
+  float vw = options.viewport_width, vh = options.viewport_height;
+  if (vw <= 0.f || vh <= 0.f) {
+    auto *pcr = EntityHelper::get_singleton_cmp<
+        window_manager::ProvidesCurrentResolution>();
+    vw = pcr ? static_cast<float>(pcr->width()) : 1280.f;
+    vh = pcr ? static_cast<float>(pcr->height()) : 720.f;
+  }
+  const RectangleType viewport{0.f, 0.f, vw, vh};
+
+  for (const auto &held :
+       UICollectionHolder::get().collection.get_entities()) {
+    if (!held || !held->has<UIComponent>())
+      continue;
+    Entity &entity = *held;
+    const auto &cmp = entity.get<UIComponent>();
+    if (!cmp.was_rendered_to_screen || cmp.should_hide ||
+        entity.has<ShouldHide>())
+      continue;
+    if (cmp.computed[Axis::X] < 0 || cmp.computed[Axis::Y] < 0)
+      continue;
+    RectangleType screen = cmp.rect();
+    if (screen.width < 1.f || screen.height < 1.f)
+      continue;
+    if (entity.has<HasUIModifiers>())
+      screen = entity.get<HasUIModifiers>().apply_modifier(screen);
+    screen = detail::apply_ancestor_transform(entity, screen);
+
+    ElementBounds b;
+    b.id = entity.id;
+    b.parent = cmp.parent;
+    b.screen = screen;
+    b.layer = cmp.render_layer;
+    b.absolute = cmp.absolute;
+    if (entity.has<UIComponentDebug>() &&
+        !entity.get<UIComponentDebug>().name().empty())
+      b.name = entity.get<UIComponentDebug>().name();
+    else if (entity.has<HasLabel>() && !entity.get<HasLabel>().label.empty())
+      b.name = "\"" + entity.get<HasLabel>().label + "\"";
+    else
+      b.name = "entity_" + std::to_string(entity.id);
+
+    b.interactive = entity.has_any<HasClickListener, HasDragListener,
+                                   HasLeftRightListener>() &&
+                    !entity.has<IsDisabled>() &&
+                    !entity.has<IgnorePointerEvents>();
+    b.tab_focusable = b.interactive && !cmp.skip_when_tabbing &&
+                      !entity.has_any<SkipWhenTabbing, DoesNotTakeFocus,
+                                      Inert>();
+    b.opaque = entity.has<HasColor>() && entity.get<HasColor>().color().a >= 240;
+
+    EntityID pid = cmp.parent;
+    for (int depth = 0; depth < 64 && pid >= 0; ++depth) {
+      auto opt = UICollectionHolder::getEntityForID(pid);
+      if (!opt.valid() || !opt.asE().has<UIComponent>())
+        break;
+      if (opt.asE().has_any<HasScrollView, HasClipChildren>())
+        b.in_scroller = true;
+      if (opt.asE().has<Inert>())
+        b.tab_focusable = false;
+      pid = opt.asE().get<UIComponent>().parent;
+    }
+
+    std::optional<RectangleType> visible = screen;
+    if (auto [has_clip, clip] = detail::compute_intersected_clip_rect(entity);
+        has_clip && visible)
+      visible = detail_qa::intersection(*visible, clip);
+    if (visible)
+      visible = detail_qa::intersection(*visible, viewport);
+    b.visible = visible;
+    report.elements.push_back(std::move(b));
+  }
+  report.scanned = report.elements.size();
+  const auto &all = report.elements;
+  const auto ignored = [&](const ElementBounds &e) {
+    return options.ignore.contains(e.name);
+  };
+  const auto allowed = [&](const ElementBounds &a, const ElementBounds &b) {
+    return options.allow_pair && options.allow_pair(a, b);
+  };
+
+  for (const ElementBounds &e : all) {
+    if (ignored(e))
+      continue;
+    if (!e.in_scroller) {
+      if (!e.visible) {
+        report.issues.push_back({IssueKind::OffScreen, e.name, "", e.screen,
+                                 viewport, "none of it in the viewport"});
+      } else if (e.screen.x < -options.tolerance ||
+                 e.screen.y < -options.tolerance ||
+                 e.screen.x + e.screen.width > vw + options.tolerance ||
+                 e.screen.y + e.screen.height > vh + options.tolerance) {
+        report.issues.push_back({IssueKind::PartiallyOffScreen, e.name, "",
+                                 e.screen, viewport,
+                                 "past a viewport edge"});
+      }
+      if (e.tab_focusable && !e.visible)
+        report.issues.push_back({IssueKind::FocusableNotVisible, e.name, "",
+                                 e.screen, viewport,
+                                 "Tab reaches it and nobody can see it"});
+    }
+
+    if (!e.absolute && e.parent >= 0) {
+      auto opt = UICollectionHolder::getEntityForID(e.parent);
+      if (opt.valid() && opt.asE().has<UIComponent>() &&
+          !opt.asE().has_any<HasScrollView, HasClipChildren>()) {
+        const auto &pc = opt.asE().get<UIComponent>();
+        const ElementBounds *parent_bounds = nullptr;
+        for (const ElementBounds &cand : all)
+          if (cand.id == e.parent)
+            parent_bounds = &cand;
+        if (parent_bounds) {
+          const RectangleType pr = parent_bounds->screen;
+          const float l = pr.x + pc.computed_padd[Axis::left];
+          const float t = pr.y + pc.computed_padd[Axis::top];
+          const float r = pr.x + pr.width - pc.computed_padd[Axis::right];
+          const float bot = pr.y + pr.height - pc.computed_padd[Axis::bottom];
+          const float tol = 2.f * options.tolerance;
+          if (pr.width >= 1.f && pr.height >= 1.f &&
+              (e.screen.x < l - tol || e.screen.y < t - tol ||
+               e.screen.x + e.screen.width > r + tol ||
+               e.screen.y + e.screen.height > bot + tol)) {
+            report.issues.push_back(
+                {IssueKind::ParentOverflow, e.name, parent_bounds->name,
+                 e.screen, RectangleType{l, t, r - l, bot - t},
+                 "outside the parent content box"});
+          }
+        }
+      }
+    }
+  }
+
+  for (size_t i = 0; i < all.size(); i++) {
+    const ElementBounds &a = all[i];
+    if (!a.interactive || !a.visible || ignored(a))
+      continue;
+    for (size_t j = 0; j < all.size(); j++) {
+      if (i == j)
+        continue;
+      const ElementBounds &b = all[j];
+      if (!b.visible || ignored(b) || allowed(a, b))
+        continue;
+      if (detail_qa::is_ancestor(a.id, b.id) ||
+          detail_qa::is_ancestor(b.id, a.id))
+        continue;
+      auto shared = detail_qa::intersection(*a.visible, *b.visible);
+      if (!shared || shared->width <= options.tolerance ||
+          shared->height <= options.tolerance)
+        continue;
+      if (b.interactive && j > i) {
+        report.issues.push_back(
+            {IssueKind::Overlap, a.name, b.name, *a.visible, *b.visible,
+             std::format("share {:.0f}x{:.0f}px at ({:.0f},{:.0f})",
+                         shared->width, shared->height, shared->x, shared->y)});
+      }
+      if (b.opaque && b.layer > a.layer) {
+        const float covered =
+            (shared->width * shared->height) /
+            (a.visible->width * a.visible->height);
+        if (covered >= options.occlusion_fraction)
+          report.issues.push_back(
+              {IssueKind::Occluded, a.name, b.name, *a.visible, *b.visible,
+               std::format("{:.0f}% under layer {} (control is layer {})",
+                           covered * 100.f, b.layer, a.layer)});
+      }
+    }
+  }
+  return report;
+}
+
+inline std::string summary(const Report &report) {
+  std::string out =
+      std::format("layout: {} elements, {} issue(s)\n", report.scanned,
+                  report.issues.size());
+  for (const ElementBounds &e : report.elements)
+    out += std::format("  {} {} layer={}{}{}\n", e.name,
+                       detail_qa::rect_text(e.screen), e.layer,
+                       e.interactive ? " interactive" : "",
+                       e.visible ? "" : " not-visible");
+  for (const Issue &issue : report.issues)
+    out += std::format("  [{}] {}{}{} {} -- {}\n",
+                       issue_kind_name(issue.kind), issue.element,
+                       issue.other.empty() ? "" : " / ", issue.other,
+                       detail_qa::rect_text(issue.rect), issue.detail);
+  return out;
+}
+
+}
+}
+}

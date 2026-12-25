@@ -1991,6 +1991,63 @@ private:
 
 // Register all UI command handlers.
 // dump_fn receives (name, xml) for `dump_ui`; without one the dump is logged.
+
+struct HandleAssertLayoutQACommand : System<PendingE2ECommand> {
+  virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
+    if (cmd.is_consumed() || !cmd.is("assert_layout_qa"))
+      return;
+    if (render_checkpoint_pending(cmd)) return;
+    using Kind = ui::layout_qa::IssueKind;
+    std::set<Kind> wanted{Kind::Overlap, Kind::Occluded, Kind::OffScreen,
+                          Kind::FocusableNotVisible};
+    if (!cmd.args.empty()) {
+      wanted.clear();
+      for (const std::string &arg : cmd.args) {
+        if (arg == "overlap") wanted.insert(Kind::Overlap);
+        else if (arg == "occluded") wanted.insert(Kind::Occluded);
+        else if (arg == "offscreen") wanted.insert(Kind::OffScreen);
+        else if (arg == "parent") wanted.insert(Kind::ParentOverflow);
+        else if (arg == "edge") wanted.insert(Kind::PartiallyOffScreen);
+        else if (arg == "focus") wanted.insert(Kind::FocusableNotVisible);
+        else if (arg == "all") {
+          wanted = {Kind::Overlap, Kind::Occluded, Kind::OffScreen,
+                    Kind::PartiallyOffScreen, Kind::ParentOverflow,
+                    Kind::FocusableNotVisible};
+        } else {
+          cmd.fail(std::format(
+              "assert_layout_qa: '{}' is not overlap, occluded, offscreen, "
+              "parent, edge, focus or all",
+              arg));
+          return;
+        }
+      }
+    }
+    const auto report = ui::layout_qa::audit();
+    if (report.scanned == 0) {
+      cmd.retry_with("assert_layout_qa: nothing rendered to audit");
+      return;
+    }
+    std::vector<ui::layout_qa::Issue> issues;
+    for (const auto &issue : report.issues)
+      if (wanted.contains(issue.kind))
+        issues.push_back(issue);
+    if (issues.empty()) {
+      cmd.consume();
+      return;
+    }
+    std::string msg = std::format(
+        "assert_layout_qa: {} issue(s) across {} elements:\n", issues.size(),
+        report.scanned);
+    for (const auto &issue : issues)
+      msg += std::format("  [{}] {}{}{} ({:.0f},{:.0f}) {:.0f}x{:.0f} -- {}\n",
+                         ui::layout_qa::issue_kind_name(issue.kind),
+                         issue.element, issue.other.empty() ? "" : " / ",
+                         issue.other, issue.rect.x, issue.rect.y,
+                         issue.rect.width, issue.rect.height, issue.detail);
+    cmd.fail(msg);
+  }
+};
+
 template <typename InputAction>
 void register_ui_commands(SystemManager &sm,
                           HandleDumpUICommand::DumpFn dump_fn = nullptr) {
@@ -2061,6 +2118,7 @@ void register_ui_commands(SystemManager &sm,
 
   // UI property assertions
   sm.register_update_system(std::make_unique<HandleAssertUICommand>());
+  sm.register_update_system(std::make_unique<HandleAssertLayoutQACommand>());
   sm.register_update_system(std::make_unique<HandleAssertUITextCommand>());
   sm.register_update_system(std::make_unique<HandleExpectPointInCommand>());
   sm.register_update_system(std::make_unique<HandleExpectNoUICommand>());
