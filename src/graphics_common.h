@@ -344,7 +344,7 @@ struct RunConfig {
   }
 
   std::function<void()> init = nullptr;
-  // Zero or more whole steps, then frame once; absent keeps constant-count hosts unchanged.
+  // Whole steps, then frame once; absent keeps hosts unchanged.
   std::function<void(float)> fixed_update = nullptr;
   std::function<void()> frame = nullptr;
   std::function<void()> cleanup = nullptr;

@@ -495,7 +495,7 @@ inline void run(const RunConfig &cfg) {
     return;
   }
 
-  // Above backends; sim_steps multiplies time and clamp.
+  // sim_steps multiplies time and the clamp.
   const int multiplier = std::max(1, cfg.sim_steps);
   struct State {
     frame_loop::FixedTimestep timestep;
@@ -514,7 +514,6 @@ inline void run(const RunConfig &cfg) {
             : std::chrono::duration<double>(
                   std::chrono::steady_clock::now().time_since_epoch())
                   .count();
-    // First frame has no predecessor.
     const double wall_dt = state->started ? now - state->last : 0.0;
     state->started = true;
     state->last = now;
