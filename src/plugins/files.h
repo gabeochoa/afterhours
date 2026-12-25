@@ -133,11 +133,9 @@ inline bool process_alive(long pid) {
 #endif
 
 #ifdef __EMSCRIPTEN__
-// Emscripten's filesystem is memory, so writes mirror into localStorage under
-// the whole path (default roots carry the game name). Text stays text; invalid
-// UTF-8 or a NUL is base64. ~5 MB and synchronous: settings, not screenshots,
-// and a refused write returns false.
-// Only these two JS calls are faked in tests/web_sim; real builds never define it.
+// Emscripten FS is memory; writes mirror to localStorage under the whole path.
+// Invalid UTF-8 or NUL is base64.
+// ~5 MB and synchronous; a refused write returns false.
 #if defined(AFTERHOURS_WEB_SIM)
 int web_local_storage_set(const char *key, const char *value);
 int web_local_storage_get(const char *key, char *out, int capacity);
@@ -183,7 +181,6 @@ inline std::string web_storage_key(const fs::path &path) {
          (ec ? path : absolute.lexically_normal()).generic_string();
 }
 
-// JavaScript would replace invalid UTF-8 and hand back a different file.
 inline bool web_storage_is_text(std::string_view bytes) {
   return bytes.find('\0') == std::string_view::npos && ui::is_valid_utf8(bytes);
 }
@@ -249,7 +246,6 @@ inline std::optional<std::string> web_storage_decode(std::string_view stored) {
   return out;
 }
 
-// Groups are not mirrored: half a group is worse than none.
 inline thread_local int web_storage_suppressed = 0;
 struct WebStorageSuppression {
   WebStorageSuppression() { ++web_storage_suppressed; }
@@ -676,10 +672,7 @@ struct files : developer::Plugin {
   // a group isn't expressible. The journal holds a copy of every member in
   // memory and on disk until the group finishes.
   //
-  // The web gets the same protocol and a weaker promise: groups are not
-  // mirrored, so a reload loses journal and members alike, never half a group.
-  // A host-mounted persistent filesystem still owns its own sync. A save that
-  // must survive a reload should be one blob through write_string_atomic.
+  // Web groups aren't mirrored: reload loses all, never half.
   struct FileGroupWrite {
     fs::path path;
     std::string content; // whole new contents, binary-safe

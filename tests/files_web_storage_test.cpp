@@ -1,4 +1,4 @@
-// Only the two JS calls are faked; a reload deletes the filesystem copy. No emcc.
+// Only the JS calls are faked; reload deletes the filesystem copy.
 
 #define AFTERHOURS_SETTINGS_OUTPUT_JSON
 #include <afterhours/src/plugins/settings.h>

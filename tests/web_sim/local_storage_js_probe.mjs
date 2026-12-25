@@ -1,5 +1,3 @@
-// Runs the real EM_ASM_INT bodies from files.h against a browser-like store.
-
 import { readFileSync } from "node:fs";
 
 const root = process.argv[2];

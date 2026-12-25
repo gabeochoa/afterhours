@@ -1,6 +1,6 @@
 #pragma once
 
-// EM_ASM mocks discard JS; where it matters, a named AFTERHOURS_WEB_SIM bridge plus a Node probe replaces them.
+// EM_ASM mocks discard JS; Node probes run real bodies where it matters.
 #ifndef AFTERHOURS_WEB_SIM
 #define AFTERHOURS_WEB_SIM 1
 #endif
