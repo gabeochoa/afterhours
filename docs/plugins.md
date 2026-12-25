@@ -231,6 +231,12 @@ Use `ComponentConfig{}.with_image_tint({255, 120, 60, 200})` with `image`, `spri
 
 Use `assert_ui row_name text="Label"` to check the label's value even when it is clipped or hidden. Custom draw code using `register_text` asserts visibility itself; use `register_text_in_clip` when it has clipping bounds.
 
+## Anchored text ranges
+
+Include `src/plugins/ui/text_input/anchored_ranges.h` (std only). A range follows its text through edits, and the buffer fires one hook before every mutation, undo included through `apply_text_edit(text, edit, hook)`, where the hook calls `adjust_ranges`; draw a hit only when `verify(text)` holds.
+
+`RangePolicy` carries what differs between kinds of mark. Gravity says where an endpoint lands when text arrives exactly at it, so a style (`Right`/`Right`) grows at its end while a link (`Left`/`Left`) doesn't. `InteriorInsert` separates those from a deletion mark, which must not swallow text typed inside it, and `OverlappingDelete::Drop` is a chip, which orphans instead of keeping a clipped label. `AnchoredPoint` covers bookmarks and records of text that's already gone: a covering deletion clamps it, and it never dies. `expected` is opt-in verification text; clipping keeps it in step, while an edit the hook never saw makes `verify()` false until the text returns. Undo needs no special case, since the inverse edit goes through the same hook, though re-inserting a deleted first character lands it just outside a style that shifts at its start.
+
 ## Font tiers and zoom
 
 `with_font_size(FontSize::Medium)` and `with_font("Inter", FontSize::Medium)` use the theme's tier size. Adaptive mode multiplies it by `ui_scale`; Proportional mode scales it from the 720px reference height. Component mode overrides screen mode, which overrides the app default. Explicit `pixels(...)` and `h720(...)` sizes retain their units. Config copies preserve both interpretations until measurement or rendering.
