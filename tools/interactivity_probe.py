@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Click the controls and require something to happen (exit 0/1/2: pass/fail/inconclusive)."""
+"""Require controls to do something; exit 0/1/2 = pass/fail/inconclusive."""
 
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ def _strip(value, ignored):
 
 
 def _drag(client, start, end, sleep, steps=10):
-    # No held button in the protocol: clicks along the path, sliders only.
+    # No held button in protocol: path clicks, sliders only.
     client.mouse_move(*start)
     for i in range(steps + 1):
         client.mouse_click(int(start[0] + (end[0] - start[0]) * i / steps),
@@ -174,7 +174,7 @@ def probe_control(client, control, settle=0.1, sleep=time.sleep,
                               element=target.name)
 
     _act(client, control, target, sleep)
-    client.mouse_move(*start)  # a drag ends with hover ink somewhere new
+    client.mouse_move(*start)  # drag left hover ink elsewhere
     sleep(settle)
     after_tree = client.ui_tree()
 

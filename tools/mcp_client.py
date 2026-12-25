@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""One Python client for the afterhours MCP server; errors raise."""
 
 from __future__ import annotations
 

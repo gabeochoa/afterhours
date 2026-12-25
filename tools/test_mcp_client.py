@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Fixture-game tests; run python3 -m unittest test_mcp_client in tools/."""
 
 import json
 import sys
