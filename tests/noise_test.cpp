@@ -101,11 +101,11 @@ int main() {
   }
   const auto terrain = [](float t) {
     t = std::clamp(t, 0.f, 1.f);
-    if (t < 0.42f) return Color{28, 74, 120, 255};        // water
-    if (t < 0.48f) return Color{206, 188, 132, 255};      // shore
-    if (t < 0.72f) return Color{62, 128, 66, 255};        // lowland
-    if (t < 0.86f) return Color{96, 104, 84, 255};        // highland
-    return Color{238, 240, 244, 255};                     // snow
+    if (t < 0.42f) return Color{28, 74, 120, 255};
+    if (t < 0.48f) return Color{206, 188, 132, 255};
+    if (t < 0.72f) return Color{62, 128, 66, 255};
+    if (t < 0.86f) return Color{96, 104, 84, 255};
+    return Color{238, 240, 244, 255};
   };
   constexpr int panel = 150, gap = 14, top = 20;
   const auto scene = [&](bool after) {

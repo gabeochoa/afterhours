@@ -28,7 +28,7 @@ inline void gradient(int x, int y, std::uint32_t seed, float &gx, float &gy) {
 
 inline float fade(float t) { return t * t * t * (t * (t * 6.f - 15.f) + 10.f); }
 
-} // namespace detail
+}
 
 inline float value(float x, float y, std::uint32_t seed = 0) {
   if (!detail::usable(x, y)) return 0.f;
@@ -131,4 +131,4 @@ struct Noise {
   }
 };
 
-} // namespace afterhours::noise
+}
