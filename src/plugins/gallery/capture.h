@@ -52,7 +52,6 @@ struct CaptureResult {
 template <typename InputAction> struct CaptureOptions {
   std::filesystem::path output_dir = "output";
   std::vector<CaptureResolution> resolutions{{1280, 720, "720p"}};
-  // Empty captures every screen in name order.
   std::vector<TourStop<InputAction>> tour;
   int settle_frames = 8;
   float dt = 1.f / 60.f;
@@ -60,13 +59,12 @@ template <typename InputAction> struct CaptureOptions {
   bool hud = true;
   std::uint32_t seed = 1;
   ui::UISessionReset reset;
-  // Files, custom input singletons, fonts that aren't per-screen.
   std::function<void()> on_init;
-  // App systems the screens need beyond UI, toast and modal.
+  // Beyond the built-in UI, toast, and modal systems.
   std::function<void(SystemManager &)> add_systems;
 };
 
-// Owns graphics: call before init. Bad stops fail without stopping tour.
+// Call before graphics::init.
 template <typename InputAction>
 std::vector<CaptureResult>
 capture_gallery(Gallery &screens,
