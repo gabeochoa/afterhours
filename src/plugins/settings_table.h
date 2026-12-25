@@ -35,8 +35,7 @@ template <typename T> struct SettingField {
   std::function<std::string(const T &)> to_string;
 };
 
-// Enums save by name. magic_enum sees -128..128 by default; outside that,
-// define MAGIC_ENUM_RANGE_MIN/MAX before this header.
+// magic_enum sees -128..128 by default; widen it before this header.
 template <typename E> std::string_view enum_name_or_empty(E value) {
   static_assert(std::is_enum_v<E>);
   return magic_enum::enum_name(value);
@@ -104,7 +103,7 @@ template <typename M> std::string format_setting_value(const M &value) {
 template <typename T, typename M>
 SettingField<T> enum_setting_field(std::string_view name, M T::*member,
                                    std::optional<M> enum_fallback) {
-  // Default fallback: lowest-valued enumerator (magic_enum orders by value).
+  // Default fallback is the lowest-valued enumerator.
   const M fallback = enum_fallback.value_or(magic_enum::enum_values<M>().front());
   SettingField<T> field;
   field.name = std::string(name);
@@ -137,7 +136,6 @@ SettingField<T> enum_setting_field(std::string_view name, M T::*member,
       log_warn("setting '{}': unknown name '{}', using '{}'", name, text,
                enum_name_or_empty(fallback));
     } else {
-      // Legacy number: read once; the next save writes the name.
       const auto number =
           static_cast<std::underlying_type_t<M>>(j.get<long long>());
       if (auto value = magic_enum::enum_cast<M>(number)) {

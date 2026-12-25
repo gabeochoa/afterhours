@@ -3,7 +3,6 @@
 
 using namespace afterhours;
 
-// Out of numeric order on purpose.
 enum struct Step { Intro = 10, Rope = 4, Summit = 27 };
 enum struct Quality { Low, High };
 
