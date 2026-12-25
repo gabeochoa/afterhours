@@ -496,7 +496,6 @@ TEST(assert_ui_border_properties) {
   Entity *uniform = &ui::imm::div(
       h.context(), ui::imm::mk(h.root(), 0),
       box("uniform").with_label("field").with_border(accent, 2.0f)).ent();
-  // h720(2.4) at the harness's 600px height resolves to 2px, not 2.4.
   Entity *scaled = &ui::imm::div(
       h.context(), ui::imm::mk(h.root(), 1),
       box("scaled").with_border(accent, ui::h720(2.4f))).ent();

@@ -1610,7 +1610,7 @@ inline bool parse_prop_assertion(const std::string &arg, std::string &prop,
   return true;
 }
 
-// Resolved pixels (HasBorder keeps config Size), renderers' call.
+// Resolved pixels, renderers call.
 struct ResolvedBorderSide {
   bool drawn = false;
   float px = 0.f;
@@ -1800,7 +1800,7 @@ inline std::string check_ui_property(const Entity &entity,
       if (side < 0 && !any_drawn)
         return std::format("{}={} but element has no border", prop,
                            expected);
-      // Per property, every side; style not asserted, dotted printed.
+      // Per property; style not asserted.
       const auto same = [&](const Color &c) {
         return c.r == sides[0].color.r && c.g == sides[0].color.g &&
                c.b == sides[0].color.b && c.a == sides[0].color.a;
