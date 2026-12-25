@@ -39,6 +39,11 @@ jobs:
               -o "/tmp/backend_smoke_${backend}.o"
           done
 
+      - name: Strict consumer compile
+        run: |
+          python3 tools/strict_consumer.py --self-test
+          python3 tools/strict_consumer.py
+
       - name: Build all tests
         run: make -C tests all -j4
 
