@@ -62,7 +62,7 @@ void run_batch(E2ERunner &runner, SystemManager &systems,
   }
   std::filesystem::remove_all(dir);
 }
-} // namespace
+}
 
 TEST(a_world_dies_whole_and_the_device_state_stays) {
   fresh_process_shape();
@@ -73,7 +73,7 @@ TEST(a_world_dies_whole_and_the_device_state_stays) {
   Entity &secret = EntityHelper::createEntity();
   secret.addComponent<Secret>();
   EntityHelper::get_default_collection().merge_entity_arrays();
-  // Query first so the membership cache owns it; the weak_ptr must still expire.
+  // Query first: the membership cache owns it via shared_ptr.
   (void)EntityQuery().whereHasComponent<Secret>().gen();
   std::weak_ptr<Entity> weak =
       EntityHelper::getEntityAsSharedPtr(secret);
@@ -148,7 +148,7 @@ TEST(script_b_cannot_see_script_a) {
   });
   run_batch(runner, systems, dir);
   CHECK(planted && checked);
-  CHECK(resets == 1); // between, not after the last script
+  CHECK(resets == 1);
   CHECK(next_name == "b_checks");
   CHECK(runner.is_finished());
   CHECK(!runner.has_failed());

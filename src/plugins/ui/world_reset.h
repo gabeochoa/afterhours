@@ -1,8 +1,6 @@
 #pragma once
 
-// Whole-world reset for process reuse. The host still owns its app state
-// (rebuild in on_reset), process globals, files, threads, and system state;
-// styling globals revert to defaults, so snapshot per-screen overrides.
+// Host owns app/system state and globals; styling reverts to defaults.
 
 #include <functional>
 #include <map>

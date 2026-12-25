@@ -557,7 +557,7 @@ class E2ERunner {
     void set_reset_callback(std::function<void(const ScriptInfo &)> fn) {
         clear_with_info_fn = std::move(fn);
     }
-    // After tallying a script and dropping its command entities; not after the last.
+    // Runs before the next script, after command entities are dropped.
     void set_between_scripts_callback(
         std::function<void(const ScriptInfo &)> fn) {
         between_scripts_fn_ = std::move(fn);
