@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <concepts>
+#include <cstdlib>
 #include <atomic>
 #include <format>
 #include <functional>
@@ -1112,6 +1113,59 @@ struct HandleExpectWindowSizeCommand : System<PendingE2ECommand> {
         cmd.expect(pcr->width() == w && pcr->height() == h,
                    std::format("expect_window_size: is {}x{}, expected {}x{}",
                                pcr->width(), pcr->height(), w, h));
+    }
+};
+
+// 'set_window_size w h [logical|pixels]': the real OS window, unlike 'resize'.
+struct HandleSetWindowSizeCommand : System<PendingE2ECommand> {
+    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
+                               float) override {
+        if (cmd.is_consumed() || !cmd.is("set_window_size")) return;
+        if (!cmd.has_args(2)) {
+            cmd.fail("set_window_size requires: width height [logical|pixels]");
+            return;
+        }
+        const int w = cmd.arg_as<int>(0);
+        const int h = cmd.arg_as<int>(1);
+        if (w <= 0 || h <= 0) {
+            cmd.fail(std::format("set_window_size: invalid dimensions {}x{}", w, h));
+            return;
+        }
+        auto units = window_manager::SizeUnits::Logical;
+        if (cmd.has_args(3)) {
+            if (cmd.args[2] == "pixels")
+                units = window_manager::SizeUnits::Pixels;
+            else if (cmd.args[2] != "logical") {
+                cmd.fail("set_window_size units must be logical or pixels, not " +
+                         cmd.args[2]);
+                return;
+            }
+        }
+        if (!window_manager::window_placement_available()) {
+            cmd.fail("set_window_size requires a windowed raylib run");
+            return;
+        }
+        window_manager::request_size(w, h, units);
+        cmd.consume();
+    }
+};
+
+// 'expect_window_centered [tolerance]', in backend units; retries.
+struct HandleExpectWindowCenteredCommand : System<PendingE2ECommand> {
+    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
+                               float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_window_centered")) return;
+        const int tolerance = std::max(0, cmd.arg_as<int>(0, 2));
+        const auto error = window_manager::window_center_error();
+        if (!error) {
+            cmd.fail("expect_window_centered requires a windowed raylib run");
+            return;
+        }
+        cmd.expect(std::abs(error->first) <= tolerance &&
+                       std::abs(error->second) <= tolerance,
+                   std::format("window is {:+},{:+} from centred "
+                               "(tolerance {})",
+                               error->first, error->second, tolerance));
     }
 };
 
