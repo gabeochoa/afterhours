@@ -208,6 +208,7 @@ ALL_TESTS := \
 	perf_provider_warn_test \
 	blend_mode_test \
 	blur_shader_test \
+	shader_passes_test \
 	shader_fallback_test \
 	e2e_shader_commands_test \
 	rect_test \
@@ -592,6 +593,7 @@ RAYLIB_TESTS := \
 	triangle_winding_test \
 	bug_note_test \
 	blur_shader_test \
+	shader_passes_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
 	clipboard_test \
@@ -939,6 +941,7 @@ $(OUT)/image_metal_test: image_test.cpp ../examples/web/sokol_impl.cc
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
 
 $(OUT)/blur_shader_test: ../src/plugins/files.cpp
+$(OUT)/shader_passes_test: ../src/plugins/files.cpp
 $(OUT)/effect_uniforms_test: ../src/plugins/files.cpp
 $(OUT)/shader_fallback_test: ../src/plugins/files.cpp
 $(OUT)/sokol_shader_fallback_test: ../src/plugins/files.cpp
