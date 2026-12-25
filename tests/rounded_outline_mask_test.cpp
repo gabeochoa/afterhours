@@ -6,6 +6,7 @@
 
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/drawing_helpers.h>
+#include <afterhours/src/plugins/ui/border_rendering.h>
 #include <afterhours/src/plugins/ui/rounded_corners.h>
 
 #include <bitset>
@@ -125,6 +126,53 @@ int main() {
     check(any_lit(39, 98, 41, 100), "outline: sharp BL corner stays square");
     check(any_lit(118, 98, 120, 100),
           "outline: sharp BR corner stays square");
+  }
+
+  {
+    using namespace afterhours::ui::imm;
+    struct Corner { int x, y, ex, ey; const char *name; };
+    const Corner corners_by_bit[4] = {{115, 95, 119, 99, "BR"},
+                                      {44, 95, 40, 99, "BL"},
+                                      {115, 44, 119, 40, "TR"},
+                                      {44, 44, 40, 40, "TL"}};
+    const auto any_lit = [](const std::vector<uint8_t> &px, int x, int y) {
+      for (int yy = y - 2; yy <= y + 2; ++yy)
+        for (int xx = x - 2; xx <= x + 2; ++xx)
+          if (lit(px, xx, yy)) return true;
+      return false;
+    };
+    check(TOP_LEFT == 3 && TOP_RIGHT == 2 && BOTTOM_LEFT == 1 &&
+              BOTTOM_RIGHT == 0,
+          "the documented bit layout");
+    check(RoundedCorners().bottom_round().get() == std::bitset<4>(0b0011) &&
+              RoundedCorners().left_round().get() == std::bitset<4>(0b1010) &&
+              RoundedCorners().right_round().get() == std::bitset<4>(0b0101),
+          "helpers mean what they say");
+    for (int mask = 0; mask < 16; ++mask) {
+      const std::bitset<4> corners(static_cast<unsigned long>(mask));
+      const auto fill = render([&] {
+        afterhours::draw_rectangle_rounded(rect, 1.0f, 12, kFg, corners);
+      });
+      const auto gradient = render([&] {
+        afterhours::draw_rectangle_rounded_gradient(rect, 1.0f, 12, corners,
+                                                     kFg, kFg);
+      });
+      const auto outline = render([&] {
+        afterhours::draw_rectangle_rounded_lines(rect, 1.0f, 12, kFg, corners);
+      });
+      const auto border = render([&] {
+        afterhours::ui::draw_uniform_border(rect, 1.0f, 12, corners, 4.f, kFg);
+      });
+      for (int bit = 0; bit < 4; ++bit) {
+        const bool rounded = corners.test(static_cast<size_t>(bit));
+        const Corner &c = corners_by_bit[bit];
+        const auto where = std::string(c.name) + " mask " + corners.to_string();
+        check(lit(fill, c.x, c.y) == !rounded, "fill " + where);
+        check(lit(gradient, c.x, c.y) == !rounded, "gradient " + where);
+        check(any_lit(outline, c.ex, c.ey) == !rounded, "outline " + where);
+        check(any_lit(border, c.ex, c.ey) == !rounded, "border " + where);
+      }
+    }
   }
 
   g::shutdown();

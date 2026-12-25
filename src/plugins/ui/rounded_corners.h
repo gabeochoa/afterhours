@@ -8,10 +8,7 @@ namespace ui {
 
 namespace imm {
 
-// Corner positions in the bitset. This layout is the one both backends
-// read (raylib's DrawRectangleCustom order, the sokol fan) and every UI
-// bitset reaches them unchanged, so the names must match it: bit 3 is
-// top-left, not bit 0.
+// Names hold on every backend; don't swap bits for raylib's BR-first order.
 enum CornerPosition {
   TOP_LEFT = 3,
   TOP_RIGHT = 2,
