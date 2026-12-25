@@ -208,6 +208,8 @@ ALL_TESTS := \
 	perf_provider_warn_test \
 	blend_mode_test \
 	blur_shader_test \
+	accessibility_post_test \
+	accessibility_post_none_test \
 	shader_fallback_test \
 	e2e_shader_commands_test \
 	rect_test \
@@ -510,6 +512,7 @@ ALL_TESTS += sokol_text_effects_pixel_test
 ALL_TESTS += sokol_geometry_test
 ALL_TESTS += sokol_raw_draw_test
 ALL_TESTS += sokol_effect_uniforms_test
+ALL_TESTS += sokol_accessibility_post_test
 ALL_TESTS += sokol_shader_fallback_test
 ALL_TESTS += sokol_texture_raii_test
 ALL_TESTS += sokol_cpu_image_test
@@ -592,6 +595,7 @@ RAYLIB_TESTS := \
 	triangle_winding_test \
 	bug_note_test \
 	blur_shader_test \
+	accessibility_post_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
 	clipboard_test \
@@ -834,6 +838,10 @@ $(OUT)/sokol_effect_uniforms_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_effect_uniforms_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_effect_uniforms_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_effect_uniforms_test: ../src/plugins/effects.h ../src/backends/sokol/backend.h
+$(OUT)/sokol_accessibility_post_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_accessibility_post_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_accessibility_post_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_accessibility_post_test: ../src/plugins/accessibility_post.h ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_shader_fallback_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_shader_fallback_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_shader_fallback_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -939,6 +947,9 @@ $(OUT)/image_metal_test: image_test.cpp ../examples/web/sokol_impl.cc
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
 
 $(OUT)/blur_shader_test: ../src/plugins/files.cpp
+$(OUT)/accessibility_post_test: ../src/plugins/files.cpp ../src/plugins/accessibility_post.h ../src/plugins/effects.h
+$(OUT)/sokol_accessibility_post_test: ../src/plugins/files.cpp
+$(OUT)/accessibility_post_none_test: ../src/plugins/accessibility_post.h
 $(OUT)/effect_uniforms_test: ../src/plugins/files.cpp
 $(OUT)/shader_fallback_test: ../src/plugins/files.cpp
 $(OUT)/sokol_shader_fallback_test: ../src/plugins/files.cpp

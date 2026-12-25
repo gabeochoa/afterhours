@@ -86,6 +86,7 @@ struct BlurPipelineState {
   bool failed = false;
 };
 inline BlurPipelineState g_blur_pipeline;
+inline BlurPipelineState g_color_pipeline;
 
 } // namespace afterhours::graphics::metal_detail
 
