@@ -1921,7 +1921,6 @@ inline void draw_radial_glow(Vector2Type center, float radius_x,
 
 namespace detail {
 
-// Extracted before sorting/focus paint, composited over the flat UI.
 struct PerspectiveSubtree {
   EntityID root = -1;
   std::vector<RenderInfo> cmds;
@@ -1961,7 +1960,6 @@ extract_perspective_subtrees(UIContext<InputAction> &context) {
 }
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-// Keep logical coordinates in a denser target (supersampling).
 inline void bind_logical_target(graphics::RenderTextureType &rt, int width,
                                 int height) {
   begin_texture_mode(rt);
@@ -1998,7 +1996,6 @@ inline void draw_projected_panel(TextureType texture, RectangleType rect,
   const auto vertex = [&](int i, int j) {
     const float x = rect.x + rect.width * i / STEPS;
     const float y = rect.y + rect.height * j / STEPS;
-    // Render textures are stored bottom-up.
     tex_coord2f(x / static_cast<float>(width),
                 1.f - y / static_cast<float>(height));
     normal3f(0.f, 0.f, 1.f);
@@ -2047,8 +2044,7 @@ inline void draw_perspective_subtrees(
       log_error("with_perspective: couldn't create the offscreen target");
       continue;
     }
-    // In place, so scroll/scissors/rotation land as flat; separate alpha
-    // factors keep translucent content from squaring its alpha.
+    // Separate alpha factors, or translucent content squares its alpha.
     bind_logical_target(has.target->rt, width, height);
     graphics::clear_background(colors::transparent());
     {
@@ -2077,7 +2073,7 @@ inline void draw_perspective_subtrees(
   }
 }
 
-} // namespace detail
+}
 
 template <typename InputAction>
 struct RenderImm : System<UIContext<InputAction>, FontManager> {

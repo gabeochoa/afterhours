@@ -59,9 +59,8 @@ Color pixel(const RGBACapture &cap, Vector2Type p) {
 
 bool is_mark(Color c) { return c.r > 170 && c.g < 90 && c.b < 90; }
 
-// The button's flat centre in a panel at x, from cover_content's numbers.
 Vector2Type button_centre(float x) { return {x + 110.f, 110.f + 259.f}; }
-} // namespace
+}
 
 TEST(projection_round_trips_and_foreshortens) {
   const RectangleType rect{100, 100, 220, 330};
@@ -77,14 +76,12 @@ TEST(projection_round_trips_and_foreshortens) {
       CHECK_APPROX(back->y, p.y);
     }
   }
-  // The hinge stays put and the panel foreshortens.
   auto hinge = perspective_project(rect, t, {100, 265});
   CHECK_APPROX(hinge->x, 100.f);
   auto top = perspective_project(rect, t, {320, 100});
   auto bottom = perspective_project(rect, t, {320, 430});
   CHECK(top->x - 100.f < 220.f);
   CHECK(bottom->y - top->y > 330.f);
-  // Identity and the two refusals.
   PerspectiveTransform flat{};
   CHECK_APPROX(perspective_project(rect, flat, {210, 265})->x, 210.f);
   PerspectiveTransform edge{0.f, 90.f, 760.f, 0.f, 0.5f};
@@ -109,7 +106,6 @@ TEST(clicks_land_where_the_child_looks) {
   auto screen = perspective_project(flat_rect, t, button_centre(380));
   CHECK(screen.has_value());
   CHECK(ui::detail::point_in_hit_rect(ent, *btn, {screen->x, screen->y}));
-  // Not where the button sits in layout, and not just outside the quad.
   CHECK(!ui::detail::point_in_hit_rect(
       ent, *btn, {button_centre(380).x + 40.f, button_centre(380).y}));
   CHECK(!ui::detail::point_in_hit_rect(ent, *btn, {760.f, 60.f}));
@@ -130,7 +126,6 @@ void check_pixels(bool batched) {
   const RectangleType rect = ui::detail::perspective_flat_rect(panel.ent());
   auto moved = perspective_project(rect, t, button_centre(400));
   CHECK(moved.has_value());
-  // Sample off the button's text, still well inside its fill.
   auto inside = perspective_project(rect, t, {400 + 78.f, 110 + 259.f});
   CHECK(is_mark(pixel(*cap, *inside)));
   CHECK(is_mark(pixel(*cap, {60 + 78.f, 110 + 259.f})));

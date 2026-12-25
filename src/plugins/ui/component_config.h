@@ -916,8 +916,7 @@ struct ComponentConfig {
     rotation = deg;
     return *this;
   }
-  /// Tilt this subtree in 3D (raylib; elsewhere flat), cropped to this box,
-  /// with with_origin as the hinge. Clicks are inverse-projected.
+  /// 3D tilt cropped to this box, origin is the hinge; raylib, else flat.
   ComponentConfig &with_perspective(float rotate_x_deg, float rotate_y_deg,
                                     float distance = 900.f) {
     perspective = PerspectiveTransform{rotate_x_deg, rotate_y_deg, distance};

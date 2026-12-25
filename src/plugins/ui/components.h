@@ -419,8 +419,7 @@ struct HasUIModifiers : BaseComponent {
   }
 };
 
-// CSS-style tilt: positive rotate_y/x turn the right/top edge away; distance
-// is the viewer distance in pixels. Rendering and hits share this mapping.
+// Positive rotate_y/x turn the right/top edge away; distance is pixels.
 struct PerspectiveTransform {
   float rotate_x_deg = 0.f;
   float rotate_y_deg = 0.f;
@@ -448,9 +447,8 @@ inline Vector2Type origin_of(RectangleType rect, const PerspectiveTransform &t) 
   return {rect.x + rect.width * t.origin_x,
           rect.y + rect.height * t.origin_y};
 }
-} // namespace perspective_detail
+}
 
-// Nothing at the viewer plane, rather than drawing a flipped quad.
 inline std::optional<Vector2Type>
 perspective_project(RectangleType rect, const PerspectiveTransform &t,
                     Vector2Type point) {
@@ -467,7 +465,6 @@ perspective_project(RectangleType rect, const PerspectiveTransform &t,
                      o.y + (x * b.ay + y * b.by) * scale};
 }
 
-// The pointer inverse; nothing when edge-on.
 inline std::optional<Vector2Type>
 perspective_unproject(RectangleType rect, const PerspectiveTransform &t,
                       Vector2Type screen) {
@@ -476,7 +473,6 @@ perspective_unproject(RectangleType rect, const PerspectiveTransform &t,
   const auto b = perspective_detail::basis(t);
   const Vector2Type o = perspective_detail::origin_of(rect, t);
   const float sx = screen.x - o.x, sy = screen.y - o.y;
-  // z is linear in x and y, so the inverse is one 2x2 solve.
   const float m00 = b.ax + sx * b.az / t.distance;
   const float m01 = b.bx + sx * b.bz / t.distance;
   const float m10 = b.ay + sy * b.az / t.distance;
@@ -493,7 +489,6 @@ perspective_unproject(RectangleType rect, const PerspectiveTransform &t,
 
 struct HasPerspective : BaseComponent {
   PerspectiveTransform transform;
-  // Cached screen-sized target, not a framebuffer per frame.
   std::shared_ptr<RenderTarget> target;
 };
 

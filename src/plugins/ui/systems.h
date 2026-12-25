@@ -183,7 +183,6 @@ static inline bool point_in_hit_rect(const Entity &entity,
   }
   const WorldTransform world = resolve_world_transform(entity, rect);
   rect = world.rect;
-  // Inverse-project the pointer, then run the flat test (clips included).
   input::MousePosition flat = pos;
   if (const Entity *root = perspective_root(entity)) {
     const auto unprojected = perspective_unproject(
