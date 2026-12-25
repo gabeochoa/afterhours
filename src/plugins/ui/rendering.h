@@ -578,7 +578,7 @@ inline WorldTransform on_draw_world(const Entity &entity) {
   return resolve_world_transform(entity, r);
 }
 
-// One active clip in the batched renderer, so fold instead of nesting.
+// One active batched clip: fold, do not nest.
 inline std::pair<bool, RectangleType>
 fold_shader_clip(const Entity &entity, bool has_clip, RectangleType clip) {
   if (!entity.has<HasShader>() || !entity.get<HasShader>().effect ||
@@ -2473,7 +2473,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     std::tie(has_clip, clip_rect) =
         detail::fold_shader_clip(entity, has_clip, clip_rect);
     if (has_clip && (clip_rect.width <= 0.f || clip_rect.height <= 0.f))
-      return; // the mask closed over the element
+      return;
     if (has_clip) {
       // Off-screen cull: if this entity is entirely outside its clip
       // viewport, skip drawing it. Scrolled-away rows (e.g. the thousands of
@@ -3444,7 +3444,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     std::tie(has_clip, clip_rect) =
         detail::fold_shader_clip(entity, has_clip, clip_rect);
     if (has_clip && (clip_rect.width <= 0.f || clip_rect.height <= 0.f))
-      return; // the mask closed over the element
+      return;
     if (has_clip) {
       buffer.add_scissor_start(
           static_cast<int>(clip_rect.x), static_cast<int>(clip_rect.y),

@@ -6,7 +6,7 @@ using namespace afterhours::ui::imm;
 
 TEST(element_shader_is_a_no_op_without_a_gpu) {
   graphics::ShaderType fake;
-  fake.id = 7; // a handle from nowhere; nothing may dereference it
+  fake.id = 7;
   struct Block { float a[4]; };
   ElementShader effect(fake);
   effect.with_uniform_block(Block{{1, 0, 0, 1}})
@@ -31,7 +31,7 @@ TEST(element_shader_is_a_no_op_without_a_gpu) {
     bool painted = false;
     for (const auto &c : calls)
       if (c.color.r == 200 && c.color.g == 60) painted = true;
-    CHECK(painted); // the widget is still there, in its own colour
+    CHECK(painted);
   }
 }
 

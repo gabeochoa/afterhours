@@ -358,10 +358,10 @@ struct HasBlur : BaseComponent {
   float radius = 0.f;
 };
 
-// Axis-aligned scissor: rotated elements use their unrotated rect; corners stay square.
+// Axis-aligned: rotated uses unrotated rect, square corners.
 struct ShaderClip {
   float left = 0.f, top = 0.f, right = 0.f, bottom = 0.f;
-  bool fractional = false; // insets are shares of width/height, not pixels
+  bool fractional = false; // shares, not pixels
 
   static ShaderClip bounds() { return {}; }
   static ShaderClip inset_px(float l, float t, float r, float b) {

@@ -143,14 +143,14 @@ void check_elements(bool batched) {
   Frame f = render_frame(h, batched);
   if (!f.capture) return;
   const Color a = f.pixel(40, 35), b = f.pixel(180, 35);
-  CHECK(a.r > 170 && a.g < 90 && a.b < 90);          // its own block
-  CHECK(b.g > 160 && b.r < 90 && b.b < 120);         // not the first's
+  CHECK(a.r > 170 && a.g < 90 && a.b < 90);
+  CHECK(b.g > 160 && b.r < 90 && b.b < 120);
   const Color mid = f.pixel(40, 135);
   CHECK(mid.r > 80 && mid.r < 170 && mid.b > 80 && mid.b < 180);
-  CHECK(dark(f.pixel(110, 135)));                     // clipped half
-  CHECK(dark(f.pixel(220, 155)));                     // closed mask
+  CHECK(dark(f.pixel(110, 135)));
+  CHECK(dark(f.pixel(220, 155)));
   const Color after = f.pixel(330, 155);
-  CHECK(after.r > 180 && after.g > 130 && after.b < 90); // scissor let go
+  CHECK(after.r > 180 && after.g > 130 && after.b < 90);
 }
 
 void check_ancestor_clip(bool batched) {
@@ -167,13 +167,13 @@ void check_ancestor_clip(bool batched) {
               .with_clip(ShaderClip::inset_fraction(0.25f, 0.f, 0.f, 0.f))));
   Frame f = render_frame(h, batched);
   if (!f.capture) return;
-  CHECK(dark(f.pixel(40, 60)));        // inside the parent, masked off
+  CHECK(dark(f.pixel(40, 60)));
   const Color in = f.pixel(90, 60);
-  CHECK(in.g > 140 && in.b > 140);     // the intersection
-  CHECK(dark(f.pixel(160, 60)));       // masked in, outside the parent
+  CHECK(in.g > 140 && in.b > 140);
+  CHECK(dark(f.pixel(160, 60)));
 }
 
-} // namespace
+}
 
 TEST(element_shaders_imm) { check_elements(false); }
 TEST(element_shaders_batched) { check_elements(true); }

@@ -918,7 +918,7 @@ struct ComponentConfig {
   }
   ComponentConfig &with_shader(graphics::ShaderType &s) {
     shader = &s;
-    element_shader.reset(); // a plain program carries no element's values
+    element_shader.reset();
     return *this;
   }
   ComponentConfig &with_element_shader(ElementShader effect) {
