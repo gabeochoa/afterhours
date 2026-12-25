@@ -291,7 +291,7 @@ TEST(the_text_dropdown_indicator_is_still_the_default) {
            ComponentConfig{}.with_size({pixels(280), pixels(54)}));
   h.layout_only();
   CHECK(find_ent(h, "dropdown_chevron") == nullptr);
-  auto *trigger = find_ent(h, "option 1"); // legacy name without a prefix
+  auto *trigger = find_ent(h, "option 1");
   CHECK(trigger != nullptr);
   if (trigger) CHECK(trigger->get<HasLabel>().label == "Harbour v");
 }

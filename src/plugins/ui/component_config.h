@@ -59,7 +59,6 @@ struct SliderStyle {
   Size track_thickness = pixels(8.f);
 };
 enum struct IconPosition { Left, Right };
-// Drawn-piece dimensions/colours only, defaults = old constants; no per-part config.
 struct RadioStyle {
   float ring_size = 24.f;
   float dot_size = 14.f;
@@ -86,7 +85,7 @@ struct ToggleStyle {
 };
 
 struct CheckboxMarkStyle {
-  float size_fraction = 0.5f; // Of the indicator's shorter side
+  float size_fraction = 0.5f; // of indicator's shorter side
   std::optional<float> thickness;
   std::optional<Color> color;
 };
@@ -95,7 +94,7 @@ struct ChevronStyle {
   float size = 14.f;
   float thickness = 2.f;
   std::optional<Color> color;
-  float inset = 10.f; // Inside the trigger's padding, which layout owns
+  float inset = 10.f; // inside trigger padding
 };
 
 inline std::string debug_part_name(std::string_view prefix,
@@ -214,7 +213,7 @@ struct ComponentConfig {
 
   // debugs
   std::string debug_name = "";
-  std::string debug_name_prefix; // separate from debug_name: deriving renames children
+  std::string debug_name_prefix; // deriving from debug_name would rename children
   int render_layer = 0;
   // Layers above the parent, resolved in apply_render_layer where the parent
   // is known. An absolute number cannot say "above whatever contains me".
