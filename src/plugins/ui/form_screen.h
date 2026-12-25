@@ -87,7 +87,7 @@ inline Snapshot snapshot_of(const Field &f) {
       },
       f.control);
 }
-} // namespace detail_screen
+}
 
 inline bool render_field(HasUIContext auto &ctx, EntityParent ep_pair,
                          const Field &f) {
@@ -166,7 +166,7 @@ struct ScreenConfig {
   std::string title;
   std::string back_label = "Back";
   std::string reset_label; // empty: no button
-  std::string save_label;  // empty: no button (the common case: save on change)
+  std::string save_label;  // empty: no button
   ComponentConfig panel = ComponentConfig{};
 };
 
@@ -175,7 +175,7 @@ struct ScreenResult {
   bool back = false;
   bool reset = false;
   bool save = false;
-  Entity *body = nullptr; // the scrolling column, for anything extra
+  Entity *body = nullptr;
 };
 
 inline ScreenResult settings_screen(HasUIContext auto &ctx,
@@ -295,4 +295,4 @@ ElementResult in_rect(HasUIContext auto &ctx, EntityParent ep_pair,
   return host;
 }
 
-} // namespace afterhours::ui::form
+}
