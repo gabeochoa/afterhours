@@ -247,6 +247,12 @@ inline void apply_flags(Entity &entity, const ComponentConfig &config) {
   if (config.consumes_directional_input)
     entity.addComponentIfMissing<ConsumesDirectionalInput>();
   entity.toggleComponent<FocusScope>(config.focus_scope);
+  // Toggled: reused entity drops old target.
+  if (auto *expand = entity.toggleComponent<HasHitExpand>(
+          config.hit_expand.has_value())) {
+    expand->pad_x = config.hit_expand->x;
+    expand->pad_y = config.hit_expand->y;
+  }
   entity.toggleComponent<IgnorePointerEvents>(config.ignore_pointer_events);
   entity.toggleComponent<Inert>(config.inert);
   entity.toggleComponent<DoesNotTakeFocus>(!config.takes_focus);
