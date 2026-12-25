@@ -44,20 +44,20 @@ struct RaylibHeadless {
   /// @return true if initialization succeeded, false on any failure.
   inline bool init(const Config &cfg) {
     // Validate config parameters
-    if (cfg.width <= 0 || cfg.height <= 0 || cfg.target_fps <= 0) {
+    if (cfg.width <= 0 || cfg.height <= 0) {
       return false;
     }
 
     config = cfg;
     simulated_time = 0.0;
-    logical_w_ = cfg.width;
-    logical_h_ = cfg.height;
+    logical_w_ = cfg.canvas_width();
+    logical_h_ = cfg.canvas_height();
     render_scale_ =
         cfg.hidpi ? (cfg.hidpi_scale > 1 ? cfg.hidpi_scale : 2) : 1;
     graphics::render_scale() = render_scale_;
 
     // Initialize headless GL context
-    if (!gl.init(cfg.width * render_scale_, cfg.height * render_scale_)) {
+    if (!gl.init(logical_w_ * render_scale_, logical_h_ * render_scale_)) {
       return false;
     }
 
@@ -65,7 +65,7 @@ struct RaylibHeadless {
     raylib::rlLoadExtensions(gl.get_proc_address());
 
     // Initialize rlgl with the specified dimensions
-    raylib::rlglInit(cfg.width * render_scale_, cfg.height * render_scale_);
+    raylib::rlglInit(logical_w_ * render_scale_, logical_h_ * render_scale_);
     raylib::rlSetBlendMode(raylib::RL_BLEND_ALPHA);
 
     // Try to enable font/texture loading that normally requires InitWindow.
@@ -75,8 +75,8 @@ struct RaylibHeadless {
     try_load_default_font();
 
     // Create render texture for offscreen rendering
-    render_texture = raylib::LoadRenderTexture(cfg.width * render_scale_,
-                                               cfg.height * render_scale_);
+    render_texture = raylib::LoadRenderTexture(logical_w_ * render_scale_,
+                                               logical_h_ * render_scale_);
 
     // Check if render texture was created successfully
     if (render_texture.id == 0) {
@@ -147,7 +147,8 @@ struct RaylibHeadless {
   /// In headless mode, we don't have real frame timing, so we compute:
   /// (1.0f / target_fps) * time_scale
   inline float get_delta_time() const {
-    return (1.0f / static_cast<float>(config.target_fps)) * config.time_scale;
+    const int fps = config.target_fps > 0 ? config.target_fps : 60;
+    return (1.0f / static_cast<float>(fps)) * config.time_scale;
   }
 
   /// Begin rendering to the render texture.

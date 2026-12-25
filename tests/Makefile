@@ -292,6 +292,9 @@ lighting_zones_test \
 	fixed_tick_rate_test \
 	sound_playback_test \
 	headless_runconfig_test \
+	unified_run_test \
+	e2e_presented_run_test \
+	windowed_present_test \
 	window_state_runconfig_test \
 	harness_spellings_test \
 	fit_content_test \
@@ -528,6 +531,7 @@ ALL_TESTS += capture_supersample_test
 ALL_TESTS += sokol_resize_test
 ALL_TESTS += sokol_multires_capture_test
 ALL_TESTS += sokol_headless_run_test
+ALL_TESTS += sokol_unified_run_test
 ALL_TESTS += web_metal_symbols_test
 ALL_TESTS += sokol_lazy_gl_test
 ALL_TESTS += sokol_include_order_test
@@ -640,6 +644,9 @@ RAYLIB_TESTS := \
 	label_inset_test \
 	fit_content_test \
 	headless_runconfig_test \
+	unified_run_test \
+	e2e_presented_run_test \
+	windowed_present_test \
 	headless_time_test \
 	window_state_runconfig_test \
 	harness_spellings_test \
@@ -895,6 +902,10 @@ $(OUT)/sokol_multires_capture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_headless_run_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_headless_run_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_headless_run_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_unified_run_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_unified_run_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_unified_run_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_unified_run_test: ../src/backends/sokol/backend.h ../src/graphics_common.h ../src/plugins/window_manager.h
 $(OUT)/sokol_lazy_gl_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_lazy_gl_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_lazy_gl_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)

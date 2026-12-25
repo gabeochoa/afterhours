@@ -3,16 +3,23 @@
 #include "config.h"
 #include "frame_loop.h"
 #include "mouse_edges.h"
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <concepts>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace afterhours::graphics {
 enum class DisplayMode { Windowed, Headless };
+
+// Letterbox: loop owns texture, blit, swap. Manual: callback does.
+enum class PresentMode { Manual, Letterbox };
 
 enum class CursorMode { Free, Hidden, Captured };
 
@@ -163,6 +170,14 @@ struct Config {
   // Supersample factor used when hidpi is set and there is no display to query
   // (headless capture). 2 matches a typical Retina window.
   int hidpi_scale = 2;
+  // Render-texture size; zero on an axis means the window size.
+  int logical_width = 0;
+  int logical_height = 0;
+
+  int canvas_width() const { return logical_width > 0 ? logical_width : width; }
+  int canvas_height() const {
+    return logical_height > 0 ? logical_height : height;
+  }
 };
 
 template <typename T>
@@ -331,6 +346,50 @@ struct RunConfig {
 
   int capture_scale = 1;
 
+  // Letterbox callback must not bracket or present itself.
+  PresentMode present = PresentMode::Manual;
+  int logical_width = 0;  // 0 means width
+  int logical_height = 0; // 0 means height
+  // In the canvas, so captures carry it; headless reports the simulated rate.
+  bool fps_overlay = false;
+  // 0 runs until close or quit.
+  int max_frames = 0;
+
+  float time_scale = 1.0f;
+  bool enable_msaa = true;
+  int msaa_samples = 1;
+  bool hidpi = false;
+  int hidpi_scale = 2;
+
+  int canvas_width() const { return logical_width > 0 ? logical_width : width; }
+  int canvas_height() const {
+    return logical_height > 0 ? logical_height : height;
+  }
+
+  // capture_scale over 1 wins over hidpi.
+  Config graphics_config() const {
+    Config cfg;
+    cfg.display = display;
+    cfg.width = width;
+    cfg.height = height;
+    cfg.logical_width = logical_width;
+    cfg.logical_height = logical_height;
+    cfg.title = title ? title : "Afterhours";
+    cfg.time_scale = time_scale;
+    cfg.target_fps = target_fps;
+    cfg.config_flags = flags;
+    cfg.enable_msaa = enable_msaa;
+    cfg.msaa_samples = msaa_samples;
+    cfg.audio = audio;
+    cfg.hidpi = hidpi;
+    cfg.hidpi_scale = hidpi_scale;
+    if (capture_scale > 1) {
+      cfg.hidpi = true;
+      cfg.hidpi_scale = capture_scale;
+    }
+    return cfg;
+  }
+
   float step_dt(float wall_dt, float time_scale = 1.f) const {
     return fixed_dt > 0.f ? fixed_dt : wall_dt * time_scale;
   }
@@ -382,6 +441,206 @@ inline PresentedFrame presented_frame(int canvas_w, int canvas_h, int window_w,
   pf.dest_h = static_cast<float>(dest_h);
   pf.scale = dest_w > 0 ? static_cast<float>(canvas_w) / dest_w : 1.f;
   return pf;
+}
+
+struct RunState {
+  bool active = false;
+  PresentMode present = PresentMode::Manual;
+  DisplayMode display = DisplayMode::Windowed;
+  int window_width = 0;
+  int window_height = 0;
+  int logical_width = 0;
+  int logical_height = 0;
+  int frames = 0;
+  int max_frames = 0;
+  int swaps = 0;
+  int skipped_swaps = 0;
+  int screenshots = 0;
+  int screenshots_failed = 0;
+  bool fps_overlay = false;
+  float fps = 0.f; // smoothed, 0 until the backend reports a frame time
+  PresentedFrame presented{};
+
+  bool letterboxed() const { return present == PresentMode::Letterbox; }
+};
+
+namespace detail {
+
+struct RunBookkeeping {
+  RunState state;
+  std::filesystem::path pending_screenshot;
+  struct Resize {
+    int window_w = 0;
+    int window_h = 0;
+    int logical_w = 0;
+    int logical_h = 0;
+  };
+  std::optional<Resize> pending_resize;
+};
+
+inline RunBookkeeping &run_bookkeeping() {
+  static RunBookkeeping book;
+  return book;
+}
+
+inline void refresh_presented() {
+  auto &state = run_bookkeeping().state;
+  state.presented = presented_frame(state.logical_width, state.logical_height,
+                                    state.window_width, state.window_height);
+}
+
+inline void begin_run(const RunConfig &cfg) {
+  auto &book = run_bookkeeping();
+  book = RunBookkeeping{};
+  auto &state = book.state;
+  state.active = true;
+  state.present = cfg.present;
+  state.display = cfg.display;
+  state.window_width = cfg.width;
+  state.window_height = cfg.height;
+  state.logical_width = cfg.canvas_width();
+  state.logical_height = cfg.canvas_height();
+  state.max_frames = cfg.max_frames;
+  state.fps_overlay = cfg.fps_overlay;
+  refresh_presented();
+}
+
+// The finished run stays readable after run() returns.
+inline void end_run() {
+  auto &book = run_bookkeeping();
+  book.state.active = false;
+  book.pending_screenshot.clear();
+  book.pending_resize.reset();
+}
+
+inline bool run_frame_budget_spent() {
+  const auto &state = run_bookkeeping().state;
+  return state.max_frames > 0 && state.frames >= state.max_frames;
+}
+
+inline void note_run_dt(float dt) {
+  if (!(dt > 0.f))
+    return;
+  auto &state = run_bookkeeping().state;
+  const float now = 1.f / dt;
+  state.fps = state.fps > 0.f ? state.fps * 0.9f + now * 0.1f : now;
+}
+
+struct FpsPanel {
+  static constexpr int x = 8;
+  static constexpr int y = 8;
+  static constexpr int width = 96;
+  static constexpr int height = 28;
+  std::string text;
+  unsigned char r = 0, g = 0, b = 0;
+};
+
+inline FpsPanel fps_panel() {
+  FpsPanel panel;
+  const float fps = run_bookkeeping().state.fps;
+  if (!(fps > 0.f)) {
+    panel.text = "-- FPS";
+    panel.r = panel.g = panel.b = 200;
+    return panel;
+  }
+  char text[16];
+  std::snprintf(text, sizeof(text), "%2i FPS",
+                static_cast<int>(std::lround(fps)));
+  panel.text = text;
+  if (fps >= 30.f) {
+    panel.g = 158;
+    panel.b = 47;
+  } else if (fps >= 15.f) {
+    panel.r = 255;
+    panel.g = 161;
+  } else {
+    panel.r = 230;
+    panel.g = 41;
+    panel.b = 55;
+  }
+  return panel;
+}
+
+inline std::vector<std::uint8_t>
+composite_presented_rgba(const std::uint8_t *src, int src_w, int src_h,
+                         int window_w, int window_h) {
+  std::vector<std::uint8_t> out;
+  if (!src || src_w <= 0 || src_h <= 0 || window_w <= 0 || window_h <= 0)
+    return out;
+  out.assign(static_cast<size_t>(window_w) * window_h * 4, 0);
+  for (size_t i = 3; i < out.size(); i += 4)
+    out[i] = 255;
+  const PresentedFrame pf = presented_frame(src_w, src_h, window_w, window_h);
+  const int dest_x = static_cast<int>(pf.dest_x);
+  const int dest_y = static_cast<int>(pf.dest_y);
+  const int dest_w = static_cast<int>(pf.dest_w);
+  const int dest_h = static_cast<int>(pf.dest_h);
+  if (dest_w <= 0 || dest_h <= 0)
+    return out;
+  for (int y = 0; y < dest_h; y++) {
+    const float sy = std::clamp(
+        (static_cast<float>(y) + 0.5f) * src_h / dest_h - 0.5f, 0.f,
+        static_cast<float>(src_h - 1));
+    const int y0 = static_cast<int>(sy);
+    const int y1 = std::min(y0 + 1, src_h - 1);
+    const float fy = sy - static_cast<float>(y0);
+    for (int x = 0; x < dest_w; x++) {
+      const float sx = std::clamp(
+          (static_cast<float>(x) + 0.5f) * src_w / dest_w - 0.5f, 0.f,
+          static_cast<float>(src_w - 1));
+      const int x0 = static_cast<int>(sx);
+      const int x1 = std::min(x0 + 1, src_w - 1);
+      const float fx = sx - static_cast<float>(x0);
+      std::uint8_t *dst =
+          &out[(static_cast<size_t>(dest_y + y) * window_w + dest_x + x) * 4];
+      for (int c = 0; c < 4; c++) {
+        const float top = src[(static_cast<size_t>(y0) * src_w + x0) * 4 + c] *
+                              (1.f - fx) +
+                          src[(static_cast<size_t>(y0) * src_w + x1) * 4 + c] * fx;
+        const float bottom =
+            src[(static_cast<size_t>(y1) * src_w + x0) * 4 + c] * (1.f - fx) +
+            src[(static_cast<size_t>(y1) * src_w + x1) * 4 + c] * fx;
+        dst[c] = static_cast<std::uint8_t>(
+            std::lround(top * (1.f - fy) + bottom * fy));
+      }
+    }
+  }
+  return out;
+}
+
+}
+
+inline RunState runner_state() { return detail::run_bookkeeping().state; }
+
+inline bool set_fps_overlay(bool on) {
+  auto &state = detail::run_bookkeeping().state;
+  if (!state.active || !state.letterboxed())
+    return false;
+  state.fps_overlay = on;
+  return true;
+}
+
+// One presented-PNG request per frame; false if loop doesn't present.
+inline bool request_presented_screenshot(const std::filesystem::path &path) {
+  auto &book = detail::run_bookkeeping();
+  if (!book.state.active || !book.state.letterboxed() || path.empty() ||
+      !book.pending_screenshot.empty())
+    return false;
+  book.pending_screenshot = path;
+  return true;
+}
+
+// Between frames (no mid-pass texture swap); zero logical keeps canvas.
+inline bool request_run_resize(int window_width, int window_height,
+                               int logical_width = 0, int logical_height = 0) {
+  auto &book = detail::run_bookkeeping();
+  if (!book.state.active || !book.state.letterboxed() || window_width <= 0 ||
+      window_height <= 0 || logical_width < 0 || logical_height < 0 ||
+      (logical_width > 0) != (logical_height > 0))
+    return false;
+  book.pending_resize = detail::RunBookkeeping::Resize{
+      window_width, window_height, logical_width, logical_height};
+  return true;
 }
 
 struct BackendInterface {
@@ -560,6 +819,62 @@ inline bool resize_render_target(int logical_w, int logical_h, int scale = 0) {
     return backend.resize_render_target(logical_w, logical_h, scale);
   }
   return false;
+}
+
+namespace detail {
+
+// Called once the frame is complete; backends log, this header cannot.
+inline std::optional<bool> fulfill_presented_screenshot() {
+  auto &book = run_bookkeeping();
+  if (book.pending_screenshot.empty())
+    return std::nullopt;
+  const std::filesystem::path path = std::move(book.pending_screenshot);
+  book.pending_screenshot.clear();
+  std::error_code ec;
+  if (path.has_parent_path())
+    std::filesystem::create_directories(path.parent_path(), ec);
+  const bool ok = capture_presented_frame(path, book.state.window_width,
+                                          book.state.window_height);
+  (ok ? book.state.screenshots : book.state.screenshots_failed)++;
+  return ok;
+}
+
+inline std::optional<RunBookkeeping::Resize> take_pending_run_resize() {
+  auto &book = run_bookkeeping();
+  auto resize = book.pending_resize;
+  book.pending_resize.reset();
+  return resize;
+}
+
+// A refused texture resize leaves the state on the size the texture has.
+inline bool note_run_resize(const RunBookkeeping::Resize &resize) {
+  auto &state = run_bookkeeping().state;
+  state.window_width = resize.window_w;
+  state.window_height = resize.window_h;
+  bool ok = true;
+  if (resize.logical_w > 0 &&
+      (resize.logical_w != state.logical_width ||
+       resize.logical_h != state.logical_height)) {
+    ok = resize_render_target(resize.logical_w, resize.logical_h);
+    if (ok) {
+      state.logical_width = resize.logical_w;
+      state.logical_height = resize.logical_h;
+    }
+  }
+  refresh_presented();
+  return ok;
+}
+
+inline void note_run_window_size(int width, int height) {
+  auto &state = run_bookkeeping().state;
+  if (width <= 0 || height <= 0 ||
+      (width == state.window_width && height == state.window_height))
+    return;
+  state.window_width = width;
+  state.window_height = height;
+  refresh_presented();
+}
+
 }
 
 } // namespace afterhours::graphics

@@ -84,20 +84,28 @@ struct E2EApp {
       return app;
     }
     cfg.display = app->args.display_mode();
+    if (app->args.capture_scale > 1)
+      cfg.capture_scale = app->args.capture_scale;
     if (cfg.fixed_dt <= 0.f)
       cfg.fixed_dt = 1.f / 60.f;
     cfg.frame = [app, frame = cfg.frame, dt = cfg.fixed_dt] {
-      if (app->screenshot_source) {
+      // Manual only: nothing here knows when the game finished drawing.
+      if (!app->loop_presents() && app->screenshot_source) {
         if (const auto *rt = app->screenshot_source())
           app->post_render(*rt);
       }
       if (app->finished()) {
+        // A refused screenshot still gets this last frame.
+        if (app->loop_presents())
+          app->request_presented_screenshot();
         graphics::request_quit();
         return;
       }
       app->tick(dt);
       if (frame)
         frame();
+      if (app->loop_presents())
+        app->request_presented_screenshot();
     };
     cfg.cleanup = [app, cleanup = cfg.cleanup] {
       if (cleanup)
@@ -117,6 +125,23 @@ struct E2EApp {
     runner.tick(dt);
     EntityHelper::merge_entity_arrays();
     handlers.tick_all(EntityHelper::get_entities_for_mod(), dt);
+  }
+
+  bool loop_presents() const {
+    const auto state = graphics::runner_state();
+    return state.active && state.letterboxed();
+  }
+
+  void request_presented_screenshot() {
+    if (pending_screenshot.empty())
+      return;
+    const std::string name = pending_screenshot;
+    const std::filesystem::path path =
+        screenshot_path(args, name, default_screenshot_dir);
+    if (graphics::request_presented_screenshot(path))
+      pending_screenshot.clear();
+    else
+      log_warn("e2e: screenshot '{}' wasn't accepted by the run loop", name);
   }
 
   void post_render(const graphics::RenderTextureType &target) {

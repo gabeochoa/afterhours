@@ -43,6 +43,7 @@
 #include "image_decode.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <optional>
@@ -67,6 +68,13 @@ graphics::RenderTextureType load_msaa_render_texture(int w, int h, int samples);
 void unload_render_texture(graphics::RenderTextureType &rt);
 void begin_texture_mode(graphics::RenderTextureType &rt);
 void end_texture_mode();
+// For the letterboxed loop; color.h sits above this header.
+void draw_rectangle(RectangleType rect, ColorType color);
+void draw_text(const char *content, float x, float y, float font_size,
+               ColorType color);
+void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
+                      Vector2Type origin, float rotation, ColorType tint,
+                      int filter);
 } // namespace afterhours
 
 #ifdef AFTER_HOURS_USE_METAL
@@ -91,6 +99,9 @@ extern "C" void metal_reset_first_frame_early_draw(void);
 #endif
 extern "C" bool metal_capture_render_texture(uint32_t color_img_id, int width,
                                              int height, const char *path);
+extern "C" int metal_capture_render_texture_to_memory(
+    uint32_t color_img_id, int width, int height, uint8_t **out_data,
+    int *out_size);
 #endif
 
 // Implemented in vulkan_device.h (the SOKOL_IMPL TU), headless device only.
@@ -103,6 +114,9 @@ extern "C" void vulkan_destroy_headless_environment();
 #ifdef AFTER_HOURS_USE_VULKAN
 extern "C" bool vulkan_capture_render_texture(uint32_t color_img_id, int width,
                                               int height, const char *path);
+extern "C" int vulkan_capture_render_texture_to_memory(
+    uint32_t color_img_id, int width, int height, uint8_t **out_data,
+    int *out_size);
 #endif
 
 // One R8 atlas, allocated once at init and never grown. 2048 is 4 MB and fits
@@ -647,9 +661,12 @@ inline void sokol_event_cb(const sapp_event *ev) {
     g_window_focused = false;
     break;
   case SAPP_EVENTTYPE_SUSPENDED:
+  case SAPP_EVENTTYPE_ICONIFIED:
+    // Sokol has no hidden poll; SUSPENDED never arrives on desktop.
     g_window_hidden = true;
     break;
   case SAPP_EVENTTYPE_RESUMED:
+  case SAPP_EVENTTYPE_RESTORED:
     g_window_hidden = false;
     break;
   case SAPP_EVENTTYPE_FILES_DROPPED: {
@@ -815,7 +832,12 @@ struct MetalPlatformAPI {
   }
   static void set_window_size(int w, int h) {
     if (metal_detail::g_headless) {
-      metal_detail::request_headless_resize(w, h);
+      // The caller named the window, not the canvas.
+      const auto state = runner_state();
+      if (state.active && state.letterboxed())
+        request_run_resize(w, h);
+      else
+        metal_detail::request_headless_resize(w, h);
       return;
     }
 #ifdef AFTER_HOURS_USE_METAL
@@ -976,6 +998,11 @@ struct MetalPlatformAPI {
     float dpi_bg = metal_detail::dpi_scale();
     float w = static_cast<float>(metal_detail::screen_w()) / dpi_bg;
     float h = static_cast<float>(metal_detail::screen_h()) / dpi_bg;
+    if (metal_detail::g_in_texture_mode &&
+        metal_detail::g_active_rt_logical_w > 0) {
+      w = static_cast<float>(metal_detail::g_active_rt_logical_w);
+      h = static_cast<float>(metal_detail::g_active_rt_logical_h);
+    }
     sgl_begin_quads();
     sgl_c4b(c.r, c.g, c.b, c.a);
     sgl_v2f(0, 0);
@@ -1332,6 +1359,77 @@ struct MetalPlatformAPI {
       sapp_request_quit();
   }
 
+  static void run_letterboxed_frame(const RunConfig &cfg, bool headless) {
+    auto &state = detail::run_bookkeeping().state;
+    if (metal_detail::g_headless_rt.color_img_id == 0) {
+      request_quit();
+      return;
+    }
+    if (const auto resize = detail::take_pending_run_resize()) {
+      if (!headless)
+        set_window_size(resize->window_w, resize->window_h);
+      if (!detail::note_run_resize(*resize))
+        log_error("run: the render texture would not resize to {}x{}, so the "
+                  "canvas stays {}x{}",
+                  resize->logical_w, resize->logical_h, state.logical_width,
+                  state.logical_height);
+    } else if (!headless) {
+      detail::note_run_window_size(get_screen_width(), get_screen_height());
+    }
+    detail::note_run_dt(get_frame_time());
+
+    graphics::begin_frame();
+    if (cfg.frame)
+      cfg.frame();
+    if (state.fps_overlay) {
+      const auto panel = detail::fps_panel();
+      ::afterhours::draw_rectangle(
+          RectangleType{static_cast<float>(detail::FpsPanel::x),
+                        static_cast<float>(detail::FpsPanel::y),
+                        static_cast<float>(detail::FpsPanel::width),
+                        static_cast<float>(detail::FpsPanel::height)},
+          ColorType{16, 18, 22, 255});
+      // Sokol text needs a game-loaded font; with none, only the panel shows.
+      ::afterhours::draw_text(panel.text.c_str(), detail::FpsPanel::x + 8.f,
+                              detail::FpsPanel::y + 4.f, 20.f,
+                              ColorType{panel.r, panel.g, panel.b, 255});
+    }
+    graphics::end_frame();
+
+    if (!headless && is_window_hidden()) {
+      // Hidden is event-only here.
+      sg_commit();
+      metal_detail::g_frame_dirty = false;
+      state.skipped_swaps++;
+    } else if (!headless) {
+      begin_drawing();
+      clear_background(color_type{0, 0, 0, 255});
+      RenderTextureType &rt = metal_detail::g_headless_rt;
+      const PresentedFrame &pf = state.presented;
+      const TextureType tex{static_cast<float>(rt.width),
+                            static_cast<float>(rt.height), rt.color_img_id,
+                            rt.tex_view_id, rt.sampler_id};
+      ::afterhours::draw_texture_pro(
+          tex,
+          RectangleType{0.f, 0.f, static_cast<float>(rt.width),
+                        -static_cast<float>(rt.height)},
+          RectangleType{pf.dest_x, pf.dest_y, pf.dest_w, pf.dest_h},
+          Vector2Type{0.f, 0.f}, 0.f, ColorType{255, 255, 255, 255}, -1);
+      end_drawing();
+      mouse_edges::close_frame();
+      state.swaps++;
+    }
+    if (const auto shot = detail::fulfill_presented_screenshot();
+        shot && !*shot)
+      log_warn("run: the presented screenshot failed to capture or write");
+  }
+
+  static void finish_run_frame() {
+    detail::run_bookkeeping().state.frames++;
+    if (detail::run_frame_budget_spent())
+      request_quit();
+  }
+
   // ── Unified run loop ──
   static void run(const RunConfig &cfg) {
     // Force a link-time reference to the impl-TU sentinel. If the project
@@ -1351,9 +1449,50 @@ struct MetalPlatformAPI {
       log_warn("RunConfig window position is ignored: sapp_desc has no "
                "position field, so the sokol backend cannot place the "
                "window before creation");
+    detail::begin_run(cfg);
+    const bool letterboxed = cfg.present == PresentMode::Letterbox;
     metal_detail::g_init_fn = cfg.init;
     metal_detail::g_frame_fn = cfg.frame;
     metal_detail::g_cleanup_fn = cfg.cleanup;
+    if (letterboxed && cfg.display != DisplayMode::Headless) {
+      // sapp owns the device, so the texture appears in its init callback.
+      metal_detail::g_init_fn = [&cfg] {
+        const Config gfx = cfg.graphics_config();
+        const int scale =
+            !gfx.hidpi ? 1
+            : cfg.capture_scale > 1
+                ? gfx.hidpi_scale
+                : std::max(1, static_cast<int>(std::lround(sapp_dpi_scale())));
+        graphics::render_scale() = scale;
+        metal_detail::ensure_sokol_gl_and_fonts();
+        metal_detail::g_headless_rt = ::afterhours::load_render_texture_with_samples(
+            gfx.canvas_width() * scale, gfx.canvas_height() * scale,
+            gfx.msaa_samples);
+        metal_detail::g_headless_rt.scale = scale;
+        if (metal_detail::g_headless_rt.color_img_id == 0)
+          log_error("run: the offscreen render texture would not create at "
+                    "{}x{}",
+                    gfx.canvas_width(), gfx.canvas_height());
+        if (cfg.init)
+          cfg.init();
+      };
+      metal_detail::g_frame_fn = [&cfg] {
+        run_letterboxed_frame(cfg, false);
+        finish_run_frame();
+      };
+      metal_detail::g_cleanup_fn = [&cfg] {
+        if (cfg.cleanup)
+          cfg.cleanup();
+        ::afterhours::unload_render_texture(metal_detail::g_headless_rt);
+        metal_detail::g_headless_rt = RenderTextureType{};
+      };
+    } else if (cfg.display != DisplayMode::Headless) {
+      metal_detail::g_frame_fn = [&cfg] {
+        if (cfg.frame)
+          cfg.frame();
+        finish_run_frame();
+      };
+    }
     metal_detail::g_target_fps = cfg.target_fps;
     metal_detail::g_cadence.configure(cfg.frame_mode, cfg.target_fps);
     metal_detail::g_cadence.prime();
@@ -1365,6 +1504,7 @@ struct MetalPlatformAPI {
 
     if (cfg.display == DisplayMode::Headless) {
       run_headless(cfg);
+      detail::end_run();
       return;
     }
 
@@ -1405,16 +1545,15 @@ struct MetalPlatformAPI {
 #endif
     // sapp_run blocks until the application quits
     sapp_run(&desc);
+    detail::end_run();
+    file_drop::set_enabled(false);
   }
 
   static void run_headless(const RunConfig &cfg) {
     file_drop::clear();
-    Config headless;
+    Config headless = cfg.graphics_config();
     headless.display = DisplayMode::Headless;
-    headless.width = cfg.width;
-    headless.height = cfg.height;
-    headless.hidpi = cfg.capture_scale > 1;
-    headless.hidpi_scale = cfg.capture_scale;
+    headless.audio = false;
     if (!metal_backend::metal_init(headless)) {
       log_error("sokol run: headless initialisation failed");
       return;
@@ -1425,8 +1564,11 @@ struct MetalPlatformAPI {
     while (!metal_detail::g_headless_quit) {
       frame_loop::consume_frame_request();
       frame_loop::note_frame(true);
-      if (cfg.frame)
+      if (cfg.present == PresentMode::Letterbox)
+        run_letterboxed_frame(cfg, true);
+      else if (cfg.frame)
         cfg.frame();
+      finish_run_frame();
       metal_detail::input_begin_frame();
     }
     if (cfg.cleanup)
@@ -1463,8 +1605,9 @@ inline bool metal_init(const Config &cfg) {
     metal_detail::g_pending_headless_scale = 0;
     metal_detail::g_headless_min_size.reset();
     metal_detail::g_headless = true;
-    metal_detail::g_headless_w = cfg.width;
-    metal_detail::g_headless_h = cfg.height;
+    // The canvas: screen_w() feeds drawing in logical pixels.
+    metal_detail::g_headless_w = cfg.canvas_width();
+    metal_detail::g_headless_h = cfg.canvas_height();
 
     sg_desc desc{};
 #ifdef AFTER_HOURS_USE_VULKAN
@@ -1516,12 +1659,13 @@ inline bool metal_init(const Config &cfg) {
         cfg.hidpi ? (cfg.hidpi_scale > 1 ? cfg.hidpi_scale : 2) : 1;
     graphics::render_scale() = scale;
     metal_detail::g_headless_rt = load_render_texture_with_samples(
-        cfg.width * scale, cfg.height * scale, cfg.msaa_samples);
+        cfg.canvas_width() * scale, cfg.canvas_height() * scale,
+        cfg.msaa_samples);
     metal_detail::g_headless_rt.scale = scale;
     if (metal_detail::g_headless_rt.color_img_id == 0) {
       log_error("metal headless: offscreen render texture creation failed "
                 "({}x{})",
-                cfg.width, cfg.height);
+                cfg.canvas_width(), cfg.canvas_height());
       return false;
     }
     return true;
@@ -1556,9 +1700,27 @@ inline void metal_shutdown() {
   metal_detail::g_simulated_time = 0.0;
 }
 
-inline void metal_begin_frame() { MetalPlatformAPI::begin_drawing(); }
+inline void metal_begin_frame() {
+  const auto state = runner_state();
+  if (state.active && state.letterboxed() && !metal_detail::g_headless &&
+      metal_detail::g_headless_rt.color_img_id != 0) {
+    metal_detail::ensure_sokol_gl_and_fonts();
+    begin_texture_mode(metal_detail::g_headless_rt);
+    return;
+  }
+  MetalPlatformAPI::begin_drawing();
+}
 
-inline void metal_end_frame() { MetalPlatformAPI::end_drawing(); }
+inline void metal_end_frame() {
+  const auto state = runner_state();
+  if (state.active && state.letterboxed() && !metal_detail::g_headless &&
+      metal_detail::g_headless_rt.color_img_id != 0) {
+    // No commit yet: the loop's blit joins this frame.
+    end_texture_mode();
+    return;
+  }
+  MetalPlatformAPI::end_drawing();
+}
 
 inline bool metal_capture_frame(const std::filesystem::path &path) {
   if (!metal_detail::g_headless)
@@ -1579,6 +1741,46 @@ inline bool metal_capture_frame(const std::filesystem::path &path) {
 #endif
 }
 
+inline bool metal_capture_presented_frame(const std::filesystem::path &path,
+                                          int window_w, int window_h) {
+  auto &rt = metal_detail::g_headless_rt;
+  if (rt.color_img_id == 0 || metal_detail::g_pass_active || window_w <= 0 ||
+      window_h <= 0)
+    return false;
+  // Pass work reaches the GPU at sg_commit; an uncommitted readback deadlocks.
+  if (metal_detail::g_frame_dirty) {
+    sg_commit();
+    metal_detail::g_frame_dirty = false;
+  }
+  std::uint8_t *data = nullptr;
+  int size = 0;
+  const std::uint32_t image =
+      rt.resolve_img_id ? rt.resolve_img_id : rt.color_img_id;
+#ifdef AFTER_HOURS_USE_VULKAN
+  const bool read = vulkan_capture_render_texture_to_memory(
+                        image, rt.width, rt.height, &data, &size) != 0;
+#elif defined(SOKOL_METAL)
+  const bool read = metal_capture_render_texture_to_memory(
+                        image, rt.width, rt.height, &data, &size) != 0;
+#else
+  const bool read = false;
+  (void)image;
+#endif
+  const size_t expected =
+      static_cast<size_t>(rt.width) * static_cast<size_t>(rt.height) * 4;
+  if (!read || !data || size < 0 || static_cast<size_t>(size) != expected) {
+    std::free(data);
+    return false;
+  }
+  const auto presented = detail::composite_presented_rgba(
+      data, rt.width, rt.height, window_w, window_h);
+  std::free(data);
+  if (presented.empty())
+    return false;
+  return stbi_write_png(path.string().c_str(), window_w, window_h, 4,
+                        presented.data(), window_w * 4) != 0;
+}
+
 inline float metal_get_delta_time() {
   // No sokol_app in headless: sapp_frame_duration() is invalid, so advance the
   // sim at a fixed step.
@@ -1595,7 +1797,7 @@ inline RenderTextureType &metal_get_render_texture() {
 
 inline bool metal_resize_render_target(int logical_w, int logical_h,
                                        int scale) {
-  if (!metal_detail::g_headless || !metal_detail::g_initialized ||
+  if (!metal_detail::g_initialized || metal_detail::g_pass_active ||
       logical_w <= 0 || logical_h <= 0)
     return false;
   const int new_scale =
@@ -1603,6 +1805,24 @@ inline bool metal_resize_render_target(int logical_w, int logical_h,
   const int limit = sg_query_limits().max_image_size_2d / new_scale;
   if (logical_w > limit || logical_h > limit)
     return false;
+  if (!metal_detail::g_headless) {
+    // Only a loop-made render texture exists windowed; no pass is open.
+    auto &rt = metal_detail::g_headless_rt;
+    if (rt.color_img_id == 0)
+      return false;
+    if (logical_w * new_scale == rt.width &&
+        logical_h * new_scale == rt.height && new_scale == rt.scale)
+      return true;
+    auto replacement = load_render_texture_with_samples(
+        logical_w * new_scale, logical_h * new_scale, rt.sample_count);
+    if (replacement.color_img_id == 0)
+      return false;
+    replacement.scale = new_scale;
+    unload_render_texture(rt);
+    rt = replacement;
+    graphics::render_scale() = new_scale;
+    return true;
+  }
   if (logical_w == metal_detail::g_headless_w &&
       logical_h == metal_detail::g_headless_h &&
       new_scale == std::max(1, metal_detail::g_headless_rt.scale) &&
@@ -1624,6 +1844,7 @@ inline void ensure_registered() {
     iface.begin_frame = metal_begin_frame;
     iface.end_frame = metal_end_frame;
     iface.capture_frame = metal_capture_frame;
+    iface.capture_presented_frame = metal_capture_presented_frame;
     iface.get_delta_time = metal_get_delta_time;
     iface.is_headless = metal_is_headless;
     iface.get_render_texture = metal_get_render_texture;

@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <algorithm>
@@ -66,8 +65,28 @@ struct window_manager : developer::Plugin {
   // Assign before the first frame to pick a different size.
   inline static Resolution headless_resolution{1280, 720};
 
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  // Only the loop knows the canvas size; the window would give a 16:9 fit.
+  static std::optional<Resolution> presented_canvas() {
+    const auto state = graphics::runner_state();
+    if (!state.active || !state.letterboxed() || state.logical_width <= 0 ||
+        state.logical_height <= 0)
+      return std::nullopt;
+    return Resolution{state.logical_width, state.logical_height};
+  }
+  static bool queue_presented_resize(int width, int height) {
+    return presented_canvas().has_value() &&
+           graphics::request_run_resize(width, height);
+  }
+#else
+  static std::optional<Resolution> presented_canvas() { return std::nullopt; }
+  static bool queue_presented_resize(int, int) { return false; }
+#endif
+
 #ifdef AFTER_HOURS_USE_RAYLIB
   static Resolution fetch_current_resolution() {
+    if (const auto canvas = presented_canvas())
+      return *canvas;
     const auto scale = raylib::GetWindowScaleDPI();
     const float rw =
         static_cast<float>(raylib::GetRenderWidth()) / std::max(1.0f, scale.x);
@@ -147,6 +166,8 @@ struct window_manager : developer::Plugin {
   }
 
   static void set_window_size(const int width, const int height) {
+    if (queue_presented_resize(width, height))
+      return;
     // Widths are LOGICAL (setting units). raylib takes physical pixels on a
     // scaled Windows display, so scale up there (1:1 at 100%); without this
     // the window lands at 1/scale size. Outside Windows raylib takes
@@ -166,6 +187,8 @@ struct window_manager : developer::Plugin {
   // Sokol backend — uses sapp_width()/sapp_height() for current
   // resolution. Windowed resizing is Cocoa-only (see set_window_size).
   static Resolution fetch_current_resolution() {
+    if (const auto canvas = presented_canvas())
+      return *canvas;
     // Return logical (CSS) pixel dimensions so the UI works consistently
     // regardless of DPI scale. The metal_detail accessors return the headless
     // offscreen size (dpi=1) when there is no window.
@@ -206,6 +229,8 @@ struct window_manager : developer::Plugin {
   // Windowed resize is Cocoa-only (sokol_impl.mm) on Metal. Headless
   // resizes the offscreen render target (MetalPlatformAPI::set_window_size).
   static void set_window_size(const int width, const int height) {
+    if (queue_presented_resize(width, height))
+      return;
     if (graphics::is_headless()) {
       graphics::set_window_size(width, height);
       return;
@@ -271,14 +296,20 @@ struct window_manager : developer::Plugin {
     Viewport vp;
     vp.dest = RectangleType{0.f, 0.f, static_cast<float>(window_w),
                             static_cast<float>(window_h)};
+    if (window_w <= 0 || window_h <= 0)
+      return vp;
+    // The blitting loop wins over a possibly stale singleton.
+    const auto canvas = presented_canvas();
     const auto *pcr =
-        EntityHelper::get_singleton_cmp<ProvidesCurrentResolution>();
-    if (pcr == nullptr || window_w <= 0 || window_h <= 0)
+        canvas ? nullptr
+               : EntityHelper::get_singleton_cmp<ProvidesCurrentResolution>();
+    if (!canvas && pcr == nullptr)
       return vp;
 
-    const Resolution effective = pcr->should_refetch
-                                     ? fetch_current_resolution()
-                                     : pcr->current_resolution;
+    const Resolution effective = canvas ? *canvas
+                                        : pcr->should_refetch
+                                              ? fetch_current_resolution()
+                                              : pcr->current_resolution;
     const float content_w = static_cast<float>(effective.width);
     const float content_h = static_cast<float>(effective.height);
     if (content_w <= 0.f || content_h <= 0.f)

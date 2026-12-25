@@ -28,13 +28,14 @@ struct RaylibWindowed {
   /// texture creation failed.
   bool init(const Config &cfg) {
     // Validate config parameters
-    if (cfg.width <= 0 || cfg.height <= 0 || cfg.target_fps <= 0) {
+    // target_fps <= 0 is uncapped (vsync-paced), not invalid.
+    if (cfg.width <= 0 || cfg.height <= 0) {
       return false;
     }
 
     config = cfg;
-    logical_w_ = cfg.width;
-    logical_h_ = cfg.height;
+    logical_w_ = cfg.canvas_width();
+    logical_h_ = cfg.canvas_height();
     unsigned int flags = raylib::FLAG_WINDOW_RESIZABLE | cfg.config_flags;
     if (cfg.enable_msaa) {
       flags |= raylib::FLAG_MSAA_4X_HINT;
@@ -50,7 +51,7 @@ struct RaylibWindowed {
       return false;
     }
 
-    raylib::SetTargetFPS(cfg.target_fps);
+    raylib::SetTargetFPS(cfg.target_fps > 0 ? cfg.target_fps : 0);
 
     // Scale 1 (no hidpi / 1x display) == the old behavior exactly.
     render_scale_ = 1;

@@ -504,7 +504,15 @@ struct RaylibPlatformAPI {
   }
 
   static void minimize_window() { raylib::MinimizeWindow(); }
-  static void set_window_size(int w, int h) { raylib::SetWindowSize(w, h); }
+  static void set_window_size(int w, int h) {
+    const auto state = runner_state();
+    if (state.active && state.letterboxed() &&
+        state.display == DisplayMode::Headless) {
+      request_run_resize(w, h);
+      return;
+    }
+    raylib::SetWindowSize(w, h);
+  }
   static void set_window_min_size(int w, int h) {
     raylib::SetWindowMinSize(w, h);
   }
@@ -720,29 +728,100 @@ struct RaylibPlatformAPI {
 
   static void request_quit() { quit_flag() = true; }
 
+  static void run_letterboxed_frame(const RunConfig &cfg, bool headless) {
+    auto &state = detail::run_bookkeeping().state;
+    if (const auto resize = detail::take_pending_run_resize()) {
+      if (!headless)
+        raylib::SetWindowSize(resize->window_w, resize->window_h);
+      // Raylib reports a resize after polling; reading it back would undo this.
+      if (!detail::note_run_resize(*resize))
+        log_error("run: the render texture would not resize to {}x{}, so the "
+                  "canvas stays {}x{}",
+                  resize->logical_w, resize->logical_h, state.logical_width,
+                  state.logical_height);
+    } else if (!headless) {
+      detail::note_run_window_size(raylib::GetScreenWidth(),
+                                   raylib::GetScreenHeight());
+    }
+    detail::note_run_dt(headless ? get_delta_time() : raylib::GetFrameTime());
+
+    graphics::begin_frame();
+    if (cfg.frame)
+      cfg.frame();
+    if (state.fps_overlay) {
+      const auto panel = detail::fps_panel();
+      raylib::DrawRectangle(detail::FpsPanel::x, detail::FpsPanel::y,
+                            detail::FpsPanel::width, detail::FpsPanel::height,
+                            raylib::Color{16, 18, 22, 255});
+      raylib::DrawTextEx(get_default_font(), panel.text.c_str(),
+                         raylib::Vector2{detail::FpsPanel::x + 8.f,
+                                         detail::FpsPanel::y + 4.f},
+                         20.f, 1.f, raylib::Color{panel.r, panel.g, panel.b, 255});
+    }
+    graphics::end_frame();
+
+    if (!headless && (raylib::IsWindowHidden() || raylib::IsWindowMinimized())) {
+      // EndDrawing would wait on vsync a hidden window never gets.
+      raylib::PollInputEvents();
+      state.skipped_swaps++;
+    } else if (!headless) {
+      raylib::BeginDrawing();
+      raylib::ClearBackground(raylib::BLACK);
+      RenderTextureType &rt = graphics::get_render_texture();
+      const PresentedFrame &pf = state.presented;
+      // Negative source height: render textures are bottom-up.
+      raylib::DrawTexturePro(
+          rt.texture,
+          raylib::Rectangle{0.f, 0.f, static_cast<float>(rt.texture.width),
+                            -static_cast<float>(rt.texture.height)},
+          raylib::Rectangle{pf.dest_x, pf.dest_y, pf.dest_w, pf.dest_h},
+          raylib::Vector2{0.f, 0.f}, 0.f, raylib::WHITE);
+      raylib::EndDrawing();
+      mouse_edges::close_frame();
+      state.swaps++;
+    }
+    if (const auto shot = detail::fulfill_presented_screenshot();
+        shot && !*shot)
+      log_warn("run: the presented screenshot failed to capture or write");
+  }
+
   // ── Unified run loop ──
   static void run(const RunConfig &cfg) {
     quit_flag() = false;
     file_drop::set_enabled(cfg.enable_file_drop);
+    detail::begin_run(cfg);
     const bool headless = cfg.display == DisplayMode::Headless;
-    if (!headless) {
-      if (cfg.flags)
-        set_config_flags(cfg.flags);
-      init_window(cfg.width, cfg.height, cfg.title);
-      // InitWindow has no position parameter; this lands before the first
-      // frame, so the window never presents at the default placement.
-      if (cfg.window_x >= 0 && cfg.window_y >= 0)
+    const bool letterboxed = cfg.present == PresentMode::Letterbox;
+    if (letterboxed) {
+      // Manual headless still initialises nothing; its callers own that.
+      if (!graphics::init(cfg.graphics_config())) {
+        log_error("run: graphics::init failed, so there is no render "
+                  "texture to present");
+        detail::end_run();
+        file_drop::set_enabled(false);
+        return;
+      }
+      if (!headless && cfg.window_x >= 0 && cfg.window_y >= 0)
         raylib::SetWindowPosition(cfg.window_x, cfg.window_y);
-      if (cfg.target_fps > 0)
-        set_target_fps(cfg.target_fps);
+    } else {
+      if (!headless) {
+        if (cfg.flags)
+          set_config_flags(cfg.flags);
+        init_window(cfg.width, cfg.height, cfg.title);
+        // InitWindow has no position parameter.
+        if (cfg.window_x >= 0 && cfg.window_y >= 0)
+          raylib::SetWindowPosition(cfg.window_x, cfg.window_y);
+        if (cfg.target_fps > 0)
+          set_target_fps(cfg.target_fps);
+      }
+      if (cfg.audio)
+        raylib_backend::open_audio();
     }
-    if (cfg.audio)
-      raylib_backend::open_audio();
     frame_loop::set_mode(cfg.frame_mode);
     frame_loop::request_frame();
     if (cfg.init)
       cfg.init();
-    auto run_frame = [&cfg] {
+    auto run_frame = [&cfg, headless, letterboxed] {
       frame_loop::consume_frame_request();
       frame_loop::note_frame(true);
       if (file_drop::enabled() && raylib::IsWindowReady() &&
@@ -754,8 +833,13 @@ struct RaylibPlatformAPI {
         raylib::UnloadDroppedFiles(dropped);
         file_drop::push_dropped_files(std::move(paths));
       }
-      if (cfg.frame)
+      if (letterboxed)
+        run_letterboxed_frame(cfg, headless);
+      else if (cfg.frame)
         cfg.frame();
+      detail::run_bookkeeping().state.frames++;
+      if (detail::run_frame_budget_spent())
+        quit_flag() = true;
     };
     if (!headless && cfg.frame_mode == frame_loop::Mode::OnDemand) {
       while (!window_should_close() && !quit_flag()) {
@@ -777,9 +861,14 @@ struct RaylibPlatformAPI {
     }
     if (cfg.cleanup)
       cfg.cleanup();
-    raylib_backend::close_audio();
-    if (!headless)
-      close_window();
+    if (letterboxed) {
+      graphics::shutdown();
+    } else {
+      raylib_backend::close_audio();
+      if (!headless)
+        close_window();
+    }
+    detail::end_run();
     file_drop::set_enabled(false);
   }
 };
