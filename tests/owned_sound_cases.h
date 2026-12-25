@@ -1,4 +1,3 @@
-// Nothing plays; sokol can count the engine map to prove unloads.
 #include <afterhours/src/plugins/sound_system.h>
 
 #include <cmath>

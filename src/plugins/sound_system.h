@@ -299,7 +299,7 @@ struct sound_system : developer::Plugin {
         // A rejected duplicate still belongs to the parameter, so it unloads.
         bool add(const std::string &name, OwnedSound sound,
                  const std::string &bus = "effects") {
-            // An empty sound still registers, as failed loads always did.
+            // Empty sound still registers.
             if (contains(name)) {
                 log_warn("SoundLibrary::add: '{}' is already registered",
                          name.c_str());
@@ -645,7 +645,6 @@ struct sound_system : developer::Plugin {
 #endif
             }
             virtual void unload(SoundType sound) override {
-                // OwnedSound carries the shutdown-order rule for every backend.
                 OwnedSound{sound}.reset();
             }
         } impl;
