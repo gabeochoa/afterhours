@@ -96,7 +96,6 @@ struct Scene {
   Rectangle painted;
 };
 
-// Pale div background: an empty centred box is the diagnosis.
 Scene render_centered(bool batched, bool shot = false) {
   auto tex = make_stamp(160, 120);
   ui_test::ImmTestHarness h;
@@ -162,7 +161,7 @@ void check_centered(bool batched) {
   CHECK_APPROX(s.painted.y, s.div_rect.y);
 }
 
-} // namespace
+}
 
 TEST(texture_div_centers_in_a_column_unbatched) { check_centered(false); }
 TEST(texture_div_centers_in_a_column_batched) { check_centered(true); }
