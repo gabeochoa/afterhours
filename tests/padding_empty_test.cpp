@@ -84,14 +84,91 @@ TEST(unset_override_keeps_base_padding) {
   CHECK(close(resolve_to_pixels(merged.padding.top, 720.f), 24.f));
 }
 
-TEST(unset_button_gets_default_padding) {
+TEST(unset_button_gets_no_padding) {
+  for (const auto mode : {ScalingMode::Proportional, ScalingMode::Adaptive}) {
+    auto &defaults = UIStylingDefaults::get();
+    const auto saved = defaults.scaling_mode;
+    defaults.scaling_mode = mode;
+    ImmTestHarness h;
+    h.begin_frame();
+    ComponentConfig config;
+    afterhours::ui::imm::detail::overwrite_defaults(h.context(), config, ComponentType::Button);
+    defaults.scaling_mode = saved;
+    CHECK(config.padding.top.dim == Dim::None);
+    CHECK(config.padding.left.dim == Dim::None);
+    CHECK(!config.padding_is_default);
+    CHECK(!config.padding_explicitly_set);
+  }
+}
+
+TEST(registered_button_padding_still_applies) {
+  auto &defaults = UIStylingDefaults::get();
+  const auto saved = defaults.component_configs;
+  defaults.set_component_config(ComponentType::Button,
+                                ComponentConfig{}.with_padding(
+                                    Padding::all(pixels(24.f))));
   ImmTestHarness h;
   h.begin_frame();
   ComponentConfig config;
   afterhours::ui::imm::detail::overwrite_defaults(h.context(), config, ComponentType::Button);
-  CHECK(close(resolve_to_pixels(config.padding.top, 720.f), 16.f));
-  CHECK(close(resolve_to_pixels(config.padding.left, 720.f), 16.f));
-  CHECK(config.padding_is_default);
+  defaults.component_configs = saved;
+  CHECK(close(resolve_to_pixels(config.padding.top, 720.f), 24.f));
+}
+
+namespace {
+// Fresh harness per size: relayout keeps the old computed size as a floor.
+RectangleType children_button_rect(ComponentConfig config,
+                                   window_manager::Resolution res) {
+  ImmTestHarness h;
+  h.begin_frame();
+  auto btn = button(h.context(), mk(h.root(), 0),
+                    config.with_label("Save changes")
+                        .with_font_size(pixels(20.f))
+                        .with_size(ComponentSize{children(), children()})
+                        .with_debug_name("children_button"));
+  h.layout_only(false, res);
+  return btn.cmp().rect();
+}
+}
+
+TEST(children_button_is_the_size_of_its_words_at_any_window) {
+  const auto small = children_button_rect(ComponentConfig{}, {800, 600});
+  const auto large = children_button_rect(ComponentConfig{}, {1920, 1080});
+  CHECK(close(small.width, large.width));
+  CHECK(close(small.height, large.height));
+
+  const auto padded = children_button_rect(
+      ComponentConfig{}.with_padding(Spacing::sm), {800, 600});
+  const float pad = 16.f / 720.f * 600.f;
+  CHECK(std::abs(padded.width - (small.width + 2.f * pad)) < 1.f);
+  CHECK(std::abs(padded.height - (small.height + 2.f * pad)) < 1.f);
+}
+
+TEST(fixed_button_child_sits_at_the_corner_it_was_put_in) {
+  ImmTestHarness h;
+  h.begin_frame();
+  auto btn = button(h.context(), mk(h.root(), 0),
+                    ComponentConfig{}
+                        .with_size({pixels(160), pixels(44)})
+                        .with_debug_name("fixed_button"));
+  auto child = div(h.context(), mk(btn.ent(), 0),
+                   ComponentConfig{}.with_size({pixels(20), pixels(20)}));
+  h.layout_only();
+  CHECK(close(btn.cmp().computed_padd[Axis::X], 0.f));
+  CHECK(close(child.cmp().rect().x - btn.cmp().rect().x, 0.f));
+  CHECK(close(child.cmp().rect().y - btn.cmp().rect().y, 0.f));
+  CHECK(close(btn.cmp().rect().width, 160.f));
+}
+
+TEST(dropdown_is_the_width_it_states) {
+  ImmTestHarness h;
+  h.begin_frame();
+  std::vector<std::string> options = {"Medium", "Large"};
+  size_t index = 0;
+  auto drop = dropdown(h.context(), mk(h.root(), 0), options, index,
+                       ComponentConfig{}.with_debug_name("drop"));
+  h.layout_only();
+  CHECK(std::abs(drop.cmp().rect().width - 200.f) < 1.f);
 }
 
 TEST(explicit_empty_padding_button_stays_zero) {

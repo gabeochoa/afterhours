@@ -260,6 +260,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
         config.padding.right.dim != Dim::None;
     if (!config.padding_is_default && caller_set_padding)
       row.with_padding(config.padding);
+    detail::pad_button_if_unset(row);
     if (config.color_usage != Theme::Usage::Default &&
         config.color_usage != Theme::Usage::Custom)
       row.with_background(config.color_usage);

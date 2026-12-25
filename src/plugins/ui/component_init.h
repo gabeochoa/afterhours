@@ -103,6 +103,28 @@ inline bool rtl_mirroring(const ComponentConfig &config) {
          UIStylingDefaults::get().pseudo_locale == PseudoLocale::RtlWords;
 }
 
+inline bool padding_is_unset(const ComponentConfig &config) {
+  return !config.padding_explicitly_set &&
+         config.padding.top.dim == Dim::None &&
+         config.padding.left.dim == Dim::None &&
+         config.padding.bottom.dim == Dim::None &&
+         config.padding.right.dim == Dim::None;
+}
+
+// Child offsets assume a padded box; caller/registered padding wins.
+inline void pad_button_if_unset(ComponentConfig &config) {
+  if (!padding_is_unset(config))
+    return;
+  if (!config.is_internal) {
+    if (const auto *def = UIStylingDefaults::get().find_component_config(
+            ComponentType::Button);
+        def && !padding_is_unset(*def))
+      return;
+  }
+  config.with_padding(Spacing::sm);
+  config.padding_is_default = true;
+}
+
 inline void overwrite_defaults(HasUIContext auto &ctx,
                                ComponentConfig &config,
                                ComponentType component_type,
@@ -130,16 +152,6 @@ inline void overwrite_defaults(HasUIContext auto &ctx,
     // Default size: 120x44 at 720p (44px height is touch target minimum)
     if (config.size.is_default) {
       config.with_size(ComponentSize{w1280(120), h720(44)});
-    }
-    // Default padding: Spacing::sm
-    bool padding_is_default = !config.padding_explicitly_set &&
-                              config.padding.top.dim == Dim::None &&
-                              config.padding.left.dim == Dim::None &&
-                              config.padding.bottom.dim == Dim::None &&
-                              config.padding.right.dim == Dim::None;
-    if (padding_is_default) {
-      config.with_padding(Spacing::sm);
-      config.padding_is_default = true;
     }
   }
 

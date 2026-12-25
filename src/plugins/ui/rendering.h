@@ -682,6 +682,10 @@ inline void warn_ignored_label_padding(const Entity &entity,
                                       const UIComponent &cmp) {
   if (cmp.padding_is_default || !cmp.children.empty())
     return;
+  // Padding does add room to a children()-sized label.
+  if (cmp.desired[Axis::X].dim == Dim::Children ||
+      cmp.desired[Axis::Y].dim == Dim::Children)
+    return;
   const float padd = cmp.computed_padd[Axis::X] + cmp.computed_padd[Axis::Y];
   if (padd <= 0.f)
     return;
