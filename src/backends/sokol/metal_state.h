@@ -35,6 +35,7 @@ inline float dpi_scale() { return g_headless ? 1.0f : sapp_dpi_scale(); }
 inline int screen_w() { return g_headless ? g_headless_w : sapp_width(); }
 inline int screen_h() { return g_headless ? g_headless_h : sapp_height(); }
 
+inline bool g_audio_requested = false;
 inline std::function<void()> g_init_fn;
 inline std::function<void()> g_frame_fn;
 inline std::function<void()> g_cleanup_fn;

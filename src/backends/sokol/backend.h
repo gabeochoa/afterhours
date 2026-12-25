@@ -11,6 +11,7 @@
 
 #ifdef AFTER_HOURS_SOKOL
 
+#include "../../audio_device_hook.h"
 #include "../../blend.h"
 #include "../../file_drop.h"
 #include "../../graphics_common.h"
@@ -489,6 +490,8 @@ inline void sokol_init_cb() {
   g_pass_action.colors[0].load_action = SG_LOADACTION_CLEAR;
   g_pass_action.colors[0].clear_value = {0.0f, 0.0f, 0.0f, 1.0f};
 
+  if (g_audio_requested)
+    audio_device::open_requested("RunConfig::audio");
   if (g_init_fn)
     g_init_fn();
 }
@@ -513,6 +516,7 @@ inline void sokol_frame_cb() {
 inline void sokol_cleanup_cb() {
   if (g_cleanup_fn)
     g_cleanup_fn();
+  audio_device::close_if_owned();
   if (g_fons_ctx) {
     sfons_destroy(g_fons_ctx);
     g_fons_ctx = nullptr;
@@ -1344,9 +1348,7 @@ struct MetalPlatformAPI {
         AFTERHOURS_MISSING_sokol_impl_TU__add_one_TU_that_defines_SOKOL_IMPL_and_includes_afterhours_src_backends_sokol_image_decode_h();
     (void)_ah_sokol_impl_present;
 
-    if (cfg.audio)
-      log_warn("RunConfig::audio is ignored: the sokol backend has no audio "
-               "device");
+    metal_detail::g_audio_requested = cfg.audio;
     if (cfg.window_x >= 0 || cfg.window_y >= 0)
       log_warn("RunConfig window position is ignored: sapp_desc has no "
                "position field, so the sokol backend cannot place the "
@@ -1415,6 +1417,7 @@ struct MetalPlatformAPI {
     headless.height = cfg.height;
     headless.hidpi = cfg.capture_scale > 1;
     headless.hidpi_scale = cfg.capture_scale;
+    headless.audio = cfg.audio;
     if (!metal_backend::metal_init(headless)) {
       log_error("sokol run: headless initialisation failed");
       return;
@@ -1441,8 +1444,6 @@ static_assert(PlatformBackend<MetalPlatformAPI>,
 namespace metal_backend {
 
 inline bool metal_init(const Config &cfg) {
-  if (cfg.audio)
-    log_warn("Config::audio is ignored: the sokol backend has no audio device");
   if (cfg.display == DisplayMode::Headless) {
     // A second init after shutdown hands back a render target that silently
     // never receives a draw: sokol reports it valid and identical to a working
@@ -1524,6 +1525,8 @@ inline bool metal_init(const Config &cfg) {
                 cfg.width, cfg.height);
       return false;
     }
+    if (cfg.audio)
+      audio_device::open_requested("Config::audio");
     return true;
   }
   // Sokol owns the app lifecycle via sapp_run() in MetalPlatformAPI::run().
@@ -1535,6 +1538,7 @@ inline bool metal_init(const Config &cfg) {
 inline void metal_shutdown() {
   if (!metal_detail::g_headless)
     return;
+  audio_device::close_if_owned();
   metal_detail::g_pending_headless_size.reset();
   metal_detail::g_pending_headless_scale = 0;
   metal_detail::g_headless_min_size.reset();
