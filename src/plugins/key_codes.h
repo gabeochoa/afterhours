@@ -334,6 +334,27 @@ inline std::string key_to_name(int key) {
   return "KEY " + std::to_string(key);
 }
 
+inline int modifier_from_name(const std::string &name) {
+  static constexpr std::array<std::pair<std::string_view, int>, 11> names = {{
+      {"CTRL", keys::LEFT_CONTROL},
+      {"CONTROL", keys::LEFT_CONTROL},
+      {"SHIFT", keys::LEFT_SHIFT},
+      {"ALT", keys::LEFT_ALT},
+      {"OPTION", keys::LEFT_ALT},
+      {"SUPER", keys::LEFT_SUPER},
+      {"CMD", keys::LEFT_SUPER},
+      {"COMMAND", keys::LEFT_SUPER},
+      {"WIN", keys::LEFT_SUPER},
+      {"META", keys::LEFT_SUPER},
+      {"GUI", keys::LEFT_SUPER},
+  }};
+  const std::string upper = detail::to_upper(name);
+  for (const auto &[modifier, code] : names)
+    if (modifier == upper)
+      return code;
+  return 0;
+}
+
 // Key combo with modifiers
 struct KeyCombo {
   bool ctrl = false;

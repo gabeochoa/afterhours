@@ -245,6 +245,7 @@ ALL_TESTS := \
 	graphics_key_injection_test \
 	e2e_gamepad_test \
 	e2e_key_command_test \
+	e2e_hold_modifier_test \
 	e2e_type_command_test \
 	overlay_layer_test \
 	popup_overlay_layer_test \

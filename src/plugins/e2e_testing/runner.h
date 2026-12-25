@@ -646,6 +646,7 @@ class E2ERunner {
 
         if (index_ >= commands_.size()) {
             if (has_pending_commands()) return;
+            input_injector::release_held_modifiers();
             finalize_current_script();
             finished_ = true;
             return;

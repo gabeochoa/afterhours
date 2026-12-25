@@ -108,12 +108,16 @@ struct HandleKeyReleaseSystem : System<> {
         if (release_countdown == 0) return;
         if (--release_countdown > 0) return;
 
-        // Release all pending keys
-        if (pending_ctrl) input_injector::set_key_up(keys::LEFT_CONTROL);
-        if (pending_shift) input_injector::set_key_up(keys::LEFT_SHIFT);
-        if (pending_alt) input_injector::set_key_up(keys::LEFT_ALT);
-        if (pending_super) input_injector::set_key_up(keys::LEFT_SUPER);
-        if (pending_key > 0) input_injector::set_key_up(pending_key);
+        // Release pending keys, except script-held modifiers.
+        const auto release = [](int key) {
+            if (!input_injector::modifier_is_script_held(key))
+                input_injector::set_key_up(key);
+        };
+        if (pending_ctrl) release(keys::LEFT_CONTROL);
+        if (pending_shift) release(keys::LEFT_SHIFT);
+        if (pending_alt) release(keys::LEFT_ALT);
+        if (pending_super) release(keys::LEFT_SUPER);
+        if (pending_key > 0) release(pending_key);
         reset();
     }
 };
@@ -176,6 +180,40 @@ struct HandleHoldKeyCommand : System<PendingE2ECommand> {
             input_injector::set_key_down(code);
         else
             input_injector::set_key_up(code);
+        cmd.consume();
+    }
+};
+
+// Held without press; taps do not end hold.
+struct HandleHoldModifierCommand : System<PendingE2ECommand> {
+    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
+                               float) override {
+        if (cmd.is_consumed() || (!cmd.is("hold_modifier") &&
+                                  !cmd.is("release_modifier")))
+            return;
+        if (cmd.args.empty()) {
+            cmd.fail(cmd.name +
+                     " needs a modifier: ctrl, shift, alt or super");
+            return;
+        }
+        // Validate all first: typo must not strand first.
+        std::vector<int> codes;
+        for (const std::string &arg : cmd.args) {
+            const int code = modifier_from_name(arg);
+            if (code == 0) {
+                cmd.fail(cmd.name + ": '" + arg +
+                         "' isn't a modifier (ctrl, shift, alt, super); "
+                         "hold_key takes ordinary keys");
+                return;
+            }
+            codes.push_back(code);
+        }
+        for (int code : codes) {
+            if (cmd.is("hold_modifier"))
+                input_injector::hold_modifier(code);
+            else
+                input_injector::set_key_up(code);
+        }
         cmd.consume();
     }
 };
