@@ -419,9 +419,37 @@ struct Theme {
   Color control_border() const { return control_border(surface); }
 
   Color subtle_border() const {
-    if (border_muted) return *border_muted;
-    return colors::mix(surface, colors::auto_text_color(surface, font, darkfont),
-                       0.16f);
+    if (border_muted && !high_contrast) return *border_muted;
+    return high_contrast ? control_border(surface)
+                         : colors::mix(surface,
+                                       colors::auto_text_color(surface, font, darkfont),
+                                       0.16f);
+  }
+
+  bool reduce_transparency = false;
+  bool high_contrast = false;
+
+  Theme &apply_accessibility(bool transparency, bool contrast) {
+    reduce_transparency = transparency;
+    high_contrast = contrast;
+    if (transparency) {
+      for (Color *c : {&font, &darkfont, &font_muted, &background, &surface,
+                       &primary, &secondary, &accent, &error, &success,
+                       &warning, &focus, &selection})
+        c->a = 255;
+      if (border) border->a = 255;
+      if (border_muted) border_muted->a = 255;
+      if (surface_raised) surface_raised->a = 255;
+    }
+    if (contrast) {
+      font = colors::ensure_contrast(font, background, 7.f);
+      font = colors::ensure_contrast(font, surface, 7.f);
+      font_muted = colors::ensure_contrast(font_muted, surface, 4.5f);
+      focus = colors::ensure_contrast(focus, surface, 4.5f);
+      accent = colors::ensure_contrast(accent, surface, 4.5f);
+      focus_ring_thickness = std::max(focus_ring_thickness, 3.f);
+    }
+    return *this;
   }
 
   // Get a reference to a color by usage

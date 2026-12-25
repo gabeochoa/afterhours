@@ -1,41 +1,89 @@
 #pragma once
 
-// The OS reduced-motion accessibility setting, for seeding an app's own
-// reduced_motion option on first run. Read-only and safe to call before any
-// window exists.
-//
-// macOS reads NSWorkspace.accessibilityDisplayShouldReduceMotion through the
-// Objective-C runtime C API, following gestures_macos.h: afterhours is
-// header-only, so no .mm translation unit is forced on consumers. Linking
-// needs the Objective-C runtime, which macOS apps already pull in with
-// AppKit. Other platforms return false until their backend lands; callers
-// must only seed when the app has no stored value yet, so a false here never
-// overwrites a user choice.
-
-#if defined(__APPLE__)
-#include <objc/message.h>
-#include <objc/runtime.h>
-#endif
+#include "os_queries.h"
 
 namespace afterhours {
 namespace os {
 
-inline bool reduced_motion_enabled() {
+inline std::optional<bool> reduced_motion_known() {
 #if defined(__APPLE__)
-  using IdSend = id (*)(id, SEL);
-  using BoolSend = bool (*)(id, SEL);
-  const id workspace_class = (id)objc_getClass("NSWorkspace");
-  if (!workspace_class)
-    return false;
-  const id workspace =
-      ((IdSend)objc_msgSend)(workspace_class, sel_registerName("sharedWorkspace"));
-  if (!workspace)
-    return false;
-  return ((BoolSend)objc_msgSend)(
-      workspace, sel_registerName("accessibilityDisplayShouldReduceMotion"));
+  return detail::mac_workspace_bool("accessibilityDisplayShouldReduceMotion");
+#elif defined(_WIN32)
+  const auto animation = detail::win_spi_bool(0x1042) /* SPI_GETCLIENTAREAANIMATION */;
+  return animation ? std::optional<bool>(!*animation) : std::nullopt;
+#elif defined(__linux__)
+  const auto animation =
+      detail::gsettings_bool("org.gnome.desktop.interface enable-animations");
+  return animation ? std::optional<bool>(!*animation) : std::nullopt;
 #else
-  return false;
+  return std::nullopt;
 #endif
+}
+inline bool reduced_motion_enabled() {
+  return reduced_motion_known().value_or(false);
+}
+
+inline std::optional<bool> reduce_transparency_known() {
+#if defined(__APPLE__)
+  return detail::mac_workspace_bool(
+      "accessibilityDisplayShouldReduceTransparency");
+#elif defined(_WIN32)
+  const auto enabled = detail::win_personalize(L"EnableTransparency");
+  return enabled ? std::optional<bool>(*enabled == 0) : std::nullopt;
+#else
+  return std::nullopt; // no GNOME key
+#endif
+}
+inline bool reduce_transparency_enabled() {
+  return reduce_transparency_known().value_or(false);
+}
+
+inline std::optional<bool> increase_contrast_known() {
+#if defined(__APPLE__)
+  return detail::mac_workspace_bool(
+      "accessibilityDisplayShouldIncreaseContrast");
+#elif defined(_WIN32)
+  struct HighContrast {
+    unsigned size;
+    unsigned flags;
+    wchar_t *scheme;
+  } hc{sizeof(HighContrast), 0, nullptr};
+  return SystemParametersInfoW(0x0042 /* SPI_GETHIGHCONTRAST */, sizeof(hc), &hc, 0)
+             ? std::optional<bool>((hc.flags & 0x1) != 0)
+             : std::nullopt;
+#elif defined(__linux__)
+  return detail::gsettings_bool(
+      "org.gnome.desktop.a11y.interface high-contrast");
+#else
+  return std::nullopt;
+#endif
+}
+inline bool increase_contrast_enabled() {
+  return increase_contrast_known().value_or(false);
+}
+
+struct Accessibility {
+  std::optional<bool> reduced_motion;
+  std::optional<bool> reduce_transparency;
+  std::optional<bool> increase_contrast;
+  bool operator==(const Accessibility &) const = default;
+};
+
+inline Accessibility accessibility() {
+  return {reduced_motion_known(), reduce_transparency_known(),
+          increase_contrast_known()};
+}
+
+inline bool refresh_accessibility_on_focus(bool focused, bool &was_focused,
+                                           Accessibility &cache) {
+  const bool gained = focused && !was_focused;
+  was_focused = focused;
+  if (!gained)
+    return false;
+  Accessibility now = accessibility();
+  const bool changed = now != cache;
+  cache = now;
+  return changed;
 }
 
 } // namespace os

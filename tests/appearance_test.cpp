@@ -29,11 +29,9 @@ int main() {
         "dark_mode_enabled agrees with appearance");
 #if defined(__APPLE__)
   check(first != Appearance::Unknown, "macOS always resolves light or dark");
-#else
+#elif !defined(_WIN32) && !defined(__linux__)
   check(first == Appearance::Unknown,
         "unsupported platforms report unknown appearance");
-  check(!afterhours::os::dark_mode_enabled(),
-        "unknown appearance is not dark mode");
 #endif
 
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);

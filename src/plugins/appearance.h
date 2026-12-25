@@ -8,15 +8,9 @@
 // no .mm translation unit is forced on consumers. The default is absent in
 // light mode and "Dark" in dark mode, and the OS keeps it current when the
 // appearance follows the Auto schedule. Linking needs the Objective-C
-// runtime, which macOS apps already pull in with AppKit. Other platforms
-// return Appearance::Unknown until their backend lands; callers must only
-// seed when the app has no stored value yet, so Unknown never overwrites a
-// user choice.
+// runtime, which macOS apps already pull in with AppKit.
 
-#if defined(__APPLE__)
-#include <objc/message.h>
-#include <objc/runtime.h>
-#endif
+#include "os_queries.h"
 
 namespace afterhours {
 namespace os {
@@ -45,6 +39,21 @@ inline Appearance appearance() {
   const bool dark = ((BoolSendArg)objc_msgSend)(
       style, sel_registerName("isEqualToString:"), ns_string("Dark"));
   return dark ? Appearance::Dark : Appearance::Light;
+#elif defined(_WIN32)
+  const auto light = detail::win_personalize(L"AppsUseLightTheme");
+  return !light ? Appearance::Unknown
+                : *light ? Appearance::Light : Appearance::Dark;
+#elif defined(__linux__)
+  const auto scheme =
+      detail::gsettings_get("org.gnome.desktop.interface color-scheme");
+  if (!scheme)
+    return Appearance::Unknown;
+  if (scheme->find("prefer-dark") != std::string::npos)
+    return Appearance::Dark;
+  if (scheme->find("prefer-light") != std::string::npos ||
+      scheme->find("default") != std::string::npos)
+    return Appearance::Light;
+  return Appearance::Unknown;
 #else
   return Appearance::Unknown;
 #endif
