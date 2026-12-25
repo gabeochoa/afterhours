@@ -33,7 +33,6 @@ inline double median_of(std::vector<double> &values) {
   return (lo + hi) / 2;
 }
 
-// One spiked bucket shouldn't move the verdict.
 inline Trend theil_sen(const std::vector<Point> &points) {
   Trend result;
   result.points = static_cast<int>(points.size());
@@ -47,7 +46,7 @@ inline Trend theil_sen(const std::vector<Point> &points) {
     for (std::size_t j = i + 1; j < points.size(); ++j) {
       const double dx = points[j].x - points[i].x;
       if (dx <= 0)
-        continue; // a duplicated sample can't be allowed to make an infinity
+        continue;
       const double dy = points[j].y - points[i].y;
       slopes.push_back(dy / dx * 1000);
       if (dy > 0)

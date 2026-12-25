@@ -288,7 +288,7 @@ public:
           frames_presented + 1 + std::max(0, effect_lag_frames);
   }
 
-  // Every frame: the one before the candidate can't be read back later.
+  // Every frame: the prior one can't be read back later.
   bool needs_probe() const {
     const Watch *watch = active();
     return watch != nullptr && (watch->phase == Phase::AwaitingBaseline ||

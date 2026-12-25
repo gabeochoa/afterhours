@@ -69,7 +69,7 @@ inline Row judge(std::string name, std::string unit,
 
 struct Options {
   long bucket_frames = 250;
-  long warm_frames = 500; // stated in frames, so the bucket knob can't move it
+  long warm_frames = 500; // frames, so the bucket knob can't move it
   bool sample_process = true;
   std::optional<double> resident_mb_per_1k = 2.0;
   std::optional<double> cpu_ms_per_1k = 0.5;
@@ -104,7 +104,7 @@ public:
       sample();
   }
 
-  // A trailing partial bucket still holds a real reading, so it counts.
+  // A trailing partial bucket still counts.
   void finish() {
     if (frames > 0 && frames != last_sample_frame)
       sample();

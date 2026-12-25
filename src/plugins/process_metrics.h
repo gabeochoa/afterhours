@@ -31,7 +31,6 @@ inline ProcessMetrics process_metrics() {
     return result;
 }
 
-// Descheduling costs nothing here, unlike wall clock.
 inline std::optional<double> thread_cpu_seconds() {
 #if defined(__APPLE__) || defined(__linux__)
     timespec ts{};

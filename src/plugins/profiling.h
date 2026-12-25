@@ -53,7 +53,7 @@ struct Snapshot {
     std::uint64_t dropped_system_samples = 0;
     double fps = 0, average_frame_ms = 0, p50_ms = 0, p95_ms = 0, p99_ms = 0;
     std::optional<double> cpu_percent, resident_mb;
-    std::optional<double> thread_cpu_seconds; // CPU granted while recording, accumulated across stops
+    std::optional<double> thread_cpu_seconds; // recording CPU, across stops
 };
 
 

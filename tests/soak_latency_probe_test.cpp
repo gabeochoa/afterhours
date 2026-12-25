@@ -171,7 +171,6 @@ static void test_latency() {
           "disappearance needs ink lost");
   }
   {
-    // A baseline difference would still see the earlier ink.
     auto probe = armed(latency::Outcome::UIAppears, false, false);
     probe.presented(frame_with(true), 2000, 0,
                     [](const latency::Watch &) { return false; });
