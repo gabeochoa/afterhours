@@ -595,7 +595,7 @@ struct Theme {
 
   std::bitset<4> rounded_corners = std::bitset<4>().set();
   // A fraction of the short side, so it means a different number of pixels on
-  // every element it lands on. Opt in with with_roundness() when that is what
+  // every element it lands on. Opt in with with_pill() when that is what
   // you want -- a pill, a circle -- and leave the default alone otherwise.
   float roundness = 0.f;
   // Pixels. Wins over roundness everywhere it is set, so a theme can pick one
@@ -628,7 +628,7 @@ struct Theme {
 //     .with_palette({.background = {25, 45, 75}, .primary = {85, 145, 215}})
 //     .with_font("MyFont")
 //     .with_font_sizing({.small = 14, .large = 32})
-//     .with_roundness(0.08f);
+//     .with_corner_radius(8.f);
 class Theme::Builder {
   Theme theme_;
 
@@ -741,13 +741,13 @@ public:
     theme_.roundness = 0.f;
     return *this;
   }
-  // Corner rounding as a fraction of each widget's short side. Clears any
-  // pixel radius for the same reason.
-  Builder &with_roundness(float r) {
+  Builder &with_roundness_fraction(float r) {
     theme_.roundness = r;
     theme_.corner_radius.reset();
     return *this;
   }
+  [[deprecated("use with_corner_radius(px) or with_roundness_fraction(r)")]]
+  Builder &with_roundness(float r) { return with_roundness_fraction(r); }
 
   // Set corner segments
   Builder &with_segments(int s) {

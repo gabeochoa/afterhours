@@ -189,9 +189,9 @@ TEST(the_status_colours_are_distinct) {
 TEST(last_corner_unit_setter_controls_the_rendered_radius) {
   ImmTestHarness h;
   auto circle = button(h.context(), mk(h.root(), 0), ComponentConfig{}
-      .with_size({pixels(44), pixels(44)}).with_corner_radius(0).with_roundness(1));
+      .with_size({pixels(44), pixels(44)}).with_corner_radius(0).with_roundness_fraction(1));
   auto fixed = button(h.context(), mk(h.root(), 1), ComponentConfig{}
-      .with_size({pixels(44), pixels(44)}).with_roundness(1).with_corner_radius(4));
+      .with_size({pixels(44), pixels(44)}).with_roundness_fraction(1).with_corner_radius(4));
   h.layout_only();
   const auto radius = [](auto &item) {
     const auto &corners = item.ent().template get<HasRoundedCorners>();

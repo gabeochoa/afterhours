@@ -6,6 +6,8 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
+- **`with_roundness` is deprecated; `with_pill()` is the capsule.** 0.5 was a quarter-round corner, not a stadium. Use `with_pill()`, `with_corner_radius(px)`, or `with_roundness_fraction(r)`; old spelling draws the same. Toggle tracks become real capsules, so baselines change.
+
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 
 - **Batched rotation now covers borders, custom draws, decorations, and slider dragging.** The immediate renderer already rotated whole widgets, while the batched path shifted custom-draw rects and left borders, shadows, bevels, nine-slices, checkbox marks, and selection rectangles unturned; over-paint missed rotation in both renderers. A slider also unrotates the pointer into its track's frame, so a rotated settings panel no longer needs its own pointer maths. Covered by the new pixel and drag cases in `subtree_rotation_test`.
@@ -568,7 +570,7 @@ Same behaviour, they just say so; expect a burst on first run. `with_font_weight
 
 ### Already works, despite the gap docs
 
-The resolved layout tree is walkable (hanabi #74): `UIComponent::children` is emptied only at the start of the UI update, so a system registered after `register_after_ui_updates` (or after `ui::setup`), or any render system, sees this frame's full tree with laid-out rects. It is the app's UI-building systems, between the two, that see a tree still being rebuilt. Pinned in `setup_test`. Don't rebuild: styled spans wrap (hanabi #22), `\n` is a hard break (#24), ellipsis + `expand()` doesn't hang, `with_styled_label` gives multi-colour text, `with_font_tier` is deprecated for `with_font_size(FontSize::Small)`.
+- **`with_roundness` is deprecated; `with_pill()` is the capsule.** 0.5 was a quarter-round corner, not a stadium. Use `with_pill()`, `with_corner_radius(px)`, or `with_roundness_fraction(r)`; old spelling draws the same. Toggle tracks become real capsules, so baselines change.
 
 ### Docs
 - **Native macOS desktop integration stays app-side** (`docs/macos-desktop.md`, linked from the README): the decision record for hanabi/floatinghotel's menu bar, status item, notifications, global hotkeys and deep links. The library grows no such API — both apps already ship working `.mm` bridges and none of it is testable headless. The guide lists the hooks a bridge actually uses (sokol's `sapp_macos_get_window`, `frame_loop::request_frame()`, an app-owned drain queue, `tools/mk_bundle.sh` for bundle id/URL schemes/entitlements), names hanabi's bridge as the copy-from reference, and corrects one stale assumption: there is no `jobs::Pool` in the library yet. No API change.

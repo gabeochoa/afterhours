@@ -420,7 +420,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                         .with_custom_background(ctx.theme.background)
                         .with_border(ring_color, border_w)
                         .with_rounded_corners(RoundedCorners().all_round())
-                        .with_roundness(1.0f)
+                        .with_pill()
                         .with_margin(Margin{.right = pixels(10)})
                         .with_skip_tabbing(true)
                         .with_debug_name(fmt::format("radio_ring_{}", i)));
@@ -435,7 +435,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
               .with_translate(offset, offset)
               .with_custom_background(ctx.theme.accent)
               .with_rounded_corners(RoundedCorners().all_round())
-              .with_roundness(1.0f)
+              .with_pill()
               .with_skip_tabbing(true)
               .with_debug_name(fmt::format("radio_dot_{}", i)));
     } else {
@@ -564,7 +564,7 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
                                 .right = pixels(0)})
           .with_custom_background(track_color)
           .with_rounded_corners(RoundedCorners().all_round())
-          .with_roundness(0.5f)
+          .with_pill()
           .with_self_align(SelfAlign::Center),
       state.on);
   track_btn.ent().template addComponentIfMissing<InFocusCluster>();
@@ -611,7 +611,7 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
           .with_custom_background(Color{255, 255, 255, 255})
           .with_border(Color{0, 0, 0, 40}, 1.0f)
           .with_rounded_corners(RoundedCorners().all_round())
-          .with_roundness(1.0f)
+          .with_pill()
           .with_skip_tabbing(true));
 
   // toggle_button already flipped state.on if clicked

@@ -231,7 +231,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
                                 .right = pixels(row_config.label_gap)})
             .with_padding(Padding{}) // No padding so text fits
             .with_rounded_corners(std::bitset<4>(0b1111))
-            .with_roundness(1.0f) // Circular
+            .with_pill()
             .with_alignment(TextAlignment::Center)
             .with_font(config.font_name, 12.0f) // Small font for icons
             .with_debug_name("setting_row_icon");
