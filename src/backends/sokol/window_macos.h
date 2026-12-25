@@ -8,6 +8,7 @@
 #import <objc/runtime.h>
 
 #include <algorithm>
+#include <atomic>
 #include <optional>
 #include <utility>
 
@@ -33,6 +34,35 @@ inline bool &drawing_for_resize() {
 inline int &live_resize_draw_count() {
   static int s = 0;
   return s;
+}
+// New schedule invalidates timer by generation.
+inline std::atomic<int> &frame_schedule_generation() {
+  static std::atomic<int> s = 0;
+  return s;
+}
+inline bool &drawing_scheduled_frame() {
+  static bool s = false;
+  return s;
+}
+
+inline MTKView *metal_view() {
+  NSWindow *window = (__bridge NSWindow *)sapp_macos_get_window();
+  if (!window)
+    return nil;
+  NSView *content = [window contentView];
+  return [content isKindOfClass:[MTKView class]] ? (MTKView *)content : nil;
+}
+
+// Refused re-entrantly; request stays.
+inline void draw_scheduled_frame(bool only_if_paused = false) {
+  if (drawing_scheduled_frame() || drawing_for_resize())
+    return;
+  MTKView *view = metal_view();
+  if (!view || !_sapp.valid || (only_if_paused && !view.paused))
+    return;
+  drawing_scheduled_frame() = true;
+  [view draw];
+  drawing_scheduled_frame() = false;
 }
 
 inline void apply_pending_window_size() {
@@ -150,6 +180,48 @@ extern "C" bool metal_window_resize_pending(void) {
 
 extern "C" int metal_live_resize_draw_count(void) {
   return afterhours::graphics::window_macos_detail::live_resize_draw_count();
+}
+
+// Main queue: callback may be recording input.
+extern "C" void metal_frame_wake(void) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    afterhours::graphics::window_macos_detail::draw_scheduled_frame();
+  });
+}
+
+extern "C" void metal_frame_wake_if_paused(void) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    afterhours::graphics::window_macos_detail::draw_scheduled_frame(true);
+  });
+}
+
+// Link for vsync; pause+timer beyond. Lower FPS loses phase.
+extern "C" void metal_frame_schedule(double seconds_until_next,
+                                     bool pause_link) {
+  using namespace afterhours::graphics::window_macos_detail;
+  const int generation = ++frame_schedule_generation();
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (generation != frame_schedule_generation())
+      return;
+    MTKView *view = metal_view();
+    if (!view)
+      return;
+    view.paused = pause_link ? YES : NO;
+    if (!pause_link || seconds_until_next < 0.0)
+      return;
+    dispatch_after(
+        dispatch_time(DISPATCH_TIME_NOW,
+                      static_cast<int64_t>(seconds_until_next * 1e9)),
+        dispatch_get_main_queue(), ^{
+          if (generation == frame_schedule_generation())
+            draw_scheduled_frame();
+        });
+  });
+}
+
+extern "C" bool metal_display_link_paused(void) {
+  MTKView *view = afterhours::graphics::window_macos_detail::metal_view();
+  return view && view.paused;
 }
 
 extern "C" void metal_install_live_resize_draw(void) {
