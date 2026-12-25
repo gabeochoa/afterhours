@@ -2069,25 +2069,21 @@ struct AutoLayout {
       // Row wraps vertically → Y overflow from wrapping is expected
       bool suppress_x = wraps && is_column;
       bool suppress_y = wraps && is_row;
-      // A percent(1.0f) child plus margin overflows by exactly its margin under
-      // the content-box model, so flagging that reports a documented idiom the
-      // caller cannot act on. Trade-off: real overflow smaller than the child's
-      // margin is missed, same spirit as BASE_OVERFLOW_TOLERANCE.
-      float margin_x = child.computed_margin[Axis::X];
-      float margin_y = child.computed_margin[Axis::Y];
+      // cx/cy carry margin; no extra term.
       bool overflows_x =
-          !suppress_x && child_end_x > sx + margin_x +
-                                           accumulated_snap_tolerance_x +
+          !suppress_x && child_end_x > sx + accumulated_snap_tolerance_x +
                                            BASE_OVERFLOW_TOLERANCE;
       bool overflows_y =
-          !suppress_y && child_end_y > sy + margin_y +
-                                           accumulated_snap_tolerance_y +
+          !suppress_y && child_end_y > sy + accumulated_snap_tolerance_y +
                                            BASE_OVERFLOW_TOLERANCE;
       if ((overflows_x || overflows_y) && !is_scroll_view) {
         warn_once(get_child_debug_name() + " in " + get_parent_debug_name(),
-                  "Layout overflow: '{}' extends outside parent '{}' bounds "
-                  "(child_rel=[{:.1f},{:.1f}], child_size=[{:.1f},{:.1f}], "
-                  "child_end=[{:.1f},{:.1f}], parent_size=[{:.1f},{:.1f}], "
+                  "Layout overflow: '{}' margin box extends outside parent "
+                  "'{}' content box "
+                  "(child_rel=[{:.1f},{:.1f}], "
+                  "margin_box_size=[{:.1f},{:.1f}], "
+                  "margin_box_end=[{:.1f},{:.1f}], "
+                  "content_size=[{:.1f},{:.1f}], "
                   "gap={:.1f}, start_offset={:.1f})",
                   get_child_debug_name(), get_parent_debug_name(),
                   child.computed_rel[Axis::X], child.computed_rel[Axis::Y], cx,
