@@ -24,6 +24,17 @@ inline RectangleType letterbox_dest() {
       .dest;
 }
 
+// Black first preserves alpha 1; blend factors stay batch-ordered.
+inline void draw_texture_opaque(TextureType tex, RectangleType src,
+                                RectangleType dest,
+                                graphics::ShaderType *shader = nullptr) {
+  draw_rectangle(dest, colors::BLACK);
+  blend_separate_scope opaque(blend::Separate::opaque_preserving_alpha());
+  if (shader != nullptr) graphics::begin_shader_mode(*shader);
+  draw_texture_pro(tex, src, dest, Vector2Type{0.f, 0.f}, 0.f, colors::WHITE);
+  if (shader != nullptr) graphics::end_shader_mode();
+}
+
 // Blit the engine render texture into `dest`, optionally under `shader`.
 inline void present_render_texture(RectangleType dest,
                                    graphics::ShaderType *shader = nullptr) {
@@ -46,9 +57,13 @@ inline void present_render_texture(RectangleType dest,
 #endif
 
   const RectangleType src{0.f, 0.f, w, -h};
+#if defined(__EMSCRIPTEN__) && defined(AFTER_HOURS_USE_RAYLIB)
+  draw_texture_opaque(tex, src, dest, shader);
+#else
   if (shader != nullptr) graphics::begin_shader_mode(*shader);
   draw_texture_pro(tex, src, dest, Vector2Type{0.f, 0.f}, 0.f, colors::WHITE);
   if (shader != nullptr) graphics::end_shader_mode();
+#endif
 }
 
 // Blit into the letterboxed dest for the current window.
