@@ -669,7 +669,7 @@ struct HasScrollView : BaseComponent {
   bool scroll_momentum = false;
   bool rubber_band = false;
   Vector2Type scroll_velocity = {0, 0};
-  bool scroll_gliding = false; // a glide_to is in flight
+  bool scroll_gliding = false;
   bool trackpad_bypasses_smoothing = false;
   // What ease_scroll last wrote, so a caller assigning scroll_offset directly
   // can be told apart from the easing's own output.
@@ -792,7 +792,7 @@ struct HasScrollView : BaseComponent {
       offset = rubber_push(offset, reached, excess, extent);
       last_eased_offset = scroll_offset; // ours, not a caller edit
       frame_loop::request_frame();
-      excess = 0.f; // a rubber view absorbs the edge instead of chaining
+      excess = 0.f;
     }
     return excess;
   }
@@ -846,7 +846,7 @@ struct HasScrollView : BaseComponent {
         scroll_offset.y == scroll_target.y)
       scroll_gliding = false;
     else
-      frame_loop::request_frame(); // an on-demand loop must see it finish
+      frame_loop::request_frame();
   }
 
   void ease_axis(float &offset, float target, float &velocity, float limit,

@@ -31,9 +31,9 @@ struct Views {
     outer = &o.ent();
     inner = &i.ent();
     outer->get<HasScrollView>().content_size = {300, 1000};
-    inner->get<HasScrollView>().content_size = {200, 500}; // 400 of travel
+    inner->get<HasScrollView>().content_size = {200, 500};
     h.context().mouse.pos = {50, 50};
-    wheel(0); // one real frame, so the system has measured the viewports
+    wheel(0);
   }
   ~Views() {
     testing::input_injector::reset_all();
@@ -66,14 +66,14 @@ HasScrollView bare() {
   return sv;
 }
 
-} // namespace
+}
 
 TEST(a_view_that_asks_for_nothing_moves_as_it_did) {
   Views v;
   v.wheel(-1);
   CHECK_APPROX(v.in().scroll_target.y, 20.f);
   v.in().ease_scroll(FRAME);
-  CHECK_APPROX(v.in().scroll_offset.y, 20.f); // snapped, no carry
+  CHECK_APPROX(v.in().scroll_offset.y, 20.f);
   CHECK(v.in().scroll_velocity.y == 0.f);
   v.in().scroll_to({0, 400});
   v.wheel(-1);
@@ -83,7 +83,7 @@ TEST(a_view_that_asks_for_nothing_moves_as_it_did) {
 
 TEST(momentum_carries_a_notch_and_then_decays) {
   Views v{ComponentConfig{}.with_scroll_momentum()};
-  CHECK(v.in().scroll_momentum); // the config reached the entity
+  CHECK(v.in().scroll_momentum);
   v.wheel(-3);
   CHECK_APPROX(v.in().scroll_target.y, 60.f);
   CHECK(v.in().scroll_velocity.y > 0.f);
@@ -104,7 +104,7 @@ TEST(momentum_carries_a_notch_and_then_decays) {
   CHECK(advancing);
   CHECK(!overshot);
   v.settle(v.in());
-  CHECK(v.in().scroll_offset.y == 60.f); // exact, no sub-pixel redraw
+  CHECK(v.in().scroll_offset.y == 60.f);
   CHECK(v.in().scroll_velocity.y == 0.f);
 }
 
@@ -125,8 +125,8 @@ TEST(a_time_constant_is_wall_clock_at_any_refresh_rate) {
   slow.scroll_time_constant_s = 0.1f;
   fast.scroll_time_constant_s = 0.1f;
   slow.scroll_target.y = fast.scroll_target.y = 400.f;
-  for (int i = 0; i < 6; ++i) slow.ease_scroll(1.f / 60.f);   // 0.1s
-  for (int i = 0; i < 24; ++i) fast.ease_scroll(1.f / 240.f); // 0.1s
+  for (int i = 0; i < 6; ++i) slow.ease_scroll(1.f / 60.f);
+  for (int i = 0; i < 24; ++i) fast.ease_scroll(1.f / 240.f);
   CHECK(std::abs(slow.scroll_offset.y - fast.scroll_offset.y) < 1.f);
   CHECK(std::abs(slow.scroll_offset.y - 400.f * 0.632f) < 4.f);
 
@@ -154,13 +154,13 @@ TEST(a_precise_delta_is_not_eased_twice) {
 
 TEST(rubber_absorbs_the_edge_and_springs_back) {
   Views v{ComponentConfig{}.with_rubber_band()};
-  v.in().scroll_to({0, 400}); // at its end
-  v.wheel(-5);                // 100px of wheel into the wall
+  v.in().scroll_to({0, 400});
+  v.wheel(-5);
   const float first = v.in().scroll_offset.y - 400.f;
   CHECK(first > 0.f);
-  CHECK(first < 100.f);                    // resistance, not free travel
+  CHECK(first < 100.f);
   CHECK_APPROX(v.in().scroll_target.y, 400.f);
-  CHECK_APPROX(v.out().scroll_target.y, 0.f); // absorbed, not chained
+  CHECK_APPROX(v.out().scroll_target.y, 0.f);
 
   v.in().clamp_scroll();
   CHECK(v.in().scroll_offset.y > 400.f);
@@ -168,7 +168,7 @@ TEST(rubber_absorbs_the_edge_and_springs_back) {
   v.wheel(-5);
   const float second = v.in().scroll_offset.y - 400.f - first;
   CHECK(second > 0.f);
-  CHECK(second < first); // the same flick stretches less the second time
+  CHECK(second < first);
 
   float previous = v.in().scroll_offset.y;
   bool returning = true;
@@ -190,7 +190,7 @@ TEST(rubber_absorbs_the_edge_and_springs_back) {
 
 TEST(rubber_does_not_teleport_a_view_still_easing_to_the_end) {
   Views v{ComponentConfig{}.with_rubber_band().with_scroll_smoothing(0.1f)};
-  v.in().scroll_target.y = 400.f; // target at the end, offset far behind
+  v.in().scroll_target.y = 400.f;
   v.wheel(-1);
   CHECK(v.in().scroll_offset.y < 100.f);
 }
@@ -199,10 +199,10 @@ TEST(glide_to_animates_a_snapping_view_and_retargets) {
   Views v;
   frame_loop::reset_stats();
   v.in().glide_to({0, 400});
-  CHECK(frame_loop::stats().requests > 0); // it wakes an on-demand loop
+  CHECK(frame_loop::stats().requests > 0);
   v.in().ease_scroll(FRAME);
   CHECK(v.in().scroll_offset.y > 0.f);
-  CHECK(v.in().scroll_offset.y < 400.f); // a glide, despite snapping
+  CHECK(v.in().scroll_offset.y < 400.f);
   for (int i = 0; i < 10; ++i) v.in().ease_scroll(FRAME);
   const float speed = v.in().scroll_velocity.y;
   CHECK(speed > 0.f);
@@ -236,7 +236,7 @@ TEST(instant_motion_lands_everything_at_once) {
   CHECK(v.in().scroll_offset.y > 400.f);
   motion::set_instant(true);
   v.in().ease_scroll(FRAME);
-  CHECK(v.in().scroll_offset.y == 400.f); // no stretch to watch return
+  CHECK(v.in().scroll_offset.y == 400.f);
   v.in().glide_to({0, 100});
   v.in().ease_scroll(FRAME);
   CHECK(v.in().scroll_offset.y == 100.f);
@@ -247,7 +247,7 @@ TEST(a_direct_write_still_wins_over_the_physics) {
   Views v{ComponentConfig{}.with_scroll_momentum()};
   v.wheel(-5);
   for (int i = 0; i < 10; ++i) v.in().ease_scroll(FRAME);
-  v.in().scroll_offset = {0, 0}; // how the apps write scroll-to-top
+  v.in().scroll_offset = {0, 0};
   v.in().ease_scroll(FRAME);
   CHECK(v.in().scroll_offset.y == 0.f);
 }
