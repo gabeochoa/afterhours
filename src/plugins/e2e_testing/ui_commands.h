@@ -1560,8 +1560,7 @@ inline std::string format_hex_color(const Color &c) {
   return std::format("#{:02x}{:02x}{:02x}{:02x}", c.r, c.g, c.b, c.a);
 }
 
-// Drawn pixels, via the renderers' resolve_to_pixels; the raw Size
-// would call h720(2) two pixels at every height.
+// Drawn pixels, not raw Size (h720(2) is not 2px everywhere).
 inline float border_side_px(const Entity &entity, const ui::BorderSide &side) {
   auto *pcr = EntityHelper::get_singleton_cmp<
       window_manager::ProvidesCurrentResolution>();
@@ -1724,8 +1723,7 @@ inline std::string check_ui_property(const Entity &entity,
     return "";
   }
   else if (prop == "border" || prop == "border_thickness") {
-    // Uniform per property, all sides drawn; per-side is refused, not
-    // guessed. Style is not asserted.
+    // Uniform per property; per-side refused, style not asserted.
     if (!entity.has<ui::HasBorder>() ||
         !entity.get<ui::HasBorder>().border.has_border())
       return std::format("{}={} but element has no border", prop, expected);

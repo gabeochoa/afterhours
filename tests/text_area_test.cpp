@@ -324,7 +324,6 @@ TEST(auto_grow_stops_at_max_lines) {
   CHECK_APPROX(capped, three);
 }
 
-// Here, not e2e_arguments_test: text_area.h doesn't compile on none.
 TEST(assert_ui_border_sees_the_focus_ring) {
   ImmTestHarness h;
   std::string text = "draft";
