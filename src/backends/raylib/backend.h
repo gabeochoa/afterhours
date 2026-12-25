@@ -1,6 +1,5 @@
 #pragma once
 
-// Raylib backend declared; bodies/rlgl in backend_impl.h.
 
 #include "../../config.h"
 
@@ -18,10 +17,9 @@ namespace afterhours::graphics {
 
 namespace raylib_backend {
 
-// Ensure the raylib backend is registered. Safe to call multiple times.
 void ensure_registered();
 
-// Inline registration pulls backend object from archive; static init wouldn't.
+// Inline registration pulls archive object.
 namespace detail {
 struct AutoRegister {
   AutoRegister() { ensure_registered(); }
@@ -215,7 +213,6 @@ struct RaylibPlatformAPI {
   // ── Unified run loop ──
   static void run(const RunConfig &cfg);};
 
-// Route raylib's own trace log through afterhours logging, or give it back.
 void route_backend_logs(
     LogSeverity min_level = LogSeverity::LOG_INFO,
     std::function<bool(LogSeverity, std::string_view)> filter = {});

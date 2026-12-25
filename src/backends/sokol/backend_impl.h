@@ -1,6 +1,6 @@
 #pragma once
 
-// Not SOKOL_IMPL; extern C calls are the seam.
+// Extern C calls are the seam.
 
 #include "backend.h"
 
@@ -26,7 +26,7 @@
 #include <fontstash/fontstash.h>
 #include <sokol/sokol_fontstash.h>
 
-// Sentinel: missing SOKOL_IMPL is a self-describing link error.
+// Missing SOKOL_IMPL: self-describing link error.
 #include "image_decode.h"
 
 #define AFTERHOURS_FONT_HELPER_HAS_ENSURE 1
@@ -39,9 +39,7 @@ extern "C" bool metal_window_resize_pending(void);
 extern "C" void metal_install_live_resize_draw(void);
 #endif
 
-// Implemented in capture_impl.h (the SOKOL_IMPL Objective-C++ TU), which is
-// only compiled under SOKOL_METAL. Declare under the same condition so web
-// (SOKOL_GLES3) builds never reference Metal symbols.
+// Same condition: web never sees Metal symbols.
 #if defined(SOKOL_METAL)
 extern "C" const void *metal_create_system_device(void);
 #ifdef SOKOL_METAL
@@ -56,13 +54,11 @@ extern "C" bool metal_capture_render_texture(uint32_t color_img_id, int width,
                                              int height, const char *path);
 #endif
 
-// Implemented in vulkan_device.h (the SOKOL_IMPL TU), headless device only.
 #ifdef AFTER_HOURS_USE_VULKAN
 extern "C" bool vulkan_create_headless_environment(sg_vulkan_environment *out);
 extern "C" void vulkan_destroy_headless_environment();
 #endif
 
-// Implemented in capture_vulkan.h (the SOKOL_IMPL TU).
 #ifdef AFTER_HOURS_USE_VULKAN
 extern "C" bool vulkan_capture_render_texture(uint32_t color_img_id, int width,
                                               int height, const char *path);
@@ -160,8 +156,6 @@ AH_DEF std::unordered_map<std::string, sgl_pipeline> &separate_pipelines() {
   return cache;
 }
 
-// Factors and equations fit in a few bits each; string key keeps the cache
-// obvious and allocation-free per lookup is not a concern here.
 AH_DEF std::string separate_key(const blend::Separate &separate) {
   const auto f = [](blend::Factor factor) {
     return static_cast<int>(factor);
@@ -201,8 +195,8 @@ AH_DEF void ensure_sokol_gl_and_fonts() {
     return;
   g_sgl_ready = true;
   sgl_desc_t sgl_desc{};
-  sgl_desc.max_vertices = 1 << 18; // 262144 vertices
-  sgl_desc.max_commands = 1 << 16; // 65536 commands
+  sgl_desc.max_vertices = 1 << 18;
+  sgl_desc.max_commands = 1 << 16;
   sgl_desc.logger.func = slog_func;
   sgl_setup(&sgl_desc);
 
@@ -216,7 +210,7 @@ AH_DEF void ensure_sokol_gl_and_fonts() {
       SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
   g_blend_pip = sgl_make_pipeline(&blend_desc);
 
-  // One pipeline per mode, built up front so set_blend_mode can swap.
+  // One pipeline per blend mode, up front.
   {
     sg_pipeline_desc d{};
     d.colors[0].blend.enabled = true;
@@ -255,11 +249,7 @@ AH_DEF void ensure_sokol_gl_and_fonts() {
     return;
   }
 
-  // Fontstash drops glyph images that cannot fit, then retries the
-  // failed glyph after the error callback. Expanding here makes the
-  // retry succeed and the glyph draw; only a full-at-cap atlas still
-  // omits glyphs. Measurement reads font advances separately, so
-  // exhaustion never shortened layout even before this recovery.
+  // Expand atlas: fontstash retries glyph.
   fonsSetErrorCallback(
       g_fons_ctx,
       [](void *, int error, int) {
@@ -296,8 +286,7 @@ AH_DEF void input_begin_frame() {
   s.key_queue_read = 0;
 }
 
-// C0, DEL, and C1 -- control codes, not text. Kept here rather than shared with
-// text_input so the backend does not depend on a UI plugin.
+// Here, not UI: no plugin dependency.
 AH_DEF bool is_control_char_code(uint32_t c) {
   return (c < 32 && c != '\t') || c == 0x7F || (c >= 0x80 && c <= 0x9F);
 }
@@ -320,7 +309,7 @@ AH_DEF uint32_t pop_char() {
   return c;
 }
 
-// Applied at both setup sites, windowed and headless, so they cannot drift.
+// Both setup sites, so they cannot drift.
 AH_DEF void apply_pool_sizes(sg_desc &desc) {
   desc.pipeline_pool_size = AFTERHOURS_SG_PIPELINE_POOL_SIZE;
   desc.image_pool_size = AFTERHOURS_SG_IMAGE_POOL_SIZE;
@@ -328,17 +317,12 @@ AH_DEF void apply_pool_sizes(sg_desc &desc) {
   desc.buffer_pool_size = AFTERHOURS_SG_BUFFER_POOL_SIZE;
 }
 
-// ── Sokol callbacks ──
 
 AH_DEF void sokol_init_cb() {
   sg_desc desc{};
   desc.environment = sglue_environment();
   desc.logger.func = slog_func;
-  // sgl sample_count: the default sgl context here matches the swapchain (4x
-  // MSAA); an offscreen render texture draws through a context keyed on its
-  // format and sample count, shared by every texture with the same ones (see
-  // sgl_context_for in drawing_helpers.h), so each pass draws with a pipeline
-  // whose sample_count matches its target.
+  // Context sample_count matches target.
   apply_pool_sizes(desc);
   sg_setup(&desc);
   stm_setup();
@@ -464,8 +448,7 @@ AH_DEF void sokol_event_cb(const sapp_event *ev) {
     }
     break;
   case SAPP_EVENTTYPE_CHAR:
-    // macOS sends DEL (0x7F) for Backspace as a CHAR event; queueing it makes
-    // backspace type a blank. Only real text belongs in the char queue.
+    // DEL char event would type a blank.
     if (ev->char_code > 0 && !is_control_char_code(ev->char_code)) {
       push_char(ev->char_code);
     }
@@ -525,21 +508,18 @@ AH_DEF void sokol_event_cb(const sapp_event *ev) {
   }
 }
 
-} // namespace metal_detail
+}
 
 AH_DEF void MetalPlatformAPI::init_window(int, int, const char *) {
-  // Under Metal, window creation happens inside sapp_run().
-  // This is a no-op; use run() instead.
+  // Metal window inside sapp_run(); use run().
 }
 
 AH_DEF void MetalPlatformAPI::close_window() {
-  // Handled by sokol cleanup callback.
   cursor_mode_state() = CursorMode::Free;
 }
 
 AH_DEF bool MetalPlatformAPI::window_should_close() {
-  // Sokol owns the event loop; this is only meaningful
-  // inside a frame callback. Always returns false.
+  // Sokol owns loop: always false.
   return false;
 }
 
@@ -631,7 +611,7 @@ AH_DEF void MetalPlatformAPI::set_shapes_texture(TextureType, RectangleType) {
 }
 
 AH_DEF bool MetalPlatformAPI::open_url(const char *url) {
-  // Scheme/escaping validated by graphics::open_url before this call.
+  // Scheme/escaping validated before call.
   const std::string cmd = std::string(
 #if defined(__APPLE__)
       "open '"
@@ -697,9 +677,6 @@ AH_DEF bool MetalPlatformAPI::window_resize_pending() {
 }
 
 AH_DEF void MetalPlatformAPI::set_window_state(unsigned int flags) {
-  // afterhours keeps raylib-style window-state flags in a backend-neutral
-  // API. Sokol has specific APIs for selected features (e.g. fullscreen),
-  // so we track requested bits here for parity and future mapping.
   metal_detail::g_window_state_flags |= flags;
 }
 
@@ -739,14 +716,12 @@ AH_DEF void MetalPlatformAPI::set_exit_key(int) { /* no-op: Metal/Sokol handles 
 AH_DEF void MetalPlatformAPI::set_trace_log_level(int) { /* no-op: uses afterhours logging */ }
 
 AH_DEF void MetalPlatformAPI::set_trace_log_level(TraceLogLevel) {
-  /* no-op: uses afterhours logging */
 }
 
 AH_DEF void MetalPlatformAPI::begin_drawing() {
   metal_detail::g_frame_index++;
   metal_detail::ensure_sokol_gl_and_fonts();
-  // Headless: no swapchain — render into the offscreen texture instead. This
-  // sets up the ortho projection + GL→Metal fixup internally, so we return.
+  // Headless: offscreen texture, fixup inside.
   if (metal_detail::g_headless) {
     metal_detail::apply_headless_resize();
     ::afterhours::begin_texture_mode(metal_detail::g_headless_rt);
@@ -759,19 +734,14 @@ AH_DEF void MetalPlatformAPI::begin_drawing() {
   sg_begin_pass(&pass);
   metal_detail::g_pass_active = true;
 
-  // Set up sokol_gl orthographic projection for 2D drawing.
-  // With high_dpi=true the framebuffer may be larger than the logical
-  // window (e.g. 2x on Retina).  We project in logical (CSS) pixels so
-  // UI code doesn't need to know about DPI; the GPU rasterises into the
-  // full-res framebuffer automatically.
+  // Logical pixels; GPU rasterises full-res.
   float dpi = sapp_dpi_scale();
   float w = static_cast<float>(sapp_width()) / dpi;
   float h = static_cast<float>(sapp_height()) / dpi;
   sgl_defaults();
   sgl_load_pipeline(metal_detail::g_blend_pip);
   sgl_matrix_mode_projection();
-  // sokol_gl produces OpenGL clip-space Z [-1,+1]; Metal clips to [0,+1].
-  // Pre-load a fixup so ortho output lands in Metal's depth range.
+  // GL clip Z [-1,+1] to Metal [0,+1].
   // clang-format off
   static const float gl_to_metal[16] = {
       1,0,0,0,  0,1,0,0,  0,0,0.5f,0,  0,0,0.5f,1
@@ -784,8 +754,7 @@ AH_DEF void MetalPlatformAPI::begin_drawing() {
 }
 
 AH_DEF void MetalPlatformAPI::end_drawing() {
-  // Headless: close the offscreen pass (flushes fontstash + sokol_gl draws)
-  // and submit the GPU work so the render texture is ready for readback.
+  // Submit so target is ready for readback.
   if (metal_detail::g_headless) {
     ::afterhours::end_texture_mode();
     sg_commit();
@@ -803,11 +772,9 @@ AH_DEF void MetalPlatformAPI::end_drawing() {
     }
     log_warn("Unbalanced begin_mode_2d/end_mode_2d; camera stack reset at frame end");
   }
-  // Flush fontstash texture updates
   if (metal_detail::g_fons_ctx) {
     sfons_flush(metal_detail::g_fons_ctx);
   }
-  // Render all sokol_gl draw calls
   sgl_draw();
   sg_end_pass();
   metal_detail::g_pass_active = false;
@@ -817,16 +784,13 @@ AH_DEF void MetalPlatformAPI::end_drawing() {
 
 AH_DEF void MetalPlatformAPI::clear_background(color_type c) {
   metal_detail::ensure_sokol_gl_and_fonts();
-  // Update pass action so sg_begin_pass clears to this color
   metal_detail::g_pass_action.colors[0].clear_value = {
       static_cast<float>(c.r) / 255.0f,
       static_cast<float>(c.g) / 255.0f,
       static_cast<float>(c.b) / 255.0f,
       static_cast<float>(c.a) / 255.0f,
   };
-  // Draw a full-screen quad so the first frame isn't black
-  // (pass action only takes effect on the next begin_pass). Headless has no
-  // swapchain, so size the quad from the render texture via the shim.
+  // Pass action applies next begin_pass.
   float dpi_bg = metal_detail::dpi_scale();
   float w = static_cast<float>(metal_detail::screen_w()) / dpi_bg;
   float h = static_cast<float>(metal_detail::screen_h()) / dpi_bg;
@@ -850,8 +814,7 @@ AH_DEF int MetalPlatformAPI::get_screen_height() {
 }
 
 AH_DEF float MetalPlatformAPI::get_frame_time() {
-  // No sokol_app in headless: sapp_frame_duration() is invalid. Advance the
-  // sim at a fixed step so frame-driven logic still progresses.
+  // Headless: fixed sim step.
   if (metal_detail::g_headless)
     return 1.0f / 60.0f;
   return static_cast<float>(metal_detail::g_frame_dt);
@@ -899,8 +862,7 @@ AH_DEF ShaderType MetalPlatformAPI::load_shader(const char *vsFileName,
                               const char *fsFileName) {
   ShaderType shader{};
   if (vsFileName != nullptr) {
-    // Sokol shaders are precompiled (sokol-shdc); a GLSL vertex shader
-    // cannot be honoured. Fail closed instead of silently dropping it.
+    // Precompiled shaders: fail closed.
     log_error("load_shader: vertex shader '{}' unsupported on sokol "
               "(precompiled shaders only)",
               vsFileName);
@@ -979,8 +941,7 @@ AH_DEF void MetalPlatformAPI::set_shader_value(ShaderType &shader, int locIndex,
              uniformType == SHADER_UNIFORM_IVEC3 ||
              uniformType == SHADER_UNIFORM_IVEC4 ||
              uniformType == SHADER_UNIFORM_SAMPLER2D) {
-    // Builtin shaders take no int/sampler uniforms; say so instead of
-    // silently dropping the upload.
+    // Say so, don't drop upload.
     log_error("set_shader_value: uniform type {} unsupported for sokol "
               "builtin shaders",
               uniformType);
@@ -994,7 +955,7 @@ AH_DEF ShaderType MetalPlatformAPI::load_shader_from_memory(const char *, const 
 }
 
 AH_DEF int MetalPlatformAPI::get_shader_location_attrib(ShaderType &, const char *) {
-  // Precompiled sokol shaders expose no queryable attribute locations.
+  // No queryable attribute locations.
   return -1;
 }
 
@@ -1091,14 +1052,9 @@ AH_DEF bool MetalPlatformAPI::is_mouse_button_up(int btn) { return !is_mouse_but
 
 AH_DEF MetalPlatformAPI::Vec2 MetalPlatformAPI::get_mouse_position() {
   auto &s = metal_detail::input_state();
-  // sokol reports mouse coords in framebuffer pixels (scaled by DPI on
-  // macOS Retina), but all UI layout/rendering uses logical pixels.
-  // Window space, stopping at the DPI divide. The letterbox belongs here
-  // too, but window_manager.h includes this file before declaring the
-  // struct, so it is applied in input_system.h's Metal branch instead --
-  // which is where the raylib path does it as well.
+  // Framebuffer to logical; letterbox in input.
   float dpi = sapp_dpi_scale();
-  if (!(dpi > 0.f)) dpi = 1.f; // pre-init reads 0; 0/0 is NaN
+  if (!(dpi > 0.f)) dpi = 1.f; // pre-init 0; 0/0 NaN
   return {s.mouse_x / dpi, s.mouse_y / dpi};
 }
 
@@ -1138,8 +1094,7 @@ AH_DEF void MetalPlatformAPI::begin_mode_2d(const Camera2D &camera) {
   sgl_push_matrix();
   ++metal_detail::g_camera_mode_depth;
 
-  // Match raylib Camera2D transform:
-  // screen = T(offset) * R(rotation) * S(zoom) * T(-target) * world
+  // T(offset)*R*S(zoom)*T(-target)*world.
   sgl_translate(camera.offset.x, camera.offset.y, 0.0f);
   sgl_rotate(sgl_rad(camera.rotation), 0.0f, 0.0f, 1.0f);
   sgl_scale(camera.zoom, camera.zoom, 1.0f);
@@ -1159,7 +1114,7 @@ AH_DEF void MetalPlatformAPI::end_mode_2d() {
 AH_DEF MetalPlatformAPI::Vec2 MetalPlatformAPI::get_mouse_delta() {
   auto &s = metal_detail::input_state();
   float dpi = sapp_dpi_scale();
-  if (!(dpi > 0.f)) dpi = 1.f; // pre-init reads 0; 0/0 is NaN
+  if (!(dpi > 0.f)) dpi = 1.f; // pre-init 0; 0/0 NaN
   return {s.mouse_dx / dpi, s.mouse_dy / dpi};
 }
 
@@ -1184,11 +1139,7 @@ AH_DEF void MetalPlatformAPI::request_quit() {
 }
 
 AH_DEF void MetalPlatformAPI::run(const RunConfig &cfg) {
-  // Force a link-time reference to the impl-TU sentinel. If the project
-  // forgot to add the one SOKOL_IMPL Objective-C++ TU, the linker fails here
-  // on a symbol whose name spells out the fix (see image_decode.h). Two twins
-  // are referenced: the macOS-worded one and a platform-neutral one, so the
-  // error reads correctly on Metal, GL (Linux), D3D11 (Windows), and web.
+  // Sentinel names missing SOKOL_IMPL TU.
   volatile int _ah_sokol_impl_present =
       AFTERHOURS_MISSING_sokol_impl_TU__add_one_objcpp_file_that_defines_SOKOL_IMPL_and_includes_afterhours_src_backends_sokol_image_decode_h() +
       AFTERHOURS_MISSING_sokol_impl_TU__add_one_TU_that_defines_SOKOL_IMPL_and_includes_afterhours_src_backends_sokol_image_decode_h();
@@ -1231,29 +1182,23 @@ AH_DEF void MetalPlatformAPI::run(const RunConfig &cfg) {
   desc.height = cfg.height;
   desc.window_title = cfg.title;
   desc.logger.func = slog_func;
-  // Enable high-DPI rendering: on Retina displays the framebuffer is at
-  // native resolution (e.g. 2x) for crisp text and UI.  All UI code
-  // works in logical (CSS) pixels; the ortho projection and input layer
-  // handle the DPI conversion transparently.
   desc.high_dpi = true;
   desc.sample_count = 1;
   desc.enable_clipboard = true;
-  desc.clipboard_size = 16 * 1024;  // 16 KB clipboard buffer
+  desc.clipboard_size = 16 * 1024;
   file_drop::set_enabled(cfg.enable_file_drop);
   desc.enable_dragndrop = cfg.enable_file_drop;
   if (cfg.enable_file_drop)
     desc.max_dropped_files = 8;
   desc.macos.forward_cmd_chords = cfg.macos_forward_cmd_chords;
 
-  // Map flags
   if (cfg.flags & FLAG_WINDOW_RESIZABLE) {
-    // sokol windows are resizable by default
   }
 
 #ifdef SOKOL_METAL
   metal_install_first_frame_early_draw();
 #endif
-  // sapp_run blocks until the application quits
+  // sapp_run blocks until quit.
   sapp_run(&desc);
 }
 
@@ -1290,10 +1235,7 @@ AH_DEF bool metal_init(const Config &cfg) {
   if (cfg.audio)
     log_warn("Config::audio is ignored: the sokol backend has no audio device");
   if (cfg.display == DisplayMode::Headless) {
-    // A second init after shutdown hands back a render target that silently
-    // never receives a draw: sokol reports it valid and identical to a working
-    // one, and readback is uniform magenta. Refuse instead, until someone
-    // root-causes it on a Metal consumer. See POLISH_PASS_AFTERHOURS_GAPS.md.
+    // Second init silently dead: refuse.
     static bool ever_initialised = false;
     if (ever_initialised) {
       log_error("metal backend cannot be re-initialised after shutdown; run "
@@ -1302,9 +1244,6 @@ AH_DEF bool metal_init(const Config &cfg) {
     }
     ever_initialised = true;
 
-    // Windowless offscreen rendering: create our own device (no sokol_app),
-    // set up sokol_gfx against it with no swapchain, and render into an
-    // offscreen texture we can read back to PNG.
     metal_detail::g_pending_headless_size.reset();
     metal_detail::g_pending_headless_scale = 0;
     metal_detail::g_headless_min_size.reset();
@@ -1330,13 +1269,12 @@ AH_DEF bool metal_init(const Config &cfg) {
     }
     desc.environment.metal.device = device;
 #else
-    // No Metal/Vulkan device to create under (e.g. SOKOL_GLES3 web build);
-    // say so instead of referencing Metal symbols that do not exist there.
+    // No device here: say so, no Metal symbols.
     log_error("sokol headless: unsupported graphics API for device creation");
     metal_detail::g_headless = false;
     return false;
 #endif
-    // No swapchain to query, so give load_render_texture sane defaults.
+    // No swapchain: sane defaults.
     desc.environment.defaults.color_format = SG_PIXELFORMAT_BGRA8;
     desc.environment.defaults.depth_format = SG_PIXELFORMAT_DEPTH_STENCIL;
     desc.environment.defaults.sample_count = 1;
@@ -1372,8 +1310,6 @@ AH_DEF bool metal_init(const Config &cfg) {
     }
     return true;
   }
-  // Sokol owns the app lifecycle via sapp_run() in MetalPlatformAPI::run().
-  // Keep the windowed graphics::init() path unsupported (use graphics::run).
   log_error("@notimplemented graphics::init on sokol backend; use graphics::run");
   return false;
 }
@@ -1426,8 +1362,7 @@ AH_DEF bool metal_capture_frame(const std::filesystem::path &path) {
 }
 
 AH_DEF float metal_get_delta_time() {
-  // No sokol_app in headless: sapp_frame_duration() is invalid, so advance the
-  // sim at a fixed step.
+  // Headless: fixed sim step.
   if (metal_detail::g_headless)
     return 1.0f / 60.0f;
   return MetalPlatformAPI::get_frame_time();
@@ -1480,9 +1415,8 @@ AH_DEF void ensure_registered() {
 }
 
 
-} // namespace metal_backend
+}
 
-// Old extern was undefined; honest PNG or loud refusal.
 AH_DEF void MetalPlatformAPI::take_screenshot(const char *filename) {
   if (!filename)
     return;
@@ -1500,6 +1434,6 @@ AH_DEF void route_backend_logs(
 
 AH_DEF void clear_backend_log_route() {}
 
-} // namespace afterhours::graphics
+}
 
-#endif // AFTER_HOURS_SOKOL
+#endif

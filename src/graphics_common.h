@@ -44,7 +44,6 @@ enum class TraceLogLevel {
 
 #ifdef AFTER_HOURS_USE_RAYLIB
 
-// raylib.h only; bodies include rlgl_include.h.
 #if defined(__has_include)
 #if __has_include(<raylib.h>)
 namespace raylib {

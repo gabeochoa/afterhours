@@ -1,6 +1,5 @@
 #pragma once
 
-// Sokol declared; sokol headers stay (handles), bodies in impl.
 
 #include "../../config.h"
 
@@ -20,7 +19,7 @@
 #include "../../graphics_common.h"
 #include "../../logging.h"
 
-// SOKOL_IMPL stays game's; NO_ENTRY: afterhours calls sapp_run().
+// NO_ENTRY: afterhours calls sapp_run().
 #ifndef SOKOL_NO_ENTRY
 #define SOKOL_NO_ENTRY
 #endif
@@ -31,7 +30,6 @@
 
 #include "metal_state.h"
 
-// Forward-declare drawing helpers, don't import draw API+font.
 namespace afterhours {
 graphics::RenderTextureType load_render_texture(int w, int h);
 graphics::RenderTextureType load_render_texture_with_samples(int w, int h,
@@ -93,7 +91,7 @@ std::string separate_key(const blend::Separate &separate);
 
 inline bool g_sgl_ready = false;
 
-// Lazy: headless init that never draws shouldn't pay.
+// Lazy: headless without drawing shouldn't pay.
 void ensure_sokol_gl_and_fonts();
 
 // ── Input state ──
@@ -170,7 +168,7 @@ void sokol_cleanup_cb();
 
 void sokol_event_cb(const sapp_event *ev);
 
-} // namespace metal_detail
+}
 
 namespace metal_backend {
 
@@ -180,13 +178,13 @@ void metal_shutdown();
 
 void ensure_registered();
 
-// Header reference pulls backend object from archive.
+// Header reference pulls archive object.
 namespace detail {
 struct AutoRegister {
   AutoRegister() { ensure_registered(); }
 };
 inline AutoRegister auto_register{};
-} // namespace detail
+}
 
 } // namespace metal_backend
 
@@ -308,7 +306,7 @@ struct MetalPlatformAPI {
   static int measure_text(const char *text, int font_size);
 
   // ── Screenshots ──
-  // Headless PNG; window has no readback, so say so.
+  // Window has no readback: say so.
   static void take_screenshot(const char *filename);
   static void set_render_texture_filter(RenderTextureType &rt, int filter);
 
@@ -389,7 +387,6 @@ struct MetalPlatformAPI {
 
   static void run_headless(const RunConfig &cfg);};
 
-// No route needed; same spelling as raylib.
 void route_backend_logs(
     LogSeverity min_level = LogSeverity::LOG_INFO,
     std::function<bool(LogSeverity, std::string_view)> filter = {});

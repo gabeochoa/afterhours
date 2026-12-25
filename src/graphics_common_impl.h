@@ -1,6 +1,6 @@
 #pragma once
 
-// Registration stays in backend headers (archive pull).
+// Registration in headers: archive pull.
 
 #include "graphics_common.h"
 
@@ -148,4 +148,4 @@ AH_DEF bool resize_render_target(int logical_w, int logical_h, int scale) {
   return false;
 }
 
-} // namespace afterhours::graphics
+}

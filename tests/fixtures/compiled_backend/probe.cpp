@@ -348,7 +348,6 @@ int run() {
               report.vram_used_bytes);
 #endif
   unload_texture(tex);
-  // No backend: dispatch says so, doesn't fake a frame.
   std::printf("common init=%d headless=%d delta=%.4f capture=%d resize=%d\n",
               graphics::init(graphics::Config{}), graphics::is_headless(),
               graphics::get_delta_time(),
@@ -538,7 +537,7 @@ void reference_every_declaration() {
   ref(static_cast<void (*)(int)>(&graphics::set_trace_log_level));
   ref(static_cast<void (*)(graphics::TraceLogLevel)>(
       &graphics::set_trace_log_level));
-  // Forwarders above force backend bodies; clear_background has none.
+  // clear_background has no forwarder.
   ref(static_cast<void (*)(graphics::PlatformAPI::color_type)>(
       &graphics::PlatformAPI::clear_background));
 #endif

@@ -6,7 +6,7 @@
 #include <filesystem>
 
 #include "../src/graphics.h"
-// This test checks the shadow against rlgl itself.
+// Checks shadow against rlgl itself.
 #include "../src/backends/raylib/rlgl_include.h"
 #include "../src/low_level_draw.h"
 #include "../src/plugins/files.h"

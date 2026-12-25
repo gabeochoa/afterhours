@@ -1,6 +1,6 @@
 #pragma once
 
-// Graphics declared; none/PSX still #error here.
+// None/PSX still #error here.
 
 #include "config.h"
 #include "graphics_common.h"
@@ -65,7 +65,6 @@ inline constexpr int MOUSE_CURSOR_RESIZE_ALL =
     PlatformAPI::MOUSE_CURSOR_RESIZE_ALL;
 inline constexpr int MOUSE_CURSOR_NOT_ALLOWED =
     PlatformAPI::MOUSE_CURSOR_NOT_ALLOWED;
-
 
 
 void init_window(int w, int h, const char *title);
@@ -168,7 +167,6 @@ void begin_drawing();
 
 void end_drawing();
 
-// Template is the call; body takes backend colour.
 inline void clear_background(::afterhours::ColorLike auto c) {
   PlatformAPI::clear_background(c);
 }
@@ -239,7 +237,7 @@ void begin_shader_mode(ShaderType &shader);
 void end_shader_mode();
 
 
-// E2E branches in impl; fingerprint keeps sides agreeing.
+// Fingerprint keeps E2E sides agreeing.
 
 bool is_key_pressed(int key);
 

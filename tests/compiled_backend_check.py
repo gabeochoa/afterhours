@@ -181,7 +181,7 @@ def one_backend(parent, backend, args):
           "the compiled unit saw declarations and no impl", deps[-2000:])
 
     if backend in ("raylib", "sokol"):
-        # Init only: catches registration moving into archive.
+        # Catches registration moving into archive.
         (work / "init_only.cpp").write_text(
             '#include "src/graphics.h"\n'
             "#include <cstdio>\n"

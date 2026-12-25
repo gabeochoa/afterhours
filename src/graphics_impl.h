@@ -1,6 +1,5 @@
 #pragma once
 
-// Backend bodies then forwarders; E2E is a fingerprint axis.
 
 #include "graphics.h"
 
@@ -82,7 +81,7 @@ AH_DEF void set_random_seed(unsigned int seed) {
 AH_DEF void set_shapes_texture(TextureType texture, RectangleType source) {
   PlatformAPI::set_shapes_texture(texture, source);
 }
-// http/https/mailto only; other schemes rejected, not shelled.
+// http/https/mailto only, not shelled.
 AH_DEF bool open_url(const char *url) {
   if (!url)
     return false;
@@ -161,7 +160,7 @@ AH_DEF void take_screenshot(const char *fileName) {
 AH_DEF void set_render_texture_filter(RenderTextureType &rt, int filter) {
   PlatformAPI::set_render_texture_filter(rt, filter);
 }
-// Handle, not request: shader_failures() knows what you asked for.
+// Handle, not request.
 AH_DEF bool is_shader_valid(const ShaderType &shader) {
   return PlatformAPI::is_shader_valid(shader);
 }
@@ -175,8 +174,7 @@ AH_DEF bool readable_file(const char *path) {
   return in.good();
 }
 
-// Raylib reads a missing file as no source at all and quietly substitutes
-// its own stage, so the only honest place to catch it is before the call.
+// Missing file: catch before raylib defaults.
 AH_DEF std::string missing_stages(const char *vsFileName,
                                   const char *fsFileName) {
   std::string problem;
@@ -202,8 +200,7 @@ AH_DEF void note_load(const std::string &name, const std::string &vertex,
     record_shader_failure(name, vertex, fragment, std::move(known_problem));
     return;
   }
-  // Asking for no stages is a fair request where the backend has a default
-  // program to give you. Where it hasn't, nothing came back and that counts.
+  // No stages fair only with default program.
   const bool failed = requested ? !is_shader_valid(shader) : shader.id == 0;
   if (!failed)
     return;
@@ -215,9 +212,8 @@ AH_DEF void note_load(const std::string &name, const std::string &vertex,
           : "backend returned a fallback shader instead of the requested one "
             "(link failed or a source was missing; see backend log)");
 }
-} // namespace shader_detail
+}
 
-// Return backend fallback; record failures by name.
 AH_DEF ShaderType load_shader_named(const std::string &name,
                                     const char *vsFileName,
                                     const char *fsFileName) {
@@ -321,9 +317,7 @@ AH_DEF int get_key_pressed() { return PlatformAPI::get_key_pressed(); }
 
 
 namespace detail {
-// Raylib's own pressed query loses presses on macOS, so both this API
-// and the input plugin read the shared frame-sampled edges. Sokol
-// queues real events and doesn't need them.
+// Raylib pressed loses macOS presses: edges.
 AH_DEF bool mouse_button_pressed(int btn) {
 #if defined(AFTER_HOURS_USE_RAYLIB)
   return mouse_edges::pressed(
@@ -332,7 +326,7 @@ AH_DEF bool mouse_button_pressed(int btn) {
   return PlatformAPI::is_mouse_button_pressed(btn);
 #endif
 }
-} // namespace detail
+}
 
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 AH_DEF bool is_mouse_button_pressed(int btn) {
@@ -405,4 +399,4 @@ AH_DEF void request_quit() { PlatformAPI::request_quit(); }
 
 AH_DEF void run(const RunConfig &cfg) { PlatformAPI::run(cfg); }
 
-} // namespace afterhours::graphics
+}

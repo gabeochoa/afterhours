@@ -1,6 +1,5 @@
 #pragma once
 
-// headless/windowed types and rlgl only here.
 
 #include "backend.h"
 
@@ -26,7 +25,6 @@ namespace afterhours::graphics {
 
 namespace raylib_backend {
 
-// Backend storage using std::variant for runtime selection
 using Backend = std::variant<std::monostate, RaylibWindowed, RaylibHeadless>;
 
 AH_DEF Backend &storage() {
@@ -258,8 +256,6 @@ AH_DEF bool raylib_capture_presented_frame(const std::filesystem::path &path,
   return ok;
 }
 
-/// Ensure the raylib backend is registered. Call this before graphics::init().
-/// Safe to call multiple times.
 AH_DEF void ensure_registered() {
   static bool registered = false;
   if (!registered) {
@@ -279,7 +275,7 @@ AH_DEF void ensure_registered() {
   }
 }
 
-} // namespace raylib_backend
+}
 
 
 namespace backend_log_detail {
@@ -360,7 +356,7 @@ AH_DEF void trace_log_callback(int raylib_level, const char *text,
   afterhours::log_v(level, message);
 }
 
-} // namespace backend_log_detail
+}
 
 AH_DEF void RaylibPlatformAPI::init_window(int w, int h, const char *title) {
   cursor_mode_state() = CursorMode::Free;
@@ -425,7 +421,7 @@ AH_DEF void RaylibPlatformAPI::set_window_position(int x, int y) {
 }
 
 AH_DEF int RaylibPlatformAPI::get_render_width() {
-  // Headless has no window framebuffer; the render target is the canvas.
+  // Headless canvas is the target.
   return raylib_backend::raylib_is_headless()
              ? raylib_backend::raylib_get_render_texture().texture.width
              : raylib::GetRenderWidth();
@@ -538,9 +534,7 @@ AH_DEF void RaylibPlatformAPI::clear_background(color_type c) {
 }
 
 AH_DEF int RaylibPlatformAPI::get_screen_width() {
-  // Headless has no window, so its canvas is the logical size the
-  // backend was configured with. The render target itself is larger
-  // under HiDPI, and get_render_width already reports those pixels.
+  // Logical size; target larger under HiDPI.
   if (raylib_backend::raylib_is_headless()) {
     int w = 0, h = 0;
     raylib_backend::raylib_headless_logical_size(w, h);
@@ -574,8 +568,7 @@ AH_DEF int RaylibPlatformAPI::measure_text(const char *text, int fontSize) {
   const raylib::Font font = get_default_font();
   if (!font.glyphs || font.glyphCount <= 0)
     return 0;
-  // Windowless (glyphs but no atlas): raylib 6.2 measures {0,0} for any
-  // textureless font, so measure from advances exactly like 5.5 instead.
+  // Textureless: measure advances, raylib 6.2.
   if (font.texture.id == 0)
     return static_cast<int>(std::ceil(measure_text_from_advances(
                                          font, text,
@@ -605,9 +598,7 @@ AH_DEF bool RaylibPlatformAPI::is_shader_valid(const ShaderType &shader) {
 
 AH_DEF void RaylibPlatformAPI::unload_shader(ShaderType &shader) {
   raylib::UnloadShader(shader);
-  // UnloadShader takes the shader by value and frees its location table,
-  // so the caller's copy would keep a live-looking id and a dangling
-  // pointer. Sokol already cleared its handle here.
+  // Clear handle: UnloadShader frees locations.
   shader = ShaderType{};
 }
 
@@ -723,8 +714,7 @@ AH_DEF void RaylibPlatformAPI::run(const RunConfig &cfg) {
     if (cfg.flags)
       set_config_flags(cfg.flags);
     init_window(cfg.width, cfg.height, cfg.title);
-    // InitWindow has no position parameter; this lands before the first
-    // frame, so the window never presents at the default placement.
+    // Before first frame: no default placement.
     if (cfg.window_x >= 0 && cfg.window_y >= 0)
       raylib::SetWindowPosition(cfg.window_x, cfg.window_y);
     if (cfg.target_fps > 0)
@@ -765,7 +755,7 @@ AH_DEF void RaylibPlatformAPI::run(const RunConfig &cfg) {
       run_frame();
     }
   } else {
-    // No window to ask whether it should close, so run until the app quits.
+    // No window: run until app quits.
     while ((headless || !window_should_close()) && !quit_flag())
       run_frame();
   }
@@ -811,6 +801,6 @@ AH_DEF void clear_backend_log_route() {
 #endif
 }
 
-} // namespace afterhours::graphics
+}
 
-#endif // AFTER_HOURS_USE_RAYLIB
+#endif

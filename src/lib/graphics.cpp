@@ -1,4 +1,4 @@
-// Empty for none/PSX and sokol-Apple; config guards, not glue.
+// Config guards, not glue.
 
 #include "../config.h"
 
