@@ -371,6 +371,7 @@ lighting_zones_test \
 	session_reset_test \
 	ui_session_reset_test \
 	gallery_shell_test \
+	gallery_capture_test \
 	entity_query_test \
 	entity_membership_test \
 	temp_warning_caller_test \
@@ -626,6 +627,7 @@ RAYLIB_TESTS := \
 	setup_test \
 	ui_session_reset_test \
 	gallery_shell_test \
+	gallery_capture_test \
 	size_constraints_test \
 	slider_test \
 	form_binding_test \

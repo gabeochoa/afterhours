@@ -285,3 +285,23 @@ Every widget dies, along with focus, scroll, drag, modals, toasts, deferred work
 Include `src/plugins/gallery/shell.h` to browse a set of example screens without writing the apparatus again. The host owns its category order, its legacy category aliases, and whatever has to happen before a screen is created, such as loading that screen's fonts (`category_order`, `category_aliases`, `on_create`, `add<T>(...)`). Register `gallery::ScreenSystem`, `Navigator`, and `HUD` around a `gallery::Host`, then `host.show(name)`.
 
 Only the current screen's system runs, so a screen doesn't check whether it's current. Grave opens the searchable navigator, arrows browse its categories, Enter opens a screen through the deferred queue, and comma and period step while it's shut. Switching resets the UI session, so focus, scroll and styling from one screen can't colour the next. `AFTER_HOURS_GALLERY_SCREEN` registers into `default_gallery()` for apps that would rather self-register by header, and `listing()` prints the grouped `--list-screens` text.
+
+## Gallery capture and scene tours
+
+`src/plugins/gallery/capture.h`: one headless session, resized per resolution, reset and fixed settling per screen.
+
+```cpp
+gallery::CaptureOptions<MyAction> options;
+options.output_dir = "shots";
+options.resolutions = {{1280, 720, "720p"}, {1920, 1080, "1080p"}};
+options.reset = {.styling = pristine};
+options.on_init = [] { load_fonts(); };
+options.tour = {
+    {.screen = "buttons"},
+    {.screen = "buttons", .name = "buttons_browsing",
+     .setup = [](auto &setup) { setup.navigator.open(); }, .seed = 42},
+};
+const auto results = gallery::capture_gallery(screens, options);
+```
+
+Empty tour means every screen in name order. Stops can name files, setup after reset, settle longer, and seed before construction. Unknown/impossible stops fail without stopping tour. Call before `graphics::init`; baselines stay E2E, no video sink.
