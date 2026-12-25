@@ -13,6 +13,7 @@
 #include "config.h"
 
 // Rect geometry lives beside the draw calls that consume it.
+#include "path.h"
 #include "rect.h"
 
 #ifdef AFTER_HOURS_USE_RAYLIB
@@ -428,6 +429,48 @@ inline void draw_triangle_fan(const Vector2Type *points,
                   color, "");
   for (int i = 2; i < point_count; i++)
     draw_triangle(points[0], points[i - 1], points[i], color);
+}
+
+inline void draw_flat_path_filled(const FlatPath &flat, const Color color) {
+  if (flat.empty() || color.a == 0)
+    return;
+  if (capture::enabled()) capture::record("path_filled", flat.bounds(), color);
+  for (const FlatSubpath &subpath : flat.subpaths)
+    for (const auto &t : triangulate_polygon(subpath.points))
+      draw_triangle(t[0], t[1], t[2], color);
+}
+
+inline void draw_flat_path_stroked(const FlatPath &flat, const float width,
+                                   const Color color,
+                                   const DashPattern &dash = {}) {
+  if (flat.empty() || color.a == 0 || !(width > 0.f))
+    return;
+  if (capture::enabled()) capture::record("path_stroked", flat.bounds(), color);
+  for (const FlatSubpath &subpath : flat.subpaths) {
+    for (const std::vector<Vector2Type> &run : path_stroke_runs(subpath, dash)) {
+      for (size_t i = 0; i + 1 < run.size(); ++i)
+        draw_line_ex(run[i], run[i + 1], width, color);
+      // Joint discs darken translucent bends; ends stay butt.
+      if (width > 1.f) {
+        for (size_t i = 1; i + 1 < run.size(); ++i)
+          draw_circle_v(run[i], width * 0.5f, color);
+        if (run.size() > 2 && run.front().x == run.back().x &&
+            run.front().y == run.back().y)
+          draw_circle_v(run.front(), width * 0.5f, color);
+      }
+    }
+  }
+}
+
+inline void draw_path_filled(const Path &path, const Color color,
+                             const float tolerance = 0.25f) {
+  draw_flat_path_filled(flatten_path(path, tolerance), color);
+}
+
+inline void draw_path_stroked(const Path &path, const float width,
+                              const Color color, const DashPattern &dash = {},
+                              const float tolerance = 0.25f) {
+  draw_flat_path_stroked(flatten_path(path, tolerance), width, color, dash);
 }
 
 namespace detail {

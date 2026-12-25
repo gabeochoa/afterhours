@@ -124,7 +124,14 @@ enum class RenderPrimitiveType {
   Ring,
   RingSegment,
   NineSlice,
+  Path,
   Custom
+};
+
+struct PathSpan {
+  size_t offset;
+  size_t count;
+  bool closed;
 };
 
 // Render primitive struct with union for different primitive data
@@ -306,6 +313,19 @@ struct RenderPrimitive {
       float rot_center_x;
       float rot_center_y;
     } nine_slice;
+
+    struct {
+      // Flattened screen-space arena points, already rotated at collect time.
+      const Vector2Type *points;
+      const PathSpan *spans;
+      size_t span_count;
+      const float *dash;
+      size_t dash_count;
+      float dash_phase;
+      float width;
+      Color color;
+      bool filled;
+    } path;
 
     struct {
       RectangleType rect;
@@ -637,6 +657,18 @@ struct HasGradient : BaseComponent, GradientFill {};
 struct HasLine : BaseComponent {
   std::vector<LineStroke> lines;
 };
+
+struct PathPaint {
+  Path path;
+  Color color{255, 255, 255, 255};
+  bool filled = true;
+  float width = 1.f; // stroke only
+  DashPattern dash;  // stroke only
+  float tolerance = 0.25f;
+};
+struct HasPath : BaseComponent {
+  std::vector<PathPaint> paths;
+};
 using afterhours::gradient_lerp;
 
 // The single colour auto-contrast should judge a gradient by. Text may sit
@@ -707,6 +739,41 @@ public:
                 Color color, int layer, EntityID entity_id) {
     commands_.push_back(RenderPrimitive::line(start, end, thickness, color,
                                                layer, entity_id));
+  }
+
+  void add_path(const FlatPath &flat, bool filled, float width, Color color,
+                const DashPattern &dash, int layer, EntityID entity_id) {
+    size_t total = 0;
+    for (const FlatSubpath &sub : flat.subpaths)
+      total += sub.points.size();
+    if (total == 0 || flat.subpaths.empty())
+      return;
+    Vector2Type *points =
+        arena_->create_array_uninitialized<Vector2Type>(total);
+    PathSpan *spans =
+        arena_->create_array_uninitialized<PathSpan>(flat.subpaths.size());
+    float *pattern = nullptr;
+    if (!dash.on_off.empty())
+      pattern = arena_->create_array_uninitialized<float>(dash.on_off.size());
+    if (!points || !spans || (!dash.on_off.empty() && !pattern)) {
+      log_arena_exhausted("path", total * sizeof(Vector2Type));
+      return;
+    }
+    size_t at = 0;
+    for (size_t i = 0; i < flat.subpaths.size(); ++i) {
+      const FlatSubpath &sub = flat.subpaths[i];
+      spans[i] = PathSpan{at, sub.points.size(), sub.closed};
+      std::copy(sub.points.begin(), sub.points.end(), points + at);
+      at += sub.points.size();
+    }
+    if (pattern)
+      std::copy(dash.on_off.begin(), dash.on_off.end(), pattern);
+    auto &cmd = commands_.emplace_back();
+    cmd.type = RenderPrimitiveType::Path;
+    cmd.layer = layer;
+    cmd.entity_id = entity_id;
+    cmd.data.path = {points, spans, flat.subpaths.size(), pattern,
+                     dash.on_off.size(), dash.phase, width, color, filled};
   }
 
   // Add a filled rectangle
@@ -1263,6 +1330,30 @@ public:
         note_draw(true);
         i++;
         break;
+
+      case RenderPrimitiveType::Path: {
+        const auto &path = cmd.data.path;
+        FlatPath flat;
+        flat.subpaths.reserve(path.span_count);
+        for (size_t s = 0; s < path.span_count; ++s) {
+          const PathSpan &span = path.spans[s];
+          flat.subpaths.push_back(FlatSubpath{
+              std::vector<Vector2Type>(path.points + span.offset,
+                                       path.points + span.offset + span.count),
+              span.closed});
+        }
+        if (path.filled)
+          draw_flat_path_filled(flat, path.color);
+        else
+          draw_flat_path_stroked(
+              flat, path.width, path.color,
+              DashPattern{std::vector<float>(path.dash,
+                                             path.dash + path.dash_count),
+                          path.dash_phase});
+        note_draw();
+        ++i;
+        break;
+      }
 
       case RenderPrimitiveType::Custom:
         with_primitive_rotation(

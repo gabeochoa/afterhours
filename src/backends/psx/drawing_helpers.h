@@ -263,8 +263,11 @@ inline RectangleType get_collision_rec(RectangleType a, RectangleType b) {
 inline void draw_circle(int, int, float, Color) {
   log_error("@notimplemented draw_circle");
 }
-inline void draw_circle_v(Vector2Type, float, Color) {
-  log_error("@notimplemented draw_circle_v");
+inline void draw_circle_v(Vector2Type center, float radius, Color color) {
+  capture::record("circle",
+                  RectangleType{center.x - radius, center.y - radius,
+                                2 * radius, 2 * radius},
+                  color, "");
 }
 inline void draw_circle_lines(int, int, float, Color) {
   log_error("@notimplemented draw_circle_lines");
