@@ -1098,6 +1098,7 @@ struct input : developer::Plugin {
         return mods;
     }
 
+    // Default claims need exact modifiers and this list's key question.
     template <typename KeyCheckFn>
     static uint8_t modifiers_from(KeyCheckFn key_check) {
         uint8_t mods = 0;
@@ -1341,10 +1342,23 @@ struct input : developer::Plugin {
             is_key_down);
     }
 
+    // One claim list, replaced whole; the last UI context constructed wins.
+    static std::vector<KeyChord> &default_chord_claims() {
+        static std::vector<KeyChord> claims;
+        return claims;
+    }
+    static void set_default_chord_claims(std::vector<KeyChord> claims) {
+        default_chord_claims() = std::move(claims);
+    }
+
     // When an exclusive chord matches a key, suppress permissive (bare-key)
     // actions that matched the same physical key. E.g., if Shift+LEFT fires
     // TextSelectLeft (exclusive), don't also fire WidgetLeft (permissive LEFT).
-    static void suppress_permissive_duplicates(std::vector<ActionDone> &actions) {
+    template <typename KeyCheckFn>
+    static void suppress_permissive_duplicates(
+        std::vector<ActionDone> &actions,
+        const std::vector<KeyChord> &default_claims, uint8_t current_modifiers,
+        KeyCheckFn key_check) {
         // Collect keys claimed by exclusive chord matches
         std::vector<std::pair<KeyCode, uint8_t>> claimed;
         for (const auto &ad : actions) {
@@ -1352,6 +1366,12 @@ struct input : developer::Plugin {
                 ad.has_explicit_modifiers && ad.matched_key != 0) {
                 claimed.emplace_back(ad.matched_key, ad.required_modifiers);
             }
+        }
+        for (const auto &chord : default_claims) {
+            if (chord.key != 0 &&
+                chord.required_modifiers == current_modifiers &&
+                key_check(chord.key))
+                claimed.emplace_back(chord.key, chord.required_modifiers);
         }
         if (claimed.empty()) return;
 
@@ -1366,6 +1386,11 @@ struct input : developer::Plugin {
             }
             return false;
         });
+    }
+
+    static void suppress_permissive_duplicates(std::vector<ActionDone> &actions) {
+        suppress_permissive_duplicates(actions, {}, 0,
+                                       [](KeyCode) { return false; });
     }
 
     struct Repeat {
@@ -1459,6 +1484,17 @@ struct input : developer::Plugin {
     };
 
     using InputCollectorInputAction = InputCollector;
+
+    static void suppress_permissive_duplicates(InputCollector &collector) {
+        const uint8_t modifiers = get_current_modifiers();
+        const std::pair<std::vector<ActionDone> *, bool (*)(KeyCode)> lists[] = {
+            {&collector.inputs, is_key_down},
+            {&collector.inputs_pressed, is_key_pressed},
+            {&collector.inputs_pressed_repeat, is_key_pressed_repeat}};
+        for (auto [actions, key_check] : lists)
+            suppress_permissive_duplicates(*actions, default_chord_claims(),
+                                           modifiers, key_check);
+    }
 
     static std::vector<int> actions_using(
         const std::map<int, ValidInputs> &mapping, const AnyInput &binding) {
@@ -1636,9 +1672,7 @@ struct input : developer::Plugin {
             }
 
             collector.device_activity.end_frame(is_mouse_button_down(0) || is_mouse_button_down(1));
-            suppress_permissive_duplicates(collector.inputs);
-            suppress_permissive_duplicates(collector.inputs_pressed);
-            suppress_permissive_duplicates(collector.inputs_pressed_repeat);
+            suppress_permissive_duplicates(collector);
 
             collector.note_activity_frame();
             if (collector.inputs.empty()) {
@@ -2239,9 +2273,7 @@ struct LayeredInputSystem
         collector.device_activity.end_frame(
             !state.unfocused &&
             (input::is_mouse_button_down(0) || input::is_mouse_button_down(1)));
-        input::suppress_permissive_duplicates(collector.inputs);
-        input::suppress_permissive_duplicates(collector.inputs_pressed);
-        input::suppress_permissive_duplicates(collector.inputs_pressed_repeat);
+        input::suppress_permissive_duplicates(collector);
 
         // Remember what this collection actually delivered, plus every
         // bound control that's physically held. The second part covers a

@@ -17,6 +17,7 @@
 #include "context.h"
 #include "entity_management.h"
 #include "selectable_text.h"
+#include "text_input/default_chords.h"
 #include "text_measure.h"
 #include "fmt/format.h"
 #include "theme.h"
@@ -256,6 +257,10 @@ struct BuildUIEntityMapping : System<> {
 template <typename InputAction>
 struct BeginUIContextManager : System<UIContext<InputAction>> {
   using InputBits = UIContext<InputAction>::InputBitset;
+
+  BeginUIContextManager() {
+    text_input::register_default_text_chord_claims<InputAction>();
+  }
 
   // TODO this should live inside input_system
   // but then it would require magic_enum as a dependency

@@ -196,7 +196,12 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
         } else if (cmd.name == "key" || cmd.name == "select_all") {
             std::string arg = args.next();
             if (cmd.name == "select_all") {
+                // Ctrl+A is line start on macOS.
+#if defined(__APPLE__)
+                arg = "CMD+A";
+#else
                 arg = "CTRL+A";
+#endif
                 cmd.name = "key";
             }
             cmd.args.push_back(arg);
