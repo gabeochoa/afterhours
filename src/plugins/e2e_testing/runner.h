@@ -424,6 +424,7 @@ class E2ERunner {
     }
 
     void load_script(const std::string &path) {
+        script_results_.clear();
         commands_ = parse_script(path);
         script_path_ = path;
         reset();
