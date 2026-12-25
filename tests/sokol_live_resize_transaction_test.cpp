@@ -191,7 +191,6 @@ static void check_windowed() {
 }
 #endif
 
-// Lag itself stays with Hanabi's gate; here only the sequence, whole.
 int main() {
   check_without_a_window();
 #if defined(__APPLE__) && defined(__OBJC__)

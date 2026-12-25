@@ -128,9 +128,7 @@ inline void window_did_resize_and_draw(id delegate, SEL selector,
   ++live_resize_draw_count();
 }
 
-// Whole sequence or none: skipping waitUntilScheduled wedges the drag on
-// sokol's in-flight semaphore. _sg.mtl.cmd_buffer is private; this header
-// only reaches the SOKOL_IMPL TU, and it breaks at compile time if moved.
+// Skip no step: missing waitUntilScheduled wedges drags. SOKOL_IMPL only.
 struct Transaction {
   bool active = false;
   id<MTLCommandBuffer> command_buffer = nil;
