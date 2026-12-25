@@ -85,8 +85,7 @@ static inline bool is_mouse_inside(const input::MousePosition &mouse_pos,
 }
 
 namespace detail {
-// Verify identity and current name: a pooled shell, or a direct name_value
-// write that bypassed the index, shouldn't answer to this name.
+// Verify identity and current name, or pooled shells answer.
 inline Entity *debug_name_entity(const DebugNameEntry &entry,
                                  std::string_view name) {
   OptEntity entity =
@@ -99,8 +98,7 @@ inline Entity *debug_name_entity(const DebugNameEntry &entry,
 }
 } // namespace detail
 
-// UI collection only, as the walk this replaces was. Names aren't unique, so
-// this returns all of them; find_by_debug_name can't tell you that.
+// UI collection only; names aren't unique, so return all.
 inline RefEntities entities_by_debug_name(std::string_view name) {
   RefEntities out;
   for (const auto &entry : detail::debug_name_entries(name))

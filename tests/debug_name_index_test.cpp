@@ -11,7 +11,7 @@ ComponentConfig named(const char *name) {
       .with_size(ComponentSize{pixels(80), pixels(24)})
       .with_debug_name(name);
 }
-} // namespace
+}
 
 TEST(lookup_finds_every_entity_with_the_name) {
   ImmTestHarness h;

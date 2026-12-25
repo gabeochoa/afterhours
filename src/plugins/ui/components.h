@@ -51,11 +51,7 @@ constexpr Degrees degrees(float v) { return Degrees(v); }
 struct UIComponentDebug;
 
 namespace detail {
-// Name -> entities carrying it, in the order they took it; names aren't
-// unique. Entries also name the component, because cleanup() pools a shell
-// with its components on and frees its id at once, so an id alone can put a
-// live widget in its bucket twice. Leaked on purpose: permanent entities
-// outlive any destruction order this could be given.
+// Entries name the component too: pooling frees ids with shells attached.
 struct DebugNameEntry {
   EntityID id;
   const UIComponentDebug *component;
