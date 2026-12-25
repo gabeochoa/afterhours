@@ -85,6 +85,103 @@ struct trigger_volume : developer::Plugin {
     }
   };
 
+
+  enum class Entrants {
+    One,
+    Count,
+    All,
+  };
+  enum class DwellPhase { Idle, Filling, Cooldown, Latched };
+
+  struct DwellConfig {
+    float fill_seconds = 2.f;
+    float cooldown_seconds = 0.f;
+    float decay_per_second = 1.f;
+    Entrants need = Entrants::One;
+    int required_count = 1;
+    bool require_empty_to_rearm = true;
+  };
+
+  struct DwellState {
+    float dwell = 0.f;
+    float cooldown = 0.f;
+    bool latched = false;
+    bool last_validation_result = true;
+    int times_fired = 0;
+  };
+
+  struct DwellTrigger {
+    Volume volume;
+    DwellConfig config;
+    DwellState state;
+    std::function<bool()> validate; // empty = always valid
+
+    [[nodiscard]] float progress() const {
+      return config.fill_seconds > 0.f
+                 ? std::clamp(state.dwell / config.fill_seconds, 0.f, 1.f)
+                 : 0.f;
+    }
+    [[nodiscard]] DwellPhase phase() const {
+      if (state.cooldown > 0.f) return DwellPhase::Cooldown;
+      if (state.latched) return DwellPhase::Latched;
+      return state.dwell > 0.f ? DwellPhase::Filling : DwellPhase::Idle;
+    }
+    [[nodiscard]] bool satisfied(size_t eligible) const {
+      switch (config.need) {
+      case Entrants::One: return volume.count() >= 1;
+      case Entrants::Count:
+        return volume.count() >= std::max(1, config.required_count);
+      case Entrants::All:
+        return eligible > 0 && volume.count() >= static_cast<int>(eligible);
+      }
+      return false;
+    }
+
+    bool update(const std::vector<Candidate> &candidates, float dt) {
+      volume.update(candidates, dt);
+      if (validate)
+        state.last_validation_result = validate();
+      if (dt <= 0.f)
+        return false;
+      if (state.latched && volume.entrants.empty())
+        state.latched = false;
+      if (state.cooldown > 0.f) {
+        state.cooldown = std::max(0.f, state.cooldown - dt);
+        return false;
+      }
+      if (state.latched)
+        return false;
+      if (satisfied(candidates.size()) && state.last_validation_result) {
+        state.dwell += dt;
+        if (state.dwell >= config.fill_seconds) {
+          state.dwell = 0.f;
+          state.cooldown = config.cooldown_seconds;
+          state.latched = config.require_empty_to_rearm;
+          state.times_fired++;
+          return true;
+        }
+      } else {
+        state.dwell =
+            std::max(0.f, state.dwell - config.decay_per_second * dt);
+      }
+      return false;
+    }
+
+    void reset() {
+      volume.reset();
+      state = {};
+    }
+  };
+
+  struct HasDwellTrigger : BaseComponent {
+    DwellTrigger trigger;
+    HasDwellTrigger() = default;
+    HasDwellTrigger(AABB bounds, DwellConfig config) {
+      trigger.volume.bounds = bounds;
+      trigger.config = config;
+    }
+  };
+
   struct HasTriggerVolume : BaseComponent {
     Volume volume;
     HasTriggerVolume() = default;
