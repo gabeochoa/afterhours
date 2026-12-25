@@ -63,16 +63,13 @@ struct HasTextAreaStateT : HasTextInputStateT<Storage> {
     return line_index.offset_to_position(this->cursor_position);
   }
 
-  /// Source lines (hard breaks only); see rows().
   size_t line_count() const { return line_index.line_count(); }
 
-  /// Visual rows, wraps included; 1 before the first call. Rebuilt inside
-  /// text_area(), so on a change it leads auto-grow height by one frame.
+  /// Visual rows; rebuilt in text_area(), leads auto-grow by one frame.
   size_t rows() const {
     return std::max<size_t>(1, layout_cache.line_count());
   }
 
-  /// rows() under the max_lines cap (0 = no cap); what auto-grow uses.
   size_t capped_rows() const {
     return area_config.max_lines > 0 ? std::min(rows(), area_config.max_lines)
                                      : rows();

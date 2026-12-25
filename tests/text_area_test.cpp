@@ -335,7 +335,7 @@ ti::HasTextAreaState *area_frame(ImmTestHarness &h, std::string &text,
   h.layout_only();
   return state;
 }
-} // namespace
+}
 
 TEST(rows_counts_wraps_where_line_count_counts_source_lines) {
   ImmTestHarness h;
