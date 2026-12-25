@@ -1,4 +1,4 @@
-// Calls every widget family: templates hide missing names until called.
+// Templates hide missing names until called.
 
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
@@ -140,7 +140,6 @@ int main() {
   CHECK(checked && !toggled);
   CHECK(volume == 0.5f && stars == 3 && level == 2);
 
-  // Hand-placed rects: neither solver nor renderer is the answer.
   auto parent = div(ctx, mk(root, 23), sized);
   auto child = button(ctx, mk(parent.ent(), 0), sized);
   coll.merge_entity_arrays();
