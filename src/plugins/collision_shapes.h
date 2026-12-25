@@ -13,8 +13,7 @@
 #include "../developer.h"
 #include "../ecs.h"
 
-// AABB/round solver; no rotation or broadphase. step() substeps to half the
-// smallest feature, up to max_substeps.
+// No rotation/broadphase; step() substeps to half the smallest feature.
 namespace afterhours::collision_shapes {
 
 struct Circle {
@@ -39,7 +38,7 @@ using Shape3D = std::variant<Sphere, Box3D>;
 
 struct SolveOptions {
   int iterations = 4;      // contact passes per substep
-  int max_substeps = 64;   // the tunnelling bound above
+  int max_substeps = 64;
   float resting_speed = 0.f;
 };
 
@@ -99,7 +98,7 @@ template <std::size_t N> struct CoreShape {
 };
 
 template <std::size_t N> struct CoreContact {
-  V<N> normal{}; // from the first shape toward the second
+  V<N> normal{};
   V<N> point{};
   float penetration = 0.f;
 };
@@ -350,7 +349,7 @@ inline void put_centre(Shape3D &shape, V<3> centre) {
     std::get<Box3D>(shape).center = from_v(centre);
 }
 
-} // namespace detail
+}
 
 struct Contact2D {
   Vector2Type normal{0.f, 0.f}; // first shape toward second
@@ -470,7 +469,7 @@ std::vector<size_t> closest_bodies(std::span<const Body> bodies,
     points.push_back(b.center());
   return closest_points(std::span<const Point>(points), centre, radius, cap);
 }
-} // namespace detail
+}
 
 inline bool resolve(Body2D &a, Body2D &b, SolveOptions options = {}) {
   return detail::resolve_body(a, b, options);
@@ -540,4 +539,4 @@ struct StepBodies3D : System<HasBody3D> {
   }
 };
 
-} // namespace afterhours::collision_shapes
+}

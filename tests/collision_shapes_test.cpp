@@ -125,7 +125,7 @@ int main() {
           "the correction leaves them exactly touching");
 
     cs::Body2D heavy = ball(0, 0, 1), light = ball(1.9f, 0, 1);
-    heavy.inverse_mass = 0.25f; // four times the mass
+    heavy.inverse_mass = 0.25f;
     heavy.velocity = {4, 0};
     heavy.restitution = light.restitution = 0.f;
     cs::resolve(heavy, light);
