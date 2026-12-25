@@ -8,7 +8,6 @@
 #include <afterhours/src/plugins/ui/render_primitives.h>
 #include <afterhours/src/plugins/ui.h>
 
-// Instantiate both renderers through PSX helpers.
 enum struct PsxTestInputAction {
   None, WidgetMod, WidgetNext, WidgetBack, WidgetPress, WidgetUp, WidgetDown,
   WidgetLeft, WidgetRight, TextBackspace, TextDelete, TextHome, TextEnd,

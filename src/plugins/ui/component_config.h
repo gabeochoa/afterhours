@@ -627,7 +627,6 @@ struct ComponentConfig {
   }
   ComponentConfig &with_rounded_corners(const RoundedCorners &corners) {
     rounded_corners = corners.get();
-    // Touched corners replace prior chamfer; untouched keep it.
     if (corners.has_explicit_chamfer()) {
       const auto touched = corners.get_chamfer_touched();
       chamfer_corners =

@@ -1,4 +1,4 @@
-// 120x80, radius 40: probes between diagonal and arc. One source, both backends.
+// Probes sit between the diagonal and the arc; both backends.
 // Headless failure fails. AH_CHAMFER_SCREENSHOT=/path writes showcase.
 
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
