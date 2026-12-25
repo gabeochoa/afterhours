@@ -374,6 +374,7 @@ lighting_zones_test \
 	temp_warning_caller_test \
 	query_scratch_test \
 	prefabs_test \
+	prefab_bundles_test \
 	get_or_default_test \
 	component_toggle_test \
 	query_extreme_by_test \
@@ -1081,3 +1082,5 @@ $(OUT)/sokol_mouse_pre_init_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mouse_pre_init_test: ../src/backends/sokol/backend.h
 
 $(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+
+$(OUT)/prefab_bundles_test: $(YYJSON_OBJ)
