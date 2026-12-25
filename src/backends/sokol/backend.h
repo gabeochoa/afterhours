@@ -69,7 +69,8 @@ void begin_texture_mode(graphics::RenderTextureType &rt);
 void end_texture_mode();
 } // namespace afterhours
 
-#ifdef AFTER_HOURS_USE_METAL
+// SOKOL_METAL, not legacy alias.
+#if defined(SOKOL_METAL) && defined(__APPLE__)
 extern "C" void metal_set_window_size(int width, int height);
 extern "C" void metal_set_window_min_size(int width, int height);
 extern "C" bool metal_window_resize_pending(void);
@@ -818,7 +819,7 @@ struct MetalPlatformAPI {
       metal_detail::request_headless_resize(w, h);
       return;
     }
-#ifdef AFTER_HOURS_USE_METAL
+#if defined(SOKOL_METAL) && defined(__APPLE__)
     ::metal_set_window_size(w, h);
 #else
     log_error("@notimplemented set_window_size");
@@ -830,7 +831,7 @@ struct MetalPlatformAPI {
         metal_detail::g_headless_min_size = std::pair{w, h};
       return;
     }
-#ifdef AFTER_HOURS_USE_METAL
+#if defined(SOKOL_METAL) && defined(__APPLE__)
     ::metal_set_window_min_size(w, h);
 #else
     log_error("@notimplemented set_window_min_size");
@@ -839,7 +840,7 @@ struct MetalPlatformAPI {
   static bool window_resize_pending() {
     if (metal_detail::g_headless)
       return metal_detail::g_pending_headless_size.has_value();
-#ifdef AFTER_HOURS_USE_METAL
+#if defined(SOKOL_METAL) && defined(__APPLE__)
     return ::metal_window_resize_pending();
 #else
     return false;
@@ -1368,7 +1369,7 @@ struct MetalPlatformAPI {
       return;
     }
 
-#ifdef AFTER_HOURS_USE_METAL
+#if defined(SOKOL_METAL) && defined(__APPLE__)
     ::metal_install_live_resize_draw();
 #endif
 
