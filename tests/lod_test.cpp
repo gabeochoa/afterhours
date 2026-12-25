@@ -159,11 +159,11 @@ int main() {
     check(!b.update(20.f, zerofade, 0.f).transitioning(),
           "a zero fade duration is instant");
     LodState c; c.update(1.f, rules, 0.f);
-    check(!c.update(20.f, rules, 0.f, /*reduced_motion=*/true).transitioning(),
+    check(!c.update(20.f, rules, 0.f, true).transitioning(),
           "reduced motion swaps instantly");
     LodState d; d.update(1.f, rules, 0.f);
     d.update(20.f, rules, 0.1f);
-    check(!d.update(20.f, rules, 0.f, /*reduced_motion=*/true).transitioning(),
+    check(!d.update(20.f, rules, 0.f, true).transitioning(),
           "turning reduced motion on ends a swap already running");
 
     LodState e;

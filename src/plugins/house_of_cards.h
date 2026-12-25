@@ -591,7 +591,7 @@ inline ShaderType load_shader(const char *lighting = nullptr) {
 }
 
 struct DrawOptions {
-  int parallax_steps = 2; // depth refinements per view; 0 is flat cards
+  int parallax_steps = 2; // 0 is flat
   float alpha = 1.f;
   LodDither dither = LodDither::Off;
 };

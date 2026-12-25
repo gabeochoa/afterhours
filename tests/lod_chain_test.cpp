@@ -23,10 +23,10 @@ constexpr int SIZE = 128;
 constexpr raylib::Color BACKGROUND = {20, 30, 50, 255};
 
 struct Pixels {
-  int covered = 0;  // not the background
-  int magenta = 0;  // the low model, unblended
-  double distance_from_background = 0; // summed channel difference
-  int other = 0;        // neither the background nor the ground plane
+  int covered = 0;
+  int magenta = 0;
+  double distance_from_background = 0;
+  int other = 0;
 };
 
 static Camera3D test_camera() {
@@ -83,7 +83,7 @@ int main() {
 
   raylib::RenderTexture2D rt = raylib::LoadRenderTexture(SIZE, SIZE);
   Camera3D cam = test_camera();
-  LodChainBatcher lods; // one batcher across every case, as a game keeps it
+  LodChainBatcher lods;
   MatrixType at_origin = model_transform({0, 0, 0}, 0.f, {1, 1, 1});
 
   auto render = [&](bool ground = false) {
@@ -165,7 +165,7 @@ int main() {
 
   {
     LodState state = settled_at(2.f);
-    lods.add(chain, state, 25.f, 0.125f, at_origin); // half of 0.25s
+    lods.add(chain, state, 25.f, 0.125f, at_origin);
     check(lods.stats().transitioning == 1 && lods.stats().models == 2,
           "a dither swap queues both models");
     Pixels half = render();
@@ -213,13 +213,13 @@ int main() {
 
     LodState over_ground = settled_at(90.f);
     lods.add(chain, over_ground, 400.f, 0.125f, at_origin);
-    check(render(/*ground=*/true).other > 300,
+    check(render(true).other > 300,
           "a cross-fade stays visible over batched ground");
   }
 
   {
     LodState state = settled_at(2.f);
-    lods.add(chain, state, 25.f, 0.016f, at_origin, /*reduced_motion=*/true);
+    lods.add(chain, state, 25.f, 0.016f, at_origin, true);
     check(lods.stats().transitioning == 0, "reduced motion does not swap");
     check(render().magenta == low_px.magenta,
           "reduced motion lands on the low model in one frame");

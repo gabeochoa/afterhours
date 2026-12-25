@@ -176,7 +176,7 @@ void lod_discard_dithered(float t) {
   if (lodDither == 2 && lod_bayer() < t) discard;
 }
 )";
-} // namespace detail_models
+}
 
 // raylib's default shader has no per-instance transform, so
 // draw_model_instanced needs this one (or any shader reading the

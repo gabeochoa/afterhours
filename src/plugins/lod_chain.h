@@ -1,9 +1,6 @@
 #pragma once
 
-// Levels near to far (model, low model, cards, nothing); thresholds[i] is
-// the boundary out of level i. The batcher borrows models, bakes and chains.
-// Cards line measured with hoc_compare: tree 1 bad interior px at 16 radii,
-// thin arch needs 25; lod_cards_distance defaults to 16.
+// Near to far; thresholds[i] leaves level i. Batcher borrows all.
 
 #ifdef AFTER_HOURS_USE_RAYLIB
 
@@ -58,9 +55,9 @@ inline float lod_cards_distance(const house_of_cards::Cards &cards,
 
 struct LodChainBatcher {
   struct Stats {
-    size_t models = 0;       // model copies drawn, swaps counted twice
-    size_t cards = 0;        // card copies drawn, swaps counted twice
-    size_t nothing = 0;      // settled copies at a Nothing level
+    size_t models = 0; // swaps counted twice
+    size_t cards = 0; // swaps counted twice
+    size_t nothing = 0; // settled only
     size_t transitioning = 0;
   };
 
@@ -92,7 +89,7 @@ struct LodChainBatcher {
       return;
     }
     stats_.transitioning++;
-    // Quantised to the tint byte, or a dither cell can go to both halves.
+    // Tint-byte quantised, or dither cells overlap.
     float t = std::round(blend.t * 255.f) / 255.f;
     const LodLevel &in = chain.levels[static_cast<size_t>(blend.level)];
     const LodLevel &out = chain.levels[static_cast<size_t>(blend.from)];
@@ -191,6 +188,6 @@ private:
   }
 };
 
-} // namespace afterhours
+}
 
-#endif // AFTER_HOURS_USE_RAYLIB
+#endif
