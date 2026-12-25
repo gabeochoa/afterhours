@@ -20,7 +20,7 @@ inline float ease_in_out_quad(float u) {
 }
 } // namespace curves
 
-// Precedence: a key's easing, then the timeline's, then the curve pointer.
+// Easing: key, then timeline, then curve.
 struct Easing {
   enum struct Kind { None, Linear, CubicBezier, Steps };
   Kind kind = Kind::None;
@@ -44,7 +44,7 @@ struct Easing {
       return (jump_start ? k + 1.f : k) / float(n);
     }
     case Kind::CubicBezier: {
-      // x controls clamped so x(t) stays monotonic for bisection.
+      // Clamped monotonic for bisection.
       const float ax = std::clamp(x1, 0.f, 1.f), bx = std::clamp(x2, 0.f, 1.f);
       auto axis = [](float c1, float c2, float t) {
         const float r = 1.f - t;
@@ -86,7 +86,7 @@ struct Timeline {
   struct Key {
     float t = 0.f;
     float v = 0.f;
-    Easing easing{}; // segment this key starts; unset = timeline's curve
+    Easing easing{}; // unset=timeline's
   };
   enum struct Repeat { Once, Loop, PingPong };
   std::vector<Key> keys;

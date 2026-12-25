@@ -24,7 +24,7 @@ struct Spring {
   float bounce = 0.f;
   float rest_delta = 0.f;
   float rest_speed = 0.f;
-  bool perceptual = false; // finish within 1% of travel, still exact
+  bool perceptual = false; // within 1%, still exact
 
   static Spring smooth() { return {.response = 0.3f, .bounce = 0.f}; }
   static Spring snappy() { return {.response = 0.22f, .bounce = 0.15f}; }
@@ -77,7 +77,7 @@ static SpringSample spring_solve(const Spring &s, const SpringState &st,
   const float v0 = st.v0;
   if (z > 1.f + 1e-4f) {
     const float q = w * std::sqrt(z * z - 1.f);
-    const float r1 = -z * w + q, r2 = -z * w - q; // both negative, r1 slower
+    const float r1 = -z * w + q, r2 = -z * w - q;
     const float a = (v0 - r2 * d0) / (r1 - r2), b = d0 - a;
     const float e1 = std::exp(r1 * t), e2 = std::exp(r2 * t);
     return {st.target + a * e1 + b * e2, a * r1 * e1 + b * r2 * e2};
@@ -105,7 +105,7 @@ static float spring_settle_time(const Spring &s, const SpringState &st) {
   const float d0 = st.x0 - st.target;
   const float v0 = st.v0;
   float amp_d, amp_v, grow_d = 0.f, grow_v = 0.f;
-  float rate = z * w; // envelope decay; overdamped tails decay slower
+  float rate = z * w;
   if (z > 1.f + 1e-4f) {
     const float q = w * std::sqrt(z * z - 1.f);
     const float r1 = -z * w + q, r2 = -z * w - q;
