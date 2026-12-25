@@ -141,6 +141,7 @@ struct ComponentConfig {
   // Per-component ring thickness, overriding Theme::focus_ring_thickness.
   // Unset means the theme's value; 0 opts this component out of the ring.
   std::optional<float> focus_ring_thickness;
+  std::optional<FocusRingStyle> focus_ring_style;
   bool ignore_pointer_events = false; // invisible to hit-testing
   bool inert = false;
   bool draw_only = false;
@@ -833,6 +834,10 @@ struct ComponentConfig {
     focus_ring_thickness = thickness;
     return *this;
   }
+  ComponentConfig &with_focus_ring_style(FocusRingStyle style) {
+    focus_ring_style = style;
+    return *this;
+  }
   /// While focused, WidgetUp/WidgetDown belong to this widget (a value to
   /// adjust, a list to step) rather than moving focus off it.
   ComponentConfig &with_consumes_directional_input(bool consumes = true) {
@@ -1460,6 +1465,8 @@ struct ComponentConfig {
       merged.focus_ring_offset = overrides.focus_ring_offset;
     if (overrides.focus_ring_thickness.has_value())
       merged.focus_ring_thickness = overrides.focus_ring_thickness;
+    if (overrides.focus_ring_style.has_value())
+      merged.focus_ring_style = overrides.focus_ring_style;
     // Only when asked for: an unconditional copy would clear a base config's
     // opt-out every time it is overridden.
     if (overrides.ignore_pointer_events)

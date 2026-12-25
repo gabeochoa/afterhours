@@ -319,6 +319,13 @@ struct FocusRing {
   int segments = 8;
   std::bitset<4> corners;
   bool contrast_edges = true;
+  float halo_spread = 0.f;
+  Color halo_color{};
+  RectangleType lift_rect{};
+  float lift_roundness = 0.f;
+  float brightness = 0.f;
+  float transition_progress = 1.f;
+  float hover_progress = 0.f;
 
   // Outward expansion `t` of the main ring.
   // TODO: downstream apps keep re-implementing this (puzzle has
@@ -367,14 +374,55 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
   if (ring.thickness <= 0.f)
     return {};
 
-  const float ring_offset =
+  const FocusRingStyle own = cmp.focus_ring_style.value_or(FocusRingStyle{});
+  const FocusRingStyle &themed = context.theme.focus_ring_style;
+  const auto pick = [](const auto &a, const auto &b) {
+    return a.has_value() ? a : b;
+  };
+  const float duration =
+      pick(own.transition_seconds, themed.transition_seconds).value_or(0.f);
+
+  auto &transition = context.focus_ring_transition;
+  if (transition.entity != entity.id)
+    transition = FocusRingTransition{entity.id, 0.f, 0.f, -1};
+  const float hover_target = context.mouse_in_subtree(entity.id) ? 1.f : 0.f;
+  if (transition.last_frame != context.frame_index) {
+    transition.last_frame = context.frame_index;
+    if (duration <= 0.f || motion::is_instant()) {
+      transition.appearance = 1.f;
+      transition.hover = hover_target;
+    } else {
+      const float step = std::max(0.f, context.dt) / duration;
+      transition.appearance = std::min(1.f, transition.appearance + step);
+      transition.hover = hover_target > transition.hover
+                             ? std::min(hover_target, transition.hover + step)
+                             : std::max(hover_target, transition.hover - step);
+    }
+  }
+  ring.transition_progress = transition.appearance;
+  ring.hover_progress = transition.hover;
+
+  const float base_offset =
       cmp.focus_ring_offset.value_or(context.theme.focus_ring_offset);
-  ring.rect = detail::snap_origin(cmp.focus_rect(ring_offset),
-                                   cmp.resolved_scaling_mode,
-                                   context.theme.ui_scale);
-  if (entity.has<HasUIModifiers>())
-    ring.rect = entity.get<HasUIModifiers>().apply_modifier(ring.rect);
-  ring.rect = detail::apply_ancestor_transform(entity, ring.rect);
+  const std::optional<float> hover_offset =
+      pick(own.hover_offset, themed.hover_offset);
+  const float ring_offset =
+      hover_offset.has_value()
+          ? std::lerp(base_offset, *hover_offset, transition.hover)
+          : base_offset;
+  ring.halo_spread = std::max(
+      0.f, pick(own.halo_spread, themed.halo_spread).value_or(0.f));
+  ring.brightness = std::clamp(
+      pick(own.brightness, themed.brightness).value_or(0.f), 0.f, 1.f);
+  const auto place = [&](RectangleType r) {
+    r = detail::snap_origin(r, cmp.resolved_scaling_mode,
+                            context.theme.ui_scale);
+    if (entity.has<HasUIModifiers>())
+      r = entity.get<HasUIModifiers>().apply_modifier(r);
+    return detail::apply_ancestor_transform(entity, r);
+  };
+  ring.rect = place(cmp.focus_rect(ring_offset));
+  ring.lift_rect = place(cmp.rect());
 
   // No HasRoundedCorners means square, the same reading the fill uses. Falling
   // back to the theme here instead drew a rounded ring inside a square border
@@ -392,6 +440,12 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
     const float scale = entity.has<HasUIModifiers>() ? entity.get<HasUIModifiers>().scale : 1.f;
     const float shorter = std::min(ring.rect.width, ring.rect.height);
     ring.roundness = shorter > 0.f ? std::clamp(2.f * std::max(0.f, radius - inset) * scale / shorter, 0.f, 1.f) : 0.f;
+    const float lift_shorter =
+        std::min(ring.lift_rect.width, ring.lift_rect.height);
+    ring.lift_roundness =
+        lift_shorter > 0.f
+            ? std::clamp(2.f * radius * scale / lift_shorter, 0.f, 1.f)
+            : 0.f;
   }
   ring.segments =
       custom ? entity.get<HasRoundedCorners>().segments : context.theme.segments;
@@ -400,11 +454,16 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
   ring.color = context.theme.from_usage(Theme::Usage::Focus);
   const float lum = colors::luminance(ring.color);
   ring.contrast = lum > 0.5f ? Color{0, 0, 0, 180} : Color{255, 255, 255, 180};
-  const float opacity = compute_effective_opacity(entity);
+  ring.halo_color = pick(own.halo_color, themed.halo_color)
+                        .value_or(colors::opacity_pct(ring.color, 0.35f));
+  const float opacity =
+      compute_effective_opacity(entity) * transition.appearance;
   if (opacity < 1.0f) {
     ring.color = colors::opacity_pct(ring.color, opacity);
     ring.contrast = colors::opacity_pct(ring.contrast, opacity);
+    ring.halo_color = colors::opacity_pct(ring.halo_color, opacity);
   }
+  ring.brightness *= opacity;
   return ring;
 }
 
@@ -458,8 +517,12 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
     const auto world = detail::resolve_world_transform(entity, base);
     if (world.ancestor_rotated) {
       FocusRing adjusted = *ring;
-      adjusted.rect.x += world.rot_center.x - (widget.x + widget.width * .5f);
-      adjusted.rect.y += world.rot_center.y - (widget.y + widget.height * .5f);
+      const float dx = world.rot_center.x - (widget.x + widget.width * .5f);
+      const float dy = world.rot_center.y - (widget.y + widget.height * .5f);
+      adjusted.rect.x += dx;
+      adjusted.rect.y += dy;
+      adjusted.lift_rect.x += dx;
+      adjusted.lift_rect.y += dy;
       return FocusPaint{adjusted, entity.id, i - 1, cmd.layer, world.rotation,
                         world.rot_center,
                         has_clip ? clip : std::optional<RectangleType>{}};
@@ -481,6 +544,15 @@ inline void draw_focus_paint(const FocusPaint &paint) {
   }
   capture::Scope attribute(paint.entity_id, paint.layer);
   push_rotation(paint.rotation_pivot.x, paint.rotation_pivot.y, paint.rotation);
+  if (ring.brightness > 0.f)
+    draw_rectangle_rounded(
+        ring.lift_rect, ring.lift_roundness, ring.segments,
+        colors::opacity_pct(colors::white(), ring.brightness),
+        ring.corners);
+  for (float t = ring.thickness; t < ring.thickness + ring.halo_spread;
+       t += 1.f)
+    draw_rectangle_rounded_lines(ring.expanded(t), ring.roundness_at(t),
+                                 ring.segments, ring.halo_color, ring.corners);
   if (ring.contrast_edges)
     draw_rectangle_rounded_lines(ring.outer_contrast(), ring.roundness_at(ring.thickness),
                                  ring.segments, ring.contrast, ring.corners);
@@ -502,6 +574,19 @@ inline void collect_focus_paint(RenderCommandBuffer &buffer, const FocusPaint &p
                               static_cast<int>(r.width), static_cast<int>(r.height),
                               paint.layer, paint.entity_id);
   }
+  if (ring.brightness > 0.f)
+    buffer.add_rounded_rectangle(
+        ring.lift_rect,
+        colors::opacity_pct(colors::white(), ring.brightness),
+        ring.lift_roundness, ring.segments, ring.corners, paint.layer,
+        paint.entity_id, paint.rotation, paint.rotation_pivot.x,
+        paint.rotation_pivot.y);
+  if (ring.halo_spread > 0.f)
+    buffer.add_rounded_rectangle_outline(
+        ring.expanded(ring.thickness), ring.halo_color,
+        ring.roundness_at(ring.thickness), ring.segments, ring.corners,
+        paint.layer, paint.entity_id, ring.halo_spread, paint.rotation,
+        paint.rotation_pivot.x, paint.rotation_pivot.y);
   if (ring.contrast_edges)
     buffer.add_rounded_rectangle_outline(ring.outer_contrast(), ring.contrast,
         ring.roundness_at(ring.thickness), ring.segments, ring.corners,

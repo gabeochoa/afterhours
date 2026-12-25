@@ -244,6 +244,7 @@ inline void apply_flags(Entity &entity, const ComponentConfig &config) {
       config.skip_when_tabbing || config.draw_only;
   entity.get<UIComponent>().focus_ring_offset = config.focus_ring_offset;
   entity.get<UIComponent>().focus_ring_thickness = config.focus_ring_thickness;
+  entity.get<UIComponent>().focus_ring_style = config.focus_ring_style;
   if (config.consumes_directional_input)
     entity.addComponentIfMissing<ConsumesDirectionalInput>();
   entity.toggleComponent<FocusScope>(config.focus_scope);
