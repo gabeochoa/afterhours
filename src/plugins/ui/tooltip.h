@@ -92,7 +92,7 @@ inline bool tooltip_suppressed_as_untruncated(Entity &owner) {
   return matching;
 }
 
-} // namespace detail
+}
 
 template <typename InputAction>
 struct UpdateTooltips : System<UIContext<InputAction>> {

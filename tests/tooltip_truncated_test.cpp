@@ -99,7 +99,6 @@ TEST(renderer_records_truncation_in_batched_path) {
 }
 
 namespace {
-// A row carrying the tooltip for its (possibly ellipsized) child label.
 std::pair<Entity *, Entity *> row_with_label(ImmTestHarness &h,
                                              const std::string &tip,
                                              const std::string &text,
@@ -115,7 +114,7 @@ std::pair<Entity *, Entity *> row_with_label(ImmTestHarness &h,
                        .with_text_overflow(TextOverflow::Ellipsis));
   return {&row.ent(), &label.ent()};
 }
-} // namespace
+}
 
 TEST(row_tooltip_follows_its_truncated_child_label) {
   ImmTestHarness h;
