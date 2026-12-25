@@ -160,7 +160,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   FocusedIdSet focused_ids;
   std::vector<EntityID> focus_order;
 
-  // Tab scratch kept for capacity; flag makes gate re-entry use own.
+  // Flag makes gate re-entry use own scratch.
   mutable std::vector<EntityID> tab_visited_ids;
   mutable std::vector<unsigned char> tab_visited_marks;
   mutable bool tab_order_running = false;
@@ -732,7 +732,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     std::sort(ids.begin(), ids.end());
     ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
     marks.assign(ids.size(), 0);
-    // Built by gate mid-walk: not in snapshot.
+    // Gate-built mid-walk, not in snapshot.
     std::vector<EntityID> arrived;
 
     const auto slot = [&](EntityID id) -> std::size_t {

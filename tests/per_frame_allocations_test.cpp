@@ -63,7 +63,7 @@ std::vector<EntityID> build_rows(ImmTestHarness &h, int count) {
   return ids;
 }
 
-} // namespace
+}
 
 TEST(asking_a_label_whether_it_is_arabic_allocates_nothing) {
   const std::string sidebar(400, 'x');
@@ -83,12 +83,12 @@ TEST(asking_a_label_whether_it_is_arabic_allocates_nothing) {
 }
 
 TEST(the_answer_including_for_bytes_that_are_not_utf8) {
-  CHECK(contains_arabic("\xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7")); // مرحبا
-  CHECK(contains_arabic("\xEF\xBA\x8D"));  // a presentation form
+  CHECK(contains_arabic("\xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7"));
+  CHECK(contains_arabic("\xEF\xBA\x8D"));
   CHECK(contains_arabic("a \xD8\xA7 b"));
   CHECK(!contains_arabic(""));
-  CHECK(!contains_arabic("\xD7\x90"));     // Hebrew
-  CHECK(!contains_arabic("\xF0\x9F\x8D\x89")); // watermelon
+  CHECK(!contains_arabic("\xD7\x90"));
+  CHECK(!contains_arabic("\xF0\x9F\x8D\x89"));
   CHECK(contains_arabic("\xF0\x9F\x8D\x89 \xD8\xA7"));
 
   std::size_t disagreements = 0;
