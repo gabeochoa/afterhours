@@ -83,6 +83,7 @@ ALL_TESTS := \
 	icon_row_test \
 	e2e_arguments_test \
 	scrollbar_render_test \
+	layout_violation_test \
 	scroll_input_gate_test \
 	middle_click_test \
 	wheel_input_test \

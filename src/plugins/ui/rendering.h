@@ -1647,6 +1647,95 @@ draw_texture_in_rect(texture_manager::Texture texture, RectangleType rect,
 
 namespace detail {
 
+// Layout decided; wrap-only gets leading bar.
+struct LayoutViolationStripe {
+  RectangleType rect;
+  // Shape cannot say orientation.
+  bool off_the_bottom = false;
+};
+
+inline std::vector<LayoutViolationStripe>
+layout_violation_stripes(const Entity &entity) {
+  std::vector<LayoutViolationStripe> out;
+  if (!entity.has<UIComponent>())
+    return out;
+  const UIComponent &cmp = entity.get<UIComponent>();
+  const LayoutViolation &v = cmp.layout_violation;
+  if (!v.any())
+    return out;
+
+  // Margin box.
+  RectangleType box{cmp.computed_rel[Axis::X], cmp.computed_rel[Axis::Y],
+                    std::max(0.f, cmp.computed[Axis::X]) +
+                        cmp.computed_margin[Axis::X],
+                    std::max(0.f, cmp.computed[Axis::Y]) +
+                        cmp.computed_margin[Axis::Y]};
+  const float laid_out_w = box.width, laid_out_h = box.height;
+  if (entity.has<HasUIModifiers>())
+    box = entity.get<HasUIModifiers>().apply_modifier(box);
+  box = apply_ancestor_transform(entity, box);
+  const float scale_x = laid_out_w > 0.f ? box.width / laid_out_w : 1.f;
+  const float scale_y = laid_out_h > 0.f ? box.height / laid_out_h : 1.f;
+
+  if (v.past_right > 0.f) {
+    const float w = std::min(box.width, v.past_right * scale_x);
+    if (w > 0.f && box.height > 0.f)
+      out.push_back({{box.x + box.width - w, box.y, w, box.height}, false});
+  }
+  if (v.past_bottom > 0.f) {
+    const float h = std::min(box.height, v.past_bottom * scale_y);
+    const float w = v.past_right > 0.f
+                        ? box.width - std::min(box.width, v.past_right * scale_x)
+                        : box.width;
+    if (h > 0.f && w > 0.f)
+      out.push_back({{box.x, box.y + box.height - h, w, h}, true});
+  }
+  if (out.empty() && v.wrap) {
+    constexpr float kWrapBar = 4.f;
+    const float w = std::min(box.width, kWrapBar);
+    if (w > 0.f && box.height > 0.f)
+      out.push_back({{box.x, box.y, w, box.height}, false});
+  }
+  return out;
+}
+
+inline constexpr Color kLayoutViolationFill{255, 40, 40, 110};
+inline constexpr Color kLayoutViolationEdge{255, 40, 40, 255};
+inline constexpr float kLayoutViolationEdgePx = 2.f;
+
+// Unclipped: scissor would hide stripe.
+template <typename InputAction, typename Draw>
+void draw_layer_layout_violations(UIContext<InputAction> &context,
+                                  size_t begin, size_t end, Draw draw) {
+  // Context theme, not build snapshot.
+  if (!context.theme.show_layout_violations)
+    return;
+  for (size_t index = begin; index < end; ++index) {
+    const auto &cmd = context.render_cmds[index];
+    auto owner = UICollectionHolder::getEntityForID(cmd.id);
+    if (!owner.valid())
+      continue;
+    Entity &entity = owner.asE();
+    if (!entity.has<UIComponent>() || is_hidden_for_render(entity))
+      continue;
+    const UIComponent &cmp = entity.get<UIComponent>();
+    if (!cmp.was_rendered_to_screen || !cmp.layout_violation.any())
+      continue;
+    for (const auto &marked : layout_violation_stripes(entity)) {
+      const RectangleType &stripe = marked.rect;
+      draw(cmd, stripe, kLayoutViolationFill);
+      draw(cmd,
+           marked.off_the_bottom
+               ? RectangleType{stripe.x, stripe.y, stripe.width,
+                               std::min(kLayoutViolationEdgePx, stripe.height)}
+               : RectangleType{stripe.x, stripe.y,
+                               std::min(kLayoutViolationEdgePx, stripe.width),
+                               stripe.height},
+           kLayoutViolationEdge);
+    }
+  }
+}
+
 template <typename InputAction, typename Draw>
 void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
                            size_t end, Draw draw) {
@@ -2556,12 +2645,19 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
       if (has_clip) end_scissor_mode();
     };
+    const auto violation = [](const RenderInfo &cmd, RectangleType rect,
+                              ColorType color) {
+      capture::Scope attribute(cmd.id, cmd.layer);
+      draw_rectangle(rect, color);
+    };
     size_t layer_begin = 0;
     int cursor_to_set = 0; // Default cursor
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
       const auto &cmd = context.render_cmds[index];
       if (cmd.layer != context.render_cmds[layer_begin].layer) {
         detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar);
+        detail::draw_layer_layout_violations(context, layer_begin, index,
+                                             violation);
         layer_begin = index;
       }
       auto id = cmd.id;
@@ -2580,6 +2676,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         if (over.after_command == index) detail::draw_over_paint(over);
     }
     detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
+    detail::draw_layer_layout_violations(
+        context, layer_begin, context.render_cmds.size(), violation);
     set_mouse_cursor(cursor_to_set);
     context.render_cmds.clear();
   }
@@ -3507,12 +3605,18 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                    cmd.layer, cmd.id);
       if (has_clip) buffer.add_scissor_end(cmd.layer, cmd.id);
     };
+    const auto violation = [&](const RenderInfo &cmd, RectangleType rect,
+                               ColorType color) {
+      buffer.add_rectangle(rect, color, cmd.layer, cmd.id);
+    };
     size_t layer_begin = 0;
     int cursor_to_set = 0; // Default cursor
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
       const auto &cmd = context.render_cmds[index];
       if (cmd.layer != context.render_cmds[layer_begin].layer) {
         detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar);
+        detail::draw_layer_layout_violations(context, layer_begin, index,
+                                             violation);
         layer_begin = index;
       }
       auto id = cmd.id;
@@ -3531,6 +3635,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         if (over.after_command == index) detail::collect_over_paint(buffer, over);
     }
     detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
+    detail::draw_layer_layout_violations(
+        context, layer_begin, context.render_cmds.size(), violation);
     set_mouse_cursor(cursor_to_set);
     context.render_cmds.clear();
 

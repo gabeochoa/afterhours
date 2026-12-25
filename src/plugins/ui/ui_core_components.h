@@ -27,6 +27,17 @@ namespace ui {
 
 struct AutoLayoutRoot : BaseComponent {};
 
+// Last pass; clean pass clears.
+struct LayoutViolation {
+  // May land inside after wrapping.
+  bool wrap = false;
+  bool overflow = false;
+  float past_right = 0.f;
+  float past_bottom = 0.f;
+
+  [[nodiscard]] bool any() const { return wrap || overflow; }
+};
+
 struct UIComponent : BaseComponent {
   // Sentinel font names. Kept as `const char*` (not `constexpr std::string`,
   // which needs libstdc++-13 / libc++-15) so the UI plugin builds on older but
@@ -104,6 +115,7 @@ struct UIComponent : BaseComponent {
       SelfAlign::Auto; // Override parent's align_items for this element
   FlexWrap flex_wrap = FlexWrap::NoWrap; // Controls wrapping behavior
   bool debug_wrap = false;             // Opt-in wrap debugging
+  LayoutViolation layout_violation;
   float gap = 0.f;                // Spacing between children (resolved pixels)
   Size desired_gap = pixels(0.f); // Spacing between children (unresolved)
 
@@ -362,6 +374,7 @@ struct UIComponent : BaseComponent {
 
     computed_rel[Axis::X] = 0.f;
     computed_rel[Axis::Y] = 0.f;
+    layout_violation = {};
   }
 };
 
