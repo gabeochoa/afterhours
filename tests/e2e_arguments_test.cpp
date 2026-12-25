@@ -483,6 +483,144 @@ TEST(parse_hex_color_accepts_six_and_eight_digits) {
   CHECK(!ui_commands::parse_hex_color("0x1020", c));
 }
 
+TEST(assert_ui_border_properties) {
+  ui_test::ImmTestHarness h;
+  h.begin_frame();
+  auto box = [](const char *name) {
+    return ui::imm::ComponentConfig{}
+        .with_size({ui::pixels(200), ui::pixels(40)})
+        .with_debug_name(name);
+  };
+  const Color accent{0, 122, 204, 255};
+  const Color red{200, 30, 30, 255};
+  Entity *uniform = &ui::imm::div(
+      h.context(), ui::imm::mk(h.root(), 0),
+      box("uniform").with_label("field").with_border(accent, 2.0f)).ent();
+  Entity *scaled = &ui::imm::div(
+      h.context(), ui::imm::mk(h.root(), 1),
+      box("scaled").with_border(accent, ui::h720(2.4f))).ent();
+  Entity *fractional = &ui::imm::div(
+      h.context(), ui::imm::mk(h.root(), 2),
+      box("fractional").with_border(accent, ui::h720(3.0f))).ent();
+  Entity *bar = &ui::imm::div(
+      h.context(), ui::imm::mk(h.root(), 3),
+      ui::imm::ComponentConfig{}
+          .with_size({ui::pixels(300), ui::pixels(0)})
+          .with_debug_name("language_bar")
+          .with_border_bottom(Color{30, 30, 30, 255}, ui::pixels(1.0f))).ent();
+  Entity *two_colours = &ui::imm::div(
+      h.context(), ui::imm::mk(h.root(), 4),
+      box("two_colours").with_border(accent, 2.0f)
+          .with_border_top(red, ui::pixels(2.0f))).ent();
+  Entity *two_widths = &ui::imm::div(
+      h.context(), ui::imm::mk(h.root(), 5),
+      box("two_widths").with_border(accent, 2.0f)
+          .with_border_top(accent, ui::pixels(4.0f))).ent();
+  Entity *faded = &ui::imm::div(
+      h.context(), ui::imm::mk(h.root(), 6),
+      box("faded_edge").with_border(accent, 2.0f).with_opacity(0.5f)).ent();
+  Entity *dotted = &ui::imm::div(
+      h.context(), ui::imm::mk(h.root(), 7),
+      box("dotted").with_border_bottom(accent, ui::pixels(1.0f),
+                                       ui::BorderStyle::Dotted)).ent();
+  Entity *transparent = &ui::imm::div(
+      h.context(), ui::imm::mk(h.root(), 8),
+      box("transparent").with_border_bottom(Color{0, 122, 204, 0},
+                                            ui::pixels(2.0f))).ent();
+  Entity *bare = &ui::imm::div(h.context(), ui::imm::mk(h.root(), 9),
+                               box("bare")).ent();
+  h.layout_only();
+  auto prop = [](Entity *e, const char *p, const char *v) {
+    return ui_commands::check_ui_property(*e, p, v);
+  };
+
+  CHECK(prop(uniform, "border", "2").empty());
+  CHECK(prop(uniform, "border", "2.0").empty());
+  CHECK(prop(uniform, "border_color", "#007acc").empty());
+  CHECK(prop(uniform, "border_color", "#007accff").empty());
+  CHECK(prop(uniform, "border_left", "2").empty());
+  CHECK(prop(uniform, "border_right_color", "#007acc").empty());
+  CHECK(prop(scaled, "border", "2.0").empty());
+  CHECK(!prop(scaled, "border", "2.4").empty());
+  CHECK(prop(fractional, "border", "2.5").empty());
+  CHECK(!prop(fractional, "border", "2.4").empty());
+  CHECK(prop(faded, "border_color", "#007acc7f").empty());
+  CHECK(!prop(faded, "border_color", "#007acc").empty());
+
+  CHECK(prop(bar, "h", "0").empty());
+  CHECK(prop(bar, "border_bottom", "1").empty());
+  CHECK(prop(bar, "border_bottom_color", "#1e1e1e").empty());
+  CHECK(prop(bar, "border_top", "0").empty());
+  CHECK(prop(bar, "border_top", "none").empty());
+  const std::string refused = prop(bar, "border", "1");
+  CHECK(refused.find("per-side (top none, right none, bottom "
+                     "#1e1e1eff@1px, left none)") != std::string::npos);
+  CHECK(prop(bar, "border_color", "#1e1e1e").find("per-side") !=
+        std::string::npos);
+  CHECK(prop(bar, "border", "0").find("bottom #1e1e1eff@1px") !=
+        std::string::npos);
+  CHECK(prop(bar, "border_bottom", "0").find("but got 1") !=
+        std::string::npos);
+  CHECK(prop(bar, "border_top", "1").find("but got none") !=
+        std::string::npos);
+  CHECK(prop(bar, "border_top_color", "#1e1e1e")
+            .find("that side has no border") != std::string::npos);
+
+  CHECK(prop(two_colours, "border", "2").empty());
+  CHECK(prop(two_colours, "border_top_color", "#c81e1e").empty());
+  CHECK(prop(two_colours, "border_color", "#007acc").find("top #c81e1eff@2px") !=
+        std::string::npos);
+  CHECK(prop(two_widths, "border_color", "#007acc").empty());
+  CHECK(prop(two_widths, "border_top", "4").empty());
+  CHECK(prop(two_widths, "border", "2").find("per-side") !=
+        std::string::npos);
+
+  CHECK(prop(bare, "border", "0").empty());
+  CHECK(prop(bare, "border", "none").empty());
+  CHECK(prop(transparent, "border", "0").empty());
+  CHECK(prop(bare, "border", "1").find("has no border") !=
+        std::string::npos);
+  CHECK(prop(bare, "border_color", "#007acc").find("has no border") !=
+        std::string::npos);
+  CHECK(prop(dotted, "border", "1").find("bottom #007accff@1px dotted") !=
+        std::string::npos);
+  CHECK(prop(uniform, "border", "3").find("but got 2 (top #007accff@2px") !=
+        std::string::npos);
+  CHECK(prop(uniform, "border_color", "#000000")
+            .find("but got #007accff") != std::string::npos);
+  CHECK(prop(uniform, "border", "accent")
+            .find("not a non-negative thickness") != std::string::npos);
+  CHECK(prop(uniform, "border", "-1")
+            .find("not a non-negative thickness") != std::string::npos);
+  CHECK(prop(uniform, "border_bottom", "1px")
+            .find("not a non-negative thickness") != std::string::npos);
+  CHECK(prop(uniform, "border_color", "accent")
+            .find("not a #rrggbb[aa] colour") != std::string::npos);
+  CHECK(prop(uniform, "border_middle", "1")
+            .find("unknown property 'border_middle'") != std::string::npos);
+  CHECK(prop(uniform, "border_style", "solid")
+            .find("unknown property 'border_style'") != std::string::npos);
+
+  ScriptFile file(
+      "assert_ui language_bar h=0 border_bottom=1 "
+      "border_bottom_color=#1e1e1e border_top=none");
+  auto parsed = parse_script(file.path.string()).front();
+  PendingE2ECommand pending;
+  pending.name = parsed.name;
+  pending.args = parsed.args;
+  ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), pending, 0.f);
+  CHECK(pending.is_consumed() && pending.error_message.empty());
+  Entity &orphan = h.coll.createEntity();
+  orphan.addComponent<ui::HasBorder>(ui::Border::all(accent, ui::pixels(2.0f)));
+  CHECK(ui_commands::describe_border(
+            ui_commands::resolved_border_sides(orphan)) ==
+        "top none, right none, bottom none, left none");
+  auto by_text = pending_for("assert_ui_text",
+                             {"field", "border=2", "border_color=#007acc"});
+  ui_commands::HandleAssertUITextCommand{}.for_each_with(h.root(), by_text, 0.f);
+  CHECK(by_text.is_consumed() && by_text.error_message.empty());
+}
+
 TEST(expect_input_text_reads_a_text_area) {
   ui_test::ImmTestHarness h;
   h.begin_frame();

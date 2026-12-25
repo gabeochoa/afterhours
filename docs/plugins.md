@@ -162,6 +162,18 @@ Quote arguments containing spaces: `assert_ui header "text=My Project" hidden=fa
 
 Text commands such as `type`, `expect_text` and the value in `expect_input_text` still accept the unquoted rest of the line verbatim. To use escapes there, quote the entire text. Custom handlers receive decoded arguments and should not tokenize them again.
 
+## E2E assert_ui properties
+
+`assert_ui <name> prop=value ...` and `assert_ui_text "<text>" prop=value ...` share one property list. Geometry is `x=`, `y=`, `w=`, `h=` (a whole number compares rounded, a decimal within 0.01) and `scroll_x=`/`scroll_y=`; the rest are `hidden=true|false`, `text=`, `role=`, `accessible_name=`, `accessible_value=`, `accessible_description=`, `bg=#rrggbb[aa]`, `fg=#rrggbb[aa]`, and borders. Colours read at effective opacity, so a faded ancestor changes the alpha you assert.
+
+`HasBorder` stores a colour, a `Size` and a style for each side, and the properties follow that shape. `border=<n>` is a uniform thickness and `border_color=#rrggbb[aa]` a uniform colour; both need every side drawn, and each judges uniformity on its own, so one colour at two widths still has a colour. One side is `border_bottom=<n>` and `border_bottom_color=#rrggbb[aa]`, with `top`, `right` and `left` spelled the same way:
+
+```
+assert_ui language_bar h=0 border_bottom=1 border_bottom_color=#1e1e1e border_top=none
+```
+
+Thickness is resolved pixels, not the config `Size`: `h720(2.4)` asserts as 2px at 600p, through the same `resolve_to_pixels` call both renderers make. That's before an oversized uniform stroke is clamped inside its box, and the checker can't see a context, so the resolution singleton and `ThemeDefaults`' `ui_scale` stand in for it. `0` and `none` mean absent strictly, including a transparent side. Solid and dotted aren't asserted. Every border error names all four actual sides, dotted included, rather than leaving you to guess again.
+
 ## E2E wall-clock waits
 
 `wait SECONDS` and `wait_until SECONDS cmd ...` count the host's `dt`, so `--time-scale 4` makes them four times faster in real time and a slow headless tick makes them slower. That is right for anything the frame loop drives. A thread, subprocess or socket keeps real time instead, so use `wait_wall SECONDS` to pause the script for that long on `steady_clock`, or `wait_until_wall SECONDS cmd ...` to retry a check until a real-time deadline. Frames keep running during both. The per-script timeout pauses until the deadline, and `is_idle_waiting()` stays false, so the host renders every frame. An expired `wait_until_wall` fails the script with the last mismatch, e.g. `wait_until_wall 2s: worker still busy`. A custom handler that calls `retry()` inside one is not timed out after 30 frames.
