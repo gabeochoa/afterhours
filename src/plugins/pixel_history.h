@@ -172,7 +172,7 @@ struct PixelHistory {
     return total;
   }
 
-  // A call while an edit is open does nothing, which coalesces a drag.
+  // No-op while an edit is open, which coalesces a drag.
   bool begin_edit(const PixelBuffer &buffer, int layer = 0) {
     if (open_gesture || !buffer.valid())
       return false;
@@ -405,7 +405,6 @@ lift_lasso(const PixelBuffer &buffer, std::span<const LassoPoint> loop) {
   return sel;
 }
 
-// The part carried off the buffer clips.
 inline PixelRect move_lasso(PixelBuffer &buffer, LassoSelection &sel,
                             int offset_x, int offset_y) {
   return detail::stamp_lasso(buffer, sel, offset_x, offset_y);
