@@ -33,7 +33,7 @@ PendingE2ECommand run(ImmTestHarness &h, std::vector<std::string> args) {
   ui_commands::HandleAssertLayoutQACommand{}.for_each_with(h.root(), cmd, 0.f);
   return cmd;
 }
-} // namespace
+}
 
 TEST(controls_on_controls_and_controls_under_a_hud) {
   ImmTestHarness h;

@@ -1,6 +1,6 @@
 #pragma once
 
-// Screen rects with clips; rotation audited as the unrotated transform box.
+// Rotation audited as unrotated transform box.
 
 
 #include <algorithm>
@@ -25,7 +25,7 @@ struct ElementBounds {
   EntityID id = -1;
   EntityID parent = -1;
   std::string name;
-  RectangleType screen{}; // where layout and transforms put it
+  RectangleType screen{};
   std::optional<RectangleType> visible;
   int layer = 0;
   bool interactive = false;
@@ -36,18 +36,18 @@ struct ElementBounds {
 };
 
 enum struct IssueKind {
-  Overlap,             // two controls sharing visible pixels
-  Occluded,            // a control mostly under an opaque higher layer
-  OffScreen,           // rendered, and none of it in the viewport
-  PartiallyOffScreen,  // rendered, and some of it past an edge
-  ParentOverflow,      // outside the parent's content box
-  FocusableNotVisible, // Tab can reach it and nobody can see it
+  Overlap,
+  Occluded,
+  OffScreen,
+  PartiallyOffScreen,
+  ParentOverflow,
+  FocusableNotVisible,
 };
 
 struct Issue {
   IssueKind kind;
   std::string element;
-  std::string other; // the second element, where there is one
+  std::string other;
   RectangleType rect{};
   RectangleType other_rect{};
   std::string detail;
@@ -120,7 +120,7 @@ inline std::string rect_text(RectangleType r) {
   return std::format("({:.0f},{:.0f}) {:.0f}x{:.0f}", r.x, r.y, r.width,
                      r.height);
 }
-} // namespace detail_qa
+}
 
 inline Report audit(Options options = {}) {
   Report report;
@@ -310,6 +310,6 @@ inline std::string summary(const Report &report) {
   return out;
 }
 
-} // namespace layout_qa
-} // namespace ui
-} // namespace afterhours
+}
+}
+}
