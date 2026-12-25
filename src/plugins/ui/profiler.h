@@ -2,6 +2,8 @@
 
 #include "../profiling.h"
 #if AFTERHOURS_ENABLE_PROFILING
+#include <format>
+
 #include "line_chart.h"
 #endif
 
@@ -44,16 +46,16 @@ inline void profiler_view(HasUIContext auto &ctx, EntityParent parent,
             .with_size({percent(1), pixels(row_height)}).with_font_size(options.font_size)
             .with_background(Theme::Usage::None));
     };
-    text(0, (interaction && interaction->selection ? fmt::format("Frames {}-{} | ",
+    text(0, (interaction && interaction->selection ? std::format("Frames {}-{} | ",
         interaction->snapshot.frames - interaction->snapshot.frame_ms.size() + interaction->selection->first + 1,
-        interaction->snapshot.frames - interaction->snapshot.frame_ms.size() + interaction->selection->second + 1) : std::string{}) + fmt::format("{:.1f} FPS | Avg {:.2f} ms/frame | p50 {:.2f}  p95 {:.2f}  p99 {:.2f} ms | {}",
+        interaction->snapshot.frames - interaction->snapshot.frame_ms.size() + interaction->selection->second + 1) : std::string{}) + std::format("{:.1f} FPS | Avg {:.2f} ms/frame | p50 {:.2f}  p95 {:.2f}  p99 {:.2f} ms | {}",
                       snapshot.fps, snapshot.average_frame_ms, snapshot.p50_ms, snapshot.p95_ms, snapshot.p99_ms,
                       interaction && interaction->selection
-                          ? fmt::format("{} selected frames", snapshot.frame_ms.size())
-                          : fmt::format("Last {} frames", snapshot.frame_ms.size())));
-    text(1, fmt::format("Process CPU: {}   |   Resident memory: {}",
-        snapshot.cpu_percent ? fmt::format("{:.1f}%", *snapshot.cpu_percent) : "unavailable",
-        snapshot.resident_mb ? fmt::format("{:.1f} MB", *snapshot.resident_mb) : "unavailable"));
+                          ? std::format("{} selected frames", snapshot.frame_ms.size())
+                          : std::format("Last {} frames", snapshot.frame_ms.size())));
+    text(1, std::format("Process CPU: {}   |   Resident memory: {}",
+        snapshot.cpu_percent ? std::format("{:.1f}%", *snapshot.cpu_percent) : "unavailable",
+        snapshot.resident_mb ? std::format("{:.1f} MB", *snapshot.resident_mb) : "unavailable"));
     if (options.show_chart) {
         const auto &timeline = interaction ? interaction->snapshot : snapshot;
         ChartSeries series{"Frame ms", {}, ctx.theme.from_usage(Theme::Usage::Font)};
@@ -89,19 +91,19 @@ inline void profiler_view(HasUIContext auto &ctx, EntityParent parent,
             std::string name = sample.name;
             if (name.starts_with("afterhours::")) name.erase(0, 12);
             if (name.size() > 42) name = name.substr(0, 39) + "...";
-            row(10 + static_cast<int>(i), {name + " / " + phase, fmt::format("{:.3f}", sample.recent_average_frame_ms),
-                fmt::format("{:.3f}", interaction && interaction->selection ? sample.peak_frame_ms : sample.average_frame_ms), fmt::format("{:.3f}", sample.last_frame_ms)});
+            row(10 + static_cast<int>(i), {name + " / " + phase, std::format("{:.3f}", sample.recent_average_frame_ms),
+                std::format("{:.3f}", interaction && interaction->selection ? sample.peak_frame_ms : sample.average_frame_ms), std::format("{:.3f}", sample.last_frame_ms)});
         }
         if (snapshot.systems.empty()) text(4, "No system samples yet");
     }
     if (options.show_counters) {
         std::string values;
         for (const auto &counter : snapshot.counters)
-            values += fmt::format("{}: {:.2f} {}   ", counter.name, counter.value, counter.unit);
+            values += std::format("{}: {:.2f} {}   ", counter.name, counter.value, counter.unit);
         if (!values.empty()) text(1000, values);
     }
     if (snapshot.dropped_system_samples)
-        text(1001, fmt::format("System capacity reached: {} samples dropped", snapshot.dropped_system_samples));
+        text(1001, std::format("System capacity reached: {} samples dropped", snapshot.dropped_system_samples));
 }
 
 inline void profiler_panel(HasUIContext auto &ctx, EntityParent parent,

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -247,7 +248,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
     // Square rows: rounding each one carves notches out of the edge it shares
     // with its neighbour, which reads as a gap between them.
     auto row = ComponentConfig::inherit_from(
-                   config, fmt::format("menu_item_{}", index))
+                   config, std::format("menu_item_{}", index))
                    .with_size(ComponentSize{percent(1.0f), pixels(item_h)})
                    .disable_rounded_corners()
                    .without_border()
@@ -329,7 +330,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
       const MenuMark mark = item.mark;
       div(ctx, mk(item_el.ent(), 2),
           ComponentConfig::inherit_from(config,
-                                        fmt::format("menu_mark_{}", index))
+                                        std::format("menu_mark_{}", index))
               .with_size(ComponentSize{pixels(item_h), pixels(item_h)})
               .with_absolute_position(-row_pad, -row_pad_y)
               .without_border()

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 // Re-export layout types and core components for backwards compatibility
 #include "ui/components.h"
 #include "ui/layout_types.h"
@@ -11,7 +13,6 @@
 #include "ui/text_cache.h"
 #include "../developer.h"
 #include "../warn_once.h"
-#include "fmt/format.h"
 #include "window_manager.h"
 
 namespace afterhours {
@@ -367,7 +368,7 @@ struct AutoLayout {
                 "wrapping needs a pinned size to measure against.",
                 ent.has<UIComponentDebug>()
                     ? ent.get<UIComponentDebug>().name()
-                    : fmt::format("entity_{}", widget.id));
+                    : "entity_" + std::to_string(widget.id));
     }
     // Runs only when something in them isn't text. Plain and styled labels
     // keep the string path they've always measured through.
@@ -1626,7 +1627,7 @@ struct AutoLayout {
         auto dbg = [this](EntityID id) -> std::string {
           Entity &e = this->to_ent(id);
           return e.has<UIComponentDebug>() ? e.get<UIComponentDebug>().name()
-                                           : fmt::format("entity_{}", id);
+                                           : "entity_" + std::to_string(id);
         };
         warn_once(child->id,
                   "Expand child '{}' collapsed to 0: parent '{}' is {}-sized "
@@ -1728,7 +1729,7 @@ struct AutoLayout {
                 "theme padding does this above 720p; scale the size too.",
                 pe.has<UIComponentDebug>()
                     ? pe.get<UIComponentDebug>().name()
-                    : fmt::format("entity_{}", widget.id),
+                    : "entity_" + std::to_string(widget.id),
                 widget.computed_padd[ax], ax == Axis::X ? "x" : "y",
                 widget.computed[ax]);
     }
@@ -1911,7 +1912,7 @@ struct AutoLayout {
         if (ent.has<UIComponentDebug>()) {
           return ent.get<UIComponentDebug>().name();
         }
-        return fmt::format("entity_{}", child_id);
+        return "entity_" + std::to_string(child_id);
       };
 
       // Helper to get parent debug name
@@ -1920,7 +1921,7 @@ struct AutoLayout {
         if (ent.has<UIComponentDebug>()) {
           return ent.get<UIComponentDebug>().name();
         }
-        return fmt::format("entity_{}", widget.id);
+        return "entity_" + std::to_string(widget.id);
       };
 
       // Wrap detection: use one-grid-unit tolerance to prevent wrapping

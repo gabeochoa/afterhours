@@ -1,5 +1,6 @@
 #pragma once
 
+#include <format>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -18,7 +19,6 @@
 #include "entity_management.h"
 #include "selectable_text.h"
 #include "text_measure.h"
-#include "fmt/format.h"
 #include "theme.h"
 #include "ui_collection.h"
 #if __has_include(<magic_enum/magic_enum.hpp>)
@@ -1081,7 +1081,7 @@ struct InputExclusivitySystem
     if (!component.was_rendered_to_screen)
       return;
     EntityID eid = entity.id;
-    std::string gate_name = fmt::format("input_exclusivity_{}", eid);
+    std::string gate_name = std::format("input_exclusivity_{}", eid);
     context->add_input_gate(gate_name, [eid](EntityID id) {
       if (id == static_cast<EntityID>(-1))
         return true;

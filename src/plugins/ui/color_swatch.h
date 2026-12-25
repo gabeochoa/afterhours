@@ -6,6 +6,7 @@
 #include "text_input/text_input.h"
 
 #include <array>
+#include <format>
 #include <optional>
 #include <span>
 #include <string>
@@ -290,7 +291,7 @@ inline bool preset_panel(HasUIContext auto &ctx, EntityParent body_pair,
         break;
       const Color preset = presets[idx];
       auto chip = ComponentConfig::inherit_from(
-                      config, fmt::format("color_preset_{}", idx))
+                      config, std::format("color_preset_{}", idx))
                       .with_size(ComponentSize{pixels(layout.chip_w),
                                                pixels(layout.chip_h)})
                       .with_custom_background(preset)
@@ -495,7 +496,7 @@ inline void editor_compare_row(HasUIContext auto &ctx,
   div(ctx, mk(row.ent(), 3),
       ComponentConfig::inherit_from(config, "color_editor_alpha_value")
           .with_size(ComponentSize{percent(0.28f), pixels(item_h)})
-          .with_label(fmt::format(
+          .with_label(std::format(
               "A {}%",
               static_cast<int>(std::round(after.a / 255.f * 100.f))))
           .with_alignment(TextAlignment::Right)
@@ -677,9 +678,9 @@ ElementResult color_channel_rows(HasUIContext auto &ctx,
   static constexpr std::array<const char *, 4> letters = {"H", "S", "V", "A"};
   const std::array<std::string, 4> readouts = {
       std::to_string(static_cast<int>(std::round(hsv.h))),
-      fmt::format("{}%", static_cast<int>(std::round(hsv.s * 100.f))),
-      fmt::format("{}%", static_cast<int>(std::round(hsv.v * 100.f))),
-      fmt::format("{}%",
+      std::format("{}%", static_cast<int>(std::round(hsv.s * 100.f))),
+      std::format("{}%", static_cast<int>(std::round(hsv.v * 100.f))),
+      std::format("{}%",
                   static_cast<int>(std::round(channels[3] * 100.f)))};
 
   bool changed = false;

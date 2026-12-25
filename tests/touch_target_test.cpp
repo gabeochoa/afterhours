@@ -158,4 +158,25 @@ TEST(overlay_and_cleanup_visit_a_shared_root_once) {
   config() = {};
 }
 
+// std::format writes 1e+06/1e-04; fmt did not.
+TEST(touch_target_message_float_spelling) {
+  ui_test::ImmTestHarness h;
+  h.begin_frame();
+  auto small = button(h.context(), mk(h.root(), 0), target(32.5f, 44));
+  h.layout_only();
+  config() = {};
+  config().mode = ValidationMode::Warn;
+  config().enforce_min_touch_target = true;
+  config().highlight_violations = true;
+  validate(h);
+  CHECK(small.ent().has<ValidationViolation>());
+  CHECK(small.ent().get<ValidationViolation>().message ==
+        "Clickable area 32.5x44 is below 44x44");
+  config().min_touch_target_size = 1000000.f;
+  validate(h);
+  CHECK(small.ent().get<ValidationViolation>().message ==
+        "Clickable area 32.5x44 is below 1e+06x1e+06");
+  config() = {};
+}
+
 int main() { return ui_test::run_registered_tests("touch target validation"); }

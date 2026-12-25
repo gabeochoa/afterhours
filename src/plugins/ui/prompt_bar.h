@@ -1,5 +1,6 @@
 #pragma once
 
+#include <format>
 #include <functional>
 #include <initializer_list>
 #include <span>
@@ -100,7 +101,7 @@ inline ElementResult prompt_bar_impl(HasUIContext auto &ctx,
             .with_align_items(AlignItems::Center)
             .with_gap(pixels(ITEM_GAP))
             .with_padding(Padding{})
-            .with_debug_name(fmt::format("prompt_item_{}", i));
+            .with_debug_name(std::format("prompt_item_{}", i));
     Entity *item_entity_ptr = nullptr;
     bool item_clicked = false;
     if (interactive) {
@@ -126,7 +127,7 @@ inline ElementResult prompt_bar_impl(HasUIContext auto &ctx,
 
     ComponentConfig resolved_keycap =
         ComponentConfig{}.with_debug_name(
-            fmt::format("prompt_keycap_{}", i));
+            std::format("prompt_keycap_{}", i));
     if (config.has_font_override() || !config.font_size_is_default) {
       resolved_keycap.font_name = config.font_name;
       resolved_keycap.font_size = config.font_size;
@@ -138,10 +139,10 @@ inline ElementResult prompt_bar_impl(HasUIContext auto &ctx,
     if (resolved_keycap.debug_name.empty() ||
         resolved_keycap.debug_name == "prompt_keycap_" ||
         keycap_config.debug_name.empty())
-      resolved_keycap.with_debug_name(fmt::format("prompt_keycap_{}", i));
+      resolved_keycap.with_debug_name(std::format("prompt_keycap_{}", i));
     else
       resolved_keycap.with_debug_name(
-          fmt::format("{}_{}", keycap_config.debug_name, i));
+          std::format("{}_{}", keycap_config.debug_name, i));
     keycap(ctx, mk(item_entity, 0), item.key, resolved_keycap);
 
     ComponentConfig resolved_label =
@@ -151,7 +152,7 @@ inline ElementResult prompt_bar_impl(HasUIContext auto &ctx,
             .with_alignment(TextAlignment::Left)
             .with_background(Theme::Usage::None)
             .with_skip_tabbing(true)
-            .with_debug_name(fmt::format("prompt_label_{}", i));
+            .with_debug_name(std::format("prompt_label_{}", i));
     if (config.has_font_override() || !config.font_size_is_default) {
       resolved_label.font_name = config.font_name;
       resolved_label.font_size = config.font_size;
@@ -169,10 +170,10 @@ inline ElementResult prompt_bar_impl(HasUIContext auto &ctx,
     resolved_label.apply_overrides_from(label_config);
     resolved_label.with_label(item.label);
     if (label_config.debug_name.empty())
-      resolved_label.with_debug_name(fmt::format("prompt_label_{}", i));
+      resolved_label.with_debug_name(std::format("prompt_label_{}", i));
     else
       resolved_label.with_debug_name(
-          fmt::format("{}_{}", label_config.debug_name, i));
+          std::format("{}_{}", label_config.debug_name, i));
     if (!resolved_label.has_label_alignment_override())
       resolved_label.with_alignment(TextAlignment::Left);
 

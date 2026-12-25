@@ -1,11 +1,11 @@
 #pragma once
 
+#include <format>
 #include "../../drawing_helpers.h"
 #include "../../ecs.h"
 #include "../color.h"
 #include "../input_system.h"
 #include "components.h"
-#include "fmt/format.h"
 #include "systems.h"
 #include "ui_core_components.h"
 #include <magic_enum/magic_enum.hpp>
@@ -68,12 +68,12 @@ struct LayoutInspector : SystemWithUIContext<> {
   std::string get_component_name(EntityID id) const {
     auto opt = UICollectionHolder::getEntityForID(id);
     if (!opt.has_value())
-      return fmt::format("entity_{}", id);
+      return std::format("entity_{}", id);
     Entity &ent = opt.asE();
     if (ent.has<UIComponentDebug>()) {
       return ent.get<UIComponentDebug>().name();
     }
-    return fmt::format("entity_{}", id);
+    return std::format("entity_{}", id);
   }
 
   std::string flex_direction_str(FlexDirection fd) const {
@@ -171,16 +171,16 @@ struct LayoutInspector : SystemWithUIContext<> {
 
     // Size
     draw_panel_header(y, "SIZE");
-    draw_panel_line(y, "Width:", fmt::format("{:.1f}px", cmp.width()),
+    draw_panel_line(y, "Width:", std::format("{:.1f}px", cmp.width()),
                     context->theme.font);
-    draw_panel_line(y, "Height:", fmt::format("{:.1f}px", cmp.height()),
+    draw_panel_line(y, "Height:", std::format("{:.1f}px", cmp.height()),
                     context->theme.font);
 
     // Position
     draw_panel_header(y, "POSITION");
-    draw_panel_line(y, "X:", fmt::format("{:.1f}", cmp.x()),
+    draw_panel_line(y, "X:", std::format("{:.1f}", cmp.x()),
                     context->theme.font);
-    draw_panel_line(y, "Y:", fmt::format("{:.1f}", cmp.y()),
+    draw_panel_line(y, "Y:", std::format("{:.1f}", cmp.y()),
                     context->theme.font);
 
     // Flex properties
@@ -202,14 +202,14 @@ struct LayoutInspector : SystemWithUIContext<> {
     // Spacing
     draw_panel_header(y, "SPACING");
     draw_panel_line(y, "Padding:",
-                    fmt::format("{:.0f} {:.0f} {:.0f} {:.0f}",
+                    std::format("{:.0f} {:.0f} {:.0f} {:.0f}",
                                 cmp.computed_padd[Axis::top],
                                 cmp.computed_padd[Axis::right],
                                 cmp.computed_padd[Axis::bottom],
                                 cmp.computed_padd[Axis::left]),
                     context->theme.font);
     draw_panel_line(y, "Margin:",
-                    fmt::format("{:.0f} {:.0f} {:.0f} {:.0f}",
+                    std::format("{:.0f} {:.0f} {:.0f} {:.0f}",
                                 cmp.computed_margin[Axis::top],
                                 cmp.computed_margin[Axis::right],
                                 cmp.computed_margin[Axis::bottom],
