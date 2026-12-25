@@ -61,6 +61,10 @@ The plot shares axes across series, displays bounds and a legend, handles empty 
 
 `LineChartOptions::label_font_size` sets the legend, axis and hover-label text size. It defaults to 12px. The plot reserves more space for larger labels.
 
+For labels rather than numbers on x, include `src/plugins/ui/categorical_chart.h` and call `ui::imm::categorical_chart(ctx, mk(parent), data, options, config)`. The data is a `std::shared_ptr<const CategoricalChartData>` holding category `labels` and `series` of values aligned to those labels by index; build it where you parse or compute it, keep it beside whatever produced it, and hand over the same pointer each frame, because the draw callback holds that pointer rather than a copy. `CategoricalChartOptions::mark` picks grouped bars, the default, or lines. Bars stand side by side in series order inside each category's band and always keep zero on the axis. Lines after the first come dashed with a longer pattern each, points alternate circles and squares, and a series can override either with `dash` (`{0, 0}` is solid) or `point_mark`; a nonfinite value breaks the line and skips the bar.
+
+The axis measures its labels in the font it'll draw them with, takes at most `max_axis_labels` candidates, and then drops the ones that wouldn't clear their neighbours, keeping both ends where they fit. Nothing is rotated or truncated, so the labels you get are the labels you gave it. Empty data draws `empty_text`, a single category sits in the middle, and series shorter or longer than the label list are treated as gaps or clipped. A transparent series colour picks from a built-in palette. If you want the geometry without the widget, `charts::bar_slot`, `charts::category_fraction`, `charts::finish_value_domain` and `charts::place_axis_labels` are pure functions in `src/plugins/charts.h`.
+
 ## File watching
 
 Include `src/plugins/file_watcher.h` and compile `file_watcher.cpp`. Other platforms expose the same API and return `Unsupported` from `start`.
