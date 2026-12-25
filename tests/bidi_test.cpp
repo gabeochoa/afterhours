@@ -1,5 +1,4 @@
-// Ten pixels a codepoint unless noted; Arabic literals are visual-order
-// presentation forms, so a bidi-aware editor may display them reversed.
+// 10px/codepoint; Arabic literals are visual presentation forms.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/ui/curved_text.h>
@@ -41,7 +40,7 @@ TextSpan span(std::string text, Color color = {255, 255, 255, 255}) {
   return out;
 }
 
-} // namespace
+}
 
 TEST(classes_cover_the_scripts_the_library_draws) {
   using bidi::Class;
@@ -227,7 +226,7 @@ TEST(hit_testing_and_the_caret_read_the_visual_row) {
   CHECK(bidi::offset_at_x(line, 500.f, measure) == text.size());
   CHECK_APPROX(bidi::caret_x(line, 4, measure), 80.f);
   CHECK_APPROX(bidi::caret_x(line, 8, measure), 60.f);
-  CHECK_APPROX(bidi::caret_x(line, 12, measure), 80.f); // the space after it
+  CHECK_APPROX(bidi::caret_x(line, 12, measure), 80.f);
   CHECK_APPROX(bidi::caret_x(line, 0, measure), 0.f);
   for (size_t offset : {size_t{0}, size_t{1}, size_t{6}, size_t{8},
                         size_t{10}, size_t{14}, size_t{16}})
@@ -314,7 +313,7 @@ TEST(an_ellipsis_lands_at_the_reading_end) {
   CHECK(cut.size() == 1);
   if (cut.size() != 1)
     return;
-  CHECK(cut[0].text == "مرحبا ب..."); // still logical, still truncatable
+  CHECK(cut[0].text == "مرحبا ب...");
   const auto lines = uid::wrap_runs_to_width(cut, 1e9f, measure_w);
   CHECK(lines.size() == 1 && !lines[0].empty());
   if (lines.size() == 1 && !lines[0].empty())
@@ -355,7 +354,7 @@ ComponentConfig label_config(std::string text, float w = 700.f,
       .with_debug_name("label");
 }
 
-} // namespace
+}
 
 TEST(the_label_keeps_the_text_it_was_given) {
   ImmTestHarness h;

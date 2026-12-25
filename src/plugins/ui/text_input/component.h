@@ -68,7 +68,6 @@ template <typename InputAction> inline void report_missing_editing_actions() {
              type_name<InputAction>(), unavailable);
 }
 
-// Byte offset nearest a local x, answered by the line's visual clusters.
 inline size_t pixel_x_to_byte_offset(
     const std::string &text, float local_x, Font font, float font_size,
     TextDirection direction = TextDirection::Auto) {

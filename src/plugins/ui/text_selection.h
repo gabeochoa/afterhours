@@ -745,7 +745,6 @@ inline size_t offset_nearest_x(const std::string &text, float x,
 }
 } // namespace detail_sel
 
-// Which byte a point lands on; row clamps, visual cluster decides across.
 template <typename MeasureFn>
 inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
                              Vector2Type local, float line_height,

@@ -92,7 +92,6 @@ struct TextLayoutCache {
 
   [[nodiscard]] const std::vector<VisualLine> &lines() const { return lines_; }
 
-  /// Visual clusters, using the paragraph direction rather than the row's.
   [[nodiscard]] ui::bidi::Line bidi_line(std::string_view source,
                                          size_t index) const {
     const VisualLine &l = line(index);

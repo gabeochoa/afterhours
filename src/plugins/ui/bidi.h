@@ -1,8 +1,5 @@
 #pragma once
-// Implicit UAX #9 per laid-out line; wrapping first decides rows logically.
-// A neutral on a soft break therefore takes line, not paragraph, context.
-// No N0 bracket pairs, isolates, or explicit embeddings/overrides; controls
-// ride the preceding cluster so logical offsets don't lose them.
+// Implicit UAX #9 per wrapped line; no N0, isolates or explicit embeddings.
 
 #include <algorithm>
 #include <cstdint>
@@ -114,7 +111,7 @@ inline Class class_of(uint32_t cp) {
     return Class::R;
   if (in(0x200B, 0x200D) || in(0x202A, 0x202E) || in(0x2060, 0x206F) ||
       cp == 0xFEFF || cp == 0x180E)
-    return Class::BN; // explicit controls and isolates, not interpreted
+    return Class::BN;
   if (cp == 0x202F || cp == 0x2044)
     return Class::CS;
   if (in(0x2030, 0x2034) || in(0x20A0, 0x20C0))
@@ -192,7 +189,7 @@ inline bool needs_ordering(std::string_view text, TextDirection direction) {
 }
 
 struct Cluster {
-  std::string text; // what draws: shaped, and mirrored if it had to be
+  std::string text;
   size_t logical_begin = 0;
   size_t logical_end = 0;
   int level = 0;
@@ -276,7 +273,6 @@ inline std::vector<Item> items_for(const std::vector<SourceRun> &runs) {
                        Class::ON, 0, std::string(run.text)});
       continue;
     }
-    // Graphemes, so a click cannot land inside a flag or pointed letter.
     for (size_t i = 0; i < run.text.size();) {
       const size_t end = next_grapheme_end(run.text, i);
       const auto cps = arabic_detail::decode_with_offsets(
@@ -690,7 +686,6 @@ selection_rects(const Line &line, size_t begin, size_t end, Vector2Type origin,
 
 } // namespace bidi
 
-// Pure Arabic keeps its old result; do not use this before wrapping.
 inline std::string shape_arabic(std::string_view text) {
   return bidi::visual_text(text);
 }

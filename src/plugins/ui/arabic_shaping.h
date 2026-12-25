@@ -1,7 +1,6 @@
 #pragma once
 
-// Arabic shaping only: presentation forms in logical order. Bidi order is
-// bidi.h, included below so shape_arabic/shape_spans keep their old spelling.
+// Logical Arabic shaping only; bidi.h below owns order.
 
 #include <algorithm>
 #include <cstdint>

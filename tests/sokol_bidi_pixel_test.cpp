@@ -1,4 +1,3 @@
-// Headless Metal with Arial; cmap coverage is checked before asserting ink.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -124,7 +123,7 @@ const Color kRed{240, 60, 60, 255};
 const Color kGreen{60, 220, 90, 255};
 const Color kBlue{80, 140, 255, 255};
 
-} // namespace
+}
 
 TEST(english_arabic_english_lands_in_that_order) {
   if (!covered()) {
