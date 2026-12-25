@@ -1,6 +1,6 @@
 #pragma once
 
-// No transport here; include telemetry_http.h in the TU that constructs it.
+// No transport; telemetry_http.h where constructed.
 
 #include <chrono>
 #include <cstdint>

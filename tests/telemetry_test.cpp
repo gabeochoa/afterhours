@@ -1,4 +1,4 @@
-// The #error is the test: httplib must not return through telemetry.h.
+// The #error is the test.
 
 #define AFTER_HOURS_USE_NONE
 #include <afterhours/src/plugins/telemetry.h>
@@ -42,7 +42,7 @@ struct CapturingProvider : TelemetryProvider {
 
 CapturingProvider *captured = nullptr;
 
-} // namespace
+}
 
 int main() {
   SystemManager systems;

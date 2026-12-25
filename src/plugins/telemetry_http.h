@@ -1,6 +1,5 @@
 #pragma once
 
-// Only header including cpp-httplib; include where the provider is built.
 
 #include <cctype>
 #include <string>
@@ -90,7 +89,7 @@ inline bool parse_http_endpoint(const std::string &endpoint, EndpointParts &out)
   return out.port > 0;
 }
 
-}  // namespace telemetry_detail
+}
 
 struct HttpGetTelemetryProvider : TelemetryProvider {
   bool send_get(const std::string &endpoint,
@@ -124,4 +123,4 @@ struct HttpGetTelemetryProvider : TelemetryProvider {
   }
 };
 
-}  // namespace afterhours
+}

@@ -1,4 +1,4 @@
-// Leaf transport vs a real localhost server; network half skips if loopback refused.
+// Network half skips if loopback refused.
 
 #define AFTER_HOURS_USE_NONE
 #include <afterhours/src/plugins/telemetry_http.h>
@@ -22,7 +22,7 @@ void check(bool ok, const char *what) {
   }
 }
 
-} // namespace
+}
 
 int main() {
   telemetry_detail::EndpointParts parsed;

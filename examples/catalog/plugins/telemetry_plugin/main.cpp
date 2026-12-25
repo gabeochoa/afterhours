@@ -7,7 +7,6 @@
 #define AFTER_HOURS_SYSTEM
 #include "../../../../ah.h"
 #include "../../../../src/plugins/telemetry.h"
-// This TU constructs the HTTP provider, so it pays for cpp-httplib.
 #include "../../../../src/plugins/telemetry_http.h"
 
 using namespace afterhours;
