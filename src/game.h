@@ -8,7 +8,7 @@
 namespace afterhours::game {
 
 // No UI setup. User init before setup; cleanup before user cleanup.
-// Runner owns/ignores cfg.run.frame. Always 0: graphics::run is void.
+// Runner owns cfg.run.frame; always returns 0.
 struct Config {
   graphics::RunConfig run;
   std::function<void()> setup = nullptr;
