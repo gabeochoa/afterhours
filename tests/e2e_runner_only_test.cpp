@@ -1,5 +1,3 @@
-// Runner only; assert_no_overflow is unknown here, on purpose.
-
 #define AFTER_HOURS_USE_NONE 1
 #define AFTER_HOURS_ENABLE_E2E_TESTING 1
 
@@ -51,7 +49,6 @@ struct Fixture {
   void frames(int n) {
     const float dt = 1.f / 60.f;
     for (int i = 0; i < n && !runner.is_finished(); ++i) {
-      // One render pass, as an app with its own drawing would report it.
       VisibleTextRegistry::instance().clear();
       VisibleTextRegistry::instance().register_text("hello from the game");
       runner.tick(dt);
@@ -60,7 +57,7 @@ struct Fixture {
     }
   }
 };
-} // namespace
+}
 
 int main() {
   {
@@ -94,7 +91,6 @@ int main() {
   }
 
   {
-    // The UI walk is not quietly registered anyway.
     Fixture f;
     register_all_script_handlers(f.systems);
     f.load("assert_no_overflow\n");

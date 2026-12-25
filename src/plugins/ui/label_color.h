@@ -1,6 +1,6 @@
 #pragma once
 
-// Painted label colour/opacity, shared so e2e asserts what was drawn.
+// Shared so e2e asserts what was drawn.
 
 #include <algorithm>
 
@@ -35,10 +35,7 @@ static inline float compute_effective_opacity(const Entity &entity) {
   return std::clamp(result, 0.0f, 1.0f);
 }
 
-// Explicit override, else auto-contrast, else theme font; disabled in each.
-// Shared by RenderImm and RenderBatched, which had identical copies.
-// Disabled text darkens by 0.5 while disabled backgrounds use
-// Theme::disabled_variant -- kept as-is, see todo.md D14b.
+// Disabled 0.5 vs disabled_variant: todo.md D14b.
 inline Color resolve_label_color(const HasLabel &hasLabel, const Theme &theme) {
   if (hasLabel.explicit_text_color.has_value()) {
     const Color c = hasLabel.explicit_text_color.value();
@@ -52,6 +49,6 @@ inline Color resolve_label_color(const HasLabel &hasLabel, const Theme &theme) {
   return theme.from_usage(Theme::Usage::Font, hasLabel.is_disabled);
 }
 
-} // namespace detail
-} // namespace ui
-} // namespace afterhours
+}
+}
+}

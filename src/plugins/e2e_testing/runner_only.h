@@ -1,4 +1,3 @@
-// Script runner without UI; e2e_testing.h keeps the full entry.
 #pragma once
 
 #include "../key_codes.h"
@@ -19,17 +18,15 @@
 namespace afterhours {
 namespace testing {
 
-// Register a system to run BEFORE built-in handlers (to override)
 template <IsSystem S>
 void register_before_builtins(SystemManager &sm, std::unique_ptr<S> sys) {
   sm.register_update_system(std::move(sys));
 }
 
-// All built-ins except assert_no_overflow (walks rendered elements).
+// Except assert_no_overflow (UI walk).
 inline void register_script_handlers(SystemManager &sm) {
   sm.register_update_system(
-      std::make_unique<HandleKeyReleaseSystem>()); // Must be first to release
-                                                   // before new presses
+      std::make_unique<HandleKeyReleaseSystem>()); // must release first
   sm.register_update_system(std::make_unique<HandleTypeCommand>());
   sm.register_update_system(std::make_unique<HandleKeyCommand>());
   sm.register_update_system(std::make_unique<HandleHoldKeyCommand>());
@@ -65,19 +62,16 @@ inline void register_script_handlers(SystemManager &sm) {
   sm.register_update_system(std::make_unique<HandleWaitResizedCommand>());
   sm.register_update_system(
       std::make_unique<HandleExpectWindowSizeCommand>());
-  // expect_no_shader_failures / clear_shader_failures. The collector needs
-  // no backend, so this costs a game nothing and a script can just ask.
   shader_commands::register_shader_commands(sm);
-  // Note: screenshot and reset_test_state need callbacks, registered separately
+  // Screenshot/reset need callbacks, separately.
 }
 
-// Register a system to run AFTER built-in handlers (to extend or add custom)
 template <IsSystem S>
 void register_after_builtins(SystemManager &sm, std::unique_ptr<S> sys) {
   sm.register_update_system(std::move(sys));
 }
 
-// Register unknown command warning (call after all your custom handlers)
+// After custom handlers.
 inline void register_unknown_handler(SystemManager &sm) {
   sm.register_update_system(std::make_unique<HandleUnknownCommand>());
 }
@@ -88,31 +82,24 @@ inline void register_unknown_handler(SystemManager &sm,
       std::make_unique<HandleUnknownCommand>(std::move(handled_elsewhere)));
 }
 
-// Register cleanup system (call last - removes processed commands)
+// Call last.
 inline void register_cleanup(SystemManager &sm) {
   sm.register_update_system(std::make_unique<E2ECommandCleanupSystem>());
 }
 
-// Custom handlers before unknown-warning register between the calls.
+// Custom handlers go between the calls.
 inline void register_all_script_handlers(SystemManager &sm) {
   register_script_handlers(sm);
   register_unknown_handler(sm);
   register_cleanup(sm);
 }
 
-// A command pack shared by several SystemManagers (menu, gameplay, pause...).
-// Fill `pack` once with the usual register_* calls, then call this on each
-// state's manager: that manager runs the pack's handlers, in order, as one of
-// its update systems. Only the manager that ticks runs them, so each handler
-// runs once a frame whichever state is active, and a command handled in every
-// state is registered in one place. Because one pack sees every command,
-// register_unknown_handler and register_cleanup can go at its end.
-// `pack` must outlive the managers that run it.
+// pack must outlive the managers.
 inline void register_shared_handlers(SystemManager &sm, SystemManager &pack) {
   sm.register_update_system([&pack](float dt) {
     pack.tick(EntityHelper::get_entities_for_mod(), dt);
   });
 }
 
-}  // namespace testing
-}  // namespace afterhours
+}
+}

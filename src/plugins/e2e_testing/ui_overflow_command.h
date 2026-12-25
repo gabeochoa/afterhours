@@ -1,4 +1,3 @@
-// assert_no_overflow: the one built-in needing components+font.
 #pragma once
 
 #include <algorithm>
@@ -16,21 +15,10 @@
 namespace afterhours {
 namespace testing {
 
-// Handle 'assert_no_overflow' command - checks that all rendered UI elements
-// fit within the current viewport AND that text content fits its containers.
-// Checks three things:
-//   1. Element rects within viewport bounds
-//   2. Text content fits its containing element (no truncation)
-//   3. Text content doesn't extend past viewport (if element is near edge)
-// Fails with a list of violating elements.
 struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
-        // Two names, one walk. assert_no_overflow keeps meaning what it has
-        // always meant, the viewport and text checks, because changing that
-        // silently changes every script in every project that calls it.
-        // assert_within_parents adds the containment question, which is the
-        // one the older name sounds like it answers and does not.
+        // Old name keeps its meaning; parents added.
         const bool check_parents = cmd.is("assert_within_parents");
         if (cmd.is_consumed() ||
             (!cmd.is("assert_no_overflow") && !check_parents))
@@ -38,20 +26,16 @@ struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
         if (render_checkpoint_pending(cmd)) return;
 
         auto [vw, vh] = e2e_screen_size();
-        // Same reason the parent tolerance scales: a full-width element snaps
-        // up to the grid and can sit a unit past the edge with nothing wrong,
-        // and the unit grows with screen height. A fixed 2px meant the check
-        // got stricter the larger the window.
+        // Tolerance scales with grid unit.
         const float e2e_grid_unit = std::max(
             1.f, std::round(4.f * (static_cast<float>(vh) / 720.f)));
         const float TOLERANCE = e2e_grid_unit;
         constexpr float TEXT_TOLERANCE =
-            4.0f;  // extra tolerance for text fitting
+            4.0f;
 
         auto *font_mgr = EntityHelper::get_singleton_cmp<ui::FontManager>();
 
-        // Don't use force_merge: only check entities that completed layout
-        // pipeline
+        // No force_merge: completed layout only.
         auto &ui_coll = ui::UICollectionHolder::get().collection;
         auto all_ui =
             EntityQuery(ui_coll).whereHasComponent<ui::UIComponent>().gen();
@@ -62,16 +46,11 @@ struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
             if (!cmp.was_rendered_to_screen || cmp.should_hide) continue;
             auto rect = cmp.rect();
             if (rect.width < 1.0f || rect.height < 1.0f) continue;
-            // Skip elements that haven't been laid out yet (default computed =
-            // -1)
+            // -1 = not laid out yet.
             if (cmp.computed[ui::Axis::X] < 0 || cmp.computed[ui::Axis::Y] < 0)
                 continue;
 
-            // Anything inside a scroller is off-screen by design as soon as
-            // it is scrolled past, so the viewport question does not apply to
-            // it. The parent check below skips a scrolling parent for the same
-            // reason, but only the immediate one: a row nested three deep in a
-            // scroll view still has to be measured against something.
+            // Inside a scroller: off-screen by design.
             bool inside_scroller = false;
             for (int pid = cmp.parent; pid >= 0;) {
                 OptEntity anc = ui::UICollectionHolder::getEntityForID(pid);
@@ -85,24 +64,12 @@ struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
                 pid = ae.get<ui::UIComponent>().parent;
             }
 
-            // --- Check 1: element rect outside viewport ---
             bool rect_out = !inside_scroller &&
                             ((rect.x < -TOLERANCE) || (rect.y < -TOLERANCE) ||
                              (rect.x + rect.width > vw + TOLERANCE) ||
                              (rect.y + rect.height > vh + TOLERANCE));
 
-            // --- Check 1b: element outside its PARENT's content box ---
-            // The viewport check above answers "is it on screen", which is not
-            // the question the command's name asks. A row overflowing a panel
-            // in the middle of the screen passed it. On a real report of
-            // "many buttons are going outside the bounds" the viewport check
-            // named 1 of 55.
-            //
-            // Overflow is legitimate in three places, so they are skipped
-            // rather than reported: a scrolling or clipping parent (that is
-            // what scrolling is), an absolutely positioned child (menus and
-            // popovers are placed outside their parent on purpose), and the
-            // root, which has no parent to be inside of.
+            // Skip scrolling/clipping, absolute, root.
             bool parent_out = false;
             std::string parent_detail;
             if (check_parents && !rect_out && !cmp.absolute && cmp.parent >= 0) {
@@ -124,19 +91,7 @@ struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
                                         pc.computed_padd[ui::Axis::right];
                         const float b = pr.y + pr.height -
                                         pc.computed_padd[ui::Axis::bottom];
-                        // Looser than the viewport check on purpose, and it
-                        // has to scale. Sizes and positions snap to the grid;
-                        // padding does not, so the content box is off-grid
-                        // while the child in it is on-grid, and the child can
-                        // sit up to a grid unit past the edge with nothing
-                        // wrong. Size and position round separately, and again
-                        // at each level of nesting, so the budget is two units.
-                        //
-                        // The unit scales with screen height, so a fixed 4px
-                        // was right at 720p and too tight at 1080p, where it
-                        // called 124 roundings across 22 screens overflow.
-                        // That also means overflow smaller than two units does
-                        // not get reported here.
+                        // Two grid units: snapping, not overflow.
                         const float PARENT_TOLERANCE = 2.f * e2e_grid_unit;
                         if (rect.x < l - PARENT_TOLERANCE ||
                             rect.y < t - PARENT_TOLERANCE ||
@@ -152,11 +107,7 @@ struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
                 }
             }
 
-            // --- Check 2: text truncation (text wider than container) ---
-            // Skip text check for elements at origin (0,0) - likely
-            // stale/unprocessed.
-            // Skip elements with TextOverflow::Ellipsis since they
-            // intentionally handle overflow via truncation.
+            // Skip origin-stale and ellipsis.
             bool text_truncated = false;
             std::string text_detail;
             if (entity.has<ui::HasLabel>() && font_mgr &&
@@ -175,9 +126,7 @@ struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
                         float font_size = cmp.font_size.value;
                         if (font_size < 1.0f) font_size = 14.0f;
 
-                        // Wrapped text is meant to be wider than the box on
-                        // one line, so measuring the whole label calls every
-                        // wrap a violation. What cannot fit is a single word.
+                        // Wrapped: only a single word can fail.
                         const bool wraps = label.text_overflow ==
                                            ui::TextOverflow::Wrap;
                         Vector2Type text_sz{};
@@ -193,13 +142,9 @@ struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
                             text_sz = measure_text(font, label.label.c_str(),
                                                    font_size, 1.0f);
                         }
-                        // The squeeze is measurement, so a text-sized box
-                        // around squeezed type is narrower on purpose.
-                        // WM's text effects lab caught this check calling
-                        // SPECTRE at 0.55 a truncation.
+                        // Squeeze is measurement.
                         text_sz.x *= label.effects().scale_x();
 
-                        // Text wider than container = truncation
                         if (text_sz.x > rect.width + TEXT_TOLERANCE) {
                             text_truncated = true;
                             std::string label_preview =
@@ -246,5 +191,5 @@ struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
     }
 };
 
-}  // namespace testing
-}  // namespace afterhours
+}
+}
