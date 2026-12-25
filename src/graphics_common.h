@@ -7,7 +7,10 @@
 #include <concepts>
 #include <cstdint>
 #include <filesystem>
+#include <chrono>
 #include <functional>
+#include <optional>
+#include <vector>
 #include <string>
 #include <utility>
 
@@ -384,6 +387,30 @@ inline PresentedFrame presented_frame(int canvas_w, int canvas_h, int window_w,
   return pf;
 }
 
+// RGBA, top row first. Enable before the frame; earlier ones can't read back.
+struct PresentedPixels {
+  int width = 0;
+  int height = 0;
+  std::vector<std::uint8_t> rgba;
+  std::uint64_t count = 0;
+  double presented_at = 0.0;  // steady-clock seconds
+  bool windowed = false;
+};
+
+namespace detail {
+inline double presented_now() {
+  return std::chrono::duration<double>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+inline PresentedPixels make_presented(int width, int height,
+                                      const std::uint8_t *data, std::size_t size,
+                                      std::uint64_t count, bool windowed,
+                                      double at = presented_now()) {
+  return {width, height, {data, data + size}, count, at, windowed};
+}
+} // namespace detail
+
 struct BackendInterface {
   bool (*init)(const Config &) = nullptr;
   void (*shutdown)() = nullptr;
@@ -396,6 +423,10 @@ struct BackendInterface {
   bool (*is_headless)() = nullptr;
   RenderTextureType &(*get_render_texture)() = nullptr;
   bool (*resize_render_target)(int, int, int) = nullptr;
+  bool (*enable_presented_capture)(bool) = nullptr;
+  std::uint64_t (*presented_count)() = nullptr;
+  std::optional<PresentedPixels> (*presented_pixels)() = nullptr;
+  bool (*save_presented_png)(const std::filesystem::path &) = nullptr;
 };
 
 namespace detail {
@@ -481,6 +512,28 @@ inline bool capture_presented_frame(const std::filesystem::path &path,
     return backend.capture_presented_frame(path, window_w, window_h);
   }
   return false;
+}
+
+inline bool enable_presented_capture(bool enabled = true) {
+  auto &backend = get_backend();
+  return backend.enable_presented_capture &&
+         backend.enable_presented_capture(enabled);
+}
+
+inline std::uint64_t presented_count() {
+  auto &backend = get_backend();
+  return backend.presented_count ? backend.presented_count() : 0;
+}
+
+inline std::optional<PresentedPixels> presented_pixels() {
+  auto &backend = get_backend();
+  return backend.presented_pixels ? backend.presented_pixels()
+                                  : std::nullopt;
+}
+
+inline bool save_presented_png(const std::filesystem::path &path) {
+  auto &backend = get_backend();
+  return backend.save_presented_png && backend.save_presented_png(path);
 }
 
 inline void end_frame() {

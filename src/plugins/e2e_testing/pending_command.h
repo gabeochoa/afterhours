@@ -68,6 +68,7 @@ struct PendingE2ECommand : BaseComponent {
   std::string last_mismatch;
   int frames_alive = 0; // How many frames this command has existed
   long long seen_render = -1;
+  long long seen_presented = -1;
   static constexpr int MAX_FRAMES = 30; // Commands timeout after 30 frames (~0.5s at 60fps)
   CommandState state = CommandState::Ready;
   // `wait_until SECONDS cmd ...`: a failure or stall is rearmed and retried
@@ -96,7 +97,8 @@ struct PendingE2ECommand : BaseComponent {
   // Check if this is a wait command (exempt from timeout)
   bool is_wait_command() const {
     return name == "wait" || name == "wait_frames" || name == "wait_wall" ||
-           name == "wait_resized" || name == "resize_steps";
+           name == "wait_resized" || name == "resize_steps" ||
+           name == "wait_presented";
   }
 
   // Check if this is a specific command

@@ -43,6 +43,7 @@
 #include "image_decode.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <optional>
@@ -91,6 +92,19 @@ extern "C" void metal_reset_first_frame_early_draw(void);
 #endif
 extern "C" bool metal_capture_render_texture(uint32_t color_img_id, int width,
                                              int height, const char *path);
+extern "C" int metal_capture_render_texture_to_memory(
+    uint32_t color_img_id, int width, int height, std::uint8_t **out_data,
+    int *out_size);
+extern "C" void metal_presented_capture_enable(bool enabled);
+extern "C" void metal_presented_capture_prepare(void);
+extern "C" void metal_note_drawable(const void *drawable);
+extern "C" std::uint64_t metal_presented_count(void);
+extern "C" int metal_presented_pixels(std::uint8_t **out, int *width,
+                                      int *height, std::uint64_t *count,
+                                      double *presented_at);
+extern "C" bool metal_write_rgba_png(const char *path,
+                                     const std::uint8_t *rgba, int width,
+                                     int height);
 #endif
 
 // Implemented in vulkan_device.h (the SOKOL_IMPL TU), headless device only.
@@ -128,6 +142,10 @@ struct ShaderRecord {
 };
 inline std::unordered_map<uint32_t, ShaderRecord> g_shaders;
 inline uint32_t g_active_shader_id = 0;
+
+inline bool g_presented_capture = false;
+inline std::uint64_t g_headless_presented = 0;
+inline std::optional<PresentedPixels> g_headless_presented_pixels;
 
 // Offscreen render target for headless (windowless) mode, created in metal_init.
 inline RenderTextureType g_headless_rt{};
@@ -670,6 +688,38 @@ inline bool metal_init(const Config &cfg);
 inline void metal_shutdown();
 } // namespace metal_backend
 
+namespace metal_detail {
+inline void note_headless_present() {
+  ++g_headless_presented;
+  if (!g_presented_capture || !g_headless_rt.color_img_id)
+    return;
+  std::uint8_t *data = nullptr;
+  int size = 0;
+  const std::uint32_t image =
+      g_headless_rt.resolve_img_id ? g_headless_rt.resolve_img_id
+                                   : g_headless_rt.color_img_id;
+#if defined(AFTER_HOURS_USE_VULKAN)
+  const int ok = vulkan_capture_render_texture_to_memory(
+      image, g_headless_rt.width, g_headless_rt.height, &data, &size);
+#elif defined(SOKOL_METAL)
+  const int ok = metal_capture_render_texture_to_memory(
+      image, g_headless_rt.width, g_headless_rt.height, &data, &size);
+#else
+  const int ok = 0;
+  (void)image;
+#endif
+  if (!ok || !data) {
+    std::free(data);
+    g_headless_presented_pixels.reset();
+    return;
+  }
+  g_headless_presented_pixels = detail::make_presented(
+      g_headless_rt.width, g_headless_rt.height, data,
+      static_cast<size_t>(size), g_headless_presented, false);
+  std::free(data);
+}
+} // namespace metal_detail
+
 struct MetalPlatformAPI {
   // Lightweight color struct — satisfies ColorLike without pulling in color.h
   struct color_type {
@@ -901,7 +951,13 @@ struct MetalPlatformAPI {
 
     sg_pass pass{};
     pass.action = metal_detail::g_pass_action;
+#if defined(SOKOL_METAL)
+    metal_presented_capture_prepare();
+#endif
     pass.swapchain = sglue_swapchain();
+#if defined(SOKOL_METAL)
+    metal_note_drawable(pass.swapchain.metal.current_drawable);
+#endif
     sg_begin_pass(&pass);
     metal_detail::g_pass_active = true;
 
@@ -935,7 +991,8 @@ struct MetalPlatformAPI {
     if (metal_detail::g_headless) {
       ::afterhours::end_texture_mode();
       sg_commit();
-    metal_detail::g_frame_dirty = false;
+      metal_detail::g_frame_dirty = false;
+      metal_detail::note_headless_present();
       metal_detail::g_simulated_time +=
           static_cast<double>(get_frame_time());
       return;
@@ -1615,6 +1672,63 @@ inline bool metal_resize_render_target(int logical_w, int logical_h,
   return true;
 }
 
+inline bool metal_enable_presented_capture(bool enabled) {
+  metal_detail::g_presented_capture = enabled;
+  if (!enabled)
+    metal_detail::g_headless_presented_pixels.reset();
+#if defined(SOKOL_METAL)
+  metal_presented_capture_enable(enabled);
+#endif
+  return true;
+}
+
+inline std::uint64_t metal_presented_count_backend() {
+  if (metal_detail::g_headless)
+    return metal_detail::g_headless_presented;
+#if defined(SOKOL_METAL)
+  return metal_presented_count();
+#else
+  return 0;
+#endif
+}
+
+inline std::optional<PresentedPixels> metal_presented_pixels_backend() {
+  if (metal_detail::g_headless)
+    return metal_detail::g_headless_presented_pixels;
+#if defined(SOKOL_METAL)
+  std::uint8_t *data = nullptr;
+  int width = 0, height = 0;
+  std::uint64_t count = 0;
+  double at = 0.0;
+  if (!metal_presented_pixels(&data, &width, &height, &count, &at))
+    return std::nullopt;
+  const auto pixels = detail::make_presented(
+      width, height, data, static_cast<size_t>(width) * height * 4, count,
+      true, at);
+  std::free(data);
+  return pixels;
+#else
+  return std::nullopt;
+#endif
+}
+
+inline bool metal_save_presented_png(const std::filesystem::path &path) {
+  const auto pixels = metal_presented_pixels_backend();
+  if (!pixels)
+    return false;
+  if (path.has_parent_path())
+    std::filesystem::create_directories(path.parent_path());
+#if defined(AFTER_HOURS_USE_VULKAN)
+  return vulkan_write_rgba_png(path.string().c_str(), pixels->rgba.data(),
+                               pixels->width, pixels->height);
+#elif defined(SOKOL_METAL)
+  return metal_write_rgba_png(path.string().c_str(), pixels->rgba.data(),
+                              pixels->width, pixels->height);
+#else
+  return false;
+#endif
+}
+
 inline void ensure_registered() {
   static bool registered = false;
   if (!registered) {
@@ -1628,6 +1742,10 @@ inline void ensure_registered() {
     iface.is_headless = metal_is_headless;
     iface.get_render_texture = metal_get_render_texture;
     iface.resize_render_target = metal_resize_render_target;
+    iface.enable_presented_capture = metal_enable_presented_capture;
+    iface.presented_count = metal_presented_count_backend;
+    iface.presented_pixels = metal_presented_pixels_backend;
+    iface.save_presented_png = metal_save_presented_png;
     register_backend(iface);
     registered = true;
   }

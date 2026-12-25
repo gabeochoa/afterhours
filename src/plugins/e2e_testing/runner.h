@@ -234,6 +234,10 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             cmd.args.push_back(w_str);
             cmd.args.push_back(h_str);
             cmd.wait_seconds = 1 * frame;
+        } else if (cmd.name == "wait_presented") {
+            const std::string frames = args.next();
+            cmd.args.push_back(frames.empty() ? "1" : frames);
+            cmd.wait_seconds = 1 * frame;
         } else if (cmd.name == "wait") {
             float seconds = 1.0f;
             std::istringstream(args.next()) >> seconds;
@@ -699,7 +703,10 @@ class E2ERunner {
         for (const auto &e : pending_cmds_) {
             if (!e) continue;
             const auto &cmd = e->get<PendingE2ECommand>();
-            if (!cmd.is_consumed() && cmd.is("screenshot_fresh")) return true;
+            if (!cmd.is_consumed() &&
+                (cmd.is("screenshot_fresh") || cmd.is("screenshot_presented") ||
+                 cmd.is("wait_presented")))
+                return true;
         }
         return false;
     }
@@ -920,11 +927,10 @@ class E2ERunner {
                              "registered");
         }
         if (cmd.name == "screenshot_presented" && !cmd.args.empty()) {
-            if (!presented_screenshot_fn_)
-                pending.fail("screenshot_presented: no presented-frame "
-                             "screenshot callback registered");
-            else
+            if (presented_screenshot_fn_)
                 take_screenshot(presented_screenshot_fn_, pending);
+            else
+                graphics::enable_presented_capture(true);
         }
 
         // End of a script in a batch run.
@@ -947,7 +953,12 @@ class E2ERunner {
         for (auto &e : pending_cmds_) {
             if (!e) continue;
             auto &cmd = e->get<PendingE2ECommand>();
-            if (cmd.is_consumed() || !cmd.is("screenshot_fresh")) continue;
+            if (cmd.is_consumed()) continue;
+            if (cmd.is("screenshot_presented") && !presented_screenshot_fn_) {
+                take_presented_screenshot(cmd);
+                continue;
+            }
+            if (!cmd.is("screenshot_fresh")) continue;
             if (cmd.seen_render < 0) {
                 cmd.seen_render = gen;
                 continue;

@@ -15,6 +15,7 @@
 #include <type_traits>
 
 #include "../../font_helper.h"
+#include "../../graphics_common.h"
 #include "../../logging.h"
 #include "../animation.h"
 #include "../ui/components.h"
@@ -874,6 +875,28 @@ inline void take_screenshot(const ScreenshotFn &fn, PendingE2ECommand &cmd) {
     cmd.consume();
 }
 
+inline void take_presented_screenshot(PendingE2ECommand &cmd) {
+  if (!graphics::enable_presented_capture(true)) {
+    cmd.fail("screenshot_presented: this backend cannot read back what it "
+             "presented");
+    return;
+  }
+  if (!graphics::presented_pixels()) {
+    cmd.retry_with("screenshot_presented: no frame has presented since "
+                   "capture was turned on");
+    return;
+  }
+  std::filesystem::path path = cmd.args[0];
+  if (!path.has_extension())
+    path += ".png";
+  if (!graphics::save_presented_png(path)) {
+    cmd.fail(std::format("screenshot_presented '{}' failed to capture",
+                         cmd.args[0]));
+    return;
+  }
+  cmd.consume();
+}
+
 struct HandleScreenshotCommand : System<PendingE2ECommand> {
     template <typename F>
     explicit HandleScreenshotCommand(F fn)
@@ -913,11 +936,12 @@ struct HandleScreenshotCommand : System<PendingE2ECommand> {
             }
             take_screenshot(fn, cmd);
         } else if (cmd.is("screenshot_presented")) {
-            if (!presented_screenshot_fn_)
-                cmd.fail("screenshot_presented: no presented-frame "
-                         "screenshot callback registered");
-            else
+            if (!cmd.has_args(1) || cmd.args[0].empty())
+                cmd.fail("screenshot_presented requires a name");
+            else if (presented_screenshot_fn_)
                 take_screenshot(presented_screenshot_fn_, cmd);
+            else
+                take_presented_screenshot(cmd);
         }
     }
 
@@ -1082,6 +1106,30 @@ struct HandleWaitResizedCommand : System<PendingE2ECommand> {
                 "wait_resized: {}x{} reached but no frame presented at "
                 "that size yet",
                 w, h));
+            return;
+        }
+        cmd.consume();
+    }
+};
+
+struct HandleWaitPresentedCommand : System<PendingE2ECommand> {
+    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
+                               float) override {
+        if (cmd.is_consumed() || !cmd.is("wait_presented")) return;
+        const long long frames =
+            cmd.has_args(1) ? cmd.arg_as<long>(0) : 1;
+        if (frames <= 0) {
+            cmd.fail("wait_presented needs a frame count above zero");
+            return;
+        }
+        const long long count =
+            static_cast<long long>(graphics::presented_count());
+        if (cmd.seen_presented < 0)
+            cmd.seen_presented = count;
+        if (count < cmd.seen_presented + frames) {
+            cmd.retry_with(std::format(
+                "wait_presented: {} of {} frames presented",
+                count - cmd.seen_presented, frames));
             return;
         }
         cmd.consume();

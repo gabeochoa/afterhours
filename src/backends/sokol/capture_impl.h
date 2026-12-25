@@ -17,7 +17,9 @@
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+#include <chrono>
 #include <cstdint>
+#include <mutex>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
@@ -107,6 +109,7 @@ static id<MTLTexture> metal_copy_to_shared(id<MTLTexture> src) {
 // Read pixels from a sokol sg_image (color attachment / render texture).
 // Returns an RGBA8 pixel buffer. Caller must free() the returned pointer.
 // Returns nullptr on failure. Handles both MSAA and non-MSAA textures.
+static uint8_t *metal_read_texture_pixels(id<MTLTexture> tex);
 static uint8_t *metal_read_image_pixels(sg_image img_id, int width,
                                         int height) {
   // Guard invalid dimensions: width/height <= 0 would malloc(0) + read a
@@ -121,10 +124,17 @@ static uint8_t *metal_read_image_pixels(sg_image img_id, int width,
   sg_mtl_image_info info = sg_mtl_query_image_info(img_id);
   id<MTLTexture> tex =
       (__bridge id<MTLTexture>)info.tex[info.active_slot];
-  if (!tex)
+  if (!tex || static_cast<NSUInteger>(width) != [tex width] ||
+      static_cast<NSUInteger>(height) != [tex height])
     return nullptr;
-  if (static_cast<NSUInteger>(width) != [tex width] ||
-      static_cast<NSUInteger>(height) != [tex height]) return nullptr;
+  return metal_read_texture_pixels(tex);
+}
+
+static uint8_t *metal_read_texture_pixels(id<MTLTexture> tex) {
+  const int width = static_cast<int>([tex width]);
+  const int height = static_cast<int>([tex height]);
+  if (width <= 0 || height <= 0)
+    return nullptr;
 
   // Get a host-readable, single-sample texture:
   //  - MSAA: resolve to a Shared single-sample texture.
@@ -288,6 +298,136 @@ extern "C" int metal_capture_render_texture_png_to_memory(
   *out_data = bytes;
   *out_size = static_cast<int>(length);
   return 1;
+}
+
+namespace {
+struct PresentedState {
+  std::mutex mutex;
+  bool enabled = false;
+  id<CAMetalDrawable> presented = nil;
+  const void *last_noted = nullptr;
+  std::uint64_t count = 0;
+  double presented_at = 0.0;
+};
+PresentedState &presented_state() {
+  static PresentedState state;
+  return state;
+}
+void release_drawable(id<CAMetalDrawable> drawable) {
+#if !__has_feature(objc_arc)
+  [drawable release];
+#else
+  (void)drawable;
+#endif
+}
+id<CAMetalDrawable> retain_drawable(id<CAMetalDrawable> drawable) {
+#if !__has_feature(objc_arc)
+  return [drawable retain];
+#else
+  return drawable;
+#endif
+}
+CAMetalLayer *presented_layer() {
+  // sapp_macos_get_window asserts before the app exists.
+  if (!sapp_isvalid())
+    return nil;
+  NSWindow *window = (__bridge NSWindow *)sapp_macos_get_window();
+  CALayer *layer = window ? [[window contentView] layer] : nil;
+  return [layer isKindOfClass:[CAMetalLayer class]] ? (CAMetalLayer *)layer
+                                                     : nil;
+}
+}
+
+extern "C" void metal_presented_capture_enable(bool enabled) {
+  auto &state = presented_state();
+  id<CAMetalDrawable> dropped = nil;
+  {
+    std::lock_guard<std::mutex> lock(state.mutex);
+    state.enabled = enabled;
+    if (!enabled) {
+      dropped = state.presented;
+      state.presented = nil;
+    }
+  }
+  release_drawable(dropped);
+  if (CAMetalLayer *layer = presented_layer())
+    layer.framebufferOnly = enabled ? NO : YES;
+}
+
+// Call before acquiring the drawable; framebufferOnly is fixed at creation.
+extern "C" void metal_presented_capture_prepare(void) {
+  auto &state = presented_state();
+  bool enabled;
+  {
+    std::lock_guard<std::mutex> lock(state.mutex);
+    enabled = state.enabled;
+  }
+  if (enabled)
+    if (CAMetalLayer *layer = presented_layer())
+      layer.framebufferOnly = NO;
+}
+
+extern "C" void metal_note_drawable(const void *drawable_ptr) {
+  if (!drawable_ptr)
+    return;
+  auto &state = presented_state();
+  {
+    std::lock_guard<std::mutex> lock(state.mutex);
+    if (state.last_noted == drawable_ptr)
+      return;
+    state.last_noted = drawable_ptr;
+  }
+  id<CAMetalDrawable> drawable = (__bridge id<CAMetalDrawable>)drawable_ptr;
+  [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
+    auto &s = presented_state();
+    id<CAMetalDrawable> dropped = nil;
+    {
+      std::lock_guard<std::mutex> lock(s.mutex);
+      ++s.count;
+      s.presented_at =
+          std::chrono::duration<double>(
+              std::chrono::steady_clock::now().time_since_epoch())
+              .count();
+      if (s.enabled) {
+        dropped = s.presented;
+        s.presented = retain_drawable((id<CAMetalDrawable>)shown);
+      }
+    }
+    release_drawable(dropped);
+  }];
+}
+
+extern "C" std::uint64_t metal_presented_count(void) {
+  auto &state = presented_state();
+  std::lock_guard<std::mutex> lock(state.mutex);
+  return state.count;
+}
+
+extern "C" int metal_presented_pixels(std::uint8_t **out, int *width,
+                                      int *height, std::uint64_t *count,
+                                      double *presented_at) {
+  auto &state = presented_state();
+  id<CAMetalDrawable> drawable = nil;
+  {
+    std::lock_guard<std::mutex> lock(state.mutex);
+    drawable = retain_drawable(state.presented);
+    *count = state.count;
+    *presented_at = state.presented_at;
+  }
+  if (!drawable)
+    return 0;
+  id<MTLTexture> tex = [drawable texture];
+  *width = static_cast<int>([tex width]);
+  *height = static_cast<int>([tex height]);
+  *out = metal_read_texture_pixels(tex);
+  release_drawable(drawable);
+  return *out ? 1 : 0;
+}
+
+extern "C" bool metal_write_rgba_png(const char *path,
+                                     const std::uint8_t *rgba, int width,
+                                     int height) {
+  return metal_write_png(path, rgba, width, height);
 }
 
 #include "window_macos.h"

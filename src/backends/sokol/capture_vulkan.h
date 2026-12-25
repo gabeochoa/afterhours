@@ -310,6 +310,12 @@ extern "C" bool vulkan_capture_render_texture(uint32_t color_img_id,
   return ok;
 }
 
+extern "C" bool vulkan_write_rgba_png(const char *path,
+                                      const uint8_t *rgba, int width,
+                                      int height) {
+  return vulkan_write_png(path, rgba, width, height);
+}
+
 extern "C" int vulkan_capture_render_texture_to_memory(
     uint32_t color_img_id, int width, int height,
     uint8_t **out_data, int *out_size) {
