@@ -138,7 +138,6 @@ constexpr std::array<std::string_view, 9> no_arg_commands = {
 };
 // clang-format on
 
-// Only the exact fail_ prefix counts.
 inline bool expected_to_pass(const std::string &script_name) {
     return !script_name.starts_with("fail_");
 }
