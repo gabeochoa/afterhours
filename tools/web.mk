@@ -1,16 +1,7 @@
 # afterhours/tools/web.mk — opt-in Emscripten/WebAssembly packaging.
 #
 # Nothing in afterhours calls this; include it from your game Makefile when you
-# want `make web`. Sokol needs nothing but the Emscripten SDK:
-#
-#   WEB_BACKEND := sokol
-#   WEB_NAME := MyGame
-#   WEB_SRCS := $(SRC_FILES) vendor/afterhours/src/plugins/files.cpp
-#   WEB_RESOURCES_DIR := resources        # empty for a game with none
-#   include vendor/afterhours/tools/web.mk
-#
-# Raylib is the default backend, so existing Makefiles keep working, and it
-# still needs a raylib source tree:
+# want `make web`. Sokol needs only the SDK; raylib needs a source tree:
 #
 #   WEB_NAME := MyGame
 #   WEB_VERSION := 0.1.0
@@ -20,7 +11,6 @@
 #   include vendor/afterhours/tools/web.mk
 #
 # .cpp/.cc/.c allowed (yyjson stays C); shared sokol TU added unless named.
-# WEB_TEST_ARGS := --query testsave=1 --expect-storage my_save_v2
 # Optional before include:
 #   define WEB_STAGE_TRIM
 #   	rm -rf $(1)/dev_only_assets

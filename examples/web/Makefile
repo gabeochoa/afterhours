@@ -5,7 +5,6 @@
 #   make web-test - build it, then boot it in headless Chrome
 #   make clean  - remove build artifacts
 #
-# Web needs only Emscripten and goes through tools/web.mk.
 
 # <afterhours/...> lives under vendor/ ; <sokol/...>,<fontstash/...> under
 # vendor/afterhours/vendor/.

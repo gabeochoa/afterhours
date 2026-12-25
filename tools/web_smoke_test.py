@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Boot a web build in headless Chrome; stdlib only, real PNG pixels.
-
-    python3 tools/web_smoke_test.py --dir output/web --query testsave=1 --expect-storage save
-"""
+"""Boot a web build in headless Chrome; stdlib only."""
 
 from __future__ import annotations
 

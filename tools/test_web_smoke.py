@@ -21,7 +21,6 @@ import web_smoke_test as smoke  # noqa: E402
 
 
 def png(width, height, pixel, filter_type=0, channels=3):
-    """Encode a PNG, applying one filter the way Chrome's encoder would."""
     rows = [[pixel(x, y) for x in range(width)] for y in range(height)]
     raw = bytearray()
     previous = bytearray(width * channels)
