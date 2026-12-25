@@ -31,7 +31,7 @@
 
 #include "../config.h"
 
-// C linkage as yyjson.h gives them; only bodies include it.
+// C linkage as yyjson.h gives them.
 extern "C" {
 struct yyjson_mut_doc;
 struct yyjson_mut_val;
@@ -80,7 +80,6 @@ class Json {
 
   void init_root(yyjson_mut_val *value);
 
-  // Non-template steps: consumers name no yyjson function.
   void init_int(int64_t value);
   void init_uint(uint64_t value);
   void init_real(double value);
@@ -330,7 +329,7 @@ public:
   class iterator {
     friend class Json;
 
-    // Cursor/current separate: end next() is null, cursor names last.
+    // End next() null; cursor names last.
     DocPtr doc;
     yyjson_mut_val *container = nullptr;
     yyjson_mut_val *cursor = nullptr;

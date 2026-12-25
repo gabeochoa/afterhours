@@ -171,4 +171,4 @@ AH_DEF std::string splice(const std::string &original, const Json &newj) {
   } catch (...) { return ""; }
 }
 
-} // namespace afterhours::settings_preserve
+}

@@ -1,6 +1,5 @@
 #pragma once
 
-// yyjson.h in one unit, beside yyjson.c.
 
 #include "json.h"
 
@@ -76,7 +75,6 @@ AH_DEF void Json::init_array() { init_root(yyjson_mut_arr(raw_doc())); }
 
 AH_DEF void Json::init_object() { init_root(yyjson_mut_obj(raw_doc())); }
 
-// And get<T>'s, under the type checks the template already made.
 AH_DEF bool Json::bool_value() const { return yyjson_mut_get_bool(val_); }
 
 AH_DEF std::string_view Json::string_value() const {
@@ -485,7 +483,7 @@ AH_DEF std::vector<Json> Json::array_values() const {
   return result;
 }
 
-// Rebuild yyjson iterator per step; erase needs end-cursor behavior.
+// Rebuild per step: erase end-cursor.
 AH_DEF void Json::iterator::advance() {
   if (object) {
     yyjson_mut_obj_iter iter{index, limit, cursor, previous, container};
@@ -636,4 +634,4 @@ AH_DEF Json Json::parse_impl(std::string_view text, JsonParseOptions options,
   return Json(std::move(doc), root);
 }
 
-} // namespace afterhours
+}

@@ -1,3 +1,3 @@
-// Files group with yyjson.c: never discover other at link.
+// With yyjson.c: no link-time discovery.
 
 #include "../plugins/json_impl.h"

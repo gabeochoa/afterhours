@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Real JSON/settings/MCP suites both modes."""
 
 import argparse
 import os
@@ -42,8 +41,6 @@ std::string round_trip(const std::string &text) {
   return afterhours::Json::parse(text).dump(2);
 }
 '''
-
-
 
 
 def symbols(obj):
@@ -143,7 +140,7 @@ def main():
                      "-c", str(work / "probe.cpp"),
                      "-o", str(work / "probe.o")])
         deps = (work / "probe.d").read_text() if probe.returncode == 0 else ""
-        # Exact basenames: iosfwd headers say sstream in names.
+        # Exact basenames: iosfwd says sstream.
         names = {Path(token).name for token in deps.replace("\\", " ").split()}
         gone = ("yyjson.h", "json_impl.h", "settings_json_preserve_impl.h",
                 "sstream", "istream", "ostream")

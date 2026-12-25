@@ -1,6 +1,6 @@
 #pragma once
 
-// Config first: MCP may be enabled in user config.
+// MCP may be enabled in user config.
 #include "../config.h"
 
 #ifdef AFTER_HOURS_ENABLE_MCP
