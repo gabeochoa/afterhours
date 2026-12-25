@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <algorithm>
@@ -14,7 +13,7 @@
 #include "../core/entity_query.h"
 #include "../core/system.h"
 #include "../developer.h"
-// No graphics bodies; graphics.h #errors without a backend.
+// graphics.h #errors without a backend.
 #ifdef AFTER_HOURS_SOKOL
 #include "../backends/sokol/metal_state.h"
 #endif
@@ -22,7 +21,7 @@
 #include "../warn_once.h"
 #include "../window_helpers.h"
 
-// Cocoa resize helper, defined in the app's .mm TU.
+// Defined in the app's .mm TU.
 #ifdef AFTER_HOURS_USE_METAL
 extern "C" void metal_set_window_size(int width, int height);
 #endif

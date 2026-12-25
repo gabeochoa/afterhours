@@ -1,6 +1,5 @@
 #pragma once
 
-// Matrix ops draw state needs; math3d.h builds on top.
 
 #include <array>
 
@@ -14,9 +13,7 @@ inline MatrixType matrix_identity() {
   return r;
 }
 
-// Raymath MatrixMultiply(left, right) verbatim: raymath's storage
-// convention makes this the transpose of the textbook column-major
-// product, which is exactly what raylib consumers observe.
+// Raymath verbatim: transpose of textbook product.
 inline MatrixType matrix_multiply(MatrixType left, MatrixType right) {
   MatrixType r;
   r.m0 = left.m0 * right.m0 + left.m1 * right.m4 + left.m2 * right.m8 + left.m3 * right.m12;
@@ -43,4 +40,4 @@ inline std::array<float, 16> matrix_to_float_v(MatrixType m) {
           m.m8, m.m9, m.m10, m.m11, m.m12, m.m13, m.m14, m.m15};
 }
 
-} // namespace afterhours
+}

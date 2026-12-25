@@ -1,6 +1,5 @@
 #pragma once
 
-// Motion clock only, no track store.
 
 #include <algorithm>
 
@@ -25,5 +24,5 @@ inline float scaled_dt(float dt) {
   return is_paused() ? 0.f : dt * time_scale();
 }
 
-} // namespace motion
-} // namespace afterhours
+}
+}

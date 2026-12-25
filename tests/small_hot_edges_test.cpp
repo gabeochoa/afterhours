@@ -1,5 +1,3 @@
-// Four cut edges; the dependency file is the claim.
-
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
 
@@ -44,7 +42,7 @@ int main() {
   CHECK(state.modelview[0].m0 == 1.f && state.projection[0].m5 == 1.f &&
         state.texture[0].m10 == 1.f);
 
-  // A disabled counter does not even evaluate its value.
+  // Disabled counter evaluates nothing.
   int evaluated = 0;
   AFTERHOURS_PROFILE_COUNTER(collector, "render.draws", "count", ++evaluated);
   CHECK(evaluated == 0);
@@ -52,7 +50,6 @@ int main() {
   ui::RenderCommandBuffer buffer(arena);
   CHECK(buffer.empty());
 
-  // Same spelling the stringstream wrote.
   const window_manager::Resolution rez{1920, 1080};
   CHECK(std::string(rez) == "(1920,1080)");
   std::ostringstream out;

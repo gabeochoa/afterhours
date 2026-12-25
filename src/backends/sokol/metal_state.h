@@ -97,7 +97,6 @@ struct BlurPipelineState {
 };
 inline BlurPipelineState g_blur_pipeline;
 
-// Offscreen render target for headless (windowless) mode, created in metal_init.
 inline RenderTextureType g_headless_rt{};
 inline std::optional<std::pair<int, int>> g_pending_headless_size;
 inline std::optional<std::pair<int, int>> g_headless_min_size;
