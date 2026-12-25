@@ -25,7 +25,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 failures = []
 
-# Core only; ComponentConfig has own check.
 MAIN = r'''
 #include <chrono>
 #include <cstdint>

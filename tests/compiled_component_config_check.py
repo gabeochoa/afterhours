@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Same configs both modes, size/noexcept included."""
 
 import argparse
 import sys
@@ -9,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 from compiled_library_check import check, failures, run
 
-# Print fields; size line stops layout hiding behind move.
+# Size line stops layout hiding.
 MAIN = r'''
 #include <cstdio>
 #include <string>
@@ -120,7 +119,6 @@ int main() {
   ComponentConfig base = rich();
   show("rich", base);
 
-  // Every special member, and the extension and callback through each.
   ComponentConfig copied = base;
   ComponentConfig assigned;
   assigned = base;
@@ -133,7 +131,7 @@ int main() {
               extensions_all<Rating>(moved).at(0)->stars,
               ComponentConfigBuilder(base).build().label.c_str());
 
-  // A vector of them, so reallocation has to move rather than copy.
+  // Reallocation must move, not copy.
   std::vector<ComponentConfig> many;
   for (int i = 0; i < 40; i++)
     many.push_back(rich().with_debug_name("row" + std::to_string(i)));
@@ -166,8 +164,6 @@ int main() {
   in_place.apply_overrides_from(overrides);
   show("in place", in_place);
   show("base again", base);
-  // Merging a default config too, which is the case the hand-written list
-  // has to answer for a field at a time.
   show("merged none", base.apply_overrides(ComponentConfig{}));
 
   show("inherited", ComponentConfig::inherit_from(base, "child"));
@@ -190,8 +186,7 @@ int main() {
   const Color bg = surface.resolve_background_color(theme);
   std::printf("surface bg %d,%d,%d,%d\n", bg.r, bg.g, bg.b, bg.a);
 
-  // The type-scale warning, off and then on. warn_once makes the second call
-  // with the same size quiet, which is part of the answer.
+  // warn_once quiets second call.
   plain.warn_if_off_the_type_scale(pixels(19));
   UIStylingDefaults::get().get_validation_config_mut().enforce_font_size_tiers =
       true;
@@ -235,7 +230,6 @@ game: game.o $(AH_CONFIG_CHECK_OBJ) $(AH_LIB)
 
 
 def symbols(obj):
-    """(undefined, defined) Itanium mangled names."""
     undefined, defined = set(), set()
     for line in run(["nm", str(obj)]).stdout.splitlines():
         parts = line.split()
@@ -286,7 +280,6 @@ def main():
               "compiled and header-only merge byte for byte the same",
               compiled.stdout + "---\n" + plain.stdout)
 
-        # Game references moved bodies, defines none.
         undefined, defined = symbols(work / "game.o")
         _, plain_defined = symbols(work / "plain.o")
         bodies = ("ComponentConfig20apply_overrides_from", "ComponentConfig12inherit_from", "ComponentConfig26warn_if_off_the_type_scale", "14magazine_style", "ComponentConfigC1Ev")

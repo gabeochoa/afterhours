@@ -1,5 +1,3 @@
-// Runs compiled_component_config_check.py.
-
 #include <cstdlib>
 
 #ifndef AFTERHOURS_REPO_ROOT

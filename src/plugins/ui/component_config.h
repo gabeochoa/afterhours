@@ -26,7 +26,6 @@
 #include "styling_defaults.h"
 #include "theme.h"
 
-// Setters stay inline (per-frame chains); special members/merge move.
 
 namespace afterhours {
 
@@ -299,7 +298,7 @@ struct ComponentConfig {
   float origin_x = 0.5f;
   float origin_y = 0.5f;
 
-  // Moves noexcept as implicit were, or vectors copy 2KB/widget.
+  // Moves noexcept, or vectors copy 2KB/widget.
   ComponentConfig();
   ComponentConfig(const ComponentConfig &other);
   ComponentConfig(ComponentConfig &&other) noexcept;

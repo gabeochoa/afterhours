@@ -1,6 +1,6 @@
 #pragma once
 
-// Special members defaulted: new fields can't be forgotten.
+// Defaulted: new fields can't be forgotten.
 
 #include "component_config.h"
 
@@ -48,7 +48,7 @@ AH_DEF void ComponentConfig::warn_if_off_the_type_scale(Size s) const {
 AH_DEF Color ComponentConfig::resolve_background_color(
     const Theme &theme) const {
   if (color_usage == Theme::Usage::Custom && custom_color.has_value()) {
-    // Matches the live path in component_init.h; this one only feeds variants.
+    // Matches live path; feeds variants.
     return disabled ? theme.disabled_variant(custom_color.value())
                     : custom_color.value();
   }
@@ -95,7 +95,6 @@ AH_DEF ComponentConfig &ComponentConfig::apply_overrides_from(
     merged.custom_color = overrides.custom_color;
   }
 
-  // Text color overrides
   if (overrides.text_color_usage != Theme::Usage::Default) {
     merged.text_color_usage = overrides.text_color_usage;
     merged.custom_text_color = overrides.custom_text_color;
@@ -124,8 +123,7 @@ AH_DEF ComponentConfig &ComponentConfig::apply_overrides_from(
     merged.focus_ring_offset = overrides.focus_ring_offset;
   if (overrides.focus_ring_thickness.has_value())
     merged.focus_ring_thickness = overrides.focus_ring_thickness;
-  // Only when asked for: an unconditional copy would clear a base config's
-  // opt-out every time it is overridden.
+  // Unconditional copy clears opt-out.
   if (overrides.ignore_pointer_events)
     merged.ignore_pointer_events = true;
   if (overrides.inert)
@@ -189,7 +187,6 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
   if (overrides.has_accessible_override())
     merged.accessible = overrides.accessible;
 
-  // Flexbox alignment properties
   if (overrides.justify_content != JustifyContent::FlexStart)
     merged.justify_content = overrides.justify_content;
   if (overrides.align_items != AlignItems::FlexStart)
@@ -201,9 +198,6 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
   if (overrides.debug_wrap)
     merged.debug_wrap = overrides.debug_wrap;
 
-  // Visual modifiers. These were missing, so anything with a registered
-  // styling default silently lost its opacity, transform, gap, border,
-  // shadows and custom draw callbacks.
   if (overrides.opacity != 1.0f)
     merged.opacity = overrides.opacity;
   if (overrides.scale != 1.0f)
@@ -236,12 +230,10 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     merged.on_submit = overrides.on_submit;
   if (overrides.gradient.has_value())
     merged.gradient = overrides.gradient;
-  // Lines replace across layers rather than piling up: a caller naming
-  // any has said what this widget's strokes are, defaults included.
+  // Lines replace, never pile up.
   if (!overrides.lines.empty())
     merged.lines = overrides.lines;
 
-  // Size constraints
   if (overrides.min_width.dim != Dim::None)
     merged.min_width = overrides.min_width;
   if (overrides.max_width.dim != Dim::None)
@@ -251,7 +243,6 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
   if (overrides.max_height.dim != Dim::None)
     merged.max_height = overrides.max_height;
 
-  // Clipping, overflow and scaling
   if (overrides.clip_children)
     merged.clip_children = true;
   if (overrides.draggable_children)
@@ -265,14 +256,13 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
   if (overrides.scrollbar_gutter)
     merged.scrollbar_gutter = true;
 
-  // Colour and corner detail
   if (overrides.hover_color.has_value())
     merged.hover_color = overrides.hover_color;
   if (overrides.skip_hover_override.has_value())
     merged.skip_hover_override = overrides.skip_hover_override;
   if (overrides.bg_inset.has_value())
     merged.bg_inset = overrides.bg_inset;
-  // Defaults true, so only a caller turning it off can be detected.
+  // Defaults true: only off detectable.
   if (!overrides.auto_text_color)
     merged.auto_text_color = false;
   if (overrides.roundness.has_value())
@@ -284,7 +274,6 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
   if (overrides.nine_slice_config.has_value())
     merged.nine_slice_config = overrides.nine_slice_config;
 
-  // Text detail
   if (overrides.text_overflow != TextOverflow::Clip)
     merged.text_overflow = overrides.text_overflow;
   if (overrides.letter_spacing.has_value())
@@ -300,7 +289,6 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
   if (!overrides.styled_label.empty())
     if (merged.styled_label != overrides.styled_label) merged.styled_label = overrides.styled_label;
 
-  // Interaction
   if (overrides.cursor_type.has_value())
     merged.cursor_type = overrides.cursor_type;
   if (overrides.consumes_directional_input)
@@ -310,7 +298,6 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
   if (overrides.is_internal)
     merged.is_internal = true;
 
-  // Text input and text area
   if (overrides.mask_char.has_value())
     merged.mask_char = overrides.mask_char;
   if (overrides.text_readonly)
@@ -331,7 +318,6 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     merged.placeholder_color = overrides.placeholder_color;
   if (overrides.text_area_line_height.has_value())
     merged.text_area_line_height = overrides.text_area_line_height;
-  // Defaults true; see auto_text_color.
   if (!overrides.text_area_word_wrap)
     merged.text_area_word_wrap = false;
   if (overrides.text_area_max_lines != 0)
@@ -345,7 +331,6 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
   if (overrides.virtual_list_overscan != VIRTUAL_LIST_OVERSCAN_DEFAULT)
     merged.virtual_list_overscan = overrides.virtual_list_overscan;
 
-  // Indicator glyphs
   if (overrides.checkbox_checked_indicator.has_value())
     if (merged.checkbox_checked_indicator != overrides.checkbox_checked_indicator) merged.checkbox_checked_indicator = overrides.checkbox_checked_indicator;
   if (overrides.checkbox_unchecked_indicator.has_value())
@@ -362,7 +347,6 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
   if (overrides.dropdown_closed_indicator.has_value())
     if (merged.dropdown_closed_indicator != overrides.dropdown_closed_indicator) merged.dropdown_closed_indicator = overrides.dropdown_closed_indicator;
 
-  // Button and icon
   if (overrides.button_variant != ButtonVariant::Filled)
     merged.button_variant = overrides.button_variant;
   if (overrides.icon_texture.has_value())
@@ -389,12 +373,7 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     merged.origin_y = overrides.origin_y;
   }
 
-  // TODO: this list is hand-maintained, so a field added to ComponentConfig
-  // is dropped here until someone notices. 43 of 86 were, for long enough
-  // that a downstream slide-in silently did nothing. Replace it with a
-  // set-flag per field, written by the with_* setters, so the merge is a
-  // loop over flags and a new field cannot be forgotten.
-  // config_size_test guards the list until then.
+  // TODO: set-flag per field; config_size_test guards.
   return *this;
 }
 
@@ -426,9 +405,7 @@ AH_DEF ComponentConfig &ComponentConfig::apply_inheritable_from(
   font_size_explicitly_set = parent.font_size_explicitly_set;
   font_size_is_default = parent.font_size_is_default;
   is_internal = parent.is_internal;
-  // Only when the caller actually set one, so untouched configs keep their
-  // theme defaults; without this a custom colour on a composite was accepted
-  // and silently dropped.
+  // Only if caller set one.
   if (parent.custom_color.has_value()) {
     color_usage = parent.color_usage;
     custom_color = parent.custom_color;
@@ -440,7 +417,6 @@ AH_DEF ComponentConfig &ComponentConfig::apply_inheritable_from(
   }
   if (parent.placeholder_color.has_value())
     placeholder_color = parent.placeholder_color;
-  // Same rule: a composite dropped the caller's edge and corner silently.
   if (parent.roundness.has_value())
     roundness = parent.roundness;
   if (parent.corner_radius.has_value())
@@ -503,4 +479,4 @@ AH_DEF ComponentConfig auto_spacing() {
   return ComponentConfig{}.apply_automatic_defaults();
 }
 
-} // namespace afterhours::ui::imm
+}
