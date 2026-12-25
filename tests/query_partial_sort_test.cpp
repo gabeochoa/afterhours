@@ -99,7 +99,7 @@ int main() {
     Entity &c = recycled.createEntity();
     c.addComponent<Score>(1);
     recycled.merge_entity_arrays();
-    CHECK(c.id == recycled_id); // smaller id, later in iteration order
+    CHECK(c.id == recycled_id);
     CHECK(ids_of(ordered(recycled).gen()) == std::vector<int>({b.id, c.id}));
     auto extreme = EntityQuery(recycled)
                        .whereHasComponent<Score>()

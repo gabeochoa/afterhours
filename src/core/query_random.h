@@ -7,7 +7,6 @@
 
 namespace afterhours::detail {
 
-// Splitmix64, one stream per thread, when RandomEngine is off.
 struct QueryRandom {
   std::uint64_t state;
 
@@ -25,7 +24,6 @@ struct QueryRandom {
   }
 };
 
-// Reject leftover draws so bounded picks carry no modulo bias.
 template <typename Next>
 inline std::size_t unbiased_index(std::size_t count, Next &&next) {
   const auto bound = static_cast<std::uint64_t>(count);
@@ -51,4 +49,4 @@ inline std::size_t query_random_index(std::size_t count) {
   return unbiased_index(count, [] { return rng.next(); });
 }
 
-} // namespace afterhours::detail
+}

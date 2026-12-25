@@ -17,7 +17,6 @@
 #include "entity.h"
 #include "entity_helper.h"
 
-// RandomEngine is seedable; off uses a thread-local generator.
 #if AFTER_HOURS_RANDOM_ENABLED
 #include "../random_engine.h"
 #else
@@ -748,7 +747,7 @@ struct EntityQuery {
     // sort.
     std::optional<size_t> orderby_index;
 
-    // Limits stay visible here, unlike counters hidden in lambdas.
+    // Limits stay inspectable; lambdas would hide them.
     struct Mod {
         FilterFn fn;
         std::shared_ptr<Modification> modification;
@@ -769,7 +768,6 @@ struct EntityQuery {
         for (size_t i = begin; i < end; i++) {
             const Mod &mod = mods[i];
             if (mod.limit) {
-                // >= so take(n) yields exactly n.
                 if (mod.taken >= *mod.limit) return false;
                 mod.taken++;
             } else if (mod.modification) {
@@ -781,7 +779,7 @@ struct EntityQuery {
         return true;
     }
 
-    // Fewest kept by post-sort limits; nothing if a filter follows.
+    // Fewest kept by post-sort limits; nullopt if a filter follows.
     [[nodiscard]] std::optional<size_t> terminal_limit(size_t pre_sort) const {
         if (pre_sort >= mods.size()) return std::nullopt;
         size_t keep = static_cast<size_t>(-1);
