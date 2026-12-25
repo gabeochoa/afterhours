@@ -11,6 +11,7 @@
 #include "../../graphics.h"
 #include "../../random_engine.h"
 #include "e2e_testing.h"
+#include "fast_forward.h"
 #include "harness.h"
 #include "platform_test_input.h"
 #include "runner.h"
@@ -87,17 +88,27 @@ struct E2EApp {
     if (cfg.fixed_dt <= 0.f)
       cfg.fixed_dt = 1.f / 60.f;
     cfg.frame = [app, frame = cfg.frame, dt = cfg.fixed_dt] {
-      if (app->screenshot_source) {
-        if (const auto *rt = app->screenshot_source())
-          app->post_render(*rt);
-      }
+      auto capture = [app] {
+        if (app->screenshot_source)
+          if (const auto *rt = app->screenshot_source())
+            app->post_render(*rt);
+      };
+      capture();
       if (app->finished()) {
         graphics::request_quit();
         return;
       }
-      app->tick(dt);
-      if (frame)
-        frame();
+      run_fast_forward(
+          {.max_steps = app->args.fast_forward_steps,
+           .budget_ms = app->args.fast_forward_budget_ms},
+          {.update =
+               [app, frame, dt, capture] {
+                 app->tick(dt);
+                 if (frame)
+                   frame();
+                 capture(); // in the step that asked for the screenshot
+               },
+           .finished = [app] { return app->finished(); }});
     };
     cfg.cleanup = [app, cleanup = cfg.cleanup] {
       if (cleanup)
