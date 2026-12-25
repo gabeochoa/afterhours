@@ -89,6 +89,6 @@ inline ElementResult badge(HasUIContext auto &ctx, EntityParent ep_pair,
   return ElementResult(visible, result.ent(), count);
 }
 
-} // namespace imm
-} // namespace ui
-} // namespace afterhours
+}
+}
+}
