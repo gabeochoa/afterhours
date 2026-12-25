@@ -92,16 +92,10 @@ int main() {
       },
       "capture_render_texture_png");
 
-  check_once([] { (void)afterhours::load_font_from_file("x.ttf"); },
-             "load_font_from_file");
-  check_once(
-      [] {
-        (void)afterhours::load_font_from_memory(nullptr, 0, "x");
-      },
-      "load_font_from_memory");
-  check_once(
-      [] { (void)afterhours::load_font_for_string("x", "y"); },
-      "load_font_for_string");
+  check(!afterhours::is_font_loaded(afterhours::load_font_from_file("x.ttf")),
+        "a missing font is not loaded, rather than not implemented");
+  check(captured.find("@notimplemented load_font") == std::string::npos,
+        "no font loader reports itself unimplemented");
 
   check_once([] { (void)afterhours::load_model("x.glb"); }, "load_model");
   check_once(

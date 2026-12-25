@@ -116,7 +116,13 @@ struct MyColor {
 #endif
 
 #ifndef FontType
+#ifdef AFTER_HOURS_USE_NONE
+struct MyFont {
+  int id = 0;
+};
+#else
 struct MyFont {};
+#endif
 #define FontType MyFont
 #endif
 
