@@ -81,7 +81,7 @@ int main() {
   log_warn("early host warning");
   log_trace("a level the host compiled away");
   EntityCollection collection;
-  collection.add_singleton<Score>(); // the library's own log_info
+  collection.add_singleton<Score>();
   collection.cleanup();
 
   log_file::open(log_path.string().c_str());

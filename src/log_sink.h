@@ -10,4 +10,4 @@ inline void forward_to_log_sink(const char *level, const char *message) {
     log_sink_fn(level, message);
 }
 
-} // namespace afterhours
+}
