@@ -7,6 +7,7 @@
 
 #include "../../graphics_common.h"
 #include "../../logging.h"
+#include "gpu_memory.h"
 
 namespace afterhours::graphics {
 
@@ -61,7 +62,7 @@ struct RaylibWindowed {
         render_scale_ = 1;
     }
     graphics::render_scale() = render_scale_;
-    render_texture = raylib::LoadRenderTexture(logical_w_ * render_scale_,
+    render_texture = gpu_ledger::load_render_texture(logical_w_ * render_scale_,
                                                logical_h_ * render_scale_);
 
     // Check if render texture was created successfully
@@ -77,7 +78,7 @@ struct RaylibWindowed {
   /// Shutdown the backend, releasing resources and closing the window.
   void shutdown() {
     if (initialized) {
-      raylib::UnloadRenderTexture(render_texture);
+      gpu_ledger::unload_render_texture(render_texture);
       raylib::CloseWindow();
       initialized = false;
     }
@@ -136,10 +137,10 @@ struct RaylibWindowed {
         new_scale == render_scale_)
       return true;
     RenderTextureType replacement =
-        raylib::LoadRenderTexture(logical_w * new_scale, logical_h * new_scale);
+        gpu_ledger::load_render_texture(logical_w * new_scale, logical_h * new_scale);
     if (replacement.id == 0)
       return false;
-    raylib::UnloadRenderTexture(render_texture);
+    gpu_ledger::unload_render_texture(render_texture);
     render_texture = replacement;
     logical_w_ = logical_w;
     logical_h_ = logical_h;

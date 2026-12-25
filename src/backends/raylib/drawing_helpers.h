@@ -33,6 +33,7 @@ namespace raylib {
 #include "../../plugins/color.h"
 #include "../../plugins/texture_manager.h"
 #include "font_helper.h"
+#include "gpu_memory.h"
 
 namespace raylib {
 #define SMOOTH_CIRCLE_ERROR_RATE 0.5f
@@ -842,21 +843,21 @@ inline void set_mouse_cursor(int cursor_id) {
 }
 
 inline graphics::RenderTextureType load_render_texture(int w, int h) {
-  auto rt = raylib::LoadRenderTexture(w, h);
+  auto rt = gpu_ledger::load_render_texture(w, h);
   if (rt.id != 0) render_counters::note_create();
   return rt;
 }
 
 inline graphics::RenderTextureType load_render_texture_with_samples(int w, int h, int) {
-  return raylib::LoadRenderTexture(w, h);
+  return gpu_ledger::load_render_texture(w, h);
 }
 
 inline graphics::RenderTextureType load_msaa_render_texture(int w, int h, int) {
-  return raylib::LoadRenderTexture(w, h);
+  return gpu_ledger::load_render_texture(w, h);
 }
 
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
-  raylib::UnloadRenderTexture(rt);
+  gpu_ledger::unload_render_texture(rt);
 }
 
 namespace detail_lowlevel {
@@ -1012,6 +1013,7 @@ inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT =
 inline TextureType load_texture(const char *path) {
   auto texture = raylib::LoadTexture(path);
   if (texture.id != 0) render_counters::note_create();
+  gpu_ledger::record_raylib_texture(texture);
   return texture;
 }
 
@@ -1035,6 +1037,7 @@ inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
     return texture;
   }
   render_counters::note_create();
+  gpu_ledger::record_raylib_texture(texture);
   raylib::SetTextureFilter(texture, filter);
   known_texture_filters()[texture.id] = filter;
   return texture;
@@ -1098,6 +1101,9 @@ read_texture_rgba(TextureType texture,
 
 inline void unload_texture(TextureType &texture) {
   if (texture.id != 0) {
+    gpu_ledger::erase_raylib_texture(texture);
+    if (texture.format == 0)
+      gpu_ledger::erase(gpu_ledger::Resource::Renderbuffer, texture.id);
     raylib::UnloadTexture(texture);
     texture = TextureType{};
   }
@@ -1106,6 +1112,7 @@ inline void unload_texture(TextureType &texture) {
 inline void gen_texture_mipmaps(TextureType &texture) {
   if (texture.id != 0) {
     raylib::GenTextureMipmaps(&texture);
+    gpu_ledger::record_raylib_texture(texture);
   }
 }
 
@@ -1137,6 +1144,7 @@ load_texture_with_color_key(const char *path, const Color key,
   raylib::UnloadImage(img);
   if (texture.id != 0) {
     render_counters::note_create();
+    gpu_ledger::record_raylib_texture(texture);
     raylib::SetTextureFilter(texture, filter);
     known_texture_filters()[texture.id] = filter;
   }
@@ -1378,8 +1386,10 @@ inline void prepare_vao_draw() {
 
 inline std::uint32_t backend_load_vertex_buffer(
     std::span<const std::uint8_t> bytes, bool dynamic) {
-  return raylib::rlLoadVertexBuffer(bytes.data(),
-                                    static_cast<int>(bytes.size()), dynamic);
+  const std::uint32_t id = raylib::rlLoadVertexBuffer(
+      bytes.data(), static_cast<int>(bytes.size()), dynamic);
+  gpu_ledger::record(gpu_ledger::Resource::Buffer, id, bytes.size());
+  return id;
 }
 inline std::unordered_set<std::uint32_t> &element_buffers() {
   static std::unordered_set<std::uint32_t> ids;
@@ -1404,8 +1414,11 @@ inline std::uint32_t backend_load_vertex_buffer_element(
   const std::uint32_t id = raylib::rlLoadVertexBufferElement(
       indices.data(), static_cast<int>(indices.size() * sizeof(std::uint16_t)),
       dynamic);
-  if (id)
+  if (id) {
     element_buffers().insert(id);
+    gpu_ledger::record(gpu_ledger::Resource::Buffer, id,
+                       indices.size() * sizeof(std::uint16_t));
+  }
   return id;
 }
 inline void backend_update_vertex_buffer(std::uint32_t id,
@@ -1424,6 +1437,7 @@ inline void backend_update_vertex_buffer(std::uint32_t id,
                                static_cast<int>(offset));
 }
 inline void backend_unload_vertex_buffer(std::uint32_t id) {
+  gpu_ledger::erase(gpu_ledger::Resource::Buffer, id);
   if (id)
     raylib::rlUnloadVertexBuffer(id);
   element_buffers().erase(id);
@@ -1560,6 +1574,11 @@ inline TextureType backend_load_texture_depth(int w, int h,
   tex.width = w;
   tex.height = h;
   tex.mipmaps = 1;
+  gpu_ledger::record(render_buffer ? gpu_ledger::Resource::Renderbuffer
+                                   : gpu_ledger::Resource::Texture,
+                     tex.id,
+                     static_cast<std::size_t>(std::max(0, w)) *
+                         static_cast<std::size_t>(std::max(0, h)) * 4);
   return tex;
 }
 inline std::unordered_map<std::uint32_t, std::unique_ptr<raylib::rlRenderBatch>> &

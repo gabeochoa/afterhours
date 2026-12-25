@@ -39,7 +39,7 @@ struct Target {
   int angle = -100000;
   ~Target() {
     if (rt.id != 0)
-      raylib::UnloadRenderTexture(rt);
+      gpu_ledger::unload_render_texture(rt);
   }
 };
 
@@ -48,7 +48,7 @@ inline void render(Target &target, const ModelType &model,
   if (target.rt.id == 0) {
     // The texture carries the box's aspect exactly. A square target drawn
     // into a wider box is where the stretch came from.
-    target.rt = raylib::LoadRenderTexture(
+    target.rt = gpu_ledger::load_render_texture(
         static_cast<int>(std::lround(opts.tile * opts.width_em)), opts.tile);
     raylib::SetTextureFilter(target.rt.texture,
                              raylib::TEXTURE_FILTER_BILINEAR);

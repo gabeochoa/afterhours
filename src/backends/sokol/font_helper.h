@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "../../developer.h"
+#include "../../gpu_memory.h"
 #include "metal_state.h"
 
 namespace afterhours::graphics::metal_detail {
@@ -176,6 +177,7 @@ inline void mesh_font_fallbacks(FONScontext *ctx, int new_id) {
 // fragmentation, not capacity (resetting would drop every cached glyph
 // and corrupt in-flight quads, so it is not the recovery).
 inline constexpr int kFontAtlasMaxSize = 4096;
+inline void record_font_atlas(FONScontext *ctx);
 
 inline bool expand_font_atlas(FONScontext *ctx) {
   if (!ctx)
@@ -188,6 +190,7 @@ inline bool expand_font_atlas(FONScontext *ctx) {
   const int nh = std::min(h * 2, kFontAtlasMaxSize);
   if (!fonsExpandAtlas(ctx, nw, nh))
     return false;
+  record_font_atlas(ctx);
   log_info("font atlas expanded to {}x{}; glyphs that did not fit now draw",
            nw, nh);
   return true;
@@ -221,6 +224,7 @@ inline bool shrink_font_atlas(FONScontext *ctx) {
     return false;
   if (!fonsResetAtlas(ctx, kFontAtlasInitialSize, kFontAtlasInitialSize))
     return false;
+  record_font_atlas(ctx);
   log_info("font atlas shrunk to {}x{}; cached glyphs will re-rasterize",
            kFontAtlasInitialSize, kFontAtlasInitialSize);
   return true;
@@ -232,6 +236,19 @@ inline bool shrink_font_atlas() {
 
 inline std::size_t font_atlas_bytes() {
   return font_atlas_bytes(graphics::metal_detail::g_fons_ctx);
+}
+
+// Fontstash keeps its dynamic image private, so count the R8 atlas per slot.
+inline void record_font_atlas(FONScontext *ctx) {
+  if (!ctx || ctx != graphics::metal_detail::g_fons_ctx)
+    return;
+#ifdef SOKOL_GFX_INCLUDED
+  constexpr std::size_t slots = SG_NUM_INFLIGHT_FRAMES;
+#else
+  constexpr std::size_t slots = 2;
+#endif
+  gpu_ledger::record(gpu_ledger::Resource::FontAtlas, 1,
+                     font_atlas_bytes(ctx) * slots);
 }
 
 inline Font load_font_ex(const char *file, int size,

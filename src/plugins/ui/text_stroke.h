@@ -85,7 +85,10 @@ struct OutlineFont {
   size_t bytes = 0;
 
   ~OutlineFont() {
-    if (font.texture.id != 0 && raylib::IsWindowReady()) raylib::UnloadTexture(font.texture);
+    if (font.texture.id != 0 && raylib::IsWindowReady()) {
+      gpu_ledger::erase_raylib_texture(font.texture);
+      raylib::UnloadTexture(font.texture);
+    }
     for (auto &glyph : glyphs)
       if (glyph.image.data) raylib::UnloadImage(glyph.image);
   }
@@ -209,6 +212,7 @@ inline raylib::Font outline_font(raylib::Font source, const std::string &text,
   }
   entry->font.recs = entry->rectangles.data();
   entry->font.texture = raylib::LoadTextureFromImage(atlas);
+  gpu_ledger::record_raylib_texture(entry->font.texture);
   entry->bytes = static_cast<size_t>(atlas.width) * atlas.height * 4;
   raylib::UnloadImage(atlas);
   for (auto &glyph : entry->glyphs) {

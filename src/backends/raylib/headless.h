@@ -23,6 +23,7 @@ extern "C" void glFinish(void);
 #include "../../graphics/platform/headless_gl.h"
 #include "../../graphics_common.h"
 #include "../../logging.h"
+#include "gpu_memory.h"
 
 namespace afterhours::graphics {
 
@@ -75,7 +76,7 @@ struct RaylibHeadless {
     try_load_default_font();
 
     // Create render texture for offscreen rendering
-    render_texture = raylib::LoadRenderTexture(cfg.width * render_scale_,
+    render_texture = gpu_ledger::load_render_texture(cfg.width * render_scale_,
                                                cfg.height * render_scale_);
 
     // Check if render texture was created successfully
@@ -92,7 +93,7 @@ struct RaylibHeadless {
   /// Shutdown the backend, releasing the render texture, rlgl, and GL context.
   inline void shutdown() {
     if (initialized) {
-      raylib::UnloadRenderTexture(render_texture);
+      gpu_ledger::unload_render_texture(render_texture);
       raylib::rlglClose();
       gl.shutdown();
       initialized = false;
@@ -216,10 +217,10 @@ struct RaylibHeadless {
         new_scale == render_scale_)
       return true;
     RenderTextureType replacement =
-        raylib::LoadRenderTexture(logical_w * new_scale, logical_h * new_scale);
+        gpu_ledger::load_render_texture(logical_w * new_scale, logical_h * new_scale);
     if (replacement.id == 0)
       return false;
-    raylib::UnloadRenderTexture(render_texture);
+    gpu_ledger::unload_render_texture(render_texture);
     render_texture = replacement;
     logical_w_ = logical_w;
     logical_h_ = logical_h;

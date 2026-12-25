@@ -271,6 +271,53 @@ inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
 
 inline bool g_sgl_ready = false;
 
+inline std::size_t gpu_image_bytes(sg_image image) {
+  const sg_image_desc desc = sg_query_image_desc(image);
+  if (desc.width <= 0 || desc.height <= 0)
+    return 0;
+  const std::size_t bytes = gpu_ledger::mip_chain_bytes(
+      desc.width, desc.height, desc.num_mipmaps, [&](int w, int h) {
+        return sg_query_surface_pitch(desc.pixel_format, w, h, 1);
+      });
+  const std::size_t slices =
+      desc.type == SG_IMAGETYPE_CUBE
+          ? 6
+          : static_cast<std::size_t>(std::max(1, desc.num_slices));
+  // Renaming slots are real textures; every loaded texture here is dynamic.
+  const std::size_t slots =
+      static_cast<std::size_t>(std::max(1, sg_query_image_info(image).num_slots));
+  return bytes * slices *
+         static_cast<std::size_t>(std::max(1, desc.sample_count)) * slots;
+}
+
+inline sg_image gpu_make_image(const sg_image_desc *desc) {
+  const sg_image image = sg_make_image(desc);
+  if (image.id != 0 && sg_query_image_state(image) == SG_RESOURCESTATE_VALID)
+    gpu_ledger::record(gpu_ledger::Resource::Texture, image.id,
+                       gpu_image_bytes(image));
+  return image;
+}
+
+inline void gpu_destroy_image(sg_image image) {
+  gpu_ledger::erase(gpu_ledger::Resource::Texture, image.id);
+  sg_destroy_image(image);
+}
+
+inline sg_buffer gpu_make_buffer(const sg_buffer_desc *desc) {
+  const sg_buffer buffer = sg_make_buffer(desc);
+  if (buffer.id != 0 && sg_query_buffer_state(buffer) == SG_RESOURCESTATE_VALID)
+    gpu_ledger::record(
+        gpu_ledger::Resource::Buffer, buffer.id,
+        desc->size * static_cast<std::size_t>(
+                         std::max(1, sg_query_buffer_info(buffer).num_slots)));
+  return buffer;
+}
+
+inline void gpu_destroy_buffer(sg_buffer buffer) {
+  gpu_ledger::erase(gpu_ledger::Resource::Buffer, buffer.id);
+  sg_destroy_buffer(buffer);
+}
+
 inline void ensure_sokol_gl_and_fonts() {
   if (g_sgl_ready)
     return;
@@ -329,6 +376,8 @@ inline void ensure_sokol_gl_and_fonts() {
               AFTERHOURS_FONT_ATLAS_SIZE, AFTERHOURS_FONT_ATLAS_SIZE);
     return;
   }
+
+  record_font_atlas(g_fons_ctx);
 
   // Fontstash drops glyph images that cannot fit, then retries the
   // failed glyph after the error callback. Expanding here makes the
@@ -522,6 +571,7 @@ inline void sokol_cleanup_cb() {
     g_sgl_ready = false;
   }
   sg_shutdown();
+  gpu_ledger::clear();
   g_initialized = false;
 }
 
@@ -1551,6 +1601,7 @@ inline void metal_shutdown() {
 #ifdef AFTER_HOURS_USE_VULKAN
   vulkan_destroy_headless_environment();
 #endif
+  gpu_ledger::clear();
   metal_detail::g_initialized = false;
   metal_detail::g_headless = false;
   metal_detail::g_simulated_time = 0.0;
