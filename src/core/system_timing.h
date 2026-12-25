@@ -24,13 +24,28 @@ inline const char *running_system() { return detail::running_system(); }
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace afterhours {
 enum struct SystemPhase;
 namespace profiling::detail {
 using Clock = std::chrono::steady_clock;
-using Callback = void (*)(void *, std::string_view, SystemPhase, double, int);
+struct EnclosingZone {
+    std::string name;
+    SystemPhase phase;
+};
+struct Sample {
+    std::string_view name;
+    SystemPhase phase{};
+    double ms = 0;
+    int entity_count = 0;
+    std::string_view parent{};
+    int depth = 0;
+    const std::vector<EnclosingZone> *enclosing = nullptr;
+};
+using Callback = void (*)(void *, const Sample &);
 struct Observer {
     std::uint64_t token = 0;
     void *context = nullptr;
@@ -63,22 +78,43 @@ struct TimingScope {
     std::string_view name;
     SystemPhase phase;
     int entity_count = 0;
+    std::vector<EnclosingZone> enclosing;
     bool active = false;
+    static std::vector<TimingScope *> &open() {
+        static thread_local std::vector<TimingScope *> scopes;
+        return scopes;
+    }
     TimingScope(std::string_view label, SystemPhase p) : name(label), phase(p) {
         if (!observer_count) return;
         for (std::size_t i = 0; i < observers.size(); ++i) {
             tokens[i] = observers[i].token;
             active |= tokens[i] != 0;
         }
-        if (active) start = Clock::now();
+        if (!active) return;
+        enclosing.reserve(open().size());
+        for (TimingScope *scope : open())
+            enclosing.push_back({std::string(scope->name), scope->phase});
+        open().push_back(this);
+        start = Clock::now();
     }
     ~TimingScope() {
         if (!active) return;
         const double elapsed = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        auto &scopes = open();
+        for (std::size_t i = scopes.size(); i > 0; --i) {
+            if (scopes[i - 1] != this) continue;
+            scopes.erase(scopes.begin() + static_cast<std::ptrdiff_t>(i - 1));
+            break;
+        }
         for (std::size_t i = 0; i < observers.size(); ++i) {
             const auto observer = observers[i];
             if (!tokens[i] || observer.token != tokens[i]) continue;
-            observer.callback(observer.context, name, phase, elapsed, entity_count);
+            observer.callback(observer.context,
+                              Sample{name, phase, elapsed, entity_count,
+                                     enclosing.empty() ? std::string_view{}
+                                                       : std::string_view(enclosing.back().name),
+                                     static_cast<int>(enclosing.size()),
+                                     &enclosing});
         }
     }
     TimingScope(const TimingScope &) = delete;

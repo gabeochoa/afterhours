@@ -25,9 +25,29 @@ struct Options {
     double spike_threshold_ms = 0;
     std::size_t spike_capacity = 4;
 };
+struct ZoneRef {
+    std::string name;
+    SystemPhase phase = SystemPhase::Update;
+    bool operator==(const ZoneRef &) const = default;
+};
+namespace detail {
+template <typename Zones>
+std::string chain_key(const Zones &zones, const ZoneRef *leaf = nullptr) {
+    std::string key;
+    const auto add = [&](const auto &zone) {
+        key += std::to_string(static_cast<int>(zone.phase)) + ':' + zone.name + '\x1f';
+    };
+    for (const auto &zone : zones) add(zone);
+    if (leaf) add(*leaf);
+    return key;
+}
+}
 struct SystemSample {
     std::string name;
     SystemPhase phase = SystemPhase::Update;
+    std::vector<ZoneRef> enclosing;
+    std::string parent;
+    int depth = 0;
     double total_ms = 0;
     double last_frame_ms = 0;
     double average_frame_ms = 0;
@@ -80,6 +100,9 @@ inline Snapshot select_frames(const Snapshot &source, std::size_t first, std::si
         SystemSample selected;
         selected.name = sample.name;
         selected.phase = sample.phase;
+        selected.enclosing = sample.enclosing;
+        selected.parent = sample.parent;
+        selected.depth = sample.depth;
         for (auto i = first; i <= last; ++i) {
             selected.total_ms += sample.frame_history[i];
             selected.peak_frame_ms = std::max(selected.peak_frame_ms, sample.frame_history[i]);
@@ -101,13 +124,62 @@ inline std::string_view phase_name(SystemPhase phase) {
     return "Update";
 }
 
+struct ProfileNode {
+    SystemSample sample;
+    std::vector<ProfileNode> children;
+};
+
+// Inclusive totals; orphaned rows become roots.
+inline std::vector<ProfileNode> build_tree(const Snapshot &snapshot) {
+    const auto identity = [](const std::vector<ZoneRef> &chain,
+                             const ZoneRef *leaf = nullptr) {
+        return detail::chain_key(chain, leaf);
+    };
+    std::map<std::string, std::size_t> at;
+    for (std::size_t i = 0; i < snapshot.systems.size(); ++i) {
+        const auto &sample = snapshot.systems[i];
+        const ZoneRef leaf{sample.name, sample.phase};
+        at.emplace(identity(sample.enclosing, &leaf), i);
+    }
+    std::vector<std::vector<std::size_t>> children(snapshot.systems.size());
+    std::vector<std::size_t> roots;
+    for (std::size_t i = 0; i < snapshot.systems.size(); ++i) {
+        const auto &sample = snapshot.systems[i];
+        auto parent = sample.enclosing.empty()
+                          ? at.end()
+                          : at.find(identity(sample.enclosing));
+        if (parent == at.end() || parent->second == i) roots.push_back(i);
+        else children[parent->second].push_back(i);
+    }
+    const std::function<ProfileNode(std::size_t)> build =
+        [&](std::size_t i) {
+            ProfileNode node{snapshot.systems[i], {}};
+            auto kids = children[i];
+            std::sort(kids.begin(), kids.end(), [&](std::size_t a, std::size_t b) {
+                return snapshot.systems[a].total_ms > snapshot.systems[b].total_ms;
+            });
+            for (const std::size_t kid : kids) node.children.push_back(build(kid));
+            return node;
+        };
+    std::sort(roots.begin(), roots.end(), [&](std::size_t a, std::size_t b) {
+        return snapshot.systems[a].total_ms > snapshot.systems[b].total_ms;
+    });
+    std::vector<ProfileNode> out;
+    for (const std::size_t root : roots) out.push_back(build(root));
+    return out;
+}
+
 inline std::string snapshot_to_collapsed(const Snapshot &snapshot) {
     std::map<std::string, double> totals;
-    for (const auto &sample : snapshot.systems) {
-        std::string name = sample.name;
+    const auto clean = [](std::string name) {
         for (char &c : name)
             if (c == ';' || c == '\n' || c == '\r') c = '_';
-        totals["frame;" + std::string(phase_name(sample.phase)) + ";" + name] += sample.total_ms;
+        return name;
+    };
+    for (const auto &sample : snapshot.systems) {
+        std::string stack = "frame;" + std::string(phase_name(sample.phase));
+        for (const auto &zone : sample.enclosing) stack += ";" + clean(zone.name);
+        totals[stack + ";" + clean(sample.name)] += sample.total_ms;
     }
     std::string out;
     for (const auto &[stack, ms] : totals) {
@@ -134,8 +206,8 @@ class Collector {
     bool start() {
 #if AFTERHOURS_ENABLE_PROFILING
         if (token_) return true;
-        token_ = detail::subscribe(this, [](void *context, std::string_view name, SystemPhase phase, double ms, int entity_count) {
-            static_cast<Collector *>(context)->record(name, phase, ms, entity_count);
+        token_ = detail::subscribe(this, [](void *context, const detail::Sample &sample) {
+            static_cast<Collector *>(context)->record(sample);
         });
         frame_start_ = detail::Clock::now();
         return token_ != 0;
@@ -298,13 +370,15 @@ class Collector {
     struct Key {
         std::string name;
         SystemPhase phase;
+        std::string chain;
     };
-    struct KeyView { std::string_view name; SystemPhase phase; };
+    struct KeyView { std::string_view name; SystemPhase phase; std::string_view chain; };
     struct Less {
         using is_transparent = void;
         bool operator()(const auto &a, const auto &b) const {
             if (a.name != b.name) return a.name < b.name;
-            return a.phase < b.phase;
+            if (a.phase != b.phase) return a.phase < b.phase;
+            return a.chain < b.chain;
         }
     };
     struct Accum {
@@ -337,16 +411,27 @@ class Collector {
         last_process_ = current;
         process_time_ = now;
     }
-    void record(std::string_view name, SystemPhase phase, double ms, int entity_count) {
-        auto it = systems_.find(KeyView{name, phase});
+    void record(const detail::Sample &sample) {
+        const std::string chain =
+            sample.enclosing ? detail::chain_key(*sample.enclosing) : "";
+        auto it = systems_.find(KeyView{sample.name, sample.phase, chain});
         if (it == systems_.end()) {
             if (systems_.size() >= options_.max_systems) { ++dropped_; return; }
-            it = systems_.emplace(Key{std::string(name), phase}, Accum{{std::string(name), phase}, std::vector<double>(history_.size())}).first;
+            SystemSample fresh;
+            fresh.name = sample.name;
+            fresh.phase = sample.phase;
+            fresh.parent = sample.parent;
+            fresh.depth = sample.depth;
+            if (sample.enclosing)
+                for (const auto &zone : *sample.enclosing)
+                    fresh.enclosing.push_back({zone.name, zone.phase});
+            it = systems_.emplace(Key{std::string(sample.name), sample.phase, chain},
+                                  Accum{std::move(fresh), std::vector<double>(history_.size())}).first;
         }
         auto &value = it->second;
         ++value.frame_calls;
-        value.frame_ms += ms;
-        value.frame_entity_count = entity_count;
+        value.frame_ms += sample.ms;
+        value.frame_entity_count = sample.entity_count;
     }
 #endif
 };
