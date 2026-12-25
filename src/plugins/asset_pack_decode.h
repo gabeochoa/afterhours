@@ -120,7 +120,7 @@ inline bool looks_like_font(const std::vector<std::uint8_t> &bytes) {
          !ranges.empty();
 }
 
-} // namespace asset_decode_detail
+}
 
 inline PackedAsset<Image> load_image_from_pack(const AssetReader &pack,
                                                std::string_view key,
@@ -220,4 +220,4 @@ inline PackedAsset<SoundType> load_sound_from_pack(const AssetReader &pack,
                    AssetDecodeStatus::Unsupported);
 }
 
-} // namespace afterhours
+}
