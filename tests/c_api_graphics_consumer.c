@@ -211,7 +211,7 @@ int ah_c_graphics_scenario(const char *shot_dir, int *out_checks) {
     ah_image_free(&frame);
     CHECK(ah_graphics_shutdown() == AH_OK);
   }
-  ah_render_texture_destroy(inset); /* stale: frees the handle only */
+  ah_render_texture_destroy(inset);
   ah_render_texture_destroy(NULL);
   *out_checks = checks;
   return failures;

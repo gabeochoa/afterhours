@@ -1733,7 +1733,7 @@ constexpr uint32_t kWindowFlags = AH_WINDOW_RESIZABLE | AH_WINDOW_VSYNC |
                                   AH_WINDOW_UNDECORATED | AH_WINDOW_TOPMOST |
                                   AH_WINDOW_ALWAYS_RUN;
 
-} // namespace
+}
 
 extern "C" {
 
@@ -2300,7 +2300,7 @@ ah_result ah_render_texture_capture_to_file(const ah_render_texture *texture,
   });
 }
 
-} // extern "C"
+}
 
 // files.cpp rides in this unit, last, so the boundary stays one file
 // to compile. Its Windows arm undefines the raylib backend for its own
