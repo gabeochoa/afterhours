@@ -1,3 +1,5 @@
+#define AFTER_HOURS_ENABLE_E2E_TESTING
+
 // tree_view_test.cpp
 // Regression tests for the imm::tree_view widget.
 //
@@ -5,11 +7,17 @@
 // widget used to invoke them unchecked, throwing std::bad_function_call
 // mid-frame. It must log an error once and render nothing instead.
 
+#include <filesystem>
+#include <fstream>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ui_test_harness.h"
+#include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/ui/tree_view.h>
+#include <afterhours/src/plugins/ui/utilities.h>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -134,4 +142,623 @@ TEST(tree_view_render_row_builds_each_visible_row) {
   }
 }
 
-int main() { return ui_test::run_registered_tests("tree_view tests"); }
+namespace {
+
+using Action = ui_test::TestInputAction;
+namespace inj = testing::input_injector;
+
+constexpr uint8_t kShift = input::KeyChord::MOD_SHIFT;
+#if defined(__APPLE__)
+constexpr uint8_t kPrimary = input::KeyChord::MOD_SUPER;
+constexpr int kPrimaryKey = keys::LEFT_SUPER;
+#else
+constexpr uint8_t kPrimary = input::KeyChord::MOD_CTRL;
+constexpr int kPrimaryKey = keys::LEFT_CONTROL;
+#endif
+
+Entity &input_entity() {
+  static Entity *entity = nullptr;
+  if (!entity) {
+    entity = &EntityHelper::createPermanentEntity();
+    input::add_singleton_components(*entity, ui::default_keymap<Action>());
+  }
+  return *entity;
+}
+
+// App order with the real keymap, and no RevealKeyboardFocus to help.
+struct TreeFixture {
+  ImmTestHarness h;
+  std::vector<TreeNode<std::string>> roots;
+  TreeViewConfig<std::string> cfg;
+  ComponentConfig box;
+  bool outside_button = false;
+  bool last_changed = false;
+  Entity *tree = nullptr;
+  EntityID outside_id = -1;
+  std::function<ElementResult()> custom_build;
+
+  explicit TreeFixture(bool multiple = false)
+      : roots{{"src",
+               {{"main.cpp", {}, true},
+                {"ui", {{"tree.h", {}, true}, {"menu.h", {}, true}}, false},
+                {"util.h", {}, true}},
+               false},
+              {"README", {}, true},
+              {"docs", {{"guide.md", {}, true}}, false}} {
+    testing::test_input::detail::test_mode = true;
+    testing::test_input::reset_all();
+    inj::set_mouse_position(-50.f, -50.f);
+    input_entity();
+    cfg.get_id = [](const std::string &s) { return s; };
+    cfg.get_label = [](const std::string &s) { return s; };
+    if (multiple)
+      cfg.selection_mode = TreeSelectionMode::Multiple;
+    box = ComponentConfig{}.with_size(
+        ComponentSize{pixels(380.f), pixels(300.f)});
+  }
+
+  ~TreeFixture() { testing::test_input::reset_all(); }
+
+  HasTreeViewState &state() { return tree->get<HasTreeViewState>(); }
+
+  void start_expanded(std::unordered_set<std::string> ids) {
+    frame();
+    state().expanded_nodes = std::move(ids);
+    frame();
+  }
+
+  void frame() {
+    inj::reset_frame();
+    input::InputSystem input_system;
+    Entity &in = input_entity();
+    input_system.for_each_with(in, in.get<input::InputCollector>(),
+                               in.get<input::ProvidesMaxGamepadID>(),
+                               in.get<input::ProvidesInputMapping>(),
+                               1.f / 60.f);
+    h.begin_frame();
+    BeginUIContextManager<Action> begin;
+    begin.for_each_with(h.context_entity(), h.context(), 1.f / 60.f);
+
+    ElementResult result =
+        custom_build
+            ? custom_build()
+            : tree_view(h.context(), mk(h.root(), 0), roots, cfg, box);
+    if (!custom_build && outside_button)
+      outside_id =
+          button(h.context(), mk(h.root(), 7),
+                 ComponentConfig{}
+                     .with_size(ComponentSize{pixels(140.f), pixels(32.f)})
+                     .with_absolute_position(500.f, 20.f)
+                     .with_label("Outside")
+                     .with_debug_name("outside"))
+              .ent()
+              .id;
+    tree = &result.ent();
+    last_changed = static_cast<bool>(result);
+    h.layout_only();
+    // layout_only marks everything rendered; re-mark only this build.
+    for (const auto &e : h.coll.get_entities())
+      if (e && e->has<UIComponent>())
+        e->get<UIComponent>().was_rendered_to_screen = false;
+    std::function<void(Entity &)> mark = [&](Entity &e) {
+      if (!e.has<UIComponent>())
+        return;
+      e.get<UIComponent>().was_rendered_to_screen = true;
+      for (EntityID child : e.get<UIComponent>().children) {
+        auto opt = UICollectionHolder::getEntityForID(child);
+        if (opt.valid())
+          mark(opt.asE());
+      }
+    };
+    for (const auto &cmd : h.context().render_cmds) {
+      auto opt = UICollectionHolder::getEntityForID(cmd.id);
+      if (opt.valid())
+        mark(opt.asE());
+    }
+
+    MeasureScrollViews measure;
+    for (const auto &e : h.coll.get_entities())
+      if (e && e->has<HasScrollView>() && e->has<UIComponent>())
+        measure.for_each_with(*e, e->get<HasScrollView>(),
+                              e->get<UIComponent>(), 0.f);
+    HandleTabbing<Action> tabbing;
+    // The singleton outlives the harness, so hand tabbing our context.
+    tabbing.context = &h.context();
+    h.context().focus_order = h.context().build_tab_order();
+    for (EntityID id : h.context().focus_order)
+      h.context().focused_ids.insert(id);
+    if (!h.context().focus_order.empty())
+      h.context().try_to_grab(h.context().focus_order.front());
+    for (const auto &e : h.coll.get_entities())
+      if (e && e->has<UIComponent>())
+        tabbing.for_each_with(*e, e->get<UIComponent>(), 0.f);
+    ResolveHitTarget<Action> resolver;
+    resolver.context = &h.context();
+    resolver.resolve();
+    HandleClicks<Action> clicks;
+    clicks.context = &h.context();
+    for (const auto &e : h.coll.get_entities())
+      if (e && e->has<UIComponent>() && e->has<HasClickListener>())
+        clicks.for_each_with(*e, e->get<UIComponent>(),
+                             e->get<HasClickListener>(), 0.f);
+    ComputeVisualFocusId<Action> visual;
+    visual.for_each_with(h.context_entity(), h.context(), 0.f);
+    EndUIContextManager<Action> end;
+    end.for_each_with(h.context_entity(), h.context(), 0.f);
+  }
+
+  void hold(uint8_t modifiers, bool down) {
+    const std::pair<uint8_t, int> mod_keys[] = {
+        {kShift, keys::LEFT_SHIFT}, {kPrimary, kPrimaryKey}};
+    for (auto [bit, key] : mod_keys) {
+      if (!(modifiers & bit))
+        continue;
+      if (down)
+        inj::set_key_held(key);
+      else
+        inj::set_key_up(key);
+    }
+  }
+
+  void press(int key, uint8_t modifiers = 0) {
+    // Reset first: stacked press counts outlive the next key.
+    inj::reset_frame();
+    hold(modifiers, true);
+    inj::set_key_down(key);
+    frame();
+    inj::set_key_up(key);
+    hold(modifiers, false);
+  }
+
+  Entity *row_entity(const std::string &id) {
+    for (const auto &built : state().built_rows)
+      if (built.id == id) {
+        auto opt = UICollectionHolder::getEntityForID(built.entity);
+        return opt.valid() ? &opt.asE() : nullptr;
+      }
+    return nullptr;
+  }
+
+  RectangleType row_rect(const std::string &id) {
+    Entity *row = row_entity(id);
+    return ui::detail::apply_ancestor_transform(
+        *row, row->get<UIComponent>().rect());
+  }
+
+  void mouse_to(float x, float y) { inj::set_mouse_position(x, y); }
+  void mouse_down(bool down) {
+    inj::detail::mouse.active = true;
+    inj::detail::mouse.left_down = down;
+  }
+
+  // Two frames: the press records it, the tree reads it next build.
+  void click_row(const std::string &id, uint8_t modifiers = 0) {
+    const RectangleType rect = row_rect(id);
+    mouse_to(rect.x + rect.width / 2.f, rect.y + rect.height / 2.f);
+    hold(modifiers, true);
+    mouse_down(true);
+    frame();
+    mouse_down(false);
+    frame();
+    hold(modifiers, false);
+    mouse_to(-50.f, -50.f);
+  }
+
+  std::vector<std::string> visible_ids() {
+    std::vector<std::string> ids;
+    for (const auto &row : tree_visible_rows(roots, cfg, state()))
+      ids.push_back(row.id);
+    return ids;
+  }
+};
+
+bool selection_is(HasTreeViewState &state,
+                  std::initializer_list<const char *> ids) {
+  if (state.selected_node_ids.size() != ids.size())
+    return false;
+  for (const char *id : ids)
+    if (!state.is_selected(id))
+      return false;
+  return true;
+}
+
+}
+
+TEST(tree_visible_rows_carry_parent_depth_and_sibling) {
+  TreeFixture f;
+  f.frame();
+  f.state().expanded_nodes = {"src", "ui"};
+  const auto rows = tree_visible_rows(f.roots, f.cfg, f.state());
+  CHECK(rows.size() == 8);
+  if (rows.size() == 8) {
+    CHECK(rows[0].id == "src" && !rows[0].parent_id && rows[0].expanded);
+    CHECK(rows[2].id == "ui" && rows[2].parent_id == "src" &&
+          rows[2].depth == 1 && rows[2].sibling_index == 1);
+    CHECK(rows[3].id == "tree.h" && rows[3].parent_id == "ui" &&
+          rows[3].depth == 2 && !rows[3].expandable);
+    CHECK(rows[7].id == "docs" && rows[7].sibling_index == 2 &&
+          rows[7].expandable && !rows[7].expanded);
+  }
+}
+
+TEST(tree_arrows_walk_visible_rows_and_clamp) {
+  TreeFixture f;
+  f.outside_button = true;
+  f.start_expanded({"src"});
+  CHECK(f.h.context().focus_id == f.row_entity("src")->id);
+
+  f.press(keys::DOWN);
+  CHECK(f.state().cursor_node_id == "main.cpp");
+  CHECK(f.state().selected_node_id == "main.cpp");
+  CHECK(f.last_changed);
+  CHECK(f.h.context().focus_id == f.row_entity("main.cpp")->id);
+  CHECK(f.h.context().visual_focus_id == f.row_entity("main.cpp")->id);
+
+  f.press(keys::DOWN);
+  f.press(keys::DOWN);
+  CHECK(f.state().cursor_node_id == "util.h");
+  f.press(keys::UP);
+  CHECK(f.state().cursor_node_id == "ui");
+
+  f.press(keys::HOME);
+  CHECK(f.state().cursor_node_id == "src");
+  f.press(keys::UP);
+  CHECK(f.state().cursor_node_id == "src");
+  CHECK(!f.last_changed);
+
+  f.press(keys::END);
+  CHECK(f.state().cursor_node_id == "docs");
+  f.press(keys::DOWN);
+  CHECK(f.state().cursor_node_id == "docs");
+  CHECK(f.h.context().focus_id == f.row_entity("docs")->id);
+  CHECK(f.h.context().focus_id != f.outside_id);
+}
+
+TEST(tree_left_and_right_open_walk_in_and_come_back) {
+  TreeFixture f;
+  f.frame();
+
+  f.press(keys::RIGHT);
+  CHECK(f.state().is_expanded("src"));
+  CHECK(f.state().cursor_node_id == "src");
+  CHECK(f.visible_ids().size() == 6);
+  f.press(keys::RIGHT);
+  CHECK(f.state().cursor_node_id == "main.cpp");
+  f.press(keys::RIGHT);
+  CHECK(f.state().cursor_node_id == "main.cpp");
+  CHECK(!f.last_changed);
+
+  f.press(keys::LEFT);
+  CHECK(f.state().cursor_node_id == "src");
+  CHECK(f.state().is_expanded("src"));
+  f.press(keys::LEFT);
+  CHECK(!f.state().is_expanded("src"));
+  CHECK(f.state().cursor_node_id == "src");
+  f.press(keys::LEFT);
+  CHECK(f.state().cursor_node_id == "src");
+  CHECK(!f.last_changed);
+
+  CHECK(f.h.context().focus_id == f.row_entity("src")->id);
+}
+
+TEST(tree_enter_and_space_toggle_like_the_old_click) {
+  TreeFixture f;
+  f.frame();
+  f.press(keys::ENTER);
+  CHECK(f.state().is_expanded("src"));
+  CHECK(f.state().selected_node_id == "src");
+  CHECK(f.row_entity("main.cpp") != nullptr);
+  f.press(keys::SPACE);
+  CHECK(!f.state().is_expanded("src"));
+  f.press(keys::DOWN);
+  f.press(keys::ENTER);
+  CHECK(f.state().selected_node_id == "README");
+  CHECK(f.last_changed);
+}
+
+TEST(tree_shift_extends_a_range_from_its_anchor) {
+  TreeFixture f(true);
+  f.start_expanded({"src", "ui"});
+  f.press(keys::DOWN);
+  f.press(keys::DOWN, kShift);
+  f.press(keys::DOWN, kShift);
+  CHECK(f.state().cursor_node_id == "tree.h");
+  CHECK(selection_is(f.state(), {"main.cpp", "ui", "tree.h"}));
+  CHECK(f.state().selection_anchor_id == "main.cpp");
+  CHECK(f.state().selected_node_id == "tree.h");
+
+  f.press(keys::UP, kShift);
+  CHECK(selection_is(f.state(), {"main.cpp", "ui"}));
+  f.press(keys::END, kShift);
+  CHECK(f.state().selected_node_ids.size() == 7);
+  CHECK(!f.state().is_selected("src"));
+
+  f.press(keys::HOME);
+  CHECK(selection_is(f.state(), {"src"}));
+  CHECK(f.state().selection_anchor_id == "src");
+
+  f.click_row("util.h", kShift);
+  CHECK(f.state().cursor_node_id == "util.h");
+  CHECK(f.state().selected_node_ids.size() == 6);
+  CHECK(f.state().is_expanded("ui"));
+}
+
+TEST(tree_primary_modifier_toggles_rows_one_at_a_time) {
+  TreeFixture f(true);
+  f.start_expanded({"src"});
+  f.press(keys::DOWN);
+  f.press(keys::DOWN, kPrimary);
+  f.press(keys::DOWN, kPrimary);
+  CHECK(f.state().cursor_node_id == "util.h");
+  CHECK(selection_is(f.state(), {"main.cpp"}));
+  CHECK(f.h.context().focus_id == f.row_entity("util.h")->id);
+
+  f.press(keys::SPACE, kPrimary);
+  CHECK(selection_is(f.state(), {"main.cpp", "util.h"}));
+  CHECK(f.state().selected_node_id == "util.h");
+  f.press(keys::SPACE, kPrimary);
+  CHECK(selection_is(f.state(), {"main.cpp"}));
+  CHECK(f.state().selected_node_id == "main.cpp");
+  CHECK(!f.state().is_selected("util.h"));
+
+  f.click_row("docs", kPrimary);
+  CHECK(selection_is(f.state(), {"main.cpp", "docs"}));
+  CHECK(!f.state().is_expanded("docs"));
+  f.click_row("README");
+  CHECK(selection_is(f.state(), {"README"}));
+}
+
+TEST(tree_single_select_is_what_it_was) {
+  TreeFixture f;
+  f.frame();
+  f.click_row("src");
+  CHECK(f.state().is_expanded("src"));
+  CHECK(f.state().selected_node_id == "src");
+  CHECK(f.row_entity("main.cpp") != nullptr);
+
+  f.click_row("docs", kShift);
+  CHECK(f.state().is_expanded("docs"));
+  CHECK(selection_is(f.state(), {"docs"}));
+  f.click_row("guide.md", kPrimary);
+  CHECK(selection_is(f.state(), {"guide.md"}));
+
+  f.frame();
+  f.h.context().set_focus(f.row_entity("guide.md")->id);
+  f.press(keys::UP, kPrimary);
+  CHECK(f.state().cursor_node_id == "docs");
+  CHECK(selection_is(f.state(), {"docs"}));
+  f.press(keys::DOWN, kShift);
+  CHECK(selection_is(f.state(), {"guide.md"}));
+}
+
+TEST(tree_keys_belong_to_whatever_holds_focus) {
+  TreeFixture f;
+  f.outside_button = true;
+  f.frame();
+  f.state().select_only("README");
+  f.frame();
+  f.h.context().set_focus(f.outside_id);
+  f.press(keys::DOWN);
+  CHECK(f.state().selected_node_id == "README");
+  CHECK(f.h.context().focus_id != f.outside_id);
+
+  TreeFixture g;
+  g.start_expanded({"src"});
+  g.press(keys::TAB);
+  CHECK(g.h.context().focus_id == g.row_entity("main.cpp")->id);
+  g.press(keys::DOWN);
+  CHECK(g.state().cursor_node_id == "ui");
+
+  TreeFixture h;
+  h.cfg.keyboard_navigation = false;
+  h.start_expanded({"src"});
+  h.press(keys::DOWN);
+  CHECK(h.h.context().focus_id == h.row_entity("main.cpp")->id);
+  CHECK(h.state().selected_node_id.empty());
+}
+
+TEST(tree_cursor_scrolls_into_view) {
+  TreeFixture f;
+  f.roots.clear();
+  for (int i = 0; i < 30; i++)
+    f.roots.push_back({"row " + std::to_string(i), {}, true});
+  f.box = ComponentConfig{}.with_size(
+      ComponentSize{pixels(300.f), pixels(140.f)});
+  f.frame();
+  auto &scroll_entity =
+      UICollectionHolder::getEntityForID(f.h.find("tree_scroll")->id).asE();
+  auto &scroll = scroll_entity.get<HasScrollView>();
+  CHECK(scroll.scroll_offset.y == 0.f);
+
+  f.press(keys::END);
+  CHECK(f.state().cursor_node_id == "row 29");
+  CHECK(scroll.scroll_offset.y > 0.f);
+  CHECK_APPROX(scroll.scroll_offset.y, scroll.scroll_target.y);
+  const RectangleType view = scroll_entity.get<UIComponent>().rect();
+  const RectangleType last = f.row_rect("row 29");
+  CHECK(last.y >= view.y - 0.5f);
+  CHECK(last.y + last.height <= view.y + view.height + 0.5f);
+
+  f.press(keys::UP);
+  const float settled = scroll.scroll_offset.y;
+  f.press(keys::UP);
+  CHECK_APPROX(scroll.scroll_offset.y, settled);
+
+  f.press(keys::HOME);
+  CHECK_APPROX(scroll.scroll_offset.y, 0.f);
+  CHECK_APPROX(f.row_rect("row 0").y, view.y);
+}
+
+TEST(tree_custom_row_gets_the_cursor) {
+  TreeFixture f(true);
+  std::vector<TreeRowInfo> seen;
+  std::vector<std::string> names;
+  f.cfg.render_row = [&](Entity &row, const std::string &name,
+                         const TreeRowInfo &info) {
+    seen.push_back(info);
+    names.push_back(name);
+    div(f.h.context(), mk(row, 0),
+        ComponentConfig{}
+            .with_size(ComponentSize{expand(), percent(1.f)})
+            .with_label(name)
+            .with_skip_tabbing(true));
+  };
+  f.start_expanded({"src"});
+  f.press(keys::DOWN);
+  seen.clear();
+  names.clear();
+  f.press(keys::DOWN, kPrimary);
+  CHECK(names.size() == seen.size());
+  for (size_t i = 0; i < names.size(); i++) {
+    CHECK(seen[i].visible_index == static_cast<int>(i));
+    if (names[i] == "main.cpp")
+      CHECK(seen[i].selected && !seen[i].cursor);
+    if (names[i] == "ui")
+      CHECK(!seen[i].selected && seen[i].cursor);
+  }
+}
+
+TEST(tree_keyboard_walk_screenshot) {
+  TreeFixture f(true);
+  f.roots = {{"Manuscript",
+              {{"Chapter 1 - Arrival",
+                {{"Scene 1  The ferry", {}, true},
+                 {"Scene 2  A locked room", {}, true},
+                 {"Scene 3  Breakfast", {}, true}},
+                false},
+               {"Chapter 2 - The map",
+                {{"Scene 4  Ink and salt", {}, true},
+                 {"Scene 5  What the tide took", {}, true}},
+                false},
+               {"Chapter 3 - Ashes", {{"Scene 6  Embers", {}, true}}, false}},
+              false},
+             {"Appendix", {{"Family tree", {}, true}}, false},
+             {"Notes", {}, true}};
+  f.cfg.row_height = 37.f;
+  f.cfg.indent_width = 26.f;
+
+  const Color ink{232, 238, 248, 255};
+  const Color muted{158, 172, 194, 255};
+  f.custom_build = [&] {
+    auto &ctx = f.h.context();
+    auto screen = div(ctx, mk(f.h.root(), 0),
+                      ComponentConfig{}
+                          .with_size(ComponentSize{pixels(800.f), pixels(600.f)})
+                          .with_custom_background(Color{10, 14, 22, 255})
+                          .with_flex_direction(FlexDirection::Column)
+                          .with_padding(Padding::all(pixels(30.f)))
+                          .with_gap(pixels(16.f))
+                          .with_debug_name("shot_root"));
+    div(ctx, mk(screen.ent(), 90),
+        ComponentConfig{}
+            .with_label("Document outline")
+            .with_size(ComponentSize{expand(), pixels(34.f)})
+            .with_custom_text_color(ink)
+            .with_font_size(26.f)
+            .with_debug_name("shot_title"));
+    auto body = div(ctx, mk(screen.ent(), 91),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{expand(), pixels(446.f)})
+                        .with_flex_direction(FlexDirection::Row)
+                        .with_gap(pixels(20.f))
+                        .with_transparent_bg());
+    auto panel = div(ctx, mk(body.ent(), 0),
+                     ComponentConfig{}
+                         .with_size(ComponentSize{pixels(438.f), pixels(446.f)})
+                         .with_custom_background(Color{20, 28, 42, 255})
+                         .with_border(Color{58, 74, 102, 255}, pixels(1.f))
+                         .with_padding(Padding::all(pixels(10.f)))
+                         .with_flex_direction(FlexDirection::Column));
+    auto result = tree_view(ctx, mk(panel.ent(), 0), f.roots, f.cfg,
+                            ComponentConfig{}
+                                .with_size(ComponentSize{expand(), expand()})
+                                .with_custom_text_color(ink)
+                                .with_font_size(19.f));
+    auto side = div(ctx, mk(body.ent(), 1),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{expand(), pixels(446.f)})
+                        .with_flex_direction(FlexDirection::Column)
+                        .with_gap(pixels(8.f))
+                        .with_padding(Padding::all(pixels(6.f)))
+                        .with_transparent_bg());
+    const auto line = [&](int index, const std::string &text, Color color,
+                          float size = 17.f, float height = 24.f) {
+      div(ctx, mk(side.ent(), index),
+          ComponentConfig{}
+              .with_label(text)
+              .with_size(ComponentSize{expand(), pixels(height)})
+              .with_alignment(TextAlignment::Left)
+              .with_custom_text_color(color)
+              .with_font_size(size)
+              .with_skip_tabbing(true));
+    };
+    line(0, "Selected", ink, 20.f, 28.f);
+    int index = 1;
+    auto &state = result.ent().get<HasTreeViewState>();
+    for (const auto &row : tree_visible_rows(f.roots, f.cfg, state))
+      if (state.is_selected(row.id))
+        line(index++, "-  " + row.id, Color{150, 194, 255, 255}, 16.f);
+    line(20, "", muted, 16.f, 14.f);
+    line(21, "How it got there", ink, 20.f, 28.f);
+    line(22, "Right, Right opens a chapter", muted, 16.f);
+    line(23, "Shift+Down x3 takes the range", muted, 16.f);
+    line(24, "Cmd/Ctrl+Down walks off it", muted, 16.f);
+    line(25, "Cmd/Ctrl+Space adds one more", muted, 16.f);
+    div(ctx, mk(screen.ent(), 92),
+        ComponentConfig{}
+            .with_label("Arrows walk visible rows only. Left goes to the parent, Home and End take the ends.")
+            .with_size(ComponentSize{expand(), pixels(44.f)})
+            .with_custom_text_color(muted)
+            .with_font_size(16.f)
+            .with_skip_tabbing(true));
+    return result;
+  };
+
+  f.start_expanded({"Manuscript", "Chapter 2 - The map"});
+  f.press(keys::DOWN);
+  f.press(keys::RIGHT);
+  f.press(keys::RIGHT);
+  f.press(keys::DOWN, kShift);
+  f.press(keys::DOWN, kShift);
+  f.press(keys::DOWN, kShift);
+  f.press(keys::DOWN, kPrimary);
+  f.press(keys::DOWN, kPrimary);
+  f.press(keys::SPACE, kPrimary);
+  CHECK(f.state().cursor_node_id == "Scene 5  What the tide took");
+  CHECK(f.state().selected_node_ids.size() == 5);
+  CHECK(f.state().selection_anchor_id == "Scene 5  What the tide took");
+  f.mouse_to(-50.f, -50.f);
+  f.frame();
+
+  FontManager fonts;
+  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
+  graphics::begin_frame();
+  graphics::clear_background(Color{10, 14, 22, 255});
+  RenderImm<Action>{}.for_each_with_derived(f.h.root(), f.h.context(), fonts,
+                                            0.f);
+  graphics::end_frame();
+  auto png = capture_render_texture_png(graphics::get_render_texture());
+  CHECK(png.has_value());
+  if (!png)
+    return;
+  const std::filesystem::path out = "/tmp/wordproc-wp-p04b-tree-keyboard.png";
+  std::ofstream file(out, std::ios::binary);
+  file.write(reinterpret_cast<const char *>(png->bytes.data()),
+             static_cast<std::streamsize>(png->bytes.size()));
+  file.close();
+  CHECK(std::filesystem::file_size(out) > 1000);
+}
+
+int main() {
+  graphics::Config config;
+  config.display = graphics::DisplayMode::Headless;
+  config.width = 800;
+  config.height = 600;
+  if (!graphics::init(config))
+    return 1;
+  const int result = ui_test::run_registered_tests("tree_view tests");
+  graphics::shutdown();
+  return result;
+}
+
