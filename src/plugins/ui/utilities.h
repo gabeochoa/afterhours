@@ -346,7 +346,7 @@ struct UIPluginPostUpdateBridge : System<> {
 };
 
 // Bridge system: runs UI render systems on UI collection entities.
-// Renderer is template argument: runtime bool instantiated both.
+// Runtime bool instantiated both.
 template<typename InputAction, bool Batched>
 struct UIPluginRenderBridge : System<> {
     std::vector<std::unique_ptr<SystemBase>> systems;

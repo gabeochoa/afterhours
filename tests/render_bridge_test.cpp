@@ -1,4 +1,4 @@
-// Both registered on purpose; symbol claim is a compile probe.
+// Both registered; symbols are probe.
 
 #ifndef AFTER_HOURS_USE_NONE
 #define AFTER_HOURS_USE_NONE 1
@@ -63,7 +63,6 @@ static void check_bridge(SystemManager &systems, ui::DefaultAction toggle) {
   CHECK(debug != nullptr);
   CHECK(debug && debug->toggle_action == toggle);
 
-  // Tooltip still paints after the UI, and the caller's system after that.
   CHECK(dynamic_cast<ui::RenderTooltip<ui::DefaultAction> *>(
             systems.render_systems_[1].get()) != nullptr);
   CHECK(dynamic_cast<Marker *>(systems.render_systems_[2].get()) != nullptr);
