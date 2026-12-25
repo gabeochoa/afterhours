@@ -715,7 +715,7 @@ TEST(a_fixed_slider_thumb_keeps_its_size_on_any_track) {
     if (!handle || !bg)
       continue;
     CHECK_APPROX(handle->rect().width, thumb);
-    CHECK_APPROX(handle->rect().height, thumb); // round, not an ellipse
+    CHECK_APPROX(handle->rect().height, thumb);
     CHECK(row.cmp().rect().height >= 44.f);
     CHECK_APPROX(handle->rect().x - bg->rect().x,
                  0.5f * (bg->rect().width - thumb));
@@ -838,7 +838,7 @@ namespace {
 float slide_x_of(Entity &e) {
   return e.has<HasUIModifiers>() ? e.get<HasUIModifiers>().translate_x : 0.f;
 }
-} // namespace
+}
 
 TEST(stepper_labels_slide_the_way_the_selection_went) {
   ImmTestHarness h;
@@ -864,7 +864,7 @@ TEST(stepper_labels_slide_the_way_the_selection_went) {
   h.begin_frame();
   emit();
   h.layout_only();
-  CHECK(slide_x_of(*labels) > 5.f); // the next value comes from the right
+  CHECK(slide_x_of(*labels) > 5.f);
   CHECK(opacity_of(*labels) < 0.2f);
   advance(h, 0.07f);
   h.begin_frame();
