@@ -498,6 +498,7 @@ lighting_zones_test \
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += bundle_test
+ALL_TESTS += game_mk_test
 ALL_TESTS += native_dialogs_macos_test
 ALL_TESTS += render_capture_metal_test
 ALL_TESTS += triangle_winding_metal_test

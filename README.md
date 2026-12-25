@@ -143,6 +143,13 @@ On raylib, if `RAYLIB_H` is not already defined, afterhours includes `<raylib.h>
 
 `examples/catalog/utility/host_types` swaps in all six types on the none backend.
 
+## Building a game
+
+`tools/game.mk` is the shared desktop build: a game names itself, its backend
+and its sources, then includes it. It carries the library translation units,
+the Windows cross-compile and packaging for both. See
+[docs/game_mk.md](docs/game_mk.md) and `examples/game_mk`.
+
 ## Packaging a desktop app (macOS)
 
 `tools/mk_bundle.sh` packages a built executable as a `.app`. Nothing in the
@@ -169,8 +176,9 @@ This pairs with the files plugin: a `.app` puts the binary in
 `Contents/MacOS`, which is what `files::get_resource_path` keys on to find
 `Contents/Resources`. Pass `--resources` and a bundled app finds its own files.
 
-Linux `.desktop` and Windows packaging are not implemented; `--platform` errors
-for them rather than producing something untested.
+Windows packaging (`--platform windows`) makes the folder a zip wants: the
+`.exe`, any `--extra-file` DLLs, and `resources/` beside it. Linux
+`.desktop` is still not implemented, and errors rather than guessing.
 
 ## Web (Emscripten / raylib)
 

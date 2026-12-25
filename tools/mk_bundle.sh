@@ -9,8 +9,7 @@
 #   	@vendor/afterhours/tools/mk_bundle.sh --exe $(EXE) \
 #   	    --name MyApp --id com.example.myapp --resources output/resources
 #
-# Only macOS .app is implemented. Linux .desktop and Windows are dispatched to
-# stubs so adding them later is additive -- see todo.md.
+# macOS .app; Windows exe/DLL/resources folder; Linux stub.
 #
 # Pairs with the files plugin: a .app puts the binary in Contents/MacOS, which
 # is exactly what files::ProvidesResourcePaths keys on to find
@@ -28,7 +27,7 @@ usage() {
 Required:
   --exe PATH            built executable to package
   --name NAME           display name (also the .app directory name)
-  --id ID               bundle identifier, e.g. com.example.myapp
+  --id ID               bundle identifier, e.g. com.example.myapp (macOS)
 
 Optional:
   --out DIR             output bundle path (default: <exe dir>/<name>.app)
@@ -36,7 +35,8 @@ Optional:
   --min-macos STR       LSMinimumSystemVersion (default 11.0)
   --category UTI        LSApplicationCategoryType
   --copyright STR       NSHumanReadableCopyright
-  --resources DIR       copied into Contents/Resources/
+  --resources DIR       copied into Contents/Resources/ (resources/ on Windows)
+  --extra-file FILE     copied beside the executable, e.g. raylib.dll (repeatable, Windows)
   --icon FILE.icns      copied in and referenced as CFBundleIconFile
   --url-scheme SCHEME   register a URL scheme (repeatable)
   --plist-extra FILE    raw <key>/<value> XML merged into the plist dict
@@ -50,6 +50,7 @@ exe="" name="" ident="" out="" resources="" icon="" plist_extra=""
 version="0.1.0" min_macos="11.0" category="" copyright=""
 sign_id="" entitlements="" platform="macos"
 url_schemes=()
+extra_files=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -68,6 +69,7 @@ while [ $# -gt 0 ]; do
     --sign)         sign_id="${2:-}"; shift 2 ;;
     --entitlements) entitlements="${2:-}"; shift 2 ;;
     --platform)     platform="${2:-}"; shift 2 ;;
+    --extra-file)   extra_files+=("${2:-}"); shift 2 ;;
     -h|--help)      usage; exit 0 ;;
     *)              die "unknown argument: $1" ;;
   esac
@@ -75,11 +77,16 @@ done
 
 [ -n "$exe" ]   || { usage >&2; die "--exe is required"; }
 [ -n "$name" ]  || { usage >&2; die "--name is required"; }
-[ -n "$ident" ] || { usage >&2; die "--id is required"; }
+if [ "$platform" = macos ]; then
+  [ -n "$ident" ] || { usage >&2; die "--id is required for macos"; }
+fi
 [ -f "$exe" ]   || die "executable not found: $exe"
 [ -z "$resources" ] || [ -d "$resources" ] || die "resources dir not found: $resources"
 [ -z "$icon" ]      || [ -f "$icon" ]      || die "icon not found: $icon"
 [ -z "$plist_extra" ] || [ -f "$plist_extra" ] || die "plist extra not found: $plist_extra"
+for f in ${extra_files[@]+"${extra_files[@]}"}; do
+  [ -f "$f" ] || die "extra file not found: $f"
+done
 
 xml_escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 plist_str() { printf '    <key>%s</key>\n    <string>%s</string>\n' "$1" "$(printf '%s' "$2" | xml_escape)"; }
@@ -172,7 +179,24 @@ EOF
 }
 
 bundle_linux()   { die "linux .desktop packaging is not implemented yet (todo.md)"; }
-bundle_windows() { die "windows packaging is not implemented yet (todo.md)"; }
+bundle_windows() {
+  case "$exe" in
+    *.exe) ;;
+    *) die "windows packaging needs a .exe, got: $exe (a native binary zipped for Windows would only fail on the player's machine)" ;;
+  esac
+  local dir="${out:-$(dirname "$exe")/$name}"
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  cp "$exe" "$dir/"
+  for f in ${extra_files[@]+"${extra_files[@]}"}; do
+    cp "$f" "$dir/"
+  done
+  if [ -n "$resources" ]; then
+    mkdir -p "$dir/resources"
+    rsync -a --delete "$resources"/ "$dir/resources"/
+  fi
+  printf '%s\n' "$dir"
+}
 
 case "$platform" in
   macos)   bundle_macos ;;
