@@ -447,6 +447,8 @@ lighting_zones_test \
 	blob_shadow_test \
 	world_label_test \
 	impostor_atlas_test \
+	texture_atlas_test \
+	texture_atlas_raylib_test \
 	render_view_test \
 	image_test \
 	image_raylib_test \
@@ -502,6 +504,7 @@ ALL_TESTS += native_dialogs_macos_test
 ALL_TESTS += render_capture_metal_test
 ALL_TESTS += triangle_winding_metal_test
 ALL_TESTS += image_metal_test
+ALL_TESTS += texture_atlas_metal_test
 ALL_TESTS += texture_usable_metal_test
 # Sokol is Metal here, so macOS-only; renders headless, no window.
 ALL_TESTS += sokol_blend_test
@@ -964,6 +967,13 @@ $(OUT)/sokol_effect_uniforms_test: ../src/plugins/files.cpp
 
 $(OUT)/image_raylib_test: image_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/texture_atlas_test: $(YYJSON_OBJ)
+$(OUT)/texture_atlas_raylib_test: texture_atlas_test.cpp $(YYJSON_OBJ)
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $(filter %.cpp %.o,$^) $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/texture_atlas_metal_test: texture_atlas_test.cpp ../examples/web/sokol_impl.cc $(YYJSON_OBJ)
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) -x none $(YYJSON_OBJ) $(SOKOL_FRAMEWORKS) -o $@
 
 $(OUT)/logging_stubs_replace_test: logging_stubs_test.cpp
 	$(CXX) $(CXXFLAGS_T) -DLOGGING_STUBS_REPLACE $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@

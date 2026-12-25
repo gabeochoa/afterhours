@@ -225,6 +225,12 @@ Put the assertion after whatever loads the shaders. Startup loads count, since n
 
 Use `ComponentConfig{}.with_image_tint({255, 120, 60, 200})` with `image`, `sprite`, `image_button`, or `with_texture`. RGB multiplies the source pixels; tint alpha multiplies the widget's opacity and ancestor opacity. Omitting the option restores white tint on a reused widget. Backgrounds and labels keep their own colors.
 
+## Texture atlases
+
+`make -C tools/texture_atlas`, then `output/texture_atlas <folder> <out.png> <out.json>`, packs a folder of PNGs into a sheet and a JSON region manifest, and `src/plugins/texture_atlas.h` loads and draws it by name (`TextureAtlasLibrary::get().load(...)`, `draw_region(...)`, `group(...)`). File stems become region names, subfolders become groups, and placement comes from the shelf packer in `impostor_atlas.h`, so unequal sprites, padding, and a hard sheet size all behave the way they already do there.
+
+The manifest records the sheet relative to itself, so keeping sheets in `images/` and manifests in `config/` needs no second path. The loader also reads toss's `atlas`/`regions` manifests and Chef's grouped `meta`/`groups`/`frames` output, where region names keep their `.png`. A stale size, a region past the sheet, or a group naming a sprite that isn't there fails the whole load rather than dropping one sprite quietly. Loading needs a real backend, since the none backend makes no textures; `parse_texture_atlas_manifest` still gives a none-backend test the regions. Targets using the header compile `vendor/yyjson/yyjson.c`, as any user of `json.h` must.
+
 ## Text visibility assertions
 
 `expect_text "Label"` accepts a label whose bounds overlap the window and all ancestor clips by at least one pixel. `expect_text_fully_visible "Label"` requires its entire label bounds inside that area. Both use substring matching and work with immediate and batched rendering, including composed styled labels. These are bounds checks, not tests for glyph occlusion by another widget.
