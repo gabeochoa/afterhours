@@ -57,4 +57,4 @@ inline float draw_queue(const Queue &queue, RectangleType rect,
   return y > rect.y ? y - style.gap - rect.y : 0.0f;
 }
 
-} // namespace afterhours::notifications
+}

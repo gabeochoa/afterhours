@@ -135,4 +135,4 @@ private:
   std::uint64_t next_sequence_ = 1;
 };
 
-} // namespace afterhours::notifications
+}

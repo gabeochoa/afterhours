@@ -26,7 +26,7 @@ static void queue_logic() {
                              .lines = {"Signal weak."},
                              .priority = 0,
                              .key = "comms",
-                             .duration = 0.f}); // permanent
+                             .duration = 0.f});
     q.post("SYSTEM", "Scanner ready", 4.f);
     q.post({.sender = "LAB", .lines = {"Sample logged"}, .priority = 3});
     check(senders(q) == std::vector<std::string>{"LAB", "COMMS"},
@@ -66,7 +66,7 @@ static void queue_logic() {
     const Id high = q.post({.sender = "HIGH", .lines = {"now"}, .priority = 5,
                             .duration = 1.f});
     check(q.current()->id == high, "a later high priority takes the screen");
-    q.update(1.f); // HIGH expires
+    q.update(1.f);
     check(q.current()->id == low && near(q.current()->elapsed, 3.f),
           "the displaced item resumes with its 3s, not from zero");
     q.set_paused(low, true);
@@ -143,7 +143,7 @@ int main() {
           .duration = 8.f});
   q.post({.sender = "LAB", .lines = {"Sample logged"}, .priority = 1,
           .duration = 8.f});
-  q.update(4.f); // timed bars half spent
+  q.update(4.f);
   float used = 0.f;
   auto before = render(q, "RAW QUEUE  -  COMMS LAST", used);
   const DrawStyle style;
