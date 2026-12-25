@@ -94,7 +94,7 @@ enum class ScreenshotDiffStatus {
   InvalidImage,        // empty or truncated frame
   InvalidLogicalSize,  // non-positive, or beyond ImageLimits
   InvalidRegion,       // empty, non-finite, or not inside the frame
-  InvalidTolerance,    // a budget no comparison could mean
+  InvalidTolerance,
 };
 
 struct ScreenshotDiff {

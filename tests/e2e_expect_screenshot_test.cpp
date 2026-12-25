@@ -532,7 +532,7 @@ TEST(per_screen_tolerance_only_loosens_the_screen_it_names) {
   CHECK(export_image(scene(320, 180), dir / "lava.png"));
   CHECK(export_image(scene(320, 180), dir / "quiet.png"));
   const auto current = dir / "current.png";
-  CHECK(export_image(scene(320, 180, false), current)); // tower gone, ~6%
+  CHECK(export_image(scene(320, 180, false), current));
 
   ScreenshotBaselineOptions opts;
   opts.baseline_dir = dir.string();
@@ -576,7 +576,7 @@ TEST(a_tighter_screen_and_an_impossible_budget) {
 
   ScreenshotBaselineOptions opts;
   opts.baseline_dir = dir.string();
-  opts.max_mismatch_pct = 5.0; // globally forgiving
+  opts.max_mismatch_pct = 5.0;
   opts.per_screen["hud"] = {.max_mismatch_pct = 0.0};
   CHECK(check_screenshot_baseline(current, "hud", opts).status ==
         ExpectScreenshotStatus::Mismatch);
