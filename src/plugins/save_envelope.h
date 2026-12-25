@@ -34,7 +34,7 @@ inline std::string base64_encode(std::string_view data) {
   return out;
 }
 
-// Whitespace is ignored so a pasted, line-wrapped copy still decodes.
+// Whitespace ignored: pasted, line-wrapped copies decode.
 inline std::optional<std::string> base64_decode(std::string_view text) {
   std::string cleaned;
   cleaned.reserve(text.size());
@@ -74,7 +74,7 @@ inline std::optional<std::string> base64_decode(std::string_view text) {
         return std::nullopt;
       v = (v << 6) | static_cast<std::uint32_t>(value);
     }
-    // The bits padding replaces must be zero, or two spellings decode alike.
+    // Padding bits must be zero, or two spellings decode alike.
     if ((pad == 1 && (v & 0xFF) != 0) || (pad == 2 && (v & 0xFFFF) != 0))
       return std::nullopt;
     out.push_back(static_cast<char>((v >> 16) & 0xFF));
@@ -154,7 +154,6 @@ inline std::string_view trim(std::string_view text) {
 }
 
 // One copy-pasteable line: afterhours-save/1 <written-at> <checksum> <base64>
-// The checksum covers the stamp too, so editing either half is refused.
 inline std::string encode_envelope(std::string_view payload,
                                    std::int64_t written_at) {
   std::string out = "afterhours-save/1 ";
@@ -228,7 +227,7 @@ RestoreStatus restore_envelope(std::string_view text, Decode &&decode,
                                        : RestoreStatus::WriteFailed;
 }
 
-// Unknown/backwards clocks give 0; the game's call what an hour is worth.
+// Unknown/backwards clocks give 0.
 inline std::int64_t clamped_elapsed_seconds(std::int64_t written_at,
                                             std::int64_t now,
                                             std::int64_t max_seconds) {

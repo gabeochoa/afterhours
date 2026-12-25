@@ -15,7 +15,7 @@ enum class BestDirection { Higher, Lower };
 
 struct ProgressResult;
 
-// Integers only (milliseconds, centimetres); a key keeps one kind.
+// Integers only; a key keeps one kind.
 class ProgressStore {
 public:
   bool set_flag(std::string_view key, bool value) {
@@ -78,7 +78,7 @@ public:
     return it->second.value;
   }
 
-  // True only the first time, which is when a game shows its notice.
+  // True only the first time.
   bool earn_badge(std::string_view key) { return earn(key, Kind::Badge); }
   [[nodiscard]] bool has_badge(std::string_view key) const {
     return find(key, Kind::Badge) != nullptr;
@@ -112,7 +112,7 @@ public:
     return encode_envelope(payload, written_at);
   }
 
-  // All or nothing: any malformed line refuses the whole store.
+  // Any malformed line refuses the whole store.
   static ProgressResult decode(std::string_view text);
   static ProgressResult decode(const Envelope &envelope);
 

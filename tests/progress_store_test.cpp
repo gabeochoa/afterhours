@@ -16,7 +16,7 @@ void check(bool ok, const char *what) {
   }
 }
 
-// Rockbottom's current ledger and stable badge ids, checked 2026-12-19.
+// Rockbottom's stable badge ids (2026-12-19).
 constexpr std::array<std::string_view, 21> BADGES = {
     "splash", "upgrade", "shelf",   "no-bounce", "five",     "exact",
     "fifty-one", "sixty-five", "eighty-eight", "eighty-nine", "long",
