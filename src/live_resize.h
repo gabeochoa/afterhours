@@ -1,7 +1,6 @@
 #pragma once
 
-// Same-step live-resize switch and counts, shared by backend, window code
-// and tests. Environment wins so a gate can control a shipped binary.
+// Environment wins so a gate can control a shipped binary.
 #include <atomic>
 #include <cctype>
 #include <cstdlib>
