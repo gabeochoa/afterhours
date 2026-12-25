@@ -184,7 +184,7 @@ inline size_t byte_at_grapheme(std::string_view text, size_t index) {
   return at;
 }
 
-} // namespace detail
+}
 
 template <typename MeasureFn>
 std::optional<Position> position_at(std::span<const Row> rows,
@@ -572,6 +572,6 @@ struct Controller {
   }
 };
 
-} // namespace source_selection
-} // namespace ui
-} // namespace afterhours
+}
+}
+}

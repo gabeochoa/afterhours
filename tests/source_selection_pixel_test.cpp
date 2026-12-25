@@ -25,7 +25,7 @@ ComponentConfig text(float x, float y, float w, const std::string &label,
       .with_alignment(TextAlignment::Left)
       .with_custom_text_color(color);
 }
-} // namespace
+}
 
 TEST(selection_stays_painted_after_its_start_is_culled) {
   std::string source_text;

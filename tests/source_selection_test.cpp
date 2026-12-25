@@ -25,7 +25,7 @@ void select(Controller &c, Position anchor, Position head) {
   c.head = head;
   c.has_caret = true;
 }
-} // namespace
+}
 
 TEST(copy_is_byte_exact_bounded_and_refuses_instead_of_truncating) {
   Controller controller;
