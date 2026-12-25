@@ -168,7 +168,6 @@ int main() {
     check(saw_world, "text records draw_text content");
   }
 
-  // Public take_screenshot: this binary did not link before it was defined.
   {
     const auto path = std::filesystem::temp_directory_path() /
                       "afterhours-sokol-take-screenshot.png";

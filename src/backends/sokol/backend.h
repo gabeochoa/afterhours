@@ -1643,7 +1643,6 @@ inline AutoRegister auto_register{};
 
 } // namespace afterhours::graphics
 
-// Headless capture under the public name; windowed refuses below.
 inline void
 afterhours::graphics::MetalPlatformAPI::take_screenshot(const char *filename) {
   namespace detail_state = afterhours::graphics::metal_detail;
