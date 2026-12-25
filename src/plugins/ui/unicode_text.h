@@ -9,7 +9,7 @@
 namespace afterhours {
 namespace ui {
 namespace unicode {
-// Not ICU/UAX-complete; unspaced Thai has no dictionary here (U+200B or emergency wrap).
+// Not ICU; no Thai dictionary (U+200B/emergency wrap).
 
 struct Decoded {
   uint32_t cp = 0;
@@ -302,7 +302,7 @@ inline constexpr Range kDigits[] = {
     {0x1E4F0, 0x1E4F9}, {0x1E5F1, 0x1E5FA}, {0x1E950, 0x1E959}, {0x1FBF0, 0x1FBF9},
 };
 
-} // namespace detail
+}
 
 inline bool is_letter(uint32_t cp) { return detail::in_ranges(detail::kLetters, cp); }
 inline bool is_mark(uint32_t cp) { return detail::in_ranges(detail::kMarks, cp); }
@@ -422,6 +422,6 @@ inline bool may_break_between(uint32_t before, uint32_t after) {
   return is_emoji(before) && is_emoji(after);
 }
 
-} // namespace unicode
-} // namespace ui
-} // namespace afterhours
+}
+}
+}

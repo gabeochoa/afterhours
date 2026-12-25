@@ -149,7 +149,7 @@ inline size_t next_grapheme_end(std::string_view text, size_t i) {
   }
   if (cp == '\n' || cp < 0x20 || (cp >= 0x7F && cp <= 0x9F))
     return i;
-  bool joined = is_prepend(cp); // the next codepoint belongs to this one
+  bool joined = is_prepend(cp);
   int regional = is_regional(cp) ? 1 : 0;
   Jamo jamo = jamo_of(cp);
   while (i < text.size()) {

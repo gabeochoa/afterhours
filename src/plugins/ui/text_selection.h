@@ -593,7 +593,7 @@ inline std::vector<WordSegment> segments(std::string_view text,
   return split_word_segments(text, policy == WordPolicy::Identifier,
                              policy == WordPolicy::Path);
 }
-} // namespace detail_sel_words
+}
 
 inline size_t find_word_start(std::string_view text, size_t pos,
                               WordPolicy policy = WordPolicy::Prose) {

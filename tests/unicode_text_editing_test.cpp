@@ -66,28 +66,28 @@ TEST(the_caret_and_delete_move_by_grapheme) {
   CHECK(stops.back() == text.size());
   ti::move_cursor_left(s);
   CHECK(s.cursor_position == text.size() - 1);
-  CHECK(ti::delete_before_cursor(s)); // कि, whole
+  CHECK(ti::delete_before_cursor(s));
   CHECK(s.text() == "aक्ष🇺🇸b");
-  CHECK(ti::delete_before_cursor(s)); // the flag, whole
+  CHECK(ti::delete_before_cursor(s));
   CHECK(s.text() == "aक्षb");
   s.cursor_position = 1;
-  CHECK(ti::delete_at_cursor(s)); // the conjunct, whole
+  CHECK(ti::delete_at_cursor(s));
   CHECK(s.text() == "ab");
 }
 
 TEST(max_length_counts_codepoints_not_bytes) {
   ti::HasTextInputState s;
   s.max_length = 3;
-  CHECK(ti::insert_char(s, 0x8A2D)); // 設
-  CHECK(ti::insert_char(s, 0x5B9A)); // 定
-  CHECK(ti::insert_char(s, 0x753B)); // 画
+  CHECK(ti::insert_char(s, 0x8A2D));
+  CHECK(ti::insert_char(s, 0x5B9A));
+  CHECK(ti::insert_char(s, 0x753B));
   CHECK(!ti::insert_char(s, 0x9762));
   CHECK(s.text() == "設定画");
   CHECK(s.text_size() == 9);
 
   ti::HasTextInputState p;
   p.max_length = 4;
-  ti::insert_pasted_text(p, "a🇺🇸bcdef"); // flag is two codepoints
+  ti::insert_pasted_text(p, "a🇺🇸bcdef");
   CHECK(unicode::codepoint_count(p.text()) == 4);
   CHECK(p.text() == "a🇺🇸b");
 
@@ -107,7 +107,7 @@ TEST(max_length_counts_codepoints_not_bytes) {
 
 TEST(with_max_length_reaches_both_widgets_and_keeps_host_text) {
   ui_test::ImmTestHarness h;
-  std::string text = "設定画面です"; // longer than the limit on purpose
+  std::string text = "設定画面です";
   h.begin_frame();
   auto result = imm::text_input(
       h.context(), mk(h.root(), 0), text,
@@ -142,7 +142,7 @@ TEST(alt_arrow_stops_at_ideographs) {
     p = ts::find_word_end(text, p);
     ends.push_back(p);
   }
-  CHECK(ends.size() == 5); // 設 定 の 画 面
+  CHECK(ends.size() == 5);
   CHECK(ts::find_word_start(text, text.size()) == text.size() - 3);
   CHECK(ts::select_word_at(text, 4) == std::make_pair(size_t{3}, size_t{6}));
 
@@ -161,7 +161,7 @@ TEST(words_keep_what_they_are_inside) {
   CHECK(ts::select_word_at("price 1,000.50 today", 8) ==
         std::make_pair(size_t{6}, size_t{14}));
   CHECK(ts::select_word_at("at 12:30 pm", 4) == std::make_pair(size_t{3}, size_t{8}));
-  CHECK(ts::find_word_end("done. Next", 0) == 4); // trailing stop isn't the word
+  CHECK(ts::find_word_end("done. Next", 0) == 4);
   CHECK(ts::select_word_at("abc123 x", 2) == std::make_pair(size_t{0}, size_t{6}));
   CHECK(ts::select_word_at("café λ", 2).second == std::string("café").size());
   const std::string hindi = "नमस्ते दुनिया";
@@ -185,8 +185,8 @@ TEST(word_units_split_cjk_and_keep_punctuation) {
   CHECK(words.size() == 5);
   split_words("Hello, world!", words);
   CHECK(words.size() == 2);
-  CHECK(words[0].end == 6); // the comma rides with Hello
-  split_words("a　b", words); // U+3000
+  CHECK(words[0].end == 6);
+  split_words("a　b", words);
   CHECK(words.size() == 2);
   split_words("カタカナ 設定", words);
   CHECK(words.size() == 3);

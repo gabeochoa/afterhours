@@ -597,7 +597,7 @@ inline void warn_on_missing_glyphs(const raylib::Font font, const char *text) {
     i += advance > 0 ? advance : 1;
     if (cp < 0x80 || font_coverage::is_invisible_modifier(
                          static_cast<uint32_t>(cp)))
-      continue; // ASCII, or a zero-width space doing its job invisibly
+      continue;
     if (font_has_glyph(font, cp))
       continue;
     warn_once(0x110000 + cp,
