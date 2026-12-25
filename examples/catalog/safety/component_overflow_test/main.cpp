@@ -1,5 +1,3 @@
-// One id per type, never shared; the test covers the overflow.
-
 #include <cstdio>
 #include <set>
 

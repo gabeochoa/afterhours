@@ -80,7 +80,7 @@ ChildResult run_overflow_child(const char *self) {
     close(pipe_fds[0]);
     close(pipe_fds[1]);
     execl(self, self, "--overflow-child", static_cast<char *>(nullptr));
-    _exit(127); // exec failed; the parent reports it as a failed check
+    _exit(127);
   }
   close(pipe_fds[1]);
   std::string output;
@@ -147,7 +147,7 @@ void concurrent_first_use() {
         "components raced into existence don't share a slot");
 }
 
-} // namespace
+}
 
 int main(int argc, char **argv) {
   if (argc > 1 && std::strcmp(argv[1], "--overflow-child") == 0)

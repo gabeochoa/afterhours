@@ -25,7 +25,7 @@ using ComponentID = size_t;
 
 namespace components {
 namespace internal {
-// No id is safe to return on overflow, so abort; stderr survives lean logging.
+// Abort: no id is safe, and stderr survives lean logging.
 inline ComponentID get_unique_id(std::string_view type) noexcept {
   static std::atomic<ComponentID> next_id{0};
   const ComponentID id = next_id.fetch_add(1, std::memory_order_relaxed);
