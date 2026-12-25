@@ -19,7 +19,7 @@ Entity &entity_for(UIComponent *cmp) {
   return UICollectionHolder::getEntityForID(cmp->id).asE();
 }
 
-// One call site: mk() hashes the source location, so two lines are two gutters.
+// One call site: mk() hashes location, so two lines make two gutters.
 LineGutterResult build(ImmTestHarness &h, const LineGutterConfig &cfg,
                        float height = 200.f,
                        ComponentConfig config = ComponentConfig{}) {
@@ -62,7 +62,7 @@ GutterColumn counting_column(const char *name, float width,
           .render = [&seen](Entity &, size_t line) { seen.insert(line); }};
 }
 
-} // namespace
+}
 
 TEST(only_lines_touching_the_viewport_are_built) {
   ImmTestHarness h;

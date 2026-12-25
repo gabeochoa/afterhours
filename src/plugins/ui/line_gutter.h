@@ -22,10 +22,10 @@ namespace ui {
 
 namespace imm {
 
-/// render(slot, line) should ignore pointer events, so the slot keeps the click.
+/// render must ignore pointer events, or the slot loses the click.
 struct GutterColumn {
   std::string name;
-  // pixels() units; zero on a numbers column measures the widest number.
+  // pixels() units; 0 on numbers measures the widest number.
   float width = 18.f;
   std::function<void(Entity &slot, size_t line)> render = nullptr;
   bool clickable = true;
@@ -39,13 +39,12 @@ struct GutterColumn {
 struct LineGutterConfig {
   size_t line_count = 0;
   float line_height = 20.f;
-  // Resolved pixels, like HasScrollView::scroll_offset; scroll_source wins.
+  // Resolved pixels; scroll_source's rendered offset wins.
   float scroll_offset = 0.f;
-  // The rendered offset is read, not the easing target.
   const Entity *scroll_source = nullptr;
   size_t first_line_number = 1;
   std::optional<size_t> current_line; // zero-based
-  // Empty means just the numbers; otherwise the columns run in order.
+  // Empty means the numbers column only.
   std::vector<GutterColumn> columns;
   float column_gap = 2.f;
   float horizontal_padding = 6.f;
@@ -58,7 +57,7 @@ struct GutterClick {
   std::string column_name;
 };
 
-/// Truthy on a click; [first_line, last_line) is what was built.
+/// Built range is [first_line, last_line).
 struct LineGutterResult {
   ElementResult element;
   std::optional<GutterClick> click;
@@ -72,7 +71,6 @@ struct LineGutterResult {
 
 namespace detail {
 
-// Pinned size, then the parent's room, then last frame, as in virtual_list.
 inline float gutter_viewport_height(const ComponentConfig &config,
                                     const Entity &entity,
                                     const Entity &parent, ScalingMode mode,
@@ -104,9 +102,8 @@ inline float gutter_viewport_height(const ComponentConfig &config,
   return measure_config(config, 0.f, available).size.y;
 }
 
-} // namespace detail
+}
 
-/// Slots touching the viewport, clipped at both edges; overscroll stays.
 LineGutterResult line_gutter(HasUIContext auto &ctx, EntityParent ep_pair,
                              const LineGutterConfig &gutter_config,
                              ComponentConfig config = ComponentConfig()) {
@@ -114,7 +111,7 @@ LineGutterResult line_gutter(HasUIContext auto &ctx, EntityParent ep_pair,
   const ScalingMode mode = config.scaling_mode.value_or(
       UIStylingDefaults::get().scaling_mode);
   const float scale = mode == ScalingMode::Adaptive ? ctx.theme.ui_scale : 1.f;
-  // Resolved pixels below, since the scroll offset already is.
+  // Scroll arrives resolved; unscaled() returns to config units.
   const auto unscaled = [scale](float resolved) {
     return scale > 0.f ? resolved / scale : resolved;
   };
@@ -132,7 +129,7 @@ LineGutterResult line_gutter(HasUIContext auto &ctx, EntityParent ep_pair,
   const size_t digits =
       std::max(gutter_config.min_digits, std::to_string(largest).size());
   float numbers_width = 0.f;
-  // Widest digit repeated: "1000" isn't the widest four-digit label.
+  // Widest digit repeated: "1000" needn't be widest.
   for (char digit = '0'; digit <= '9'; digit++)
     numbers_width = std::max(
         numbers_width,
@@ -188,14 +185,13 @@ LineGutterResult line_gutter(HasUIContext auto &ctx, EntityParent ep_pair,
     return result;
   }
 
-  // No HasScrollView yet is the normal first frame; the fallback stands in.
+  // First frame may lack HasScrollView; the fallback stands in.
   float scroll = gutter_config.scroll_offset;
   if (gutter_config.scroll_source &&
       gutter_config.scroll_source->template has<HasScrollView>())
     scroll = gutter_config.scroll_source->template get<HasScrollView>()
                  .scroll_offset.y;
 
-  // Lines whose box touches [scroll, scroll + viewport).
   const long count = static_cast<long>(gutter_config.line_count);
   const long first = std::clamp(
       static_cast<long>(std::floor(scroll / line_height)), 0L, count);
@@ -208,7 +204,6 @@ LineGutterResult line_gutter(HasUIContext auto &ctx, EntityParent ep_pair,
     return result;
 
   const size_t visible = result.last_line - result.first_line;
-  // A rounded-up recycle pool, as in virtual_list.
   constexpr size_t BLOCK = 32;
   const size_t capacity = ((visible + 4 + BLOCK - 1) / BLOCK) * BLOCK;
 
@@ -277,7 +272,6 @@ LineGutterResult line_gutter(HasUIContext auto &ctx, EntityParent ep_pair,
                         gutter_config.first_line_number + line));
       auto slot = div(ctx, mk(row.ent(), static_cast<int>(i)), slot_config);
 
-      // Drop presses recorded while this slot showed another line.
       if (column.clickable && !config.disabled) {
         auto &listener =
             slot.ent().template addComponentIfMissing<HasClickListener>(
