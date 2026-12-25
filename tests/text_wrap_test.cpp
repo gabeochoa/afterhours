@@ -462,7 +462,7 @@ float proportional(const std::string &s) {
              : c == 'm' || c == 'w' || c == 'A' || c == 'V' ? 13.f
                                                             : 8.f;
     if (i > 0)
-      width += 1.f; // spacing lives between characters
+      width += 1.f;
     if (i > 0 && ((s[i - 1] == 'A' && c == 'V') ||
                   (s[i - 1] == 'T' && c == 'o') ||
                   (s[i - 1] == 'y' && c == 'e')))
@@ -499,7 +499,7 @@ WrapWork compare_wrap_work(const std::string &text, float width) {
       });
   return {lines, want.size(), fast_calls, fast_bytes, calls, bytes};
 }
-} // namespace
+}
 
 TEST(galloping_wrap_agrees_with_the_word_by_word_walk) {
   const std::string corpus[] = {
