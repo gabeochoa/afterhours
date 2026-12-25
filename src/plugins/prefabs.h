@@ -42,9 +42,10 @@ struct Registry {
 
   OptEntity spawn(EntityCollection &collection, std::string_view name,
                   const ApplyFn &overrides) const {
-    if (!impl.contains(std::string(name))) return OptEntity{};
+    auto builder = impl.find(std::string(name));
+    if (!builder) return OptEntity{};
     Entity &entity = collection.createEntity();
-    impl.get(std::string(name))(entity);
+    builder->get()(entity);
     if (overrides) overrides(entity);
     return OptEntity{entity};
   }
