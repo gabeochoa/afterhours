@@ -873,6 +873,32 @@ inline void validate_config(const ComponentConfig &config,
   }
 }
 
+inline ComponentConfig meta_child_config(const ComponentConfig &source) {
+  ComponentConfig child;
+  child.with_background(Theme::Usage::None)
+      .with_internal(true)
+      .with_ignore_pointer_events()
+      .with_skip_grid_snap(source.skip_grid_snap)
+      .with_text_inset(0.f, 0.f);
+  child.font_name = source.font_name;
+  child.font_weight = source.font_weight;
+  child.font_size = source.font_size;
+  child.font_size_explicitly_set = source.font_size_explicitly_set;
+  child.font_size_is_default = source.font_size_is_default;
+  child.disabled = source.disabled;
+  child.hidden = source.hidden;
+  child.skip_when_tabbing = true;
+  child.takes_focus = false;
+  child.pseudo_locale_exempt = source.pseudo_locale_exempt;
+  child.letter_spacing = source.letter_spacing;
+  child.scaling_mode = source.scaling_mode;
+  child.render_layer = source.render_layer;
+  child.render_layer_offset = source.render_layer_offset;
+  child.text_stroke_config = source.text_stroke_config;
+  child.text_shadow_config = source.text_shadow_config;
+  child.text_effects_config = source.text_effects_config;
+  return child;
+}
 } // namespace detail
 
 inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
@@ -880,11 +906,102 @@ inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
                            ComponentType component_type,
                            bool enable_color = false,
                            const std::string &debug_name = "") {
-  auto [entity, parent] = ep_pair;
+  auto [entity, parent] = deref(ep_pair);
   detail::overwrite_defaults(ctx, config, component_type, enable_color);
   detail::validate_config(config, debug_name);
-  return detail::add_missing_components(ctx, entity, parent, config,
-                                        debug_name, component_type);
+
+  std::optional<ComponentConfig> source;
+  if (config.label_meta && !config.label_meta->text.empty() &&
+      !config.label.empty() &&
+      (component_type == ComponentType::Div ||
+       component_type == ComponentType::Button)) {
+    source = config;
+    if (config.accessible.name.empty())
+      config.accessible.name = config.label;
+    if (config.accessible.value.empty())
+      config.accessible.value = config.label_meta->text;
+    config.label.clear();
+    config.styled_label.clear();
+    config.rich_label = false;
+    config.label_meta.reset();
+    config.text_selectable = false;
+    config.unit_motion.reset();
+    config.flex_direction = FlexDirection::Row;
+    config.flex_wrap = FlexWrap::NoWrap;
+    config.align_items = AlignItems::Center;
+    config.justify_content = JustifyContent::FlexStart;
+    config.flex_gap = pixels(std::max(0.f, source->label_meta->gap));
+  }
+
+  const bool created = detail::add_missing_components(
+      ctx, entity, parent, config, debug_name, component_type);
+  if (!source)
+    return created;
+
+  if (source->debug_name.empty() && entity.has<UIComponentDebug>())
+    entity.get<UIComponentDebug>().set_from_label(
+        debug_name.empty() ? source->label
+                           : fmt::format("{} {}", source->label, debug_name));
+
+  const auto fits = [](const Size &s) {
+    return s.dim == Dim::Children || s.dim == Dim::Text;
+  };
+  const bool fit_width = fits(source->size.x_axis);
+  const bool fit_height = fits(source->size.y_axis);
+  const Size child_height = fit_height ? children() : percent(1.f);
+  const bool mirrored = detail::rtl_mirroring(*source);
+  const std::string base = source->debug_name.empty() ? "label" : source->debug_name;
+
+  ComponentConfig label_cfg = detail::meta_child_config(*source);
+  label_cfg.with_size(ComponentSize{fit_width ? children() : expand(1.f),
+                                    child_height})
+      .with_label(source->label)
+      .with_alignment(mirrored ? TextAlignment::Right : TextAlignment::Left)
+      .with_text_overflow(source->text_overflow == TextOverflow::Wrap
+                              ? TextOverflow::Ellipsis
+                              : source->text_overflow)
+      .with_debug_name(fmt::format("{}_label", base));
+  label_cfg.styled_label = source->styled_label;
+  label_cfg.rich_label = source->rich_label;
+  label_cfg.text_selectable = source->text_selectable;
+  label_cfg.unit_motion = source->unit_motion;
+  label_cfg.text_color_usage = source->text_color_usage;
+  label_cfg.custom_text_color = source->custom_text_color;
+  label_cfg.auto_text_color = source->auto_text_color;
+  label_cfg.text_x_offset = source->text_x_offset;
+  label_cfg.text_y_offset = source->text_y_offset;
+
+  ComponentConfig meta_cfg = detail::meta_child_config(*source);
+  meta_cfg.with_size(ComponentSize{children(), child_height})
+      .with_label(source->label_meta->text)
+      .with_alignment(mirrored ? TextAlignment::Left : TextAlignment::Right)
+      .with_text_overflow(TextOverflow::Clip)
+      .with_debug_name(fmt::format("{}_meta", base));
+  if (source->label_meta->color)
+    meta_cfg.with_custom_text_color(*source->label_meta->color);
+  else
+    meta_cfg.with_text_color(Theme::Usage::FontMuted);
+
+  auto label_pair = mk(entity, 0);
+  init_component(ctx, label_pair, label_cfg, ComponentType::Div, false,
+                 "meta_label");
+  auto meta_pair = mk(entity, 1);
+  init_component(ctx, meta_pair, meta_cfg, ComponentType::Div, false,
+                 "meta");
+
+  if (source->auto_text_color) {
+    const Color behind =
+        source->gradient
+            ? gradient_background_hint(*source->gradient)
+            : entity.has<HasColor>() && entity.get<HasColor>().color().a > 0
+                  ? entity.get<HasColor>().color()
+                  : ctx.theme.background;
+    for (Entity *child : {&label_pair.first.get(), &meta_pair.first.get()})
+      if (child->has<HasLabel>() &&
+          !child->get<HasLabel>().explicit_text_color.has_value())
+        child->get<HasLabel>().set_background_hint(behind);
+  }
+  return created;
 }
 
 template <typename Component, typename... CArgs>
