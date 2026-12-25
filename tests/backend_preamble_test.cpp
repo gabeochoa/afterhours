@@ -4,7 +4,7 @@
 #include <afterhours/ah.h>
 #include <afterhours/src/drawing_helpers.h>
 #ifdef AFTER_HOURS_USE_RAYLIB
-#include <afterhours/src/graphics.h> // none has no graphics API, by design
+#include <afterhours/src/graphics.h>
 #endif
 #include <afterhours/src/plugins/input_system.h>
 #include <afterhours/src/plugins/timer.h>

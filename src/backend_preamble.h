@@ -46,7 +46,7 @@
 namespace raylib {
 #include <raylib.h>
 #include <rlgl.h>
-} // namespace raylib
+}
 
 #if defined(__clang__)
 #pragma clang diagnostic pop
