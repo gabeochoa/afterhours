@@ -1,9 +1,6 @@
 #pragma once
 
-// Nominal bytes the library is holding: format, mip chain, samples and
-// renaming slots, keyed by backend id so re-recording replaces. Excludes
-// driver padding, the swapchain, shaders, internal batches, models, capture
-// staging, and consumer allocations. Bytes drop at unload, not at release.
+// Nominal library bytes only; drops at unload, not driver release.
 
 #include <algorithm>
 #include <cstddef>
