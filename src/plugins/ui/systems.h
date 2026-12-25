@@ -264,9 +264,9 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
     for (auto &input : inputs) {
       if (input.amount_pressed <= 0.f)
         continue;
-      output[magic_enum::enum_index<InputAction>(
-                 static_cast<InputAction>(input.action))
-                 .value()] = true;
+      if (const auto idx = magic_enum::enum_index<InputAction>(
+              static_cast<InputAction>(input.action)))
+        output[*idx] = true;
     }
     return output;
   }
@@ -276,10 +276,13 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
     context.render_cmds.clear();
     context.focus_order.clear();
     context.dt = dt;
-    context.last_action = InputAction::None;
-    context.last_action_modifiers = 0;
+    context.clear_pressed_actions();
     // Before anything builds UI, so teardown cannot free what is iterating.
     context.run_deferred();
+    // Fold a deferred scalar poke in before the collector adds its own.
+    if (context.last_action != InputAction::None)
+      context.note_pressed(context.last_action,
+                           context.last_action_modifiers);
     // Apply theme defaults first. begin_frame drops whatever theme the last
     // frame's screen set and restores the app's own, so a per-screen theme
     // cannot leak forward.
@@ -302,8 +305,11 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
         context.all_actions = inputs_as_bits(inpc.inputs());
         context.all_actions_repeat = inputs_as_bits(inpc.inputs_pressed_repeat());
         for (auto &actions_done : inpc.inputs_pressed()) {
-          context.last_action = static_cast<InputAction>(actions_done.action);
-          context.last_action_modifiers = actions_done.required_modifiers;
+          if (actions_done.amount_pressed <= 0.f)
+            continue;
+          context.note_pressed(
+              static_cast<InputAction>(actions_done.action),
+              actions_done.required_modifiers);
         }
       }
     }
@@ -1200,9 +1206,10 @@ template <typename InputAction>
 struct DispatchShortcuts : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &, UIContext<InputAction> &context,
                              float) override {
-    if (context.last_action == InputAction::None)
-      return;
-    context.dispatch_focused_shortcut(context.last_action);
+    // A declining handler leaves its action for the app.
+    for (const InputAction action : magic_enum::enum_values<InputAction>())
+      if (context.peek_pressed(action))
+        context.dispatch_focused_shortcut(action);
   }
 };
 template <typename InputAction>

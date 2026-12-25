@@ -468,7 +468,7 @@ struct Theme {
   // Whether WidgetUp/WidgetDown also move between widgets. Default true (the
   // long-standing behaviour). An app with its own directional navigation sets
   // this false so process_tabbing leaves the arrow keys alone, instead of the
-  // app having to consume them first and win a race for a single-slot action.
+  // app having to consume the press before process_tabbing sees it.
   bool arrows_tab = true;
   float focus_ring_thickness =
       3.0f; // Thickness of focus ring outline (2-3px for visibility)

@@ -466,11 +466,7 @@ struct HandleTabCommand : System<PendingE2ECommand> {
 
 // Handle 'shift_tab' - simulates Shift+Tab for reverse tabbing
 //
-// Uses set_key_held (not set_key_down) for LEFT_SHIFT so that the modifier
-// appears as "held" in the InputCollector's down-list (all_actions) but NOT
-// as "pressed" in inputs_pressed. This prevents WidgetMod from overwriting
-// WidgetNext in UIContext::last_action, which would break process_tabbing's
-// pressed(WidgetNext) check.
+// set_key_held, so the script does not press a modifier it did not ask for.
 struct HandleShiftTabCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("shift_tab"))
@@ -1073,7 +1069,7 @@ struct HandleActionCommand : System<PendingE2ECommand> {
       return;
     }
 
-    ctx->defer([ctx, action = *action] { ctx->last_action = action; });
+    ctx->defer([ctx, action = *action] { ctx->note_pressed(action); });
     cmd.consume();
   }
 };

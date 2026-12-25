@@ -12,6 +12,7 @@
 // - Concept for input action enums (instead of template parameter)
 
 #include <algorithm>
+#include <array>
 #include <bitset>
 #include <cmath>
 #include <functional>
@@ -199,8 +200,12 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   }
 
   MousePointerState mouse;
+  // Last collector entry, kept for direct readers and simulated presses.
   InputAction last_action = InputAction::None;
   uint8_t last_action_modifiers = 0;
+  InputBitset pressed_actions;
+  std::array<uint8_t, magic_enum::enum_count<InputAction>()>
+      pressed_modifiers{};
   InputBitset all_actions;
   InputBitset all_actions_repeat;
 
@@ -536,8 +541,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     prev_focus_index = -1;
     render_cmds.clear();
     input_gates.clear();
-    last_action = InputAction::None;
-    last_action_modifiers = 0;
+    clear_pressed_actions();
     all_actions.reset();
     all_actions_repeat.reset();
   }
@@ -607,35 +611,80 @@ template <typename InputAction> struct UIContext final : BaseComponent {
                                                          : is_mouse_click(id);
   }
 
-  [[nodiscard]] bool pressed(const InputAction &name) {
-    bool a = last_action == name;
-    if (a) {
-      // ui::sounds::select();
-      last_action = InputAction::None;
+  // Out-of-enum gameplay ids never land here; the scalar follows valid ones.
+  void note_pressed(InputAction action, uint8_t modifiers = 0) {
+    const auto idx = magic_enum::enum_index<InputAction>(action);
+    if (!idx.has_value() || action == InputAction::None)
+      return;
+    pressed_actions.set(*idx);
+    pressed_modifiers[*idx] = modifiers;
+    last_action = action;
+    last_action_modifiers = modifiers;
+  }
+
+  void clear_pressed_actions() {
+    last_action = InputAction::None;
+    last_action_modifiers = 0;
+    pressed_actions.reset();
+    pressed_modifiers.fill(0);
+  }
+
+  // The scalar counts too: poking it simulates a press.
+  [[nodiscard]] bool peek_pressed(const InputAction &name) const {
+    if (name == InputAction::None)
+      return false;
+    const auto idx = magic_enum::enum_index<InputAction>(name);
+    return (idx.has_value() && pressed_actions.test(*idx)) ||
+           last_action == name;
+  }
+
+  void consume_pressed(const InputAction &name) {
+    if (const auto idx = magic_enum::enum_index<InputAction>(name)) {
+      pressed_actions.reset(*idx);
+      pressed_modifiers[*idx] = 0;
     }
-    return a;
+    if (last_action == name) {
+      last_action = InputAction::None;
+      last_action_modifiers = 0;
+    }
+  }
+
+  [[nodiscard]] bool pressed(const InputAction &name) {
+    if (!peek_pressed(name))
+      return false;
+    consume_pressed(name);
+    return true;
   }
 
   [[nodiscard]] bool pressed_exact(const InputAction &name) {
-    if (last_action != name) return false;
-    if (input::get_current_modifiers() != last_action_modifiers) return false;
-    last_action = InputAction::None;
+    if (!peek_pressed(name))
+      return false;
+    const auto idx = magic_enum::enum_index<InputAction>(name);
+    const uint8_t wanted = idx.has_value() && pressed_actions.test(*idx)
+                               ? pressed_modifiers[*idx]
+                               : last_action_modifiers;
+    if (input::get_current_modifiers() != wanted)
+      return false;
+    consume_pressed(name);
     return true;
   }
 
   [[nodiscard]] bool pressed_or_repeat(const InputAction &name) {
     if (pressed(name)) return true;
-    size_t idx = magic_enum::enum_index<InputAction>(name).value();
-    bool a = all_actions_repeat[idx];
-    if (a) all_actions_repeat[idx] = false;
+    const auto idx = magic_enum::enum_index<InputAction>(name);
+    if (!idx.has_value()) return false;
+    bool a = all_actions_repeat[*idx];
+    if (a) all_actions_repeat[*idx] = false;
     return a;
   }
 
   [[nodiscard]] bool is_held_down(const InputAction &name) {
-    bool a = all_actions[magic_enum::enum_index<InputAction>(name).value()];
+    const auto idx = magic_enum::enum_index<InputAction>(name);
+    if (!idx.has_value()) return false;
+    bool a = all_actions[*idx];
     if (a) {
       // ui::sounds::select();
-      all_actions[magic_enum::enum_index<InputAction>(name).value()] = false;
+      all_actions[*idx] = false;
     }
     return a;
   }
@@ -652,8 +701,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       Entity &e = opt.asE();
       if (is_input_allowed(cur) && e.template has<HasShortcuts>() &&
           e.template get<HasShortcuts>().dispatch(wanted, e)) {
-        last_action = InputAction::None;
-        last_action_modifiers = 0;
+        consume_pressed(action);
         const auto idx = magic_enum::enum_index<InputAction>(action);
         if (idx.has_value()) {
           all_actions.reset(idx.value());
