@@ -145,6 +145,45 @@ concept ColorLike = requires(C c) {
 
 namespace afterhours::graphics {
 
+// Frame totals across segments; no-buffer backends report zero.
+struct FrameDrawStats {
+  std::uint64_t vertices = 0;
+  std::uint64_t commands = 0;
+  std::uint64_t uniforms = 0;
+  int segments = 0;
+  int flushes = 0;
+  int max_vertices = 0;
+  int max_commands = 0;
+  bool vertices_full = false;
+  bool uniforms_full = false;
+  bool commands_full = false;
+  bool stack_overflow = false;
+  bool stack_underflow = false;
+  bool no_context = false;
+  [[nodiscard]] bool any_error() const {
+    return vertices_full || uniforms_full || commands_full || stack_overflow ||
+           stack_underflow || no_context;
+  }
+  [[nodiscard]] bool overran() const {
+    return vertices_full || uniforms_full || commands_full;
+  }
+};
+
+namespace detail {
+inline FrameDrawStats &frame_draw_stats_current() {
+  static FrameDrawStats stats;
+  return stats;
+}
+inline FrameDrawStats &frame_draw_stats_last() {
+  static FrameDrawStats stats;
+  return stats;
+}
+} // namespace detail
+
+inline FrameDrawStats frame_draw_stats() {
+  return detail::frame_draw_stats_last();
+}
+
 struct Config {
   DisplayMode display = DisplayMode::Windowed;
   int width = 1280;
@@ -163,6 +202,9 @@ struct Config {
   // Supersample factor used when hidpi is set and there is no display to query
   // (headless capture). 2 matches a typical Retina window.
   int hidpi_scale = 2;
+  // Sokol, per segment; one primitive still has to fit in a segment.
+  int draw_buffer_vertices = 1 << 18;
+  int draw_buffer_commands = 1 << 16;
 };
 
 template <typename T>
@@ -330,6 +372,9 @@ struct RunConfig {
   int sim_steps = 1;
 
   int capture_scale = 1;
+
+  int draw_buffer_vertices = 1 << 18;
+  int draw_buffer_commands = 1 << 16;
 
   float step_dt(float wall_dt, float time_scale = 1.f) const {
     return fixed_dt > 0.f ? fixed_dt : wall_dt * time_scale;

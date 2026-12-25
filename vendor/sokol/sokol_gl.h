@@ -847,6 +847,13 @@ SOKOL_GL_API_DECL sgl_context sgl_default_context(void);
 SOKOL_GL_API_DECL int sgl_num_vertices(void);
 SOKOL_GL_API_DECL int sgl_num_commands(void);
 
+/* AFTERHOURS LOCAL PATCH: flush clears errors; refuses in begin/layers. */
+SOKOL_GL_API_DECL int sgl_num_uniforms(void);
+SOKOL_GL_API_DECL int sgl_max_vertices(void);
+SOKOL_GL_API_DECL int sgl_max_commands(void);
+SOKOL_GL_API_DECL bool sgl_flush(void);
+SOKOL_GL_API_DECL void sgl_set_begin_callback(void (*callback)(void));
+
 /* draw recorded commands (call inside a sokol-gfx render pass) */
 SOKOL_GL_API_DECL void sgl_draw(void);
 SOKOL_GL_API_DECL void sgl_context_draw(sgl_context ctx);
@@ -3029,6 +3036,11 @@ typedef struct {
 
     /* sokol-gfx resources */
     sg_buffer vbuf;
+    /* AFTERHOURS LOCAL PATCH: one vertex buffer per flushed segment. */
+    sg_buffer* vbufs;
+    int vbuf_count;
+    int vbuf_cap;
+    int vbuf_index;
     sgl_pipeline def_pip;
     sg_bindings bind;
 
@@ -3059,6 +3071,7 @@ typedef struct {
     _sgl_context_t* cur_ctx;   // may be 0!
     _sgl_pipeline_pool_t pip_pool;
     _sgl_context_pool_t context_pool;
+    void (*begin_cb)(void); /* AFTERHOURS LOCAL PATCH */
 } _sgl_t;
 static _sgl_t _sgl;
 
@@ -3484,6 +3497,19 @@ static sgl_context_desc_t _sgl_context_desc_defaults(const sgl_context_desc_t* d
 
 static void _sgl_identity(_sgl_matrix_t*);
 static sg_commit_listener _sgl_make_commit_listener(_sgl_context_t* ctx);
+
+/* AFTERHOURS LOCAL PATCH */
+static sg_buffer _sgl_make_vertex_buffer(_sgl_context_t* ctx) {
+    sg_buffer_desc vbuf_desc;
+    _sgl_clear(&vbuf_desc, sizeof(vbuf_desc));
+    vbuf_desc.size = (size_t)ctx->vertices.cap * sizeof(_sgl_vertex_t);
+    vbuf_desc.usage.vertex_buffer = true;
+    vbuf_desc.usage.stream_update = true;
+    vbuf_desc.label = "sgl-vertex-buffer";
+    sg_buffer vbuf = sg_make_buffer(&vbuf_desc);
+    SOKOL_ASSERT(SG_INVALID_ID != vbuf.id);
+    return vbuf;
+}
 static void _sgl_init_context(sgl_context ctx_id, const sgl_context_desc_t* in_desc) {
     SOKOL_ASSERT((ctx_id.id != SG_INVALID_ID) && in_desc);
     _sgl_context_t* ctx = _sgl_lookup_context(ctx_id.id);
@@ -3504,14 +3530,12 @@ static void _sgl_init_context(sgl_context ctx_id, const sgl_context_desc_t* in_d
     // create sokol-gfx resource objects
     sg_push_debug_group("sokol-gl");
 
-    sg_buffer_desc vbuf_desc;
-    _sgl_clear(&vbuf_desc, sizeof(vbuf_desc));
-    vbuf_desc.size = (size_t)ctx->vertices.cap * sizeof(_sgl_vertex_t);
-    vbuf_desc.usage.vertex_buffer = true;
-    vbuf_desc.usage.stream_update = true;
-    vbuf_desc.label = "sgl-vertex-buffer";
-    ctx->vbuf = sg_make_buffer(&vbuf_desc);
-    SOKOL_ASSERT(SG_INVALID_ID != ctx->vbuf.id);
+    ctx->vbuf_cap = 4;
+    ctx->vbufs = (sg_buffer*) _sgl_malloc_clear((size_t)ctx->vbuf_cap * sizeof(sg_buffer));
+    ctx->vbufs[0] = _sgl_make_vertex_buffer(ctx);
+    ctx->vbuf_count = 1;
+    ctx->vbuf_index = 0;
+    ctx->vbuf = ctx->vbufs[0];
     ctx->bind.vertex_buffers[0] = ctx->vbuf;
 
     sg_pipeline_desc def_pip_desc;
@@ -3559,7 +3583,12 @@ static void _sgl_destroy_context(sgl_context ctx_id) {
         ctx->commands.ptr = 0;
 
         sg_push_debug_group("sokol-gl");
-        sg_destroy_buffer(ctx->vbuf);
+        for (int i = 0; i < ctx->vbuf_count; i++) {
+            sg_destroy_buffer(ctx->vbufs[i]);
+        }
+        _sgl_free(ctx->vbufs);
+        ctx->vbufs = 0;
+        ctx->vbuf_count = ctx->vbuf_cap = ctx->vbuf_index = 0;
         _sgl_destroy_pipeline(ctx->def_pip);
         sg_remove_commit_listener(_sgl_make_commit_listener(ctx));
         sg_pop_debug_group();
@@ -3591,7 +3620,30 @@ static int _sgl_num_commands(_sgl_context_t* ctx) {
     return ctx->commands.next;
 }
 
+/* AFTERHOURS LOCAL PATCH */
+static void _sgl_ensure_vertex_buffer(_sgl_context_t* ctx) {
+    if (ctx->vbuf_index < ctx->vbuf_count) {
+        return;
+    }
+    if (ctx->vbuf_count == ctx->vbuf_cap) {
+        const int cap = ctx->vbuf_cap * 2;
+        sg_buffer* vbufs = (sg_buffer*) _sgl_malloc_clear((size_t)cap * sizeof(sg_buffer));
+        memcpy(vbufs, ctx->vbufs, (size_t)ctx->vbuf_count * sizeof(sg_buffer));
+        _sgl_free(ctx->vbufs);
+        ctx->vbufs = vbufs;
+        ctx->vbuf_cap = cap;
+    }
+    ctx->vbufs[ctx->vbuf_index] = _sgl_make_vertex_buffer(ctx);
+    ctx->vbuf_count++;
+    ctx->vbuf = ctx->vbufs[ctx->vbuf_index];
+    ctx->bind.vertex_buffers[0] = ctx->vbuf;
+}
+
 static void _sgl_begin(_sgl_context_t* ctx, _sgl_primitive_type_t mode) {
+    if (_sgl.begin_cb) { /* AFTERHOURS LOCAL PATCH */
+        _sgl.begin_cb();
+    }
+    _sgl_ensure_vertex_buffer(ctx);
     ctx->in_begin = true;
     ctx->base_vertex = ctx->vertices.next;
     ctx->quad_vtx_count = 0;
@@ -3607,6 +3659,11 @@ static void _sgl_rewind(_sgl_context_t* ctx) {
     ctx->error = _sgl_error_defaults();
     ctx->layer_id = 0;
     ctx->matrix_dirty = true;
+    if (ctx->vbuf_count > 0) { /* AFTERHOURS LOCAL PATCH */
+        ctx->vbuf_index = 0;
+        ctx->vbuf = ctx->vbufs[0];
+        ctx->bind.vertex_buffers[0] = ctx->vbuf;
+    }
 }
 
 // called from inside sokol-gfx sg_commit()
@@ -4131,6 +4188,37 @@ static void _sgl_draw(_sgl_context_t* ctx, int layer_id) {
     }
 }
 
+/* AFTERHOURS LOCAL PATCH */
+static bool _sgl_flush(_sgl_context_t* ctx) {
+    SOKOL_ASSERT(ctx);
+    /* No command = overrun; that segment still needs freeing. */
+    if (ctx->in_begin || (ctx->vertices.next == 0)) {
+        return false;
+    }
+    for (int i = 0; i < ctx->commands.next; i++) {
+        if (ctx->commands.ptr[i].layer_id != 0) {
+            return false;
+        }
+    }
+    _sgl_draw(ctx, 0);
+    ctx->frame_id++;
+    ctx->vertices.next = 0;
+    ctx->uniforms.next = 0;
+    ctx->commands.next = 0;
+    ctx->base_vertex = 0;
+    ctx->error = _sgl_error_defaults();
+    ctx->matrix_dirty = true;
+    ctx->vbuf_index++;
+    if (ctx->vbuf_index < ctx->vbuf_count) {
+        ctx->vbuf = ctx->vbufs[ctx->vbuf_index];
+        ctx->bind.vertex_buffers[0] = ctx->vbuf;
+    } else {
+        ctx->vbuf.id = SG_INVALID_ID;
+        ctx->bind.vertex_buffers[0] = ctx->vbuf;
+    }
+    return true;
+}
+
 static sgl_context_desc_t _sgl_as_context_desc(const sgl_desc_t* desc) {
     sgl_context_desc_t ctx_desc;
     _sgl_clear(&ctx_desc, sizeof(ctx_desc));
@@ -4267,6 +4355,32 @@ SOKOL_API_IMPL int sgl_num_commands(void) {
     } else {
         return 0;
     }
+}
+
+/* AFTERHOURS LOCAL PATCH */
+SOKOL_API_IMPL int sgl_num_uniforms(void) {
+    _sgl_context_t* ctx = _sgl.cur_ctx;
+    return ctx ? ctx->uniforms.next : 0;
+}
+
+SOKOL_API_IMPL int sgl_max_vertices(void) {
+    _sgl_context_t* ctx = _sgl.cur_ctx;
+    return ctx ? ctx->vertices.cap : 0;
+}
+
+SOKOL_API_IMPL int sgl_max_commands(void) {
+    _sgl_context_t* ctx = _sgl.cur_ctx;
+    return ctx ? ctx->commands.cap : 0;
+}
+
+SOKOL_API_IMPL bool sgl_flush(void) {
+    SOKOL_ASSERT(_SGL_INIT_COOKIE == _sgl.init_cookie);
+    _sgl_context_t* ctx = _sgl.cur_ctx;
+    return ctx && _sgl_flush(ctx);
+}
+
+SOKOL_API_IMPL void sgl_set_begin_callback(void (*callback)(void)) {
+    _sgl.begin_cb = callback;
 }
 
 SOKOL_API_IMPL sgl_pipeline sgl_make_pipeline(const sg_pipeline_desc* desc) {
