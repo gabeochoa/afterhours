@@ -936,7 +936,7 @@ struct ResolveHitTarget : SystemWithUIContext<> {
         return;
       }
       if (inside)
-        winner = locked_active; // released in the margin: still its click
+        winner = locked_active; // margin release still clicks
     }
     context->set_hot(hot_locked ? locked_active : winner);
     // The condition active_if_mouse_inside used: claim on press only, and

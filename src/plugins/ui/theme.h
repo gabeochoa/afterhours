@@ -480,9 +480,9 @@ struct Theme {
 
   ClickActivationMode click_activation_mode = ClickActivationMode::Press;
 
-  float press_scale = 1.0f;        // e.g. 0.97 while a widget is pressed
-  float hover_motion_seconds = 0.f; // e.g. 0.15 to crossfade hover
-  bool focus_ring_motion = false;   // ring springs between widgets
+  float press_scale = 1.0f;
+  float hover_motion_seconds = 0.f;
+  bool focus_ring_motion = false;
   std::optional<float> click_hysteresis_px;
 
   float text_area_line_height_ratio = 0.f; // 0 = fixed 20px text-area row
@@ -631,7 +631,7 @@ struct Theme {
       return a;
     if (t >= 1.f)
       return b;
-    Theme out = t < 0.5f ? a : b; // the discrete fields
+    Theme out = t < 0.5f ? a : b;
     auto colour = [t](Color x, Color y) { return colors::mix(x, y, t); };
     auto num = [t](float x, float y) { return x + (y - x) * t; };
     out.font = colour(a.font, b.font);

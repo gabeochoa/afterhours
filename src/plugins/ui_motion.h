@@ -725,7 +725,7 @@ inline void update_traveling_focus_ring(MotionInputs in, Entity &entity) {
   }
   const auto &cmp = entity.get<ui::UIComponent>();
   if (cmp.rect().width <= 0.f || cmp.rect().height <= 0.f)
-    return; // never laid out yet
+    return;
   RectangleType target = cmp.focus_rect(
       cmp.focus_ring_offset.value_or(theme.focus_ring_offset));
   if (entity.has<ui::HasUIModifiers>())
@@ -734,7 +734,7 @@ inline void update_traveling_focus_ring(MotionInputs in, Entity &entity) {
 
   auto &track = motion::anim<RectangleType>(FocusRingTrack::Rect);
   if (!track.started() || motion::is_reduced() || motion::is_instant()) {
-    track.from(target); // first ring, or motion the user turned down
+    track.from(target);
   } else if (motion::Components<RectangleType>::to(track.target()) !=
              motion::Components<RectangleType>::to(target)) {
     track.to(target, motion::Spring::move());

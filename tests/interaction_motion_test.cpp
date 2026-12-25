@@ -42,7 +42,7 @@ void run_clicks(ImmTestHarness &h) {
       sys.for_each_with(*e, e->get<UIComponent>(), e->get<HasClickListener>(),
                         0.f);
 }
-} // namespace
+}
 
 TEST(press_scale_comes_from_the_widget_or_the_theme) {
   Clean clean;
@@ -99,7 +99,7 @@ TEST(theme_press_scale_spares_plain_divs_and_opt_outs) {
   auto ids = frame();
   h.layout_only();
   h.begin_frame();
-  frame(); // the listener from last frame is what makes it interactive
+  frame();
   auto ent = [&](EntityID id) {
     return UICollectionHolder::getEntityForID(id);
   };
@@ -162,7 +162,7 @@ TEST(pressed_paint_needs_active_and_hot) {
   CHECK(same(paint(), hot));
   h.context().set_active(btn.ent().id);
   CHECK(same(paint(), pressed));
-  h.context().set_hot(h.context().ROOT); // slid off, still held
+  h.context().set_hot(h.context().ROOT);
   CHECK(same(paint(), rest));
   ComponentConfig base;
   auto merged = base.apply_overrides(
@@ -201,7 +201,7 @@ TEST(focus_ring_springs_between_widgets) {
   frame();
   h.layout_only();
   auto ent = [&](EntityID id) { return UICollectionHolder::getEntityForID(id); };
-  CHECK(!ent(a)->has<HasTravelingFocusRing>()); // first ring snaps
+  CHECK(!ent(a)->has<HasTravelingFocusRing>());
 
   h.context().visual_focus_id = b;
   h.begin_frame();
@@ -210,7 +210,7 @@ TEST(focus_ring_springs_between_widgets) {
   CHECK(ent(b)->has<HasTravelingFocusRing>());
   const float start_y = ent(b)->get<HasTravelingFocusRing>().rect.y;
   const float target_y = ent(b)->get<UIComponent>().rect().y;
-  CHECK(start_y < target_y - 10.f); // still up at the first widget
+  CHECK(start_y < target_y - 10.f);
   auto ring = ui::detail::focus_ring_for(h.context(), ent(b).asE(),
                                      ent(b)->get<UIComponent>());
   CHECK(ring.has_value());
@@ -251,14 +251,14 @@ TEST(click_hysteresis_clears_hot_and_gives_the_click_back) {
   run_clicks(h);
   CHECK(ctx.is_active(btn.ent().id) && ctx.is_hot(btn.ent().id));
 
-  ctx.mouse.pos = {108.f, 20.f}; // eight pixels past the edge
+  ctx.mouse.pos = {108.f, 20.f};
   ctx.mouse.press_moved = true;
   run_clicks(h);
   CHECK(ctx.is_hot(btn.ent().id));
-  ctx.mouse.pos = {300.f, 20.f}; // clearly dragged away
+  ctx.mouse.pos = {300.f, 20.f};
   run_clicks(h);
   CHECK(!ctx.is_hot(btn.ent().id));
-  CHECK(ctx.is_active(btn.ent().id)); // the press is still its own
+  CHECK(ctx.is_active(btn.ent().id));
   CHECK(!btn.ent().get<HasClickListener>().down);
 
   ctx.mouse.pos = {108.f, 20.f};
@@ -304,7 +304,7 @@ TEST(theme_lerp_travels_colours_and_switches_the_rest) {
   const Theme mid = Theme::lerp(a, b, 0.5f);
   CHECK(std::abs(int(mid.background.r) - 100) <= 1);
   CHECK_APPROX(mid.ui_scale, 1.5f);
-  CHECK(mid.border.has_value()); // effective border, no jump
+  CHECK(mid.border.has_value());
   CHECK(Theme::lerp(a, b, 0.25f).highlight_mode == HighlightMode::Split);
   CHECK(Theme::lerp(a, b, 0.75f).highlight_mode ==
         HighlightMode::FollowsMostRecentInput);
