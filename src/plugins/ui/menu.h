@@ -97,8 +97,7 @@ template <typename Ctx> bool focus_within(Ctx &ctx, EntityID id) {
 }
 
 template <typename Ctx>
-// Dismissal is on the press; the click lands a build or two later (release
-// mode latest). The latch suppresses that click, then expires if dragged off.
+// Press dismisses; latch suppresses later click, expires if dragged off.
 void apply_anchor_toggle(Ctx &ctx, HasMenuState *state, Entity &anchor,
                          bool &open) {
   if (!anchor.template has<HasClickListener>()) {

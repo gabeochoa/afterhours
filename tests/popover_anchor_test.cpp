@@ -48,7 +48,7 @@ template <typename Emit> void frame(ImmTestHarness &h, Emit &&emit, Mouse m) {
     ctx.set_active(ctx.ROOT);
 }
 
-} // namespace
+}
 
 TEST(reclicking_the_anchor_closes_and_the_click_does_not_reopen) {
   ImmTestHarness h;
@@ -68,7 +68,7 @@ TEST(reclicking_the_anchor_closes_and_the_click_does_not_reopen) {
   };
   frame(h, emit, {});
   frame(h, emit, press(150, 115));
-  CHECK(!open); // the click isn't visible until the next build
+  CHECK(!open);
   frame(h, emit, held(150, 115));
   CHECK(open);
   frame(h, emit, release(150, 115));
@@ -76,16 +76,16 @@ TEST(reclicking_the_anchor_closes_and_the_click_does_not_reopen) {
   CHECK(open);
   CHECK(h.find("popover_panel") != nullptr);
 
-  frame(h, emit, press(150, 115)); // dismissal reads this as an outside press
+  frame(h, emit, press(150, 115));
   CHECK(!open);
-  frame(h, emit, held(150, 115)); // and here's the click that used to reopen
+  frame(h, emit, held(150, 115));
   CHECK(!open);
   frame(h, emit, release(150, 115));
   CHECK(!open);
   frame(h, emit, {});
   CHECK(!open);
 
-  frame(h, emit, press(150, 115)); // a fresh click still opens it
+  frame(h, emit, press(150, 115));
   frame(h, emit, held(150, 115));
   CHECK(open);
 }
@@ -113,9 +113,9 @@ TEST(release_mode_closes_too_where_the_private_latch_cleared_too_early) {
 
   frame(h, emit, press(150, 115));
   CHECK(!open);
-  frame(h, emit, release(150, 115)); // click fires in this frame's systems
+  frame(h, emit, release(150, 115));
   CHECK(!open);
-  frame(h, emit, {}); // so it lands here, a build after the release
+  frame(h, emit, {});
   CHECK(!open);
 
   frame(h, emit, press(150, 115));
@@ -149,7 +149,7 @@ TEST(a_press_that_dragged_off_does_not_swallow_the_next_keyboard_toggle) {
 
   frame(h, emit, press(150, 115));
   frame(h, emit, held(500, 400, true));
-  frame(h, emit, release(500, 400, true)); // no click is coming
+  frame(h, emit, release(500, 400, true));
   frame(h, emit, {});
   CHECK(!open);
 
@@ -270,7 +270,7 @@ TEST(the_rect_spelling_still_works_and_a_plain_div_anchor_is_refused) {
   frame(h2, emit2, {});
   frame(h2, emit2, press(150, 115));
   frame(h2, emit2, held(150, 115));
-  CHECK(!open2); // a div's bool is always true; that must not toggle
+  CHECK(!open2);
 }
 
 TEST(placement_uses_the_anchors_screen_rect) {
