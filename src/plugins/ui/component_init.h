@@ -25,7 +25,6 @@ namespace afterhours {
 
 namespace ui {
 
-// On core: one function, not one per host enum.
 inline imm::UIStylingDefaults &UIContextCore::styling_defaults() {
   return imm::UIStylingDefaults::get();
 }

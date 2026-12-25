@@ -255,7 +255,7 @@ inline bool DefaultSpacing::is_adaptive() {
   return UIStylingDefaults::get().scaling_mode == ScalingMode::Adaptive;
 }
 
-// Typed shell exactly; core must not pass (double instantiation).
+// Core must not pass HasUIContext.
 template <typename T>
 concept HasUIContext =
     requires { typename std::remove_cvref_t<T>::value_type; } &&

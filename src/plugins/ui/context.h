@@ -147,7 +147,7 @@ namespace imm {
 struct UIStylingDefaults;
 } // namespace imm
 
-/// Widget/menu vocabulary; text editing stays typed (chord fallback).
+/// Text editing stays typed (chord fallback).
 enum struct UIAction {
   WidgetMod,
   WidgetNext,
@@ -157,7 +157,7 @@ enum struct UIAction {
   MenuBack,
 };
 
-/// Function pointers, borrowed per call: pressed() consumption order is behavior.
+/// Borrowed per call: consumption order matters.
 struct UIActionPort {
   void *context = nullptr;
   bool (*has_fn)(UIAction) = nullptr;
@@ -177,7 +177,7 @@ struct UIActionPort {
     return pressed_or_repeat_fn && pressed_or_repeat_fn(context, action);
   }
 
-  // Consumes the held bit, exactly as UIContext::is_held_down does.
+  // Consumes held bit.
   [[nodiscard]] bool is_held_down(UIAction action) const {
     return is_held_down_fn && is_held_down_fn(context, action);
   }
@@ -185,7 +185,7 @@ struct UIActionPort {
 
 namespace detail {
 
-// requires-switch, not name lookup: aliases work, unindexable = absent.
+// requires: aliases work, unindexable absent.
 template <typename InputAction>
 constexpr std::optional<InputAction> indexed_action(InputAction value) {
   return magic_enum::enum_index<InputAction>(value).has_value()
@@ -224,9 +224,9 @@ constexpr std::optional<InputAction> ui_action_value(UIAction action) {
   return std::nullopt;
 }
 
-} // namespace detail
+}
 
-/// Not a component: UIContext<InputAction> is, final.
+/// Not a component; shell is, final.
 struct UIContextCore {
   EntityID ROOT = -1;
   EntityID FAKE = -2;
@@ -460,11 +460,10 @@ struct UIContextCore {
 
   [[nodiscard]] bool mouse_activates(EntityID id) const;
 
-  // Walk half; shell clears action state on hit.
+  // Shell clears action state on hit.
   bool dispatch_shortcut_to_focus(int wanted);
 
-  // Does the focused element own WidgetUp/WidgetDown? When true they belong to
-  // it and must not move focus.
+  // Focused element may own arrows.
   [[nodiscard]] bool focused_consumes_directional_input() const;
 
   [[nodiscard]] bool is_tab_focusable(const Entity &e) const;
@@ -485,12 +484,10 @@ struct UIContextCore {
   void queue_render(RenderInfo &&info) { render_cmds.emplace_back(info); }
 };
 
-/// Typed shell, final; layout changed, so ABI version moved.
 template <typename InputAction>
 struct UIContext final : BaseComponent, UIContextCore {
   using value_type = InputAction;
 
-  // TODO move to input system
   using InputBitset = std::bitset<magic_enum::enum_count<InputAction>()>;
 
   InputAction last_action = InputAction::None;
@@ -498,11 +495,11 @@ struct UIContext final : BaseComponent, UIContextCore {
   InputBitset all_actions;
   InputBitset all_actions_repeat;
 
-  // Base reference, never second component/copy.
+  // Base reference, never a copy.
   [[nodiscard]] UIContextCore &core() { return *this; }
   [[nodiscard]] const UIContextCore &core() const { return *this; }
 
-  // The consuming queries, erased. Made per call, because it points here.
+  // Per call: points here.
   [[nodiscard]] UIActionPort action_port() {
     return {this, &port_has, &port_pressed,
             &port_pressed_or_repeat, &port_is_held_down};

@@ -1,6 +1,5 @@
 #pragma once
 
-// Trivial/per-widget hit questions stayed in header.
 
 #include "context.h"
 
@@ -25,7 +24,6 @@ AH_DEF void UIContextCore::set_theme(const Theme &t) {
 
 AH_DEF void UIContextCore::add_input_gate(const std::string &name,
                                           InputGate gate) {
-  // Remove existing gate with same name first to avoid duplicates
   remove_input_gate(name);
   input_gates.emplace_back(name, std::move(gate));
 }
@@ -75,11 +73,7 @@ AH_DEF EntityID UIContextCore::resolve_focus_target(EntityID id) const {
 AH_DEF void UIContextCore::set_focus(EntityID id, FocusSource src,
                                      const std::source_location loc) {
   id = resolve_focus_target(id);
-  // Only a change is news. try_to_grab re-asserts focus every frame, so
-  // recording every write would report the grab and bury whatever actually
-  // moved focus, which is the question worth answering. A pointer or
-  // explicit write to the already-grabbed widget is news too: it's the
-  // interaction that should finally show the ring.
+  // Only changes are news; grabs repeat.
   if (focus_id != id || src != FocusSource::Grab) {
     focus_source = src;
     if (src != FocusSource::Grab)
@@ -207,8 +201,7 @@ AH_DEF void UIContextCore::reset_core() {
   active_id = ROOT;
   clear_text_selection();
   pointer_owned_externally = false;
-  // Pristine, not just unfocused: has_interacted/focus_modality left set
-  // would draw (or suppress) a ring the fresh context would not.
+  // Pristine, not just unfocused.
   has_interacted = false;
   focus_modality = FocusSource::Grab;
   focused_ids.clear();
@@ -223,9 +216,7 @@ AH_DEF void UIContextCore::try_to_grab(EntityID id, UIActionPort actions) {
   if (!has_focus(ROOT))
     return;
   if (grab_initial_focus) {
-    // Grab, not Explicit: this runs every frame for whichever widget happens
-    // to be first, and Grab never sets the modality, so the automatic grab
-    // does not light the focus ring or count as interaction.
+    // Grab never sets modality/ring.
     set_focus(id, FocusSource::Grab);
     return;
   }
@@ -248,7 +239,7 @@ AH_DEF void UIContextCore::warn_if_not_hit_testable(EntityID id,
     return;
   const Entity &e = opt.asE();
   if (e.has_any<HasClickListener, HasDragListener, Hoverable>())
-    return; // hot could have landed here; the click was simply elsewhere
+    return;
   warn_once(id,
             "{}({}) will never fire: this element has no click "
             "or drag listener, so hit-testing never selects it. Put the "
@@ -390,13 +381,11 @@ AH_DEF void UIContextCore::move_focus(int dir) {
 
 AH_DEF void UIContextCore::process_tabbing(EntityID id, UIActionPort actions) {
   if (has_focus(id)) {
-    // Arrow Up/Down move focus just like Tab / Shift+Tab, EXCEPT when the
-    // focused element owns them (a tray stepping its children, a spinbox
-    // adjusting a value) or the app has taken them over wholesale.
+    // Arrows tab unless focused owns them.
     const bool arrows_navigate =
         theme.arrows_tab && !focused_consumes_directional_input();
     bool forward = false, backward = false;
-    // Nesting is old if-constexpr: missing WidgetNext leaves arrows.
+    // Missing WidgetNext leaves arrows.
     if (actions.has(UIAction::WidgetNext)) {
       forward = actions.pressed(UIAction::WidgetNext);
       if (arrows_navigate && actions.pressed(UIAction::WidgetDown))
@@ -417,6 +406,6 @@ AH_DEF void UIContextCore::process_tabbing(EntityID id, UIActionPort actions) {
   last_processed = id;
 }
 
-} // namespace ui
+}
 
-} // namespace afterhours
+}

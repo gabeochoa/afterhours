@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""UI suites as-is both modes, same output."""
 
 import argparse
 import os
@@ -10,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 from compiled_library_check import check, failures, run
 
-# Moved subsystems add suite here, not second script.
+# Add suites here, not second script.
 SUITES = ["ui_context_core_test.cpp"]
 
 CONFIG = """

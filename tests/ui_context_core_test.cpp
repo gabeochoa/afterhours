@@ -1,5 +1,3 @@
-// Port consumption: short circuits, sparse/aliased/missing enums.
-
 #include "ui_test_harness.h"
 
 #include <array>
@@ -11,7 +9,6 @@ using ui_test::ImmTestHarness;
 
 namespace {
 
-// Game enum: out of order, gaps, no text names.
 enum struct GameAction {
   None = 0,
   Jump = 3,
@@ -27,7 +24,7 @@ enum struct GameAction {
   Fire = 113,
 };
 
-// WidgetDown nested under WidgetNext: arrows not tabbing's.
+// WidgetDown nested under WidgetNext.
 enum struct ArrowsOnly {
   None = 0,
   WidgetDown = 7,
@@ -35,7 +32,7 @@ enum struct ArrowsOnly {
   MenuBack = 13,
 };
 
-// Aliases a magic_enum name lookup cannot see.
+// Aliases name lookup cannot see.
 enum struct Aliased {
   None = 0,
   Escape = 9,
@@ -86,7 +83,7 @@ template <typename InputAction> size_t action_index(InputAction action) {
   return magic_enum::enum_index<InputAction>(action).value();
 }
 
-} // namespace
+}
 
 TEST(the_shell_is_the_component_and_the_core_is_its_base) {
   ImmTestHarness h;
@@ -99,7 +96,6 @@ TEST(the_shell_is_the_component_and_the_core_is_its_base) {
   CHECK(h.coll.get_singleton_cmp<UIContext<GameAction>>() == &ctx);
   CHECK(&ctx.core() == static_cast<UIContextCore *>(&ctx));
 
-  // One object, not a copy kept in step.
   ctx.core().set_focus(41, FocusSource::Explicit);
   CHECK(ctx.focus_id == 41);
   CHECK(ctx.has_interacted);
@@ -128,14 +124,13 @@ TEST(a_sparse_custom_enum_tabs_and_consumes_what_it_used) {
   CHECK(ctx.has_focus(ids[2]));
   CHECK(ctx.last_action == GameAction::None);
 
-  // WidgetMod held reverses it, and the held bit is spent doing so.
   ctx.all_actions[action_index(GameAction::WidgetMod)] = true;
   ctx.last_action = GameAction::WidgetNext;
   ctx.process_tabbing(ids[2]);
   CHECK(ctx.has_focus(ids[1]));
   CHECK(!ctx.all_actions[action_index(GameAction::WidgetMod)]);
 
-  // Unfocused widgets consume nothing.
+  // Unfocused consume nothing.
   ctx.last_action = GameAction::WidgetNext;
   ctx.process_tabbing(ids[0]);
   ctx.process_tabbing(ids[2]);
@@ -150,7 +145,7 @@ TEST(the_port_answers_when_asked_and_only_then) {
   CHECK(actions.has(UIAction::WidgetMod));
 
   ctx.last_action = GameAction::MenuBack;
-  // Unreached question leaves action for next asker.
+  // Unreached leaves action for next.
   CHECK(ctx.last_action == GameAction::MenuBack);
   const bool inside = false;
   CHECK(!(inside && actions.pressed(UIAction::MenuBack)));
@@ -160,7 +155,7 @@ TEST(the_port_answers_when_asked_and_only_then) {
   CHECK(!actions.pressed(UIAction::MenuBack));
   CHECK(!ctx.pressed(GameAction::MenuBack));
 
-  // Port points at shell, holds no frame answers.
+  // No frame answers held.
   ctx.last_action = GameAction::MenuBack;
   CHECK(actions.pressed(UIAction::MenuBack));
 }
@@ -218,7 +213,6 @@ TEST(an_enum_without_tab_keeps_its_arrows) {
   CHECK(ctx.has_focus(ids[0]));
   CHECK(ctx.last_action == ArrowsOnly::WidgetUp);
 
-  // Forward navigation wasn't nested: first arrow grabs focus.
   ctx.focus_id = ctx.ROOT;
   ctx.grab_initial_focus = false;
   ctx.last_action = ArrowsOnly::WidgetDown;
@@ -280,7 +274,6 @@ TEST(shortcuts_walk_the_core_and_clear_the_shell) {
   h.layout_only();
   ctx.set_focus(control.ent().id);
 
-  // Nobody's shortcut: the action stays for the app, bits and all.
   ctx.last_action = GameAction::Fire;
   ctx.all_actions[action_index(GameAction::Fire)] = true;
   CHECK(!ctx.dispatch_focused_shortcut(GameAction::Fire));
@@ -288,7 +281,6 @@ TEST(shortcuts_walk_the_core_and_clear_the_shell) {
   CHECK(ctx.all_actions[action_index(GameAction::Fire)]);
   CHECK(calls == 0);
 
-  // The ancestor takes it, and only the shell can clear what it took.
   ctx.last_action = GameAction::Jump;
   ctx.last_action_modifiers = 4;
   ctx.all_actions[action_index(GameAction::Jump)] = true;
@@ -346,7 +338,7 @@ TEST(core_work_that_never_named_the_enum) {
   ctx.remove_input_gate("modal");
   CHECK(ctx.is_input_allowed(5));
 
-  // The default source_location is the caller's, not the compiled body's.
+  // source_location is caller's.
   ctx.set_focus(9, FocusSource::Pointer);
   CHECK(ctx.focus_origin().find("ui_context_core_test.cpp") !=
         std::string::npos);
