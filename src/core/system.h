@@ -224,6 +224,7 @@ struct System
     using ComponentsOnly = typename filter_components<Components...>::type;
     using ForEachBase = SystemForEachBase<ComponentsOnly>;
 
+    // In-class explicit specialization is ill-formed.
     template<typename>
     struct HasAllComponents;
     template<typename... Cs>
@@ -262,31 +263,6 @@ struct System
             }
         }
     };
-#ifdef _WIN32
-    template<typename List>
-    struct HasAllComponents {
-        static bool value(const Entity &entity) {
-            if constexpr (std::is_same_v<List, type_list<>>) {
-                return true;
-            } else {
-                return HasAllComponents<List>::value(entity);
-            }
-        }
-        static bool value_child(const Entity &entity) {
-            if constexpr (std::is_same_v<List, type_list<>>) {
-                return true;
-            } else {
-                return HasAllComponents<List>::value_child(entity);
-            }
-        }
-    };
-#else
-    template<>
-    struct HasAllComponents<type_list<>> {
-        static bool value(const Entity &) { return true; }
-        static bool value_child(const Entity &) { return true; }
-    };
-#endif
 
     template<typename>
     struct CallWithComponents;
@@ -294,51 +270,24 @@ struct System
     struct CallWithComponents<type_list<Cs...>> {
         template<typename Self>
         static void call(Self *self, Entity &entity, const float dt) {
-            static_cast<ForEachBase *>(self)->for_each_with(
-                entity, entity.template get<Cs>()..., dt);
-        }
-        template<typename Self>
-        static void call_const(const Self *self, const Entity &entity,
-                               const float dt) {
-            static_cast<const ForEachBase *>(self)->for_each_with(
-                entity, entity.template get<Cs>()..., dt);
-        }
-    };
-#ifdef _WIN32
-    template<typename List>
-    struct CallWithComponents {
-        template<typename Self>
-        static void call(Self *self, Entity &entity, const float dt) {
-            if constexpr (std::is_same_v<List, type_list<>>) {
+            if constexpr (sizeof...(Cs) == 0) {
                 self->for_each_with(entity, dt);
             } else {
-                CallWithComponents<List>::call(self, entity, dt);
+                static_cast<ForEachBase *>(self)->for_each_with(
+                    entity, entity.template get<Cs>()..., dt);
             }
         }
         template<typename Self>
         static void call_const(const Self *self, const Entity &entity,
                                const float dt) {
-            if constexpr (std::is_same_v<List, type_list<>>) {
+            if constexpr (sizeof...(Cs) == 0) {
                 self->for_each_with(entity, dt);
             } else {
-                CallWithComponents<List>::call_const(self, entity, dt);
+                static_cast<const ForEachBase *>(self)->for_each_with(
+                    entity, entity.template get<Cs>()..., dt);
             }
         }
     };
-#else
-    template<>
-    struct CallWithComponents<type_list<>> {
-        template<typename Self>
-        static void call(Self *self, Entity &entity, const float dt) {
-            self->for_each_with(entity, dt);
-        }
-        template<typename Self>
-        static void call_const(const Self *self, const Entity &entity,
-                               const float dt) {
-            self->for_each_with(entity, dt);
-        }
-    };
-#endif
 
     template<typename>
     struct CallWithChildComponents;
@@ -346,51 +295,24 @@ struct System
     struct CallWithChildComponents<type_list<Cs...>> {
         template<typename Self>
         static void call(Self *self, Entity &entity, const float dt) {
-            static_cast<ForEachBase *>(self)->for_each_with_derived(
-                entity, entity.template get_with_child<Cs>()..., dt);
-        }
-        template<typename Self>
-        static void call_const(const Self *self, const Entity &entity,
-                               const float dt) {
-            static_cast<const ForEachBase *>(self)->for_each_with_derived(
-                entity, entity.template get_with_child<Cs>()..., dt);
-        }
-    };
-#ifdef _WIN32
-    template<typename List>
-    struct CallWithChildComponents {
-        template<typename Self>
-        static void call(Self *self, Entity &entity, const float dt) {
-            if constexpr (std::is_same_v<List, type_list<>>) {
+            if constexpr (sizeof...(Cs) == 0) {
                 self->for_each_with(entity, dt);
             } else {
-                CallWithChildComponents<List>::call(self, entity, dt);
+                static_cast<ForEachBase *>(self)->for_each_with_derived(
+                    entity, entity.template get_with_child<Cs>()..., dt);
             }
         }
         template<typename Self>
         static void call_const(const Self *self, const Entity &entity,
                                const float dt) {
-            if constexpr (std::is_same_v<List, type_list<>>) {
+            if constexpr (sizeof...(Cs) == 0) {
                 self->for_each_with(entity, dt);
             } else {
-                CallWithChildComponents<List>::call_const(self, entity, dt);
+                static_cast<const ForEachBase *>(self)->for_each_with_derived(
+                    entity, entity.template get_with_child<Cs>()..., dt);
             }
         }
     };
-#else
-    template<>
-    struct CallWithChildComponents<type_list<>> {
-        template<typename Self>
-        static void call(Self *self, Entity &entity, const float dt) {
-            self->for_each_with(entity, dt);
-        }
-        template<typename Self>
-        static void call_const(const Self *self, const Entity &entity,
-                               const float dt) {
-            self->for_each_with(entity, dt);
-        }
-    };
-#endif
 
     template<typename...>
     struct AllMask {
