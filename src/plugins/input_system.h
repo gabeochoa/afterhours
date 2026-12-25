@@ -987,36 +987,57 @@ struct input : developer::Plugin {
     }
 #endif
 
-    // ── Trackpad pinch ─────────────────────────────────────────────────────
-    // Outside the backend arms on purpose: the gesture is read from a local
-    // NSEvent monitor that is app-wide, so raylib and sokol/Metal both get it
-    // from the same place, and every other platform reads the zero that
-    // gestures:: already returns. No @notimplemented arm -- a machine with no
-    // trackpad is not an error, it just never pinches.
-
-    /// Magnification since the previous frame; 0 when no pinch is active.
-    /// +0.01 means "grow by 1%", matching NSEvent.magnification. A delta rather
-    /// than a cumulative scale so callers compose it (`zoom *= 1 + delta`)
-    /// without tracking gesture boundaries.
-    static float get_pinch_delta() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
-            return testing::input_injector::consume_pinch();
-        }
+    // App-wide monitor, so outside the backend arms; injection uses same state.
+    static MousePosition gesture_point_to_content(float x, float y,
+                                                  bool content_space) {
+        if (content_space)
+            return {x, y};
+#if defined(AFTER_HOURS_SOKOL)
+        const int w = graphics::MetalPlatformAPI::get_screen_width();
+        const int h = graphics::MetalPlatformAPI::get_screen_height();
+#elif defined(AFTER_HOURS_USE_RAYLIB)
+        const auto dpi = raylib::GetWindowScaleDPI();
+        const int w = static_cast<int>(static_cast<float>(raylib::GetRenderWidth()) /
+                                       std::max(1.0f, dpi.x));
+        const int h = static_cast<int>(static_cast<float>(raylib::GetRenderHeight()) /
+                                       std::max(1.0f, dpi.y));
+#else
+        const int w = 0, h = 0;
 #endif
-        return gestures::consume_pinch_delta();
+        if (w <= 0 || h <= 0)
+            return {x, y};
+        const Vector2Type mapped =
+            window_manager::window_to_content(Vector2Type{x, y}, w, h);
+        return {mapped.x, mapped.y};
     }
 
-    /// Whether a pinch is mid-gesture. Useful to anchor the zoom where the
-    /// gesture began, and to suppress momentum scroll while it is live.
-    static bool is_pinching() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
-            return testing::input_injector::is_pinching();
+    template <typename G> static G gesture_to_content(G g) {
+        const auto at = gesture_point_to_content(g.x, g.y, g.content_space);
+        if constexpr (requires { g.anchor_x; }) {
+            const auto anchor = gesture_point_to_content(
+                g.anchor_x, g.anchor_y, g.content_space);
+            g.anchor_x = anchor.x;
+            g.anchor_y = anchor.y;
         }
-#endif
-        return gestures::is_pinching();
+        g.x = at.x;
+        g.y = at.y;
+        g.content_space = true;
+        return g;
     }
+    static gestures::Pinch pinch() { return gesture_to_content(gestures::pinch()); }
+    static gestures::Rotate rotate() { return gesture_to_content(gestures::rotate()); }
+    static std::optional<gestures::SmartMagnify> smart_magnify() {
+        auto g = gestures::smart_magnify();
+        return g ? std::optional(gesture_to_content(*g)) : g;
+    }
+    static std::optional<gestures::Swipe> swipe() {
+        auto g = gestures::swipe();
+        return g ? std::optional(gesture_to_content(*g)) : g;
+    }
+
+    static float get_pinch_delta() { return gestures::consume_pinch_delta(); }
+
+    static bool is_pinching() { return gestures::is_pinching(); }
 
     static gestures::Availability gesture_availability() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING

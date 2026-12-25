@@ -10,6 +10,7 @@
 #ifdef AFTER_HOURS_USE_RAYLIB
 
 #include "../../file_drop.h"
+#include "../../gestures_macos.h"
 #include "../../graphics_common.h"
 #include "../../window_events.h"
 #include "font_helper.h"
@@ -423,6 +424,7 @@ struct RaylibPlatformAPI {
   static void init_window(int w, int h, const char *title) {
     cursor_mode_state() = CursorMode::Free;
     raylib::InitWindow(w, h, title);
+    gestures::install_pinch_monitor();
   }
 
   static void close_window() {

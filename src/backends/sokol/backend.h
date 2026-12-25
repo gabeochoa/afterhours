@@ -91,6 +91,7 @@ extern "C" void metal_reset_first_frame_early_draw(void);
 #endif
 extern "C" bool metal_capture_render_texture(uint32_t color_img_id, int width,
                                              int height, const char *path);
+extern "C" void metal_install_gesture_monitor(void);
 #endif
 
 // Implemented in vulkan_device.h (the SOKOL_IMPL TU), headless device only.
@@ -488,6 +489,10 @@ inline void sokol_init_cb() {
 
   g_pass_action.colors[0].load_action = SG_LOADACTION_CLEAR;
   g_pass_action.colors[0].clear_value = {0.0f, 0.0f, 0.0f, 1.0f};
+
+#if defined(SOKOL_METAL)
+  ::metal_install_gesture_monitor();
+#endif
 
   if (g_init_fn)
     g_init_fn();
