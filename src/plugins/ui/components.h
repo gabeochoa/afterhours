@@ -1,5 +1,6 @@
 #pragma once
 
+#include <any>
 #include <cmath>
 
 #include "../animation/instant.h"
@@ -886,6 +887,63 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
   }
   return g;
 }
+
+struct HasStrip : BaseComponent {
+  struct Slot {
+    float offset = 0.f;
+    float extent = 0.f;
+  };
+
+  Axis axis = Axis::Y;
+  float total = 0.f;
+  std::vector<Slot> slots;
+  std::any items; // vector<StripItem<Payload>>, capacity retained
+
+  std::optional<size_t> hovered;
+  std::optional<size_t> pressed; // the press edge, one pass only
+  std::optional<size_t> held;    // where the held press started
+  std::optional<size_t> clicked; // released on the item it started on
+
+  [[nodiscard]] bool slot_drawable(size_t index) const {
+    if (index >= slots.size())
+      return false;
+    const Slot &slot = slots[index];
+    return std::isfinite(slot.offset) && std::isfinite(slot.extent) &&
+           slot.extent > 0.f;
+  }
+
+  [[nodiscard]] RectangleType item_rect(RectangleType strip,
+                                        size_t index) const {
+    const Slot &slot = slots[index];
+    const float strip_extent = axis == Axis::X ? strip.width : strip.height;
+    const float scale =
+        total > 0.f && std::isfinite(total) ? strip_extent / total : 1.f;
+    if (axis == Axis::X)
+      return {strip.x + slot.offset * scale, strip.y, slot.extent * scale,
+              strip.height};
+    return {strip.x, strip.y + slot.offset * scale, strip.width,
+            slot.extent * scale};
+  }
+
+  // Last drawn wins an overlap; a gap or a point outside is nothing.
+  [[nodiscard]] std::optional<size_t> item_at(RectangleType strip,
+                                              Vector2Type point) const {
+    if (point.x < strip.x || point.y < strip.y ||
+        point.x >= strip.x + strip.width ||
+        point.y >= strip.y + strip.height)
+      return std::nullopt;
+    std::optional<size_t> found;
+    for (size_t i = 0; i < slots.size(); ++i) {
+      if (!slot_drawable(i))
+        continue;
+      const RectangleType r = item_rect(strip, i);
+      if (point.x >= r.x && point.y >= r.y && point.x < r.x + r.width &&
+          point.y < r.y + r.height)
+        found = i;
+    }
+    return found;
+  }
+};
 
 // Marker component that enables scissor clipping for children
 // Unlike HasScrollView, this only clips without scroll functionality
