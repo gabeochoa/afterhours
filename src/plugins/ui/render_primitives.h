@@ -19,6 +19,7 @@
 #include "../profiling.h"
 #include "components.h"
 #include "border_rendering.h"
+#include "shadow_raster.h"
 #include "text_effects.h"
 #include "text_stroke.h"
 
@@ -124,6 +125,7 @@ enum class RenderPrimitiveType {
   Ring,
   RingSegment,
   NineSlice,
+  GaussianShadow,
   Custom
 };
 
@@ -261,6 +263,17 @@ struct RenderPrimitive {
       float rot_center_x;
       float rot_center_y;
     } image;
+
+    struct {
+      // True top-left, unlike Image's bottom-right destination.
+      RectangleType dest_rect;
+      TextureType texture;
+      bool has_texture;
+      Color tint;
+      float rotation;
+      float rot_center_x;
+      float rot_center_y;
+    } gaussian_shadow;
 
     struct {
       int x;
@@ -909,6 +922,24 @@ public:
                                                rot_center_y));
   }
 
+  void add_gaussian_shadow(const shadow_raster::Raster &raster,
+                           RectangleType dest, Color tint, int layer,
+                           EntityID entity_id, float rotation = 0.f,
+                           float rot_center_x = 0.f,
+                           float rot_center_y = 0.f) {
+    auto &cmd = commands_.emplace_back();
+    cmd.type = RenderPrimitiveType::GaussianShadow;
+    cmd.layer = layer;
+    cmd.entity_id = entity_id;
+    cmd.data.gaussian_shadow.dest_rect = dest;
+    cmd.data.gaussian_shadow.texture = raster.texture;
+    cmd.data.gaussian_shadow.has_texture = raster.has_texture;
+    cmd.data.gaussian_shadow.tint = tint;
+    cmd.data.gaussian_shadow.rotation = rotation;
+    cmd.data.gaussian_shadow.rot_center_x = rot_center_x;
+    cmd.data.gaussian_shadow.rot_center_y = rot_center_y;
+  }
+
   // Add a custom draw callback. `fn` must outlive the render pass (it lives on
   // the widget's HasOnDraw component). Executed in z-order at flush time.
   void add_custom(const RectangleType &rect,
@@ -1155,6 +1186,21 @@ public:
         statistics.image_commands++;
         i++;
         break;
+
+      case RenderPrimitiveType::GaussianShadow: {
+        const auto &shadow = cmd.data.gaussian_shadow;
+        with_primitive_rotation(
+            shadow.dest_rect, shadow.rotation, shadow.rot_center_x,
+            shadow.rot_center_y, [&] {
+              shadow_raster::draw(
+                  shadow_raster::Raster{shadow.texture, shadow.has_texture,
+                                        shadow.dest_rect},
+                  shadow.dest_rect, shadow.tint);
+            });
+        note_draw(true);
+        i++;
+        break;
+      }
 
       case RenderPrimitiveType::ScissorStart: {
         std::array<int, 4> clip{cmd.data.scissor.x, cmd.data.scissor.y,

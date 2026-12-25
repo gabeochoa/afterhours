@@ -81,6 +81,82 @@ static inline Color resolve_image_tint(const Entity &entity, float opacity) {
   return colors::opacity_pct(tint, opacity);
 }
 
+// Own clip must not clip its shadow; ancestor/scroll clips still apply.
+struct ClipPlan {
+  std::optional<RectangleType> ancestor;
+  std::optional<RectangleType> full;
+  bool differs() const {
+    return full && (!ancestor || ancestor->x != full->x ||
+                    ancestor->y != full->y || ancestor->width != full->width ||
+                    ancestor->height != full->height);
+  }
+};
+static inline ClipPlan clip_plan(const Entity &entity) {
+  ClipPlan plan;
+  const auto [has_ancestor, ancestor] =
+      compute_intersected_clip_rect(entity, /*include_self=*/false);
+  const auto [has_full, full] = compute_intersected_clip_rect(entity);
+  if (has_ancestor)
+    plan.ancestor = ancestor;
+  if (has_full)
+    plan.full = full;
+  return plan;
+}
+
+static inline RectangleType decoration_rect(const Entity &entity,
+                                            RectangleType rect) {
+  float left = 0.f, top = 0.f, right = 0.f, bottom = 0.f;
+  if (entity.has<HasShadow>()) {
+    const Shadow &shadow = entity.get<HasShadow>().shadow;
+    const float reach = shadow.style == ShadowStyle::Gaussian
+                            ? 3.f * shadow.sigma() + std::max(0.f, shadow.spread_px())
+                        : shadow.style == ShadowStyle::Soft
+                            ? std::max(0.f, shadow.layered_spread) * .5f
+                            : 0.f;
+    left = std::max(left, reach - shadow.offset_x);
+    right = std::max(right, reach + shadow.offset_x);
+    top = std::max(top, reach - shadow.offset_y);
+    bottom = std::max(bottom, reach + shadow.offset_y);
+  }
+  if (entity.has<HasGlow>()) {
+    const float radius = std::max(0.f, entity.get<HasGlow>().glow.radius);
+    left = std::max(left, radius);
+    right = std::max(right, radius);
+    top = std::max(top, radius);
+    bottom = std::max(bottom, radius);
+  }
+  return {rect.x - left, rect.y - top, rect.width + left + right,
+          rect.height + top + bottom};
+}
+
+struct PreparedGaussian {
+  shadow_raster::Raster raster;
+  RectangleType dest;
+  Color color;
+};
+static inline std::optional<PreparedGaussian>
+prepare_gaussian_shadow(const Shadow &shadow, RectangleType draw_rect,
+                        std::bitset<4> corners, float roundness,
+                        float effective_opacity) {
+  Color color = shadow.color;
+  if (effective_opacity < 1.0f)
+    color.a = static_cast<unsigned char>(color.a * effective_opacity);
+  if (color.a == 0)
+    return std::nullopt;
+  const auto raster = shadow_raster::raster_for(shadow_raster::MaskSpec{
+      draw_rect.width, draw_rect.height,
+      std::clamp(roundness, 0.f, 1.f) *
+          std::min(draw_rect.width, draw_rect.height) * .5f,
+      static_cast<unsigned>(corners.to_ulong()), shadow.sigma(),
+      shadow.spread_px(), 0.f});
+  if (!raster)
+    return std::nullopt;
+  RectangleType dest = raster->relative_dest;
+  dest.x += draw_rect.x + shadow.offset_x;
+  dest.y += draw_rect.y + shadow.offset_y;
+  return PreparedGaussian{*raster, dest, color};
+}
+
 // Dotted and mixed-side borders use the per-side renderer below.
 static inline std::optional<std::pair<BorderEdge, BorderSide>> border_stroke(
     const Border &border, float roundness, std::bitset<4> corners) {
@@ -1931,7 +2007,20 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     if (!entity.has<HasShadow>())
       return;
 
-    const Shadow &shadow = entity.get<HasShadow>().shadow;
+    Shadow shadow = entity.get<HasShadow>().shadow;
+    if (shadow.style == ShadowStyle::Gaussian) {
+      if (const auto prepared = detail::prepare_gaussian_shadow(
+              shadow, draw_rect, corner_settings, roundness,
+              effective_opacity)) {
+        shadow_raster::draw(prepared->raster, prepared->dest, prepared->color);
+        return;
+      }
+      if (shadow.color.a == 0)
+        return;
+      warn_once(0, "gaussian shadow could not rasterise; drawing layers");
+      shadow.style = ShadowStyle::Soft;
+      shadow.layered_spread = 2.f * shadow.sigma();
+    }
     Color shadow_color = shadow.color;
     if (effective_opacity < 1.0f) {
       shadow_color.a =
@@ -1951,11 +2040,11 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       }
     } else {
       // Soft shadow: layered rectangles for blur effect
-      int layers = static_cast<int>(shadow.blur_radius / 2.0f);
+      int layers = static_cast<int>(shadow.layered_spread / 2.0f);
       layers = std::max(3, std::min(layers, 8)); // Clamp between 3-8 layers
 
       for (int i = layers; i >= 0; --i) {
-        float spread = shadow.blur_radius *
+        float spread = shadow.layered_spread *
                        (static_cast<float>(i) / static_cast<float>(layers));
         float alpha_factor =
             1.0f - (static_cast<float>(i) / static_cast<float>(layers + 1));
@@ -2157,6 +2246,12 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                   roundness, segments);
     render_glow(entity, draw_rect, corner_settings, effective_opacity,
                 roundness, segments);
+    if (const detail::ClipPlan clip = detail::clip_plan(entity);
+        clip.differs())
+      begin_scissor_mode(static_cast<int>(clip.full->x),
+                         static_cast<int>(clip.full->y),
+                         static_cast<int>(clip.full->width),
+                         static_cast<int>(clip.full->height));
 
     // Custom draw (behind): drawn before the widget's own fill.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().bg)
@@ -2456,10 +2551,10 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
           font_manager.resolve_weighted(cmp.font_name, cmp.font_weight));
     }
 
-    bool needs_scissor = false;
-    auto [has_clip, clip_rect] =
-        detail::compute_intersected_clip_rect(entity);
-    if (has_clip) {
+    const detail::ClipPlan clip = detail::clip_plan(entity);
+    bool needs_scissor = clip.full.has_value();
+    if (clip.ancestor.has_value()) {
+      const RectangleType clip_rect = *clip.ancestor;
       // Off-screen cull: if this entity is entirely outside its clip
       // viewport, skip drawing it. Scrolled-away rows (e.g. the thousands of
       // diff lines in a long diff) no longer pay text-shaping + draw cost
@@ -2471,7 +2566,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       // is offset by apply_modifier() (translate/rotate) which we don't model
       // here, so culling on the untransformed rect could wrongly drop them.
       if (!entity.has<HasUIModifiers>()) {
-        const RectangleType er = detail::apply_ancestor_transform(entity, cmp.rect());
+        const RectangleType er = detail::decoration_rect(
+            entity, detail::apply_ancestor_transform(entity, cmp.rect()));
         RectangleType vis = detail::intersect_rects(er, clip_rect);
         if (vis.width <= 0.0f || vis.height <= 0.0f)
           return;
@@ -2480,7 +2576,6 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                          static_cast<int>(clip_rect.y),
                          static_cast<int>(clip_rect.width),
                          static_cast<int>(clip_rect.height));
-      needs_scissor = true;
     }
 
     // Update scroll view content size before rendering (after layout is done)
@@ -2488,7 +2583,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       detail::update_scroll_view_content_size(entity);
     }
 
-    if (entity.has_any<HasColor, HasGradient, HasLine, HasLabel, HasBorder,
+    if (entity.has_any<HasColor, HasGradient, HasLine, HasLabel, HasBorder, HasShadow, HasGlow,
                        HasNineSliceBorder, HasBevelBorder, ui::HasImage,
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
                        HasCircularProgressState, HasScrollView>() ||
@@ -2521,6 +2616,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                                      FontManager &font_manager,
                                      float) override {
     text_effect::begin_frame();
+    shadow_raster::begin_frame();
     // Stable-sort by layer only. render_cmds are queued in document pre-order
     // (parent before child), which is the correct paint order within a layer.
     // Do NOT tiebreak by entity id: ids are recycled across screens and are
@@ -2602,7 +2698,21 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     if (!entity.has<HasShadow>())
       return;
 
-    const Shadow &shadow = entity.get<HasShadow>().shadow;
+    Shadow shadow = entity.get<HasShadow>().shadow;
+    if (shadow.style == ShadowStyle::Gaussian) {
+      if (const auto prepared = detail::prepare_gaussian_shadow(
+              shadow, draw_rect, corner_settings, roundness,
+              effective_opacity)) {
+        buffer.add_gaussian_shadow(prepared->raster, prepared->dest,
+                                   prepared->color, layer, entity.id,
+                                   rotation, rot_center.x, rot_center.y);
+        return;
+      }
+      if (shadow.color.a == 0)
+        return;
+      shadow.style = ShadowStyle::Soft;
+      shadow.layered_spread = 2.f * shadow.sigma();
+    }
     Color shadow_color = shadow.color;
     if (effective_opacity < 1.0f) {
       shadow_color.a =
@@ -2623,11 +2733,11 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                              rotation, rot_center.x, rot_center.y);
       }
     } else {
-      int layers = static_cast<int>(shadow.blur_radius / 2.0f);
+      int layers = static_cast<int>(shadow.layered_spread / 2.0f);
       layers = std::max(3, std::min(layers, 8));
 
       for (int i = layers; i >= 0; --i) {
-        float spread = shadow.blur_radius *
+        float spread = shadow.layered_spread *
                        (static_cast<float>(i) / static_cast<float>(layers));
         float alpha_factor =
             1.0f - (static_cast<float>(i) / static_cast<float>(layers + 1));
@@ -2848,6 +2958,13 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     collect_glow(buffer, entity, draw_rect, corner_settings,
                  effective_opacity, layer, roundness, segments, rotation,
                  world.rot_center);
+    if (const detail::ClipPlan clip = detail::clip_plan(entity);
+        clip.differs())
+      buffer.add_scissor_start(static_cast<int>(clip.full->x),
+                               static_cast<int>(clip.full->y),
+                               static_cast<int>(clip.full->width),
+                               static_cast<int>(clip.full->height), layer,
+                               entity.id);
 
     // Custom draw (behind): enqueued before the fill so it renders under the
     // widget; the fn pointer is stable on the HasOnDraw component for the frame.
@@ -3421,23 +3538,20 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           font_manager.resolve_weighted(cmp.font_name, cmp.font_weight));
     }
 
-    bool needs_scissor = false;
-    auto [has_clip, clip_rect] =
-        detail::compute_intersected_clip_rect(entity);
-    if (has_clip) {
+    const detail::ClipPlan clip = detail::clip_plan(entity);
+    const bool needs_scissor = clip.full.has_value();
+    if (clip.ancestor.has_value())
       buffer.add_scissor_start(
-          static_cast<int>(clip_rect.x), static_cast<int>(clip_rect.y),
-          static_cast<int>(clip_rect.width),
-          static_cast<int>(clip_rect.height), layer, entity.id);
-      needs_scissor = true;
-    }
+          static_cast<int>(clip.ancestor->x), static_cast<int>(clip.ancestor->y),
+          static_cast<int>(clip.ancestor->width),
+          static_cast<int>(clip.ancestor->height), layer, entity.id);
 
     // Update scroll view content size
     if (entity.has<HasScrollView>()) {
       detail::update_scroll_view_content_size(entity);
     }
 
-    if (entity.has_any<HasColor, HasGradient, HasLine, HasLabel, HasBorder,
+    if (entity.has_any<HasColor, HasGradient, HasLine, HasLabel, HasBorder, HasShadow, HasGlow,
                        HasNineSliceBorder, HasBevelBorder, ui::HasImage,
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
                        HasCircularProgressState, HasScrollView>() ||
@@ -3463,6 +3577,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
   virtual void for_each_with_derived(Entity &, UIContext<InputAction> &context,
                                      FontManager &font_manager,
                                      float) override {
+    shadow_raster::begin_frame();
     // Reset arena for new frame
     Arena &arena = get_render_arena();
     arena.reset();

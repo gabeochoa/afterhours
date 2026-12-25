@@ -1222,7 +1222,9 @@ struct ComponentConfig {
   ComponentConfig &with_shadow(ShadowStyle style, float offset_x = 4.0f,
                                float offset_y = 4.0f, float blur = 8.0f,
                                Color color = Color{0, 0, 0, 80}) {
-    shadow_config = Shadow{style, offset_x, offset_y, blur, color};
+    shadow_config = style == ShadowStyle::Gaussian
+                        ? Shadow::gaussian(offset_x, offset_y, blur, color)
+                        : Shadow{style, offset_x, offset_y, blur, color};
     return *this;
   }
 
@@ -1234,9 +1236,27 @@ struct ComponentConfig {
   }
 
   ComponentConfig &with_soft_shadow(float offset_x = 4.0f,
-                                    float offset_y = 6.0f, float blur = 12.0f,
+                                    float offset_y = 6.0f,
+                                    float layered_spread = 12.0f,
                                     Color color = Color{0, 0, 0, 60}) {
-    shadow_config = Shadow::soft(offset_x, offset_y, blur, color);
+    shadow_config = Shadow::soft(offset_x, offset_y, layered_spread, color);
+    return *this;
+  }
+
+  ComponentConfig &with_gaussian_shadow(float offset_x = 4.0f,
+                                        float offset_y = 6.0f,
+                                        float blur_radius = 12.0f,
+                                        Color color = Color{0, 0, 0, 60},
+                                        float spread = 0.0f) {
+    shadow_config =
+        Shadow::gaussian(offset_x, offset_y, blur_radius, color, spread);
+    return *this;
+  }
+  ComponentConfig &with_gaussian_shadow_sigma(float offset_x, float offset_y,
+                                              float blur_sigma, Color color,
+                                              float spread = 0.0f) {
+    shadow_config = Shadow::gaussian_sigma(offset_x, offset_y, blur_sigma,
+                                           color, spread);
     return *this;
   }
 
