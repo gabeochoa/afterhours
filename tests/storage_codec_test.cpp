@@ -142,6 +142,49 @@ int main() {
   const auto bin = bin_codec.decode(bin_codec.encode(binary));
   check(bin.ok() && bin.value == binary, "binary payload round-trips");
 
+  auto adopting = prefs_codec();
+  adopting.legacy_decode([](std::string_view text) -> std::optional<Prefs> {
+    return text == "v=5" ? std::optional(Prefs{5, 100}) : std::nullopt;
+  });
+  const auto legacy = adopting.decode("v=5");
+  check(legacy.status == DecodeStatus::Legacy && legacy.ok() &&
+            legacy.migrated() && legacy.found_version == 0 &&
+            legacy.value == Prefs{5, 100},
+        "unversioned input is usable Legacy, version 0, flagged for rewrite");
+  check(legacy.value &&
+            adopting.decode(adopting.encode(*legacy.value)).status ==
+                DecodeStatus::Ok,
+        "legacy re-encodes as the current envelope");
+  for (const char *bad : {"v=x", "", "afterhours-storage-codec/1\nx\nv=5",
+                          "afterhours-storage-codec/1"})
+    check(adopting.decode(bad).status == DecodeStatus::Corrupt, bad);
+  check(codec.decode("v=5").status == DecodeStatus::Corrupt,
+        "without a hook, unversioned input stays Corrupt");
+
+  auto reviews = afterhours::storage::make_string_codec(1);
+  reviews.legacy_decode([](std::string_view text) {
+    return std::optional(std::string(text));
+  });
+  reviews.validate([](const std::string &repo) -> std::optional<std::string> {
+    return repo == "expected" ? std::nullopt
+                              : std::optional("review file belongs to " + repo);
+  });
+  check(reviews.decode(reviews.encode("expected")).ok(),
+        "matching identity decodes");
+  const auto copied = reviews.decode(reviews.encode("other"));
+  check(copied.status == DecodeStatus::Rejected && !copied.value &&
+            copied.message.find("other") != std::string::npos,
+        "a copied file is Rejected with the reason, not Corrupt");
+  check(reviews.decode("other").status == DecodeStatus::Rejected,
+        "identity is validated on the legacy path too");
+  check(reviews.decode("expected").status == DecodeStatus::Legacy,
+        "matching legacy identity decodes");
+  check(afterhours::storage::to_string(DecodeStatus::Legacy) ==
+                std::string_view("Legacy") &&
+            afterhours::storage::to_string(DecodeStatus::Rejected) ==
+                std::string_view("Rejected"),
+        "new statuses have names");
+
   if (failures == 0) std::printf("storage_codec_test: all passed\n");
   return failures ? 1 : 0;
 }
