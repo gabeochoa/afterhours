@@ -69,7 +69,7 @@ void begin_texture_mode(graphics::RenderTextureType &rt);
 void end_texture_mode();
 } // namespace afterhours
 
-// SOKOL_METAL (platform-derived), not legacy AFTER_HOURS_USE_METAL alias.
+// SOKOL_METAL, not legacy alias.
 #if defined(SOKOL_METAL) && defined(__APPLE__)
 extern "C" void metal_set_window_size(int width, int height);
 extern "C" void metal_set_window_min_size(int width, int height);

@@ -172,7 +172,7 @@ extern "C" void metal_install_live_resize_draw(void) {
 
 namespace afterhours::graphics::window_macos_detail {
 
-// Scripted live resize: public AppKit events+notifications, no setFrame:.
+// Public AppKit only, no setFrame:.
 
 struct LiveDrag {
   std::mutex mu;
@@ -194,7 +194,7 @@ inline LiveDrag &live_drag() {
 
 inline void live_drag_post(NSWindow *window, NSEventType type, NSPoint screen,
                            int number) {
-  // Current frame: it moves under drag.
+  // Current frame moves under drag.
   const NSRect frame = [window frame];
   NSEvent *event = [NSEvent
       mouseEventWithType:type
@@ -210,7 +210,7 @@ inline void live_drag_post(NSWindow *window, NSEventType type, NSPoint screen,
   [NSApp postEvent:event atStart:NO];
 }
 
-} // namespace afterhours::graphics::window_macos_detail
+}
 
 extern "C" int metal_live_resize_drag_start(int dw, int dh, int steps,
                                             int interval_ms) {
@@ -258,7 +258,7 @@ extern "C" int metal_live_resize_drag_start(int dw, int dh, int steps,
                 LiveDrag &x = live_drag();
                 std::lock_guard<std::mutex> g(x.mu);
                 if (!x.started || x.ended)
-                  return; // somebody else's resize
+                  return;
                 const NSSize content = [[window contentView] frame].size;
                 const int w = static_cast<int>(content.width);
                 const int h = static_cast<int>(content.height);
@@ -287,11 +287,11 @@ extern "C" int metal_live_resize_drag_start(int dw, int dh, int steps,
   const NSRect frame = [window frame];
   const NSPoint corner = NSMakePoint(NSMaxX(frame) - 3.0, NSMinY(frame) + 3.0);
   const int interval = interval_ms > 0 ? interval_ms : 12;
-  // Press on main now; paced drags off-thread (main in tracking loop).
+  // Main thread enters tracking; drags paced off-thread.
   live_drag_post(window, NSEventTypeLeftMouseDown, corner, 5001);
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
     int number = 5001;
-    // Last tick repeats final position: loop sizes from last drag, up moves nothing.
+    // Repeat final: mouse-up moves nothing.
     for (int i = 1; i <= steps + 1; ++i) {
       usleep(static_cast<useconds_t>(interval) * 1000);
       const double f = static_cast<double>(std::min(i, steps)) / steps;

@@ -1090,7 +1090,7 @@ struct HandleWaitResizedCommand : System<PendingE2ECommand> {
     }
 };
 
-// Runs to DidEnd; refuses by name, fails if press never tracked.
+// To DidEnd; fail if press never tracked.
 struct HandleLiveResizeDragCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
@@ -1148,7 +1148,7 @@ struct HandleLiveResizeDragCommand : System<PendingE2ECommand> {
                      "no new size");
             return;
         }
-        // AppKit chose size: refetch, unlike scripted apply_e2e_resize.
+        // AppKit chose size: refetch.
         if (auto *pcr = EntityHelper::get_singleton_cmp<
                 window_manager::ProvidesCurrentResolution>()) {
             pcr->current_resolution = {r.end_width, r.end_height};
@@ -1165,7 +1165,7 @@ struct HandleExpectLiveResizeCommand : System<PendingE2ECommand> {
         if (cmd.is_consumed()) return;
         const bool steps_cmd = cmd.is("expect_live_resize_steps");
         if (!steps_cmd && !cmd.is("expect_sizes_skipped")) return;
-        // Steps comparative (AppKit count != N); skipped exact.
+        // Steps comparative; skipped exact.
         std::string op = steps_cmd ? ">=" : "==";
         int want = 0;
         if (steps_cmd && cmd.has_args(2)) {

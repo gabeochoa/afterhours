@@ -1,9 +1,6 @@
 #pragma once
 
-// Real AppKit tracking loop via paced NSEvents, not setFrame:.
-// Unpaced drags paint nothing between sizes. Not window-server
-// presentation; bursts possible, settled size may miss target slightly.
-// Record/arithmetic here; macOS driver behind extern C, else refusal.
+// Paced NSEvents; bursts may miss target slightly.
 
 #include <format>
 #include <string>
@@ -11,7 +8,7 @@
 
 namespace afterhours::testing::live_resize {
 
-// Draws after notification: unmoved count = skipped size.
+// Unmoved draw count = skipped size.
 struct Step {
   int width = 0;
   int height = 0;
@@ -19,9 +16,9 @@ struct Step {
 };
 
 struct Record {
-  bool started = false;   // WillStartLiveResize fired
-  bool ended = false;     // DidEndLiveResize fired
-  bool posting = false;   // the driver is still posting drags
+  bool started = false;
+  bool ended = false;
+  bool posting = false;
   int draws_at_start = 0;
   int draws_at_end = 0;
   int start_width = 0, start_height = 0;
@@ -61,10 +58,10 @@ inline void reset() {
   has_record() = false;
 }
 
-} // namespace afterhours::testing::live_resize
+}
 
 #if defined(SOKOL_METAL) && defined(__APPLE__)
-// window_macos.h; plain C seam. start 0=refused; poll 1=ended.
+// Plain C seam; start 0=refused, poll 1=ended.
 extern "C" int metal_live_resize_drag_start(int dw, int dh, int steps,
                                             int interval_ms);
 extern "C" int metal_live_resize_drag_poll(int *started, int *posting,
@@ -123,4 +120,4 @@ inline bool poll() {
 #endif
 }
 
-} // namespace afterhours::testing::live_resize
+}

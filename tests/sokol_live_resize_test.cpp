@@ -1,4 +1,4 @@
-// Opt-in AFTERHOURS_WINDOWED_TEST=1 (real window); headless refusal only.
+// Windowed only with AFTERHOURS_WINDOWED_TEST=1.
 
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -42,7 +42,7 @@ int main() {
     return checks_passed == checks_run ? 0 : 1;
   }
 
-  alarm(25); // a drag AppKit never ends must not wedge the run
+  alarm(25);
   ent = &afterhours::EntityHelper::createEntity();
   g::RunConfig cfg;
   cfg.width = 640;
@@ -73,7 +73,7 @@ int main() {
     if (frames > 1200)
       g::request_quit();
   };
-  // NSApp run never returns: assert in cleanup.
+  // NSApp never returns: assert in cleanup.
   cfg.cleanup = [] {
   alarm(0);
   const auto &r = live_resize::last();
@@ -110,5 +110,5 @@ int main() {
   _exit(checks_passed == checks_run ? 0 : 1);
   };
   g::run(cfg);
-  return 1; // unreachable on macOS; a platform where run() returns fails loudly
+  return 1;
 }

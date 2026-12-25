@@ -41,7 +41,7 @@ struct Fixture {
   ~Fixture() { live_resize::reset(); }
 };
 
-} // namespace
+}
 
 TEST(script_parses_the_three_commands) {
   const auto path = std::filesystem::temp_directory_path() /
@@ -120,7 +120,7 @@ TEST(expectations_read_the_last_drag_and_fail_without_one) {
        {std::tuple{"expect_live_resize_steps",
                    std::vector<std::string>{">=", "12"}, true},
         {"expect_live_resize_steps", {">=", "25"}, false},
-        {"expect_live_resize_steps", {"12"}, true},   // bare means >=
+        {"expect_live_resize_steps", {"12"}, true},
         {"expect_live_resize_steps", {"==", "24"}, true},
         {"expect_live_resize_steps", {"<=", "24"}, true},
         {"expect_sizes_skipped", {"0"}, true},
