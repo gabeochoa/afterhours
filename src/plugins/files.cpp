@@ -68,7 +68,7 @@ fs::path executable_dir() {
     return {};
   auto exe = fs::canonical(buf.c_str(), ec);
 #elif defined(_WIN32)
-  // Wide: ANSI-unspellable directories still find resources.
+  // Wide: ANSI-unspellable dirs work.
   wchar_t buf[MAX_PATH];
   DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
   if (n == 0 || n == MAX_PATH)
@@ -460,7 +460,7 @@ bool files::reveal(const fs::path &path) {
       cmdline += c == '"' ? std::string("\\\"") : std::string(1, c);
     cmdline += '"';
   }
-  // UTF-8 command; CreateProcessA would lose path.
+  // CreateProcessA would lose path.
   std::wstring wide(cmdline.size() + 1, L'\0');
   const int wide_size = ::MultiByteToWideChar(
       CP_UTF8, 0, cmdline.data(), static_cast<int>(cmdline.size()),

@@ -34,7 +34,7 @@ namespace afterhours {
 enum struct SystemPhase;
 namespace profiling::detail {
 #ifdef AFTER_HOURS_LITE_RUNTIME
-// Ordinary keeps steady_clock: tests move stamps.
+// Tests move steady_clock stamps.
 struct Clock {
     using time_point = std::int64_t;
     static time_point now() { return steady_now_ns(); }

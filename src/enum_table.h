@@ -1,8 +1,6 @@
 #pragma once
 
-// Names written down. Lite game enums, beside the enum:
-// template <> struct afterhours::enum_table_for<MyAction> {
-//   static constexpr afterhours::enum_table::Entry<MyAction> values[] = {{MyAction::None, "None"}}; };
+// Specialize enum_table_for<E> beside enum.
 
 #include <cstddef>
 #include <optional>
@@ -19,7 +17,7 @@ template <typename E> struct Entry {
   std::string_view name;
 };
 
-// Empty for a value the table does not hold, as magic_enum answered.
+// Empty if absent, as magic_enum.
 template <typename E, std::size_t N>
 constexpr std::string_view name_of(const Entry<E> (&table)[N], E value) {
   for (const auto &entry : table)
@@ -51,5 +49,5 @@ constexpr std::optional<E> from_name(const Entry<E> (&table)[N],
   return std::nullopt;
 }
 
-} // namespace enum_table
-} // namespace afterhours
+}
+}

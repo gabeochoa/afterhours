@@ -1,4 +1,3 @@
-
 #pragma once
 #include <algorithm>
 #include <array>
@@ -343,7 +342,7 @@ struct input : developer::Plugin {
     }
 
    private:
-    // Raylib spellings; a new button answers empty here.
+    // New button answers empty.
     static std::string gamepad_button_name(const GamepadButton input) {
         static constexpr enum_table::Entry<GamepadButton> table[] = {
             {raylib::GAMEPAD_BUTTON_UNKNOWN, "GAMEPAD_BUTTON_UNKNOWN"},

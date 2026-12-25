@@ -3,7 +3,7 @@
 #ifndef AFTER_HOURS_LITE_RUNTIME
 #include <chrono>
 #endif
-// Apple <chrono> brings formatter+streams; CV declares duration.
+// CV declares duration.
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>

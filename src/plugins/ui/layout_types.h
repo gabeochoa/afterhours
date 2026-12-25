@@ -10,7 +10,6 @@
 #include "../../format_text.h"
 #include "../../logging.h" // defines AFTER_HOURS_HAS_FORMAT
 
-// No-<format> toolchains use checked formatter specializations.
 #if AFTER_HOURS_HAS_FORMAT && !AFTER_HOURS_CHECKED_FORMAT
 #include <format>
 #endif
@@ -85,7 +84,7 @@ struct Size {
   std::optional<float> adaptive_pixels;
 };
 
-// {:g} as stream spelled; {} is shortest round trip.
+// {:g} stream; {} shortest.
 inline std::string to_string(const Size &size) {
   return format_text(
       "Size(dim: {}, value: {:g}, strictness: {:g}, screen_reference: {})",
@@ -121,7 +120,7 @@ template <> struct lite_formatter<ui::Size> {
                                                               : "LayoutAxis");
   }
 };
-} // namespace afterhours
+}
 #elif AFTER_HOURS_HAS_FORMAT
 namespace std {
 template <> struct formatter<afterhours::ui::Dim> {
@@ -533,7 +532,6 @@ struct LayoutInfo {
 
 } // namespace afterhours
 
-// The formatter for Axis, so log_* can name one in either profile.
 #if AFTER_HOURS_CHECKED_FORMAT
 namespace afterhours {
 template <> struct lite_formatter<ui::Axis> {
@@ -541,7 +539,7 @@ template <> struct lite_formatter<ui::Axis> {
     return std::string(ui::axis_name(axis));
   }
 };
-} // namespace afterhours
+}
 #elif AFTER_HOURS_HAS_FORMAT
 namespace std {
 template <> struct formatter<afterhours::ui::Axis> {

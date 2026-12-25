@@ -39,7 +39,6 @@ inline constexpr AccessibleRole accessible_roles[] = {
     AccessibleRole::Tab,      AccessibleRole::Link,
     AccessibleRole::None};
 
-// Snake-case script/dump spellings.
 inline constexpr enum_table::Entry<AccessibleRole> ACCESSIBLE_ROLE_NAMES[] = {
     {AccessibleRole::None, "none"},
     {AccessibleRole::Button, "button"},

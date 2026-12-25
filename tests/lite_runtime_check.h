@@ -1,6 +1,6 @@
 #pragma once
 
-// Harness has fmt+e2e, rather the point.
+// Harness has fmt+e2e.
 
 #include <cstdio>
 #include <string>
@@ -46,7 +46,7 @@ inline int finish(const char *suite) {
   return passed_count() == run_count() ? 0 : 1;
 }
 
-} // namespace lite_test
+}
 
 #define CHECK(cond) lite_test::check((cond), #cond, __FILE__, __LINE__)
 #define CHECK_TEXT(got, want)                                                  \

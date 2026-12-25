@@ -1,6 +1,6 @@
 #pragma once
 
-// fs subset: UTF-16 Windows/bytes POSIX, error_code meanings preserved.
+// UTF-16 Windows, bytes POSIX.
 
 #include <cstdint>
 #include <cstdio>
@@ -16,7 +16,7 @@
 
 namespace afterhours {
 namespace fs = std::filesystem;
-} // namespace afterhours
+}
 
 #else
 
@@ -38,7 +38,7 @@ namespace fs = std::filesystem;
 #endif
 
 #ifdef _WIN32
-// Declared, not windows.h: it collides with raylib.
+// windows.h collides with raylib.
 struct _SECURITY_ATTRIBUTES;
 struct _BY_HANDLE_FILE_INFORMATION;
 struct _FILETIME;
@@ -66,7 +66,7 @@ namespace fs {
 
 namespace detail {
 
-// Own UTF conversion, testable off Windows; bad units = U+FFFD.
+// Bad units = U+FFFD.
 inline void append_utf8(std::string &out, std::uint32_t cp) {
   if (cp < 0x80) {
     out += static_cast<char>(cp);
@@ -145,7 +145,7 @@ inline std::string utf16_to_utf8(std::u16string_view text) {
   return out;
 }
 
-} // namespace detail
+}
 
 class path {
 public:
@@ -236,7 +236,7 @@ public:
 
   [[nodiscard]] bool is_absolute() const {
 #ifdef _WIN32
-    // \foo and C:foo are relative to process state.
+    // \foo and C:foo are relative.
     return has_root_name() && has_root_directory();
 #else
     return has_root_directory();
@@ -302,7 +302,7 @@ public:
     return of(name.substr(0, name.size() - ext));
   }
 
-  // Empty trailing part: a/ differs from a.
+  // a/ differs from a.
   [[nodiscard]] std::vector<path> parts() const {
     std::vector<path> out;
     if (text_.empty())
@@ -370,7 +370,7 @@ public:
         continue;
       }
       if (kept.empty() && out_of_relative(name, root))
-        continue; // the root itself
+        continue;
       trailing = false;
       if (name == dots(2)) {
         trailing = true;
@@ -409,7 +409,7 @@ public:
       *this = other;
       return *this;
     }
-    // Not bare root: C:name is drive-relative.
+    // C:name is drive-relative.
     if (!is_separator(text_.back()) && text_.size() > roots().name)
       text_ += preferred_separator;
     text_ += other.text_;
@@ -435,7 +435,7 @@ public:
     return left /= right;
   }
 
-  // By parts, as std::filesystem compares, so a//b is a/b and a/ is not a.
+  // By parts, as std::filesystem.
   friend int compare(const path &a, const path &b) {
     const std::vector<path> left = a.parts();
     const std::vector<path> right = b.parts();
@@ -465,8 +465,8 @@ public:
 
 private:
   struct Roots {
-    std::size_t name = 0;      // where the root name ends
-    std::size_t directory = 0; // where the root directory ends
+    std::size_t name = 0; // root name ends
+    std::size_t directory = 0; // root directory ends
   };
 
   string_type text_;
@@ -506,7 +506,6 @@ private:
 #endif
   }
 
-  // Is this part the root, rather than a name under it?
   bool out_of_relative(const string_type &name, Roots root) const {
     return (root.name && name == text_.substr(0, root.name)) ||
            (root.directory > root.name && name.size() == 1 &&
@@ -518,7 +517,7 @@ private:
 #ifdef _WIN32
     if (text_.size() >= 2 && is_separator(text_[0]) &&
         is_separator(text_[1])) {
-      // \\server\share is root name, whole.
+      // \\server\share is root name.
       std::size_t at = 2;
       const auto name = [&] {
         const std::size_t sep = text_.find_first_of(separators(), at);
@@ -550,7 +549,7 @@ private:
 };
 
 struct file_time_type {
-  std::int64_t nanoseconds = 0; // since the epoch, as the file reports it
+  std::int64_t nanoseconds = 0; // since epoch
 
   bool operator==(const file_time_type &) const = default;
   auto operator<=>(const file_time_type &) const = default;
@@ -603,7 +602,7 @@ inline std::error_code win32_error() {
 }
 
 inline void *open_handle(const path &p) {
-  // No access asked for, and backup semantics so a directory opens too.
+  // Backup semantics: directories open.
   return ::CreateFileW(p.c_str(), 0, 0x1 | 0x2 | 0x4, nullptr, 3, 0x02000000,
                        nullptr);
 }
@@ -622,11 +621,11 @@ inline bool status_of(const path &p, bool follow, Status &out,
     ec = win32_error();
     return false;
   }
-  out.symlink = (attributes & 0x400) != 0; // a reparse point
+  out.symlink = (attributes & 0x400) != 0; // reparse point
   out.directory = (attributes & 0x10) != 0;
   out.regular = !out.directory;
   if (follow) {
-    // Attributes are link's own; CRT walks to target.
+    // Attributes link's; CRT walks target.
     struct __stat64 found {};
     if (::_wstat64(p.c_str(), &found) != 0) {
       ec = errno_error();
@@ -676,7 +675,7 @@ inline bool list_directory(const path &dir, std::vector<path> &out,
   const intptr_t handle = ::_wfindfirst(pattern.c_str(), &found);
   if (handle == -1) {
     if (errno == ENOENT)
-      return true; // an empty directory
+      return true;
     ec = errno_error();
     return false;
   }
@@ -722,14 +721,14 @@ inline bool make_directory(const path &p, std::error_code &ec) {
   return false;
 }
 
-// Missing is an answer, not an error.
+// Missing is an answer.
 inline void clear_missing(std::error_code &ec) {
   if (ec == std::errc::no_such_file_or_directory ||
       ec == std::errc::not_a_directory)
     ec.clear();
 }
 
-} // namespace detail
+}
 
 inline bool exists(const path &p, std::error_code &ec) {
   detail::Status status;
@@ -761,7 +760,7 @@ inline bool is_symlink(const path &p, std::error_code &ec) {
 
 inline file_time_type last_write_time(const path &p, std::error_code &ec) {
 #ifdef _WIN32
-  // Handle: CRT stat seconds would miss second edit.
+  // CRT seconds would miss edit.
   ec.clear();
   void *handle = detail::open_handle(p);
   if (handle == reinterpret_cast<void *>(-1)) {
@@ -776,7 +775,7 @@ inline file_time_type last_write_time(const path &p, std::error_code &ec) {
     ec = detail::win32_error();
     return {};
   }
-  // FILETIME counts 100ns from 1601, which is 11644473600 seconds early.
+  // FILETIME: 100ns from 1601.
   const std::int64_t ticks =
       static_cast<std::int64_t>(written.high) << 32 | written.low;
   return {(ticks - 116444736000000000) * 100};
@@ -818,7 +817,7 @@ inline path absolute(const path &p, std::error_code &ec) {
   if (p.is_absolute())
     return p;
 #ifdef _WIN32
-  // The CRT knows what C:foo and \foo are relative to; we do not.
+  // CRT knows C:foo relative to what.
   std::wstring buffer(512, L'\0');
   while (!::_wfullpath(buffer.data(), p.c_str(), buffer.size())) {
     if (errno != ERANGE) {
@@ -871,7 +870,7 @@ inline path canonical(const path &p, std::error_code &ec) {
 #endif
 }
 
-// Existing part resolved, not tidied: confinement checks this.
+// Resolved, not tidied: confinement.
 inline path weakly_canonical(const path &p, std::error_code &ec) {
   ec.clear();
   const path whole = absolute(p, ec);
@@ -904,7 +903,7 @@ inline bool equivalent(const path &a, const path &b, std::error_code &ec) {
   ec.clear();
   std::error_code probe;
   if (!exists(a, probe) || !exists(b, probe)) {
-    // Missing paths aren't same file or status error.
+    // Missing isn't same file.
     ec = std::make_error_code(std::errc::not_supported);
     return false;
   }
@@ -1076,7 +1075,6 @@ private:
 
 namespace detail {
 
-// One walk for both iterators. A flat one is a walk that never descends.
 struct Walk {
   struct Level {
     std::vector<path> entries;
@@ -1098,7 +1096,7 @@ struct Walk {
     return step(ec, false);
   }
 
-  // Directory before contents, as std::filesystem.
+  // Directory before contents.
   bool step(std::error_code &ec, bool descend) {
     ec.clear();
     if (descend && recursive && !done) {
@@ -1181,18 +1179,18 @@ private:
   Walk walk_;
 };
 
-} // namespace detail
+}
 
 using directory_iterator = detail::walk_iterator<false>;
 using recursive_directory_iterator = detail::walk_iterator<true>;
 
-} // namespace fs
-} // namespace afterhours
+}
+}
 
 namespace std {
 template <> struct hash<afterhours::fs::path> {
   std::size_t operator()(const afterhours::fs::path &p) const {
-    // Over the parts, because that is what equality is over.
+    // Hash parts: equality is parts.
     std::size_t value = 14695981039346656037ull;
     for (const auto &part : p.parts()) {
       const std::string text = part.string();
@@ -1205,13 +1203,13 @@ template <> struct hash<afterhours::fs::path> {
     return value;
   }
 };
-} // namespace std
+}
 
 #endif
 
 namespace afterhours {
 
-// Wide on Windows, for stb-style FILE users.
+// Wide on Windows.
 inline std::FILE *open_binary_file(const fs::path &p, bool writing = false) {
 #ifdef _WIN32
   return ::_wfopen(p.c_str(), writing ? L"wb" : L"rb");
@@ -1220,7 +1218,7 @@ inline std::FILE *open_binary_file(const fs::path &p, bool writing = false) {
 #endif
 }
 
-// C stdio both profiles; empty file = empty, errors = nothing.
+// Empty file empty; errors nothing.
 inline std::optional<std::vector<std::uint8_t>>
 read_whole_file(const fs::path &p) {
   std::FILE *file = open_binary_file(p);
@@ -1245,7 +1243,7 @@ inline bool file_is_readable(const fs::path &p) {
   return true;
 }
 
-// Truncating; saves want write_string_atomic.
+// Truncating; saves want atomic.
 inline bool write_whole_file(const fs::path &p,
                              const std::vector<std::uint8_t> &bytes) {
   std::FILE *file = open_binary_file(p, true);
@@ -1262,4 +1260,4 @@ inline bool write_whole_file(const fs::path &p,
   return std::fclose(file) == 0 && done == bytes.size();
 }
 
-} // namespace afterhours
+}

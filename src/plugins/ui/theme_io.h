@@ -305,7 +305,7 @@ inline std::string to_string(const Theme &theme) {
   for (const auto &[name, member, lo, hi] : float_fields) {
     (void)lo;
     (void)hi;
-    // {:g}: either profile reads the other's theme file.
+    // {:g}: profiles read each other.
     out += format_text("{} = {:g}\n", name, theme.*member);
   }
 

@@ -1,6 +1,6 @@
 #pragma once
 
-// magic_enum ordinarily; lite reads declared table or compile-errors.
+// Lite: declared table or compile error.
 
 #include <cstddef>
 #include <iterator>
@@ -28,7 +28,7 @@ template <typename E> consteval void require_table() {
                 "afterhours::enum_table_for<E> table beside this enum; see "
                 "src/enum_table.h");
 }
-} // namespace enum_detail
+}
 
 template <typename E> constexpr std::size_t enum_count() {
 #ifdef AFTER_HOURS_LITE_RUNTIME
@@ -63,4 +63,4 @@ template <typename E> constexpr bool enum_contains(std::string_view name) {
   return enum_from_name<E>(name).has_value();
 }
 
-} // namespace afterhours
+}

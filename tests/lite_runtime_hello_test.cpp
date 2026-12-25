@@ -1,5 +1,3 @@
-// Hello lite; .d is claim, running says it's a runtime.
-
 #include "lite_hello.h"
 #include "lite_runtime_check.h"
 

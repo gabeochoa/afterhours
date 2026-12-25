@@ -42,7 +42,6 @@ enum class HighlightMode {
   FollowsMostRecentInput,
 };
 
-// Theme-file spellings (src/enum_table.h).
 inline constexpr enum_table::Entry<ClickActivationMode>
     CLICK_ACTIVATION_MODE_NAMES[] = {
         {ClickActivationMode::Default, "Default"},
@@ -376,7 +375,7 @@ struct Theme {
     None,
   };
 
-  // Theme files use this; adding a usage means adding it here.
+  // Adding usage means adding here.
   static constexpr enum_table::Entry<Usage> USAGE_NAMES[] = {
       {Usage::Font, "Font"},
       {Usage::DarkFont, "DarkFont"},

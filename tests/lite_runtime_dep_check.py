@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dependency audit, not grep; --self-test is negative control."""
+"""Dependency audit; --self-test negative."""
 
 import argparse
 import pathlib
@@ -31,7 +31,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 def dependencies(path):
     text = pathlib.Path(path).read_text()
-    # Continuations, then escaped spaces in checkout paths.
+    # Continuations, then escaped spaces.
     text = text.replace("\\\n", " ").replace("\\ ", "\0")
     found = []
     for token in text.split():
@@ -83,7 +83,7 @@ def table_problems():
     ]:
         declared = enumerators(source, enum)
         tabled = table_entries(source, enum)
-        # AccessibleRole table is second spelling of some roles.
+        # Second spelling of some roles.
         if sorted(set(tabled)) != sorted(declared):
             problems.append(
                 f"{source}: {enum} is {declared} and its table holds "
@@ -136,7 +136,6 @@ def self_test(cxx):
                       '1.5f, 3); }\n')
     if not good:
         problems.append(f"a good format string was refused: {why}")
-    # Last two: named outside formatter, not spelled wrongly.
     for label, body in [
         ("a missing argument", 'format_text("{} {}", 1)'),
         ("mixed indexes", 'format_text("{} {0}", 1)'),

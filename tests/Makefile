@@ -796,7 +796,7 @@ $(OUT)/no_exceptions_no_rtti_profile_test: no_rtti_profile_test.cpp
 $(OUT)/no_exceptions_no_rtti_hello_test: no_rtti_hello_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $(filter %.cpp %.cc %.o,$^) $(LDFLAGS_T) -o $@
 
-# Audit each .d: multi-source -MD writes only last unit.
+# Multi-source -MD writes last only.
 LITE_RUNTIME_FLAGS := -DAFTER_HOURS_LITE_RUNTIME -fno-exceptions -fno-rtti
 $(OUT)/lite_runtime_hello_test: lite_runtime_hello_test.cpp lite_hello.h lite_runtime_check.h lite_runtime_dep_check.py
 	$(CXX) $(CXXFLAGS_RAYLIB) $(LITE_RUNTIME_FLAGS) -MD -MP -MF $@.d -MT $@ $(INCLUDES_RAYLIB) -c $< -o $@.o

@@ -84,7 +84,7 @@ struct LayoutInspector : SystemWithUIContext<> {
     return "None";
   }
 
-  // Switches: new enumerators warn, no per-TU scan.
+  // Switches: new enumerators warn.
   std::string enum_str(JustifyContent value) const {
     switch (value) {
     case JustifyContent::FlexStart:

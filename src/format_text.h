@@ -1,12 +1,12 @@
 #pragma once
 
-// std::format, or checked {} subset; width=bytes. Own types: lite_formatter<T>.
+// Width=bytes; lite_formatter<T> for types.
 
 #include <version>
 
 #ifndef AFTER_HOURS_HAS_FORMAT
 #if defined(AFTER_HOURS_LITE_RUNTIME)
-// Not probed: __has_include lands in .d audit reads.
+// __has_include lands in .d.
 #define AFTER_HOURS_HAS_FORMAT 0
 #elif defined(__cpp_lib_format) && __has_include(<format>)
 #define AFTER_HOURS_HAS_FORMAT 1
@@ -37,7 +37,7 @@ inline std::string format_text(format_string<Args...> fmt, Args &&...args) {
   return std::format(fmt, std::forward<Args>(args)...);
 }
 
-} // namespace afterhours
+}
 
 #else
 
@@ -60,7 +60,7 @@ template <typename T> struct lite_formatter;
 
 namespace format_detail {
 
-// Non-constexpr: checking reach = compile error with message.
+// Non-constexpr reach = compile error.
 [[noreturn]] inline void format_error(const char *why) {
   std::fprintf(stderr, "afterhours: format error: %s\n", why);
   std::fflush(stderr);
@@ -128,14 +128,14 @@ constexpr bool one_of(char c, std::string_view set) {
   return false;
 }
 
-// False = spelling not spoken; caller says so.
+// False = spelling not spoken.
 constexpr bool parse_spec(std::string_view text, std::size_t &at, Spec &spec) {
   const auto peek = [&](std::size_t ahead = 0) -> char {
     return at + ahead < text.size() ? text[at + ahead] : '\0';
   };
   if (one_of(peek(1), "<>^") && peek() != '{' && peek() != '}') {
     if (static_cast<unsigned char>(peek()) >= 128)
-      return false; // a fill is one byte here
+      return false; // fill is one byte
     spec.fill = peek();
     spec.align = peek(1);
     at += 2;
@@ -188,7 +188,7 @@ constexpr bool spec_fits(const Spec &spec, Category category) {
   case Category::Invalid:
     return false;
   case Category::Custom:
-    // {} and {:} only, as the std::formatter specializations accept.
+    // {} and {:} only.
     return !spec.align && !spec.sign && !spec.alternate && !spec.zero &&
            spec.width < 0 && spec.precision < 0 && !type;
   case Category::String:
@@ -222,14 +222,13 @@ constexpr bool spec_fits(const Spec &spec, Category category) {
 }
 
 struct Replacement {
-  int index = -1; // -1 is automatic
+  int index = -1; // -1 automatic
   Spec spec;
 };
 
-// One { ... }, with `at` on the brace. Leaves `at` past the closing brace.
 constexpr bool parse_replacement(std::string_view text, std::size_t &at,
                                  Replacement &out) {
-  at++; // {
+  at++;
   if (at < text.size() && text[at] >= '0' && text[at] <= '9') {
     long value = 0;
     while (at < text.size() && text[at] >= '0' && text[at] <= '9') {
@@ -339,7 +338,7 @@ template <typename T> std::string integer_text(T value, const Spec &spec) {
     return pad(spec, std::string(1, static_cast<char>(value)), '<');
   }
   const bool negative = std::is_signed_v<T> && value < 0;
-  // Magnitude without negating the most negative value.
+  // Without negating most negative.
   std::uint64_t magnitude =
       negative ? static_cast<std::uint64_t>(-(value + 1)) + 1
                : static_cast<std::uint64_t>(value);
@@ -401,7 +400,7 @@ template <typename T> std::string float_text(T value, const Spec &spec) {
   const bool negative = digits.starts_with('-');
   if (negative)
     digits.erase(digits.begin());
-  // No 00000inf, as std::format.
+  // No 00000inf.
   return signed_text(spec, negative, "", digits, std::isfinite(value));
 }
 
@@ -454,7 +453,7 @@ std::string argument_text(const T &value, const Spec &spec) {
   }
 }
 
-} // namespace format_detail
+}
 
 template <typename... Args> struct checked_format_string {
   std::string_view text;
@@ -474,7 +473,7 @@ using format_string = checked_format_string<std::type_identity_t<Args>...>;
 template <typename... Args>
 inline std::string format_text(format_string<Args...> fmt, Args &&...args) {
   using namespace format_detail;
-  // Function+pointer per arg, no std::function/call.
+  // No std::function per call.
   const std::array<const void *, sizeof...(Args)> values{
       static_cast<const void *>(&args)...};
   const std::array<std::string (*)(const void *, const Spec &),
@@ -512,6 +511,6 @@ inline std::string format_text(format_string<Args...> fmt, Args &&...args) {
   return out;
 }
 
-} // namespace afterhours
+}
 
 #endif

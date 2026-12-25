@@ -1,5 +1,3 @@
-// std::format spellings; Unicode paths through journal/links.
-
 #include "lite_runtime_check.h"
 
 #include <afterhours/ah.h>
@@ -79,7 +77,6 @@ void format_spellings() {
              "2 2.2 1.00 1.235 0.0001");
   CHECK_TEXT(format_text("{}% {}/{} {}", 50, 1, 3, "entity_7"), "50% 1/3 entity_7");
 
-  // Shortest round trip, float and double kept apart, and the ends.
   CHECK_TEXT(format_text("{} {} {} {}", 0.1, 1.0 / 3, 1e20, 123456.789),
              "0.1 0.3333333333333333 1e+20 123456.789");
   CHECK_TEXT(format_text("{} {} {}", 0.1f, 3.1415927f, 1000000.f),
@@ -104,7 +101,7 @@ void format_spellings() {
   CHECK_TEXT(format_text("{} {}", std::numeric_limits<long long>::min(),
                          std::numeric_limits<unsigned long long>::max()),
              "-9223372036854775808 18446744073709551615");
-  // %s log lines stay the line, as std::format left them.
+  // %s lines stay the line.
   CHECK_TEXT(format_text("Created directory: %s", "unused"),
              "Created directory: %s");
   CHECK_TEXT(format_text("{:p} {}", reinterpret_cast<void *>(0x1234), nullptr),
@@ -173,7 +170,7 @@ void path_spellings() {
   CHECK_TEXT(parts, "</><a><b><>");
 #endif
 
-  // Windows conversion off Windows; emoji=surrogate pair.
+  // Emoji = surrogate pair.
   const std::string unicode = "café 😀 日本";
   const std::u16string wide = fs::detail::utf8_to_utf16(unicode);
   CHECK(wide.size() == 10);
@@ -220,7 +217,7 @@ void files_on_disk() {
   CHECK(files::write_string_atomic(file, "héllo again\n"));
   CHECK(fs::last_write_time(file, ec) > before);
 
-  // Journal UTF-8: narrow path would return different file.
+  // Narrow path would differ.
   const fs::path journal = dir / "save.journal";
   CHECK(files::write_file_group(
       journal, {{dir / "one-😀.txt", "one"}, {dir / "日本.txt", "two"}}));
@@ -248,7 +245,7 @@ void files_on_disk() {
   CHECK(walked == 4);
 
 #ifndef _WIN32
-  // A directory nobody may open: skipped when asked, an error when not.
+  // Skipped when asked, error when not.
   const fs::path closed = roots.save / "closed";
   CHECK(fs::create_directories(closed, ec));
   CHECK(files::write_string_atomic(closed / "hidden.txt", "x"));
@@ -267,7 +264,7 @@ void files_on_disk() {
   chmod(closed.c_str(), 0755);
   ec.clear();
 
-  // Confinement needs resolved, not tidied.
+  // Resolved, not tidied.
   const fs::path outside = roots.root / "outside";
   CHECK(fs::create_directories(outside, ec));
   CHECK(::symlink(outside.c_str(), (dir / "escape").c_str()) == 0);
@@ -280,7 +277,6 @@ void files_on_disk() {
   CHECK(fs::is_symlink(dir / "escape", ec));
 #endif
 
-  // The virtual seam still answers before the disk does.
   files::set_load_file_text_callback(
       [](const fs::path &p) -> std::optional<std::string> {
         return p.filename() == "packed.txt"
@@ -335,7 +331,7 @@ void json_and_the_clock() {
   CHECK(time_span::minutes(1).nanoseconds == 60000000000);
 }
 
-} // namespace
+}
 
 int main() {
   ecs_still_runs();

@@ -74,9 +74,9 @@ enum struct DefaultAction {
   TextWordRight,
 };
 
-} // namespace ui
+}
 
-// Adding action means adding here; dep check compares lists.
+// Adding action means adding here.
 template <> struct enum_table_for<ui::DefaultAction> {
   static constexpr enum_table::Entry<ui::DefaultAction> values[] = {
       {ui::DefaultAction::None, "None"},

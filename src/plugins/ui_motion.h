@@ -55,7 +55,6 @@ enum struct MotionProperty : size_t {
   CornerRadius,
   Blur
 };
-// Written down; motion_config_test checks it.
 constexpr size_t kMotionProperties = 7;
 
 enum struct MotionTrigger { Appear, State, Focus, Hover, Press, Change };

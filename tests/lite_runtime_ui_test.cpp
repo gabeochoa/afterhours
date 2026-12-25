@@ -1,8 +1,6 @@
-// Wider UI closure; sparse game enum, not just DefaultAction.
-
 #include "lite_runtime_check.h"
 
-// raylib carries stb_image, so the implementation is already on the link line.
+// raylib carries stb_image on link line.
 #include <afterhours/ah.h>
 #include <afterhours/src/exception_policy.h>
 #include <afterhours/src/font_catalog.h>
@@ -42,7 +40,7 @@ using namespace afterhours::ui::imm;
 
 namespace {
 
-// Sparse, and missing MenuBack, the arrows, and every text action.
+// Missing MenuBack, arrows, text.
 enum struct GameAction {
   None,
   WidgetMod,
@@ -52,7 +50,7 @@ enum struct GameAction {
   Jump = 9,
 };
 
-} // namespace
+}
 
 template <> struct afterhours::enum_table_for<GameAction> {
   static constexpr afterhours::enum_table::Entry<GameAction> values[] = {
@@ -83,7 +81,6 @@ void a_games_own_actions() {
   CHECK(ctx.is_held_down(GameAction::Jump));
   ctx.all_actions_repeat[enum_index(GameAction::WidgetNext).value()] = true;
   CHECK(ctx.pressed_or_repeat(GameAction::WidgetNext));
-  // No arrows and no WidgetDown, so tabbing is the two names it has.
   ctx.process_tabbing(ctx.ROOT);
   CHECK(ctx.pressed_forward_navigation() == false);
 
@@ -93,14 +90,13 @@ void a_games_own_actions() {
   CHECK(!mapping.contains(static_cast<int>(GameAction::Jump)));
   CHECK(mapping.size() == 4);
 
-  // A host enum with no text actions is told so by name, from the table.
+  // Told by name, from table.
   CHECK(!text_input::has_editing_action<GameAction>("TextCopy"));
   CHECK(text_input::has_editing_action<DefaultAction>("TextCopy"));
   CHECK(enum_count<DefaultAction>() == 28);
   CHECK(enum_from_name<DefaultAction>("TextWordRight") ==
         DefaultAction::TextWordRight);
 
-  // Systems asking by name, enum lacking it.
   BeginUIContextManager<GameAction> begin;
   input::ActionDone done;
   done.action = static_cast<int>(GameAction::Jump);
@@ -222,7 +218,7 @@ int a_real_screen() {
   return 0;
 }
 
-} // namespace
+}
 
 int main() {
   a_games_own_actions();

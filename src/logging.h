@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <cstdlib>
@@ -22,7 +21,7 @@
 // error instead of lean. Lite has checked formatter; format/chrono stay out.
 #ifndef AFTER_HOURS_HAS_FORMAT
 #if defined(AFTER_HOURS_LITE_RUNTIME)
-// Not probed: __has_include lands in .d audit reads.
+// __has_include lands in .d.
 #define AFTER_HOURS_HAS_FORMAT 0
 #elif defined(__cpp_lib_format) && __has_include(<format>)
 #define AFTER_HOURS_HAS_FORMAT 1
@@ -109,7 +108,6 @@ inline void log_once_per(Duration, int, const char *, Args &&...) {}
 
 #include "format_text.h"
 
-// Checked at call site both profiles.
 
 namespace afterhours {
 
@@ -210,7 +208,7 @@ template <typename... Args> struct once_format_string {
       : fmt(std::forward<T>(s)), loc(l) {}
 };
 
-// Chrono read by count/period, header never named.
+// Chrono by count/period, unnamed.
 template <typename Duration> std::int64_t interval_ns(Duration interval) {
   if constexpr (std::is_same_v<Duration, afterhours::time_span>) {
     return interval.nanoseconds;

@@ -252,8 +252,7 @@ template <typename InputAction>
 struct BeginUIContextManager : System<UIContext<InputAction>> {
   using InputBits = UIContext<InputAction>::InputBitset;
 
-  // TODO this should live inside input_system, which does not know what a
-  // game's actions are called
+  // TODO: live in input_system.
   InputBits inputs_as_bits(const std::vector<input::ActionDone> &inputs) const {
     InputBits output;
     for (auto &input : inputs) {
@@ -346,7 +345,7 @@ static RectangleType get_final_rect(const Entity &entity,
 
 static void print_debug_autolayout_tree(Entity &entity, UIComponent &cmp,
                                         size_t tab = 0) {
-  // Stdio both profiles; {:g} keeps tree spelling.
+  // {:g} keeps tree spelling.
   std::string out(tab * 2, ' ');
   out += format_text("ID:{} ", cmp.id);
   if (entity.has<UIComponentDebug>())

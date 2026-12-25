@@ -1,11 +1,11 @@
 #pragma once
 
-// OS monotonic ns; Apple <chrono> drags format+streams.
+// Apple chrono drags format+streams.
 
 #include <cstdint>
 
 #ifdef _WIN32
-// Declared, not windows.h (raylib collision).
+// windows.h collides with raylib.
 union _LARGE_INTEGER;
 extern "C" __declspec(dllimport) int __stdcall QueryPerformanceCounter(
     _LARGE_INTEGER *);
@@ -45,7 +45,7 @@ inline std::int64_t steady_now_ns() {
     return value ? value : 1000000000;
   }();
   const long long count = ask(QueryPerformanceCounter);
-  // Whole seconds first: count * 1e9 overflows a machine up for weeks.
+  // Seconds first: count*1e9 overflows.
   return count / frequency * 1000000000 +
          count % frequency * 1000000000 / frequency;
 #else
@@ -55,4 +55,4 @@ inline std::int64_t steady_now_ns() {
 #endif
 }
 
-} // namespace afterhours
+}
