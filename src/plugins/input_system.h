@@ -174,7 +174,6 @@ struct input : developer::Plugin {
             return !raylib_window_ready() || raylib::IsMouseButtonUp(b);
         });
 #else
-        // Up, not stuck.
         return !raylib_window_ready() || raylib::IsMouseButtonUp(button);
 #endif
     }

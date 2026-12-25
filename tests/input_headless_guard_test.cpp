@@ -1,4 +1,4 @@
-// Real libraylib, never InitWindow. Focus is the assertion; macOS survives most calls.
+// Real libraylib, no window; macOS survives most calls, focus doesn't.
 
 #define FMT_HEADER_ONLY
 #include <afterhours/src/plugins/input_system.h>
