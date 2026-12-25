@@ -1,4 +1,3 @@
-// Raylib pixels: recorded-call backends do not carry the corner.
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
 
@@ -53,7 +52,7 @@ Frame draw(const std::function<void()> &paint) {
   return f;
 }
 const Color kInk{255, 255, 255, 255};
-} // namespace
+}
 
 int main() {
   check(near(roundness_for_px({0, 0, 44, 26}, 13), 1.f),
