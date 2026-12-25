@@ -1922,7 +1922,6 @@ inline void draw_radial_glow(Vector2Type center, float radius_x,
 
 namespace detail {
 
-// Extracted before sorting/focus paint, composited over the flat UI.
 struct ClippedSubtree {
   EntityID root = -1;
   std::vector<RenderInfo> cmds;
@@ -1961,7 +1960,7 @@ extract_clipped_subtrees(UIContext<InputAction> &context) {
   return out;
 }
 
-// Ear clipping for concave shapes; empty if not a simple polygon with area.
+// Empty unless a simple polygon with area.
 inline std::vector<std::array<size_t, 3>>
 triangulate_clip_path(const std::vector<Vector2Type> &p) {
   if (p.size() < 3)
@@ -1987,7 +1986,7 @@ triangulate_clip_path(const std::vector<Vector2Type> &p) {
       const size_t b = left[i];
       const size_t c = left[(i + 1) % left.size()];
       if (cross(p[a], p[b], p[c]) * sign <= 0.f)
-        continue; // reflex or straight, not an ear tip
+        continue;
       const bool occupied = std::ranges::any_of(left, [&](size_t k) {
         return k != a && k != b && k != c &&
                cross(p[a], p[b], p[k]) * sign > 0.f &&
@@ -2008,7 +2007,6 @@ triangulate_clip_path(const std::vector<Vector2Type> &p) {
 }
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-// Keep logical coordinates in a denser target (supersampling).
 inline void bind_logical_target(graphics::RenderTextureType &rt, int width,
                                 int height) {
   begin_texture_mode(rt);
@@ -2028,7 +2026,6 @@ inline void draw_clipped_panel(TextureType texture,
                                const std::vector<std::array<size_t, 3>> &tris,
                                int width, int height) {
   const auto vertex = [&](Vector2Type p) {
-    // Render textures are stored bottom-up.
     tex_coord2f(p.x / static_cast<float>(width),
                 1.f - p.y / static_cast<float>(height));
     normal3f(0.f, 0.f, 1.f);
@@ -2087,8 +2084,7 @@ inline void draw_clipped_subtrees(UIContext<InputAction> &context,
       log_error("with_clip_path: couldn't create the offscreen target");
       continue;
     }
-    // In place, so scissors/scroll/rotation land as flat; separate alpha
-    // factors keep translucent content from squaring its alpha.
+    // Separate alpha factors, or translucent content squares its alpha.
     bind_logical_target(has.target->rt, width, height);
     graphics::clear_background(colors::transparent());
     {
@@ -2116,7 +2112,7 @@ inline void draw_clipped_subtrees(UIContext<InputAction> &context,
   }
 }
 
-} // namespace detail
+}
 
 template <typename InputAction>
 struct RenderImm : System<UIContext<InputAction>, FontManager> {

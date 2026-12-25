@@ -51,20 +51,18 @@ void stripes(ImmTestHarness &h, Entity &panel, float hgt) {
         at(i * 40.f, 0, 40, hgt)
             .with_custom_background(i % 2 ? BRASS : TEAL).disable_rounded_corners());
 }
-} // namespace
+}
 
 TEST(polygon_math_including_the_refusals) {
   const std::vector<Vector2Type> arrow{{0, 0}, {60, 0}, {100, 50},
                                        {60, 100}, {0, 100}, {35, 50}};
   CHECK(clip_path_contains(arrow, {60, 50}));
-  CHECK(!clip_path_contains(arrow, {10, 50})); // the notch
+  CHECK(!clip_path_contains(arrow, {10, 50}));
   CHECK(ui::detail::triangulate_clip_path(arrow).size() == 4);
-  // Either winding.
   std::vector<Vector2Type> reversed(arrow.rbegin(), arrow.rend());
   CHECK(ui::detail::triangulate_clip_path(reversed).size() == 4);
   CHECK(ui::detail::triangulate_clip_path({{0, 0}, {10, 10}}).empty());
   CHECK(ui::detail::triangulate_clip_path({{0, 0}, {10, 0}, {20, 0}}).empty());
-  // A bowtie is not a simple polygon, so it gets refused whole.
   CHECK(ui::detail::triangulate_clip_path(
             {{0, 0}, {100, 100}, {100, 0}, {0, 100}})
             .empty());
@@ -98,7 +96,6 @@ void check_scene(bool batched) {
   CHECK(cap.has_value());
   if (!cap)
     return;
-  // x=400 is kept at y=120 and clipped at y=340: the front is diagonal.
   CHECK(near(pixel(*cap, 80, 200), TEAL));
   CHECK(near(pixel(*cap, 120, 200), BRASS));
   CHECK(!near(pixel(*cap, 400, 120), BG));
@@ -130,7 +127,6 @@ TEST(an_ancestor_scissor_still_wins) {
   if (!cap)
     return;
   CHECK(near(pixel(*cap, 130, 180), TEAL));
-  // Inside the polygon, outside the parent's rect on both axes.
   CHECK(near(pixel(*cap, 450, 130), BG));
   CHECK(near(pixel(*cap, 140, 360), BG));
 }

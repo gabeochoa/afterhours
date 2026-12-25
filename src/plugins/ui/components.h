@@ -419,7 +419,6 @@ struct HasUIModifiers : BaseComponent {
   }
 };
 
-// Normalized to the box; rendering and hit testing ask the same polygon.
 struct ClipPath {
   std::vector<Vector2Type> points;
 };
@@ -439,7 +438,6 @@ inline bool clip_path_contains(const std::vector<Vector2Type> &points,
 
 struct HasClipPath : BaseComponent {
   ClipPath path;
-  // Cached screen-sized target, not a framebuffer per frame.
   std::shared_ptr<RenderTarget> target;
 };
 

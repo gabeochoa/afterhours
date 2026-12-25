@@ -998,8 +998,7 @@ struct ComponentConfig {
     return *this;
   }
 
-  /// Clip this subtree to a polygon normalized to the box (concave fine,
-  /// points may run past the edges). Raylib; elsewhere unclipped.
+  /// Normalized polygon, points may exceed the box; raylib, else unclipped.
   ComponentConfig &with_clip_path(std::span<const Vector2Type> points) {
     clip_path = ClipPath{{points.begin(), points.end()}};
     return *this;
