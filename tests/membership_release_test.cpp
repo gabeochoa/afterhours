@@ -26,7 +26,6 @@ struct Pos : BaseComponent {
   explicit Pos(float x_) : x(x_) {}
 };
 
-// Cached lists may be only remaining owners.
 static void test_bulk_delete_releases_membership_ownership() {
   EntityCollection ec;
   ec.createEntity().addComponent<Pos>(1.f);
