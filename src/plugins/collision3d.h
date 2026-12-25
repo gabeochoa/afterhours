@@ -10,7 +10,7 @@
 #include "../developer.h"
 
 // Heightfield solid iff y <= sample(x,z) inside XZ bounds.
-// Sampled at 0.25, capped 65 grid/8192 steps; narrower peaks can miss. Other shapes exact.
+// Sampling can miss narrower peaks; other shapes are exact.
 // Inside/on ray origin: t=0, point=origin, normal=-dir.
 namespace afterhours::collision3d {
 
@@ -100,7 +100,7 @@ inline bool ray_aabb(Vector3Type o, Vector3Type d, const AABB &b, float &t_out, 
 inline bool ray_sphere(Vector3Type o, Vector3Type d, Vector3Type c, float r, float &t_out, Vector3Type &n_out) {
   float ocx = o.x - c.x, ocy = o.y - c.y, ocz = o.z - c.z;
   float cc = ocx * ocx + ocy * ocy + ocz * ocz - r * r;
-  if (cc <= 0.f) { // inside or on: inside policy, never the exit root
+  if (cc <= 0.f) {
     t_out = 0.f;
     n_out = {-d.x, -d.y, -d.z};
     return true;
@@ -135,7 +135,7 @@ inline float point_aabb_dist_sq(Vector3Type p, Vector3Type qmin, Vector3Type qma
   return dx * dx + dy * dy + dz * dz;
 }
 
-// Exact piecewise-quadratic segment/AABB distance; expanded box over-reports corners.
+// Expanded box would over-report corners.
 inline float segment_aabb_dist_sq(Vector3Type a, Vector3Type b, Vector3Type qmin, Vector3Type qmax) {
   const float pa[3] = {a.x, a.y, a.z};
   const float da[3] = {b.x - a.x, b.y - a.y, b.z - a.z};
@@ -230,7 +230,7 @@ inline std::optional<Hit> raycast(const World &w, Vector3Type origin, Vector3Typ
     Vector3Type cp = closest_on_segment(origin, a, b);
     float odx = origin.x - cp.x, ody = origin.y - cp.y, odz = origin.z - cp.z;
     if (odx * odx + ody * ody + odz * odz <= c.radius * c.radius) {
-      consider(0.f, {-d.x, -d.y, -d.z}, c.material, Kind::Capsule, i); // inside policy
+      consider(0.f, {-d.x, -d.y, -d.z}, c.material, Kind::Capsule, i);
       continue;
     }
     if (detail::ray_sphere(origin, d, a, c.radius, t, n)) consider(t, n, c.material, Kind::Capsule, i);
@@ -280,7 +280,7 @@ inline std::optional<Hit> raycast(const World &w, Vector3Type origin, Vector3Typ
     float t0 = std::max(t_enter, 0.f), t1 = std::min(t_exit, max_dist);
     if (t0 > t1) continue;
     if (t0 == 0.f && f_at(0.f) <= 0.f) {
-      consider(0.f, {-d.x, -d.y, -d.z}, h.material, Kind::Heightfield, i); // inside policy
+      consider(0.f, {-d.x, -d.y, -d.z}, h.material, Kind::Heightfield, i);
       continue;
     }
     if (f_at(t0) <= 0.f) {
@@ -294,7 +294,7 @@ inline std::optional<Hit> raycast(const World &w, Vector3Type origin, Vector3Typ
     for (int s = 1; s <= steps; s++) {
       float t = t0 + (t1 - t0) * (float)s / (float)steps;
       if (f_at(t) <= 0.f) {
-        float lo = prev_t, hi = t; // f(lo) > 0, f(hi) <= 0
+        float lo = prev_t, hi = t;
         for (int it = 0; it < 24; it++) {
           float mid = (lo + hi) * 0.5f;
           if (f_at(mid) > 0.f) lo = mid; else hi = mid;

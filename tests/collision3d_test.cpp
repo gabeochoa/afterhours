@@ -107,7 +107,6 @@ int main() {
           "raycast nearest skips shapes the ray misses");
   }
   {
-    // Expanded box would false-positive these corners.
     World w;
     w.add(Capsule{{1.4f, 0.5f, 1.4f}, 0.5f, 0.5f, 1});  // dist sqrt(0.32) > 0.5 past the corner
     w.add(Capsule{{1.35f, 1.85f, 1.35f}, 0.5f, 0.5f, 2}); // endpoint dist sqrt(3*0.35^2) > 0.5
@@ -166,7 +165,6 @@ int main() {
     check(side && near(side->t, 10.f) && near3(side->normal, {-1, 0, 0}), "ray enters heightfield solid through its side");
   }
   {
-    // March scales with terrain, not max_dist.
     World w;
     w.add(Heightfield{[](float x, float) { float h = 2.f - 2.f * std::fabs(x - 5.f); return h > 0 ? h : 0.f; },
                       -10, 10, -10, 10, 7});
