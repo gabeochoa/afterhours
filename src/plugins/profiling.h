@@ -41,7 +41,7 @@ std::string chain_key(const Zones &zones, const ZoneRef *leaf = nullptr) {
     if (leaf) add(*leaf);
     return key;
 }
-} // namespace detail
+}
 struct SystemSample {
     std::string name;
     SystemPhase phase = SystemPhase::Update;
