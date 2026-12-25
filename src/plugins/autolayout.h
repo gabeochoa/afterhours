@@ -245,7 +245,8 @@ struct AutoLayout {
         child.resolved_scaling_mode, ui_scale, text_scale);
     if (font_size <= 0.f)
       return std::nullopt;
-    const float spacing = 1.f + label.letter_spacing;
+    const float spacing =
+        label.advance.spacing(font_size, label.letter_spacing);
     const std::string first_line =
         label.label.substr(0, label.label.find('\n'));
     Vector2Type measured;
@@ -325,20 +326,22 @@ struct AutoLayout {
     float font_size = resolve_font_size(widget.font_size, screen_height,
                                         widget.resolved_scaling_mode, ui_scale,
                                         text_scale);
-    float spacing = 1.f + label.letter_spacing;
+    const float spacing =
+        label.advance.spacing(font_size, label.letter_spacing);
 
     const auto measure_one = [&](const std::string &s) -> Vector2Type {
-      Vector2Type measured;
-      if (external_measure_text)
-        measured = external_measure_text(font_name, s, font_size, spacing);
-      else if (auto *text_cache =
-                   EntityHelper::get_singleton_cmp<ui::TextMeasureCache>())
-        measured = text_cache->measure(s, font_name, font_size, spacing);
-      else {
+      const auto face = [&](const std::string &one) -> Vector2Type {
+        if (external_measure_text)
+          return external_measure_text(font_name, one, font_size, spacing);
+        if (auto *text_cache =
+                EntityHelper::get_singleton_cmp<ui::TextMeasureCache>())
+          return text_cache->measure(one, font_name, font_size, spacing);
         auto font_manager = EntityHelper::get_singleton_cmp<FontManager>();
         auto font = font_manager->get_font(font_name);
-        measured = measure_text(font, s.c_str(), font_size, spacing);
-      }
+        return measure_text(font, one.c_str(), font_size, spacing);
+      };
+      Vector2Type measured = ui::detail::measure_with_tabular(
+          s, label.advance.tabular_numbers, face);
       // The squeeze is measurement, applied here so wrapping, the box and
       // every constraint built on them see the same advance the renderer
       // draws. The cache underneath stays unsqueezed and shared.

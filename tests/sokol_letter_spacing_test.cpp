@@ -12,6 +12,7 @@
 #undef FONTSTASH_IMPLEMENTATION
 #include <sokol/sokol_gfx.h>
 #include <afterhours/src/backends/sokol/font_helper.h>
+#include <afterhours/src/plugins/ui/text_advance.h>
 
 static float test_dpi = 1;
 extern "C" float sapp_dpi_scale(void) { return test_dpi; }
@@ -90,6 +91,12 @@ static void letter_spacing() {
     const float b = afterhours::measure_text(afterhours::Font{0}, text, size, 3.f).x;
     CHECK(b > a);
     CHECK(afterhours::measure_text(afterhours::Font{0}, text, size, 1.f).x == a);
+    using afterhours::ui::tracking_em;
+    afterhours::measure_memo::clear();
+    CHECK_NEAR(afterhours::measure_text(afterhours::Font{0}, text, size, tracking_em(size, 0.f)).x, base, 1e-4f);
+    afterhours::measure_memo::clear();
+    CHECK_NEAR(afterhours::measure_text(afterhours::Font{0}, text, size, tracking_em(size, 0.1f)).x, base + 5.f * 3.2f, 5.f);
+    CHECK_NEAR(tracking_em(16.f, 0.1f) - 1.f, (tracking_em(32.f, 0.1f) - 1.f) * 0.5f, 1e-4f);
   }
   fonsDeleteInternal(ctx);
   md::g_fons_ctx = nullptr;

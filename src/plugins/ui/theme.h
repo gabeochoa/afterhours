@@ -335,6 +335,33 @@ struct FontSizing {
 
 using FontSize = FontSizing::Tier;
 
+struct FontTier {
+  colors::FontWeight weight = colors::FontWeight::Regular;
+  std::optional<float> tracking_em;
+  float leading = 0.f;
+};
+
+struct FontTiers {
+  FontTier small{colors::FontWeight::Regular, 0.01f, 1.4f};
+  FontTier medium{colors::FontWeight::Regular, 0.f, 1.35f};
+  FontTier large{colors::FontWeight::SemiBold, -0.01f, 1.2f};
+  FontTier xl{colors::FontWeight::SemiBold, -0.02f, 1.1f};
+
+  const FontTier &get(FontSizing::Tier tier) const {
+    switch (tier) {
+    case FontSizing::Tier::Small:
+      return small;
+    case FontSizing::Tier::Medium:
+      return medium;
+    case FontSizing::Tier::Large:
+      return large;
+    case FontSizing::Tier::XL:
+      return xl;
+    }
+    return medium;
+  }
+};
+
 struct Theme {
   enum struct Usage {
     Font,
@@ -521,11 +548,15 @@ struct Theme {
   // floor is separate and still clamps.
   float min_font_size_warn_720p = 0.f;
 
+  float min_font_size = 0.f;
+  bool min_font_scales_with_ui_scale = false;
+
   // ===== Font configuration =====
   // Per-language font configuration
   std::map<translation::Language, FontConfig> language_fonts;
 
   FontSizing font_sizing;
+  FontTiers font_tiers;
 
   // Get font config for a language
   const FontConfig &get_font_config(translation::Language lang) const {
@@ -731,6 +762,17 @@ public:
   Builder &with_font_sizing(FontSizing sizing) {
     sizing.finalize();
     theme_.font_sizing = sizing;
+    return *this;
+  }
+
+  Builder &with_font_tiers(FontTiers tiers) {
+    theme_.font_tiers = tiers;
+    return *this;
+  }
+
+  Builder &with_min_font_size(float px, bool scales_with_ui = false) {
+    theme_.min_font_size = std::max(0.f, px);
+    theme_.min_font_scales_with_ui_scale = scales_with_ui;
     return *this;
   }
 

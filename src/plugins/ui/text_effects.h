@@ -33,6 +33,7 @@
 #include "../../capture.h"
 #include "../../drawing_helpers.h"
 #include "../../warn_once.h"
+#include "text_advance.h"
 #include "text_stroke.h"
 #include "theme.h"
 
@@ -887,6 +888,34 @@ inline int draw_layers(Font font, const std::string &text, Vector2Type position,
   (void)center_y;
   return detail::record_effect_layers(box, text, color, stroke, effects);
 #endif
+}
+
+inline int draw_line(Font font, const std::string &text, Vector2Type position,
+                     float size, float spacing, Color color,
+                     const std::optional<TextStroke> &stroke,
+                     const TextEffects &effects, bool tabular_numbers,
+                     float rotation = 0.f, float center_x = 0.f,
+                     float center_y = 0.f) {
+  if (!tabular_numbers || !ui::detail::has_tabular_digit(text))
+    return draw_layers(font, text, position, size, spacing, color, stroke,
+                       effects, rotation, center_x, center_y);
+  const auto measure = [&](const std::string &s) {
+    return measure_text(font, s.c_str(), size, spacing);
+  };
+  const float total =
+      ui::detail::measure_with_tabular(text, true, measure).x;
+  int layers = 0;
+  for (const auto &token : ui::detail::tabular_tokens(text, measure)) {
+    TextEffects part = effects;
+    if (part.has_gradient() && total > 0.f)
+      part.gradient =
+          part.gradient->slice(token.x / total, (token.x + token.width) / total);
+    layers += draw_layers(
+        font, token.text,
+        Vector2Type{position.x + token.x * effects.scale_x(), position.y},
+        size, spacing, color, stroke, part, rotation, center_x, center_y);
+  }
+  return layers;
 }
 
 } // namespace afterhours::ui::text_effect

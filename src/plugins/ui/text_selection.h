@@ -107,7 +107,8 @@ inline std::uint64_t &misses() {
 inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
                              float max_width, float font_size, float spacing,
                              const std::string &font_name,
-                             float horizontal_scale = 1.f) {
+                             float horizontal_scale = 1.f,
+                             bool tabular_numbers = false) {
   std::uint64_t h = 1469598103934665603ull;
   const auto mix = [&h](std::uint64_t v) {
     h ^= v;
@@ -128,8 +129,9 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
     mix(c);
   mix(static_cast<std::uint64_t>(max_width * 64.f));
   mix(static_cast<std::uint64_t>(font_size * 64.f));
-  mix(static_cast<std::uint64_t>(spacing * 64.f));
+  mix(static_cast<std::uint64_t>(static_cast<std::int64_t>(spacing * 64.f)));
   mix(static_cast<std::uint64_t>(horizontal_scale * 4096.f));
+  mix(tabular_numbers ? 0x7ab1ull : 0x9a1ull);
   return h;
 }
 

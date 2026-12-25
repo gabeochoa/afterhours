@@ -229,6 +229,7 @@ struct RenderPrimitive {
       float shadow_offset_y;
       Color shadow_color;
       float letter_spacing;
+      bool tabular_numbers;
       const TextEffectData *effects;
     } text;
 
@@ -796,7 +797,7 @@ public:
                 const std::optional<TextShadow> &shadow = std::nullopt,
                 float rotation = 0.0f, float rot_center_x = 0.0f,
                 float rot_center_y = 0.0f, float letter_spacing = 0.0f,
-                TextEffects effects = {}) {
+                TextEffects effects = {}, bool tabular_numbers = false) {
     if (!effects.shadow.has_value())
       effects.shadow = shadow;
     // Copy strings to arena for stable pointers
@@ -845,6 +846,7 @@ public:
       cmd.data.text.shadow_color = effects.shadow->color;
     }
     cmd.data.text.letter_spacing = letter_spacing;
+    cmd.data.text.tabular_numbers = tabular_numbers;
     cmd.data.text.effects = store_effects(effects);
   }
 
@@ -1470,8 +1472,11 @@ private:
         cmd.data.text.shadow_offset_y);
 
     Vector2Type startPos = {cmd.data.text.rect.x, cmd.data.text.rect.y};
-    Vector2Type textSize =
-        measure_text_utf8(font, cmd.data.text.text, fontSize, spacing);
+    Vector2Type textSize = detail::measure_with_tabular(
+        cmd.data.text.text, cmd.data.text.tabular_numbers,
+        [&](const std::string &s) {
+          return measure_text_utf8(font, s.c_str(), fontSize, spacing);
+        });
     // Alignment sees the squeezed advance, exactly as position_text_ex does
     // for the immediate path. Centring on the unsqueezed width here is how
     // the two renderers would drift apart.
@@ -1491,10 +1496,11 @@ private:
             ? std::optional<TextStroke>(TextStroke{cmd.data.text.stroke_color,
                                                    cmd.data.text.stroke_thickness})
             : std::nullopt;
-    const int layers = text_effect::draw_layers(
+    const int layers = text_effect::draw_line(
         font, cmd.data.text.text, startPos, fontSize, spacing,
-        cmd.data.text.color, stroke, effects, cmd.data.text.rotation,
-        cmd.data.text.rot_center_x, cmd.data.text.rot_center_y);
+        cmd.data.text.color, stroke, effects, cmd.data.text.tabular_numbers,
+        cmd.data.text.rotation, cmd.data.text.rot_center_x,
+        cmd.data.text.rot_center_y);
     for (int i = 0; i < layers; ++i)
       note_draw(true);
   }

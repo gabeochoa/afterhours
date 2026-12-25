@@ -112,7 +112,10 @@ inline MeasuredConfig measure_config(const ComponentConfig &config,
         const float max_w = wraps ? available_w - inset_x : 1e9f;
         const auto m = ui::measure_text_wrapped(
             config.label, max_w, config.font_name, font_px,
-            1.f + config.letter_spacing.value_or(0.f), config.text_effects());
+            config.text_advance().spacing(
+                font_px, config.letter_spacing.value_or(0.f)),
+            config.text_effects(),
+            config.tabular_numbers.value_or(false));
         if (is_x)
           return m.width + inset_x;
         return line_px > 0.f
@@ -121,7 +124,9 @@ inline MeasuredConfig measure_config(const ComponentConfig &config,
       }
       const Vector2Type one = ui::measure_text_line(
           config.label, config.font_name, font_px,
-          1.f + config.letter_spacing.value_or(0.f), config.text_effects());
+          config.text_advance().spacing(
+              font_px, config.letter_spacing.value_or(0.f)),
+          config.text_effects(), config.tabular_numbers.value_or(false));
       if (is_x)
         return one.x + inset_x;
       return line_px > 0.f ? line_px : one.y;

@@ -1411,19 +1411,22 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
     const float screen_h =
         context->screen_height > 0.f ? context->screen_height : 720.f;
     const float ui_scale = imm::ThemeDefaults::get().theme.ui_scale;
+    const float visual_scale = detail::modifier_scale(entity);
     const float font_size =
         resolve_to_pixels(component.font_size, screen_h,
-                          component.resolved_scaling_mode, ui_scale);
-    const float spacing = 1.f + label.letter_spacing;
+                          component.resolved_scaling_mode, ui_scale) *
+        visual_scale;
+    const float spacing = label.advance.spacing(font_size, label.letter_spacing);
     auto measure = [&](const auto &s) {
       return measure_text_line(std::string(s), font_name, font_size, spacing,
-                               label.effects())
+                               label.effects(), label.advance.tabular_numbers)
           .x;
     };
     float line_height =
         label.line_height.has_value()
             ? resolve_to_pixels(*label.line_height, screen_h,
-                                component.resolved_scaling_mode, ui_scale)
+                                component.resolved_scaling_mode, ui_scale) *
+                  visual_scale
             : measure_text_line("Ag", font_name, font_size, spacing).y;
     if (line_height <= 0.f)
       line_height = font_size;
@@ -1445,9 +1448,10 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
     const float wrap_width = label.text_overflow == TextOverflow::Wrap
                                  ? std::max(0.f, shifted.width - 2.f * inset.x)
                                  : 1e9f;
-    selectable_text::refresh_layout(selectable, label.label, wrap_width,
-                                    font_size, line_height,
-                                    label.text_effects.scale_x(), measure);
+    selectable_text::refresh_layout(
+        selectable, label.label, wrap_width, font_size, line_height,
+        label.text_effects.scale_x(), measure, spacing,
+        label.advance.tabular_numbers);
 
     const Vector2Type origin{
         shifted.x + inset.x,

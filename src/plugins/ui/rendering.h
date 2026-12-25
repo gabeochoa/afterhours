@@ -635,6 +635,24 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
 #define AFTERHOURS_MIN_FONT_SIZE 16.0f
 #endif
 constexpr float MIN_FONT_SIZE = AFTERHOURS_MIN_FONT_SIZE;
+
+inline float resolved_min_font_size(const Theme &theme) {
+  const float base = theme.min_font_size > 0.f && std::isfinite(theme.min_font_size)
+                         ? theme.min_font_size
+                         : MIN_FONT_SIZE;
+  if (!theme.min_font_scales_with_ui_scale)
+    return base;
+  const float zoom = (std::isfinite(theme.ui_scale) && theme.ui_scale > 0.f
+                          ? theme.ui_scale
+                          : 1.f) *
+                     (std::isfinite(theme.text_scale) && theme.text_scale > 0.f
+                          ? theme.text_scale
+                          : 1.f);
+  return base * zoom;
+}
+inline float resolved_min_font_size() {
+  return resolved_min_font_size(imm::ThemeDefaults::get().theme);
+}
 // Font size threshold for debug visualization - text is likely unreadable
 constexpr float DEBUG_FONT_SIZE_THRESHOLD = 8.0f;
 
@@ -724,7 +742,9 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
                  // font size is pinned too, which is the CSS line box a
                  // caller copies from a mock.
                  float line_height_px = 0.f,
-                 const TextEffects &effects = {}) {
+                 const TextEffects &effects = {},
+                 TextAdvance advance = {}) {
+  const float font_floor = resolved_min_font_size();
   // Early return for empty text - prevents infinite loop in font size
   // calculation
   if (text.empty()) {
@@ -733,8 +753,8 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
             RectangleType{
                 .x = container.x + margin_px.x,
                 .y = container.y + margin_px.y,
-                .width = MIN_FONT_SIZE,
-                .height = MIN_FONT_SIZE,
+                .width = font_floor,
+                .height = font_floor,
             },
         .text_fits = true,
     };
@@ -768,8 +788,8 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
             RectangleType{
                 .x = container.x + margin_px.x,
                 .y = container.y + margin_px.y,
-                .width = MIN_FONT_SIZE,
-                .height = MIN_FONT_SIZE,
+                .width = font_floor,
+                .height = font_floor,
             },
         .text_fits = false,
     };
@@ -790,8 +810,12 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   // still sizes the font against the face's own line, because a row height
   // on its own says nothing about how large the glyphs in it should be.
   const auto measure_laid_out = [&](float size, bool pinned = false) {
+    const float spacing = advance.spacing(size, extra_spacing);
     const auto measured = [&](const std::string &s) {
-      Vector2Type v = measure_text(font, s.c_str(), size, 1.f + extra_spacing);
+      Vector2Type v = detail::measure_with_tabular(
+          s, advance.tabular_numbers, [&](const std::string &one) {
+            return measure_text(font, one.c_str(), size, spacing);
+          });
       v.x *= effects.scale_x();
       return v;
     };
@@ -872,7 +896,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
 #endif
   } else {
     // Use binary search to find largest font size that fits
-    float low = MIN_FONT_SIZE;
+    float low = font_floor;
     float high = std::min(max_text_size.y, 200.f); // Cap at reasonable max
     font_size = low;
 
@@ -908,7 +932,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
                  "even at the {} floor - it will be clipped",
                  text.length() > 20 ? text.substr(0, 20) + "..." : text,
                  container.width, container.height, margin_px.x, margin_px.y,
-                 MIN_FONT_SIZE);
+                 font_floor);
       }
 #endif
     }
@@ -917,8 +941,11 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   // Measure with final font size for accurate positioning. The height
   // stays the face's own even under a pinned row: glyphs centre in the box
   // by where they actually are, while the row says what they occupy.
-  Vector2Type text_size =
-      measure_text(font, text.c_str(), font_size, 1.f + extra_spacing);
+  Vector2Type text_size = detail::measure_with_tabular(
+      text, advance.tabular_numbers, [&](const std::string &one) {
+        return measure_text(font, one.c_str(), font_size,
+                            advance.spacing(font_size, extra_spacing));
+      });
   text_size.x *= effects.scale_x();
 
   // Calculate the text position based on the alignment and margins
@@ -1044,10 +1071,14 @@ using WrappedTextMetrics = detail::WrappedTextMetrics;
 measure_text_wrapped(TextMeasureCache &cache, std::string_view text,
                      std::string_view font_name, float font_size,
                      float max_width, float spacing = 1.0f,
-                     const TextEffects &effects = {}) {
+                     const TextEffects &effects = {},
+                     bool tabular_numbers = false) {
   return detail::measure_wrapped(
       std::string(text), max_width, [&](const std::string &s) {
-        Vector2Type v = cache.measure(s, font_name, font_size, spacing);
+        Vector2Type v = detail::measure_with_tabular(
+            s, tabular_numbers, [&](const std::string &one) {
+              return cache.measure(one, font_name, font_size, spacing);
+            });
         v.x *= effects.scale_x();
         return v;
       });
@@ -1074,13 +1105,15 @@ namespace detail {
 // The pinned row height in pixels, or 0. One copy, because the two
 // renderers and resolved_text_origin all have to agree about it.
 inline float resolved_line_height(const HasLabel &label, const UIComponent &cmp,
-                                  float screen_height) {
+                                  float screen_height,
+                                  float visual_scale = 1.f) {
   if (!label.line_height.has_value())
     return 0.f;
   const auto &theme = imm::ThemeDefaults::get().theme;
   return resolve_font_size(*label.line_height, screen_height,
                            cmp.resolved_scaling_mode, theme.ui_scale,
-                           theme.text_scale);
+                           theme.text_scale) *
+         visual_scale;
 }
 
 inline TextEffects effects_with_opacity(const HasLabel &label, float opacity) {
@@ -1157,21 +1190,27 @@ resolved_text_origin(const Entity &entity,
     return std::nullopt;
   const HasLabel &hasLabel = entity.get<HasLabel>();
   const UIComponent &cmp = entity.get<UIComponent>();
+  const float visual_scale = detail::modifier_scale(entity);
   float explicit_fs = 0.f;
   if (cmp.font_size_explicitly_set) {
     const float uis = imm::ThemeDefaults::get().theme.ui_scale;
     explicit_fs = resolve_to_pixels(cmp.font_size, screen_height,
-                                    cmp.resolved_scaling_mode, uis);
+                                    cmp.resolved_scaling_mode, uis) *
+                  visual_scale;
   }
   const Vector2Type inset = resolve_text_inset(theme, hasLabel.text_inset);
+  RectangleType drawn = cmp.rect();
+  if (entity.has<HasUIModifiers>())
+    drawn = entity.get<HasUIModifiers>().apply_modifier(drawn);
+  drawn = detail::apply_ancestor_transform(entity, drawn);
   RectangleType label_rect = detail::apply_text_offset(
-      cmp.rect(), hasLabel.alignment, hasLabel.text_x_offset,
+      drawn, hasLabel.alignment, hasLabel.text_x_offset,
       hasLabel.text_y_offset);
   const TextPositionResult pos = position_text_ex(
       fm, hasLabel.label.c_str(), label_rect, hasLabel.alignment, inset,
       explicit_fs, hasLabel.letter_spacing, hasLabel.text_overflow, false,
-      detail::resolved_line_height(hasLabel, cmp, screen_height),
-      hasLabel.effects());
+      detail::resolved_line_height(hasLabel, cmp, screen_height, visual_scale),
+      hasLabel.effects(), hasLabel.advance);
   return ResolvedTextOrigin{
       .origin = Vector2Type{pos.rect.x, pos.rect.y},
       .font_size = pos.rect.height,
@@ -1221,15 +1260,18 @@ inline void paint_label_text_selection(UIContext<InputAction> &context,
     return;
   auto &sel = entity.template get<HasSelectableText>();
   const std::string font_name = cmp.resolved_font_name();
-  const float spacing = 1.f + hasLabel.letter_spacing;
+  const float spacing =
+      hasLabel.advance.spacing(font_size, hasLabel.letter_spacing);
   auto measure = [&](const auto &s) {
     return measure_text_line(std::string(s), font_name, font_size, spacing,
-                             hasLabel.effects())
+                             hasLabel.effects(),
+                             hasLabel.advance.tabular_numbers)
         .x;
   };
-  selectable_text::refresh_layout(sel, hasLabel.label, wrap_width, font_size,
-                                  line_height, hasLabel.text_effects.scale_x(),
-                                  measure);
+  selectable_text::refresh_layout(
+      sel, hasLabel.label, wrap_width, font_size, line_height,
+      hasLabel.text_effects.scale_x(), measure, spacing,
+      hasLabel.advance.tabular_numbers);
   const Vector2Type origin{
       block_left,
       block_top + std::max(0.f, (block_height - sel.layout.total_height()) *
@@ -1258,7 +1300,8 @@ static inline bool draw_text_in_rect(
     bool register_text = true,
     // Pinned row height; 0 means the measured one. It stacks the multiline
     // split and, with a pinned font size, decides whether the text fits.
-    float line_height_px = 0.0f, TextEffects effects = {}) {
+    float line_height_px = 0.0f, TextEffects effects = {},
+    TextAdvance advance = {}) {
   if (!effects.shadow.has_value())
     effects.shadow = shadow;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -1288,7 +1331,6 @@ static inline bool draw_text_in_rect(
       text_overflow == TextOverflow::Wrap && explicit_font_size > 0.f;
   if ((has_hard_break || soft_wraps) && !text.empty() && rect.width > 0.f) {
     Font font = fm.get_active_font();
-    float spacing = 1.f + letter_spacing;
     // No pinned size: auto-fit as the single-line path would, then shrink so
     // every line fits rather than just the first.
     float font_size = explicit_font_size;
@@ -1297,14 +1339,20 @@ static inline bool draw_text_in_rect(
       parent = position_text_ex(fm, text, rect, alignment, inset,
                                 explicit_font_size, letter_spacing,
                                 text_overflow, report_overflow,
-                                line_height_px, effects);
+                                line_height_px, effects, advance);
       font_size = parent->rect.height;
     }
     // Only soft-wrap when asked; otherwise break on '\n' alone.
     float max_width = soft_wraps ? rect.width - 2.f * inset.x : 1e9f;
 
+    const float spacing = advance.spacing(font_size, letter_spacing);
     auto line_width = [&](const std::string &s) {
-      return measure_text(font, s.c_str(), font_size, spacing).x *
+      return detail::measure_with_tabular(
+                 s, advance.tabular_numbers,
+                 [&](const std::string &one) {
+                   return measure_text(font, one.c_str(), font_size, spacing);
+                 })
+                 .x *
              effects.scale_x();
     };
 
@@ -1336,7 +1384,7 @@ static inline bool draw_text_in_rect(
         parent = position_text_ex(fm, text, rect, alignment, inset,
                                   explicit_font_size, letter_spacing,
                                   text_overflow, report_overflow,
-                                  line_height_px, effects);
+                                  line_height_px, effects, advance);
       if (show_debug_indicator && !parent->text_fits)
         detail::draw_text_overflow_debug(rect);
       // Vertically center the block within the rect.
@@ -1352,7 +1400,7 @@ static inline bool draw_text_in_rect(
                             rotation, rot_center_x, rot_center_y,
                             TextOverflow::Clip, letter_spacing, font_size,
                             /*report_overflow=*/false, inset, false, line_h,
-                            effects);
+                            effects, advance);
         } else {
           truncated = true;
         }
@@ -1365,7 +1413,7 @@ static inline bool draw_text_in_rect(
 
   const TextPositionResult result = position_text_ex(
       fm, text, rect, alignment, inset, explicit_font_size, letter_spacing,
-      text_overflow, report_overflow, line_height_px, effects);
+      text_overflow, report_overflow, line_height_px, effects, advance);
   if (show_debug_indicator && !result.text_fits)
     detail::draw_text_overflow_debug(rect);
 
@@ -1384,16 +1432,20 @@ static inline bool draw_text_in_rect(
     }
     Font font = fm.get_active_font();
     float font_size = result.rect.height;
-    float spacing = 1.f + letter_spacing;
+    const float spacing = advance.spacing(font_size, letter_spacing);
     float max_width = rect.width - 2.f * inset.x;
     if (max_width <= 0.f)
       return text;
 
-    truncated_text =
-        ellipsize_text(text, max_width, [&](const std::string &s) {
-          return measure_text(font, s.c_str(), font_size, spacing).x *
-                 effects.scale_x();
-        });
+    truncated_text = ellipsize_text(text, max_width, [&](const std::string &s) {
+      return detail::measure_with_tabular(
+                 s, advance.tabular_numbers,
+                 [&](const std::string &one) {
+                   return measure_text(font, one.c_str(), font_size, spacing);
+                 })
+                 .x *
+             effects.scale_x();
+    });
     return truncated_text;
   }();
   const bool truncated = text_overflow == TextOverflow::Ellipsis
@@ -1407,10 +1459,11 @@ static inline bool draw_text_in_rect(
   const float center_y = (rot_center_x != 0.f || rot_center_y != 0.f)
                              ? rot_center_y
                              : rect.y + rect.height / 2.f;
-  text_effect::draw_layers(fm.get_active_font(), render_text,
-                           {sizing.x, sizing.y}, sizing.height,
-                           1.f + letter_spacing, color, stroke, effects,
-                           rotation, center_x, center_y);
+  text_effect::draw_line(fm.get_active_font(), render_text,
+                         {sizing.x, sizing.y}, sizing.height,
+                         advance.spacing(sizing.height, letter_spacing), color,
+                         stroke, effects, advance.tabular_numbers, rotation,
+                         center_x, center_y);
   return truncated;
 }
 
@@ -1432,7 +1485,8 @@ static inline bool draw_runs_in_rect(
     Vector2Type inset = default_text_inset(),
     bool register_text = true,
     // Pinned row height; 0 means the measured one.
-    float line_height_px = 0.0f, TextEffects effects = {}) {
+    float line_height_px = 0.0f, TextEffects effects = {},
+    TextAdvance advance = {}) {
   if (runs.empty() || rect.width <= 0.f)
     return false;
   if (!effects.shadow.has_value())
@@ -1447,12 +1501,12 @@ static inline bool draw_runs_in_rect(
                      : std::optional<TextPositionResult>(position_text_ex(
                            fm, joined, rect, alignment, inset,
                            explicit_font_size, letter_spacing, text_overflow,
-                           true, line_height_px, effects));
+                           true, line_height_px, effects, advance));
   if (font_size <= 0.f)
-    font_size = parent ? parent->rect.height : MIN_FONT_SIZE;
+    font_size = parent ? parent->rect.height : resolved_min_font_size();
   if (show_debug_indicator && parent && !parent->text_fits)
     detail::draw_text_overflow_debug(rect);
-  const float spacing = 1.f + letter_spacing;
+  float spacing = advance.spacing(font_size, letter_spacing);
 
   // Per-run weight resolves against the ACTIVE font's family. resolve_weighted
   // returns the base name when that variant was never loaded, so an app with
@@ -1462,7 +1516,13 @@ static inline bool draw_runs_in_rect(
     return fm.get_font(fm.resolve_weighted(base_font, w));
   };
   const auto weighted_width = [&](const std::string &s, colors::FontWeight w) {
-    return measure_text(font_for(w), s.c_str(), font_size, spacing).x *
+    return detail::measure_with_tabular(
+               s, advance.tabular_numbers,
+               [&](const std::string &one) {
+                 return measure_text(font_for(w), one.c_str(), font_size,
+                                     spacing);
+               })
+               .x *
            effects.scale_x();
   };
 
@@ -1486,7 +1546,7 @@ static inline bool draw_runs_in_rect(
   // Memoised: this runs every frame, usually on text that hasn't changed.
   const std::uint64_t wrap_key = detail::wrap_memo::key_for(
       *runs_ptr, wrap_width, font_size, spacing, base_font,
-      effects.scale_x());
+      effects.scale_x(), advance.tabular_numbers);
   const std::vector<detail::TextRunLine> *cached =
       detail::wrap_memo::lookup(wrap_key);
   const std::vector<detail::TextRunLine> &lines =
@@ -1507,6 +1567,7 @@ static inline bool draw_runs_in_rect(
     const float want = line_h * static_cast<float>(lines.size());
     if (want > rect.height) {
       font_size *= rect.height / want;
+      spacing = advance.spacing(font_size, letter_spacing);
       line_h = measure_text(font, "Ag", font_size, spacing).y;
     }
   }
@@ -1569,7 +1630,8 @@ static inline bool draw_runs_in_rect(
               rot_center_x, rot_center_y, TextOverflow::Clip, letter_spacing,
               font_size, false, Vector2Type{0.f, 0.f}, register_text, line_h,
               detail::effects_for_part(effects, offsets[ri],
-                                       offsets[ri] + w, line_w)) ||
+                                       offsets[ri] + w, line_w),
+              advance) ||
           truncated;
       if (swap)
         fm.set_active(base_font);
@@ -2305,15 +2367,17 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
       // TODO: unify this font-size resolution with the batched path
       // (see position_text_ex call ~100 lines below) so they don't diverge.
+      const float visual_scale = detail::modifier_scale(entity);
       float explicit_fs = 0.f;
       if (cmp.font_size_explicitly_set) {
         const auto &theme = imm::ThemeDefaults::get().theme;
         explicit_fs = resolve_font_size(cmp.font_size, context.screen_height,
                                         cmp.resolved_scaling_mode, theme.ui_scale,
-                                        theme.text_scale);
+                                        theme.text_scale) *
+                      visual_scale;
       }
       const float label_line_h = detail::resolved_line_height(
-          hasLabel, cmp, context.screen_height);
+          hasLabel, cmp, context.screen_height, visual_scale);
 
       const Vector2Type immediate_inset =
           resolve_text_inset(detail::theme_for(entity, context.theme), hasLabel.text_inset);
@@ -2350,13 +2414,13 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                                    hasLabel.alignment, immediate_inset,
                                    explicit_fs, hasLabel.letter_spacing,
                                    hasLabel.text_overflow, false, label_line_h,
-                                   effects)
+                                   effects, hasLabel.advance)
                       .rect.height;
         const float sel_lh =
             label_line_h > 0.f
                 ? label_line_h
                 : measure_text_line("Ag", sel_font, sel_fs,
-                                    1.f + hasLabel.letter_spacing)
+                                    hasLabel.advance.spacing(sel_fs, hasLabel.letter_spacing))
                       .y;
         paint_label_text_selection(
             context, entity, hasLabel, cmp, label_rect.x + immediate_inset.x,
@@ -2376,13 +2440,14 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
             SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation, centerX,
             centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
             explicit_fs, hasLabel.label, immediate_inset, false, label_line_h,
-            effects);
+            effects, hasLabel.advance);
       } else {
         entity.get<HasLabel>().truncated = draw_text_in_rect(
             font_manager, hasLabel.label.c_str(), label_rect, hasLabel.alignment,
             font_col, SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation,
             centerX, centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
-            explicit_fs, true, immediate_inset, false, label_line_h, effects);
+            explicit_fs, true, immediate_inset, false, label_line_h, effects,
+            hasLabel.advance);
       }
       if (clip_label) {
         if (ancestor_clip)
@@ -3018,6 +3083,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       // use it as an upper bound so text doesn't auto-grow beyond that size.
       // Default font sizes (from UIStylingDefaults) are NOT applied as caps
       // to preserve the existing auto-fit-to-container behavior.
+      const float visual_scale = detail::modifier_scale(entity);
       float explicit_fs = 0.f;
       if (cmp.font_size_explicitly_set) {
         // Use scaling-mode-aware resolution so font pixels scale with
@@ -3025,10 +3091,11 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         const auto &theme = imm::ThemeDefaults::get().theme;
         explicit_fs = resolve_font_size(cmp.font_size, context.screen_height,
                                         cmp.resolved_scaling_mode, theme.ui_scale,
-                                        theme.text_scale);
+                                        theme.text_scale) *
+                      visual_scale;
       }
       const float label_line_h = detail::resolved_line_height(
-          hasLabel, cmp, context.screen_height);
+          hasLabel, cmp, context.screen_height, visual_scale);
 
       const Vector2Type label_inset =
           resolve_text_inset(detail::theme_for(entity, context.theme), hasLabel.text_inset);
@@ -3040,7 +3107,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           hasLabel.text_overflow,
           // An element that clips on purpose has already answered the question
           // the overflow warning asks.
-          !entity.template has<HasClipChildren>(), label_line_h, effects);
+          !entity.template has<HasClipChildren>(), label_line_h, effects,
+          hasLabel.advance);
 
       // Clip is the documented default ("text is clipped at container
       // boundary"), but nothing scissored a label to its own box, so an
@@ -3091,12 +3159,19 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             !hasLabel.label.empty()) {
           Font font = font_manager.get_active_font();
           float font_size = result.rect.height;
-          float spacing = 1.f + hasLabel.letter_spacing;
+          const float spacing =
+              hasLabel.advance.spacing(font_size, hasLabel.letter_spacing);
           float max_width = text_rect.width - 2.f * label_inset.x;
           if (max_width > 0.f)
             display_text = ellipsize_text(
                 hasLabel.label, max_width, [&](const std::string &s) {
-                  return measure_text(font, s.c_str(), font_size, spacing).x *
+                  return detail::measure_with_tabular(
+                             s, hasLabel.advance.tabular_numbers,
+                             [&](const std::string &one) {
+                               return measure_text(font, one.c_str(), font_size,
+                                                   spacing);
+                             })
+                             .x *
                          effects.scale_x();
                 });
         }
@@ -3128,7 +3203,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
               label_line_h > 0.f
                   ? label_line_h
                   : measure_text_line("Ag", sel_font, sel_fs,
-                                      1.f + hasLabel.letter_spacing)
+                                      hasLabel.advance.spacing(sel_fs, hasLabel.letter_spacing))
                         .y;
           paint_label_text_selection(
               context, entity, hasLabel, cmp, label_rect.x, label_rect.y,
@@ -3158,7 +3233,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           const std::string resolved =
               font_manager.resolve_weighted(cmp.font_name, cmp.font_weight);
           const float font_size = wants_wrap ? explicit_fs : result.rect.height;
-          const float spacing = 1.f + hasLabel.letter_spacing;
+          const float spacing =
+              hasLabel.advance.spacing(font_size, hasLabel.letter_spacing);
           // A span's weight wins when it asks for one; otherwise the run
           // inherits the component's. So a styled label with no per-span
           // weights resolves exactly as it did before spans had weights.
@@ -3169,8 +3245,13 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           };
           const auto weighted_width = [&](const std::string &s,
                                           colors::FontWeight sw) {
-            return measure_text(font_manager.get_font(name_for(sw)), s.c_str(),
-                                font_size, spacing)
+            return detail::measure_with_tabular(
+                       s, hasLabel.advance.tabular_numbers,
+                       [&](const std::string &one) {
+                         return measure_text(
+                             font_manager.get_font(name_for(sw)), one.c_str(),
+                             font_size, spacing);
+                       })
                        .x *
                    effects.scale_x();
           };
@@ -3189,7 +3270,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             // Memoised, same as the immediate path.
             const std::uint64_t wrap_key = detail::wrap_memo::key_for(
                 runs, wrap_width, font_size, spacing, cmp.font_name,
-                effects.scale_x());
+                effects.scale_x(), hasLabel.advance.tabular_numbers);
             const std::vector<detail::TextRunLine> *cached =
                 detail::wrap_memo::lookup(wrap_key);
             const std::vector<detail::TextRunLine> &lines =
@@ -3227,7 +3308,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                   font_size, line[0].color, hasLabel.alignment,
                                   layer, entity.id, stroke, std::nullopt,
                                   rotation, centerX, centerY,
-                                  hasLabel.letter_spacing, effects);
+                                  hasLabel.advance.letter_spacing(
+                                      font_size, hasLabel.letter_spacing),
+                                  effects, hasLabel.advance.tabular_numbers);
                 } else {
                   float line_w = 0.f;
                   const std::vector<float> offsets =
@@ -3255,9 +3338,11 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                         sr, run.text, name_for(run.weight), font_size,
                         run.color, TextAlignment::Left, layer, entity.id, stroke,
                         std::nullopt, rotation, centerX, centerY,
-                        hasLabel.letter_spacing,
+                        hasLabel.advance.letter_spacing(
+                            font_size, hasLabel.letter_spacing),
                         detail::effects_for_part(effects, offsets[ri],
-                                                 offsets[ri] + w, line_w));
+                                                 offsets[ri] + w, line_w),
+                        hasLabel.advance.tabular_numbers);
                   }
                 }
                 y += line_h;
@@ -3284,26 +3369,38 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
               font_manager.resolve_weighted(cmp.font_name, cmp.font_weight);
           Font font = font_manager.get_font(resolved);
           const float font_size = result.rect.height;
-          const float spacing = 1.f + hasLabel.letter_spacing;
+          const float spacing =
+              hasLabel.advance.spacing(font_size, hasLabel.letter_spacing);
           std::vector<TextUnitInstance> instances;
           instances.reserve(units.spans.size());
           float prefix_w = 0.f;
           size_t prev_end = 0;
-          const float total_w =
-              measure_text(font, hasLabel.label.c_str(), font_size, spacing).x *
-              effects.scale_x();
+          const auto unit_measure = [&](const std::string &one) {
+            return measure_text(font, one.c_str(), font_size, spacing);
+          };
+          const auto unit_width = [&](const std::string &one) {
+            return detail::measure_with_tabular(
+                       one, hasLabel.advance.tabular_numbers, unit_measure)
+                       .x *
+                   effects.scale_x();
+          };
+          const float total_w = unit_width(hasLabel.label);
           for (size_t i = 0; i < units.spans.size(); ++i) {
             const UnitSpan &sp = units.spans[i];
             if (sp.begin > prev_end)
-              prefix_w += measure_text(font, hasLabel.label.substr(prev_end, sp.begin - prev_end).c_str(),
-                                       font_size, spacing)
-                              .x *
-                          effects.scale_x();
+              prefix_w += unit_width(
+                  hasLabel.label.substr(prev_end, sp.begin - prev_end));
             const UnitDraw d = unit_draw(entity, i);
-            const float w = measure_text(font, units.units[i].c_str(), font_size, spacing).x *
-                            effects.scale_x();
+            const float w = unit_width(units.units[i]);
+            const float centre =
+                hasLabel.advance.tabular_numbers && units.units[i].size() == 1 &&
+                        detail::is_tabular_digit(units.units[i][0])
+                    ? (w - unit_measure(units.units[i]).x * effects.scale_x()) *
+                          0.5f
+                    : 0.f;
             if (d.opacity > 0.f) {
-              TextUnitInstance instance{units.units[i].c_str(), prefix_w + d.x,
+              TextUnitInstance instance{units.units[i].c_str(),
+                                        prefix_w + centre + d.x,
                                         d.y, font_size * d.scale,
                                         colors::opacity_pct(font_col, d.opacity)};
               if (effects.has_gradient() && total_w > 0.f) {
@@ -3322,14 +3419,16 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           if (!instances.empty())
             buffer.add_text_units(label_rect, instances.data(), instances.size(), resolved,
                                   layer, entity.id, stroke, std::nullopt, rotation, centerX, centerY,
-                                  hasLabel.letter_spacing, effects);
+                                  hasLabel.advance.letter_spacing(font_size, hasLabel.letter_spacing), effects);
         } else if (!wrapped) {
           buffer.add_text(
               label_rect, display_text,
               font_manager.resolve_weighted(cmp.font_name, cmp.font_weight),
               result.rect.height, font_col, hasLabel.alignment, layer, entity.id,
               stroke, std::nullopt, rotation, centerX, centerY,
-              hasLabel.letter_spacing, effects);
+              hasLabel.advance.letter_spacing(result.rect.height,
+                                              hasLabel.letter_spacing),
+              effects, hasLabel.advance.tabular_numbers);
         }
 
         if (clip_label) {
