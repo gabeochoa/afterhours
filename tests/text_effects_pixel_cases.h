@@ -283,7 +283,6 @@ inline void check_renderer_agreement() {
   }
 }
 
-// A quarter turn cannot pass level.
 inline void check_batched_rotation() {
   const auto turned = [](TextEffects effects) {
     return ComponentConfig{}
