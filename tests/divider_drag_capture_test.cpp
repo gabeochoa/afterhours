@@ -1,4 +1,3 @@
-// A 1px divider through the real layout and post-layout systems.
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/ui/systems.h>
 #include <afterhours/src/plugins/ui/utilities.h>
@@ -82,7 +81,6 @@ struct Fixture {
     bar = &d.ent();
     if (d)
       pos = std::clamp(pos + d.as<float>(), 150.f, 500.f);
-    // The header button sits where the divider's expanded grip overlaps.
     auto log = div(ctx, mk(sidebar.ent(), 2),
                    box(320, std::max(10.f, 600.f - pos - 1.f))
                        .with_flex_direction(FlexDirection::Column)
@@ -129,7 +127,7 @@ struct Fixture {
   }
 };
 
-} // namespace
+}
 
 TEST(one_pixel_divider_reverses_at_both_clamps) {
   Fixture f;

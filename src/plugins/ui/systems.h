@@ -902,8 +902,7 @@ struct ResolveHitTarget : SystemWithUIContext<> {
       visit(*e, winner, best_layer, best_is_drag_band);
     }
 
-    // Past the drag threshold a draggable ancestor claims the press, unless
-    // the child drags itself.
+    // A draggable ancestor claims the press unless the child drags itself.
     if (context->mouse.left_down && context->mouse.press_moved) {
       const OptEntity held =
           UICollectionHolder::getEntityForID(context->active_id);
@@ -958,8 +957,7 @@ private:
              bool &best_is_drag_band) {
     UIComponent &cmp = entity.get<UIComponent>();
 
-    // Within a layer an expanded drag band beats the later-painted pane
-    // under it; higher layers still win.
+    // Within a layer, a drag band beats the later-painted pane under it.
     const bool drag_band =
         entity.has<HasHitExpand>() && entity.has<HasDragListener>();
     if (is_candidate(entity, cmp) &&
