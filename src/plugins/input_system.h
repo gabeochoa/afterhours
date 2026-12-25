@@ -1,4 +1,3 @@
-
 #pragma once
 #include <algorithm>
 #include <array>
@@ -342,7 +341,7 @@ struct input : developer::Plugin {
     }
 
    private:
-    // Raylib spellings; enum_table_test fails if raylib adds a button.
+    // enum_table_test fails if raylib adds a button.
     static std::string gamepad_button_name(const GamepadButton input) {
         switch (input) {
             case raylib::GAMEPAD_BUTTON_UNKNOWN:

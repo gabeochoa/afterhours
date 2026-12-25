@@ -1,4 +1,4 @@
-// The one TU paying magic_enum scans, to stop table drift.
+// The one TU paying magic_enum scans.
 
 #include "ui_test_harness.h"
 
@@ -16,7 +16,6 @@ using ui_test::TestInputAction;
 
 namespace {
 
-// The snake case accessible_role_name used to derive at runtime.
 std::string snake(std::string_view name) {
   std::string out;
   for (size_t i = 0; i < name.size(); i++) {
@@ -59,7 +58,7 @@ template <typename E, typename Name> void check_switch(Name name) {
     CHECK(name(value) == magic_enum::enum_name(value));
 }
 
-} // namespace
+}
 
 TEST(library_enum_tables_are_exhaustive) {
   check_table(translation::LANGUAGE_NAMES, "LANGUAGE_NAMES");
@@ -75,7 +74,6 @@ TEST(library_enum_tables_are_exhaustive) {
   CHECK(highlight_mode_name(HighlightMode::FollowsMostRecentInput) ==
         "FollowsMostRecentInput");
 
-  // accessible_roles is a second list of the same enum, so hold it too.
   CHECK(std::size(accessible_roles) ==
         magic_enum::enum_count<AccessibleRole>());
   for (AccessibleRole role : magic_enum::enum_values<AccessibleRole>()) {
@@ -128,17 +126,16 @@ TEST(default_action_range_keeps_every_action) {
   CHECK(magic_enum::enum_cast<DefaultAction>("TextWordRight") ==
         DefaultAction::TextWordRight);
   CHECK(magic_enum::enum_cast<DefaultAction>("None") == DefaultAction::None);
-  // Headroom: appended actions are counted, not dropped.
+  // Appended actions counted, not dropped.
   CHECK(static_cast<int>(DefaultAction::TextWordRight) <
         magic_enum::customize::enum_range<DefaultAction>::max);
 }
 
 namespace {
 
-// A game's enum, with values no library range would allow.
 enum struct SparseAction { None = 0, WidgetNext = -100, WidgetDown = 100 };
 
-} // namespace
+}
 
 TEST(user_enums_keep_the_full_range) {
   CHECK(magic_enum::enum_count<SparseAction>() == 3);

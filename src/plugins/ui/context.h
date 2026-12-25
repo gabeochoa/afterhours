@@ -78,10 +78,10 @@ enum struct DefaultAction {
   TextWordRight,
 };
 
-} // namespace ui
-} // namespace afterhours
+}
+}
 
-// DefaultAction scan stops at 64, with headroom; game enums keep full range.
+// Scan stops at 64; game enums keep full range.
 template <>
 struct magic_enum::customize::enum_range<afterhours::ui::DefaultAction> {
   static constexpr int min = 0;

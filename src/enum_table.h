@@ -1,6 +1,5 @@
 #pragma once
 
-// Library enum names, written down; enum_table_test checks them vs magic_enum.
 
 #include <cstddef>
 #include <string_view>
@@ -13,7 +12,7 @@ template <typename E> struct Entry {
   std::string_view name;
 };
 
-// Empty for a value the table does not hold, as magic_enum answered.
+// Empty if absent, as magic_enum answered.
 template <typename E, std::size_t N>
 constexpr std::string_view name_of(const Entry<E> (&table)[N], E value) {
   for (const auto &entry : table)
@@ -30,5 +29,5 @@ constexpr std::size_t index_of(const Entry<E> (&table)[N], E value) {
   return 0;
 }
 
-} // namespace enum_table
-} // namespace afterhours
+}
+}
