@@ -12,6 +12,7 @@
 #include "../entity_management.h"
 #include "../rendering.h"
 #include "../rounded_corners.h"
+#include "glyph_origin.h"
 #include "state.h"
 #include "utils.h"
 
@@ -71,13 +72,14 @@ template <typename InputAction> inline void report_missing_editing_actions() {
 // Given a local x coordinate within a text field, find the byte offset
 // in the display text that's closest to that position.
 inline size_t pixel_x_to_byte_offset(const std::string &text, float local_x,
-                                     Font font, float font_size) {
+                                     Font font, float font_size,
+                                     float spacing = 1.f) {
   size_t result = 0;
   float best_dist = std::abs(local_x);
   for (size_t i = 0; i < text.size();) {
     size_t next = ui::next_grapheme_end(text, i);
     std::string sub = text.substr(0, next);
-    Vector2Type sz = measure_text(font, sub.c_str(), font_size, 1.f);
+    Vector2Type sz = measure_text(font, sub.c_str(), font_size, spacing);
     float dist = std::abs(local_x - sz.x);
     if (dist < best_dist) {
       best_dist = dist;
@@ -261,15 +263,15 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   else
     field_label.explicit_text_color.reset();
 
-  // The batched text renderer draws at label_rect.x directly, without
-  // draw_text_in_rect's 5px internal margin. text_x_offset already
-  // subtracts this value, so cursor/selection must use the same origin.
-  constexpr float DRAW_TEXT_MARGIN = 5.f;
+  const Vector2Type text_inset =
+      resolve_text_inset(ctx.theme, field_label.text_inset);
+  float pad_w = field_entity.template get<UIComponent>().computed_padd[Axis::left];
 
   // Derive font size and padding from field height so everything scales
   // proportionally. Uses previous frame's computed height (converges in 1 frame).
   {
     auto &field_cmp = field_entity.template get<UIComponent>();
+    const float scale = resolved_scale(field_cmp, ctx.theme);
     float field_h = field_cmp.computed[Axis::Y];
     if (field_h > 0.f) {
       std::string fn = config.font_name != UIComponent::UNSET_FONT
@@ -279,28 +281,22 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       // silently replaced, and a tall field renders text that overflows it.
       const Size fs = config.font_size_explicitly_set
                           ? config.font_size
-                          : pixels(field_h * 0.5f);
+                          : pixels(field_h * 0.5f / scale);
       field_cmp.enable_font(fn, fs, true);
 
-      float pad_w;
       if (caller_set_padding) {
         field_cmp.set_desired_padding(requested_padding);
         pad_w = field_cmp.computed_padd[Axis::left];
       } else {
         float pad_h = field_h * 0.125f;
         pad_w = field_h * 0.35f;
-        field_cmp.set_desired_padding(Padding{.top = pixels(pad_h),
-                                              .bottom = pixels(pad_h),
-                                              .left = pixels(pad_w),
-                                              .right = pixels(pad_w)});
+        field_cmp.set_desired_padding(
+            Padding{.top = pixels(pad_h / scale),
+                    .bottom = pixels(pad_h / scale),
+                    .left = pixels(pad_w / scale),
+                    .right = pixels(pad_w / scale)});
       }
       field_cmp.padding_is_default = true;
-
-      // draw_text_in_rect adds DRAW_TEXT_MARGIN internally; subtract it so
-      // the total inset from the field edge equals pad_w. Apply horizontal
-      // scroll offset to shift text left when overflowing.
-      field_label.text_x_offset =
-          pad_w - DRAW_TEXT_MARGIN - state.scroll_offset_x;
     }
   }
 
@@ -320,6 +316,10 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       state.selection_anchor = 0;
       state.cursor_position = state.text_size();
       reset_blink(state);
+      display_cursor_pos =
+          config.mask_char ? codepoint_index_for_byte_offset(
+                                 state.text(), state.cursor_position)
+                           : state.cursor_position;
     }
   }
   state.was_focused = state.is_focused;
@@ -331,151 +331,116 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
         Border::all(focus_color, pixels(2.0f));
   }
 
-  // Render cursor as overlay when focused
+  // Scroll is decided before the label offset below is final.
+  auto &field_cmp = field_entity.template get<UIComponent>();
+  const float field_scale = resolved_scale(field_cmp, ctx.theme);
+  auto font_manager = EntityHelper::get_singleton_cmp<FontManager>();
+  float screen_height = 720.f;
+  if (auto *pcr = EntityHelper::get_singleton_cmp<
+          window_manager::ProvidesCurrentResolution>())
+    screen_height = static_cast<float>(pcr->current_resolution.height);
+  const auto &defaults = imm::ThemeDefaults::get().theme;
+  const float actual_font_size = resolve_font_size(
+      field_cmp.font_size, screen_height, field_cmp.resolved_scaling_mode,
+      defaults.ui_scale, defaults.text_scale);
+  const std::string font_name = config.font_name == UIComponent::UNSET_FONT
+                                    ? UIComponent::DEFAULT_FONT
+                                    : config.font_name;
+  const float spacing = 1.f + field_label.letter_spacing;
+  const auto measure = [&](std::string_view t) -> float {
+    if (!font_manager || t.empty())
+      return 0.f;
+    return measure_text(font_manager->get_font(font_name),
+                        std::string(t).c_str(), actual_font_size, spacing)
+        .x;
+  };
+  const auto advance = [&](size_t byte) {
+    return measure(std::string_view(display_text).substr(
+        0, std::min(byte, display_text.size())));
+  };
+  const float caret_advance = advance(display_cursor_pos);
+
+  field_label.text_x_offset = pad_w - text_inset.x - state.scroll_offset_x;
+  float glyphs_x = field_label.text_x_offset + text_inset.x -
+                   field_cmp.computed_padd[Axis::left];
+  if (font_manager) {
+    const float content_w = field_cmp.computed[Axis::X] -
+                            field_cmp.computed_padd[Axis::left] -
+                            field_cmp.computed_padd[Axis::right];
+    const float delta = input_scroll_delta(
+        glyphs_x + caret_advance, glyphs_x + measure(display_text), content_w,
+        state.scroll_offset_x);
+    state.scroll_offset_x += delta;
+    field_label.text_x_offset -= delta;
+    glyphs_x -= delta;
+  }
+
   if (state.is_focused) {
-    float blink_dt = ctx.dt > 0.f ? ctx.dt : (1.f / 60.f);
-    bool show_cursor = update_blink(state, blink_dt);
-
-    auto &field_cmp = field_entity.template get<UIComponent>();
-    auto font_manager = EntityHelper::get_singleton_cmp<FontManager>();
-
-    float cursor_x = 0.f;
-    float screen_height = 720.f;
-    if (auto *pcr = EntityHelper::get_singleton_cmp<
-            window_manager::ProvidesCurrentResolution>()) {
-      screen_height = static_cast<float>(pcr->current_resolution.height);
-    }
-
-    const auto &theme = imm::ThemeDefaults::get().theme;
-    // Pass the Size, not its raw .value re-tagged as pixels: an h720() font
-    // size carries the 20/720 fraction, so that resolved to 0.028px.
-    float actual_font_size = resolve_font_size(
-        field_cmp.font_size, screen_height, field_cmp.resolved_scaling_mode,
-        theme.ui_scale, theme.text_scale);
-
-    float pad_left = field_cmp.computed_padd[Axis::left];
-    float pad_top = field_cmp.computed_padd[Axis::top];
-
+    const bool show_cursor =
+        update_blink(state, ctx.dt > 0.f ? ctx.dt : (1.f / 60.f));
     float cursor_height = actual_font_size;
     float cursor_y = 0.f;
-
     if (font_manager) {
-      std::string font_name = config.font_name == UIComponent::UNSET_FONT
-                                  ? UIComponent::DEFAULT_FONT
-                                  : config.font_name;
-      Font font = font_manager->get_font(font_name);
       font_manager->set_active(font_name);
-
-      RectangleType field_rect = field_cmp.rect();
-      const std::string &measure_str =
-          display_text.empty() ? std::string(" ") : display_text;
-
-      Vector2Type margin_px{0.f, DRAW_TEXT_MARGIN};
+      const RectangleType field_rect = field_cmp.rect();
       // Measuring to place the caret, not drawing -- and a field that has
       // scrolled its content is meant to overflow, so no overflow report.
-      TextPositionResult text_pos = position_text_ex(
-          *font_manager, measure_str.c_str(), field_rect,
-          TextAlignment::Left, margin_px, actual_font_size,
-          /*extra_spacing=*/0.f, TextOverflow::Clip,
+      const TextPositionResult text_pos = position_text_ex(
+          *font_manager,
+          display_text.empty() ? " " : display_text.c_str(), field_rect,
+          TextAlignment::Left, text_inset, actual_font_size,
+          field_label.letter_spacing, TextOverflow::Clip,
           /*report_overflow=*/false);
-
       cursor_height = text_pos.rect.height;
-      cursor_y = text_pos.rect.y - field_rect.y - pad_top;
-
-      // text_x_offset places the DrawTextEx origin at (pad_w - DRAW_TEXT_MARGIN)
-      // from rect().x. The cursor is positioned within the content area which
-      // starts at pad_w from rect().x. Shift by -DRAW_TEXT_MARGIN so cursor
-      // aligns with the DrawTextEx origin where measure_text values apply.
-      float text_start_x = -DRAW_TEXT_MARGIN;
-
-      if (!display_text.empty() && display_cursor_pos > 0) {
-        size_t safe_pos = std::min(display_cursor_pos, display_text.size());
-        std::string text_before = display_text.substr(0, safe_pos);
-        Vector2Type text_size =
-            measure_text(font, text_before.c_str(), actual_font_size, 1.f);
-        cursor_x = text_start_x + text_size.x;
-      } else {
-        cursor_x = text_start_x;
-      }
-
-      // Horizontal scroll: keep cursor visible within the content area
-      float content_w = field_rect.width - pad_left -
-                        field_cmp.computed_padd[Axis::right];
-      if (content_w > 0.f) {
-        constexpr float SCROLL_MARGIN = 4.f;
-        if (cursor_x - state.scroll_offset_x > content_w - SCROLL_MARGIN)
-          state.scroll_offset_x = cursor_x - content_w + SCROLL_MARGIN;
-        if (cursor_x - state.scroll_offset_x < SCROLL_MARGIN)
-          state.scroll_offset_x = cursor_x - SCROLL_MARGIN;
-        if (state.scroll_offset_x < 0.f)
-          state.scroll_offset_x = 0.f;
-      }
-
-      cursor_x -= state.scroll_offset_x;
-
+      cursor_y =
+          text_pos.rect.y - field_rect.y - field_cmp.computed_padd[Axis::top];
     }
+    const float caret_w = 2.f * field_scale;
 
-    // Selection highlight
     if (state.has_selection() && font_manager) {
-      std::string font_name = config.font_name == UIComponent::UNSET_FONT
-                                   ? UIComponent::DEFAULT_FONT
-                                   : config.font_name;
-      Font font = font_manager->get_font(font_name);
-
-      float sel_text_x = -DRAW_TEXT_MARGIN;
-
-      auto measure_x = [&](size_t byte_pos) -> float {
-        if (byte_pos == 0 || display_text.empty()) return sel_text_x;
-        size_t safe = std::min(byte_pos, display_text.size());
-        std::string sub = display_text.substr(0, safe);
-        Vector2Type sz = measure_text(font, sub.c_str(), actual_font_size, 1.f);
-        return sel_text_x + sz.x;
-      };
-
-      size_t sel_start_byte = state.selection_start();
-      size_t sel_end_byte = state.selection_end();
+      size_t from = state.selection_start();
+      size_t to = state.selection_end();
       if (config.mask_char) {
-        // For masked text, convert byte positions to codepoint positions
-        sel_start_byte =
-            codepoint_index_for_byte_offset(state.text(), sel_start_byte);
-        sel_end_byte =
-            codepoint_index_for_byte_offset(state.text(), sel_end_byte);
+        from = codepoint_index_for_byte_offset(state.text(), from);
+        to = codepoint_index_for_byte_offset(state.text(), to);
       }
-
-      float sel_x1 = measure_x(sel_start_byte) - state.scroll_offset_x;
-      float sel_x2 = measure_x(sel_end_byte) - state.scroll_offset_x;
-      float sel_width = std::max(sel_x2 - sel_x1, 2.f);
-
+      const float x1 = glyphs_x + advance(from);
+      const float x2 = glyphs_x + advance(to);
       // Distinct translucent tint, NOT theme.accent (which can equal the text
       // color, e.g. amber-on-amber, making selected text unreadable).
-      Color sel_color{70, 130, 220, 110};
-      (void)div(
-          ctx, mk(field_entity, 1),
-          ComponentConfig()
-              .with_size(ComponentSize(pixels(sel_width), pixels(cursor_height)))
-              .with_custom_background(sel_color)
-              .with_corner_radius(0)
-              .with_absolute_position(sel_x1, cursor_y)
-              .with_skip_tabbing(true)
-              .with_skip_grid_snap()
-              .with_debug_name("selection")
-              .with_render_layer(config.render_layer + 5));
+      auto &band = div(ctx, mk(field_entity, 1),
+                       ComponentConfig()
+                           .with_scaling_mode(field_cmp.resolved_scaling_mode)
+                           .with_custom_background(Color{70, 130, 220, 110})
+                           .with_corner_radius(0)
+                           .with_absolute_position()
+                           .with_skip_tabbing(true)
+                           .with_skip_grid_snap()
+                           .with_debug_name("selection")
+                           .with_render_layer(config.render_layer + 5))
+                       .ent();
+      place_resolved(band,
+                     RectangleType{x1, cursor_y, std::max(x2 - x1, caret_w),
+                                   cursor_height},
+                     field_scale);
     }
 
-    constexpr float CURSOR_WIDTH = 2.0f;
-
-    (void)div(
-        ctx, mk(field_entity, 0),
-        ComponentConfig()
-            .with_size(ComponentSize(pixels(CURSOR_WIDTH), pixels(cursor_height)))
-            .with_custom_background(ctx.theme.font)
-              .with_corner_radius(0)
-            .with_absolute_position(cursor_x, cursor_y)
-            .with_opacity(show_cursor ? 1.0f : 0.0f)
-            .with_skip_tabbing(true)
-            .with_skip_grid_snap()
-            .with_debug_name("cursor")
-            .with_render_layer(config.render_layer + 10));
+    auto &caret = div(ctx, mk(field_entity, 0),
+                      ComponentConfig()
+                          .with_scaling_mode(field_cmp.resolved_scaling_mode)
+                          .with_custom_background(ctx.theme.font)
+                          .with_corner_radius(0)
+                          .with_absolute_position()
+                          .with_opacity(show_cursor ? 1.0f : 0.0f)
+                          .with_skip_tabbing(true)
+                          .with_skip_grid_snap()
+                          .with_debug_name("cursor")
+                          .with_render_layer(config.render_layer + 10))
+                      .ent();
+    place_resolved(caret,
+                   RectangleType{glyphs_x + caret_advance, cursor_y, caret_w,
+                                 cursor_height},
+                   field_scale);
   }
 
   // Click to focus, position cursor, handle multi-click and shift+click
@@ -515,9 +480,15 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
                                       theme.ui_scale, theme.text_scale);
 
         RectangleType fr = cmp.rect();
-        float pad_left = cmp.computed_padd[Axis::left];
-        float local_x = ctx.mouse.pos.x - fr.x - pad_left +
-                         DRAW_TEXT_MARGIN + s.scroll_offset_x;
+        // Label offset already includes scroll; glyphs add the inset.
+        const Theme &field_theme =
+            ent.has<HasThemeSnapshot>() ? ent.get<HasThemeSnapshot>().theme
+                                        : ctx.theme;
+        const HasLabel &label = ent.get<HasLabel>();
+        const float glyphs_x =
+            fr.x + label.text_x_offset +
+            resolve_text_inset(field_theme, label.text_inset).x;
+        float local_x = ctx.mouse.pos.x - glyphs_x;
         // HasLabel carries the masked spelling when there is one, which is
         // what click positioning wants -- but it also carries the PLACEHOLDER
         // when the field is empty, which it very much does not. Measuring the
@@ -533,7 +504,8 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
                 ? std::string()
                 : (ent.has<HasLabel>() ? ent.get<HasLabel>().label : s.text());
         const size_t display_pos =
-            pixel_x_to_byte_offset(dt, local_x, font, afs);
+            pixel_x_to_byte_offset(dt, local_x, font, afs,
+                                       1.f + label.letter_spacing);
         const size_t click_pos =
             s.masked ? byte_offset_for_codepoint(s.text(), display_pos)
                      : display_pos;
