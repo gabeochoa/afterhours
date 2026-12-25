@@ -221,7 +221,7 @@ inline void emit_log(LogSeverity level, std::string_view category,
     log_sink_fn(tag, text.c_str());
 }
 
-} // namespace detail
+}
 
 inline void set_log_category_level(std::string_view category,
                                    LogSeverity level) {
