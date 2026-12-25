@@ -55,6 +55,20 @@ int main(int argc, char **argv) {
     return ok ? 0 : 1;
   }
 
+  if (argc > 1 && std::string(argv[1]) == "--output-child") {
+    fs::current_path(fs::temp_directory_path(ec), ec);
+    ProvidesResourcePaths p("testgame", "test_resources_c");
+    const fs::path got = fs::weakly_canonical(p.resource_folder_path, ec);
+    bool ok = got.filename() == "test_resources_c" &&
+              got.parent_path().filename() == "FilesPathProject";
+    afterhours::files::chdir_to_resource_root("test_resources_c");
+    ok = ok && fs::is_directory(fs::current_path(ec) / "test_resources_c", ec);
+    if (!ok)
+      fprintf(stderr, "  output child resolved to %s, cwd %s\n",
+              got.string().c_str(), fs::current_path(ec).string().c_str());
+    return ok ? 0 : 1;
+  }
+
   printf("=== files resource path tests ===\n\n");
 
   const fs::path here = exe_dir(argv[0]);
@@ -104,7 +118,23 @@ int main(int argc, char **argv) {
     fs::remove_all(app, ec);
   }
 
-  // 3. Nothing to find: fall back to CWD, preserving the old behaviour so a
+  {
+    const fs::path project = here / "FilesPathProject";
+    const fs::path res = project / "test_resources_c";
+    fs::remove_all(project, ec);
+    fs::create_directories(project / "output", ec);
+    fs::create_directories(res, ec);
+    const fs::path self = here / fs::path(argv[0]).filename();
+    const fs::path child = project / "output" / "child";
+    ec.clear();
+    fs::copy_file(self, child, fs::copy_options::overwrite_existing, ec);
+    check(!ec, "staged a test binary in an output/ layout");
+    fs::permissions(child, fs::perms::owner_all, fs::perm_options::add, ec);
+    const int rc = std::system((child.string() + " --output-child").c_str());
+    check(rc == 0, "a binary in output/ finds the root beside it, from any cwd");
+    fs::remove_all(project, ec);
+  }
+
   //    dev build run from a source tree keeps working.
   {
     ProvidesResourcePaths p("testgame", "definitely_not_here");

@@ -4,6 +4,8 @@
 #include <fstream>
 #include <iterator>
 #include <functional>
+#include <optional>
+#include <set>
 #include <string>
 
 #include "../core/base_component.h"
@@ -87,6 +89,10 @@ struct settings : developer::Plugin {
     SettingsData data;
     std::string settings_file;
     std::string raw_settings_text;
+    std::optional<fs::path> loaded_from;
+    std::optional<SettingsData> staged;
+    std::set<std::string> staged_restart_keys;
+    std::set<std::string> restart_required_keys;
     std::vector<std::function<void(const SettingsData &)>> on_change_callbacks;
 
     ProvidesSettings() = default;
@@ -99,6 +105,37 @@ struct settings : developer::Plugin {
           callback(data);
         }
       }
+    }
+
+    SettingsData &begin_staged_edit() {
+      staged = data;
+      staged_restart_keys.clear();
+      return *staged;
+    }
+    [[nodiscard]] bool has_staged_edit() const { return staged.has_value(); }
+    [[nodiscard]] SettingsData *staged_data() {
+      return staged ? &*staged : nullptr;
+    }
+    void stage_requires_restart(std::string key) {
+      if (staged)
+        staged_restart_keys.insert(std::move(key));
+    }
+    void discard_staged() {
+      staged.reset();
+      staged_restart_keys.clear();
+    }
+    bool commit_staged() {
+      if (!staged)
+        return false;
+      data = *staged;
+      restart_required_keys.insert(staged_restart_keys.begin(),
+                                   staged_restart_keys.end());
+      discard_staged();
+      trigger_callbacks();
+      return true;
+    }
+    [[nodiscard]] bool restart_required() const {
+      return !restart_required_keys.empty();
     }
   };
 
@@ -146,6 +183,7 @@ struct settings : developer::Plugin {
       ifs.close();
 #endif
       provider->data = SettingsData::from_json(j);
+      provider->loaded_from = settings_path;
       log_info("{} loaded from JSON: {}", type_name<SettingsData>(),
                settings_path.string().c_str());
       return true;
@@ -172,6 +210,7 @@ struct settings : developer::Plugin {
       ifs.close();
       bitsery::quickDeserialization<BitsInputAdapter>(
           {buf_str.begin(), buf_str.size()}, provider->data);
+      provider->loaded_from = settings_path;
       log_info("{} loaded from bitsery: {}", type_name<SettingsData>(),
                settings_path.string().c_str());
       return true;
@@ -197,6 +236,7 @@ struct settings : developer::Plugin {
                           std::istreambuf_iterator<char>());
       ifs.close();
       provider->data = SettingsData::from_string(content);
+      provider->loaded_from = settings_path;
       log_info("{} loaded from raw string: {}", type_name<SettingsData>(),
                settings_path.string().c_str());
       return true;
@@ -463,9 +503,11 @@ struct settings : developer::Plugin {
       return false;
     }
 
-    const fs::path settings_path = resolve_path<SettingsData>(provider);
+    const fs::path settings_path =
+        provider->loaded_from.value_or(resolve_path<SettingsData>(provider));
     std::error_code ec;
-    fs::create_directories(settings_path.parent_path(), ec);
+    if (!settings_path.parent_path().empty())
+      fs::create_directories(settings_path.parent_path(), ec);
 
 #if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON)
     return save_to_json(provider, settings_path);
@@ -475,6 +517,11 @@ struct settings : developer::Plugin {
     // Default: raw_string
     return save_to_raw_string(provider, settings_path);
 #endif
+  }
+
+  template <typename SettingsData> static void forget_loaded_from() {
+    if (auto *provider = get_provider<SettingsData>())
+      provider->loaded_from.reset();
   }
 
   static fs::path get_save_path() { return root_path(); }

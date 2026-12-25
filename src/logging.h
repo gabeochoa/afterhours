@@ -77,6 +77,9 @@ inline void log_v(LogSeverity, std::string_view) {}
 template <typename... Args>
 inline void log_v(LogSeverity, const char *, Args &&...) {}
 
+inline void set_log_to_stderr(bool) {}
+inline bool log_to_stderr() { return false; }
+
 } // namespace afterhours
 
 template <typename... Args> inline void log_trace(const char *, Args &&...) {}
@@ -116,11 +119,22 @@ inline LogSeverity get_log_level() {
   return min_log_level_storage().load(std::memory_order_relaxed);
 }
 
+inline std::atomic<bool> &log_to_stderr_storage() {
+  static std::atomic<bool> on{false};
+  return on;
+}
+inline void set_log_to_stderr(bool on) {
+  log_to_stderr_storage().store(on, std::memory_order_relaxed);
+}
+inline bool log_to_stderr() {
+  return log_to_stderr_storage().load(std::memory_order_relaxed);
+}
+
 inline void log_v(LogSeverity level, std::string_view message) {
   if (level < get_log_level())
     return;
   const char *tag = "[INFO]";
-  std::FILE *stream = stdout;
+  std::FILE *stream = log_to_stderr() ? stderr : stdout;
   switch (level) {
   case LogSeverity::LOG_TRACE:
     tag = "[TRACE]";
@@ -248,6 +262,9 @@ inline void log_v(LogSeverity, std::string_view) {}
 
 template <typename... Args>
 inline void log_v(LogSeverity, const char *, Args &&...) {}
+
+inline void set_log_to_stderr(bool) {}
+inline bool log_to_stderr() { return false; }
 
 } // namespace afterhours
 
