@@ -1,0 +1,22 @@
+#if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
+    !defined(AFTER_HOURS_USE_SOKOL)
+#define AFTER_HOURS_USE_SOKOL
+#endif
+
+#include "weighted_runs_pixel_cases.h"
+
+#include <cstdio>
+
+int main() {
+  afterhours::graphics::Config config;
+  config.display = afterhours::graphics::DisplayMode::Headless;
+  config.width = 760;
+  config.height = 440;
+  if (!afterhours::graphics::init(config)) {
+    std::printf("SKIP: headless Metal init failed (no GPU available)\n");
+    return 0;
+  }
+  const int result = ui_test::run_registered_tests("sokol weighted runs");
+  afterhours::graphics::shutdown();
+  return result;
+}
