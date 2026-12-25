@@ -88,9 +88,7 @@ inline std::string format_binding(const input::AnyInput &binding, const KeyName 
             const auto name = axis >= 0 && axis < 6 ? std::string(names[axis]) : "Axis " + std::to_string(axis);
             return name + (value.dir < 0 ? " -" : " +");
         } else {
-            int button;
-            if constexpr (std::is_enum_v<T>) button = static_cast<int>(value);
-            else button = value.value;
+            const int button = value.value;
             static constexpr const char *names[] = {"Unknown", "D-pad up", "D-pad right", "D-pad down", "D-pad left", "Face up", "Face right", "Face down", "Face left", "Left shoulder", "Left trigger", "Right shoulder", "Right trigger", "Select", "Guide", "Start", "Left stick", "Right stick"};
             if (button > 0 && button < 18) return names[button];
             return "Button " + std::to_string(button);
