@@ -1026,7 +1026,6 @@ struct MetalPlatformAPI {
   }
 
   // ── Screenshots ──
-  // Implemented in sokol_impl.mm via CoreGraphics window capture
   static void take_screenshot(const char *filename);
   static void set_render_texture_filter(RenderTextureType &rt, int filter) {
     const bool point = (filter == TEXTURE_FILTER_POINT);
@@ -1644,10 +1643,32 @@ inline AutoRegister auto_register{};
 
 } // namespace afterhours::graphics
 
-extern "C" void metal_take_screenshot(const char *);
 inline void
 afterhours::graphics::MetalPlatformAPI::take_screenshot(const char *filename) {
-  metal_take_screenshot(filename);
+  namespace detail_state = afterhours::graphics::metal_detail;
+  if (filename == nullptr || filename[0] == '\0') {
+    log_error("take_screenshot: no filename");
+    return;
+  }
+  if (!detail_state::g_initialized) {
+    log_error("take_screenshot: the backend is not initialized");
+    return;
+  }
+  if (!detail_state::g_headless) {
+    // The swapchain drawable is not kept; an offscreen stand-in would lie.
+    log_error(
+        "@notimplemented take_screenshot on a windowed sokol swapchain; "
+        "render to a render texture and capture that instead");
+    return;
+  }
+  if (detail_state::g_pass_active) {
+    log_error(
+        "take_screenshot: a frame is still being drawn; call it after "
+        "end_drawing()");
+    return;
+  }
+  if (!afterhours::graphics::metal_backend::metal_capture_frame(filename))
+    log_error("take_screenshot: could not write '{}'", filename);
 }
 
 #endif // AFTER_HOURS_SOKOL
