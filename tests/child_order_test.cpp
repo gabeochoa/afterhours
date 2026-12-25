@@ -77,7 +77,7 @@ Frame render_frame(ImmTestHarness &h, bool batched) {
   return frame;
 }
 
-} // namespace
+}
 
 TEST(a_row_built_after_the_input_can_sit_above_it) {
   ImmTestHarness h;
@@ -107,7 +107,7 @@ TEST(the_default_changes_nothing_and_mk_still_names_identity) {
       if (lift == 0)
         ids[i] = el.ent().id;
       else
-        CHECK(el.ent().id == ids[i]); // moved, not recreated
+        CHECK(el.ent().id == ids[i]);
     }
     return row.ent().id;
   };
@@ -168,15 +168,15 @@ TEST(absolute_siblings_keep_their_place_and_change_who_is_on_top) {
                h->find("b")->rect().x};
   };
   auto plain = scene(0, 0);
-  CHECK(plain.hit == plain.b); // later sibling paints on top, as always
+  CHECK(plain.hit == plain.b);
   delete plain.h;
   auto lifted = scene(1, 0);
   CHECK(lifted.hit == lifted.a);
-  CHECK_APPROX(lifted.ax, 10.f); // position didn't move
+  CHECK_APPROX(lifted.ax, 10.f);
   CHECK_APPROX(lifted.bx, 10.f);
   delete lifted.h;
   auto layered = scene(10, 5);
-  CHECK(layered.hit == layered.b); // render layer still outranks order
+  CHECK(layered.hit == layered.b);
   delete layered.h;
 }
 
@@ -221,9 +221,9 @@ TEST(both_renderers_paint_the_ordered_panel) {
     const Color meter = centre("meter_b");
     const Color chips = centre("chips_b");
     const Color input = centre("input_b");
-    CHECK(meter.g > 130 && meter.r < 100);  // green, on top
-    CHECK(chips.r > 200 && chips.g > 130);  // amber under it
-    CHECK(input.r < 50 && input.g < 50);    // dark input last
+    CHECK(meter.g > 130 && meter.r < 100);
+    CHECK(chips.r > 200 && chips.g > 130);
+    CHECK(input.r < 50 && input.g < 50);
   }
 }
 
