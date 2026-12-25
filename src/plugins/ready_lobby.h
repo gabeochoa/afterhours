@@ -1,6 +1,6 @@
 #pragma once
 
-// Transport, identity, selection, countdowns, and drawing stay game-side; all-ready is an edge.
+// All-ready is an edge, not a level.
 
 #include <array>
 #include <cstddef>
