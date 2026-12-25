@@ -95,7 +95,6 @@ struct toast : developer::Plugin {
 
         // Context may be in either map, resolution only in default.
         template<typename T> static T *singleton() {
-            // has_singleton first: missing from one map is normal.
             if (collection().has_singleton<T>())
                 return collection().get_singleton_cmp<T>();
             if (EntityHelper::has_singleton<T>())
@@ -443,7 +442,6 @@ struct toast : developer::Plugin {
     }
 
     static void enforce_singletons(SystemManager &) {
-        // UI collection, so a scoped game collection cannot walk off with it.
         if (detail::singleton<ToastRoot>()) return;
         Entity &singleton = detail::collection().createPermanentEntity();
         detail::init_singleton(singleton);
@@ -453,7 +451,7 @@ struct toast : developer::Plugin {
         sm.register_update_system(std::make_unique<ToastUpdateSystem>());
     }
 
-    // PreRender: layout must queue before the bridge flushes, any registration order.
+    // PreRender: layout queues before flush, any registration order.
     template<typename InputAction>
     static void register_layout_systems(SystemManager &sm) {
         sm.register_system(

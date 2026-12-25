@@ -1,4 +1,4 @@
-// Real headless loop and captured pixels: queued an id used to pass while nothing rendered.
+// Captured pixels: a queued id passed while nothing rendered.
 
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
@@ -59,7 +59,6 @@ int count_colour(const RGBACapture &c, Color want, int tol = 6) {
   return n;
 }
 
-// Tight bounds, so failures say where it went.
 Rectangle colour_bounds(const RGBACapture &c, Color want, int tol = 6) {
   int x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
   for (int y = 0; y < c.height; y++)
@@ -100,7 +99,7 @@ size_t toasts_in(EntityCollection &coll) {
       .size();
 }
 
-} // namespace
+}
 
 TEST(toast_scheduled_from_a_game_collection_renders_in_the_ui_one) {
   EntityCollection game;
