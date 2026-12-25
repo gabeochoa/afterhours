@@ -264,7 +264,6 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
     for (auto &input : inputs) {
       if (input.amount_pressed <= 0.f)
         continue;
-      // Gameplay ids outside the UI enum are not the UI's business.
       if (const auto idx = magic_enum::enum_index<InputAction>(
               static_cast<InputAction>(input.action)))
         output[*idx] = true;

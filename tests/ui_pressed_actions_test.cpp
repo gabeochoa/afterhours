@@ -38,7 +38,6 @@ input::ActionDone done(int action, int key = keys::ENTER, uint8_t mods = 0) {
                            0.f, key, mods, mods != 0);
 }
 
-// Collector entries in action-id order, as the mapping's std::map gives them.
 struct Frame {
   ImmTestHarness h;
   Entity &entity = EntityHelper::createPermanentEntity();
@@ -61,7 +60,7 @@ struct Frame {
   }
 };
 
-} // namespace
+}
 
 TEST(dual_bound_enter_presses_both_actions) {
   Frame f;

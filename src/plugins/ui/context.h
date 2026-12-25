@@ -203,7 +203,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   // Last collector entry, kept for direct readers and simulated presses.
   InputAction last_action = InputAction::None;
   uint8_t last_action_modifiers = 0;
-  // Every action pressed this frame, modifiers per action.
   InputBitset pressed_actions;
   std::array<uint8_t, magic_enum::enum_count<InputAction>()>
       pressed_modifiers{};
@@ -702,7 +701,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       Entity &e = opt.asE();
       if (is_input_allowed(cur) && e.template has<HasShortcuts>() &&
           e.template get<HasShortcuts>().dispatch(wanted, e)) {
-        // Only this action; other presses stay pending.
         consume_pressed(action);
         const auto idx = magic_enum::enum_index<InputAction>(action);
         if (idx.has_value()) {
