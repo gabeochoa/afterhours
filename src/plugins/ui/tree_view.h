@@ -31,7 +31,6 @@ template <typename T> struct TreeNode {
 
 enum class TreeSelectionMode {
   Single,
-  // Shift ranges from an anchor; Cmd/Ctrl toggles single rows.
   Multiple,
 };
 
@@ -42,7 +41,6 @@ struct HasTreeViewState : BaseComponent {
   std::unordered_set<std::string> selected_node_ids;
   // May sit unselected: Cmd+Down walks without disturbing selection.
   std::string cursor_node_id;
-  // Fixed end of a Shift range, so the range can shrink again.
   std::string selection_anchor_id;
   bool changed_since = false;
 
@@ -62,7 +60,6 @@ struct HasTreeViewState : BaseComponent {
     return selected_node_ids.contains(id) || selected_node_id == id;
   }
 
-  // Way in from outside; writing selected_node_id alone can't say this.
   void select_only(const std::string &id) {
     selected_node_ids = id.empty() ? std::unordered_set<std::string>{}
                                    : std::unordered_set<std::string>{id};
@@ -77,7 +74,6 @@ struct HasTreeViewState : BaseComponent {
     selection_anchor_id.clear();
   }
 
-  // Rows are keyed by visible index; only this table knows their nodes.
   struct BuiltRow {
     EntityID entity = -1;
     std::string id;
@@ -98,7 +94,6 @@ template <typename T> struct TreeViewConfig {
   float indent_width = 20.0f;
   float row_height = 28.0f;
   TreeSelectionMode selection_mode = TreeSelectionMode::Single;
-  // Off hands rows back to plain tabbing when the app owns the keys.
   bool keyboard_navigation = true;
   std::function<std::string(const T &)> get_label = nullptr;
   std::function<std::string(const T &)> get_id = nullptr;
@@ -141,7 +136,7 @@ void collect_tree_rows(const TreeNode<T> &node,
                       static_cast<int>(i), rows);
 }
 
-} // namespace detail
+}
 
 template <typename T>
 std::vector<TreeVisibleRow<T>>
@@ -234,7 +229,6 @@ void tree_apply_selection(HasTreeViewState &state,
   state.select_only(state.cursor_node_id);
 }
 
-// Removing the primary promotes another selected row, or it stays painted.
 template <typename T>
 void tree_toggle_selected(HasTreeViewState &state,
                           const std::vector<TreeVisibleRow<T>> &rows,
@@ -446,7 +440,6 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
           index = static_cast<int>(rows.size()) - 1;
           break;
         case detail::TreeKey::Right:
-          // Two presses: expanding and leaving would skip the first child.
           if (row.expandable && !row.expanded) {
             state.expanded_nodes.insert(row.id);
             rows = tree_visible_rows(roots, view_config, state);

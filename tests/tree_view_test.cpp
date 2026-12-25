@@ -362,7 +362,7 @@ bool selection_is(HasTreeViewState &state,
   return true;
 }
 
-} // namespace
+}
 
 TEST(tree_visible_rows_carry_parent_depth_and_sibling) {
   TreeFixture f;
@@ -395,7 +395,7 @@ TEST(tree_arrows_walk_visible_rows_and_clamp) {
   CHECK(f.h.context().visual_focus_id == f.row_entity("main.cpp")->id);
 
   f.press(keys::DOWN);
-  f.press(keys::DOWN); // ui is collapsed, so tree.h can't be a stop
+  f.press(keys::DOWN);
   CHECK(f.state().cursor_node_id == "util.h");
   f.press(keys::UP);
   CHECK(f.state().cursor_node_id == "ui");
@@ -424,17 +424,17 @@ TEST(tree_left_and_right_open_walk_in_and_come_back) {
   CHECK(f.visible_ids().size() == 6);
   f.press(keys::RIGHT);
   CHECK(f.state().cursor_node_id == "main.cpp");
-  f.press(keys::RIGHT); // a leaf has nowhere to go
+  f.press(keys::RIGHT);
   CHECK(f.state().cursor_node_id == "main.cpp");
   CHECK(!f.last_changed);
 
-  f.press(keys::LEFT); // closed row: go to the parent, don't collapse it
+  f.press(keys::LEFT);
   CHECK(f.state().cursor_node_id == "src");
   CHECK(f.state().is_expanded("src"));
-  f.press(keys::LEFT); // open row: collapse where it stands
+  f.press(keys::LEFT);
   CHECK(!f.state().is_expanded("src"));
   CHECK(f.state().cursor_node_id == "src");
-  f.press(keys::LEFT); // a closed root has no parent
+  f.press(keys::LEFT);
   CHECK(f.state().cursor_node_id == "src");
   CHECK(!f.last_changed);
 
@@ -451,7 +451,7 @@ TEST(tree_enter_and_space_toggle_like_the_old_click) {
   f.press(keys::SPACE);
   CHECK(!f.state().is_expanded("src"));
   f.press(keys::DOWN);
-  f.press(keys::ENTER); // a leaf just selects
+  f.press(keys::ENTER);
   CHECK(f.state().selected_node_id == "README");
   CHECK(f.last_changed);
 }
@@ -459,7 +459,7 @@ TEST(tree_enter_and_space_toggle_like_the_old_click) {
 TEST(tree_shift_extends_a_range_from_its_anchor) {
   TreeFixture f(true);
   f.start_expanded({"src", "ui"});
-  f.press(keys::DOWN); // main.cpp becomes the anchor
+  f.press(keys::DOWN);
   f.press(keys::DOWN, kShift);
   f.press(keys::DOWN, kShift);
   CHECK(f.state().cursor_node_id == "tree.h");
@@ -467,13 +467,13 @@ TEST(tree_shift_extends_a_range_from_its_anchor) {
   CHECK(f.state().selection_anchor_id == "main.cpp");
   CHECK(f.state().selected_node_id == "tree.h");
 
-  f.press(keys::UP, kShift); // the anchor held, so the range can shrink
+  f.press(keys::UP, kShift);
   CHECK(selection_is(f.state(), {"main.cpp", "ui"}));
   f.press(keys::END, kShift);
   CHECK(f.state().selected_node_ids.size() == 7);
   CHECK(!f.state().is_selected("src"));
 
-  f.press(keys::HOME); // a plain key collapses it and moves the anchor
+  f.press(keys::HOME);
   CHECK(selection_is(f.state(), {"src"}));
   CHECK(f.state().selection_anchor_id == "src");
 
@@ -504,7 +504,7 @@ TEST(tree_primary_modifier_toggles_rows_one_at_a_time) {
   f.click_row("docs", kPrimary);
   CHECK(selection_is(f.state(), {"main.cpp", "docs"}));
   CHECK(!f.state().is_expanded("docs"));
-  f.click_row("README"); // plain click starts over
+  f.click_row("README");
   CHECK(selection_is(f.state(), {"README"}));
 }
 
@@ -579,7 +579,7 @@ TEST(tree_cursor_scrolls_into_view) {
   CHECK(last.y >= view.y - 0.5f);
   CHECK(last.y + last.height <= view.y + view.height + 0.5f);
 
-  f.press(keys::UP); // already showing: the view shouldn't jump
+  f.press(keys::UP);
   const float settled = scroll.scroll_offset.y;
   f.press(keys::UP);
   CHECK_APPROX(scroll.scroll_offset.y, settled);
@@ -607,7 +607,7 @@ TEST(tree_custom_row_gets_the_cursor) {
   f.press(keys::DOWN);
   seen.clear();
   names.clear();
-  f.press(keys::DOWN, kPrimary); // cursor leaves the selection behind
+  f.press(keys::DOWN, kPrimary);
   CHECK(names.size() == seen.size());
   for (size_t i = 0; i < names.size(); i++) {
     CHECK(seen[i].visible_index == static_cast<int>(i));
@@ -715,15 +715,15 @@ TEST(tree_keyboard_walk_screenshot) {
   };
 
   f.start_expanded({"Manuscript", "Chapter 2 - The map"});
-  f.press(keys::DOWN);  // Chapter 1
-  f.press(keys::RIGHT); // open it where it stands
-  f.press(keys::RIGHT); // Scene 1, and the anchor
+  f.press(keys::DOWN);
+  f.press(keys::RIGHT);
+  f.press(keys::RIGHT);
   f.press(keys::DOWN, kShift);
   f.press(keys::DOWN, kShift);
-  f.press(keys::DOWN, kShift); // through Chapter 2's heading
+  f.press(keys::DOWN, kShift);
   f.press(keys::DOWN, kPrimary);
   f.press(keys::DOWN, kPrimary);
-  f.press(keys::SPACE, kPrimary); // plus Scene 5, away from the range
+  f.press(keys::SPACE, kPrimary);
   CHECK(f.state().cursor_node_id == "Scene 5  What the tide took");
   CHECK(f.state().selected_node_ids.size() == 5);
   CHECK(f.state().selection_anchor_id == "Scene 5  What the tide took");
