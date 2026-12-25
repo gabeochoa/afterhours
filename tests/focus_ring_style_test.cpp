@@ -68,12 +68,12 @@ FontManager make_fonts() {
   return fonts;
 }
 
-} // namespace
+}
 
 TEST(unstyled_ring_is_exactly_the_old_ring) {
   ui_test::ImmTestHarness h;
   Entity &e = build(h);
-  h.context().hot_id = e.id; // hovering an unstyled ring moves nothing
+  h.context().hot_id = e.id;
   const auto ring = ring_of(h, e);
   CHECK(ring.has_value());
   if (!ring)
@@ -101,8 +101,8 @@ TEST(theme_style_applies_and_component_fields_win) {
   CHECK(ring.has_value());
   if (!ring)
     return;
-  CHECK_APPROX(ring->halo_spread, 6.f);   // the component said 6
-  CHECK_APPROX(ring->brightness, 0.12f);  // brightness still comes from the theme
+  CHECK_APPROX(ring->halo_spread, 6.f);
+  CHECK_APPROX(ring->brightness, 0.12f);
 
   const ComponentConfig base = ComponentConfig{}.with_focus_ring_offset(-5.f);
   const ComponentConfig merged = base.apply_overrides(
@@ -122,7 +122,6 @@ TEST(transition_runs_on_dt_and_frame_not_the_clock) {
   CHECK(ring.has_value());
   CHECK_APPROX(ring->transition_progress, 0.25f);
   CHECK_APPROX(ring->hover_progress, 0.25f);
-  // Offset -6 heading for -16: a quarter of the way is -8.5 from the box.
   CHECK_APPROX(ring->rect.x, 200.f - 8.5f);
   CHECK_APPROX(ring_of(h, e)->transition_progress, 0.25f);
 
@@ -130,7 +129,7 @@ TEST(transition_runs_on_dt_and_frame_not_the_clock) {
   ring = ring_of(h, e);
   CHECK_APPROX(ring->transition_progress, 0.5f);
   CHECK_APPROX(ring->rect.x, 200.f - 11.f);
-  CHECK(ring->color.a < 200); // still arriving
+  CHECK(ring->color.a < 200);
 
   h.context().frame_index = 5;
   h.context().dt = 0.2f;
@@ -138,7 +137,6 @@ TEST(transition_runs_on_dt_and_frame_not_the_clock) {
   CHECK_APPROX(ring->transition_progress, 1.f);
   CHECK_APPROX(ring->rect.x, 200.f - 16.f);
 
-  // The pointer leaves; the ring walks back over the same duration.
   h.context().hot_id = -1;
   h.context().frame_index = 6;
   h.context().dt = 0.08f;
@@ -179,7 +177,6 @@ TEST(ring_states_row) {
   FontManager fonts = make_fonts();
   graphics::begin_frame();
   graphics::clear_background(BACKDROP);
-  // One widget has the ring at a time, so use four real contexts.
   struct State {
     float x;
     std::optional<FocusRingStyle> style;
@@ -212,14 +209,11 @@ TEST(ring_states_row) {
 
   CHECK(near_color(pixel_at(*capture, 36, 252), BACKDROP));
   CHECK(near_color(pixel_at(*capture, 221, 252), RUST));
-  // Hover moved the ring out: halo reaches where the unhovered one doesn't.
   CHECK(near_color(pixel_at(*capture, 401, 252), RUST));
   CHECK(near_color(pixel_at(*capture, 211, 252), BACKDROP));
-  // The lift lightens the widget itself against the same unstyled fill.
   const Color plain = pixel_at(*capture, 60, 252);
   const Color lifted = pixel_at(*capture, 250, 252);
   CHECK(lifted.r > plain.r + 20);
-  // Mid-transition blends toward the backdrop instead of arriving solid.
   const Color mid = pixel_at(*capture, 596, 252);
   CHECK(!near_color(mid, RUST, 10));
   CHECK(mid.r > BACKDROP.r);

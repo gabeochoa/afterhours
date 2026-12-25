@@ -42,7 +42,7 @@ enum class ClickActivationMode {
 //     render identically.
 /// Optional per field, resolving component then theme then off.
 struct FocusRingStyle {
-  std::optional<float> halo_spread; // pixels beyond the ring
+  std::optional<float> halo_spread;
   std::optional<Color> halo_color;  // unset: focus colour at low alpha
   std::optional<float> hover_offset; // positive insets, negative outsets
   std::optional<float> brightness;  // 0..1 white lift
