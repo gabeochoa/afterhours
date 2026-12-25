@@ -24,7 +24,10 @@ struct E2EApp {
   SystemManager handlers;
   std::string default_screenshot_dir;
   std::string pending_screenshot;
+  bool pending_screenshot_geometry = false;
   std::function<const graphics::RenderTextureType *()> screenshot_source;
+  // Assign ui_commands::screenshot_geometry_json.
+  std::function<std::string()> geometry_source;
   int exit_code = 0;
 
   static std::unique_ptr<E2EApp>
@@ -42,13 +45,26 @@ struct E2EApp {
     register_builtin_handlers(app->handlers);
     app->handlers.register_update_system(
         std::make_unique<HandleScreenshotCommand>(
-            [self](const std::string &name) {
-              self->pending_screenshot = name;
+            [self](const ScreenshotRequest &request) {
+              const bool geometry =
+                  request.geometry || self->args.screenshot_geometry;
+              if (geometry && !self->geometry_source) {
+                log_error("e2e: screenshot '{}' wants geometry, but "
+                          "E2EApp::geometry_source isn't set (assign "
+                          "ui_commands::screenshot_geometry_json)",
+                          request.name);
+                return false;
+              }
+              self->pending_screenshot = request.name;
+              self->pending_screenshot_geometry = geometry;
               return true;
             }));
     app->handlers.register_update_system(
         std::make_unique<HandleResetTestStateCommand>(
-            [self] { self->pending_screenshot.clear(); }));
+            [self] {
+              self->pending_screenshot.clear();
+              self->pending_screenshot_geometry = false;
+            }));
     if (register_custom)
       register_custom(app->handlers);
     register_unknown_handler(app->handlers);
@@ -119,11 +135,14 @@ struct E2EApp {
     handlers.tick_all(EntityHelper::get_entities_for_mod(), dt);
   }
 
+  // After drawing, before next tick, or geometry is another frame.
   void post_render(const graphics::RenderTextureType &target) {
     if (pending_screenshot.empty())
       return;
     const std::string name = std::move(pending_screenshot);
+    const bool geometry = pending_screenshot_geometry;
     pending_screenshot.clear();
+    pending_screenshot_geometry = false;
     const std::filesystem::path path =
         screenshot_path(args, name, default_screenshot_dir);
     if (path.has_parent_path())
@@ -133,11 +152,35 @@ struct E2EApp {
       log_warn("e2e: screenshot '{}' failed to capture", name);
       return;
     }
-    std::ofstream out(path, std::ios::binary);
-    out.write(reinterpret_cast<const char *>(png->bytes.data()),
-              static_cast<std::streamsize>(png->bytes.size()));
+    // Write after PNG lands; plain recapture drops stale sidecar.
+    const std::string table =
+        geometry && geometry_source ? geometry_source() : std::string{};
+    {
+      std::ofstream out(path, std::ios::binary);
+      out.write(reinterpret_cast<const char *>(png->bytes.data()),
+                static_cast<std::streamsize>(png->bytes.size()));
+      if (!out) {
+        log_warn("e2e: screenshot '{}' failed to write {}", name,
+                 path.string());
+        return;
+      }
+    }
+    const std::filesystem::path sidecar =
+        screenshot_geometry_path(args, name, default_screenshot_dir);
+    if (table.empty()) {
+      std::error_code ignored;
+      std::filesystem::remove(sidecar, ignored);
+      if (geometry)
+        log_warn("e2e: screenshot '{}' wanted geometry, but "
+                 "geometry_source gave nothing to write",
+                 name);
+      return;
+    }
+    std::ofstream out(sidecar, std::ios::binary);
+    out << table;
     if (!out)
-      log_warn("e2e: screenshot '{}' failed to write {}", name, path.string());
+      log_warn("e2e: screenshot '{}' failed to write {}", name,
+               sidecar.string());
   }
 
   bool finished() const { return runner.is_finished(); }

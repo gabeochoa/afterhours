@@ -14,6 +14,7 @@
 
 #include "../../logging.h"
 #include "command_handlers.h"
+#include "json_string.h"
 
 namespace afterhours {
 namespace testing {
@@ -303,9 +304,10 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             cmd.args.push_back(args.rest());
             cmd.wait_seconds = 1 * frame;
         } else if (cmd.name == "screenshot" ||
-                   cmd.name == "screenshot_fresh") {
-            std::string name = args.next();
-            cmd.args.push_back(name);
+                   cmd.name == "screenshot_fresh" ||
+                   cmd.name == "screenshot_presented") {
+            cmd.args.push_back(args.next());
+            while (!args.empty()) cmd.args.push_back(args.next());
             cmd.wait_seconds = 1 * frame;
         } else if (cmd.name == "assert_no_overflow") {
             cmd.wait_seconds = 2 * frame;
@@ -547,10 +549,10 @@ class E2ERunner {
         slow_delay_ = delay_seconds;
     }
     template <typename F> void set_screenshot_callback(F fn) {
-        screenshot_fn_ = as_screenshot_fn(std::move(fn));
+        screenshot_fn_ = as_screenshot_callback(std::move(fn));
     }
     template <typename F> void set_presented_screenshot_callback(F fn) {
-        presented_screenshot_fn_ = as_screenshot_fn(std::move(fn));
+        presented_screenshot_fn_ = as_screenshot_callback(std::move(fn));
     }
     void set_reset_callback(std::function<void()> fn) { clear_fn_ = fn; }
 
@@ -749,20 +751,6 @@ class E2ERunner {
     }
 
     bool write_results_json(const std::string &path) const {
-        const auto quote = [](const std::string &text) {
-            std::string out = "\"";
-            for (char c : text) {
-                if (c == '"' || c == '\\') {
-                    out += '\\';
-                    out += c;
-                } else if (static_cast<unsigned char>(c) < 0x20) {
-                    out += std::format("\\u{:04x}", static_cast<int>(c));
-                } else {
-                    out += c;
-                }
-            }
-            return out + "\"";
-        };
         const auto records = results();
         int passed = 0;
         std::string scripts;
@@ -771,7 +759,7 @@ class E2ERunner {
             scripts += std::format(
                 "{}\n    {{\"name\": {}, \"path\": {}, \"passed\": {}, "
                 "\"expected_to_pass\": {}, \"errors\": {}, \"timed_out\": {}}}",
-                scripts.empty() ? "" : ",", quote(r.name), quote(r.path),
+                scripts.empty() ? "" : ",", json_quote(r.name), json_quote(r.path),
                 r.passed, r.expected_to_pass, r.error_count, r.timed_out);
         }
         const std::string json = std::format(
@@ -912,20 +900,14 @@ class E2ERunner {
         // Handle screenshot if callback set
         if (cmd.name == "screenshot" && screenshot_fn_ && !cmd.args.empty())
             take_screenshot(screenshot_fn_, pending);
-        if (cmd.name == "screenshot_fresh") {
-            if (cmd.args.empty() || cmd.args[0].empty())
-                pending.fail("screenshot_fresh requires a name");
-            else if (!screenshot_fn_ && !presented_screenshot_fn_)
-                pending.fail("screenshot_fresh: no screenshot callback "
-                             "registered");
+        if (cmd.name == "screenshot_fresh" &&
+            (cmd.args.empty() || cmd.args[0].empty())) {
+            pending.fail("screenshot_fresh requires a name");
         }
-        if (cmd.name == "screenshot_presented" && !cmd.args.empty()) {
-            if (!presented_screenshot_fn_)
-                pending.fail("screenshot_presented: no presented-frame "
-                             "screenshot callback registered");
-            else
-                take_screenshot(presented_screenshot_fn_, pending);
-        }
+        // No callback: leave it for a handler (E2EApp's split).
+        if (cmd.name == "screenshot_presented" && presented_screenshot_fn_ &&
+            !cmd.args.empty())
+            take_screenshot(presented_screenshot_fn_, pending);
 
         // End of a script in a batch run.
         if (cmd.name == kScriptBoundary) {
@@ -953,13 +935,10 @@ class E2ERunner {
                 continue;
             }
             if (cmd.seen_render == gen) continue;
-            const ScreenshotFn &fn = presented_screenshot_fn_
+            const ScreenshotCallback &fn = presented_screenshot_fn_
                                          ? presented_screenshot_fn_
                                          : screenshot_fn_;
-            if (!fn)
-                cmd.fail("screenshot_fresh: no screenshot callback "
-                         "registered");
-            else
+            if (fn)
                 take_screenshot(fn, cmd);
         }
     }
@@ -1127,8 +1106,8 @@ class E2ERunner {
     int current_script_errors_ = 0;
     int last_dispatched_line = 0;
 
-    ScreenshotFn screenshot_fn_;
-    ScreenshotFn presented_screenshot_fn_;
+    ScreenshotCallback screenshot_fn_;
+    ScreenshotCallback presented_screenshot_fn_;
     std::string results_path_;
     std::function<void()> clear_fn_;
     std::function<void(const ScriptInfo &)> clear_with_info_fn;
