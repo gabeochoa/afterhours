@@ -25,6 +25,7 @@
 // so a fallback reaches shader_failures(). graphics.h #errors without a
 // backend, and the stub below has to keep building on none.
 #ifdef AFTER_HOURS_USE_RAYLIB
+#include "../drawing_helpers_3d.h"
 #include "../graphics.h"
 #endif
 #include "../library.h"
@@ -276,10 +277,7 @@ inline void apply_lighting(ShaderType shader, const Lighting &l) {
   apply_lighting(shader, l, eye_position::get());
 }
 
-// One DrawMeshInstanced per mesh instead of one DrawModelEx per copy. The
-// model's materials are used with their shader swapped for `shader`, without
-// modifying the model. model.transform is not applied; raylib bakes glTF node
-// transforms into the meshes, so it is identity for loaded files.
+// Attributes off, divisors reset: plain draws of same mesh stay valid.
 inline void draw_model_instanced_tinted(const ModelType &model, ShaderType shader,
                                         const MatrixType *transforms,
                                         const Color *tints, int count);
@@ -364,6 +362,16 @@ inline MatrixType model_transform(Vector3Type pos, float yaw_deg,
   m.m2 = -s * scale.x, m.m6 = 0.f, m.m10 = c * scale.z, m.m14 = pos.z;
   m.m15 = 1.f;
   return m;
+}
+
+inline MatrixType model_transform_ex(const ModelType &model, Vector3Type pos,
+                                     Vector3Type axis, float angle_deg,
+                                     Vector3Type scale) {
+  const MatrixType params = matrix_multiply(
+      matrix_multiply(matrix_scale(scale.x, scale.y, scale.z),
+                      matrix_rotate(axis, angle_deg * DEG2RAD)),
+      matrix_translate(pos.x, pos.y, pos.z));
+  return matrix_multiply(model.transform, params);
 }
 
 #ifndef MAX_MATERIAL_MAPS
@@ -596,6 +604,7 @@ struct InstanceBatcher {
   }
 
   void flush() { flush(default_instancing_shader()); }
+
 
   // `shader` must read the instanceTransform attribute, as
   // load_instancing_shader's does.
@@ -844,6 +853,23 @@ private:
     return groups[it->second];
   }
 };
+struct ScopedInstancePass {
+  ScopedInstancePass(Camera3D &cam, InstanceBatcher &batcher)
+      : batcher_(batcher) {
+    begin_3d(cam);
+  }
+  ~ScopedInstancePass() {
+    batcher_.flush();
+    end_3d();
+  }
+  ScopedInstancePass(const ScopedInstancePass &) = delete;
+  ScopedInstancePass &operator=(const ScopedInstancePass &) = delete;
+  void flush_now() { batcher_.flush(); }
+
+ private:
+  InstanceBatcher &batcher_;
+};
+
 #else
 struct ModelStub {
   int meshCount = 0;

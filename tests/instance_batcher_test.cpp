@@ -21,7 +21,7 @@ namespace raylib {
 #pragma clang diagnostic ignored "-Wmissing-field-initializers"
 #include <raymath.h>
 #pragma clang diagnostic pop
-} // namespace raylib
+}
 
 #include <afterhours/ah.h>
 #include <afterhours/src/graphics.h>
@@ -601,6 +601,82 @@ int main() {
           "untinted copy after a tinted drain draws untinted");
     raylib::UnloadImage(after_batched);
     raylib::UnloadImage(after_direct);
+  }
+
+
+  {
+    ModelType shifted = tree;
+    shifted.transform = matrix_translate(0.f, 0.4f, 0.f);
+    InstanceBatcher scoped;
+    auto render_scoped = [&](bool use_scope) {
+      raylib::BeginTextureMode(rt);
+      raylib::ClearBackground({24, 32, 48, 255});
+      if (use_scope) {
+        ScopedInstancePass pass(cam, scoped);
+        raylib::DrawGrid(10, 1.0f);
+        scoped.add(shifted,
+                   model_transform_ex(shifted, {-2.5f, 0, 0}, {0, 1, 0},
+                                      35.f, {1, 1, 1}),
+                   0, Color{255, 210, 160, 255});
+        scoped.add(shifted,
+                   model_transform_ex(shifted, {0.5f, 0, -1}, {1, 0, 0},
+                                      18.f, {0.8f, 0.8f, 0.8f}));
+        pass.flush_now();
+        draw_model(tree, {3, 0, 0.5f}, 70.f, {0.9f, 0.9f, 0.9f});
+        scoped.add(lantern, {-0.5f, 0, 2}, 0.f, {1, 1, 1});
+      } else {
+        raylib::BeginMode3D(cam);
+        raylib::DrawGrid(10, 1.0f);
+        raylib::DrawModelEx(shifted, {-2.5f, 0, 0}, {0, 1, 0}, 35.f,
+                            {1, 1, 1}, {255, 210, 160, 255});
+        raylib::DrawModelEx(shifted, {0.5f, 0, -1}, {1, 0, 0}, 18.f,
+                            {0.8f, 0.8f, 0.8f}, {255, 255, 255, 255});
+        draw_model(tree, {3, 0, 0.5f}, 70.f, {0.9f, 0.9f, 0.9f});
+        draw_model(lantern, {-0.5f, 0, 2}, 0.f, {1, 1, 1});
+        raylib::EndMode3D();
+      }
+      raylib::EndTextureMode();
+      raylib::Image img = raylib::LoadImageFromTexture(rt.texture);
+      raylib::ImageFormat(&img, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+      return img;
+    };
+    raylib::Image via_scope = render_scoped(true);
+    check(scoped.copies() == 0 && scoped.group_count() == 0,
+          "scope exit flushed every copy, including the one added after "
+          "flush_now");
+    raylib::Image via_plain = render_scoped(false);
+    auto *ps = static_cast<raylib::Color *>(via_scope.data);
+    auto *pp2 = static_cast<raylib::Color *>(via_plain.data);
+    int scene_px = 0, differ2 = 0;
+    for (int i = 0; i < 256 * 256; i++) {
+      if (ps[i].r != 24 || ps[i].g != 32 || ps[i].b != 48) scene_px++;
+      int d = std::abs(ps[i].r - pp2[i].r) + std::abs(ps[i].g - pp2[i].g) +
+              std::abs(ps[i].b - pp2[i].b);
+      if (d > 6) differ2++;
+    }
+
+    check(scene_px > 2000, "scoped scene is on screen");
+    check(differ2 <= scene_px / 40,
+          "scoped instanced pass matches DrawModelEx per copy");
+    raylib::UnloadImage(via_scope);
+    raylib::UnloadImage(via_plain);
+
+    raylib::BeginTextureMode(rt);
+    raylib::ClearBackground({24, 32, 48, 255});
+    {
+      ScopedInstancePass minimap(cam, scoped);
+      scoped.add(lantern, {-0.5f, 0, 2}, 0.f, {1, 1, 1});
+    }
+    raylib::EndTextureMode();
+    raylib::Image second = raylib::LoadImageFromTexture(rt.texture);
+    raylib::ImageFormat(&second, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    auto *p2 = static_cast<raylib::Color *>(second.data);
+    int second_px = 0;
+    for (int i = 0; i < 256 * 256; i++)
+      if (p2[i].r != 24 || p2[i].g != 32 || p2[i].b != 48) second_px++;
+    check(second_px > 50 && second_px < scene_px / 2,
+          "second pass draws only its own copies");
+    raylib::UnloadImage(second);
   }
 
   raylib::UnloadRenderTexture(rt);
