@@ -1222,7 +1222,7 @@ Entity *named_entity(ImmTestHarness &h, const std::string &name) {
   return nullptr;
 }
 MenuMotion slow_menu() { return {.enter_seconds = 0.6f, .exit_seconds = 0.45f, .from_scale = 0.8f}; }
-} // namespace
+}
 
 TEST(menu_grows_from_its_anchor_even_when_clamped_and_flipped) {
   ImmTestHarness h;
@@ -1284,13 +1284,13 @@ TEST(outside_dismissal_fades_but_choosing_a_row_is_instant) {
   h.context().set_focus(h.root().id);
   h.begin_frame(); CHECK(emit() == kNoMenuSelection); h.layout_only();
   CHECK(!open);
-  CHECK(!panel->has<ShouldHide>()); // still there, on its way out
+  CHECK(!panel->has<ShouldHide>());
   for (int i = 0; i < 8; i++) {
     h.begin_frame(); CHECK(emit() == kNoMenuSelection); h.layout_only();
   }
   CHECK(panel->get<HasOpacity>().value > 0.f);
   CHECK(panel->get<HasOpacity>().value < 0.9f);
-  CHECK_APPROX(panel->get<HasUIModifiers>().scale, 1.f); // fade only
+  CHECK_APPROX(panel->get<HasUIModifiers>().scale, 1.f);
   const float mid_exit = panel->get<HasOpacity>().value;
   for (int i = 0; i < 35; i++) { h.begin_frame(); emit(); h.layout_only(); }
   CHECK(panel->has<ShouldHide>());
@@ -1346,7 +1346,7 @@ TEST(reopening_mid_exit_resumes_and_popover_content_draws_through_its_fade) {
   const int settled_runs = body_runs;
   open = false;
   for (int i = 0; i < 8; i++) { h.begin_frame(); emit(); h.layout_only(); }
-  CHECK(body_runs > settled_runs + 4); // caller content is the exit
+  CHECK(body_runs > settled_runs + 4);
   CHECK(named_entity(h, "popover_button") != nullptr);
   const float mid = panel->get<HasOpacity>().value;
   CHECK(mid > 0.f && mid < 0.9f);
@@ -1378,7 +1378,7 @@ TEST(reduced_motion_menus_fade_quickly_without_growing) {
     CHECK(panel->get<HasOpacity>().value > 0.f);
     CHECK(panel->get<HasOpacity>().value < 1.f);
     for (int i = 0; i < 8; i++) { h.begin_frame(); emit(); h.layout_only(); }
-    CHECK_APPROX(panel->get<HasOpacity>().value, 1.f); // 150ms, not 600
+    CHECK_APPROX(panel->get<HasOpacity>().value, 1.f);
   }
   motion::set_reduced(false);
 }

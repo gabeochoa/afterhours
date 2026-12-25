@@ -132,7 +132,7 @@ struct TooltipMotionGuard {
     state.warm_left = 0.f;
   }
 };
-} // namespace
+}
 
 TEST(cold_tooltip_waits_and_fades_then_the_toolbar_stays_warm) {
   ui_test::ImmTestHarness h;
@@ -151,7 +151,7 @@ TEST(cold_tooltip_waits_and_fades_then_the_toolbar_stays_warm) {
   h.context().hot_id = a.ent().id;
   step(0.f);
   for (int i = 0; i < 4; i++) step(0.1f);
-  CHECK(!state.is_showing()); // the delay is still the delay
+  CHECK(!state.is_showing());
   step(0.1f);
   CHECK(state.is_showing());
   step(0.1f);
@@ -215,7 +215,7 @@ TEST(reduced_motion_tooltips_still_fade_and_stay_warm) {
   step(0.05f);
   CHECK(state.presence_value() > 0.f);
   CHECK(state.presence_value() < 1.f);
-  step(0.1f); step(0.05f); // 150ms cap, not the 450 asked for
+  step(0.1f); step(0.05f);
   CHECK_APPROX(state.presence_value(), 1.f);
 }
 

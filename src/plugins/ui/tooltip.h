@@ -41,7 +41,7 @@ struct HasTooltip : BaseComponent {
 
 struct TooltipMotion {
   float enter_seconds = 0.15f;
-  float warm_seconds = 0.5f; // the usual delay, reused
+  float warm_seconds = 0.5f;
   float from_scale = 0.96f;
 };
 inline std::optional<TooltipMotion> &tooltip_motion() {
