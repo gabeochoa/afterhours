@@ -141,9 +141,7 @@ struct HandleKeyCommand : System<PendingE2ECommand> {
         if (combo.alt) input_injector::set_key_held(keys::LEFT_ALT);
         if (combo.super) input_injector::set_key_held(keys::LEFT_SUPER);
 
-        // Mark key as pressed via injector only. Do NOT also push_key to
-        // the queue — the injector has a 1-frame delay which causes the queue
-        // copy to fire one frame earlier, resulting in a double-press.
+        // Injector only: set_key_down already queues the FIFO entry.
         input_injector::set_key_down(combo.key);
 
         // Schedule release in 2 frames (gives app time to process)

@@ -31,17 +31,30 @@ inline constexpr int GAMEPAD_AXIS_COUNT = 6;
 namespace detail {
 inline std::array<bool, 512> synthetic_keys{};
 inline std::array<int, 512> synthetic_press_count{};
-// Frames an injected press waits before consume_press reports it. A script
-// that presses and asserts in the same step sees nothing -- put a `wait`
-// between them.
-inline std::array<int, 512> synthetic_press_delay{};
+// Edges answer the injecting frame; unread ones survive one reset.
+inline std::array<bool, 512> synthetic_press_grace_used{};
 inline std::array<int, 512> synthetic_release_count{};
 inline std::array<int, 512> synthetic_release_delay{};
+inline std::array<bool, 512> synthetic_release_read{};
+inline std::array<bool, 512> synthetic_release_grace_used{};
 inline std::array<bool, 512> synthetic_press_read{};
 inline std::vector<std::string> unread_presses;
 
 inline void note_unread_press(std::string label) {
   unread_presses.push_back(std::move(label));
+}
+
+template <typename Count>
+inline bool age_edge(Count &count, bool &read, bool &grace_used) {
+  if (count == 0)
+    return false;
+  if (!read && !grace_used) {
+    grace_used = true;
+    return false;
+  }
+  const bool unread = --count == 0 && !read;
+  read = grace_used = false;
+  return unread;
 }
 
 struct MouseState {
@@ -111,18 +124,15 @@ struct KeyHold {
   float remaining = 0.0f;
 };
 // Drained destructively by pop_key_pressed, like GetKeyPressed.
-struct QueuedPress {
-  int key = 0;
-  int delay = 1;
-};
-inline std::queue<QueuedPress> key_press_queue{};
+inline std::queue<int> key_press_queue{};
 inline KeyHold key_hold;
 
 struct GamepadState {
   bool available = false;
   std::array<bool, GAMEPAD_BUTTON_COUNT> down{};
   std::array<uint8_t, GAMEPAD_BUTTON_COUNT> press_count{};
-  std::array<int, GAMEPAD_BUTTON_COUNT> press_delay{};
+  std::array<bool, GAMEPAD_BUTTON_COUNT> press_read{};
+  std::array<bool, GAMEPAD_BUTTON_COUNT> press_grace_used{};
   std::array<int, GAMEPAD_BUTTON_COUNT> release_in{};
   std::array<float, GAMEPAD_AXIS_COUNT> axes{};
 };
@@ -137,15 +147,13 @@ inline void require(bool ok, const char *what) {
 } // namespace detail
 
 /// Set a key as synthetically held down.
-///
-/// Visible to consume_press on the NEXT frame (see synthetic_press_delay).
 inline void set_key_down(int key) {
   if (key >= 0 && key < 512) {
     detail::synthetic_keys[key] = true;
     detail::synthetic_press_count[key]++;
-    detail::synthetic_press_delay[key] = 1;
-    detail::key_press_queue.push({key, 1});
+    detail::key_press_queue.push(key);
     detail::synthetic_press_read[key] = false;
+    detail::synthetic_press_grace_used[key] = false;
   }
 }
 
@@ -163,8 +171,11 @@ inline void set_key_up(int key) {
   if (key >= 0 && key < 512) {
     if (detail::synthetic_keys[key]) {
       detail::synthetic_release_count[key]++;
+      // Whole tap: release waits out the press frame.
       detail::synthetic_release_delay[key] =
-          detail::synthetic_press_delay[key] + 1;
+          detail::synthetic_press_count[key] > 0 ? 1 : 0;
+      detail::synthetic_release_read[key] = false;
+      detail::synthetic_release_grace_used[key] = false;
     }
     detail::synthetic_keys[key] = false;
   }
@@ -191,19 +202,17 @@ inline bool is_key_down(int key) {
 inline bool consume_press(int key) {
   if (key < 0 || key >= 512)
     return false;
-  const bool pressed = detail::synthetic_press_count[key] > 0 &&
-                       detail::synthetic_press_delay[key] == 0;
+  const bool pressed = detail::synthetic_press_count[key] > 0;
   if (pressed)
     detail::synthetic_press_read[key] = true;
   return pressed;
 }
 
-/// Pop the next mature injected key press, or 0 when none is ready.
 inline int pop_key_pressed() {
   auto &q = detail::key_press_queue;
-  if (q.empty() || q.front().delay > 0)
+  if (q.empty())
     return 0;
-  int key = q.front().key;
+  int key = q.front();
   q.pop();
   return key;
 }
@@ -211,8 +220,11 @@ inline int pop_key_pressed() {
 inline bool consume_release(int key) {
   if (key < 0 || key >= 512)
     return false;
-  return detail::synthetic_release_count[key] > 0 &&
-         detail::synthetic_release_delay[key] == 0;
+  const bool released = detail::synthetic_release_count[key] > 0 &&
+                        detail::synthetic_release_delay[key] == 0;
+  if (released)
+    detail::synthetic_release_read[key] = true;
+  return released;
 }
 
 /// Hold a key for specified duration (seconds)
@@ -262,7 +274,8 @@ inline void set_gamepad_button_down(int id, int button) {
   pad.down[button] = true;
   if (pad.press_count[button] < std::numeric_limits<uint8_t>::max())
     pad.press_count[button]++;
-  pad.press_delay[button] = 1;
+  pad.press_read[button] = false;
+  pad.press_grace_used[button] = false;
   pad.release_in[button] = 0;
 }
 
@@ -284,15 +297,21 @@ inline void set_gamepad_axis(int id, int axis, float value) {
 }
 
 inline bool is_gamepad_button_down(int id, int button) {
-  return is_gamepad_available(id) && is_valid_gamepad_button(button) &&
-         detail::gamepads[id].down[button];
+  if (!is_gamepad_available(id) || !is_valid_gamepad_button(button) ||
+      !detail::gamepads[id].down[button])
+    return false;
+  detail::gamepads[id].press_read[button] = true;
+  return true;
 }
 
 inline bool consume_gamepad_press(int id, int button) {
   if (!is_gamepad_available(id) || !is_valid_gamepad_button(button))
     return false;
-  const auto &pad = detail::gamepads[id];
-  return pad.press_count[button] > 0 && pad.press_delay[button] == 0;
+  auto &pad = detail::gamepads[id];
+  const bool pressed = pad.press_count[button] > 0;
+  if (pressed)
+    pad.press_read[button] = true;
+  return pressed;
 }
 
 inline float get_gamepad_axis(int id, int axis) {
@@ -487,44 +506,26 @@ inline void reset_frame() {
     detail::pinch = 0.0f;
     detail::pinching = false;
   }
-  // Tick key press delays and consume presses from the previous frame.
-  // Delays are decremented here so that all callers within a single
-  // frame see the same delay value.  Counts are decremented here so
-  // that a press is available for the entire frame it fires on.
   for (int i = 0; i < 512; i++) {
-    if (detail::synthetic_press_delay[i] > 0) {
-      detail::synthetic_press_delay[i]--;
-    } else if (detail::synthetic_press_count[i] > 0) {
-      if (--detail::synthetic_press_count[i] == 0 &&
-          !detail::synthetic_press_read[i])
-        detail::note_unread_press("key '" + key_to_name(i) + "'");
-    }
-    if (detail::synthetic_release_delay[i] > 0) {
+    if (detail::age_edge(detail::synthetic_press_count[i],
+                         detail::synthetic_press_read[i],
+                         detail::synthetic_press_grace_used[i]))
+      detail::note_unread_press("key '" + key_to_name(i) + "'");
+    if (detail::synthetic_release_delay[i] > 0)
       detail::synthetic_release_delay[i]--;
-    } else if (detail::synthetic_release_count[i] > 0) {
-      detail::synthetic_release_count[i]--;
-    }
+    else
+      detail::age_edge(detail::synthetic_release_count[i],
+                       detail::synthetic_release_read[i],
+                       detail::synthetic_release_grace_used[i]);
   }
   for (auto &pad : detail::gamepads) {
     for (int b = 0; b < GAMEPAD_BUTTON_COUNT; b++) {
-      if (pad.press_delay[b] > 0) {
-        pad.press_delay[b]--;
-      } else if (pad.press_count[b] > 0) {
-        pad.press_count[b]--;
-      }
+      detail::age_edge(pad.press_count[b], pad.press_read[b],
+                       pad.press_grace_used[b]);
       if (pad.release_in[b] > 0 && --pad.release_in[b] == 0)
         pad.down[b] = false;
     }
   }
-  std::queue<detail::QueuedPress> matured;
-  while (!detail::key_press_queue.empty()) {
-    detail::QueuedPress p = detail::key_press_queue.front();
-    detail::key_press_queue.pop();
-    if (p.delay > 0)
-      p.delay--;
-    matured.push(p);
-  }
-  detail::key_press_queue = std::move(matured);
 }
 
 inline std::vector<std::string> take_unread_presses() {
@@ -537,10 +538,12 @@ inline std::vector<std::string> take_unread_presses() {
 inline void reset_all() {
   detail::synthetic_keys.fill(false);
   detail::synthetic_press_count.fill(0);
-  detail::synthetic_press_delay.fill(0);
+  detail::synthetic_press_grace_used.fill(false);
   detail::synthetic_release_count.fill(0);
   detail::synthetic_release_delay.fill(0);
-  std::queue<detail::QueuedPress>().swap(detail::key_press_queue);
+  detail::synthetic_release_read.fill(false);
+  detail::synthetic_release_grace_used.fill(false);
+  detail::key_press_queue = {};
   detail::synthetic_press_read.fill(false);
   detail::unread_presses.clear();
   detail::mouse = {};

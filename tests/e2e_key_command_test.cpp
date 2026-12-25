@@ -58,9 +58,9 @@ TEST(super_aliases_reach_the_action_and_release) {
     CHECK(!parsed.ctrl);
     CHECK(parsed.key == keys::A);
     f.key(chord);
-    CHECK(!inj::consume_press(keys::A));
-    f.frame();
     CHECK(inj::consume_press(keys::A));
+    f.frame();
+    CHECK(!inj::consume_press(keys::A));
     CHECK(inj::is_key_down(keys::LEFT_SUPER));
     CHECK(!inj::is_key_down(keys::LEFT_CONTROL));
     CHECK(!inj::consume_press(keys::LEFT_SUPER));

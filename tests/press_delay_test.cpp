@@ -1,6 +1,4 @@
 // press_delay_test.cpp
-// An injected press is not readable on the frame it was injected. Undocumented
-// and load-bearing; cartographer lost time to it twice. Pinning the timing.
 
 #include <afterhours/src/plugins/e2e_testing/input_injector.h>
 
@@ -24,41 +22,33 @@ static void check(bool cond, const std::string &what) {
 static constexpr int kKey = 65; // 'A'
 
 int main() {
-  printf("=== synthetic press delay ===\n\n");
+  printf("=== synthetic press timing ===\n\n");
+  inj::reset_all();
 
-  inj::reset_frame();
-
-  // The surprising one.
   {
     inj::set_key_down(kKey);
     const bool same_frame = inj::consume_press(kKey);
     printf("  same frame as key_down: %s\n", same_frame ? "seen" : "not seen");
-    check(!same_frame,
-          "a press is not readable on the frame it was injected");
-  }
-
-  {
-    inj::reset_frame();
-    const bool next_frame = inj::consume_press(kKey);
-    printf("  one frame later:        %s\n", next_frame ? "seen" : "not seen");
-    check(next_frame, "and it is readable on the next one");
+    check(same_frame, "a press is readable on the frame it was injected");
   }
 
   // Action mappings sharing a key all have to see it.
-  {
-    check(inj::consume_press(kKey),
-          "two readers in one frame both see the same press");
-  }
+  check(inj::consume_press(kKey),
+        "two readers in one frame both see the same press");
 
   {
     inj::reset_frame();
-    const bool third = inj::consume_press(kKey);
-    printf("  two frames later:       %s\n", third ? "seen" : "not seen");
-    check(!third, "the press is spent after its frame");
+    const bool next = inj::consume_press(kKey);
+    printf("  one frame later:        %s\n", next ? "seen" : "not seen");
+    check(!next, "a read press is spent after its frame");
   }
 
-  inj::set_key_up(kKey);
+  inj::reset_all();
+  inj::set_key_down(kKey);
   inj::reset_frame();
+  check(inj::consume_press(kKey), "an unread press survives one reset");
+  inj::reset_frame();
+  check(!inj::consume_press(kKey), "and no more than one");
 
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) {
