@@ -188,6 +188,24 @@ Timeouts quote the latest `report_progress()`, for example `Command 'walk_to' ('
 
 Two things stay with the handler. It has to supply the release callback, since only it knows which keys and steering state it took, and the budget counts `dt`, not wall time.
 
+## Named async work
+
+`async_registry::Registry<Owner>` names work, busy check, phase, and idle gate. Function pointers over owner cannot dangle when components recreate.
+
+```cpp
+using Entry = async_registry::Entry<Repo>;
+async_registry::Registry<Repo> registry{{
+    Entry{"refresh", [](const Repo &r) { return r.refreshing; },
+          [](const Repo &r) { return r.refreshing ? "Running" : "Idle"; }, true},
+    Entry{"semantic", [](const Repo &r) { return r.semantic_busy; },
+          [](const Repo &) { return "Busy"; }, false},
+}};
+testing::async_commands::register_async_commands(systems, registry,
+                                                  [] { return find_repo(); });
+```
+
+Non-gating work remains phase-checkable. `expect_async_idle`/`expect_async_phase` compose with waits; real threads want `wait_until_wall`, since headless dt is fixed. Timeout names busy work; unknown names list registered; empty fails. Registry describes, never runs, work.
+
 ## E2E --time-scale on a fixed-step sim
 
 `--time-scale N` runs N fixed ticks of `fixed_dt` per frame. It never scales dt.
