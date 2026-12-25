@@ -33,12 +33,11 @@ int main(int, char **) {
     // Merge first, or one entity gets a frame's head start.
     EntityHelper::merge_entity_arrays();
 
-    const float dt = 0.1f;  // 100ms per frame
+    const float dt = 0.1f;
     std::vector<float> timer_fires;
     std::vector<float> trigger_fires;
 
     for (int frame = 1; frame <= 50; ++frame) {
-        // The systems advance both; don't also call test()/update() here.
         systems.run(dt);
         const float total_time = static_cast<float>(frame) * dt;
         if (entity1.get<timer::HasTimer>().consume_fires()) {

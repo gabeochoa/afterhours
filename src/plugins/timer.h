@@ -17,7 +17,6 @@ struct timer : developer::Plugin {
     float current_time = 0.0f;
     bool auto_reset = false;
     bool paused = false;
-    // Unconsumed system fires; auto-reset alone would hide them.
     int pending = 0;
     bool fired_since_reset = false;
 

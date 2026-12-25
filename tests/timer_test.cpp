@@ -105,7 +105,7 @@ int main() {
     check(!next_deadline(ec).has_value(), "all timers fired -> no deadline");
   }
 
-  { // the systems record fires a game can consume, at the right time
+  {
     afterhours::EntityCollection ec;
     auto &e = ec.createEntity();
     e.addComponent<HasTimer>(2.f, true);
@@ -131,7 +131,7 @@ int main() {
           "trigger fires at 1.5s, 3s, 4.5s, not at 0.8s");
   }
 
-  { // overshoot carries, in both kinds
+  {
     HasTimer t(1.f, true);
     check(t.advance(2.5f) == 2, "a 2.5s step owes two auto-reset fires");
     check(near(t.current_time, 0.5f), "and sits at the half second");
@@ -144,7 +144,7 @@ int main() {
     check(fires == 5, "1.5s trigger in 0.625s frames fires 5 times by 7.5s");
   }
 
-  { // manual use sees its own fire and leaves nothing pending
+  {
     TriggerOnDt trigger(1.5f);
     check(!trigger.test(1.f), "manual test before the deadline");
     check(trigger.test(0.6f), "manual test fires");
@@ -156,7 +156,7 @@ int main() {
           "manual timer fire is not pending either");
   }
 
-  { // once, paused, and zero
+  {
     HasTimer once(1.f);
     check(once.advance(5.f) == 1 && once.advance(5.f) == 0,
           "a timer without auto-reset fires once");
