@@ -1,7 +1,6 @@
 #pragma once
 
-// Path geometry only. Each subpath fills as its own simple polygon, so
-// holes and self-intersecting outlines aren't promised.
+// Holes and self-intersecting outlines aren't promised.
 
 #include <algorithm>
 #include <array>
@@ -169,8 +168,7 @@ inline void flatten_cubic(std::vector<Vector2Type> &out, Vector2Type p0,
 }
 } // namespace path_detail
 
-// Tolerance is in drawn pixels. Nonfinite verbs are skipped; a verb after
-// close() restarts at the closed start, as SVG does.
+// Tolerance in pixels; nonfinite verbs are skipped.
 inline FlatPath flatten_path(const Path &path, float tolerance = 0.25f) {
   using namespace path_detail;
   if (!std::isfinite(tolerance) || tolerance <= 0.f)
@@ -289,7 +287,7 @@ triangulate_polygon(std::vector<Vector2Type> points) {
       const size_t prev = (i + pts.size() - 1) % pts.size();
       const size_t next = (i + 1) % pts.size();
       if (cross(pts[prev], pts[i], pts[next]) * sign <= 0.0)
-        continue; // reflex or flat
+        continue;
       bool ear = true;
       for (size_t j = 0; j < pts.size() && ear; ++j)
         if (j != i && j != prev && j != next)

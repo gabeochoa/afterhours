@@ -450,8 +450,7 @@ inline void draw_flat_path_stroked(const FlatPath &flat, const float width,
     for (const std::vector<Vector2Type> &run : path_stroke_runs(subpath, dash)) {
       for (size_t i = 0; i + 1 < run.size(); ++i)
         draw_line_ex(run[i], run[i + 1], width, color);
-      // Joint discs close the bend (and darken translucent bends); ends
-      // stay butt, so a dash measures what it says.
+      // Joint discs darken translucent bends; ends stay butt.
       if (width > 1.f) {
         for (size_t i = 1; i + 1 < run.size(); ++i)
           draw_circle_v(run[i], width * 0.5f, color);

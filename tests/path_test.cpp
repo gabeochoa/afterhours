@@ -1,4 +1,3 @@
-// Geometry by area, then pixels in both renderers, clip included.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 
@@ -77,7 +76,7 @@ void begin() {
   graphics::clear_background(Color{0, 0, 0, 255});
 }
 const Color kInk{255, 255, 255, 255};
-} // namespace
+}
 
 TEST(concave_shapes_fill_their_own_area) {
   check_fills_exactly(notched());
@@ -245,7 +244,7 @@ void widget_path(bool batched) {
   CHECK(f.pixel(50, 140).r > 200);       // a dash
   CHECK(f.pixel(61, 140).r < 120);       // and its gap
 }
-} // namespace
+}
 
 TEST(widget_path_immediate) { widget_path(false); }
 TEST(widget_path_batched) { widget_path(true); }
