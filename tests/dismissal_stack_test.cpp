@@ -97,7 +97,7 @@ struct Fixture {
   }
 };
 
-} // namespace
+}
 
 TEST(escape_peels_app_picker_then_menu_then_modal) {
   Fixture f;
