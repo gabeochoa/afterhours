@@ -934,7 +934,6 @@ struct EntityCollection {
         note_component_mutation(c);
       assign_slot_to_entity(sp);
     }
-    // Bulk replacement may strand links.
     prune_ownership_to_live();
   }
 
