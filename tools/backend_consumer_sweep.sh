@@ -1,5 +1,4 @@
 #!/bin/sh
-# Build, link and run tools/backend_consumer_sweep.cpp per backend (macOS).
 # Usage: sh tools/backend_consumer_sweep.sh [NONE|RAYLIB|SOKOL ...]
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

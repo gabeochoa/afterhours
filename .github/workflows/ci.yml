@@ -22,9 +22,7 @@ jobs:
         run: make -C tests check-boundaries
 
       - name: Linked backend consumer sweep (NONE, RAYLIB, SOKOL)
-        # Compile-only smoke let sokol ship a take_screenshot referencing
-        # a symbol that did not exist. This links and runs one small
-        # consumer per backend instead.
+        # Compile-only smoke missed an undefined symbol; this links and runs.
         run: sh tools/backend_consumer_sweep.sh
 
       - name: Build all tests

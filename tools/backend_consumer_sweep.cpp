@@ -1,6 +1,3 @@
-// One small consumer, linked and run per backend: missing symbols and
-// backend-only breakage. Behaviour belongs to the shared tests.
-
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
 
@@ -80,8 +77,7 @@ int main() {
     (void)graphics::get_mouse_position();
     check(graphics::capture_frame(dir / "frame.png"), "capture_frame");
     check(std::filesystem::exists(dir / "frame.png"), "capture wrote a file");
-    // Raylib's TakeScreenshot reads a window headless never opened, so
-    // only sokol's file is asserted.
+    // Headless opened no raylib window, so only sokol's file is asserted.
     graphics::take_screenshot((dir / "shot.png").string().c_str());
 #if defined(AFTER_HOURS_SOKOL)
     check(std::filesystem::exists(dir / "shot.png"),
