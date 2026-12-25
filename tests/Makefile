@@ -166,6 +166,7 @@ ALL_TESTS := \
 	settings_save_test \
 	settings_comment_test \
 	storage_codec_test \
+	progress_store_test \
 	settings_path_test \
 	settings_table_test \
 	files_test_roots_test \
