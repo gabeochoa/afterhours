@@ -18,8 +18,8 @@ int main() {
   CHECK(t.set_base(Stat::Patience, 1.f));
   CHECK(!t.contains(Stat::Unset));
   CHECK(!t.get<float>(Stat::Unset).has_value());
-  CHECK(!t.get<int>(Stat::RoundLength).has_value()); // wrong type refuses
-  CHECK(!t.set_base(Stat::RoundLength, 60));         // type already fixed
+  CHECK(!t.get<int>(Stat::RoundLength).has_value());
+  CHECK(!t.set_base(Stat::RoundLength, 60));
   CHECK(!t.add_modifier(Stat::Unset, StatOperation::Add, 1.f));
   CHECK(!t.add_modifier(Stat::MaxOrders, StatOperation::Add, 1.f));
   CHECK(!t.add_modifier(Stat::Patience, StatOperation::Add, 1.f, std::numeric_limits<double>::quiet_NaN()));
@@ -42,7 +42,7 @@ int main() {
   CHECK(t.get<float>(Stat::Patience, 0.0) == 1.5f);
   t.clear_temporary();
   CHECK(t.get<float>(Stat::Patience, 0.0) == 1.f);
-  CHECK(t.get<float>(Stat::RoundLength) == 35.f); // permanent survives
+  CHECK(t.get<float>(Stat::RoundLength) == 35.f);
   MixedStatTable<Stat> z; z.set_base(Stat::Patience, 8.f); z.set_base(Stat::MaxOrders, 8);
   z.add_modifier(Stat::Patience, StatOperation::Divide, 0.f);
   z.add_modifier(Stat::Patience, StatOperation::Add, 2.f);

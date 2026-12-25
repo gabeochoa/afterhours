@@ -22,7 +22,7 @@ namespace afterhours {
 
 enum class StatOperation { Add, Multiply, Divide };
 
-// Base fixes key type; other-type reads/modifiers refuse.
+// The base fixes a key's type.
 template <typename Key, typename... Types>
   requires(std::is_enum_v<Key> && (std::is_arithmetic_v<Types> && ...))
 class StatTable {
@@ -94,7 +94,7 @@ class StatTable {
     return true;
   }
 
-  // Insertion order; expiry gone at T; divide-by-zero skipped.
+  // A modifier is gone at its expiry time.
   template <typename T> std::optional<T> get(Key key, double now = 0.0) const {
     static_assert((std::is_same_v<T, Types> || ...));
     const auto i = typed_index<T>(key, "get");
