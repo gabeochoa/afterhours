@@ -162,7 +162,7 @@ class SystemBase {
         }
         return running;
     }
-    // Disabled group: systems must hear they stopped.
+    // Disabled group must tell systems.
     void deactivate(const float dt) {
         if (!active) return;
         active = false;
@@ -598,8 +598,7 @@ enum class Stage {
 // Separates a render cost from an update cost with the same name.
 enum struct SystemPhase { Update, FixedUpdate, Render };
 
-// Every system, UI bridge children nested. Flat rows overlap:
-// summing double-counts UI.
+// Nested rows overlap; summing double-counts.
 struct SystemProfileHook {
     std::function<void(std::string_view, SystemPhase)> begin;
     std::function<void(std::string_view, SystemPhase, int)> end;
@@ -675,7 +674,7 @@ inline SystemProfileHook &profile_hook() {
     static SystemProfileHook hook;
     return hook;
 }
-}  // namespace detail
+}
 
 struct SystemProfileScope {
     const SystemBase *sys = nullptr;
@@ -690,7 +689,7 @@ struct SystemProfileScope {
         : timing(s->name(), p)
 #endif
     {
-        // Crash name unconditional; restore parent, do not clear.
+        // Restore crash name, do not clear.
         previous_running = crash::running_system();
         crash::set_running_system(s->name().data());
         if (detail::profile_hook()) {
@@ -699,7 +698,7 @@ struct SystemProfileScope {
             detail::profile_hook().begin(s->name(), p);
         }
     }
-    // Hook may clear itself while running.
+    // Hook may clear itself.
     ~SystemProfileScope() {
 #if AFTERHOURS_ENABLE_PROFILING
         timing.entity_count = entity_count;
