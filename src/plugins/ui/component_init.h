@@ -911,7 +911,6 @@ inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
   detail::validate_config(config, debug_name);
 
   std::optional<ComponentConfig> source;
-  // Sliders/text fields own their children, so only divs/buttons get a slot.
   if (config.label_meta && !config.label_meta->text.empty() &&
       !config.label.empty() &&
       (component_type == ComponentType::Div ||
@@ -990,7 +989,6 @@ inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
   init_component(ctx, meta_pair, meta_cfg, ComponentType::Div, false,
                  "meta");
 
-  // Transparent children need the parent's fill for auto-contrast.
   if (source->auto_text_color) {
     const Color behind =
         source->gradient

@@ -1089,7 +1089,7 @@ struct ComponentConfig {
     return *this;
   }
 
-  /// Div/button only; Wrap becomes Ellipsis because the slot is one line.
+  /// Div/button only; Wrap becomes Ellipsis (one line).
   ComponentConfig &with_meta(LabelMeta meta) {
     label_meta = std::move(meta);
     return *this;

@@ -34,7 +34,7 @@ struct PseudoGuard {
   }
 };
 
-} // namespace
+}
 
 TEST(the_meta_sits_on_the_far_edge_at_its_measured_width) {
   ImmTestHarness h;
