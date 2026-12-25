@@ -81,7 +81,7 @@ struct Panes {
   }
 };
 
-} // namespace
+}
 
 TEST(initial_focus_goes_to_the_active_pane) {
   Rig r;
@@ -89,10 +89,10 @@ TEST(initial_focus_goes_to_the_active_pane) {
   p.activate = 1;
   p.frame(r);
   CHECK(r.ctx().active_focus_scope() == p.pane[1]);
-  CHECK(r.ctx().has_focus(p.button_id[1][0])); // not the sidebar, not left
+  CHECK(r.ctx().has_focus(p.button_id[1][0]));
   r.tab();
   p.frame(r);
-  CHECK(r.ctx().has_focus(p.button_id[1][1])); // and Tab stays there
+  CHECK(r.ctx().has_focus(p.button_id[1][1]));
 }
 
 TEST(each_pane_gets_its_caret_back) {
@@ -106,7 +106,7 @@ TEST(each_pane_gets_its_caret_back) {
 
   p.activate = 1;
   p.frame(r);
-  CHECK(r.ctx().has_focus(p.button_id[1][0])); // first visit: first stop
+  CHECK(r.ctx().has_focus(p.button_id[1][0]));
   r.tab();
   p.frame(r);
   CHECK(r.ctx().has_focus(p.button_id[1][1]));
@@ -148,7 +148,7 @@ TEST(an_empty_pane_stays_pending_and_no_initial_focus_waits_for_tab) {
     p.activate = 1;
     p.children[1] = false;
     p.frame(r);
-    CHECK(r.ctx().has_focus(r.ctx().ROOT)); // not the sidebar
+    CHECK(r.ctx().has_focus(r.ctx().ROOT));
     p.children[1] = true;
     p.frame(r);
     CHECK(r.ctx().has_focus(p.button_id[1][0]));
@@ -205,7 +205,7 @@ TEST(a_modal_keeps_focus_and_does_not_overwrite_the_pane) {
   CHECK(r.ctx().has_focus(p.button_id[1][0]));
   p.activate = 0;
   CHECK(r.ctx().set_active_focus_scope(p.pane[0]));
-  CHECK(r.ctx().has_focus(p.button_id[0][2])); // never the modal's button
+  CHECK(r.ctx().has_focus(p.button_id[0][2]));
 }
 
 TEST(hidden_dead_and_forgotten_scopes) {
@@ -224,7 +224,7 @@ TEST(hidden_dead_and_forgotten_scopes) {
   CHECK(r.ctx().has_focus(p.button_id[0][0]));
   p.hide_left_second = false;
 
-  CHECK(!r.ctx().set_active_focus_scope(p.sidebar)); // not a scope
+  CHECK(!r.ctx().set_active_focus_scope(p.sidebar));
   CHECK(!r.ctx().set_active_focus_scope(99999));
   r.ctx().forget_focus_scope(p.pane[0]);
   CHECK(r.ctx().active_focus_scope() == r.ctx().ROOT);
@@ -310,7 +310,7 @@ TEST(reset_and_clearing_the_active_scope) {
   p.frame(r);
   CHECK(r.ctx().set_active_focus_scope(r.ctx().ROOT));
   CHECK(r.ctx().active_focus_scope() == r.ctx().ROOT);
-  CHECK(r.ctx().has_focus(p.button_id[0][0])); // moves nothing
+  CHECK(r.ctx().has_focus(p.button_id[0][0]));
   r.ctx().reset();
   CHECK(r.ctx().remembered_focus(p.pane[0]) == r.ctx().ROOT);
 }
@@ -327,7 +327,7 @@ TEST(coming_back_does_not_click_a_select_on_focus_widget) {
   };
   p.activate = 0;
   r.frame(build);
-  r.ctx().set_focus(p.button_id[0][1]); // keyboard arrival: it selects
+  r.ctx().set_focus(p.button_id[0][1]);
   r.frame(build);
   CHECK(clicks == 1);
   p.activate = 1;
@@ -335,7 +335,7 @@ TEST(coming_back_does_not_click_a_select_on_focus_widget) {
   p.activate = 0;
   r.frame(build);
   CHECK(r.ctx().has_focus(p.button_id[0][1]));
-  CHECK(clicks == 1); // restored, not arrived
+  CHECK(clicks == 1);
 }
 
 int main() { return ui_test::run_registered_tests("focus scope memory"); }

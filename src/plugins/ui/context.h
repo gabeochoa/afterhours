@@ -422,8 +422,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return ROOT;
   }
 
-  // Same scope is a no-op; ROOT clears it and moves nothing.
-  // Restores now if it can, else stays pending for HandleTabbing.
+  // Same scope no-ops; unbuilt panes stay pending for HandleTabbing.
   bool set_active_focus_scope(EntityID scope) {
     if (scope == ROOT) {
       remember_focus_scopes();
@@ -515,7 +514,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     prune_focus_scopes();
     const EntityID scope = active_focus_scope();
     if (scope == ROOT || !is_input_allowed(scope))
-      return false; // no scope, or a modal over it: ordinary rules
+      return false;
     if (contains_in_subtree(scope, focus_id)) {
       // It may have been rebuilt hidden later in the same build pass.
       OptEntity focused = UICollectionHolder::getEntityForID(focus_id);
@@ -533,7 +532,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
         });
     if (!focus_scope_pending_) {
       if (!focused_elsewhere && first != focus_order.end())
-        try_to_grab(*first); // a click elsewhere isn't this system's to undo
+        try_to_grab(*first);
       return true;
     }
     if (focused_elsewhere && nearest_focus_scope(focus_id) == ROOT)
@@ -744,7 +743,6 @@ public:
     focused_ids.insert(id);
     if (!has_focus(ROOT))
       return;
-    // Initial focus goes to the active scope, unless a gate covers it.
     if (const EntityID scope = active_focus_scope();
         scope != ROOT && is_input_allowed(scope) &&
         !contains_in_subtree(scope, id))

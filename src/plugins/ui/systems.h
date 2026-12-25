@@ -1179,7 +1179,6 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
     begin_frame();
   }
 
-  // Separate so tests can assign a context directly.
   void begin_frame() {
     if (!context)
       return;

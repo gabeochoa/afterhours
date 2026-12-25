@@ -821,7 +821,6 @@ struct ComponentConfig {
     skip_when_tabbing = skip;
     return *this;
   }
-  /// Confines Tab here; set_active_focus_scope() remembers its focus.
   ComponentConfig &with_focus_scope(bool scope = true) {
     focus_scope = scope;
     return *this;
