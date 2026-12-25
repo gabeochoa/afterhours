@@ -177,6 +177,60 @@ int main() {
     EntityHelper::cleanup();
   }
 
+
+  {
+    Plugin::ProvidesTranslation p;
+    p.translations = {
+        {Language::English,
+         {{Key::Hello, TS(std::string("Hello"))},
+          {Key::Items, TS(std::string("{count} items"))}}},
+        {Language::Korean, {{Key::Hello, TS(std::string("ko-hello"))}}},
+        {Language::Japanese, {{Key::Items, TS(std::string("ja-items"))}}}};
+    p.current_language = Language::Korean;
+    CHECK(p.get_string(Key::Hello) == "ko-hello");
+    CHECK(p.get_string(Key::Items) == "{count} items");
+    CHECK(p.get_translatable_string(Key::Items).get_text() == "{count} items");
+
+    p.current_language = Language::Japanese;
+    CHECK(p.get_string(Key::Items) == "ja-items");
+    CHECK(p.get_string(Key::Hello) == "Hello");
+    p.current_language = Language::Thai;
+    CHECK(p.get_string(Key::Hello) == "Hello");
+
+    const auto problems = Plugin::completeness_problems(p.translations);
+    CHECK(problems.size() == 2);
+    CHECK(std::find(problems.begin(), problems.end(),
+                    "Korean Items: missing") != problems.end());
+    CHECK(std::find(problems.begin(), problems.end(),
+                    "Japanese Hello: missing") != problems.end());
+  }
+
+  {
+    Plugin::ProvidesTranslation p;
+    p.translations = {{Language::English,
+                       {{Key::Hello, TS(std::string(""))}}},
+                      {Language::Korean, {}}};
+    p.current_language = Language::Korean;
+    CHECK(p.get_string(Key::Items) == "MISSING_TRANSLATION");
+    CHECK(p.get_translatable_string(Key::Items).get_text() ==
+          "MISSING_TRANSLATION");
+    const auto problems = Plugin::completeness_problems(p.translations);
+    CHECK(std::find(problems.begin(), problems.end(),
+                    "English Hello: empty") != problems.end());
+    CHECK(std::find(problems.begin(), problems.end(),
+                    "English Items: missing") != problems.end());
+    CHECK(problems.size() == 4);
+    CHECK(Plugin::completeness_problems({}).size() == 1);
+    const auto no_english = Plugin::completeness_problems(
+        {{Language::Korean, {{Key::Hello, TS(std::string("x"))},
+                             {Key::Items, TS(std::string("y"))}}}});
+    CHECK(no_english.size() == 1);
+    CHECK(Plugin::completeness_problems(
+              {{Language::English, {{Key::Hello, TS(std::string("x"))},
+                                    {Key::Items, TS(std::string("y"))}}}})
+              .empty());
+  }
+
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   if (failures == 0)
     std::printf("All checks passed!\n");

@@ -203,6 +203,15 @@ run_fixed_steps(systems, entities, cfg, dt);    // step_count() fixed_ticks
 
 `substeps_for_time_scale` rounds a fractional scale to a whole step, minimum 1. Without `fixed_dt`, `apply_time_scale` does nothing.
 
+## Translation fallback and completeness
+
+Lookup falls back per key to English, statelessly; `MISSING_TRANSLATION` means English lacks it too. Test `completeness_problems`, which names every missing/empty enum key in shipped languages.
+
+```cpp
+const auto problems = Plugin::completeness_problems(translations);
+// "Korean Items: missing"
+```
+
 ## Shader failures in tests
 
 Raylib doesn't fail a shader load in any way a test can see. A program that won't link, or a `.fs` that got renamed, comes back as raylib's default program with a perfectly good id, so `shader.id != 0` calls it loaded and a screenshot still looks plausible while the water draws flat. The loaders now record those loads instead of letting them pass quietly.
