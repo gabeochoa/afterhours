@@ -166,6 +166,19 @@ Text commands such as `type`, `expect_text` and the value in `expect_input_text`
 
 `wait SECONDS` and `wait_until SECONDS cmd ...` count the host's `dt`, so `--time-scale 4` makes them four times faster in real time and a slow headless tick makes them slower. That is right for anything the frame loop drives. A thread, subprocess or socket keeps real time instead, so use `wait_wall SECONDS` to pause the script for that long on `steady_clock`, or `wait_until_wall SECONDS cmd ...` to retry a check until a real-time deadline. Frames keep running during both. The per-script timeout pauses until the deadline, and `is_idle_waiting()` stays false, so the host renders every frame. An expired `wait_until_wall` fails the script with the last mismatch, e.g. `wait_until_wall 2s: worker still busy`. A custom handler that calls `retry()` inside one is not timed out after 30 frames.
 
+## Skipping renders nothing reads
+
+`runner.will_read_render()` is the host loop's one question, asked after `runner.tick(dt)` and before deciding to render. It is false only inside a wait nothing is pending through — `wait` seconds, `wait_frames` ticks, the settle a command leaves behind, slow mode's addition to either — and true while a command is pending, retrying, running, or waiting on a wall deadline, for a fresh screenshot, on the frame before a dispatch, and on the last frame of a wait. That last frame is why a `screenshot` after a wait captures the settled frame rather than the one before it. `is_idle_waiting()` is the same state from the other side, and now reads the wait itself rather than recognising only a plain `wait`.
+
+```cpp
+runner.tick(dt);
+const bool render = runner.will_read_render() || latency_probe_wants_ink();
+tick_systems(dt);            // update always runs
+if (render) render_systems(dt);
+```
+
+Update is not the runner's to skip: animations, input release, and the app's own systems still owe those frames their `dt`. A probe that reads ink on its own account — a latency watch, a click sweep — ORs its own want in beside the runner's, because the runner cannot see it.
+
 ## E2E running commands
 
 Checks retry, but a command with side effects, such as walking somewhere while a key is held, needs to start once and then steer. `start_running(timeout_seconds, release)` gives it that lifecycle, so there's no command-name whitelist to join and nobody resets `frames_alive`:
