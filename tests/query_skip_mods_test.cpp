@@ -39,6 +39,15 @@ int main() {
   CHECK(EntityQuery(ec).whereHasComponent<Tag>().gen().size() == 5);
   CHECK(EntityQuery(ec).whereHasComponent<Tag>().take(2).gen().size() == 2);
 
+  auto stored = EntityQuery(ec).whereHasComponent<Tag>().take(2);
+  CHECK(stored.gen().size() == 2);
+  CHECK(stored.has_values());
+  CHECK(stored.gen().size() == 2);
+  auto all = EntityQuery(ec).whereHasComponent<Tag>();
+  CHECK(all.gen().size() == 5);
+  ec.get_entities()[1]->addComponent<Tag>();
+  CHECK(all.gen().size() == 6);
+
   std::printf("query_skip_mods_test: %d/%d checks passed\n", checks - failures,
               checks);
   return failures == 0 ? 0 : 1;
