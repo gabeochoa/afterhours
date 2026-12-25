@@ -59,7 +59,7 @@
       e.preventDefault();
     }, false);
 
-    // Miniaudio hears only touch/click; wrap the constructor before the game runs so keyboard gestures can resume any context.
+    // Wrap AudioContext pre-game: miniaudio misses keyboard gestures.
     var audioContexts = [];
     (function trackAudioContexts() {
       var NativeAC = window.AudioContext || window.webkitAudioContext;
@@ -85,7 +85,6 @@
         // Safari interrupted as well as suspended.
         if (ctx.state !== 'running') {
           var resumed = ctx.resume();
-          // Next gesture retries.
           if (resumed && resumed.catch) resumed.catch(function () {});
         }
       }
@@ -159,14 +158,13 @@
       fulfillPendingFullscreen();
     }, true);
 
-    // Scroll keys only while the game has the keyboard; DOM controls keep theirs, Tab always leaves.
+    // Game-focused scroll keys only; Tab always leaves.
     var SCROLL_KEYS = { Space: true, ArrowUp: true, ArrowDown: true,
                         ArrowLeft: true, ArrowRight: true };
     window.addEventListener('keydown', function (e) {
       var target = e.target;
       if (target && target !== canvas && target !== document.body &&
           target !== document.documentElement) return;
-      // e.key fallback when code is empty.
       var code = e.code || (e.key === ' ' || e.key === 'Spacebar'
                               ? 'Space' : e.key);
       if (SCROLL_KEYS[code]) e.preventDefault();

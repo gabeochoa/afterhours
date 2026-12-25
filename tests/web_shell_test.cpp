@@ -1,5 +1,3 @@
-// Node is not a C++ dependency, so absence skips loudly.
-
 #include <cstdio>
 #include <cstdlib>
 #include <string>

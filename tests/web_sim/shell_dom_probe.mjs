@@ -1,4 +1,4 @@
-// Real shell script, stub DOM. Cannot prove browser gesture policy; no emcc.
+// Stub DOM; can't prove browser gesture policy.
 
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -28,7 +28,7 @@ function check(ok, what) {
 class ListenerHost {
   constructor(name) {
     this.name = name;
-    this.listeners = []; // {type, fn, options}
+    this.listeners = [];
   }
   addEventListener(type, fn, options) {
     this.listeners.push({ type, fn, options });
@@ -144,7 +144,7 @@ function loadShell(audioGlobals = ["AudioContext"]) {
 
   const byPointer = new window.AudioContext();
   const byTouch = new window.AudioContext();
-  byTouch.state = "interrupted"; // Safari, after a route change
+  byTouch.state = "interrupted";
   window.dispatch("pointerdown", event({ target: canvas }));
   check(byPointer.state === "running" && byTouch.state === "running",
         "pointerdown resumes suspended and interrupted contexts");
