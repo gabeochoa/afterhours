@@ -6,7 +6,7 @@
 namespace afterhours::audio_device {
 
 struct Hooks {
-  bool (*open)() = nullptr;  // open the device; true when it is ready
+  bool (*open)() = nullptr;
   void (*close)() = nullptr;
   bool (*ready)() = nullptr;
 };
@@ -40,7 +40,7 @@ inline bool open_requested(const char *what) {
   if (device.ready && device.ready())
     return true; // the game opened it; not ours to close
   if (!device.open())
-    return false; // the device implementation logs why
+    return false;
   opened_by_backend() = true;
   return true;
 }
@@ -53,4 +53,4 @@ inline void close_if_owned() {
     hooks().close();
 }
 
-} // namespace afterhours::audio_device
+}

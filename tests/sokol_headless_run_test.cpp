@@ -29,7 +29,7 @@ namespace {
 int fake_opens = 0;
 int fake_closes = 0;
 bool fake_ready = false;
-} // namespace
+}
 
 int main() {
   check(!afterhours::audio_device::open_requested("Config::audio"),
