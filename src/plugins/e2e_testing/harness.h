@@ -1,10 +1,16 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <filesystem>
+#include <format>
+#include <optional>
+#include <set>
 #include <string>
+#include <string_view>
+#include <type_traits>
 
 #include "../../graphics_common.h"
 #include "runner.h"
@@ -38,6 +44,8 @@ struct E2EArgs {
   int capture_interval = 0;
   std::string results_json;
   int capture_scale = 1;
+  std::set<std::string> consumed_flags;
+  std::string error;
 
   // For RunConfig::display, so a consumer need not map the bool themselves.
   graphics::DisplayMode display_mode() const {
@@ -55,69 +63,199 @@ struct E2EArgs {
   }
 };
 
+enum class E2EFlag {
+  Enabled,
+  Script,
+  ScriptDir,
+  ScreenshotDir,
+  Timeout,
+  Slow,
+  SlowDelay,
+  UpdateBaselines,
+  Headless,
+  Quiet,
+  TimeScale,
+  CaptureInterval,
+  ResultsJSON,
+  CaptureScale
+};
+
+struct E2EFlagSpec {
+  std::string_view name;
+  E2EFlag flag;
+  std::string_view value_name;
+  bool enables_e2e;
+  std::string_view help;
+
+  bool takes_value() const { return !value_name.empty(); }
+};
+
+// Parser, should_run_e2e, help, and tests read this one table.
+inline constexpr std::array<E2EFlagSpec, 17> E2E_FLAG_SPECS{{
+    {"--e2e", E2EFlag::Enabled, "", true, "Run e2e scripts"},
+    {"--test-mode", E2EFlag::Enabled, "", true, "Run e2e scripts"},
+    {"--test-script", E2EFlag::Script, "<path>", true, "Run one e2e script"},
+    {"--test-script-dir", E2EFlag::ScriptDir, "<dir>", true,
+     "Run every e2e script in a directory"},
+    {"--screenshot-dir", E2EFlag::ScreenshotDir, "<dir>", false,
+     "Write screenshots here"},
+    {"--timeout", E2EFlag::Timeout, "<seconds>", false, "Per-script timeout"},
+    {"--e2e-timeout", E2EFlag::Timeout, "<seconds>", false,
+     "Per-script timeout"},
+    {"--slow", E2EFlag::Slow, "", false, "Pause between script commands"},
+    {"--slow-delay", E2EFlag::SlowDelay, "<seconds>", false,
+     "Pause this long between script commands"},
+    {"--update-baselines", E2EFlag::UpdateBaselines, "", false,
+     "Rewrite screenshot baselines"},
+    {"--headless", E2EFlag::Headless, "", false, "Run without a window"},
+    {"--quiet", E2EFlag::Quiet, "", false, "Quieten logging"},
+    {"--time-scale", E2EFlag::TimeScale, "<factor>", false,
+     "Run simulated time this much faster"},
+    {"--e2e-speed", E2EFlag::TimeScale, "<factor>", false,
+     "Run simulated time this much faster"},
+    {"--capture-interval", E2EFlag::CaptureInterval, "<frames>", false,
+     "Capture every N frames"},
+    {"--results-json", E2EFlag::ResultsJSON, "<path>", false,
+     "Write results as JSON here"},
+    {"--capture-scale", E2EFlag::CaptureScale, "<factor>", false,
+     "Capture at this density"},
+}};
+
+inline const E2EFlagSpec *find_e2e_flag(std::string_view name) {
+  for (const auto &spec : E2E_FLAG_SPECS)
+    if (spec.name == name)
+      return &spec;
+  return nullptr;
+}
+
+namespace harness_detail {
+template <typename T>
+std::optional<T> parse_number(const std::string &v) {
+  size_t used = 0;
+  T out{};
+  try {
+    out = std::is_same_v<T, int> ? static_cast<T>(std::stoi(v, &used))
+                                 : static_cast<T>(std::stof(v, &used));
+  } catch (...) {
+    return std::nullopt;
+  }
+  if (used != v.size() || (std::is_floating_point_v<T> && !std::isfinite(out)))
+    return std::nullopt;
+  return out;
+}
+
+inline std::string apply_e2e_flag(E2EArgs &args, const E2EFlagSpec &spec,
+                                  const std::string &value) {
+  args.consumed_flags.insert(std::string(spec.name));
+  const auto number = [&](auto &out) {
+    using T = std::decay_t<decltype(out)>;
+    const auto parsed = parse_number<T>(value);
+    if (parsed)
+      out = *parsed;
+    return parsed.has_value();
+  };
+  bool ok = true;
+  switch (spec.flag) {
+  case E2EFlag::Enabled:
+    args.enabled = true;
+    break;
+  case E2EFlag::Script:
+    args.script_path = value;
+    args.enabled = true;
+    break;
+  case E2EFlag::ScriptDir:
+    args.script_dir = value;
+    args.enabled = true;
+    break;
+  case E2EFlag::ScreenshotDir:
+    args.screenshot_dir = value;
+    break;
+  case E2EFlag::Timeout:
+    ok = number(args.timeout_seconds);
+    break;
+  case E2EFlag::Slow:
+    args.slow_mode = true;
+    break;
+  case E2EFlag::SlowDelay:
+    ok = number(args.slow_delay);
+    args.slow_mode = ok;
+    break;
+  case E2EFlag::UpdateBaselines:
+    args.update_baselines = true;
+    break;
+  case E2EFlag::Headless:
+    args.headless = true;
+    break;
+  case E2EFlag::Quiet:
+    args.quiet = true;
+    break;
+  case E2EFlag::TimeScale:
+    ok = number(args.time_scale);
+    break;
+  case E2EFlag::CaptureInterval:
+    ok = number(args.capture_interval);
+    break;
+  case E2EFlag::ResultsJSON:
+    args.results_json = value;
+    break;
+  case E2EFlag::CaptureScale: {
+    int scale = 1;
+    ok = number(scale);
+    if (ok)
+      args.capture_scale = scale > 1 ? scale : 1;
+    break;
+  }
+  }
+  return ok ? std::string{}
+            : std::format("{}: '{}' is not a number", spec.name, value);
+}
+}
+
 inline bool should_run_e2e(int argc, char *argv[]) {
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
+    if (arg == "--")
+      return false;
     const std::string key = arg.substr(0, arg.find('='));
-    if (key == "--e2e" || key == "--test-mode" || key == "--test-script" ||
-        key == "--test-script-dir")
+    const auto *spec = find_e2e_flag(key);
+    if (!spec)
+      continue;
+    if (spec->enables_e2e)
       return true;
+    if (spec->takes_value() && arg.find('=') == std::string::npos)
+      ++i;
   }
   return false;
 }
 
 inline E2EArgs parse_e2e_args(int argc, char *argv[]) {
   E2EArgs args;
-  const auto next = [&](int &i) -> std::string {
-    return (i + 1 < argc) ? argv[++i] : std::string{};
-  };
-
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
+    if (arg == "--")
+      break;
     const auto eq = arg.find('=');
     const std::string key =
         eq == std::string::npos ? arg : arg.substr(0, eq);
-    const auto value = [&]() -> std::string {
-      return eq == std::string::npos ? next(i) : arg.substr(eq + 1);
-    };
-    if (key == "--e2e" || key == "--test-mode") {
-      args.enabled = true;
-    } else if (key == "--test-script") {
-      args.script_path = value();
-      args.enabled = true;
-    } else if (key == "--test-script-dir") {
-      args.script_dir = value();
-      args.enabled = true;
-    } else if (key == "--screenshot-dir") {
-      args.screenshot_dir = value();
-    } else if (key == "--timeout" || key == "--e2e-timeout") {
-      args.timeout_seconds = std::stof(value());
-    } else if (key == "--slow") {
-      args.slow_mode = true;
-    } else if (key == "--slow-delay") {
-      args.slow_delay = std::stof(value());
-      args.slow_mode = true;
-    } else if (key == "--update-baselines") {
-      args.update_baselines = true;
-    } else if (key == "--headless") {
-      args.headless = true;
-    } else if (key == "--quiet") {
-      args.quiet = true;
-      // --e2e-speed is kart's spelling of the same knob. Both accepted rather
-      // than making one project rename its scripts.
-    } else if (arg == "--time-scale" || arg == "--e2e-speed") {
-      args.time_scale = std::stof(next(i));
-    } else if (arg == "--capture-interval") {
-      args.capture_interval = std::stoi(next(i));
-    } else if (arg == "--results-json") {
-      args.results_json = next(i);
-    } else if (key == "--time-scale" || key == "--e2e-speed") {
-      args.time_scale = std::stof(value());
-    } else if (key == "--capture-interval") {
-      args.capture_interval = std::stoi(value());
-    } else if (key == "--capture-scale") {
-      const int scale = std::stoi(value());
-      args.capture_scale = scale > 1 ? scale : 1;
+    const auto *spec = find_e2e_flag(key);
+    if (!spec)
+      continue;
+    std::string value;
+    if (spec->takes_value()) {
+      if (eq != std::string::npos)
+        value = arg.substr(eq + 1);
+      else if (i + 1 < argc)
+        value = argv[++i];
+      if (value.empty()) {
+        args.error = std::format("{} requires a value", key);
+        log_error("{}", args.error);
+        return args;
+      }
+    }
+    args.error = harness_detail::apply_e2e_flag(args, *spec, value);
+    if (!args.error.empty()) {
+      log_error("{}", args.error);
+      return args;
     }
   }
   return args;

@@ -203,6 +203,23 @@ run_fixed_steps(systems, entities, cfg, dt);    // step_count() fixed_ticks
 
 `substeps_for_time_scale` rounds a fractional scale to a whole step, minimum 1. Without `fixed_dt`, `apply_time_scale` does nothing.
 
+## Strict command lines
+
+`parse_e2e_args` publishes `consumed_flags`; `strict_cli.h` adds typed game flags over the same table:
+
+```cpp
+CLIFlags flags("toss");
+flags.bool_flag("--test", "Run tests", false, "-t")
+    .int_flag("--seed", "RNG seed", 7)
+    .string_flag("--username", "Player name");
+const CLIResult cli = flags.parse(argc, argv);
+if (!cli.ok()) { fprintf(stderr, "%s\n", cli.error.c_str()); return 2; }
+if (cli.help_requested) { puts(cli.help_text.c_str()); return 0; }
+const int seed = cli.get_int("--seed");  // --seed=42 and --seed 42 both work
+```
+
+One scan prevents values being claimed twice. Unknown/missing/leftover values fail by flag; help lists game and library flags. One `E2E_FLAG_SPECS` row teaches parser, `should_run_e2e`, help, and tests. Library-flag redeclaration and wrong-type reads error.
+
 ## Shader failures in tests
 
 Raylib doesn't fail a shader load in any way a test can see. A program that won't link, or a `.fs` that got renamed, comes back as raylib's default program with a perfectly good id, so `shader.id != 0` calls it loaded and a screenshot still looks plausible while the water draws flat. The loaders now record those loads instead of letting them pass quietly.
