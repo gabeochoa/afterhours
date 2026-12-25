@@ -505,13 +505,14 @@ inline void quad(Camera3D &cam, TextureType texture, RectangleType source,
   const float u1 = (source.x + source.width) / tw;
   const float v1 = (source.y + source.height) / th;
   const float uv[4][2] = {{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}};
+  sgl_enable_texture();
   sgl_texture({texture.view_id}, {texture.sampler_id});
   detail_3d::set_color(tint);
   sgl_begin_quads();
   for (int i = 0; i < 4; i++)
     sgl_v3f_t2f(p[i].x, p[i].y, p[i].z, uv[i][0], uv[i][1]);
   sgl_end();
-  sgl_texture({}, {});
+  sgl_disable_texture();
 }
 } // namespace detail_billboard
 
@@ -545,25 +546,56 @@ inline MeshType upload_mesh(const CpuMesh &cpu) {
   return MeshType{id};
 }
 
+namespace detail_3d {
+inline void emit_triangles(const CpuMesh &cpu, MatrixType transform,
+                           Color tint) {
+  set_color(tint);
+  sgl_begin_triangles();
+  for (size_t i = 0; i + 2 < cpu.indices.size(); i += 3)
+    for (int k = 0; k < 3; k++) {
+      const std::uint32_t index = cpu.indices[i + k];
+      if (index >= cpu.vertices.size())
+        continue;
+      const Vector3Type v = transform_point(transform, cpu.vertices[index]);
+      const Vector2Type t =
+          index < cpu.texcoords.size() ? cpu.texcoords[index] : Vector2Type{0, 0};
+      sgl_v3f_t2f(v.x, v.y, v.z, t.x, t.y);
+    }
+  sgl_end();
+}
+
+inline bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
+                                   MatrixType transform, Color tint) {
+  if (texture.view_id == 0 || texture.sampler_id == 0 ||
+      mesh.indices.size() < 3)
+    return false;
+  sgl_enable_texture();
+  sgl_texture({texture.view_id}, {texture.sampler_id});
+  emit_triangles(mesh, transform, tint);
+  sgl_disable_texture();
+  return true;
+}
+}
+
 inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
   capture::record("mesh", RectangleType{transform.m12, transform.m14, 0, 0},
                   tint, "");
   auto it = detail_mesh::registry().find(mesh.id);
   if (it == detail_mesh::registry().end())
     return;
-  const CpuMesh &cpu = *it->second;
-  detail_3d::set_color(tint);
-  sgl_begin_triangles();
-  for (size_t i = 0; i + 2 < cpu.indices.size(); i += 3)
-    for (int k = 0; k < 3; k++) {
-      const Vector3Type v = detail_3d::transform_point(
-          transform, cpu.vertices[cpu.indices[i + k]]);
-      const Vector2Type t = cpu.indices[i + k] < cpu.texcoords.size()
-                                ? cpu.texcoords[cpu.indices[i + k]]
-                                : Vector2Type{0, 0};
-      sgl_v3f_t2f(v.x, v.y, v.z, t.x, t.y);
-    }
-  sgl_end();
+  detail_3d::emit_triangles(*it->second, transform, tint);
+}
+
+inline void draw_mesh_textured(MeshType &mesh, TextureType texture,
+                               MatrixType transform, Color tint) {
+  auto it = detail_mesh::registry().find(mesh.id);
+  if (it == detail_mesh::registry().end())
+    return;
+  if (detail_3d::draw_textured_cpu_mesh(*it->second, texture, transform,
+                                        tint))
+    capture::record("mesh_textured",
+                    RectangleType{transform.m12, transform.m14, 0, 0}, tint,
+                    "");
 }
 
 inline BoundingBoxType get_mesh_bounding_box(MeshType &mesh) {

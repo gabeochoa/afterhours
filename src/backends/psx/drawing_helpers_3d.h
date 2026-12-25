@@ -123,6 +123,29 @@ inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
                          tint);
 }
 
+namespace detail_3d {
+inline bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
+                                   MatrixType, Color) {
+  if (texture.width <= 0.f || texture.height <= 0.f ||
+      mesh.indices.size() < 3)
+    return false;
+  psx::budget::add_primitives(mesh.triangle_count());
+  return true;
+}
+}
+
+inline void draw_mesh_textured(MeshType &mesh, TextureType texture,
+                               MatrixType transform, Color tint) {
+  auto it = detail_mesh::registry().find(mesh.id);
+  if (it == detail_mesh::registry().end() ||
+      !detail_3d::draw_textured_cpu_mesh(*it->second, texture, transform,
+                                         tint))
+    return;
+  detail_mesh::record_at(
+      "mesh_textured",
+      Vector3Type{transform.m12, transform.m13, transform.m14}, tint);
+}
+
 inline BoundingBoxType get_mesh_bounding_box(MeshType &mesh) {
   auto it = detail_mesh::registry().find(mesh.id);
   return it == detail_mesh::registry().end() ? BoundingBoxType{}
