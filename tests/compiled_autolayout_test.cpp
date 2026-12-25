@@ -1,5 +1,3 @@
-// Runs compiled_autolayout_check.py.
-
 #include <cstdlib>
 
 #ifndef AFTERHOURS_REPO_ROOT

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Same trees compiled vs header-only, byte-identical rects."""
 
 import argparse
 import sys
@@ -9,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 from compiled_library_check import check, failures, run
 
-# Print rects, don't assert: autolayout_test owns answers, this owns agreement.
+# Print rects; autolayout_test owns answers.
 MAIN = r'''
 #include <algorithm>
 #include <cstdio>
@@ -102,8 +101,6 @@ int main() {
     t.add(footer, chip_a);
     t.add(footer, chip_b);
     t.add(footer, stale);
-    // The stale child is a null hole in the mapping, the way a cleaned up
-    // entity leaves one, so prune_stale_children has something to drop.
     t.run(root, false, stale.id);
     for (auto [name, e] :
          {std::pair{"root", &root}, {"header", &header}, {"body", &body},
@@ -111,7 +108,6 @@ int main() {
           {"footer", &footer}, {"chip_a", &chip_a}, {"chip_b", &chip_b}})
       show(name, *e);
 
-    // The same tree snapped, so the grid path answers too.
     t.run(root, true, stale.id);
     show("snapped", main_pane);
     show("snapped_ft", footer);
@@ -154,8 +150,6 @@ int main() {
     std::printf("sibling untouched %.3f\n", cmp_of(sibling).computed[Axis::X]);
   }
   {
-    // Text and baselines through the caller's own measure function, driving
-    // the pass by hand the way a game with its own font stack does.
     Tree t;
     Entity &root = t.make(pixels(400), pixels(100));
     cmp_of(root).set_flex_direction(FlexDirection::Row);
@@ -182,7 +176,7 @@ int main() {
     al.set_baseline_fn(
         [](const std::string &, float fs) { return 0.8f * fs; });
     al.build_cmp_cache();
-    // Through the vtable, because to_cmp is the key function now.
+    // Through vtable: to_cmp is key function.
     AutoLayout &base = al;
     std::printf("to_cmp %d has_cmp %d %d cmp %d\n",
                 static_cast<int>(base.to_cmp(small.id).id == small.id),
@@ -213,7 +207,7 @@ int main() {
 }
 '''
 
-# 192: config must reach library unit for Entity to match.
+# 192 must reach library unit.
 CONFIG = """
 #define AFTER_HOURS_USE_NONE
 #define AFTER_HOURS_MAX_COMPONENTS 192
@@ -237,7 +231,6 @@ game: game.o $(AH_CONFIG_CHECK_OBJ) $(AH_LIB)
 
 
 def symbols(obj):
-    """(undefined, defined) Itanium mangled names."""
     undefined, defined = set(), set()
     for line in run(["nm", str(obj)]).stdout.splitlines():
         parts = line.split()
@@ -287,7 +280,6 @@ def main():
               "compiled and header-only lay out byte for byte the same",
               compiled.stdout + "---\n" + plain.stdout)
 
-        # Game references solver+vtable, defines none of it.
         undefined, defined = symbols(work / "game.o")
         _, plain_defined = symbols(work / "plain.o")
         bodies = ("solve_violations", "compute_relative_positions",

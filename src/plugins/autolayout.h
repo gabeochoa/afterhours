@@ -21,7 +21,7 @@
 #include "../developer.h"
 #include "window_manager.h"
 
-// Solver out of line; per-widget accessors stay (to_cmp moves: key function).
+// to_cmp moves: key function.
 
 namespace afterhours {
 
