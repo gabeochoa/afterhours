@@ -16,6 +16,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
+#include <utility>
 
 #include "../drawing_helpers.h"
 #include "../graphics.h"
@@ -47,6 +49,11 @@ public:
   }
 
   [[nodiscard]] bool active() const { return remaining_ > 0.f; }
+
+  [[nodiscard]] float progress() const {
+    if (duration_ <= 0.f) return 1.f;
+    return std::clamp(1.f - remaining_ / duration_, 0.f, 1.f);
+  }
 
   // Per-effect timing: the dip-to-black plays two halves (out then in) and
   // the wipe reads better slower; the cross-dissolve stays snappy.
@@ -189,6 +196,118 @@ private:
   float duration_ = 0.18f;  // total for the in-flight transition
   bool loaded_ = false;
   TransitionKind kind_ = TransitionKind::CrossDissolve;
+};
+
+
+// Targets do not nest: draw outside a texture mode, or use draw_to().
+class LiveTransition {
+public:
+  struct Scene {
+    std::function<void(float dt)> update = nullptr;
+    std::function<void()> draw = nullptr;
+  };
+
+  void init(int w, int h) {
+    if (loaded_) shutdown();
+    outgoing_target_ = load_render_texture(w, h);
+    incoming_target_ = load_render_texture(w, h);
+    width_ = w;
+    height_ = h;
+    loaded_ = true;
+  }
+  void shutdown() {
+    if (!loaded_) return;
+    unload_render_texture(outgoing_target_);
+    unload_render_texture(incoming_target_);
+    loaded_ = false;
+  }
+
+  bool begin(Scene outgoing, Scene incoming, float duration,
+             std::function<void()> on_finished = nullptr) {
+    if (active_) return false;
+    outgoing_ = std::move(outgoing);
+    incoming_ = std::move(incoming);
+    on_finished_ = std::move(on_finished);
+    duration_ = duration;
+    elapsed_ = 0.f;
+    active_ = true;
+    begun_ = true;
+    if (duration_ <= 0.f) finish();
+    return true;
+  }
+
+  [[nodiscard]] bool active() const { return active_; }
+  [[nodiscard]] float elapsed() const { return elapsed_; }
+  [[nodiscard]] float duration() const { return duration_; }
+  [[nodiscard]] float progress() const {
+    if (duration_ <= 0.f) return begun_ ? 1.f : 0.f;
+    return std::clamp(elapsed_ / duration_, 0.f, 1.f);
+  }
+  [[nodiscard]] float outgoing_alpha() const { return 1.f - progress(); }
+  [[nodiscard]] float incoming_alpha() const { return progress(); }
+
+  void update(float dt) {
+    if (!active_ || dt < 0.f) return;
+    if (outgoing_.update) outgoing_.update(dt);
+    if (incoming_.update) incoming_.update(dt);
+    elapsed_ += dt;
+    if (elapsed_ >= duration_) finish();
+  }
+
+  void finish() {
+    if (!active_) return;
+    active_ = false;
+    elapsed_ = std::max(elapsed_, duration_);
+    if (auto fn = std::move(on_finished_)) fn();
+  }
+
+  bool draw(RectangleType dest) {
+    if (!render_scenes()) return false;
+    composite(dest);
+    return true;
+  }
+  bool draw_to(graphics::RenderTextureType &target, RectangleType dest) {
+    if (!render_scenes()) return false;
+    begin_texture_mode(target);
+    composite(dest);
+    end_texture_mode();
+    return true;
+  }
+
+private:
+  bool render_scenes() {
+    if (!active_ || !loaded_) return false;
+    for (auto [target, scene] :
+         {std::pair{&outgoing_target_, &outgoing_},
+          std::pair{&incoming_target_, &incoming_}}) {
+      begin_texture_mode(*target);
+      graphics::clear_background(Color{0, 0, 0, 255});
+      if (scene->draw) scene->draw();
+      end_texture_mode();
+    }
+    return true;
+  }
+  void composite(RectangleType dest) {
+    const auto blit = [&](graphics::RenderTextureType &rt, float alpha) {
+      draw_texture_pro(
+          texture_of(rt),
+          RectangleType{0.f, 0.f, static_cast<float>(width_),
+                        -static_cast<float>(height_)},
+          dest, Vector2Type{0.f, 0.f}, 0.f,
+          Color{255, 255, 255,
+                static_cast<std::uint8_t>(
+                    255.f * std::clamp(alpha, 0.f, 1.f))});
+    };
+    blit(incoming_target_, 1.f);
+    blit(outgoing_target_, outgoing_alpha());
+  }
+
+  Scene outgoing_, incoming_;
+  std::function<void()> on_finished_;
+  graphics::RenderTextureType outgoing_target_{}, incoming_target_{};
+  int width_ = 0, height_ = 0;
+  float elapsed_ = 0.f, duration_ = 0.f;
+  bool active_ = false, loaded_ = false, begun_ = false;
 };
 
 } // namespace afterhours

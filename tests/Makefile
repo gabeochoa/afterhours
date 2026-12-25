@@ -287,6 +287,7 @@ ALL_TESTS := \
 model_library_test \
 lighting_zones_test \
 	app_states_test \
+	live_transition_test \
 	intro_sequence_test \
 	graphics_concepts_pedantic_test \
 	fixed_tick_rate_test \
@@ -591,6 +592,7 @@ RAYLIB_TESTS := \
 	resize_render_target_test \
 	triangle_winding_test \
 	bug_note_test \
+	live_transition_test \
 	blur_shader_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
