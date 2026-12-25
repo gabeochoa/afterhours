@@ -53,7 +53,7 @@ struct Shot {
   Ink whole_bold;
 };
 
-// Caps only: a descender in one run would make ink heights incomparable.
+// Caps only: descenders would skew the ink heights.
 Shot render(bool batched) {
   ui_test::ImmTestHarness h;
   h.context().screen_width = 760;
@@ -104,7 +104,7 @@ Shot render(bool batched) {
     }
   return shot;
 }
-} // namespace
+}
 
 TEST(bold_run_matches_its_neighbours) {
   for (const bool batched : {false, true}) {
