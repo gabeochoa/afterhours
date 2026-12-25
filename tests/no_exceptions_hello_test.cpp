@@ -1,5 +1,3 @@
-// Hello headless -fno-exceptions; keeps theme_io blocker gone.
-
 #define FMT_HEADER_ONLY
 #include <cstdio>
 

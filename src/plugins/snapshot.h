@@ -160,7 +160,6 @@ struct CanonicalResult {
   explicit operator bool() const { return ok(); }
 };
 
-// Caller data error returned; canonicalize() still throws.
 template <typename IdentityFn>
 CanonicalResult try_canonicalize(const std::vector<EntityRecord> &records,
                                  IdentityFn &&identity_of) {
@@ -197,7 +196,7 @@ CanonicalSnapshot canonicalize(const std::vector<EntityRecord> &records,
   return std::move(*result.value);
 }
 
-// Check all identities first: no half component type.
+// All identities first.
 template <typename Serializable, typename IdentityFn, typename FieldsFn>
 std::string try_add_components(
     CanonicalSnapshot &snap,

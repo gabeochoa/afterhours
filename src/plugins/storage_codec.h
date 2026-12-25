@@ -101,7 +101,6 @@ public:
       migration(static_cast<int>(i) + 1, std::move(migrations[i]));
   }
 
-  // Data-driven version/migrations: checks returned, no codec.
   [[nodiscard]] static CodecResult<T>
   try_create(int current_version, EncodeFn encode, DecodeFn decode,
              std::vector<MigrationFn> migrations = {}) {
@@ -119,7 +118,7 @@ public:
     return {std::move(codec), {}};
   }
 
-  // Returns the error, or empty. The map is unchanged when there is one.
+  // Map unchanged on error.
   std::string try_migration(int from_version, MigrationFn fn) {
     if (from_version < 1 || from_version >= version)
       return "storage::Codec: migration source must be in [1, current)";

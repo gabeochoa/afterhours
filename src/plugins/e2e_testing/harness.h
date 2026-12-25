@@ -66,7 +66,6 @@ inline bool should_run_e2e(int argc, char *argv[]) {
   return false;
 }
 
-// Flag has no error channel: throw or abort.
 inline E2EArgs parse_e2e_args(int argc, char *argv[]) {
   E2EArgs args;
   const auto next = [&](int &i) -> std::string {

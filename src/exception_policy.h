@@ -1,6 +1,6 @@
 #pragma once
 
-// Programmer errors only; recoverable input returns errors.
+// Recoverable input returns errors.
 
 #include <cstdio>
 #include <exception>
@@ -8,7 +8,7 @@
 #include <string_view>
 #include <utility>
 
-// Compiler flag is switch; no config.h (mustn't pick backend). Don't mix TUs.
+// No config.h; don't mix TUs.
 #if defined(_MSC_VER) && !defined(__clang__)
 #if defined(_CPPUNWIND)
 #define AFTER_HOURS_EXCEPTIONS 1
@@ -30,7 +30,7 @@ namespace afterhours {
   std::abort();
 }
 
-// Constructing E is fine without exceptions; throwing isn't.
+// Constructing E fine; throwing isn't.
 template <typename E> [[noreturn]] inline void throw_or_fatal(const E &error) {
 #if AFTER_HOURS_EXCEPTIONS
   throw error;
@@ -39,7 +39,7 @@ template <typename E> [[noreturn]] inline void throw_or_fatal(const E &error) {
 #endif
 }
 
-// std::exception guarded; anything else propagates as before.
+// Non-std exceptions propagate.
 template <typename Fn, typename OnError>
 inline auto call_catching_std_exception(Fn &&fn, OnError &&on_error)
     -> decltype(fn()) {
@@ -55,4 +55,4 @@ inline auto call_catching_std_exception(Fn &&fn, OnError &&on_error)
 #endif
 }
 
-} // namespace afterhours
+}

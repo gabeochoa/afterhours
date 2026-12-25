@@ -173,7 +173,7 @@ files::ProvidesResourcePaths::ProvidesResourcePaths(
 }
 
 namespace {
-// error_code directory; game callback keeps guard.
+// error_code; callback keeps guard.
 template <typename Cb>
 void for_resources(const fs::path &folder_path, const std::string &what,
                    Cb &&cb) {
@@ -191,7 +191,7 @@ void for_resources(const fs::path &folder_path, const std::string &what,
         log_warn("Exception while iterating over %s: %s", what.c_str(), error);
       });
 }
-} // namespace
+}
 
 void files::ProvidesResourcePaths::for_resources_in_group(
     const std::string &group,

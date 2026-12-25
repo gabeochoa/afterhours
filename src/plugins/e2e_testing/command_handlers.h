@@ -38,7 +38,7 @@ inline std::pair<float, float> e2e_screen_size() {
     return {1280.f, 720.f};  // fallback
 }
 
-// Script typo fails command, not runner.
+// Typo fails command, not runner.
 inline bool coord_args_are_numbers(PendingE2ECommand &cmd, size_t count) {
     for (size_t i = 0; i < count; ++i) {
         if (cmd.maybe_coord_arg(i, 1.f)) continue;

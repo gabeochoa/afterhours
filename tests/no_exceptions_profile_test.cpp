@@ -1,4 +1,4 @@
-// Whole profile one TU; static_assert refuses lost flag.
+// static_assert refuses lost flag.
 
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #define AFTERHOURS_STB_IMAGE_IMPLEMENTATION
@@ -76,7 +76,6 @@ const std::vector<SettingField<Prefs>> &prefs_fields() {
 json Prefs::to_json() const { return settings_to_json(*this, prefs_fields()); }
 
 Prefs Prefs::from_json(const json &j) {
-  // Checked way in; direct get<int>() abort is programmer error.
   Prefs out;
   std::string error;
   if (!settings_from_json(out, prefs_fields(), j, &error))
@@ -88,7 +87,7 @@ void write_text(const std::filesystem::path &path, const std::string &text) {
   std::ofstream(path) << text;
 }
 
-} // namespace
+}
 
 TEST(number_parser_keeps_the_sto_grammar) {
   CHECK(parse_number<int>("  +12") == 12);
@@ -105,7 +104,7 @@ TEST(number_parser_keeps_the_sto_grammar) {
   CHECK(parse_number_prefix<int>("2147483648").error ==
         NumberError::OutOfRange);
   CHECK(parse_number_prefix<float>("1e100").error == NumberError::OutOfRange);
-  // Too small to represent normally. std::stof threw for this too.
+  // std::stof threw too.
   CHECK(parse_number_prefix<float>("1e-40").error == NumberError::OutOfRange);
   CHECK(!parse_number<int>(std::string_view("1\0" "2", 3)));
   CHECK(std::isinf(*parse_number<float>("inf")));
@@ -145,7 +144,6 @@ TEST(json_errors_come_back) {
   CHECK(good.ok() && good.value["a"][1] == 2);
   CHECK(!good.value.has_error());
 
-  // Do-not-throw spelling returns null, now says why.
   const Json allowed = Json::parse("{bad", nullptr, false);
   CHECK(allowed.is_null() && allowed.has_error());
 
@@ -180,7 +178,7 @@ TEST(settings_file_errors_come_back) {
                       std::string::npos);
   CHECK(saved && saved->find("1920") != std::string::npos);
 
-  // Infinity = failed save; last good file stays.
+  // Last good file stays.
   provider.data.volume = std::numeric_limits<float>::infinity();
   CHECK(!settings::save_to_json(&provider, path));
   CHECK(files::read_string(path) == saved);
@@ -219,7 +217,7 @@ TEST(snapshot_and_codec_validation_comes_back) {
         return std::vector<snapshot::Field>{{"v", std::to_string(v)}};
       });
   CHECK(error == "snapshot: component for unknown identity 'e9'");
-  // Nothing landed, including the record that was fine.
+  // Nothing landed, fine record too.
   CHECK(snap.entities[0].fields.empty() && snap.entities[1].fields.empty());
 
   using Codec = storage::Codec<std::string>;
@@ -340,7 +338,6 @@ TEST(files_and_callbacks) {
         stems.push_back(stem);
       });
   CHECK(stems.size() == 2);
-  // A missing group is a log line, not an exception out of an iterator.
   provider.for_resources_in_group("missing", [](std::string, std::string,
                                                  std::string) {});
   CHECK(provider.ensure_directory_exists(roots.temp / "made" / "deep"));
@@ -378,7 +375,6 @@ TEST(files_and_callbacks) {
   CHECK(library.get(library.intern("a")) == "x");
   CHECK(!library.contains("missing"));
 
-  // Threads are in the profile; a job that would have thrown is not.
   int delivered = 0;
   jobs::Pool pool(1, 4);
   CHECK(pool.submit([](std::stop_token) { return 42; },

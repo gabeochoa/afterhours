@@ -117,7 +117,7 @@ template <typename T> struct Library {
     name_for_handle.assign(name_for_handle.size(), std::nullopt);
   }
 
-  // contains() is recoverable; missing is fatal, not made-up T.
+  // contains() recoverable; missing fatal.
   [[nodiscard]] T &get(const std::string &name) {
     const auto it = storage.find(name);
     if (it == storage.end()) {

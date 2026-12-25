@@ -1,6 +1,6 @@
 #pragma once
 
-// std::sto* via strto*: same grammar, ERANGE, unsigned -1 wraps.
+// Same grammar; unsigned -1 wraps.
 
 #include <cerrno>
 #include <cstddef>
@@ -26,13 +26,12 @@ template <typename T> struct ParsedNumber {
   [[nodiscard]] bool ok() const { return value.has_value(); }
 };
 
-// Prefix + length; base integers only.
 template <typename T>
 inline ParsedNumber<T> parse_number_prefix(std::string_view text,
                                            int base = 10) {
   static_assert(std::is_arithmetic_v<T> && !std::is_same_v<T, bool>,
                 "parse_number_prefix needs a numeric type");
-  // strto* needs terminator; embedded NUL stops as std::stoi.
+  // Terminator needed; NUL stops.
   const std::string owned(text);
   const char *begin = owned.c_str();
   char *end = nullptr;
@@ -84,7 +83,7 @@ inline ParsedNumber<T> parse_number_prefix(std::string_view text,
   return result;
 }
 
-// Whole text; trailing whitespace is trailing text.
+// Trailing whitespace is trailing.
 template <typename T>
 inline std::optional<T> parse_number(std::string_view text, int base = 10) {
   const ParsedNumber<T> parsed = parse_number_prefix<T>(text, base);
@@ -93,7 +92,7 @@ inline std::optional<T> parse_number(std::string_view text, int base = 10) {
   return parsed.value;
 }
 
-// No error channel only; script/file use functions above.
+// No error channel only.
 template <typename T>
 inline T require_number(std::string_view text, int base = 10) {
   const ParsedNumber<T> parsed = parse_number_prefix<T>(text, base);
@@ -104,4 +103,4 @@ inline T require_number(std::string_view text, int base = 10) {
   throw_or_fatal(std::invalid_argument("parse_number: no conversion"));
 }
 
-} // namespace afterhours
+}

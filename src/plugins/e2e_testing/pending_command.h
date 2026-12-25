@@ -19,7 +19,7 @@ namespace testing {
 
 namespace detail {
 
-// Prefix as std::stoi: "12abc" is 12.
+// Prefix: "12abc" is 12.
 template <typename T> std::optional<T> try_parse_string(const std::string &s) {
   if constexpr (std::is_same_v<T, std::string>)
     return s;
@@ -249,7 +249,6 @@ struct PendingE2ECommand : BaseComponent {
     return detail::try_parse_string<T>(args[idx]).value_or(def);
   }
 
-  // Parser may throw only where exceptions exist.
   template <typename T, typename Parser>
   T arg_as(size_t idx, T def, Parser parser) const {
     if (idx >= args.size())
@@ -307,14 +306,14 @@ struct PendingE2ECommand : BaseComponent {
     return parse_number_prefix<float>(s).value;
   }
 
-  // Missing=0; handlers check maybe_coord_arg first.
+  // Missing=0; check maybe first.
   float coord_arg(size_t idx, float screen_dim) const {
     if (const auto value = maybe_coord_arg(idx, screen_dim))
       return *value;
     if (idx >= args.size())
       return 0.f;
     const std::string &s = args[idx];
-    // Failure path only: preserves invalid vs out-of-range.
+    // Preserves invalid vs out-of-range.
     return require_number<float>(
         !s.empty() && s.back() == '%'
             ? std::string_view(s).substr(0, s.size() - 1)

@@ -52,7 +52,7 @@ struct JsonParseResult;
 class Json {
   struct Doc {
     yyjson_mut_doc *doc = nullptr;
-    // Document-level: copies/children share last error.
+    // Copies/children share last error.
     std::string error;
     ~Doc() {
       if (doc) yyjson_mut_doc_free(doc);
@@ -159,7 +159,6 @@ class Json {
     throw_or_fatal(error);
   }
 
-  // Programmer error; check is_*()/contains() first.
   [[noreturn]] void type_error(const char *wanted) const {
     fail(JsonError(std::string("JSON type error: expected ") + wanted +
                    ", got " + type_name()));
@@ -313,11 +312,11 @@ public:
     return Json(init, Force::Array);
   }
 
-  // Null Json+error+position; allocation failure not parse error.
+  // Allocation failure isn't parse error.
   static JsonParseResult parse_result(std::string_view text,
                                       JsonParseOptions options = {});
 
-  // Last document error; successful dump() clears.
+  // Successful dump() clears.
   std::string_view error() const {
     return doc_ ? std::string_view(doc_->error) : std::string_view{};
   }
@@ -392,7 +391,7 @@ public:
     throw_or_fatal(JsonError(std::string(error())));
   }
 
-  // Infinity is failed save, not death; error() has reason.
+  // Infinity is failed save.
   std::optional<std::string> try_dump(int indent = -1,
                                       char indent_char = ' ',
                                       bool ensure_ascii = false) const {

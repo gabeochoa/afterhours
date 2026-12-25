@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "../../blend.h"
@@ -1619,7 +1618,7 @@ inline bool textured_quad_render_texture(const graphics::RenderTextureType &src,
   if (state.failed)
     return false;
 #ifdef AFTER_HOURS_USE_VULKAN
-  // bool+no-blur path exist; failed stops per-frame error.
+  // Failed stops per-frame error.
   log_error("@notimplemented textured_quad_render_texture on the Vulkan backend");
   state.failed = true;
   return false;

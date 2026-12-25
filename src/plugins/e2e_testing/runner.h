@@ -441,7 +441,7 @@ class E2ERunner {
 
         std::vector<std::string> scripts;
         std::error_code ec;
-        // increment(ec): operator++ is throwing overload.
+        // operator++ throws.
         for (std::filesystem::directory_iterator it(dir, ec), end;
              !ec && it != end; it.increment(ec)) {
             if (it->path().extension() == ".e2e") {

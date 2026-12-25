@@ -12,7 +12,6 @@ namespace state_commands {
 
 struct StateSource {
     std::function<std::string()> get;
-    // Error or empty: bad script int fails command.
     std::function<std::string(const std::string &)> set;
 };
 

@@ -292,7 +292,7 @@ private:
         log_error("LevelScope '{}' {} callback threw", name_, phase);
       }
 #else
-      // Callback cannot throw here; cleanup still in order.
+      // Cleanup still in order.
       (void)failures;
       (void)phase;
       (*it)();

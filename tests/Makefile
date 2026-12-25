@@ -765,7 +765,7 @@ $(OUT)/spatial_voice_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/audio_stream_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/audio_stream_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/json_test: $(YYJSON_OBJ)
-# Flag in ordinary suite; sources static_assert it.
+# Sources static_assert flag.
 $(OUT)/no_exceptions_profile_test: ../src/plugins/files.cpp ../src/plugins/file_watcher.cpp ../src/plugins/settings.cpp $(YYJSON_OBJ)
 $(OUT)/no_exceptions_profile_test: CXXFLAGS_T += -fno-exceptions -DAFTER_HOURS_USE_NONE
 $(OUT)/no_exceptions_hello_test: CXXFLAGS_T += -fno-exceptions
