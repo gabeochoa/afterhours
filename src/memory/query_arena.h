@@ -16,4 +16,4 @@ ArenaEntities gen_arena(Query &&query, Arena &arena,
   return results;
 }
 
-} // namespace afterhours
+}
