@@ -1,5 +1,3 @@
-// Real EM_ASM bodies against granted, itch.io-refused, and missing clipboard APIs.
-
 import { readFileSync } from "node:fs";
 
 const root = process.argv[2];
@@ -22,7 +20,6 @@ function check(ok, what) {
 }
 
 function jsBody(cppName) {
-  // The definition, not the sim declaration.
   const at = header.search(new RegExp(`inline (void|int) ${cppName}\\(`));
   if (at < 0) throw new Error(`clipboard.h has no ${cppName}`);
   const macro = header.slice(at).search(/EM_ASM(_INT)?\(/);
@@ -44,7 +41,6 @@ function jsBody(cppName) {
   throw new Error(`${cppName}'s EM_ASM body never closes`);
 }
 
-// A fresh page per scenario; globalThis holds the cache.
 function page({ clipboard } = {}) {
   const listeners = {};
   const canvas = { id: "canvas", focusCount: 0, focus() { this.focusCount++; page_.document.activeElement = this; } };

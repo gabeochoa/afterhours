@@ -1,5 +1,3 @@
-// Raylib stubbed with counters: the web arm must not call it. No emcc, no browser.
-
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -13,7 +11,7 @@ inline const char *GetClipboardText() {
   get_calls++;
   return "raylib's own buffer";
 }
-} // namespace raylib
+}
 
 #define AFTER_HOURS_USE_RAYLIB 1
 #include <afterhours/src/plugins/clipboard.h>
@@ -43,7 +41,7 @@ void check(bool cond, const std::string &what) {
   }
 }
 
-} // namespace
+}
 
 namespace afterhours::clipboard::detail {
 void web_clipboard_install() { installs++; }
@@ -63,7 +61,7 @@ int web_clipboard_read(char *out, int capacity) {
                 out);
   return static_cast<int>(cache.size());
 }
-} // namespace afterhours::clipboard::detail
+}
 
 int main() {
   using namespace afterhours;

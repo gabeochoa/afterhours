@@ -41,13 +41,8 @@ inline thread_local Provider *provider = nullptr;
 
 #if defined(AFTER_HOURS_USE_RAYLIB) && defined(__EMSCRIPTEN__)
 
-// Raylib's web clipboard reaches nobody. Writing is a request: writeText can
-// reject (itch.io's iframe), so rejection falls back to execCommand('copy')
-// within the gesture; nothing synchronous knows the outcome.
-// Reading never prompts: a paste listener caches the last paste, so before
-// one, get_text knows only the game's own copies. The listener installs on
-// the first clipboard call, so a first-act Ctrl+V is missed. Sokol does its own.
-// Only these JS calls are faked in tests/web_sim.
+// writeText may reject in iframes; fallback copy is async, outcome unknown.
+// Reads see cached pastes/own copies; lazy listener misses a first paste.
 #if defined(AFTERHOURS_WEB_SIM)
 void web_clipboard_install();
 void web_clipboard_write(const char *text);
@@ -70,7 +65,6 @@ inline void web_clipboard_write(const char *text) {
   EM_ASM(
       {
         var text = UTF8ToString($0);
-        // The game's own paste sees its copy either way.
         if (globalThis.__afterhoursClipboard)
           globalThis.__afterhoursClipboard.text = text;
         var fallbackCopy = function(t) {
@@ -96,7 +90,6 @@ inline void web_clipboard_write(const char *text) {
               document.execCommand('copy');
             } catch (e) {}
             document.body.removeChild(ta);
-            // Keyboard input belongs to the game.
             var target = (previous && previous !== ta)
                              ? previous
                              : document.getElementById('canvas');
@@ -122,7 +115,7 @@ inline void web_clipboard_write(const char *text) {
       text);
 }
 
-// UTF-8 length; no buffer sizes it exactly.
+// Returns UTF-8 byte length; null out sizes it.
 inline int web_clipboard_read(char *out, int capacity) {
   return EM_ASM_INT(
       {
