@@ -33,7 +33,7 @@ namespace ah_std = tl; // fallback to tl::expected/unexpected
 #include "random_engine.h"
 #endif
 
-// get() throws; find() and try_load() return the Failure instead.
+// get() throws; find()/try_load() return Failure.
 template <typename T> struct Library {
   enum struct Error {
     DUPLICATE_NAME,
@@ -51,16 +51,14 @@ template <typename T> struct Library {
   using Handle = uint32_t;
   static constexpr Handle invalid_handle = UINT32_MAX;
 
-  // name is empty only for a handle this library never interned.
   struct Failure {
     Error kind;
     std::string name;
-    std::string filename; // try_load() only
+    std::string filename;
     Handle handle = invalid_handle;
-    std::string detail; // the converter's words, when it had any
+    std::string detail;
   };
 
-  // expected can't hold a reference until C++26.
   using Found = ah_std::expected<std::reference_wrapper<T>, Failure>;
   using ConstFound =
       ah_std::expected<std::reference_wrapper<const T>, Failure>;
@@ -71,7 +69,7 @@ template <typename T> struct Library {
   std::unordered_map<std::string, Handle> handle_by_name;
   std::vector<std::optional<std::string>> name_for_handle;
 
-  // Linear, but only after a failure; intern() records the name nowhere else.
+  // Interned-but-unloaded names live only in handle_by_name.
   [[nodiscard]] Failure missing_handle(Handle handle) const {
     for (const auto &[name, interned] : handle_by_name)
       if (interned == handle)
@@ -163,7 +161,7 @@ template <typename T> struct Library {
     return (storage.find(name) != storage.end());
   }
 
-  // The reference stays good until the entry is erased or the library dies.
+  // Valid until the entry is erased or the library dies.
   [[nodiscard]] Found find(const std::string &name) {
     auto it = storage.find(name);
     if (it == storage.end())
@@ -194,7 +192,7 @@ template <typename T> struct Library {
     return found;
   }
 
-  // Nothing is stored on failure; duplicates are refused before conversion.
+  // Failure stores nothing; duplicates fail before conversion.
   [[nodiscard]] Found try_load(const char *filename, const char *name) {
     log_trace("Loading {}: {} from {}", type_name<T>(), name, filename);
     const auto duplicate = [&] {
@@ -215,7 +213,7 @@ template <typename T> struct Library {
                                         converted.error()});
     }
     if (!this->add(name, *converted)) {
-      unload(*converted); // the converter stored this name itself
+      unload(*converted); // converter inserted this name itself
       return duplicate();
     }
     return find(std::string(name));
@@ -228,7 +226,7 @@ template <typename T> struct Library {
   virtual T convert_filename_to_object(const char *name,
                                        const char *filename) = 0;
 
-  // Override when only the subclass can tell an empty object from a real one.
+  // Override when a returned empty object can mean failure.
   virtual ah_std::expected<T, std::string>
   try_convert_filename_to_object(const char *name, const char *filename) {
 #if defined(__cpp_exceptions)

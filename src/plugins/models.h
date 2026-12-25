@@ -977,7 +977,6 @@ SINGLETON_FWD(ModelLibrary)
 struct ModelLibrary {
   SINGLETON(ModelLibrary)
 
-  // False, with nothing stored, when the file doesn't load or the name is taken.
   bool load(const char *filename, const char *name) {
     return impl.try_load(filename, name).has_value();
   }
