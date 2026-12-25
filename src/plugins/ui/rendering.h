@@ -98,15 +98,52 @@ static inline std::optional<std::pair<BorderEdge, BorderSide>> border_stroke(
 }
 
 static inline RectangleType fill_rect_for(const Entity &entity,
-                                          const RectangleType &draw_rect) {
+                                          const UIComponent &cmp,
+                                          const RectangleType &draw_rect,
+                                          float screen_width,
+                                          float screen_height, float ui_scale) {
   if (!entity.has<HasColor>())
     return draw_rect;
   const auto &inset = entity.get<HasColor>().bg_inset;
   if (!inset.has_value())
     return draw_rect;
-  const float w = std::max(0.f, draw_rect.width - 2.f * inset->x);
-  const float h = std::max(0.f, draw_rect.height - 2.f * inset->y);
-  return {draw_rect.x + inset->x, draw_rect.y + inset->y, w, h};
+  const auto side = [&](const Size &size, float box, float screen) {
+    switch (size.dim) {
+    case Dim::None:
+      return 0.f;
+    case Dim::Percent:
+      return size.value * box;
+    case Dim::Pixels:
+    case Dim::ScreenPercent:
+      return resolve_to_pixels(size, screen, cmp.resolved_scaling_mode,
+                               ui_scale, screen_height);
+    case Dim::Text:
+    case Dim::Children:
+    case Dim::Expand:
+      warn_once(static_cast<int>(size.dim),
+                "a background inset cannot be Text, Children or Expand "
+                "-- those name nothing a fill can measure, so the side is "
+                "zero. Use pixels(), percent() of the widget, or "
+                "screen_pct().");
+      return 0.f;
+    }
+    return 0.f;
+  };
+  const float left = side(inset->left, draw_rect.width, screen_width);
+  const float right = side(inset->right, draw_rect.width, screen_width);
+  const float top = side(inset->top, draw_rect.height, screen_height);
+  const float bottom = side(inset->bottom, draw_rect.height, screen_height);
+  return {draw_rect.x + left, draw_rect.y + top,
+          std::max(0.f, draw_rect.width - left - right),
+          std::max(0.f, draw_rect.height - top - bottom)};
+}
+
+static inline float roundness_for(const Entity &entity, RectangleType rect) {
+  return entity.has<HasRoundedCorners>()
+             ? resolve_roundness(entity.get<HasRoundedCorners>().radius_px,
+                                 entity.get<HasRoundedCorners>().roundness,
+                                 rect)
+             : 0.5f;
 }
 
 // The gradient a widget paints this frame, hover and opacity already in it,
@@ -2138,11 +2175,11 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     auto corner_settings = entity.has<HasRoundedCorners>()
                                ? entity.get<HasRoundedCorners>().get()
                                : std::bitset<4>().reset();
-    float roundness =
-        entity.has<HasRoundedCorners>()
-            ? resolve_roundness(entity.get<HasRoundedCorners>().radius_px,
-                                entity.get<HasRoundedCorners>().roundness, draw_rect)
-            : 0.5f;
+    const float roundness = detail::roundness_for(entity, draw_rect);
+    const RectangleType fill_rect = detail::fill_rect_for(
+        entity, cmp, draw_rect, context.screen_width, context.screen_height,
+        context.theme.ui_scale);
+    const float fill_roundness = detail::roundness_for(entity, fill_rect);
     int segments = entity.has<HasRoundedCorners>()
                        ? entity.get<HasRoundedCorners>().segments
                        : 8;
@@ -2170,13 +2207,12 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
             detail::gradient_fill_for(context, entity, effective_opacity)) {
       // The fill rect and corners a flat fill gets, background inset
       // included: the gradient is the fill, not a rectangle near it.
-      const RectangleType rect = detail::fill_rect_for(entity, draw_rect);
       if (fill->inner_stops.empty())
-        draw_rectangle_rounded_gradient(rect, roundness, segments,
+        draw_rectangle_rounded_gradient(fill_rect, fill_roundness, segments,
                                         corner_settings, fill->from, fill->to,
                                         fill->horizontal);
       else
-        draw_rectangle_rounded_gradient(rect, roundness, segments,
+        draw_rectangle_rounded_gradient(fill_rect, fill_roundness, segments,
                                         corner_settings, fill->stops(),
                                         fill->horizontal);
     }
@@ -2196,8 +2232,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       }
 
       if (col.a > 0) {
-        draw_rectangle_rounded(detail::fill_rect_for(entity, draw_rect),
-                               roundness, segments, col, corner_settings);
+        draw_rectangle_rounded(fill_rect, fill_roundness, segments, col,
+                               corner_settings);
       }
     }
 
@@ -2832,11 +2868,11 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     auto corner_settings = entity.has<HasRoundedCorners>()
                                ? entity.get<HasRoundedCorners>().get()
                                : std::bitset<4>().reset();
-    float roundness =
-        entity.has<HasRoundedCorners>()
-            ? resolve_roundness(entity.get<HasRoundedCorners>().radius_px,
-                                entity.get<HasRoundedCorners>().roundness, draw_rect)
-            : 0.5f;
+    const float roundness = detail::roundness_for(entity, draw_rect);
+    const RectangleType fill_rect = detail::fill_rect_for(
+        entity, cmp, draw_rect, context.screen_width, context.screen_height,
+        context.theme.ui_scale);
+    const float fill_roundness = detail::roundness_for(entity, fill_rect);
     int segments = entity.has<HasRoundedCorners>()
                        ? entity.get<HasRoundedCorners>().segments
                        : 8;
@@ -2863,9 +2899,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     if (const auto fill =
             detail::gradient_fill_for(context, entity, effective_opacity))
       buffer.add_gradient_rectangle(
-          detail::fill_rect_for(entity, draw_rect), fill->from, fill->to,
-          fill->horizontal, layer, entity.id, rotation, world_center_x,
-          world_center_y, roundness, segments, corner_settings,
+          fill_rect, fill->from, fill->to, fill->horizontal, layer, entity.id,
+          rotation, world_center_x, world_center_y, fill_roundness, segments,
+          corner_settings,
           fill->inner_stops);
 
     // Background color
@@ -2886,7 +2922,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
       if (col.a > 0) {
         buffer.add_rounded_rectangle(
-            detail::fill_rect_for(entity, draw_rect), col, roundness, segments,
+            fill_rect, col, fill_roundness, segments,
             corner_settings, layer, entity.id, rotation, world_center_x,
             world_center_y);
       }

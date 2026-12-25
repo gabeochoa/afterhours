@@ -104,7 +104,7 @@ struct ComponentConfig {
   std::optional<Color> custom_color;
   std::optional<Color> hover_color; // Per-component hover background override
   std::optional<bool> skip_hover_override;
-  std::optional<Vector2Type> bg_inset;
+  std::optional<Padding> bg_inset;
   // Text color settings (explicit override)
   Theme::Usage text_color_usage = Theme::Usage::Default;
   std::optional<Color> custom_text_color;
@@ -468,9 +468,16 @@ struct ComponentConfig {
     skip_hover_override = skip;
     return *this;
   }
-  ComponentConfig &with_background_inset(float h, float v) {
-    bg_inset = Vector2Type{h, v};
+  // Fill only: percent=own box, radius against fill, hit unchanged.
+  ComponentConfig &with_background_inset(Padding inset) {
+    bg_inset = inset;
     return *this;
+  }
+  ComponentConfig &with_background_inset(float h, float v) {
+    return with_background_inset(Padding{.top = pixels(v),
+                                         .left = pixels(h),
+                                         .bottom = pixels(v),
+                                         .right = pixels(h)});
   }
   ComponentConfig &with_background_inset(float both) {
     return with_background_inset(both, both);

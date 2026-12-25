@@ -9,6 +9,7 @@
 
 #include "../core/base_component.h"
 #include "../developer.h"
+#include "ui/layout_types.h"
 
 namespace afterhours {
 
@@ -552,7 +553,7 @@ public:
   FetchFn fetch_fn = nullptr;
   bool skip_hover_override = false;
   std::optional<Color> hover_color; // Per-component hover background override
-  std::optional<Vector2Type> bg_inset; // fill inset from the widget rect
+  std::optional<ui::Padding> bg_inset;
 
   HasColor(const Color c) : color_(c) {}
   HasColor(const FetchFn &fetch)
