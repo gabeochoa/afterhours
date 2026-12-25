@@ -30,7 +30,7 @@ inline void clear_states() {
     flags().clear();
 }
 
-// One `name on|off` command; mismatches retry through expect().
+// Mismatches retry through expect(), rather than failing at once.
 inline void register_expect_flag(std::string name, std::function<bool()> get) {
     flags()[std::move(name)] = std::move(get);
 }
@@ -108,7 +108,7 @@ struct HandleExpectFlagCommand : System<PendingE2ECommand> {
     void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
         if (cmd.is_consumed()) return;
         const auto it = flags().find(cmd.name);
-        if (it == flags().end()) return; // not ours; another handler may know it
+        if (it == flags().end()) return;
         if (!cmd.has_args(1)) {
             cmd.fail(cmd.name + " requires: on|off");
             return;
