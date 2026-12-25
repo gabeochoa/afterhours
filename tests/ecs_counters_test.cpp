@@ -56,12 +56,12 @@ int main() {
   CHECK(!first.has<Vel>());
   CHECK(first.has<Vel>() == false);
 
-  CHECK(EntityQuery(ec).gen().size() == 4);          // 1 query, 4 results
-  CHECK(EntityQuery(ec).has_values());               // 1 query, 1 result
-  CHECK(EntityQuery(ec).gen_count() == 4);           // streamed
+  CHECK(EntityQuery(ec).gen().size() == 4);
+  CHECK(EntityQuery(ec).has_values());
+  CHECK(EntityQuery(ec).gen_count() == 4);
   CHECK(EntityQuery(ec)
             .gen_min_by([](const Entity &e) { return e.id; })
-            .has_value());                           // 1 query, 1 result
+            .has_value());
   int seen = 0;
   EntityQuery(ec).for_each_stream([&](const Entity &) { ++seen; });
   CHECK(seen == 4);
@@ -155,7 +155,7 @@ int main() {
     CHECK(EntityQuery(ec).gen().size() == 5);
     (void)first.get<Pos>();
     a.end_frame(10);
-    CHECK(b.snapshot().ecs.total.queries == 0); // b hasn't finished a frame
+    CHECK(b.snapshot().ecs.total.queries == 0);
     b.end_frame(10);
     CHECK(a.snapshot().ecs.total.queries == 2);
     CHECK(b.snapshot().ecs.total.queries == 1);

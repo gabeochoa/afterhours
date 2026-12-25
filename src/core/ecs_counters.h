@@ -9,7 +9,6 @@
 
 namespace afterhours {
 
-// Literal counts; docs/profiling.md has the full contract.
 struct EcsCounterTotals {
   std::uint64_t queries = 0;
   std::uint64_t query_results = 0;
@@ -21,7 +20,6 @@ struct EcsCounterTotals {
   bool operator==(const EcsCounterTotals &) const = default;
 };
 
-// component is a components::get_type_id<T>() id; there's no name registry.
 struct EcsComponentAccess {
   ComponentID component = 0;
   std::uint64_t gets = 0;
@@ -57,7 +55,6 @@ inline EcsCounterState &ecs_counter_state() {
   return state;
 }
 
-// Counting runs only while a collector on this thread records.
 inline void ecs_counters_begin_recording() {
   ++ecs_counter_state().recording;
 }
@@ -99,7 +96,6 @@ inline void note_ecs_has(ComponentID id) {
   }
 }
 
-// Baselines let collectors record overlapping windows independently.
 inline EcsCounterSample ecs_counters_since(const EcsCounterSample &now,
                                            const EcsCounterSample &baseline) {
   EcsCounterSample delta;
@@ -156,5 +152,5 @@ inline void note_ecs_has(ComponentID) {}
 
 #endif
 
-} // namespace detail
-} // namespace afterhours
+}
+}
