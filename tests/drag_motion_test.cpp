@@ -152,13 +152,13 @@ struct Env {
 };
 Env &env() { static Env e; return e; }
 constexpr float kShop = 130, kLoot = 390, kVault = 650;
-} // namespace
+}
 
 TEST(the_preview_lifts_and_leans_into_the_throw) {
   Env &f = env();
   f.reset();
   f.pick_up(kShop, 48);
-  f.drag_to(kShop + 220, 90, 10); // a fast sideways drag
+  f.drag_to(kShop + 220, 90, 10);
   auto *p = f.preview();
   CHECK(p != nullptr);
   if (!p) return;
@@ -202,9 +202,9 @@ TEST(the_gap_grows_when_it_opens_in_another_group) {
   f.reset();
   f.pick_up(kShop, 48);
   f.frame(kShop, 48, true);
-  CHECK_APPROX(f.state->spacer_progress, 1.f); // home gap starts full
-  f.frame(kLoot, 48, true);                    // hover loot
-  f.frame(kLoot, 48, true);                    // layout reserves a growing gap
+  CHECK_APPROX(f.state->spacer_progress, 1.f);
+  f.frame(kLoot, 48, true);
+  f.frame(kLoot, 48, true);
   auto spacer = find_drag_tagged(DragTag::Spacer);
   CHECK(spacer.valid());
   const float growing = spacer.asE().get<UIComponent>().rect().height;
@@ -218,9 +218,9 @@ TEST(the_gap_grows_when_it_opens_in_another_group) {
                    .height,
                56.f);
   const EntityID card = f.h.find("card_A")->id;
-  f.drag_to(kLoot, 230, 10); // let go well away from the gap
+  f.drag_to(kLoot, 230, 10);
   f.frame(kLoot, 230, false);
-  f.frame(kLoot, 230, false); // the model moves A into loot on this build
+  f.frame(kLoot, 230, false);
   CHECK(f.h.find("card_A")->id == card);
   CHECK(f.h.find("card_A")->parent == f.h.find("loot")->id);
   CHECK(ui::UICollectionHolder::getEntityForID(card)
@@ -259,7 +259,7 @@ TEST(a_throw_carries_into_the_settle_before_it_lands) {
   Env &f = env();
   f.reset();
   f.pick_up(kShop, 48);
-  f.drag_to(kShop, 235, 6); // thrown down the list, still moving at release
+  f.drag_to(kShop, 235, 6);
   f.frame(kShop, 235, false);
   CHECK(f.state->settling);
   CHECK(f.state->settle_velocity.y > 400.f);
@@ -301,7 +301,7 @@ TEST(escape_springs_home) {
 TEST(reduced_motion_and_no_opt_in_both_keep_the_old_drag) {
   for (bool reduced : {true, false}) {
     Env &f = env();
-    f.reset(false, reduced); // reduced case opts in, the other does not
+    f.reset(false, reduced);
     if (reduced) motion::set_reduced(true);
     f.pick_up(kShop, 48);
     f.drag_to(kShop, 230, 6);
@@ -320,7 +320,7 @@ TEST(reduced_motion_and_no_opt_in_both_keep_the_old_drag) {
 TEST(tabs_drag_to_reorder_and_out_of_the_strip) {
   Env &f = env();
   f.reset(true);
-  f.pick_up(100, 44);          // main.cpp
+  f.pick_up(100, 44);
   f.drag_to(620, 44, 24);
   f.frame(620, 44, true);
   f.frame(620, 44, false);
@@ -339,7 +339,7 @@ TEST(tabs_drag_to_reorder_and_out_of_the_strip) {
     CHECK(f.state->drag_outs[0].source_group_id.rfind("tabs:", 0) == 0);
     CHECK(f.state->drag_outs[0].release_rect.y > 200);
   }
-  CHECK(f.tabs.size() == 4); // nothing reordered behind the screen's back
+  CHECK(f.tabs.size() == 4);
 }
 
 int main() { return ui_test::run_registered_tests("drag motion tests"); }

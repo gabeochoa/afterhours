@@ -2059,7 +2059,7 @@ inline Vector2Type drag_pointer_velocity(const DragGroupState &state) {
   Vector2Type v{(last.pos.x - first->pos.x) / span,
                 (last.pos.y - first->pos.y) / span};
   const float speed = std::sqrt(v.x * v.x + v.y * v.y);
-  if (speed > 2500.f) { // a flick across the screen is not a throw that far
+  if (speed > 2500.f) {
     v.x *= 2500.f / speed;
     v.y *= 2500.f / speed;
   }
@@ -2434,7 +2434,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     if (ctx->mouse.just_pressed) {
       state->pointer_samples.clear();
       if (state->settling)
-        finish_settle(state); // a new press owns the screen now
+        finish_settle(state);
     }
     if (ctx->mouse.left_down || state->dragging) {
       state->pointer_samples.push_back(

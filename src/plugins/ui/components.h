@@ -914,7 +914,7 @@ struct HasDragPreview : BaseComponent {
 };
 
 struct DragMotion {
-  float lift_scale = 1.05f; // what hover_lift already uses
+  float lift_scale = 1.05f;
   float max_tilt_degrees = 4.f;
   bool shadow = true;
 };
