@@ -58,6 +58,17 @@ struct SliderStyle {
   Size handle_size = pixels(16.f);
   Size track_thickness = pixels(8.f);
 };
+// Pixels; unset colors keep the theme.
+struct ToggleStyle {
+  float track_w = 52.f;
+  float track_h = 28.f;
+  float pad = 4.f; // track edge to knob, on every side
+  std::optional<Color> track_on;
+  std::optional<Color> track_off;
+  std::optional<Color> knob_on;
+  std::optional<Color> knob_off;
+  std::optional<Color> knob_border;
+};
 enum struct IconPosition { Left, Right };
 
 struct ComponentConfig {
@@ -254,6 +265,7 @@ struct ComponentConfig {
   std::optional<std::string> checkbox_unchecked_indicator;
 
   std::optional<SliderStyle> slider_style;
+  std::optional<ToggleStyle> toggle_style;
 
   // Glyphs on a toggle_switch track. Unset draws nothing.
   std::optional<std::string> toggle_on_indicator;
@@ -529,6 +541,10 @@ struct ComponentConfig {
 
   ComponentConfig &with_escape_blurs(bool blur = true) {
     text_escape_blurs = blur;
+    return *this;
+  }
+  ComponentConfig &with_toggle_style(const ToggleStyle &style) {
+    toggle_style = style;
     return *this;
   }
   ComponentConfig &with_toggle_indicators(const std::string &on,
@@ -1689,6 +1705,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
         merged.checkbox_unchecked_indicator = overrides.checkbox_unchecked_indicator;
     if (overrides.slider_style.has_value())
       merged.slider_style = overrides.slider_style;
+    if (overrides.toggle_style.has_value())
+      merged.toggle_style = overrides.toggle_style;
     if (overrides.toggle_on_indicator.has_value())
       if (merged.toggle_on_indicator != overrides.toggle_on_indicator) merged.toggle_on_indicator = overrides.toggle_on_indicator;
     if (overrides.toggle_off_indicator.has_value())

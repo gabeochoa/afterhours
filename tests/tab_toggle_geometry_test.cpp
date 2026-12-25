@@ -81,9 +81,9 @@ TEST(toggle_switch_label_track_gap_and_knob_insets) {
   h.layout_only();
 
   Rectangle row = rect_of(toggle);
-  UIComponent *label = h.find("toggle_label");
-  UIComponent *track = h.find("toggle_track");
-  UIComponent *knob = h.find("toggle_knob");
+  UIComponent *label = h.find("tgl_label");
+  UIComponent *track = h.find("tgl_track");
+  UIComponent *knob = h.find("tgl_knob");
   CHECK(label && track && knob);
   if (!label || !track || !knob)
     return;
