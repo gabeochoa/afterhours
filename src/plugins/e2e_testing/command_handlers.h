@@ -921,7 +921,7 @@ void register_typed(SystemManager &sm, std::string name, Defaults defaults,
         }(std::index_sequence_for<Args...>{});
     });
 }
-}  // namespace typed_command_detail
+}
 
 // Trailing std::optional<T> arguments may be omitted; present ones must parse.
 template <typename... Args, typename Fn>

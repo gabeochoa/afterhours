@@ -85,7 +85,7 @@ TEST(optional_arguments_may_be_left_off_the_line) {
   auto &many = f.run("spawn_ball", {"left", "right"});
   CHECK(!many.succeeded());
   CHECK(many.error_message == "spawn_ball takes 0 to 1 arguments, got 2");
-  CHECK(sides.size() == 2); // wrong arity never calls the handler
+  CHECK(sides.size() == 2);
 }
 
 TEST(tolerance_trailers_and_bad_present_arguments) {
@@ -107,7 +107,7 @@ TEST(tolerance_trailers_and_bad_present_arguments) {
   CHECK(!bad.succeeded());
   CHECK(bad.error_message ==
         "expect_hand_at: cannot parse argument 4 'wide'");
-  CHECK(tolerances.size() == 2); // a bad optional is not an absent one
+  CHECK(tolerances.size() == 2);
 }
 
 TEST(defaults_fill_the_trailing_arguments) {
