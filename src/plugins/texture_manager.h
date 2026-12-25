@@ -1,4 +1,3 @@
-
 #pragma once
 #include "../config.h"
 #include "../developer.h"
@@ -14,7 +13,7 @@ using Texture = raylib::Texture2D;
 using Color = raylib::Color;
 
 } // namespace texture_manager
-// No filter default here: draw_api.h gives it once.
+// Filter default given once in draw_api.h.
 void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
                       Vector2Type origin, float rotation, ColorType tint,
                       int filter);

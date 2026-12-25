@@ -1,6 +1,6 @@
 #pragma once
 
-// Backend bodies then common tessellation (it calls primitives).
+// Backend first: tessellation calls primitives.
 
 #include "drawing_helpers.h"
 
@@ -43,9 +43,7 @@ normalized_gradient_stops(std::span<const GradientStop> stops) {
 
 namespace detail {
 
-// A rounded-rect outline, held on the stack. Segments clamp at 64 per
-// corner, which is smoother than any UI corner needs and keeps a gradient
-// from allocating in the render pass.
+// Stack; 64 segments/corner max.
 struct GradientPolygon {
   std::array<Vector2Type, 4 * 65 + 8> points{};
   size_t count = 0;
@@ -62,10 +60,7 @@ struct GradientPolygon {
   }
 };
 
-// The same perimeter walk as draw_uniform_border, so a gradient and the
-// border around it agree about where the corner is. A sharp corner
-// contributes its one point and a rounded one its arc; the straight edges
-// are just the chords between consecutive corners.
+// Same walk as border: corners agree.
 AH_DEF GradientPolygon rounded_gradient_polygon(RectangleType rect,
                                                 float roundness, int segments,
                                                 std::bitset<4> corners) {
@@ -94,11 +89,7 @@ AH_DEF GradientPolygon rounded_gradient_polygon(RectangleType rect,
   return polygon;
 }
 
-// Sutherland-Hodgman against one slab of the gradient axis. This is what
-// makes interior stops exact: colour is only linear between two stops, so
-// a triangle crossing a stop would smear the kink across itself and the
-// result would depend on the tessellation. Inside a slab the colour is
-// affine in position, and vertex interpolation reproduces it exactly.
+// Slab per stop: color affine inside.
 AH_DEF GradientPolygon clip_gradient_slab(const GradientPolygon &polygon,
                                           bool horizontal, float lo,
                                           float hi) {
@@ -128,7 +119,7 @@ AH_DEF GradientPolygon clip_gradient_slab(const GradientPolygon &polygon,
   return current;
 }
 
-// `stops` is normalized: at least two, in order, covering 0..1.
+// Stops normalized, covering 0..1.
 AH_DEF void draw_rounded_gradient_stops(RectangleType rect, float roundness,
                                         int segments, std::bitset<4> corners,
                                         std::span<const GradientStop> stops,
@@ -163,14 +154,13 @@ AH_DEF void draw_rounded_gradient_stops(RectangleType rect, float roundness,
     const GradientStop &a = stops[i];
     const GradientStop &b = stops[i + 1];
     if (!(b.position > a.position))
-      continue; // a hard edge: the slabs beside it own both sides
+      continue; // hard edge: slabs own both sides
     const GradientPolygon slab = clip_gradient_slab(
         polygon, horizontal, origin + extent * a.position,
         origin + extent * b.position);
     if (slab.count < 3)
       continue;
-    // The slab is convex, being part of a convex outline, so a fan from its
-    // first point tiles it.
+    // Convex slab: fan tiles it.
     std::array<Vector2Type, 3 * 268> points{};
     std::array<Color, 3 * 268> colors{};
     size_t count = 0;
@@ -191,7 +181,7 @@ AH_DEF void draw_rounded_gradient_stops(RectangleType rect, float roundness,
   }
 }
 
-} // namespace detail
+}
 
 AH_DEF void draw_rectangle_rounded_gradient(const RectangleType rect,
                                             const float roundness,
@@ -296,8 +286,7 @@ AH_DEF void spline_record_bounds(const Vector2Type *points,
                   color, "");
 }
 
-// Sample a curve segment into thick line pieces; joints get a disc so
-// thick segments do not gap at bends (raylib splines join the same way).
+// Joint discs stop bend gaps.
 template <typename Sample>
 void draw_spline_sampled(Sample sample, const float thickness,
                                 const Color color) {
@@ -311,7 +300,7 @@ void draw_spline_sampled(Sample sample, const float thickness,
     prev = cur;
   }
 }
-} // namespace detail
+}
 
 AH_DEF void draw_spline_linear(const Vector2Type *points,
                                const int point_count, const float thickness,
@@ -405,4 +394,4 @@ AH_DEF void draw_spline_segment_catmull_rom(const Vector2Type p1,
       thickness, color);
 }
 
-} // namespace afterhours
+}

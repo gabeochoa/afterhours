@@ -1,6 +1,6 @@
 #pragma once
 
-// stb_image here only: load_texture reads a file header.
+// stb_image here only: file header.
 
 #include "drawing_helpers.h"
 
@@ -191,7 +191,7 @@ AH_DEF bool check_collision_point_line(Vector2Type point, Vector2Type p1,
   t = std::clamp(t, 0.f, 1.f);
   const float nx = p1.x + t * dx - point.x;
   const float ny = p1.y + t * dy - point.y;
-  // Strict < matches raylib's CheckCollisionPointLine boundary.
+  // Strict <, as raylib.
   return nx * nx + ny * ny < threshold * threshold;
 }
 AH_DEF bool check_collision_recs(RectangleType a, RectangleType b) {
@@ -256,13 +256,12 @@ AH_DEF void draw_triangle_lines(Vector2Type a, Vector2Type b, Vector2Type c,
   draw_triangle(a, b, c, color);
 }
 namespace detail {
-// The rounded-gradient tessellation already recorded itself as one
-// gradient call; the budget still pays for its triangles.
+// Budget still pays for triangles.
 AH_DEF void draw_vertex_colored_triangles(const Vector2Type *, const Color *,
                                           size_t count) {
   psx::budget::add_primitives(count / 3);
 }
-} // namespace detail
+}
 AH_DEF void draw_poly(Vector2Type, int, float, float, Color) {
   log_error("@notimplemented draw_poly");
 }
@@ -314,11 +313,10 @@ AH_DEF void end_texture_mode() {
 }
 
 namespace graphics {
-// Headless record-only clear, mirroring the none backend stub.
 AH_DEF void clear_background(Color c) {
   capture::record("clear", RectangleType{0, 0, 0, 0}, c, "");
 }
-} // namespace graphics
+}
 
 AH_DEF void copy_screen_to_render_texture(graphics::RenderTextureType &, RectangleType) {
   log_error("@notimplemented copy_screen_to_render_texture");

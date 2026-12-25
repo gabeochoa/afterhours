@@ -1,6 +1,5 @@
 #pragma once
 
-// Common drawing; tessellation in impl, RAII/thin wrappers here.
 
 #include <algorithm>
 #include <bitset>

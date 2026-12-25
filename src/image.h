@@ -15,7 +15,6 @@
 #include "drawing_helpers.h"
 #include "logging.h"
 
-// Used to arrive through drawing bodies compiled units don't see.
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
 #include "graphics.h"
 #endif

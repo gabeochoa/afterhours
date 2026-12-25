@@ -1,4 +1,4 @@
-// Sokol Apple drawing; not the game's SOKOL_IMPL unit.
+// Not the game's SOKOL_IMPL unit.
 
 #include "../config.h"
 

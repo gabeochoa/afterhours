@@ -13,29 +13,14 @@
 
 namespace afterhours {
 
-// ---------------------------------------------------------------------------
-// Draw recording
-//
-// This backend exists so the library builds and runs with no GPU. Logging an
-// error per draw call made it useless for testing the render path, which is a
-// large part of why rendering.h had no coverage at all -- the imm test harness
-// only ever ran autolayout.
-//
-// Recording instead costs nothing and lets a test assert on what was drawn
-// (which text, which colour, which rect) with no window, no font, no GPU. Only
-// the ops the UI render path actually emits are recorded; the rest still log,
-// because an unimplemented call reached by accident should still be loud.
-//
-// Tests are responsible for clearing between frames -- see clear_draw_calls().
-// ---------------------------------------------------------------------------
+// Record UI ops; tests clear between frames.
 
 
 AH_DEF void draw_text_ex(const afterhours::Font, const char *text,
                          const Vector2Type position, const float font_size,
                          const float, const Color color, const float,
                          const float, const float) {
-  // Height is the font size, matching raylib, so a geometry assertion reads
-  // the same on either backend.
+  // Height = font size, as raylib.
   capture::record("text", RectangleType{position.x, position.y, 0.f, font_size},
                   color, text ? text : "");
 }
@@ -65,8 +50,6 @@ AH_DEF void draw_rectangle_rounded_rotated(const RectangleType rect, const float
                                            const std::bitset<4>, const float) {
   capture::record("rectangle_rounded", rect, color);
 }
-// Every outline goes through here -- borders and the focus ring -- so it has
-// to record, not stub, or neither is observable in a test.
 AH_DEF void draw_rectangle_rounded_lines(const RectangleType rect, const float,
                                          const int, const Color color,
                                          const std::bitset<4>) {
@@ -77,8 +60,6 @@ AH_DEF void draw_rectangle_rounded_lines_ex(const RectangleType rect,
                                             const float, const Color color) {
   capture::record("rectangle_rounded_lines", rect, color);
 }
-// Recorded like the other UI fills: gradient tests assert on the stops and
-// rect the renderers emitted.
 AH_DEF void draw_rectangle_gradient_v(const RectangleType rect,
                                       const Color from, const Color to) {
   capture::record_gradient(false, rect, from, to);
@@ -144,7 +125,6 @@ AH_DEF void draw_text_pro(const afterhours::Font, const char *text,
   capture::record("text", RectangleType{position.x, position.y, 0.f, font_size},
                   color, text ? text : "");
 }
-// Bookkeeping only, so capture tests can assert transition counts.
 AH_DEF void set_blend_mode(blend::Mode mode) {
   if (mode == blend::detail::current_mode())
     return;
@@ -186,8 +166,6 @@ AH_DEF void draw_line(int, int, int, int, Color) {
 }
 AH_DEF void draw_line_ex(Vector2Type start, Vector2Type end, float thickness,
                          Color color) {
-  // Recorded rather than unimplemented: a dashed polyline is a run of these,
-  // and a test asserting on the pattern has nothing else to read.
   capture::record("line", RectangleType{start.x, start.y, end.x - start.x,
                                         end.y - start.y},
                   color, "");
@@ -206,7 +184,7 @@ AH_DEF bool check_collision_point_line(Vector2Type point, Vector2Type p1,
   t = std::clamp(t, 0.f, 1.f);
   const float nx = p1.x + t * dx - point.x;
   const float ny = p1.y + t * dy - point.y;
-  // Strict < matches raylib's CheckCollisionPointLine boundary.
+  // Strict <, as raylib.
   return nx * nx + ny * ny < threshold * threshold;
 }
 AH_DEF bool check_collision_recs(RectangleType a, RectangleType b) {
@@ -251,8 +229,6 @@ AH_DEF void draw_ellipse(int, int, float, float, Color) {
 AH_DEF void draw_ellipse_lines(int, int, float, float, Color) {
   log_error("@notimplemented draw_ellipse_lines");
 }
-// Recorded as the triangle's bounding box: enough for a test to assert a
-// callout tail exists and points the right way, without a polygon in DrawCall.
 AH_DEF void draw_quad(const Vector2Type (&)[4], Color) {
   warn_once(0, "@notimplemented draw_quad on the none backend");
 }
@@ -271,11 +247,9 @@ AH_DEF void draw_triangle_lines(Vector2Type a, Vector2Type b, Vector2Type c,
   draw_triangle(a, b, c, color);
 }
 namespace detail {
-// The rounded-gradient tessellation already recorded itself as one
-// gradient call, and there is no GPU here to give the triangles to.
 AH_DEF void draw_vertex_colored_triangles(const Vector2Type *, const Color *,
                                           size_t) {}
-} // namespace detail
+}
 AH_DEF void draw_poly(Vector2Type, int, float, float, Color) {
   log_error("@notimplemented draw_poly");
 }
@@ -294,7 +268,7 @@ AH_DEF afterhours::Font &default_font_override() {
   static afterhours::Font font{};
   return font;
 }
-} // namespace detail
+}
 
 AH_DEF void set_default_font(afterhours::Font font) {
   detail::default_font_override() = font;
@@ -331,12 +305,10 @@ AH_DEF void end_texture_mode() {
 }
 
 namespace graphics {
-// Headless record-only clear: the none backend has no GPU target, so record
-// the clear colour for draw-call assertions (mirrors backend_clear_screen_buffers).
 AH_DEF void clear_background(Color c) {
   capture::record("clear", RectangleType{0, 0, 0, 0}, c, "");
 }
-} // namespace graphics
+}
 
 AH_DEF void copy_screen_to_render_texture(graphics::RenderTextureType &, RectangleType) {
   log_error("@notimplemented copy_screen_to_render_texture");
@@ -392,7 +364,7 @@ AH_DEF TextureType load_texture(const char *) {
   return TextureType{};
 }
 
-// Records draws rather than issuing them; uploads here return empty by design.
+// Uploads return empty by design.
 AH_DEF bool texture_is_usable() { return false; }
 
 AH_DEF TextureType load_texture_from_rgba(const std::uint8_t *, int, int,
@@ -624,6 +596,6 @@ AH_DEF std::uint32_t backend_get_texture_id_default() { return 0; }
 AH_DEF std::uint32_t backend_get_shader_id_default() { return 0; }
 
 AH_DEF ShaderLocs backend_get_shader_locs_default() { return ShaderLocs{}; }
-} // namespace detail_lowlevel
+}
 
-} // namespace afterhours
+}

@@ -1,6 +1,6 @@
 #pragma once
 
-// graphics.h first: sokol declaration order and pass state.
+// graphics.h first: declaration order.
 
 #include "drawing_helpers.h"
 
@@ -20,7 +20,7 @@ namespace afterhours {
 
 namespace metal_draw_detail {
 AH_DEF void set_color(const Color c) { sgl_c4b(c.r, c.g, c.b, c.a); }
-} // namespace metal_draw_detail
+}
 
 
 AH_DEF void draw_text_ex(const afterhours::Font font, const char *content,
@@ -43,10 +43,7 @@ AH_DEF void draw_text_ex(const afterhours::Font font, const char *content,
   std::string shown;
   content = afterhours::drawable_text(fid, content, shown);
 
-  // Rasterise glyphs at native DPI for crisp text on Retina displays.
-  // We scale the fontstash size up by dpi_scale and draw in a coordinate
-  // space that is 1/dpi_scale, so the resulting quads land at the correct
-  // logical pixel position.
+  // Glyphs at DPI, coords logical.
   float dpi = graphics::metal_detail::dpi_scale();
   fonsSetSpacing(ctx, (spacing - 1.f) * dpi);
   if (dpi > 1.01f) {
@@ -150,25 +147,21 @@ AH_DEF void draw_rectangle_rounded(
   const int segs = (segments > 0) ? segments : 8;
   const float PI_HALF = PI * 0.5f;
 
-  // Bit layout: 3=TL, 2=TR, 1=BL, 0=BR
+  // Bits: 3=TL 2=TR 1=BL 0=BR.
   float rTL = corners.test(3) ? r : 0.0f;
   float rTR = corners.test(2) ? r : 0.0f;
   float rBL = corners.test(1) ? r : 0.0f;
   float rBR = corners.test(0) ? r : 0.0f;
 
-  // Center of the rectangle for triangle fan
   float cx = x + w * 0.5f;
   float cy = y + h * 0.5f;
 
   metal_draw_detail::set_color(color);
 
-  // Helper: emit a corner arc as triangles from center
   auto emit_corner_arc = [&](float cornerX, float cornerY, float radius,
                              float startAngle) {
     if (radius <= 0.0f) {
-      // Emit nothing: the edge triangles already reach the corner point, so
-      // the centre fan tiles it. A 2-vertex triangle here drew a diagonal
-      // slice on any mixed round/sharp config.
+      // Sharp corner: edge triangles already tile it.
       return;
     }
     for (int i = 0; i < segs; i++) {
@@ -185,11 +178,8 @@ AH_DEF void draw_rectangle_rounded(
     }
   };
 
-  // Build rounded rect as triangles from center to perimeter
-  // Top-left corner arc (center at x+rTL, y+rTL), angles PI to 1.5*PI
   emit_corner_arc(x + rTL, y + rTL, rTL, PI);
 
-  // Top edge: TL arc end -> TR arc start
   sgl_begin_triangles();
   metal_draw_detail::set_color(color);
   sgl_v2f(cx, cy);
@@ -197,10 +187,8 @@ AH_DEF void draw_rectangle_rounded(
   sgl_v2f(x + w - rTR, y);
   sgl_end();
 
-  // Top-right corner arc (center at x+w-rTR, y+rTR), angles -PI/2 to 0
   emit_corner_arc(x + w - rTR, y + rTR, rTR, -PI_HALF);
 
-  // Right edge: TR arc end -> BR arc start
   sgl_begin_triangles();
   metal_draw_detail::set_color(color);
   sgl_v2f(cx, cy);
@@ -208,10 +196,8 @@ AH_DEF void draw_rectangle_rounded(
   sgl_v2f(x + w, y + h - rBR);
   sgl_end();
 
-  // Bottom-right corner arc (center at x+w-rBR, y+h-rBR), angles 0 to PI/2
   emit_corner_arc(x + w - rBR, y + h - rBR, rBR, 0.0f);
 
-  // Bottom edge: BR arc end -> BL arc start
   sgl_begin_triangles();
   metal_draw_detail::set_color(color);
   sgl_v2f(cx, cy);
@@ -219,10 +205,8 @@ AH_DEF void draw_rectangle_rounded(
   sgl_v2f(x + rBL, y + h);
   sgl_end();
 
-  // Bottom-left corner arc (center at x+rBL, y+h-rBL), angles PI/2 to PI
   emit_corner_arc(x + rBL, y + h - rBL, rBL, PI_HALF);
 
-  // Left edge: BL arc end -> TL arc start
   sgl_begin_triangles();
   metal_draw_detail::set_color(color);
   sgl_v2f(cx, cy);
@@ -279,40 +263,32 @@ AH_DEF void draw_rectangle_rounded_lines(
   sgl_begin_line_strip();
   metal_draw_detail::set_color(color);
 
-  // Top edge (left to right)
   sgl_v2f(x + rTL, y);
   sgl_v2f(x + w - rTR, y);
 
-  // Top-right arc
   for (int i = 0; i <= segs; i++) {
     float a =
         -PI_HALF + PI_HALF * static_cast<float>(i) / static_cast<float>(segs);
     sgl_v2f(x + w - rTR + rTR * cosf(a), y + rTR + rTR * sinf(a));
   }
 
-  // Right edge
   sgl_v2f(x + w, y + h - rBR);
 
-  // Bottom-right arc
   for (int i = 0; i <= segs; i++) {
     float a = PI_HALF * static_cast<float>(i) / static_cast<float>(segs);
     sgl_v2f(x + w - rBR + rBR * cosf(a), y + h - rBR + rBR * sinf(a));
   }
 
-  // Bottom edge (right to left)
   sgl_v2f(x + rBL, y + h);
 
-  // Bottom-left arc
   for (int i = 0; i <= segs; i++) {
     float a =
         PI_HALF + PI_HALF * static_cast<float>(i) / static_cast<float>(segs);
     sgl_v2f(x + rBL + rBL * cosf(a), y + h - rBL + rBL * sinf(a));
   }
 
-  // Left edge
   sgl_v2f(x, y + rTL);
 
-  // Top-left arc
   for (int i = 0; i <= segs; i++) {
     float a = PI +
               PI_HALF * static_cast<float>(i) / static_cast<float>(segs);
@@ -406,10 +382,7 @@ AH_DEF void draw_circle_gradient(int centerX, int centerY, float radius,
   sgl_end();
 }
 
-// Draw a 9-slice (NPatch) texture stretched to fill dest. The corners (left,
-// top, right, bottom pixel insets) stay fixed-size; the edges stretch along one
-// axis and the center stretches both ways -> 9 textured quads. Matches raylib's
-// DrawTextureNPatch with NPATCH_NINE_PATCH (source = full texture).
+// Matches raylib NPATCH_NINE_PATCH.
 AH_DEF void draw_texture_npatch(const TextureType tex,
                                 const RectangleType dest, int left, int top,
                                 int right, int bottom, const Color tint) {
@@ -419,7 +392,6 @@ AH_DEF void draw_texture_npatch(const TextureType tex,
   const float tw = tex.width;
   const float th = tex.height;
 
-  // Destination X seams: [x0 | x1 .. x2 | x3]; center = dest minus corners.
   const float dx0 = dest.x;
   const float dx1 = dest.x + static_cast<float>(left);
   const float dx2 = dest.x + dest.width - static_cast<float>(right);
@@ -429,7 +401,6 @@ AH_DEF void draw_texture_npatch(const TextureType tex,
   const float dy2 = dest.y + dest.height - static_cast<float>(bottom);
   const float dy3 = dest.y + dest.height;
 
-  // Source seams in UV space (full texture split by the same pixel insets).
   const float ux0 = 0.0f;
   const float ux1 = static_cast<float>(left) / tw;
   const float ux2 = (tw - static_cast<float>(right)) / tw;
@@ -467,16 +438,12 @@ AH_DEF void draw_texture_npatch(const TextureType tex,
   sgl_disable_texture();
 }
 
-// Draw a ring segment (annular sector) between innerRadius and outerRadius,
-// sweeping from startAngle to endAngle (degrees). Matches raylib's DrawRing:
-// filled with a quad strip between the two radii.
 AH_DEF void draw_ring_segment(float centerX, float centerY, float innerRadius,
                               float outerRadius, float startAngle,
                               float endAngle, int segments, Color color) {
   if (startAngle == endAngle)
     return;
 
-  // Ensure outer >= inner (raylib swaps if reversed).
   if (outerRadius < innerRadius) {
     float tmp = outerRadius;
     outerRadius = innerRadius;
@@ -485,7 +452,6 @@ AH_DEF void draw_ring_segment(float centerX, float centerY, float innerRadius,
   if (outerRadius <= 0.0f)
     outerRadius = 0.1f;
 
-  // Normalise so we always sweep from the smaller to the larger angle.
   if (endAngle < startAngle) {
     float tmp = startAngle;
     startAngle = endAngle;
@@ -493,7 +459,7 @@ AH_DEF void draw_ring_segment(float centerX, float centerY, float innerRadius,
   }
 
   if (segments < 4) {
-    // Estimate segments from a smooth-error heuristic (matches raylib).
+    // Matches raylib heuristic.
     float th =
         acosf(2.0f * powf(1.0f - 0.5f / outerRadius, 2.0f) - 1.0f);
     segments =
@@ -502,7 +468,6 @@ AH_DEF void draw_ring_segment(float centerX, float centerY, float innerRadius,
       segments = 4;
   }
 
-  // Special case: a degenerate inner radius makes this a circle sector.
   const float stepLength =
       (endAngle - startAngle) / static_cast<float>(segments);
   float angle = startAngle;
@@ -522,8 +487,7 @@ AH_DEF void draw_ring_segment(float centerX, float centerY, float innerRadius,
     const float innerX1 = centerX + cosf(a1) * innerRadius;
     const float innerY1 = centerY + sinf(a1) * innerRadius;
 
-    // Two triangles form the quad between the inner and outer arc for this
-    // segment (winding matches raylib's DrawRing).
+    // Winding as raylib DrawRing.
     sgl_v2f(outerX0, outerY0);
     sgl_v2f(innerX0, innerY0);
     sgl_v2f(innerX1, innerY1);
@@ -537,14 +501,12 @@ AH_DEF void draw_ring_segment(float centerX, float centerY, float innerRadius,
   sgl_end();
 }
 
-// Draw a full ring (circle with a hole) — a ring segment sweeping 0..360.
 AH_DEF void draw_ring(float centerX, float centerY, float innerRadius,
                       float outerRadius, int segments, Color color) {
   draw_ring_segment(centerX, centerY, innerRadius, outerRadius, 0.0f, 360.0f,
                     segments, color);
 }
 
-// Draw a ring outline: outer arc, inner arc, and the two end caps.
 AH_DEF void draw_ring_lines(float centerX, float centerY, float innerRadius,
                             float outerRadius, float startAngle,
                             float endAngle, int segments, Color color) {
@@ -592,7 +554,6 @@ AH_DEF void draw_ring_lines(float centerX, float centerY, float innerRadius,
   sgl_end();
 }
 
-// Draw a rectangle rotated about `origin` (relative to rect's top-left).
 AH_DEF void draw_rectangle_pro(const RectangleType rect,
                                const Vector2Type origin, const float rotation,
                                const Color color) {
@@ -627,7 +588,6 @@ AH_DEF void draw_rectangle_pro(const RectangleType rect,
   sgl_end();
 }
 
-// Draw text rotated about `origin` (relative to position), clockwise degrees.
 AH_DEF void draw_text_pro(const afterhours::Font font, const char *content,
                           const Vector2Type position,
                           const Vector2Type origin, const float rotation,
@@ -651,8 +611,7 @@ AH_DEF void draw_text_pro(const afterhours::Font font, const char *content,
   fonsSetSpacing(ctx, (spacing - 1.f) * dpi);
   sgl_push_matrix();
   sgl_translate(position.x, position.y, 0.0f);
-  // Screen-space clockwise (raylib convention): in the y-down ortho a
-  // positive z-rotation already turns +x toward +y, so no negation.
+  // Y-down: positive z is clockwise.
   sgl_rotate(rotation, 0.0f, 0.0f, 1.0f);
   if (dpi > 1.01f) {
     float inv = 1.0f / dpi;
@@ -666,12 +625,11 @@ AH_DEF void draw_text_pro(const afterhours::Font font, const char *content,
   sgl_pop_matrix();
 }
 
-// sokol has no rlSetBlendMode, so each mode is its own pipeline. Skipped when
 namespace detail_lowlevel {
 void apply_state_pipeline();
-} // namespace detail_lowlevel
+}
 
-// already active: a pipeline swap breaks the batch.
+// Pipeline swap breaks batch; skip if active.
 AH_DEF void apply_blend_separate(const blend::Separate &separate) {
   (void)separate;
   detail_lowlevel::apply_state_pipeline();
@@ -710,7 +668,7 @@ AH_DEF void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_sh
 AH_DEF void end_shader_mode() { graphics::end_shader_mode(); }
 
 AH_DEF void begin_scissor_mode(int x, int y, int w, int h) {
-  // Scissor operates in framebuffer pixels; scale logical coords by DPI.
+  // Framebuffer pixels: scale by DPI.
   float dpi = graphics::metal_detail::dpi_scale();
   sgl_scissor_rect(
       static_cast<int>(static_cast<float>(x) * dpi),
@@ -721,7 +679,6 @@ AH_DEF void begin_scissor_mode(int x, int y, int w, int h) {
 }
 
 AH_DEF void end_scissor_mode() {
-  // Reset scissor to full viewport (framebuffer pixels)
   sgl_scissor_rect(0, 0, graphics::metal_detail::screen_w(),
                    graphics::metal_detail::screen_h(), true);
 }
@@ -821,7 +778,7 @@ AH_DEF bool check_collision_point_line(Vector2Type point, Vector2Type p1,
   const float proj_y = p1.y + t * vy;
   const float dx = point.x - proj_x;
   const float dy = point.y - proj_y;
-  // Strict < matches raylib's CheckCollisionPointLine boundary.
+  // Strict <, as raylib.
   return (dx * dx + dy * dy) < (threshold * threshold);
 }
 
@@ -896,18 +853,15 @@ AH_DEF void draw_circle_lines_v(Vector2Type center, float radius,
   sgl_end();
 }
 
-// Draw a filled circle sector (pie slice) from startAngle to endAngle
-// (degrees), as a triangle fan from the center. Matches raylib.
 AH_DEF void draw_circle_sector(Vector2Type center, float radius,
                                float startAngle, float endAngle, int segments,
                                Color color) {
   if (startAngle == endAngle)
-    return; // zero sweep: nothing to draw (matches draw_ring_segment; also
-            // avoids a 0/0 = NaN stepLength when segments is 0)
+    return;
+            // Avoids 0/0 NaN at zero segments.
   if (radius <= 0.0f)
     radius = 0.1f;
 
-  // Sweep from smaller to larger angle.
   if (endAngle < startAngle) {
     float tmp = startAngle;
     startAngle = endAngle;
@@ -940,13 +894,12 @@ AH_DEF void draw_circle_sector(Vector2Type center, float radius,
   }
   sgl_end();
 }
-// Draw the outline of a circle sector: the two radii plus the arc.
 AH_DEF void draw_circle_sector_lines(Vector2Type center, float radius,
                                      float startAngle, float endAngle,
                                      int segments, Color color) {
   if (startAngle == endAngle)
-    return; // zero sweep: nothing to draw (matches draw_ring_segment; also
-            // avoids a 0/0 = NaN stepLength when segments is 0)
+    return;
+            // Avoids 0/0 NaN at zero segments.
   if (radius <= 0.0f)
     radius = 0.1f;
 
@@ -966,8 +919,7 @@ AH_DEF void draw_circle_sector_lines(Vector2Type center, float radius,
       segments = minSegments;
   }
 
-  // Draw the cap lines to the center only when the sector is not a full
-  // circle (matches raylib's showCapLines behaviour).
+  // No caps on full circle, as raylib.
   const bool showCapLines = (endAngle - startAngle) < 360.0f;
   const float stepLength =
       (endAngle - startAngle) / static_cast<float>(segments);
@@ -986,7 +938,6 @@ AH_DEF void draw_circle_sector_lines(Vector2Type center, float radius,
     sgl_v2f(center.x, center.y);
   sgl_end();
 }
-// Draw a filled ellipse as a triangle fan (a circle scaled per-axis).
 AH_DEF void draw_ellipse(int centerX, int centerY, float radiusH,
                          float radiusV, Color color) {
   constexpr int SEGMENTS = 36;
@@ -1005,7 +956,6 @@ AH_DEF void draw_ellipse(int centerX, int centerY, float radiusH,
   }
   sgl_end();
 }
-// Draw the outline of an ellipse as a closed line loop.
 AH_DEF void draw_ellipse_lines(int centerX, int centerY, float radiusH,
                                float radiusV, Color color) {
   constexpr int SEGMENTS = 36;
@@ -1061,9 +1011,7 @@ AH_DEF void draw_triangle_lines(Vector2Type v1, Vector2Type v2, Vector2Type v3,
 }
 
 namespace detail {
-// Triangles with a colour per vertex, for the shared rounded-gradient
-// tessellation. The caller records the shape once, so nothing here reaches
-// capture.
+// Caller records shape once.
 AH_DEF void draw_vertex_colored_triangles(const Vector2Type *points,
                                           const Color *colors, size_t count) {
   if (count < 3)
@@ -1075,10 +1023,8 @@ AH_DEF void draw_vertex_colored_triangles(const Vector2Type *points,
   }
   sgl_end();
 }
-} // namespace detail
+}
 
-// Draw a filled regular polygon (triangle fan from center). rotation in
-// degrees. Matches raylib's DrawPoly.
 AH_DEF void draw_poly(Vector2Type center, int sides, float radius,
                       float rotation, Color color) {
   if (sides < 3)
@@ -1099,7 +1045,6 @@ AH_DEF void draw_poly(Vector2Type center, int sides, float radius,
   }
   sgl_end();
 }
-// Draw the outline of a regular polygon as a closed line loop.
 AH_DEF void draw_poly_lines(Vector2Type center, int sides, float radius,
                             float rotation, Color color) {
   if (sides < 3)
@@ -1117,8 +1062,6 @@ AH_DEF void draw_poly_lines(Vector2Type center, int sides, float radius,
   }
   sgl_end();
 }
-// Draw a regular polygon outline with a given thickness, built from a quad
-// per edge (inner/outer offset). Matches raylib's DrawPolyLinesEx.
 AH_DEF void draw_poly_lines_ex(Vector2Type center, int sides, float radius,
                                float rotation, float lineThick, Color color) {
   if (sides < 3)
@@ -1145,8 +1088,6 @@ AH_DEF void draw_poly_lines_ex(Vector2Type center, int sides, float radius,
     const float innerX1 = center.x + cosf(a1) * innerRadius;
     const float innerY1 = center.y + sinf(a1) * innerRadius;
 
-    // Two triangles form the thick edge quad between this vertex and the
-    // next (winding matches raylib's DrawPolyLinesEx).
     sgl_v2f(outerX0, outerY0);
     sgl_v2f(innerX1, innerY1);
     sgl_v2f(innerX0, innerY0);
@@ -1169,7 +1110,7 @@ AH_DEF afterhours::Font &default_font_override() {
   static afterhours::Font font{};
   return font;
 }
-} // namespace detail
+}
 
 AH_DEF void set_default_font(afterhours::Font font) {
   detail::default_font_override() = font;
@@ -1182,10 +1123,7 @@ AH_DEF afterhours::Font get_default_font() {
 
 AH_DEF afterhours::Font get_unset_font() { return get_default_font(); }
 
-// Reused across render textures. Not destroyed on unload: sokol_gl's pipeline
-// pool is not reachable from here, so destroying a context strands its
-// pipelines. Bounded by the number of distinct format combinations, which is
-// one or two in practice.
+// Shared context: destroying strands pipelines.
 AH_DEF sgl_context sgl_context_for(sg_pixel_format color_fmt,
                                    sg_pixel_format depth_fmt, int sample_count) {
   struct Key {
@@ -1222,7 +1160,7 @@ AH_DEF graphics::RenderTextureType load_render_texture_with_samples(int w,
   rt.width = w;
   rt.height = h;
 
-  // Query swapchain defaults so render texture formats/sample counts match.
+  // Match swapchain formats/sample counts.
   const auto &env = sg_query_desc().environment.defaults;
   sg_pixel_format color_fmt = env.color_format;
   if (color_fmt == _SG_PIXELFORMAT_DEFAULT)
@@ -1247,7 +1185,7 @@ AH_DEF graphics::RenderTextureType load_render_texture_with_samples(int w,
   if (sg_query_image_state(color) != SG_RESOURCESTATE_VALID) {
     log_error("load_render_texture: color image creation failed ({}x{})", w, h);
     sg_destroy_image(color);
-    return rt; // empty (only width/height set) — caller sees invalid ids
+    return rt; // empty: invalid ids
   }
 
   sg_image_desc dd{};
@@ -1291,7 +1229,7 @@ AH_DEF graphics::RenderTextureType load_render_texture_with_samples(int w,
     return rt;
   }
 
-  // sokol validates that pairing: tex/capture read the 1x resolve image.
+  // Read 1x resolve image.
   sg_image resolve{};
   sg_view resolve_view{};
   if (sc > 1) {
@@ -1373,10 +1311,7 @@ AH_DEF graphics::RenderTextureType load_render_texture_with_samples(int w,
   rt.resolve_img_id = resolve.id;
   rt.resolve_view_id = resolve_view.id;
   rt.sampler_id = smp.id;
-  // One create per successful render target, as on raylib: the sokol
-  // images/views/sampler above are the creation. The sgl context is made
-  // lazily in begin_texture_mode and shared/cached per format, so it is
-  // not counted separately.
+  // One create per target; context cached.
   render_counters::note_create();
   return rt;
 }
@@ -1391,13 +1326,12 @@ AH_DEF graphics::RenderTextureType load_msaa_render_texture(int w, int h,
 }
 
 AH_DEF void unload_render_texture(graphics::RenderTextureType &rt) {
-  // Same post-shutdown case as unload_texture (a RenderTarget outliving
-  // graphics::shutdown): nothing left to release.
+  // Post-shutdown: nothing to release.
   if (!sg_isvalid()) {
     rt = {};
     return;
   }
-  // The sgl context is shared and outlives this texture, see sgl_context_for.
+  // Shared sgl context outlives texture.
   if (rt.tex_view_id)
     sg_destroy_view({rt.tex_view_id});
   if (rt.resolve_view_id)
@@ -1441,14 +1375,12 @@ AH_DEF void begin_texture_mode(graphics::RenderTextureType &rt) {
     log_warn("begin_texture_mode: cleared unbalanced begin_mode_2d stack");
   };
 
-  // If this render texture's pass is already active, continue drawing
-  // into the existing pass (matches Raylib's begin_texture_mode behavior).
+  // Active pass: continue into it.
   if (graphics::metal_detail::g_pass_active &&
       graphics::metal_detail::g_active_rt_color_view_id == rt.color_view_id) {
     return;
   }
 
-  // Flush and end the current pass (swapchain or another offscreen)
   if (graphics::metal_detail::g_pass_active) {
     unwind_camera_stack();
     if (graphics::metal_detail::g_fons_ctx)
@@ -1458,7 +1390,6 @@ AH_DEF void begin_texture_mode(graphics::RenderTextureType &rt) {
     graphics::metal_detail::g_pass_active = false;
   }
 
-  // Switch to the render texture's sgl context (matching pixel format)
   sgl_set_context({rt.sgl_ctx_id});
 
   sg_pass pass{};
@@ -1478,7 +1409,7 @@ AH_DEF void begin_texture_mode(graphics::RenderTextureType &rt) {
 
   sgl_defaults();
   if (rt.sample_count > 1) {
-    // sokol checks sample counts: blend here, not g_blend_pip.
+    // Sample counts checked: blend here.
     static std::unordered_map<uint32_t, uint32_t> msaa_blend_pips;
     auto it = msaa_blend_pips.find(rt.sgl_ctx_id);
     if (it == msaa_blend_pips.end()) {
@@ -1503,8 +1434,7 @@ AH_DEF void begin_texture_mode(graphics::RenderTextureType &rt) {
   };
   // clang-format on
   sgl_load_matrix(gl_to_metal);
-  // Logical, not physical: a supersampled target rasterises the same drawing
-  // into more pixels rather than shrinking it into a corner.
+  // Logical, not physical.
   const int s = rt.scale > 0 ? rt.scale : 1;
   sgl_ortho(0.0f, static_cast<float>(rt.width / s),
             static_cast<float>(rt.height / s), 0.0f, -1.0f, 1.0f);
@@ -1538,9 +1468,7 @@ AH_DEF void end_texture_mode() {
     graphics::metal_detail::g_active_rt_color_view_id = 0;
   }
 
-  // Restore the default sgl context (swapchain format).
-  // The caller is responsible for starting the next pass
-  // (via begin_drawing or another begin_texture_mode).
+  // Caller starts next pass.
   if (graphics::metal_detail::g_sgl_ready)
     sgl_set_context(sgl_default_context());
   graphics::metal_detail::g_in_texture_mode = false;
@@ -1680,7 +1608,6 @@ AH_DEF void draw_render_texture(const graphics::RenderTextureType &rt, float x,
     const float scan_h = static_cast<float>(rt.height);
     const float scan_w = static_cast<float>(rt.width);
 
-    // Approximate CRT scanlines from the ps1 post-process shader.
     sgl_begin_lines();
     sgl_c4b(0, 0, 0, 24);
     for (int yy = 1; yy < rt.height; yy += 2) {
@@ -1690,26 +1617,21 @@ AH_DEF void draw_render_texture(const graphics::RenderTextureType &rt, float x,
     }
     sgl_end();
 
-    // Subtle vignette approximation: darken the edges with translucent bands.
     const float band = std::max(8.0f, std::min(scan_w, scan_h) * 0.08f);
     sgl_begin_quads();
     sgl_c4b(0, 0, 0, 26);
-    // top
     sgl_v2f(x, y);
     sgl_v2f(x + scan_w, y);
     sgl_v2f(x + scan_w, y + band);
     sgl_v2f(x, y + band);
-    // bottom
     sgl_v2f(x, y + scan_h - band);
     sgl_v2f(x + scan_w, y + scan_h - band);
     sgl_v2f(x + scan_w, y + scan_h);
     sgl_v2f(x, y + scan_h);
-    // left
     sgl_v2f(x, y + band);
     sgl_v2f(x + band, y + band);
     sgl_v2f(x + band, y + scan_h - band);
     sgl_v2f(x, y + scan_h - band);
-    // right
     sgl_v2f(x + scan_w - band, y + band);
     sgl_v2f(x + scan_w, y + band);
     sgl_v2f(x + scan_w, y + scan_h - band);
@@ -1720,7 +1642,7 @@ AH_DEF void draw_render_texture(const graphics::RenderTextureType &rt, float x,
 
 namespace metal_texture_detail {
 sg_sampler make_sampler_for_filter(int filter, sg_wrap wrap);
-} // namespace metal_texture_detail
+}
 
 AH_DEF void draw_texture_pro(TextureType tex, RectangleType src,
                              RectangleType dest, Vector2Type origin,
@@ -1728,16 +1650,13 @@ AH_DEF void draw_texture_pro(TextureType tex, RectangleType src,
   if (tex.view_id == 0 || tex.width <= 0.0f || tex.height <= 0.0f)
     return;
 
-  // Source rect -> UV coordinates. Negative src.width/height flip the sampled
-  // region, matching raylib's DrawTexturePro.
+  // Negative src flips, as raylib.
   const float u0 = src.x / tex.width;
   const float v0 = src.y / tex.height;
   const float u1 = (src.x + src.width) / tex.width;
   const float v1 = (src.y + src.height) / tex.height;
 
-  // Rotate about the destination anchor (dest.x, dest.y); the quad is offset by
-  // -origin so that `origin` names the pivot point within the destination rect
-  // (matches raylib: it rotates around dest.{x,y} and subtracts origin).
+  // Pivot dest.x/y; quad offset -origin.
   const float x = dest.x - origin.x;
   const float y = dest.y - origin.y;
   const float w = dest.width;
@@ -1770,13 +1689,11 @@ AH_DEF void draw_texture_pro(TextureType tex, RectangleType src,
 
 AH_DEF void draw_texture_rec(TextureType tex, RectangleType src,
                              Vector2Type pos, Color tint) {
-  // raylib's DrawTextureRec == DrawTexturePro with dest at pos, dest size =
-  // |src| dimensions, no origin offset, no rotation.
   RectangleType dest{pos.x, pos.y, std::abs(src.width), std::abs(src.height)};
   draw_texture_pro(tex, src, dest, Vector2Type{0.0f, 0.0f}, 0.0f, tint);
 }
 
-// Provided by capture_impl.h, compiled only under SOKOL_METAL.
+// capture_impl.h, SOKOL_METAL only.
 #if defined(SOKOL_METAL)
 extern "C" bool metal_capture_render_texture(uint32_t color_img_id,
                                              int width, int height,
@@ -1820,9 +1737,7 @@ AH_DEF std::optional<RGBACapture>
 capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
   if (rt.color_img_id == 0)
     return {};
-  // The blit below waits for GPU completion; sokol pass work only
-  // reaches the GPU at sg_commit (frame end), so commit first or the
-  // wait deadlocks against the uncommitted pass.
+  // Commit first or GPU wait deadlocks.
   if (!graphics::metal_detail::g_pass_active &&
       graphics::metal_detail::g_frame_dirty) {
     sg_commit();
@@ -1913,16 +1828,11 @@ AH_DEF std::vector<uint8_t> capture_screen_to_memory() {
 
 namespace metal_texture_detail {
 
-// Map the afterhours filter constant to a sokol sampler filter. Both BILINEAR
-// and TRILINEAR use linear min/mag; TRILINEAR additionally uses a linear mipmap
-// filter (only meaningful when the image has mip levels).
 AH_DEF sg_sampler make_sampler_for_filter(int filter,
                                           sg_wrap wrap = SG_WRAP_CLAMP_TO_EDGE) {
   sg_sampler_desc sd{};
   sd.min_filter = SG_FILTER_LINEAR;
   sd.mag_filter = SG_FILTER_LINEAR;
-  // Textures now ship a mip chain, so NEAREST picks the closest level and
-  // TRILINEAR blends between two.
   sd.mipmap_filter =
       (filter == TEXTURE_FILTER_TRILINEAR) ? SG_FILTER_LINEAR : SG_FILTER_NEAREST;
   sd.wrap_u = wrap;
@@ -1931,10 +1841,7 @@ AH_DEF sg_sampler make_sampler_for_filter(int filter,
   return sg_make_sampler(&sd);
 }
 
-// Box-filter mip chain for a tightly-packed RGBA8 buffer, smallest level last.
-// sokol has no runtime mipmap generation -- levels have to be supplied at image
-// creation -- so without this a minified texture samples the full-res level and
-// thin high-contrast detail aliases.
+// Sokol: mip levels supplied at creation.
 AH_DEF std::vector<std::vector<unsigned char>>
 build_mip_chain(const unsigned char *rgba, int w, int h) {
   std::vector<std::vector<unsigned char>> levels;
@@ -1947,7 +1854,7 @@ build_mip_chain(const unsigned char *rgba, int w, int h) {
     std::vector<unsigned char> next(static_cast<size_t>(nw) * nh * 4);
     for (int y = 0; y < nh; y++) {
       for (int x = 0; x < nw; x++) {
-        // Source 2x2, clamped so odd dimensions reuse the last row/column.
+        // Clamped: odd dims reuse last row/column.
         const int x0 = std::min(x * 2, pw - 1);
         const int x1 = std::min(x * 2 + 1, pw - 1);
         const int y0 = std::min(y * 2, ph - 1);
@@ -1972,11 +1879,7 @@ build_mip_chain(const unsigned char *rgba, int w, int h) {
   return levels;
 }
 
-// sokol allows one sg_update_image per image per frame
-// (VALIDATE_UPDIMG_ONCE). Updates beyond the first in a frame queue
-// their full merged pixels here and flush on the next frame's draw or
-// readback; readbacks serve queued pixels directly so same-frame
-// update->readback still observes the new data.
+// One update/frame; queue, readback queued.
 struct TextureUpdateState {
   std::uint32_t last_frame = ~0u;
   std::vector<std::uint8_t> pending;
@@ -2009,9 +1912,6 @@ AH_DEF void flush_texture_update(std::uint32_t img_id, int w, int h) {
   it->second.pending.clear();
 }
 
-// Upload a tightly-packed RGBA8 pixel buffer to a new immutable GPU image and
-// build the matching view + sampler. Shared by load_texture and
-// load_texture_with_color_key. Returns an empty TextureType on failure.
 AH_DEF TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
                                             int h,
                                             int filter,
@@ -2022,9 +1922,7 @@ AH_DEF TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
   }
 
   sg_image_desc id{};
-  // Dynamic images take their pixels via sg_update_image below; immutable
-  // images bake them in at creation. from_rgba textures are dynamic so
-  // update_texture_rgba can rewrite them (raylib textures always can).
+  // from_rgba dynamic: rewritable.
   id.usage.immutable = !dynamic;
   id.usage.dynamic_update = dynamic;
   id.width = w;
@@ -2035,10 +1933,7 @@ AH_DEF TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
       static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
   const auto mips = build_mip_chain(rgba, w, h);
   id.num_mipmaps = 1 + static_cast<int>(mips.size());
-  // Dynamic images cannot be initialized with data
-  // (VALIDATE_IMAGEDESC_DYNAMIC_NO_DATA): their pixels go up through
-  // sg_update_image right after creation, recorded against the current
-  // frame so a same-frame update queues instead of double-updating.
+  // Dynamic: no initial data; update after.
   if (!dynamic) {
     for (size_t i = 0; i < mips.size(); i++) {
       id.data.mip_levels[i + 1].ptr = mips[i].data();
@@ -2062,11 +1957,9 @@ AH_DEF TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
     texture_update_state()[img.id].last_frame = graphics::metal_detail::g_frame_index;
   }
   if (sg_query_image_state(img) != SG_RESOURCESTATE_VALID) {
-    // Image creation failed (e.g. GPU OOM or sokol image pool exhausted).
-    // Bail before making the view/sampler — otherwise those GPU objects leak
-    // (the caller gets an empty TextureType and won't unload_texture it).
+    // Bail before view/sampler leak.
     log_error("load_texture_from_pixels: sg_make_image failed ({}x{})", w, h);
-    sg_destroy_image(img); // safe on a failed image; frees the pool slot
+    sg_destroy_image(img); // safe on failed image
     return TextureType{};
   }
 
@@ -2082,10 +1975,7 @@ AH_DEF TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
   }
 
   sg_sampler smp = make_sampler_for_filter(filter);
-  // Checked like the image and the view. Without this a texture past the
-  // sampler pool came back with a real width, real height, valid image and
-  // view ids and sampler_id 0, which every "did it load?" a caller can write
-  // reads as success.
+  // Sampler 0 would read as success.
   if (smp.id == 0) {
     log_error("load_texture_from_pixels: sg_make_sampler failed ({}x{}); the "
               "sampler pool is full, raise AFTERHOURS_SG_SAMPLER_POOL_SIZE",
@@ -2105,11 +1995,11 @@ AH_DEF TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
   return tex;
 }
 
-} // namespace metal_texture_detail
+}
 
 AH_DEF TextureType load_texture(const char *path) {
   int w = 0, h = 0, comp = 0;
-  // Force 4 channels (RGBA8) to match the fixed pixel format below.
+  // Force RGBA8.
   unsigned char *pixels = stbi_load(path, &w, &h, &comp, 4);
   if (pixels == nullptr) {
     log_error("load_texture: failed to load '{}': {}", path,
@@ -2121,7 +2011,7 @@ AH_DEF TextureType load_texture(const char *path) {
   return tex;
 }
 
-// sg_make_* is only valid once the backend is initialized.
+// Only once backend initialized.
 AH_DEF bool texture_is_usable() {
   return graphics::metal_detail::g_initialized;
 }
@@ -2223,8 +2113,7 @@ AH_DEF bool update_texture_rgba(TextureType texture,
   if (rgba.size() < static_cast<size_t>(uw) * static_cast<size_t>(uh) * 4)
     return false;
 
-  // sg_update_image rewrites the whole image, so a rect update merges
-  // into a readback of the current pixels first.
+  // Rect update merges into readback.
   std::vector<uint8_t> full;
   const uint8_t *pixels = rgba.data();
   if (rect) {
@@ -2251,9 +2140,7 @@ AH_DEF bool update_texture_rgba(TextureType texture,
 
   sg_image img{texture.img_id};
   if (!sg_query_image_desc(img).usage.dynamic_update) {
-    // Foreign immutable image (not created by our loaders, which are
-    // dynamic): sokol cannot rewrite it in place. Fail loud rather than
-    // swapping ids under the caller's handle.
+    // Immutable: fail loud, don't swap ids.
     log_error("update_texture_rgba: texture {} is immutable; recreate it "
               "with load_texture_from_rgba to update it",
               texture.img_id);
@@ -2282,9 +2169,7 @@ AH_DEF bool update_texture_rgba(TextureType texture,
 }
 
 AH_DEF void unload_texture(TextureType &texture) {
-  // Post-shutdown (an OwnedTexture outliving graphics::shutdown): the GPU is
-  // gone, so there is nothing to release; clear the handle instead of
-  // aborting inside sokol.
+  // Post-shutdown: clear handle.
   if (!sg_isvalid()) {
     texture = TextureType{};
     return;
@@ -2299,15 +2184,13 @@ AH_DEF void unload_texture(TextureType &texture) {
 }
 
 AH_DEF void gen_texture_mipmaps(TextureType &) {
-  // No-op: load_texture already builds and uploads the full chain, and sokol
-  // images are immutable so there is nothing to regenerate.
+  // Chain built at load; immutable.
 }
 
 AH_DEF void set_texture_filter(TextureType &texture, int filter) {
   if (texture.img_id == 0)
     return;
-  // Recreate the sampler with the requested filter. The old sampler is
-  // destroyed to avoid leaking a GPU sampler object.
+  // Destroy old sampler.
   sg_wrap wrap = SG_WRAP_CLAMP_TO_EDGE;
   if (texture.sampler_id) {
     wrap = sg_query_sampler_desc({texture.sampler_id}).wrap_u;
@@ -2350,8 +2233,6 @@ load_texture_with_color_key(const char *path, const Color key,
               stbi_failure_reason());
     return TextureType{};
   }
-  // Exact-match replace of `key` with `replacement` across the RGBA buffer,
-  // matching raylib's ImageColorReplace behavior.
   const size_t count = static_cast<size_t>(w) * static_cast<size_t>(h);
   for (size_t i = 0; i < count; ++i) {
     unsigned char *px = pixels + i * 4;
@@ -2373,8 +2254,7 @@ load_texture_with_color_key(const char *path, const Color key,
 namespace detail_lowlevel {
 void apply_state_pipeline();
 
-// Depth/cull state rides the blend pipeline cache: every combination of
-// (blend, depth test, depth write, culling) is its own sgl pipeline.
+// Each state combination its own pipeline.
 struct GlState {
   bool depth_test = true;
   bool depth_write = true;
@@ -2483,7 +2363,7 @@ AH_DEF MatrixType backend_get_matrix_transform() {
 AH_DEF void backend_set_clip_planes(float, float) {}
 AH_DEF void backend_set_clear_color(Color) {}
 AH_DEF void backend_clear_screen_buffers(Color color) {
-  // No pass-level clear mid-frame: paint the viewport with the color.
+  // No mid-frame clear: paint viewport.
   const float w = static_cast<float>(graphics::get_screen_width());
   const float h = static_cast<float>(graphics::get_screen_height());
   draw_rectangle(RectangleType{0, 0, w, h}, color);
@@ -2530,7 +2410,7 @@ AH_DEF void backend_flush_draw_batch() {
   backend_begin_draw(mode);
 }
 AH_DEF bool backend_check_draw_batch_limit(int vertices) {
-  // sokol-gl vertex buffer holds 262144 vertices (sgl_desc in backend).
+  // Vertex buffer: 262144.
   if (state().batch_vertices + vertices <= 262144)
     return false;
   backend_flush_draw_batch();
@@ -2663,7 +2543,7 @@ AH_DEF void backend_unload_vertex_buffer(std::uint32_t id) {
   auto it = vbos().find(id);
   if (it == vbos().end())
     return;
-  // Post-shutdown: drop the CPU record without touching the dead GPU.
+  // Post-shutdown: drop CPU record.
   if (!sg_isvalid()) {
     vbos().erase(it);
     return;
@@ -2726,7 +2606,7 @@ AH_DEF float read_attrib(const VboState &buf, const VaoAttrib &a, int vertex,
   const int stride = a.stride > 0 ? a.stride : a.components * 4;
   const size_t base = static_cast<size_t>(a.offset) +
                       static_cast<size_t>(vertex) * stride;
-  if (a.type == 1) { // unsigned byte
+  if (a.type == 1) {
     const size_t off = base + static_cast<size_t>(component);
     if (off >= buf.cpu.size())
       return 0.f;
@@ -2764,10 +2644,7 @@ AH_DEF void draw_vao_replay(int count, int instances, bool indexed) {
   auto pos_it = vbos().find(pos.buffer);
   if (pos_it == vbos().end())
     return;
-  // Default-shader replay: position (loc 0), texcoord (1), color (5),
-  // other locs read as instance data only when loc 0..5 cover them via
-  // divisor attributes feeding position offsets is out of scope; instanced
-  // attributes beyond color are ignored on sokol (custom shaders only).
+  // Instanced beyond color ignored on sokol.
   sgl_begin_triangles();
   for (int inst = 0; inst < instances; inst++) {
     for (int i = 0; i < count; i++) {
@@ -2803,8 +2680,7 @@ AH_DEF void draw_vao_replay(int count, int instances, bool indexed) {
       };
       const float x = fetch(0, 0), y = fetch(0, 1), z = fetch(0, 2);
       const float u = fetch(1, 0), v = fetch(1, 1);
-      // Absent color attribute reads as white (GL default attrib value
-      // is white for color in the sgl default shader path).
+      // Absent color reads white.
       const bool has_color = vao.attribs[2].enabled;
       const float r = has_color ? fetch(2, 0) : 1.f;
       const float g = has_color ? fetch(2, 1) : 1.f;
@@ -2834,14 +2710,14 @@ AH_DEF void backend_draw_vertex_array_elements_instanced(int count,
   draw_vao_replay(count, instances, true);
 }
 AH_DEF void backend_set_uniform(int loc, const void *, int type, int) {
-  if (loc == 6) // matrix_mvp handled via sgl matrices by callers
+  if (loc == 6) // MVP via sgl matrices
     return;
   if (type == 8)
-    return; // samplers bind through set_draw_texture
+    return; // samplers via set_draw_texture
   log_error("set_uniform: custom shader uniforms unsupported on sokol-gl");
 }
 AH_DEF void backend_set_uniform_matrix(int loc, MatrixType m) {
-  if (loc == 6) { // matrix_mvp
+  if (loc == 6) {
     sgl_matrix_mode_projection();
     sgl_load_matrix(matrix_to_float_v(m).data());
     sgl_matrix_mode_modelview();
@@ -2949,8 +2825,7 @@ AH_DEF std::uint32_t backend_get_texture_id_default() {
 AH_DEF std::uint32_t backend_get_shader_id_default() { return 0; }
 
 AH_DEF ShaderLocs backend_get_shader_locs_default() {
-  // sgl vertex layout: position 0, texcoord 1, color 2; MVP is the
-  // sgl matrix stack (loc 6 by convention for set_uniform_matrix).
+  // pos 0, texcoord 1, color 2, MVP 6.
   ShaderLocs out;
   out.vertex_position = 0;
   out.vertex_texcoord01 = 1;
@@ -2958,6 +2833,6 @@ AH_DEF ShaderLocs backend_get_shader_locs_default() {
   out.matrix_mvp = 6;
   return out;
 }
-} // namespace detail_lowlevel
+}
 
-} // namespace afterhours
+}

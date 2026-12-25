@@ -1,4 +1,4 @@
-// All configs except sokol-on-Apple; config guards, not glue.
+// Config guards, not glue.
 
 #include "../config.h"
 

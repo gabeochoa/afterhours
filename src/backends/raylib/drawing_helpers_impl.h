@@ -19,7 +19,6 @@ namespace raylib {
 #define SMOOTH_CIRCLE_ERROR_RATE 0.5f
 inline Texture2D texShapes = {1, 1, 1, 1, 7};
 
-// AI
 AH_DEF int CalculateSegments(const float radius) {
   const float th =
       acosf(2 * powf(1 - SMOOTH_CIRCLE_ERROR_RATE / radius, 2) - 1);
@@ -50,7 +49,6 @@ AH_DEF void DrawRectangleCustom(const Rectangle rec,
                                 const float roundnessTopRight,
                                 const float roundnessTopLeft,
                                 const int segments, const Color color) {
-  // Calculate corner radius for each corner
   const float radiusBottomRight = (rec.width > rec.height)
                                       ? (rec.height * roundnessBottomRight) / 2
                                       : (rec.width * roundnessBottomRight) / 2;
@@ -64,7 +62,6 @@ AH_DEF void DrawRectangleCustom(const Rectangle rec,
                                   ? (rec.height * roundnessTopLeft) / 2
                                   : (rec.width * roundnessTopLeft) / 2;
 
-  // Calculate number of segments to use for each corner
   const int segmentsBottomRight =
       (segments < 4) ? CalculateSegments(radiusBottomRight) : segments;
   const int segmentsBottomLeft =
@@ -74,7 +71,6 @@ AH_DEF void DrawRectangleCustom(const Rectangle rec,
   const int segmentsTopLeft =
       (segments < 4) ? CalculateSegments(radiusTopLeft) : segments;
 
-  // Draw the main rectangle (excluding corner areas)
   const float leftX = rec.x + radiusTopLeft;
   const float rightX =
       rec.x + rec.width -
@@ -82,13 +78,11 @@ AH_DEF void DrawRectangleCustom(const Rectangle rec,
   const float topY = rec.y + radiusTopLeft;
   const float bottomY = rec.y + rec.height - radiusBottomLeft;
 
-  // Center rectangle
   if (leftX < rightX && topY < bottomY) {
     DrawRectangleRec(Rectangle{leftX, topY, rightX - leftX, bottomY - topY},
                      color);
   }
 
-  // Top rectangle (between top corners)
   if (radiusTopLeft > 0 || radiusTopRight > 0) {
     const float topRectLeft = rec.x + radiusTopLeft;
     const float topRectRight = rec.x + rec.width - radiusTopRight;
@@ -99,7 +93,6 @@ AH_DEF void DrawRectangleCustom(const Rectangle rec,
     }
   }
 
-  // Bottom rectangle (between bottom corners)
   if (radiusBottomLeft > 0 || radiusBottomRight > 0) {
     const float bottomRectLeft = rec.x + radiusBottomLeft;
     const float bottomRectRight = rec.x + rec.width - radiusBottomRight;
@@ -111,7 +104,6 @@ AH_DEF void DrawRectangleCustom(const Rectangle rec,
     }
   }
 
-  // Left rectangle (between left corners)
   if (radiusTopLeft > 0 || radiusBottomLeft > 0) {
     const float leftRectTop = rec.y + radiusTopLeft;
     const float leftRectBottom = rec.y + rec.height - radiusBottomLeft;
@@ -122,7 +114,6 @@ AH_DEF void DrawRectangleCustom(const Rectangle rec,
     }
   }
 
-  // Right rectangle (between right corners)
   if (radiusBottomRight > 0) {
     const float rightRectTop = rec.y + radiusTopRight;
     const float rightRectBottom = rec.y + rec.height - radiusBottomRight;
@@ -140,7 +131,6 @@ AH_DEF void DrawRectangleCustom(const Rectangle rec,
                      color);
   }
 
-  // Draw each corner (only if radius > 0)
   if (radiusBottomRight > 0) {
     DrawCorner(rec.x + rec.width - radiusBottomRight,
                rec.y + rec.height - radiusBottomRight, radiusBottomRight,
@@ -160,20 +150,17 @@ AH_DEF void DrawRectangleCustom(const Rectangle rec,
   }
 }
 
-} // namespace raylib
+}
 
 namespace afterhours {
 
-// Draw text with optional rotation support
-// When rotation is non-zero, uses DrawTextPro to rotate around (centerX,
-// centerY) When rotation is zero, uses standard DrawTextEx
 AH_DEF void draw_text_ex(const raylib::Font font, const char *content,
                          const Vector2Type position, const float font_size,
                          const float spacing, const Color color,
                          const float rotation,
                          const float centerX,
                          const float centerY) {
-  // Hoisted: a view from a `const char *` still costs a strlen.
+  // Hoisted: const char* view costs strlen.
   if (capture::enabled())
     capture::record("text", {position.x, position.y, 0.f, font_size}, color,
                     content);
@@ -203,8 +190,6 @@ AH_DEF void draw_text_ex(const raylib::Font font, const char *content,
     }
     return;
   }
-  // Use DrawTextPro for rotated text
-  // Origin is the offset from position to the rotation center
   raylib::Vector2 origin = {centerX - position.x, centerY - position.y};
   raylib::Vector2 drawPos = {centerX, centerY};
   raylib::DrawTextPro(font, content, drawPos, origin, rotation, font_size,
@@ -251,7 +236,7 @@ AH_DEF void draw_rectangle_rounded(
 
   const float ROUND = roundness;
   const float SHARP = 0.f;
-  // DrawRectangleCustom takes its roundness args bottom-right first.
+  // Roundness args bottom-right first.
   raylib::DrawRectangleCustom(rect,
                               corners.test(0) ? ROUND : SHARP, // Bottom Right
                               corners.test(1) ? ROUND : SHARP, // Bottom Left
@@ -275,8 +260,7 @@ AH_DEF void draw_rectangle_rounded_lines(
     return;
   }
 
-  // Partial mask: DrawRectangleRoundedLines rounds every corner, so walk
-  // the perimeter with a per-corner radius (0 = sharp), like the sokol path.
+  // Partial mask: walk perimeter, 0 = sharp.
   const float x = rect.x, y = rect.y, w = rect.width, h = rect.height;
   const float r = (w < h ? w : h) * 0.5f * roundness;
   const float rTL = corners.test(3) ? r : 0.f;
@@ -356,38 +340,29 @@ AH_DEF void draw_circle_gradient(int centerX, int centerY, float radius,
 #endif
 }
 
-// Draw a rotated rounded rectangle
-// rotation: angle in degrees (clockwise)
-// The rectangle rotates around its center
 AH_DEF void draw_rectangle_rounded_rotated(
     const RectangleType rect, const float roundness, const int segments,
     const Color color, const std::bitset<4> corners, const float rotation) {
-  // Skip rotation if angle is effectively zero
   if (std::abs(rotation) < 0.001f) {
     draw_rectangle_rounded(rect, roundness, segments, color, corners);
     return;
   }
 
-  // Calculate center of the rectangle
   float centerX = rect.x + rect.width / 2.0f;
   float centerY = rect.y + rect.height / 2.0f;
 
-  // Create a rect centered at origin
   RectangleType centeredRect = {-rect.width / 2.0f, -rect.height / 2.0f,
                                 rect.width, rect.height};
 
-  // Apply transformation: translate to center, rotate, then draw
   raylib::rlPushMatrix();
   raylib::rlTranslatef(centerX, centerY, 0.0f);
   raylib::rlRotatef(rotation, 0.0f, 0.0f, 1.0f);
 
-  // Draw the rectangle at origin (now rotated)
   draw_rectangle_rounded(centeredRect, roundness, segments, color, corners);
 
   raylib::rlPopMatrix();
 }
 
-// Draw a 9-slice (NPatch) texture stretched to fill a rectangle
 AH_DEF void draw_texture_npatch(const raylib::Texture2D texture,
                                 const RectangleType dest, int left, int top,
                                 int right, int bottom,
@@ -404,7 +379,6 @@ AH_DEF void draw_texture_npatch(const raylib::Texture2D texture,
                             raylib::Vector2{0.0f, 0.0f}, 0.0f, tint);
 }
 
-// Draw a ring segment (arc with thickness)
 AH_DEF void draw_ring_segment(float centerX, float centerY, float innerRadius,
                               float outerRadius, float startAngle,
                               float endAngle, int segments, Color color) {
@@ -412,14 +386,12 @@ AH_DEF void draw_ring_segment(float centerX, float centerY, float innerRadius,
                    startAngle, endAngle, segments, color);
 }
 
-// Draw a full ring (circle with hole)
 AH_DEF void draw_ring(float centerX, float centerY, float innerRadius,
                       float outerRadius, int segments, Color color) {
   raylib::DrawRing(raylib::Vector2{centerX, centerY}, innerRadius, outerRadius,
                    0.0f, 360.0f, segments, color);
 }
 
-// Draw a ring outline (inner + outer arcs with end caps)
 AH_DEF void draw_ring_lines(float centerX, float centerY, float innerRadius,
                             float outerRadius, float startAngle,
                             float endAngle, int segments, Color color) {
@@ -431,7 +403,7 @@ AH_DEF void draw_ring_lines(float centerX, float centerY, float innerRadius,
                         outerRadius, startAngle, endAngle, segments, color);
 }
 
-// Draw a rectangle rotated about `origin` (relative to rect's top-left).
+// Origin relative to rect top-left.
 AH_DEF void draw_rectangle_pro(const RectangleType rect,
                                const Vector2Type origin, const float rotation,
                                const Color color) {
@@ -457,7 +429,7 @@ AH_DEF void draw_rectangle_pro(const RectangleType rect,
   raylib::DrawRectanglePro(rect, origin, rotation, color);
 }
 
-// Draw text rotated about `origin` (relative to position).
+// Origin relative to position.
 AH_DEF void draw_text_pro(const raylib::Font font, const char *content,
                           const Vector2Type position,
                           const Vector2Type origin, const float rotation,
@@ -469,10 +441,7 @@ AH_DEF void draw_text_pro(const raylib::Font font, const char *content,
                       spacing, color);
 }
 
-// Begin scissor mode (clipping rectangle). Scissor is device-pixel, so scale
-// logical coords by the supersample factor to match the render texture.
-// Skips the call when the mode is already active: rlSetBlendMode flushes the
-// GPU batch whenever it differs.
+// Skip active blend: rlSetBlendMode flushes.
 AH_DEF int to_rl_factor(blend::Factor factor) {
   switch (factor) {
   case blend::Factor::Zero:
@@ -576,10 +545,8 @@ AH_DEF void begin_scissor_mode(int x, int y, int width, int height) {
   raylib::BeginScissorMode(x * s, y * s, width * s, height * s);
 }
 
-// End scissor mode (stop clipping)
 AH_DEF void end_scissor_mode() { raylib::EndScissorMode(); }
 
-// Push rotation transform
 AH_DEF void push_rotation(float centerX, float centerY, float rotation) {
   raylib::rlPushMatrix();
   if (std::abs(rotation) >= 0.001f) {
@@ -589,10 +556,8 @@ AH_DEF void push_rotation(float centerX, float centerY, float rotation) {
   }
 }
 
-// Pop rotation transform
 AH_DEF void pop_rotation() { raylib::rlPopMatrix(); }
 
-// Line drawing primitives
 AH_DEF void draw_line(int x1, int y1, int x2, int y2, Color color) {
   raylib::DrawLine(x1, y1, x2, y2, color);
 }
@@ -620,7 +585,6 @@ AH_DEF RectangleType get_collision_rec(RectangleType a, RectangleType b) {
   return raylib::GetCollisionRec(a, b);
 }
 
-// Circle drawing primitives
 AH_DEF void draw_circle(int centerX, int centerY, float radius, Color color) {
   raylib::DrawCircle(centerX, centerY, radius, color);
 }
@@ -658,7 +622,6 @@ AH_DEF void draw_circle_sector_lines(Vector2Type center, float radius,
                                 color);
 }
 
-// Ellipse drawing primitives
 AH_DEF void draw_ellipse(int centerX, int centerY, float radiusH, float radiusV,
                          Color color) {
   raylib::DrawEllipse(centerX, centerY, radiusH, radiusV, color);
@@ -669,7 +632,6 @@ AH_DEF void draw_ellipse_lines(int centerX, int centerY, float radiusH,
   raylib::DrawEllipseLines(centerX, centerY, radiusH, radiusV, color);
 }
 
-// Triangle drawing primitives
 AH_DEF void draw_quad(const Vector2Type (&p)[4], Color color) {
   const float min_x = std::min({p[0].x, p[1].x, p[2].x, p[3].x}), max_x = std::max({p[0].x, p[1].x, p[2].x, p[3].x});
   const float min_y = std::min({p[0].y, p[1].y, p[2].y, p[3].y}), max_y = std::max({p[0].y, p[1].y, p[2].y, p[3].y});
@@ -705,8 +667,7 @@ AH_DEF void draw_texture_quad(TextureType tex, const Vector2Type (&p)[4], Color 
   raylib::rlSetTexture(0);
 }
 
-// Either winding paints on every backend: raylib culls the screen-CW order,
-// so normalize here before the call and app code can pass vertices either way.
+// Raylib culls screen-CW: normalize winding.
 AH_DEF void draw_triangle(Vector2Type v1, Vector2Type v2, Vector2Type v3,
                           Color color) {
   if ((v2.x - v1.x) * (v3.y - v1.y) - (v3.x - v1.x) * (v2.y - v1.y) > 0) {
@@ -724,10 +685,7 @@ AH_DEF void draw_triangle_lines(Vector2Type v1, Vector2Type v2, Vector2Type v3,
 }
 
 namespace detail {
-// Triangles with a colour per vertex, for the shared rounded-gradient
-// tessellation. The caller records the shape once, so nothing here reaches
-// capture. The shapes texture is bound explicitly: bare rlBegin vertices
-// otherwise sample whatever texture the last draw left bound.
+// Bind shapes texture, not last draw's.
 AH_DEF void draw_vertex_colored_triangles(const Vector2Type *points,
                                           const Color *colors, size_t count) {
   if (count < 3)
@@ -754,9 +712,8 @@ AH_DEF void draw_vertex_colored_triangles(const Vector2Type *points,
   raylib::rlEnd();
   raylib::rlSetTexture(0);
 }
-} // namespace detail
+}
 
-// Polygon drawing primitives
 AH_DEF void draw_poly(Vector2Type center, int sides, float radius,
                       float rotation, Color color) {
   raylib::DrawPoly(center, sides, radius, rotation, color);
@@ -773,9 +730,7 @@ AH_DEF void draw_poly_lines_ex(Vector2Type center, int sides, float radius,
 }
 
 AH_DEF void set_mouse_cursor(int cursor_id) {
-  // Headless backends have no OS window, so there is no cursor to shape.
-  // raylib's SetMouseCursor drops straight into glfwSetCursor with a null
-  // window, which aborts on Debug raylib builds; skip it entirely.
+  // Headless: glfwSetCursor would abort.
   if (afterhours::graphics::is_headless())
     return;
   raylib::SetMouseCursor(cursor_id);
@@ -801,7 +756,7 @@ AH_DEF void unload_render_texture(graphics::RenderTextureType &rt) {
 
 namespace detail_lowlevel {
 std::uint32_t &active_framebuffer_id();
-} // namespace detail_lowlevel
+}
 
 AH_DEF void begin_texture_mode(graphics::RenderTextureType &rt) {
   detail_lowlevel::active_framebuffer_id() = rt.id;
@@ -815,7 +770,7 @@ AH_DEF void end_texture_mode() {
 
 AH_DEF void copy_screen_to_render_texture(graphics::RenderTextureType &dst, RectangleType src) {
   raylib::rlDrawRenderBatchActive();
-  // The batch flush binds the batch VAO; restore the caller's VAO.
+  // Batch flush binds batch VAO; restore caller's.
   if (detail_lowlevel::active_vertex_array_id() != 0)
     raylib::rlEnableVertexArray(detail_lowlevel::active_vertex_array_id());
   if (detail_lowlevel::active_framebuffer_id() != 0)
@@ -871,7 +826,7 @@ AH_DEF void draw_texture_pro(TextureType tex, RectangleType src, RectangleType d
 AH_DEF bool capture_render_texture(const graphics::RenderTextureType &rt,
                                    const std::filesystem::path &path) {
   raylib::Image img = raylib::LoadImageFromTexture(rt.texture);
-  if (img.data == nullptr) { // readback failed (invalid/unloaded texture)
+  if (img.data == nullptr) {
     log_error("capture_frame: texture readback returned a null image "
               "(invalid/unloaded render texture)");
     return false;
@@ -948,7 +903,7 @@ AH_DEF TextureType load_texture(const char *path) {
   return texture;
 }
 
-// Uploading needs a live GL context: a window, or the headless session.
+// Needs live GL context.
 AH_DEF bool texture_is_usable() {
   return raylib::IsWindowReady() || graphics::is_headless();
 }
@@ -1122,8 +1077,7 @@ AH_DEF void backend_set_clear_color(Color color) {
 AH_DEF void backend_clear_screen_buffers(Color) {
   raylib::rlClearScreenBuffers();
 }
-// rlgl only organizes vertices as LINES/TRIANGLES/QUADS: Points and
-// strips accumulate here and expand on end_draw.
+// Points/strips expand on end_draw.
 struct StripVertex {
   float x, y, z, u, v, nx, ny, nz;
   std::uint8_t r, g, b, a;
@@ -1146,7 +1100,7 @@ AH_DEF bool strip_accumulating() {
          m == DrawMode::TriangleStrip;
 }
 AH_DEF void emit_strip_vertex(const StripVertex &v) {
-  // rlgl emits in the order texcoord, normal, color, vertex.
+  // Order: texcoord, normal, color, vertex.
   raylib::rlTexCoord2f(v.u, v.v);
   raylib::rlNormal3f(v.nx, v.ny, v.nz);
   raylib::rlColor4ub(v.r, v.g, v.b, v.a);
@@ -1276,13 +1230,9 @@ AH_DEF void backend_disable_shader() {
   raylib::rlDisableShader();
 }
 AH_DEF void prepare_vao_draw() {
-  // Direct VAO draws bypass the render batch, which normally binds the
-  // default shader/texture and uploads MVP. Flush pending batch draws
-  // first (drawing over an unflushed batch corrupts framebuffer state),
-  // then do the same here when no custom shader is enabled.
+  // Flush batch first; bind defaults.
   raylib::rlDrawRenderBatchActive();
-  // The batch flush binds the batch VAO and drops the FBO binding;
-  // restore both before the direct draw.
+  // Flush drops FBO; restore both.
   if (active_vertex_array_id() != 0)
     raylib::rlEnableVertexArray(active_vertex_array_id());
   if (active_framebuffer_id() != 0)
@@ -1290,19 +1240,16 @@ AH_DEF void prepare_vao_draw() {
   if (current_shader_id() == 0)
     raylib::rlEnableShader(raylib::rlGetShaderIdDefault());
   const int *locs = raylib::rlGetShaderLocsDefault();
-  // rlGetMatrixTransform is rlgl's pushed transform, not the MVP: the
-  // batch computes projection*modelview at draw time, so do the same.
+  // MVP = projection*modelview, as batch.
   raylib::rlSetUniformMatrix(
       locs[raylib::RL_SHADER_LOC_MATRIX_MVP],
       matrix_multiply(raylib::rlGetMatrixModelview(),
                              raylib::rlGetMatrixProjection()));
-  // The batch normally uploads colDiffuse per drawcall; direct draws
-  // must set it or the fragment multiplies by black.
+  // Upload colDiffuse or fragment is black.
   const float diffuse[4] = {1.f, 1.f, 1.f, 1.f};
   raylib::rlSetUniform(locs[raylib::RL_SHADER_LOC_COLOR_DIFFUSE], diffuse,
                        raylib::RL_SHADER_UNIFORM_VEC4, 1);
-  // rlSetTexture only records batch state; direct draws need the GL
-  // binding itself, which rlEnableTexture performs.
+  // Direct draws need GL binding itself.
   raylib::rlEnableTexture(bound_draw_texture() != 0
                               ? bound_draw_texture()
                               : raylib::rlGetTextureIdDefault());
@@ -1318,7 +1265,7 @@ AH_DEF std::unordered_set<std::uint32_t> &element_buffers() {
   static std::unordered_set<std::uint32_t> ids;
   return ids;
 }
-// Our element buffers hold uint32 indices; rlgl draws read uint16.
+// rlgl reads uint16 indices.
 AH_DEF std::vector<std::uint16_t> to_u16_indices(
     std::span<const std::uint8_t> bytes) {
   std::vector<std::uint16_t> out;
@@ -1375,8 +1322,7 @@ AH_DEF std::uint32_t &active_vertex_array_id() {
 AH_DEF void backend_enable_vertex_array(std::uint32_t id) {
   active_vertex_array_id() = id;
   raylib::rlEnableVertexArray(id);
-  // rlgl's VAO enable flushes the batch and drops the FBO binding;
-  // restore the framebuffer the caller enabled.
+  // VAO enable drops FBO; restore it.
   if (active_framebuffer_id() != 0)
     raylib::rlEnableFramebuffer(active_framebuffer_id());
 }
@@ -1420,7 +1366,7 @@ AH_DEF void backend_disable_vertex_attribute(int index) {
 AH_DEF void backend_draw_vertex_array_instanced(int count, int instances) {
   capture::record("vao_draw", RectangleType{0, 0, 0, 0},
                   Color{255, 255, 255, 255}, "");
-  // Direct VAO draws bypass the render batch's default-texture bind.
+  // Bypasses batch default-texture bind.
   prepare_vao_draw();
   raylib::rlDrawVertexArrayInstanced(0, count, instances);
 }
@@ -1557,6 +1503,6 @@ AH_DEF ShaderLocs backend_get_shader_locs_default() {
   out.map_prefilter = locs[raylib::RL_SHADER_LOC_MAP_PREFILTER];
   return out;
 }
-} // namespace detail_lowlevel
+}
 
-} // namespace afterhours
+}

@@ -1,6 +1,6 @@
 #pragma once
 
-// rlgl for bodies only; raylib.h first (RL_*_TYPE guards typedefs).
+// raylib.h first: RL_*_TYPE guards.
 
 #include "../../graphics_common.h"
 
@@ -9,17 +9,17 @@
 #if __has_include(<rlgl.h>)
 namespace raylib {
 #include <rlgl.h>
-} // namespace raylib
+}
 #elif __has_include("raylib/rlgl.h")
 namespace raylib {
 #include "raylib/rlgl.h"
-} // namespace raylib
+}
 #else
 #error "rlgl.h not found"
 #endif
 #else
 namespace raylib {
 #include <rlgl.h>
-} // namespace raylib
+}
 #endif
 #endif

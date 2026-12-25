@@ -1,6 +1,6 @@
 #pragma once
 
-// Drawing API once; missing backend functions stay undeclared, not stubbed.
+// Missing functions undeclared, not stubbed.
 
 #include <bitset>
 #include <cstdint>
@@ -13,7 +13,7 @@
 
 #include "blend.h"
 #include "capture.h"
-// Drawing provides fontstash context, so say so before font type.
+// Drawing provides fontstash context.
 #ifdef AFTER_HOURS_SOKOL
 #define AFTERHOURS_FONT_HELPER_HAS_ENSURE 1
 #endif
@@ -25,7 +25,7 @@
 namespace afterhours {
 
 #if defined(AFTER_HOURS_USE_NONE) || defined(AFTER_HOURS_USE_PSX)
-// Inline switch: archive static init might never be pulled in.
+// Inline: archive init may not pull in.
 using DrawCall = capture::DrawnCall;
 
 inline std::vector<DrawCall> &draw_calls() { return capture::calls(); }
@@ -35,7 +35,6 @@ inline void clear_draw_calls() { capture::clear(); }
 inline const bool capture_always_on = (capture::enable(), true);
 #endif
 
-// Raylib numbering where there is a raylib.
 #ifdef AFTER_HOURS_USE_RAYLIB
 inline constexpr int TEXTURE_FILTER_BILINEAR = raylib::TEXTURE_FILTER_BILINEAR;
 inline constexpr int TEXTURE_FILTER_TRILINEAR =
@@ -67,7 +66,6 @@ void draw_text_pro(const Font font, const char *text,
                    const float rotation, const float font_size,
                    const float spacing, const Color color);
 
-// Raylib defines these by its bundled font; others with drawing.
 void set_default_font(Font font);
 
 void clear_default_font();
@@ -187,11 +185,11 @@ namespace detail {
 void draw_vertex_colored_triangles(const Vector2Type *points,
                                    const Color *colors, size_t count);
 
-} // namespace detail
+}
 
 
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
-// GPU only; set_blend_mode_separate does bookkeeping.
+// GPU only; bookkeeping elsewhere.
 void apply_blend_separate(const blend::Separate &separate);
 #endif
 
@@ -199,7 +197,6 @@ void set_blend_mode(blend::Mode mode);
 
 void set_blend_mode_separate(const blend::Separate &separate);
 
-// Restores the previous mode, so a scope inside a matching one is free.
 struct blend_scope {
   blend::Mode previous;
   blend::Separate previous_separate;
@@ -305,17 +302,15 @@ std::vector<uint8_t> capture_screen_to_memory();
 #if defined(AFTER_HOURS_USE_NONE) || defined(AFTER_HOURS_USE_PSX)
 namespace graphics {
 
-// Record-only; real backends clear through graphics.h.
 void clear_background(Color c);
 
-} // namespace graphics
+}
 #endif
 
 
 TextureType load_texture(const char *path);
 
 #ifndef AFTER_HOURS_USE_PSX
-// Whether a texture created now would have a GPU context to live in.
 bool texture_is_usable();
 #endif
 
@@ -346,7 +341,7 @@ TextureType load_texture_with_color_key(const char *path, const Color key,
 void draw_texture_rec(TextureType tex, RectangleType src, Vector2Type pos,
                       Color tint);
 
-// A negative filter leaves the texture's own filter alone.
+// Negative filter leaves texture's own.
 void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
                       Vector2Type origin, float rotation, Color tint,
                       int filter = -1);
@@ -359,14 +354,13 @@ void draw_texture_npatch(const TextureType tex, const RectangleType dest,
                          const Color tint = Color{255, 255, 255, 255});
 
 #ifdef AFTER_HOURS_SOKOL
-// Sokol-only callers; pipelines/caches stayed in impl.
 
 void draw_circle_filled(float cx, float cy, float radius, Color color);
 
 // Resolve image where multisampled.
 uint32_t render_texture_capture_image_id(const graphics::RenderTextureType &rt);
 
-// Textured quad with the blur weights; direction (0,0) copies exactly.
+// Direction (0,0) copies exactly.
 struct TexturedQuadParams {
   float direction[2];
   float dst_pos[2];
@@ -393,14 +387,13 @@ TextureType load_texture_from_pixels(const unsigned char *rgba, int w, int h,
                                      int filter = TEXTURE_FILTER_BILINEAR,
                                      bool dynamic = false);
 
-} // namespace metal_texture_detail
+}
 #endif
 
 #ifdef AFTER_HOURS_USE_PSX
-// Strict budgets return empty texture if it didn't fit.
+// Strict budgets return empty.
 TextureType make_budgeted_texture(int w, int h, const char *name);
 #endif
 
-// detail_lowlevel::backend_* declared in low_level_state.h; PSX has none.
 
-} // namespace afterhours
+}

@@ -168,7 +168,7 @@ def make_game(work, cxx):
 
     library_lines = [line for line in built.stdout.splitlines()
                      if "/obj/src/lib/" in line and " -c " in line]
-    # Count manifest, not a written number; .mm skipped off Apple.
+    # Count manifest; .mm skipped off Apple.
     listed = [line.split()[1] for line in
               (ROOT / "tools/afterhours_lib_sources.txt").read_text().splitlines()
               if len(line.split()) == 2 and not line.startswith("#")]

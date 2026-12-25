@@ -12,7 +12,6 @@
 #include <set>
 #include <utility>
 #include <vector>
-// Declarations only; lets font type arrive without whole backend.
 #include <sokol/sokol_app.h>
 #include <sokol/sokol_gfx.h>
 

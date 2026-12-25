@@ -1,4 +1,4 @@
-// Same output both modes; address table makes bad signatures link errors.
+// Address table: bad signatures fail link.
 
 #include <array>
 #include <cstdint>
@@ -55,7 +55,6 @@ TextureType checker() {
   return load_texture_from_rgba(pixels.data(), 4, 4, TEXTURE_FILTER_BILINEAR);
 }
 
-// Loaded font included: ordering a move can silently break.
 void draw_scene(TextureType tex, Font font) {
   draw_rectangle(RectangleType{0, 0, W, H}, Color{12, 18, 40, 255});
   draw_rectangle(RectangleType{8, 8, 44, 30}, Color{220, 40, 30, 255});
@@ -209,7 +208,7 @@ int run() {
   if (shot) {
     check(shot->width == W && shot->height == H, "the frame is the size asked");
     print_pixels("frame", *shot);
-    // Scene must not be a blank frame agreeing with itself.
+    // Not a blank frame agreeing with itself.
     const size_t corner = (static_cast<size_t>(2) * W + 2) * 4;
     const size_t red = (static_cast<size_t>(10) * W + 10) * 4;
     check(shot->pixels[corner + 2] > shot->pixels[corner],
@@ -228,7 +227,7 @@ int run() {
   check(target.has_value(), "a render texture reads back");
   if (target)
     print_pixels("target", *target);
-  // Whether, not bytes: PNG encoders may stamp output.
+  // Whether, not PNG bytes.
   std::printf("png=%d memory=%d\n", capture_render_texture_png(rt).has_value(),
               !capture_render_texture_to_memory(rt).empty());
   unload_render_texture(rt);
@@ -241,7 +240,7 @@ int run() {
                 back->pixels[3]);
   std::printf("\n");
   unload_texture(tex);
-  // Own frame: sokol blend state is a pipeline.
+  // Own frame: blend is a pipeline.
   graphics::begin_frame();
   print_answers();
   graphics::end_frame();
@@ -273,7 +272,7 @@ int run() {
 }
 #endif
 
-} // namespace
+}
 
 int main() {
   reference_every_declaration();
@@ -394,4 +393,4 @@ void reference_every_declaration() {
 #endif
 }
 
-} // namespace
+}

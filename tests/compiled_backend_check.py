@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""One drawing game both ways, every backend, same pixels/draw calls."""
 
 import argparse
 import os
@@ -56,7 +55,6 @@ def common_flags(work, backend, args):
 
 
 def extra_unit(work, backend):
-    """The unit a game on this backend already had to compile, if any."""
     if backend == "sokol":
         return ROOT / "examples/web/sokol_impl.cc", ["-x", "objective-c++"]
     if backend == "psx":
@@ -131,7 +129,7 @@ def one_backend(parent, backend, args):
           built.stdout + built.stderr)
     if built.returncode != 0:
         return
-    # Compiled game unit must never see a drawing body (.d).
+    # Compiled unit must see no body (.d).
     deps = (work / "game.o.d").read_text()
     check("draw_api.h" in deps and "drawing_helpers_impl.h" not in deps,
           "the compiled unit saw declarations and no drawing impl", deps[-2000:])
