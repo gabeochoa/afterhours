@@ -95,6 +95,31 @@ struct ScriptArguments {
         if (!empty() && error.empty()) error = "Unexpected argument after quoted text";
         return result;
     }
+
+    // Only a scope may follow; else parse error.
+    std::vector<std::string> trailing_scopes() {
+        std::vector<std::string> scopes;
+        while (error.empty() && !empty()) {
+            std::string token = next();
+            const bool scope = token.starts_with("under=") ||
+                               token.starts_with("in=");
+            if (!scope || token.substr(token.find('=') + 1).empty()) {
+                error = "Unexpected argument '" + token +
+                        "' (only under=<scope> may follow)";
+                break;
+            }
+            scopes.push_back(std::move(token));
+        }
+        return scopes;
+    }
+
+    // Quoted text + optional scope; unquoted rest literal.
+    std::string rest_with_scopes(std::vector<std::string> &scopes) {
+        if (empty() || input.peek() != '"') return rest();
+        auto result = next();
+        if (error.empty()) scopes = trailing_scopes();
+        return result;
+    }
 };
 
 // constexpr helper to check if a value is in an array
@@ -279,10 +304,13 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
                    cmd.name == "expect_terminal_output_contains") {
             cmd.args.push_back(args.rest());
             cmd.wait_seconds = 1 * frame;
-        } else if (cmd.name == "expect_selected_text") {
+        } else if (cmd.name == "expect_selected_text" ||
+                   cmd.name == "expect_input_text") {
             std::string name = args.next();
             cmd.args.push_back(name);
-            cmd.args.push_back(args.rest());
+            std::vector<std::string> scopes;
+            cmd.args.push_back(args.rest_with_scopes(scopes));
+            for (auto &scope : scopes) cmd.args.push_back(std::move(scope));
             cmd.wait_seconds = 1 * frame;
         } else if (cmd.name == "double_click_ui" ||
                    cmd.name == "triple_click_ui" ||
@@ -297,11 +325,6 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
                                 : cmd.name == "double_click_ui" ? 8
                                                                 : 2) *
                                frame;
-        } else if (cmd.name == "expect_input_text") {
-            std::string name = args.next();
-            cmd.args.push_back(name);
-            cmd.args.push_back(args.rest());
-            cmd.wait_seconds = 1 * frame;
         } else if (cmd.name == "screenshot" ||
                    cmd.name == "screenshot_fresh") {
             std::string name = args.next();
@@ -369,6 +392,13 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             const size_t count = detail::contains(detail::two_arg_commands, cmd.name) ? 2 : 3;
             while (cmd.args.size() < count && !args.empty())
                 cmd.args.push_back(args.next());
+            for (auto &scope : args.trailing_scopes()) {
+                if (cmd.name == "expect_window_size")
+                    args.error = "Unexpected argument '" + scope +
+                                 "' (a window is not under a widget)";
+                else
+                    cmd.args.push_back(std::move(scope));
+            }
             cmd.wait_seconds = 2 * frame;
         } else {
             while (!args.empty()) cmd.args.push_back(args.next());
