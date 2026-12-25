@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include <afterhours/src/crash_handler.h>
@@ -11,9 +12,24 @@
 #error "web sim build must take the emscripten callstack path"
 #endif
 
-extern "C" char *emscripten_get_callstack(void) {
-  static char stack[] = "wasm callstack (simulated)";
-  return stack;
+namespace {
+int callstack_calls = 0;
+int callstack_flags = 0;
+int callstack_maxbytes = 0;
+bool callstack_out_was_null = false;
+}
+
+extern "C" int emscripten_get_callstack(int flags, char *out, int maxbytes) {
+  callstack_calls++;
+  callstack_flags = flags;
+  callstack_maxbytes = maxbytes;
+  callstack_out_was_null = out == nullptr;
+  if (out == nullptr || maxbytes <= 0)
+    return 0;
+  const char stack[] = "wasm callstack (simulated)";
+  std::strncpy(out, stack, static_cast<std::size_t>(maxbytes) - 1);
+  out[maxbytes - 1] = '\0';
+  return static_cast<int>(std::strlen(out));
 }
 
 namespace {
@@ -49,6 +65,28 @@ int main() {
         "and names the system that was running");
   check(captured.find("wasm callstack (simulated)") != std::string::npos,
         "and reports the emscripten callstack");
+
+  const int calls_before = callstack_calls;
+  std::FILE *out = std::tmpfile();
+  check(out != nullptr, "tmpfile for the report-file path");
+  if (out != nullptr) {
+    detail::write_backtrace_to(out);
+    std::rewind(out);
+    char buffer[256] = {};
+    const std::size_t read = std::fread(buffer, 1, sizeof(buffer) - 1, out);
+    std::fclose(out);
+    check(read > 0 && std::string(buffer).find("wasm callstack (simulated)") !=
+                          std::string::npos,
+          "the report-file path writes the emscripten callstack too");
+  }
+  check(callstack_calls == calls_before + 1,
+        "each backtrace path asks emscripten exactly once");
+  check((callstack_flags & EM_LOG_C_STACK) != 0,
+        "the call asks for the C stack (EM_LOG_C_STACK)");
+  check(!callstack_out_was_null && callstack_maxbytes >= 1024,
+        "and hands over a real buffer, not a token one");
+  std::printf("callstack: calls=%d flags=%d maxbytes=%d\n", callstack_calls,
+              callstack_flags, callstack_maxbytes);
 
   std::printf("%d/%d checks passed\n", checks_run - checks_failed, checks_run);
   return checks_failed == 0 ? 0 : 1;

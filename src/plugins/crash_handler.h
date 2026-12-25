@@ -16,6 +16,7 @@
 #include <cstring>
 #include <exception>
 #include <string>
+#include <type_traits>
 
 #include "../core/system_timing.h"
 #include "../logging.h"
@@ -52,6 +53,24 @@ inline volatile std::sig_atomic_t &reporting() {
   return active;
 }
 
+#ifdef AFTER_HOURS_HAS_EMSCRIPTEN_STACK
+static_assert(std::is_invocable_r_v<int, decltype(emscripten_get_callstack),
+                                    int, char *, int>,
+              "emscripten_get_callstack must be the 3-arg "
+              "int(int flags, char *out, int maxbytes) API");
+
+inline const char *emscripten_callstack() {
+  static char buffer[8192] = {};
+  buffer[0] = '\0';
+  const int written = emscripten_get_callstack(
+      EM_LOG_C_STACK, buffer, static_cast<int>(sizeof(buffer)));
+  buffer[sizeof(buffer) - 1] = '\0';
+  if (written <= 0 || buffer[0] == '\0')
+    return nullptr;
+  return buffer;
+}
+#endif
+
 inline void write_backtrace() {
 #ifdef AFTER_HOURS_HAS_EXECINFO
   void *frames[64];
@@ -67,7 +86,7 @@ inline void write_backtrace() {
   }
   std::free(symbols);
 #elif defined(AFTER_HOURS_HAS_EMSCRIPTEN_STACK)
-  if (const char *stack = emscripten_get_callstack())
+  if (const char *stack = emscripten_callstack())
     report_line(stack);
 #else
   report_line("stack trace unavailable on this platform");
@@ -85,7 +104,7 @@ inline void write_backtrace_to(std::FILE *out) {
     std::fprintf(out, "  #%-2d %s\n", i - 2, symbols[i]);
   std::free(symbols);
 #elif defined(AFTER_HOURS_HAS_EMSCRIPTEN_STACK)
-  if (const char *stack = emscripten_get_callstack())
+  if (const char *stack = emscripten_callstack())
     std::fprintf(out, "%s\n", stack);
 #else
   warn_once(0, "@notimplemented crash::write_backtrace_to on this platform");
