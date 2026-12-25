@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "config.h"
@@ -333,5 +332,5 @@ template <typename T> int sgn(const T val) {
 
 #include "plugin.h"
 
-// Last, because it needs the host types above. Empty without AH_COMPILED.
+// Last: needs host types above.
 #include "config_fingerprint.h"

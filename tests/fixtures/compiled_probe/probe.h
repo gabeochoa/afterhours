@@ -1,6 +1,5 @@
 #pragma once
 
-// Smallest docs/compiled_mode.md module, compiling.
 
 #include "../../../src/config.h"
 
@@ -8,10 +7,9 @@ namespace compiled_probe {
 
 int add(int a, int b);
 
-// Default arguments live on the declaration, never on the definition.
+// Defaults on declaration only.
 int scale(int value, int factor = 2);
 
-// A variable is extern here and AH_DEF in the impl header.
 extern int shared_value;
 
 struct Counter {
@@ -23,10 +21,9 @@ struct Counter {
   int value = 0;
 };
 
-// Trivial and hot, so it stays in the header in both modes.
 inline int twice(int value) { return value * 2; }
 
-} // namespace compiled_probe
+}
 
 #ifndef AH_COMPILED
 #include "probe_impl.h"
