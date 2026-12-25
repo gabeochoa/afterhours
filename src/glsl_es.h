@@ -1,9 +1,6 @@
 #pragma once
 
-// Desktop GLSL 330/410 into ES 300, for raylib-style shaders. What ES
-// cannot do is named in problems and left in place, so the compiler
-// points at the real line. Not a GLSL compiler: implicit int-to-float
-// and other desktop habits stay the game's to fix.
+// Unsupported GLSL stays in place and is named in problems.
 
 #include <algorithm>
 #include <cctype>
@@ -26,7 +23,6 @@ inline bool ident(char c) {
   return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
 }
 
-// End of the comment at i (newline excluded), or i if there is none.
 inline std::size_t comment_end(std::string_view in, std::size_t i) {
   if (in.substr(i, 2) == "//") {
     const auto end = in.find('\n', i);
@@ -39,7 +35,6 @@ inline std::size_t comment_end(std::string_view in, std::size_t i) {
   return i;
 }
 
-// Identifiers outside comments; comments pass through byte for byte.
 template <typename Fn> std::string map_tokens(std::string_view in, Fn fn) {
   std::string out;
   out.reserve(in.size());
@@ -66,11 +61,11 @@ inline std::string_view trim(std::string_view s) {
     s.remove_suffix(1);
   return s;
 }
-} // namespace detail
+}
 
 inline Transformed to_es300(std::string_view source, Stage stage) {
   Transformed result{std::string(source), false, {}};
-  // Leading blanks and comments forgiven; ES wants #version first.
+  // ES wants #version first.
   std::size_t at = 0;
   for (;;) {
     while (at < source.size() &&
@@ -150,4 +145,4 @@ inline Transformed to_es300(std::string_view source, Stage stage) {
   return result;
 }
 
-} // namespace afterhours::glsl
+}
