@@ -33,13 +33,13 @@ struct WorldLabel : public BaseComponent {
   RectangleType icon_source{0.f, 0.f, 0.f, 0.f};
   float icon_size = 0.f; // 0: the font size
 
-  bool bubble = false; // speech/order bubble behind icon and text
+  bool bubble = false;
   Color bubble_color{18, 22, 34, 225};
   float bubble_padding = 10.f;
 
   LabelEdge edge = LabelEdge::Cull;
-  float margin = 8.f;       // clamp keeps the box this far inside
-  float cull_margin = 96.f; // how far off screen an anchor may be and live
+  float margin = 8.f;
+  float cull_margin = 96.f;
 
   [[nodiscard]] bool has_icon() const {
     return icon_source.width > 0.f && icon_source.height > 0.f;
@@ -281,6 +281,6 @@ struct DrawWorldLabels : System<WorldLabel> {
   }
 };
 
-} // namespace world_labels
+}
 
 } // namespace afterhours
