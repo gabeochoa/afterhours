@@ -1633,7 +1633,7 @@ inline ShaderLocs backend_get_shader_locs_default() {
 namespace afterhours {
 
 inline bool graphics_prewarm() {
-  // Bound target is caller pass; do not switch.
+  // Bound target is caller pass.
   if (!texture_is_usable() || detail_lowlevel::active_framebuffer_id() != 0)
     return false;
   graphics::RenderTextureType target = load_render_texture(64, 64);
@@ -1651,4 +1651,4 @@ inline bool graphics_prewarm() {
   return true;
 }
 
-} // namespace afterhours
+}

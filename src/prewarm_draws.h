@@ -2,11 +2,9 @@
 
 #include <cstdint>
 
-// Shared prewarm draws; included after backend draw calls defined.
-
 namespace afterhours {
 bool graphics_prewarm();
-} // namespace afterhours
+}
 
 namespace afterhours::prewarm_detail {
 
@@ -21,7 +19,7 @@ inline TextureType scratch_texture() {
   return load_texture_from_rgba(pixels, 8, 8);
 }
 
-// Here, not backend registration: graphics.h-only units need not link draws.
+// graphics.h-only units need not link draws.
 struct Install {
   Install() { graphics::detail::backend_storage().prewarm = graphics_prewarm; }
 };
@@ -70,4 +68,4 @@ inline void draws(TextureType texture, Font font, bool has_font) {
     capture::enable();
 }
 
-} // namespace afterhours::prewarm_detail
+}

@@ -3068,4 +3068,4 @@ inline bool graphics_prewarm() {
   return ok;
 }
 
-} // namespace afterhours
+}

@@ -555,10 +555,7 @@ inline RenderTextureType &get_render_texture() {
   return detail::dummy_texture();
 }
 
-// Offscreen library pipelines, committed, presented to nobody. After
-// init+fonts (prewarm_text first for atlas); custom shaders/glyph sizes
-// not warmed. Not a frame (count/time/capture/headless untouched).
-// False: no GPU, pass open, uncommitted work, or graphics.h-only unit.
+// After fonts; not a frame. False if GPU/pass unavailable.
 inline bool prewarm() {
   auto &backend = get_backend();
   return backend.prewarm && backend.prewarm();
