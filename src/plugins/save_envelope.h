@@ -255,4 +255,4 @@ class Envelope {
   std::map<int, MigrationFn> migrations_;
 };
 
-} // namespace afterhours::save_envelope
+}
