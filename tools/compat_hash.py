@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Hash shared gameplay sources; see docs/wire-versioning.md."""
 
 from __future__ import annotations
 

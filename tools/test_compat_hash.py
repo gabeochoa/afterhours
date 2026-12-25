@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for compat_hash. Run: python3 -m unittest test_compat_hash"""
 
 from __future__ import annotations
 
@@ -91,7 +90,7 @@ class CompatHashTests(unittest.TestCase):
             self.discover(entries=["src/a.cpp"])
         files = self.discover(entries=["src/a.cpp"],
                               ignore_includes=["raylib.h"])
-        self.assertEqual(len(files), 1)  # angle includes aren't ours
+        self.assertEqual(len(files), 1)
 
     def test_empty_set_fails_loudly_and_writes_nothing(self):
         (self.root / "src").mkdir()
