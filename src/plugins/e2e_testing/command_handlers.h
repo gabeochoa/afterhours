@@ -823,21 +823,93 @@ inline void register_command(SystemManager &sm, std::string name,
         std::make_unique<HandleNamedCommand>(std::move(name), std::move(fn)));
 }
 
-template <typename... Args, typename Fn>
-    requires(sizeof...(Args) > 0 &&
-             std::invocable<Fn &, PendingE2ECommand &, Args...>)
-inline void register_command(SystemManager &sm, std::string name, Fn fn) {
-    register_command(sm, name, [name, fn = std::move(fn)](
+// Defaults for trailing typed arguments, in argument order.
+template <typename... Defaults> struct CommandDefaults {
+    std::tuple<Defaults...> values;
+};
+
+template <typename... Defaults>
+inline CommandDefaults<std::decay_t<Defaults>...>
+command_defaults(Defaults &&...values) {
+    return {{std::forward<Defaults>(values)...}};
+}
+
+namespace typed_command_detail {
+template <typename T> struct is_optional : std::false_type {};
+template <typename T>
+struct is_optional<std::optional<T>> : std::true_type {};
+
+template <typename T> struct inner {
+    using type = T;
+};
+template <typename T> struct inner<std::optional<T>> {
+    using type = T;
+};
+
+template <typename... Args> consteval bool optionals_trail() {
+    constexpr bool optional[] = {is_optional<Args>::value...};
+    bool seen = false;
+    for (bool is_opt : optional) {
+        if (seen && !is_opt) return false;
+        seen = seen || is_opt;
+    }
+    return true;
+}
+
+template <typename... Args> consteval size_t optional_count() {
+    return (0 + ... + (is_optional<Args>::value ? 1 : 0));
+}
+
+template <size_t I, size_t Arity, typename Arg, typename Defaults>
+std::optional<Arg> argument(PendingE2ECommand &cmd, const Defaults &defaults) {
+    if (I < cmd.args.size()) {
+        auto parsed = cmd.template maybe_arg_as<typename inner<Arg>::type>(I);
+        if (!parsed) return std::nullopt;
+        return Arg(*parsed);
+    }
+    if constexpr (is_optional<Arg>::value) {
+        return Arg{};
+    } else if constexpr (I + std::tuple_size_v<decltype(defaults.values)> >=
+                         Arity) {
+        constexpr size_t d =
+            I + std::tuple_size_v<decltype(defaults.values)> - Arity;
+        return Arg(std::get<d>(defaults.values));
+    } else {
+        return std::nullopt;  // unreachable: arity was checked first
+    }
+}
+
+template <typename... Args, typename Defaults, typename Fn>
+void register_typed(SystemManager &sm, std::string name, Defaults defaults,
+                    Fn fn) {
+    constexpr size_t arity = sizeof...(Args);
+    constexpr size_t defaulted = std::tuple_size_v<decltype(defaults.values)>;
+    constexpr size_t optional = optional_count<Args...>();
+    static_assert(optionals_trail<Args...>(),
+                  "std::optional command arguments must be trailing");
+    static_assert(defaulted <= arity,
+                  "more command defaults than command arguments");
+    static_assert(optional == 0 || defaulted == 0,
+                  "pick std::optional or command_defaults for the trailing "
+                  "arguments, not both");
+    register_command(sm, name, [name, defaults = std::move(defaults),
+                                fn = std::move(fn)](
                                    PendingE2ECommand &cmd) mutable {
         constexpr size_t arity = sizeof...(Args);
-        if (cmd.args.size() != arity) {
-            cmd.fail(std::format("{} takes {} argument{}, got {}", name, arity,
-                                 arity == 1 ? "" : "s", cmd.args.size()));
+        constexpr size_t required = arity - optional - defaulted;
+        if (cmd.args.size() < required || cmd.args.size() > arity) {
+            cmd.fail(required == arity
+                         ? std::format("{} takes {} argument{}, got {}", name,
+                                       arity, arity == 1 ? "" : "s",
+                                       cmd.args.size())
+                         : std::format("{} takes {} to {} arguments, got {}",
+                                       name, required, arity,
+                                       cmd.args.size()));
             return;
         }
         [&]<size_t... I>(std::index_sequence<I...>) {
             std::tuple<std::optional<Args>...> parsed{
-                cmd.template maybe_arg_as<Args>(I)...};
+                argument<I, arity, Args>(cmd, defaults)...};
             size_t bad = arity;
             ((bad = (bad == arity && !std::get<I>(parsed)) ? I : bad), ...);
             if (bad != arity) {
@@ -848,6 +920,25 @@ inline void register_command(SystemManager &sm, std::string name, Fn fn) {
             fn(cmd, std::move(*std::get<I>(parsed))...);
         }(std::index_sequence_for<Args...>{});
     });
+}
+}
+
+// Trailing std::optional<T> arguments may be omitted; present ones must parse.
+template <typename... Args, typename Fn>
+    requires(sizeof...(Args) > 0 &&
+             std::invocable<Fn &, PendingE2ECommand &, Args...>)
+inline void register_command(SystemManager &sm, std::string name, Fn fn) {
+    typed_command_detail::register_typed<Args...>(
+        sm, std::move(name), CommandDefaults<>{}, std::move(fn));
+}
+
+template <typename... Args, typename Defaults, typename Fn>
+    requires(sizeof...(Args) > 0 &&
+             std::invocable<Fn &, PendingE2ECommand &, Args...>)
+inline void register_command(SystemManager &sm, std::string name,
+                             Defaults defaults, Fn fn) {
+    typed_command_detail::register_typed<Args...>(
+        sm, std::move(name), std::move(defaults), std::move(fn));
 }
 
 // Handle 'screenshot name' command - takes screenshot
