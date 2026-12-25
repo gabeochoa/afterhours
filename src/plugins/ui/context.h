@@ -29,6 +29,7 @@
 #include "../../logging.h"
 #include "../../warn_once.h"
 #include "../input_system.h"
+#include "../polyline.h"
 #include "components.h"
 #include "mouse_pointer.h"
 #include "text_selection.h"
@@ -958,7 +959,58 @@ static inline WorldTransform resolve_world_transform(const Entity &entity,
   return out;
 }
 
+static inline bool rects_differ(RectangleType a, RectangleType b) {
+  const float eps = 0.01f;
+  return std::fabs(a.x - b.x) > eps || std::fabs(a.y - b.y) > eps ||
+         std::fabs(a.width - b.width) > eps ||
+         std::fabs(a.height - b.height) > eps;
+}
+
+static inline void draw_layout_ghost(RectangleType rect, Color color) {
+  const Vector2Type corners[] = {
+      {rect.x, rect.y},
+      {rect.x + rect.width, rect.y},
+      {rect.x + rect.width, rect.y + rect.height},
+      {rect.x, rect.y + rect.height}};
+  for (int i = 0; i < 4; ++i)
+    polyline::draw_dashed({corners[i], corners[(i + 1) % 4]}, 2.f, color, 7.f,
+                          5.f);
+}
+
 } // namespace detail
+
+// Unclipped axis-aligned bounds; rotation grows the box.
+inline RectangleType final_rect(const Entity &entity) {
+  if (!entity.has<UIComponent>())
+    return {};
+  RectangleType rect = entity.get<UIComponent>().rect();
+  if (entity.has<HasUIModifiers>())
+    rect = entity.get<HasUIModifiers>().apply_modifier(rect);
+  const detail::WorldTransform world =
+      detail::resolve_world_transform(entity, rect);
+  if (world.rotation == 0.f)
+    return world.rect;
+  const RectangleType r = world.rect;
+  float min_x = 0.f, min_y = 0.f, max_x = 0.f, max_y = 0.f;
+  const Vector2Type corners[] = {{r.x, r.y},
+                                 {r.x + r.width, r.y},
+                                 {r.x + r.width, r.y + r.height},
+                                 {r.x, r.y + r.height}};
+  for (int i = 0; i < 4; ++i) {
+    const Vector2Type c = detail::rotate_point_around(
+        corners[i], world.rot_center, world.rotation);
+    if (i == 0) {
+      min_x = max_x = c.x;
+      min_y = max_y = c.y;
+    } else {
+      min_x = std::min(min_x, c.x);
+      min_y = std::min(min_y, c.y);
+      max_x = std::max(max_x, c.x);
+      max_y = std::max(max_y, c.y);
+    }
+  }
+  return {min_x, min_y, max_x - min_x, max_y - min_y};
+}
 
 } // namespace ui
 
