@@ -14,8 +14,10 @@
 // fail, so ModelLibrary::load returns false there instead of drawing nothing.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,6 +37,7 @@
 #include "color.h"
 #include "eye_position.h"
 #include "math3d.h"
+#include "model_library.h"
 
 namespace afterhours {
 
@@ -973,27 +976,131 @@ inline bool is_model_loaded(const ModelType &model) {
   return model.meshCount > 0;
 }
 
+enum struct ModelLoadState {
+  Unknown,
+  Pending,
+  Loaded,
+  Failed,
+};
+
 SINGLETON_FWD(ModelLibrary)
 struct ModelLibrary {
   SINGLETON(ModelLibrary)
 
-  // False, with nothing stored, when the file does not load or the name is
-  // taken. Library::load would store the empty model and report success.
+  // False and nothing stored if load fails or name is taken.
   bool load(const char *filename, const char *name) {
     if (impl.contains(name)) {
       log_warn("ModelLibrary: '{}' is already loaded, ignoring {}", name,
                filename);
       return false;
     }
-    ModelType model = load_model(filename);
-    if (!is_model_loaded(model)) {
-      log_error("ModelLibrary: failed to load '{}' from {}", name, filename);
-      unload_model(model);
-      return false;
-    }
-    (void)impl.add(name, model);
+    if (!store(filename, name)) return false;
+    forget_lazy(name);
     return true;
   }
+
+
+  bool register_lazy(const char *filename, const char *name,
+                     const char *fallback = nullptr) {
+    if (impl.contains(name) || load_state(name) == ModelLoadState::Pending) {
+      log_warn("ModelLibrary: '{}' is already known, ignoring {}", name,
+               filename);
+      return false;
+    }
+    LazyEntry entry;
+    entry.filename = filename;
+    entry.fallback = fallback ? fallback : "";
+    lazy[name] = std::move(entry);
+    queue.push_back(name);
+    return true;
+  }
+
+  [[nodiscard]] ModelLoadState load_state(const std::string &name) const {
+    if (impl.contains(name)) return ModelLoadState::Loaded;
+    auto it = lazy.find(name);
+    if (it == lazy.end()) return ModelLoadState::Unknown;
+    return it->second.failed ? ModelLoadState::Failed
+                             : ModelLoadState::Pending;
+  }
+
+  [[nodiscard]] size_t pending_lazy() const { return queue.size(); }
+
+  bool request(const std::string &name) {
+    auto it = std::find(queue.begin(), queue.end(), name);
+    if (it == queue.end()) return false;
+    std::rotate(queue.begin(), it, it + 1);
+    return true;
+  }
+
+  bool load_now(const std::string &name) {
+    if (impl.contains(name)) return true;
+    auto it = lazy.find(name);
+    if (it == lazy.end() || it->second.failed) return false;
+    std::erase(queue, name);
+    return finish_lazy(name, it->second.filename);
+  }
+
+  // One model always loads, even on a zero budget.
+  size_t pump_lazy(double budget_ms) {
+    return pump_lazy(budget_ms, [] {
+      using namespace std::chrono;
+      return duration<double, std::milli>(
+                 steady_clock::now().time_since_epoch())
+          .count();
+    });
+  }
+
+  template <typename Clock>
+  size_t pump_lazy(double budget_ms, Clock &&now_ms) {
+    if (queue.empty()) return 0;
+    double start = now_ms();
+    size_t attempted = 0;
+    do {
+      std::string name = queue.front();
+      queue.erase(queue.begin());
+      auto it = lazy.find(name);
+      if (it != lazy.end()) (void)finish_lazy(name, it->second.filename);
+      attempted++;
+    } while (!queue.empty() && now_ms() - start < budget_ms);
+    return attempted;
+  }
+
+  [[nodiscard]] const ModelType *try_get(const std::string &name) const {
+    return impl.contains(name) ? &impl.get(name) : nullptr;
+  }
+
+  [[nodiscard]] const ModelType *
+  get_or_fallback(const std::string &name) const {
+    std::vector<std::string> seen;
+    std::string current = name;
+    while (!current.empty()) {
+      if (const ModelType *model = try_get(current)) return model;
+      if (std::find(seen.begin(), seen.end(), current) != seen.end())
+        return nullptr;
+      seen.push_back(current);
+      auto it = lazy.find(current);
+      if (it == lazy.end()) return nullptr;
+      current = it->second.fallback;
+    }
+    return nullptr;
+  }
+
+  // Pending glTF bounds skip node transforms; other formats return nothing.
+  std::optional<Bounds> bounds(const std::string &name) {
+    if (impl.contains(name)) return model_bounds(impl.get(name));
+    auto it = lazy.find(name);
+    if (it == lazy.end()) return std::nullopt;
+    if (!it->second.bounds_tried) {
+      it->second.bounds_tried = true;
+      if (auto file = gltf_bounds_from_file(it->second.filename.c_str()))
+        it->second.file_bounds = Bounds{
+            {file->min[0], file->min[1], file->min[2]},
+            {file->max[0], file->max[1], file->max[2]}};
+    }
+    return it->second.file_bounds;
+  }
+
+  [[nodiscard]] std::uint64_t generation() const { return generation_; }
 
   [[nodiscard]] ModelType &get(const std::string &name) {
     return impl.get(name);
@@ -1028,6 +1135,9 @@ struct ModelLibrary {
     impl.unload_all();
     impl.storage.clear();
     impl.reset_handles();
+    lazy.clear();
+    queue.clear();
+    generation_++;
   }
 
 private:
@@ -1038,6 +1148,43 @@ private:
     }
     void unload(ModelType model) override { unload_model(model); }
   } impl;
+
+  struct LazyEntry {
+    std::string filename;
+    std::string fallback;
+    bool failed = false;
+    bool bounds_tried = false;
+    std::optional<Bounds> file_bounds;
+  };
+  std::unordered_map<std::string, LazyEntry> lazy;
+  std::vector<std::string> queue;
+  std::uint64_t generation_ = 0;
+
+  bool store(const char *filename, const char *name) {
+    ModelType model = load_model(filename);
+    if (!is_model_loaded(model)) {
+      log_error("ModelLibrary: failed to load '{}' from {}", name, filename);
+      unload_model(model);
+      return false;
+    }
+    (void)impl.add(name, model);
+    generation_++;
+    return true;
+  }
+
+  void forget_lazy(const std::string &name) {
+    lazy.erase(name);
+    std::erase(queue, name);
+  }
+
+  bool finish_lazy(const std::string &name, const std::string &filename) {
+    if (store(filename.c_str(), name.c_str())) {
+      lazy.erase(name);
+      return true;
+    }
+    lazy[name].failed = true;
+    return false;
+  }
 };
 
 } // namespace afterhours
