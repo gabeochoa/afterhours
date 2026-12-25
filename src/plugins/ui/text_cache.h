@@ -182,7 +182,7 @@ public:
   }
 
 private:
-  // Look singleton up at pressure time: reset can retire its entity.
+  // Lookup at pressure time: reset can retire entity.
   static void subscribe_to_memory_pressure() {
     memory_pressure::subscribe_once([](memory_pressure::Level level) {
       if (level == memory_pressure::Level::Normal) return;

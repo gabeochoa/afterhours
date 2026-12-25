@@ -166,7 +166,7 @@ inline void invalidate() {
   generation()++;
 }
 
-// clear(), not invalidate(): generation bump looks like a font reload.
+// clear(), not invalidate(): bump looks like font reload.
 inline void subscribe_to_memory_pressure() {
   memory_pressure::subscribe_once([](memory_pressure::Level level) {
     if (level != memory_pressure::Level::Normal) clear();

@@ -859,7 +859,6 @@ struct SystemManager {
     }
 
     void tick(Entities &entities, const float dt) {
-        // Before any system, manager thread; one atomic load if empty.
         memory_pressure::distribute();
         run_update_list(pre_update_systems, entities, dt, SystemPhase::Update,
                         true);

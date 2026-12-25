@@ -849,7 +849,6 @@ inline void clear_cache() {
 #endif
 }
 
-// Critical only: Gaussian rebuild is the UI's most expensive.
 inline void subscribe_to_memory_pressure() {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
   memory_pressure::subscribe_once([](memory_pressure::Level level) {

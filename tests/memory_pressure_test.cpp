@@ -27,9 +27,9 @@ TEST(events_queue_then_distribute_once_on_the_manager_thread) {
   noticer.join();
   CHECK(seen.empty());
   CHECK(mp::pending() == 1);
-  CHECK(frame_loop::frame_requested()); // an asleep on-demand app wakes
+  CHECK(frame_loop::frame_requested());
 
-  mp::simulate(mp::Level::Warning); // a repeat decides nothing new
+  mp::simulate(mp::Level::Warning);
   CHECK(mp::pending() == 1);
   mp::simulate(mp::Level::Critical);
   mp::simulate(mp::Level::Normal);
@@ -48,11 +48,11 @@ TEST(events_queue_then_distribute_once_on_the_manager_thread) {
   CHECK(handler_thread == std::this_thread::get_id());
   CHECK(handler_thread != noticer_id);
   CHECK(order.size() == 4 && order.back() == "system");
-  CHECK(order[0] == "pressure"); // before any system runs
+  CHECK(order[0] == "pressure");
 
   tick_empty(second);
   tick_empty(first);
-  CHECK(seen.size() == 3); // several managers, one delivery each
+  CHECK(seen.size() == 3);
   CHECK(mp::pending() == 0);
   CHECK(mp::unsubscribe(id));
   CHECK(mp::unsubscribe(order_id));
@@ -76,7 +76,7 @@ TEST(handlers_may_change_the_list_and_simulate_again) {
   CHECK(seen == std::vector<mp::Level>({mp::Level::Warning}));
   CHECK(mp::pending() == 1);
   tick_empty(sm);
-  CHECK(seen.size() == 3); // both handlers hear the critical event
+  CHECK(seen.size() == 3);
   CHECK(mp::unsubscribe(id));
   CHECK(mp::unsubscribe(late));
 }
@@ -107,7 +107,7 @@ TEST(library_text_caches_purge_and_rebuild) {
   SystemManager sm;
   mp::simulate(mp::Level::Normal);
   tick_empty(sm);
-  CHECK(cache->size() == 1); // relief isn't a reason to drop anything
+  CHECK(cache->size() == 1);
   CHECK(measure_memo::lookup(key, out));
 
   mp::simulate(mp::Level::Warning);
@@ -143,10 +143,10 @@ TEST(platform_source_reports_honestly) {
     CHECK(!mp::running());
     CHECK(mp::start());
     CHECK(mp::running());
-    CHECK(mp::start()); // already running is still running
+    CHECK(mp::start());
     mp::stop();
     CHECK(!mp::running());
-    CHECK(mp::start()); // a fresh source after a cancelled one
+    CHECK(mp::start());
     mp::stop();
   } else {
     CHECK(!mp::start());

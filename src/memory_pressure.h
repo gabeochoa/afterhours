@@ -13,9 +13,7 @@
 #include <dispatch/dispatch.h>
 #endif
 
-// OS memory pressure: source enqueues + requests a frame, tick
-// distributes once before systems, handlers decide what to drop.
-// macOS libdispatch C API (no .mm); elsewhere supported() is false.
+// Source enqueues; tick distributes before systems. macOS dispatch.
 namespace afterhours::memory_pressure {
 
 enum class Level { Normal, Warning, Critical };
@@ -30,7 +28,7 @@ struct State {
   std::vector<Level> pending;
   std::atomic<size_t> pending_count = 0;
   SubscriptionId next_id = 1;
-  void *source = nullptr; // SourceContext*, Apple only
+  void *source = nullptr;
 };
 inline State &state() {
   static State s;
@@ -46,10 +44,9 @@ inline void enqueue(Level level) {
   }
   frame_loop::request_frame();
 }
-} // namespace detail
+}
 
-// Manager thread, subscription order. Handlers may subscribe/
-// unsubscribe/simulate; simulated events wait for the next tick.
+// Handlers may subscribe/unsubscribe; simulated waits next tick.
 inline SubscriptionId subscribe(Handler handler) {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
@@ -58,8 +55,7 @@ inline SubscriptionId subscribe(Handler handler) {
   return id;
 }
 
-// For library caches: each lambda type is unique, so the static is
-// per call site.
+// Unique lambda type makes static per call site.
 template <class F> void subscribe_once(F handler) {
   static const bool done = (subscribe(std::move(handler)), true);
   (void)done;
@@ -72,7 +68,6 @@ inline bool unsubscribe(SubscriptionId id) {
                        [id](const auto &entry) { return entry.first == id; }) > 0;
 }
 
-// Public: same path as an OS event, for app/CI tests.
 inline void simulate(Level level) { detail::enqueue(level); }
 
 inline size_t pending() {
@@ -88,7 +83,7 @@ inline size_t distribute() {
     std::lock_guard lock(s.mutex);
     events.swap(s.pending);
     s.pending_count.store(0, std::memory_order_relaxed);
-    handlers = s.handlers; // a handler may change the real list
+    handlers = s.handlers;
   }
   for (const Level level : events)
     for (const auto &[_, handler] : handlers) handler(level);
@@ -111,8 +106,7 @@ inline bool running() {
 
 #if defined(__APPLE__)
 namespace detail {
-// Cancellation handler (same serial queue) releases and frees this;
-// stop() never touches a source a handler may still see.
+// Cancellation handler frees; stop() never touches source.
 struct SourceContext {
   dispatch_queue_t queue = nullptr;
   dispatch_source_t source = nullptr;
@@ -120,7 +114,6 @@ struct SourceContext {
 inline void on_pressure(void *raw) {
   auto *context = static_cast<SourceContext *>(raw);
   const auto flags = dispatch_source_get_data(context->source);
-  // Coalesced bits: most severe wins.
   if (flags & DISPATCH_MEMORYPRESSURE_CRITICAL)
     enqueue(Level::Critical);
   else if (flags & DISPATCH_MEMORYPRESSURE_WARN)
@@ -134,10 +127,9 @@ inline void on_cancelled(void *raw) {
   dispatch_release(context->queue);
   delete context;
 }
-} // namespace detail
+}
 #endif
 
-// Opt in at startup. True if running after, false if no source.
 inline bool start() {
 #if defined(__APPLE__)
   auto &s = detail::state();
@@ -169,7 +161,6 @@ inline bool start() {
 #endif
 }
 
-// Queued events still distribute; start() can rebuild.
 inline void stop() {
 #if defined(__APPLE__)
   void *raw = nullptr;
@@ -183,4 +174,4 @@ inline void stop() {
 #endif
 }
 
-} // namespace afterhours::memory_pressure
+}
