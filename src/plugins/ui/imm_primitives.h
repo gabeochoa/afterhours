@@ -27,6 +27,11 @@ namespace ui {
 
 namespace imm {
 
+ElementResult sprite(HasUIContext auto &ctx, EntityParent ep_pair,
+                     afterhours::texture_manager::Texture texture,
+                     afterhours::texture_manager::Rectangle source_rect,
+                     ComponentConfig config = ComponentConfig());
+
 namespace detail {
 
 inline size_t prev_index(size_t current, size_t total) {
@@ -66,6 +71,75 @@ inline HasTray &init_widget_tray(Entity &entity, bool disabled) {
     entity.removeComponentIfExists<SkipWhenTabbing>();
   entity.removeComponentIfExists<FocusClusterRoot>();
   return tray;
+}
+
+inline Vector2Type icon_size_px(const ComponentConfig &config) {
+  float icon_w = config.icon_source_rect->width;
+  float icon_h = config.icon_source_rect->height;
+  float screen_height = 720.f;
+  if (auto *pcr = EntityHelper::get_singleton_cmp<
+          window_manager::ProvidesCurrentResolution>()) {
+    screen_height = static_cast<float>(pcr->current_resolution.height);
+  }
+  if (config.icon_size.has_value()) {
+    icon_w = resolve_to_pixels(config.icon_size->x_axis, screen_height);
+    icon_h = resolve_to_pixels(config.icon_size->y_axis, screen_height);
+  } else if ((config.size.y_axis.dim == Dim::Pixels ||
+              config.size.y_axis.dim == Dim::ScreenPercent) &&
+             icon_h > 0.f) {
+    const float fit =
+        resolve_to_pixels(config.size.y_axis, screen_height) * 0.6f;
+    icon_w *= fit / icon_h;
+    icon_h = fit;
+  }
+  return {icon_w, icon_h};
+}
+
+inline void add_icon_child(HasUIContext auto &ctx, Entity &entity,
+                           const ComponentConfig &config,
+                           std::string_view debug_name = "icon") {
+  if (!config.has_icon())
+    return;
+  if (!config.flex_direction_is_explicit) {
+    entity.get<UIComponent>().flex_direction = FlexDirection::Row;
+    entity.get<UIComponent>().justify_content =
+        config.icon_position == IconPosition::Right
+            ? JustifyContent::FlexEnd
+        : config.icon_position == IconPosition::Center
+            ? JustifyContent::Center
+            : JustifyContent::FlexStart;
+  }
+  const Vector2Type size = icon_size_px(config);
+  sprite(ctx, mk(entity, 0), config.icon_texture.value(),
+         config.icon_source_rect.value(),
+         ComponentConfig{}
+             .with_size(ComponentSize{pixels(size.x), pixels(size.y)})
+             .with_self_align(SelfAlign::Center)
+             .with_skip_tabbing(true)
+             .with_debug_name(debug_name));
+}
+
+// Div text paints on the box itself, so shift it clear of a side icon.
+inline void clear_icon_from_text(ComponentConfig &config) {
+  if (!config.has_icon() || config.label.empty() ||
+      config.text_x_offset != 0.f)
+    return;
+  const float gap = config.flex_gap.dim == Dim::Pixels &&
+                            config.flex_gap.value > 0.f
+                        ? config.flex_gap.value
+                        : 8.f;
+  const auto pad = [](Size v) { return v.dim == Dim::Pixels ? v.value : 0.f; };
+  const float room = icon_size_px(config).x + gap +
+                     (config.icon_position == IconPosition::Right
+                          ? pad(config.padding.right)
+                          : pad(config.padding.left));
+  if (config.icon_position == IconPosition::Left &&
+      config.label_alignment != TextAlignment::Right &&
+      config.label_alignment != TextAlignment::Center)
+    config.text_x_offset = room;
+  else if (config.icon_position == IconPosition::Right &&
+           config.label_alignment == TextAlignment::Right)
+    config.text_x_offset = -room;
 }
 
 } // namespace detail
@@ -143,7 +217,9 @@ ElementResult div(HasUIContext auto &ctx, EntityParent ep_pair,
     config.with_size(ComponentSize{children(default_component_size.x),
                                    children(default_component_size.y)});
 
+  detail::clear_icon_from_text(config);
   init_component(ctx, ep_pair, config, ComponentType::Div);
+  detail::add_icon_child(ctx, entity, config);
 
   return {true, entity};
 }
@@ -216,6 +292,7 @@ ElementResult image(HasUIContext auto &ctx, EntityParent ep_pair,
   auto [entity, parent] = deref(ep_pair);
 
   init_component(ctx, ep_pair, config, ComponentType::Image, false, "image");
+  detail::add_icon_child(ctx, entity, config);
 
   return {false, entity};
 }
@@ -232,7 +309,7 @@ ElementResult sprite(HasUIContext auto &ctx, EntityParent ep_pair,
 ElementResult sprite(HasUIContext auto &ctx, EntityParent ep_pair,
                      afterhours::texture_manager::Texture texture,
                      afterhours::texture_manager::Rectangle source_rect,
-                     ComponentConfig config = ComponentConfig()) {
+                     ComponentConfig config) {
   auto [entity, parent] = deref(ep_pair);
 
   init_component(ctx, ep_pair, config, ComponentType::Image, false, "sprite");
@@ -245,6 +322,7 @@ ElementResult sprite(HasUIContext auto &ctx, EntityParent ep_pair,
   img.source_rect = source_rect;
   img.alignment = alignment;
   img.filter = config.image_filter;
+  detail::add_icon_child(ctx, entity, config);
 
   return {false, entity};
 }

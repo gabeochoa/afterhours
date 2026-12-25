@@ -54,56 +54,9 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
   // to do this.
   entity.get<UIComponent>().flex_direction = config.flex_direction;
 
-  // For icon+text buttons, create child elements for icon and label
-  if (config.has_icon()) {
-    // Set up row layout for icon + text
-    entity.get<UIComponent>().flex_direction =
-        (config.icon_position == IconPosition::Left ||
-         config.icon_position == IconPosition::Right)
-            ? FlexDirection::Row
-            : FlexDirection::Column;
-
-    float icon_w = config.icon_source_rect->width;
-    float icon_h = config.icon_source_rect->height;
-    if (config.icon_size.has_value()) {
-      float screen_height = 720.f;
-      if (auto *pcr = EntityHelper::get_singleton_cmp<
-              window_manager::ProvidesCurrentResolution>()) {
-        screen_height = static_cast<float>(pcr->current_resolution.height);
-      }
-      icon_w = resolve_to_pixels(config.icon_size->x_axis, screen_height);
-      icon_h = resolve_to_pixels(config.icon_size->y_axis, screen_height);
-    } else if ((config.size.y_axis.dim == Dim::Pixels ||
-                config.size.y_axis.dim == Dim::ScreenPercent) &&
-               icon_h > 0.f) {
-      float screen_height = 720.f;
-      if (auto *pcr = EntityHelper::get_singleton_cmp<
-              window_manager::ProvidesCurrentResolution>()) {
-        screen_height = static_cast<float>(pcr->current_resolution.height);
-      }
-      const float button_h = resolve_to_pixels(config.size.y_axis,
-                                               screen_height);
-      const float fit = button_h * 0.6f;
-      icon_w *= fit / icon_h;
-      icon_h = fit;
-    }
-
-    auto make_icon = [&](int child_id) {
-      sprite(ctx, mk(entity, child_id), config.icon_texture.value(),
-             config.icon_source_rect.value(),
-             ComponentConfig{}
-                 .with_size(ComponentSize{pixels(icon_w), pixels(icon_h)})
-                 .with_self_align(SelfAlign::Center)
-                 .with_skip_tabbing(true)
-                 .with_debug_name("btn_icon"));
-    };
-
-    // The label is not a child, so child index cannot order it against one.
-    make_icon(0);
-    entity.get<UIComponent>().justify_content =
-        config.icon_position == IconPosition::Right ? JustifyContent::FlexEnd
-                                                    : JustifyContent::FlexStart;
-  }
+  // Buttons always let the icon drive layout, as they did before.
+  config.flex_direction_is_explicit = false;
+  detail::add_icon_child(ctx, entity, config, "btn_icon");
 
   entity.addComponentIfMissing<HasClickListener>([](Entity &) {});
 

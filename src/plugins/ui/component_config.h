@@ -58,7 +58,7 @@ struct SliderStyle {
   Size handle_size = pixels(16.f);
   Size track_thickness = pixels(8.f);
 };
-enum struct IconPosition { Left, Right };
+enum struct IconPosition { Left, Right, Center };
 
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;
@@ -84,6 +84,7 @@ struct ComponentConfig {
   SelfAlign self_align = SelfAlign::Auto;
   FlexWrap flex_wrap = FlexWrap::NoWrap;
   bool debug_wrap = false;
+  bool flex_direction_is_explicit = false;
   Size flex_gap = pixels(0.0f); // Spacing between children (CSS gap)
   bool clip_children = false;   // Enable scissor clipping for children
   bool draggable_children =
@@ -431,7 +432,7 @@ struct ComponentConfig {
     return *this;
   }
 
-  // Icon APIs for icon+text buttons
+  // Icon for button, div, label, sprite and image.
   ComponentConfig &with_icon(texture_manager::Texture texture,
                              texture_manager::Rectangle source_rect) {
     icon_texture = texture;
@@ -942,6 +943,7 @@ struct ComponentConfig {
   }
   ComponentConfig &with_flex_direction(FlexDirection dir) {
     flex_direction = dir;
+    flex_direction_is_explicit = true;
     return *this;
   }
   ComponentConfig &with_justify_content(JustifyContent jc) {
@@ -1506,8 +1508,12 @@ struct ComponentConfig {
       merged.is_absolute = overrides.is_absolute;
     if (overrides.absolute_anchor != AbsoluteAnchor::LeadingTop)
       merged.absolute_anchor = overrides.absolute_anchor;
-    if (overrides.flex_direction != FlexDirection::Column)
+    if (overrides.flex_direction_is_explicit ||
+        overrides.flex_direction != FlexDirection::Column) {
       merged.flex_direction = overrides.flex_direction;
+      merged.flex_direction_is_explicit =
+          overrides.flex_direction_is_explicit;
+    }
     if (overrides.render_layer != 0)
       merged.render_layer = overrides.render_layer;
     if (overrides.render_layer_offset != 0)
