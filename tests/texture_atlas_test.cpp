@@ -124,7 +124,7 @@ static void check_pack(const std::filesystem::path &root,
   if (!packed)
     return;
 
-  // Shelf order is tallest first, so these are exact rather than plausible.
+  // Shelf order is tallest-first, so placements are exact.
   const std::map<std::string, TextureAtlasRegion> expected = {
       {"cola", {0, 0, 12, 20}},   {"mug", {14, 0, 14, 16}},
       {"burger", {30, 0, 20, 14}}, {"key", {0, 22, 18, 12}},

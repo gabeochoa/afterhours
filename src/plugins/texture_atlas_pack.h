@@ -1,7 +1,5 @@
 #pragma once
 
-// Apart from texture_atlas.h so loading doesn't drag in the image codec.
-
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -26,7 +24,7 @@ struct TextureAtlasSprite {
 
 struct TextureAtlasPackOptions {
   int max_size = 2048;
-  // Two keeps bilinear filtering from sampling the sprite next door.
+  // 2 keeps bilinear filtering off the next sprite.
   int padding = 2;
 };
 
@@ -137,7 +135,7 @@ load_texture_atlas_folder(const std::filesystem::path &folder) {
   return sprites;
 }
 
-// Texture name is relative to the manifest, so images/ + config/ just works.
+// Texture name is relative to the manifest.
 inline bool write_texture_atlas(const PackedTextureAtlas &packed,
                                 const std::filesystem::path &png_path,
                                 const std::filesystem::path &manifest_path) {

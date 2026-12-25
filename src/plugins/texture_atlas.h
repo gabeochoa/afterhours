@@ -38,7 +38,7 @@ struct TextureAtlasRegion {
 
 struct TextureAtlasManifest {
   std::string texture;
-  // 0 when the file does not declare a sheet size; loading fills them in.
+  // 0 if undeclared; loading fills them in.
   int width = 0;
   int height = 0;
   std::map<std::string, TextureAtlasRegion> regions;
@@ -88,8 +88,8 @@ inline bool valid_region(const TextureAtlasRegion &region, int width,
 
 }
 
-// Also reads toss's atlas/regions and Chef's meta/groups/frames (names keep .png).
-// Any malformed entry fails the whole manifest rather than dropping a sprite.
+// Also toss atlas/regions and Chef meta/groups/frames (.png kept).
+// Any malformed entry fails the whole manifest.
 inline std::optional<TextureAtlasManifest>
 parse_texture_atlas_manifest(std::string_view text,
                              std::string_view source = "manifest") {
@@ -264,7 +264,7 @@ struct TextureAtlas {
     return it == manifest.regions.end() ? nullptr : &it->second;
   }
 
-  // Throws on a missing name, as Library::get does. Use find_region to ask.
+  // Throws on missing name; use find_region to ask.
   [[nodiscard]] const TextureAtlasRegion &
   get_region(const std::string &name) const {
     const TextureAtlasRegion *region = find_region(name);
@@ -316,8 +316,8 @@ struct TextureAtlas {
   }
 };
 
-// The manifest's texture resolves against its own folder; a stale size fails.
-// The none backend makes no textures, so parse the manifest directly there.
+// Texture resolves against the manifest's folder; stale size fails.
+// None backend makes no textures; parse directly there.
 inline std::optional<TextureAtlas>
 load_texture_atlas(const std::filesystem::path &manifest_path,
                    const std::filesystem::path &texture_path = {}) {
@@ -377,7 +377,7 @@ SINGLETON_FWD(TextureAtlasLibrary)
 struct TextureAtlasLibrary {
   SINGLETON(TextureAtlasLibrary)
 
-  // False, with nothing stored, on a failed load or a taken name.
+  // False (nothing stored) on failed load or taken name.
   bool load(const char *manifest_path, const char *name) {
     return load_files(manifest_path, {}, name);
   }
