@@ -1,5 +1,4 @@
 // E2E Testing Framework - Visible Text Registry
-// Track rendered text for assertions, and what was painted over it
 #pragma once
 
 #include <algorithm>
@@ -15,24 +14,20 @@
 namespace afterhours {
 namespace testing {
 
-// Paint order decides occlusion (later sequence on top, layer or
-// sibling); register draws in paint order. Opaque renderer fills only:
-// translucent/rotated/shaded/blended/blurred/image/border/shadow/
-// custom draws excluded (custom: register_occluder). Judged on clipped
-// label bounds, not glyphs; rounded fills register the certain cross.
+// Paint order; opaque fills only, clipped label bounds.
 enum struct TextCoverage {
-  Visible,           // nothing opaque painted over the clipped bounds
-  PartiallyOccluded, // some of it survives
-  Occluded,          // none of it does
+  Visible,
+  PartiallyOccluded,
+  Occluded,
 };
 
 class VisibleTextRegistry {
 public:
   struct TextEntry {
     std::string text;
-    float x = 0.f, y = 0.f, w = 0.f, h = 0.f; // 0x0 = position unknown
+    float x = 0.f, y = 0.f, w = 0.f, h = 0.f;
     float clipped_x = 0.f, clipped_y = 0.f, clipped_w = 0.f, clipped_h = 0.f;
-    bool fully_visible = true; // inside every clip; occlusion is separate
+    bool fully_visible = true;
     int layer = 0;
     int entity_id = -1;
     std::size_t sequence = 0;
@@ -67,7 +62,6 @@ public:
     return generation_;
   }
 
-  /// Painted, occluded or not (expect_no_text render check).
   size_t painted_count() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return entries_.size();
@@ -133,7 +127,6 @@ public:
     coverage_cache_.clear();
   }
 
-  /// Certainly-covered cross of a rounded rect, one sequence; curves out.
   void register_rounded_occluder(float x, float y, float w, float h,
                                  float radius, int layer = 0,
                                  int entity_id = -1) {
@@ -289,7 +282,6 @@ private:
     return touched ? TextCoverage::PartiallyOccluded : TextCoverage::Visible;
   }
 
-  // Cached per frame, not per retrying assertion.
   const std::vector<TextCoverage> &coverages_locked() const {
     if (coverage_cache_.size() != entries_.size()) {
       coverage_cache_.clear();

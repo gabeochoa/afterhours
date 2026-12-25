@@ -768,7 +768,7 @@ struct HandleExpectNoTextCommand : System<PendingE2ECommand> {
             cmd.retry();
             return;
         }
-        // painted_count: a modal is a render with nothing readable.
+        // Modal is a render with nothing readable.
         if (cmd.seen_render == gen || registry.painted_count() == 0) {
             cmd.retry();
             return;

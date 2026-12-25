@@ -1012,7 +1012,6 @@ inline void register_label_for_testing(const Entity &entity,
                                        RectangleType bounds, int layer,
                                        float screen_width, float screen_height) {
   if (!testing::test_input::detail::test_mode) return;
-  // A watermelon should read as one in a dump, not as U+FFFC.
   std::string readable = text;
   if (entity.has<HasLabel>() && has_inline_objects(entity.get<HasLabel>().spans))
     readable = inline_alt_text(entity.get<HasLabel>().spans);
@@ -1024,7 +1023,6 @@ inline void register_label_for_testing(const Entity &entity,
       static_cast<int>(entity.id));
 }
 
-// Opaque plain fill only; shader/blend/blur/rotation refused here.
 inline void register_fill_for_testing(const Entity &entity, RectangleType rect,
                                       bool opaque, float roundness,
                                       const std::bitset<4> &corners,
@@ -1041,7 +1039,7 @@ inline void register_fill_for_testing(const Entity &entity, RectangleType rect,
   const RectangleType clipped = intersect_rects(
       rect, testing_viewport(entity, screen_width, screen_height));
   if (clipped.width <= 0.f || clipped.height <= 0.f) return;
-  // Radius off drawn rect; clipping first stays conservative.
+  // Drawn-rect radius; clipping stays conservative.
   const float radius = corners.any()
                            ? roundness * std::min(rect.width, rect.height) *
                                  0.5f

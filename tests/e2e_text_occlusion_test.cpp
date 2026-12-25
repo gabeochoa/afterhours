@@ -110,7 +110,7 @@ struct Scene {
       coll.merge_entity_arrays();
       sm.tick(EntityHelper::get_entities_for_mod(), 1.f / 60.f);
       coll.cleanup();
-      frame(); // the render the checkpoint is waiting for
+      frame();
     }
     const bool passed = runner.is_finished() && !runner.has_failed();
     std::filesystem::remove(path);
@@ -119,7 +119,7 @@ struct Scene {
   }
 };
 
-} // namespace
+}
 
 TEST(an_opaque_popover_takes_the_words_under_it) {
   for (bool batched : {false, true}) {
@@ -199,7 +199,7 @@ TEST(a_modal_over_everything_still_answers_expect_no_text) {
 TEST(occluders_combine_and_corners_do_not_overreach) {
   auto &registry = VisibleTextRegistry::instance();
   registry.clear();
-  registry.register_occluder(0, 0, 400, 400); // painted first: a backdrop
+  registry.register_occluder(0, 0, 400, 400);
   registry.register_text_in_clip("between them", 100, 100, 200, 40, 0, 0, 800,
                                  600, 3, 42);
   CHECK(registry.contains_fully_visible("between them"));
@@ -234,7 +234,7 @@ TEST(occluders_combine_and_corners_do_not_overreach) {
   CHECK(registry.contains("clipped"));
   CHECK(registry.coverage(registry.entries().front()) ==
         TextCoverage::Visible);
-  CHECK(!registry.contains_fully_visible("clipped")); // the clip, still
+  CHECK(!registry.contains_fully_visible("clipped"));
 
   registry.clear();
   registry.register_text("typed, nowhere in particular");
