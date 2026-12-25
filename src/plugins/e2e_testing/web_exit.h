@@ -1,7 +1,6 @@
 #pragma once
 
-// Suite answer for harnesses: window.__afterhoursE2E = {status, passed,
-// failed, errors} on the web, the same state in-process elsewhere.
+// Web: window.__afterhoursE2E; native: the same state in-process.
 
 #include <format>
 #include <string>
@@ -14,7 +13,7 @@
 namespace afterhours::testing {
 
 struct E2EExitStatus {
-    std::string status = "idle"; // idle until a runner loads something
+    std::string status = "idle";
     int passed = 0;
     int failed = 0;
     std::vector<std::string> errors;
@@ -60,4 +59,4 @@ inline void publish_e2e_exit_status(E2EExitStatus state) {
 #endif
 }
 
-} // namespace afterhours::testing
+}
