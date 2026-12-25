@@ -17,7 +17,7 @@ int main() {
   auto runs = ui::parse_styled_text("[COLOR:Gold]+5[/COLOR] gold, [BOLD]now[/BOLD]!", white, resolve);
   CHECK(runs.size()==4);
   CHECK(runs[0].text=="+5" && runs[0].color.r==255 && runs[0].color.g==203);
-  CHECK(runs[1].text==" gold, " && runs[1].color.g==255); // [/COLOR] really ends it
+  CHECK(runs[1].text==" gold, " && runs[1].color.g==255);
   CHECK(runs[2].text=="now" && runs[2].weight==colors::FontWeight::Bold);
   CHECK(runs[3].weight==colors::FontWeight::Regular);
   runs = ui::parse_styled_text("[COLOR:Gold]a[COLOR:Error]b[/COLOR]c[/COLOR]d", white, resolve);
@@ -43,7 +43,7 @@ int main() {
 
   namespace ov = ui::overlay;
   auto p = ov::place_submenu({100,50,180,300}, 80, 176, 200, 800, 600);
-  CHECK(p.x==276 && p.y==80 && !p.flipped && p.used==ov::Placement::Right); // 4px overlap
+  CHECK(p.x==276 && p.y==80 && !p.flipped && p.used==ov::Placement::Right);
   p = ov::place_submenu({600,50,180,300}, 80, 176, 200, 800, 600);
   CHECK(p.flipped && p.used==ov::Placement::Left && p.x==428);
   p = ov::place_submenu({100,50,180,300}, 560, 176, 200, 800, 600);

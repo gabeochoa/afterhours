@@ -121,7 +121,7 @@ inline Placed place(const RectangleType &anchor, float w, float h,
   return out;
 }
 
-// Overlap avoids pointer gap; edge inset; stays right when neither side fits.
+// Overlaps the parent so the pointer can't fall through a gap.
 inline Placed place_submenu(const RectangleType &parent, float row_y, float w,
                             float h, float screen_w, float screen_h,
                             float overlap = 4.f, float inset = 4.f) {

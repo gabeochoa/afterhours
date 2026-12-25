@@ -10,7 +10,7 @@
 
 namespace afterhours::ui {
 
-// Unknown names keep color; unknown brackets literal; [[ escapes; italic dropped.
+// Unknown brackets stay literal.
 inline std::vector<TextSpan> parse_styled_text(
     std::string_view text, Color default_color,
     const std::function<std::optional<Color>(std::string_view)> &resolve_color = {}) {
