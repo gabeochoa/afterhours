@@ -11,6 +11,7 @@
 //
 // Each test .cpp includes this header, declares TEST(...) cases, and defines a
 // main() that returns run_registered_tests("<suite name>").
+// E2E commands opt-in: they drag in ui.h.
 #pragma once
 
 // The harness needs the none backend (it asserts on recorded draw calls).
@@ -26,7 +27,6 @@
 
 #include <afterhours/ah.h>
 #include <afterhours/src/plugins/autolayout.h>
-#include <afterhours/src/plugins/e2e_testing/ui_commands.h>
 #include <afterhours/src/plugins/ui/component_init.h>
 #include <afterhours/src/plugins/ui/imm_components.h>
 #include <afterhours/src/plugins/ui/rendering.h>
