@@ -77,6 +77,7 @@ ALL_TESTS := \
 	touch_target_test \
 	touch_target_single_test \
 	font_tier_scaling_test \
+	font_registry_test \
 	text_scale_test \
 	text_visibility_test \
 	image_tint_test \
@@ -561,6 +562,7 @@ RAYLIB_TESTS := \
 	load_font_size_test \
 	glyph_packing_test \
 	prompt_bar_test \
+	font_registry_test \
 	subtree_rotation_test \
 	font_unload_manager_test \
 	border_width_test \
