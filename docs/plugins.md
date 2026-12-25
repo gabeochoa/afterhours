@@ -90,6 +90,12 @@ Call `recover_file_group(journal)` before loading, and load only on `Clean` or `
 
 Calls serialize within a process, but there's no cross-process lock, so one process should own a journal at a time and groups shouldn't share members. The web promise is weaker. Nothing mounts persistent storage, the default save directories live in memory, and a host that mounts its own persistent filesystem still owns when it syncs. Groups recover within a session there; across reloads there's no atomicity to claim.
 
+## Asset packs and the VFS overlay
+
+Include `src/plugins/vfs.h`, compile `files.cpp`, and mount before loading anything. `vfs::mount()` tries an explicit pack, an embedded overlay, a macOS bundle's `Contents/Resources/assets.pak`, then a sidecar; missing candidates move on, a broken one stops discovery, and `NoPack` just means reads stay loose. Paths stay relative to a loose root, and listings merge pack and loose children. Mounting also installs the `files::` and raylib loaders, chaining to earlier ones and restoring them on `unmount()`; hand raylib's previous loader over in `Options`, since raylib can't report it. Mount on the app thread, while reads are safe from a job pool.
+
+`vfs::` reads stay inside the pack and roots, including symlink escapes. The process-wide callbacks are wider on purpose, so saves outside the roots still load; a pack isn't a sandbox. `tools/pack_assets.py` packs, appends, or lists APAK v1 with keys relative to `--root` — no compression, checksums, timestamps, or empty directories. Append to a copy and sign afterwards (readers tail-scan the footer); on the web, pass the preloaded pack as `explicit_pack`.
+
 ## Input binding persistence
 
 Include `src/plugins/input_binding_codec.h`. `encode` and `decode` handle one binding; `encode_bindings` and `decode_bindings` handle an ordered binding list. Decoding returns `std::nullopt` for malformed data, unsupported versions/tags, unknown key/button/axis codes, invalid modifiers or invalid directions.

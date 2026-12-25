@@ -54,8 +54,7 @@ namespace afterhours {
 
 #ifndef __EMSCRIPTEN__
 namespace {
-// Directory holding the running executable, or empty if it cannot be found.
-std::filesystem::path executable_dir() {
+std::filesystem::path executable_path() {
   std::error_code ec;
 #if defined(__APPLE__)
   uint32_t size = 0;
@@ -75,7 +74,12 @@ std::filesystem::path executable_dir() {
 #endif
   if (ec)
     return {};
-  return exe.parent_path();
+  return exe;
+}
+
+std::filesystem::path executable_dir() {
+  const std::filesystem::path exe = executable_path();
+  return exe.empty() ? exe : exe.parent_path();
 }
 
 // Resource root, preferring the executable's own location.
@@ -382,6 +386,14 @@ fs::path files::get_executable_dir() {
   return {};
 #else
   return executable_dir();
+#endif
+}
+
+fs::path files::get_executable_path() {
+#ifdef __EMSCRIPTEN__
+  return {};
+#else
+  return executable_path();
 #endif
 }
 
