@@ -1,9 +1,6 @@
 #pragma once
 
-// CPU horizon culling from a height callback. Fail-open everywhere it
-// is unsure (holes, edges, camera under the slope). Conservative only
-// for terrain wider than the sample spacing: a narrower saddle or a
-// spike between rings is terrain this did not see.
+// Fail-open when unsure; terrain narrower than sample spacing isn't seen.
 
 #include "../developer.h"
 #include "math_helpers.h"
@@ -38,7 +35,6 @@ class HorizonCuller {
   explicit HorizonCuller(HorizonOptions options = {}) : options_(options) {}
 
   bool valid() const { return valid_; }
-  // Debug view: infinities where the terrain said nothing.
   const std::vector<float> &bin_elevations() const { return elevations_; }
   const std::vector<float> &bin_distances() const { return distances_; }
   std::uint64_t occluders_rasterized() const { return occluders_; }
@@ -82,7 +78,7 @@ class HorizonCuller {
         ++ring_seen[bin];
       }
       for (int b = 0; b < bins; ++b) {
-        // Partly covered bin contributes nothing: the gap may be the unseen half.
+        // Partial bin counts for nothing; the gap may hide the low half.
         if (ring_seen[b] != per_bin) continue;
         if (ring_min[b] > elevations_[b]) {
           elevations_[b] = ring_min[b];
@@ -169,4 +165,4 @@ class HorizonCuller {
   std::uint64_t occluders_ = 0;
 };
 
-} // namespace afterhours
+}

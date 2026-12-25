@@ -13,7 +13,6 @@ static void check(bool c, const std::string &what) {
   else std::fprintf(stderr, "  FAIL: %s\n", what.c_str());
 }
 
-// A broad ridge across z=100, a saddle the ray to x=66 passes through, flat elsewhere.
 static std::optional<float> terrain(float x, float z) {
   if (std::abs(x) > 400 || z < -50 || z > 600) return std::nullopt;
   const float ridge = 40.f * std::exp(-(z - 100.f) * (z - 100.f) / 800.f);
@@ -24,8 +23,6 @@ static bool box(HorizonCuller &c, float x, float z, float top, float half = 3) {
   return c.is_occluded({x - half, 0, z - half}, {x + half, top, z + half});
 }
 
-// Dense ray check: is any sampled point of the box top visible over the
-// real terrain? The culler may keep visible boxes; it must not cull one.
 static bool really_visible(float x, float z, float top, float half) {
   const Vector3Type cam{0, 8, 0};
   for (float bx = x - half; bx <= x + half; bx += 1.5f)
