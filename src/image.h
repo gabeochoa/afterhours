@@ -151,7 +151,7 @@ inline std::optional<Image> platform_pixels(const PlatformSource &source) {
 }
 #endif
 
-} // namespace image_detail
+}
 
 inline std::optional<ImageSize>
 image_size(std::span<const std::uint8_t> encoded) {

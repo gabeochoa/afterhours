@@ -33,7 +33,7 @@ bool near(Color got, Color want, int tolerance = 24) {
          std::abs(got.g - want.g) <= tolerance &&
          std::abs(got.b - want.b) <= tolerance && got.a > 240;
 }
-} // namespace
+}
 
 int main() {
 #ifndef __APPLE__
