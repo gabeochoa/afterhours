@@ -666,7 +666,7 @@ TEST(empty_list_builds_the_slot_and_a_full_one_does_not) {
   h.begin_frame();
   frame();
   h.layout_only();
-  CHECK(slots == 1); // not built again
+  CHECK(slots == 1);
   CHECK(rows > 0);
   count = 0;
   h.begin_frame();

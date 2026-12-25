@@ -137,7 +137,7 @@ hsplit(HasUIContext auto &ctx, EntityParent ep_pair, const Size (&sizes)[N],
 
 struct HasDividerDragState : BaseComponent {
   bool dragging = false;
-  float grab_offset = 0.f; // cursor distance from the bar's near edge
+  float grab_offset = 0.f; // from near edge
 };
 
 /// A draggable separator bar. `axis` is the direction it MOVES in: Axis::X for
@@ -145,7 +145,7 @@ struct HasDividerDragState : BaseComponent {
 /// between a top and bottom. Sizes itself thin across that axis and full-length
 /// along the other, and sets the matching resize cursor.
 ///
-/// Truthy while away from where the cursor holds it; `.as<float>()` is that distance.
+/// Truthy while away from cursor; `.as<float>()` is the distance.
 ///
 /// ```cpp
 /// if (auto d = divider(ctx, mk(row.ent(), 1), Axis::X))

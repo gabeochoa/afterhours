@@ -53,7 +53,7 @@ struct TreeRowInfo {
   bool expandable = false;
   bool expanded = false;
   bool selected = false;
-  float chevron_degrees = 0.f; // 0 right, 90 down; in between while turning
+  float chevron_degrees = 0.f; // 0 right, 90 down
 };
 
 struct HasTreeChevronState : BaseComponent {

@@ -419,7 +419,7 @@ TEST(vsplit_pane_drag_updates_height) {
   }
 
   h.begin_frame();
-  drag_to(h, 100.f, 302.f, 999.f, 362.f); // x is ignored on this axis
+  drag_to(h, 100.f, 302.f, 999.f, 362.f);
   auto [top, bar, bottom] = frame();
   h.layout_only();
 
@@ -499,7 +499,7 @@ TEST(split_pane_ratio_glides_only_when_asked) {
   };
   frame();
   h.layout_only();
-  ratio = 0.75f; // the code set it, so it is a goal
+  ratio = 0.75f;
   h.begin_frame();
   frame();
   h.layout_only();
@@ -507,7 +507,7 @@ TEST(split_pane_ratio_glides_only_when_asked) {
   auto mid = frame();
   h.layout_only();
   CHECK(rect_of(mid[0]).width > 210.f && rect_of(mid[0]).width < 590.f);
-  CHECK_APPROX(ratio, 0.75f); // the caller's value is not the tween
+  CHECK_APPROX(ratio, 0.75f);
   for (int i = 0; i < 10; i++) {
     h.begin_frame();
     frame();
@@ -540,22 +540,22 @@ TEST(split_pane_drag_remembers_the_clamp) {
   hold(frame()[1]);
   h.layout_only();
   h.begin_frame();
-  drag_to(h, 402.f, 100.f, 900.f, 100.f); // well past 0.6 * 800 = 480
+  drag_to(h, 402.f, 100.f, 900.f, 100.f);
   frame();
   h.layout_only();
   CHECK_APPROX(ratio, 0.6f);
   h.begin_frame();
-  drag_to(h, 402.f, 100.f, 700.f, 100.f); // back a little, still past it
+  drag_to(h, 402.f, 100.f, 700.f, 100.f);
   frame();
   h.layout_only();
   CHECK_APPROX(ratio, 0.6f);
   h.begin_frame();
-  drag_to(h, 402.f, 100.f, 482.f, 100.f); // cursor holds the bar at 480
+  drag_to(h, 402.f, 100.f, 482.f, 100.f);
   frame();
   h.layout_only();
   CHECK_APPROX(ratio, 0.6f);
   h.begin_frame();
-  drag_to(h, 402.f, 100.f, 402.f, 100.f); // and now it follows again
+  drag_to(h, 402.f, 100.f, 402.f, 100.f);
   frame();
   h.layout_only();
   CHECK_APPROX(ratio, 0.5f);
