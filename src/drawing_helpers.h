@@ -73,11 +73,7 @@ inline void draw_text_with_shadow(const Font font, const char *text,
   draw_text_ex(font, text, Vector2Type{x, y}, size, spacing, color);
 }
 
-// Rounded rects sized in pixels, not in `with_roundness` fractions of the
-// short side: the same `px` radius on a row and on a panel. `roundness` in
-// the backend calls is a fraction of half the short side, so these convert;
-// the mask is stated rather than defaulted because a pixel helper means the
-// whole rectangle, not whatever a backend default becomes.
+// Backend roundness is a fraction of half the short side.
 inline float roundness_for_px(const RectangleType rect, const float px) {
   const float s = std::min(rect.width, rect.height);
   return s <= 0.f ? 0.f : std::min(0.5f, px * 2.f / s);
