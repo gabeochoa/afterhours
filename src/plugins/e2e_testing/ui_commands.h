@@ -1371,6 +1371,132 @@ struct HandlePointerUICommand : System<PendingE2ECommand> {
   }
 };
 
+
+struct HandleScrollToCommand : System<PendingE2ECommand> {
+  virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
+    if (cmd.is_consumed() ||
+        (!cmd.is("scroll_to") && !cmd.is("scroll_to_row") &&
+         !cmd.is("scroll_into_view")))
+      return;
+    if (render_checkpoint_pending(cmd)) return;
+    std::string scope_name, scope_err;
+    auto pos = strip_trailing_scope(cmd, 0, 1, scope_name, scope_err);
+    if (!scope_err.empty()) { cmd.fail(scope_err); return; }
+    if (pos.empty()) {
+      cmd.fail(std::format("{} requires a component name", cmd.name));
+      return;
+    }
+    EntityID scope = -1;
+    if (!scope_or_done(cmd, cmd.name, scope_name, true, scope)) return;
+    auto res = resolve_ui_single(pos[0], scope, UIMatchKind::DebugName,
+                                 UIVisibility::Any);
+    if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
+    if (!res.entity) {
+      cmd.retry_with(std::format(
+          "{}: UI component not found: {}{}", cmd.name, pos[0],
+          cmd.is("scroll_into_view")
+              ? " (an unbuilt virtual row has no entity; use scroll_to_row)"
+              : ""));
+      return;
+    }
+    Entity &entity = res.entity.asE();
+
+    if (cmd.is("scroll_into_view")) {
+      bool scrollable_ancestor = false;
+      EntityID parent = entity.get<ui::UIComponent>().parent;
+      for (int depth = 0; depth < 64 && parent >= 0; ++depth) {
+        auto opt = ui::UICollectionHolder::getEntityForID(parent);
+        if (!opt.valid() || !opt.asE().has<ui::UIComponent>()) break;
+        if (opt.asE().has<ui::HasScrollView>()) scrollable_ancestor = true;
+        parent = opt.asE().get<ui::UIComponent>().parent;
+      }
+      if (!scrollable_ancestor) {
+        cmd.fail(std::format(
+            "scroll_into_view: '{}' has no scrollable ancestor", pos[0]));
+        return;
+      }
+      ui::scroll_to_entity(entity);
+      cmd.consume();
+      return;
+    }
+
+    if (!entity.has<ui::HasScrollView>()) {
+      cmd.fail(std::format("{}: '{}' is not a scroll view", cmd.name, pos[0]));
+      return;
+    }
+    auto &scroll = entity.get<ui::HasScrollView>();
+    if (!scroll.viewport_size.has_value()) {
+      cmd.retry_with(
+          std::format("{}: '{}' has not been measured yet", cmd.name, pos[0]));
+      return;
+    }
+
+    if (cmd.is("scroll_to_row")) {
+      if (pos.size() < 2) {
+        cmd.fail("scroll_to_row requires a list name and a row index");
+        return;
+      }
+      if (!entity.has<ui::HasVirtualListIndex>()) {
+        cmd.fail(std::format("scroll_to_row: '{}' is not a virtual list",
+                             pos[0]));
+        return;
+      }
+      long long index = -1;
+      try {
+        size_t used = 0;
+        index = std::stoll(pos[1], &used);
+        if (used != pos[1].size()) index = -1;
+      } catch (...) {
+        index = -1;
+      }
+      const size_t count = entity.get<ui::HasVirtualListIndex>().row_count;
+      if (index < 0 || static_cast<size_t>(index) >= count) {
+        cmd.fail(std::format("scroll_to_row: '{}' has {} rows, no row {}",
+                             pos[0], count, pos[1]));
+        return;
+      }
+      ui::imm::scroll_to_item(entity, static_cast<size_t>(index));
+      cmd.consume();
+      return;
+    }
+
+    if (pos.size() == 2) {
+      if (pos[1] == "top") scroll.scroll_to_top();
+      else if (pos[1] == "bottom") scroll.scroll_to_bottom();
+      else if (pos[1] == "left") scroll.scroll_to_left();
+      else if (pos[1] == "right") scroll.scroll_to_right();
+      else {
+        cmd.fail(std::format(
+            "scroll_to: '{}' is not top, bottom, left, right, or an x y "
+            "offset",
+            pos[1]));
+        return;
+      }
+      cmd.consume();
+      return;
+    }
+    if (pos.size() == 3) {
+      float x = 0.f, y = 0.f;
+      try {
+        size_t used_x = 0, used_y = 0;
+        x = std::stof(pos[1], &used_x);
+        y = std::stof(pos[2], &used_y);
+        if (used_x != pos[1].size() || used_y != pos[2].size() ||
+            !std::isfinite(x) || !std::isfinite(y))
+          throw std::invalid_argument("offset");
+      } catch (...) {
+        cmd.fail(std::format("scroll_to: '{} {}' is not an x y offset",
+                             pos[1], pos[2]));
+        return;
+      }
+      scroll.scroll_to({x, y});
+      cmd.consume();
+      return;
+    }
+    cmd.fail("scroll_to requires a view and top|bottom|left|right or x y");
+  }
+};
+
 template <typename InputAction>
 struct HandleExpectInputSelectionCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
@@ -2058,6 +2184,7 @@ void register_ui_commands(SystemManager &sm,
   sm.register_update_system(
       std::make_unique<HandleMultiClickUICommand<InputAction, 3>>());
   sm.register_update_system(std::make_unique<HandlePointerUICommand>());
+  sm.register_update_system(std::make_unique<HandleScrollToCommand>());
 
   // UI property assertions
   sm.register_update_system(std::make_unique<HandleAssertUICommand>());
