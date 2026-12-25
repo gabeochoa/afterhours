@@ -810,6 +810,12 @@ delayed_busy(HasUIContext auto &ctx, EntityParent ep_pair,
 /// // Show prev/current/next:
 /// if (stepper(ctx, mk(parent), opts, idx, {}, 3)) { /* changed */ }
 /// ```
+struct StepperNeighborStyle {
+  std::optional<Color> text_color;
+  std::optional<Size> font_size;
+  std::optional<float> opacity;
+};
+
 namespace detail {
 // One stepper over a count and a label function. Numbers can use it without
 // building a string for every value in their range.
@@ -818,7 +824,8 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
                             size_t count, size_t &option_index,
                             LabelFn &&label_for,
                             ComponentConfig config = ComponentConfig(),
-                            size_t num_visible = 1) {
+                            size_t num_visible = 1,
+                            StepperNeighborStyle neighbor_style = {}) {
   auto [entity, parent] = deref(ep_pair);
 
   if (count == 0) {
@@ -908,8 +915,6 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
                  .with_skip_tabbing(true)
                  .with_debug_name("stepper_labels"));
 
-  // TODO: Make neighbor styling configurable (muted color, smaller font,
-  // opacity, etc.)
   for (size_t i = 0; i < num_visible; ++i) {
     // offset from center: -half .. 0 .. +half
     int offset = static_cast<int>(i) - static_cast<int>(half);
@@ -923,17 +928,27 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
     }
 
     bool is_center = (offset == 0);
-    div(ctx, mk(label_container.ent(), static_cast<int>(i)),
+    ComponentConfig label_cfg =
         ComponentConfig::inherit_from(config, "stepper_value")
             .without_border()
             .with_label(label_for(display_idx % count))
             .with_size(ComponentSize{children(), percent(1.0f)})
             .with_background(Theme::Usage::None)
-            .with_custom_text_color(is_center ? ctx.theme.font
-                                              : ctx.theme.font_muted)
+            .with_custom_text_color(
+                is_center ? ctx.theme.font
+                          : neighbor_style.text_color.value_or(
+                                ctx.theme.font_muted))
             .with_alignment(TextAlignment::Center)
             .with_skip_tabbing(true)
-            .with_debug_name(is_center ? "stepper_value" : "stepper_neighbor"));
+            .with_debug_name(is_center ? "stepper_value" : "stepper_neighbor");
+    if (!is_center) {
+      if (neighbor_style.font_size)
+        label_cfg.with_font_size(*neighbor_style.font_size);
+      if (neighbor_style.opacity)
+        label_cfg.with_opacity(
+            std::clamp(*neighbor_style.opacity, 0.f, 1.f));
+    }
+    div(ctx, mk(label_container.ent(), static_cast<int>(i)), label_cfg);
   }
 
   // Right arrow >
@@ -962,10 +977,12 @@ template <typename Container>
 ElementResult stepper(HasUIContext auto &ctx, EntityParent ep_pair,
                       const Container &options, size_t &option_index,
                       ComponentConfig config = ComponentConfig(),
-                      size_t num_visible = 1) {
+                      size_t num_visible = 1,
+                      StepperNeighborStyle neighbor_style = {}) {
   return detail::stepper_count(
       ctx, ep_pair, options.size(), option_index,
-      [&](size_t i) { return std::string(options[i]); }, config, num_visible);
+      [&](size_t i) { return std::string(options[i]); }, config, num_visible,
+      neighbor_style);
 }
 
 // A stepper over a signed range. The count and index stay in 64-bit space,

@@ -517,10 +517,9 @@ struct EntityQuery {
     }
 
     template<typename Component>
-    [[nodiscard]] std::vector<std::reference_wrapper<Component>> gen_as()
-        const {
+    [[nodiscard]] RefComponents<Component> gen_as() const {
         const auto results = gen();
-        std::vector<std::reference_wrapper<Component>> components;
+        RefComponents<Component> components;
         components.reserve(results.size());
         for (Entity &entity : results) {
             components.push_back(std::ref(entity.get<Component>()));

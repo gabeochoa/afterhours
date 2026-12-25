@@ -2472,7 +2472,7 @@ struct SyncScrollViews : System<HasScrollView> {
   };
 
   std::map<size_t, Position> drivers;
-  std::vector<std::reference_wrapper<HasScrollView>> members;
+  RefComponents<HasScrollView> members;
 
   virtual void once(float) override {
     drivers.clear();

@@ -1606,6 +1606,19 @@ position_texture(texture_manager::Texture, Vector2Type size,
         .y = container.y + margin_px.y + size.y,
     };
     break;
+  // position is the bottom-right corner.
+  case texture_manager::HasTexture::Alignment::InnerLeft:
+    position = Vector2Type{
+        .x = container.x + margin_px.x + size.x,
+        .y = container.y + margin_px.y + size.y,
+    };
+    break;
+  case texture_manager::HasTexture::Alignment::InnerRight:
+    position = Vector2Type{
+        .x = container.x + container.width - margin_px.x,
+        .y = container.y + margin_px.y + size.y,
+    };
+    break;
   default:
     // Handle unknown alignment (shouldn't happen)
     break;

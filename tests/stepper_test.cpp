@@ -348,4 +348,82 @@ TEST(stepper_index_helpers_assert_on_empty_total) {
 }
 #endif
 
+namespace {
+bool same_color(const std::optional<Color> &a, Color b) {
+  return a && a->r == b.r && a->g == b.g && a->b == b.b && a->a == b.a;
+}
+}
+TEST(stepper_neighbor_style_reaches_only_the_neighbors) {
+  ImmTestHarness h;
+  std::vector<std::string> opts = {"Healer", "Warrior", "Mage"};
+  size_t idx = 1;
+  const Color neighbor_color{40, 180, 220, 255};
+  auto build = [&](StepperNeighborStyle style) {
+    h.begin_frame();
+    stepper(h.context(), mk(h.root(), 0), opts, idx,
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(420), pixels(56)})
+                .with_font(UIComponent::DEFAULT_FONT, pixels(20))
+                .with_debug_name("st"),
+            3, style);
+    h.layout_only();
+    UIComponent *labels = h.find("stepper_labels");
+    CHECK(labels != nullptr && labels->children.size() == 3);
+    std::vector<Entity *> out;
+    for (EntityID cid : labels->children)
+      out.push_back(&AutoLayout::to_ent_static(cid));
+    return out;
+  };
+
+  auto styled = build({.text_color = neighbor_color,
+                       .font_size = pixels(12),
+                       .opacity = 0.5f});
+  for (size_t i : {0u, 2u}) {
+    CHECK(same_color(styled[i]->get<HasLabel>().explicit_text_color, neighbor_color));
+    CHECK_APPROX(styled[i]->get<UIComponent>().font_size.value, 12.f);
+    CHECK(styled[i]->has<HasOpacity>());
+    CHECK_APPROX(styled[i]->get<HasOpacity>().value, 0.5f);
+  }
+  CHECK_APPROX(styled[1]->get<UIComponent>().font_size.value, 20.f);
+  CHECK(!same_color(styled[1]->get<HasLabel>().explicit_text_color, neighbor_color));
+  CHECK(!styled[1]->has<HasOpacity>() ||
+        styled[1]->get<HasOpacity>().value == 1.f);
+  CHECK(styled[0]->get<UIComponent>().rect().width <
+        styled[1]->get<UIComponent>().rect().width);
+
+  auto plain = build({});
+  CHECK_APPROX(plain[0]->get<UIComponent>().font_size.value, 20.f);
+  CHECK(same_color(plain[0]->get<HasLabel>().explicit_text_color,
+                   h.context().theme.font_muted));
+  CHECK(!plain[0]->has<HasOpacity>() ||
+        plain[0]->get<HasOpacity>().value == 1.f);
+
+  auto over = build({.opacity = 4.f});
+  CHECK(!over[0]->has<HasOpacity>() || over[0]->get<HasOpacity>().value <= 1.f);
+}
+
+TEST(ref_components_collect_then_apply_and_tag_stream) {
+  EntityCollection ec;
+  struct Health : BaseComponent { int hp = 10; };
+  enum class Mark : TagId { Hurt = 3 };
+  for (int i = 0; i < 4; ++i) {
+    Entity &e = ec.createEntity();
+    e.addComponent<Health>().hp = 10 + i;
+    e.setTag(Mark::Hurt, i % 2 == 0);
+  }
+  ec.merge_entity_arrays();
+
+  RefComponents<Health> hurt =
+      EntityQuery(ec).whereHasTag(Mark::Hurt).gen_as<Health>();
+  CHECK(hurt.size() == 2);
+  for (RefComponent<Health> health : hurt)
+    health.get().hp -= 5;
+
+  int total = 0;
+  EntityQuery(ec).whereHasTag(Mark::Hurt).for_each_stream(
+      [&](Entity &e) { total += e.get<Health>().hp; });
+  CHECK(total == 5 + 7);
+  CHECK(EntityQuery(ec).gen_count() == 4);
+}
+
 int main() { return ui_test::run_registered_tests("stepper tests"); }
