@@ -215,6 +215,15 @@ inline RenderTextureType &raylib_get_render_texture() {
       storage());
 }
 
+inline bool raylib_flush_deleted_resources() {
+  if (std::holds_alternative<std::monostate>(storage()))
+    return false;
+  // Draw batch before finishing deleted-texture work.
+  raylib::rlDrawRenderBatchActive();
+  glFinish();
+  return true;
+}
+
 inline bool raylib_resize_render_target(int logical_w, int logical_h,
                                         int scale) {
   return std::visit(
@@ -277,6 +286,7 @@ inline void ensure_registered() {
     iface.is_headless = raylib_is_headless;
     iface.get_render_texture = raylib_get_render_texture;
     iface.resize_render_target = raylib_resize_render_target;
+    iface.flush_deleted_resources = raylib_flush_deleted_resources;
     register_backend(iface);
     registered = true;
   }

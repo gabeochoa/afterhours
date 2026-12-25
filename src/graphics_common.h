@@ -396,6 +396,7 @@ struct BackendInterface {
   bool (*is_headless)() = nullptr;
   RenderTextureType &(*get_render_texture)() = nullptr;
   bool (*resize_render_target)(int, int, int) = nullptr;
+  bool (*flush_deleted_resources)() = nullptr;
 };
 
 namespace detail {
@@ -552,6 +553,13 @@ inline RenderTextureType &get_render_texture() {
     return backend.get_render_texture();
   }
   return detail::dummy_texture();
+}
+
+// Between frames; false if no GPU/pass open/uncommitted.
+inline bool flush_deleted_resources() {
+  auto &backend = get_backend();
+  return backend.flush_deleted_resources &&
+         backend.flush_deleted_resources();
 }
 
 inline bool resize_render_target(int logical_w, int logical_h, int scale = 0) {
