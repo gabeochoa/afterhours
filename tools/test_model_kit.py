@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Model kit tests; --write-fixture regenerates checked-in lamp."""
+"""--write-fixture regenerates the checked-in lamp."""
 
 import json
 import os
@@ -66,7 +66,7 @@ class KitTest(unittest.TestCase):
         self.assertEqual(len(kit.extrude_z(square, 0, 1)), 6)
         self.assertEqual(len(kit.lathe([(1, 0), (1, 1), (0.5, 2)], segs=10)), 20)
         bent = kit.tube([(0, 0, 0), (0, 1, 0), (1, 1, 0)], 0.1, 6)
-        self.assertEqual(len(bent), 14)  # two runs of six, plus two caps
+        self.assertEqual(len(bent), 14)
         self.assertEqual(kit.blob((0, 0, 0), (1, 1, 1), seed=3),
                          kit.blob((0, 0, 0), (1, 1, 1), seed=3))
         self.assertNotEqual(kit.blob((0, 0, 0), (1, 1, 1), seed=3),
@@ -128,8 +128,8 @@ class KitTest(unittest.TestCase):
 
         broken = kit.Model("broken", PALETTE)
         broken.add(kit.cbox(0, 0, 0, 1, 1, 1), "wood")
-        broken.add([[(0, 2, 0), (1, 2, 0), (2, 2, 0)]], "red")  # collinear
-        broken.add([[(0, 3, 0), (0, 3, 0), (1, 3, 0)]], "red")  # a segment
+        broken.add([[(0, 2, 0), (1, 2, 0), (2, 2, 0)]], "red")
+        broken.add([[(0, 3, 0), (0, 3, 0), (1, 3, 0)]], "red")
         problems = kit.validate_model(broken)
         self.assertTrue(any("degenerate" in p for p in problems), problems)
         with self.assertRaises(ValueError):

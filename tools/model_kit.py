@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Polygon primitives, palette UVs, glTF 2.0; y-up, +z front, see docs/model_kit.md."""
+"""y-up, +z front."""
 
 import json
 import math
@@ -13,8 +13,6 @@ GENERATOR = "afterhours tools/model_kit.py"
 
 
 class Palette:
-    """Named grid swatches; V light-to-dark unless gradient=False."""
-
     def __init__(self, name, colors, cols=8, rows=8, cell=32,
                  gradient=True):
         self.name = name
@@ -233,7 +231,7 @@ def frustum(y0, y1, r0, r1, n, phase=0.0, bottom=True, top=True):
 
 
 def tube(points, radii, n, phase=0.0, caps=True):
-    """Shared parallel-transported joint rings; already outward, add fix=False."""
+    """Already outward; add with fix=False."""
     if isinstance(radii, (int, float)):
         radii = [radii] * len(points)
     if len(points) < 2 or len(radii) != len(points):
@@ -255,7 +253,7 @@ def tube(points, radii, n, phase=0.0, caps=True):
             axis = cross(tangents[i - 1], t)
             s = math.sqrt(dot(axis, axis))
             c = dot(tangents[i - 1], t)
-            if s > 1e-9:  # rotate u by the turn from the last tangent
+            if s > 1e-9:
                 k = mul(axis, 1.0 / s)
                 u = add(add(mul(u, c), mul(cross(k, u), s)),
                         mul(k, dot(k, u) * (1.0 - c)))
@@ -362,7 +360,7 @@ def bevel_box(x0, y0, z0, x1, y1, z1, bevel=0.04):
 
 
 def lathe(profile, segs=12, center=(0.0, 0.0, 0.0)):
-    """Revolution of [(r, y)]; outward profile bottom-to-top, inside wall reverse."""
+    """[(r, y)], bottom-to-top; reverse for an inside wall."""
     cx, cy, cz = center
     rings = []
     for r, y in profile:
@@ -390,7 +388,7 @@ def cyl(p0, p1, r0, r1=None, n=8, phase=0.0, caps=True):
 
 def blob(center, radii, rng=None, subdiv=1, jitter=0.18, flat_bottom=0.0,
          seed=7):
-    """Lumpy icosphere; rng shares stream, seed rebuilds alone."""
+    """rng shares its stream; seed rebuilds alone."""
     rng = random.Random(seed) if rng is None else rng
     verts, faces = icosphere(subdiv)
     out = []
@@ -406,7 +404,6 @@ def blob(center, radii, rng=None, subdiv=1, jitter=0.18, flat_bottom=0.0,
 
 
 def arc_profile(cx, cy, r, a0, a1, steps):
-    """Points along an arc in the (x, y) plane, for extrude profiles."""
     return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / steps)),
              cy + r * math.sin(math.radians(a0 + (a1 - a0) * i / steps)))
             for i in range(steps + 1)]
@@ -416,8 +413,6 @@ _MODEL_DEFAULT = object()
 
 
 class Model:
-    """smooth_deg averages near normals; COLOR_0 green=255-64*sway, blue=flag_b."""
-
     def __init__(self, name, palette, group=None, smooth_deg=None,
                  generator=GENERATOR, roughness=0.6):
         if not name:
@@ -463,7 +458,6 @@ class Model:
 
     def add_card(self, poly, uvs, image, writer, sway=None,
                  double_sided=True, soft=None):
-        """Alpha-cutout MASK geometry, optional sway/soft normals/back faces."""
         self._textured(poly, uvs, image, "card")
         self.card_image, self.card_writer = image, writer
         self.track(poly)
@@ -591,7 +585,7 @@ class Model:
         return (len(self.I) + len(self.DI) + len(self.CI)) // 3
 
     def ground(self):
-        """Shift so min y is 0 and the x/z footprint is centred."""
+        """Min y becomes 0; the x/z footprint centres."""
         e = self.extents()
         fp = self.footprint or (e[0], e[1], e[4], e[5])
         d = (-(fp[0] + fp[1]) / 2, -e[2], -(fp[2] + fp[3]) / 2)
@@ -750,7 +744,6 @@ def _structural_problems(m):
 
 
 def check_coplanar_zfight(m, eps=1e-3):
-    """Overlapping axis-aligned coplanar pairs from different palette cells."""
     planes = {}
     for k in range(0, len(m.I), 3):
         idx = m.I[k:k + 3]
@@ -780,7 +773,7 @@ def check_coplanar_zfight(m, eps=1e-3):
 
 
 def validate_model(m):
-    """Build problems, including degenerates add() dropped; [] is clean."""
+    """Includes degenerates add() dropped; [] is clean."""
     problems = _structural_problems(m)
     if problems:
         return problems
@@ -813,7 +806,6 @@ def validate_model(m):
 
 def write_model(m, out_dir, ground=False, nearest=False, unindexed=False,
                 strict=False):
-    """Write model/textures to out_dir[/group]; strict makes problems errors."""
     if ground:
         m.ground()
     warnings = validate_model(m)

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Rebuild asset stages whose inputs are newer than oldest output."""
 
 import os
 import subprocess
@@ -21,7 +20,7 @@ def _mtime(p, newest):
 
 
 def stage_stale(stage, root=Path(".")):
-    """(stale, why); no inputs/outputs raises, never fresh."""
+    """(stale, why); nothing to check raises."""
     root = Path(root)
     if not stage.get("inputs") or not stage.get("outputs"):
         raise ValueError(
@@ -52,7 +51,7 @@ def stage_stale(stage, root=Path(".")):
 
 def run_stages(stages, root=Path("."), check=False, dry_run=False,
                force=False):
-    """0 fresh/rebuilt, 1 stale check, else failing command code."""
+    """Exit code: 1 means stale under check."""
     if not stages:
         raise ValueError("no stages to run")
     root = Path(root)

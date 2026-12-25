@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Pure-Python glTF/GLB contact sheets; back faces cull unless --double-sided."""
 
 import argparse
 import base64
@@ -43,7 +42,6 @@ def _xform(m, p):
 
 
 def read_gltf(path):
-    """The parsed document, its buffers, and an accessor reader."""
     base = os.path.dirname(path)
     bin_chunk = None
     if path.endswith(".glb"):
@@ -94,7 +92,6 @@ def read_gltf(path):
 
 
 def load_triangles(path):
-    """World triangles coloured from each primitive own material."""
     g, buffers, accessor = read_gltf(path)
     base = os.path.dirname(path)
     textures = {}

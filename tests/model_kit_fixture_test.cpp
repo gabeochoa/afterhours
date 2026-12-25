@@ -1,4 +1,4 @@
-// Kit fixture through raylib; hidden window supplies GL context.
+// The hidden window supplies the GL context.
 
 #include <cmath>
 #include <cstdio>
