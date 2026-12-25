@@ -4,6 +4,8 @@
 #include <fstream>
 #include <iterator>
 #include <functional>
+#include <optional>
+#include <vector>
 #include <string>
 
 #include "../core/base_component.h"
@@ -72,6 +74,24 @@ namespace afterhours {
 namespace fs = std::filesystem;
 
 struct settings : developer::Plugin {
+  enum struct FileStatus {
+    NotChecked,
+    Missing,
+    Ours,
+    Legacy, // unmarked, recognised
+    Unmarked, // unmarked, refused unless accepted
+    Foreign, // another app/missing keys
+    Corrupt, // unparseable/malformed stamp
+    TooNew,
+  };
+
+  struct SchemaGuard {
+    std::string identity; // stable across renames
+    int version = 1;
+    std::vector<std::string> legacy_required_keys;
+    bool accept_unmarked = false;
+  };
+
   // Template-based settings component for game-specific data
   // SettingsData must have serialization methods based on selected format:
   //   Default (raw_string):
@@ -87,6 +107,9 @@ struct settings : developer::Plugin {
     SettingsData data;
     std::string settings_file;
     std::string raw_settings_text;
+    std::optional<SchemaGuard> schema_guard;
+    FileStatus file_status = FileStatus::NotChecked;
+    int loaded_version = 0;
     std::vector<std::function<void(const SettingsData &)>> on_change_callbacks;
 
     ProvidesSettings() = default;
@@ -120,10 +143,70 @@ struct settings : developer::Plugin {
     return root_path() / fs::path(provider->settings_file);
   }
 
+  template <typename SettingsData>
+  static bool guard_unsupported(ProvidesSettings<SettingsData> *provider,
+                                const char *format) {
+    if (!provider->schema_guard)
+      return false;
+    log_error("settings schema guard has no {} stamp; refusing", format);
+    return true;
+  }
+
   // Helper functions for loading/saving
 #if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON) || \
     (!defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY) && \
      !defined(AFTERHOURS_SETTINGS_OUTPUT_RAW_STRING))
+#ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON
+  static constexpr const char *kStampKey = "_afterhours_settings";
+
+  static FileStatus classify_json(const SchemaGuard &guard, const json &j,
+                                  int *found_version = nullptr) {
+    if (!j.is_object())
+      return FileStatus::Corrupt;
+    if (j.contains(kStampKey)) {
+      const json stamp = j[kStampKey];
+      if (!stamp.is_object() || !stamp.contains("identity") ||
+          !stamp["identity"].is_string() || !stamp.contains("version") ||
+          !stamp["version"].is_number_integer())
+        return FileStatus::Corrupt;
+      if (stamp["identity"].get<std::string>() != guard.identity)
+        return FileStatus::Foreign;
+      const int version = stamp["version"].get<int>();
+      if (found_version)
+        *found_version = version;
+      if (version < 1)
+        return FileStatus::Corrupt;
+      return version > guard.version ? FileStatus::TooNew : FileStatus::Ours;
+    }
+    if (!guard.legacy_required_keys.empty()) {
+      for (const std::string &key : guard.legacy_required_keys)
+        if (!j.contains(key))
+          return FileStatus::Foreign;
+      return FileStatus::Legacy;
+    }
+    return guard.accept_unmarked ? FileStatus::Legacy : FileStatus::Unmarked;
+  }
+
+  static bool guard_refuses(FileStatus status) {
+    return status == FileStatus::Foreign || status == FileStatus::Corrupt ||
+           status == FileStatus::TooNew || status == FileStatus::Unmarked;
+  }
+
+  static const char *file_status_name(FileStatus status) {
+    switch (status) {
+    case FileStatus::NotChecked: return "not checked";
+    case FileStatus::Missing: return "missing";
+    case FileStatus::Ours: return "ours";
+    case FileStatus::Legacy: return "legacy";
+    case FileStatus::Unmarked: return "unmarked";
+    case FileStatus::Foreign: return "foreign";
+    case FileStatus::Corrupt: return "corrupt";
+    case FileStatus::TooNew: return "too new";
+    }
+    return "unknown";
+  }
+#endif
+
   template <typename SettingsData>
   static bool load_from_json(ProvidesSettings<SettingsData> *provider,
                              const fs::path &settings_path) {
@@ -131,6 +214,7 @@ struct settings : developer::Plugin {
     try {
       std::ifstream ifs(settings_path);
       if (!ifs.is_open()) {
+        provider->file_status = FileStatus::Missing;
         log_warn("Failed to open settings file: {}",
                  settings_path.string().c_str());
         return false;
@@ -140,8 +224,22 @@ struct settings : developer::Plugin {
                       std::istreambuf_iterator<char>());
       ifs.close();
       j = settings_preserve::parse_tolerant(raw);
+      if (provider->schema_guard) {
+        int found_version = 0;
+        provider->file_status = classify_json(*provider->schema_guard, j,
+                                              &found_version);
+        provider->loaded_version = found_version;
+        if (guard_refuses(provider->file_status)) {
+          log_error("Refusing {} settings file {} (identity '{}')",
+                    file_status_name(provider->file_status),
+                    settings_path.string().c_str(),
+                    provider->schema_guard->identity);
+          return false;
+        }
+      }
       provider->raw_settings_text = raw;
 #else
+      if (guard_unsupported(provider, "custom JSON_TYPE")) return false;
       ifs >> j;
       ifs.close();
 #endif
@@ -150,6 +248,8 @@ struct settings : developer::Plugin {
                settings_path.string().c_str());
       return true;
     } catch (const std::exception &e) {
+      if (provider->file_status != FileStatus::Missing)
+        provider->file_status = FileStatus::Corrupt;
       log_error("Failed to parse settings JSON: {}", e.what());
       return false;
     }
@@ -161,6 +261,7 @@ struct settings : developer::Plugin {
   static bool load_from_bitsery(ProvidesSettings<SettingsData> *provider,
                                 const fs::path &settings_path) {
     try {
+      if (guard_unsupported(provider, "bitsery")) return false;
       std::ifstream ifs(settings_path);
       if (!ifs.is_open()) {
         log_warn("Failed to open settings file: {}",
@@ -187,6 +288,7 @@ struct settings : developer::Plugin {
   static bool load_from_raw_string(ProvidesSettings<SettingsData> *provider,
                                    const fs::path &settings_path) {
     try {
+      if (guard_unsupported(provider, "raw-string")) return false;
       std::ifstream ifs(settings_path);
       if (!ifs.is_open()) {
         log_warn("Failed to open settings file: {}",
@@ -214,6 +316,42 @@ struct settings : developer::Plugin {
                            const fs::path &settings_path) {
     try {
       json j = provider->data.to_json();
+#ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON
+      if (provider->schema_guard) {
+        std::ifstream existing(settings_path);
+        if (existing.is_open()) {
+          const std::string raw((std::istreambuf_iterator<char>(existing)),
+                                std::istreambuf_iterator<char>());
+          FileStatus status;
+          try {
+            status = classify_json(*provider->schema_guard,
+                                   settings_preserve::parse_tolerant(raw));
+          } catch (...) {
+            status = FileStatus::Corrupt;
+          }
+          provider->file_status = status;
+          if (guard_refuses(status)) {
+            log_error("Refusing to overwrite {} settings file {} (identity "
+                      "'{}')",
+                      file_status_name(status),
+                      settings_path.string().c_str(),
+                      provider->schema_guard->identity);
+            return false;
+          }
+        } else {
+          provider->file_status = FileStatus::Missing;
+        }
+        if (!j.is_object()) {
+          log_error("settings schema guard needs to_json() to return an "
+                    "object to stamp");
+          return false;
+        }
+        j[kStampKey] = json{{"identity", provider->schema_guard->identity},
+                            {"version", provider->schema_guard->version}};
+      }
+#else
+      if (guard_unsupported(provider, "custom JSON_TYPE")) return false;
+#endif
       std::string content = j.dump(2);
 #ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON
       if (!provider->raw_settings_text.empty()) {
@@ -240,6 +378,7 @@ struct settings : developer::Plugin {
   static bool save_to_bitsery(ProvidesSettings<SettingsData> *provider,
                               const fs::path &settings_path) {
     try {
+      if (guard_unsupported(provider, "bitsery")) return false;
       BitsBuffer buffer;
       bitsery::quickSerialization<BitsOutputAdapter>(buffer, provider->data);
       if (!files::write_string_atomic(settings_path, buffer)) return false;
@@ -258,6 +397,7 @@ struct settings : developer::Plugin {
   static bool save_to_raw_string(ProvidesSettings<SettingsData> *provider,
                                  const fs::path &settings_path) {
     try {
+      if (guard_unsupported(provider, "raw-string")) return false;
       std::string content = provider->data.to_string();
       if (!files::write_string_atomic(settings_path, content)) return false;
       log_info("{} saved to raw string: {}", type_name<SettingsData>(),
@@ -414,6 +554,12 @@ struct settings : developer::Plugin {
     provider->on_change_callbacks.push_back(callback);
   }
 
+  template <typename SettingsData>
+  static void set_schema_guard(SchemaGuard guard) {
+    if (auto *provider = get_provider<SettingsData>())
+      provider->schema_guard = std::move(guard);
+  }
+
   template <typename SettingsData> static bool load() {
     auto *provider = get_provider<SettingsData>();
     if (!provider) {
@@ -487,9 +633,12 @@ static_assert(developer::PluginCore<settings>,
 template <typename GameSettings> struct SettingsPlugin {
   GameSettings data{};
   std::string file{};
+  std::optional<settings::SchemaGuard> schema_guard{};
 
   void install(PluginContext &ctx) const {
     ctx.ensure_singleton<settings::ProvidesSettings<GameSettings>>(data, file);
+    if (schema_guard)
+      settings::set_schema_guard<GameSettings>(*schema_guard);
     ctx.add_system(Stage::Update,
                    std::make_unique<settings::SettingsLoadSystem<GameSettings>>());
     ctx.add_system(Stage::Update,
