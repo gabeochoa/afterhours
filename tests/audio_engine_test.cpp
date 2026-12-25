@@ -131,7 +131,6 @@ int main() {
   }
 #endif
 
-  // The plugin itself, with constant samples so a peak is a number.
   {
     const std::vector<float> constant(44100 * 3, 0.5f);
     const auto long_path =
