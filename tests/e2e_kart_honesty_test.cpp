@@ -1,4 +1,4 @@
-// Real scripts, runner, handlers, and UI frames; direct calls miss these bugs.
+// Real runner and UI frames; direct calls miss these bugs.
 
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"

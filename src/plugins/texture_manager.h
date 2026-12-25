@@ -45,7 +45,7 @@ inline void draw_texture_pro(const Texture sheet, const Rectangle frame,
                                  filter);
 }
 #else
-} // namespace texture_manager
+}
 void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
                       Vector2Type origin, float rotation, ColorType tint,
                       int filter = -1);

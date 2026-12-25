@@ -230,7 +230,7 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
         // Wait times in seconds (assuming ~60fps for frame-based defaults)
         constexpr float frame = 1.0f / 60.0f;
 
-        // Literal free text; only trailing scope comes off, so quote text ending in one.
+        // Literal free text: quote text ending in a scope.
         auto scoped_text = [&]() -> std::vector<std::string> {
             if (args.empty()) return {""};
             if (iss.peek() == '"') {
@@ -452,7 +452,6 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             while (!args.empty()) cmd.args.push_back(args.next());
             cmd.wait_seconds = 2 * frame;
         }
-        // Fixed shapes must account for the whole line.
         if (args.error.empty() && !args.empty())
             args.error = std::format("Unexpected argument '{}' for {}",
                                      args.next(), cmd.name);

@@ -606,7 +606,7 @@ struct HandleScrollWheelCommand : System<PendingE2ECommand> {
     }
 };
 
-// Press, interpolated held travel, release; a teleport misses thresholds and middle frames.
+// Interpolated held travel: a teleport misses thresholds.
 namespace drag_detail {
 struct Progress {
     int step = 0;  // 0 = press, 1..kMoves = travel, then release
@@ -630,7 +630,7 @@ inline void run(PendingE2ECommand &cmd) {
         return;
     }
 
-    // Running, not retry: wait_until cannot reset it and cancellation releases the button.
+    // Running, not retry; cancellation releases the button.
     cmd.start_running(0.f, [] {
         if (input_injector::detail::mouse.left_down)
             test_input::simulate_mouse_release();

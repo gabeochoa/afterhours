@@ -868,8 +868,8 @@ struct HandleSetSliderCommand : System<PendingE2ECommand> {
   }
 };
 
-// Clicks need sampled releases and a rebuilt tray, so this runs over frames.
-// Its own budget ends it; cancellation releases the button.
+// Over frames: clicks need sampled releases and a rebuilt tray.
+// Its budget ends it; cancellation releases the button.
 namespace select_dropdown_detail {
 
 struct Progress {
@@ -897,7 +897,7 @@ inline bool clickable_label(Entity *e) {
   return e->has<ui::HasLabel>() && e->has<ui::HasClickListener>();
 }
 
-// Tray buttons, not stale state options; pagination options sit between arrows.
+// Tray buttons, not stale options; pages sit between arrows.
 struct Options {
   std::vector<Entity *> buttons;
   bool tray = true;

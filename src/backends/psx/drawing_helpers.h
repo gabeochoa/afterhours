@@ -105,7 +105,7 @@ inline void draw_texture_npatch(const texture_manager::Texture tex,
   if (tex.width <= 0.f || tex.height <= 0.f)
     return;
   capture::record("texture_npatch", dest, tint);
-  psx::budget::add_primitives(9); // nine quads, whatever the dest
+  psx::budget::add_primitives(9);
 }
 inline void draw_ring_segment(float, float, float, float, float, float, int,
                               Color) {
