@@ -181,7 +181,6 @@ std::vector<Entity *> ui_entities(ImmTestHarness &h) {
   return out;
 }
 
-// Post-layout order: tabbing, tray, left/right, value.
 template <typename Ctx> void frame_pass(Ctx &ctx, ImmTestHarness &h) {
   using Action = typename Ctx::value_type;
   ctx.focus_order = ctx.build_tab_order();
@@ -229,7 +228,7 @@ int selection(Scene &s) {
       .selection_index;
 }
 
-} // namespace
+}
 
 TEST(value_keys_adjust_the_stepper_and_arrows_keep_the_tray) {
   ValueHarness v;

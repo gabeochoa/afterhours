@@ -677,14 +677,13 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       return false;
     if (const auto *chord = std::get_if<input::KeyChord>(&a)) {
       const auto &other = std::get<input::KeyChord>(b);
-      // Modifiers must match too; collection already prefers a specific chord.
+      // Equal modifiers required: collection prefers the specific chord.
       return chord->key == other.key &&
              chord->required_modifiers == other.required_modifiers;
     }
     return a == b;
   }
 
-  // Public so layered apps can check a layer the frame loop cannot see.
   [[nodiscard]] static std::vector<std::string> value_action_problems(
       const input::ProvidesInputMapping::GameMapping &mapping) {
     const bool up = magic_enum::enum_contains<InputAction>("ValueUp");

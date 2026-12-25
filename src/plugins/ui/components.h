@@ -148,7 +148,7 @@ struct HasLeftRightListener : BaseComponent {
       : cb(callback) {}
 };
 
-// Optional ValueUp/ValueDown adjustment; the callback takes +1 or -1.
+// Callback takes +1 or -1.
 struct HasValueListener : BaseComponent {
   std::function<void(Entity &, int)> cb;
   HasValueListener(const std::function<void(Entity &, int)> &callback)
