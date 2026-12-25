@@ -41,6 +41,6 @@ inline void write_backtrace_to(std::FILE *out) {
   std::free(symbols);
 }
 
-} // namespace detail
-} // namespace crash
-} // namespace afterhours
+}
+}
+}

@@ -20,6 +20,6 @@ inline void write_backtrace_to(std::FILE *out) {
   (void)out;
 }
 
-} // namespace detail
-} // namespace crash
-} // namespace afterhours
+}
+}
+}

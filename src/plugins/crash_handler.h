@@ -37,12 +37,11 @@ inline volatile std::sig_atomic_t &reporting() {
   return active;
 }
 
-} // namespace detail
-} // namespace crash
-} // namespace afterhours
+}
+}
+}
 
-// The one platform choice. Probed by header, not compiler: web and musl
-// builds have no execinfo.h.
+// Probed by header, not compiler: web and musl have no execinfo.h.
 #if defined(__EMSCRIPTEN__) && __has_include(<emscripten.h>)
 #include "crash_handler_emscripten.h"
 #elif defined(_WIN32)
