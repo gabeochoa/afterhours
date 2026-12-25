@@ -21,7 +21,7 @@ void clipped(ImmTestHarness &h) {
   div(h.context(), mk(parent.ent(), 0), box(50.f, 100.f));
   div(h.context(), mk(parent.ent(), 1), box(50.f, 20.f));
 }
-} // namespace
+}
 
 TEST(counters_charge_work_not_survivors) {
   ImmTestHarness h;
