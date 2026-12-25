@@ -12,6 +12,7 @@
 #include "../../ecs.h"
 #include "../../font_helper.h"
 #include "../../logging.h"
+#include "../../low_level_draw.h"
 #include "inline_objects.h"
 #include "text_effects.h"
 #include "text_selection.h"
@@ -1918,6 +1919,162 @@ inline void draw_radial_glow(Vector2Type center, float radius_x,
   }
 }
 
+namespace detail {
+
+struct PerspectiveSubtree {
+  EntityID root = -1;
+  std::vector<RenderInfo> cmds;
+};
+
+template <typename InputAction>
+inline std::vector<PerspectiveSubtree>
+extract_perspective_subtrees(UIContext<InputAction> &context) {
+  std::vector<PerspectiveSubtree> out;
+  for (const auto &cmd : context.render_cmds) {
+    auto opt = UICollectionHolder::getEntityForID(cmd.id);
+    if (opt.valid() && opt.asE().template has<HasPerspective>() &&
+        perspective_root(opt.asE()) == &opt.asE())
+      out.push_back({cmd.id, {}});
+  }
+  if (out.empty())
+    return out;
+  std::vector<RenderInfo> flat;
+  for (const auto &cmd : context.render_cmds) {
+    auto opt = UICollectionHolder::getEntityForID(cmd.id);
+    const Entity *root = opt.valid() ? perspective_root(opt.asE()) : nullptr;
+    auto owner = root ? std::ranges::find_if(out, [&](const auto &s) {
+                          return s.root == root->id;
+                        })
+                      : out.end();
+    if (owner == out.end())
+      flat.push_back(cmd);
+    else
+      owner->cmds.push_back(cmd);
+  }
+  context.render_cmds = std::move(flat);
+  for (auto &subtree : out)
+    std::ranges::stable_sort(subtree.cmds, [](RenderInfo a, RenderInfo b) {
+      return a.layer < b.layer;
+    });
+  return out;
+}
+
+#ifdef AFTER_HOURS_USE_RAYLIB
+inline void bind_logical_target(graphics::RenderTextureType &rt, int width,
+                                int height) {
+  begin_texture_mode(rt);
+  if (graphics::render_scale() == 1)
+    return;
+  flush_draw_batch();
+  matrix_mode(MatrixMode::Projection);
+  load_identity();
+  ortho(0, static_cast<float>(width), static_cast<float>(height), 0, 0.f,
+        1.f);
+  matrix_mode(MatrixMode::Modelview);
+  load_identity();
+}
+
+inline void draw_projected_panel(TextureType texture, RectangleType rect,
+                                 const PerspectiveTransform &t, int width,
+                                 int height) {
+  // Linear texture interpolation would crease one quad; subdivide it.
+  constexpr int STEPS = 16;
+  std::array<std::array<std::optional<Vector2Type>, STEPS + 1>, STEPS + 1>
+      points;
+  for (int j = 0; j <= STEPS; ++j)
+    for (int i = 0; i <= STEPS; ++i) {
+      points[j][i] = perspective_project(
+          rect, t,
+          {rect.x + rect.width * i / STEPS, rect.y + rect.height * j / STEPS});
+      if (!points[j][i]) {
+        log_error("with_perspective: the panel reaches the viewer plane; "
+                  "raise distance ({}) or flatten the tilt",
+                  t.distance);
+        return;
+      }
+    }
+  const auto vertex = [&](int i, int j) {
+    const float x = rect.x + rect.width * i / STEPS;
+    const float y = rect.y + rect.height * j / STEPS;
+    tex_coord2f(x / static_cast<float>(width),
+                1.f - y / static_cast<float>(height));
+    normal3f(0.f, 0.f, 1.f);
+    color4ub(255, 255, 255, 255);
+    vertex2f(points[j][i]->x, points[j][i]->y);
+  };
+  blend_scope premultiplied(blend::Mode::AlphaPremultiply);
+  check_draw_batch_limit(STEPS * STEPS * 4);
+  set_draw_texture(texture);
+  begin_draw(DrawMode::Quads);
+  for (int j = 0; j < STEPS; ++j)
+    for (int i = 0; i < STEPS; ++i) {
+      // Past edge-on the winding flips and culling would eat the cell.
+      int cell[4][2] = {{i, j}, {i, j + 1}, {i + 1, j + 1}, {i + 1, j}};
+      const Vector2Type a = *points[j][i];
+      const Vector2Type b = *points[j][i + 1];
+      const Vector2Type c = *points[j + 1][i];
+      if ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y) < 0.f)
+        std::swap(cell[1], cell[3]);
+      for (const auto &v : cell)
+        vertex(v[0], v[1]);
+    }
+  end_draw();
+  set_draw_texture(TextureType{});
+}
+#endif
+
+template <typename InputAction, typename DrawEntity>
+inline void draw_perspective_subtrees(
+    UIContext<InputAction> &context,
+    const std::vector<PerspectiveSubtree> &subtrees, DrawEntity draw) {
+  for (const auto &subtree : subtrees) {
+    auto opt = UICollectionHolder::getEntityForID(subtree.root);
+    if (!opt.valid() || is_hidden_for_render(opt.asE()))
+      continue;
+    Entity &root = opt.asE();
+#ifdef AFTER_HOURS_USE_RAYLIB
+    const int width = std::max(1, static_cast<int>(context.screen_width));
+    const int height = std::max(1, static_cast<int>(context.screen_height));
+    auto &has = root.get<HasPerspective>();
+    if (!has.target)
+      has.target = std::make_shared<RenderTarget>();
+    has.target->ensure(width * graphics::render_scale(),
+                       height * graphics::render_scale());
+    if (!has.target->valid()) {
+      log_error("with_perspective: couldn't create the offscreen target");
+      continue;
+    }
+    // Separate alpha factors, or translucent content squares its alpha.
+    bind_logical_target(has.target->rt, width, height);
+    graphics::clear_background(colors::transparent());
+    {
+      blend_separate_scope layer(blend::Separate{});
+      for (const auto &cmd : subtree.cmds)
+        if (auto ent = UICollectionHolder::getEntityForID(cmd.id);
+            ent.valid()) {
+          capture::Scope attribute(ent.asE().id, cmd.layer);
+          draw(ent.asE());
+        }
+    }
+    end_texture_mode();
+    // Render textures don't nest; restore the frame target first.
+    bind_logical_target(graphics::get_render_texture(), width, height);
+    draw_projected_panel(has.target->texture(), perspective_flat_rect(root),
+                         has.transform, width, height);
+#else
+    (void)context;
+    warn_once(subtree.root,
+              "@notimplemented with_perspective on this backend; the "
+              "subtree draws flat");
+    for (const auto &cmd : subtree.cmds)
+      if (auto ent = UICollectionHolder::getEntityForID(cmd.id); ent.valid())
+        draw(ent.asE());
+#endif
+  }
+}
+
+}
+
 template <typename InputAction>
 struct RenderImm : System<UIContext<InputAction>, FontManager> {
   RenderImm() : System<UIContext<InputAction>, FontManager>() {
@@ -2521,6 +2678,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                                      FontManager &font_manager,
                                      float) override {
     text_effect::begin_frame();
+    const auto perspective = detail::extract_perspective_subtrees(context);
     // Stable-sort by layer only. render_cmds are queued in document pre-order
     // (parent before child), which is the correct paint order within a layer.
     // Do NOT tiebreak by entity id: ids are recycled across screens and are
@@ -2582,6 +2740,9 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
     set_mouse_cursor(cursor_to_set);
     context.render_cmds.clear();
+    detail::draw_perspective_subtrees(context, perspective, [&](Entity &ent) {
+      render(context, font_manager, ent);
+    });
   }
 };
 
@@ -3472,6 +3633,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     // Create command buffer
     RenderCommandBuffer buffer(arena);
+    const auto perspective = detail::extract_perspective_subtrees(context);
 
     // Stable-sort by layer only. render_cmds are queued in document pre-order
     // (parent before child), which is the correct paint order within a layer.
@@ -3540,6 +3702,10 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // Execute all commands with batching
     BatchedRenderer renderer;
     renderer.render(buffer, font_manager);
+    RenderImm<InputAction> imm_renderer;
+    detail::draw_perspective_subtrees(context, perspective, [&](Entity &ent) {
+      imm_renderer.render(context, font_manager, ent);
+    });
   }
 };
 

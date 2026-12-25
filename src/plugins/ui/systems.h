@@ -183,16 +183,25 @@ static inline bool point_in_hit_rect(const Entity &entity,
   }
   const WorldTransform world = resolve_world_transform(entity, rect);
   rect = world.rect;
+  input::MousePosition flat = pos;
+  if (const Entity *root = perspective_root(entity)) {
+    const auto unprojected = perspective_unproject(
+        perspective_flat_rect(*root), root->get<HasPerspective>().transform,
+        Vector2Type{pos.x, pos.y});
+    if (!unprojected)
+      return false;
+    flat = {unprojected->x, unprojected->y};
+  }
   auto [has_clip, clip] = compute_intersected_clip_rect(entity);
-  if (has_clip && !is_mouse_inside(pos, clip))
+  if (has_clip && !is_mouse_inside(flat, clip))
     return false;
   if (world.rotation == 0.f)
-    return is_mouse_inside(pos, rect);
+    return is_mouse_inside(flat, rect);
   HasUIModifiers rotated;
   rotated.rotation = world.rotation;
   rotated.origin_x = 0.5f;
   rotated.origin_y = 0.5f;
-  return rotated.contains_rotated(rect, pos.x, pos.y);
+  return rotated.contains_rotated(rect, flat.x, flat.y);
 }
 
 } // namespace detail

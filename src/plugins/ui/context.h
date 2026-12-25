@@ -958,6 +958,32 @@ static inline WorldTransform resolve_world_transform(const Entity &entity,
   return out;
 }
 
+// Outermost tilted ancestor; nested panels paint flat into it.
+static inline const Entity *perspective_root(const Entity &entity) {
+  const Entity *root = nullptr;
+  const Entity *current = &entity;
+  for (int depth = 0; depth < 64; ++depth) {
+    if (current->has<HasPerspective>())
+      root = current;
+    if (!current->has<UIComponent>())
+      break;
+    OptEntity parent =
+        UICollectionHolder::getEntityForID(current->get<UIComponent>().parent);
+    if (!parent.valid())
+      break;
+    current = &parent.asE();
+  }
+  return root;
+}
+
+// Crop/projection box; 2D rotation stays in the captured pixels.
+static inline RectangleType perspective_flat_rect(const Entity &root) {
+  RectangleType rect = root.get<UIComponent>().rect();
+  if (root.has<HasUIModifiers>())
+    rect = root.get<HasUIModifiers>().apply_modifier(rect);
+  return apply_ancestor_transform(root, rect);
+}
+
 } // namespace detail
 
 } // namespace ui

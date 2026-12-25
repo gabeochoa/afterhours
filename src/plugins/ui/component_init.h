@@ -799,6 +799,12 @@ Entity &parent, const ComponentConfig &config,
     hb->mode = *config.blend_mode;
   if (config.blur > 0.f)
     entity.addComponentIfMissing<HasBlur>().radius = config.blur;
+  if (auto *hp =
+          entity.toggleComponent<HasPerspective>(config.perspective.has_value())) {
+    hp->transform = *config.perspective;
+    hp->transform.origin_x = config.origin_x;
+    hp->transform.origin_y = config.origin_y;
+  }
   if (config.origin_x != 0.5f || config.origin_y != 0.5f) {
     auto &mods = entity.addComponentIfMissing<HasUIModifiers>();
     mods.origin_x = config.origin_x;
