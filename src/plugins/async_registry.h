@@ -28,7 +28,7 @@ inline std::string describe_busy(const std::vector<Status> &statuses) {
   return out;
 }
 
-// Owner function pointers: static table, no dangling entries.
+// Function pointers, so entries can't dangle.
 template <typename Owner> struct Entry {
   std::string_view name;
   bool (*busy)(const Owner &) = nullptr;

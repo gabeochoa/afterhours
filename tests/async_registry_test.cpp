@@ -54,7 +54,6 @@ int main() {
   assert(waiting.last_mismatch ==
          "expect_async_idle: still busy: refresh (Running), blame (Pending)");
 
-  // Real cleanup timeout names busy work.
   testing::PendingE2ECommand timed;
   timed.name = "expect_async_idle";
   timed.wait_until_seconds = 2.f;
