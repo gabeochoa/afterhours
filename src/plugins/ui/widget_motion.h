@@ -100,7 +100,7 @@ inline const bool kWidgetTracksAutoRegistered = [] {
   return true;
 }();
 
-} // namespace detail
-} // namespace imm
-} // namespace ui
-} // namespace afterhours
+}
+}
+}
+}

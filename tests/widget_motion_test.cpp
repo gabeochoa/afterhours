@@ -62,19 +62,19 @@ float opacity_of(Entity &e) {
   return e.has<HasOpacity>() ? e.get<HasOpacity>().value : 1.f;
 }
 
-} // namespace
+}
 
 TEST(index_delta_slide_picks_a_side_and_wraps_only_when_asked) {
   const auto forward = index_delta_slide(0, 2, 24.f);
   CHECK(forward.delta == 2 && forward.direction == 1);
-  CHECK(forward.from_x == 24.f); // the next thing comes in from the right
+  CHECK(forward.from_x == 24.f);
   const auto back = index_delta_slide(2, 0, 24.f);
   CHECK(back.delta == -2 && back.direction == -1 && back.from_x == -24.f);
   CHECK(index_delta_slide(1, 1, 24.f).from_x == 0.f);
   const auto wrapped = index_delta_slide(3, 0, 24.f, 4);
   CHECK(wrapped.delta == 1 && wrapped.from_x == 24.f);
   CHECK(index_delta_slide(0, 3, 24.f, 4).delta == -1);
-  CHECK(index_delta_slide(0, 2, 24.f, 4).delta == 2); // tie stays forward
+  CHECK(index_delta_slide(0, 2, 24.f, 4).delta == 2);
 }
 
 TEST(an_unanimated_dropdown_keeps_its_glyph_and_its_even_split) {
@@ -108,7 +108,7 @@ TEST(an_unanimated_dropdown_keeps_its_glyph_and_its_even_split) {
   h.begin_frame();
   emit();
   h.layout_only();
-  CHECK(!mounted(holder.ent(), "dropdown_options_tray")); // gone at once
+  CHECK(!mounted(holder.ent(), "dropdown_options_tray"));
 }
 
 TEST(a_dropdown_label_can_take_the_width_it_needs) {
@@ -161,7 +161,7 @@ TEST(an_animated_dropdown_fades_its_tray_and_turns_its_chevron) {
   CHECK(tray != nullptr && mounted(holder.ent(), "dropdown_options_tray"));
   if (!tray)
     return;
-  CHECK(opacity_of(*tray) < 0.05f); // it starts from nothing
+  CHECK(opacity_of(*tray) < 0.05f);
 
   advance(h, 0.06f);
   h.begin_frame();
@@ -169,7 +169,7 @@ TEST(an_animated_dropdown_fades_its_tray_and_turns_its_chevron) {
   h.layout_only();
   CHECK(opacity_of(*tray) > 0.05f && opacity_of(*tray) < 0.95f);
   CHECK(rotation_of(*chevron) > 5.f && rotation_of(*chevron) < 175.f);
-  CHECK(!tray->has<Inert>()); // an entering tray already takes clicks
+  CHECK(!tray->has<Inert>());
 
   advance(h, 1.f);
   h.begin_frame();
@@ -182,8 +182,8 @@ TEST(an_animated_dropdown_fades_its_tray_and_turns_its_chevron) {
   h.begin_frame();
   emit();
   h.layout_only();
-  CHECK(mounted(holder.ent(), "dropdown_options_tray")); // exit has a tray
-  CHECK(tray->has<Inert>());                             // but not its clicks
+  CHECK(mounted(holder.ent(), "dropdown_options_tray"));
+  CHECK(tray->has<Inert>());
   advance(h, 0.06f);
   h.begin_frame();
   emit();
@@ -220,8 +220,8 @@ TEST(reduced_motion_lands_the_chevron_and_keeps_the_fade) {
   Entity *tray = ent(h, "dropdown_options_tray");
   CHECK(chevron && tray);
   if (chevron && tray) {
-    CHECK_APPROX(rotation_of(*chevron), 180.f); // no turn to watch
-    CHECK(opacity_of(*tray) < 0.05f);           // the fade still runs
+    CHECK_APPROX(rotation_of(*chevron), 180.f);
+    CHECK(opacity_of(*tray) < 0.05f);
     advance(h, 0.2f);
     h.begin_frame();
     emit();
@@ -256,7 +256,7 @@ TEST(the_tab_indicator_glides_and_stretches_as_one_rect) {
   CHECK(indicator && t0 && t2);
   if (!indicator || !t0 || !t2)
     return;
-  CHECK(t2->rect().width > t0->rect().width + 10.f); // uneven on purpose
+  CHECK(t2->rect().width > t0->rect().width + 10.f);
   CHECK_APPROX(indicator->rect().x, t0->rect().x);
   CHECK_APPROX(indicator->rect().width, t0->rect().width);
   CHECK_APPROX(indicator->rect().height, 4.f);
@@ -266,7 +266,7 @@ TEST(the_tab_indicator_glides_and_stretches_as_one_rect) {
   emit();
   h.layout_only();
   CHECK(tab_previous_index(holder.ent()) == std::optional<size_t>{0});
-  CHECK_APPROX(indicator->rect().x, t0->rect().x); // still where it was
+  CHECK_APPROX(indicator->rect().x, t0->rect().x);
   CHECK(ent(h, "tab_2")->get<HasBorder>().border.bottom.thickness.value == 1.f);
 
   advance(h, 0.07f);
@@ -347,7 +347,7 @@ TEST(unanimated_tabs_keep_their_border_and_still_report_the_previous_tab) {
   emit();
   h.layout_only();
   CHECK(active == 0);
-  CHECK(!tab_previous_index(holder.ent()).has_value()); // tab 2 is gone
+  CHECK(!tab_previous_index(holder.ent()).has_value());
 }
 
 TEST(reduced_motion_puts_the_indicator_straight_on_the_new_tab) {
