@@ -26,71 +26,16 @@
 #endif
 namespace afterhours {
 
-template<typename Derived = void>  //
-struct EntityQuery {
-    using TReturn =
-        std::conditional_t<std::is_same_v<Derived, void>, EntityQuery, Derived>;
-
+struct EntityQueryCore {
     using FilterFn = std::function<bool(const Entity &)>;
     using OrderByFn = std::function<bool(const Entity &, const Entity &)>;
 
-    // -----------------------------------------------------------------------
-    // Modification base class.
-    //
-    // This is the original virtual-dispatch filter system. It is kept for
-    // backward compatibility so that custom EntityQuery subclasses (e.g.
-    // examples/catalog/core/custom_queries) can still define their own
-    // Modification subclasses and register them via add_mod().
-    //
-    // >>> MIGRATION NOTICE <<<
-    // The built-in Modification subclasses (Not, Limit, WhereID, etc.) are
-    // deprecated. Prefer using add_filter() with a lambda or std::function
-    // instead, which avoids the virtual-dispatch overhead.
-    //
-    // To opt in to the optimized path now, #define
-    // SKIP_ENTITY_QUERY_MODIFICATIONS before including this header. This
-    // removes the built-in struct definitions and makes the where*() methods
-    // use direct lambdas.
-    //
-    // Custom Modification subclasses registered via add_mod() continue to
-    // work regardless of the define.
-    // -----------------------------------------------------------------------
     struct Modification {
         virtual ~Modification() = default;
         virtual bool operator()(const Entity &) const = 0;
     };
 
-    // add_mod: accepts a heap-allocated Modification* and wraps it into a
-    // FilterFn so that the internal filter pipeline is always uniform.
-    // Custom EntityQuery subclasses should continue to use this.
-    TReturn &add_mod(Modification *mod) {
-        auto sp = std::shared_ptr<Modification>(mod);
-        mods.push_back([sp](const Entity &e) { return (*sp)(e); });
-        return static_cast<TReturn &>(*this);
-    }
-
-    // add_filter: preferred way to register filters in new code.
-    TReturn &add_filter(FilterFn fn) {
-        mods.push_back(std::move(fn));
-        return static_cast<TReturn &>(*this);
-    }
-
-    // Seeds the candidate set from the O(1) id lookup instead of scanning every id.
-    void seed_from_id(const int id) {
-        if (!source || !source_temp_empty || seed.has_value()) return;
-        seed.emplace();
-        const OptEntity found = source->getEntityForID(id);
-        if (found)
-            seed->push_back(source->getEntityAsSharedPtr(found.asE()));
-    }
-
-    // -----------------------------------------------------------------------
-    // Built-in Modification subclasses (backward-compatible, virtual path).
-    // Define SKIP_ENTITY_QUERY_MODIFICATIONS to remove these and use the
-    // direct-lambda fast path instead.
-    // -----------------------------------------------------------------------
-#ifndef SKIP_ENTITY_QUERY_MODIFICATIONS
-
+    // SKIP_... accepted, does nothing.
     struct Not : Modification {
         std::unique_ptr<Modification> mod;
         explicit Not(Modification *m) : mod(m) {}
@@ -104,38 +49,11 @@ struct EntityQuery {
         mutable int amount_taken;
         explicit Limit(const int amt) : amount(amt), amount_taken(0) {}
         bool operator()(const Entity &) const override {
-            // Use >= so take(n) yields exactly n entities (and first()==take(1)
-            // yields 1). With > this let through n+1 (first() returned 2).
             if (amount_taken >= amount) return false;
             amount_taken++;
             return true;
         }
     };
-    TReturn &take(const int amount) { return add_mod(new Limit(amount)); }
-    TReturn &first() { return take(1); }
-
-    // The entities registered under `key` in an index built by
-    // EntityCollection::add_index. The filter is always added and is on its
-    // own the correct answer, so seeding is purely a narrowing of what gets
-    // walked: an unseedable query still returns the same set, just slower.
-    template<typename C, typename Key>
-    TReturn &whereIndexed(const Key &key) {
-        if (!source) {
-            log_error("whereIndexed needs a query built from a collection");
-            return add_filter([](const Entity &) { return false; });
-        }
-        if (source_temp_empty && !seed.has_value()) {
-            seed.emplace();
-            for (const EntityHandle h : source->indexed<C, Key>(key)) {
-                ++EntityCollection::stats().bucket_resolves;
-                // A row whose entity died since the last rebuild resolves to
-                // nothing and is dropped, which is why buckets hold handles.
-                if (const OptEntity e = source->resolve(h))
-                    seed->push_back(source->getEntityAsSharedPtr(e.asE()));
-            }
-        }
-        return add_filter(source->index_predicate<C, Key>(key));
-    }
 
     struct WhereID : Modification {
         int id;
@@ -144,25 +62,12 @@ struct EntityQuery {
             return entity.id == id;
         }
     };
-    TReturn &whereID(const int id) {
-        seed_from_id(id);
-        return add_mod(new WhereID(id));
-    }
-    TReturn &whereNotID(const int id) {
-        return add_mod(new Not(new WhereID(id)));
-    }
 
     struct WhereMarkedForCleanup : Modification {
         bool operator()(const Entity &entity) const override {
             return entity.cleanup;
         }
     };
-    TReturn &whereMarkedForCleanup() {
-        return add_mod(new WhereMarkedForCleanup());
-    }
-    TReturn &whereNotMarkedForCleanup() {
-        return add_mod(new Not(new WhereMarkedForCleanup()));
-    }
 
     template<typename... Ts>
     struct WhereHasComponent : Modification {
@@ -170,17 +75,6 @@ struct EntityQuery {
             return entity.has<Ts...>();
         }
     };
-    template<typename... Ts>
-    auto &whereHasComponent() {
-        static_assert(sizeof...(Ts) > 0,
-                      "whereHasComponent<> needs at least one component type");
-        (note_required(components::get_type_id<Ts>()), ...);
-        return add_mod(new WhereHasComponent<Ts...>());
-    }
-    template<typename T>
-    auto &whereMissingComponent() {
-        return add_mod(new Not(new WhereHasComponent<T>()));
-    }
 
     struct WhereLambda : Modification {
         std::function<bool(const Entity &)> filter;
@@ -190,14 +84,6 @@ struct EntityQuery {
             return filter(entity);
         }
     };
-    TReturn &whereLambda(const std::function<bool(const Entity &)> &fn) {
-        return add_mod(new WhereLambda(fn));
-    }
-    TReturn &whereLambdaIf(const bool cond,
-                           const std::function<bool(const Entity &)> &fn) {
-        if (cond) return whereLambda(fn);
-        return static_cast<TReturn &>(*this);
-    }
 
     struct WhereHasTag : Modification {
         TagId id;
@@ -206,9 +92,6 @@ struct EntityQuery {
             return entity.hasTag(id);
         }
     };
-    TReturn &whereHasTag(const TagId id) {
-        return add_mod(new WhereHasTag(id));
-    }
 
     struct WhereHasAllTags : Modification {
         TagBitset mask;
@@ -217,9 +100,6 @@ struct EntityQuery {
             return entity.hasAllTags(mask);
         }
     };
-    TReturn &whereHasAllTags(const TagBitset &mask) {
-        return add_mod(new WhereHasAllTags(mask));
-    }
 
     struct WhereHasAnyTag : Modification {
         TagBitset mask;
@@ -228,9 +108,6 @@ struct EntityQuery {
             return entity.hasAnyTag(mask);
         }
     };
-    TReturn &whereHasAnyTag(const TagBitset &mask) {
-        return add_mod(new WhereHasAnyTag(mask));
-    }
 
     struct WhereHasNoTags : Modification {
         TagBitset mask;
@@ -239,15 +116,6 @@ struct EntityQuery {
             return entity.hasNoTags(mask);
         }
     };
-    TReturn &whereHasNoTags(const TagBitset &mask) {
-        return add_mod(new WhereHasNoTags(mask));
-    }
-
-    TReturn &whereLambdaExistsAndTrue(
-        const std::function<bool(const Entity &)> &fn) {
-        if (fn) return add_mod(new WhereLambda(fn));
-        return static_cast<TReturn &>(*this);
-    }
 
     struct OrderBy {
         virtual ~OrderBy() {}
@@ -262,201 +130,13 @@ struct EntityQuery {
         }
     };
 
-    TReturn &orderByLambda(const OrderByFn &sortfn) {
-        if (orderby) {
-            log_error(
-                "We only apply the first order by in a query at the moment");
-            return static_cast<TReturn &>(*this);
-        }
-        orderby = sortfn;
-        orderby_index = mods.size();
-        return static_cast<TReturn &>(*this);
-    }
-
-#else  // SKIP_ENTITY_QUERY_MODIFICATIONS -- optimized direct-lambda path
-
-    TReturn &take(const int amount) {
-        auto taken = std::make_shared<int>(0);
-        return add_filter([amount, taken](const Entity &) {
-            // Use >= so take(n) yields exactly n (first()==take(1) yields 1).
-            if (*taken >= amount) return false;
-            (*taken)++;
-            return true;
-        });
-    }
-    TReturn &first() { return take(1); }
-
-    TReturn &whereID(const int id) {
-        seed_from_id(id);
-        return add_filter([id](const Entity &e) { return e.id == id; });
-    }
-    TReturn &whereNotID(const int id) {
-        return add_filter([id](const Entity &e) { return e.id != id; });
-    }
-
-    TReturn &whereMarkedForCleanup() {
-        return add_filter([](const Entity &e) { return e.cleanup; });
-    }
-    TReturn &whereNotMarkedForCleanup() {
-        return add_filter([](const Entity &e) { return !e.cleanup; });
-    }
-
-    template<typename... Ts>
-    auto &whereHasComponent() {
-        static_assert(sizeof...(Ts) > 0,
-                      "whereHasComponent<> needs at least one component type");
-        (note_required(components::get_type_id<Ts>()), ...);
-        return add_filter([](const Entity &e) { return e.has<Ts...>(); });
-    }
-    template<typename T>
-    auto &whereMissingComponent() {
-        return add_filter([](const Entity &e) { return !e.has<T>(); });
-    }
-
-    TReturn &whereLambda(const std::function<bool(const Entity &)> &fn) {
-        return add_filter(fn);
-    }
-    TReturn &whereLambdaIf(const bool cond,
-                           const std::function<bool(const Entity &)> &fn) {
-        if (cond) return whereLambda(fn);
-        return static_cast<TReturn &>(*this);
-    }
-
-    TReturn &whereHasTag(const TagId id) {
-        return add_filter([id](const Entity &e) { return e.hasTag(id); });
-    }
-
-    TReturn &whereHasAllTags(const TagBitset &mask) {
-        return add_filter(
-            [mask](const Entity &e) { return e.hasAllTags(mask); });
-    }
-
-    TReturn &whereHasAnyTag(const TagBitset &mask) {
-        return add_filter(
-            [mask](const Entity &e) { return e.hasAnyTag(mask); });
-    }
-
-    TReturn &whereHasNoTags(const TagBitset &mask) {
-        return add_filter(
-            [mask](const Entity &e) { return e.hasNoTags(mask); });
-    }
-
-    TReturn &whereLambdaExistsAndTrue(
-        const std::function<bool(const Entity &)> &fn) {
-        if (fn) return add_filter(fn);
-        return static_cast<TReturn &>(*this);
-    }
-
-    TReturn &orderByLambda(const OrderByFn &sortfn) {
-        if (orderby) {
-            log_error(
-                "We only apply the first order by in a query at the moment");
-            return static_cast<TReturn &>(*this);
-        }
-        orderby = sortfn;
-        orderby_index = mods.size();
-        return static_cast<TReturn &>(*this);
-    }
-
-#endif  // SKIP_ENTITY_QUERY_MODIFICATIONS
-
-    // -----------------------------------------------------------------------
-    // Component-scoped filters (shared by both paths). Both imply has<T>() and
-    // short-circuit on it, so the predicate never sees a missing component.
-    // -----------------------------------------------------------------------
-    template<typename T, typename Fn>
-    TReturn &whereComponentAndLambda(Fn &&pred) {
-        note_required(components::get_type_id<T>());
-        return add_filter([pred = std::forward<Fn>(pred)](const Entity &e) {
-            return e.has<T>() && pred(e.get<T>());
-        });
-    }
-
-    // The value is copied into the filter; a FilterFn outlives the call.
-    template<typename T, typename M>
-    TReturn &whereFieldHasValue(M T::*field, std::type_identity_t<M> value) {
-        note_required(components::get_type_id<T>());
-        return add_filter([field, value = std::move(value)](const Entity &e) {
-            return e.has<T>() && e.get<T>().*field == value;
-        });
-    }
-
-    // Sort the whole set by projected key; pairs with gen_min_by/gen_max_by,
-    // so orderByMin(k).gen_first() and gen_min_by(k) agree.
-    template<typename KeyFn>
-    TReturn &orderByMin(KeyFn key_fn) {
-        return orderByLambda([key_fn](const Entity &a, const Entity &b) {
-            return key_fn(a) < key_fn(b);
-        });
-    }
-
-    template<typename KeyFn>
-    TReturn &orderByMax(KeyFn key_fn) {
-        return orderByLambda([key_fn](const Entity &a, const Entity &b) {
-            return key_fn(b) < key_fn(a);
-        });
-    }
-
-    // -----------------------------------------------------------------------
-    // Template tag overloads (shared by both paths, delegate to TagId/Bitset
-    // versions defined above).
-    // -----------------------------------------------------------------------
-    template<typename TEnum, std::enable_if_t<std::is_enum_v<TEnum>, int> = 0>
-    auto &whereHasTag(const TEnum tag_enum) {
-        return whereHasTag(static_cast<TagId>(tag_enum));
-    }
-
-    template<auto TagEnum,
-             std::enable_if_t<std::is_enum_v<decltype(TagEnum)>, int> = 0>
-    auto &whereHasTag() {
-        return whereHasTag(static_cast<TagId>(TagEnum));
-    }
-
-    template<typename TEnum, std::enable_if_t<std::is_enum_v<TEnum>, int> = 0>
-    auto &whereHasAllTags(const TEnum tag_enum) {
-        return whereHasTag(static_cast<TagId>(tag_enum));
-    }
-
-    template<auto TagEnum,
-             std::enable_if_t<std::is_enum_v<decltype(TagEnum)>, int> = 0>
-    auto &whereHasAllTags() {
-        TagBitset mask;
-        mask.set(static_cast<TagId>(TagEnum));
-        return whereHasAllTags(mask);
-    }
-
-    template<typename TEnum, std::enable_if_t<std::is_enum_v<TEnum>, int> = 0>
-    auto &whereHasAnyTag(const TEnum tag_enum) {
-        TagBitset mask;
-        mask.set(static_cast<TagId>(tag_enum));
-        return whereHasAnyTag(mask);
-    }
-
-    template<auto TagEnum,
-             std::enable_if_t<std::is_enum_v<decltype(TagEnum)>, int> = 0>
-    auto &whereHasAnyTag() {
-        TagBitset mask;
-        mask.set(static_cast<TagId>(TagEnum));
-        return whereHasAnyTag(mask);
-    }
-
-    template<typename TEnum, std::enable_if_t<std::is_enum_v<TEnum>, int> = 0>
-    auto &whereHasNoTags(const TEnum tag_enum) {
-        TagBitset mask;
-        mask.set(static_cast<TagId>(tag_enum));
-        return whereHasNoTags(mask);
-    }
-
-    template<auto TagEnum,
-             std::enable_if_t<std::is_enum_v<decltype(TagEnum)>, int> = 0>
-    auto &whereHasNoTags() {
-        TagBitset mask;
-        mask.set(static_cast<TagId>(TagEnum));
-        return whereHasNoTags(mask);
-    }
-
     struct UnderlyingOptions {
         bool stop_on_first = false;
+    };
+
+    struct QueryOptions {
+        bool force_merge = false;
+        bool ignore_temp_warning = false;
     };
 
     [[nodiscard]] bool has_values() const {
@@ -646,19 +326,15 @@ struct EntityQuery {
         return results[random_index];
     }
 
-    struct QueryOptions {
-        bool force_merge = false;
-        bool ignore_temp_warning = false;
-    };
-
-    EntityQuery(const QueryOptions &options = {}
+    // Nested struct incomplete here.
+    EntityQueryCore(const QueryOptions &options = {false, false}
 #if defined(AFTER_HOURS_DEBUG)
                 ,
                 const std::source_location location =
                     std::source_location::current()
 #endif
                 )
-        : EntityQuery(EntityHelper::get_default_collection(), options
+        : EntityQueryCore(EntityHelper::get_default_collection(), options
 #if defined(AFTER_HOURS_DEBUG)
                       ,
                       location
@@ -666,14 +342,14 @@ struct EntityQuery {
                       ) {
     }
 
-    explicit EntityQuery(EntityCollection &collection,
-                         const QueryOptions &options = {}
+    explicit EntityQueryCore(EntityCollection &collection,
+                             const QueryOptions &options = {false, false}
 #if defined(AFTER_HOURS_DEBUG)
-                         ,
-                         const std::source_location location =
-                             std::source_location::current()
+                             ,
+                             const std::source_location location =
+                                 std::source_location::current()
 #endif
-                         )
+                             )
         : entities(init_entities_ref(collection, options)),
           source(&collection),
           source_temp_empty(collection.get_temp().empty()) {
@@ -709,7 +385,120 @@ struct EntityQuery {
 #endif
         }
     }
-    explicit EntityQuery(const Entities &entsIn) : entities(entsIn) {}
+    explicit EntityQueryCore(const Entities &entsIn) : entities(entsIn) {}
+
+   protected:
+    // Copies copy limit count.
+    struct Mod {
+        enum struct Kind : std::uint8_t {
+            Limit,
+            ID,
+            Cleanup,
+            Component,
+            Tag,
+            AllTags,
+            AnyTag,
+            NoTags,
+            Filter,
+        };
+
+        Kind kind;
+        bool negated = false;
+        int value = 0;
+        mutable int taken = 0;
+        std::uint32_t component_id = 0;
+        TagBitset tags{};
+        FilterFn filter;
+
+        bool operator()(const Entity &entity) const {
+            bool result = false;
+            switch (kind) {
+                case Kind::Limit:
+                    // >= so take(n) yields n.
+                    if (taken >= value) return false;
+                    taken++;
+                    return true;
+                case Kind::ID:
+                    result = entity.id == value;
+                    break;
+                case Kind::Cleanup:
+                    result = entity.cleanup;
+                    break;
+                case Kind::Component:
+                    // Debug traces don't fire per entity.
+                    result = entity.componentSet.test(component_id);
+                    break;
+                case Kind::Tag:
+                    result = entity.hasTag(static_cast<TagId>(value));
+                    break;
+                case Kind::AllTags:
+                    result = entity.hasAllTags(tags);
+                    break;
+                case Kind::AnyTag:
+                    result = entity.hasAnyTag(tags);
+                    break;
+                case Kind::NoTags:
+                    result = entity.hasNoTags(tags);
+                    break;
+                case Kind::Filter:
+                    return filter(entity);
+            }
+            return result != negated;
+        }
+    };
+
+    void push_mod(Mod mod) { mods.push_back(std::move(mod)); }
+
+    void push_component_mod(const ComponentID id,
+                            const bool negated = false) {
+        push_mod({.kind = Mod::Kind::Component,
+                  .negated = negated,
+                  .component_id = static_cast<std::uint32_t>(id)});
+    }
+
+    void push_filter(FilterFn fn) {
+        push_mod({.kind = Mod::Kind::Filter, .filter = std::move(fn)});
+    }
+
+    void push_custom_mod(Modification *mod) {
+        auto sp = std::shared_ptr<Modification>(mod);
+        push_filter([sp](const Entity &e) { return (*sp)(e); });
+    }
+
+    void note_orderby(const OrderByFn &sortfn) {
+        if (orderby) {
+            log_error(
+                "We only apply the first order by in a query at the moment");
+            return;
+        }
+        orderby = sortfn;
+        orderby_index = mods.size();
+    }
+
+    const EntityCollection *source_collection() const { return source; }
+
+    bool can_seed() const {
+        return source && source_temp_empty && !seed.has_value();
+    }
+
+    void set_seed(Entities candidates) { seed = std::move(candidates); }
+
+    void seed_from_id(const int id) {
+        if (!can_seed()) return;
+        seed.emplace();
+        const OptEntity found = source->getEntityForID(id);
+        if (found)
+            seed->push_back(source->getEntityAsSharedPtr(found.asE()));
+    }
+
+    void note_required(const ComponentID id) {
+        if (id > 0xFFFF) return;
+        const auto short_id = static_cast<std::uint16_t>(id);
+        for (std::uint8_t i = 0; i < required_count; i++)
+            if (required_ids[i] == short_id) return;
+        if (required_count < required_ids.size())
+            required_ids[required_count++] = short_id;
+    }
 
    private:
     const Entities &entities;
@@ -726,14 +515,6 @@ struct EntityQuery {
 
     std::array<std::uint16_t, 4> required_ids{};
     std::uint8_t required_count = 0;
-    void note_required(const ComponentID id) {
-        if (id > 0xFFFF) return;
-        const auto short_id = static_cast<std::uint16_t>(id);
-        for (std::uint8_t i = 0; i < required_count; i++)
-            if (required_ids[i] == short_id) return;
-        if (required_count < required_ids.size())
-            required_ids[required_count++] = short_id;
-    }
 
     const Entities &pool() const {
         if (seed) return *seed;
@@ -763,7 +544,8 @@ struct EntityQuery {
     // How many mods were registered before the orderby; they run before the
     // sort.
     std::optional<size_t> orderby_index;
-    std::vector<FilterFn> mods;
+    // Chain order is position.
+    std::vector<Mod> mods;
     mutable RefEntities ents;
     mutable bool ran_query = false;
 
@@ -896,5 +678,254 @@ struct EntityQuery {
             out.erase(out.begin() + static_cast<long>(kept), out.end());
         }
     }
+};
+
+template<typename Derived = void>  //
+struct EntityQuery : EntityQueryCore {
+    using TReturn =
+        std::conditional_t<std::is_same_v<Derived, void>, EntityQuery, Derived>;
+
+    // Public before split.
+    using EntityQueryCore::seed_from_id;
+
+    EntityQuery(const QueryOptions &options = {}
+#if defined(AFTER_HOURS_DEBUG)
+                ,
+                const std::source_location location =
+                    std::source_location::current()
+#endif
+                )
+        : EntityQueryCore(options
+#if defined(AFTER_HOURS_DEBUG)
+                          ,
+                          location
+#endif
+                          ) {
+    }
+
+    explicit EntityQuery(EntityCollection &collection,
+                         const QueryOptions &options = {}
+#if defined(AFTER_HOURS_DEBUG)
+                         ,
+                         const std::source_location location =
+                             std::source_location::current()
+#endif
+                         )
+        : EntityQueryCore(collection, options
+#if defined(AFTER_HOURS_DEBUG)
+                          ,
+                          location
+#endif
+                          ) {
+    }
+
+    explicit EntityQuery(const Entities &entsIn) : EntityQueryCore(entsIn) {}
+
+    // Heap, owned by query.
+    TReturn &add_mod(Modification *mod) {
+        push_custom_mod(mod);
+        return self();
+    }
+
+    TReturn &add_filter(FilterFn fn) {
+        push_filter(std::move(fn));
+        return self();
+    }
+
+    TReturn &take(const int amount) {
+        push_mod({.kind = Mod::Kind::Limit, .value = amount});
+        return self();
+    }
+
+    TReturn &first() { return take(1); }
+
+    // Filter always correct; seed narrows.
+    template<typename C, typename Key>
+    TReturn &whereIndexed(const Key &key) {
+        const EntityCollection *collection = source_collection();
+        if (!collection) {
+            log_error("whereIndexed needs a query built from a collection");
+            return add_filter([](const Entity &) { return false; });
+        }
+        if (can_seed()) {
+            Entities candidates;
+            for (const EntityHandle h : collection->indexed<C, Key>(key)) {
+                ++EntityCollection::stats().bucket_resolves;
+                // Buckets hold handles: dead rows drop.
+                if (const OptEntity e = collection->resolve(h))
+                    candidates.push_back(
+                        collection->getEntityAsSharedPtr(e.asE()));
+            }
+            set_seed(std::move(candidates));
+        }
+        return add_filter(collection->index_predicate<C, Key>(key));
+    }
+
+    TReturn &whereID(const int id) {
+        seed_from_id(id);
+        push_mod({.kind = Mod::Kind::ID, .value = id});
+        return self();
+    }
+
+    TReturn &whereNotID(const int id) {
+        push_mod({.kind = Mod::Kind::ID, .negated = true, .value = id});
+        return self();
+    }
+
+    TReturn &whereMarkedForCleanup() {
+        push_mod({.kind = Mod::Kind::Cleanup});
+        return self();
+    }
+
+    TReturn &whereNotMarkedForCleanup() {
+        push_mod({.kind = Mod::Kind::Cleanup, .negated = true});
+        return self();
+    }
+
+    template<typename... Ts>
+    auto &whereHasComponent() {
+        static_assert(sizeof...(Ts) > 0,
+                      "whereHasComponent<> needs at least one component type");
+        (note_required(components::get_type_id<Ts>()), ...);
+        (push_component_mod(components::get_type_id<Ts>()), ...);
+        return self();
+    }
+
+    template<typename T>
+    auto &whereMissingComponent() {
+        push_component_mod(components::get_type_id<T>(), true);
+        return self();
+    }
+
+    TReturn &whereLambda(const std::function<bool(const Entity &)> &fn) {
+        return add_filter(fn);
+    }
+
+    TReturn &whereLambdaIf(const bool cond,
+                           const std::function<bool(const Entity &)> &fn) {
+        if (cond) return whereLambda(fn);
+        return self();
+    }
+
+    TReturn &whereHasTag(const TagId id) {
+        push_mod({.kind = Mod::Kind::Tag, .value = id});
+        return self();
+    }
+
+    TReturn &whereHasAllTags(const TagBitset &mask) {
+        push_mod({.kind = Mod::Kind::AllTags, .tags = mask});
+        return self();
+    }
+
+    TReturn &whereHasAnyTag(const TagBitset &mask) {
+        push_mod({.kind = Mod::Kind::AnyTag, .tags = mask});
+        return self();
+    }
+
+    TReturn &whereHasNoTags(const TagBitset &mask) {
+        push_mod({.kind = Mod::Kind::NoTags, .tags = mask});
+        return self();
+    }
+
+    TReturn &whereLambdaExistsAndTrue(
+        const std::function<bool(const Entity &)> &fn) {
+        if (fn) return add_filter(fn);
+        return self();
+    }
+
+    TReturn &orderByLambda(const OrderByFn &sortfn) {
+        note_orderby(sortfn);
+        return self();
+    }
+
+    // Imply has<T>(); predicate never missing.
+    template<typename T, typename Fn>
+    TReturn &whereComponentAndLambda(Fn &&pred) {
+        note_required(components::get_type_id<T>());
+        return add_filter([pred = std::forward<Fn>(pred)](const Entity &e) {
+            return e.has<T>() && pred(e.get<T>());
+        });
+    }
+
+    // Value copied: FilterFn outlives call.
+    template<typename T, typename M>
+    TReturn &whereFieldHasValue(M T::*field, std::type_identity_t<M> value) {
+        note_required(components::get_type_id<T>());
+        return add_filter([field, value = std::move(value)](const Entity &e) {
+            return e.has<T>() && e.get<T>().*field == value;
+        });
+    }
+
+    // Agrees with gen_min_by/gen_max_by.
+    template<typename KeyFn>
+    TReturn &orderByMin(KeyFn key_fn) {
+        return orderByLambda([key_fn](const Entity &a, const Entity &b) {
+            return key_fn(a) < key_fn(b);
+        });
+    }
+
+    template<typename KeyFn>
+    TReturn &orderByMax(KeyFn key_fn) {
+        return orderByLambda([key_fn](const Entity &a, const Entity &b) {
+            return key_fn(b) < key_fn(a);
+        });
+    }
+
+    template<typename TEnum, std::enable_if_t<std::is_enum_v<TEnum>, int> = 0>
+    auto &whereHasTag(const TEnum tag_enum) {
+        return whereHasTag(static_cast<TagId>(tag_enum));
+    }
+
+    template<auto TagEnum,
+             std::enable_if_t<std::is_enum_v<decltype(TagEnum)>, int> = 0>
+    auto &whereHasTag() {
+        return whereHasTag(static_cast<TagId>(TagEnum));
+    }
+
+    template<typename TEnum, std::enable_if_t<std::is_enum_v<TEnum>, int> = 0>
+    auto &whereHasAllTags(const TEnum tag_enum) {
+        return whereHasTag(static_cast<TagId>(tag_enum));
+    }
+
+    template<auto TagEnum,
+             std::enable_if_t<std::is_enum_v<decltype(TagEnum)>, int> = 0>
+    auto &whereHasAllTags() {
+        TagBitset mask;
+        mask.set(static_cast<TagId>(TagEnum));
+        return whereHasAllTags(mask);
+    }
+
+    template<typename TEnum, std::enable_if_t<std::is_enum_v<TEnum>, int> = 0>
+    auto &whereHasAnyTag(const TEnum tag_enum) {
+        TagBitset mask;
+        mask.set(static_cast<TagId>(tag_enum));
+        return whereHasAnyTag(mask);
+    }
+
+    template<auto TagEnum,
+             std::enable_if_t<std::is_enum_v<decltype(TagEnum)>, int> = 0>
+    auto &whereHasAnyTag() {
+        TagBitset mask;
+        mask.set(static_cast<TagId>(TagEnum));
+        return whereHasAnyTag(mask);
+    }
+
+    template<typename TEnum, std::enable_if_t<std::is_enum_v<TEnum>, int> = 0>
+    auto &whereHasNoTags(const TEnum tag_enum) {
+        TagBitset mask;
+        mask.set(static_cast<TagId>(tag_enum));
+        return whereHasNoTags(mask);
+    }
+
+    template<auto TagEnum,
+             std::enable_if_t<std::is_enum_v<decltype(TagEnum)>, int> = 0>
+    auto &whereHasNoTags() {
+        TagBitset mask;
+        mask.set(static_cast<TagId>(TagEnum));
+        return whereHasNoTags(mask);
+    }
+
+   private:
+    TReturn &self() { return static_cast<TReturn &>(*this); }
 };
 }  // namespace afterhours
