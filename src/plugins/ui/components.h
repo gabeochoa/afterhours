@@ -76,7 +76,7 @@ struct UIComponentDebug : BaseComponent {
     name_value = name_;
   }
 
-  // View into component/static enum name; ends on rename/destroy.
+  // View; ends on rename/destroy.
   std::string_view name() const {
     if (type == UIComponentDebug::Type::custom ||
         type == UIComponentDebug::Type::auto_label) {
