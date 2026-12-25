@@ -27,7 +27,7 @@ struct Settings : System<DefaultUIContext> {
   }
 };
 
-} // namespace settings_screen
+}
 
 ScreenState &settings_state() {
   static ScreenState state;
@@ -38,4 +38,4 @@ std::unique_ptr<afterhours::SystemBase> make_settings() {
   return std::make_unique<settings_screen::Settings>();
 }
 
-} // namespace game
+}

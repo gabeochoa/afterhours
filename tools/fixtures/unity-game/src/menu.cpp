@@ -27,7 +27,7 @@ struct Menu : System<DefaultUIContext> {
   }
 };
 
-} // namespace menu_screen
+}
 
 ScreenState &menu_state() {
   static ScreenState state;
@@ -38,4 +38,4 @@ std::unique_ptr<afterhours::SystemBase> make_menu() {
   return std::make_unique<menu_screen::Menu>();
 }
 
-} // namespace game
+}

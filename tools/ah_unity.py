@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate unity TUs for one profile, contiguous in listed order."""
+"""Generate unity TUs for one profile."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def generated(profile: str, at: int, members: list[Path]) -> str:
         "// unity and why a colliding file belongs in the exclude list.",
         "",
     ]
-    # Absolute quoted includes: depfile and PCH check see members.
+    # Absolute includes: depfile sees members.
     lines += [f'#include "{member}"' for member in members]
     return "\n".join(lines) + "\n"
 
@@ -53,7 +53,7 @@ def write_groups(out: Path, profile: str, size: int,
         if not path.is_file() or path.read_text() != text:
             path.write_text(text)
         written.append(path)
-    # Stale groups must not be linked or read as current.
+    # Stale groups must not link.
     for stale in out.glob(f"{profile}-*.cpp"):
         if stale not in written:
             stale.unlink()

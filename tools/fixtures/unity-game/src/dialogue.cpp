@@ -27,7 +27,7 @@ struct Dialogue : System<DefaultUIContext> {
   }
 };
 
-} // namespace dialogue_screen
+}
 
 ScreenState &dialogue_state() {
   static ScreenState state;
@@ -38,4 +38,4 @@ std::unique_ptr<afterhours::SystemBase> make_dialogue() {
   return std::make_unique<dialogue_screen::Dialogue>();
 }
 
-} // namespace game
+}

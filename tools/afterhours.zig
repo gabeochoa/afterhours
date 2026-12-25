@@ -44,7 +44,7 @@ pub const Backend = enum { raylib, sokol, none, psx };
 /// backtraces without locals, none is for CI.
 pub const Debug = enum { full, modules, line, none };
 
-/// Clean builds only; no development spelling.
+/// Clean builds only.
 pub const Unity = enum { off, ci, release };
 
 pub const Impl = struct {
@@ -72,7 +72,7 @@ pub const Options = struct {
     pch_dir: []const u8 = "build/afterhours/pch",
     unity: Unity = .off,
     unity_size: usize = 8,
-    /// Own object + PCH: escape for colliding statics.
+    /// Escape for colliding statics.
     unity_exclude: []const []const u8 = &.{},
     unity_dir: []const u8 = "build/afterhours/unity",
     /// Extra -D spellings, on the command line where a PCH can see them.
@@ -203,7 +203,7 @@ const Glue = struct {
                 append(b, &flags, &.{ "-include-pch", b.dupe(path) });
             }
         }
-        // Plain sources never join: neighbours must not see their config.
+        // Plain never join: config must not leak.
         if (profile == null or self.options.unity == .off) {
             for (files) |file| self.addSource(b.path(file), flags.items);
             return;
@@ -221,7 +221,7 @@ const Glue = struct {
             }
         }
         if (grouped.items.len == 0) return;
-        // Unchanged groups keep timestamps; Zig caches by file+depfile.
+        // Unchanged groups keep timestamps.
         var argv: Strings = .empty;
         append(b, &argv, &.{
             self.options.python,
@@ -253,8 +253,7 @@ const Glue = struct {
     }
 
     fn implSource(self: Glue, sub_path: []const u8) void {
-        // Never with a PCH: these define the sentinels that say they were
-        // compiled, or SOKOL_IMPL.
+        // Never PCH: sentinels or SOKOL_IMPL.
         self.addSource(.{ .cwd_relative = self.b.fmt("{s}/{s}", .{ self.root, sub_path }) }, self.flags);
     }
 };

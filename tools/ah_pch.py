@@ -333,7 +333,7 @@ def pin_include(out: Path) -> Path:
     link = include_root / "afterhours"
     if link.is_symlink() and Path(os.readlink(link)) == ROOT:
         return include_root
-    # Private link renamed over: parallel profiles can't race it.
+    # Renamed over: parallel profiles can't race.
     temporary = include_root / f".afterhours.tmp.{os.getpid()}"
     temporary.unlink(missing_ok=True)
     temporary.symlink_to(ROOT, target_is_directory=True)

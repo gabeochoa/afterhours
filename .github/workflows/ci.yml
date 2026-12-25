@@ -94,7 +94,6 @@ jobs:
           output/mcp_server_test.exe
 
   unity:
-    # Build the glue as a game does; no development unity spelling.
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

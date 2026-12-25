@@ -27,7 +27,7 @@ struct Hud : System<DefaultUIContext> {
   }
 };
 
-} // namespace hud_screen
+}
 
 ScreenState &hud_state() {
   static ScreenState state;
@@ -38,4 +38,4 @@ std::unique_ptr<afterhours::SystemBase> make_hud() {
   return std::make_unique<hud_screen::Hud>();
 }
 
-} // namespace game
+}

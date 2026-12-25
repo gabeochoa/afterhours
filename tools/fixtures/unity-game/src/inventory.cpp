@@ -27,7 +27,7 @@ struct Inventory : System<DefaultUIContext> {
   }
 };
 
-} // namespace inventory_screen
+}
 
 ScreenState &inventory_state() {
   static ScreenState state;
@@ -38,4 +38,4 @@ std::unique_ptr<afterhours::SystemBase> make_inventory() {
   return std::make_unique<inventory_screen::Inventory>();
 }
 
-} // namespace game
+}

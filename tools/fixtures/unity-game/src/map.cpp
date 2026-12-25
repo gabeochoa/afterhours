@@ -27,7 +27,7 @@ struct Map : System<DefaultUIContext> {
   }
 };
 
-} // namespace map_screen
+}
 
 ScreenState &map_state() {
   static ScreenState state;
@@ -38,4 +38,4 @@ std::unique_ptr<afterhours::SystemBase> make_map() {
   return std::make_unique<map_screen::Map>();
 }
 
-} // namespace game
+}

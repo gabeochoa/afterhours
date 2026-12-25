@@ -1,5 +1,3 @@
-# CI fixture for afterhours.mk: loose vs AH_UNITY=ci|release, own build dirs.
-
 AH_BACKEND := none
 AH_SRCS := src/main.cpp src/hud.cpp src/settings.cpp src/menu.cpp \
     src/inventory.cpp src/map.cpp src/dialogue.cpp

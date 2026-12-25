@@ -15,7 +15,7 @@ struct Hit : System<Health> {
   }
 };
 
-} // namespace combat
+}
 
 int run_combat() {
   using namespace afterhours;
@@ -29,4 +29,4 @@ int run_combat() {
   return fighter.get<combat::Health>().points;
 }
 
-} // namespace game
+}

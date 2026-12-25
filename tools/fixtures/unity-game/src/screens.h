@@ -28,4 +28,4 @@ float run_sim();
 int run_combat();
 const char *plain_text();
 
-} // namespace game
+}

@@ -19,7 +19,7 @@ struct Move : System<Position, Velocity> {
   }
 };
 
-} // namespace sim
+}
 
 float run_sim() {
   using namespace afterhours;
@@ -35,4 +35,4 @@ float run_sim() {
   return ball.get<sim::Position>().x;
 }
 
-} // namespace game
+}

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""ah_unity.py + Make glue tests. Run: python3 -m unittest test_ah_unity"""
 
 from __future__ import annotations
 
@@ -147,7 +146,7 @@ class MakeGlueTests(GameCase):
         self.build("AH_UNITY=ci", "AH_UNITY_SIZE=2")
         hud = self.game / "src" / "hud.cpp"
         hud.write_text(hud.read_text() + "// edit\n")
-        # The make macOS ships reads timestamps in seconds.
+        # macOS make reads timestamps in seconds.
         later = hud.stat().st_mtime + 2
         os.utime(hud, (later, later))
         done = self.make("AH_UNITY=ci", "AH_UNITY_SIZE=2", "-n", "build/game")
@@ -160,7 +159,6 @@ class MakeGlueTests(GameCase):
     ["sh", "-c", "command -v zig"], capture_output=True).returncode == 0,
     "needs zig")
 class ZigGlueTests(GameCase):
-    # Both glues make the same promises; CI only builds Make fixture.
 
     def test_zig_groups_and_excludes(self):
         (self.game / "afterhours").symlink_to(ROOT)

@@ -141,7 +141,7 @@ else ifneq ($(AH_CACHE),none)
 $(error AH_CACHE is "$(AH_CACHE)"; use none or ccache)
 endif
 
-# CI/release only: no spelling enables unity for development.
+# No spelling enables unity for development.
 ifneq ($(filter-out off ci release,$(AH_UNITY)),)
 $(error AH_UNITY is "$(AH_UNITY)"; use off, ci or release. Unity is a clean-build win and an edit-loop loss, so development is off)
 endif
@@ -171,7 +171,7 @@ AH_IMPL_OBJECTS := $(addprefix $(AH_BUILD_DIR)/impl/,$(addsuffix .o,$(AH_IMPL)))
 
 ah_objects = $(addprefix $(AH_BUILD_DIR)/obj/,$(addsuffix .o,$(basename $(1))))
 
-# Plain/impl sources never join: neighbours must not see their config.
+# Plain/impl never join: config must not leak.
 AH_UNITY_DIR := $(AH_BUILD_DIR)/unity
 ah_unity = $(if $(strip $(2)),$(or $(shell $(PYTHON3) $(AH_TOOLS)/ah_unity.py \
     --out $(AH_UNITY_DIR) --profile $(1) --size $(AH_UNITY_SIZE) $(2)),\
@@ -261,7 +261,7 @@ $(AH_BUILD_DIR)/obj/%.o: %.cpp
 $(AH_BUILD_DIR)/obj/%.o: %.cc
 	$(AH_COMPILE)
 
-# Absolute includes: depfile and ah_pch.py check see every member.
+# Absolute includes: depfile sees every member.
 $(AH_UNITY_DIR)/%.o: $(AH_UNITY_DIR)/%.cpp
 	$(AH_COMPILE)
 
