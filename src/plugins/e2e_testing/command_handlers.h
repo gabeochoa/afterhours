@@ -1438,7 +1438,20 @@ struct E2ECommandCleanupSystem : System<PendingE2ECommand> {
                                            cmd.name == "expect_text_fully_visible" ||
                                            cmd.name == "expect_text_i" ||
                                            cmd.name == "expect_no_text";
-            if (is_text_assertion && !cmd.args.empty()) {
+            if (is_text_assertion && !cmd.args.empty() &&
+                cmd.seen_render >= 0 &&
+                cmd.seen_render ==
+                    static_cast<long long>(
+                        VisibleTextRegistry::instance().generation())) {
+                error_msg = std::format(
+                    "No render happened since '{}' was dispatched, so '{}' "
+                    "was never judged: the visible-text generation is still "
+                    "{} after {} frames. Render through "
+                    "SystemManager::run()/render(), or call "
+                    "runner.begin_render() before a hand-drawn render.",
+                    cmd.name, cmd.args[0], cmd.seen_render,
+                    PendingE2ECommand::MAX_FRAMES);
+            } else if (is_text_assertion && !cmd.args.empty()) {
                 // One label per line, untruncated: a 200-char cap prints the
                 // same first dozen labels for every failure on a given screen,
                 // so the evidence stops distinguishing the failures.
@@ -1446,8 +1459,9 @@ struct E2ECommandCleanupSystem : System<PendingE2ECommand> {
                 std::string visible;
                 for (const auto &t : texts) visible += std::format("\n  | {}", t);
                 error_msg = std::format(
-                    "Text not found: '{}'. Visible ({}):{}", cmd.args[0],
-                    texts.size(), texts.empty() ? " (empty)" : visible);
+                    "Text not found: '{}'. A render happened; visible ({}):{}",
+                    cmd.args[0], texts.size(),
+                    texts.empty() ? " (empty)" : visible);
             } else if (!cmd.last_mismatch.empty()) {
                 // A retry_with() assertion: the last mismatch says more than
                 // the generic timeout, and it is the evaluation closest to

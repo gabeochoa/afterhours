@@ -138,6 +138,17 @@ constexpr std::array<std::string_view, 9> no_arg_commands = {
 };
 // clang-format on
 
+inline void install_render_boundary() {
+    static bool installed = false;
+    if (installed) return;
+    installed = true;
+    auto previous = SystemManager::render_boundary_hook();
+    SystemManager::set_render_boundary_hook([previous] {
+        if (previous) previous();
+        VisibleTextRegistry::instance().begin_render_if_armed();
+    });
+}
+
 }  // namespace detail
 
 inline std::vector<ParsedCommand> parse_script(const std::string &path) {
@@ -423,10 +434,22 @@ class E2ERunner {
                           std::filesystem::path(script_path_).stem().string()};
     }
 
+    void enable_test_input() {
+        test_input::detail::test_mode = true;
+        VisibleTextRegistry::instance().mark_render_boundary_owned();
+        detail::install_render_boundary();
+    }
+
+    // For loops rendering through no SystemManager; call before drawing.
+    void begin_render() { VisibleTextRegistry::instance().clear(); }
+
     void load_script(const std::string &path) {
         commands_ = parse_script(path);
         script_path_ = path;
+        script_results_.clear();
         reset();
+        enable_test_input();
+        last_input_reset_ = test_input::detail::reset_frame_count;
         test_input::detail::e2e_running = true;
         if (commands_.empty()) {
             log_error("[E2E] {} has no commands or cannot be read", path);
@@ -438,7 +461,10 @@ class E2ERunner {
     void load_scripts_from_directory(const std::string &dir) {
         commands_.clear();
         script_results_.clear();
+        script_path_.clear();
         reset();
+        enable_test_input();
+        last_input_reset_ = test_input::detail::reset_frame_count;
         test_input::detail::e2e_running = true;
 
         std::vector<std::string> scripts;
@@ -566,6 +592,7 @@ class E2ERunner {
     /// Call each frame with delta time (preferred)
     void tick(float dt) {
         if (finished_ || commands_.empty()) return;
+        begin_frame();
         resolve_fresh_screenshots();
 
         // Handle wait between commands - don't count explicit wait time
@@ -863,6 +890,23 @@ class E2ERunner {
     void printResults() const { print_results(); }
 
    private:
+    // Reset input unless the host did; arm (not spend) the text clear.
+    void begin_frame() {
+        if (!test_input::detail::test_mode) {
+            if (!warned_test_mode_off_) {
+                warned_test_mode_off_ = true;
+                log_warn("[E2E] test input was turned off while a script "
+                         "is running, so injected input would be invisible; "
+                         "the runner turned it back on");
+            }
+            enable_test_input();
+        }
+        if (test_input::detail::reset_frame_count == last_input_reset_)
+            test_input::reset_frame();
+        last_input_reset_ = test_input::detail::reset_frame_count;
+        VisibleTextRegistry::instance().arm_render_clear();
+    }
+
     void dispatch_command(const ParsedCommand &cmd) {
         last_dispatched_line = cmd.line_number;
         wall_deadline.reset();
@@ -1118,6 +1162,8 @@ class E2ERunner {
     float slow_delay_ = 0.5f;  // Delay in seconds when slow mode is on
     bool draining_pending_ =
         false;  // Waiting for pending commands before next script
+    std::uint64_t last_input_reset_ = test_input::detail::reset_frame_count;
+    bool warned_test_mode_off_ = false;
     bool finished_ = false;
     bool failed_ = false;
     bool timed_out_ = false;
