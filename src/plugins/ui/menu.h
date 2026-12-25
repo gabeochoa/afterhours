@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "hit_geometry.h"
 #include "imm_components.h"
 #include "overlay.h"
 
