@@ -120,7 +120,7 @@ void unfocused_frame_is_still_retired(bool fake) {
   CHECK(cache && cache->generation() == generation + 1);
   CHECK(ctx.focus_id == (fake ? ctx.FAKE : ctx.ROOT));
 }
-} // namespace
+}
 
 TEST(root_focus_still_retires_the_pointer_and_the_focus_set) {
   unfocused_frame_is_still_retired(false);

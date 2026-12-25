@@ -692,8 +692,7 @@ template <typename InputAction>
 struct EndUIContextManager : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &, UIContext<InputAction> &context,
                              float) override {
-    // Only fallback needs focused widget; pointer/cache cleanup always
-    // (disabled widget claims active without focus).
+    // Cleanup always; only fallback needs focus.
     if (context.mouse.left_down) {
       if (context.is_active(context.ROOT)) {
         context.set_active(context.FAKE);
