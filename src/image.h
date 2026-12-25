@@ -22,8 +22,7 @@
 #if defined(AFTERHOURS_STB_IMAGE_IMPLEMENTATION) && !defined(STB_IMAGE_WRITE_IMPLEMENTATION)
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #endif
-// PSX helpers already included stb_image; its implementation is
-// outside the include guard.
+// PSX already included stb_image; implementation is outside guard.
 #ifndef AFTER_HOURS_USE_PSX
 #include <stb/stb_image.h>
 #endif

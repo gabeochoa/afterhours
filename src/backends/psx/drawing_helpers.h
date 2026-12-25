@@ -438,7 +438,7 @@ inline TextureType make_budgeted_texture(int w, int h, const char *name) {
   return tex;
 }
 
-// Budget is charged resident size, so honour the cap without decoding.
+// Budget charges resident size; honour cap without decoding.
 inline TextureType load_texture(const char *path, int max_dimension = 0) {
   int w = 0, h = 0, comp = 0;
   if (path == nullptr || !stbi_info(path, &w, &h, &comp)) {

@@ -1,8 +1,6 @@
 #pragma once
 
-// Box filter: every source pixel weighted by covered area, in stored
-// encoding (as the GPU sampler filters), alpha premultiplied so
-// transparent RGB cannot halo. Backend-free; image.h sits above loaders.
+// Area box filter, stored encoding, premultiplied alpha.
 
 #include <algorithm>
 #include <cmath>
@@ -17,7 +15,6 @@ struct Size {
   int height = 0;
 };
 
-// Aspect-preserving ceiling; <=0 is no cap, never an upscale.
 inline Size fit(int width, int height, int max_dimension) {
   if (width <= 0 || height <= 0)
     return {};
@@ -68,9 +65,9 @@ inline std::uint8_t byte(double value) {
       std::clamp(std::lround(value), 0L, 255L));
 }
 
-} // namespace detail
+}
 
-// Empty if not a downscale; fit() callers never see one.
+// Empty if not a downscale.
 inline std::vector<std::uint8_t> downscale_rgba(const std::uint8_t *rgba,
                                                 int width, int height,
                                                 Size output) {
@@ -116,7 +113,6 @@ inline std::vector<std::uint8_t> downscale_rgba(const std::uint8_t *rgba,
                             static_cast<std::size_t>(output.width) +
                         static_cast<std::size_t>(x)) *
                            4;
-      // Transparent box stays zero, not invisible encoder RGB.
       if (alpha > 0.0) {
         dst[0] = detail::byte(colour[0] / alpha);
         dst[1] = detail::byte(colour[1] / alpha);
@@ -128,4 +124,4 @@ inline std::vector<std::uint8_t> downscale_rgba(const std::uint8_t *rgba,
   return out;
 }
 
-} // namespace afterhours::image_resample
+}

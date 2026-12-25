@@ -1010,9 +1010,7 @@ inline constexpr int TEXTURE_WRAP_CLAMP = raylib::TEXTURE_WRAP_CLAMP;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT =
     raylib::TEXTURE_WRAP_MIRROR_REPEAT;
 
-// Cap the long side resident (<=0 none, never upscale); over-cap images
-// area-resample to RGBA8, in-cap ones take raylib loader untouched so
-// DDS stays compressed. Texture size is resident size, not natural.
+// Resident cap (<=0 none); in-cap loader keeps DDS compressed.
 inline TextureType load_texture(const char *path, int max_dimension = 0) {
   if (max_dimension > 0) {
     raylib::Image image = raylib::LoadImage(path);

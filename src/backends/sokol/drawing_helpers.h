@@ -2178,8 +2178,7 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
 
 } // namespace metal_texture_detail
 
-// Cap the long side resident (<=0 none, never upscale); texture size
-// is resident size, not natural (see image_size).
+// Resident cap (<=0 none); size is resident, not natural.
 inline TextureType load_texture(const char *path, int max_dimension = 0) {
   int w = 0, h = 0, comp = 0;
   // Force 4 channels (RGBA8) to match the fixed pixel format below.
