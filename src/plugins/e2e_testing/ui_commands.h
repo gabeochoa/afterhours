@@ -151,6 +151,51 @@ inline RefEntities resolve_ui_candidates(
   return out;
 }
 
+inline std::string describe_candidates(RefEntities &candidates) {
+  std::string list;
+  for (Entity &e : candidates) {
+    if (!list.empty()) list += "; ";
+    list += describe_candidate(e);
+  }
+  return list;
+}
+
+// Screen order (x,y,id): creation order drifts on reuse.
+inline void sort_ui_candidates(RefEntities &candidates) {
+  std::sort(candidates.begin(), candidates.end(),
+            [](const RefEntity &a, const RefEntity &b) {
+              const RectangleType ra = get_screen_rect(a.get());
+              const RectangleType rb = get_screen_rect(b.get());
+              if (ra.x != rb.x) return ra.x < rb.x;
+              if (ra.y != rb.y) return ra.y < rb.y;
+              return a.get().id < b.get().id;
+            });
+}
+
+// Trailing #n only.
+struct IndexedName {
+  std::string name;
+  std::optional<size_t> nth;
+  std::string error;
+};
+inline IndexedName parse_indexed_name(const std::string &spec) {
+  const size_t hash = spec.rfind('#');
+  if (hash == std::string::npos || hash == 0 || hash + 1 >= spec.size() ||
+      spec.find_first_not_of("0123456789", hash + 1) != std::string::npos)
+    return {spec, std::nullopt, ""};
+  IndexedName out{spec.substr(0, hash), std::nullopt, ""};
+  try {
+    out.nth = std::stoull(spec.substr(hash + 1));
+  } catch (...) {
+    out.error = std::format("'{}' is not an index a widget can have", spec);
+    return out;
+  }
+  if (*out.nth == 0)
+    out.error = std::format(
+        "'{}': indexes are 1-based, so the first one is {}#1", spec, out.name);
+  return out;
+}
+
 struct UIResolution {
   OptEntity entity;
   std::string ambiguous;
@@ -167,15 +212,10 @@ inline UIResolution resolve_ui_single(
     return out;
   }
   if (candidates.empty()) return out;
-  std::string list;
-  for (Entity &e : candidates) {
-    if (!list.empty()) list += "; ";
-    list += describe_candidate(e);
-  }
   out.ambiguous =
       std::format("{} elements match '{}'; scope it with under=<scope> "
                   "(in=<scope> accepted as alias) — candidates: {}",
-                  candidates.size(), needle, list);
+                  candidates.size(), needle, describe_candidates(candidates));
   return out;
 }
 
@@ -1708,42 +1748,163 @@ inline std::string check_ui_property(const Entity &entity,
   return "";
 }
 
+struct PropOutcome {
+  std::string error;
+  bool malformed = false;
+};
+inline PropOutcome check_ui_properties(
+    const Entity &entity,
+    const std::vector<std::pair<std::string, std::string>> &props) {
+  for (const auto &[prop, expected] : props) {
+    std::string error;
+    try {
+      error = check_ui_property(entity, prop, expected);
+    } catch (const std::exception &) {
+      return {std::format("{}={} is not a value {} can take", prop, expected,
+                          prop),
+              true};
+    }
+    if (error.starts_with("unknown property")) return {error, true};
+    if (!error.empty()) return {error, false};
+  }
+  return {};
+}
+
+inline bool parse_ui_props(
+    PendingE2ECommand &cmd, const std::vector<std::string> &tokens,
+    bool allow_count,
+    std::vector<std::pair<std::string, std::string>> &props,
+    std::optional<size_t> &count) {
+  for (const std::string &token : tokens) {
+    std::string prop, expected;
+    if (!parse_prop_assertion(token, prop, expected)) {
+      cmd.fail(std::format("{}: malformed assertion '{}'", cmd.name, token));
+      return false;
+    }
+    if (prop != "count") {
+      props.emplace_back(prop, expected);
+      continue;
+    }
+    if (!allow_count) {
+      cmd.fail(std::format(
+          "{}: count= belongs to assert_all_ui / assert_any_ui, which are "
+          "the commands that see every one",
+          cmd.name));
+      return false;
+    }
+    if (count || expected.empty() ||
+        expected.find_first_not_of("0123456789") != std::string::npos) {
+      cmd.fail(std::format("{}: count={} is not one whole count", cmd.name,
+                           expected));
+      return false;
+    }
+    try {
+      count = std::stoull(expected);
+    } catch (const std::exception &) {
+      cmd.fail(std::format("{}: count={} is not one whole count", cmd.name,
+                           expected));
+      return false;
+    }
+  }
+  return true;
+}
+
+// count= is rendered count before props.
 struct HandleAssertUICommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
-    if (cmd.is_consumed() || !cmd.is("assert_ui")) return;
-    if (!cmd.has_args(2)) {
-      cmd.fail("assert_ui requires: <name> <prop>=<value> [...]");
+    const bool quantifier = cmd.is("assert_all_ui") || cmd.is("assert_any_ui");
+    if (cmd.is_consumed() || (!quantifier && !cmd.is("assert_ui"))) return;
+    if (!cmd.has_args(quantifier ? 1 : 2)) {
+      cmd.fail(quantifier ? std::format("{} requires: <name> [count=n] "
+                                        "[<prop>=<value> ...]", cmd.name)
+                          : "assert_ui requires: <name>[#n] <prop>=<value> [...]");
       return;
     }
     if (render_checkpoint_pending(cmd)) return;
-
-    std::string name = cmd.args[0];
-    std::string scope_name, scope_err;
-    auto props = split_scope_props(cmd, 1, scope_name, scope_err);
-    if (!scope_err.empty()) { cmd.fail(scope_err); return; }
-    EntityID scope = -1;
-    if (!scope_or_done(cmd, "assert_ui", scope_name, true, scope)) return;
-    auto res = resolve_ui_single(name, scope, UIMatchKind::DebugName,
-                                 UIVisibility::Rendered);
-    if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
-    if (!res.entity) {
-      cmd.retry();  // Element may not be rendered yet
+    const IndexedName spec = parse_indexed_name(cmd.args[0]);
+    if (!spec.error.empty()) { cmd.fail(cmd.name + ": " + spec.error); return; }
+    if (quantifier && spec.nth) {
+      cmd.fail(std::format(
+          "{} '{}': an index picks one widget, which is assert_ui's job",
+          cmd.name, cmd.args[0]));
       return;
     }
-    Entity &entity = res.entity.asE();
-    for (const std::string &p : props) {
-      std::string prop, expected;
-      if (!parse_prop_assertion(p, prop, expected)) {
-        cmd.fail(std::format("assert_ui: malformed assertion '{}'", p));
-        return;
-      }
-      std::string err = check_ui_property(entity, prop, expected);
-      if (!err.empty()) {
-        cmd.retry_with(std::format("assert_ui '{}': {}", name, err));
-        return;
-      }
+    std::string scope_name, scope_err;
+    auto tokens = split_scope_props(cmd, 1, scope_name, scope_err);
+    if (!scope_err.empty()) { cmd.fail(scope_err); return; }
+    std::vector<std::pair<std::string, std::string>> props;
+    std::optional<size_t> count;
+    if (!parse_ui_props(cmd, tokens, quantifier, props, count)) return;
+    EntityID scope = -1;
+    if (!scope_or_done(cmd, cmd.name, scope_name, true, scope)) return;
+    auto candidates = resolve_ui_candidates(spec.name, scope,
+                                            UIMatchKind::DebugName,
+                                            UIVisibility::Rendered);
+    sort_ui_candidates(candidates);
+    if (candidates.empty()) {
+      if (count && *count == 0 && cmd.is("assert_all_ui")) cmd.consume();
+      else if (quantifier)
+        cmd.retry_with(std::format("{} '{}': none rendered", cmd.name, spec.name));
+      else cmd.retry();
+      return;
     }
-    cmd.consume();
+    if (spec.nth) {
+      if (*spec.nth > candidates.size()) {
+        cmd.retry_with(std::format("assert_ui '{}': only {} rendered",
+                                   cmd.args[0], candidates.size()));
+        return;
+      }
+      const PropOutcome o =
+          check_ui_properties(candidates[*spec.nth - 1].get(), props);
+      if (o.malformed)
+        cmd.fail(std::format("assert_ui '{}': {}", cmd.args[0], o.error));
+      else if (o.error.empty()) cmd.consume();
+      else cmd.retry_with(std::format("assert_ui '{}': {}", cmd.args[0], o.error));
+      return;
+    }
+    // Props are part of lookup.
+    RefEntities satisfying;
+    std::string first_error;
+    Entity *first_bad = nullptr;
+    for (Entity &entity : candidates) {
+      const PropOutcome o = check_ui_properties(entity, props);
+      if (o.malformed) {
+        cmd.fail(std::format("{} '{}': {}", cmd.name, spec.name, o.error));
+        return;
+      }
+      if (o.error.empty()) satisfying.push_back(entity);
+      else if (first_error.empty()) { first_error = o.error; first_bad = &entity; }
+    }
+    if (!quantifier) {
+      if (satisfying.size() == 1) cmd.consume();
+      else if (satisfying.size() > 1)
+        cmd.fail(std::format(
+            "{} elements match '{}' and {} satisfy it; scope it with "
+            "under=<scope> (in=<scope> accepted as alias), pick one with "
+            "{}#n, or say assert_all_ui / assert_any_ui — candidates: {}",
+            candidates.size(), spec.name, satisfying.size(), spec.name,
+            describe_candidates(satisfying)));
+      else if (candidates.size() == 1)
+        cmd.retry_with(std::format("assert_ui '{}': {}", spec.name, first_error));
+      else
+        cmd.retry_with(std::format("assert_ui '{}': none of {} satisfy it ({})",
+                                   spec.name, candidates.size(), first_error));
+      return;
+    }
+    const bool enough = cmd.is("assert_all_ui")
+                            ? satisfying.size() == candidates.size()
+                            : !satisfying.empty();
+    if (enough && (!count || *count == candidates.size())) { cmd.consume(); return; }
+    std::string why;
+    if (count && *count != candidates.size())
+      why = std::format("count={} but {} rendered", *count, candidates.size());
+    if (!enough)
+      why += std::format("{}{} of {} satisfy it ({} at {})",
+                         why.empty() ? "" : "; ", satisfying.size(),
+                         candidates.size(), first_error,
+                         first_bad ? describe_candidate(*first_bad)
+                                   : std::string("nowhere"));
+    cmd.retry_with(std::format("{} '{}': {}", cmd.name, spec.name, why));
   }
 };
 
