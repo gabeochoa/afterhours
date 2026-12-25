@@ -42,7 +42,7 @@ int main() {
   inj::set_key_down(keys::C);
   test_input::reset_frame();
   check(inj::pop_key_pressed() == keys::A, "FIFO order holds");
-  inj::set_key_down(keys::D); // D belongs to the next frame
+  inj::set_key_down(keys::D);
   check(inj::pop_key_pressed() == keys::B,
         "this frame's entries keep popping in order");
   test_input::reset_frame();
