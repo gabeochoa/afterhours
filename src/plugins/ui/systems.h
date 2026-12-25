@@ -718,6 +718,7 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
         context.focus_id == context.ROOT || it == context.focus_order.end()
             ? -1
             : static_cast<int>(it - context.focus_order.begin());
+    context.remember_focus_scopes();
     context.focused_ids.clear();
 
     if (auto *text_cache =
@@ -742,6 +743,7 @@ struct ComputeVisualFocusId : System<UIContext<InputAction>> {
     // is undone the same frame whenever the cursor happens to rest on a widget.
     if (ctx->theme.highlight_mode == HighlightMode::FollowsMostRecentInput &&
         ctx->focus_source != FocusSource::Explicit &&
+        ctx->focus_source != FocusSource::Restore &&
         ctx->mouse.moved_this_frame && ctx->hot_id != ctx->ROOT) {
       const OptEntity hot = UICollectionHolder::getEntityForID(ctx->hot_id);
       if (hot.has_value() && can_be_focused(*ctx, hot.asE()) &&
@@ -1174,12 +1176,17 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
   virtual void once(float) override {
     this->context =
         EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+    begin_frame();
+  }
+
+  void begin_frame() {
     if (!context)
       return;
     context->focus_order = context->build_tab_order();
     for (EntityID id : context->focus_order)
       context->focused_ids.insert(id);
-    if (!context->focus_order.empty())
+    if (!context->apply_active_focus_scope() &&
+        !context->focus_order.empty())
       context->try_to_grab(context->focus_order.front());
   }
 
@@ -1578,7 +1585,8 @@ struct HandleSelectOnFocus
     bool was_focused = last_focused_ids.contains(entity.id);
 
     if (currently_focused && !was_focused &&
-        context->focus_modality != FocusSource::Pointer) {
+        context->focus_modality != FocusSource::Pointer &&
+        context->focus_modality != FocusSource::Restore) {
       hasClickListener.cb(entity);
       hasClickListener.down = true;
     }
@@ -1624,7 +1632,8 @@ private:
       bool was_focused = last_focused_ids.contains(child.id);
 
       if (currently_focused && !was_focused &&
-          context->focus_modality != FocusSource::Pointer) {
+          context->focus_modality != FocusSource::Pointer &&
+          context->focus_modality != FocusSource::Restore) {
         child_hasClickListener.cb(child);
         child_hasClickListener.down = true;
       }

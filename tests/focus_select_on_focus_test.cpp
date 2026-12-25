@@ -101,6 +101,34 @@ TEST(text_input_selects_all_only_for_non_pointer_focus) {
   CHECK(state.text() == std::string("X"));
 }
 
+TEST(restored_focus_keeps_the_caret_where_it_was) {
+  ImmTestHarness h;
+  std::string text = "left draft";
+  Entity *outer = nullptr;
+  auto emit = [&] {
+    outer = &imm::text_input(h.context(), mk(h.root(), 0), text,
+                             ComponentConfig{}
+                                 .with_size({pixels(220), pixels(40)})
+                                 .with_select_on_focus(true))
+                 .ent();
+  };
+  two_frames(h, emit);
+  Entity *field = find_field_entity();
+  CHECK(field != nullptr);
+  if (!field || !outer)
+    return;
+  auto &state = outer->get<text_input::HasTextInputState>();
+  h.context().set_focus(field->id, FocusSource::Pointer);
+  two_frames(h, emit);
+  state.cursor_position = 4;
+  h.context().set_focus(h.context().ROOT, FocusSource::Explicit);
+  two_frames(h, emit);
+  h.context().set_focus(field->id, FocusSource::Restore);
+  two_frames(h, emit);
+  CHECK(!state.has_selection());
+  CHECK(state.cursor_position == 4);
+}
+
 int main() {
   return ui_test::run_registered_tests("focus select-on-focus");
 }

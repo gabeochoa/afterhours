@@ -316,7 +316,8 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   // Mouse clicks position the cursor via the click listener instead.
   if (state.is_focused && !state.was_focused) {
     bool mouse_caused_focus = ctx.focus_modality == FocusSource::Pointer;
-    if (!mouse_caused_focus && state.text_size() > 0) {
+    if (!mouse_caused_focus && ctx.focus_modality != FocusSource::Restore &&
+        state.text_size() > 0) {
       state.selection_anchor = 0;
       state.cursor_position = state.text_size();
       reset_blink(state);
