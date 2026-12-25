@@ -19,11 +19,11 @@ std::string roboto() {
       return p;
   return "";
 }
-} // namespace
+}
 
 TEST(packs_cover_their_scripts_and_expand_sorted) {
   CHECK(packs::ascii().contains('A'));
-  CHECK(packs::ascii().contains(0x2026)); // ellipsis UI copy uses
+  CHECK(packs::ascii().contains(0x2026));
   CHECK(packs::korean().contains(0xAC00));
   CHECK(packs::japanese_kana().contains(0x3042));
   CHECK(packs::arabic().contains(0xFE8D));
@@ -40,7 +40,7 @@ TEST(packs_cover_their_scripts_and_expand_sorted) {
 TEST(from_text_is_exactly_the_strings_codepoints) {
   const auto pack = packs::from_text("baba \xE3\x81\x82\xE3\x81\x82!");
   const auto cps = expand({pack});
-  CHECK(cps.size() == 5); // a b space あ !
+  CHECK(cps.size() == 5);
   CHECK(pack.contains(0x3042));
   CHECK(pack.contains('a') && pack.contains('!'));
   CHECK(!pack.contains('c'));
@@ -57,7 +57,7 @@ TEST(declaration_mistakes_are_named_before_files) {
   FontManager fonts;
   const auto report = registry.load(fonts);
   CHECK(!report.ok());
-  CHECK(report.loaded.empty()); // nothing half-loaded
+  CHECK(report.loaded.empty());
   CHECK(registry.find("sans") != nullptr);
 }
 
@@ -116,7 +116,7 @@ TEST(installing_the_mock_replaces_measurement_everywhere) {
   install_mock_font(*cache);
   const float after = cache->measure("im", "whatever", 20.f, 0.f).x;
   CHECK(exact(after, 5.f + 18.f));
-  CHECK(!exact(before, after)); // the harness stub really was replaced
+  CHECK(!exact(before, after));
   CHECK(exact(cache->measure("im", "a-real-font", 20.f, 0.f).x, after));
   CHECK(exact(measure_text_line("im", "whatever", 20.f, 0.f).x, after));
 }

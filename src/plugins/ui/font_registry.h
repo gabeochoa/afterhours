@@ -94,7 +94,7 @@ inline CodepointPack from_text(std::string_view text,
   pack.singles.assign(seen.begin(), seen.end());
   return pack;
 }
-} // namespace packs
+}
 
 inline std::vector<int> expand(const std::vector<CodepointPack> &packs_) {
   std::set<int> all;
@@ -112,7 +112,7 @@ struct FontDef {
   std::string name;
   std::string path;
   std::vector<CodepointPack> packs;
-  int load_size = 0; // 0: the backend's own
+  int load_size = 0; // 0=backend's own
   std::vector<std::string> aliases;
 };
 
@@ -190,18 +190,18 @@ struct FontRegistry {
 };
 
 struct MockFont {
-  float advance_em = 0.5f;      // ordinary letters
-  float narrow_em = 0.25f;      // i l j punctuation
-  float wide_em = 0.9f;         // m w capitals that sprawl
+  float advance_em = 0.5f;
+  float narrow_em = 0.25f;
+  float wide_em = 0.9f;
   float space_em = 0.25f;
-  float digit_em = 0.6f;        // tabular: every digit the same
+  float digit_em = 0.6f;
   float cjk_em = 1.0f;
   float emoji_em = 1.0f;
   float line_height_em = 1.0f;
 
   float advance(uint32_t cp) const {
     if (text_units_detail::is_extend(cp) || cp == 0x200D)
-      return 0.f; // a mark rides its letter
+      return 0.f;
     if (cp == ' ' || cp == 0x00A0 || cp == '\t')
       return space_em;
     if (cp >= '0' && cp <= '9')
@@ -256,6 +256,6 @@ inline void install_mock_font(TextMeasureCache &cache, MockFont mock = {}) {
 #endif
 }
 
-} // namespace fonts
-} // namespace ui
-} // namespace afterhours
+}
+}
+}
