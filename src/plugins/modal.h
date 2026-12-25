@@ -224,7 +224,6 @@ struct DialogConfig {
     std::optional<ui::imm::ComponentConfig> tertiary_action_config;
     // The prompt's text field. Ignored by the dialogs that don't have one.
     std::optional<ui::imm::ComponentConfig> input_config;
-    // Visible lines in the prompt's field; absent keeps the single line.
     std::optional<int> input_lines;
 
     DialogConfig &with_size(ui::Size w, ui::Size h) {
@@ -331,8 +330,7 @@ struct DialogConfig {
         input_config = std::move(value);
         return *this;
     }
-    // The dialog grows by the extra lines unless the caller named a height.
-    // Text-area options ride input_config, but its with_single_line loses.
+    // Wins over with_single_line() in input_config.
     DialogConfig &with_multiline_input(int lines = 4) {
         input_lines = std::max(1, lines);
         return *this;
@@ -1126,8 +1124,7 @@ struct modal : developer::Plugin {
 
             DialogResult dialog_result = DialogResult::Pending;
 
-            // h720 for the box and its line height alike, or a shorter
-            // screen shrinks the box around fixed rows and clips the last.
+            // h720 for box and rows alike, or short screens clip the last.
             const float field_h =
                 dialog.input_lines
                     ? 8.f + 22.f * static_cast<float>(*dialog.input_lines)
@@ -1170,7 +1167,6 @@ struct modal : developer::Plugin {
                 input_cfg.with_escape_blurs(false);
                 pin_part(input_cfg, "", "dialog_input", content_layer);
                 if (dialog.input_lines) {
-                    // A caller-named line height in input_config keeps it.
                     input_cfg.text_area_single_line = false;
                     if (!input_cfg.text_area_line_height)
                         input_cfg.with_line_height(h720(22.f));

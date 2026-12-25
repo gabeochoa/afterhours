@@ -513,7 +513,7 @@ static int count_named(ImmTestHarness &h, const std::string &name) {
 }
 static void prompt_frames(ImmTestHarness &h,
                           const std::function<void()> &emit, int frames = 3) {
-  // The text area wraps from last frame's width, so let it settle.
+  // The text area wraps from last frame's width.
   for (int i = 0; i < frames; i++) {
     h.begin_frame();
     emit();
@@ -559,7 +559,6 @@ TEST(multiline_prompt_grows_the_dialog_and_holds_its_lines) {
   CHECK(panel && input && buttons && ent);
   if (!panel || !input || !buttons || !ent) return;
   CHECK(ent->has<text_input::HasTextAreaState>());
-  // 8 + 4*22 in h720, resolved at 600, and the dialog grew by the extra.
   CHECK_APPROX(input->rect().height, 96.f * 600.f / 720.f);
   CHECK_APPROX(panel->rect().height, 356.f * 600.f / 720.f);
   CHECK(count_named(h, "text_area_line") >= 3);
@@ -586,7 +585,6 @@ TEST(multiline_prompt_takes_the_size_and_field_the_caller_named) {
                       .with_size(pixels(420), pixels(460))
                       .with_multiline_input(6)
                       .with_input_config(ComponentConfig{}
-                          // Contradictory on purpose: multiline wins.
                           .with_single_line()
                           .with_max_lines(12)
                           .with_placeholder("Write something")));
