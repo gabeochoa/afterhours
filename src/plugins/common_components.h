@@ -1,7 +1,5 @@
 #pragma once
 
-// Kart labels stay game-side: velocity/acceleration text needs its Transform; use WorldLabel here.
-
 #include <cstddef>
 #include <map>
 #include <optional>
@@ -50,7 +48,6 @@ struct ManagesAvailableColors : BaseComponent {
     return index ? std::optional<Color>{palette_[*index]} : std::nullopt;
   }
 
-  // Existing owners keep their colour.
   std::optional<Color> claim(std::size_t owner, std::size_t start = 0) {
     if (const auto existing = color_for(owner))
       return existing;
@@ -107,7 +104,7 @@ private:
   std::map<std::size_t, std::size_t> users_; // owner to palette index
 };
 
-// A point wraps once past padding, not modulo; empty axes stay, negative padding is 0.
+// Wraps once past padding, not modulo.
 [[nodiscard]] inline Vector2Type wrap_position(Vector2Type position,
                                                RectangleType bounds,
                                                float padding) {
@@ -125,7 +122,6 @@ private:
           axis(position.y, bounds.y, bounds.height)};
 }
 
-// Bounds and culling stay game-side.
 struct CanWrapAround : BaseComponent {
   float padding = 50.f;
 
@@ -143,7 +139,7 @@ struct CanWrapAround : BaseComponent {
   }
 };
 
-// -1 is no team; unaffiliated entities are neither teammates nor opponents.
+// -1: no team, so neither teammate nor opponent.
 struct TeamID : BaseComponent {
   int team_id = -1;
 
