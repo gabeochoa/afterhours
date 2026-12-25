@@ -41,7 +41,7 @@ namespace detail {
 inline void note_error(std::string *error, const char *what) {
   if (error) *error = what;
 }
-} // namespace detail
+}
 
 #ifdef AFTERHOURS_SETTINGS_JSON_AVAILABLE
 template <typename SettingsData>
@@ -91,7 +91,7 @@ bool deserialize_json(std::string_view text, SettingsData &out,
     return false;
   }
 }
-#endif // AFTERHOURS_SETTINGS_JSON_AVAILABLE
+#endif
 
 template <typename SettingsData>
 std::optional<std::string> serialize_raw(const SettingsData &data,
@@ -175,4 +175,4 @@ bool deserialize(std::string_view text, SettingsData &out,
 #endif
 }
 
-} // namespace afterhours::settings_string
+}

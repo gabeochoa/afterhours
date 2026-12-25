@@ -49,7 +49,7 @@ struct Plant {
     return p;
   }
 };
-} // namespace
+}
 
 int main() {
   namespace ss = afterhours::settings_string;
