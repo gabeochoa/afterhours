@@ -102,7 +102,6 @@ struct TestApp {
     return handle ? handle.promise().error : std::string{};
   }
 
-  // Own awaitable: TestApp helpers compose directly.
   bool await_ready() const { return !handle; }
   void await_suspend(std::coroutine_handle<promise_type> parent_handle) {
     auto &parent_promise = parent_handle.promise();
@@ -204,7 +203,7 @@ inline auto test_pacing() {
       std::nullopt};
 }
 
-// Injector delay is one frame; resume after game handles press.
+// Two frames: injector delay, then the game handles it.
 inline TestApp press_key(int key) {
   test_input::push_key(key);
   co_await wait_for_frames(2);
