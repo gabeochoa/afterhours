@@ -114,7 +114,7 @@ int main() {
     check(!next_deadline(ec).has_value(), "all timers fired -> no deadline");
   }
 
-  { // countdown-only collection reports its deadline
+  {
     EntityCollection ec;
     auto &c = ec.createEntity();
     c.addComponent<HasCountdown>(4.f);
@@ -123,7 +123,7 @@ int main() {
     check(d && near(*d, 4.f), "countdown participates in next_deadline");
   }
 
-  { // paused and ready countdowns drop out; earliest across kinds wins
+  {
     EntityCollection ec;
     auto &p = ec.createEntity();
     p.addComponent<HasCountdown>(1.f);
