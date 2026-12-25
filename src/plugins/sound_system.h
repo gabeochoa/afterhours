@@ -350,7 +350,7 @@ struct sound_system : developer::Plugin {
                 voices.push_back(alias);
             }
             const int aliases = static_cast<int>(voices.size());
-            voices.push_back(name);  // aliases first, like the request system
+            voices.push_back(name);
             Pool &pool = pools_[name];
             pool.voices = std::move(voices);
             pool.next = std::min(pool.next, pool.voices.size() - 1);
