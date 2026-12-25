@@ -94,6 +94,7 @@ ALL_TESTS := \
 	terminal_commands_test \
 	three_d_commands_test \
 	state_commands_test \
+	coroutine_test_app_test \
 	terminal_ui_test \
 	font_atlas_measure_test \
 	font_prewarm_test \

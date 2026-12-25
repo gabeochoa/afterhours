@@ -162,6 +162,35 @@ Quote arguments containing spaces: `assert_ui header "text=My Project" hidden=fa
 
 Text commands such as `type`, `expect_text` and the value in `expect_input_text` still accept the unquoted rest of the line verbatim. To use escapes there, quote the entire text. Custom handlers receive decoded arguments and should not tokenize them again.
 
+## Coroutine tests
+
+For local state, generated cases, or C++ assertions, include opt-in `src/plugins/e2e_testing/test_app.h`:
+
+```cpp
+TEST(generated_orders) {
+  using namespace afterhours::testing;
+  OrderBook expected;
+  for (int i = 0; i < 5; ++i) {
+    expected.typed += std::format("item{}", i);
+    ++expected.submits;
+    co_await type_text(std::format("item{}", i));
+    co_await press_key(afterhours::keys::ENTER);
+    expect(game.book == expected, "the whole book so far");
+  }
+  co_await wait_for_condition([] { return game.idle; }, 300, "the game");
+}
+
+// in main, before graphics: --list-tests prints test_list_text() and exits;
+// --run-test <name> [--test-frame-budget N] fills in the plugin below.
+const auto args = afterhours::testing::parse_test_app_args(argc, argv);
+PluginContext(systems).use(CoroutineTestsPlugin{.run_test = args.run_test,
+                                                .frame_budget = args.frame_budget});
+```
+
+Runner ticks `PreUpdate` and owns `test_input::reset_frame()`; do not tick script app beside it. Library injector only; `press_key` waits its one-frame delay. Default one input/frame, `InputPacing::Immediate` all at once. `TestApp` helpers compose with `co_await`.
+
+Budget/condition timeouts fail by name; `expect`/`expect_eq` carry file/line. Define `AFTERHOURS_TEST_APP_NO_TEST_MACRO` if `TEST()` is taken, then use `test_registry()`.
+
 ## E2E wall-clock waits
 
 `wait SECONDS` and `wait_until SECONDS cmd ...` count the host's `dt`, so `--time-scale 4` makes them four times faster in real time and a slow headless tick makes them slower. That is right for anything the frame loop drives. A thread, subprocess or socket keeps real time instead, so use `wait_wall SECONDS` to pause the script for that long on `steady_clock`, or `wait_until_wall SECONDS cmd ...` to retry a check until a real-time deadline. Frames keep running during both. The per-script timeout pauses until the deadline, and `is_idle_waiting()` stays false, so the host renders every frame. An expired `wait_until_wall` fails the script with the last mismatch, e.g. `wait_until_wall 2s: worker still busy`. A custom handler that calls `retry()` inside one is not timed out after 30 frames.
