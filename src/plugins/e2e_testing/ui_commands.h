@@ -300,8 +300,6 @@ inline ElementPointResult element_point(
 }
 namespace detail {
 
-// Only what UIContextCore cannot answer: the typed singleton, hit
-// resolution, and the action enum itself.
 struct UIContextOps {
   ui::UIContextCore *(*find)();
   EntityID (*resolve_hit)(ui::UIContextCore *, Vector2Type);

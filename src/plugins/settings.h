@@ -74,7 +74,7 @@ namespace fs = std::filesystem;
 
 namespace settings_detail {
 
-// Callers pass their old log wording in, so the lines games grep for don't change.
+// Callers pass old log wording, so lines games grep for don't change.
 inline std::string read_all(std::ifstream &ifs) {
   return std::string((std::istreambuf_iterator<char>(ifs)),
                      std::istreambuf_iterator<char>());
@@ -178,7 +178,6 @@ struct settings : developer::Plugin {
     return resolve_path(provider->settings_file);
   }
 
-  // warn_if_empty separates the quiet startup load from an explicit one.
   static bool load_settings_core(
       const std::string &settings_file, bool warn_if_empty,
       FunctionRef<bool(const fs::path &)> load_at) {

@@ -34,7 +34,7 @@ struct GenericState {
   }
 };
 
-// Long long covers every enum underlying type; from_id converts back through it.
+// Long long covers every enum type; from_id converts back through it.
 using StateCore = GenericState<long long>;
 
 template<typename E>

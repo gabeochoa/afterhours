@@ -1,6 +1,5 @@
 #pragma once
 
-// Graphemes and UTF-8: text_units.h header-only, src/lib/ui_text.cpp compiled.
 #include "text_units.h"
 
 namespace afterhours {

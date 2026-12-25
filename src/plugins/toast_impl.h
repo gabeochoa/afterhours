@@ -1,6 +1,5 @@
 #pragma once
 
-// Toast creation and layout: toast.h header-only, src/lib/ui_toast.cpp compiled.
 #include "toast.h"
 
 namespace afterhours {

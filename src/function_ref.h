@@ -5,7 +5,7 @@
 
 namespace afterhours {
 
-// Borrowed callable for one synchronous call. It owns nothing, so never store one.
+// Borrowed for one synchronous call. It owns nothing; never store one.
 template <typename Signature> struct FunctionRef;
 
 template <typename R, typename... Args> struct FunctionRef<R(Args...)> {

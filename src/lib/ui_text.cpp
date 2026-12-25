@@ -1,6 +1,6 @@
 #include "../config.h"
 
-// Text reaches the sokol font helper without graphics.h, and its state names sokol_gfx types.
+// The sokol font helper names sokol_gfx types; text skips graphics.h.
 #ifdef AFTER_HOURS_SOKOL
 #include <sokol/sokol_gfx.h>
 #endif

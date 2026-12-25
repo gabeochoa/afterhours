@@ -89,7 +89,7 @@ void press_action(int action) {
       input::DeviceMedium::Keyboard, 0, action, 1.f, 0.f));
 }
 
-} // namespace
+}
 
 TEST(action_commands_reach_the_context_they_were_registered_for) {
   ImmTestHarness h;
@@ -383,7 +383,7 @@ std::filesystem::path settings_dir() {
   return dir;
 }
 
-} // namespace
+}
 
 TEST(settings_io_is_one_body_for_every_type_and_format) {
   namespace fs = std::filesystem;

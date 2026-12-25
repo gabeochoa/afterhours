@@ -28,7 +28,6 @@ using afterhours::ui::sanitize_utf8;
 
 namespace detail {
 
-// Default states use the non-template cores below; custom storage keeps the templates.
 template <typename State>
 constexpr bool default_input_state =
     std::is_base_of_v<HasTextInputState, std::remove_reference_t<State>>;

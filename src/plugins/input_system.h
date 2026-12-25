@@ -1991,7 +1991,7 @@ inline void collect_layered_input(
     const LayerMapping *overlay, const std::vector<Control> &all_controls,
     bool overlay_layer_changed, float dt) {
     input::update_mouse_button_edges();
-    // Raw maximum for which pads exist; clamped below so the keyboard still polls pad 0.
+    // Raw maximum for pads present; clamp below so keyboard polls pad 0.
     const int max_available = input::fetch_max_gamepad_id();
     maxGamepad.max_gamepad_available = std::max(0, max_available);
     collector.inputs.clear();
@@ -2015,7 +2015,7 @@ inline void collect_layered_input(
         state.pads_available[i] = available;
     }
 
-    // Only a window that reported focus can lose it, so headless runs keep polling.
+    // Only reported focus can be lost, so headless runs keep polling.
     bool focus_lost = false, refocused = false;
     if (input::is_window_focused()) {
         refocused = state.unfocused;
@@ -2036,7 +2036,7 @@ inline void collect_layered_input(
             if (!held.controls.empty())
                 collector.inputs_cancelled.push_back(held.done);
     } else if (!state.unfocused) {
-        // Suppress first, then prune released controls, or a natural release cancels.
+        // Suppress, then prune releases, or a natural release cancels.
         if (overlay_changed)
             for (const auto &instance : state.held_controls)
                 if (contains(involved, instance.control))
@@ -2046,7 +2046,7 @@ inline void collect_layered_input(
                 contains(disconnected, instance.gamepad_id))
                 add_unique(state.suppressed, instance);
         if (refocused)
-            // Still-held keys may have been released unseen, so they need a fresh press.
+            // Unseen releases need a fresh press.
             for (const auto &instance :
                  sample_held_controls(all_controls, max_available))
                 add_unique(state.suppressed, instance);
@@ -2117,7 +2117,7 @@ inline void collect_layered_input(
     input::suppress_permissive_duplicates(collector.inputs_pressed);
     input::suppress_permissive_duplicates(collector.inputs_pressed_repeat);
 
-    // Delivered actions plus every held bound control, including overlay-only triggers.
+    // Held bound controls too, including overlay-only triggers.
     state.held_actions.clear();
     for (const auto &done : collector.inputs) {
         const auto controls = held_by_action.find({done.action, done.id});

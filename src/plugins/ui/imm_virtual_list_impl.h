@@ -1,6 +1,5 @@
 #pragma once
 
-// Windowed list: imm_virtual_list.h header-only, src/lib/ui_virtual_list.cpp compiled.
 #include "imm_virtual_list.h"
 
 namespace afterhours {
@@ -74,7 +73,7 @@ AH_DEF ElementResult virtual_list_impl(UIContextCore &ctx, EntityParent ep_pair,
   if (rows.index) {
     rows.index->last_scale = rows.scale;
     rows.index->last_gap = rows.gap;
-    // Prepended rows move the scroll now, so the row under the reader stays put.
+    // Prepends move scroll now, so the reader's row stays put.
     if (rows.index->pending_prepend > 0) {
       const float delta =
           rows.offset_of(std::min(rows.index->pending_prepend, count));
@@ -223,7 +222,7 @@ AH_DEF ElementResult virtual_list_impl(UIContextCore &ctx, EntityParent ep_pair,
                        .with_skip_grid_snap()
                        .with_transparent_bg()
                        .with_debug_name("vlist_row"));
-    // Entity-id state belongs to the old item, so a press can't finish on this one.
+    // Old item's entity state; a press can't finish on this one.
     if (now_a_different_item) {
       Entity &re = row.ent();
       if (re.template has<HasClickListener>())

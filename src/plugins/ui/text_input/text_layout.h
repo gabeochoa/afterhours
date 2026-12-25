@@ -219,9 +219,7 @@ inline size_t offset_at_point(const TextLayoutCache &cache,
                                       measure);
 }
 
-/// One rect per visual row the range covers: a range inside one row yields one
-/// rect, a range spanning three yields three with the first and last partial.
-/// `origin` is the block's top left.
+/// One rect per visual row covered; `origin` is the block's top left.
 template <typename MeasureFn>
 inline std::vector<RectangleType>
 selection_rects(const TextLayoutCache &cache, std::string_view source,

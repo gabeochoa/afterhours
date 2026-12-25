@@ -322,7 +322,7 @@ struct modal : developer::Plugin {
             return base_layer + depth * MODAL_LAYER_STRIDE;
         }
 
-        // Borrowed for the call: the prompt's text_input still needs the typed context.
+        // Borrowed: the prompt field needs the typed context.
         struct PromptField {
             void *context = nullptr;
             void (*build_fn)(void *, ui::imm::EntityParent, std::string &,

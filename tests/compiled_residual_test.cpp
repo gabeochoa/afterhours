@@ -1,4 +1,3 @@
-// compiled_ui_check.py runs this in both modes and reads the consumer object.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/modal.h>
@@ -16,7 +15,7 @@ void ensure_modal_singleton() {
     modal::detail::init_singleton(e);
   }
 }
-} // namespace
+}
 
 TEST(modal_presets_build_through_the_core) {
   ImmTestHarness h;

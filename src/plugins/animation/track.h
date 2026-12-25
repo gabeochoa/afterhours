@@ -93,7 +93,6 @@ using Mode = std::variant<Spring, Timeline>;
 
 namespace detail {
 
-// Shipped types share TrackCore<4>; a wider custom Components gets its own core.
 template <size_t Capacity> struct TrackCore {
   using Vec = std::array<float, Capacity>;
 

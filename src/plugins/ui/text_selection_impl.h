@@ -1,6 +1,5 @@
 #pragma once
 
-// Wrap and selection: text_selection.h header-only, src/lib/ui_text.cpp compiled.
 #include "text_selection.h"
 
 namespace afterhours {
@@ -365,7 +364,7 @@ line_start_offsets(const std::vector<detail::TextRunLine> &lines) {
   size_t off = 0;
   for (size_t i = 0; i < lines.size(); i++) {
     starts.push_back(off);
-    off += line_text(lines[i]).size() + 1; // +1 for the '\n'
+    off += line_text(lines[i]).size() + 1;
   }
   return starts;
 }

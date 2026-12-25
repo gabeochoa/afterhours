@@ -1,6 +1,5 @@
 #pragma once
 
-// Modal panel and presets: modal.h header-only, src/lib/ui_modal.cpp compiled.
 #include "modal.h"
 
 namespace afterhours {
@@ -85,7 +84,6 @@ AH_DEF ui::imm::ElementResult modal::detail::modal_impl(
     entity.template toggleComponent<ShouldHide>(false);
     backdrop_entity.template toggleComponent<ShouldHide>(false);
 
-    // Depth layers nested modals above their parents; helpers read m.render_layer.
     config.render_layer =
         render_layer_for_depth(entity.id, config.render_layer);
     m.render_layer = config.render_layer;

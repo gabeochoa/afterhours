@@ -1,6 +1,5 @@
 #pragma once
 
-// E2E registration: ui_commands.h header-only, src/lib/e2e_ui_commands.cpp compiled.
 #include "ui_commands.h"
 
 namespace afterhours {
@@ -82,7 +81,7 @@ AH_DEF void register_ui_commands_core(SystemManager &sm,
   sm.register_update_system(
       std::make_unique<HandleDumpUICommand>(std::move(dump_fn)));
 
-  // Registered here because dump_ui once shipped unregistered and read as a typo.
+  // Keep registered here: dump_ui once shipped unregistered.
   capture::enable();
   sm.register_update_system(
       std::make_unique<draw_commands::HandleExpectDrawnCommand>());

@@ -59,7 +59,7 @@ template <typename Track> void run(Track &track, float total) {
     track.advance(std::min(1.f / 60.f, total - t));
 }
 
-} // namespace
+}
 
 TEST(function_ref_borrows_rather_than_copies) {
   FunctionRef<float(const std::string &)> free_fn = ten_px;
@@ -239,7 +239,7 @@ struct CountingStorage {
   void clear() { data.clear(); }
 };
 
-} // namespace
+}
 
 TEST(default_editing_is_one_core_for_a_field_and_an_area) {
   ti::HasTextInputState field;
@@ -498,7 +498,7 @@ TEST(the_same_labels_in_any_container_build_the_same_widget) {
   check_tabs(std::deque<std::string_view>{"One", "Two", "Three"});
 
   ImmTestHarness segmented;
-  size_t selected = 9; // stale, so the core clamps it rather than reading past
+  size_t selected = 9;
   auto control = segmented_control(
       segmented.context(), mk(segmented.root(), 0),
       std::vector<std::string_view>{"Day", "Week"}, selected,
@@ -624,7 +624,7 @@ TEST(clipboard_and_undo_with_nothing_pressed_does_nothing) {
   CHECK(area.text() == "a\nb");
 }
 
-} // namespace
+}
 
 int main() {
   return ui_test::run_registered_tests("text list animation cores");
