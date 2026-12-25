@@ -23,7 +23,7 @@ EntityID id_of(ImmTestHarness &h, const char *name) {
 RectangleType rect_of(EntityID id) {
   return UICollectionHolder::getEntityForID(id).asE().get<UIComponent>().rect();
 }
-} // namespace
+}
 
 TEST(previous_tree_is_readable_while_building_the_next_one) {
   ImmTestHarness h;

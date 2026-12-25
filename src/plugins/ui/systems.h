@@ -333,7 +333,6 @@ struct ClearVisibity : System<UIComponent> {
 };
 
 struct ClearUIComponentChildren : System<UIComponent> {
-  // Epoch before any visit.
   virtual void once(float) override {
     detail::begin_resolved_tree_snapshot();
   }

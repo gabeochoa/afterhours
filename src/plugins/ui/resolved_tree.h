@@ -10,13 +10,11 @@
 namespace afterhours {
 namespace ui {
 
-// Tree last clear took apart, from children lists layout walked
-// (parent fields lie for reused/dormant widgets). Read with rects
-// before new layout.
+// Children lists layout walked; read before new layout.
 
 namespace detail {
 
-// Epoch per clear: dormant child keeps old parent otherwise.
+// Epoch: dormant child keeps old parent otherwise.
 inline std::uint64_t &resolved_tree_epoch() {
   static std::uint64_t epoch = 0;
   return epoch;
@@ -27,8 +25,7 @@ inline void begin_resolved_tree_snapshot() {
     ++resolved_tree_epoch();
 }
 
-// Handles, not reused ids. O(1) per edge, capacity kept, always on
-// (probe added later still needs that frame).
+// Handles, not reused ids; always on.
 inline void snapshot_and_clear_children(Entity &entity, UIComponent &cmp) {
   const std::uint64_t epoch = resolved_tree_epoch();
   auto &snapshot = cmp.resolved_tree_;
@@ -45,7 +42,7 @@ inline void snapshot_and_clear_children(Entity &entity, UIComponent &cmp) {
     if (!handle.is_valid())
       continue;
     snapshot.children.push_back(handle);
-    // Two parents: both list it, last wins parent.
+    // Two parents: last wins.
     auto &child_snapshot = child.asE().get<UIComponent>().resolved_tree_;
     child_snapshot.parent = self;
     child_snapshot.parent_epoch = epoch;
@@ -57,9 +54,8 @@ inline bool live_ui_entity(const Entity &entity) {
   return !entity.cleanup && entity.has<UIComponent>();
 }
 
-} // namespace detail
+}
 
-// Layout order; retired children dropped.
 inline std::vector<EntityID> resolved_children(EntityID id) {
   std::vector<EntityID> out;
   OptEntity entity = UICollectionHolder::getEntityForID(id);
@@ -90,5 +86,5 @@ inline std::optional<EntityID> resolved_parent(EntityID id) {
   return parent.asE().id;
 }
 
-} // namespace ui
-} // namespace afterhours
+}
+}
