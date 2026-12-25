@@ -1,4 +1,3 @@
-// Cached versus uncached whole-surface pixels.
 // RGB tolerance 3: premultiplied 8-bit rounds translucent pixels twice.
 // Alpha separate: cache is real coverage, raylib default squares it.
 
@@ -295,7 +294,7 @@ TEST(translucent_overlap_is_not_multiplied_twice) {
       least = std::min(least, static_cast<int>(c.pixels[i]));
     return least;
   };
-  CHECK(least_alpha(got) == 255);  // opaque clear stays opaque
+  CHECK(least_alpha(got) == 255);
   CHECK(least_alpha(plain) < 255); // the raylib alpha hole, pinned
   check_same(uncached(make(0)), cached(cache, make(0)), "translucent static");
   check_same(uncached(make(60)), cached(cache, make(60)), "translucent changed");

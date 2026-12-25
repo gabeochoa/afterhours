@@ -1,7 +1,4 @@
 // Real imm build/collect/execute timed apart; cache removes only execute.
-// On-screen scenes toggle scattered fills; submit and submit+glFinish, best+median.
-//   make -C tests tile-cache-benchmark
-//   ./output/tile_cache_benchmark mode=windowed counts=100,500,1500
 // Cap 1500: 2000 segfaults unchecked 2 MB render arena on main.
 
 #include "ui_test_harness.h"

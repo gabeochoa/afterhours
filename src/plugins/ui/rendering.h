@@ -2433,7 +2433,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 // then executes them all at once for better batching opportunities
 template <typename InputAction>
 struct RenderBatched : System<UIContext<InputAction>, FontManager> {
-  // Null is uncached; shared cache keeps invalidate()/stats() reachable.
+  // Null is uncached.
   std::shared_ptr<TileCachedRenderer> tile_cache;
 
   explicit RenderBatched(std::shared_ptr<TileCachedRenderer> cache = nullptr)

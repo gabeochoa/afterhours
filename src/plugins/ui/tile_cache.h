@@ -1,11 +1,9 @@
 #pragma once
 
-// Tile hash cache after Blick: https://www.youtube.com/watch?v=k7wUI4Fn-3o&t=661s
-// CPU commands, because raylib/macOS OpenGL 4.1 lacks compute/SSBOs.
-// Inside begin/end or default framebuffer, no caller scissor/shader; other FBOs fall back.
+// Default FBO or begin/end only, no caller scissor/shader.
 // Premultiplied single-sample real alpha; direct MSAA window loses UI MSAA.
 // Hashes fields, not texture/font pixels: mutation needs invalidate().
-// Custom/shader/blur/background blend/capture/non-finite render whole frame uncached.
+// Custom, shader, blur, capture, background blend, non-finite: uncached.
 // E2E text registers at collect; capture calls fill at draw, hence bypass.
 // Raylib only: sokol clears targets and scissor is pipeline state.
 
@@ -24,7 +22,7 @@ namespace afterhours {
 namespace ui {
 
 struct TileCacheConfig {
-  // Logical px; 128 balances hover repaint against scissor flushes.
+  // Logical px.
   int tile_size = 128;
   bool debug_overlay = false;
 };
@@ -539,7 +537,6 @@ inline Flattened flatten(const RenderCommandBuffer &buffer, FontManager &fonts,
     ++out.primitives;
     if (blend_mode != blend::Mode::Alpha &&
         blend_mode != blend::Mode::AlphaPremultiply) {
-      // Background-dependent/custom factors are unavailable.
       out.fallback = TileCacheFallback::BlendMode;
       return out;
     }
@@ -767,7 +764,6 @@ private:
       for (int i : bins[static_cast<size_t>(t)]) {
         const tile_cache_detail::Entry &entry =
             entries[static_cast<size_t>(i)];
-        // Tile scissor suffices until primitive clip cuts it.
         std::array<int, 4> wanted = tile_rect;
         if (entry.clip) {
           const int left = std::max(tile_rect[0], (*entry.clip)[0]);
@@ -784,7 +780,6 @@ private:
           active_scissor = wanted;
         }
         if (active_blend != entry.blend_mode) {
-          // Premultiplied storage keeps alpha as coverage, not squared.
           blend::Separate separate;
           if (entry.blend_mode == blend::Mode::AlphaPremultiply)
             separate.src_rgb = blend::Factor::One;
@@ -799,7 +794,6 @@ private:
     set_blend_mode(blend::Mode::Alpha);
     end_texture_mode();
     if (outer_is_render_texture) {
-      // Restore frame render texture and logical projection.
       begin_texture_mode(outer);
       logical_projection(outer.texture.width / scale,
                          outer.texture.height / scale);

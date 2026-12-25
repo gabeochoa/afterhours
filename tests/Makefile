@@ -982,7 +982,7 @@ clean:
 
 -include $(wildcard $(OUT)/*.d)
 
-# -O2 on purpose: the tests above build -g, and timing that would be a lie.
+# -O2: timing the -g test build would be a lie.
 $(OUT)/tile_cache_benchmark: tile_cache_benchmark.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) -O2 $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 

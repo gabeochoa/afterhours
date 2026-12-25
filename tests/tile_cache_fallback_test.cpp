@@ -1,5 +1,3 @@
-// Unsupported backend still draws every frame and reports why.
-
 #include "ui_test_harness.h"
 
 using namespace afterhours;
