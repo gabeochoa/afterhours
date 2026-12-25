@@ -12,7 +12,6 @@ namespace afterhours::null_audio {
 
 using Fill = std::function<void(float *interleaved, int frames, int channels)>;
 
-// Plain deterministic mixer; proves routing/timing, not speakers.
 struct Device {
   int sample_rate = 48000;
   int channels = 2; // 1 or 2
@@ -247,4 +246,4 @@ private:
   }
 };
 
-} // namespace afterhours::null_audio
+}

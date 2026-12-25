@@ -135,7 +135,7 @@ int ah_c_audio_scenario(const char *tmp_dir, int *out_checks) {
   printf("  music loop frame 0 %.4f frame 8 %.4f, played %.6f\n", block[0],
          block[16], ah_music_time_played(music));
   CHECK(close_to(block[0], block[16]));
-  CHECK(block[0] > 0.24f && block[0] < 0.26f); /* 16-bit on the way through */
+  CHECK(block[0] > 0.24f && block[0] < 0.26f);
   CHECK(ah_music_is_playing(music));
   CHECK(ah_music_seek(music, 0.00025f) == AH_OK);
   ah_audio_render(block, 1);

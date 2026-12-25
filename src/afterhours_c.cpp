@@ -3457,7 +3457,7 @@ StreamFillCallback trampoline_for(int slot) {
   return table[slot];
 }
 
-} // namespace
+}
 
 extern "C" {
 
@@ -3668,7 +3668,7 @@ void ah_sound_destroy(ah_sound *sound) {
   delete sound;
 }
 
-} // extern "C"
+}
 
 namespace {
 
@@ -3685,7 +3685,7 @@ ah_result audio_op(T *handle, const char *what, Real &&real, Null &&null) {
   });
 }
 
-} // namespace
+}
 
 extern "C" {
 
@@ -3989,7 +3989,7 @@ ah_result ah_audio_stream_set_pan(ah_audio_stream *s, float v) {
                   [&](auto &d) { return d.set_pan(s->voice, v); });
 }
 
-} // extern "C"
+}
 
 // files.cpp rides in this unit, last, so the boundary stays one file
 // to compile. Its Windows arm undefines the raylib backend for its own
