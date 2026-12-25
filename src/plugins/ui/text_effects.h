@@ -331,26 +331,31 @@ inline std::optional<Collected> collect_glyphs(Font font,
   bool complete = started;
   while (complete && fonsTextIterNext(ctx, &iter, &quad)) {
     if (iter.prevGlyphIndex < 0)
-      continue; // nothing drew for this codepoint, as in the plain path
+      continue; // no glyph and no substitute: a size fontstash will not take
     int atlas_w = 0, atlas_h = 0;
     const auto *atlas = fonsGetTextureData(ctx, &atlas_w, &atlas_h);
     const int sx = static_cast<int>(std::lround(quad.s0 * atlas_w));
     const int sy = static_cast<int>(std::lround(quad.t0 * atlas_h));
     const int w = static_cast<int>(std::lround(quad.x1 - quad.x0));
     const int h = static_cast<int>(std::lround(quad.y1 - quad.y0));
-    if (!atlas || w <= 0 || h <= 0)
+    if (w <= 0 || h <= 0)
       continue;
-    if (sx < 0 || sy < 0 || sx + w > atlas_w || sy + h > atlas_h) {
+    if (!quad.substitute &&
+        (!atlas || sx < 0 || sy < 0 || sx + w > atlas_w || sy + h > atlas_h)) {
       complete = false;
       break;
     }
     Placement p;
     p.width = w;
     p.height = h;
-    p.alpha.resize(static_cast<size_t>(w) * h);
-    for (int y = 0; y < h; ++y)
-      std::copy_n(atlas + static_cast<size_t>(sy + y) * atlas_w + sx, w,
-                  p.alpha.data() + static_cast<size_t>(y) * w);
+    if (quad.substitute) {
+      p.alpha = glyph_substitute_alpha(w, h);
+    } else {
+      p.alpha.resize(static_cast<size_t>(w) * h);
+      for (int y = 0; y < h; ++y)
+        std::copy_n(atlas + static_cast<size_t>(sy + y) * atlas_w + sx, w,
+                    p.alpha.data() + static_cast<size_t>(y) * w);
+    }
     p.x = quad.x0 / used;
     p.y = quad.y0 / used;
     p.w = (quad.x1 - quad.x0) / used;

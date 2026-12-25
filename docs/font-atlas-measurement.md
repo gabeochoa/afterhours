@@ -40,10 +40,15 @@ every loaded face falls back to every other loaded face in load order (see
 from one face draws from the first loaded face that has it; and the
 `FONS_ATLAS_FULL` error callback expands the atlas (doubling, cap 4096) so
 fontstash's retry draws the glyph instead of omitting it. A codepoint no loaded
-face covers still draws nothing (fontstash caches the face's .notdef);
+face covers measures and draws the placeholder `drawable_text` chose;
 `FontManager::has_glyph` / `missing_codepoints` report those. Hanabi's guard
 (`src/util/atlas_guard.h`) is removable once Hanabi bumps to this version. Not
 implemented: the raylib backend, whose whole-string `DrawTextEx` path needs
 per-codepoint run splitting for fallback, and which has no dynamic atlas to
 recover. Direct Fontstash bounds/drawing APIs and the Sokol spacing argument
 retain their existing behavior.
+
+A glyph the atlas refused draws an outlined box at its own advance, using the
+reserved white rect rather than atlas space. `FONSquad::substitute` tells CPU
+readers to synthesize it. Direct `fonsTextBounds` still answers for the atlas
+alone; measurement and alignment use advances.

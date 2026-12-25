@@ -234,6 +234,28 @@ inline std::size_t font_atlas_bytes() {
   return font_atlas_bytes(graphics::metal_detail::g_fons_ctx);
 }
 
+// Synthesize outline; copying would read beside reserved white texel.
+inline bool glyph_substitute_ink(int x, int y, int width, int height) {
+  if (width <= 0 || height <= 0 || x < 0 || y < 0 || x >= width || y >= height)
+    return false;
+  int thickness = static_cast<int>(height / 14.0f + 0.5f);
+  thickness = std::clamp(thickness, 1, std::max(1, height / 2));
+  return y < thickness || y >= height - thickness || x < thickness ||
+         x >= width - thickness;
+}
+
+inline std::vector<unsigned char> glyph_substitute_alpha(int width,
+                                                         int height) {
+  std::vector<unsigned char> alpha(
+      static_cast<std::size_t>(std::max(0, width)) *
+      static_cast<std::size_t>(std::max(0, height)));
+  for (int y = 0; y < height; ++y)
+    for (int x = 0; x < width; ++x)
+      if (glyph_substitute_ink(x, y, width, height))
+        alpha[static_cast<std::size_t>(y) * width + x] = 255;
+  return alpha;
+}
+
 inline Font load_font_ex(const char *file, int size,
                          std::span<const int>) {
   return load_font_from_file(file, size);

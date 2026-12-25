@@ -218,7 +218,9 @@ inline std::vector<GlyphData> load_font_data(std::span<const std::uint8_t> ttf,
                 g.image.rgba.data() +
                 (static_cast<size_t>(y) * w + static_cast<size_t>(x)) * 4;
             dst[0] = dst[1] = dst[2] = 255;
-            dst[3] = atlas[static_cast<size_t>(ay) * atlas_w + ax];
+            dst[3] = quad.substitute
+                         ? (glyph_substitute_ink(x, y, w, h) ? 255 : 0)
+                         : atlas[static_cast<size_t>(ay) * atlas_w + ax];
           }
       }
     }

@@ -758,10 +758,17 @@ inline bool draw_text_ex(Image &image, Font font, const char *text,
                                       std::max(1e-6f, quad.y1 - quad.y0);
         const int ax = std::clamp(static_cast<int>(u * atlas_w), 0, atlas_w - 1);
         const int ay = std::clamp(static_cast<int>(v * atlas_h), 0, atlas_h - 1);
-        const float a = atlas[static_cast<size_t>(ay) *
-                                  static_cast<size_t>(atlas_w) +
-                              static_cast<size_t>(ax)] /
-                        255.f * (color.a / 255.f);
+        const float coverage =
+            quad.substitute
+                ? (glyph_substitute_ink(x - dst_x0, y - dst_y0, dst_x1 - dst_x0,
+                                        dst_y1 - dst_y0)
+                       ? 1.f
+                       : 0.f)
+                : atlas[static_cast<size_t>(ay) *
+                            static_cast<size_t>(atlas_w) +
+                        static_cast<size_t>(ax)] /
+                      255.f;
+        const float a = coverage * (color.a / 255.f);
         if (a <= 0.f)
           continue;
         if (auto dst = try_pixel(image, x, y)) {

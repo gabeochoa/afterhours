@@ -296,15 +296,20 @@ inline const OutlineText *outline_text(Font font, const std::string &text,
     const int sy = static_cast<int>(std::lround(quad.t0 * atlas_height));
     const int width = static_cast<int>(std::lround(quad.x1 - quad.x0));
     const int height = static_cast<int>(std::lround(quad.y1 - quad.y0));
-    if (!atlas || width <= 0 || height <= 0) continue;
-    if (sx < 0 || sy < 0 || sx + width > atlas_width || sy + height > atlas_height) {
+    if (width <= 0 || height <= 0) continue;
+    if (!quad.substitute &&
+        (!atlas || sx < 0 || sy < 0 || sx + width > atlas_width || sy + height > atlas_height)) {
       complete = false;
       break;
     }
     Glyph glyph{static_cast<int>(std::lround(quad.x0)), static_cast<int>(std::lround(quad.y0)),
-                width, height, std::vector<unsigned char>(static_cast<size_t>(width) * height)};
-    for (int y = 0; y < height; ++y)
-      std::copy_n(atlas + (sy + y) * atlas_width + sx, width, glyph.alpha.data() + y * width);
+                width, height,
+                quad.substitute
+                    ? glyph_substitute_alpha(width, height)
+                    : std::vector<unsigned char>(static_cast<size_t>(width) * height)};
+    if (!quad.substitute)
+      for (int y = 0; y < height; ++y)
+        std::copy_n(atlas + (sy + y) * atlas_width + sx, width, glyph.alpha.data() + y * width);
     left = std::min(left, glyph.x);
     top = std::min(top, glyph.y);
     right = std::max(right, glyph.x + width);
