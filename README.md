@@ -232,6 +232,7 @@ use `tools/web.mk` for raylib games.
 
 - [Plugin authoring](PLUGIN_API.md) and [UI](src/plugins/ui/README.md)
 - [Optional APIs](docs/plugins.md) and [profiling](docs/profiling.md)
+- [Build speed](docs/build-speed.md): the generated PCH and its limits
 - [Measurements](docs/profiling-measurements.md) and [text measurement](docs/font-atlas-measurement.md)
 - [Resizing, scaling, pillarbox / letterbox](docs/letterboxing.md)
 - [Native macOS desktop integration](docs/macos-desktop.md) — app-side, by decision
