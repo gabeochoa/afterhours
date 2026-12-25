@@ -73,7 +73,7 @@ template <size_t Capacity = 512> struct Emitter {
         continue;
       }
       if (reduced_motion)
-        continue; // age and fade only
+        continue;
       p.vel.x += gravity.x * dt;
       p.vel.y += gravity.y * dt;
       p.vel.x *= drag_factor;

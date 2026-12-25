@@ -288,7 +288,7 @@ TEST(multiline_paste_keeps_breaks_and_tabs) {
 TEST(max_bytes_never_splits_a_codepoint) {
     clipboard::MemoryProvider memory;
     clipboard::ScopedProvider scope(memory);
-    clipboard::set_text("ab\xF0\x9F\x8E\x89z"); // ab + party emoji + z
+    clipboard::set_text("ab\xF0\x9F\x8E\x89z");
     CHECK(clipboard::get_text(100).size() == 7);
     CHECK(clipboard::get_text(6).size() == 6);
     CHECK(clipboard::get_text(5) == "ab");
