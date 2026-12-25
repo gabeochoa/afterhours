@@ -98,7 +98,6 @@ int main() {
   };
   const auto brightness = [](Color c) { return c.r + c.g + c.b; };
 
-  // Sample inside the box shadow the light direction predicts.
   const Color in_shadow = pixel({1.9f, 0, 0.8f});
   const Color in_sun = pixel({-4.f, 0, 5.f});
   check(in_sun.g > 120, "sunlit ground is bright green");
@@ -109,7 +108,6 @@ int main() {
   check(brightness(pixel({-3.5f, 0, 0.5f})) > brightness(in_sun) * 0.85,
         "ground up-light of the box is lit");
 
-  // Self-cast ground must stay flat, not striped.
   int low = 999, high = 0;
   for (float x = -7.5f; x <= -2.5f; x += 0.25f)
     for (float z : {4.f, 5.5f, 7.f}) {

@@ -1,8 +1,6 @@
 #pragma once
 
-// One directional shadow map on raylib; other backends don't declare it.
-// The caller's own draws inside render() write depth, so instanced batches
-// need no special path. Receivers include SHADOW_MAP_GLSL.
+// Raylib only; draws inside render() write depth, batches included.
 
 #include <algorithm>
 #include <string>
@@ -19,8 +17,8 @@ namespace afterhours {
 inline constexpr const char *SHADOW_MAP_GLSL = R"(
 uniform sampler2D ahShadowMap;
 uniform mat4 ahLightMatrix;
-uniform vec4 ahShadowParams; // texel, normal offset, bias, enabled
-uniform vec2 ahShadowStyle;  // strength, PCF radius in texels
+uniform vec4 ahShadowParams;
+uniform vec2 ahShadowStyle;
 float ah_shadow_factor(vec3 world_pos, vec3 world_normal) {
   if (ahShadowParams.w < 0.5) return 1.0;
   vec4 clip = ahLightMatrix * vec4(world_pos + world_normal * ahShadowParams.y, 1.0);
@@ -40,10 +38,10 @@ float ah_shadow_factor(vec3 world_pos, vec3 world_normal) {
 
 struct ShadowMapConfig {
   int size = 1024;
-  float bias = 0.0015f;        // in depth units, across the light's range
-  float normal_offset = 0.04f; // world units along the receiver's normal
+  float bias = 0.0015f; // depth units
+  float normal_offset = 0.04f; // world units
   float strength = 0.8f;
-  float pcf_radius = 1.f; // texels; 0 makes the 3x3 PCF read one texel
+  float pcf_radius = 1.f; // texels
 };
 
 class ShadowMap {
@@ -62,7 +60,6 @@ public:
   [[nodiscard]] MatrixType light_matrix() const { return view_projection; }
   [[nodiscard]] TextureType depth_texture() const { return target.depth; }
 
-  // False means nothing opened.
   bool begin(Vector3Type light_direction, Bounds bounds) {
     if (open) {
       log_error("ShadowMap::begin called while a pass is open");
@@ -235,7 +232,6 @@ void main() {
   bool has_rendered = false;
 };
 
-// DEFAULT_LIGHTING with the sun term shadowed; apply_lighting() feeds it.
 inline ShaderType load_shadow_lit_shader() {
   const std::string lighting = std::string(SHADOW_MAP_GLSL) + R"(
 uniform vec3 lightDir;
@@ -257,6 +253,6 @@ vec3 lighting(vec3 albedo, vec3 world_pos, vec3 world_normal) {
   return load_lit_shader(lighting.c_str());
 }
 
-#endif // AFTER_HOURS_USE_RAYLIB
+#endif
 
-} // namespace afterhours
+}
