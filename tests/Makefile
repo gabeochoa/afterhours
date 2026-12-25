@@ -538,6 +538,7 @@ ALL_TESTS += sokol_cmd_chords_test
 ALL_TESTS += sokol_mouse_pre_init_test
 ALL_TESTS += sokol_startup_order_test
 ALL_TESTS += staging_texture_leak_test
+ALL_TESTS += zig_sources_gate_test
 endif
 
 RAYLIB_TESTS := \
