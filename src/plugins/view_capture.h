@@ -1,7 +1,6 @@
 #pragma once
 
-// Capture a view between frames: texture mode doesn't restore the bound
-// target, so a mid-frame capture would lose the rest of the frame.
+// Call between frames: texture mode doesn't restore the bound target.
 
 #include "../capture_async.h"
 #include "../image.h"
@@ -51,7 +50,6 @@ capture_view(const RenderView &view,
                       [&] { draw(view); }, clear, limits);
 }
 
-// Aspect kept, never enlarged; alpha-weighted so transparent edges stay clean.
 inline std::optional<Image> thumbnail(const Image &image, int max_width,
                                       int max_height) {
   if (!image_valid(image) || max_width <= 0 || max_height <= 0)
@@ -105,4 +103,4 @@ save_image_async(Image image, std::filesystem::path path) {
       std::move(path));
 }
 
-} // namespace afterhours
+}
