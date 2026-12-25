@@ -28,14 +28,16 @@ python3 tools/e2e_parallel_runner.py \
     --command 'python3 fixture.py {script} {port} {tmp}' test.e2e
 ```
 
-Placeholders: `{binary}` `{script}` `{port}` `{tmp}` `{index}` `{stem}`.
+Placeholders: `{binary}` `{script}` `{port}` `{tmp}` `{home}` `{index}` `{stem}`.
 Useful flags: `--jobs N` (default 4), `--timeout S` (default 60),
 `--tail N` (default 40), `--provides a,b`, `--tmp-root DIR`,
 `--keep-tmp`, `--results-json PATH` (same shape as the runner's
-`--results-json`: `scripts[]`, `run/passed/failed`, `success`).
+`--results-json`: `scripts[]`, `run/passed/failed`, `success`, plus
+tiers, seed, and flaky counts), `--inherit-home`, `--tier`, `--seed`,
+`--batch-size`.
 
-Exit code is 0 only when nothing failed or timed out; skipped scripts
-do not fail the run.
+Exit code is 0 only when nothing failed, timed out, or unexpectedly
+passed; skipped scripts and expected failures do not fail the run.
 
 ## Per-script headers
 
@@ -51,15 +53,35 @@ run the old way.
 | `# batch: name` | Scripts sharing a batch run sequentially, in file order. Different batches run in parallel up to `--jobs`. No header = its own batch. |
 | `# spawn: server <cmd...>` | Helper process started before the target, killed after it. Repeatable. Placeholders expand. |
 | `# wait_for_log: server:READY` | The target starts only once that spawned process prints the needle. A bare needle (no `label:`) means the first spawned process. |
+| `# env: SEED=7 NAME='two words'` | Environment for this script and its helpers, shell-split. Placeholders expand; `$VAR` does not. A duplicate key, a malformed assignment, or a runner-owned name (`E2E_*`, `TMPDIR`) is an error rather than a quiet lie. |
+| `# tier: visual, slow` | Tiers this script belongs to. Untagged means `fast`. |
+| `# @slow` / `# @xfail why` | Shorthand for the slow tier / an expected failure. `# xfail: why` also works. |
 
-Each job gets a free TCP port and a private temp dir, shared with its
-spawned helpers so a server can bind and a client can connect:
+`@xfail` runs: failure expected, pass is XPASS, harness error stays error, unmet requirements skip.
 
-- env: `E2E_PORT`, `E2E_TMPDIR` (also `TMPDIR`), `E2E_SCRIPT`, `E2E_INDEX`
-- placeholders: `{port}`, `{tmp}`
+Each job and helpers share free port, fresh temp dir, and private HOME:
 
-A failed job's temp dir is kept (its path prints under the tail);
-passing jobs clean up unless `--keep-tmp`.
+- env: `E2E_PORT`, `E2E_TMPDIR` (also `TMPDIR`), `E2E_SCRIPT`,
+  `E2E_INDEX`, `E2E_HOME`, `HOME`
+- placeholders: `{port}`, `{tmp}`, `{home}`
+
+Private HOME also redirects XDG dirs, preventing cache/player-file leaks. It hides user fonts, licenses, git/ssh config and credentials; use `--inherit-home`, or script `# env: HOME=fixtures/pro`, which wins.
+
+Failed temp dirs kept; passing clean unless `--keep-tmp`. Fresh names prevent kept/parallel runs sharing saves.
+
+## Tiers, order, and batches
+
+```sh
+python3 tools/e2e_parallel_runner.py --binary ./game --script-dir tests --tier fast
+python3 tools/e2e_parallel_runner.py --binary ./game --script-dir tests --seed 7
+python3 tools/e2e_parallel_runner.py --binary ./game --script-dir tests --batch-size 12
+```
+
+Without `--tier` everything runs. Selection prints count and refuses empty tiers by available names.
+
+`--seed N` hash-shuffles within batch groups too, independent of Python version; seed prints and enters JSON.
+
+`--batch-size N` groups same batch name/flags/env in one `--test-script-dir` process. Only passes are believed; failed/missing rerun solo as flaky or real, batch log kept. Helpers, xfail, batch off, unmet requirements, and per-script placeholders run solo; explicit names still serialize. Batch HOME/temp are shared. Records use results JSON, else PASS/FAIL lines. Custom commands need `--batch-command`.
 
 ## Sample run
 
@@ -68,11 +90,11 @@ PASS    menu (0.18s)
 FAIL    combat (0.16s)  exit 3
     first
     boom
-    (kept: /tmp/.../e2e-001-combat)
+    (kept: /tmp/.../e2e-001-combat-x1y2z3)
 PASS    online (0.35s)
 SKIP    needs_gpu (0.01s)  missing requires: cmd:no-such-cmd-xyz
 ---
-run=4 passed=2 failed=1 timeout=0 skipped=1 errors=0
+run=4 passed=2 failed=1 timeout=0 skipped=1 errors=0 xfail=0 xpass=0 flaky=0
 RESULT: FAIL
 ```
 

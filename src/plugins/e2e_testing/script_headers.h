@@ -31,7 +31,13 @@ struct ScriptHeaders {
     std::string batch;
     std::vector<SpawnSpec> spawns;
     std::vector<WaitForLogSpec> wait_for_logs;
+    std::vector<std::pair<std::string, std::string>> env;
+    std::vector<std::string> tiers;
+    std::optional<std::string> xfail;
     std::vector<std::string> errors;
+    std::vector<std::string> effective_tiers() const {
+        return tiers.empty() ? std::vector<std::string>{"fast"} : tiers;
+    }
 };
 inline std::vector<std::string> split_shell_words(const std::string &text,
                                                   std::string *error = nullptr) {
@@ -95,6 +101,29 @@ inline std::vector<std::string> split_requirements(const std::string &text) {
     return out;
 }
 
+inline bool env_key_valid(const std::string &key) {
+    if (key.empty() || !(std::isalpha(static_cast<unsigned char>(key[0])) || key[0] == '_'))
+        return false;
+    return std::all_of(key.begin(), key.end(), [](char ch) {
+        return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_';
+    });
+}
+
+inline bool runner_owns_env(const std::string &key) {
+    // Keep in sync with RESERVED_ENV in tools/e2e_parallel_runner.py.
+    static const char *owned[] = {"E2E_PORT", "E2E_TMPDIR", "TMPDIR",
+                                  "E2E_SCRIPT", "E2E_SCRIPT_DIR", "E2E_INDEX",
+                                  "E2E_HOME"};
+    return std::any_of(std::begin(owned), std::end(owned),
+                       [&](const char *name) { return key == name; });
+}
+
+inline void add_tier(ScriptHeaders &headers, const std::string &tier) {
+    if (std::find(headers.tiers.begin(), headers.tiers.end(), tier) ==
+        headers.tiers.end())
+        headers.tiers.push_back(tier);
+}
+
 inline std::optional<float> parse_timeout_seconds(const std::string &text) {
     std::string value = trim_copy(text);
     if (!value.empty() && (value.back() == 's' || value.back() == 'S'))
@@ -123,6 +152,21 @@ inline ScriptHeaders parse_script_headers_text(const std::string &text) {
         if (trimmed[0] != '#') break;
 
         const std::string body = detail::trim_copy(trimmed.substr(1));
+        if (!body.empty() && body[0] == '@') {
+            std::string rest = body;
+            bool saw_xfail = false;
+            while (rest.rfind("@slow", 0) == 0 || rest.rfind("@xfail", 0) == 0) {
+                const bool xfail = rest.rfind("@xfail", 0) == 0;
+                const std::size_t len = xfail ? 6 : 5;
+                if (rest.size() > len &&
+                    !std::isspace(static_cast<unsigned char>(rest[len])))
+                    break;
+                if (xfail) saw_xfail = true; else detail::add_tier(headers, "slow");
+                rest = detail::trim_copy(rest.substr(len));
+            }
+            if (saw_xfail) headers.xfail = rest;
+            continue;
+        }
         const auto colon = body.find(':');
         if (colon == std::string::npos) continue;
         const std::string key = detail::trim_copy(body.substr(0, colon));
@@ -178,6 +222,44 @@ inline ScriptHeaders parse_script_headers_text(const std::string &text) {
                 headers.errors.push_back(where + " expected a log needle");
             else
                 headers.wait_for_logs.push_back(std::move(spec));
+        } else if (key == "env") {
+            std::string error;
+            auto words = split_shell_words(value, &error);
+            if (!error.empty()) {
+                headers.errors.push_back(where + " " + error);
+            } else if (words.empty()) {
+                headers.errors.push_back(where + " expected KEY=value");
+            } else {
+                for (const auto &word : words) {
+                    const auto eq = word.find('=');
+                    const std::string name =
+                        eq == std::string::npos ? word : word.substr(0, eq);
+                    if (eq == std::string::npos || !detail::env_key_valid(name))
+                        headers.errors.push_back(where + " expected KEY=value, got '" + word + "'");
+                    else if (detail::runner_owns_env(name))
+                        headers.errors.push_back(where + " " + name + " is set by the runner");
+                    else if (std::any_of(headers.env.begin(), headers.env.end(),
+                                         [&](const auto &kv) { return kv.first == name; }))
+                        headers.errors.push_back(where + " " + name + " declared twice");
+                    else
+                        headers.env.emplace_back(name, word.substr(eq + 1));
+                }
+            }
+        } else if (key == "tier") {
+            auto names = detail::split_requirements(value);
+            const auto valid = [](const std::string &n) {
+                return !n.empty() &&
+                       std::all_of(n.begin(), n.end(), [](char ch) {
+                           return std::isalnum(static_cast<unsigned char>(ch)) ||
+                                  ch == '_' || ch == '-';
+                       });
+            };
+            if (names.empty() || !std::all_of(names.begin(), names.end(), valid))
+                headers.errors.push_back(where + " expected tier names, got '" + value + "'");
+            else
+                for (const auto &name : names) detail::add_tier(headers, name);
+        } else if (key == "xfail") {
+            headers.xfail = value;
         }
     }
     return headers;

@@ -97,6 +97,34 @@ int main() {
           "a needle with spaces is not mistaken for a label");
   }
 
+  {
+    const auto h = parse_script_headers_text(
+        "# env: GAME_SEED=7 GAME_NAME=\"two words\" EMPTY=\n# env: OTHER={tmp}/s\n"
+        "# tier: visual, slow\n# @xfail bogus keys must fail fast\nwait 1\n");
+    check(h.errors.empty(), "env/tier/xfail headers parse clean");
+    check(h.env.size() == 4 && h.env[0].first == "GAME_SEED" &&
+              h.env[1].second == "two words" && h.env[2].second.empty(),
+          "env shell-splits and keeps empty values");
+    check(h.tiers == std::vector<std::string>({"visual", "slow"}),
+          "tier splits on commas");
+    check(h.xfail && *h.xfail == "bogus keys must fail fast",
+          "@xfail keeps its reason");
+  }
+  {
+    const auto h = parse_script_headers_text("# @slow\nwait 1\n");
+    check(h.tiers == std::vector<std::string>({"slow"}), "@slow is a tier");
+    check(parse_script_headers_text("wait 1\n").effective_tiers() ==
+              std::vector<std::string>({"fast"}),
+          "untagged means fast");
+    check(parse_script_headers_text("# @slowly now\nwait 1\n").tiers.empty(),
+          "a word starting with a tag stays a comment");
+  }
+  for (const char *bad : {"# env: NOPE\n", "# env: 1X=2\n", "# env: A=1 A=2\n",
+                          "# env: E2E_PORT=1\n", "# tier: a/b\n"}) {
+    check(!parse_script_headers_text(std::string(bad) + "wait 1\n").errors.empty(),
+          std::string("refused: ") + bad);
+  }
+
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) {
     printf("FAILURES: %d\n", checks_run - checks_passed);
