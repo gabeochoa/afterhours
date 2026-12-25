@@ -53,8 +53,8 @@ struct MouseState {
   bool middle_down = false;   // Middle button (button index 2)
   bool just_pressed = false;  // Matches UI convention
   bool just_released = false; // Matches UI convention
-  std::array<int, 3> press_frames{};   // Grace frames left for each press
-  std::array<bool, 3> auto_release{};  // Release each once its grace ends
+  std::array<int, 3> press_frames{};
+  std::array<bool, 3> auto_release{};
   // Set by is_mouse_button_pressed(). The press survives one reset so a reader
   // that runs before the injecting command still sees it; once someone has
   // actually read it that survival is over, or the edge fires twice.

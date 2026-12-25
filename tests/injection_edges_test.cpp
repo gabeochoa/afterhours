@@ -106,7 +106,7 @@ int main() {
 
   fresh();
   test_input::set_left_button_down(true);
-  test_input::reset_frame(); // nobody read it
+  test_input::reset_frame();
   check(pressed(0) && pressed(0),
         "an unread hold survives one reset, for every reader that frame");
   test_input::reset_frame();
