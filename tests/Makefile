@@ -752,7 +752,6 @@ $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
 $(OUT)/graphics_concepts_pedantic_test: CXXFLAGS_T += -Wpedantic -Werror
 $(OUT)/graphics_concepts_pedantic_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
-# -I not -isystem; ubuntu g++ is real gate (clang silent here).
 $(OUT)/gcc_conformance_test: CXXFLAGS_T += -Wpedantic -Werror -DAFTER_HOURS_USE_NONE
 $(OUT)/gcc_conformance_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor
 $(OUT)/sound_volume_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
@@ -1012,7 +1011,7 @@ win-vulkan: $(WIN_VULKAN_BINS)
 
 # Runs every test even when one fails, then reports. The old loop dropped each
 # exit code, so only the last test's status escaped and a red suite read green.
-# Mac g++ is clang: point GCC at real one.
+# Mac g++ is clang.
 GCC ?= g++
 gcc-syntax:
 	$(GCC) --version | head -1

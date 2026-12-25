@@ -93,8 +93,7 @@ jobs:
           output/settings_comment_test.exe
           output/mcp_server_test.exe
 
-  # Core headers standard C++20: clang accepts in-class explicit
-  # specializations GCC rejects. One std-only TU.
+  # GCC rejects in-class explicit specializations clang accepts.
   gcc-conformance:
     runs-on: ubuntu-latest
     steps:
@@ -106,7 +105,7 @@ jobs:
           g++ --version | head -1
           mkdir -p /tmp/afh-include
           ln -sfn "$GITHUB_WORKSPACE" /tmp/afh-include/afterhours
-          # -I not -isystem: isystem suppresses pedantic.
+          # -I: isystem suppresses pedantic.
           g++ -std=c++20 -Wall -Wextra -pedantic-errors \
             -DAFTER_HOURS_USE_NONE \
             -I /tmp/afh-include \

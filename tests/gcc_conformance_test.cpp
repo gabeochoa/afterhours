@@ -147,8 +147,8 @@ void test_derived_walk_finds_subclass() {
   const SystemBase &cbase = system;
   cbase.for_each_derived(big, 0.f);
   cbase.for_each_derived(neither, 0.f);
-  CHECK(system.plain == 1);   // the subclass is not an exact Health
-  CHECK(system.derived == 2); // ...but the derived walk sees both
+  CHECK(system.plain == 1);
+  CHECK(system.derived == 2);
   CHECK(system.derived_hp == 42);
   CHECK(system.derived_const == 1);
 }

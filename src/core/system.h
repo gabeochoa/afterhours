@@ -224,17 +224,16 @@ struct System
     using ComponentsOnly = typename filter_components<Components...>::type;
     using ForEachBase = SystemForEachBase<ComponentsOnly>;
 
-    // Empty list in partial specs: in-class explicit specialization
-    // is ill-formed (clang extension, GCC rejects); primary arm loses.
+    // In-class explicit specialization is ill-formed.
     template<typename>
     struct HasAllComponents;
     template<typename... Cs>
     struct HasAllComponents<type_list<Cs...>> {
         static bool value(const Entity &entity) {
-            return (check_component<Cs>(entity) && ...); // empty: true
+            return (check_component<Cs>(entity) && ...);
         }
         static bool value_child(const Entity &entity) {
-            return (check_component_child<Cs>(entity) && ...); // empty pack: true
+            return (check_component_child<Cs>(entity) && ...);
         }
 
        private:
