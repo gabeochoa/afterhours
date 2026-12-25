@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <cmath>
 #include <chrono>
 #include <fstream>
 #include <string>
@@ -99,6 +100,10 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   // Index of the trigger button within the dropdown entity's children
   const size_t trigger_child_index = label_str.empty() ? 0 : 1;
 
+  const bool drawn_indicator = !config.dropdown_closed_indicator.has_value() &&
+                               !config.dropdown_open_indicator.has_value();
+  EntityID dropdown_value_id = -1;
+
   const auto on_option_click = [&](Entity &, size_t opt) {
     dropdownState.on = false;
     dropdownState.last_option_clicked = opt;
@@ -106,10 +111,16 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
     EntityID id = entity.get<UIComponent>().children[trigger_child_index];
     Entity &trigger = UICollectionHolder::getEntityForIDEnforce(id);
-    trigger.get<ui::HasLabel>().label =
-        fmt::format("{}{}", std::string(options[opt]),
-                    config.dropdown_closed_indicator.value_or(
-                        ComponentConfig::DEFAULT_DROPDOWN_CLOSED));
+    if (dropdown_value_id >= 0) {
+      UICollectionHolder::getEntityForIDEnforce(dropdown_value_id)
+          .get<ui::HasLabel>()
+          .label = std::string(options[opt]);
+    } else {
+      trigger.get<ui::HasLabel>().label =
+          fmt::format("{}{}", std::string(options[opt]),
+                      config.dropdown_closed_indicator.value_or(
+                          ComponentConfig::DEFAULT_DROPDOWN_CLOSED));
+    }
     ctx.set_focus(trigger.id);
   };
 
@@ -119,7 +130,11 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   auto drop_open = config.dropdown_open_indicator.value_or(
       ComponentConfig::DEFAULT_DROPDOWN_OPEN);
   auto drop_arrow_icon = dropdownState.on ? drop_open : drop_closed;
-  auto main_button_label = fmt::format("{}{}", current_option, drop_arrow_icon);
+  // Button sees the value first so contrast uses its real fill.
+  auto main_button_label =
+      drawn_indicator
+          ? (current_option.empty() ? std::string(" ") : current_option)
+          : fmt::format("{}{}", current_option, drop_arrow_icon);
   // TODO hot sibling summary: previously, when a label was present to the
   // left of the dropdown button, we passed that label entity id as a "hot
   // sibling" to the main button so hovering/focusing the button would
@@ -146,9 +161,107 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     if (!trigger_config.has_border())
       trigger_config.with_border(ctx.theme.control_border(ctx.theme.secondary), 1.f);
   }
+
+  // Font size is a height, even when sizing the x axis.
+  const auto indicator_em = [&](float factor) {
+    Size size = config.font_size;
+    if ((size.dim != Dim::Pixels && size.dim != Dim::ScreenPercent) ||
+        !std::isfinite(size.value) || size.value <= 0.f)
+      size = h720(20.f);
+    size.value *= factor * ctx.theme.text_scale;
+    if (size.adaptive_pixels.has_value())
+      size.adaptive_pixels = *size.adaptive_pixels * factor * ctx.theme.text_scale;
+    size.strictness = 1.f;
+    size.screen_reference = ScreenReference::Height;
+    return size;
+  };
+  if (drawn_indicator) {
+    trigger_config.with_flex_direction(FlexDirection::Row)
+        .with_no_wrap()
+        .with_align_items(AlignItems::Center)
+        .with_justify_content(JustifyContent::SpaceBetween)
+        .with_gap(indicator_em(0.4f))
+        .with_padding(Padding{.left = indicator_em(0.6f),
+                              .right = indicator_em(0.6f)});
+    // children(200) is no floor once the trigger has children.
+    if (config_size.x_axis.dim == Dim::Children &&
+        config_size.x_axis.value > 0.f)
+      trigger_config.with_min_width(pixels(config_size.x_axis.value));
+  }
   auto main_btn = button(ctx, mk(entity), trigger_config);
   if (main_btn) {
     dropdownState.on = !dropdownState.on;
+  }
+
+  if (drawn_indicator) {
+    auto &carrier = main_btn.ent().template get<ui::HasLabel>();
+    const bool disabled = carrier.is_disabled;
+    carrier.is_disabled = false;
+    const Color text_color = ::afterhours::ui::detail::resolve_label_color(carrier, ctx.theme);
+    carrier.is_disabled = disabled;
+    carrier.label.clear();
+    carrier.spans.clear();
+
+    const bool content_width = config_size.x_axis.dim == Dim::Children;
+    const bool content_height = config_size.y_axis.dim == Dim::Children;
+    auto value_config =
+        ComponentConfig::inherit_from(config, "dropdown_value")
+            .with_size(ComponentSize{expand(),
+                                     content_height ? Size{Dim::Text}
+                                                    : percent(1.f)})
+            .with_label(current_option.empty() ? " " : current_option)
+            .with_alignment(config.label_alignment == TextAlignment::None
+                                ? TextAlignment::Center
+                                : config.label_alignment)
+            .with_custom_text_color(text_color)
+            .with_auto_text_color(false)
+            .with_transparent_bg()
+            .without_border()
+            .disable_rounded_corners()
+            .with_ignore_pointer_events()
+            .with_skip_tabbing(true);
+    if (content_width)
+      value_config.with_min_width(Size{Dim::Text, 0.f, 1.f});
+    auto value = div(ctx, mk(main_btn.ent(), 0), value_config);
+    if (current_option.empty())
+      value.ent().template get<ui::HasLabel>().label.clear();
+    dropdown_value_id = value.ent().id;
+
+    // Custom draws don't get renderer opacity, so bake it here.
+    Color mark = disabled ? colors::darken(text_color, 0.5f) : text_color;
+    mark = colors::opacity_pct(
+        mark, ::afterhours::ui::detail::compute_effective_opacity(main_btn.ent()));
+    const EntityID holder_id = entity.id;
+    const bool open_at_build = dropdownState.on;
+    div(ctx, mk(main_btn.ent(), 1),
+        ComponentConfig{}
+            .with_size(ComponentSize{indicator_em(0.85f),
+                                     content_height ? indicator_em(1.f)
+                                                    : percent(1.f)})
+            .with_transparent_bg()
+            .with_ignore_pointer_events()
+            .with_skip_tabbing(true)
+            .with_render_layer(config.render_layer)
+            .with_debug_name("dropdown_indicator")
+            .with_on_draw_fg([mark, holder_id, open_at_build](RectangleType r) {
+              // State can flip after build; read it while painting.
+              bool open = open_at_build;
+              if (auto holder = UICollectionHolder::getEntityForID(holder_id);
+                  holder.valid() &&
+                  holder.asE().template has<ui::HasDropdownState>())
+                open = holder.asE().template get<ui::HasDropdownState>().on;
+              const float w = std::min(r.width * 0.88f, r.height * 1.1f);
+              const float h = std::min(w * 0.58f, r.height * 0.65f);
+              if (w <= 0.f || h <= 0.f || mark.a == 0)
+                return;
+              const float cx = r.x + r.width * 0.5f;
+              const float cy = r.y + r.height * 0.5f;
+              const float base = open ? cy + h * 0.5f : cy - h * 0.5f;
+              const float tip = open ? cy - h * 0.5f : cy + h * 0.5f;
+              afterhours::draw_triangle({cx - w * 0.5f, base},
+                                        {cx + w * 0.5f, base}, {cx, tip},
+                                        mark);
+            }));
   }
 
   // Mark the label + main dropdown button as a focus cluster, but do not

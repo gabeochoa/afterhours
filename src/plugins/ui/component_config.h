@@ -259,9 +259,7 @@ struct ComponentConfig {
   std::optional<std::string> toggle_on_indicator;
   std::optional<std::string> toggle_off_indicator;
 
-  // Dropdown indicator characters (default: " v" for closed, " ^" for open)
-  // TODO: Replace " v" / " ^" with real chevron glyphs (▾ ▴ or ▼ ▲) once
-  // afterhours ships a built-in icon font or vector glyph set.
+  // Setting either string replaces the drawn triangle with text.
   static constexpr const char *DEFAULT_DROPDOWN_CLOSED = " v";
   static constexpr const char *DEFAULT_DROPDOWN_OPEN = " ^";
   std::optional<std::string> dropdown_open_indicator;
@@ -545,6 +543,7 @@ struct ComponentConfig {
     checkbox_unchecked_indicator = unchecked;
     return *this;
   }
+  // Strings append to the value, so include any leading space.
   ComponentConfig &with_dropdown_indicators(const std::string &closed,
                                             const std::string &open) {
     dropdown_closed_indicator = closed;
