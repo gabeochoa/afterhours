@@ -149,6 +149,13 @@ Include `src/plugins/pixel_history.h` for raster undo and lasso selections on CP
 
 `lift_lasso(buffer, loop)` takes loop points in buffer pixels, builds a scanline mask, and lifts only pixels with alpha. A loop around empty space selects nothing, and lifting alone doesn't change the buffer. `move_lasso` restamps from the cleared base on every move, so dragging back and forth never smears; `cancel_lasso` puts the ink back exactly, and `commit_lasso` places it at a final offset, clipping whatever falls off an edge.
 
+## Raster canvas
+
+`src/plugins/raster_canvas.h` builds the drawing surface on the pixel history above, still without a backend: layers of CPU pixels with visibility and a dirty rectangle each, one stroke session (`begin_stroke`/`extend_stroke`/`end_stroke`, `undo()`), and lasso selections that share the same undo stack. A stroke spaces round stamps from the distance the pointer covered, so a fast flick paints a line instead of dots, and coverage blends once per segment so a translucent brush doesn't bead. Mouse and gamepad both feed points into that session; the session smooths them (0.3 by default, as cartographer does) and hands the raw points back when the stroke ends. `draw_normalized_strokes` replays saved 0..1 strokes through the same code, which is the signature-pad shape.
+
+
+`src/plugins/canvas_texture.h` is the optional GPU half. `CanvasTextures::sync` uploads a layer whole the first time and after that only its dirty rectangle, through the rectangle form of `update_texture_rgba`, and it reports what it uploaded. Raylib writes that rectangle on the GPU, sokol merges it into a full update internally, and the none backend refuses and leaves the layer dirty. `export_canvas_png` and `canvas_png_bytes` flatten the visible layers over a background and encode through `image.h`, so a signature pad and a map share one export path.
+
 ## E2E key chords
 
 `key Cmd+A` holds the actual Super modifier (Command on macOS, Windows/Super elsewhere). `Cmd`, `Super`, `Win` and `Meta` are case-insensitive aliases; `Ctrl` remains Control and `Option` means Alt. Combine modifiers with `+`. Scripts that intended Control must use `Ctrl+`, not `Cmd+`.
