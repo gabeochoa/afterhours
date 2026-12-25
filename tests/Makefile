@@ -495,6 +495,8 @@ lighting_zones_test \
 	padding_empty_test \
 	mouse_pre_event_test
 
+ALL_TESTS += house_of_cards_atlas_test
+
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += bundle_test
@@ -674,6 +676,8 @@ RAYLIB_TESTS := \
 	files_misc_test \
 	low_level_draw_test \
 	vao_test
+
+RAYLIB_TESTS += house_of_cards_atlas_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
@@ -1081,3 +1085,4 @@ $(OUT)/sokol_mouse_pre_init_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mouse_pre_init_test: ../src/backends/sokol/backend.h
 
 $(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/house_of_cards_atlas_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
