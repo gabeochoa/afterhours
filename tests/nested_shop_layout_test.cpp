@@ -1,5 +1,3 @@
-// Set AH_SHOT_PATH (with AH_SHOT_WIDTH/HEIGHT) to also write a headless PNG.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/graphics.h>
@@ -21,7 +19,7 @@ int shot_width = 1280;
 int shot_height = 720;
 const char *shot_path = nullptr;
 
-// Root, context and resolution singleton have to move together.
+// Root, context, and resolution singleton must move together.
 void use_resolution(ImmTestHarness &h, int width, int height) {
   h.context().screen_width = static_cast<float>(width);
   h.context().screen_height = static_cast<float>(height);
@@ -136,7 +134,7 @@ void check_shop(int width, int height) {
     CHECK(cmp->rect().width > 0.f && cmp->rect().height > 0.f);
 }
 
-} // namespace
+}
 
 TEST(shop_nests_inside_its_absolute_panel_at_720p) { check_shop(1280, 720); }
 

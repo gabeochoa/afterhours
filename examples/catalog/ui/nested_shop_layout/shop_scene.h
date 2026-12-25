@@ -1,6 +1,6 @@
 #pragma once
 
-// Shared by example and test; include the UI umbrella or harness first.
+// Include the UI umbrella or test harness first.
 #include <array>
 #include <string>
 
@@ -10,7 +10,7 @@ using namespace afterhours;
 using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
 
-// Each side resolves against its own axis, so x wants w1280 and y h720.
+// Sides resolve per axis: w1280 across, h720 down.
 inline Padding scaled_padding(float x, float y) {
   return Padding{.top = h720(y),
                  .left = w1280(x),
@@ -26,7 +26,6 @@ inline void build_shop(auto &ctx, Entity &root) {
           .with_corner_radius(0.f)
           .with_debug_name("shop_backdrop"));
 
-  // Definite on both axes, which is what makes percent and expand mean anything.
   auto panel = div(
       ctx, mk(root, 1),
       ComponentConfig{}
@@ -56,7 +55,6 @@ inline void build_shop(auto &ctx, Entity &root) {
           .with_text_color(Theme::Usage::FontMuted)
           .with_debug_name("shop_subtitle"));
 
-  // Absolute children don't contribute to flow or to a children() parent.
   div(ctx, mk(panel.ent(), 2),
       ComponentConfig{}
           .with_label("240 coins")
@@ -70,7 +68,6 @@ inline void build_shop(auto &ctx, Entity &root) {
           .with_corner_radius(18.f)
           .with_debug_name("shop_coins"));
 
-  // Expand takes what's left, so the footer stays on the panel's bottom.
   auto items = div(
       ctx, mk(panel.ent(), 3),
       ComponentConfig{}
@@ -88,7 +85,7 @@ inline void build_shop(auto &ctx, Entity &root) {
       "Titanium white  ·  18 coins", "Prussian blue  ·  18 coins",
       "Wooden easel  ·  120 coins"};
   for (int i = 0; i < static_cast<int>(stock.size()); ++i) {
-    // mk() takes the index, or one call site would hand back one entity five times.
+    // Index required: one call site would reuse one entity.
     button(ctx, mk(items.ent(), i),
            ComponentConfig{}
                .with_label(stock[static_cast<size_t>(i)])
@@ -100,7 +97,6 @@ inline void build_shop(auto &ctx, Entity &root) {
                .with_debug_name("shop_item_" + std::to_string(i)));
   }
 
-  // children() tall, so a taller checkout shortens the column instead.
   auto footer = div(
       ctx, mk(panel.ent(), 4),
       ComponentConfig{}
@@ -128,4 +124,4 @@ inline void build_shop(auto &ctx, Entity &root) {
              .with_debug_name("shop_checkout"));
 }
 
-} // namespace nested_shop_layout
+}

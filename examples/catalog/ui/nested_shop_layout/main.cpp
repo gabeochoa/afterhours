@@ -1,5 +1,3 @@
-// Break-ross's shop; AFTERHOURS_TEST_FRAMES=N runs it headless for `make test`.
-
 #include <cstdio>
 #include <cstdlib>
 
