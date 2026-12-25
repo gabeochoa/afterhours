@@ -129,7 +129,7 @@ int main() {
     cmd.args = {"Absent"};
     cmd.seen_render =
         static_cast<long long>(VisibleTextRegistry::instance().generation());
-    VisibleTextRegistry::instance().clear(); // a render lands...
+    VisibleTextRegistry::instance().clear();
     VisibleTextRegistry::instance().register_text("Present");
     E2ECommandCleanupSystem cleanup;
     for (int i = 0; i <= PendingE2ECommand::MAX_FRAMES; i++) {

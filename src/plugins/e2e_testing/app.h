@@ -70,7 +70,7 @@ struct E2EApp {
   void tick(float dt) {
     runner.tick(dt);
     if (external_handlers)
-      return; // the caller's manager runs them, where the caller put them
+      return;
     EntityHelper::merge_entity_arrays();
     handlers.tick_all(EntityHelper::get_entities_for_mod(), dt);
   }
@@ -124,7 +124,6 @@ private:
                 app->args.script_dir, app->args.script_path);
       return nullptr;
     }
-    // Load first, so a missing script leaves no handlers behind.
     SystemManager &target = external ? *external : app->handlers;
     E2EApp *self = app.get();
     register_builtin_handlers(target);
