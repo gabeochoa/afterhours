@@ -958,7 +958,7 @@ static inline WorldTransform resolve_world_transform(const Entity &entity,
   return out;
 }
 
-// Only scale needs a matrix; translation/scroll/rotation keep the exact legacy path.
+// only scale needs a matrix; other transforms keep legacy path
 inline bool modifiers_need_matrix(const HasUIModifiers &mods) {
   return mods.has_scale();
 }

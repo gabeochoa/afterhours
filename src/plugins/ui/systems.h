@@ -188,7 +188,7 @@ static inline bool point_in_hit_rect(const Entity &entity,
   if (const auto matrix = resolve_matrix_transform(entity)) {
     const auto inv = matrix->inverse();
     if (!inv)
-      return false; // scaled to nothing: nothing to hit
+      return false;
     const auto local = inv->try_map({pos.x, pos.y});
     return local &&
            is_mouse_inside({local->x, local->y},

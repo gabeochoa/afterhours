@@ -11,7 +11,7 @@
 
 namespace afterhours {
 
-// Rows m[0..2], m[3..5], m[6..8]; a*b applies b first. Bounds assume w keeps its sign.
+// Row-major; a*b applies b first; bounds assume w keeps its sign.
 struct Transform2D {
   std::array<float, 9> m{1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f};
 
@@ -133,11 +133,11 @@ inline void pop() {
   if (!stack().empty())
     stack().pop_back();
 }
-} // namespace detail_transform
+}
 
 inline Transform2D active_transform() {
   const auto &s = detail_transform::stack();
   return s.empty() ? Transform2D{} : s.back();
 }
 
-} // namespace afterhours
+}

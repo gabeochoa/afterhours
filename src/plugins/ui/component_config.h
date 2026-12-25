@@ -159,7 +159,7 @@ struct ComponentConfig {
   // ui modifiers
   float opacity = 1.0f;
   float scale = 1.0f; // Visual scale applied after layout (smooth animations)
-  float scale_x = 1.0f; // Per-axis, multiplied by scale
+  float scale_x = 1.0f; // multiplied by scale
   float scale_y = 1.0f;
   float rotation = 0.0f;
   Size translate_x = pixels(0.0f);

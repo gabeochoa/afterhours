@@ -170,7 +170,7 @@ void check_non_uniform(bool batched) {
   CHECK(!afterhours::ui::detail::point_in_hit_rect(e, e.get<UIComponent>(), {150.f, 190.f}));
 }
 
-} // namespace
+}
 
 TEST(imm_scaled_subtree_pixels) { check_scaled_pixels(false); }
 TEST(batched_scaled_subtree_pixels) { check_scaled_pixels(true); }
@@ -199,8 +199,8 @@ TEST(hit_follows_nested_scale_and_rotation) {
   CHECK(afterhours::ui::detail::point_in_hit_rect(c, c.get<UIComponent>(), {360.f, 110.f}));
   CHECK(!afterhours::ui::detail::point_in_hit_rect(c, c.get<UIComponent>(), {230.f, 220.f}));
   const RectangleType b = transformed_bounds(c);
-  CHECK_APPROX(b.width, 40.f);  // 20 tall, doubled, now across
-  CHECK_APPROX(b.height, 80.f); // 40 wide, doubled, now down
+  CHECK_APPROX(b.width, 40.f);
+  CHECK_APPROX(b.height, 80.f);
 
   ui_test::ImmTestHarness h2;
   h2.begin_frame();
@@ -301,7 +301,7 @@ TEST(focus_ring_scales_with_the_widget) {
   int ring_rows = 0;
   for (int y = 60; y < 90; ++y) {
     const Color c = pixel_at(cap, 130, y);
-    if (c.b > 150 && c.r > 80) // the focus colour, not panel or child
+    if (c.b > 150 && c.r > 80)
       ++ring_rows;
   }
   CHECK(ring_rows >= 5);
@@ -342,7 +342,7 @@ TEST(transform2d_arithmetic) {
   const Transform2D t = Transform2D::translation(10, 20) *
                         Transform2D::scaling(2, 3);
   const Vector2Type p = t.map({5, 5});
-  CHECK(p.x == 20.f && p.y == 35.f); // scale first, then move
+  CHECK(p.x == 20.f && p.y == 35.f);
   CHECK(t.inverse()->map(p).x == 5.f);
   CHECK(!Transform2D::scaling(0, 1).inverse().has_value());
   CHECK(Transform2D{}.is_affine() && Transform2D{}.is_identity());
