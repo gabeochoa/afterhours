@@ -1,6 +1,5 @@
 #pragma once
 
-// 2D camera singleton; state is backend-neutral, only the bracket differs.
 
 #include "../config.h"
 #include "../core/base_component.h"

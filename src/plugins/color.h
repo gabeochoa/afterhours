@@ -12,7 +12,6 @@
 
 namespace afterhours {
 
-// ColorType already is raylib's colour on that backend.
 using Color = ColorType;
 
 namespace colors {

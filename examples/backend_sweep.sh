@@ -1,5 +1,4 @@
 #!/bin/bash
-# Build, link and run backend_sweep.txt on none, raylib and sokol (macOS).
 # JOBS=N sets parallelism (default 2).
 set -u
 

@@ -1,4 +1,4 @@
-# Examples proven on none, raylib and sokol; see docs/backend-agnostic.md.
+# Add an example only after it passes none, raylib and sokol.
 catalog/ui/alert
 catalog/ui/controlled_widgets
 catalog/ui/disclosure
