@@ -68,7 +68,7 @@ class Table:
 class Result:
     defect: str
     gate: str
-    status: str  # pass, fail, or inconclusive
+    status: str
     kind: str
     reason: str
     rc: int | None = None

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Fixture project with one deliberately toothless gate."""
 
 import json
 import sys
