@@ -1647,7 +1647,7 @@ draw_texture_in_rect(texture_manager::Texture texture, RectangleType rect,
 
 namespace detail {
 
-// base_fill arrives with opacity applied, because the mid tones derive from it.
+// base_fill has opacity applied: the mid tones derive from it.
 template <typename Emit>
 void emit_bevel(RectangleType rect, const BevelBorder &bevel,
                 Color base_fill, float opacity, Emit emit) {
@@ -1744,12 +1744,10 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
           theme.from_usage(scroll.scrollbar_track_usage)), opacity);
       const auto thumb = colors::opacity_pct(scroll.scrollbar_thumb_color.value_or(
           theme.from_usage(scroll.scrollbar_thumb_usage)), opacity);
-      // Every colour carries the same opacity, so a fading bar fades whole.
       const bool classic = scroll.scrollbar_bevel.has_value() ||
                            scroll.scrollbar_track_bevel.has_value() ||
                            geometry.has_arrow_buttons();
       if (!classic) {
-        // Fully rounded: at 6px wide that is a capsule, which reads as a bar.
         draw(cmd, geometry.track, track, has_clip, clip, true);
         draw(cmd, geometry.thumb, thumb, has_clip, clip, true);
         return;
@@ -1785,7 +1783,6 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
       for (const int end : {-1, 1}) {
         const RectangleType button =
             end < 0 ? geometry.begin_button : geometry.end_button;
-        // Sunk only while the pointer is on it; dragging off pauses the repeat.
         const bool pressed =
             scroll.scrollbar_arrow_held == end &&
             scroll.scrollbar_arrow_vertical == vertical &&

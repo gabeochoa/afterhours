@@ -804,14 +804,13 @@ struct HasScrollView : BaseComponent {
   Size scrollbar_track_inset_end = pixels(0.f);
   Size scrollbar_track_inset_edge = pixels(0.f);
   Size scrollbar_thumb_inset = pixels(0.f);
-  // Classic chrome, opt-in; track bevel is separate so raised can sit on sunken.
   std::optional<BevelBorder> scrollbar_bevel;
   std::optional<BevelBorder> scrollbar_track_bevel;
   bool scrollbar_arrow_buttons = false;
   // Unset means scroll_speed.
   std::optional<Size> scrollbar_arrow_step;
   std::optional<ColorType> scrollbar_arrow_color;
-  // Held button (-1/+1/0) and timing; seconds accumulate from dt, not a clock.
+  // Held end (-1/0/+1); timing accumulates dt, not a clock.
   int scrollbar_arrow_held = 0;
   bool scrollbar_arrow_vertical = true;
   float scrollbar_arrow_hold_seconds = 0.f;
@@ -893,7 +892,7 @@ struct ScrollbarGeometry {
   bool visible = false;
   RectangleType track{};
   RectangleType thumb{};
-  // Square end buttons; the track above is already shortened by them.
+  // The track is already shortened by these square buttons.
   RectangleType begin_button{};
   RectangleType end_button{};
   [[nodiscard]] bool has_arrow_buttons() const {
@@ -912,7 +911,7 @@ struct ScrollbarMetrics {
   float track_inset_edge = 0.f;
   float thumb_inset = 0.f;
   bool arrow_buttons = false;
-  float arrow_step = 0.f; // 0: the drag system falls back to scroll_speed
+  float arrow_step = 0.f;
 };
 inline ScrollbarMetrics scrollbar_metrics(const HasScrollView &scroll,
                                           ScalingMode mode, float screen_h,
@@ -952,7 +951,6 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
   float track_len = extent - begin - end;
   if (track_len <= 0.f)
     return g; // insets that leave no track leave no bar
-  // Too short for buttons plus a usable track: the buttons go, the bar stays.
   const float arrow_len =
       m.arrow_buttons && track_len >= thickness * 2.f + 8.f ? thickness : 0.f;
   track_len -= arrow_len * 2.f;

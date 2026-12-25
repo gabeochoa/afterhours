@@ -87,7 +87,7 @@ int count_color(Color c, const char *op = nullptr) {
       ++n;
   return n;
 }
-} // namespace
+}
 
 TEST(buttons_shorten_the_one_track_everyone_reads) {
   HasScrollView s;
@@ -101,7 +101,7 @@ TEST(buttons_shorten_the_one_track_everyone_reads) {
   CHECK_APPROX(g.track.y, 36.f);
   CHECK_APPROX(g.track.height, 168.f);
   CHECK_APPROX(g.end_button.y, 204.f);
-  CHECK_APPROX(g.thumb.height, 42.f); // a quarter of the shortened track
+  CHECK_APPROX(g.thumb.height, 42.f);
   s.scroll_offset.y = 600;
   g = scrollbar_geometry(s, {10, 20, 200, 200}, true, m);
   CHECK_APPROX(g.thumb.y + g.thumb.height, g.track.y + g.track.height);
@@ -123,11 +123,11 @@ void rendered(bool batched) {
   build(h, classic());
   render(h, batched);
   CHECK(count_color(kTrack, "rectangle") >= 1);
-  CHECK(count_color(kGray, "rectangle") >= 3); // thumb + two buttons
+  CHECK(count_color(kGray, "rectangle") >= 3);
   CHECK(count_color(Color{255, 255, 255, 255}) >= 4);
   CHECK(count_color(Color{7, 19, 31, 255}, "rectangle") == 8);
 }
-} // namespace
+}
 TEST(classic_chrome_renders_immediate) { rendered(false); }
 TEST(classic_chrome_renders_batched) { rendered(true); }
 
@@ -182,7 +182,7 @@ TEST(an_arrow_steps_repeats_pauses_and_clamps) {
   drag.for_each_with(entity, cmp, scroll, 0.f);
   CHECK(scroll.dragging_scrollbar);
   mouse.just_pressed = false;
-  mouse.pos = {202, 36 + 126}; // full travel: 168 - 42
+  mouse.pos = {202, 36 + 126};
   drag.for_each_with(entity, cmp, scroll, 0.f);
   CHECK_APPROX(scroll.scroll_offset.y, 600.f);
 }
@@ -195,7 +195,7 @@ TEST(a_horizontal_arrow_moves_its_own_axis) {
   drag.context = &h.context();
   h.context().mouse.just_pressed = true;
   h.context().mouse.left_down = true;
-  h.context().mouse.pos = {18, 212}; // horizontal begin button
+  h.context().mouse.pos = {18, 212};
   drag.for_each_with(entity, entity.get<UIComponent>(), scroll, 0.f);
   CHECK_APPROX(scroll.scroll_offset.x, 60.f);
   CHECK_APPROX(scroll.scroll_offset.y, 100.f);
