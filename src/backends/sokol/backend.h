@@ -1013,16 +1013,14 @@ struct MetalPlatformAPI {
   }
 
   // ── Text measurement ──
+  // UI advances, not fonsTextBounds (omits refused glyphs).
   static int measure_text(const char *text, int font_size) {
-    auto *ctx = metal_detail::g_fons_ctx;
-    if (!ctx || metal_detail::g_active_font == FONS_INVALID)
+    if (!text || font_size <= 0)
       return 0;
-    fonsSetFont(ctx, metal_detail::g_active_font);
-    float dpi = metal_detail::dpi_scale();
-    fonsSetSize(ctx, static_cast<float>(font_size) * dpi);
-    fonsSetSpacing(ctx, 0.f);
-    return static_cast<int>(
-        std::ceil(fonsTextBounds(ctx, 0, 0, text, nullptr, nullptr) / dpi));
+    return static_cast<int>(std::ceil(
+        ::afterhours::measure_text(Font{metal_detail::g_active_font}, text,
+                                   static_cast<float>(font_size), 1.f)
+            .x));
   }
 
   // ── Screenshots ──
