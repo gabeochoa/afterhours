@@ -1,6 +1,5 @@
 #pragma once
 
-// Large buffers via anonymous mmap, so macOS returns the pages on free.
 // A failed mapping throws: deallocate decides by size, so no heap fallback.
 
 #include <cstddef>
@@ -64,7 +63,7 @@ inline void scratch_unmap(void *p, std::size_t bytes) {
   (void)bytes;
 #endif
 }
-} // namespace detail
+}
 
 template <typename T> struct ScratchAllocator {
   using value_type = T;
@@ -111,7 +110,6 @@ template <typename T> struct ScratchAllocator {
 template <typename T>
 using ScratchVector = std::vector<T, ScratchAllocator<T>>;
 
-// Pressure relief where the platform has it; not a substitute for mmap.
 inline bool trim_heap() {
 #if defined(__APPLE__)
   malloc_zone_pressure_relief(nullptr, 0);
@@ -125,4 +123,4 @@ inline bool trim_heap() {
 #endif
 }
 
-} // namespace afterhours::memory
+}
