@@ -22,8 +22,8 @@ namespace ui {
 
 namespace arabic_detail {
 
-inline std::vector<uint32_t> decode(std::string_view s) {
-  std::vector<uint32_t> out;
+template <typename Visit>
+inline void for_each_codepoint(std::string_view s, Visit &&visit) {
   for (size_t i = 0; i < s.size();) {
     const unsigned char c = static_cast<unsigned char>(s[i]);
     uint32_t cp = c;
@@ -33,9 +33,18 @@ inline std::vector<uint32_t> decode(std::string_view s) {
     else if (c >= 0xC0) { cp = c & 31; len = 2; }
     for (size_t k = 1; k < len && i + k < s.size(); ++k)
       cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
-    out.push_back(cp);
+    if (!visit(cp))
+      return;
     i += len;
   }
+}
+
+inline std::vector<uint32_t> decode(std::string_view s) {
+  std::vector<uint32_t> out;
+  for_each_codepoint(s, [&out](uint32_t cp) {
+    out.push_back(cp);
+    return true;
+  });
   return out;
 }
 
@@ -170,10 +179,12 @@ inline std::vector<uint32_t> shape_word(const std::vector<uint32_t> &in) {
 } // namespace arabic_detail
 
 inline bool contains_arabic(std::string_view text) {
-  for (uint32_t cp : arabic_detail::decode(text))
-    if (arabic_detail::is_arabic(cp))
-      return true;
-  return false;
+  bool found = false;
+  arabic_detail::for_each_codepoint(text, [&found](uint32_t cp) {
+    found = arabic_detail::is_arabic(cp);
+    return !found;
+  });
+  return found;
 }
 
 // Visual order for one paragraph of plain text.

@@ -333,12 +333,15 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
       config.unit_motion.has_value() || config.pseudo_locale_exempt
           ? PseudoLocale::None
           : UIStylingDefaults::get().pseudo_locale;
+  std::string tooltip_storage;
+  const std::string &localized_tooltip = ui::detail::localized_or_original(
+      config.tooltip_text, pseudo, tooltip_storage);
   if (auto *tip = entity.toggleComponent<ui::HasTooltip>(
-          !config.tooltip_text.empty(),
-          pseudo_localize(config.tooltip_text, pseudo), config.tooltip_delay,
-          config.tooltip_placement, config.tooltip_font_size,
-          config.tooltip_padding, config.tooltip_gap)) {
-    tip->text = pseudo_localize(config.tooltip_text, pseudo);
+          !config.tooltip_text.empty(), localized_tooltip,
+          config.tooltip_delay, config.tooltip_placement,
+          config.tooltip_font_size, config.tooltip_padding,
+          config.tooltip_gap)) {
+    tip->text = localized_tooltip;
     tip->delay = config.tooltip_delay;
     tip->placement = config.tooltip_placement;
     tip->font_size = config.tooltip_font_size;
@@ -348,16 +351,23 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
 
   if (config.label.empty() && !entity.has<ui::HasLabel>())
     return;
-  auto &lbl = entity.addComponentIfMissing<ui::HasLabel>(
-      pseudo_localize(config.label, pseudo), config.disabled);
-  lbl.set_label(pseudo_localize(config.label, pseudo))
+  std::string label_storage;
+  const std::string &localized_label =
+      ui::detail::localized_or_original(config.label, pseudo, label_storage);
+  std::vector<TextSpan> spans_storage;
+  const std::vector<TextSpan> &localized_spans =
+      ui::detail::localized_spans_or_original(config.styled_label, pseudo,
+                                              spans_storage);
+  auto &lbl = entity.addComponentIfMissing<ui::HasLabel>(localized_label,
+                                                         config.disabled);
+  lbl.set_label(localized_label)
       .set_disabled(config.disabled)
       .set_alignment(config.label_alignment)
       .set_text_overflow(config.text_overflow)
       .set_letter_spacing(config.letter_spacing.value_or(0.f))
       .set_text_inset(config.text_inset)
       .set_line_height(config.text_area_line_height)
-      .set_spans(pseudo_localize_spans(config.styled_label, pseudo));
+      .set_spans(localized_spans);
   lbl.text_x_offset = config.text_x_offset;
   lbl.text_y_offset = config.text_y_offset;
 
