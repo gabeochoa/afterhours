@@ -2,7 +2,6 @@
 
 #define CATCH_CONFIG_MAIN
 #include "../../../../vendor/catch2/catch.hpp"
-#include "../../../../vendor/trompeloeil/trompeloeil.hpp"
 //
 #include <algorithm>
 #include <memory>
@@ -82,56 +81,79 @@ TEST_CASE("AutoLayoutCalculateStandaloneWithPercent", "[AutoLayout]") {
     UIComponent cmp(1);
     cmp.desired[Axis::X] = Size{Dim::Percent, 0.5f};
     cmp.desired[Axis::Y] = Size{Dim::Pixels, 200.f};
+    cmp.computed[Axis::X] = 37.f;
 
-    al.calculate_standalone(cmp);
+    al.reset_and_calculate_standalone(cmp);
 
-    // TODO
-    // REQUIRE(cmp.computed[Axis::X] == 0.f); // Should not change
+    // Percent is unresolved (-1), not zero, until the parent pass.
+    REQUIRE(cmp.computed[Axis::X] == -1.f);
     REQUIRE(cmp.computed[Axis::Y] == 200.f);
 }
 
-// TODO
-/*
 TEST_CASE("AutoLayoutCalculateStandaloneWithText", "[AutoLayout]") {
-  AutoLayout al; // Empty mapping
-  UIComponent cmp(1);
-  cmp.desired[Axis::X] = Size{Dim::Text, 100.f};
-  cmp.desired[Axis::Y] = Size{Dim::Pixels, 200.f};
+    EntityHelper::delete_all_entities_NO_REALLY_I_MEAN_ALL();
 
-  al.calculate_standalone(cmp);
+    Entity &ent = EntityHelper::createEntity();
+    auto &cmp = ent.addComponent<UIComponent>(ent.id);
+    cmp.desired[Axis::X] = Size{Dim::Text, 100.f};
+    cmp.desired[Axis::Y] = Size{Dim::Text, 100.f};
+    cmp.font_size = pixels(20.f);
+    cmp.font_size_explicitly_set = true;
+    ent.addComponent<HasLabel>().label = "Save as";
+    EntityHelper::merge_entity_arrays();
 
-  REQUIRE(cmp.computed[Axis::X] == 100.f); // Default value for text
-  REQUIRE(cmp.computed[Axis::Y] == 200.f);
+    std::vector<Entity *> mapping(static_cast<size_t>(ent.id) + 1, nullptr);
+    mapping[static_cast<size_t>(ent.id)] = &ent;
+    AutoLayout al({1280, 720}, mapping);
+    al.set_measure_text_fn([](const std::string &, const std::string &s,
+                              float font_size, float) -> Vector2Type {
+        return {static_cast<float>(s.size()) * font_size * 0.5f, font_size};
+    });
+    al.text_inset_x = 8.f;
+    al.build_cmp_cache();
+
+    al.reset_and_calculate_standalone(cmp);
+
+    REQUIRE(cmp.computed[Axis::X] == Approx(86.f));
+    REQUIRE(cmp.computed[Axis::Y] == Approx(20.f));
+
+    ent.get<HasLabel>().label = "Save as a copy";
+    al.reset_and_calculate_standalone(cmp);
+    REQUIRE(cmp.computed[Axis::X] == Approx(156.f));
 }
-
-class AutoLayoutMock : public AutoLayout {
-public:
-  MAKE_MOCK1(to_cmp, UIComponent &(EntityID));
-};
 
 TEST_CASE("AutoLayoutCalculateThoseWithParents", "[AutoLayout]") {
-  UIComponent parent(1);
-  parent.desired[Axis::X] = Size{Dim::Pixels, 1000.f};
-  parent.desired[Axis::Y] = Size{Dim::Pixels, 200.f};
-  parent.computed[Axis::X] = 1000.f;
-  parent.computed[Axis::Y] = 200.f;
+    EntityHelper::delete_all_entities_NO_REALLY_I_MEAN_ALL();
 
-  UIComponent child(2);
-  child.parent = parent.id;
-  child.desired[Axis::X] = Size{Dim::Percent, 0.5f};
-  child.desired[Axis::Y] = Size{Dim::Pixels, 200.f};
+    Entity &parent_ent = EntityHelper::createEntity();
+    auto &parent = parent_ent.addComponent<UIComponent>(parent_ent.id);
+    parent.desired[Axis::X] = Size{Dim::Pixels, 1000.f};
+    parent.desired[Axis::Y] = Size{Dim::Pixels, 200.f};
+    parent.set_desired_padding(pixels(50.f), Axis::X);
 
-  AutoLayoutMock al;
-  ALLOW_CALL(al, to_cmp(parent.id)).LR_RETURN(std::ref(parent));
-  ALLOW_CALL(al, to_cmp(child.id)).LR_RETURN(std::ref(child));
+    Entity &child_ent = EntityHelper::createEntity();
+    auto &child = child_ent.addComponent<UIComponent>(child_ent.id);
+    child.desired[Axis::X] = Size{Dim::Percent, 0.5f};
+    child.desired[Axis::Y] = Size{Dim::Pixels, 80.f};
+    parent.add_child(child_ent.id);
+    child.set_parent(parent_ent.id);
+    EntityHelper::merge_entity_arrays();
 
-  al.calculate_those_with_parents(child);
+    std::vector<Entity *> mapping(static_cast<size_t>(child_ent.id) + 1,
+                                  nullptr);
+    mapping[static_cast<size_t>(parent_ent.id)] = &parent_ent;
+    mapping[static_cast<size_t>(child_ent.id)] = &child_ent;
+    AutoLayout al({1280, 720}, mapping);
+    al.build_cmp_cache();
 
-  REQUIRE(child.computed[Axis::X] == 500.f);
-  // still zero since its calculate standalone
-  REQUIRE(child.computed[Axis::Y] == Approx(0.f).epsilon(0.1f));
+    al.reset_and_calculate_standalone(parent);
+    REQUIRE(child.computed[Axis::X] == -1.f);
+
+    al.calculate_those_with_parents(parent);
+
+    REQUIRE(child.computed[Axis::X] == Approx(450.f));
+    REQUIRE(child.computed[Axis::Y] == Approx(80.f));
 }
-*/
 
 }  // namespace ui
 
