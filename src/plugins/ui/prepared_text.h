@@ -24,16 +24,16 @@ struct PreparedTextRequest {
   std::string text;
   std::vector<TextSpan> spans;
   float width = 0.f;
-  float height = 0.f; // 0: as tall as it needs
-  std::string font;   // empty: the manager's active font
-  float font_size = 0.f; // 0: auto-fit, as a label does
+  float height = 0.f; // 0=needed height
+  std::string font; // empty=active font
+  float font_size = 0.f; // 0=auto-fit
   colors::FontWeight weight = colors::FontWeight::Regular;
-  Color color{255, 255, 255, 255}; // plain text only; spans carry theirs
+  Color color{255, 255, 255, 255}; // plain text only
   TextAlignment alignment = TextAlignment::Left;
   TextOverflow overflow = TextOverflow::Clip;
-  std::optional<Vector2Type> inset; // unset: the theme's text inset
+  std::optional<Vector2Type> inset; // unset=theme inset
   float letter_spacing = 0.f;
-  float line_height = 0.f; // 0: the face's own
+  float line_height = 0.f; // 0=face's own
   TextEffects effects;
 };
 
@@ -41,7 +41,7 @@ struct PreparedTextRun {
   TextSpan span;
   std::string text;
   std::string font_name;
-  size_t begin = 0; // logical source bytes, not visual neighbours
+  size_t begin = 0;
   size_t end = 0;
   RectangleType rect{};
   Vector2Type glyph{};
@@ -61,9 +61,9 @@ struct PreparedTextLine {
   size_t begin = 0;
   size_t end = 0;
   RectangleType rect{};
-  std::vector<PreparedTextRun> runs;         // visual order
-  std::vector<PreparedTextGrapheme> glyphs; // visual order
-  bool drawn = true; // false: the box had no room, so nobody can see it
+  std::vector<PreparedTextRun> runs;
+  std::vector<PreparedTextGrapheme> glyphs;
+  bool drawn = true; // false=no room
 };
 
 // Rects local to box; runs/glyphs visual order, offsets logical.
@@ -237,7 +237,7 @@ inline PreparedText own_label_layout(FontManager &fonts,
   return out;
 }
 
-} // namespace detail
+}
 
 [[nodiscard]] inline PreparedText prepare_text(FontManager &fonts,
                                                PreparedTextRequest request) {
@@ -381,7 +381,7 @@ inline PreparedKey prepared_key(const FontManager &fonts,
   return {h, c};
 }
 
-} // namespace detail
+}
 
 struct PreparedTextCache {
   explicit PreparedTextCache(std::size_t capacity = 256)
@@ -438,5 +438,5 @@ private:
   std::uint64_t hits_ = 0, misses_ = 0;
 };
 
-} // namespace ui
-} // namespace afterhours
+}
+}

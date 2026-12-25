@@ -956,7 +956,7 @@ static inline LabelLayout layout_label(FontManager &fonts,
   return out;
 }
 
-// Disabled text darkens 0.5, unlike backgrounds (todo D14b).
+// Disabled text 0.5, unlike backgrounds (D14b).
 inline Color resolve_label_color(const HasLabel &hasLabel, const Theme &theme) {
   if (hasLabel.explicit_text_color.has_value()) {
     const Color c = hasLabel.explicit_text_color.value();

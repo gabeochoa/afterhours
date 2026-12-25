@@ -57,7 +57,7 @@ ComponentConfig message_box() {
       .with_skip_grid_snap(true);
 }
 
-} // namespace
+}
 
 TEST(height_comes_out_when_nobody_gave_one) {
   ImmTestHarness h;
@@ -119,7 +119,7 @@ TEST(it_outlives_the_string_and_the_spans_it_came_from) {
     message.assign(64, 'x');
     r.spans.clear();
   }
-  rows.push_back(rows.front()); // copyable, and a vector can hold a thread
+  rows.push_back(rows.front());
   CHECK(rows[0].source == "alpha beta gamma");
   CHECK(rows[1].source == rows[0].source);
   CHECK(!rows[0].rects_for(6, 10).empty());
@@ -146,7 +146,7 @@ TEST(a_prepared_label_is_what_both_renderers_painted) {
     if (!prepared)
       return;
     const size_t begin = prepared->source.find("gamma");
-    const size_t end = begin + 11; // "gamma delta", across the wrap
+    const size_t end = begin + 11;
     const auto rects = prepared->rects_for(begin, end);
     const auto live = text_rects(ent, begin, end, fonts, h.context().theme,
                                  600.f);
@@ -255,7 +255,7 @@ TEST(the_cache_answers_the_same_question_and_not_a_similar_one) {
   other.color = kWarm;
   cache.prepare(fonts, other);
   CHECK(cache.misses() == 3);
-  CHECK(cache.size() == 2); // bounded, and the oldest went
+  CHECK(cache.size() == 2);
   cache.prepare(fonts, r);
   CHECK(cache.misses() == 4);
 
@@ -323,7 +323,7 @@ TEST(a_reordered_line_needs_no_new_field) {
   p.lines.push_back(line);
 
   const auto whole = p.rects_for(0, 6);
-  CHECK(whole.size() == 1); // the pieces meet, so the line is one band
+  CHECK(whole.size() == 1);
   const auto join = p.rects_for(2, 4);
   fprintf(stderr, "        reordered join: %zu rects at %.0f and %.0f\n",
             join.size(), join.empty() ? -1.f : join[0].x,
