@@ -75,7 +75,7 @@ bool channel_row(UIContextCore &ctx, EntityParent row_pair,
                  const std::string &readout, float &channel01,
                  const ComponentConfig &config, float item_h);
 
-// Hex field stays typed (chord fallback); panels take function pointer.
+// Hex typed: chord fallback.
 struct HexField {
   void *context = nullptr;
   bool (*build_fn)(void *, EntityParent, HasColorSwatchState &, Color &,

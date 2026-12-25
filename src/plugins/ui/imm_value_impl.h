@@ -4,15 +4,14 @@
 
 namespace afterhours::ui::imm {
 
-// Not static: different function per header-only TU is ODR violation.
+// Static differs per TU: ODR.
 namespace detail {
 
-// NaN/inf become 0; finite values clamp to [0,1] (clamp passes NaN).
+// NaN/inf 0; clamp passes NaN.
 AH_DEF float sanitize_fraction(float v) {
   return std::isfinite(v) ? std::clamp(v, 0.f, 1.f) : 0.f;
 }
 
-// Helper function to generate label text based on position and value
 AH_DEF std::string
 generate_label_text(const std::string &original_label, float value,
                     SliderHandleValueLabelPosition position) {
@@ -30,14 +29,12 @@ generate_label_text(const std::string &original_label, float value,
   return original_label;
 }
 
-// Helper function to update label entity
 AH_DEF void update_label_entity(Entity &entity, const std::string &new_text) {
   if (entity.has<ui::HasLabel>()) {
     entity.get<ui::HasLabel>().set_label(new_text);
   }
 }
 
-// Helper function to find and update handle label
 AH_DEF void update_handle_label(Entity &handle_entity, float value) {
   UIComponent &handle_cmp = handle_entity.get<UIComponent>();
   for (EntityID child_id : handle_cmp.children) {
@@ -50,7 +47,6 @@ AH_DEF void update_handle_label(Entity &handle_entity, float value) {
   }
 }
 
-// Helper function to find and update main label
 AH_DEF void update_main_label(Entity &slider_entity,
                               const std::string &original_label, float value,
                               SliderHandleValueLabelPosition position) {
@@ -73,7 +69,7 @@ AH_DEF float slider_size_px(const Size &sz, float track_w, float screen_w,
   return resolve_to_pixels(sz, screen_w, screen_h);
 }
 
-} // namespace detail
+}
 
 AH_DEF ElementResult
 slider(UIContextCore &ctx, EntityParent ep_pair, float &owned_value,
@@ -84,17 +80,14 @@ slider(UIContextCore &ctx, EntityParent ep_pair, float &owned_value,
   std::string original_label = config.label;
   config.label = "";
 
-  // Compact mode: skip label area when no label provided
   bool compact = original_label.empty();
 
   auto original_color_usage = config.color_usage;
   config.with_color_usage(Theme::Usage::None);
-  // Use Row layout so label and background sit side-by-side, not stacked
   config.with_flex_direction(FlexDirection::Row);
   init_component(ctx, ep_pair, config, ComponentType::Slider, true, "slider");
   config.color_usage = original_color_usage;
 
-  // Create main label (only when label is provided)
   if (!compact) {
     std::string main_label_text = detail::generate_label_text(
         original_label, detail::sanitize_fraction(owned_value),
@@ -119,8 +112,6 @@ slider(UIContextCore &ctx, EntityParent ep_pair, float &owned_value,
     label.ent().template addComponentIfMissing<InFocusCluster>();
   }
 
-  // Create slider background
-  // In compact mode, use full rounded corners; otherwise sharp on left
   auto elem_corners =
       compact ? RoundedCorners(config.rounded_corners.value())
               : RoundedCorners(config.rounded_corners.value()).left_sharp();
@@ -156,12 +147,11 @@ slider(UIContextCore &ctx, EntityParent ep_pair, float &owned_value,
   if (!sliderState.changed_since)
     sliderState.value = detail::sanitize_fraction(owned_value);
 
-  // Create value update function
   auto apply_slider_value = [&sliderState, original_label,
                              handle_label_position, styled,
                              knob_size](Entity &target, float new_value_pct) {
     if (!std::isfinite(new_value_pct))
-      return; // degenerate maths (e.g. 0-width track) keeps the old value
+      return; // degenerate maths keeps old value
     float clamped = std::clamp(new_value_pct, 0.f, 1.f);
     if (clamped == sliderState.value)
       return;
@@ -198,7 +188,6 @@ slider(UIContextCore &ctx, EntityParent ep_pair, float &owned_value,
                                      Axis::left);
       }
 
-      // Update labels based on position
       if (handle_label_position == SliderHandleValueLabelPosition::OnHandle) {
         detail::update_handle_label(child, sliderState.value);
       } else if (handle_label_position ==
@@ -211,7 +200,6 @@ slider(UIContextCore &ctx, EntityParent ep_pair, float &owned_value,
     }
   };
 
-  // Add drag listener
   slider_bg.addComponentIfMissing<ui::HasDragListener>(
       [apply_slider_value, &sliderState, &ctx, styled,
        knob_size](Entity &draggable) {
@@ -229,14 +217,13 @@ slider(UIContextCore &ctx, EntityParent ep_pair, float &owned_value,
         const float travel = rect.width - handle_w;
         if (travel <= 0.f)
           return;
-        // The track is drawn in world space, so bring the pointer back into
-        // the track's unrotated frame before mapping it onto travel.
+        // Pointer into unrotated track frame.
         const Vector2Type mouse = ::afterhours::ui::detail::rotate_point_around(
             {ctx.mouse.pos.x, ctx.mouse.pos.y}, world.rot_center,
             -world.rotation);
         const float mouse_x = mouse.x;
         if (ctx.mouse.just_pressed) {
-          // On-handle grabs keep the grab point; track clicks centre it.
+          // Grab keeps point; clicks centre.
           const float handle_left = rect.x + sliderState.value * travel;
           const bool on_handle =
               mouse_x >= handle_left && mouse_x <= handle_left + handle_w;
@@ -247,11 +234,9 @@ slider(UIContextCore &ctx, EntityParent ep_pair, float &owned_value,
             draggable, (mouse_x - rect.x - sliderState.grab_offset) / travel);
       });
 
-  // bg_size, so handle stays within track.
   const auto dim = config.size.x_axis.dim;
   const float track_val = config.size.x_axis.value * (compact ? 1.f : .5f);
 
-  // Warn about tiny widths
   const bool tiny_width =
       (dim == Dim::Pixels && track_val < 8.0f) ||
       ((dim == Dim::Percent || dim == Dim::ScreenPercent) && track_val < 0.02f);
@@ -337,7 +322,6 @@ slider(UIContextCore &ctx, EntityParent ep_pair, float &owned_value,
     fill.ent().template addComponentIfMissing<InFocusCluster>();
   }
 
-  // Add handle label if needed
   if (handle_label_position == SliderHandleValueLabelPosition::OnHandle) {
     std::string handle_label_text =
         std::to_string(std::lround(sliderState.value * 100));
@@ -353,7 +337,6 @@ slider(UIContextCore &ctx, EntityParent ep_pair, float &owned_value,
     handle_label.ent().template addComponentIfMissing<InFocusCluster>();
   }
 
-  // Add keyboard listener
   slider_bg.addComponentIfMissing<ui::HasLeftRightListener>(
       [apply_slider_value, &sliderState](Entity &ent, int dir) {
         const float step = 0.01f;
@@ -365,9 +348,7 @@ slider(UIContextCore &ctx, EntityParent ep_pair, float &owned_value,
       entity, config, AccessibleRole::Slider, original_label,
       fmt::format("{}%", std::lround(sliderState.value * 100)));
   entity.template addComponentIfMissing<FocusClusterRoot>();
-  // Consumed on read, not cleared at the top of the build: the drag system runs
-  // after it, so clearing first threw away the change it had just recorded and
-  // any caller reading the returned bool never saw the drag at all.
+  // Consumed on read, not cleared first.
   const bool changed = sliderState.changed_since;
   sliderState.changed_since = false;
   return ElementResult{changed, entity, sliderState.value};
@@ -404,7 +385,6 @@ AH_DEF ElementResult pagination(UIContextCore &ctx, EntityParent ep_pair,
     ctx.set_focus(id);
   };
 
-  // Use styling defaults for size if none provided
   config.flex_direction = FlexDirection::Row;
 
   std::string label_str = config.label;
@@ -431,8 +411,7 @@ AH_DEF ElementResult pagination(UIContextCore &ctx, EntityParent ep_pair,
     if (button(ctx, mk(entity, child_index + i),
                ComponentConfig::inherit_from(config,
                                              fmt::format("option {}", i + 1))
-                   // Share whatever the arrows leave. A fixed 150px per option
-                   // meant five pages needed 850px whatever the container was.
+                   // Share what arrows leave.
                    .with_size(ComponentSize{expand(), config.size.y_axis})
                    .with_label(std::string(options[i]))
                    .with_no_wrap()
@@ -474,15 +453,13 @@ AH_DEF ElementResult progress_bar(UIContextCore &ctx, EntityParent ep_pair,
   std::string original_label = config.label;
   config.label = "";
 
-  // Initialize as a non-interactive div
   init_component(ctx, ep_pair, config, ComponentType::Div, false,
                  "progress_bar");
 
-  // Non-finite input has no meaningful fraction; it draws empty below.
+  // Non-finite draws empty.
   const bool non_finite = !std::isfinite(value) || !std::isfinite(min_value) ||
                           !std::isfinite(max_value);
 
-  // Normalize value to 0-1 range
   float normalized =
       (max_value > min_value)
           ? std::clamp((value - min_value) / (max_value - min_value), 0.f, 1.f)
@@ -491,7 +468,7 @@ AH_DEF ElementResult progress_bar(UIContextCore &ctx, EntityParent ep_pair,
   if (invalid)
     normalized = 0.f;
 
-  // Fraction labels cast raw floats; clamp in double so the cast is in range.
+  // Clamp double: cast in range.
   auto fraction_int = [](float f) {
     return static_cast<int>(
         std::clamp(static_cast<double>(f),
@@ -499,7 +476,6 @@ AH_DEF ElementResult progress_bar(UIContextCore &ctx, EntityParent ep_pair,
                    static_cast<double>(std::numeric_limits<int>::max())));
   };
 
-  // Generate label text
   std::string label_text;
   switch (label_style) {
   case ProgressBarLabelStyle::Percentage:
@@ -519,18 +495,14 @@ AH_DEF ElementResult progress_bar(UIContextCore &ctx, EntityParent ep_pair,
     break;
   }
 
-  // If there's an original label, prepend it
   if (!original_label.empty() && label_style != ProgressBarLabelStyle::Custom &&
       label_style != ProgressBarLabelStyle::None) {
     label_text = original_label + ": " + label_text;
   }
 
-  // Create background track. It fills the progress_bar entity (percent(1.0)),
-  // NOT config.size — the entity is already config.size, so re-applying it to
-  // the track compounds a percent size against the entity (e.g. percent(0.7)
-  // becomes 0.7 * 0.7 of the parent). The fill/label below then fill the track.
+  // Percent of track, not config again.
   auto track_corners = config.rounded_corners.value_or(RoundedCorners().get());
-  // At 100% the fill covers the track exactly; one box, not two.
+  // 100%: one box, not two.
   const bool full = normalized > 0.999f;
   auto track = div(ctx, mk(entity, 0),
                    ComponentConfig::inherit_from(config, "progress_track")
@@ -541,19 +513,11 @@ AH_DEF ElementResult progress_bar(UIContextCore &ctx, EntityParent ep_pair,
                        .with_skip_tabbing(true)
                        .with_render_layer(config.render_layer));
 
-  // Create fill bar (width based on normalized value)
-  // The fill is a child of the track, so its size must be relative to the
-  // track: width = percent(normalized), height = percent(1.0). Re-applying
-  // config.size here would resolve against the track and compound the fraction
-  // (e.g. a percent height of 0.7 * 0.7), leaving the fill shorter/narrower
-  // than the track and offset from it. Pixel-sized tracks still work because
-  // percent-of-track resolves to the right pixels.
+  // Relative to track: don't compound.
   Size fill_width = percent(normalized);
 
-  // Something to show, and not just a repaint of the whole track.
   if (normalized > 0.001f && !full) {
     auto fill_corners = RoundedCorners(track_corners);
-    // If not fully filled, make right side sharp for clean edge
     if (normalized < 0.99f) {
       fill_corners.sharp(TOP_RIGHT).sharp(BOTTOM_RIGHT);
     }
@@ -568,9 +532,8 @@ AH_DEF ElementResult progress_bar(UIContextCore &ctx, EntityParent ep_pair,
             .with_render_layer(config.render_layer + 1));
   }
 
-  // Add label on top if specified
   if (!label_text.empty()) {
-    // Not absolute: the only flow child covers the track, and layer stacks it.
+    // Flow child covers track; layer stacks.
     div(ctx, mk(track.ent(), 1),
         ComponentConfig::inherit_from(config, "progress_label")
             .with_size(ComponentSize{percent(1.0f), percent(1.0f)})
@@ -591,31 +554,25 @@ AH_DEF ElementResult circular_progress(UIContextCore &ctx, EntityParent ep_pair,
                                        float value, ComponentConfig config) {
   auto [entity, parent] = deref(ep_pair);
 
-  // Default to square size if not specified
-  // Use styling defaults if available, otherwise scale to 720p baseline (50px)
   if (config.size.is_default) {
     auto &styling_defaults = UIStylingDefaults::get();
     if (auto def = styling_defaults.find_component_config(
             ComponentType::CircularProgress)) {
       config.size = def->size;
     } else {
-      // Square aspect ratio, scales with resolution
       Size ring_size = h720(50.0f);
       config.with_size(ComponentSize{ring_size, ring_size});
     }
   }
 
-  // Initialize component
   init_component(ctx, ep_pair, config, ComponentType::CircularProgress, false,
                  "circular_progress");
 
-  // Clamp value; non-finite input draws empty.
+  // Non-finite draws empty.
   float normalized =
       std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.0f;
 
-  // Determine colors from config
-  // Background color (from with_custom_background) = fill color
-  // Border color (from with_border) = track color
+  // Background=fill, border=track.
   Color fill_color = colors::UI_GREEN;
   Color track_color = Color{128, 128, 128, 100};
   float thickness = 8.0f;
@@ -629,7 +586,6 @@ AH_DEF ElementResult circular_progress(UIContextCore &ctx, EntityParent ep_pair,
 
   if (config.border_config.has_value()) {
     track_color = config.border_config->uniform_color();
-    // Resolve Size to pixels for thickness
     float screen_height = 720.f;
     if (auto *pcr = EntityHelper::get_singleton_cmp<
             window_manager::ProvidesCurrentResolution>()) {
@@ -639,7 +595,6 @@ AH_DEF ElementResult circular_progress(UIContextCore &ctx, EntityParent ep_pair,
                                   screen_height);
   }
 
-  // Store state on entity for rendering
   auto &state = entity.template addComponentIfMissing<HasCircularProgressState>(
       normalized, thickness);
   state.set_value(normalized)
@@ -647,10 +602,9 @@ AH_DEF ElementResult circular_progress(UIContextCore &ctx, EntityParent ep_pair,
       .set_fill_color(fill_color)
       .set_track_color(track_color);
 
-  // Remove HasColor so the regular rectangle rendering doesn't draw a
-  // background
+  // No rectangle background.
   entity.removeComponentIfExists<HasColor>();
-  // Also remove border so it doesn't render a rectangle border
+  // No rectangle border.
   entity.removeComponentIfExists<HasBorder>();
 
   return ElementResult{false, entity, normalized};
@@ -684,13 +638,11 @@ AH_DEF ElementResult stepper_count(UIContextCore &ctx, EntityParent ep_pair,
 
   option_index = option_index % count;
 
-  // Default size: fit children
   if (config.size.is_default) {
     config.with_size(ComponentSize{children(default_component_size.x),
                                    children(default_component_size.y)});
   }
 
-  // Row layout: [<] [value] [>]
   config.flex_direction = FlexDirection::Row;
   config.align_items = AlignItems::Center;
   config.justify_content = JustifyContent::SpaceBetween;
@@ -698,7 +650,6 @@ AH_DEF ElementResult stepper_count(UIContextCore &ctx, EntityParent ep_pair,
   init_component(ctx, ep_pair, config, ComponentType::Stepper, false,
                  "stepper");
 
-  // State + keyboard + focus setup
   HasStepperState &stepperState = init_state<HasStepperState>(
       entity, [&](auto &) {}, option_index, count);
   if (!stepperState.changed_since)
@@ -719,7 +670,6 @@ AH_DEF ElementResult stepper_count(UIContextCore &ctx, EntityParent ep_pair,
         state.changed_since = true;
       });
 
-  // Shared arrow button config
   const float arrow_w = 24.0f;
   auto arrow_cfg =
       ComponentConfig::inherit_from(config, "stepper_arrow")
@@ -730,7 +680,6 @@ AH_DEF ElementResult stepper_count(UIContextCore &ctx, EntityParent ep_pair,
           .with_custom_text_color(ctx.theme.font_muted)
           .with_alignment(TextAlignment::Center);
 
-  // Left arrow <
   if (button(ctx, mk(entity),
              ComponentConfig{arrow_cfg}.with_label("<").with_debug_name(
                  "stepper_left"))) {
@@ -739,19 +688,12 @@ AH_DEF ElementResult stepper_count(UIContextCore &ctx, EntityParent ep_pair,
     stepperState.changed_since = true;
   }
 
-  // Value display — render num_visible labels centered on current selection
-  // num_visible=1: just current
-  // num_visible=3: prev, current, next
-  // num_visible=5: prev2, prev1, current, next1, next2
-  // Clamp even to next odd
+  // Odd visible count, centred.
   if (num_visible % 2 == 0)
     num_visible += 1;
   const size_t half = num_visible / 2;
 
-  // Wrap labels in a container so the row layout stays [<] [labels] [>]
-  // When more than one label is visible (prev/current/next), add a gap so the
-  // labels don't run together — the container sizes to children(), so
-  // SpaceAround has no free space to distribute on its own.
+  // Gap explicit: children() has no free space.
   auto label_container =
       hstack(ctx, mk(entity),
              ComponentConfig::inherit_from(config, "stepper_labels")
@@ -765,10 +707,8 @@ AH_DEF ElementResult stepper_count(UIContextCore &ctx, EntityParent ep_pair,
                  .with_skip_tabbing(true)
                  .with_debug_name("stepper_labels"));
 
-  // TODO: Make neighbor styling configurable (muted color, smaller font,
-  // opacity, etc.)
+  // TODO: configurable neighbor styling.
   for (size_t i = 0; i < num_visible; ++i) {
-    // offset from center: -half .. 0 .. +half
     int offset = static_cast<int>(i) - static_cast<int>(half);
     size_t display_idx = stepperState.index;
     if (offset < 0) {
@@ -793,7 +733,6 @@ AH_DEF ElementResult stepper_count(UIContextCore &ctx, EntityParent ep_pair,
             .with_debug_name(is_center ? "stepper_value" : "stepper_neighbor"));
   }
 
-  // Right arrow >
   if (button(ctx, mk(entity),
              ComponentConfig{arrow_cfg}.with_label(">").with_debug_name(
                  "stepper_right"))) {
@@ -804,7 +743,6 @@ AH_DEF ElementResult stepper_count(UIContextCore &ctx, EntityParent ep_pair,
 
   apply_accessibility(entity, config, AccessibleRole::Stepper, config.label,
                       label_for(stepperState.index % count));
-  // Write state back to caller
   option_index = stepperState.index;
   const bool changed = std::exchange(stepperState.changed_since, false);
   return ElementResult{
@@ -813,7 +751,7 @@ AH_DEF ElementResult stepper_count(UIContextCore &ctx, EntityParent ep_pair,
           option_index, static_cast<size_t>(std::numeric_limits<int>::max())))};
 }
 
-} // namespace detail
+}
 
 AH_DEF ElementResult stepper(UIContextCore &ctx, EntityParent ep_pair,
                              detail::StringList options, size_t &option_index,
@@ -989,4 +927,4 @@ AH_DEF ElementResult rating(UIContextCore &ctx, EntityParent ep_pair,
   return ElementResult{changed, entity, value};
 }
 
-} // namespace afterhours::ui::imm
+}

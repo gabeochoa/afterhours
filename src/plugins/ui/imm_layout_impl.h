@@ -1,6 +1,6 @@
 #pragma once
 
-// vsplit/hsplit templates stay: N is return type.
+// N is return type.
 
 #include "imm_layout.h"
 
@@ -45,9 +45,7 @@ AH_DEF ElementResult divider(UIContextCore &ctx, EntityParent ep_pair,
     expand.pad_x = moves_in_x ? pad : 0.f;
     expand.pad_y = moves_in_x ? 0.f : pad;
   }
-  // The no-op callback is only there to make the element hit-testable; the
-  // movement is read off `down` on the next build pass instead, so the caller
-  // can act on it in normal control flow rather than inside a lambda.
+  // No-op makes it hit-testable.
   entity.addComponentIfMissing<HasDragListener>([](Entity &) {});
 
   const float moved = entity.get<HasDragListener>().down
@@ -149,16 +147,11 @@ split_pane_impl(UIContextCore &ctx, EntityParent ep_pair, FlexDirection dir,
   auto second = div(ctx, mk(container.ent(), 2),
                     ComponentConfig{}.with_size(region_size(expand(1.f))));
 
-  // The container's rect is last frame's, which is all there is during the
-  // build pass and is zero on the very first frame. Resize the first region in
-  // place rather than waiting for the next frame, so the bar tracks the cursor.
+  // Last frame's rect; resize in place.
   const Rectangle box = container.cmp().rect();
   const float extent = row ? box.width : box.height;
   if (bar && extent > 0.f) {
-    // Clamped here rather than by the caller after the fact: the in place
-    // resize below uses this value, so a caller clamping afterwards left the
-    // layout showing the overshoot and the bar bounced every frame of a drag
-    // past its limit.
+    // Clamp here or bar bounces.
     ratio = std::clamp(ratio + (bar.template as<float>() / extent), min_ratio,
                        max_ratio);
     UIComponent &cmp = first.cmp();
@@ -171,7 +164,7 @@ split_pane_impl(UIContextCore &ctx, EntityParent ep_pair, FlexDirection dir,
   return {first, bar, second};
 }
 
-} // namespace detail
+}
 
 AH_DEF std::array<ElementResult, 3>
 hsplit_pane(UIContextCore &ctx, EntityParent ep_pair, float &ratio,
@@ -202,13 +195,9 @@ AH_DEF ElementResult tray(UIContextCore &ctx, EntityParent ep_pair,
 
   init_component(ctx, ep_pair, config, ComponentType::Tray, false, "tray");
 
-  // Tray root is a tab stop
   entity.addComponentIfMissing<HasClickListener>([](Entity &) {});
-  // Add tray state
   entity.addComponentIfMissing<HasTray>();
-  // The tray owns its own arrow keys: otherwise process_tabbing consumes
-  // WidgetDown nine systems before HandleTrayNavigation looks for it, and a
-  // Column tray -- every dropdown's option list -- cannot be navigated at all.
+  // Tray owns arrows before tabbing.
   entity.addComponentIfMissing<ConsumesDirectionalInput>();
 
   return ElementResult{false, entity};
@@ -274,8 +263,7 @@ AH_DEF ElementResult alert(UIContextCore &ctx, EntityParent ep_pair,
                              .with_flex_direction(FlexDirection::Column)
                              .with_background(Theme::Usage::None)
                              .with_debug_name("alert_text"));
-  // Text inherits the caller and sizes to itself. Fresh labels pinned both
-  // lines at the 50px component default and clipped anything longer.
+  // Fresh labels clipped at 50px default.
   const auto text_config = [&](const char *name) {
     auto cfg = ComponentConfig::inherit_from(config, name)
                    .without_border()
@@ -326,14 +314,11 @@ AH_DEF ElementResult separator(UIContextCore &ctx, EntityParent ep_pair,
                                ComponentConfig config) {
   auto [entity, parent] = deref(ep_pair);
 
-  // Use styling defaults if available, otherwise use resolution-scaled default
-  // Default: 1/4 of tiny spacing (8px/4 = 2px at 720p baseline)
   auto &styling_defaults = UIStylingDefaults::get();
-  Size separator_thickness = h720(8.0f * 0.25f); // 2px at 720p
+  Size separator_thickness = h720(8.0f * 0.25f);
 
   if (auto def =
           styling_defaults.find_component_config(ComponentType::Separator)) {
-    // Use configured thickness from styling defaults
     if (!def->size.is_default) {
       separator_thickness = orientation == SeparatorOrientation::Horizontal
                                 ? def->size.y_axis
@@ -341,23 +326,18 @@ AH_DEF ElementResult separator(UIContextCore &ctx, EntityParent ep_pair,
     }
   }
 
-  // Set default size based on orientation
   if (config.size.is_default) {
     if (orientation == SeparatorOrientation::Horizontal) {
-      // Horizontal: fill width, thin height
       config.with_size(ComponentSize{percent(1.0f), separator_thickness});
     } else {
-      // Vertical: thin width, fill height
       config.with_size(ComponentSize{separator_thickness, percent(1.0f)});
     }
   }
 
-  // Default to Secondary color for subtle appearance if not specified
   if (config.color_usage == Theme::Usage::Default) {
     config.with_background(Theme::Usage::Secondary);
   }
 
-  // Add small default margin if none specified
   if (!config.has_margin()) {
     if (orientation == SeparatorOrientation::Horizontal) {
       config.with_margin(Margin{.top = DefaultSpacing::small(),
@@ -368,18 +348,15 @@ AH_DEF ElementResult separator(UIContextCore &ctx, EntityParent ep_pair,
     }
   }
 
-  // If there's a label, create a labeled separator: [line] Label [line]
   if (!config.label.empty()) {
     std::string label_text = config.label;
-    config.label = ""; // Clear label from main container
+    config.label = "";
 
-    // Container should use Row layout for horizontal, Column for vertical
     config.with_flex_direction(orientation == SeparatorOrientation::Horizontal
                                    ? FlexDirection::Row
                                    : FlexDirection::Column);
     config.with_background(Theme::Usage::None);
 
-    // Adjust container size to fit content
     if (orientation == SeparatorOrientation::Horizontal) {
       config.with_size(ComponentSize{percent(1.0f), children()});
     } else {
@@ -389,19 +366,16 @@ AH_DEF ElementResult separator(UIContextCore &ctx, EntityParent ep_pair,
     init_component(ctx, ep_pair, config, ComponentType::Separator, false,
                    "separator_labeled");
 
-    // Create line - label - line structure
     auto line_size = orientation == SeparatorOrientation::Horizontal
                          ? ComponentSize{percent(0.3f), separator_thickness}
                          : ComponentSize{separator_thickness, percent(0.3f)};
 
-    // First line
     div(ctx, mk(entity),
         ComponentConfig::inherit_from(config, "separator_line_1")
             .with_size(line_size)
             .with_background(Theme::Usage::Secondary)
             .with_margin(Margin{}));
 
-    // Label in the middle
     div(ctx, mk(entity),
         ComponentConfig::inherit_from(config, "separator_label")
             .with_size(ComponentSize{children(), children()})
@@ -411,7 +385,6 @@ AH_DEF ElementResult separator(UIContextCore &ctx, EntityParent ep_pair,
                                   .right = DefaultSpacing::small()})
             .with_margin(Margin{}));
 
-    // Second line
     div(ctx, mk(entity),
         ComponentConfig::inherit_from(config, "separator_line_2")
             .with_size(line_size)
@@ -421,8 +394,7 @@ AH_DEF ElementResult separator(UIContextCore &ctx, EntityParent ep_pair,
     return {false, entity};
   }
 
-  // Simple separator line (no label)
-  config.with_skip_tabbing(true); // Separators shouldn't be focusable
+  config.with_skip_tabbing(true);
   init_component(ctx, ep_pair, config, ComponentType::Separator, false,
                  "separator");
 
@@ -457,4 +429,4 @@ icon_row(UIContextCore &ctx, EntityParent ep_pair,
   return {false, row.ent()};
 }
 
-} // namespace afterhours::ui::imm
+}

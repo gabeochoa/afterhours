@@ -272,7 +272,7 @@ constexpr std::optional<InputAction> ui_action_value(UIAction action) {
   return std::nullopt;
 }
 
-// Direct enumerator must not become port-answers-no.
+// Direct enumerator, not port-no.
 template <typename InputAction>
 constexpr bool has_ui_action(UIAction action) {
   return ui_action_value<InputAction>(action).has_value();

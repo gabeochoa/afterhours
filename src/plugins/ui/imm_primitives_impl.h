@@ -10,7 +10,6 @@ AH_DEF ElementResult toggle_button(UIContextCore &ctx, EntityParent ep_pair,
                                    ComponentConfig config, bool &value) {
   auto [entity, parent] = deref(ep_pair);
 
-  // Outline & Ghost: transparent bg, readable text; Outline also adds a border
   if (config.button_variant != ButtonVariant::Filled) {
     Color original_bg = config.resolve_background_color(ctx.theme);
     config.with_custom_background(colors::transparent())
@@ -40,7 +39,7 @@ AH_DEF ElementResult toggle_button(UIContextCore &ctx, EntityParent ep_pair,
   return ElementResult{clicked, entity, value};
 }
 
-} // namespace primitive
+}
 
 AH_DEF ElementResult div(UIContextCore &ctx, EntityParent ep_pair,
                          ComponentConfig config) {
@@ -75,7 +74,7 @@ AH_DEF ElementResult label_impl(UIContextCore &ctx, EntityParent ep_pair,
   return div(ctx, ep_pair, config);
 }
 
-} // namespace detail
+}
 
 AH_DEF ElementResult label(UIContextCore &ctx, EntityParent ep_pair,
                            const std::string &text, ComponentConfig config) {
@@ -168,4 +167,4 @@ image_button(UIContextCore &ctx, EntityParent ep_pair,
   return ElementResult{entity.get<HasClickListener>().down, entity};
 }
 
-} // namespace afterhours::ui::imm
+}

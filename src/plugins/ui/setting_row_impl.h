@@ -1,6 +1,6 @@
 #pragma once
 
-// setting_row template stays (ValueT); convenience rows instantiate here.
+// ValueT template stays.
 
 #include "setting_row.h"
 
@@ -70,8 +70,8 @@ AH_DEF ElementResult setting_row_display(
   return setting_row(ctx, actions, ep_pair, row_config, value, config);
 }
 
-} // namespace imm
+}
 
-} // namespace ui
+}
 
-} // namespace afterhours
+}

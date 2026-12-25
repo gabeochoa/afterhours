@@ -35,8 +35,7 @@ AH_DEF ElementResult grid(UIContextCore &ctx, EntityParent ep_pair,
             .with_size(ComponentSize{percent(1.f), grid_config.row_height})
             .with_gap(grid_config.gap)
             .with_no_wrap()
-            // Structural only. Painting here covers whatever the
-            // grid sits on and fills the gaps between cells.
+            // Structural: painting covers gaps.
             .with_background(Theme::Usage::None)
             .with_debug_name("grid_row"));
     state.rows.push_back(row.ent().id);
@@ -68,8 +67,7 @@ AH_DEF ElementResult grid_cell(UIContextCore &ctx, ElementResult grid_elem,
   if (state.cell_border != BorderWeight::None && !cell.has_border())
     cell =
         cell.with_border(state.cell_border_color, border_px(state.cell_border));
-  // Square by default. Adjacent rounded cells read as a row of separate pills
-  // rather than a table; a caller who wants rounded can still say so.
+  // Square: rounded reads as pills.
   if (!cell.roundness.has_value() && !cell.corner_radius.has_value())
     cell = cell.with_roundness(0.f);
   if (cell.debug_name.empty())
@@ -78,8 +76,8 @@ AH_DEF ElementResult grid_cell(UIContextCore &ctx, ElementResult grid_elem,
   return div(ctx, mk(row_opt.asE(), col), cell);
 }
 
-} // namespace imm
+}
 
-} // namespace ui
+}
 
-} // namespace afterhours
+}

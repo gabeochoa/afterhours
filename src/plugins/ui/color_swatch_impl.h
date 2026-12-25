@@ -1,6 +1,5 @@
 #pragma once
 
-// Arrows/dismissal via port; hex field via function pointer.
 
 #include "color_swatch.h"
 
@@ -11,8 +10,7 @@ namespace color_swatch_detail {
 AH_DEF float row_height(UIContextCore &ctx, const ComponentConfig &config) {
   const float px = resolve_to_pixels(config.size.y_axis, ctx.screen_width,
                                      ctx.screen_height);
-  // Fall back only when the height did not resolve; a small positive
-  // height is the caller's choice and passes through.
+  // Small positive height passes through.
   return std::max(px, 28.f * static_cast<float>(px <= 0.f));
 }
 
@@ -49,9 +47,7 @@ AH_DEF bool channel_row(UIContextCore &ctx, EntityParent row_pair,
           .with_transparent_bg()
           .without_border()
           .with_skip_tabbing(true));
-  // Percent widths across the row, not expand() for the slider: a slider
-  // handle is a percent of its track, and a percent under an expand()-sized
-  // ancestor is left at zero, which would take the handle with it.
+  // Percent: expand ancestor zeroes handle.
   const bool changed = static_cast<bool>(
       slider(ctx, mk(row.ent(), 1), channel01,
              ComponentConfig::inherit_from(config, name)
@@ -85,12 +81,9 @@ AH_DEF bool preset_panel(UIContextCore &ctx, HexField hex,
                          const ComponentConfig &config, float item_h,
                          bool full_width, bool &picked) {
   picked = false;
-  // Recomputed from last frame's hot chip below. The anchor was already
-  // built from the previous value this frame, so a preview shows one
-  // frame after the pointer lands, the same lag was_hot has everywhere.
+  // Preview lags one frame, as was_hot.
   state.hover_preview.reset();
-  // The popover already sized its panel from this layout, so the body
-  // there fills it; a standalone grid takes the caller's axis instead.
+  // Popover fills; standalone takes axis.
   auto body_config = ComponentConfig::inherit_from(config, "color_preset_panel")
                          .with_padding(Padding::all(pixels(layout.pad)))
                          .with_gap(pixels(layout.gap))
@@ -223,7 +216,7 @@ AH_DEF bool editor_vertical_keys(UIContextCore &ctx, UIActionPort actions,
                                  HasColorSwatchState &state) {
   if (state.editor_square_id < 0 || !ctx.has_focus(state.editor_square_id))
     return false;
-  // Both asked, in order, only focused: held pair cancels.
+  // Both asked in order: pair cancels.
   float dv = 0.f;
   if (actions.pressed_or_repeat(UIAction::WidgetUp))
     dv += 0.01f;
@@ -395,7 +388,7 @@ AH_DEF bool editor_panel(UIContextCore &ctx, UIActionPort actions, HexField hex,
   return changed;
 }
 
-} // namespace color_swatch_detail
+}
 
 AH_DEF ElementResult color_swatch_button(UIContextCore &ctx,
                                          EntityParent ep_pair, Color value,
@@ -550,9 +543,7 @@ AH_DEF ElementResult color_swatch_presets(
               .without_border());
 
   auto &state = entity.template addComponentIfMissing<HasColorSwatchState>();
-  // A closed panel never rebuilds the preview, so drop any left over
-  // from the dismiss instead of leaving the anchor showing a colour
-  // that was never published.
+  // Closed: drop leftover preview.
   if (!open)
     state.hover_preview.reset();
   const Color shown = state.hover_preview.value_or(value);
@@ -638,4 +629,4 @@ AH_DEF ElementResult color_swatch_editor(UIContextCore &ctx,
   return ElementResult{changed, entity};
 }
 
-} // namespace afterhours::ui::imm
+}

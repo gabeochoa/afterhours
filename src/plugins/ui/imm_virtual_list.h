@@ -1,6 +1,6 @@
 #pragma once
 
-// Caller callbacks stay templates; enum taken out.
+// Callbacks stay templates.
 
 #include <algorithm>
 #include <array>

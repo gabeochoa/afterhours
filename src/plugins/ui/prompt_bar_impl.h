@@ -160,7 +160,7 @@ AH_DEF ElementResult prompt_bar_impl(UIContextCore &ctx, EntityParent ep_pair,
   return {clicked, bar_entity, clicked_index};
 }
 
-} // namespace detail
+}
 
 AH_DEF ElementResult prompt_bar(UIContextCore &ctx, EntityParent ep_pair,
                                 std::span<const PromptItem> items,
@@ -181,4 +181,4 @@ AH_DEF ElementResult prompt_bar(UIContextCore &ctx, EntityParent ep_pair,
       config, keycap_config, label_config);
 }
 
-} // namespace afterhours::ui::imm
+}

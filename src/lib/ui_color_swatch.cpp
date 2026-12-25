@@ -1,4 +1,4 @@
-// Guarded: hex text_input needs graphics.h clock (none/PSX have none).
+// Hex text_input needs graphics clock.
 
 #include "../config.h"
 

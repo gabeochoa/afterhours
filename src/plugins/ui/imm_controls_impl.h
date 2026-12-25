@@ -1,6 +1,6 @@
 #pragma once
 
-// checkbox_group template stays: Size is caller's bitset.
+// Size is caller's bitset.
 
 #include "imm_controls.h"
 
@@ -14,7 +14,6 @@ AH_DEF ElementResult button(UIContextCore &ctx, EntityParent ep_pair,
                             ComponentConfig config) {
   auto [entity, parent] = deref(ep_pair);
 
-  // Outline & Ghost: transparent bg, readable text; Outline also adds a border
   if (config.button_variant != ButtonVariant::Filled) {
     Color original_bg = config.resolve_background_color(ctx.theme);
     config.with_custom_background(colors::transparent())
@@ -29,14 +28,10 @@ AH_DEF ElementResult button(UIContextCore &ctx, EntityParent ep_pair,
 
   init_component(ctx, ep_pair, config, ComponentType::Button, true, "button");
 
-  // Apply flex-direction specifically for buttons so they can drive wrapping
-  // TODO: this is a hack to get buttons to wrap. We should find a better way
-  // to do this.
+  // TODO: button wrap hack.
   entity.get<UIComponent>().flex_direction = config.flex_direction;
 
-  // For icon+text buttons, create child elements for icon and label
   if (config.has_icon()) {
-    // Set up row layout for icon + text
     entity.get<UIComponent>().flex_direction =
         (config.icon_position == IconPosition::Left ||
          config.icon_position == IconPosition::Right)
@@ -78,7 +73,7 @@ AH_DEF ElementResult button(UIContextCore &ctx, EntityParent ep_pair,
                  .with_debug_name("btn_icon"));
     };
 
-    // The label is not a child, so child index cannot order it against one.
+    // Label isn't a child: index can't order.
     make_icon(0);
     entity.get<UIComponent>().justify_content =
         config.icon_position == IconPosition::Right ? JustifyContent::FlexEnd
@@ -109,8 +104,6 @@ AH_DEF ElementResult button_group(UIContextCore &ctx, EntityParent ep_pair,
   init_component(ctx, ep_pair, config, ComponentType::ButtonGroup, false,
                  "button_group");
 
-  // For Row: divide width among buttons
-  // For Column: use percent(1.0f) width to fill parent (avoids hardcoded 200px)
   if (config.flex_direction == FlexDirection::Row) {
     if (max_width.dim == Dim::Pixels) {
       config.size.x_axis = pixels(max_width.value / labels.size());
@@ -158,7 +151,6 @@ AH_DEF ElementResult checkbox(UIContextCore &ctx, EntityParent ep_pair,
   auto label = config.label;
   config.label = "";
 
-  // Row layout for label + toggle side-by-side
   config.with_flex_direction(FlexDirection::Row)
       .with_align_items(AlignItems::Center)
       .with_no_wrap();
@@ -167,7 +159,6 @@ AH_DEF ElementResult checkbox(UIContextCore &ctx, EntityParent ep_pair,
 
   entity.template addComponentIfMissing<FocusClusterRoot>();
 
-  // Resolve responsive defaults for sizing
   if (config.size.is_default) {
     auto &styling_defaults = UIStylingDefaults::get();
     if (auto def =
@@ -183,7 +174,6 @@ AH_DEF ElementResult checkbox(UIContextCore &ctx, EntityParent ep_pair,
   bool label_clicked = false;
   bool user_specified_corners = config.rounded_corners.has_value();
 
-  // Helper: resolve color_usage for child components
   auto apply_color = [&](ComponentConfig &child_config) {
     if (config.color_usage == Theme::Usage::Default) {
       child_config.with_color_usage(Theme::Usage::Primary);
@@ -212,10 +202,10 @@ AH_DEF ElementResult checkbox(UIContextCore &ctx, EntityParent ep_pair,
 
     Entity &label_ent = div(ctx, mk(entity), label_config).ent();
     label_ent.template addComponentIfMissing<InFocusCluster>();
-    // A checkbox's label is part of its hit target; only the indicator was.
+    // Label is hit target.
     if (auto *listener = label_ent.template toggleComponent<HasClickListener>(
             !config.disabled, [](Entity &) {})) {
-      // Indicator is the tab stop; the label is only a hit target.
+      // Indicator is tab stop.
       label_ent.template addComponentIfMissing<SkipWhenTabbing>();
       if (listener->down) {
         state.on = !state.on;
@@ -224,18 +214,12 @@ AH_DEF ElementResult checkbox(UIContextCore &ctx, EntityParent ep_pair,
     }
   }
 
-  // Build toggle button config with checkbox visual defaults
   auto toggle_config =
       ComponentConfig::inherit_from(
           config, fmt::format("checkbox indiv from {}", config.debug_name))
           .with_size(config.size);
   apply_color(toggle_config);
-  // The row's height is the caller's intent: a fixed size, or the
-  // preferred value of a children() height. The toggle is a button, so
-  // its own height comes from its label plus theme button padding,
-  // which exceeds that intent and overflows the row (kart's "Layout
-  // overflow" warning, child 76.7px in a 50px row). Pin it to the
-  // intent; a pure children() intent (no value) leaves it auto.
+  // Pin toggle to row intent.
   if ((config.size.y_axis.dim == Dim::Children ||
        config.size.y_axis.dim == Dim::Pixels) &&
       config.size.y_axis.value > 0.f)
@@ -249,7 +233,6 @@ AH_DEF ElementResult checkbox(UIContextCore &ctx, EntityParent ep_pair,
     if (has_label_child) {
       toggle_config.with_rounded_corners(RoundedCorners().left_sharp());
     }
-    // No-label case: keep default rounded corners from theme (no override)
   }
 
   if (!toggle_config.has_text_color_override()) {
@@ -288,7 +271,6 @@ AH_DEF ElementResult radio_group(UIContextCore &ctx, EntityParent ep_pair,
 
   detail::clamp_selection_index(selected_index, labels.size(), "radio_group");
 
-  // Wrap in a tray for single-tab-stop, arrow-key navigation
   auto t =
       tray(ctx, ep_pair,
            ComponentConfig{}
@@ -299,19 +281,15 @@ AH_DEF ElementResult radio_group(UIContextCore &ctx, EntityParent ep_pair,
                .with_debug_name(config.debug_name.empty() ? "radio_tray"
                                                           : config.debug_name));
 
-  // Circle dimensions - use MIN_TOUCH_TARGET for accessible touch area
-  // The visual circle is smaller but the touch target meets accessibility
-  // requirements
+  // Visual smaller; touch target accessible.
   constexpr float touch_target_sz = MIN_TOUCH_TARGET;
-  constexpr float visual_circle_sz = 24.0f; // Visual size of the radio circle
+  constexpr float visual_circle_sz = 24.0f;
   constexpr float dot_sz = 14.0f;
   constexpr float border_w = 2.0f;
 
   for (size_t i = 0; i < labels.size(); ++i) {
     bool is_selected = (i == selected_index);
 
-    // Row button - transparent, for click handling
-    // Ensure minimum touch target height
     auto row_size = config.size;
     if (row_size.y_axis.dim == Dim::Pixels &&
         row_size.y_axis.value < touch_target_sz) {
@@ -332,7 +310,6 @@ AH_DEF ElementResult radio_group(UIContextCore &ctx, EntityParent ep_pair,
       changed = true;
     }
 
-    // Outer circle ring - visual element centered within touch target
     Color ring_color = is_selected ? ctx.theme.accent : ctx.theme.font_muted;
     auto ring = div(ctx, mk(row.ent(), 0),
                     ComponentConfig{}
@@ -346,7 +323,6 @@ AH_DEF ElementResult radio_group(UIContextCore &ctx, EntityParent ep_pair,
                         .with_skip_tabbing(true)
                         .with_debug_name(fmt::format("radio_ring_{}", i)));
 
-    // Inner filled dot when selected
     if (is_selected) {
       float offset = (visual_circle_sz - dot_sz) / 2.0f;
       div(ctx, mk(ring.ent(), 0),
@@ -360,7 +336,7 @@ AH_DEF ElementResult radio_group(UIContextCore &ctx, EntityParent ep_pair,
               .with_skip_tabbing(true)
               .with_debug_name(fmt::format("radio_dot_{}", i)));
     } else {
-      // Subtle dash for unselected state (non-color differentiation)
+      // Non-color differentiation.
       float dash_w = visual_circle_sz * 0.4f;
       float dash_h = 2.0f;
       float dash_x = (visual_circle_sz - dash_w) / 2.0f;
@@ -375,7 +351,6 @@ AH_DEF ElementResult radio_group(UIContextCore &ctx, EntityParent ep_pair,
               .with_debug_name(fmt::format("radio_dash_{}", i)));
     }
 
-    // Label - positioned after circle
     auto label_ent =
         div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
@@ -386,7 +361,6 @@ AH_DEF ElementResult radio_group(UIContextCore &ctx, EntityParent ep_pair,
                 .with_skip_tabbing(true)
                 .with_debug_name(fmt::format("radio_label_{}", i)));
 
-    // Force left alignment
     if (label_ent.ent().template has<HasLabel>()) {
       label_ent.ent().template get<HasLabel>().set_alignment(
           TextAlignment::Left);
@@ -403,7 +377,6 @@ AH_DEF ElementResult toggle_switch(UIContextCore &ctx, EntityParent ep_pair,
   auto label = config.label;
   config.label = "";
 
-  // Ensure toggle row uses Row layout to place label and toggle side-by-side
   if (config.flex_direction == FlexDirection::Column) {
     config.with_flex_direction(FlexDirection::Row);
   }
@@ -412,7 +385,6 @@ AH_DEF ElementResult toggle_switch(UIContextCore &ctx, EntityParent ep_pair,
   init_component(ctx, ep_pair, config, ComponentType::ToggleSwitch, false,
                  "toggle_switch_row");
 
-  // Add FocusClusterRoot to container for consistent focus ring on entire row
   entity.template addComponentIfMissing<FocusClusterRoot>();
 
   HasToggleSwitchState &state = init_state<HasToggleSwitchState>(
@@ -432,19 +404,14 @@ AH_DEF ElementResult toggle_switch(UIContextCore &ctx, EntityParent ep_pair,
 
   const Theme &theme = ctx.theme;
 
-  // Dimensions — declared early so label width can reference track_w
   constexpr float track_w = 52.0f, track_h = 28.0f;
   constexpr float pad = 4.0f;
-  constexpr float knob_sz = track_h - pad * 2.0f;          // 20px
-  constexpr float travel = track_w - knob_sz - pad * 2.0f; // 24px
+  constexpr float knob_sz = track_h - pad * 2.0f;
+  constexpr float travel = track_w - knob_sz - pad * 2.0f;
 
-  // The label takes whatever the track leaves. This used to be computed by
-  // hand as parent_width - track_w - padding, to dodge expand() resolving
-  // wrong; that was grid snapping rounding an expander up past its space, and
-  // it is fixed, so let layout do the arithmetic.
+  // Expand fills remainder.
   if (!label.empty()) {
-    // Reserve the label/track gap up front: expand() fills the remainder, so a
-    // fixed right margin shrinks the label by that amount instead of the track.
+    // Reserve gap: margin shrinks label.
     div(ctx, mk(entity),
         ComponentConfig::inherit_from(config, "toggle_label")
             .with_size(ComponentSize{expand(), config.size.y_axis})
@@ -455,20 +422,15 @@ AH_DEF ElementResult toggle_switch(UIContextCore &ctx, EntityParent ep_pair,
         .template addComponentIfMissing<InFocusCluster>();
   }
 
-  // Pill style (iOS-like sliding knob)
-  // knob_sz = track_h - 2*pad ensures the knob circle fits perfectly
-  // inside the capsule's rounded ends (centers coincide).
+  // Knob centres coincide with capsule.
 
-  // Colors — visible gray for OFF, accent for ON
   Color track_off = colors::lerp(theme.font_muted,
                                  colors::lighten(theme.background, 0.3f), 0.4f);
   Color track_on = theme.accent;
   Color track_color =
       colors::lerp(track_off, track_on, state.animation_progress);
 
-  // Track toggle — skip_hover_override keeps correct color on hover
-  // Explicit zero padding prevents default Spacing::sm button padding
-  // which would offset the absolute-positioned knob outside the capsule.
+  // Zero padding: knob stays in capsule.
   auto track_btn = primitive::toggle_button(
       ctx, mk(entity),
       ComponentConfig::inherit_from(config, "toggle_track")
@@ -486,7 +448,7 @@ AH_DEF ElementResult toggle_switch(UIContextCore &ctx, EntityParent ep_pair,
   track_btn.ent().template get<HasColor>().skip_hover_override = true;
   bool clicked = track_btn;
 
-  // Opt-in: the knob's position already carries state.
+  // Knob position carries state.
   if (config.toggle_on_indicator.has_value())
     div(ctx, mk(track_btn.ent(), 10),
         ComponentConfig{}
@@ -515,7 +477,6 @@ AH_DEF ElementResult toggle_switch(UIContextCore &ctx, EntityParent ep_pair,
             .with_alignment(TextAlignment::Center)
             .with_skip_tabbing(true));
 
-  // Knob — white circle with subtle dark border for visibility
   float knob_x = pad + travel * state.animation_progress;
   div(ctx, mk(track_btn.ent()),
       ComponentConfig{}
@@ -529,7 +490,6 @@ AH_DEF ElementResult toggle_switch(UIContextCore &ctx, EntityParent ep_pair,
           .with_roundness(1.0f)
           .with_skip_tabbing(true));
 
-  // toggle_button already flipped state.on if clicked
   if (clicked) {
     state.changed_since = true;
   }
@@ -542,8 +502,8 @@ AH_DEF ElementResult toggle_switch(UIContextCore &ctx, EntityParent ep_pair,
   return result;
 }
 
-} // namespace imm
+}
 
-} // namespace ui
+}
 
-} // namespace afterhours
+}

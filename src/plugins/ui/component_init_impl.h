@@ -1,6 +1,5 @@
 #pragma once
 
-// One-line apply_* and defaults accessors stayed inline.
 
 #include "component_init.h"
 
@@ -14,28 +13,24 @@ AH_DEF void overwrite_defaults(UIContextCore &ctx, ComponentConfig &config,
   auto &styling_defaults = UIStylingDefaults::get();
 
   if (!config.is_internal) {
-    // Always merge with defaults to apply global default font/size,
-    // even if no per-component-type defaults are registered.
+    // Always merge global defaults.
     styling_defaults.merge_with_defaults_into(component_type, config);
   }
 
   config.with_internal(true);
 
-  // The frame art covers the rect's edges, so a label has to be inset past it
-  // or it renders underneath the border rather than inside the panel.
+  // Inset past frame art.
   if (config.nine_slice_config.has_value() && !config.text_inset.has_value()) {
     const NineSliceBorder &ns = config.nine_slice_config.value();
     config.with_text_inset((float)std::max(ns.left, ns.right),
                            (float)std::max(ns.top, ns.bottom));
   }
 
-  // Button-specific defaults
   if (component_type == ComponentType::Button) {
-    // Default size: 120x44 at 720p (44px height is touch target minimum)
+    // 44px touch minimum.
     if (config.size.is_default) {
       config.with_size(ComponentSize{w1280(120), h720(44)});
     }
-    // Default padding: Spacing::sm
     bool padding_is_default = !config.padding_explicitly_set &&
                               config.padding.top.dim == Dim::None &&
                               config.padding.left.dim == Dim::None &&
@@ -50,12 +45,7 @@ AH_DEF void overwrite_defaults(UIContextCore &ctx, ComponentConfig &config,
   if (enable_color && config.color_usage == Theme::Usage::Default)
     config.with_color_usage(Theme::Usage::Primary);
 
-  // A control centres its own label; a Div is a text container and reads left.
-  // Centring both made every unaligned list row and table cell centre itself,
-  // so a column of eight had eight left edges. In the RtlWords pseudo-locale
-  // only the Div default flips, to the right where an RTL run starts: a
-  // centred control label is centred in any direction, and flipping it
-  // pushed it against the right edge until it clipped.
+  // Div left; RTL flips Div only.
   if (config.label_alignment == TextAlignment::None) {
     if (component_type == ComponentType::Div)
       config.with_alignment(rtl_mirroring(config) ? TextAlignment::Right
@@ -67,10 +57,7 @@ AH_DEF void overwrite_defaults(UIContextCore &ctx, ComponentConfig &config,
   if (!config.rounded_corners.has_value()) {
     config.with_rounded_corners(ctx.theme.rounded_corners);
   }
-  // Precedence: caller px > caller roundness > theme px > theme roundness.
-  // The theme's pixel radius must not reach a caller who asked for a fraction,
-  // because radius_px wins in resolve_roundness -- filling both in
-  // unconditionally would let a theme default silently beat with_roundness().
+  // Caller px > roundness > theme px > roundness.
   const bool caller_chose_a_fraction = config.roundness.has_value();
   if (!config.roundness.has_value()) {
     config.roundness = ctx.theme.roundness;
@@ -184,8 +171,7 @@ AH_DEF void apply_layout(Entity &entity, const ComponentConfig &config) {
       cmp.desired[Axis::Y].dim != config.size.y_axis.dim ||
       cmp.desired[Axis::Y].value != config.size.y_axis.value)
     cmp.size_dirty = true;
-  // Mirrored on copies: writing a swap back into the config would swap
-  // again for a caller who reuses one config across frames.
+  // Mirror copies, never config.
   Padding padding = config.padding;
   Margin margin = config.margin;
   const bool mirrored = rtl_mirroring(config);
@@ -220,24 +206,17 @@ AH_DEF void apply_layout(Entity &entity, const ComponentConfig &config) {
 
 AH_DEF void resolve_scaling_mode(Entity &entity, const UIContextCore &ctx,
                                  const ComponentConfig &config) {
-  ScalingMode mode = imm::UIStylingDefaults::get().scaling_mode; // app default
+  ScalingMode mode = imm::UIStylingDefaults::get().scaling_mode;
   if (ctx.scaling_mode.has_value())
-    mode = ctx.scaling_mode.value(); // screen override
+    mode = ctx.scaling_mode.value();
   if (config.scaling_mode.has_value())
-    mode = config.scaling_mode.value(); // component override
+    mode = config.scaling_mode.value();
   entity.get<UIComponent>().resolved_scaling_mode = mode;
 }
 
 AH_DEF void apply_label(UIContextCore &ctx, Entity &entity,
                         const ComponentConfig &config) {
-  // An empty label CLEARS an existing one rather than being ignored: the tree
-  // is rebuilt every frame, so a widget whose text went away this frame must
-  // not keep rendering last frame's. Only skips when there is nothing to clear.
-  // Pseudo-locale stress (UIStylingDefaults::pseudo_locale): the label is
-  // built from the transformed text, so measurement and wrapping stress
-  // with it. The config keeps the original, so the mode is reversible by
-  // flipping the setting. Per-unit motion labels are exempt: their spans
-  // index into the original string.
+  // Empty clears; motion labels exempt.
   const PseudoLocale pseudo =
       config.unit_motion.has_value() || config.pseudo_locale_exempt
           ? PseudoLocale::None
@@ -270,7 +249,6 @@ AH_DEF void apply_label(UIContextCore &ctx, Entity &entity,
   lbl.text_x_offset = config.text_x_offset;
   lbl.text_y_offset = config.text_y_offset;
 
-  // Set explicit text color if specified via with_text_color()
   if (config.text_color_usage == Theme::Usage::Custom &&
       config.custom_text_color.has_value()) {
     lbl.set_explicit_text_color(config.custom_text_color.value());
@@ -281,9 +259,7 @@ AH_DEF void apply_label(UIContextCore &ctx, Entity &entity,
     lbl.clear_explicit_text_color();
   }
 
-  // Tokens become runs here, where the colour is resolved and the
-  // pseudo-locale has already had its say, so a doubled or mirrored
-  // sentence carries its watermelons with it.
+  // Tokens after pseudo-locale.
   if (config.rich_label) {
     auto spans = parse_inline_text(
         lbl.label, lbl.explicit_text_color.value_or(ctx.theme.font));
@@ -309,12 +285,10 @@ AH_DEF void apply_label(UIContextCore &ctx, Entity &entity,
     }
   }
 
-  // Set background_hint for auto-contrast text color (Garnish integration)
-  // Note: Check config directly since HasColor is added later in apply_config()
+  // Config directly: HasColor later.
   if (config.auto_text_color) {
     if (config.gradient.has_value()) {
-      // The gradient is the fill the text sits on (it wins over a custom
-      // background in both renderers), so it seeds the hint too.
+      // Gradient wins: seeds hint.
       lbl.set_background_hint(gradient_background_hint(*config.gradient));
     } else if (config.color_usage == Theme::Usage::Custom &&
                config.custom_color.has_value()) {
@@ -328,21 +302,18 @@ AH_DEF void apply_label(UIContextCore &ctx, Entity &entity,
     lbl.clear_background_hint();
   }
 
-  // Set text stroke if configured
   if (config.has_text_stroke()) {
     lbl.set_text_stroke(config.text_stroke_config.value());
   } else {
     lbl.clear_text_stroke();
   }
 
-  // Set text shadow if configured
   if (config.has_text_shadow()) {
     lbl.set_text_shadow(config.text_shadow_config.value());
   } else {
     lbl.clear_text_shadow();
   }
-  // Always, including back to none: the tree is rebuilt every frame, so a
-  // label that dropped its squeeze this frame must stop measuring squeezed.
+  // Always set, including none.
   lbl.set_text_effects(config.text_effects_config.value_or(TextEffects{}));
   if (auto *st = entity.toggleComponent<HasTextUnitMotion>(
           config.unit_motion.has_value())) {
@@ -374,8 +345,7 @@ AH_DEF void apply_texture(Entity &entity, const ComponentConfig &config) {
 AH_DEF void apply_render_layer(UIContextCore &ctx, Entity &entity,
                                Entity &parent, const ComponentConfig &config) {
   const int parent_layer = parent.get<UIComponent>().render_layer;
-  // An offset is relative to the parent; otherwise inherit, so a child is at
-  // least on its parent's layer.
+  // Offset relative to parent.
   const int layer = config.render_layer_offset != 0
                         ? parent_layer + config.render_layer_offset
                         : std::max(config.render_layer, parent_layer);
@@ -386,9 +356,7 @@ AH_DEF void apply_render_layer(UIContextCore &ctx, Entity &entity,
 AH_DEF void apply_visuals(UIContextCore &ctx, Entity &entity,
                           const ComponentConfig &config, bool overlay) {
   if (config.rounded_corners.has_value()) {
-    // An empty mask is a setting, not an absence: disable_rounded_corners()
-    // on a widget that was rounded last frame, or in a restyle, has to take
-    // the corners away rather than leave the old component painting them.
+    // Empty mask is a setting.
     if (config.rounded_corners.value().any()) {
       entity.addComponentIfMissing<HasRoundedCorners>()
           .set(config.rounded_corners.value())
@@ -400,9 +368,7 @@ AH_DEF void apply_visuals(UIContextCore &ctx, Entity &entity,
     }
   }
 
-  // Scroll implies clipping, so both Scroll and Hidden add HasClipChildren.
-  // Auto does NOT add HasClipChildren — clipping is dynamic based on content
-  // size.
+  // Auto: no clip, dynamic.
   {
     bool needs_clip = config.clip_children ||
                       config.overflow_x == Overflow::Hidden ||
@@ -439,9 +405,7 @@ AH_DEF void apply_visuals(UIContextCore &ctx, Entity &entity,
     entity.enableTag(DragTag::Group);
   }
 
-  // An explicit size counts even with no font name: enable_font is the only
-  // thing that copies font_size across, so gating on the name silently
-  // dropped with_font_size() and switched off wrapping.
+  // Explicit size counts without font name.
   if (config.font_name != UIComponent::UNSET_FONT ||
       config.font_size_explicitly_set) {
     entity.get<UIComponent>().enable_font(config.font_name, config.font_size,
@@ -456,7 +420,7 @@ AH_DEF void apply_visuals(UIContextCore &ctx, Entity &entity,
         ctx.theme.from_usage(config.color_usage, config.disabled));
   } else if (config.color_usage == Theme::Usage::Custom) {
     if (config.custom_color.has_value()) {
-      // Dim like the theme branch above; without it disabled looked enabled.
+      // Dim custom too.
       const Color custom =
           config.disabled
               ? ctx.theme.disabled_variant(config.custom_color.value())
@@ -469,15 +433,11 @@ AH_DEF void apply_visuals(UIContextCore &ctx, Entity &entity,
     }
   } else if (config.color_usage == Theme::Usage::None ||
              (!overlay && config.color_usage == Theme::Usage::Default)) {
-    // Auto-add transparent background for elements that don't specify
-    // a color, so child divs don't retain stale backgrounds.
+    // Transparent: no stale backgrounds.
     entity.addComponentIfMissing<HasColor>(colors::transparent());
     entity.get<HasColor>().set(colors::transparent());
   }
-  // Hover and the background inset, reset on a full apply for the same
-  // reason the fill is: a config that stopped naming them has withdrawn
-  // them, and code that sets them by hand does so after this every frame.
-  // A restyle still touches only what it names.
+  // Full apply resets; restyle named only.
   if (entity.has<HasColor>()) {
     auto &color = entity.get<HasColor>();
     if (config.hover_color.has_value() || !overlay)
@@ -493,8 +453,7 @@ AH_DEF void apply_visuals(UIContextCore &ctx, Entity &entity,
   } else if (!overlay) {
     entity.toggleComponent<HasImageTint>(false);
   }
-  // opacity has no "unset" value, so in overlay mode a default 1.0 is treated
-  // as "not mentioned" rather than "make it opaque".
+  // Overlay 1.0 = not mentioned.
   const bool clear_opacity = config.draw_only && config.opacity == 1.0f;
   const bool set_opacity =
       !clear_opacity && (!overlay || config.opacity != 1.0f);
@@ -502,7 +461,6 @@ AH_DEF void apply_visuals(UIContextCore &ctx, Entity &entity,
     if (auto *opacity = entity.toggleComponent<HasOpacity>(set_opacity))
       opacity->value = std::clamp(config.opacity, 0.0f, 1.0f);
   }
-  // Apply cursor type if specified
   if (config.cursor_type.has_value()) {
     entity.addComponentIfMissing<HasCursor>(config.cursor_type.value());
   }
@@ -515,20 +473,14 @@ AH_DEF void apply_visuals(UIContextCore &ctx, Entity &entity,
     prior.origin_x = 0.5f;
     prior.origin_y = 0.5f;
   }
-  // Apply UI modifiers (scale, translate) if any are non-default
   bool needs_modifiers = config.scale != 1.0f || config.rotation != 0.0f ||
                          config.translate_x.value != 0.0f ||
                          config.translate_y.value != 0.0f;
   if (needs_modifiers) {
     auto &mods = entity.addComponentIfMissing<HasUIModifiers>();
-    // Apply scale (visual scaling after layout - smooth for animations)
     mods.scale = config.scale;
     mods.rotation = config.rotation;
-    // Resolve each axis against its own screen dimension (720p
-    // baseline without a resolution singleton). Both axes used the
-    // height, so a width-referenced x (w1280) was scaled by the
-    // height at any non-square resolution. The height is also passed
-    // as the explicit cross-reference for Height-tagged sizes.
+    // Each axis its own dimension.
     float screen_width = 1280.f;
     float screen_height = 720.f;
     if (auto *pcr = EntityHelper::get_singleton_cmp<
@@ -536,8 +488,7 @@ AH_DEF void apply_visuals(UIContextCore &ctx, Entity &entity,
       screen_width = static_cast<float>(pcr->current_resolution.width);
       screen_height = static_cast<float>(pcr->current_resolution.height);
     }
-    // Use scaling-mode-aware overload so absolute positions scale with
-    // ui_scale in Adaptive mode (web-like zoom).
+    // Adaptive: absolute scales with ui_scale.
     auto scaling = entity.get<UIComponent>().resolved_scaling_mode;
     float uis = ctx.theme.ui_scale;
     float resolved_tx = resolve_to_pixels(config.translate_x, screen_width,
@@ -547,10 +498,7 @@ AH_DEF void apply_visuals(UIContextCore &ctx, Entity &entity,
 
     auto &uic = entity.get<UIComponent>();
     if (uic.absolute) {
-      // For absolute elements, translate IS their position. Store it on
-      // UIComponent so the layout system can use it directly (to position
-      // children correctly). Clear translate from HasUIModifiers so it
-      // doesn't get applied again at render time.
+      // Absolute translate is position; clear it.
       uic.absolute_pos_x = resolved_tx;
       uic.absolute_pos_y = resolved_ty;
       uic.absolute_offset_x = config.translate_x;
@@ -559,19 +507,17 @@ AH_DEF void apply_visuals(UIContextCore &ctx, Entity &entity,
       mods.translate_x = 0.f;
       mods.translate_y = 0.f;
     } else {
-      // For flow elements, translate is a visual-only transform
       mods.translate_x = resolved_tx;
       mods.translate_y = resolved_ty;
     }
   } else if (!overlay) {
-    // Reset modifiers if component exists but no modifiers needed
     if (entity.has<HasUIModifiers>()) {
       auto &mods = entity.get<HasUIModifiers>();
       mods.scale = 1.0f;
       mods.translate_x = 0.0f;
       mods.translate_y = 0.0f;
     }
-    // Always reset absolute position when no translate is set
+    // Reset absolute when no translate.
     entity.get<UIComponent>().absolute_pos_x = 0.f;
     entity.get<UIComponent>().absolute_pos_y = 0.f;
     entity.get<UIComponent>().absolute_offset_is_size = false;
@@ -586,21 +532,14 @@ AH_DEF void apply_restyle(UIContextCore &ctx, Entity &entity,
 
   apply_visuals(ctx, entity, config, /*overlay=*/true);
 
-  // Gradient/line are explicit-set overlays here, like the visuals above:
-  // apply_visuals does not carry them, so a restyle naming one applies it.
-  // Lines replace rather than append, or a restyle run every frame would
-  // grow the stroke list without bound.
+  // Lines replace, never grow.
   if (config.gradient.has_value())
     static_cast<GradientFill &>(entity.addComponentIfMissing<HasGradient>()) =
         *config.gradient;
   if (!config.lines.empty())
     entity.addComponentIfMissing<HasLine>().lines = config.lines;
 
-  // apply_label seeds HasLabel::background_hint from the config background and
-  // auto-contrast text reads it. A live hint means auto-contrast is on, so a
-  // new background has to refresh it or light text stays on a light fill.
-  // A restyled gradient wins over a restyled flat background, as in
-  // apply_label.
+  // Refresh hint; gradient wins.
   if (entity.has<HasLabel>() &&
       entity.get<HasLabel>().background_hint.has_value()) {
     if (config.gradient.has_value()) {
@@ -637,7 +576,6 @@ AH_DEF bool add_missing_components(UIContextCore &ctx, Entity &entity,
   } else if (!config.debug_name.empty()) {
     entity.get<UIComponentDebug>().set(config.debug_name);
   } else if (!config.label.empty()) {
-    // Auto-derive debug name from label: "<label> <component_type>"
     entity.get<UIComponentDebug>().set_from_label(
         debug_name.empty() ? config.label
                            : fmt::format("{} {}", config.label, debug_name));
@@ -684,9 +622,7 @@ AH_DEF void validate_config(const ComponentConfig &config,
   if (validation.mode == ValidationMode::Silent)
     return;
 
-  // This runs for every element every frame, so an un-deduped warn buries the
-  // log in thousands of identical lines. Once per distinct message is enough:
-  // these are static config mistakes, not events.
+  // Once per message: static mistakes.
   static std::unordered_set<std::string> warned;
   auto emit = [&](const std::string &full) {
     if (!warned.insert(full).second)
@@ -705,8 +641,6 @@ AH_DEF void validate_config(const ComponentConfig &config,
     emit("[UI Config] " + name + ": " + msg);
   };
 
-  // Warn: fill_parent on both axes without explicit parent size hint
-  // (This is the most common gotcha for new users)
   if (config.size.x_axis.dim == Dim::Percent &&
       config.size.x_axis.value >= 1.0f &&
       config.size.y_axis.dim == Dim::Percent &&
@@ -715,10 +649,7 @@ AH_DEF void validate_config(const ComponentConfig &config,
          "the expected parent. Consider using explicit pixel sizes.");
   }
 
-  // Warn: text without any font specified and no global default.
-  // Deliberately not named after the element that tripped it -- the condition
-  // is global, so every text element reports it and the fix is the same one
-  // call. Naming them would print the same advice once per widget.
+  // Global condition: don't name widgets.
   if (!config.label.empty() && !config.has_font_override()) {
     auto &defaults = UIStylingDefaults::get();
     if (defaults.default_font_name == UIComponent::UNSET_FONT) {
@@ -729,7 +660,7 @@ AH_DEF void validate_config(const ComponentConfig &config,
   }
 }
 
-} // namespace detail
+}
 
 AH_DEF bool init_component(UIContextCore &ctx, EntityParent ep_pair,
                            ComponentConfig &config,
@@ -742,4 +673,4 @@ AH_DEF bool init_component(UIContextCore &ctx, EntityParent ep_pair,
                                         component_type);
 }
 
-} // namespace afterhours::ui::imm
+}

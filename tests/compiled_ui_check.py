@@ -173,7 +173,7 @@ def main():
                   f"{include} -I{prefix}/include", ldflags,
                   "-DAFTER_HOURS_USE_RAYLIB=1")
         else:
-            # No raylib = colour bodies never linked; do not skip quietly.
+            # No raylib = bodies never linked.
             check(False, "raylib prefix given, for the colour suites")
 
     if failures:

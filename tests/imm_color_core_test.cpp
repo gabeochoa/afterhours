@@ -1,5 +1,3 @@
-// Colour over core; separate because text_input needs graphics.h.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/ui/color_swatch.h>
@@ -13,7 +11,6 @@ using ui_test::ImmTestHarness;
 
 namespace {
 
-// Sparse, out of order, and with the text names a hex field needs.
 enum struct GameAction {
   None = 0,
   Jump = 3,
@@ -67,7 +64,7 @@ bool same(Color a, Color b) {
   return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
 }
 
-} // namespace
+}
 
 TEST(editor_arrows_are_spent_only_while_the_square_holds_focus) {
   ImmTestHarness h;
@@ -92,7 +89,7 @@ TEST(editor_arrows_are_spent_only_while_the_square_holds_focus) {
   auto &state = result.ent().get<HasColorSwatchState>();
   CHECK(state.editor_square_id >= 0);
 
-  // Focus off square: arrows aren't editor's.
+  // Focus off square: arrows not editor's.
   const UIComponent *panel = h.find("color_editor_popover");
   CHECK(panel != nullptr);
   ctx.set_focus(panel->id);
@@ -112,7 +109,7 @@ TEST(editor_arrows_are_spent_only_while_the_square_holds_focus) {
   expected.v = std::clamp(expected.v + 0.01f, 0.f, 1.f);
   CHECK(same(value, colors::from_hsv(expected, 255)));
 
-  // Both repeats held cancel out, and neither is left behind for tabbing.
+  // Held repeats cancel, none left.
   const Color stepped = value;
   ctx.all_actions_repeat[action_index(GameAction::WidgetUp)] = true;
   ctx.all_actions_repeat[action_index(GameAction::WidgetDown)] = true;

@@ -1,6 +1,5 @@
 #pragma once
 
-// Borrowed ItemList; MenuBack asked at dismissal moment.
 
 #include "menu.h"
 
@@ -16,7 +15,7 @@ AH_DEF bool dismiss_menu(UIContextCore &ctx, UIActionPort actions,
   const bool outside_press =
       ctx.mouse.just_pressed &&
       !is_point_inside_entity_tree(state.panel, ctx.mouse.pos);
-  // Only inside, only if open last frame.
+  // Only inside, open last frame.
   const bool escape = inside && actions.pressed(UIAction::MenuBack);
   if (open && inside && !escape && !outside_press)
     return false;
@@ -29,7 +28,7 @@ AH_DEF bool dismiss_menu(UIContextCore &ctx, UIActionPort actions,
   return true;
 }
 
-} // namespace detail
+}
 
 AH_DEF int menu_list(UIContextCore &ctx, UIActionPort actions,
                      EntityParent ep_pair, detail::ItemList<MenuItem> items,
@@ -38,12 +37,7 @@ AH_DEF int menu_list(UIContextCore &ctx, UIActionPort actions,
   auto [entity, parent] = deref(ep_pair);
   auto &state = entity.template addComponentIfMissing<HasMenuState>();
 
-  // The menu's own entity is a zero-size holder: the list hangs off it and is
-  // absolutely positioned, but it still needs a UIComponent to be a parent.
-  // Built even while closed: the list's screen placement is converted
-  // through this holder's rect, so the holder needs a laid out rect
-  // before the first open or the list lands a parent offset away for
-  // one frame and snaps back on the next.
+  // Holder built closed: needs rect.
   ComponentConfig root_config =
       ComponentConfig::inherit_from(config, "menu_root")
           .with_size(ComponentSize{pixels(0.f), pixels(0.f)})
@@ -84,10 +78,7 @@ AH_DEF int menu_list(UIContextCore &ctx, UIActionPort actions,
   const float bounded_h = std::min(total_h, std::max(item_h, room));
   const bool bounded = bounded_h < total_h;
 
-  // Gutter for the shortcuts. No font is reachable here, so a glyph is
-  // approximated at half the row height -- over-wide is harmless since the
-  // shortcut is right-aligned inside it. Half the menu is the ceiling: past
-  // that the label has nowhere to go and truncating the shortcut is better.
+  // Glyph ~half row; half menu ceiling.
   const float shortcut_pad = item_h * 0.25f;
   const float gutter =
       longest_shortcut == 0
@@ -99,20 +90,12 @@ AH_DEF int menu_list(UIContextCore &ctx, UIActionPort actions,
   const auto placed = overlay::place(anchor, width, bounded_h, ctx.screen_width,
                                      ctx.screen_height, preferred);
 
-  // with_absolute_position is relative to the IMMEDIATE parent, which for the
-  // list is menu_root -- not menu_root's parent. Subtracting the latter leaves
-  // menu_root's own offset in, and inside a dropdown holder that offset is the
-  // trigger's height, so every menu lands one trigger too far along.
+  // Relative to menu_root, not its parent.
   const RectangleType root_rect = entity.template get<UIComponent>().rect();
   const float local_x = placed.x - root_rect.x;
   const float local_y = placed.y - root_rect.y;
 
-  // The list is the panel: it owns the background, so rows sit flush and a
-  // separator reads as a band on a continuous surface. Square, like everything
-  // else in the menu -- a rounded panel shows through the last row whenever
-  // that row is disabled, since disabled backgrounds are translucent.
-  // A border draws inside the panel rect and layout does not inset children,
-  // so without this the rows paint over three of its four edges.
+  // Square panel; inset past border.
   const float bw = config.border_config.has_value()
                        ? config.border_config->top.thickness.value
                        : 0.f;
@@ -163,9 +146,7 @@ AH_DEF int menu_list(UIContextCore &ctx, UIActionPort actions,
   for (size_t item_index = 0; item_index < items.size(); item_index++) {
     const MenuItem &item = items[item_index];
     if (item.separator) {
-      // Transparent band: the list's surface shows through it, which is the
-      // divider. A drawn rule would need to fit a band this thin, and the
-      // theme's separator thickness is sized for full rows.
+      // Transparent band is divider.
       div(ctx, mk(list.ent(), index),
           ComponentConfig::inherit_from(config, "menu_separator")
               .with_size(ComponentSize{percent(1.0f), pixels(item_h * 0.25f)})
@@ -177,8 +158,7 @@ AH_DEF int menu_list(UIContextCore &ctx, UIActionPort actions,
       continue;
     }
 
-    // Square rows: rounding each one carves notches out of the edge it shares
-    // with its neighbour, which reads as a gap between them.
+    // Square rows: no notches.
     auto row = ComponentConfig::inherit_from(config,
                                              fmt::format("menu_item_{}", index))
                    .with_size(ComponentSize{percent(1.0f), pixels(item_h)})
@@ -201,7 +181,7 @@ AH_DEF int menu_list(UIContextCore &ctx, UIActionPort actions,
     if (config.text_color_usage != Theme::Usage::Default &&
         config.text_color_usage != Theme::Usage::Custom)
       row.with_text_color(config.text_color_usage);
-    // Labels default to centred, which walks straight into the gutter.
+    // Centred labels hit gutter.
     if (gutter > 0.f || any_marks)
       row.with_alignment(TextAlignment::Left);
     if (any_marks)
@@ -209,8 +189,7 @@ AH_DEF int menu_list(UIContextCore &ctx, UIActionPort actions,
     else if (row.label_alignment == TextAlignment::Left)
       row.with_text_inset(row_pad / ctx.theme.ui_scale, 0.f);
     if (item.disabled) {
-      // The fill sits behind the label: a disabled row's own background is
-      // muted to near-transparent and reads as a wide separator without it.
+      // Disabled fill near-transparent.
       const Color fill =
           colors::lighten(ctx.theme.from_usage(Theme::Usage::Surface), 0.06f);
       row.with_custom_background(colors::transparent())
@@ -222,9 +201,7 @@ AH_DEF int menu_list(UIContextCore &ctx, UIActionPort actions,
     if (item_el && !item.disabled)
       chosen = index;
 
-    // Accessories are children of the row so they scroll with it. The scroll
-    // measurement sums the list's own children, so anything hung on the list
-    // at a row offset would double-count that row's height.
+    // Row children: no double-count height.
     if (!item.shortcut.empty()) {
       const bool highlighted =
           !item.disabled && (ctx.mouse_was_in_subtree(item_el.ent().id) ||
@@ -306,16 +283,13 @@ AH_DEF int dropdown_menu(UIContextCore &ctx, UIActionPort actions,
                          ComponentConfig config) {
   auto [entity, parent] = deref(ep_pair);
 
-  // Container for the trigger + the menu. Uses the caller's config rather than
-  // inherit_from, which drops position -- the holder is what gets placed, and
-  // the menu anchors to its rect.
+  // Caller config: inherit drops position.
   ComponentConfig holder = config;
   holder.with_debug_name("dropdown_menu");
   init_component(ctx, ep_pair, holder, ComponentType::Div, false,
                  "dropdown_menu");
 
-  // Square too: an open menu butts straight up against the trigger, and a
-  // rounded trigger notches that seam.
+  // Square trigger: menu seam.
   if (button(ctx, mk(entity, 0),
              ComponentConfig::inherit_from(config, "dropdown_menu_trigger")
                  .with_size(ComponentSize{percent(1.0f), config.size.y_axis})
@@ -343,9 +317,7 @@ AH_DEF ElementResult popover(UIContextCore &ctx, UIActionPort actions,
                              ComponentConfig config) {
   auto [entity, parent] = deref(ep_pair);
 
-  // Built even while closed, like menu_root: the panel's screen
-  // placement is converted through this holder's rect, so the holder
-  // needs a laid out rect before the first open.
+  // Built closed: holder needs rect.
   ComponentConfig root_config =
       ComponentConfig::inherit_from(config, "popover_root")
           .with_size(ComponentSize{pixels(0.f), pixels(0.f)})
@@ -378,8 +350,7 @@ AH_DEF ElementResult popover(UIContextCore &ctx, UIActionPort actions,
   const auto placed = overlay::place(anchor, width, height, ctx.screen_width,
                                      ctx.screen_height, preferred);
 
-  // Parent-relative, against popover_root itself -- see the same conversion in
-  // menu_list for why its parent is the wrong thing to subtract.
+  // Against popover_root itself.
   const RectangleType root_rect = entity.template get<UIComponent>().rect();
 
   auto panel =
@@ -406,4 +377,4 @@ AH_DEF ElementResult popover(UIContextCore &ctx, UIActionPort actions,
   return ElementResult{true, panel.ent()};
 }
 
-} // namespace afterhours::ui::imm
+}

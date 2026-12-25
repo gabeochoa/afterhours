@@ -1,5 +1,3 @@
-// Deduction, defaults, containers, callbacks, MenuBack consumption.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/ui/disclosure.h>
@@ -41,7 +39,6 @@ enum struct GameAction {
   Fire = 113,
 };
 
-// Second shell: same bodies, separate focus.
 enum struct OtherAction {
   None,
   WidgetMod,
@@ -71,7 +68,7 @@ int count_named(const std::string &prefix) {
   return n;
 }
 
-} // namespace
+}
 
 TEST(a_closed_dropdown_leaves_menu_back_and_an_open_one_spends_it) {
   ImmTestHarness h;
@@ -97,7 +94,7 @@ TEST(a_closed_dropdown_leaves_menu_back_and_an_open_one_spends_it) {
   h.layout_only();
   CHECK(holder.ent().get<HasDropdownState>().on);
 
-  // Press asked first, spent not left to close what's under.
+  // Press spent, not left to close.
   h.begin_frame();
   ctx.mouse.pos = {1000.f, 700.f};
   ctx.mouse.just_pressed = true;
@@ -128,7 +125,6 @@ TEST(a_menu_only_spends_menu_back_from_inside) {
   CHECK(open);
   CHECK(h.find("menu_list") != nullptr);
 
-  // Focus elsewhere dismisses; press stays for focus holder.
   ctx.set_focus(h.root().id);
   ctx.last_action = GameAction::MenuBack;
   h.begin_frame();
@@ -157,7 +153,6 @@ TEST(containers_a_game_actually_has) {
   auto root = vstack(ctx, mk(h.root(), 0),
                      ComponentConfig{}.with_size({pixels(800), pixels(600)}));
 
-  // Names in four shapes, none of them copied into a list of views first.
   std::array<std::string_view, 3> views{"Day", "Week", "Month"};
   std::deque<std::string> deque{"Low", "High"};
   std::list<std::string> listed{"One", "Two", "Three"};
@@ -195,7 +190,7 @@ TEST(containers_a_game_actually_has) {
   CHECK(count_named("segmented_control_segment_") == 3);
   CHECK(h.find("stepper_value") != nullptr);
 
-  // A temporary container outlives the call it was made for.
+  // Temporary outlives its call.
   h.begin_frame();
   bool open = false;
   context_menu(ctx, mk(h.root(), 7),
@@ -217,7 +212,7 @@ TEST(state_keeps_the_first_options_and_syncs_a_new_count) {
   options = {"Renamed", "Also renamed"};
   h.begin_frame();
   emit();
-  // State copy is first build's; drawn list is caller's.
+  // State first build's; list caller's.
   CHECK(holder.ent().get<HasDropdownState>().options ==
         std::vector<std::string>({"First", "Second"}));
 
@@ -304,7 +299,7 @@ TEST(callbacks_still_see_the_typed_context_they_captured) {
   int keyed_rows = 0;
   int measured = 0;
 
-  // Row callback captures shell: why virtual list stays template.
+  // Callback captures shell: template.
   virtual_list(
       ctx, mk(h.root(), 0), 100, 26.f,
       [&](size_t i, Entity &row) {
@@ -452,7 +447,7 @@ TEST(explicit_templates_and_function_pointers) {
   ImmTestHarness h;
   auto ctx = screen_context<GameAction>();
   h.begin_frame();
-  // Invented context parameter and typed spelling remain.
+  // Typed spelling remains.
   div<UIContext<GameAction>>(ctx, mk(h.root(), 0));
   ElementResult (*build)(UIContext<GameAction> &, EntityParent,
                          ComponentConfig) = &imm::div;

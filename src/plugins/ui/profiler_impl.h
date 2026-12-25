@@ -1,6 +1,6 @@
 #pragma once
 
-// Empty without profiling, declarations too.
+// Empty without profiling.
 
 #include "profiler.h"
 
@@ -248,10 +248,10 @@ AH_DEF void profiler_panel(UIContextCore &ctx, EntityParent parent,
                 ComponentConfig{}.with_size({percent(1), expand()}), &state);
 }
 
-} // namespace imm
+}
 
-} // namespace ui
+}
 
-} // namespace afterhours
+}
 
 #endif

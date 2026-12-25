@@ -98,7 +98,7 @@ UIStylingDefaults::merge_with_defaults(ComponentType component_type,
 
 namespace detail {
 
-// Borrowed count+container+pointer; no per-frame allocation. Index walks begin().
+// Borrowed; index walks begin().
 struct StringList {
   size_t count = 0;
   const void *data = nullptr;
@@ -112,7 +112,7 @@ struct StringList {
     return at_fn(data, index);
   }
 
-  // Only where state keeps its own copy, and only on the frame it is made.
+  // Only where state keeps a copy.
   [[nodiscard]] std::vector<std::string> to_strings() const {
     std::vector<std::string> out;
     out.reserve(count);
@@ -130,7 +130,6 @@ template <typename Container> StringList string_list(const Container &items) {
           }};
 }
 
-// Same, where copying an element would copy its strings.
 template <typename Item> struct ItemList {
   size_t count = 0;
   const void *data = nullptr;
@@ -156,7 +155,7 @@ ItemList<Item> item_list(const Container &items) {
                         }};
 }
 
-// Label per index; function pointer, owns nothing.
+// Function pointer, owns nothing.
 struct LabelSource {
   void *context = nullptr;
   std::string (*call_fn)(void *, size_t) = nullptr;
@@ -170,9 +169,7 @@ template <typename Fn> LabelSource label_source(Fn &fn) {
           }};
 }
 
-// RTL mirroring (RtlWords pseudo-locale): the start side is the right.
-// Per-unit motion configs are exempt, like the text transform: their
-// spans and layout index into the original string and direction.
+// Per-unit motion exempt from RTL.
 inline bool rtl_mirroring(const ComponentConfig &config) {
   return !config.unit_motion.has_value() && !config.pseudo_locale_exempt &&
          UIStylingDefaults::get().pseudo_locale == PseudoLocale::RtlWords;
@@ -193,9 +190,7 @@ void apply_flags(Entity &entity, const ComponentConfig &config);
 
 void apply_layout(Entity &entity, const ComponentConfig &config);
 
-// Resolve the ScalingMode cascade: component > screen > app default.
-// Called during component initialization to stamp the resolved mode onto
-// the UIComponent so the autolayout system can read it without context.
+// Component > screen > app; stamped.
 void resolve_scaling_mode(Entity &entity, const UIContextCore &ctx,
                           const ComponentConfig &config);
 

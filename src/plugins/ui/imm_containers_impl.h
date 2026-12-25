@@ -1,6 +1,5 @@
 #pragma once
 
-// Borrowed StringList: container shape doesn't split dropdown.
 
 #include "imm_containers.h"
 
@@ -20,7 +19,7 @@ AH_DEF ElementResult dropdown(UIContextCore &ctx, UIActionPort actions,
 
   detail::clamp_selection_index(option_index, options.size(), "dropdown");
 
-  // State copy on first build only.
+  // State copy first build only.
   if (entity.is_missing<HasDropdownState>())
     entity.addComponent<HasDropdownState>(
         options.to_strings(), nullptr, [&](size_t opt) {
@@ -75,7 +74,6 @@ AH_DEF ElementResult dropdown(UIContextCore &ctx, UIActionPort actions,
     label.ent().template addComponentIfMissing<InFocusCluster>();
   }
 
-  // Index of the trigger button within the dropdown entity's children
   const size_t trigger_child_index = label_str.empty() ? 0 : 1;
 
   const auto on_option_click = [&](Entity &, size_t opt) {
@@ -99,22 +97,7 @@ AH_DEF ElementResult dropdown(UIContextCore &ctx, UIActionPort actions,
       ComponentConfig::DEFAULT_DROPDOWN_OPEN);
   auto drop_arrow_icon = dropdownState.on ? drop_open : drop_closed;
   auto main_button_label = fmt::format("{}{}", current_option, drop_arrow_icon);
-  // TODO hot sibling summary: previously, when a label was present to the
-  // left of the dropdown button, we passed that label entity id as a "hot
-  // sibling" to the main button so hovering/focusing the button would
-  // visually hot the label too. Implementation details we removed:
-  // - ComponentConfig had a std::vector<EntityID> hot_siblings with builder
-  //   helpers with_hot_siblings/add_hot_sibling.
-  // - Applying config added a ui::BringsHotSiblings component to the target
-  //   entity, storing those ids.
-  // - In rendering, when an entity became hot, we iterated its parent's
-  //   children and, for each sibling entity that had BringsHotSiblings
-  //   including the current entity id, we treated that sibling as hot as
-  //   well.
-  // - In this dropdown, when a label existed, we collected the label child id
-  //   and passed it via with_hot_siblings({label_id}) to the main button.
-  // Re-adding this would require restoring: ComponentConfig hot_siblings api,
-  // ui::BringsHotSiblings component, and the rendering propagation logic.
+  // TODO: hot siblings (removed; see history).
   auto trigger_config = ComponentConfig::inherit_from(config, "option 1")
                             .with_size(config_size)
                             .with_label(main_button_label)
@@ -131,16 +114,12 @@ AH_DEF ElementResult dropdown(UIContextCore &ctx, UIActionPort actions,
     dropdownState.on = !dropdownState.on;
   }
 
-  // Mark the label + main dropdown button as a focus cluster, but do not
-  // include dropdown items (they should be separately focusable when open).
+  // Items separately focusable when open.
   entity.template addComponentIfMissing<FocusClusterRoot>();
-  // Mark the main dropdown button as part of the cluster
   main_btn.ent().template addComponentIfMissing<InFocusCluster>();
 
-  // When open, show options in a tray for arrow-key navigation
   if (dropdownState.on) {
-    // Flip above the trigger when the tray would run off the bottom. Options
-    // are uniform, so the height is known before layout.
+    // Uniform options: height known pre-layout.
     const RectangleType anchor = entity.template get<UIComponent>().rect();
     const float row_height = main_btn.cmp().height() > 0.f
                                  ? main_btn.cmp().height()
@@ -166,7 +145,6 @@ AH_DEF ElementResult dropdown(UIContextCore &ctx, UIActionPort actions,
                             pixels(placed.y - anchor.y))
             .with_render_layer(config.render_layer + overlay::OVERLAY_BASE));
 
-    // Set tray selection to current option only when first opened
     if (!dropdownState.was_open_last_frame &&
         options_tray.ent().template has<HasTray>()) {
       options_tray.ent().template get<HasTray>().selection_index =
@@ -184,12 +162,11 @@ AH_DEF ElementResult dropdown(UIContextCore &ctx, UIActionPort actions,
       }
     }
 
-    // Move focus to tray when first opened
     if (!dropdownState.was_open_last_frame) {
       ctx.set_focus(options_tray.ent().id);
     }
 
-    // Press asked first, only open: closed never eats MenuBack.
+    // Closed never eats MenuBack.
     const bool outside_press =
         dropdownState.was_open_last_frame && ctx.mouse.just_pressed &&
         !is_point_inside_entity_tree(entity.id, ctx.mouse.pos);
@@ -200,7 +177,6 @@ AH_DEF ElementResult dropdown(UIContextCore &ctx, UIActionPort actions,
       ctx.set_focus(trigger_id);
     }
 
-    // Close on focus loss (handles Tab-to-close and click-outside-to-close)
     if (dropdownState.was_open_last_frame && dropdownState.on) {
       bool focus_in_dropdown = ctx.has_focus(options_tray.ent().id);
       if (!focus_in_dropdown) {
@@ -211,8 +187,6 @@ AH_DEF ElementResult dropdown(UIContextCore &ctx, UIActionPort actions,
 
   dropdownState.was_open_last_frame = dropdownState.on;
 
-  // TODO add a way to set tags directly from a bool
-  // Block clicks on elements behind the open dropdown
   if (dropdownState.on) {
     entity.enableTag(UITag::InputExclusivity);
   } else {
@@ -240,7 +214,7 @@ AH_DEF ElementResult navigation_bar(UIContextCore &ctx, EntityParent ep_pair,
   if (entity.is_missing<HasNavigationBarState>())
     entity.addComponent<HasNavigationBarState>(options.to_strings(), nullptr);
   HasNavigationBarState &navState = entity.get<HasNavigationBarState>();
-  // State keeps first-build options; sync count or growth 1->3 clamps 2 to 0.
+  // Sync option count or growth clamps.
   if (navState.options.size() != options.size())
     navState.options = options.to_strings();
   navState.set_current_index(option_index);
@@ -256,11 +230,9 @@ AH_DEF ElementResult navigation_bar(UIContextCore &ctx, EntityParent ep_pair,
                                   pixels(default_component_size.y));
     }
   }
-  // TODO - add default
   config.flex_direction = FlexDirection::Row;
-  config.with_no_wrap(); // Prevent arrow buttons from wrapping to new line
+  config.with_no_wrap();
 
-  // Prevent the parent navigation bar from getting a background color
   config.with_color_usage(Theme::Usage::None);
   init_component(ctx, ep_pair, config, ComponentType::NavigationBar, false,
                  "navigation_bar");
@@ -268,8 +240,7 @@ AH_DEF ElementResult navigation_bar(UIContextCore &ctx, EntityParent ep_pair,
   bool clicked = false;
   size_t new_index = navState.current_index();
 
-  // Use slightly under 100% total to avoid floating point precision issues
-  // in layout overflow detection (20% + 59% + 20% = 99%)
+  // 99%: float overflow detection.
   constexpr float arrow_ratio = 0.20f;
   constexpr float label_ratio = 0.59f;
 
@@ -330,7 +301,6 @@ AH_DEF ElementResult tab_container(UIContextCore &ctx, EntityParent ep_pair,
 
   detail::clamp_selection_index(active_tab, tab_labels.size(), "tab_container");
 
-  // Apply styling defaults if available
   if (config.size.is_default) {
     auto &styling_defaults = UIStylingDefaults::get();
     if (auto def = styling_defaults.find_component_config(
@@ -352,24 +322,17 @@ AH_DEF ElementResult tab_container(UIContextCore &ctx, EntityParent ep_pair,
     const std::string_view label = tab_labels[i];
     bool is_active = (i == active_tab);
 
-    // Active tab: surface color with bold text
-    // Inactive tab: slightly darkened background with muted text
     Color tab_bg =
         is_active ? ctx.theme.surface
                   : afterhours::colors::darken(ctx.theme.background, 0.92f);
     Color tab_text = is_active ? ctx.theme.font : ctx.theme.font_muted;
 
-    // Active tab: bold accent underline (4px)
-    // Inactive tab: subtle muted line to separate from content
     Color underline_color =
         is_active ? ctx.theme.accent
                   : afterhours::colors::darken(ctx.theme.background, 0.80f);
     float underline_h = is_active ? 4.0f : 1.0f;
 
-    // Tabs share the bar via expand() (even distribution), but each tab gets a
-    // min-width equal to its own label so long labels never ellipsize when the
-    // bar has room — short-label bars still look evenly split, long-label bars
-    // grow tabs to fit instead of truncating.
+    // Expand, floored at label width.
     auto tab_config =
         ComponentConfig::inherit_from(config, fmt::format("tab_{}", i))
             .with_size(ComponentSize{expand(), config.size.y_axis})
@@ -387,7 +350,6 @@ AH_DEF ElementResult tab_container(UIContextCore &ctx, EntityParent ep_pair,
       tab_config.apply_overrides_from(active_config);
 
     auto tab = button(ctx, mk(entity, i), tab_config);
-    // Content-fit floor: never shrink a tab below its label width (+ padding).
     tab.ent().template get<UIComponent>().set_min_width(
         Size{Dim::Text, 0.f, 1.f});
     if (tab) {
@@ -413,7 +375,6 @@ AH_DEF ElementResult segmented_control(UIContextCore &ctx, EntityParent ep_pair,
   const std::string accessible_name = config.label;
   config.label = "";
 
-  // Apply styling defaults if available
   if (config.size.is_default) {
     auto &styling_defaults = UIStylingDefaults::get();
     if (auto def = styling_defaults.find_component_config(
@@ -487,7 +448,6 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
                                       DecorativeFrameStyle style) {
   auto [entity, parent] = deref(ep_pair);
 
-  // Apply styling defaults if available
   if (config.size.is_default) {
     auto &styling_defaults = UIStylingDefaults::get();
     if (auto def = styling_defaults.find_component_config(
@@ -498,58 +458,46 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
     }
   }
 
-  // Resolve screen height for sizing
   float screen_height = 720.f;
   if (auto *pcr = EntityHelper::get_singleton_cmp<
           window_manager::ProvidesCurrentResolution>()) {
     screen_height = static_cast<float>(pcr->current_resolution.height);
   }
 
-  // Get frame thickness from border config or use responsive default
   Size frame_thickness_size = config.border_config.has_value()
                                   ? config.border_config->uniform_thickness()
                                   : h720(12.0f);
   float frame_thickness =
       resolve_to_pixels(frame_thickness_size, screen_height);
 
-  // Determine colors
-  // Frame color: from border config, or derive from theme
-  // Background color: from custom_color or theme
   Color frame_color = config.border_config.has_value()
                           ? config.border_config->uniform_color()
                           : ctx.theme.secondary;
   Color bg_color = config.custom_color.value_or(ctx.theme.surface);
 
-  // Initialize main container (no background - children will draw it)
   config.with_color_usage(Theme::Usage::None);
   init_component(ctx, ep_pair, config, ComponentType::DecorativeFrame, false,
                  "decorative_frame");
 
-  // Get computed size for positioning edge elements (corners, highlights)
-  // Note: On first frame, computed values may be 0 - edge elements skip
-  // rendering
+  // First frame computed may be 0.
   UIComponent &cmp = entity.template get<UIComponent>();
   float w = cmp.computed[Axis::X];
   float h = cmp.computed[Axis::Y];
   bool has_computed_size = w > 0 && h > 0;
 
-  // Inner layers fill the decorative_frame using computed pixel values
-  // This avoids percentage compounding issues across nested elements
+  // Pixels: no percentage compounding.
   float fill_w = w > 0 ? w : 100.f;
   float fill_h = h > 0 ? h : 100.f;
   ComponentSize fill_size{pixels(fill_w), pixels(fill_h)};
 
-  // An inset layer has to shrink by twice the inset, not just shift by it, or
-  // it overhangs the bottom-right instead of nesting inside the frame.
+  // Shrink twice inset, not just shift.
   auto inset_fill = [&](float px) {
     return ComponentSize{pixels(std::max(0.f, fill_w - 2.f * px)),
                          pixels(std::max(0.f, fill_h - 2.f * px))};
   };
 
   if (style == DecorativeFrameStyle::KraftPaper) {
-    // Kraft paper style: multiple layered borders with corner accents
 
-    // Outer dark border (fills the whole frame area)
     div(ctx, mk(entity, 0),
         ComponentConfig{}
             .with_size(fill_size)
@@ -558,7 +506,6 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
             .with_skip_tabbing(true)
             .with_debug_name("frame_outer"));
 
-    // Inner lighter border (creates depth)
     Color lighter_frame = colors::lighten(frame_color, 0.1f);
 
     Size inset1 = pixels(frame_thickness * 0.3f);
@@ -571,7 +518,6 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
             .with_skip_tabbing(true)
             .with_debug_name("frame_inner1"));
 
-    // Main background
     Size inset2 = pixels(frame_thickness);
     div(ctx, mk(entity, 2),
         ComponentConfig{}
@@ -582,16 +528,14 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
             .with_skip_tabbing(true)
             .with_debug_name("frame_bg"));
 
-    // Corner accents for "hand-made" feel (only render when size is computed)
     if (has_computed_size) {
       Size corner_size = h720(8.0f);
-      // Sit the accents on the frame band, clear of the rounded corner arc.
+      // Clear of rounded corner arc.
       Size corner_offset = pixels(frame_thickness);
       float corner_size_px = resolve_to_pixels(corner_size, screen_height);
       float corner_offset_px = resolve_to_pixels(corner_offset, screen_height);
       Color corner_color = colors::darken(frame_color, 0.85f);
 
-      // Top-left corner
       div(ctx, mk(entity, 3),
           ComponentConfig{}
               .with_size(ComponentSize{corner_size, corner_size})
@@ -601,7 +545,6 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
               .with_skip_tabbing(true)
               .with_debug_name("corner_tl"));
 
-      // Top-right corner
       div(ctx, mk(entity, 4),
           ComponentConfig{}
               .with_size(ComponentSize{corner_size, corner_size})
@@ -612,7 +555,6 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
               .with_skip_tabbing(true)
               .with_debug_name("corner_tr"));
 
-      // Bottom-left corner
       div(ctx, mk(entity, 5),
           ComponentConfig{}
               .with_size(ComponentSize{corner_size, corner_size})
@@ -623,7 +565,6 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
               .with_skip_tabbing(true)
               .with_debug_name("corner_bl"));
 
-      // Bottom-right corner
       div(ctx, mk(entity, 6),
           ComponentConfig{}
               .with_size(ComponentSize{corner_size, corner_size})
@@ -636,7 +577,6 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
     }
 
   } else if (style == DecorativeFrameStyle::Simple) {
-    // Simple style: just background with border
     div(ctx, mk(entity, 0),
         ComponentConfig{}
             .with_size(fill_size)
@@ -647,12 +587,10 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
             .with_debug_name("frame_simple"));
 
   } else if (style == DecorativeFrameStyle::Inset) {
-    // Inset style: sunken effect with shadow
     Color shadow_color =
         colors::opacity_pct(colors::darken(frame_color, 0.8f), 0.6f);
     Color highlight_color = colors::lighten(frame_color, 0.2f);
 
-    // Outer frame
     div(ctx, mk(entity, 0),
         ComponentConfig{}
             .with_size(fill_size)
@@ -661,13 +599,10 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
             .with_skip_tabbing(true)
             .with_debug_name("frame_outer"));
 
-    // Shadow/highlight edges - only render when size is computed
-    // (uses fixed pixel sizes to ensure edges stay within bounds)
     if (has_computed_size) {
       Size edge = h720(3.0f);
       float edge_px = resolve_to_pixels(edge, screen_height);
 
-      // Shadow edge top (spans full width)
       div(ctx, mk(entity, 1),
           ComponentConfig{}
               .with_size(ComponentSize{pixels(w), edge})
@@ -677,7 +612,6 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
               .with_skip_tabbing(true)
               .with_debug_name("frame_shadow_top"));
 
-      // Shadow edge left (spans full height)
       div(ctx, mk(entity, 2),
           ComponentConfig{}
               .with_size(ComponentSize{edge, pixels(h)})
@@ -687,7 +621,6 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
               .with_skip_tabbing(true)
               .with_debug_name("frame_shadow_left"));
 
-      // Highlight edge bottom (spans full width)
       div(ctx, mk(entity, 3),
           ComponentConfig{}
               .with_size(ComponentSize{pixels(w), edge})
@@ -697,7 +630,6 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
               .with_skip_tabbing(true)
               .with_debug_name("frame_highlight_bottom"));
 
-      // Highlight edge right (spans full height)
       div(ctx, mk(entity, 4),
           ComponentConfig{}
               .with_size(ComponentSize{edge, pixels(h)})
@@ -708,7 +640,6 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
               .with_debug_name("frame_highlight_right"));
     }
 
-    // Inner background
     Size inset = pixels(frame_thickness);
     div(ctx, mk(entity, 5),
         ComponentConfig{}
@@ -723,8 +654,8 @@ AH_DEF ElementResult decorative_frame(UIContextCore &ctx, EntityParent ep_pair,
   return ElementResult{false, entity};
 }
 
-} // namespace imm
+}
 
-} // namespace ui
+}
 
-} // namespace afterhours
+}

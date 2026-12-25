@@ -138,8 +138,8 @@ AH_DEF ElementResult line_chart(UIContextCore &ctx, EntityParent parent,
   return div(ctx, parent, config);
 }
 
-} // namespace imm
+}
 
-} // namespace ui
+}
 
-} // namespace afterhours
+}
