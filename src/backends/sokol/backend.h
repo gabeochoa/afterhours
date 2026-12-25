@@ -1027,7 +1027,7 @@ struct MetalPlatformAPI {
   }
 
   // ── Screenshots ──
-  // Headless writes the render target; windowed throws. Defined below.
+  // Headless writes the render target; windowed throws.
   static void take_screenshot(const char *filename);
   static void set_render_texture_filter(RenderTextureType &rt, int filter) {
     const bool point = (filter == TEXTURE_FILTER_POINT);
@@ -1645,7 +1645,6 @@ inline AutoRegister auto_register{};
 
 } // namespace afterhours::graphics
 
-// A window's swapchain image belongs to the compositor; only headless reads back.
 inline void
 afterhours::graphics::MetalPlatformAPI::take_screenshot(const char *filename) {
   namespace g = afterhours::graphics;
