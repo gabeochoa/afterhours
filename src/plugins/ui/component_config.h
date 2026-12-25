@@ -1014,7 +1014,6 @@ struct ComponentConfig {
     return *this;
   }
 
-  // Opt-in offscreen pass; unturned containers are unchanged.
   ComponentConfig &with_rotated_clip(bool enabled = true) {
     rotated_clip = enabled;
     return *this;

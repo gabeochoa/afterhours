@@ -267,7 +267,7 @@ static inline EntityClip entity_clip(const Entity &entity,
   return clip;
 }
 
-// Close before outside paint to keep the composite in paint order.
+// Close before outside paint, or paint order breaks.
 struct ClipSession {
   ::afterhours::detail::RotatedClipDetour detour;
   ClipChain chain;

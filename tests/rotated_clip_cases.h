@@ -192,7 +192,7 @@ inline void check_card(bool batched) {
   CHECK(near(f.pixel(f.at(352, 212)), BACKDROP));
 }
 
-} // namespace rotated_clip_cases
+}
 
 using namespace rotated_clip_cases;
 

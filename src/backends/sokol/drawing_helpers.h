@@ -763,7 +763,6 @@ inline void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_sh
 inline void end_shader_mode() { graphics::end_shader_mode(); }
 
 inline void begin_scissor_mode(int x, int y, int w, int h) {
-  // Scissor operates in framebuffer pixels; scale logical coords by DPI.
   // Headless reports dpi 1 even when supersampled.
   const float dpi = graphics::metal_detail::g_headless
                         ? static_cast<float>(graphics::render_scale())
@@ -1639,7 +1638,7 @@ inline void end_offscreen_detour() {
   sg_commit();
   begin_texture_mode(graphics::metal_detail::g_headless_rt);
 }
-} // namespace detail
+}
 
 // Textured quad with the blur.fs weights; direction (0,0) copies exactly.
 struct TexturedQuadParams {

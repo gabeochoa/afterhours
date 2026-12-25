@@ -129,7 +129,7 @@ inline int &render_scale() {
 }
 
 namespace detail {
-// Scissors can't ride a matrix; matrix pushers record scale+translate here.
+// Scissors can't ride a matrix, so pushers record it here.
 struct ScissorTransform {
   float scale = 1.f;
   float translate_x = 0.f;
@@ -151,7 +151,7 @@ inline ScissorTransform &scissor_transform() {
   static ScissorTransform t;
   return t;
 }
-} // namespace detail
+}
 } // namespace afterhours::graphics
 
 namespace afterhours {

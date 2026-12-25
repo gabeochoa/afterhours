@@ -387,7 +387,7 @@ inline bool begin_offscreen_detour(graphics::RenderTextureType &,
   return false;
 }
 inline void end_offscreen_detour() {}
-} // namespace detail
+}
 
 inline void begin_texture_mode(graphics::RenderTextureType &) {
   log_error("@notimplemented begin_texture_mode");

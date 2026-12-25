@@ -38,7 +38,6 @@ static inline RectangleType intersect_rects(const RectangleType &a,
   return rect::intersection(a, b);
 }
 
-// Clip containers; include_self=false keeps a focus ring outside its own clip.
 template <typename Fn>
 static inline void for_each_clip_container(const Entity &entity,
                                            bool include_self, Fn &&fn) {
@@ -77,7 +76,6 @@ static inline RectangleType clip_container_rect(const Entity &container) {
   return rect;
 }
 
-// Shared by render and hit testing, so clipped rows aren't clickable.
 static inline std::pair<bool, RectangleType>
 compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
   bool found = false;
@@ -91,7 +89,6 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
   return {found, result};
 }
 
-// Non-opted ancestors keep their old scissor rectangle.
 struct ClipChain {
   std::vector<RotatedClipShape> shapes;
   [[nodiscard]] bool exact() const {

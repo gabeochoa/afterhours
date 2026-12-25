@@ -914,7 +914,7 @@ inline void end_offscreen_detour() {
   set_logical_ortho(0.f, frame.texture.width / s, frame.texture.height / s,
                     0.f);
 }
-} // namespace detail
+}
 
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &dst, RectangleType src) {
   raylib::rlDrawRenderBatchActive();

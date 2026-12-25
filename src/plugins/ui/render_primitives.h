@@ -1256,7 +1256,6 @@ public:
       }
 
       case RenderPrimitiveType::RotatedClipEnd: {
-        // Same chain, same pass.
         if (detour.active && i + 1 < commands.size() &&
             commands[i + 1].type == RenderPrimitiveType::RotatedClipStart) {
           const auto &next = commands[i + 1].data.rotated_clip;

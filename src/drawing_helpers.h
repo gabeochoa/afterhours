@@ -902,7 +902,7 @@ struct RenderTarget {
   };
 };
 
-// Frame-logical coordinates; an active camera isn't included.
+// Frame-logical; an active camera isn't included.
 struct RotatedClipShape {
   RectangleType rect{};
   float rotation = 0.f;
@@ -955,7 +955,7 @@ inline bool rotated_clip_supported() {
 }
 
 namespace detail {
-// Leaked on purpose: a static destructor would outlive the GPU context.
+// Leaked: a static destructor would outlive the GPU context.
 struct ClipTargetPool {
   std::uint64_t epoch = 0;
   std::vector<std::unique_ptr<RenderTarget>> targets;
@@ -1043,7 +1043,7 @@ struct RotatedClipDetour {
   blend::Mode previous_blend = blend::Mode::Alpha;
   blend::Separate previous_separate;
 
-  // Raylib alpha would record quarter alpha for half-transparent content.
+  // Separate blend: raylib alpha would quarter half alpha.
   void apply_content_blend() { set_blend_mode_separate(blend::Separate{}); }
 
   bool begin(std::span<const RotatedClipShape> wanted) {
@@ -1111,9 +1111,9 @@ struct RotatedClipDetour {
     target = nullptr;
   }
 };
-} // namespace detail
+}
 
-// False without drawing where the frame can't resume; caller picks fallback.
+// False runs nothing; the caller picks a fallback.
 template <typename Fn>
 inline bool with_rotated_clip(std::span<const RotatedClipShape> shapes,
                               Fn &&fn) {
