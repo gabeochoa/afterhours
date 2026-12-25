@@ -22,6 +22,7 @@
 #include <afterhours/ah.h>
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
+#include <afterhours/src/plugins/crash_handler.h>
 #include <afterhours/src/plugins/texture_manager.h>
 
 using namespace afterhours;
@@ -253,6 +254,8 @@ static void frame() {
 }
 
 int main() {
+  // Keep this included: the example only built while it wasn't.
+  crash::install("afterhours-web-crash.txt");
   std::srand(1234);
 
   systems.register_update_system(std::make_unique<MovementSystem>());
