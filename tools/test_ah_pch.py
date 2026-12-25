@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""ah_pch.py rule tests, no compiler. Run: python3 -m unittest test_ah_pch"""
 
 from __future__ import annotations
 
@@ -107,7 +106,7 @@ class PathTests(unittest.TestCase):
         self.assertEqual(len({base, *cases}), 6)
 
     def test_sdk_changes_the_name(self):
-        # The SDK changes the triple; clang rejects the old PCH.
+        # SDK changes the triple; clang rejects the old PCH.
         header = ah_pch.generated_header("ecs", "raylib", [], [], warm=False)
         with mock.patch.dict(os.environ, {"SDKROOT": "/one.sdk"}):
             one = ah_pch.pch_path(self.args(), [], header, "clang")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a per-configuration clang PCH for afterhours (docs/build-speed.md)."""
+"""Generate a per-configuration clang PCH."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ PROFILE_INCLUDES = {
 # graphics.h #errors without a graphics API.
 NO_GRAPHICS_BACKENDS = {"none", "psx"}
 
-# Instantiate DefaultAction setup/render, not just parse the UI.
+# Instantiate setup/render, not just parse.
 WARM_UI = """
 namespace ah_pch_warm {
 inline void warm_default_action(afterhours::SystemManager &systems) {
@@ -52,7 +52,7 @@ inline void warm_default_action(afterhours::SystemManager &systems) {
   afterhours::ui::register_batched_render_systems<
       afterhours::ui::DefaultAction>(systems);
 }
-} // namespace ah_pch_warm
+}
 """
 
 LANGUAGES = {
@@ -60,7 +60,6 @@ LANGUAGES = {
     "objective-c++": "objective-c++-header",
 }
 
-# Output/depfile flags: dropped, not refused (makefiles share one list).
 DROPPED_WITH_ARGUMENT = {"-o", "-MF", "-MT", "-MQ", "-MJ"}
 DROPPED = {"-c", "-MD", "-MMD", "-MP", "-M", "-MM", "-MG", "-S", "-E",
            "-fpch-instantiate-templates", "-fno-pch-timestamp"}
@@ -82,13 +81,12 @@ HOST_TYPE_MACROS = {
     "RectangleType", "TextureType", "ColorType", "FontType",
     "BoundingBoxType", "MeshType",
 }
-# Nothing in src/ reads these; example sections gate non-profile headers.
 SAFE_MACROS = {
     "AFTER_HOURS_IMM_UI", "AFTER_HOURS_SYSTEM", "AFTER_HOURS_ENTITY_HELPER",
     "AFTER_HOURS_ENTITY_QUERY",
 }
 SAFE_MACRO_PREFIX = "AFTER_HOURS_EXAMPLE_"
-# Never source-safe: host log macros/one TU's definitions must not leak.
+# Host log macros/one TU's definitions must not leak.
 ALWAYS_REFUSED = {
     "AFTER_HOURS_REPLACE_LOGGING", "AFTER_HOURS_REPLACE_VALIDATE",
     "SOKOL_IMPL", "log_trace", "log_info", "log_warn", "log_error",
@@ -102,7 +100,6 @@ def fail(message: str) -> int:
 
 
 def normalize_flags(flags: list[str]) -> list[str]:
-    """Compile flags minus output and depfile spelling, order preserved."""
     if flags and flags[0] == "--":
         flags = flags[1:]
     out: list[str] = []
@@ -139,7 +136,7 @@ def normalize_flags(flags: list[str]) -> list[str]:
 
 
 def defines_from(flags: list[str]) -> dict[str, str]:
-    """Command-line -D values. `-DX` is 1 and `-DX=` is empty, as in clang."""
+    """`-DX` is 1, `-DX=` empty, as in clang."""
     defines: dict[str, str] = {}
     i = 0
     while i < len(flags):
@@ -167,7 +164,6 @@ def defines_from(flags: list[str]) -> dict[str, str]:
 
 
 def configuration_flags(backend: str, flags: list[str]) -> list[str]:
-    """Caller flags plus the backend define, refusing a second backend."""
     defines = defines_from(flags)
     present = {name for spellings in BACKEND_SPELLINGS.values()
                for name in spellings if name in defines}
@@ -279,7 +275,6 @@ def build(args: argparse.Namespace, flags: list[str], header: str,
           pch: Path) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    # <afterhours/...> must resolve to this checkout, whatever its name.
     include_root = out / ".include"
     include_root.mkdir(exist_ok=True)
     link = include_root / "afterhours"
@@ -289,7 +284,7 @@ def build(args: argparse.Namespace, flags: list[str], header: str,
         link.symlink_to(ROOT, target_is_directory=True)
 
     header_path = pch.with_suffix(".h")
-    # Parallel makes share the directory, so lock a file.
+    # Parallel makes share the directory.
     with open(str(pch) + ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         write_if_changed(header_path, header)
@@ -356,7 +351,6 @@ def branch_is_dead(conditions: list[str], defines: dict[str, str]) -> bool:
 
 def source_problems(path: Path, defines: dict[str, str],
                     seen: set[Path] | None = None) -> list[str]:
-    """Why this file can't use the PCH; follows quoted includes outside src/vendor."""
     seen = set() if seen is None else seen
     path = path.resolve()
     if path in seen:
