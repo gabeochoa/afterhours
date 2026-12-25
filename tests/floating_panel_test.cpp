@@ -1,6 +1,4 @@
-// Opens real panels on a real window server (sokol stays headless), so
-// don't run it on a shared desktop. Skips with no GPU or window server;
-// --png <path> also photographs the panel.
+// Opens real panels; don't run on a shared desktop. --png shoots it.
 
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) &&    \
     !defined(AFTER_HOURS_USE_SOKOL)
@@ -92,7 +90,6 @@ static void scene(int w, int h) {
 }
 
 static bool write_window_png(NSWindow *window, const char *path) {
-  // ScreenCaptureKit is an async permission flow; this is one command.
   const std::string command = "/usr/sbin/screencapture -x -o -l " +
                               std::to_string([window windowNumber]) + " '" +
                               path + "' 2>/dev/null";

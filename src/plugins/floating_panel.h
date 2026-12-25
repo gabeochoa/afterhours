@@ -1,7 +1,6 @@
 #pragma once
 
-// A nonactivating panel, not a second UI root: drawing helpers in, an
-// input queue out. docs/second_window.md prices the rest.
+// Not a second UI root; docs/second_window.md covers the rest.
 
 #include <algorithm>
 #include <cstdint>
@@ -18,7 +17,6 @@
 namespace afterhours {
 
 #if defined(AFTER_HOURS_SOKOL)
-// From the sokol drawing helpers; declared here, not included.
 graphics::RenderTextureType load_render_texture(int width, int height);
 void unload_render_texture(graphics::RenderTextureType &rt);
 void begin_texture_mode(graphics::RenderTextureType &rt);
@@ -42,7 +40,7 @@ struct Config {
   int y = -1;
   bool resizable = true;
   bool closable = true;
-  bool takes_keyboard = false; // a palette asks; a status panel shouldn't
+  bool takes_keyboard = false;
   bool always_on_top = true;
   bool joins_all_spaces = true;
 };
@@ -214,8 +212,7 @@ public:
     return out;
   }
 
-  // Draw outside the main window's pass: a texture pass ends the pass it
-  // finds, and nothing puts the swapchain back.
+  // Draw outside the main pass; nothing restores the swapchain.
   std::optional<std::pair<int, int>> begin() {
 #ifdef AFTERHOURS_FLOATING_PANEL_LIVE
     if (!panel_ || drawing_)

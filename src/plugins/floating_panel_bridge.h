@@ -1,7 +1,6 @@
 #pragma once
 
-// Light C seam, so the platform unit doesn't get the graphics headers and
-// the public side doesn't get AppKit. Logical points, y down, throughout.
+// Logical points, y down; keeps AppKit and graphics headers apart.
 
 #include <cstdint>
 

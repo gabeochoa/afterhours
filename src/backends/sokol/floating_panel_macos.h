@@ -231,7 +231,7 @@ void *ah_panel_open(const AhPanelConfig *config) {
   [NSApplication sharedApplication];
   NSScreen *screen = [NSScreen mainScreen];
   if (!screen)
-    return nullptr; // no window server
+    return nullptr;
 
   NSWindowStyleMask style = NSWindowStyleMaskTitled |
                             NSWindowStyleMaskNonactivatingPanel |
@@ -367,7 +367,6 @@ bool ah_panel_present(void *handle, std::uint32_t sokol_image_id, int width,
   auto *state = static_cast<AhPanelState *>(handle);
   if (!state || !sokol_image_id || width <= 0 || height <= 0 || !sg_isvalid())
     return false;
-  // The caller committed sokol already; committing again would assert.
   const sg_mtl_image_info info = sg_mtl_query_image_info({sokol_image_id});
   id<MTLTexture> source = (__bridge id<MTLTexture>)info.tex[info.active_slot];
   CAMetalLayer *layer = (CAMetalLayer *)[state->view layer];

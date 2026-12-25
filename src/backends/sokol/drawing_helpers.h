@@ -1882,8 +1882,7 @@ inline bool capture_render_texture(const graphics::RenderTextureType &rt,
 }
 
 namespace graphics::metal_detail {
-// Sokol asserts on a commit with no command buffer, so commit only
-// when a pass actually reached it.
+// Sokol asserts on a commit with no command buffer.
 inline void commit_pending_frame() {
   if (!g_pass_active && g_frame_dirty) {
     sg_commit();
