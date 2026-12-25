@@ -17,6 +17,8 @@ struct timer : developer::Plugin {
     float current_time = 0.0f;
     bool auto_reset = false;
     bool paused = false;
+    int pending = 0;
+    bool fired_since_reset = false;
 
     HasTimer() = default;
     explicit HasTimer(float reset_time, bool auto_reset = false)
@@ -35,9 +37,24 @@ struct timer : developer::Plugin {
       return std::max(0.0f, reset_time - current_time);
     }
 
-    void reset() { current_time = 0.0f; }
+    void reset() {
+      current_time = 0.0f;
+      pending = 0;
+      fired_since_reset = false;
+    }
 
-    void set_time(float time) { current_time = time; }
+    void set_time(float time) {
+      current_time = time;
+      fired_since_reset = false;
+    }
+
+    [[nodiscard]] int pending_fires() const { return pending; }
+
+    int consume_fires() {
+      const int fires = pending;
+      pending = 0;
+      return fires;
+    }
 
     void add_time(float delta) {
       if (!paused) {
@@ -49,19 +66,33 @@ struct timer : developer::Plugin {
 
     void resume() { paused = false; }
 
-    // Returns true if timer triggered (reached reset_time)
+    // Record every fire for consume_fires(), carrying overshoot.
+    int advance(float delta) {
+      if (paused)
+        return 0;
+      current_time += delta;
+      if (reset_time <= 0.0f || !auto_reset) {
+        if (fired_since_reset || (reset_time > 0.0f && !is_ready()))
+          return 0;
+        fired_since_reset = true;
+        pending += 1;
+        return 1;
+      }
+      if (current_time < reset_time)
+        return 0;
+      const int fires = static_cast<int>(current_time / reset_time);
+      current_time -= static_cast<float>(fires) * reset_time;
+      pending += fires;
+      return fires;
+    }
+
+    // Manual: report this call's fire instead of leaving it pending.
     bool update(float delta) {
       if (paused)
         return false;
-
-      current_time += delta;
-      if (is_ready()) {
-        if (auto_reset) {
-          reset();
-        }
-        return true;
-      }
-      return false;
+      const int fires = advance(delta);
+      pending -= fires;
+      return fires > 0 || is_ready();
     }
   };
 
@@ -69,20 +100,46 @@ struct timer : developer::Plugin {
   struct TriggerOnDt : BaseComponent {
     float reset;
     float current;
+    int pending = 0;
 
     explicit TriggerOnDt(float time_to_pass)
         : reset(time_to_pass), current(0.0f) {}
 
-    [[nodiscard]] bool test(float dt) {
-      current += dt;
-      if (current >= reset) {
-        current = 0.0f;
-        return true;
-      }
-      return false;
+    [[nodiscard]] int pending_fires() const { return pending; }
+
+    int consume_fires() {
+      const int fires = pending;
+      pending = 0;
+      return fires;
     }
 
-    void reset_timer() { current = 0.0f; }
+    // Record every fire for consume_fires(), carrying overshoot.
+    int advance(float dt) {
+      current += dt;
+      if (reset <= 0.0f) {
+        current = 0.0f;
+        pending += 1;
+        return 1;
+      }
+      if (current < reset)
+        return 0;
+      const int fires = static_cast<int>(current / reset);
+      current -= static_cast<float>(fires) * reset;
+      pending += fires;
+      return fires;
+    }
+
+    // Manual only: also running the update system advances it twice a frame.
+    [[nodiscard]] bool test(float dt) {
+      const int fires = advance(dt);
+      pending -= fires;
+      return fires > 0;
+    }
+
+    void reset_timer() {
+      current = 0.0f;
+      pending = 0;
+    }
   };
 
   // Earliest pending deadline across registered timers, in seconds (the same
@@ -108,7 +165,7 @@ struct timer : developer::Plugin {
   struct TimerUpdateSystem : System<HasTimer> {
     virtual void for_each_with(Entity &, HasTimer &timer,
                                float delta) override {
-      timer.update(delta);
+      timer.advance(delta);
     }
   };
 
@@ -116,7 +173,7 @@ struct timer : developer::Plugin {
   struct TriggerUpdateSystem : System<TriggerOnDt> {
     virtual void for_each_with(Entity &, TriggerOnDt &trigger,
                                float delta) override {
-      trigger.test(delta);
+      trigger.advance(delta);
     }
   };
 
