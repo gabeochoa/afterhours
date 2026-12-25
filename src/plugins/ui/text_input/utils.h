@@ -24,6 +24,7 @@ namespace text_input {
 using afterhours::ui::utf8_char_length;
 using afterhours::ui::is_valid_utf8;
 using afterhours::ui::sanitize_utf8;
+using afterhours::ui::codepoint_to_utf8;
 
 
 // Get number of bytes in a UTF-8 character starting at pos
@@ -63,29 +64,6 @@ inline int utf8_to_codepoint(const std::string &str, size_t pos) {
            ((b(2) & 0x3F) << 6) | (b(3) & 0x3F);
   }
   return 0;
-}
-
-// Encode Unicode codepoint to UTF-8
-inline std::string codepoint_to_utf8(int cp) {
-  std::string r;
-  if (cp < 0)
-    return r;
-  if (cp < 0x80) {
-    r += static_cast<char>(cp);
-  } else if (cp < 0x800) {
-    r += static_cast<char>(0xC0 | ((cp >> 6) & 0x1F));
-    r += static_cast<char>(0x80 | (cp & 0x3F));
-  } else if (cp < 0x10000) {
-    r += static_cast<char>(0xE0 | ((cp >> 12) & 0x0F));
-    r += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    r += static_cast<char>(0x80 | (cp & 0x3F));
-  } else if (cp < 0x110000) {
-    r += static_cast<char>(0xF0 | ((cp >> 18) & 0x07));
-    r += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-    r += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    r += static_cast<char>(0x80 | (cp & 0x3F));
-  }
-  return r;
 }
 
 // Convert between UTF-8 byte offsets (the state model) and codepoint
