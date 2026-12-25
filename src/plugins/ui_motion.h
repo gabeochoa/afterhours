@@ -77,7 +77,7 @@ struct MotionRule {
   std::optional<motion::Mode> exit_mode{};
   std::array<std::optional<motion::Mode>, kMotionProperties> property_modes{};
   std::optional<motion::Mode> background_mode{};
-  std::optional<size_t> appear_key; // a new key is a new appearance
+  std::optional<size_t> appear_key; // new key=new appearance
 
   MotionRule &with_mode(MotionProperty p, motion::Mode m) {
     property_modes[static_cast<size_t>(p)] = std::move(m);
@@ -104,7 +104,7 @@ inline motion::Mode sanitise_mode(motion::Mode mode, size_t i) {
       case MotionProperty::Opacity: sp->rest_delta = 0.005f; break;
       case MotionProperty::Rotation: sp->rest_delta = 0.05f; break;
       case MotionProperty::Blur: sp->rest_delta = 0.1f; break;
-      default: sp->rest_delta = 0.5f; break; // translate / radius, px
+      default: sp->rest_delta = 0.5f; break;
       }
     }
   }
@@ -409,7 +409,7 @@ inline MotionValues apply_motion_inputs(MotionInputs in, Entity &entity,
         i == static_cast<size_t>(MotionProperty::Opacity);
     tr.essential(t.essential).reduced_fade(is_opacity);
     if (reduced && !t.essential && !is_opacity) {
-      tr.from(t.pulse_rest.value_or(t.value)); // transforms land
+      tr.from(t.pulse_rest.value_or(t.value));
       continue;
     }
     const motion::Mode mode = reduced && !t.essential ? fade : t.mode;
