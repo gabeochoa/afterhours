@@ -1,0 +1,9 @@
+# Add an example only after it passes none, raylib and sokol.
+catalog/ui/alert
+catalog/ui/controlled_widgets
+catalog/ui/disclosure
+catalog/ui/grapheme_editing
+catalog/ui/menu_styling
+catalog/ui/pagination
+catalog/ui/rating
+catalog/ui/segmented_control

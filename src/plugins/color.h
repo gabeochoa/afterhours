@@ -12,11 +12,7 @@
 
 namespace afterhours {
 
-#ifdef AFTER_HOURS_USE_RAYLIB
-using Color = raylib::Color;
-#else
 using Color = ColorType;
-#endif
 
 namespace colors {
 using afterhours::Color;
