@@ -709,7 +709,6 @@ $(YYJSON_OBJ): ../vendor/yyjson/yyjson.c ../vendor/yyjson/yyjson.h
 
 # Exceptions. A rule with prerequisites and no recipe adds to the pattern rule
 # above instead of replacing it.
-# Any target declared with prerequisites and no recipe adds to the pattern rule.
 $(OUT)/access_key_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/ui_update_lifecycle_single_test: ui_update_lifecycle_single_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@

@@ -106,7 +106,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
     EntityID id = entity.get<UIComponent>().children[trigger_child_index];
     Entity &trigger = UICollectionHolder::getEntityForIDEnforce(id);
-    // set_label clears stale underline.
     trigger.get<ui::HasLabel>().set_label(
         fmt::format("{}{}", std::string(options[opt]),
                     config.dropdown_closed_indicator.value_or(

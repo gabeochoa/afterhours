@@ -21,7 +21,6 @@ namespace imm {
 enum class MenuMark { None, Check, Radio };
 
 struct MenuItem {
-  // & marks key; literal R&&D.
   std::string label;
   std::string shortcut;      // right-aligned hint, e.g. "Cmd+S"
   bool separator = false;    // a rule; not selectable, ignores label
@@ -228,7 +227,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                                             scaling, ctx.theme.ui_scale,
                                             ctx.screen_height);
 
-  // Only Alt-activation surface; first enabled row.
+  // First enabled row wins.
   int chosen = kNoMenuSelection;
   if (input::is_key_down(keys::LEFT_ALT) ||
       input::is_key_down(keys::RIGHT_ALT)) {

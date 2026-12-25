@@ -114,8 +114,8 @@ inline std::string pseudo_localize_line(std::string_view line,
   const size_t index = static_cast<size_t>(underline_index);
   const size_t length = static_cast<size_t>(underline_length);
 
-  size_t line_start = 0;     // in `text`
-  size_t new_line_start = 0; // in the localized text
+  size_t line_start = 0;
+  size_t new_line_start = 0;
   while (true) {
     const size_t nl = text.find('\n', line_start);
     const size_t line_end = nl == std::string_view::npos ? text.size() : nl;
@@ -135,7 +135,7 @@ inline std::string pseudo_localize_line(std::string_view line,
             in_line + length <= word_at + words[w].size())
           return static_cast<int>(new_line_start + reversed_offset +
                                    (in_line - word_at));
-        reversed_offset += words[w].size() + 1; // word + joining space
+        reversed_offset += words[w].size() + 1;
       }
       return -1;
     }

@@ -23,7 +23,6 @@
 namespace afterhours {
 namespace ui {
 
-// Shared immediate/batched underline.
 inline RectangleType access_underline_rect(float text_x, float text_y,
                                            float text_h, float prefix_w,
                                            float glyph_w) {

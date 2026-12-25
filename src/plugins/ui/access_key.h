@@ -1,6 +1,6 @@
 #pragma once
 
-// First '&' marks whole grapheme; && literal, trailing/space/control/lone-mark/invalid literal.
+// First '&' marks a grapheme; &&/trailing/space/control/invalid stay literal.
 // Menu rows only activate; other widgets underline only.
 // Accented Latin folds base; unmapped graphemes return key 0.
 
@@ -134,7 +134,7 @@ inline int key_code_for_access_char(char c) {
 
 struct AccessUnderlineSpan {
   size_t begin = 0;
-  size_t end = 0; // one past the marked grapheme
+  size_t end = 0;
 };
 
 // Stale/out-of-range nullopt. Length 0 derives containing grapheme.
