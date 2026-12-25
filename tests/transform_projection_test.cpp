@@ -187,7 +187,7 @@ void check_feather(bool batched) {
   CHECK(edge < 30);
   CHECK(half > 80 && half < 180);
   CHECK(solid > 230);
-  CHECK(pixel_at(cap, 90, 175).r == 0); // and nothing leaked outside
+  CHECK(pixel_at(cap, 90, 175).r == 0);
 }
 
 void check_label_skew(bool batched) {
@@ -234,7 +234,7 @@ void check_label_skew(bool batched) {
   CHECK(bounds.x < 100.f);
 }
 
-} // namespace
+}
 
 TEST(imm_perspective_converges) { check_perspective(false); }
 TEST(batched_perspective_converges) { check_perspective(true); }
@@ -253,7 +253,7 @@ TEST(orthographic_tilt_does_not_converge) {
   div(h.context(), mk(h.root(), 0), panel_cfg().with_rotate_y(60.f));
   const auto cap = render(h, true);
   const RectangleType ink = ink_bounds(cap, Color{255, 0, 0, 255});
-  CHECK(std::fabs(ink.width - 100.f) < 3.f); // 200 * cos(60)
+  CHECK(std::fabs(ink.width - 100.f) < 3.f);
   CHECK(std::fabs(ink.height - 150.f) < 3.f);
   const int left = ink_height_at(cap, static_cast<int>(ink.x) + 4,
                                  Color{255, 0, 0, 255});

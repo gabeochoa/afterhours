@@ -424,7 +424,6 @@ struct HasUIModifiers : BaseComponent {
     return total_scale_x() != 1.0f || total_scale_y() != 1.0f;
   }
 
-  // Scale, skew, tilt, rotation about the origin, then translation.
   [[nodiscard]] Transform2D local_transform(RectangleType rect) const {
     const Vector2Type pivot{rect.x + rect.width * origin_x,
                             rect.y + rect.height * origin_y};

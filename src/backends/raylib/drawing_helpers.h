@@ -652,7 +652,7 @@ inline void push_rotation(float centerX, float centerY, float rotation) {
 // Pop rotation transform
 inline void pop_rotation() { raylib::rlPopMatrix(); }
 
-// rlgl CPU matrix drops w; projective/clip work needs this shader (replaces caller shader).
+// rlgl drops w; this shader replaces the caller's.
 namespace detail_transform_shader {
 struct Level {
   bool shader = false;
@@ -740,7 +740,7 @@ inline void apply(const Level &level) {
         graphics::SHADER_UNIFORM_FLOAT, count);
   }
 }
-} // namespace detail_transform_shader
+}
 
 inline bool clip_masks_supported() { return true; }
 
