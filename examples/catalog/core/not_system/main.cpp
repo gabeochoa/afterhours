@@ -8,7 +8,6 @@
 #include "../../../../ah.h"
 #include "../../shared/vector.h"
 
-// Not<SkipMe> filters; only positive components reach for_each_with.
 
 namespace afterhours {
 
