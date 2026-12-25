@@ -10,6 +10,7 @@
 #include "../ecs.h"
 #include "../core/system.h"
 #include "../developer.h"
+#include "../function_ref.h"
 #include "../logging.h"
 #include "../type_name.h"
 #include "files.h"
@@ -71,6 +72,59 @@ using BitsInputAdapter = bitsery::InputBufferAdapter<BitsBuffer>;
 namespace afterhours {
 namespace fs = std::filesystem;
 
+namespace settings_detail {
+
+// Log words byte-identical.
+inline std::string read_all(std::ifstream &ifs) {
+  return std::string((std::istreambuf_iterator<char>(ifs)),
+                     std::istreambuf_iterator<char>());
+}
+
+inline void not_initialized() {
+  log_error("Settings plugin not initialized. Call "
+            "settings::init<SettingsData>() "
+            "first.");
+}
+
+inline bool load_file_core(const fs::path &settings_path,
+                           std::string_view type, std::string_view loaded,
+                           std::string_view parse_error,
+                           FunctionRef<void(std::ifstream &)> apply) {
+  try {
+    std::ifstream ifs(settings_path);
+    if (!ifs.is_open()) {
+      log_warn("Failed to open settings file: {}",
+               settings_path.string().c_str());
+      return false;
+    }
+    apply(ifs);
+    log_info("{} {}: {}", type, loaded, settings_path.string().c_str());
+    return true;
+  } catch (const std::exception &e) {
+    log_error("{}: {}", parse_error, e.what());
+    return false;
+  }
+}
+
+inline bool save_file_core(
+    const fs::path &settings_path, std::string_view type,
+    std::string_view saved, std::string_view serialize_error,
+    FunctionRef<std::string()> serialize,
+    FunctionRef<void(const std::string &)> committed = {}) {
+  try {
+    const std::string content = serialize();
+    if (!files::write_string_atomic(settings_path, content)) return false;
+    if (committed) committed(content);
+    log_info("{} {}: {}", type, saved, settings_path.string().c_str());
+    return true;
+  } catch (const std::exception &e) {
+    log_error("{}: {}", serialize_error, e.what());
+    return false;
+  }
+}
+
+}
+
 struct settings : developer::Plugin {
   // Template-based settings component for game-specific data
   // SettingsData must have serialization methods based on selected format:
@@ -115,9 +169,45 @@ struct settings : developer::Plugin {
     return files_provider ? files_provider->get_save_path()
                           : fs::current_path();
   }
+  static fs::path resolve_path(const std::string &settings_file) {
+    return root_path() / fs::path(settings_file);
+  }
+
   template <typename SettingsData>
   static fs::path resolve_path(const ProvidesSettings<SettingsData> *provider) {
-    return root_path() / fs::path(provider->settings_file);
+    return resolve_path(provider->settings_file);
+  }
+
+  // Startup quiet; explicit isn't.
+  static bool load_settings_core(
+      const std::string &settings_file, bool warn_if_empty,
+      FunctionRef<bool(const fs::path &)> load_at) {
+    if (settings_file.empty()) {
+      if (warn_if_empty) log_warn("Settings file not specified");
+      return false;
+    }
+    const fs::path settings_path = resolve_path(settings_file);
+    std::ifstream ifs(settings_path);
+    if (!ifs.is_open()) {
+      log_warn("Failed to find settings file: {}",
+               settings_path.string().c_str());
+      return false;
+    }
+    log_trace("Reading settings file: {}", settings_path.string().c_str());
+    return load_at(settings_path);
+  }
+
+  static bool save_settings_core(
+      const std::string &settings_file,
+      FunctionRef<bool(const fs::path &)> save_at) {
+    if (settings_file.empty()) {
+      log_warn("Settings file not specified");
+      return false;
+    }
+    const fs::path settings_path = resolve_path(settings_file);
+    std::error_code ec;
+    fs::create_directories(settings_path.parent_path(), ec);
+    return save_at(settings_path);
   }
 
   // Helper functions for loading/saving
@@ -127,32 +217,21 @@ struct settings : developer::Plugin {
   template <typename SettingsData>
   static bool load_from_json(ProvidesSettings<SettingsData> *provider,
                              const fs::path &settings_path) {
-    json j;
-    try {
-      std::ifstream ifs(settings_path);
-      if (!ifs.is_open()) {
-        log_warn("Failed to open settings file: {}",
-                 settings_path.string().c_str());
-        return false;
-      }
+    return settings_detail::load_file_core(
+        settings_path, type_name<SettingsData>(), "loaded from JSON",
+        "Failed to parse settings JSON", [&](std::ifstream &ifs) {
+          json j;
 #ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON
-      std::string raw((std::istreambuf_iterator<char>(ifs)),
-                      std::istreambuf_iterator<char>());
-      ifs.close();
-      j = settings_preserve::parse_tolerant(raw);
-      provider->raw_settings_text = raw;
+          const std::string raw = settings_detail::read_all(ifs);
+          ifs.close();
+          j = settings_preserve::parse_tolerant(raw);
+          provider->raw_settings_text = raw;
 #else
-      ifs >> j;
-      ifs.close();
+          ifs >> j;
+          ifs.close();
 #endif
-      provider->data = SettingsData::from_json(j);
-      log_info("{} loaded from JSON: {}", type_name<SettingsData>(),
-               settings_path.string().c_str());
-      return true;
-    } catch (const std::exception &e) {
-      log_error("Failed to parse settings JSON: {}", e.what());
-      return false;
-    }
+          provider->data = SettingsData::from_json(j);
+        });
   }
 #endif
 
@@ -160,25 +239,14 @@ struct settings : developer::Plugin {
   template <typename SettingsData>
   static bool load_from_bitsery(ProvidesSettings<SettingsData> *provider,
                                 const fs::path &settings_path) {
-    try {
-      std::ifstream ifs(settings_path);
-      if (!ifs.is_open()) {
-        log_warn("Failed to open settings file: {}",
-                 settings_path.string().c_str());
-        return false;
-      }
-      std::string buf_str((std::istreambuf_iterator<char>(ifs)),
-                          std::istreambuf_iterator<char>());
-      ifs.close();
-      bitsery::quickDeserialization<BitsInputAdapter>(
-          {buf_str.begin(), buf_str.size()}, provider->data);
-      log_info("{} loaded from bitsery: {}", type_name<SettingsData>(),
-               settings_path.string().c_str());
-      return true;
-    } catch (const std::exception &e) {
-      log_error("Failed to parse settings bitsery: {}", e.what());
-      return false;
-    }
+    return settings_detail::load_file_core(
+        settings_path, type_name<SettingsData>(), "loaded from bitsery",
+        "Failed to parse settings bitsery", [&](std::ifstream &ifs) {
+          std::string buffer = settings_detail::read_all(ifs);
+          ifs.close();
+          bitsery::quickDeserialization<BitsInputAdapter>(
+              {buffer.begin(), buffer.size()}, provider->data);
+        });
   }
 #endif
 
@@ -186,24 +254,13 @@ struct settings : developer::Plugin {
   template <typename SettingsData>
   static bool load_from_raw_string(ProvidesSettings<SettingsData> *provider,
                                    const fs::path &settings_path) {
-    try {
-      std::ifstream ifs(settings_path);
-      if (!ifs.is_open()) {
-        log_warn("Failed to open settings file: {}",
-                 settings_path.string().c_str());
-        return false;
-      }
-      std::string content((std::istreambuf_iterator<char>(ifs)),
-                          std::istreambuf_iterator<char>());
-      ifs.close();
-      provider->data = SettingsData::from_string(content);
-      log_info("{} loaded from raw string: {}", type_name<SettingsData>(),
-               settings_path.string().c_str());
-      return true;
-    } catch (const std::exception &e) {
-      log_error("Failed to parse settings from raw string: {}", e.what());
-      return false;
-    }
+    return settings_detail::load_file_core(
+        settings_path, type_name<SettingsData>(), "loaded from raw string",
+        "Failed to parse settings from raw string", [&](std::ifstream &ifs) {
+          const std::string content = settings_detail::read_all(ifs);
+          ifs.close();
+          provider->data = SettingsData::from_string(content);
+        });
   }
 
 #if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON) || \
@@ -212,26 +269,28 @@ struct settings : developer::Plugin {
   template <typename SettingsData>
   static bool save_to_json(ProvidesSettings<SettingsData> *provider,
                            const fs::path &settings_path) {
-    try {
-      json j = provider->data.to_json();
-      std::string content = j.dump(2);
+    return settings_detail::save_file_core(
+        settings_path, type_name<SettingsData>(), "saved to JSON",
+        "Failed to serialize settings to JSON",
+        [&] {
+          json j = provider->data.to_json();
+          std::string content = j.dump(2);
 #ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON
-      if (!provider->raw_settings_text.empty()) {
-        auto spliced = settings_preserve::splice(provider->raw_settings_text, j);
-        if (!spliced.empty()) content = spliced;
-      }
+          if (!provider->raw_settings_text.empty()) {
+            auto spliced =
+                settings_preserve::splice(provider->raw_settings_text, j);
+            if (!spliced.empty()) content = spliced;
+          }
 #endif
-      if (!files::write_string_atomic(settings_path, content)) return false;
+          return content;
+        },
+        [&](const std::string &content) {
 #ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON
-      provider->raw_settings_text = content;
+          provider->raw_settings_text = content;
+#else
+          (void)content;
 #endif
-      log_info("{} saved to JSON: {}", type_name<SettingsData>(),
-               settings_path.string().c_str());
-      return true;
-    } catch (const std::exception &e) {
-      log_error("Failed to serialize settings to JSON: {}", e.what());
-      return false;
-    }
+        });
   }
 #endif
 
@@ -239,17 +298,13 @@ struct settings : developer::Plugin {
   template <typename SettingsData>
   static bool save_to_bitsery(ProvidesSettings<SettingsData> *provider,
                               const fs::path &settings_path) {
-    try {
-      BitsBuffer buffer;
-      bitsery::quickSerialization<BitsOutputAdapter>(buffer, provider->data);
-      if (!files::write_string_atomic(settings_path, buffer)) return false;
-      log_info("{} saved to bitsery: {}", type_name<SettingsData>(),
-               settings_path.string().c_str());
-      return true;
-    } catch (const std::exception &e) {
-      log_error("Failed to serialize settings with bitsery: {}", e.what());
-      return false;
-    }
+    return settings_detail::save_file_core(
+        settings_path, type_name<SettingsData>(), "saved to bitsery",
+        "Failed to serialize settings with bitsery", [&] {
+          BitsBuffer buffer;
+          bitsery::quickSerialization<BitsOutputAdapter>(buffer, provider->data);
+          return buffer;
+        });
   }
 #endif
 
@@ -257,51 +312,46 @@ struct settings : developer::Plugin {
   template <typename SettingsData>
   static bool save_to_raw_string(ProvidesSettings<SettingsData> *provider,
                                  const fs::path &settings_path) {
-    try {
-      std::string content = provider->data.to_string();
-      if (!files::write_string_atomic(settings_path, content)) return false;
-      log_info("{} saved to raw string: {}", type_name<SettingsData>(),
-               settings_path.string().c_str());
-      return true;
-    } catch (const std::exception &e) {
-      log_error("Failed to serialize settings to raw string: {}", e.what());
-      return false;
-    }
+    return settings_detail::save_file_core(
+        settings_path, type_name<SettingsData>(), "saved to raw string",
+        "Failed to serialize settings to raw string",
+        [&] { return provider->data.to_string(); });
   }
 
-  // System to load settings on startup
+  template <typename SettingsData>
+  static bool load_provider_at(ProvidesSettings<SettingsData> *provider,
+                               const fs::path &settings_path) {
+#if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON)
+    return load_from_json(provider, settings_path);
+#elif defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY)
+    return load_from_bitsery(provider, settings_path);
+#else
+    return load_from_raw_string(provider, settings_path);
+#endif
+  }
+
+  template <typename SettingsData>
+  static bool save_provider_at(ProvidesSettings<SettingsData> *provider,
+                               const fs::path &settings_path) {
+#if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON)
+    return save_to_json(provider, settings_path);
+#elif defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY)
+    return save_to_bitsery(provider, settings_path);
+#else
+    return save_to_raw_string(provider, settings_path);
+#endif
+  }
+
   template <typename SettingsData>
   struct SettingsLoadSystem : System<ProvidesSettings<SettingsData>> {
     virtual void once(float) override {
       auto *provider =
           EntityHelper::get_singleton_cmp<ProvidesSettings<SettingsData>>();
-      if (!provider) {
-        return;
-      }
-
-      if (provider->settings_file.empty()) {
-        return;
-      }
-
-      const fs::path settings_path = resolve_path<SettingsData>(provider);
-
-      std::ifstream ifs(settings_path);
-      if (!ifs.is_open()) {
-        log_warn("Failed to find settings file: {}",
-                 settings_path.string().c_str());
-        return;
-      }
-
-      log_trace("Reading settings file: {}", settings_path.string().c_str());
-
-#if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON)
-      load_from_json(provider, settings_path);
-#elif defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY)
-      load_from_bitsery(provider, settings_path);
-#else
-      // Default: raw_string
-      load_from_raw_string(provider, settings_path);
-#endif
+      if (!provider) return;
+      load_settings_core(provider->settings_file, false,
+                         [&](const fs::path &settings_path) {
+                           return load_provider_at(provider, settings_path);
+                         });
     }
   };
 
@@ -380,9 +430,7 @@ struct settings : developer::Plugin {
   template <typename SettingsData> static SettingsData &get_data() {
     auto *provider = get_provider<SettingsData>();
     if (!provider) {
-      log_error("Settings plugin not initialized. Call "
-                "settings::init<SettingsData>() "
-                "first.");
+      settings_detail::not_initialized();
       static SettingsData fallback;
       return fallback;
     }
@@ -392,9 +440,7 @@ struct settings : developer::Plugin {
   template <typename SettingsData> static const SettingsData &get_data_const() {
     auto *provider = get_provider<SettingsData>();
     if (!provider) {
-      log_error("Settings plugin not initialized. Call "
-                "settings::init<SettingsData>() "
-                "first.");
+      settings_detail::not_initialized();
       static SettingsData fallback;
       return fallback;
     }
@@ -406,9 +452,7 @@ struct settings : developer::Plugin {
   register_on_change(std::function<void(const SettingsData &)> callback) {
     auto *provider = get_provider<SettingsData>();
     if (!provider) {
-      log_error("Settings plugin not initialized. Call "
-                "settings::init<SettingsData>() "
-                "first.");
+      settings_detail::not_initialized();
       return;
     }
     provider->on_change_callbacks.push_back(callback);
@@ -417,64 +461,25 @@ struct settings : developer::Plugin {
   template <typename SettingsData> static bool load() {
     auto *provider = get_provider<SettingsData>();
     if (!provider) {
-      log_error("Settings plugin not initialized. Call "
-                "settings::init<SettingsData>() "
-                "first.");
+      settings_detail::not_initialized();
       return false;
     }
-
-    if (provider->settings_file.empty()) {
-      log_warn("Settings file not specified");
-      return false;
-    }
-
-    const fs::path settings_path = resolve_path<SettingsData>(provider);
-
-    std::ifstream ifs(settings_path);
-    if (!ifs.is_open()) {
-      log_warn("Failed to find settings file: {}",
-               settings_path.string().c_str());
-      return false;
-    }
-
-    log_trace("Reading settings file: {}", settings_path.string().c_str());
-
-#if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON)
-    return load_from_json(provider, settings_path);
-#elif defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY)
-    return load_from_bitsery(provider, settings_path);
-#else
-    // Default: raw_string
-    return load_from_raw_string(provider, settings_path);
-#endif
+    return load_settings_core(provider->settings_file, true,
+                              [&](const fs::path &settings_path) {
+                                return load_provider_at(provider, settings_path);
+                              });
   }
 
   template <typename SettingsData> static bool save() {
     auto *provider = get_provider<SettingsData>();
     if (!provider) {
-      log_error("Settings plugin not initialized. Call "
-                "settings::init<SettingsData>() "
-                "first.");
+      settings_detail::not_initialized();
       return false;
     }
-
-    if (provider->settings_file.empty()) {
-      log_warn("Settings file not specified");
-      return false;
-    }
-
-    const fs::path settings_path = resolve_path<SettingsData>(provider);
-    std::error_code ec;
-    fs::create_directories(settings_path.parent_path(), ec);
-
-#if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON)
-    return save_to_json(provider, settings_path);
-#elif defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY)
-    return save_to_bitsery(provider, settings_path);
-#else
-    // Default: raw_string
-    return save_to_raw_string(provider, settings_path);
-#endif
+    return save_settings_core(provider->settings_file,
+                              [&](const fs::path &settings_path) {
+                                return save_provider_at(provider, settings_path);
+                              });
   }
 
   static fs::path get_save_path() { return root_path(); }

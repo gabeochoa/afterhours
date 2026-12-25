@@ -413,6 +413,30 @@ struct PublishContextTheme : System<UIContext<InputAction>> {
   }
 };
 
+namespace detail {
+
+inline void collect_dirty_components(UIComponent &w,
+                                     std::vector<UIComponent *> &dirty) {
+  if (w.size_dirty)
+    dirty.push_back(&w);
+  for (EntityID child : w.children) {
+    auto opt = UICollectionHolder::getEntityForID(child);
+    if (opt.valid() && opt.asE().has<UIComponent>())
+      collect_dirty_components(opt.asE().get<UIComponent>(), dirty);
+  }
+}
+
+inline void clear_size_dirty(UIComponent &w) {
+  w.size_dirty = false;
+  for (EntityID child : w.children) {
+    auto opt = UICollectionHolder::getEntityForID(child);
+    if (opt.valid() && opt.asE().has<UIComponent>())
+      clear_size_dirty(opt.asE().get<UIComponent>());
+  }
+}
+
+}
+
 struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
   UIEntityMappingCache *cache = nullptr;
   window_manager::Resolution resolution;
@@ -440,16 +464,7 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
     float ui_scale = theme.ui_scale;
 
     std::vector<UIComponent *> dirty;
-    const std::function<void(UIComponent &)> collect = [&](UIComponent &w) {
-      if (w.size_dirty)
-        dirty.push_back(&w);
-      for (EntityID child : w.children) {
-        auto opt = UICollectionHolder::getEntityForID(child);
-        if (opt.valid() && opt.asE().has<UIComponent>())
-          collect(opt.asE().get<UIComponent>());
-      }
-    };
-    collect(cmp);
+    detail::collect_dirty_components(cmp, dirty);
     bool scoped = cmp.laid_out && !dirty.empty();
     for (UIComponent *w : dirty)
       scoped = scoped && w->absolute;
@@ -464,15 +479,7 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
                              theme.text_scale);
       cmp.laid_out = true;
     }
-    const std::function<void(UIComponent &)> clear = [&](UIComponent &w) {
-      w.size_dirty = false;
-      for (EntityID child : w.children) {
-        auto opt = UICollectionHolder::getEntityForID(child);
-        if (opt.valid() && opt.asE().has<UIComponent>())
-          clear(opt.asE().get<UIComponent>());
-      }
-    };
-    clear(cmp);
+    detail::clear_size_dirty(cmp);
   }
 };
 

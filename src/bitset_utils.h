@@ -4,6 +4,8 @@
 #include <functional>
 #include <random>
 
+#include "function_ref.h"
+
 namespace bitset_utils {
 
 template <typename T, typename E> void set(T &bitset, E enum_value) {
@@ -94,11 +96,13 @@ enum struct ForEachFlow {
   Break = 2,
 };
 
-template <size_t N>
-void for_each_enabled_bit(const std::bitset<N> &bitset,
-                          const std::function<ForEachFlow(size_t)> &cb) {
-  for (size_t i = 0; i < bitset.size(); ++i) {
-    if (bitset.test(i)) {
+namespace detail {
+
+inline void for_each_enabled_bit_core(
+    size_t size, afterhours::FunctionRef<bool(size_t)> enabled,
+    afterhours::FunctionRef<ForEachFlow(size_t)> cb) {
+  for (size_t i = 0; i < size; ++i) {
+    if (enabled(i)) {
       ForEachFlow fef = cb(i);
       switch (fef) {
       case ForEachFlow::NormalFlow:
@@ -109,6 +113,14 @@ void for_each_enabled_bit(const std::bitset<N> &bitset,
       }
     }
   }
+}
+
+}
+
+template <size_t N, typename Cb>
+void for_each_enabled_bit(const std::bitset<N> &bitset, Cb &&cb) {
+  detail::for_each_enabled_bit_core(
+      bitset.size(), [&](size_t i) { return bitset.test(i); }, cb);
 }
 
 }; // namespace bitset_utils
