@@ -122,7 +122,6 @@ inline Placed place(const RectangleType &anchor, float w, float h,
 }
 
 
-// Overlaps its parent, keeps an edge inset, inherits the parent's direction.
 inline Placed place_submenu(const RectangleType &parent, float row_y, float w,
                             float h, float screen_w, float screen_h,
                             float overlap = 4.f, float inset = 4.f,

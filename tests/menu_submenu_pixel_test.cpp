@@ -146,7 +146,7 @@ void check_chain(MenuDriver &d, const RGBACapture &cap) {
   CHECK(ink(cap, d.rect("menu_submenu_1_mark_1"), plain_row) > 10);
 }
 
-} // namespace
+}
 
 TEST(submenu_chain_flips_left_at_the_right_edge) {
   MenuDriver d(export_tree(), {540.f, 112.f},

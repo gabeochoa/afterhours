@@ -15,7 +15,6 @@ using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
 using ui_test::ImmTestHarness;
 
-// A frame in app order, since submenus read last frame's resolved input.
 struct MenuDriver {
   ImmTestHarness h;
   std::vector<MenuItem> items;
@@ -95,7 +94,7 @@ struct MenuDriver {
       }
     }
     h.layout_only();
-    // layout_only marks closed panels rendered; they'd rejoin the tab order.
+    // layout_only marks closed panels rendered, back in the tab order.
     for (const auto &e : h.coll.get_entities())
       if (e && e->has<UIComponent>())
         e->get<UIComponent>().was_rendered_to_screen = false;
@@ -149,7 +148,7 @@ struct MenuDriver {
   MenuSelection escape() { return key(ui_test::TestInputAction::MenuBack); }
   MenuSelection enter() {
     key(ui_test::TestInputAction::WidgetPress);
-    return frame(); // the press resolves after layout, the menu reads it next
+    return frame(); // press resolves after layout; menu reads it next
   }
 
   // Includes the one-frame lag every hover query has.
@@ -244,4 +243,4 @@ inline std::vector<MenuItem> nested_sample() {
   };
 }
 
-} // namespace menu_test_driver
+}

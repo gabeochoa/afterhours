@@ -43,14 +43,14 @@ TEST(submenu_through_the_real_input_injector) {
   d.frame();
 
   test_input::simulate_arrow_down();
-  d.frame(); // Export
+  d.frame();
   test_input::simulate_arrow_right();
   d.frame();
   CHECK(d.levels() == 2);
   test_input::simulate_arrow_down();
   d.frame();
   test_input::simulate_arrow_down();
-  d.frame(); // More formats
+  d.frame();
   test_input::simulate_arrow_right();
   d.frame();
   CHECK(d.levels() == 3);

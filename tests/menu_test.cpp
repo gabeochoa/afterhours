@@ -1222,23 +1222,23 @@ TEST(submenu_keyboard_reaches_four_levels_and_reports_the_path) {
                    ComponentSize{pixels(170), pixels(30)}));
   const EntityID trigger = d.built("menu_trigger")->id;
   CHECK(d.levels() == 1);
-  d.down(); // Export
+  d.down();
   d.right();
   CHECK(d.levels() == 2);
   CHECK(d.ctx().focus_id == d.state().panels[1]);
   CHECK(d.ctx().visual_focus_id == d.built("menu_submenu_1_item_0")->id);
   d.down();
-  d.down(); // More formats
+  d.down();
   CHECK(d.ctx().visual_focus_id == d.built("menu_submenu_1_item_2")->id);
   d.right();
   CHECK(d.levels() == 3);
   d.down();
-  d.down(); // Archive
+  d.down();
   d.right();
   CHECK(d.levels() == 4);
   CHECK(d.built("menu_submenu_3") != nullptr);
   CHECK(d.ctx().focus_id == d.state().panels[3]);
-  d.down(); // Tar
+  d.down();
   const MenuSelection chosen = d.enter();
   CHECK(chosen.path == std::vector<int>({1, 2, 2, 1}));
   const MenuItem *leaf = chosen.item_in(d.items);
@@ -1279,7 +1279,7 @@ TEST(submenu_arrows_at_the_ends_do_nothing_but_stay_consumed) {
   d.left();
   CHECK(d.open && d.levels() == 1);
   CHECK(d.ctx().last_action == ui_test::TestInputAction::None);
-  d.right(); // Open is a leaf
+  d.right();
   CHECK(d.open && d.levels() == 1);
   CHECK(d.ctx().last_action == ui_test::TestInputAction::None);
   d.down();
@@ -1293,10 +1293,10 @@ TEST(submenu_arrows_at_the_ends_do_nothing_but_stay_consumed) {
 
 TEST(submenu_hover_opens_immediately_and_follows_the_pointer_in) {
   MenuDriver d(nested_sample());
-  d.hover("menu_item_1"); // Export
+  d.hover("menu_item_1");
   CHECK(d.levels() == 2);
   CHECK(d.ctx().focus_id == d.state().panels[0]);
-  d.hover("menu_submenu_1_item_2"); // More formats
+  d.hover("menu_submenu_1_item_2");
   CHECK(d.levels() == 3);
   CHECK(d.ctx().focus_id == d.state().panels[1]);
   d.down();
@@ -1305,12 +1305,12 @@ TEST(submenu_hover_opens_immediately_and_follows_the_pointer_in) {
 
 TEST(submenu_hover_grace_lets_a_diagonal_trip_arrive) {
   MenuDriver d(nested_sample());
-  d.hover("menu_item_1"); // Export
+  d.hover("menu_item_1");
   CHECK(d.levels() == 2);
   d.hover("menu_item_2");
   CHECK(d.levels() == 2);
   CHECK(d.built("menu_submenu_1_item_3") != nullptr);
-  d.hover("menu_submenu_1_item_3");                    // Print
+  d.hover("menu_submenu_1_item_3");
   d.rest(0.5f);
   CHECK(d.levels() == 2);
   CHECK(d.state().open_path == std::vector<int>({1}));
@@ -1330,7 +1330,7 @@ TEST(submenu_hover_slowly_switches_branches_and_closes_on_a_leaf) {
   CHECK(d.built("menu_submenu_1_item_2") == nullptr);
   CHECK(d.state().selections[1] == 0);
 
-  d.hover("menu_item_0"); // Open, a leaf
+  d.hover("menu_item_0");
   d.rest(kMenuSubmenuHoverGraceSeconds + 0.1f);
   CHECK(d.levels() == 1);
 }

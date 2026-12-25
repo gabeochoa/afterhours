@@ -22,7 +22,6 @@ struct MenuItem {
   bool disabled = false;
   MenuMark mark = MenuMark::None;
   bool checked = false;
-  // By value, so the tree can't cycle. Separators ignore them.
   std::vector<MenuItem> children{};
 
   bool has_submenu() const { return !separator && !children.empty(); }
@@ -63,13 +62,12 @@ struct MenuItem {
 // Result of a menu: index of the item chosen this frame, or -1.
 inline constexpr int kNoMenuSelection = -1;
 
-// Indices count separators; empty means nothing chosen.
+// Indices count separators.
 struct MenuSelection {
   std::vector<int> path;
 
   explicit operator bool() const { return !path.empty(); }
 
-  // nullptr if nothing was chosen or the tree shrank under the path.
   template <typename Container>
   const MenuItem *item_in(const Container &items) const {
     std::span<const MenuItem> level(items);
@@ -84,30 +82,29 @@ struct MenuSelection {
   }
 };
 
-// Only closing or switching waits, for diagonal trips into a submenu.
+// Closing/switching only; opening doesn't wait.
 inline constexpr float kMenuSubmenuHoverGraceSeconds = 0.25f;
 
 struct HasMenuState : BaseComponent {
   bool was_open_last_frame = false;
   EntityID panel = -1;
   EntityHandle restore_focus = EntityHandle::invalid();
-  // One chain, never branches: open_path[0] opened panels[1].
+  // open_path[0] opened panels[1].
   std::vector<int> open_path;
   std::vector<EntityID> panels;
   std::vector<EntityID> panel_cache;
-  // Last build's rows (-1 for a separator), for reading resolved input.
+  // Last build's rows; -1 is a separator.
   std::vector<std::vector<EntityID>> rows;
-  std::vector<int> selections; // selected item index per level, -1 for none
+  std::vector<int> selections;
   int hover_depth = -1;
   int hover_index = -1;
   float hover_elapsed = 0.f;
-  // Parked pointers mustn't fight the keyboard.
   bool pointer_moved = false;
   input::MousePosition last_pointer{-1.f, -1.f};
 };
 
 namespace detail {
-// Ids get reused, so a cached one must still name a tray under this root.
+// Ids get reused: a cached panel must still sit under this root.
 inline Entity *live_menu_panel(EntityID id, EntityID root) {
   auto opt = UICollectionHolder::getEntityForID(id);
   if (!opt.valid())
@@ -264,7 +261,7 @@ MenuFrameDecision decide_menu_frame(Ctx &ctx, HasMenuState &state,
     state.open_path.push_back(index);
   };
 
-  // Items are rebuilt every frame; truncate a path that stops naming a parent.
+  // Items rebuild each frame, so the path may stop naming a parent.
   {
     const int focused_before = focused_panel_depth();
     std::span<const MenuItem> level = top;
@@ -304,7 +301,6 @@ MenuFrameDecision decide_menu_frame(Ctx &ctx, HasMenuState &state,
         }
     return false;
   };
-  // A row is only ours while it still hangs under the panel we built it in.
   const auto live_row = [&](int depth, int index) -> Entity * {
     if (depth < 0 || index < 0 ||
         static_cast<size_t>(depth) >= state.rows.size() ||
@@ -370,7 +366,7 @@ MenuFrameDecision decide_menu_frame(Ctx &ctx, HasMenuState &state,
       vertical = vertical || ctx.last_action == Action::WidgetUp;
     if constexpr (magic_enum::enum_contains<Action>("WidgetDown"))
       vertical = vertical || ctx.last_action == Action::WidgetDown;
-    // Own these keys; up and down stay with the tray.
+    // Up/down stay with the tray.
     if (back || left || right) {
       ctx.last_action = Action::None;
       clear_menu_hover(state);
@@ -539,12 +535,12 @@ BuiltMenuPanel build_menu_panel(Ctx &ctx, Entity &root,
                                 float item_h, const ComponentConfig &config) {
   const std::string prefix =
       depth == 0 ? "menu" : fmt::format("menu_submenu_{}", depth);
-  // Relative to menu_root, not its parent, or dropdowns land a trigger off.
+  // Relative to menu_root, or dropdowns land a trigger off.
   const RectangleType root_rect = root.template get<UIComponent>().rect();
   const float local_x = placed.x - root_rect.x;
   const float local_y = placed.y - root_rect.y;
 
-  // Pad by the border layout won't inset for; square, for disabled rows.
+  // Layout won't inset for the border, so pad by it.
   const float bw = config.border_config.has_value()
                        ? config.border_config->top.thickness.value
                        : 0.f;
@@ -701,7 +697,6 @@ BuiltMenuPanel build_menu_panel(Ctx &ctx, Entity &root,
     out.rows[static_cast<size_t>(index)] = item_el.ent().id;
     const bool is_open_parent = index == open_row && item.has_submenu();
     if (is_open_parent && item_el.ent().template has<HasColor>()) {
-      // Lit while open, with hover override off so the fill isn't tinted twice.
       auto &color = item_el.ent().template get<HasColor>();
       color.set(color.hover_bg());
       color.skip_hover_override = true;
@@ -752,7 +747,7 @@ BuiltMenuPanel build_menu_panel(Ctx &ctx, Entity &root,
               }));
     }
     if (item.has_submenu()) {
-      // Drawn, and always right: it means deeper, not where there was room.
+      // Always points right: deeper, not where the panel fit.
       const Color chevron_color =
           item.disabled ? ctx.theme.from_usage(Theme::Usage::FontMuted)
                         : configured_color(Theme::Usage::Font);
@@ -777,7 +772,7 @@ BuiltMenuPanel build_menu_panel(Ctx &ctx, Entity &root,
   return out;
 }
 
-} // namespace detail
+}
 
 // `anchor` is in screen space.
 template <typename Container>
@@ -897,7 +892,6 @@ MenuSelection menu_list_selection(
 }
 
 namespace detail {
-// A nested leaf has no honest int spelling, so name what to call.
 inline int plain_menu_index(const MenuSelection &chosen, EntityID menu,
                             const char *selection_fn) {
   if (chosen.path.empty())
@@ -910,9 +904,9 @@ inline int plain_menu_index(const MenuSelection &chosen, EntityID menu,
             menu, chosen.path.size(), selection_fn);
   return kNoMenuSelection;
 }
-} // namespace detail
+}
 
-// Submenus still open here; a leaf under one needs menu_list_selection.
+// Nested leaves need menu_list_selection(); an int can't name them.
 template <typename Container>
 int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
               const Container &items, const RectangleType &anchor, bool &open,
