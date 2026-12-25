@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 
 #include "../key_codes.h"
 #include "command_handlers.h"
@@ -51,12 +52,28 @@ inline RectangleType get_screen_rect(const Entity &entity) {
   return ui::detail::apply_ancestor_transform(entity, rect);
 }
 
-// Centre of an element's visible (clipped) rect; nullopt when fully
-// clipped, so clicks land on a point the user could actually hit.
-inline std::optional<Position> visible_center(const Entity &entity) {
+inline std::optional<RectangleType> visible_rect(const Entity &entity) {
   auto rect = ui::detail::hit_rect(entity, entity.get<ui::UIComponent>());
+  const auto [screen_w, screen_h] = e2e_screen_size();
+  rect = ui::detail::intersect_rects(
+      rect, RectangleType{0.f, 0.f, screen_w, screen_h});
   if (rect.width <= 0.f || rect.height <= 0.f) return std::nullopt;
-  return Position{rect.x + rect.width / 2, rect.y + rect.height / 2};
+  return rect;
+}
+
+inline std::optional<Position> visible_center(const Entity &entity) {
+  const auto rect = visible_rect(entity);
+  if (!rect) return std::nullopt;
+  return Position{rect->x + rect->width / 2, rect->y + rect->height / 2};
+}
+
+// Call only when visible_rect() is empty.
+inline std::string unreachable_reason(const Entity &entity) {
+  const auto clipped =
+      ui::detail::hit_rect(entity, entity.get<ui::UIComponent>());
+  return clipped.width <= 0.f || clipped.height <= 0.f
+             ? "clipped out of view"
+             : "off-screen";
 }
 
 enum struct UIMatchKind {
@@ -297,19 +314,96 @@ inline ElementPointResult element_point(
                      rect.y + off_at(2, rect.height)};
   return r;
 }
+// ROOT still gets the point: nothing hit-testable covers it.
+template <typename InputAction>
+ElementPointResult click_point(Entity &target) {
+  ElementPointResult r;
+  const auto rect = visible_rect(target);
+  if (!rect) {
+    r.error = unreachable_reason(target);
+    return r;
+  }
+  const Position centre{rect->x + rect->width / 2,
+                        rect->y + rect->height / 2};
+  auto *ctx = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+  if (!ctx) {
+    r.point = centre;
+    return r;
+  }
+  if (!ctx->is_input_allowed(target.id)) {
+    r.error = "under an input gate (a modal or overlay owns the pointer)";
+    return r;
+  }
+  ui::ResolveHitTarget<InputAction> resolver;
+  resolver.context = ctx;
+  EntityID centre_winner = ctx->ROOT;
+  const std::array<std::pair<float, float>, 13> fractions{{
+      {0.5f, 0.5f},  {0.25f, 0.5f}, {0.75f, 0.5f}, {0.5f, 0.25f},
+      {0.5f, 0.75f}, {0.25f, 0.25f}, {0.75f, 0.25f}, {0.25f, 0.75f},
+      {0.75f, 0.75f}, {0.1f, 0.1f}, {0.9f, 0.1f}, {0.1f, 0.9f},
+      {0.9f, 0.9f},
+  }};
+  for (const auto [fx, fy] : fractions) {
+    const Position point{rect->x + rect->width * fx,
+                         rect->y + rect->height * fy};
+    if (!ui::detail::point_in_hit_rect(
+            target, target.get<ui::UIComponent>(),
+            input::MousePosition{point.x, point.y}))
+      continue;
+    const EntityID winner =
+        resolver.hit_target_at(input::MousePosition{point.x, point.y});
+    if (fx == 0.5f && fy == 0.5f) centre_winner = winner;
+    OptEntity winner_entity = ui::UICollectionHolder::getEntityForID(winner);
+    if (winner == ctx->ROOT || winner == target.id ||
+        (winner_entity.valid() &&
+         (is_within_scope(winner_entity.asE(), target.id) ||
+          is_within_scope(target, winner)))) {
+      r.point = point;
+      return r;
+    }
+  }
+  std::string cover = std::format("entity {}", centre_winner);
+  OptEntity cover_entity =
+      ui::UICollectionHolder::getEntityForID(centre_winner);
+  if (cover_entity.valid() &&
+      cover_entity.asE().template has<ui::UIComponentDebug>() &&
+      !cover_entity.asE().template get<ui::UIComponentDebug>().name().empty())
+    cover = cover_entity.asE().template get<ui::UIComponentDebug>().name();
+  r.error = std::format("covered by '{}'", cover);
+  return r;
+}
+
+template <typename InputAction>
+std::optional<Position> click_point_or_fail(PendingE2ECommand &cmd,
+                                            Entity &target,
+                                            std::string_view what) {
+  ElementPointResult result = click_point<InputAction>(target);
+  if (!result.point)
+    cmd.fail(std::format("{}: target is {}", what, result.error));
+  return result.point;
+}
+
+inline UIResolution resolve_click_target(const std::string &needle,
+                                         EntityID scope, UIMatchKind kind) {
+  UIResolution res =
+      resolve_ui_single(needle, scope, kind, UIVisibility::Clickable);
+  if (res.entity || !res.ambiguous.empty()) return res;
+  return resolve_ui_single(needle, scope, kind, UIVisibility::Rendered);
+}
+
 template <typename InputAction>
 std::optional<Position> find_component_center(const std::string &name) {
   auto res = resolve_ui_single(name, -1, UIMatchKind::DebugName,
                                UIVisibility::Clickable);
   if (!res.entity) return std::nullopt;
-  return visible_center(res.entity.asE());
+  return click_point<InputAction>(res.entity.asE()).point;
 }
 template <typename InputAction>
 std::optional<Position> find_component_with_text(const std::string &text) {
   auto res = resolve_ui_single(text, -1, UIMatchKind::TextSubstring,
                                UIVisibility::Clickable);
   if (!res.entity) return std::nullopt;
-  return visible_center(res.entity.asE());
+  return click_point<InputAction>(res.entity.asE()).point;
 }
 template <typename InputAction>
 struct HandleClickUICommand : System<PendingE2ECommand> {
@@ -323,15 +417,16 @@ struct HandleClickUICommand : System<PendingE2ECommand> {
     EntityID scope = -1;
     if (!scope_or_done(cmd, "click_ui", scope_name, false, scope)) return;
     if (render_checkpoint_pending(cmd)) return;
-    auto res = resolve_ui_single(pos[0], scope, UIMatchKind::DebugName,
-                                 UIVisibility::Clickable);
+    auto res = resolve_click_target(pos[0], scope, UIMatchKind::DebugName);
     if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
     if (!res.entity) {
       cmd.fail(std::format("UI component not found: {}", pos[0]));
       return;
     }
-    auto centre = visible_center(res.entity.asE());
-    test_input::simulate_click(centre->x, centre->y);
+    const auto point = click_point_or_fail<InputAction>(
+        cmd, res.entity.asE(), std::format("click_ui '{}'", pos[0]));
+    if (!point) return;
+    test_input::simulate_click(point->x, point->y);
     cmd.consume();
   }
 };
@@ -351,15 +446,16 @@ struct HandleRightClickUICommand : System<PendingE2ECommand> {
     if (!scope_or_done(cmd, "right_click_ui", scope_name, false, scope))
       return;
     if (render_checkpoint_pending(cmd)) return;
-    auto res = resolve_ui_single(pos[0], scope, UIMatchKind::DebugName,
-                                 UIVisibility::Clickable);
+    auto res = resolve_click_target(pos[0], scope, UIMatchKind::DebugName);
     if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
     if (!res.entity) {
       cmd.fail(std::format("UI component not found: {}", pos[0]));
       return;
     }
-    auto centre = visible_center(res.entity.asE());
-    test_input::simulate_right_click(centre->x, centre->y);
+    const auto point = click_point_or_fail<InputAction>(
+        cmd, res.entity.asE(), std::format("right_click_ui '{}'", pos[0]));
+    if (!point) return;
+    test_input::simulate_right_click(point->x, point->y);
     cmd.consume();
   }
 };
@@ -377,15 +473,16 @@ struct HandleRightClickTextCommand : System<PendingE2ECommand> {
     if (!scope_or_done(cmd, "right_click_text", scope_name, false, scope))
       return;
     if (render_checkpoint_pending(cmd)) return;
-    auto res = resolve_ui_single(pos[0], scope, UIMatchKind::TextSubstring,
-                                 UIVisibility::Clickable);
+    auto res = resolve_click_target(pos[0], scope, UIMatchKind::TextSubstring);
     if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
     if (!res.entity) {
       cmd.fail(std::format("No UI with text: {}", pos[0]));
       return;
     }
-    auto centre = visible_center(res.entity.asE());
-    test_input::simulate_right_click(centre->x, centre->y);
+    const auto point = click_point_or_fail<InputAction>(
+        cmd, res.entity.asE(), std::format("right_click_text '{}'", pos[0]));
+    if (!point) return;
+    test_input::simulate_right_click(point->x, point->y);
     cmd.consume();
   }
 };
@@ -402,15 +499,16 @@ struct HandleClickTextCommand : System<PendingE2ECommand> {
     EntityID scope = -1;
     if (!scope_or_done(cmd, "click_text", scope_name, false, scope)) return;
     if (render_checkpoint_pending(cmd)) return;
-    auto res = resolve_ui_single(pos[0], scope, UIMatchKind::TextSubstring,
-                                 UIVisibility::Clickable);
+    auto res = resolve_click_target(pos[0], scope, UIMatchKind::TextSubstring);
     if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
     if (!res.entity) {
       cmd.fail(std::format("No UI with text: {}", pos[0]));
       return;
     }
-    auto centre = visible_center(res.entity.asE());
-    test_input::simulate_click(centre->x, centre->y);
+    const auto point = click_point_or_fail<InputAction>(
+        cmd, res.entity.asE(), std::format("click_text '{}'", pos[0]));
+    if (!point) return;
+    test_input::simulate_click(point->x, point->y);
     cmd.consume();
   }
 };
@@ -655,12 +753,7 @@ struct HandleExpectHoveredCommand : System<PendingE2ECommand> {
   }
 };
 
-// exact label, but only if the click would land on it. click_text clicks the
-// first substring match at its centre without checking what is on top, so a
-// click that hit a modal or a covering element still passed. This one
-// resolves the hit target the way a real click would (same ResolveHitTarget
-// walk, including modal gates) and retries while a different element covers
-// the centre.
+// Centre-only and retries, unlike the other by-name clicks.
 template <typename InputAction>
 struct HandleClickLabelCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
@@ -695,17 +788,16 @@ struct HandleClickLabelCommand : System<PendingE2ECommand> {
     }
     auto *ctx = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
     if (!ctx) { cmd.fail("UIContext not found"); return; }
-    const auto rect = get_screen_rect(target);
-    const Vector2Type centre{rect.x + rect.width / 2, rect.y + rect.height / 2};
-    const auto saved_pos = ctx->mouse.pos;
-    const EntityID saved_hot = ctx->hot_id;
-    ctx->mouse.pos = centre;
+    const auto visible = visible_center(target);
+    if (!visible) {
+      cmd.retry_with(std::format("click_label \"{}\": target is {}", text,
+                                  unreachable_reason(target)));
+      return;
+    }
+    const Vector2Type centre{visible->x, visible->y};
     ui::ResolveHitTarget<InputAction> resolver;
     resolver.context = ctx;
-    resolver.resolve();
-    const EntityID winner = ctx->hot_id;
-    ctx->mouse.pos = saved_pos;
-    ctx->hot_id = saved_hot;
+    const EntityID winner = resolver.hit_target_at(centre);
     if (winner == target.id) {
       test_input::simulate_click(centre.x, centre.y);
       cmd.consume();
@@ -743,9 +835,10 @@ struct HandleClickButtonCommand : System<PendingE2ECommand> {
       cmd.fail(std::format("Button not found: {}", pos[0]));
       return;
     }
-    auto rect = get_screen_rect(res.entity.asE());
-    test_input::simulate_click(rect.x + rect.width / 2,
-                               rect.y + rect.height / 2);
+    const auto point = click_point_or_fail<InputAction>(
+        cmd, res.entity.asE(), std::format("click_button '{}'", pos[0]));
+    if (!point) return;
+    test_input::simulate_click(point->x, point->y);
     cmd.consume();
   }
 };
@@ -771,9 +864,10 @@ struct HandleToggleCheckboxCommand : System<PendingE2ECommand> {
       cmd.fail(std::format("Checkbox not found: {}", pos[0]));
       return;
     }
-    auto rect = get_screen_rect(res.entity.asE());
-    test_input::simulate_click(rect.x + rect.width / 2,
-                               rect.y + rect.height / 2);
+    const auto point = click_point_or_fail<InputAction>(
+        cmd, res.entity.asE(), std::format("toggle_checkbox '{}'", pos[0]));
+    if (!point) return;
+    test_input::simulate_click(point->x, point->y);
     cmd.consume();
   }
 };

@@ -887,19 +887,7 @@ struct ResolveHitTarget : SystemWithUIContext<> {
       return;
     }
 
-    EntityID winner = context->ROOT;
-    int best_layer = std::numeric_limits<int>::min();
-
-    // Pre-order is paint order, so a later visit is drawn on top. Walked over
-    // the tree rather than the entity array because array order is creation
-    // order, which drifts from tree order as imm entities are reused.
-    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
-      if (!e || !e->has<UIComponent>())
-        continue;
-      if (e->get<UIComponent>().parent != -1)
-        continue;
-      visit(*e, winner, best_layer);
-    }
+    const EntityID winner = hit_target_at(context->mouse.pos);
 
     // Past the drag threshold, a draggable ancestor claims the press from
     // its child, so the child keeps taps and the parent gets drags.
@@ -931,6 +919,22 @@ struct ResolveHitTarget : SystemWithUIContext<> {
     // All the work happens in once(); this needs the whole tree at once.
   }
 
+  EntityID hit_target_at(const input::MousePosition &pos) {
+    if (!context)
+      return -1;
+    EntityID winner = context->ROOT;
+    int best_layer = std::numeric_limits<int>::min();
+    // Tree pre-order is paint order; entity-array order drifts on reuse.
+    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
+      if (!e || !e->has<UIComponent>())
+        continue;
+      if (e->get<UIComponent>().parent != -1)
+        continue;
+      visit(*e, pos, winner, best_layer);
+    }
+    return winner;
+  }
+
 private:
   // Every guard HandleClicks applies before it would fire, so resolution and
   // firing agree on who is eligible.
@@ -949,11 +953,12 @@ private:
     return context->is_input_allowed(e.id);
   }
 
-  void visit(Entity &entity, EntityID &winner, int &best_layer) {
+  void visit(Entity &entity, const input::MousePosition &pos,
+             EntityID &winner, int &best_layer) {
     UIComponent &cmp = entity.get<UIComponent>();
 
     if (is_candidate(entity, cmp) &&
-        detail::point_in_hit_rect(entity, cmp, context->mouse.pos) &&
+        detail::point_in_hit_rect(entity, cmp, pos) &&
         // >= rather than >: on a tie the later visit is painted on top.
         cmp.render_layer >= best_layer) {
       best_layer = cmp.render_layer;
@@ -963,7 +968,7 @@ private:
     for (EntityID child_id : cmp.children) {
       OptEntity child = UICollectionHolder::getEntityForID(child_id);
       if (child.has_value() && child.asE().has<UIComponent>())
-        visit(child.asE(), winner, best_layer);
+        visit(child.asE(), pos, winner, best_layer);
     }
   }
 };
