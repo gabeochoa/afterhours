@@ -10,6 +10,9 @@
 
 #include <afterhours/src/plugins/e2e_testing/perf_commands.h>
 
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -306,6 +309,41 @@ TEST(dump_profile_rejects_unknown_flags) {
   HandleDumpProfileCommand{}.for_each_with(entity, command, 0.f);
   CHECK(command.is_consumed());
   CHECK(!command.succeeded());
+}
+
+TEST(dump_profile_json_path_writes_a_file_the_diff_tool_reads) {
+  using namespace afterhours::testing::perf_commands;
+  using afterhours::testing::PendingE2ECommand;
+  builtin_profile::reset();
+  builtin_profile::enable();
+  SystemManager sm;
+  sm.register_update_system(std::make_unique<UnnamedUpdateSystem>());
+  Entities entities;
+  sm.tick(entities, 0.016f);
+  profiling::default_collector().end_frame(16.0);
+
+  const auto dir = std::filesystem::temp_directory_path() / "ah_profile_diff_test";
+  std::filesystem::remove_all(dir);
+  const auto path = dir / "nested" / "before.json";
+  Entity entity;
+  PendingE2ECommand command;
+  command.name = "dump_profile";
+  command.args = {"--json", path.string()};
+  HandleDumpProfileCommand{}.for_each_with(entity, command, 0.f);
+  CHECK(command.succeeded());
+  std::ifstream in(path);
+  std::stringstream text;
+  text << in.rdbuf();
+  CHECK(text.str().starts_with("{\"frames\":1"));
+  CHECK(text.str().find("UnnamedUpdateSystem") != std::string::npos);
+
+  PendingE2ECommand equals;
+  equals.name = "dump_profile";
+  equals.args = {"--json=" + (dir / "after.json").string()};
+  HandleDumpProfileCommand{}.for_each_with(entity, equals, 0.f);
+  CHECK(equals.succeeded() && std::filesystem::exists(dir / "after.json"));
+  std::filesystem::remove_all(dir);
+  builtin_profile::disable();
 }
 
 int main() { return ui_test::run_registered_tests("system profile"); }
