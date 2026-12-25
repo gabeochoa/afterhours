@@ -12,6 +12,10 @@
 namespace afterhours {
 namespace text_input {
 
+namespace detail {
+using ViewMeasureRef = FunctionRef<float(std::string_view)>;
+}
+
 /// A visual line after word wrapping.
 /// Multiple VisualLines may correspond to one source line.
 struct VisualLine {
@@ -45,9 +49,8 @@ struct TextLayoutCache {
   /// @param wrap_width Maximum line width in pixels (0 = no wrap)
   /// @param line_height Height of each line in pixels
   /// @param measure_fn Function to measure text width: (string_view) -> float
-  template <typename MeasureFn>
-  void rebuild(std::string_view text, float wrap_width, float line_height,
-               MeasureFn measure_fn, uint64_t measure_key = 0) {
+  void rebuild_core(std::string_view text, float wrap_width, float line_height,
+                    detail::ViewMeasureRef measure_fn, uint64_t measure_key) {
     if (has_cache_ && cached_measure_key_ == measure_key &&
         cached_wrap_width_ == wrap_width &&
         cached_line_height_ == line_height && cached_text_ == text)
@@ -82,6 +85,13 @@ struct TextLayoutCache {
     cached_line_height_ = line_height;
     cached_measure_key_ = measure_key;
     has_cache_ = true;
+  }
+
+  template <typename MeasureFn>
+  void rebuild(std::string_view text, float wrap_width, float line_height,
+               MeasureFn measure_fn, uint64_t measure_key = 0) {
+    // By value: can't write back.
+    rebuild_core(text, wrap_width, line_height, measure_fn, measure_key);
   }
 
   [[nodiscard]] const std::vector<VisualLine> &lines() const { return lines_; }
@@ -151,28 +161,29 @@ struct TextLayoutCache {
 // same offsets the caret and the storage use.
 
 /// Byte offset nearest a point local to the text block's top left.
-template <typename MeasureFn>
 inline size_t offset_at_point(const TextLayoutCache &cache,
-                              std::string_view source, Vector2Type local,
-                              float line_height, MeasureFn &&measure) {
+                                   std::string_view source, Vector2Type local,
+                                   float line_height,
+                                   ui::detail::MeasureRef measure) {
   if (cache.line_count() == 0)
     return 0;
   const size_t row = cache.line_at_y(local.y, line_height);
   const std::string text = cache.line_text(source, row);
   // Walks UTF-8 characters, so a multi-byte glyph is never split.
-  const size_t within = ui::text_selection::detail_sel::offset_nearest_x(
-      text, local.x, std::forward<MeasureFn>(measure));
+  const size_t within =
+      ui::text_selection::detail_sel::offset_nearest_x(text, local.x,
+                                                             measure);
   return cache.line(row).source_offset + within;
 }
+
 
 /// One rect per visual row the range covers: a range inside one row yields one
 /// rect, a range spanning three yields three with the first and last partial.
 /// `origin` is the block's top left.
-template <typename MeasureFn>
 inline std::vector<RectangleType>
 selection_rects(const TextLayoutCache &cache, std::string_view source,
-                size_t start, size_t end, Vector2Type origin,
-                float line_height, MeasureFn &&measure) {
+                     size_t start, size_t end, Vector2Type origin,
+                     float line_height, detail::ViewMeasureRef measure) {
   std::vector<RectangleType> rects;
   if (start >= end)
     return rects;
@@ -200,6 +211,7 @@ selection_rects(const TextLayoutCache &cache, std::string_view source,
   }
   return rects;
 }
+
 
 /// ECS component wrapper for TextLayoutCache
 struct HasTextLayoutCache : BaseComponent {

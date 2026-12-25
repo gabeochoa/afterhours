@@ -6,6 +6,7 @@
 #include <cmath>
 #include <chrono>
 #include <fstream>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -111,10 +112,36 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 
-template <typename Container>
-ElementResult button_group(HasUIContext auto &ctx, EntityParent ep_pair,
-                           const Container &labels,
-                           ComponentConfig config = ComponentConfig()) {
+namespace detail {
+
+// Views through; no string copies.
+struct LabelViews {
+  std::vector<std::string_view> owned;
+  std::span<const std::string_view> direct;
+
+  [[nodiscard]] std::span<const std::string_view> get() const {
+    return owned.empty() ? direct : std::span<const std::string_view>(owned);
+  }
+};
+
+template <typename Container> LabelViews label_views(const Container &labels) {
+  if constexpr (std::is_same_v<
+                    std::remove_cvref_t<decltype(*labels.begin())>,
+                    std::string_view> &&
+                requires { labels.data(); }) {
+    return {{}, {labels.data(), labels.size()}};
+  } else {
+    LabelViews out;
+    out.owned.reserve(labels.size());
+    for (const auto &label : labels)
+      out.owned.emplace_back(label);
+    return out;
+  }
+}
+
+ElementResult button_group_core(HasUIContext auto &ctx, EntityParent ep_pair,
+                                std::span<const std::string_view> labels,
+                                ComponentConfig config) {
   auto [entity, parent] = deref(ep_pair);
 
   if (labels.empty())
@@ -166,6 +193,16 @@ ElementResult button_group(HasUIContext auto &ctx, EntityParent ep_pair,
   }
 
   return {clicked, entity, value};
+}
+
+}
+
+template <typename Container>
+ElementResult button_group(HasUIContext auto &ctx, EntityParent ep_pair,
+                           const Container &labels,
+                           ComponentConfig config = ComponentConfig()) {
+  const detail::LabelViews views = detail::label_views(labels);
+  return detail::button_group_core(ctx, ep_pair, views.get(), std::move(config));
 }
 
 
@@ -304,13 +341,15 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
   return result;
 }
 
-template <size_t Size>
-ElementResult
-checkbox_group(HasUIContext auto &ctx, EntityParent ep_pair,
-               std::bitset<Size> &values,
-               const std::array<std::string_view, Size> &labels = {{}},
-               std::pair<int, int> min_max = {-1, -1},
-               ComponentConfig config = ComponentConfig()) {
+namespace detail {
+
+// Pre-build snapshot cap judged against.
+bool checkbox_group_core(HasUIContext auto &ctx, EntityParent ep_pair,
+                         size_t size, int count,
+                         FunctionRef<bool(size_t)> get,
+                         FunctionRef<void(size_t, bool)> set,
+                         std::span<const std::string_view> labels,
+                         std::pair<int, int> min_max, ComponentConfig config) {
   auto [entity, parent] = deref(ep_pair);
 
   auto max_height = config.size.y_axis;
@@ -318,8 +357,6 @@ checkbox_group(HasUIContext auto &ctx, EntityParent ep_pair,
   init_component(ctx, ep_pair, config, ComponentType::CheckboxGroup, false,
                  "checkbox_group");
   config.size.y_axis = max_height;
-
-  int count = (int)values.count();
 
   const auto should_disable = [min_max, count](bool value) -> bool {
     // we should disable, if not checked and we are at the cap
@@ -330,8 +367,8 @@ checkbox_group(HasUIContext auto &ctx, EntityParent ep_pair,
   };
 
   bool changed = false;
-  for (size_t i = 0; i < values.size(); ++i) {
-    bool value = values.test(i);
+  for (size_t i = 0; i < size; ++i) {
+    bool value = get(i);
 
     if (checkbox(
             ctx, mk(entity, i), value,
@@ -344,27 +381,44 @@ checkbox_group(HasUIContext auto &ctx, EntityParent ep_pair,
                 .with_disabled(should_disable(value))
                 .with_render_layer(config.render_layer))) {
       changed = true;
-      if (value)
-        values.set(i);
-      else
-        values.reset(i);
+      set(i, value);
     }
   }
 
+  return changed;
+}
+
+}
+
+template <size_t Size>
+ElementResult
+checkbox_group(HasUIContext auto &ctx, EntityParent ep_pair,
+               std::bitset<Size> &values,
+               const std::array<std::string_view, Size> &labels = {{}},
+               std::pair<int, int> min_max = {-1, -1},
+               ComponentConfig config = ComponentConfig()) {
+  auto [entity, parent] = deref(ep_pair);
+  (void)parent;
+  const bool changed = detail::checkbox_group_core(
+      ctx, ep_pair, Size, static_cast<int>(values.count()),
+      [&](size_t i) { return values.test(i); },
+      [&](size_t i, bool value) { values.set(i, value); },
+      labels, min_max, std::move(config));
   return {changed, entity, values};
 }
 
 
 /// Radio button group - single-select with circular indicators
 /// Note: Parent should have FlexDirection::Column for vertical layout
-template <size_t N>
-ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
-                          const std::array<std::string_view, N> &labels,
-                          size_t &selected_index,
-                          ComponentConfig config = ComponentConfig()) {
+namespace detail {
+
+ElementResult radio_group_core(HasUIContext auto &ctx, EntityParent ep_pair,
+                               std::span<const std::string_view> labels,
+                               size_t &selected_index,
+                               ComponentConfig config) {
   bool changed = false;
 
-  detail::clamp_selection_index(selected_index, N, "radio_group");
+  clamp_selection_index(selected_index, labels.size(), "radio_group");
 
   // Wrap in a tray for single-tab-stop, arrow-key navigation
   auto t =
@@ -386,7 +440,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
   constexpr float dot_sz = 14.0f;
   constexpr float border_w = 2.0f;
 
-  for (size_t i = 0; i < N; ++i) {
+  for (size_t i = 0; i < labels.size(); ++i) {
     bool is_selected = (i == selected_index);
 
     // Row button - transparent, for click handling
@@ -473,6 +527,17 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
   }
 
   return {changed, t.ent(), static_cast<int>(selected_index)};
+}
+
+}
+
+template <size_t N>
+ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
+                          const std::array<std::string_view, N> &labels,
+                          size_t &selected_index,
+                          ComponentConfig config = ComponentConfig()) {
+  return detail::radio_group_core(ctx, ep_pair, labels, selected_index,
+                                  std::move(config));
 }
 
 

@@ -25,11 +25,10 @@ struct CurvedGlyph {
   float width = 0.f;
 };
 
-template <typename MeasureFn>
-inline std::vector<CurvedGlyph> layout_text_on_arc(std::string_view text,
-                                                   float center_x, float center_y,
-                                                   const ArcText &arc,
-                                                   MeasureFn &&measure) {
+inline std::vector<CurvedGlyph>
+layout_text_on_arc(std::string_view text, float center_x, float center_y,
+                        const ArcText &arc,
+                        FunctionRef<float(std::string_view)> measure) {
   std::vector<CurvedGlyph> out;
   if (text.empty() || arc.radius <= 0.f)
     return out;
@@ -52,6 +51,7 @@ inline std::vector<CurvedGlyph> layout_text_on_arc(std::string_view text,
   }
   return out;
 }
+
 
 } // namespace ui
 } // namespace afterhours

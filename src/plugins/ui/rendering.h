@@ -1208,14 +1208,12 @@ static inline Vector2Type default_text_inset() {
   return resolve_text_inset(imm::ThemeDefaults::get().theme);
 }
 
-template <typename InputAction, typename DrawRect>
-inline void paint_label_text_selection(UIContext<InputAction> &context,
-                                       Entity &entity, const HasLabel &hasLabel,
-                                       const UIComponent &cmp, float block_left,
-                                       float block_top, float block_height,
-                                       float avail_width, float wrap_width,
-                                       float font_size, float line_height,
-                                       DrawRect &&draw) {
+template <typename InputAction>
+inline void paint_label_text_selection(
+    UIContext<InputAction> &context, Entity &entity, const HasLabel &hasLabel,
+    const UIComponent &cmp, float block_left, float block_top,
+    float block_height, float avail_width, float wrap_width, float font_size,
+    float line_height, FunctionRef<void(const RectangleType &, Color)> draw) {
   if (!entity.template has<HasSelectableText>() ||
       context.text_selection_entity != entity.id || !context.has_selection())
     return;

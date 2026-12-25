@@ -5,6 +5,7 @@
 #include <bitset>
 #include <chrono>
 #include <fstream>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -30,10 +31,11 @@ namespace ui {
 
 namespace imm {
 
-template <typename Container>
-ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
-                       const Container &options, size_t &option_index,
-                       ComponentConfig config = ComponentConfig()) {
+namespace detail {
+
+ElementResult dropdown_core(HasUIContext auto &ctx, EntityParent ep_pair,
+                            std::span<const std::string_view> options,
+                            size_t &option_index, ComponentConfig config) {
   auto [entity, parent] = deref(ep_pair);
 
   if (options.empty())
@@ -41,19 +43,19 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
   detail::clamp_selection_index(option_index, options.size(), "dropdown");
 
-  HasDropdownState &dropdownState = init_state<HasDropdownState>(
-      entity,
-      [&](auto &hdds) {
-        hdds.last_option_clicked = option_index;
-        hdds.changed_since = false;
-      },
-      options, nullptr,
-      [&](size_t opt) {
-        HasDropdownState &ds = entity.get<ui::HasDropdownState>();
-        if (!ds.on) {
-          ds.last_option_clicked = opt;
-        }
-      });
+  // Copied once, not per build.
+  if (!entity.has<HasDropdownState>())
+    entity.addComponent<HasDropdownState>(
+        HasDropdownState::Options(options.begin(), options.end()), nullptr,
+        [&](size_t opt) {
+          HasDropdownState &ds = entity.get<ui::HasDropdownState>();
+          if (!ds.on) {
+            ds.last_option_clicked = opt;
+          }
+        });
+  HasDropdownState &dropdownState = entity.get<HasDropdownState>();
+  dropdownState.last_option_clicked = option_index;
+  dropdownState.changed_since = false;
 
   if (config.size.is_default) {
     auto &styling_defaults = UIStylingDefaults::get();
@@ -246,13 +248,26 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
                        dropdownState.last_option_clicked};
 }
 
+}
+
+template <typename Container>
+ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
+                       const Container &options, size_t &option_index,
+                       ComponentConfig config = ComponentConfig()) {
+  const detail::LabelViews views = detail::label_views(options);
+  return detail::dropdown_core(ctx, ep_pair, views.get(), option_index,
+                               std::move(config));
+}
+
 
 // TODO: Consider making navigation_bar a thin wrapper around
 // stepper(num_visible=3)
-template <typename Container>
-ElementResult navigation_bar(HasUIContext auto &ctx, EntityParent ep_pair,
-                             const Container &options, size_t &option_index,
-                             ComponentConfig config = ComponentConfig()) {
+namespace detail {
+
+ElementResult navigation_bar_core(HasUIContext auto &ctx, EntityParent ep_pair,
+                                  std::span<const std::string_view> options,
+                                  size_t &option_index,
+                                  ComponentConfig config) {
   auto [entity, parent] = deref(ep_pair);
 
   if (options.empty())
@@ -261,16 +276,15 @@ ElementResult navigation_bar(HasUIContext auto &ctx, EntityParent ep_pair,
   detail::clamp_selection_index(option_index, options.size(),
                                 "navigation_bar");
 
-  HasNavigationBarState &navState = init_state<HasNavigationBarState>(
-      entity,
-      [&](auto &hnbs) {
-        // State keeps first-build options; sync count or growth 1->3 clamps 2 to 0.
-        if (hnbs.options.size() != options.size())
-          hnbs.options.assign(options.begin(), options.end());
-        hnbs.set_current_index(option_index);
-        hnbs.changed_since = false;
-      },
-      options, nullptr);
+  if (!entity.has<HasNavigationBarState>())
+    entity.addComponent<HasNavigationBarState>(
+        HasNavigationBarState::Options(options.begin(), options.end()), nullptr);
+  HasNavigationBarState &navState = entity.get<HasNavigationBarState>();
+  // Sync count or growth clamps.
+  if (navState.options.size() != options.size())
+    navState.options.assign(options.begin(), options.end());
+  navState.set_current_index(option_index);
+  navState.changed_since = false;
 
   if (config.size.is_default) {
     auto &styling_defaults = UIStylingDefaults::get();
@@ -345,6 +359,17 @@ ElementResult navigation_bar(HasUIContext auto &ctx, EntityParent ep_pair,
                        navState.current_index()};
 }
 
+}
+
+template <typename Container>
+ElementResult navigation_bar(HasUIContext auto &ctx, EntityParent ep_pair,
+                             const Container &options, size_t &option_index,
+                             ComponentConfig config = ComponentConfig()) {
+  const detail::LabelViews views = detail::label_views(options);
+  return detail::navigation_bar_core(ctx, ep_pair, views.get(), option_index,
+                                     std::move(config));
+}
+
 
 /// Tab container - horizontal row of tabs for organizing content into panels
 ///
@@ -378,11 +403,12 @@ ElementResult navigation_bar(HasUIContext auto &ctx, EntityParent ep_pair,
 /// // Render content based on current_tab (updated by tab_container)
 /// render_tab_content[current_tab](ctx, parent, theme);
 /// ```
-template <typename Container>
-ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
-                            const Container &tab_labels, size_t &active_tab,
-                            ComponentConfig config = ComponentConfig(),
-                            ComponentConfig active_config = ComponentConfig()) {
+namespace detail {
+
+ElementResult tab_container_core(HasUIContext auto &ctx, EntityParent ep_pair,
+                                 std::span<const std::string_view> tab_labels,
+                                 size_t &active_tab, ComponentConfig config,
+                                 ComponentConfig active_config) {
   auto [entity, parent] = deref(ep_pair);
 
   if (tab_labels.empty())
@@ -462,6 +488,19 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
   return ElementResult{changed, entity, static_cast<int>(active_tab)};
 }
 
+}
+
+template <typename Container>
+ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
+                            const Container &tab_labels, size_t &active_tab,
+                            ComponentConfig config = ComponentConfig(),
+                            ComponentConfig active_config = ComponentConfig()) {
+  const detail::LabelViews views = detail::label_views(tab_labels);
+  return detail::tab_container_core(ctx, ep_pair, views.get(), active_tab,
+                                    std::move(config),
+                                    std::move(active_config));
+}
+
 
 /// Segmented control - iOS-style row of equal segments inside an outer
 /// track, with the selected segment shown as a pill.
@@ -491,11 +530,13 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
 ///   // Week selected
 /// }
 /// ```
-template <typename Container>
-ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
-                                const Container &labels,
-                                size_t &selected_index,
-                                ComponentConfig config = ComponentConfig()) {
+namespace detail {
+
+ElementResult segmented_control_core(HasUIContext auto &ctx,
+                                     EntityParent ep_pair,
+                                     std::span<const std::string_view> labels,
+                                     size_t &selected_index,
+                                     ComponentConfig config) {
   auto [entity, parent] = deref(ep_pair);
 
   if (labels.empty())
@@ -574,6 +615,18 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
                               accessible_name,
                               std::string(labels[selected_index]));
   return ElementResult{changed, entity, static_cast<int>(selected_index)};
+}
+
+}
+
+template <typename Container>
+ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
+                                const Container &labels,
+                                size_t &selected_index,
+                                ComponentConfig config = ComponentConfig()) {
+  const detail::LabelViews views = detail::label_views(labels);
+  return detail::segmented_control_core(ctx, ep_pair, views.get(), selected_index,
+                                        std::move(config));
 }
 
 
