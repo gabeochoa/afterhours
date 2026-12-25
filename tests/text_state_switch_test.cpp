@@ -61,7 +61,7 @@ struct Composer {
     return nullptr;
   }
 };
-} // namespace
+}
 
 TEST(one_entity_one_state_whichever_widget_drew_it) {
   Composer c("hello");

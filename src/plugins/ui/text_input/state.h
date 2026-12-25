@@ -14,8 +14,8 @@ namespace afterhours {
 namespace text_input {
 
 struct TextAreaConfig {
-  float line_height = 20.f; // Pixels per line
-  bool word_wrap = true;    // Enable word wrapping
+  float line_height = 20.f;
+  bool word_wrap = true;
   size_t max_lines = 0;     // Maximum number of lines (0 = unlimited)
   bool single_line = false; // Enter submits; pasted breaks become spaces
 };
@@ -53,10 +53,10 @@ struct HasTextInputStateT : BaseComponent {
   // Horizontal scroll offset for text that exceeds field width
   float scroll_offset_x = 0.f;
 
-  LineIndex line_index;         // Row/column mapping
-  TextLayoutCache layout_cache; // Word wrap cache
+  LineIndex line_index;
+  TextLayoutCache layout_cache;
   float scroll_offset_y = 0.f;
-  size_t preferred_column = 0; // For Up/Down preserving column
+  size_t preferred_column = 0;
   uint64_t last_layout_version = 0;
   std::optional<size_t> last_scroll_cursor_position;
   uint64_t last_scroll_layout_version = 0;

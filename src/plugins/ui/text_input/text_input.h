@@ -16,9 +16,7 @@
 /// - component.h        - The text_input() immediate-mode widget
 /// - raw_text_edit.h    - RawTextEdit + update_raw_text_edit: the same
 ///                        editing with no widget, for hand-drawn fields
-/// - text_area_state.h  - HasTextAreaState, the same state by its other name
 /// - text_area.h        - The text_area() immediate-mode widget (multiline)
-/// - text_field.h       - text_field(): one call site, either shape
 ///
 /// Usage:
 /// ```cpp

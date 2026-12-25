@@ -46,7 +46,7 @@ static HasTextInputState field(const std::string &text, size_t cursor) {
 
 static HasTextAreaState area(const std::string &text, size_t cursor) {
   HasTextAreaState s;
-  s.set_multiline(true); // one state now; the shape is not in the type
+  s.set_multiline(true);
   s.storage.insert(0, text);
   s.rebuild_line_index();
   s.cursor_position = cursor;
@@ -330,7 +330,6 @@ static void test_command_paste_maps_breaks_for_single_line() {
   CHECK(a.text() == "x\ny\tz");
 }
 
-// External replacement clamps the caret and clears selection and undo.
 static void test_external_replace_keeps_caret_and_clears_history() {
   auto f = field("xy", 1);
   f.push_undo_snapshot();

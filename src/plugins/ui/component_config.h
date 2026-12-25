@@ -274,7 +274,7 @@ struct ComponentConfig {
   bool text_area_auto_grow = false;          // Height follows the content
   bool text_area_submit_on_enter = false;    // Enter submits, Shift+Enter breaks
   bool text_area_single_line = false;        // One row: Enter submits
-  bool text_multiline = false;               // text_field draws a text_area
+  bool text_multiline = false;
   size_t virtual_list_overscan = VIRTUAL_LIST_OVERSCAN_DEFAULT;
 
   // Button variant configuration
