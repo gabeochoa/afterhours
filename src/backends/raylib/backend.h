@@ -9,6 +9,7 @@
 
 #ifdef AFTER_HOURS_USE_RAYLIB
 
+#include "../../clock.h"
 #include "../../file_drop.h"
 #include "../../graphics_common.h"
 #include "../../window_events.h"
@@ -193,6 +194,13 @@ inline double raylib_simulated_time() {
       storage());
 }
 
+// Headless time is simulated.
+inline double raylib_get_time() {
+  if (raylib_is_headless())
+    return raylib_simulated_time();
+  return raylib::GetTime();
+}
+
 inline void raylib_headless_logical_size(int &w, int &h) {
   w = 0;
   h = 0;
@@ -278,6 +286,7 @@ inline void ensure_registered() {
     iface.get_render_texture = raylib_get_render_texture;
     iface.resize_render_target = raylib_resize_render_target;
     register_backend(iface);
+    clock::set_source(raylib_get_time);
     registered = true;
   }
 }
@@ -580,11 +589,7 @@ struct RaylibPlatformAPI {
   }
   static float get_frame_time() { return raylib::GetFrameTime(); }
   static float get_fps() { return static_cast<float>(raylib::GetFPS()); }
-  static double get_time() {
-    if (raylib_backend::raylib_is_headless())
-      return raylib_backend::raylib_simulated_time();
-    return raylib::GetTime();
-  }
+  static double get_time() { return raylib_backend::raylib_get_time(); }
 
   // ── Text measurement ──
   static int measure_text(const char *text, int fontSize) {

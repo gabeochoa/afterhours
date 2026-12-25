@@ -2,6 +2,7 @@
 // Headless get_time() must be simulated, not wall-clock: it advances by
 // get_delta_time() per frame and resets on init, regardless of sleeps.
 
+#include <afterhours/src/clock.h>
 #include <afterhours/src/graphics.h>
 
 #include <chrono>
@@ -57,6 +58,8 @@ int main() {
         "time is 10*dt at scale 1 regardless of wall sleep");
   check(near(graphics::get_time(), expected_time(10, 1.0f)),
         "time does not advance without frames");
+  check(near(clock::now(), graphics::get_time()),
+        "app clock is the backend clock");
   check(near(static_cast<double>(graphics::get_delta_time()),
              static_cast<double>((1.0f / 60.0f) * 1.0f)),
         "delta time matches simulated step at scale 1");
@@ -69,6 +72,8 @@ int main() {
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   check(near(graphics::get_time(), expected_time(5, 2.0f)),
         "time is 5*dt at scale 2 regardless of wall sleep");
+  check(near(clock::now(), graphics::get_time()),
+        "app clock follows the re-init simulated clock");
   graphics::shutdown();
 
   printf("headless_time_test: %d/%d checks passed\n", checks_passed,

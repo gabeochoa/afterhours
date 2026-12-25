@@ -500,7 +500,9 @@ lighting_zones_test \
 	host_types_test \
 	input_types_test \
 	text_unit_motion_types_test \
-	small_hot_edges_test
+	small_hot_edges_test \
+	text_input_clock_test \
+	text_input_psx_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
@@ -750,6 +752,10 @@ $(OUT)/ui_update_lifecycle_single_test: ui_update_lifecycle_single_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
 
 $(OUT)/touch_target_single_test: touch_target_single_test.cpp
+	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
+
+# Pattern rule would compile clock twice.
+$(OUT)/text_input_psx_test: text_input_psx_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
 
 $(OUT)/entity_mapping_test: ../examples/entity_mapping_test_helper.cpp

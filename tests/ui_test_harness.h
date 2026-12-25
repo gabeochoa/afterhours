@@ -17,7 +17,7 @@
 // Default to it when the TU picked no backend; keep above the includes.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_SOKOL) &&    \
     !defined(AFTER_HOURS_USE_METAL) && !defined(AFTER_HOURS_USE_VULKAN) &&     \
-    !defined(AFTER_HOURS_USE_NONE)
+    !defined(AFTER_HOURS_USE_NONE) && !defined(AFTER_HOURS_USE_PSX)
 #define AFTER_HOURS_USE_NONE 1
 #endif
 
