@@ -273,7 +273,7 @@ TEST(wait_wall_counts_real_seconds_whatever_the_dt) {
     ui_test::ImmTestHarness h;
     reset_command_error_count();
     E2ERunner runner;
-    runner.set_timeout(1.f);
+    runner.set_timeout_ticks(5);
     runner.load_script(file.path.string());
     const auto start = std::chrono::steady_clock::now();
     std::chrono::duration<float> waited{};
@@ -323,7 +323,7 @@ TEST(wait_until_wall_holds_the_script_timeout_until_its_deadline) {
   ui_test::ImmTestHarness h;
   reset_command_error_count();
   E2ERunner runner;
-  runner.set_timeout(0.5f);
+  runner.set_timeout_ticks(5);
   runner.load_script(file.path.string());
   const auto start = std::chrono::steady_clock::now();
   pump(runner, 0.25f, 1000000, [&](PendingE2ECommand &command) {
@@ -344,7 +344,7 @@ TEST(wait_until_wall_fails_the_script_when_its_deadline_passes) {
   ui_test::ImmTestHarness h;
   reset_command_error_count();
   E2ERunner runner;
-  runner.set_timeout(0.5f);
+  runner.set_timeout_ticks(5);
   runner.load_script(file.path.string());
   pump(runner, 0.25f, 1000000, [](PendingE2ECommand &command) {
     if (command.name == "custom_cond_xyz")
@@ -354,6 +354,79 @@ TEST(wait_until_wall_fails_the_script_when_its_deadline_passes) {
   CHECK(!runner.has_timed_out());
   CHECK(runner.has_failed());
   reset_command_error_count();
+}
+
+TEST(script_deadline_counts_ticks_whatever_the_dt) {
+  for (float dt : {1e-4f, 1.0f / 60.0f, 0.25f, 10.0f}) {
+    ScriptFile file("custom_nothing_consumes_xyz\n");
+    ui_test::ImmTestHarness h;
+    reset_command_error_count();
+    E2ERunner runner;
+    runner.set_timeout_ticks(5);
+    runner.load_script(file.path.string());
+    int ticks = 0;
+    while (!runner.is_finished() && ticks < 100) {
+      runner.tick(dt);
+      ticks++;
+    }
+    CHECK(ticks == 6);
+    CHECK(runner.elapsed_ticks() == 6);
+    CHECK(runner.has_timed_out());
+  }
+}
+
+TEST(explicit_waits_do_not_spend_the_tick_budget) {
+  ScriptFile file("wait_frames 100\nwait 5\ncustom_after_waits_xyz\n");
+  ui_test::ImmTestHarness h;
+  reset_command_error_count();
+  E2ERunner runner;
+  runner.set_timeout_ticks(4);
+  runner.load_script(file.path.string());
+  pump(runner, 0.25f, 1000, [](PendingE2ECommand &command) {
+    command.consume();
+  });
+  CHECK(runner.is_finished());
+  CHECK(!runner.has_timed_out());
+  CHECK(!runner.has_failed());
+}
+
+TEST(wall_overrun_spends_ticks_not_seconds) {
+  ScriptFile file("wait_wall 0.05\n");
+  ui_test::ImmTestHarness h;
+  reset_command_error_count();
+  E2ERunner runner;
+  runner.set_timeout_ticks(5);
+  runner.load_script(file.path.string());
+  const auto start = std::chrono::steady_clock::now();
+  long long spins = 0;
+  while (!runner.is_finished() &&
+         std::chrono::steady_clock::now() - start < std::chrono::seconds(5)) {
+    runner.tick(10.0f);
+    spins++;
+  }
+  CHECK(runner.has_timed_out());
+  CHECK(runner.elapsed_ticks() == 6);
+  CHECK(spins > 6);
+  CHECK(std::chrono::steady_clock::now() - start >=
+        std::chrono::milliseconds(50));
+}
+
+TEST(zero_ticks_is_no_deadline_and_seconds_translate_once) {
+  ScriptFile file("custom_nothing_consumes_xyz\n");
+  ui_test::ImmTestHarness h;
+  E2ERunner runner;
+  runner.set_timeout_ticks(0);
+  runner.load_script(file.path.string());
+  for (int i = 0; i < 50; i++)
+    runner.tick(10.0f);
+  CHECK(!runner.is_finished());
+  CHECK(runner.elapsed_ticks() == 50);
+
+  CHECK(E2ERunner::ticks_for_nominal_seconds(30.0f) == 1800);
+  CHECK(E2ERunner::ticks_for_nominal_seconds(0.5f) == 30);
+  CHECK(E2ERunner::ticks_for_nominal_seconds(0.001f) == 1);
+  CHECK(E2ERunner::ticks_for_nominal_seconds(0.0f) == 0);
+  CHECK(E2ERunner::DEFAULT_TIMEOUT_TICKS == 600);
 }
 
 // registerSingleton emplaces: a second registration is a no-op that keeps

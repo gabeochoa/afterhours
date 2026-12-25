@@ -220,7 +220,7 @@ TEST(script_timeout_skip_and_reset_all_cancel_a_running_command) {
     };
     E2ERunner runner;
     runner.load_script(f.script("walk_to pond\n"));
-    runner.set_timeout(0.25f);
+    runner.set_timeout_ticks(3);
     SystemManager systems;
     int releases = 0, starts = 0;
     register_command(systems, "walk_to", [&](PendingE2ECommand &cmd) {
@@ -273,7 +273,7 @@ TEST(script_timeout_skip_and_reset_all_cancel_a_running_command) {
     std::ofstream(f.directory / "b_poke.e2e") << "poke\n";
     E2ERunner runner;
     runner.load_scripts_from_directory(f.directory.string());
-    runner.set_timeout(0.25f);
+    runner.set_timeout_ticks(3);
     SystemManager systems;
     int releases = 0;
     bool poked = false, key_down_at_poke = false;

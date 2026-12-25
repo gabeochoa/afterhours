@@ -6,6 +6,7 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -385,7 +386,14 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
 
 class E2ERunner {
    public:
-    static constexpr float DEFAULT_TIMEOUT_SECONDS = 10.0f;
+    // Tick deadline; pending-free/unexpired waits are free.
+    static constexpr long long DEFAULT_TIMEOUT_TICKS = 600;
+    static constexpr float NOMINAL_TICKS_PER_SECOND = 60.0f;
+    static long long ticks_for_nominal_seconds(float seconds) {
+        if (seconds <= 0.f) return 0;
+        return std::max(1LL, static_cast<long long>(std::ceil(
+                                 seconds * NOMINAL_TICKS_PER_SECOND)));
+    }
 
     // The separator the batch loader puts between scripts. Deliberately not a
     // spellable command: it used to be `reset_test_state`, so a script using
@@ -531,6 +539,7 @@ class E2ERunner {
         wait_ticks_ = 0;
         wall_deadline.reset();
         elapsed_time_ = 0.0f;
+        elapsed_ticks_ = 0;
         finished_ = false;
         failed_ = false;
         timed_out_ = false;
@@ -541,7 +550,14 @@ class E2ERunner {
         reset_command_error_count();
     }
 
-    void set_timeout(float seconds) { timeout_seconds_ = seconds; }
+    void set_timeout_ticks(long long ticks) { timeout_ticks_ = ticks; }
+    long long timeout_ticks() const { return timeout_ticks_; }
+    long long elapsed_ticks() const { return elapsed_ticks_; }
+    [[deprecated("the script deadline counts ticks: set_timeout_ticks(n), "
+                 "or ticks_for_nominal_seconds(s) for the old budget")]]
+    void set_timeout(float seconds) {
+        set_timeout_ticks(ticks_for_nominal_seconds(seconds));
+    }
     void set_slow_mode(bool enabled, float delay_seconds = 0.5f) {
         slow_mode_ = enabled;
         slow_delay_ = delay_seconds;
@@ -589,19 +605,22 @@ class E2ERunner {
 
         fail_unread_presses();
 
-        if (!wall_deadline) elapsed_time_ += dt;
-        // Cleanup observes a wall deadline on the next system update. Charge
-        // only real time past it, not a full simulated tick for that handoff.
-        const float wall_overrun = wall_deadline ? std::max(0.f,
-            std::chrono::duration<float>(std::chrono::steady_clock::now() - *wall_deadline).count()) : 0.f;
-        if (timeout_seconds_ > 0 && elapsed_time_ + wall_overrun > timeout_seconds_) {
+        const bool waiting_on_the_clock =
+            wall_deadline &&
+            std::chrono::steady_clock::now() < *wall_deadline;
+        if (!waiting_on_the_clock) {
+            elapsed_ticks_++;
+            elapsed_time_ += dt;
+        }
+        if (timeout_ticks_ > 0 && elapsed_ticks_ > timeout_ticks_) {
             timed_out_ = true;
             failed_ = true;
             current_script_errors_++;
 
             std::string script_name = current_script_name();
-            log_warn("[TIMEOUT] {} after {:.2f}s (at command index {})",
-                     script_name, elapsed_time_, index_);
+            log_warn("[TIMEOUT] {} after {} ticks (budget {}, at command "
+                     "index {})",
+                     script_name, elapsed_ticks_, timeout_ticks_, index_);
             // A running command has a handler, so the missing-pack advice
             // below would send the reader the wrong way. Its progress is
             // the useful part.
@@ -834,7 +853,7 @@ class E2ERunner {
         }
 
         if (timed_out_)
-            log_warn("[TIMEOUT] after {:.2f} seconds", elapsed_time_);
+            log_warn("[TIMEOUT] after {} ticks", elapsed_ticks_);
         for (const auto &r : results()) {
             if (r.passed)
                 log_info("[PASS] {}", r.name);
@@ -938,6 +957,7 @@ class E2ERunner {
             current_script_idx_++;
             current_script_errors_ = 0;
             elapsed_time_ = 0.0f;
+            elapsed_ticks_ = 0;
         }
     }
 
@@ -1072,6 +1092,7 @@ class E2ERunner {
                 current_script_idx_++;
                 current_script_errors_ = 0;
                 elapsed_time_ = 0.0f;
+                elapsed_ticks_ = 0;
                 draining_pending_ = false;
                 index_++;
                 return;
@@ -1112,8 +1133,9 @@ class E2ERunner {
     float wait_time_ = 0.0f;         // Seconds remaining before next command
     int wait_ticks_ = 0;             // Ticks remaining, for wait_frames
     std::optional<std::chrono::steady_clock::time_point> wall_deadline;
-    float elapsed_time_ = 0.0f;      // Total elapsed time
-    float timeout_seconds_ = 10.0f;  // Default 10 second timeout
+    float elapsed_time_ = 0.0f;
+    long long elapsed_ticks_ = 0;
+    long long timeout_ticks_ = DEFAULT_TIMEOUT_TICKS;
     bool slow_mode_ = false;   // Add delay between commands for visibility
     float slow_delay_ = 0.5f;  // Delay in seconds when slow mode is on
     bool draining_pending_ =

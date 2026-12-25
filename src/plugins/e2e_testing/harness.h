@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cmath>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 #include "../../graphics_common.h"
@@ -26,7 +27,9 @@ struct E2EArgs {
   // Where `screenshot <name>` should write. Empty means the app decides, which
   // is what every app was hardcoding.
   std::string screenshot_dir;
+  // Seconds translated once to ticks; last spelling wins.
   float timeout_seconds = 30.0f;
+  std::optional<long long> timeout_ticks;
   bool slow_mode = false;
   float slow_delay = 0.5f;
   bool update_baselines = false;
@@ -92,6 +95,9 @@ inline E2EArgs parse_e2e_args(int argc, char *argv[]) {
       args.screenshot_dir = value();
     } else if (key == "--timeout" || key == "--e2e-timeout") {
       args.timeout_seconds = std::stof(value());
+      args.timeout_ticks.reset();
+    } else if (key == "--timeout-ticks" || key == "--e2e-timeout-ticks") {
+      args.timeout_ticks = std::stoll(value());
     } else if (key == "--slow") {
       args.slow_mode = true;
     } else if (key == "--slow-delay") {
@@ -168,7 +174,9 @@ inline void run_fixed_steps(SystemManager &sm, Entities &entities,
 }
 
 inline void configure_runner(E2ERunner &runner, const E2EArgs &args) {
-  runner.set_timeout(args.timeout_seconds);
+  runner.set_timeout_ticks(
+      args.timeout_ticks.value_or(
+          E2ERunner::ticks_for_nominal_seconds(args.timeout_seconds)));
   if (args.slow_mode)
     runner.set_slow_mode(true, args.slow_delay);
   if (!args.results_json.empty())

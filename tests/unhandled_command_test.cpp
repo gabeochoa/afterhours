@@ -73,7 +73,7 @@ int main() {
 
     testing::E2ERunner runner;
     runner.load_script(script_path);
-    runner.set_timeout(0.001f);
+    runner.set_timeout_ticks(2);
     for (int i = 0; i < 8; i++)
       runner.tick(1.f);
 

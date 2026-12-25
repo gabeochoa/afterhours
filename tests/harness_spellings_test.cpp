@@ -157,6 +157,23 @@ int main() {
           "near-miss keys stay unknown, not prefix-matched");
   }
 
+  {
+    const auto ticks = [](std::vector<std::string> words) {
+      afterhours::testing::E2ERunner runner;
+      afterhours::testing::configure_runner(runner, parse(words));
+      return runner.timeout_ticks();
+    };
+    check(ticks({"--e2e-timeout=7.5"}) == 450, "seconds translate once");
+    check(ticks({}) == 1800, "the 30s harness default is 1800 ticks");
+    check(ticks({"--e2e-timeout-ticks=5000"}) == 5000, "--e2e-timeout-ticks=<n>");
+    check(ticks({"--timeout-ticks", "42"}) == 42, "--timeout-ticks <n>");
+    check(ticks({"--e2e-timeout=1", "--e2e-timeout-ticks=5000"}) == 5000,
+          "ticks last wins");
+    check(ticks({"--e2e-timeout-ticks=5000", "--e2e-timeout=1"}) == 60,
+          "seconds last wins");
+    check(ticks({"--e2e-timeout-ticks=0"}) == 0, "zero ticks is no deadline");
+  }
+
   check(should_run({"--test-script=a.e2e"}),
         "should_run_e2e sees --test-script=<path>");
   check(should_run({"--test-script-dir=scripts"}),

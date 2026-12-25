@@ -45,7 +45,7 @@ run the old way.
 
 | Header | Meaning |
 | --- | --- |
-| `# timeout: 30` | Wall-clock seconds for this script (overrides `--timeout`). |
+| `# timeout: 30` | Wall-clock seconds for the process (overrides `--timeout`). Not the runner's tick budget, which bounds script work inside the process; raise that with `# flags: --e2e-timeout-ticks=5000`. |
 | `# flags: --headless --seed=1` | Extra target argv, shell-split (quotes work). |
 | `# requires: gpu, file:x, env:VAR, cmd:ffmpeg, os:darwin` | Unmet requirements **skip**, never fail. `file:`/`env:`/`cmd:`/`os:` check the machine; a bare word is a capability granted with `--provides`. |
 | `# batch: name` | Scripts sharing a batch run sequentially, in file order. Different batches run in parallel up to `--jobs`. No header = its own batch. |
