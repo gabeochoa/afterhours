@@ -100,7 +100,6 @@ struct input : developer::Plugin {
 
    public:
 
-    // Backend values differ here (held by value); API declared once.
 #ifdef AFTER_HOURS_USE_RAYLIB
     using MousePosition = raylib::Vector2;
     using KeyCode = int;
@@ -113,9 +112,7 @@ struct input : developer::Plugin {
     using GamepadID = int;
     using GamepadAxis = int;
 
-    // GamepadButton must be a distinct type (not int) so that
-    // AnyInput = variant<KeyCode, GamepadAxisWithDir, GamepadButton>
-    // doesn't have duplicate int alternatives.
+    // Distinct from int: variant alternatives.
     struct GamepadButton {
         int value = 0;
         GamepadButton() = default;
@@ -125,7 +122,7 @@ struct input : developer::Plugin {
 #endif
 
 #ifdef AFTER_HOURS_SOKOL
-    // Letterbox applied in sokol arm: backend.h can't see window_manager.
+    // backend.h can't see window_manager.
     static MousePosition letterboxed_mouse_position();
 #endif
 

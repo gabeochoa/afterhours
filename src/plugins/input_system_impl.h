@@ -1,10 +1,9 @@
 #pragma once
 
-// Backend arms; E2E in bodies, injector state inline (one copy).
+// Injector state inline: one copy.
 
 #include "input_system.h"
 
-// Unconditional as before: only compiled units stop paying.
 #include "../../vendor/magic_enum/magic_enum.hpp"
 #include "../drawing_helpers.h"
 #include "../warn_once.h"
@@ -35,16 +34,7 @@ AH_DEF input::MousePosition input::get_mouse_position() {
     }
 #endif
     const raylib::Vector2 raw = raylib::GetMousePosition();
-    // Shared with content_to_window and with the sokol backend, so a
-    // presented render texture and a hit test cannot drift apart. This
-    // arithmetic used to live here and nowhere else, and consumers kept a
-    // copy in step by comment.
-    // GetScreenWidth/Height return device (framebuffer) pixels on scaled
-    // Windows (GetRenderWidth magnitude) while GetMousePosition reports
-    // logical units, so mapping with the framebuffer size over-divides
-    // and floats the hit point toward the top-left. Use the logical
-    // render size divided by the DPI scale, matching the content
-    // resolution; a no-op at 1x, where the two agree.
+    // Logical size/DPI, not framebuffer.
     const auto dpi = raylib::GetWindowScaleDPI();
     const int win_w = static_cast<int>(static_cast<float>(
                            raylib::GetRenderWidth()) /
@@ -94,11 +84,7 @@ AH_DEF bool input::is_mouse_button_down(const MouseButton button) {
 
 AH_DEF bool input::is_mouse_button_pressed(const MouseButton button) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-    // In test mode the injector already answers every reader in the
-    // frame; outside it the backend is raylib::IsMouseButtonPressed,
-    // which is broken on macOS (glfwSwapBuffers pumps Cocoa events
-    // before PollInputEvents copies current to previous), so the
-    // frame-sampled edges stand in for it.
+    // macOS raylib pressed broken: frame edges.
     return testing::test_input::is_mouse_button_pressed(
         button, [](int b) { return mouse_button_pressed_from_edges(b); });
 #else
@@ -123,7 +109,7 @@ AH_DEF bool input::is_gamepad_available(const GamepadID id) {
     return raylib::IsGamepadAvailable(id);
 #endif
 }
-// False headless/E2E; layered system acts only on focus-then-loss.
+// False headless/E2E.
 AH_DEF bool input::is_window_focused() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     if (testing::test_input::detail::test_mode) return false;
@@ -305,17 +291,13 @@ AH_DEF std::string input::icon_for_button(const GamepadButton input) {
         case raylib::GAMEPAD_BUTTON_LEFT_FACE_LEFT:
             return "xbox_dpad_left";
         case raylib::GAMEPAD_BUTTON_RIGHT_FACE_UP:
-            // return "PS3: Triangle, Xbox: Y";
-            // TODO for now just use the xbox ones
+            // TODO: PS icons, not Xbox.
             return "xbox_button_color_y";
         case raylib::GAMEPAD_BUTTON_RIGHT_FACE_LEFT:
-            // return "PS3: Square, Xbox: X";
             return "xbox_button_color_x";
         case raylib::GAMEPAD_BUTTON_RIGHT_FACE_DOWN:
-            // return "PS3: Cross, Xbox: A";
             return "xbox_button_color_a";
         case raylib::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT:
-            // return "PS3: Circle, Xbox: B";
             return "xbox_button_color_b";
         case raylib::GAMEPAD_BUTTON_MIDDLE_LEFT:
             return "xbox_button_view";
@@ -331,11 +313,7 @@ AH_DEF std::string input::icon_for_button(const GamepadButton input) {
 }
 
 AH_DEF std::string input::icon_for_key(const int keycode) {
-    // Direct cast, NOT magic_enum::enum_cast: magic_enum only scans the
-    // [-128, 127] value range by default, so every raylib key above it
-    // (ESCAPE=256, ENTER=257, arrows=262..265, F1=290, ...) failed the cast
-    // and fell through to "". The switch below already enumerates the valid
-    // values; an unknown keycode simply falls through to the "" at the end.
+    // Direct cast: magic_enum scans [-128,127].
     const raylib::KeyboardKey key =
         static_cast<raylib::KeyboardKey>(keycode);
     switch (key) {
@@ -346,7 +324,7 @@ AH_DEF std::string input::icon_for_key(const int keycode) {
         case raylib::KEY_BACKSPACE:
             return "keyboard_backspace";
         case raylib::KEY_LEFT_SUPER:
-            // TODO add icon for mac?
+            // TODO: Mac icon.
             return "keyboard_win";
         case raylib::KEY_V:
             return "keyboard_v";
@@ -556,9 +534,8 @@ AH_DEF std::string input::icon_for_key(const int keycode) {
             return "keyboard_volume_up";
         case raylib::KEY_VOLUME_DOWN:
             return "keyboard_volume_down";
-            // TODO figure out why this is the same as KEY_R
+            // TODO: why same as KEY_R?
         case raylib::KEY_MENU:
-            // Raylib 5.5 adds KEY_MENU (Android). Use same icon as KB menu.
             return "keyboard_kb_menu";
         case raylib::KEY_NULL:
             log_info("Passed in {} but wasnt able to parse it", keycode);
@@ -569,10 +546,8 @@ AH_DEF std::string input::icon_for_key(const int keycode) {
 
 #elif defined(AFTER_HOURS_SOKOL)
 
-// Sokol delegates to the MetalPlatformAPI input state.
 
-// The backend hands back window space; the letterbox is applied here
-// because backend.h cannot see window_manager. Same split as raylib.
+// Letterbox here: backend.h can't see it.
 AH_DEF input::MousePosition input::letterboxed_mouse_position() {
     auto p = graphics::MetalPlatformAPI::get_mouse_position();
     const Vector2Type mapped = window_manager::window_to_content(
@@ -720,7 +695,6 @@ AH_DEF bool input::peek_key_down(const KeyCode keycode) {
 #endif
 }
 
-// See the raylib arm: headless and E2E runs never report focus.
 AH_DEF bool input::is_window_focused() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     if (testing::test_input::detail::test_mode) return false;
@@ -728,8 +702,7 @@ AH_DEF bool input::is_window_focused() {
     return graphics::MetalPlatformAPI::is_window_focused();
 }
 
-// Gamepad not yet supported on Metal — return safe defaults silently
-// since the input system polls these every frame.
+// Polled every frame: silent defaults.
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 AH_DEF bool input::is_gamepad_available(const GamepadID id) {
     return testing::test_input::is_gamepad_available(
@@ -753,7 +726,7 @@ AH_DEF bool input::is_gamepad_button_down(const GamepadID id,
     return testing::test_input::is_gamepad_button_down(
         id, button.value, [](int, int) { return false; });
 }
-// sokol_app has no gamepad API; name/count/pressed report unavailable.
+// sokol_app has no gamepad API.
 AH_DEF std::string input::get_gamepad_name(const GamepadID) { return ""; }
 
 AH_DEF int input::get_gamepad_axis_count(const GamepadID) { return 0; }
@@ -812,9 +785,7 @@ AH_DEF std::string input::icon_for_key(const int) {
 
 #else
 
-// No backend: all stubs return defaults.
 
-// TODO good luck ;)
 AH_DEF input::MousePosition input::get_mouse_position() {
     log_error("@notimplemented get_mouse_position");
     return {0, 0};
@@ -885,7 +856,7 @@ AH_DEF bool input::is_gamepad_available(const GamepadID) {
     log_error("@notimplemented is_gamepad_available");
     return false;
 }
-// No window to focus, and the layered system polls this every frame.
+// Polled every frame.
 AH_DEF bool input::is_window_focused() { return false; }
 
 AH_DEF float input::get_gamepad_axis_mvt(const GamepadID, const GamepadAxis) {
@@ -967,4 +938,4 @@ AH_DEF gestures::Availability input::gesture_availability() {
     return gestures::gesture_availability();
 }
 
-} // namespace afterhours
+}

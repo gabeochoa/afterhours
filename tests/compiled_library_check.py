@@ -25,7 +25,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 failures = []
 
-# Core bodies only; grouped subsystems have own checks.
 MAIN = r'''
 #include <chrono>
 #include <cstdint>

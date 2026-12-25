@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Same injected frame compiled vs header-only, per backend arm."""
 
 import argparse
 import sys
@@ -9,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 from compiled_library_check import check, failures, run
 
-# Store reads before printing (some consume); untaken branch links rest.
+# Store reads first: some consume.
 MAIN = r'''
 #include <cstdio>
 #include <string>
@@ -87,8 +86,7 @@ int main(int argc, char **) {
               pad_down, pad_pressed, pinching, pinch,
               static_cast<int>(availability));
 
-  // Presses are delivered on the frame after they are injected, and a
-  // wheel that was read is gone.
+  // Presses arrive next frame; wheel consumed.
   test_input::reset_frame();
   const bool b_now = input::is_key_pressed(keys::B);
   const bool b_repeat = input::is_key_pressed_repeat(keys::B);
@@ -99,16 +97,12 @@ int main(int argc, char **) {
   std::printf("next frame key=%d%d pad=%d wheel=%.2f released=%d\n", b_now,
               b_repeat, pad_now, wheel_now, mouse_released);
 
-  // Names and icons are the raylib arm's long switches and the other
-  // arms' stubs, and they are most of what left the header.
   std::printf("names button=%s icon=%s escape=%s space=%s\n",
               input::name_for_button(button).c_str(),
               input::icon_for_button(button).c_str(),
               input::icon_for_key(keys::ESCAPE).c_str(),
               input::icon_for_key(keys::SPACE).c_str());
 
-  // The collector stays in the header, so this is the templates reaching
-  // a compiled backend: a key, a pad button, a stick and a mouse axis.
   reset();
   EntityCollection collection;
   EntityHelper::set_default_collection(&collection);
@@ -142,8 +136,7 @@ int main(int argc, char **) {
   EntityHelper::set_default_collection(nullptr);
 
   if (argc == 999) {
-    // Never taken, and not an address comparison the compiler can fold
-    // away: these are the bodies a headless run must not call.
+    // Not foldable: headless must not call.
     input::draw_text("x", 0, 0, 12);
     input::set_gamepad_mappings("");
     input::try_load_gamepad_mappings();
@@ -209,7 +202,6 @@ def link_flags(backend, raylib):
 
 
 def sokol_impl(work, args, include, compiled):
-    """Game's sokol impl unit, in the game's mode."""
     out = work / ("sokol_impl_compiled.o" if compiled else "sokol_impl.o")
     flags = [args.cxx, "-std=c++20", "-O0", "-x", "objective-c++",
              "-I", str(ROOT), "-isystem", str(ROOT / "vendor"),
@@ -229,7 +221,7 @@ def arm(work, backend, args):
     include.mkdir()
     (include / "afterhours").symlink_to(ROOT)
     (work / "main.cpp").write_text(MAIN)
-    # E2E + non-default limit: config must reach library unit.
+    # Config must reach library unit.
     (work / "afterhours_config.h").write_text(
         f"#define {BACKENDS[backend]}\n"
         "#define AFTER_HOURS_ENABLE_E2E_TESTING\n"
@@ -281,14 +273,14 @@ def arm(work, backend, args):
 
     compiled = run([str(work / "game")], cwd=work)
     plain = run([str(work / "game_header_only")], cwd=work)
-    # Stub logs on stderr; stdout must match exactly.
+    # Stub logs stderr; stdout exact.
     check(compiled.returncode == 0 and plain.returncode == 0 and
           compiled.stdout == plain.stdout and
           "collector" in compiled.stdout,
           f"{backend}: compiled and header-only poll the same frame",
           compiled.stdout + "---\n" + plain.stdout + compiled.stderr[-2000:])
     if backend in ("raylib", "sokol"):
-        # Agreement alone would pass if injector reached neither.
+        # Agreement alone could miss injector.
         check("direct pos=20.0,30.0" in compiled.stdout and
               "inputs 4" in compiled.stdout,
               f"{backend}: the injected frame is the one that was read",
@@ -300,7 +292,7 @@ def arm(work, backend, args):
               "get_pinch_delta", "try_load_gamepad_mappings")
 
     def members(names, body):
-        # Mangled members: same-named free functions can't stand in.
+        # Mangled members only.
         return [n for n in names if "5input" in n and body in n]
 
     check(all(members(undefined, b) for b in bodies) and
@@ -311,7 +303,7 @@ def arm(work, backend, args):
     check(any(members(plain_defined, b) for b in bodies),
           f"{backend}: the header-only object still carries it")
 
-    # No-E2E branch too (different sokol bodies); compile only, no window.
+    # No-E2E sokol bodies; compile only.
     (work / "afterhours_config_no_e2e.h").write_text(
         f"#define {BACKENDS[backend]}\n"
         "#define AFTER_HOURS_MAX_COMPONENTS 192\n"
