@@ -77,7 +77,6 @@ class Headers:
 
 
 def parse_headers(text: str) -> Headers:
-    """Adapt script_headers.py (the one Python mirror) to Headers."""
     parsed = _sh.parse_script_headers_text(text)
     return Headers(
         timeout=parsed.timeout_seconds,

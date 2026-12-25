@@ -69,7 +69,6 @@
       if (ex && document.fullscreenElement) ex.call(document);
     }
 
-    // ?args= JSON array (script_headers.py); malformed input is ignored.
     function moduleArguments() {
       try {
         var raw = new URLSearchParams(window.location.search).get('args');
