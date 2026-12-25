@@ -230,6 +230,8 @@ struct ComponentConfig {
   // Text input: character to display instead of actual text (for passwords)
   std::optional<char> mask_char;
 
+  std::optional<size_t> max_length;
+
   // Text input: readonly mode (focusable, selectable, but not editable)
   bool text_readonly = false;
 
@@ -500,6 +502,10 @@ struct ComponentConfig {
   }
   ComponentConfig &with_mask_char(char c) {
     mask_char = c;
+    return *this;
+  }
+  ComponentConfig &with_max_length(size_t codepoints) {
+    max_length = codepoints;
     return *this;
   }
   ComponentConfig &with_readonly(bool ro = true) {
@@ -1649,6 +1655,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     // Text input and text area
     if (overrides.mask_char.has_value())
       merged.mask_char = overrides.mask_char;
+    if (overrides.max_length.has_value())
+      merged.max_length = overrides.max_length;
     if (overrides.text_readonly)
       merged.text_readonly = true;
     if (overrides.text_selectable)

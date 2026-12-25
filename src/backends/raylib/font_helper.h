@@ -595,8 +595,9 @@ inline void warn_on_missing_glyphs(const raylib::Font font, const char *text) {
     int advance = 0;
     const int cp = raylib::GetCodepointNext(&text[i], &advance);
     i += advance > 0 ? advance : 1;
-    if (cp < 0x80)
-      continue; // the default set is the 95 ASCII glyphs
+    if (cp < 0x80 || font_coverage::is_invisible_modifier(
+                         static_cast<uint32_t>(cp)))
+      continue;
     if (font_has_glyph(font, cp))
       continue;
     warn_once(0x110000 + cp,

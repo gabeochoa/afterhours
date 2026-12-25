@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include "unicode_text.h"
+
 namespace afterhours {
 namespace ui {
 
@@ -21,34 +23,40 @@ struct UnitSpan {
 namespace text_units_detail {
 
 inline uint32_t decode(std::string_view s, size_t &i) {
-  const unsigned char c = static_cast<unsigned char>(s[i]);
-  uint32_t cp = c;
-  size_t len = 1;
-  if (c >= 0xF0) { cp = c & 0x07; len = 4; }
-  else if (c >= 0xE0) { cp = c & 0x0F; len = 3; }
-  else if (c >= 0xC0) { cp = c & 0x1F; len = 2; }
-  for (size_t k = 1; k < len && i + k < s.size(); ++k)
-    cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
-  i = std::min(i + len, s.size()); // truncated tail must not overrun
-  return cp;
+  const unicode::Decoded d = unicode::decode(s, i);
+  i += d.length;
+  return d.cp;
 }
 
-inline bool is_extend(uint32_t cp) {
-  return (cp >= 0x0300 && cp <= 0x036F) || (cp >= 0x1AB0 && cp <= 0x1AFF) ||
-         (cp >= 0x1DC0 && cp <= 0x1DFF) || (cp >= 0x20D0 && cp <= 0x20FF) ||
-         (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0xFE20 && cp <= 0xFE2F) ||
-         (cp >= 0x1F3FB && cp <= 0x1F3FF) || (cp >= 0xE0100 && cp <= 0xE01EF) ||
-         // Thai and Lao vowel signs and tone marks, Arabic and Hebrew
-         // points: a cursor that lands inside one of these is broken.
-         (cp >= 0x0E31 && cp <= 0x0E3A) || (cp >= 0x0E47 && cp <= 0x0E4E) ||
-         (cp >= 0x0EB1 && cp <= 0x0EBC) || (cp >= 0x0EC8 && cp <= 0x0ECD) ||
-         (cp >= 0x064B && cp <= 0x065F) || cp == 0x0670 ||
-         (cp >= 0x05B0 && cp <= 0x05BD) || cp == 0x200D;
-}
+inline bool is_extend(uint32_t cp) { return unicode::is_extend(cp); }
+inline bool is_regional(uint32_t cp) { return unicode::is_regional(cp); }
+inline bool is_space(uint32_t cp) { return unicode::is_space(cp); }
 
-inline bool is_regional(uint32_t cp) { return cp >= 0x1F1E6 && cp <= 0x1F1FF; }
-inline bool is_space(uint32_t cp) {
-  return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == 0x00A0;
+enum class Jamo { None, L, V, T, LV, LVT };
+inline Jamo jamo_of(uint32_t cp) {
+  if ((cp >= 0x1100 && cp <= 0x115F) || (cp >= 0xA960 && cp <= 0xA97C))
+    return Jamo::L;
+  if ((cp >= 0x1160 && cp <= 0x11A7) || (cp >= 0xD7B0 && cp <= 0xD7C6))
+    return Jamo::V;
+  if ((cp >= 0x11A8 && cp <= 0x11FF) || (cp >= 0xD7CB && cp <= 0xD7FB))
+    return Jamo::T;
+  if (cp >= 0xAC00 && cp <= 0xD7A3)
+    return (cp - 0xAC00) % 28 == 0 ? Jamo::LV : Jamo::LVT;
+  return Jamo::None;
+}
+inline bool jamo_joins(Jamo before, Jamo after) {
+  if (before == Jamo::L)
+    return after != Jamo::None && after != Jamo::T;
+  if (before == Jamo::LV || before == Jamo::V)
+    return after == Jamo::V || after == Jamo::T;
+  if (before == Jamo::LVT || before == Jamo::T)
+    return after == Jamo::T;
+  return false;
+}
+inline bool is_prepend(uint32_t cp) {
+  return (cp >= 0x0600 && cp <= 0x0605) || cp == 0x06DD || cp == 0x070F ||
+         cp == 0x08E2 || cp == 0x0D4E || cp == 0x110BD || cp == 0x110CD ||
+         (cp >= 0x111C0 && cp <= 0x111C5);
 }
 
 // Unit length at s[i]; sets valid (RFC 3629; invalid takes max subpart).
@@ -134,19 +142,36 @@ inline size_t next_grapheme_end(std::string_view text, size_t i) {
   if (i >= text.size())
     return text.size();
   uint32_t cp = decode(text, i);
-  bool prev_zwj = false;
+  if (cp == '\r') {
+    if (i < text.size() && text[i] == '\n')
+      ++i;
+    return i;
+  }
+  if (cp == '\n' || cp < 0x20 || (cp >= 0x7F && cp <= 0x9F))
+    return i;
+  bool joined = is_prepend(cp);
   int regional = is_regional(cp) ? 1 : 0;
+  Jamo jamo = jamo_of(cp);
   while (i < text.size()) {
     size_t peek = i;
     const uint32_t next = decode(text, peek);
-    if (regional == 1 && is_regional(next)) {
+    if (next == '\r' || next == '\n' || next < 0x20)
+      break;
+    if (regional == 1 && is_regional(next) && !joined) {
       regional = 2;
       i = peek;
+      cp = next;
       continue;
     }
-    if (is_extend(next) || prev_zwj) {
-      prev_zwj = next == 0x200D;
+    const Jamo next_jamo = jamo_of(next);
+    if (joined || is_extend(next) || next == 0x200D ||
+        jamo_joins(jamo, next_jamo)) {
+      joined = next == 0x200D || unicode::is_linker(next) || is_prepend(next);
       i = peek;
+      cp = next;
+      if (next_jamo != Jamo::None)
+        jamo = next_jamo;
+      regional = is_regional(next) ? regional : 0;
       continue;
     }
     break;
@@ -201,25 +226,99 @@ std::string ellipsize_text(std::string_view text, float max_width,
   return std::string(text.substr(0, fit_text_prefix(text, room, width))) + tail;
 }
 
+struct WordSegment {
+  size_t begin = 0;
+  size_t end = 0;
+  bool word = false;
+};
+
+inline std::vector<WordSegment>
+split_word_segments(std::string_view text, bool identifier = false,
+                    bool path = false) {
+  std::vector<UnitSpan> graphemes;
+  split_graphemes(text, graphemes);
+  const auto cp_of = [&](size_t i) {
+    return unicode::codepoint_at(text, graphemes[i].begin);
+  };
+  enum class Kind { Space, Ideograph, Hiragana, Katakana, Alnum, Emoji, Other };
+  const auto kind_of = [&](uint32_t cp) {
+    if (unicode::is_space(cp))
+      return Kind::Space;
+    if (unicode::is_ideograph(cp))
+      return Kind::Ideograph;
+    if (unicode::is_hiragana(cp))
+      return Kind::Hiragana;
+    if (unicode::is_katakana(cp))
+      return Kind::Katakana;
+    if (unicode::is_letter(cp) || unicode::is_digit(cp) ||
+        (identifier && cp == '_'))
+      return Kind::Alnum;
+    if (unicode::is_emoji(cp))
+      return Kind::Emoji;
+    return Kind::Other;
+  };
+  const auto connector = [&](size_t i) {
+    if (i == 0 || i + 1 >= graphemes.size())
+      return false;
+    const uint32_t cp = cp_of(i), before = cp_of(i - 1), after = cp_of(i + 1);
+    if (cp == '\'' || cp == 0x2019 || cp == 0x00B7 || cp == 0x05F3)
+      return unicode::is_letter(before) && unicode::is_letter(after) &&
+             !unicode::is_cjk(before) && !unicode::is_cjk(after);
+    if (cp == '.' || cp == ',' || cp == ':')
+      return unicode::is_digit(before) && unicode::is_digit(after);
+    return false;
+  };
+
+  std::vector<WordSegment> out;
+  for (size_t i = 0; i < graphemes.size();) {
+    const Kind kind = kind_of(cp_of(i));
+    const size_t begin = graphemes[i].begin;
+    size_t j = i + 1;
+    if (path && kind != Kind::Space) {
+      while (j < graphemes.size() && kind_of(cp_of(j)) != Kind::Space)
+        ++j;
+    } else if (kind == Kind::Space || kind == Kind::Hiragana ||
+               kind == Kind::Katakana) {
+      while (j < graphemes.size() && kind_of(cp_of(j)) == kind)
+        ++j;
+    } else if (kind == Kind::Alnum) {
+      while (j < graphemes.size() &&
+             (kind_of(cp_of(j)) == Kind::Alnum ||
+              (connector(j) && j + 1 < graphemes.size() &&
+               kind_of(cp_of(j + 1)) == Kind::Alnum)))
+        ++j;
+    }
+    out.push_back({begin, graphemes[j - 1].end,
+                   path ? kind != Kind::Space
+                        : kind != Kind::Space && kind != Kind::Other});
+    i = j;
+  }
+  return out;
+}
+
 inline void split_words(std::string_view text, std::vector<UnitSpan> &out) {
-  using namespace text_units_detail;
   out.clear();
-  size_t i = 0;
-  while (i < text.size()) {
-    size_t peek = i;
-    if (is_space(decode(text, peek))) {
-      i = peek;
+  size_t pending = std::string_view::npos;
+  for (const WordSegment &seg : split_word_segments(text)) {
+    if (!seg.word && seg.begin < seg.end &&
+        unicode::is_space(unicode::codepoint_at(text, seg.begin))) {
+      if (pending != std::string_view::npos)
+        out.push_back({pending, seg.begin});
+      pending = std::string_view::npos;
       continue;
     }
-    const size_t begin = i;
-    while (i < text.size()) {
-      peek = i;
-      if (is_space(decode(text, peek)))
-        break;
-      i = peek;
+    if (seg.word) {
+      out.push_back({pending == std::string_view::npos ? seg.begin : pending,
+                     seg.end});
+      pending = std::string_view::npos;
+    } else if (!out.empty() && out.back().end == seg.begin) {
+      out.back().end = seg.end;
+    } else if (pending == std::string_view::npos) {
+      pending = seg.begin;
     }
-    out.push_back({begin, i});
   }
+  if (pending != std::string_view::npos)
+    out.push_back({pending, text.size()});
 }
 
 struct TextUnitCache {

@@ -158,6 +158,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   state.copy_disabled = config.text_copy_disabled;
   state.cut_disabled = config.text_cut_disabled;
   state.paste_disabled = config.text_paste_disabled;
+  state.max_length = config.max_length.value_or(0);
 
   if (state.disabled) {
     config.opacity = std::min(config.opacity, ctx.theme.disabled_opacity);
