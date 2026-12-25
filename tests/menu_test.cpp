@@ -657,6 +657,7 @@ TEST(popover_closed_builds_nothing) {
   ui_test::check(!pop, "a closed popover is falsy", __FILE__, __LINE__);
   ui_test::check(h.find("popover_panel") == nullptr, "and builds no panel",
                  __FILE__, __LINE__);
+  CHECK(h.find("popover_root") == nullptr);
 }
 
 TEST(popover_closed_creates_no_menu_state) {
@@ -849,6 +850,152 @@ TEST(popover_hosts_caller_drawn_content) {
                        btn->rect().y >= panel->rect().y,
                    "content is laid out inside the panel", __FILE__, __LINE__);
   }
+}
+
+TEST(closed_popover_with_history_mints_nothing) {
+  ImmTestHarness h;
+  bool open = false;
+  PopoverHistory history;
+  auto emit = [&] {
+    auto parent = div(h.context(), mk(h.root(), 0),
+                      ComponentConfig{}
+                          .with_size(ComponentSize{pixels(300), pixels(200)})
+                          .with_absolute_position(100.f, 100.f)
+                          .with_padding(Padding::all(pixels(20.f)))
+                          .with_flex_direction(FlexDirection::Column)
+                          .with_debug_name("nested_parent"));
+    div(h.context(), mk(parent.ent(), 0),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(60), pixels(60)})
+            .with_debug_name("spacer"));
+    return popover(h.context(), parent.ent(), 1, history,
+                   RectangleType{150, 150, 100, 30}, open,
+                   overlay::Placement::Below,
+                   ComponentConfig{}.with_size(
+                       ComponentSize{pixels(200), pixels(120)}));
+  };
+  h.begin_frame(); CHECK(!emit()); h.layout_only();
+  const size_t entities = h.coll.get_entities().size();
+  const size_t records = existing_ui_elements.size();
+  for (int i = 0; i < 20; i++) {
+    h.begin_frame();
+    CHECK(!emit());
+    h.layout_only();
+  }
+  CHECK(h.coll.get_entities().size() == entities);
+  CHECK(existing_ui_elements.size() == records);
+  CHECK(h.find("popover_root") == nullptr);
+  CHECK(h.find("popover_panel") == nullptr);
+
+  open = true;
+  h.begin_frame();
+  auto pop = emit();
+  h.layout_only();
+  CHECK(pop.has_value());
+  UIComponent *panel = h.find("popover_panel");
+  CHECK(panel != nullptr);
+  if (panel) {
+    CHECK_APPROX(panel->rect().x, 150.f);
+    CHECK_APPROX(panel->rect().y, 180.f);
+  }
+  h.begin_frame(); emit(); h.layout_only();
+  panel = h.find("popover_panel");
+  CHECK(panel != nullptr);
+  if (panel) {
+    CHECK_APPROX(panel->rect().x, 150.f);
+    CHECK_APPROX(panel->rect().y, 180.f);
+  }
+}
+
+TEST(popover_history_keeps_the_final_frame_and_the_reopen) {
+  ImmTestHarness h;
+  bool open = true;
+  PopoverHistory history;
+  bool clicked = false;
+  int body_runs = 0;
+  auto emit = [&] {
+    auto pop = popover(h.context(), h.root(), 0, history,
+                       RectangleType{100, 100, 120, 30}, open,
+                       overlay::Placement::Below,
+                       ComponentConfig{}.with_size(
+                           ComponentSize{pixels(200), pixels(120)}));
+    if (pop) {
+      body_runs++;
+      clicked = static_cast<bool>(
+          button(h.context(), mk(pop->ent(), 0),
+                 ComponentConfig{}
+                     .with_size(ComponentSize{pixels(80), pixels(24)})
+                     .with_label("Apply")
+                     .with_debug_name("popover_button")));
+    }
+  };
+  h.begin_frame(); emit(); h.layout_only();
+  h.begin_frame(); emit(); h.layout_only();
+  auto *btn = h.find("popover_button");
+  CHECK(btn != nullptr);
+  if (!btn) return;
+  UICollectionHolder::getEntityForID(btn->id)
+      ->get<HasClickListener>()
+      .down = true;
+  h.context().set_focus(h.root().id);
+  clicked = false;
+  h.begin_frame(); emit(); h.layout_only();
+  CHECK(clicked);
+  CHECK(!open);
+  CHECK(!history.was_open);
+  const int runs_after_dismissal = body_runs;
+  h.begin_frame(); emit(); h.layout_only();
+  CHECK(body_runs == runs_after_dismissal);
+
+  open = true;
+  h.begin_frame(); emit(); h.layout_only();
+  h.begin_frame(); emit(); h.layout_only();
+  CHECK(open);
+  CHECK(body_runs == runs_after_dismissal + 2);
+}
+
+TEST(closed_popover_entities_can_retire) {
+  ImmTestHarness h;
+  const size_t grace = ui_retire_grace_frames;
+  ui_retire_grace_frames = 2;
+  bool open = false;
+  PopoverHistory history;
+  EntityID trigger = -1;
+  auto emit = [&] {
+    auto b = button(h.context(), mk(h.root(), 9),
+                    ComponentConfig{}.with_label("Pick"));
+    trigger = b.ent().id;
+    return popover(h.context(), h.root(), 0, history,
+                   RectangleType{100, 100, 120, 30}, open,
+                   overlay::Placement::Below,
+                   ComponentConfig{}.with_size(
+                       ComponentSize{pixels(200), pixels(120)}));
+  };
+  auto frame = [&] {
+    h.begin_frame();
+    auto pop = emit();
+    h.layout_only();
+    retire_unbuilt_ui_elements();
+    h.coll.cleanup();
+    return pop;
+  };
+  frame();
+  h.context().set_focus(trigger);
+  open = true;
+  frame();
+  frame();
+  const EntityID panel = h.find("popover_panel")->id;
+  const EntityID holder = h.find("popover_root")->id;
+  CHECK(h.context().focus_id == panel);
+
+  open = false;
+  CHECK(!frame());
+  CHECK(h.context().focus_id == trigger);
+  for (int i = 0; i < 6; i++)
+    CHECK(!frame());
+  CHECK(!UICollectionHolder::getEntityForID(holder).valid());
+  CHECK(!UICollectionHolder::getEntityForID(panel).valid());
+  ui_retire_grace_frames = grace;
 }
 
 // The behaviour that separates popover from menu_list.

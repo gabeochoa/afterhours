@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
+#include <source_location>
 #include <string>
 #include <vector>
 
@@ -79,6 +81,13 @@ bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
   auto panel = UICollectionHolder::getEntityForID(state.panel);
   if (panel.valid()) panel.asE().template addComponentIfMissing<ShouldHide>();
   return true;
+}
+
+inline Vector2Type content_origin(const UIComponent &parent) {
+  return {parent.computed_rel[Axis::X] + parent.computed_margin[Axis::left] +
+              parent.computed_padd[Axis::left],
+          parent.computed_rel[Axis::Y] + parent.computed_margin[Axis::top] +
+              parent.computed_padd[Axis::top]};
 }
 
 // Focus anywhere in a subtree. A menu can use exact-id focus because focusing
@@ -427,22 +436,23 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
         ComponentConfig config = ComponentConfig()) {
   auto [entity, parent] = deref(ep_pair);
 
-  // Built even while closed, like menu_root: the panel's screen
-  // placement is converted through this holder's rect, so the holder
-  // needs a laid out rect before the first open.
-  ComponentConfig root_config =
-      ComponentConfig::inherit_from(config, "popover_root")
-          .with_size(ComponentSize{pixels(0.f), pixels(0.f)})
-          .without_border()
-          .with_skip_tabbing(true);
-  init_component(ctx, ep_pair, root_config, ComponentType::Div, false,
-                 "popover_root");
-
   const bool was_open =
       entity.template has<HasMenuState>() &&
       entity.template get<HasMenuState>().was_open_last_frame;
   if (!open && !was_open) return ElementResult{false, entity};
   auto &state = entity.template addComponentIfMissing<HasMenuState>();
+
+  // Absolute zero-size holder: known on first frame.
+  ComponentConfig root_config =
+      ComponentConfig::inherit_from(config, "popover_root")
+          .with_size(ComponentSize{pixels(0.f), pixels(0.f)})
+          .with_padding(Padding::all(pixels(0.f)))
+          .with_margin(Margin::all(pixels(0.f)))
+          .with_absolute_position(0.f, 0.f)
+          .without_border()
+          .with_skip_tabbing(true);
+  init_component(ctx, ep_pair, root_config, ComponentType::Div, false,
+                 "popover_root");
 
   const bool dismissed = detail::dismiss_menu(ctx, state, open);
   const bool final_frame = dismissed && open && was_open;
@@ -461,9 +471,8 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   const auto placed = overlay::place(anchor, width, height, ctx.screen_width,
                                      ctx.screen_height, preferred);
 
-  // Parent-relative, against popover_root itself -- see the same conversion in
-  // menu_list for why its parent is the wrong thing to subtract.
-  const RectangleType root_rect = entity.template get<UIComponent>().rect();
+  const Vector2Type root_at =
+      detail::content_origin(parent.template get<UIComponent>());
 
   auto panel =
       tray(ctx, mk(entity),
@@ -473,8 +482,8 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
                .with_background(Theme::Usage::Surface)
                .with_size(ComponentSize{pixels(width), pixels(height)})
                .with_flex_direction(FlexDirection::Column)
-               .with_absolute_position(placed.x - root_rect.x,
-                                       placed.y - root_rect.y)
+               .with_absolute_position(placed.x - root_at.x,
+                                       placed.y - root_at.y)
                .with_render_layer(config.render_layer +
                                   overlay::OVERLAY_BASE));
   if (panel.ent().template has<HasColor>())
@@ -488,6 +497,27 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   state.was_open_last_frame = open;
 
   return ElementResult{true, panel.ent()};
+}
+
+// Caller-owned, one per popover.
+struct PopoverHistory {
+  bool was_open = false;
+};
+
+// Nothing minted steady-closed; dismissal returns final frame.
+inline std::optional<ElementResult> popover(
+    HasUIContext auto &ctx, Entity &parent, EntityID slot,
+    PopoverHistory &history, const RectangleType &anchor, bool &open,
+    overlay::Placement preferred = overlay::Placement::Below,
+    ComponentConfig config = ComponentConfig(),
+    const std::source_location location = std::source_location::current()) {
+  if (!open && !history.was_open)
+    return std::nullopt;
+  ElementResult panel = popover(ctx, mk(parent, slot, location), anchor, open,
+                                preferred, config);
+  // Open as left: dismissal already transitioned.
+  history.was_open = open;
+  return panel ? std::optional(panel) : std::nullopt;
 }
 
 } // namespace imm
