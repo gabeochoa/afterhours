@@ -78,6 +78,8 @@ Everything else is a plain header. Include it and call the functions:
 `color` (`colors::`), `byte_cache`, `charts`, rect/math helpers, and the other
 stateless utilities need no wrapper, no registration, and no singleton.
 
+On macOS `reduced_motion.h` needs `-framework AppKit`, `appearance.h` `-framework Foundation`. `-lobjc` alone links with both classes unloaded, silently answering false/`Unknown`.
+
 ## EntityHelper operations
 
 ### Entity Creation
