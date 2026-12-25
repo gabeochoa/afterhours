@@ -1,7 +1,6 @@
 #pragma once
 
-// The network seam, ECS-free so native units compile alone and tests
-// hand the client a fake. A transport only POSTs bytes and reports back.
+// ECS-free, so native units compile alone and tests inject fakes.
 
 #include <cctype>
 #include <cstdint>
@@ -13,8 +12,8 @@ namespace afterhours {
 
 enum class TelemetryPostOutcome {
   Success,
-  Retryable,  // Offline, timeout, 408, 429, 5xx
-  Permanent,  // Other 4xx, unfollowed redirect: drop, don't wedge the queue
+  Retryable,
+  Permanent,  // 3xx and other 4xx: drop, never wedge the queue
 };
 
 struct TelemetryPostResult {
@@ -62,8 +61,7 @@ inline std::int64_t telemetry_retry_after_ms(std::string_view header) {
   return seconds * 1000;
 }
 
-// http(s), a host, no control bytes. Malformed keeps the queue intact
-// rather than letting a transport drop batches over a typo.
+// Malformed keeps the queue; a typo mustn't drop batches.
 inline bool telemetry_endpoint_usable(std::string_view endpoint) {
   std::string_view rest;
   if (endpoint.starts_with("https://"))
@@ -83,8 +81,7 @@ inline bool telemetry_endpoint_usable(std::string_view endpoint) {
 
 struct TelemetryTransport {
   virtual ~TelemetryTransport() = default;
-  // Worker thread, never under the queue lock. Block until done or
-  // timeout; don't call back into the client.
+  // Worker thread, unlocked: block to timeout, never call back in.
   virtual TelemetryPostResult post(const std::string &endpoint,
                                    const std::string &body,
                                    const std::string &content_type,
@@ -95,4 +92,4 @@ struct TelemetryTransport {
 // From the opt-in native unit a game compiles (macOS/Windows/unsupported).
 std::unique_ptr<TelemetryTransport> make_native_telemetry_transport();
 
-}  // namespace afterhours
+}

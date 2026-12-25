@@ -1,5 +1,4 @@
-// Opt-in Windows transport: compile this unit, link winhttp
-// (MSVC via the pragma below; MinGW wants -lwinhttp).
+// Compile this unit and link winhttp (MinGW: -lwinhttp).
 
 #include "telemetry_transport.h"
 
@@ -147,10 +146,10 @@ struct WinHttpTelemetryTransport : TelemetryTransport {
   std::string_view name() const override { return "winhttp"; }
 };
 
-}  // namespace
+}
 
 std::unique_ptr<TelemetryTransport> make_native_telemetry_transport() {
   return std::make_unique<WinHttpTelemetryTransport>();
 }
 
-}  // namespace afterhours
+}

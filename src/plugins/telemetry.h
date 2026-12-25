@@ -1,9 +1,6 @@
 #pragma once
 
-// Consent, batching, an on-disk spool and retry; the network is a
-// TelemetryTransport. No default endpoint: nothing collects or sends
-// until the game configures its own and consent is Allowed. Denied
-// also erases the queue and spool. See docs/plugins.md.
+// Nothing sends without the game's endpoint and Allowed consent.
 
 #include <algorithm>
 #include <charconv>
@@ -65,8 +62,8 @@ using TelemetryClock = std::function<std::int64_t()>;
 
 enum class TelemetryConsent {
   Unset,
-  Allowed,  // The only state that collects or sends
-  Denied,   // Also erases what an earlier Allowed left
+  Allowed,
+  Denied,  // erases what an earlier Allowed left
 };
 
 inline std::string_view telemetry_consent_name(TelemetryConsent consent) {
@@ -102,28 +99,28 @@ struct telemetry : developer::Plugin {
   struct Config {
     bool enabled = true;
     TelemetryConsent consent = TelemetryConsent::Unset;
-    // No default, on purpose. Empty or malformed keeps events spooled.
     std::string endpoint;
     std::string game_version;
     std::string platform;  // empty means detect it
     std::string schema_version = "1";
     // Install id and spool live here; empty keeps both in memory.
     std::filesystem::path storage_dir;
-    std::size_t max_queue = 256;          // events, oldest dropped first
-    std::size_t max_batch = 50;           // events per POST
-    std::size_t max_event_bytes = 8192;   // one serialized event
-    std::size_t max_spool_bytes = 262144; // serialized events on disk
-    // 0 retries across launches; positive drops the head batch after N retries.
+    std::size_t max_queue = 256;  // oldest dropped first
+    std::size_t max_batch = 50;
+    std::size_t max_event_bytes = 8192;
+    std::size_t max_spool_bytes = 262144;
+    // 0 retries forever; N drops the head batch after N retries.
     int max_retries = 0;
     std::int64_t flush_interval_ms = 30000;
-    std::int64_t retry_base_ms = 1000;    // doubles per failure...
-    std::int64_t retry_max_ms = 300000;   // ...up to here (Retry-After wins)
+    // Backoff doubles per failure; Retry-After wins.
+    std::int64_t retry_base_ms = 1000;
+    std::int64_t retry_max_ms = 300000;
     int request_timeout_ms = 4000;
     // Worker thread owns the network; the web flushes on the calling thread.
     bool background_flush = true;
     // Both run under the queue lock: cheap, and no calling back in.
-    TelemetryClock clock;                  // empty means system time
-    telemetry_uuid::EntropySource entropy; // empty means the OS source
+    TelemetryClock clock;
+    telemetry_uuid::EntropySource entropy;
   };
 
   struct Status {
@@ -156,7 +153,6 @@ struct telemetry : developer::Plugin {
     std::uint64_t sent_batches = 0;
   };
 
-  // The game names its quit event in on_exit; the flush after it is ours.
   struct WebLifecycle {
     std::function<void()> on_exit;    // pagehide, before the flush
     std::function<void()> on_resume;  // pageshow, including bfcache returns
@@ -188,7 +184,6 @@ struct telemetry : developer::Plugin {
 
   static bool track_event(std::string_view event_name,
                           TelemetryProps props = {});
-  // Escape hatch for non-typed experimentation, with string fields.
   static bool track_custom(std::string_view event_name,
                            const TelemetryFields &fields);
 
@@ -343,8 +338,7 @@ inline bool valid_event(std::string_view name, const TelemetryProps &props) {
   return true;
 }
 
-// Spool: one event per line, tab-separated, percent-escaped. Not JSON,
-// so reading it back needs no parser compile unit.
+// Spool: one event per line, tab-separated, percent-escaped.
 inline std::string spool_escape(std::string_view text) {
   static constexpr char hex[] = "0123456789ABCDEF";
   std::string out;
@@ -392,7 +386,7 @@ struct QueuedEvent {
   std::string game_version;
   std::string platform;
   TelemetryProps props;
-  std::string spool_line;  // exactly what the spool holds, newline aside
+  std::string spool_line;
 };
 
 inline std::string spool_line_for(const QueuedEvent &event) {
@@ -491,7 +485,6 @@ inline bool replace_file(const std::filesystem::path &from,
 #endif
 }
 
-// Neighbour plus one rename: a crash leaves old or new, never half.
 inline bool write_atomic(const std::filesystem::path &path,
                          const std::string &contents) {
   std::error_code error;
@@ -577,7 +570,7 @@ inline bool parse_http_endpoint(const std::string &endpoint,
   return true;
 }
 
-}  // namespace telemetry_detail
+}
 
 class TelemetryClient {
  public:
@@ -1158,7 +1151,6 @@ class TelemetryClient {
 
   void start_worker_locked() {
 #if defined(__EMSCRIPTEN__)
-    // No thread on the web; hooks flush on the calling thread.
     return;
 #else
     if (closed_ || worker_.joinable()) return;
@@ -1343,7 +1335,7 @@ inline bool ensure_singleton_entity() {
   return EntityHelper::get_singleton_cmp<telemetry::ProvidesTelemetry>() !=
          nullptr;
 }
-}  // namespace telemetry_detail
+}
 
 namespace telemetry_detail {
 template <typename T>
@@ -1354,7 +1346,7 @@ inline void install_client(const telemetry::Config &cfg,
   install_web_hooks();
   sync_singleton(true);
 }
-}  // namespace telemetry_detail
+}
 
 inline void telemetry::init(const Config &cfg,
                             std::unique_ptr<TelemetryTransport> transport) {
@@ -1468,7 +1460,7 @@ inline void telemetry::web_pageshow() {
 struct TelemetryPlugin {
   telemetry::Config config{};
   std::function<std::unique_ptr<TelemetryTransport>()> transport_factory{};
-  // The older GET provider, used only when no transport factory is set.
+  // Used only when transport_factory is empty.
   std::function<std::unique_ptr<TelemetryProvider>()> provider_factory{};
 
   void install(PluginContext &ctx) const {
@@ -1510,5 +1502,5 @@ inline __attribute__((weak)) EMSCRIPTEN_KEEPALIVE void
 afterhours_telemetry_pageshow_hook() {
   afterhours::telemetry::web_pageshow();
 }
-}  // extern "C"
+}
 #endif

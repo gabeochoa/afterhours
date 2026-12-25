@@ -706,7 +706,6 @@ $(RAYLIB_BINS): LDFLAGS_T  = $(LDFLAGS_RAYLIB)
 
 $(OUT)/crash_handler_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__
 $(OUT)/crash_handler_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
-# Two TUs include telemetry.h, which is the C-213 duplicate-symbol shape.
 $(OUT)/telemetry_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__
 $(OUT)/telemetry_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
 $(OUT)/telemetry_web_sim_test: web_sim/telemetry_probe.cpp

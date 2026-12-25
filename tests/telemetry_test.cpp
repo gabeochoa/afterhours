@@ -381,7 +381,7 @@ static void test_retry_and_restart() {
           "the delay stops at the cap");
   }
   h.fake->fallback = TelemetryPostResult::success();
-  h.config.game_version = "9.9.9";  // the player updated meanwhile
+  h.config.game_version = "9.9.9";
   {
     auto client = h.client();
     check(client->status().queued == 1 &&
@@ -525,7 +525,6 @@ static void test_background_and_flight() {
           "shutdown waits for the attempt in flight");
   }
 
-  // Mid-request denial: the late success must change nothing.
   TempDir dir("flight");
   Harness blocked;
   blocked.config.storage_dir = dir.path;

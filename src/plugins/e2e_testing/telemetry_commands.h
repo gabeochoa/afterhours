@@ -1,7 +1,4 @@
-// E2E telemetry commands. telemetry_capture first: it swaps in an
-// in-memory transport, and mutating commands refuse until then, so a
-// script can't reach a real endpoint. Capture is one-way; inspection
-// reports counts and names only.
+// One-way capture first: scripts can't reach a real endpoint.
 #pragma once
 
 #include <algorithm>
@@ -110,7 +107,7 @@ inline void expect_count(PendingE2ECommand &cmd, const std::string &what,
                          want));
 }
 
-}  // namespace detail
+}
 
 struct HandleTelemetryCommands : System<PendingE2ECommand> {
   void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
@@ -128,7 +125,7 @@ struct HandleTelemetryCommands : System<PendingE2ECommand> {
         "expect_telemetry_install_id", "expect_telemetry_endpoint"};
     if (std::none_of(std::begin(known), std::end(known),
                      [&](const char *candidate) { return name == candidate; }))
-      return;  // a game command with a similar prefix isn't ours
+      return;
     if (!telemetry::initialized()) {
       cmd.fail(name + ": telemetry isn't initialized");
       return;
@@ -192,7 +189,7 @@ struct HandleTelemetryCommands : System<PendingE2ECommand> {
         }
         props[cmd.arg(i).substr(0, equal)] = cmd.arg(i).substr(equal + 1);
       }
-      // Refusal is usually the thing under test; queued count makes the claim.
+      // Refusal may be under test, so don't fail the command.
       (void)telemetry::track_event(cmd.arg(0), props);
       cmd.consume();
       return;
@@ -351,6 +348,6 @@ inline void register_telemetry_commands(SystemManager &sm) {
   sm.register_update_system(std::make_unique<HandleTelemetryCommands>());
 }
 
-}  // namespace telemetry_commands
-}  // namespace testing
-}  // namespace afterhours
+}
+}
+}

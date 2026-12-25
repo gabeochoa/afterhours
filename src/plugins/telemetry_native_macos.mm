@@ -56,7 +56,6 @@ struct NSURLSessionTelemetryTransport : TelemetryTransport {
           timeout_ms > 0 ? timeout_ms / 1000.0 : 4.0;
       [request setTimeoutInterval:seconds];
 
-      // Ephemeral: no cookies, no cache.
       NSURLSessionConfiguration *config =
           [NSURLSessionConfiguration ephemeralSessionConfiguration];
       [config setHTTPCookieAcceptPolicy:NSHTTPCookieAcceptPolicyNever];
@@ -114,10 +113,10 @@ struct NSURLSessionTelemetryTransport : TelemetryTransport {
   std::string_view name() const override { return "nsurlsession"; }
 };
 
-}  // namespace
+}
 
 std::unique_ptr<TelemetryTransport> make_native_telemetry_transport() {
   return std::make_unique<NSURLSessionTelemetryTransport>();
 }
 
-}  // namespace afterhours
+}

@@ -1,4 +1,3 @@
-// Two TUs include telemetry.h on the web path; hooks drive the client.
 #define AFTER_HOURS_USE_NONE 1
 #include <afterhours/src/plugins/telemetry.h>
 
@@ -31,7 +30,7 @@ struct Fake : TelemetryTransport {
     return TelemetryPostResult::success();
   }
 };
-}  // namespace
+}
 
 int main() {
   EntityCollection coll;

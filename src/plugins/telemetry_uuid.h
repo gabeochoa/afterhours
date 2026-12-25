@@ -1,7 +1,6 @@
 #pragma once
 
-// UUID v4s from the OS cryptographic source, ECS-free. Platform calls
-// are named here rather than dragging windows.h into telemetry.h.
+// Platform calls stay here, keeping windows.h out of telemetry.h.
 
 #include <array>
 #include <cstddef>
@@ -30,7 +29,6 @@ extern "C" __declspec(dllimport) long __stdcall BCryptGenRandom(
 
 namespace afterhours::telemetry_uuid {
 
-// Empty means the OS source; tests inject one.
 using EntropySource = std::function<bool(std::uint8_t *, std::size_t)>;
 
 inline bool system_entropy(std::uint8_t *bytes, std::size_t size) {
@@ -108,4 +106,4 @@ inline bool is_v4(std::string_view text) {
          variant == 'b' || variant == 'A' || variant == 'B';
 }
 
-}  // namespace afterhours::telemetry_uuid
+}

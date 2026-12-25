@@ -8,4 +8,4 @@ std::unique_ptr<TelemetryTransport> make_native_telemetry_transport() {
   return nullptr;
 }
 
-}  // namespace afterhours
+}
