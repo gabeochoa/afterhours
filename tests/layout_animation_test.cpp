@@ -110,14 +110,14 @@ void check_reorder(bool batched) {
   frame(h);
   auto cap = render(h, batched);
   RectangleType red = ink_bounds(cap, Color{255, 0, 0, 255});
-  CHECK(std::fabs(red.y - 100.f) < 3.f); // hasn't teleported
+  CHECK(std::fabs(red.y - 100.f) < 3.f);
   CHECK(std::fabs(named(h, "a").get<UIComponent>().rect().y - 220.f) < 3.f);
   advance(h, 0.5f);
   build_rows(h, {1, 2, 0});
   frame(h);
   cap = render(h, batched);
   red = ink_bounds(cap, Color{255, 0, 0, 255});
-  CHECK(std::fabs(red.y - 160.f) < 6.f); // halfway, on a linear track
+  CHECK(std::fabs(red.y - 160.f) < 6.f);
   advance(h, 1.f);
   build_rows(h, {1, 2, 0});
   frame(h);
@@ -128,7 +128,7 @@ void check_reorder(bool batched) {
         !named(h, "a").get<HasUIModifiers>().layout_transform.has_value());
 }
 
-} // namespace
+}
 
 TEST(imm_reorder_glides) { check_reorder(false); }
 TEST(batched_reorder_glides) { check_reorder(true); }
@@ -196,7 +196,7 @@ TEST(interrupted_move_retargets_from_where_it_is) {
   frame(h);
   const auto cap = render(h, true);
   const float y = ink_bounds(cap, Color{255, 0, 0, 255}).y;
-  CHECK(y > 130.f && y < 190.f); // still mid-air, didn't snap to either end
+  CHECK(y > 130.f && y < 190.f);
   advance(h, 2.f);
   build_rows(h, {0, 1, 2});
   frame(h);

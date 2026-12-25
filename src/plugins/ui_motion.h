@@ -846,7 +846,7 @@ struct HasLayoutMotion : BaseComponent {
   long long last_seen_frame = -1;
 };
 
-inline constexpr size_t kLayoutTrack = 0x464c4950u; // "FLIP"
+inline constexpr size_t kLayoutTrack = 0x464c4950u;
 
 struct SharedElement {
   RectangleType rect{};
@@ -911,7 +911,7 @@ inline void apply_layout_animations() {
                           state.active_key != state.cfg.shared_key;
     state.last_seen_frame = this_frame;
     if (motion::is_reduced()) {
-      track.from(layout); // transforms land
+      track.from(layout);
     } else if (arriving) {
       const auto remembered = state.cfg.shared_key.empty()
                                   ? shared_elements().end()
@@ -921,7 +921,7 @@ inline void apply_layout_animations() {
         track.from(remembered->second.rect);
         track.to(layout, mode);
       } else {
-        track.from(layout); // a first appearance isn't a move
+        track.from(layout);
       }
     } else if (layout.x != state.last_layout->x ||
                layout.y != state.last_layout->y ||
@@ -946,7 +946,7 @@ inline void apply_layout_animations() {
                          shown.y == layout.y && shown.width == layout.width &&
                          shown.height == layout.height;
     if (settled)
-      continue; // no transform at all, so the fast path stays fast
+      continue;
 
     Transform2D flip =
         Transform2D::translation(shown.x, shown.y) *
