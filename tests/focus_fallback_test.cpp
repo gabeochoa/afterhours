@@ -98,4 +98,58 @@ TEST(a_live_focus_is_never_moved_by_the_fallback) {
   CHECK(ctx.has_focus(same[2]->id));
 }
 
+namespace {
+void unfocused_frame_is_still_retired(bool fake) {
+  ImmTestHarness h;
+  auto &ctx = h.context();
+  auto rows = build_rows(h, 3, -1);
+  ctx.focus_id = fake ? ctx.FAKE : ctx.ROOT;
+  ctx.set_active(rows[1]->id);
+  ctx.mouse.left_down = false;
+  ctx.prev_focus_index = 1;
+  CHECK(!ctx.focused_ids.empty());
+  auto *cache = EntityHelper::get_singleton_cmp<TextMeasureCache>();
+  CHECK(cache != nullptr);
+  const auto generation = cache ? cache->generation() : 0;
+
+  end_frame(h);
+
+  CHECK(ctx.active_id == ctx.ROOT);
+  CHECK(ctx.focused_ids.empty());
+  CHECK(ctx.prev_focus_index == -1);
+  CHECK(cache && cache->generation() == generation + 1);
+  CHECK(ctx.focus_id == (fake ? ctx.FAKE : ctx.ROOT));
+}
+}
+
+TEST(root_focus_still_retires_the_pointer_and_the_focus_set) {
+  unfocused_frame_is_still_retired(false);
+}
+
+TEST(fake_focus_still_retires_the_pointer_and_the_focus_set) {
+  unfocused_frame_is_still_retired(true);
+}
+
+TEST(unfocused_press_is_fake_and_a_claimed_one_is_kept) {
+  ImmTestHarness h;
+  auto &ctx = h.context();
+  auto rows = build_rows(h, 3, -1);
+  ctx.focus_id = ctx.ROOT;
+  ctx.set_active(ctx.ROOT);
+  ctx.mouse.left_down = true;
+  end_frame(h);
+  CHECK(ctx.active_id == ctx.FAKE);
+
+  build_rows(h, 3, -1);
+  ctx.focus_id = ctx.FAKE;
+  ctx.set_active(rows[0]->id);
+  ctx.mouse.left_down = true;
+  end_frame(h);
+  CHECK(ctx.active_id == rows[0]->id);
+
+  ctx.mouse.left_down = false;
+  end_frame(h);
+  CHECK(ctx.active_id == ctx.ROOT);
+}
+
 int main() { return ui_test::run_registered_tests("focus fallback tests"); }

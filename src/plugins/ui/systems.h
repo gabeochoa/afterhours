@@ -692,9 +692,7 @@ template <typename InputAction>
 struct EndUIContextManager : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &, UIContext<InputAction> &context,
                              float) override {
-    if (context.focus_id == context.ROOT || context.focus_id == context.FAKE)
-      return;
-
+    // Cleanup always; only fallback needs focus.
     if (context.mouse.left_down) {
       if (context.is_active(context.ROOT)) {
         context.set_active(context.FAKE);
@@ -702,7 +700,9 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
     } else {
       context.set_active(context.ROOT);
     }
-    if (!context.focused_ids.contains(context.focus_id)) {
+    if (context.focus_id != context.ROOT &&
+        context.focus_id != context.FAKE &&
+        !context.focused_ids.contains(context.focus_id)) {
       EntityID target = context.ROOT;
       if (context.prev_focus_index >= 0 && !context.focus_order.empty()) {
         const auto slot = std::min(
@@ -715,7 +715,8 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
     const auto it = std::find(context.focus_order.begin(),
                               context.focus_order.end(), context.focus_id);
     context.prev_focus_index =
-        context.focus_id == context.ROOT || it == context.focus_order.end()
+        context.focus_id == context.ROOT || context.focus_id == context.FAKE ||
+                it == context.focus_order.end()
             ? -1
             : static_cast<int>(it - context.focus_order.begin());
     context.focused_ids.clear();
