@@ -154,6 +154,7 @@ ALL_TESTS := \
 	text_unit_motion_test \
 	text_alignment_test \
 	text_origin_test \
+	div_left_alignment_test \
 	sound_volume_test \
 	caption_test \
 	audio_plugin_test \
@@ -600,6 +601,7 @@ RAYLIB_TESTS := \
 	headless_fallback_test \
 	raylib_fallback_test \
 	models_test \
+	div_left_alignment_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
