@@ -1,4 +1,3 @@
-# make -C tools/c_api [RAYLIB_PREFIX=...] [BUILD_DIR=...]
 AH_ROOT := $(abspath ../..)
 BUILD_DIR ?= build
 CXX ?= clang++
