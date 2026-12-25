@@ -21,6 +21,7 @@
 #undef STB_VORBIS_HEADER_ONLY
 #endif
 #include "../logging.h"
+#include "synth.h"
 #include "../warn_once.h"
 
 namespace afterhours {
