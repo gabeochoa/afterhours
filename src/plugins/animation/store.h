@@ -133,7 +133,7 @@ struct AdvanceTracks : System<HasTracks> {
       delay = next;
   }
 
-  // Delayed=deadline; paused/zero scale declares neither.
+  // Paused/zero scale declares neither.
   bool wants_continuous_frames() const override {
     return moving && !is_paused() && time_scale() > 0.f;
   }

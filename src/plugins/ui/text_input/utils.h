@@ -218,7 +218,6 @@ inline void move_cursor_right(AnyTextInputState auto &s) {
     s.cursor_position = ui::next_grapheme_end(s.text(), s.cursor_position);
 }
 
-// One key: one caret.
 inline void publish_caret_deadline(const AnyTextInputState auto &s) {
   if (motion::is_instant() || !(s.cursor_blink_rate > 0.0f))
     return;

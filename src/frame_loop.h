@@ -171,7 +171,7 @@ struct State {
   Mode mode = Mode::Continuous;
   FrameReason pending = FrameReason::None;
   std::map<std::string, CadenceDemand> demands;
-  // Frame-scoped: unbuilt widget has nothing to withdraw.
+  // Unbuilt widget has nothing to withdraw.
   std::map<std::string, CadenceDemand> frame_demands;
   std::map<std::string, std::pair<double, FrameReason>> deadlines;
   bool frame_in_progress = false;
@@ -359,8 +359,7 @@ inline std::map<std::string, CadenceDemand> cadence_demands() {
   return s.demands;
 }
 
-// Frame declarations, cleared at next admitted frame; publish every
-// frame true. Outside frame wakes host; inside, backend schedules exit.
+// Cleared next admitted frame; outside frame wakes.
 namespace detail {
 inline void declared() {
   bool in_frame = false;
@@ -388,7 +387,7 @@ inline bool declare_frame_demand(std::string_view key, CadenceDemand demand) {
   declared();
   return true;
 }
-} // namespace detail
+}
 
 inline bool declare_next_frame_at(std::string_view key, double at_seconds,
                                   FrameReason reason = FrameReason::Timer) {
@@ -675,7 +674,7 @@ private:
       admission = Admission::Immediate;
       reasons = input.immediate_reasons;
     } else if (input.next_deadline && now_ >= *input.next_deadline - 1e-12) {
-      // Past cap: deadline is when visual changes.
+      // Deadline past cap.
       admission = Admission::Deadline;
       reasons = input.deadline_reasons;
     } else if (const auto regular = regular_period(input);

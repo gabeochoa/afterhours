@@ -314,7 +314,7 @@ private:
   }
 
   void begin(const Step &s) {
-    // Started after animation system ran: one frame now.
+    // Started after animation ran: frame now.
     frame_loop::request_frame(frame_loop::FrameReason::Animation);
     has_step = true;
     dir = 1.f;

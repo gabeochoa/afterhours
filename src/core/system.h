@@ -172,11 +172,11 @@ class SystemBase {
     virtual void after(const float) const {}
     virtual bool should_iterate() const { return true; }
 
-    // Absolute now_seconds() time, asked after run.
+    // Absolute now_seconds(), after run.
     virtual std::optional<double> next_frame_at() const {
         return std::nullopt;
     }
-    // Asked every frame; terminal frame stops declaring.
+    // Terminal frame stops declaring.
     virtual bool wants_continuous_frames() const { return false; }
     virtual frame_loop::FrameReason frame_reason() const {
         return frame_loop::FrameReason::Timer;
@@ -640,7 +640,6 @@ inline int run_system_over(Sys &system, Entities &entities, const float dt,
     return visited;
 }
 
-// Manager + UI bridges; keyed by instance.
 inline void publish_frame_schedule(const SystemBase &system) {
     const auto at = system.next_frame_at();
     const bool continuous = system.wants_continuous_frames();
