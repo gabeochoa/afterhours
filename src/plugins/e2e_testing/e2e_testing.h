@@ -15,16 +15,7 @@
 //   register_unknown_handler(system_manager);
 //   register_cleanup(system_manager);
 //
-// HOST LOOP: copy examples/catalog/plugins/e2e_host_loop.
-//   #define AFTER_HOURS_ENABLE_E2E_TESTING  // before any afterhours header
-//   auto test = E2EApp::attach(config, argc, argv, register packs);
-//   if (test) test->screenshot_source = ...;
-//   graphics::run(config); return test ? test->exit_code : 0;
-// Traps: macro first; tick resets input (direct runner: yours); attach
-// ticks before frame; register real resolution or % is 1280x720; wait via
-// wait_until assertion, not fixed frames. Missing script fails headless.
-// Headless scripted work (windowed sokol NSApp never returns); raylib
-// headless needs own init+create/tick/post_render loop.
+// Host loop: copy examples/catalog/plugins/e2e_host_loop.
 // Architecture:
 //   input_injector  - Low-level synthetic key/mouse state
 //   test_input      - High-level input queue with frame awareness

@@ -76,7 +76,7 @@ struct E2EApp {
     if (!app) {
       app = std::make_shared<E2EApp>();
       app->exit_code = 1;
-      // Keep --headless: window would swallow exit code on sokol.
+      // Keep --headless: window swallows exit code.
       cfg.display = parse_e2e_args(argc, argv).display_mode();
       cfg.init = [init = cfg.init] {
         if (init)

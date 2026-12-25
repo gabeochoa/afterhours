@@ -1,11 +1,10 @@
-// Whole app + own .e2e: plain=window, --headless --test-script
-// counter.e2e drives UI and exits nonzero on failure. See HOST LOOP.
+// Plain=window; --headless --test-script counter.e2e drives UI.
 
 #include <format>
 #include <memory>
 #include <string>
 
-// Before any afterhours header, or injection compiles out.
+// Before afterhours headers, or injection compiles out.
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #define AFTER_HOURS_IMM_UI
 
@@ -64,7 +63,7 @@ struct Counter : System<DefaultUIContext> {
   }
 };
 
-} // namespace
+}
 
 int main(int argc, char *argv[]) {
   SystemManager systems;
@@ -78,7 +77,7 @@ int main(int argc, char *argv[]) {
     input::add_singleton_components(EntityHelper::createEntity(),
                                     ui::default_keymap<DefaultAction>());
     input::register_update_systems(systems);
-    // Real resolution; without it % coords fall back 1280x720.
+    // Without real resolution, % falls back 1280x720.
     ui::setup_with_resolution<>(
         systems, window_manager::Resolution{kWidth, kHeight},
         std::make_unique<Counter>());
@@ -92,13 +91,12 @@ int main(int argc, char *argv[]) {
     graphics::end_frame();
   };
 
-  // Nullptr without script (config untouched). With one: fixed step,
-  // runner before frame, per-frame input reset inside.
+  // No script: nullptr, config untouched.
   auto test = E2EApp::attach(config, argc, argv, [](SystemManager &handlers) {
     ui_commands::register_ui_commands<DefaultAction>(handlers);
   });
   if (test)
-    // Without source screenshot writes nothing.
+    // Without source, screenshot writes nothing.
     test->screenshot_source = [] { return &graphics::get_render_texture(); };
 
   graphics::run(config);
