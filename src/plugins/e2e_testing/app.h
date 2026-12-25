@@ -113,7 +113,6 @@ struct E2EApp {
   }
 
   void tick(float dt) {
-    // Before layout; the resolution follows what the monitor allowed.
     if (const auto placed = window_manager::apply_pending_window_resize()) {
       if (auto *pcr = EntityHelper::get_singleton_cmp<
               window_manager::ProvidesCurrentResolution>()) {

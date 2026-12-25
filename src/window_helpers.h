@@ -73,8 +73,7 @@ inline constexpr WindowPlatform compiled_window_platform() {
 #endif
 }
 
-// Backend units are GLFW screen coordinates: device pixels on Windows/X11,
-// points on macOS, logical on Wayland. Monitor size is already in them.
+// Backend units are GLFW screen coordinates; monitor size is already in them.
 struct WindowUnits {
   WindowPlatform platform = WindowPlatform::Unknown;
   float dpi_x = 1.f;

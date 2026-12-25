@@ -25,7 +25,7 @@ static Resolution backend(Resolution s, SizeUnits u, WindowUnits m) {
 int main() {
   const WindowUnits mac{WindowPlatform::MacOS, 2.f, 2.f};
   const WindowUnits win{WindowPlatform::Windows, 1.5f, 1.5f};
-  const WindowUnits linux{WindowPlatform::Linux, 2.f, 2.f, 2.f, 2.f}; // Wayland
+  const WindowUnits linux{WindowPlatform::Linux, 2.f, 2.f, 2.f, 2.f};
   const WindowUnits x11{WindowPlatform::Linux, 2.f, 2.f, 1.f, 1.f};
   const WindowUnits web{WindowPlatform::Web, 2.f, 2.f};
 

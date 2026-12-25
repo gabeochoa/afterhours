@@ -75,7 +75,6 @@ struct window_manager : developer::Plugin {
     SizeUnits units = SizeUnits::Logical;
     Resolution minimum{0, 0};
     SizeUnits minimum_units = SizeUnits::Logical;
-    // Total logical room for decorations and a taskbar.
     int margin_x = 24;
     int margin_y = 48;
     bool fit = true;
@@ -275,7 +274,6 @@ struct window_manager : developer::Plugin {
   }
 #endif
 
-  // The historical call is logical.
   static void set_window_size(const int width, const int height,
                               SizeUnits units = SizeUnits::Logical) {
     if (width <= 0 || height <= 0) return;
@@ -283,7 +281,6 @@ struct window_manager : developer::Plugin {
     set_backend_window_size(backend.width, backend.height);
   }
 
-  // Literal backing-store pixels, unfitted.
   static void set_window_size_pixels(const int width, const int height) {
     set_window_size(width, height, SizeUnits::Pixels);
   }
@@ -292,7 +289,6 @@ struct window_manager : developer::Plugin {
       stored_minimum;
   inline static std::optional<WindowRequest> pending_window_request;
 
-  // Also remembered as the floor for fitted requests.
   static bool set_min_size(Resolution size,
                            SizeUnits units = SizeUnits::Logical) {
     if (size.width <= 0 || size.height <= 0) return false;
@@ -319,7 +315,6 @@ struct window_manager : developer::Plugin {
 #endif
   }
 
-  // Backend units, negative origins intact.
   static std::optional<graphics::DisplayRect> current_monitor_rect() {
 #ifdef AFTER_HOURS_USE_RAYLIB
     if (!window_placement_available()) return std::nullopt;
@@ -384,7 +379,6 @@ struct window_manager : developer::Plugin {
                                           .minimum = minimum});
   }
 
-  // Nothing while fullscreen: the OS owns the size then.
   static std::optional<Placement> apply_window_size(const WindowRequest &request) {
 #ifdef AFTER_HOURS_USE_RAYLIB
     if (graphics::is_window_fullscreen()) return std::nullopt;
@@ -407,7 +401,6 @@ struct window_manager : developer::Plugin {
         WindowRequest{.size = {width, height}, .units = units});
   }
 
-  // From the framebuffer: screen size lies before the first Windows resize.
   static bool center_on_monitor() {
 #ifdef AFTER_HOURS_USE_RAYLIB
     if (graphics::is_window_fullscreen()) return false;
@@ -427,7 +420,6 @@ struct window_manager : developer::Plugin {
 #endif
   }
 
-  // Actual minus centred, in backend units.
   static std::optional<std::pair<int, int>> window_center_error() {
 #ifdef AFTER_HOURS_USE_RAYLIB
     const auto monitor = current_monitor_rect();
