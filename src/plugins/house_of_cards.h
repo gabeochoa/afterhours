@@ -743,9 +743,7 @@ inline void draw_cards(Cards &cards, ShaderType shader,
 }
 }
 
-// One instanced draw for every copy. `transforms` place the model as they
-// would for draw_model_instanced. parallax_steps is how many times each view
-// refines the hit with its depth; 0 treats the views as flat cards.
+// parallax_steps 0 treats the views as flat cards.
 inline void draw_instanced(Cards &cards, ShaderType shader,
                            const MatrixType *transforms, int count,
                            const Camera3D &camera,
