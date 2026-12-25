@@ -8,6 +8,7 @@
 #import <objc/runtime.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <optional>
 #include <utility>
 
@@ -125,6 +126,51 @@ inline void window_did_resize_and_draw(id delegate, SEL selector,
   ++live_resize_draw_count();
 }
 
+inline bool &accepts_first_mouse_setting() {
+  static bool s = true;
+  return s;
+}
+inline bool &accepts_first_mouse_installed() {
+  static bool s = false;
+  return s;
+}
+
+inline BOOL accepts_first_mouse(id, SEL, NSEvent *) {
+  return accepts_first_mouse_setting() ? YES : NO;
+}
+
+// Replace an existing category on the view itself, never NSView's default.
+inline Method own_method(Class cls, SEL selector) {
+  unsigned int count = 0;
+  Method *methods = class_copyMethodList(cls, &count);
+  Method found = nullptr;
+  for (unsigned int i = 0; i < count; ++i)
+    if (method_getName(methods[i]) == selector)
+      found = methods[i];
+  free(methods);
+  return found;
+}
+
+} // namespace afterhours::graphics::window_macos_detail
+
+extern "C" void metal_set_accepts_first_mouse(bool accepts) {
+  using namespace afterhours::graphics::window_macos_detail;
+  accepts_first_mouse_setting() = accepts;
+  if (accepts_first_mouse_installed())
+    return;
+  Class view = [_sapp_macos_view class];
+  const SEL selector = @selector(acceptsFirstMouse:);
+  const IMP implementation = reinterpret_cast<IMP>(accepts_first_mouse);
+  if (Method own = own_method(view, selector)) {
+    method_setImplementation(own, implementation);
+    accepts_first_mouse_installed() = true;
+    return;
+  }
+  // NSView's encoding, so BOOL is spelled however the SDK spells it.
+  Method inherited = class_getInstanceMethod([NSView class], selector);
+  accepts_first_mouse_installed() =
+      class_addMethod(view, selector, implementation,
+                      inherited ? method_getTypeEncoding(inherited) : "c@:@");
 }
 
 extern "C" void metal_set_window_size(int width, int height) {

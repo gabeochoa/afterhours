@@ -526,6 +526,7 @@ ALL_TESTS += sokol_rounded_outline_mask_test
 ALL_TESTS += sokol_hidpi_test
 ALL_TESTS += capture_supersample_test
 ALL_TESTS += sokol_resize_test
+ALL_TESTS += sokol_accepts_first_mouse_test
 ALL_TESTS += sokol_multires_capture_test
 ALL_TESTS += sokol_headless_run_test
 ALL_TESTS += web_metal_symbols_test
@@ -889,6 +890,10 @@ $(OUT)/sokol_resize_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_resize_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_resize_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_resize_test: ../src/backends/sokol/backend.h ../src/backends/sokol/window_macos.h ../src/backends/sokol/capture_impl.h
+$(OUT)/sokol_accepts_first_mouse_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_accepts_first_mouse_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_accepts_first_mouse_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_accepts_first_mouse_test: ../src/backends/sokol/backend.h ../src/backends/sokol/window_macos.h
 $(OUT)/sokol_multires_capture_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_multires_capture_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_multires_capture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
