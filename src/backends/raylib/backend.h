@@ -553,7 +553,13 @@ struct RaylibPlatformAPI {
 
   // ── Frame ──
   static void begin_drawing() { raylib::BeginDrawing(); }
-  static void end_drawing() { raylib::EndDrawing(); }
+  static void end_drawing() {
+    // Before EndDrawing polls next frame.
+    if (raylib::IsWindowReady())
+      while (raylib::GetCharPressed() > 0) {
+      }
+    raylib::EndDrawing();
+  }
   static void clear_background(afterhours::ColorLike auto c) {
     raylib::ClearBackground(raylib::Color{c.r, c.g, c.b, c.a});
   }

@@ -170,10 +170,20 @@ inline void simulate_middle_click(float x, float y) {
   m.auto_release = true;
 }
 
-// Reset per-frame state
 inline void reset_frame() {
   detail::key_consumed = false;
   detail::char_consumed = false;
+
+  // Chars die with frame; keys keep rules.
+  {
+    std::queue<KeyPress> kept;
+    while (!detail::key_queue.empty()) {
+      if (!detail::key_queue.front().is_char)
+        kept.push(detail::key_queue.front());
+      detail::key_queue.pop();
+    }
+    detail::key_queue = std::move(kept);
+  }
 
   // Save press_frames before injector reset clears flags
   auto &m = input_injector::detail::mouse;
