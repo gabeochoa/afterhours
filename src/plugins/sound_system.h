@@ -21,7 +21,6 @@
 #include "../singleton.h"
 #include "audio_helpers.h"
 
-// Hot lookups/reads inline; <chrono> in caption default lambda.
 
 namespace afterhours {
 

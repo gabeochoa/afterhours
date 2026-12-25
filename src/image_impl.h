@@ -1,6 +1,6 @@
 #pragma once
 
-// stb declarations; compiled macro ignored, no second copy.
+// Compiled macro ignored.
 
 #include "image.h"
 
@@ -19,7 +19,7 @@
 #if !defined(AH_COMPILED) && defined(AFTERHOURS_STB_IMAGE_IMPLEMENTATION) && !defined(STB_IMAGE_WRITE_IMPLEMENTATION)
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #endif
-// stb guards declarations, not implementation; both orders failed before.
+// stb guards decls, not implementation.
 #ifndef AFTER_HOURS_STB_IMAGE_IMPLEMENTATION_INCLUDED
 #include <stb/stb_image.h>
 #ifdef STB_IMAGE_IMPLEMENTATION
@@ -158,7 +158,7 @@ encode_image(const Image &image) {
     return std::nullopt;
   }
   std::vector<std::uint8_t> bytes;
-  // to_mem needs the impl TU; raylib's lib already ships it.
+  // to_mem needs impl TU; raylib ships it.
   const int ok = stbi_write_png_to_func(
       [](void *context, void *data, int size) {
         auto &out = *static_cast<std::vector<std::uint8_t> *>(context);
@@ -239,9 +239,7 @@ AH_DEF void draw_line_ex(Image &image, Vector2Type p1, Vector2Type p2,
   const int y1 = std::min(
       image.height - 1,
       static_cast<int>(std::ceil(std::max(p1.y, p2.y) + half + 1)));
-  // Rasterize by segment distance directly: raylib's
-  // CheckCollisionPointLine is strict (distance < threshold), which
-  // would drop pixel centres lying exactly on the line.
+  // Strict raylib test drops on-line centres.
   const float dx = p2.x - p1.x, dy = p2.y - p1.y;
   const float len_sq = dx * dx + dy * dy;
   for (int y = y0; y <= y1; y++)
@@ -603,8 +601,7 @@ AH_DEF bool draw_text_ex(Image &image, Font font, const char *text,
   if (!image_valid(image) || !text)
     return false;
 #ifdef AFTER_HOURS_SOKOL
-  // CPU blit from the fontstash atlas: no GPU pass, so no frame-commit
-  // deadlock (the render-target path below waits on GPU completion).
+  // CPU blit: no frame-commit deadlock.
   auto *ctx = graphics::metal_detail::g_fons_ctx;
   if (!ctx)
     return false;
@@ -836,4 +833,4 @@ AH_DEF bool export_image(const Image &image,
   return static_cast<bool>(file);
 }
 
-} // namespace afterhours
+}

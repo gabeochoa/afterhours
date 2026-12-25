@@ -9,7 +9,7 @@
 
 #include "render_capture.h"
 
-// <future> stays: SaveJob/encode_async put it in public API.
+// <future> is public API.
 
 namespace afterhours::capture_async {
 

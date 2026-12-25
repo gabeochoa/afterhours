@@ -9,7 +9,7 @@
 #include "../developer.h"
 #include "../warn_once.h"
 
-// Stub backend inline: no link dependency for a no-op.
+// Stub inline: no link dependency.
 
 namespace afterhours {
 
@@ -49,10 +49,10 @@ using AudioProcessor = void (*)(void *buffer, unsigned int frames);
 
 namespace audio_detail {
 
-// Declared: sokol_audio gets it, test drives mixer device-free.
+// Test drives mixer device-free.
 void stream_cb(float *buffer, int num_frames, int num_channels);
 
-} // namespace audio_detail
+}
 
 #endif
 
@@ -118,8 +118,7 @@ void SetAudioStreamPitch(AudioStreamType stream, float pitch);
 void SetAudioStreamPan(AudioStreamType stream, float pan);
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-// RAII raw stream; format is fixed at creation. No non-raylib version:
-// raylib has no userdata for the callback, so it must be a plain function.
+// Plain function: raylib has no userdata.
 class AudioStream {
  public:
   AudioStream() = default;

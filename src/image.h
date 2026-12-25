@@ -13,7 +13,6 @@
 #include "drawing_helpers.h"
 #include "logging.h"
 
-// Per-pixel access inline; stb home in src/lib/stb_image.cpp.
 
 namespace afterhours {
 

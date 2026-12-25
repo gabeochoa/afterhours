@@ -1,6 +1,5 @@
 #pragma once
 
-// Same bodies/order; non-raylib keeps recording/captioning.
 
 #include "sound_system.h"
 
@@ -81,9 +80,7 @@ AH_DEF std::vector<std::string> sound_system::SoundLibrary::known_buses() const 
 
 AH_DEF void sound_system::SoundLibrary::apply_volume(const std::string &name) {
 #ifdef AFTER_HOURS_USE_RAYLIB
-    // A spatial voice owns its instance's gain, so bus, master,
-    // and fade changes compose under the spatial scale instead
-    // of resetting a distant voice to full volume.
+    // Compose under spatial scale.
     ::afterhours::SetSoundVolume(
         get(name), effective_volume(name) * fade_gain(name) *
                        voice_scale_for(VoiceKind::Sound, name));
@@ -157,13 +154,11 @@ AH_DEF void sound_system::SoundLibrary::play_loaded(const std::string &name, flo
                  name.c_str());
         return;
     }
-    // Playing an instance directly reuses it, so any spatial
-    // voice holding it ends and its handle goes stale.
+    // Direct play ends spatial voice.
     retire_voice_for(VoiceKind::Sound, name);
 #ifdef AFTER_HOURS_USE_RAYLIB
     auto &sound = get(name);
-    // Always send volume, pan, and pitch. A plain play after a
-    // positional one used to inherit the old distance and side.
+    // Always send volume, pan, pitch.
     ::afterhours::SetSoundVolume(
         sound, effective_volume(name) * volume_scale * fade_gain(name));
     ::afterhours::SetSoundPan(sound, backend_pan(pan));
@@ -191,8 +186,7 @@ AH_DEF void sound_system::SoundLibrary::stop(const std::string &name) {
 }
 
 AH_DEF void sound_system::SoundLibrary::pause(const std::string &name) {
-    // A paused voice must not look finished to the voice tick,
-    // and its layers pause with it so they stay in step.
+    // Paused must not look finished; layers in step.
     if (pause_voice_for(VoiceKind::Sound, name, true)) return;
 #ifdef AFTER_HOURS_USE_RAYLIB
     if (contains(name)) ::afterhours::PauseSound(get(name));
@@ -277,8 +271,7 @@ AH_DEF void sound_system::SoundLibrary::play_first_available_match(const std::st
             return;
         }
     }
-    // Nothing was available, and a spatial voice isn't the
-    // consolation prize for a prefix play.
+    // Spatial voice isn't consolation prize.
     if (voice_owns(VoiceKind::Sound, matches.first->first)) return;
 #endif
     play_loaded(matches.first->first);
@@ -961,8 +954,7 @@ AH_DEF void sound_system::apply_instance(const VoiceInstance &inst, float pan,
 }
 
 AH_DEF void sound_system::start_backend(VoiceState &voice) {
-    // One loop, no evaluation in between. Layers that are meant to
-    // sound like one phrase have to begin together.
+    // One loop: layers begin together.
     for (const auto &inst : voice.instances)
         backend_play(inst.kind, inst.name);
     voice.backend_started = true;
@@ -1034,8 +1026,7 @@ AH_DEF void sound_system::evaluate_voice(size_t index) {
     if (index >= voice_slots_.size() || !voice_slots_[index].voice)
         return;
     const std::uint64_t generation = voice_slots_[index].generation;
-    // Game callbacks run in here and may start or stop voices, so
-    // nothing below holds a reference across one of them.
+    // No reference across game callbacks.
     VoiceState *voice = voice_at(index, generation);
     SpatialSample sample = voice->sample;
     std::optional<Vector3Type> position = voice->position;
@@ -1080,9 +1071,7 @@ AH_DEF void sound_system::evaluate_voice(size_t index) {
     voice->last_gain = gain;
     for (size_t i = 0; i < scales.size(); ++i)
         voice->instances[i].scale = position ? scales[i] : 0.f;
-    // Gain, pan, and pitch only. Moving a voice never calls play,
-    // which is what keeps a phrase from restarting as it crosses
-    // the listener or a layer threshold.
+    // Moving never calls play.
     for (const auto &inst : voice->instances)
         apply_instance(inst, gain.pan, config.pitch);
 }
@@ -1098,10 +1087,7 @@ AH_DEF void sound_system::update_voices() {
             start_backend(*voice);
             continue;
         }
-        // A voice is only finished if the backend was once seen
-        // playing it. Stub backends and sounds loaded without a
-        // device never report playing, and retiring those on the
-        // first tick would make headless voices useless.
+        // Finished only if once seen playing.
         bool any_seen = false;
         bool any_playing = false;
         bool any_finished = false;
@@ -1169,8 +1155,6 @@ AH_DEF std::string sound_system::allocate_instance(
             !instance_is_playing(resolved.kind, name))
             return name;
     }
-    // Everything is busy. Reuse the earliest voice, and let a plain
-    // one-shot with no voice go before any of them.
     std::string victim;
     std::uint64_t victim_sequence = 0;
     bool have_victim = false;
@@ -1188,9 +1172,7 @@ AH_DEF std::string sound_system::allocate_instance(
             have_victim = true;
         }
     }
-    // Planning only. The caller retires victims once every layer
-    // has a distinct instance, so a voice that can't start doesn't
-    // stop one that's playing.
+    // Planning only until layers distinct.
     return have_victim ? victim : std::string{};
 }
 
@@ -1267,8 +1249,7 @@ AH_DEF sound_system::VoiceHandle sound_system::start_voice(const char *name,
     evaluate_voice(index);
     VoiceState *voice = find_voice(handle);
     if (!voice) return {};
-    // One record per instance, at the gain it actually started at.
-    // Later movement isn't a play and doesn't add records.
+    // Movement isn't a play record.
     for (const auto &inst : voice->instances) {
         const float volume =
             inst.kind == VoiceKind::Sound
@@ -1307,4 +1288,4 @@ AH_DEF void SoundPlugin::install(PluginContext &ctx) const {
                    std::make_unique<sound_system::MusicUpdateSystem>());
 }
 
-} // namespace afterhours
+}

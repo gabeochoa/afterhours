@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Sound/image/capture both modes; prove stb home from objects."""
 
 import argparse
 import platform
@@ -42,9 +41,7 @@ NONE_MAIN = r'''
 #include <utility>
 #include <vector>
 
-// The header-only spelling, carried into compiled mode on purpose: the
-// compiled game must ignore it and take stb from the library unit, not
-// grow a second decoder in this file.
+// Compiled must ignore stb macro.
 #define AFTERHOURS_STB_IMAGE_IMPLEMENTATION
 #include "src/capture_async.h"
 #include "src/image.h"
@@ -153,7 +150,6 @@ int main(int argc, char **argv) {
   std::printf("audio enabled %d sizeof %zu %zu\n", Audio::audio_enabled(),
               sizeof(Audio::SoundLibrary), sizeof(Audio::VoiceHandle));
 
-  // A playback request through the system, and the singleton wiring.
   Entity entity;
   Audio::add_singleton_components(entity);
   entity.addComponent<Audio::PlaySoundRequest>("wind");

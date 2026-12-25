@@ -1,6 +1,6 @@
 #pragma once
 
-// Decoders implemented by game's SOKOL_IMPL unit only.
+// Decoders in game's SOKOL_IMPL only.
 
 #include "audio_helpers.h"
 
@@ -254,7 +254,7 @@ AH_DEF void AudioStream::close() {
   stream_ = AudioStreamType{};
 }
 
-} // namespace afterhours
+}
 #elif defined(AFTER_HOURS_SOKOL)
 
 namespace afterhours::audio_detail {
@@ -297,8 +297,7 @@ struct Engine {
   int buffer_frames = 4096;
   AudioProcessor mixed_processor = nullptr;
   bool device_ready = false;
-  // Cached at setup: saudio_sample_rate() asserts setup_called, which
-  // the audio thread can race during saudio_setup itself.
+  // Cached: saudio rate asserts, thread races.
   int device_rate = 44100;
 };
 
@@ -356,8 +355,7 @@ AH_DEF void stream_cb(float *buffer, int num_frames, int num_channels) {
   for (auto &[id, st] : e.streams) {
     if (!st.playing || st.paused || !st.callback)
       continue;
-    // Invoke the fill callback in buffer_frames chunks, raylib-style,
-    // resampling nearest-neighbour when rates differ.
+    // Buffer-frame chunks; nearest resample.
     std::vector<float> tmp(static_cast<size_t>(num_frames) * st.channels);
     st.callback(tmp.data(), static_cast<unsigned int>(num_frames));
     const float gl = std::cos(st.pan * PI * 0.5f) * st.volume;
@@ -522,7 +520,7 @@ AH_DEF Voice *find_music(std::uint32_t id) {
   return it == engine().music.end() ? nullptr : &it->second;
 }
 
-} // namespace afterhours::audio_detail
+}
 
 namespace afterhours {
 
@@ -935,7 +933,7 @@ AH_DEF void AudioStream::close() {
   stream_ = AudioStreamType{};
 }
 
-} // namespace afterhours
+}
 #endif
 
 namespace afterhours {
@@ -1011,7 +1009,7 @@ AH_DEF bool export_wav(const char *path, std::span<const float> samples,
   return std::fclose(f) == 0;
 }
 
-} // namespace afterhours
+}
 
 namespace afterhours::synth {
 
@@ -1065,4 +1063,4 @@ AH_DEF SoundType beep(float freq, float seconds) {
 #endif
 }
 
-} // namespace afterhours::synth
+}

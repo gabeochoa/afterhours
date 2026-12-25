@@ -1,4 +1,4 @@
-// stb once: raylib's lib, sokol impl unit, or this (none/psx).
+// stb once: raylib, sokol impl, or this.
 
 #include "../config.h"
 

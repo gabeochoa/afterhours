@@ -1,6 +1,5 @@
 #pragma once
 
-// stb_image_write declarations only; stb_image.cpp names the home.
 
 #include "capture_async.h"
 
@@ -74,4 +73,4 @@ encode_async(RGBACapture capture) {
   });
 }
 
-} // namespace afterhours::capture_async
+}

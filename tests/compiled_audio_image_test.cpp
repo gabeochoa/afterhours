@@ -1,5 +1,3 @@
-// Runs compiled_audio_image_check.py.
-
 #include <cstdlib>
 
 #ifndef AFTERHOURS_REPO_ROOT
