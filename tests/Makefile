@@ -479,6 +479,7 @@ lighting_zones_test \
 	text_input_on_submit_test \
 	toast_test \
 	text_wrap_test \
+	markdown_tokens_test \
 	inline_objects_test \
 	label_word_wrap_test \
 	styled_ellipsis_test \
