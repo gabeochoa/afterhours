@@ -12,8 +12,6 @@
 namespace afterhours {
 namespace stream {
 
-// Whole messages from arbitrary chunks; malformed/oversized is sticky. No transport.
-
 namespace detail {
 class DecoderBase {
 public:
@@ -37,7 +35,6 @@ struct SSEEvent {
   bool operator==(const SSEEvent &) const = default;
 };
 
-// Data lines join with newline, id carries, no-data blocks dispatch nothing.
 class SSEDecoder : public detail::DecoderBase {
 public:
   static constexpr std::size_t DEFAULT_MAX_EVENT = 1024 * 1024;
@@ -150,7 +147,6 @@ private:
   std::optional<std::int64_t> block_retry;
 };
 
-// LSP base protocol; other headers unread.
 inline std::string frame_content_length(std::string_view body) {
   return std::format("Content-Length: {}\r\n\r\n{}", body.size(), body);
 }
@@ -245,7 +241,6 @@ private:
   std::size_t max_body_bytes;
 };
 
-// Empty lines skipped.
 inline std::optional<std::string> frame_newline(std::string_view body) {
   if (body.find_first_of("\r\n") != std::string_view::npos)
     return std::nullopt;
@@ -286,7 +281,7 @@ private:
   std::size_t max_message_bytes;
 };
 
-// Deterministic; host adds jitter. Server retry replaces first delay.
+// The host adds jitter.
 struct ReconnectPolicy {
   int max_attempts = 5;
   std::int64_t initial_delay_ms = 1000;
