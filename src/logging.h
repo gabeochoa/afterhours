@@ -1,5 +1,7 @@
-
 #pragma once
+
+// First: config may replace logger.
+#include "config.h"
 
 #include <cstdlib>
 

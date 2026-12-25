@@ -124,6 +124,16 @@ AFTERHOURS_ENFORCE_MIN_FONT_SIZE
 - logs a warning when font sizes are below TypographyScale::MIN_ACCESSIBLE_SIZE_720P (18.67px)
 - automatically clamps font sizes to the minimum to ensure accessibility
 
+AFTER_HOURS_USER_CONFIG
+- names one config file the game owns, conventionally `afterhours_config.h`, included before any afterhours header does anything: `-DAFTER_HOURS_USER_CONFIG='"afterhours_config.h"' -I.`
+- backend, limits, features, host types and a replaced logger can all live there, which is what a compiled library unit needs and a `#define` at the top of `main.cpp` cannot give it
+- start from `tools/afterhours_config.example.h`. Without the flag nothing looks for the file
+
+AH_COMPILED
+- non-template bodies come from a static library built inside your game with your config, and the headers only declare them. Header-only is the default and stays supported
+- a link-time fingerprint holds the archive to that config, so a stale or borrowed one fails to link with the axis labelled instead of being read through the wrong headers
+- `docs/compiled_mode.md` is the contract, for games and for moving a subsystem
+
 ### Host type macros
 
 afterhours names six value types through macros, so a game can hand it its own:

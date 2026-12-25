@@ -6,6 +6,32 @@
 // regardless of user include order. Override any value below with a build flag,
 // e.g. -DAFTER_HOURS_MAX_COMPONENTS=256; the #ifndef guards let -D win.
 
+// User config first: -DAFTER_HOURS_USER_CONFIG='"afterhours_config.h"' -I.
+#ifdef AFTER_HOURS_USER_CONFIG
+#include AFTER_HOURS_USER_CONFIG
+#endif
+
+// AH_COMPILED presence: =0 still compiled.
+#if defined(AH_COMPILED) || defined(AFTER_HOURS_COMPILED)
+#ifndef AH_COMPILED
+#define AH_COMPILED 1
+#endif
+#ifndef AFTER_HOURS_COMPILED
+#define AFTER_HOURS_COMPILED 1
+#endif
+#define AH_DEF
+#else
+#define AH_DEF inline
+#endif
+
+// Bump on invisible layout/decl changes.
+#define AFTER_HOURS_COMPILED_ABI_VERSION 1
+
+// Fingerprint sees sizes, not text.
+#ifndef AFTER_HOURS_CONFIG_ID
+#define AFTER_HOURS_CONFIG_ID 0
+#endif
+
 // ---------------------------------------------------------------------------
 // Tunable values (override via -D<name>=<value>)
 // ---------------------------------------------------------------------------
@@ -41,6 +67,7 @@
 //   AFTERHOURS_SINGLE_RENDER_PASS    one render pass
 //   AFTER_HOURS_DEBUG                debug tooling
 //   AFTER_HOURS_ENABLE_RANDOM        seedable RandomEngine (see below)
+//   AH_COMPILED                      bodies in the static library (see above)
 // ---------------------------------------------------------------------------
 
 // Derived: backend selection. Define your backend macro before including

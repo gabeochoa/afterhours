@@ -1,5 +1,6 @@
-
 #pragma once
+
+#include "config.h"
 
 #include <cassert>
 #include <concepts>
@@ -330,3 +331,6 @@ template <typename T> int sgn(const T val) {
 } // namespace afterhours
 
 #include "plugin.h"
+
+// Last: needs host types above.
+#include "config_fingerprint.h"

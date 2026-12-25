@@ -61,6 +61,7 @@ OUT := $(realpath ..)/output
 $(shell mkdir -p $(OUT))
 
 ALL_TESTS := \
+	config_fingerprint_test \
 	prompt_bar_test \
 	subtree_rotation_test \
 	window_events_test \
@@ -1054,6 +1055,9 @@ profiling-render-benchmark: $(OUT)/profiling_render_benchmark_on $(OUT)/profilin
 	$(OUT)/profiling_render_benchmark_on stopped 3000 "$(PROFILING_FONT)"
 	$(OUT)/profiling_render_benchmark_on record 3000 "$(PROFILING_FONT)"
 	$(OUT)/profiling_render_benchmark_on panel 3000 "$(PROFILING_FONT)"
+
+$(OUT)/config_fingerprint_test: CXXFLAGS_T += -DAFTERHOURS_REPO_ROOT=\"$(AFTERHOURS_ROOT)\" -DAFTERHOURS_TEST_CXX=\"$(CXX)\" -DAFTERHOURS_RAYLIB_INCLUDE=\"$(RAYLIB_INCLUDE)\"
+$(OUT)/config_fingerprint_test: config_fingerprint_check.py ../src/config.h ../src/config_fingerprint.h
 
 $(OUT)/font_atlas_measure_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/font_prewarm_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
