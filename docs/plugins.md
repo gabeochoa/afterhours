@@ -120,6 +120,15 @@ Pass `prompt_for(mapping, action, collector, preference)` to read the effective 
 
 English text is the default. `format_binding(binding, key_name)` accepts an app-owned key-name lookup, for example to show Return instead of Enter. `prompt_for` accepts an optional `BindingFormatter` for the entire binding. Use this for localization so modifier names, ordering and separators can follow the locale. The library does not impose a translation catalog or global mutable label map. Default gamepad labels describe button positions without assuming a controller brand. Persistence remains in a separate optional header.
 
+## Save slots and autosaves
+
+Include `src/plugins/save_slots.h` for manual slots and rotating autosaves as data. The screen stays yours. `saves::SaveSlots(root, slots, autosaves)` offers `write_slot`/`list_slots`/`load_slot` and `write_autosave`/`list_autosaves`/`load_latest_autosave`, with a `SaveHeader` beside each payload.
+
+
+Each save is a header file beside a payload file, written as one file group. Listing reads headers, thumbnails included, and stats the payload without opening it, so a torn world doesn't slow down or break the catalogue; `Present` means exactly that much and no more. Loading checks the payload's size and checksum before handing it over.
+
+Autosaves carry their sequence in their names and prune to the count you asked for. A corrupt header therefore holds its place in the rotation instead of being reused as if it never existed, and `load_latest_autosave` walks back to the newest pair that still checks out. Every call recovers its journal first, which is what makes a kill during an autosave reload the previous pair or the new pair rather than a header describing somebody else's world. One process should own a root at a time, and the web caveat under Related save files applies unchanged.
+
 ## Native dialogs
 
 Include `src/plugins/native_dialogs.h`. Compile `native_dialogs_macos.mm` and link Cocoa on macOS; compile `native_dialogs.cpp` elsewhere. The public types and calls are identical. Other platforms currently return `Unsupported`.
