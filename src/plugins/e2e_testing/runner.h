@@ -703,17 +703,14 @@ class E2ERunner {
         }
         return false;
     }
-    /// Inside any wait (seconds, frames, settle, slow), nothing pending.
-    /// Last wait frame reports false so the settled frame renders.
+    /// Pending-free wait; last frame false so settled frame renders.
     bool is_idle_waiting() const {
         if (finished_ || commands_.empty()) return false;
         if (wait_ticks_ <= 0 && wait_time_ <= 0.f) return false;
         return !has_pending_commands();
     }
-    /// After tick(dt): false only in a pending-free wait or with no script.
-    /// Update always runs; host probes OR in their own want.
+    /// After tick(dt); update always runs.
     bool will_read_render() const {
-        // Pending (fresh screenshots included) is never idle.
         return !finished_ && !commands_.empty() && !is_idle_waiting();
     }
     bool has_commands() const { return !commands_.empty(); }

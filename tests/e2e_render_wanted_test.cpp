@@ -20,7 +20,7 @@ struct Host {
   int frames = 0;
   int updates = 0;
   int renders = 0;
-  int unread_pending = 0; // frames it told us to skip with work pending
+  int unread_pending = 0;
   int eventually_frames = 0;
   int walking_frames = 0;
 
@@ -101,7 +101,7 @@ struct Host {
   int skipped() const { return frames - renders; }
 };
 
-} // namespace
+}
 
 TEST(wait_frames_is_the_wait_scripts_actually_use) {
   ui_test::ImmTestHarness h;
@@ -111,7 +111,7 @@ TEST(wait_frames_is_the_wait_scripts_actually_use) {
   CHECK(host.updates == host.frames);
   CHECK(host.unread_pending == 0);
   CHECK(host.captured == "new:settled");
-  CHECK(!host.runner.will_read_render()); // no script left
+  CHECK(!host.runner.will_read_render());
   CHECK(!host.runner.is_idle_waiting());
 }
 
@@ -143,7 +143,7 @@ TEST(pending_running_and_fresh_frames_always_render) {
   CHECK(host.eventually_frames == 6);
   CHECK(host.walking_frames == 6);
   CHECK(host.unread_pending == 0);
-  CHECK(host.skipped() >= 15); // the wait, and only the wait
+  CHECK(host.skipped() >= 15);
   CHECK(host.captured == "new:freshy");
 }
 
