@@ -221,6 +221,21 @@ clear_shader_failures
 
 Put the assertion after whatever loads the shaders. Startup loads count, since nothing clears the collector at a script boundary, and `clear_shader_failures` is there for a script that wants a fresh window on purpose. The named form also fails when nothing ever loaded that shader, because otherwise it would pass just as happily with the load deleted. The failure names every broken shader rather than timing out, because a recorded failure can't un-happen on a later frame. What it can't give you is the GLSL compiler's own error: raylib prints that through its trace log and offers no way to ask for it back, so the reason says "fallback" or "no shader" and points you at the log.
 
+## Asset libraries
+
+`src/plugins/asset_libraries.h` gives textures, shaders, and fonts named libraries.
+
+```cpp
+TextureLibrary::get().load("resources/hand.png", "hand");
+ShaderLibrary::get().load("resources/lighting.vs", "resources/lighting.fs", "lighting");
+FontLibrary::get().load("resources/Roboto.ttf", "english");
+int time = ShaderLibrary::get().get_location("lighting", "time");
+```
+
+Failed loads store nothing, taken names keep the first asset, and `reload` compiles replacement before dropping old. Shader loads refuse fallback and missing-stage hybrids through the collector.
+
+None loads fail; PSX textures charge budget while fonts/shaders fail; sokol accepts only precompiled fragment shaders. `FontLibrary` is raw drawing; UI stays with `FontManager`.
+
 ## Image tint
 
 Use `ComponentConfig{}.with_image_tint({255, 120, 60, 200})` with `image`, `sprite`, `image_button`, or `with_texture`. RGB multiplies the source pixels; tint alpha multiplies the widget's opacity and ancestor opacity. Omitting the option restores white tint on a reused widget. Backgrounds and labels keep their own colors.

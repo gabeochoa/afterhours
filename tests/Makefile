@@ -462,6 +462,9 @@ lighting_zones_test \
 	system_deactivate_hook_test \
 	library_duplicate_test \
 	library_intern_test \
+	asset_libraries_test \
+	asset_libraries_psx_test \
+	asset_libraries_raylib_test \
 	incremental_loader_test \
 	shared_handlers_test \
 	default_font_test \
@@ -502,6 +505,7 @@ ALL_TESTS += native_dialogs_macos_test
 ALL_TESTS += render_capture_metal_test
 ALL_TESTS += triangle_winding_metal_test
 ALL_TESTS += image_metal_test
+ALL_TESTS += asset_libraries_metal_test
 ALL_TESTS += texture_usable_metal_test
 # Sokol is Metal here, so macOS-only; renders headless, no window.
 ALL_TESTS += sokol_blend_test
@@ -964,6 +968,16 @@ $(OUT)/sokol_effect_uniforms_test: ../src/plugins/files.cpp
 
 $(OUT)/image_raylib_test: image_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/asset_libraries_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/asset_libraries_psx_test: asset_libraries_test.cpp
+	$(CXX) $(CXXFLAGS) -DAFTER_HOURS_USE_PSX -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\" $(DEPFLAGS) $(INCLUDES) $< -o $@
+
+$(OUT)/asset_libraries_raylib_test: asset_libraries_test.cpp
+	$(CXX) $(CXXFLAGS_RAYLIB) -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\" $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/asset_libraries_metal_test: asset_libraries_test.cpp ../examples/web/sokol_impl.cc
+	$(CXX) $(CXXFLAGS) -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\" $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
 
 $(OUT)/logging_stubs_replace_test: logging_stubs_test.cpp
 	$(CXX) $(CXXFLAGS_T) -DLOGGING_STUBS_REPLACE $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
