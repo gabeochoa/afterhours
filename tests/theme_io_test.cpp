@@ -281,7 +281,7 @@ TEST(a_fraction_theme_survives_a_default_base) {
   fraction.roundness = 0.4f;
   fraction.corner_radius = std::nullopt;
   CHECK(!fraction.corner_radius.has_value());
-  Theme restored; // default corner_radius = 8
+  Theme restored;
   CHECK(restored.corner_radius.has_value());
   auto result = tio::read_into(tio::to_string(fraction), restored);
   CHECK(result.errors == 0);
