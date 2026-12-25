@@ -174,6 +174,25 @@ inline void apply_headless_resize() {
   graphics::render_scale() = scale;
 }
 
+inline void commit_if_dirty() {
+  if (g_frame_dirty) {
+    sg_commit();
+    g_frame_dirty = false;
+  }
+}
+
+inline bool readback_ready(const char *what) {
+  if (g_pass_active) {
+    log_error("{}: a frame is still being drawn; call it after "
+              "end_drawing() or end_texture_mode(), because a GPU "
+              "readback waits for work the open pass hasn't committed",
+              what);
+    return false;
+  }
+  commit_if_dirty();
+  return true;
+}
+
 // src-over for 2D drawing; sgl_defaults() loads a pipeline with blending off,
 // which discarded every alpha byte. Opaque draws are unchanged (a=255).
 inline sgl_pipeline g_blend_pip{};
@@ -904,6 +923,7 @@ struct MetalPlatformAPI {
     pass.swapchain = sglue_swapchain();
     sg_begin_pass(&pass);
     metal_detail::g_pass_active = true;
+    metal_detail::g_frame_dirty = true;
 
     // Set up sokol_gl orthographic projection for 2D drawing.
     // With high_dpi=true the framebuffer may be larger than the logical
@@ -932,33 +952,32 @@ struct MetalPlatformAPI {
   static void end_drawing() {
     // Headless: close the offscreen pass (flushes fontstash + sokol_gl draws)
     // and submit the GPU work so the render texture is ready for readback.
+    // A capture may have committed; sokol asserts on a second commit.
     if (metal_detail::g_headless) {
       ::afterhours::end_texture_mode();
-      sg_commit();
-    metal_detail::g_frame_dirty = false;
+      metal_detail::commit_if_dirty();
       metal_detail::g_simulated_time +=
           static_cast<double>(get_frame_time());
       return;
     }
 
-    if (metal_detail::g_camera_mode_depth != 0) {
-      while (metal_detail::g_camera_mode_depth > 0) {
-        sgl_matrix_mode_modelview();
-        sgl_pop_matrix();
-        --metal_detail::g_camera_mode_depth;
+    if (metal_detail::g_pass_active) {
+      if (metal_detail::g_camera_mode_depth != 0) {
+        while (metal_detail::g_camera_mode_depth > 0) {
+          sgl_matrix_mode_modelview();
+          sgl_pop_matrix();
+          --metal_detail::g_camera_mode_depth;
+        }
+        log_warn("Unbalanced begin_mode_2d/end_mode_2d; camera stack reset at frame end");
       }
-      log_warn("Unbalanced begin_mode_2d/end_mode_2d; camera stack reset at frame end");
+      if (metal_detail::g_fons_ctx) {
+        sfons_flush(metal_detail::g_fons_ctx);
+      }
+      sgl_draw();
+      sg_end_pass();
+      metal_detail::g_pass_active = false;
     }
-    // Flush fontstash texture updates
-    if (metal_detail::g_fons_ctx) {
-      sfons_flush(metal_detail::g_fons_ctx);
-    }
-    // Render all sokol_gl draw calls
-    sgl_draw();
-    sg_end_pass();
-    metal_detail::g_pass_active = false;
-    sg_commit();
-    metal_detail::g_frame_dirty = false;
+    metal_detail::commit_if_dirty();
   }
 
   static void clear_background(::afterhours::ColorLike auto c) {
@@ -1565,6 +1584,8 @@ inline bool metal_capture_frame(const std::filesystem::path &path) {
     return false;
   auto &rt = metal_detail::g_headless_rt;
   if (rt.color_img_id == 0)
+    return false;
+  if (!metal_detail::readback_ready("capture_frame"))
     return false;
 #ifdef AFTER_HOURS_USE_VULKAN
   return vulkan_capture_render_texture(
