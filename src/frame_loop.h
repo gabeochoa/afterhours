@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
@@ -178,5 +180,83 @@ inline CadenceStats drive_headless_cadence(CadenceDriver &driver,
   }
   return driver.cadence_stats();
 }
+
+struct FixedStepStats {
+  uint64_t frames = 0;
+  uint64_t steps = 0;
+  uint64_t dropped_steps = 0;
+  double dropped_seconds = 0.0;
+  double remainder_seconds = 0.0;
+  int last_steps = 0;
+  // Remainder as a fraction of one step, for render interpolation.
+  float alpha = 0.f;
+};
+
+// Dropped time is not debt; only the sub-step remainder survives a clamp.
+class FixedTimestep {
+public:
+  FixedTimestep() = default;
+  FixedTimestep(double step_seconds, int max_steps) {
+    configure(step_seconds, max_steps);
+  }
+
+  void configure(double step_seconds, int max_steps) {
+    step_ = step_seconds > 0.0 && std::isfinite(step_seconds)
+                ? step_seconds
+                : 0.0;
+    max_steps_ = std::max(1, max_steps);
+    reset();
+  }
+
+  void reset() {
+    accumulator_ = 0.0;
+    stats_ = {};
+  }
+
+  int advance(double wall_dt) {
+    stats_.frames++;
+    stats_.last_steps = 0;
+    if (step_ <= 0.0 || !std::isfinite(wall_dt) || wall_dt <= 0.0)
+      return 0;
+    accumulator_ += wall_dt;
+    // Epsilon for sums landing a hair under a whole step.
+    const auto wanted = static_cast<uint64_t>(
+        std::floor((accumulator_ + 1e-9) / step_));
+    if (wanted == 0) {
+      publish_remainder();
+      return 0;
+    }
+    accumulator_ -= static_cast<double>(wanted) * step_;
+    if (accumulator_ < 0.0 && accumulator_ > -1e-9)
+      accumulator_ = 0.0;
+    const uint64_t run =
+        std::min<uint64_t>(wanted, static_cast<uint64_t>(max_steps_));
+    const uint64_t dropped = wanted - run;
+    stats_.steps += run;
+    stats_.dropped_steps += dropped;
+    stats_.dropped_seconds += static_cast<double>(dropped) * step_;
+    stats_.last_steps = static_cast<int>(run);
+    publish_remainder();
+    return stats_.last_steps;
+  }
+
+  [[nodiscard]] double step_seconds() const { return step_; }
+  [[nodiscard]] int max_steps() const { return max_steps_; }
+  [[nodiscard]] FixedStepStats stats() const { return stats_; }
+
+private:
+  void publish_remainder() {
+    stats_.remainder_seconds = accumulator_;
+    stats_.alpha =
+        step_ > 0.0
+            ? static_cast<float>(std::clamp(accumulator_ / step_, 0.0, 1.0))
+            : 0.f;
+  }
+
+  double step_ = 0.0;
+  int max_steps_ = 5;
+  double accumulator_ = 0.0;
+  FixedStepStats stats_;
+};
 
 } // namespace afterhours::frame_loop

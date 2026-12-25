@@ -1,11 +1,15 @@
 #pragma once
 
 #include "config.h"
+#include "logging.h"
 #include "graphics_common.h"
 #include "shader_failures.h"
 #include "window_helpers.h"
 
+#include <algorithm>
+#include <chrono>
 #include <fstream>
+#include <memory>
 
 #ifdef AFTER_HOURS_USE_RAYLIB
 #include "backends/raylib/backend.h"
@@ -478,7 +482,51 @@ inline void end_mode_2d() { PlatformAPI::end_mode_2d(); }
 
 inline void request_quit() { PlatformAPI::request_quit(); }
 
-inline void run(const RunConfig &cfg) { PlatformAPI::run(cfg); }
+inline void run(const RunConfig &cfg) {
+  if (!cfg.fixed_update) {
+    PlatformAPI::run(cfg);
+    return;
+  }
+  if (cfg.fixed_dt <= 0.f) {
+    log_error("graphics::run: fixed_update is set but fixed_dt is {}; "
+              "set fixed_dt to the step in seconds",
+              cfg.fixed_dt);
+    PlatformAPI::run(cfg);
+    return;
+  }
+
+  // sim_steps multiplies time and the clamp.
+  const int multiplier = std::max(1, cfg.sim_steps);
+  struct State {
+    frame_loop::FixedTimestep timestep;
+    bool started = false;
+    double last = 0.0;
+  };
+  auto state = std::make_shared<State>();
+  state->timestep.configure(
+      cfg.fixed_dt, std::max(1, cfg.max_fixed_steps) * multiplier);
+
+  RunConfig wrapped = cfg;
+  wrapped.frame = [cfg, state, multiplier] {
+    const double now =
+        cfg.fixed_now
+            ? cfg.fixed_now()
+            : std::chrono::duration<double>(
+                  std::chrono::steady_clock::now().time_since_epoch())
+                  .count();
+    const double wall_dt = state->started ? now - state->last : 0.0;
+    state->started = true;
+    state->last = now;
+    const int steps = state->timestep.advance(wall_dt * multiplier);
+    for (int i = 0; i < steps; i++)
+      cfg.fixed_update(cfg.fixed_dt);
+    if (cfg.fixed_step_stats)
+      *cfg.fixed_step_stats = state->timestep.stats();
+    if (cfg.frame)
+      cfg.frame();
+  };
+  PlatformAPI::run(wrapped);
+}
 
 } // namespace afterhours::graphics
 
