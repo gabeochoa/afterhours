@@ -7,8 +7,7 @@
 
 namespace afterhours::ui::imm {
 
-// Category labels, bars or lines. Never colour alone: bar order, dashes,
-// alternating point marks carry series identity.
+// Never colour alone: order/dashes/marks identify series.
 
 enum class CategoricalMark { Bar, Line };
 
@@ -16,7 +15,7 @@ enum class ChartPointMark { Automatic, Circle, Square, None };
 
 struct CategoricalSeries {
   std::string name;
-  // By label index; nonfinite is a gap (line breaks).
+  // Nonfinite is a gap.
   std::vector<double> values;
   // Transparent = palette.
   Color color{0, 0, 0, 0};
@@ -82,10 +81,9 @@ inline void draw_point(Vector2Type at, float radius, Color color,
                    color);
 }
 
-} // namespace categorical_chart_detail
+}
 
-// Shared data: config clones cost a refcount, not series copies. Null
-// draws empty text.
+// Shared data; null draws empty text.
 inline ElementResult
 categorical_chart(HasUIContext auto &ctx, EntityParent parent,
                   std::shared_ptr<const CategoricalChartData> data,
@@ -110,7 +108,7 @@ categorical_chart(HasUIContext auto &ctx, EntityParent parent,
                                   float size, Color color) {
       draw_text_ex(font, text, {x, y}, size, 1, color);
     };
-    // Same spacing as draw_text, or placement measures wrong.
+    // Same spacing as draw_text.
     const auto text_width = [font](const std::string &text, float size) {
       return measure_text(font, text.c_str(), size, 1).x;
     };
@@ -229,7 +227,6 @@ categorical_chart(HasUIContext auto &ctx, EntityParent parent,
         }
         continue;
       }
-      // Per unbroken run, so dash phase crosses joints, not gaps.
       const auto [dash, gap] = chart_detail::series_dash(series, si);
       std::vector<Vector2Type> run;
       const auto flush = [&] {
@@ -260,4 +257,4 @@ categorical_chart(HasUIContext auto &ctx, EntityParent parent,
   return div(ctx, parent, config);
 }
 
-} // namespace afterhours::ui::imm
+}

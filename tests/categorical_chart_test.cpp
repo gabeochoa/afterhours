@@ -70,7 +70,6 @@ std::vector<DrawCall> ops(ui_test::ImmTestHarness &h, const std::string &op,
   return out;
 }
 
-// Read plot off grid lines, not recomputed.
 RectangleType plot_of(ui_test::ImmTestHarness &h) {
   const auto grid = ops(h, "line", kGrid);
   if (grid.empty())
@@ -91,14 +90,14 @@ bool all_finite() {
   return true;
 }
 
-} // namespace
+}
 
 TEST(bar_centres_sit_in_their_bands) {
   const auto a = charts::bar_slot(0, 2, 0, 1);
   const auto b = charts::bar_slot(1, 2, 0, 1);
   CHECK_APPROX(static_cast<float>(a.x + a.width / 2), 0.25f);
   CHECK_APPROX(static_cast<float>(b.x + b.width / 2), 0.75f);
-  CHECK(a.width > 0 && a.width < 0.5); // a gap between categories
+  CHECK(a.width > 0 && a.width < 0.5);
 
   const auto first = charts::bar_slot(1, 3, 0, 3);
   const auto second = charts::bar_slot(1, 3, 1, 3);
@@ -213,7 +212,7 @@ TEST(grouped_bars_draw_side_by_side_from_the_zero_baseline) {
   CHECK(a.size() == 3 && b.size() == 3);
   if (a.size() == 3 && b.size() == 3) {
     for (std::size_t i = 0; i < 3; ++i) {
-      CHECK(a[i].rect.x < b[i].rect.x); // series order inside the band
+      CHECK(a[i].rect.x < b[i].rect.x);
       CHECK_APPROX(a[i].rect.x + a[i].rect.width, b[i].rect.x);
       CHECK(a[i].rect.x >= plot.x);
       CHECK(b[i].rect.x + b[i].rect.width <= plot.x + plot.width + 0.5f);
@@ -240,14 +239,14 @@ TEST(lines_dash_after_the_first_and_mark_their_points) {
              options_for(CategoricalMark::Line));
   const auto solid = ops(h, "line", kA);
   const auto dashed = ops(h, "line", kB);
-  CHECK(solid.size() == 3);        // one segment per joint
-  CHECK(dashed.size() > 6);        // a dash pattern, not a line
+  CHECK(solid.size() == 3);
+  CHECK(dashed.size() > 6);
   CHECK(ops(h, "circle", kA).size() == 4);
-  CHECK(ops(h, "rectangle", kB).size() == 4); // squares
+  CHECK(ops(h, "rectangle", kB).size() == 4);
   CHECK(ops(h, "circle", kB).empty());
   for (const auto &segment : dashed) {
     const float length = std::hypot(segment.rect.width, segment.rect.height);
-    CHECK(length <= 6.5f); // series 2 dashes are 6px
+    CHECK(length <= 6.5f);
   }
   CHECK(all_finite());
 }

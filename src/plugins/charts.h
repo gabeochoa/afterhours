@@ -54,8 +54,6 @@ inline std::optional<std::size_t> nearest_x(std::span<const Point> points, doubl
     return result;
 }
 
-// Categorical pure geometry (fractions/measured widths, no backend).
-
 struct ValueDomain { double low, high; };
 
 inline void expand_value_domain(std::optional<ValueDomain> &domain, double value) {
@@ -65,7 +63,7 @@ inline void expand_value_domain(std::optional<ValueDomain> &domain, double value
     domain->high = std::max(domain->high, value);
 }
 
-// Bars include zero (length is value); constants get room, even huge.
+// Bars include zero; constants get room.
 inline ValueDomain finish_value_domain(ValueDomain domain, bool include_zero) {
     if (!std::isfinite(domain.low) || !std::isfinite(domain.high)) return {0, 1};
     if (domain.low > domain.high) std::swap(domain.low, domain.high);
@@ -86,7 +84,7 @@ inline ValueDomain finish_value_domain(ValueDomain domain, bool include_zero) {
     return domain;
 }
 
-// Gap -> 0.5, never NaN into a draw.
+// Gap -> 0.5, never NaN.
 inline double value_fraction(double value, ValueDomain domain) {
     if (!std::isfinite(value)) return 0.5;
     return fraction(value, domain.low, domain.high);
@@ -135,15 +133,14 @@ inline std::vector<std::size_t> axis_label_indices(std::size_t categories,
 
 struct AxisCandidate {
     std::size_t index = 0;
-    double x = 0;     // centre the label would like, in the caller's units
-    double width = 0; // measured, in the same units
+    double x = 0;
+    double width = 0;
 };
 struct AxisSpot {
     std::size_t index = 0;
-    double x = 0; // centre it got
+    double x = 0;
 };
 
-// Ends first, middles only if they clear neighbours; too-wide dropped.
 inline std::vector<AxisSpot> place_axis_labels(std::span<const AxisCandidate> candidates,
                                                double lo, double hi, double gap) {
     struct Spot { std::size_t index; double x, l, h; };
