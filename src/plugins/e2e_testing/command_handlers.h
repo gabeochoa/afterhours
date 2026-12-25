@@ -158,7 +158,6 @@ struct HandleKeyCommand : System<PendingE2ECommand> {
     }
 };
 
-// hold_key / release_key / repeat_key (one OS repeat each).
 struct HandleHoldKeyCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
