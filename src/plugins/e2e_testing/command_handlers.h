@@ -874,7 +874,7 @@ inline void take_screenshot(const ScreenshotFn &fn, PendingE2ECommand &cmd) {
     cmd.consume();
 }
 
-// Attempted, but failure is a note; optional is script-written, never inferred.
+// Failure is a note; optional is never inferred.
 inline void take_screenshot_optional(const ScreenshotFn &fn,
                                      PendingE2ECommand &cmd) {
     if (fn && !cmd.args.empty() && !fn(cmd.args[0]))

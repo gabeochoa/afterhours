@@ -29,7 +29,6 @@ struct E2EApp {
   // Command is consumed before capture; keep optional and asking script here.
   bool pending_screenshot_optional = false;
   std::size_t pending_screenshot_script = 0;
-  // Host record and finish() backstop.
   std::vector<std::string> screenshot_failures;
   std::function<const graphics::RenderTextureType *()> screenshot_source;
   // Empty means capture_render_texture_png.
