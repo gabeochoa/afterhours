@@ -472,7 +472,7 @@ struct HasGlow : BaseComponent {
 // Border line style
 enum struct BorderStyle { Solid, Dotted, Dashed };
 
-// Logical pixels, at most four pairs; fixed-size because configs copy constantly.
+// Logical pixels, max four pairs, fixed-size.
 struct BorderDashPattern {
   static constexpr size_t MAX = 8;
   std::array<float, MAX> lengths{};

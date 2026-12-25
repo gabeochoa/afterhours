@@ -83,7 +83,7 @@ Frame render(bool batched) {
   CHECK(f.shot.has_value());
   return f;
 }
-} // namespace
+}
 
 TEST(patterns_a_thickness_cannot_state) {
   CHECK(runs(30, {3, 3}).size() == 5);
@@ -150,7 +150,7 @@ TEST(one_run_around_the_rounded_outline) {
 TEST(classification) {
   Border mixed = Border::all(Color{255, 255, 255, 255}, pixels(2));
   mixed.top.style = BorderStyle::Dotted;
-  CHECK(!mixed.is_uniform()); // used to take the solid ring path
+  CHECK(!mixed.is_uniform());
   Border uniform = Border::all(Color{255, 255, 255, 255}, pixels(1),
                                BorderDashPattern{{3, 3}});
   CHECK(uniform.is_uniform());
@@ -166,12 +166,12 @@ TEST(dashed_rounded_card_pixels_both_renderers) {
   Frame bat = render(true);
   if (!imm.shot || !bat.shot) return;
   for (const Frame *f : {&imm, &bat}) {
-    CHECK(f->pixel(42, 42).r < 60);   // the cut corner: no straight run
-    CHECK(f->pixel(74, 41).r > 200);  // first dash, from the TL tangent
-    CHECK(f->pixel(90, 41).r < 80);   // its gap
-    CHECK(f->pixel(100, 41).r > 200); // and the next dash
-    CHECK(f->pixel(150, 100).b > 40); // the card inside
-    CHECK(f->pixel(46, 221).r > 200); // a lone dashed side, straight
+    CHECK(f->pixel(42, 42).r < 60);   // cut corner
+    CHECK(f->pixel(74, 41).r > 200);  // first dash
+    CHECK(f->pixel(90, 41).r < 80);   // gap
+    CHECK(f->pixel(100, 41).r > 200); // next dash
+    CHECK(f->pixel(150, 100).b > 40); // card
+    CHECK(f->pixel(46, 221).r > 200); // lone side
     CHECK(f->pixel(58, 221).r < 60);
     CHECK(f->pixel(41, 221).r > 200); // corners included
   }

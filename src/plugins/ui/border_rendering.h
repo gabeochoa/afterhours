@@ -13,7 +13,7 @@ namespace afterhours::ui {
 
 enum class BorderEdge { Top, Right, Bottom, Left, All };
 
-// Dashes clip the solid border strip, so miters and rect bounds stay put.
+// Dashes clip this strip, not a centreline stroke.
 struct BorderStation {
   Vector2Type outer;
   Vector2Type inner;
@@ -95,7 +95,7 @@ inline void draw_uniform_border(RectangleType rect, float roundness, int segment
                         stations.front().outer, stations.front().inner, color);
 }
 
-// Centreline length from the top-left tangent, clockwise; quads are {outer, inner, inner, outer}.
+// Centreline from top-left, clockwise; {outer, inner, inner, outer}.
 template <typename Fn>
 void for_each_dashed_border_quad(RectangleType rect, float roundness,
                                  int segments, std::bitset<4> corners,
