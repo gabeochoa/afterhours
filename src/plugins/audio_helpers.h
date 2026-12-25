@@ -72,6 +72,26 @@ inline void UnloadSoundAlias(SoundType alias) {
 inline raylib::Wave LoadWave(const char *filename) {
   return raylib::LoadWave(filename);
 }
+inline WaveType LoadWaveFromMemory(const char *file_type,
+                                   std::span<const std::uint8_t> data) {
+  if (!file_type || data.empty() || data.size() > 0x7fffffffu)
+    return WaveType{};
+  return raylib::LoadWaveFromMemory(file_type, data.data(),
+                                    static_cast<int>(data.size()));
+}
+inline bool IsWaveValid(WaveType wave) { return raylib::IsWaveValid(wave); }
+inline bool IsSoundValid(SoundType sound) {
+  return raylib::IsSoundValid(sound);
+}
+inline SoundType LoadSoundFromMemory(const char *file_type,
+                                     std::span<const std::uint8_t> data) {
+  WaveType wave = LoadWaveFromMemory(file_type, data);
+  if (!raylib::IsWaveValid(wave))
+    return SoundType{};
+  SoundType sound = raylib::LoadSoundFromWave(wave);
+  raylib::UnloadWave(wave);
+  return sound;
+}
 inline void UnloadWave(raylib::Wave wave) { raylib::UnloadWave(wave); }
 inline bool ExportWave(raylib::Wave wave, const char *path) {
   return raylib::ExportWave(wave, path);
@@ -669,11 +689,12 @@ inline void SetSoundPan(SoundType sound, float pan) {
 bool export_wav(const char *path, std::span<const float> samples,
                 int sample_rate, int channels);
 
-inline WaveType LoadWave(const char *filename) {
+inline WaveType LoadWaveFromMemory(const char *,
+                                   std::span<const std::uint8_t> data) {
   WaveType wave{};
   audio_detail::DecodedAudio audio;
-  if (!audio_detail::decode_audio(audio_detail::read_file_bytes(filename),
-                                  audio))
+  if (!audio_detail::decode_audio(
+          std::vector<std::uint8_t>(data.begin(), data.end()), audio))
     return wave;
   wave.channels = static_cast<unsigned int>(audio.channels);
   wave.sampleRate = static_cast<unsigned int>(audio.sample_rate);
@@ -684,6 +705,23 @@ inline WaveType LoadWave(const char *filename) {
                         : 0;
   wave.samples = std::move(audio.samples);
   return wave;
+}
+inline WaveType LoadWave(const char *filename) {
+  return LoadWaveFromMemory(nullptr,
+                            audio_detail::read_file_bytes(filename));
+}
+inline bool IsWaveValid(const WaveType &wave) {
+  return wave.frameCount > 0 && wave.sampleRate > 0 && wave.channels > 0 &&
+         !wave.samples.empty();
+}
+inline bool IsSoundValid(SoundType sound) {
+  std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
+  return audio_detail::find_sound(sound.id) != nullptr;
+}
+inline SoundType LoadSoundFromMemory(const char *file_type,
+                                     std::span<const std::uint8_t> data) {
+  WaveType wave = LoadWaveFromMemory(file_type, data);
+  return IsWaveValid(wave) ? LoadSoundFromWave(wave) : SoundType{};
 }
 inline void UnloadWave(WaveType wave) { (void)wave; }
 inline bool ExportWave(WaveType wave, const char *path) {
@@ -976,6 +1014,16 @@ inline void SetSoundVolume(SoundType, float) {}
 inline void SetSoundPitch(SoundType, float) {}
 inline void SetSoundPan(SoundType, float) {}
 inline WaveType LoadWave(const char *) { return {}; }
+inline WaveType LoadWaveFromMemory(const char *,
+                                   std::span<const std::uint8_t>) {
+  return {};
+}
+inline bool IsWaveValid(WaveType) { return false; }
+inline bool IsSoundValid(SoundType) { return false; }
+inline SoundType LoadSoundFromMemory(const char *,
+                                     std::span<const std::uint8_t>) {
+  return {};
+}
 inline void UnloadWave(WaveType) {}
 inline bool ExportWave(WaveType, const char *) { return false; }
 inline MusicType LoadMusicStream(const char *) { return {}; }

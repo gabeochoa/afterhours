@@ -413,8 +413,11 @@ inline raylib::Font load_font_from_memory(const unsigned char *data, int size,
   if (px <= 0)
     px = display_scaled_size(32);
   std::vector<int> cps = default_codepoints();
+  const std::string_view label(name ? name : "");
+  const bool otf = label.ends_with(".otf") || label.ends_with(".OTF");
   raylib::Font font = raylib::LoadFontFromMemory(
-      ".ttf", data, size, px, cps.data(), static_cast<int>(cps.size()));
+      otf ? ".otf" : ".ttf", data, size, px, cps.data(),
+      static_cast<int>(cps.size()));
   if (font.glyphCount <= 0) {
     log_warn("Failed to load font from memory: {}", name ? name : "");
     return font;
