@@ -1,7 +1,6 @@
 #pragma once
 
-// Shared filter/anisotropy policy. Anisotropy above 1 needs trilinear, so
-// requesting it promotes; point/bilinear turns it off.
+// Anisotropy needs trilinear; point/bilinear turns it off.
 #include <algorithm>
 
 namespace afterhours::sampling {
