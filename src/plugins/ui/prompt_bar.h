@@ -20,7 +20,6 @@ struct PromptItem {
   std::string key;
   std::string label;
   std::function<void()> on_press = {};
-  // Drawn at keycap height when set; `key` stays the text fallback.
   std::optional<prompt_atlas::Sprite> sprite = {};
 };
 

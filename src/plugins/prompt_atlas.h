@@ -1,7 +1,5 @@
 #pragma once
 
-// Key and gamepad prompts as texture regions; resolution always carries text.
-
 #include <array>
 #include <algorithm>
 #include <map>
@@ -34,7 +32,7 @@ Button button_of(int code) {
   else
     return Button(code);
 }
-} // namespace detail
+}
 
 struct Sprite {
   TextureType texture{};
@@ -76,7 +74,6 @@ public:
     return !icon.empty() && add(names_, std::string(icon), source);
   }
 
-  // Code entries win over name entries.
   [[nodiscard]] Resolved key(int code) const {
     Resolved out{std::nullopt, input_prompts::key_label(code)};
     if (auto it = keys_.find(code); it != keys_.end())
@@ -254,9 +251,9 @@ inline void arrow(Vector2Type center, float size, int direction, Color color) {
                   {x + size * 0.7f, y - size}, color);
 }
 
-} // namespace detail
+}
 
-// Call after graphics init (font loaded on sokol); refuses unmeasurable text.
+// Call after graphics init; on sokol the font must be loaded.
 inline std::optional<Atlas> generate(Style style = {}) {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
   const Font font = style.font.value_or(get_default_font());
@@ -383,5 +380,5 @@ inline std::optional<Atlas> generate(Style style = {}) {
 #endif
 }
 
-} // namespace prompt_atlas
-} // namespace afterhours
+}
+}
