@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Drive capture_media.py over media ffmpeg generates, then probe the output.
-
-Skips cleanly without ffmpeg, because CI images don't all carry it and a
-media tool can't be tested against media that doesn't exist.
-"""
 import json
 import shutil
 import subprocess

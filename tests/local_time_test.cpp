@@ -53,11 +53,11 @@ int main() {
   CHECK(parse_iso8601("2026-12-24T15:45:09+0200") == zulu);
   CHECK(parse_iso8601("2026-12-24T15:45:09+02") == zulu);
   CHECK(parse_iso8601("2026-12-24T08:45:09-05:00") == zulu);
-  CHECK(parse_iso8601("2026-12-24 13:45:09") == zulu); // no offset means UTC
+  CHECK(parse_iso8601("2026-12-24 13:45:09") == zulu);
   CHECK(parse_iso8601("2026-12-24T13:45") ==
         parse_iso8601("2026-12-24T13:45:00Z"));
   CHECK(parse_iso8601("2026-12-24") == parse_iso8601("2026-12-24T00:00:00Z"));
-  CHECK(parse_iso8601("2024-02-29").has_value());  // a real leap day
+  CHECK(parse_iso8601("2024-02-29").has_value());
   CHECK(!parse_iso8601("2026-02-29").has_value());
   CHECK(!parse_iso8601("2026-02-30").has_value());
   CHECK(!parse_iso8601("2026-13-01").has_value());

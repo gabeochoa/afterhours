@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Capture grids and clip cuts via ffmpeg.
-
-    capture_media.py grid --out sheet.png [--cols 3] [--cell 480x270] shot*.png
-    capture_media.py clip --out clip.mp4 --start 12.5 --seconds 8 [--vertical] in.mov
-
-No Steam upload: the donor carries no app/depot ids, so nothing tested exists.
-"""
+"""Capture grids and clip cuts via ffmpeg."""
 
 import argparse
 import math

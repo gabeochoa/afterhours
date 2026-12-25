@@ -65,10 +65,10 @@ inline bool digits(std::string_view s, size_t at, size_t n, int &out) {
   }
   return true;
 }
-} // namespace local_time_detail
+}
 
 [[nodiscard]] inline std::optional<std::chrono::system_clock::time_point>
-parse_iso8601(std::string_view s) { // missing offset = UTC; invalid dates nullopt
+parse_iso8601(std::string_view s) { // missing offset=UTC; invalid=nullopt
   using local_time_detail::digits;
   int year = 0, month = 0, day = 0;
   if (!digits(s, 0, 4, year) || s.size() < 10 || s[4] != '-' ||

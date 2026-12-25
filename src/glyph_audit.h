@@ -23,7 +23,7 @@ struct Missing {
 struct Report {
   std::vector<Missing> missing; // by codepoint
   size_t files_scanned = 0;
-  size_t files_skipped = 0; // binary, or unreadable
+  size_t files_skipped = 0; // binary/unreadable
   size_t codepoints_seen = 0;
   [[nodiscard]] bool clean() const { return missing.empty(); }
 };
@@ -49,7 +49,7 @@ inline void audit_text(std::string_view text, const font_coverage::Ranges &cover
     size_t len = 0;
     const uint32_t cp = font_coverage::decode_utf8(buf, len);
     if (len == 0 || i + len > text.size()) {
-      ++i; // not UTF-8 here; the caller decides whether that matters
+      ++i;
       continue;
     }
     i += len;
@@ -110,7 +110,7 @@ inline Report audit_paths(const std::vector<std::filesystem::path> &paths,
       for (const auto &entry : fs::recursive_directory_iterator(path, ec))
         if (entry.is_regular_file(ec))
           files.push_back(entry.path());
-      std::sort(files.begin(), files.end()); // stable first-seen reports
+      std::sort(files.begin(), files.end());
       for (const fs::path &file : files)
         scan(file);
     } else {
@@ -122,4 +122,4 @@ inline Report audit_paths(const std::vector<std::filesystem::path> &paths,
   return report;
 }
 
-} // namespace afterhours::glyph_audit
+}
