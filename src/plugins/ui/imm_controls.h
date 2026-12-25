@@ -583,8 +583,8 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   };
   const float track_w = design(52.0f), track_h = design(28.0f);
   const float pad = design(4.0f);
-  const float knob_sz = track_h - pad * 2.0f;          // 20 at 720p
-  const float travel = track_w - knob_sz - pad * 2.0f; // 24 at 720p
+  const float knob_sz = track_h - pad * 2.0f;
+  const float travel = track_w - knob_sz - pad * 2.0f;
 
   // The label takes whatever the track leaves. This used to be computed by
   // hand as parent_width - track_w - padding, to dodge expand() resolving

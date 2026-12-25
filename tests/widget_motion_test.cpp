@@ -398,7 +398,7 @@ TEST(draw_partial_measures_along_the_path_not_per_segment) {
   CHECK(lines.size() == 2);
   if (lines.size() == 2) {
     CHECK(lines[0].second.x == 10.f);
-    CHECK_APPROX(lines[1].second.y, 10.f); // half of 40, not half of each arm
+    CHECK_APPROX(lines[1].second.y, 10.f);
   }
   lines.clear();
   draw_partial(path, 0.f, 2.f, Color{}, sink);
@@ -413,7 +413,7 @@ Entity &checkbox_indicator(Entity &row) {
              row.get<UIComponent>().children.back())
       .asE();
 }
-} // namespace
+}
 
 TEST(an_animated_checkbox_draws_its_mark_in_and_crossfades_the_box) {
   ImmTestHarness h;
@@ -462,7 +462,7 @@ TEST(an_animated_checkbox_draws_its_mark_in_and_crossfades_the_box) {
   h.begin_frame();
   emit();
   h.layout_only();
-  CHECK(box.has<HasCheckboxMark>()); // it draws back out, it does not blink
+  CHECK(box.has<HasCheckboxMark>());
   advance(h, 0.2f);
   h.begin_frame();
   emit();
@@ -567,7 +567,7 @@ TEST(a_radio_dot_pops_in_while_its_dash_gives_way) {
   h.layout_only();
   CHECK_APPROX(dot->get<HasUIModifiers>().scale, 1.f);
   CHECK(opacity_of(*dot) == 1.f && opacity_of(*dash) == 0.f);
-  CHECK(opacity_of(*ent(h, "radio_dot_0")) == 0.f); // the old one left too
+  CHECK(opacity_of(*ent(h, "radio_dot_0")) == 0.f);
 }
 
 TEST(holding_a_toggle_widens_the_knob_towards_the_middle) {
