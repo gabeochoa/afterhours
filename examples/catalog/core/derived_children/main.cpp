@@ -41,7 +41,6 @@ struct CountPlainBlocks : System<Block> {
   void for_each_with(Entity &, Block &, float) override { ++seen; }
 };
 
-// Derived systems get for_each_with_derived instead of for_each_with.
 struct ExportBlocks : System<Block> {
   ExportBlocks() { include_derived_children = true; }
 
@@ -56,7 +55,7 @@ struct ExportBlocks : System<Block> {
   }
 };
 
-} // namespace afterhours
+}
 
 int main(int, char **) {
   using namespace afterhours;
