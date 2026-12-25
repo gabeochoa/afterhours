@@ -55,11 +55,11 @@ ComponentConfig card() {
       .with_corner_radius(13.f)
       .with_gaussian_shadow(0, 4, 22, Color{0, 0, 0, 200});
 }
-} // namespace
+}
 
 TEST(the_number_is_the_token) {
   const Shadow s = Shadow::gaussian(0, 4, 11, Color{0, 0, 0, 82});
-  CHECK(s.sigma() == 5.5f); // CSS box-shadow: sigma is half the radius
+  CHECK(s.sigma() == 5.5f);
   CHECK(s.spread_px() == 0.f);
   CHECK(Shadow::gaussian_sigma(0, 4, 11, Color{0, 0, 0, 82}, 2).sigma() ==
         11.f);
@@ -86,7 +86,7 @@ TEST(the_mask_is_a_gaussian) {
   }
   int previous = -1;
   for (int x = 0; x < mask->pad + 40; ++x) {
-    CHECK(alpha(x) >= previous); // monotonic: no bands
+    CHECK(alpha(x) >= previous);
     previous = alpha(x);
   }
   CHECK(alpha(0) == 0);
@@ -134,7 +134,7 @@ void shadow_pixels(bool batched) {
   div(h.context(), mk(h.root(), 0), card());
   Frame f = render(h, batched);
   if (!f.shot) return;
-  CHECK(ops(f, "shadow_gaussian") == 1); // one quad, not eight rectangles
+  CHECK(ops(f, "shadow_gaussian") == 1);
   int previous = -1;
   int distinct = 0;
   for (int y = 194; y < 240; ++y) {
@@ -148,7 +148,7 @@ void shadow_pixels(bool batched) {
   CHECK(f.pixel(190, 260).r > 245);
   CHECK(f.pixel(190, 130).r == 255); // the card itself
 }
-} // namespace
+}
 TEST(gaussian_pixels_immediate) { shadow_pixels(false); }
 TEST(gaussian_pixels_batched) { shadow_pixels(true); }
 
@@ -203,7 +203,7 @@ TEST(shadow_only_and_the_layered_shadow_unchanged) {
           .with_soft_shadow(0, 4, 16, Color{0, 0, 0, 160}));
   Frame layered = render(g, true);
   CHECK(ops(layered, "shadow_gaussian") == 0);
-  CHECK(ops(layered, "rectangle_rounded") >= 8); // its layers, as before
+  CHECK(ops(layered, "rectangle_rounded") >= 8);
 }
 
 int main() {

@@ -70,7 +70,7 @@ inline std::optional<Geometry> geometry(const MaskSpec &spec) {
   g.shape_w = spec.width + 2.f * spec.spread;
   g.shape_h = spec.height + 2.f * spec.spread;
   if (!(g.shape_w > 0.f) || !(g.shape_h > 0.f))
-    return std::nullopt; // spread ate the card; there is no shadow
+    return std::nullopt;
   g.scale = texture_scale(spec);
   g.source_w = std::max(1, static_cast<int>(std::ceil(g.shape_w * g.scale)));
   g.source_h = std::max(1, static_cast<int>(std::ceil(g.shape_h * g.scale)));
@@ -228,7 +228,6 @@ inline void clear_cache() {
 }
 
 inline std::optional<Raster> raster_for(MaskSpec spec) {
-  // Quantized so layout jitter does not rebuild textures.
   const auto snap = [](float v, float step) {
     return std::round(v / step) * step;
   };

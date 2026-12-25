@@ -424,9 +424,9 @@ struct HasHitExpand : BaseComponent {
 };
 
 enum struct ShadowStyle {
-  Hard,     // Sharp offset shadow (retro/flat design)
-  Soft,     // Layered rectangles, sized by a total spread
-  Gaussian  // One blurred mask, sized the way a design token is
+  Hard,
+  Soft,
+  Gaussian
 };
 
 // Shadow configuration (plain struct like Margin/Padding)
