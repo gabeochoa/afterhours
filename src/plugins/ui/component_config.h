@@ -1014,12 +1014,12 @@ struct ComponentConfig {
     return *this;
   }
 
-  // Unset leaves the component alone on rebuild.
   ComponentConfig &with_scrollbar_gutter(bool enabled = true) {
     scrollbar_gutter = enabled;
     return *this;
   }
 
+  // Unset leaves the component alone on rebuild.
   ComponentConfig &with_scrollbar(const ScrollbarStyle &style) {
     scrollbar_style = style;
     return *this;

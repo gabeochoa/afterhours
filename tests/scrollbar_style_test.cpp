@@ -34,7 +34,7 @@ auto styled_view(ImmTestHarness &h) {
                      .track_inset_edge = pixels(3),
                      .thumb_inset = pixels(4)}));
 }
-} // namespace
+}
 
 TEST(the_default_bar_is_where_it_always_was) {
   auto s = scrolled();
@@ -111,7 +111,7 @@ void rendered(bool batched) {
   }
   CHECK(tracks == 1 && thumbs == 1);
 }
-} // namespace
+}
 TEST(a_stated_bar_renders_immediate) { rendered(false); }
 TEST(a_stated_bar_renders_batched) { rendered(true); }
 

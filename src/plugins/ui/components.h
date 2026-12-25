@@ -801,7 +801,7 @@ struct HasScrollView : BaseComponent {
   Size scrollbar_thumb_inset = pixels(0.f);
 };
 
-// Axis-agnostic: begin/end run along the bar, edge is in from the view, thumb inset is across it. Visibility timing lives elsewhere.
+// Begin/end along bar, edge from view, thumb inset across it.
 struct ScrollbarStyle {
   Size thickness = h720(6.f);
   Size min_thumb = h720(24.f);
@@ -864,7 +864,6 @@ struct ScrollbarGeometry {
   RectangleType thumb{};
 };
 
-// Draw and drag share these resolved pixels so the thumb can be grabbed where it draws.
 struct ScrollbarMetrics {
   float thickness = 0.f;
   float min_thumb = 0.f;
@@ -909,7 +908,7 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
   if (track_len <= 0.f)
     return g;
 
-  // Thumb and travel read the track, not the view, or a shortened track parks it short.
+  // Thumb and travel read the track, not the view.
   const float len = std::min(
       track_len, std::max(m.min_thumb, track_len * (extent / content)));
   const float max_scroll = std::max(0.f, content - extent);
