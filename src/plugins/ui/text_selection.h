@@ -181,7 +181,6 @@ struct WrappedLine {
   float width = 0.f;
 };
 
-// Borrowed measures: wrap exists once.
 using MeasureRef = FunctionRef<float(const std::string &)>;
 using WeightedMeasureRef =
     FunctionRef<float(const std::string &, colors::FontWeight)>;

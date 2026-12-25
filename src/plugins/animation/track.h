@@ -93,7 +93,7 @@ using Mode = std::variant<Spring, Timeline>;
 
 namespace detail {
 
-// Four-wide core; Capacity escape hatch for custom Components<T>.
+// Capacity escape for custom Components.
 template <size_t Capacity> struct TrackCore {
   using Vec = std::array<float, Capacity>;
 
@@ -374,9 +374,8 @@ private:
   std::vector<Watcher> watchers;
 };
 
-} // namespace detail
+}
 
-// Colour via Oklab in Components<ColorType>.
 template <typename T> struct Track {
   using C = Components<T>;
   static constexpr size_t N = C::N;

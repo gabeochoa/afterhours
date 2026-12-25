@@ -43,7 +43,7 @@ ElementResult dropdown_core(HasUIContext auto &ctx, EntityParent ep_pair,
 
   detail::clamp_selection_index(option_index, options.size(), "dropdown");
 
-  // Copied once when state made, not per build.
+  // Copied once, not per build.
   if (!entity.has<HasDropdownState>())
     entity.addComponent<HasDropdownState>(
         HasDropdownState::Options(options.begin(), options.end()), nullptr,
@@ -248,7 +248,7 @@ ElementResult dropdown_core(HasUIContext auto &ctx, EntityParent ep_pair,
                        dropdownState.last_option_clicked};
 }
 
-} // namespace detail
+}
 
 template <typename Container>
 ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
@@ -280,7 +280,7 @@ ElementResult navigation_bar_core(HasUIContext auto &ctx, EntityParent ep_pair,
     entity.addComponent<HasNavigationBarState>(
         HasNavigationBarState::Options(options.begin(), options.end()), nullptr);
   HasNavigationBarState &navState = entity.get<HasNavigationBarState>();
-  // State keeps first-build options; sync count or growth 1->3 clamps 2 to 0.
+  // Sync count or growth clamps.
   if (navState.options.size() != options.size())
     navState.options.assign(options.begin(), options.end());
   navState.set_current_index(option_index);
@@ -359,7 +359,7 @@ ElementResult navigation_bar_core(HasUIContext auto &ctx, EntityParent ep_pair,
                        navState.current_index()};
 }
 
-} // namespace detail
+}
 
 template <typename Container>
 ElementResult navigation_bar(HasUIContext auto &ctx, EntityParent ep_pair,
@@ -488,7 +488,7 @@ ElementResult tab_container_core(HasUIContext auto &ctx, EntityParent ep_pair,
   return ElementResult{changed, entity, static_cast<int>(active_tab)};
 }
 
-} // namespace detail
+}
 
 template <typename Container>
 ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
@@ -617,7 +617,7 @@ ElementResult segmented_control_core(HasUIContext auto &ctx,
   return ElementResult{changed, entity, static_cast<int>(selected_index)};
 }
 
-} // namespace detail
+}
 
 template <typename Container>
 ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,

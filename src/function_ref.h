@@ -6,14 +6,14 @@
 
 namespace afterhours {
 
-// Borrowed synchronous callable; never store one (std::function is for later).
+// Borrowed synchronous; never store.
 template <typename Signature> struct FunctionRef;
 
 template <typename R, typename... Args> struct FunctionRef<R(Args...)> {
   FunctionRef() = default;
   FunctionRef(std::nullptr_t) {}
 
-  // Borrowed as-is: stateful counts itself, const stays const.
+  // Stateful counts itself; const stays.
   template <typename Fn>
     requires(!std::is_same_v<std::remove_cvref_t<Fn>, FunctionRef> &&
              !std::is_same_v<std::remove_cvref_t<Fn>, std::nullptr_t> &&
@@ -48,7 +48,7 @@ template <typename R, typename... Args> struct FunctionRef<R(Args...)> {
   }
 
 private:
-  // Function pointer isn't object pointer; no void* cast.
+  // Function pointer isn't object pointer.
   union Storage {
     void *object = nullptr;
     void (*function)();
@@ -58,4 +58,4 @@ private:
   R (*call)(Storage, Args...) = nullptr;
 };
 
-} // namespace afterhours
+}

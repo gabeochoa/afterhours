@@ -1,5 +1,3 @@
-// Adapter spellings + line/paste/list behavior.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/animation.h>
@@ -69,7 +67,7 @@ template <typename Track> void run(Track &track, float total) {
     track.advance(std::min(1.f / 60.f, total - t));
 }
 
-} // namespace
+}
 
 TEST(function_ref_borrows_rather_than_copies) {
   FunctionRef<float(const std::string &)> free_fn = ten_px;
@@ -196,7 +194,7 @@ TEST(layout_cache_and_selectable_text_keep_their_mapping) {
   ti::TextLayoutCache cache;
   CountingViewMeasure counting;
   cache.rebuild("aaa bbb ccc", 70.f, 20.f, counting);
-  // By value, so copy was asked.
+  // By value: copy was asked.
   CHECK(counting.calls == 0);
   CHECK(cache.line_count() == 2);
   CHECK(cache.line(1).source_offset == 8);
@@ -251,7 +249,7 @@ struct CountingStorage {
   void clear() { data.clear(); }
 };
 
-} // namespace
+}
 
 TEST(default_editing_is_one_core_for_a_field_and_an_area) {
   ti::HasTextInputState field;
@@ -269,7 +267,6 @@ TEST(default_editing_is_one_core_for_a_field_and_an_area) {
   CHECK(area.text() == field.text());
   CHECK(area.cursor_position == field.cursor_position);
 
-  // Paste: space in field, break in area, CRLF once.
   ti::HasTextInputState pasted;
   ti::insert_pasted_text(pasted, "a\r\nb\tc");
   CHECK(pasted.text() == "a b c");
@@ -284,7 +281,6 @@ TEST(default_editing_is_one_core_for_a_field_and_an_area) {
   ti::insert_pasted_text(single, "a\nb");
   CHECK(single.text() == "a b");
 
-  // Area rebuilds line index; field only clamps caret.
   ti::replace_text_externally(multiline, "x\ny\nz");
   CHECK(multiline.line_count() == 3);
   pasted.cursor_position = 99;
@@ -364,8 +360,8 @@ template <> struct Components<::Six> {
   static ::Six from(const std::array<float, 6> &a) { return {a}; }
 };
 
-} // namespace motion
-} // namespace afterhours
+}
+}
 
 namespace {
 
@@ -380,7 +376,6 @@ TEST(four_track_types_and_two_custom_ones_share_the_engine) {
   CHECK(!steps.empty() && steps.back() == 4);
   CHECK(!scalar.active());
 
-  // Reversing a finished timeline starts it again at the far end.
   scalar.reverse();
   CHECK(scalar.reversed() && scalar.active());
   run(scalar, 0.6f);
@@ -399,7 +394,7 @@ TEST(four_track_types_and_two_custom_ones_share_the_engine) {
       .to(ColorType{0, 0, 255, 128},
           motion::Timeline{.keys = {{0.f, 0.f}, {1.f, 1.f}}});
   colour.seek(0.5f);
-  CHECK(colour.value().g > 40); // through Oklab, not the sRGB midpoint
+  CHECK(colour.value().g > 40); // Oklab, not sRGB midpoint
   run(colour, 1.f);
   CHECK(colour.value().b == 255 && colour.value().a == 128);
 
@@ -465,7 +460,6 @@ TEST(virtual_list_callbacks_are_borrowed_not_the_body) {
   CHECK(!built.empty() && built.size() < 100);
   CHECK(heights.asked == 2000);
 
-  // Second build asks nothing; invalidate three, asks three.
   h.begin_frame();
   build();
   CHECK(heights.asked == 2000);
@@ -475,7 +469,6 @@ TEST(virtual_list_callbacks_are_borrowed_not_the_body) {
   CHECK(heights.asked == 2003);
   CHECK(virtual_row_offset(list.ent(), 2) == 50.f);
 
-  // A key may be an enum, and rows keep their identity by it.
   enum struct RowKey : size_t {};
   ImmTestHarness keyed;
   std::vector<size_t> keyed_rows;
@@ -535,7 +528,7 @@ TEST(the_same_labels_in_any_container_build_the_same_widget) {
   CHECK(child_labels(deque_tabs.ent()) == want);
 
   ImmTestHarness segmented;
-  size_t selected = 9; // stale, so the core clamps it rather than reading past
+  size_t selected = 9; // stale: core clamps
   auto control = segmented_control(
       segmented.context(), mk(segmented.root(), 0),
       std::vector<std::string_view>{"Day", "Week"}, selected,
@@ -560,13 +553,11 @@ TEST(dropdown_state_copies_its_options_once) {
   CHECK(holder.ent().get<HasDropdownState>().options == options);
   CHECK(child_labels(holder.ent())[0].rfind("First", 0) == 0);
 
-  // Widget reads caller's options; state keeps originals.
   options[0] = "Changed";
   auto rebuilt = build();
   CHECK(rebuilt.ent().get<HasDropdownState>().options[0] == "First");
   CHECK(child_labels(rebuilt.ent())[0].rfind("Changed", 0) == 0);
 
-  // A container the state constructor never accepted.
   ImmTestHarness other;
   size_t index = 1;
   auto second = dropdown(
@@ -663,7 +654,7 @@ TEST(clipboard_and_undo_with_nothing_pressed_does_nothing) {
   CHECK(area.text() == "a\nb");
 }
 
-} // namespace
+}
 
 int main() {
   return ui_test::run_registered_tests("text list animation cores");

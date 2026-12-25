@@ -13,9 +13,8 @@ namespace afterhours {
 namespace text_input {
 
 namespace detail {
-// Views, so cache needn't allocate to match.
 using ViewMeasureRef = FunctionRef<float(std::string_view)>;
-} // namespace detail
+}
 
 /// A visual line after word wrapping.
 /// Multiple VisualLines may correspond to one source line.
@@ -91,7 +90,7 @@ struct TextLayoutCache {
   template <typename MeasureFn>
   void rebuild(std::string_view text, float wrap_width, float line_height,
                MeasureFn measure_fn, uint64_t measure_key = 0) {
-    // By value: stateful measure can't write back.
+    // By value: can't write back.
     rebuild_core(text, wrap_width, line_height, measure_fn, measure_key);
   }
 

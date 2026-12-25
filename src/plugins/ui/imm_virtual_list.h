@@ -98,7 +98,6 @@ struct RowMetrics {
   }
 };
 
-// Borrowed rows; context erasure is item 39's.
 using RowRef = FunctionRef<void(size_t, Entity &)>;
 using HeightRef = FunctionRef<float(size_t)>;
 using KeyRef = FunctionRef<size_t(size_t)>;
@@ -481,7 +480,7 @@ ElementResult virtual_list_keyed(HasUIContext auto &ctx, EntityParent ep_pair,
                                  ComponentConfig config = ComponentConfig())
   requires std::invocable<KeyFn, size_t>
 {
-  // The cast stays in the adapter, so a key may still be an enum or an int.
+  // Cast in adapter: enum keys work.
   const std::vector<size_t> keys = detail::virtual_keys(
       count, [&](size_t i) { return static_cast<size_t>(key_of(i)); });
   return virtual_list_impl(ctx, ep_pair, detail::RowMetrics::uniform_rows(count, row_height),

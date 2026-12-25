@@ -114,7 +114,7 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
 
 namespace detail {
 
-// Views pass through; else one small allocation, no string copies.
+// Views through; no string copies.
 struct LabelViews {
   std::vector<std::string_view> owned;
   std::span<const std::string_view> direct;
@@ -195,7 +195,7 @@ ElementResult button_group_core(HasUIContext auto &ctx, EntityParent ep_pair,
   return {clicked, entity, value};
 }
 
-} // namespace detail
+}
 
 template <typename Container>
 ElementResult button_group(HasUIContext auto &ctx, EntityParent ep_pair,
@@ -343,7 +343,7 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
 
 namespace detail {
 
-// Count is pre-build snapshot cap was judged against.
+// Pre-build snapshot cap judged against.
 bool checkbox_group_core(HasUIContext auto &ctx, EntityParent ep_pair,
                          size_t size, int count,
                          FunctionRef<bool(size_t)> get,
@@ -388,7 +388,7 @@ bool checkbox_group_core(HasUIContext auto &ctx, EntityParent ep_pair,
   return changed;
 }
 
-} // namespace detail
+}
 
 template <size_t Size>
 ElementResult
@@ -529,7 +529,7 @@ ElementResult radio_group_core(HasUIContext auto &ctx, EntityParent ep_pair,
   return {changed, t.ent(), static_cast<int>(selected_index)};
 }
 
-} // namespace detail
+}
 
 template <size_t N>
 ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,

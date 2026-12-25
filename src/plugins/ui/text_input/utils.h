@@ -28,7 +28,7 @@ using afterhours::ui::sanitize_utf8;
 
 namespace detail {
 
-// Default storage core; template stays for gap buffer/rope.
+// Template for gap buffer/rope.
 template <typename State>
 constexpr bool default_input_state =
     std::is_base_of_v<HasTextInputState, std::remove_reference_t<State>>;
@@ -36,7 +36,7 @@ template <typename State>
 constexpr bool default_area_state =
     std::is_base_of_v<HasTextAreaState, std::remove_reference_t<State>>;
 
-} // namespace detail
+}
 
 
 // Get number of bytes in a UTF-8 character starting at pos
@@ -149,7 +149,7 @@ inline bool delete_selection_core(HasTextInputState &s) {
   return delete_selection_impl(s);
 }
 
-} // namespace detail
+}
 
 inline bool delete_selection(AnyTextInputState auto &s) {
   if constexpr (detail::default_input_state<decltype(s)>)
@@ -193,7 +193,7 @@ inline bool insert_char_core(HasTextInputState &s, int codepoint) {
   return insert_char_impl(s, codepoint);
 }
 
-} // namespace detail
+}
 
 inline bool insert_char(AnyTextInputState auto &s, int codepoint) {
   if constexpr (detail::default_input_state<decltype(s)>)
@@ -226,7 +226,7 @@ void replace_text_externally_impl(State &s, const std::string &text) {
     s.rebuild_line_index();
 }
 
-// Two cores only where area does more (line index).
+// Area does more: line index.
 inline void replace_text_externally_core(HasTextInputState &s,
                                          const std::string &text) {
   replace_text_externally_impl(s, text);
@@ -237,7 +237,7 @@ inline void replace_text_externally_core(HasTextAreaState &s,
   replace_text_externally_impl(s, text);
 }
 
-} // namespace detail
+}
 
 template <typename State>
 inline void replace_text_externally(State &s, const std::string &text) {
@@ -266,7 +266,7 @@ inline bool delete_before_cursor_core(HasTextInputState &s) {
   return delete_before_cursor_impl(s);
 }
 
-} // namespace detail
+}
 
 inline bool delete_before_cursor(AnyTextInputState auto &s) {
   if constexpr (detail::default_input_state<decltype(s)>)
@@ -293,7 +293,7 @@ inline bool delete_at_cursor_core(HasTextInputState &s) {
   return delete_at_cursor_impl(s);
 }
 
-} // namespace detail
+}
 
 inline bool delete_at_cursor(AnyTextInputState auto &s) {
   if constexpr (detail::default_input_state<decltype(s)>)
@@ -314,7 +314,7 @@ inline void move_cursor_left_core(HasTextInputState &s) {
   move_cursor_left_impl(s);
 }
 
-} // namespace detail
+}
 
 inline void move_cursor_left(AnyTextInputState auto &s) {
   if constexpr (detail::default_input_state<decltype(s)>)
@@ -335,7 +335,7 @@ inline void move_cursor_right_core(HasTextInputState &s) {
   move_cursor_right_impl(s);
 }
 
-} // namespace detail
+}
 
 inline void move_cursor_right(AnyTextInputState auto &s) {
   if constexpr (detail::default_input_state<decltype(s)>)
@@ -360,7 +360,7 @@ inline bool update_blink_core(HasTextInputState &s, float dt) {
   return update_blink_impl(s, dt);
 }
 
-} // namespace detail
+}
 
 inline bool update_blink(AnyTextInputState auto &s, float dt) {
   if constexpr (detail::default_input_state<decltype(s)>)
@@ -379,7 +379,7 @@ inline void reset_blink_core(HasTextInputState &s) {
   reset_blink_impl(s);
 }
 
-} // namespace detail
+}
 
 inline void reset_blink(AnyTextInputState auto &s) {
   if constexpr (detail::default_input_state<decltype(s)>)
@@ -443,7 +443,7 @@ inline void move_cursor_word_left_core(HasTextInputState &s) {
   move_cursor_word_left_impl(s);
 }
 
-} // namespace detail
+}
 
 inline void move_cursor_word_left(AnyTextInputState auto &s) {
   if constexpr (detail::default_input_state<decltype(s)>)
@@ -463,7 +463,7 @@ inline void move_cursor_word_right_core(HasTextInputState &s) {
   move_cursor_word_right_impl(s);
 }
 
-} // namespace detail
+}
 
 inline void move_cursor_word_right(AnyTextInputState auto &s) {
   if constexpr (detail::default_input_state<decltype(s)>)
@@ -489,7 +489,7 @@ inline bool delete_word_before_cursor_core(HasTextInputState &s) {
   return delete_word_before_cursor_impl(s);
 }
 
-} // namespace detail
+}
 
 inline bool delete_word_before_cursor(AnyTextInputState auto &s) {
   if constexpr (detail::default_input_state<decltype(s)>)
@@ -514,7 +514,7 @@ inline bool delete_word_after_cursor_core(HasTextInputState &s) {
   return delete_word_after_cursor_impl(s);
 }
 
-} // namespace detail
+}
 
 inline bool delete_word_after_cursor(AnyTextInputState auto &s) {
   if constexpr (detail::default_input_state<decltype(s)>)
@@ -560,7 +560,7 @@ inline bool delete_to_line_start_core(HasTextInputState &s) {
   return delete_to_line_start_impl(s);
 }
 
-} // namespace detail
+}
 
 inline bool delete_to_line_start(AnyTextInputState auto &s) {
   if constexpr (detail::default_input_state<decltype(s)>)
@@ -586,7 +586,7 @@ inline bool delete_to_line_end_core(HasTextInputState &s) {
   return delete_to_line_end_impl(s);
 }
 
-} // namespace detail
+}
 
 inline bool delete_to_line_end(AnyTextInputState auto &s) {
   if constexpr (detail::default_input_state<decltype(s)>)
@@ -627,7 +627,7 @@ inline bool insert_newline_core(HasTextAreaState &s) {
   return insert_newline_impl(s);
 }
 
-} // namespace detail
+}
 
 inline bool insert_newline(AnyTextAreaState auto &s) {
   if constexpr (detail::default_area_state<decltype(s)>)
@@ -662,7 +662,7 @@ inline void move_cursor_up_core(HasTextAreaState &s) {
   move_cursor_up_impl(s);
 }
 
-} // namespace detail
+}
 
 inline void move_cursor_up(AnyTextAreaState auto &s) {
   if constexpr (detail::default_area_state<decltype(s)>)
@@ -697,7 +697,7 @@ inline void move_cursor_down_core(HasTextAreaState &s) {
   move_cursor_down_impl(s);
 }
 
-} // namespace detail
+}
 
 inline void move_cursor_down(AnyTextAreaState auto &s) {
   if constexpr (detail::default_area_state<decltype(s)>)
@@ -754,7 +754,7 @@ inline void move_cursor_visual_row_core(HasTextAreaState &s, int delta,
   move_cursor_visual_row_impl(s, delta, measure);
 }
 
-} // namespace detail
+}
 
 template <typename MeasureFn>
 inline void move_cursor_visual_row(AnyTextAreaState auto &s, int delta,
@@ -778,7 +778,7 @@ inline void move_to_line_start_core(HasTextAreaState &s) {
   move_to_line_start_impl(s);
 }
 
-} // namespace detail
+}
 
 inline void move_to_line_start(AnyTextAreaState auto &s) {
   if constexpr (detail::default_area_state<decltype(s)>)
@@ -800,7 +800,7 @@ inline void move_to_line_end_core(HasTextAreaState &s) {
   move_to_line_end_impl(s);
 }
 
-} // namespace detail
+}
 
 inline void move_to_line_end(AnyTextAreaState auto &s) {
   if constexpr (detail::default_area_state<decltype(s)>)
@@ -827,7 +827,7 @@ inline void move_to_visual_line_start_core(HasTextAreaState &s) {
   move_to_visual_line_start_impl(s);
 }
 
-} // namespace detail
+}
 
 inline void move_to_visual_line_start(AnyTextAreaState auto &s) {
   if constexpr (detail::default_area_state<decltype(s)>)
@@ -851,7 +851,7 @@ inline void move_to_visual_line_end_core(HasTextAreaState &s) {
   move_to_visual_line_end_impl(s);
 }
 
-} // namespace detail
+}
 
 inline void move_to_visual_line_end(AnyTextAreaState auto &s) {
   if constexpr (detail::default_area_state<decltype(s)>)
@@ -872,7 +872,7 @@ inline void reset_preferred_column_core(HasTextAreaState &s) {
   reset_preferred_column_impl(s);
 }
 
-} // namespace detail
+}
 
 inline void reset_preferred_column(AnyTextAreaState auto &s) {
   if constexpr (detail::default_area_state<decltype(s)>)
@@ -912,7 +912,7 @@ inline bool delete_before_cursor_multiline_core(HasTextAreaState &s) {
   return delete_before_cursor_multiline_impl(s);
 }
 
-} // namespace detail
+}
 
 inline bool delete_before_cursor_multiline(AnyTextAreaState auto &s) {
   if constexpr (detail::default_area_state<decltype(s)>)
@@ -952,7 +952,7 @@ inline bool delete_at_cursor_multiline_core(HasTextAreaState &s) {
   return delete_at_cursor_multiline_impl(s);
 }
 
-} // namespace detail
+}
 
 inline bool delete_at_cursor_multiline(AnyTextAreaState auto &s) {
   if constexpr (detail::default_area_state<decltype(s)>)
@@ -1036,7 +1036,7 @@ inline void insert_pasted_text_core(HasTextAreaState &s,
   insert_pasted_text_impl(s, clip);
 }
 
-} // namespace detail
+}
 
 template <typename State>
 inline void insert_pasted_text(State &s, const std::string &clip) {
@@ -1181,7 +1181,7 @@ bool handle_clipboard_and_undo_impl(Ctx &ctx, State &s, bool editable) {
   return changed;
 }
 
-// Two cores: paste breaks lines in one only.
+// Paste breaks lines in one only.
 template <typename Ctx>
 bool handle_clipboard_and_undo_core(Ctx &ctx, HasTextInputState &s,
                                     bool editable) {
@@ -1194,7 +1194,7 @@ bool handle_clipboard_and_undo_core(Ctx &ctx, HasTextAreaState &s,
   return handle_clipboard_and_undo_impl(ctx, s, editable);
 }
 
-} // namespace detail
+}
 
 template <typename Ctx, typename State>
 inline bool handle_clipboard_and_undo(Ctx &ctx, State &s, bool editable) {
@@ -1317,7 +1317,7 @@ inline bool apply_edit_command_core(HasTextAreaState &s, EditCommand cmd) {
   return apply_edit_command_impl(s, cmd);
 }
 
-} // namespace detail
+}
 
 inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
   if constexpr (detail::default_area_state<decltype(s)> ||
