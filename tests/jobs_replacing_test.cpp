@@ -18,8 +18,6 @@ static void check(bool c, const char *what) {
   else std::fprintf(stderr, "  FAIL: %s\n", what);
 }
 
-// No sleeps: gates and a one-worker sentinel make order deterministic;
-// waits are bounded so a regression fails instead of hanging.
 struct Gate {
   std::mutex mutex;
   std::condition_variable cv;
@@ -129,17 +127,16 @@ static void running_supersede_stops_and_drops() {
 }
 
 static void a_b_a_delivers_only_last_a() {
-  // Each result sits undrained in the mailbox when its key is replaced.
   Gate s1, s2, s3;
   std::vector<int> panes, sentinels;
   jobs::Pool pool(1, 8);
   auto put = [&](int v) { panes.push_back(v); };
-  pool.submit_replacing("pane", value_work(1), put); // A, first visit
+  pool.submit_replacing("pane", value_work(1), put);
   check(barrier(pool, s1, sentinels, 101), "A is in the mailbox");
-  pool.submit_replacing("pane", value_work(2), put); // switch to B
+  pool.submit_replacing("pane", value_work(2), put);
   s1.release();
   check(barrier(pool, s2, sentinels, 102), "B is in the mailbox");
-  pool.submit_replacing("pane", value_work(3), put); // back to A, fresh load
+  pool.submit_replacing("pane", value_work(3), put);
   s2.release();
   check(barrier(pool, s3, sentinels, 103), "last A is in the mailbox");
   size_t drained = pool.drain();
@@ -186,7 +183,7 @@ static void capacity_refusal_claims_nothing() {
                                        [&](int v) { delivered.push_back(v); });
     check(running.wait_started(), "keyed job runs");
     pool.submit(value_work(50), [&](int v) { delivered.push_back(v); });
-    pool.submit(tail.work(51), [&](int) {}); // queue is now full
+    pool.submit(tail.work(51), [&](int) {});
     check(!pool.submit_replacing("pane", value_work(2),
                                  [&](int v) { delivered.push_back(v); }),
           "a full queue refuses replacing a running job");

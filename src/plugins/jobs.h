@@ -113,8 +113,7 @@ public:
   ~Pool() { shutdown(); }
 
 private:
-  // Under the mutex. A running job's stop token also keeps its result out
-  // of the mailbox, so no fence is needed when results are offered.
+  // Under mutex; stop token keeps running result out of mailbox.
   void drop(JobId id) {
     for (auto *queue : {&foreground, &background})
       std::erase_if(*queue, [id](const Job &job) { return job.id == id; });
@@ -148,8 +147,7 @@ private:
     const size_t limit = priority == Priority::Background
                              ? capacity - capacity / 4
                              : capacity;
-    // Decide refusal before touching the old job, so it claims nothing; a
-    // superseded queued job hands its slot to the replacement.
+    // Refusal first; superseded queued job hands over its slot.
     const bool queued_old =
         superseded && [&] {
           for (auto *q : {&foreground, &background})
@@ -192,9 +190,7 @@ public:
     return submit_impl(key, std::move(work), std::move(deliver), priority);
   }
 
-  // Latest wins for a key: the superseded job is dequeued, stopped, or its
-  // undrained result dropped, so A -> B -> A delivers only the last A.
-  // Shares submit_keyed's key table; a capacity refusal claims nothing.
+  // Latest wins; shared key table, refusal claims nothing.
   template <class Work, class Deliver>
   std::optional<JobId> submit_replacing(std::string_view key, Work work,
                                         Deliver deliver,
