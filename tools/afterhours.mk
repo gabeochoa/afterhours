@@ -116,7 +116,6 @@ endif
 # yyjson is C and has no PCH to put types in.
 AH_C_DEBUG_FLAGS := $(if $(filter modules,$(AH_DEBUG)),-g,$(AH_DEBUG_FLAGS))
 
-# One cache configuration, in tools/cache.mk.
 include $(AH_TOOLS)/cache.mk
 
 # Pin <afterhours/...> to this checkout whatever its directory is called. A

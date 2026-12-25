@@ -22,7 +22,7 @@ jobs:
       - name: Install dependencies
         run: brew install raylib fmt ccache
 
-      # Objects, not PCHs: a restored PCH is older than the checkout.
+      # Objects, not PCHs: restored PCH predates checkout.
       - name: Restore ccache
         uses: actions/cache@v4
         with:
@@ -81,7 +81,7 @@ jobs:
             make -C examples all
           fi
 
-      # Always: an unread cache may be caching nothing.
+      # Always: an unread cache may cache nothing.
       - name: ccache statistics
         if: always()
         run: ccache --show-stats

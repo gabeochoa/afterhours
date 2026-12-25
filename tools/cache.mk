@@ -1,4 +1,4 @@
-# ccache for PCH TUs; no BASEDIR (it rewrites __FILE__ asset paths).
+# No BASEDIR: it rewrites __FILE__ asset paths.
 
 AH_CACHE ?= none
 AH_CACHE_PREFIX :=

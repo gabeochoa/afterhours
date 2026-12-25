@@ -340,7 +340,7 @@ def build_pch(args: argparse.Namespace, compiler: list[str], parsed: dict,
     if decision["harness"]:
         harness = next(Path(p) for p in decision["files"]
                        if Path(p).name == "ui_test_harness.h")
-        # Absolute: ccache preprocesses the generated header from consumer flags.
+        # Absolute: ccache preprocesses from consumer flags.
         after = [str(harness)]
     namespace = argparse.Namespace(
         out=args.pch_dir, backend=decision["backend"],
