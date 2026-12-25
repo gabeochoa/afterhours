@@ -1,8 +1,8 @@
 #pragma once
 
-// Raw DEFLATE (RFC 1951), byte-compatible with raylib CompressData.
+// Raw DEFLATE (RFC 1951), byte-compatible with raylib.
 // Zlib-wrapped input also reads, Adler-32 verified.
-// No zlib/stb: absent on Windows cross target / not header-only.
+// No zlib/stb: missing on Windows cross, not header-only.
 
 #include <algorithm>
 #include <cstdint>
@@ -252,7 +252,7 @@ struct BitWriter {
       bitcnt -= 8;
     }
   }
-  // Huffman codes go out most significant bit first, unlike everything else.
+  // Huffman codes go MSB-first, unlike everything else.
   void code(std::uint32_t value, int n) {
     std::uint32_t reversed = 0;
     for (int i = 0; i < n; i++)
@@ -277,7 +277,6 @@ struct BitWriter {
   }
 };
 
-// Fixed Huffman trades some ratio for no code-length header to get wrong.
 inline std::optional<std::vector<std::uint8_t>>
 deflate_fixed(std::span<const std::uint8_t> data) {
   const size_t n = data.size();
@@ -391,7 +390,7 @@ deflate_stored(std::span<const std::uint8_t> data) {
 
 }
 
-// Stored blocks win when smaller: output stays within input + 5 bytes/65535.
+// Output stays within input + 5 bytes/65535.
 inline std::vector<std::uint8_t>
 compress_data(std::span<const std::uint8_t> data) {
   const size_t stored_size =
@@ -405,7 +404,7 @@ compress_data(std::span<const std::uint8_t> data) {
 inline constexpr std::size_t DECOMPRESS_MAX_BYTES = std::size_t{256} << 20;
 
 // Nullopt on corruption, trailing bytes, or output past the cap.
-// Pass a real cap for untrusted data; the default is only a bomb stop.
+// Set a real cap for untrusted data; default only stops bombs.
 inline std::optional<std::vector<std::uint8_t>>
 decompress_data(std::span<const std::uint8_t> data,
                 std::size_t max_output_bytes = DECOMPRESS_MAX_BYTES) {

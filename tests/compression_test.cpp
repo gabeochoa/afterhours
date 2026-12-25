@@ -105,7 +105,7 @@ int main() {
       all_values.push_back(static_cast<std::uint8_t>(i));
   CHECK(round_trips(all_values));
 
-  // 32 KiB is the legal window edge; one byte further must still round-trip.
+  // 32 KiB window edge; one byte further must round-trip.
   for (size_t gap : {size_t{32768}, size_t{32769}}) {
     Bytes data = random_bytes(200, 7);
     data.resize(gap, 0);
@@ -116,7 +116,7 @@ int main() {
       CHECK(compress_data(data).size() < 600);
   }
 
-  // Literals on purpose: generating these would test the new code against itself.
+  // Literals: generating them would test code against itself.
   const Bytes old_single = {1,   20,  0,   235, 255, 104, 101, 108, 108,
                             111, 44,  32,  115, 116, 111, 114, 101, 100,
                             32,  98,  108, 111, 99,  107, 115};
