@@ -80,7 +80,7 @@ static_assert(InstallablePlugin<RandomPlugin>);
 
 namespace random {
 
-// Ineligible/zero-weight items leave the total, so they don't shift sequences.
+// Ineligible/zero-weight items don't shift the sequence.
 template <typename T, typename Weight, typename Eligible>
 [[nodiscard]] std::optional<std::size_t>
 weighted_index(RNGStream &rng, std::span<const T> items, Weight weight,
@@ -146,7 +146,6 @@ private:
       std::swap(remaining_items[i - 1],
                 remaining_items[static_cast<std::size_t>(
                     rng.get_int(0, static_cast<int>(i) - 1))]);
-    // The seam shouldn't repeat either, when the bag allows it.
     if constexpr (std::equality_comparable<T>) {
       if (last && remaining_items.size() > 1 &&
           remaining_items.back() == *last)
