@@ -111,7 +111,7 @@ inline bool padding_is_unset(const ComponentConfig &config) {
          config.padding.right.dim == Dim::None;
 }
 
-// Composites whose child offsets assume a padded box; caller/registered padding wins.
+// Child offsets assume a padded box; caller/registered padding wins.
 inline void pad_button_if_unset(ComponentConfig &config) {
   if (!padding_is_unset(config))
     return;

@@ -129,7 +129,7 @@ RectangleType children_button_rect(ComponentConfig config,
   h.layout_only(false, res);
   return btn.cmp().rect();
 }
-} // namespace
+}
 
 TEST(children_button_is_the_size_of_its_words_at_any_window) {
   const auto small = children_button_rect(ComponentConfig{}, {800, 600});

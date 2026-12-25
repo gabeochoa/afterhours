@@ -256,7 +256,7 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
           config, fmt::format("checkbox indiv from {}", config.debug_name))
           .with_size(config.size);
   apply_color(toggle_config);
-  // Pin the toggle to the caller's height; Button padding could overflow the row.
+  // Pin to caller's height; Button padding could overflow the row.
   if ((config.size.y_axis.dim == Dim::Children ||
        config.size.y_axis.dim == Dim::Pixels) &&
       config.size.y_axis.value > 0.f)
