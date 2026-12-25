@@ -39,7 +39,6 @@ endif
 # containing a symlink named exactly `afterhours` -> this checkout root, and use
 # it as the sole afterhours root.
 AFTERHOURS_ROOT := $(realpath ..)
-# One for the whole repo, so tests and examples with the same flags share a PCH.
 INCLUDE_ROOT := $(AFTERHOURS_ROOT)/output/.afh-include
 $(shell mkdir -p $(INCLUDE_ROOT) && ln -sfn $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours)
 
@@ -65,7 +64,6 @@ endif
 OUT := $(AFTERHOURS_ROOT)/output
 $(shell mkdir -p $(OUT))
 
-# ah_compile.py decides from the actual compile whether a PCH is honest.
 PYTHON3 ?= python3
 AH_COMPILE := $(PYTHON3) $(AFTERHOURS_ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
 OBJ := $(OUT)/obj/examples

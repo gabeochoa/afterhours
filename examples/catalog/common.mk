@@ -50,26 +50,24 @@ endif
 # `afterhours`; in any other clone it silently picks up a sibling checkout
 # (or fails outright). Same pattern as examples/Makefile: a private include
 # dir holding a symlink named exactly `afterhours` -> this checkout root.
-# One for the whole repo, so tests and examples with the same flags share a PCH.
 AFH_INCLUDE := $(OUT)/.afh-include
 $(shell mkdir -p $(AFH_INCLUDE) && ln -sfn $(ROOT) $(AFH_INCLUDE)/afterhours)
 
 # -MD, not -MMD: vendor headers arrive via -isystem, and -MMD omits system
 # headers by definition, so dependency tracking would silently cover nothing.
 # $(ROOT)/vendor is magic_enum/fmt.
-# -MF per object: -MD alone writes one .d for a multi-source command.
+# -MF per object: -MD alone writes one .d.
 AH_BASE_FLAGS = -std=c++23 -Wall -Wextra -Wpedantic -Wuninitialized -Wshadow \
         -Wconversion -g -isystem $(ROOT)/vendor -isystem $(BREW_PREFIX)/include \
         -isystem $(AFH_INCLUDE) -DFMT_HEADER_ONLY
 FLAGS = $(AH_BASE_FLAGS) -MD -MP $(EXTRA_FLAGS)
 
-# AH_PCH=0 disables PCH; ah_compile.py locks shared objects/PCHs.
 PYTHON3 ?= python3
 AH_COMPILE := $(PYTHON3) $(ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
 AH_OBJDIR := $(OUT)/obj/catalog/$(NAME)
 AH_IMPLDIR := $(OUT)/obj/catalog-impl
 
-# Impl sources stay in SRCS but build shared; fixture paths aren't config.
+# Impl builds shared; fixture paths aren't config.
 AH_MAIN_SRCS := $(filter-out %/files.cpp %/settings.cpp %/sokol_impl.cc %/yyjson.c,$(SRCS))
 AH_OBJECTS := $(addprefix $(AH_OBJDIR)/,$(addsuffix .o,$(basename $(notdir $(AH_MAIN_SRCS)))))
 ifneq ($(filter -DAFTER_HOURS_USE_SOKOL%,$(EXTRA_FLAGS)),)
@@ -101,7 +99,7 @@ build: $(EXE)
 run: $(EXE)
 	@$(EXE)
 
-# Objects are the point, not intermediates make may delete after linking.
+# .SECONDARY: make may delete intermediates.
 .SECONDARY:
 
 $(AH_OBJDIR)/%.o: %.cpp
@@ -113,7 +111,7 @@ define AH_CATALOG_IMPL
 	$(AH_COMPILE) --no-pch --shared --depends $(ROOT)/examples/catalog/common.mk -- $(CXX) $(AH_BASE_FLAGS) -MD -MP -MF $@.d $(AH_IMPL_FLAGS) -c $< -o $@
 endef
 
-# Object name carries the backend; AH_IMPL_FLAGS is this leaf's.
+# Object name carries the backend.
 $(AH_IMPLDIR)/files-$(AH_IMPL_BACKEND).o: $(ROOT)/src/plugins/files.cpp
 	$(AH_CATALOG_IMPL)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile one TU, with a PCH when honest (docs/build-speed.md)."""
+"""Compile one TU, with a PCH when honest."""
 
 from __future__ import annotations
 
@@ -18,17 +18,15 @@ import ah_pch  # noqa: E402
 ROOT = ah_pch.ROOT
 SOURCE_SUFFIXES = {".cpp", ".cc", ".mm", ".c", ".m"}
 
-# A list, not 'any quoted define': the library reads some quoted defines.
+# The library reads some quoted defines.
 DATA_DEFINES = {
     "AFTERHOURS_TEST_FIXTURES", "AFTERHOURS_MODEL_FIXTURE",
     "AFTERHOURS_MODELS_DIR", "SCRIPT_PATH", "MODEL_PATH", "MODELS_DIR",
     "FONT_DIR", "FONT_PATH", "IMAGE_PATH", "WEB_METAL_AUDIT_PATH",
 }
 
-# Only E2E is common enough to earn its own PCH configuration.
 PROMOTED = {"AFTER_HOURS_ENABLE_E2E_TESTING"}
 
-# Compiles that must stay exactly as they were.
 def plain_reason(flags: list[str], defines: dict[str, str]) -> str | None:
     if any(flag.startswith("-Werror") for flag in flags):
         return "a -Werror test exists to parse the headers"
@@ -42,7 +40,7 @@ def plain_reason(flags: list[str], defines: dict[str, str]) -> str | None:
 
 
 def split_command(command: list[str]) -> tuple[list[str], list[str]]:
-    """Compiler words, then everything else. `ccache clang++` is two."""
+    """`ccache clang++` is two words."""
     at = 0
     while at < len(command) and not command[at].startswith("-") \
             and Path(command[at]).suffix not in SOURCE_SUFFIXES:
@@ -53,7 +51,6 @@ def split_command(command: list[str]) -> tuple[list[str], list[str]]:
 
 
 def parse(arguments: list[str]) -> dict:
-    """Source, output, language and the flags that are configuration."""
     source = None
     output = None
     language = None
@@ -95,7 +92,6 @@ def parse(arguments: list[str]) -> dict:
 
 
 def local_files(path: Path, seen: set[Path] | None = None) -> list[Path]:
-    """The file and the quoted includes outside src/ and vendor/."""
     seen = set() if seen is None else seen
     path = path.resolve()
     if path in seen or not path.is_file():
@@ -117,7 +113,7 @@ def local_files(path: Path, seen: set[Path] | None = None) -> list[Path]:
 def includes_of(files: list[Path]) -> list[str]:
     names = []
     for path in files:
-        # Conditional sections: literal includes would give ECS files the UI.
+        # Literal includes would give ECS files the UI.
         if path.name in ("example_helper.h", "ui_test_harness.h"):
             continue
         for _number, line in ah_pch.logical_lines(
@@ -129,7 +125,7 @@ def includes_of(files: list[Path]) -> list[str]:
 
 
 def source_defines(path: Path) -> dict[str, str]:
-    """Defines in one file, guarded or not, first spelling wins."""
+    """Guarded or not; first spelling wins."""
     defines: dict[str, str] = {}
     for _number, line in ah_pch.logical_lines(path.read_text(errors="replace")):
         named = re.match(
@@ -142,7 +138,6 @@ def source_defines(path: Path) -> dict[str, str]:
 
 
 def decide(source: Path, flags: list[str]) -> dict:
-    """Backend, profile, added defines and why not, from one real compile."""
     defines = ah_pch.defines_from(flags)
     reason = plain_reason(flags, defines)
     files = local_files(source)
@@ -169,7 +164,6 @@ def decide(source: Path, flags: list[str]) -> dict:
         profile = None
         reason = reason or "includes no profile this can prove"
 
-    # Flags, then the source, then the harness, then src/config.h.
     backend = None
     added: dict[str, str] = {}
     for name, spellings in ah_pch.BACKEND_SPELLINGS.items():
@@ -184,7 +178,6 @@ def decide(source: Path, flags: list[str]) -> dict:
                     backend = name
                     spelling = sorted(found)[0]
                     value = here[spelling]
-                    # A guarded default isn't worth a private PCH.
                     text = path.read_text(errors="replace")
                     if re.search(r"#\s*ifndef\s+" + spelling +
                                  r"|!\s*defined\s*\(?\s*" + spelling, text):
@@ -201,7 +194,7 @@ def decide(source: Path, flags: list[str]) -> dict:
         reason = reason or f"graphics.h on the {backend} backend"
 
     if "FMT_HEADER_ONLY" not in defines:
-        # Nothing links fmt; empty so source defines don't warn.
+        # Empty, so source defines don't warn.
         added["FMT_HEADER_ONLY"] = ""
     for name in PROMOTED & set(mine):
         if name not in defines:
@@ -217,7 +210,7 @@ def decide(source: Path, flags: list[str]) -> dict:
 
 
 def pch_flags(flags: list[str], added: dict[str, str]) -> list[str]:
-    """Config only: dedupe includes, drop fixture paths and repo-local -Is."""
+    """Drop fixture paths and repo-local -Is."""
     def needed(path: str) -> bool:
         here = Path(path)
         return ROOT not in here.parents and here != ROOT or \
@@ -256,7 +249,7 @@ def pch_flags(flags: list[str], added: dict[str, str]) -> list[str]:
             continue
         out.append(flag)
         i += 1
-    # Sort defines: argument order must not split PCHs.
+    # Argument order must not split PCHs.
     defines = {}
     rest = []
     i = 0
@@ -279,7 +272,7 @@ def pch_flags(flags: list[str], added: dict[str, str]) -> list[str]:
 
 def build_pch(args: argparse.Namespace, compiler: list[str], parsed: dict,
               decision: dict) -> Path:
-    # ccache caches PCH consumers, not the locked PCH itself.
+    # ccache caches consumers, not the locked PCH.
     if Path(compiler[0]).name == "ccache" and len(compiler) > 1:
         compiler = compiler[1:]
     flags = pch_flags(parsed["flags"], decision["added"])
@@ -303,7 +296,7 @@ def build_pch(args: argparse.Namespace, compiler: list[str], parsed: dict,
     path = ah_pch.pch_path(namespace, configuration, header, version)
     if args.explain:
         return path
-    # ah_pch.build prints the path; a compile recipe should not.
+    # ah_pch.build prints; a recipe should not.
     import contextlib
     import io
     with contextlib.redirect_stdout(io.StringIO()):
@@ -311,8 +304,6 @@ def build_pch(args: argparse.Namespace, compiler: list[str], parsed: dict,
     if code != 0:
         raise SystemExit(code)
     return path
-
-
 
 
 def run_shared(command: list[str], parsed: dict, depends: list[str]) -> int:

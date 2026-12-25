@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""ah_compile.py decision tests. Run: python3 -m unittest test_ah_compile"""
 
 from __future__ import annotations
 

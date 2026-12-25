@@ -8,7 +8,7 @@
 
 CXX := clang++
 CXXFLAGS := -std=c++20 -Wall -Wextra -g
-# Empty, not 1: source defines match and PCH hashes don't split.
+# Empty, not 1: don't split PCH hashes.
 CXXFLAGS_RAYLIB := $(CXXFLAGS) -DAFTER_HOURS_USE_RAYLIB=
 
 # Homebrew prefix differs per machine (/opt/homebrew on Apple-Silicon default,
@@ -34,7 +34,6 @@ endif
 # source. Generate a private include dir containing a symlink named exactly
 # `afterhours` -> this checkout root, and use it as the sole afterhours root.
 AFTERHOURS_ROOT := $(realpath ..)
-# One for the whole repo, so tests and examples with the same flags share a PCH.
 INCLUDE_ROOT := $(AFTERHOURS_ROOT)/output/.afh-include
 $(shell mkdir -p $(INCLUDE_ROOT) && ln -sfn $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours)
 
@@ -68,7 +67,6 @@ AH_COMPILE := $(PYTHON3) $(AFTERHOURS_ROOT)/tools/ah_compile.py --pch-dir $(OUT)
 OBJ := $(OUT)/obj/tests
 IMPL := $(OUT)/obj/tests-impl
 
-# One impl object per configuration, never one mixed-config copy.
 SOKOL_IMPL_OBJ := $(IMPL)/sokol_impl.o
 FILES_PLAIN_OBJ := $(IMPL)/files-plain.o
 FILES_RAYLIB_OBJ := $(IMPL)/files-raylib.o
@@ -81,7 +79,7 @@ define AH_TEST_COMPILE
 	$(AH_COMPILE) -- $(CXX) $(CXXFLAGS_T) $(DEPFLAGS) -MF $@.d $(INCLUDES_T) -c $< -o $@
 endef
 
-# Impl TUs define sentinels/SOKOL_IMPL, so no PCH; --shared locks+renames.
+# No PCH for impl TUs; --shared locks+renames.
 define AH_IMPL_COMPILE
 	@mkdir -p $(dir $@)
 	$(AH_COMPILE) --no-pch --shared --depends Makefile -- $(1) -c $< -o $@
@@ -752,13 +750,13 @@ $(addprefix $(OUT)/,text_input_no_host_enum_test text_area_test \
 $(OUT)/e2e_right_hold_test $(OUT)/e2e_script_info_test: \
     CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING=
 
-# Target flags propagate to objects; .SECONDARY keeps them.
+# .SECONDARY keeps objects; flags propagate.
 .SECONDARY:
 
 $(OBJ)/%.o: %.cpp
 	$(AH_TEST_COMPILE)
 
-# Objects only: bare $^ would hand headers to the linker.
+# Objects only: $^ would link headers.
 $(OUT)/%: $(OBJ)/%.o
 	$(CXX) $(filter %.o,$^) $(LDFLAGS_T) -o $@
 
@@ -786,7 +784,7 @@ $(IMPL)/native_dialogs.o: ../src/plugins/native_dialogs.cpp
 $(IMPL)/native_dialogs_macos.o: ../src/plugins/native_dialogs_macos.mm
 	$(call AH_IMPL_COMPILE,$(CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d $(INCLUDES))
 
-# Canonical sokol TU; must be Objective-C++ for Metal.
+# Must be Objective-C++ for Metal.
 $(SOKOL_IMPL_OBJ): ../examples/web/sokol_impl.cc
 	$(call AH_IMPL_COMPILE,$(CXX) $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL= -x objective-c++ $(DEPFLAGS) -MF $@.d $(INCLUDES))
 
@@ -794,7 +792,7 @@ $(IMPL)/entity_mapping_test_helper.o: ../examples/entity_mapping_test_helper.cpp
 	@mkdir -p $(dir $@)
 	$(AH_COMPILE) --shared --depends Makefile -- $(CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d $(INCLUDES) -I../examples -c $< -o $@
 
-# Prereq-only rules add to pattern rules instead of replacing them.
+# Prereq-only rules add to pattern rules.
 $(OUT)/entity_mapping_test: $(IMPL)/entity_mapping_test_helper.o
 $(OUT)/entity_mapping_test: INCLUDES_T += -I../examples
 $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
@@ -855,7 +853,7 @@ $(OUT)/sokol_capture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_geometry_test: $(SOKOL_IMPL_OBJ)
 $(OUT)/sokol_geometry_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_geometry_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-# Probes get no PCH: web simulation and its native control.
+# No PCH: web simulation and native control.
 $(OBJ)/web_probe_web.o: web_sim/web_probe.cpp web_sim/emscripten.h
 	@mkdir -p $(dir $@)
 	$(AH_COMPILE) --no-pch -- $(CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d -DAFTER_HOURS_USE_SOKOL= -DSOKOL_GLES3=1 -D__EMSCRIPTEN__ -isystem $(CURDIR)/web_sim $(INCLUDES) -c $< -o $@
@@ -870,7 +868,6 @@ $(OUT)/web_metal_symbols.audit: $(OBJ)/web_probe_web.o $(OBJ)/web_probe_native.o
 $(OUT)/web_metal_symbols_test: $(OUT)/web_metal_symbols.audit
 $(OUT)/web_metal_symbols_test: CXXFLAGS_T += -DWEB_METAL_AUDIT_PATH=\"$(OUT)/web_metal_symbols.audit\"
 
-# Per-object depfiles cover these; kept as test documentation.
 $(OUT)/sokol_blend_test: ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_capture_test: ../src/backends/sokol/drawing_helpers.h ../src/capture.h ../src/graphics_common.h
 $(OUT)/sokol_text_effects_pixel_test: $(SOKOL_IMPL_OBJ)
@@ -1040,7 +1037,6 @@ $(OUT)/per_draw_filter_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 # and run on the Windows box. They render headless and read pixels back, so
 # they can't run until the headless device + capture land (Phases 3-4);
 # in this phase linking is the check. Not part of `all`.
-# No cross PCH: unexercised, and sixteen files isn't the edit loop.
 WIN_VULKAN_OUT := $(OUT)/win
 WIN_VULKAN_TESTS := sokol_blend_test sokol_geometry_test sokol_raw_draw_test sokol_effect_uniforms_test sokol_texture_raii_test sokol_cpu_image_test sokol_mesh3d_test sokol_audio_engine_test sokol_graphics_window_test sokol_files_misc_test sokol_math3d_test sokol_low_level_draw_test sokol_vao_test sokol_hidpi_test \
 	sokol_resize_test sokol_include_order_test
@@ -1095,7 +1091,7 @@ clean:
 	rm -rf $(INCLUDE_ROOT)
 	rm -rf $(WIN_VULKAN_OUT)
 
-# PCH depfiles excluded: ah_compile.py checks the PCH before use.
+# PCH depfiles excluded; ah_compile checks first.
 -include $(wildcard $(OBJ)/*.d) $(wildcard $(IMPL)/*.d) $(wildcard $(WIN_VULKAN_OUT)/obj/*.d) $(wildcard $(OUT)/*.d)
 
 $(OBJ)/profiling_benchmark_on.o: profiling_benchmark.cpp

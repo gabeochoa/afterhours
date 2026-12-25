@@ -290,7 +290,7 @@ def depfile_dependencies(depfile: Path) -> list[Path] | None:
     if not depfile.is_file():
         return None
     text = depfile.read_text(errors="replace").replace("\\\n", " ")
-    # First rule only: -MP phony targets would make every PCH look stale.
+    # First rule only: -MP makes PCHs look stale.
     first = next((line for line in text.splitlines() if ":" in line), "")
     _, sep, rest = first.partition(":")
     if not sep:
