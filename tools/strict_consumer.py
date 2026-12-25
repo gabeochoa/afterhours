@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Compile one consumer strict, library on -I, against a reviewed allowance.
-
-New or increased warnings fail; decreases only print, since clang versions
-disagree. --update rewrites the allowance, --self-test is the negative control.
-"""
+"""Strict consumer compile; new warnings fail, decreases only print."""
 import os
 import re
 import subprocess
@@ -76,7 +72,6 @@ def compile_consumer():
             "-Wextra", "-Wpedantic", "-Wuninitialized", "-Wshadow",
             "-Wconversion", "-fno-color-diagnostics",
             "-ferror-limit=0", "-DAFTER_HOURS_USE_RAYLIB", "-DFMT_HEADER_ONLY",
-            # Only our warnings count: vendor, fmt and raylib stay system.
             "-I", str(include),
             "-isystem", str(ROOT / "vendor"),
             "-isystem", f"{brew}/include",

@@ -40,8 +40,6 @@ jobs:
           done
 
       - name: Strict consumer compile
-        # One app with the library on -I, not -isystem, held to a
-        # reviewed warning allowance. See tools/strict_consumer.py.
         run: |
           python3 tools/strict_consumer.py --self-test
           python3 tools/strict_consumer.py
