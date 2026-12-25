@@ -1,4 +1,3 @@
-
 #pragma once
 #include "../../render_capture.h"
 
@@ -353,12 +352,20 @@ inline graphics::RenderTextureType load_render_texture(int w, int h) {
   return rt;
 }
 
+inline graphics::RenderTextureType load_color_only_render_texture(int w,
+                                                                   int h) {
+  return load_render_texture(w, h);
+}
+
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
   psx::budget::free_texture(rt.budget_id);
   rt = {};
 }
 
 inline void begin_texture_mode(graphics::RenderTextureType &) {
+  log_error("@notimplemented begin_texture_mode");
+}
+inline void begin_texture_mode(graphics::RenderTextureType &, Color) {
   log_error("@notimplemented begin_texture_mode");
 }
 

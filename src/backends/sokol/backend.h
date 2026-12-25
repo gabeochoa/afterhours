@@ -933,9 +933,10 @@ struct MetalPlatformAPI {
     // Headless: close the offscreen pass (flushes fontstash + sokol_gl draws)
     // and submit the GPU work so the render texture is ready for readback.
     if (metal_detail::g_headless) {
-      ::afterhours::end_texture_mode();
-      sg_commit();
-    metal_detail::g_frame_dirty = false;
+      ::afterhours::end_texture_mode(); // commits the pass itself
+      if (metal_detail::g_frame_dirty)
+        sg_commit();
+      metal_detail::g_frame_dirty = false;
       metal_detail::g_simulated_time +=
           static_cast<double>(get_frame_time());
       return;

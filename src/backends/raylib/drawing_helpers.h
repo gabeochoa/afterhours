@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "../../blend.h"
@@ -855,6 +854,35 @@ inline graphics::RenderTextureType load_msaa_render_texture(int w, int h, int) {
   return raylib::LoadRenderTexture(w, h);
 }
 
+// No depth attachment: 3D gets draw order, not occlusion.
+inline graphics::RenderTextureType load_color_only_render_texture(int w,
+                                                                   int h) {
+  graphics::RenderTextureType rt{};
+  if (w <= 0 || h <= 0)
+    return rt;
+  rt.id = raylib::rlLoadFramebuffer();
+  if (rt.id == 0)
+    return rt;
+  rt.texture.id = raylib::rlLoadTexture(
+      nullptr, w, h, raylib::RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+  rt.texture.width = w;
+  rt.texture.height = h;
+  rt.texture.mipmaps = 1;
+  rt.texture.format = raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+  raylib::rlFramebufferAttach(rt.id, rt.texture.id,
+                              raylib::RL_ATTACHMENT_COLOR_CHANNEL0,
+                              raylib::RL_ATTACHMENT_TEXTURE2D, 0);
+  if (rt.texture.id == 0 || !raylib::rlFramebufferComplete(rt.id)) {
+    log_error("load_color_only_render_texture: framebuffer incomplete ({}x{})",
+              w, h);
+    raylib::rlUnloadTexture(rt.texture.id);
+    raylib::rlUnloadFramebuffer(rt.id);
+    return {};
+  }
+  render_counters::note_create();
+  return rt;
+}
+
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
   raylib::UnloadRenderTexture(rt);
 }
@@ -866,6 +894,12 @@ std::uint32_t &active_framebuffer_id();
 inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   detail_lowlevel::active_framebuffer_id() = rt.id;
   raylib::BeginTextureMode(rt);
+}
+
+// GL has no pass load action; sokol folds this clear in.
+inline void begin_texture_mode(graphics::RenderTextureType &rt, Color clear) {
+  begin_texture_mode(rt);
+  raylib::ClearBackground(clear);
 }
 
 inline void end_texture_mode() {
