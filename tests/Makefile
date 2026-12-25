@@ -232,6 +232,7 @@ ALL_TESTS := \
 	crash_handler_reentry_test \
 	crash_handler_web_sim_test \
 	crash_report_file_test \
+	crash_windows_test \
 	setting_row_style_test \
 	icon_sizing_test \
 	settings_presets_test \
