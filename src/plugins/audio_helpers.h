@@ -1160,4 +1160,89 @@ inline SoundType beep(float freq, float seconds) {
 
 } // namespace synth
 
+// Move-only owning sound: a copied bare SoundType would unload twice.
+// An alias needs UnloadSoundAlias, a distinction SoundType itself loses.
+struct OwnedSound {
+  SoundType handle{};
+  bool alias = false;
+
+  OwnedSound() = default;
+  explicit OwnedSound(SoundType sound) : handle(sound) {}
+  ~OwnedSound() { reset(); }
+  OwnedSound(const OwnedSound &) = delete;
+  OwnedSound &operator=(const OwnedSound &) = delete;
+  OwnedSound(OwnedSound &&other) noexcept
+      : handle(other.handle), alias(other.alias) {
+    other.handle = SoundType{};
+    other.alias = false;
+  }
+  OwnedSound &operator=(OwnedSound &&other) noexcept {
+    if (this != &other) {
+      reset();
+      handle = other.handle;
+      alias = other.alias;
+      other.handle = SoundType{};
+      other.alias = false;
+    }
+    return *this;
+  }
+
+  static OwnedSound load(const char *path) {
+    return OwnedSound{::afterhours::LoadSound(path)};
+  }
+  static OwnedSound from_samples(std::span<const float> samples,
+                                 int sample_rate, int channels = 1) {
+    return OwnedSound{load_sound_from_samples(samples, sample_rate, channels)};
+  }
+  static OwnedSound beep(float freq, float seconds) {
+    return OwnedSound{synth::beep(freq, seconds)};
+  }
+  // The source must outlive the alias; raylib's rule, unenforceable here.
+  static OwnedSound alias_of(const OwnedSound &source) {
+    OwnedSound out{::afterhours::LoadSoundAlias(source.handle)};
+    out.alias = true;
+    return out;
+  }
+
+  bool valid() const {
+#ifdef AFTER_HOURS_USE_RAYLIB
+    // Not IsSoundValid(): the buffer pointer dangles after device close.
+    return handle.stream.buffer != nullptr;
+#elif defined(AFTER_HOURS_SOKOL)
+    return handle.id != 0;
+#else
+    return false;
+#endif
+  }
+
+  void reset() {
+    if (valid()) {
+#ifdef AFTER_HOURS_USE_RAYLIB
+      // A closed raylib device took its buffers; sokol's sample map outlives it.
+      if (::afterhours::IsAudioDeviceReady())
+        alias ? ::afterhours::UnloadSoundAlias(handle) : ::afterhours::UnloadSound(handle);
+#else
+      alias ? ::afterhours::UnloadSoundAlias(handle) : ::afterhours::UnloadSound(handle);
+#endif
+    }
+    handle = SoundType{};
+    alias = false;
+  }
+  SoundType release() {
+    SoundType out = handle;
+    handle = SoundType{};
+    alias = false;
+    return out;
+  }
+
+  void play() const { if (valid()) ::afterhours::PlaySound(handle); }
+  void stop() const { if (valid()) ::afterhours::StopSound(handle); }
+  bool is_playing() const { return valid() && ::afterhours::IsSoundPlaying(handle); }
+  void set_volume(float volume) const {
+    if (valid()) ::afterhours::SetSoundVolume(handle, volume);
+  }
+  void set_pitch(float pitch) const { if (valid()) ::afterhours::SetSoundPitch(handle, pitch); }
+  void set_pan(float pan) const { if (valid()) ::afterhours::SetSoundPan(handle, pan); }
+};
+
 } // namespace afterhours

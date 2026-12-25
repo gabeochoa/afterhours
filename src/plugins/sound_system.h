@@ -296,13 +296,28 @@ struct sound_system : developer::Plugin {
             apply_volume(name);
             return true;
         }
+        // A rejected duplicate still belongs to the parameter, so it unloads.
+        bool add(const std::string &name, OwnedSound sound,
+                 const std::string &bus = "effects") {
+            // Empty sound still registers.
+            if (contains(name)) {
+                log_warn("SoundLibrary::add: '{}' is already registered",
+                         name.c_str());
+                return false;
+            }
+            return add(name, sound.release(), bus);
+        }
         bool add_samples(const std::string &name,
                          std::span<const float> samples, int sample_rate,
                          int channels = 1,
                          const std::string &bus = "effects") {
             return add(name,
-                       load_sound_from_samples(samples, sample_rate, channels),
+                       OwnedSound::from_samples(samples, sample_rate, channels),
                        bus);
+        }
+        bool add_beep(const std::string &name, float freq, float seconds,
+                      const std::string &bus = "effects") {
+            return add(name, OwnedSound::beep(freq, seconds), bus);
         }
         void load_pool(const char *filename, const char *name, int copies,
                        const std::string &bus = "effects") {
@@ -527,6 +542,9 @@ struct sound_system : developer::Plugin {
         void unload_all() {
             retire_voices_of_kind(VoiceKind::Sound);
             impl.unload_all();
+            // unload_all keeps entries; without this a second call frees again.
+            impl.storage.clear();
+            impl.reset_handles();
             bus_by_name.clear();
             range_by_name.clear();
             fades.clear();
@@ -627,11 +645,7 @@ struct sound_system : developer::Plugin {
 #endif
             }
             virtual void unload(SoundType sound) override {
-#ifdef AFTER_HOURS_USE_RAYLIB
-                ::afterhours::UnloadSound(sound);
-#else
-                (void)sound;
-#endif
+                OwnedSound{sound}.reset();
             }
         } impl;
     };
