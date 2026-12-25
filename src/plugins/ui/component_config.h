@@ -227,8 +227,7 @@ struct ComponentConfig {
   // tell "not set" from "set to no effects".
   std::optional<TextEffects> text_effects_config;
 
-  // Text input: character to display instead of actual text (for passwords)
-  std::optional<char> mask_char;
+  std::optional<std::string> mask_char;
 
   // Text input: readonly mode (focusable, selectable, but not editable)
   bool text_readonly = false;
@@ -499,7 +498,15 @@ struct ComponentConfig {
     return *this;
   }
   ComponentConfig &with_mask_char(char c) {
-    mask_char = c;
+    return c == '\0' ? with_mask_char(std::string_view{})
+                      : with_mask_char(std::string_view(&c, 1));
+  }
+  ComponentConfig &with_mask_char(std::string_view mask) {
+    const std::string clean = sanitize_utf8(mask);
+    if (clean.empty())
+      mask_char.reset();
+    else
+      mask_char = clean.substr(0, next_grapheme_end(clean, 0));
     return *this;
   }
   ComponentConfig &with_readonly(bool ro = true) {

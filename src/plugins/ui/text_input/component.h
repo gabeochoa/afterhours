@@ -211,8 +211,12 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
     const size_t codepoint_count =
         codepoint_index_for_byte_offset(display_text, display_text.size());
     display_cursor_pos =
-        codepoint_index_for_byte_offset(display_text, state.cursor_position);
-    display_text = std::string(codepoint_count, *config.mask_char);
+        codepoint_index_for_byte_offset(display_text, state.cursor_position) *
+        config.mask_char->size();
+    display_text.clear();
+    display_text.reserve(codepoint_count * config.mask_char->size());
+    for (size_t i = 0; i < codepoint_count; i++)
+      display_text += *config.mask_char;
   }
 
   // Create input field container (clip overflow for horizontal scroll)
@@ -435,11 +439,12 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       size_t sel_start_byte = state.selection_start();
       size_t sel_end_byte = state.selection_end();
       if (config.mask_char) {
-        // For masked text, convert byte positions to codepoint positions
         sel_start_byte =
-            codepoint_index_for_byte_offset(state.text(), sel_start_byte);
+            codepoint_index_for_byte_offset(state.text(), sel_start_byte) *
+            config.mask_char->size();
         sel_end_byte =
-            codepoint_index_for_byte_offset(state.text(), sel_end_byte);
+            codepoint_index_for_byte_offset(state.text(), sel_end_byte) *
+            config.mask_char->size();
       }
 
       float sel_x1 = measure_x(sel_start_byte) - state.scroll_offset_x;
@@ -535,7 +540,9 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
         const size_t display_pos =
             pixel_x_to_byte_offset(dt, local_x, font, afs);
         const size_t click_pos =
-            s.masked ? byte_offset_for_codepoint(s.text(), display_pos)
+            s.masked ? byte_offset_for_codepoint(
+                           s.text(),
+                           codepoint_index_for_byte_offset(dt, display_pos))
                      : display_pos;
 
         // Multi-click detection (double = word, triple = select all)
