@@ -84,6 +84,12 @@ struct ScriptArguments {
         return result;
     }
 
+    std::vector<std::string> tokens() {
+        std::vector<std::string> out;
+        while (!empty()) out.push_back(next());
+        return out;
+    }
+
     std::string rest() {
         if (empty()) return {};
         if (input.peek() != '"') {
@@ -108,9 +114,9 @@ constexpr bool contains(const std::array<T, N> &arr, std::string_view val) {
 
 // Command categories for argument parsing
 // clang-format off
-constexpr std::array<std::string_view, 8> coord_commands = {
+constexpr std::array<std::string_view, 9> coord_commands = {
     "click", "double_click", "triple_click", "mouse_move", "mouse_down",
-    "middle_click", "middle_down", "right_down"
+    "middle_click", "middle_down", "right_click", "right_down"
 };
 
 constexpr std::array<std::string_view, 19> single_arg_commands = {
@@ -123,18 +129,57 @@ constexpr std::array<std::string_view, 19> single_arg_commands = {
     "right_click_ui", "right_click_text", "expect_draw_calls_below"
 };
 
-constexpr std::array<std::string_view, 5> two_arg_commands = {
-    "set_slider", "select_dropdown", "expect_slider", "expect_checkbox",
-    "expect_window_size"
+// Optional arguments and trailing scope are shape; extra tokens error.
+struct TokenCommand {
+    std::string_view name;
+    size_t required;
+    size_t most;
+    bool scoped;
+    bool centre_offsets;
+    std::string_view usage;
 };
+constexpr std::array<TokenCommand, 14> token_commands = {{
+    {"set_slider", 2, 2, true, false, "name value [under=<scope>]"},
+    {"select_dropdown", 2, 2, true, false, "name option [under=<scope>]"},
+    {"expect_slider", 2, 3, true, false,
+     "name value [tolerance] [under=<scope>]"},
+    {"expect_checkbox", 2, 2, true, false, "name state [under=<scope>]"},
+    {"expect_window_size", 2, 2, false, false, "width height"},
+    {"expect_input_selection", 3, 3, true, false,
+     "name start end [under=<scope>]"},
+    {"double_click_ui", 1, 3, true, true, "name [dx dy] [under=<scope>]"},
+    {"triple_click_ui", 1, 3, true, true, "name [dx dy] [under=<scope>]"},
+    {"mouse_down_ui", 1, 3, true, true, "name [dx dy] [under=<scope>]"},
+    {"mouse_move_ui", 1, 3, true, true, "name [dx dy] [under=<scope>]"},
+    {"scroll_wheel_ui", 3, 3, true, false, "name dx dy [under=<scope>]"},
+    {"mouse_up", 0, 2, false, false, "[x y]"},
+    {"middle_up", 0, 2, false, false, "[x y]"},
+    {"right_up", 0, 2, false, false, "[x y]"},
+}};
 
-constexpr std::array<std::string_view, 1> three_arg_commands = {
-    "expect_input_selection"
-};
+inline const TokenCommand *token_command(std::string_view name) {
+    for (const auto &spec : token_commands)
+        if (spec.name == name) return &spec;
+    return nullptr;
+}
 
-constexpr std::array<std::string_view, 9> no_arg_commands = {
-    "reset_test_state", "reset", "tab", "shift_tab", "enter", "escape",
-    "mouse_up", "middle_up", "right_up"
+inline bool is_scope_token(std::string_view token) {
+    return token.starts_with("under=") || token.starts_with("in=");
+}
+
+inline std::vector<std::string> take_scopes(std::vector<std::string> &tokens,
+                                            size_t keep) {
+    std::vector<std::string> scopes;
+    while (tokens.size() > keep && is_scope_token(tokens.back())) {
+        scopes.push_back(std::move(tokens.back()));
+        tokens.pop_back();
+    }
+    std::reverse(scopes.begin(), scopes.end());
+    return scopes;
+}
+
+constexpr std::array<std::string_view, 6> no_arg_commands = {
+    "reset_test_state", "reset", "tab", "shift_tab", "enter", "escape"
 };
 // clang-format on
 
@@ -185,6 +230,37 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
         // Wait times in seconds (assuming ~60fps for frame-based defaults)
         constexpr float frame = 1.0f / 60.0f;
 
+        // Literal free text: quote text ending in a scope.
+        auto scoped_text = [&]() -> std::vector<std::string> {
+            if (args.empty()) return {""};
+            if (iss.peek() == '"') {
+                std::vector<std::string> out{args.next()};
+                while (!args.empty()) {
+                    std::string token = args.next();
+                    if (detail::is_scope_token(token))
+                        out.push_back(std::move(token));
+                    else if (args.error.empty())
+                        args.error = "Unexpected argument after quoted text";
+                }
+                return out;
+            }
+            const auto text_start = static_cast<size_t>(iss.tellg());
+            std::vector<std::string> tokens;
+            std::vector<size_t> starts;
+            while (!args.empty()) {
+                starts.push_back(static_cast<size_t>(iss.tellg()));
+                tokens.push_back(args.next());
+            }
+            auto scopes = detail::take_scopes(tokens, 1);
+            const size_t end =
+                scopes.empty()
+                    ? line.size()
+                    : line.find_last_not_of(" \t", starts[tokens.size()] - 1) + 1;
+            std::vector<std::string> out{line.substr(text_start, end - text_start)};
+            for (auto &scope : scopes) out.push_back(std::move(scope));
+            return out;
+        };
+
         if (cmd.name == "type") {
             cmd.args.push_back(args.rest());
             cmd.wait_seconds = (cmd.args[0].size() + 2) * frame;
@@ -194,10 +270,12 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
                 args.error = "expect_unread_key requires one key name";
             cmd.wait_ticks = 3; // let the injected press expire before checking
         } else if (cmd.name == "key" || cmd.name == "select_all") {
-            std::string arg = args.next();
+            std::string arg;
             if (cmd.name == "select_all") {
                 arg = "CTRL+A";
                 cmd.name = "key";
+            } else {
+                arg = args.next();
             }
             cmd.args.push_back(arg);
             cmd.wait_seconds = 3 * frame;
@@ -279,28 +357,10 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
                    cmd.name == "expect_terminal_output_contains") {
             cmd.args.push_back(args.rest());
             cmd.wait_seconds = 1 * frame;
-        } else if (cmd.name == "expect_selected_text") {
-            std::string name = args.next();
-            cmd.args.push_back(name);
-            cmd.args.push_back(args.rest());
-            cmd.wait_seconds = 1 * frame;
-        } else if (cmd.name == "double_click_ui" ||
-                   cmd.name == "triple_click_ui" ||
-                   cmd.name == "mouse_down_ui" || cmd.name == "mouse_move_ui") {
-            // name plus an optional dx dy offset from the element's top left;
-            // no offset means its centre.
-            std::string name = args.next(), dx = args.next(), dy = args.next();
-            cmd.args.push_back(name);
-            cmd.args.push_back(dx.empty() ? "center" : dx);
-            cmd.args.push_back(dy.empty() ? "center" : dy);
-            cmd.wait_seconds = (cmd.name == "triple_click_ui"   ? 12
-                                : cmd.name == "double_click_ui" ? 8
-                                                                : 2) *
-                               frame;
-        } else if (cmd.name == "expect_input_text") {
-            std::string name = args.next();
-            cmd.args.push_back(name);
-            cmd.args.push_back(args.rest());
+        } else if (cmd.name == "expect_selected_text" ||
+                   cmd.name == "expect_input_text") {
+            cmd.args.push_back(args.next());
+            for (auto &arg : scoped_text()) cmd.args.push_back(std::move(arg));
             cmd.wait_seconds = 1 * frame;
         } else if (cmd.name == "screenshot" ||
                    cmd.name == "screenshot_fresh") {
@@ -341,6 +401,8 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
                     tokens.pop_back();
                 }
                 if (starts_quoted) {
+                    if (tokens.size() > 1)
+                        args.error = "Unexpected argument after quoted text";
                     for (auto &t : tokens) cmd.args.push_back(std::move(t));
                 } else if (!tokens.empty()) {
                     // Free text is literal, including repeated spaces and quotes.
@@ -364,16 +426,35 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             } else {
                 cmd.wait_seconds = 2 * frame;
             }
-        } else if (detail::contains(detail::two_arg_commands, cmd.name) ||
-                   detail::contains(detail::three_arg_commands, cmd.name)) {
-            const size_t count = detail::contains(detail::two_arg_commands, cmd.name) ? 2 : 3;
-            while (cmd.args.size() < count && !args.empty())
-                cmd.args.push_back(args.next());
-            cmd.wait_seconds = 2 * frame;
+        } else if (const auto *spec = detail::token_command(cmd.name)) {
+            auto tokens = args.tokens();
+            auto scopes = spec->scoped
+                              ? detail::take_scopes(tokens, spec->required)
+                              : std::vector<std::string>{};
+            if (tokens.size() > spec->most) {
+                args.error = std::format("{} takes {} -- unexpected '{}'",
+                                         cmd.name, spec->usage,
+                                         tokens[spec->most]);
+            } else {
+                cmd.args = std::move(tokens);
+                if (spec->centre_offsets && !cmd.args.empty()) {
+                    for (size_t i = 1; i < cmd.args.size(); i++)
+                        if (cmd.args[i].empty()) cmd.args[i] = "center";
+                    while (cmd.args.size() < 3) cmd.args.push_back("center");
+                }
+                for (auto &scope : scopes) cmd.args.push_back(std::move(scope));
+            }
+            cmd.wait_seconds = (cmd.name == "triple_click_ui"   ? 12
+                                : cmd.name == "double_click_ui" ? 8
+                                                                : 2) *
+                               frame;
         } else {
             while (!args.empty()) cmd.args.push_back(args.next());
             cmd.wait_seconds = 2 * frame;
         }
+        if (args.error.empty() && !args.empty())
+            args.error = std::format("Unexpected argument '{}' for {}",
+                                     args.next(), cmd.name);
         cmd.parse_error =
             wait_until_error.empty() ? args.error : wait_until_error;
         if (!cmd.parse_error.empty()) cmd.args.clear();

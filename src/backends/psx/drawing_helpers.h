@@ -1,4 +1,3 @@
-
 #pragma once
 #include "../../render_capture.h"
 
@@ -100,10 +99,13 @@ inline void draw_rectangle_gradient_ex(const RectangleType, const Color,
 inline void draw_circle_gradient(int, int, float, Color, Color) {
   log_error("@notimplemented draw_circle_gradient");
 }
-inline void draw_texture_npatch(const texture_manager::Texture,
-                                const RectangleType, int, int, int, int,
-                                const Color) {
-  log_error("@notimplemented draw_texture_npatch");
+inline void draw_texture_npatch(const texture_manager::Texture tex,
+                                const RectangleType dest, int, int, int, int,
+                                const Color tint) {
+  if (tex.width <= 0.f || tex.height <= 0.f)
+    return;
+  capture::record("texture_npatch", dest, tint);
+  psx::budget::add_primitives(9);
 }
 inline void draw_ring_segment(float, float, float, float, float, float, int,
                               Color) {
@@ -293,7 +295,11 @@ inline void draw_ellipse_lines(int, int, float, float, Color) {
 inline void draw_quad(const Vector2Type (&)[4], Color) {
   psx::budget::add_primitives(1);
 }
-inline void draw_texture_quad(TextureType, const Vector2Type (&)[4], Color) {
+inline void draw_texture_quad(TextureType tex, const Vector2Type (&p)[4],
+                              Color tint) {
+  if (tex.width <= 0.f || tex.height <= 0.f)
+    return;
+  capture::record_bounds("texture_quad", p, tint);
   psx::budget::add_primitives(1);
 }
 
@@ -377,22 +383,33 @@ inline void copy_screen_to_render_texture(graphics::RenderTextureType &, Rectang
   log_error("@notimplemented copy_screen_to_render_texture");
 }
 
-inline void draw_render_texture(const graphics::RenderTextureType &, float,
-                                float, Color) {
-  log_error("@notimplemented draw_render_texture");
-}
-
-inline void draw_texture_rec(TextureType, RectangleType source,
-                             Vector2Type position, Color color) {
-  capture::record("texture",
-                  RectangleType{position.x, position.y, source.width,
-                                source.height},
-                  color);
+inline void draw_render_texture(const graphics::RenderTextureType &rt, float x,
+                                float y, Color tint) {
+  if (rt.width <= 0 || rt.height <= 0)
+    return;
+  capture::record("render_texture",
+                  RectangleType{x, y, static_cast<float>(rt.width),
+                                static_cast<float>(rt.height)},
+                  tint);
   psx::budget::add_primitives(1);
 }
-inline void draw_texture_pro(TextureType, RectangleType, RectangleType dest,
-                             Vector2Type, float, Color color) {
-  capture::record("texture", dest, color);
+
+inline void draw_texture_rec(TextureType tex, RectangleType source,
+                             Vector2Type position, Color color) {
+  if (tex.width <= 0.f || tex.height <= 0.f)
+    return;
+  capture::record_texture(
+      RectangleType{position.x, position.y, std::abs(source.width),
+                    std::abs(source.height)},
+      Vector2Type{0.f, 0.f}, 0.f, color);
+  psx::budget::add_primitives(1);
+}
+inline void draw_texture_pro(TextureType tex, RectangleType,
+                             RectangleType dest, Vector2Type origin,
+                             float rotation, Color color, int) {
+  if (tex.width <= 0.f || tex.height <= 0.f)
+    return;
+  capture::record_texture(dest, origin, rotation, color);
   psx::budget::add_primitives(1);
 }
 

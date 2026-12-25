@@ -168,6 +168,62 @@ int main() {
   }
   check(count_op("rectangle") >= 1, "draws inside nested scissors record");
 
+  {
+    const std::uint8_t pixels[4 * 2 * 4] = {};
+    TextureType tex = load_texture_from_rgba(pixels, 4, 2);
+    check(tex.id != 0, "fixture texture uploads");
+    capture::clear();
+    texture_manager::draw_texture_pro(
+        tex, RectangleType{0, 0, 4, 2}, RectangleType{100, 80, 40, 20},
+        Vector2Type{20, 10}, 0.f, white);
+    draw_texture_rec(tex, RectangleType{0, 0, -4, 2}, Vector2Type{10, 150},
+                     red);
+    draw_texture(tex, 30, 150, white);
+    draw_texture_ex(tex, Vector2Type{50, 150}, 0.f, 2.f, white);
+    check(count_op("texture") == 4, "every sprite path records one texture");
+    const auto *sprite = find_op("texture");
+    check(sprite && near(sprite->rect.x, 80.f) && near(sprite->rect.y, 70.f) &&
+              near(sprite->rect.width, 40.f),
+          "a centred sprite records where it is, not its pivot");
+
+    capture::clear();
+    draw_texture_pro(tex, RectangleType{0, 0, 4, 2},
+                     RectangleType{100, 100, 40, 10}, Vector2Type{20, 5},
+                     90.f, white);
+    sprite = find_op("texture");
+    check(sprite && near(sprite->rect.x, 95.f) && near(sprite->rect.y, 80.f) &&
+              near(sprite->rect.width, 10.f) && near(sprite->rect.height, 40.f),
+          "a rotated sprite records rotated bounds");
+
+    capture::clear();
+    draw_texture_npatch(tex, RectangleType{20, 20, 80, 40}, 1, 1, 1, 1, white);
+    const Vector2Type quad[4] = {{10, 100}, {60, 105}, {55, 140}, {5, 135}};
+    draw_texture_quad(tex, quad, white);
+    check(count_op("texture_npatch") == 1, "npatch records");
+    check(count_op("texture_quad") == 1, "texture quad records once");
+    check(count_op("texture") == 0, "neither also lands as a plain texture");
+
+    auto rt = load_render_texture(32, 16);
+    capture::clear();
+    draw_render_texture(rt, 12, 24, white);
+    const auto *rendered = find_op("render_texture");
+    check(rendered && near(rendered->rect.x, 12.f) &&
+              near(rendered->rect.width, 32.f),
+          "a presented render texture records");
+    unload_render_texture(rt);
+
+    capture::clear();
+    draw_texture_pro(TextureType{}, RectangleType{0, 0, 4, 2},
+                     RectangleType{0, 0, 40, 20}, Vector2Type{}, 0.f, white);
+    check(capture::calls().empty(), "an empty texture records nothing");
+    capture::disable();
+    draw_texture_pro(tex, RectangleType{0, 0, 4, 2},
+                     RectangleType{0, 0, 40, 20}, Vector2Type{}, 33.f, white);
+    check(capture::calls().empty(), "capture off records no sprite");
+    capture::enable();
+    unload_texture(tex);
+  }
+
   g::end_drawing();
   g::shutdown();
 

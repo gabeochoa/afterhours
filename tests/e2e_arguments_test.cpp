@@ -893,25 +893,19 @@ TEST(expect_no_text_retries_until_absent) {
   registry.clear();
   registry.register_text("hello");
   auto present = pending_for("expect_no_text", {"hello"});
-  // First call records the generation; second waits for a fresh render.
   HandleExpectNoTextCommand{}.for_each_with(h.root(), present, 0.f);
   CHECK(present.is_retry());
   HandleExpectNoTextCommand{}.for_each_with(h.root(), present, 0.f);
   CHECK(present.is_retry());
-  // A render ticks the generation; still visible, so it retries with the hit.
+  CHECK(present.last_mismatch.find("no render has completed") !=
+        std::string::npos);
+  // Handlers run after a whole render, not between clear and labels.
   registry.clear();
-  HandleExpectNoTextCommand{}.for_each_with(h.root(), present, 0.f);
-  CHECK(present.is_retry());
   registry.register_text("hello");
   HandleExpectNoTextCommand{}.for_each_with(h.root(), present, 0.f);
   CHECK(present.is_retry());
   CHECK(present.last_mismatch.find("still visible") != std::string::npos);
-  // Disappearance passes once fresh data arrives: one render to advance the
-  // generation past the empty snapshot, one more to judge it.
   registry.clear();
-  HandleExpectNoTextCommand{}.for_each_with(h.root(), present, 0.f);
-  CHECK(present.is_retry());
-  registry.register_text("other");
   HandleExpectNoTextCommand{}.for_each_with(h.root(), present, 0.f);
   CHECK(present.is_consumed() && present.error_message.empty());
   registry.clear();

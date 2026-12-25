@@ -1,4 +1,3 @@
-
 #pragma once
 #include "../config.h"
 #include "../developer.h"
@@ -46,12 +45,18 @@ inline void draw_texture_pro(const Texture sheet, const Rectangle frame,
                                  filter);
 }
 #else
-// No graphics backend selected: sprites are a no-op.
-inline void draw_texture_pro(const Texture, const Rectangle, const Rectangle,
-                             const Vector2Type, const float, const Color,
-                             const int = -1) {
-  warn_once(0, "@notimplemented texture_manager::draw_texture_pro on this "
-               "backend (no raylib/sokol); nothing is drawn");
+}
+void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
+                      Vector2Type origin, float rotation, ColorType tint,
+                      int filter = -1);
+namespace texture_manager {
+
+inline void draw_texture_pro(const Texture sheet, const Rectangle frame,
+                             const Rectangle location, const Vector2Type size,
+                             const float angle, const Color tint,
+                             const int filter = -1) {
+  ::afterhours::draw_texture_pro(sheet, frame, location, size, angle, tint,
+                                 filter);
 }
 #endif
 #endif

@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "../../blend.h"
@@ -428,6 +427,7 @@ inline void draw_texture_npatch(const texture_manager::Texture tex,
                                 int right, int bottom, const Color tint) {
   if (tex.view_id == 0 || tex.width <= 0.0f || tex.height <= 0.0f)
     return;
+  capture::record("texture_npatch", dest, tint);
 
   const float tw = tex.width;
   const float th = tex.height;
@@ -1077,6 +1077,9 @@ inline void draw_ellipse_lines(int centerX, int centerY, float radiusH,
 inline void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
                              Vector2Type origin, float rotation, Color tint,
                              int filter = -1);
+inline void draw_texture_pro_unrecorded(TextureType tex, RectangleType src,
+                                        RectangleType dest, Vector2Type origin,
+                                        float rotation, Color tint, int filter);
 inline void draw_quad(const Vector2Type (&p)[4], Color color) {
   const float min_x = std::min({p[0].x, p[1].x, p[2].x, p[3].x}), max_x = std::max({p[0].x, p[1].x, p[2].x, p[3].x});
   const float min_y = std::min({p[0].y, p[1].y, p[2].y, p[3].y}), max_y = std::max({p[0].y, p[1].y, p[2].y, p[3].y});
@@ -1085,11 +1088,14 @@ inline void draw_quad(const Vector2Type (&p)[4], Color color) {
 }
 
 inline void draw_texture_quad(TextureType tex, const Vector2Type (&p)[4], Color tint) {
+  if (tex.view_id == 0 || tex.width <= 0.0f || tex.height <= 0.0f)
+    return;
   const float min_x = std::min({p[0].x, p[1].x, p[2].x, p[3].x}), max_x = std::max({p[0].x, p[1].x, p[2].x, p[3].x});
   const float min_y = std::min({p[0].y, p[1].y, p[2].y, p[3].y}), max_y = std::max({p[0].y, p[1].y, p[2].y, p[3].y});
-  capture::record("texture_quad", RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, tint, "");
-  draw_texture_pro(tex, RectangleType{0.f, 0.f, float(tex.width), float(tex.height)},
-                   RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, Vector2Type{0.f, 0.f}, 0.f, tint);
+  capture::record_bounds("texture_quad", p, tint);
+  // Public pro would record the same sprite twice.
+  draw_texture_pro_unrecorded(tex, RectangleType{0.f, 0.f, float(tex.width), float(tex.height)},
+                   RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, Vector2Type{0.f, 0.f}, 0.f, tint, -1);
 }
 
 inline void draw_triangle(Vector2Type v1, Vector2Type v2, Vector2Type v3,
@@ -1725,6 +1731,12 @@ inline bool blur_render_texture(const graphics::RenderTextureType &src,
 
 inline void draw_render_texture(const graphics::RenderTextureType &rt, float x,
                                 float y, Color tint) {
+  if (rt.tex_view_id == 0 || rt.width <= 0 || rt.height <= 0)
+    return;
+  capture::record("render_texture",
+                  RectangleType{x, y, static_cast<float>(rt.width),
+                                static_cast<float>(rt.height)},
+                  tint);
   sg_view tv = {rt.tex_view_id};
   sg_sampler smp = {rt.sampler_id};
   float w = static_cast<float>(rt.width);
@@ -1790,6 +1802,15 @@ inline sg_sampler make_sampler_for_filter(int filter, sg_wrap wrap);
 inline void draw_texture_pro(TextureType tex, RectangleType src,
                              RectangleType dest, Vector2Type origin,
                              float rotation, Color tint, int filter) {
+  if (tex.view_id == 0 || tex.width <= 0.0f || tex.height <= 0.0f)
+    return;
+  capture::record_texture(dest, origin, rotation, tint);
+  draw_texture_pro_unrecorded(tex, src, dest, origin, rotation, tint, filter);
+}
+
+inline void draw_texture_pro_unrecorded(TextureType tex, RectangleType src,
+                                        RectangleType dest, Vector2Type origin,
+                                        float rotation, Color tint, int filter) {
   if (tex.view_id == 0 || tex.width <= 0.0f || tex.height <= 0.0f)
     return;
 

@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "../../blend.h"
@@ -411,6 +410,9 @@ inline void draw_texture_npatch(const raylib::Texture2D texture,
                                 const RectangleType dest, int left, int top,
                                 int right, int bottom,
                                 const Color tint = Color{255, 255, 255, 255}) {
+  if (texture.id == 0 || texture.width <= 0 || texture.height <= 0)
+    return;
+  capture::record("texture_npatch", dest, tint);
   raylib::NPatchInfo npatch_info = {
       .source = raylib::Rectangle{0.0f, 0.0f, static_cast<float>(texture.width),
                                   static_cast<float>(texture.height)},
@@ -750,9 +752,9 @@ inline void draw_quad(const Vector2Type (&p)[4], Color color) {
 }
 
 inline void draw_texture_quad(TextureType tex, const Vector2Type (&p)[4], Color tint) {
-  const float min_x = std::min({p[0].x, p[1].x, p[2].x, p[3].x}), max_x = std::max({p[0].x, p[1].x, p[2].x, p[3].x});
-  const float min_y = std::min({p[0].y, p[1].y, p[2].y, p[3].y}), max_y = std::max({p[0].y, p[1].y, p[2].y, p[3].y});
-  capture::record("texture_quad", RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, tint, "");
+  if (tex.id == 0 || tex.width <= 0 || tex.height <= 0)
+    return;
+  capture::record_bounds("texture_quad", p, tint);
   static const float uv[4][2] = {{0.f, 0.f}, {1.f, 0.f}, {1.f, 1.f}, {0.f, 1.f}};
   raylib::rlSetTexture(tex.id);
   raylib::rlBegin(RL_QUADS);
@@ -890,6 +892,12 @@ inline void copy_screen_to_render_texture(graphics::RenderTextureType &dst, Rect
 
 inline void draw_render_texture(const graphics::RenderTextureType &rt, float x,
                                 float y, Color tint) {
+  if (rt.texture.id == 0 || rt.texture.width <= 0 || rt.texture.height <= 0)
+    return;
+  capture::record("render_texture",
+                  RectangleType{x, y, static_cast<float>(rt.texture.width),
+                                static_cast<float>(rt.texture.height)},
+                  tint);
   raylib::DrawTextureRec(
       rt.texture,
       {0, 0, static_cast<float>(rt.texture.width),
@@ -899,6 +907,12 @@ inline void draw_render_texture(const graphics::RenderTextureType &rt, float x,
 
 inline void draw_texture_rec(TextureType tex, RectangleType src,
                              Vector2Type pos, Color tint) {
+  if (tex.id == 0 || tex.width <= 0 || tex.height <= 0)
+    return;
+  // Negative source flips sampling, not covered bounds.
+  capture::record_texture(
+      RectangleType{pos.x, pos.y, std::abs(src.width), std::abs(src.height)},
+      Vector2Type{0.f, 0.f}, 0.f, tint);
   raylib::DrawTextureRec(tex, src, pos, tint);
 }
 
@@ -916,6 +930,9 @@ inline int known_texture_filter(TextureType tex) {
 inline void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
                              Vector2Type origin, float rotation, Color tint,
                              int filter) {
+  if (tex.id == 0 || tex.width <= 0 || tex.height <= 0)
+    return;
+  capture::record_texture(dest, origin, rotation, tint);
   const int saved = known_texture_filter(tex);
   if (filter >= 0 && filter != saved) {
     raylib::rlDrawRenderBatchActive();

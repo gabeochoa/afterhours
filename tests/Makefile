@@ -82,6 +82,7 @@ ALL_TESTS := \
 	image_tint_test \
 	icon_row_test \
 	e2e_arguments_test \
+	e2e_kart_honesty_test \
 	scrollbar_render_test \
 	scroll_input_gate_test \
 	middle_click_test \

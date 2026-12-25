@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -120,6 +122,39 @@ inline void record_gradient(bool horizontal, const RectangleType &rect,
   if (detail)
     text += detail;
   record(horizontal ? "gradient_h" : "gradient_v", rect, from, text.c_str());
+}
+
+// Bounds stay behind the enabled check: shipping pays one branch, no trig.
+inline void record_bounds(const char *op, const Vector2Type (&p)[4],
+                          const ColorType &color) {
+  if (!enabled())
+    return;
+  const float min_x = std::min({p[0].x, p[1].x, p[2].x, p[3].x});
+  const float max_x = std::max({p[0].x, p[1].x, p[2].x, p[3].x});
+  const float min_y = std::min({p[0].y, p[1].y, p[2].y, p[3].y});
+  const float max_y = std::max({p[0].y, p[1].y, p[2].y, p[3].y});
+  record(op, RectangleType{min_x, min_y, max_x - min_x, max_y - min_y},
+         color);
+}
+
+// Covered bounds, not dest: origin offsets and rotation move the quad.
+inline void record_texture(const RectangleType &dest,
+                           const Vector2Type &origin, float rotation,
+                           const ColorType &tint) {
+  if (!enabled())
+    return;
+  const float rad = rotation * DEG2RAD;
+  const float c = std::cos(rad), s = std::sin(rad);
+  const Vector2Type local[4] = {
+      {-origin.x, -origin.y},
+      {dest.width - origin.x, -origin.y},
+      {dest.width - origin.x, dest.height - origin.y},
+      {-origin.x, dest.height - origin.y}};
+  Vector2Type corners[4];
+  for (int i = 0; i < 4; i++)
+    corners[i] = {dest.x + local[i].x * c - local[i].y * s,
+                  dest.y + local[i].x * s + local[i].y * c};
+  record_bounds("texture", corners, tint);
 }
 
 } // namespace capture
