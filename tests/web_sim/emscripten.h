@@ -1,4 +1,9 @@
 #pragma once
+
+// EM_ASM mocks discard JS; named sim bridges + Node probes test it.
+#ifndef AFTERHOURS_WEB_SIM
+#define AFTERHOURS_WEB_SIM 1
+#endif
 #ifndef EM_ASM
 #define EM_ASM(...) ((void)0)
 #endif
