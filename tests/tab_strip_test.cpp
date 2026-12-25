@@ -227,7 +227,7 @@ std::vector<TabItem> documents(int n) {
 bool has(const std::vector<std::string> &v, const std::string &s) {
   return std::find(v.begin(), v.end(), s) != v.end();
 }
-} // namespace
+}
 
 TEST(labels_only_tabs_keep_their_old_geometry) {
   Env &f = env();

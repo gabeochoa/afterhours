@@ -49,7 +49,6 @@ struct TabStripConfig {
   std::function<void(const TabReorder &)> on_reorder;
 };
 
-// Keeps active on its document; refuses out-of-range moves whole.
 inline bool apply_tab_reorder(std::vector<TabItem> &tabs, size_t &active,
                               const TabReorder &move) {
   if (move.from >= tabs.size() || move.to >= tabs.size())
@@ -100,9 +99,9 @@ inline size_t tab_strip_capacity(float available, size_t count,
       1, static_cast<size_t>(std::floor(std::max(room, 0.f) / floor_w)));
 }
 
-} // namespace detail
+}
 
-// Editor tabs; reorders run before the build, close requests after it.
+// Reorders run before build; close after, so it may erase a tab.
 inline ElementResult
 tab_strip(HasUIContext auto &ctx, EntityParent ep_pair,
           const std::vector<TabItem> &tabs, size_t &active_tab,
@@ -112,7 +111,6 @@ tab_strip(HasUIContext auto &ctx, EntityParent ep_pair,
   auto [entity, parent] = deref(ep_pair);
   auto &state = entity.template addComponentIfMissing<HasTabStripState>();
 
-  // Only consume this strip's own reorders from the queue.
   if (strip.on_reorder && state.last_visible > 0) {
     if (auto *drags = EntityHelper::get_singleton_cmp<DragGroupState>()) {
       std::vector<TabReorder> moves;
@@ -363,6 +361,6 @@ tab_strip(HasUIContext auto &ctx, EntityParent ep_pair,
   return ElementResult{changed, entity, static_cast<int>(active_tab)};
 }
 
-} // namespace imm
-} // namespace ui
-} // namespace afterhours
+}
+}
+}
