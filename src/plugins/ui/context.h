@@ -42,7 +42,7 @@ namespace afterhours {
 
 namespace ui {
 
-/// Custom enums need only None; absent widget names stay inert. Pinned by setup_test.
+/// Custom enums need only None; absent names stay inert.
 enum struct DefaultAction {
   None,
   // Focus movement and activation.

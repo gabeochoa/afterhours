@@ -20,7 +20,6 @@ namespace {
 std::string captured;
 void capture_log(const char *, const char *message) { captured += message; }
 
-// Shared harness for layout/root, with the context under test swapped in.
 template <typename Action> struct Harness : ui_test::ImmTestHarness {
   UIContext<Action> *ctx = nullptr;
   Harness() {
@@ -65,7 +64,7 @@ ComponentConfig box(float x, float y, float w, float hh, Color bg,
       .with_debug_name(name);
 }
 
-} // namespace
+}
 
 TEST(absent_core_actions_are_inert_and_consume_nothing) {
   UIContext<MouseOnlyAction> ctx;
