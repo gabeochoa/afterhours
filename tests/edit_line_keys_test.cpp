@@ -1,5 +1,3 @@
-// Exact modifiers, typing, and motion through fake LineEditKeys.
-
 #define AFTERHOURS_NO_IMM_TEXT_INPUT
 
 #include <cstdio>
@@ -420,7 +418,6 @@ int main() {
   }
 
   {
-    // Typed chars run before cursor motion.
     auto state = field("abc", 3);
     state.selection_anchor = 0;
     FakeKeys fake;

@@ -5,14 +5,12 @@
 //   if (auto cmd = text_input::edit_command_from_keys())
 //     text_input::apply_edit_command(my_field_state, *cmd);
 //
-//   text_input::edit_line_from_keys(my_field_state);
 // The imm text input reads these keys through the Text* names in the app's
 // InputAction enum. A hand-drawn field has no widget to do that, so this reads
 // this frame's keys against the same platform chords default_keymap binds
 // (Option word ops and Cmd clipboard on macOS, Ctrl elsewhere) and returns the
 // EditCommand they mean. Modifiers must match exactly, so Cmd+Shift+Z is Redo
 // and never also Undo. Keys count on press and on key repeat.
-// Shared raw update minus blink; injectable keys, empty is no-op.
 
 #include <cstdint>
 #include <functional>
@@ -87,7 +85,6 @@ inline std::optional<EditCommand> edit_command_from_keys() {
 
 namespace detail {
 
-// Chords, typed chars, cursor motion. Motion alone returns false here.
 inline bool update_line_edit_from_keys(HasTextInputState &s,
                                        const LineEditKeys &keys) {
   bool changed = false;
