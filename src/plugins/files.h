@@ -239,8 +239,7 @@ struct files : developer::Plugin {
   reveal_command(const fs::path &path);
   static bool reveal(const fs::path &path);
 
-  // Async IDBFS sync (shell.html mounts /save + /config; write_string_atomic
-  // calls this for those roots). True = started; native is already durable.
+  // Async: true = sync started, not landed; native is already durable.
   static std::atomic<int> &persistent_sync_state() {
     static std::atomic<int> state{0}; // 0 idle, 1 running, 2 done, 3 failed
     return state;
@@ -270,7 +269,6 @@ struct files : developer::Plugin {
 #endif
   }
 
-  // Browser download; false off the web.
   static bool download_bytes(const std::string &filename,
                              std::span<const std::uint8_t> bytes,
                              const std::string &mime = "application/octet-stream") {
@@ -298,7 +296,7 @@ struct files : developer::Plugin {
 #endif
   }
 
-  // Fire-and-forget POST; false off the web or for a non-http(s) URL.
+  // Fire-and-forget: true doesn't mean delivered.
   static bool post_bytes(const std::string &url,
                          std::span<const std::uint8_t> bytes,
                          const std::string &mime = "application/octet-stream") {
