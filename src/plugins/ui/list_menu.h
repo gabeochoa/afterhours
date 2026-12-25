@@ -60,12 +60,12 @@ inline int step(int from, int count, int dir, bool wrap,
       return from;
     }
     if (row_enabled(enabled, i)) return i;
-    if (wrap && i == from) break; // sole enabled row is the current one
+    if (wrap && i == from) break;
   }
   return from;
 }
 
-// Invalid selection repairs even without input. Order: home,end,up,down,page_up,page_down.
+// Repairs invalid selection; order home,end,up,down,page_up,page_down.
 inline Result update_list_menu(State &s, int count, const Input &in,
                                const EnabledFn &enabled = nullptr) {
   Result r;
