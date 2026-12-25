@@ -607,7 +607,24 @@ struct RaylibPlatformAPI {
 
   // ── Screenshots ──
   static void take_screenshot(const char *fileName) {
-    raylib::TakeScreenshot(fileName);
+    std::filesystem::path path;
+    if (!detail::screenshot_path_ready(fileName, path))
+      return;
+    if (raylib_backend::raylib_is_headless()) {
+      if (!raylib_backend::raylib_capture_frame(path))
+        log_error("take_screenshot: headless readback failed for '{}'",
+                  path.string());
+      return;
+    }
+    raylib::Image img = raylib::LoadImageFromScreen();
+    if (img.data == nullptr) {
+      log_error("take_screenshot: no screen to read (window not ready?)");
+      return;
+    }
+    const bool ok = raylib::ExportImage(img, path.string().c_str());
+    raylib::UnloadImage(img);
+    if (!ok)
+      log_error("take_screenshot: couldn't write '{}'", path.string());
   }
   static void set_render_texture_filter(RenderTextureType &rt, int filter) {
     raylib::SetTextureFilter(rt.texture, filter);

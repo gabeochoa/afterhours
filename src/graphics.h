@@ -217,6 +217,7 @@ inline int measure_text(const char *text, int fontSize) {
   return PlatformAPI::measure_text(text, fontSize);
 }
 
+// Exact path; sokol windowed capture refuses (use a render texture).
 inline void take_screenshot(const char *fileName) {
   PlatformAPI::take_screenshot(fileName);
 }

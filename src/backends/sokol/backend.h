@@ -1026,7 +1026,6 @@ struct MetalPlatformAPI {
   }
 
   // ── Screenshots ──
-  // Implemented in sokol_impl.mm via CoreGraphics window capture
   static void take_screenshot(const char *filename);
   static void set_render_texture_filter(RenderTextureType &rt, int filter) {
     const bool point = (filter == TEXTURE_FILTER_POINT);
@@ -1644,10 +1643,21 @@ inline AutoRegister auto_register{};
 
 } // namespace afterhours::graphics
 
-extern "C" void metal_take_screenshot(const char *);
 inline void
 afterhours::graphics::MetalPlatformAPI::take_screenshot(const char *filename) {
-  metal_take_screenshot(filename);
+  using namespace afterhours::graphics;
+  std::filesystem::path path;
+  if (!detail::screenshot_path_ready(filename, path))
+    return;
+  if (metal_detail::g_headless) {
+    if (!metal_backend::metal_capture_frame(path))
+      log_error("take_screenshot: headless readback failed for '{}'",
+                path.string());
+    return;
+  }
+  warn_once(0, "take_screenshot: no windowed sokol capture; run headless, or "
+               "render into a render texture and capture that instead. "
+               "Nothing was written.");
 }
 
 #endif // AFTER_HOURS_SOKOL
