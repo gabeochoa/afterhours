@@ -41,13 +41,12 @@ struct DockPanelResult {
   bool toggled = false;
   bool resized = false;
   bool collapsed = false;
-  float size = 0.f; // what the panel actually got
+  float size = 0.f;
 
   operator bool() const { return toggled || resized; }
   Entity &ent() const { return element.ent(); }
 };
 
-// Dock a clipped panel to one edge; collapsed skips its body callback.
 template <typename PanelBody, typename MainBody>
 DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
                            DockPanelState &state,
@@ -212,7 +211,6 @@ DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
         divider(ctx, divider_pair, vertical ? Axis::X : Axis::Y, bar_config);
     if (!bar)
       return;
-    // Right/bottom panels grow as the bar moves the other way.
     const float delta = bar.template as<float>() / scale;
     const float wanted =
         std::clamp(shown + (panel_first ? delta : -delta), min_size, cap);
@@ -253,6 +251,6 @@ DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
                          resized, collapsed, shown};
 }
 
-} // namespace imm
-} // namespace ui
-} // namespace afterhours
+}
+}
+}

@@ -113,7 +113,7 @@ void press_toggle(Fixture &f) {
            toggle->rect().y + toggle->rect().height / 2.f);
 }
 
-} // namespace
+}
 
 TEST(every_edge_tiles_the_container) {
   for (DockEdge edge :
