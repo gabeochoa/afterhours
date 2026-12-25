@@ -9,6 +9,7 @@
 #include <unordered_set>
 
 #include "../../ecs.h"
+#include "../../warn_once.h"
 #include "../color.h"
 #include "../texture_manager.h"
 #include "../window_manager.h"
@@ -756,13 +757,77 @@ inline void apply_restyle(HasUIContext auto &ctx, Entity &entity,
   }
 }
 
+inline std::string debug_name_of(const Entity &entity) {
+  return entity.has<UIComponentDebug>()
+             ? entity.get<UIComponentDebug>().name()
+             : std::string();
+}
+
+// Children were cleared this frame, so a second arrival is a conflict.
+inline void report_mk_conflict(Entity &entity, Entity &parent,
+                               const std::string &existing_name,
+                               const std::string &incoming_name) {
+  MkConflictDiagnostic diag;
+  diag.entity_id = entity.id;
+  diag.parent_id = parent.id;
+  diag.existing_debug_name = existing_name;
+  diag.incoming_debug_name = incoming_name;
+  diag.build_frame = ui_build_frame;
+
+  bool keyed = false;
+  for (const auto &[hash, record] : existing_ui_elements) {
+    if (record.id != entity.id || record.parent_id != parent.id)
+      continue;
+    diag.hash = hash;
+    diag.other_id = record.other_id;
+    diag.instance_keys = record.instance_keys;
+    keyed = record.keyed;
+    if (record.call_site) {
+      diag.file = record.call_site->file_name();
+      diag.function = record.call_site->function_name();
+      diag.line = record.call_site->line();
+      diag.column = record.call_site->column();
+    }
+    break;
+  }
+  diag.suggested_fix =
+      mk_conflict_fix(diag.other_id, diag.instance_keys, keyed);
+
+  const auto node_for = [](EntityID id) {
+    OptEntity found = UICollectionHolder::getEntityForID(id);
+    return MkConflictNode{id, found.valid() ? debug_name_of(found.asE())
+                                            : std::string()};
+  };
+  for (EntityID id = parent.id, depth = 0; id >= 0 && depth < 16; depth++) {
+    diag.parent_chain.push_back(node_for(id));
+    OptEntity found = UICollectionHolder::getEntityForID(id);
+    if (!found.valid() || !found.asE().has<UIComponent>())
+      break;
+    id = found.asE().get<UIComponent>().parent;
+  }
+  for (EntityID id : parent.get<UIComponent>().children) {
+    if (id != entity.id && diag.siblings.size() < 8)
+      diag.siblings.push_back(node_for(id));
+  }
+
+  mk_conflict_storage() = diag;
+  mk_conflict_total()++;
+  warn_once(fmt::format("{}:{}", diag.hash, diag.entity_id), "{}",
+            diag.message());
+}
+
 inline bool add_missing_components(HasUIContext auto &ctx, Entity &entity,
 Entity &parent, const ComponentConfig &config,
                                    const std::string &debug_name = "",
                                    ComponentType component_type =
                                        ComponentType::Div) {
-  (void)debug_name;
   bool created = false;
+  // Read before the debug name is overwritten below.
+  const auto &existing_children = parent.get<UIComponent>().children;
+  const bool conflict =
+      std::find(existing_children.begin(), existing_children.end(),
+                entity.id) != existing_children.end();
+  const std::string previous_name = conflict ? debug_name_of(entity) : "";
 
   if (entity.is_missing<UIComponent>()) {
     entity.addComponent<ui::UIComponent>(entity.id).set_parent(parent.id);
@@ -785,7 +850,16 @@ Entity &parent, const ComponentConfig &config,
   }
 
   UIComponent &parent_cmp = parent.get<UIComponent>();
-  parent_cmp.add_child(entity.id);
+  if (conflict) {
+    report_mk_conflict(
+        entity, parent, previous_name,
+        !config.debug_name.empty()
+            ? config.debug_name
+            : (!config.label.empty() ? config.label : debug_name));
+    // Entered once, or layout adds the parent offset per entry.
+  } else {
+    parent_cmp.add_child(entity.id);
+  }
 
   apply_flags(entity, config);
   apply_layout(entity, config);

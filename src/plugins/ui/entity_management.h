@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <cassert>
+#include <format>
 #include <map>
+#include <optional>
+#include <string>
 #include <source_location>
 #include <sstream>
 #include <unordered_map>
@@ -33,7 +36,101 @@ struct UIElementRecord {
   // Identity, not just the ID. IDs are reused, so a stale record that only
   // remembers one can retire whatever fresh entity inherited it.
   std::weak_ptr<Entity> entity;
+  std::optional<std::source_location> call_site;
+  EntityID other_id = -1;
+  std::vector<EntityID> instance_keys;
+  bool keyed = false;
 };
+
+struct MkConflictNode {
+  EntityID id = -1;
+  std::string debug_name;
+};
+
+struct MkConflictDiagnostic {
+  EntityID entity_id = -1;
+  EntityID parent_id = -1;
+  EntityID other_id = -1;
+  UI_UUID hash = 0;
+  // Empty when the entity has no mk() record (made by hand, or retired).
+  std::string file;
+  std::string function;
+  unsigned line = 0;
+  unsigned column = 0;
+  std::vector<EntityID> instance_keys;
+  std::string existing_debug_name;
+  std::string incoming_debug_name;
+  std::vector<MkConflictNode> parent_chain; // parent first, then upward
+  std::vector<MkConflictNode> siblings;
+  std::string suggested_fix;
+  size_t build_frame = 0;
+
+  [[nodiscard]] bool has_call_site() const { return !file.empty(); }
+
+  [[nodiscard]] std::string message() const {
+    const auto named = [](const std::string &name) {
+      return name.empty() ? std::string("<unnamed>") : name;
+    };
+    std::string chain;
+    for (const MkConflictNode &node : parent_chain)
+      chain += std::format("{}{} ({})", chain.empty() ? "" : " <- ",
+                           named(node.debug_name), node.id);
+    std::string near;
+    for (const MkConflictNode &node : siblings)
+      near += std::format("{}{}", near.empty() ? "" : ", ",
+                          named(node.debug_name));
+    return std::format(
+        "mk() ID conflict: entity {} was built twice under {} in one frame{}, "
+        "so '{}' replaced '{}'. Parent chain: {}. Siblings: {}. Fix: {}",
+        entity_id, parent_id,
+        has_call_site()
+            ? std::format(" at {}:{}:{} in {}", file, line, column, function)
+            : std::string(),
+        named(incoming_debug_name), named(existing_debug_name),
+        chain.empty() ? "<none>" : chain, near.empty() ? "<none>" : near,
+        suggested_fix);
+  }
+};
+
+inline std::optional<MkConflictDiagnostic> &mk_conflict_storage() {
+  static std::optional<MkConflictDiagnostic> last;
+  return last;
+}
+
+inline size_t &mk_conflict_total() {
+  static size_t total = 0;
+  return total;
+}
+
+inline std::optional<MkConflictDiagnostic> last_mk_conflict() {
+  return mk_conflict_storage();
+}
+
+inline size_t mk_conflict_count() { return mk_conflict_total(); }
+
+inline void clear_last_mk_conflict() {
+  mk_conflict_storage().reset();
+  mk_conflict_total() = 0;
+}
+
+inline std::string mk_conflict_fix(EntityID other_id,
+                                   const std::vector<EntityID> &instance_keys,
+                                   bool has_key) {
+  if (has_key)
+    return "give each recycled position its own otherID in mk_keyed(parent, "
+           "position, key); the key names the item, not the slot.";
+  if (!instance_keys.empty())
+    return "the ImmScope/mk_instance key is the same for both subtrees; key "
+           "it by the item (mk_instance(parent, item.id)).";
+  if (other_id >= 0)
+    return std::format("both widgets used mk(parent, {}); pass a distinct "
+                       "index per widget, or mk_instance(parent, item.id) "
+                       "when the count isn't an index.",
+                       other_id);
+  return "this call site runs more than once under one parent; use "
+         "mk_instance(parent, item.id) for a repeated subtree, ImmScope "
+         "around a whole repeated function, or mk(parent, i) in a loop.";
+}
 
 inline EntityType live_ui_entity(const std::weak_ptr<Entity> &weak,
                                  EntityID id) {
@@ -211,6 +308,10 @@ inline EntityParent mk_impl(Entity &parent, EntityID otherID, size_t key,
     auto &record = found->second;
     if (EntityType sp = live_ui_entity(record.entity, record.id)) {
       record.last_built_frame = ui_build_frame;
+      record.call_site = location;
+      record.other_id = otherID;
+      record.instance_keys = imm_instance_stack;
+      record.keyed = has_key;
       if (has_key) {
         if (key_changed_out && record.key != key)
           *key_changed_out = true;
@@ -229,7 +330,8 @@ inline EntityParent mk_impl(Entity &parent, EntityID otherID, size_t key,
   Entity &entity = UICollectionHolder::get().collection.createEntity();
   existing_ui_elements[hash] = {
       entity.id, ui_build_frame, has_key ? key : 0, parent.id,
-      UICollectionHolder::get().collection.shared_ptr_for(entity)};
+      UICollectionHolder::get().collection.shared_ptr_for(entity), location,
+      otherID, imm_instance_stack, has_key};
   if (has_key)
     ui_element_keys[entity.id] = key;
   link_ui_child(parent.id, entity.id);
@@ -305,6 +407,7 @@ inline void clear_existing_ui_elements() {
   existing_ui_elements.clear();
   ui_element_keys.clear();
   ui_element_children.clear();
+  clear_last_mk_conflict();
 }
 
 // Destroy widgets nothing has built for ui_retire_grace_frames. Retaining an
