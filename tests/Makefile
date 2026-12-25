@@ -152,6 +152,7 @@ ALL_TESTS := \
 	none_measure_test \
 	triangle_winding_none_test \
 	text_unit_motion_test \
+	text_unit_diff_test \
 	text_alignment_test \
 	text_origin_test \
 	sound_volume_test \
@@ -633,6 +634,7 @@ RAYLIB_TESTS := \
 	small_components_test \
 	text_area_test \
 	text_input_test \
+	text_unit_diff_test \
 	text_input_on_submit_test \
 	focus_select_on_focus_test \
 	color_swatch_test \

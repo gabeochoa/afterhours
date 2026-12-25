@@ -3319,6 +3319,31 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             prefix_w += w;
             prev_end = sp.begin + units.units[i].size();
           }
+          for (const ExitingUnit &exit : units.exits) {
+            const UnitDraw d = unit_draw_at(entity, exit.key);
+            if (d.opacity <= 0.f)
+              continue;
+            float x = 0.f;
+            for (const std::string &piece : exit.before)
+              x += measure_text(font, piece.c_str(), font_size, spacing).x *
+                   effects.scale_x();
+            TextUnitInstance instance{exit.text.c_str(), x + d.x, d.y,
+                                      font_size * d.scale,
+                                      colors::opacity_pct(font_col, d.opacity)};
+            if (effects.has_gradient() && total_w > 0.f) {
+              const float w = measure_text(font, exit.text.c_str(), font_size,
+                                           spacing)
+                                  .x *
+                              effects.scale_x();
+              const TextGradient slice = effects.gradient->slice(
+                  x / total_w, (x + w) / total_w);
+              instance.has_gradient = true;
+              instance.gradient_from = colors::opacity_pct(slice.from, d.opacity);
+              instance.gradient_to = colors::opacity_pct(slice.to, d.opacity);
+              instance.gradient_horizontal = slice.horizontal;
+            }
+            instances.push_back(instance);
+          }
           if (!instances.empty())
             buffer.add_text_units(label_rect, instances.data(), instances.size(), resolved,
                                   layer, entity.id, stroke, std::nullopt, rotation, centerX, centerY,
