@@ -170,7 +170,7 @@ inline raylib::Material &default_material() {
   static raylib::Material material = raylib::LoadMaterialDefault();
   return material;
 }
-} // namespace detail_mesh
+}
 
 inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
   capture::record("mesh", RectangleType{transform.m12, transform.m14, 0, 0},
@@ -228,7 +228,7 @@ inline bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
   raylib::rlDrawRenderBatchActive();
   return true;
 }
-} // namespace detail_3d
+}
 
 inline BoundingBoxType get_mesh_bounding_box(MeshType &mesh) {
   return raylib::GetMeshBoundingBox(mesh);

@@ -132,7 +132,7 @@ inline bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
   psx::budget::add_primitives(mesh.triangle_count());
   return true;
 }
-} // namespace detail_3d
+}
 
 inline void draw_mesh_textured(MeshType &mesh, TextureType texture,
                                MatrixType transform, Color tint) {

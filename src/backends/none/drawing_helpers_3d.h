@@ -129,7 +129,7 @@ inline bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
     return false;
   return true;
 }
-} // namespace detail_3d
+}
 
 inline void draw_mesh_textured(MeshType &mesh, TextureType texture,
                                MatrixType transform, Color tint) {

@@ -709,7 +709,7 @@ inline void tile_texcoords(CpuMesh &mesh, Vector2Type repeats) {
   for (Vector2Type &uv : mesh.texcoords)
     uv = {uv.x * repeats.x, uv.y * repeats.y};
 }
-} // namespace detail_3d
+}
 
 // Repeats >1 also need TEXTURE_WRAP_REPEAT on the texture.
 inline void draw_textured_cube(TextureType texture, Vector3Type position,

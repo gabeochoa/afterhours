@@ -575,7 +575,7 @@ inline bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
   sgl_disable_texture();
   return true;
 }
-} // namespace detail_3d
+}
 
 inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
   capture::record("mesh", RectangleType{transform.m12, transform.m14, 0, 0},
