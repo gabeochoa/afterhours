@@ -33,7 +33,6 @@ static std::string token(std::string_view value) {
 }
 
 int main() {
-  // Pinned: these numbers are a save format.
   CHECK(HasRngStreams::derive_seed(12345, "shop") == 2632041716u);
   CHECK(HasRngStreams::derive_seed(12345, "battle") == 1351893105u);
   CHECK(HasRngStreams::derive_seed(12345, "loot") == 299192014u);
