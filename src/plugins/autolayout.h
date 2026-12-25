@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 // Re-export layout types and core components for backwards compatibility
 #include "ui/components.h"
 #include "ui/layout_types.h"
@@ -95,9 +97,18 @@ struct AutoLayout {
   void prune_stale_children(UIComponent &widget) {
     std::erase_if(widget.children,
                   [this](EntityID id) { return !has_cmp(id); });
+    sort_children_by_order(widget);
     for (EntityID child : widget.children) {
       prune_stale_children(cmp(child));
     }
+  }
+
+  void sort_children_by_order(UIComponent &widget) {
+    const auto less = [this](EntityID a, EntityID b) {
+      return cmp(a).order < cmp(b).order;
+    };
+    if (!std::is_sorted(widget.children.begin(), widget.children.end(), less))
+      std::stable_sort(widget.children.begin(), widget.children.end(), less);
   }
 
   float resolve_pixels(float value, const UIComponent &widget) const {

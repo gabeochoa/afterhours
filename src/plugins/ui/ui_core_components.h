@@ -91,6 +91,7 @@ struct UIComponent : BaseComponent {
   AxisArray<Size, 6> desired_margin;
 
   int render_layer = 0;
+  int order = 0;
 
   FlexDirection flex_direction = FlexDirection::Column;
   // Row containers place flow children in reverse order (RTL mirroring).
