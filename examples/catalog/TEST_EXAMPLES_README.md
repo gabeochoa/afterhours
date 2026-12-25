@@ -8,12 +8,11 @@ Focused catalog targets:
 ```sh
 nice -n 10 make -C examples/catalog/utility/logging_test
 nice -n 10 make -C examples/catalog/safety/component_overflow_test
-nice -n 10 make -C examples/catalog/safety/component_overflow_test force_test
 ```
 
-Logging tests exercise the replacement entry points. Component overflow must report a
-useful diagnostic rather than corrupt storage; inspect the forced-overflow target’s
-expected failure handling before treating its exit status as a regression.
+Logging tests exercise the replacement entry points. The component example stays
+under the id limit; `tests/component_id_overflow_test.cpp` covers the overflow
+itself, where one type too many aborts naming the type rather than sharing a slot.
 Other small examples cover arena usage, text caching and tag filters under this catalog.
 
 ## Example helper

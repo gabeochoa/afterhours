@@ -1,6 +1,10 @@
 #pragma once
 
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -13,21 +17,29 @@ namespace afterhours {
 struct BaseComponent;
 
 constexpr size_t max_num_components = AFTER_HOURS_MAX_COMPONENTS;
+static_assert(max_num_components > 0,
+              "AFTER_HOURS_MAX_COMPONENTS must leave room for at least one "
+              "component type");
 
 using ComponentID = size_t;
 
 namespace components {
 namespace internal {
-inline ComponentID get_unique_id() noexcept {
-  static ComponentID lastID{0};
-  if (lastID >= max_num_components) {
-    log_error("You are trying to add a new component but you have used up all "
-              "the space allocated (max: {}), increase "
-              "AFTER_HOURS_MAX_COMPONENTS",
-              max_num_components);
-    return max_num_components - 1;
+// Abort: no id is safe, and stderr survives lean logging.
+inline ComponentID get_unique_id(std::string_view type) noexcept {
+  static std::atomic<ComponentID> next_id{0};
+  const ComponentID id = next_id.fetch_add(1, std::memory_order_relaxed);
+  if (id >= max_num_components) {
+    std::fprintf(stderr,
+                 "[ERROR] afterhours: no component id left for %.*s -- all "
+                 "%zu ids are taken. Raise AFTER_HOURS_MAX_COMPONENTS for "
+                 "the whole build.\n",
+                 static_cast<int>(type.size()), type.data(),
+                 max_num_components);
+    std::fflush(stderr);
+    std::abort();
   }
-  return lastID++;
+  return id;
 }
 
 } // namespace internal
@@ -35,7 +47,7 @@ inline ComponentID get_unique_id() noexcept {
 template <typename T> inline ComponentID get_type_id() noexcept {
   static_assert(std::is_base_of<BaseComponent, T>::value,
                 "T must inherit from BaseComponent");
-  static ComponentID typeID{internal::get_unique_id()};
+  static ComponentID typeID{internal::get_unique_id(type_name<T>())};
   return typeID;
 }
 } // namespace components
