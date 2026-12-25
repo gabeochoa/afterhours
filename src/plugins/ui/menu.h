@@ -93,6 +93,13 @@ bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
 template <typename Ctx> bool focus_within(Ctx &ctx, EntityID id) {
   return ctx.focus_in_subtree(id);
 }
+
+// Shadows stay non-inheritable, or every row stripes the panel.
+inline void copy_panel_shadow(ComponentConfig &panel,
+                              const ComponentConfig &config) {
+  if (config.shadow_config.has_value())
+    panel.with_shadow(*config.shadow_config);
+}
 } // namespace detail
 
 // The shared list. `anchor` is what it opens against, in screen space.
@@ -198,6 +205,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
           .with_render_layer(config.render_layer + overlay::OVERLAY_BASE);
   if (bounded)
     list_config.with_overflow(Overflow::Scroll, Axis::Y);
+  detail::copy_panel_shadow(list_config, config);
   auto list = tray(ctx, mk(entity), list_config);
   if (list.ent().template has<HasColor>())
     list.ent().template get<HasColor>().skip_hover_override = true;
@@ -382,6 +390,8 @@ int dropdown_menu(HasUIContext auto &ctx, EntityParent ep_pair,
   // inherit_from, which drops position -- the holder is what gets placed, and
   // the menu anchors to its rect.
   ComponentConfig holder = config;
+  // Shadow belongs to the panel, not the closed trigger.
+  holder.shadow_config.reset();
   holder.with_debug_name("dropdown_menu");
   init_component(ctx, ep_pair, holder, ComponentType::Div, false,
                  "dropdown_menu");
@@ -465,18 +475,18 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   // menu_list for why its parent is the wrong thing to subtract.
   const RectangleType root_rect = entity.template get<UIComponent>().rect();
 
-  auto panel =
-      tray(ctx, mk(entity),
-           ComponentConfig::inherit_from(
-               config, config.debug_name.empty() ? "popover_panel"
-                                                 : config.debug_name)
-               .with_background(Theme::Usage::Surface)
-               .with_size(ComponentSize{pixels(width), pixels(height)})
-               .with_flex_direction(FlexDirection::Column)
-               .with_absolute_position(placed.x - root_rect.x,
-                                       placed.y - root_rect.y)
-               .with_render_layer(config.render_layer +
-                                  overlay::OVERLAY_BASE));
+  auto panel_config =
+      ComponentConfig::inherit_from(config, config.debug_name.empty()
+                                                ? "popover_panel"
+                                                : config.debug_name)
+          .with_background(Theme::Usage::Surface)
+          .with_size(ComponentSize{pixels(width), pixels(height)})
+          .with_flex_direction(FlexDirection::Column)
+          .with_absolute_position(placed.x - root_rect.x,
+                                  placed.y - root_rect.y)
+          .with_render_layer(config.render_layer + overlay::OVERLAY_BASE);
+  detail::copy_panel_shadow(panel_config, config);
+  auto panel = tray(ctx, mk(entity), panel_config);
   if (panel.ent().template has<HasColor>())
     panel.ent().template get<HasColor>().skip_hover_override = true;
 
