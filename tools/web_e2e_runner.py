@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Run E2E scripts against a web build, one Chrome per worker.
-
-Tabs hit background rAF throttling, so workers are whole Chromes.
-The exit hook answers when present; the console is the fallback,
-and the report says which. Standard library only, CDP included.
-"""
+"""Run E2E scripts against a web build, one Chrome per worker."""
 
 from __future__ import annotations
 
@@ -291,7 +286,7 @@ def run_script(chrome: Chrome, base_url: str, script: Path, rel: str,
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(base64.b64decode(shot["data"]))
             result.screenshot = str(path)
-        except Exception as error:      # a missing picture is not the verdict
+        except Exception as error:
             result.reason += f" (screenshot failed: {error})"
     return result
 
@@ -428,7 +423,6 @@ def main(argv: list[str] | None = None) -> int:
                     except Exception as error:
                         results[index] = Result(script.stem, rel, "ERROR",
                                                 reason=str(error))
-                        # Replace a dead browser; keep the queue going.
                         chrome.close()
                         chrome = Chrome(binary, args.chrome_flag)
             finally:

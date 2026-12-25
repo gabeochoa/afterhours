@@ -1,7 +1,4 @@
-"""Python mirror of script_headers.h; keep fixtures in sync with its test.
-
-`# spawn:` with one word is a place, with more is a process.
-"""
+"""Mirror of script_headers.h; keep fixtures in sync."""
 
 from __future__ import annotations
 
@@ -117,7 +114,7 @@ def script_argv(script: str, headers: ScriptHeaders, *,
                 default_spawn: str = "", spawn_flag: str = "--spawn",
                 script_flag: str = "--test-script",
                 extra: list[str] | None = None) -> list[str]:
-    """Native-runner argv; a spawn in flags wins, default is caller's."""
+    """A spawn in flags wins over the script and the default."""
     argv = list(headers.flags)
     spawn = headers.spawn_location or default_spawn
     already = any(a == spawn_flag or a.startswith(spawn_flag + "=")
@@ -132,6 +129,5 @@ def script_argv(script: str, headers: ScriptHeaders, *,
 
 
 def args_query(argv: list[str]) -> str:
-    """?args= JSON, so commas/spaces in arguments survive."""
     return "args=" + urllib.parse.quote(
         json.dumps(argv, separators=(",", ":")), safe="")

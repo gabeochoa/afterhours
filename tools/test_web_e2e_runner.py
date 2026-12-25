@@ -82,7 +82,6 @@ class Runner(unittest.TestCase):
                 b ^ mask[i % 4] for i, b in enumerate(payload)).decode()
             seen["masked"] = bool(second & 0x80)
             reply = b'{"id":1,"result":{"ok":true}}'
-            # Two fragments, as Chrome sends long lines.
             conn.sendall(bytes([0x01, 10]) + reply[:10])
             conn.sendall(bytes([0x80, len(reply) - 10]) + reply[10:])
             conn.close()
