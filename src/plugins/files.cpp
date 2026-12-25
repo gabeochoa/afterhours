@@ -335,7 +335,6 @@ files::TestRoots::TestRoots(const Roots &roots) : scoped(roots) {
 }
 
 files::TestRoots::~TestRoots() {
-  // This also catches destruction on another thread.
   if (active_test_roots != this) {
     log_error("TestRoots destroyed out of order: {}", root.string());
     std::abort();

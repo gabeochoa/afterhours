@@ -203,7 +203,6 @@ struct files : developer::Plugin {
     fs::path temp;
 
     TestRoots();
-    // Borrowed roots: the destructor deletes nothing.
     explicit TestRoots(const Roots &roots);
     ~TestRoots();
     TestRoots(const TestRoots &) = delete;
