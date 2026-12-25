@@ -1,6 +1,5 @@
 #pragma once
 
-// Graphics types/handles without drawing bodies; re-exported above.
 
 #include "config.h"
 
@@ -38,18 +37,18 @@ enum class TraceLogLevel {
   Fatal,
   None
 };
-} // namespace afterhours::graphics
+}
 
 #ifdef AFTER_HOURS_USE_RAYLIB
 
 #if __has_include(<raylib.h>)
 namespace raylib {
 #include <raylib.h>
-} // namespace raylib
+}
 #elif __has_include("raylib/raylib.h")
 namespace raylib {
 #include "raylib/raylib.h"
-} // namespace raylib
+}
 #else
 #error "raylib headers not found"
 #endif
@@ -58,7 +57,7 @@ namespace afterhours::graphics {
 using RenderTextureType = raylib::RenderTexture2D;
 using ShaderType = raylib::Shader;
 using Camera2D = raylib::Camera2D;
-} // namespace afterhours::graphics
+}
 
 #elif defined(AFTER_HOURS_SOKOL)
 
@@ -74,17 +73,15 @@ struct RenderTextureType {
   uint32_t resolve_img_id = 0;
   uint32_t resolve_view_id = 0;
   int sample_count = 1;
-  int width = 0;   // physical, i.e. logical * scale
+  int width = 0; // physical = logical * scale
   int height = 0;
-  // Supersample factor. Drawing stays in logical coords (width / scale) and
-  // rasterises into the denser texture. Uniform on both axes, matching
-  // render_scale() and what the backends report for display DPI.
+  // Logical coords; uniform both axes.
   int scale = 1;
 };
 struct ShaderType {
   uint32_t id = 0;
 };
-} // namespace afterhours::graphics
+}
 
 #elif defined(AFTER_HOURS_USE_PSX)
 
@@ -99,20 +96,19 @@ struct ShaderType {
 };
 }
 
-#else // no backend
+#else
 
 namespace afterhours::graphics {
 struct RenderTextureType {};
 struct ShaderType {
   uint32_t id = 0;
 };
-} // namespace afterhours::graphics
+}
 
-#endif // AFTER_HOURS_USE_RAYLIB / AFTER_HOURS_SOKOL
+#endif
 
 #ifndef AFTER_HOURS_USE_RAYLIB
 namespace afterhours::graphics {
-// Sokol's four camera fields; none/PSX can describe one too.
 struct CameraVec2 {
   float x, y;
 };
@@ -123,17 +119,16 @@ struct Camera2D {
   float rotation;
   float zoom;
 };
-} // namespace afterhours::graphics
+}
 #endif
 
 namespace afterhours::graphics {
-// Device-pixel scale when the render texture is supersampled (Config.hidpi).
-// 1 = no scaling. Set by the active backend at init.
+// 1 = none; set by backend at init.
 inline int &render_scale() {
   static int s = 1;
   return s;
 }
-} // namespace afterhours::graphics
+}
 
 namespace afterhours {
 
@@ -145,7 +140,7 @@ concept ColorLike = requires(C c) {
   { c.a } -> std::convertible_to<unsigned char>;
 };
 
-} // namespace afterhours
+}
 
 namespace afterhours::graphics {
 
@@ -161,12 +156,10 @@ struct Config {
   bool enable_msaa = true;
   int msaa_samples = 1;
   bool audio = false;
-  // Supersample the render texture at design*dpi (crisp on Retina); game keeps
-  // logical coords. Honoured by raylib windowed and sokol headless capture.
+  // Logical coords; raylib windowed, sokol capture.
   bool hidpi = false;
-  // Supersample factor used when hidpi is set and there is no display to query
-  // (headless capture). 2 matches a typical Retina window.
+  // Headless: no display to query.
   int hidpi_scale = 2;
 };
 
-} // namespace afterhours::graphics
+}

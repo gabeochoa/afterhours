@@ -1,5 +1,3 @@
-// Graphics types without backend bodies; components.h was the payer.
-
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>

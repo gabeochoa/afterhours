@@ -1,4 +1,3 @@
-
 #pragma once
 #include <algorithm>
 #include <array>
@@ -30,7 +29,7 @@
 namespace afterhours {
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-// Defined in drawing_helpers.h; odr-users include it.
+// Defined in drawing_helpers.h.
 void draw_text(const char *content, float x, float y, float font_size,
                ColorType color);
 #endif

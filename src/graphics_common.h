@@ -14,7 +14,7 @@
 #include "graphics_types.h"
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-// rlgl stays here: only backend bodies call it.
+// Only backend bodies call rlgl.
 #if __has_include(<rlgl.h>)
 namespace raylib {
 #include <rlgl.h>
@@ -26,7 +26,7 @@ namespace raylib {
 #else
 #error "raylib headers not found"
 #endif
-#endif // AFTER_HOURS_USE_RAYLIB
+#endif
 
 #include "capture.h"
 
