@@ -44,8 +44,7 @@ struct Spike {
     double frame_ms = 0;
     std::vector<SystemSample> systems;
 };
-// systems_ms = outermost scopes minus present. outside_ms isn't clamped:
-// negative means end_frame got less wall time than scopes measured.
+// outside_ms unclamped: negative = less wall time than scopes measured.
 struct FrameBreakdown {
     double frame_ms = 0, systems_ms = 0, present_ms = 0, outside_ms = 0;
 };
@@ -83,7 +82,7 @@ inline void average_breakdown(Snapshot &result) {
     result.average_present_ms /= n;
     result.average_outside_ms /= n;
 }
-} // namespace detail
+}
 
 inline Snapshot select_frames(const Snapshot &source, std::size_t first, std::size_t last) {
     Snapshot result;
@@ -384,7 +383,7 @@ class Collector {
         if (depth == 0) frame_outermost_ms_ += ms;
         if (kind == detail::TimingKind::Present) {
             frame_present_ms_ += ms;
-            return; // present is a breakdown line, not a system
+            return;
         }
         auto it = systems_.find(KeyView{name, phase});
         if (it == systems_.end()) {

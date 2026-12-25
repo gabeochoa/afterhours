@@ -36,7 +36,7 @@ int main() {
 
   profiling::Collector collector({.sample_process = false});
   check(collector.start(), "collector starts");
-  sleep_ms(3); // outside every scope
+  sleep_ms(3);
   {
     profiling::ScopedZone outer{"outer"};
     sleep_ms(2);
@@ -50,12 +50,11 @@ int main() {
     sleep_ms(2);
   }
   collector.end_frame();
-  collector.end_frame(10.0); // a frame with no scopes at all
+  collector.end_frame(10.0);
   const auto snapshot = collector.snapshot();
   check(snapshot.breakdown.size() == 2, "one breakdown per frame");
   const auto &b = snapshot.breakdown[0];
   double outer_ms = 0, inner_ms = 0;
-  // Totals, not last_frame_ms: the second frame was empty.
   for (const auto &sample : snapshot.systems) {
     if (sample.name == "outer") outer_ms = sample.total_ms;
     if (sample.name == "inner") inner_ms = sample.total_ms;
