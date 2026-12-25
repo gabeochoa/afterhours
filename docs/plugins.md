@@ -266,3 +266,9 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Keyed jobs and path globs
+
+`pool.submit_keyed("thumb:" + path, work, deliver)` keeps one live job per key. A duplicate while the first is queued, running, or waiting in the mailbox returns the first id and drops its own work, so per-frame "make sure this is loading" calls stay cheap. The key frees just before delivery, which lets a delivery resubmit itself; cancel frees it, and a capacity refusal claims nothing. `has_key` asks without submitting.
+
+`afterhours::path_glob_matches(pattern, path)` (`src/plugins/path_glob.h`) is floatinghotel's glob without `fnmatch`: `**` crosses directories including none, while `*`, `?`, and `[a-z]` classes stay inside a segment. Matching is case-sensitive on every platform.
