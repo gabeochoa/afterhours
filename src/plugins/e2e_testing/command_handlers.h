@@ -607,7 +607,7 @@ struct HandleScrollWheelCommand : System<PendingE2ECommand> {
     }
 };
 
-// Real milliseconds between events; a cancelled command lets go and restores the cursor.
+// Real milliseconds between events; cancel lets go, restores cursor.
 struct HandleNativeInputCommands : System<PendingE2ECommand> {
     using Clock = std::chrono::steady_clock;
     Clock::time_point stage_at_{};
@@ -780,7 +780,7 @@ struct HandleNativeInputCommands : System<PendingE2ECommand> {
             next_stage(5);
         } else if (stage_ == 5) {
             if (auto result = native_input::file_source_finished()) {
-                native_input::file_source_stop(); // source stays front, like a person's drag
+                native_input::file_source_stop(); // stay inactive: next press is the test
                 if (!result->starts_with("operation=1 ")) {
                     cmd.fail(std::format(
                         "native_file_drag: AppKit ended the session with "

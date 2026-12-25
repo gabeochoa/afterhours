@@ -1,6 +1,6 @@
 #pragma once
 
-// Accessibility is preflighted (CGEventPost otherwise drops silently); native_mode takes a machine-wide cursor lock.
+// No Accessibility grant drops CGEventPost silently; lock owns cursor.
 
 #include <cstdlib>
 #include <cstring>

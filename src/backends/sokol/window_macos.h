@@ -202,7 +202,7 @@ inline BOOL forward_drag_bool(id view, SEL selector,
 
 } // namespace afterhours::graphics::window_macos_detail
 
-// AppKit resolves against the view, so register it and forward to sokol; own methods keep an app category.
+// AppKit resolves the view; own methods keep an app category.
 extern "C" void metal_install_file_drop_destination(void) {
   using namespace afterhours::graphics::window_macos_detail;
   if (!_sapp.valid)
@@ -269,7 +269,7 @@ inline NSPoint content_to_screen(NSWindow *window, float x, float y) {
 }
 
 inline CGPoint screen_to_cg(NSPoint screen) {
-  const CGFloat height = [NSScreen screens].firstObject.frame.size.height; // primary, not key-window screen
+  const CGFloat height = [NSScreen screens].firstObject.frame.size.height; // primary screen
   return CGPointMake(screen.x, height - screen.y);
 }
 

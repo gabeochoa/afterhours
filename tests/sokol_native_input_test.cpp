@@ -100,7 +100,7 @@ static void check_without_a_window() {
         "an ordinary launch is not a drag source");
 }
 
-// AFTERHOURS_NATIVE_WINDOWED_TEST=1 only: takes the real cursor, never CI/shared use.
+// AFTERHOURS_NATIVE_WINDOWED_TEST=1 only; real cursor.
 static void check_windowed(const std::filesystem::path &file) {
   testing::HandleNativeInputCommands handler;
   EntityCollection &coll = EntityHelper::get_default_collection();
