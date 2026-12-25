@@ -1,4 +1,4 @@
-// Compiled logging must still share level, sink and throttle map across TUs.
+// Level, sink, throttle map shared across TUs.
 
 #include <afterhours/src/logging.h>
 
@@ -43,7 +43,7 @@ struct Counted {
   int value;
 };
 
-} // namespace
+}
 
 template <> struct std::formatter<Counted> {
   constexpr auto parse(std::format_parse_context &ctx) { return ctx.begin(); }

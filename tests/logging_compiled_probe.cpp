@@ -1,5 +1,3 @@
-// Second TU: logging.h only, like a game file that only logs.
-
 #include <afterhours/src/logging.h>
 
 #include <chrono>

@@ -969,7 +969,7 @@ $(OUT)/image_raylib_test: image_test.cpp
 $(OUT)/logging_stubs_replace_test: logging_stubs_test.cpp
 	$(CXX) $(CXXFLAGS_T) -DLOGGING_STUBS_REPLACE $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
 
-# Define covers every TU; probe is the second consumer.
+# Define covers every TU.
 $(OUT)/logging_compiled_test: logging_compiled_probe.cpp ../src/logging.cpp
 $(OUT)/logging_compiled_test: CXXFLAGS_T += -DAFTER_HOURS_COMPILED_LOGGING
 

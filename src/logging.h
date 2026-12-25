@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <cstdlib>
@@ -96,7 +95,6 @@ inline void log_once_per(Duration, int, const char *, Args &&...) {}
 #include <string_view>
 #include <type_traits>
 
-// AFTER_HOURS_COMPILED_LOGGING (command line, target-wide) moves sink to logging.cpp.
 #if defined(AFTER_HOURS_LOGGING_IMPLEMENTATION)
 #define AFTER_HOURS_LOG_DEF
 #define AFTER_HOURS_LOG_BODIES 1
@@ -133,7 +131,7 @@ AFTER_HOURS_LOG_DEF void log_v(LogSeverity level, std::string_view message);
 
 namespace detail {
 
-// args points into caller's frame: format before returning, store nothing.
+// args is caller's frame: format now, store nothing.
 AFTER_HOURS_LOG_DEF void log_erased(LogSeverity level, std::string_view fmt,
                                     std::format_args args);
 AFTER_HOURS_LOG_DEF void log_once_erased(LogSeverity level,
@@ -142,7 +140,7 @@ AFTER_HOURS_LOG_DEF void log_once_erased(LogSeverity level,
                                          std::string_view fmt,
                                          std::format_args args);
 
-} // namespace detail
+}
 
 #if AFTER_HOURS_LOG_BODIES
 AFTER_HOURS_LOG_DEF void log_v(LogSeverity level, std::string_view message) {
@@ -205,7 +203,7 @@ AFTER_HOURS_LOG_DEF void log_once_erased(LogSeverity level,
   log_erased(level, fmt, args);
 }
 
-} // namespace detail
+}
 #endif
 
 template <typename... Args>
