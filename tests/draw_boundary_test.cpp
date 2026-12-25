@@ -1,0 +1,268 @@
+
+#define AFTERHOURS_ENABLE_PROFILING 1
+#include "ui_test_harness.h"
+
+using namespace afterhours;
+using namespace afterhours::ui;
+using namespace afterhours::ui::imm;
+using ui_test::ImmTestHarness;
+
+static double counter_value(const profiling::Snapshot &snap,
+                            const char *name) {
+  for (const auto &counter : snap.counters)
+    if (counter.name == name)
+      return counter.value;
+  return -1;
+}
+
+static FontManager fonts_with_default() {
+  FontManager fonts;
+  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
+  return fonts;
+}
+
+
+TEST(a_known_scene_names_every_boundary) {
+  Arena arena(Arena::DEFAULT_CAPACITY);
+  RenderCommandBuffer buffer(arena);
+  BatchedRenderer renderer;
+  FontManager fonts = fonts_with_default();
+  const Color c{255, 255, 255, 255};
+  const RectangleType rect{0, 0, 10, 10};
+  const TextureType atlas{64, 64, 42};
+  const TextureType other{64, 64, 43};
+  graphics::ShaderType shader{};
+  shader.id = 7;
+  RenderPrimitive::CustomDrawFn custom = [](RectangleType) {};
+
+  buffer.add_rectangle(rect, c, 0, 1);
+  buffer.add_rectangle(rect, c, 0, 2);
+  buffer.add_rectangle(rect, c, 1, 3);
+  buffer.add_image(rect, rect, atlas, c, 1, 4);
+  buffer.add_image(rect, rect, atlas, c, 1, 5);
+  buffer.add_scissor_start(0, 0, 100, 100, 1);
+  buffer.add_image(rect, rect, atlas, c, 1, 6);
+  buffer.add_image(rect, rect, other, c, 1, 7);
+  buffer.add_scissor_end(1);
+  buffer.add_shader_start(&shader, 1);
+  buffer.add_rectangle(rect, c, 1, 8);
+  buffer.add_shader_end(1);
+  buffer.add_blend_start(blend::Mode::Additive, 1);
+  buffer.add_rectangle(rect, c, 1, 9);
+  buffer.add_blend_end(1);
+  buffer.add_rectangle(rect, c, 1, 10, 30.f, 5.f, 5.f);
+  buffer.add_custom(rect, &custom, 1, 11);
+  buffer.add_rectangle(rect, c, 1, 12);
+  buffer.add_text(rect, "one", "", 10.f, c, TextAlignment::Left, 1, 13);
+  buffer.add_text(rect, "two", "", 10.f, c, TextAlignment::Left, 1, 14);
+  buffer.add_scissor_start(0, 0, 50, 50, 1);
+  buffer.add_text(rect, "three", "", 10.f, c, TextAlignment::Left, 1, 15);
+  buffer.add_scissor_end(1);
+
+  auto &collector = profiling::default_collector();
+  collector.reset();
+  CHECK(collector.start());
+  renderer.render(buffer, fonts);
+  const auto &s = renderer.stats();
+  const auto &records = renderer.draw_boundaries();
+
+  CHECK(s.draws == 15);
+  CHECK(records.size() == s.draws);
+  for (size_t i = 0; i < records.size(); ++i)
+    CHECK(records[i].draw == i);
+  CHECK(records[0].reasons == DrawBoundaryReason::First);
+  CHECK(records[1].same_state());
+  CHECK(records[2].reasons == DrawBoundaryReason::Layer);
+  CHECK(has_reason(records[3].reasons, DrawBoundaryReason::Texture));
+  CHECK(has_reason(records[3].reasons, DrawBoundaryReason::Primitive));
+  CHECK(records[4].same_state());
+  CHECK(records[5].reasons == DrawBoundaryReason::Scissor);
+  CHECK(records[5].texture == records[4].texture);
+  CHECK(records[6].reasons == DrawBoundaryReason::Texture);
+  CHECK(has_reason(records[7].reasons, DrawBoundaryReason::Texture));
+  CHECK(has_reason(records[7].reasons, DrawBoundaryReason::Scissor));
+  CHECK(has_reason(records[7].reasons, DrawBoundaryReason::Shader));
+  CHECK(has_reason(records[7].reasons, DrawBoundaryReason::Primitive));
+  CHECK(has_reason(records[8].reasons, DrawBoundaryReason::Shader));
+  CHECK(has_reason(records[8].reasons, DrawBoundaryReason::Blend));
+  CHECK(has_reason(records[9].reasons, DrawBoundaryReason::Blend));
+  CHECK(has_reason(records[9].reasons, DrawBoundaryReason::Transform));
+  CHECK(has_reason(records[10].reasons, DrawBoundaryReason::Opaque));
+  CHECK(has_reason(records[11].reasons, DrawBoundaryReason::Opaque));
+  CHECK(has_reason(records[12].reasons, DrawBoundaryReason::Texture));
+  CHECK(records[13].same_state());
+  CHECK(records[14].reasons == DrawBoundaryReason::Scissor);
+  CHECK(records[14].entity_id == 15);
+  CHECK(records[14].layer == 1);
+
+  const auto &b = s.boundaries;
+  CHECK(b.same_state == 3);
+  CHECK(b.boundaries(s.draws) == 12);
+  CHECK(b.first == 1);
+  CHECK(b.texture == 4);
+  CHECK(b.scissor == 3);
+  CHECK(b.shader == 2);
+  CHECK(b.blend == 2);
+  CHECK(b.layer == 1);
+  CHECK(b.transform == 2);
+  CHECK(b.opaque == 2);
+  CHECK(b.same_texture_as_previous == 4);
+  CHECK(b.distinct_textures == 3);
+  CHECK(b.longest_same_state_run == 2);
+
+  const auto snap = collector.snapshot();
+  CHECK(counter_value(snap, "render.boundary.same_state") == 3);
+  CHECK(counter_value(snap, "render.boundary.scissor") == 3);
+  CHECK(counter_value(snap, "render.boundary.texture") == 4);
+  CHECK(counter_value(snap, "render.boundary.same_texture") == 4);
+  CHECK(counter_value(snap, "render.boundary.distinct_textures") == 3);
+  collector.stop();
+  collector.reset();
+
+  CHECK(BatchedRenderer::last_stats().draws == s.draws);
+  CHECK(BatchedRenderer::last_draw_boundaries().size() == records.size());
+}
+
+TEST(state_the_renderer_coalesced_away_is_not_a_boundary) {
+  Arena arena(Arena::DEFAULT_CAPACITY);
+  RenderCommandBuffer buffer(arena);
+  BatchedRenderer renderer;
+  FontManager fonts = fonts_with_default();
+  const Color c{255, 255, 255, 255};
+  graphics::ShaderType shader{};
+  shader.id = 7;
+  buffer.add_scissor_end(0);
+  buffer.add_blend_end(0);
+  buffer.add_shader_end(0);
+  buffer.add_scissor_start(0, 0, 100, 100, 0);
+  buffer.add_shader_start(&shader, 0);
+  buffer.add_blend_start(blend::Mode::Additive, 0);
+  buffer.add_rectangle({0, 0, 10, 10}, c, 0, 1);
+  buffer.add_scissor_start(0, 0, 100, 100, 0);
+  buffer.add_shader_start(&shader, 0);
+  buffer.add_blend_start(blend::Mode::Additive, 0);
+  buffer.add_rectangle({10, 0, 10, 10}, c, 0, 2);
+  buffer.add_blend_end(0);
+  buffer.add_blend_start(blend::Mode::Additive, 0);
+  buffer.add_shader_end(0);
+  buffer.add_shader_start(&shader, 0);
+  buffer.add_scissor_end(0);
+  buffer.add_scissor_start(0, 0, 100, 100, 0);
+  buffer.add_rectangle({20, 0, 10, 10}, c, 0, 3);
+  buffer.add_scissor_end(0);
+  buffer.add_shader_end(0);
+  buffer.add_blend_end(0);
+  renderer.render(buffer, fonts);
+  CHECK(renderer.stats().draws == 3);
+  CHECK(renderer.stats().boundaries.same_state == 2);
+  CHECK(renderer.stats().boundaries.scissor == 0);
+  CHECK(renderer.stats().boundaries.shader == 0);
+  CHECK(renderer.stats().boundaries.blend == 0);
+  CHECK(renderer.stats().boundaries.longest_same_state_run == 3);
+  CHECK(blend::current() == blend::Mode::Alpha);
+}
+
+TEST(an_atlas_only_helps_where_the_rest_of_the_state_stays_put) {
+  FontManager fonts = fonts_with_default();
+  const Color c{255, 255, 255, 255};
+  const RectangleType rect{0, 0, 10, 10};
+  const TextureType atlas{64, 64, 42};
+
+  Arena arena(Arena::DEFAULT_CAPACITY);
+  RenderCommandBuffer consecutive(arena);
+  for (int i = 0; i < 20; ++i)
+    consecutive.add_image(rect, rect, atlas, c, 0, i);
+  BatchedRenderer first;
+  first.render(consecutive, fonts);
+  CHECK(first.stats().draws == 20);
+  CHECK(first.stats().boundaries.same_state == 19);
+  CHECK(first.stats().boundaries.distinct_textures == 1);
+  CHECK(first.stats().boundaries.longest_same_state_run == 20);
+
+  RenderCommandBuffer cards(arena);
+  for (int i = 0; i < 20; ++i) {
+    cards.add_rounded_rectangle({0, 0, 40, 40}, c, 0.2f, 6,
+                                std::bitset<4>().set(), 0, i);
+    cards.add_image(rect, rect, atlas, c, 0, i);
+    cards.add_scissor_start(i * 40, 0, 40, 40, 0, i);
+    cards.add_text(rect, "card", "", 10.f, c, TextAlignment::Left, 0, i);
+    cards.add_scissor_end(0, i);
+  }
+  BatchedRenderer second;
+  second.render(cards, fonts);
+  CHECK(second.stats().draws == 60);
+  CHECK(second.stats().boundaries.same_state == 0);
+  CHECK(second.stats().boundaries.distinct_textures == 2);
+  CHECK(second.stats().boundaries.scissor == 39);
+  CHECK(second.stats().boundaries.texture == 59);
+  CHECK(second.stats().boundaries.same_texture_as_previous == 0);
+}
+
+TEST(a_real_card_grid_says_why_it_submits_what_it_does) {
+  ImmTestHarness h;
+  const TextureType atlas{256, 256, 42};
+  for (int i = 0; i < 12; ++i) {
+    const float x = 20.f + static_cast<float>(i % 4) * 190.f;
+    const float y = 20.f + static_cast<float>(i / 4) * 180.f;
+    auto card = div(h.context(), mk(h.root(), i),
+                    ComponentConfig{}
+                        .with_size({pixels(170), pixels(160)})
+                        .with_absolute_position(x, y)
+                        .with_custom_background(Color{40, 44, 54, 255})
+                        .with_corner_radius(8)
+                        .with_skip_grid_snap(true));
+    (void)image(h.context(), mk(card.ent(), 0),
+                ComponentConfig{}
+                    .with_size({pixels(64), pixels(64)})
+                    .with_absolute_position(12, 12)
+                    .with_transparent_bg()
+                    .with_skip_grid_snap(true)
+                    .with_texture(atlas));
+    (void)div(h.context(), mk(card.ent(), 1),
+              ComponentConfig{}
+                  .with_size({pixels(146), pixels(28)})
+                  .with_absolute_position(12, 90)
+                  .with_transparent_bg()
+                  .with_skip_grid_snap(true)
+                  .with_label("Cozy Cafe")
+                  .with_font(UIComponent::DEFAULT_FONT, pixels(16)));
+    (void)div(h.context(), mk(card.ent(), 2),
+              ComponentConfig{}
+                  .with_size({pixels(146), pixels(24)})
+                  .with_absolute_position(12, 122)
+                  .with_transparent_bg()
+                  .with_skip_grid_snap(true)
+                  .with_label("12 items")
+                  .with_font(UIComponent::DEFAULT_FONT, pixels(14)));
+  }
+  h.render_batched();
+  const auto &s = BatchedRenderer::last_stats();
+  const auto &records = BatchedRenderer::last_draw_boundaries();
+  CHECK(s.draws > 36);
+  CHECK(records.size() == s.draws);
+  CHECK(s.boundaries.first == 1);
+  CHECK(s.boundaries.same_state + s.boundaries.boundaries(s.draws) ==
+        s.draws);
+  CHECK(s.boundaries.scissor >= 24);
+  CHECK(s.boundaries.texture >= 24);
+  CHECK(s.boundaries.same_state * 2 < s.draws);
+  CHECK(s.boundaries.distinct_textures >= 2);
+}
+
+TEST(an_empty_render_has_no_boundaries) {
+  Arena arena(Arena::DEFAULT_CAPACITY);
+  RenderCommandBuffer buffer(arena);
+  BatchedRenderer renderer;
+  FontManager fonts = fonts_with_default();
+  buffer.add_scissor_start(0, 0, 10, 10, 0);
+  buffer.add_scissor_end(0);
+  renderer.render(buffer, fonts);
+  CHECK(renderer.stats().draws == 0);
+  CHECK(renderer.draw_boundaries().empty());
+  CHECK(renderer.stats().boundaries.first == 0);
+  CHECK(renderer.stats().boundaries.boundaries(0) == 0);
+  CHECK(BatchedRenderer::last_draw_boundaries().empty());
+}
+
+int main() { return ui_test::run_registered_tests("draw boundaries"); }

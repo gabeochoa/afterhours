@@ -18,6 +18,9 @@ int main() {
   // nothing reaches a collector.
   if (renderer.stats().draws != 0) return 1;
   if (renderer.stats().creates != 0) return 1;
+  if (renderer.stats().boundaries.first != 0) return 1;
+  if (!renderer.draw_boundaries().empty()) return 1;
+  if (!BatchedRenderer::last_draw_boundaries().empty()) return 1;
   if (!profiling::default_collector().snapshot().counters.empty()) return 1;
   return 0;
 }

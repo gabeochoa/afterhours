@@ -8,10 +8,13 @@
 #include <algorithm>
 #include <atomic>
 #include <bitset>
+#include <cstdint>
 #include <cstring>
 #include <functional>
 #include <optional>
+#include <set>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "../../memory/arena.h"
@@ -1025,6 +1028,61 @@ inline void with_primitive_rotation(RectangleType rect, float rotation,
   pop_rotation();
 }
 
+// Reasons combine; same_state alone can merge in order.
+enum class DrawBoundaryReason : std::uint32_t {
+  None = 0,
+  First = 1u << 0,
+  Texture = 1u << 1,
+  Scissor = 1u << 2,
+  Shader = 1u << 3,
+  Blend = 1u << 4,
+  Layer = 1u << 5,
+  Primitive = 1u << 6,
+  Transform = 1u << 7,
+  Opaque = 1u << 8,
+};
+
+inline DrawBoundaryReason operator|(DrawBoundaryReason a,
+                                    DrawBoundaryReason b) {
+  return static_cast<DrawBoundaryReason>(static_cast<std::uint32_t>(a) |
+                                         static_cast<std::uint32_t>(b));
+}
+inline bool has_reason(DrawBoundaryReason reasons, DrawBoundaryReason reason) {
+  return (static_cast<std::uint32_t>(reasons) &
+          static_cast<std::uint32_t>(reason)) != 0;
+}
+
+struct DrawBoundary {
+  size_t draw = 0;
+  RenderPrimitiveType type = RenderPrimitiveType::Rectangle;
+  EntityID entity_id = -1;
+  int layer = 0;
+  DrawBoundaryReason reasons = DrawBoundaryReason::None;
+  std::string texture;
+  [[nodiscard]] bool same_state() const {
+    return reasons == DrawBoundaryReason::None;
+  }
+};
+
+struct DrawBoundaryStats {
+  size_t same_state = 0;
+  size_t first = 0;
+  size_t texture = 0;
+  size_t scissor = 0;
+  size_t shader = 0;
+  size_t blend = 0;
+  size_t layer = 0;
+  size_t primitive = 0;
+  size_t transform = 0;
+  size_t opaque = 0;
+  size_t same_texture_as_previous = 0;
+  size_t distinct_textures = 0;
+  size_t longest_same_state_run = 0;
+  [[nodiscard]] size_t boundaries(size_t draws) const {
+    return draws >= same_state ? draws - same_state : 0;
+  }
+};
+
 // Batched renderer that executes render commands
 class BatchedRenderer {
 public:
@@ -1042,21 +1100,31 @@ public:
     size_t draws = 0;
     size_t binds = 0;
     size_t creates = 0;
+    DrawBoundaryStats boundaries;
   };
 
   void render(const RenderCommandBuffer &buffer, FontManager &fonts) {
     text_effect::begin_frame();
     statistics = {}; // Reset stats
+    boundary_records.clear();
+    current_submission = {};
+    previous_submission = {};
+    seen_textures.clear();
+    same_state_run = 0;
     const auto &commands = buffer.commands();
     statistics.total_commands = commands.size();
 
-    std::optional<std::array<int, 4>> active_clip;
-    blend::Mode active_blend = blend::current();
-    std::optional<graphics::ShaderType> active_shader;
+    active_clip_.reset();
+    active_blend_ = blend::current();
+    active_shader_.reset();
+    auto &active_clip = active_clip_;
+    auto &active_blend = active_blend_;
+    auto &active_shader = active_shader_;
     size_t i = 0;
     while (i < commands.size()) {
       const auto &cmd = commands[i];
       capture::Scope attribute(cmd.entity_id, cmd.layer);
+      note_submission(cmd);
 
       switch (cmd.type) {
       case RenderPrimitiveType::Border: {
@@ -1295,21 +1363,252 @@ public:
                                static_cast<double>(statistics.binds));
     AFTERHOURS_PROFILE_COUNTER(collector, "render.creates", "count",
                                static_cast<double>(statistics.creates));
+    const auto &b = statistics.boundaries;
+    const auto boundary = [&collector](const char *name, size_t value) {
+      AFTERHOURS_PROFILE_COUNTER(collector, name, "draws",
+                                 static_cast<double>(value));
+    };
+    boundary("render.boundary.same_state", b.same_state);
+    boundary("render.boundary.texture", b.texture);
+    boundary("render.boundary.scissor", b.scissor);
+    boundary("render.boundary.shader", b.shader);
+    boundary("render.boundary.blend", b.blend);
+    boundary("render.boundary.layer", b.layer);
+    boundary("render.boundary.primitive", b.primitive);
+    boundary("render.boundary.transform", b.transform);
+    boundary("render.boundary.opaque", b.opaque);
+    boundary("render.boundary.same_texture", b.same_texture_as_previous);
+    boundary("render.boundary.distinct_textures", b.distinct_textures);
+    boundary("render.boundary.longest_run", b.longest_same_state_run);
 #endif
+    last_stats_storage() = statistics;
+    last_boundaries_storage() = boundary_records;
   }
 
   [[nodiscard]] const Stats &stats() const { return statistics; }
 
+  [[nodiscard]] const std::vector<DrawBoundary> &draw_boundaries() const {
+    return boundary_records;
+  }
+
+  static const Stats &last_stats() { return last_stats_storage(); }
+  static const std::vector<DrawBoundary> &last_draw_boundaries() {
+    return last_boundaries_storage();
+  }
+
 private:
+  static Stats &last_stats_storage() {
+    static thread_local Stats stats;
+    return stats;
+  }
+  static std::vector<DrawBoundary> &last_boundaries_storage() {
+    static thread_local std::vector<DrawBoundary> records;
+    return records;
+  }
   Stats statistics;
+  std::optional<std::array<int, 4>> active_clip_;
+  blend::Mode active_blend_ = blend::Mode::Alpha;
+  std::optional<graphics::ShaderType> active_shader_;
+  std::vector<DrawBoundary> boundary_records;
+  std::set<std::string> seen_textures;
+  size_t same_state_run = 0;
+
+  struct Submission {
+    bool present = false;
+    RenderPrimitiveType type = RenderPrimitiveType::Rectangle;
+    EntityID entity_id = -1;
+    int layer = 0;
+    std::string texture;
+    std::array<float, 3> transform{0.f, 0.f, 0.f};
+    bool opaque = false;
+    std::optional<std::array<int, 4>> clip;
+    std::uint64_t shader = 0;
+    blend::Mode blend = blend::Mode::Alpha;
+    blend::Separate separate;
+  };
+  Submission current_submission;
+  Submission previous_submission;
+
+  static std::string texture_identity(const TextureType &texture, int filter,
+                                      bool &known) {
+    known = true;
+    std::string identity = "texture:";
+#if defined(AFTER_HOURS_SOKOL)
+    if (texture.img_id == 0 && texture.view_id == 0)
+      known = false;
+    identity += std::to_string(texture.img_id) + "/" +
+                std::to_string(texture.view_id) + "/" +
+                std::to_string(texture.sampler_id);
+#elif defined(AFTER_HOURS_USE_PSX)
+    if (texture.budget_id == 0)
+      known = false;
+    identity += std::to_string(texture.budget_id);
+#else
+    if (texture.id == 0)
+      known = false;
+    identity += std::to_string(texture.id);
+#endif
+    if (filter >= 0)
+      identity += ":filter" + std::to_string(filter);
+    return known ? identity : std::string("unknown texture");
+  }
+
+  void note_submission(const RenderPrimitive &cmd) {
+#if AFTERHOURS_ENABLE_PROFILING
+    Submission next;
+    next.present = true;
+    next.type = cmd.type;
+    next.entity_id = cmd.entity_id;
+    next.layer = cmd.layer;
+    const auto transform = [&next](const auto &d) {
+      next.transform = {d.rotation, d.rotation != 0.f ? d.rot_center_x : 0.f,
+                        d.rotation != 0.f ? d.rot_center_y : 0.f};
+    };
+    bool known = true;
+    switch (cmd.type) {
+    case RenderPrimitiveType::Rectangle:
+    case RenderPrimitiveType::RoundedRectangle:
+      transform(cmd.data.rectangle);
+      break;
+    case RenderPrimitiveType::Border:
+    case RenderPrimitiveType::RectangleOutline:
+    case RenderPrimitiveType::RoundedRectangleOutline:
+      transform(cmd.data.outline);
+      break;
+    case RenderPrimitiveType::GradientRectangle:
+      transform(cmd.data.gradient);
+      break;
+    case RenderPrimitiveType::Text:
+      transform(cmd.data.text);
+      next.opaque = cmd.data.text.has_stroke || cmd.data.text.has_shadow ||
+                    cmd.data.text.effects != nullptr;
+      break;
+    case RenderPrimitiveType::TextUnits:
+      transform(cmd.data.text_units);
+      next.opaque = cmd.data.text_units.has_stroke ||
+                    cmd.data.text_units.has_shadow ||
+                    cmd.data.text_units.effects != nullptr;
+      break;
+    case RenderPrimitiveType::Image:
+      transform(cmd.data.image);
+      next.texture =
+          texture_identity(cmd.data.image.texture, cmd.data.image.filter, known);
+      next.opaque = !known;
+      break;
+    case RenderPrimitiveType::NineSlice:
+      transform(cmd.data.nine_slice);
+      next.texture = texture_identity(cmd.data.nine_slice.texture, -1, known);
+      next.opaque = !known;
+      break;
+    case RenderPrimitiveType::Custom:
+      transform(cmd.data.custom);
+      next.opaque = true;
+      break;
+    default:
+      break;
+    }
+    current_submission = std::move(next);
+#else
+    (void)cmd;
+#endif
+  }
+
+  void note_text_texture(const std::string &font_name) {
+#if AFTERHOURS_ENABLE_PROFILING
+    current_submission.texture = "font:" + font_name;
+#else
+    (void)font_name;
+#endif
+  }
+
+  void note_unit_transform(float rotation, float x, float y) {
+#if AFTERHOURS_ENABLE_PROFILING
+    current_submission.transform = {rotation, rotation != 0.f ? x : 0.f,
+                                    rotation != 0.f ? y : 0.f};
+#else
+    (void)rotation;
+    (void)x;
+    (void)y;
+#endif
+  }
 
   // A bind is the texture a draw samples; text draws bind the font texture.
   // Compiled out when profiling is off (same pattern as
   // render_counters::note_create), so disabled builds pay nothing per draw.
   void note_draw(bool binds_texture = false) {
 #if AFTERHOURS_ENABLE_PROFILING
+    Submission submission = current_submission;
+    submission.clip = active_clip_;
+    submission.shader = active_shader_
+                            ? static_cast<std::uint64_t>(active_shader_->id)
+                            : 0;
+    submission.blend = active_blend_;
+    submission.separate = blend::current_separate();
+    if (!binds_texture)
+      submission.texture.clear();
+
+    auto &stats = statistics.boundaries;
+    DrawBoundary record;
+    record.draw = statistics.draws;
+    record.type = submission.type;
+    record.entity_id = submission.entity_id;
+    record.layer = submission.layer;
+    record.texture = submission.texture;
+    if (!previous_submission.present) {
+      record.reasons = DrawBoundaryReason::First;
+      if (submission.opaque)
+        record.reasons = record.reasons | DrawBoundaryReason::Opaque;
+    } else {
+      const Submission &before = previous_submission;
+      const auto add = [&record](bool changed, DrawBoundaryReason reason) {
+        if (changed)
+          record.reasons = record.reasons | reason;
+      };
+      add(submission.texture != before.texture, DrawBoundaryReason::Texture);
+      add(submission.clip != before.clip, DrawBoundaryReason::Scissor);
+      add(submission.shader != before.shader, DrawBoundaryReason::Shader);
+      add(submission.blend != before.blend ||
+              (submission.blend == blend::Mode::CustomSeparate &&
+               !(submission.separate == before.separate)),
+          DrawBoundaryReason::Blend);
+      add(submission.layer != before.layer, DrawBoundaryReason::Layer);
+      add(submission.type != before.type, DrawBoundaryReason::Primitive);
+      add(submission.transform != before.transform,
+          DrawBoundaryReason::Transform);
+      add(submission.opaque || before.opaque, DrawBoundaryReason::Opaque);
+      if (!submission.texture.empty() &&
+          submission.texture == before.texture)
+        ++stats.same_texture_as_previous;
+    }
+    const auto count = [&record](DrawBoundaryReason reason, size_t &total) {
+      total += has_reason(record.reasons, reason) ? 1 : 0;
+    };
+    count(DrawBoundaryReason::First, stats.first);
+    count(DrawBoundaryReason::Texture, stats.texture);
+    count(DrawBoundaryReason::Scissor, stats.scissor);
+    count(DrawBoundaryReason::Shader, stats.shader);
+    count(DrawBoundaryReason::Blend, stats.blend);
+    count(DrawBoundaryReason::Layer, stats.layer);
+    count(DrawBoundaryReason::Primitive, stats.primitive);
+    count(DrawBoundaryReason::Transform, stats.transform);
+    count(DrawBoundaryReason::Opaque, stats.opaque);
+    if (record.same_state()) {
+      ++stats.same_state;
+      ++same_state_run;
+    } else {
+      same_state_run = 1;
+    }
+    stats.longest_same_state_run =
+        std::max(stats.longest_same_state_run, same_state_run);
+    if (!submission.texture.empty()) {
+      seen_textures.insert(submission.texture);
+      stats.distinct_textures = seen_textures.size();
+    }
+    boundary_records.push_back(std::move(record));
+    previous_submission = std::move(submission);
     ++statistics.draws;
-    if (binds_texture) ++statistics.binds;
+    if (binds_texture)
+      ++statistics.binds;
 #else
     (void)binds_texture;
 #endif
@@ -1333,6 +1632,7 @@ private:
                               size_t start, size_t end) {
     for (size_t i = start; i < end; ++i) {
       capture::Scope attribute(cmds[i].entity_id, cmds[i].layer);
+      note_submission(cmds[i]);
       const auto &rect = cmds[i].data.rectangle;
       const bool has_center = rect.rot_center_x != 0.f || rect.rot_center_y != 0.f;
       const float cx = has_center ? rect.rot_center_x
@@ -1358,6 +1658,7 @@ private:
                                       size_t start, size_t end) {
     for (size_t i = start; i < end; ++i) {
       capture::Scope attribute(cmds[i].entity_id, cmds[i].layer);
+      note_submission(cmds[i]);
       const auto &rect = cmds[i].data.rectangle;
       const bool has_center = rect.rot_center_x != 0.f || rect.rot_center_y != 0.f;
       const float cx = has_center ? rect.rot_center_x
@@ -1384,6 +1685,7 @@ private:
                             size_t start, size_t end) {
     for (size_t i = start; i < end; ++i) {
       capture::Scope attribute(cmds[i].entity_id, cmds[i].layer);
+      note_submission(cmds[i]);
       const auto &outline = cmds[i].data.outline;
       const bool rotated = outline.rotation != 0.f;
       if (rotated)
@@ -1416,6 +1718,7 @@ private:
                                     size_t start, size_t end) {
     for (size_t i = start; i < end; ++i) {
       capture::Scope attribute(cmds[i].entity_id, cmds[i].layer);
+      note_submission(cmds[i]);
       const auto &outline = cmds[i].data.outline;
       push_rotation(outline.rot_center_x != 0.f || outline.rot_center_y != 0.f
                         ? outline.rot_center_x
@@ -1462,6 +1765,7 @@ private:
     if (cmd.data.text.font_name && cmd.data.text.font_name[0] != '\0')
       fonts.set_active(cmd.data.text.font_name);
     Font font = fonts.get_active_font();
+    note_text_texture(fonts.active_font);
     const float fontSize = cmd.data.text.font_size;
     const float spacing = 1.0f + cmd.data.text.letter_spacing;
     const TextEffects effects = detail::unpack_text_effects(
@@ -1506,6 +1810,7 @@ private:
     if (tu.font_name && tu.font_name[0] != '\0')
       fonts.set_active(tu.font_name);
     Font font = fonts.get_active_font();
+    note_text_texture(fonts.active_font);
     const float spacing = 1.0f + tu.letter_spacing;
     const TextEffects effects = detail::unpack_text_effects(
         tu.effects, tu.has_shadow, tu.shadow_color, tu.shadow_offset_x,
@@ -1528,6 +1833,10 @@ private:
       if (u.has_gradient)
         unit.gradient =
             TextGradient{u.gradient_from, u.gradient_to, u.gradient_horizontal};
+      note_unit_transform(rotation, center_x, center_y);
+#if AFTERHOURS_ENABLE_PROFILING
+      current_submission.opaque = current_submission.opaque || u.has_gradient;
+#endif
       const int layers = text_effect::draw_layers(
           font, u.text, pos, u.font_size, spacing, u.color, stroke, unit,
           rotation, center_x, center_y);

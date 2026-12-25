@@ -34,6 +34,21 @@ already covers spot values; zones are for whole blocks of work.
 - `AFTERHOURS_PROFILE_COUNTER(collector, "Queue", "jobs", expression)` avoids evaluating
   the expression when stopped/compiled out. Direct arguments obey normal C++ evaluation.
 
+## Why a screen submitted that many draws
+
+`render.boundary.*` counters name what separated each submitted draw from the
+previous in paint order: `same_state`, `texture`, `scissor`, `shader`,
+`blend`, `layer`, `primitive`, `transform`, `opaque`, plus `same_texture`,
+`distinct_textures` and `longest_run`. Reasons combine, so they exceed the
+draw count. `BatchedRenderer::last_stats()` / `last_draw_boundaries()` keep
+the last render's records.
+
+A submitted draw isn't a GPU draw (rlgl batches underneath; sokol-gl records
+per primitive). `same_state` is the only count a coalescer could merge without
+moving paint order; high `same_texture` with zero `same_state` means an atlas
+worked and the clip or primitive changed anyway. Custom callbacks, effected
+text and handle-less images are `opaque`.
+
 ## Display
 
 Include `src/plugins/ui/profiler.h`; call
