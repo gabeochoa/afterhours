@@ -973,6 +973,41 @@ inline bool is_model_loaded(const ModelType &model) {
   return model.meshCount > 0;
 }
 
+struct ModelRayHit {
+  RayCollisionType collision;
+  int mesh = -1;
+
+  [[nodiscard]] bool hit() const { return collision.hit; }
+};
+
+// Double-sided, every triangle (broad-phase first); model.transform not applied.
+inline ModelRayHit raycast_model(RayType ray, const ModelType &model,
+                                 MatrixType transform) {
+  ModelRayHit best;
+#ifdef AFTER_HOURS_USE_RAYLIB
+  raylib::Ray native{{ray.position.x, ray.position.y, ray.position.z},
+                     {ray.direction.x, ray.direction.y, ray.direction.z}};
+  for (int i = 0; i < model.meshCount; i++) {
+    if (model.meshes[i].vertices == nullptr) continue;
+    raylib::RayCollision hit =
+        raylib::GetRayCollisionMesh(native, model.meshes[i], transform);
+    if (!hit.hit || (best.hit() && hit.distance >= best.collision.distance))
+      continue;
+    best.collision = {true, hit.distance,
+                      {hit.point.x, hit.point.y, hit.point.z},
+                      {hit.normal.x, hit.normal.y, hit.normal.z}};
+    best.mesh = i;
+  }
+#else
+  (void)ray;
+  (void)model;
+  (void)transform;
+  warn_once(0, "@notimplemented raycast_model on this backend (models are "
+               "raylib-only); nothing is hit");
+#endif
+  return best;
+}
+
 SINGLETON_FWD(ModelLibrary)
 struct ModelLibrary {
   SINGLETON(ModelLibrary)
