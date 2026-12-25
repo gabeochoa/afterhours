@@ -1251,7 +1251,7 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
     int count = (int)tray.navigable_children.size();
     tray.selection_index = std::clamp(tray.selection_index, 0, count - 1);
 
-    // Follow the mouse, or hovering an item leaves selection_index on the previous one and the next
+    // Follow the mouse, or selection stays on the prior item and the next
     // arrow press jumps somewhere unrelated.
     for (int i = 0; i < count; i++) {
       const EntityID cid = tray.navigable_children[(size_t)i];

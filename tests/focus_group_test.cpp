@@ -87,7 +87,7 @@ Screen build_screen(ImmTestHarness &h, std::vector<int> build = {0, 1, 2},
   return out;
 }
 
-} // namespace
+}
 
 TEST(a_group_is_one_stop_and_arrows_walk_it) {
   ImmTestHarness h;
@@ -107,7 +107,7 @@ TEST(a_group_is_one_stop_and_arrows_walk_it) {
   key(ctx, Action::WidgetRight);
   CHECK(ctx.has_focus(s.items[2]));
   key(ctx, Action::WidgetRight);
-  CHECK(ctx.has_focus(s.items[0])); // wraps the way a tray wraps
+  CHECK(ctx.has_focus(s.items[0]));
   key(ctx, Action::WidgetLeft);
   CHECK(ctx.has_focus(s.items[2]));
 
@@ -154,7 +154,7 @@ TEST(a_column_group_keeps_up_and_down_and_ignores_arrows_tab) {
   key(ctx, Action::WidgetUp);
   CHECK(ctx.has_focus(items[2]));
   key(ctx, Action::WidgetLeft);
-  CHECK(ctx.has_focus(items[2])); // not this group's axis, and not eaten
+  CHECK(ctx.has_focus(items[2]));
   CHECK(ctx.last_action == Action::WidgetLeft);
   ctx.last_action = Action::None;
   tab(ctx);
@@ -238,7 +238,7 @@ TEST(the_memory_is_identity_not_an_index) {
   CHECK(ctx.has_focus(s.items[1]));
 
   ctx.set_focus(s.before);
-  s = build_screen(h, {3, 2, 1, 0}, /*skip=*/1);
+  s = build_screen(h, {3, 2, 1, 0}, 1);
   CHECK(ctx.build_tab_order() ==
         std::vector<EntityID>({s.before, s.items[3], s.after}));
   s = build_screen(h, {3, 2, 1, 0});
@@ -252,7 +252,7 @@ TEST(the_memory_is_identity_not_an_index) {
 TEST(skip_tabbing_and_disabled_members_are_not_reachable) {
   ImmTestHarness h;
   auto &ctx = h.context();
-  Screen s = build_screen(h, {0, 1, 2, 3}, /*skip=*/1, /*disabled=*/2);
+  Screen s = build_screen(h, {0, 1, 2, 3}, 1, 2);
   CHECK(ctx.focus_group_members(s.group) ==
         std::vector<EntityID>({s.items[0], s.items[3]}));
   ctx.set_focus(s.items[0]);
@@ -261,7 +261,7 @@ TEST(skip_tabbing_and_disabled_members_are_not_reachable) {
 
   s = build_screen(h, {0, 1, 2, 3});
   ctx.set_focus(s.items[2]);
-  s = build_screen(h, {0, 1, 2, 3}, -1, /*disabled=*/2);
+  s = build_screen(h, {0, 1, 2, 3}, -1, 2);
   CHECK(ctx.has_focus(s.items[2]));
   run_tabbing(h);
   ctx.last_action = Action::WidgetNext;
@@ -274,7 +274,7 @@ TEST(skip_tabbing_and_disabled_members_are_not_reachable) {
 
   s = build_screen(h, {0, 1, 2, 3});
   ctx.set_focus(s.items[1]);
-  s = build_screen(h, {0, 1, 2, 3}, /*skip=*/1);
+  s = build_screen(h, {0, 1, 2, 3}, 1);
   ctx.focused_ids.clear();
   ctx.last_action = Action::WidgetNext;
   run_tabbing(h);
@@ -302,7 +302,7 @@ TEST(a_group_inside_a_scope_stays_trapped) {
   tab(ctx);
   CHECK(ctx.has_focus(in_pane.ent().id));
   tab(ctx);
-  CHECK(ctx.has_focus(items[1])); // wrapped inside the pane, at the member
+  CHECK(ctx.has_focus(items[1]));
   key(ctx, Action::WidgetRight);
   CHECK(ctx.has_focus(items[2]));
   shift_tab(ctx);
@@ -336,13 +336,13 @@ TEST(a_scope_inside_a_group_gets_its_own_stop) {
   key(ctx, Action::WidgetRight);
   CHECK(ctx.has_focus(c.ent().id));
   key(ctx, Action::WidgetRight);
-  CHECK(ctx.has_focus(b.ent().id)); // arrows aren't a way out of a scope
+  CHECK(ctx.has_focus(b.ent().id));
   tab(ctx);
   CHECK(ctx.has_focus(b.ent().id));
 
   ctx.set_focus(a.ent().id);
   key(ctx, Action::WidgetRight);
-  CHECK(ctx.has_focus(d.ent().id)); // the outside slice skips the scope
+  CHECK(ctx.has_focus(d.ent().id));
   tab(ctx);
   CHECK(ctx.has_focus(b.ent().id));
 }
@@ -505,7 +505,7 @@ TEST(a_text_field_in_a_column_keeps_its_arrows) {
   key(ctx, Action::WidgetDown);
   CHECK(ctx.has_focus(field->id));
   key(ctx, Action::WidgetDown);
-  CHECK(ctx.has_focus(field->id)); // the field's caret, not the group
+  CHECK(ctx.has_focus(field->id));
   ctx.last_action = Action::None;
   tab(ctx);
   CHECK(ctx.has_focus(after));
@@ -536,7 +536,7 @@ TEST(initial_focus_lands_on_the_first_stop) {
   EntityHelper::get_default_collection().singletonMap.erase(
       components::get_type_id<UIContext<Action>>());
   CHECK(ctx.has_focus(first.ent().id));
-  CHECK(!ctx.has_interacted); // a grab still isn't an interaction
+  CHECK(!ctx.has_interacted);
 
   ImmTestHarness h2;
   auto &ctx2 = h2.context();
@@ -647,12 +647,12 @@ TEST(visual_order_walks_a_group_the_way_it_looks) {
 
   ctx.set_focus(before.ent().id);
   tab(ctx);
-  CHECK(ctx.has_focus(items[0])); // tree: the one on the right
+  CHECK(ctx.has_focus(items[0]));
   ctx.tab_order_mode = TabOrderMode::Visual;
   ctx.reset();
   ctx.set_focus(before.ent().id);
   tab(ctx);
-  CHECK(ctx.has_focus(items[2])); // visual: the one on the left
+  CHECK(ctx.has_focus(items[2]));
   key(ctx, Action::WidgetRight);
   CHECK(ctx.has_focus(items[1]));
   key(ctx, Action::WidgetRight);
@@ -798,7 +798,7 @@ TEST(a_group_can_be_its_own_scope) {
   key(ctx, Action::WidgetRight);
   CHECK(ctx.has_focus(items[1]));
   tab(ctx);
-  CHECK(ctx.has_focus(items[1])); // the only stop its scope has
+  CHECK(ctx.has_focus(items[1]));
 }
 
 
@@ -812,7 +812,7 @@ TEST(a_mirrored_row_arrows_the_way_it_looks) {
       UICollectionHolder::getEntityForID(s.items[0]).asE().get<UIComponent>().rect().x;
   const float last_x =
       UICollectionHolder::getEntityForID(s.items[2]).asE().get<UIComponent>().rect().x;
-  CHECK(first_x > last_x); // the row really did mirror
+  CHECK(first_x > last_x);
   ctx.set_focus(s.items[1]);
   key(ctx, Action::WidgetRight);
   CHECK(ctx.has_focus(s.items[0]));
@@ -924,7 +924,7 @@ void check_shot_pixels(bool batched) {
 
 }
 
-} // namespace
+}
 
 TEST(the_ring_sits_on_the_remembered_member_in_both_renderers) {
   check_shot_pixels(false);

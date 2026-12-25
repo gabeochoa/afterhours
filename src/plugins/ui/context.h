@@ -120,7 +120,7 @@ enum struct TabOrderMode { Tree, Visual };
 namespace detail {
 static inline RectangleType apply_ancestor_transform(const Entity &entity,
                                                      RectangleType rect);
-} // namespace detail
+}
 
 // The focusable ids for one frame, in a flat buffer that keeps its
 // capacity. This was a std::set cleared and refilled every frame, which
