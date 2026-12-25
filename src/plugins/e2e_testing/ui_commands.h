@@ -71,11 +71,10 @@ enum struct UIVisibility {
   Rendered,
   RenderedPartiallyVisible,
   Clickable,
-  // Built most recently, on screen or not (Any counts ghosts).
   BuiltLastFrame,
 };
 
-// Latest live stamp; no record -> rendered flag.
+// No record: rendered flag.
 using BuiltLedger = std::unordered_map<EntityID, bool>;
 inline BuiltLedger built_ledger() {
   std::unordered_map<EntityID, size_t> stamps;
@@ -193,7 +192,6 @@ inline std::string describe_candidates(RefEntities &candidates) {
   return list;
 }
 
-// Screen order (x,y,id).
 inline void sort_ui_candidates(RefEntities &candidates) {
   std::sort(candidates.begin(), candidates.end(),
             [](const RefEntity &a, const RefEntity &b) {
@@ -205,7 +203,6 @@ inline void sort_ui_candidates(RefEntities &candidates) {
             });
 }
 
-// Trailing #n only.
 struct IndexedName {
   std::string name;
   std::optional<size_t> nth;
@@ -1980,9 +1977,7 @@ struct HandleExpectNoUICommand : System<PendingE2ECommand> {
   }
 };
 
-// Marks read most recent build once, no retry/checkpoint; traces sample
-// every frame. Ambiguous fails. Marks drop at script boundary/reset.
-// mark_ui/expect_ui_mark/trace_ui_gap/trace_scroll: see docs/plugins.md.
+// Marks once, traces every frame; ambiguous fails.
 struct HandleUiMarkCommands : System<PendingE2ECommand> {
   struct Marked {
     std::string spec;
@@ -2316,7 +2311,7 @@ private:
       trace_offsets_.push_back(axis == 'y' ? offset.y : offset.x);
     }
 
-    if (--trace_left_ > 0) return; // running: sampled again next frame
+    if (--trace_left_ > 0) return;
     if (!gap) {
       int moving = 0;
       float worst = 0.f;

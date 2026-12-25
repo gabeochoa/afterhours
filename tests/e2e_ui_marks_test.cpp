@@ -109,7 +109,7 @@ PendingE2ECommand pending(std::string name, std::vector<std::string> args) {
   return cmd;
 }
 
-} // namespace
+}
 
 TEST(a_mark_holds_widgets_still_and_measures_a_move) {
   Scene scene;
@@ -201,7 +201,7 @@ TEST(a_mark_reads_once_and_does_not_leak_across_scripts) {
   CHECK(expect.error_message.find("320") != std::string::npos);
 
   auto boundary = pending("__end_of_script", {});
-  boundary.consume(); // the runner consumes it itself
+  boundary.consume();
   handler.for_each_with(scene.h.root(), boundary, 0.f);
   auto leaked = pending("expect_ui_mark", {"before", "same"});
   handler.for_each_with(scene.h.root(), leaked, 0.f);
