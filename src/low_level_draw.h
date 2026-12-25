@@ -375,12 +375,11 @@ inline void enable_shader(graphics::ShaderType shader) {
 }
 inline void disable_shader() { detail_lowlevel::backend_disable_shader(); }
 
-// Matrix stack and depth/culling are the caller's; faces are counter-clockwise
-// from outside. Tiling past 1 needs TEXTURE_WRAP_REPEAT on the texture.
+// Caller owns matrix/depth/culling; faces wind counter-clockwise outside.
+// Tiling past 1 needs TEXTURE_WRAP_REPEAT.
 
 namespace detail_lowlevel {
 
-// Corners around the quad; a is image top-left, then (0,v), (u,v), (u,0).
 inline void emit_textured_quad(Vector3Type a, Vector3Type b,
                                Vector3Type c, Vector3Type d, float tile_u,
                                float tile_v) {

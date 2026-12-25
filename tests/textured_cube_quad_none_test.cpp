@@ -1,4 +1,3 @@
-// Record-only: named draw, tint, tiling, and every UV.
 #define AFTER_HOURS_USE_NONE
 #include <afterhours/src/low_level_draw.h>
 
@@ -36,7 +35,7 @@ int main() {
   printf("cube: records=%d vertices=%d uvs=%d max_uv=%g,%g %s\n", cubes,
          vertices, uvs, max_u, max_v, tiling.c_str());
   assert(cubes == 1);
-  assert(vertices == 24); // six faces, four corners
+  assert(vertices == 24);
   assert(uvs == 24);
   assert(max_u == 18 && max_v == 14);
   assert(tiling == "tile=18,1,14");

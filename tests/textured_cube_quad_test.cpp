@@ -1,4 +1,4 @@
-// Asymmetric checker, culling and depth on: winding, clamp, and V flips all show.
+// Asymmetric checker + culling/depth expose winding and UV flips.
 
 #include <cmath>
 #include <cstdio>
