@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <mutex>
 
 namespace afterhours {
 
@@ -92,6 +93,11 @@ inline Clock &clock() {
   static Clock c;
   return c;
 }
+// The shared frame clock needs a lock; button state stays single-threaded.
+inline std::mutex &clock_mutex() {
+  static std::mutex m;
+  return m;
+}
 inline MouseButtonEdgeState &state() {
   static MouseButtonEdgeState s;
   return s;
@@ -101,6 +107,7 @@ inline MouseButtonEdgeState &state() {
 // The frame readers are in, opening a new one if a boundary closed
 // the last.
 inline std::uint64_t frame() {
+  std::lock_guard<std::mutex> lock(detail::clock_mutex());
   auto &c = detail::clock();
   if (c.closed) {
     ++c.frame;
@@ -113,6 +120,7 @@ inline std::uint64_t frame() {
 // one loop is fine, since the second boundary closes an already
 // closed frame and no reader runs in between.
 inline void close_frame() {
+  std::lock_guard<std::mutex> lock(detail::clock_mutex());
   auto &c = detail::clock();
   c.boundary_seen = true;
   c.closed = true;
@@ -122,6 +130,7 @@ inline void close_frame() {
 // has shown us a real boundary, runs don't advance the frame on their
 // own, so a second manager in the same frame still sees the press.
 inline void begin_run() {
+  std::lock_guard<std::mutex> lock(detail::clock_mutex());
   auto &c = detail::clock();
   if (c.closed) {
     ++c.frame;
@@ -134,6 +143,7 @@ inline void begin_run() {
 // Drivers with their own clock can move it forward. It never rewinds,
 // so a stale stamp can't drag the frame behind a sample.
 inline void advance_to(const std::uint64_t next) {
+  std::lock_guard<std::mutex> lock(detail::clock_mutex());
   auto &c = detail::clock();
   if (next > c.frame) {
     c.frame = next;

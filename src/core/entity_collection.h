@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -36,8 +37,51 @@ using EntityAllocator = std::allocator<EntityType>;
 using Entities = std::vector<EntityType, EntityAllocator>;
 using RefEntities = std::vector<RefEntity>;
 
-// EntityCollection: Storage container for entities, handles, and related data.
-// Supports multiple independent collections for multi-threaded scenarios.
+namespace detail {
+
+// Live = an entity entered and no reset emptied it.
+struct CollectionIdentity {
+  std::atomic<bool> live{false};
+
+  CollectionIdentity();
+  ~CollectionIdentity();
+  CollectionIdentity(const CollectionIdentity &) = delete;
+  CollectionIdentity &operator=(const CollectionIdentity &) = delete;
+};
+
+// Leaked: the default collection unregisters during static destruction.
+inline std::mutex &collections_mutex() {
+  static std::mutex *m = new std::mutex();
+  return *m;
+}
+inline std::set<CollectionIdentity *> &collections() {
+  static auto *all = new std::set<CollectionIdentity *>();
+  return *all;
+}
+inline CollectionIdentity::CollectionIdentity() {
+  std::lock_guard<std::mutex> lock(collections_mutex());
+  collections().insert(this);
+}
+inline CollectionIdentity::~CollectionIdentity() {
+  std::lock_guard<std::mutex> lock(collections_mutex());
+  collections().erase(this);
+}
+
+// Both locks span the check and restart, closing the race window.
+inline bool restart_entity_ids_if_alone(CollectionIdentity &self) {
+  std::lock_guard<std::mutex> registry(collections_mutex());
+  std::lock_guard<std::mutex> identity(free_entity_ids_mutex());
+  for (const CollectionIdentity *other : collections())
+    if (other != &self && other->live.load())
+      return false;
+  free_entity_ids().clear();
+  ENTITY_ID_GEN.store(0);
+  return true;
+}
+
+}
+
+// One thread owns a collection at a time (docs/concurrent-worlds.md).
 struct EntityCollection {
   Entities entities_DO_NOT_USE;
   Entities temp_entities;
@@ -60,6 +104,15 @@ struct EntityCollection {
   Entities entity_pool_;
   size_t max_pool_size_ = 0;
   std::uint64_t session_generation_ = 0;
+  std::unique_ptr<detail::CollectionIdentity> identity_ =
+      std::make_unique<detail::CollectionIdentity>();
+
+  // Moved-from and reused: register afresh.
+  detail::CollectionIdentity &identity() {
+    if (!identity_)
+      identity_ = std::make_unique<detail::CollectionIdentity>();
+    return *identity_;
+  }
 
   // Level scopes activated on this collection, innermost last (see
   // level_scope.h). The stack lives on the collection rather than in
@@ -79,12 +132,13 @@ struct EntityCollection {
   // Counters for the scaling test. An increment next to work that already
   // costs a virtual call or a std::function is not worth hiding behind a
   // define, and a claim about complexity nobody can count is just a claim.
+  // Atomic process-wide totals, not per-world answers.
   struct Stats {
-    std::size_t index_considers = 0; // entities examined during a rebuild
-    std::size_t index_rebuilds = 0;  // passes over the entity vector
-    std::size_t bucket_resolves = 0; // handles turned back into entities
-    std::size_t membership_rebuilds = 0;
-    std::size_t membership_candidates = 0;
+    std::atomic<std::size_t> index_considers{0};
+    std::atomic<std::size_t> index_rebuilds{0};
+    std::atomic<std::size_t> bucket_resolves{0};
+    std::atomic<std::size_t> membership_rebuilds{0};
+    std::atomic<std::size_t> membership_candidates{0};
   };
   static Stats &stats() {
     static Stats s;
@@ -373,7 +427,10 @@ struct EntityCollection {
   // Assign a stable slot in this collection, whether it owns the entity or
   // only aliases it. Also updates the O(1) `EntityID -> slot` mapping.
   void assign_slot_to_entity(const EntityType &sp) {
-    if (!sp || slot_for(*sp) != EntityHandle::INVALID_SLOT)
+    if (!sp)
+      return;
+    identity().live.store(true);
+    if (slot_for(*sp) != EntityHandle::INVALID_SLOT)
       return;
     if (!sp->ah_owner_collection)
       sp->ah_owner_collection = this;
@@ -522,6 +579,8 @@ struct EntityCollection {
   }
 
   Entity &createEntityWithOptions(const CreationOptions &options) {
+    // Before allocating, so a concurrent reset sees this world live.
+    identity().live.store(true);
     if (temp_entities.capacity() == 0) [[unlikely]]
       reserve_temp_space();
 
@@ -600,24 +659,21 @@ struct EntityCollection {
     const ComponentID id = components::get_type_id<Component>();
     const auto it = singletonMap.find(id);
     if (it == singletonMap.end()) {
-      // Warn once per component id, not every frame — a missing singleton is
-      // queried per-frame and would otherwise flood the log.
-      static std::unordered_set<ComponentID> warned;
-      if (warned.insert(id).second) {
+      static std::atomic<bool> warned{false};
+      if (!warned.exchange(true)) {
         log_warn("Singleton map is missing value for component {} ({}). Did "
                  "you register this component previously?",
                  id, type_name<Component>());
       }
-      // Return a reference to a static dummy entity to avoid crash
-      // This should never happen in proper usage, but prevents segfault
-      static Entity dummy_entity;
+      // No id, so a reset can't collide with it.
+      static Entity dummy_entity{EntityID{-1}};
       return dummy_entity;
     }
     auto *entity_ptr = it->second;
     if (!entity_ptr) {
       log_error("Singleton map contains null pointer for component {} ({})", id,
                 type_name<Component>());
-      static Entity dummy_entity;
+      static Entity dummy_entity{EntityID{-1}};
       return dummy_entity;
     }
     return *entity_ptr;
@@ -847,22 +903,32 @@ public:
     // from shutdown() or a session reset. A scope left on the stack
     // would stamp whatever the next session creates with a dead load.
     level_scope_stack_.clear();
+    identity().live.store(false);
   }
 
   std::uint64_t session_generation() const { return session_generation_; }
 
+  // Identical ids alone; beside a neighbour, only own ids recycle.
   void reset_for_new_session() {
+    std::vector<EntityID> owned_ids;
+    std::unordered_set<const Entity *> seen;
+    for (const Entities *list : {&entities_DO_NOT_USE, &temp_entities})
+      for (const auto &sp : *list)
+        if (sp && owns(*sp) && seen.insert(sp.get()).second)
+          owned_ids.push_back(sp->id);
+
     delete_all_entities_NO_REALLY_I_MEAN_ALL();
     slots.clear();
     free_slots.clear();
     id_to_slot.clear();
-    detail::clear_free_entity_ids();
     entity_pool_.clear();
     for (auto &[_, idx] : indexes)
       idx->clear();
     indexed_version = static_cast<std::size_t>(-1);
     ++version;
-    ENTITY_ID_GEN.store(0);
+    if (!detail::restart_entity_ids_if_alone(identity()))
+      for (const EntityID id : owned_ids)
+        detail::free_entity_id(id);
     ++session_generation_;
   }
 
@@ -939,6 +1005,7 @@ public:
     for (auto &sp : entities_DO_NOT_USE) {
       if (!sp)
         continue;
+      identity().live.store(true);
       if (sp->cleanup)
         continue;
       for (size_t c = sp->componentSet.next_set(0); c < max_num_components;

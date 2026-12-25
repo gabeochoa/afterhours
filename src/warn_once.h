@@ -16,6 +16,7 @@
 // Separate from logging.h on purpose. That header is on the ECS core path and
 // goes out of its way to avoid heavy includes; this needs <set>.
 
+#include <mutex>
 #include <set>
 #include <utility>
 
@@ -24,6 +25,8 @@
 namespace log_detail {
 template <typename Key> inline bool warn_gate(const void *site, Key key) {
   static std::set<std::pair<const void *, Key>> seen;
+  static std::mutex mutex;
+  std::lock_guard<std::mutex> lock(mutex);
   return seen.insert({site, std::move(key)}).second;
 }
 } // namespace log_detail
