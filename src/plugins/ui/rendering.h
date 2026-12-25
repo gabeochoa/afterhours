@@ -28,6 +28,7 @@
 #include "../texture_manager.h"
 #include "components.h"
 #include "context.h"
+#include "frame_counters.h"
 #include "fmt/format.h"
 #include "render_primitives.h"
 #include "systems.h"
@@ -2500,6 +2501,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       std::optional<blend_scope> blend;
       if (entity.has<HasBlend>())
         blend.emplace(entity.get<HasBlend>().mode);
+      detail::current_counters.drawn++;
       render_me(context, font_manager, entity);
       blend.reset();
       if (shaded)
@@ -3448,6 +3450,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       const bool blended = entity.has<HasBlend>();
       if (blended)
         buffer.add_blend_start(entity.get<HasBlend>().mode, layer, entity.id);
+      detail::current_counters.drawn++;
       collect_me(buffer, context, font_manager, entity, layer);
       if (blended)
         buffer.add_blend_end(layer, entity.id);

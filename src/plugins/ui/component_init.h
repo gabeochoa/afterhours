@@ -19,6 +19,7 @@
 #include "context.h"
 #include "selectable_text.h"
 #include "entity_management.h"
+#include "frame_counters.h"
 #include "fmt/format.h"
 
 namespace afterhours {
@@ -881,6 +882,7 @@ inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
                            bool enable_color = false,
                            const std::string &debug_name = "") {
   auto [entity, parent] = ep_pair;
+  ui::detail::current_counters.built++;
   detail::overwrite_defaults(ctx, config, component_type, enable_color);
   detail::validate_config(config, debug_name);
   return detail::add_missing_components(ctx, entity, parent, config,

@@ -2,6 +2,7 @@
 
 // Re-export layout types and core components for backwards compatibility
 #include "ui/components.h"
+#include "ui/frame_counters.h"
 #include "ui/layout_types.h"
 #include "ui/text_selection.h"
 #include "ui/ui_collection.h"
@@ -2140,6 +2141,7 @@ struct AutoLayout {
   }
 
   void compute_rect_bounds(UIComponent &widget) {
+    detail::current_counters.laid_out++;
     // log_trace("computing rect bounds for {}", widget);
 
     Vector2Type offset = Vector2Type{0.f, 0.f};

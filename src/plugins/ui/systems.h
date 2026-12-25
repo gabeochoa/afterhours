@@ -20,6 +20,7 @@
 #include "text_measure.h"
 #include "fmt/format.h"
 #include "theme.h"
+#include "frame_counters.h"
 #include "ui_collection.h"
 #if __has_include(<magic_enum/magic_enum.hpp>)
 #include <magic_enum/magic_enum.hpp>
@@ -274,6 +275,7 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &entity, UIContext<InputAction> &context,
                              float dt) override {
     context.render_cmds.clear();
+    reset_frame_counters();
     context.focus_order.clear();
     context.dt = dt;
     context.last_action = InputAction::None;
