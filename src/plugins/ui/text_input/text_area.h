@@ -183,6 +183,9 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         pixels(static_cast<float>(capped) * line_height + vertical_padding);
   }
 
+  const auto requested_bevel = config.bevel_config;
+  config.bevel_config.reset();
+
   config.flex_direction = FlexDirection::Column;
   init_component(ctx, ep_pair, config, ComponentType::TextInput, false,
                  "text_area");
@@ -213,9 +216,11 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   if (config.color_usage == Theme::Usage::Custom &&
       config.custom_color.has_value())
     field_config.with_custom_background(config.custom_color.value());
-  if (!field_config.has_border())
+  if (!field_config.has_border() && !requested_bevel)
     field_config.with_border(ctx.theme.control_border(ctx.theme.secondary),
                              1.f);
+  if (requested_bevel)
+    field_config.with_bevel(*requested_bevel);
   auto field_result = div(ctx, mk(entity, 0), field_config);
 
   auto &field_entity = field_result.ent();
@@ -307,12 +312,11 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   const bool gained_focus = !state.is_focused && (field_has_focus || parent_has_focus);
   state.is_focused = !state.disabled && (field_has_focus || parent_has_focus);
 
-  // The focus ring text_input has always had: a 2px accent border while
-  // focused, over the 1px default border on the field config.
   if (state.is_focused) {
-    field_entity.template addComponentIfMissing<HasBorder>();
-    field_entity.template get<HasBorder>().border =
-        Border::all(ctx.theme.accent, pixels(2.0f));
+    if (const auto border = config.resolved_text_focus_border(ctx.theme)) {
+      field_entity.template addComponentIfMissing<HasBorder>();
+      field_entity.template get<HasBorder>().border = *border;
+    }
   }
 
   if (gained_focus || state.last_scroll_cursor_position != state.cursor_position ||
