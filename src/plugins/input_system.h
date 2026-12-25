@@ -26,7 +26,6 @@
 
 #include "synthetic_input.h"
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-// Downstream tests expect harness spellings from this header.
 #include "e2e_testing/test_input.h"
 #endif
 
@@ -65,7 +64,6 @@ struct input : developer::Plugin {
     }
 
    private:
-    // No-mouse backend: false, unless armed.
     static bool sample_mouse_button_down(const int button) {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
         return is_mouse_button_down(button);
@@ -79,8 +77,7 @@ struct input : developer::Plugin {
     // frame already has a sample. InputSystem and LayeredInputSystem
     // call the no-argument form at the start of their tick, and readers
     // sample lazily if they get there first. Sampling goes through
-    // is_mouse_button_down, so with synthetic input armed buttons 0-2 read
-    // the injector and buttons 3-7 read false instead of leaking the real
+    // is_mouse_button_down, armed injector not real
     // mouse. A caller numbering frames on its own clock while a
     // SystemManager also runs can't stamp a frame nobody reads, because
     // advance_to only ever moves the shared clock forward.
@@ -192,7 +189,7 @@ struct input : developer::Plugin {
         return raylib::IsMouseButtonDown(button);
     }
     static bool is_mouse_button_pressed(const MouseButton button) {
-        // Armed, the injector already answers every reader in the
+        // Armed, injector answers every reader in the
         // frame; outside it the backend is raylib::IsMouseButtonPressed,
         // which is broken on macOS (glfwSwapBuffers pumps Cocoa events
         // before PollInputEvents copies current to previous), so the
@@ -208,8 +205,7 @@ struct input : developer::Plugin {
         return synthetic_input::queued::is_gamepad_available(
             id, raylib::IsGamepadAvailable);
     }
-    // False when there's no window and with synthetic input armed, where
-    // the driver is the only source of input and a real window losing focus mustn't
+    // False armed: driver only, real focus loss mustn't
     // blank it. The layered system only acts on having seen focus and then
     // losing it, so a run that never reports focus polls normally.
     static bool is_window_focused() {
@@ -774,7 +770,6 @@ struct input : developer::Plugin {
     }
 
 #else
-    // ── No backend — stubs, plus synthetic input when armed ──
     using MousePosition = MyVec2;
     using KeyCode = int;
     using GamepadID = int;

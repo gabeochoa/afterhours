@@ -1,4 +1,3 @@
-// Synthetic wheel through real HandleScrollInput, no e2e.
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 #error "this test is the non-e2e proof; do not compile it with the e2e macro"
 #endif
@@ -94,7 +93,7 @@ int main() {
   CHECK(synth::post(synth::MouseMove{50.f, 50.f}));
   CHECK(synth::post(synth::MouseWheel{0.f, -1.f}));
   frame();
-  CHECK(scroll.scroll_target.y == 20.f); // one notch, natural direction
+  CHECK(scroll.scroll_target.y == 20.f);
 
   CHECK(synth::begin_frame());
   frame();
@@ -105,7 +104,7 @@ int main() {
     synth::post(synth::MouseWheel{0.f, -1.f});
     frame();
   }
-  CHECK(scroll.scroll_target.y == 1800.f); // content 2000 - viewport 200
+  CHECK(scroll.scroll_target.y == 1800.f);
   for (int i = 0; i < 200; ++i) {
     synth::begin_frame();
     synth::post(synth::MouseWheel{0.f, 1.f});

@@ -1,4 +1,3 @@
-// No e2e macro; doubled hardware proves boundary both ways.
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 #error "this test is the non-e2e proof; do not compile it with the e2e macro"
 #endif
@@ -37,7 +36,7 @@ struct Hardware {
   bool gamepad = true;
 };
 Hardware hw;
-} // namespace
+}
 
 namespace raylib {
 Vector2 GetMouseDelta() { return {1.f, 1.f}; }
@@ -67,7 +66,7 @@ float GetGamepadAxisMovement(int, int) { return 0.25f; }
 const char *GetGamepadName(int) { return "real controller"; }
 int GetGamepadAxisCount(int) { return 4; }
 int GetGamepadButtonPressed() { return 9; }
-} // namespace raylib
+}
 
 int main() {
   std::printf("=== synthetic input, no e2e macro ===\n\n");
@@ -101,8 +100,8 @@ int main() {
 
   synth::arm();
   CHECK(synth::armed());
-  CHECK(!input::is_key_pressed(keys::S)); // stale, cleared by arm()
-  CHECK(!input::is_key_down(keys::H));    // hardware key suppressed
+  CHECK(!input::is_key_pressed(keys::S));
+  CHECK(!input::is_key_down(keys::H));
   CHECK(!input::is_mouse_button_down(0));
   CHECK(!input::is_window_focused());
   CHECK(input::get_mouse_wheel_move() == 0.f);
@@ -112,11 +111,11 @@ int main() {
   CHECK(synth::post(synth::MouseMove{400.f, 300.f}));
   CHECK(input::get_mouse_position().x == 400.f);
   CHECK(graphics::get_mouse_position().y == 300.f);
-  CHECK(input::get_mouse_delta().x == 0.f); // first position, no previous
+  CHECK(input::get_mouse_delta().x == 0.f);
   CHECK(synth::post(synth::MouseMove{412.f, 290.f}));
   CHECK(input::get_mouse_delta().x == 12.f);
   CHECK(input::get_mouse_delta().y == -10.f);
-  CHECK(input::get_mouse_delta().x == 12.f); // stable within the frame
+  CHECK(input::get_mouse_delta().x == 12.f);
 
   CHECK(synth::post(
       synth::MouseWheel{0.f, -4.f, WheelDeltaKind::Precise}));
@@ -134,17 +133,17 @@ int main() {
   CHECK(synth::post(synth::MouseWheel{0.f, -2.f}));
   CHECK(synth::begin_frame());
   CHECK(synth::begin_frame());
-  CHECK(input::get_mouse_wheel_move() == 0.f); // never read, still dropped
+  CHECK(input::get_mouse_wheel_move() == 0.f);
 
   CHECK(synth::post(synth::MouseButton{0, true}));
   CHECK(input::is_mouse_button_pressed(0));
-  CHECK(graphics::is_mouse_button_pressed(0)); // multi-reader edge
+  CHECK(graphics::is_mouse_button_pressed(0));
   CHECK(input::is_mouse_button_down(0));
-  CHECK(synth::post(synth::MouseButton{0, true})); // no new edge invented
+  CHECK(synth::post(synth::MouseButton{0, true}));
   CHECK(synth::begin_frame());
-  CHECK(!input::is_mouse_button_pressed(0)); // read, so not re-raised
+  CHECK(!input::is_mouse_button_pressed(0));
   CHECK(synth::post(synth::MouseMove{900.f, 700.f}));
-  CHECK(input::is_mouse_button_down(0)); // held wherever the cursor went
+  CHECK(input::is_mouse_button_down(0));
   CHECK(synth::post(synth::MouseButton{0, false}));
   CHECK(input::is_mouse_button_released(0));
   CHECK(input::is_mouse_button_up(0));
@@ -170,9 +169,9 @@ int main() {
 
   CHECK(synth::post(synth::Key{keys::LEFT_SHIFT, true, true}));
   CHECK(input::is_key_down(keys::LEFT_SHIFT));
-  CHECK(!input::is_key_pressed(keys::LEFT_SHIFT)); // held is not a press
+  CHECK(!input::is_key_pressed(keys::LEFT_SHIFT));
   CHECK(synth::post(synth::KeyTap{keys::S}));
-  CHECK(!input::is_key_pressed(keys::S)); // the queue's one-frame delay
+  CHECK(!input::is_key_pressed(keys::S));
   CHECK(synth::begin_frame());
   CHECK(input::is_key_pressed(keys::S));
   CHECK(graphics::is_key_pressed(keys::S));
@@ -184,7 +183,7 @@ int main() {
   CHECK(synth::post(synth::Key{keys::LEFT_SHIFT, false}));
   CHECK(!input::is_key_down(keys::LEFT_SHIFT));
 
-  CHECK(synth::post_text("a\xc3\xa9z")); // a, e-acute, z
+  CHECK(synth::post_text("a\xc3\xa9z"));
   CHECK(input::get_char_pressed() == 'a');
   CHECK(graphics::get_char_pressed() == 0xE9);
   CHECK(input::get_char_pressed() == 'z');
@@ -193,9 +192,9 @@ int main() {
   CHECK(synth::post(synth::Pinch{0.02f}));
   CHECK(input::is_pinching());
   CHECK(std::fabs(input::get_pinch_delta() - 0.02f) < 1e-6f);
-  CHECK(input::get_pinch_delta() == 0.f); // drained, like the hardware one
+  CHECK(input::get_pinch_delta() == 0.f);
 
-  CHECK(!synth::post(synth::GamepadButton{0, 7, true})); // not connected
+  CHECK(!synth::post(synth::GamepadButton{0, 7, true}));
   CHECK(synth::post(synth::GamepadConnection{0, true}));
   CHECK(input::is_gamepad_available(0));
   CHECK(synth::post(synth::GamepadButton{
@@ -225,7 +224,7 @@ int main() {
   CHECK(!synth::post(synth::Pinch{nan}));
   CHECK(!synth::post(synth::GamepadConnection{99, true}));
   CHECK(!synth::post_text("\xff"));
-  CHECK(input::get_mouse_position().x == 50.f); // nothing above landed
+  CHECK(input::get_mouse_position().x == 50.f);
 
   CHECK(synth::post(synth::MouseButton{0, true}));
   CHECK(synth::post(synth::Key{keys::S, true, true}));
@@ -233,7 +232,7 @@ int main() {
   CHECK(synth::post_text("x"));
   synth::disarm();
   CHECK(!synth::armed());
-  CHECK(input::get_mouse_position().x == 11.f); // hardware again
+  CHECK(input::get_mouse_position().x == 11.f);
   CHECK(input::get_mouse_wheel_move() == 3.f);
   CHECK(!input::is_key_down(keys::S));
   CHECK(input::is_key_down(keys::H));

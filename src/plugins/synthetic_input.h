@@ -1,18 +1,4 @@
-// Synthetic input below e2e, runtime-armed.
-// Boundary: default off; no env/arg/file/socket/IPC/command arms it, only
-// a direct arm() call (exposing that remotely is the app's own surface).
-// Disarmed post() refuses and readers are hardware; armed is synthetic
-// ONLY, real input suppressed, disarm() drops held state. Exception:
-// e2e builds keep keys/gamepads additive.
-// Frame: arm(); per frame begin_frame(), post(...), systems; disarm().
-// begin_frame ages edges (unread survives one reset; press visible next
-// frame). Input thread only, not thread-safe.
-//
-//
-//
-//
-//
-//
+// Default off; only direct arm(), armed synthetic-only, input thread.
 #pragma once
 
 #include "../logging.h"
@@ -60,7 +46,7 @@ static_assert(HasPosition<Position>, "Position must satisfy HasPosition");
 namespace detail {
 inline bool armed_state = false;
 
-// Armed, or e2e build additive keys/gamepads; mouse/wheel/text armed-only.
+// Mouse/wheel/text armed-only; e2e keys/gamepads additive.
 inline bool injected_keys_visible() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
   return true;
@@ -68,11 +54,11 @@ inline bool injected_keys_visible() {
   return armed_state;
 #endif
 }
-} // namespace detail
+}
 
 [[nodiscard]] inline bool armed() { return detail::armed_state; }
 
-// Low level (e2e: testing::input_injector). Apps use post(): it validates.
+// Apps use post(): it validates.
 namespace injector {
 // TODO: support customization
 inline constexpr int GAMEPAD_COUNT = 8;
@@ -82,9 +68,7 @@ inline constexpr int GAMEPAD_AXIS_COUNT = 6;
 namespace detail {
 inline std::array<bool, 512> synthetic_keys{};
 inline std::array<int, 512> synthetic_press_count{};
-// Frames an injected press waits before consume_press reports it. A script
-// that presses and asserts in the same step sees nothing -- put a `wait`
-// between them.
+// Press visible next frame.
 inline std::array<int, 512> synthetic_press_delay{};
 inline std::array<int, 512> synthetic_release_count{};
 inline std::array<int, 512> synthetic_release_delay{};
@@ -96,27 +80,20 @@ inline void note_unread_press(std::string label) {
 }
 
 struct MouseState {
-  Position pos{}; // Uses Position from concepts.h (satisfies HasPosition)
+  Position pos{};
   Position delta{};
   bool active = false;
-  bool left_down = false;     // Matches UI convention
-  bool right_down = false;    // Right button (button index 1)
-  bool middle_down = false;   // Middle button (button index 2)
-  bool just_pressed = false;  // Matches UI convention
-  bool just_released = false; // Matches UI convention
-  int press_frames = 0;       // Frame counter for multi-frame clicks
-  bool auto_release = false;  // When true, release after press_frames expires
-  // Set by is_mouse_button_pressed(). The press survives one reset so a reader
-  // that runs before the injecting command still sees it; once someone has
-  // actually read it that survival is over, or the edge fires twice.
+  bool left_down = false;
+  bool right_down = false;
+  bool middle_down = false;
+  bool just_pressed = false;
+  bool just_released = false;
+  int press_frames = 0;
+  bool auto_release = false;
+  // Read ends one-reset survival, or edge fires twice.
   bool press_read = false;
-  // The middle button carries its own edge: is_mouse_button_pressed(2) is a
-  // separate question from the left one, and callers bind to it directly.
   bool middle_just_pressed = false;
   bool middle_press_read = false;
-  // The right button carries the same pair of edges, plus release edges for
-  // both non-left buttons: without them is_mouse_button_pressed(1) could
-  // never be true for synthetic input.
   bool right_just_pressed = false;
   bool right_press_read = false;
   bool right_just_released = false;
@@ -124,13 +101,7 @@ struct MouseState {
 };
 inline MouseState mouse;
 
-// Synthetic scroll wheel state.
-//
-// Survives one extra reset, because the reader may run before the command that
-// sets it -- HandleScrollInput does exactly that, which is why injected wheel
-// events used to do nothing at all. Not drained on read: raylib's
-// GetMouseWheelMove() returns the same value for every call within a frame,
-// and the injector has to match or it lies about the thing it stands in for.
+// Survives reset; stable within frame like raylib.
 struct WheelState {
   float x = 0.0f;
   float y = 0.0f;
@@ -138,14 +109,9 @@ struct WheelState {
 };
 inline WheelState wheel;
 inline bool wheel_fresh = false;
-// Same bargain as MouseState::press_read: survive until read, then stop.
 inline bool wheel_read = false;
 
-// Trackpad magnification, in NSEvent.magnification units (+0.01 = grow 1%).
-//
-// Same one-frame survival, but drained on read, because the hardware path
-// (gestures::consume_pinch_delta) drains too. Returning it twice made e2e pass
-// a wrong implementation and fail a right one.
+// Drained on read, like hardware pinch.
 inline float pinch = 0.0f;
 inline bool pinching = false;
 inline bool pinch_fresh = false;
@@ -161,7 +127,6 @@ struct KeyHold {
   int keycode = 0;
   float remaining = 0.0f;
 };
-// Drained destructively by pop_key_pressed, like GetKeyPressed.
 struct QueuedPress {
   int key = 0;
   int delay = 1;
@@ -185,11 +150,8 @@ inline void require(bool ok, const char *what) {
   log_error("input_injector: {}", what);
   std::abort();
 }
-} // namespace detail
+}
 
-/// Set a key as synthetically held down.
-///
-/// Visible to consume_press on the NEXT frame (see synthetic_press_delay).
 inline void set_key_down(int key) {
   if (key >= 0 && key < 512) {
     detail::synthetic_keys[key] = true;
@@ -200,16 +162,13 @@ inline void set_key_down(int key) {
   }
 }
 
-/// Set a key as synthetically held without generating a press event.
-/// Use for modifier keys that need to be "down" for chord matching
-/// but should NOT appear as "pressed" actions in the InputCollector.
+/// Held without press event.
 inline void set_key_held(int key) {
   if (key >= 0 && key < 512) {
     detail::synthetic_keys[key] = true;
   }
 }
 
-/// Release a synthetically held key
 inline void set_key_up(int key) {
   if (key >= 0 && key < 512) {
     if (detail::synthetic_keys[key]) {
@@ -221,13 +180,11 @@ inline void set_key_up(int key) {
   }
 }
 
-/// Held state without counting as a read. The layered collector polls levels
-/// to know what to suppress, and that shouldn't hide a key no game code saw.
+/// Held without counting as read.
 inline bool peek_key_down(int key) {
   return key >= 0 && key < 512 && detail::synthetic_keys[key];
 }
 
-/// Check if key is synthetically held
 inline bool is_key_down(int key) {
   if (key < 0 || key >= 512 || !detail::synthetic_keys[key])
     return false;
@@ -235,10 +192,7 @@ inline bool is_key_down(int key) {
   return true;
 }
 
-/// Check if a synthetic key press is available this frame.
-/// The press remains available for the entire frame so that multiple
-/// action mappings sharing the same key all see it.  The count is
-/// decremented once per frame in reset_frame().
+/// Press available all frame to every mapping.
 inline bool consume_press(int key) {
   if (key < 0 || key >= 512)
     return false;
@@ -249,7 +203,6 @@ inline bool consume_press(int key) {
   return pressed;
 }
 
-/// Pop the next mature injected key press, or 0 when none is ready.
 inline int pop_key_pressed() {
   auto &q = detail::key_press_queue;
   if (q.empty() || q.front().delay > 0)
@@ -266,13 +219,11 @@ inline bool consume_release(int key) {
          detail::synthetic_release_delay[key] == 0;
 }
 
-/// Hold a key for specified duration (seconds)
 inline void hold_key_for_duration(int key, float duration) {
   set_key_down(key);
   detail::key_hold = {true, key, duration};
 }
 
-/// Update timed key holds (call each frame with delta time)
 inline void update_key_hold(float dt) {
   if (detail::key_hold.active) {
     detail::key_hold.remaining -= dt;
@@ -352,13 +303,12 @@ inline float get_gamepad_axis(int id, int axis) {
   return detail::gamepads[id].axes[axis];
 }
 
-/// Set mouse position
 inline void set_mouse_position(float x, float y) {
   if (detail::mouse.active) {
     detail::mouse.delta.x += x - detail::mouse.pos.x;
     detail::mouse.delta.y += y - detail::mouse.pos.y;
   } else {
-    // First synthetic position has no previous point to diff against.
+    // First position has no previous point.
     detail::mouse.delta = {};
   }
   detail::mouse.pos.x = x;
@@ -366,34 +316,26 @@ inline void set_mouse_position(float x, float y) {
   detail::mouse.active = true;
 }
 
-/// Set mouse position from any HasPosition type
 template <HasPosition T> inline void set_mouse_position(const T &pos) {
   set_mouse_position(static_cast<float>(pos.x), static_cast<float>(pos.y));
 }
 
-/// Get mouse position
 inline void get_mouse_position(float &x, float &y) {
   x = detail::mouse.pos.x;
   y = detail::mouse.pos.y;
 }
 
-/// Get mouse position as Position
 inline Position get_mouse_position() { return detail::mouse.pos; }
 
-/// Read the synthetic mouse delta. Stable within a frame, like the
-/// wheel and like raylib's GetMouseDelta: every reader in the frame sees
-/// the same value, and reset_frame() is what clears it. The name is kept
-/// for existing callers.
+/// Stable within frame; reset clears.
 inline Position consume_mouse_delta() { return detail::mouse.delta; }
 
 inline Position get_mouse_delta() { return detail::mouse.delta; }
 
-/// Schedule a click at center of rectangle
 inline void schedule_click_at(float x, float y, float w, float h) {
   detail::pending_click = {true, x + w / 2, y + h / 2};
 }
 
-/// Execute scheduled click
 inline void inject_scheduled_click() {
   if (detail::pending_click.pending) {
     set_mouse_position(detail::pending_click.x, detail::pending_click.y);
@@ -402,7 +344,6 @@ inline void inject_scheduled_click() {
   }
 }
 
-/// Release scheduled click
 inline void release_scheduled_click() {
   if (detail::pending_click.pending && detail::mouse.left_down) {
     detail::mouse.left_down = false;
@@ -412,8 +353,7 @@ inline void release_scheduled_click() {
   }
 }
 
-/// Hold or release the right button across frames. Unlike simulate_right_click
-/// this does not auto-release, so scripts can drag with it.
+/// No auto-release, so scripts can drag.
 inline void set_right_button_down(bool down) {
   auto &m = detail::mouse;
   if (m.right_down == down)
@@ -429,7 +369,6 @@ inline void set_right_button_down(bool down) {
   }
 }
 
-/// Check mouse button state
 inline bool is_mouse_button_pressed() {
   const bool pressed = detail::mouse.active && detail::mouse.just_pressed;
   detail::mouse.press_read |= pressed;
@@ -470,7 +409,6 @@ inline bool is_mouse_middle_button_released() {
   return detail::mouse.active && detail::mouse.middle_just_released;
 }
 
-/// Set scroll wheel delta for the current frame
 inline void set_mouse_wheel(float dx, float dy,
                             WheelDeltaKind kind = WheelDeltaKind::Notched) {
   detail::wheel.x = dx;
@@ -478,12 +416,11 @@ inline void set_mouse_wheel(float dx, float dy,
   detail::wheel.kind = kind;
   detail::wheel_fresh = true;
   detail::wheel_read = false;
-  // Wheel injection should be observable even if no prior mouse move occurred.
+  // Observable without prior mouse move.
   detail::mouse.active = true;
 }
 
-/// Read the synthetic wheel delta. Stable within a frame, like raylib's, so
-/// every reader in a frame sees it -- but the frame it is read is its last.
+/// Stable within frame; read frame is last.
 inline WheelDeltaKind consume_wheel_kind() {
   if (detail::wheel.x != 0.f || detail::wheel.y != 0.f)
     detail::wheel_read = true;
@@ -496,15 +433,13 @@ inline Position consume_wheel() {
   return Position{detail::wheel.x, detail::wheel.y};
 }
 
-/// Set the pinch magnification delta for the current frame.
 inline void set_pinch(float delta) {
   detail::pinch = delta;
   detail::pinching = delta != 0.f;
   detail::pinch_fresh = true;
 }
 
-/// Read the synthetic pinch delta, then zero it. Delivered exactly once,
-/// whenever the consumer runs, matching the hardware accessor.
+/// Drained exactly once.
 inline float consume_pinch() {
   const float v = detail::pinch;
   detail::pinch = 0.f;
@@ -512,7 +447,6 @@ inline float consume_pinch() {
 }
 inline bool is_pinching() { return detail::pinching; }
 
-/// Reset per-frame state (call at start of frame)
 inline void reset_frame() {
   detail::mouse.just_pressed = false;
   detail::mouse.just_released = false;
@@ -522,26 +456,22 @@ inline void reset_frame() {
   detail::mouse.middle_just_released = false;
   detail::mouse.delta = {};
   if (detail::wheel_read) {
-    // Somebody consumed it this frame. Delivering it again next frame is how
-    // one injected notch used to apply twice.
+    // Consumed: do not deliver again.
     detail::wheel = {};
     detail::wheel_fresh = false;
     detail::wheel_read = false;
   } else if (detail::wheel_fresh) {
-    detail::wheel_fresh = false; // survive this reset, clear on the next
+    detail::wheel_fresh = false;
   } else {
     detail::wheel = {};
   }
   if (detail::pinch_fresh) {
-    detail::pinch_fresh = false; // survive this reset, clear on the next
+    detail::pinch_fresh = false;
   } else {
     detail::pinch = 0.0f;
     detail::pinching = false;
   }
-  // Tick key press delays and consume presses from the previous frame.
-  // Delays are decremented here so that all callers within a single
-  // frame see the same delay value.  Counts are decremented here so
-  // that a press is available for the entire frame it fires on.
+  // Tick delays/counts once, after all readers.
   for (int i = 0; i < 512; i++) {
     if (detail::synthetic_press_delay[i] > 0) {
       detail::synthetic_press_delay[i]--;
@@ -584,7 +514,6 @@ inline std::vector<std::string> take_unread_presses() {
   return out;
 }
 
-/// Clear all synthetic input state
 inline void reset_all() {
   detail::synthetic_keys.fill(false);
   detail::synthetic_press_count.fill(0);
@@ -606,9 +535,8 @@ inline void reset_all() {
   detail::pinch_fresh = false;
 }
 
-} // namespace injector
+}
 
-// Frame queue + readers (e2e: testing::test_input).
 namespace queued {
 struct KeyPress {
   int key = 0;
@@ -619,27 +547,18 @@ struct KeyPress {
 namespace detail {
 inline bool e2e_running = false;
 inline std::queue<KeyPress> key_queue;
-// Same flag as armed_state, not two that can disagree.
+// Same flag as armed_state.
 inline bool &test_mode = synthetic_input::detail::armed_state;
 inline bool key_consumed = false;
 inline bool char_consumed = false;
-} // namespace detail
+}
 
-// Press a key for one frame.
-//
-// Routed through the injector, not the queue: the queue's `key_consumed` latch
-// is global and lets exactly ONE caller per frame see a key, while
-// InputSystem polls each action three times per gamepad id. So a queued key
-// worked in a minimal example and silently vanished in a real app the moment a
-// second binding, a hotkey, or a controller existed. consume_press is
-// explicitly multi-reader. The queue stays for push_char, where FIFO order is
-// the point.
+// Injector, not global-latch queue: multi-reader.
 inline void push_key(int key) {
   injector::set_key_down(key);
   injector::set_key_up(key);
 }
 
-// Queue a Unicode codepoint
 inline void push_char(int codepoint) {
   KeyPress kp;
   kp.is_char = true;
@@ -677,23 +596,19 @@ inline bool push_text(std::string_view text) {
   return true;
 }
 
-// Clear input queue
 inline void clear_queue() {
   while (!detail::key_queue.empty())
     detail::key_queue.pop();
 }
 
-// Set mouse position
 inline void set_mouse_position(float x, float y) {
   injector::set_mouse_position(x, y);
 }
 
-// Set mouse position from any HasPosition type
 template <HasPosition T> inline void set_mouse_position(const T &pos) {
   set_mouse_position(static_cast<float>(pos.x), static_cast<float>(pos.y));
 }
 
-// Simulate mouse press (auto-releases after press_frames expires)
 inline void simulate_mouse_press() {
   auto &m = injector::detail::mouse;
   m.left_down = true;
@@ -704,7 +619,6 @@ inline void simulate_mouse_press() {
   m.active = true;
 }
 
-// Simulate mouse release
 inline void simulate_mouse_release() {
   auto &m = injector::detail::mouse;
   m.left_down = false;
@@ -714,14 +628,11 @@ inline void simulate_mouse_release() {
   m.active = true;
 }
 
-// Click at position (press + release on next frame)
 inline void simulate_click(float x, float y) {
   set_mouse_position(x, y);
   simulate_mouse_press();
 }
 
-// Secondary click. Held for one frame then released by reset_frame, same as
-// the left button, so the UI sees a clean down-then-up transition.
 inline void simulate_right_click(float x, float y) {
   set_mouse_position(x, y);
   auto &m = injector::detail::mouse;
@@ -757,7 +668,6 @@ inline void simulate_right_release() {
   m.active = true;
 }
 
-// Middle click. Same one-frame hold and auto-release as the other two.
 inline void simulate_middle_click(float x, float y) {
   set_mouse_position(x, y);
   auto &m = injector::detail::mouse;
@@ -769,12 +679,11 @@ inline void simulate_middle_click(float x, float y) {
   m.auto_release = true;
 }
 
-// Reset per-frame state
 inline void reset_frame() {
   detail::key_consumed = false;
   detail::char_consumed = false;
 
-  // Save press_frames before injector reset clears flags
+  // Save before injector reset clears flags.
   auto &m = injector::detail::mouse;
   int pf = m.press_frames;
   const bool press_seen = m.press_read;
@@ -791,34 +700,18 @@ inline void reset_frame() {
   m.middle_press_read = false;
   m.right_press_read = false;
 
-  // Clears just_pressed/just_released unconditionally
   injector::reset_frame();
 
-  // Restore just_pressed if we still have press frames remaining
-  // (simulate_mouse_press sets press_frames=1, so just_pressed survives
-  // one reset_frame call after the injection frame)
-  // Either button holds the press open. Gating this on left_down alone left a
-  // right-click held down forever -- press_frames never decremented and
-  // right_down never cleared -- so every later script in the run saw a stuck
-  // secondary button.
+  // Either button holds press open.
   const bool any_down = m.left_down || m.right_down || m.middle_down;
   if (pf > 0 && any_down) {
     m.press_frames = pf - 1;
-    // Only re-raise the edge if nothing read it on the frame just ended. The
-    // window exists for readers that run before the injecting command; holding
-    // it open past an actual read made one `click` fire a cycling handler
-    // twice, and the button stays down either way.
+    // Re-raise only if unread.
     m.just_pressed |= m.left_down && !press_seen;
     m.middle_just_pressed |= m.middle_down && !middle_press_seen;
     m.right_just_pressed |= m.right_down && !right_press_seen;
   } else if (m.auto_release && any_down) {
-    // Auto-release: simulate_click/simulate_mouse_press set auto_release
-    // and press_frames=1. Once press_frames expires, release the button
-    // so subsequent clicks see a clean down-transition and produce
-    // just_pressed=true in the UI system.
-    // just_released is the LEFT button's flag; setting it for a right-only
-    // press would fake a left click that never happened. Each button gets
-    // its own release edge instead.
+    // Each button gets own release edge.
     m.just_released |= m.left_down;
     m.right_just_released |= m.right_down;
     m.middle_just_released |= m.middle_down;
@@ -830,13 +723,11 @@ inline void reset_frame() {
   }
 }
 
-// Clear all test input state
 inline void reset_all() {
   clear_queue();
   injector::reset_all();
 }
 
-// Convenience helpers (use keys:: constants)
 inline void simulate_tab() { push_key(keys::TAB); }
 inline void simulate_enter() { push_key(keys::ENTER); }
 inline void simulate_escape() { push_key(keys::ESCAPE); }
@@ -846,7 +737,6 @@ inline void simulate_arrow_right() { push_key(keys::RIGHT); }
 inline void simulate_arrow_up() { push_key(keys::UP); }
 inline void simulate_arrow_down() { push_key(keys::DOWN); }
 
-// Check if key pressed (wraps backend call)
 template <typename BackendFn>
 inline bool is_key_pressed(int key, BackendFn backend_fn) {
   if (synthetic_input::detail::injected_keys_visible() &&
@@ -880,16 +770,13 @@ inline bool peek_key_down(int key, BackendFn backend_fn) {
   return backend_fn(key);
 }
 
-// Check if key is down (wraps backend call)
 template <typename BackendFn>
 inline bool is_key_down(int key, BackendFn backend_fn) {
-  // Check injector for held keys
   if (synthetic_input::detail::injected_keys_visible() &&
       injector::is_key_down(key))
     return true;
 
   if (detail::test_mode) {
-    // In test mode, also check if there's a queued key press for this key
     if (!detail::key_queue.empty() && !detail::key_queue.front().is_char &&
         detail::key_queue.front().key == key) {
       return true;
@@ -951,14 +838,11 @@ inline float get_gamepad_axis(int id, int axis, BackendFn backend_fn) {
   return backend_fn(id, axis);
 }
 
-// Get next character (wraps backend call)
-// Note: The queue approach naturally prevents re-reading (chars are popped)
-// so we don't use char_consumed flag here - that's for non-queue scenarios
+// Queue pops chars; no char_consumed latch.
 template <typename BackendFn>
 inline int get_char_pressed(BackendFn backend_fn) {
   if (detail::test_mode) {
-    // Do not discard queued key entries when character polling occurs first.
-    // This preserves key events for subsequent is_key_pressed()/is_key_down().
+    // Do not discard keys when chars poll first.
     if (!detail::key_queue.empty() && !detail::key_queue.front().is_char) {
       return 0;
     }
@@ -976,7 +860,7 @@ inline int get_char_pressed(BackendFn backend_fn) {
   return backend_fn();
 }
 
-// Test mode: injector FIFO only, never the hardware queue.
+// Test mode: injector FIFO only.
 template <typename BackendFn> inline int get_key_pressed(BackendFn backend_fn) {
   if (synthetic_input::detail::injected_keys_visible()) {
     if (int key = injector::pop_key_pressed())
@@ -987,9 +871,7 @@ template <typename BackendFn> inline int get_key_pressed(BackendFn backend_fn) {
   return backend_fn();
 }
 
-// Get mouse position (wraps backend call). In test mode the injector
-// always answers, active or not: falling through to the OS mouse would
-// let a trackpad move move the cursor a script is asserting on.
+// Test mode never falls through to OS mouse.
 template <typename Vec2, typename BackendFn>
 inline Vec2 get_mouse_position(BackendFn backend_fn) {
   auto &m = injector::detail::mouse;
@@ -999,12 +881,10 @@ inline Vec2 get_mouse_position(BackendFn backend_fn) {
   return backend_fn();
 }
 
-// Check mouse button pressed (wraps backend call)
 template <typename BackendFn>
 inline bool is_mouse_button_pressed(int button, BackendFn backend_fn) {
   if (detail::test_mode) {
-    // Through the accessor, not the flag: it records that the edge was read,
-    // which is what stops it being re-raised on the following frame.
+    // Accessor records read; flag would re-raise.
     if (button == 0)
       return injector::is_mouse_button_pressed();
     if (button == 1)
@@ -1016,7 +896,6 @@ inline bool is_mouse_button_pressed(int button, BackendFn backend_fn) {
   return backend_fn(button);
 }
 
-// Check mouse button down (wraps backend call)
 template <typename BackendFn>
 inline bool is_mouse_button_down(int button, BackendFn backend_fn) {
   if (detail::test_mode) {
@@ -1031,7 +910,6 @@ inline bool is_mouse_button_down(int button, BackendFn backend_fn) {
   return backend_fn(button);
 }
 
-// Check mouse button released (wraps backend call)
 template <typename BackendFn>
 inline bool is_mouse_button_released(int button, BackendFn backend_fn) {
   if (detail::test_mode) {
@@ -1059,9 +937,9 @@ inline float get_mouse_wheel_move(BackendFn backend_fn) {
     return injector::consume_wheel().y;
   return backend_fn();
 }
-} // namespace queued
+}
 
-/// Clear stale, take readers; no-op if armed. Real input suppressed.
+/// Clear stale; real input suppressed.
 inline void arm() {
   if (detail::armed_state)
     return;
@@ -1074,7 +952,7 @@ inline void disarm() {
   detail::armed_state = false;
 }
 
-/// Only the scope that armed disarms.
+/// Only arming scope disarms.
 struct ScopedArm {
   ScopedArm() : owns_(!armed()) { arm(); }
   ~ScopedArm() {
@@ -1088,7 +966,7 @@ private:
   bool owns_;
 };
 
-/// Once per frame before posting; false while disarmed.
+/// Before posting; false disarmed.
 inline bool begin_frame() {
   if (!detail::armed_state)
     return false;
@@ -1096,8 +974,7 @@ inline bool begin_frame() {
   return true;
 }
 
-// Reader units: content-space mouse, backend wheel, keys codes, pinch
-// magnification, gamepad axes [-1,1].
+// Content mouse, backend wheel, axes [-1,1].
 struct MouseMove {
   float x = 0.f;
   float y = 0.f;
@@ -1116,7 +993,7 @@ struct MouseWheel {
   float y = 0.f;
   WheelDeltaKind kind = WheelDeltaKind::Notched;
 };
-/// held_only = no press edge; press visible next frame.
+/// held_only = no edge; press next frame.
 struct Key {
   int key = 0;
   bool down = true;
@@ -1156,7 +1033,7 @@ inline bool finite(float a, float b) {
 }
 inline bool valid_key(int key) { return key > 0 && key < 512; }
 
-// press_frames=1: unread edge survives one begin_frame().
+// Unread edge survives one begin_frame().
 inline bool mouse_button(int button, bool down) {
   auto &m = injector::detail::mouse;
   bool *is_down = button == 0   ? &m.left_down
@@ -1166,7 +1043,7 @@ inline bool mouse_button(int button, bool down) {
   if (!is_down)
     return false;
   if (*is_down == down)
-    return true; // already there: no new edge to invent
+    return true;
   m.active = true;
   m.auto_release = false;
   *is_down = down;
@@ -1193,9 +1070,9 @@ inline bool mouse_button(int button, bool down) {
   }
   return true;
 }
-} // namespace detail
+}
 
-/// False disarmed or impossible event (refused, not clamped; axis clamps).
+/// Impossible refused, not clamped; axis clamps.
 inline bool post(const Event &event) {
   if (!detail::armed_state)
     return false;
@@ -1248,7 +1125,7 @@ inline bool post(const Event &event) {
             return false;
           injector::set_gamepad_available(e.id, e.connected);
         } else if constexpr (std::is_same_v<T, GamepadButton>) {
-          // Injector aborts on disconnected pad; shipping soak must not.
+          // Injector aborts on disconnected pad.
           if (!injector::is_gamepad_available(e.id) ||
               !injector::is_valid_gamepad_button(e.button))
             return false;
@@ -1273,5 +1150,5 @@ inline bool post_text(std::string_view text) {
   return detail::armed_state && queued::push_text(text);
 }
 
-} // namespace synthetic_input
-} // namespace afterhours
+}
+}

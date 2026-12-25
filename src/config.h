@@ -36,9 +36,7 @@
 //   AFTER_HOURS_USE_METAL            legacy alias for USE_SOKOL (sokol family)
 //   AFTER_HOURS_USE_VULKAN           sokol family + force the Vulkan API
 //   AFTER_HOURS_USE_NONE             select none backend (records draw calls)
-//   AFTER_HOURS_ENABLE_E2E_TESTING   e2e commands + runner (synthetic input
-//                                    itself is always compiled, runtime-armed;
-//                                    see src/plugins/synthetic_input.h)
+//   AFTER_HOURS_ENABLE_E2E_TESTING   e2e; synthetic runtime-armed
 //   AFTER_HOURS_UI_SINGLE_COLLECTION single UI entity collection
 //   AFTERHOURS_SINGLE_RENDER_PASS    one render pass
 //   AFTER_HOURS_DEBUG                debug tooling

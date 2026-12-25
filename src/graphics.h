@@ -15,7 +15,7 @@
 
 #include "plugins/synthetic_input.h"
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-#include "plugins/e2e_testing/test_input.h" // see input_system.h
+#include "plugins/e2e_testing/test_input.h"
 #endif
 
 namespace afterhours::graphics {
