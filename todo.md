@@ -33,7 +33,7 @@ catch the important classes without adding a new test file for each one.
   dependencies, taking care not to compile an included shared `*_test.cpp`
   again as its own program. Sokol's implementation is also the same
   translation unit for roughly 35 Metal tests, so build and link it once.
-- [ ] Replace the compile-only backend smoke in CI with a small linked
+- [x] Replace the compile-only backend smoke in CI with a small linked
   consumer sweep. CI currently compiles `ah.h` with `-c` for none, raylib,
   and sokol, while the Windows job runs only three JSON-related tests. The
   sweep should link the graphics backend and commonly used plugins and call
