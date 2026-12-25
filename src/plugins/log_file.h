@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../logging.h"
+#include "redaction.h"
 
 namespace afterhours {
 namespace log_file {
@@ -41,7 +42,9 @@ inline std::mutex &mutex() {
 }
 
 // Per line, not per buffer: a crash takes an unflushed tail with it.
-inline void write_line(const char *level, const char *message) {
+inline void write_line(const char *level, const char *raw_message) {
+  const std::string redacted = redaction::redact(raw_message);
+  const char *message = redacted.c_str();
   std::lock_guard<std::mutex> guard(mutex());
   if (handle() == nullptr) {
     // A ring, not a full stop: the recent lines are the ones that matter.
