@@ -1,4 +1,3 @@
-// Inline header helpers must be one object/function across both units.
 #include <afterhours/src/plugins/animation/track.h>
 #include <afterhours/src/plugins/color.h>
 #include <afterhours/src/plugins/texture_manager.h>

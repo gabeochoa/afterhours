@@ -752,7 +752,7 @@ $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
 $(OUT)/graphics_concepts_pedantic_test: CXXFLAGS_T += -Wpedantic -Werror
 $(OUT)/graphics_concepts_pedantic_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
-# Consumer compile: library on -I, two units, so header warnings and ODR show.
+# -I and two units, or header warnings and ODR stay hidden.
 $(OUT)/consumer_warnings_test: consumer_warnings_other.cpp
 $(OUT)/consumer_warnings_test: CXXFLAGS_T += -Wshadow -Wunused-function -Werror
 $(OUT)/consumer_warnings_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
