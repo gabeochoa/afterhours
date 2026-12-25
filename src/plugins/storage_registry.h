@@ -17,7 +17,6 @@
 #include "snapshot.h"
 #include "storage_codec.h"
 
-// Named codecs, plus profiles choosing which names a document carries.
 namespace afterhours::storage {
 
 enum class Error {
@@ -56,7 +55,6 @@ template <typename T> struct CodecLookup {
   const Codec<T> *operator->() const { return codec; }
 };
 
-// Checks typeid first, so the wrong T is WrongType, never reinterpreted.
 class CodecRegistry {
 public:
   template <typename T>
@@ -77,7 +75,7 @@ public:
     return {};
   }
 
-  // Valid while the registry lives; map entries never move or leave.
+  // Pointer stays valid while the registry lives.
   template <typename T>
   [[nodiscard]] CodecLookup<T> get(std::string_view name) const {
     const auto it = entries.find(name);
@@ -142,7 +140,6 @@ private:
   std::vector<std::string> component_names;
 };
 
-// One "<name>.value" codec envelope per component; no entities restored.
 struct ProfileSnapshot {
   std::string profile;
   std::vector<std::string> components;
@@ -155,7 +152,6 @@ struct ProfileSnapshot {
   [[nodiscard]] std::string encode() const;
   [[nodiscard]] static Result<ProfileSnapshot> decode(std::string_view text);
 
-  // A payload its codec rejects fails the whole extraction, not half of it.
   template <typename T>
   [[nodiscard]] Result<std::vector<std::pair<std::string, T>>>
   extract(const CodecRegistry &registry, std::string_view component) const {
@@ -197,7 +193,7 @@ struct ProfileSnapshot {
   }
 };
 
-// Validates before skipping out-of-profile components, so typos always fail.
+// Validation precedes profile skipping, so typos fail.
 class ProfileWriter {
 public:
   ProfileWriter(const CodecRegistry &registry, SnapshotProfile profile,
@@ -211,7 +207,7 @@ public:
             "'");
   }
 
-  // IdentityFn: std::string(const EntityHandle &); unknown identities throw.
+  // IdentityFn: std::string(const EntityHandle &); unknown IDs throw.
   template <typename T, typename IdentityFn>
   Status add(std::string_view component,
              const std::vector<snapshot::ComponentRecord<T>> &records,
@@ -279,7 +275,6 @@ template <typename T> Result<T> corrupt(std::string why) {
           .message = "snapshot profile document: " + std::move(why)};
 }
 
-// Tags are bitset strings, so reads need the tag width they were built with.
 inline Result<snapshot::CanonicalSnapshot>
 decode_canonical(std::string_view text) {
   const auto bad = &corrupt<snapshot::CanonicalSnapshot>;
@@ -349,7 +344,7 @@ decode_canonical(std::string_view text) {
   return {.value = std::move(out)};
 }
 
-} // namespace profile_detail
+}
 
 inline std::string ProfileSnapshot::encode() const {
   std::string payload;
@@ -409,4 +404,4 @@ inline Result<ProfileSnapshot> ProfileSnapshot::decode(std::string_view text) {
                                    std::move(*snap.value)}};
 }
 
-} // namespace afterhours::storage
+}

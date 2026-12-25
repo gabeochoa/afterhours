@@ -57,7 +57,6 @@ std::optional<int> number(std::string_view text) {
   return value;
 }
 
-// "<int><sep><rest>", the shape most of these codecs use.
 std::optional<std::pair<int, std::string_view>> head(std::string_view text,
                                                      char sep) {
   const auto at = text.find(sep);
@@ -219,7 +218,7 @@ std::optional<T> at(const Result<std::vector<std::pair<std::string, T>>> &values
   return std::nullopt;
 }
 
-} // namespace
+}
 
 int main() {
   CodecRegistry registry = game_codecs();

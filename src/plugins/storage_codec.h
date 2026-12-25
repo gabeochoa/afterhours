@@ -33,7 +33,7 @@ template <typename T> struct DecodeResult {
   std::optional<T> value;
   int found_version = 0;
   int current_version = 0;
-  // Envelope 1 still reads unverified; encode only writes checksummed 2.
+  // v1 reads unverified; encode writes checksummed v2 only.
   int envelope_version = 0;
   bool checksum_verified = false;
   std::string message;
@@ -60,7 +60,7 @@ std::optional<T> parse_number(std::string_view text, int base = 10) {
   return value;
 }
 
-// Corruption only; header+version are covered so damage can't pick migrations.
+// Corruption only; covering the header protects the version.
 inline std::uint64_t envelope_checksum(std::string_view header,
                                        std::string_view payload) {
   const std::string bytes = std::string(header) + std::string(payload);
@@ -92,7 +92,7 @@ struct Envelope {
   bool checksum_verified = false;
 };
 
-// The magic names the version; line 3 would misread hex-starting v1 payloads.
+// Version in the magic; line 3 misreads hex-starting v1 payloads.
 inline Envelope parse_envelope(std::string_view text) {
   Envelope env;
   const auto first = text.find('\n');
@@ -155,7 +155,7 @@ inline Envelope parse_envelope(std::string_view text) {
 }
 }
 
-// Payload version; a failed checksum doesn't parse, so damage stays hidden.
+// Payload version; nullopt if the checksum fails.
 inline std::optional<int> peek_version(std::string_view text) {
   const auto env = detail::parse_envelope(text);
   return env.error.empty() ? std::optional<int>(env.version) : std::nullopt;

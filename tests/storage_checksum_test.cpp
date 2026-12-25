@@ -25,7 +25,6 @@ static std::string flip(std::string text, std::size_t at) {
 int main() {
   const auto strings = make_string_codec(2);
 
-  // Pinned format bytes, not recomputed from the code that produces them.
   CHECK(strings.encode("hello") ==
         "afterhours-storage-codec/2\n2\n5a4018c700ccec74\nhello");
   CHECK(make_string_codec(1).encode("base") ==
