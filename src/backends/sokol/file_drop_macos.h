@@ -16,7 +16,7 @@
 
 namespace afterhours::graphics::file_drop_macos_detail {
 
-inline bool drag_active = false; // tells draggingEnded a cancel from a perform/exit
+inline bool drag_active = false; // cancel vs perform/exit
 inline bool draw_scheduled = false;
 
 // On-demand/paused windows need an explicit frame, coalesced per run-loop turn.
@@ -150,7 +150,7 @@ inline std::vector<file_drop::Image> dragged_images(NSPasteboard *board,
   return images;
 }
 
-// Types decide here; None at entered is final, so lazy data is read only at perform.
+// None at entered is final; lazy data is read only at perform.
 inline NSDragOperation entered_or_moved(NSView *view,
                                         id<NSDraggingInfo> sender,
                                         file_drop::EventType type) {
@@ -201,7 +201,7 @@ inline BOOL perform_drag(id self, SEL, id<NSDraggingInfo> sender) {
   event.count = std::max(event.count, event.paths.size() + event.images.size());
   const bool taken = !event.paths.empty() || !event.images.empty();
   drag_active = false;
-  file_drop::push_event(std::move(event)); // even empty: app owes a sentence
+  file_drop::push_event(std::move(event)); // even empty
   wake(self);
   return taken;
 }

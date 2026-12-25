@@ -335,7 +335,7 @@ int windowed(const std::filesystem::path &dir) {
   g::run(cfg);
   return landed ? 0 : 1;
 }
-} // namespace
+}
 
 int main(int argc, char **argv) {
   if (argc >= 3 && std::string(argv[1]) == "--windowed")

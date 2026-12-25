@@ -9,13 +9,13 @@
 
 namespace afterhours::file_drop {
 
-// Points are content space (logical, top-left); types are declared, data arrives at perform.
+// Content space, logical top-left; data arrives only at perform.
 enum class EventType {
   Entered,
   Moved,
   Exited,
   Performed,
-  Cancelled, // ended over the window without performing: Escape, a refusal
+  Cancelled, // ended here without performing
 };
 
 // Own format, TIFF converted to PNG; nothing written to disk.
@@ -37,7 +37,7 @@ struct Event {
 
 enum class Support {
   PathsOnly,   // performed paths, no hover, no types, no image bytes
-  Destination, // the whole sequence above
+  Destination,
 };
 
 namespace detail {
