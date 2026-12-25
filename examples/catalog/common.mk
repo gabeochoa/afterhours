@@ -63,7 +63,6 @@ $(shell mkdir -p $(AFH_INCLUDE) && ln -sfn $(ROOT) $(AFH_INCLUDE)/afterhours)
 # compiling main.cpp and files.cpp writes a .d for one of them. The result
 # compiles and looks healthy while tracking nothing: editing a header
 # rebuilds nothing and you test a stale binary.
-# Examples default to line tables; AH_DEBUG=modules or AH_FULL_DEBUG=1 for more.
 AH_DEBUG_DEFAULT := line
 include $(ROOT)/tools/debug.mk
 AH_BASE_FLAGS = -std=c++23 -Wall -Wextra -Wpedantic -Wuninitialized -Wshadow \
@@ -126,7 +125,7 @@ run: $(EXE)
 	@$(EXE)
 
 # Objects are the point, not intermediates make may delete after linking.
-# .PRECIOUS, not .SECONDARY, or profile switches link stale objects.
+# .PRECIOUS, or profile switches link stale objects.
 .PRECIOUS: $(AH_OBJDIR)/%.o
 
 $(AH_OBJDIR)/%.o: %.cpp

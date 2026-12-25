@@ -1,4 +1,4 @@
-# AH_DEBUG=full|modules|line|none; full-debug files also skip the PCH.
+# Full-debug files also skip the PCH.
 
 AH_DEBUG_DEFAULT ?= full
 AH_DEBUG ?= $(if $(CI),none,$(AH_DEBUG_DEFAULT))

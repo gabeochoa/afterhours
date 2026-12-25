@@ -93,7 +93,7 @@ $(OBJ)/%.o: %.cpp
 EXAMPLE_BINS_PATHS := $(addprefix $(OUT)/,graphics_example drawing_3d_example headless_validation imm_visual_check on_draw_example text_input_placeholder perf_stress_test calendar_stress_test perf_stress_test_opt calendar_stress_test_opt profile_harness)
 EXAMPLE_BINS := graphics_example drawing_3d_example headless_validation imm_visual_check on_draw_example text_input_placeholder perf_stress_test calendar_stress_test perf_stress_test_opt calendar_stress_test_opt profile_harness
 
-# Static pattern: objects are explicit, not intermediates.
+# Static pattern: explicit objects, not intermediates.
 $(EXAMPLE_BINS_PATHS): $(OUT)/%: $(OBJ)/%.o
 	$(CXX) $(filter %.o,$^) $(LDFLAGS_T) -o $@
 	@echo "Built: $(notdir $@)"

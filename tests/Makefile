@@ -786,7 +786,7 @@ $(OUT)/e2e_script_info_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_T
 # lets the matrix below stay stated once, on the binary. Shared objects are
 # the exception and spell their own flags out.
 # Objects are the point, not intermediates make may delete after linking.
-# .PRECIOUS, not .SECONDARY, or profile switches link stale objects.
+# .PRECIOUS, or profile switches link stale objects.
 .PRECIOUS: $(OBJ)/%.o $(WIN_VULKAN_OUT)/obj-$(AH_DEBUG)/%.o
 
 $(OBJ)/%.o: %.cpp

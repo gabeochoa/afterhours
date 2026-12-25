@@ -63,7 +63,7 @@ pub const Options = struct {
     /// No PCH: implementation files, replaced logging, anything
     /// ah_pch.py check refuses.
     plain_sources: []const []const u8 = &.{},
-    /// Standalone debug, no PCH: -g against a modules PCH still references it.
+    /// -g against a modules PCH still references it.
     full_debug_sources: []const []const u8 = &.{},
     impl: Impl = .{},
     debug: Debug = .full,

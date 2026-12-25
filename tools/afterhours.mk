@@ -95,7 +95,6 @@ else
 $(error AH_BACKEND is "$(AH_BACKEND)"; use raylib, sokol, none or psx)
 endif
 
-# One debug profile, in tools/debug.mk.
 include $(AH_TOOLS)/debug.mk
 
 # ccache will not cache a translation unit that includes a PCH at all unless
