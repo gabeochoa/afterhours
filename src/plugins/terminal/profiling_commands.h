@@ -114,4 +114,4 @@ inline bool register_profiling_commands(
   return ok;
 }
 
-} // namespace afterhours::terminal
+}
