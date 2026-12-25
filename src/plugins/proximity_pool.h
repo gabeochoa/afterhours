@@ -12,9 +12,9 @@
 
 namespace afterhours {
 
-// desired[i] is identity; exact-position reorder kept silently, duplicates indistinguishable.
+// desired index is identity; duplicates are indistinguishable.
 // Move fires on_move or on_acquire again; staying put fires nothing.
-// Pool owns RefEntity slots: shutdown before collection teardown, never sweep them yourself.
+// Pool owns slots: shutdown before collection teardown; do not sweep them.
 struct ProximityPool {
   using FactoryFn = std::function<void(Entity &)>;
   using AcquireFn =
@@ -188,7 +188,6 @@ private:
         claim(s, *own);
     }
 
-    // Leftovers pair by current distance.
     struct Pair {
       float dist;
       size_t slot, ti;
