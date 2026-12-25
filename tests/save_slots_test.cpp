@@ -144,7 +144,6 @@ int main() {
           "a corrupt header held its sequence instead of being reused");
   }
 
-  // Kill at every journal boundary: the reload must be one whole generation.
   using Stage = files::FileGroupStage;
   const struct {
     Stage stage;

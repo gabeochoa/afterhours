@@ -20,7 +20,7 @@
 
 namespace afterhours::saves {
 
-// Thumbnail is opaque bytes; numbers are whatever the game shows.
+// Thumbnail is opaque; numbers are game-defined.
 struct SaveHeader {
   std::string display_name;
   std::string summary;
@@ -33,7 +33,7 @@ struct SaveHeader {
   bool operator==(const SaveHeader &) const = default;
 };
 
-// Present = header decoded and a payload sits beside it, still unread.
+// Present = header decoded, payload beside it unread.
 enum class SlotState { Empty, Present, Corrupt };
 
 struct SlotInfo {
@@ -180,7 +180,7 @@ inline std::optional<SlotHeaderFile> slot_decode_header(std::string_view bytes) 
   return out;
 }
 
-// Straight from disk: virtual files mustn't invent or hide a save.
+// Straight from disk; virtual files can't invent/hide saves.
 inline std::optional<std::string> slot_read_file(const std::filesystem::path &path,
                                                  std::uint64_t cap) {
   std::error_code ec;
@@ -290,7 +290,7 @@ public:
     return out;
   }
 
-  // Newest usable autosave, skipping pairs whose header or payload broke.
+  // Newest usable autosave; broken pairs are skipped.
   std::optional<LoadedSave> load_latest_autosave() {
     if (!recover(AUTOSAVE_JOURNAL))
       return std::nullopt;
@@ -332,7 +332,6 @@ private:
          {root / (stem + ".payload"), std::string(payload)}});
   }
 
-  // Nullopt when neither half exists; a lone half is a broken pair.
   std::optional<std::pair<SlotState, std::optional<detail::SlotHeaderFile>>>
   inspect(const std::string &stem, std::uint64_t sequence) {
     std::error_code ec;
