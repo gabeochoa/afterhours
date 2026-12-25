@@ -90,6 +90,12 @@ Call `recover_file_group(journal)` before loading, and load only on `Clean` or `
 
 Calls serialize within a process, but there's no cross-process lock, so one process should own a journal at a time and groups shouldn't share members. The web promise is weaker. Nothing mounts persistent storage, the default save directories live in memory, and a host that mounts its own persistent filesystem still owns when it syncs. Groups recover within a session there; across reloads there's no atomicity to claim.
 
+## Compression
+
+`compress_data(data)` / `decompress_data(data, max_output_bytes)` in `src/compression.h` write and read raw DEFLATE, the same bytes raylib's `CompressData` writes and reads, so either implementation can read the other's output. It doesn't link zlib or stb, which keeps the header usable on its own in every backend, including the Windows cross build where system zlib isn't there.
+
+Repetitive save data shrinks a lot, and data that won't compress falls back to stored blocks, so the output never grows past the input plus five bytes per 65535. The fixed Huffman tables give up some ratio against zlib at level 6, roughly a fifth on source text and much less on binary records that are mostly matches. Pass a real cap for anything a save file or a peer supplied, because the default only stops a decompression bomb from eating the machine. Old stored-block data still reads back, and so does zlib-wrapped input.
+
 ## Input binding persistence
 
 Include `src/plugins/input_binding_codec.h`. `encode` and `decode` handle one binding; `encode_bindings` and `decode_bindings` handle an ordered binding list. Decoding returns `std::nullopt` for malformed data, unsupported versions/tags, unknown key/button/axis codes, invalid modifiers or invalid directions.
