@@ -14,7 +14,7 @@ validate-localhost: $(EXE)
 	echo "\nCaptured telemetry requests:"; \
 	cat $(LOG); \
 	echo "\nTelemetry ingest lines (without /health):"; \
-	grep "/v1/ingest" $(LOG) || echo "(none: add httplib.h to include path to enable real GET transport)"
+	grep "/v1/ingest" $(LOG) || echo "(none: the provider in telemetry_http.h never reached the server)"
 
 validate-httpbin: $(EXE)
 	AH_TELEMETRY_ENDPOINT=http://httpbin.org/anything $(EXE)

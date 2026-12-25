@@ -199,6 +199,8 @@ ALL_TESTS := \
 	allocation_counters_test \
 	system_groups_test \
 	plugin_context_test \
+	telemetry_test \
+	telemetry_http_test \
 	profiling_test \
 	profiling_disabled_test \
 	profiling_collapsed_test \
