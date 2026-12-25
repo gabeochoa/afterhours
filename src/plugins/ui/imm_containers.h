@@ -102,7 +102,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
   const bool drawn_indicator = !config.dropdown_closed_indicator.has_value() &&
                                !config.dropdown_open_indicator.has_value();
-  // Lets a choice update the value in the same frame.
   EntityID dropdown_value_id = -1;
 
   const auto on_option_click = [&](Entity &, size_t opt) {
@@ -177,7 +176,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     return size;
   };
   if (drawn_indicator) {
-    // Children respect padding that a leaf label ignored.
     trigger_config.with_flex_direction(FlexDirection::Row)
         .with_no_wrap()
         .with_align_items(AlignItems::Center)
@@ -185,7 +183,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
         .with_gap(indicator_em(0.4f))
         .with_padding(Padding{.left = indicator_em(0.6f),
                               .right = indicator_em(0.6f)});
-    // children(200) stops being a floor once the trigger has children.
+    // children(200) is no floor once the trigger has children.
     if (config_size.x_axis.dim == Dim::Children &&
         config_size.x_axis.value > 0.f)
       trigger_config.with_min_width(pixels(config_size.x_axis.value));

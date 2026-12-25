@@ -114,7 +114,7 @@ ElementResult emit_default(ImmTestHarness &h, std::vector<std::string> &options,
                   box().with_font_size(pixels(20)));
 }
 
-} // namespace
+}
 
 static void check_default(bool batched) {
   ImmTestHarness h;
