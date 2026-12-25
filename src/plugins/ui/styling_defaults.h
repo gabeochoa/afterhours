@@ -21,7 +21,7 @@ namespace imm {
 // on touch devices and for users with motor impairments.
 static constexpr float MIN_TOUCH_TARGET = 44.0f;
 
-// inline, not static: header static is one copy per TU.
+// inline, not static: header static is per TU.
 inline Vector2Type default_component_size = {200.f, 50.f};
 
 // Mode-aware spacing: logical pixels in Adaptive mode, or a lazy fraction

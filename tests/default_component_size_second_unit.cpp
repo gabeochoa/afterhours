@@ -20,4 +20,4 @@ void write_default_size(Vector2Type size) {
   afterhours::ui::imm::default_component_size = size;
 }
 
-} // namespace second_unit
+}

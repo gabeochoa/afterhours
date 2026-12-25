@@ -7,7 +7,7 @@ namespace second_unit {
 const void *default_size_address();
 Vector2Type read_default_size();
 void write_default_size(Vector2Type size);
-} // namespace second_unit
+}
 
 TEST(both_units_hold_the_same_variable) {
   CHECK(static_cast<const void *>(&imm::default_component_size) ==
