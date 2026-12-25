@@ -13,22 +13,19 @@
 
 namespace afterhours::frame_loop {
 
-// Frame scheduler: Immediate (coalesced, lands early once), Periodic and
-// Continuous keyed standing demands, over Mode base (Continuous adds its
-// own, OnDemand nothing). target_fps caps regular frames in both modes.
-// Thread-safe except CadenceDriver (host loop).
+// Immediate/Periodic/Continuous over mode; thread-safe but driver.
 
 enum class Mode { Continuous, OnDemand };
 
 enum class FrameReason : std::uint32_t {
   None = 0,
-  Explicit = 1u << 0,  // request_frame() with nothing more specific to say
-  Input = 1u << 1,     // a key, button, wheel, character or pointer edge
-  Window = 1u << 2,    // resize, exposure, focus, activation
-  Async = 1u << 3,     // worker, future, stream or file work finished
-  Animation = 1u << 4, // something is moving
-  Timer = 1u << 5,     // a periodic demand or a deadline came due
-  State = 1u << 6,     // app state changed outside a frame
+  Explicit = 1u << 0,
+  Input = 1u << 1,
+  Window = 1u << 2,
+  Async = 1u << 3,
+  Animation = 1u << 4,
+  Timer = 1u << 5,
+  State = 1u << 6,
 };
 
 constexpr FrameReason operator|(FrameReason a, FrameReason b) {
@@ -50,12 +47,11 @@ constexpr bool contains(FrameReason reasons, FrameReason flag) {
 
 enum class CadenceClass { Immediate, Periodic, Continuous };
 
-// Base = Continuous mode nobody asked for, apart for idle logs.
 enum class Admission { None, Immediate, Periodic, Continuous, Base };
 
 struct CadenceDemand {
   CadenceClass cadence = CadenceClass::Continuous;
-  double interval_seconds = 0.0; // Periodic only
+  double interval_seconds = 0.0;
   FrameReason reason = FrameReason::Explicit;
 };
 
@@ -103,7 +99,7 @@ inline double now_seconds() {
 
 struct CadenceDecision {
   bool admitted = false;
-  double dt = 0.0; // seconds since the previous admitted frame
+  double dt = 0.0;
   Admission admission = Admission::None;
   FrameReason reasons = FrameReason::None;
 };
@@ -131,7 +127,7 @@ inline State &state() {
   return s;
 }
 
-// Mutex released: CV for sleeping hosts, handler for platform callbacks.
+// Mutex released before wake.
 inline void notify_wake() {
   auto &s = state();
   s.cv.notify_all();
@@ -171,7 +167,7 @@ inline Mode mode() {
   return s.mode;
 }
 
-// One handler; any thread, so it hops to UI itself.
+// Any thread; handler hops to UI.
 inline void set_wake_handler(std::function<void()> handler) {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
@@ -184,7 +180,7 @@ inline uint64_t generation() {
   return s.generation;
 }
 
-// One frame next callback, every mode; worker-safe, no ECS.
+// One frame, every mode; worker-safe.
 inline void request_frame(FrameReason reason = FrameReason::Explicit) {
   auto &s = detail::state();
   {
@@ -220,7 +216,7 @@ inline bool consume_frame_request() {
   return any(consume_frame_reasons());
 }
 
-// Standing Immediate refused: it would admit forever.
+// Standing Immediate would admit forever.
 inline bool set_cadence_demand(std::string_view key, CadenceDemand demand) {
   if (key.empty() || demand.cadence == CadenceClass::Immediate)
     return false;
@@ -343,7 +339,7 @@ inline Stats stats() {
   return s.stats;
 }
 
-// Demands survive: counters reset must not withdraw timers.
+// Counter reset must not withdraw demands.
 inline void reset_stats() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
@@ -398,7 +394,7 @@ public:
     return decide(input);
   }
 
-  // First stamp anchors, credits no startup time.
+  // First stamp credits no startup time.
   CadenceDecision on_callback_at(double now, const AdmissionInput &input) {
     if (!anchored_) {
       anchored_ = true;
@@ -417,7 +413,6 @@ public:
     return on_callback_at(now, input);
   }
 
-  // Sleep length, or nullopt if only a request can produce a frame.
   [[nodiscard]] std::optional<double>
   seconds_until_next_frame(const AdmissionInput &input) const {
     if (any(input.immediate_reasons))
@@ -469,7 +464,7 @@ private:
     Admission admission = Admission::None;
     FrameReason reasons = FrameReason::None;
     if (any(input.immediate_reasons)) {
-      // Clock restarts: banked elapsed would admit a second frame.
+      // Banked elapsed would admit second frame.
       admission = Admission::Immediate;
       reasons = input.immediate_reasons;
     } else if (const auto regular = regular_period(input);

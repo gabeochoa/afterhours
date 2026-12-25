@@ -35,7 +35,7 @@ inline int &live_resize_draw_count() {
   static int s = 0;
   return s;
 }
-// New schedule invalidates old timer by generation.
+// New schedule invalidates timer by generation.
 inline std::atomic<int> &frame_schedule_generation() {
   static std::atomic<int> s = 0;
   return s;
@@ -53,7 +53,7 @@ inline MTKView *metal_view() {
   return [content isKindOfClass:[MTKView class]] ? (MTKView *)content : nil;
 }
 
-// Paused MTKView draws when told; refused re-entrantly, request stays.
+// Refused re-entrantly; request stays.
 inline void draw_scheduled_frame(bool only_if_paused = false) {
   if (drawing_scheduled_frame() || drawing_for_resize())
     return;
@@ -182,7 +182,7 @@ extern "C" int metal_live_resize_draw_count(void) {
   return afterhours::graphics::window_macos_detail::live_resize_draw_count();
 }
 
-// Main queue: event callback may be mid-recording this input.
+// Main queue: callback may be recording input.
 extern "C" void metal_frame_wake(void) {
   dispatch_async(dispatch_get_main_queue(), ^{
     afterhours::graphics::window_macos_detail::draw_scheduled_frame();
@@ -195,8 +195,7 @@ extern "C" void metal_frame_wake_if_paused(void) {
   });
 }
 
-// Link for vsync, paused+timer beyond, paused alone if nothing due.
-// Lowering FPS would lose phase.
+// Link for vsync; pause+timer beyond. Lower FPS loses phase.
 extern "C" void metal_frame_schedule(double seconds_until_next,
                                      bool pause_link) {
   using namespace afterhours::graphics::window_macos_detail;

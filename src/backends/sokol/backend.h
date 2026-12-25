@@ -80,7 +80,7 @@ extern "C" void metal_install_live_resize_draw(void);
 // only compiled under SOKOL_METAL. Declare under the same condition so web
 // (SOKOL_GLES3) builds never reference Metal symbols.
 #if defined(SOKOL_METAL)
-// SOKOL_METAL, not legacy alias: USE_SOKOL on Mac is Metal too.
+// SOKOL_METAL, not legacy alias.
 extern "C" void metal_frame_wake(void);
 extern "C" void metal_frame_wake_if_paused(void);
 extern "C" void metal_frame_schedule(double seconds_until_next,
@@ -498,7 +498,6 @@ inline void sokol_init_cb() {
     g_init_fn();
 }
 
-// Held/moving continuous, not immediate: gesture at cap, drag autoscrolls.
 inline void add_local_input_demand(frame_loop::AdmissionInput &input) {
   const auto &s = input_state();
   bool moving = s.mouse_dx != 0.f || s.mouse_dy != 0.f || s.scroll_x != 0.f ||
@@ -511,7 +510,6 @@ inline void add_local_input_demand(frame_loop::AdmissionInput &input) {
     input.add_continuous(frame_loop::FrameReason::Input);
 }
 
-// Due within vsyncs: link; further/never: pause + one timer.
 inline void update_frame_schedule() {
 #if defined(SOKOL_METAL)
   if (g_headless || !g_initialized)
@@ -543,7 +541,7 @@ inline void sokol_frame_cb() {
       g_frame_fn();
     input_begin_frame();
   }
-  // After frame: systems may have changed schedule.
+  // After frame: systems may change schedule.
   update_frame_schedule();
 }
 
@@ -566,7 +564,6 @@ inline void sokol_event_cb(const sapp_event *ev) {
   auto &s = input_state();
   const int kc = static_cast<int>(ev->key_code);
 
-  // Every mode. Moves/wheel are continuous demand, wake below.
   switch (ev->type) {
   case SAPP_EVENTTYPE_KEY_DOWN:
   case SAPP_EVENTTYPE_KEY_UP:
@@ -595,7 +592,7 @@ inline void sokol_event_cb(const sapp_event *ev) {
   case SAPP_EVENTTYPE_MOUSE_MOVE:
   case SAPP_EVENTTYPE_MOUSE_SCROLL:
   case SAPP_EVENTTYPE_TOUCHES_MOVED:
-    // Delta is demand; paused link needs a callback to read it.
+    // Paused link needs callback to read delta.
 #if defined(SOKOL_METAL)
     if (!g_headless && g_initialized)
       ::metal_frame_wake_if_paused();

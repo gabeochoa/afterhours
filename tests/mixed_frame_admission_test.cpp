@@ -74,11 +74,11 @@ int main() {
     CadenceDriver driver(Mode::OnDemand, 60);
     std::vector<double> dts;
     std::vector<AdmissionInput> inputs;
-    for (int i = 0; i < 600; i++) { // ten seconds at 60 callbacks a second
+    for (int i = 0; i < 600; i++) {
       dts.push_back(1.0 / 60.0);
       AdmissionInput input;
       input.add_periodic(0.5, FrameReason::Timer);
-      if (i >= 240 && i < 300) // one second of motion
+      if (i >= 240 && i < 300)
         input.add_continuous(FrameReason::Animation);
       if (i == 100)
         input.add_immediate(FrameReason::Async);

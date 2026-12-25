@@ -86,15 +86,14 @@ inline void raylib_shutdown() {
   bump_context_epoch();
 }
 
-// PollInputEvents clears queues/wheel/edges, so backend owns what a poll
-// produced until a frame takes it; deferring must not destroy input.
+// Poll clears input; backend owns it until frame takes it.
 struct HostInputState {
   std::deque<int> chars;
   std::deque<int> keys;
   float wheel_x = 0.f;
   float wheel_y = 0.f;
-  bool wheel_counted = false; // this poll's delta is already in the total
-  bool scanned = false;       // this poll's edges are already latched
+  bool wheel_counted = false;
+  bool scanned = false;
   bool key_edge = false;
   bool button_edge = false;
   bool window_resized = false;
@@ -147,7 +146,7 @@ inline void poll_input_events() {
   s.scanned = false;
 }
 
-// Unread too: disabled field must not type last frame's text later.
+// Unread too, or disabled field types later.
 inline void clear_frame_input() {
   auto &s = host_input_state();
   s.chars.clear();
@@ -162,7 +161,6 @@ struct HostInputActivity {
   bool continuous = false;
 };
 
-// Edges immediate; moving/wheel/held continuous (gesture at cap).
 inline HostInputActivity host_input_activity() {
   auto &s = host_input_state();
   if (!raylib::IsWindowReady())
@@ -180,14 +178,14 @@ inline HostInputActivity host_input_activity() {
     s.window_resized = s.window_resized || raylib::IsWindowResized();
     s.files_dropped = s.files_dropped ||
                       (file_drop::enabled() && raylib::IsFileDropped());
-    // Levels, not IsMouseButtonPressed (loses presses on macOS).
+    // Levels: IsMouseButtonPressed loses macOS presses.
     for (int b = 0; b < 7; b++) {
       const bool down = raylib::IsMouseButtonDown(b);
       if (down != s.button_down[b])
         s.button_edge = true;
       s.button_down[b] = down;
     }
-    // Queues catch taps inside one poll; arrays catch queue-less keys.
+    // Queues catch in-poll taps; arrays queue-less keys.
     for (int k = 32; k < 512 && !s.key_edge; k++)
       s.key_edge = raylib::IsKeyPressed(k) || raylib::IsKeyReleased(k) ||
                    raylib::IsKeyPressedRepeat(k);
@@ -661,7 +659,7 @@ struct RaylibPlatformAPI {
   }
   static void set_target_fps(int fps) {
     raylib_backend::target_fps() = fps;
-    // Scheduler wait can wake; EndDrawing sleep cannot. Own loop: raylib cap.
+    // Scheduler wait can wake; EndDrawing sleep cannot.
     if (!raylib_backend::run_loop_active())
       raylib::SetTargetFPS(fps);
   }
@@ -678,7 +676,7 @@ struct RaylibPlatformAPI {
   // ── Frame ──
   static void begin_drawing() { raylib::BeginDrawing(); }
   static void end_drawing() {
-    // Before: EndDrawing polls for next frame.
+    // Before EndDrawing polls next frame.
     raylib_backend::clear_frame_input();
     raylib::EndDrawing();
     auto &input = raylib_backend::host_input_state();
@@ -906,7 +904,6 @@ struct RaylibPlatformAPI {
         cfg.frame();
     };
     if (!headless) {
-      // Sleep till due/change, poll in slices (raylib has no event wait).
       raylib_backend::run_loop_active() = true;
       raylib::SetTargetFPS(0);
       auto &driver = raylib_backend::cadence();
