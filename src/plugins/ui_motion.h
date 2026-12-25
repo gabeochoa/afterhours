@@ -438,7 +438,6 @@ inline bool exit_retention(Entity &entity) {
     return false;
   }
   auto &tracks = entity.template addComponentIfMissing<motion::HasTracks>();
-  // Inert root blocks subtree focus/hits.
   entity.template addComponentIfMissing<ui::Inert>();
   const motion::Mode exit_mode = normalize_exit_mode(st.exit_mode);
   if (!st.exiting) {

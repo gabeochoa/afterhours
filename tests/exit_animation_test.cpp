@@ -126,7 +126,6 @@ TEST(retained_exit_row_is_drawn_mid_exit_and_not_after_completion) {
                    row_config().with_custom_background(Color{200, 90, 40, 255}));
   const EntityID id = built.ent().id;
   h.layout_only();
-  // Drop stale queued command.
   h.context().render_cmds.clear();
 
   exit_frame(h);
