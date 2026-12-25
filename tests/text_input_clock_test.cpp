@@ -1,5 +1,3 @@
-// Text input on the app clock; manual time is the assertion.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/clock.h>
@@ -14,8 +12,8 @@ using ui_test::ImmTestHarness;
 namespace ti = afterhours::text_input;
 
 namespace {
-constexpr float CHAR_W = 10.f; // 20px font, harness measure stub
-} // namespace
+constexpr float CHAR_W = 10.f; // harness measure stub
+}
 
 TEST(the_clock_can_be_held_still_and_handed_back) {
   clock::set_manual_time(12.5);
@@ -54,7 +52,6 @@ TEST(a_text_area_double_click_follows_the_app_clock) {
   Entity &field_ent = UICollectionHolder::getEntityForIDEnforce(field->id);
   h.context().focus_id = field->id;
   const RectangleType rect = field->rect();
-  // Byte 8 is inside "beta", which spans [6, 10).
   h.context().mouse.pos = Vector2Type{
       rect.x + field->computed_padd[Axis::left] + 8.f * CHAR_W,
       rect.y + field->computed_padd[Axis::top] + 5.f};
@@ -73,13 +70,11 @@ TEST(a_text_area_double_click_follows_the_app_clock) {
   CHECK(!state.has_selection());
   CHECK(state.cursor_position == 8);
 
-  // Ten seconds later is a new first click, not a double.
   clock::set_manual_time(110.0);
   click();
   CHECK(!state.has_selection());
   CHECK(state.click_count == 1);
 
-  // A tenth of a second after that selects the word.
   clock::set_manual_time(110.1);
   click();
   CHECK(state.selected_text() == "beta");

@@ -1,6 +1,5 @@
 #pragma once
 
-// Label measurement/alignment, no drawing.
 
 #include <algorithm>
 #include <cstdlib>
@@ -20,16 +19,14 @@
 namespace afterhours {
 namespace ui {
 
-// Auto-fit's floor, matching TypographyScale::MIN_ACCESSIBLE_SIZE_720P.
 #ifndef AFTERHOURS_MIN_FONT_SIZE
 #define AFTERHOURS_MIN_FONT_SIZE 16.0f
 #endif
 constexpr float MIN_FONT_SIZE = AFTERHOURS_MIN_FONT_SIZE;
 
-// Where a label sits inside its box. Device pixels, so it does not scale.
+// Device pixels; does not scale.
 inline constexpr float kTextInset = 5.f;
 
-// kTextInset, or less on a box too small to spend it.
 inline Vector2Type text_inset_for(const RectangleType &rect) {
   if (rect.width <= 0.0f || rect.height <= 0.0f)
     return Vector2Type{0.0f, 0.0f};
@@ -39,7 +36,7 @@ inline Vector2Type text_inset_for(const RectangleType &rect) {
 
 struct TextPositionResult {
   RectangleType rect;
-  bool text_fits; // false if font was clamped to minimum (text won't fit)
+  bool text_fits; // false if clamped to minimum
 };
 
 static inline TextPositionResult
@@ -48,19 +45,12 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
                  Vector2Type margin_px, float explicit_font_size = 0.f,
                  float extra_spacing = 0.f,
                  TextOverflow text_overflow = TextOverflow::Clip,
-                 // False for callers that clip on purpose (a text field) or
-                 // that are only measuring. The overflow warning means "your
-                 // text is being cut off and you may not have noticed"; for
-                 // those callers it is neither news nor actionable.
+                 // False for deliberate clipping/measuring.
                  bool report_overflow = true,
-                 // The row height with_line_height() pinned, or 0 for the
-                 // face's own. It decides what the text occupies when the
-                 // font size is pinned too, which is the CSS line box a
-                 // caller copies from a mock.
+                 // 0 = face's own line height.
                  float line_height_px = 0.f,
                  const TextEffects &effects = {}) {
-  // Early return for empty text - prevents infinite loop in font size
-  // calculation
+  // Empty would loop in font sizing.
   if (text.empty()) {
     return TextPositionResult{
         .rect =
@@ -76,18 +66,14 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
 
   Font font = fm.get_active_font();
 
-  // Calculate the maximum text size based on the container size and margins
   Vector2Type max_text_size = Vector2Type{
       .x = container.width - 2 * margin_px.x,
       .y = container.height - 2 * margin_px.y,
   };
 
-  // Check for invalid container (negative or zero usable space)
   if (max_text_size.x <= 0 || max_text_size.y <= 0) {
 #ifdef AFTERHOURS_DEBUG_TEXT_OVERFLOW
-    // Only warn when overflow persists across multiple frames. Elements with
-    // percent/absolute sizing may have zero dimensions on their first layout
-    // frame before the autolayout pass resolves them.
+    // First layout frame may be zero-sized.
     static std::unordered_map<std::string, int> overflow_frame_count;
     overflow_frame_count[text]++;
     if (overflow_frame_count[text] == 3) {
@@ -108,21 +94,14 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
         .text_fits = false,
     };
   }
-  // TODO add some caching here?
 
   float font_size;
   bool text_fits;
 
-  // "Does it fit" has to be asked of the layout the text will actually be
-  // drawn as. A wrapping or hard-broken label measured as one long line is
-  // always wider than its box, so every one of them reported as overflowing --
-  // which is both wrong and loud, since the warning fires per frame per size
-  // and a dragged box is a new size every frame.
+  // Measure the drawn layout, not one line.
   const bool measures_as_block = text_overflow == TextOverflow::Wrap ||
                                  text.find('\n') != std::string::npos;
-  // `pinned` is set only where the font size is pinned as well. Auto-fit
-  // still sizes the font against the face's own line, because a row height
-  // on its own says nothing about how large the glyphs in it should be.
+  // Auto-fit ignores pinned row height.
   const auto measure_laid_out = [&](float size, bool pinned = false) {
     const auto measured = [&](const std::string &s) {
       Vector2Type v = measure_text(font, s.c_str(), size, 1.f + extra_spacing);
@@ -143,11 +122,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   };
 
   if (explicit_font_size > 0.f) {
-    // Exact-size mode: use the requested size directly (never downscale to fit).
-    // Text may overflow; report that accurately via text_fits so the overflow
-    // debug indicator + warning cover explicitly-sized text too (previously
-    // hardcoded true, so an oversized explicit font silently clipped).
-    // Report it, do not only resize it silently.
+    // Exact size: report overflow, don't downscale.
     if (const float warn_at =
             imm::ThemeDefaults::get().theme.min_font_size_warn_720p;
         warn_at > 0.f && explicit_font_size < warn_at) {
@@ -160,28 +135,13 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
       log_warn("LBL '{}' fs={} box={}x{}", text.substr(0, 14), font_size,
                container.width, container.height);
     Vector2Type ts = measure_laid_out(font_size, true);
-    // Height is judged against the box, not the box less the inset. The
-    // inset cancels out of the centring below and the label is scissored to
-    // its box, so charging it called an exactly-sized box clipped when
-    // nothing was going to clip it. Auto-fit still reserves the inset,
-    // because there the inset is what the font is being sized to leave.
-    // Half a pixel, as the line-drawing loop allows: a pinned 30px row
-    // twice over is a 60px box, whatever float rounding says.
+    // Height vs box, not box less inset; +0.5px.
     text_fits = ts.y <= container.height + 0.5f &&
                 (text_overflow == TextOverflow::Ellipsis ||
                  ts.x <= max_text_size.x + 0.5f);
 #ifdef AFTERHOURS_DEBUG_TEXT_OVERFLOW
     if (!text_fits && report_overflow) {
-      // Keyed on the LAYOUT, not the string. Keying on text meant an editable
-      // field logged a fresh line on every keystroke -- and grew this set
-      // without bound for the life of the process. The container and font are
-      // the actionable part anyway; the string is only there to locate it.
-      //
-      // Quantised, because a container being *dragged* is a new exact size
-      // every frame, which brings back both the per-frame spam and the
-      // unbounded set. A resize crosses a 25px bucket rarely enough to stay
-      // readable while still reporting each distinct size it settles at. The
-      // cap is the backstop for anything that defeats the bucketing.
+      // Quantised layout key: drags must not spam/grow.
       constexpr int kBucket = 25;
       constexpr size_t kMaxLogged = 64;
       static std::unordered_set<std::string> logged_explicit;
@@ -190,8 +150,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
                       (int)container.height / kBucket, (int)font_size);
       if (logged_explicit.size() < kMaxLogged &&
           logged_explicit.insert(key).second) {
-        // Name the API: with_wrap() is flex wrap and does nothing here, and
-        // that is the first thing people reach for.
+        // with_wrap() is flex wrap, not this.
         log_warn("Text '{}' at explicit font {} overflows container {}x{} "
                  "(margins {}x{}) - it will be clipped, not downscaled. To "
                  "wrap it use with_text_overflow(TextOverflow::Wrap); "
@@ -205,13 +164,11 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
     }
 #endif
   } else {
-    // Use binary search to find largest font size that fits
     float low = MIN_FONT_SIZE;
-    float high = std::min(max_text_size.y, 200.f); // Cap at reasonable max
+    float high = std::min(max_text_size.y, 200.f);
     font_size = low;
 
-    // When text_overflow is Ellipsis, text will be truncated to fit width,
-    // so only constrain font size by height.
+    // Ellipsis truncates: height only.
     const bool width_constrained = (text_overflow != TextOverflow::Ellipsis);
 
     while (high - low > 0.5f) {
@@ -227,14 +184,12 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
       }
     }
 
-    // The search starts at the floor and only ever raises, so asking whether
-    // font_size landed below it is always false. Measure instead.
+    // Search only raises; measure instead.
     const Vector2Type fitted = measure_laid_out(font_size);
     text_fits = fitted.y <= max_text_size.y &&
                 (!width_constrained || fitted.x <= max_text_size.x);
     if (!text_fits) {
 #ifdef AFTERHOURS_DEBUG_TEXT_OVERFLOW
-      // Only log once per unique text to avoid spamming
       static std::unordered_set<std::string> logged_texts;
       if (logged_texts.find(text) == logged_texts.end()) {
         logged_texts.insert(text);
@@ -248,39 +203,29 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
     }
   }
 
-  // Measure with final font size for accurate positioning. The height
-  // stays the face's own even under a pinned row: glyphs centre in the box
-  // by where they actually are, while the row says what they occupy.
+  // Glyph height stays the face's own.
   Vector2Type text_size =
       measure_text(font, text.c_str(), font_size, 1.f + extra_spacing);
   text_size.x *= effects.scale_x();
 
-  // Calculate the text position based on the alignment and margins
   Vector2Type position;
   switch (alignment) {
   default:
     log_warn("Unknown alignment: {}", static_cast<int>(alignment));
     [[fallthrough]];
-  case TextAlignment::None: // None defaults to Left alignment
+  case TextAlignment::None:
   case TextAlignment::Left:
     position = Vector2Type{
-        // No first-glyph bearing: every backend's text draw already puts
-        // the glyph at its own offset inside the advance, so adding it
-        // here counted it twice -- and only on raylib, where the other
-        // renderer didn't, which moved left-aligned labels by a bearing
-        // when an app flipped use_batched.
+        // No bearing: backends already add it.
         .x = container.x + margin_px.x,
         .y = container.y + margin_px.y +
              (container.height - 2 * margin_px.y - text_size.y) / 2,
     };
     break;
   case TextAlignment::Center: {
-    // Calculate centered position, but clamp to prevent starting before
-    // container left edge
     float centered_offset =
         (container.width - 2 * margin_px.x - text_size.x) / 2;
     float text_x = container.x + margin_px.x + centered_offset;
-    // Clamp so text never starts before container left edge
     text_x = std::max(container.x + margin_px.x, text_x);
     position = Vector2Type{
         .x = text_x,
@@ -310,7 +255,6 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   };
 }
 
-// Backwards-compatible wrapper that returns just the rectangle
 static inline RectangleType position_text(const ui::FontManager &fm,
                                           const std::string &text,
                                           RectangleType container,
@@ -319,5 +263,5 @@ static inline RectangleType position_text(const ui::FontManager &fm,
   return position_text_ex(fm, text, container, alignment, margin_px).rect;
 }
 
-} // namespace ui
-} // namespace afterhours
+}
+}

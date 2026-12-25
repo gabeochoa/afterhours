@@ -194,7 +194,7 @@ inline double raylib_simulated_time() {
       storage());
 }
 
-// App clock; headless time is simulated.
+// Headless time is simulated.
 inline double raylib_get_time() {
   if (raylib_is_headless())
     return raylib_simulated_time();

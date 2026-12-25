@@ -117,7 +117,7 @@ namespace afterhours::graphics {
 
 namespace metal_detail {
 
-// App clock; headless time is simulated.
+// Headless time is simulated.
 inline double clock_now() {
   if (g_headless)
     return g_simulated_time;

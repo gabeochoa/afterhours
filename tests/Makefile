@@ -754,7 +754,7 @@ $(OUT)/ui_update_lifecycle_single_test: ui_update_lifecycle_single_test.cpp
 $(OUT)/touch_target_single_test: touch_target_single_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
 
-# PSX includes the clock .cpp; pattern rule would compile it twice.
+# Pattern rule would compile clock twice.
 $(OUT)/text_input_psx_test: text_input_psx_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
 

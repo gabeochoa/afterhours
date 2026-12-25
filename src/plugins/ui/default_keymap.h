@@ -1,6 +1,5 @@
 #pragma once
 
-// Conventional bindings without app setup or the UI umbrella.
 
 #include <cstdint>
 #include <functional>
@@ -18,15 +17,7 @@
 namespace afterhours {
 namespace ui {
 
-/// Conventional key bindings for the UI's own actions.
-///
-/// Entries are matched to the caller's enum *by name*, so an app with extra
-/// actions of its own gets the widget/text bindings for free and keeps the
-/// rest; names the enum does not have are skipped. `afterhours::keys` values
-/// are GLFW/raylib codes, so this is backend-independent.
-///
-///     auto m = ui::default_keymap<MyAction>();
-///     m[(int)MyAction::Jump] = {keys::SPACE};   // add your own on top
+/// Matched by name; missing names skipped.
 template<typename InputAction>
 static input::ProvidesInputMapping::GameMapping default_keymap() {
     using KeyChord = input::KeyChord;
@@ -37,8 +28,7 @@ static input::ProvidesInputMapping::GameMapping default_keymap() {
             mapping[static_cast<int>(*value)] = std::move(inputs);
     };
 
-    // Focus movement. WidgetMod is held, not tapped: holding it turns
-    // WidgetNext into WidgetBack, which is how Shift+Tab reverses.
+    // WidgetMod held: Shift+Tab reverses.
     bind("WidgetMod", {keys::LEFT_SHIFT, keys::RIGHT_SHIFT});
     bind("WidgetNext", {keys::TAB});
     bind("WidgetBack", {keys::BACKSPACE});
@@ -49,18 +39,7 @@ static input::ProvidesInputMapping::GameMapping default_keymap() {
     bind("WidgetRight", {keys::RIGHT});
     bind("MenuBack", {keys::ESCAPE});
 
-    // Text editing. BACKSPACE is deliberately double-bound with WidgetBack
-    // above: the text systems only consume it while a field has focus.
-    //
-    // Chords follow the platform, not both at once: binding Cmd and Ctrl for
-    // everything made macOS word ops fire on Cmd (where Cmd+Left is line
-    // start, not word left) and gave Windows a Super key it does not have.
-    // macOS follows NSText: clipboard/undo/select-all on Cmd, word ops on
-    // Option, line motion on Cmd+arrows and Ctrl+A/E, delete-to-line-start
-    // on Cmd+Backspace, delete-to-line-end on Ctrl+K. Elsewhere the same
-    // surface is Ctrl-based, word ops included, with Ctrl+Shift+Backspace
-    // for delete-to-line-start; delete-to-line-end has no convention there
-    // and stays unbound (the action and EditCommand still work).
+    // Platform chords only; BACKSPACE double-bound.
     constexpr uint8_t SHIFT = KeyChord::MOD_SHIFT;
 #if defined(__APPLE__)
     constexpr uint8_t PRIMARY = KeyChord::MOD_SUPER;
@@ -112,9 +91,8 @@ static input::ProvidesInputMapping::GameMapping default_keymap() {
     return mapping;
 }
 
-// Init asks; builds without imm text input have nothing to warn about.
 template<typename InputAction>
 static void warn_missing_text_actions() {}
 
-} // namespace ui
-} // namespace afterhours
+}
+}
