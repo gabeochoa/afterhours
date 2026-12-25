@@ -10,7 +10,6 @@
 
 namespace afterhours {
 
-// Shared height sampling for character/collision.
 using HeightSampler = std::function<float(float x, float z)>;
 
 struct GroundHit {
