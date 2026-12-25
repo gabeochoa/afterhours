@@ -15,6 +15,7 @@
 #include "../../file_drop.h"
 #include "../../graphics_common.h"
 #include "../../logging.h"
+#include "../../pointer_edges.h"
 #include "../../warn_once.h"
 #include "../../window_events.h"
 
@@ -410,6 +411,7 @@ inline void input_begin_frame() {
   s.scroll_x = 0.f;
   s.scroll_y = 0.f;
   s.scroll_precise = false;
+  pointer::clear_scrolls();
   s.key_queue_len = 0;
   s.key_queue_read = 0;
 }
@@ -609,24 +611,24 @@ inline void sokol_event_cb(const sapp_event *ev) {
       push_char(ev->char_code);
     }
     break;
-  case SAPP_EVENTTYPE_MOUSE_DOWN: {
-    int btn = static_cast<int>(ev->mouse_button);
-    if (btn >= 0 && btn < MAX_MOUSE_BUTTONS) {
-      s.mouse_down[btn] = true;
-      s.mouse_pressed[btn] = true;
-    }
-    s.mouse_x = ev->mouse_x;
-    s.mouse_y = ev->mouse_y;
-    break;
-  }
+  case SAPP_EVENTTYPE_MOUSE_DOWN:
   case SAPP_EVENTTYPE_MOUSE_UP: {
+    const bool down = ev->type == SAPP_EVENTTYPE_MOUSE_DOWN;
     int btn = static_cast<int>(ev->mouse_button);
     if (btn >= 0 && btn < MAX_MOUSE_BUTTONS) {
-      s.mouse_down[btn] = false;
-      s.mouse_released[btn] = true;
+      s.mouse_down[btn] = down;
+      (down ? s.mouse_pressed[btn] : s.mouse_released[btn]) = true;
     }
     s.mouse_x = ev->mouse_x;
     s.mouse_y = ev->mouse_y;
+    float dpi = sapp_dpi_scale();
+    if (!(dpi > 0.f))
+      dpi = 1.f;
+    pointer::push_edge({.button = btn,
+                        .down = down,
+                        .x = ev->mouse_x / dpi,
+                        .y = ev->mouse_y / dpi,
+                        .modifiers = static_cast<uint8_t>(ev->modifiers & 0xF)});
     break;
   }
   case SAPP_EVENTTYPE_MOUSE_MOVE:
@@ -635,11 +637,22 @@ inline void sokol_event_cb(const sapp_event *ev) {
     s.mouse_dx += ev->mouse_dx;
     s.mouse_dy += ev->mouse_dy;
     break;
-  case SAPP_EVENTTYPE_MOUSE_SCROLL:
+  case SAPP_EVENTTYPE_MOUSE_SCROLL: {
     s.scroll_x += ev->scroll_x;
     s.scroll_y += ev->scroll_y;
     s.scroll_precise = ev->scroll_precise;
+    float dpi = sapp_dpi_scale();
+    if (!(dpi > 0.f))
+      dpi = 1.f;
+    pointer::push_scroll({.dx = ev->scroll_x,
+                          .dy = ev->scroll_y,
+                          .x = ev->mouse_x / dpi,
+                          .y = ev->mouse_y / dpi,
+                          .precise = ev->scroll_precise,
+                          .modifiers =
+                              static_cast<uint8_t>(ev->modifiers & 0xF)});
     break;
+  }
   case SAPP_EVENTTYPE_FOCUSED:
     g_window_focused = true;
     break;

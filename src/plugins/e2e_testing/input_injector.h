@@ -4,6 +4,7 @@
 
 #include "../key_codes.h"
 #include "../../logging.h"
+#include "../../pointer_edges.h"
 #include "../wheel_delta.h"
 #include "concepts.h"
 
@@ -419,6 +420,32 @@ inline bool is_mouse_middle_button_released() {
   return detail::mouse.active && detail::mouse.middle_just_released;
 }
 
+inline void queue_pointer_edge(int button, bool down, float x, float y,
+                               std::uint8_t modifiers = 0) {
+  auto &m = detail::mouse;
+  m.active = true;
+  m.pos.x = x;
+  m.pos.y = y;
+  if (button == 0)
+    m.left_down = down;
+  else if (button == 1)
+    m.right_down = down;
+  else if (button == 2)
+    m.middle_down = down;
+  pointer::push_edge({.button = button,
+                      .down = down,
+                      .x = x,
+                      .y = y,
+                      .modifiers = modifiers,
+                      .content_space = true});
+}
+
+inline void queue_pointer_tap(int button, float x, float y, float up_x,
+                              float up_y, std::uint8_t modifiers = 0) {
+  queue_pointer_edge(button, true, x, y, modifiers);
+  queue_pointer_edge(button, false, up_x, up_y, modifiers);
+}
+
 /// Set scroll wheel delta for the current frame
 inline void set_mouse_wheel(float dx, float dy,
                             WheelDeltaKind kind = WheelDeltaKind::Notched) {
@@ -429,6 +456,12 @@ inline void set_mouse_wheel(float dx, float dy,
   detail::wheel_read = false;
   // Wheel injection should be observable even if no prior mouse move occurred.
   detail::mouse.active = true;
+  pointer::push_scroll({.dx = dx,
+                        .dy = dy,
+                        .x = detail::mouse.pos.x,
+                        .y = detail::mouse.pos.y,
+                        .precise = kind == WheelDeltaKind::Precise,
+                        .content_space = true});
 }
 
 /// Read the synthetic wheel delta. Stable within a frame, like raylib's, so
@@ -476,10 +509,12 @@ inline void reset_frame() {
     detail::wheel = {};
     detail::wheel_fresh = false;
     detail::wheel_read = false;
+    pointer::clear_scrolls();
   } else if (detail::wheel_fresh) {
     detail::wheel_fresh = false; // survive this reset, clear on the next
   } else {
     detail::wheel = {};
+    pointer::clear_scrolls();
   }
   if (detail::pinch_fresh) {
     detail::pinch_fresh = false; // survive this reset, clear on the next
@@ -553,6 +588,7 @@ inline void reset_all() {
   detail::pinch = 0.0f;
   detail::pinching = false;
   detail::pinch_fresh = false;
+  pointer::clear_all();
 }
 
 } // namespace input_injector

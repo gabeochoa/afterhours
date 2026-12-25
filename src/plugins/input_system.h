@@ -18,6 +18,7 @@
 #include "../developer.h"
 #include "../drawing_helpers.h"
 #include "../gestures_macos.h"
+#include "../pointer_edges.h"
 #include "window_manager.h"
 
 #ifdef AFTER_HOURS_SOKOL
@@ -118,6 +119,14 @@ struct input : developer::Plugin {
     using GamepadAxis = raylib::GamepadAxis;
     using GamepadButton = raylib::GamepadButton;
 
+    static std::pair<int, int> logical_window_size() {
+        const auto dpi = raylib::GetWindowScaleDPI();
+        return {static_cast<int>(static_cast<float>(raylib::GetRenderWidth()) /
+                                 std::max(1.0f, dpi.x)),
+                static_cast<int>(static_cast<float>(raylib::GetRenderHeight()) /
+                                 std::max(1.0f, dpi.y))};
+    }
+
     static MousePosition get_mouse_position() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         if (testing::test_input::detail::test_mode) {
@@ -136,13 +145,7 @@ struct input : developer::Plugin {
         // and floats the hit point toward the top-left. Use the logical
         // render size divided by the DPI scale, matching the content
         // resolution; a no-op at 1x, where the two agree.
-        const auto dpi = raylib::GetWindowScaleDPI();
-        const int win_w = static_cast<int>(static_cast<float>(
-                               raylib::GetRenderWidth()) /
-                           std::max(1.0f, dpi.x));
-        const int win_h = static_cast<int>(static_cast<float>(
-                               raylib::GetRenderHeight()) /
-                           std::max(1.0f, dpi.y));
+        const auto [win_w, win_h] = logical_window_size();
         const Vector2Type mapped = window_manager::window_to_content(
             Vector2Type{raw.x, raw.y}, win_w, win_h);
         return {mapped.x, mapped.y};
@@ -663,6 +666,11 @@ struct input : developer::Plugin {
 
     // The backend hands back window space; the letterbox is applied here
     // because backend.h cannot see window_manager. Same split as raylib.
+    static std::pair<int, int> logical_window_size() {
+        return {graphics::MetalPlatformAPI::get_screen_width(),
+                graphics::MetalPlatformAPI::get_screen_height()};
+    }
+
     static MousePosition letterboxed_mouse_position() {
         auto p = graphics::MetalPlatformAPI::get_mouse_position();
         const Vector2Type mapped = window_manager::window_to_content(
@@ -888,6 +896,8 @@ struct input : developer::Plugin {
         bool operator==(const GamepadButton &) const = default;
     };
 
+    static std::pair<int, int> logical_window_size() { return {0, 0}; }
+
     // TODO good luck ;)
     static MousePosition get_mouse_position() {
         log_error("@notimplemented get_mouse_position");
@@ -986,6 +996,56 @@ struct input : developer::Plugin {
         return "unknown";
     }
 #endif
+
+    using PointerEdge = pointer::Edge;
+    using ScrollEvent = pointer::Scroll;
+
+    static MousePosition pointer_point_to_content(float x, float y,
+                                                  bool content_space) {
+        if (content_space)
+            return {x, y};
+        const auto [w, h] = logical_window_size();
+        if (w <= 0 || h <= 0)
+            return {x, y};
+        const Vector2Type mapped =
+            window_manager::window_to_content(Vector2Type{x, y}, w, h);
+        return {mapped.x, mapped.y};
+    }
+
+    template <typename E> static void pointer_to_content(E &e) {
+        const auto at = pointer_point_to_content(e.x, e.y, e.content_space);
+        e.x = at.x;
+        e.y = at.y;
+        e.content_space = true;
+    }
+    template <typename E>
+    static std::vector<E> pointer_to_content(std::vector<E> events) {
+        for (auto &e : events)
+            pointer_to_content(e);
+        return events;
+    }
+    // Looking doesn't take: the UI presents from the same queue.
+    static std::vector<PointerEdge> pointer_edges() {
+        return pointer_to_content(pointer::pending_edges());
+    }
+    static std::vector<PointerEdge> take_pointer_edges() {
+        return pointer_to_content(pointer::take_edges());
+    }
+    static std::vector<ScrollEvent> scroll_events() {
+        return pointer_to_content(pointer::pending_scrolls());
+    }
+    // UI calls this; an app that does instead owns delivery.
+    static pointer::Presented present_pointer_edges(
+        const std::array<bool, pointer::kButtons> &presented_down,
+        const std::array<bool, pointer::kButtons> &physical) {
+        auto out = pointer::present(presented_down, physical);
+        for (auto &e : out.edge)
+            if (e)
+                pointer_to_content(*e);
+        if (out.point)
+            pointer_to_content(*out.point);
+        return out;
+    }
 
     // ── Trackpad pinch ─────────────────────────────────────────────────────
     // Outside the backend arms on purpose: the gesture is read from a local
