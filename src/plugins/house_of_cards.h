@@ -223,7 +223,6 @@ in vec3 normal;
 out vec4 finalColor;
 void main() { finalColor = vec4(normalize(normal) * 0.5 + 0.5, 1.0); })";
 
-// load_shader: "#version 330" + HEAD + offset snippet + BODY.
 inline const char *CARD_VS_HEAD = R"(
 in vec3 vertexPosition;
 in mat4 instanceTransform;
@@ -311,7 +310,6 @@ float ah_blob_shadow_factor(vec3 world_pos) {
     if (i >= ahBlobCount) break;
     vec2 d = (world_pos.xz - ahBlobShadow[i].xz) / max(ahBlobRadii[i], vec2(0.001));
     float inside = clamp(1.0 - dot(d, d), 0.0, 1.0);
-    // Fade the blob out up the card.
     float up = clamp(1.0 - (world_pos.y - ahBlobShadow[i].y) /
                                max(ahBlobReceiveHeight, 0.001),
                      0.0, 1.0);
@@ -609,8 +607,6 @@ inline void unload(Cards &cards) {
 // models.h) cards are lit like real models drawn with load_lit_shader; call
 // apply_lighting, or set the function's own uniforms, before drawing.
 // Without it they are unlit, like raylib's default shader.
-// Offset snippet defines `vec3 card_vertex_offset(p, height_weight,
-// world_center, right, up)` in model space; SWAY is wind.
 inline const char *SWAY = R"(
 uniform float ahSwayTime;
 uniform float ahSwayStrength;
@@ -618,7 +614,6 @@ uniform float ahSwayAmplitude;
 uniform float ahSwayPhase;
 vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
                         vec3 right, vec3 up) {
-  // Phase from position: same grove + time always looks the same.
   float w = height_weight * height_weight * (3.0 - 2.0 * height_weight);
   float phase = ahSwayPhase + world_center.x * 0.4 + world_center.z * 0.3;
   float sway = (sin(ahSwayTime * 1.2 + phase) * 0.65 +
@@ -629,10 +624,10 @@ vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
 )";
 
 struct Sway {
-  float time = 0.f; // seconds; yours to advance, so pausing is your call
-  float strength = 1.f;  // 0 is calm, or reduced motion
-  float amplitude = 0.1f; // model units at the crown, so scale carries it
-  float phase = 0.f;      // added to every card's own phase
+  float time = 0.f; // seconds
+  float strength = 1.f;
+  float amplitude = 0.1f; // model units
+  float phase = 0.f;
 };
 
 inline void apply_sway(ShaderType shader, const Sway &sway) {
@@ -647,7 +642,6 @@ inline void apply_sway(ShaderType shader, const Sway &sway) {
   set("ahSwayPhase", sway.phase);
 }
 
-// Shadow flags drive blobs today; the m11 bits suit a shadow map later.
 struct Instance {
   MatrixType transform{};
   bool casts_shadow = false;
@@ -659,10 +653,9 @@ struct Shadows {
   BlobShadowConfig blob{};
   // First 16 only; hand over the ones near the camera.
   std::span<const BlobShadow> blobs{};
-  float receive_height = 4.f; // world units up a card before a blob fades out
+  float receive_height = 4.f;
 };
 
-// Ground blobs for casting instances.
 inline std::vector<BlobShadow> blob_shadows(const Cards &cards,
                                             std::span<const Instance> instances,
                                             float ground_y,
@@ -748,7 +741,7 @@ inline void draw_cards(Cards &cards, ShaderType shader,
   cards.material.shader = shader;
   raylib::DrawMeshInstanced(cards.quad, cards.material, transforms, count);
 }
-} // namespace detail
+}
 
 // One instanced draw for every copy. `transforms` place the model as they
 // would for draw_model_instanced. parallax_steps is how many times each view
