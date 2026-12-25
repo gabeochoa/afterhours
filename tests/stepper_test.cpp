@@ -352,7 +352,7 @@ namespace {
 bool same_color(const std::optional<Color> &a, Color b) {
   return a && a->r == b.r && a->g == b.g && a->b == b.b && a->a == b.a;
 }
-} // namespace
+}
 TEST(stepper_neighbor_style_reaches_only_the_neighbors) {
   ImmTestHarness h;
   std::vector<std::string> opts = {"Healer", "Warrior", "Mage"};
@@ -372,7 +372,7 @@ TEST(stepper_neighbor_style_reaches_only_the_neighbors) {
     std::vector<Entity *> out;
     for (EntityID cid : labels->children)
       out.push_back(&AutoLayout::to_ent_static(cid));
-    return out; // prev, current, next
+    return out;
   };
 
   auto styled = build({.text_color = neighbor_color,

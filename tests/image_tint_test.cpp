@@ -130,12 +130,12 @@ static void check_inner_alignment(bool batched) {
                         static_cast<size_t>(x)) * 4;
       return capture->pixels[o] > 150 && capture->pixels[o + 1] < 100;
     };
-    CHECK(red(36, 16));   // inner left: inside the box, near x=30
-    CHECK(!red(24, 16));  // and not beside it, the way Left draws
+    CHECK(red(36, 16));
+    CHECK(!red(24, 16));
     CHECK(!red(90, 16));
-    CHECK(red(90, 48));   // centre
+    CHECK(red(90, 48));
     CHECK(!red(36, 48));
-    CHECK(red(144, 80));  // inner right: ends on the box edge at x=150
+    CHECK(red(144, 80));
     CHECK(!red(156, 80));
     CHECK(!red(90, 80));
   }
