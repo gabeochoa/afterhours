@@ -178,4 +178,4 @@ inline std::string binding_labels(const Mapping &mapping, int action) {
   return out;
 }
 
-} // namespace afterhours::key_remap
+}

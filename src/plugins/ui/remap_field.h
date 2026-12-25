@@ -58,4 +58,4 @@ inline bool remap_field(HasUIContext auto &ctx, EntityParent ep_pair,
   return accepted;
 }
 
-} // namespace afterhours::ui::imm
+}

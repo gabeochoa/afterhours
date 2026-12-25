@@ -155,4 +155,4 @@ inline bool bindings_from_json(const json &doc, key_remap::Mapping &mapping,
   return true;
 }
 
-} // namespace afterhours::settings_store
+}
