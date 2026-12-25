@@ -79,7 +79,7 @@ static void test_3d() {
 
   Transform3D ship(Vector3Type{0, 0, 0}, Vector3Type{2, 2, 2});
   HasVelocity3D v(Vector3Type{10, 0, -20});
-  v.angular_velocity = {0, PI / 2, 0}; // a quarter turn a second about Y
+  v.angular_velocity = {0, PI / 2, 0};
   transform::step(ship, v, 1.f);
   check(near(ship.position.x, 10) && near(ship.position.z, -20), "3D step");
   check(ship.prev.x == 0 && ship.rotation_prev.w == 1, "3D prev");
@@ -172,7 +172,7 @@ static void test_collision_uses_the_standard_components() {
   ec.merge_entity_arrays();
 
   auto sys = std::make_unique<collision::UpdateCollidingEntities<Transform>>();
-  configure(*sys); // no get_speed: it cannot see HasVelocity
+  configure(*sys);
   SystemManager sm;
   sm.register_update_system(std::move(sys));
   const float before_a = a.get<HasVelocity>().velocity.x;

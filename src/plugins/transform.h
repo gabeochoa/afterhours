@@ -1,9 +1,5 @@
 #pragma once
 
-// 2D and 3D are separate: degrees about the screen normal (Pose2D) against a
-// quaternion (TRS). Velocity is separate so movers do not iterate scenery.
-// One Euler step, a previous position, and interpolation; not a physics engine.
-
 #include <algorithm>
 #include <cmath>
 
@@ -18,7 +14,6 @@ namespace afterhours {
 
 struct Transform : BaseComponent {
   Vector2Type position{0.f, 0.f};
-  // Before the last step: swept collision and interpolation need both ends.
   Vector2Type prev{0.f, 0.f};
   Vector2Type size{0.f, 0.f};
   Vector2Type scale{1.f, 1.f};
@@ -176,7 +171,6 @@ struct Integrate3D : System<Transform3D, HasVelocity3D> {
 
 }
 
-// Nothing installs it for you; the components work without the systems.
 struct TransformPlugin {
   bool integrate_2d = true;
   bool integrate_3d = false;

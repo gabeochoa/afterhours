@@ -21,7 +21,6 @@ struct collision : developer::Plugin {
     float restitution{.5f};
   };
 
-  // Component form; a game type embedding both fields still works.
   struct HasCollisionConfig : BaseComponent {
     CollisionConfig config{};
     HasCollisionConfig() = default;
