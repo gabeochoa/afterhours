@@ -1579,42 +1579,30 @@ static inline bool draw_runs_in_rect(
   return truncated;
 }
 
+// Bottom-right, not top-left: renderers pass the whole size as origin.
 static inline Vector2Type
 position_texture(texture_manager::Texture, Vector2Type size,
                  RectangleType container,
                  texture_manager::HasTexture::Alignment alignment,
                  Vector2Type margin_px = {0.f, 0.f}) {
-  // Calculate the text position based on the alignment and margins
-  Vector2Type position;
-
   switch (alignment) {
-  case texture_manager::HasTexture::Alignment::Left:
-    position = Vector2Type{
-        .x = container.x + margin_px.x,
-        .y = container.y + margin_px.y + size.x,
-    };
-    break;
   case texture_manager::HasTexture::Alignment::Center:
-    position = Vector2Type{
+    return {
         .x = container.x + margin_px.x + (container.width / 2) + (size.x / 2),
         .y = container.y + margin_px.y + (container.height / 2) + (size.y / 2),
     };
-    break;
   case texture_manager::HasTexture::Alignment::Right:
-    position = Vector2Type{
-        .x = container.x + container.width - margin_px.x + size.x,
+    return {
+        .x = container.x + container.width - margin_px.x,
         .y = container.y + margin_px.y + size.y,
     };
-    break;
+  case texture_manager::HasTexture::Alignment::Left:
   default:
-    // Handle unknown alignment (shouldn't happen)
-    break;
+    return {
+        .x = container.x + margin_px.x + size.x,
+        .y = container.y + margin_px.y + size.y,
+    };
   }
-
-  return Vector2Type{
-      .x = position.x,
-      .y = position.y,
-  };
 }
 
 static inline void
