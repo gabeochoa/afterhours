@@ -234,7 +234,7 @@ inline std::size_t font_atlas_bytes() {
   return font_atlas_bytes(graphics::metal_detail::g_fons_ctx);
 }
 
-// CPU readers must synthesize this outline instead of copying beside the reserved white texel.
+// Synthesize outline; copying would read beside reserved white texel.
 inline bool glyph_substitute_ink(int x, int y, int width, int height) {
   if (width <= 0 || height <= 0 || x < 0 || y < 0 || x >= width || y >= height)
     return false;

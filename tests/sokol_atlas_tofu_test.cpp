@@ -1,4 +1,3 @@
-// Headless Metal with a 16x16 atlas, so the cap is reachable in a test.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL

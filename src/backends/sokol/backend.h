@@ -330,7 +330,6 @@ inline void ensure_sokol_gl_and_fonts() {
     return;
   }
 
-  // Fontstash retries the failed glyph after this callback expands the atlas; at the cap it draws a box.
   fonsSetErrorCallback(
       g_fons_ctx,
       [](void *, int error, int) {

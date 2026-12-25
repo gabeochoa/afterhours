@@ -76,7 +76,7 @@ struct FONSquad
 {
 	float x0,y0,s0,t0;
 	float x1,y1,s1,t1;
-	int substitute; // afterhours: UVs name the white texel; readers draw the outline
+	int substitute; // afterhours: white texel; draw outline
 };
 typedef struct FONSquad FONSquad;
 
@@ -1247,7 +1247,7 @@ static void fons__getQuad(FONScontext* stash, FONSfont* font,
 	q->substitute = 0;
 }
 
-// afterhours: a refused glyph keeps its real advance and draws a box from the reserved white rect, so it needs no atlas space.
+// afterhours: refused glyph keeps advance, box uses reserved white rect.
 static int fons__invisible(unsigned int codepoint)
 {
 	return codepoint <= 0x20 || codepoint == 0x7f || codepoint == 0xa0 ||
@@ -1362,7 +1362,6 @@ static void fons__drawQuad(FONScontext* stash, const FONSquad* q, unsigned int c
 	fons__vertex(stash, q->x1, q->y1, q->s1, q->t1, color);
 }
 
-// Four bars, not the solid block the white UVs would give.
 static void fons__drawSubstitute(FONScontext* stash, const FONSquad* q, unsigned int color)
 {
 	float top = q->y0 < q->y1 ? q->y0 : q->y1;
