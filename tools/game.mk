@@ -1,27 +1,11 @@
-# Shared desktop build. Game facts, then include:
-#
-#   APP_NAME := my_game
-#   BACKEND := sokol
-#   SOURCES := $(wildcard src/*.cpp)
-#   include vendor/afterhours/tools/game.mk
-#
-# Inputs (all optional except APP_NAME):
-#   APP_NAME          required; names the binary and AFTERHOURS_APP_NAME
-#   BACKEND           sokol (default) | raylib | none
-#   SOURCES           C++ sources, relative paths (default: src/*.cpp)
-#   APP_VERSION       default 0.1.0; AFTERHOURS_APP_VERSION + package names
-#   APP_ID            bundle id, only `make package` on macOS needs it
-#   PLUGINS           library TUs (default: files settings; settings pulls
-#                     in files and yyjson as C). Also: file_watcher, or empty
-#   RESOURCES_DIR     default resources when it exists; empty disables it
-#   OUTPUT_DIR        default output (Windows gets output/win)
-#   OPT               default -O0        COVERAGE=1  native, own object tree
-#   EXTRA_CXXFLAGS / EXTRA_INCLUDES / EXTRA_LDFLAGS / EXTRA_OBJECT_DEPS
-#   ENTITLEMENTS      passed to codesign by `make sign` / `make package`
-#   RAYLIB_WINDOWS_DIR  vendored Windows raylib (headers + libraylibdll.a);
-#                     required for a raylib Windows build, no path is guessed
-#
-# Targets: all, run, clean, sign, windows, package, package-windows. Web: web.mk.
+# Inputs: APP_NAME (required), BACKEND, SOURCES, APP_VERSION, APP_ID,
+# PLUGINS, RESOURCES_DIR, OUTPUT_DIR, OPT, COVERAGE, ENTITLEMENTS,
+# RAYLIB_WINDOWS_DIR, EXTRA_CXXFLAGS, EXTRA_INCLUDES, EXTRA_LDFLAGS,
+# EXTRA_OBJECT_DEPS.
+# PLUGINS defaults to "files settings"; settings adds yyjson as C.
+# Empty RESOURCES_DIR disables resources.
+# APP_ID is macOS-packaging only.
+# Raylib Windows requires RAYLIB_WINDOWS_DIR; no path is guessed.
 
 ifeq ($(strip $(APP_NAME)),)
 $(error APP_NAME is required — set it before including afterhours/tools/game.mk (it names the binary, so a copied Makefile cannot keep another game's name))
@@ -101,7 +85,7 @@ AH_GAME_OBJ := $(AH_GAME_OUT)/objs
 endif
 
 BUILD_ID ?= $(shell h=$$(git rev-parse --short HEAD 2>/dev/null); if [ -n "$$h" ]; then git diff --quiet 2>/dev/null || h=$$h-dirty; echo $$h; else echo dev; fi)
-# Stamp dependency prevents stale build ids; rewritten only on change.
+# Prevents stale build ids.
 AH_GAME_STAMP := $(AH_GAME_OBJ)/.build-stamp
 $(shell mkdir -p '$(AH_GAME_OBJ)'; s='$(APP_NAME) $(APP_VERSION) $(BUILD_ID) $(BACKEND) $(TARGET) $(OPT) $(COVERAGE)'; [ "$$(cat '$(AH_GAME_STAMP)' 2>/dev/null)" = "$$s" ] || printf '%s' "$$s" > '$(AH_GAME_STAMP)')
 
@@ -178,7 +162,7 @@ endif
 AH_GAME_PLATFORM_INCLUDES += -I$(AH_GAME_RAYLIB_PREFIX)/include
 AH_GAME_LDFLAGS += $(AH_GAME_RAYLIB_PREFIX)/lib/libraylib.a
 endif
-# pkg-config does not reliably carry these, and a static raylib needs them.
+# Static raylib needs these; pkg-config may omit them.
 ifeq ($(AH_GAME_UNAME),Darwin)
 AH_GAME_LDFLAGS += -framework OpenGL -framework CoreFoundation -framework Cocoa \
 	-framework IOKit -framework CoreGraphics -framework CoreVideo \
@@ -240,7 +224,6 @@ $(AH_GAME_OBJ)/game/%.o: %.cpp $(AH_GAME_STAMP) $(EXTRA_OBJECT_DEPS)
 	@mkdir -p $(dir $@)
 	$(AH_GAME_COMPILE)
 
-# Library TUs are not the game's code to keep warning-clean.
 $(AH_GAME_OBJ)/afterhours/%.o: AH_GAME_WARNINGS += -Wno-error
 
 # files.cpp forces none on Windows; another backend define would conflict.

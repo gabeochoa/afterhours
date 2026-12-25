@@ -1,4 +1,4 @@
-// Make -n cases plus real bundle script; CI has no zig.
+// CI has no zig, so make cases use -n.
 
 #include <array>
 #include <cstdio>
