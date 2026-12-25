@@ -1,5 +1,3 @@
-// Two matches, one thread each; docs/concurrent-worlds.md has the rules.
-
 #include <cstdio>
 #include <set>
 #include <thread>
@@ -53,7 +51,6 @@ struct Match {
     world.merge_entity_arrays();
   }
 
-  // False when everyone was served or walked out.
   bool tick() {
     Kitchen &kitchen = *world.get_singleton_cmp<Kitchen>();
     kitchen.tick++;
@@ -89,7 +86,7 @@ struct Match {
 };
 
 MatchResult play(Match &match, int rounds) {
-  // Bind this thread to its own world first.
+  // Bind before touching the world.
   EntityHelper::ScopedCollection binding(match.world);
   for (int round = 0; round < rounds; round++) {
     if (round > 0)
@@ -101,7 +98,7 @@ MatchResult play(Match &match, int rounds) {
   return match.result();
 }
 
-} // namespace
+}
 
 int main() {
   Match lunch_match(60, 2);

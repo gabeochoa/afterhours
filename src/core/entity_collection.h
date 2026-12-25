@@ -39,7 +39,7 @@ using RefEntities = std::vector<RefEntity>;
 
 namespace detail {
 
-// Live = an entity entered and no reset emptied it; see the doc.
+// Live = an entity entered and no reset emptied it.
 struct CollectionIdentity {
   std::atomic<bool> live{false};
 
@@ -79,7 +79,7 @@ inline bool restart_entity_ids_if_alone(CollectionIdentity &self) {
   return true;
 }
 
-} // namespace detail
+}
 
 // One thread owns a collection at a time (docs/concurrent-worlds.md).
 struct EntityCollection {
@@ -107,7 +107,7 @@ struct EntityCollection {
   std::unique_ptr<detail::CollectionIdentity> identity_ =
       std::make_unique<detail::CollectionIdentity>();
 
-  // A moved-from collection that gets used again registers afresh.
+  // Moved-from and reused: register afresh.
   detail::CollectionIdentity &identity() {
     if (!identity_)
       identity_ = std::make_unique<detail::CollectionIdentity>();
@@ -134,9 +134,9 @@ struct EntityCollection {
   // define, and a claim about complexity nobody can count is just a claim.
   // Atomic process-wide totals, not per-world answers.
   struct Stats {
-    std::atomic<std::size_t> index_considers{0}; // entities examined
-    std::atomic<std::size_t> index_rebuilds{0};  // passes over entities
-    std::atomic<std::size_t> bucket_resolves{0}; // handles resolved
+    std::atomic<std::size_t> index_considers{0};
+    std::atomic<std::size_t> index_rebuilds{0};
+    std::atomic<std::size_t> bucket_resolves{0};
     std::atomic<std::size_t> membership_rebuilds{0};
     std::atomic<std::size_t> membership_candidates{0};
   };
@@ -659,7 +659,6 @@ struct EntityCollection {
     const ComponentID id = components::get_type_id<Component>();
     const auto it = singletonMap.find(id);
     if (it == singletonMap.end()) {
-      // One atomic flag per type, instead of a shared set.
       static std::atomic<bool> warned{false};
       if (!warned.exchange(true)) {
         log_warn("Singleton map is missing value for component {} ({}). Did "

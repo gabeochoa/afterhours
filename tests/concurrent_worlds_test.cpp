@@ -92,7 +92,7 @@ void sole_collection_keeps_identical_reset() {
 
 void untouched_collection_does_not_block() {
   EntityCollection world;
-  EntityCollection untouched; // a default or UI collection nobody used
+  EntityCollection untouched;
   (void)untouched;
   world.reset_for_new_session();
   build(world, 3, 1);
@@ -284,7 +284,7 @@ void reset_while_the_neighbour_runs() {
         "the running world simulated undisturbed");
 }
 
-} // namespace
+}
 
 int main() {
   sole_collection_keeps_identical_reset();
