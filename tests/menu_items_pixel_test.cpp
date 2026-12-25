@@ -23,7 +23,7 @@ ComponentConfig text(float y, const std::string &label, Color color,
       .with_custom_text_color(color)
       .with_render_layer(300);
 }
-} // namespace
+}
 
 TEST(menu_items_pixels) {
   ui_test::ImmTestHarness h;
