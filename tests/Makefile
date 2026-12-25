@@ -342,6 +342,7 @@ lighting_zones_test \
 	effect_uniforms_test \
 	texture_raii_test \
 	cpu_image_test \
+	sprite_ink_test \
 	mesh3d_test \
 	audio_engine_test \
 	graphics_window_test \
@@ -561,6 +562,7 @@ RAYLIB_TESTS := \
 	load_font_size_test \
 	glyph_packing_test \
 	prompt_bar_test \
+	sprite_ink_test \
 	subtree_rotation_test \
 	font_unload_manager_test \
 	border_width_test \

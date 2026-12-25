@@ -693,6 +693,105 @@ image_from_texture(TextureType texture,
   return Image{shot->width, shot->height, std::move(shot->pixels)};
 }
 
+
+inline std::optional<RectangleType>
+ink_bounds(const Image &image,
+           std::optional<RectangleType> region = std::nullopt,
+           std::uint8_t alpha_above = 0) {
+  if (!image_valid(image))
+    return std::nullopt;
+  const RectangleType r =
+      region.value_or(RectangleType{0.f, 0.f, static_cast<float>(image.width),
+                                    static_cast<float>(image.height)});
+  const int x0 = std::clamp(static_cast<int>(std::floor(r.x)), 0, image.width);
+  const int y0 =
+      std::clamp(static_cast<int>(std::floor(r.y)), 0, image.height);
+  const int x1 = std::clamp(static_cast<int>(std::ceil(r.x + r.width)), 0,
+                            image.width);
+  const int y1 = std::clamp(static_cast<int>(std::ceil(r.y + r.height)), 0,
+                            image.height);
+  int min_x = x1, min_y = y1, max_x = x0 - 1, max_y = y0 - 1;
+  for (int y = y0; y < y1; y++) {
+    const std::uint8_t *row =
+        image.rgba.data() + static_cast<std::size_t>(y) *
+                                static_cast<std::size_t>(image.width) * 4;
+    for (int x = x0; x < x1; x++) {
+      if (row[static_cast<std::size_t>(x) * 4 + 3] <= alpha_above)
+        continue;
+      min_x = std::min(min_x, x);
+      max_x = std::max(max_x, x);
+      min_y = std::min(min_y, y);
+      max_y = std::max(max_y, y);
+    }
+  }
+  if (max_x < min_x || max_y < min_y)
+    return std::nullopt;
+  return RectangleType{static_cast<float>(min_x), static_cast<float>(min_y),
+                       static_cast<float>(max_x - min_x + 1),
+                       static_cast<float>(max_y - min_y + 1)};
+}
+
+struct SpriteInk {
+  RectangleType source{}; // image coordinates
+  RectangleType ink{}; // tight alpha bounds, image coordinates
+
+  RectangleType rendered_ink(RectangleType dest) const {
+    if (source.width == 0.f || source.height == 0.f)
+      return {dest.x, dest.y, 0.f, 0.f};
+    const float sx = dest.width / source.width;
+    const float sy = dest.height / source.height;
+    return {dest.x + (ink.x - source.x) * sx,
+            dest.y + (ink.y - source.y) * sy, ink.width * sx,
+            ink.height * sy};
+  }
+
+  RectangleType dest_for_ink(RectangleType wanted) const {
+    if (ink.width == 0.f || ink.height == 0.f)
+      return wanted;
+    const float sx = wanted.width / ink.width;
+    const float sy = wanted.height / ink.height;
+    return {wanted.x - (ink.x - source.x) * sx,
+            wanted.y - (ink.y - source.y) * sy, source.width * sx,
+            source.height * sy};
+  }
+
+  RectangleType dest_for_ink_height(float ink_height, Vector2Type center) const {
+    const float scale = ink.height == 0.f ? 0.f : ink_height / ink.height;
+    return dest_for_ink({center.x - ink.width * scale / 2.f,
+                         center.y - ink_height / 2.f, ink.width * scale,
+                         ink_height});
+  }
+  RectangleType dest_for_ink_width(float ink_width, Vector2Type center) const {
+    const float scale = ink.width == 0.f ? 0.f : ink_width / ink.width;
+    return dest_for_ink({center.x - ink_width / 2.f,
+                         center.y - ink.height * scale / 2.f, ink_width,
+                         ink.height * scale});
+  }
+};
+
+inline std::optional<SpriteInk>
+sprite_ink(const Image &image, RectangleType source,
+           std::uint8_t alpha_above = 0) {
+  auto ink = ink_bounds(image, source, alpha_above);
+  if (!ink)
+    return std::nullopt;
+  return SpriteInk{source, *ink};
+}
+
+inline std::optional<SpriteInk>
+sprite_ink(TextureType texture, RectangleType source,
+           std::uint8_t alpha_above = 0) {
+  auto cell = image_from_texture(texture, source);
+  if (!cell)
+    return std::nullopt;
+  auto ink = ink_bounds(*cell, std::nullopt, alpha_above);
+  if (!ink)
+    return std::nullopt;
+  ink->x += source.x;
+  ink->y += source.y;
+  return SpriteInk{source, *ink};
+}
+
 // Capture the last presented frame. Call after end_drawing: the
 // readback waits for GPU completion of committed work.
 inline std::optional<Image> image_from_screen() {
