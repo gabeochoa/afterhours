@@ -1,5 +1,3 @@
-// A host game; weather/ is the copyable plugin.
-
 #include <cstdio>
 #include <string>
 
@@ -21,7 +19,7 @@ struct WetShoes : System<Staff, weather::Exposed> {
   }
 };
 
-} // namespace
+}
 
 int main() {
   EntityCollection world;

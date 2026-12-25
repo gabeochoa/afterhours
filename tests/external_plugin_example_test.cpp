@@ -56,7 +56,7 @@ void shelter_and_drying() {
   SystemManager systems;
   EntityHelper::ScopedCollection binding(world);
   auto config = rainy();
-  config.starts_at = 30.f; // already raining properly
+  config.starts_at = 30.f;
   config.loop = false;
   PluginContext(systems, world).use(config);
 
@@ -147,7 +147,7 @@ void empty_schedule_still_has_a_sky() {
         "a world without the plugin says so instead of inventing a sky");
 }
 
-} // namespace
+}
 
 int main() {
   transitions_blend();

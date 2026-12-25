@@ -26,12 +26,12 @@ inline std::string_view name(Condition condition) {
 struct Front {
   Condition condition = Condition::Clear;
   float seconds = 60.f;
-  float wind = 0.f;               // signed; your units, your animation
-  float temperature_delta = 0.f;  // from the plugin's base temperature
-  float precipitation = 0.f;      // 0 dry, 1 a proper downpour
+  float wind = 0.f;
+  float temperature_delta = 0.f;  // from base_temperature
+  float precipitation = 0.f;      // 0..1
 };
 
-// The systems own every field except fronts; elapsed is the save clock.
+// Systems own every field except fronts.
 struct Sky : afterhours::BaseComponent {
   std::vector<Front> fronts;
   float base_temperature = 18.f;
@@ -49,11 +49,11 @@ struct Sky : afterhours::BaseComponent {
   void restart() { elapsed = 0.f; }
 };
 
-// Games set shelter; wetness and feels_like are the plugin's answer.
+// Games set shelter (0..1); the plugin writes the rest.
 struct Exposed : afterhours::BaseComponent {
-  float shelter = 0.f; // 0 outdoors, 1 fully under cover
+  float shelter = 0.f;
   float wetness = 0.f;
   float feels_like = 18.f;
 };
 
-} // namespace weather
+}

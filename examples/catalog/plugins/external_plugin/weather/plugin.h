@@ -1,7 +1,5 @@
 #pragma once
 
-// Copy this folder into a game; README.md covers the boundary.
-
 #include <algorithm>
 #include <memory>
 #include <utility>
@@ -19,7 +17,7 @@ struct WeatherPlugin {
   float base_temperature = 18.f;
   float transition_seconds = 5.f;
   bool loop = true;
-  float starts_at = 0.f; // a save file hands this back to resume a sky
+  float starts_at = 0.f; // seconds; pass Sky::elapsed to resume
   std::vector<Front> fronts = {
       {.condition = Condition::Clear, .seconds = 120.f, .wind = 1.f},
       {.condition = Condition::Overcast,
@@ -34,7 +32,7 @@ struct WeatherPlugin {
       {.condition = Condition::Clear, .seconds = 120.f, .wind = 2.f},
   };
 
-  // Once per world: a second install ticks the sky twice a frame.
+  // Once per world; a second install ticks twice.
   void install(afterhours::PluginContext &ctx) const {
     std::vector<Front> schedule;
     for (const Front &front : fronts)
@@ -53,7 +51,7 @@ struct WeatherPlugin {
 
     ctx.add_system(afterhours::Stage::Update, std::make_unique<AdvanceSky>(),
                    "weather");
-    // PostUpdate, so game Update systems see last frame's wetness.
+    // PostUpdate: Update sees last frame's wetness.
     ctx.add_system(afterhours::Stage::PostUpdate,
                    std::make_unique<ApplyWeather>(ctx.collection), "weather");
   }
@@ -61,9 +59,9 @@ struct WeatherPlugin {
 
 static_assert(afterhours::InstallablePlugin<WeatherPlugin>);
 
-// nullptr where the plugin wasn't installed.
+// nullptr if not installed.
 inline Sky *sky(afterhours::EntityCollection &world) {
   return world.get_singleton_cmp<Sky>();
 }
 
-} // namespace weather
+}

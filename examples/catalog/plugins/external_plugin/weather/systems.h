@@ -17,7 +17,6 @@ struct Reading {
   float precipitation = 0.f;
 };
 
-// Pure schedule math; fronts blend in over transition_seconds.
 inline Reading sample(const Sky &sky, float elapsed) {
   if (sky.fronts.empty())
     return {.temperature = sky.base_temperature};
@@ -77,7 +76,7 @@ struct AdvanceSky : afterhours::System<Sky> {
   }
 };
 
-// Keeps its installed collection, so two worlds can differ.
+// Installed collection, not a global: worlds can differ.
 struct ApplyWeather : afterhours::System<Exposed> {
   afterhours::EntityCollection &world;
   const Sky *sky = nullptr;
@@ -101,4 +100,4 @@ struct ApplyWeather : afterhours::System<Exposed> {
   }
 };
 
-} // namespace weather
+}
