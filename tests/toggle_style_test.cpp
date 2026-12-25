@@ -21,7 +21,7 @@ struct Instant {
   Instant() { motion::set_instant(true); }
   ~Instant() { motion::set_instant(false); }
 };
-} // namespace
+}
 
 TEST(the_library_switch_is_unchanged_but_for_its_pill) {
   ImmTestHarness h;

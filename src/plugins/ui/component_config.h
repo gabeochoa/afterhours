@@ -58,7 +58,7 @@ struct SliderStyle {
   Size handle_size = pixels(16.f);
   Size track_thickness = pixels(8.f);
 };
-// Pixels; knob, travel, and indicators derive from these, unset colors keep the theme.
+// Pixels; unset colors keep the theme.
 struct ToggleStyle {
   float track_w = 52.f;
   float track_h = 28.f;
