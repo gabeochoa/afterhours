@@ -31,7 +31,7 @@ bool centred_in(Rectangle r, Rectangle box) {
   return std::fabs(r.x + r.width / 2 - (box.x + box.width / 2)) < 1.5f &&
          std::fabs(r.y + r.height / 2 - (box.y + box.height / 2)) < 1.5f;
 }
-} // namespace
+}
 
 TEST(div_carries_a_left_icon_at_the_shared_size) {
   ImmTestHarness h;
@@ -40,7 +40,7 @@ TEST(div_carries_a_left_icon_at_the_shared_size) {
                  boxed(240, 50).with_icon(tex, {0, 0, 48, 48}));
   Rectangle r = icon_rect(h);
   Rectangle box = row.ent().get<UIComponent>().rect();
-  CHECK_APPROX(r.width, 30.f); // the button rule: 60% of a 50px height
+  CHECK_APPROX(r.width, 30.f);
   CHECK_APPROX(r.height, 30.f);
   CHECK_APPROX(r.x, box.x + 10.f);
   CHECK_APPROX(r.y + r.height / 2, box.y + box.height / 2);
@@ -55,7 +55,6 @@ TEST(label_icon_clears_the_text) {
                        .with_icon_size(ComponentSize{pixels(24), pixels(24)}));
   Rectangle r = icon_rect(h);
   CHECK_APPROX(r.width, 24.f);
-  // 10px padding, 24px icon, 8px gap: the label does not paint under it.
   CHECK_APPROX(row.ent().get<HasLabel>().text_x_offset, 42.f);
 }
 
@@ -199,9 +198,9 @@ TEST(icon_rows_reach_the_frame) {
   for (auto [x, y] :
        {std::pair{90, 122}, std::pair{90, 208}, std::pair{388, 378}}) {
     Color c = pixel(x, y);
-    CHECK(c.r > 180 && c.g < 80); // the red icon
+    CHECK(c.r > 180 && c.g < 80);
   }
-  CHECK(pixel(150, 330).g > 80); // sprite gradient is under its icon
+  CHECK(pixel(150, 330).g > 80);
 }
 
 int main() {

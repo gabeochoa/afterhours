@@ -100,7 +100,6 @@ inline void add_icon_child(HasUIContext auto &ctx, Entity &entity,
                            std::string_view debug_name = "icon") {
   if (!config.has_icon())
     return;
-  // An explicit direction wins: a vstack stays a column, icon first.
   if (!config.flex_direction_is_explicit) {
     entity.get<UIComponent>().flex_direction = FlexDirection::Row;
     entity.get<UIComponent>().justify_content =
@@ -129,7 +128,6 @@ inline void clear_icon_from_text(ComponentConfig &config) {
                             config.flex_gap.value > 0.f
                         ? config.flex_gap.value
                         : 8.f;
-  // Text paints from the box edge, the icon sits inside the padding.
   const auto pad = [](Size v) { return v.dim == Dim::Pixels ? v.value : 0.f; };
   const float room = icon_size_px(config).x + gap +
                      (config.icon_position == IconPosition::Right
