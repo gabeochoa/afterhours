@@ -44,7 +44,7 @@ void render(ImmTestHarness &h) {
       h.root(), h.context(), fonts, 0.f);
   graphics::end_frame();
 }
-} // namespace
+}
 
 TEST(drawn_icon_alone_centres_and_names_the_button) {
   ImmTestHarness h;
