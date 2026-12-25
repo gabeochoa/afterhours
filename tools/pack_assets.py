@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Pack a resource tree into APAK v1, exactly as asset_pack.h reads it.
-
-Keys are sorted paths relative to --root, so choose it to match your loads:
-pack_assets.py pack --root . --output assets.pak resources. Plain packs have
-no footer; appended packs get the 24-byte footer readers tail-scan for.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -51,7 +44,6 @@ def normalize_key(raw: str) -> str | None:
 
 def collect(root: Path, selected: list[str], excludes: list[str],
             skip: set[Path]) -> list[tuple[str, Path]]:
-    """Sorted (key, file) pairs; symlinked directories are refused."""
     root = root.resolve()
     if not root.is_dir():
         raise PackError(f"root {root} is not a directory")
@@ -113,7 +105,6 @@ def collect(root: Path, selected: list[str], excludes: list[str],
 
 
 def write_pack(out, files: list[tuple[str, Path]]) -> int:
-    """Stream one APAK body; a file changing size mid-pack fails."""
     sizes = []
     for key, path in files:
         if len(key.encode()) > 0xFFFFFFFF:

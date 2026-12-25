@@ -54,7 +54,6 @@ namespace afterhours {
 
 #ifndef __EMSCRIPTEN__
 namespace {
-// The running executable, or empty if it cannot be found.
 std::filesystem::path executable_path() {
   std::error_code ec;
 #if defined(__APPLE__)

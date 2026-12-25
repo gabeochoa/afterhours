@@ -32,10 +32,7 @@ struct AssetReader {
     }
 };
 
-// APAK v1, little-endian: "APAK", u32 version, u32 count, then
-// {u32 name_len, name, u64 offset, u64 size} per file, then bytes. Offsets
-// are pack-relative; an embedded pack adds a 24-byte footer (magic, offset,
-// length) that readers tail-scan for, since signers may append bytes after it.
+// APAK v1, pack-relative offsets; embedded packs add a tail-scanned footer.
 class AssetPack : public AssetReader {
    public:
     static constexpr char MAGIC[4] = {'A', 'P', 'A', 'K'};
@@ -43,7 +40,7 @@ class AssetPack : public AssetReader {
     static constexpr uint64_t FOOTER_SIZE = 24;
 
     struct Entry {
-        uint64_t offset = 0;  // relative to the start of the pack
+        uint64_t offset = 0;
         uint64_t size = 0;
     };
 

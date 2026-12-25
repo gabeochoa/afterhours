@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""pack_assets tests. Run: python3 -m unittest test_pack_assets (in tools/)."""
-
 from __future__ import annotations
 
 import os
@@ -19,7 +17,7 @@ import pack_assets  # noqa: E402
 GOLDEN = bytes.fromhex(
     "4150414b010000000200000005000000612e747874420000000000000005000000000000"
     "00090000006469722f622e62696e4700000000000000030000000000000068656c6c"
-    "6f00ff0a")  # same bytes as the C++ test
+    "6f00ff0a")
 
 
 class PackAssetsTests(unittest.TestCase):

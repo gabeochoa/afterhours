@@ -1,8 +1,6 @@
 #pragma once
 
-// One pack in front of the loose files, through vfs::, files::, and raylib's
-// loaders. vfs:: reads stay inside the pack/roots; the process-wide callbacks
-// don't, so saves outside the roots still load. Mount on the app thread.
+// vfs:: reads stay confined; callbacks don't. Mount on the app thread.
 
 #include <algorithm>
 #include <climits>
@@ -29,13 +27,12 @@ namespace afterhours::vfs {
 
 enum class MountSource { None, Explicit, Embedded, Bundle, Sidecar };
 
-// NoPack is the ordinary dev checkout; Invalid stops discovery.
 enum class MountStatus { Mounted, NoPack, Invalid, Unsupported };
 
 struct MountResult {
   MountStatus status = MountStatus::NoPack;
   MountSource source = MountSource::None;
-  std::filesystem::path pack_path; // the candidate that decided the result
+  std::filesystem::path pack_path;
   bool mounted() const { return status == MountStatus::Mounted; }
 };
 
@@ -199,7 +196,6 @@ inline unsigned char *malloc_bytes(const std::vector<std::uint8_t> &bytes,
   return buf;
 }
 
-// Overlay first; with no earlier loader, disk exactly as raylib would.
 inline Read raylib_read(const char *path, bool has_previous) {
   if (!path || !*path)
     return {Lookup::Broken, {}};
@@ -296,7 +292,7 @@ inline void restore_raylib_callbacks() {
   raylib::SetLoadFileTextCallback(s.previous_raylib_text);
 #endif
 }
-} // namespace detail
+}
 
 inline bool is_mounted() { return detail::state().mounted; }
 
@@ -321,8 +317,7 @@ inline bool install_raylib_callbacks() {
   return detail::install_raylib_callbacks(false);
 }
 
-// Explicit, embedded, bundle, then sidecar. Missing moves on, broken stops;
-// roots are adopted either way, and a failed remount leaves no pack.
+// Explicit, embedded, bundle, sidecar; missing moves on, broken stops.
 inline MountResult mount(const Options &options = {}) {
   namespace fs = std::filesystem;
   unmount();
@@ -513,7 +508,7 @@ inline std::vector<std::string> list_children(const fs::path &dir, bool dirs,
   }
   return {found.begin(), found.end()};
 }
-} // namespace detail
+}
 
 inline std::vector<std::string> list_files(const std::filesystem::path &dir,
                                            const std::string &extension = "") {
@@ -524,4 +519,4 @@ inline std::vector<std::string> list_subdirs(const std::filesystem::path &dir) {
   return detail::list_children(dir, true, "");
 }
 
-} // namespace afterhours::vfs
+}

@@ -186,7 +186,7 @@ int main() {
     const fs::path exe = tmp / "game_copy";
     std::string prefix = "FAKE-EXECUTABLE";
     prefix.append(5000, '\x7f');
-    prefix += "APAKFTR1"; // the footer magic as ordinary bytes, far from EOF
+    prefix += "APAKFTR1";
     prefix.append(300, 'z');
     write_file(exe, prefix);
     AssetPack probe;
