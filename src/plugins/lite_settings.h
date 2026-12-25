@@ -2,7 +2,6 @@
 
 // key=value; keys [A-Za-z0-9_.-]+, first = splits, duplicate last wins.
 // Blank/# lines dropped; only \\, \n, \r escaped, spaces exact.
-// Malformed load changes nothing; typed reads strict/defaulted. No schema/migration.
 
 #include <charconv>
 #include <cmath>
