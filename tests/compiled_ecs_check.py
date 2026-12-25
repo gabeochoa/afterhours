@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Same ECS both modes; profiling on, 192 components."""
 
 import argparse
 import sys
@@ -9,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 from compiled_library_check import check, failures, run
 
-# Print answers: ECS tests own correctness, this owns agreement.
+# ECS tests own correctness.
 MAIN = r'''
 #include <cstdio>
 #include <memory>
@@ -43,7 +42,7 @@ std::vector<std::string> &order() {
   return v;
 }
 
-// Unnamed on purpose: the profile hook has to get its name from demangling.
+// Unnamed: hook must demangle.
 struct MoveSystem : System<Position, Velocity> {
   void for_each_with(Entity &, Position &p, Velocity &v, float dt) override {
     p.x += v.x * dt;
@@ -90,7 +89,6 @@ void show_entities(const char *what, const Entities &entities) {
 }
 
 int main() {
-  // The default collection and a manager, the way a game loop uses them.
   Clock &clock = EntityHelper::add_singleton<Clock>();
   for (int i = 0; i < 6; i++) {
     Entity &e = EntityHelper::createEntity();
@@ -185,8 +183,6 @@ int main() {
               static_cast<int>(
                   EntityHelper::getEntityAsSharedPtr(keep)->id));
 
-  // An independent collection: pool, handles, an index, membership, a level
-  // scope, cleanup and the id it hands back, a wholesale replace, a session.
   {
     EntityCollection ec;
     ec.reserve_entities(4);
@@ -229,8 +225,6 @@ int main() {
                 ec.count_level_scope_entities(42),
                 ec.destroy_level_scope_entities(42));
     show_entities("after level", ec.get_entities());
-    // The freed id comes back off the process-wide list, and the pooled
-    // entity with it, cleared.
     Entity &again = ec.createEntity();
     std::printf("reused id %d was %d pool %zu free ids %zu clean %d\n",
                 again.id, level_b_id, ec.pool_size(),
@@ -264,7 +258,6 @@ int main() {
     std::printf("deleted %zu\n", ec.get_entities().size());
   }
 
-  // Special members and the cleanup walk, directly.
   {
     Entity e;
     e.addComponent<Position>().x = 7.f;
@@ -310,7 +303,6 @@ game: game.o $(AH_CONFIG_CHECK_OBJ) $(AH_LIB)
 
 
 def symbols(obj):
-    """(undefined, defined) Itanium mangled names."""
     undefined, defined = set(), set()
     for line in run(["nm", str(obj)]).stdout.splitlines():
         parts = line.split()
@@ -359,7 +351,6 @@ def main():
               "compiled and header-only run byte for byte the same",
               compiled.stdout + "---\n" + plain.stdout)
 
-        # Game references moved bodies, defines none.
         undefined, defined = symbols(work / "game.o")
         _, plain_defined = symbols(work / "plain.o")
         bodies = ("EntityCollection19merge_entity_arrays", "SystemManager3run", "detail13demangle_type", "EntityCollection21membership_candidates", "detail15alloc_entity_id")

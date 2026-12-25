@@ -1,6 +1,6 @@
 #pragma once
 
-// ~Entity is key function; one free list (two would reuse ids).
+// One free list: two would reuse ids.
 
 #include "entity.h"
 
@@ -41,7 +41,7 @@ AH_DEF void clear_free_entity_ids() {
   free_entity_ids().clear();
 }
 
-} // namespace detail
+}
 
 AH_DEF Entity::Entity() : id(ENTITY_ID_GEN++) {}
 
@@ -72,4 +72,4 @@ AH_DEF void Entity::recycle(EntityID new_id) {
   id = new_id;
 }
 
-} // namespace afterhours
+}

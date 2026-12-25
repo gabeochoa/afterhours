@@ -17,7 +17,6 @@
 #include "entity_handle.h"
 #include "pointer_policy.h"
 
-// Special members/cleanup out of line; has()/get() frame path stays.
 
 namespace afterhours {
 using TagId = std::uint8_t;

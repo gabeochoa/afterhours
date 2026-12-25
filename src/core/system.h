@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <concepts>
@@ -21,7 +20,6 @@
 #include "entity_helper.h"
 #include "system_timing.h"
 
-// Manager out of line; System templates/empty defaults stay.
 
 namespace afterhours {
 
@@ -101,7 +99,7 @@ struct filter_components<T, Rest...> {
                                     typename list_prepend<prev, T>::type, prev>;
 };
 namespace detail {
-// Once per system; only reason for <cxxabi.h>/<typeinfo>.
+// Only reason for cxxabi/typeinfo.
 std::string demangle_type(const char *mangled);
 } // namespace detail
 

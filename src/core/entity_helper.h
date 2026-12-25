@@ -16,7 +16,6 @@
 // Include entity_collection.h first so EntityCollection is fully defined
 #include "entity_collection.h"
 
-// One-line forwards stay; two walks in impl.
 
 namespace afterhours {
 using EntityType = std::shared_ptr<Entity>;

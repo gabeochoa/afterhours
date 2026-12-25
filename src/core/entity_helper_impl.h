@@ -30,4 +30,4 @@ AH_DEF void EntityHelper::forEachEntity(
   }
 }
 
-} // namespace afterhours
+}

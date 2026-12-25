@@ -21,7 +21,6 @@
 #include "entity.h"
 #include "entity_handle.h"
 
-// Collection work out of line; per-entity accessors/templates stay.
 
 namespace afterhours {
 

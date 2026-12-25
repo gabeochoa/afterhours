@@ -1,6 +1,5 @@
 #pragma once
 
-// cxxabi presence follows compiler/stdlib fingerprint axes.
 
 #include "system.h"
 
@@ -31,7 +30,7 @@ AH_DEF std::string demangle_type(const char *mangled) {
     return std::string(mangled ? mangled : "?");
 }
 
-}  // namespace detail
+}
 
 AH_DEF std::string_view SystemBase::name() const {
     if (cached_name_.empty())
@@ -66,9 +65,7 @@ AH_DEF SystemManager::ProfileScope::ProfileScope(const SystemBase *s,
     : timing(s->name(), p)
 #endif
 {
-    // Unconditional, unlike the hook: a crash report wants the system
-    // name whether or not anyone is profiling, and it is a pointer
-    // store.
+    // Crash report wants name unconditionally.
     crash::set_running_system(s->name().data());
     if (profile_hook()) {
         sys = s;
@@ -77,8 +74,7 @@ AH_DEF SystemManager::ProfileScope::ProfileScope(const SystemBase *s,
     }
 }
 
-// Re-checked: a system may clear the hook while it runs, and calling
-// a cleared std::function here would throw out of a destructor.
+// Hook may clear mid-run; re-check.
 AH_DEF SystemManager::ProfileScope::~ProfileScope() {
 #if AFTERHOURS_ENABLE_PROFILING
     timing.entity_count = entity_count;
@@ -303,4 +299,4 @@ AH_DEF void SystemManager::run(const float dt) {
     render_all(dt);
 }
 
-}  // namespace afterhours
+}
