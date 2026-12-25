@@ -219,7 +219,6 @@ inline uint32_t decode_utf8(const unsigned char *s, size_t &len) {
   return cp;
 }
 
-// missing: only codepoints stood in for, not dropped modifiers/joiners.
 template <typename Covered, typename Missing>
 inline bool visible_text(const char *text, Covered &&covered,
                          std::string &out, Missing &&missing) {

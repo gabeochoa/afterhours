@@ -52,8 +52,7 @@ inline void mesh_font_fallbacks(FONScontext *ctx, int new_id);
 inline const char *drawable_text(int font_id, const char *text,
                                  std::string &storage);
 
-// Shutdown resets: freed context address can be reused, pointer
-// comparison cannot tell, stale coverage would silently cover glyphs.
+// Shutdown resets: freed context address can be reused.
 inline void reset_font_tracking() {
   graphics::metal_detail::g_font_fallback_ctx = nullptr;
   graphics::metal_detail::g_font_fallback_pairs.clear();
@@ -67,9 +66,7 @@ inline Font register_loaded_font(FONScontext *ctx, int id,
                                  font_coverage::Ranges *ranges) {
   // Font ids belong to one fontstash context; a new context resets
   // tracking, since ids from a dead context are meaningless in a new
-  // one. Production never recreates the context; tests do. This catches a
-  // context swapped without a shutdown; shutdown itself resets, for the
-  // reused-address case a pointer comparison cannot see.
+  // one. Tests recreate context; shutdown covers reused address.
   if (ctx != graphics::metal_detail::g_font_fallback_ctx) {
     reset_font_tracking();
     graphics::metal_detail::g_font_fallback_ctx = ctx;
@@ -423,8 +420,7 @@ inline bool font_has_glyph(const Font font, int codepoint) {
                                static_cast<uint32_t>(codepoint));
 }
 
-// Replacement pass + one warning per codepoint (fallback-covered and
-// deliberately dropped characters stay quiet).
+// One warning per codepoint; fallback/dropped stay quiet.
 inline const char *drawable_text(int font_id, const char *text,
                                  std::string &storage) {
   const auto covered = [&](uint32_t cp) {
@@ -436,7 +432,7 @@ inline const char *drawable_text(int font_id, const char *text,
         return true;
     return false;
   };
-  // Set, not warn_once: context recreation must drop it.
+  // Set, not warn_once: recreation must drop it.
   const auto missing = [](uint32_t cp) {
     if (!graphics::metal_detail::g_missing_glyphs_warned.insert(cp).second)
       return;

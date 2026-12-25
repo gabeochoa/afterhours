@@ -108,7 +108,7 @@ static void sokol_warns_once_per_missing_codepoint() {
   log_sink_fn = nullptr;
   fonsDeleteInternal(md::g_fons_ctx);
   md::g_fons_ctx = nullptr;
-  afterhours::reset_font_tracking(); // what shutdown does
+  afterhours::reset_font_tracking();
 
   md::g_fons_ctx = fonsCreateInternal(&params);
   const afterhours::Font again =
