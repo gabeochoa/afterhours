@@ -1,8 +1,5 @@
 #pragma once
 
-// Record a game's own loop at fixed dt: dt() for the step, capture()
-// after drawing; a bounded writer thread pipes ffmpeg or writes PNGs.
-
 #include <algorithm>
 #include <charconv>
 #include <condition_variable>
@@ -53,7 +50,6 @@ struct Stats {
   bool ok = true;
 };
 
-// --record PATH [--record-fps N] [--record-frames] [--record-ffmpeg P]
 inline std::optional<Config> parse_record_args(int argc,
                                                const char *const *argv) {
   Config cfg;
@@ -358,4 +354,4 @@ private:
 #endif
 };
 
-} // namespace afterhours::frame_recorder
+}

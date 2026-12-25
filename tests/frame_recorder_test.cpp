@@ -1,4 +1,3 @@
-// AH_TEST_FFMPEG=1 also records through the installed ffmpeg.
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/frame_recorder.h>
 
@@ -69,7 +68,7 @@ void fake_pipe() {
   check(rec.dt(0.5f) == 1.f / 30.f, "fixed dt while recording");
   for (int i = 0; i < 5; ++i)
     rec.capture(solid(16, 12, static_cast<std::uint8_t>(i * 40)));
-  rec.capture(solid(8, 8, 0)); // wrong size
+  rec.capture(solid(8, 8, 0));
   const auto stats = rec.finish();
   check(stats.sink == fr::Sink::Ffmpeg, "the pipe sink won");
   check(stats.ok && stats.written == 5 && stats.dropped == 1,
@@ -147,7 +146,7 @@ void record_transition() {
     graphics::clear_background(Color{226, 216, 192, 255});
     draw_rectangle(RectangleType{30.f + i * 5.f, 60, 76, 54},
                    i == 17 ? Color{230, 40, 40, 255} : Color{36, 90, 96, 255});
-    rec.capture(); // before end_frame: the recorder flushes the batch
+    rec.capture();
     graphics::end_frame();
   }
   const auto stats = rec.finish();
@@ -182,7 +181,7 @@ void real_ffmpeg() {
   check(fs::exists(dir / "clip.mp4") && fs::file_size(dir / "clip.mp4") > 500,
         "a real mp4");
 }
-} // namespace
+}
 
 int main() {
   graphics::Config config;
