@@ -90,7 +90,7 @@ public:
     }
 
     cache_misses_++;
-    // Miss only; calls are misses.
+    // Miss only.
     AFTERHOURS_PROFILE_ZONE("ui.text_measure");
     Vector2Type size = measure_fn_(text, font_name, font_size, spacing);
     if (cache.put(key, size))

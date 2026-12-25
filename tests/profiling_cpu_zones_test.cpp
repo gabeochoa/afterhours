@@ -29,10 +29,10 @@ void burn() {
   (void)total;
 }
 
-} // namespace
+}
 
 TEST(a_sleep_costs_wall_time_and_no_thread_cpu) {
-  if (!profiling::thread_cpu_seconds()) return; // no such clock here
+  if (!profiling::thread_cpu_seconds()) return;
   auto wall = collector_in(profiling::ClockKind::Wall);
   auto cpu = collector_in(profiling::ClockKind::ThreadCpu);
   CHECK(wall.start());
@@ -156,7 +156,7 @@ TEST(the_library_places_zones_inside_a_real_frame) {
       CHECK(standalone->parent == "ui.layout");
       CHECK(standalone->depth == layout->depth + 1);
       CHECK(draw->phase == SystemPhase::Render);
-      CHECK(!draw->parent.empty()); // the render system that opened it
+      CHECK(!draw->parent.empty());
     }
     collector.stop();
   }

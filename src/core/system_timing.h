@@ -28,7 +28,7 @@ inline const char *running_system() { return detail::running_system(); }
 
 namespace profiling {
 
-// Wall = waited (GPU incl.); ThreadCpu = CPU granted (threshold clock).
+// ThreadCpu = granted CPU, for thresholds.
 enum struct ClockKind { Wall, ThreadCpu };
 
 inline std::optional<double> thread_cpu_seconds() {
@@ -41,7 +41,7 @@ inline std::optional<double> thread_cpu_seconds() {
 #endif
 }
 
-} // namespace profiling
+}
 } // namespace afterhours
 
 #if AFTERHOURS_ENABLE_PROFILING
@@ -94,7 +94,7 @@ inline void unsubscribe(std::uint64_t token) {
     }
 }
 
-// Nest as C++ scopes; only subscribed clocks read, none = one test.
+// Only subscribed clocks read.
 struct TimingScope {
     std::array<std::uint64_t, 8> tokens{};
     Clock::time_point wall_start{};
@@ -115,7 +115,6 @@ struct TimingScope {
         return scope;
     }
 
-    // Library zones take caller phase.
     TimingScope(std::string_view label, SystemPhase p,
                 bool inherit_phase = false)
         : name(label), phase(p) {
@@ -177,7 +176,7 @@ struct TimingScope {
 #endif
 
 namespace afterhours::profiling {
-// Zone ended by finish(), not brace (renderers hand variables over).
+// finish(), not brace.
 class ZoneScope {
  public:
   ZoneScope(std::string_view name, SystemPhase phase)
@@ -203,9 +202,8 @@ class ZoneScope {
   std::optional<detail::TimingScope> scope_;
 #endif
 };
-} // namespace afterhours::profiling
+}
 
-// Here so UI need not include collector; phase inherited, else Update.
 #if AFTERHOURS_ENABLE_PROFILING
 #define AFTERHOURS_PROFILE_ZONE(name) \
     const auto afterhours_zone_##__LINE__ = \

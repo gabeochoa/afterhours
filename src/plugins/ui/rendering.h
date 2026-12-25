@@ -2520,7 +2520,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                                      UIContext<InputAction> &context,
                                      FontManager &font_manager,
                                      float) override {
-    // Imm build = sort+prepared paints (commands queued during UI build).
+    // Imm build = sort+prepared paints.
     profiling::ZoneScope build_zone("ui.render_command_build",
                                     SystemPhase::Render);
     text_effect::begin_frame();

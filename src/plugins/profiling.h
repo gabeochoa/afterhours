@@ -24,7 +24,7 @@ struct Options {
     bool sample_process = true;
     double spike_threshold_ms = 0;
     std::size_t spike_capacity = 4;
-    // start() refuses ThreadCpu without platform clock.
+    // start() refuses missing platform clock.
     ClockKind clock = ClockKind::Wall;
 };
 struct SystemSample {
@@ -33,7 +33,7 @@ struct SystemSample {
     std::string parent;
     int depth = 0;
     double total_ms = 0;
-    // Sum self, never inclusive total.
+    // Sum self, never total.
     double self_total_ms = 0;
     double last_frame_ms = 0;
     double last_frame_self_ms = 0;
@@ -62,7 +62,7 @@ struct Snapshot {
     std::uint64_t dropped_system_samples = 0;
     double fps = 0, average_frame_ms = 0, p50_ms = 0, p95_ms = 0, p99_ms = 0;
     std::optional<double> cpu_percent, resident_mb;
-    // Thread-CPU fps is arithmetic, not present rate.
+    // CPU fps is not present rate.
     ClockKind clock = ClockKind::Wall;
 };
 
@@ -127,7 +127,7 @@ inline std::string snapshot_to_collapsed(const Snapshot &snapshot) {
                 if (c == ';' || c == '\n' || c == '\r') c = '_';
             return name;
         };
-        // Self time; hand-built totals-only kept. One parent deep.
+        // Self time, one parent deep.
         const double ms = sample.self_total_ms > 0 ? sample.self_total_ms
                           : sample.parent.empty()  ? sample.total_ms
                                                    : 0;
