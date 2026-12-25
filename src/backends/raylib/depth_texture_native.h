@@ -15,5 +15,5 @@ inline TextureType backend_load_texture_depth(int w, int h,
   return tex;
 }
 
-} // namespace detail_lowlevel
-} // namespace afterhours
+}
+}

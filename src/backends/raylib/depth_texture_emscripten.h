@@ -12,8 +12,7 @@ namespace detail_lowlevel {
 inline TextureType backend_load_texture_depth(int w, int h,
                                               bool render_buffer) {
   TextureType tex{};
-  // Raylib asks WebGL2 for unsized GL_DEPTH_COMPONENT (ES3 still takes its
-  // ES2 path), which it rejects; WebGL1 keeps raylib's extension path.
+  // WebGL2 rejects raylib's unsized depth format; WebGL1 keeps raylib.
   EmscriptenWebGLContextAttributes attributes;
   const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context =
       emscripten_webgl_get_current_context();
@@ -69,5 +68,5 @@ inline TextureType backend_load_texture_depth(int w, int h,
   return tex;
 }
 
-} // namespace detail_lowlevel
-} // namespace afterhours
+}
+}
