@@ -1602,7 +1602,7 @@ inline void end_texture_mode() {
   graphics::metal_detail::g_in_texture_mode = false;
 }
 
-// Commit before a custom pass, or sokol_gl replays its queue over the result.
+// Commit before a custom pass, or sokol_gl replays over the result.
 inline bool commit_pending_gpu_work() {
   if (graphics::metal_detail::g_pass_active)
     return false;
@@ -1734,7 +1734,7 @@ inline bool blur_render_texture(const graphics::RenderTextureType &src,
   return textured_quad_render_texture(src, dst, params);
 }
 
-// The Metal twin of resources/shaders/accessibility.fs.
+// Keep in sync with resources/shaders/accessibility.fs.
 struct ColorQuadParams {
   float dst_pos[2];
   float dst_size[2];

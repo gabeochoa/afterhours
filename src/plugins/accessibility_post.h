@@ -1,6 +1,6 @@
 #pragma once
 
-// Machado et al. (2009) severity-1.0 simulation in linear sRGB; a check, not a correction.
+// Machado et al. (2009) severity-1.0 matrices, in linear sRGB.
 
 #include <algorithm>
 #include <array>
@@ -57,7 +57,6 @@ inline float clamped_contrast(Settings settings) {
              : 1.f;
 }
 
-// One colour through the shader maths, for previews and palette checks.
 inline Color transform_color(Color color, Settings settings) {
   const auto row = matrix_for(settings.vision);
   const float contrast = clamped_contrast(settings);
@@ -171,5 +170,5 @@ private:
 #endif
 };
 
-} // namespace accessibility
-} // namespace afterhours
+}
+}

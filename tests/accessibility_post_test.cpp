@@ -1,5 +1,3 @@
-// Expected pixels come from the published matrices, computed outside this code.
-
 #define FMT_HEADER_ONLY
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
@@ -90,7 +88,7 @@ static void describe(const char *what, std::array<int, 3> got) {
 struct ModeCase {
   const char *name;
   acc::Settings settings;
-  std::array<Color, 4> tiles; // red, green, blue, yellow
+  std::array<Color, 4> tiles;
 };
 
 int main() {
