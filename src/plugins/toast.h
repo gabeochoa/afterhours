@@ -55,6 +55,19 @@ struct toast : developer::Plugin {
         }
     }
 
+    struct ToastStyle {
+        std::optional<Color> background;
+        std::optional<Color> text;
+        std::optional<Color> border;
+        std::optional<std::string> font;
+        std::optional<ui::Size> font_size;
+        std::optional<ui::Size> width;
+        std::optional<float> corner_radius;
+        std::optional<std::string> icon; // empty drops prefix
+        std::optional<int> render_layer;
+        std::optional<std::string> debug_name;
+    };
+
     // Root container for all toasts - singleton
     struct ToastRoot : BaseComponent {
         EntityID entity_id = -1;
@@ -69,6 +82,7 @@ struct toast : developer::Plugin {
         float elapsed = 0.0f;
         bool dismissed = false;
         bool hovered = false;
+        int render_layer = 100;
 
         Toast() = default;
         Toast(Level lvl, float dur, Color color = {100, 100, 100, 255})
@@ -129,12 +143,46 @@ struct toast : developer::Plugin {
                             m.height + 2.f * inset_y + inset_x);
         }
 
+        static void apply_style(ui::imm::HasUIContext auto &ctx, Entity &entity,
+                                const ToastStyle &style) {
+            using namespace ui;
+            auto &cmp = entity.get<UIComponent>();
+            if (style.background) {
+                entity.get<HasColor>().fetch_fn = nullptr;
+                entity.get<HasColor>().set(*style.background);
+                entity.get<Toast>().custom_color = *style.background;
+                if (!style.text && entity.has<HasLabel>())
+                    entity.get<HasLabel>().explicit_text_color =
+                        colors::auto_text_color(*style.background, ctx.theme.font,
+                                                ctx.theme.darkfont);
+            }
+            if (style.text && entity.has<HasLabel>())
+                entity.get<HasLabel>().explicit_text_color = *style.text;
+            if (style.border) {
+                auto &border = entity.addComponentIfMissing<HasBorder>();
+                border.border = Border::all(*style.border, pixels(1.f));
+            }
+            if (style.font || style.font_size)
+                cmp.enable_font(style.font.value_or(cmp.font_name),
+                                style.font_size.value_or(cmp.font_size), true);
+            if (style.width)
+                cmp.set_desired_width(*style.width);
+            if (style.corner_radius && entity.has<HasRoundedCorners>())
+                entity.get<HasRoundedCorners>().set_radius_px(
+                    *style.corner_radius);
+            if (style.render_layer)
+                entity.get<Toast>().render_layer = *style.render_layer;
+            if (style.debug_name && entity.has<UIComponentDebug>())
+                entity.get<UIComponentDebug>().name_value = *style.debug_name;
+        }
+
         static ui::imm::ElementResult create_simple_toast(
             ui::imm::HasUIContext auto &ctx, const std::string &msg,
             Level level, float duration,
-            Color custom_color = {100, 100, 100, 255}) {
+            Color custom_color = {100, 100, 100, 255},
+            const ToastStyle &style = ToastStyle{}) {
             // Set the label with icon and message (no prefix for info/success).
-            std::string icon = icon_for_level(level);
+            std::string icon = style.icon.value_or(icon_for_level(level));
             const std::string label =
                 icon.empty() ? msg : icon + " " + msg;
 
@@ -149,12 +197,13 @@ struct toast : developer::Plugin {
                       existing.custom_color.b == custom_color.b && existing.custom_color.a == custom_color.a))) {
                     existing.elapsed = 0.f;
                     existing.duration = duration;
+                    apply_style(ctx, entity, style);
                     return {true, entity};
                 }
             }
 
             ui::imm::ElementResult result =
-                schedule(ctx, level, duration, custom_color);
+                schedule(ctx, level, duration, custom_color, style);
             result.ent().get<ui::HasLabel>().label = label;
             result.ent().get<Toast>().message = label;
             return result;
@@ -181,7 +230,8 @@ struct toast : developer::Plugin {
     // don't follow the IMM pattern of being recreated every frame.
     static ui::imm::ElementResult schedule(
         ui::imm::HasUIContext auto &ctx, Level level = Level::Info,
-        float duration = 3.0f, Color custom_color = {100, 100, 100, 255}) {
+        float duration = 3.0f, Color custom_color = {100, 100, 100, 255},
+        const ToastStyle &style = ToastStyle{}) {
         using namespace ui;
 
         {
@@ -259,6 +309,7 @@ struct toast : developer::Plugin {
         label.explicit_text_color =
             colors::auto_text_color(bg_color, ctx.theme.font, ctx.theme.darkfont);
         entity.addComponent<ui::UIComponentDebug>("toast");
+        detail::apply_style(ctx, entity, style);
 
         // Note: Don't queue for render here - ToastLayoutSystem handles
         // rendering after positioning to avoid flash at (0,0)
@@ -272,34 +323,45 @@ struct toast : developer::Plugin {
 
     static ui::imm::ElementResult send_info(ui::imm::HasUIContext auto &ctx,
                                             const std::string &msg,
-                                            float duration = 3.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Info, duration);
+                                            float duration = 3.0f, const ToastStyle &style = ToastStyle{}) {
+        return detail::create_simple_toast(ctx, msg, Level::Info, duration, {100, 100, 100, 255}, style);
     }
 
     static ui::imm::ElementResult send_success(ui::imm::HasUIContext auto &ctx,
                                                const std::string &msg,
-                                               float duration = 3.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Success, duration);
+                                               float duration = 3.0f, const ToastStyle &style = ToastStyle{}) {
+        return detail::create_simple_toast(ctx, msg, Level::Success, duration, {100, 100, 100, 255}, style);
     }
 
     static ui::imm::ElementResult send_warning(ui::imm::HasUIContext auto &ctx,
                                                const std::string &msg,
-                                               float duration = 5.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Warning, duration);
+                                               float duration = 5.0f, const ToastStyle &style = ToastStyle{}) {
+        return detail::create_simple_toast(ctx, msg, Level::Warning, duration, {100, 100, 100, 255}, style);
     }
 
     static ui::imm::ElementResult send_error(ui::imm::HasUIContext auto &ctx,
                                              const std::string &msg,
-                                             float duration = 7.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Error, duration);
+                                             float duration = 7.0f, const ToastStyle &style = ToastStyle{}) {
+        return detail::create_simple_toast(ctx, msg, Level::Error, duration, {100, 100, 100, 255}, style);
     }
 
     static ui::imm::ElementResult send_custom(ui::imm::HasUIContext auto &ctx,
                                               const std::string &msg,
                                               Color color,
-                                              float duration = 3.0f) {
+                                              float duration = 3.0f,
+                                              const ToastStyle &style = ToastStyle{}) {
         return detail::create_simple_toast(ctx, msg, Level::Custom, duration,
-                                           color);
+                                           color, style);
+    }
+
+    static ui::imm::ElementResult send(ui::imm::HasUIContext auto &ctx,
+                                       const std::string &msg,
+                                       Level level = Level::Info,
+                                       float duration = 3.0f,
+                                       const ToastStyle &style = ToastStyle{}) {
+        return detail::create_simple_toast(
+            ctx, msg, level, duration,
+            style.background.value_or(Color{100, 100, 100, 255}), style);
     }
 
     struct ToastUpdateSystem : System<Toast> {
@@ -398,7 +460,7 @@ struct toast : developer::Plugin {
 
                 if (!t.is_expired() && !entity.cleanup) {
                     if (ctx_ptr) {
-                        ctx_ptr->queue_render(ui::RenderInfo{entity.id, 100});
+                        ctx_ptr->queue_render(ui::RenderInfo{entity.id, t.render_layer});
                     }
                     index++;
                 }
