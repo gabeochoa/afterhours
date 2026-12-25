@@ -1,7 +1,8 @@
 #pragma once
 
 // Scatter y=min.y, max.y ignored; inverted swapped, non-finite empty.
-// XZ AABB distance, camera height irrelevant. Query hysteresis mutates: not thread-safe.
+// XZ AABB distance; camera height is irrelevant.
+// Query hysteresis mutates state: not thread-safe.
 
 #include <algorithm>
 #include <cmath>
@@ -152,7 +153,6 @@ struct InstanceField {
   void build(std::span<const InstanceTransform> instances, float chunk) {
     chunk_size = detail_field::chunk_size_or_default(chunk);
     chunks.clear();
-    // Stable sort/group: input order within chunks.
     std::vector<FieldChunkKey> keys(instances.size());
     for (size_t i = 0; i < instances.size(); i++)
       keys[i] = field_chunk_key_for(instances[i].pos, chunk_size);
