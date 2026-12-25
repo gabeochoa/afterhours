@@ -41,8 +41,7 @@ inline Backend &storage() {
 }
 
 #if defined(__EMSCRIPTEN__)
-// Raylib HideCursor on the web makes its mousemove ignore events, so CSS
-// hides the pointer instead; pointer lock stays DisableCursor.
+// Raylib HideCursor kills web mousemove, so CSS hides; lock stays raylib.
 inline bool &web_cursor_hidden() {
   static bool hidden = false;
   return hidden;
