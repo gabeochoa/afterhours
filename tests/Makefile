@@ -223,6 +223,7 @@ ALL_TESTS := \
 	pathfinding_provider_test \
 	bitset_test \
 	log_file_test \
+	replace_logging_sink_test \
 	crash_handler_test \
 	default_logger_test \
 	logging_stubs_test \

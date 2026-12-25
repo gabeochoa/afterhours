@@ -70,31 +70,30 @@ AFTER_HOURS_INCLUDE_DERIVED_CHILDREN
 - Allows access to for_each_with_derived which will return all entities which match a component or a components children (TODO add an example) 
 
 AFTER_HOURS_REPLACE_LOGGING
-- afterhours then defines no logging; the host must declare all five of these before including any afterhours header:
+- afterhours then defines no logging; the host must declare all five of these before including any afterhours header other than `src/log_sink.h`:
   `log_trace`, `log_info`, `log_warn`, `log_error` as `(fmt, args...)`, and `log_once_per(duration, level, fmt, args...)`
 - `fmt` uses `{}` placeholders (std::format style); `duration` is a `std::chrono` duration and `level` is a `VENDOR_LOG_*` value
 - functions or macros both work, but a macro must expand to one statement (`do { ... } while (0)`): the library calls these from brace-less `if`/`else`
-- `log_file.h` only sees what reaches `log_sink_fn`; forward your logs to it yourself if you want them in the file. The sink flushes every line (a crash keeps the tail), buffers up to 512 pre-init lines (oldest dropped) and replays them on `log_file::open(path)`; reopening truncates
-- `crash::report()` logs through `log_error`, so a `log_error` that aborts recurses under `crash::install_handler()`
-- `log_file.h` only sees what reaches `log_sink_fn`; forward your logs to it yourself if you want them in the file
-- `crash::report()` writes to stderr and `log_sink_fn` directly, not through `log_error`, so an aborting `log_error` is safe under `crash::install_handler()`; a replaced-logging host sees crash lines only via the sink
+- one line in your logging function gives you the log file and the crash tail: include `src/log_sink.h` first, then call `afterhours::forward_to_log_sink(level, text.c_str())` with each formatted line. Both consumers read the same pointer, so neither cares which logger produced the line, and the call is null-safe before anything has claimed the sink. The file flushes every line (a crash keeps the tail), buffers up to 512 pre-init lines (oldest dropped) and replays them on `log_file::open(path)`; reopening truncates. A level your macros compile away doesn't reach either one, which is usually what you wanted from compiling it away
+- `crash::report()` writes to stderr and the sink directly, not through `log_error`, so a `log_error` that aborts is safe under `crash::install_handler()`. Crash lines therefore land in the file and the report, but not in whatever console your own logger writes to
 
 ```cpp
-// my_log.h -- include before any afterhours header
+// my_log.h -- include before any other afterhours header
 #define AFTER_HOURS_REPLACE_LOGGING
+#include <afterhours/src/log_sink.h>
 #include <cstdio>
 #include <format>
+#include <string>
 
-#define MY_LOG(level, ...)                                                     \
-  do {                                                                         \
-    std::fprintf(stderr, "[%s] %s\n", level,                                   \
-                 std::format(__VA_ARGS__).c_str());                            \
-  } while (0)
+inline void my_log(const char *level, const std::string &text) {
+  std::fprintf(stderr, "%s %s\n", level, text.c_str());
+  afterhours::forward_to_log_sink(level, text.c_str());
+}
 
 #define log_trace(...) do {} while (0)
-#define log_info(...) MY_LOG("INFO", __VA_ARGS__)
-#define log_warn(...) MY_LOG("WARN", __VA_ARGS__)
-#define log_error(...) MY_LOG("ERROR", __VA_ARGS__)
+#define log_info(...) my_log("[INFO]", std::format(__VA_ARGS__))
+#define log_warn(...) my_log("[WARN]", std::format(__VA_ARGS__))
+#define log_error(...) my_log("[ERROR]", std::format(__VA_ARGS__))
 #define log_once_per(duration, level, ...) do {} while (0)
 ```
 
