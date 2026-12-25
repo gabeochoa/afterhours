@@ -12,7 +12,6 @@
 
 namespace afterhours::command_picker {
 
-// id, label and category are searched; disabled items stay visible.
 struct PaletteItem {
   std::string id;
   std::string label;
@@ -70,7 +69,6 @@ class Palette {
            static_cast<bool>(items_[item].on_activate);
   }
 
-  // Categories take their best match's position; rows keep ranked order.
   bool refresh() {
     if (!picker_.refresh()) return false;
 
@@ -133,7 +131,6 @@ class Palette {
     return false;
   }
 
-  // Walk visible rows, not flat rank, skipping headers and disabled.
   void move(bool next) {
     std::vector<size_t> choices;
     for (const auto &row : rows_)
@@ -178,7 +175,6 @@ struct PaletteConfig {
   float preview_fraction = 0.38f; // 0 hides the pane
   bool clear_query_on_open = true;
   bool close_on_activate = true;
-  // Custom pane drawing; not called when nothing is selected.
   std::function<void(Entity &, const PaletteItem &)> render_preview;
 };
 
@@ -208,7 +204,7 @@ inline float palette_axis(const ui::Size &size, float screen, float screen_h,
   return size.dim == ui::Dim::Percent ? size.value * screen : fallback;
 }
 
-}  // namespace detail
+}
 
 // Call every frame, open or not, so the holder has a laid-out rect.
 inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
@@ -617,4 +613,4 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
   return true;
 }
 
-}  // namespace afterhours::command_picker
+}

@@ -163,7 +163,7 @@ std::vector<Item> commands(std::vector<std::string> &calls) {
   };
 }
 
-}  // namespace
+}
 
 TEST(closed_palette_builds_no_panel_and_keeps_focus) {
   Fixture f;
