@@ -6,7 +6,7 @@
 #include <cstring>
 #include <string>
 
-#include "../../developer.h"
+#include "../../host_types.h"
 #include "../../warn_once.h"
 #include "budget.h"
 

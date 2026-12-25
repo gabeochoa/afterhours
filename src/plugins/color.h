@@ -8,7 +8,7 @@
 #include <string_view>
 
 #include "../core/base_component.h"
-#include "../developer.h"
+#include "../host_types.h"
 
 namespace afterhours {
 

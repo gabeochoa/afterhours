@@ -1,0 +1,261 @@
+#pragma once
+
+
+#include "config.h"
+
+#include <cstdarg>
+#include <cstdint>
+
+// Define macros first to override; raylib first.
+#ifdef AFTER_HOURS_USE_RAYLIB
+#if !defined(RAYLIB_H)
+#if defined(__has_include)
+#if __has_include(<raylib.h>)
+namespace raylib {
+#include <raylib.h>
+}
+#endif
+#endif
+#endif
+#ifndef Vector2Type
+#define Vector2Type raylib::Vector2
+#endif
+#ifndef Vector3Type
+#define Vector3Type raylib::Vector3
+#endif
+#ifndef Vector4Type
+#define Vector4Type raylib::Vector4
+#endif
+#ifndef MatrixType
+#define MatrixType raylib::Matrix
+#endif
+#ifndef RectangleType
+#define RectangleType raylib::Rectangle
+#endif
+#ifndef TextureType
+#define TextureType raylib::Texture2D
+#endif
+#ifndef ColorType
+#define ColorType raylib::Color
+#endif
+#ifndef FontType
+#define FontType raylib::Font
+#endif
+#ifndef BoundingBoxType
+#define BoundingBoxType raylib::BoundingBox
+#endif
+#ifndef MeshType
+#define MeshType raylib::Mesh
+#endif
+#endif
+
+namespace afterhours {
+#ifndef PI
+constexpr float PI = 3.14159265358979323846f;
+#endif
+#ifndef DEG2RAD
+constexpr float DEG2RAD = PI / 180.0f;
+#endif
+#ifndef RAD2DEG
+constexpr float RAD2DEG = 57.29577951308232f;
+#endif
+}
+
+#ifndef TextureType
+#ifdef AFTER_HOURS_SOKOL
+// Mirrors RenderTextureType handle layout.
+struct MyTexture {
+  float width = 0;
+  float height = 0;
+  uint32_t img_id = 0;
+  uint32_t view_id = 0;
+  uint32_t sampler_id = 0;
+};
+#elif defined(AFTER_HOURS_USE_PSX)
+struct MyTexture {
+  float width = 0;
+  float height = 0;
+  uint64_t budget_id = 0;
+};
+#else
+struct MyTexture {
+  float width = 0;
+  float height = 0;
+};
+#endif
+using TextureType = MyTexture;
+#endif
+
+#ifndef RectangleType
+struct MyRectangle {
+  float x, y, width, height;
+};
+using RectangleType = MyRectangle;
+#endif
+
+#ifndef ColorType
+struct MyColor {
+  unsigned char r, g, b, a;
+};
+#define ColorType MyColor
+#endif
+
+#ifndef FontType
+struct MyFont {};
+#define FontType MyFont
+#endif
+
+#ifndef Vector2Type
+struct MyVec2 {
+  float x;
+  float y;
+
+  MyVec2 operator+(const MyVec2 &other) const {
+    return MyVec2{x + other.x, y + other.y};
+  }
+  MyVec2 operator-(const MyVec2 &other) const {
+    return MyVec2{x - other.x, y - other.y};
+  }
+  bool operator<(const MyVec2 &other) const {
+    if (x != other.x)
+      return x < other.x;
+    return y < other.y;
+  }
+  bool operator==(const MyVec2 &other) const {
+    return x == other.x && y == other.y;
+  }
+};
+using Vector2Type = MyVec2;
+#endif
+
+#ifndef Vector3Type
+struct MyVec3 {
+  float x;
+  float y;
+  float z;
+
+  MyVec3 operator+(const MyVec3 &other) const {
+    return MyVec3{x + other.x, y + other.y, z + other.z};
+  }
+  MyVec3 operator-(const MyVec3 &other) const {
+    return MyVec3{x - other.x, y - other.y, z - other.z};
+  }
+  MyVec3 operator*(float s) const { return MyVec3{x * s, y * s, z * s}; }
+  bool operator<(const MyVec3 &other) const {
+    if (x != other.x)
+      return x < other.x;
+    if (y != other.y)
+      return y < other.y;
+    return z < other.z;
+  }
+  bool operator==(const MyVec3 &other) const {
+    return x == other.x && y == other.y && z == other.z;
+  }
+};
+using Vector3Type = MyVec3;
+#endif
+
+#ifndef BoundingBoxType
+struct MyBoundingBox {
+  Vector3Type min;
+  Vector3Type max;
+};
+using BoundingBoxType = MyBoundingBox;
+#endif
+
+#ifndef MeshType
+struct MyMesh {
+  std::uint32_t id = 0;
+};
+using MeshType = MyMesh;
+#endif
+
+#ifndef Vector4Type
+struct MyVec4 {
+  float x;
+  float y;
+  float z;
+  float w;
+};
+using Vector4Type = MyVec4;
+#endif
+
+#ifndef MatrixType
+struct MyMatrix {
+  float m0, m4, m8, m12;
+  float m1, m5, m9, m13;
+  float m2, m6, m10, m14;
+  float m3, m7, m11, m15;
+};
+using MatrixType = MyMatrix;
+#endif
+
+// Macros would expand afterhours::raylib::; undef after fallback.
+#ifdef AFTER_HOURS_USE_RAYLIB
+namespace afterhours::detail_rl_types {
+using v2 = Vector2Type;
+using v3 = Vector3Type;
+using v4 = Vector4Type;
+using mat = MatrixType;
+using rect = RectangleType;
+using tex = TextureType;
+using col = ColorType;
+using font = FontType;
+using bbox = BoundingBoxType;
+using mesh = MeshType;
+}
+#undef Vector2Type
+#undef Vector3Type
+#undef Vector4Type
+#undef MatrixType
+#undef RectangleType
+#undef TextureType
+#undef ColorType
+#undef FontType
+#undef BoundingBoxType
+#undef MeshType
+namespace afterhours {
+using Vector2Type = detail_rl_types::v2;
+using Vector3Type = detail_rl_types::v3;
+using Vector4Type = detail_rl_types::v4;
+using MatrixType = detail_rl_types::mat;
+using RectangleType = detail_rl_types::rect;
+using TextureType = detail_rl_types::tex;
+using ColorType = detail_rl_types::col;
+using FontType = detail_rl_types::font;
+using BoundingBoxType = detail_rl_types::bbox;
+using MeshType = detail_rl_types::mesh;
+}
+using afterhours::BoundingBoxType;
+using afterhours::MeshType;
+using afterhours::ColorType;
+using afterhours::FontType;
+using afterhours::RectangleType;
+using afterhours::TextureType;
+using afterhours::Vector2Type;
+using afterhours::Vector3Type;
+using afterhours::Vector4Type;
+using afterhours::MatrixType;
+#endif
+
+namespace afterhours {
+
+enum class DrawMode {
+  Points,
+  Lines,
+  LineStrip,
+  Triangles,
+  TriangleStrip,
+  Quads,
+};
+enum class MatrixMode {
+  Modelview,
+  Projection,
+  Texture,
+};
+
+constexpr float distance_sq(const Vector2Type a, const Vector2Type b) {
+  return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
+}
+}
+using afterhours::distance_sq;
