@@ -411,7 +411,7 @@ inline void input_begin_frame() {
   s.scroll_x = 0.f;
   s.scroll_y = 0.f;
   s.scroll_precise = false;
-  pointer::clear_scrolls(); // scroll expires; transitions don't
+  pointer::clear_scrolls();
   s.key_queue_len = 0;
   s.key_queue_read = 0;
 }

@@ -1,7 +1,6 @@
 #pragma once
 
-// Bounded pointer/scroll queues below backends, input and UI. Points carry
-// their own space; input:: applies the letterbox. Drops are counted.
+// Bounded queues; points carry their space, drops are counted.
 #include <algorithm>
 #include <array>
 #include <chrono>

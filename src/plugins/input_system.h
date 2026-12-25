@@ -1034,7 +1034,7 @@ struct input : developer::Plugin {
     static std::vector<ScrollEvent> scroll_events() {
         return pointer_to_content(pointer::pending_scrolls());
     }
-    // The UI's call; an app can make it instead, but not as well as.
+    // UI calls this; an app that does instead owns delivery.
     static pointer::Presented present_pointer_edges(
         const std::array<bool, pointer::kButtons> &presented_down,
         const std::array<bool, pointer::kButtons> &physical) {
