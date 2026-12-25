@@ -127,7 +127,6 @@ TEST(batched_renderer_honours_the_mapping) {
   CHECK_APPROX(p.y, 100.f);
 }
 
-// Pinned slots: block vertical must not apply per line.
 TEST(batched_multiline_centres_within_line_slots) {
   auto line_ys = [](bool batched, ComponentConfig cfg) {
     ImmTestHarness h;
@@ -173,7 +172,6 @@ TEST(selectable_highlight_follows_vertical) {
       h.render();
     const Color sel = h.context().theme.selection;
     float band_y = -1.f, text_y = -1.f;
-    // Selection colour identifies either op.
     for (const auto &call : draw_calls())
       if (call.color.r == sel.r && call.color.g == sel.g &&
           call.color.b == sel.b && call.color.a == sel.a)
