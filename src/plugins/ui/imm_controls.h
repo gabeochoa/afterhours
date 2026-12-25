@@ -564,7 +564,7 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
                                 .right = pixels(0)})
           .with_custom_background(track_color)
           .with_rounded_corners(RoundedCorners().all_round())
-          .with_pill() // a capsule; 0.5 was a quarter of the short side
+          .with_pill()
           .with_self_align(SelfAlign::Center),
       state.on);
   track_btn.ent().template addComponentIfMissing<InFocusCluster>();

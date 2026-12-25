@@ -642,7 +642,7 @@ struct ComponentConfig {
     rounded_corners = corners.get();
     return *this;
   }
-  /// Fraction of the short side, 0..1; 1 is a capsule, 0.5 quarter-round.
+  /// Short-side fraction 0..1; 1=capsule.
   ComponentConfig &with_roundness_fraction(float r) {
     if (r > 1.f) {
       // Almost certainly pixels: both backends clamp the radius to half the

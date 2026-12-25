@@ -369,7 +369,7 @@ void check_gradient_coverage_matches_flat(bool batched) {
       cfg.with_rounded_corners(RoundedCorners().top_round())
           .with_corner_radius(30.f);
     if (kind == 2)
-      cfg.with_roundness_fraction(1.f); // a pill, where the arcs meet
+      cfg.with_roundness_fraction(1.f);
     return cfg;
   };
   int id = 0;
