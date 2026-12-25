@@ -1,6 +1,5 @@
 #pragma once
 
-// A day/night clock feeding keyframed colours into SceneLights.
 // Directions are where light travels, not where the body sits.
 
 #include <algorithm>
@@ -166,4 +165,4 @@ struct TimeOfDayPlugin {
 };
 static_assert(InstallablePlugin<TimeOfDayPlugin>);
 
-} // namespace afterhours
+}

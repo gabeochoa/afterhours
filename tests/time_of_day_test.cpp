@@ -142,7 +142,6 @@ int main() {
   effect.loaded = true;
   grass.shader = lit;
 
-  // Real SceneLights shader at six hours, probing the lit ground.
   std::vector<int> ground_green;
   for (float hour : {2.f, 7.f, 12.f, 17.5f, 19.5f, 22.f}) {
     clock.set_hour(hour);

@@ -1,4 +1,3 @@
-// Opt-in set_time / expect_time / set_timescale for the TimeOfDay singleton.
 #pragma once
 
 #include <cmath>
@@ -66,7 +65,6 @@ struct HandleTimeOfDayCommands : System<PendingE2ECommand> {
     }
     if (cmd.is("expect_time")) {
       const float tolerance = cmd.arg_as<float>(1, 0.5f);
-      // Shortest way around midnight.
       const float apart =
           std::abs(wrap(clock->hour - hour + 12.f, 0.f, 24.f) - 12.f);
       cmd.expect(apart <= tolerance,
@@ -84,6 +82,6 @@ inline void register_time_of_day_commands(SystemManager &sm) {
   sm.register_update_system(std::make_unique<HandleTimeOfDayCommands>());
 }
 
-} // namespace time_of_day_commands
-} // namespace testing
-} // namespace afterhours
+}
+}
+}
