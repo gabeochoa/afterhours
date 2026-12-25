@@ -3031,3 +3031,41 @@ inline ShaderLocs backend_get_shader_locs_default() {
 } // namespace detail_lowlevel
 
 } // namespace afterhours
+
+#include "../../prewarm_draws.h"
+
+namespace afterhours {
+
+inline bool graphics_prewarm() {
+  namespace md = graphics::metal_detail;
+  if (!md::g_initialized || !sg_isvalid() || md::g_pass_active ||
+      md::g_frame_dirty)
+    return false;
+#if defined(__APPLE__)
+  void *pool = objc_autoreleasePoolPush();
+#endif
+  md::ensure_sokol_gl_and_fonts();
+  if (md::g_prewarm_rt.color_img_id == 0)
+    md::g_prewarm_rt = load_render_texture(64, 64);
+  bool ok = md::g_prewarm_rt.color_img_id != 0;
+  if (ok) {
+    TextureType texture = prewarm_detail::scratch_texture();
+    begin_texture_mode(md::g_prewarm_rt);
+    ok = md::g_pass_active;
+    if (ok) {
+      prewarm_detail::draws(texture, Font{md::g_active_font},
+                            md::g_active_font != FONS_INVALID);
+      end_texture_mode();
+      if (md::g_frame_dirty)
+        sg_commit();
+      md::g_frame_dirty = false;
+    }
+    unload_texture(texture);
+  }
+#if defined(__APPLE__)
+  objc_autoreleasePoolPop(pool);
+#endif
+  return ok;
+}
+
+}

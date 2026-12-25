@@ -16,6 +16,11 @@
 // Declarations only (no SOKOL_IMPL); include-guard makes this safe to repeat.
 #include <sokol/sokol_app.h>
 
+#if defined(__APPLE__)
+extern "C" void *objc_autoreleasePoolPush(void);
+extern "C" void objc_autoreleasePoolPop(void *pool);
+#endif
+
 namespace afterhours::graphics::metal_detail {
 
 // ── Headless (windowless) rendering state ──

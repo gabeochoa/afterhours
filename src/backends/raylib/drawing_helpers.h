@@ -1627,3 +1627,28 @@ inline ShaderLocs backend_get_shader_locs_default() {
 } // namespace detail_lowlevel
 
 } // namespace afterhours
+
+#include "../../prewarm_draws.h"
+
+namespace afterhours {
+
+inline bool graphics_prewarm() {
+  // Bound target is caller pass.
+  if (!texture_is_usable() || detail_lowlevel::active_framebuffer_id() != 0)
+    return false;
+  graphics::RenderTextureType target = load_render_texture(64, 64);
+  if (target.id == 0)
+    return false;
+  TextureType texture = prewarm_detail::scratch_texture();
+  begin_texture_mode(target);
+  const Font font = get_default_font();
+  prewarm_detail::draws(texture, font, font.texture.id != 0);
+  end_texture_mode();
+  raylib::rlDrawRenderBatchActive();
+  glFinish();
+  unload_texture(texture);
+  unload_render_texture(target);
+  return true;
+}
+
+}
