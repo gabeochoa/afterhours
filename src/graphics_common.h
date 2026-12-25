@@ -145,6 +145,16 @@ concept ColorLike = requires(C c) {
 
 namespace afterhours::graphics {
 
+inline int normalize_msaa_samples(int samples) {
+  if (samples <= 1)
+    return 1;
+  if (samples <= 2)
+    return 2;
+  if (samples <= 4)
+    return 4;
+  return 8;
+}
+
 struct Config {
   DisplayMode display = DisplayMode::Windowed;
   int width = 1280;
@@ -330,6 +340,9 @@ struct RunConfig {
   int sim_steps = 1;
 
   int capture_scale = 1;
+
+  // Sokol exact, raylib 4x hint; default 1, plain texture 1x.
+  int msaa_samples = 1;
 
   float step_dt(float wall_dt, float time_scale = 1.f) const {
     return fixed_dt > 0.f ? fixed_dt : wall_dt * time_scale;

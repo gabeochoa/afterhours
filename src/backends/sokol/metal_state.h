@@ -80,7 +80,7 @@ struct ShaderRuntimeState {
 inline ShaderRuntimeState g_shader_runtime;
 
 struct BlurPipelineState {
-  sg_pipeline pip{};
+  std::map<std::pair<int, int>, sg_pipeline> pips;
   sg_shader shader{};
   bool ready = false;
   bool failed = false;

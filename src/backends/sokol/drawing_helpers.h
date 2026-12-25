@@ -1286,7 +1286,9 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
   sg_pixel_format depth_fmt = env.depth_format;
   if (depth_fmt == _SG_PIXELFORMAT_DEFAULT)
     depth_fmt = SG_PIXELFORMAT_DEPTH_STENCIL;
-  int sc = samples > 1 ? samples : env.sample_count;
+  // 0=presenting, 1=1.
+  int sc = samples == 0 ? env.sample_count
+                        : graphics::normalize_msaa_samples(samples);
   if (sc <= 0)
     sc = 1;
   rt.sample_count = sc;
@@ -1533,11 +1535,10 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   graphics::metal_detail::g_active_rt_color_view_id = rt.color_view_id;
 
   sgl_defaults();
-  if (rt.sample_count > 1) {
-    // sokol checks sample counts: blend here, not g_blend_pip.
-    static std::unordered_map<uint32_t, uint32_t> msaa_blend_pips;
-    auto it = msaa_blend_pips.find(rt.sgl_ctx_id);
-    if (it == msaa_blend_pips.end()) {
+  {
+    static std::unordered_map<uint32_t, uint32_t> blend_pips;
+    auto it = blend_pips.find(rt.sgl_ctx_id);
+    if (it == blend_pips.end()) {
       sg_pipeline_desc bd{};
       bd.colors[0].blend.enabled = true;
       bd.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
@@ -1545,11 +1546,9 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
       bd.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
       bd.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
       const sgl_pipeline pip = sgl_make_pipeline(&bd);
-      it = msaa_blend_pips.emplace(rt.sgl_ctx_id, pip.id).first;
+      it = blend_pips.emplace(rt.sgl_ctx_id, pip.id).first;
     }
     sgl_load_pipeline({it->second});
-  } else {
-    sgl_load_pipeline(graphics::metal_detail::g_blend_pip);
   }
   sgl_matrix_mode_projection();
   // Apply GL→Metal clip-space Z fixup before the ortho projection.
@@ -1685,7 +1684,13 @@ fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
       log_error("textured_quad_render_texture: shader creation failed");
       return false;
     }
-    const auto dst_desc = sg_query_image_desc({dst.color_img_id});
+    state.ready = true;
+  }
+  const auto dst_desc = sg_query_image_desc({dst.color_img_id});
+  const auto key = std::pair{static_cast<int>(dst_desc.pixel_format),
+                             dst_desc.sample_count};
+  auto found = state.pips.find(key);
+  if (found == state.pips.end()) {
     sg_pipeline_desc pd{};
     pd.shader = state.shader;
     pd.primitive_type = SG_PRIMITIVETYPE_TRIANGLE_STRIP;
@@ -1695,16 +1700,15 @@ fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
     pd.depth.compare = SG_COMPAREFUNC_ALWAYS;
     pd.sample_count = dst_desc.sample_count;
     pd.label = "ah-textured-quad-pipeline";
-    state.pip = sg_make_pipeline(&pd);
-    if (sg_query_pipeline_state(state.pip) != SG_RESOURCESTATE_VALID) {
-      state.failed = true;
+    const sg_pipeline pip = sg_make_pipeline(&pd);
+    if (sg_query_pipeline_state(pip) != SG_RESOURCESTATE_VALID) {
       log_error("textured_quad_render_texture: pipeline creation failed");
       return false;
     }
-    state.ready = true;
+    found = state.pips.emplace(key, pip).first;
   }
   sgl_context_draw(sgl_get_context());
-  sg_apply_pipeline(state.pip);
+  sg_apply_pipeline(found->second);
   sg_bindings bind{};
   bind.views[0] = {src.tex_view_id};
   bind.samplers[0] = {src.sampler_id};

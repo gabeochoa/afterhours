@@ -228,13 +228,15 @@ inline sg_blend_op to_sg_equation(blend::Equation equation) {
   return SG_BLENDOP_ADD;
 }
 
+inline bool g_sgl_ready = false;
+
 inline std::unordered_map<std::string, sgl_pipeline> &separate_pipelines() {
   static std::unordered_map<std::string, sgl_pipeline> cache;
   return cache;
 }
 
 // Factors and equations fit in a few bits each; string key keeps the cache
-// obvious and allocation-free per lookup is not a concern here.
+// obvious. Context in key: pipeline bakes sample count.
 inline std::string separate_key(const blend::Separate &separate) {
   const auto f = [](blend::Factor factor) {
     return static_cast<int>(factor);
@@ -242,7 +244,9 @@ inline std::string separate_key(const blend::Separate &separate) {
   const auto e = [](blend::Equation equation) {
     return static_cast<int>(equation);
   };
-  return std::to_string(f(separate.src_rgb)) + "," +
+  // No context: 0, sgl would assert.
+  return std::to_string(g_sgl_ready ? sgl_get_context().id : 0) + ";" +
+         std::to_string(f(separate.src_rgb)) + "," +
          std::to_string(f(separate.dst_rgb)) + "," +
          std::to_string(f(separate.src_alpha)) + "," +
          std::to_string(f(separate.dst_alpha)) + "," +
@@ -269,7 +273,6 @@ inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
   return pip;
 }
 
-inline bool g_sgl_ready = false;
 
 inline void ensure_sokol_gl_and_fonts() {
   if (g_sgl_ready)
@@ -278,6 +281,11 @@ inline void ensure_sokol_gl_and_fonts() {
   sgl_desc_t sgl_desc{};
   sgl_desc.max_vertices = 1 << 18; // 262144 vertices
   sgl_desc.max_commands = 1 << 16; // 65536 commands
+  // Explicit: headless env stays 1x.
+  const auto &defaults = sg_query_desc().environment.defaults;
+  sgl_desc.color_format = defaults.color_format;
+  sgl_desc.depth_format = defaults.depth_format;
+  sgl_desc.sample_count = defaults.sample_count;
   sgl_desc.logger.func = slog_func;
   sgl_setup(&sgl_desc);
 
@@ -473,11 +481,6 @@ inline void sokol_init_cb() {
   sg_desc desc{};
   desc.environment = sglue_environment();
   desc.logger.func = slog_func;
-  // sgl sample_count: the default sgl context here matches the swapchain (4x
-  // MSAA); an offscreen render texture draws through a context keyed on its
-  // format and sample count, shared by every texture with the same ones (see
-  // sgl_context_for in drawing_helpers.h), so each pass draws with a pipeline
-  // whose sample_count matches its target.
   apply_pool_sizes(desc);
   sg_setup(&desc);
   stm_setup();
@@ -1386,7 +1389,10 @@ struct MetalPlatformAPI {
     // works in logical (CSS) pixels; the ortho projection and input layer
     // handle the DPI conversion transparently.
     desc.high_dpi = true;
-    desc.sample_count = 1;
+    desc.sample_count = normalize_msaa_samples(cfg.msaa_samples);
+    if (desc.sample_count != cfg.msaa_samples)
+      log_warn("RunConfig::msaa_samples {} is not a sample count; using {}",
+               cfg.msaa_samples, desc.sample_count);
     desc.enable_clipboard = true;
     desc.clipboard_size = 16 * 1024;  // 16 KB clipboard buffer
     file_drop::set_enabled(cfg.enable_file_drop);
@@ -1415,6 +1421,7 @@ struct MetalPlatformAPI {
     headless.height = cfg.height;
     headless.hidpi = cfg.capture_scale > 1;
     headless.hidpi_scale = cfg.capture_scale;
+    headless.msaa_samples = cfg.msaa_samples;
     if (!metal_backend::metal_init(headless)) {
       log_error("sokol run: headless initialisation failed");
       return;
