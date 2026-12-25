@@ -1,32 +1,38 @@
 #pragma once
 
 #include "../../drawing_helpers.h"
+#include "../polyline.h"
 #include <algorithm>
 #include <array>
 #include <bitset>
 #include <cmath>
+#include <span>
+#include <vector>
 
 namespace afterhours::ui {
 
 enum class BorderEdge { Top, Right, Bottom, Left, All };
 
-inline void draw_uniform_border(RectangleType rect, float roundness, int segments,
-                                std::bitset<4> corners, float thickness, Color color,
-                                BorderEdge edge = BorderEdge::All) {
+// Dashes clip this strip, not a centreline stroke.
+struct BorderStation {
+  Vector2Type outer;
+  Vector2Type inner;
+  int corner = 0; // 0 top-right, 1 bottom-right, 2 bottom-left, 3 top-left
+  int step = 0;
+};
+
+inline std::vector<BorderStation>
+border_stations(RectangleType rect, float roundness, int segments,
+                std::bitset<4> corners, float thickness,
+                BorderEdge edge = BorderEdge::All) {
+  std::vector<BorderStation> stations;
   const float shorter = std::min(rect.width, rect.height);
-  if (shorter <= 0.f || thickness <= 0.f || color.a == 0) return;
+  if (shorter <= 0.f || thickness <= 0.f)
+    return stations;
   const float width = std::min(thickness, shorter * .5f);
   const float radius = std::clamp(roundness, 0.f, 1.f) * shorter * .5f;
   const int steps = std::max(4, segments);
   const std::array<int, 4> bits{2, 0, 1, 3};
-  const auto draws = [edge](int side) {
-    return edge == BorderEdge::All || static_cast<int>(edge) == side;
-  };
-  Vector2Type first_outer{}, first_inner{}, previous_outer{}, previous_inner{};
-  const auto join = [&](Vector2Type outer, Vector2Type inner) {
-    draw_triangle(previous_outer, previous_inner, outer, color);
-    draw_triangle(outer, previous_inner, inner, color);
-  };
   for (int corner = 0; corner < 4; ++corner) {
     const float r = corners.test(bits[corner]) ? radius : 0.f;
     const float inner_radius = std::max(0.f, r - width);
@@ -48,20 +54,109 @@ inline void draw_uniform_border(RectangleType rect, float roundness, int segment
       const float angle = (static_cast<float>(corner - 1) +
                            static_cast<float>(step) / count) * PI * 0.5f;
       const float x = std::cos(angle), y = std::sin(angle);
-      const Vector2Type outer{center.x + r * x, center.y + r * y};
-      const Vector2Type inner{inner_center.x + inner_radius * x,
-                              inner_center.y + inner_radius * y};
-      if (corner == 0 && step == 0) {
-        first_outer = outer;
-        first_inner = inner;
-      } else if (draws(corner) || (step > 0 && draws((corner + 1) % 4))) {
-        join(outer, inner);
-      }
-      previous_outer = outer;
-      previous_inner = inner;
+      stations.push_back(BorderStation{
+          Vector2Type{center.x + r * x, center.y + r * y},
+          Vector2Type{inner_center.x + inner_radius * x,
+                      inner_center.y + inner_radius * y},
+          corner, step});
     }
   }
-  if (draws(0)) join(first_outer, first_inner);
+  return stations;
 }
 
+namespace border_detail {
+inline void join(Vector2Type previous_outer, Vector2Type previous_inner,
+                 Vector2Type outer, Vector2Type inner, Color color) {
+  draw_triangle(previous_outer, previous_inner, outer, color);
+  draw_triangle(outer, previous_inner, inner, color);
 }
+} // namespace border_detail
+
+inline void draw_uniform_border(RectangleType rect, float roundness, int segments,
+                                std::bitset<4> corners, float thickness, Color color,
+                                BorderEdge edge = BorderEdge::All) {
+  if (color.a == 0)
+    return;
+  const std::vector<BorderStation> stations =
+      border_stations(rect, roundness, segments, corners, thickness, edge);
+  if (stations.empty())
+    return;
+  const auto draws = [edge](int side) {
+    return edge == BorderEdge::All || static_cast<int>(edge) == side;
+  };
+  for (size_t i = 1; i < stations.size(); ++i) {
+    const BorderStation &s = stations[i];
+    if (draws(s.corner) || (s.step > 0 && draws((s.corner + 1) % 4)))
+      border_detail::join(stations[i - 1].outer, stations[i - 1].inner,
+                          s.outer, s.inner, color);
+  }
+  if (draws(0))
+    border_detail::join(stations.back().outer, stations.back().inner,
+                        stations.front().outer, stations.front().inner, color);
+}
+
+// Centreline from top-left, clockwise; {outer, inner, inner, outer}.
+template <typename Fn>
+void for_each_dashed_border_quad(RectangleType rect, float roundness,
+                                 int segments, std::bitset<4> corners,
+                                 float thickness,
+                                 std::span<const float> pattern, Fn &&fn) {
+  std::vector<BorderStation> stations =
+      border_stations(rect, roundness, segments, corners, thickness);
+  if (stations.size() < 2)
+    return;
+  std::rotate(stations.begin(), stations.end() - 1, stations.end()); // last is TL tangent
+  stations.push_back(stations.front());
+
+  const auto centre = [](const BorderStation &s) {
+    return Vector2Type{(s.outer.x + s.inner.x) * 0.5f,
+                       (s.outer.y + s.inner.y) * 0.5f};
+  };
+  std::vector<double> at(stations.size(), 0.0);
+  for (size_t i = 1; i < stations.size(); ++i) {
+    const Vector2Type a = centre(stations[i - 1]), b = centre(stations[i]);
+    at[i] = at[i - 1] + std::hypot(static_cast<double>(b.x) - a.x,
+                                   static_cast<double>(b.y) - a.y);
+  }
+  if (!(at.back() > 0.0))
+    return;
+  const auto station_at = [&](size_t segment, double distance) {
+    const double span = at[segment + 1] - at[segment];
+    const double f = span > 0.0 ? (distance - at[segment]) / span : 0.0;
+    const auto lerp = [f](Vector2Type a, Vector2Type b) {
+      return Vector2Type{static_cast<float>(a.x + (b.x - a.x) * f),
+                         static_cast<float>(a.y + (b.y - a.y) * f)};
+    };
+    return BorderStation{lerp(stations[segment].outer,
+                              stations[segment + 1].outer),
+                         lerp(stations[segment].inner,
+                              stations[segment + 1].inner)};
+  };
+  polyline::for_each_pattern_run(at.back(), pattern, [&](double from,
+                                                          double to) {
+    for (size_t i = 0; i + 1 < stations.size(); ++i) {
+      const double begin = std::max(from, at[i]);
+      const double end = std::min(to, at[i + 1]);
+      if (!(end > begin))
+        continue;
+      const BorderStation a = station_at(i, begin);
+      const BorderStation b = station_at(i, end);
+      fn(std::array<Vector2Type, 4>{a.outer, a.inner, b.inner, b.outer});
+    }
+  });
+}
+
+inline void draw_dashed_border(RectangleType rect, float roundness,
+                               int segments, std::bitset<4> corners,
+                               float thickness, Color color,
+                               std::span<const float> pattern) {
+  if (color.a == 0)
+    return;
+  for_each_dashed_border_quad(
+      rect, roundness, segments, corners, thickness, pattern,
+      [&](const std::array<Vector2Type, 4> &q) {
+        border_detail::join(q[0], q[1], q[3], q[2], color);
+      });
+}
+
+} // namespace afterhours::ui

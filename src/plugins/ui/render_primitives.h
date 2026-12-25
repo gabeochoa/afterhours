@@ -189,6 +189,8 @@ struct RenderPrimitive {
       std::bitset<4> corners;
       BorderEdge edge;
       float thickness; // Line thickness for outline (0 = default thin line)
+      const float *dash; // arena memory, null is solid
+      size_t dash_count;
       float rotation;
       float rot_center_x;
       float rot_center_y;
@@ -756,12 +758,24 @@ public:
   void add_border(RectangleType rect, Color color, float roundness, int segments,
                   std::bitset<4> corners, float thickness, int layer, EntityID id, BorderEdge edge = BorderEdge::All,
                   float rotation = 0.f, float rot_center_x = 0.f,
-                  float rot_center_y = 0.f) {
+                  float rot_center_y = 0.f,
+                  std::span<const float> dash = {}) {
+    float *copy = nullptr;
+    if (!dash.empty()) {
+      copy = arena_->create_array_uninitialized<float>(dash.size());
+      if (!copy) {
+        log_arena_exhausted("border dash", dash.size() * sizeof(float));
+        return;
+      }
+      std::copy(dash.begin(), dash.end(), copy);
+    }
     auto command = RenderPrimitive::rounded_rectangle_outline(
         rect, color, roundness, segments, corners, layer, id, thickness,
         rotation, rot_center_x, rot_center_y);
     command.type = RenderPrimitiveType::Border;
     command.data.outline.edge = edge;
+    command.data.outline.dash = copy;
+    command.data.outline.dash_count = dash.size();
     commands_.push_back(command);
   }
 
@@ -1064,9 +1078,16 @@ public:
         with_primitive_rotation(
             border.rect, border.rotation, border.rot_center_x,
             border.rot_center_y, [&] {
-              draw_uniform_border(border.rect, border.roundness, border.segments,
-                                  border.corners, border.thickness,
-                                  border.color, border.edge);
+              if (border.dash_count > 0)
+                draw_dashed_border(
+                    border.rect, border.roundness, border.segments,
+                    border.corners, border.thickness, border.color,
+                    std::span<const float>(border.dash, border.dash_count));
+              else
+                draw_uniform_border(border.rect, border.roundness,
+                                    border.segments, border.corners,
+                                    border.thickness, border.color,
+                                    border.edge);
             });
         note_draw();
         ++i;

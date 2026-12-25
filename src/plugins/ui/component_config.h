@@ -377,6 +377,15 @@ struct ComponentConfig {
     border_config = Border::all(color, thickness, style);
     return *this;
   }
+  ComponentConfig &with_border(Color color, Size thickness,
+                               BorderDashPattern dash) {
+    border_config = Border::all(color, thickness, dash);
+    return *this;
+  }
+  ComponentConfig &with_border(Color color, float thickness,
+                               BorderDashPattern dash) {
+    return with_border(color, pixels(thickness), dash);
+  }
   // Per-side border methods
   // For composites: the caller's edge belongs on the outer panel, not on
   // every child that inherits from the same config.
@@ -392,11 +401,23 @@ struct ComponentConfig {
     border_config->top = BorderSide{color, thickness, style};
     return *this;
   }
+  ComponentConfig &with_border_top(Color color, Size thickness,
+                                     BorderDashPattern dash) {
+    with_border_top(color, thickness, BorderStyle::Dashed);
+    border_config->top.dash = dash;
+    return *this;
+  }
   ComponentConfig &with_border_right(Color color, Size thickness = pixels(1.0f),
                                      BorderStyle style = BorderStyle::Solid) {
     if (!border_config.has_value())
       border_config = Border{};
     border_config->right = BorderSide{color, thickness, style};
+    return *this;
+  }
+  ComponentConfig &with_border_right(Color color, Size thickness,
+                                     BorderDashPattern dash) {
+    with_border_right(color, thickness, BorderStyle::Dashed);
+    border_config->right.dash = dash;
     return *this;
   }
   ComponentConfig &with_border_bottom(Color color,
@@ -407,11 +428,23 @@ struct ComponentConfig {
     border_config->bottom = BorderSide{color, thickness, style};
     return *this;
   }
+  ComponentConfig &with_border_bottom(Color color, Size thickness,
+                                     BorderDashPattern dash) {
+    with_border_bottom(color, thickness, BorderStyle::Dashed);
+    border_config->bottom.dash = dash;
+    return *this;
+  }
   ComponentConfig &with_border_left(Color color, Size thickness = pixels(1.0f),
                                     BorderStyle style = BorderStyle::Solid) {
     if (!border_config.has_value())
       border_config = Border{};
     border_config->left = BorderSide{color, thickness, style};
+    return *this;
+  }
+  ComponentConfig &with_border_left(Color color, Size thickness,
+                                     BorderDashPattern dash) {
+    with_border_left(color, thickness, BorderStyle::Dashed);
+    border_config->left.dash = dash;
     return *this;
   }
   ComponentConfig &with_bevel(const BevelBorder &bevel) {
