@@ -85,9 +85,24 @@ int main() {
     check(h.errors.size() == 1, "an unterminated quote is an error");
   }
   {
-    const auto h = parse_script_headers_text("# spawn: lonely\nwait 1\n");
-    check(h.errors.size() == 1 && h.spawns.empty(),
-          "a spawn with no command is an error");
+    // Same fixture as tools/test_script_headers.py.
+    const auto h = parse_script_headers_text(
+        "# spawn: valley\n# flags: --seed=1 --name \"two words, here\"\n"
+        "# timeout: 45s\n# requires: native, loose_resources\nwait 1\n");
+    check(h.errors.empty() && h.spawn_location == "valley" && h.spawns.empty(),
+          "one word after spawn is where the player starts");
+    check(h.flags.size() == 3 && h.flags[2] == "two words, here",
+          "a comma inside quotes stays in the argument");
+    check(h.timeout_seconds && *h.timeout_seconds == 45.f, "timeout parity");
+    check(h.requirements ==
+              std::vector<std::string>({"native", "loose_resources"}),
+          "requires parity");
+    const auto both = parse_script_headers_text(
+        "# spawn: valley\n# spawn: server ./srv --port 1\nwait 1\n");
+    check(both.spawn_location == "valley" && both.spawns.size() == 1,
+          "a place and a process in one script");
+    const auto empty = parse_script_headers_text("# spawn:\nwait 1\n");
+    check(empty.errors.size() == 1, "spawn with nothing is still an error");
   }
   {
     const auto h = parse_script_headers_text(

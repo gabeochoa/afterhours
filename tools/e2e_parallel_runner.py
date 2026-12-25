@@ -58,6 +58,9 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import script_headers as _sh  # noqa: E402
+
 
 # ---------------------------------------------------------------- headers
 
@@ -70,63 +73,22 @@ class Headers:
     spawns: list[tuple[str, str]] = field(default_factory=list)  # (label, raw)
     wait_for_logs: list[tuple[str, str]] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    spawn_location: str = ""
 
 
 def parse_headers(text: str) -> Headers:
-    """Mirror of testing::parse_script_headers_text (script_headers.h)."""
-    headers = Headers()
-    for line_number, raw in enumerate(text.splitlines(), 1):
-        stripped = raw.strip()
-        if not stripped:
-            continue
-        if not stripped.startswith("#"):
-            break
-        body = stripped[1:].strip()
-        if ":" not in body:
-            continue
-        key, _, value = body.partition(":")
-        key, value = key.strip(), value.strip()
-        where = f"line {line_number}: # {key}:"
-        try:
-            if key == "timeout":
-                seconds = value[:-1] if value.lower().endswith("s") else value
-                timeout = float(seconds)
-                if timeout <= 0:
-                    raise ValueError
-                headers.timeout = timeout
-            elif key == "flags":
-                headers.flags += shlex.split(value)
-            elif key == "requires":
-                headers.requires += [t for t in re.split(r"[,\s]+", value) if t]
-            elif key == "batch":
-                headers.batch = value
-            elif key == "spawn":
-                words = shlex.split(value)
-                if len(words) < 2:
-                    headers.errors.append(
-                        f"{where} expected '<label> <command...>'")
-                else:
-                    headers.spawns.append((words[0], value))
-            elif key == "wait_for_log":
-                label, needle = "", value
-                head, sep, rest = value.partition(":")
-                if sep and head and " " not in head and "\t" not in head:
-                    label, needle = head, rest.strip()
-                if not needle:
-                    headers.errors.append(f"{where} expected a log needle")
-                else:
-                    headers.wait_for_logs.append((label, needle))
-            # Unknown headers are ignored by design.
-        except ValueError:
-            if key == "timeout":
-                headers.errors.append(
-                    f"{where} expected seconds > 0, got '{value}'")
-            else:
-                headers.errors.append(f"{where} unparsable value '{value}'")
-        except Exception as exc:  # shlex raises ValueError on bad quotes
-            headers.errors.append(f"{where} {exc}")
-    return headers
-
+    parsed = _sh.parse_script_headers_text(text)
+    return Headers(
+        timeout=parsed.timeout_seconds,
+        flags=parsed.flags,
+        requires=parsed.requirements,
+        batch=parsed.batch,
+        spawns=[(s["label"], shlex.join([s["label"], *s["argv"]]))
+                for s in parsed.spawns],
+        wait_for_logs=[(w["label"], w["needle"]) for w in parsed.wait_for_logs],
+        errors=parsed.errors,
+        spawn_location=parsed.spawn_location,
+    )
 
 # ---------------------------------------------------------------- jobs
 
@@ -236,6 +198,9 @@ class Runner:
         argv = [self.args.binary, "--test-script", str(job.script)]
         argv += [expand(a, values) for a in self.args.extra_arg]
         argv += job.headers.flags
+        if job.headers.spawn_location and not any(
+                a == "--spawn" or a.startswith("--spawn=") for a in argv):
+            argv.append(f"--spawn={job.headers.spawn_location}")
         return argv
 
     def run_job(self, job: Job) -> Result:
