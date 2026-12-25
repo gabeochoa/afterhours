@@ -29,7 +29,7 @@ static void check(bool cond, const std::string &what) {
 
 static typed::Time at(int64_t ms) { return typed::Time{} + milliseconds(ms); }
 
-// The stop callback takes the mutex, or a notify can race the predicate check.
+// Stop callback takes the mutex, or its notify can race the predicate.
 struct Gate {
   std::mutex mutex;
   std::condition_variable changed;
@@ -78,7 +78,7 @@ static bool wait_for_state(const typed::Handle &handle, typed::State wanted) {
   return true;
 }
 
-// State flips before the mailbox sees the attempt, so one drain may miss it.
+// State flips before the mailbox lands, so one drain may miss it.
 static typed::DrainResult drain_until(typed::Pool &pool, typed::Time now,
                                       size_t attempts) {
   typed::DrainResult total;

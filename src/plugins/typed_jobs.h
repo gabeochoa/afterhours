@@ -1,6 +1,5 @@
 #pragma once
 
-// Typed jobs over jobs::Pool: bounded retry, one owner-thread delivery, sessions.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -74,16 +73,14 @@ enum class State {
 }
 
 struct RetryPolicy {
-  int max_attempts = 1; // 1 means no retries
+  int max_attempts = 1;
   std::chrono::milliseconds first_backoff{250};
   double backoff_multiplier = 2.0;
   std::chrono::milliseconds max_backoff{30'000};
-
-  // Throws are terminal unless the callee throws for transient reasons.
   bool retry_thrown = false;
 };
 
-// Wait after a 1-based attempt failed; pure, so callers can show it.
+// failed_attempt is 1-based.
 [[nodiscard]] inline std::chrono::milliseconds
 backoff_after(const RetryPolicy &policy, int failed_attempt) {
   const double cap =
@@ -97,7 +94,6 @@ backoff_after(const RetryPolicy &policy, int failed_attempt) {
       static_cast<int64_t>(std::llround(std::min(ms, cap))));
 }
 
-// A throw leaves error empty; the envelope can't invent an E.
 template <class E> struct Failure {
   std::optional<E> error;
   std::string thrown;
@@ -106,7 +102,6 @@ template <class E> struct Failure {
   [[nodiscard]] bool threw() const { return !error.has_value(); }
 };
 
-// A full queue refuses by name instead of parking work without a bound.
 struct Refusal {
   enum class Kind { QueueFull, ShutDown };
   Kind kind;
@@ -140,20 +135,19 @@ struct Control {
   std::atomic<State> state{State::Queued};
   std::atomic<int> attempts{0};
 
-  // Owner-thread only below, apart from due, which handles may read.
+  // Owner-thread only below, except due (handles read it).
   mutable std::mutex mutex;
   std::optional<Time> due;
   JobId pool_id = 0;
   bool in_pool = false;
   bool waiting = false;
   int next_attempt = 1;
-  // False when the queue is full.
   std::function<bool()> resubmit;
 };
 
-} // namespace detail
+}
 
-// May outlive the pool, so Pool::cancel takes the handle.
+// Handles may outlive the pool.
 class Handle {
   std::shared_ptr<detail::Control> control_;
 
@@ -235,7 +229,7 @@ public:
         [](const auto &control) { return control->waiting; }));
   }
 
-  // Pending retries drop here; in-pool results drop at drain.
+  // Retries drop here; in-pool stale results drop at drain.
   uint64_t begin_new_session() {
     require_owner("begin_new_session");
     if (shut_down_) return session_;
@@ -251,7 +245,7 @@ public:
     return session_;
   }
 
-  // deliver runs once on the owner thread; cancelled/stale jobs get nothing.
+  // deliver runs once, on the owner thread; cancelled/stale get none.
   template <class Work, class Deliver>
   Result<Handle, Refusal> submit(std::string name, Work work, Deliver deliver,
                                  RetryPolicy policy = {},
@@ -287,7 +281,7 @@ public:
       if (!control) return false;
       const int number = control->next_attempt;
       const bool was_waiting = control->waiting;
-      // Queued first: a free worker can start before submit() returns.
+      // Queued first: a worker may start before submit() returns.
       control->state = State::Queued;
 
       auto id = pool_.submit(
@@ -321,7 +315,7 @@ public:
 #else
             run();
 #endif
-            // Compare-exchange so a job cancelled mid-run stays cancelled.
+            // CAS, so mid-run cancellation isn't overwritten.
             expected = State::Running;
             control->state.compare_exchange_strong(
                 expected, State::AwaitingDelivery);
@@ -362,7 +356,7 @@ public:
           control->priority);
 
       if (!id) {
-        // The retry keeps its due time and its unspent attempt.
+        // Keep the retry's due time and unspent attempt.
         control->waiting = was_waiting;
         control->state = was_waiting ? State::WaitingToRetry : State::Queued;
         return false;
@@ -381,7 +375,7 @@ public:
     return Handle(std::move(control));
   }
 
-  // Promises no delivery, not that the worker stopped; shutdown waits.
+  // No delivery promised, not a stopped worker; shutdown waits.
   void cancel(const Handle &handle) {
     require_owner("cancel");
     auto control = handle.control_;
@@ -393,7 +387,7 @@ public:
     prune();
   }
 
-  // Backoff runs from now; callbacks may submit/cancel/pump, not drain.
+  // Backoff from now; callbacks may submit/cancel/pump, not drain.
   DrainResult drain(Time now) {
     require_owner("drain");
     if (draining_) {
@@ -431,7 +425,6 @@ public:
   }
   PumpResult pump() { return pump(std::chrono::steady_clock::now()); }
 
-  // Every live handle ends cancelled, undrained results included.
   void shutdown() {
     if (shut_down_) return;
     require_owner("shutdown");
@@ -444,4 +437,4 @@ public:
   }
 };
 
-} // namespace afterhours::jobs::typed
+}
