@@ -127,6 +127,31 @@ inline int &render_scale() {
   static int s = 1;
   return s;
 }
+
+namespace detail {
+// Scissors can't ride a matrix, so pushers record it here.
+struct ScissorTransform {
+  float scale = 1.f;
+  float translate_x = 0.f;
+  float translate_y = 0.f;
+  struct DeviceRect { int x, y, w, h; };
+  [[nodiscard]] DeviceRect apply(int x, int y, int w, int h,
+                                 float device) const {
+    const float x0 = (x * scale + translate_x) * device;
+    const float y0 = (y * scale + translate_y) * device;
+    const float x1 = ((x + w) * scale + translate_x) * device;
+    const float y1 = ((y + h) * scale + translate_y) * device;
+    return {int(std::floor(std::fmin(x0, x1))),
+            int(std::floor(std::fmin(y0, y1))),
+            int(std::ceil(std::fabs(x1 - x0))),
+            int(std::ceil(std::fabs(y1 - y0)))};
+  }
+};
+inline ScissorTransform &scissor_transform() {
+  static ScissorTransform t;
+  return t;
+}
+}
 } // namespace afterhours::graphics
 
 namespace afterhours {

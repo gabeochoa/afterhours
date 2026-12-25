@@ -220,6 +220,11 @@ inline void push_rotation(float, float, float) {
   log_error("@notimplemented push_rotation");
 }
 inline void pop_rotation() { log_error("@notimplemented pop_rotation"); }
+
+namespace detail {
+inline void push_world_transform(Vector2Type, Vector2Type, float) {}
+inline void pop_world_transform() {}
+}
 inline void draw_line(int, int, int, int, Color) {
   log_error("@notimplemented draw_line");
 }

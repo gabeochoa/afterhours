@@ -811,6 +811,17 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     last_processed = id;
   }
 
+  // Declared each frame.
+  struct WorldOccluder {
+    WorldCamera camera;
+    float z = 0.f;
+    RectangleType rect{};
+  };
+  std::vector<WorldOccluder> world_occluders;
+  void add_world_occluder(WorldCamera camera, float z, RectangleType rect) {
+    world_occluders.push_back({camera, z, rect});
+  }
+
   std::vector<RenderInfo> render_cmds;
 
   void queue_render(RenderInfo &&info) { render_cmds.emplace_back(info); }

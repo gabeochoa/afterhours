@@ -63,6 +63,7 @@ $(shell mkdir -p $(OUT))
 ALL_TESTS := \
 	prompt_bar_test \
 	subtree_rotation_test \
+	imm_world_test \
 	window_events_test \
 	text_input_no_host_enum_test \
 	scroll_logical_anchor_test \
@@ -507,6 +508,7 @@ ALL_TESTS += texture_usable_metal_test
 ALL_TESTS += sokol_blend_test
 ALL_TESTS += sokol_capture_test
 ALL_TESTS += sokol_text_effects_pixel_test
+ALL_TESTS += sokol_imm_world_test
 ALL_TESTS += sokol_geometry_test
 ALL_TESTS += sokol_raw_draw_test
 ALL_TESTS += sokol_effect_uniforms_test
@@ -562,6 +564,7 @@ RAYLIB_TESTS := \
 	glyph_packing_test \
 	prompt_bar_test \
 	subtree_rotation_test \
+	imm_world_test \
 	font_unload_manager_test \
 	border_width_test \
 	ui_glow_test \
@@ -825,6 +828,11 @@ $(OUT)/sokol_text_effects_pixel_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x o
 $(OUT)/sokol_text_effects_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_text_effects_pixel_test: ../src/plugins/ui/text_effects.h ../src/plugins/ui/rendering.h text_effects_pixel_cases.h
 $(OUT)/text_effects_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_imm_world_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_imm_world_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_imm_world_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_imm_world_test: ../src/plugins/ui/rendering.h ../src/plugins/ui/systems.h imm_world_cases.h
+$(OUT)/imm_world_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_geometry_test: ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_raw_draw_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_raw_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"

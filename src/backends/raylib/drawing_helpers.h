@@ -633,7 +633,9 @@ inline void end_shader_mode() { graphics::end_shader_mode(); }
 
 inline void begin_scissor_mode(int x, int y, int width, int height) {
   const int s = graphics::render_scale();
-  raylib::BeginScissorMode(x * s, y * s, width * s, height * s);
+  const auto r = graphics::detail::scissor_transform().apply(
+      x, y, width, height, static_cast<float>(s));
+  raylib::BeginScissorMode(r.x, r.y, r.w, r.h);
 }
 
 // End scissor mode (stop clipping)
@@ -651,6 +653,17 @@ inline void push_rotation(float centerX, float centerY, float rotation) {
 
 // Pop rotation transform
 inline void pop_rotation() { raylib::rlPopMatrix(); }
+
+namespace detail {
+inline void push_world_transform(Vector2Type offset, Vector2Type target,
+                                 float zoom) {
+  raylib::rlPushMatrix();
+  raylib::rlTranslatef(offset.x, offset.y, 0.f);
+  raylib::rlScalef(zoom, zoom, 1.f);
+  raylib::rlTranslatef(-target.x, -target.y, 0.f);
+}
+inline void pop_world_transform() { raylib::rlPopMatrix(); }
+}
 
 // Line drawing primitives
 inline void draw_line(int x1, int y1, int x2, int y2, Color color) {

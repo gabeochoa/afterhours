@@ -152,6 +152,39 @@ static inline EntityID nearest_drag_ancestor(EntityID id) {
   return -1;
 }
 
+// Ancestry, not a flag: reused entities shed last frame's camera.
+struct WorldPlacement {
+  EntityID panel = -1;
+  WorldAnchor anchor;
+  [[nodiscard]] bool in_world() const { return panel >= 0; }
+};
+static inline WorldPlacement world_placement(const Entity &entity) {
+  const Entity *current = &entity;
+  for (int depth = 0; depth < 64; ++depth) {
+    if (current->has<HasWorldAnchor>())
+      return {current->id,
+              static_cast<const WorldAnchor &>(
+                  current->get<HasWorldAnchor>())};
+    if (!current->has<UIComponent>())
+      return {};
+    OptEntity parent = UICollectionHolder::getEntityForID(
+        current->get<UIComponent>().parent);
+    if (!parent.valid())
+      return {};
+    current = &parent.asE();
+  }
+  return {};
+}
+static inline bool in_world_panel(const Entity &entity) {
+  return world_placement(entity).in_world();
+}
+static inline Vector2Type pointer_in_entity_space(const Entity &entity,
+                                                  Vector2Type screen) {
+  const WorldPlacement place = world_placement(entity);
+  return place.in_world() ? place.anchor.camera.screen_to_world(screen)
+                          : screen;
+}
+
 static inline RectangleType hit_rect(const Entity &entity,
                                      const UIComponent &component) {
   RectangleType rect = component.rect();
@@ -170,7 +203,10 @@ static inline RectangleType hit_rect(const Entity &entity,
 
 static inline bool point_in_hit_rect(const Entity &entity,
                                      const UIComponent &component,
-                                     const input::MousePosition &pos) {
+                                     const input::MousePosition &screen_pos) {
+  const Vector2Type mapped =
+      pointer_in_entity_space(entity, {screen_pos.x, screen_pos.y});
+  const input::MousePosition pos{mapped.x, mapped.y};
   RectangleType rect = component.rect();
   if (entity.has<HasUIModifiers>())
     rect = entity.get<HasUIModifiers>().apply_modifier(rect);
@@ -274,6 +310,7 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &entity, UIContext<InputAction> &context,
                              float dt) override {
     context.render_cmds.clear();
+    context.world_occluders.clear();
     context.focus_order.clear();
     context.dt = dt;
     context.last_action = InputAction::None;
@@ -887,8 +924,25 @@ struct ResolveHitTarget : SystemWithUIContext<> {
       return;
     }
 
-    EntityID winner = context->ROOT;
-    int best_layer = std::numeric_limits<int>::min();
+    Resolution resolution;
+    resolution.screen = context->ROOT;
+    resolution.world = context->ROOT;
+    occluders_.clear();
+    for (const auto &o : context->world_occluders)
+      occluders_.push_back({o.camera, o.z, o.rect, 0.f});
+    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
+      if (!e || !e->has<UIComponent>() || !e->has<HasWorldAnchor>())
+        continue;
+      RectangleType rect = e->get<UIComponent>().rect();
+      float rotation = 0.f;
+      if (e->has<HasUIModifiers>()) {
+        rect = e->get<HasUIModifiers>().apply_modifier(rect);
+        rotation = e->get<HasUIModifiers>().rotation;
+      }
+      rect = detail::apply_ancestor_transform(*e, rect);
+      const auto &anchor = e->get<HasWorldAnchor>();
+      occluders_.push_back({anchor.camera, anchor.z, rect, rotation});
+    }
 
     // Pre-order is paint order, so a later visit is drawn on top. Walked over
     // the tree rather than the entity array because array order is creation
@@ -898,8 +952,12 @@ struct ResolveHitTarget : SystemWithUIContext<> {
         continue;
       if (e->get<UIComponent>().parent != -1)
         continue;
-      visit(*e, winner, best_layer);
+      visit(*e, resolution);
     }
+
+    const EntityID winner =
+        resolution.screen != context->ROOT ? resolution.screen
+                                           : resolution.world;
 
     // Past the drag threshold, a draggable ancestor claims the press from
     // its child, so the child keeps taps and the parent gets drags.
@@ -949,21 +1007,61 @@ private:
     return context->is_input_allowed(e.id);
   }
 
-  void visit(Entity &entity, EntityID &winner, int &best_layer) {
+  struct Occluder {
+    WorldCamera camera;
+    float z = 0.f;
+    RectangleType rect{};
+    float rotation = 0.f;
+  };
+  std::vector<Occluder> occluders_;
+  struct Resolution {
+    EntityID screen = -1;
+    int screen_layer = std::numeric_limits<int>::min();
+    EntityID world = -1;
+    float world_z = -std::numeric_limits<float>::infinity();
+    int world_layer = std::numeric_limits<int>::min();
+  };
+
+  bool covered(float z) const {
+    for (const auto &o : occluders_) {
+      if (o.z <= z)
+        continue;
+      const Vector2Type p = o.camera.screen_to_world(
+          {context->mouse.pos.x, context->mouse.pos.y});
+      HasUIModifiers mods;
+      mods.rotation = o.rotation;
+      if (mods.contains_rotated(o.rect, p.x, p.y))
+        return true;
+    }
+    return false;
+  }
+
+  void visit(Entity &entity, Resolution &resolution) {
     UIComponent &cmp = entity.get<UIComponent>();
 
     if (is_candidate(entity, cmp) &&
-        detail::point_in_hit_rect(entity, cmp, context->mouse.pos) &&
+        detail::point_in_hit_rect(entity, cmp, context->mouse.pos)) {
+      const detail::WorldPlacement place = detail::world_placement(entity);
+      if (!place.in_world()) {
         // >= rather than >: on a tie the later visit is painted on top.
-        cmp.render_layer >= best_layer) {
-      best_layer = cmp.render_layer;
-      winner = entity.id;
+        if (cmp.render_layer >= resolution.screen_layer) {
+          resolution.screen_layer = cmp.render_layer;
+          resolution.screen = entity.id;
+        }
+      } else if (!covered(place.anchor.z) &&
+                 (place.anchor.z > resolution.world_z ||
+                  (place.anchor.z == resolution.world_z &&
+                   cmp.render_layer >= resolution.world_layer))) {
+        resolution.world_z = place.anchor.z;
+        resolution.world_layer = cmp.render_layer;
+        resolution.world = entity.id;
+      }
     }
 
     for (EntityID child_id : cmp.children) {
       OptEntity child = UICollectionHolder::getEntityForID(child_id);
       if (child.has_value() && child.asE().has<UIComponent>())
-        visit(child.asE(), winner, best_layer);
+        visit(child.asE(), resolution);
     }
   }
 };
@@ -1454,8 +1552,9 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
         shifted.y +
             std::max(0.f, (rect.height - selectable.layout.total_height()) *
                               0.5f)};
-    const Vector2Type local{context->mouse.pos.x - origin.x,
-                            context->mouse.pos.y - origin.y};
+    const Vector2Type pointer = detail::pointer_in_entity_space(
+        entity, {context->mouse.pos.x, context->mouse.pos.y});
+    const Vector2Type local{pointer.x - origin.x, pointer.y - origin.y};
     const float avail = std::max(0.f, shifted.width - 2.f * inset.x);
     const size_t pos = selectable_text::offset_at(
         selectable.layout, label.label, local, line_height, label.alignment,
@@ -2375,7 +2474,9 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
 
     const ScrollbarMetrics m = scrollbar_metrics(
         scroll, cmp.resolved_scaling_mode, context->screen_height);
-    const float mx = context->mouse.pos.x, my = context->mouse.pos.y;
+    const Vector2Type pointer = detail::pointer_in_entity_space(
+        entity, {context->mouse.pos.x, context->mouse.pos.y});
+    const float mx = pointer.x, my = pointer.y;
 
     // Turn a thumb position back into a scroll offset. The inverse of what
     // scrollbar_geometry does, so the thumb lands under the cursor.

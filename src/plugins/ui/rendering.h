@@ -1647,15 +1647,21 @@ draw_texture_in_rect(texture_manager::Texture texture, RectangleType rect,
 
 namespace detail {
 
+static inline bool id_in_world(EntityID id) {
+  auto opt = UICollectionHolder::getEntityForID(id);
+  return opt.valid() && in_world_panel(opt.asE());
+}
+
 template <typename InputAction, typename Draw>
 void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
-                           size_t end, Draw draw) {
+                           size_t end, Draw draw, EntityID panel = -1) {
   for (size_t index = begin; index < end; ++index) {
     const auto &cmd = context.render_cmds[index];
     auto owner = UICollectionHolder::getEntityForID(cmd.id);
     if (!owner.valid()) continue;
     Entity &entity = owner.asE();
     if (!entity.has<HasScrollView>() || !entity.has<UIComponent>()) continue;
+    if (world_placement(entity).panel != panel) continue;
     const auto &cmp = entity.get<UIComponent>();
     if (!cmp.was_rendered_to_screen || detail::is_hidden_for_render(entity)) continue;
     const auto &scroll = entity.get<HasScrollView>();
@@ -2441,8 +2447,9 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
   }
 
   void render(UIContext<InputAction> &context, FontManager &font_manager,
-              Entity &entity) {
+              Entity &entity, bool world_pass = false) {
     if (detail::is_hidden_for_render(entity)) return;
+    if (!world_pass && detail::in_world_panel(entity)) return;
     if (entity.has<HasDragPreview>()) {
       detail::draw_drag_preview(entity, [&](Entity &source) { render(context, font_manager, source); });
       return;
@@ -2574,10 +2581,12 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
           cursor_to_set = to_cursor_id(ent.get<HasCursor>().cursor);
         }
       }
-      if (focus_paint && focus_paint->after_command == index)
+      if (focus_paint && focus_paint->after_command == index &&
+          !detail::id_in_world(focus_paint->entity_id))
         detail::draw_focus_paint(*focus_paint);
       for (const auto &over : over_paints)
-        if (over.after_command == index) detail::draw_over_paint(over);
+        if (over.after_command == index && !detail::id_in_world(over.entity_id))
+          detail::draw_over_paint(over);
     }
     detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
     set_mouse_cursor(cursor_to_set);
@@ -3408,6 +3417,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
   void collect(RenderCommandBuffer &buffer, UIContext<InputAction> &context,
                FontManager &font_manager, Entity &entity, int layer) {
     if (detail::is_hidden_for_render(entity)) return;
+    if (detail::in_world_panel(entity)) return;
     if (entity.has<HasDragPreview>()) {
       detail::draw_drag_preview(entity, [&](Entity &source) { collect(buffer, context, font_manager, source, layer); });
       return;
@@ -3525,10 +3535,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           cursor_to_set = to_cursor_id(ent.get<HasCursor>().cursor);
         }
       }
-      if (focus_paint && focus_paint->after_command == index)
+      if (focus_paint && focus_paint->after_command == index &&
+          !detail::id_in_world(focus_paint->entity_id))
         detail::collect_focus_paint(buffer, *focus_paint);
       for (const auto &over : over_paints)
-        if (over.after_command == index) detail::collect_over_paint(buffer, over);
+        if (over.after_command == index && !detail::id_in_world(over.entity_id))
+          detail::collect_over_paint(buffer, over);
     }
     detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
     set_mouse_cursor(cursor_to_set);
@@ -3540,6 +3552,143 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // Execute all commands with batching
     BatchedRenderer renderer;
     renderer.render(buffer, font_manager);
+  }
+};
+
+namespace detail {
+struct WorldCameraScope {
+  graphics::detail::ScissorTransform previous;
+  explicit WorldCameraScope(const WorldCamera &camera)
+      : previous(graphics::detail::scissor_transform()) {
+    const float zoom = camera.zoom == 0.f ? 1.f : camera.zoom;
+    ::afterhours::detail::push_world_transform(camera.offset, camera.target,
+                                               zoom);
+    graphics::detail::scissor_transform() = {
+        zoom, camera.offset.x - camera.target.x * zoom,
+        camera.offset.y - camera.target.y * zoom};
+  }
+  ~WorldCameraScope() {
+    graphics::detail::scissor_transform() = previous;
+    ::afterhours::detail::pop_world_transform();
+  }
+  WorldCameraScope(const WorldCameraScope &) = delete;
+  WorldCameraScope &operator=(const WorldCameraScope &) = delete;
+};
+
+static inline std::set<EntityID> subtree_ids(EntityID root) {
+  std::set<EntityID> ids{root};
+  std::vector<EntityID> pending{root};
+  while (!pending.empty()) {
+    const auto id = pending.back();
+    pending.pop_back();
+    auto opt = UICollectionHolder::getEntityForID(id);
+    if (!opt.valid() || !opt->template has<UIComponent>())
+      continue;
+    for (const auto child : opt->template get<UIComponent>().children)
+      if (ids.insert(child).second)
+        pending.push_back(child);
+  }
+  return ids;
+}
+}
+
+// Panels paint immediately, even batched, or z order is lost.
+template <typename InputAction> struct WorldQueue {
+  WorldCamera camera;
+
+  explicit WorldQueue(WorldCamera camera = {}) : camera(camera) {}
+
+  template <typename Fn> void draw(float z, Fn &&fn) {
+    items_.push_back(
+        {z, std::function<void()>(std::forward<Fn>(fn)), -1});
+  }
+  void panel(EntityID id) {
+    auto opt = UICollectionHolder::getEntityForID(id);
+    if (!opt.valid() || !opt->template has<HasWorldAnchor>()) {
+      log_error("WorldQueue::panel: entity {} has no world anchor", id);
+      return;
+    }
+    items_.push_back(
+        {opt->template get<HasWorldAnchor>().z, nullptr, id});
+  }
+  void panel(const Entity &entity) { panel(entity.id); }
+
+  // Before the screen renderer clears render commands.
+  void flush(UIContext<InputAction> &context, FontManager &fonts) {
+    std::stable_sort(items_.begin(), items_.end(),
+                     [](const Item &a, const Item &b) { return a.z < b.z; });
+    for (const auto &item : items_) {
+      if (item.panel >= 0) {
+        render_panel(context, fonts, item.panel);
+      } else if (item.draw) {
+        detail::WorldCameraScope scope(camera);
+        item.draw();
+      }
+    }
+    items_.clear();
+  }
+
+private:
+  struct Item {
+    float z = 0.f;
+    std::function<void()> draw;
+    EntityID panel = -1;
+  };
+  std::vector<Item> items_;
+
+  void render_panel(UIContext<InputAction> &context, FontManager &fonts,
+                    EntityID panel_id) {
+    auto opt = UICollectionHolder::getEntityForID(panel_id);
+    if (!opt.valid() || !opt->template has<HasWorldAnchor>())
+      return;
+    const WorldAnchor anchor =
+        static_cast<const WorldAnchor &>(opt->template get<HasWorldAnchor>());
+    const auto ids = detail::subtree_ids(panel_id);
+    std::vector<RenderInfo> commands;
+    for (const auto &cmd : context.render_cmds)
+      if (ids.contains(cmd.id))
+        commands.push_back(cmd);
+    if (commands.empty()) {
+      warn_once(static_cast<int>(panel_id),
+                "world panel {} has no render commands; flush the queue "
+                "before the screen renderer clears them",
+                panel_id);
+      return;
+    }
+    std::stable_sort(commands.begin(), commands.end(),
+                     [](RenderInfo a, RenderInfo b) {
+                       return a.layer < b.layer;
+                     });
+    const auto focus = detail::prepare_focus_paint(context);
+    const auto overs = detail::prepare_over_paints(context);
+    detail::WorldCameraScope scope(anchor.camera);
+    RenderImm<InputAction> renderer;
+    for (const auto &cmd : commands) {
+      auto ent = UICollectionHolder::getEntityForID(cmd.id);
+      if (!ent.valid())
+        continue;
+      capture::Scope attribute(cmd.id, cmd.layer);
+      renderer.render(context, fonts, ent.asE(), /*world_pass=*/true);
+    }
+    for (const auto &over : overs)
+      if (ids.contains(over.entity_id))
+        detail::draw_over_paint(over);
+    const auto scrollbar = [](const RenderInfo &cmd, RectangleType rect,
+                              ColorType color, bool has_clip,
+                              RectangleType clip) {
+      capture::Scope attribute(cmd.id, cmd.layer);
+      if (has_clip)
+        begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
+                           static_cast<int>(clip.width),
+                           static_cast<int>(clip.height));
+      draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
+      if (has_clip)
+        end_scissor_mode();
+    };
+    detail::draw_layer_scrollbars(context, 0, context.render_cmds.size(),
+                                  scrollbar, panel_id);
+    if (focus && ids.contains(focus->entity_id))
+      detail::draw_focus_paint(*focus);
   }
 };
 

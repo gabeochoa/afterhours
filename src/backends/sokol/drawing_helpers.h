@@ -763,20 +763,20 @@ inline void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_sh
 inline void end_shader_mode() { graphics::end_shader_mode(); }
 
 inline void begin_scissor_mode(int x, int y, int w, int h) {
-  // Scissor operates in framebuffer pixels; scale logical coords by DPI.
-  float dpi = graphics::metal_detail::dpi_scale();
-  sgl_scissor_rect(
-      static_cast<int>(static_cast<float>(x) * dpi),
-      static_cast<int>(static_cast<float>(y) * dpi),
-      static_cast<int>(static_cast<float>(w) * dpi),
-      static_cast<int>(static_cast<float>(h) * dpi),
-      true);
+  // Headless reports dpi 1 even when supersampled.
+  const float dpi = graphics::metal_detail::g_headless
+                        ? static_cast<float>(graphics::render_scale())
+                        : graphics::metal_detail::dpi_scale();
+  const auto r = graphics::detail::scissor_transform().apply(x, y, w, h, dpi);
+  sgl_scissor_rect(r.x, r.y, r.w, r.h, true);
 }
 
 inline void end_scissor_mode() {
-  // Reset scissor to full viewport (framebuffer pixels)
-  sgl_scissor_rect(0, 0, graphics::metal_detail::screen_w(),
-                   graphics::metal_detail::screen_h(), true);
+  const int s = graphics::metal_detail::g_headless
+                    ? graphics::render_scale()
+                    : 1;
+  sgl_scissor_rect(0, 0, graphics::metal_detail::screen_w() * s,
+                   graphics::metal_detail::screen_h() * s, true);
 }
 
 inline void push_rotation(float centerX, float centerY, float rotation) {
@@ -789,6 +789,21 @@ inline void push_rotation(float centerX, float centerY, float rotation) {
 }
 
 inline void pop_rotation() { sgl_pop_matrix(); }
+
+namespace detail {
+inline void push_world_transform(Vector2Type offset, Vector2Type target,
+                                 float zoom) {
+  sgl_matrix_mode_modelview();
+  sgl_push_matrix();
+  sgl_translate(offset.x, offset.y, 0.f);
+  sgl_scale(zoom, zoom, 1.f);
+  sgl_translate(-target.x, -target.y, 0.f);
+}
+inline void pop_world_transform() {
+  sgl_matrix_mode_modelview();
+  sgl_pop_matrix();
+}
+}
 
 inline void draw_line(int x1, int y1, int x2, int y2, Color color) {
   sgl_begin_lines();

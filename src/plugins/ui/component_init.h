@@ -816,6 +816,9 @@ Entity &parent, const ComponentConfig &config,
   apply_nine_slice(entity, config);
   apply_on_draw(entity, config);
   apply_gradient_line(entity, config);
+  if (auto *anchor = entity.toggleComponent<HasWorldAnchor>(
+          config.world_anchor.has_value()))
+    static_cast<WorldAnchor &>(*anchor) = *config.world_anchor;
   apply_render_layer(ctx, entity, parent, config);
   return created;
 }

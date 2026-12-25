@@ -251,6 +251,32 @@ Uniform UI borders draw inside the component bounds at their configured width, w
 
 `with_skip_tabbing(true)` excludes a control from keyboard traversal without changing pointer input. Passing false or omitting it on a later frame restores traversal. A manually added `SkipWhenTabbing` tag remains independent and must be removed by its owner. Config state is available as `UIComponent::skip_when_tabbing`.
 
+## Imm panels in the world pass
+
+Anchor a panel and queue it beside the game's draws, and it paints at its z instead of over the whole world:
+
+```cpp
+ui::WorldCamera camera{{400, 300}, target, zoom};
+auto node = imm::div(ctx, mk(root, 0),
+    ComponentConfig{}
+        .with_size({pixels(300), pixels(200)})
+        .with_absolute_position(node.x, node.y)
+        .with_world_anchor(camera, node.z));
+imm::button(ctx, mk(node.ent(), 0), /* ordinary config, world units */);
+ctx.add_world_occluder(camera, front.z, front.rect);
+
+// In the world pass, before the screen renderer:
+ui::WorldQueue<Action> queue(camera);
+queue.draw(back.z, [&] { draw_node(back); });
+queue.panel(node.ent());
+queue.draw(front.z, [&] { draw_node(front); });
+queue.flush(ctx, fonts);
+```
+
+Position and size are world units. Hit testing uses the same camera for buttons, sliders, scrollbars, and selectable text, while screen chrome takes the pointer first. Declare occluders for nodes the game drew itself; panels cover lower panels on their own.
+
+The camera doesn't turn, and text rides the zoom with no readable floor. Keep dropdowns, tooltips, menus, text inputs, and drag groups out of world panels: they aren't world-aware yet.
+
 ## Level scopes
 
 Include `src/core/level_scope.h` to switch levels inside one state. A `LevelScope` represents one load, owns its cleanup callbacks, and tracks every collection that holds the world. Entities those collections create while the scope is active belong to the load, including gameplay spawns, while permanent entities stay app-owned.

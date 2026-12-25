@@ -891,6 +891,28 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
 // Unlike HasScrollView, this only clips without scroll functionality
 struct HasClipChildren : BaseComponent {};
 
+struct WorldCamera {
+  Vector2Type offset{0.f, 0.f};
+  Vector2Type target{0.f, 0.f};
+  float zoom = 1.f;
+
+  [[nodiscard]] Vector2Type world_to_screen(Vector2Type p) const {
+    return {offset.x + (p.x - target.x) * zoom,
+            offset.y + (p.y - target.y) * zoom};
+  }
+  [[nodiscard]] Vector2Type screen_to_world(Vector2Type p) const {
+    const float z = zoom == 0.f ? 1.f : zoom;
+    return {target.x + (p.x - offset.x) / z,
+            target.y + (p.y - offset.y) / z};
+  }
+};
+
+struct WorldAnchor {
+  WorldCamera camera;
+  float z = 0.f;
+};
+struct HasWorldAnchor : BaseComponent, WorldAnchor {};
+
 // Tag IDs for UI overlay input exclusivity.
 enum class UITag : TagId {
   DrawOnly = 41,
