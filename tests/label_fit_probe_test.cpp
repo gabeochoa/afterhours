@@ -57,7 +57,7 @@ void check_scene(Scene &s) {
   CHECK(failure.find("w=120") != std::string::npos);
   CHECK(!check_ui_property(*s.tab, "text_width", "100").empty());
 }
-} // namespace
+}
 
 TEST(immediate_renderer_records_label_fit) {
   Scene s;
