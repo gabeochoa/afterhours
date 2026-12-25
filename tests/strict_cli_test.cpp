@@ -41,7 +41,6 @@ static CLIResult parse(std::vector<std::string> words) {
 }
 
 int main() {
-  // Table-derived: new library flags are exercised immediately.
   check(!E2E_FLAG_SPECS.empty(), "the flag table isn't empty");
   for (const auto &spec : E2E_FLAG_SPECS) {
     const std::string name(spec.name);

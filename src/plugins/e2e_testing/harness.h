@@ -44,7 +44,6 @@ struct E2EArgs {
   int capture_interval = 0;
   std::string results_json;
   int capture_scale = 1;
-  // Claimed names, so strict games need no copied library list.
   std::set<std::string> consumed_flags;
   std::string error;
 
