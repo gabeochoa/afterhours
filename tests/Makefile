@@ -263,6 +263,7 @@ ALL_TESTS := \
 	e2e_expect_screenshot_test \
 	e2e_is_running_test \
 	e2e_defer_unknown_test \
+	e2e_retry_dispatch_test \
 	e2e_pending_list_test \
 	e2e_unread_press_test \
 	e2e_right_hold_test \
