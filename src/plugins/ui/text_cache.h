@@ -84,7 +84,6 @@ public:
     uint64_t key = compute_hash(text, font_name, font_size, spacing);
     if (const Vector2Type *cached = cache.get(key)) {
       auto meta = meta_.find(key);
-      // Cross-font collision: don't serve the other face's size.
       if (meta == meta_.end() || meta->second.font_name == font_name) {
         meta_[key] = {current_generation_, std::string(font_name)};
         cache_hits_++;
@@ -126,7 +125,7 @@ public:
 
   void prune() { prune_stale_entries(); }
 
-  // Drops one font's live entries and returns the count; stats survive.
+  // Counts live entries only; stats survive.
   size_t invalidate_font(std::string_view font_name) {
     size_t dropped = 0;
     std::erase_if(meta_, [&](const auto &entry) {

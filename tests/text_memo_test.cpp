@@ -209,7 +209,7 @@ TEST(invalidate_font_does_not_count_evicted_or_pruned_entries) {
   cache.set_max_entries(2);
   (void)cache.measure("a", "serif", 10.f);
   (void)cache.measure("bb", "serif", 10.f);
-  (void)cache.measure("ccc", "ui", 10.f); // evicts the serif LRU entry
+  (void)cache.measure("ccc", "ui", 10.f);
   CHECK(cache.size() == 2);
   CHECK(cache.invalidate_font("serif") == 1);
   CHECK(cache.size() == 1);
