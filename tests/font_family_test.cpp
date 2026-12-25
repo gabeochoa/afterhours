@@ -16,7 +16,7 @@ FontManager mono_and_sans() {
   for (int w : {400, 700}) fm.register_family_font("sans", w, true, Font{});
   return fm;
 }
-} // namespace
+}
 
 TEST(semibold_mono_gets_the_bold_that_exists) {
   FontManager fm = mono_and_sans();
@@ -34,9 +34,9 @@ TEST(semibold_mono_gets_the_bold_that_exists) {
 TEST(the_css_rule_not_plain_distance) {
   FontManager fm;
   for (int w : {300, 500, 700}) fm.register_family_font("f", w, false, Font{});
-  CHECK(fm.resolved_face("f", 400, false)->weight == 500); // 400 looks at 500
-  CHECK(fm.resolved_face("f", 600, false)->weight == 700); // heavier wins
-  CHECK(fm.resolved_face("f", 350, false)->weight == 300); // lighter wins
+  CHECK(fm.resolved_face("f", 400, false)->weight == 500);
+  CHECK(fm.resolved_face("f", 600, false)->weight == 700);
+  CHECK(fm.resolved_face("f", 350, false)->weight == 300);
   FontManager g;
   for (int w : {400, 700}) g.register_family_font("g", w, false, Font{});
   CHECK(g.resolved_face("g", 500, false)->weight == 400);
@@ -101,7 +101,6 @@ TEST(a_span_names_its_family_and_slant) {
 }
 
 namespace {
-// Mono at 20 a character, everything else at 10.
 float run_measure(const std::string &s, const TextSpan &run) {
   return static_cast<float>(s.size()) * (run.face == "mono" ? 20.f : 10.f);
 }
@@ -112,7 +111,7 @@ std::vector<TextSpan> mixed() {
   lean.italic = true;
   return {TextSpan{"run ", Color{255, 255, 255, 255}}, code, lean};
 }
-} // namespace
+}
 
 TEST(wrap_and_selection_measure_each_stretch_in_its_own_face) {
   const auto lines = uid::wrap_runs_to_width(mixed(), 130.f, run_measure);

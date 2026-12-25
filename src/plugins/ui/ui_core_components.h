@@ -559,7 +559,7 @@ struct FontManager final : BaseComponent {
   };
   struct ResolvedFace {
     std::string family;
-    std::string name; // registered font name to draw with
+    std::string name; // registered name
     std::string path;
     int requested_weight = 400;
     int weight = 400;
@@ -576,7 +576,7 @@ struct FontManager final : BaseComponent {
     for (const FontFace &face : faces) {
       if (face.path.empty())
         continue;
-      // exists(), not is_font_loaded: recording backends report no loaded faces.
+      // exists(), not is_font_loaded: recording backends load no faces.
       if (!std::filesystem::exists(face.path)) {
         log_warn("font family '{}': no face at '{}' ({} {}), skipping it",
                  family, face.path, face.weight,
