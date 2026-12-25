@@ -1043,7 +1043,7 @@ struct input : developer::Plugin {
         KeyCode matched_key = 0;
         uint8_t required_modifiers = 0;
         bool has_explicit_modifiers = false;
-        // Distinct physical inputs: pressed, held, or held-when-cancelled by list. Hand-built reads 1.
+        // Distinct inputs in the entry's list; hand-built reads 1.
         int press_count = 1;
 
         ActionDone() = default;

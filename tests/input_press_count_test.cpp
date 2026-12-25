@@ -1,5 +1,3 @@
-// Hardware doubled for exact press, held, and pad control; collector is real.
-
 #define FMT_HEADER_ONLY
 #include <afterhours/src/plugins/input_system.h>
 #include "input_raylib_unused_stubs.h"
@@ -25,7 +23,7 @@ std::set<int> pad_down, pad_pressed;
 bool pad_connected = true;
 float stick_x = 0.f;
 float mouse_dx = 0.f, mouse_dy = 0.f;
-} // namespace
+}
 
 namespace raylib {
 Vector2 GetMouseDelta() { return {mouse_dx, mouse_dy}; }
@@ -39,7 +37,7 @@ bool IsGamepadButtonPressed(int, int button) {
 }
 bool IsGamepadButtonDown(int, int button) { return pad_down.contains(button); }
 float GetGamepadAxisMovement(int, int axis) { return axis == 0 ? stick_x : 0; }
-} // namespace raylib
+}
 
 enum Action { Hit = 1, Type = 2, Undo = 3 };
 enum struct Layer { Game };
