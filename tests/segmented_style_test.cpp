@@ -54,7 +54,7 @@ struct Fixture {
   }
   RectangleType rect(Entity *e) { return e->get<UIComponent>().rect(); }
 };
-} // namespace
+}
 
 TEST(hugged_segments_are_their_labels) {
   Fixture f;
@@ -162,7 +162,7 @@ TEST(arrows_walk_the_lines_and_skip_disabled_segments) {
                     f.control->get<HasTray>(), 0.016f);
   CHECK(f.control->get<HasTray>().navigable_children.size() == 5);
   CHECK(f.build(config));
-  CHECK(f.selected == 4); // across the line boundary, past disabled Origin
+  CHECK(f.selected == 4);
   CHECK(f.control->get<HasTray>().selection_index == 3);
   f.h.context().last_action = ui_test::TestInputAction::WidgetRight;
   nav.for_each_with(*f.control, f.control->get<UIComponent>(),

@@ -475,7 +475,6 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
 /// @param config Component configuration
 ///
 /// Features:
-/// - Equal segments, or a SegmentedStyle (hug, wrap, disabled)
 /// - Selected segment drawn as a Surface pill with Font text; inactive
 ///   segments are transparent with FontMuted text
 /// - Click another segment to select it; clicking the selected segment is a
@@ -604,7 +603,7 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
               font_name, font_size, spacing)
                   .x +
               2.f * segment_padding * ctx.theme.ui_scale;
-    if (!hug) // equal and wrapping: every segment takes the widest
+    if (!hug)
       std::fill(widths.begin(), widths.end(),
                 *std::max_element(widths.begin(), widths.end()));
   }
