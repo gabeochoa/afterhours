@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for audio_tools.write_wav and sprite_tools."""
 
 import math
 import struct

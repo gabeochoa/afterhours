@@ -1079,8 +1079,7 @@ $(OUT)/sokol_mouse_pre_init_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_mouse_pre_init_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_mouse_pre_init_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mouse_pre_init_test: ../src/backends/sokol/backend.h
-# Content tools are Python and need Pillow, which CI doesn't install, so
-# `make test` is where they run.
+# CI doesn't install Pillow, so these run under `make test`.
 test: test-content-tools-python
 .PHONY: test-content-tools-python
 test-content-tools-python:

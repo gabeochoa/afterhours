@@ -23,7 +23,6 @@ def png_size(path):
 
 
 def check_order(sprites, source, pattern):
-    """Fail when sprite list and indexing source diverge."""
     found = re.findall(pattern, Path(source).read_text())
     expected = [Path(p).name for _, p in sprites]
     if found != expected:
@@ -63,7 +62,7 @@ def write_dims(sprites, out, order_source=None, order_regex=None):
 
 
 def cutout(src_path, max_width=None, threshold=30):
-    """Corner fill preserves enclosed white; subject touching corner has no boundary."""
+    """A subject touching a corner has no boundary there."""
     img = Image.open(src_path).convert("RGB")
     w, h = img.size
     raw = img.tobytes()

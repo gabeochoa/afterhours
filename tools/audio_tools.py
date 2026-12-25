@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""RMS-normalized write_wav; silence counts, peak ceiling reported."""
 
 import math
 import os
@@ -11,7 +10,7 @@ PEAK_CEILING = 0.92
 
 def write_wav(path, samples, sample_rate, rms_db=-20.0,
               peak_ceiling=PEAK_CEILING):
-    """Write mono 16-bit PCM; quieter sounds use rms_db, not clipping."""
+    """Mono 16-bit PCM; silence counts toward RMS."""
     samples = [float(s) for s in samples]
     if not samples:
         raise ValueError(f"no samples for {path}")
