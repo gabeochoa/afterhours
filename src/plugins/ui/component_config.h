@@ -122,6 +122,8 @@ struct ComponentConfig {
   bool consumes_directional_input = false;
   std::optional<float> roundness;     // If unset, uses theme.roundness
   std::optional<float> corner_radius; // Pixels; wins over roundness when set
+  std::optional<CornerRadii> corner_radii;
+  std::optional<CornerCurve> corner_curve;
   std::optional<int> segments;        // If unset, uses theme.segments
 
   // TODO should everything be inheritable?
@@ -658,12 +660,26 @@ struct ComponentConfig {
     }
     roundness = r;
     corner_radius.reset();
+    corner_radii.reset();
     return *this;
   }
   /// Corner rounding in pixels, the same on every widget it is applied to.
   ComponentConfig &with_corner_radius(float px) {
     corner_radius = px;
     roundness.reset();
+    corner_radii.reset();
+    return *this;
+  }
+  /// Four radii in pixels; the corner mask still gates them.
+  ComponentConfig &with_corner_radii(CornerRadii radii) {
+    corner_radii = radii;
+    roundness.reset();
+    corner_radius.reset();
+    return *this;
+  }
+  /// Independent of the radius spelling, so a widget can opt out of its theme.
+  ComponentConfig &with_corner_curve(CornerCurve curve) {
+    corner_curve = curve;
     return *this;
   }
   ComponentConfig &with_segments(int s) {
@@ -1445,8 +1461,18 @@ struct ComponentConfig {
 
     if (overrides.has_any_rounded_corners())
       merged.rounded_corners = overrides.rounded_corners;
-    if (overrides.corner_radius.has_value())
-      merged.corner_radius = overrides.corner_radius;
+    if (overrides.corner_radii.has_value()) {
+      merged.corner_radii = overrides.corner_radii;
+      merged.corner_radius.reset();
+      merged.roundness.reset();
+    } else if (overrides.corner_radius.has_value() ||
+               overrides.roundness.has_value()) {
+      merged.corner_radii.reset();
+      if (overrides.corner_radius.has_value())
+        merged.corner_radius = overrides.corner_radius;
+    }
+    if (overrides.corner_curve.has_value())
+      merged.corner_curve = overrides.corner_curve;
 
     if (overrides.is_disabled())
       merged.disabled = overrides.disabled;
@@ -1781,6 +1807,13 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       roundness = parent.roundness;
     if (parent.corner_radius.has_value())
       corner_radius = parent.corner_radius;
+    if (parent.corner_radii.has_value()) {
+      corner_radii = parent.corner_radii;
+      roundness.reset();
+      corner_radius.reset();
+    }
+    if (parent.corner_curve.has_value())
+      corner_curve = parent.corner_curve;
     if (parent.border_config.has_value())
       border_config = parent.border_config;
     render_layer = std::max(render_layer, parent.render_layer);

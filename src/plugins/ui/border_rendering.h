@@ -64,4 +64,20 @@ inline void draw_uniform_border(RectangleType rect, float roundness, int segment
   if (draws(0)) join(first_outer, first_inner);
 }
 
+inline void draw_uniform_border(RectangleType rect, CornerShape shape,
+                                int segments, float thickness, Color color,
+                                BorderEdge edge = BorderEdge::All) {
+  if (std::min(rect.width, rect.height) <= 0.f || thickness <= 0.f ||
+      color.a == 0)
+    return;
+  ::afterhours::detail::for_each_rounded_ring_triangle(
+      rounded_outline(rect, shape, segments),
+      ::afterhours::detail::inner_outline(rect, shape, segments, thickness,
+                            static_cast<int>(edge)),
+      static_cast<int>(edge),
+      [&](Vector2Type a, Vector2Type b, Vector2Type c) {
+        draw_triangle(a, b, c, color);
+      });
+}
+
 }

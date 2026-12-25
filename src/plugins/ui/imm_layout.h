@@ -214,7 +214,7 @@ ElementResult value_pill(HasUIContext auto &ctx, EntityParent ep_pair,
     config.with_size(ComponentSize{children(), pixels(28.f)});
   if (!config.has_padding() && !config.padding_explicitly_set)
     config.with_padding(Padding::horizontal(pixels(12.f)));
-  if (!config.corner_radius.has_value())
+  if (!config.corner_radius.has_value() && !config.corner_radii.has_value())
     config.with_roundness(1.f);
   if (config.color_usage == Theme::Usage::Default &&
       !config.custom_color.has_value())

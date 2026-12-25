@@ -13,6 +13,7 @@
 #include "config.h"
 
 // Rect geometry lives beside the draw calls that consume it.
+#include "corner_geometry.h"
 #include "rect.h"
 
 #ifdef AFTER_HOURS_USE_RAYLIB
@@ -229,6 +230,9 @@ inline GradientPolygon clip_gradient_slab(const GradientPolygon &polygon,
   return current;
 }
 
+inline void paint_gradient_polygon(RectangleType, const GradientPolygon &,
+                                   std::span<const GradientStop>, bool);
+
 // `stops` is normalized: at least two, in order, covering 0..1.
 inline void draw_rounded_gradient_stops(RectangleType rect, float roundness,
                                         int segments, std::bitset<4> corners,
@@ -254,8 +258,15 @@ inline void draw_rounded_gradient_stops(RectangleType rect, float roundness,
   }
   if (!(rect.width > 0.f) || !(rect.height > 0.f))
     return;
-  const GradientPolygon polygon =
-      rounded_gradient_polygon(rect, roundness, segments, corners);
+  paint_gradient_polygon(
+      rect, rounded_gradient_polygon(rect, roundness, segments, corners),
+      stops, horizontal);
+}
+
+inline void paint_gradient_polygon(RectangleType rect,
+                                   const GradientPolygon &polygon,
+                                   std::span<const GradientStop> stops,
+                                   bool horizontal) {
   if (polygon.count < 3)
     return;
   const float origin = horizontal ? rect.x : rect.y;
@@ -323,6 +334,159 @@ inline void draw_rectangle_rounded_gradient(const RectangleType rect,
                                           GradientStop{1.f, to}};
   detail::draw_rounded_gradient_stops(rect, roundness, segments, corners,
                                       stops, horizontal);
+}
+
+namespace detail {
+inline std::string corner_detail(CornerShape shape, int segments) {
+  return "radii=" + std::to_string(shape.radii.tl) + "," +
+         std::to_string(shape.radii.tr) + "," + std::to_string(shape.radii.br) +
+         "," + std::to_string(shape.radii.bl) + ";curve=" +
+         (shape.curve == CornerCurve::Continuous ? "continuous" : "circular") +
+         ";segments=" + std::to_string(segments);
+}
+
+// A lone edge owns both arcs; `only_edge` is a BorderEdge or -1.
+template <typename Emit>
+void for_each_rounded_ring_triangle(const RoundedOutline &outer,
+                                    const RoundedOutline &inner,
+                                    int only_edge, Emit &&emit) {
+  if (outer.count == 0 || outer.count != inner.count)
+    return;
+  const auto draws = [only_edge](int side) {
+    return only_edge < 0 || only_edge == 4 || only_edge == side;
+  };
+  const int per_corner = outer.steps + 1;
+  const auto join = [&](size_t a, size_t b) {
+    emit(outer.points[a], inner.points[a], outer.points[b]);
+    emit(outer.points[b], inner.points[a], inner.points[b]);
+  };
+  for (size_t i = 1; i < outer.count; ++i) {
+    const int corner = static_cast<int>(i) / per_corner;
+    const int step = static_cast<int>(i) % per_corner;
+    if (draws(corner) || (step > 0 && draws((corner + 1) % 4)))
+      join(i - 1, i);
+  }
+  if (draws(0))
+    join(outer.count - 1, 0);
+}
+
+inline RoundedOutline inner_outline(RectangleType rect, CornerShape shape,
+                                    int segments, float thickness,
+                                    int only_edge = -1) {
+  const float width =
+      std::min(thickness, std::min(rect.width, rect.height) * .5f);
+  RoundedOutline inner = rounded_outline(
+      {rect.x + width, rect.y + width, rect.width - width * 2.f,
+       rect.height - width * 2.f},
+      CornerShape{shape.radii.offset(-width), shape.curve}, segments);
+  // Extend a lone stroke at a square end, or half a miter stays unpainted.
+  if (only_edge >= 0 && only_edge < 4) {
+    const RoundedOutline outer = rounded_outline(rect, shape, segments);
+    const std::array<float, 4> radii{outer.radii.tr, outer.radii.br,
+                                     outer.radii.bl, outer.radii.tl};
+    const int per_corner = inner.steps + 1;
+    for (int corner = 0; corner < 4; ++corner) {
+      if (radii[corner] > 0.f)
+        continue;
+      for (int i = 0; i < per_corner; ++i) {
+        const size_t at = static_cast<size_t>(corner * per_corner + i);
+        if (only_edge == 0 || only_edge == 2)
+          inner.points[at].x = outer.points[at].x;
+        else
+          inner.points[at].y = outer.points[at].y;
+      }
+    }
+  }
+  return inner;
+}
+} // namespace detail
+
+// Fan, not DrawRectangleCustom: unequal radii leave holes in it.
+inline void draw_rectangle_corners(const RectangleType rect, CornerShape shape,
+                                   const int segments, const Color color) {
+  if (capture::enabled()) {
+    const std::string text = detail::corner_detail(shape, segments);
+    capture::record("rectangle_rounded", rect, color, text.c_str());
+  }
+  if (!(rect.width > 0.f) || !(rect.height > 0.f) || color.a == 0)
+    return;
+  const RoundedOutline outline = rounded_outline(rect, shape, segments);
+  const Vector2Type centre{rect.x + rect.width * .5f,
+                           rect.y + rect.height * .5f};
+  std::array<Vector2Type, 3 * 260> points{};
+  std::array<Color, 3 * 260> colors{};
+  size_t count = 0;
+  for (size_t i = 0; i < outline.count; ++i) {
+    const Vector2Type a = outline.points[i];
+    const Vector2Type b = outline.points[(i + 1) % outline.count];
+    if (a.x == b.x && a.y == b.y)
+      continue;
+    for (Vector2Type p : {centre, a, b}) {
+      points[count] = p;
+      colors[count++] = color;
+    }
+  }
+  detail::draw_vertex_colored_triangles(points.data(), colors.data(), count);
+}
+
+// A one-pixel ring inside the rect; a line strip isn't backend-stable.
+inline void draw_rectangle_corners_lines(const RectangleType rect,
+                                         CornerShape shape,
+                                         const int segments,
+                                         const Color color) {
+  if (capture::enabled()) {
+    const std::string text = detail::corner_detail(shape, segments);
+    capture::record("rectangle_rounded_lines", rect, color, text.c_str());
+  }
+  if (!(rect.width > 0.f) || !(rect.height > 0.f) || color.a == 0)
+    return;
+  std::array<Vector2Type, 6 * 260> points{};
+  std::array<Color, 6 * 260> colors{};
+  size_t count = 0;
+  detail::for_each_rounded_ring_triangle(
+      rounded_outline(rect, shape, segments),
+      detail::inner_outline(rect, shape, segments, 1.f), -1,
+      [&](Vector2Type a, Vector2Type b, Vector2Type c) {
+        for (Vector2Type p : {a, b, c}) {
+          points[count] = p;
+          colors[count++] = color;
+        }
+      });
+  detail::draw_vertex_colored_triangles(points.data(), colors.data(), count);
+}
+
+inline void draw_rectangle_corners_gradient(
+    const RectangleType rect, CornerShape shape, const int segments,
+    std::span<const GradientStop> stops, const bool horizontal = true) {
+  const std::vector<GradientStop> normalized =
+      normalized_gradient_stops(stops);
+  if (normalized.size() < 2)
+    return;
+  if (capture::enabled()) {
+    const std::string text = ";" + detail::corner_detail(shape, segments);
+    capture::record_gradient(horizontal, rect, normalized.front().color,
+                             normalized.back().color, text.c_str());
+  }
+  if (!(rect.width > 0.f) || !(rect.height > 0.f))
+    return;
+  detail::GradientPolygon polygon;
+  const RoundedOutline outline = rounded_outline(rect, shape, segments);
+  for (size_t i = 0; i < outline.count; ++i)
+    polygon.push(outline.points[i]);
+  polygon.finish();
+  detail::paint_gradient_polygon(rect, polygon, normalized, horizontal);
+}
+
+inline void draw_rectangle_corners_gradient(const RectangleType rect,
+                                            CornerShape shape,
+                                            const int segments,
+                                            const Color from, const Color to,
+                                            const bool horizontal = true) {
+  const std::array<GradientStop, 2> stops{GradientStop{0.f, from},
+                                          GradientStop{1.f, to}};
+  draw_rectangle_corners_gradient(rect, shape, segments,
+                                  std::span<const GradientStop>(stops),
+                                  horizontal);
 }
 
 // ---------------------------------------------------------------------------

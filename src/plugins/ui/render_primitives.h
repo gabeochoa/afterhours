@@ -176,6 +176,8 @@ struct RenderPrimitive {
       float roundness;
       int segments;
       std::bitset<4> corners;
+      CornerShape corner_shape;
+      bool custom_corners;
       float rotation; // Rotation in degrees (clockwise, around center)
       float rot_center_x;
       float rot_center_y;
@@ -188,6 +190,8 @@ struct RenderPrimitive {
       int segments;
       std::bitset<4> corners;
       BorderEdge edge;
+      CornerShape corner_shape;
+      bool custom_corners;
       float thickness; // Line thickness for outline (0 = default thin line)
       float rotation;
       float rot_center_x;
@@ -204,6 +208,8 @@ struct RenderPrimitive {
       float roundness;
       int segments;
       std::bitset<4> corners;
+      CornerShape corner_shape;
+      bool custom_corners;
       bool horizontal;
       float rotation;
       float rot_center_x;
@@ -691,6 +697,11 @@ private:
     return out;
   }
 
+  template <typename Data>
+  static void set_corners(Data &data, const CornerShape *shape) {
+    if (shape) { data.corner_shape = *shape; data.custom_corners = true; }
+  }
+
   void log_arena_exhausted(const char *what, size_t bytes) {
     static std::atomic<bool> logged{false};
     if (!logged.exchange(true, std::memory_order_relaxed))
@@ -723,7 +734,8 @@ public:
       float rot_center_x = 0.0f, float rot_center_y = 0.0f,
       float roundness = 0.0f, int segments = 8,
       const std::bitset<4> &corners = std::bitset<4>().reset(),
-      std::span<const GradientStop> inner_stops = {}) {
+      std::span<const GradientStop> inner_stops = {},
+      const CornerShape *shape = nullptr) {
     GradientStop *copy = nullptr;
     if (!inner_stops.empty()) {
       copy = arena_->create_array_uninitialized<GradientStop>(
@@ -735,10 +747,11 @@ public:
       }
       std::copy(inner_stops.begin(), inner_stops.end(), copy);
     }
-    commands_.push_back(RenderPrimitive::gradient_rectangle(
+    auto command = RenderPrimitive::gradient_rectangle(
         rect, from, to, horizontal, layer, entity_id, rotation, rot_center_x,
-        rot_center_y, roundness, segments, corners, copy,
-        inner_stops.size()));
+        rot_center_y, roundness, segments, corners, copy, inner_stops.size());
+    set_corners(command.data.gradient, shape);
+    commands_.push_back(command);
   }
 
   // Add a rounded rectangle
@@ -747,21 +760,26 @@ public:
                              const std::bitset<4> &corners, int layer,
                              EntityID entity_id = -1, float rotation = 0.0f,
                              float rot_center_x = 0.f,
-                             float rot_center_y = 0.f) {
-    commands_.push_back(RenderPrimitive::rounded_rectangle(
+                             float rot_center_y = 0.f,
+                             const CornerShape *shape = nullptr) {
+    auto command = RenderPrimitive::rounded_rectangle(
         rect, fill, roundness, segments, corners, layer, entity_id, rotation,
-        rot_center_x, rot_center_y));
+        rot_center_x, rot_center_y);
+    set_corners(command.data.rectangle, shape);
+    commands_.push_back(command);
   }
 
   void add_border(RectangleType rect, Color color, float roundness, int segments,
                   std::bitset<4> corners, float thickness, int layer, EntityID id, BorderEdge edge = BorderEdge::All,
                   float rotation = 0.f, float rot_center_x = 0.f,
-                  float rot_center_y = 0.f) {
+                  float rot_center_y = 0.f,
+                  const CornerShape *shape = nullptr) {
     auto command = RenderPrimitive::rounded_rectangle_outline(
         rect, color, roundness, segments, corners, layer, id, thickness,
         rotation, rot_center_x, rot_center_y);
     command.type = RenderPrimitiveType::Border;
     command.data.outline.edge = edge;
+    set_corners(command.data.outline, shape);
     commands_.push_back(command);
   }
 
@@ -782,10 +800,13 @@ public:
                                      EntityID entity_id = -1,
                                      float thickness = 0.0f, float rotation = 0.f,
                                      float rot_center_x = 0.f,
-                                     float rot_center_y = 0.f) {
-    commands_.push_back(RenderPrimitive::rounded_rectangle_outline(
+                                     float rot_center_y = 0.f,
+                                     const CornerShape *shape = nullptr) {
+    auto command = RenderPrimitive::rounded_rectangle_outline(
         rect, color, roundness, segments, corners, layer, entity_id,
-        thickness, rotation, rot_center_x, rot_center_y));
+        thickness, rotation, rot_center_x, rot_center_y);
+    set_corners(command.data.outline, shape);
+    commands_.push_back(command);
   }
 
   // Add text with optional stroke and shadow
@@ -1064,9 +1085,15 @@ public:
         with_primitive_rotation(
             border.rect, border.rotation, border.rot_center_x,
             border.rot_center_y, [&] {
-              draw_uniform_border(border.rect, border.roundness, border.segments,
-                                  border.corners, border.thickness,
-                                  border.color, border.edge);
+              if (border.custom_corners)
+                draw_uniform_border(border.rect, border.corner_shape,
+                                    border.segments, border.thickness,
+                                    border.color, border.edge);
+              else
+                draw_uniform_border(border.rect, border.roundness,
+                                    border.segments, border.corners,
+                                    border.thickness, border.color,
+                                    border.edge);
             });
         note_draw();
         ++i;
@@ -1091,16 +1118,24 @@ public:
                             : g.rect.y + g.rect.height * .5f,
                         g.rotation);
         if (g.inner_stop_count == 0) {
-          draw_rectangle_rounded_gradient(g.rect, g.roundness, g.segments,
-                                          g.corners, g.from, g.to,
-                                          g.horizontal);
+          if (g.custom_corners)
+            draw_rectangle_corners_gradient(g.rect, g.corner_shape, g.segments,
+                                            g.from, g.to, g.horizontal);
+          else
+            draw_rectangle_rounded_gradient(g.rect, g.roundness, g.segments,
+                                            g.corners, g.from, g.to,
+                                            g.horizontal);
         } else {
           GradientFill fill{g.from, g.to, g.horizontal};
           fill.inner_stops.assign(g.inner_stops,
                                   g.inner_stops + g.inner_stop_count);
-          draw_rectangle_rounded_gradient(g.rect, g.roundness, g.segments,
-                                          g.corners, fill.stops(),
-                                          g.horizontal);
+          if (g.custom_corners)
+            draw_rectangle_corners_gradient(g.rect, g.corner_shape, g.segments,
+                                            fill.stops(), g.horizontal);
+          else
+            draw_rectangle_rounded_gradient(g.rect, g.roundness, g.segments,
+                                            g.corners, fill.stops(),
+                                            g.horizontal);
         }
         if (rotated)
           pop_rotation();
@@ -1364,9 +1399,16 @@ private:
                                   : rect.rect.x + rect.rect.width * .5f;
       const float cy = has_center ? rect.rot_center_y
                                   : rect.rect.y + rect.rect.height * .5f;
-      if (rect.rotation != 0.f && has_center &&
-          (cx != rect.rect.x + rect.rect.width * .5f ||
-           cy != rect.rect.y + rect.rect.height * .5f)) {
+      if (rect.custom_corners) {
+        with_primitive_rotation(rect.rect, rect.rotation, rect.rot_center_x,
+                                rect.rot_center_y, [&] {
+                                  draw_rectangle_corners(
+                                      rect.rect, rect.corner_shape,
+                                      rect.segments, rect.fill_color);
+                                });
+      } else if (rect.rotation != 0.f && has_center &&
+                 (cx != rect.rect.x + rect.rect.width * .5f ||
+                  cy != rect.rect.y + rect.rect.height * .5f)) {
         push_rotation(cx, cy, rect.rotation);
         draw_rectangle_rounded(rect.rect, rect.roundness, rect.segments,
                                rect.fill_color, rect.corners);
@@ -1442,14 +1484,25 @@ private:
               shorter <= 0.f
                   ? 0.f
                   : std::clamp(2.f * (r0 + t) / shorter, 0.f, 1.f);
-          draw_rectangle_rounded_lines(thickRect, rn, outline.segments,
-                                       outline.color, outline.corners);
+          if (outline.custom_corners)
+            draw_rectangle_corners_lines(
+                thickRect,
+                CornerShape{outline.corner_shape.radii.offset(t),
+                            outline.corner_shape.curve},
+                outline.segments, outline.color);
+          else
+            draw_rectangle_rounded_lines(thickRect, rn, outline.segments,
+                                         outline.color, outline.corners);
           note_draw();
         }
       } else {
-        draw_rectangle_rounded_lines(outline.rect, outline.roundness,
-                                     outline.segments, outline.color,
-                                     outline.corners);
+        if (outline.custom_corners)
+          draw_rectangle_corners_lines(outline.rect, outline.corner_shape,
+                                       outline.segments, outline.color);
+        else
+          draw_rectangle_rounded_lines(outline.rect, outline.roundness,
+                                       outline.segments, outline.color,
+                                       outline.corners);
         note_draw();
       }
       pop_rotation();

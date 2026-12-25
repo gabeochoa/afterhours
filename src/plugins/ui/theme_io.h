@@ -276,6 +276,15 @@ inline ApplyResult read_into(std::string_view text, Theme &theme) {
       }
       continue;
     }
+    if (key_norm == normalize("corner_curve")) {
+      if (auto curve = enum_from<CornerCurve>(value)) {
+        theme.corner_curve = *curve;
+        result.applied++;
+      } else {
+        fail("unknown curve");
+      }
+      continue;
+    }
     if (key_norm == normalize("highlight_mode")) {
       if (auto mode = enum_from<HighlightMode>(value)) {
         theme.highlight_mode = *mode;
@@ -318,6 +327,8 @@ inline std::string to_string(const Theme &theme) {
   out << "\nclick_activation_mode = "
       << magic_enum::enum_name(theme.click_activation_mode) << "\n";
   out << "highlight_mode = " << magic_enum::enum_name(theme.highlight_mode)
+      << "\n";
+  out << "corner_curve = " << magic_enum::enum_name(theme.corner_curve)
       << "\n";
 
   return out.str();

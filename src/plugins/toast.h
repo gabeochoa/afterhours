@@ -251,7 +251,8 @@ struct toast : developer::Plugin {
         entity.addComponent<ui::HasRoundedCorners>()
             .set(ctx.theme.rounded_corners)
             .set_roundness(ctx.theme.roundness)
-            .set_radius_px(ctx.theme.corner_radius);
+            .set_radius_px(ctx.theme.corner_radius)
+            .set_corner_curve(ctx.theme.corner_curve);
         entity.addComponent<Toast>(Toast(level, duration, bg_color));
         auto &label = entity.addComponent<ui::HasLabel>("");
         label.text_overflow = ui::TextOverflow::Wrap;

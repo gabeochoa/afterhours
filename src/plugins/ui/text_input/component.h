@@ -186,6 +186,9 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
                                 ? config.corner_radius
                                 : ctx.theme.corner_radius;
     corners_cmp.segments = config.segments.value_or(ctx.theme.segments);
+    corners_cmp.corner_radii = config.corner_radii;
+    corners_cmp.corner_curve =
+        config.corner_curve.value_or(ctx.theme.corner_curve);
   }
 
   // Create label

@@ -13,6 +13,7 @@
 #include "../../../vendor/magic_enum/magic_enum.hpp"
 #endif
 
+#include "../../corner_geometry.h"
 #include "../color.h"
 #include "../language.h" // only needs translation::Language, not translation.h's fmt-heavy machinery
 
@@ -604,6 +605,7 @@ struct Theme {
   // backdrop rounds by 180px without anyone asking for it.
   std::optional<float> corner_radius = 8.f;
   int segments = 8;       // Number of segments per rounded corner
+  CornerCurve corner_curve = CornerCurve::Circular;
 
   // Deprecated: use font_sizing.get(Tier) instead
   // These are kept for backwards compatibility
@@ -749,6 +751,10 @@ public:
     return *this;
   }
 
+  Builder &with_corner_curve(CornerCurve curve) {
+    theme_.corner_curve = curve;
+    return *this;
+  }
   // Set corner segments
   Builder &with_segments(int s) {
     theme_.segments = s;

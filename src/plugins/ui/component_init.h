@@ -167,7 +167,8 @@ inline void overwrite_defaults(HasUIContext auto &ctx,
   // The theme's pixel radius must not reach a caller who asked for a fraction,
   // because radius_px wins in resolve_roundness -- filling both in
   // unconditionally would let a theme default silently beat with_roundness().
-  const bool caller_chose_a_fraction = config.roundness.has_value();
+  const bool caller_chose_a_fraction =
+      config.roundness.has_value() || config.corner_radii.has_value();
   if (!config.roundness.has_value()) {
     config.roundness = ctx.theme.roundness;
   }
@@ -176,6 +177,9 @@ inline void overwrite_defaults(HasUIContext auto &ctx,
   }
   if (!config.segments.has_value()) {
     config.segments = ctx.theme.segments;
+  }
+  if (!config.corner_curve.has_value()) {
+    config.corner_curve = ctx.theme.corner_curve;
   }
 }
 
@@ -531,10 +535,20 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
           .set(config.rounded_corners.value())
           .set_roundness(config.roundness.value_or(0.5f))
           .set_radius_px(config.corner_radius)
+          .set_corner_radii(config.corner_radii)
+          .set_corner_curve(config.corner_curve.value_or(CornerCurve::Circular))
           .set_segments(config.segments.value_or(8));
     } else {
       entity.toggleComponent<HasRoundedCorners>(false);
     }
+  } else if (entity.has<HasRoundedCorners>() &&
+             (config.corner_radii.has_value() ||
+              config.corner_curve.has_value())) {
+    auto &corners = entity.get<HasRoundedCorners>();
+    if (config.corner_radii.has_value())
+      corners.corner_radii = config.corner_radii;
+    if (config.corner_curve.has_value())
+      corners.corner_curve = config.corner_curve.value();
   }
 
   // Scroll implies clipping, so both Scroll and Hidden add HasClipChildren.
