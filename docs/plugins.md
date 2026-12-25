@@ -266,3 +266,19 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Dialogue babble
+
+`babble::plan` makes grapheme reveal steps with punctuation pauses; `render` makes mono samples at `SAMPLE_RATE`. Sound library owns playback, `bytes_visible` prevents drift.
+
+```cpp
+afterhours::babble::Voice voice;
+static_cast<afterhours::babble::Person &>(voice) =
+    afterhours::babble::presets()[0].person;
+auto line = afterhours::babble::plan(text, voice);
+auto samples = afterhours::babble::render(line, voice);
+lib.add_samples("line", samples, afterhours::babble::SAMPLE_RATE);
+// Each frame: text.substr(0, afterhours::babble::bytes_visible(line, elapsed))
+```
+
+Mumble, Animalese (blip/letter), WahWah. Text+seed deterministic. Offsets stay on UTF-8 boundaries; Latin folds, CJK/kana/hangul one syllable each, other scripts/emoji silent.
