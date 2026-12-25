@@ -11,9 +11,7 @@
 #include <cmath>
 #include <cstdlib>
 
-#define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_ENTITY_QUERY
-#define AFTER_HOURS_SYSTEM
 #define AFTERHOURS_SINGLE_RENDER_PASS // render systems run once per frame
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL // selects the sokol backend

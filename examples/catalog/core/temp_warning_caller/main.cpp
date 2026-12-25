@@ -1,7 +1,6 @@
 #include <cassert>
 #include <cstdio>
 
-#define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_ENTITY_QUERY
 #include "../../../../ah.h"
 

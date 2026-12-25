@@ -1,7 +1,6 @@
 #include <cassert>
 #include <iostream>
 
-#define AFTER_HOURS_ENTITY_HELPER
 #include "../../../../ah.h"
 
 using namespace afterhours;

@@ -3,8 +3,6 @@
 #include <string>
 #include <cstdlib>
 
-#define AFTER_HOURS_ENTITY_HELPER
-#define AFTER_HOURS_SYSTEM
 #include "../../../../ah.h"
 #include "../../../../src/plugins/telemetry.h"
 

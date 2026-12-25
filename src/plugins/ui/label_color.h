@@ -7,6 +7,7 @@
 #include "../../ecs.h"
 #include "components.h"
 #include "ui_collection.h"
+#include "ui_core_components.h"
 
 namespace afterhours {
 namespace ui {

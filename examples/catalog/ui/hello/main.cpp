@@ -11,7 +11,6 @@
 
 #include "../../../../ah.h"
 #include "../../../../src/graphics.h"
-#define AFTER_HOURS_IMM_UI
 #include "../../../../src/plugins/ui.h"
 
 using namespace afterhours;

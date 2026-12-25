@@ -1,8 +1,6 @@
 #include <deque>
 #include <iostream>
 
-#define AFTER_HOURS_ENTITY_HELPER
-#define AFTER_HOURS_SYSTEM
 #include "../../../example_helper.h"
 #include "../../../../src/plugins/pathfinding.h"
 #include "../../shared/vector.h"

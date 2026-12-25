@@ -3,8 +3,6 @@
 #define AFTER_HOURS_USE_NONE 1
 #endif
 
-#define AFTER_HOURS_ENTITY_HELPER
-#define AFTER_HOURS_SYSTEM
 #include <afterhours/ah.h>
 #include <afterhours/src/plugins/pathfinding.h>
 

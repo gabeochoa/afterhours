@@ -2,7 +2,6 @@
 
 #include "../../../../ah.h"
 #include "../../../../src/plugins/autolayout.h"
-#define AFTER_HOURS_IMM_UI
 #include "../../../../src/plugins/ui.h"
 
 using namespace afterhours::ui::imm;
