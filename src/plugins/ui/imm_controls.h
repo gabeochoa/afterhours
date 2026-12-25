@@ -65,25 +65,17 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
 
     float icon_w = config.icon_source_rect->width;
     float icon_h = config.icon_source_rect->height;
+    const auto icon_px = [&](const Size &size) {
+      const float screen_h = detail::measure_screen_dim(Axis::Y);
+      return resolve_to_logical_pixels(
+          size, screen_h, entity.get<UIComponent>().resolved_scaling_mode,
+          screen_h, detail::measure_screen_dim(Axis::X));
+    };
     if (config.icon_size.has_value()) {
-      float screen_height = 720.f;
-      if (auto *pcr = EntityHelper::get_singleton_cmp<
-              window_manager::ProvidesCurrentResolution>()) {
-        screen_height = static_cast<float>(pcr->current_resolution.height);
-      }
-      icon_w = resolve_to_pixels(config.icon_size->x_axis, screen_height);
-      icon_h = resolve_to_pixels(config.icon_size->y_axis, screen_height);
-    } else if ((config.size.y_axis.dim == Dim::Pixels ||
-                config.size.y_axis.dim == Dim::ScreenPercent) &&
-               icon_h > 0.f) {
-      float screen_height = 720.f;
-      if (auto *pcr = EntityHelper::get_singleton_cmp<
-              window_manager::ProvidesCurrentResolution>()) {
-        screen_height = static_cast<float>(pcr->current_resolution.height);
-      }
-      const float button_h = resolve_to_pixels(config.size.y_axis,
-                                               screen_height);
-      const float fit = button_h * 0.6f;
+      icon_w = icon_px(config.icon_size->x_axis);
+      icon_h = icon_px(config.icon_size->y_axis);
+    } else if (resolves_without_tree(config.size.y_axis.dim) && icon_h > 0.f) {
+      const float fit = icon_px(config.size.y_axis) * 0.6f;
       icon_w *= fit / icon_h;
       icon_h = fit;
     }
@@ -134,12 +126,10 @@ ElementResult button_group(HasUIContext auto &ctx, EntityParent ep_pair,
   // For Row: divide width among buttons
   // For Column: use percent(1.0f) width to fill parent (avoids hardcoded 200px)
   if (config.flex_direction == FlexDirection::Row) {
-    if (max_width.dim == Dim::Pixels) {
-      config.size.x_axis = pixels(max_width.value / labels.size());
-    } else if (max_width.dim == Dim::Percent ||
-               max_width.dim == Dim::ScreenPercent) {
-      config.size.x_axis = max_width;
-      config.size.x_axis.value /= labels.size();
+    if (is_exact_size(max_width.dim) || max_width.dim == Dim::Percent ||
+        max_width.dim == Dim::ScreenPercent) {
+      config.size.x_axis =
+          with_value(max_width, max_width.value / labels.size());
     } else {
       config.size.x_axis = max_width;
     }
@@ -261,10 +251,13 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
   // overflow" warning, child 76.7px in a 50px row). Pin it to the
   // intent; a pure children() intent (no value) leaves it auto.
   if ((config.size.y_axis.dim == Dim::Children ||
-       config.size.y_axis.dim == Dim::Pixels) &&
+       is_exact_size(config.size.y_axis.dim)) &&
       config.size.y_axis.value > 0.f)
     toggle_config.with_size(
-        {toggle_config.size.x_axis, pixels(config.size.y_axis.value)});
+        {toggle_config.size.x_axis,
+         config.size.y_axis.dim == Dim::Children
+             ? pixels(config.size.y_axis.value)
+             : config.size.y_axis});
   toggle_config.label_alignment = indicator_alignment;
   toggle_config.text_color_usage = config.text_color_usage;
   toggle_config.text_inset = config.text_inset;
@@ -392,9 +385,9 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
     // Row button - transparent, for click handling
     // Ensure minimum touch target height
     auto row_size = config.size;
-    if (row_size.y_axis.dim == Dim::Pixels &&
+    if (is_exact_size(row_size.y_axis.dim) &&
         row_size.y_axis.value < touch_target_sz) {
-      row_size.y_axis = pixels(touch_target_sz);
+      row_size.y_axis = with_value(row_size.y_axis, touch_target_sz);
     }
     auto row = button(ctx, mk(t.ent(), 100 + i),
                       ComponentConfig{}

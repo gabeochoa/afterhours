@@ -107,6 +107,21 @@ struct AutoLayout {
     return value;
   }
 
+  float resolve_size(const Size &size, Axis axis,
+                     const UIComponent &widget) {
+    return resolve_to_pixels(size, fetch_screen_value_(axis),
+                             widget.resolved_scaling_mode, ui_scale,
+                             fetch_screen_value_(Axis::Y),
+                             fetch_screen_value_(Axis::X));
+  }
+
+  float resolve_font(const Size &size, const UIComponent &widget) {
+    return resolve_font_size(size, fetch_screen_value_(Axis::Y),
+                             widget.resolved_scaling_mode, ui_scale,
+                             text_scale, fetch_screen_value_(Axis::Y),
+                             fetch_screen_value_(Axis::X));
+  }
+
   // The axis a gap runs along.
   static Axis main_axis(const UIComponent &widget) {
     return static_cast<bool>(widget.flex_direction & FlexDirection::Column)
@@ -127,9 +142,7 @@ struct AutoLayout {
   // Takes the Size, not its .value: for h720(20) that is the 20/720 fraction,
   // so the float overload above resolves the gap to 0.028px.
   float resolve_gap(const Size &gap, const UIComponent &widget, Axis axis) {
-    return resolve_to_pixels(gap, fetch_screen_value_(axis),
-                             widget.resolved_scaling_mode, ui_scale,
-                             fetch_screen_value_(Axis::Y));
+    return resolve_size(gap, axis, widget);
   }
 
   void resolve_absolute_rel(UIComponent &child, float container_w,
@@ -141,9 +154,7 @@ struct AutoLayout {
                                         : child.absolute_offset_y;
       return exp.dim == Dim::Percent
                  ? exp.value * container
-                 : resolve_to_pixels(exp, fetch_screen_value_(axis),
-                                     child.resolved_scaling_mode, ui_scale,
-                                     fetch_screen_value_(Axis::Y));
+                 : resolve_size(exp, axis, child);
     };
     const float ox = offset(Axis::X, container_w);
     const float oy = offset(Axis::Y, container_h);
@@ -240,9 +251,7 @@ struct AutoLayout {
     if (font_name != UIComponent::UNSET_FONT)
       if (auto *fm = EntityHelper::get_singleton_cmp<FontManager>())
         font_name = fm->resolve_weighted(font_name, child.font_weight);
-    const float font_size = resolve_font_size(
-        child.font_size, fetch_screen_value_(Axis::Y),
-        child.resolved_scaling_mode, ui_scale, text_scale);
+    const float font_size = resolve_font(child.font_size, child);
     if (font_size <= 0.f)
       return std::nullopt;
     const float spacing = 1.f + label.letter_spacing;
@@ -265,10 +274,7 @@ struct AutoLayout {
       ascent = text_ascent(fm3->get_font(font_name), font_size);
     float line_box = child.computed[Axis::Y];
     if (label.line_height.has_value()) {
-      const float lh = resolve_font_size(*label.line_height,
-                                         fetch_screen_value_(Axis::Y),
-                                         child.resolved_scaling_mode, ui_scale,
-                                         text_scale);
+      const float lh = resolve_font(*label.line_height, child);
       if (lh > 0.f)
         line_box = lh;
     } else if (label.label.find('\n') != std::string::npos) {
@@ -320,11 +326,7 @@ struct AutoLayout {
     }
     const HasLabel &label = ent.get<HasLabel>();
     const std::string &content = label.label;
-    // Resolve font_size to pixels using screen height
-    float screen_height = fetch_screen_value_(Axis::Y);
-    float font_size = resolve_font_size(widget.font_size, screen_height,
-                                        widget.resolved_scaling_mode, ui_scale,
-                                        text_scale);
+    float font_size = resolve_font(widget.font_size, widget);
     float spacing = 1.f + label.letter_spacing;
 
     const auto measure_one = [&](const std::string &s) -> Vector2Type {
@@ -411,9 +413,7 @@ struct AutoLayout {
     // A pinned line height replaces the measured one, so the box is the
     // number of rows the renderer will stack at that height.
     if (label.line_height.has_value()) {
-      const float lh = resolve_font_size(*label.line_height, screen_height,
-                                         widget.resolved_scaling_mode, ui_scale,
-                                         text_scale);
+      const float lh = resolve_font(*label.line_height, widget);
       if (lh > 0.f)
         result.y = lh * static_cast<float>(std::max(1, line_count));
     }
@@ -441,8 +441,9 @@ struct AutoLayout {
     case Dim::Pixels:
       return resolve_pixels(exp.value, widget);
     case Dim::ScreenPercent:
-      return resolve_to_pixels(exp, fetch_screen_value_(axis),
-                               fetch_screen_value_(Axis::Y));
+    case Dim::Design:
+    case Dim::NativePixels:
+      return resolve_size(exp, axis, widget);
     case Dim::Text:
       return get_text_size_for_axis(widget, axis);
     case Dim::Percent:
@@ -469,22 +470,20 @@ struct AutoLayout {
         ((axis == Axis::bottom || axis == Axis::Y) && sv.horizontal_enabled);
     if (!trailing)
       return 0.f;
-    return resolve_to_pixels(sv.scrollbar_thickness,
-                             fetch_screen_value_(Axis::Y),
-                             widget.resolved_scaling_mode, ui_scale);
+    return resolve_size(sv.scrollbar_thickness, Axis::Y, widget);
   }
   float compute_padding_for_standalone_expectation(UIComponent &widget,
                                                    Axis axis) {
     const float no_change = widget.computed_padd[axis];
-    const float screenValue = fetch_screen_value_(axis);
 
     const auto compute = [&](const Size &exp) {
       switch (exp.dim) {
       case Dim::Pixels:
         return resolve_pixels(exp.value, widget);
       case Dim::ScreenPercent:
-        return resolve_to_pixels(exp, screenValue,
-                                 fetch_screen_value_(Axis::Y));
+      case Dim::Design:
+      case Dim::NativePixels:
+        return resolve_size(exp, axis, widget);
       case Dim::Text:
         log_error("Padding by dimension text not supported");
         return no_change;
@@ -519,7 +518,6 @@ struct AutoLayout {
   float compute_margin_for_standalone_expectation(UIComponent &widget,
                                                   Axis axis) {
     const float no_change = widget.computed_margin[axis];
-    const float screenValue = fetch_screen_value_(axis);
 
     const auto compute = [&](const Size &exp) {
       switch (exp.dim) {
@@ -529,8 +527,9 @@ struct AutoLayout {
         // Text falls through to the raw-value resolution below.
         log_error("Margin by dimension text not supported");
       case Dim::ScreenPercent:
-        return resolve_to_pixels(exp, screenValue,
-                                 fetch_screen_value_(Axis::Y));
+      case Dim::Design:
+      case Dim::NativePixels:
+        return resolve_size(exp, axis, widget);
       case Dim::Children:
         log_error("Margin by dimension children not supported");
       case Dim::Percent:
@@ -619,6 +618,8 @@ struct AutoLayout {
       case Dim::Percent:
         return exp.value * parent_value + gutter;
       case Dim::ScreenPercent:
+      case Dim::Design:
+      case Dim::NativePixels:
       case Dim::None:
       case Dim::Pixels:
         return no_change;
@@ -726,9 +727,14 @@ struct AutoLayout {
   // placing one has to ask for the size it will end up with. Reading
   // computed directly is how a row came out 60 wide around content that
   // drew 74.
+  static bool placed_exactly(const UIComponent &child, Axis axis) {
+    const Dim dim = child.desired[axis].dim;
+    return dim == Dim::Design || dim == Dim::NativePixels;
+  }
+
   float snapped_extent(const UIComponent &child, Axis axis) {
     if (!enable_grid_snapping || child.skip_grid_snap ||
-        child.desired[axis].dim == Dim::Pixels)
+        is_exact_size(child.desired[axis].dim))
       return child.computed[axis];
     return snap_to_8pt_grid(child.computed[axis], axis,
                             snap_dir_for(child.desired[axis].dim));
@@ -857,7 +863,7 @@ struct AutoLayout {
       }
       end = offset + cs;
       offset = end + gap;
-      if (snaps && !child.skip_grid_snap)
+      if (snaps && !child.skip_grid_snap && !placed_exactly(child, axis))
         offset = snap_to_8pt_grid(offset, axis);
     }
     return end;
@@ -995,8 +1001,9 @@ struct AutoLayout {
     case Dim::Pixels:
       return resolve_pixels(constraint.value, widget);
     case Dim::ScreenPercent:
-      return resolve_to_pixels(constraint, fetch_screen_value_(axis),
-                               fetch_screen_value_(Axis::Y));
+    case Dim::Design:
+    case Dim::NativePixels:
+      return resolve_size(constraint, axis, widget);
     case Dim::Percent: {
       // Percent of parent's content area (computed minus padding only;
       // margins are external spacing and not included in computed).
@@ -1675,19 +1682,15 @@ struct AutoLayout {
     }
 
     if (enable_grid_snapping && !widget.skip_grid_snap) {
-      // Skip grid snapping for pixel-exact dimensions. When a developer
-      // specifies pixels(150), they expect exactly 150px, not a
-      // grid-snapped value like 152. Only snap non-pixel sizes (percents,
-      // screen_pct, etc.) where grid alignment improves consistency.
       // Expand fills what is left, so it may only round down; Children holds
       // its content, so it may only round up. Rounding either to nearest
       // breaks the very thing the dimension is for.
-      if (widget.desired[Axis::X].dim != Dim::Pixels) {
+      if (!is_exact_size(widget.desired[Axis::X].dim)) {
         widget.computed[Axis::X] =
             snap_to_8pt_grid(widget.computed[Axis::X], Axis::X,
                              snap_dir_for(widget.desired[Axis::X].dim));
       }
-      if (widget.desired[Axis::Y].dim != Dim::Pixels) {
+      if (!is_exact_size(widget.desired[Axis::Y].dim)) {
         widget.computed[Axis::Y] =
             snap_to_8pt_grid(widget.computed[Axis::Y], Axis::Y,
                              snap_dir_for(widget.desired[Axis::Y].dim));
@@ -2047,8 +2050,14 @@ struct AutoLayout {
       float final_y = is_column ? offy : (offy + cross_offset);
 
       if (enable_grid_snapping && !widget.skip_grid_snap && !child.skip_grid_snap) {
-        child.computed_rel[Axis::X] = snap_to_8pt_grid(final_x, Axis::X);
-        child.computed_rel[Axis::Y] = snap_to_8pt_grid(final_y, Axis::Y);
+        child.computed_rel[Axis::X] =
+            placed_exactly(child, Axis::X)
+                ? final_x
+                : snap_to_8pt_grid(final_x, Axis::X);
+        child.computed_rel[Axis::Y] =
+            placed_exactly(child, Axis::Y)
+                ? final_y
+                : snap_to_8pt_grid(final_y, Axis::Y);
       } else {
         child.computed_rel[Axis::X] = final_x;
         child.computed_rel[Axis::Y] = final_y;
@@ -2100,7 +2109,8 @@ struct AutoLayout {
         // Snapping the running total keeps rows evenly spaced when their own
         // size is off-grid. Dropping it honours each pixel size exactly and
         // makes the spacing alternate instead, which reads as banding.
-        if (enable_grid_snapping && !widget.skip_grid_snap && !child.skip_grid_snap) {
+        if (enable_grid_snapping && !widget.skip_grid_snap &&
+            !child.skip_grid_snap && !placed_exactly(child, Axis::Y)) {
           next_y = snap_to_8pt_grid(next_y, Axis::Y);
         }
         offy = next_y;
@@ -2108,7 +2118,8 @@ struct AutoLayout {
       if (is_row) {
         float next_x = offx + cx + gap;
         // See above: uniform spacing beats honouring each size exactly.
-        if (enable_grid_snapping && !widget.skip_grid_snap && !child.skip_grid_snap) {
+        if (enable_grid_snapping && !widget.skip_grid_snap &&
+            !child.skip_grid_snap && !placed_exactly(child, Axis::X)) {
           next_x = snap_to_8pt_grid(next_x, Axis::X);
         }
         offx = next_x;

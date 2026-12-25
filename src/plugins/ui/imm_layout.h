@@ -28,6 +28,42 @@ namespace ui {
 
 namespace imm {
 
+
+struct DesignStage {
+  DesignStageGeometry geometry;
+  ElementResult element;
+
+  Entity &ent() const { return element.ent(); }
+  UIComponent &cmp() const { return element.cmp(); }
+  [[nodiscard]] Size px(float value) const { return geometry.px(value); }
+  [[nodiscard]] ComponentSize size(float w, float h) const {
+    return geometry.size(w, h);
+  }
+  [[nodiscard]] float scale() const { return geometry.scale; }
+};
+
+DesignStage design_stage(HasUIContext auto &ctx, EntityParent ep_pair,
+                         StageScaling scaling = StageScaling::Letterboxed,
+                         ComponentConfig config = ComponentConfig()) {
+  const float screen_w = ctx.screen_width > 0.f
+                             ? ctx.screen_width
+                             : detail::measure_screen_dim(Axis::X);
+  const float screen_h = ctx.screen_height > 0.f
+                             ? ctx.screen_height
+                             : detail::measure_screen_dim(Axis::Y);
+  const DesignStageGeometry geometry =
+      design_stage_geometry(screen_w, screen_h, scaling, ctx.theme.ui_scale);
+  ctx.scaling_mode = scaling == StageScaling::Adaptive
+                         ? ScalingMode::Adaptive
+                         : ScalingMode::Proportional;
+  config.with_size(scaling == StageScaling::Letterboxed
+                       ? design_xy(DESIGN_WIDTH, DESIGN_HEIGHT)
+                       : ComponentSize{percent(1.f), percent(1.f)})
+      .with_absolute_position(native_px(geometry.x), native_px(geometry.y))
+      .with_scaling_mode(*ctx.scaling_mode);
+  return {geometry, div(ctx, ep_pair, config)};
+}
+
 /// Horizontal stack — a div with FlexDirection::Row preset.
 ///
 /// Default size: percent(1.0) x children() — fills parent width, shrinks
@@ -164,8 +200,15 @@ ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
   Entity &entity = elem.ent();
   const Size across = moves_in_x ? config.size.x_axis : config.size.y_axis;
   const float min_hit = ctx.theme.divider_min_hit_thickness;
-  if (across.dim == Dim::Pixels && across.value < min_hit) {
-    const float pad = (min_hit - across.value) / 2.f;
+  const float across_px =
+      resolves_without_tree(across.dim)
+          ? resolve_to_pixels(across, ctx.screen_width,
+                              entity.get<UIComponent>().resolved_scaling_mode,
+                              ctx.theme.ui_scale, ctx.screen_height,
+                              ctx.screen_width)
+          : min_hit;
+  if (across_px < min_hit) {
+    const float pad = (min_hit - across_px) / 2.f;
     HasHitExpand &expand = entity.addComponentIfMissing<HasHitExpand>();
     expand.pad_x = moves_in_x ? pad : 0.f;
     expand.pad_y = moves_in_x ? 0.f : pad;

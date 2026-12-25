@@ -35,25 +35,6 @@ struct toast : developer::Plugin {
     // TODO: let apps configure MAX_VISIBLE like WIDTH/HEIGHT/position
     static inline int MAX_VISIBLE = 3;
 
-    // Helper to resolve a Size to actual pixels given screen dimensions
-    static float resolve_size(const ui::Size &size, int screen_w,
-                              int screen_h) {
-        switch (size.dim) {
-            case ui::Dim::Pixels:
-                return size.value;
-            case ui::Dim::ScreenPercent:
-                // Use height for vertical scaling (h720 pattern)
-                return size.value * static_cast<float>(screen_h);
-            case ui::Dim::Percent:
-                return size.value * static_cast<float>(screen_w);
-            case ui::Dim::None:
-            case ui::Dim::Text:
-            case ui::Dim::Children:
-            case ui::Dim::Expand:
-            default:
-                return size.value;
-        }
-    }
 
     // Root container for all toasts - singleton
     struct ToastRoot : BaseComponent {
@@ -242,8 +223,12 @@ struct toast : developer::Plugin {
         if (res) {
             int screen_w = res->current_resolution.width;
             int screen_h = res->current_resolution.height;
-            ui.computed[Axis::X] = resolve_size(WIDTH, screen_w, screen_h);
-            ui.computed[Axis::Y] = resolve_size(HEIGHT, screen_w, screen_h);
+            ui.computed[Axis::X] = ui::detail::resolve_screen_size(WIDTH, screen_w, screen_h,
+                                                ui.resolved_scaling_mode,
+                                                ctx.theme.ui_scale);
+            ui.computed[Axis::Y] = ui::detail::resolve_screen_size(HEIGHT, screen_w, screen_h,
+                                                ui.resolved_scaling_mode,
+                                                ctx.theme.ui_scale);
         }
 
         entity.addComponent<HasColor>(bg_color);
@@ -322,14 +307,20 @@ struct toast : developer::Plugin {
             int screen_w = res->current_resolution.width;
             int screen_h = res->current_resolution.height;
 
-            // Resolve sizes for current resolution
-            float width_px = resolve_size(WIDTH, screen_w, screen_h);
-            float height_px = resolve_size(HEIGHT, screen_w, screen_h);
-            float padding_px = resolve_size(PADDING, screen_w, screen_h);
-            float gap_px = resolve_size(TOAST_GAP, screen_w, screen_h);
-
             auto *ctx_ptr = EntityHelper::get_singleton_cmp<
                 ui::UIContext<InputAction>>();
+            const ui::ScalingMode scaling =
+                ctx_ptr ? ctx_ptr->scaling_mode.value_or(
+                              ui::imm::UIStylingDefaults::get().scaling_mode)
+                        : ui::imm::UIStylingDefaults::get().scaling_mode;
+            const float ui_scale =
+                ctx_ptr ? ctx_ptr->theme.ui_scale
+                        : ui::imm::ThemeDefaults::get().theme.ui_scale;
+
+            float width_px = ui::detail::resolve_screen_size(WIDTH, screen_w, screen_h, scaling, ui_scale);
+            float height_px = ui::detail::resolve_screen_size(HEIGHT, screen_w, screen_h, scaling, ui_scale);
+            float padding_px = ui::detail::resolve_screen_size(PADDING, screen_w, screen_h, scaling, ui_scale);
+            float gap_px = ui::detail::resolve_screen_size(TOAST_GAP, screen_w, screen_h, scaling, ui_scale);
             float y_offset = 0.f;
             int index = 0;
 
@@ -341,12 +332,12 @@ struct toast : developer::Plugin {
                 ui::UIComponent &ui = entity.get<ui::UIComponent>();
 
                 if (ui.desired[ui::Axis::X].dim != ui::Dim::None)
-                    ui.computed[ui::Axis::X] = resolve_size(ui.desired[ui::Axis::X], screen_w, screen_h);
+                    ui.computed[ui::Axis::X] = ui::detail::resolve_screen_size(ui.desired[ui::Axis::X], screen_w, screen_h, ui.resolved_scaling_mode, ui_scale);
                 else if (ui.computed[ui::Axis::X] <= 0)
                     ui.computed[ui::Axis::X] = width_px;
                 float base_height = height_px;
                 if (ui.desired[ui::Axis::Y].dim != ui::Dim::None)
-                    base_height = resolve_size(ui.desired[ui::Axis::Y], screen_w, screen_h);
+                    base_height = ui::detail::resolve_screen_size(ui.desired[ui::Axis::Y], screen_w, screen_h, ui.resolved_scaling_mode, ui_scale);
 
                 float toast_height = base_height;
                 if (entity.has<ui::HasLabel>()) {
@@ -356,7 +347,7 @@ struct toast : developer::Plugin {
                     toast_height = detail::wrapped_height(
                         label.label, ui.computed[ui::Axis::X], base_height,
                         ui.resolved_font_name(),
-                        resolve_size(ui.font_size, screen_w, screen_h),
+                        ui::detail::resolve_screen_size(ui.font_size, screen_w, screen_h, ui.resolved_scaling_mode, ui_scale),
                         inset.x, inset.y);
                     toast_height = std::min(
                         toast_height,

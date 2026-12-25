@@ -1271,7 +1271,13 @@ struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
                     }
                     if (font_mgr->fonts.contains(fname)) {
                         Font font = font_mgr->fonts.at(fname);
-                        float font_size = cmp.font_size.value;
+                        const auto [screen_w, screen_h] = e2e_screen_size();
+                        const auto &theme =
+                            ui::imm::ThemeDefaults::get().theme;
+                        float font_size = ui::resolve_font_size(
+                            cmp.font_size, screen_h, cmp.resolved_scaling_mode,
+                            theme.ui_scale, theme.text_scale, screen_h,
+                            screen_w);
                         if (font_size < 1.0f) font_size = 14.0f;
 
                         // Wrapped text is meant to be wider than the box on

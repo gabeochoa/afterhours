@@ -291,23 +291,6 @@ struct modal : developer::Plugin {
             if (!is_entity_in_tree(top, ctx.active_id)) ctx.active_id = ctx.ROOT;
         }
 
-        static float resolve_size(const ui::Size &size, int screen_w,
-                                  int screen_h) {
-            switch (size.dim) {
-                case ui::Dim::Pixels:
-                    return size.value;
-                case ui::Dim::ScreenPercent:
-                    return size.value * static_cast<float>(screen_h);
-                case ui::Dim::Percent:
-                    return size.value * static_cast<float>(screen_w);
-                case ui::Dim::None:
-                case ui::Dim::Text:
-                case ui::Dim::Children:
-                case ui::Dim::Expand:
-                default:
-                    return size.value;
-            }
-        }
 
         // Render layer for a modal at its current depth in the stack: deeper
         // modals render above shallower ones (and their backdrops/content).
@@ -429,8 +412,10 @@ struct modal : developer::Plugin {
                     ? 1.f : static_cast<float>(screen_h) / 720.f;
                 return pixels(value * scale);
             };
-            float width_px = resolve_size(config.width, screen_w, screen_h);
-            float height_px = resolve_size(config.height, screen_w, screen_h);
+            const ui::ScalingMode scaling =
+                ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode);
+            float width_px = ui::detail::resolve_screen_size(config.width, screen_w, screen_h, scaling);
+            float height_px = ui::detail::resolve_screen_size(config.height, screen_w, screen_h, scaling);
 
             // Anchor the modal: pin the main axis to the chosen edge, center
             // the cross axis. Sizing to the full cross axis yields drawers

@@ -503,7 +503,10 @@ struct Border {
            colors_equal(bottom.color, left.color) &&
            top.thickness.value == right.thickness.value &&
            right.thickness.value == bottom.thickness.value &&
-           bottom.thickness.value == left.thickness.value;
+           bottom.thickness.value == left.thickness.value &&
+           top.thickness.dim == right.thickness.dim &&
+           right.thickness.dim == bottom.thickness.dim &&
+           bottom.thickness.dim == left.thickness.dim;
   }
 
   // Convenience accessors for uniform border (returns top side values)
@@ -844,9 +847,12 @@ struct ScrollbarMetrics {
 };
 inline ScrollbarMetrics scrollbar_metrics(const HasScrollView &scroll,
                                           ScalingMode mode, float screen_h,
-                                          float ui_scale = 1.f) {
-  return {resolve_to_pixels(scroll.scrollbar_thickness, screen_h, mode, ui_scale),
-          resolve_to_pixels(scroll.scrollbar_min_thumb, screen_h, mode, ui_scale)};
+                                          float ui_scale = 1.f,
+                                          float screen_w = -1.f) {
+  return {resolve_to_pixels(scroll.scrollbar_thickness, screen_h, mode,
+                            ui_scale, screen_h, screen_w),
+          resolve_to_pixels(scroll.scrollbar_min_thumb, screen_h, mode,
+                            ui_scale, screen_h, screen_w)};
 }
 
 /// `view` is the scroll view's on-screen rect, `vertical` picks the axis, and

@@ -161,7 +161,8 @@ struct RenderTooltip : System<UIContext<InputAction>> {
     const float font_size = resolve_font_size(
         state->font_size.value_or(defaults.default_font_size),
         context.screen_height, mode, context.theme.ui_scale,
-        context.theme.text_scale);
+        context.theme.text_scale, context.screen_height,
+        context.screen_width);
     if (font_size <= 0.f)
       return;
 

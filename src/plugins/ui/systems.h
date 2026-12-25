@@ -1410,10 +1410,13 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
     const std::string font_name = component.resolved_font_name();
     const float screen_h =
         context->screen_height > 0.f ? context->screen_height : 720.f;
+    const float screen_w =
+        context->screen_width > 0.f ? context->screen_width : 1280.f;
     const float ui_scale = imm::ThemeDefaults::get().theme.ui_scale;
     const float font_size =
         resolve_to_pixels(component.font_size, screen_h,
-                          component.resolved_scaling_mode, ui_scale);
+                          component.resolved_scaling_mode, ui_scale, screen_h,
+                          screen_w);
     const float spacing = 1.f + label.letter_spacing;
     auto measure = [&](const auto &s) {
       return measure_text_line(std::string(s), font_name, font_size, spacing,
@@ -1423,7 +1426,8 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
     float line_height =
         label.line_height.has_value()
             ? resolve_to_pixels(*label.line_height, screen_h,
-                                component.resolved_scaling_mode, ui_scale)
+                                component.resolved_scaling_mode, ui_scale,
+                                screen_h, screen_w)
             : measure_text_line("Ag", font_name, font_size, spacing).y;
     if (line_height <= 0.f)
       line_height = font_size;
@@ -1725,10 +1729,7 @@ struct UpdateDropdownOptions
               .dim = ui::Dim::Percent,
               .value = 1.f,
           })
-          .set_desired_height(ui::Size{
-              .dim = ui::Dim::Pixels,
-              .value = component.desired[Axis::Y].value,
-          })
+          .set_desired_height(component.desired[Axis::Y])
           .set_parent(entity.id);
       child.addComponent<ui::HasLabel>(options[i], false);
       child.addComponent<ui::HasClickListener>([i, &entity](Entity &) {
@@ -1851,10 +1852,7 @@ private
                 .dim = ui::Dim::Percent,
                 .value = 1.f,
             })
-            .set_desired_height(ui::Size{
-                .dim = ui::Dim::Pixels,
-                .value = child_component.desired[Axis::Y].value,
-            })
+            .set_desired_height(child_component.desired[Axis::Y])
             .set_parent(child.id);
         grandchild.addComponent<ui::HasLabel>(options[i], false);
         grandchild.addComponent<ui::HasClickListener>([i, &child](Entity &) {
@@ -2374,7 +2372,8 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
     const RectangleType view = detail::apply_ancestor_transform(entity, cmp.rect());
 
     const ScrollbarMetrics m = scrollbar_metrics(
-        scroll, cmp.resolved_scaling_mode, context->screen_height);
+        scroll, cmp.resolved_scaling_mode, context->screen_height,
+        context->theme.ui_scale, context->screen_width);
     const float mx = context->mouse.pos.x, my = context->mouse.pos.y;
 
     // Turn a thumb position back into a scroll offset. The inverse of what

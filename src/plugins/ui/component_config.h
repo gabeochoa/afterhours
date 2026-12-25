@@ -66,7 +66,6 @@ struct ComponentConfig {
                                      pixels(default_component_size.y), true);
 
   // Clamps on the computed size. Dim::None (default) = no constraint.
-  // Pixels/Percent/ScreenPercent/Text only; Children/Expand are ignored.
   Size min_width;
   Size max_width;
   Size min_height;
@@ -333,9 +332,11 @@ struct ComponentConfig {
     max_height = s;
     return *this;
   }
-  // Size in 720p reference coordinates (w1280 for width, h720 for height)
   ComponentConfig &with_720p_size(float w, float h) {
     return with_size(ComponentSize{w1280(w), h720(h)});
+  }
+  ComponentConfig &with_design_size(float w, float h) {
+    return with_size(design_xy(w, h));
   }
   ComponentConfig &with_padding(const Padding &padding_) {
     padding = padding_;

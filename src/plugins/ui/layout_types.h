@@ -37,6 +37,8 @@ enum struct Dim {
   Children,
   ScreenPercent,
   Expand, // Fill remaining space proportionally by weight (like CSS flex-grow)
+  Design, // 1280x720, uniform min-scale
+  NativePixels,
 };
 
 inline std::ostream &operator<<(std::ostream &os, const Dim &dim) {
@@ -61,6 +63,12 @@ inline std::ostream &operator<<(std::ostream &os, const Dim &dim) {
     break;
   case Dim::Expand:
     os << "Expand";
+    break;
+  case Dim::Design:
+    os << "Design";
+    break;
+  case Dim::NativePixels:
+    os << "NativePixels";
     break;
   }
   return os;
@@ -122,6 +130,12 @@ template <> struct formatter<afterhours::ui::Dim> {
       break;
     case afterhours::ui::Dim::Expand:
       name = "Expand";
+      break;
+    case afterhours::ui::Dim::Design:
+      name = "Design";
+      break;
+    case afterhours::ui::Dim::NativePixels:
+      name = "NativePixels";
       break;
     }
     return std::format_to(ctx.out(), "{}", name);
@@ -193,14 +207,75 @@ inline Size flex_grow(const float weight = 1.f) { return expand(weight); }
 inline Size h720(const float px) { return screen_pct(px / 720.f); }
 inline Size w1280(const float px) { return screen_pct(px / 1280.f); }
 
+inline constexpr float DESIGN_WIDTH = 1280.f;
+inline constexpr float DESIGN_HEIGHT = 720.f;
+
+// Adaptive: design unit = logical pixel. Native pixels never scale.
+inline float design_scale(float screen_width, float screen_height) {
+  if (!(screen_width > 0.f) || !(screen_height > 0.f))
+    return 1.f;
+  const float by_width = screen_width / DESIGN_WIDTH;
+  const float by_height = screen_height / DESIGN_HEIGHT;
+  return by_width < by_height ? by_width : by_height;
+}
+
+inline float design_scale(ScalingMode mode, float ui_scale,
+                          float screen_width, float screen_height) {
+  return mode == ScalingMode::Adaptive
+             ? ui_scale
+             : design_scale(screen_width, screen_height);
+}
+
+inline Size design_px(const float value, const float strictness = 1.f) {
+  return ui::Size{
+      .dim = ui::Dim::Design, .value = value, .strictness = strictness};
+}
+
+inline Size native_px(const float value, const float strictness = 1.f) {
+  return ui::Size{.dim = ui::Dim::NativePixels,
+                  .value = value,
+                  .strictness = strictness};
+}
+
+inline bool resolves_without_tree(Dim dim) {
+  return dim == Dim::Pixels || dim == Dim::ScreenPercent ||
+         dim == Dim::Design || dim == Dim::NativePixels;
+}
+
+inline bool is_exact_size(Dim dim) {
+  return dim == Dim::Pixels || dim == Dim::Design ||
+         dim == Dim::NativePixels;
+}
+
+inline Size with_value(Size size, float value) {
+  size.value = value;
+  return size;
+}
+
+namespace detail {
+inline float design_to_pixels(float value, float screen_height,
+                              float screen_width) {
+  if (!(screen_width > 0.f) || !(screen_height > 0.f)) {
+    log_warn("design_px({}) resolved without both screen axes ({}x{}); pass "
+             "the screen width as well, or the stage cannot letterbox",
+             value, screen_width, screen_height);
+    return value;
+  }
+  return value * design_scale(screen_width, screen_height);
+}
+}
+
 // Resolve a Size to pixels given a screen dimension (height for h720, width
-// for w1280). Does NOT apply ui_scale — use the overload with ScalingMode for
-// that.
+// for w1280). No ui_scale; design needs both axes.
 inline float resolve_to_pixels(const Size &size, float screen_dimension,
-                               float screen_height = -1.f) {
+                               float screen_height = -1.f,
+                               float screen_width = -1.f) {
   switch (size.dim) {
   case Dim::Pixels:
+  case Dim::NativePixels:
     return size.value;
+  case Dim::Design:
+    return detail::design_to_pixels(size.value, screen_height, screen_width);
   case Dim::ScreenPercent:
     return size.value * (size.screen_reference == ScreenReference::Height && screen_height >= 0.f
                              ? screen_height : screen_dimension);
@@ -221,7 +296,10 @@ inline float resolve_to_pixels(const Size &size, float screen_dimension,
 // (e.g., translate/absolute position values, font sizes for rendering).
 inline float resolve_to_pixels(const Size &size, float screen_dimension,
                                ScalingMode mode, float ui_scale,
-                               float screen_height = -1.f) {
+                               float screen_height = -1.f,
+                               float screen_width = -1.f) {
+  if (size.dim == Dim::NativePixels)
+    return size.value;
   if (mode == ScalingMode::Adaptive && size.adaptive_pixels.has_value())
     return *size.adaptive_pixels * ui_scale;
   switch (size.dim) {
@@ -229,6 +307,13 @@ inline float resolve_to_pixels(const Size &size, float screen_dimension,
     if (mode == ScalingMode::Adaptive) {
       return size.value * ui_scale;
     }
+    return size.value;
+  case Dim::Design:
+    return mode == ScalingMode::Adaptive
+               ? size.value * ui_scale
+               : detail::design_to_pixels(size.value, screen_height,
+                                          screen_width);
+  case Dim::NativePixels:
     return size.value;
   case Dim::ScreenPercent:
     return size.value * (size.screen_reference == ScreenReference::Height && screen_height >= 0.f
@@ -245,11 +330,36 @@ inline float resolve_to_pixels(const Size &size, float screen_dimension,
   return size.value;
 }
 
+inline float resolve_to_logical_pixels(const Size &size,
+                                       float screen_dimension,
+                                       ScalingMode mode,
+                                       float screen_height = -1.f,
+                                       float screen_width = -1.f) {
+  return resolve_to_pixels(size, screen_dimension, mode, 1.f, screen_height,
+                           screen_width);
+}
+
 // The one site every font-size resolution should go through.
+namespace detail {
+// Percent=width; height preserves h720().
+inline float resolve_screen_size(const Size &size, int screen_w, int screen_h,
+                                 ScalingMode mode, float ui_scale = 1.f) {
+  if (size.dim == Dim::Percent)
+    return size.value * static_cast<float>(screen_w);
+  if (!resolves_without_tree(size.dim))
+    return size.value;
+  return resolve_to_pixels(size, static_cast<float>(screen_h), mode, ui_scale,
+                           static_cast<float>(screen_h),
+                           static_cast<float>(screen_w));
+}
+}
+
 inline float resolve_font_size(const Size &size, float screen_dimension,
                                ScalingMode mode, float ui_scale, float text_scale,
-                               float screen_height = -1.f) {
-  return resolve_to_pixels(size, screen_dimension, mode, ui_scale, screen_height) *
+                               float screen_height = -1.f,
+                               float screen_width = -1.f) {
+  return resolve_to_pixels(size, screen_dimension, mode, ui_scale,
+                           screen_height, screen_width) *
          text_scale;
 }
 
@@ -310,6 +420,65 @@ inline ComponentSize pixels_xy(float width, float height) {
   return {pixels(width), pixels(height)};
 }
 
+inline ComponentSize design_xy(float width, float height) {
+  return {design_px(width), design_px(height)};
+}
+
+enum class StageScaling {
+  Letterboxed,
+  Adaptive,
+  NativePixels,
+};
+
+struct DesignStageGeometry {
+  StageScaling scaling = StageScaling::Letterboxed;
+  float x = 0.f;
+  float y = 0.f;
+  float width = DESIGN_WIDTH;
+  float height = DESIGN_HEIGHT;
+  float scale = 1.f; // screen pixels per stage unit
+
+  [[nodiscard]] Size px(float value) const {
+    switch (scaling) {
+    case StageScaling::Letterboxed:
+      return design_px(value);
+    case StageScaling::Adaptive:
+      return pixels(value);
+    case StageScaling::NativePixels:
+      return native_px(value);
+    }
+    return design_px(value);
+  }
+  [[nodiscard]] ComponentSize size(float w, float h) const {
+    return {px(w), px(h)};
+  }
+  [[nodiscard]] float to_screen(float value) const { return value * scale; }
+};
+
+inline DesignStageGeometry design_stage_geometry(float screen_width,
+                                                 float screen_height,
+                                                 StageScaling scaling =
+                                                     StageScaling::Letterboxed,
+                                                 float ui_scale = 1.f) {
+  DesignStageGeometry stage;
+  stage.scaling = scaling;
+  if (scaling != StageScaling::Letterboxed) {
+    stage.width = screen_width > 0.f ? screen_width : DESIGN_WIDTH;
+    stage.height = screen_height > 0.f ? screen_height : DESIGN_HEIGHT;
+    stage.scale = scaling == StageScaling::Adaptive ? ui_scale : 1.f;
+    return stage;
+  }
+  stage.scale = design_scale(screen_width, screen_height);
+  stage.width = DESIGN_WIDTH * stage.scale;
+  stage.height = DESIGN_HEIGHT * stage.scale;
+  stage.x = screen_width > stage.width ? (screen_width - stage.width) / 2.f
+                                       : 0.f;
+  stage.y = screen_height > stage.height
+                ? (screen_height - stage.height) / 2.f
+                : 0.f;
+  return stage;
+}
+
 inline ComponentSize children_xy() {
   return {
       children(),
@@ -328,11 +497,17 @@ inline Size half_size(Size size) {
   case Dim::Percent:
   case Dim::Pixels:
   case Dim::Expand:
+  case Dim::Design:
+  case Dim::NativePixels:
     return Size{
         .dim = size.dim,
         .value = size.value / 2.f,
         .strictness = size.strictness,
         .screen_reference = size.screen_reference,
+        .adaptive_pixels = size.adaptive_pixels.has_value()
+                               ? std::optional<float>{*size.adaptive_pixels /
+                                                      2.f}
+                               : std::nullopt,
     };
   }
   return size;

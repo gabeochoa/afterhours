@@ -137,7 +137,8 @@ struct RenderPrimitive {
 
   struct DrawContext {
     RectangleType rect;
-    float scale = 1.f;
+    float scale = 1.f; // Adaptive ui_scale, 1 otherwise
+    float design_scale = 1.f;
   };
   using CustomDrawContextFn = std::function<void(const DrawContext &)>;
 
@@ -312,6 +313,7 @@ struct RenderPrimitive {
       const CustomDrawContextFn *fn_ctx;
       const CustomDrawFn *fn;
       float scale;
+      float design_scale;
       float rotation;
       float rot_center_x;
       float rot_center_y;
@@ -558,6 +560,7 @@ public:
     cmd.data.custom.fn_ctx = nullptr;
     cmd.data.custom.fn = fn;
     cmd.data.custom.scale = 1.f;
+    cmd.data.custom.design_scale = 1.f;
     cmd.data.custom.rotation = rotation;
     cmd.data.custom.rot_center_x = rot_center_x;
     cmd.data.custom.rot_center_y = rot_center_y;
@@ -569,12 +572,14 @@ public:
                                 int layer, EntityID entity_id = -1,
                                 float rotation = 0.f,
                                 float rot_center_x = 0.f,
-                                float rot_center_y = 0.f) {
+                                float rot_center_y = 0.f,
+                                float design_scale = 1.f) {
     RenderPrimitive cmd(RenderPrimitiveType::Custom, layer, entity_id);
     cmd.data.custom.rect = rect;
     cmd.data.custom.fn_ctx = fn;
     cmd.data.custom.fn = nullptr;
     cmd.data.custom.scale = scale;
+    cmd.data.custom.design_scale = design_scale;
     cmd.data.custom.rotation = rotation;
     cmd.data.custom.rot_center_x = rot_center_x;
     cmd.data.custom.rot_center_y = rot_center_y;
@@ -922,10 +927,11 @@ public:
   void add_custom(const RectangleType &rect,
                   const RenderPrimitive::CustomDrawContextFn *fn, float scale,
                   int layer, EntityID entity_id = -1, float rotation = 0.f,
-                  float rot_center_x = 0.f, float rot_center_y = 0.f) {
-    commands_.push_back(RenderPrimitive::custom(rect, fn, scale, layer,
-                                                entity_id, rotation,
-                                                rot_center_x, rot_center_y));
+                  float rot_center_x = 0.f, float rot_center_y = 0.f,
+                  float design_scale = 1.f) {
+    commands_.push_back(RenderPrimitive::custom(
+        rect, fn, scale, layer, entity_id, rotation, rot_center_x,
+        rot_center_y, design_scale));
   }
 
   // Add scissor start
@@ -1270,7 +1276,8 @@ public:
             cmd.data.custom.rot_center_x, cmd.data.custom.rot_center_y, [&] {
               if (cmd.data.custom.fn_ctx && *cmd.data.custom.fn_ctx) {
                 (*cmd.data.custom.fn_ctx)(RenderPrimitive::DrawContext{
-                    cmd.data.custom.rect, cmd.data.custom.scale});
+                    cmd.data.custom.rect, cmd.data.custom.scale,
+                    cmd.data.custom.design_scale});
                 note_draw();
               } else if (cmd.data.custom.fn && *cmd.data.custom.fn) {
                 (*cmd.data.custom.fn)(cmd.data.custom.rect);

@@ -183,14 +183,18 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
 
   // A caller who sized the row already chose its height. Keeping the
   // config's 44px for children put 44px labels inside 37px rows.
-  float row_h = !config.size.is_default &&
-                        config.size.y_axis.dim == Dim::Pixels
-                    ? config.size.y_axis.value
-                    : row_config.row_height;
+  const bool caller_sized_row = !config.size.is_default &&
+                                is_exact_size(config.size.y_axis.dim);
+  float row_h =
+      caller_sized_row ? config.size.y_axis.value : row_config.row_height;
+  const auto row_px = [&](float value) {
+    return caller_sized_row ? with_value(config.size.y_axis, value)
+                            : pixels(value);
+  };
 
   // Default size: fill parent width, fixed height
   if (config.size.is_default) {
-    config.with_size(ComponentSize{percent(1.0f), pixels((int)row_h)});
+    config.with_size(ComponentSize{percent(1.0f), row_px((int)row_h)});
   }
 
   // Default row spacing, only when the caller set no margin of their own:
@@ -264,7 +268,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
   // Use children() width so the label only takes as much space as its text.
   // SpaceBetween on the row pushes the label left and the control right.
   auto label_cfg = ComponentConfig{}
-                       .with_size(ComponentSize{children(), pixels((int)row_h)})
+                       .with_size(ComponentSize{children(), row_px((int)row_h)})
                        .with_label(row_config.label)
                        .with_alignment(TextAlignment::Left)
                        .with_background(Theme::Usage::None)
@@ -327,7 +331,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
                   pixels(row_config.stepper_arrow_width * 2 +
                              row_config.stepper_value_width,
                          0.5f),
-                  pixels(std::max(1.f, row_h - 8.f))})
+                  row_px(std::max(1.f, row_h - 8.f))})
               .with_font(config.font_name, config.font_size)
               .with_min_width(pixels(72.f))
               .with_debug_name("setting_row_stepper");
@@ -351,7 +355,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
                   pixels(row_config.stepper_arrow_width * 2 +
                              row_config.stepper_value_width,
                          0.5f),
-                  pixels(std::max(1.f, row_h - 8.f))})
+                  row_px(std::max(1.f, row_h - 8.f))})
               .with_font(config.font_name, config.font_size)
               .with_min_width(pixels(72.f))
               .with_debug_name("setting_row_stepper");
@@ -375,7 +379,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
           ComponentConfig{}
               .with_size(ComponentSize{
                   pixels(row_config.slider_width, 0.5f),
-                  pixels(std::min(row_config.slider_height, row_h))})
+                  row_px(std::min(row_config.slider_height, row_h))})
               .with_min_width(pixels(64.f))
               .with_debug_name("setting_row_slider");
 
@@ -404,7 +408,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
       auto display_cfg =
           ComponentConfig{}
               .with_label(value)
-              .with_size(ComponentSize{children(), pixels((int)row_h - 8)})
+              .with_size(ComponentSize{children(), row_px((int)row_h - 8)})
               .with_background(Theme::Usage::None)
               .with_custom_text_color(ctx.theme.font_muted)
               .with_alignment(TextAlignment::Right)
@@ -433,7 +437,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
       auto dropdown_cfg =
           ComponentConfig{}
               .with_size(ComponentSize{pixels(120.f, 0.5f),
-                                   pixels(std::max(1.f, row_h - 4.f))})
+                                   row_px(std::max(1.f, row_h - 4.f))})
               .with_min_width(pixels(72.f))
               .with_debug_name("setting_row_dropdown");
 

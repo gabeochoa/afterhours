@@ -50,6 +50,16 @@ static inline RectangleType snap_origin(RectangleType rect,
   return rect;
 }
 
+static inline RenderPrimitive::DrawContext
+draw_context(RectangleType rect, const UIComponent &cmp, float ui_scale,
+             float screen_width, float screen_height) {
+  return {rect,
+          cmp.resolved_scaling_mode == ScalingMode::Adaptive ? ui_scale
+                                                              : 1.f,
+          design_scale(cmp.resolved_scaling_mode, ui_scale, screen_width,
+                       screen_height)};
+}
+
 static inline RectangleType apply_text_offset(RectangleType rect,
                                               TextAlignment alignment,
                                               float dx, float dy) {
@@ -1074,13 +1084,14 @@ namespace detail {
 // The pinned row height in pixels, or 0. One copy, because the two
 // renderers and resolved_text_origin all have to agree about it.
 inline float resolved_line_height(const HasLabel &label, const UIComponent &cmp,
-                                  float screen_height) {
+                                  float screen_height,
+                                  float screen_width = -1.f) {
   if (!label.line_height.has_value())
     return 0.f;
   const auto &theme = imm::ThemeDefaults::get().theme;
   return resolve_font_size(*label.line_height, screen_height,
                            cmp.resolved_scaling_mode, theme.ui_scale,
-                           theme.text_scale);
+                           theme.text_scale, screen_height, screen_width);
 }
 
 inline TextEffects effects_with_opacity(const HasLabel &label, float opacity) {
@@ -1152,7 +1163,7 @@ struct ResolvedTextOrigin {
 static inline std::optional<ResolvedTextOrigin>
 resolved_text_origin(const Entity &entity,
                      const ui::FontManager &fm, const Theme &theme,
-                     float screen_height) {
+                     float screen_height, float screen_width = -1.f) {
   if (!entity.has<HasLabel>() || !entity.has<UIComponent>())
     return std::nullopt;
   const HasLabel &hasLabel = entity.get<HasLabel>();
@@ -1161,7 +1172,8 @@ resolved_text_origin(const Entity &entity,
   if (cmp.font_size_explicitly_set) {
     const float uis = imm::ThemeDefaults::get().theme.ui_scale;
     explicit_fs = resolve_to_pixels(cmp.font_size, screen_height,
-                                    cmp.resolved_scaling_mode, uis);
+                                    cmp.resolved_scaling_mode, uis,
+                                    screen_height, screen_width);
   }
   const Vector2Type inset = resolve_text_inset(theme, hasLabel.text_inset);
   RectangleType label_rect = detail::apply_text_offset(
@@ -1170,7 +1182,7 @@ resolved_text_origin(const Entity &entity,
   const TextPositionResult pos = position_text_ex(
       fm, hasLabel.label.c_str(), label_rect, hasLabel.alignment, inset,
       explicit_fs, hasLabel.letter_spacing, hasLabel.text_overflow, false,
-      detail::resolved_line_height(hasLabel, cmp, screen_height),
+      detail::resolved_line_height(hasLabel, cmp, screen_height, screen_width),
       hasLabel.effects());
   return ResolvedTextOrigin{
       .origin = Vector2Type{pos.rect.x, pos.rect.y},
@@ -1662,7 +1674,8 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
     // Ride an outer view's scroll the same way the frame around us does.
     const RectangleType view = detail::apply_ancestor_transform(entity, cmp.rect());
     const auto metrics = scrollbar_metrics(
-        scroll, cmp.resolved_scaling_mode, context.screen_height);
+        scroll, cmp.resolved_scaling_mode, context.screen_height,
+        context.theme.ui_scale, context.screen_width);
     const auto [has_clip, clip] = detail::compute_intersected_clip_rect(entity);
     const float opacity = detail::compute_effective_opacity(entity);
     const auto draw_axis = [&](bool vertical) {
@@ -2160,11 +2173,9 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
     // Custom draw (behind): drawn before the widget's own fill.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().bg)
-      entity.get<HasOnDraw>().bg(RenderPrimitive::DrawContext{
-          draw_rect,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f});
+      entity.get<HasOnDraw>().bg(detail::draw_context(
+          draw_rect, cmp, context.theme.ui_scale, context.screen_width,
+          context.screen_height));
 
     if (const auto fill =
             detail::gradient_fill_for(context, entity, effective_opacity)) {
@@ -2223,7 +2234,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       Border border = entity.template get<HasBorder>().border;
       for (auto *side : {&border.top, &border.right, &border.bottom, &border.left}) {
         side->thickness = pixels(resolve_to_pixels(side->thickness, context.screen_height,
-            cmp.resolved_scaling_mode, context.theme.ui_scale));
+            cmp.resolved_scaling_mode, context.theme.ui_scale,
+            context.screen_height, context.screen_width));
       }
       if (border.has_border()) {
         // Draw a dashed run of small rects along a side rect. Orientation is
@@ -2310,10 +2322,12 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         const auto &theme = imm::ThemeDefaults::get().theme;
         explicit_fs = resolve_font_size(cmp.font_size, context.screen_height,
                                         cmp.resolved_scaling_mode, theme.ui_scale,
-                                        theme.text_scale);
+                                        theme.text_scale,
+                                        context.screen_height,
+                                        context.screen_width);
       }
       const float label_line_h = detail::resolved_line_height(
-          hasLabel, cmp, context.screen_height);
+          hasLabel, cmp, context.screen_height, context.screen_width);
 
       const Vector2Type immediate_inset =
           resolve_text_inset(detail::theme_for(entity, context.theme), hasLabel.text_inset);
@@ -2431,11 +2445,9 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
     // Custom draw (on top): drawn after all of the widget's own primitives.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().fg)
-      entity.get<HasOnDraw>().fg(RenderPrimitive::DrawContext{
-          draw_rect,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f});
+      entity.get<HasOnDraw>().fg(detail::draw_context(
+          draw_rect, cmp, context.theme.ui_scale, context.screen_width,
+          context.screen_height));
 
     pop_rotation();
   }
@@ -2852,12 +2864,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // Custom draw (behind): enqueued before the fill so it renders under the
     // widget; the fn pointer is stable on the HasOnDraw component for the frame.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().bg) {
-      buffer.add_custom(
-          draw_rect, &entity.get<HasOnDraw>().bg.fn,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f,
-          layer, entity.id, rotation, world_center_x, world_center_y);
+      const auto draw = detail::draw_context(
+          draw_rect, cmp, context.theme.ui_scale, context.screen_width,
+          context.screen_height);
+      buffer.add_custom(draw_rect, &entity.get<HasOnDraw>().bg.fn,
+                        draw.scale, layer, entity.id, rotation,
+                        world_center_x, world_center_y, draw.design_scale);
     }
 
     if (const auto fill =
@@ -2924,7 +2936,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       Border border = entity.template get<HasBorder>().border;
       for (auto *side : {&border.top, &border.right, &border.bottom, &border.left}) {
         side->thickness = pixels(resolve_to_pixels(side->thickness, context.screen_height,
-            cmp.resolved_scaling_mode, context.theme.ui_scale));
+            cmp.resolved_scaling_mode, context.theme.ui_scale,
+            context.screen_height, context.screen_width));
       }
       if (border.has_border()) {
         // Add a dashed run of small rects along a side rect. Orientation is
@@ -3025,10 +3038,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         const auto &theme = imm::ThemeDefaults::get().theme;
         explicit_fs = resolve_font_size(cmp.font_size, context.screen_height,
                                         cmp.resolved_scaling_mode, theme.ui_scale,
-                                        theme.text_scale);
+                                        theme.text_scale,
+                                        context.screen_height,
+                                        context.screen_width);
       }
       const float label_line_h = detail::resolved_line_height(
-          hasLabel, cmp, context.screen_height);
+          hasLabel, cmp, context.screen_height, context.screen_width);
 
       const Vector2Type label_inset =
           resolve_text_inset(detail::theme_for(entity, context.theme), hasLabel.text_inset);
@@ -3396,12 +3411,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     // Custom draw (on top): enqueued after all of the widget's own primitives.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().fg) {
-      buffer.add_custom(
-          draw_rect, &entity.get<HasOnDraw>().fg.fn,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f,
-          layer, entity.id, rotation, world_center_x, world_center_y);
+      const auto draw = detail::draw_context(
+          draw_rect, cmp, context.theme.ui_scale, context.screen_width,
+          context.screen_height);
+      buffer.add_custom(draw_rect, &entity.get<HasOnDraw>().fg.fn,
+                        draw.scale, layer, entity.id, rotation,
+                        world_center_x, world_center_y, draw.design_scale);
     }
   }
 

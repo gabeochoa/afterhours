@@ -42,12 +42,16 @@ inline float measure_screen_dim(Axis axis) {
 
 // Padding and margin are Sizes too, and percent ones resolve against the space
 // the caller says is available.
-inline float measure_edge(const Size &s, float available, float screen_dim) {
+inline float measure_edge(const Size &s, float available, float screen_dim,
+                          ScalingMode mode, float ui_scale) {
   switch (s.dim) {
   case Dim::Pixels:
-    return s.value;
+  case Dim::Design:
+  case Dim::NativePixels:
   case Dim::ScreenPercent:
-    return resolve_to_pixels(s, screen_dim, measure_screen_dim(Axis::Y));
+    return resolve_to_pixels(s, screen_dim, mode, ui_scale,
+                             measure_screen_dim(Axis::Y),
+                             measure_screen_dim(Axis::X));
   case Dim::Percent:
     return s.value * available;
   case Dim::Text:
@@ -63,8 +67,7 @@ inline float measure_edge(const Size &s, float available, float screen_dim) {
 
 /// The size `config` would resolve to inside `available_w` x `available_h`.
 ///
-/// Answers the dimensions that need no tree: Pixels, ScreenPercent, Percent of
-/// what you pass in, and Text measured from the config's own label. Children
+/// No-tree dimensions, Percent of what you pass in, and Text measured from the config's own label. Children
 /// and Expand are answers about siblings that do not exist yet, so they come
 /// back as 0 -- measure those by measuring what goes in them.
 inline MeasuredConfig measure_config(const ComponentConfig &config,
@@ -73,18 +76,19 @@ inline MeasuredConfig measure_config(const ComponentConfig &config,
   const Theme &theme = ThemeDefaults::get().theme;
   const float screen_w = detail::measure_screen_dim(Axis::X);
   const float screen_h = detail::measure_screen_dim(Axis::Y);
+  const ScalingMode mode =
+      config.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode);
 
   const float font_px =
       resolve_font_size(config.font_size, screen_h,
-                        config.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode),
-                        theme.ui_scale, theme.text_scale);
+                        mode, theme.ui_scale, theme.text_scale, screen_h,
+                        screen_w);
   // A pinned line height replaces the measured one, matching the layout.
   const float line_px =
       config.text_area_line_height.has_value()
           ? resolve_to_pixels(
                 *config.text_area_line_height, screen_h,
-                config.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode),
-                theme.ui_scale)
+                mode, theme.ui_scale, screen_h, screen_w)
           : 0.f;
   // The renderer reserves this inside the box, and Dim::Text charges for it,
   // so a measurement that skipped it would be short by both sides.
@@ -95,9 +99,11 @@ inline MeasuredConfig measure_config(const ComponentConfig &config,
                              bool is_x) -> float {
     switch (s.dim) {
     case Dim::Pixels:
-      return s.value;
+    case Dim::Design:
+    case Dim::NativePixels:
     case Dim::ScreenPercent:
-      return resolve_to_pixels(s, screen_dim, screen_h);
+      return resolve_to_pixels(s, screen_dim, mode, theme.ui_scale, screen_h,
+                               screen_w);
     case Dim::Percent:
       return s.value * available;
     case Dim::Text: {
@@ -137,12 +143,12 @@ inline MeasuredConfig measure_config(const ComponentConfig &config,
   MeasuredConfig out;
   out.size = {axis_size(config.size.x_axis, available_w, screen_w, true),
               axis_size(config.size.y_axis, available_h, screen_h, false)};
-  out.margin = {detail::measure_edge(config.margin.left, available_w, screen_w) +
+  out.margin = {detail::measure_edge(config.margin.left, available_w, screen_w, mode, theme.ui_scale) +
                     detail::measure_edge(config.margin.right, available_w,
-                                         screen_w),
-                detail::measure_edge(config.margin.top, available_h, screen_h) +
+                                         screen_w, mode, theme.ui_scale),
+                detail::measure_edge(config.margin.top, available_h, screen_h, mode, theme.ui_scale) +
                     detail::measure_edge(config.margin.bottom, available_h,
-                                         screen_h)};
+                                         screen_h, mode, theme.ui_scale)};
   return out;
 }
 

@@ -63,6 +63,17 @@ struct HasMenuState : BaseComponent {
 };
 
 namespace detail {
+inline float menu_px(HasUIContext auto &ctx, const ComponentConfig &config,
+                     const Size &size, float fallback) {
+  if (!resolves_without_tree(size.dim) || size.value <= 0.f)
+    return fallback;
+  return resolve_to_logical_pixels(
+      size, ctx.screen_height,
+      config.scaling_mode.value_or(
+          ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode)),
+      ctx.screen_height, ctx.screen_width);
+}
+
 template <typename Ctx>
 bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
   if (!state.was_open_last_frame) return !open;
@@ -126,11 +137,10 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
     return kNoMenuSelection;
   }
 
-  const float item_h = config.size.y_axis.value > 0.f
-                           ? config.size.y_axis.value
-                           : default_component_size.y;
+  const float item_h =
+      detail::menu_px(ctx, config, config.size.y_axis, default_component_size.y);
   const float width =
-      config.size.x_axis.value > 0.f ? config.size.x_axis.value : anchor.width;
+      detail::menu_px(ctx, config, config.size.x_axis, anchor.width);
 
   float total_h = 0.f;
   size_t longest_shortcut = 0;
@@ -181,7 +191,9 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
   // A border draws inside the panel rect and layout does not inset children,
   // so without this the rows paint over three of its four edges.
   const float bw = config.border_config.has_value()
-                       ? config.border_config->top.thickness.value
+                       ? detail::menu_px(ctx, config,
+                                         config.border_config->top.thickness,
+                                         0.f)
                        : 0.f;
 
   auto list_config =
@@ -221,10 +233,11 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
       ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode);
   const float row_pad = resolve_to_pixels(row_pad_left, ctx.screen_height,
                                           scaling, ctx.theme.ui_scale,
-                                          ctx.screen_height);
+                                          ctx.screen_height, ctx.screen_width);
   const float row_pad_y = resolve_to_pixels(row_pad_top, ctx.screen_height,
                                             scaling, ctx.theme.ui_scale,
-                                            ctx.screen_height);
+                                            ctx.screen_height,
+                                            ctx.screen_width);
 
   int chosen = kNoMenuSelection;
   int index = 0;
@@ -453,10 +466,9 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   if (final_frame) open = false;
 
   const float width =
-      config.size.x_axis.value > 0.f ? config.size.x_axis.value : anchor.width;
-  const float height = config.size.y_axis.value > 0.f
-                           ? config.size.y_axis.value
-                           : default_component_size.y;
+      detail::menu_px(ctx, config, config.size.x_axis, anchor.width);
+  const float height =
+      detail::menu_px(ctx, config, config.size.y_axis, default_component_size.y);
 
   const auto placed = overlay::place(anchor, width, height, ctx.screen_width,
                                      ctx.screen_height, preferred);

@@ -92,12 +92,10 @@ static void update_main_label(Entity &slider_entity,
 }
 
 static float slider_size_px(const Size &sz, float track_w, float screen_w,
-                            float screen_h) {
+                            float screen_h, ScalingMode mode, float ui_scale) {
   if (sz.dim == Dim::Percent)
     return sz.value * track_w;
-  if (sz.dim == Dim::Pixels)
-    return sz.value;
-  return resolve_to_pixels(sz, screen_w, screen_h);
+  return resolve_to_pixels(sz, screen_w, mode, ui_scale, screen_h, screen_w);
 }
 
 } // namespace detail
@@ -193,7 +191,12 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
     sliderState.value = detail::sanitize_fraction(owned_value);
 
   // Create value update function
-  auto apply_slider_value = [&sliderState, original_label, handle_label_position, styled, knob_size](
+  const ScalingMode slider_scaling =
+      slider_bg.get<UIComponent>().resolved_scaling_mode;
+  const float slider_screen_w = ctx.screen_width;
+  const float slider_screen_h = ctx.screen_height;
+  const float slider_ui_scale = ctx.theme.ui_scale;
+  auto apply_slider_value = [&sliderState, original_label, handle_label_position, styled, knob_size, slider_scaling, slider_screen_w, slider_screen_h, slider_ui_scale](
                                 Entity &target, float new_value_pct) {
     if (!std::isfinite(new_value_pct))
       return; // degenerate maths (e.g. 0-width track) keeps the old value
@@ -210,7 +213,9 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
       UIComponent &child_cmp = child.get<UIComponent>();
       if (styled) {
         const Rectangle r = cmp.rect();
-        const float hw = detail::slider_size_px(knob_size, r.width, 1280.f, 720.f);
+        const float hw = detail::slider_size_px(
+            knob_size, r.width, slider_screen_w, slider_screen_h,
+            slider_scaling, slider_ui_scale);
         const float frac = r.width > 0.f ? hw / r.width : 0.f;
         child_cmp.set_desired_margin(
             percent(sliderState.value * (1.f - frac)), Axis::left);
@@ -249,7 +254,7 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
 
   // Add drag listener
   slider_bg.addComponentIfMissing<ui::HasDragListener>(
-      [apply_slider_value, &sliderState, &ctx, styled, knob_size](Entity &draggable) {
+      [apply_slider_value, &sliderState, &ctx, styled, knob_size, slider_scaling](Entity &draggable) {
         UIComponent &cmp = draggable.get<UIComponent>();
         Rectangle rect = cmp.rect();
         if (draggable.has<HasUIModifiers>())
@@ -259,7 +264,8 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
         rect = world.rect;
         const float handle_w =
             styled ? detail::slider_size_px(knob_size, rect.width,
-                                            ctx.screen_width, ctx.screen_height)
+                                            ctx.screen_width, ctx.screen_height,
+                                            slider_scaling, ctx.theme.ui_scale)
                    : rect.width * 0.25f;
         const float travel = rect.width - handle_w;
         if (travel <= 0.f)
@@ -289,7 +295,7 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
 
   // Warn about tiny widths
   const bool tiny_width =
-      (dim == Dim::Pixels && track_val < 8.0f) ||
+      (is_exact_size(dim) && track_val < 8.0f) ||
       ((dim == Dim::Percent || dim == Dim::ScreenPercent) && track_val < 0.02f);
   if (tiny_width) {
     log_warn("slider width is very small (dim={}, value={:.4f}); slider handle "
@@ -301,9 +307,9 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   const Size handle_left_size = percent(sliderState.value * 0.75f);
 
   const Rectangle prev_rect = slider_bg.get<UIComponent>().rect();
-  const float knob_px = detail::slider_size_px(knob_size, prev_rect.width,
-                                               ctx.screen_width,
-                                               ctx.screen_height);
+  const float knob_px = detail::slider_size_px(
+      knob_size, prev_rect.width, ctx.screen_width, ctx.screen_height,
+      slider_scaling, ctx.theme.ui_scale);
   const float knob_frac =
       prev_rect.width > 0.f
           ? knob_px / prev_rect.width
@@ -697,14 +703,12 @@ ElementResult circular_progress(HasUIContext auto &ctx, EntityParent ep_pair,
 
   if (config.border_config.has_value()) {
     track_color = config.border_config->uniform_color();
-    // Resolve Size to pixels for thickness
-    float screen_height = 720.f;
-    if (auto *pcr = EntityHelper::get_singleton_cmp<
-            window_manager::ProvidesCurrentResolution>()) {
-      screen_height = static_cast<float>(pcr->current_resolution.height);
-    }
-    thickness = resolve_to_pixels(config.border_config->uniform_thickness(),
-                                  screen_height);
+    const float screen_height = detail::measure_screen_dim(Axis::Y);
+    thickness = resolve_to_pixels(
+        config.border_config->uniform_thickness(), screen_height,
+        entity.template get<UIComponent>().resolved_scaling_mode,
+        ctx.theme.ui_scale, screen_height,
+        detail::measure_screen_dim(Axis::X));
   }
 
   // Store state on entity for rendering
@@ -1030,12 +1034,16 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
 
   if (config.flex_gap.value == 0.f)
     config.with_gap(pixels(STAR_GAP));
-  const float gap = resolve_to_pixels(config.flex_gap, ctx.screen_width,
-                                      ctx.screen_height);
-  auto pad_px = [](const Size &s, float screen_w, float screen_h) {
-    return s.dim == Dim::Pixels || s.dim == Dim::ScreenPercent
-               ? resolve_to_pixels(s, screen_w, screen_h)
-               : 0.f;
+  const ScalingMode rating_scaling =
+      config.scaling_mode.value_or(
+          ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode));
+  const auto logical = [&](const Size &size) {
+    return resolve_to_logical_pixels(size, ctx.screen_width, rating_scaling,
+                                     ctx.screen_height, ctx.screen_width);
+  };
+  const float gap = logical(config.flex_gap);
+  auto pad_px = [&](const Size &s, float, float) {
+    return resolves_without_tree(s.dim) ? logical(s) : 0.f;
   };
   const float pad_x = pad_px(config.padding.left, ctx.screen_width,
                              ctx.screen_height) +
@@ -1047,12 +1055,12 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
                              ctx.screen_height);
 
   float star = DEFAULT_STAR;
-  if (!config.size.is_default && config.size.y_axis.dim == Dim::Pixels &&
+  if (!config.size.is_default && is_exact_size(config.size.y_axis.dim) &&
       config.size.y_axis.value > 0.f)
-    star = std::max(0.f, config.size.y_axis.value - pad_y);
-  if (!config.size.is_default && config.size.x_axis.dim == Dim::Pixels &&
+    star = std::max(0.f, logical(config.size.y_axis) - pad_y);
+  if (!config.size.is_default && is_exact_size(config.size.x_axis.dim) &&
       config.size.x_axis.value > 0.f) {
-    const float avail = config.size.x_axis.value - pad_x -
+    const float avail = logical(config.size.x_axis) - pad_x -
                         gap * static_cast<float>(max_value - 1);
     star = std::min(star,
                     std::max(0.f, avail / static_cast<float>(max_value)));

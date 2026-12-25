@@ -304,11 +304,13 @@ struct ValidateComponentContrast : System<UIComponent, HasColor, HasLabel> {
 // Validates minimum font size for readability
 struct ValidateMinFontSize : System<UIComponent, HasLabel> {
   float screen_height = 720.f;
+  float screen_width = 1280.f;
 
   virtual void once(float) override {
     if (auto *pcr = EntityHelper::get_singleton_cmp<
             window_manager::ProvidesCurrentResolution>()) {
       screen_height = static_cast<float>(pcr->current_resolution.height);
+      screen_width = static_cast<float>(pcr->current_resolution.width);
     }
   }
 
@@ -326,7 +328,8 @@ struct ValidateMinFontSize : System<UIComponent, HasLabel> {
     float font_size = resolve_font_size(
         cmp.font_size, screen_height, cmp.resolved_scaling_mode,
         imm::ThemeDefaults::get().theme.ui_scale,
-        imm::ThemeDefaults::get().theme.text_scale);
+        imm::ThemeDefaults::get().theme.text_scale, screen_height,
+        screen_width);
 
     if (font_size < config.min_font_size) {
       std::string label_hint;
@@ -353,7 +356,6 @@ struct ValidateMinFontSize : System<UIComponent, HasLabel> {
 };
 
 // Validates that UI components use resolution-relative sizing (screen_pct,
-// h720, percent) instead of fixed pixels. Components using Dim::Pixels for
 // their size, padding, margin, or font size won't scale correctly across
 // different screen resolutions.
 struct ValidateResolutionIndependence : System<AutoLayoutRoot, UIComponent> {
@@ -448,7 +450,7 @@ struct ValidateResolutionIndependence : System<AutoLayoutRoot, UIComponent> {
 
       std::string msg =
           "Uses fixed pixels instead of resolution-relative units" + name_hint +
-          ": " + fields + ". Use h720(), screen_pct(), or percent() instead.";
+          ": " + fields + ". Use design_px(), h720(), screen_pct(), or percent() instead.";
 
       report_violation(config, "ResolutionIndependence", msg, cmp.id, 0.7f);
 

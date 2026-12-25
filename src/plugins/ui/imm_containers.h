@@ -162,8 +162,15 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     // Flip above the trigger when the tray would run off the bottom. Options
     // are uniform, so the height is known before layout.
     const RectangleType anchor = entity.template get<UIComponent>().rect();
-    const float row_height = main_btn.cmp().height() > 0.f
-        ? main_btn.cmp().height() : config.size.y_axis.value;
+    const float row_height =
+        main_btn.cmp().height() > 0.f
+            ? main_btn.cmp().height()
+            : resolves_without_tree(config.size.y_axis.dim)
+                  ? resolve_to_pixels(
+                        config.size.y_axis, ctx.screen_height,
+                        main_btn.cmp().resolved_scaling_mode, ctx.theme.ui_scale,
+                        ctx.screen_height, ctx.screen_width)
+                  : default_component_size.y;
     const float available = std::max(anchor.y, ctx.screen_height - anchor.y - anchor.height);
     const float tray_h = std::min(static_cast<float>(options.size()) * row_height,
                                   std::max(1.f, available));
@@ -522,12 +529,16 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
   config.with_color_usage(Theme::Usage::Secondary);
   const bool user_padding = config.padding_explicitly_set;
   constexpr float TRACK_PAD = 3.f;
+  const Size track_pad = is_exact_size(config.size.y_axis.dim)
+                             ? with_value(config.size.y_axis, TRACK_PAD)
+                             : pixels(TRACK_PAD);
   if (!user_padding)
-    config.with_padding(Padding::all(pixels(TRACK_PAD)));
+    config.with_padding(Padding::all(track_pad));
   Size segment_height = config.size.y_axis;
-  if (!user_padding && config.size.y_axis.dim == Dim::Pixels)
-    segment_height =
-        pixels(std::max(1.f, config.size.y_axis.value - TRACK_PAD * 2.f));
+  if (!user_padding && is_exact_size(config.size.y_axis.dim))
+    segment_height = with_value(
+        config.size.y_axis,
+        std::max(1.f, config.size.y_axis.value - TRACK_PAD * 2.f));
   init_component(ctx, ep_pair, config, ComponentType::SegmentedControl, false,
                  "segmented_control");
   HasTray &tray = detail::init_widget_tray(entity, config.disabled);
@@ -629,19 +640,18 @@ ElementResult decorative_frame(
     }
   }
 
-  // Resolve screen height for sizing
-  float screen_height = 720.f;
-  if (auto *pcr = EntityHelper::get_singleton_cmp<
-          window_manager::ProvidesCurrentResolution>()) {
-    screen_height = static_cast<float>(pcr->current_resolution.height);
-  }
+  const float screen_height = detail::measure_screen_dim(Axis::Y);
+  const float screen_width = detail::measure_screen_dim(Axis::X);
+  const ScalingMode scaling =
+      ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode);
 
   // Get frame thickness from border config or use responsive default
   Size frame_thickness_size = config.border_config.has_value()
                                   ? config.border_config->uniform_thickness()
                                   : h720(12.0f);
-  float frame_thickness =
-      resolve_to_pixels(frame_thickness_size, screen_height);
+  float frame_thickness = resolve_to_logical_pixels(
+      frame_thickness_size, screen_height, scaling, screen_height,
+      screen_width);
 
   // Determine colors
   // Frame color: from border config, or derive from theme
@@ -718,8 +728,8 @@ ElementResult decorative_frame(
       Size corner_size = h720(8.0f);
       // Sit the accents on the frame band, clear of the rounded corner arc.
       Size corner_offset = pixels(frame_thickness);
-      float corner_size_px = resolve_to_pixels(corner_size, screen_height);
-      float corner_offset_px = resolve_to_pixels(corner_offset, screen_height);
+      float corner_size_px = resolve_to_logical_pixels(corner_size, screen_height, scaling, screen_height, screen_width);
+      float corner_offset_px = resolve_to_logical_pixels(corner_offset, screen_height, scaling, screen_height, screen_width);
       Color corner_color = colors::darken(frame_color, 0.85f);
 
       // Top-left corner
@@ -796,7 +806,7 @@ ElementResult decorative_frame(
     // (uses fixed pixel sizes to ensure edges stay within bounds)
     if (has_computed_size) {
       Size edge = h720(3.0f);
-      float edge_px = resolve_to_pixels(edge, screen_height);
+      float edge_px = resolve_to_logical_pixels(edge, screen_height, scaling, screen_height, screen_width);
 
       // Shadow edge top (spans full width)
       div(ctx, mk(entity, 1),
