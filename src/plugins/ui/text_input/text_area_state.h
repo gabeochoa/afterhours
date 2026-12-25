@@ -92,6 +92,30 @@ struct HasTextAreaStateT : HasTextInputStateT<Storage> {
     scroll_offset_y = std::max(0.f, std::min(scroll_offset_y, max_scroll));
   }
 
+  static constexpr float kHorizontalScrollMargin = 4.f;
+
+  static float max_scroll_x(float viewport_width, float content_width) {
+    return std::max(0.f, content_width + kHorizontalScrollMargin -
+                             viewport_width);
+  }
+
+  void clamp_scroll_x(float viewport_width, float content_width) {
+    this->scroll_offset_x =
+        std::clamp(this->scroll_offset_x, 0.f,
+                   max_scroll_x(viewport_width, content_width));
+  }
+
+  void ensure_cursor_visible_x(float caret_x, float viewport_width,
+                               float content_width) {
+    if (caret_x - this->scroll_offset_x >
+        viewport_width - kHorizontalScrollMargin)
+      this->scroll_offset_x =
+          caret_x - viewport_width + kHorizontalScrollMargin;
+    if (caret_x - this->scroll_offset_x < kHorizontalScrollMargin)
+      this->scroll_offset_x = caret_x - kHorizontalScrollMargin;
+    clamp_scroll_x(viewport_width, content_width);
+  }
+
   /// Ensure cursor is visible by adjusting scroll offset
   void ensure_cursor_visible(float viewport_height) {
     auto pos = cursor_position_rc();
