@@ -10,10 +10,10 @@
 
 namespace afterhours {
 
-// Owned world bound for whole step/advance/run_until; outside, use collection() or bind it.
+// Owned world bound during step/advance/run_until; outside, use collection().
 // Fixed then update, no render. Cleanup once after call; pause defers sweep.
-// Pause/finish stop before next tick; same-driver calls/reset inside a system ignored.
-// Reset restarts ids process-wide; systems/step/speed survive, their state is not cleared.
+// Pause/finish stop before next tick; reentrant same-driver calls ignored.
+// Reset restarts ids process-wide; systems/state/step/speed survive.
 struct SimulationDriver {
     enum class State { Idle, Running, Paused, Finished };
 
