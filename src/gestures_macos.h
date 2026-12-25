@@ -1,8 +1,6 @@
 #pragma once
 
-// macOS trackpad gestures; points are top-left logical, converted to content
-// space by input::. Raylib needs AFTER_HOURS_ENABLE_MACOS_GESTURES and
-// -fblocks -framework AppKit; the sokol backend installs its own monitor.
+// Top-left logical points; raylib: gesture macro, -fblocks, AppKit.
 
 #include <cstdint>
 #include <mutex>
@@ -20,7 +18,7 @@ enum class Phase { None, Began, Changed, Ended, Cancelled };
 
 struct TrackedGesture {
   Phase phase = Phase::None;
-  float anchor_x = 0.f, anchor_y = 0.f; // where it began
+  float anchor_x = 0.f, anchor_y = 0.f;
   float x = 0.f, y = 0.f;
   float cumulative = 0.f; // since it began (magnification, or degrees)
   float delta = 0.f;      // this frame's, the same for every reader
