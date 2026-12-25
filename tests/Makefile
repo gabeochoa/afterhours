@@ -179,6 +179,7 @@ ALL_TESTS := \
 	input_device_activity_test \
 	input_activity_snapshot_test \
 	input_chord_specificity_test \
+	input_exact_chord_test \
 	input_enum_actions_test \
 	mouse_injection_parity_test \
 	mouse_press_edge_test \
@@ -585,6 +586,7 @@ RAYLIB_TESTS := \
 	mouse_press_edge_test \
 	input_axis_edge_test \
 	input_overlay_test \
+	input_exact_chord_test \
 	render_capture_test \
 	texture_rgba_io_test \
 	presented_frame_test \
@@ -715,7 +717,7 @@ $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_ax
 # functions: duplicate symbols against a static-only install. Keep just the
 # platform frameworks (either raylib spelling is stripped, so this holds on
 # Linux too).
-$(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test $(OUT)/input_overlay_test $(OUT)/mouse_press_edge_test: LDFLAGS_T = $(subst -lraylib,,$(subst $(RAYLIB_LIB)/libraylib.a,,$(LDFLAGS_RAYLIB)))
+$(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test $(OUT)/input_overlay_test $(OUT)/input_exact_chord_test $(OUT)/mouse_press_edge_test: LDFLAGS_T = $(subst -lraylib,,$(subst $(RAYLIB_LIB)/libraylib.a,,$(LDFLAGS_RAYLIB)))
 
 $(OUT)/text_input_no_host_enum_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/middle_click_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
