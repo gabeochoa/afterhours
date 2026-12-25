@@ -7,7 +7,7 @@
 namespace afterhours {
 
 namespace path_glob_detail {
-// One path segment: * ? [abc] [a-z] [!a]. A malformed class is a literal [.
+// A malformed class is a literal [.
 inline bool segment_matches(std::string_view pat, std::string_view text) {
   std::vector<std::vector<char>> memo(pat.size() + 1,
                                       std::vector<char>(text.size() + 1, -1));
@@ -56,7 +56,7 @@ inline std::vector<std::string_view> segments(std::string_view value) {
 }
 }
 
-// ** crosses directories including none; byte-wise, case-sensitive, '/' only.
+// '/' separators only, even on Windows.
 inline bool path_glob_matches(std::string_view pattern, std::string_view path) {
   const auto patterns = path_glob_detail::segments(pattern);
   const auto parts = path_glob_detail::segments(path);

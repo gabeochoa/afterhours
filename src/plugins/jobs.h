@@ -151,7 +151,7 @@ public:
     return submit_impl({}, std::move(work), std::move(deliver), priority);
   }
 
-  // Duplicate returns live id; key frees before delivery/cancel, refusal claims nothing.
+  // The key frees before delivery, so delivery can resubmit.
   template <class Work, class Deliver>
   std::optional<JobId> submit_keyed(std::string_view key, Work work,
                                     Deliver deliver,

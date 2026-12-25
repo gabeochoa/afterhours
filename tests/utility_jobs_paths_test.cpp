@@ -20,16 +20,16 @@ static bool eventually(auto pred) {
 }
 int main() {
   CHECK(path_glob_matches("src/**/*.h", "src/a/b.h"));
-  CHECK(path_glob_matches("src/**/*.h", "src/b.h")); // ** takes no directory too
+  CHECK(path_glob_matches("src/**/*.h", "src/b.h"));
   CHECK(!path_glob_matches("src/*.h", "src/a/b.h"));
   CHECK(path_glob_matches("*.h", ".hidden.h"));
   CHECK(path_glob_matches("a?c", "abc")); CHECK(!path_glob_matches("a?c", "ac"));
   CHECK(path_glob_matches("[abc].txt", "b.txt"));
   CHECK(path_glob_matches("[a-z].txt", "q.txt"));
-  CHECK(!path_glob_matches("[a-z].txt", "Q.txt")); // case-sensitive
+  CHECK(!path_glob_matches("[a-z].txt", "Q.txt"));
   CHECK(path_glob_matches("[!a-z].txt", "Q.txt"));
   CHECK(path_glob_matches("[]a].txt", "].txt"));
-  CHECK(path_glob_matches("[abc", "[abc")); // malformed class is literal
+  CHECK(path_glob_matches("[abc", "[abc"));
   CHECK(path_glob_matches("**", "a/b/c")); CHECK(path_glob_matches("", ""));
   CHECK(!path_glob_matches("", "a")); CHECK(!path_glob_matches("a/", "a"));
   CHECK(path_glob_matches("a/**/b/**/c", "a/x/y/b/c"));
@@ -47,7 +47,7 @@ int main() {
   CHECK(pool.submit_keyed("thumb:1", blocking(2), deliver) == first);
   auto queued = pool.submit_keyed("thumb:2", blocking(3), deliver);
   CHECK(queued && queued != first);
-  CHECK(pool.submit_keyed("thumb:2", blocking(4), deliver) == queued); // while queued
+  CHECK(pool.submit_keyed("thumb:2", blocking(4), deliver) == queued);
   CHECK(!pool.submit_keyed("", blocking(9), deliver).has_value());
   release = true;
   CHECK(eventually([&]{ return ran == 2; }));
