@@ -1,5 +1,4 @@
 #pragma once
-// A host enum that names no text actions, shared by the fallback keymap tests.
 // Include after ui_test_harness.h and the input injector.
 namespace bare_text {
 using namespace afterhours;

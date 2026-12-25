@@ -1,9 +1,6 @@
 #pragma once
 
-// Modifiers are explicit (0 included): the mapping reading makes 0 permissive
-// so Backspace doesn't claim itself and drop WidgetBack, while the widget
-// fallback matches exactly and lets Shift extend movement rows. No kill ring
-// or Ctrl+O/L; Home/End stay line motion, and emacs rows are empty off macOS.
+// Explicit 0 is permissive in mappings (WidgetBack) and exact in fallback.
 
 #include <cstdint>
 #include <string>
@@ -124,11 +121,11 @@ inline bool leave_unbound(input::ProvidesInputMapping::GameMapping &mapping,
 }
 
 struct KeymapReport {
-    std::vector<std::string> bound;               // named, with keys
-    std::vector<std::string> defaulted;           // not named; library chord
+    std::vector<std::string> bound;
+    std::vector<std::string> defaulted;
     std::vector<std::string> deliberately_unbound; // named, empty row
     std::vector<std::string> forgotten;           // named, no row at all
-    std::vector<std::string> platform_unbound;    // no chord on this platform
+    std::vector<std::string> platform_unbound;
 };
 
 template <typename InputAction>

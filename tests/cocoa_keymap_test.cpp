@@ -83,7 +83,7 @@ struct AreaField {
   }
 };
 
-} // namespace
+}
 
 TEST(both_readings_come_from_one_table) {
   const auto mapping = ui::default_keymap<DefaultAction>();
