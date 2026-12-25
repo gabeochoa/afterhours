@@ -395,7 +395,7 @@ struct ShaderOptions {
   const char *lighting = nullptr;
   bool shadow_map = false;
   bool alpha_to_coverage = false;
-  bool depth_only = false; // load_shadow_caster_shader's, not a caller's
+  bool depth_only = false; // shader's, not caller's
 };
 
 inline ShaderType load_shader(ShaderOptions options) {

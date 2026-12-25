@@ -241,10 +241,10 @@ inline void apply_lighting(ShaderType shader, const Lighting &l) {
   apply_lighting(shader, l, eye_position::get());
 }
 
-// One directional map (3x3 PCF); it rides raylib's unused occlusion slot.
+// Rides raylib's unused occlusion slot.
 struct ShadowMap {
   raylib::RenderTexture2D target{};
-  MatrixType light_vp{}; // from the last begin_shadow_map
+  MatrixType light_vp{};
   raylib::Camera3D camera{};
   int size = 0;
   float bias = 0.002f;
@@ -269,7 +269,7 @@ inline ShadowView shadow_view(Vector3Type centre, Vector3Type light_direction,
   view.camera.target = centre;
   view.camera.up = std::fabs(d.y) > 0.999f ? Vector3Type{0, 0, 1}
                                             : Vector3Type{0, 1, 0};
-  view.camera.fovy = radius * 2.f; // orthographic height, in units
+  view.camera.fovy = radius * 2.f; // orthographic height
   view.camera.projection = raylib::CAMERA_ORTHOGRAPHIC;
   view.near_plane = std::max(0.1f, distance - radius * 1.2f);
   view.far_plane = distance + radius * 1.2f;

@@ -202,8 +202,8 @@ int main() {
     cam.projection = raylib::CAMERA_PERSPECTIVE;
     auto shoot = [&](ShaderType shader, bool coverage) {
       auto out = raylib::LoadRenderTexture(W, H);
-      raylib::BeginTextureMode(out);       // viewport and matrices
-      glBindFramebuffer(0x8D40, fbo);      // ...into the multisampled one
+      raylib::BeginTextureMode(out);
+      glBindFramebuffer(0x8D40, fbo); // FRAMEBUFFER
       raylib::ClearBackground({0, 0, 255, 255});
       raylib::BeginMode3D(cam);
       hoc::draw_instanced(s.cards, shader, &one, 1, cam,
@@ -211,7 +211,7 @@ int main() {
                                            .alpha_to_coverage = coverage});
       raylib::EndMode3D();
       glBindFramebuffer(0x8CA8, fbo);      // READ
-      glBindFramebuffer(0x8CA9, out.id);   // DRAW: resolve
+      glBindFramebuffer(0x8CA9, out.id); // DRAW
       glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, 0x4000, 0x2600);
       glBindFramebuffer(0x8D40, out.id);
       raylib::EndTextureMode();
