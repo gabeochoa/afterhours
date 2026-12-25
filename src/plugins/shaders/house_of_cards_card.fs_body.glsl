@@ -1,0 +1,88 @@
+vec3 up_for(vec3 d) { return abs(d.y) > 0.999 ? vec3(0, 0, 1) : vec3(0, 1, 0); }
+vec2 sgn(vec2 v) { return vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0); }
+
+vec3 octa_decode(vec2 uv) {
+  vec2 p = uv * 2.0 - 1.0;
+  vec3 n = vec3(p.x, 1.0 - abs(p.x) - abs(p.y), p.y);
+  if (n.y < 0.0) n.xz = (1.0 - abs(n.zx)) * sgn(n.xz);
+  return normalize(n);
+}
+
+vec2 octa_encode(vec3 d) {
+  d /= abs(d.x) + abs(d.y) + abs(d.z);
+  vec2 p = d.xz;
+  if (d.y < 0.0) p = (1.0 - abs(d.zx)) * sgn(d.xz);
+  return p * 0.5 + 0.5;
+}
+
+vec3 view_dir(int k) {
+  return octa_decode(vec2(k % grid, k / grid) / float(grid - 1));
+}
+
+// Fixed-point: intersect at h, move h to baked depth, repeat.
+vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
+  hit = vec3(0.0);
+  n = vec3(0.0);
+  vec3 dk = view_dir(k);
+  vec3 rk = normalize(cross(up_for(dk), dk));
+  vec3 uk = cross(dk, rk);
+  vec2 origin = vec2(k % grid, k / grid);
+  float ht = 0.5 / float(tile);
+  float denom = dot(D, dk);
+  if (abs(denom) < 1e-4) return vec4(0.0);
+  float h = 0.0;
+  vec2 uv = vec2(0.0);
+  vec3 X = vec3(0.0);
+  for (int s = 0; s <= steps; s++) {
+    float t = (h - dot(O - center, dk)) / denom;
+    X = O + t * D - center;
+    uv = vec2(0.5 + dot(X, rk) / (2.0 * radius), 0.5 - dot(X, uk) / (2.0 * radius));
+    if (s == steps) break;
+    vec2 a = (origin + clamp(uv, ht, 1.0 - ht)) / float(grid);
+    h = (texture(depthTex, a).r - 0.5) * 2.0 * radius;
+  }
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
+  vec2 a = (origin + clamp(uv, ht, 1.0 - ht)) / float(grid);
+  vec4 c = texture(texture0, a);
+#ifdef LIT
+  hit = center + X;
+  n = texture(normalTex, a).rgb * 2.0 - 1.0;
+#endif
+  return vec4(c.rgb * c.a, c.a);
+}
+
+void main() {
+  vec3 O = fragCam;
+  vec3 D = normalize(fragPos - fragCam);
+  vec3 v = normalize(fragCam - center);
+  // Blend the view-grid triangle containing the camera.
+  vec2 g = octa_encode(v) * float(grid - 1);
+  vec2 cell = min(floor(g), vec2(grid - 2));
+  vec2 f = g - cell;
+  int i = int(cell.x), j = int(cell.y);
+  int k0, k1, k2;
+  vec3 w;
+  if (f.x + f.y < 1.0) {
+    k0 = j * grid + i; k1 = j * grid + i + 1; k2 = (j + 1) * grid + i;
+    w = vec3(1.0 - f.x - f.y, f.x, f.y);
+  } else {
+    k0 = (j + 1) * grid + i + 1; k1 = (j + 1) * grid + i; k2 = j * grid + i + 1;
+    w = vec3(f.x + f.y - 1.0, 1.0 - f.x, 1.0 - f.y);
+  }
+  vec3 h0, h1, h2, n0, n1, n2;
+  vec4 c0 = sample_view(k0, O, D, h0, n0);
+  vec4 c1 = sample_view(k1, O, D, h1, n1);
+  vec4 c2 = sample_view(k2, O, D, h2, n2);
+  vec4 c = w.x * c0 + w.y * c1 + w.z * c2;
+  if (c.a < 0.5) discard;
+  vec3 albedo = (c.rgb / c.a) * colDiffuse.rgb;
+#ifdef LIT
+  vec3 hit = (w.x * c0.a * h0 + w.y * c1.a * h1 + w.z * c2.a * h2) / c.a;
+  vec3 n = w.x * c0.a * n0 + w.y * c1.a * n1 + w.z * c2.a * n2;
+  vec3 world_pos = (fragModel * vec4(hit, 1.0)).xyz;
+  vec3 world_normal = normalize(fragNormalMat * n);
+  finalColor = vec4(lighting(albedo, world_pos, world_normal), 1.0);
+#else
+  finalColor = vec4(albedo, 1.0);
+#endif
+}

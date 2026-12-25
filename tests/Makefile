@@ -209,6 +209,7 @@ ALL_TESTS := \
 	blend_mode_test \
 	blur_shader_test \
 	shader_fallback_test \
+	shader_files_test \
 	e2e_shader_commands_test \
 	rect_test \
 	math3d_test \
@@ -1072,6 +1073,7 @@ $(OUT)/raylib_fallback_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR
 # Shares the examples' Kenney tree rather than checking in a second copy.
 $(OUT)/models_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_FIXTURE=\"$(realpath ../examples/catalog/3d/tree-large.glb)\"
 $(OUT)/house_of_cards_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/shader_files_test: CXXFLAGS_T += -DAFTERHOURS_SHADERS_DIR=\"$(realpath ../src/plugins/shaders)\"
 $(OUT)/instance_batcher_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/instance_batcher_persist_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 
