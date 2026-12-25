@@ -14,7 +14,7 @@
 #include "../logging.h"
 
 // Default Json targets compile vendor/yyjson/yyjson.c as C.
-// AFTERHOURS_LEVEL_JSON_TYPE substitute needs surface below and std::exception field errors.
+// Substitute needs surface below; field errors throw std::exception.
 #ifndef AFTERHOURS_LEVEL_JSON_TYPE
 #define AFTERHOURS_LEVEL_BUILTIN_JSON
 #include "json.h"
@@ -77,7 +77,7 @@ struct WriteResult {
 class Registry {
 public:
   using Construct = std::function<void(Entity &, const Json &)>;
-  // Registry owns type; guard component reads, missing get<T>() is unrecoverable.
+  // Guard component reads; missing get<T>() is unrecoverable.
   using Write = std::function<void(const Entity &, Json &)>;
 
   bool register_type(std::string name, Construct construct, Write write) {
@@ -93,7 +93,7 @@ public:
 
   void clear() { types.clear(); }
 
-  // Bad records skipped; half-built failures stay visible until sweep.
+  // Half-built failures stay visible until sweep.
   [[nodiscard]] LoadResult load(EntityCollection &collection, const Json &records) const {
     LoadResult out;
     if (!records.is_array()) {
@@ -147,7 +147,7 @@ public:
     return out;
   }
 
-  // Stale errors, cleanup-marked omitted silently, spoofed type rejected.
+  // Cleanup-marked entities are omitted silently.
   [[nodiscard]] WriteResult write_back(const EntityCollection &collection,
                                        const LoadedLevel &loaded) const {
     WriteResult out;
@@ -215,7 +215,6 @@ public:
     return out;
   }
 
-  // Stale skipped: recycled newcomer never marked.
   static void unload(EntityCollection &collection, LoadedLevel &loaded) {
     for (auto &entry : loaded.entries) {
       if (const OptEntity resolved = collection.resolve(entry.handle))

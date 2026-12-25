@@ -175,7 +175,6 @@ int main() {
         wthrow_out.errors[2].kind == level::ErrorKind::WriteFailed,
         "runtime_error and int writes are WriteFailed, JsonError write is InvalidField");
 
-  // Recycled newcomer must never be read or marked.
   level::Registry stale_reg = make_registry();
   EntityCollection coll_stale;
   auto stale = stale_reg.load(coll_stale, level::Json::parse(R"([{"type": "crate", "x": 1.0, "y": 1.0}])"));
