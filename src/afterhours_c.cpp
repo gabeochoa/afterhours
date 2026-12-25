@@ -38,7 +38,9 @@
 #include "plugins/e2e_testing/test_input.h"
 #include "plugins/files.h"
 #include "plugins/key_codes.h"
+#include "plugins/audio_helpers.h"
 #include "plugins/models.h"
+#include "plugins/null_audio.h"
 
 namespace {
 
@@ -1638,6 +1640,22 @@ struct GraphicsState {
 };
 GraphicsState gfx;
 
+struct AudioState {
+  int32_t kind = AH_AUDIO_NONE;
+  std::unique_ptr<null_audio::Device> null_device;
+  uint64_t session = 0;
+  bool opened_by_graphics = false;
+};
+AudioState audio_state;
+
+struct StreamSlot {
+  ah_audio_fill_fn fill = nullptr;
+  void *userdata = nullptr;
+  int32_t channels = 0;
+};
+StreamSlot stream_slots[8];
+
+
 bool target_open() { return gfx.frame_open || gfx.open_texture; }
 
 ah_result need_graphics() {
@@ -1779,6 +1797,9 @@ ah_result ah_graphics_init(const ah_config *config) {
       return invalid("ah_config.struct_size is too small");
     if (gfx.initialized)
       return bad_state("graphics are already initialized in this process");
+    if (config->audio && audio_state.kind != AH_AUDIO_NONE)
+      return bad_state("an audio device is already open, so the graphics "
+                       "config can't open another");
     if (config->display != AH_DISPLAY_WINDOWED &&
         config->display != AH_DISPLAY_HEADLESS)
       return invalid("unknown display mode");
@@ -1827,6 +1848,11 @@ ah_result ah_graphics_init(const ah_config *config) {
     // uncapped_fps, so the facade finishes that job here.
     if (config->uncapped_fps && !graphics::is_headless())
       graphics::set_target_fps(0);
+    if (config->audio && raylib::IsAudioDeviceReady()) {
+      audio_state.kind = AH_AUDIO_REAL;
+      audio_state.session++;
+      audio_state.opened_by_graphics = true;
+    }
     return AH_OK;
   });
 }
@@ -1839,8 +1865,17 @@ ah_result ah_graphics_shutdown(void) {
             need_closed("end the frame or render texture before shutdown");
         r != AH_OK)
       return r;
+    const bool close_audio = audio_state.opened_by_graphics;
     graphics::shutdown();
     gfx = {};
+    if (close_audio) {
+      for (auto &slot : stream_slots)
+        slot = {};
+      audio_state.null_device.reset();
+      audio_state.kind = AH_AUDIO_NONE;
+      audio_state.opened_by_graphics = false;
+      audio_state.session++;
+    }
     return AH_OK;
   });
 }
@@ -3278,6 +3313,652 @@ ah_result ah_draw_vertex_normal(ah_vec3 normal) {
     normal3f(normal.x, normal.y, normal.z);
     return AH_OK;
   });
+}
+
+}
+
+struct ah_sound {
+  int32_t kind = AH_AUDIO_NONE;
+  uint64_t session = 0;
+  SoundType real{};
+  uint64_t voice = 0;
+};
+struct ah_music {
+  int32_t kind = AH_AUDIO_NONE;
+  uint64_t session = 0;
+  MusicType real{};
+  uint64_t voice = 0;
+};
+struct ah_audio_stream {
+  int32_t kind = AH_AUDIO_NONE;
+  uint64_t session = 0;
+  AudioStreamType real{};
+  uint64_t voice = 0;
+  int slot = -1;
+  int32_t channels = 0;
+};
+
+namespace {
+
+template <typename T> ah_result check_audio(const T *handle, const char *what) {
+  if (!handle)
+    return invalid((std::string(what) + " is NULL").c_str());
+  if (audio_state.kind == AH_AUDIO_NONE ||
+      handle->session != audio_state.session || handle->kind != audio_state.kind)
+    return bad_state((std::string("that ") + what +
+                      " belongs to an audio session that already ended")
+                         .c_str());
+  return AH_OK;
+}
+
+ah_result need_audio() {
+  return audio_state.kind == AH_AUDIO_NONE
+             ? bad_state("no audio device is open")
+             : AH_OK;
+}
+ah_result check_gain(float volume) {
+  return finite_nonnegative(volume) ? AH_OK
+                                     : invalid("a volume can't be negative");
+}
+ah_result check_pitch(float pitch) {
+  return std::isfinite(pitch) && pitch > 0
+             ? AH_OK
+             : invalid("a pitch has to be positive");
+}
+ah_result check_pan(float pan) {
+  return std::isfinite(pan) && pan >= 0 && pan <= 1
+             ? AH_OK
+             : invalid("logical pan runs 0 left to 1 right");
+}
+
+struct Decoded {
+  std::vector<float> samples;
+  int sample_rate = 0;
+  int channels = 0;
+};
+
+std::optional<Decoded> decode_audio_file(const char *path) {
+  WaveType wave = afterhours::LoadWave(path);
+  if (!wave.data || !wave.frameCount || !wave.channels || !wave.sampleRate) {
+    if (wave.data)
+      afterhours::UnloadWave(wave);
+    return std::nullopt;
+  }
+  Decoded out;
+  out.sample_rate = static_cast<int>(wave.sampleRate);
+  out.channels = static_cast<int>(wave.channels);
+  const size_t count = static_cast<size_t>(wave.frameCount) * wave.channels;
+  out.samples.resize(count);
+  bool ok = true;
+  if (wave.sampleSize == 8) {
+    const auto *data = static_cast<const unsigned char *>(wave.data);
+    for (size_t i = 0; i < count; i++)
+      out.samples[i] = data[i] / 127.5f - 1.f;
+  } else if (wave.sampleSize == 16) {
+    const auto *data = static_cast<const int16_t *>(wave.data);
+    for (size_t i = 0; i < count; i++)
+      out.samples[i] = data[i] / 32768.f;
+  } else if (wave.sampleSize == 32) {
+    const auto *data = static_cast<const float *>(wave.data);
+    std::copy(data, data + count, out.samples.begin());
+  } else {
+    ok = false;
+  }
+  afterhours::UnloadWave(wave);
+  if (!ok || out.channels > 2)
+    return std::nullopt;
+  return out;
+}
+
+template <int N> void stream_trampoline(void *buffer, unsigned int frames) {
+  StreamSlot &slot = stream_slots[N];
+  if (slot.fill)
+    slot.fill(static_cast<float *>(buffer), static_cast<int32_t>(frames),
+              slot.channels, slot.userdata);
+  else if (buffer)
+    std::memset(buffer, 0,
+                static_cast<size_t>(frames) * std::max(1, slot.channels) *
+                    sizeof(float));
+}
+
+StreamFillCallback trampoline_for(int slot) {
+  static StreamFillCallback table[8] = {
+      &stream_trampoline<0>, &stream_trampoline<1>, &stream_trampoline<2>,
+      &stream_trampoline<3>, &stream_trampoline<4>, &stream_trampoline<5>,
+      &stream_trampoline<6>, &stream_trampoline<7>};
+  return table[slot];
+}
+
+}
+
+extern "C" {
+
+ah_result ah_audio_config_default(ah_audio_config *out_config) {
+  return guarded([&]() -> ah_result {
+    if (!out_config)
+      return invalid("audio config out parameter is NULL");
+    *out_config = {};
+    out_config->struct_size = sizeof(ah_audio_config);
+    out_config->kind = AH_AUDIO_REAL;
+    out_config->sample_rate = 48000;
+    out_config->channels = 2;
+    return AH_OK;
+  });
+}
+
+ah_result ah_audio_open(const ah_audio_config *config) {
+  return guarded([&]() -> ah_result {
+    if (!config || config->struct_size < sizeof(ah_audio_config))
+      return invalid("an audio config with its struct size is required");
+    if (audio_state.kind != AH_AUDIO_NONE)
+      return bad_state("an audio device is already open");
+    if (config->simulate_failure)
+      return fail(AH_ERROR_BACKEND, "simulated missing audio device");
+    if (config->kind == AH_AUDIO_NULL) {
+      if (config->sample_rate <= 0 ||
+          (config->channels != 1 && config->channels != 2))
+        return invalid("a null device wants a positive rate and one or "
+                       "two channels");
+      audio_state.null_device = std::make_unique<null_audio::Device>(
+          config->sample_rate, config->channels);
+      audio_state.kind = AH_AUDIO_NULL;
+    } else if (config->kind == AH_AUDIO_REAL) {
+      afterhours::InitAudioDevice();
+      if (!afterhours::IsAudioDeviceReady())
+        return fail(AH_ERROR_BACKEND, "no audio device could be opened");
+      audio_state.kind = AH_AUDIO_REAL;
+    } else {
+      return invalid("unknown audio device kind");
+    }
+    audio_state.session++;
+    audio_state.opened_by_graphics = false;
+    return AH_OK;
+  });
+}
+
+ah_result ah_audio_close(void) {
+  return guarded([&]() -> ah_result {
+    if (audio_state.kind == AH_AUDIO_NONE)
+      return bad_state("no audio device is open");
+    if (audio_state.kind == AH_AUDIO_REAL)
+      afterhours::CloseAudioDevice();
+    for (auto &slot : stream_slots)
+      slot = {};
+    audio_state.null_device.reset();
+    audio_state.kind = AH_AUDIO_NONE;
+    audio_state.opened_by_graphics = false;
+    audio_state.session++;
+    return AH_OK;
+  });
+}
+
+ah_result ah_audio_info_query(ah_audio_info *out_info) {
+  return guarded([&]() -> ah_result {
+    if (!out_info || out_info->struct_size < sizeof(ah_audio_info))
+      return invalid("audio info wants its struct size set");
+    const uint32_t given = out_info->struct_size;
+    *out_info = {};
+    out_info->struct_size = given;
+    out_info->kind = audio_state.kind;
+    out_info->session = audio_state.session;
+    if (audio_state.kind == AH_AUDIO_NULL) {
+      out_info->ready = 1;
+      out_info->sample_rate = audio_state.null_device->sample_rate;
+      out_info->channels = audio_state.null_device->channels;
+      out_info->master_volume = audio_state.null_device->master_volume;
+      out_info->frames_rendered = audio_state.null_device->frames_rendered;
+    } else if (audio_state.kind == AH_AUDIO_REAL) {
+      out_info->ready = afterhours::IsAudioDeviceReady();
+      out_info->master_volume = afterhours::GetMasterVolume();
+    }
+    return AH_OK;
+  });
+}
+
+ah_result ah_audio_set_master_volume(float volume) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_audio(); r != AH_OK)
+      return r;
+    if (const ah_result r = check_gain(volume); r != AH_OK)
+      return r;
+    if (audio_state.kind == AH_AUDIO_NULL)
+      audio_state.null_device->master_volume = volume;
+    else
+      afterhours::SetMasterVolume(volume);
+    return AH_OK;
+  });
+}
+
+float ah_audio_master_volume(void) {
+  if (audio_state.kind == AH_AUDIO_NULL)
+    return audio_state.null_device->master_volume;
+  return audio_state.kind == AH_AUDIO_REAL ? afterhours::GetMasterVolume() : 0.f;
+}
+
+ah_result ah_audio_render(float *interleaved, int32_t frames) {
+  return guarded([&]() -> ah_result {
+    if (!interleaved || frames < 0)
+      return invalid("a buffer and a frame count are required");
+    if (audio_state.kind != AH_AUDIO_NULL)
+      return fail(AH_ERROR_UNSUPPORTED,
+                  "only a null device renders blocks on request");
+    audio_state.null_device->render(interleaved, frames);
+    return AH_OK;
+  });
+}
+
+ah_result ah_audio_export_wav(const char *path, const float *samples,
+                              size_t length, int32_t sample_rate,
+                              int32_t channels) {
+  return guarded([&]() -> ah_result {
+    if (!path || !samples || !length || sample_rate <= 0 || channels <= 0)
+      return invalid("a path, samples, a rate, and channels are required");
+    return export_wav(path, std::span<const float>(samples, length),
+                      sample_rate, channels)
+               ? AH_OK
+               : fail(AH_ERROR_BACKEND, "the WAV couldn't be written");
+  });
+}
+
+ah_sound *ah_sound_load(const char *path) {
+  return guarded_value<ah_sound *>(nullptr, [&]() -> ah_sound * {
+    if (need_audio() != AH_OK)
+      return nullptr;
+    if (!path || !path[0]) {
+      invalid("a sound path is required");
+      return nullptr;
+    }
+    if (!files::file_exists(path)) {
+      not_found("that sound file isn't there");
+      return nullptr;
+    }
+    auto sound = std::make_unique<ah_sound>();
+    sound->kind = audio_state.kind;
+    sound->session = audio_state.session;
+    if (audio_state.kind == AH_AUDIO_NULL) {
+      auto decoded = decode_audio_file(path);
+      if (!decoded) {
+        fail(AH_ERROR_BACKEND, "the backend couldn't decode that sound");
+        return nullptr;
+      }
+      sound->voice = audio_state.null_device->add_voice(
+          std::move(decoded->samples), decoded->sample_rate,
+          decoded->channels, false);
+      if (!sound->voice)
+        return nullptr;
+    } else {
+      sound->real = afterhours::LoadSound(path);
+      if (!sound->real.stream.buffer) {
+        fail(AH_ERROR_BACKEND, "the backend couldn't load that sound");
+        return nullptr;
+      }
+    }
+    return sound.release();
+  });
+}
+
+ah_sound *ah_sound_from_samples(const float *samples, size_t length,
+                                int32_t sample_rate, int32_t channels) {
+  return guarded_value<ah_sound *>(nullptr, [&]() -> ah_sound * {
+    if (need_audio() != AH_OK)
+      return nullptr;
+    if (!samples || !length || sample_rate <= 0 || channels <= 0 ||
+        channels > 2 || length % channels) {
+      invalid("interleaved samples, a rate, and one or two channels are "
+              "required");
+      return nullptr;
+    }
+    auto sound = std::make_unique<ah_sound>();
+    sound->kind = audio_state.kind;
+    sound->session = audio_state.session;
+    if (audio_state.kind == AH_AUDIO_NULL) {
+      sound->voice = audio_state.null_device->add_voice(
+          std::vector<float>(samples, samples + length), sample_rate,
+          channels, false);
+    } else {
+      sound->real = load_sound_from_samples(
+          std::span<const float>(samples, length), sample_rate, channels);
+      if (!sound->real.stream.buffer) {
+        fail(AH_ERROR_BACKEND, "the backend couldn't make that sound");
+        return nullptr;
+      }
+    }
+    return sound.release();
+  });
+}
+
+void ah_sound_destroy(ah_sound *sound) {
+  if (!sound)
+    return;
+  last_error = {};
+  if (check_audio(sound, "sound") == AH_OK) {
+    if (sound->kind == AH_AUDIO_NULL)
+      audio_state.null_device->remove(sound->voice);
+    else
+      afterhours::UnloadSound(sound->real);
+  }
+  delete sound;
+}
+
+}
+
+namespace {
+
+template <typename T, typename Real, typename Null>
+ah_result audio_op(T *handle, const char *what, Real &&real, Null &&null) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = check_audio(handle, what); r != AH_OK)
+      return r;
+    if (handle->kind == AH_AUDIO_NULL)
+      return null(*audio_state.null_device) ? AH_OK
+                                             : bad_state("that voice is gone");
+    real();
+    return AH_OK;
+  });
+}
+
+}
+
+extern "C" {
+
+ah_result ah_sound_play(ah_sound *s) {
+  return audio_op(s, "sound", [&] { afterhours::PlaySound(s->real); },
+                  [&](auto &d) { return d.play(s->voice); });
+}
+ah_result ah_sound_stop(ah_sound *s) {
+  return audio_op(s, "sound", [&] { afterhours::StopSound(s->real); },
+                  [&](auto &d) { return d.stop(s->voice); });
+}
+ah_result ah_sound_pause(ah_sound *s) {
+  return audio_op(s, "sound", [&] { afterhours::PauseSound(s->real); },
+                  [&](auto &d) { return d.pause(s->voice); });
+}
+ah_result ah_sound_resume(ah_sound *s) {
+  return audio_op(s, "sound", [&] { afterhours::ResumeSound(s->real); },
+                  [&](auto &d) { return d.resume(s->voice); });
+}
+ah_bool ah_sound_is_playing(const ah_sound *s) {
+  if (check_audio(s, "sound") != AH_OK)
+    return 0;
+  return (s->kind == AH_AUDIO_NULL
+              ? audio_state.null_device->is_playing(s->voice)
+              : afterhours::IsSoundPlaying(s->real))
+             ? 1
+             : 0;
+}
+ah_result ah_sound_set_volume(ah_sound *s, float v) {
+  if (check_gain(v) != AH_OK)
+    return last_error.code;
+  return audio_op(s, "sound", [&] { afterhours::SetSoundVolume(s->real, v); },
+                  [&](auto &d) { return d.set_volume(s->voice, v); });
+}
+ah_result ah_sound_set_pitch(ah_sound *s, float v) {
+  if (check_pitch(v) != AH_OK)
+    return last_error.code;
+  return audio_op(s, "sound", [&] { afterhours::SetSoundPitch(s->real, v); },
+                  [&](auto &d) { return d.set_pitch(s->voice, v); });
+}
+ah_result ah_sound_set_pan(ah_sound *s, float v) {
+  if (check_pan(v) != AH_OK)
+    return last_error.code;
+  return audio_op(s, "sound", [&] { afterhours::SetSoundPan(s->real, 1.f - v); },
+                  [&](auto &d) { return d.set_pan(s->voice, v); });
+}
+
+ah_music *ah_music_load(const char *path) {
+  return guarded_value<ah_music *>(nullptr, [&]() -> ah_music * {
+    if (need_audio() != AH_OK)
+      return nullptr;
+    if (!path || !path[0]) {
+      invalid("a music path is required");
+      return nullptr;
+    }
+    if (!files::file_exists(path)) {
+      not_found("that music file isn't there");
+      return nullptr;
+    }
+    auto music = std::make_unique<ah_music>();
+    music->kind = audio_state.kind;
+    music->session = audio_state.session;
+    if (audio_state.kind == AH_AUDIO_NULL) {
+      auto decoded = decode_audio_file(path);
+      if (!decoded) {
+        fail(AH_ERROR_BACKEND, "the backend couldn't decode that music");
+        return nullptr;
+      }
+      music->voice = audio_state.null_device->add_voice(
+          std::move(decoded->samples), decoded->sample_rate,
+          decoded->channels, true);
+    } else {
+      music->real = afterhours::LoadMusicStream(path);
+      if (!music->real.stream.buffer) {
+        fail(AH_ERROR_BACKEND, "the backend couldn't load that music");
+        return nullptr;
+      }
+    }
+    return music.release();
+  });
+}
+
+void ah_music_destroy(ah_music *music) {
+  if (!music)
+    return;
+  last_error = {};
+  if (check_audio(music, "music") == AH_OK) {
+    if (music->kind == AH_AUDIO_NULL)
+      audio_state.null_device->remove(music->voice);
+    else
+      afterhours::UnloadMusicStream(music->real);
+  }
+  delete music;
+}
+
+ah_result ah_music_play(ah_music *m) {
+  return audio_op(m, "music", [&] { afterhours::PlayMusicStream(m->real); },
+                  [&](auto &d) { return d.play(m->voice); });
+}
+ah_result ah_music_stop(ah_music *m) {
+  return audio_op(m, "music", [&] { afterhours::StopMusicStream(m->real); },
+                  [&](auto &d) { return d.stop(m->voice); });
+}
+ah_result ah_music_pause(ah_music *m) {
+  return audio_op(m, "music", [&] { afterhours::PauseMusicStream(m->real); },
+                  [&](auto &d) { return d.pause(m->voice); });
+}
+ah_result ah_music_resume(ah_music *m) {
+  return audio_op(m, "music", [&] { afterhours::ResumeMusicStream(m->real); },
+                  [&](auto &d) { return d.resume(m->voice); });
+}
+ah_result ah_music_update(ah_music *m) {
+  return audio_op(m, "music", [&] { afterhours::UpdateMusicStream(m->real); },
+                  [&](auto &d) { return d.exists(m->voice); });
+}
+ah_bool ah_music_is_playing(const ah_music *m) {
+  if (check_audio(m, "music") != AH_OK)
+    return 0;
+  return (m->kind == AH_AUDIO_NULL
+              ? audio_state.null_device->is_playing(m->voice)
+              : afterhours::IsMusicStreamPlaying(m->real))
+             ? 1
+             : 0;
+}
+ah_result ah_music_set_looping(ah_music *m, ah_bool looping) {
+  return audio_op(m, "music", [&] { m->real.looping = looping != 0; },
+                  [&](auto &d) { return d.set_loop(m->voice, looping != 0); });
+}
+ah_result ah_music_set_volume(ah_music *m, float v) {
+  if (check_gain(v) != AH_OK)
+    return last_error.code;
+  return audio_op(m, "music", [&] { afterhours::SetMusicVolume(m->real, v); },
+                  [&](auto &d) { return d.set_volume(m->voice, v); });
+}
+ah_result ah_music_set_pitch(ah_music *m, float v) {
+  if (check_pitch(v) != AH_OK)
+    return last_error.code;
+  return audio_op(m, "music", [&] { afterhours::SetMusicPitch(m->real, v); },
+                  [&](auto &d) { return d.set_pitch(m->voice, v); });
+}
+ah_result ah_music_set_pan(ah_music *m, float v) {
+  if (check_pan(v) != AH_OK)
+    return last_error.code;
+  return audio_op(m, "music", [&] { afterhours::SetMusicPan(m->real, 1.f - v); },
+                  [&](auto &d) { return d.set_pan(m->voice, v); });
+}
+float ah_music_length_seconds(const ah_music *m) {
+  if (check_audio(m, "music") != AH_OK)
+    return 0.f;
+  return m->kind == AH_AUDIO_NULL
+             ? static_cast<float>(
+                   audio_state.null_device->length_seconds(m->voice))
+             : afterhours::GetMusicTimeLength(m->real);
+}
+float ah_music_time_played(const ah_music *m) {
+  if (check_audio(m, "music") != AH_OK)
+    return 0.f;
+  return m->kind == AH_AUDIO_NULL
+             ? static_cast<float>(
+                   audio_state.null_device->position_seconds(m->voice))
+             : afterhours::GetMusicTimePlayed(m->real);
+}
+ah_result ah_music_seek(ah_music *m, float seconds) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = check_audio(m, "music"); r != AH_OK)
+      return r;
+    if (!finite_nonnegative(seconds))
+      return invalid("a seek position can't be negative");
+    if (m->kind == AH_AUDIO_NULL)
+      return audio_state.null_device->seek(m->voice, seconds)
+                 ? AH_OK
+                 : bad_state("that music voice is gone");
+    afterhours::SeekMusicStream(m->real, seconds);
+    return AH_OK;
+  });
+}
+
+ah_audio_stream *ah_audio_stream_create(int32_t sample_rate, int32_t channels,
+                                        ah_audio_fill_fn fill, void *userdata) {
+  return guarded_value<ah_audio_stream *>(
+      nullptr, [&]() -> ah_audio_stream * {
+        if (need_audio() != AH_OK)
+          return nullptr;
+        if (!fill || sample_rate <= 0 || channels <= 0 || channels > 2) {
+          invalid("a stream wants a callback, a rate, and one or two "
+                  "channels");
+          return nullptr;
+        }
+        auto stream = std::make_unique<ah_audio_stream>();
+        stream->kind = audio_state.kind;
+        stream->session = audio_state.session;
+        stream->channels = channels;
+        if (audio_state.kind == AH_AUDIO_NULL) {
+          if (sample_rate != audio_state.null_device->sample_rate) {
+            fail(AH_ERROR_UNSUPPORTED,
+                 "the null mixer doesn't resample callbacks, so a stream "
+                 "has to match the device rate");
+            return nullptr;
+          }
+          stream->voice = audio_state.null_device->add_stream(
+              channels, [fill, userdata](float *out, int frames, int count) {
+                fill(out, frames, count, userdata);
+              });
+        } else {
+          int slot = -1;
+          for (int i = 0; i < 8; i++)
+            if (!stream_slots[i].fill) {
+              slot = i;
+              break;
+            }
+          if (slot < 0) {
+            fail(AH_ERROR_UNSUPPORTED,
+                 "eight real streams are already open, which is the "
+                 "trampoline pool");
+            return nullptr;
+          }
+          stream_slots[slot] = {fill, userdata, channels};
+          stream->real = afterhours::LoadAudioStream(
+              static_cast<unsigned int>(sample_rate), 32,
+              static_cast<unsigned int>(channels));
+          if (!afterhours::IsAudioStreamValid(stream->real)) {
+            stream_slots[slot] = {};
+            fail(AH_ERROR_BACKEND, "the backend couldn't open that stream");
+            return nullptr;
+          }
+          afterhours::SetAudioStreamCallback(stream->real, trampoline_for(slot));
+          stream->slot = slot;
+        }
+        return stream.release();
+      });
+}
+
+void ah_audio_stream_destroy(ah_audio_stream *stream) {
+  if (!stream)
+    return;
+  last_error = {};
+  if (check_audio(stream, "audio stream") == AH_OK) {
+    if (stream->kind == AH_AUDIO_NULL) {
+      audio_state.null_device->remove(stream->voice);
+    } else {
+      afterhours::StopAudioStream(stream->real);
+      afterhours::UnloadAudioStream(stream->real);
+      if (stream->slot >= 0)
+        stream_slots[stream->slot] = {};
+    }
+  }
+  delete stream;
+}
+
+ah_result ah_audio_stream_play(ah_audio_stream *s) {
+  return audio_op(s, "audio stream", [&] { afterhours::PlayAudioStream(s->real); },
+                  [&](auto &d) { return d.play(s->voice); });
+}
+ah_result ah_audio_stream_stop(ah_audio_stream *s) {
+  return audio_op(s, "audio stream", [&] { afterhours::StopAudioStream(s->real); },
+                  [&](auto &d) { return d.stop(s->voice); });
+}
+ah_result ah_audio_stream_pause(ah_audio_stream *s) {
+  return audio_op(s, "audio stream", [&] { afterhours::PauseAudioStream(s->real); },
+                  [&](auto &d) { return d.pause(s->voice); });
+}
+ah_result ah_audio_stream_resume(ah_audio_stream *s) {
+  return audio_op(s, "audio stream", [&] { afterhours::ResumeAudioStream(s->real); },
+                  [&](auto &d) { return d.resume(s->voice); });
+}
+ah_bool ah_audio_stream_is_playing(const ah_audio_stream *s) {
+  if (check_audio(s, "audio stream") != AH_OK)
+    return 0;
+  return (s->kind == AH_AUDIO_NULL
+              ? audio_state.null_device->is_playing(s->voice)
+              : afterhours::IsAudioStreamPlaying(s->real))
+             ? 1
+             : 0;
+}
+ah_result ah_audio_stream_set_volume(ah_audio_stream *s, float v) {
+  if (check_gain(v) != AH_OK)
+    return last_error.code;
+  return audio_op(s, "audio stream",
+                  [&] { afterhours::SetAudioStreamVolume(s->real, v); },
+                  [&](auto &d) { return d.set_volume(s->voice, v); });
+}
+ah_result ah_audio_stream_set_pitch(ah_audio_stream *s, float v) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = check_audio(s, "audio stream"); r != AH_OK)
+      return r;
+    if (const ah_result r = check_pitch(v); r != AH_OK)
+      return r;
+    if (s->kind == AH_AUDIO_NULL)
+      return v == 1.f ? AH_OK
+                      : fail(AH_ERROR_UNSUPPORTED,
+                             "the null mixer doesn't resample callbacks");
+    afterhours::SetAudioStreamPitch(s->real, v);
+    return AH_OK;
+  });
+}
+ah_result ah_audio_stream_set_pan(ah_audio_stream *s, float v) {
+  if (check_pan(v) != AH_OK)
+    return last_error.code;
+  return audio_op(s, "audio stream",
+                  [&] { afterhours::SetAudioStreamPan(s->real, 1.f - v); },
+                  [&](auto &d) { return d.set_pan(s->voice, v); });
 }
 
 }
