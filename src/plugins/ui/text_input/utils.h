@@ -620,7 +620,6 @@ inline bool text_action_pressed(auto &ctx, std::string_view name,
   return default_text_chord_pressed(name, repeat);
 }
 
-// One owner per arrow, however Shift+Arrow arrived.
 template <typename InputAction>
 inline bool text_arrow_pressed(auto &ctx, InputAction widget_action,
                                std::string_view select_name) {

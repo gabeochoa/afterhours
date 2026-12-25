@@ -1,4 +1,3 @@
-// Real collection, UI manager and widgets; a hand-built list wouldn't prove registration.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/e2e_testing/input_injector.h>
@@ -171,7 +170,7 @@ auto area_builder(Harness &h, std::string &value, Entity *&area) {
   };
 }
 
-} // namespace
+}
 
 TEST(the_claims_are_the_modifier_chords_the_host_left) {
   const auto claims = text_input::default_text_chord_claims<HostAction>();
@@ -233,7 +232,7 @@ TEST(shift_left_selects_one_character_in_a_field) {
   };
   h.frame(build);
   h.ctx->set_focus(field->id);
-  h.frame(build); // gaining focus selects all; let that land first
+  h.frame(build); // focus selects all first
   auto &state = field->get<text_input::HasTextInputState>();
   state.clear_selection();
   state.cursor_position = value.size();
