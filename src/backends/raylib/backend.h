@@ -89,7 +89,7 @@ inline bool host_input_activity() {
   const raylib::Vector2 mouse = raylib::GetMousePosition();
   bool active = mouse.x != last_mouse.x || mouse.y != last_mouse.y ||
                 raylib::GetMouseWheelMove() != 0.f ||
-                raylib::IsWindowResized();
+                raylib::IsWindowResized() || raylib::IsFileDropped();
   last_mouse = mouse;
   for (int b = 0; b < 7 && !active; b++)
     active = raylib::IsMouseButtonDown(b);
@@ -748,11 +748,18 @@ struct RaylibPlatformAPI {
       if (file_drop::enabled() && raylib::IsWindowReady() &&
           raylib::IsFileDropped()) {
         raylib::FilePathList dropped = raylib::LoadDroppedFiles();
-        std::vector<std::string> paths;
+        file_drop::Event event;
+        event.type = file_drop::EventType::Performed;
+        const raylib::Vector2 mouse = raylib::GetMousePosition();
+        event.x = mouse.x;
+        event.y = mouse.y;
+        event.has_point = true;
         for (unsigned int i = 0; i < dropped.count; i++)
-          paths.emplace_back(dropped.paths[i]);
+          event.paths.emplace_back(dropped.paths[i]);
+        event.count = event.paths.size();
         raylib::UnloadDroppedFiles(dropped);
-        file_drop::push_dropped_files(std::move(paths));
+        if (!event.paths.empty())
+          file_drop::push_event(std::move(event));
       }
       if (cfg.frame)
         cfg.frame();
