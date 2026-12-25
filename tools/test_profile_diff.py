@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for profile_diff. Run: python3 -m unittest test_profile_diff (in tools/)."""
 import json
 import subprocess
 import sys

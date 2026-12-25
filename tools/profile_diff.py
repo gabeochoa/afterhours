@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Diff two dump_profile --json snapshots, worst regression first.
-
-    tools/profile_diff.py before.json after.json --fail-over-ms 0.5
-
-Systems compare by average ms per frame, not per call, so a cheaper zone
-running more often still shows. A log file holding the dump also reads.
-"""
+"""Diff dump_profile snapshots by average ms per frame, worst first."""
 
 from __future__ import annotations
 
