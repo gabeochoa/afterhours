@@ -1,8 +1,5 @@
 #pragma once
 
-// Many fixed-dt steps per browser frame, bounded by a step cap and
-// a wall budget so a slice cannot freeze the tab.
-
 #include <chrono>
 #include <functional>
 
@@ -25,7 +22,6 @@ struct FastForwardLoop {
     // May be empty when update already draws.
     std::function<void()> render;
     std::function<bool()> finished;
-    // A command waiting on a render checkpoint.
     std::function<bool()> needs_render;
 };
 
@@ -72,4 +68,4 @@ inline FastForwardResult run_fast_forward(const FastForwardOptions &options,
     });
 }
 
-} // namespace afterhours::testing
+}
