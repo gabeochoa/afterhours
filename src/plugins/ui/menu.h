@@ -64,16 +64,20 @@ struct HasMenuState : BaseComponent {
 
 namespace detail {
 template <typename Ctx>
-bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
+bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open, EntityID owner) {
   if (!state.was_open_last_frame) return !open;
+  if (open && !ctx.is_dismissal_top(owner)) {
+    const auto top = ctx.dismissal_top();
+    if (!top || top->kind != DismissalKind::Menu ||
+        ctx.contains_in_subtree(state.panel, top->owner))
+      return false;
+  }
   const bool inside = ctx.focus_in_subtree(state.panel);
-  const bool outside_press = ctx.mouse.just_pressed &&
-      !is_point_inside_entity_tree(state.panel, ctx.mouse.pos);
-  using Action = std::remove_cvref_t<decltype(ctx.last_action)>;
-  bool escape = false;
-  if constexpr (magic_enum::enum_contains<Action>("MenuBack"))
-    escape = inside && ctx.pressed(Action::MenuBack);
+  const bool outside_press = open && ctx.dismissal_outside_press(
+      owner, is_point_inside_entity_tree(state.panel, ctx.mouse.pos));
+  const bool escape = inside && ctx.dismissal_escape(owner);
   if (open && inside && !escape && !outside_press) return false;
+  ctx.remove_dismissal_layer(owner);
   if (inside) ctx.restore_focus(state.restore_focus);
   state.was_open_last_frame = false;
   auto panel = UICollectionHolder::getEntityForID(state.panel);
@@ -120,7 +124,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                  "menu_root");
 
   if (!open || items.empty()) {
-    detail::dismiss_menu(ctx, state, false);
+    detail::dismiss_menu(ctx, state, false, entity.id);
     open = false;
     state.was_open_last_frame = false;
     return kNoMenuSelection;
@@ -364,8 +368,10 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
     state.restore_focus = ctx.capture_focus();
     ctx.set_focus(state.panel);
   }
+  ctx.push_dismissal_layer(entity.id, DismissalKind::Menu);
   if (chosen != kNoMenuSelection) open = false;
-  if (detail::dismiss_menu(ctx, state, open)) open = false;
+  if (detail::dismiss_menu(ctx, state, open, entity.id)) open = false;
+  if (!open) ctx.remove_dismissal_layer(entity.id);
   state.was_open_last_frame = open;
 
   return chosen;
@@ -444,7 +450,9 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   if (!open && !was_open) return ElementResult{false, entity};
   auto &state = entity.template addComponentIfMissing<HasMenuState>();
 
-  const bool dismissed = detail::dismiss_menu(ctx, state, open);
+  if (was_open)
+    ctx.push_dismissal_layer(entity.id, DismissalKind::Popover);
+  const bool dismissed = detail::dismiss_menu(ctx, state, open, entity.id);
   const bool final_frame = dismissed && open && was_open;
   if (dismissed && !final_frame) {
     open = false;
@@ -481,6 +489,8 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
     panel.ent().template get<HasColor>().skip_hover_override = true;
 
   state.panel = panel.ent().id;
+  if (open)
+    ctx.push_dismissal_layer(entity.id, DismissalKind::Popover);
   if (!was_open) {
     state.restore_focus = ctx.capture_focus();
     ctx.set_focus(state.panel);

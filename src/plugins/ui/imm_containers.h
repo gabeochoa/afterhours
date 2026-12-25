@@ -208,12 +208,11 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
       ctx.set_focus(options_tray.ent().id);
     }
 
-    // Escape or an outside press closes without changing selection
-    using IA = typename std::remove_reference_t<decltype(ctx)>::value_type;
+    ctx.push_dismissal_layer(entity.id, DismissalKind::Menu);
     const bool outside_press = dropdownState.was_open_last_frame &&
-        ctx.mouse.just_pressed &&
-        !is_point_inside_entity_tree(entity.id, ctx.mouse.pos);
-    if (ctx.pressed(IA::MenuBack) || outside_press) {
+        ctx.dismissal_outside_press(
+            entity.id, is_point_inside_entity_tree(entity.id, ctx.mouse.pos));
+    if (ctx.dismissal_escape(entity.id) || outside_press) {
       dropdownState.on = false;
       EntityID trigger_id =
           entity.get<UIComponent>().children[trigger_child_index];
@@ -221,7 +220,8 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     }
 
     // Close on focus loss (handles Tab-to-close and click-outside-to-close)
-    if (dropdownState.was_open_last_frame && dropdownState.on) {
+    if (dropdownState.was_open_last_frame && dropdownState.on &&
+        ctx.is_dismissal_top(entity.id)) {
       bool focus_in_dropdown = ctx.has_focus(options_tray.ent().id);
       if (!focus_in_dropdown) {
         dropdownState.on = false;
@@ -229,6 +229,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
+  if (!dropdownState.on) ctx.remove_dismissal_layer(entity.id);
   dropdownState.was_open_last_frame = dropdownState.on;
 
   // TODO add a way to set tags directly from a bool

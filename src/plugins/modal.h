@@ -388,6 +388,10 @@ struct modal : developer::Plugin {
             if (m.exiting() && !presence.active())
                 finish_close();
 
+            if (is_open)
+                ctx.push_dismissal_layer(entity.id, ui::DismissalKind::Modal);
+            else
+                ctx.remove_dismissal_layer(entity.id);
             m.was_open_last_frame = is_open;
             if (is_open != was_open || m.phase != phase_before) sync_input(ctx);
 
@@ -927,6 +931,7 @@ struct modal : developer::Plugin {
             // Check for escape key (via InputAction if available)
             if constexpr (magic_enum::enum_contains<InputAction>("MenuBack")) {
                 if (context->last_action == InputAction::MenuBack &&
+                    context->is_dismissal_top(top_id) &&
                     !detail::focus_in_temporary_layer(*context)) {
                     context->pressed(InputAction::MenuBack);
                     if (top_modal.closed_by == ClosedBy::CloseRequest ||
@@ -938,6 +943,7 @@ struct modal : developer::Plugin {
 
             // Handle backdrop click for light dismiss
             if (top_modal.closed_by == ClosedBy::Any && pressed_modal == top_id &&
+                context->is_dismissal_top(top_id) &&
                 context->mouse.just_released) {
                 // Check if click was outside the modal
                 if (!ui::is_point_inside_entity_tree(top_id, press_pos) &&

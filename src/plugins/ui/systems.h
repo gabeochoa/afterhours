@@ -274,6 +274,7 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &entity, UIContext<InputAction> &context,
                              float dt) override {
     context.render_cmds.clear();
+    context.begin_dismissal_frame();
     context.focus_order.clear();
     context.dt = dt;
     context.last_action = InputAction::None;
