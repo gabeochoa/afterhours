@@ -1621,7 +1621,6 @@ inline std::string color_mismatch(const std::string &prop, Color want,
                            format_hex_color(actual));
 }
 
-// "span12_color" -> {12,"color"}, zero-based; only color/text.
 inline bool parse_span_property(const std::string &prop, size_t &index,
                                 std::string_view &field) {
   std::string_view rest = prop;
@@ -1709,14 +1708,12 @@ inline std::string check_ui_property(const Entity &entity,
           entity.get<ui::HasLabel>(), ui::imm::ThemeDefaults::get().get_theme());
     }
     // Match what rendering draws: the colour above is the pre-opacity value,
-    // and the fill / label paths scale alpha by the effective opacity. Hover
-    // is not applied: it needs the live pointer state and context theme,
-    // which this check cannot see.
+    // scaled by effective opacity; hover not applied.
     actual = with_effective_opacity(entity, actual);
     return color_mismatch(prop, want, actual);
   }
   else if (prop == "spans" || prop.starts_with("span")) {
-    // Stored runs, before wrapping/ellipsis fragments.
+    // Stored runs, before wrapping fragments.
     static const std::vector<ui::TextSpan> no_spans;
     const auto &spans =
         entity.has<ui::HasLabel>() ? entity.get<ui::HasLabel>().spans : no_spans;
@@ -1724,7 +1721,7 @@ inline std::string check_ui_property(const Entity &entity,
       long long want = 0;
       const char *end = expected.data() + expected.size();
       const auto parsed = std::from_chars(expected.data(), end, want);
-      // ec too: empty leaves ptr at end, would pass as 0.
+      // ec too: empty would pass as 0.
       if (parsed.ec != std::errc() || parsed.ptr != end || want < 0)
         return std::format("spans={} is not a non-negative whole number",
                            expected);
