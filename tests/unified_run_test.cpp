@@ -1,5 +1,3 @@
-// The game draws only; pixels come out of PNGs the loop wrote.
-
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/window_manager.h>
@@ -141,7 +139,6 @@ int main() {
       g::request_presented_screenshot(overlay);
     }
     if (frames == 3)
-      // Bars move from the sides to top and bottom.
       resize_taken = g::request_run_resize(400, 400, 400, 200);
     if (frames == 4)
       g::request_presented_screenshot(resized);

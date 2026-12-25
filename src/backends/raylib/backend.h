@@ -761,11 +761,10 @@ struct RaylibPlatformAPI {
     graphics::end_frame();
 
     if (!headless && (raylib::IsWindowHidden() || raylib::IsWindowMinimized())) {
-      // Only the swap goes: EndDrawing would wait on a vsync a hidden window never gets.
+      // EndDrawing would wait on vsync a hidden window never gets.
       raylib::PollInputEvents();
       state.skipped_swaps++;
     } else if (!headless) {
-      // Without this blit nothing reaches the window and no input arrives.
       raylib::BeginDrawing();
       raylib::ClearBackground(raylib::BLACK);
       RenderTextureType &rt = graphics::get_render_texture();
@@ -809,8 +808,7 @@ struct RaylibPlatformAPI {
         if (cfg.flags)
           set_config_flags(cfg.flags);
         init_window(cfg.width, cfg.height, cfg.title);
-        // InitWindow has no position parameter; this lands before the first
-        // frame, so the window never presents at the default placement.
+        // InitWindow has no position parameter.
         if (cfg.window_x >= 0 && cfg.window_y >= 0)
           raylib::SetWindowPosition(cfg.window_x, cfg.window_y);
         if (cfg.target_fps > 0)

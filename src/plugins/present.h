@@ -9,9 +9,7 @@
 // Render textures are stored bottom-up, so the source rect carries the
 // negative height flip that present already needs. On backends with no
 // render texture (none/psx) presenting is a no-op.
-//
-// RunConfig::present = Letterbox hands this to the loop, unshaded: a screenshot
-// written from the render texture would not carry a shader. Manual loops keep this.
+// Letterbox is unshaded: a render-texture screenshot wouldn't carry a shader.
 
 #include "../drawing_helpers.h"
 #include "../graphics.h"

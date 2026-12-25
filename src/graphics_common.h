@@ -18,10 +18,7 @@
 namespace afterhours::graphics {
 enum class DisplayMode { Windowed, Headless };
 
-// Manual: the callback brackets and presents itself, as always.
-// Letterbox: the loop owns init, the render texture at the logical size, the
-// blit and the swap. Headless it owns the texture and geometry, and a
-// screenshot composites real pixels into the window size with black bars.
+// Letterbox: loop owns texture, blit, swap. Manual: callback does.
 enum class PresentMode { Manual, Letterbox };
 
 enum class CursorMode { Free, Hidden, Captured };
@@ -349,19 +346,15 @@ struct RunConfig {
 
   int capture_scale = 1;
 
-  // Letterbox: width/height are the window, logical_* the canvas the callback
-  // draws in, and the callback must not bracket or present itself. Windowed
-  // raylib inherits init(Config)'s resizable window and MSAA; sokol's window
-  // belongs to sapp_run, so its texture is made in the init callback.
+  // Letterbox callback must not bracket or present itself.
   PresentMode present = PresentMode::Manual;
   int logical_width = 0;  // 0 means width
   int logical_height = 0; // 0 means height
   // In the canvas, so captures carry it; headless reports the simulated rate.
   bool fps_overlay = false;
-  // 0 runs until close or quit. Works in manual mode too.
+  // 0 runs until close or quit.
   int max_frames = 0;
 
-  // The rest of Config, minus dead uncapped_fps: target_fps <= 0 is uncapped.
   float time_scale = 1.0f;
   bool enable_msaa = true;
   int msaa_samples = 1;
@@ -373,7 +366,7 @@ struct RunConfig {
     return logical_height > 0 ? logical_height : height;
   }
 
-  // capture_scale over 1 wins over hidpi; e2e --capture-scale rides on it.
+  // capture_scale over 1 wins over hidpi.
   Config graphics_config() const {
     Config cfg;
     cfg.display = display;
@@ -450,7 +443,6 @@ inline PresentedFrame presented_frame(int canvas_w, int canvas_h, int window_w,
   return pf;
 }
 
-// The window manager reads the logical size here, keeping mouse mapping on the blit.
 struct RunState {
   bool active = false;
   PresentMode present = PresentMode::Manual;
@@ -459,10 +451,10 @@ struct RunState {
   int window_height = 0;
   int logical_width = 0;
   int logical_height = 0;
-  int frames = 0;         // frame callbacks run
+  int frames = 0;
   int max_frames = 0;
-  int swaps = 0;          // letterbox blits that reached a real window
-  int skipped_swaps = 0;  // ...and the ones a hidden window skipped
+  int swaps = 0;
+  int skipped_swaps = 0;
   int screenshots = 0;
   int screenshots_failed = 0;
   bool fps_overlay = false;
@@ -569,7 +561,6 @@ inline FpsPanel fps_panel() {
   return panel;
 }
 
-// Black bars plus a bilinear scale; raylib composites with ImageResize instead.
 inline std::vector<std::uint8_t>
 composite_presented_rgba(const std::uint8_t *src, int src_w, int src_h,
                          int window_w, int window_h) {
@@ -621,7 +612,6 @@ composite_presented_rgba(const std::uint8_t *src, int src_w, int src_h,
 
 inline RunState runner_state() { return detail::run_bookkeeping().state; }
 
-// False when no letterboxed run owns the render texture.
 inline bool set_fps_overlay(bool on) {
   auto &state = detail::run_bookkeeping().state;
   if (!state.active || !state.letterboxed())
@@ -630,8 +620,7 @@ inline bool set_fps_overlay(bool on) {
   return true;
 }
 
-// PNG of this frame as presented, written by the loop once the frame is done.
-// One request per frame; false when the loop does not own presentation.
+// One presented-PNG request per frame; false if loop doesn't present.
 inline bool request_presented_screenshot(const std::filesystem::path &path) {
   auto &book = detail::run_bookkeeping();
   if (!book.state.active || !book.state.letterboxed() || path.empty() ||
@@ -641,8 +630,7 @@ inline bool request_presented_screenshot(const std::filesystem::path &path) {
   return true;
 }
 
-// Applied between frames: a texture cannot be replaced mid-pass. Zero logical
-// sizes keep the canvas; headless, the window size still drives screenshots.
+// Between frames (no mid-pass texture swap); zero logical keeps canvas.
 inline bool request_run_resize(int window_width, int window_height,
                                int logical_width = 0, int logical_height = 0) {
   auto &book = detail::run_bookkeeping();

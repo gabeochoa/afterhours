@@ -166,7 +166,6 @@ struct window_manager : developer::Plugin {
   }
 
   static void set_window_size(const int width, const int height) {
-    // Between frames, which is what makes an e2e resize mean something headless.
     if (queue_presented_resize(width, height))
       return;
     // Widths are LOGICAL (setting units). raylib takes physical pixels on a

@@ -1000,7 +1000,6 @@ struct MetalPlatformAPI {
     float h = static_cast<float>(metal_detail::screen_h()) / dpi_bg;
     if (metal_detail::g_in_texture_mode &&
         metal_detail::g_active_rt_logical_w > 0) {
-      // Cover a canvas larger than the window.
       w = static_cast<float>(metal_detail::g_active_rt_logical_w);
       h = static_cast<float>(metal_detail::g_active_rt_logical_h);
     }
@@ -1360,7 +1359,6 @@ struct MetalPlatformAPI {
       sapp_request_quit();
   }
 
-  // Windowed, the loop makes the render texture in sapp's init callback.
   static void run_letterboxed_frame(const RunConfig &cfg, bool headless) {
     auto &state = detail::run_bookkeeping().state;
     if (metal_detail::g_headless_rt.color_img_id == 0) {
@@ -1399,7 +1397,7 @@ struct MetalPlatformAPI {
     graphics::end_frame();
 
     if (!headless && is_window_hidden()) {
-      // Hidden is event-only here: a window hidden without an event presents.
+      // Hidden is event-only here.
       sg_commit();
       metal_detail::g_frame_dirty = false;
       state.skipped_swaps++;
@@ -1555,7 +1553,7 @@ struct MetalPlatformAPI {
     file_drop::clear();
     Config headless = cfg.graphics_config();
     headless.display = DisplayMode::Headless;
-    headless.audio = false; // run() already warned about it
+    headless.audio = false;
     if (!metal_backend::metal_init(headless)) {
       log_error("sokol run: headless initialisation failed");
       return;
@@ -1702,7 +1700,6 @@ inline void metal_shutdown() {
   metal_detail::g_simulated_time = 0.0;
 }
 
-// A letterboxed windowed frame belongs to the render texture, not the swapchain.
 inline void metal_begin_frame() {
   const auto state = runner_state();
   if (state.active && state.letterboxed() && !metal_detail::g_headless &&

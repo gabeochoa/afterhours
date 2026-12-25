@@ -1,6 +1,5 @@
-// A real window, off in the suite; one per process (raylib keeps the first
-// window's hidden state):
-//   AFTERHOURS_WINDOW_TEST=hidden|visible ./output/windowed_present_test
+// One window per process: raylib keeps the first hidden state.
+// AFTERHOURS_WINDOW_TEST=hidden|visible ./output/windowed_present_test
 
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/graphics.h>

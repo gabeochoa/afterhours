@@ -104,7 +104,6 @@ struct E2EApp {
       app->tick(dt);
       if (frame)
         frame();
-      // A letterboxed loop knows when the frame is done, so ask it; bars included.
       if (app->loop_presents())
         app->request_presented_screenshot();
     };

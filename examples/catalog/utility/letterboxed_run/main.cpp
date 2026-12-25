@@ -1,4 +1,3 @@
-// Fixed 320x240 canvas in a wider window; the loop does the wiring.
 // Headless so `make test` can run it.
 
 #include <cstdio>

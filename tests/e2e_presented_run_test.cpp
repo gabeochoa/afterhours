@@ -1,5 +1,3 @@
-// No screenshot_source: the loop knows when the frame is finished.
-
 #include <afterhours/src/plugins/e2e_testing/app.h>
 
 #include <cmath>
