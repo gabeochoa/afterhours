@@ -27,7 +27,6 @@ struct WaterSurface {
   WaterWave waves[MAX_WAVES]{};
   int wave_count = 0;
 
-  // False when the wave is dropped past MAX_WAVES.
   bool add_wave(const WaterWave &wave) {
     if (wave_count >= MAX_WAVES) return false;
     waves[wave_count++] = wave;
@@ -94,7 +93,6 @@ struct FloatingPose {
   float roll = 0.f;
 };
 
-// Any height/normal sampler can reuse floating math.
 template <typename Surface>
 concept FloatingHeightSampler =
     requires(const Surface &s, float x, float z, float t) {
