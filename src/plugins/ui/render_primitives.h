@@ -1028,7 +1028,7 @@ inline void with_primitive_rotation(RectangleType rect, float rotation,
   pop_rotation();
 }
 
-// Reasons combine; same_state (none) is all a coalescer could merge in order.
+// Reasons combine; same_state alone can merge in order.
 enum class DrawBoundaryReason : std::uint32_t {
   None = 0,
   First = 1u << 0,

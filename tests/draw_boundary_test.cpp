@@ -36,24 +36,24 @@ TEST(a_known_scene_names_every_boundary) {
   shader.id = 7;
   RenderPrimitive::CustomDrawFn custom = [](RectangleType) {};
 
-  buffer.add_rectangle(rect, c, 0, 1);                  // 0 first
-  buffer.add_rectangle(rect, c, 0, 2);                  // 1 same state
-  buffer.add_rectangle(rect, c, 1, 3);                  // 2 layer
-  buffer.add_image(rect, rect, atlas, c, 1, 4);         // 3 texture+primitive
-  buffer.add_image(rect, rect, atlas, c, 1, 5);         // 4 same state
+  buffer.add_rectangle(rect, c, 0, 1);
+  buffer.add_rectangle(rect, c, 0, 2);
+  buffer.add_rectangle(rect, c, 1, 3);
+  buffer.add_image(rect, rect, atlas, c, 1, 4);
+  buffer.add_image(rect, rect, atlas, c, 1, 5);
   buffer.add_scissor_start(0, 0, 100, 100, 1);
-  buffer.add_image(rect, rect, atlas, c, 1, 6);         // 5 scissor only
-  buffer.add_image(rect, rect, other, c, 1, 7);         // 6 texture only
+  buffer.add_image(rect, rect, atlas, c, 1, 6);
+  buffer.add_image(rect, rect, other, c, 1, 7);
   buffer.add_scissor_end(1);
   buffer.add_shader_start(&shader, 1);
-  buffer.add_rectangle(rect, c, 1, 8); // 7 texture+scissor+shader+primitive
+  buffer.add_rectangle(rect, c, 1, 8);
   buffer.add_shader_end(1);
   buffer.add_blend_start(blend::Mode::Additive, 1);
-  buffer.add_rectangle(rect, c, 1, 9);                  // 8 shader+blend
+  buffer.add_rectangle(rect, c, 1, 9);
   buffer.add_blend_end(1);
-  buffer.add_rectangle(rect, c, 1, 10, 30.f, 5.f, 5.f); // 9 blend+transform
-  buffer.add_custom(rect, &custom, 1, 11); // 10 primitive+transform+opaque
-  buffer.add_rectangle(rect, c, 1, 12);    // 11 primitive+opaque
+  buffer.add_rectangle(rect, c, 1, 10, 30.f, 5.f, 5.f);
+  buffer.add_custom(rect, &custom, 1, 11);
+  buffer.add_rectangle(rect, c, 1, 12);
   buffer.add_text(rect, "one", "", 10.f, c, TextAlignment::Left, 1, 13);
   buffer.add_text(rect, "two", "", 10.f, c, TextAlignment::Left, 1, 14);
   buffer.add_scissor_start(0, 0, 50, 50, 1);
@@ -139,12 +139,12 @@ TEST(state_the_renderer_coalesced_away_is_not_a_boundary) {
   buffer.add_shader_start(&shader, 0);
   buffer.add_blend_start(blend::Mode::Additive, 0);
   buffer.add_rectangle({0, 0, 10, 10}, c, 0, 1);
-  buffer.add_scissor_start(0, 0, 100, 100, 0); // duplicate
-  buffer.add_shader_start(&shader, 0);          // redundant
+  buffer.add_scissor_start(0, 0, 100, 100, 0);
+  buffer.add_shader_start(&shader, 0);
   buffer.add_blend_start(blend::Mode::Additive, 0);
   buffer.add_rectangle({10, 0, 10, 10}, c, 0, 2);
   buffer.add_blend_end(0);
-  buffer.add_blend_start(blend::Mode::Additive, 0); // adjacent pair
+  buffer.add_blend_start(blend::Mode::Additive, 0);
   buffer.add_shader_end(0);
   buffer.add_shader_start(&shader, 0);
   buffer.add_scissor_end(0);
