@@ -230,8 +230,8 @@ struct input : developer::Plugin {
     }
     static bool is_key_pressed_repeat(const KeyCode keycode) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_key_pressed(keycode,
-                                                   raylib::IsKeyPressedRepeat);
+        return testing::test_input::is_key_pressed_repeat(
+            keycode, raylib::IsKeyPressedRepeat);
 #else
         return raylib::IsKeyPressedRepeat(keycode);
 #endif
@@ -771,7 +771,7 @@ struct input : developer::Plugin {
     }
     static bool is_key_pressed_repeat(const KeyCode keycode) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_key_pressed(keycode, [](int k) {
+        return testing::test_input::is_key_pressed_repeat(keycode, [](int k) {
             return graphics::MetalPlatformAPI::is_key_pressed_repeat(k);
         });
 #else

@@ -29,7 +29,8 @@ int main() {
   inj::reset_frame();
   check(gfx::is_key_pressed(keys::S), "is_key_pressed sees the push_key");
   check(gfx::is_key_pressed(keys::S), "and a second reader in the frame");
-  check(gfx::is_key_pressed_repeat(keys::S), "is_key_pressed_repeat too");
+  check(!gfx::is_key_pressed_repeat(keys::S),
+        "a first press is not a repeat");
   check(!gfx::is_key_released(keys::S), "no release on the press frame");
   inj::reset_frame();
   check(!gfx::is_key_pressed(keys::S), "press spent after its frame");

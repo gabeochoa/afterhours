@@ -372,7 +372,7 @@ inline bool is_key_released(int key) {
       key, [](int k) { return PlatformAPI::is_key_released(k); });
 }
 inline bool is_key_pressed_repeat(int key) {
-  return testing::test_input::is_key_pressed(
+  return testing::test_input::is_key_pressed_repeat(
       key, [](int k) { return PlatformAPI::is_key_pressed_repeat(k); });
 }
 inline int get_key_pressed() {

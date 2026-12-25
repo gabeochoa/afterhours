@@ -1179,8 +1179,8 @@ struct MetalPlatformAPI {
   static bool is_key_pressed_repeat(int key) {
     if (key <= 0 || key >= metal_detail::MAX_KEYS)
       return false;
-    auto &s = metal_detail::input_state();
-    return s.key_pressed[key] || s.key_repeat[key];
+    // Repeat only, matching raylib.
+    return metal_detail::input_state().key_repeat[key];
   }
 
   static bool is_key_pressed(int key) {

@@ -40,6 +40,10 @@ inline void push_key(int key) {
   input_injector::set_key_up(key);
 }
 
+inline bool repeat_key(int key) {
+  return input_injector::set_key_repeat(key);
+}
+
 // Queue a Unicode codepoint
 inline void push_char(int codepoint) {
   KeyPress kp;
@@ -266,6 +270,15 @@ inline bool is_key_pressed(int key, BackendFn backend_fn) {
     return false;
   }
 
+  return backend_fn(key);
+}
+
+template <typename BackendFn>
+inline bool is_key_pressed_repeat(int key, BackendFn backend_fn) {
+  if (input_injector::consume_repeat(key))
+    return true;
+  if (detail::test_mode)
+    return false;
   return backend_fn(key);
 }
 

@@ -38,6 +38,8 @@ inline std::array<int, 512> synthetic_press_delay{};
 inline std::array<int, 512> synthetic_release_count{};
 inline std::array<int, 512> synthetic_release_delay{};
 inline std::array<bool, 512> synthetic_press_read{};
+inline std::array<int, 512> synthetic_repeat_count{};
+inline std::array<int, 512> synthetic_repeat_delay{};
 inline std::vector<std::string> unread_presses;
 
 inline void note_unread_press(std::string label) {
@@ -158,6 +160,15 @@ inline void set_key_held(int key) {
   }
 }
 
+/// One repeat of a held key; false if it is not down.
+inline bool set_key_repeat(int key) {
+  if (key < 0 || key >= 512 || !detail::synthetic_keys[key])
+    return false;
+  detail::synthetic_repeat_count[key]++;
+  detail::synthetic_repeat_delay[key] = 1;
+  return true;
+}
+
 /// Release a synthetically held key
 inline void set_key_up(int key) {
   if (key >= 0 && key < 512) {
@@ -167,6 +178,8 @@ inline void set_key_up(int key) {
           detail::synthetic_press_delay[key] + 1;
     }
     detail::synthetic_keys[key] = false;
+    detail::synthetic_repeat_count[key] = 0;
+    detail::synthetic_repeat_delay[key] = 0;
   }
 }
 
@@ -206,6 +219,13 @@ inline int pop_key_pressed() {
   int key = q.front().key;
   q.pop();
   return key;
+}
+
+inline bool consume_repeat(int key) {
+  if (key < 0 || key >= 512)
+    return false;
+  return detail::synthetic_repeat_count[key] > 0 &&
+         detail::synthetic_repeat_delay[key] == 0;
 }
 
 inline bool consume_release(int key) {
@@ -499,6 +519,11 @@ inline void reset_frame() {
           !detail::synthetic_press_read[i])
         detail::note_unread_press("key '" + key_to_name(i) + "'");
     }
+    if (detail::synthetic_repeat_delay[i] > 0) {
+      detail::synthetic_repeat_delay[i]--;
+    } else if (detail::synthetic_repeat_count[i] > 0) {
+      detail::synthetic_repeat_count[i]--;
+    }
     if (detail::synthetic_release_delay[i] > 0) {
       detail::synthetic_release_delay[i]--;
     } else if (detail::synthetic_release_count[i] > 0) {
@@ -542,6 +567,8 @@ inline void reset_all() {
   detail::synthetic_release_delay.fill(0);
   std::queue<detail::QueuedPress>().swap(detail::key_press_queue);
   detail::synthetic_press_read.fill(false);
+  detail::synthetic_repeat_count.fill(0);
+  detail::synthetic_repeat_delay.fill(0);
   detail::unread_presses.clear();
   detail::mouse = {};
   detail::pending_click = {};
