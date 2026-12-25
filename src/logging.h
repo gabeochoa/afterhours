@@ -1,7 +1,6 @@
-
 #pragma once
 
-// First, so a user config can replace or lean out the logger below.
+// First: config may replace logger.
 #include "config.h"
 
 #include <cstdlib>

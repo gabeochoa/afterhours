@@ -1,5 +1,3 @@
-// Library half: sentinel definition, in every compiled build.
-
 #include "../config.h"
 
 #ifndef AH_COMPILED
@@ -16,4 +14,4 @@ int AFTERHOURS_config_fingerprint__link_libafterhours_built_with_exactly_this_co
 }
 // clang-format on
 
-} // namespace afterhours::detail
+}

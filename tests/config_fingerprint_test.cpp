@@ -1,5 +1,3 @@
-// Runs config_fingerprint_check.py (a binary can't assert it won't link).
-
 #include <cstdlib>
 
 #ifndef AFTERHOURS_REPO_ROOT

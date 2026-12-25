@@ -11,7 +11,7 @@
 #include AFTER_HOURS_USER_CONFIG
 #endif
 
-// AH_COMPILED is presence (=0 still compiled); AH_DEF marks *_impl.h bodies.
+// AH_COMPILED presence: =0 still compiled.
 #if defined(AH_COMPILED) || defined(AFTER_HOURS_COMPILED)
 #ifndef AH_COMPILED
 #define AH_COMPILED 1
@@ -24,10 +24,10 @@
 #define AH_DEF inline
 #endif
 
-// Bump when compiled layout/declarations change invisibly to config axes.
+// Bump on invisible layout/decl changes.
 #define AFTER_HOURS_COMPILED_ABI_VERSION 1
 
-// Own integer for custom host types/logger: fingerprint sees sizes, not text.
+// Fingerprint sees sizes, not text.
 #ifndef AFTER_HOURS_CONFIG_ID
 #define AFTER_HOURS_CONFIG_ID 0
 #endif

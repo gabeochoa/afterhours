@@ -1,6 +1,5 @@
 #pragma once
 
-// Link-time fingerprint: mismatch = one undefined symbol (docs/compiled_mode.md).
 
 #include "config.h"
 #include "developer.h"
@@ -12,7 +11,7 @@
 #include <bit>
 #include <cstdint>
 
-// Sokol API spelled out: Metal and GLES3 bodies differ.
+// Metal and GLES3 bodies differ.
 #if defined(AFTER_HOURS_USE_RAYLIB)
 #define AH_FP_BACKEND 1
 #elif defined(AFTER_HOURS_SOKOL) && defined(SOKOL_METAL)
@@ -71,7 +70,7 @@
 #define AH_FP_MCP 0
 #endif
 
-// A value, not a presence toggle: system_timing.h defaults it to 0.
+// Value, not presence: defaults 0.
 #ifdef AFTERHOURS_ENABLE_PROFILING
 #if AFTERHOURS_ENABLE_PROFILING
 #define AH_FP_PROFILING 1
@@ -115,7 +114,7 @@
 #define AH_FP_REPLACE_VALIDATE 0
 #endif
 
-// 0 none, 1 log, 2 assert, as ui/utilities.h resolves it.
+// 0 none, 1 log, 2 assert.
 #if defined(AFTER_HOURS_INPUT_VALIDATION_ASSERT)
 #define AH_FP_INPUT_VALIDATION 2
 #elif defined(AFTER_HOURS_INPUT_VALIDATION_NONE) &&                           \
@@ -125,7 +124,7 @@
 #define AH_FP_INPUT_VALIDATION 1
 #endif
 
-// Custom JSON_TYPE needs its own AFTER_HOURS_CONFIG_ID.
+// Custom JSON_TYPE needs CONFIG_ID.
 #if defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY)
 #define AH_FP_SETTINGS_OUTPUT 2
 #elif defined(AFTERHOURS_SETTINGS_OUTPUT_RAW_STRING) &&                        \
@@ -141,7 +140,7 @@
 #define AH_FP_CUSTOM_JSON_TYPE 0
 #endif
 
-// Unset tunables fingerprint as shared default in every TU.
+// Unset = shared default every TU.
 #ifndef AFTERHOURS_FONT_ATLAS_SIZE
 #define AH_FP_FONT_ATLAS_SIZE 2048
 #else
@@ -196,7 +195,7 @@
 #define AH_FP_SPRING_REST_RATIO AFTERHOURS_SPRING_REST_RATIO
 #endif
 
-// Raylib only as backend; stray raylib.h must not disagree.
+// Stray raylib.h must not disagree.
 #if defined(AFTER_HOURS_USE_RAYLIB) && defined(RAYLIB_VERSION_MAJOR)
 #define AH_FP_RAYLIB_VERSION                                                   \
   (RAYLIB_VERSION_MAJOR * 10000 + RAYLIB_VERSION_MINOR * 100 +                \
@@ -205,7 +204,6 @@
 #define AH_FP_RAYLIB_VERSION 0
 #endif
 
-// 1 Apple clang, 2 clang, 3 gcc, 4 MSVC; order is the test.
 #if defined(__clang__) && defined(__apple_build_version__)
 #define AH_FP_COMPILER 1
 #define AH_FP_COMPILER_VERSION __apple_build_version__
@@ -225,7 +223,6 @@
 #define AH_FP_COMPILER_VERSION 0
 #endif
 
-// 1 libc++, 2 libstdc++, 3 Microsoft STL.
 #if defined(_LIBCPP_VERSION)
 #define AH_FP_STDLIB 1
 #define AH_FP_STDLIB_VERSION _LIBCPP_VERSION
@@ -240,7 +237,7 @@
 #define AH_FP_STDLIB_VERSION 0
 #endif
 
-// MSVC reports an old __cplusplus unless asked not to.
+// MSVC reports old __cplusplus.
 #ifdef _MSVC_LANG
 #define AH_FP_CXX_STANDARD _MSVC_LANG
 #else
@@ -277,7 +274,7 @@
 #define AH_FP_RTTI 0
 #endif
 
-// NDEBUG is config (VALIDATE/assert bodies), optimisation is not.
+// NDEBUG is config; optimisation isn't.
 #ifdef NDEBUG
 #define AH_FP_NDEBUG 1
 #else
@@ -371,7 +368,7 @@ AH_FP_AXIS(thread_sanitizer);
 
 #undef AH_FP_AXIS
 
-// Type plus size: same size can mean different things.
+// Same size can mean different things.
 #define AH_FP_HOST(name)                                                       \
   template <typename Type, long long Size, long long Alignment> struct name
 
@@ -442,7 +439,7 @@ using current_config_fingerprint = config_fingerprint<
     address_sanitizer<AH_FP_ADDRESS_SANITIZER>,
     thread_sanitizer<AH_FP_THREAD_SANITIZER>>;
 
-// Defined by src/lib/config_fingerprint.cpp; never in a header.
+// Defined in config_fingerprint.cpp only.
 // clang-format off
 int AFTERHOURS_config_fingerprint__link_libafterhours_built_with_exactly_this_config(current_config_fingerprint *);
 // clang-format on
@@ -450,15 +447,15 @@ int AFTERHOURS_config_fingerprint__link_libafterhours_built_with_exactly_this_co
 #ifndef AFTER_HOURS_CONFIG_FINGERPRINT_EXEMPT
 namespace {
 
-// Per-TU internal anchor: COMDAT/uncalled checks get discarded or stripped.
+// Per-TU: COMDAT/uncalled get stripped.
 [[maybe_unused]] const int config_fingerprint_anchor =
     AFTERHOURS_config_fingerprint__link_libafterhours_built_with_exactly_this_config(
         nullptr);
 
-} // namespace
+}
 #endif
 
-} // namespace afterhours::detail
+}
 
 #undef AH_FP_BACKEND
 #undef AH_FP_ENTITY_ALLOC_DEBUG
@@ -500,4 +497,4 @@ namespace {
 #undef AH_FP_ADDRESS_SANITIZER
 #undef AH_FP_THREAD_SANITIZER
 
-#endif // AH_COMPILED
+#endif

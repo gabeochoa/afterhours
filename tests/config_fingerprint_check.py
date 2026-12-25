@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Prove config contract by compiling/linking real units in a temp dir."""
 
 import argparse
 import os
@@ -12,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Checked vs real undefined symbol: dropped axes fail here.
+# Vs real symbol: dropped axes fail.
 AXES = [
     "compiled_abi_version", "config_id", "backend", "max_components",
     "max_entity_tags", "entity_alloc_debug", "skip_query_modifications",
@@ -62,7 +61,7 @@ class Build:
         return self.run([*self.base, *flags, "-c", str(source), "-o", str(out)])
 
     def link(self, out, inputs, flags=()):
-        # Dead stripping is the case an uncalled check loses.
+        # Dead stripping is the losing case.
         strip = ["-Wl,-dead_strip"] if platform.system() == "Darwin" else []
         return self.run([*self.base, *flags, *strip,
                          *[str(i) for i in inputs], "-o", str(out)])
@@ -110,7 +109,7 @@ int other() {{ return compiled_probe::scale(2, 3); }}
           "the same module links compiled, bodies only in the archive",
           result.stderr + archived.stderr + linked.stderr + ran.stderr)
 
-    # No archive, no fallback: bodies really left the header.
+    # No archive, no fallback.
     missing = build.link(build.work / "probe_missing", [main, other],
                          ["-DAH_COMPILED"])
     check(missing.returncode != 0 and "compiled_probe" in missing.stderr,
@@ -130,7 +129,6 @@ def user_config(build):
     config_dir = build.work / "game"
     config_dir.mkdir(exist_ok=True)
     (config_dir / "afterhours_config.h").write_text("""
-// One game's choices, in the one file it owns.
 #define AFTER_HOURS_USE_NONE
 #define AFTER_HOURS_MAX_COMPONENTS 192
 #define AFTER_HOURS_MAX_ENTITY_TAGS 32
@@ -140,7 +138,7 @@ def user_config(build):
              "-I", str(config_dir)]
     library = fingerprint_object(build, "fingerprint_game.o", flags)
 
-    # ah.h alone has no anchor; game-side check carries it.
+    # ah.h alone has no anchor.
     main = build.write("ecs_only_main.cpp", """
 #include "ah.h"
 static_assert(afterhours::max_num_components == 192);
@@ -157,7 +155,6 @@ int main() { return 0; }
           "user config reaches layout, and the check unit covers ah.h alone",
           made.stderr + linked.stderr)
 
-    # 192 components must never link silently vs default.
     default = fingerprint_object(
         build, "fingerprint_default.o",
         ["-DAH_COMPILED", "-DAFTER_HOURS_USE_NONE"])
@@ -260,7 +257,7 @@ struct Vec2 { float x; float y; float z; };
     check(host.returncode != 0 and "host_vector2" in host.stderr,
           "a bigger host Vector2 does not link", host.stderr)
 
-    # Rogue beside matching: per-unit anchor must catch it.
+    # Per-unit anchor must catch rogue.
     rogue = build.write("rogue.cpp", """
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "src/developer.h"

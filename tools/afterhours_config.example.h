@@ -1,6 +1,6 @@
 #pragma once
 
-// Copy to afterhours_config.h; -DAFTER_HOURS_USER_CONFIG='"afterhours_config.h"' -I. No afterhours includes; one home per choice.
+// Copy to afterhours_config.h; see config.h. No includes.
 
 // Backend. Raylib is the default when none of these is defined.
 // #define AFTER_HOURS_USE_RAYLIB

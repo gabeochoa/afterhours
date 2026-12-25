@@ -1,4 +1,4 @@
-// Game half, plain object: covers games with no host-type TU.
+// Covers games with no host-type TU.
 
 #include "../config.h"
 
