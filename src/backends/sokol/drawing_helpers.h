@@ -506,7 +506,6 @@ inline void draw_ring_segment(float centerX, float centerY, float innerRadius,
     endAngle = tmp;
   }
 
-  // segments<4: shared count. Explicit exact.
   if (segments < 4)
     segments = arc::segments_for_sweep(outerRadius, endAngle - startAngle);
 

@@ -4,8 +4,7 @@
 // the style of sokol_blend_test: headless Metal, offscreen readback.
 //
 //   #78 draw_circle_v truncated its centre to int (sokol only; raylib
-//       passes the float centre through), and its residue: a fixed 32
-//       chords whatever the radius, so a big disc showed its flats.
+//       passes float through); fixed 32 chords showed flats.
 //   #25 a rounded rect with mixed round/sharp corners drew a diagonal
 //       slice across the sharp corners.
 //   #80/#110 boxes rasterize 1px bigger / shifted up-left: probed with a

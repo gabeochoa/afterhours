@@ -365,7 +365,7 @@ inline void draw_rectangle_gradient_ex(const RectangleType rect, const Color tl,
   raylib::DrawRectangleGradientEx(rect, tl, bl, tr, br);
 }
 
-// Raylib gradient fan fixed (no count); sokol adapts.
+// Raylib gradient fan fixed.
 inline void draw_circle_gradient(int centerX, int centerY, float radius,
                                  Color inner, Color outer) {
 #if RAYLIB_VERSION_MAJOR >= 6
@@ -426,7 +426,7 @@ inline void draw_texture_npatch(const raylib::Texture2D texture,
 }
 
 // Draw a ring segment (arc with thickness)
-// segments<4: shared count, not raylib halved heuristic. Explicit exact.
+// segments<4: shared, not halved heuristic.
 inline void draw_ring_segment(float centerX, float centerY, float innerRadius,
                               float outerRadius, float startAngle,
                               float endAngle, int segments, Color color) {
@@ -690,8 +690,7 @@ inline RectangleType get_collision_rec(RectangleType a, RectangleType b) {
 }
 
 // Circle drawing primitives
-// Raylib discs fixed 36; sector call takes shared count. Outline
-// emitted here: DrawCircleSectorLines always draws radii.
+// SectorLines draws radii, so outline emitted here.
 inline void draw_circle_v(Vector2Type center, float radius, Color color) {
   capture::record("circle", RectangleType{center.x - radius, center.y - radius, 2 * radius, 2 * radius}, color, "");
   raylib::DrawCircleSector(center, radius, 0.0f, 360.0f,
@@ -708,7 +707,7 @@ inline void draw_circle(int centerX, int centerY, float radius, Color color) {
 namespace detail_arc {
 inline void circle_lines(Vector2Type center, float radius, Color color) {
   const int segments = arc::segments_for_radius(radius);
-  // Bind shapes texture or vertices sample last draw.
+  // Bind shapes texture, not last draw.
   const raylib::Texture2D shapes = raylib::GetShapesTexture();
   const raylib::Rectangle rec = raylib::GetShapesTextureRectangle();
   const float u = (rec.x + rec.width * 0.5f) / static_cast<float>(shapes.width);
@@ -729,7 +728,7 @@ inline void circle_lines(Vector2Type center, float radius, Color color) {
   raylib::rlEnd();
   raylib::rlSetTexture(0);
 }
-} // namespace detail_arc
+}
 
 inline void draw_circle_lines_v(Vector2Type center, float radius,
                                 Color color) {
@@ -765,7 +764,6 @@ inline void draw_circle_sector_lines(Vector2Type center, float radius,
       color);
 }
 
-// Ellipse: fixed inside raylib, no count.
 inline void draw_ellipse(int centerX, int centerY, float radiusH, float radiusV,
                          Color color) {
   raylib::DrawEllipse(centerX, centerY, radiusH, radiusV, color);
