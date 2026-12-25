@@ -166,6 +166,7 @@ ALL_TESTS := \
 	settings_save_test \
 	settings_comment_test \
 	storage_codec_test \
+	save_envelope_test \
 	settings_path_test \
 	settings_table_test \
 	files_test_roots_test \
@@ -1081,3 +1082,5 @@ $(OUT)/sokol_mouse_pre_init_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mouse_pre_init_test: ../src/backends/sokol/backend.h
 
 $(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+
+$(OUT)/save_envelope_test: ../src/plugins/files.cpp
