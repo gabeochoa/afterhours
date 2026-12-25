@@ -45,7 +45,7 @@ void run_frame(ImmTestHarness &h, Emit &&emit, Mouse m) {
   h.begin_frame(); emit(); h.layout_only(); run_systems(h, m);
   h.begin_frame(); emit();
 }
-} // namespace
+}
 
 TEST(a_card_clicks_and_a_button_inside_it_still_wins_its_area) {
   ImmTestHarness h;
@@ -72,10 +72,10 @@ TEST(a_card_clicks_and_a_button_inside_it_still_wins_its_area) {
   CHECK(!h.context().has_focus(card_id));
 
   frame({150, 40, false, false, true});
-  CHECK(!card_clicked); // press mode fired on the press, not again here
+  CHECK(!card_clicked);
   CHECK(!card_pressed);
 
-  frame({30, 20, true, true}); // on the button, which is inside the card
+  frame({30, 20, true, true});
   CHECK(button_fired == 1);
   CHECK(!card_clicked);
   CHECK(!card_pressed);
@@ -96,13 +96,13 @@ TEST(an_unqueried_div_blocks_nothing_and_a_stale_query_expires) {
   };
   auto frame = [&](Mouse m) { run_frame(h, emit, m); };
   frame({50, 20, true, true});
-  CHECK(button_fired == 1); // decorative cover, nobody asked it anything
+  CHECK(button_fired == 1);
   frame({50, 20, false, false, true});
 
   ask = true;
   frame({50, 20, true, true});
   CHECK(cover_clicked);
-  CHECK(button_fired == 1); // asked about, so now it really is on top
+  CHECK(button_fired == 1);
   ask = false;
   frame({50, 20, false, false, true});
   frame({50, 20, true, true});
@@ -132,7 +132,7 @@ TEST(layer_modal_gate_clip_and_hidden_all_hold) {
     hidden = hid.clicked();
   };
   auto frame = [&](Mouse m) { run_frame(h, emit, m); };
-  h.begin_frame(); emit(); // learn the gated id before installing the gate
+  h.begin_frame(); emit();
   h.context().add_input_gate("modal", [gated_id](EntityID id) {
     return id != gated_id;
   });
@@ -144,7 +144,7 @@ TEST(layer_modal_gate_clip_and_hidden_all_hold) {
   frame({350, 30, true, true});
   CHECK(!gated);
   frame({350, 30, false, false, true});
-  frame({50, 280, true, true}); // inside the child, below the clip's edge
+  frame({50, 280, true, true});
   CHECK(!clipped);
   frame({50, 280, false, false, true});
   frame({50, 220, true, true});
@@ -169,21 +169,21 @@ TEST(release_mode_matches_a_button_through_the_whole_gesture) {
   frame({100, 40, true, true});
   CHECK(!clicked);
   CHECK(pressed);
-  frame({400, 40, true, false, false, true}); // dragged off, still held
+  frame({400, 40, true, false, false, true});
   CHECK(!clicked);
   CHECK(!pressed);
-  frame({100, 40, true, false, false, true}); // back on: the press is its
+  frame({100, 40, true, false, false, true});
   CHECK(pressed);
   frame({100, 40, false, false, true});
   CHECK(clicked);
   CHECK(!pressed);
 
   frame({100, 40, true, true});
-  frame({400, 40, false, false, true}); // releasing elsewhere cancels
+  frame({400, 40, false, false, true});
   CHECK(!clicked);
 
-  frame({210, 40, true, true}); // press in empty space, just beside it
-  frame({195, 40, true});       // slip in under the drag threshold
+  frame({210, 40, true, true});
+  frame({195, 40, true});
   CHECK(!pressed);
   frame({195, 40, false, false, true});
   CHECK(!clicked);
@@ -208,7 +208,7 @@ TEST(a_disabled_card_blocks_like_a_disabled_button_but_can_be_inspected) {
   CHECK(!clicked);
   CHECK(!pressed);
   CHECK(button_fired == 0);
-  CHECK(inspected); // an inspector wants the card it can see
+  CHECK(inspected);
 }
 
 TEST(the_inspector_question_eats_no_click_and_picks_the_topmost) {
@@ -234,12 +234,12 @@ TEST(the_inspector_question_eats_no_click_and_picks_the_topmost) {
   h.context().add_input_gate("modal",
                              [gated_id](EntityID id) { return id != gated_id; });
 
-  frame({50, 20, true, true}); // under both divs, on the button's spot
+  frame({50, 20, true, true});
   CHECK(upper);
   CHECK(!lower);
-  CHECK(button_fired == 1); // asking never made a div a candidate
+  CHECK(button_fired == 1);
   frame({50, 20, false, false, true});
-  frame({350, 30, false, false}); // gated out, high layer or not
+  frame({350, 30, false, false});
   CHECK(!gated);
   CHECK(!upper && !lower);
 }
@@ -255,12 +255,12 @@ TEST(a_tap_under_a_draggable_parent_clicks_on_release_only) {
   };
   auto frame = [&](Mouse m) { run_frame(h, emit, m); };
   frame({50, 40, true, true});
-  CHECK(!clicked); // it may still become the parent's drag
+  CHECK(!clicked);
   frame({50, 40, false, false, true});
   CHECK(clicked);
 
   frame({50, 40, true, true});
-  frame({120, 40, true, false, false, true}); // parent claims the drag
+  frame({120, 40, true, false, false, true});
   frame({50, 40, false, false, true, true});
   CHECK(!clicked);
 }

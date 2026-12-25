@@ -866,7 +866,7 @@ template <typename Ctx> bool mouse_click_fires(Ctx &ctx, const Entity &e) {
   return ctx.mouse.just_released && ctx.is_active(e.id) && ctx.is_hot(e.id) &&
          !ctx.mouse.press_moved;
 }
-} // namespace detail
+}
 
 // Decides which single element the mouse is over, before any widget acts on
 // it. Runs ahead of HandleClicks and HandleDrags, which used to resolve this
@@ -958,7 +958,7 @@ private:
     At at;
   };
   struct Walk {
-    EntityID winner = -1; // resolve() sets this to context->ROOT
+    EntityID winner = -1;
     At winner_at;
     int order = 0;
     std::vector<Inspected> inspected;

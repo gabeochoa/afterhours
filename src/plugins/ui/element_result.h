@@ -75,8 +75,8 @@ struct ElementResult {
     return *this;
   }
 
-  // Asking opts in for this frame; answers are last resolution's, like button().
-  // clicked/pressed consume as a button does, without becoming a Tab stop.
+  // Asking opts in; answers are last resolution's.
+  // Consumes clicks without becoming a Tab stop.
   [[nodiscard]] bool clicked() const {
     auto &q = element.addComponentIfMissing<HasPointerQuery>();
     q.consuming_requested = true;
