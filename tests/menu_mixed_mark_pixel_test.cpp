@@ -25,7 +25,6 @@ std::uint32_t pixel(const RGBACapture &cap, float x, float y) {
          cap.pixels[at + 2];
 }
 
-// Background comes from just right of the column, where nothing is drawn.
 int mark_ink(const RGBACapture &cap, RectangleType row, float column) {
   const std::uint32_t bg = pixel(cap, row.x + column + 4.f, row.y + 4.f);
   int ink = 0;
@@ -37,7 +36,7 @@ int mark_ink(const RGBACapture &cap, RectangleType row, float column) {
         ink++;
   return ink;
 }
-} // namespace
+}
 
 TEST(mixed_mark_is_a_dash_between_check_and_radio) {
   ImmTestHarness h;
@@ -84,7 +83,6 @@ TEST(mixed_mark_is_a_dash_between_check_and_radio) {
   CHECK(cap.has_value());
   if (!cap) return;
 
-  // Rows by item index: 0 check, 1 mixed, 2 unchecked, 5 radio, 6 mixed.
   std::vector<RectangleType> rows;
   for (const char *name : {"menu_item_0", "menu_item_1", "menu_item_2",
                            "menu_item_5", "menu_item_6"}) {

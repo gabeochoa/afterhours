@@ -17,7 +17,6 @@ namespace afterhours {
 namespace ui {
 namespace imm {
 
-// Mixed draws a dash: neither checked nor unchecked.
 enum class MenuMark { None, Check, Radio, Mixed };
 
 struct MenuItem {
@@ -51,7 +50,7 @@ struct MenuItem {
     m.checked = checked;
     return m;
   }
-  // checked stays true so the mark gate needs no second case.
+  // checked=true, or the mark gate won't draw it.
   static MenuItem mixed(std::string label, std::string shortcut = "") {
     MenuItem m;
     m.label = std::move(label);
