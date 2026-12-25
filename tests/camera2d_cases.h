@@ -67,7 +67,7 @@ inline int camera2d_cases() {
   v = view.visible_rect(screen);
   check(near(v.x, 0) && near(v.y, 0), "clamped to the near corner");
   view.centre_on({0, 0}, screen);
-  view.zoom = 0.25f; // sees far more than there is
+  view.zoom = 0.25f;
   view.clamp_to(world, screen);
   v = view.visible_rect(screen);
   check(near(v.x + v.width / 2, 640, 1.f) && near(v.y + v.height / 2, 360, 1.f),
@@ -103,8 +103,8 @@ inline int camera2d_cases() {
       draw_circle(int(x) - 20, int(y - 4), 19, {120, 166, 88, 255});
     }
     draw_rectangle_outline({6, 6, 1268, 708}, {38, 42, 54, 255}, 8.f);
-    draw_rectangle({1000, 500, 56, 56}, {228, 48, 40, 255}); // the marker
-    draw_circle(1130, 580, 22, {38, 92, 168, 255});          // the player
+    draw_rectangle({1000, 500, 56, 56}, {228, 48, 40, 255});
+    draw_circle(1130, 580, 22, {38, 92, 168, 255});
     draw_text("SALT FLAT", 30, 30, 40, {52, 44, 38, 255});
     draw_text("cistern", 990, 460, 30, {52, 44, 38, 255});
   };
