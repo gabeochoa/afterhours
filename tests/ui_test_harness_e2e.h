@@ -1,4 +1,4 @@
-// Harness + e2e UI commands. Define AFTER_HOURS_ENABLE_E2E_TESTING first for hooks.
+// Define AFTER_HOURS_ENABLE_E2E_TESTING first.
 #pragma once
 
 #include "ui_test_harness.h"

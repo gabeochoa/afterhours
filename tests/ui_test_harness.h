@@ -11,7 +11,7 @@
 //
 // Each test .cpp includes this header, declares TEST(...) cases, and defines a
 // main() that returns run_registered_tests("<suite name>").
-// E2E commands are opt-in via ui_test_harness_e2e.h (they drag in ui.h).
+// E2E commands opt-in: they drag in ui.h.
 #pragma once
 
 // The harness needs the none backend (it asserts on recorded draw calls).
