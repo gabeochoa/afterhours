@@ -977,7 +977,6 @@ $(OUT)/texture_usable_metal_test: texture_usable_test.cpp ../examples/web/sokol_
 $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 
-# One source, all three backends.
 $(OUT)/gamepad_bindings_test: CXXFLAGS_T += -DAFTER_HOURS_USE_NONE
 $(OUT)/gamepad_bindings_raylib_test: gamepad_bindings_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
