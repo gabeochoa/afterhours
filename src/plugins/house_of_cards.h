@@ -26,8 +26,6 @@
 //   ShaderType shader = house_of_cards::load_shader();
 //   house_of_cards::draw_instanced(cards, shader, transforms, n, camera);
 //
-// Many models: pack_atlas() + draw_atlas() spends one call on all.
-//
 // Unlit, like raylib's default shader: nothing is baked for normals, so cards
 // do not respond to scene lighting. raylib only, desktop GL (GLSL 330).
 
@@ -250,7 +248,6 @@ vec3 up_for(vec3 d) { return abs(d.y) > 0.999 ? vec3(0, 0, 1) : vec3(0, 1, 0); }
 void main() {
   mat4 model = instanceTransform;
 #ifdef ATLAS
-  // Spare row carries cell/radius (see Atlas); centre is folded in.
   float cell = instanceTransform[0][3];
   float radius = instanceTransform[1][3];
   vec3 center = vec3(0.0);
@@ -623,7 +620,7 @@ inline void unload(Cards &cards) {
   cards = {};
 }
 
-// CPU read-back; `out` untouched on failure.
+// `out` untouched on failure.
 inline bool load_baked(const std::string &prefix, Baked &out) {
   Baked baked;
   if (!detail::read_meta(prefix, baked.meta)) return false;
@@ -648,14 +645,13 @@ inline bool load_baked(const std::string &prefix, Baked &out) {
   return true;
 }
 
-// Regular grid (cell i = i-th bake). Instance: centre folded into the
-// transform, m3=cell, m7=radius, m11=0 flags, m15=1; GLSL strips that row.
+// Instance: centre folded in, m3=cell, m7=radius, m11=0, m15=1.
 struct Atlas {
   int grid = 0;
   int tile = 0;
   int columns = 0;
   int rows = 0;
-  std::vector<Meta> cells; // one per bake, in the order they were packed
+  std::vector<Meta> cells;
   raylib::Texture2D color{};
   raylib::Texture2D depth{};
   raylib::Texture2D normal{};
@@ -667,7 +663,7 @@ struct Atlas {
   }
 };
 
-// Bakes must share grid/tile; columns 0 ~square. `out` untouched on failure.
+// Bakes must share grid/tile; `out` untouched on failure.
 inline bool pack_atlas(std::span<const Baked> baked, Atlas &out,
                        int columns = 0) {
   if (baked.empty()) {
@@ -811,13 +807,12 @@ inline ShaderType load_card_shader(const char *lighting, bool atlas) {
     log_error("house_of_cards: card shader failed to compile");
   return shader;
 }
-} // namespace detail
+}
 
 inline ShaderType load_shader(const char *lighting = nullptr) {
   return detail::load_card_shader(lighting, false);
 }
 
-// Atlas form of load_shader(); cell/centre/radius come from the instance.
 inline ShaderType load_atlas_shader(const char *lighting = nullptr) {
   return detail::load_card_shader(lighting, true);
 }
@@ -846,7 +841,6 @@ inline void draw_instanced(Cards &cards, ShaderType shader,
   raylib::DrawMeshInstanced(cards.quad, cards.material, transforms, count);
 }
 
-// Any mix of cells in one instanced call.
 inline void draw_atlas(Atlas &atlas, ShaderType shader,
                        const MatrixType *instances, int count,
                        const Camera3D &camera, int parallax_steps = 2) {
