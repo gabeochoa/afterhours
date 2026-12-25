@@ -14,6 +14,7 @@
 #include "../core/entity_query.h"
 #include "key_codes.h"
 #include "wheel_delta.h"
+#include "../wheel_frame.h"
 #include "../core/system.h"
 #include "../developer.h"
 #include "../drawing_helpers.h"
@@ -986,6 +987,44 @@ struct input : developer::Plugin {
         return "unknown";
     }
 #endif
+
+    // Lazy, non-zero only: a wheel injected after a read must not be lost.
+    static wheel::Frame &ensure_wheel_frame() {
+        auto &w = wheel::frame();
+        const std::uint64_t now = mouse_edges::frame();
+        if (w.started && w.frame != now)
+            w = {};
+        if (!w.started) {
+            const auto delta = get_mouse_wheel_move_v();
+            if (delta.x != 0.f || delta.y != 0.f) {
+                w.frame = now;
+                w.started = true;
+                w.remaining = {delta.x, delta.y};
+                w.kind = get_mouse_wheel_kind();
+            }
+        }
+        return w;
+    }
+
+    static MousePosition wheel_remaining() {
+        const auto remaining = ensure_wheel_frame().remaining;
+        return {remaining.x, remaining.y};
+    }
+    static WheelDeltaKind wheel_kind() { return ensure_wheel_frame().kind; }
+
+    // Claims trim to what's left; an opposite-direction claim takes nothing.
+    static MousePosition claim_wheel(MousePosition delta) {
+        auto &w = ensure_wheel_frame();
+        const auto take = [](float &remaining, float wanted) {
+            const float taken = std::clamp(wanted, std::min(remaining, 0.f),
+                                           std::max(remaining, 0.f));
+            remaining -= taken;
+            return taken;
+        };
+        return {take(w.remaining.x, delta.x), take(w.remaining.y, delta.y)};
+    }
+
+    static void reset_wheel_routing() { wheel::reset(); }
 
     // ── Trackpad pinch ─────────────────────────────────────────────────────
     // Outside the backend arms on purpose: the gesture is read from a local

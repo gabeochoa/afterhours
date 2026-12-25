@@ -7,10 +7,13 @@ using namespace afterhours::ui::imm;
 namespace {
 void wheel_over(ui_test::ImmTestHarness &h, Entity &view, Vector2Type at, float dx, float dy) {
   HandleScrollInput<ui_test::TestInputAction> wheel;
+  wheel.once(0.f);
   wheel.context = &h.context();
+  input::reset_wheel_routing();
   h.context().mouse.pos = at;
   testing::input_injector::set_mouse_wheel(dx, dy);
   wheel.for_each_with(view, view.get<UIComponent>(), view.get<HasScrollView>(), 1.f / 60.f);
+  wheel.after(1.f / 60.f);
 }
 } // namespace
 

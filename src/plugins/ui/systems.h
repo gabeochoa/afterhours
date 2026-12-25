@@ -2517,12 +2517,35 @@ struct SyncScrollViews : System<HasScrollView> {
 
 template <typename InputAction>
 struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
-  UIContext<InputAction> *context;
+  UIContext<InputAction> *context = nullptr;
 
   virtual ~HandleScrollInput() {}
 
+  // Gather first; entity visit order isn't innermost-first.
+  struct Candidate {
+    HasScrollView *scroll = nullptr;
+    int layer = 0;
+    int depth = 0;
+    float area = 0.f;
+  };
+  std::vector<Candidate> candidates;
+
   virtual void once(float) override {
     this->context = EntityHelper::get_singleton_cmp<UIContext<InputAction>>();
+    candidates.clear();
+  }
+
+  static int depth_of(const Entity &entity) {
+    int depth = 0;
+    EntityID pid = entity.get<UIComponent>().parent;
+    while (pid >= 0 && depth < 64) {
+      OptEntity parent = UICollectionHolder::getEntityForID(pid);
+      if (!parent.valid() || !parent.asE().has<UIComponent>())
+        break;
+      ++depth;
+      pid = parent.asE().get<UIComponent>().parent;
+    }
+    return depth;
   }
 
   virtual void for_each_with(Entity &entity, UIComponent &cmp,
@@ -2567,33 +2590,69 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
     if (!detail::point_in_hit_rect(entity, cmp, context->mouse.pos))
       return;
 
-    Vector2Type wheel_v = input::get_mouse_wheel_move_v();
-    const float wheel_speed =
-        input::get_mouse_wheel_kind() == WheelDeltaKind::Precise
-            ? scroll_state.scroll_speed_precise
-            : scroll_state.scroll_speed;
-    if (wheel_v.x == 0.f &&
-        (input::get_current_modifiers() & input::KeyChord::MOD_SHIFT))
-      wheel_v = {wheel_v.y, 0.f};
+    candidates.push_back({&scroll_state, cmp.render_layer, depth_of(entity),
+                          rect.width * rect.height});
+  }
 
-    // TODO add support for customizing this for "natural" scroll
-    // Direction multiplier: natural scrolling (default) vs inverted
-    float direction = scroll_state.invert_scroll ? 1.0f : -1.0f;
+  // Layer before depth (overlays are shallow), then area; axes chain apart.
+  virtual void after(float) override {
+    if (candidates.empty())
+      return;
+    auto remaining = input::wheel_remaining();
+    if (remaining.x == 0.f && remaining.y == 0.f)
+      return;
+    // Shift applies once for the whole route, not per view.
+    const bool shifted =
+        remaining.x == 0.f &&
+        (input::get_current_modifiers() & input::KeyChord::MOD_SHIFT);
+    Vector2Type routed =
+        shifted ? Vector2Type{remaining.y, 0.f}
+                : Vector2Type{remaining.x, remaining.y};
+    const Vector2Type offered = routed;
 
-    // Wheel writes to scroll_target; scroll_offset eases toward it (above).
-    // Vertical scrolling
-    if (scroll_state.vertical_enabled && wheel_v.y != 0.0f) {
-      scroll_state.scroll_target.y +=
-          direction * wheel_v.y * wheel_speed;
+    std::stable_sort(candidates.begin(), candidates.end(),
+                     [](const Candidate &a, const Candidate &b) {
+                       if (a.layer != b.layer)
+                         return a.layer > b.layer;
+                       if (a.depth != b.depth)
+                         return a.depth > b.depth;
+                       return a.area < b.area;
+                     });
+
+    const bool precise = input::wheel_kind() == WheelDeltaKind::Precise;
+    for (const Candidate &candidate : candidates) {
+      if (routed.x == 0.f && routed.y == 0.f)
+        break;
+      HasScrollView &scroll = *candidate.scroll;
+      const float speed = precise
+                              ? scroll.scroll_speed_precise
+                              : scroll.scroll_speed;
+      if (speed == 0.f)
+        continue;
+      const float direction = scroll.invert_scroll ? 1.0f : -1.0f;
+      const auto take = [&](bool enabled, float &wheel, float &target,
+                            float limit) {
+        if (!enabled || wheel == 0.f)
+          return;
+        const float reached =
+            std::clamp(target + direction * wheel * speed, 0.f, limit);
+        const float used = (reached - target) / (direction * speed);
+        target = reached;
+        wheel -= used;
+        if (std::abs(wheel) < 1e-6f)
+          wheel = 0.f;
+      };
+      take(scroll.vertical_enabled, routed.y, scroll.scroll_target.y,
+           scroll.bottom_offset());
+      take(scroll.horizontal_enabled, routed.x, scroll.scroll_target.x,
+           scroll.right_offset());
+      scroll.clamp_scroll();
     }
 
-    // Horizontal scrolling
-    if (scroll_state.horizontal_enabled && wheel_v.x != 0.0f) {
-      scroll_state.scroll_target.x +=
-          direction * wheel_v.x * wheel_speed;
-    }
-
-    scroll_state.clamp_scroll();
+    const Vector2Type used{offered.x - routed.x, offered.y - routed.y};
+    input::claim_wheel(shifted ? input::MousePosition{0.f, used.x}
+                               : input::MousePosition{used.x, used.y});
+    candidates.clear();
   }
 };
 
