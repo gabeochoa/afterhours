@@ -32,7 +32,7 @@ struct Moving {
     graphics::clear_background(bg);
     draw_text(name, 40, 30, 26, ink);
     draw_rectangle(RectangleType{40, lane_y + 24, 560, 3},
-                   Color{25, 45, 70, 255}); // below the lane thresholds
+                   Color{25, 45, 70, 255});
     draw_rectangle(RectangleType{x(), lane_y, 48, 48}, square);
     char line[64];
     std::snprintf(line, sizeof line, "t=%.2fs  frame %d", time, updates);
@@ -127,7 +127,7 @@ int main() {
     ScreenTransition frozen;
     frozen.init(W, H);
     frozen.begin(texture_of(frame));
-    out.update(0.5f); // the camera really did move
+    out.update(0.5f);
     in.update(0.5f);
     frozen.tick(ScreenTransition::duration_for(TransitionKind::CrossDissolve) *
                 0.5f);
