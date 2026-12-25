@@ -369,6 +369,7 @@ lighting_zones_test \
 	level_scope_test \
 	upstream_plugins_test \
 	session_reset_test \
+	ui_session_reset_test \
 	entity_query_test \
 	entity_membership_test \
 	temp_warning_caller_test \
@@ -622,6 +623,7 @@ RAYLIB_TESTS := \
 	progress_bar_test \
 	render_order_test \
 	setup_test \
+	ui_session_reset_test \
 	size_constraints_test \
 	slider_test \
 	form_binding_test \
