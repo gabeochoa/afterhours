@@ -92,17 +92,14 @@ split_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
     config.with_size(ComponentSize{percent(1.f), percent(1.f)});
   auto container = div(ctx, ep_pair, config);
 
-  // Built in place: ElementResult holds a reference, so it is not
-  // default-constructible. Braced-list expansion is left-to-right, which keeps
-  // the regions in declared order.
-  return [&]<size_t... I>(std::index_sequence<I...>) {
-    return std::array<ElementResult, N>{
-        div(ctx, mk(container.ent(), I),
-            ComponentConfig{}.with_size(
-                dir == FlexDirection::Column
-                    ? ComponentSize{percent(1.f), sizes[I]}
-                    : ComponentSize{sizes[I], percent(1.f)}))...};
-  }(std::make_index_sequence<N>{});
+  std::array<ElementResult, N> regions;
+  for (size_t i = 0; i < N; i++)
+    regions[i] = div(ctx, mk(container.ent(), static_cast<EntityID>(i)),
+                     ComponentConfig{}.with_size(
+                         dir == FlexDirection::Column
+                             ? ComponentSize{percent(1.f), sizes[i]}
+                             : ComponentSize{sizes[i], percent(1.f)}));
+  return regions;
 }
 } // namespace detail
 
