@@ -84,9 +84,7 @@ static inline bool is_mouse_inside(const input::MousePosition &mouse_pos,
          mouse_pos.y >= rect.y && mouse_pos.y <= rect.y + rect.height;
 }
 
-// Tagged library entities, once each. Not mk() (records), app/shared
-// singleton hosts, or other plugins. Both collections, temps merged;
-// census, allocates.
+// Tagged library entities only; both collections, temps merged.
 inline RefEntities library_owned_entities() {
   EntityCollection &ui = UICollectionHolder::get().collection;
   EntityCollection &fallback = EntityHelper::get_default_collection();

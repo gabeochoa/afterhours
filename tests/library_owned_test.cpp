@@ -46,7 +46,7 @@ void update_dropdown(Entity &holder) {
                        holder.get<HasDropdownState>(),
                        holder.get<HasChildrenComponent>(), 0.f);
 }
-} // namespace
+}
 
 TEST(library_owned_is_the_whole_remainder) {
   ImmTestHarness h;
