@@ -145,7 +145,11 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                                       : config.text_area_max_lines;
 
         if (s.text() != text)
-          replace_text_externally(s, text);
+          replace_text_externally(
+              s, text,
+              config.text_caret_on_replace == CaretOnReplace::End
+                  ? CaretPlacement::End
+                  : CaretPlacement::Keep);
         s.changed_since = false;
       },
       text);

@@ -159,17 +159,20 @@ inline bool insert_char(AnyTextInputState auto &s, int codepoint) {
   return true;
 }
 
+enum class CaretPlacement { Keep, End };
+
 /// The host replaced the bound text between frames (per-frame normalization
 /// like uppercase/digits-only, or a different string bound to the same
-/// field). Keep the caret where it was (clamped, snapped off a codepoint
-/// middle) instead of yanking it to the end, and drop the selection and undo
-/// history: both index text that no longer exists, and undo would resurrect
-/// the pre-replacement text.
+/// field). Keep caret default; End for drafts. Selection/undo drop.
 template <typename State>
-inline void replace_text_externally(State &s, const std::string &text) {
+inline void replace_text_externally(State &s, const std::string &text,
+                                    CaretPlacement placement =
+                                        CaretPlacement::Keep) {
   s.storage.clear();
   s.storage.insert(0, sanitize_utf8(text));
-  s.cursor_position = std::min(s.cursor_position, s.text_size());
+  s.cursor_position = placement == CaretPlacement::End
+                          ? s.text_size()
+                          : std::min(s.cursor_position, s.text_size());
   const std::string stored = s.text();
   if (s.cursor_position > 0 && s.cursor_position < stored.size() &&
       (static_cast<unsigned char>(stored[s.cursor_position]) & 0xC0) == 0x80)
@@ -177,8 +180,11 @@ inline void replace_text_externally(State &s, const std::string &text) {
   s.clear_selection();
   s.undo_stack.clear();
   s.undo_index = 0;
-  if constexpr (AnyTextAreaState<State>)
+  if constexpr (AnyTextAreaState<State>) {
     s.rebuild_line_index();
+    s.preferred_column = 0;
+    s.last_scroll_cursor_position.reset();
+  }
 }
 
 // Delete char before cursor (backspace)

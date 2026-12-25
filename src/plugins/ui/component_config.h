@@ -60,6 +60,8 @@ struct SliderStyle {
 };
 enum struct IconPosition { Left, Right };
 
+enum struct CaretOnReplace { Keep, End };
+
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;
   ComponentSize size = ComponentSize(pixels(default_component_size.x),
@@ -244,6 +246,8 @@ struct ComponentConfig {
   // Text input: Escape blurs the field. Off lets the app use Escape for
   // its own overlay (slash menu, autocomplete) without losing the caret.
   bool text_escape_blurs = true;
+
+  CaretOnReplace text_caret_on_replace = CaretOnReplace::Keep;
 
   // Text input: hint shown while the bound string is empty.
   std::string placeholder;
@@ -529,6 +533,10 @@ struct ComponentConfig {
 
   ComponentConfig &with_escape_blurs(bool blur = true) {
     text_escape_blurs = blur;
+    return *this;
+  }
+  ComponentConfig &with_caret_on_replace(CaretOnReplace placement) {
+    text_caret_on_replace = placement;
     return *this;
   }
   ComponentConfig &with_toggle_indicators(const std::string &on,
@@ -1661,6 +1669,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.text_paste_disabled = true;
     if (!overrides.text_escape_blurs)
       merged.text_escape_blurs = false;
+    if (overrides.text_caret_on_replace != CaretOnReplace::Keep)
+      merged.text_caret_on_replace = overrides.text_caret_on_replace;
     if (!overrides.placeholder.empty())
       if (merged.placeholder != overrides.placeholder) merged.placeholder = overrides.placeholder;
     if (overrides.placeholder_color.has_value())
