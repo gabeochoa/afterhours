@@ -9,13 +9,11 @@
 
 namespace afterhours::window_events {
 
-// Queued platform window events; push requests a frame in every mode.
-// Platforms report only what they can (raylib: poll focus/occlusion/
-// resize/scale; Metal adds AppKit exposure/backing/activation).
+// Push requests frame; platforms report only what they can.
 
 enum class Type {
   Resized,
-  // Scale may equal old (colour space/drawable changed).
+  // Scale may equal old.
   ScaleChanged,
   Occluded,
   Revealed,
@@ -41,20 +39,20 @@ struct State {
   std::vector<Event> pending;
   bool occluded = false;
   bool focused = false;
-  bool active = true; // until the platform says otherwise
+  bool active = true;
   float scale = 0.f;
 };
 inline State &state() {
   static State s;
   return s;
 }
-} // namespace detail
+}
 
 inline void push(Event e) {
   auto &s = detail::state();
   {
     std::lock_guard lock(s.mutex);
-    // Transitions deduped; exposure/resize always queue.
+    // Transitions deduped; exposure/resize queue.
     if ((e.type == Type::Focused && s.focused) ||
         (e.type == Type::Unfocused && !s.focused) ||
         (e.type == Type::Activated && s.active) ||
@@ -81,7 +79,7 @@ inline void push(Event e) {
     // Under lock: queue+generation together.
     input_activity::note(input_activity::Bits::Window);
   }
-  // Outside lock: wake handler may draw and take queue.
+  // Outside lock: wake may take queue.
   frame_loop::request_frame(frame_loop::FrameReason::Window);
 }
 
@@ -135,4 +133,4 @@ inline void clear() {
   s.scale = 0.f;
 }
 
-} // namespace afterhours::window_events
+}

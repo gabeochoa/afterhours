@@ -41,7 +41,7 @@ int main() {
   int frames = 0;
   md::g_frame_fn = [&] { frames++; };
   fl::set_mode(fl::Mode::Continuous);
-  md::g_target_fps = 10; // a cap an exposed window used to wait out
+  md::g_target_fps = 10;
   md::g_cadence.configure(fl::Mode::Continuous, 10);
   md::g_cadence.prime();
   md::sokol_frame_cb();

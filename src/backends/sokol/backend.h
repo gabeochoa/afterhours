@@ -644,7 +644,6 @@ inline void sokol_event_cb(const sapp_event *ev) {
   case SAPP_EVENTTYPE_TOUCHES_CANCELLED:
     frame_loop::request_frame(frame_loop::FrameReason::Input);
     break;
-  // Window lifecycle: push() requests frame for every producer.
   case SAPP_EVENTTYPE_FILES_DROPPED:
     frame_loop::request_frame(frame_loop::FrameReason::Async);
     break;
@@ -810,7 +809,7 @@ inline void sokol_event_cb(const sapp_event *ev) {
     break;
   case SAPP_EVENTTYPE_UNFOCUSED:
     g_window_focused = false;
-    // Releases in another app never arrive; clear held input.
+    // Other-app releases never arrive; clear held.
     for (int i = 0; i < MAX_KEYS; i++)
       s.key_down[i] = false;
     for (int i = 0; i < MAX_MOUSE_BUTTONS; i++)

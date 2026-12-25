@@ -268,7 +268,7 @@ inline void push_window_event(window_events::Type type, NSWindow *window) {
                               : 0.f});
 }
 
-// Registered for all windows (sokol window may not exist); filter here.
+// All windows registered; filter here.
 inline NSWindow *observed_window(NSNotification *notification) {
   NSWindow *window = (__bridge NSWindow *)sapp_macos_get_window();
   if (!window)
@@ -279,9 +279,8 @@ inline NSWindow *observed_window(NSNotification *notification) {
   return window;
 }
 
-} // namespace afterhours::graphics::window_macos_detail
+}
 
-// Lifecycle sokol does not forward; push() requests/wakes frame.
 extern "C" void metal_install_window_observer(void) {
   using namespace afterhours::graphics::window_macos_detail;
   using afterhours::window_events::Type;

@@ -221,7 +221,7 @@ inline void capture_host_input() {
   s.last_mouse = mouse;
   if (raylib::IsWindowResized())
     s.window_resized = true;
-  // Poll before deciding a frame; latch stops untaken queue readmitting.
+  // Latch stops untaken queue readmitting.
   const std::size_t queued = window_events::pending_count();
   poll_window_events();
   if (window_events::pending_count() != queued)
@@ -325,8 +325,7 @@ inline bool &run_loop_active() {
   return active;
 }
 
-// Poll transitions only (no activation/exposure). Idempotent: compare
-// size, IsWindowResized flag stays up all poll.
+// Compare size: IsWindowResized stays up all poll.
 inline void poll_window_events() {
   using namespace window_events;
   static float last_dpi = 0.f;
