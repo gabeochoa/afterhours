@@ -236,11 +236,7 @@ inline std::unordered_map<std::string, sgl_pipeline> &separate_pipelines() {
 }
 
 // Factors and equations fit in a few bits each; string key keeps the cache
-// obvious and allocation-free per lookup is not a concern here. The sgl
-// context is in the key because sgl_make_pipeline bakes that context's
-// formats and sample count into the pipeline: with a 4x swapchain the same
-// blend state in a 1x render texture is a different pipeline, and sokol
-// validates the mismatch rather than converting it.
+// obvious. Context in key: pipeline bakes sample count.
 inline std::string separate_key(const blend::Separate &separate) {
   const auto f = [](blend::Factor factor) {
     return static_cast<int>(factor);
@@ -248,7 +244,7 @@ inline std::string separate_key(const blend::Separate &separate) {
   const auto e = [](blend::Equation equation) {
     return static_cast<int>(equation);
   };
-  // No context before setup/after shutdown: 0, sgl would assert.
+  // No context: 0, sgl would assert.
   return std::to_string(g_sgl_ready ? sgl_get_context().id : 0) + ";" +
          std::to_string(f(separate.src_rgb)) + "," +
          std::to_string(f(separate.dst_rgb)) + "," +
@@ -285,7 +281,7 @@ inline void ensure_sokol_gl_and_fonts() {
   sgl_desc_t sgl_desc{};
   sgl_desc.max_vertices = 1 << 18; // 262144 vertices
   sgl_desc.max_commands = 1 << 16; // 65536 commands
-  // Explicit: default context is swapchain; headless env stays 1x.
+  // Explicit: headless env stays 1x.
   const auto &defaults = sg_query_desc().environment.defaults;
   sgl_desc.color_format = defaults.color_format;
   sgl_desc.depth_format = defaults.depth_format;

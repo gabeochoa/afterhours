@@ -341,8 +341,7 @@ struct RunConfig {
 
   int capture_scale = 1;
 
-  // Sokol swapchain/headless exact, raylib 4x hint if >1. Default 1:
-  // enabling moves baselined diagonals. Plain render texture stays 1x.
+  // Sokol exact, raylib 4x hint; default 1, plain texture 1x.
   int msaa_samples = 1;
 
   float step_dt(float wall_dt, float time_scale = 1.f) const {

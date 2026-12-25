@@ -1,5 +1,4 @@
-// No args: headless 4x (CI). --windowed <samples> <dir>: real window,
-// presented drawable readback (test clears framebuffer-only).
+// No args headless; --windowed is real window.
 
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
@@ -333,7 +332,7 @@ static int windowed_run(int samples, const std::filesystem::path &dir) {
       stage = 2;
     }
     if (stage == 2) {
-      // NSApp terminate exits 0: fail before quit.
+      // NSApp terminate exits 0: fail first.
       std::printf("%d/%d checks passed (%d frames)\n", checks - failures,
                   checks, frames);
       std::fflush(stdout);

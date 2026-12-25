@@ -727,7 +727,7 @@ struct RaylibPlatformAPI {
     const bool headless = cfg.display == DisplayMode::Headless;
     if (!headless) {
       unsigned int flags = cfg.flags;
-      // 4x hint only, added never cleared.
+      // 4x hint only, never cleared.
       if (normalize_msaa_samples(cfg.msaa_samples) > 1)
         flags |= raylib::FLAG_MSAA_4X_HINT;
       if (flags)

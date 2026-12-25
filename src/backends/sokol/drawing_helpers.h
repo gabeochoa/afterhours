@@ -1286,7 +1286,7 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
   sg_pixel_format depth_fmt = env.depth_format;
   if (depth_fmt == _SG_PIXELFORMAT_DEFAULT)
     depth_fmt = SG_PIXELFORMAT_DEPTH_STENCIL;
-  // 0=whatever presents, 1=1 (plain textures must stay 1x).
+  // 0=presenting, 1=1.
   int sc = samples == 0 ? env.sample_count
                         : graphics::normalize_msaa_samples(samples);
   if (sc <= 0)
