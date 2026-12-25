@@ -78,7 +78,7 @@ public:
 
   std::shared_ptr<const V> put_shared(K key, V value) {
     const std::size_t cost = charge(key, value);
-    // Reject before evicting anything if caller-held bytes leave no room.
+    // Reject before evicting if caller-held bytes leave no room.
     if (cost > budget_bytes - std::min(unavoidable_bytes(), budget_bytes)) {
       reject_count++;
       return nullptr;
@@ -163,7 +163,7 @@ private:
     if constexpr (std::default_initializable<Cost> &&
                   (std::invocable<Cost &, const K &, const V &> ||
                    std::invocable<Cost &, const V &>)) {
-      adopt_cost(Cost{}); // an empty std::function leaves the sizeof default
+      adopt_cost(Cost{});
     }
   }
 
