@@ -61,14 +61,13 @@ bool near_color(Color a, Color b, int tol = 14) {
          std::abs(a.b - b.b) <= tol;
 }
 
-} // namespace
+}
 
 TEST(arrow_lands_at_declared_spot_in_labelled_button) {
   ui_test::ImmTestHarness h;
   const Scene s = build_back_button(h);
   const RectangleType btn = rect_of(s.button_id);
   const RectangleType arrow = rect_of(s.arrow_id);
-  // Default padding must be present, or this proves nothing.
   const auto &cmp =
       UICollectionHolder::getEntityForID(s.button_id).asE().get<UIComponent>();
   CHECK(cmp.computed_padd[Axis::left] > 8.f);
