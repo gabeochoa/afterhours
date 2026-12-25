@@ -7,10 +7,8 @@
 // macOS reads NSWorkspace.accessibilityDisplayShouldReduceMotion through the
 // Objective-C runtime C API, following gestures_macos.h: afterhours is
 // header-only, so no .mm translation unit is forced on consumers.
-// Link -framework AppKit: -lobjc alone leaves NSWorkspace unloaded and quietly
-// answers false; Foundation does not carry it.
-// Other platforms return false; seed only when no stored value exists.
-// overwrites a user choice.
+// Link -framework AppKit; -lobjc/Foundation leave NSWorkspace unloaded.
+// Other platforms return false; don't seed over a stored user choice.
 
 #if defined(__APPLE__)
 #include <objc/message.h>
