@@ -684,6 +684,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       return false;
     if (e.template has_any<SkipWhenTabbing, DoesNotTakeFocus, ShouldHide>())
       return false;
+    if (is_disabled(e))
+      return false;
     EntityID cur_id = e.id;
     for (int depth = 0; depth < 64 && cur_id >= 0; ++depth) {
       OptEntity cur = UICollectionHolder::getEntityForID(cur_id);

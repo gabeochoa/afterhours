@@ -1162,7 +1162,6 @@ struct CloseDropdownOnClickOutside : System<HasDropdownState, UIComponent> {
 // Single source of truth for "can this widget take focus?" - shared by
 // HandleTabbing and the FollowsMostRecentInput hover arbitration so the two can
 // never drift. Focusable <=> has a click, drag or left/right listener, not SkipWhenTabbing,
-// not ShouldHide, was rendered this frame, and input is allowed.
 template <typename InputAction>
 bool can_be_focused(UIContext<InputAction> &ctx, const Entity &e) {
   return !e.hasTag(UITag::DrawOnly) && ctx.is_tab_focusable(e);
@@ -1176,7 +1175,31 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
         EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
     if (!context)
       return;
+    // Only disabled evicts focus; skip-tabbing absence is legitimate.
+    const std::vector<EntityID> previous_order = context->focus_order;
     context->focus_order = context->build_tab_order();
+    if (auto focused = UICollectionHolder::getEntityForID(context->focus_id);
+        focused.valid() && is_disabled(focused.asE())) {
+      EntityID next = context->ROOT;
+      const auto was = std::find(previous_order.begin(), previous_order.end(),
+                                 context->focus_id);
+      if (was != previous_order.end()) {
+        for (size_t step = 1; step <= previous_order.size(); ++step) {
+          const EntityID cand = previous_order[
+              (static_cast<size_t>(was - previous_order.begin()) + step) %
+              previous_order.size()];
+          if (std::find(context->focus_order.begin(),
+                        context->focus_order.end(),
+                        cand) != context->focus_order.end()) {
+            next = cand;
+            break;
+          }
+        }
+      }
+      if (next == context->ROOT && !context->focus_order.empty())
+        next = context->focus_order.front();
+      context->set_focus(next, FocusSource::Explicit);
+    }
     for (EntityID id : context->focus_order)
       context->focused_ids.insert(id);
     if (!context->focus_order.empty())
