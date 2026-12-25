@@ -333,7 +333,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     explicit operator bool() const { return owner && token; }
   };
 
-  // Outside focus/hot/active cannot survive gate change.
   void evict_input_outside_gates() {
     if (focus_id != ROOT && focus_id != FAKE && !is_input_allowed(focus_id))
       set_focus(ROOT, FocusSource::Grab);
