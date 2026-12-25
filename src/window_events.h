@@ -47,7 +47,7 @@ inline void push(Event e) {
   if (e.scale > 0.f)
     s.scale = e.scale;
   s.pending.push_back(e);
-  // Under lock: queue+generation move together.
+  // Under lock: queue+generation together.
   input_activity::note(input_activity::Bits::Window);
 }
 

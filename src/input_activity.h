@@ -5,16 +5,15 @@
 
 namespace afterhours::input_activity {
 
-// Pending input, non-consuming. Bits=edges/queues, held=levels
-// (different cadences); generation moves per event.
+// Non-consuming: bits=edges/queues, held=levels.
 
 enum class Bits : std::uint32_t {
   None = 0,
-  Pointer = 1u << 0, // moved, or a button went down or up
-  Key = 1u << 1,     // a key went down, up, repeated, or is queued
-  Text = 1u << 2,    // characters are waiting to be read
-  Wheel = 1u << 3,   // a wheel or trackpad delta is waiting
-  Window = 1u << 4,  // window events are waiting to be taken
+  Pointer = 1u << 0,
+  Key = 1u << 1,
+  Text = 1u << 2,
+  Wheel = 1u << 3,
+  Window = 1u << 4,
 };
 
 constexpr Bits operator|(Bits a, Bits b) {
@@ -55,17 +54,16 @@ struct Snapshot {
 
 namespace detail {
 inline std::atomic<std::uint64_t> generation_counter = 0;
-} // namespace detail
+}
 
 inline std::uint64_t generation() {
   return detail::generation_counter.load(std::memory_order_relaxed);
 }
 
-// Bits read from state, not latched here: no boundary clearing.
 inline void note(Bits bits) {
   if (!any(bits))
     return;
   detail::generation_counter.fetch_add(1, std::memory_order_relaxed);
 }
 
-} // namespace afterhours::input_activity
+}

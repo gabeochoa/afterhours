@@ -1556,8 +1556,7 @@ struct input : developer::Plugin {
         return collector.input_activity();
     }
 
-    // Non-consuming pending bits/held/generation. Test mode injector
-    // only; outside, injector merges.
+    // Test mode injector only; outside it merges.
     static ::afterhours::input_activity::Snapshot pending_activity() {
         using Snapshot = ::afterhours::input_activity::Snapshot;
         Snapshot out;

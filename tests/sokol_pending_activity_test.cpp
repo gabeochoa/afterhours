@@ -35,7 +35,7 @@ int main() {
   ch.type = SAPP_EVENTTYPE_CHAR;
   ch.char_code = 'x';
   send(ch);
-  ch.char_code = 0x7F; // backspace as a character: queues nothing
+  ch.char_code = 0x7F;
   const auto after_text = input::pending_activity();
   send(ch);
   check(after_text.contains(Bits::Text), "a character is pending");

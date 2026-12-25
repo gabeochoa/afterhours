@@ -192,7 +192,7 @@ struct HostInputActivity {
   bool continuous = false;
 };
 
-// Once per poll: second look would resurrect cleared edges.
+// Once per poll, or cleared edges resurrect.
 inline void capture_host_input() {
   auto &s = host_input_state();
   if (!raylib::IsWindowReady())
@@ -894,7 +894,7 @@ struct RaylibPlatformAPI {
   static void end_shader_mode() { raylib::EndShaderMode(); }
 
   // ── Input: keyboard ──
-  // Latched (deferred) or live (host never asked).
+  // Latched or live.
   static bool is_key_pressed(int key) {
     return (key >= 0 && key < 512 &&
             raylib_backend::host_input_state().key_pressed[key]) ||
