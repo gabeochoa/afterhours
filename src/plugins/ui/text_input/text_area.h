@@ -777,6 +777,9 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   }
 
   text = state.text();
+  imm::detail::apply_accessibility(entity, config,
+                                   AccessibleRole::TextInput, config.label,
+                                   state.text());
   entity.template addComponentIfMissing<FocusClusterRoot>();
   ElementResult result{state.changed_since, entity};
   return result;

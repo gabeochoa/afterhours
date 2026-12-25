@@ -266,3 +266,11 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Accessibility on macOS
+
+Include `src/plugins/ui/accessibility_bridge.h` and register `PublishAccessibilityBridge<InputAction>` after `ui::setup()`, or call `accessibility_bridge::publish(ctx)` and `apply()` yourself after the post-layout systems — a press replayed before `HandleClicks` gets cleared by it. Sokol on Metal needs nothing else. Raylib has no implementation unit, so define `AFTER_HOURS_ENABLE_MACOS_ACCESSIBILITY`, add one `.mm` that includes `accessibility_bridge_macos.h`, and pass `raylib::GetWindowHandle()` to `apply()`. Elsewhere `publish()` still works and `apply()` is false.
+
+A widget is one element however many entities it took: cluster parts and plain text inside a widget drop out, real contained controls stay, and hidden, inert, gated or fully clipped widgets leave the tree. Frames cover the visible part only; letterboxed apps pass a `FrameTransform` from `window_manager::content_viewport`. AppKit objects survive rebuilds by entity handle, scrolling notifies nobody, and native subviews keep their own children after the canvas's.
+
+Not there yet: content scrolled out of a viewport, a text caret or selection (text areas read as text fields), per-segment selection beyond the group's value, and more than one view per bridge.

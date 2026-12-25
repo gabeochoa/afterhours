@@ -34,9 +34,10 @@ NSWindow *window = (__bridge NSWindow *)sapp_macos_get_window();
 Call it only after the window exists (from your frame callback or later, never
 before `sapp_run` reaches its init callback) and treat the result as borrowed:
 sokol owns the window. On the raylib backend there is no equivalent afterhours
-accessor — `GetWindowHandle()` is raylib's, and `src/gestures_macos.h` already
-warns not to assume what it hands back on macOS. A bridge that needs an
-`NSWindow` is a sokol-backend bridge today; say so in its header.
+accessor — `raylib::GetWindowHandle()` is raylib's, and `src/gestures_macos.h` already
+warns not to assume what it hands back on macOS. The accessibility adapter
+takes a window from either backend because it checks the kind first; a
+bridge that can't check should say it's sokol-only.
 
 ### Waking the frame loop from a native callback
 

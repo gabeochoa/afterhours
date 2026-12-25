@@ -410,6 +410,9 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
       selected_index = i;
       changed = true;
     }
+    detail::apply_accessibility(row.ent(), ComponentConfig{},
+                                AccessibleRole::Radio, labels[i],
+                                i == selected_index ? "on" : "off");
 
     // Outer circle ring - visual element centered within touch target
     Color ring_color = is_selected ? ctx.theme.accent : ctx.theme.font_muted;
@@ -472,6 +475,8 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
+  detail::apply_accessibility(t.ent(), config, AccessibleRole::Group,
+                              config.label);
   return {changed, t.ent(), static_cast<int>(selected_index)};
 }
 

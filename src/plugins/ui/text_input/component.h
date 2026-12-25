@@ -824,6 +824,16 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   }
 
   text = state.text();
+  // Value is what's on screen: bullets when masked, never the placeholder.
+  std::string accessible_value = state.text();
+  if (config.mask_char)
+    accessible_value = std::string(
+        codepoint_index_for_byte_offset(accessible_value,
+                                        accessible_value.size()),
+        *config.mask_char);
+  imm::detail::apply_accessibility(entity, config,
+                                   AccessibleRole::TextInput, label,
+                                   accessible_value);
   entity.template addComponentIfMissing<FocusClusterRoot>();
   ElementResult result{state.changed_since, entity};
   return result;

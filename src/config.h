@@ -41,6 +41,8 @@
 //   AFTERHOURS_SINGLE_RENDER_PASS    one render pass
 //   AFTER_HOURS_DEBUG                debug tooling
 //   AFTER_HOURS_ENABLE_RANDOM        seedable RandomEngine (see below)
+//   AFTER_HOURS_ENABLE_MACOS_ACCESSIBILITY
+//                                    macOS AT adapter in an app's own .mm
 // ---------------------------------------------------------------------------
 
 // Derived: backend selection. Define your backend macro before including

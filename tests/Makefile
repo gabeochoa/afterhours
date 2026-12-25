@@ -307,6 +307,7 @@ lighting_zones_test \
 	modal_centering_test \
 	dump_ui_test \
 	accessibility_test \
+	accessibility_bridge_test \
 	scroll_anchor_test \
 	scroll_absolute_content_test \
 	measure_config_test \
@@ -499,6 +500,7 @@ lighting_zones_test \
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += bundle_test
 ALL_TESTS += native_dialogs_macos_test
+ALL_TESTS += accessibility_bridge_macos_test
 ALL_TESTS += render_capture_metal_test
 ALL_TESTS += triangle_winding_metal_test
 ALL_TESTS += image_metal_test
@@ -595,6 +597,7 @@ RAYLIB_TESTS := \
 	shader_fallback_test \
 	rounded_outline_mask_test \
 	clipboard_test \
+	accessibility_bridge_test \
 	mk_cost_test \
 	capture_perf_test \
 	headless_fallback_test \
@@ -782,6 +785,9 @@ $(OUT)/native_dialogs_async_test: ../src/plugins/native_dialogs.cpp
 
 $(OUT)/native_dialogs_macos_test: native_dialogs_macos_test.mm ../src/plugins/native_dialogs_macos.mm
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) $(filter %.mm,$^) -framework Cocoa -o $@
+
+$(OUT)/accessibility_bridge_macos_test: CXXFLAGS_T += -DAFTER_HOURS_ENABLE_MACOS_ACCESSIBILITY -x objective-c++
+$(OUT)/accessibility_bridge_macos_test: LDFLAGS_T += -framework AppKit
 
 ifeq ($(UNAME_S),Darwin)
 $(OUT)/reduced_motion_test: LDFLAGS_T += -framework AppKit
