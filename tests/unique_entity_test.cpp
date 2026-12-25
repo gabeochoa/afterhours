@@ -51,7 +51,6 @@ int main() {
   check(!coll.get_unique_entity<Camera, Controlled>(),
         "marked for cleanup is not handed back");
   player.cleanup = false;
-  // A component change, not the un-marking, makes it visible again.
   player.removeComponent<Controlled>();
   player.addComponent<Controlled>();
   check(coll.get_unique_entity<Camera, Controlled>().asE().id == player.id,

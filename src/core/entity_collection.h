@@ -653,10 +653,7 @@ struct EntityCollection {
     return {get_singleton_cmp<Components>()...};
   }
 
-  // The one merged entity with all these components, cached as a handle
-  // (a shared_ptr would keep a deleted player alive); several matches warn
-  // and return the first. Cleanup marking and un-marking bump no counter,
-  // so a hit is rechecked and a cached "none" stands until a real change.
+  // Cleanup toggles bump no counter, so cached hits recheck and 'none' stands.
   struct UniqueEntityEntry {
     std::size_t version = static_cast<std::size_t>(-1);
     std::vector<std::size_t> generations;
