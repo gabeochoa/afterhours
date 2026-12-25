@@ -1,7 +1,6 @@
 #pragma once
 
 // Blob shadows: soft dark ellipse on the ground under an object.
-// ShadowMap pass deferred (needs renderer integration decisions).
 // draw_blob_shadow must be called inside begin_3d/end_3d.
 
 #include <algorithm>
