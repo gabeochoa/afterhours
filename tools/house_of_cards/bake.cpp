@@ -1,10 +1,4 @@
-// bake — turn models into house_of_cards impostor cards.
-//
-//   bake <model> <out_prefix> [--grid N] [--tile px]
-//   bake --folder <models> <out> [--pattern P] [--grid N] [--tile px]
-//
 // Exit 0 all baked, 1 something skipped, 2 the run was wrong.
-// Defaults: 16x16 views of 64px.
 
 #include <cstdio>
 #include <cstdlib>

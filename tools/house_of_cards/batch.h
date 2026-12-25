@@ -1,8 +1,6 @@
 #pragma once
 
-// Every model under a folder, one process, one GL context. Serial:
-// LoadModel uploads to the current context, so there is no decode half
-// to thread. Needs a GL context; opens and closes none.
+// Needs a current GL context and closes none, so baking stays serial.
 
 #include <algorithm>
 #include <cctype>
@@ -21,8 +19,7 @@ namespace afterhours::house_of_cards::batch {
 struct Options {
   std::filesystem::path input;
   std::filesystem::path output;
-  // {stem}, {category} (relative folder, or the input's name at the top).
-  // A slash makes subdirectories.
+  // {category}: relative folder, input name at the top; / makes subdirs.
   std::string pattern = "{category}__{stem}";
   int grid = 16;
   int tile = 64;
@@ -30,7 +27,7 @@ struct Options {
 
 struct Entry {
   std::filesystem::path model;
-  std::filesystem::path prefix; // where the bake went, or would have
+  std::filesystem::path prefix;
   bool ok = false;
   std::string error;
 };
@@ -70,7 +67,6 @@ find_models(const std::filesystem::path &input) {
   return out;
 }
 
-// Nullopt plus error for a bad placeholder, checked before baking.
 inline std::optional<std::string> expand_pattern(std::string_view pattern,
                                                  std::string_view stem,
                                                  std::string_view category,
@@ -187,4 +183,4 @@ inline Result bake_folder(const Options &options,
   return result;
 }
 
-} // namespace afterhours::house_of_cards::batch
+}
