@@ -30,7 +30,7 @@ struct Gallery {
   std::vector<std::string> category_order;
   std::map<std::string, std::string> category_aliases;
   std::string uncategorised = "Uncategorised";
-  // Runs before a screen is created, for per-screen fonts and the like.
+  // Runs before screen creation (per-screen fonts etc.).
   std::function<void(std::string_view)> on_create;
 
   bool add(Screen screen) {
@@ -62,7 +62,7 @@ struct Gallery {
   }
   [[nodiscard]] std::size_t size() const { return screens.size(); }
 
-  // Sorted by name, so listings and navigation don't depend on link order.
+  // Sorted by name, not link order.
   [[nodiscard]] std::vector<std::string> names() const {
     std::vector<std::string> out;
     for (const auto &[name, screen] : screens)
@@ -121,7 +121,6 @@ private:
   std::map<std::string, Screen> screens;
 };
 
-// The macro's registry; several galleries or tests want their own Gallery.
 inline Gallery &default_gallery() {
   static Gallery instance;
   return instance;

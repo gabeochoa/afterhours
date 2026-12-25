@@ -14,7 +14,7 @@
 namespace afterhours {
 namespace gallery {
 
-// Only the current system runs, so screens don't check whether they're up.
+// Only the current screen runs.
 template <typename InputAction> struct Host {
   Gallery &screens;
   ui::UISessionReset reset;
