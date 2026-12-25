@@ -35,9 +35,12 @@ server can bind the port and the client can connect to it. Output is
 captured per process; failures print a unified tail (--tail lines).
 Exit code is 0 only when nothing failed or timed out (skips pass).
 
+Results carry a discovery manifest (schema v1, same as test_results.h),
+written before anything runs. --check-results PATH validates a file.
+
 Deferred on purpose: screenshot baseline diffing
-(expect_screenshot / --update-baselines), networked-multiplayer
-orchestration beyond spawn/port/log-wait, and CI integration.
+(expect_screenshot / --update-baselines) and networked-multiplayer
+orchestration beyond spawn/port/log-wait.
 """
 
 from __future__ import annotations
@@ -55,6 +58,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -135,6 +139,7 @@ class Job:
     index: int
     script: Path
     headers: Headers
+    test_id: str = ""
 
     @property
     def name(self) -> str:
@@ -397,31 +402,252 @@ def print_summary(results: list[Result]) -> None:
     print("RESULT:", "FAIL" if failed else "PASS")
 
 
-def write_results_json(results: list[Result], path: str) -> None:
-    failed = any(r.status in ("FAIL", "TIMEOUT", "ERROR") for r in results)
-    payload = {
+MANIFEST_VERSION = 1
+STATUS_NAMES = {"PASS": "pass", "FAIL": "fail", "TIMEOUT": "timeout",
+                "SKIP": "skip", "ERROR": "error", "NOT_RUN": "not_run"}
+
+
+def assign_test_ids(jobs: list[Job]) -> None:
+    taken: set[str] = set()
+    for job in jobs:
+        base = f"e2e:{job.name}"
+        test_id, suffix = base, 2
+        while test_id in taken:
+            test_id = f"{base}#{suffix}"
+            suffix += 1
+        taken.add(test_id)
+        job.test_id = test_id
+
+
+def mode_mismatch(requested: str, actual: str) -> bool:
+    return bool(requested and actual and "unknown" not in (requested, actual)
+                and requested != actual)
+
+
+def results_payload(results: list[Result], requested_mode: str = "unknown",
+                    actual_mode: str = "unknown", finished: bool = True,
+                    run_errors: list[str] | None = None) -> dict:
+    run_errors = run_errors or []
+    counts = Counter(r.status for r in results)
+    red = any(counts[s] for s in ("FAIL", "TIMEOUT", "ERROR"))
+    not_run = counts["NOT_RUN"]
+    complete = finished and not_run == 0
+    return {
+        "manifest": {
+            "version": MANIFEST_VERSION,
+            "requested_mode": requested_mode,
+            "actual_mode": actual_mode,
+            # No fail_ convention here: a nonzero exit is a failure.
+            "tests": [{
+                "id": r.job.test_id,
+                "kind": "e2e",
+                "name": r.job.name,
+                "path": str(r.job.script),
+                "expected_to_pass": True,
+                "skip_reason": r.reason if r.status == "SKIP" else "",
+            } for r in results],
+        },
         "scripts": [{
             "name": r.job.name,
             "path": str(r.job.script),
-            "passed": r.status in ("PASS", "SKIP"),
-            "status": r.status.lower(),
+            "passed": r.status == "PASS",
             "expected_to_pass": True,
-            "errors": 0 if r.status == "PASS" else 1,
+            "errors": 0 if r.status in ("PASS", "SKIP", "NOT_RUN") else 1,
             "timed_out": r.status == "TIMEOUT",
+            "id": r.job.test_id,
+            "kind": "e2e",
+            "status": STATUS_NAMES[r.status],
+            "message": "" if r.status in ("PASS", "SKIP") else
+                       (r.reason or ("did not run" if r.status == "NOT_RUN"
+                                     else r.status.lower())),
+            "skip_reason": r.reason if r.status == "SKIP" else "",
+            "duration_seconds": None if r.status in ("SKIP", "NOT_RUN")
+                                else round(r.duration, 6),
             "exit_code": r.exit_code,
-            "duration_seconds": round(r.duration, 3),
             "reason": r.reason,
         } for r in results],
         "run": len(results),
-        "passed": sum(1 for r in results if r.status == "PASS"),
-        "failed": sum(1 for r in results
-                      if r.status in ("FAIL", "TIMEOUT", "ERROR")),
-        "skipped": sum(1 for r in results if r.status == "SKIP"),
-        "success": not failed,
-        "complete": True,
+        "passed": counts["PASS"],
+        "failed": counts["FAIL"] + counts["TIMEOUT"] + counts["ERROR"],
+        "skipped": counts["SKIP"],
+        "not_run": not_run,
+        "run_errors": run_errors,
+        "success": bool(complete and results and not run_errors and not red
+                        and not mode_mismatch(requested_mode, actual_mode)),
+        "complete": complete,
     }
-    Path(path).write_text(json.dumps(payload, indent=2) + "\n",
-                          encoding="utf-8")
+
+
+def write_atomically(path: str, text: str) -> None:
+    tmp = Path(path + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
+XML_ENTITIES = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
+                "'": "&apos;", "\t": "&#9;", "\n": "&#10;", "\r": "&#13;"}
+
+
+def xml_escape(text: str) -> str:
+    out = []
+    for ch in text:
+        cp = ord(ch)
+        if not (cp in (0x9, 0xA, 0xD) or 0x20 <= cp <= 0xD7FF
+                or 0xE000 <= cp <= 0xFFFD or 0x10000 <= cp <= 0x10FFFF):
+            ch = "\ufffd"
+        out.append(XML_ENTITIES.get(ch, ch))
+    return "".join(out)
+
+
+def junit_xml(payload: dict) -> str:
+    scripts = payload["scripts"]
+    manifest = payload["manifest"]
+    problems = list(payload["run_errors"])
+    if not scripts and not problems:
+        problems.append("no tests were discovered")
+    if mode_mismatch(manifest["requested_mode"], manifest["actual_mode"]):
+        problems.append(f"requested {manifest['requested_mode']} mode, "
+                        f"ran in {manifest['actual_mode']} mode")
+    if not payload["complete"] and scripts and payload["not_run"] == 0:
+        problems.append("the run did not finish")
+    statuses = Counter(r["status"] for r in scripts)
+    count = lambda *names: sum(statuses[n] for n in names)  # noqa: E731
+    errors = count("error", "timeout", "not_run") + (1 if problems else 0)
+    timed = [r["duration_seconds"] for r in scripts]
+    total = (sum(timed) if scripts and not problems
+             and all(t is not None for t in timed) else None)
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+             f'<testsuite name="afterhours" '
+             f'tests="{len(scripts) + (1 if problems else 0)}" '
+             f'failures="{count("fail")}" errors="{errors}" '
+             f'skipped="{count("skip")}"'
+             + (f' time="{total:.6f}"' if total is not None else "") + ">",
+             "  <properties>"]
+    for name, value in (("manifest_version", str(MANIFEST_VERSION)),
+                        ("requested_mode", manifest["requested_mode"]),
+                        ("actual_mode", manifest["actual_mode"]),
+                        ("complete", str(payload["complete"]).lower())):
+        lines.append(f'    <property name="{name}" '
+                     f'value="{xml_escape(value)}"/>')
+    lines.append("  </properties>")
+    if problems:
+        lines += ['  <testcase classname="afterhours.runner" '
+                  'name="discovery">',
+                  f'    <error message="{xml_escape("; ".join(problems))}" '
+                  'type="error"/>',
+                  "  </testcase>"]
+    for r in scripts:
+        opening = (f'  <testcase classname="{xml_escape(r["kind"])}" '
+                   f'name="{xml_escape(r["name"])}"')
+        if r["path"]:
+            opening += f' file="{xml_escape(r["path"])}"'
+        if r["duration_seconds"] is not None:
+            opening += f' time="{r["duration_seconds"]:.6f}"'
+        status = r["status"]
+        if status == "pass" and not r["message"]:
+            lines.append(opening + "/>")
+            continue
+        lines.append(opening + ">")
+        if status == "pass":
+            lines.append(f'    <system-out>{xml_escape(r["message"])}'
+                         "</system-out>")
+        elif status == "skip":
+            lines.append('    <skipped message='
+                         f'"{xml_escape(r["skip_reason"] or "skipped")}"/>')
+        elif status == "fail":
+            lines.append(f'    <failure message="{xml_escape(r["message"])}" '
+                         'type="failure"/>')
+        else:
+            lines.append(f'    <error message="{xml_escape(r["message"])}" '
+                         f'type="{status}"/>')
+        lines.append("  </testcase>")
+    lines.append("</testsuite>")
+    return "\n".join(lines) + "\n"
+
+
+def write_results_json(results: list[Result], path: str, **kwargs) -> None:
+    write_atomically(path, json.dumps(results_payload(results, **kwargs),
+                                      indent=2, ensure_ascii=False) + "\n")
+
+
+def write_results_junit(results: list[Result], path: str, **kwargs) -> None:
+    write_atomically(path, junit_xml(results_payload(results, **kwargs)))
+
+
+def check_results(text: str) -> list[str]:
+    """Mirror of the C++ checker; keep them in sync."""
+    try:
+        root = json.loads(text)
+    except ValueError as exc:
+        return [f"results don't parse as JSON: {exc}"]
+    if not isinstance(root, dict) or not isinstance(root.get("manifest"), dict):
+        return ["no discovery manifest, so there's no way to tell what was "
+                "supposed to run"]
+    manifest = root["manifest"]
+    if manifest.get("version") != MANIFEST_VERSION:
+        return [f"manifest version {manifest.get('version')} "
+                f"isn't {MANIFEST_VERSION}"]
+    problems: list[str] = []
+    requested = manifest.get("requested_mode", "")
+    actual = manifest.get("actual_mode", "")
+    if mode_mismatch(requested, actual):
+        problems.append(f"requested {requested} mode, ran in {actual} mode")
+    declared = manifest.get("tests") or []
+    scripts = root.get("scripts") or []
+    if not declared:
+        problems.append("no tests were discovered")
+    manifest_ids: set[str] = set()
+    for test in declared:
+        test_id = test.get("id", "")
+        if not test_id or test_id in manifest_ids:
+            problems.append(f"manifest id '{test_id}' is empty or repeated")
+        manifest_ids.add(test_id)
+    result_ids: set[str] = set()
+    counted: dict[str, int] = {}
+    for script in scripts:
+        test_id, status = script.get("id", ""), script.get("status", "")
+        if test_id in result_ids:
+            problems.append(f"result id '{test_id}' appears twice")
+        result_ids.add(test_id)
+        if test_id not in manifest_ids:
+            problems.append(f"result '{test_id}' isn't in the manifest; "
+                            "discovery never found it")
+        if status not in STATUS_NAMES.values():
+            problems.append(f"result '{test_id}' has unknown status "
+                            f"'{status}'")
+            continue
+        counted[status] = counted.get(status, 0) + 1
+        if status == "skip" and not script.get("skip_reason"):
+            problems.append(f"skipped test '{test_id}' gives no reason")
+        if script.get("passed") != (status == "pass"):
+            problems.append(f"result '{test_id}' says passed="
+                            f"{script.get('passed')} for status '{status}'")
+    for test_id in sorted(manifest_ids - result_ids):
+        problems.append(f"manifest test '{test_id}' has no result; the run "
+                        "is truncated or the results lost it")
+    run_errors = root.get("run_errors") or []
+    problems += [f"run error: {e}" for e in run_errors]
+    if not root.get("complete"):
+        problems.append("the run didn't finish (\"complete\" isn't true)")
+    elif counted.get("not_run"):
+        problems.append(f"\"complete\" is true with {counted['not_run']} "
+                        "test(s) not run")
+    expected = {"run": len(declared), "passed": counted.get("pass", 0),
+                "failed": sum(counted.get(k, 0)
+                              for k in ("fail", "error", "timeout")),
+                "skipped": counted.get("skip", 0),
+                "not_run": counted.get("not_run", 0)}
+    for key, value in expected.items():
+        if root.get(key) != value:
+            problems.append(f'"{key}" doesn\'t match the results '
+                            f"(expected {value})")
+    should = bool(root.get("complete") and declared and not run_errors
+                  and not expected["failed"] and not counted.get("not_run")
+                  and not mode_mismatch(requested, actual))
+    if root.get("success") != should:
+        problems.append(f"\"success\" is {root.get('success')} but the "
+                        f"results say {should}")
+    return problems
 
 
 def collect_scripts(args: argparse.Namespace) -> list[Path]:
@@ -455,12 +681,45 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep-tmp", action="store_true",
                         help="keep per-job temp dirs even on success")
     parser.add_argument("--results-json", help="write a results JSON file")
+    parser.add_argument("--results-junit", help="write a JUnit XML file")
+    parser.add_argument("--requested-mode", default="unknown",
+                        help="mode the caller asked for (headless, windowed)")
+    parser.add_argument("--actual-mode", default="unknown",
+                        help="mode the target really ran in; a known mismatch "
+                             "with --requested-mode fails the run")
+    parser.add_argument("--check-results",
+                        help="check a results JSON against its manifest "
+                             "and exit, running nothing")
     args = parser.parse_args(argv)
+
+    if args.check_results:
+        try:
+            text = Path(args.check_results).read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"cannot read results: {exc}")
+            return 1
+        problems = check_results(text)
+        for problem in problems:
+            print(problem)
+        if not problems:
+            print("results are a complete run")
+        return 1 if problems else 0
+
+    modes = {"requested_mode": args.requested_mode,
+             "actual_mode": args.actual_mode}
+
+    def write_both(results, **kwargs):
+        if args.results_json:
+            write_results_json(results, args.results_json, **modes, **kwargs)
+        if args.results_junit:
+            write_results_junit(results, args.results_junit, **modes, **kwargs)
 
     if not args.binary and not args.command:
         parser.error("give --binary or --command")
     scripts = collect_scripts(args)
     if not scripts:
+        # Overwrite any stale green file before erroring.
+        write_both([], run_errors=["no scripts: pass files or --script-dir"])
         parser.error("no scripts: pass files or --script-dir")
 
     jobs = []
@@ -472,10 +731,18 @@ def main(argv: list[str] | None = None) -> int:
             headers = Headers(errors=[str(exc)])
         jobs.append(Job(index=index, script=script, headers=headers))
 
+    assign_test_ids(jobs)
+    # Manifest first: a killed runner leaves not_run tests.
+    write_both([Result(job=job, status="NOT_RUN") for job in jobs],
+               finished=False)
+
     results = Runner(args).run(jobs)
     print_summary(results)
-    if args.results_json:
-        write_results_json(results, args.results_json)
+    write_both(results)
+    if mode_mismatch(args.requested_mode, args.actual_mode):
+        print(f"requested {args.requested_mode} mode, "
+              f"ran in {args.actual_mode} mode")
+        return 1
     return 1 if any(r.status in ("FAIL", "TIMEOUT", "ERROR")
                     for r in results) else 0
 

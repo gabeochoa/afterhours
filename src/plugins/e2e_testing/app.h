@@ -144,7 +144,7 @@ struct E2EApp {
 
   int finish() const {
     runner.print_results();
-    return runner.is_finished() && !runner.has_failed() ? 0 : 1;
+    return runner.exit_code();
   }
 };
 

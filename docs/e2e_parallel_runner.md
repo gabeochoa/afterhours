@@ -31,11 +31,41 @@ python3 tools/e2e_parallel_runner.py \
 Placeholders: `{binary}` `{script}` `{port}` `{tmp}` `{index}` `{stem}`.
 Useful flags: `--jobs N` (default 4), `--timeout S` (default 60),
 `--tail N` (default 40), `--provides a,b`, `--tmp-root DIR`,
-`--keep-tmp`, `--results-json PATH` (same shape as the runner's
-`--results-json`: `scripts[]`, `run/passed/failed`, `success`).
+`--keep-tmp`, `--results-json PATH`, `--results-junit PATH`,
+`--requested-mode` / `--actual-mode`.
 
-Exit code is 0 only when nothing failed or timed out; skipped scripts
-do not fail the run.
+Exit code is 0 only when nothing failed or timed out and the run happened
+in the mode it was asked for; skipped scripts do not fail the run.
+
+## Results a reader can check
+
+Both runners write schema version 1: a `manifest` (every test discovery
+found, with skip reasons and the requested/actual mode) next to
+`scripts[]`. The file goes out before anything runs with everything
+`not_run` and `"complete": false`, then gets rewritten atomically, so a
+crashed run can't read as last week's green one. Empty discovery writes
+too, and fails. Statuses are `pass`, `fail`, `error`, `timeout`, `skip`,
+and `not_run`; `passed` is true only for `pass`, and times appear only
+where a runner measured one.
+
+```sh
+python3 tools/e2e_parallel_runner.py --check-results results.json
+```
+
+The check exits 1 when a file isn't a complete run: truncated bytes, a
+missing or unknown id, counts that don't match, a reasonless skip, or a
+mode nobody asked for. A failing test isn't a problem there — that's a
+result. `testing::check_test_results_json` is the same check in C++.
+JUnit maps assertion failures to failures and timeouts, errors, and
+unrun tests to errors, with a synthetic `afterhours.runner` testcase for
+an empty or mis-moded run.
+
+The single-process runner also takes native tests
+(`runner.register_native_test(name, fn)`, then `run_native_tests()`),
+which share the manifest, writers, and exit code. Exceptions become
+errors; an abort can't be caught in-process, so the manifest leaves that
+test `not_run`. Tests that must survive a crash belong in their own
+process, which is what this runner is for.
 
 ## Per-script headers
 
@@ -79,5 +109,5 @@ RESULT: FAIL
 ## Deferred
 
 Screenshot baseline diffing (`expect_screenshot` / `--update-baselines`,
-a separate gap), multiplayer orchestration beyond spawn / free ports /
-log-wait, and CI integration.
+a separate gap) and multiplayer orchestration beyond spawn / free ports /
+log-wait.

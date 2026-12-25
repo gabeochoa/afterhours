@@ -87,7 +87,7 @@ class HeaderTests(unittest.TestCase):
         self.assertTrue(h.errors)
 
 
-class RunnerTests(unittest.TestCase):
+class RunnerCase(unittest.TestCase):
     def setUp(self) -> None:
         self._td = tempfile.TemporaryDirectory()
         self.dir = Path(self._td.name)
@@ -118,6 +118,8 @@ class RunnerTests(unittest.TestCase):
         proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
         return proc, time.monotonic() - started
 
+
+class RunnerTests(RunnerCase):
     def test_parallel_pass_and_summary(self) -> None:
         scripts = [self.script(f"s{i}", "fixture_sleep 0.6\nfixture_print ok\n")
                    for i in range(4)]
@@ -181,6 +183,98 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(data["run"], 1)
         self.assertTrue(data["success"])
         self.assertEqual(data["scripts"][0]["name"], "good")
+
+class ManifestTests(RunnerCase):
+    def test_manifest_junit_and_the_checker_agree(self) -> None:
+        good = self.script("good", "fixture_print fine\n")
+        needy = self.script(
+            "needy", "# requires: cmd:definitely-not-a-real-cmd-xyz\n"
+                     "fixture_print hi\n")
+        out, xml = self.dir / "r.json", self.dir / "r.xml"
+        proc, _ = self.run_runner([good, needy], "--results-json", str(out),
+                                  "--results-junit", str(xml),
+                                  "--requested-mode", "headless",
+                                  "--actual-mode", "headless")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(data["manifest"]["version"], 1)
+        self.assertEqual([t["id"] for t in data["manifest"]["tests"]],
+                         ["e2e:good", "e2e:needy"])
+        skip = data["scripts"][1]
+        self.assertEqual(skip["status"], "skip")
+        self.assertFalse(skip["passed"])
+        self.assertIn("missing requires", skip["skip_reason"])
+        self.assertIsNone(skip["duration_seconds"])
+        self.assertTrue(data["complete"] and data["success"])
+        self.assertEqual(runner_mod.check_results(
+            out.read_text(encoding="utf-8")), [])
+        text = xml.read_text(encoding="utf-8")
+        self.assertIn('<skipped message="missing requires:', text)
+        self.assertIn('tests="2" failures="0" errors="0" skipped="1"', text)
+        checked = subprocess.run(
+            [sys.executable, str(RUNNER), "--check-results", str(out)],
+            capture_output=True, text=True)
+        self.assertEqual(checked.returncode, 0, checked.stdout)
+
+    def test_truncated_unknown_and_unfinished_files_fail_the_check(self):
+        good = self.script("good", "fixture_print fine\n")
+        out = self.dir / "r.json"
+        self.run_runner([good], "--results-json", str(out))
+        valid = out.read_text(encoding="utf-8")
+        self.assertTrue(runner_mod.check_results(valid[:len(valid) // 2]))
+        data = json.loads(valid)
+        data["scripts"] = []
+        problems = runner_mod.check_results(json.dumps(data))
+        self.assertTrue(any("has no result" in p for p in problems))
+        data = json.loads(valid)
+        data["scripts"][0]["id"] = "e2e:ghost"
+        problems = runner_mod.check_results(json.dumps(data))
+        self.assertTrue(any("isn't in the manifest" in p for p in problems))
+        jobs = [runner_mod.Job(index=0, script=good,
+                               headers=runner_mod.Headers())]
+        runner_mod.assign_test_ids(jobs)
+        early = runner_mod.results_payload(
+            [runner_mod.Result(job=jobs[0], status="NOT_RUN")],
+            finished=False)
+        problems = runner_mod.check_results(json.dumps(early))
+        self.assertTrue(any("didn't finish" in p for p in problems))
+        self.assertFalse(early["success"])
+
+    def test_empty_discovery_overwrites_the_old_file_and_modes_fail(self):
+        out = self.dir / "r.json"
+        out.write_text('{"success": true}', encoding="utf-8")
+        proc = subprocess.run(
+            [sys.executable, str(RUNNER), "--binary", "./game",
+             "--script-dir", str(self.dir / "nothing"),
+             "--results-json", str(out)],
+            capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0)
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(data["manifest"]["tests"], [])
+        self.assertFalse(data["success"])
+        self.assertTrue(runner_mod.check_results(json.dumps(data)))
+
+        good = self.script("good", "fixture_print fine\n")
+        proc, _ = self.run_runner([good], "--results-json", str(out),
+                                  "--requested-mode", "headless",
+                                  "--actual-mode", "windowed")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertFalse(json.loads(out.read_text())["success"])
+
+    def test_junit_escaping_is_exact(self) -> None:
+        payload = {
+            "manifest": {"version": 1, "requested_mode": "headless",
+                         "actual_mode": "headless", "tests": []},
+            "scripts": [{"name": 'a<b & "c"', "path": "", "kind": "e2e",
+                         "status": "fail", "message": "x\x01\ty",
+                         "skip_reason": "", "duration_seconds": 0.25}],
+            "run_errors": [], "complete": True, "not_run": 0,
+        }
+        xml = runner_mod.junit_xml(payload)
+        self.assertIn('name="a&lt;b &amp; &quot;c&quot;" time="0.250000"',
+                      xml)
+        self.assertIn('<failure message="x\ufffd&#9;y" type="failure"/>',
+                      xml)
 
 
 if __name__ == "__main__":
