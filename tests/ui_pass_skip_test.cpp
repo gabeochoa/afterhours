@@ -1,4 +1,4 @@
-// Through setup and SystemManager::run(): direct calls would bypass the gate. Counts, not timings.
+// Runs setup + SystemManager::run(); direct calls bypass gates.
 
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
@@ -159,7 +159,6 @@ struct BuildUI : System<DefaultUIContext> {
         div(ctx, mk(group.ent(), i),
             ComponentConfig{}.with_size({pixels(200), pixels(50)}));
     } else if (g.scene == "callback_scroll") {
-      // Created by a click; a build snapshot gets this wrong.
       auto target = div(ctx, mk(entity, 0),
                         ComponentConfig{}
                             .with_size({pixels(200), pixels(80)})
@@ -212,7 +211,7 @@ std::size_t skipped(UIFeature f) {
 }
 void clear_stats() { ui_pass_gate_stats().clear(); }
 
-} // namespace
+}
 
 int main() {
   printf("=== UI pass skipping ===\n\n");
@@ -284,10 +283,9 @@ int main() {
   g.scene = "callback_scroll";
   frame();
   clear_stats();
-  frame(60, 38, true, true); // press the button
+  frame(60, 38, true, true);
   printf("  callback scroll: ran=%zu skipped=%zu\n", ran(UIFeature::Scroll),
          skipped(UIFeature::Scroll));
-  // Passes before the click skipped; later ones ran.
   CHECK(skipped(UIFeature::Scroll) == 2);
   CHECK(ran(UIFeature::Scroll) == 2);
   frame(60, 38, false, false, true);
@@ -299,9 +297,9 @@ int main() {
   clear_stats();
   frame();
   CHECK(ran(UIFeature::DragListeners) == 1);
-  frame(60, 38, true, true);                 // grab the track
-  frame(320, 38, true, false, false, true);  // drag right, outside the thumb
-  frame(320, 38, false, false, true);        // release
+  frame(60, 38, true, true);
+  frame(320, 38, true, false, false, true);
+  frame(320, 38, false, false, true);
   frame();
   printf("  slider value=%.3f\n", g.slider_value);
   CHECK(g.slider_value > 0.7f);
@@ -336,7 +334,6 @@ int main() {
   CHECK(skipped(UIFeature::Shortcuts) == 1);
   CHECK(g.shortcut_calls == 1);
 
-  // Press dropdown-free, build open button-down, release outside.
   frame(500, 300, true, true);
   g.scene = "raw_dropdown";
   g.raw_dropdown_open = true;
@@ -356,9 +353,9 @@ int main() {
   g.scene = "dropdown";
   g.dropdown_index = 0;
   frame();
-  frame(80, 38, true, true);   // press the trigger
+  frame(80, 38, true, true);
   frame(80, 38, false, false, true);
-  frame();                     // build sees the click and opens
+  frame();
   Entity *dropdown_entity = entity_of(g.widget_id);
   CHECK(dropdown_entity != nullptr);
   const bool open =
@@ -392,16 +389,16 @@ int main() {
   clear_stats();
   const auto tag_rebuilds =
       EntityCollection::stats().tag_membership_rebuilds;
-  frame(); // idle, group present
-  CHECK(ran(UIFeature::DragGroups) == 1);     // post-layout only
-  CHECK(skipped(UIFeature::DragGroups) == 1); // pre-layout needs a drag
+  frame();
+  CHECK(ran(UIFeature::DragGroups) == 1);
+  CHECK(skipped(UIFeature::DragGroups) == 1);
   CHECK(EntityCollection::stats().tag_membership_rebuilds == tag_rebuilds);
 
   auto *state = EntityHelper::get_singleton_cmp<DragGroupState>();
   CHECK(state != nullptr);
-  frame(120, 45, true, true);                  // press the first row
+  frame(120, 45, true, true);
   CHECK(state && state->armed);
-  frame(120, 180, true, false, false, true);   // drag it down
+  frame(120, 180, true, false, false, true);
   printf("  drag: dragging=%d hover=%d\n", state ? state->dragging : 0,
          state ? state->hover_index : -1);
   CHECK(state && state->dragging);

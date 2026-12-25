@@ -32,10 +32,7 @@ namespace afterhours {
 
 namespace ui {
 
-// No build-pass snapshot: retirement grace, callbacks between passes, and
-// cross-frame pass state all make one unsafe. Each gated pass asks the
-// collection immediately before running, through the list it would iterate;
-// cleanup-marked entities make every answer conservative.
+// Query per pass, not a snapshot: callbacks/retirement change features.
 enum class UIFeature : unsigned {
   Scroll = 1u << 0,
   Dropdown = 1u << 1,
@@ -52,7 +49,6 @@ inline int ui_feature_index(UIFeature feature) {
   return std::countr_zero(static_cast<unsigned>(feature));
 }
 
-// One feature only; a pass pays for its own question.
 inline bool ui_feature_present(UIFeature feature) {
   const auto &coll = UICollectionHolder::get().collection;
   const auto has = [&coll]<typename C> {
@@ -75,7 +71,6 @@ inline bool ui_feature_present(UIFeature feature) {
   return true;
 }
 
-// For profilers and tests; passes do not snapshot it.
 inline UIFeatureMask ui_features_present() {
   UIFeatureMask mask = 0;
   for (int i = 0; i < UI_FEATURE_COUNT; ++i) {
@@ -86,7 +81,6 @@ inline UIFeatureMask ui_features_present() {
   return mask;
 }
 
-// Counts tests can assert without CI timing flakes.
 struct UIPassGateStats {
   std::size_t ran[UI_FEATURE_COUNT]{};
   std::size_t skipped[UI_FEATURE_COUNT]{};
@@ -2288,7 +2282,6 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     // because newly created entities aren't in the slot map until the next
     // merge, making them invisible to getEntityForID at render time.
 
-    // Queried lazily: idle screens do not scan every UIComponent.
     std::optional<RefEntities> groups_cache;
     const auto groups = [&]() -> const RefEntities & {
       if (!groups_cache)
