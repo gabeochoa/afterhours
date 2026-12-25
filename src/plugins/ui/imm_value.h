@@ -507,7 +507,7 @@ ElementResult pagination(HasUIContext auto &ctx, EntityParent ep_pair,
 // Not in HasTracks: AdvanceTracks would double-advance it.
 struct HasValueMotionState : BaseComponent {
   motion::AnimatedValue<float> displayed;
-  float phase = 0.f; // indeterminate sweep, 0..1
+  float phase = 0.f; // 0..1
   bool primed = false;
 };
 
@@ -533,7 +533,7 @@ inline HasValueMotionState &advance_value_motion(Entity &entity,
   st.phase = std::fmod(st.phase + step / period, 1.f);
   return st;
 }
-} // namespace detail
+}
 
 // Progress bar display options
 enum class ProgressBarLabelStyle {

@@ -61,9 +61,9 @@ struct SliderStyle {
 enum struct IconPosition { Left, Right };
 
 struct ValueMotion {
-  float seconds = 0.3f;       // determinate tween, the smooth spring's pace
-  bool indeterminate = false; // sweep instead of showing the value
-  float period = 1.0f;        // one indeterminate sweep, DelayedBusy's pace
+  float seconds = 0.3f;
+  bool indeterminate = false;
+  float period = 1.0f; // seconds per sweep
 };
 
 struct ComponentConfig {

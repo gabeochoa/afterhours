@@ -23,7 +23,7 @@ ComponentConfig bar_cfg() {
       .with_size(ComponentSize{pixels(400), pixels(24)})
       .with_debug_name("pb");
 }
-} // namespace
+}
 
 TEST(progress_without_motion_jumps_exactly) {
   MotionFlags flags;
@@ -54,7 +54,7 @@ TEST(progress_bar_tweens_and_lands) {
   h.context().dt = 0.016f;
   auto first = frame();
   h.layout_only();
-  CHECK_APPROX(fill_width(h), 100.f); // first sighting snaps
+  CHECK_APPROX(fill_width(h), 100.f);
   CHECK_APPROX(first.as<float>(), 0.25f);
 
   v = 0.75f;
@@ -64,7 +64,7 @@ TEST(progress_bar_tweens_and_lands) {
   h.layout_only();
   const float mid_w = fill_width(h);
   CHECK(mid_w > 110.f && mid_w < 290.f);
-  CHECK_APPROX(mid.as<float>(), 0.75f); // caller value, not the tween
+  CHECK_APPROX(mid.as<float>(), 0.75f);
 
   v = 0.5f;
   h.begin_frame();
@@ -120,12 +120,12 @@ TEST(progress_indeterminate_bar_and_ring) {
     if (i == 2) x1 = h.find("progress_fill")->rect().x;
     if (i == 5) x2 = h.find("progress_fill")->rect().x;
   }
-  CHECK(x2 > x1 + 20.f); // the segment travelled
+  CHECK(x2 > x1 + 20.f);
   CHECK(h.find("progress_label") == nullptr);
   auto &st = UICollectionHolder::getEntityForID(ring)
                  ->get<HasCircularProgressState>();
   CHECK_APPROX(st.value, 0.25f);
-  CHECK(st.start_angle.value > -80.f); // turned away from the top
+  CHECK(st.start_angle.value > -80.f);
 }
 
 TEST(circular_progress_tweens) {
