@@ -40,7 +40,7 @@ Entity *build_view(ImmTestHarness &h, int rows = 30) {
                         view.ent().get<UIComponent>(), 0.f);
   return &view.ent();
 }
-} // namespace
+}
 
 TEST(scroll_to_ends_and_offsets_by_geometry) {
   ImmTestHarness h;
@@ -146,7 +146,7 @@ TEST(scroll_commands_fail_by_name) {
   CHECK(!no_ancestor.succeeded());
   CHECK(no_ancestor.error_message.find("no scrollable ancestor") !=
         std::string::npos);
-  CHECK(!run(h, "scroll_to_row", {"list", "3"}).succeeded()); // not virtual
+  CHECK(!run(h, "scroll_to_row", {"list", "3"}).succeeded());
   CHECK(!run(h, "scroll_to", {"list", "sideways"}).succeeded());
   CHECK(!run(h, "scroll_to", {"list", "0", "nan"}).succeeded());
   CHECK(!run(h, "scroll_to", {"list"}).succeeded());
