@@ -11,6 +11,7 @@
 
 #include "../../ecs.h"
 #include "../../logging.h"
+#include "../../warn_once.h"
 #include "ui_collection.h"
 
 namespace afterhours {
@@ -210,6 +211,14 @@ inline EntityParent mk_impl(Entity &parent, EntityID otherID, size_t key,
       found != existing_ui_elements.end()) {
     auto &record = found->second;
     if (EntityType sp = live_ui_entity(record.entity, record.id)) {
+      if (record.last_built_frame == ui_build_frame) {
+        // Collision only, so steady state pays one comparison.
+        warn_once(hash,
+                  "mk() collision at {}:{}: this record was already built "
+                  "this frame, so the second widget overwrites the first. "
+                  "Pass a distinct id or key, or scope the subtree.",
+                  location.file_name(), location.line());
+      }
       record.last_built_frame = ui_build_frame;
       if (has_key) {
         if (key_changed_out && record.key != key)

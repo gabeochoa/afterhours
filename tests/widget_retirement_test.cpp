@@ -112,7 +112,9 @@ static void test_clear_destroys_rather_than_orphans() {
 // One call site on purpose: the source location is part of a widget's
 // identity, so calling mk_keyed from four lines would be four slots.
 static EntityID build_slot(Entity &parent, size_t key, bool *changed) {
-  return imm::mk_keyed(parent, 0, key, changed).first.get().id;
+  const EntityID id = imm::mk_keyed(parent, 0, key, changed).first.get().id;
+  imm::ui_build_frame++;
+  return id;
 }
 
 static void test_keyed_slot_recycles_and_reports() {
@@ -277,6 +279,42 @@ static void test_stale_records_do_not_kill_reused_ids() {
   CHECK(alive(fresh.id));
 }
 
+static std::string captured_log;
+
+static void test_mk_collision_warns_once_per_call_site() {
+  reset_world();
+  imm::ui_retire_grace_frames = 90;
+  Entity &root = UICollectionHolder::get().collection.createEntity();
+  UICollectionHolder::get().collection.merge_entity_arrays();
+  captured_log.clear();
+  const auto previous = log_sink_fn;
+  log_sink_fn = [](const char *, const char *m) { captured_log += m; };
+  const auto warned = [] {
+    return captured_log.find("mk() collision") != std::string::npos;
+  };
+
+  build_child(root, 7);
+  build_child(root, 8);
+  CHECK(!warned());
+
+  build_child(root, 7);
+  CHECK(warned());
+  CHECK(captured_log.find("widget_retirement_test.cpp:") !=
+        std::string::npos);
+  const std::string once = captured_log;
+  build_child(root, 7);
+  imm::ui_build_frame++;
+  build_child(root, 7);
+  build_child(root, 7);
+  CHECK(captured_log == once);
+
+  captured_log.clear();
+  imm::ui_build_frame++;
+  build_child(root, 8);
+  CHECK(!warned());
+  log_sink_fn = previous;
+}
+
 int main() {
   printf("Running widget retirement tests...\n\n");
   printf("  keyed_slot_recycles_and_reports\n");
@@ -299,6 +337,8 @@ int main() {
   test_clear_destroys_rather_than_orphans();
   printf("  stale_records_do_not_kill_reused_ids\n");
   test_stale_records_do_not_kill_reused_ids();
+  printf("  mk_collision_warns_once_per_call_site\n");
+  test_mk_collision_warns_once_per_call_site();
 
   printf("\n%d/%d tests passed.\n", tests_passed, tests_run);
   if (tests_passed != tests_run) {

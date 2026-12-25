@@ -62,6 +62,7 @@ int main() {
 
   // Warm the map so the first call's insert is not counted as steady state.
   build_widgets(parent, 64);
+  ui::imm::ui_build_frame++;
 
   // Steady state: every one of these is a cache hit, which is what a real
   // frame is doing for a widget that already exists.
