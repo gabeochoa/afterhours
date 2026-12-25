@@ -1,5 +1,3 @@
-// final_rect where layout and pixels disagree. AH_SHOT_PATH renders a PNG.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/graphics.h>
@@ -55,7 +53,7 @@ void moved_button_scene(ImmTestHarness &h) {
   h.layout_only();
 }
 
-} // namespace
+}
 
 TEST(translated_flow_element_reports_where_it_drew) {
   ImmTestHarness h;
@@ -148,7 +146,6 @@ TEST(rotation_reports_the_bounds_holding_the_element) {
   h.layout_only();
   check_rect(final_rect(named(h, "turned")), 130.f, 70.f, 40.f, 100.f);
   const RectangleType tilted = final_rect(named(h, "tilted"));
-  // (100 + 40) / sqrt(2), still centered on the element's own center.
   CHECK_APPROX(tilted.width, 98.99f);
   CHECK_APPROX(tilted.height, 98.99f);
   CHECK_APPROX(tilted.x + tilted.width * 0.5f, 350.f);
@@ -161,7 +158,6 @@ TEST(dump_ui_carries_both_rects_only_when_something_moved) {
 
   std::string xml;
   testing::ui_commands::dump_ui_node(xml, named(h, "panel"), 0);
-  // x/y/w/h stay the screen rect every existing reader expects.
   CHECK(xml.find("name=\"moved\" x=\"80\" y=\"95\" w=\"200\" h=\"40\"") !=
         std::string::npos);
   CHECK(xml.find("layout_x=\"20\" layout_y=\"70\" layout_w=\"200\" "
@@ -236,7 +232,7 @@ void build_shot(ImmTestHarness &h) {
           .with_text_color(Theme::Usage::FontMuted));
 }
 
-} // namespace
+}
 
 TEST(render_the_inspector_when_a_screenshot_is_requested) {
   if (!shot_path)

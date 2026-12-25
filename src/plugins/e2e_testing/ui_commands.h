@@ -1468,7 +1468,6 @@ inline void dump_ui_node(std::string &out, const Entity &entity, int depth) {
   if (!cmp.was_rendered_to_screen) return;
 
   std::string indent(depth * 2, ' ');
-  // Dumps report bounds; click resolution still uses get_screen_rect.
   RectangleType rect = ui::final_rect(entity);
   const RectangleType layout = cmp.rect();
 

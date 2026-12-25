@@ -337,7 +337,6 @@ struct ClearUIComponentChildren : System<UIComponent> {
   }
 };
 
-/// final_rect() for callers that already have the component.
 static RectangleType get_final_rect(const Entity &entity,
                                     const UIComponent &) {
   return final_rect(entity);

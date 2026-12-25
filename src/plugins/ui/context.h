@@ -979,7 +979,7 @@ static inline void draw_layout_ghost(RectangleType rect, Color color) {
 
 } // namespace detail
 
-// Drawn pixels as axis-aligned bounds, unclipped; rotation grows the box.
+// Unclipped axis-aligned bounds; rotation grows the box.
 inline RectangleType final_rect(const Entity &entity) {
   if (!entity.has<UIComponent>())
     return {};

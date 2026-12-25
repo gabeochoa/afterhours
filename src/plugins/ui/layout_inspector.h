@@ -17,7 +17,6 @@ namespace ui {
 /// components. Toggle with the specified input action (e.g., F5). Click on any
 /// component in the scene to inspect it. Shows:
 /// - Component name and entity ID
-/// - Layout rect beside the final rect the pixels are under
 /// - FlexDirection, JustifyContent, AlignItems
 /// - Padding and Margin values
 /// - Parent chain
@@ -268,7 +267,7 @@ struct LayoutInspector : SystemWithUIContext<> {
     if (rect.width < 2.f || rect.height < 2.f)
       return;
 
-    // Hit test, not bounds: keeps rotation and scroll clipping honest.
+    // Hit test, not bounds: rotation and clipping differ.
     bool is_hovered =
         detail::point_in_hit_rect(entity, cmp, context->mouse.pos);
     bool left_clicked = input::is_mouse_button_released(0);

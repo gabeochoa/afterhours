@@ -24,7 +24,6 @@ constexpr Color NOWRAP_BORDER = {255, 165, 0, 180};    // Orange for NoWrap
 /// - Colored borders based on FlexDirection (blue = Row, green = Column)
 /// - Orange border for NoWrap components
 /// - Red highlights for overflow situations
-/// - Dashed layout ghost when something moved an element's pixels
 template <typename InputAction>
 struct LayoutDebugOverlay : SystemWithUIContext<> {
   InputAction toggle_action;
@@ -131,7 +130,7 @@ struct LayoutDebugOverlay : SystemWithUIContext<> {
       border_color = debug_colors::NOWRAP_BORDER;
     }
 
-    // Overflow stays on layout rects: did the solver contain the tree?
+    // Overflow stays on layout rects.
     bool has_overflow = false;
     for (EntityID child_id : cmp.children) {
       Entity &child_ent = UICollectionHolder::getEntityForIDEnforce(child_id);
