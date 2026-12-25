@@ -1,5 +1,3 @@
-// Failures matter: contains() must never vouch for a fallback.
-
 #define FMT_HEADER_ONLY
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_SOKOL) &&    \
     !defined(AFTER_HOURS_USE_PSX)
@@ -13,8 +11,7 @@
 #include <afterhours/src/graphics.h>
 #endif
 #include <afterhours/src/plugins/asset_libraries.h>
-// image.h and the psx backend both instantiate stb_image, so that target
-// writes its fixtures with stb_image_write directly.
+// PSX already instantiates stb_image; write fixtures directly.
 #ifdef AFTER_HOURS_USE_PSX
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb/stb_image_write.h>

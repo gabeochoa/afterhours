@@ -1,9 +1,5 @@
 #pragma once
 
-// Failed loads store nothing; taken names keep first; reload loads replacement first.
-// None loads fail; PSX textures charge budget, fonts/shaders fail; sokol shaders are precompiled only.
-// FontLibrary is raw drawing; UI stays FontManager for fallbacks and invalidation.
-
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -157,7 +153,7 @@ struct ShaderLibrary {
     return replace(load_memory(vertex_code, fragment_code, name), name);
   }
 
-  // Cached until reload; -1 for unknown shader or uniform.
+  // Cached; -1 if unknown.
   int get_location(const std::string &name, const std::string &uniform) {
     if (!impl.contains(name)) {
       log_error("ShaderLibrary: no shader named '{}'", name);
@@ -226,7 +222,7 @@ private:
   static std::optional<ShaderType> accept(ShaderType shader,
                                           const char *name, int failures_before) {
 #ifdef AFTERHOURS_ASSET_LIBRARIES_HAVE_SHADERS
-    // Missing stage beside a good one still links; collector tells hybrid from requested.
+    // A missing stage can still link; check the collector.
     if (graphics::is_shader_valid(shader) &&
         failure_count() == failures_before)
       return shader;
