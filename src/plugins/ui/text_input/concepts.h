@@ -23,10 +23,11 @@ concept AnyTextInputState = requires(T t, const T ct) {
   { ct.text_size() } -> std::convertible_to<size_t>;
 };
 
-/// Concept for any text area state (multiline text input).
-/// Extends AnyTextInputState with multiline-specific requirements.
+// Doesn't tell the widgets apart anymore; ask state.multiline.
 template <typename T>
 concept AnyTextAreaState = AnyTextInputState<T> && requires(T t, const T ct) {
+  { t.multiline } -> std::convertible_to<bool>;
+  { t.area_config };
   { t.line_index } -> std::convertible_to<LineIndex &>;
   { t.preferred_column } -> std::convertible_to<size_t &>;
   { t.rebuild_line_index() } -> std::same_as<void>;

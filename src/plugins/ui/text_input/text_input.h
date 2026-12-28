@@ -16,7 +16,6 @@
 /// - component.h        - The text_input() immediate-mode widget
 /// - raw_text_edit.h    - RawTextEdit + update_raw_text_edit: the same
 ///                        editing with no widget, for hand-drawn fields
-/// - text_area_state.h  - HasTextAreaState for multiline text editing
 /// - text_area.h        - The text_area() immediate-mode widget (multiline)
 ///
 /// Usage:
@@ -52,5 +51,6 @@
 #include "systems.h"
 #include "text_area.h"
 #include "text_area_state.h"
+#include "text_field.h"
 #include "text_layout.h"
 #include "utils.h"

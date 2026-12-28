@@ -3,6 +3,9 @@
 #include "../../../ecs.h"
 #include "concepts.h"
 #include "storage.h"
+#include "text_layout.h"
+#include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -10,9 +13,14 @@
 namespace afterhours {
 namespace text_input {
 
-// Text input state - templated on storage backend
-// Use HasTextInputState for default std::string storage
-// Use HasTextInputStateT<YourStorage> for custom backends (gap buffer, rope)
+struct TextAreaConfig {
+  float line_height = 20.f;
+  bool word_wrap = true;
+  size_t max_lines = 0;     // Maximum number of lines (0 = unlimited)
+  bool single_line = false; // Enter submits; pasted breaks become spaces
+};
+
+// One state for both widgets; multiline says which drew it last.
 template <TextStorage Storage = StringStorage>
 struct HasTextInputStateT : BaseComponent {
   Storage storage;
@@ -28,6 +36,8 @@ struct HasTextInputStateT : BaseComponent {
   bool paste_disabled = false;
   bool escape_blurs = true;
   size_t max_length = 256; // Maximum text length in bytes (0 = unlimited)
+  bool multiline = false;
+  bool max_length_is_default = true;
   float cursor_blink_timer = 0.f;  // Current timer value
   float cursor_blink_rate = 0.53f; // Seconds per half-cycle (configurable)
 
@@ -42,6 +52,19 @@ struct HasTextInputStateT : BaseComponent {
 
   // Horizontal scroll offset for text that exceeds field width
   float scroll_offset_x = 0.f;
+
+  LineIndex line_index;
+  TextLayoutCache layout_cache;
+  float scroll_offset_y = 0.f;
+  size_t preferred_column = 0;
+  uint64_t last_layout_version = 0;
+  std::optional<size_t> last_scroll_cursor_position;
+  uint64_t last_scroll_layout_version = 0;
+  TextAreaConfig area_config;
+
+  // Listeners outlive the frame, so measurement inputs live here.
+  std::string render_font_name;
+  float render_font_size = 0.f;
 
   // Undo/redo snapshot stack
   struct Snapshot {
@@ -97,7 +120,68 @@ struct HasTextInputStateT : BaseComponent {
   explicit HasTextInputStateT(const std::string &initial_text,
                               size_t max_len = 256, float blink_rate = 0.53f)
       : storage(initial_text), cursor_position(initial_text.size()),
-        max_length(max_len), cursor_blink_rate(blink_rate) {}
+        max_length(max_len), max_length_is_default(max_len == 256),
+        cursor_blink_rate(blink_rate) {
+    rebuild_line_index();
+  }
+
+  // Only a default length cap swaps; a caller's own cap survives.
+  void set_multiline(bool now_multiline) {
+    if (multiline == now_multiline)
+      return;
+    const size_t was_default = multiline ? 0 : 256;
+    if (max_length_is_default && max_length == was_default)
+      max_length = now_multiline ? 0 : 256;
+    else
+      max_length_is_default = false;
+    multiline = now_multiline;
+    if (multiline) {
+      rebuild_line_index();
+      last_scroll_cursor_position.reset();
+    }
+  }
+
+  void rebuild_line_index() {
+    line_index.rebuild(flattened());
+    last_layout_version++;
+  }
+
+  bool needs_layout_rebuild(uint64_t current_version) const {
+    return last_layout_version != current_version;
+  }
+
+  LineIndex::Position cursor_position_rc() const {
+    return line_index.offset_to_position(cursor_position);
+  }
+
+  size_t line_count() const { return line_index.line_count(); }
+
+  size_t visible_lines(float viewport_height) const {
+    if (area_config.line_height <= 0)
+      return 1;
+    return static_cast<size_t>(viewport_height / area_config.line_height);
+  }
+
+  // row/total_rows are visual (wrapped), not source lines.
+  void ensure_cursor_visible_at_row(size_t row, float viewport_height,
+                                    size_t total_rows) {
+    const float lh = area_config.line_height;
+    float cursor_y = static_cast<float>(row) * lh;
+
+    if (cursor_y < scroll_offset_y)
+      scroll_offset_y = cursor_y;
+    if (cursor_y + lh > scroll_offset_y + viewport_height)
+      scroll_offset_y = cursor_y + lh - viewport_height;
+
+    const float max_scroll =
+        std::max(0.f, static_cast<float>(total_rows) * lh - viewport_height);
+    scroll_offset_y = std::max(0.f, std::min(scroll_offset_y, max_scroll));
+  }
+
+  void ensure_cursor_visible(float viewport_height) {
+    ensure_cursor_visible_at_row(cursor_position_rc().row, viewport_height,
+                                 line_count());
+  }
 
   std::string text() const { return std::string(storage.flattened()); }
   std::string_view flattened() const { return storage.flattened(); }

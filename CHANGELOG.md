@@ -107,6 +107,9 @@ Started partway through the project's life, so it does not go all the way back.
 
 ### Breaking
 
+**One text field state, and `text_field()` to draw it in either shape.** `HasTextInputState` and `HasTextAreaState` are the same component, `multiline` says which widget drew it last, and one call site keeps text, caret, selection, undo and focus across the flip. The cap, paste and Escape follow the shape.
+*What to do:* nothing if a widget draws your fields. A state built by hand starts single-line, so say `set_multiline(true)`; ask `state.multiline` instead of using `AnyTextAreaState` to tell widgets apart. Covered by `text_state_switch_test`.
+
 **`ah.h` / `ecs.h` no longer transitively provide `EventQueue` or the crash handler.** `src/ecs.h` dropped `core/event_queue.h` and `src/core/system.h` dropped `crash_handler.h`; the `crash::set_running_system` / `running_system` slot moved to `src/core/system_timing.h`, so `SystemManager` still records the running system without pulling in signal/execinfo headers. `debug_allocator.h` is likewise only pulled in under `AFTER_HOURS_ENTITY_ALLOC_DEBUG`.
 *What to do:* code that only included `<afterhours/ah.h>` and used `afterhours::EventQueue` or `afterhours::crash::install_handler` / `install` stops compiling until it includes the header directly — the new paths `src/plugins/event_queue.h` and `src/plugins/crash_handler.h`, or the old forwarding shims `src/core/event_queue.h` and `src/crash_handler.h`, which keep working unchanged. Include `src/debug_allocator.h` directly for `developer::DebugAllocator` / `allocation_counters()`. Covered by `core_include_shim_test` (old paths), `core_include_plugin_test` (new paths), `crash_handler_test`, `event_phases_test` and `entity_pool_test`.
 
