@@ -6,6 +6,8 @@
 #include <string>
 
 using namespace afterhours::saves;
+using afterhours::base64_decode;
+using afterhours::base64_encode;
 
 namespace {
 int failures = 0;
