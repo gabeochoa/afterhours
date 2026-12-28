@@ -426,8 +426,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
                                          EntityID descendant) const {
     return is_entity_in_tree(ancestor, descendant);
   }
-    return false;
-  }
 
   /// Mouse over this element or anything inside it. One global hot_id means a
   /// hoverable child otherwise steals its parent row's hover fill.
