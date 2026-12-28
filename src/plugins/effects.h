@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <numeric>
 #include <cctype>
 #include <format>
 #include <filesystem>
@@ -14,6 +15,7 @@
 #include "../drawing_helpers.h"
 #include "../graphics.h"
 #include "files.h"
+#include "math3d.h"
 #include "terminal/commands.h"
 
 namespace afterhours {
@@ -659,14 +661,11 @@ struct SceneLights {
   // Nearest first; ties keep input order.
   int select_nearest(std::span<const Point> all, Vector3Type from) {
     std::vector<size_t> order(all.size());
-    for (size_t i = 0; i < all.size(); i++) order[i] = i;
-    const auto distance2 = [&](size_t i) {
-      const Vector3Type p = all[i].position;
-      const float x = p.x - from.x, y = p.y - from.y, z = p.z - from.z;
-      return x * x + y * y + z * z;
-    };
-    std::stable_sort(order.begin(), order.end(),
-                     [&](size_t a, size_t b) { return distance2(a) < distance2(b); });
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+      return vector3_distance_sqr(all[a].position, from) <
+             vector3_distance_sqr(all[b].position, from);
+    });
     point_count = std::min(static_cast<int>(all.size()), MAX_POINTS);
     for (int i = 0; i < point_count; i++)
       points[i] = all[order[static_cast<size_t>(i)]];
