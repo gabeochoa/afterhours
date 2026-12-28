@@ -83,24 +83,19 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
     found = true;
   }
 
-  {
-    const Entity *current = &entity;
-    for (int depth = 0; current && depth < 64; depth++) {
-      if (current->has<HasVirtualRowRegionClip>()) {
-        if (const auto region = virtual_row_region_rect(
-                current->get<HasVirtualRowRegionClip>().geometry)) {
-          result = found ? intersect_rects(result, *region) : *region;
-          found = true;
-        }
-        break;
-      }
-      if (!current->has<UIComponent>())
-        break;
-      const EntityID parent_id = current->get<UIComponent>().parent;
-      const OptEntity parent = UICollectionHolder::getEntityForID(parent_id);
-      current = parent.valid() ? &parent.asE() : nullptr;
+  // The nearest row region clips too; it rides the ancestor loop below
+  // rather than walking the same chain again.
+  bool region_seen = false;
+  const auto add_region_clip = [&](const Entity &e) {
+    region_seen = true;
+    if (const auto region =
+            virtual_row_region_rect(e.get<HasVirtualRowRegionClip>().geometry)) {
+      result = found ? intersect_rects(result, *region) : *region;
+      found = true;
     }
-  }
+  };
+  if (entity.has<HasVirtualRowRegionClip>())
+    add_region_clip(entity);
 
   int guard = 0;
   while (pid >= 0 && guard < 64) {
@@ -108,6 +103,8 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
     if (!opt_parent.valid())
       break;
     Entity &parent = opt_parent.asE();
+    if (!region_seen && parent.has<HasVirtualRowRegionClip>())
+      add_region_clip(parent);
 
     if (parent.has_any<HasScrollView, HasClipChildren>()) {
       if (parent.has<HasScrollView>()) {
