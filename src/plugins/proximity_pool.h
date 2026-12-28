@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "../core/entity_collection.h"
-#include "../developer.h"
+#include "math3d.h"
 
 namespace afterhours {
 
@@ -135,8 +135,8 @@ private:
     std::iota(targets.begin(), targets.end(), size_t{0});
     std::partial_sort(targets.begin(), targets.begin() + want, targets.end(),
                       [&](size_t a, size_t b) {
-                        return distance_sq(desired[a], player) <
-                               distance_sq(desired[b], player);
+                        return vector3_distance_sqr(desired[a], player) <
+                               vector3_distance_sqr(desired[b], player);
                       });
     targets.resize(want);
     return targets;
@@ -201,7 +201,7 @@ private:
         if (claimed[ti])
           continue;
         pairs.push_back(
-            Pair{distance_sq(slots[s].position, desired[targets[ti]]), s, ti});
+            Pair{vector3_distance_sqr(slots[s].position, desired[targets[ti]]), s, ti});
       }
     }
     std::sort(pairs.begin(), pairs.end(),
