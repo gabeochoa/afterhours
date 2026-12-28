@@ -29,7 +29,7 @@ struct ManagesAvailableColors : BaseComponent {
 
   ManagesAvailableColors() : ManagesAvailableColors(default_palette()) {}
   explicit ManagesAvailableColors(std::vector<Color> palette)
-      : palette_(std::move(palette)), used_(palette_.size(), 0) {}
+      : palette_(std::move(palette)) {}
 
   [[nodiscard]] const std::vector<Color> &palette() const { return palette_; }
   [[nodiscard]] std::size_t available_count() const {
@@ -54,7 +54,6 @@ struct ManagesAvailableColors : BaseComponent {
     const auto index = next_free(start);
     if (!index)
       return std::nullopt;
-    used_[*index] = 1;
     users_[owner] = *index;
     return palette_[*index];
   }
@@ -68,8 +67,6 @@ struct ManagesAvailableColors : BaseComponent {
     const auto index = next_free(current + 1);
     if (!index)
       return palette_[current];
-    used_[current] = 0;
-    used_[*index] = 1;
     it->second = *index;
     return palette_[*index];
   }
@@ -78,29 +75,27 @@ struct ManagesAvailableColors : BaseComponent {
     const auto it = users_.find(owner);
     if (it == users_.end())
       return false;
-    used_[it->second] = 0;
     users_.erase(it);
     return true;
   }
 
-  void release_all() {
-    users_.clear();
-    used_.assign(palette_.size(), 0);
-  }
+  void release_all() { users_.clear(); }
 
 private:
   [[nodiscard]] std::optional<std::size_t>
   next_free(std::size_t start) const {
     for (std::size_t i = 0; i < palette_.size(); i++) {
       const std::size_t index = (start + i) % palette_.size();
-      if (!used_[index])
+      bool taken = false;
+      for (const auto &[owner, held] : users_)
+        taken = taken || held == index;
+      if (!taken)
         return index;
     }
     return std::nullopt;
   }
 
   std::vector<Color> palette_;
-  std::vector<char> used_;
   std::map<std::size_t, std::size_t> users_; // owner to palette index
 };
 
