@@ -3,6 +3,8 @@
 #include "config.h"
 #include "frame_loop.h"
 #include "mouse_edges.h"
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <concepts>
 #include <cstdint>
@@ -210,10 +212,8 @@ inline DrawBufferSizes draw_buffer_sizes_for_window(int width, int height) {
   const long long area =
       width > 0 && height > 0 ? 1LL * width * height : 0;
   const auto bucket = [](long long want, int floor, int ceiling) {
-    int size = floor;
-    while (size < ceiling && size < want)
-      size *= 2;
-    return size;
+    return static_cast<int>(std::bit_ceil(static_cast<unsigned>(
+        std::clamp(want, 1LL * floor, 1LL * ceiling))));
   };
   return {bucket(area / 16, 1 << 15, 1 << 18),
           bucket(area / 256, 1 << 12, 1 << 16)};
