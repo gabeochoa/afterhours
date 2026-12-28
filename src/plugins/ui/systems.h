@@ -118,25 +118,6 @@ static inline RectangleType clip_hit_rect(const Entity &entity,
   return has_clip ? intersect_rects(rect, clip) : rect;
 }
 
-// The rect a hit test must use: translation, then scroll, then the scroll
-// viewport clip. One helper so that whoever decides which element was hit and
-// whoever fires its callback can never disagree about where it is.
-static inline bool in_inert_subtree(const Entity &entity) {
-  const Entity *current = &entity;
-  for (int depth = 0; depth < 64; ++depth) {
-    if (current->has<Inert>())
-      return true;
-    if (!current->has<UIComponent>())
-      return false;
-    OptEntity parent =
-        UICollectionHolder::getEntityForID(current->get<UIComponent>().parent);
-    if (!parent.valid())
-      return false;
-    current = &parent.asE();
-  }
-  return false;
-}
-
 // Nearest ancestor (not self) that can drag: it may claim a press that
 // started on a child once the pointer moves past the drag threshold.
 static inline EntityID nearest_drag_ancestor(EntityID id) {
@@ -152,6 +133,9 @@ static inline EntityID nearest_drag_ancestor(EntityID id) {
   return -1;
 }
 
+// The rect a hit test must use: translation, then scroll, then the scroll
+// viewport clip. One helper so that whoever decides which element was hit and
+// whoever fires its callback can never disagree about where it is.
 static inline RectangleType hit_rect(const Entity &entity,
                                      const UIComponent &component) {
   RectangleType rect = component.rect();

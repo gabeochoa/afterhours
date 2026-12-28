@@ -84,6 +84,26 @@ static inline bool is_mouse_inside(const input::MousePosition &mouse_pos,
          mouse_pos.y >= rect.y && mouse_pos.y <= rect.y + rect.height;
 }
 
+namespace detail {
+
+static inline bool in_inert_subtree(const Entity &entity) {
+  const Entity *current = &entity;
+  for (int depth = 0; depth < 64; ++depth) {
+    if (current->has<Inert>())
+      return true;
+    if (!current->has<UIComponent>())
+      return false;
+    OptEntity parent =
+        UICollectionHolder::getEntityForID(current->get<UIComponent>().parent);
+    if (!parent.valid())
+      return false;
+    current = &parent.asE();
+  }
+  return false;
+}
+
+} // namespace detail
+
 struct RenderInfo {
   EntityID id;
   int layer = 0;
@@ -569,18 +589,7 @@ private:
         e.template get<UIComponent>().should_hide ||
         !contains_in_subtree(scope, e.id) || !is_input_allowed(e.id))
       return false;
-    EntityID cur = e.id;
-    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
-      OptEntity opt = UICollectionHolder::getEntityForID(cur);
-      if (!opt.valid())
-        return false;
-      if (opt.asE().template has<Inert>())
-        return false;
-      if (!opt.asE().template has<UIComponent>())
-        break;
-      cur = opt.asE().template get<UIComponent>().parent;
-    }
-    return true;
+    return !detail::in_inert_subtree(e);
   }
 
   bool restore_remembered_focus(EntityID scope) {
