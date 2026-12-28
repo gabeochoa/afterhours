@@ -15,17 +15,24 @@ struct Bounds { double min_x, max_x, min_y, max_y; };
 
 inline bool finite(Point point) { return std::isfinite(point.x) && std::isfinite(point.y); }
 
+struct ValueDomain { double low, high; };
+
+inline void expand_value_domain(std::optional<ValueDomain> &domain, double value) {
+    if (!std::isfinite(value)) return;
+    if (!domain) { domain = ValueDomain{value, value}; return; }
+    domain->low = std::min(domain->low, value);
+    domain->high = std::max(domain->high, value);
+}
+
 inline std::optional<Bounds> bounds(std::span<const Point> points) {
-    std::optional<Bounds> result;
+    std::optional<ValueDomain> x, y;
     for (const auto point : points) {
         if (!finite(point)) continue;
-        if (!result) { result = Bounds{point.x, point.x, point.y, point.y}; continue; }
-        result->min_x = std::min(result->min_x, point.x);
-        result->max_x = std::max(result->max_x, point.x);
-        result->min_y = std::min(result->min_y, point.y);
-        result->max_y = std::max(result->max_y, point.y);
+        expand_value_domain(x, point.x);
+        expand_value_domain(y, point.y);
     }
-    return result;
+    if (!x) return std::nullopt;
+    return Bounds{x->low, x->high, y->low, y->high};
 }
 
 inline Bounds apply_domains(Bounds data, std::optional<std::pair<double, double>> x_domain = {},
@@ -52,15 +59,6 @@ inline std::optional<std::size_t> nearest_x(std::span<const Point> points, doubl
         result = i;
     }
     return result;
-}
-
-struct ValueDomain { double low, high; };
-
-inline void expand_value_domain(std::optional<ValueDomain> &domain, double value) {
-    if (!std::isfinite(value)) return;
-    if (!domain) { domain = ValueDomain{value, value}; return; }
-    domain->low = std::min(domain->low, value);
-    domain->high = std::max(domain->high, value);
 }
 
 // Bars include zero; constants get room.
