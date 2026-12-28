@@ -3,9 +3,7 @@
 // to Theme::Usage::Secondary, so with_font_size and with_custom_background are
 // both silently dropped.
 //
-// Raylib rather than the recording backend: text_input pulls in graphics.h,
-// which requires a real backend macro. These assert on component state after
-// layout, so no draw calls are needed.
+// Component state after layout; no draw calls needed.
 
 #include "ui_test_harness.h"
 
