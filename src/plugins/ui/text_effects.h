@@ -475,6 +475,8 @@ inline std::optional<Layer> upload(const std::vector<unsigned char> &rgba,
   if (width <= 0 || height <= 0 ||
       rgba.size() != static_cast<size_t>(width) * height * 4)
     return std::nullopt;
+  if (!text_raster::detail::claim())
+    return std::nullopt;
   Layer out;
   out.left = left;
   out.top = top;
@@ -495,8 +497,10 @@ inline std::optional<Layer> upload(const std::vector<unsigned char> &rgba,
   out.texture =
       metal_texture_detail::load_texture_from_pixels(rgba.data(), width, height);
 #endif
-  if (!out.valid())
+  if (!out.valid()) {
+    text_raster::detail::release(1);
     return std::nullopt;
+  }
   return out;
 }
 
@@ -544,14 +548,17 @@ inline std::vector<TextureType> &retired() {
 }
 
 inline void retire(std::optional<Layer> &layer) {
-  if (layer && layer->valid())
+  if (layer && layer->valid()) {
     retired().push_back(layer->texture);
+    text_raster::detail::retire_one();
+  }
   layer.reset();
 }
 
 inline void release_retired() {
   for (TextureType &texture : retired())
     unload_texture(texture);
+  text_raster::detail::release_retired(retired().size());
   retired().clear();
 }
 
@@ -571,8 +578,8 @@ inline void trim_cache() {
   }
 }
 
-inline Entry *entry_for(Font font, const std::string &text, float size,
-                        float spacing, float advance, float line_height) {
+inline Entry *find_entry(Font font, const std::string &text, float size,
+                         float spacing) {
   const auto id = identity_for(font);
   if (!id)
     return nullptr;
@@ -587,6 +594,15 @@ inline Entry *entry_for(Font font, const std::string &text, float size,
     entries.push_back(std::move(found));
     return entries.back().get();
   }
+  return nullptr;
+}
+
+inline Entry *create_entry(Font font, const std::string &text, float size,
+                           float spacing, float advance, float line_height) {
+  const auto id = identity_for(font);
+  if (!id)
+    return nullptr;
+  auto &entries = cache();
   const auto collected = collect_glyphs(font, text, size, spacing);
   if (!collected)
     return nullptr;
@@ -734,15 +750,46 @@ inline void draw_layer(const Layer &layer, const LineBox &box, float dx,
 #endif
 }
 
-inline std::optional<int>
+struct RasterResult {
+  std::optional<int> layers;
+  bool allowance_refused = false;
+};
+
+// A replacement counts: the old layer stays retired until the next pass.
+inline size_t missing_handles(const Entry *e,
+                              const std::optional<TextStroke> &stroke,
+                              const TextEffects &effects) {
+  size_t missing = 0;
+  if (!e || !e->mask)
+    missing++;
+  if (effects.has_shadow() && effects.shadow->blur_sigma() > 0.f &&
+      (!e || !e->blurred ||
+       e->blurred_sigma != effects.shadow->blur_sigma()))
+    missing++;
+  if (stroke.has_value() && stroke->has_stroke() &&
+      (!e || !e->outlined || e->outlined_thickness != stroke->thickness))
+    missing++;
+  if (effects.has_gradient() &&
+      (!e || !e->gradient || !e->gradient_of ||
+       !same_gradient(*e->gradient_of, *effects.gradient)))
+    missing++;
+  return missing;
+}
+
+inline RasterResult
 draw_raster_layers(Font font, const LineBox &box, const std::string &text,
                    float size, float spacing, Color color,
                    const std::optional<TextStroke> &stroke,
                    const TextEffects &effects, float rotation,
                    float center_x, float center_y) {
-  Entry *e = entry_for(font, text, size, spacing, box.advance, box.line_height);
+  // Check before rasterising, so a refused line only costs a lookup.
+  Entry *e = find_entry(font, text, size, spacing);
+  if (!text_raster::detail::admit(missing_handles(e, stroke, effects)))
+    return {std::nullopt, true};
   if (!e)
-    return std::nullopt;
+    e = create_entry(font, text, size, spacing, box.advance, box.line_height);
+  if (!e)
+    return {};
   // Build everything before painting any of it, so a failed upload falls
   // back to plain copies instead of leaving half an effect on screen.
   const Layer *mask = mask_layer(*e);
@@ -750,23 +797,23 @@ draw_raster_layers(Font font, const LineBox &box, const std::string &text,
   const Layer *outline = nullptr;
   const Layer *fill = mask;
   if (!mask)
-    return std::nullopt;
+    return {};
   if (effects.has_shadow()) {
     shadow_layer = effects.shadow->blur_sigma() > 0.f
                        ? blurred_layer(*e, effects.shadow->blur_sigma())
                        : mask;
     if (!shadow_layer)
-      return std::nullopt;
+      return {};
   }
   if (stroke.has_value() && stroke->has_stroke()) {
     outline = outlined_layer(*e, stroke->thickness);
     if (!outline)
-      return std::nullopt;
+      return {};
   }
   if (effects.has_gradient()) {
     fill = gradient_layer(*e, *effects.gradient);
     if (!fill)
-      return std::nullopt;
+      return {};
   }
   int layers = record_effect_layers(box, text, color, stroke, effects);
   if (shadow_layer)
@@ -787,7 +834,7 @@ draw_raster_layers(Font font, const LineBox &box, const std::string &text,
              effects.has_gradient() ? Color{255, 255, 255, 255} : color,
              rotation, center_x, center_y);
   trim_cache(); // the layers just built count against the budget too
-  return layers;
+  return {layers, false};
 }
 
 #endif // raylib or sokol
@@ -832,6 +879,7 @@ inline int draw_plain_layers(Font font, Vector2Type position,
 inline void begin_frame() {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
   detail::release_retired();
+  text_stroke::begin_frame();
 #endif
 }
 
@@ -871,13 +919,21 @@ inline int draw_layers(Font font, const std::string &text, Vector2Type position,
                                      color, stroke, effects, rotation,
                                      center_x, center_y);
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
-  if (const auto layers = detail::draw_raster_layers(
-          font, box, text, size, spacing, color, stroke, effects, rotation,
-          center_x, center_y))
-    return *layers;
-  warn_once(0, "text effects need glyph images to rasterise, and this face "
-               "has none, so the label draws as plain copies: no blur, no "
-               "gradient and no squeeze");
+  const auto raster = detail::draw_raster_layers(
+      font, box, text, size, spacing, color, stroke, effects, rotation,
+      center_x, center_y);
+  if (raster.layers)
+    return *raster.layers;
+  if (raster.allowance_refused) {
+    warn_once(1, "the text raster handle allowance is spent, so further "
+                 "effected lines draw as plain copies; "
+                 "text_raster::handle_stats() says how much is held and "
+                 "set_handle_allowance() moves the line");
+  } else {
+    warn_once(0, "text effects need glyph images to rasterise, and this face "
+                 "has none, so the label draws as plain copies: no blur, no "
+                 "gradient and no squeeze");
+  }
   return detail::draw_plain_layers(font, position, text, size, spacing, color,
                                    stroke, effects, rotation, center_x,
                                    center_y);
