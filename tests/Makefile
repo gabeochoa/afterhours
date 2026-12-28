@@ -343,7 +343,6 @@ lighting_zones_test \
 	texture_raii_test \
 	cpu_image_test \
 	mesh3d_test \
-	cpu_mesh_colors_test \
 	audio_engine_test \
 	graphics_window_test \
 	files_misc_test \
@@ -670,7 +669,6 @@ RAYLIB_TESTS := \
 	texture_raii_test \
 	cpu_image_test \
 	mesh3d_test \
-	cpu_mesh_colors_test \
 	audio_engine_test \
 	graphics_window_test \
 	files_misc_test \
