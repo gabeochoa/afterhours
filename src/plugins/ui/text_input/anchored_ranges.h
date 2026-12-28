@@ -36,8 +36,7 @@ inline void apply_text_edit(std::string &text, TextEdit edit,
   edit.removed = std::min(edit.removed, text.size() - edit.pos);
   if (hook)
     hook(text, edit);
-  text.erase(edit.pos, edit.removed);
-  text.insert(edit.pos, inserted);
+  text.replace(edit.pos, edit.removed, inserted);
 }
 
 // Left stays before text inserted at the endpoint, Right moves after it.
