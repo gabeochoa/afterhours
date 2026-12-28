@@ -158,17 +158,17 @@ inline constexpr int fatal_signals[] = {SIGSEGV, SIGABRT,
 #endif
                                         SIGILL, SIGFPE};
 
-inline constexpr std::size_t context_entry_count = 16;
-inline constexpr std::size_t context_key_length = 48;
-inline constexpr std::size_t context_value_length = 512;
+inline constexpr std::size_t CONTEXT_ENTRY_COUNT = 16;
+inline constexpr std::size_t CONTEXT_KEY_LENGTH = 48;
+inline constexpr std::size_t CONTEXT_VALUE_LENGTH = 512;
 
 struct ContextEntry {
-  char key[context_key_length] = {};
-  char value[context_value_length] = {};
+  char key[CONTEXT_KEY_LENGTH] = {};
+  char value[CONTEXT_VALUE_LENGTH] = {};
 };
 
-inline ContextEntry (&context_entries())[context_entry_count] {
-  static ContextEntry entries[context_entry_count] = {};
+inline ContextEntry (&context_entries())[CONTEXT_ENTRY_COUNT] {
+  static ContextEntry entries[CONTEXT_ENTRY_COUNT] = {};
   return entries;
 }
 
@@ -292,7 +292,7 @@ inline bool set_context(const char *key, const char *value) {
   detail::context_updating() = 1;
   detail::ContextEntry *slot = nullptr;
   for (auto &entry : detail::context_entries()) {
-    if (std::strncmp(entry.key, key, detail::context_key_length) == 0) {
+    if (std::strncmp(entry.key, key, detail::CONTEXT_KEY_LENGTH) == 0) {
       slot = &entry;
       break;
     }
@@ -303,8 +303,8 @@ inline bool set_context(const char *key, const char *value) {
     detail::context_updating() = 0;
     return false;
   }
-  detail::copy_truncated(slot->key, detail::context_key_length, key);
-  detail::copy_truncated(slot->value, detail::context_value_length, value);
+  detail::copy_truncated(slot->key, detail::CONTEXT_KEY_LENGTH, key);
+  detail::copy_truncated(slot->value, detail::CONTEXT_VALUE_LENGTH, value);
   detail::context_updating() = 0;
   return true;
 }
