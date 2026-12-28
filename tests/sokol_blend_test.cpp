@@ -257,6 +257,10 @@ int main() {
     check(near(p.r, 0, 12) && near(p.g, 0, 12) && near(p.b, 0, 12) &&
               near(p.a, 255, 12),
           "resume reapplies the tracked separate factors");
+    if (!(near(p.r, 0, 12) && near(p.g, 0, 12) && near(p.b, 0, 12) &&
+          near(p.a, 255, 12)))
+      fprintf(stderr, "        separate resume got rgba(%d, %d, %d, %d)\n",
+              p.r, p.g, p.b, p.a);
     afterhours::set_blend_mode(afterhours::blend::Mode::Alpha);
 
     // Camera transform survives: a rect at the origin lands at x=8.
