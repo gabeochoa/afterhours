@@ -54,9 +54,6 @@ template <typename... Parts> inline std::uint64_t warn_key(Parts... parts) {
 #define warn_once(key, ...)                                                    \
   do {                                                                         \
   } while (0)
-#define warn_once_parts(parts, ...)                                            \
-  do {                                                                         \
-  } while (0)
 #else
 #define warn_once(key, ...)                                                    \
   do {                                                                         \
@@ -64,11 +61,8 @@ template <typename... Parts> inline std::uint64_t warn_key(Parts... parts) {
     if (::log_detail::warn_gate(&afterhours_warn_site, (key)))                 \
       log_warn(__VA_ARGS__);                                                   \
   } while (0)
-#define warn_once_parts(parts, ...)                                            \
-  do {                                                                         \
-    static const char afterhours_warn_site = 0;                                \
-    if (::log_detail::warn_gate(&afterhours_warn_site,                         \
-                                ::log_detail::warn_key parts))                 \
-      log_warn(__VA_ARGS__);                                                   \
-  } while (0)
 #endif
+
+// Lean warn_once discards its key, so parts aren't evaluated there either.
+#define warn_once_parts(parts, ...)                                            \
+  warn_once(::log_detail::warn_key parts, __VA_ARGS__)
