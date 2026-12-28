@@ -63,12 +63,15 @@ inline raylib::Mesh decimate_mesh(const raylib::Mesh &src, float cell,
   }
   raylib::BoundingBox bounds = raylib::GetMeshBoundingBox(src);
 
-  std::map<std::tuple<int, int, int>, int> clusters;
-  std::vector<std::array<float, 3>> sum_pos;
-  std::vector<std::array<float, 3>> sum_normal;
-  std::vector<std::array<float, 2>> first_uv;
-  std::vector<std::array<float, 4>> sum_color;
-  std::vector<int> counts;
+  struct Cluster {
+    std::array<float, 3> pos{};
+    std::array<float, 3> normal{};
+    std::array<float, 2> uv{};
+    std::array<float, 4> color{};
+    int count = 0;
+  };
+  std::map<std::tuple<int, int, int>, int> by_cell;
+  std::vector<Cluster> clusters;
   std::vector<int> vertex_cluster(static_cast<size_t>(src.vertexCount), -1);
   const bool has_colors = src.colors != nullptr;
 
@@ -81,36 +84,29 @@ inline raylib::Mesh decimate_mesh(const raylib::Mesh &src, float cell,
         static_cast<int>(std::floor((y - bounds.min.y) / cell)),
         static_cast<int>(std::floor((z - bounds.min.z) / cell))};
     auto [it, inserted] =
-        clusters.try_emplace(key, static_cast<int>(sum_pos.size()));
-    int cluster = it->second;
-    if (inserted) {
-      sum_pos.push_back({0.f, 0.f, 0.f});
-      sum_normal.push_back({0.f, 0.f, 0.f});
-      first_uv.push_back({src.texcoords ? src.texcoords[i * 2 + 0] : 0.f,
-                          src.texcoords ? src.texcoords[i * 2 + 1] : 0.f});
-      sum_color.push_back({0.f, 0.f, 0.f, 0.f});
-      counts.push_back(0);
-    }
-    const auto c = static_cast<size_t>(cluster);
-    sum_pos[c][0] += x;
-    sum_pos[c][1] += y;
-    sum_pos[c][2] += z;
-    if (src.normals) {
-      sum_normal[c][0] += src.normals[i * 3 + 0];
-      sum_normal[c][1] += src.normals[i * 3 + 1];
-      sum_normal[c][2] += src.normals[i * 3 + 2];
-    }
+        by_cell.try_emplace(key, static_cast<int>(clusters.size()));
+    if (inserted)
+      clusters.push_back(
+          {.uv = {src.texcoords ? src.texcoords[i * 2 + 0] : 0.f,
+                  src.texcoords ? src.texcoords[i * 2 + 1] : 0.f}});
+    Cluster &c = clusters[static_cast<size_t>(it->second)];
+    c.pos[0] += x;
+    c.pos[1] += y;
+    c.pos[2] += z;
+    if (src.normals)
+      for (int k = 0; k < 3; k++)
+        c.normal[static_cast<size_t>(k)] += src.normals[i * 3 + k];
     if (has_colors)
       for (int k = 0; k < 4; k++)
-        sum_color[c][static_cast<size_t>(k)] += src.colors[i * 4 + k];
-    counts[c]++;
-    vertex_cluster[static_cast<size_t>(i)] = cluster;
+        c.color[static_cast<size_t>(k)] += src.colors[i * 4 + k];
+    c.count++;
+    vertex_cluster[static_cast<size_t>(i)] = it->second;
   }
 
-  if (sum_pos.size() >= 65535) {
+  if (clusters.size() >= 65535) {
     log_warn("mesh_decimate: {} clusters still exceed raylib's 16-bit "
              "indices, copying the mesh whole",
-             sum_pos.size());
+             clusters.size());
     return copy_mesh(src);
   }
 
@@ -143,23 +139,23 @@ inline raylib::Mesh decimate_mesh(const raylib::Mesh &src, float cell,
   }
 
   raylib::Mesh out{};
-  out.vertexCount = static_cast<int>(sum_pos.size());
+  out.vertexCount = static_cast<int>(clusters.size());
   out.triangleCount = static_cast<int>(indices.size()) / 3;
   out.vertices = static_cast<float *>(
-      std::calloc(sum_pos.size() * 3, sizeof(float)));
+      std::calloc(clusters.size() * 3, sizeof(float)));
   out.normals = static_cast<float *>(
-      std::calloc(sum_pos.size() * 3, sizeof(float)));
+      std::calloc(clusters.size() * 3, sizeof(float)));
   out.texcoords = static_cast<float *>(
-      std::calloc(sum_pos.size() * 2, sizeof(float)));
+      std::calloc(clusters.size() * 2, sizeof(float)));
   if (has_colors)
     out.colors = static_cast<unsigned char *>(
-        std::calloc(sum_pos.size() * 4, sizeof(unsigned char)));
-  for (size_t i = 0; i < sum_pos.size(); i++) {
-    float count = static_cast<float>(counts[i]);
+        std::calloc(clusters.size() * 4, sizeof(unsigned char)));
+  for (size_t i = 0; i < clusters.size(); i++) {
+    float count = static_cast<float>(clusters[i].count);
     for (int k = 0; k < 3; k++)
       out.vertices[i * 3 + static_cast<size_t>(k)] =
-          sum_pos[i][static_cast<size_t>(k)] / count;
-    float nx = sum_normal[i][0], ny = sum_normal[i][1], nz = sum_normal[i][2];
+          clusters[i].pos[static_cast<size_t>(k)] / count;
+    float nx = clusters[i].normal[0], ny = clusters[i].normal[1], nz = clusters[i].normal[2];
     float len = std::sqrt(nx * nx + ny * ny + nz * nz);
     if (len < 1e-6f) {
       nx = 0.f, ny = 1.f, nz = 0.f, len = 1.f;
@@ -167,13 +163,13 @@ inline raylib::Mesh decimate_mesh(const raylib::Mesh &src, float cell,
     out.normals[i * 3 + 0] = nx / len;
     out.normals[i * 3 + 1] = ny / len;
     out.normals[i * 3 + 2] = nz / len;
-    out.texcoords[i * 2 + 0] = first_uv[i][0];
-    out.texcoords[i * 2 + 1] = first_uv[i][1];
+    out.texcoords[i * 2 + 0] = clusters[i].uv[0];
+    out.texcoords[i * 2 + 1] = clusters[i].uv[1];
     if (has_colors)
       for (int k = 0; k < 4; k++)
         out.colors[i * 4 + static_cast<size_t>(k)] =
             static_cast<unsigned char>(
-                sum_color[i][static_cast<size_t>(k)] / count);
+                clusters[i].color[static_cast<size_t>(k)] / count);
   }
   out.indices = detail::copy_array(indices.data(), indices.size());
   raylib::UploadMesh(&out, false);
