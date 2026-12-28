@@ -135,7 +135,7 @@ TEST(commands_capture_after_a_render_and_assert_in_logical_coordinates) {
   CHECK(bad.error_message.find("expect_frame_unchanged") == 0);
   CHECK(run(handler, "capture_frame", {"before"}).succeeded() == false);
   CHECK(run(handler, "clear_frames", {}).succeeded());
-  CHECK(handler.frames()->size() == 0);
+  CHECK(handler.frames().size() == 0);
 }
 
 TEST(bad_command_shapes_and_failed_captures_fail) {

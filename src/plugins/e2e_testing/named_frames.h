@@ -4,7 +4,6 @@
 #include <format>
 #include <functional>
 #include <map>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -157,16 +156,10 @@ struct HandleNamedFramesCommand : System<PendingE2ECommand> {
   explicit HandleNamedFramesCommand(FrameCaptureFn fn,
                                     ScreenshotBaselineOptions opts = {},
                                     bool wait_for_render = true)
-      : capture_fn_(std::move(fn)),
-        frames_(std::make_shared<NamedFrames>(opts)),
-        wait_for_render_(wait_for_render) {}
-  HandleNamedFramesCommand(FrameCaptureFn fn,
-                           std::shared_ptr<NamedFrames> frames,
-                           bool wait_for_render = true)
-      : capture_fn_(std::move(fn)), frames_(std::move(frames)),
+      : capture_fn_(std::move(fn)), frames_(opts),
         wait_for_render_(wait_for_render) {}
 
-  std::shared_ptr<NamedFrames> frames() const { return frames_; }
+  const NamedFrames &frames() const { return frames_; }
 
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                              float) override {
@@ -181,7 +174,7 @@ struct HandleNamedFramesCommand : System<PendingE2ECommand> {
       if (cmd.args.size() > 1)
         cmd.fail("clear_frames takes at most one frame name");
       else {
-        if (cmd.args.empty()) frames_->clear(); else frames_->clear(cmd.args[0]);
+        if (cmd.args.empty()) frames_.clear(); else frames_.clear(cmd.args[0]);
         cmd.consume();
       }
     }
@@ -189,7 +182,7 @@ struct HandleNamedFramesCommand : System<PendingE2ECommand> {
 
 private:
   FrameCaptureFn capture_fn_;
-  std::shared_ptr<NamedFrames> frames_;
+  NamedFrames frames_;
   bool wait_for_render_;
 
   void capture(PendingE2ECommand &cmd) {
@@ -201,7 +194,7 @@ private:
       cmd.fail("capture_frame: no capture callback registered");
       return;
     }
-    if (frames_->has(cmd.args[0])) {
+    if (frames_.has(cmd.args[0])) {
       cmd.fail(std::format("capture_frame '{}' is already captured; "
                            "clear_frames first", cmd.args[0]));
       return;
@@ -216,7 +209,7 @@ private:
       }
     }
     auto image = capture_fn_();
-    if (!image || !frames_->capture(cmd.args[0], std::move(*image)))
+    if (!image || !frames_.capture(cmd.args[0], std::move(*image)))
       cmd.fail(std::format("capture_frame '{}' failed to capture", cmd.args[0]));
     else
       cmd.consume();
@@ -252,8 +245,8 @@ private:
       budget = static_cast<double>(*value);
     }
     const auto result =
-        want_change ? frames_->expect_changed(cmd.args[0], cmd.args[1], region, budget)
-                    : frames_->expect_unchanged(cmd.args[0], cmd.args[1], region, budget);
+        want_change ? frames_.expect_changed(cmd.args[0], cmd.args[1], region, budget)
+                    : frames_.expect_unchanged(cmd.args[0], cmd.args[1], region, budget);
     if (result.passed)
       cmd.consume();
     else
