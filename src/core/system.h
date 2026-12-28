@@ -6,6 +6,7 @@
 #include <concepts>
 #include <cstdint>
 
+#include "../frame_loop.h"
 #include "../mouse_edges.h"
 #include <functional>
 #include <memory>
@@ -881,10 +882,11 @@ struct SystemManager {
 
     void fixed_tick_all(Entities &entities, const float dt) {
         VALIDATE(fixed_tick_rate > 0.f, "fixed_tick_rate must be positive");
-        accumulator += dt;
-        int num_ticks = (int) std::floor(accumulator / fixed_tick_rate);
-        accumulator -= (float) num_ticks * fixed_tick_rate;
-        if (max_fixed_ticks > 0) num_ticks = std::min(num_ticks, max_fixed_ticks);
+        double acc = accumulator;
+        int num_ticks = static_cast<int>(
+            frame_loop::advance_fixed(acc, dt, fixed_tick_rate, max_fixed_ticks)
+                .run);
+        accumulator = static_cast<float>(acc);
 
         while (num_ticks > 0) {
             fixed_tick(entities, fixed_tick_rate);
