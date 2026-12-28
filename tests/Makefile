@@ -69,6 +69,7 @@ ALL_TESTS := \
 	flex_shrink_test \
 	reorder_drag_test \
 	draw_context_scale_test \
+	design_units_test \
 	focus_return_test \
 	border_width_test \
 	ui_glow_test \
@@ -565,6 +566,7 @@ RAYLIB_TESTS := \
 	font_unload_manager_test \
 	border_width_test \
 	ui_glow_test \
+	design_units_test \
 	border_only_test \
 	gradient_line_pixel_test \
 	text_visibility_test \
