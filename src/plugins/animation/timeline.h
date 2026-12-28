@@ -80,7 +80,6 @@ inline Easing steps(int n, bool jump_start = false) {
 inline Easing ease_out_strong() { return cubic_bezier(0.23f, 1.f, 0.32f, 1.f); }
 inline Easing ease_in_out_strong() { return cubic_bezier(0.77f, 0.f, 0.175f, 1.f); }
 inline Easing ease_drawer() { return cubic_bezier(0.32f, 0.72f, 0.f, 1.f); }
-inline Easing ease_asymmetric() { return cubic_bezier(0.7f, 0.f, 0.2f, 1.f); }
 
 struct Timeline {
   struct Key {
@@ -152,9 +151,6 @@ struct Timeline {
 
 inline Timeline ease(float seconds, Easing easing = ease_out_strong()) {
   return {.keys = {{0.f, 0.f}, {std::max(seconds, 0.f), 1.f}}, .easing = easing};
-}
-inline Timeline ease(float seconds, float (*curve)(float)) {
-  return {.keys = {{0.f, 0.f}, {std::max(seconds, 0.f), 1.f}}, .curve = curve};
 }
 
 // Instant mode: every animation lands on its final value on the first update.

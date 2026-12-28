@@ -148,13 +148,5 @@ static float spring_settle_time(const Spring &s, const SpringState &st) {
   return hi;
 }
 
-static float perceptual_duration(const Spring &s, const SpringState &st) {
-  Spring p = s;
-  p.perceptual = true;
-  p.rest_delta = 0.f;
-  p.rest_speed = 0.f;
-  return spring_settle_time(p, st);
-}
-
 } // namespace motion
 } // namespace afterhours

@@ -635,8 +635,6 @@ int main() {
           "cubic_bezier(0,0,1,1) is linear and a symmetric curve crosses at .5");
     check(motion::ease_in_out_strong().at(0.25f) < 0.15f &&
               motion::ease_drawer().at(0.5f) > 0.7f &&
-              motion::ease_asymmetric().at(0.25f) < 0.1f &&
-              motion::ease_asymmetric().at(0.75f) > 0.9f &&
               near(motion::linear().at(0.3f), 0.3f),
           "named curves lean the way their names say");
     const auto st = motion::steps(4);
@@ -682,12 +680,12 @@ int main() {
               Spring::from_physics(100.f, 40.f).bounce < 0.f,
           "from_physics reproduces omega/zeta and can be overdamped");
     const float full = spring_settle_time(Spring::smooth(), st);
-    const float seen = afterhours::motion::perceptual_duration(Spring::smooth(), st);
+    Spring p = Spring::smooth(); p.perceptual = true;
+    const float seen = spring_settle_time(p, st);
     check(seen > 0.f && seen < full &&
               std::fabs(spring_solve(Spring::smooth(), st, seen).x - 100.f) < 2.f,
           "perceptual duration is when it looks done, before the tail");
     motion::Track<float> tr;
-    Spring p = Spring::smooth(); p.perceptual = true;
     tr.from(0.f).to(100.f, p);
     tr.advance(seen + 0.001f);
     check(!tr.active() && near(tr.value(), 100.f),
