@@ -1,6 +1,5 @@
 // lod_test.cpp
 // Lod::update under the none backend: levels change at threshold * (1 +/-
-// margin), not at the threshold, so a copy hovering on the line holds.
 
 #define FMT_HEADER_ONLY
 #define AFTER_HOURS_USE_NONE
@@ -10,6 +9,7 @@
 #include <afterhours/src/plugins/lod.h>
 
 #include <cstdio>
+#include <vector>
 #include <string>
 
 using namespace afterhours;
@@ -81,6 +81,99 @@ int main() {
     check(c.update_sq(36.f * 36.f, {30.f}, 1.f / 6.f) == 1, "update_sq goes far past the margin");
     check(c.update_sq(26.f * 26.f, {30.f}, 1.f / 6.f) == 1, "update_sq holds inside the margin");
     check(c.update_sq(24.f * 24.f, {30.f}, 1.f / 6.f) == 0, "update_sq comes back past the margin");
+  }
+
+
+  {
+    std::vector<LodThreshold> rules{{10.f, 0.5f}, {100.f, 0.05f}};
+    Lod lod;
+    check(lod.update(14.f, rules) == 0, "wide margin holds 40% past its line");
+    check(lod.update(16.f, rules) == 1, "wide margin lets go past 50%");
+    check(lod.update(104.f, rules) == 1, "narrow margin holds 4% past");
+    check(lod.update(106.f, rules) == 2, "narrow margin lets go past 5%");
+    check(lod.update(96.f, rules) == 2, "narrow margin holds on the way back");
+    check(lod.update(94.f, rules) == 1, "narrow margin returns inside 5%");
+    check(lod.update(6.f, rules) == 1, "wide margin holds on the way back");
+    check(lod.update(4.f, rules) == 0, "wide margin returns inside half");
+
+    Lod a, b;
+    bool same = true;
+    for (float d : {14.f, 16.f, 104.f, 106.f, 96.f, 94.f, 6.f, 4.f, 500.f})
+      if (a.update(d, rules) != b.update_sq(d * d, rules)) same = false;
+    check(same, "per-threshold update_sq matches update");
+  }
+
+
+  {
+    std::vector<LodThreshold> rules{{10.f, 0.f, LodSwap::Dither, 0.25f},
+                                    {100.f, 0.f, LodSwap::CrossFade, 0.5f}};
+
+    LodState spawned;
+    LodBlend first = spawned.update(500.f, rules, 0.016f);
+    check(first.level == 2 && !first.transitioning(),
+          "first update snaps to the far level");
+
+    LodState st;
+    st.update(1.f, rules, 0.016f);
+    LodBlend crossing = st.update(20.f, rules, 0.f);
+    check(crossing.level == 1 && crossing.from == 0 &&
+              crossing.swap == LodSwap::Dither && crossing.t == 0.f,
+          "crossing starts the threshold's own swap at zero");
+    LodBlend half = st.update(20.f, rules, 0.125f);
+    check(half.transitioning() && half.t > 0.49f && half.t < 0.51f,
+          "half the fade time is half the swap");
+    check(st.update(20.f, rules, 0.01f).t > half.t,
+          "the swap keeps its elapsed time across frames");
+    LodBlend done = st.update(20.f, rules, 1.f);
+    check(done.level == 1 && !done.transitioning() && done.t == 1.f,
+          "the swap finishes and stays finished");
+
+    LodBlend out = st.update(200.f, rules, 0.f);
+    check(out.swap == LodSwap::CrossFade && out.from == 1 && out.level == 2,
+          "the outer boundary cross-fades");
+    st.update(200.f, rules, 1.f);
+    LodBlend back = st.update(50.f, rules, 0.25f);
+    check(back.swap == LodSwap::CrossFade && back.from == 2 &&
+              back.level == 1 && back.t > 0.49f && back.t < 0.51f,
+          "coming back over the outer boundary uses its rule and its 0.5s");
+
+    LodState jump;
+    jump.update(1.f, rules, 0.016f);
+    LodBlend teleported = jump.update(500.f, rules, 0.f);
+    check(teleported.level == 2 && teleported.from == 0 &&
+              teleported.swap == LodSwap::Dither,
+          "a multi-level jump swaps old level for new");
+
+    LodState fickle;
+    fickle.update(1.f, rules, 0.016f);
+    fickle.update(20.f, rules, 0.125f);
+    LodBlend reversed = fickle.update(1.f, rules, 0.f);
+    check(reversed.level == 0 && reversed.from == 1 && reversed.t == 0.f,
+          "reversing mid-fade starts again from the target level");
+
+    std::vector<LodThreshold> instant{{10.f, 0.f, LodSwap::Instant, 0.25f}};
+    LodState a; a.update(1.f, instant, 0.f);
+    check(!a.update(20.f, instant, 0.f).transitioning(), "instant swaps at once");
+    std::vector<LodThreshold> zerofade{{10.f, 0.f, LodSwap::Dither, 0.f}};
+    LodState b; b.update(1.f, zerofade, 0.f);
+    check(!b.update(20.f, zerofade, 0.f).transitioning(),
+          "a zero fade duration is instant");
+    LodState c; c.update(1.f, rules, 0.f);
+    check(!c.update(20.f, rules, 0.f, true).transitioning(),
+          "reduced motion swaps instantly");
+    LodState d; d.update(1.f, rules, 0.f);
+    d.update(20.f, rules, 0.1f);
+    check(!d.update(20.f, rules, 0.f, true).transitioning(),
+          "turning reduced motion on ends a swap already running");
+
+    LodState e;
+    e.update(500.f, rules, 0.f);
+    check(e.update(500.f, std::span<const LodThreshold>{}, 0.f).level == 0,
+          "no thresholds means level zero");
+    LodState f;
+    f.update_sq(1.f, rules, 0.f);
+    LodBlend sq = f.update_sq(400.f, rules, 0.f);
+    check(sq.level == 1 && sq.from == 0, "update_sq runs the same swap");
   }
 
   std::printf("lod_test: %d/%d checks passed\n", checks - failures, checks);
