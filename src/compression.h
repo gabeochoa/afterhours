@@ -311,9 +311,9 @@ deflate_fixed(std::span<const std::uint8_t> data) {
       const size_t start = static_cast<size_t>(at);
       if (start >= i || data[start + best] != data[i + best])
         continue;
-      size_t len = 0;
-      while (len < max_len && data[start + len] == data[i + len])
-        len++;
+      const auto *from = data.data() + start;
+      const size_t len = static_cast<size_t>(
+          std::mismatch(from, from + max_len, data.data() + i).first - from);
       if (len > best) {
         best = len;
         distance = static_cast<int>(i - start);
@@ -324,6 +324,11 @@ deflate_fixed(std::span<const std::uint8_t> data) {
     return best >= 3 ? best : size_t{0};
   };
 
+  const auto code_for = [](const auto &table, int value) {
+    return static_cast<int>(std::upper_bound(std::begin(table),
+                                              std::end(table), value) -
+                            std::begin(table) - 1);
+  };
   BitWriter writer;
   writer.out.reserve(n / 2 + 16);
   writer.bits(1, 1);
@@ -344,16 +349,12 @@ deflate_fixed(std::span<const std::uint8_t> data) {
       writer.fixed_lit(data[i++]);
       continue;
     }
-    int li = 28;
-    while (LEN_BASE[li] > static_cast<int>(len))
-      li--;
+    const int li = code_for(LEN_BASE, static_cast<int>(len));
     writer.fixed_lit(257 + li);
     writer.bits(static_cast<std::uint32_t>(len) -
                     static_cast<std::uint32_t>(LEN_BASE[li]),
                 LEN_EXTRA[li]);
-    int di = 29;
-    while (DIST_BASE[di] > distance)
-      di--;
+    const int di = code_for(DIST_BASE, distance);
     writer.code(static_cast<std::uint32_t>(di), 5);
     writer.bits(static_cast<std::uint32_t>(distance - DIST_BASE[di]),
                 DIST_EXTRA[di]);
