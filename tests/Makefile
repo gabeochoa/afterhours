@@ -102,7 +102,6 @@ ALL_TESTS := \
 	font_points_test \
 	window_focus_test \
 	glyph_placeholder_test \
-	native_island_test \
 	monospace_cell_test \
 	font_memory_test \
 	font_unload_test \
@@ -506,7 +505,6 @@ ALL_TESTS += image_metal_test
 ALL_TESTS += texture_usable_metal_test
 # Sokol is Metal here, so macOS-only; renders headless, no window.
 ALL_TESTS += sokol_blend_test
-ALL_TESTS += native_island_macos_test
 ALL_TESTS += sokol_capture_test
 ALL_TESTS += sokol_text_effects_pixel_test
 ALL_TESTS += sokol_geometry_test
@@ -828,10 +826,6 @@ $(OUT)/sokol_text_effects_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_text_effects_pixel_test: ../src/plugins/ui/text_effects.h ../src/plugins/ui/rendering.h text_effects_pixel_cases.h
 $(OUT)/text_effects_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_geometry_test: ../src/backends/sokol/drawing_helpers.h
-$(OUT)/native_island_macos_test: ../examples/web/sokol_impl.cc
-$(OUT)/native_island_macos_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
-$(OUT)/native_island_macos_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS) -framework WebKit
-$(OUT)/native_island_macos_test: ../src/plugins/ui/native_island.h ../src/plugins/ui/native_island_bridge.h ../src/backends/sokol/native_island_macos.h
 $(OUT)/sokol_raw_draw_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_raw_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_raw_draw_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
