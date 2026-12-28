@@ -69,6 +69,7 @@ ALL_TESTS := \
 	scroll_logical_anchor_test \
 	flex_shrink_test \
 	reorder_drag_test \
+	drag_listener_config_test \
 	draw_context_scale_test \
 	focus_return_test \
 	border_width_test \
@@ -374,6 +375,7 @@ lighting_zones_test \
 	canonical_snapshot_test \
 	event_phases_test \
 	draw_only_test \
+	strip_test \
 	entity_pool_test \
 	level_scope_test \
 	upstream_plugins_test \

@@ -146,8 +146,27 @@ static inline bool pointer_opted_out(const Entity &entity) {
          entity.hasTag(UITag::DrawOnly) || in_inert_subtree(entity);
 }
 
+// A drag listener that may take a press. Disabled, hidden, inert and
+// draw-only elements keep the component -- the config is rebuilt every
+// frame and may ask again -- but none of them is a gesture.
+static inline bool can_drag(const Entity &entity) {
+  return entity.has<HasDragListener>() && !is_disabled(entity) &&
+         !entity.has<ShouldHide>() && !entity.has<IgnorePointerEvents>() &&
+         !entity.hasTag(UITag::DrawOnly) && !in_inert_subtree(entity);
+}
+
+static inline float drag_threshold_px(EntityID id) {
+  OptEntity opt = UICollectionHolder::getEntityForID(id);
+  if (opt.valid() && opt.asE().has<HasDragListener>())
+    if (const auto px = opt.asE().get<HasDragListener>().threshold_px)
+      return *px;
+  return MousePointerState::press_drag_threshold_px;
+}
+
 // Nearest ancestor (not self) that can drag: it may claim a press that
-// started on a child once the pointer moves past the drag threshold.
+// started on a child once the pointer moves past ITS threshold, which is
+// the whole point of a per-widget one -- the library-wide press_moved
+// cannot answer for a rail that asked for 2px or a row that asked for 20.
 static inline EntityID nearest_drag_ancestor(EntityID id) {
   OptEntity cur = UICollectionHolder::getEntityForID(id);
   for (int depth = 0; cur.valid() && depth < 64; ++depth) {
@@ -155,12 +174,28 @@ static inline EntityID nearest_drag_ancestor(EntityID id) {
     OptEntity parent =
         UICollectionHolder::getEntityForID(cur.asE().get<UIComponent>().parent);
     if (!parent.valid()) return -1;
-    if (parent.asE().has<HasDragListener>()) return parent.asE().id;
+    if (can_drag(parent.asE())) return parent.asE().id;
     cur = parent;
   }
   return -1;
 }
 
+// Can a drag listener claim this press -- on the target or any ancestor?
+// Reorder precedence asks it: one press gets one drag, and an explicit
+// listener is a gesture somebody declared on an element, where a reorder
+// group is a container inferring one from a rect its children may not even
+// be hit-testable in.
+static inline bool press_has_drag_listener(EntityID id) {
+  EntityID cur = id;
+  for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
+    OptEntity opt = UICollectionHolder::getEntityForID(cur);
+    if (!opt.valid()) return false;
+    if (can_drag(opt.asE())) return true;
+    if (!opt.asE().has<UIComponent>()) return false;
+    cur = opt.asE().get<UIComponent>().parent;
+  }
+  return false;
+}
 static inline RectangleType hit_rect(const Entity &entity,
                                      const UIComponent &component) {
   RectangleType rect = component.rect();
@@ -701,9 +736,11 @@ template <typename InputAction>
 struct EndUIContextManager : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &, UIContext<InputAction> &context,
                              float) override {
-    if (context.focus_id == context.ROOT || context.focus_id == context.FAKE)
-      return;
-
+    // Not gated on focus: a hoverable that takes none -- a strip -- could
+    // be pressed, released, and stay active for the rest of the session,
+    // because the early return here was the only thing that ever cleared
+    // it and ResolveHitTarget only claims a press from ROOT. The frame's
+    // focused ids and text cache are the same kind of housekeeping.
     if (context.mouse.left_down) {
       if (context.is_active(context.ROOT)) {
         context.set_active(context.FAKE);
@@ -711,7 +748,9 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
     } else {
       context.set_active(context.ROOT);
     }
-    if (!context.focused_ids.contains(context.focus_id)) {
+    if (context.focus_id != context.ROOT &&
+        context.focus_id != context.FAKE &&
+        !context.focused_ids.contains(context.focus_id)) {
       EntityID target = context.ROOT;
       if (context.prev_focus_index >= 0 && !context.focus_order.empty()) {
         const auto slot = std::min(
@@ -721,12 +760,14 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
       }
       context.set_focus(target, FocusSource::Grab);
     }
-    const auto it = std::find(context.focus_order.begin(),
-                              context.focus_order.end(), context.focus_id);
-    context.prev_focus_index =
-        context.focus_id == context.ROOT || it == context.focus_order.end()
-            ? -1
-            : static_cast<int>(it - context.focus_order.begin());
+    if (context.focus_id != context.ROOT) {
+      const auto it = std::find(context.focus_order.begin(),
+                                context.focus_order.end(), context.focus_id);
+      context.prev_focus_index =
+          it == context.focus_order.end()
+              ? -1
+              : static_cast<int>(it - context.focus_order.begin());
+    }
     context.focused_ids.clear();
 
     if (auto *text_cache =
@@ -922,12 +963,17 @@ struct ResolveHitTarget : SystemWithUIContext<> {
       visit(*e, winner, best_layer);
     }
 
-    // Past the drag threshold, a draggable ancestor claims the press from
-    // its child, so the child keeps taps and the parent gets drags.
-    if (context->mouse.left_down && context->mouse.press_moved) {
+    // Past the ancestor's own drag threshold, it claims the press from
+    // its child, so the child keeps taps and the parent gets drags. The
+    // release frame counts too: a press that crosses the threshold and
+    // lets go between two frames is still the parent's drag, and calling
+    // it a tap on the child is how a fast flick used to click a mark.
+    if (context->mouse.left_down || context->mouse.just_released) {
       const EntityID drag_parent =
           detail::nearest_drag_ancestor(context->active_id);
-      if (drag_parent != context->ROOT)
+      if (drag_parent != context->ROOT &&
+          context->mouse.moved_past_press(
+              detail::drag_threshold_px(drag_parent)))
         context->set_active(drag_parent);
     }
 
@@ -1026,8 +1072,8 @@ struct HandleClicks : SystemWithUIContext<ui::HasClickListener> {
 
     // Under a draggable ancestor a press is not yet a click: it may become
     // the parent's drag, so fire only on a release that stayed a tap.
-    const bool under_drag_parent =
-        detail::nearest_drag_ancestor(entity.id) != context->ROOT;
+    const EntityID drag_parent = detail::nearest_drag_ancestor(entity.id);
+    const bool under_drag_parent = drag_parent != context->ROOT;
     if (!under_drag_parent && context->mouse_activates(entity.id)) {
       if (entity.is_missing<DoesNotTakeFocus>())
         context->set_focus(entity.id, FocusSource::Pointer);
@@ -1036,7 +1082,8 @@ struct HandleClicks : SystemWithUIContext<ui::HasClickListener> {
     }
     if (under_drag_parent && context->mouse.just_released &&
         context->is_active(entity.id) && context->is_hot(entity.id) &&
-        !context->mouse.press_moved) {
+        !context->mouse.moved_past_press(
+            detail::drag_threshold_px(drag_parent))) {
       if (entity.is_missing<DoesNotTakeFocus>())
         context->set_focus(entity.id, FocusSource::Pointer);
       hasClickListener.cb(entity);
@@ -1366,16 +1413,98 @@ struct HandleDrags : SystemWithUIContext<ui::HasDragListener> {
     // the handle, which is exactly what active persisting across frames buys.
 
     // `down` is how a caller outside the callback -- an imm widget rebuilding
-    // next frame -- asks "is this being dragged". It was never written, so
+    // next frame -- asks "is this being held". It was never written, so
     // anyone polling it got false forever.
     hasDragListener.down = false;
+    if (!detail::can_drag(entity)) {
+      hasDragListener.dragging = false;
+      return;
+    }
 
     // No WidgetPress branch: drag callbacks read the mouse. Arrows own keys.
     if (context->is_active(entity.id)) {
       if (entity.is_missing<DoesNotTakeFocus>())
         context->set_focus(entity.id, FocusSource::Pointer);
-      hasDragListener.down = true;
-      hasDragListener.cb(entity);
+      if (context->mouse.just_pressed)
+        hasDragListener.dragging = false;
+      hasDragListener.dragging =
+          hasDragListener.dragging ||
+          context->mouse.moved_past_press(
+              detail::drag_threshold_px(entity.id));
+      // down is held, not active: active persists through the release
+      // frame, and a divider polling it on the next build would move once
+      // more after the person let go. The callback still gets that frame,
+      // with dragging still latched, so the final position lands.
+      hasDragListener.down = context->mouse.left_down;
+      if (hasDragListener.cb)
+        hasDragListener.cb(entity);
+      if (!context->mouse.left_down)
+        hasDragListener.dragging = false;
+    } else {
+      hasDragListener.dragging = false;
+    }
+  }
+};
+
+template <typename InputAction>
+struct HandleStrips : SystemWithUIContext<ui::HasStrip> {
+  UIContext<InputAction> *context = nullptr;
+
+  virtual void once(float) override {
+    context = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+  }
+
+  virtual void for_each_with(Entity &entity, UIComponent &component,
+                             HasStrip &strip, float) override {
+    // One-pass edges, whatever happens below: a press nobody built a strip
+    // for on the next frame must not still be waiting a second later.
+    strip.pressed.reset();
+    strip.clicked.reset();
+    if (!context || !component.was_rendered_to_screen ||
+        component.should_hide || entity.has<ShouldHide>() ||
+        is_disabled(entity) || entity.has<IgnorePointerEvents>() ||
+        entity.hasTag(UITag::DrawOnly) || detail::in_inert_subtree(entity) ||
+        !context->is_input_allowed(entity.id) ||
+        context->pointer_is_owned_externally()) {
+      strip.hovered.reset();
+      strip.held.reset();
+      return;
+    }
+
+    // The rect the draw callback is about to be handed, and the pointer
+    // brought back into its unrotated frame, so the item under the cursor
+    // is the item drawn there -- inside a scroll view, under a scaled or
+    // rotated ancestor, wherever. Hand-rolling this against rect() is the
+    // coordinate trap hanabi #286 records.
+    RectangleType rect = component.rect();
+    if (entity.has<HasUIModifiers>())
+      rect = entity.get<HasUIModifiers>().apply_modifier(rect);
+    const auto world = detail::resolve_world_transform(entity, rect);
+    const Vector2Type point = detail::rotate_point_around(
+        {context->mouse.pos.x, context->mouse.pos.y}, world.rot_center,
+        -world.rotation);
+    const auto [has_clip, clip] =
+        detail::compute_intersected_clip_rect(entity);
+    const bool clipped = has_clip && !is_mouse_inside(context->mouse.pos, clip);
+
+    // Hot, not merely inside: an overlay painted over the strip took the
+    // pointer, and a strip that still reported a hover under it would be
+    // lying to its own draw callback. Hot is locked to the active element
+    // while held, so item_at's own bounds are what refuse a sweep off it.
+    strip.hovered = context->is_hot(entity.id) && !clipped
+                        ? strip.item_at(world.rect, point)
+                        : std::nullopt;
+
+    if (context->mouse.just_pressed) {
+      strip.held = context->is_active(entity.id) ? strip.hovered
+                                                  : std::nullopt;
+      strip.pressed = strip.held;
+    } else if (context->mouse.just_released) {
+      if (strip.held && strip.hovered == strip.held)
+        strip.clicked = strip.held;
+      strip.held.reset();
+    } else if (!context->mouse.left_down) {
+      strip.held.reset();
     }
   }
 };
@@ -2248,6 +2377,11 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
             const RectangleType drawn =
                 detail::apply_ancestor_transform(child, child_cmp.rect());
 
+            // One press, one drag: a listener that can claim it already
+            // owns it, and arming here too reordered the row a slider
+            // inside it was being dragged in.
+            if (detail::press_has_drag_listener(ctx->active_id))
+              continue;
             if (detail::point_in_hit_rect(child, child_cmp, ctx->mouse.pos)) {
               state->armed = true;
               state->armed_item = child.id;

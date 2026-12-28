@@ -33,6 +33,23 @@ struct ElementResult {
   ElementResult(Entity &ent) : result(true), element(ent) {}
 
   operator bool() const { return result; }
+
+  /// This element is being held, as of the last input pass -- the polled
+  /// half of ComponentConfig::with_draggable(), for a scrubber that anchors
+  /// on ctx.mouse.press_pos in normal control flow instead of a callback.
+  /// False for an element with no drag listener, and false again on the
+  /// build after the release.
+  [[nodiscard]] bool drag_down() const {
+    return element.has<HasDragListener>() &&
+           element.get<HasDragListener>().down;
+  }
+
+  /// The same press, once it has travelled past the element's drag
+  /// threshold. Latched, so sweeping back to the start is still a drag.
+  [[nodiscard]] bool dragging() const {
+    return element.has<HasDragListener>() &&
+           element.get<HasDragListener>().dragging;
+  }
   EntityID id() const { return element.id; }
   Entity &ent() const { return element; }
   UIComponent &cmp() const { return element.get<UIComponent>(); }
