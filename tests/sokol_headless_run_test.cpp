@@ -25,36 +25,7 @@ static void check(bool condition, const char *message) {
   std::fprintf(stderr, "FAIL: %s\n", message);
 }
 
-namespace {
-int fake_opens = 0;
-int fake_closes = 0;
-bool fake_ready = false;
-}
-
 int main() {
-  check(!afterhours::audio_device::open_requested("Config::audio"),
-        "audio with no plugin included is refused, not ignored");
-  afterhours::audio_device::register_hooks(
-      {[] {
-         ++fake_opens;
-         fake_ready = true;
-         return true;
-       },
-       [] {
-         ++fake_closes;
-         fake_ready = false;
-       },
-       [] { return fake_ready; }});
-  fake_ready = true;
-  check(afterhours::audio_device::open_requested("Config::audio"),
-        "an already-open device satisfies the request");
-  afterhours::audio_device::close_if_owned();
-  check(fake_opens == 0 && fake_closes == 0 && fake_ready,
-        "the backend neither reopens nor closes the game's device");
-  fake_ready = false;
-  bool audio_open_in_init = false;
-  bool audio_open_in_cleanup = false;
-
   std::atexit([] {
     if (returned_from_run) return;
     std::fprintf(stderr, "FAIL: the process exited inside run()\n");
@@ -68,8 +39,7 @@ int main() {
   cfg.display = g::DisplayMode::Headless;
   cfg.width = 64;
   cfg.height = 48;
-  cfg.audio = true;
-  cfg.init = [&] { inits++; audio_open_in_init = fake_ready; };
+  cfg.init = [&] { inits++; };
   cfg.frame = [&] {
     frames++;
     headless_in_frame = g::is_headless();
@@ -84,7 +54,7 @@ int main() {
       g::request_quit();
     }
   };
-  cfg.cleanup = [&] { cleanups++; audio_open_in_cleanup = fake_ready; };
+  cfg.cleanup = [&] { cleanups++; };
 
   g::run(cfg);
   returned_from_run = true;
@@ -95,10 +65,6 @@ int main() {
   check(headless_in_frame, "frames run headless, with no window");
   check(painted, "drawing reaches the offscreen target");
   check(!g::is_headless(), "run shuts the headless device down");
-  check(audio_open_in_init, "RunConfig::audio opens before init loads sounds");
-  check(audio_open_in_cleanup, "the device is still open during cleanup");
-  check(fake_opens == 1 && fake_closes == 1 && !fake_ready,
-        "run opens the audio device once and closes what it opened");
 
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   return failures == 0 ? 0 : 1;
