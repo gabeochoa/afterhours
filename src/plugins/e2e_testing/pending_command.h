@@ -36,6 +36,19 @@ template <typename T> T parse_string(const std::string &s) {
     static_assert(sizeof(T) == 0, "No built-in parser for T");
 }
 
+// Strict numbers: parse_string accepts "10abc", a command argument must not.
+template <typename T> std::optional<T> parse_number(const std::string &s) {
+  try {
+    size_t used = 0;
+    const T value =
+        std::is_integral_v<T> ? static_cast<T>(std::stoi(s, &used))
+                              : static_cast<T>(std::stof(s, &used));
+    return used == s.size() ? std::optional<T>(value) : std::nullopt;
+  } catch (...) {
+    return std::nullopt;
+  }
+}
+
 inline std::chrono::steady_clock::time_point wall_deadline_after(float seconds) {
   return std::chrono::steady_clock::now() +
          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
