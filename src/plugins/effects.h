@@ -565,17 +565,14 @@ struct ShaderPasses {
     return true;
   }
 
-  Pass *find(const std::string &name) {
-    for (auto &pass : passes)
-      if (pass.name == name)
-        return &pass;
-    return nullptr;
-  }
   const Pass *find(const std::string &name) const {
-    for (const auto &pass : passes)
-      if (pass.name == name)
-        return &pass;
-    return nullptr;
+    const auto it = std::find_if(passes.begin(), passes.end(), [&](const Pass &p) {
+      return p.name == name;
+    });
+    return it == passes.end() ? nullptr : &*it;
+  }
+  Pass *find(const std::string &name) {
+    return const_cast<Pass *>(std::as_const(*this).find(name));
   }
   bool set_enabled(const std::string &name, bool enabled) {
     Pass *pass = find(name);
