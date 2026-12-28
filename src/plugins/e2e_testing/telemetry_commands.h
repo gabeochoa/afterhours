@@ -11,6 +11,7 @@
 
 #include "../../logging.h"
 #include "../telemetry.h"
+#include "../terminal/arguments.h"
 #include "pending_command.h"
 
 namespace afterhours {
@@ -80,14 +81,10 @@ inline bool exact_args(PendingE2ECommand &cmd, std::size_t count,
 
 inline bool count_arg(PendingE2ECommand &cmd, std::size_t index,
                       std::int64_t &out) {
-  const auto value = cmd.maybe_arg_as<int>(index);
-  // stoi would accept "2x", so require the whole word to be digits.
+  // terminal::Arguments parses the whole word; stoi would accept "2x".
+  const auto value = terminal::Arguments(cmd.args).get<int>(index);
   const std::string &text = cmd.arg(index);
-  const bool digits =
-      !text.empty() &&
-      std::all_of(text.begin(), text.end(),
-                  [](unsigned char c) { return c >= '0' && c <= '9'; });
-  if (!value || !digits) {
+  if (!value || *value < 0) {
     cmd.fail(std::format("{}: '{}' isn't a count", cmd.name, text));
     return false;
   }

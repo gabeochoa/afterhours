@@ -33,12 +33,6 @@
 #define EMSCRIPTEN_KEEPALIVE
 #endif
 
-#ifdef _WIN32
-extern "C" __declspec(dllimport) int __stdcall MoveFileExW(const wchar_t *,
-                                                           const wchar_t *,
-                                                           unsigned long);
-#endif
-
 #if __has_include("httplib.h")
 #include "httplib.h"
 #define AFTERHOURS_HAS_CPP_HTTPLIB 1
@@ -49,8 +43,10 @@ extern "C" __declspec(dllimport) int __stdcall MoveFileExW(const wchar_t *,
 #include "../developer.h"
 #include "../ecs.h"
 #include "../logging.h"
+#include "files.h"
 #include "telemetry_transport.h"
 #include "telemetry_uuid.h"
+#include "ui/text_units.h"
 
 namespace afterhours {
 
@@ -241,44 +237,6 @@ inline std::string detect_platform() {
 #endif
 }
 
-inline bool valid_utf8(std::string_view text) {
-  std::size_t i = 0;
-  while (i < text.size()) {
-    const auto c = static_cast<unsigned char>(text[i]);
-    if (c < 0x80) {
-      ++i;
-      continue;
-    }
-    std::size_t length = 0;
-    std::uint32_t value = 0;
-    if ((c & 0xe0) == 0xc0) {
-      length = 2;
-      value = c & 0x1f;
-    } else if ((c & 0xf0) == 0xe0) {
-      length = 3;
-      value = c & 0x0f;
-    } else if ((c & 0xf8) == 0xf0) {
-      length = 4;
-      value = c & 0x07;
-    } else {
-      return false;
-    }
-    if (i + length > text.size()) return false;
-    for (std::size_t j = 1; j < length; ++j) {
-      const auto next = static_cast<unsigned char>(text[i + j]);
-      if ((next & 0xc0) != 0x80) return false;
-      value = (value << 6) | (next & 0x3f);
-    }
-    const std::uint32_t floor =
-        length == 2 ? 0x80u : (length == 3 ? 0x800u : 0x10000u);
-    if (value < floor || value > 0x10ffff ||
-        (value >= 0xd800 && value <= 0xdfff))
-      return false;
-    i += length;
-  }
-  return true;
-}
-
 inline std::string json_string(std::string_view text) {
   static constexpr char hex[] = "0123456789abcdef";
   std::string out = "\"";
@@ -322,11 +280,11 @@ inline std::string value_text(const TelemetryValue &value) {
 }
 
 inline bool valid_event(std::string_view name, const TelemetryProps &props) {
-  if (name.empty() || !valid_utf8(name)) return false;
+  if (name.empty() || !ui::is_valid_utf8(name)) return false;
   for (const auto &[key, value] : props) {
-    if (key.empty() || !valid_utf8(key)) return false;
+    if (key.empty() || !ui::is_valid_utf8(key)) return false;
     if (const auto *text = std::get_if<std::string>(&value);
-        text && !valid_utf8(*text))
+        text && !ui::is_valid_utf8(*text))
       return false;
     if (const auto *number = std::get_if<double>(&value);
         number && !std::isfinite(*number))
@@ -436,7 +394,7 @@ inline std::optional<QueuedEvent> parse_spool_line(std::string_view line) {
                            &event.game_version, &event.platform, &event.name};
   for (std::size_t i = 0; i < 5; ++i) {
     auto value = spool_unescape(parts[2 + i]);
-    if (!value || !valid_utf8(*value)) return std::nullopt;
+    if (!value || !ui::is_valid_utf8(*value)) return std::nullopt;
     *fields[i] = *value;
   }
   if (!telemetry_uuid::is_v4(event.session_id)) return std::nullopt;
@@ -466,41 +424,6 @@ inline std::optional<QueuedEvent> parse_spool_line(std::string_view line) {
   if (!valid_event(event.name, event.props)) return std::nullopt;
   event.spool_line = spool_line_for(event);
   return event;
-}
-
-inline bool replace_file(const std::filesystem::path &from,
-                         const std::filesystem::path &to) {
-#ifdef _WIN32
-  constexpr unsigned long replace_existing = 0x1;
-  constexpr unsigned long write_through = 0x8;
-  return MoveFileExW(from.c_str(), to.c_str(),
-                     replace_existing | write_through) != 0;
-#else
-  std::error_code error;
-  std::filesystem::rename(from, to, error);
-  return !error;
-#endif
-}
-
-inline bool write_atomic(const std::filesystem::path &path,
-                         const std::string &contents) {
-  std::error_code error;
-  if (path.has_parent_path())
-    std::filesystem::create_directories(path.parent_path(), error);
-  auto temporary = path;
-  temporary += ".tmp";
-  {
-    std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-    if (!out) return false;
-    out << contents;
-    out.flush();
-    if (!out) return false;
-  }
-  if (!replace_file(temporary, path)) {
-    std::filesystem::remove(temporary, error);
-    return false;
-  }
-  return true;
 }
 
 inline std::string url_encode(std::string_view input) {
@@ -784,13 +707,13 @@ class TelemetryClient {
     config.retry_max_ms =
         std::max(config.retry_max_ms, config.retry_base_ms);
     if (config.request_timeout_ms <= 0) config.request_timeout_ms = 4000;
-    if (!telemetry_detail::valid_utf8(config.game_version))
+    if (!ui::is_valid_utf8(config.game_version))
       config.game_version.clear();
-    if (!telemetry_detail::valid_utf8(config.schema_version) ||
+    if (!ui::is_valid_utf8(config.schema_version) ||
         config.schema_version.empty())
       config.schema_version = "1";
     if (config.platform.empty() ||
-        !telemetry_detail::valid_utf8(config.platform))
+        !ui::is_valid_utf8(config.platform))
       config.platform = telemetry_detail::detect_platform();
     return config;
   }
@@ -840,7 +763,7 @@ class TelemetryClient {
         install_id_ = *minted;
         first_start_ = true;
         if (!config_.storage_dir.empty() &&
-            !telemetry_detail::write_atomic(install_id_path(),
+            !files::write_string_atomic(install_id_path(),
                                             install_id_ + "\n"))
           ++storage_failures_;
       }
@@ -962,7 +885,7 @@ class TelemetryClient {
     }
     std::string contents = spool_header_locked();
     for (const auto &event : queue_) contents += event.spool_line + "\n";
-    if (!telemetry_detail::write_atomic(spool_path(), contents)) {
+    if (!files::write_string_atomic(spool_path(), contents)) {
       ++storage_failures_;
       spool_dirty_ = true;
     }
