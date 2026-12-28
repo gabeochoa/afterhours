@@ -23,10 +23,5 @@ int main() {
   command += AFTERHOURS_TEST_INCLUDE;
   command += "'";
 #endif
-#ifdef AFTERHOURS_TEST_RAYLIB_PREFIX
-  command += " --raylib-prefix '";
-  command += AFTERHOURS_TEST_RAYLIB_PREFIX;
-  command += "'";
-#endif
   return std::system(command.c_str()) == 0 ? 0 : 1;
 }
