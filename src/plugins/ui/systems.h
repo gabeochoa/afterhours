@@ -1236,7 +1236,7 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
             !child.has<HasTray>() && child.has<UIComponent>())
           self(self, child.get<UIComponent>(), depth + 1);
       }
-        };
+    };
     collect(collect, component, 0);
 
     if (tray.navigable_children.empty())
