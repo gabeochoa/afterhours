@@ -1030,16 +1030,85 @@ class AudioStream {
 };
 #endif
 
-inline SoundType load_sound_from_samples(std::span<const float> samples,
+// Move-only owning sound: a copied bare SoundType would unload twice.
+// An alias needs UnloadSoundAlias, a distinction SoundType itself loses.
+struct OwnedSound {
+  SoundType handle{};
+  bool alias = false;
+
+  OwnedSound() = default;
+  explicit OwnedSound(SoundType sound) : handle(sound) {}
+  ~OwnedSound() { reset(); }
+  OwnedSound(const OwnedSound &) = delete;
+  OwnedSound &operator=(const OwnedSound &) = delete;
+  OwnedSound(OwnedSound &&other) noexcept
+      : handle(other.handle), alias(other.alias) {
+    other.handle = SoundType{};
+    other.alias = false;
+  }
+  OwnedSound &operator=(OwnedSound &&other) noexcept {
+    if (this != &other) {
+      reset();
+      handle = other.handle;
+      alias = other.alias;
+      other.handle = SoundType{};
+      other.alias = false;
+    }
+    return *this;
+  }
+
+  static OwnedSound load(const char *path) {
+    return OwnedSound{::afterhours::LoadSound(path)};
+  }
+  // The source must outlive the alias; raylib's rule, unenforceable here.
+  static OwnedSound alias_of(const OwnedSound &source) {
+    OwnedSound out{::afterhours::LoadSoundAlias(source.handle)};
+    out.alias = true;
+    return out;
+  }
+
+  bool valid() const {
+#ifdef AFTER_HOURS_USE_RAYLIB
+    // Not IsSoundValid(): the buffer pointer dangles after device close.
+    return handle.stream.buffer != nullptr;
+#elif defined(AFTER_HOURS_SOKOL)
+    return handle.id != 0;
+#else
+    return false;
+#endif
+  }
+
+  void reset() {
+    if (valid()) {
+#ifdef AFTER_HOURS_USE_RAYLIB
+      // A closed raylib device took its buffers; sokol's sample map outlives it.
+      if (::afterhours::IsAudioDeviceReady())
+        alias ? ::afterhours::UnloadSoundAlias(handle) : ::afterhours::UnloadSound(handle);
+#else
+      alias ? ::afterhours::UnloadSoundAlias(handle) : ::afterhours::UnloadSound(handle);
+#endif
+    }
+    handle = SoundType{};
+    alias = false;
+  }
+  SoundType release() {
+    SoundType out = handle;
+    handle = SoundType{};
+    alias = false;
+    return out;
+  }
+};
+
+inline OwnedSound load_sound_from_samples(std::span<const float> samples,
                                          int sample_rate, int channels = 1) {
-  if (samples.empty() || sample_rate <= 0 || channels <= 0) return SoundType{};
+  if (samples.empty() || sample_rate <= 0 || channels <= 0) return {};
 #ifdef AFTER_HOURS_USE_RAYLIB
   const auto frames =
       static_cast<unsigned int>(samples.size() / static_cast<size_t>(channels));
-  if (frames == 0) return SoundType{};
+  if (frames == 0) return {};
   float *copy = static_cast<float *>(
       std::malloc(samples.size() * sizeof(float)));
-  if (!copy) return SoundType{};
+  if (!copy) return {};
   std::memcpy(copy, samples.data(), samples.size() * sizeof(float));
   WaveType wave{.frameCount = frames,
                 .sampleRate = static_cast<unsigned int>(sample_rate),
@@ -1048,16 +1117,16 @@ inline SoundType load_sound_from_samples(std::span<const float> samples,
                 .data = copy};
   SoundType sound = raylib::LoadSoundFromWave(wave);
   std::free(copy);
-  return sound;
+  return OwnedSound{sound};
 #elif defined(AFTER_HOURS_SOKOL)
   auto audio = std::make_shared<audio_detail::DecodedAudio>();
   audio->samples.assign(samples.begin(), samples.end());
   audio->sample_rate = sample_rate;
   audio->channels = channels;
-  return audio_detail::register_sound(std::move(audio));
+  return OwnedSound{audio_detail::register_sound(std::move(audio))};
 #else
   warn_once(0, "@notimplemented load_sound_from_samples on this backend");
-  return SoundType{};
+  return {};
 #endif
 }
 
@@ -1105,13 +1174,13 @@ inline bool export_wav(const char *path, std::span<const float> samples,
 namespace synth {
 
 // Synthesized beep: a sine at freq Hz for seconds, with a short attack and
-// release envelope so it clicks less. Returns a SoundType the caller owns
-// (UnloadSound when done); the audio device must already be initialised.
+// release envelope so it clicks less. Owned by default; the audio device
+// must already be initialised. Backend LoadSound stays raw for interop.
 // Non-positive inputs return an empty sound without touching audio.
-inline SoundType beep(float freq, float seconds) {
+inline OwnedSound beep(float freq, float seconds) {
 #ifdef AFTER_HOURS_USE_RAYLIB
   if (!(freq > 0.f) || !(seconds > 0.f))
-    return SoundType{};
+    return {};
   constexpr int sample_rate = 44100;
   const int frames = static_cast<int>(sample_rate * seconds);
   std::vector<short> samples(static_cast<size_t>(frames));
@@ -1131,10 +1200,10 @@ inline SoundType beep(float freq, float seconds) {
                 .sampleSize = 16,
                 .channels = 1,
                 .data = samples.data()};
-  return ::afterhours::LoadSoundFromWave(wave);
+  return OwnedSound{::afterhours::LoadSoundFromWave(wave)};
 #elif defined(AFTER_HOURS_SOKOL)
   if (!(freq > 0.f) || !(seconds > 0.f))
-    return SoundType{};
+    return {};
   constexpr int sample_rate = 44100;
   const int frames = static_cast<int>(sample_rate * seconds);
   std::vector<float> samples(static_cast<size_t>(frames));
@@ -1154,86 +1223,10 @@ inline SoundType beep(float freq, float seconds) {
   (void)freq;
   (void)seconds;
   log_error("@notimplemented synth::beep");
-  return SoundType{};
+  return {};
 #endif
 }
 
 } // namespace synth
-
-// Move-only owning sound: a copied bare SoundType would unload twice.
-// An alias needs UnloadSoundAlias, a distinction SoundType itself loses.
-struct OwnedSound {
-  SoundType handle{};
-  bool alias = false;
-
-  OwnedSound() = default;
-  explicit OwnedSound(SoundType sound) : handle(sound) {}
-  ~OwnedSound() { reset(); }
-  OwnedSound(const OwnedSound &) = delete;
-  OwnedSound &operator=(const OwnedSound &) = delete;
-  OwnedSound(OwnedSound &&other) noexcept
-      : handle(other.handle), alias(other.alias) {
-    other.handle = SoundType{};
-    other.alias = false;
-  }
-  OwnedSound &operator=(OwnedSound &&other) noexcept {
-    if (this != &other) {
-      reset();
-      handle = other.handle;
-      alias = other.alias;
-      other.handle = SoundType{};
-      other.alias = false;
-    }
-    return *this;
-  }
-
-  static OwnedSound load(const char *path) {
-    return OwnedSound{::afterhours::LoadSound(path)};
-  }
-  static OwnedSound from_samples(std::span<const float> samples,
-                                 int sample_rate, int channels = 1) {
-    return OwnedSound{load_sound_from_samples(samples, sample_rate, channels)};
-  }
-  static OwnedSound beep(float freq, float seconds) {
-    return OwnedSound{synth::beep(freq, seconds)};
-  }
-  // The source must outlive the alias; raylib's rule, unenforceable here.
-  static OwnedSound alias_of(const OwnedSound &source) {
-    OwnedSound out{::afterhours::LoadSoundAlias(source.handle)};
-    out.alias = true;
-    return out;
-  }
-
-  bool valid() const {
-#ifdef AFTER_HOURS_USE_RAYLIB
-    // Not IsSoundValid(): the buffer pointer dangles after device close.
-    return handle.stream.buffer != nullptr;
-#elif defined(AFTER_HOURS_SOKOL)
-    return handle.id != 0;
-#else
-    return false;
-#endif
-  }
-
-  void reset() {
-    if (valid()) {
-#ifdef AFTER_HOURS_USE_RAYLIB
-      // A closed raylib device took its buffers; sokol's sample map outlives it.
-      if (::afterhours::IsAudioDeviceReady())
-        alias ? ::afterhours::UnloadSoundAlias(handle) : ::afterhours::UnloadSound(handle);
-#else
-      alias ? ::afterhours::UnloadSoundAlias(handle) : ::afterhours::UnloadSound(handle);
-#endif
-    }
-    handle = SoundType{};
-    alias = false;
-  }
-  SoundType release() {
-    SoundType out = handle;
-    handle = SoundType{};
-    alias = false;
-    return out;
-  }
-};
 
 } // namespace afterhours

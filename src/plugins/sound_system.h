@@ -312,12 +312,12 @@ struct sound_system : developer::Plugin {
                          int channels = 1,
                          const std::string &bus = "effects") {
             return add(name,
-                       OwnedSound::from_samples(samples, sample_rate, channels),
+                       load_sound_from_samples(samples, sample_rate, channels),
                        bus);
         }
         bool add_beep(const std::string &name, float freq, float seconds,
                       const std::string &bus = "effects") {
-            return add(name, OwnedSound::beep(freq, seconds), bus);
+            return add(name, synth::beep(freq, seconds), bus);
         }
         void load_pool(const char *filename, const char *name, int copies,
                        const std::string &bus = "effects") {

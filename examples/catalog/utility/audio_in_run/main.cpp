@@ -12,11 +12,10 @@ int main() {
   config.display = graphics::DisplayMode::Headless;
   config.audio = true;
   config.frame = [&] {
-    afterhours::SoundType blip = afterhours::synth::beep(880.f, 0.05f);
+    afterhours::OwnedSound blip = afterhours::synth::beep(880.f, 0.05f);
     raylib::SetMasterVolume(0.f);
-    afterhours::PlaySound(blip);
-    played = afterhours::IsSoundPlaying(blip);
-    afterhours::UnloadSound(blip);
+    afterhours::PlaySound(blip.handle);
+    played = afterhours::IsSoundPlaying(blip.handle);
     graphics::request_quit();
   };
   graphics::run(config);
