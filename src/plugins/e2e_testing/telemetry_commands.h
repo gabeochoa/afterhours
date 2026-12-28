@@ -17,15 +17,10 @@ namespace afterhours {
 namespace testing {
 namespace telemetry_commands {
 
-struct CapturedBatch {
-  std::string body;
-  std::string content_type;
-};
-
 struct Capture {
   bool active = false;
   TelemetryPostOutcome outcome = TelemetryPostOutcome::Success;
-  std::vector<CapturedBatch> batches;
+  std::vector<std::string> batches;  // bodies only
 };
 
 inline Capture &capture() {
@@ -41,7 +36,7 @@ inline std::size_t sent_event_count(const std::string &name) {
   std::size_t count = 0;
   for (const auto &batch : capture().batches) {
     std::size_t at = 0;
-    while ((at = batch.body.find(needle, at)) != std::string::npos) {
+    while ((at = batch.find(needle, at)) != std::string::npos) {
       ++count;
       at += needle.size();
     }
@@ -53,8 +48,8 @@ namespace detail {
 
 struct CaptureTransport : TelemetryTransport {
   TelemetryPostResult post(const std::string &, const std::string &body,
-                           const std::string &content_type, int) override {
-    capture().batches.push_back({body, content_type});
+                           const std::string &, int) override {
+    capture().batches.push_back(body);
     switch (capture().outcome) {
       case TelemetryPostOutcome::Success:
         return TelemetryPostResult::success();

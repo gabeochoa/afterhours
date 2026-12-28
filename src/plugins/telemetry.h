@@ -146,11 +146,8 @@ struct telemetry : developer::Plugin {
 
   struct ProvidesTelemetry : BaseComponent {
     Config config;
-    std::string install_id;
     std::string session_id;
-    bool first_start = false;
     std::uint64_t dropped_events = 0;
-    std::uint64_t sent_batches = 0;
   };
 
   struct WebLifecycle {
@@ -1272,11 +1269,8 @@ inline void sync_state(telemetry::ProvidesTelemetry &state,
   if (full_config) state.config = client()->config();
   state.config.consent = status.consent;
   state.config.enabled = status.enabled;
-  state.install_id = client()->install_id();
   state.session_id = client()->session_id();
-  state.first_start = status.first_start;
   state.dropped_events = status.dropped_events;
-  state.sent_batches = status.sent_batches;
 }
 
 inline void sync_singleton(bool full_config = false) {
@@ -1335,9 +1329,7 @@ inline bool ensure_singleton_entity() {
   return EntityHelper::get_singleton_cmp<telemetry::ProvidesTelemetry>() !=
          nullptr;
 }
-}
 
-namespace telemetry_detail {
 template <typename T>
 inline void install_client(const telemetry::Config &cfg,
                            std::unique_ptr<T> sender) {
