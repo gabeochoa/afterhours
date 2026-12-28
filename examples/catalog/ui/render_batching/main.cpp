@@ -115,6 +115,8 @@ struct RenderPrimitive {
       float shadow_offset_x;
       float shadow_offset_y;
       Color shadow_color;
+      int underline_index;
+      int underline_length;
     } text;
 
     struct {
@@ -238,6 +240,8 @@ public:
     cmd.data.text.rot_center_y = 0.0f;
     cmd.data.text.has_stroke = false;
     cmd.data.text.has_shadow = false;
+    cmd.data.text.underline_index = -1;
+    cmd.data.text.underline_length = 0;
   }
 
   void add_scissor_start(int x, int y, int width, int height, int layer,

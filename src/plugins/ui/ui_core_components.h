@@ -579,6 +579,16 @@ enum struct TextAlignment {
   None,
 };
 
+enum struct VerticalAlignment {
+  Top,
+  Middle,
+  Bottom,
+};
+inline float vertical_offset(VerticalAlignment v, float slack) {
+  return v == VerticalAlignment::Top      ? 0.f
+         : v == VerticalAlignment::Bottom ? slack
+                                          : slack * 0.5f;
+}
 enum struct TextOverflow {
   Clip,     // Default: text is clipped at container boundary
   Ellipsis, // Text is truncated with "..." when it overflows
@@ -630,6 +640,7 @@ struct HasCheckboxMark : BaseComponent {};
 
 struct HasLabel : BaseComponent {
   TextAlignment alignment = TextAlignment::None;
+  VerticalAlignment vertical = VerticalAlignment::Middle;
   TextOverflow text_overflow = TextOverflow::Clip;
   bool truncated = false;
   float letter_spacing = 0.f; // Additional spacing between characters (pixels)
@@ -644,6 +655,8 @@ struct HasLabel : BaseComponent {
   // its own color) instead of the single `label` string. `label` still holds the
   // concatenated text so layout/measurement/overflow work unchanged.
   std::vector<TextSpan> spans;
+  int underline_index = -1;
+  int underline_length = 0;
   bool is_disabled = false;
 
   // For auto-contrast text color calculation
@@ -687,6 +700,10 @@ struct HasLabel : BaseComponent {
     return *this;
   }
 
+  auto &set_vertical(VerticalAlignment v) {
+    vertical = v;
+    return *this;
+  }
   auto &set_text_overflow(TextOverflow overflow) {
     text_overflow = overflow;
     return *this;
@@ -707,13 +724,22 @@ struct HasLabel : BaseComponent {
     return *this;
   }
 
+  // Clears underline; caller may re-set.
   auto &set_label(const std::string &str) {
     label = str;
+    underline_index = -1;
+    underline_length = 0;
     return *this;
   }
 
   auto &set_spans(const std::vector<TextSpan> &s) {
     spans = s;
+    return *this;
+  }
+
+  auto &set_underline_index(int index, int length = 0) {
+    underline_index = index;
+    underline_length = length;
     return *this;
   }
 

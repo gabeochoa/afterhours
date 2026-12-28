@@ -639,6 +639,79 @@ private:
   }
 };
 
+// Repin after measure/sync/reveal; absolute target, so idempotent.
+struct ApplyStickyChildren : System<HasSticky, UIComponent> {
+  virtual void for_each_with(Entity &entity, HasSticky &sticky,
+                             UIComponent &cmp, float) override {
+    OptEntity scroll_opt;
+    EntityID pid = cmp.parent;
+    for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
+      OptEntity p = UICollectionHolder::getEntityForID(pid);
+      if (!p.valid()) break;
+      if (p.asE().has<HasScrollView>()) { scroll_opt = p; break; }
+      if (!p.asE().has<UIComponent>()) break;
+      pid = p.asE().get<UIComponent>().parent;
+    }
+    if (!scroll_opt.valid()) return;
+    Entity &view_ent = scroll_opt.asE();
+    const auto &sv = view_ent.get<HasScrollView>();
+    const RectangleType view = view_ent.get<UIComponent>().rect();
+    const RectangleType rect = cmp.rect();
+    float p_top = view.y, p_left = view.x;
+    float p_bottom = view.y + std::max(view.height, sv.content_size.y);
+    float p_right = view.x + std::max(view.width, sv.content_size.x);
+    if (cmp.parent >= 0 && cmp.parent != view_ent.id) {
+      OptEntity p = UICollectionHolder::getEntityForID(cmp.parent);
+      if (p.valid() && p.asE().has<UIComponent>()) {
+        const RectangleType pr = p.asE().get<UIComponent>().rect();
+        p_top = pr.y; p_left = pr.x;
+        p_bottom = pr.y + pr.height; p_right = pr.x + pr.width;
+      }
+    }
+    // Far edge first, near wins empty interval.
+    auto pin = [](float pos, float size, float view_pos, float view_size,
+                  float lo, float hi, float scroll, bool near_edge,
+                  bool far_edge, float near_offset, float far_offset) {
+      if (size >= hi - lo)
+        return 0.f;
+      const float screen = pos - scroll;
+      float pinned = screen;
+      if (far_edge)
+        pinned = std::min(pinned, view_pos + view_size - far_offset - size);
+      if (near_edge)
+        pinned = std::max(pinned, view_pos + near_offset);
+      return std::clamp(pinned, lo - scroll, hi - scroll - size) - screen;
+    };
+    const float dy =
+        pin(rect.y, rect.height, view.y, view.height, p_top, p_bottom,
+            sv.scroll_offset.y, sticky.top, sticky.bottom, sticky.top_offset,
+            sticky.bottom_offset);
+    const float dx =
+        pin(rect.x, rect.width, view.x, view.width, p_left, p_right,
+            sv.scroll_offset.x, sticky.left, sticky.right, sticky.left_offset,
+            sticky.right_offset);
+    if (dx == 0.f && dy == 0.f) return;
+    const std::function<void(Entity &)> shift = [&](Entity &e) {
+      auto &c = e.get<UIComponent>();
+      c.computed_rel[Axis::X] += dx;
+      c.computed_rel[Axis::Y] += dy;
+      for (EntityID id : c.children) {
+        OptEntity ch = UICollectionHolder::getEntityForID(id);
+        if (ch.valid() && ch.asE().has<UIComponent>()) shift(ch.asE());
+      }
+    };
+    shift(entity);
+  }
+};
+
+template <typename InputAction>
+struct RunPostBuildActions : System<UIContext<InputAction>> {
+  virtual void for_each_with(Entity &, UIContext<InputAction> &context,
+                             float) override {
+    context.run_post_build();
+  }
+};
+
 template <typename InputAction>
 struct TrackIfComponentWillBeRendered : System<UIContext<InputAction>> {
   UIEntityMappingCache *cache = nullptr;
@@ -991,6 +1064,10 @@ struct HandleClicks : SystemWithUIContext<ui::HasClickListener> {
       return;
 
     if (is_disabled(entity))
+      return;
+
+    // Inert blocks focused WidgetPress too.
+    if (detail::in_inert_subtree(entity))
       return;
 
     // No hit test here: ResolveHitTarget has already picked the single

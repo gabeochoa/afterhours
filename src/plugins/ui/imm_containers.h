@@ -106,10 +106,10 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
     EntityID id = entity.get<UIComponent>().children[trigger_child_index];
     Entity &trigger = UICollectionHolder::getEntityForIDEnforce(id);
-    trigger.get<ui::HasLabel>().label =
+    trigger.get<ui::HasLabel>().set_label(
         fmt::format("{}{}", std::string(options[opt]),
                     config.dropdown_closed_indicator.value_or(
-                        ComponentConfig::DEFAULT_DROPDOWN_CLOSED));
+                        ComponentConfig::DEFAULT_DROPDOWN_CLOSED)));
     ctx.set_focus(trigger.id);
   };
 
@@ -856,6 +856,8 @@ ElementResult decorative_frame(
 
 
 } // namespace imm
+
+using imm::DecorativeFrameStyle;
 
 } // namespace ui
 
