@@ -161,6 +161,18 @@ inline void discrete_snapshot(State &s) {
   s.has_discrete = true;
 }
 
+inline Phase phase_of(unsigned long phase) {
+  if (phase & (1UL << 4))
+    return Phase::Cancelled;
+  if (phase & (1UL << 3))
+    return Phase::Ended;
+  if (phase & (1UL << 0))
+    return Phase::Began;
+  if (phase & ((1UL << 1) | (1UL << 2)))
+    return Phase::Changed;
+  return Phase::None; // may-begin, or an event with no phase at all
+}
+
 } // namespace detail
 
 inline Pinch pinch() {
@@ -227,13 +239,13 @@ namespace afterhours {
 namespace gestures {
 
 namespace detail {
-inline constexpr unsigned long kTypeRotate = 18;
-inline constexpr unsigned long kTypeMagnify = 30;
-inline constexpr unsigned long kTypeSwipe = 31;
-inline constexpr unsigned long kTypeSmartMagnify = 32;
-inline constexpr unsigned long long kGestureMask =
-    (1ULL << kTypeRotate) | (1ULL << kTypeMagnify) | (1ULL << kTypeSwipe) |
-    (1ULL << kTypeSmartMagnify);
+inline constexpr unsigned long EVENT_TYPE_ROTATE = 18;
+inline constexpr unsigned long EVENT_TYPE_MAGNIFY = 30;
+inline constexpr unsigned long EVENT_TYPE_SWIPE = 31;
+inline constexpr unsigned long EVENT_TYPE_SMART_MAGNIFY = 32;
+inline constexpr unsigned long long GESTURE_MASK =
+    (1ULL << EVENT_TYPE_ROTATE) | (1ULL << EVENT_TYPE_MAGNIFY) |
+    (1ULL << EVENT_TYPE_SWIPE) | (1ULL << EVENT_TYPE_SMART_MAGNIFY);
 
 struct NSPointLike {
   double x, y;
@@ -245,17 +257,6 @@ struct NSRectLike {
   } size;
 };
 
-inline Phase phase_of(unsigned long phase) {
-  if (phase & (1UL << 4))
-    return Phase::Cancelled;
-  if (phase & (1UL << 3))
-    return Phase::Ended;
-  if (phase & (1UL << 0))
-    return Phase::Began;
-  if (phase & ((1UL << 1) | (1UL << 2)))
-    return Phase::Changed;
-  return Phase::None; // may-begin, or an event with no phase at all
-}
 } // namespace detail
 
 // Local monitor; hands every event back untouched.
@@ -282,7 +283,7 @@ inline void install_pinch_monitor() {
   }
 
   reinterpret_cast<AddMonitorFn>(objc_msgSend)(
-      (id)ns_event, add, detail::kGestureMask, ^id(id event) {
+      (id)ns_event, add, detail::GESTURE_MASK, ^id(id event) {
         const auto sel = [](const char *name) { return sel_registerName(name); };
         using GetULong = unsigned long (*)(id, SEL);
         using GetLong = long (*)(id, SEL);
@@ -317,20 +318,20 @@ inline void install_pinch_monitor() {
                                    (at.y - frame.origin.y));
           }
         }
-        if (type == detail::kTypeMagnify) {
+        if (type == detail::EVENT_TYPE_MAGNIFY) {
           detail::note_pinch(
               phase,
               static_cast<float>(reinterpret_cast<GetDouble>(objc_msgSend)(
                   event, sel("magnification"))),
               x, y, number);
-        } else if (type == detail::kTypeRotate) {
+        } else if (type == detail::EVENT_TYPE_ROTATE) {
           detail::note_rotate(phase,
                               reinterpret_cast<GetFloat>(objc_msgSend)(
                                   event, sel("rotation")),
                               x, y, number);
-        } else if (type == detail::kTypeSmartMagnify) {
+        } else if (type == detail::EVENT_TYPE_SMART_MAGNIFY) {
           detail::note_smart_magnify({x, y, number, false});
-        } else if (type == detail::kTypeSwipe) {
+        } else if (type == detail::EVENT_TYPE_SWIPE) {
           detail::note_swipe(
               {static_cast<float>(reinterpret_cast<GetDouble>(objc_msgSend)(
                    event, sel("deltaX"))),

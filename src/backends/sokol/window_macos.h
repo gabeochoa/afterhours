@@ -180,14 +180,7 @@ extern "C" void metal_install_gesture_monitor(void) {
                                    handler:^NSEvent *(NSEvent *event) {
                                      if (event.phase & NSEventPhaseMayBegin)
                                        return event;
-                                     const Phase phase =
-                                         (event.phase & NSEventPhaseCancelled)
-                                             ? Phase::Cancelled
-                                         : (event.phase & NSEventPhaseEnded)
-                                             ? Phase::Ended
-                                         : (event.phase & NSEventPhaseBegan)
-                                             ? Phase::Began
-                                             : Phase::Changed;
+                                     const Phase phase = detail::phase_of(event.phase);
                                      NSWindow *window = event.window;
                                      const NSPoint at = event.locationInWindow;
                                      float x = (float)at.x, y = (float)at.y;
