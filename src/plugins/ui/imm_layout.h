@@ -92,17 +92,14 @@ split_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
     config.with_size(ComponentSize{percent(1.f), percent(1.f)});
   auto container = div(ctx, ep_pair, config);
 
-  // Built in place: ElementResult holds a reference, so it is not
-  // default-constructible. Braced-list expansion is left-to-right, which keeps
-  // the regions in declared order.
-  return [&]<size_t... I>(std::index_sequence<I...>) {
-    return std::array<ElementResult, N>{
-        div(ctx, mk(container.ent(), I),
-            ComponentConfig{}.with_size(
-                dir == FlexDirection::Column
-                    ? ComponentSize{percent(1.f), sizes[I]}
-                    : ComponentSize{sizes[I], percent(1.f)}))...};
-  }(std::make_index_sequence<N>{});
+  std::array<ElementResult, N> regions;
+  for (size_t i = 0; i < N; i++)
+    regions[i] = div(ctx, mk(container.ent(), static_cast<EntityID>(i)),
+                     ComponentConfig{}.with_size(
+                         dir == FlexDirection::Column
+                             ? ComponentSize{percent(1.f), sizes[i]}
+                             : ComponentSize{sizes[i], percent(1.f)}));
+  return regions;
 }
 } // namespace detail
 
@@ -159,22 +156,23 @@ ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
                                 : ComponentSize{percent(1.f),
                                                 pixels(default_thickness)});
   config.with_cursor(moves_in_x ? CursorType::ResizeH : CursorType::ResizeV);
+  // Hit-testable through the config now (hanabi #287); a callback the
+  // caller put on it stays theirs.
+  config.with_draggable();
 
   auto elem = div(ctx, ep_pair, config);
   Entity &entity = elem.ent();
   const Size across = moves_in_x ? config.size.x_axis : config.size.y_axis;
   const float min_hit = ctx.theme.divider_min_hit_thickness;
-  if (across.dim == Dim::Pixels && across.value < min_hit) {
+  if (!config.hit_expand.has_value() && across.dim == Dim::Pixels &&
+      across.value < min_hit) {
     const float pad = (min_hit - across.value) / 2.f;
     HasHitExpand &expand = entity.addComponentIfMissing<HasHitExpand>();
     expand.pad_x = moves_in_x ? pad : 0.f;
     expand.pad_y = moves_in_x ? 0.f : pad;
   }
-  // The no-op callback is only there to make the element hit-testable; the
-  // movement is read off `down` on the next build pass instead, so the caller
+  // The movement is read off `down` on the next build pass, so the caller
   // can act on it in normal control flow rather than inside a lambda.
-  entity.addComponentIfMissing<HasDragListener>([](Entity &) {});
-
   const float moved = entity.get<HasDragListener>().down
                           ? (moves_in_x ? ctx.mouse.delta.x : ctx.mouse.delta.y)
                           : 0.f;
@@ -215,7 +213,7 @@ ElementResult value_pill(HasUIContext auto &ctx, EntityParent ep_pair,
   if (!config.has_padding() && !config.padding_explicitly_set)
     config.with_padding(Padding::horizontal(pixels(12.f)));
   if (!config.corner_radius.has_value())
-    config.with_roundness(1.f);
+    config.with_pill();
   if (config.color_usage == Theme::Usage::Default &&
       !config.custom_color.has_value())
     config.with_color_usage(Theme::Usage::Surface);
@@ -487,7 +485,7 @@ ElementResult alert(HasUIContext auto &ctx, EntityParent ep_pair,
           .with_custom_text_color(colors::auto_text_color(
               LEVEL_COLOR, ctx.theme.font, ctx.theme.darkfont))
           .with_auto_text_color(false)
-          .with_roundness(1.f)
+          .with_pill()
           .with_alignment(TextAlignment::Center)
           .with_align_items(AlignItems::Center)
           .with_justify_content(JustifyContent::Center)

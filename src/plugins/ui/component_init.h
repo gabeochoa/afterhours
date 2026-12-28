@@ -103,6 +103,34 @@ inline bool rtl_mirroring(const ComponentConfig &config) {
          UIStylingDefaults::get().pseudo_locale == PseudoLocale::RtlWords;
 }
 
+inline bool padding_is_unset(const ComponentConfig &config) {
+  return !config.padding_explicitly_set &&
+         config.padding.top.dim == Dim::None &&
+         config.padding.left.dim == Dim::None &&
+         config.padding.bottom.dim == Dim::None &&
+         config.padding.right.dim == Dim::None;
+}
+
+// Spacing::sm for a button that is built out of children -- an icon beside a
+// label, a menu row with its mark and shortcut hung off it, a swatch chip.
+// Those offsets are written against a padded content box, so the composite
+// says so here instead of every button in the library carrying padding
+// nobody asked for. The caller's padding and a registered Button default
+// both win, and padding_is_default keeps the label-padding warning off a
+// row whose children happen to be absent this frame.
+inline void pad_button_if_unset(ComponentConfig &config) {
+  if (!padding_is_unset(config))
+    return;
+  if (!config.is_internal) {
+    if (const auto *def = UIStylingDefaults::get().find_component_config(
+            ComponentType::Button);
+        def && !padding_is_unset(*def))
+      return;
+  }
+  config.with_padding(Spacing::sm);
+  config.padding_is_default = true;
+}
+
 inline void overwrite_defaults(HasUIContext auto &ctx,
                                ComponentConfig &config,
                                ComponentType component_type,
@@ -131,16 +159,14 @@ inline void overwrite_defaults(HasUIContext auto &ctx,
     if (config.size.is_default) {
       config.with_size(ComponentSize{w1280(120), h720(44)});
     }
-    // Default padding: Spacing::sm
-    bool padding_is_default = !config.padding_explicitly_set &&
-                              config.padding.top.dim == Dim::None &&
-                              config.padding.left.dim == Dim::None &&
-                              config.padding.bottom.dim == Dim::None &&
-                              config.padding.right.dim == Dim::None;
-    if (padding_is_default) {
-      config.with_padding(Spacing::sm);
-      config.padding_is_default = true;
-    }
+    // No default padding. Spacing::sm used to land here unasked, and in
+    // Proportional mode that is a fraction of the screen height, so a
+    // children()-sized button changed size when the window did and a
+    // dropdown stated at 200 came out 228 wide at 640 tall. A label-only
+    // button never saw it -- padding does not move a label -- which is why
+    // it survived: only auto-sized and child-carrying buttons paid. Ask
+    // with with_padding(Spacing::sm), or register a Button default; the
+    // composites built out of children already do (pad_button_if_unset).
   }
 
   if (enable_color && config.color_usage == Theme::Usage::Default)
@@ -248,6 +274,16 @@ inline void apply_flags(Entity &entity, const ComponentConfig &config) {
   if (config.consumes_directional_input)
     entity.addComponentIfMissing<ConsumesDirectionalInput>();
   entity.toggleComponent<FocusScope>(config.focus_scope);
+  // Toggled, not only added: an entity reused for a widget whose preset no
+  // longer expands it must not keep last frame's bigger target.
+  if (auto *expand = entity.toggleComponent<HasHitExpand>(
+          config.hit_expand.has_value())) {
+    expand->pad_x = config.hit_expand->x;
+    expand->pad_y = config.hit_expand->y;
+  }
+  // toggleComponent keeps a live HasFocusGroup, which is where the
+  // remembered member survives the rebuild.
+  entity.toggleComponent<HasFocusGroup>(config.focus_group);
   entity.toggleComponent<IgnorePointerEvents>(config.ignore_pointer_events);
   entity.toggleComponent<Inert>(config.inert);
   entity.toggleComponent<DoesNotTakeFocus>(!config.takes_focus);
@@ -262,6 +298,26 @@ inline void apply_flags(Entity &entity, const ComponentConfig &config) {
   }
   entity.toggleComponent<IsDisabled>(config.disabled);
   entity.toggleComponent<ShouldHide>(config.hidden);
+  // The config owns only the listener it put there. A slider track or a
+  // text area adds its own after init, and a later config that does not
+  // mention dragging must not take that away; one that does mention it
+  // sets the threshold on the widget's listener without stealing the
+  // callback that makes the widget work.
+  if (config.drag_listener) {
+    const bool fresh = entity.is_missing<HasDragListener>();
+    auto &drag = entity.addComponentIfMissing<HasDragListener>(
+        [](Entity &) {});
+    if (fresh || drag.config_owned) {
+      drag.config_owned = true;
+      drag.cb = config.on_drag ? config.on_drag
+                               : std::function<void(Entity &)>(
+                                     [](Entity &) {});
+    }
+    drag.threshold_px = config.drag_threshold_px;
+  } else if (entity.has<HasDragListener>() &&
+             entity.get<HasDragListener>().config_owned) {
+    entity.removeComponentIfExists<HasDragListener>();
+  }
 }
 
 inline void apply_layout(Entity &entity, const ComponentConfig &config) {
@@ -299,6 +355,7 @@ inline void apply_layout(Entity &entity, const ComponentConfig &config) {
       .set_flex_direction(config.flex_direction);
   entity.get<UIComponent>().padding_is_default = config.padding_is_default;
   entity.get<UIComponent>().desired_gap = config.flex_gap;
+  cmp.order = config.order;
 
   if (config.is_absolute)
     entity.get<UIComponent>().make_absolute();
@@ -368,8 +425,11 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
       config.custom_text_color.has_value()) {
     lbl.set_explicit_text_color(config.custom_text_color.value());
   } else if (Theme::is_valid(config.text_color_usage)) {
-    lbl.set_explicit_text_color(
-        ctx.theme.from_usage(config.text_color_usage, config.disabled));
+    // Undimmed: resolve_label_color applies the disabled look once, and this
+    // used to hand it a colour that had already been through
+    // disabled_variant, so a usage-coloured label was dimmed twice and a
+    // custom-coloured one once.
+    lbl.set_explicit_text_color(ctx.theme.from_usage(config.text_color_usage));
   } else {
     lbl.clear_explicit_text_color();
   }
@@ -399,10 +459,27 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
     }
   }
 
+  lbl.disabled_text_color = config.disabled_text_color;
+  // Styled runs carry their own colours and used to keep them at full
+  // strength on a disabled widget, which is a label that looks live.
+  if (config.disabled)
+    for (auto &span : lbl.spans) {
+      span.color = config.disabled_text_color.value_or(
+          ctx.theme.disabled_text_variant(span.color));
+      if (span.decoration_color)
+        span.decoration_color =
+            ctx.theme.disabled_text_variant(*span.decoration_color);
+      if (span.background_color)
+        span.background_color =
+            ctx.theme.disabled_variant(*span.background_color);
+    }
+
   // Set background_hint for auto-contrast text color (Garnish integration)
   // Note: Check config directly since HasColor is added later in apply_config()
   if (config.auto_text_color) {
-    if (config.gradient.has_value()) {
+    if (config.disabled && config.disabled_background.has_value()) {
+      lbl.set_background_hint(config.disabled_background.value());
+    } else if (config.gradient.has_value()) {
       // The gradient is the fill the text sits on (it wins over a custom
       // background in both renderers), so it seeds the hint too.
       lbl.set_background_hint(gradient_background_hint(*config.gradient));
@@ -484,7 +561,11 @@ inline void apply_bevel(Entity &entity, const ComponentConfig &config) {
 }
 
 inline void apply_gradient_line(Entity &entity, const ComponentConfig &config) {
-  if (auto *g = entity.toggleComponent<HasGradient>(config.gradient.has_value()))
+  // A stated disabled background is the fill, so the gradient stands down
+  // for it the way it stands down for nothing else.
+  if (auto *g = entity.toggleComponent<HasGradient>(
+          config.gradient.has_value() &&
+          !(config.disabled && config.disabled_background.has_value())))
     static_cast<GradientFill &>(*g) = *config.gradient;
   if (auto *l = entity.toggleComponent<HasLine>(!config.lines.empty()))
     l->lines = config.lines;
@@ -568,6 +649,15 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
       sv.auto_overflow = (config.overflow_x == Overflow::Auto ||
                           config.overflow_y == Overflow::Auto);
       sv.scrollbar_gutter = config.scrollbar_gutter;
+      if (config.scrollbar_style.has_value())
+        config.scrollbar_style->apply_to(sv);
+      if (config.scroll_marks.has_value())
+        sv.scroll_marks = *config.scroll_marks;
+      // Timing last: ScrollbarStyle::show is the coarse on/off, an explicit
+      // visibility is the specific answer and wins over it.
+      if (config.scrollbar_visibility.has_value())
+        sv.set_scrollbar_visibility(*config.scrollbar_visibility);
+      config.scroll_options.apply_to(sv);
     } else if (entity.has<HasScrollView>() &&
                entity.get<HasScrollView>().config_owned) {
       entity.removeComponentIfExists<HasScrollView>();
@@ -588,7 +678,12 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                                           config.font_weight);
   }
 
-  if (Theme::is_valid(config.color_usage)) {
+  if (config.disabled && config.disabled_background.has_value()) {
+    // Exactly as stated, whatever the usage says: the caller filed this
+    // opacity already.
+    entity.addComponentIfMissing<HasColor>(config.disabled_background.value());
+    entity.get<HasColor>().set(config.disabled_background.value());
+  } else if (Theme::is_valid(config.color_usage)) {
     entity.addComponentIfMissing<HasColor>(
         ctx.theme.from_usage(config.color_usage, config.disabled));
     entity.get<HasColor>().set(
@@ -877,16 +972,147 @@ inline void validate_config(const ComponentConfig &config,
 
 } // namespace detail
 
+namespace detail {
+// The label and the meta as real children, which is what lets autolayout
+// own the hard part: the label expands into what the content-sized meta
+// leaves, both renderers draw ordinary labels, and RTL mirroring reverses
+// the row the way it reverses every other one.
+inline ComponentConfig meta_child_config(const ComponentConfig &source) {
+  ComponentConfig child;
+  child.with_background(Theme::Usage::None)
+      .with_internal(true)
+      .with_ignore_pointer_events()
+      .with_skip_grid_snap(source.skip_grid_snap)
+      .with_text_inset(0.f, 0.f);
+  child.font_name = source.font_name;
+  child.font_weight = source.font_weight;
+  child.font_size = source.font_size;
+  child.font_size_explicitly_set = source.font_size_explicitly_set;
+  child.font_size_is_default = source.font_size_is_default;
+  child.disabled = source.disabled;
+  child.hidden = source.hidden;
+  child.skip_when_tabbing = true;
+  child.takes_focus = false;
+  child.pseudo_locale_exempt = source.pseudo_locale_exempt;
+  child.letter_spacing = source.letter_spacing;
+  child.letter_spacing_em = source.letter_spacing_em;
+  child.tabular_numbers = source.tabular_numbers;
+  child.scaling_mode = source.scaling_mode;
+  child.render_layer = source.render_layer;
+  child.render_layer_offset = source.render_layer_offset;
+  child.text_stroke_config = source.text_stroke_config;
+  child.text_shadow_config = source.text_shadow_config;
+  child.text_effects_config = source.text_effects_config;
+  return child;
+}
+} // namespace detail
+
 inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
                            ComponentConfig &config,
                            ComponentType component_type,
                            bool enable_color = false,
                            const std::string &debug_name = "") {
-  auto [entity, parent] = ep_pair;
+  auto [entity, parent] = deref(ep_pair);
   detail::overwrite_defaults(ctx, config, component_type, enable_color);
   detail::validate_config(config, debug_name);
-  return detail::add_missing_components(ctx, entity, parent, config,
-                                        debug_name, component_type);
+
+  std::optional<ComponentConfig> source;
+  // Rows and buttons only: a slider or a text field owns its own children,
+  // and a slot injected under one would fight the widget for the same space.
+  if (config.label_meta && !config.label_meta->text.empty() &&
+      !config.label.empty() &&
+      (component_type == ComponentType::Div ||
+       component_type == ComponentType::Button)) {
+    source = config;
+    // The parent keeps the name and gains the meta as its value, so a
+    // screen reader hears "Save game, Ctrl+S" rather than two loose texts.
+    if (config.accessible.name.empty())
+      config.accessible.name = config.label;
+    if (config.accessible.value.empty())
+      config.accessible.value = config.label_meta->text;
+    config.label.clear();
+    config.styled_label.clear();
+    config.rich_label = false;
+    config.label_meta.reset();
+    config.text_selectable = false;
+    config.unit_motion.reset();
+    config.flex_direction = FlexDirection::Row;
+    config.flex_wrap = FlexWrap::NoWrap;
+    config.align_items = AlignItems::Center;
+    config.justify_content = JustifyContent::FlexStart;
+    config.flex_gap = pixels(std::max(0.f, source->label_meta->gap));
+  }
+
+  const bool created = detail::add_missing_components(
+      ctx, entity, parent, config, debug_name, component_type);
+  if (!source)
+    return created;
+
+  if (source->debug_name.empty() && entity.has<UIComponentDebug>())
+    entity.get<UIComponentDebug>().set_from_label(
+        debug_name.empty() ? source->label
+                           : fmt::format("{} {}", source->label, debug_name));
+
+  const bool fit_width = source->size.x_axis.dim == Dim::Children ||
+                         source->size.x_axis.dim == Dim::Text;
+  const bool fit_height = source->size.y_axis.dim == Dim::Children ||
+                          source->size.y_axis.dim == Dim::Text;
+  const Size child_height = fit_height ? children() : percent(1.f);
+  const bool mirrored = detail::rtl_mirroring(*source);
+  const std::string base = source->debug_name.empty() ? "label" : source->debug_name;
+
+  ComponentConfig label_cfg = detail::meta_child_config(*source);
+  label_cfg.with_size(ComponentSize{fit_width ? children() : expand(1.f),
+                                    child_height})
+      .with_label(source->label)
+      .with_alignment(mirrored ? TextAlignment::Right : TextAlignment::Left)
+      .with_text_overflow(source->text_overflow == TextOverflow::Wrap
+                              ? TextOverflow::Ellipsis
+                              : source->text_overflow)
+      .with_debug_name(fmt::format("{}_label", base));
+  label_cfg.styled_label = source->styled_label;
+  label_cfg.rich_label = source->rich_label;
+  label_cfg.text_selectable = source->text_selectable;
+  label_cfg.unit_motion = source->unit_motion;
+  label_cfg.text_color_usage = source->text_color_usage;
+  label_cfg.custom_text_color = source->custom_text_color;
+  label_cfg.auto_text_color = source->auto_text_color;
+  label_cfg.text_x_offset = source->text_x_offset;
+  label_cfg.text_y_offset = source->text_y_offset;
+
+  ComponentConfig meta_cfg = detail::meta_child_config(*source);
+  meta_cfg.with_size(ComponentSize{children(), child_height})
+      .with_label(source->label_meta->text)
+      .with_alignment(mirrored ? TextAlignment::Left : TextAlignment::Right)
+      .with_text_overflow(TextOverflow::Clip)
+      .with_debug_name(fmt::format("{}_meta", base));
+  if (source->label_meta->color)
+    meta_cfg.with_custom_text_color(*source->label_meta->color);
+  else
+    meta_cfg.with_text_color(Theme::Usage::FontMuted);
+
+  auto label_pair = mk(entity, 0);
+  init_component(ctx, label_pair, label_cfg, ComponentType::Div, false,
+                 "meta_label");
+  auto meta_pair = mk(entity, 1);
+  init_component(ctx, meta_pair, meta_cfg, ComponentType::Div, false,
+                 "meta");
+
+  // Children are transparent, so auto-contrast has to be told about the
+  // fill they actually sit on or a default button gets dark text.
+  if (source->auto_text_color) {
+    const Color behind =
+        source->gradient
+            ? gradient_background_hint(*source->gradient)
+            : entity.has<HasColor>() && entity.get<HasColor>().color().a > 0
+                  ? entity.get<HasColor>().color()
+                  : ctx.theme.background;
+    for (Entity *child : {&label_pair.first.get(), &meta_pair.first.get()})
+      if (child->has<HasLabel>() &&
+          !child->get<HasLabel>().explicit_text_color.has_value())
+        child->get<HasLabel>().set_background_hint(behind);
+  }
+  return created;
 }
 
 template <typename Component, typename... CArgs>

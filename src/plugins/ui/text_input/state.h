@@ -289,6 +289,27 @@ struct HasTextInputStateT : BaseComponent {
     scroll_offset_y = std::max(0.f, std::min(scroll_offset_y, max_scroll));
   }
 
+  // Room the caret keeps from either edge, as the single-line field has.
+  static constexpr float HORIZONTAL_SCROLL_MARGIN = 4.f;
+  static float max_scroll_x(float viewport_width, float content_width) {
+    return std::max(0.f, content_width + HORIZONTAL_SCROLL_MARGIN -
+                             viewport_width);
+  }
+  void clamp_scroll_x(float viewport_width, float content_width) {
+    scroll_offset_x = std::clamp(
+        scroll_offset_x, 0.f, max_scroll_x(viewport_width, content_width));
+  }
+  /// Scroll sideways just enough to show a caret. Callers ask after the
+  /// caret or layout changed, so a wheel scroll away isn't undone.
+  void ensure_cursor_visible_x(float caret_x, float viewport_width,
+                               float content_width) {
+    if (caret_x - scroll_offset_x > viewport_width - HORIZONTAL_SCROLL_MARGIN)
+      scroll_offset_x = caret_x - viewport_width + HORIZONTAL_SCROLL_MARGIN;
+    if (caret_x - scroll_offset_x < HORIZONTAL_SCROLL_MARGIN)
+      scroll_offset_x = caret_x - HORIZONTAL_SCROLL_MARGIN;
+    clamp_scroll_x(viewport_width, content_width);
+  }
+
   /// Ensure cursor is visible by adjusting scroll offset
   void ensure_cursor_visible(float viewport_height) {
     auto pos = cursor_position_rc();

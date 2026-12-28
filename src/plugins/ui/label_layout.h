@@ -152,6 +152,10 @@ inline void warn_ignored_label_padding(const Entity &entity,
                                       const UIComponent &cmp) {
   if (cmp.padding_is_default || !cmp.children.empty())
     return;
+  // Children()-sized labels do use padding: layout adds it to measured text.
+  if (cmp.desired[Axis::X].dim == Dim::Children ||
+      cmp.desired[Axis::Y].dim == Dim::Children)
+    return;
   const float padd = cmp.computed_padd[Axis::X] + cmp.computed_padd[Axis::Y];
   if (padd <= 0.f)
     return;
@@ -1133,21 +1137,19 @@ static inline LabelLayout layout_label(FontManager &fonts,
   return out;
 }
 
-// Explicit override, else auto-contrast, else theme font; disabled in each.
-// Shared by RenderImm and RenderBatched, which had identical copies.
-// Disabled text darkens by 0.5 while disabled backgrounds use
-// Theme::disabled_variant -- kept as-is, see todo.md D14b.
+// A stated disabled colour first, then explicit, auto-contrast and theme,
+// with the disabled look applied once.
 inline Color resolve_label_color(const HasLabel &hasLabel, const Theme &theme) {
-  if (hasLabel.explicit_text_color.has_value()) {
-    const Color c = hasLabel.explicit_text_color.value();
-    return hasLabel.is_disabled ? colors::darken(c, 0.5f) : c;
-  }
-  if (hasLabel.background_hint.has_value()) {
-    const Color c = colors::auto_text_color(hasLabel.background_hint.value(),
-                                            theme.font, theme.darkfont);
-    return hasLabel.is_disabled ? colors::darken(c, 0.5f) : c;
-  }
-  return theme.from_usage(Theme::Usage::Font, hasLabel.is_disabled);
+  if (hasLabel.is_disabled && hasLabel.disabled_text_color.has_value())
+    return hasLabel.disabled_text_color.value();
+  const Color color = hasLabel.explicit_text_color.has_value()
+                          ? hasLabel.explicit_text_color.value()
+                      : hasLabel.background_hint.has_value()
+                          ? colors::auto_text_color(
+                                hasLabel.background_hint.value(), theme.font,
+                                theme.darkfont)
+                          : theme.font;
+  return hasLabel.is_disabled ? theme.disabled_text_variant(color) : color;
 }
 
 // The box a widget's text is laid out in: where its ancestors, scroll

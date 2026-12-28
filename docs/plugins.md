@@ -49,6 +49,21 @@ Search matches command lines, labels and categories using case-insensitive ASCII
 
 `picker.query`, `set_entries()`, and `result` support app control. `Style` provides search, row, selected-row and detail overrides. For custom rendering, include only `picker.h` and use `refresh()`, `count()`, `entry()`, `select()` / `move()` and `activate(console)`. WM's `command_picker` screen demonstrates counter, color, grid and zoom commands.
 
+Apps without a console use `command_picker::Palette` and `palette_overlay(ctx, mk(parent), palette, open, config)` from the same header. Items are `{id, label, category, shortcut, description, preview, on_activate, enabled}` — designated initializers read better than that list does — and ranking still comes from `Picker`, so the overlay and the panel can't disagree about what matched. Call it every frame, open or not, and flip `open` from your own shortcut.
+
+```cpp
+command_picker::Palette palette{{
+    {.id = "save", .label = "Save", .category = "File", .shortcut = "Ctrl+S",
+     .description = "Write the document", .preview = "Writes it back to...",
+     .on_activate = [&] { save(); }},
+}};
+command_picker::palette_overlay(ctx, mk(root), palette, palette_open);
+```
+
+Matches gather under one header per category, with each category placed where its best match ranked and the commands inside it keeping their ranked order. Up and Down walk what's on screen, crossing headers and disabled rows and wrapping at both ends; Enter or a click closes the palette and then runs the callback, while Escape, a press outside and focus leaving all close without running anything. Every close restores the focus the palette found. Disabled commands stay visible but can't be selected, an item with no callback counts as disabled, and an empty query result says so in both panes.
+
+The preview pane shows the selected command's `preview`, or its description when there's no preview. `PaletteConfig::render_preview` replaces that with your own drawing, `preview_fraction` sizes or hides the pane, and a narrow panel drops it on its own rather than squeezing the labels. The rest of the config covers the panel surface and size, the panel's `Style` overrides, header and preview overrides, the backdrop, and whether opening clears the query or activating closes. This isn't a modal: there's no singleton to install and no input gate, so pause the world yourself while `open` is true if that's what you want. Rebuild the table with `set_items()` before opening when enabled state or previews depend on live data.
+
 ## Timing charts
 
 Include `src/plugins/charts.h` for backend-independent point bounds and nearest-sample lookup. Include `src/plugins/ui/line_chart.h` for `ui::imm::line_chart`.
@@ -296,3 +311,25 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Styled markup and submenus
+
+`ui::parse_styled_text("[COLOR:Gold]+5[/COLOR] [BOLD]now[/BOLD]", white, resolve)` (`src/plugins/ui/styled_text.h`) turns markup into the `TextSpan` runs `with_styled_label` already takes. The game supplies the color-name resolver, colors nest, unknown brackets like `[E]` stay visible, `[[` escapes, and `[ITALIC]` is dropped until spans grow an italic face. `strip_styled_markup` gives the plain text for measurement.
+
+`ui::overlay::place_submenu(parent, row_y, w, h, screen_w, screen_h)` differs from `place(Right)` on purpose: it overlaps the parent so the pointer doesn't fall through a gap, keeps an edge inset, and stays on its preferred side when neither side fits. Pass the side the parent level used as `preferred`, or a deep chain that flipped left will zigzag back over the top menu.
+
+Menus use that placement themselves. A `MenuItem` with `children` (or `MenuItem::submenu("Export", {...})`) opens a submenu beside its row, as deep as the tree goes, and every level keeps the marks, shortcuts, scrolling and tray arrow keys of the top one. Hovering a parent opens it, with a short grace before a crossing row closes or switches it; clicking a parent or pressing Enter moves in, the right and left arrows go deeper and shallower, Escape peels one level, and a press outside every panel closes the menu. Call `context_menu_selection`, `dropdown_menu_selection` or `menu_list_selection` to get the chosen leaf back as a `MenuSelection` path of one index per level; the plain int entry points still report flat choices and refuse to name a nested one.
+## Prompt atlases
+
+Include `src/plugins/prompt_atlas.h` when a prompt should be art instead of a text keycap. An `Atlas` over a sheet you loaded takes regions by key code, button code, or icon name, which is the shape a manifest loader already has. Resolution always returns text too, so a missing region is a keycap rather than a hole.
+
+```cpp
+prompt_atlas::Atlas atlas(sheet);
+atlas.add_name("keyboard_w", {0, 0, 64, 64});
+auto resolved = atlas.binding(binding); // sprite, or nullopt, plus text
+prompt_bar(ctx, mk(parent), {prompt_item(resolved, "Move")});
+```
+
+Code entries win over name entries, and name lookups go through `input::icon_for_key` and `icon_for_button` on raylib. The library doesn't invent controller family names here; register the names your art uses and ask `atlas.name("playstation_cross", "Cross")` for them. A chord with modifiers, a stick, and a mouse axis stay text on purpose, because drawing "S" for Ctrl+S advertises a control that doesn't do the thing. `atlas.prompt(...)` takes the `input_prompts::Prompt` you already have and keeps its label, including a localized one.
+
+Games without art can call `prompt_atlas::generate()` after graphics init. It draws every key in `key_codes.h` plus buttons 1..17 into a render target and owns the uploaded texture, so there's no image to ship and no licence to track. Sokol has no bundled default face, so load a font first or pass `Style::font`; generation refuses when it can't measure text instead of returning blank keycaps. The pad art is positional, a highlighted d-pad arm or face position, and doesn't claim to know which controller the player holds. On the none backend the resolver and fallbacks work and generation refuses.

@@ -47,6 +47,15 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
+  // A send circle is mostly icon: padding would leave a 38px circle an
+  // 11px content box and overflow the arrow it exists for. An icon beside
+  // words does want the spacing, or it sits on the rounded corner.
+  if (config.icon_draw && config.label.empty() &&
+      config.styled_label.empty() && !config.padding_explicitly_set)
+    config.with_padding(Padding{});
+  else if (config.has_icon())
+    detail::pad_button_if_unset(config);
+
   init_component(ctx, ep_pair, config, ComponentType::Button, true, "button");
 
   // Apply flex-direction specifically for buttons so they can drive wrapping
@@ -63,8 +72,12 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
             ? FlexDirection::Row
             : FlexDirection::Column;
 
-    float icon_w = config.icon_source_rect->width;
-    float icon_h = config.icon_source_rect->height;
+    // A drawn icon has no atlas cell to measure, so it starts square at
+    // 16px and the fit below scales it to the button like a texture's.
+    float icon_w =
+        config.icon_source_rect ? config.icon_source_rect->width : 16.f;
+    float icon_h =
+        config.icon_source_rect ? config.icon_source_rect->height : 16.f;
     if (config.icon_size.has_value()) {
       float screen_height = 720.f;
       if (auto *pcr = EntityHelper::get_singleton_cmp<
@@ -89,20 +102,79 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
     }
 
     auto make_icon = [&](int child_id) {
-      sprite(ctx, mk(entity, child_id), config.icon_texture.value(),
-             config.icon_source_rect.value(),
-             ComponentConfig{}
-                 .with_size(ComponentSize{pixels(icon_w), pixels(icon_h)})
-                 .with_self_align(SelfAlign::Center)
-                 .with_skip_tabbing(true)
-                 .with_debug_name("btn_icon"));
+      ComponentConfig icon_config =
+          ComponentConfig{}
+              .with_size(ComponentSize{pixels(icon_w), pixels(icon_h)})
+              .with_self_align(SelfAlign::Center)
+              .with_skip_tabbing(true)
+              .with_ignore_pointer_events()
+              .with_debug_name("btn_icon");
+      if (!config.icon_draw) {
+        sprite(ctx, mk(entity, child_id), config.icon_texture.value(),
+               config.icon_source_rect.value(), icon_config);
+        return;
+      }
+      // The colour an icon-only button would have given its label, resolved
+      // now because a button with no label never grows a HasLabel to ask
+      // later. With a label, the draw reads the label's own answer instead,
+      // so the two cannot drift apart.
+      Color build_color = ctx.theme.font;
+      if (config.text_color_usage == Theme::Usage::Custom &&
+          config.custom_text_color.has_value())
+        build_color = config.custom_text_color.value();
+      else if (Theme::is_valid(config.text_color_usage))
+        build_color = ctx.theme.from_usage(config.text_color_usage);
+      else if (config.auto_text_color)
+        build_color = colors::auto_text_color(
+            config.resolve_background_color(ctx.theme), ctx.theme.font,
+            ctx.theme.darkfont);
+      const EntityID control_id = entity.id;
+      const IconDrawFn draw = config.icon_draw;
+      icon_config.with_transparent_bg().with_on_draw_fg(
+          [&ctx, control_id, draw,
+           build_color](const RenderPrimitive::DrawContext &d) {
+            IconDrawContext icon;
+            icon.rect = d.rect;
+            icon.scale = d.scale;
+            icon.color = build_color;
+            icon.hovered = ctx.is_hot(control_id);
+            icon.pressed = ctx.is_active(control_id);
+            icon.focused = ctx.has_focus(control_id);
+            if (auto opt = UICollectionHolder::getEntityForID(control_id);
+                opt.valid()) {
+              Entity &control = opt.asE();
+              icon.disabled = control.has<IsDisabled>();
+              if (control.has<HasLabel>())
+                icon.color = ui::detail::resolve_label_color(
+                    control.get<HasLabel>(), ctx.theme);
+              else if (icon.disabled)
+                icon.color = colors::darken(build_color, 0.5f);
+              // A click listener knows about keyboard activation too,
+              // which the pointer's active id does not.
+              if (control.has<HasClickListener>() &&
+                  control.get<HasClickListener>().down)
+                icon.pressed = true;
+            }
+            draw(icon);
+          });
+      div(ctx, mk(entity, child_id), icon_config);
     };
 
     // The label is not a child, so child index cannot order it against one.
     make_icon(0);
+    // An icon with words beside it goes to its side. A drawn icon alone is
+    // the button, so it centres; texture icons keep the alignment existing
+    // callers already compensated for.
+    const bool drawn_alone = static_cast<bool>(config.icon_draw) &&
+                             config.label.empty() &&
+                             config.styled_label.empty();
     entity.get<UIComponent>().justify_content =
-        config.icon_position == IconPosition::Right ? JustifyContent::FlexEnd
-                                                    : JustifyContent::FlexStart;
+        drawn_alone ? JustifyContent::Center
+                    : config.icon_position == IconPosition::Right
+                          ? JustifyContent::FlexEnd
+                          : JustifyContent::FlexStart;
+    if (drawn_alone)
+      entity.get<UIComponent>().align_items = AlignItems::Center;
   }
 
   entity.addComponentIfMissing<HasClickListener>([](Entity &) {});
@@ -255,11 +327,12 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
           .with_size(config.size);
   apply_color(toggle_config);
   // The row's height is the caller's intent: a fixed size, or the
-  // preferred value of a children() height. The toggle is a button, so
-  // its own height comes from its label plus theme button padding,
-  // which exceeds that intent and overflows the row (kart's "Layout
-  // overflow" warning, child 76.7px in a 50px row). Pin it to the
-  // intent; a pure children() intent (no value) leaves it auto.
+  // preferred value of a children() height. The toggle is a button, so a
+  // registered Button padding (or the caller's own) can still take its
+  // height past that intent and overflow the row (kart's "Layout overflow"
+  // warning, child 76.7px in a 50px row, back when the padding was the
+  // library's idea). Pin it to the intent; a pure children() intent (no
+  // value) leaves it auto.
   if ((config.size.y_axis.dim == Dim::Children ||
        config.size.y_axis.dim == Dim::Pixels) &&
       config.size.y_axis.value > 0.f)
@@ -420,7 +493,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                         .with_custom_background(ctx.theme.background)
                         .with_border(ring_color, border_w)
                         .with_rounded_corners(RoundedCorners().all_round())
-                        .with_roundness(1.0f)
+                        .with_pill()
                         .with_margin(Margin{.right = pixels(10)})
                         .with_skip_tabbing(true)
                         .with_debug_name(fmt::format("radio_ring_{}", i)));
@@ -435,7 +508,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
               .with_translate(offset, offset)
               .with_custom_background(ctx.theme.accent)
               .with_rounded_corners(RoundedCorners().all_round())
-              .with_roundness(1.0f)
+              .with_pill()
               .with_skip_tabbing(true)
               .with_debug_name(fmt::format("radio_dot_{}", i)));
     } else {
@@ -517,11 +590,26 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
 
   const Theme &theme = ctx.theme;
 
-  // Dimensions — declared early so label width can reference track_w
-  constexpr float track_w = 52.0f, track_h = 28.0f;
-  constexpr float pad = 4.0f;
-  constexpr float knob_sz = track_h - pad * 2.0f;          // 20px
-  constexpr float travel = track_w - knob_sz - pad * 2.0f; // 24px
+  // The caller's switch, or the library's. config.size stays the ROW: an
+  // unlabelled switch in a wide row is a common shape, and reading the row
+  // as the track would turn every one of those into a 300px pill. The style
+  // is where a size means the track.
+  const ToggleStyle style = config.toggle_style.value_or(ToggleStyle{});
+  const float track_h =
+      std::isfinite(style.track_h) ? std::max(8.0f, style.track_h) : 28.0f;
+  const float pad = std::isfinite(style.pad)
+                        ? std::clamp(style.pad, 0.0f, track_h * 0.5f - 1.0f)
+                        : 4.0f;
+  // A track narrower than it is tall has nowhere for the knob to go.
+  const float track_w =
+      std::isfinite(style.track_w) ? std::max(track_h, style.track_w) : 52.0f;
+  const float knob_sz = track_h - pad * 2.0f;
+  const float travel = track_w - knob_sz - pad * 2.0f;
+  // Named from the caller when they named the switch, so a script can tell
+  // one setting's track from another's without the app renaming it after
+  // the call. The row keeps the name itself.
+  const std::string part =
+      config.debug_name.empty() ? "toggle" : config.debug_name;
 
   // The label takes whatever the track leaves. This used to be computed by
   // hand as parent_width - track_w - padding, to dodge expand() resolving
@@ -531,7 +619,7 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
     // Reserve the label/track gap up front: expand() fills the remainder, so a
     // fixed right margin shrinks the label by that amount instead of the track.
     div(ctx, mk(entity),
-        ComponentConfig::inherit_from(config, "toggle_label")
+        ComponentConfig::inherit_from(config, part + "_label")
             .with_size(ComponentSize{expand(), config.size.y_axis})
             .with_margin(Margin{.right = pixels(8)})
             .with_label(label)
@@ -545,18 +633,24 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   // inside the capsule's rounded ends (centers coincide).
 
   // Colors — visible gray for OFF, accent for ON
-  Color track_off = colors::lerp(theme.font_muted,
-                                 colors::lighten(theme.background, 0.3f), 0.4f);
-  Color track_on = theme.accent;
-  Color track_color =
+  const Color track_off = style.track_off.value_or(colors::lerp(
+      theme.font_muted, colors::lighten(theme.background, 0.3f), 0.4f));
+  const Color track_on = style.track_on.value_or(theme.accent);
+  const Color track_color =
       colors::lerp(track_off, track_on, state.animation_progress);
+  // The knob rides the same progress, so a dark theme's black off knob
+  // arrives at white when the knob does rather than when the value flips.
+  const Color knob_color = colors::lerp(
+      style.knob_off.value_or(Color{255, 255, 255, 255}),
+      style.knob_on.value_or(Color{255, 255, 255, 255}),
+      state.animation_progress);
 
   // Track toggle — skip_hover_override keeps correct color on hover
-  // Explicit zero padding prevents default Spacing::sm button padding
-  // which would offset the absolute-positioned knob outside the capsule.
+  // Explicit zero padding: a registered Button default would offset the
+  // absolute-positioned knob outside the capsule.
   auto track_btn = primitive::toggle_button(
       ctx, mk(entity),
-      ComponentConfig::inherit_from(config, "toggle_track")
+      ComponentConfig::inherit_from(config, part + "_track")
           .with_size(ComponentSize{pixels(track_w), pixels(track_h)})
           .with_padding(Padding{.top = pixels(0),
                                 .left = pixels(0),
@@ -564,7 +658,10 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
                                 .right = pixels(0)})
           .with_custom_background(track_color)
           .with_rounded_corners(RoundedCorners().all_round())
-          .with_roundness(0.5f)
+          // A pill is half the track's height. Roundness 0.5 was a quarter
+          // of it, so the "iOS-style pill" above drew a 7px corner on a 28px
+          // track and the knob's circle never coincided with anything.
+          .with_corner_radius(track_h * 0.5f)
           .with_self_align(SelfAlign::Center),
       state.on);
   track_btn.ent().template addComponentIfMissing<InFocusCluster>();
@@ -575,13 +672,13 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   if (config.toggle_on_indicator.has_value())
     div(ctx, mk(track_btn.ent(), 10),
         ComponentConfig{}
-            .with_debug_name("toggle_on_indicator")
+            .with_debug_name(part + "_on_indicator")
             .with_size(ComponentSize{pixels(track_w / 2.0f - pad),
                                      pixels(track_h - pad * 2.0f)})
             .with_absolute_position()
             .with_translate(pixels(pad + 1.0f), pixels(pad))
             .with_label(config.toggle_on_indicator.value())
-            .with_font_size(pixels(14.f))
+            .with_font_size(pixels(track_h * 0.5f))
             .with_custom_text_color(Color{255, 255, 255, 200})
             .with_alignment(TextAlignment::Center)
             .with_skip_tabbing(true));
@@ -589,29 +686,28 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   if (config.toggle_off_indicator.has_value())
     div(ctx, mk(track_btn.ent(), 11),
         ComponentConfig{}
-            .with_debug_name("toggle_off_indicator")
+            .with_debug_name(part + "_off_indicator")
             .with_size(ComponentSize{pixels(track_w / 2.0f - pad),
                                      pixels(track_h - pad * 2.0f)})
             .with_absolute_position()
             .with_translate(pixels(track_w / 2.0f), pixels(pad))
             .with_label(config.toggle_off_indicator.value())
-            .with_font_size(pixels(12.f))
+            .with_font_size(pixels(track_h * 12.f / 28.f))
             .with_custom_text_color(Color{255, 255, 255, 160})
             .with_alignment(TextAlignment::Center)
             .with_skip_tabbing(true));
 
-  // Knob — white circle with subtle dark border for visibility
   float knob_x = pad + travel * state.animation_progress;
   div(ctx, mk(track_btn.ent()),
       ComponentConfig{}
-          .with_debug_name("toggle_knob")
+          .with_debug_name(part + "_knob")
           .with_size(ComponentSize{pixels(knob_sz), pixels(knob_sz)})
           .with_absolute_position()
           .with_translate(pixels(knob_x), pixels(pad))
-          .with_custom_background(Color{255, 255, 255, 255})
-          .with_border(Color{0, 0, 0, 40}, 1.0f)
+          .with_custom_background(knob_color)
+          .with_border(style.knob_border.value_or(Color{0, 0, 0, 40}), 1.0f)
           .with_rounded_corners(RoundedCorners().all_round())
-          .with_roundness(1.0f)
+          .with_pill()
           .with_skip_tabbing(true));
 
   // toggle_button already flipped state.on if clicked

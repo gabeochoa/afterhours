@@ -48,7 +48,7 @@ inline Vector2Type field_local_point(const UIComponent &cmp,
   // origin and their glyphs take the inset, so a point measured only
   // against the padding is the inset to the right of the byte under it.
   return Vector2Type{mouse.x - fr.x - cmp.computed_padd[Axis::left] -
-                         s.render_text_inset_x,
+                         s.render_text_inset_x + s.scroll_offset_x,
                      mouse.y - fr.y - cmp.computed_padd[Axis::top] +
                          s.scroll_offset_y};
 }
@@ -66,7 +66,9 @@ inline Vector2Type field_local_point(const UIComponent &cmp,
 /// - Up/Down arrows move by VISUAL row, Left/Right by character
 /// - Alt/Ctrl+Left/Right move by word; Alt/Ctrl+Backspace/Delete erase a word
 /// - Home/End go to the ends of the visual row, not the source line
-/// - Mouse wheel scrolls when the content overflows
+/// - Mouse wheel scrolls when the content overflows; with wrapping off
+///   a horizontal wheel (or Shift+wheel) scrolls sideways, and the
+///   view follows the caret along a long line
 /// - Click positions the caret; drag, double-click (word) and triple-click
 ///   (visual row) select; Shift+click and Shift+any movement extend
 /// - Cut/copy/paste, select-all and undo/redo
@@ -238,6 +240,10 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                                 vertical_padding);
   }
 
+  // As text_input: the bevel is the field's, or the opaque field covers it.
+  const auto requested_bevel = config.bevel_config;
+  config.bevel_config.reset();
+
   config.flex_direction = FlexDirection::Column;
   init_component(ctx, ep_pair, config, ComponentType::TextInput, false,
                  "text_area");
@@ -265,9 +271,11 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   if (config.color_usage == Theme::Usage::Custom &&
       config.custom_color.has_value())
     field_config.with_custom_background(config.custom_color.value());
-  if (!field_config.has_border())
+  if (!field_config.has_border() && !requested_bevel)
     field_config.with_border(ctx.theme.control_border(ctx.theme.secondary),
                              1.f);
+  if (requested_bevel)
+    field_config.with_bevel(*requested_bevel);
   auto field_result = div(ctx, detail::text_field_pair(entity), field_config);
 
   auto &field_entity = field_result.ent();
@@ -351,8 +359,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   // further off with every wrap above it.
   const size_t cursor_row =
       state.layout_cache.line_at_offset(state.cursor_position);
-  const size_t cursor_col =
-      state.layout_cache.column_at_offset(state.cursor_position);
 
   // Update focus state
   if (!state.disabled) {
@@ -367,43 +373,94 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   // and shrinks back to one row has not just gained anything.
   state.was_focused = state.is_focused;
 
-  // The focus ring text_input has always had: a 2px accent border while
-  // focused, over the 1px default border on the field config.
+  // The focused border text_input has always had, from the same resolver,
+  // so the two widgets can't answer a theme differently.
   if (state.is_focused) {
-    field_entity.template addComponentIfMissing<HasBorder>();
-    field_entity.template get<HasBorder>().border =
-        Border::all(ctx.theme.accent, pixels(2.0f));
+    if (const auto border = config.resolved_text_focus_border(ctx.theme)) {
+      field_entity.template addComponentIfMissing<HasBorder>();
+      field_entity.template get<HasBorder>().border = *border;
+    }
   }
 
+  // Sideways scrolling exists only with wrapping off (single-line mode
+  // included): a wrapped row fits by construction, and an offset left
+  // over from before wrapping was turned on must not strand the text.
+  const bool horizontal_scroll = wrap_width == 0.f;
+  const float glyph_viewport_width =
+      std::max(0.f, viewport_width - text_inset.x);
+  if (!horizontal_scroll)
+    state.scroll_offset_x = 0.f;
+  // Where the caret sits in its row, in content pixels. The follow, the
+  // caret div and the visibility test below all read this one answer.
+  const auto caret_content_x = [&]() {
+    const std::string row_text = state.layout_cache.line_text(
+        state.text(),
+        state.layout_cache.line_at_offset(state.cursor_position));
+    const size_t col =
+        state.layout_cache.column_at_offset(state.cursor_position);
+    return line_width(
+        std::string_view(row_text).substr(0, std::min(col, row_text.size())));
+  };
   if (gained_focus || state.last_scroll_cursor_position != state.cursor_position ||
       state.last_scroll_layout_version != state.last_layout_version) {
     state.ensure_cursor_visible_at_row(cursor_row, viewport_height, vlines.size());
+    if (horizontal_scroll)
+      state.ensure_cursor_visible_x(caret_content_x(), glyph_viewport_width,
+                                    state.layout_cache.max_width());
   }
   state.last_scroll_cursor_position = state.cursor_position;
   state.last_scroll_layout_version = state.last_layout_version;
   state.scroll_offset_y = std::clamp(
       state.scroll_offset_y, 0.f,
       std::max(0.f, static_cast<float>(vlines.size()) * line_height - viewport_height));
+  if (horizontal_scroll)
+    state.clamp_scroll_x(glyph_viewport_width, state.layout_cache.max_width());
 
   // Wheel scrolling. Works on hover rather than focus, which is what a wheel
-  // over a box is expected to do, and is deliberately NOT consumed when the
-  // content already fits: the wheel is consume-once, so a field that cannot
-  // scroll must leave it for whatever scroll view encloses it.
+  // over a box is expected to do. It claims what it can use from the frame's
+  // remainder and leaves the rest, so a draft longer than its box no longer
+  // moves the transcript behind it as well, and a field at its end -- or one
+  // whose content fits -- hands the whole notch outward. The comment here
+  // used to claim the wheel was consume-once; it was not, on either backend.
   {
     const float max_scroll =
         std::max(0.f, static_cast<float>(vlines.size()) * line_height -
                           viewport_height);
+    const float max_scroll_x =
+        horizontal_scroll ? HasTextAreaState::max_scroll_x(
+                                glyph_viewport_width, state.layout_cache.max_width())
+                          : 0.f;
     const RectangleType fr = field_cmp.rect();
     const bool hovered = ctx.mouse.pos.x >= fr.x &&
                          ctx.mouse.pos.x <= fr.x + fr.width &&
                          ctx.mouse.pos.y >= fr.y &&
                          ctx.mouse.pos.y <= fr.y + fr.height;
-    if (max_scroll > 0.f && hovered && !state.disabled && ctx.is_input_allowed(field_entity.id)) {
-      const float wheel = input::get_mouse_wheel_move_v().y;
-      if (wheel != 0.f) {
-        state.scroll_offset_y = std::clamp(
-            state.scroll_offset_y - wheel * line_height, 0.f, max_scroll);
-      }
+    if ((max_scroll > 0.f || max_scroll_x > 0.f) && hovered &&
+        !state.disabled && ctx.is_input_allowed(field_entity.id) &&
+        line_height > 0.f) {
+      const auto remaining = input::wheel_remaining();
+      Vector2Type wheel{remaining.x, remaining.y};
+      // The same Shift+wheel spelling scroll views use. The claim still
+      // goes back in the axis the wheel arrived on, so what this field
+      // cannot use chains outward as the same notch.
+      const bool shifted = wheel.x == 0.f && max_scroll_x > 0.f &&
+                           (input::get_current_modifiers() &
+                            input::KeyChord::MOD_SHIFT);
+      if (shifted)
+        wheel = {wheel.y, 0.f};
+      const auto take = [&](float delta, float &offset, float limit) {
+        if (delta == 0.f || limit <= 0.f)
+          return 0.f;
+        const float reached =
+            std::clamp(offset - delta * line_height, 0.f, limit);
+        const float used = (offset - reached) / line_height;
+        offset = reached;
+        return used;
+      };
+      const float used_x = take(wheel.x, state.scroll_offset_x, max_scroll_x);
+      const float used_y = take(wheel.y, state.scroll_offset_y, max_scroll);
+      (void)input::claim_wheel(shifted ? input::MousePosition{0.f, used_x}
+                                        : input::MousePosition{used_x, used_y});
     }
   }
 
@@ -455,6 +512,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_alignment(TextAlignment::Left)
             // Resolved pixels, divided by what adaptive layout
             // will multiply them by, as the height above is.
+            .with_text_offset(-state.scroll_offset_x, 0.f)
             .with_translate(0.f, -std::fmod(state.scroll_offset_y, line_height) /
                                      row_scale)
             .with_skip_tabbing(true)
@@ -479,11 +537,13 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
     for (const RectangleType &r : selection_rects(
              state.layout_cache, display_text, state.selection_start(),
              state.selection_end(),
-             Vector2Type{text_inset.x, -state.scroll_offset_y}, line_height,
+             Vector2Type{text_inset.x - state.scroll_offset_x,
+                          -state.scroll_offset_y}, line_height,
              line_width)) {
       // Rows scrolled out of the viewport are skipped rather than clamped, so
       // a partially-scrolled selection does not smear along the top edge.
-      if (r.y + r.height <= 0.f || r.y >= viewport_height)
+      if (r.y + r.height <= 0.f || r.y >= viewport_height ||
+          r.x + r.width <= 0.f || r.x >= viewport_width)
         continue;
       auto &band = div(ctx, mk(field_entity, sel_key++),
                        ComponentConfig()
@@ -513,17 +573,15 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
     // Measured through the same line_width the wrap used, so the caret lands
     // on the break the text actually took. No clamp at the field's right
     // edge: the field clips, and a clamped caret is a caret off its glyph.
-    if (cursor_row >= first_visible_line) {
-      const std::string row_text =
-          state.layout_cache.line_text(display_text, cursor_row);
-      cursor_x += line_width(std::string_view(row_text).substr(
-          0, std::min(cursor_col, row_text.size())));
-    }
+    cursor_x += caret_content_x() - state.scroll_offset_x;
     const float cursor_y = static_cast<float>(cursor_row) * line_height -
                            state.scroll_offset_y +
                            (line_height - cursor_height) / 2.f;
+    const float caret_width =
+        config.text_caret_width.value_or(ctx.theme.caret_width) * field_scale;
     if (cursor_row >= first_visible_line &&
-        cursor_row < first_visible_line + visible_line_count) {
+        cursor_row < first_visible_line + visible_line_count &&
+        cursor_x + caret_width > 0.f && cursor_x < viewport_width) {
       auto &caret = div(ctx, mk(field_entity, 1000),
                         ComponentConfig()
                             .with_scaling_mode(field_cmp.resolved_scaling_mode)
@@ -541,9 +599,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                         .ent();
       place_resolved(caret,
                      RectangleType{cursor_x, cursor_y,
-                                   config.text_caret_width.value_or(
-                                       ctx.theme.caret_width) *
-                                       field_scale,
+                                   caret_width,
                                    cursor_height},
                      field_scale);
     }
@@ -846,6 +902,9 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
       state.ensure_cursor_visible_at_row(
           state.layout_cache.line_at_offset(state.cursor_position),
           viewport_height, state.layout_cache.line_count());
+      if (horizontal_scroll)
+        state.ensure_cursor_visible_x(caret_content_x(), glyph_viewport_width,
+                                      state.layout_cache.max_width());
     }
   }
 

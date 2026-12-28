@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 // Re-export layout types and core components for backwards compatibility
 #include "ui/components.h"
 #include "ui/layout_types.h"
@@ -95,9 +97,30 @@ struct AutoLayout {
   void prune_stale_children(UIComponent &widget) {
     std::erase_if(widget.children,
                   [this](EntityID id) { return !has_cmp(id); });
+    sort_children_by_order(widget);
     for (EntityID child : widget.children) {
       prune_stale_children(cmp(child));
     }
+  }
+
+  // ComponentConfig::with_order(), applied to the child list itself rather
+  // than taught to every consumer. Layout is only the first reader: paint,
+  // hit resolution, tab order, the inspector and the semantics tree all walk
+  // children, and a layout-only sort would leave a button clickable where it
+  // used to be and tabbed to in source order. Stable, so ties and the
+  // all-default case keep build order exactly, and skipped entirely when the
+  // list is already in order -- which is nearly every container, every frame.
+  void sort_children_by_order(UIComponent &widget) {
+    const auto order_of = [this](EntityID id) { return cmp(id).order; };
+    if (std::is_sorted(widget.children.begin(), widget.children.end(),
+                       [&](EntityID a, EntityID b) {
+                         return order_of(a) < order_of(b);
+                       }))
+      return;
+    std::stable_sort(widget.children.begin(), widget.children.end(),
+                     [&](EntityID a, EntityID b) {
+                       return order_of(a) < order_of(b);
+                     });
   }
 
   float resolve_pixels(float value, const UIComponent &widget) const {
@@ -498,9 +521,15 @@ struct AutoLayout {
         ((axis == Axis::bottom || axis == Axis::Y) && sv.horizontal_enabled);
     if (!trailing)
       return 0.f;
+    // The edge inset is part of what the bar takes: reserving the thickness
+    // alone lets content under a bar that stands in from the edge.
     return resolve_to_pixels(sv.scrollbar_thickness,
                              fetch_screen_value_(Axis::Y),
-                             widget.resolved_scaling_mode, ui_scale);
+                             widget.resolved_scaling_mode, ui_scale) +
+           std::max(0.f, resolve_to_pixels(sv.scrollbar_track_inset_edge,
+                                           fetch_screen_value_(Axis::Y),
+                                           widget.resolved_scaling_mode,
+                                           ui_scale));
   }
   float compute_padding_for_standalone_expectation(UIComponent &widget,
                                                    Axis axis) {
@@ -1989,6 +2018,11 @@ struct AutoLayout {
         }
 
         if (should_warn) {
+          // Record before warn_once, and every pass. The memo is there to
+          // keep one mistake from printing thousands of lines; letting it
+          // gate the record too would paint the stripe for one frame and
+          // then hide a layout that is still wrong.
+          child.layout_violation.wrap = true;
           warn_once(get_child_debug_name() + " in " +
                         get_parent_debug_name() + ": " + warn_reason,
                     "Layout wrap: '{}' in parent '{}' - {} "
@@ -2113,6 +2147,17 @@ struct AutoLayout {
                                            accumulated_snap_tolerance_y +
                                            BASE_OVERFLOW_TOLERANCE;
       if ((overflows_x || overflows_y) && !is_scroll_view) {
+        // How far past the parent's content box the child actually runs,
+        // without the tolerance that decided whether to mention it. The
+        // tolerance is about not crying wolf over grid snapping; the stripe
+        // has to cover the pixels that are really outside, so it uses the
+        // plain geometry the warning prints. Recorded before warn_once for
+        // the same reason the wrap above is.
+        child.layout_violation.overflow = true;
+        if (overflows_x)
+          child.layout_violation.past_right = child_end_x - sx;
+        if (overflows_y)
+          child.layout_violation.past_bottom = child_end_y - sy;
         warn_once(get_child_debug_name() + " in " + get_parent_debug_name(),
                   "Layout overflow: '{}' extends outside parent '{}' bounds "
                   "(child_rel=[{:.1f},{:.1f}], child_size=[{:.1f},{:.1f}], "

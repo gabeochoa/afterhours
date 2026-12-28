@@ -183,6 +183,12 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   if (caller_set_padding)
     config.padding = Padding{};
 
+  // The bevel belongs to the field, not the wrapper around it. On the
+  // wrapper it painted a layer below an opaque field of the same size, so a
+  // sunken text input was accepted and never seen.
+  const auto requested_bevel = config.bevel_config;
+  config.bevel_config.reset();
+
   config.flex_direction = FlexDirection::Row;
   init_component(ctx, ep_pair, config, ComponentType::TextInput, false,
                  "text_input");
@@ -257,9 +263,11 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
     field_config.with_custom_background(config.custom_color.value());
   else {
     field_config.with_background(Theme::Usage::Secondary);
-    if (!field_config.has_border())
+    if (!field_config.has_border() && !requested_bevel)
       field_config.with_border(ctx.theme.control_border(ctx.theme.secondary), 1.f);
   }
+  if (requested_bevel)
+    field_config.with_bevel(*requested_bevel);
 
   auto field_result = div(ctx, detail::text_field_pair(entity), field_config);
 
@@ -339,7 +347,10 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   // Mouse clicks position the cursor via the click listener instead.
   if (state.is_focused && !state.was_focused) {
     bool mouse_caused_focus = ctx.focus_modality == FocusSource::Pointer;
-    if (!mouse_caused_focus && state.text_size() > 0) {
+    // A restore is the caret coming back, not an arrival: selecting all
+    // would throw away exactly what the pane remembered.
+    if (!mouse_caused_focus && ctx.focus_modality != FocusSource::Restore &&
+        state.text_size() > 0) {
       state.selection_anchor = 0;
       state.cursor_position = state.text_size();
       reset_blink(state);
@@ -354,10 +365,10 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   state.was_focused = state.is_focused;
 
   if (state.is_focused) {
-    auto focus_color = ctx.theme.accent;
-    field_entity.template addComponentIfMissing<HasBorder>();
-    field_entity.template get<HasBorder>().border =
-        Border::all(focus_color, pixels(2.0f));
+    if (const auto border = config.resolved_text_focus_border(ctx.theme)) {
+      field_entity.template addComponentIfMissing<HasBorder>();
+      field_entity.template get<HasBorder>().border = *border;
+    }
   }
 
   // Geometry, then the label offset. The scroll used to move after the

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <algorithm>
 #include <map>
+#include <utility>
 #include <variant>
 #include "../../vendor/magic_enum/magic_enum.hpp"
 
@@ -14,6 +15,7 @@
 #include "../core/entity_query.h"
 #include "key_codes.h"
 #include "wheel_delta.h"
+#include "../wheel_frame.h"
 #include "../core/system.h"
 #include "../developer.h"
 #include "../drawing_helpers.h"
@@ -130,22 +132,27 @@ struct input : developer::Plugin {
         // presented render texture and a hit test cannot drift apart. This
         // arithmetic used to live here and nowhere else, and consumers kept a
         // copy in step by comment.
-        // GetScreenWidth/Height return device (framebuffer) pixels on scaled
-        // Windows (GetRenderWidth magnitude) while GetMousePosition reports
-        // logical units, so mapping with the framebuffer size over-divides
-        // and floats the hit point toward the top-left. Use the logical
-        // render size divided by the DPI scale, matching the content
-        // resolution; a no-op at 1x, where the two agree.
-        const auto dpi = raylib::GetWindowScaleDPI();
-        const int win_w = static_cast<int>(static_cast<float>(
-                               raylib::GetRenderWidth()) /
-                           std::max(1.0f, dpi.x));
-        const int win_h = static_cast<int>(static_cast<float>(
-                               raylib::GetRenderHeight()) /
-                           std::max(1.0f, dpi.y));
+        const auto [win_w, win_h] = logical_window_size();
         const Vector2Type mapped = window_manager::window_to_content(
             Vector2Type{raw.x, raw.y}, win_w, win_h);
         return {mapped.x, mapped.y};
+    }
+
+    // GetScreenWidth/Height return device (framebuffer) pixels on scaled
+    // Windows (GetRenderWidth magnitude) while GetMousePosition reports
+    // logical units, so mapping with the framebuffer size over-divides and
+    // floats the hit point toward the top-left. Dividing the render size by
+    // the DPI scale gives the logical window; a no-op at 1x, where the two
+    // agree. Rounded, because 1920 at 1.5x is 1280 and 1366 at 1.25x
+    // shouldn't lose a pixel to truncation.
+    static std::pair<int, int> logical_window_size() {
+        const auto dpi = raylib::GetWindowScaleDPI();
+        return {static_cast<int>(std::round(
+                    static_cast<float>(raylib::GetRenderWidth()) /
+                    std::max(1.0f, dpi.x))),
+                static_cast<int>(std::round(
+                    static_cast<float>(raylib::GetRenderHeight()) /
+                    std::max(1.0f, dpi.y)))};
     }
     static MousePosition get_mouse_delta() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -154,8 +161,14 @@ struct input : developer::Plugin {
             return {d.x, d.y};
         }
 #endif
-        raylib::Vector2 v = raylib::GetMouseDelta();
-        return {v.x, v.y};
+        // Content pixels, like the position. Raylib reports the delta in
+        // logical window units, so without the letterbox scale a drag moves
+        // slower than the cursor in a window larger than the content.
+        const raylib::Vector2 v = raylib::GetMouseDelta();
+        const auto [win_w, win_h] = logical_window_size();
+        const Vector2Type mapped = window_manager::window_delta_to_content(
+            Vector2Type{v.x, v.y}, win_w, win_h);
+        return {mapped.x, mapped.y};
     }
 
     static bool is_mouse_button_up(const MouseButton button) {
@@ -687,8 +700,14 @@ struct input : developer::Plugin {
             return {d.x, d.y};
         }
 #endif
+        // The backend stops at the DPI divide, as it does for the position,
+        // so the letterbox scale belongs here too.
         auto d = graphics::MetalPlatformAPI::get_mouse_delta();
-        return {d.x, d.y};
+        const Vector2Type mapped = window_manager::window_delta_to_content(
+            Vector2Type{d.x, d.y},
+            graphics::MetalPlatformAPI::get_screen_width(),
+            graphics::MetalPlatformAPI::get_screen_height());
+        return {mapped.x, mapped.y};
     }
     static bool is_mouse_button_up(const MouseButton btn) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -986,6 +1005,84 @@ struct input : developer::Plugin {
         return "unknown";
     }
 #endif
+
+    // ── Whose wheel is it ──────────────────────────────────────────────────
+    // Nobody owned a wheel event. The accumulated delta answered every
+    // reader in the frame with the same value, so each scroll view under
+    // the pointer moved, a text area read it again for its own field, and
+    // no system could say it took some or all of it. Nested views scrolled
+    // together, and when the inner one reached its end there was no handoff
+    // to describe because the outer one was never waiting. Hand-rolled
+    // rails checked the pointer themselves before they dared look, each one
+    // a guess about what the library's systems would do later in the frame.
+    //
+    // So a frame's wheel is a remainder. Whoever can use some of it claims
+    // that much, in wheel units, and what is left is what the next view
+    // outward is offered. The UI routes its scroll views innermost first
+    // after layout; a text area and a hand-rolled rail claim during the
+    // build, before that, which is the priority they had by being the thing
+    // under the pointer the app drew itself.
+    //
+    // Lazily started, and only once the delta is non-zero: an e2e command
+    // can inject a wheel after a reader has already asked, and latching a
+    // zero would lose it for the frame. The frame is the mouse-edge clock,
+    // so a second SystemManager in one frame shares the remainder rather
+    // than being handed the wheel again.
+    //
+    // No momentum identity. Sokol's scroll event carries a delta and
+    // whether it is precise, with no phase and no gesture, so "the view
+    // that started this flick keeps it" cannot be said honestly from here;
+    // synthesising a gesture out of time gaps would make a notched wheel
+    // stop chaining for as long as somebody kept turning it.
+
+    static wheel::Frame &ensure_wheel_frame() {
+        auto &w = wheel::frame();
+        const std::uint64_t now = mouse_edges::frame();
+        if (w.started && w.frame != now)
+            w = {};
+        if (!w.started) {
+            const auto delta = get_mouse_wheel_move_v();
+            if (delta.x != 0.f || delta.y != 0.f) {
+                w.frame = now;
+                w.started = true;
+                w.remaining = {delta.x, delta.y};
+                w.kind = get_mouse_wheel_kind();
+            }
+        }
+        return w;
+    }
+
+    /// What nobody has taken yet this frame.
+    static MousePosition wheel_remaining() {
+        const auto remaining = ensure_wheel_frame().remaining;
+        return {remaining.x, remaining.y};
+    }
+    static WheelDeltaKind wheel_kind() { return ensure_wheel_frame().kind; }
+
+    /// Take up to `delta` of this frame's wheel, per axis, and answer what
+    /// was actually taken. A claim against the direction the wheel is going,
+    /// or for more than is left, is trimmed rather than refused: a view at
+    /// its limit asks for what it can use and the arithmetic should not have
+    /// to be exact at every call site.
+    static MousePosition claim_wheel(MousePosition delta) {
+        auto &w = ensure_wheel_frame();
+        const auto take = [](float &remaining, float wanted) {
+            if (remaining == 0.f || wanted == 0.f ||
+                (remaining < 0.f) != (wanted < 0.f))
+                return 0.f;
+            const float taken =
+                std::copysign(std::min(std::abs(remaining), std::abs(wanted)),
+                              remaining);
+            remaining -= taken;
+            return taken;
+        };
+        return {take(w.remaining.x, delta.x), take(w.remaining.y, delta.y)};
+    }
+
+    /// For a test driving systems by hand, and an app with its own frame
+    /// clock. A frame that runs through SystemManager or end_drawing needs
+    /// neither.
+    static void reset_wheel_routing() { wheel::reset(); }
 
     // ── Trackpad pinch ─────────────────────────────────────────────────────
     // Outside the backend arms on purpose: the gesture is read from a local

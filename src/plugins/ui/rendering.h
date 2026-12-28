@@ -164,6 +164,23 @@ gradient_fill_for(const UIContext<InputAction> &context, const Entity &entity,
   if (!entity.has<HasGradient>())
     return {};
   GradientFill fill = entity.get<HasGradient>();
+  // A gradient used to ignore disabled outright, so a disabled primary
+  // button with a gradient was the brightest thing on the card.
+  if (entity.has<IsDisabled>()) {
+    const Theme &theme = theme_for(entity, context.theme);
+    fill.from = theme.disabled_variant(fill.from);
+    fill.to = theme.disabled_variant(fill.to);
+    for (auto &stop : fill.inner_stops)
+      stop.color = theme.disabled_variant(stop.color);
+    if (effective_opacity < 1.0f) {
+      fill.from = colors::opacity_pct(fill.from, effective_opacity);
+      fill.to = colors::opacity_pct(fill.to, effective_opacity);
+      for (auto &stop : fill.inner_stops)
+        stop.color = colors::opacity_pct(stop.color, effective_opacity);
+    }
+    return fill.any_visible_stop() ? std::optional<GradientFill>(fill)
+                                   : std::nullopt;
+  }
   const bool skip_hover = entity.has<HasColor>() &&
                           entity.get<HasColor>().skip_hover_override;
   if (context.theme.highlight_mode == HighlightMode::Split &&
@@ -1263,6 +1280,21 @@ position_texture(texture_manager::Texture, Vector2Type size,
         .y = container.y + margin_px.y + size.y,
     };
     break;
+  // position is the bottom-right corner (draw_texture_pro gets the whole
+  // size as its origin), so an inner-left texture ends one width in from
+  // the box's left edge and an inner-right one ends on its right edge.
+  case texture_manager::HasTexture::Alignment::InnerLeft:
+    position = Vector2Type{
+        .x = container.x + margin_px.x + size.x,
+        .y = container.y + margin_px.y + size.y,
+    };
+    break;
+  case texture_manager::HasTexture::Alignment::InnerRight:
+    position = Vector2Type{
+        .x = container.x + container.width - margin_px.x,
+        .y = container.y + margin_px.y + size.y,
+    };
+    break;
   default:
     // Handle unknown alignment (shouldn't happen)
     break;
@@ -1304,9 +1336,216 @@ draw_texture_in_rect(texture_manager::Texture texture, RectangleType rect,
 
 namespace detail {
 
+// The stripes Theme::show_layout_violations paints for one child, in screen
+// space. Layout already decided what's wrong and by how much
+// (UIComponent::layout_violation), so nothing here re-tests the geometry: a
+// second detector in the renderer would eventually disagree with the warning
+// it exists to make visible, and the tolerances that keep grid snapping from
+// crying wolf live in autolayout, not here.
+//
+// What the stripe marks is the part that doesn't fit, not the whole child.
+// The solver's correction still produces a plausible-looking layout, so the
+// useful question isn't "which widget is involved" but "how much of it runs
+// past the parent, and off which edge". A child outlined end to end answers
+// neither, and on a row that's 16px too long it would light up a button that
+// is mostly fine.
+//
+// A wrap is the case with nothing outside to cover: the row ran out of room,
+// then a wrap that was allowed put the child on the next line, so it ends up
+// inside its parent. That gets a bar along the child's leading edge, which
+// says "this is the one that didn't fit" without claiming pixels are outside
+// when they aren't. When a child both wraps and overflows, which is the
+// ordinary NoWrap case, the overflow stripe is the whole story and the bar
+// would just be noise beside it.
+struct LayoutViolationStripe {
+  RectangleType rect;
+  // True when the child ran off the bottom, so the parent's edge is the top
+  // of the stripe rather than its left. The stripe's own shape can't say
+  // this: a narrow column that runs 60px too tall produces a stripe taller
+  // than it is wide, which is also what running off the right looks like.
+  bool off_the_bottom = false;
+};
+
+inline std::vector<LayoutViolationStripe>
+layout_violation_stripes(const Entity &entity) {
+  std::vector<LayoutViolationStripe> out;
+  if (!entity.has<UIComponent>())
+    return out;
+  const UIComponent &cmp = entity.get<UIComponent>();
+  const LayoutViolation &v = cmp.layout_violation;
+  if (!v.any())
+    return out;
+
+  // The child's margin box, because that's the box layout measured: the
+  // amounts are child_end - content, and child_end includes the margin. The
+  // painted rect drops the margin, so using it would put the stripe short of
+  // the edge it is supposed to sit on whenever a margin is involved.
+  RectangleType box{cmp.computed_rel[Axis::X], cmp.computed_rel[Axis::Y],
+                    std::max(0.f, cmp.computed[Axis::X]) +
+                        cmp.computed_margin[Axis::X],
+                    std::max(0.f, cmp.computed[Axis::Y]) +
+                        cmp.computed_margin[Axis::Y]};
+  if (entity.has<HasUIModifiers>())
+    box = entity.get<HasUIModifiers>().apply_modifier(box);
+  // Scale rides along in apply_modifier and the ancestor steps, so the
+  // amounts have to be scaled by whatever the box was scaled by. Reading the
+  // ratio back off the box covers both without knowing which one applied.
+  const float laid_out_w = std::max(0.f, cmp.computed[Axis::X]) +
+                           cmp.computed_margin[Axis::X];
+  const float laid_out_h = std::max(0.f, cmp.computed[Axis::Y]) +
+                           cmp.computed_margin[Axis::Y];
+  box = apply_ancestor_transform(entity, box);
+  const float scale_x = laid_out_w > 0.f ? box.width / laid_out_w : 1.f;
+  const float scale_y = laid_out_h > 0.f ? box.height / laid_out_h : 1.f;
+
+  if (v.past_right > 0.f) {
+    const float w = std::min(box.width, v.past_right * scale_x);
+    if (w > 0.f && box.height > 0.f)
+      out.push_back({{box.x + box.width - w, box.y, w, box.height}, false});
+  }
+  if (v.past_bottom > 0.f) {
+    const float h = std::min(box.height, v.past_bottom * scale_y);
+    // Stop short of the right stripe when both axes run over. Two translucent
+    // reds stacked in the corner would read as a third, worse problem.
+    const float w = v.past_right > 0.f
+                        ? box.width - std::min(box.width, v.past_right * scale_x)
+                        : box.width;
+    if (h > 0.f && w > 0.f)
+      out.push_back({{box.x, box.y + box.height - h, w, h}, true});
+  }
+  if (out.empty() && v.wrap) {
+    constexpr float WRAP_BAR = 4.f;
+    const float w = std::min(box.width, WRAP_BAR);
+    if (w > 0.f && box.height > 0.f)
+      out.push_back({{box.x, box.y, w, box.height}, false});
+  }
+  return out;
+}
+
+// Fixed red, not a theme colour. A theme is free to make its error colour
+// tasteful, and a debug stripe that matches the app around it is one nobody
+// notices, which is the problem this exists to solve. The fill stays
+// translucent so the content under it is still readable; the edge marks where
+// the parent stopped, which is the number the caller has to change.
+inline constexpr Color LAYOUT_VIOLATION_FILL{255, 40, 40, 110};
+inline constexpr Color LAYOUT_VIOLATION_EDGE{255, 40, 40, 255};
+inline constexpr float LAYOUT_VIOLATION_EDGE_PX = 2.f;
+
+// Paints one layer's violations after that layer's widgets, for the same
+// reason the scrollbars go there: a stripe under the panel it belongs to
+// wouldn't be visible, and a stripe over a modal on a higher layer would be
+// lying about what's on screen.
+//
+// Deliberately unclipped. The overflow is usually inside something that clips
+// -- a find bar, a panel with Overflow::Hidden -- and honouring that scissor
+// would cut the stripe off exactly at the edge it exists to show you past.
+// That's the one place this departs from how the widget itself draws.
 template <typename InputAction, typename Draw>
+void draw_layer_layout_violations(UIContext<InputAction> &context,
+                                  size_t begin, size_t end, Draw draw) {
+  // The context's theme, not the per-entity snapshot the colours read. A
+  // snapshot is taken when the widget is built, so a debug key that flips the
+  // flag after the screen was built wouldn't show anything until the next
+  // rebuild, and the whole point of a runtime field is that it answers now.
+  if (!context.theme.show_layout_violations)
+    return;
+  for (size_t index = begin; index < end; ++index) {
+    const auto &cmd = context.render_cmds[index];
+    auto owner = UICollectionHolder::getEntityForID(cmd.id);
+    if (!owner.valid())
+      continue;
+    Entity &entity = owner.asE();
+    if (!entity.has<UIComponent>() || is_hidden_for_render(entity))
+      continue;
+    const UIComponent &cmp = entity.get<UIComponent>();
+    if (!cmp.was_rendered_to_screen || !cmp.layout_violation.any())
+      continue;
+    for (const auto &marked : layout_violation_stripes(entity)) {
+      const RectangleType &stripe = marked.rect;
+      draw(cmd, stripe, LAYOUT_VIOLATION_FILL);
+      draw(cmd,
+           marked.off_the_bottom
+               ? RectangleType{stripe.x, stripe.y, stripe.width,
+                               std::min(LAYOUT_VIOLATION_EDGE_PX, stripe.height)}
+               : RectangleType{stripe.x, stripe.y,
+                               std::min(LAYOUT_VIOLATION_EDGE_PX, stripe.width),
+                               stripe.height},
+           LAYOUT_VIOLATION_EDGE);
+    }
+  }
+}
+
+// One bevel, three painters. The immediate renderer, the batched one and
+// the scrollbar used to each need these edges, and two copies had already
+// drifted into separate functions with identical bodies; `emit(rect, color)`
+// is the only part that actually differs. base_fill arrives with opacity
+// already applied, because the mid tones derive from it.
+template <typename Emit>
+void emit_bevel(RectangleType rect, const BevelBorder &bevel,
+                Color base_fill, float opacity, Emit emit) {
+  if (!bevel.has_bevel())
+    return;
+  Color light = bevel.light_color;
+  Color dark = bevel.dark_color;
+  if (opacity < 1.0f) {
+    light = colors::opacity_pct(light, opacity);
+    dark = colors::opacity_pct(dark, opacity);
+  }
+  const Color mid_light = colors::lighten(base_fill, 0.35f);
+  const Color mid_dark = colors::darken(base_fill, 0.35f);
+  const bool raised = bevel.style == BevelStyle::Raised;
+  const Color base_top_left = raised ? light : dark;
+  const Color base_bottom_right = raised ? dark : light;
+  const Color inner_top_left = raised ? mid_light : mid_dark;
+  const Color inner_bottom_right = raised ? mid_dark : mid_light;
+  const int layers = std::max(1, static_cast<int>(std::ceil(bevel.thickness)));
+  for (int i = 0; i < layers; ++i) {
+    const bool inner = i > 0;
+    const Color top_left = inner ? inner_top_left : base_top_left;
+    const Color bottom_right = inner ? inner_bottom_right : base_bottom_right;
+    const float inset = static_cast<float>(i);
+    const float w = rect.width - inset * 2.0f;
+    const float h = rect.height - inset * 2.0f;
+    if (w <= 0.0f || h <= 0.0f)
+      break;
+    emit({rect.x + inset, rect.y + inset, w, 1.0f}, top_left);
+    emit({rect.x + inset, rect.y + inset, 1.0f, h}, top_left);
+    emit({rect.x + inset, rect.y + inset + h - 1.0f, w, 1.0f}, bottom_right);
+    emit({rect.x + inset + w - 1.0f, rect.y + inset, 1.0f, h}, bottom_right);
+  }
+}
+
+// A scrollbar arrow as stacked 1px strips. Drawn, not a font glyph, so it
+// cannot go missing from an atlas, and strips rather than a triangle
+// primitive because the scrollbar pass speaks rectangles to both renderers
+// -- and a stepped arrow is what classic chrome looked like anyway.
+template <typename Emit>
+void emit_scrollbar_arrow(RectangleType button, bool vertical,
+                          bool toward_begin, bool pressed, Color color,
+                          Emit emit) {
+  const float side = std::min(button.width, button.height);
+  const int rows = std::max(2, static_cast<int>(side * 0.28f));
+  const float shift = pressed ? 1.f : 0.f;
+  const float cx = button.x + button.width * 0.5f + shift;
+  const float cy = button.y + button.height * 0.5f + shift;
+  for (int i = 0; i < rows; ++i) {
+    const float width = 1.f + 2.f * static_cast<float>(i);
+    // i counts back from the tip, so the strip nearest the button's edge
+    // is the single pixel and the base is the widest.
+    const float along =
+        (static_cast<float>(i) - (rows - 1) * 0.5f) *
+        (toward_begin ? 1.f : -1.f);
+    if (vertical)
+      emit({cx - width * 0.5f, cy + along - 0.5f, width, 1.f}, color);
+    else
+      emit({cx + along - 0.5f, cy - width * 0.5f, 1.f, width}, color);
+  }
+}
+
+template <typename InputAction, typename Draw, typename DrawGradient>
 void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
-                           size_t end, Draw draw) {
+                           size_t end, Draw draw,
+                           DrawGradient draw_gradient) {
   for (size_t index = begin; index < end; ++index) {
     const auto &cmd = context.render_cmds[index];
     auto owner = UICollectionHolder::getEntityForID(cmd.id);
@@ -1319,21 +1558,142 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
     // Ride an outer view's scroll the same way the frame around us does.
     const RectangleType view = detail::apply_ancestor_transform(entity, cmp.rect());
     const auto metrics = scrollbar_metrics(
-        scroll, cmp.resolved_scaling_mode, context.screen_height);
+        scroll, cmp.resolved_scaling_mode, context.screen_height,
+        context.theme.ui_scale);
     const auto [has_clip, clip] = detail::compute_intersected_clip_rect(entity);
-    const float opacity = detail::compute_effective_opacity(entity);
+    const Theme &theme = theme_for(entity, context.theme);
+    float opacity = detail::compute_effective_opacity(entity);
+    // The fade goes under the bar and over the content, which is why it
+    // lives in this pass: it is the only one that runs after a layer's
+    // children. Only an edge still hiding something fades, so reaching the
+    // bottom removes the bottom gradient instead of dimming the last row.
+    {
+      const float fade = resolve_to_pixels(scroll.scroll_edge_fade,
+                                           context.screen_height,
+                                           cmp.resolved_scaling_mode, 1.f);
+      if (fade > 0.f) {
+        const auto solid = colors::opacity_pct(
+            scroll.scroll_edge_fade_color.value_or(
+                theme.from_usage(Theme::Usage::Background)),
+            opacity);
+        const ColorType clear{solid.r, solid.g, solid.b, 0};
+        const auto band = [&](bool vertical, bool near_edge) {
+          const float extent = vertical ? view.height : view.width;
+          const float size = std::min(fade, extent);
+          if (size <= 0.f) return;
+          const RectangleType rect =
+              vertical ? RectangleType{view.x,
+                                       near_edge ? view.y
+                                                 : view.y + view.height - size,
+                                       view.width, size}
+                       : RectangleType{near_edge ? view.x
+                                                 : view.x + view.width - size,
+                                       view.y, size, view.height};
+          draw_gradient(cmd, rect, near_edge ? solid : clear,
+                        near_edge ? clear : solid, !vertical, has_clip, clip);
+        };
+        if (scroll.vertical_enabled && scroll.needs_scroll_y()) {
+          if (scroll.scroll_offset.y > 0.5f) band(true, true);
+          if (scroll.scroll_offset.y < scroll.bottom_offset() - 0.5f)
+            band(true, false);
+        }
+        if (scroll.horizontal_enabled && scroll.needs_scroll_x()) {
+          if (scroll.scroll_offset.x > 0.5f) band(false, true);
+          if (scroll.scroll_offset.x < scroll.right_offset() - 0.5f)
+            band(false, false);
+        }
+      }
+    }
+    // The edge fade above is content, so it paints even when no bar does.
+    // One alpha then covers both axes and both renderers, and a resting
+    // WhileActive bar costs no draws at all.
+    const float bar_alpha = scrollbar_alpha(scroll, theme);
+    if (bar_alpha <= 0.f) continue;
+    opacity *= bar_alpha;
     const auto draw_axis = [&](bool vertical) {
-      const auto geometry = scrollbar_geometry(
-          scroll, view, vertical, metrics.thickness, metrics.min_thumb);
+      const bool hovered = vertical ? scroll.scrollbar_hovered_vertical
+                                    : scroll.scrollbar_hovered_horizontal;
+      ScrollbarMetrics drawn = metrics;
+      if (hovered)
+        drawn.thickness = metrics.hover_thickness;
+      const auto geometry =
+          scrollbar_geometry(scroll, view, vertical, drawn);
       if (!geometry.visible) return;
-      const Theme &theme = theme_for(entity, context.theme);
       const auto track = colors::opacity_pct(scroll.scrollbar_track_color.value_or(
           theme.from_usage(scroll.scrollbar_track_usage)), opacity);
       const auto thumb = colors::opacity_pct(scroll.scrollbar_thumb_color.value_or(
           theme.from_usage(scroll.scrollbar_thumb_usage)), opacity);
-      // Fully rounded: at 6px wide that is a capsule, which reads as a bar.
-      draw(cmd, geometry.track, track, has_clip, clip);
-      draw(cmd, geometry.thumb, thumb, has_clip, clip);
+      // Every colour below carries the same opacity, so a bar that fades
+      // (#682's WhileActive multiplies it in here) fades as one assembly
+      // instead of leaving its bevels behind at full strength.
+      // Marks last, in vector order, so a hit under the thumb stays
+      // visible and a later mark wins an overlap. They ride the same clip
+      // and opacity as the rest of the bar.
+      const auto marks = [&] {
+        for (const auto &mark : scroll.scroll_marks)
+          if (const auto r = scroll_mark_rect(mark, scroll, vertical, geometry))
+            draw(cmd, *r, colors::opacity_pct(mark.color, opacity), has_clip,
+                 clip, false);
+      };
+      const bool classic = scroll.scrollbar_bevel.has_value() ||
+                           scroll.scrollbar_track_bevel.has_value() ||
+                           geometry.has_arrow_buttons();
+      if (!classic) {
+        // Fully rounded: at 6px wide that is a capsule, which reads as a bar.
+        draw(cmd, geometry.track, track, has_clip, clip, true);
+        draw(cmd, geometry.thumb, thumb, has_clip, clip, true);
+        marks();
+        return;
+      }
+      const auto rect = [&](RectangleType r, Color c) {
+        draw(cmd, r, c, has_clip, clip, false);
+      };
+      const auto dressed = [&](RectangleType r, Color fill,
+                               const std::optional<BevelBorder> &bevel,
+                               bool pressed = false) {
+        rect(r, fill);
+        if (!bevel)
+          return;
+        BevelBorder b = *bevel;
+        if (pressed)
+          b.style = b.style == BevelStyle::Raised ? BevelStyle::Sunken
+                                                  : BevelStyle::Raised;
+        detail::emit_bevel(r, b, fill, opacity, rect);
+      };
+      dressed(geometry.track, track, scroll.scrollbar_track_bevel);
+      dressed(geometry.thumb, thumb, scroll.scrollbar_bevel);
+      marks();
+      if (!geometry.has_arrow_buttons())
+        return;
+      const auto arrow = colors::opacity_pct(
+          scroll.scrollbar_arrow_color.value_or(
+              theme.from_usage(Theme::Usage::DarkFont)),
+          opacity);
+      const float content =
+          vertical ? scroll.content_size.y : scroll.content_size.x;
+      const float extent = vertical ? view.height : view.width;
+      const float offset =
+          vertical ? scroll.scroll_offset.y : scroll.scroll_offset.x;
+      for (const int end : {-1, 1}) {
+        const RectangleType button =
+            end < 0 ? geometry.begin_button : geometry.end_button;
+        // Sunk only while the pointer is still on it: dragging off a held
+        // button stops the repeat (the drag system checks the same rect),
+        // and a button that stayed sunk would be claiming otherwise.
+        const bool pressed =
+            scroll.scrollbar_arrow_held == end &&
+            scroll.scrollbar_arrow_vertical == vertical &&
+            context.mouse.pos.x >= button.x &&
+            context.mouse.pos.x <= button.x + button.width &&
+            context.mouse.pos.y >= button.y &&
+            context.mouse.pos.y <= button.y + button.height;
+        dressed(button, thumb, scroll.scrollbar_bevel, pressed);
+        const bool at_limit =
+            end < 0 ? offset <= 0.f : offset >= std::max(0.f, content - extent);
+        detail::emit_scrollbar_arrow(
+            button, vertical, end < 0, pressed,
+            at_limit ? colors::opacity_pct(arrow, 0.35f) : arrow, rect);
+      }
     };
     if (scroll.vertical_enabled) draw_axis(true);
     if (scroll.horizontal_enabled) draw_axis(false);
@@ -1717,64 +2077,15 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                     float effective_opacity) {
     if (!entity.has<HasBevelBorder>())
       return;
-
-    const BevelBorder &bevel = entity.get<HasBevelBorder>().bevel;
-    if (!bevel.has_bevel())
-      return;
-
-    Color light = bevel.light_color;
-    Color dark = bevel.dark_color;
-    if (effective_opacity < 1.0f) {
-      light = colors::opacity_pct(light, effective_opacity);
-      dark = colors::opacity_pct(dark, effective_opacity);
-    }
-
-    Color base_fill = colors::UI_WHITE;
-    if (entity.has<HasColor>()) {
-      base_fill = entity.get<HasColor>().color();
-    }
-    if (effective_opacity < 1.0f) {
+    Color base_fill = entity.has<HasColor>()
+                          ? entity.get<HasColor>().color()
+                          : colors::UI_WHITE;
+    if (effective_opacity < 1.0f)
       base_fill = colors::opacity_pct(base_fill, effective_opacity);
-    }
-
-    const Color strong_light = light;
-    const Color strong_dark = dark;
-    const Color mid_light = colors::lighten(base_fill, 0.35f);
-    const Color mid_dark = colors::darken(base_fill, 0.35f);
-
-    const Color base_top_left =
-        bevel.style == BevelStyle::Raised ? strong_light : strong_dark;
-    const Color base_bottom_right =
-        bevel.style == BevelStyle::Raised ? strong_dark : strong_light;
-    const Color inner_top_left =
-        bevel.style == BevelStyle::Raised ? mid_light : mid_dark;
-    const Color inner_bottom_right =
-        bevel.style == BevelStyle::Raised ? mid_dark : mid_light;
-
-    int layers = std::max(1, static_cast<int>(std::ceil(bevel.thickness)));
-    for (int i = 0; i < layers; ++i) {
-      bool inner = i > 0;
-      Color top_left = inner ? inner_top_left : base_top_left;
-      Color bottom_right = inner ? inner_bottom_right : base_bottom_right;
-
-      float inset = static_cast<float>(i);
-      float w = draw_rect.width - (inset * 2.0f);
-      float h = draw_rect.height - (inset * 2.0f);
-      if (w <= 0.0f || h <= 0.0f)
-        break;
-
-      RectangleType top = {draw_rect.x + inset, draw_rect.y + inset, w, 1.0f};
-      RectangleType left = {draw_rect.x + inset, draw_rect.y + inset, 1.0f, h};
-      RectangleType bottom = {draw_rect.x + inset,
-                              draw_rect.y + inset + h - 1.0f, w, 1.0f};
-      RectangleType right = {draw_rect.x + inset + w - 1.0f,
-                             draw_rect.y + inset, 1.0f, h};
-
-      draw_rectangle(top, top_left);
-      draw_rectangle(left, top_left);
-      draw_rectangle(bottom, bottom_right);
-      draw_rectangle(right, bottom_right);
-    }
+    detail::emit_bevel(
+        draw_rect, entity.get<HasBevelBorder>().bevel, base_fill,
+        effective_opacity,
+        [](RectangleType r, Color c) { draw_rectangle(r, c); });
   }
 
   void render_me(UIContext<InputAction> &context, FontManager &font_manager,
@@ -2126,12 +2437,32 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
     const auto scrollbar = [](const RenderInfo &cmd, RectangleType rect,
-                              ColorType color, bool has_clip, RectangleType clip) {
+                              ColorType color, bool has_clip, RectangleType clip,
+                              bool rounded) {
       capture::Scope attribute(cmd.id, cmd.layer);
       if (has_clip)
         begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
                            static_cast<int>(clip.width), static_cast<int>(clip.height));
-      draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
+      if (rounded)
+        draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
+      else
+        draw_rectangle(rect, color);
+      if (has_clip) end_scissor_mode();
+    };
+    const auto violation = [](const RenderInfo &cmd, RectangleType rect,
+                              ColorType color) {
+      capture::Scope attribute(cmd.id, cmd.layer);
+      draw_rectangle(rect, color);
+    };
+    const auto scroll_fade = [](const RenderInfo &cmd, RectangleType rect,
+                                ColorType from, ColorType to, bool horizontal,
+                                bool has_clip, RectangleType clip) {
+      capture::Scope attribute(cmd.id, cmd.layer);
+      if (has_clip)
+        begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
+                           static_cast<int>(clip.width), static_cast<int>(clip.height));
+      draw_rectangle_rounded_gradient(rect, 0.f, 8, std::bitset<4>().reset(),
+                                      from, to, horizontal);
       if (has_clip) end_scissor_mode();
     };
     size_t layer_begin = 0;
@@ -2139,7 +2470,9 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
       const auto &cmd = context.render_cmds[index];
       if (cmd.layer != context.render_cmds[layer_begin].layer) {
-        detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar);
+        detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar, scroll_fade);
+        detail::draw_layer_layout_violations(context, layer_begin, index,
+                                             violation);
         layer_begin = index;
       }
       auto id = cmd.id;
@@ -2157,7 +2490,9 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       for (const auto &over : over_paints)
         if (over.after_command == index) detail::draw_over_paint(over);
     }
-    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
+    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar, scroll_fade);
+    detail::draw_layer_layout_violations(
+        context, layer_begin, context.render_cmds.size(), violation);
     set_mouse_cursor(cursor_to_set);
     context.render_cmds.clear();
   }
@@ -2325,68 +2660,18 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                      Vector2Type rot_center = {}) {
     if (!entity.has<HasBevelBorder>())
       return;
-
-    const BevelBorder &bevel = entity.get<HasBevelBorder>().bevel;
-    if (!bevel.has_bevel())
-      return;
-
-    Color light = bevel.light_color;
-    Color dark = bevel.dark_color;
-    if (effective_opacity < 1.0f) {
-      light = colors::opacity_pct(light, effective_opacity);
-      dark = colors::opacity_pct(dark, effective_opacity);
-    }
-
-    Color base_fill = colors::UI_WHITE;
-    if (entity.has<HasColor>()) {
-      base_fill = entity.get<HasColor>().color();
-    }
-    if (effective_opacity < 1.0f) {
+    Color base_fill = entity.has<HasColor>()
+                          ? entity.get<HasColor>().color()
+                          : colors::UI_WHITE;
+    if (effective_opacity < 1.0f)
       base_fill = colors::opacity_pct(base_fill, effective_opacity);
-    }
-
-    const Color strong_light = light;
-    const Color strong_dark = dark;
-    const Color mid_light = colors::lighten(base_fill, 0.35f);
-    const Color mid_dark = colors::darken(base_fill, 0.35f);
-
-    const Color base_top_left =
-        bevel.style == BevelStyle::Raised ? strong_light : strong_dark;
-    const Color base_bottom_right =
-        bevel.style == BevelStyle::Raised ? strong_dark : strong_light;
-    const Color inner_top_left =
-        bevel.style == BevelStyle::Raised ? mid_light : mid_dark;
-    const Color inner_bottom_right =
-        bevel.style == BevelStyle::Raised ? mid_dark : mid_light;
-
-    int layers = std::max(1, static_cast<int>(std::ceil(bevel.thickness)));
-    for (int i = 0; i < layers; ++i) {
-      bool inner = i > 0;
-      Color top_left = inner ? inner_top_left : base_top_left;
-      Color bottom_right = inner ? inner_bottom_right : base_bottom_right;
-
-      float inset = static_cast<float>(i);
-      float w = draw_rect.width - (inset * 2.0f);
-      float h = draw_rect.height - (inset * 2.0f);
-      if (w <= 0.0f || h <= 0.0f)
-        break;
-
-      RectangleType top = {draw_rect.x + inset, draw_rect.y + inset, w, 1.0f};
-      RectangleType left = {draw_rect.x + inset, draw_rect.y + inset, 1.0f, h};
-      RectangleType bottom = {draw_rect.x + inset,
-                              draw_rect.y + inset + h - 1.0f, w, 1.0f};
-      RectangleType right = {draw_rect.x + inset + w - 1.0f,
-                             draw_rect.y + inset, 1.0f, h};
-
-      buffer.add_rectangle(top, top_left, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-      buffer.add_rectangle(left, top_left, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-      buffer.add_rectangle(bottom, bottom_right, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-      buffer.add_rectangle(right, bottom_right, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-    }
+    detail::emit_bevel(draw_rect, entity.get<HasBevelBorder>().bevel,
+                       base_fill, effective_opacity,
+                       [&](RectangleType r, Color c) {
+                         buffer.add_rectangle(r, c, layer, entity.id,
+                                              rotation, rot_center.x,
+                                              rot_center.y);
+                       });
   }
 
   void collect_me(RenderCommandBuffer &buffer, UIContext<InputAction> &context,
@@ -2897,13 +3182,31 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
     const auto scrollbar = [&](const RenderInfo &cmd, RectangleType rect,
-                               ColorType color, bool has_clip, RectangleType clip) {
+                               ColorType color, bool has_clip, RectangleType clip,
+                               bool rounded) {
       if (has_clip)
         buffer.add_scissor_start(static_cast<int>(clip.x), static_cast<int>(clip.y),
                                  static_cast<int>(clip.width), static_cast<int>(clip.height),
                                  cmd.layer, cmd.id);
-      buffer.add_rounded_rectangle(rect, color, 1.f, 6, std::bitset<4>().set(),
-                                   cmd.layer, cmd.id);
+      if (rounded)
+        buffer.add_rounded_rectangle(rect, color, 1.f, 6, std::bitset<4>().set(),
+                                     cmd.layer, cmd.id);
+      else
+        buffer.add_rectangle(rect, color, cmd.layer, cmd.id);
+      if (has_clip) buffer.add_scissor_end(cmd.layer, cmd.id);
+    };
+    const auto violation = [&](const RenderInfo &cmd, RectangleType rect,
+                               ColorType color) {
+      buffer.add_rectangle(rect, color, cmd.layer, cmd.id);
+    };
+    const auto scroll_fade = [&](const RenderInfo &cmd, RectangleType rect,
+                                 ColorType from, ColorType to, bool horizontal,
+                                 bool has_clip, RectangleType clip) {
+      if (has_clip)
+        buffer.add_scissor_start(static_cast<int>(clip.x), static_cast<int>(clip.y),
+                                 static_cast<int>(clip.width), static_cast<int>(clip.height),
+                                 cmd.layer, cmd.id);
+      buffer.add_gradient_rectangle(rect, from, to, horizontal, cmd.layer, cmd.id);
       if (has_clip) buffer.add_scissor_end(cmd.layer, cmd.id);
     };
     size_t layer_begin = 0;
@@ -2911,7 +3214,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
       const auto &cmd = context.render_cmds[index];
       if (cmd.layer != context.render_cmds[layer_begin].layer) {
-        detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar);
+        detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar, scroll_fade);
+        detail::draw_layer_layout_violations(context, layer_begin, index,
+                                             violation);
         layer_begin = index;
       }
       auto id = cmd.id;
@@ -2929,7 +3234,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       for (const auto &over : over_paints)
         if (over.after_command == index) detail::collect_over_paint(buffer, over);
     }
-    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
+    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar, scroll_fade);
+    detail::draw_layer_layout_violations(
+        context, layer_begin, context.render_cmds.size(), violation);
     set_mouse_cursor(cursor_to_set);
     context.render_cmds.clear();
 
