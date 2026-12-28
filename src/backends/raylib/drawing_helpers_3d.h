@@ -164,12 +164,70 @@ inline MeshType upload_mesh(const CpuMesh &cpu) {
   return mesh;
 }
 
+namespace detail_mesh {
+// Never unload: UnloadMaterial would free the caller's texture.
+inline raylib::Material &default_material() {
+  static raylib::Material material = raylib::LoadMaterialDefault();
+  return material;
+}
+}
+
 inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
   capture::record("mesh", RectangleType{transform.m12, transform.m14, 0, 0},
                   tint, "");
-  static raylib::Material material = raylib::LoadMaterialDefault();
+  raylib::Material &material = detail_mesh::default_material();
   material.maps[raylib::MATERIAL_MAP_DIFFUSE].color = tint;
   raylib::DrawMesh(mesh, material, transform);
+}
+
+inline void draw_mesh_textured(MeshType &mesh, TextureType texture,
+                               MatrixType transform, Color tint) {
+  if (mesh.vertexCount <= 0 || texture.id == 0)
+    return;
+  capture::record("mesh_textured",
+                  RectangleType{transform.m12, transform.m14, 0, 0}, tint,
+                  "");
+  raylib::Material &material = detail_mesh::default_material();
+  auto &diffuse = material.maps[raylib::MATERIAL_MAP_DIFFUSE];
+  const TextureType previous = diffuse.texture;
+  diffuse.texture = texture;
+  diffuse.color = tint;
+  raylib::DrawMesh(mesh, material, transform);
+  diffuse.texture = previous;
+  diffuse.color = Color{255, 255, 255, 255};
+}
+
+namespace detail_3d {
+inline bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
+                                   MatrixType transform, Color tint) {
+  if (texture.id == 0 || mesh.indices.size() < 3)
+    return false;
+  raylib::rlCheckRenderBatchLimit(static_cast<int>(mesh.indices.size()));
+  raylib::rlBegin(RL_TRIANGLES);
+  // After rlBegin, which resets the texture.
+  raylib::rlSetTexture(texture.id);
+  raylib::rlColor4ub(tint.r, tint.g, tint.b, tint.a);
+  for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+    for (int k = 0; k < 3; k++) {
+      const std::uint32_t index = mesh.indices[i + k];
+      if (index >= mesh.vertices.size())
+        continue;
+      const Vector3Type v = transform_point(transform, mesh.vertices[index]);
+      const Vector3Type n = transform_direction(
+          transform, index < mesh.normals.size() ? mesh.normals[index]
+                                                 : Vector3Type{0, 1, 0});
+      const Vector2Type t =
+          index < mesh.texcoords.size() ? mesh.texcoords[index] : Vector2Type{0, 0};
+      raylib::rlNormal3f(n.x, n.y, n.z);
+      raylib::rlTexCoord2f(t.x, t.y);
+      raylib::rlVertex3f(v.x, v.y, v.z);
+    }
+  raylib::rlEnd();
+  raylib::rlSetTexture(0);
+  // Flush under the live 3D matrices/depth state.
+  raylib::rlDrawRenderBatchActive();
+  return true;
+}
 }
 
 inline BoundingBoxType get_mesh_bounding_box(MeshType &mesh) {

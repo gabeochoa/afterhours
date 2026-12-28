@@ -280,6 +280,23 @@ inline BoundingBoxType mesh_bounds(const CpuMesh &mesh) {
   return box;
 }
 
+// In place, once before upload; region is top-left texture pixels.
+inline bool remap_texcoords(CpuMesh &mesh, RectangleType region,
+                            Vector2Type texture_size) {
+  if (mesh.texcoords.empty() || texture_size.x <= 0.f ||
+      texture_size.y <= 0.f || region.width == 0.f || region.height == 0.f ||
+      !std::ranges::all_of(
+          std::initializer_list<float>{region.x, region.y, region.width,
+                                       region.height, texture_size.x,
+           texture_size.y},
+          [](float v) { return std::isfinite(v); }))
+    return false;
+  for (Vector2Type &uv : mesh.texcoords)
+    uv = {(region.x + uv.x * region.width) / texture_size.x,
+          (region.y + uv.y * region.height) / texture_size.y};
+  return true;
+}
+
 #ifdef AFTER_HOURS_USE_RAYLIB
 using Camera3D = raylib::Camera3D;
 #else
@@ -678,6 +695,55 @@ inline void draw_circle_3d(Vector3Type center, float radius,
     draw_line_3d(prev, cur, c);
     prev = cur;
   }
+}
+
+namespace detail_3d {
+bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
+                            MatrixType transform, Color tint);
+
+inline bool repeats_usable(Vector2Type repeats) {
+  return repeats.x > 0.f && repeats.y > 0.f && std::isfinite(repeats.x) &&
+         std::isfinite(repeats.y);
+}
+inline void tile_texcoords(CpuMesh &mesh, Vector2Type repeats) {
+  for (Vector2Type &uv : mesh.texcoords)
+    uv = {uv.x * repeats.x, uv.y * repeats.y};
+}
+}
+
+// Repeats >1 also need TEXTURE_WRAP_REPEAT on the texture.
+inline void draw_textured_cube(TextureType texture, Vector3Type position,
+                               float width, float height, float length,
+                               Color tint,
+                               Vector2Type repeats = {1.f, 1.f}) {
+  if (!detail_3d::repeats_usable(repeats) || width == 0.f || height == 0.f ||
+      length == 0.f)
+    return;
+  CpuMesh cube = mesh_cube(width, height, length);
+  detail_3d::tile_texcoords(cube, repeats);
+  if (detail_3d::draw_textured_cpu_mesh(
+          cube, texture,
+          matrix_translate(position.x, position.y, position.z), tint))
+    capture::record("textured_cube",
+                    RectangleType{position.x - width / 2,
+                                  position.z - length / 2, width, length},
+                    tint, "");
+}
+
+// Corners around the quad from bottom-left; winding picks the side.
+inline void draw_textured_quad_3d(TextureType texture, Vector3Type a,
+                                  Vector3Type b, Vector3Type c, Vector3Type d,
+                                  Color tint,
+                                  Vector2Type repeats = {1.f, 1.f}) {
+  if (!detail_3d::repeats_usable(repeats))
+    return;
+  CpuMesh quad;
+  detail_3d::push_quad(quad, a, b, c, d);
+  detail_3d::tile_texcoords(quad, repeats);
+  if (detail_3d::draw_textured_cpu_mesh(quad, texture, matrix_identity(),
+                                        tint))
+    capture::record("textured_quad_3d",
+                    RectangleType{a.x, a.z, b.x - a.x, b.z - a.z}, tint, "");
 }
 
 struct ScopedMode3D {
