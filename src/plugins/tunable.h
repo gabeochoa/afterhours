@@ -8,6 +8,7 @@
 #include <type_traits>
 #include <vector>
 #include "../logging.h"
+#include "../string_helpers.h"
 namespace afterhours {
 namespace developer {
 struct tunable_reload_result {
@@ -16,11 +17,6 @@ struct tunable_reload_result {
   std::vector<std::string> errors;
 };
 namespace tunable_detail {
-inline std::string_view trim(std::string_view s) {
-  while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-  while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-  return s;
-}
 inline std::string lower(std::string_view s) {
   std::string out;
   for (char c : s) out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -96,14 +92,14 @@ class tunable_registry {
       const std::size_t nl = source.find('\n', pos);
       std::string_view line = source.substr(pos, nl == std::string_view::npos ? std::string_view::npos : nl - pos);
       ++line_no;
-      const std::string_view t = tunable_detail::trim(line);
+      const std::string_view t = trim(line);
       if (!t.empty() && t.front() != '#' && !(t.size() > 1 && t[0] == '/' && t[1] == '/')) {
         const std::size_t eq = t.find('=');
         const std::string where = "line " + std::to_string(line_no) + ": ";
         if (eq == std::string_view::npos) {
           result.errors.push_back(where + "expected 'name = value'");
         } else {
-          const std::string name(tunable_detail::trim(t.substr(0, eq)));
+          const std::string name(trim(t.substr(0, eq)));
           auto it = entries_.find(name);
           std::string why;
           bool changed_now = false;
@@ -151,7 +147,7 @@ template <typename T> class tunable : public tunable_detail::entry {
   bool apply(std::string_view text, std::string &error, bool &changed_now) override {
     T parsed{};
     if (!tunable_detail::parse_value<T>(text, parsed)) {
-      error = "bad value '" + std::string(tunable_detail::trim(text)) + "' for " + name_;
+      error = "bad value '" + std::string(trim(text)) + "' for " + name_;
       return false;
     }
     changed_now = !(parsed == value_);
