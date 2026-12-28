@@ -108,7 +108,6 @@ struct TimingScope {
     double child_cpu_ms = 0;
     bool need_wall = false;
     bool need_cpu = false;
-    bool active = false;
 
     static TimingScope *&current() {
         static thread_local TimingScope *scope = nullptr;
@@ -122,13 +121,9 @@ struct TimingScope {
         for (std::size_t i = 0; i < observers.size(); ++i) {
             tokens[i] = observers[i].token;
             if (!tokens[i]) continue;
-            active = true;
-            if (observers[i].clock == ClockKind::ThreadCpu)
-                need_cpu = true;
-            else
-                need_wall = true;
+            (observers[i].clock == ClockKind::ThreadCpu ? need_cpu : need_wall) = true;
         }
-        if (!active) return;
+        if (!need_wall && !need_cpu) return;
         parent = current();
         if (parent) {
             depth = parent->depth + 1;
@@ -139,7 +134,7 @@ struct TimingScope {
         if (need_cpu) cpu_start = thread_cpu_seconds();
     }
     ~TimingScope() {
-        if (!active) return;
+        if (!need_wall && !need_cpu) return;
         const double wall_ms =
             need_wall ? std::chrono::duration<double, std::milli>(
                             Clock::now() - wall_start)
@@ -179,15 +174,12 @@ namespace afterhours::profiling {
 // finish(), not brace.
 class ZoneScope {
  public:
-  ZoneScope(std::string_view name, SystemPhase phase)
+  ZoneScope([[maybe_unused]] std::string_view name,
+            [[maybe_unused]] SystemPhase phase)
 #if AFTERHOURS_ENABLE_PROFILING
       : scope_(std::in_place, name, phase)
 #endif
   {
-#if !AFTERHOURS_ENABLE_PROFILING
-    (void)name;
-    (void)phase;
-#endif
   }
   void finish() {
 #if AFTERHOURS_ENABLE_PROFILING

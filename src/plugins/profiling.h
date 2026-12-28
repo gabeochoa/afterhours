@@ -398,17 +398,12 @@ class Collector {
             KeyView{sample.name, sample.phase, sample.parent, sample.depth});
         if (it == systems_.end()) {
             if (systems_.size() >= options_.max_systems) { ++dropped_; return; }
-            SystemSample fresh;
-            fresh.name = sample.name;
-            fresh.phase = sample.phase;
-            fresh.parent = sample.parent;
-            fresh.depth = sample.depth;
+            Key key{std::string(sample.name), sample.phase,
+                    std::string(sample.parent), sample.depth};
             it = systems_
-                     .emplace(Key{std::string(sample.name), sample.phase,
-                                  std::string(sample.parent), sample.depth},
-                              Accum{std::move(fresh),
-                                    std::vector<double>(history_.size()),
-                                    std::vector<double>(history_.size())})
+                     .emplace(key, Accum{{key.name, key.phase, key.parent, key.depth},
+                                         std::vector<double>(history_.size()),
+                                         std::vector<double>(history_.size())})
                      .first;
         }
         auto &value = it->second;
