@@ -132,6 +132,27 @@ Retrieve a result once with `take_result(id)`. Its alternatives are `Selected` w
 
 For tests, include `src/plugins/e2e_testing/native_dialog_responses.h`, create `testing::NativeDialogResponses`, push results, and construct the queue with `std::ref(responses)`. The responses object must outlive the queue. Each request consumes one response; exhaustion reports an error without opening an OS dialog. Tests can run with this provider on any platform.
 
+## Telemetry
+
+Include `src/plugins/telemetry.h`; it pulls in no network stack. For native HTTPS compile one opt-in unit (`telemetry_native_macos.mm` + Foundation, `telemetry_native_windows.cpp` + winhttp, or `telemetry_native_unsupported.cpp`), or pass your own `TelemetryTransport` (Linux, web).
+
+```cpp
+telemetry::Config config;
+config.endpoint = my_endpoint;      // yours; the library has no default
+config.storage_dir = save_dir;      // install id and spool live here
+config.consent = saved_choice;      // your settings own the choice
+config.game_version = "1.2.3";
+telemetry::init(config, make_native_telemetry_transport());
+telemetry::register_update_systems(sm);
+telemetry::track_event("level_finished", {{"level", std::int64_t{3}}});
+```
+
+Nothing collects or sends until consent is `Allowed` and an endpoint is set. `Unset` refuses events and mints no identifiers; `Denied` also erases the queue and spool. Call `set_consent` at the prompt and save the choice yourself. At the first `Allowed` a random UUID v4 install id is stored in `storage_dir` (empty = memory only). The library owns the envelope (`schema_version`, `game_version`, `platform`, `install_id`, `session_id`, `events`); your game owns event names and properties — keep personal data out of both.
+
+Accepted events spool before any send. A worker posts batches when one fills, `flush_interval_ms` passes, or `flush()` is called; offline/5xx retry with doubling backoff stored in the spool (`Retry-After` wins), other 4xx drop that batch, redirects are not followed. Prefer https. `shutdown()` waits for the request in flight and leaves the rest spooled. On the web, `pagehide`/visibility/`pageshow` hooks flush and call `set_web_lifecycle` callbacks; your transport keeps a final request alive.
+
+Scripts include `e2e_testing/telemetry_commands.h` and run `telemetry_capture` first — mutating commands refuse until then, so a test can't reach a real endpoint.
+
 ## Render capture formats
 
 Use `capture_render_texture_rgba` for owned RGBA8 pixels and physical pixel dimensions. Rows run from top to bottom; each row contains width times four bytes in red, green, blue, alpha order, without padding. Values are the stored render-target channels. The operation does not change their alpha convention.
