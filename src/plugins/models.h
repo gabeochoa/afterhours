@@ -367,11 +367,10 @@ inline MatrixType model_transform(Vector3Type pos, float yaw_deg,
 inline MatrixType model_transform_ex(const ModelType &model, Vector3Type pos,
                                      Vector3Type axis, float angle_deg,
                                      Vector3Type scale) {
-  const MatrixType params = matrix_multiply(
-      matrix_multiply(matrix_scale(scale.x, scale.y, scale.z),
-                      matrix_rotate(axis, angle_deg * DEG2RAD)),
-      matrix_translate(pos.x, pos.y, pos.z));
-  return matrix_multiply(model.transform, params);
+  return matrix_multiply(
+      model.transform,
+      to_mat4({pos, quaternion_from_axis_angle(axis, angle_deg * DEG2RAD),
+               scale}));
 }
 
 #ifndef MAX_MATERIAL_MAPS
@@ -855,18 +854,15 @@ private:
 };
 struct ScopedInstancePass {
   ScopedInstancePass(Camera3D &cam, InstanceBatcher &batcher)
-      : instances(batcher) {
-    begin_3d(cam);
-  }
-  ~ScopedInstancePass() {
-    instances.flush();
-    end_3d();
-  }
+      : mode(cam), instances(batcher) {}
+  // Flush before mode ends the pass.
+  ~ScopedInstancePass() { instances.flush(); }
   ScopedInstancePass(const ScopedInstancePass &) = delete;
   ScopedInstancePass &operator=(const ScopedInstancePass &) = delete;
   void flush_now() { instances.flush(); }
 
  private:
+  ScopedMode3D mode;
   InstanceBatcher &instances;
 };
 
