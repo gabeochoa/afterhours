@@ -10,7 +10,6 @@ import math
 import os
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -21,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ah_compile  # noqa: E402
 import ah_pch  # noqa: E402
+from e2e_parallel_runner import stop_process  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -29,7 +29,7 @@ TARGET_SHARD_WEIGHT = 300
 
 BUILD_FILES = {
     "tests/Makefile", "tools/ah_compile.py", "tools/ah_pch.py",
-    "tools/ah_tests.py",
+    "tools/ah_tests.py", "tools/e2e_parallel_runner.py",
 }
 # No .d mentions them: changes run everything.
 ASSET_PREFIXES = ("src/assets/", "resources/")
@@ -341,7 +341,7 @@ def dep_command(compile: Compile, depfile: Path) -> list[str]:
     i = 0
     while i < len(words):
         word = words[i]
-        if word in ("-o", "-MF", "-MT"):
+        if word in ah_pch.DROPPED_WITH_ARGUMENT:
             i += 2
         elif word in ("-c", "-MD", "-MMD"):
             i += 1
@@ -420,10 +420,7 @@ def run_one(suite: Suite, test: Test, timeout: float) -> Result:
             output, _ = process.communicate(timeout=timeout)
             code = process.returncode
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            stop_process(process)
             output, _ = process.communicate()
             output += f"\nTIMED OUT after {timeout:g}s\n"
             code = 124
