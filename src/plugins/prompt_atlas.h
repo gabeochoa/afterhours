@@ -17,23 +17,6 @@
 namespace afterhours {
 namespace prompt_atlas {
 
-namespace detail {
-template <typename Button = input::GamepadButton>
-int code_of(Button button) {
-  if constexpr (std::is_enum_v<Button>)
-    return static_cast<int>(button);
-  else
-    return button.value;
-}
-template <typename Button = input::GamepadButton>
-Button button_of(int code) {
-  if constexpr (std::is_enum_v<Button>)
-    return static_cast<Button>(code);
-  else
-    return Button(code);
-}
-}
-
 struct Sprite {
   TextureType texture{};
   RectangleType source{};
@@ -85,7 +68,7 @@ public:
 
   [[nodiscard]] Resolved button(int code) const {
     Resolved out{std::nullopt,
-                 input_prompts::format_binding(detail::button_of(code))};
+                 input_prompts::format_binding(button_from_code(code))};
     if (auto it = buttons_.find(code); it != buttons_.end())
       out.sprite = Sprite{texture(), it->second};
     else
@@ -107,7 +90,7 @@ public:
         return key(chord->key);
     } else if (const auto *btn =
                    std::get_if<input::GamepadButton>(&value)) {
-      return button(detail::code_of(*btn));
+      return button(button_code(*btn));
     }
     return {std::nullopt, input_prompts::format_binding(value)};
   }
@@ -156,7 +139,7 @@ private:
   }
   static std::string icon_name_for_button(int code) {
 #ifdef AFTER_HOURS_USE_RAYLIB
-    return code > 0 ? input::icon_for_button(detail::button_of(code)) : std::string{};
+    return code > 0 ? input::icon_for_button(button_from_code(code)) : std::string{};
 #else
     (void)code;
     return {};
