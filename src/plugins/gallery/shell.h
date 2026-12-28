@@ -338,13 +338,8 @@ struct Navigator : System<ui::UIContext<InputAction>> {
     if (!reveal_cursor || !list.ent().template has<HasScrollView>())
       return;
     auto &scroll = list.ent().template get<HasScrollView>();
-    const float y = static_cast<float>(tree.cursor) * row_height;
-    const float view = height - 130;
-    if (y < scroll.scroll_target.y)
-      scroll.scroll_target.y = y;
-    if (y + row_height > scroll.scroll_target.y + view)
-      scroll.scroll_target.y = y + row_height - view;
-    scroll.scroll_offset.y = scroll.scroll_target.y;
+    scroll.reveal_y(static_cast<float>(tree.cursor) * row_height, row_height,
+                    height - 130);
     reveal_cursor = false;
   }
 

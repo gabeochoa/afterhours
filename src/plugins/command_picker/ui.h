@@ -78,11 +78,7 @@ inline bool panel(ui::imm::HasUIContext auto &ctx, ui::imm::EntityParent parent,
     const float row_scale = list_entity.template get<UIComponent>().resolved_scaling_mode == ScalingMode::Adaptive
         ? ctx.theme.ui_scale : 1.f;
     const float top = static_cast<float>(picker.selected()) * row_height * row_scale;
-    const float bottom = top + row_height * row_scale;
-    const float height = scroll.viewport_or_zero().y;
-    if (top < scroll.scroll_offset.y) scroll.scroll_offset.y = top;
-    if (bottom > scroll.scroll_offset.y + height) scroll.scroll_offset.y = std::max(0.f, bottom - height);
-    scroll.scroll_target.y = scroll.scroll_offset.y;
+    scroll.reveal_y(top, row_height * row_scale, scroll.viewport_or_zero().y);
   }
   auto list_config = base;
   virtual_list(ctx, list_parent, picker.count(), row_height, [&](size_t i, Entity &row) {
