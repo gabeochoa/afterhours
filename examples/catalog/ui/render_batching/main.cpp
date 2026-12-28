@@ -115,6 +115,8 @@ struct RenderPrimitive {
       float shadow_offset_x;
       float shadow_offset_y;
       Color shadow_color;
+      int underline_index;
+      int underline_length;
     } text;
 
     struct {
