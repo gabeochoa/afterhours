@@ -15,6 +15,7 @@
 #include "../developer.h"
 #include "../image.h"
 #include "../logging.h"
+#include "ui/text_units.h"
 
 namespace afterhours {
 
@@ -70,24 +71,7 @@ inline std::vector<int> load_codepoints(const char *text) {
 }
 
 inline std::string codepoint_to_utf8(int codepoint) {
-  std::string out;
-  const std::uint32_t cp = static_cast<std::uint32_t>(codepoint);
-  if (cp < 0x80) {
-    out += static_cast<char>(cp);
-  } else if (cp < 0x800) {
-    out += static_cast<char>(0xC0 | (cp >> 6));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  } else if (cp < 0x10000) {
-    out += static_cast<char>(0xE0 | (cp >> 12));
-    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  } else {
-    out += static_cast<char>(0xF0 | (cp >> 18));
-    out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  }
-  return out;
+  return ui::codepoint_to_utf8(static_cast<std::uint32_t>(codepoint));
 }
 
 // Index of the glyph for `codepoint` in the font, or -1 when missing.
