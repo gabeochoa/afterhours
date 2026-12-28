@@ -1,6 +1,8 @@
 #pragma once
 #include <functional>
 #include <cstdint>
+#include <map>
+#include <optional>
 #include <unordered_map>
 #include <span>
 
@@ -995,6 +997,76 @@ struct ModelLibrary {
     return true;
   }
 
+  enum class State { Unknown, Registered, Loaded, Failed };
+
+  bool register_lazy(const char *filename, const char *name) {
+    if (impl.contains(name) || lazy_.contains(name))
+      return false;
+    lazy_[name] = {filename, false};
+    lazy_order_.push_back(name);
+    return true;
+  }
+
+  [[nodiscard]] State state(const std::string &name) const {
+    if (impl.contains(name))
+      return State::Loaded;
+    const auto it = lazy_.find(name);
+    if (it == lazy_.end())
+      return State::Unknown;
+    return it->second.failed ? State::Failed : State::Registered;
+  }
+
+  ModelType &get_and_load_if_needed(const std::string &name) {
+    if (impl.contains(name))
+      return impl.get(name);
+    const auto it = lazy_.find(name);
+    if (it == lazy_.end()) {
+      log_warn("ModelLibrary: no model named '{}', drawing the fallback",
+               name);
+      return fallback_model();
+    }
+    if (!it->second.failed && load(it->second.filename.c_str(), name.c_str()))
+      return impl.get(name);
+    it->second.failed = true;
+    return fallback_model();
+  }
+
+  bool load_next_registered() {
+    for (const std::string &name : lazy_order_) {
+      if (state(name) != State::Registered)
+        continue;
+      (void)get_and_load_if_needed(name);
+      return true;
+    }
+    return false;
+  }
+  [[nodiscard]] float load_progress() const {
+    if (lazy_order_.empty())
+      return 1.f;
+    const auto done = std::count_if(
+        lazy_order_.begin(), lazy_order_.end(),
+        [&](const std::string &n) { return state(n) != State::Registered; });
+    return static_cast<float>(done) / static_cast<float>(lazy_order_.size());
+  }
+
+  ModelType &fallback_model() {
+    if (!fallback_) {
+#ifdef AFTER_HOURS_USE_RAYLIB
+      ModelType cube =
+          load_model_from_mesh(raylib::GenMeshCube(1.f, 1.f, 1.f));
+      if (cube.materialCount > 0)
+        cube.materials[0].maps[raylib::MATERIAL_MAP_DIFFUSE].color =
+            raylib::Color{235, 60, 200, 255};
+      fallback_ = cube;
+#else
+      warn_once(0, "@notimplemented fallback model on this backend (models "
+                   "are raylib-only); returning an empty model");
+      fallback_ = ModelType{};
+#endif
+    }
+    return *fallback_;
+  }
+
   [[nodiscard]] ModelType &get(const std::string &name) {
     return impl.get(name);
   }
@@ -1028,6 +1100,12 @@ struct ModelLibrary {
     impl.unload_all();
     impl.storage.clear();
     impl.reset_handles();
+    lazy_.clear();
+    lazy_order_.clear();
+    if (fallback_) {
+      unload_model(*fallback_);
+      fallback_.reset();
+    }
   }
 
 private:
@@ -1038,6 +1116,13 @@ private:
     }
     void unload(ModelType model) override { unload_model(model); }
   } impl;
+  struct Lazy {
+    std::string filename;
+    bool failed = false;
+  };
+  std::map<std::string, Lazy> lazy_;
+  std::vector<std::string> lazy_order_;
+  std::optional<ModelType> fallback_;
 };
 
 } // namespace afterhours
