@@ -166,9 +166,7 @@ inline std::string apply(std::string_view text, std::vector<Span> spans) {
 [[nodiscard]] inline bool is_secret_key(std::string_view key) {
   const std::string lower = detail::lowered(key);
   const auto ends = [&](std::string_view secret) {
-    return lower.size() >= secret.size() &&
-           lower.compare(lower.size() - secret.size(), secret.size(),
-                         secret) == 0 &&
+    return lower.ends_with(secret) &&
            (lower.size() == secret.size() ||
             !detail::alnum(lower[lower.size() - secret.size() - 1]));
   };
@@ -206,8 +204,8 @@ redact_command(std::span<const std::string> arguments, std::string output,
           secret.substr(at, end == std::string_view::npos
                                 ? std::string_view::npos
                                 : end - at);
-      if (part.size() >= 4 && detail::lowered(part) != "bearer" &&
-          detail::lowered(part) != "basic")
+      const std::string lower_part = detail::lowered(part);
+      if (part.size() >= 4 && lower_part != "bearer" && lower_part != "basic")
         secrets.emplace_back(part);
       if (end == std::string_view::npos) break;
       at = end + 1;
