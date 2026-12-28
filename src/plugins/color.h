@@ -54,8 +54,10 @@ constexpr Color UI_BLACK = BLACK;
 constexpr Color UI_RED = RED;
 constexpr Color UI_GREEN = GREEN;
 constexpr Color UI_BLUE = BLUE;
-// Auto-text fallback must agree across backends: use raylib's value everywhere.
 constexpr Color UI_WHITE = RAYWHITE;
+// Not UI_WHITE: #F5F5F5 on #737373 is 4.35:1, under 4.5:1; white is 4.74:1.
+constexpr Color AUTO_TEXT_WHITE = {255, 255, 255, 255};
+constexpr Color AUTO_TEXT_BLACK = {0, 0, 0, 255};
 #ifdef AFTER_HOURS_USE_RAYLIB
 constexpr Color UI_PINK = PINK;
 #else
@@ -422,9 +424,9 @@ static Color auto_text_color(const Color &background) {
   // Use luminance threshold of ~0.179 (W3C recommendation for text)
   // This is derived from the contrast ratio formula
   if (luminance(background) > 0.179f) {
-    return UI_BLACK;
+    return AUTO_TEXT_BLACK;
   }
-  return UI_WHITE;
+  return AUTO_TEXT_WHITE;
 }
 
 // Bi-chromatic: Returns one of two provided colors for best contrast
@@ -442,9 +444,9 @@ static Color auto_text_color(const Color &background, const Color &light_option,
 
   // If neither achieves minimum contrast, fall back to pure white/black
   if (best_contrast < min_contrast) {
-    float white_contrast = contrast_ratio(UI_WHITE, background);
-    float black_contrast = contrast_ratio(UI_BLACK, background);
-    return (white_contrast > black_contrast) ? UI_WHITE : UI_BLACK;
+    float white_contrast = contrast_ratio(AUTO_TEXT_WHITE, background);
+    float black_contrast = contrast_ratio(AUTO_TEXT_BLACK, background);
+    return (white_contrast > black_contrast) ? AUTO_TEXT_WHITE : AUTO_TEXT_BLACK;
   }
 
   return best_option;
