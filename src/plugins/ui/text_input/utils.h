@@ -139,6 +139,12 @@ inline bool is_control_codepoint(int codepoint) {
          (codepoint >= 0x80 && codepoint <= 0x9F);
 }
 
+inline bool at_max_length(AnyTextInputState auto &s) {
+  if (s.max_length == 0 || s.text_size() < s.max_length)
+    return false;
+  return ui::unicode::codepoint_count(s.text()) >= s.max_length;
+}
+
 // Insert codepoint at cursor, returns true if inserted
 inline bool insert_char(AnyTextInputState auto &s, int codepoint) {
   if (is_control_codepoint(codepoint))
@@ -146,7 +152,7 @@ inline bool insert_char(AnyTextInputState auto &s, int codepoint) {
   std::string utf8 = codepoint_to_utf8(codepoint);
   if (utf8.empty())
     return false;
-  if (s.max_length > 0 && s.text_size() + utf8.size() > s.max_length)
+  if (at_max_length(s))
     return false;
   // Clamp before inserting. The cursor can legitimately outlive the text it
   // indexed -- a host that shortens the bound string between frames, a click
@@ -172,8 +178,10 @@ inline void replace_text_externally(State &s, const std::string &text) {
   s.cursor_position = std::min(s.cursor_position, s.text_size());
   const std::string stored = s.text();
   if (s.cursor_position > 0 && s.cursor_position < stored.size() &&
-      (static_cast<unsigned char>(stored[s.cursor_position]) & 0xC0) == 0x80)
-    s.cursor_position = utf8_prev_char_start(stored, s.cursor_position);
+      ui::next_grapheme_end(stored, ui::prev_grapheme_start(
+                                        stored, s.cursor_position)) >
+          s.cursor_position)
+    s.cursor_position = ui::prev_grapheme_start(stored, s.cursor_position);
   s.clear_selection();
   s.undo_stack.clear();
   s.undo_index = 0;
@@ -231,23 +239,12 @@ inline void reset_blink(AnyTextInputState auto &s) {
   s.cursor_blink_timer = 0.0f;
 }
 
-// Enhanced CJK detection with more precise Unicode range checking
 inline bool contains_cjk(const std::string &text) {
-  if (text.empty()) {
-    return false;
-  }
-
-  // Check for UTF-8 multi-byte sequences that indicate CJK
-  for (size_t i = 0; i < text.length(); ++i) {
-    unsigned char byte = static_cast<unsigned char>(text[i]);
-
-    if (byte >= 0xE0) {
-      // This is a 3+ byte UTF-8 sequence, likely CJK
-      // For more accuracy, we could decode the full UTF-8 sequence
-      // and check specific Unicode ranges, but this is sufficient
-      // for our current needs and avoids complex UTF-8 decoding
+  for (size_t i = 0; i < text.size();) {
+    const auto d = ui::unicode::decode(text, i);
+    if (ui::unicode::is_cjk(d.cp))
       return true;
-    }
+    i += d.length;
   }
   return false;
 }
@@ -359,6 +356,8 @@ inline bool insert_newline(AnyTextAreaState auto &s) {
       s.line_count() >= s.area_config.max_lines) {
     return false;
   }
+  if (at_max_length(s))
+    return false;
 
   // Insert newline character
   s.storage.insert(s.cursor_position, "\n");
@@ -443,8 +442,7 @@ inline void move_cursor_visual_row(AnyTextAreaState auto &s, int delta,
   size_t best = 0;
   float best_dist = std::abs(want_x);
   for (size_t i = 0; i < dst.size();) {
-    const size_t len = utf8_char_length(dst, i);
-    const size_t next = i + (len > 0 ? len : 1);
+    const size_t next = ui::next_grapheme_end(dst, i);
     const float dist =
         std::abs(want_x - measure(std::string_view(dst).substr(0, next)));
     if (dist < best_dist) {
