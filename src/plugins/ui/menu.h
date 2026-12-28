@@ -64,7 +64,8 @@ struct HasMenuState : BaseComponent {
 
 namespace detail {
 template <typename Ctx>
-bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
+bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open,
+                  bool focus_pending = false) {
   if (!state.was_open_last_frame) return !open;
   const bool inside = ctx.focus_in_subtree(state.panel);
   const bool outside_press = ctx.mouse.just_pressed &&
@@ -73,8 +74,10 @@ bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
   bool escape = false;
   if constexpr (magic_enum::enum_contains<Action>("MenuBack"))
     escape = inside && ctx.pressed(Action::MenuBack);
-  if (open && inside && !escape && !outside_press) return false;
-  if (inside) ctx.restore_focus(state.restore_focus);
+  // A field we could not focus yet has not lost focus.
+  if (open && (inside || focus_pending) && !escape && !outside_press)
+    return false;
+  if (inside || ctx.focus_id == ctx.ROOT) ctx.restore_focus(state.restore_focus);
   state.was_open_last_frame = false;
   auto panel = UICollectionHolder::getEntityForID(state.panel);
   if (panel.valid()) panel.asE().template addComponentIfMissing<ShouldHide>();

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "ui.h"
+#include "../ui/menu.h"
 #include "../ui/overlay.h"
 
 namespace afterhours::command_picker {
@@ -180,22 +181,12 @@ struct PaletteConfig {
 
 namespace detail {
 
-struct PaletteState : BaseComponent {
-  bool was_open = false;
+struct PaletteState : ui::imm::HasMenuState {
   bool focus_requested = false;
-  EntityID panel = -1;
   EntityID field = -1;
-  EntityHandle restore_focus = EntityHandle::invalid();
   // Measured lists cache heights; typing moves headers between indexes.
   std::vector<float> row_heights;
 };
-
-// Screen fractions avoid applying ui_scale twice in Adaptive mode.
-inline ui::Size screen_px(float px, float screen) {
-  return ui::Size{.dim = ui::Dim::ScreenPercent,
-                  .value = screen > 0.f ? px / screen : 0.f,
-                  .strictness = 1.f};
-}
 
 inline float palette_axis(const ui::Size &size, float screen, float screen_h,
                           ui::ScalingMode mode, float ui_scale, float fallback) {
@@ -233,13 +224,8 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
 
   const auto finish_close = [&] {
     open = false;
-    state.was_open = false;
     state.focus_requested = false;
-    if (ctx.focus_id == ctx.ROOT || ctx.focus_in_subtree(state.panel))
-      ctx.restore_focus(state.restore_focus);
-    auto panel = UICollectionHolder::getEntityForID(state.panel);
-    if (panel.valid())
-      panel.asE().template addComponentIfMissing<ShouldHide>();
+    ui::imm::detail::dismiss_menu(ctx, state, false);
   };
   // The callback is a copy: it may rebuild the table it came from.
   const auto activate = [&](std::function<void()> run) {
@@ -249,13 +235,13 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
   };
 
   if (!open) {
-    if (state.was_open) finish_close();
+    if (state.was_open_last_frame) finish_close();
     return false;
   }
 
   bool reveal = false;
   bool ran = false;
-  if (!state.was_open) {
+  if (!state.was_open_last_frame) {
     state.restore_focus = ctx.capture_focus();
     state.focus_requested = true;
     if (config.clear_query_on_open) palette.query().clear();
@@ -263,15 +249,13 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
     palette.reset_selection();
     reveal = true;
   } else {
-    const bool inside = ctx.focus_in_subtree(state.panel);
-    const bool outside_press = ctx.mouse.just_pressed &&
-        !is_point_inside_entity_tree(state.panel, ctx.mouse.pos);
-    // focus_requested: a field we could not focus yet has not lost focus.
-    if ((inside && ctx.pressed(Action::MenuBack)) || outside_press ||
-        (!inside && !state.focus_requested)) {
-      finish_close();
+    if (ui::imm::detail::dismiss_menu(ctx, state, open,
+                                      state.focus_requested)) {
+      open = false;
+      state.focus_requested = false;
       return false;
     }
+    const bool inside = ctx.focus_in_subtree(state.panel);
     reveal = palette.refresh();
     // Keys before the field builds: the text input consumes Enter.
     if (inside) {
@@ -284,7 +268,7 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
       }
     }
   }
-  state.was_open = true;
+  state.was_open_last_frame = true;
 
   const float screen_w = std::max(1.f, ctx.screen_width);
   const float screen_h = std::max(1.f, ctx.screen_height);
@@ -293,8 +277,8 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
   const bool adaptive = mode == ScalingMode::Adaptive;
   const float ui_scale = ctx.theme.ui_scale > 0.f ? ctx.theme.ui_scale : 1.f;
   const float unit = adaptive ? ui_scale : screen_h / 720.f;
-  const auto sx = [&](float px) { return detail::screen_px(px, screen_w); };
-  const auto sy = [&](float px) { return detail::screen_px(px, screen_h); };
+  const auto sx = [&](float px) { return screen_pct(screen_w > 0.f ? px / screen_w : 0.f, 1.f); };
+  const auto sy = [&](float px) { return screen_pct(screen_h > 0.f ? px / screen_h : 0.f, 1.f); };
 
   float panel_w = std::min(screen_w * 0.88f, 820.f * unit);
   float panel_h = std::min(screen_h * 0.82f, 520.f * unit);
@@ -441,9 +425,9 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
     const float view = scroll.viewport_or_zero().y > 0.f
                            ? scroll.viewport_or_zero().y
                            : body_h;
-    if (top < scroll.scroll_offset.y) scroll.scroll_offset.y = top;
-    if (top + row_h > scroll.scroll_offset.y + view)
-      scroll.scroll_offset.y = std::max(0.f, top + row_h - view);
+    scroll.scroll_offset.y = std::max(
+        0.f, scroll.scroll_offset.y +
+                 focus_scroll_delta(top, row_h, scroll.scroll_offset.y, view));
     scroll.scroll_target.y = scroll.scroll_offset.y;
     scroll.last_eased_offset.y = scroll.scroll_offset.y;
   }
