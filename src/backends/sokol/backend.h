@@ -518,8 +518,8 @@ inline void update_frame_schedule() {
   frame_loop::AdmissionInput input = frame_loop::admission_input();
   add_local_input_demand(input);
   const auto next = g_cadence.seconds_until_next_frame(input);
-  constexpr double kDisplayLinkHorizon = 0.05;
-  if (next && *next <= kDisplayLinkHorizon)
+  constexpr double DISPLAY_LINK_HORIZON = 0.05;
+  if (next && *next <= DISPLAY_LINK_HORIZON)
     ::metal_frame_schedule(-1.0, false);
   else
     ::metal_frame_schedule(next ? *next : -1.0, true);

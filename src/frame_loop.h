@@ -426,9 +426,6 @@ public:
 
   [[nodiscard]] CadenceStats cadence_stats() const { return stats_; }
   [[nodiscard]] double now() const { return now_; }
-  [[nodiscard]] double elapsed() const { return elapsed_; }
-  [[nodiscard]] Mode mode() const { return mode_; }
-  [[nodiscard]] int target_fps() const { return target_fps_; }
 
 private:
   struct Regular {

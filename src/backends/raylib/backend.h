@@ -929,9 +929,9 @@ struct RaylibPlatformAPI {
         }
         driver.retarget(frame_loop::mode(), raylib_backend::target_fps());
         const auto next = driver.seconds_until_next_frame(input);
-        constexpr double kPollSlice = 0.005;
+        constexpr double POLL_SLICE = 0.005;
         const double sleep =
-            next ? std::min(kPollSlice, std::max(*next, 0.001)) : kPollSlice;
+            next ? std::min(POLL_SLICE, std::max(*next, 0.001)) : POLL_SLICE;
         frame_loop::wait_for_change(
             static_cast<int>(std::ceil(sleep * 1000.0)),
             frame_loop::generation());

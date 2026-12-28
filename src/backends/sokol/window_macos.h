@@ -219,11 +219,6 @@ extern "C" void metal_frame_schedule(double seconds_until_next,
   });
 }
 
-extern "C" bool metal_display_link_paused(void) {
-  MTKView *view = afterhours::graphics::window_macos_detail::metal_view();
-  return view && view.paused;
-}
-
 extern "C" void metal_install_live_resize_draw(void) {
   using namespace afterhours::graphics::window_macos_detail;
   if (live_resize_installed())
