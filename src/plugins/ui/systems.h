@@ -938,7 +938,7 @@ struct ResolveHitTarget : SystemWithUIContext<> {
         context->is_active(context->ROOT))
       context->set_active(winner);
     if (answer_pointer_queries)
-      publish_pointer_queries(winner, walk.winner_at, walk.inspected);
+      publish_pointer_queries(winner, walk.winner_at, walk.top_inspected);
   }
 
   virtual void for_each_with(Entity &, UIComponent &, float) override {
@@ -961,7 +961,7 @@ private:
     EntityID winner = -1;
     At winner_at;
     int order = 0;
-    std::vector<Inspected> inspected;
+    std::optional<Inspected> top_inspected;
   };
 
   bool hit_eligible(const Entity &e, const UIComponent &cmp) const {
@@ -998,8 +998,10 @@ private:
         walk.winner_at = at;
         walk.winner = entity.id;
       }
-      if (inspecting)
-        walk.inspected.push_back({entity.id, at});
+      // Only the topmost inspected element is ever answered.
+      if (inspecting &&
+          (!walk.top_inspected || at >= walk.top_inspected->at))
+        walk.top_inspected = Inspected{entity.id, at};
     }
 
     for (EntityID child_id : cmp.children) {
@@ -1010,11 +1012,7 @@ private:
   }
 
   void publish_pointer_queries(EntityID winner, At winner_at,
-                               const std::vector<Inspected> &inspected) {
-    const Inspected *top = nullptr;
-    for (const Inspected &i : inspected)
-      if (!top || i.at >= top->at)
-        top = &i;
+                               const std::optional<Inspected> &top) {
     const bool top_is_visible =
         top && (winner == context->ROOT || top->at >= winner_at);
 
