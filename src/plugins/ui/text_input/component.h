@@ -167,6 +167,10 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   if (caller_set_padding)
     config.padding = Padding{};
 
+  // On the wrapper, the opaque field would cover the bevel.
+  const auto requested_bevel = config.bevel_config;
+  config.bevel_config.reset();
+
   config.flex_direction = FlexDirection::Row;
   init_component(ctx, ep_pair, config, ComponentType::TextInput, false,
                  "text_input");
@@ -234,9 +238,11 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
     field_config.with_custom_background(config.custom_color.value());
   else {
     field_config.with_background(Theme::Usage::Secondary);
-    if (!field_config.has_border())
+    if (!field_config.has_border() && !requested_bevel)
       field_config.with_border(ctx.theme.control_border(ctx.theme.secondary), 1.f);
   }
+  if (requested_bevel)
+    field_config.with_bevel(*requested_bevel);
 
   auto field_result = div(ctx, mk(entity, has_label ? 1 : 0), field_config);
 
@@ -325,10 +331,10 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   state.was_focused = state.is_focused;
 
   if (state.is_focused) {
-    auto focus_color = ctx.theme.accent;
-    field_entity.template addComponentIfMissing<HasBorder>();
-    field_entity.template get<HasBorder>().border =
-        Border::all(focus_color, pixels(2.0f));
+    if (const auto border = config.resolved_text_focus_border(ctx.theme)) {
+      field_entity.template addComponentIfMissing<HasBorder>();
+      field_entity.template get<HasBorder>().border = *border;
+    }
   }
 
   // Render cursor as overlay when focused

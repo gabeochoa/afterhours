@@ -480,6 +480,11 @@ struct Theme {
 
   ClickActivationMode click_activation_mode = ClickActivationMode::Press;
 
+  // Unset = accent, 0 = resting edge; bool for include order.
+  std::optional<Color> text_focus_border_color;
+  float text_focus_border_thickness = 2.0f;
+  bool text_focus_border_dotted = false;
+
   float text_area_line_height_ratio = 0.f; // 0 = fixed 20px text-area row
                                            // height; >0 = ratio x font size
 

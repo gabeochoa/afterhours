@@ -515,6 +515,14 @@ struct Border {
   Size thickness_compat() const { return top.thickness; }
 };
 
+// Uniform: optional<Border> was 136 bytes in a per-frame config.
+struct TextFocusBorder {
+  Color color{};
+  Size thickness = pixels(2.0f);
+  BorderStyle style = BorderStyle::Solid;
+  bool enabled() const { return thickness.value > 0.f && color.a > 0; }
+};
+
 // Component for entities that have borders
 struct HasBorder : BaseComponent {
   Border border;
