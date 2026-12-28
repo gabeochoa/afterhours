@@ -613,13 +613,8 @@ inline void insert_pasted_text(State &s, const std::string &clip) {
 inline const auto &default_text_chord_table() {
   using KeyChord = input::KeyChord;
   constexpr uint8_t SHIFT = KeyChord::MOD_SHIFT;
-#if defined(__APPLE__)
-  constexpr uint8_t PRIMARY = KeyChord::MOD_SUPER;
-  constexpr uint8_t WORD = KeyChord::MOD_ALT;
-#else
-  constexpr uint8_t PRIMARY = KeyChord::MOD_CTRL;
-  constexpr uint8_t WORD = KeyChord::MOD_CTRL;
-#endif
+  constexpr uint8_t PRIMARY = KeyChord::MOD_PRIMARY;
+  constexpr uint8_t WORD = KeyChord::MOD_WORD;
   static const std::pair<std::string_view, std::vector<KeyChord>> table[] = {
       {"TextBackspace", {KeyChord{keys::BACKSPACE, 0}}},
       {"TextDelete", {KeyChord{keys::DELETE_KEY, 0}}},
