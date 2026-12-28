@@ -189,6 +189,11 @@ struct RenderPrimitive {
       std::bitset<4> corners;
       BorderEdge edge;
       float thickness; // Line thickness for outline (0 = default thin line)
+      // An on/off pattern in arena memory; null is solid. Eight floats
+      // inline would grow the union past the text arm, so every rectangle in
+      // the frame would pay for a decoration almost none of them have.
+      const float *dash;
+      size_t dash_count;
       float rotation;
       float rot_center_x;
       float rot_center_y;
@@ -757,12 +762,24 @@ public:
   void add_border(RectangleType rect, Color color, float roundness, int segments,
                   std::bitset<4> corners, float thickness, int layer, EntityID id, BorderEdge edge = BorderEdge::All,
                   float rotation = 0.f, float rot_center_x = 0.f,
-                  float rot_center_y = 0.f) {
+                  float rot_center_y = 0.f,
+                  std::span<const float> dash = {}) {
+    float *copy = nullptr;
+    if (!dash.empty()) {
+      copy = arena_->create_array_uninitialized<float>(dash.size());
+      if (!copy) {
+        log_arena_exhausted("border dash", dash.size() * sizeof(float));
+        return;
+      }
+      std::copy(dash.begin(), dash.end(), copy);
+    }
     auto command = RenderPrimitive::rounded_rectangle_outline(
         rect, color, roundness, segments, corners, layer, id, thickness,
         rotation, rot_center_x, rot_center_y);
     command.type = RenderPrimitiveType::Border;
     command.data.outline.edge = edge;
+    command.data.outline.dash = copy;
+    command.data.outline.dash_count = dash.size();
     commands_.push_back(command);
   }
 
@@ -1027,6 +1044,50 @@ inline void with_primitive_rotation(RectangleType rect, float rotation,
   pop_rotation();
 }
 
+// The matrix a batched text command needs, which only sokol does. Raylib
+// turns text through the draw itself, so a matrix here would turn it twice;
+// sokol's text ignores the rotation argument and takes the matrix, and a
+// command has no ambient one the way the immediate renderer gives its
+// entities. Without this a rotated label's fill, highlight and border all
+// turned on sokol while its glyphs stayed flat.
+template <typename Fn>
+inline void with_batched_text_rotation(RectangleType rect, float rotation,
+                                       float rot_center_x, float rot_center_y,
+                                       Fn &&fn) {
+#ifdef AFTER_HOURS_SOKOL
+  with_primitive_rotation(rect, rotation, rot_center_x, rot_center_y,
+                          std::forward<Fn>(fn));
+#else
+  (void)rect;
+  (void)rotation;
+  (void)rot_center_x;
+  (void)rot_center_y;
+  fn();
+#endif
+}
+
+// The other half of the same split, for a rectangle that has to land on
+// immediate text: a highlight band, an underline. Raylib text applied the
+// rotation argument itself, so the rectangle needs the matrix. Sokol text
+// took whatever matrix was ambient -- the entity's, in the renderer -- so
+// pushing one here turns the band twice and leaves it off its glyphs, which
+// is exactly what the first pixel case caught.
+template <typename Fn>
+inline void with_text_paint_rotation(RectangleType rect, float rotation,
+                                     float rot_center_x, float rot_center_y,
+                                     Fn &&fn) {
+#ifdef AFTER_HOURS_USE_RAYLIB
+  with_primitive_rotation(rect, rotation, rot_center_x, rot_center_y,
+                          std::forward<Fn>(fn));
+#else
+  (void)rect;
+  (void)rotation;
+  (void)rot_center_x;
+  (void)rot_center_y;
+  fn();
+#endif
+}
+
 // Batched renderer that executes render commands
 class BatchedRenderer {
 public:
@@ -1066,9 +1127,16 @@ public:
         with_primitive_rotation(
             border.rect, border.rotation, border.rot_center_x,
             border.rot_center_y, [&] {
-              draw_uniform_border(border.rect, border.roundness, border.segments,
-                                  border.corners, border.thickness,
-                                  border.color, border.edge);
+              if (border.dash_count > 0)
+                draw_dashed_border(
+                    border.rect, border.roundness, border.segments,
+                    border.corners, border.thickness, border.color,
+                    std::span<const float>(border.dash, border.dash_count));
+              else
+                draw_uniform_border(border.rect, border.roundness,
+                                    border.segments, border.corners,
+                                    border.thickness, border.color,
+                                    border.edge);
             });
         note_draw();
         ++i;
@@ -1498,11 +1566,16 @@ private:
             ? std::optional<TextStroke>(TextStroke{cmd.data.text.stroke_color,
                                                    cmd.data.text.stroke_thickness})
             : std::nullopt;
-    const int layers = text_effect::draw_line(
-        font, cmd.data.text.text, startPos, fontSize, spacing,
-        cmd.data.text.color, stroke, effects, cmd.data.text.tabular_numbers,
-        cmd.data.text.rotation, cmd.data.text.rot_center_x,
-        cmd.data.text.rot_center_y);
+    int layers = 0;
+    with_batched_text_rotation(
+        cmd.data.text.rect, cmd.data.text.rotation, cmd.data.text.rot_center_x,
+        cmd.data.text.rot_center_y, [&] {
+          layers = text_effect::draw_line(
+              font, cmd.data.text.text, startPos, fontSize, spacing,
+              cmd.data.text.color, stroke, effects,
+              cmd.data.text.tabular_numbers, cmd.data.text.rotation,
+              cmd.data.text.rot_center_x, cmd.data.text.rot_center_y);
+        });
     for (int i = 0; i < layers; ++i)
       note_draw(true);
   }
@@ -1536,9 +1609,12 @@ private:
       if (u.has_gradient)
         unit.gradient =
             TextGradient{u.gradient_from, u.gradient_to, u.gradient_horizontal};
-      const int layers = text_effect::draw_layers(
-          font, u.text, pos, u.font_size, spacing, u.color, stroke, unit,
-          rotation, center_x, center_y);
+      int layers = 0;
+      with_batched_text_rotation(tu.rect, rotation, center_x, center_y, [&] {
+        layers = text_effect::draw_layers(font, u.text, pos, u.font_size,
+                                          spacing, u.color, stroke, unit,
+                                          rotation, center_x, center_y);
+      });
       for (int n = 0; n < layers; ++n)
         note_draw(true);
     }

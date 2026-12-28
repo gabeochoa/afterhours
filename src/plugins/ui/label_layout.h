@@ -521,6 +521,47 @@ static inline Vector2Type default_text_inset() {
 
 namespace detail {
 
+// The backend's own numbers for text_run_geometry. The line's baseline
+// comes from the label's face, not the run's, so a bold superscript and a
+// regular one sit on the same raised baseline.
+inline TextRunGeometry run_geometry_for(Font base, Font face,
+                                        const TextSpan &run, float font_size,
+                                        float line_height, float spacing,
+                                        float run_spacing) {
+  const float run_size = text_span_font_size(run, font_size);
+  const auto height = [](Font f, float size, float at_spacing) {
+    const float h = measure_text(f, "Ag", size, at_spacing).y;
+    return h > 0.f ? h : size;
+  };
+  return text_run_geometry(
+      run, font_size, line_height, height(base, font_size, spacing),
+      text_ascent(base, font_size), height(face, run_size, run_spacing),
+      text_ascent(face, run_size));
+}
+
+// How tall each line stacks. A pinned row height wins outright, because
+// fixed rows are why a caller pins one.
+template <typename GeometryFn>
+inline std::vector<TextLineMetrics>
+lines_metrics_for(const std::vector<TextRunLine> &lines, float line_height,
+                  bool pinned, GeometryFn &&geometry) {
+  return pinned ? uniform_text_lines_metrics(lines.size(), line_height)
+                : text_lines_metrics(lines, line_height, geometry);
+}
+
+// A run's share of its line: up to the next run, or to the end. Adjacent
+// advances meet, so a highlight or rule has no stripe of page in it.
+inline float run_advance(const std::vector<float> &offsets, size_t i,
+                         float line_width) {
+  return (i + 1 < offsets.size() ? offsets[i + 1] : line_width) - offsets[i];
+}
+
+// One run colour at the widget's opacity. The band, glyphs and rules go
+// together, which a styled label used to skip entirely.
+inline Color run_paint(Color color, float opacity) {
+  return opacity < 1.f ? colors::opacity_pct(color, opacity) : color;
+}
+
 // One run as it will actually paint: the face resolved for its weight,
 // the box its advance occupies, where its glyphs start inside that box,
 // and which source bytes it stands for. An ellipsised run's text runs on
@@ -535,6 +576,16 @@ struct LaidOutRun {
   RectangleType rect{};
   Vector2Type glyph{};
   float measured_height = 0.f;
+  // The run's own size and spacing: em tracking follows a script down,
+  // a pixel amount stays pixels. `advance` is its share of the line,
+  // which can differ from rect.width by the spacing at a join.
+  float font_size = 0.f;
+  float spacing = 1.f;
+  float advance = 0.f;
+  std::optional<RectangleType> background;
+  Color background_color{};
+  std::vector<RectangleType> rules;
+  Color decoration_color{};
   TextEffects effects;
 
   [[nodiscard]] bool object() const { return span && span->object; }
@@ -572,6 +623,8 @@ struct LabelLayoutRequest {
   std::string base_font;
   colors::FontWeight component_weight = colors::FontWeight::Regular;
   Color plain_color{};
+  // Styled runs only; plain_color arrives already faded by its caller.
+  float run_opacity = 1.f;
   bool report_overflow = true;
 };
 
@@ -646,7 +699,8 @@ struct LabelLayout {
                  prefix, advance.tabular_numbers,
                  [&](const std::string &one) {
                    return measure_text(fonts->get_font(run.font_name),
-                                       one.c_str(), font_size, spacing);
+                                       one.c_str(), run.font_size,
+                                       run.spacing);
                  })
                      .x *
                  horizontal_scale;
@@ -810,12 +864,15 @@ static inline LabelLayout layout_label(FontManager &fonts,
 
   const auto weighted_width = [&](const std::string &text,
                                   const TextSpan &span) {
-    // A run's digits take that run's face's cell.
+    // A run's digits take that run's face's cell, at that run's size.
+    const float run_size = text_span_font_size(span, out.font_size);
+    const float run_spacing =
+        req.advance.spacing(run_size, req.letter_spacing);
     return measure_with_tabular(
                text, out.advance.tabular_numbers,
                [&](const std::string &one) {
                  return measure_text(fonts.get_font(font_for(span)),
-                                     one.c_str(), out.font_size, out.spacing);
+                                     one.c_str(), run_size, run_spacing);
                })
                .x *
            out.horizontal_scale;
@@ -864,12 +921,12 @@ static inline LabelLayout layout_label(FontManager &fonts,
     const std::uint64_t key =
         display ? wrap_memo::key_for(*display, wrap_width, out.font_size,
                                      out.spacing, key_font,
-                                     out.horizontal_scale, out.advance.tabular_numbers)
+                                     out.horizontal_scale, out.advance)
                 : wrap_memo::key_for_text(out.source, req.plain_color,
                                           wrap_width, out.font_size,
                                           out.spacing, key_font,
                                           out.horizontal_scale,
-                                          out.advance.tabular_numbers);
+                                          out.advance);
     out.wrapped = wrap_memo::lookup(key);
     if (!out.wrapped) {
       if (!display) {
@@ -954,6 +1011,9 @@ static inline LabelLayout layout_label(FontManager &fonts,
     run.glyph = {line.rect.x,
                  req.rect.y +
                      (req.rect.height - run.measured_height) * 0.5f};
+    run.font_size = out.font_size;
+    run.spacing = out.spacing;
+    run.advance = width;
     run.effects = req.effects;
     line.runs.push_back(std::move(run));
     out.lines.push_back(std::move(line));
@@ -961,14 +1021,25 @@ static inline LabelLayout layout_label(FontManager &fonts,
     return out;
   }
 
+  const auto geometry_for = [&](const TextSpan &span) {
+    const float run_size = text_span_font_size(span, out.font_size);
+    return run_geometry_for(
+        fonts.get_font(component_face), fonts.get_font(font_for(span)), span,
+        out.font_size, out.line_height, out.spacing,
+        req.advance.spacing(run_size, req.letter_spacing));
+  };
+  const auto metrics_for = [&] {
+    return lines_metrics_for(out.wrapped->lines, out.line_height,
+                             req.line_height_px > 0.f, geometry_for);
+  };
+  std::vector<TextLineMetrics> metrics = metrics_for();
   // Auto-fit sized the font against the block it measured, but a styled
-  // block can still come out taller once real weights measure it, so an
-  // unpinned size shrinks to fit every line. A pinned row height is the
-  // caller's row and is never shrunk; lines past the bottom drop below.
+  // block can still come out taller once real runs measure it, so an
+  // unpinned size shrinks to fit every line at the height each needs. A
+  // pinned row height is the caller's row and is never shrunk.
   if (req.line_height_px <= 0.f && req.explicit_font_size <= 0.f &&
       out.wrapped->lines.size() > 1 && req.rect.height > 0.f) {
-    const float want =
-        out.line_height * static_cast<float>(out.wrapped->lines.size());
+    const float want = text_lines_height(metrics);
     if (want > req.rect.height) {
       out.font_size *= req.rect.height / want;
       out.spacing = req.advance.spacing(out.font_size, req.letter_spacing);
@@ -978,47 +1049,78 @@ static inline LabelLayout layout_label(FontManager &fonts,
               .y;
       if (out.line_height <= 0.f)
         out.line_height = out.font_size;
+      metrics = metrics_for();
     }
   }
 
-  const float total =
-      out.line_height * static_cast<float>(out.wrapped->lines.size());
+  const float total = text_lines_height(metrics);
   float y = req.rect.y + std::max(0.f, (req.rect.height - total) * 0.5f);
   bool clipped = false;
   for (size_t i = 0; i < out.wrapped->lines.size(); ++i) {
     const TextRunLine &spans = out.wrapped->lines[i];
     const WrappedLine &range = out.wrapped->ranges[i];
+    const float line_top = y;
+    y += metrics[i].height;
     LaidOutLine line;
     line.begin = std::min(range.begin, keep);
     line.end = std::min(range.end, keep);
     // One rule for both renderers, selection and text_rects: dropping a
     // line that partly fits emptied any label sized tighter than its face.
-    line.drawn = y < req.rect.y + req.rect.height;
-    clipped = clipped || y + out.line_height > req.rect.y + req.rect.height + 0.5f;
+    // The height judged is this line's own, so a big run is judged whole.
+    line.drawn = line_top < req.rect.y + req.rect.height;
+    clipped = clipped ||
+              line_top + metrics[i].height >
+                  req.rect.y + req.rect.height + 0.5f;
     float line_width = 0.f;
     const std::vector<float> offsets =
         text_run_offsets(spans, weighted_width, line_width, out.font_size);
-    line.rect = {align_x(line_width), y, line_width, out.line_height};
+    line.rect = {align_x(line_width), line_top, line_width, metrics[i].height};
+    // Where the nominal line begins inside the grown one. Every run's
+    // geometry was computed against it, so nothing below has to know the
+    // line grew, and a normal run's offset stays exactly zero.
+    const float content_y = line_top + metrics[i].content_y_offset;
     size_t display_at = range.begin;
     for (size_t j = 0; j < spans.size(); ++j) {
       const TextSpan &span = spans[j];
+      const TextRunGeometry geom = geometry_for(span);
       const float width =
           span.object ? span.object->width_em * out.font_size
                       : weighted_width(span.text, span);
       LaidOutRun run;
       run.span = &span;
       run.text = span.text;
-      run.color = span.color;
+      // Plain text that took the block path carries plain_color in its
+      // span, already faded; only styled runs fade here.
+      run.color = styled ? run_paint(span.color, req.run_opacity) : span.color;
       run.font_name = font_for(span);
       run.begin = std::min(display_at, keep);
       run.end = std::min(display_at + span.text.size(), keep);
-      run.rect = {line.rect.x + offsets[j], y, width, out.line_height};
+      run.rect = {line.rect.x + offsets[j], content_y, width, out.line_height};
+      run.font_size = geom.font_size;
+      run.spacing = req.advance.spacing(run.font_size, req.letter_spacing);
+      run.advance = run_advance(offsets, j, line_width);
       run.measured_height =
-          measure_text(fonts.get_font(run.font_name), "Ag", out.font_size,
-                       out.spacing)
+          measure_text(fonts.get_font(run.font_name), "Ag", run.font_size,
+                       run.spacing)
               .y;
+      if (run.measured_height <= 0.f)
+        run.measured_height = run.font_size;
+      // The draw path centres glyphs in the rect the geometry shifted, so
+      // this is that rect's glyph top rather than a second derivation. A
+      // run on the line keeps the old answer exactly.
       run.glyph = {run.rect.x,
-                   y + (out.line_height - run.measured_height) * 0.5f};
+                   content_y + geom.rect_y_offset +
+                       (out.line_height - run.measured_height) * 0.5f};
+      if (span.background_color) {
+        run.background = text_run_background(span, run.rect.x, content_y,
+                                             run.advance, geom);
+        run.background_color =
+            run_paint(*span.background_color, req.run_opacity);
+      }
+      run.rules =
+          text_run_rules(span, run.rect.x, content_y, run.advance, geom);
+      run.decoration_color = run_paint(
+          span.decoration_color.value_or(span.color), req.run_opacity);
       run.effects =
           effects_for_part(req.effects, offsets[j], offsets[j] + width,
                            line_width);
@@ -1026,7 +1128,6 @@ static inline LabelLayout layout_label(FontManager &fonts,
       display_at += span.text.size();
     }
     out.lines.push_back(std::move(line));
-    y += out.line_height;
   }
   out.truncated = cut || clipped || !out.text_fits;
   return out;
@@ -1081,7 +1182,8 @@ static inline LabelLayout layout_entity_label(const Entity &entity,
                                               RectangleType draw_rect,
                                               Color plain_color,
                                               const TextEffects &effects,
-                                              bool report_overflow) {
+                                              bool report_overflow,
+                                              float run_opacity = 1.f) {
   const HasLabel &label = entity.get<HasLabel>();
   const UIComponent &cmp = entity.get<UIComponent>();
   // Pinned type follows the box's visual scale, ancestors included, or a
@@ -1115,6 +1217,7 @@ static inline LabelLayout layout_entity_label(const Entity &entity,
   req.component_weight = cmp.font_weight;
   req.plain_color = plain_color;
   req.report_overflow = report_overflow;
+  req.run_opacity = run_opacity;
   return layout_label(fonts, req);
 }
 

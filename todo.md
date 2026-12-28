@@ -303,11 +303,6 @@ they are not a claim that every listed API is still missing.
 - Line 716: Layout Logic; Flex Children; Unsure about applying sizing logic to non-1.0 flex children
 - Line 812: Layout Constraint; Cannot enforce size assertions when text wrapping is enabled
 
-### Modal (`src/plugins/modal.h`)
-
-- Line 47: Architecture; Config Integration; Should use `ComponentConfig` for modal configuration
-- Line 317: Feature; Configuration Support; Add support for modal configuration options
-
 ### Input System (`src/plugins/input_system.h`)
 
 - Line 106-109: Informational; macOS Workaround; `raylib::IsMouseButtonPressed` is broken on macOS because `glfwSwapBuffers` pumps the Cocoa event queue, setting `currentButtonState` before `PollInputEvents` copies current→previous. Manual edge detection via `IsMouseButtonDown` is used instead. (Active workaround, not a TODO to fix.)

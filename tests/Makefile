@@ -310,6 +310,7 @@ lighting_zones_test \
 	origin_rounding_test \
 	trailing_anchor_test \
 	dialog_test \
+	dialog_config_test \
 	escape_owner_test \
 	modal_centering_test \
 	dump_ui_test \
@@ -402,6 +403,7 @@ lighting_zones_test \
 	text_advance_test \
 	text_effects_pixel_test \
 	text_advance_pixel_test \
+	text_decoration_test \
 	multiline_text_test \
 	curved_text_test \
 	subtree_hover_test \
@@ -508,7 +510,9 @@ lighting_zones_test \
 	letter_spacing_zero_test \
 	imm_instance_test \
 	padding_empty_test \
-	mouse_pre_event_test
+	mouse_pre_event_test \
+	dashed_border_test \
+	dotted_focus_ring_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
@@ -522,6 +526,7 @@ ALL_TESTS += texture_usable_metal_test
 ALL_TESTS += sokol_blend_test
 ALL_TESTS += sokol_capture_test
 ALL_TESTS += sokol_text_effects_pixel_test
+ALL_TESTS += sokol_text_decoration_test
 ALL_TESTS += sokol_geometry_test
 ALL_TESTS += sokol_text_rects_test
 ALL_TESTS += sokol_prepared_text_test
@@ -599,6 +604,7 @@ RAYLIB_TESTS := \
 	text_stroke_render_test \
 	text_effects_pixel_test \
 	text_advance_pixel_test \
+	text_decoration_test \
 	curved_text_test \
 	input_device_activity_test \
 	input_activity_snapshot_test \
@@ -630,6 +636,7 @@ RAYLIB_TESTS := \
 	instance_batcher_test \
 	instance_batcher_persist_test \
 	dialog_test \
+	dialog_config_test \
 	escape_owner_test \
 	modal_centering_test \
 	plugin_context_test \
@@ -700,7 +707,9 @@ RAYLIB_TESTS := \
 	graphics_window_test \
 	files_misc_test \
 	low_level_draw_test \
-	vao_test
+	vao_test \
+	dashed_border_test \
+	dotted_focus_ring_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
@@ -855,6 +864,11 @@ $(OUT)/sokol_text_effects_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_text_effects_pixel_test: ../src/plugins/ui/text_effects.h ../src/plugins/ui/rendering.h text_effects_pixel_cases.h
 $(OUT)/text_effects_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/text_advance_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_text_decoration_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_text_decoration_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_text_decoration_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_text_decoration_test: ../src/plugins/ui/rendering.h ../src/plugins/ui/text_selection.h text_decoration_cases.h
+$(OUT)/text_decoration_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_geometry_test: ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_text_rects_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_text_rects_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"

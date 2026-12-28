@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <numbers>
+#include <span>
 #include <vector>
 
 #include "../drawing_helpers.h"
@@ -219,6 +220,46 @@ inline void draw_dashed(const std::vector<Vector2Type> &pts, float thickness,
         remaining = inked ? dash : gap;
       }
     }
+  }
+}
+
+// The on-intervals of an on/off pattern over [0, total], for a caller whose
+// geometry is not a polyline of points -- a border ring, a side rect. One
+// dash and one gap cannot state dash-dot, which is why this takes the list.
+// An odd count repeats doubled, the way SVG reads it, zero and negative
+// entries advance the state without inking, and a pattern with nothing on
+// or nothing off inks the whole run: {0,0} was a mistake, and a solid line
+// is easier to debug than a vanished one.
+template <typename Fn>
+void for_each_pattern_run(double total, std::span<const float> pattern,
+                          Fn &&fn) {
+  if (!(total > 0.0))
+    return;
+  std::vector<double> lengths;
+  for (float v : pattern)
+    lengths.push_back(std::isfinite(v) && v > 0.f ? v : 0.0);
+  if (lengths.size() % 2 == 1)
+    lengths.insert(lengths.end(), lengths.begin(), lengths.end());
+  double on = 0.0, off = 0.0;
+  for (size_t i = 0; i < lengths.size(); ++i)
+    (i % 2 == 0 ? on : off) += lengths[i];
+  if (on <= 0.0 || off <= 0.0) {
+    fn(0.0, total);
+    return;
+  }
+  // In double, with a guard: draw_dashed above carries the comment about a
+  // boundary run below the ulp of both accumulators hanging the march, and a
+  // pattern of 8 / 5.6 over a long perimeter is the same trap.
+  double at = 0.0;
+  size_t index = 0;
+  size_t guard = 0;
+  while (at < total && guard++ < 1000000) {
+    const double step = lengths[index % lengths.size()];
+    const double next = std::min(total, at + step);
+    if (index % 2 == 0 && next > at)
+      fn(at, next);
+    at = next > at ? next : at;
+    ++index;
   }
 }
 

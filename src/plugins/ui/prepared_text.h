@@ -76,6 +76,15 @@ struct PreparedTextRun {
   RectangleType rect{};
   Vector2Type glyph{};
   float measured_height = 0.f;
+  // The run's own size, spacing and share of its line, plus the band and
+  // rules it paints, local like everything else here.
+  float font_size = 0.f;
+  float spacing = 1.f;
+  float advance = 0.f;
+  std::optional<RectangleType> background;
+  Color background_color{};
+  std::vector<RectangleType> rules;
+  Color decoration_color{};
   TextEffects effects;
   [[nodiscard]] bool object() const { return span.object.has_value(); }
 };
@@ -132,7 +141,10 @@ struct PreparedText {
   // box dropped, because "how much room does this want" is the question
   // a list asks before it knows the box.
   [[nodiscard]] float laid_out_height() const {
-    return line_height * static_cast<float>(lines.size());
+    float total = 0.f;
+    for (const PreparedTextLine &line : lines)
+      total += line.rect.height;
+    return total;
   }
   // The box the text wants. Width is the widest line's advance plus the
   // insets the layout reserved, which is what a bubble hugging its text
@@ -280,6 +292,18 @@ inline PreparedText own_label_layout(FontManager &fonts,
                   run.rect.height};
       own.glyph = {run.glyph.x - local.x, run.glyph.y - local.y};
       own.measured_height = run.measured_height;
+      own.font_size = run.font_size;
+      own.spacing = run.spacing;
+      own.advance = run.advance;
+      const auto local_rect = [&](RectangleType r) {
+        return RectangleType{r.x - local.x, r.y - local.y, r.width, r.height};
+      };
+      if (run.background)
+        own.background = local_rect(*run.background);
+      own.background_color = run.background_color;
+      for (const RectangleType &rule : run.rules)
+        own.rules.push_back(local_rect(rule));
+      own.decoration_color = run.decoration_color;
       own.effects = run.effects;
       // A box a grapheme, measured inside the run that painted it the
       // way LabelLayout::x_at measures, because the runs really are
@@ -297,8 +321,8 @@ inline PreparedText own_label_layout(FontManager &fonts,
                    prefix, out.advance.tabular_numbers,
                    [&](const std::string &one) {
                      return measure_text(fonts.get_font(own.font_name),
-                                         one.c_str(), out.font_size,
-                                         out.spacing);
+                                         one.c_str(), own.font_size,
+                                         own.spacing);
                    })
                        .x *
                    layout.horizontal_scale;
@@ -449,6 +473,20 @@ inline PreparedKey prepared_key(const FontManager &fonts,
     mix(static_cast<std::uint64_t>(s.weight));
     text(s.face);
     mix(s.italic ? 1 : 0);
+    mix(static_cast<std::uint64_t>(s.baseline));
+    mix((s.underline ? 1 : 0) | (s.strikethrough ? 2 : 0));
+    mix(s.decoration_color ? 1 : 0);
+    if (s.decoration_color)
+      color(*s.decoration_color);
+    mix(s.background_color ? 1 : 0);
+    if (s.background_color)
+      color(*s.background_color);
+    mix(s.size_scale ? 1 : 0);
+    if (s.size_scale)
+      real(*s.size_scale);
+    mix(s.baseline_shift_em ? 1 : 0);
+    if (s.baseline_shift_em)
+      real(*s.baseline_shift_em);
     if (s.object) {
       text(s.object->key);
       text(s.object->alt);

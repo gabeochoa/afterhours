@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bit>
 #include <list>
 #include <type_traits>
 #include <unordered_map>
@@ -58,9 +59,10 @@ namespace detail {
 // One visual line, as coloured runs.
 using TextRunLine = std::vector<TextSpan>;
 
-// A measure may take the whole run -- face, weight and slant -- or, as every
-// caller before families did, only its weight. Both spellings keep working;
-// the run one is what lets a mono stretch be measured in the mono face.
+// A measure may take the whole run, or, as older callers did, only its
+// weight. The run one is what lets a mono stretch take the mono face and a
+// superscript the smaller size it draws at; a weight-only caller keeps its
+// old answer, and the layout and autolayout all pass the run.
 template <typename MeasureFn>
 inline float measure_run(MeasureFn &measure, const std::string &text,
                          const TextSpan &run) {
@@ -70,8 +72,175 @@ inline float measure_run(MeasureFn &measure, const std::string &text,
   else
     return measure(text, run.weight);
 }
+// What measurement can't tell apart. A rule, a highlight, a shift and
+// colour change paint or placement, not advance, so they stay inside one
+// stretch and keep the spacing the backend charges between characters. A
+// size boundary is where a stretch ends, whatever asked for the size: a
+// superscript the caller put back at the label's size measures with its
+// neighbours, and a big run doesn't.
 inline bool same_face(const TextSpan &a, const TextSpan &b) {
-  return a.weight == b.weight && a.face == b.face && a.italic == b.italic;
+  return a.weight == b.weight && a.face == b.face && a.italic == b.italic &&
+         text_span_size_scale(a) == text_span_size_scale(b);
+}
+
+// Where one run's glyphs and rules land inside its line box.
+//
+// Both renderers centre the measured text in the rect they're handed, and
+// neither exposes a baseline, so a script can't just be drawn smaller in
+// the same rect: that centres it on the line rather than raising it. This
+// works backwards from where the label's own baseline lands, using the
+// backend's ascent for both sizes, and hands back the rect offset that puts
+// the run's baseline where it belongs. A script's default shifts keep
+// digits and capitals inside the nominal line; a run the caller sized or
+// shifted themselves may reach well past it, and text_line_metrics below
+// is what gives that line the room rather than letting the box clip it.
+struct TextRunGeometry {
+  float font_size = 0.f;
+  float rect_y_offset = 0.f; // add to the line's top for the draw rect
+  float baseline_y = 0.f;    // from the line's top
+  // The run's measured text box, ascent above the baseline and the rest
+  // below it. A highlight paints exactly this, so it follows a script to
+  // where the script sits instead of slabbing the whole line.
+  float extent_y = 0.f;
+  float extent_height = 0.f;
+  float underline_y = 0.f; // top of the rule, from the line's top
+  float strikethrough_y = 0.f;
+  float rule_thickness = 0.f;
+};
+
+inline TextRunGeometry text_run_geometry(const TextSpan &run, float font_size,
+                                         float line_height,
+                                         float normal_measured_h,
+                                         float normal_ascent,
+                                         float run_measured_h,
+                                         float run_ascent) {
+  TextRunGeometry g;
+  // An inline object is a box on the line, whatever its span says, and the
+  // resolvers already answer that way for one.
+  g.font_size = text_span_font_size(run, font_size);
+  // The draw path centres normal text of the measured height in the line
+  // box; its baseline is that origin plus the ascent. Every run hangs off
+  // that one baseline, which is what keeps a big run sitting on the line
+  // instead of centred against it.
+  const float normal_baseline =
+      (line_height - normal_measured_h) * 0.5f + normal_ascent;
+  g.baseline_y =
+      normal_baseline + text_span_baseline_shift_em(run) * font_size;
+  g.rect_y_offset =
+      g.baseline_y - run_ascent - (line_height - run_measured_h) * 0.5f;
+  // A run at the label's size on the label's baseline must not move by a
+  // rounding error: its rect is the line. That holds however it got there,
+  // including a caller who asked for a scale of 1 and a shift of 0.
+  if (text_span_sits_on_line(run))
+    g.rect_y_offset = 0.f;
+  g.extent_y = g.baseline_y - run_ascent;
+  g.extent_height = run_measured_h;
+  g.rule_thickness = std::max(1.f, g.font_size / 14.f);
+  g.underline_y = g.baseline_y + 0.10f * g.font_size;
+  g.strikethrough_y =
+      g.baseline_y - 0.28f * g.font_size - g.rule_thickness * 0.5f;
+  return g;
+}
+
+// The highlight one run paints, in screen space, or nothing when it didn't
+// ask for one. `advance` is the run's share of the laid-out line, the same
+// number the rules below get, so a highlighted link's band and its rule end
+// together and adjacent highlighted runs meet instead of leaving the spacing
+// between characters as a stripe of page. Callers paint a line's bands
+// before its glyphs; the rules still go on afterwards.
+inline std::optional<RectangleType>
+text_run_background(const TextSpan &run, float x, float line_top,
+                    float advance, const TextRunGeometry &g) {
+  if (!run.background_color || run.object || advance <= 0.f ||
+      g.extent_height <= 0.f)
+    return std::nullopt;
+  return RectangleType{x, line_top + g.extent_y, advance, g.extent_height};
+}
+
+// The rules one run paints, in screen space. `advance` is the run's share
+// of the laid-out line, so adjacent underlined runs meet instead of leaving
+// the spacing between characters as a gap in the rule.
+inline std::vector<RectangleType>
+text_run_rules(const TextSpan &run, float x, float line_top, float advance,
+               const TextRunGeometry &g) {
+  std::vector<RectangleType> rules;
+  if (run.object || advance <= 0.f)
+    return rules;
+  if (run.underline)
+    rules.push_back(
+        {x, line_top + g.underline_y, advance, g.rule_thickness});
+  if (run.strikethrough)
+    rules.push_back(
+        {x, line_top + g.strikethrough_y, advance, g.rule_thickness});
+  return rules;
+}
+
+// How tall one laid-out line is, and where its nominal line sits inside it.
+//
+// `height` is what the line stacks at. `content_y_offset` is how far below
+// the line's top the nominal line -- the one every run's geometry was
+// computed against -- begins. Keeping those apart is the whole design here:
+// a run that reaches above the nominal line pushes that line down by exactly
+// what it needs, so a normal run's offset is still exactly zero and a label
+// with nothing big in it doesn't move at all. Centring normal text in a
+// grown line instead would have put the baseline too high to hold the big
+// run that grew it.
+struct TextLineMetrics {
+  float height = 0.f;
+  float content_y_offset = 0.f;
+};
+
+// `geometry(run)` answers where a run sits in the nominal line, which is
+// what lets the renderers use their backend's ascent and a test use numbers
+// nobody has to guess at. Rules count, because a line that holds the letters
+// and clips the underline hasn't held the run. Shadows and strokes don't:
+// the label's clip already grows for those.
+template <typename GeometryFn>
+inline TextLineMetrics text_line_metrics(const TextRunLine &line,
+                                         float base_line_height,
+                                         GeometryFn &&geometry) {
+  float top = 0.f;
+  float bottom = base_line_height;
+  for (const TextSpan &run : line) {
+    if (run.object)
+      continue;
+    const TextRunGeometry g = geometry(run);
+    top = std::min(top, g.extent_y);
+    bottom = std::max(bottom, g.extent_y + g.extent_height);
+    if (run.underline)
+      bottom = std::max(bottom, g.underline_y + g.rule_thickness);
+    if (run.strikethrough) {
+      top = std::min(top, g.strikethrough_y);
+      bottom = std::max(bottom, g.strikethrough_y + g.rule_thickness);
+    }
+  }
+  return TextLineMetrics{bottom - top, -top};
+}
+
+template <typename GeometryFn>
+inline std::vector<TextLineMetrics>
+text_lines_metrics(const std::vector<TextRunLine> &lines,
+                   float base_line_height, GeometryFn &&geometry) {
+  std::vector<TextLineMetrics> out;
+  out.reserve(lines.size());
+  for (const auto &line : lines)
+    out.push_back(text_line_metrics(line, base_line_height, geometry));
+  return out;
+}
+
+// Every line the same height, which is what a pinned row height means and
+// what callers with no geometry to offer still get.
+inline std::vector<TextLineMetrics>
+uniform_text_lines_metrics(size_t line_count, float line_height) {
+  return std::vector<TextLineMetrics>(line_count,
+                                      TextLineMetrics{line_height, 0.f});
+}
+
+inline float text_lines_height(const std::vector<TextLineMetrics> &metrics) {
+  float total = 0.f;
+  for (const auto &m : metrics)
+    total += m.height;
+  return total;
 }
 
 // Greedy word-wrap over styled runs. Over-wide words break between graphemes;
@@ -142,7 +311,7 @@ inline std::uint64_t hash_wrap_question(float max_width, float font_size,
                                         const std::string &font_name,
                                         float horizontal_scale,
                                         std::uint64_t h,
-                                        bool tabular_numbers = false) {
+                                        TextAdvance advance = {}) {
   const auto mix = [&h](std::uint64_t v) {
     h ^= v;
     h *= 1099511628211ull;
@@ -155,29 +324,55 @@ inline std::uint64_t hash_wrap_question(float max_width, float font_size,
   // cast straight to unsigned isn't a key, it's undefined territory.
   mix(static_cast<std::uint64_t>(static_cast<std::int64_t>(spacing * 64.f)));
   mix(static_cast<std::uint64_t>(horizontal_scale * 4096.f));
-  mix(tabular_numbers ? 0x7ab1ull : 0x9a1ull); // digits widen, breaks move
+  mix(advance.tabular_numbers ? 0x7ab1ull : 0x9a1ull); // digits widen
+  // Em and pixels can agree at the label's size and differ for a script,
+  // so the resolved spacing alone isn't the question that was asked.
+  mix(advance.letter_spacing_em ? 1 : 0);
+  if (advance.letter_spacing_em)
+    mix(std::bit_cast<std::uint32_t>(*advance.letter_spacing_em));
   return h;
 }
 
-inline std::uint64_t hash_wrap_run(std::string_view text, colors::FontWeight weight,
-                                   Color color, const InlineObject *object,
-                                   std::uint64_t h, std::string_view face = {},
-                                   bool italic = false) {
+// The text travels separately so a plain label needn't copy itself into a
+// span to ask. Paint-only style belongs here too: the cached lines hold the
+// spans, so a highlighted or underlined label must not be served the plain
+// one's lines.
+inline std::uint64_t hash_wrap_run(std::string_view text, const TextSpan &r,
+                                   std::uint64_t h) {
   const auto mix = [&h](std::uint64_t v) {
     h ^= v;
     h *= 1099511628211ull;
   };
+  const auto color = [&](Color c) {
+    mix(c.r | (c.g << 8) | (c.b << 16) |
+        (static_cast<std::uint64_t>(c.a) << 24));
+  };
   for (unsigned char c : text)
     mix(c);
   mix(0xff); // run boundary, so ["ab"]["c"] and ["a"]["bc"] differ
-  mix(static_cast<std::uint64_t>(weight));
-  for (unsigned char c : face)
+  mix(static_cast<std::uint64_t>(r.weight));
+  for (unsigned char c : r.face)
     mix(c);
-  mix(italic ? 0x17a11cull : 0ull);
-  mix(color.r | (color.g << 8) | (color.b << 16) | (color.a << 24));
-  if (object) {
-    for (unsigned char c : object->key) mix(c);
-    mix(static_cast<std::uint64_t>(object->width_em * 4096.f));
+  mix(r.italic ? 0x17a11cull : 0ull);
+  mix(static_cast<std::uint64_t>(r.baseline));
+  mix((r.underline ? 0x11ull : 0ull) | (r.strikethrough ? 0x22ull : 0ull));
+  // Raw bits, with presence: a shift is as often negative as positive, and
+  // a scale of 1 isn't no scale to a span that comes back out of the cache.
+  if (r.size_scale)
+    mix(0x5500000000ull | std::bit_cast<std::uint32_t>(*r.size_scale));
+  if (r.baseline_shift_em)
+    mix(0x6600000000ull | std::bit_cast<std::uint32_t>(*r.baseline_shift_em));
+  color(r.color);
+  mix(r.decoration_color ? 1 : 0);
+  if (r.decoration_color)
+    color(*r.decoration_color);
+  mix(r.background_color ? 1 : 0);
+  if (r.background_color)
+    color(*r.background_color);
+  if (r.object) {
+    for (unsigned char c : r.object->key) mix(c);
+    for (unsigned char c : r.object->alt) mix(c);
+    mix(std::bit_cast<std::uint32_t>(r.object->width_em));
   }
   return h;
 }
@@ -186,13 +381,12 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
                              float max_width, float font_size, float spacing,
                              const std::string &font_name,
                              float horizontal_scale = 1.f,
-                             bool tabular_numbers = false) {
+                             TextAdvance advance = {}) {
   std::uint64_t h = 1469598103934665603ull;
   for (const auto &r : runs)
-    h = hash_wrap_run(r.text, r.weight, r.color,
-                      r.object ? &*r.object : nullptr, h, r.face, r.italic);
+    h = hash_wrap_run(r.text, r, h);
   return hash_wrap_question(max_width, font_size, spacing, font_name,
-                            horizontal_scale, h, tabular_numbers);
+                            horizontal_scale, h, advance);
 }
 
 // A plain label is the one-run case, and this is that key without first
@@ -202,12 +396,11 @@ inline std::uint64_t key_for_text(std::string_view text, Color color,
                                   float max_width, float font_size,
                                   float spacing, const std::string &font_name,
                                   float horizontal_scale = 1.f,
-                                  bool tabular_numbers = false) {
-  const std::uint64_t h = hash_wrap_run(
-      text, colors::FontWeight::Regular, color, nullptr,
-      1469598103934665603ull);
+                                  TextAdvance advance = {}) {
+  const std::uint64_t h =
+      hash_wrap_run(text, TextSpan{"", color}, 1469598103934665603ull);
   return hash_wrap_question(max_width, font_size, spacing, font_name,
-                            horizontal_scale, h, tabular_numbers);
+                            horizontal_scale, h, advance);
 }
 
 inline const WrappedRuns *lookup(std::uint64_t key) {
@@ -441,10 +634,13 @@ struct JoinedRuns {
 
   [[nodiscard]] std::vector<TextSpan> slice(size_t begin, size_t end,
                                             bool merge_same_style) const {
+    // Everything the renderer reads. Merging across an underline boundary
+    // would quietly drop half a link's rule.
     const auto same_style = [](const TextSpan &a, const TextSpan &b) {
-      return a.color.r == b.color.r && a.color.g == b.color.g &&
-             a.color.b == b.color.b && a.color.a == b.color.a &&
-             same_face(a, b);
+      TextSpan probe = a;
+      probe.text = b.text;
+      probe.object = b.object;
+      return probe == b;
     };
     std::vector<TextSpan> out;
     for (size_t pos = begin, r = run_at(begin); pos < end; r++) {
@@ -504,12 +700,17 @@ ellipsize_runs_ex(const std::vector<TextSpan> &runs, float max_width,
   if (runs.empty() || max_width <= 0.f ||
       joined.measure_range(0, joined.text.size(), measure) <= max_width)
     return {runs, joined.text.size(), false};
+  // The dots join the run they were cut from, so they're measured in that
+  // run -- face, size and all. At a boundary that's the run before it.
+  const auto cut_run = [&](size_t at) -> const TextSpan & {
+    return runs[std::min(joined.run_at(at == 0 ? 0 : at - 1),
+                         runs.size() - 1)];
+  };
   const size_t keep = fit_text_prefix(
       joined.text, max_width, [&](const std::string &s) {
+        const TextSpan &run = cut_run(s.size());
         return joined.measure_range(0, s.size(), measure) +
-               measure_run(measure, "...",
-                           runs[std::min(joined.run_at(s.size()),
-                                         runs.size() - 1)]);
+               measure_run(measure, "...", run.object ? runs.front() : run);
       });
   const auto dots = [&] {
     TextSpan span = runs.front();
@@ -637,11 +838,15 @@ measure_wrapped(const std::string &text, float max_width,
 }
 
 // The same metrics for runs, so a box sized by its text grows for the
-// watermelon in it.
-template <typename MeasureFn>
+// watermelon in it -- and for a run taller than the label, whose line is
+// as tall as that run needs rather than as tall as its neighbours. Lines
+// are measured one at a time, so one big line in a paragraph doesn't make
+// every other line big too.
+template <typename MeasureFn, typename GeometryFn>
 static inline WrappedTextMetrics
 measure_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
-                     MeasureFn &&measure, float em_px, float line_h) {
+                     MeasureFn &&measure, float em_px, float line_h,
+                     GeometryFn &&geometry) {
   WrappedTextMetrics m;
   const auto lines = wrap_runs_to_width(runs, max_width, measure, em_px);
   m.line_count = static_cast<int>(lines.size());
@@ -650,8 +855,22 @@ measure_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
     text_run_offsets(line, measure, w, em_px);
     m.width = std::max(m.width, w);
   }
-  m.height = line_h * static_cast<float>(std::max(1, m.line_count));
+  m.height =
+      lines.empty()
+          ? line_h
+          : text_lines_height(text_lines_metrics(lines, line_h, geometry));
   return m;
+}
+
+// Without geometry there's nothing to grow a line from, so every line is
+// the nominal one, exactly as this answered before runs had sizes.
+template <typename MeasureFn>
+static inline WrappedTextMetrics
+measure_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
+                     MeasureFn &&measure, float em_px, float line_h) {
+  return measure_wrapped_runs(
+      runs, max_width, measure, em_px, line_h,
+      [](const TextSpan &) { return TextRunGeometry{}; });
 }
 
 } // namespace detail
@@ -824,8 +1043,12 @@ inline size_t offset_nearest_x(const std::string &text, float x,
 } // namespace detail_sel
 
 namespace detail_sel {
-// Width of a line's first `upto` bytes. A run-aware measure (text, span)
-// measures each stretch in its own face; a plain one keeps the old answer.
+// Width of a line's first `upto` bytes. A run-aware measure measures each
+// same-size stretch at its own size and as one string, the way the offsets
+// the renderer draws from were measured: summing runs instead loses the
+// spacing the backend charges at every colour boundary, so a selection band
+// used to end a little short of the glyphs it covered. A plain measure
+// keeps the old answer.
 template <typename MeasureFn>
 inline float line_prefix_width(const detail::TextRunLine &line, size_t upto,
                                MeasureFn &measure) {
@@ -833,13 +1056,29 @@ inline float line_prefix_width(const detail::TextRunLine &line, size_t upto,
                                      const TextSpan &>) {
     float total = 0.f;
     size_t at = 0;
-    for (const auto &run : line) {
-      if (at >= upto)
+    for (size_t i = 0; i < line.size() && at < upto;) {
+      if (line[i].object) {
+        const size_t take = std::min(line[i].text.size(), upto - at);
+        if (take)
+          total += measure(line[i].text.substr(0, take), line[i]);
+        at += line[i].text.size();
+        i++;
+        continue;
+      }
+      size_t j = i;
+      std::string joined;
+      while (j < line.size() && !line[j].object &&
+             detail::same_face(line[j], line[i])) {
+        joined += line[j].text;
+        j++;
+      }
+      if (upto <= at + joined.size()) {
+        total += measure(joined.substr(0, upto - at), line[i]);
         break;
-      const size_t take = std::min(run.text.size(), upto - at);
-      if (take)
-        total += measure(run.text.substr(0, take), run);
-      at += run.text.size();
+      }
+      total += measure(joined, line[i]);
+      at += joined.size();
+      i = j;
     }
     return total;
   } else {
@@ -849,41 +1088,70 @@ inline float line_prefix_width(const detail::TextRunLine &line, size_t upto,
 } // namespace detail_sel
 
 // Which byte a point lands on. `local` is relative to the text block's top
-// left. Above the first line clamps to 0; below the last clamps to the end,
-// which is what a drag that runs off the bottom should do.
+// left, and `metrics` holds one entry per line, from
+// detail::text_lines_metrics -- one height for the whole block can't say
+// which line a point is in once a run has made one of them taller. Above the
+// first line clamps to it; below the last clamps to the last, which is what
+// a drag that runs off the bottom should do. Metrics that don't match the
+// lines answer 0 rather than guessing at a row.
 template <typename MeasureFn>
 inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
-                             Vector2Type local, float line_height,
+                             Vector2Type local,
+                             const std::vector<detail::TextLineMetrics> &metrics,
                              MeasureFn &&measure) {
-  if (lines.empty() || line_height <= 0.f)
+  if (lines.empty() || metrics.size() != lines.size())
     return 0;
 
   const auto starts = line_start_offsets(lines);
-  int row = static_cast<int>(local.y / line_height);
-  row = std::clamp(row, 0, static_cast<int>(lines.size()) - 1);
+  size_t row = lines.size() - 1;
+  float top = 0.f;
+  for (size_t i = 0; i < lines.size(); i++) {
+    if (local.y < top + metrics[i].height) {
+      row = i;
+      break;
+    }
+    top += metrics[i].height;
+  }
 
-  const auto &line = lines[static_cast<size_t>(row)];
+  const auto &line = lines[row];
   const std::string text = line_text(line);
   const size_t within = detail_sel::offset_nearest_x(
       text, local.x, [&](const std::string &prefix) {
         return detail_sel::line_prefix_width(line, prefix.size(), measure);
       });
-  return starts[static_cast<size_t>(row)] + within;
+  return starts[row] + within;
+}
+
+template <typename MeasureFn>
+inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
+                             Vector2Type local, float line_height,
+                             MeasureFn &&measure) {
+  if (line_height <= 0.f)
+    return 0;
+  return byte_offset_at(
+      lines, local, detail::uniform_text_lines_metrics(lines.size(), line_height),
+      measure);
 }
 
 // One rect per line the range covers. A range inside a single line yields one
 // rect; a range spanning three yields three, with the first and last partial.
-// `origin` is the block's top left.
+// `origin` is the block's top left and `metrics` holds one entry per line, so
+// a line a big run made taller gets a taller band and the lines under it
+// start where they actually start. The band covers the whole line box rather
+// than each run's own extent, which is what a selection band is. Metrics that
+// don't match the lines give no rects.
 template <typename MeasureFn>
-inline std::vector<RectangleType>
-selection_rects(const std::vector<detail::TextRunLine> &lines, Range range,
-                Vector2Type origin, float line_height, MeasureFn &&measure) {
+inline std::vector<RectangleType> selection_rects(
+    const std::vector<detail::TextRunLine> &lines, Range range,
+    Vector2Type origin, const std::vector<detail::TextLineMetrics> &metrics,
+    MeasureFn &&measure) {
   std::vector<RectangleType> rects;
-  if (range.empty() || lines.empty())
+  if (range.empty() || lines.empty() || metrics.size() != lines.size())
     return rects;
 
   const auto starts = line_start_offsets(lines);
-  for (size_t row = 0; row < lines.size(); row++) {
+  float top = origin.y;
+  for (size_t row = 0; row < lines.size(); top += metrics[row].height, row++) {
     const std::string text = line_text(lines[row]);
     const size_t line_start = starts[row];
     const size_t line_end = line_start + text.size();
@@ -901,12 +1169,19 @@ selection_rects(const std::vector<detail::TextRunLine> &lines, Range range,
 
     const float x0 = detail_sel::line_prefix_width(lines[row], from, measure);
     const float x1 = detail_sel::line_prefix_width(lines[row], to, measure);
-    rects.push_back(RectangleType{origin.x + x0,
-                                  origin.y + line_height *
-                                                 static_cast<float>(row),
-                                  x1 - x0, line_height});
+    rects.push_back(
+        RectangleType{origin.x + x0, top, x1 - x0, metrics[row].height});
   }
   return rects;
+}
+
+template <typename MeasureFn>
+inline std::vector<RectangleType>
+selection_rects(const std::vector<detail::TextRunLine> &lines, Range range,
+                Vector2Type origin, float line_height, MeasureFn &&measure) {
+  return selection_rects(
+      lines, range, origin,
+      detail::uniform_text_lines_metrics(lines.size(), line_height), measure);
 }
 
 // The selected text, for the clipboard.
