@@ -726,12 +726,6 @@ AH_DEF bool input::is_gamepad_button_down(const GamepadID id,
     return testing::test_input::is_gamepad_button_down(
         id, button.value, [](int, int) { return false; });
 }
-// sokol_app has no gamepad API.
-AH_DEF std::string input::get_gamepad_name(const GamepadID) { return ""; }
-
-AH_DEF int input::get_gamepad_axis_count(const GamepadID) { return 0; }
-
-AH_DEF int input::get_gamepad_button_pressed() { return -1; }
 #else
 AH_DEF bool input::is_gamepad_available(const GamepadID) { return false; }
 
@@ -748,39 +742,10 @@ AH_DEF bool input::is_gamepad_button_down(const GamepadID, const GamepadButton) 
     return false;
 }
 
-AH_DEF std::string input::get_gamepad_name(const GamepadID) { return ""; }
-
-AH_DEF int input::get_gamepad_axis_count(const GamepadID) { return 0; }
-
-AH_DEF int input::get_gamepad_button_pressed() { return -1; }
 #endif
-
-AH_DEF void input::draw_text(const std::string &, const int, const int,
-                      const int) {
-    log_error("@notimplemented draw_text");
-}
-
-AH_DEF void input::set_gamepad_mappings(const std::string &) {
-    log_error("@notimplemented set_gamepad_mappings");
-}
 
 AH_DEF void input::try_load_gamepad_mappings() {
     log_warn("try_load_gamepad_mappings: no backend configured");
-}
-
-AH_DEF std::string input::name_for_button(const GamepadButton) {
-    log_error("@notimplemented name_for_button");
-    return "unknown";
-}
-
-AH_DEF std::string input::icon_for_button(const GamepadButton) {
-    log_error("@notimplemented icon_for_button");
-    return "unknown";
-}
-
-AH_DEF std::string input::icon_for_key(const int) {
-    log_error("@notimplemented icon_for_key");
-    return "unknown";
 }
 
 #else
@@ -875,6 +840,14 @@ AH_DEF bool input::is_gamepad_button_down(const GamepadID, const GamepadButton) 
     return false;
 }
 
+AH_DEF void input::try_load_gamepad_mappings() {
+    log_warn("try_load_gamepad_mappings: gamepad mappings not supported on Metal backend");
+}
+
+#endif
+
+#ifndef AFTER_HOURS_USE_RAYLIB
+// No gamepad API or text drawing on sokol/none/PSX: one stub set.
 AH_DEF std::string input::get_gamepad_name(const GamepadID) { return ""; }
 
 AH_DEF int input::get_gamepad_axis_count(const GamepadID) { return 0; }
@@ -888,10 +861,6 @@ AH_DEF void input::draw_text(const std::string &, const int, const int,
 
 AH_DEF void input::set_gamepad_mappings(const std::string &) {
     log_error("@notimplemented set_gamepad_mappings");
-}
-
-AH_DEF void input::try_load_gamepad_mappings() {
-    log_warn("try_load_gamepad_mappings: gamepad mappings not supported on Metal backend");
 }
 
 AH_DEF std::string input::name_for_button(const GamepadButton) {
@@ -908,7 +877,6 @@ AH_DEF std::string input::icon_for_key(const int) {
     log_error("@notimplemented icon_for_key");
     return "unknown";
 }
-
 #endif
 
 AH_DEF float input::get_pinch_delta() {
