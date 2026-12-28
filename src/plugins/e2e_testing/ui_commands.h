@@ -2074,17 +2074,13 @@ struct HandleUiMarkCommands : System<PendingE2ECommand> {
   template <typename T>
   static bool parse(PendingE2ECommand &cmd, const std::string &text,
                     const char *what, T &out) {
-    try {
-      size_t used = 0;
-      if constexpr (std::is_integral_v<T>) out = std::stoi(text, &used);
-      else out = std::stof(text, &used);
-      if (used != text.size()) throw std::invalid_argument(text);
-    } catch (const std::exception &) {
-      cmd.fail(std::format("{}: {} '{}' is not a {}", cmd.name, what, text,
-                           std::is_integral_v<T> ? "whole number" : "number"));
-      return false;
+    if (const auto value = detail::parse_number<T>(text)) {
+      out = *value;
+      return true;
     }
-    return true;
+    cmd.fail(std::format("{}: {} '{}' is not a {}", cmd.name, what, text,
+                         std::is_integral_v<T> ? "whole number" : "number"));
+    return false;
   }
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     // Before consumed check: runner consumes boundary.
