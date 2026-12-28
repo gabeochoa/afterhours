@@ -518,15 +518,11 @@ TEST(camera_plugin_installs_config) {
 
   CHECK(coll.has_singleton<camera::HasCamera>());
   auto &cam = coll.get_singleton_cmp_enforce<camera::HasCamera>();
-#ifdef AFTER_HOURS_USE_RAYLIB
   CHECK_APPROX(cam.camera.target.x, 10.f);
   CHECK_APPROX(cam.camera.target.y, 20.f);
   CHECK_APPROX(cam.camera.offset.x, 5.f);
   CHECK_APPROX(cam.camera.rotation, 15.f);
   CHECK_APPROX(cam.camera.zoom, 2.f);
-#else
-  (void)cam;
-#endif
 }
 
 TEST(pathfinding_plugin_applies_response) {
