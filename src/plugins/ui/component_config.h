@@ -15,6 +15,7 @@
 #include "../color.h"
 #include "../texture_manager.h"
 #include "accessibility.h"
+#include "access_key.h"
 #include "components.h"
 #include "extension.h"
 #include "inline_objects.h"
@@ -77,6 +78,9 @@ struct ComponentConfig {
   bool padding_explicitly_set = false;
   Margin margin;
   std::string label;
+  // Moves with label; -1/0 none.
+  int label_underline_index = -1;
+  int label_underline_length = 0;
   bool is_absolute = false;
   FlexDirection flex_direction = FlexDirection::Column;
   JustifyContent justify_content = JustifyContent::FlexStart;
@@ -315,6 +319,18 @@ struct ComponentConfig {
 
   ComponentConfig &with_label(const std::string &lbl) {
     label = lbl;
+    rich_label = false;
+    label_underline_index = -1;
+    label_underline_length = 0;
+    return *this;
+  }
+
+  // Menus activate; other widgets visual only. Literal &: R&&D.
+  ComponentConfig &with_access_label(const std::string &lbl) {
+    const auto parsed = parse_access_key(lbl);
+    label = parsed.display;
+    label_underline_index = parsed.underline_index;
+    label_underline_length = parsed.underline_length;
     rich_label = false;
     return *this;
   }
@@ -1096,6 +1112,8 @@ struct ComponentConfig {
   ComponentConfig &with_styled_label(std::vector<TextSpan> spans) {
     styled_label = std::move(spans);
     label.clear();
+    label_underline_index = -1;
+    label_underline_length = 0;
     for (const auto &s : styled_label)
       label += s.text;
     return *this;
@@ -1109,6 +1127,8 @@ struct ComponentConfig {
     label = text;
     rich_label = true;
     styled_label.clear();
+    label_underline_index = -1;
+    label_underline_length = 0;
     return *this;
   }
 
@@ -1480,8 +1500,12 @@ struct ComponentConfig {
       merged.label_vertical_explicit = true;
     }
 
-    if (!overrides.label.empty())
-      if (merged.label != overrides.label) merged.label = overrides.label;
+    // Pair merges with label; empty override unset.
+    if (!overrides.label.empty()) {
+      merged.label = overrides.label;
+      merged.label_underline_index = overrides.label_underline_index;
+      merged.label_underline_length = overrides.label_underline_length;
+    }
 
     if (overrides.has_any_rounded_corners())
       merged.rounded_corners = overrides.rounded_corners;

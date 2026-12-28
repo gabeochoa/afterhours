@@ -17,6 +17,7 @@
 #include "../../memory/arena.h"
 #include "../../render_counters.h"
 #include "../profiling.h"
+#include "access_key.h"
 #include "components.h"
 #include "border_rendering.h"
 #include "text_effects.h"
@@ -24,6 +25,29 @@
 
 namespace afterhours {
 namespace ui {
+
+inline RectangleType access_underline_rect(float text_x, float text_y,
+                                           float text_h, float prefix_w,
+                                           float glyph_w) {
+  return RectangleType{text_x + prefix_w, text_y + text_h - 1.f, glyph_w, 1.f};
+}
+
+template <typename Measure>
+inline bool draw_access_underline(std::string_view text, int index, int length,
+                                  float x, float y, float h, Color color,
+                                  Measure &&measure) {
+  const auto span = access_underline_span(text, index, length);
+  if (!span)
+    return false;
+  const std::string prefix(text.substr(0, span->begin));
+  const std::string marked(text.substr(0, span->end));
+  const float prefix_w = measure(prefix.c_str());
+  const float glyph_w = measure(marked.c_str()) - prefix_w;
+  if (glyph_w <= 0.f)
+    return false;
+  draw_rectangle(access_underline_rect(x, y, h, prefix_w, glyph_w), color);
+  return true;
+}
 
 struct TextUnitInstance {
   const char *text;
@@ -223,13 +247,16 @@ struct RenderPrimitive {
       float rot_center_y; // Rotation center Y (component center)
       // Optional stroke/shadow data
       bool has_stroke;
+      bool has_shadow;
       float stroke_thickness;
       Color stroke_color;
-      bool has_shadow;
       float shadow_offset_x;
       float shadow_offset_y;
       Color shadow_color;
       float letter_spacing;
+      // Union memset 0: add_text always sets -1/0 none.
+      int underline_index;
+      int underline_length;
       const TextEffectData *effects;
     } text;
 
@@ -243,9 +270,9 @@ struct RenderPrimitive {
       float rot_center_x;
       float rot_center_y;
       bool has_stroke;
+      bool has_shadow;
       float stroke_thickness;
       Color stroke_color;
-      bool has_shadow;
       float shadow_offset_x;
       float shadow_offset_y;
       Color shadow_color;
@@ -790,7 +817,6 @@ public:
         thickness, rotation, rot_center_x, rot_center_y));
   }
 
-  // Add text with optional stroke and shadow
   void add_text(const RectangleType &rect, const std::string &text,
                 const std::string &font_name, float font_size, Color color,
                 TextAlignment alignment, int layer, EntityID entity_id = -1,
@@ -799,7 +825,8 @@ public:
                 float rotation = 0.0f, float rot_center_x = 0.0f,
                 float rot_center_y = 0.0f, float letter_spacing = 0.0f,
                 TextEffects effects = {},
-                VerticalAlignment vertical = VerticalAlignment::Middle) {
+                VerticalAlignment vertical = VerticalAlignment::Middle,
+                int underline_index = -1, int underline_length = 0) {
     if (!effects.shadow.has_value())
       effects.shadow = shadow;
     // Copy strings to arena for stable pointers
@@ -850,6 +877,8 @@ public:
     }
     cmd.data.text.letter_spacing = letter_spacing;
     cmd.data.text.effects = store_effects(effects);
+    cmd.data.text.underline_index = underline_index;
+    cmd.data.text.underline_length = underline_length;
   }
 
   void add_text_units(const RectangleType &rect, const TextUnitInstance *units, size_t count,
@@ -1510,6 +1539,15 @@ private:
         cmd.data.text.rot_center_x, cmd.data.text.rot_center_y);
     for (int i = 0; i < layers; ++i)
       note_draw(true);
+    if (cmd.data.text.rotation == 0.f &&
+        draw_access_underline(
+            cmd.data.text.text, cmd.data.text.underline_index,
+            cmd.data.text.underline_length, startPos.x, startPos.y, textSize.y,
+            cmd.data.text.color, [&](const char *str) {
+              return measure_text_utf8(font, str, fontSize, spacing).x *
+                     effects.scale_x();
+            }))
+      note_draw();
   }
 
   void render_text_units(const RenderPrimitive &cmd, FontManager &fonts) {

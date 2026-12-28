@@ -1252,7 +1252,8 @@ static inline bool draw_text_in_rect(
     // Pinned row height; 0 means the measured one. It stacks the multiline
     // split and, with a pinned font size, decides whether the text fits.
     float line_height_px = 0.0f, TextEffects effects = {},
-    VerticalAlignment vertical = VerticalAlignment::Middle) {
+    VerticalAlignment vertical = VerticalAlignment::Middle,
+    int underline_index = -1, int underline_length = 0) {
   if (!effects.shadow.has_value())
     effects.shadow = shadow;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -1407,6 +1408,19 @@ static inline bool draw_text_in_rect(
                            {sizing.x, sizing.y}, sizing.height,
                            1.f + letter_spacing, color, stroke, effects,
                            rotation, center_x, center_y);
+  // Ellipsis would move glyph.
+  if (rotation == 0.f && render_text == text) {
+    const Font font = fm.get_active_font();
+    const float spacing = 1.f + letter_spacing;
+    draw_access_underline(render_text, underline_index, underline_length,
+                          sizing.x, sizing.y, sizing.height, color,
+                          [&](const char *str) {
+                            return measure_text(font, str, sizing.height,
+                                                spacing)
+                                       .x *
+                                   effects.scale_x();
+                          });
+  }
   return truncated;
 }
 
@@ -2382,7 +2396,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
             font_manager, hasLabel.label.c_str(), label_rect, hasLabel.alignment,
             font_col, SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation,
             centerX, centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
-            explicit_fs, true, immediate_inset, false, label_line_h, effects, hasLabel.vertical);
+            explicit_fs, true, immediate_inset, false, label_line_h, effects, hasLabel.vertical,
+            hasLabel.underline_index, hasLabel.underline_length);
       }
       if (clip_label) {
         if (ancestor_clip)
@@ -3330,12 +3345,17 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                   hasLabel.letter_spacing, effects,
                                   hasLabel.vertical);
         } else if (!wrapped) {
+          // Styled/motion/ellipsized: no underline.
+          const bool underline_ok = display_text == hasLabel.label &&
+                                    hasLabel.spans.empty();
           buffer.add_text(
               inset_rect, display_text,
               font_manager.resolve_weighted(cmp.font_name, cmp.font_weight),
               result.rect.height, font_col, hasLabel.alignment, layer, entity.id,
               stroke, std::nullopt, rotation, centerX, centerY,
-              hasLabel.letter_spacing, effects, hasLabel.vertical);
+              hasLabel.letter_spacing, effects, hasLabel.vertical,
+              underline_ok ? hasLabel.underline_index : -1,
+              underline_ok ? hasLabel.underline_length : 0);
         }
 
         if (clip_label) {

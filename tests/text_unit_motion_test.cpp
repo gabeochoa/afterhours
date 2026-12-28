@@ -117,7 +117,7 @@ int main() {
   }
 
   {
-    Arena arena(64 * 1024);
+    Arena arena(256 * 1024);
     RenderCommandBuffer buffer(arena);
     std::vector<TextUnitInstance> units;
     for (int i = 0; i < 40; ++i)
