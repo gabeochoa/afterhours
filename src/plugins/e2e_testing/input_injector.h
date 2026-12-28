@@ -42,6 +42,18 @@ inline std::array<int, 512> synthetic_repeat_count{};
 inline std::array<int, 512> synthetic_repeat_delay{};
 inline std::vector<std::string> unread_presses;
 
+// A delayed edge: the delay ticks first, then one count a frame.
+template <typename Count> inline void age_delayed(Count &count, int &delay) {
+  if (delay > 0)
+    delay--;
+  else if (count > 0)
+    count--;
+}
+inline bool edge_visible(int key, const std::array<int, 512> &counts,
+                         const std::array<int, 512> &delays) {
+  return key >= 0 && key < 512 && counts[key] > 0 && delays[key] == 0;
+}
+
 inline void note_unread_press(std::string label) {
   unread_presses.push_back(std::move(label));
 }
@@ -204,8 +216,8 @@ inline bool is_key_down(int key) {
 inline bool consume_press(int key) {
   if (key < 0 || key >= 512)
     return false;
-  const bool pressed = detail::synthetic_press_count[key] > 0 &&
-                       detail::synthetic_press_delay[key] == 0;
+  const bool pressed = detail::edge_visible(
+      key, detail::synthetic_press_count, detail::synthetic_press_delay);
   if (pressed)
     detail::synthetic_press_read[key] = true;
   return pressed;
@@ -222,17 +234,13 @@ inline int pop_key_pressed() {
 }
 
 inline bool consume_repeat(int key) {
-  if (key < 0 || key >= 512)
-    return false;
-  return detail::synthetic_repeat_count[key] > 0 &&
-         detail::synthetic_repeat_delay[key] == 0;
+  return detail::edge_visible(key, detail::synthetic_repeat_count,
+                              detail::synthetic_repeat_delay);
 }
 
 inline bool consume_release(int key) {
-  if (key < 0 || key >= 512)
-    return false;
-  return detail::synthetic_release_count[key] > 0 &&
-         detail::synthetic_release_delay[key] == 0;
+  return detail::edge_visible(key, detail::synthetic_release_count,
+                              detail::synthetic_release_delay);
 }
 
 /// Hold a key for specified duration (seconds)
@@ -519,24 +527,14 @@ inline void reset_frame() {
           !detail::synthetic_press_read[i])
         detail::note_unread_press("key '" + key_to_name(i) + "'");
     }
-    if (detail::synthetic_repeat_delay[i] > 0) {
-      detail::synthetic_repeat_delay[i]--;
-    } else if (detail::synthetic_repeat_count[i] > 0) {
-      detail::synthetic_repeat_count[i]--;
-    }
-    if (detail::synthetic_release_delay[i] > 0) {
-      detail::synthetic_release_delay[i]--;
-    } else if (detail::synthetic_release_count[i] > 0) {
-      detail::synthetic_release_count[i]--;
-    }
+    detail::age_delayed(detail::synthetic_repeat_count[i],
+                        detail::synthetic_repeat_delay[i]);
+    detail::age_delayed(detail::synthetic_release_count[i],
+                        detail::synthetic_release_delay[i]);
   }
   for (auto &pad : detail::gamepads) {
     for (int b = 0; b < GAMEPAD_BUTTON_COUNT; b++) {
-      if (pad.press_delay[b] > 0) {
-        pad.press_delay[b]--;
-      } else if (pad.press_count[b] > 0) {
-        pad.press_count[b]--;
-      }
+      detail::age_delayed(pad.press_count[b], pad.press_delay[b]);
       if (pad.release_in[b] > 0 && --pad.release_in[b] == 0)
         pad.down[b] = false;
     }
