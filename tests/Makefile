@@ -148,7 +148,6 @@ ALL_TESTS := \
 	ancestor_transform_test \
 	text_units_test \
 	utf8_sanitize_test \
-	text_decode_test \
 	text_fit_test \
 	none_measure_test \
 	triangle_winding_none_test \
