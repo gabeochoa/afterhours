@@ -233,6 +233,7 @@ ALL_TESTS := \
 	crash_handler_web_sim_test \
 	crash_report_file_test \
 	setting_row_style_test \
+	setting_row_custom_test \
 	icon_sizing_test \
 	settings_presets_test \
 	singleton_iteration_test \
@@ -541,6 +542,7 @@ ALL_TESTS += staging_texture_leak_test
 endif
 
 RAYLIB_TESTS := \
+	setting_row_custom_test \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
