@@ -694,6 +694,21 @@ struct HandleWaitWallCommand : System<PendingE2ECommand> {
     }
 };
 
+// 'wait_for_motion' - retry until AdvanceTracks last reported nothing
+// active, so a script screenshots the settled state without guessing a
+// wait. Not a wait command for timeout purposes: a looping track never
+// settles, and the script should fail saying so rather than hang.
+struct HandleWaitForMotionCommand : System<PendingE2ECommand> {
+    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
+                               float) override {
+        if (cmd.is_consumed() || !cmd.is("wait_for_motion")) return;
+        if (motion::active_track_count() == 0)
+            cmd.consume();
+        else
+            cmd.retry();
+    }
+};
+
 // Handle 'expect_text "text"' command - checks visible text
 // This command retries across frames until text is found or timeout occurs
 struct HandleExpectTextCommand : System<PendingE2ECommand> {

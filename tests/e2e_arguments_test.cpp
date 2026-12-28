@@ -1001,4 +1001,27 @@ TEST(click_ui_clicks_the_visible_centre_of_a_clipped_element) {
   CHECK(!fully.has_value());
 }
 
+TEST(wait_for_motion_retries_until_tracks_settle) {
+  Entity &e = EntityHelper::createEntity();
+  EntityHelper::merge_entity_arrays();
+  motion::HasTracks &tracks = e.addComponentIfMissing<motion::HasTracks>();
+  tracks.floats[7].from(0.f).to(1.f, motion::ease(0.2f, motion::linear()));
+  motion::AdvanceTracks advance;
+  advance.once(0.f);
+  advance.for_each_with(e, tracks, 0.05f);
+  advance.after(0.05f);
+  PendingE2ECommand cmd;
+  cmd.name = "wait_for_motion";
+  HandleWaitForMotionCommand{}.for_each_with(e, cmd, 0.05f);
+  CHECK(!cmd.is_consumed());
+  motion::set_max_dt(0.f);
+  advance.once(0.f);
+  advance.for_each_with(e, tracks, 1.f);
+  advance.after(1.f);
+  motion::set_max_dt(0.1f);
+  HandleWaitForMotionCommand{}.for_each_with(e, cmd, 0.05f);
+  CHECK(cmd.is_consumed());
+  CHECK(!cmd.is_wait_command()); // a looping track must time out, not hang
+}
+
 int main() { return ui_test::run_registered_tests("E2E arguments"); }
