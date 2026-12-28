@@ -227,11 +227,7 @@ inline float grid_measure_cell(const ComponentConfig &cell,
     if (auto *fonts = EntityHelper::get_singleton_cmp<FontManager>())
       merged.font_name = fonts->resolve_weighted(merged.font_name,
                                                  merged.font_weight);
-  if (merged.nine_slice_config.has_value() && !merged.text_inset.has_value()) {
-    const NineSliceBorder &ns = merged.nine_slice_config.value();
-    merged.with_text_inset(static_cast<float>(std::max(ns.left, ns.right)),
-                           static_cast<float>(std::max(ns.top, ns.bottom)));
-  }
+  merged.apply_nine_slice_text_inset();
 
   // Default 200px overwritten by track; measure text.
   const bool declared = cell.has_size_override() &&
