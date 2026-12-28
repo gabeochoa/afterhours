@@ -72,7 +72,7 @@ int main() {
         "a zero radius lays out no glyphs");
 
   {
-    Arena arena(64 * 1024);
+    Arena arena(256 * 1024);
     RenderCommandBuffer buffer(arena);
     std::vector<TextUnitInstance> instances = {
         {"a", 0.f, 0.f, 20.f, Color{255, 255, 255, 255}, 30.f},
