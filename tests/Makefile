@@ -346,6 +346,8 @@ lighting_zones_test \
 	audio_engine_test \
 	graphics_window_test \
 	files_misc_test \
+	vfs_overlay_test \
+	vfs_raylib_callbacks_test \
 	screen_luma_test \
 	color_contrast_test \
 	contrast_validation_test \
@@ -672,6 +674,7 @@ RAYLIB_TESTS := \
 	audio_engine_test \
 	graphics_window_test \
 	files_misc_test \
+	vfs_raylib_callbacks_test \
 	low_level_draw_test \
 	vao_test
 
@@ -775,6 +778,10 @@ $(OUT)/files_e2e_temp_roots_test: ../src/plugins/files.cpp
 $(OUT)/files_e2e_tmpdir_env_test: ../src/plugins/files.cpp
 $(OUT)/files_cache_path_test: ../src/plugins/files.cpp
 $(OUT)/files_documents_test: ../src/plugins/files.cpp
+# Overlay core on none, so it can't become raylib-only.
+$(OUT)/vfs_overlay_test: ../src/plugins/files.cpp
+$(OUT)/vfs_overlay_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_USE_NONE
+$(OUT)/vfs_raylib_callbacks_test: ../src/plugins/files.cpp
 $(OUT)/bundle_test: ../src/plugins/files.cpp
 $(OUT)/file_watcher_test: ../src/plugins/file_watcher.cpp
 
