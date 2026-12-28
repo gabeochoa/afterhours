@@ -60,6 +60,13 @@ inline void draw_cylinder_ex(Vector3Type start, Vector3Type, float, float,
 inline void draw_ellipse_3d(Vector3Type center, float, float, Color c) {
   detail_mesh::record_at("ellipse_3d", center, c);
 }
+inline void draw_ellipse_outline_3d(Vector3Type center, float radius_x,
+                                    float radius_z, float thickness, Color c,
+                                    int = 24) {
+  if (radius_x <= 0.f || radius_z <= 0.f || thickness <= 0.f)
+    return;
+  detail_mesh::record_at("ellipse_outline_3d", center, c);
+}
 inline void draw_line_3d(Vector3Type a, Vector3Type, Color c) {
   detail_mesh::record_at("line_3d", a, c);
 }
