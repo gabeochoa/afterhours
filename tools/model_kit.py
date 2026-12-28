@@ -361,14 +361,7 @@ def bevel_box(x0, y0, z0, x1, y1, z1, bevel=0.04):
 
 def lathe(profile, segs=12, center=(0.0, 0.0, 0.0)):
     """[(r, y)], bottom-to-top; reverse for an inside wall."""
-    cx, cy, cz = center
-    rings = []
-    for r, y in profile:
-        ring = []
-        for k in range(segs):
-            a = 2.0 * math.pi * k / segs
-            ring.append((cx + r * math.cos(a), cy + y, cz + r * math.sin(a)))
-        rings.append(ring)
+    rings = [[add(p, center) for p in ring(r, segs, y)] for r, y in profile]
     polys = []
     for i in range(len(rings) - 1):
         r0, r1 = rings[i], rings[i + 1]
@@ -412,6 +405,16 @@ def arc_profile(cx, cy, r, a0, a1, steps):
 _MODEL_DEFAULT = object()
 
 
+def _bounds(points):
+    return [min(p[k] for p in points) if j == 0 else max(p[k] for p in points)
+            for k in range(3) for j in range(2)]
+
+
+def _fan(indices, base, count):
+    for k in range(1, count - 1):
+        indices += [base, base + k, base + k + 1]
+
+
 class Model:
     def __init__(self, name, palette, group=None, smooth_deg=None,
                  generator=GENERATOR, roughness=0.6):
@@ -453,8 +456,7 @@ class Model:
             self.DP.append(p)
             self.DN.append(n)
             self.DUV.append(t)
-        for k in range(1, len(poly) - 1):
-            self.DI += [base, base + k, base + k + 1]
+        _fan(self.DI, base, len(poly))
 
     def add_card(self, poly, uvs, image, writer, sway=None,
                  double_sided=True, soft=None):
@@ -475,13 +477,10 @@ class Model:
                 self.CUV.append(t)
                 self.CW.append(max(0.0, min(1.0, float(w))))
                 self.CB.append(int(self.flag_b))
-            for k in range(1, len(sp) - 1):
-                self.CI += [base, base + k, base + k + 1]
+            _fan(self.CI, base, len(sp))
 
     def track(self, points):
-        box_ = [min(p[k] for p in points) if j == 0
-                else max(p[k] for p in points)
-                for k in range(3) for j in range(2)]
+        box_ = _bounds(points)
         if self.base_ext is None:
             self.base_ext = box_
             return
@@ -494,9 +493,7 @@ class Model:
             return list(self.base_ext)
         if not self.P:
             raise ValueError(f"model {self.name} has no geometry")
-        return [min(p[k] for p in self.P) if j == 0
-                else max(p[k] for p in self.P)
-                for k in range(3) for j in range(2)]
+        return _bounds(self.P)
 
     def mark_footprint(self):
         e = self.extents()
@@ -567,8 +564,7 @@ class Model:
                 self.UV.append(self.palette.uv(color, t))
                 self.W.append(max(0.0, min(1.0, weight)))
                 self.B.append(int(self.flag_b))
-            for k in range(1, len(poly) - 1):
-                self.I += [base, base + k, base + k + 1]
+            _fan(self.I, base, len(poly))
 
     @staticmethod
     def _dedupe(poly):
@@ -832,7 +828,3 @@ def print_report(report):
         print("%-24s %5d tris  %5.2f x %5.2f x %5.2f" %
               (r["name"], r["tris"], *r["size"]))
     print("wrote %d models" % len(report))
-
-
-def run(build):
-    print_report(build())
