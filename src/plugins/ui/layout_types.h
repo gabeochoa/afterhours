@@ -81,6 +81,7 @@ struct Size {
   float strictness = 1.f;
   ScreenReference screen_reference = ScreenReference::LayoutAxis;
   std::optional<float> adaptive_pixels;
+  bool operator==(const Size &) const = default;
 };
 
 inline std::ostream &operator<<(std::ostream &os, const Size &size) {
