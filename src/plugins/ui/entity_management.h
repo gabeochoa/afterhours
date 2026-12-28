@@ -331,25 +331,24 @@ inline void retire_unbuilt_ui_elements() {
         (void)hash;
         if (ui_build_frame - record.last_built_frame == 0)
           continue;
-        OptEntity opt = UICollectionHolder::getEntityForID(record.id);
-        if (!opt.valid() || !ui_exit_retention_hook(opt.asE()))
+        EntityType entity = live_ui_entity(record.entity, record.id);
+        if (!entity || !ui_exit_retention_hook(*entity))
           continue;
-        std::vector<std::pair<EntityID, EntityID>> stack{
-            {record.id, record.parent_id}};
+        std::vector<std::pair<EntityType, EntityID>> stack{
+            {entity, record.parent_id}};
         while (!stack.empty()) {
-          auto [id, parent_id] = stack.back();
+          auto [current, parent_id] = stack.back();
           stack.pop_back();
-          retained.insert(id);
-          if (OptEntity e = UICollectionHolder::getEntityForID(id);
-              e.valid()) {
-            auto &xp = e.asE().addComponentIfMissing<HasExitPresence>();
-            xp.active = true;
-            xp.parent_id = parent_id;
-          }
-          if (auto it = ui_element_children.find(id);
+          if (!retained.insert(current->id).second)
+            continue;
+          auto &xp = current->addComponentIfMissing<HasExitPresence>();
+          xp.active = true;
+          xp.parent_id = parent_id;
+          if (auto it = ui_element_children.find(current->id);
               it != ui_element_children.end())
-            for (EntityID kid : it->second)
-              stack.push_back({kid, id});
+            for (const UIChildLink &link : it->second)
+              if (EntityType kid = live_ui_entity(link.entity, link.id))
+                stack.push_back({kid, current->id});
         }
       }
     }
@@ -358,8 +357,8 @@ inline void retire_unbuilt_ui_elements() {
          it != existing_ui_elements.end();) {
       const bool was_exiting =
           [&] {
-            OptEntity o = UICollectionHolder::getEntityForID(it->second.id);
-            return o.valid() && o.asE().has<HasExitPresence>() &&
+            EntityType o = live_ui_entity(it->second.entity, it->second.id);
+            return o && o->has<HasExitPresence>() &&
                    !retained.contains(it->second.id);
           }();
       if (!was_exiting &&
