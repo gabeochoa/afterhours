@@ -12,9 +12,9 @@
 
 namespace afterhours::pointer {
 
-inline constexpr int kButtons = 3;
-inline constexpr std::size_t kMaxQueuedEdges = 256;
-inline constexpr std::size_t kMaxQueuedScrolls = 256;
+inline constexpr int BUTTONS = 3;
+inline constexpr std::size_t MAX_QUEUED_EDGES = 256;
+inline constexpr std::size_t MAX_QUEUED_SCROLLS = 256;
 
 struct Edge {
   int button = 0; // 0 left, 1 right, 2 middle, as everywhere else here
@@ -58,13 +58,13 @@ inline State &state() {
 } // namespace detail
 
 inline void push_edge(Edge edge) {
-  if (edge.button < 0 || edge.button >= kButtons)
+  if (edge.button < 0 || edge.button >= BUTTONS)
     return;
   if (edge.time_s == 0.0)
     edge.time_s = now_s();
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
-  if (s.edges.size() >= kMaxQueuedEdges) {
+  if (s.edges.size() >= MAX_QUEUED_EDGES) {
     ++s.dropped_edges;
     return;
   }
@@ -78,7 +78,7 @@ inline void push_scroll(Scroll scroll) {
     scroll.time_s = now_s();
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
-  if (s.scrolls.size() >= kMaxQueuedScrolls) {
+  if (s.scrolls.size() >= MAX_QUEUED_SCROLLS) {
     ++s.dropped_scrolls;
     return;
   }
@@ -103,7 +103,6 @@ inline std::vector<Edge> take_edges() {
   s.edges.clear();
   return out;
 }
-
 
 // Scroll expires with its frame; edges don't.
 inline void clear_scrolls() {
@@ -131,20 +130,19 @@ inline std::uint64_t dropped_scrolls() {
 }
 
 struct Presented {
-  std::array<bool, kButtons> down{};
-  std::array<std::optional<Edge>, kButtons> edge{};
+  std::array<bool, BUTTONS> down{};
   std::optional<Edge> point; // left edge wins: a drag is made of it
   bool more_pending = false;
 };
 
 // At most one transition per button; physical levels fill an empty queue.
-inline Presented present(const std::array<bool, kButtons> &presented_down,
-                         const std::array<bool, kButtons> &physical) {
+inline Presented present(const std::array<bool, BUTTONS> &presented_down,
+                         const std::array<bool, BUTTONS> &physical) {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
   Presented out;
   out.down = presented_down;
-  for (int button = 0; button < kButtons; ++button) {
+  for (int button = 0; button < BUTTONS; ++button) {
     bool took = false;
     while (true) {
       auto it = std::find_if(s.edges.begin(), s.edges.end(),
@@ -156,16 +154,14 @@ inline Presented present(const std::array<bool, kButtons> &presented_down,
       if (next.down == presented_down[button])
         continue; // a level repeated, not a transition
       out.down[button] = next.down;
-      out.edge[button] = next;
+      if (!out.point)
+        out.point = next;
       took = true;
       break;
     }
     if (!took)
       out.down[button] = physical[button];
   }
-  for (int button = 0; button < kButtons; ++button)
-    if (out.edge[button] && !out.point)
-      out.point = out.edge[button];
   out.more_pending = !s.edges.empty();
   return out;
 }

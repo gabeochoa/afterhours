@@ -99,7 +99,7 @@ struct MousePointerState {
 
   void update(float dt, EntityID hot_id) {
     const auto prev_pos = pos;
-    const std::array<bool, pointer::kButtons> was{left_down, right_down,
+    const std::array<bool, pointer::BUTTONS> was{left_down, right_down,
                                                    middle_down};
     const auto presented = input::present_pointer_edges(
         was, {input::is_mouse_button_down(0), input::is_mouse_button_down(1),

@@ -264,12 +264,12 @@ int main() {
   {
     reset();
     const auto before = pointer::dropped_edges();
-    for (std::size_t i = 0; i < pointer::kMaxQueuedEdges + 5; ++i)
+    for (std::size_t i = 0; i < pointer::MAX_QUEUED_EDGES + 5; ++i)
       pointer::push_edge({.button = 0, .down = i % 2 == 0});
-    check(pointer::pending_edges().size() == pointer::kMaxQueuedEdges,
+    check(pointer::pending_edges().size() == pointer::MAX_QUEUED_EDGES,
           "the queue is bounded");
     check(pointer::dropped_edges() == before + 5, "and says what it dropped");
-    check(input::take_pointer_edges().size() == pointer::kMaxQueuedEdges,
+    check(input::take_pointer_edges().size() == pointer::MAX_QUEUED_EDGES,
           "an app with no UI can take them all");
     check(input::pointer_edges().empty(), "which drains it");
   }

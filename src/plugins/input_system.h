@@ -1036,12 +1036,9 @@ struct input : developer::Plugin {
     }
     // UI calls this; an app that does instead owns delivery.
     static pointer::Presented present_pointer_edges(
-        const std::array<bool, pointer::kButtons> &presented_down,
-        const std::array<bool, pointer::kButtons> &physical) {
+        const std::array<bool, pointer::BUTTONS> &presented_down,
+        const std::array<bool, pointer::BUTTONS> &physical) {
         auto out = pointer::present(presented_down, physical);
-        for (auto &e : out.edge)
-            if (e)
-                pointer_to_content(*e);
         if (out.point)
             pointer_to_content(*out.point);
         return out;
