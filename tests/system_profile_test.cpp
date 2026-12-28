@@ -308,4 +308,52 @@ TEST(dump_profile_rejects_unknown_flags) {
   CHECK(!command.succeeded());
 }
 
+TEST(dump_profile_text_fails_when_no_frame_was_ever_closed) {
+  using namespace afterhours::testing::perf_commands;
+  using afterhours::testing::PendingE2ECommand;
+  provider() = PerfProvider{};
+  builtin_profile::reset();
+  builtin_profile::enable();
+
+  SystemManager sm;
+  sm.register_update_system(std::make_unique<UnnamedUpdateSystem>());
+  Entities entities;
+  sm.tick(entities, 0.016f);
+  CHECK(profiling::default_collector().snapshot().frames == 0);
+
+  Entity entity;
+  PendingE2ECommand command;
+  command.name = "dump_profile";
+  HandleDumpProfileCommand{}.for_each_with(entity, command, 0.f);
+  CHECK(command.is_consumed());
+  CHECK(!command.succeeded());
+  CHECK(command.error_message.find("end_frame") != std::string::npos);
+
+  profiling::default_collector().end_frame(16.0);
+  PendingE2ECommand after;
+  after.name = "dump_profile";
+  HandleDumpProfileCommand{}.for_each_with(entity, after, 0.f);
+  CHECK(after.succeeded());
+  builtin_profile::disable();
+
+  PerfProvider custom;
+  custom.top_entries = [](int) {
+    return std::vector<PerfEntry>{{"game-system", 1.5f, std::nullopt,
+                                   std::nullopt}};
+  };
+  provider() = custom;
+  PendingE2ECommand custom_command;
+  custom_command.name = "dump_profile";
+  HandleDumpProfileCommand{}.for_each_with(entity, custom_command, 0.f);
+  CHECK(custom_command.succeeded());
+
+  custom.frames_recorded = []() -> std::uint64_t { return 0; };
+  provider() = custom;
+  PendingE2ECommand empty_custom;
+  empty_custom.name = "dump_profile";
+  HandleDumpProfileCommand{}.for_each_with(entity, empty_custom, 0.f);
+  CHECK(!empty_custom.succeeded());
+  provider() = PerfProvider{};
+}
+
 int main() { return ui_test::run_registered_tests("system profile"); }
