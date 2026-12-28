@@ -142,6 +142,7 @@ ALL_TESTS := \
 	animation_presets_test \
 	shimmer_test \
 	particles_test \
+	prompt_icons_test \
 	trigger_volume_test \
 	ui_modifiers_test \
 	rotation_hit_test \
