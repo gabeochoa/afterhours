@@ -1,12 +1,10 @@
-// Timing printed, never asserted.
-
 #include "ui_test_harness.h"
+#include <afterhours/src/capture_async.h>
 #include <afterhours/src/graphics.h>
+#include <afterhours/src/plugins/e2e_testing/screenshot_baseline.h>
 
-#include <chrono>
 #include <cstdlib>
 #include <filesystem>
-#include <map>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -30,15 +28,10 @@ raylib::Texture make_stamp(int w, int h) {
 }
 
 void write_shot(const RGBACapture &c, const char *name) {
-  const char *dir = std::getenv("RENDER_PARITY_SHOT_DIR");
-  if (!dir)
-    return;
-  std::filesystem::create_directories(dir);
-  raylib::Image img{const_cast<uint8_t *>(c.pixels.data()), c.width, c.height,
-                    1, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-  raylib::ExportImage(img,
-                      (std::filesystem::path(dir) / name).string().c_str());
-  img.data = nullptr;
+  if (const char *dir = std::getenv("RENDER_PARITY_SHOT_DIR")) {
+    std::filesystem::create_directories(dir);
+    capture_async::save_png(c, std::filesystem::path(dir) / name);
+  }
 }
 
 void build_scene(ui_test::ImmTestHarness &h, raylib::Texture tex) {
@@ -46,26 +39,25 @@ void build_scene(ui_test::ImmTestHarness &h, raylib::Texture tex) {
   auto &ctx = h.context();
   int slot = 0;
   auto next = [&] { return mk(h.root(), slot++); };
+  const auto at = [](float x, float y, float w, float h) {
+    return ComponentConfig{}
+        .with_size({pixels(w), pixels(h)})
+        .with_absolute_position(x, y);
+  };
 
   div(ctx, next(),
-      ComponentConfig{}
-          .with_size({pixels(736), pixels(548)})
-          .with_absolute_position(32, 26)
+      at(32, 26, 736, 548)
           .with_custom_background(Color{32, 40, 64, 255})
           .with_roundness(0.05f)
           .with_soft_shadow(0.f, 6.f, 14.f, Color{0, 0, 0, 130})
           .with_border(Color{96, 120, 170, 255}, pixels(3)));
   div(ctx, next(),
-      ComponentConfig{}
-          .with_size({pixels(400), pixels(46)})
-          .with_absolute_position(64, 46)
+      at(64, 46, 400, 46)
           .with_transparent_bg()
           .with_label("Route settings")
           .with_font_size(pixels(36)));
   div(ctx, next(),
-      ComponentConfig{}
-          .with_size({pixels(380), pixels(56)})
-          .with_absolute_position(64, 96)
+      at(64, 96, 380, 56)
           .with_transparent_bg()
           .with_label("Everything here applies to the next loop, and the "
                       "warehouse keeps your old route until you save.")
@@ -74,63 +66,41 @@ void build_scene(ui_test::ImmTestHarness &h, raylib::Texture tex) {
 
   float master = 0.8f, music = 0.35f;
   slider(ctx, next(), master,
-         ComponentConfig{}.with_label("master volume").with_size(
-             ComponentSize{pixels(380), pixels(44)})
-             .with_absolute_position(64, 164));
+         at(64, 164, 380, 44).with_label("master volume"));
   slider(ctx, next(), music,
-         ComponentConfig{}.with_label("music volume").with_size(
-             ComponentSize{pixels(380), pixels(44)})
-             .with_absolute_position(64, 216));
+         at(64, 216, 380, 44).with_label("music volume"));
   bool fullscreen = true, music_on = true;
   checkbox(ctx, next(), fullscreen,
-           ComponentConfig{}.with_label("fullscreen").with_size(
-               ComponentSize{pixels(300), pixels(40)})
-               .with_absolute_position(64, 270));
+           at(64, 270, 300, 40).with_label("fullscreen"));
   toggle_switch(ctx, next(), music_on,
-                ComponentConfig{}.with_label("music").with_size(
-                    ComponentSize{pixels(300), pixels(40)})
-                    .with_absolute_position(64, 316));
+                at(64, 316, 300, 40).with_label("music"));
   size_t res = 1;
   const std::array<std::string_view, 3> resolutions{"1280x720", "1920x1080",
                                                     "2560x1440"};
   dropdown(ctx, next(), resolutions, res,
-           ComponentConfig{}.with_label("resolution").with_size(
-               ComponentSize{pixels(380), pixels(44)})
-               .with_absolute_position(64, 364));
+           at(64, 364, 380, 44).with_label("resolution"));
   progress_bar(ctx, next(), 0.62f,
-               ComponentConfig{}.with_label("loading").with_size(
-                   ComponentSize{pixels(380), pixels(28)})
-                   .with_absolute_position(64, 420));
+               at(64, 420, 380, 28).with_label("loading"));
   button(ctx, next(),
-         ComponentConfig{}.with_label("Save route").with_size(
-             ComponentSize{pixels(180), pixels(50)})
-             .with_absolute_position(64, 468));
+         at(64, 468, 180, 50).with_label("Save route"));
   button(ctx, next(),
-         ComponentConfig{}.with_label("Discard").with_size(
-             ComponentSize{pixels(180), pixels(50)})
-             .with_absolute_position(264, 468)
+         at(264, 468, 180, 50).with_label("Discard")
              .with_disabled(true));
 
   image(ctx, next(),
-        ComponentConfig{}
-            .with_size({pixels(160), pixels(120)})
-            .with_absolute_position(484, 52)
+        at(484, 52, 160, 120)
             .with_transparent_bg()
             .with_texture(tex,
                           texture_manager::HasTexture::Alignment::Center));
   div(ctx, next(),
-      ComponentConfig{}
-          .with_size({pixels(260), pixels(64)})
-          .with_absolute_position(484, 188)
+      at(484, 188, 260, 64)
           .with_gradient(Color{40, 90, 180, 255}, Color{210, 90, 160, 255})
           .with_roundness(0.18f)
           .with_label("gradient")
           .with_alignment(TextAlignment::Center)
           .with_font_size(pixels(22)));
   div(ctx, next(),
-      ComponentConfig{}
-          .with_size({pixels(260), pixels(54)})
-          .with_absolute_position(484, 272)
+      at(484, 272, 260, 54)
           .with_custom_background(Color{24, 60, 52, 255})
           .with_roundness(0.5f)
           .with_rounded_corners(std::bitset<4>(15))
@@ -139,18 +109,14 @@ void build_scene(ui_test::ImmTestHarness &h, raylib::Texture tex) {
           .with_alignment(TextAlignment::Center)
           .with_font_size(pixels(22)));
   div(ctx, next(),
-      ComponentConfig{}
-          .with_size({pixels(260), pixels(30)})
-          .with_absolute_position(484, 344)
+      at(484, 344, 260, 30)
           .with_transparent_bg()
           .with_label("A label far too long for the box it was given, "
                       "honestly")
           .with_text_overflow(TextOverflow::Ellipsis)
           .with_font_size(pixels(20)));
   div(ctx, next(),
-      ComponentConfig{}
-          .with_size({pixels(120), pixels(44)})
-          .with_absolute_position(484, 384)
+      at(484, 384, 120, 44)
           .with_custom_background(Color{46, 54, 82, 255})
           .with_on_draw_fg([](RectangleType r) {
             draw_circle((int)(r.x + r.width / 2.f),
@@ -162,9 +128,7 @@ void build_scene(ui_test::ImmTestHarness &h, raylib::Texture tex) {
           }));
 
   auto list = div(ctx, next(),
-                  ComponentConfig{}
-                      .with_size({pixels(260), pixels(112)})
-                      .with_absolute_position(484, 440)
+                  at(484, 440, 260, 112)
                       .with_custom_background(Color{24, 30, 50, 255})
                       .with_overflow(Overflow::Scroll, Axis::Y)
                       .with_render_layer(10));
@@ -179,9 +143,7 @@ void build_scene(ui_test::ImmTestHarness &h, raylib::Texture tex) {
             .with_render_layer(10));
 
   div(ctx, next(),
-      ComponentConfig{}
-          .with_size({pixels(300), pixels(90)})
-          .with_absolute_position(360, 494)
+      at(360, 494, 300, 90)
           .with_custom_background(Color{220, 90, 70, 255})
           .with_opacity(0.55f)
           .with_roundness(0.2f)
@@ -193,7 +155,6 @@ void build_scene(ui_test::ImmTestHarness &h, raylib::Texture tex) {
 
 struct Run {
   RGBACapture frame;
-  double ms_per_frame = 0.0;
   size_t commands = 0;
 };
 
@@ -205,39 +166,23 @@ Run render_scene(bool batched) {
   fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
   build_scene(h, tex);
   h.layout_only();
-  const auto commands = h.context().render_cmds;
-
-  const auto draw_once = [&] {
-    h.context().render_cmds = commands;
-    graphics::begin_frame();
-    graphics::clear_background(kClear);
-    if (batched)
-      RenderBatched<ui_test::TestInputAction>{}.for_each_with_derived(
-          h.root(), h.context(), fonts, 0.f);
-    else
-      RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
-          h.root(), h.context(), fonts, 0.f);
-    graphics::end_frame();
-  };
-
-  draw_once();
+  const size_t commands = h.context().render_cmds.size();
+  graphics::begin_frame();
+  graphics::clear_background(kClear);
+  if (batched)
+    RenderBatched<ui_test::TestInputAction>{}.for_each_with_derived(
+        h.root(), h.context(), fonts, 0.f);
+  else
+    RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
+        h.root(), h.context(), fonts, 0.f);
+  graphics::end_frame();
   auto capture = capture_render_texture_rgba(graphics::get_render_texture());
   CHECK(capture.has_value());
-
-  constexpr int kFrames = 30;
-  const auto start = std::chrono::steady_clock::now();
-  for (int i = 0; i < kFrames; i++)
-    draw_once();
-  // Readback makes the GPU finish; otherwise this times queueing.
-  auto synced = capture_render_texture_rgba(graphics::get_render_texture());
-  const auto elapsed = std::chrono::steady_clock::now() - start;
-  CHECK(synced.has_value());
   raylib::UnloadTexture(tex);
-  return {capture.value_or(RGBACapture{}),
-          std::chrono::duration<double, std::milli>(elapsed).count() /
-              kFrames,
-          commands.size()};
+  return {capture.value_or(RGBACapture{}), commands};
 }
+
+Image image_of(const RGBACapture &c) { return {c.width, c.height, c.pixels}; }
 
 }
 
@@ -246,68 +191,27 @@ TEST(batched_and_unbatched_agree_on_a_settings_screen) {
   const Run batched = render_scene(true);
   write_shot(unbatched.frame, "unbatched.png");
   write_shot(batched.frame, "batched.png");
-
-  CHECK(unbatched.frame.width == batched.frame.width);
-  CHECK(unbatched.frame.height == batched.frame.height);
   CHECK(unbatched.commands == batched.commands);
-
-  const auto &a = unbatched.frame;
-  const auto &b = batched.frame;
-  size_t differing = 0, differing_over_8 = 0;
-  int max_delta = 0;
-  double total_delta = 0.0;
-  int x0 = a.width, y0 = a.height, x1 = -1, y1 = -1;
-  std::map<int, size_t> by_band;
-  for (int y = 0; y < a.height; y++)
-    for (int x = 0; x < a.width; x++) {
-      const size_t i = ((size_t)y * (size_t)a.width + (size_t)x) * 4;
-      int worst = 0;
-      for (int c = 0; c < 4; c++)
-        worst = std::max(worst,
-                         std::abs((int)a.pixels[i + c] - (int)b.pixels[i + c]));
-      if (worst == 0)
-        continue;
-      differing++;
-      if (worst > 8)
-        differing_over_8++;
-      max_delta = std::max(max_delta, worst);
-      total_delta += worst;
-      x0 = std::min(x0, x);
-      y0 = std::min(y0, y);
-      x1 = std::max(x1, x);
-      y1 = std::max(y1, y);
-      by_band[y / 60 * 60]++;
-    }
-
-  const size_t pixels = (size_t)a.width * (size_t)a.height;
-  printf("  scene: %zu render commands, %dx%d\n", unbatched.commands,
-         a.width, a.height);
-  printf("  differing pixels: %zu of %zu (%.4f%%), over 8/255: %zu, "
-         "max delta %d, mean delta over differing %.2f\n",
-         differing, pixels, 100.0 * (double)differing / (double)pixels,
-         differing_over_8, max_delta,
-         differing ? total_delta / (double)differing : 0.0);
-  if (differing) {
-    printf("  differing bounds: %d,%d to %d,%d\n", x0, y0, x1, y1);
-    for (const auto &[band, count] : by_band)
-      printf("    y %d..%d: %zu px\n", band, band + 59, count);
-  }
-  printf("  render only, 30 frames plus one readback: unbatched %.3f "
-         "ms/frame, batched %.3f ms/frame\n",
-         unbatched.ms_per_frame, batched.ms_per_frame);
-
-  size_t painted = 0;
-  for (size_t i = 0; i + 3 < a.pixels.size(); i += 4)
-    if (a.pixels[i] != kClear.r || a.pixels[i + 1] != kClear.g ||
-        a.pixels[i + 2] != kClear.b)
-      painted++;
-  printf("  painted pixels: %zu of %zu\n", painted, pixels);
-  CHECK(painted > pixels / 2);
   CHECK(unbatched.commands > 40);
 
+  const Image a = image_of(unbatched.frame), b = image_of(batched.frame);
+  // Exact diff, plus the tolerant one the screenshot baselines use.
+  const auto exact = testing::diff_images(a, b, 0);
+  const auto tolerant = testing::diff_images(a, b, 8);
+  printf("  differing pixels: %lld of %lld, over 8/255: %lld, max delta %d\n",
+         exact.mismatched_pixels, exact.total_pixels,
+         tolerant.mismatched_pixels, exact.max_channel_delta);
+  CHECK(exact.status == testing::ScreenshotDiffStatus::Compared);
+
+  size_t painted = 0;
+  for (size_t i = 0; i + 3 < a.rgba.size(); i += 4)
+    painted += a.rgba[i] != kClear.r || a.rgba[i + 1] != kClear.g ||
+               a.rgba[i + 2] != kClear.b;
+  printf("  painted pixels: %zu of %lld\n", painted, exact.total_pixels);
+  CHECK(painted > (size_t)exact.total_pixels / 2);
   // Zero on Aspen; bounds allow driver rounding, not a missing widget.
-  CHECK(differing_over_8 == 0);
-  CHECK(differing <= 512);
+  CHECK(tolerant.mismatched_pixels == 0);
+  CHECK(exact.mismatched_pixels <= 512);
 }
 
 int main() {
