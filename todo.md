@@ -74,7 +74,7 @@ and the installed Emscripten header.
   the yyjson document, exactly the shape an nlohmann migration stores past
   the parse. Explicit `get<const char*>()` and `get<std::string_view>()`
   can keep borrowing. Extend `tests/json_test.cpp`.
-- [ ] Use the real Emscripten callstack API in
+- [x] Use the real Emscripten callstack API in
   `src/plugins/crash_handler.h`. Current Emscripten declares
   `int emscripten_get_callstack(int, char*, int)`, while the library calls
   a legacy no-argument form and `tests/web_sim/emscripten.h` declares that
