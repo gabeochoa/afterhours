@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../files.h"
 #include "../terminal/console.h"
 #include "runner.h"
 #include "script_headers.h"
@@ -50,13 +51,15 @@ class TerminalTestRunner {
     }
 
     terminal::Result start(const std::string &name, float speed = 0) {
-        const std::filesystem::path asked(name);
-        if (name.empty() || asked.is_absolute() ||
-            std::any_of(asked.begin(), asked.end(),
-                        [](const auto &part) { return part == ".."; }))
+        std::filesystem::path asked(name);
+        if (asked.extension() != ".e2e") asked += ".e2e";
+        const auto resolved = name.empty()
+                                  ? std::optional<std::filesystem::path>{}
+                                  : files::resolve_confined(config_.script_dir,
+                                                            asked);
+        if (!resolved)
             return {"e2e: '" + name + "' is not a script name", false};
-        std::filesystem::path path = config_.script_dir / asked;
-        if (path.extension() != ".e2e") path += ".e2e";
+        const std::filesystem::path path = *resolved;
         if (!std::filesystem::is_regular_file(path))
             return {"e2e: no script '" + name + "' in " +
                         config_.script_dir.string() + " (e2e list)",
