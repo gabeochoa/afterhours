@@ -284,15 +284,12 @@ inline ShadowMap load_shadow_map(int size = 1024, float bias = 0.002f) {
   map.target.texture.id = raylib::rlLoadTexture(
       nullptr, map.size, map.size, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
       1);
-  map.target.texture.width = map.size;
-  map.target.texture.height = map.size;
-  map.target.texture.mipmaps = 1;
-  map.target.texture.format = raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
   map.target.depth.id = raylib::rlLoadTextureDepth(map.size, map.size, false);
-  map.target.depth.width = map.size;
-  map.target.depth.height = map.size;
-  map.target.depth.mipmaps = 1;
-  map.target.depth.format = raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+  for (auto *texture : {&map.target.texture, &map.target.depth}) {
+    texture->width = texture->height = map.size;
+    texture->mipmaps = 1;
+    texture->format = raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+  }
   raylib::rlFramebufferAttach(map.target.id, map.target.texture.id,
                               raylib::RL_ATTACHMENT_COLOR_CHANNEL0,
                               raylib::RL_ATTACHMENT_TEXTURE2D, 0);
@@ -1000,10 +997,8 @@ inline ShaderStub load_lit_shader(LitShaderOptions) {
                "are raylib-only); returning an empty shader");
   return {};
 }
-inline ShaderStub load_lit_shader(const char * = DEFAULT_LIGHTING) {
-  warn_once(0, "@notimplemented load_lit_shader on this backend (models "
-               "are raylib-only); returning an empty shader");
-  return {};
+inline ShaderStub load_lit_shader(const char *lighting = DEFAULT_LIGHTING) {
+  return load_lit_shader(LitShaderOptions{lighting, false});
 }
 template <typename S, typename V>
 inline void apply_lighting(S, const Lighting &, V) {

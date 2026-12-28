@@ -477,17 +477,17 @@ inline void draw_instanced(Cards &cards, ShaderType shader,
   set("tile", &m.tile, raylib::SHADER_UNIFORM_INT);
   set("steps", &parallax_steps, raylib::SHADER_UNIFORM_INT);
   cards.material.shader = shader;
-  constexpr unsigned int kAlphaToCoverage = 0x809E, kBlend = 0x0BE2;
-  const bool had_coverage = glIsEnabled(kAlphaToCoverage) != 0;
-  const bool had_blend = glIsEnabled(kBlend) != 0;
+  constexpr unsigned int ALPHA_TO_COVERAGE = 0x809E, BLEND = 0x0BE2;
+  const bool had_coverage = glIsEnabled(ALPHA_TO_COVERAGE) != 0;
+  const bool had_blend = glIsEnabled(BLEND) != 0;
   if (options.alpha_to_coverage) {
-    glEnable(kAlphaToCoverage);
-    glDisable(kBlend);
+    glEnable(ALPHA_TO_COVERAGE);
+    glDisable(BLEND);
   }
   raylib::DrawMeshInstanced(cards.quad, cards.material, transforms, count);
   if (options.alpha_to_coverage) {
-    if (!had_coverage) glDisable(kAlphaToCoverage);
-    if (had_blend) glEnable(kBlend);
+    if (!had_coverage) glDisable(ALPHA_TO_COVERAGE);
+    if (had_blend) glEnable(BLEND);
   }
 }
 inline void draw_instanced(Cards &cards, ShaderType shader,
