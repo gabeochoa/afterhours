@@ -61,8 +61,6 @@ public:
                   .element = UICollectionHolder::handle_for(element)});
   }
 
-  void clear_registrations() { registrations_.clear(); }
-
   void open() {
     if (!open_) {
       open_ = true;
