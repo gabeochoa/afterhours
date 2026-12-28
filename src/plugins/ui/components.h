@@ -543,6 +543,18 @@ struct Border {
   Size thickness_compat() const { return top.thickness; }
 };
 
+// The border a text field wears while it holds focus. Uniform on purpose:
+// a focus indicator that's a different weight on each side isn't one, and a
+// full optional<Border> measured 136 bytes in a config copied every frame.
+// Thickness 0 is off, which doesn't mean "no edge" -- the field keeps
+// whatever border or bevel it had at rest, and the caret says it has focus.
+struct TextFocusBorder {
+  Color color{};
+  Size thickness = pixels(2.0f);
+  BorderStyle style = BorderStyle::Solid;
+  bool enabled() const { return thickness.value > 0.f && color.a > 0; }
+};
+
 // Component for entities that have borders
 struct HasBorder : BaseComponent {
   Border border;
@@ -841,6 +853,15 @@ struct HasScrollView : BaseComponent {
   // on its first measure (same sentinel rule as the ends).
   void scroll_to(Vector2Type offset) { jump_to(offset); }
 
+  // One axis only, for a minimap scrub that must not kill the other axis's
+  // momentum or rubber stretch.
+  void scroll_to_axis(Axis axis, float offset) {
+    if (axis == Axis::X)
+      jump_to({offset, scroll_offset.y}, true, false);
+    else
+      jump_to({scroll_offset.x, offset}, false, true);
+  }
+
 private:
   void jump_to(Vector2Type offset, bool x = true, bool y = true) {
     const Vector2Type before = scroll_offset;
@@ -852,10 +873,15 @@ private:
       scroll_offset.y = scroll_target.y = last_eased_offset.y = offset.y;
       scroll_velocity.y = 0.f;
     }
-    if (x && y)
-      clamp_scroll(true);
-    else
-      clamp_scroll();
+    clamp_scroll();
+    // The jumped axes mean the position they name, rubber or not.
+    if (viewport_size.has_value()) {
+      if (x)
+        scroll_offset.x = std::clamp(scroll_offset.x, 0.f, right_offset());
+      if (y)
+        scroll_offset.y = std::clamp(scroll_offset.y, 0.f, bottom_offset());
+      last_eased_offset = scroll_offset;
+    }
     if (scroll_offset.x == scroll_target.x &&
         scroll_offset.y == scroll_target.y)
       scroll_gliding = false;
@@ -1561,6 +1587,14 @@ struct HasStrip : BaseComponent {
   std::optional<size_t> pressed; // the press edge, one pass only
   std::optional<size_t> held;    // where the held press started
   std::optional<size_t> clicked; // released on the item it started on
+  // The pointer itself, 0..1 along the axis and clamped to the strip, for
+  // a caller scrubbing continuously rather than item by item (a minimap).
+  // Present while the strip is hot, which includes a held press dragged
+  // off it -- hence the clamp, and hence held surviving a gap: the press
+  // belongs to the rect, not to whichever item happened to be under it.
+  std::optional<float> pointer_fraction;
+  bool pointer_pressed = false; // the press edge, one pass only
+  bool pointer_held = false;
 
   [[nodiscard]] bool slot_drawable(size_t index) const {
     if (index >= slots.size())
@@ -1607,6 +1641,14 @@ struct HasStrip : BaseComponent {
     }
     return found;
   }
+};
+
+// A minimap's scrub, retained across builds: how far into the viewport
+// the press grabbed, in content pixels, so dragging the viewport rect
+// doesn't first jump it under the cursor.
+struct HasMinimap : BaseComponent {
+  float grab_offset = 0.f;
+  bool scrubbing = false;
 };
 
 // Marker component that enables scissor clipping for children

@@ -66,6 +66,12 @@ template <typename Payload> struct StripResult {
   std::optional<StripHit<Payload>> held;
   /// Released on the item the press started on.
   std::optional<StripHit<Payload>> clicked;
+  /// The pointer 0..1 along the strip, clamped, with its press edge and
+  /// held state against the rect rather than an item -- what a minimap
+  /// scrubs with.
+  std::optional<float> pointer_fraction;
+  bool pointer_pressed = false;
+  bool pointer_held = false;
 
   operator bool() const { return clicked.has_value(); }
   EntityID id() const { return element.id(); }
@@ -190,7 +196,8 @@ auto strip(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
       });
 
   ElementResult element = div(ctx, ep_pair, config);
-  return {element, hovered, pressed, held, clicked};
+  return {element, hovered, pressed, held, clicked, state.pointer_fraction,
+          state.pointer_pressed, state.pointer_held};
 }
 
 } // namespace imm

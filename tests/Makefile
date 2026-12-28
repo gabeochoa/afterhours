@@ -62,6 +62,8 @@ $(shell mkdir -p $(OUT))
 
 ALL_TESTS := \
 	menu_mixed_mark_pixel_test \
+	menu_submenu_injector_test \
+	menu_submenu_pixel_test \
 	prompt_bar_test \
 	subtree_rotation_test \
 	window_events_test \
@@ -376,6 +378,7 @@ lighting_zones_test \
 	event_phases_test \
 	draw_only_test \
 	strip_test \
+	minimap_test \
 	entity_pool_test \
 	level_scope_test \
 	upstream_plugins_test \
@@ -411,6 +414,7 @@ lighting_zones_test \
 	menu_test \
 	color_swatch_test \
 	overlay_placement_test \
+	utility_styled_submenu_test \
 	tooltip_test \
 	delayed_busy_test \
 	progress_bar_test \
@@ -510,7 +514,8 @@ lighting_zones_test \
 	disabled_colours_test \
 	scrollbar_style_test \
 	scrollbar_chrome_test \
-	scroll_marks_test
+	scroll_marks_test \
+	text_focus_border_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
@@ -559,6 +564,8 @@ endif
 
 RAYLIB_TESTS := \
 	menu_mixed_mark_pixel_test \
+	menu_submenu_injector_test \
+	menu_submenu_pixel_test \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
@@ -654,6 +661,7 @@ RAYLIB_TESTS := \
 	segmented_control_test \
 	small_components_test \
 	text_area_test \
+	text_focus_border_test \
 	text_input_test \
 	text_input_on_submit_test \
 	focus_select_on_focus_test \
@@ -697,7 +705,8 @@ RAYLIB_TESTS := \
 	low_level_draw_test \
 	vao_test \
 	scrollbar_chrome_test \
-	scroll_marks_test
+	scroll_marks_test \
+	minimap_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
@@ -753,6 +762,7 @@ $(OUT)/wheel_routing_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test $(OUT)/input_activity_snapshot_test $(OUT)/e2e_gamepad_test $(OUT)/form_binding_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/e2e_right_hold_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/menu_submenu_injector_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/e2e_script_info_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
 
 # Filter to sources: the .d files list every header as a prerequisite, and a
