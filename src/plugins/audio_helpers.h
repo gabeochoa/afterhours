@@ -1234,15 +1234,6 @@ struct OwnedSound {
     alias = false;
     return out;
   }
-
-  void play() const { if (valid()) ::afterhours::PlaySound(handle); }
-  void stop() const { if (valid()) ::afterhours::StopSound(handle); }
-  bool is_playing() const { return valid() && ::afterhours::IsSoundPlaying(handle); }
-  void set_volume(float volume) const {
-    if (valid()) ::afterhours::SetSoundVolume(handle, volume);
-  }
-  void set_pitch(float pitch) const { if (valid()) ::afterhours::SetSoundPitch(handle, pitch); }
-  void set_pan(float pan) const { if (valid()) ::afterhours::SetSoundPan(handle, pan); }
 };
 
 } // namespace afterhours
