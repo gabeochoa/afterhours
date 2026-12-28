@@ -20,6 +20,7 @@
 #include "../core/system.h"
 #include "../developer.h"
 #include "../logging.h"
+#include "math3d.h"
 
 // Vector2Type is defined in developer.h
 
@@ -232,11 +233,8 @@ struct pathfinding : developer::Plugin {
               out.push_back({pos.x + dx, pos.y + dy});
       return out;
     };
-    auto distance = [](Vec2 a, Vec2 b) {
-      return std::hypot(a.x - b.x, a.y - b.y);
-    };
-    return find_path_astar(from, to, is_walkable, neighbors, distance,
-                           distance);
+    return find_path_astar(from, to, is_walkable, neighbors,
+                           vector2_distance, vector2_distance);
   }
 
   // Component that provides walkability data (optional)
