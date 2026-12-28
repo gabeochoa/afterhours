@@ -227,7 +227,9 @@ Use `ComponentConfig{}.with_image_tint({255, 120, 60, 200})` with `image`, `spri
 
 ## Text visibility assertions
 
-`expect_text "Label"` accepts a label whose bounds overlap the window and all ancestor clips by at least one pixel. `expect_text_fully_visible "Label"` requires its entire label bounds inside that area. Both use substring matching and work with immediate and batched rendering, including composed styled labels. These are bounds checks, not tests for glyph occlusion by another widget.
+`expect_text "Label"` accepts a label whose bounds overlap the window and all ancestor clips by at least one pixel and still have some part nothing opaque was painted over. `expect_text_fully_visible "Label"` requires its entire label bounds inside that area, with nothing over any of it. Both use substring matching and work with immediate and batched rendering, including composed styled labels.
+
+Occlusion is paint order, not layer arithmetic: an entry carries its layer, entity, and sequence, and both renderers register a widget's background fill — flat or gradient, every stop opaque after hover and effective opacity, clipped to its scissor — when they paint it, so a later sibling covers a label the way a higher layer does. `VisibleTextRegistry::coverage(entry)` answers `Visible`, `PartiallyOccluded`, or `Occluded`, and `entries()` and `occluders()` say who covered what. A translucent scrim dims words without taking them, so contrast is a pixel assertion's job. A rounded fill registers the cross it certainly covers, not the square its corners were cut from. Rotated, shaded, blended, and blurred fills, images and textures, borders, shadows, and custom draws are not occluders; a custom draw that covers its rect calls `register_occluder` or `register_rounded_occluder` while it draws. The bounds judged are the label's, not the glyphs', so a popover over the empty half of a wide label makes it partially occluded.
 
 Use `assert_ui row_name text="Label"` to check the label's value even when it is clipped or hidden. Custom draw code using `register_text` asserts visibility itself; use `register_text_in_clip` when it has clipping bounds.
 

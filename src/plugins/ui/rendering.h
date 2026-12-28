@@ -984,15 +984,8 @@ namespace detail {
 // them without pulling in a graphics backend.
 
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-inline void register_label_for_testing(const Entity &entity,
-                                       const std::string &text,
-                                       RectangleType bounds,
-                                       float screen_width, float screen_height) {
-  if (!testing::test_input::detail::test_mode) return;
-  // A watermelon should read as one in a dump, not as U+FFFC.
-  std::string readable = text;
-  if (entity.has<HasLabel>() && has_inline_objects(entity.get<HasLabel>().spans))
-    readable = inline_alt_text(entity.get<HasLabel>().spans);
+inline RectangleType testing_viewport(const Entity &entity, float screen_width,
+                                      float screen_height) {
   RectangleType viewport{0.f, 0.f, screen_width, screen_height};
   const auto [has_clip, clip] = compute_intersected_clip_rect(entity);
   if (has_clip) {
@@ -1003,9 +996,57 @@ inline void register_label_for_testing(const Entity &entity,
         static_cast<float>(static_cast<int>(clip.height))};
     viewport = intersect_rects(viewport, scissor);
   }
+  return viewport;
+}
+
+inline void register_label_for_testing(const Entity &entity,
+                                       const std::string &text,
+                                       RectangleType bounds, int layer,
+                                       float screen_width, float screen_height) {
+  if (!testing::test_input::detail::test_mode) return;
+  std::string readable = text;
+  if (entity.has<HasLabel>() && has_inline_objects(entity.get<HasLabel>().spans))
+    readable = inline_alt_text(entity.get<HasLabel>().spans);
+  const RectangleType viewport =
+      testing_viewport(entity, screen_width, screen_height);
   testing::VisibleTextRegistry::instance().register_text_in_clip(
-      readable, bounds.x, bounds.y, bounds.width, bounds.height,
-      viewport.x, viewport.y, viewport.width, viewport.height);
+      readable, bounds.x, bounds.y, bounds.width, bounds.height, viewport.x,
+      viewport.y, viewport.width, viewport.height, layer,
+      static_cast<int>(entity.id));
+}
+
+inline void register_fill_for_testing(const Entity &entity, RectangleType rect,
+                                      bool opaque, float roundness,
+                                      const std::bitset<4> &corners,
+                                      float rotation, int layer,
+                                      float screen_width,
+                                      float screen_height) {
+  if (!opaque || rotation != 0.f ||
+      !testing::test_input::detail::test_mode)
+    return;
+  if (entity.has<HasBlend>() ||
+      (entity.has<HasShader>() && entity.get<HasShader>().shader) ||
+      (entity.has<HasBlur>() && entity.get<HasBlur>().radius > 0.f))
+    return;
+  const RectangleType clipped = intersect_rects(
+      rect, testing_viewport(entity, screen_width, screen_height));
+  if (clipped.width <= 0.f || clipped.height <= 0.f) return;
+  // Drawn-rect radius; clipping stays conservative.
+  const float radius = corners.any()
+                           ? roundness * std::min(rect.width, rect.height) *
+                                 0.5f
+                           : 0.f;
+  testing::VisibleTextRegistry::instance().register_rounded_occluder(
+      clipped.x, clipped.y, clipped.width, clipped.height, radius, layer,
+      static_cast<int>(entity.id));
+}
+
+inline bool gradient_is_opaque(const GradientFill &fill) {
+  return fill.from.a == 255 && fill.to.a == 255 &&
+         std::all_of(fill.inner_stops.begin(), fill.inner_stops.end(),
+                     [](const GradientStop &stop) {
+                       return stop.color.a == 255;
+                     });
 }
 #endif
 
@@ -2193,6 +2234,12 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         draw_rectangle_rounded_gradient(rect, roundness, segments,
                                         corner_settings, fill->stops(),
                                         fill->horizontal);
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+      detail::register_fill_for_testing(
+          entity, rect, detail::gradient_is_opaque(*fill), roundness,
+          corner_settings, rotation, cmp.render_layer, context.screen_width,
+          context.screen_height);
+#endif
     }
     if (entity.has<HasColor>() && !entity.has<HasGradient>()) {
       Color col = entity.template get<HasColor>().color();
@@ -2212,6 +2259,12 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       if (col.a > 0) {
         draw_rectangle_rounded(detail::fill_rect_for(entity, draw_rect),
                                roundness, segments, col, corner_settings);
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+        detail::register_fill_for_testing(
+            entity, detail::fill_rect_for(entity, draw_rect), col.a == 255,
+            roundness, corner_settings, rotation, cmp.render_layer,
+            context.screen_width, context.screen_height);
+#endif
       }
     }
 
@@ -2411,7 +2464,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       }
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
       detail::register_label_for_testing(entity, hasLabel.label, label_rect,
-                                         context.screen_width, context.screen_height);
+                                         cmp.render_layer, context.screen_width,
+                                         context.screen_height);
 #endif
     }
 
@@ -2982,12 +3036,20 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     }
 
     if (const auto fill =
-            detail::gradient_fill_for(context, entity, effective_opacity))
+            detail::gradient_fill_for(context, entity, effective_opacity)) {
       buffer.add_gradient_rectangle(
           detail::fill_rect_for(entity, draw_rect), fill->from, fill->to,
           fill->horizontal, layer, entity.id, rotation, world_center_x,
           world_center_y, roundness, segments, corner_settings,
           fill->inner_stops);
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+      // Collection is paint order (stable sort).
+      detail::register_fill_for_testing(
+          entity, detail::fill_rect_for(entity, draw_rect),
+          detail::gradient_is_opaque(*fill), roundness, corner_settings,
+          rotation, layer, context.screen_width, context.screen_height);
+#endif
+    }
 
     // Background color
     if (entity.has<HasColor>() && !entity.has<HasGradient>()) {
@@ -3010,6 +3072,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             detail::fill_rect_for(entity, draw_rect), col, roundness, segments,
             corner_settings, layer, entity.id, rotation, world_center_x,
             world_center_y);
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+        detail::register_fill_for_testing(
+            entity, detail::fill_rect_for(entity, draw_rect), col.a == 255,
+            roundness, corner_settings, rotation, layer,
+            context.screen_width, context.screen_height);
+#endif
       }
     }
 
@@ -3479,8 +3547,10 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         RectangleType visibility_bounds = detail::apply_text_offset(
             text_rect, hasLabel.alignment, hasLabel.text_x_offset,
             hasLabel.text_y_offset);
-        detail::register_label_for_testing(entity, hasLabel.label, visibility_bounds,
-                                           context.screen_width, context.screen_height);
+        detail::register_label_for_testing(entity, hasLabel.label,
+                                           visibility_bounds, layer,
+                                           context.screen_width,
+                                           context.screen_height);
 #endif
       }
     }
