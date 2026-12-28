@@ -720,13 +720,15 @@ private:
     return hash;
   }
 
-  static void file_group_append_u64(std::string &out, std::uint64_t value) {
+public:
+  // Little-endian binary fields, shared by file groups and save headers.
+  static void append_u64_le(std::string &out, std::uint64_t value) {
     for (int i = 0; i < 8; i++)
       out.push_back(static_cast<char>((value >> (8 * i)) & 0xFF));
   }
 
   static std::optional<std::uint64_t>
-  file_group_read_u64(std::string_view bytes, std::size_t &pos,
+  read_u64_le(std::string_view bytes, std::size_t &pos,
                       std::size_t end) {
     if (pos > end || end - pos < 8)
       return std::nullopt;
@@ -740,9 +742,9 @@ private:
   }
 
   static std::optional<std::string_view>
-  file_group_read_field(std::string_view bytes, std::size_t &pos,
+  read_length_prefixed(std::string_view bytes, std::size_t &pos,
                         std::size_t end) {
-    const auto length = file_group_read_u64(bytes, pos, end);
+    const auto length = read_u64_le(bytes, pos, end);
     if (!length || *length > end - pos)
       return std::nullopt;
     const std::string_view field =
@@ -751,6 +753,7 @@ private:
     return field;
   }
 
+private:
   // afterhours-file-group/1\n, member count, then a length-prefixed UTF-8
   // path and contents for each member, then the commit marker and a checksum
   // over everything before it. Paths travel as UTF-8 because string() would
@@ -761,17 +764,17 @@ private:
     for (const auto &write : group)
       total += write.path.u8string().size() + write.content.size() + 16;
     out.reserve(total);
-    file_group_append_u64(out, group.size());
+    append_u64_le(out, group.size());
     for (const auto &write : group) {
       const std::u8string path = write.path.u8string();
-      file_group_append_u64(out, path.size());
+      append_u64_le(out, path.size());
       out.append(reinterpret_cast<const char *>(path.data()), path.size());
-      file_group_append_u64(out, write.content.size());
+      append_u64_le(out, write.content.size());
       out.append(write.content);
     }
     out.append(FILE_GROUP_COMMIT);
     const std::uint64_t checksum = file_group_checksum(out);
-    file_group_append_u64(out, checksum);
+    append_u64_le(out, checksum);
     return out;
   }
 
@@ -820,20 +823,20 @@ private:
       return refuse(FileGroupRecovery::Corrupt,
                     "the journal has no commit marker where one belongs");
     std::size_t at = bytes.size() - 8;
-    const auto stored = file_group_read_u64(bytes, at, bytes.size());
+    const auto stored = read_u64_le(bytes, at, bytes.size());
     if (!stored ||
         *stored != file_group_checksum(bytes.substr(0, bytes.size() - 8)))
       return refuse(FileGroupRecovery::Corrupt, "the checksum doesn't match");
 
     std::size_t pos = newline + 1;
-    const auto count = file_group_read_u64(bytes, pos, entries_end);
+    const auto count = read_u64_le(bytes, pos, entries_end);
     if (!count || *count == 0 || *count > (entries_end - pos) / 16)
       return refuse(FileGroupRecovery::Corrupt,
                     "the member count doesn't fit the journal");
     result.writes.reserve(static_cast<std::size_t>(*count));
     for (std::uint64_t i = 0; i < *count; i++) {
-      const auto path = file_group_read_field(bytes, pos, entries_end);
-      const auto content = file_group_read_field(bytes, pos, entries_end);
+      const auto path = read_length_prefixed(bytes, pos, entries_end);
+      const auto content = read_length_prefixed(bytes, pos, entries_end);
       if (!path || !content || path->empty())
         return refuse(FileGroupRecovery::Corrupt,
                       "a member doesn't fit the journal");
