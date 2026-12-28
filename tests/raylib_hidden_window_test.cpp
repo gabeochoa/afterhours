@@ -27,17 +27,17 @@ int main() {
   cfg.start_hidden = true;
   cfg.frame = [&] {
     ++frames;
-    check(!g::window_is_hidden(),
+    check(!g::is_window_hidden(),
           "headless has no window to hide, start_hidden is not claimed");
     g::hide_window();
-    check(g::window_is_hidden(), "hide_window records hidden");
+    check(g::is_window_hidden(), "hide_window records hidden");
     g::show_window();
-    check(!g::window_is_hidden(), "show_window records visible");
+    check(!g::is_window_hidden(), "show_window records visible");
     g::request_quit();
   };
   g::run(cfg);
   check(frames == 1, "frame ran");
-  check(!g::window_is_hidden(), "shown state survives the run");
+  check(!g::is_window_hidden(), "shown state survives the run");
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   return failures ? 1 : 0;
 }

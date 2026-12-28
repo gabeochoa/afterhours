@@ -14,11 +14,11 @@ int main() {
   cfg.width = 64; cfg.height = 48; cfg.start_hidden = true;
   cfg.frame = [&] {
     ++frames;
-    check(!g::window_is_hidden(), "headless has no window to hide");
+    check(!g::is_window_hidden(), "headless has no window to hide");
     g::hide_window();
-    check(g::window_is_hidden(), "hide_window records hidden");
+    check(g::is_window_hidden(), "hide_window records hidden");
     g::show_window();
-    check(!g::window_is_hidden(), "show_window records visible");
+    check(!g::is_window_hidden(), "show_window records visible");
     g::request_quit();
   };
   g::run(cfg);

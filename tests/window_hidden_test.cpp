@@ -11,9 +11,9 @@ int main() {
   g::RunConfig run; run.start_hidden = true;
   check(run.start_hidden, "RunConfig carries start_hidden");
   g::note_window_hidden(true);
-  check(g::window_is_hidden(), "hidden state records true");
+  check(g::detail::window_hidden_storage(), "hidden state records true");
   g::note_window_hidden(false);
-  check(!g::window_is_hidden(), "show state records false");
+  check(!g::detail::window_hidden_storage(), "show state records false");
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   return failures ? 1 : 0;
 }
