@@ -253,11 +253,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                    .without_border()
                    .with_label(item.label)
                    .with_disabled(item.disabled);
-    const bool caller_set_padding =
-        config.padding_explicitly_set || config.padding.top.dim != Dim::None ||
-        config.padding.left.dim != Dim::None ||
-        config.padding.bottom.dim != Dim::None ||
-        config.padding.right.dim != Dim::None;
+    const bool caller_set_padding = !detail::padding_is_unset(config);
     if (!config.padding_is_default && caller_set_padding)
       row.with_padding(config.padding);
     detail::pad_button_if_unset(row);
