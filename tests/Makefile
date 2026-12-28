@@ -64,6 +64,7 @@ ALL_TESTS := \
 	prompt_bar_test \
 	subtree_rotation_test \
 	subtree_scale_test \
+	transform_projection_test \
 	window_events_test \
 	text_input_no_host_enum_test \
 	scroll_logical_anchor_test \
@@ -564,6 +565,7 @@ RAYLIB_TESTS := \
 	prompt_bar_test \
 	subtree_rotation_test \
 	subtree_scale_test \
+	transform_projection_test \
 	font_unload_manager_test \
 	border_width_test \
 	ui_glow_test \

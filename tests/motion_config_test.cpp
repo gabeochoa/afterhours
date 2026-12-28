@@ -206,7 +206,7 @@ int main() {
           "later frames keep appear's colour as the rest instead of the config colour");
   }
 
-  check(kMotionProperties == 9 &&
+  check(kMotionProperties == 19 &&
             kMotionProperties == magic_enum::enum_count<MotionProperty>(),
         "kMotionProperties comes from magic_enum, no Count sentinel");
 
