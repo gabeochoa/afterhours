@@ -44,9 +44,7 @@ inline bool update_raw_text_edit(RawTextEdit &s, float dt) {
   const bool word_mod = input::is_key_down(keys::LEFT_CONTROL) ||
                         input::is_key_down(keys::RIGHT_CONTROL);
 #endif
-  auto pressed_repeat = [](int key) {
-    return input::is_key_pressed(key) || input::is_key_pressed_repeat(key);
-  };
+  auto pressed_repeat = input::is_key_pressed_or_repeat;
   auto navigate = [&](auto move) {
     if (shift) {
       if (!s.selection_anchor) s.selection_anchor = s.cursor_position;

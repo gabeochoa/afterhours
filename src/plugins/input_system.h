@@ -1085,6 +1085,10 @@ struct input : developer::Plugin {
         bool operator==(const KeyChord &) const = default;
     };
 
+    static bool is_key_pressed_or_repeat(const KeyCode keycode) {
+        return is_key_pressed(keycode) || is_key_pressed_repeat(keycode);
+    }
+
     static uint8_t get_current_modifiers() {
         uint8_t mods = 0;
         if (is_key_down(keys::LEFT_SHIFT) || is_key_down(keys::RIGHT_SHIFT))
