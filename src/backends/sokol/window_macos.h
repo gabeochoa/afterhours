@@ -146,7 +146,7 @@ inline void window_did_resize_and_draw(id delegate, SEL selector,
     return;
   window.backgroundColor =
       [NSColor colorWithSRGBRed:0 green:0 blue:0 alpha:1];
-  MTKView *view = (MTKView *)window.contentView;
+  MTKView *view = metal_view();
   if (!view)
     return;
   drawing_for_resize() = true;
