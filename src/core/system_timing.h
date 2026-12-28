@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../config.h"
+
 #ifndef AFTERHOURS_ENABLE_PROFILING
 #define AFTERHOURS_ENABLE_PROFILING 0
 #endif
