@@ -6,6 +6,8 @@
 #include "../core/base_component.h"
 #include "../core/system.h"
 #include "../developer.h"
+#include "../rect.h"
+#include "math_helpers.h"
 #include "../warn_once.h"
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
 #include "../graphics.h"
@@ -75,9 +77,7 @@ struct camera : developer::Plugin {
       if (world.width <= 0.f || world.height <= 0.f) return;
       rotation = 0.f;
       zoom = std::min(w / world.width, h / world.height);
-      centre_on({world.x + world.width * 0.5f,
-                 world.y + world.height * 0.5f},
-                screen);
+      centre_on(rect::center(world), screen);
     }
 
     void zoom_to_cursor(Vector2Type cursor, float factor, float min_zoom,
@@ -104,9 +104,8 @@ struct camera : developer::Plugin {
 
     void follow(Vector2Type world, float dt, float rate) {
       if (dt <= 0.f || rate <= 0.f) return;
-      const float t = 1.f - std::exp(-rate * dt);
-      target.x += (world.x - target.x) * t;
-      target.y += (world.y - target.y) * t;
+      target.x = math::damp(target.x, world.x, rate, dt);
+      target.y = math::damp(target.y, world.y, rate, dt);
     }
 
   };
