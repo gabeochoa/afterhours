@@ -316,6 +316,7 @@ lighting_zones_test \
 	grapheme_edit_test \
 	entity_mapping_test \
 	collection_binding_test \
+	c_api_world_test \
 	files_atomic_write_test \
 	files_file_group_test \
 	files_confined_path_test \
@@ -644,6 +645,7 @@ RAYLIB_TESTS := \
 	window_state_runconfig_test \
 	harness_spellings_test \
 	fixed_timestep_test \
+	c_api_world_test \
 	time_scale_substeps_test \
 	audio_lifecycle_test \
 	sound_playback_test \
@@ -732,6 +734,15 @@ $(OUT)/e2e_script_info_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_T
 # bare $^ would hand them all to clang. .cc is the sokol implementation TU.
 $(OUT)/%: %.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $(filter %.cpp %.cc %.o,$^) $(LDFLAGS_T) -o $@
+
+AH_C_OBJ := $(OUT)/afterhours_c.o
+$(AH_C_OBJ): ../src/afterhours_c.cpp ../src/afterhours_c.h
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) -c $< -o $@
+
+$(OUT)/c_api_world_consumer.o: c_api_world_consumer.c ../src/afterhours_c.h
+	$(CC) -std=c11 -Wall -Wextra -Wpedantic -Werror -g -c $< -o $@
+
+$(OUT)/c_api_world_test: $(AH_C_OBJ) $(OUT)/c_api_world_consumer.o
 
 YYJSON_OBJ := $(OUT)/yyjson.o
 $(YYJSON_OBJ): ../vendor/yyjson/yyjson.c ../vendor/yyjson/yyjson.h
