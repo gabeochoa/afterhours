@@ -6,9 +6,18 @@
 #include "../../capture.h"
 #include "budget.h"
 #include "../../developer.h"
+#include "../../low_level_state.h"
 #include "../../plugins/color.h"
 
 namespace afterhours {
+
+namespace detail_lowlevel {
+inline bool backend_clear_depth() {
+  capture::record("clear_depth", RectangleType{0, 0, 0, 0},
+                  Color{255, 255, 255, 255}, "");
+  return true;
+}
+} // namespace detail_lowlevel
 
 // Headless 3D: draws record through capture::record (ops visible to
 // expect_drawn) instead of logging @notimplemented; projection math is
@@ -61,6 +70,15 @@ inline void draw_cylinder_ex(Vector3Type start, Vector3Type, float, float,
 }
 inline void draw_ellipse_3d(Vector3Type center, float, float, Color c) {
   detail_mesh::record_at("ellipse_3d", center, c);
+}
+// Recorded as one ring, not as the quads a real backend draws. See the
+// raylib version for what the radii and thickness mean.
+inline void draw_ellipse_outline_3d(Vector3Type center, float radius_x,
+                                    float radius_z, float thickness, Color c,
+                                    int = 24) {
+  if (radius_x <= 0.f || radius_z <= 0.f || thickness <= 0.f)
+    return;
+  detail_mesh::record_at("ellipse_outline_3d", center, c);
 }
 inline void draw_line_3d(Vector3Type a, Vector3Type, Color c) {
   detail_mesh::record_at("line_3d", a, c);
@@ -132,6 +150,33 @@ inline void draw_mesh_triangles(MeshType &mesh, MatrixType transform,
   if (triangle_count <= 0)
     return;
   draw_mesh(mesh, transform, tint);
+}
+
+namespace detail_3d {
+// No GPU to sample anything with, so the honest answer is an accounted
+// draw the capture list can see, never invented pixels. Zero-sized
+// textures and empty geometry still read as not drawable.
+inline bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
+                                   MatrixType, Color) {
+  if (texture.width <= 0.f || texture.height <= 0.f ||
+      mesh.triangle_count() == 0 ||
+      !mesh_uploadable(mesh, false))
+    return false;
+  psx::budget::add_primitives(mesh.triangle_count());
+  return true;
+}
+} // namespace detail_3d
+
+inline void draw_mesh_textured(MeshType &mesh, TextureType texture,
+                               MatrixType transform, Color tint) {
+  auto it = detail_mesh::registry().find(mesh.id);
+  if (it == detail_mesh::registry().end() ||
+      !detail_3d::draw_textured_cpu_mesh(*it->second, texture, transform,
+                                         tint))
+    return;
+  detail_mesh::record_at(
+      "mesh_textured",
+      Vector3Type{transform.m12, transform.m13, transform.m14}, tint);
 }
 
 inline BoundingBoxType get_mesh_bounding_box(MeshType &mesh) {

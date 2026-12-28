@@ -76,6 +76,45 @@ inline void draw_ellipse_3d(raylib::Vector3 center, float radius_x,
   }
 }
 
+// A hollow ellipse on the XZ plane, for splashes, selection circles and
+// range rings. radius_x/radius_z name the middle of the band -- the same
+// radii draw_ellipse_3d would fill to -- and thickness is how wide the
+// band is in world units, because a one-pixel line disappears at game
+// distance. It's quads rather than lines for the same reason. The inner
+// radii come from shrinking each radius by half the thickness, which is
+// exactly uniform on the axes and drifts a little between them on a very
+// flat ellipse; a true offset curve isn't worth it for a ripple.
+// Segments defaults to the filled version's 24.
+inline void draw_ellipse_outline_3d(Vector3Type center, float radius_x,
+                                    float radius_z, float thickness, Color c,
+                                    int segments = 24) {
+  if (radius_x <= 0.f || radius_z <= 0.f || thickness <= 0.f)
+    return;
+  segments = std::max(segments, 3);
+  capture::record("ellipse_outline_3d",
+                  RectangleType{center.x - radius_x, center.z - radius_z,
+                                radius_x * 2, radius_z * 2},
+                  c, "");
+  const float half = thickness / 2.f;
+  const float ox = radius_x + half, oz = radius_z + half;
+  const float ix = std::max(radius_x - half, 0.f);
+  const float iz = std::max(radius_z - half, 0.f);
+  const auto point = [&](float rx, float rz, float a) {
+    return raylib::Vector3{center.x + rx * std::cos(a), center.y,
+                           center.z + rz * std::sin(a)};
+  };
+  for (int i = 0; i < segments; i++) {
+    const float a0 = 360.f * static_cast<float>(i) / segments * DEG2RAD;
+    const float a1 = 360.f * static_cast<float>(i + 1) / segments * DEG2RAD;
+    // Same winding as the filled fan above, so backface culling treats
+    // both as facing up.
+    const auto o0 = point(ox, oz, a0), o1 = point(ox, oz, a1);
+    const auto i0 = point(ix, iz, a0), i1 = point(ix, iz, a1);
+    raylib::DrawTriangle3D(o1, o0, i0, c);
+    raylib::DrawTriangle3D(o1, i0, i1, c);
+  }
+}
+
 inline void draw_line_3d(raylib::Vector3 a, raylib::Vector3 b, Color c) {
   raylib::DrawLine3D(a, b, c);
 }
@@ -182,10 +221,22 @@ inline MeshType upload_mesh(const CpuMesh &cpu) {
   return mesh;
 }
 
+namespace detail_mesh {
+// The one default material both mesh draws borrow. It is never unloaded,
+// on purpose: raylib's UnloadMaterial unloads every map's texture along
+// with the material, so unloading a material that merely pointed at a
+// caller's atlas would free the atlas out from under the game. That trap
+// is why games shouldn't build this material themselves.
+inline raylib::Material &default_material() {
+  static raylib::Material material = raylib::LoadMaterialDefault();
+  return material;
+}
+} // namespace detail_mesh
+
 inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
   capture::record("mesh", RectangleType{transform.m12, transform.m14, 0, 0},
                   tint, "");
-  static raylib::Material material = raylib::LoadMaterialDefault();
+  raylib::Material &material = detail_mesh::default_material();
   material.maps[raylib::MATERIAL_MAP_DIFFUSE].color = tint;
   raylib::DrawMesh(mesh, material, transform);
 }
@@ -210,6 +261,73 @@ inline void draw_mesh_triangles(MeshType &mesh, MatrixType transform,
   mesh.triangleCount = total;
   mesh.vertexCount = vertices;
 }
+// Draw an uploaded mesh with the caller's texture and no caller-built
+// material. The texture stays the caller's: the borrowed default material
+// points at it only for the length of the draw and puts its own white
+// texture back afterwards, so nothing here can unload it, and unloading
+// the mesh later
+// can't either. An empty texture or mesh draws nothing rather than a
+// white mesh that looks like a texture that failed to decode.
+inline void draw_mesh_textured(MeshType &mesh, TextureType texture,
+                               MatrixType transform, Color tint) {
+  if (mesh.vertexCount <= 0 || texture.id == 0)
+    return;
+  capture::record("mesh_textured",
+                  RectangleType{transform.m12, transform.m14, 0, 0}, tint,
+                  "");
+  raylib::Material &material = detail_mesh::default_material();
+  auto &diffuse = material.maps[raylib::MATERIAL_MAP_DIFFUSE];
+  // The default material's diffuse texture is raylib's white texel, and
+  // clearing it turns every later plain mesh black. Put back exactly what
+  // was there rather than guessing.
+  const TextureType previous = diffuse.texture;
+  diffuse.texture = texture;
+  diffuse.color = tint;
+  raylib::DrawMesh(mesh, material, transform);
+  diffuse.texture = previous;
+  diffuse.color = Color{255, 255, 255, 255};
+}
+
+namespace detail_3d {
+inline bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
+                                   MatrixType transform, Color tint) {
+  if (texture.id == 0 || mesh.triangle_count() == 0 ||
+      !mesh_uploadable(mesh, false))
+    return false;
+  raylib::rlCheckRenderBatchLimit(mesh.triangle_count() * 3);
+  raylib::rlBegin(RL_TRIANGLES);
+  // After rlBegin, not before: rlgl resets the batch to its default white
+  // texture whenever the draw mode changes, so a texture set first would
+  // be silently dropped and the shape would render in its bare tint.
+  raylib::rlSetTexture(texture.id);
+  raylib::rlColor4ub(tint.r, tint.g, tint.b, tint.a);
+  for (int t = 0; t < mesh.triangle_count(); t++)
+    for (int k = 0; k < 3; k++) {
+      const std::size_t i = mesh_corner(mesh, t, k);
+      if (!mesh.colors.empty()) {
+        const Color c = tinted(mesh.colors[i], tint);
+        raylib::rlColor4ub(c.r, c.g, c.b, c.a);
+      }
+      const Vector3Type v = transform_point(transform, mesh.vertices[i]);
+      const Vector3Type n = transform_direction(
+          transform, i < mesh.normals.size() ? mesh.normals[i]
+                                             : Vector3Type{0, 1, 0});
+      const Vector2Type tc =
+          i < mesh.texcoords.size() ? mesh.texcoords[i] : Vector2Type{0, 0};
+      raylib::rlNormal3f(n.x, n.y, n.z);
+      raylib::rlTexCoord2f(tc.x, tc.y);
+      raylib::rlVertex3f(v.x, v.y, v.z);
+    }
+  raylib::rlEnd();
+  raylib::rlSetTexture(0);
+  // Flush while the caller's 3D matrices and depth state are still the
+  // live ones. Left in the batch, these triangles otherwise draw whenever
+  // raylib next decides to flush, which is how a cube loses its hidden
+  // faces to whichever face happened to be emitted last.
+  raylib::rlDrawRenderBatchActive();
+  return true;
+}
+} // namespace detail_3d
 
 inline BoundingBoxType get_mesh_bounding_box(MeshType &mesh) {
   return raylib::GetMeshBoundingBox(mesh);

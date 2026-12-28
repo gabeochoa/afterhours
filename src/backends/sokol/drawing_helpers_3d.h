@@ -373,6 +373,45 @@ inline void draw_ellipse_3d(Vector3Type center, float radius_x, float radius_z,
   sgl_end();
 }
 
+// A hollow ellipse on the XZ plane, for splashes, selection circles and
+// range rings. radius_x/radius_z name the middle of the band -- the same
+// radii draw_ellipse_3d would fill to -- and thickness is how wide the
+// band is in world units, because a one-pixel line disappears at game
+// distance. It's quads rather than lines for the same reason. The inner
+// radii come from shrinking each radius by half the thickness, which is
+// exactly uniform on the axes and drifts a little between them on a very
+// flat ellipse; a true offset curve isn't worth it for a ripple.
+// Segments defaults to the filled version's 24.
+inline void draw_ellipse_outline_3d(Vector3Type center, float radius_x,
+                                    float radius_z, float thickness, Color c,
+                                    int segments = 24) {
+  if (radius_x <= 0.f || radius_z <= 0.f || thickness <= 0.f)
+    return;
+  segments = std::max(segments, 3);
+  capture::record("ellipse_outline_3d",
+                  RectangleType{center.x - radius_x, center.z - radius_z,
+                                radius_x * 2, radius_z * 2},
+                  c, "");
+  const float half = thickness / 2.f;
+  const float ox = radius_x + half, oz = radius_z + half;
+  const float ix = std::max(radius_x - half, 0.f);
+  const float iz = std::max(radius_z - half, 0.f);
+  const auto vertex = [&](float rx, float rz, float a) {
+    sgl_v3f(center.x + rx * cosf(a), center.y, center.z + rz * sinf(a));
+  };
+  detail_3d::set_color(c);
+  sgl_begin_triangles();
+  for (int i = 0; i < segments; i++) {
+    const float a0 = 2.f * detail_3d::PI * static_cast<float>(i) / segments;
+    const float a1 =
+        2.f * detail_3d::PI * static_cast<float>(i + 1) / segments;
+    // One batch for the whole ring, in the filled fan's winding.
+    vertex(ox, oz, a0); vertex(ox, oz, a1); vertex(ix, iz, a1);
+    vertex(ox, oz, a0); vertex(ix, iz, a1); vertex(ix, iz, a0);
+  }
+  sgl_end();
+}
+
 inline void draw_line_3d(Vector3Type a, Vector3Type b, Color c) {
   detail_3d::set_color(c);
   sgl_begin_lines();
@@ -506,13 +545,17 @@ inline void quad(Camera3D &cam, TextureType texture, RectangleType source,
   const float u1 = (source.x + source.width) / tw;
   const float v1 = (source.y + source.height) / th;
   const float uv[4][2] = {{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}};
+  // Binding alone samples nothing: sokol-gl keeps texturing as a separate
+  // enable, the way the 2D texture draws already treat it. Without this
+  // the billboard rendered in its bare tint.
+  sgl_enable_texture();
   sgl_texture({texture.view_id}, {texture.sampler_id});
   detail_3d::set_color(tint);
   sgl_begin_quads();
   for (int i = 0; i < 4; i++)
     sgl_v3f_t2f(p[i].x, p[i].y, p[i].z, uv[i][0], uv[i][1]);
   sgl_end();
-  sgl_texture({}, {});
+  sgl_disable_texture();
 }
 } // namespace detail_billboard
 
@@ -548,6 +591,46 @@ inline MeshType upload_mesh(const CpuMesh &cpu) {
   return MeshType{id};
 }
 
+namespace detail_3d {
+// The first `wanted` triangles, indexed or not, with vertex colours
+// multiplying the tint. Plain and textured draws share it, so a coloured
+// mesh can't lose its colours by gaining a texture.
+inline void emit_triangles(const CpuMesh &cpu, MatrixType transform,
+                           Color tint, int wanted) {
+  wanted = std::max(0, std::min(wanted, cpu.triangle_count()));
+  if (wanted == 0)
+    return;
+  set_color(tint);
+  sgl_begin_triangles();
+  for (int t = 0; t < wanted; t++)
+    for (int k = 0; k < 3; k++) {
+      const std::size_t i = mesh_corner(cpu, t, k);
+      if (!cpu.colors.empty())
+        set_color(tinted(cpu.colors[i], tint));
+      const Vector3Type v = transform_point(transform, cpu.vertices[i]);
+      const Vector2Type tc =
+          i < cpu.texcoords.size() ? cpu.texcoords[i] : Vector2Type{0, 0};
+      sgl_v3f_t2f(v.x, v.y, v.z, tc.x, tc.y);
+    }
+  sgl_end();
+}
+
+// Sokol-gl was never the obstacle here: the 2D texture draws already
+// enable texturing and bind a view and sampler, and the mesh path already
+// emitted texcoords nobody sampled.
+inline bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
+                                   MatrixType transform, Color tint) {
+  if (texture.view_id == 0 || texture.sampler_id == 0 ||
+      mesh.triangle_count() == 0 || !mesh_uploadable(mesh, false))
+    return false;
+  sgl_enable_texture();
+  sgl_texture({texture.view_id}, {texture.sampler_id});
+  emit_triangles(mesh, transform, tint, mesh.triangle_count());
+  sgl_disable_texture();
+  return true;
+}
+} // namespace detail_3d
+
 inline void draw_mesh_triangles(MeshType &mesh, MatrixType transform,
                                 Color tint, int triangle_count) {
   capture::record("mesh", RectangleType{transform.m12, transform.m14, 0, 0},
@@ -555,32 +638,22 @@ inline void draw_mesh_triangles(MeshType &mesh, MatrixType transform,
   auto it = detail_mesh::registry().find(mesh.id);
   if (it == detail_mesh::registry().end())
     return;
-  const CpuMesh &cpu = *it->second;
-  const int wanted =
-      std::max(0, std::min(triangle_count, cpu.triangle_count()));
-  if (wanted == 0)
+  detail_3d::emit_triangles(*it->second, transform, tint, triangle_count);
+}
+
+// The caller's texture, bound only for this draw and unbound after it.
+// Nothing here owns or releases it, and an empty texture or an unloaded
+// mesh draws nothing.
+inline void draw_mesh_textured(MeshType &mesh, TextureType texture,
+                               MatrixType transform, Color tint) {
+  auto it = detail_mesh::registry().find(mesh.id);
+  if (it == detail_mesh::registry().end())
     return;
-  detail_3d::set_color(tint);
-  sgl_begin_triangles();
-  for (int t = 0; t < wanted; t++)
-    for (int k = 0; k < 3; k++) {
-      const std::size_t i = detail_3d::mesh_corner(cpu, t, k);
-      // Vertex colours multiply the tint, which is what raylib's default
-      // shader does with colDiffuse. Uncoloured meshes never touch the
-      // colour again after the tint above.
-      if (!cpu.colors.empty())
-        detail_3d::set_color(Color{
-            static_cast<unsigned char>(cpu.colors[i].r * tint.r / 255),
-            static_cast<unsigned char>(cpu.colors[i].g * tint.g / 255),
-            static_cast<unsigned char>(cpu.colors[i].b * tint.b / 255),
-            static_cast<unsigned char>(cpu.colors[i].a * tint.a / 255)});
-      const Vector3Type v =
-          detail_3d::transform_point(transform, cpu.vertices[i]);
-      const Vector2Type tc =
-          i < cpu.texcoords.size() ? cpu.texcoords[i] : Vector2Type{0, 0};
-      sgl_v3f_t2f(v.x, v.y, v.z, tc.x, tc.y);
-    }
-  sgl_end();
+  if (detail_3d::draw_textured_cpu_mesh(*it->second, texture, transform,
+                                        tint))
+    capture::record("mesh_textured",
+                    RectangleType{transform.m12, transform.m14, 0, 0}, tint,
+                    "");
 }
 
 inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
