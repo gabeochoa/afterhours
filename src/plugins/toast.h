@@ -116,9 +116,7 @@ struct toast : developer::Plugin {
         }
         [[nodiscard]] bool is_exiting() const { return phase == Phase::Exiting; }
         [[nodiscard]] float presence() const {
-            return presence_track.started()
-                       ? std::clamp(presence_track.value(), 0.f, 1.f)
-                       : 1.f;
+            return std::clamp(presence_track.value_or(1.f), 0.f, 1.f);
         }
 
         static motion::Mode fade_mode(float seconds) {
@@ -219,14 +217,9 @@ struct toast : developer::Plugin {
         static float duration_for(const std::string &msg, float floor,
                                   const Options &opts) {
             if (!opts.length_scaled_duration) return floor;
-            int words = 0;
-            bool in_word = false;
-            for (unsigned char c : msg) {
-                const bool space = c == ' ' || c == '\t' || c == '\n';
-                if (!space && !in_word) words++;
-                in_word = !space;
-            }
-            return std::max(floor, float(words) * 0.35f);
+            std::vector<ui::UnitSpan> words;
+            ui::split_words(msg, words);
+            return std::max(floor, float(words.size()) * 0.35f);
         }
         static void apply_options(Toast &t, const Options &opts) {
             t.pinned = t.pinned || opts.pinned;
