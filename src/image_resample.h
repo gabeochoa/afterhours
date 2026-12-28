@@ -8,32 +8,33 @@
 #include <cstdint>
 #include <vector>
 
-namespace afterhours::image_resample {
+#include "window_helpers.h"
 
-struct Size {
+namespace afterhours {
+
+struct ImageSize {
   int width = 0;
   int height = 0;
 };
 
-inline Size fit(int width, int height, int max_dimension) {
+namespace image_resample {
+
+inline ImageSize fit(int width, int height, int max_dimension) {
   if (width <= 0 || height <= 0)
     return {};
   if (max_dimension <= 0 || std::max(width, height) <= max_dimension)
     return {width, height};
-  const double scale = static_cast<double>(max_dimension) /
-                       static_cast<double>(std::max(width, height));
-  const auto side = [&](int value) {
-    return std::clamp(
-        static_cast<int>(std::lround(static_cast<double>(value) * scale)), 1,
-        max_dimension);
-  };
-  return {side(width), side(height)};
+  const auto fitted = graphics::letterbox_content_size(
+      width, height, max_dimension, max_dimension);
+  // A sliver still gets a pixel.
+  return {std::clamp(fitted.first, 1, max_dimension),
+          std::clamp(fitted.second, 1, max_dimension)};
 }
 
 // Empty if not a downscale.
 inline std::vector<std::uint8_t> downscale_rgba(const std::uint8_t *rgba,
                                                 int width, int height,
-                                                Size output) {
+                                                ImageSize output) {
   if (!rgba || width <= 0 || height <= 0 || output.width <= 0 ||
       output.height <= 0 || output.width > width || output.height > height)
     return {};
@@ -86,4 +87,5 @@ inline std::vector<std::uint8_t> downscale_rgba(const std::uint8_t *rgba,
   return out;
 }
 
+}
 }

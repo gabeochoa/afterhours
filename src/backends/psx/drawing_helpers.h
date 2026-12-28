@@ -446,7 +446,7 @@ inline TextureType load_texture(const char *path, int max_dimension = 0) {
              path ? path : "<null>");
     return TextureType{};
   }
-  const image_resample::Size fitted = image_resample::fit(w, h, max_dimension);
+  const ImageSize fitted = image_resample::fit(w, h, max_dimension);
   return make_budgeted_texture(fitted.width, fitted.height, path);
 }
 

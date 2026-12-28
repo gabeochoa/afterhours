@@ -2188,7 +2188,7 @@ inline TextureType load_texture(const char *path, int max_dimension = 0) {
               stbi_failure_reason());
     return TextureType{};
   }
-  const image_resample::Size fitted = image_resample::fit(w, h, max_dimension);
+  const ImageSize fitted = image_resample::fit(w, h, max_dimension);
   const std::vector<std::uint8_t> shrunk =
       fitted.width == w && fitted.height == h
           ? std::vector<std::uint8_t>{}
