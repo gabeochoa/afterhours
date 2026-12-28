@@ -341,10 +341,6 @@ struct TooltipStyle {
   std::optional<Color> foreground;
   std::optional<Color> border;
   std::optional<float> corner_radius; // pixels; takes over the corner mask
-
-  bool empty() const {
-    return !background && !foreground && !border && !corner_radius;
-  }
 };
 
 struct Theme {

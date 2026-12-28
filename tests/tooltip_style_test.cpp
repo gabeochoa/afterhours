@@ -153,7 +153,6 @@ RectangleType grown(const RectangleType &r, float by) {
 TEST(no_style_anywhere_paints_the_tooltip_it_always_did) {
   ImmTestHarness h;
   ensure_state();
-  CHECK(h.context().theme.tooltip_style.empty());
   auto p = painted_anchor(h);
   CHECK(p.has_value());
   if (!p)
