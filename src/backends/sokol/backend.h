@@ -397,14 +397,25 @@ inline InputState &input_state() {
   return s;
 }
 
+inline void clear_keyboard_edges() {
+  auto &s = input_state();
+  for (int i = 0; i < MAX_KEYS; i++)
+    s.key_pressed[i] = s.key_released[i] = s.key_repeat[i] = false;
+  s.key_queue_len = 0;
+  s.key_queue_read = 0;
+}
+
+// Keyboard only; a tracker still owns the pointer.
+inline void drain_keyboard() {
+  clear_keyboard_edges();
+  auto &s = input_state();
+  s.char_queue_head = s.char_queue_tail;
+}
+
 // Call at the start of each frame to clear edge-triggered state.
 inline void input_begin_frame() {
   auto &s = input_state();
-  for (int i = 0; i < MAX_KEYS; i++) {
-    s.key_pressed[i] = false;
-    s.key_released[i] = false;
-    s.key_repeat[i] = false;
-  }
+  clear_keyboard_edges();
   for (int i = 0; i < MAX_MOUSE_BUTTONS; i++) {
     s.mouse_pressed[i] = false;
     s.mouse_released[i] = false;
@@ -414,8 +425,6 @@ inline void input_begin_frame() {
   s.scroll_x = 0.f;
   s.scroll_y = 0.f;
   s.scroll_precise = false;
-  s.key_queue_len = 0;
-  s.key_queue_read = 0;
 }
 
 // C0, DEL, and C1 -- control codes, not text. Kept here rather than shared with

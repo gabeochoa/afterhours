@@ -1042,12 +1042,7 @@ struct input : developer::Plugin {
     // Owned keyboard silent; context drains queues.
     static void drain_keyboard() {
 #ifdef AFTER_HOURS_SOKOL
-        auto &s = graphics::metal_detail::input_state();
-        for (int i = 0; i < graphics::metal_detail::MAX_KEYS; i++)
-            s.key_pressed[i] = s.key_released[i] = s.key_repeat[i] = false;
-        s.char_queue_head = s.char_queue_tail;
-        s.key_queue_len = 0;
-        s.key_queue_read = 0;
+        graphics::metal_detail::drain_keyboard();
 #elif defined(AFTER_HOURS_USE_RAYLIB)
         if (raylib::IsWindowReady()) {
             while (raylib::GetCharPressed() > 0) {}
