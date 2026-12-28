@@ -1384,14 +1384,14 @@ struct MetalPlatformAPI {
     if (state.fps_overlay) {
       const auto panel = detail::fps_panel();
       ::afterhours::draw_rectangle(
-          RectangleType{static_cast<float>(detail::FpsPanel::x),
-                        static_cast<float>(detail::FpsPanel::y),
-                        static_cast<float>(detail::FpsPanel::width),
-                        static_cast<float>(detail::FpsPanel::height)},
+          RectangleType{static_cast<float>(detail::FPSPanel::x),
+                        static_cast<float>(detail::FPSPanel::y),
+                        static_cast<float>(detail::FPSPanel::width),
+                        static_cast<float>(detail::FPSPanel::height)},
           ColorType{16, 18, 22, 255});
       // Sokol text needs a game-loaded font; with none, only the panel shows.
-      ::afterhours::draw_text(panel.text.c_str(), detail::FpsPanel::x + 8.f,
-                              detail::FpsPanel::y + 4.f, 20.f,
+      ::afterhours::draw_text(panel.text.c_str(), detail::FPSPanel::x + 8.f,
+                              detail::FPSPanel::y + 4.f, 20.f,
                               ColorType{panel.r, panel.g, panel.b, 255});
     }
     graphics::end_frame();

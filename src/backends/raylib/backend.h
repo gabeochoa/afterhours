@@ -750,12 +750,12 @@ struct RaylibPlatformAPI {
       cfg.frame();
     if (state.fps_overlay) {
       const auto panel = detail::fps_panel();
-      raylib::DrawRectangle(detail::FpsPanel::x, detail::FpsPanel::y,
-                            detail::FpsPanel::width, detail::FpsPanel::height,
+      raylib::DrawRectangle(detail::FPSPanel::x, detail::FPSPanel::y,
+                            detail::FPSPanel::width, detail::FPSPanel::height,
                             raylib::Color{16, 18, 22, 255});
       raylib::DrawTextEx(get_default_font(), panel.text.c_str(),
-                         raylib::Vector2{detail::FpsPanel::x + 8.f,
-                                         detail::FpsPanel::y + 4.f},
+                         raylib::Vector2{detail::FPSPanel::x + 8.f,
+                                         detail::FPSPanel::y + 4.f},
                          20.f, 1.f, raylib::Color{panel.r, panel.g, panel.b, 255});
     }
     graphics::end_frame();

@@ -5,7 +5,7 @@
 #include "mouse_edges.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
+#include <format>
 #include <concepts>
 #include <cstdint>
 #include <filesystem>
@@ -526,7 +526,7 @@ inline void note_run_dt(float dt) {
   state.fps = state.fps > 0.f ? state.fps * 0.9f + now * 0.1f : now;
 }
 
-struct FpsPanel {
+struct FPSPanel {
   static constexpr int x = 8;
   static constexpr int y = 8;
   static constexpr int width = 96;
@@ -535,18 +535,15 @@ struct FpsPanel {
   unsigned char r = 0, g = 0, b = 0;
 };
 
-inline FpsPanel fps_panel() {
-  FpsPanel panel;
+inline FPSPanel fps_panel() {
+  FPSPanel panel;
   const float fps = run_bookkeeping().state.fps;
   if (!(fps > 0.f)) {
     panel.text = "-- FPS";
     panel.r = panel.g = panel.b = 200;
     return panel;
   }
-  char text[16];
-  std::snprintf(text, sizeof(text), "%2i FPS",
-                static_cast<int>(std::lround(fps)));
-  panel.text = text;
+  panel.text = std::format("{:2} FPS", std::lround(fps));
   if (fps >= 30.f) {
     panel.g = 158;
     panel.b = 47;
