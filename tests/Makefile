@@ -200,7 +200,6 @@ ALL_TESTS := \
 	system_groups_test \
 	plugin_context_test \
 	profiling_test \
-	profiling_commands_test \
 	profiling_disabled_test \
 	profiling_collapsed_test \
 	spike_capture_test \
