@@ -132,7 +132,6 @@ inline std::vector<float> arpeggio(std::span<const float> freqs,
 struct RateLimiter {
   float interval = 1.f / 12.f;
   float cooldown = 0.f;
-  long played = 0;
 
   void tick(float dt) {
     if (!std::isfinite(dt) || dt <= 0.f)
@@ -146,7 +145,6 @@ struct RateLimiter {
     if (cooldown > 0.f)
       return false;
     cooldown = interval;
-    ++played;
     return true;
   }
 };
