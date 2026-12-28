@@ -4,7 +4,6 @@
 // to throw out of UI string building.
 
 #define FMT_HEADER_ONLY
-#define AFTER_HOURS_USE_NONE
 #include <afterhours/src/plugins/translation.h>
 
 #include <algorithm>
