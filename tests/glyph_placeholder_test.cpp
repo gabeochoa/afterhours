@@ -14,7 +14,27 @@
 
 extern "C" float sapp_dpi_scale(void) { return 1.f; }
 static int failures = 0;
-#define CHECK(condition) do { if (!(condition)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #condition); ++failures; } } while (0)
+static int checks = 0;
+#define CHECK(condition) do { ++checks; if (!(condition)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #condition); ++failures; } } while (0)
+
+static std::string &captured() {
+  static std::string log;
+  return log;
+}
+static void capture_log(const char *level, const char *message) {
+  captured() += level;
+  captured() += ' ';
+  captured() += message;
+  captured() += '\n';
+}
+static int warnings_for(const char *codepoint) {
+  const std::string needle = std::string("[WARN] no loaded font has a glyph for ") + codepoint;
+  int n = 0;
+  for (size_t at = captured().find(needle); at != std::string::npos;
+       at = captured().find(needle, at + needle.size()))
+    ++n;
+  return n;
+}
 
 static std::string visible(const char *text, bool has_fffd) {
   std::string out;
@@ -34,6 +54,75 @@ static void replacement_rules() {
   CHECK(visible("\xF0\x9F\x87\xBA\xF0\x9F\x87\xB8\xF0\x9F\x87\xAB\xF0\x9F\x87\xB7", false) == "??");
   CHECK(visible("\xF0\x9F\x91\x8D\xF0\x9F\x8F\xBD", false) == "?");
   CHECK(visible("x\xEF\xB8\x8F", false) == "x");
+}
+
+static void sokol_warns_once_per_missing_codepoint() {
+  namespace md = afterhours::graphics::metal_detail;
+  FONSparams params{};
+  params.width = params.height = 1024;
+  params.flags = FONS_ZERO_TOPLEFT;
+  md::g_fons_ctx = fonsCreateInternal(&params);
+  const auto fixtures = std::filesystem::path(AFTERHOURS_TEST_FIXTURES);
+  const afterhours::Font font =
+      afterhours::load_font_from_file((fixtures / "AtkinsonHyperlegible-Regular.ttf").c_str());
+  CHECK(font.id != FONS_INVALID);
+  CHECK(!afterhours::font_has_glyph(font, 0x2191));
+  CHECK(!afterhours::font_has_glyph(font, 0x25B8));
+  CHECK(afterhours::font_has_glyph(font, 0x00E9));
+
+  captured().clear();
+  log_sink_fn = capture_log;
+  std::string storage;
+  for (int frame = 0; frame < 100; ++frame) {
+    afterhours::drawable_text(font.id, "Send  \xE2\x86\x91", storage);
+    afterhours::measure_text(font, "Send  \xE2\x86\x91", 16.f + frame, 1.f);
+  }
+  CHECK(warnings_for("U+2191") == 1);
+
+  afterhours::drawable_text(font.id, "\xE2\x86\x91 \xE2\x96\xB8 folded", storage);
+  CHECK(warnings_for("U+2191") == 1);
+  CHECK(warnings_for("U+25B8") == 1);
+
+  afterhours::drawable_text(font.id, "caf\xC3\xA9 \xE2\x80\x94 plain", storage);
+  CHECK(captured().find("U+00E9") == std::string::npos);
+  CHECK(captured().find("U+2014") == std::string::npos);
+
+  afterhours::drawable_text(font.id, "\xF0\x9F\x91\x8D\xF0\x9F\x8F\xBD x\xEF\xB8\x8F", storage);
+  CHECK(warnings_for("U+1F44D") == 1);
+  CHECK(captured().find("U+1F3FD") == std::string::npos);
+  CHECK(captured().find("U+FE0F") == std::string::npos);
+
+  const afterhours::Font narrow =
+      afterhours::load_font_from_file((fixtures / "ArchivoNarrow-Regular.ttf").c_str());
+  CHECK(narrow.id != FONS_INVALID);
+  CHECK(!afterhours::font_has_glyph(narrow, 0x25B8));
+  afterhours::drawable_text(narrow.id, "\xE2\x96\xB8 folded", storage);
+  CHECK(warnings_for("U+25B8") == 1);
+
+  CHECK(!afterhours::font_has_glyph(font, 0x2192));
+  CHECK(afterhours::font_has_glyph(narrow, 0x2192));
+  const char *arrow = "next \xE2\x86\x92";
+  CHECK(afterhours::drawable_text(font.id, arrow, storage) == arrow);
+  CHECK(captured().find("U+2192") == std::string::npos);
+
+  log_sink_fn = nullptr;
+  fonsDeleteInternal(md::g_fons_ctx);
+  md::g_fons_ctx = nullptr;
+  afterhours::reset_font_tracking();
+
+  md::g_fons_ctx = fonsCreateInternal(&params);
+  const afterhours::Font again =
+      afterhours::load_font_from_file((fixtures / "AtkinsonHyperlegible-Regular.ttf").c_str());
+  CHECK(again.id != FONS_INVALID);
+  captured().clear();
+  log_sink_fn = capture_log;
+  CHECK(std::string(afterhours::drawable_text(again.id, "next \xE2\x86\x92", storage)) == "next ?");
+  CHECK(warnings_for("U+2192") == 1);
+  afterhours::drawable_text(again.id, "Send  \xE2\x86\x91", storage);
+  CHECK(warnings_for("U+2191") == 1);
+  log_sink_fn = nullptr;
+  fonsDeleteInternal(md::g_fons_ctx);
+  md::g_fons_ctx = nullptr;
 }
 
 static void sokol_measures_the_placeholder() {
@@ -64,11 +153,9 @@ static void sokol_measures_the_placeholder() {
 
 int main() {
   replacement_rules();
+  sokol_warns_once_per_missing_codepoint();
   sokol_measures_the_placeholder();
-  if (failures) {
-    std::fprintf(stderr, "%d failure(s)\n", failures);
-    return 1;
-  }
-  std::printf("glyph_placeholder_test: all checks passed\n");
-  return 0;
+  std::printf("glyph_placeholder_test: %d/%d checks passed\n", checks - failures,
+              checks);
+  return failures ? 1 : 0;
 }
