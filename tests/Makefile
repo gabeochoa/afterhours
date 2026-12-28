@@ -305,6 +305,7 @@ lighting_zones_test \
 	grapheme_edit_test \
 	entity_mapping_test \
 	collection_binding_test \
+	staged_restore_test \
 	files_atomic_write_test \
 	files_confined_path_test \
 	files_resource_path_test \
