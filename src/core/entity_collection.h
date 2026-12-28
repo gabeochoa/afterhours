@@ -583,8 +583,14 @@ struct EntityCollection {
     }
 
     singletonMap.emplace(id, &ent);
+#if defined(AFTER_HOURS_REPLACE_LOGGING)
     log_info("Registered singleton {} for {} ({})", ent.id,
              type_name<Component>(), id);
+#else
+    log_in_category(LogSeverity::LOG_INFO, singleton_log_category,
+                    "Registered singleton {} for {} ({})", ent.id,
+                    type_name<Component>(), id);
+#endif
   }
 
   template <typename Component, typename... Args>
