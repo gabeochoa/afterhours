@@ -29,6 +29,7 @@
 #include <functional>
 #include <map>
 #include <string_view>
+#include <unordered_map>
 #include <magic_enum/magic_enum.hpp>
 
 namespace afterhours {
@@ -70,7 +71,32 @@ enum struct UIVisibility {
   Rendered,
   RenderedPartiallyVisible,
   Clickable,
+  // Most recent build, on screen or not.
+  BuiltLastFrame,
 };
+
+// No record: fall back to rendered flag.
+using BuiltLedger = std::unordered_map<EntityID, bool>;
+inline BuiltLedger built_ledger() {
+  std::unordered_map<EntityID, size_t> stamps;
+  size_t latest = 0;
+  for (const auto &[hash, record] : ui::imm::existing_ui_elements) {
+    (void)hash;
+    if (!ui::imm::live_ui_entity(record.entity, record.id)) continue;
+    size_t &stamp = stamps[record.id];
+    stamp = std::max(stamp, record.last_built_frame);
+    latest = std::max(latest, record.last_built_frame);
+  }
+  BuiltLedger ledger;
+  for (const auto &[id, stamp] : stamps) ledger[id] = stamp == latest;
+  return ledger;
+}
+inline bool built_last_frame(const Entity &entity, const BuiltLedger &ledger) {
+  if (const auto it = ledger.find(entity.id); it != ledger.end())
+    return it->second;
+  return entity.has<ui::UIComponent>() &&
+         entity.get<ui::UIComponent>().was_rendered_to_screen;
+}
 inline bool is_within_scope(const Entity &entity, EntityID scope);
 inline bool is_partially_visible(const Entity &entity);
 inline std::string describe_candidate(Entity &entity) {
@@ -102,6 +128,8 @@ inline RefEntities resolve_ui_candidates(
     UIVisibility vis,
     const std::function<bool(Entity &)> &extra = nullptr) {
   RefEntities out;
+  const BuiltLedger ledger =
+      vis == UIVisibility::BuiltLastFrame ? built_ledger() : BuiltLedger{};
   // TODO: make kind/visibility first-class query modifiers (whereRendered/whereClickable?) instead of hand-rolled predicates here.
   for (Entity &e : ui_query()
            .whereHasComponent<ui::UIComponent>()
@@ -143,6 +171,10 @@ inline RefEntities resolve_ui_candidates(
                                        .was_rendered_to_screen &&
                                    visible_center(const_cast<Entity &>(cand))
                                        .has_value();
+                          })
+           .whereLambdaIf(vis == UIVisibility::BuiltLastFrame,
+                          [&](const Entity &cand) {
+                            return built_last_frame(cand, ledger);
                           })
            .gen()) {
     if (extra && !extra(e)) continue;
@@ -187,10 +219,12 @@ struct ScopeOutcome {
 };
 inline ScopeOutcome resolve_scope_entity(const std::string &scope_name) {
   ScopeOutcome out;
+  const BuiltLedger ledger = built_ledger();
   for (Entity &e : ui_query()
            .whereHasComponent<ui::UIComponentDebug>()
            .whereLambda([&](const Entity &cand) {
-             return cand.get<ui::UIComponentDebug>().name_value == scope_name;
+             return cand.get<ui::UIComponentDebug>().name_value == scope_name &&
+                    built_last_frame(cand, ledger);
            })
            .gen()) {
     out.id = e.id;
@@ -1156,8 +1190,8 @@ struct HandleExpectInputTextCommand : System<PendingE2ECommand> {
     if (!scope_or_done(cmd, "expect_input_text", scope_name, true, scope))
       return;
     auto res = resolve_ui_single(
-        pos[0], scope, UIMatchKind::DebugName, UIVisibility::Any,
-        [](Entity &e) {
+        pos[0], scope, UIMatchKind::DebugName,
+        UIVisibility::BuiltLastFrame, [](Entity &e) {
           return e.has<text_input::HasTextInputState>() ||
                  e.has<text_input::HasTextAreaState>();
         });
@@ -1200,8 +1234,8 @@ struct HandleExpectSelectedTextCommand : System<PendingE2ECommand> {
     if (!scope_or_done(cmd, "expect_selected_text", scope_name, true, scope))
       return;
     auto res = resolve_ui_single(
-        pos[0], scope, UIMatchKind::DebugName, UIVisibility::Any,
-        [](Entity &e) {
+        pos[0], scope, UIMatchKind::DebugName,
+        UIVisibility::BuiltLastFrame, [](Entity &e) {
           return e.has<text_input::HasTextInputState>() ||
                  e.has<text_input::HasTextAreaState>();
         });
@@ -1247,10 +1281,12 @@ struct HandleExpectClipboardCommand : System<PendingE2ECommand> {
 // Clear a field's multi-click bookkeeping so the next click starts a new
 // gesture rather than extending the last one.
 inline void reset_multi_click(const std::string &name) {
+  const BuiltLedger ledger = built_ledger();
   auto query = ui_query()
                    .whereHasComponent<ui::UIComponentDebug>()
                    .whereLambda([&](const Entity &e) {
                      return e.get<ui::UIComponentDebug>().name() == name &&
+                            built_last_frame(e, ledger) &&
                             (e.has<text_input::HasTextInputState>() ||
                              e.has<text_input::HasTextAreaState>());
                    })
@@ -1396,8 +1432,8 @@ struct HandleExpectInputSelectionCommand : System<PendingE2ECommand> {
     if (!scope_or_done(cmd, "expect_input_selection", scope_name, true, scope))
       return;
     auto res = resolve_ui_single(
-        pos[0], scope, UIMatchKind::DebugName, UIVisibility::Any,
-        [](Entity &e) {
+        pos[0], scope, UIMatchKind::DebugName,
+        UIVisibility::BuiltLastFrame, [](Entity &e) {
           return e.has<text_input::HasTextInputState>() ||
                  e.has<text_input::HasTextAreaState>();
         });
