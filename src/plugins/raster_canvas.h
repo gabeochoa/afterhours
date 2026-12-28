@@ -122,11 +122,11 @@ struct RasterCanvas {
 
   RasterCanvas() = default;
   RasterCanvas(int width, int height, int layer_count = 1) {
+    if (width <= 0 || height <= 0)
+      return;
     for (int i = 0; i < std::max(0, layer_count); i++)
       layers.push_back({PixelBuffer(width, height), true,
                         PixelRect{0, 0, width, height}});
-    if (width <= 0 || height <= 0)
-      layers.clear();
   }
 
   int width() const { return layers.empty() ? 0 : layers[0].pixels.width; }
@@ -245,7 +245,10 @@ struct RasterCanvas {
 
 private:
   std::optional<AppliedPixelEdit> apply_history(bool redo_) {
-    settle();
+    if (stroke)
+      end_stroke();
+    if (selection)
+      commit_selection();
     const PixelPatch *patch = redo_ ? history.next_redo() : history.next_undo();
     if (!patch)
       return std::nullopt;
@@ -257,12 +260,6 @@ private:
   }
   static bool finite(CanvasPoint p) {
     return std::isfinite(p.x) && std::isfinite(p.y);
-  }
-  void settle() {
-    if (stroke)
-      end_stroke();
-    if (selection)
-      commit_selection();
   }
 };
 
