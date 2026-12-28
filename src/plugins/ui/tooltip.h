@@ -9,7 +9,6 @@
 
 #include <optional>
 #include <string>
-#include <vector>
 
 #include "../../developer.h"
 #include "components.h"
@@ -72,22 +71,16 @@ inline bool tooltip_suppressed_as_untruncated(Entity &owner) {
            !found.asE().get<HasLabel>().truncated;
   }
   bool matching = false;
-  std::vector<EntityID> stack{owner.id};
-  for (int visited = 0; !stack.empty() && visited < 512; ++visited) {
-    const EntityID id = stack.back();
-    stack.pop_back();
+  for (const EntityID id : subtree_ids(owner.id, 512)) {
     OptEntity found = UICollectionHolder::getEntityForID(id);
-    if (!found.valid() || !found.asE().has<UIComponent>())
+    if (!found.valid() || !found.asE().has<HasLabel>())
       continue;
-    Entity &e = found.asE();
-    if (e.has<HasLabel>() && !e.get<HasLabel>().label.empty() &&
-        e.get<HasLabel>().label == tip.text) {
-      if (e.get<HasLabel>().truncated)
+    const auto &label = found.asE().get<HasLabel>();
+    if (!label.label.empty() && label.label == tip.text) {
+      if (label.truncated)
         return false;
       matching = true;
     }
-    const auto &children = e.get<UIComponent>().children;
-    stack.insert(stack.end(), children.rbegin(), children.rend());
   }
   return matching;
 }

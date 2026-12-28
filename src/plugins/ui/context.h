@@ -843,6 +843,22 @@ template <typename InputAction> struct ThemeScopeT {
 
 namespace detail {
 
+// Root plus every descendant, deduped; `limit` bounds nodes visited.
+static inline std::set<EntityID> subtree_ids(EntityID root,
+                                             size_t limit = SIZE_MAX) {
+  std::set<EntityID> descendants{root};
+  std::vector<EntityID> pending{root};
+  for (size_t visited = 0; !pending.empty() && visited < limit; ++visited) {
+    const auto id = pending.back();
+    pending.pop_back();
+    auto found = UICollectionHolder::getEntityForID(id);
+    if (!found.valid() || !found->template has<UIComponent>()) continue;
+    for (auto next : found->template get<UIComponent>().children)
+      if (descendants.insert(next).second) pending.push_back(next);
+  }
+  return descendants;
+}
+
 struct WorldTransform {
   RectangleType rect{};
   float rotation = 0.f;
