@@ -934,11 +934,6 @@ struct ComponentConfig {
     scale_y = y;
     return *this;
   }
-  ComponentConfig &with_skew(float x, float y) {
-    skew_x = x;
-    skew_y = y;
-    return *this;
-  }
   ComponentConfig &with_skew_x(float deg) {
     skew_x = deg;
     return *this;

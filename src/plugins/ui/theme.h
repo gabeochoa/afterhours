@@ -247,10 +247,6 @@ struct TextEffects {
     return out;
   }
 
-  TextEffects &with_skew_x(float degrees) {
-    skew_x = degrees;
-    return *this;
-  }
   TextEffects &with_horizontal_scale(float scale) {
     horizontal_scale = scale;
     return *this;
