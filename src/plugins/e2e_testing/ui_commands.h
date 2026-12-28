@@ -245,8 +245,8 @@ inline std::vector<std::string> strip_trailing_scope(
   size_t end = cmd.args.size();
   while (end > start + min_positionals) {
     const std::string &tok = cmd.args[end - 1];
-    if (!tok.starts_with("under=") && !tok.starts_with("in=")) break;
-    std::string value = tok.substr(tok.find('=') + 1);
+    if (!detail::is_scope_token(tok)) break;
+    std::string value = detail::scope_value(tok);
     if (!scope_name.empty() && scope_name != value) {
       error = std::format(
           "duplicate scope '{}' and '{}'; name one element of the subtree",
@@ -266,8 +266,8 @@ inline std::vector<std::string> split_scope_props(
   std::vector<std::string> rest;
   for (size_t i = start; i < cmd.args.size(); i++) {
     const std::string &tok = cmd.args[i];
-    if (tok.starts_with("under=") || tok.starts_with("in=")) {
-      std::string value = tok.substr(tok.find('=') + 1);
+    if (detail::is_scope_token(tok)) {
+      std::string value = detail::scope_value(tok);
       if (!scope_name.empty() && scope_name != value) {
         error = std::format(
             "duplicate scope '{}' and '{}'; name one element of the subtree",
