@@ -872,6 +872,25 @@ inline void collect_label_layout(RenderCommandBuffer &buffer,
   }
 }
 
+template <typename Fn>
+inline void for_each_prepared_run(const PreparedText &text, Vector2Type origin,
+                                  Fn &&fn) {
+  for (const PreparedTextLine &line : text.lines)
+    if (line.drawn)
+      for (const PreparedTextRun &run : line.runs)
+        if (run.object() || !run.text.empty())
+          fn(run, RectangleType{origin.x + run.rect.x, origin.y + run.rect.y,
+                                run.rect.width, run.rect.height});
+}
+
+// Dest is the bottom-right, because the origin passed along is the size.
+inline RectangleType prepared_object_dest(const PreparedText &text,
+                                          RectangleType rect) {
+  return {rect.x + rect.width,
+          rect.y + (text.line_height + text.font_size) * 0.5f, rect.width,
+          text.font_size};
+}
+
 } // namespace detail
 
 // No own-box clip; stale layouts still draw.
@@ -887,31 +906,22 @@ inline void draw_prepared_text(FontManager &fonts, const PreparedText &text,
   const float center_y = rot_center_x != 0.f || rot_center_y != 0.f
                              ? rot_center_y
                              : origin.y + text.box.height * 0.5f;
-  for (const PreparedTextLine &line : text.lines) {
-    if (!line.drawn)
-      continue;
-    for (const PreparedTextRun &run : line.runs) {
-      const RectangleType rect{origin.x + run.rect.x, origin.y + run.rect.y,
-                               run.rect.width, run.rect.height};
-      if (run.object()) {
-        if (const auto tex = inline_object_texture(*run.span.object))
-          texture_manager::draw_texture_pro(
-              tex->texture, tex->source,
-              {rect.x + rect.width,
-               rect.y + (text.line_height + text.font_size) * 0.5f,
-               rect.width, text.font_size},
-              Vector2Type{rect.width, text.font_size}, 0.f, run.span.color);
-        continue;
-      }
-      if (run.text.empty())
-        continue;
-      text_effect::draw_layers(
-          fonts.get_font(run.font_name), run.text,
-          {origin.x + run.glyph.x, origin.y + run.glyph.y}, text.font_size,
-          text.spacing, run.span.color, stroke, run.effects, rotation,
-          center_x, center_y);
+  detail::for_each_prepared_run(text, origin, [&](const PreparedTextRun &run,
+                                                  RectangleType rect) {
+    if (run.object()) {
+      if (const auto tex = inline_object_texture(*run.span.object))
+        texture_manager::draw_texture_pro(
+            tex->texture, tex->source,
+            detail::prepared_object_dest(text, rect),
+            Vector2Type{rect.width, text.font_size}, 0.f, run.span.color);
+      return;
     }
-  }
+    text_effect::draw_layers(
+        fonts.get_font(run.font_name), run.text,
+        {origin.x + run.glyph.x, origin.y + run.glyph.y}, text.font_size,
+        text.spacing, run.span.color, stroke, run.effects, rotation, center_x,
+        center_y);
+  });
 }
 
 inline void collect_prepared_text(RenderCommandBuffer &buffer,
@@ -922,33 +932,22 @@ inline void collect_prepared_text(RenderCommandBuffer &buffer,
                                   float rotation = 0.f,
                                   float rot_center_x = 0.f,
                                   float rot_center_y = 0.f) {
-  for (const PreparedTextLine &line : text.lines) {
-    if (!line.drawn)
-      continue;
-    for (const PreparedTextRun &run : line.runs) {
-      const RectangleType rect{origin.x + run.rect.x, origin.y + run.rect.y,
-                               run.rect.width, run.rect.height};
-      if (run.object()) {
-        if (const auto tex = inline_object_texture(*run.span.object))
-          buffer.add_image(
-              {rect.x + rect.width,
-               rect.y + (text.line_height + text.font_size) * 0.5f,
-               rect.width, text.font_size},
-              tex->source, tex->texture, run.span.color, layer, entity_id, -1,
-              rotation, rot_center_x, rot_center_y);
-        continue;
-      }
-      if (run.text.empty())
-        continue;
-      buffer.add_text(
-          RectangleType{origin.x + run.glyph.x, origin.y + run.glyph.y,
-                        run.rect.width, run.measured_height},
-          run.text, run.font_name, text.font_size, run.span.color,
-          TextAlignment::Left, layer, entity_id, stroke, std::nullopt,
-          rotation, rot_center_x, rot_center_y, text.spacing - 1.f,
-          run.effects);
+  detail::for_each_prepared_run(text, origin, [&](const PreparedTextRun &run,
+                                                  RectangleType rect) {
+    if (run.object()) {
+      if (const auto tex = inline_object_texture(*run.span.object))
+        buffer.add_image(detail::prepared_object_dest(text, rect), tex->source,
+                         tex->texture, run.span.color, layer, entity_id, -1,
+                         rotation, rot_center_x, rot_center_y);
+      return;
     }
-  }
+    buffer.add_text(
+        RectangleType{origin.x + run.glyph.x, origin.y + run.glyph.y,
+                      run.rect.width, run.measured_height},
+        run.text, run.font_name, text.font_size, run.span.color,
+        TextAlignment::Left, layer, entity_id, stroke, std::nullopt, rotation,
+        rot_center_x, rot_center_y, text.spacing - 1.f, run.effects);
+  });
 }
 
 static inline bool draw_text_in_rect(
