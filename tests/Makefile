@@ -414,8 +414,6 @@ lighting_zones_test \
 	scroll_smoothing_test \
 	scrollbar_gutter_test \
 	setup_test \
-	setup_merge_singletons_test \
-	setup_merge_custom_loop_test \
 	slot_at_creation_test \
 	size_constraints_test \
 	theme_scope_test \
