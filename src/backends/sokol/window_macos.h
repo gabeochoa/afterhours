@@ -152,6 +152,26 @@ extern "C" int metal_live_resize_draw_count(void) {
   return afterhours::graphics::window_macos_detail::live_resize_draw_count();
 }
 
+extern "C" int metal_drive_one_frame(void) {
+  using namespace afterhours::graphics::window_macos_detail;
+  if (![NSThread isMainThread])
+    return 0;
+  if (!_sapp.valid || _sapp.first_frame)
+    return 0;
+  if (drawing_for_resize())
+    return 0;
+  NSWindow *window = (__bridge NSWindow *)sapp_macos_get_window();
+  if (!window)
+    return 0;
+  NSView *view = [window contentView];
+  if (![view isKindOfClass:[MTKView class]])
+    return 0;
+  drawing_for_resize() = true;
+  [(MTKView *)view draw];
+  drawing_for_resize() = false;
+  return 1;
+}
+
 extern "C" void metal_install_live_resize_draw(void) {
   using namespace afterhours::graphics::window_macos_detail;
   if (live_resize_installed())

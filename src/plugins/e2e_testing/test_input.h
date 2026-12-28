@@ -231,6 +231,13 @@ inline void reset_frame() {
   }
 }
 
+inline void drain_keyboard() {
+  clear_queue();
+  detail::key_consumed = false;
+  detail::char_consumed = false;
+  input_injector::drain_keyboard();
+}
+
 // Clear all test input state
 inline void reset_all() {
   clear_queue();
