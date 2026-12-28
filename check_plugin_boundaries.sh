@@ -68,6 +68,35 @@ while IFS= read -r file; do
   fi
 done < <(find "$PLUGIN_DIR" -name "*.h" -type f)
 
+# The example gets ecs.h, plugin.h, its own headers and std.
+echo ""
+echo "Checking the external plugin example..."
+EXTERNAL_DIR="examples/catalog/plugins/external_plugin/weather"
+if [ ! -d "$EXTERNAL_DIR" ]; then echo "FAIL: $EXTERNAL_DIR missing; refusing vacuous pass" >&2; exit 2; fi
+EXTERNAL_SCANNED=$(find "$EXTERNAL_DIR" -name "*.h" -type f | wc -l | tr -d " ")
+if [ "$EXTERNAL_SCANNED" -eq 0 ]; then echo "FAIL: scanned 0 external plugin headers; refusing vacuous pass" >&2; exit 2; fi
+echo "Scanning $EXTERNAL_SCANNED external plugin headers"
+while IFS= read -r file; do
+  while IFS= read -r include; do
+    case "$include" in
+      '<afterhours/src/ecs.h>'|'<afterhours/src/plugin.h>') ;;
+      '<afterhours/'*|'"../'*)
+        echo -e "${RED}VIOLATION:${NC} $file includes $include"
+        echo "  An external plugin gets ecs.h, plugin.h, its own headers and std"
+        VIOLATIONS=$((VIOLATIONS + 1))
+        ;;
+      *) ;;
+    esac
+  done < <(sed -n 's/^[[:space:]]*#include[[:space:]]*\([<"][^>"]*[>"]\).*/\1/p' "$file")
+  for member in "singletonMap" "entities_DO_NOT_USE" "permanent_ids" "temp_entities"; do
+    if grep -q "\.$member\|->$member\|::$member" "$file"; then
+      echo -e "${RED}VIOLATION:${NC} $file accesses private member: $member"
+      grep -n "$member" "$file" | sed 's/^/    /'
+      VIOLATIONS=$((VIOLATIONS + 1))
+    fi
+  done
+done < <(find "$EXTERNAL_DIR" -name "*.h" -type f)
+
 # Summary
 echo ""
 if [ $VIOLATIONS -eq 0 ]; then
