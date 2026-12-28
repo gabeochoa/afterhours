@@ -41,10 +41,6 @@ inline void text(Font f, const std::string &t, float x, float y,
                  const Style &s, Color c) {
   draw_text_ex(f, t.c_str(), {x, y}, s.font_size, 1.f, c);
 }
-inline void text_right(Font f, const std::string &t, float right, float y,
-                       const Style &s, Color c) {
-  text(f, t, right - measure_text(f, t.c_str(), s.font_size, 1.f).x, y, s, c);
-}
 inline int lines_in(float height, const Style &s) {
   return height <= 0.f ? 0 : static_cast<int>(height / line_h(s));
 }
@@ -171,12 +167,11 @@ inline void draw_profiler(const Snapshot &snapshot, RectangleType rect,
       }
       d::text(font,
               std::format("{}  ({})", name,
-                          s.phase == SystemPhase::Render ? "render"
-                          : s.phase == SystemPhase::FixedUpdate ? "fixed"
-                                                                : "update"),
+                          phase_name(s.phase)),
               x + 4.f, y, style, style.text);
-      d::text_right(font, std::format("{:.2f} ms", s.recent_average_frame_ms),
-                    right, y, style, style.text);
+      draw_text_right_aligned(
+          font, std::format("{:.2f} ms", s.recent_average_frame_ms).c_str(),
+          right, y, style.font_size, style.text);
       y += d::line_h(style);
     }
   }
