@@ -415,24 +415,26 @@ struct PublishContextTheme : System<UIContext<InputAction>> {
 
 namespace detail {
 
-inline void collect_dirty_components(UIComponent &w,
-                                     std::vector<UIComponent *> &dirty) {
-  if (w.size_dirty)
-    dirty.push_back(&w);
+inline void walk_components(UIComponent &w,
+                            FunctionRef<void(UIComponent &)> visit) {
+  visit(w);
   for (EntityID child : w.children) {
     auto opt = UICollectionHolder::getEntityForID(child);
     if (opt.valid() && opt.asE().has<UIComponent>())
-      collect_dirty_components(opt.asE().get<UIComponent>(), dirty);
+      walk_components(opt.asE().get<UIComponent>(), visit);
   }
 }
 
+inline void collect_dirty_components(UIComponent &w,
+                                     std::vector<UIComponent *> &dirty) {
+  walk_components(w, [&](UIComponent &c) {
+    if (c.size_dirty)
+      dirty.push_back(&c);
+  });
+}
+
 inline void clear_size_dirty(UIComponent &w) {
-  w.size_dirty = false;
-  for (EntityID child : w.children) {
-    auto opt = UICollectionHolder::getEntityForID(child);
-    if (opt.valid() && opt.asE().has<UIComponent>())
-      clear_size_dirty(opt.asE().get<UIComponent>());
-  }
+  walk_components(w, [](UIComponent &c) { c.size_dirty = false; });
 }
 
 }
