@@ -56,6 +56,7 @@
 #include "../developer.h"
 #include "../drawing_helpers_3d.h"
 #include "../logging.h"
+#include "blob_shadow.h"
 #include "eye_position.h"
 #include "math3d.h"
 #include "models.h"
@@ -209,13 +210,15 @@ inline raylib::Image read_target(const raylib::RenderTexture2D &rt) {
 // through the generated header, so a game still ships nothing at runtime.
 // load_shader assembles the card fragment shader from parts: "#version
 // 330", "#define ATLAS" for a packed atlas, "#define LIT" when lit,
-// CARD_FS_HEAD, the game's lighting function when lit, then CARD_FS_BODY. The head and body are separate files for
-// exactly that reason.
+// CARD_FS_HEAD, the game's lighting function when lit, then CARD_FS_BODY.
+// The vertex shader splits the same way around the caller's offset snippet.
 inline const char *DEPTH_VS = shaders::HOUSE_OF_CARDS_DEPTH_VS;
 inline const char *DEPTH_FS = shaders::HOUSE_OF_CARDS_DEPTH_FS;
 inline const char *NORMAL_VS = shaders::HOUSE_OF_CARDS_NORMAL_VS;
 inline const char *NORMAL_FS = shaders::HOUSE_OF_CARDS_NORMAL_FS;
-inline const char *CARD_VS = shaders::HOUSE_OF_CARDS_CARD_VS;
+inline const char *CARD_VS_HEAD = shaders::HOUSE_OF_CARDS_CARD_VS_HEAD;
+inline const char *CARD_VS_BODY = shaders::HOUSE_OF_CARDS_CARD_VS_BODY;
+inline const char *CARD_VS_NO_OFFSET = shaders::HOUSE_OF_CARDS_NO_OFFSET;
 inline const char *CARD_FS_HEAD = shaders::HOUSE_OF_CARDS_CARD_FS_HEAD;
 inline const char *CARD_FS_BODY = shaders::HOUSE_OF_CARDS_CARD_FS_BODY;
 } // namespace detail
@@ -345,7 +348,9 @@ inline void finish(raylib::Texture2D color, raylib::Texture2D depth,
     raylib::SetTextureFilter(t, raylib::TEXTURE_FILTER_BILINEAR);
     raylib::SetTextureWrap(t, raylib::TEXTURE_WRAP_CLAMP);
   }
-  quad = raylib::GenMeshPlane(2.f, 2.f, 1, 1);
+  // Rows, so a vertex-offset hook can bend a card rather than only shear
+  // it. The ray each pixel casts doesn't care how the window is divided.
+  quad = raylib::GenMeshPlane(2.f, 2.f, 1, 8);
   material = raylib::LoadMaterialDefault();
   material.maps[raylib::MATERIAL_MAP_DIFFUSE].texture = color;
   material.maps[raylib::MATERIAL_MAP_HEIGHT].texture = depth;
@@ -452,6 +457,68 @@ inline bool load_baked(const std::string &prefix, Baked &out) {
   return true;
 }
 
+// One card, and whether it takes part in shadows. Both flags are off unless
+// you ask, because a card past 60 m doesn't need either.
+//
+// The flags aren't blob-specific. draw_instanced() with Shadows puts a
+// caster's blob on the ground and darkens receivers inside the blobs you
+// pass; draw_shadow_casters() takes only the casters into a real shadow
+// map. Receiving from a shadow map stays a shader option rather than a
+// per-card flag, and it has to: a plain transform array carries zeros in
+// the spare row, so gating on the bit would silently unshadow every grove
+// that never heard of Instance. The receiving bit rides in m11 either way,
+// which is the slot the atlas format had reserved for it.
+struct Instance {
+  MatrixType transform{};
+  bool casts_shadow = false;
+  bool receives_shadow = false;
+};
+
+// What blob shadows need beyond the cards themselves.
+struct Shadows {
+  float ground_y = 0.f;
+  BlobShadowConfig blob{};
+  // Blobs receiving cards can sit in, from cards or from anything else that
+  // calls compute_blob_shadow(). The nearest 16 aren't picked for you; hand
+  // over the ones near the camera.
+  std::span<const BlobShadow> blobs{};
+  float receive_height = 4.f; // world units up a card before a blob fades out
+};
+
+namespace detail {
+inline MatrixType flagged(MatrixType transform, bool casts, bool receives) {
+  transform.m11 = (casts ? 1.f : 0.f) + (receives ? 2.f : 0.f);
+  return transform;
+}
+inline BlobShadow card_blob(Vector3Type centre, float radius,
+                            const MatrixType &m, float ground_y,
+                            const BlobShadowConfig &config) {
+  const float scale = std::sqrt(m.m0 * m.m0 + m.m1 * m.m1 + m.m2 * m.m2);
+  // The base, not the centre: a tree whose centre is three metres up still
+  // stands on the ground, and compute_blob_shadow reads height as lift.
+  return compute_blob_shadow(
+      {centre.x, centre.y - radius * scale, centre.z}, radius * scale * 0.8f,
+      ground_y, config);
+}
+} // namespace detail
+
+// Ground blobs for the casting instances, sized from the bake's bounding
+// radius and the instance's own scale. Foliage past the blob config's max
+// height fades like any other blob, so a flying card won't drag one along.
+inline std::vector<BlobShadow> blob_shadows(const Cards &cards,
+                                            std::span<const Instance> instances,
+                                            float ground_y,
+                                            const BlobShadowConfig &config = {}) {
+  std::vector<BlobShadow> out;
+  for (const Instance &instance : instances) {
+    if (!instance.casts_shadow) continue;
+    out.push_back(detail::card_blob(
+        vector3_transform(cards.meta.center, instance.transform),
+        cards.meta.radius, instance.transform, ground_y, config));
+  }
+  return out;
+}
+
 // Many bakes in one texture set, in a regular grid of cells. Cell i is the
 // i-th bake pack_atlas() was given, row-major, and cells past the end stay
 // transparent. Regular rather than shelf-packed (impostor_atlas::pack)
@@ -466,7 +533,7 @@ inline bool load_baked(const std::string &prefix, Baked &out) {
 //                                        matrix_multiply(matrix_translate(center), t)
 //   m3                                   cell index, as a float
 //   m7                                   bounding radius (Meta::radius)
-//   m11                                  0 here; reserved for per-card flags
+//   m11                                  shadow flags: 1 casts, 2 receives
 //   m15                                  1
 //
 // GLSL sees those as instanceTransform[0][3], [1][3] and [2][3]. The vertex
@@ -474,7 +541,7 @@ inline bool load_baked(const std::string &prefix, Baked &out) {
 // whole reason the card can billboard around the origin instead of around a
 // uniform centre that only one model can own. atlas_transform() writes this
 // for you; write it by hand only if you're filling an instance buffer in a
-// loop that can't afford the call, and then keep m11 at 0.
+// loop that can't afford the call.
 struct Atlas {
   int grid = 0;
   int tile = 0;
@@ -603,16 +670,67 @@ inline void unload(Atlas &atlas) {
 // radius the contract on Atlas describes. Nothing for a cell the atlas
 // doesn't hold.
 inline std::optional<MatrixType> atlas_transform(const Atlas &atlas, int cell,
-                                                 MatrixType transform) {
+                                                 MatrixType transform,
+                                                 bool casts_shadow = false,
+                                                 bool receives_shadow = false) {
   if (cell < 0 || cell >= atlas.cell_count()) return std::nullopt;
   const Meta &m = atlas.cells[static_cast<size_t>(cell)];
   MatrixType out = matrix_multiply(
       matrix_translate(m.center.x, m.center.y, m.center.z), transform);
   out.m3 = static_cast<float>(cell);
   out.m7 = m.radius;
-  out.m11 = 0.f;
+  out = detail::flagged(out, casts_shadow, receives_shadow);
   out.m15 = 1.f;
   return out;
+}
+
+// Ground blobs for the atlas instances whose flags say they cast. The
+// matrix already carries the bake centre and radius, so this needs no
+// second list of cells.
+inline std::vector<BlobShadow>
+blob_shadows(const Atlas &, std::span<const MatrixType> instances,
+             float ground_y, const BlobShadowConfig &config = {}) {
+  std::vector<BlobShadow> out;
+  for (const MatrixType &m : instances) {
+    if (static_cast<int>(m.m11) % 2 == 0) continue;
+    out.push_back(detail::card_blob({m.m12, m.m13, m.m14}, m.m7, m, ground_y,
+                                    config));
+  }
+  return out;
+}
+
+// The vertex-offset hook. A snippet defines
+//
+//   vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
+//                           vec3 right, vec3 up)
+//
+// and returns how far to move that vertex, in the model's own space. `p` is
+// the vertex where the bake put it, `height_weight` runs 0 at the bottom of
+// the bounding sphere to 1 at the top, and `right`/`up` are the card's own
+// axes, so an offset along `right` always reads as sideways on screen. An
+// atlas card is centred on the origin in that space and a plain one isn't,
+// which only matters to a snippet that reads `p` absolutely. Declare your
+// own uniforms in the snippet and set them before drawing, exactly as a
+// lighting function does. Pass SWAY for wind, or nothing for still cards.
+inline const char *SWAY = shaders::HOUSE_OF_CARDS_SWAY;
+
+struct Sway {
+  float time = 0.f;      // seconds; yours to advance, so pausing is your call
+  float strength = 1.f;  // 0 is calm, or reduced motion
+  float amplitude = 0.1f; // model units at the crown, so scale carries it
+  float phase = 0.f;      // added to every card's own phase
+};
+
+inline void apply_sway(ShaderType shader, const Sway &sway) {
+  const auto set = [&](const char *name, float value) {
+    const int loc = raylib::GetShaderLocation(shader, name);
+    if (loc != -1)
+      raylib::SetShaderValue(shader, loc, &value, raylib::SHADER_UNIFORM_FLOAT);
+  };
+  set("ahSwayTime", sway.time);
+  set("ahSwayStrength", sway.strength);
+  set("ahSwayAmplitude", sway.amplitude);
+  set("ahSwayPhase", sway.phase);
 }
 
 // Shared by every Cards; the caller unloads it with raylib::UnloadShader.
@@ -633,6 +751,7 @@ struct ShaderOptions {
   bool alpha_to_coverage = false;
   bool depth_only = false; // load_shadow_caster_shader's, not a caller's
   bool atlas = false;      // load_atlas_shader's; cell and radius per instance
+  const char *vertex_offset = nullptr; // SWAY, or a snippet of your own
 };
 
 inline ShaderType load_shader(ShaderOptions options) {
@@ -642,7 +761,10 @@ inline ShaderType load_shader(ShaderOptions options) {
               "pass DEFAULT_LIGHTING or your own");
   const std::string defines = std::string("#version 330\n") +
                               (options.atlas ? "#define ATLAS\n" : "");
-  const std::string vs = defines + detail::CARD_VS;
+  const std::string vs = defines + detail::CARD_VS_HEAD +
+                         (options.vertex_offset ? options.vertex_offset
+                                                : detail::CARD_VS_NO_OFFSET) +
+                         detail::CARD_VS_BODY;
   std::string fs =
       defines + (lighting ? "#define LIT\n" : "") +
       (options.depth_only ? "#define AH_CARD_DEPTH_ONLY\n" : "") +
@@ -678,14 +800,18 @@ inline ShaderType load_shader(ShaderOptions options) {
     log_error("house_of_cards: card shader failed to compile");
   return shader;
 }
-inline ShaderType load_shader(const char *lighting = nullptr) {
-  return load_shader(ShaderOptions{.lighting = lighting});
+inline ShaderType load_shader(const char *lighting = nullptr,
+                              const char *vertex_offset = nullptr) {
+  return load_shader(
+      ShaderOptions{.lighting = lighting, .vertex_offset = vertex_offset});
 }
 
 // The caster half: the card shader's own reconstruction, writing the baked
 // surface's depth instead of its colour. Draw it inside begin_shadow_map.
-inline ShaderType load_shadow_caster_shader() {
-  return load_shader(ShaderOptions{.depth_only = true});
+inline ShaderType
+load_shadow_caster_shader(const char *vertex_offset = nullptr) {
+  return load_shader(
+      ShaderOptions{.depth_only = true, .vertex_offset = vertex_offset});
 }
 
 // A receiving card shader's uniforms, and the map on the cards' material.
@@ -704,6 +830,11 @@ struct DrawOptions {
   // ShaderOptions::alpha_to_coverage, or the alpha it reads is the alpha
   // test's 1.0 and nothing changes.
   bool alpha_to_coverage = false;
+  // Blobs receiving cards can sit in. Every draw uploads the count, empty
+  // included: a shader keeps its uniforms, so a plain draw after a
+  // shadowed one would otherwise inherit its blobs.
+  std::span<const BlobShadow> blobs{};
+  float receive_height = 4.f;
 };
 
 namespace detail {
@@ -711,6 +842,24 @@ namespace detail {
 inline void draw_cards(raylib::Mesh &quad, raylib::Material &material,
                        ShaderType shader, const MatrixType *transforms,
                        int count, DrawOptions options, const char *op) {
+  const auto set = [&](const char *name, const void *value, int type) {
+    raylib::SetShaderValue(shader, raylib::GetShaderLocation(shader, name),
+                           value, type);
+  };
+  const int blob_count =
+      std::min(static_cast<int>(options.blobs.size()), 16);
+  set("ahBlobCount", &blob_count, raylib::SHADER_UNIFORM_INT);
+  set("ahBlobReceiveHeight", &options.receive_height,
+      raylib::SHADER_UNIFORM_FLOAT);
+  for (int i = 0; i < blob_count; i++) {
+    const BlobShadow &b = options.blobs[static_cast<size_t>(i)];
+    const float centre[4] = {b.center.x, b.center.y, b.center.z, b.alpha};
+    const float radii[2] = {b.radius_x, b.radius_z};
+    set(std::format("ahBlobShadow[{}]", i).c_str(), centre,
+        raylib::SHADER_UNIFORM_VEC4);
+    set(std::format("ahBlobRadii[{}]", i).c_str(), radii,
+        raylib::SHADER_UNIFORM_VEC2);
+  }
   material.shader = shader;
   constexpr unsigned int ALPHA_TO_COVERAGE = 0x809E, BLEND = 0x0BE2;
   const bool had_coverage = glIsEnabled(ALPHA_TO_COVERAGE) != 0;
@@ -745,11 +894,15 @@ inline ShaderType load_atlas_shader(ShaderOptions options) {
   options.atlas = true;
   return load_shader(options);
 }
-inline ShaderType load_atlas_shader(const char *lighting = nullptr) {
-  return load_atlas_shader(ShaderOptions{.lighting = lighting});
+inline ShaderType load_atlas_shader(const char *lighting = nullptr,
+                                    const char *vertex_offset = nullptr) {
+  return load_atlas_shader(
+      ShaderOptions{.lighting = lighting, .vertex_offset = vertex_offset});
 }
-inline ShaderType load_atlas_shadow_caster_shader() {
-  return load_shader(ShaderOptions{.depth_only = true, .atlas = true});
+inline ShaderType
+load_atlas_shadow_caster_shader(const char *vertex_offset = nullptr) {
+  return load_shader(ShaderOptions{
+      .depth_only = true, .atlas = true, .vertex_offset = vertex_offset});
 }
 inline void apply_shadow_map(Atlas &atlas, ShaderType shader,
                              const ShadowMap &map) {
@@ -787,6 +940,31 @@ inline void draw_instanced(Cards &cards, ShaderType shader,
                  DrawOptions{.parallax_steps = parallax_steps});
 }
 
+// The same draw for instances that carry shadow flags. Casting cards put a
+// blob on the ground first, so call this after the ground and the blobs land
+// under the cards; receiving cards darken inside `shadows.blobs`. A card
+// that does both isn't darkened by its own blob unless you pass that blob in.
+inline void draw_instanced(Cards &cards, ShaderType shader,
+                           std::span<const Instance> instances,
+                           const Camera3D &camera, const Shadows &shadows = {},
+                           int parallax_steps = 2) {
+  if (instances.empty()) return;
+  for (const BlobShadow &blob :
+       blob_shadows(cards, instances, shadows.ground_y, shadows.blob))
+    draw_blob_shadow(blob, shadows.blob);
+  std::vector<MatrixType> transforms;
+  transforms.reserve(instances.size());
+  for (const Instance &instance : instances)
+    transforms.push_back(detail::flagged(instance.transform,
+                                         instance.casts_shadow,
+                                         instance.receives_shadow));
+  draw_instanced(cards, shader, transforms.data(),
+                 static_cast<int>(transforms.size()), camera,
+                 DrawOptions{.parallax_steps = parallax_steps,
+                             .blobs = shadows.blobs,
+                             .receive_height = shadows.receive_height});
+}
+
 // Cards into an open shadow pass. The camera is the map's, which is the
 // whole point: the quad turns to face the light and the baked views nearest
 // the light are the ones that answer. Fewer parallax steps is a fair trade
@@ -798,6 +976,19 @@ inline void draw_shadow_casters(Cards &cards, ShaderType caster,
   if (!map.valid() || count <= 0 || !detail::caster_ready(caster, map))
     return;
   draw_instanced(cards, caster, transforms, count, map.camera, parallax_steps);
+}
+
+// Only the instances whose flag says they cast. The transform-array form
+// above draws everything it's handed, because that caller already chose.
+inline void draw_shadow_casters(Cards &cards, ShaderType caster,
+                                std::span<const Instance> instances,
+                                const ShadowMap &map,
+                                int parallax_steps = 2) {
+  std::vector<MatrixType> casters;
+  for (const Instance &instance : instances)
+    if (instance.casts_shadow) casters.push_back(instance.transform);
+  draw_shadow_casters(cards, caster, casters.data(),
+                      static_cast<int>(casters.size()), map, parallax_steps);
 }
 
 // Every model in the atlas, in one instanced call. `instances` are what
@@ -840,6 +1031,23 @@ inline void draw_atlas_shadow_casters(Atlas &atlas, ShaderType caster,
   if (!map.valid() || count <= 0 || !detail::caster_ready(caster, map))
     return;
   draw_atlas(atlas, caster, instances, count, map.camera, parallax_steps);
+}
+
+// Atlas blobs on the ground first, then the atlas, with receivers
+// darkening inside `shadows.blobs`.
+inline void draw_atlas(Atlas &atlas, ShaderType shader,
+                       std::span<const MatrixType> instances,
+                       const Camera3D &camera, const Shadows &shadows,
+                       int parallax_steps = 2) {
+  if (instances.empty()) return;
+  for (const BlobShadow &blob :
+       blob_shadows(atlas, instances, shadows.ground_y, shadows.blob))
+    draw_blob_shadow(blob, shadows.blob);
+  draw_atlas(atlas, shader, instances.data(),
+             static_cast<int>(instances.size()), camera,
+             DrawOptions{.parallax_steps = parallax_steps,
+                         .blobs = shadows.blobs,
+                         .receive_height = shadows.receive_height});
 }
 
 // Eye-position-only form, as on draw_instanced().

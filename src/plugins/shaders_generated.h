@@ -83,9 +83,7 @@ vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
   if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
   vec2 a = card_uv(origin, uv, ht);
   vec4 c = texture(texture0, a);
-#if defined(LIT) || defined(AH_CARD_DEPTH_ONLY)
   hit = center + X;
-#endif
 #ifdef LIT
   // A view that contributes nothing doesn't get its normal fetched.
   if (c.a > 0.0) n = texture(normalTex, a).rgb * 2.0 - 1.0;
@@ -139,11 +137,10 @@ void main() {
   float out_alpha = 1.0;
 #endif
   vec3 albedo = (c.rgb / c.a) * colDiffuse.rgb;
-#if defined(LIT) || defined(AH_CARD_DEPTH_ONLY)
-  // Blend hit points and normals the way the colours were, then light.
+  // Blend hit points the way the colours were: lighting wants one, and so
+  // does sitting inside somebody else's blob shadow.
   vec3 hit = (w.x * c0.a * h0 + w.y * c1.a * h1 + w.z * c2.a * h2) / c.a;
   vec3 world_pos = (fragModel * vec4(hit, 1.0)).xyz;
-#endif
 #ifdef AH_CARD_DEPTH_ONLY
   // The quad faces the light, so its own depth is a plane through the
   // centre: a tree would shadow the ground as if it were flat and at the
@@ -152,12 +149,15 @@ void main() {
   vec4 clip = ahLightVP * vec4(world_pos, 1.0);
   gl_FragDepth = clip.z / clip.w * 0.5 + 0.5;
   finalColor = vec4(1.0);
-#elif defined(LIT)
+#else
+#ifdef LIT
   vec3 n = w.x * c0.a * n0 + w.y * c1.a * n1 + w.z * c2.a * n2;
   vec3 world_normal = normalize(fragNormalMat * n);
-  finalColor = vec4(lighting(albedo, world_pos, world_normal), out_alpha);
+  vec3 lit = lighting(albedo, world_pos, world_normal);
 #else
-  finalColor = vec4(albedo, out_alpha);
+  vec3 lit = albedo;
+#endif
+  finalColor = vec4(lit * ah_blob_shadow_factor(world_pos), out_alpha);
 #endif
 }
 )AFTERHOURS_GLSL";
@@ -167,6 +167,7 @@ inline constexpr const char *HOUSE_OF_CARDS_CARD_FS_HEAD =
 flat in vec3 fragCam;
 flat in mat4 fragModel;
 flat in mat3 fragNormalMat;
+flat in float fragReceivesShadow;
 uniform sampler2D texture0; // colour atlas
 uniform sampler2D depthTex;
 uniform sampler2D normalTex;
@@ -188,7 +189,30 @@ uniform float radius;
 uniform int grid;
 uniform int tile;
 uniform int steps;
+// Blob shadows a receiving card can sit in: centre and radii, then alpha.
+// Count 0, which is the default, costs the loop nothing.
+uniform vec4 ahBlobShadow[16];  // x, y, z, alpha
+uniform vec2 ahBlobRadii[16];
+uniform int ahBlobCount;
+uniform float ahBlobReceiveHeight;
 out vec4 finalColor;
+
+float ah_blob_shadow_factor(vec3 world_pos) {
+  if (fragReceivesShadow < 0.5 || ahBlobCount == 0) return 1.0;
+  float factor = 1.0;
+  for (int i = 0; i < 16; i++) {
+    if (i >= ahBlobCount) break;
+    vec2 d = (world_pos.xz - ahBlobShadow[i].xz) / max(ahBlobRadii[i], vec2(0.001));
+    float inside = clamp(1.0 - dot(d, d), 0.0, 1.0);
+    // A blob is a ground projection, so it fades out up the card instead of
+    // painting a dark stripe to the crown.
+    float up = clamp(1.0 - (world_pos.y - ahBlobShadow[i].y) /
+                               max(ahBlobReceiveHeight, 0.001),
+                     0.0, 1.0);
+    factor *= 1.0 - ahBlobShadow[i].w * inside * up;
+  }
+  return factor;
+}
 #ifdef AH_CARD_DEPTH_ONLY
 uniform mat4 ahLightVP;
 #endif
@@ -206,43 +230,28 @@ vec2 card_uv(vec2 origin, vec2 uv, float ht) {
 }
 )AFTERHOURS_GLSL";
 
-inline constexpr const char *HOUSE_OF_CARDS_CARD_VS =
-    R"AFTERHOURS_GLSL(in vec3 vertexPosition;
-in mat4 instanceTransform;
-uniform mat4 mvp;
-uniform vec3 camPos;
-#ifndef ATLAS
-uniform vec3 center;
-uniform float radius;
-#endif
-out vec3 fragPos;
-flat out vec3 fragCam;
-flat out mat4 fragModel;    // for lighting: model space to world
-flat out mat3 fragNormalMat;
-#ifdef ATLAS
-uniform int atlasCols;
-flat out vec2 fragCell;
-flat out float fragRadius;
-#endif
-
-vec3 up_for(vec3 d) { return abs(d.y) > 0.999 ? vec3(0, 0, 1) : vec3(0, 1, 0); }
-
-void main() {
+inline constexpr const char *HOUSE_OF_CARDS_CARD_VS_BODY =
+    R"AFTERHOURS_GLSL(void main() {
+  // The spare bottom row isn't part of the transform. An atlas instance
+  // keeps its cell and radius there (see Atlas in house_of_cards.h), and
+  // either kind keeps shadow flags in m11: 1 casts, 2 receives. An ordinary
+  // transform has zeros there, so stripping the row leaves it as it was.
   mat4 model = instanceTransform;
+  float flags = instanceTransform[2][3];
 #ifdef ATLAS
-  // See Atlas in house_of_cards.h: the spare row carries cell and radius,
-  // and the bake centre is already folded into the matrix, so the card is
+  // The bake centre is already folded into the matrix, so the card is
   // centred on the origin here.
   float cell = instanceTransform[0][3];
   float radius = instanceTransform[1][3];
   vec3 center = vec3(0.0);
+  fragCell = vec2(mod(cell, float(atlasCols)), floor(cell / float(atlasCols)));
+  fragRadius = radius;
+#endif
   model[0][3] = 0.0;
   model[1][3] = 0.0;
   model[2][3] = 0.0;
   model[3][3] = 1.0;
-  fragCell = vec2(mod(cell, float(atlasCols)), floor(cell / float(atlasCols)));
-  fragRadius = radius;
-#endif
+  fragReceivesShadow = mod(floor(flags / 2.0), 2.0);
   fragModel = model;
   fragNormalMat = transpose(inverse(mat3(model)));
   // Everything below is in the model's own space, where the bake happened.
@@ -258,10 +267,42 @@ void main() {
                     sqrt(max(dist * dist - radius * radius, 0.01 * radius * radius));
   // GenMeshPlane lies in XZ facing +Y; x -> r, z -> -u keeps it facing us.
   vec3 p = center + (vertexPosition.x * r - vertexPosition.z * u) * half_size;
+  // Height in the model's own space, 0 at the bottom of its bounding sphere
+  // and 1 at the top, so a hook can keep bases planted.
+  float height_weight =
+      clamp((p.y - (center.y - radius)) / (2.0 * radius), 0.0, 1.0);
+  vec3 world_center = (model * vec4(center, 1.0)).xyz;
+  vec3 offset = card_vertex_offset(p, height_weight, world_center, r, u);
+  // fragPos stays where the bake was. The quad is only a window the fragment
+  // shader casts a ray through, so moving both together would move nothing
+  // you can see; moving the vertex alone is what bends the image.
   fragPos = p;
   fragCam = cam;
-  gl_Position = mvp * model * vec4(p, 1.0);
+  gl_Position = mvp * model * vec4(p + offset, 1.0);
 }
+)AFTERHOURS_GLSL";
+
+inline constexpr const char *HOUSE_OF_CARDS_CARD_VS_HEAD =
+    R"AFTERHOURS_GLSL(in vec3 vertexPosition;
+in mat4 instanceTransform;
+uniform mat4 mvp;
+uniform vec3 camPos;
+#ifndef ATLAS
+uniform vec3 center;
+uniform float radius;
+#endif
+out vec3 fragPos;
+flat out vec3 fragCam;
+flat out mat4 fragModel;    // for lighting: model space to world
+flat out mat3 fragNormalMat;
+flat out float fragReceivesShadow;
+#ifdef ATLAS
+uniform int atlasCols;
+flat out vec2 fragCell;
+flat out float fragRadius;
+#endif
+
+vec3 up_for(vec3 d) { return abs(d.y) > 0.999 ? vec3(0, 0, 1) : vec3(0, 1, 0); }
 )AFTERHOURS_GLSL";
 
 inline constexpr const char *HOUSE_OF_CARDS_DEPTH_FS =
@@ -289,6 +330,11 @@ void main() {
 }
 )AFTERHOURS_GLSL";
 
+inline constexpr const char *HOUSE_OF_CARDS_NO_OFFSET =
+    R"AFTERHOURS_GLSL(vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
+                        vec3 right, vec3 up) { return vec3(0.0); }
+)AFTERHOURS_GLSL";
+
 inline constexpr const char *HOUSE_OF_CARDS_NORMAL_FS =
     R"AFTERHOURS_GLSL(#version 330
 in vec3 normal;
@@ -306,6 +352,26 @@ out vec3 normal;
 void main() {
   normal = mat3(matNormal) * vertexNormal;
   gl_Position = mvp * vec4(vertexPosition, 1.0);
+}
+)AFTERHOURS_GLSL";
+
+inline constexpr const char *HOUSE_OF_CARDS_SWAY =
+    R"AFTERHOURS_GLSL(uniform float ahSwayTime;
+uniform float ahSwayStrength;
+uniform float ahSwayAmplitude;
+uniform float ahSwayPhase;
+vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
+                        vec3 right, vec3 up) {
+  // Smoothstepped, so the bottom of a card stays planted and the crown does
+  // the moving. The phase comes from where the card stands, which makes it
+  // deterministic: the same grove at the same time always looks the same,
+  // and neighbours still don't move in lockstep.
+  float w = height_weight * height_weight * (3.0 - 2.0 * height_weight);
+  float phase = ahSwayPhase + world_center.x * 0.4 + world_center.z * 0.3;
+  float sway = (sin(ahSwayTime * 1.2 + phase) * 0.65 +
+                sin(ahSwayTime * 0.7 + phase * 2.1) * 0.35) *
+               ahSwayStrength * ahSwayAmplitude * w;
+  return right * sway - up * sway * 0.4;
 }
 )AFTERHOURS_GLSL";
 
@@ -457,16 +523,19 @@ void main() {
 
 // Every source beside what got embedded, for the currency test.
 inline constexpr std::array<
-    std::pair<std::string_view, std::string_view>, 18>
+    std::pair<std::string_view, std::string_view>, 21>
     SOURCES = {{
         {"default_lighting.glsl", DEFAULT_LIGHTING},
         {"house_of_cards_card.fs_body.glsl", HOUSE_OF_CARDS_CARD_FS_BODY},
         {"house_of_cards_card.fs_head.glsl", HOUSE_OF_CARDS_CARD_FS_HEAD},
-        {"house_of_cards_card.vs.glsl", HOUSE_OF_CARDS_CARD_VS},
+        {"house_of_cards_card.vs_body.glsl", HOUSE_OF_CARDS_CARD_VS_BODY},
+        {"house_of_cards_card.vs_head.glsl", HOUSE_OF_CARDS_CARD_VS_HEAD},
         {"house_of_cards_depth.fs.glsl", HOUSE_OF_CARDS_DEPTH_FS},
         {"house_of_cards_depth.vs.glsl", HOUSE_OF_CARDS_DEPTH_VS},
+        {"house_of_cards_no_offset.glsl", HOUSE_OF_CARDS_NO_OFFSET},
         {"house_of_cards_normal.fs.glsl", HOUSE_OF_CARDS_NORMAL_FS},
         {"house_of_cards_normal.vs.glsl", HOUSE_OF_CARDS_NORMAL_VS},
+        {"house_of_cards_sway.glsl", HOUSE_OF_CARDS_SWAY},
         {"models_depth.fs.glsl", MODELS_DEPTH_FS},
         {"models_depth.vs.glsl", MODELS_DEPTH_VS},
         {"models_instancing.fs.glsl", MODELS_INSTANCING_FS},

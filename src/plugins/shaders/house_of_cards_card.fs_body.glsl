@@ -48,9 +48,7 @@ vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
   if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
   vec2 a = card_uv(origin, uv, ht);
   vec4 c = texture(texture0, a);
-#if defined(LIT) || defined(AH_CARD_DEPTH_ONLY)
   hit = center + X;
-#endif
 #ifdef LIT
   // A view that contributes nothing doesn't get its normal fetched.
   if (c.a > 0.0) n = texture(normalTex, a).rgb * 2.0 - 1.0;
@@ -104,11 +102,10 @@ void main() {
   float out_alpha = 1.0;
 #endif
   vec3 albedo = (c.rgb / c.a) * colDiffuse.rgb;
-#if defined(LIT) || defined(AH_CARD_DEPTH_ONLY)
-  // Blend hit points and normals the way the colours were, then light.
+  // Blend hit points the way the colours were: lighting wants one, and so
+  // does sitting inside somebody else's blob shadow.
   vec3 hit = (w.x * c0.a * h0 + w.y * c1.a * h1 + w.z * c2.a * h2) / c.a;
   vec3 world_pos = (fragModel * vec4(hit, 1.0)).xyz;
-#endif
 #ifdef AH_CARD_DEPTH_ONLY
   // The quad faces the light, so its own depth is a plane through the
   // centre: a tree would shadow the ground as if it were flat and at the
@@ -117,11 +114,14 @@ void main() {
   vec4 clip = ahLightVP * vec4(world_pos, 1.0);
   gl_FragDepth = clip.z / clip.w * 0.5 + 0.5;
   finalColor = vec4(1.0);
-#elif defined(LIT)
+#else
+#ifdef LIT
   vec3 n = w.x * c0.a * n0 + w.y * c1.a * n1 + w.z * c2.a * n2;
   vec3 world_normal = normalize(fragNormalMat * n);
-  finalColor = vec4(lighting(albedo, world_pos, world_normal), out_alpha);
+  vec3 lit = lighting(albedo, world_pos, world_normal);
 #else
-  finalColor = vec4(albedo, out_alpha);
+  vec3 lit = albedo;
+#endif
+  finalColor = vec4(lit * ah_blob_shadow_factor(world_pos), out_alpha);
 #endif
 }

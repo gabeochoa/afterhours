@@ -516,6 +516,7 @@ lighting_zones_test \
 
 ALL_TESTS += scene_lights_16_test
 ALL_TESTS += house_of_cards_atlas_test
+ALL_TESTS += house_of_cards_sway_shadow_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
@@ -730,6 +731,7 @@ RAYLIB_TESTS += scene_lights_16_test
 RAYLIB_TESTS += house_of_cards_atlas_test
 ALL_TESTS += animated_model_test
 RAYLIB_TESTS += animated_model_test
+RAYLIB_TESTS += house_of_cards_sway_shadow_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
@@ -1196,3 +1198,4 @@ $(OUT)/opaque_present_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/opaque_present_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/opaque_present_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 $(OUT)/house_of_cards_atlas_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/house_of_cards_sway_shadow_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
