@@ -127,9 +127,7 @@ inline void begin_exit(HasMenuState &state) {
   state.presence.to(0.f, menu_mode(state.motion_cfg->exit_seconds));
 }
 inline float presence_of(const HasMenuState &state) {
-  return state.presence.started()
-             ? std::clamp(state.presence.value(), 0.f, 1.f)
-             : 1.f;
+  return std::clamp(state.presence.value_or(1.f), 0.f, 1.f);
 }
 inline void apply_presence(Entity &panel, const HasMenuState &state,
                            const RectangleType &anchor,
@@ -138,12 +136,9 @@ inline void apply_presence(Entity &panel, const HasMenuState &state,
   const float presence = presence_of(state);
   panel.template addComponentIfMissing<HasOpacity>().value = presence;
   auto &mods = panel.template addComponentIfMissing<HasUIModifiers>();
-  const auto clamp01 = [](float v) { return std::clamp(v, 0.f, 1.f); };
-  const float ax = w > 0.f ? clamp01((anchor.x + anchor.width / 2.f - placed.x) / w) : .5f;
-  const float ay = h > 0.f ? clamp01((anchor.y + anchor.height / 2.f - placed.y) / h) : .5f;
-  using P = overlay::Placement;
-  mods.origin_x = placed.used == P::Right ? 0.f : placed.used == P::Left ? 1.f : ax;
-  mods.origin_y = placed.used == P::Below ? 0.f : placed.used == P::Above ? 1.f : ay;
+  const Vector2Type origin = overlay::anchor_origin(anchor, placed, w, h);
+  mods.origin_x = origin.x;
+  mods.origin_y = origin.y;
   mods.scale = (state.exiting || motion::is_reduced())
                    ? 1.f
                    : 1.f - (1.f - presence) *

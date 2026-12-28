@@ -121,6 +121,13 @@ inline Placed place(const RectangleType &anchor, float w, float h,
   return out;
 }
 
+// Growth origin: placed edge on the main axis, anchor centre clamped in on the cross axis.
+inline Vector2Type anchor_origin(const RectangleType &a, const Placed &p, float w, float h) {
+  const float ax = w > 0.f ? std::clamp((a.x + a.width / 2.f - p.x) / w, 0.f, 1.f) : .5f;
+  const float ay = h > 0.f ? std::clamp((a.y + a.height / 2.f - p.y) / h, 0.f, 1.f) : .5f;
+  return {p.used == Placement::Right ? 0.f : p.used == Placement::Left ? 1.f : ax,
+          p.used == Placement::Below ? 0.f : p.used == Placement::Above ? 1.f : ay};
+}
 } // namespace overlay
 } // namespace ui
 } // namespace afterhours
