@@ -493,7 +493,8 @@ lighting_zones_test \
 	letter_spacing_zero_test \
 	imm_instance_test \
 	padding_empty_test \
-	mouse_pre_event_test
+	mouse_pre_event_test \
+	hover_edge_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
@@ -564,6 +565,7 @@ RAYLIB_TESTS := \
 	subtree_rotation_test \
 	font_unload_manager_test \
 	border_width_test \
+	hover_edge_test \
 	ui_glow_test \
 	border_only_test \
 	gradient_line_pixel_test \
