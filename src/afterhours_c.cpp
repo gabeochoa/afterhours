@@ -1655,7 +1655,14 @@ struct StreamSlot {
 };
 StreamSlot stream_slots[8];
 
-
+void reset_audio_state() {
+  for (auto &slot : stream_slots)
+    slot = {};
+  audio_state.null_device.reset();
+  audio_state.kind = AH_AUDIO_NONE;
+  audio_state.opened_by_graphics = false;
+  audio_state.session++;
+}
 bool target_open() { return gfx.frame_open || gfx.open_texture; }
 
 ah_result need_graphics() {
@@ -1868,14 +1875,8 @@ ah_result ah_graphics_shutdown(void) {
     const bool close_audio = audio_state.opened_by_graphics;
     graphics::shutdown();
     gfx = {};
-    if (close_audio) {
-      for (auto &slot : stream_slots)
-        slot = {};
-      audio_state.null_device.reset();
-      audio_state.kind = AH_AUDIO_NONE;
-      audio_state.opened_by_graphics = false;
-      audio_state.session++;
-    }
+    if (close_audio)
+      reset_audio_state();
     return AH_OK;
   });
 }
@@ -3510,12 +3511,7 @@ ah_result ah_audio_close(void) {
       return bad_state("no audio device is open");
     if (audio_state.kind == AH_AUDIO_REAL)
       afterhours::CloseAudioDevice();
-    for (auto &slot : stream_slots)
-      slot = {};
-    audio_state.null_device.reset();
-    audio_state.kind = AH_AUDIO_NONE;
-    audio_state.opened_by_graphics = false;
-    audio_state.session++;
+    reset_audio_state();
     return AH_OK;
   });
 }
@@ -3685,6 +3681,27 @@ ah_result audio_op(T *handle, const char *what, Real &&real, Null &&null) {
   });
 }
 
+template <typename T, typename Real>
+ah_bool audio_playing(const T *handle, const char *what, Real &&real) {
+  if (check_audio(handle, what) != AH_OK)
+    return 0;
+  return (handle->kind == AH_AUDIO_NULL
+              ? audio_state.null_device->is_playing(handle->voice)
+              : real())
+             ? 1
+             : 0;
+}
+
+template <typename T, typename Real, typename Null>
+ah_result audio_set(T *handle, const char *what,
+                    ah_result (*check)(float), float value, Real &&real,
+                    Null &&null) {
+  if (check(value) != AH_OK)
+    return last_error.code;
+  return audio_op(handle, what, std::forward<Real>(real),
+                  std::forward<Null>(null));
+}
+
 }
 
 extern "C" {
@@ -3706,30 +3723,19 @@ ah_result ah_sound_resume(ah_sound *s) {
                   [&](auto &d) { return d.resume(s->voice); });
 }
 ah_bool ah_sound_is_playing(const ah_sound *s) {
-  if (check_audio(s, "sound") != AH_OK)
-    return 0;
-  return (s->kind == AH_AUDIO_NULL
-              ? audio_state.null_device->is_playing(s->voice)
-              : afterhours::IsSoundPlaying(s->real))
-             ? 1
-             : 0;
+  return audio_playing(s, "sound",
+                       [&] { return afterhours::IsSoundPlaying(s->real); });
 }
 ah_result ah_sound_set_volume(ah_sound *s, float v) {
-  if (check_gain(v) != AH_OK)
-    return last_error.code;
-  return audio_op(s, "sound", [&] { afterhours::SetSoundVolume(s->real, v); },
+  return audio_set(s, "sound", check_gain, v, [&] { afterhours::SetSoundVolume(s->real, v); },
                   [&](auto &d) { return d.set_volume(s->voice, v); });
 }
 ah_result ah_sound_set_pitch(ah_sound *s, float v) {
-  if (check_pitch(v) != AH_OK)
-    return last_error.code;
-  return audio_op(s, "sound", [&] { afterhours::SetSoundPitch(s->real, v); },
+  return audio_set(s, "sound", check_pitch, v, [&] { afterhours::SetSoundPitch(s->real, v); },
                   [&](auto &d) { return d.set_pitch(s->voice, v); });
 }
 ah_result ah_sound_set_pan(ah_sound *s, float v) {
-  if (check_pan(v) != AH_OK)
-    return last_error.code;
-  return audio_op(s, "sound", [&] { afterhours::SetSoundPan(s->real, 1.f - v); },
+  return audio_set(s, "sound", check_pan, v, [&] { afterhours::SetSoundPan(s->real, 1.f - v); },
                   [&](auto &d) { return d.set_pan(s->voice, v); });
 }
 
@@ -3802,34 +3808,24 @@ ah_result ah_music_update(ah_music *m) {
                   [&](auto &d) { return d.exists(m->voice); });
 }
 ah_bool ah_music_is_playing(const ah_music *m) {
-  if (check_audio(m, "music") != AH_OK)
-    return 0;
-  return (m->kind == AH_AUDIO_NULL
-              ? audio_state.null_device->is_playing(m->voice)
-              : afterhours::IsMusicStreamPlaying(m->real))
-             ? 1
-             : 0;
+  return audio_playing(m, "music", [&] {
+    return afterhours::IsMusicStreamPlaying(m->real);
+  });
 }
 ah_result ah_music_set_looping(ah_music *m, ah_bool looping) {
   return audio_op(m, "music", [&] { m->real.looping = looping != 0; },
                   [&](auto &d) { return d.set_loop(m->voice, looping != 0); });
 }
 ah_result ah_music_set_volume(ah_music *m, float v) {
-  if (check_gain(v) != AH_OK)
-    return last_error.code;
-  return audio_op(m, "music", [&] { afterhours::SetMusicVolume(m->real, v); },
+  return audio_set(m, "music", check_gain, v, [&] { afterhours::SetMusicVolume(m->real, v); },
                   [&](auto &d) { return d.set_volume(m->voice, v); });
 }
 ah_result ah_music_set_pitch(ah_music *m, float v) {
-  if (check_pitch(v) != AH_OK)
-    return last_error.code;
-  return audio_op(m, "music", [&] { afterhours::SetMusicPitch(m->real, v); },
+  return audio_set(m, "music", check_pitch, v, [&] { afterhours::SetMusicPitch(m->real, v); },
                   [&](auto &d) { return d.set_pitch(m->voice, v); });
 }
 ah_result ah_music_set_pan(ah_music *m, float v) {
-  if (check_pan(v) != AH_OK)
-    return last_error.code;
-  return audio_op(m, "music", [&] { afterhours::SetMusicPan(m->real, 1.f - v); },
+  return audio_set(m, "music", check_pan, v, [&] { afterhours::SetMusicPan(m->real, 1.f - v); },
                   [&](auto &d) { return d.set_pan(m->voice, v); });
 }
 float ah_music_length_seconds(const ah_music *m) {
@@ -3952,18 +3948,12 @@ ah_result ah_audio_stream_resume(ah_audio_stream *s) {
                   [&](auto &d) { return d.resume(s->voice); });
 }
 ah_bool ah_audio_stream_is_playing(const ah_audio_stream *s) {
-  if (check_audio(s, "audio stream") != AH_OK)
-    return 0;
-  return (s->kind == AH_AUDIO_NULL
-              ? audio_state.null_device->is_playing(s->voice)
-              : afterhours::IsAudioStreamPlaying(s->real))
-             ? 1
-             : 0;
+  return audio_playing(s, "audio stream", [&] {
+    return afterhours::IsAudioStreamPlaying(s->real);
+  });
 }
 ah_result ah_audio_stream_set_volume(ah_audio_stream *s, float v) {
-  if (check_gain(v) != AH_OK)
-    return last_error.code;
-  return audio_op(s, "audio stream",
+  return audio_set(s, "audio stream", check_gain, v,
                   [&] { afterhours::SetAudioStreamVolume(s->real, v); },
                   [&](auto &d) { return d.set_volume(s->voice, v); });
 }
@@ -3982,9 +3972,7 @@ ah_result ah_audio_stream_set_pitch(ah_audio_stream *s, float v) {
   });
 }
 ah_result ah_audio_stream_set_pan(ah_audio_stream *s, float v) {
-  if (check_pan(v) != AH_OK)
-    return last_error.code;
-  return audio_op(s, "audio stream",
+  return audio_set(s, "audio stream", check_pan, v,
                   [&] { afterhours::SetAudioStreamPan(s->real, 1.f - v); },
                   [&](auto &d) { return d.set_pan(s->voice, v); });
 }
