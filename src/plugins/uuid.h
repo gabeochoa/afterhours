@@ -65,7 +65,8 @@ struct UUID {
     UUID out{};
     for (std::size_t i = 0; i < out.bytes.size(); i++) {
       const char *at = hex.data() + 2 * i;
-      if (std::from_chars(at, at + 2, out.bytes[i], 16).ec != std::errc{})
+      const auto parsed = std::from_chars(at, at + 2, out.bytes[i], 16);
+      if (parsed.ec != std::errc{} || parsed.ptr != at + 2)
         return std::nullopt;
     }
     return out;
