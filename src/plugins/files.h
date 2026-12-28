@@ -419,14 +419,7 @@ struct files : developer::Plugin {
       if (auto served = cb(path))
         return served;
     }
-    std::ifstream in(path, std::ios::binary);
-    if (!in)
-      return std::nullopt;
-    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),
-                                    std::istreambuf_iterator<char>());
-    if (in.bad())
-      return std::nullopt;
-    return bytes;
+    return files_plugin_internal::read_disk_bytes(path);
   }
 
   // Whole file, or nullopt if missing/unreadable.
@@ -462,8 +455,7 @@ struct files : developer::Plugin {
 
   static fs::path backup_path(const fs::path &path) {
     fs::path backup = path;
-    backup += ".bak";
-    return backup;
+    return backup += ".bak";
   }
 
   // Backup is copied first; failure replaces nothing.
@@ -483,31 +475,23 @@ struct files : developer::Plugin {
                  path.string());
         return false;
       }
-      if (!write_string_atomic(
-              backup_path(path),
-              std::string_view(
-                  reinterpret_cast<const char *>(previous->data()),
-                  previous->size()))) {
+      if (!save_file_data(backup_path(path), *previous)) {
         log_warn("write_bytes_atomic: backup of {} failed, so nothing "
                  "was replaced",
                  path.string());
         return false;
       }
     }
-    return write_string_atomic(
-        path, std::string_view(reinterpret_cast<const char *>(bytes.data()),
-                               bytes.size()));
+    return save_file_data(path, bytes);
   }
 
   struct BackupRead {
     std::vector<std::uint8_t> bytes;
     bool from_backup = false;
   };
-  using BytesValidator =
-      std::function<bool(std::span<const std::uint8_t>)>;
-
-  static std::optional<BackupRead>
-  read_with_backup(const fs::path &path, const BytesValidator &valid = {}) {
+  static std::optional<BackupRead> read_with_backup(
+      const fs::path &path,
+      const std::function<bool(std::span<const std::uint8_t>)> &valid = {}) {
     const auto acceptable = [&](const std::vector<std::uint8_t> &bytes) {
       return !valid || valid(bytes);
     };
