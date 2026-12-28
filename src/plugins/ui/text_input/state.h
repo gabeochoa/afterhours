@@ -95,6 +95,9 @@ struct HasTextInputStateT : BaseComponent {
   // installed them -- so the measurement inputs live here, not in a capture.
   std::string render_font_name;
   float render_font_size = 0.f;
+  // The renderer's text inset for the line divs, refreshed with the font:
+  // the caret, the bands and a click all need it and none can see the theme.
+  float render_text_inset_x = 0.f;
 
   // Undo/redo snapshot stack
   struct Snapshot {
