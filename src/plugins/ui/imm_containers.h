@@ -229,7 +229,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     // Close on focus loss (handles Tab-to-close and click-outside-to-close)
     if (dropdownState.was_open_last_frame && dropdownState.on &&
         ctx.is_dismissal_top(entity.id)) {
-      bool focus_in_dropdown = ctx.has_focus(options_tray.ent().id);
+      bool focus_in_dropdown = ctx.focus_in_subtree(options_tray.ent().id);
       if (!focus_in_dropdown) {
         dropdownState.on = false;
       }
@@ -752,7 +752,6 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
     auto segment =
         button(ctx, EntityParent{keyed.first, std::ref(into)}, segment_config);
     segment.ent().template get<UIComponent>().set_parent(into.id);
-    segment.ent().template addComponentIfMissing<SkipWhenTabbing>();
     segment.ent().template removeComponentIfExists<InFocusCluster>();
     if (segment && !config.disabled && !segment_disabled(i) && !is_selected) {
       selected_index = i;

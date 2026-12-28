@@ -293,6 +293,7 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
     systems.push_back(
         std::make_unique<ui::HandleDragGroupsPostLayout<InputAction>>());
     systems.push_back(std::make_unique<ui::HandleLeftRight<InputAction>>());
+    systems.push_back(std::make_unique<ui::HandleValueInput<InputAction>>());
     systems.push_back(
         std::make_unique<ui::HandleSelectOnFocus<InputAction>>());
     systems.push_back(
@@ -530,6 +531,15 @@ static input::ProvidesInputMapping::GameMapping default_keymap() {
     bind("WidgetDown", {keys::DOWN});
     bind("WidgetLeft", {keys::LEFT});
     bind("WidgetRight", {keys::RIGHT});
+    // Page keys only when the host has no scroll actions asking for them;
+    // one press cannot mean both, and value_action_problems refuses it.
+    if constexpr (magic_enum::enum_contains<InputAction>("ValueUp") &&
+                  magic_enum::enum_contains<InputAction>("ValueDown") &&
+                  !magic_enum::enum_contains<InputAction>("ScrollPageUp") &&
+                  !magic_enum::enum_contains<InputAction>("ScrollPageDown")) {
+        bind("ValueUp", {keys::PAGE_UP});
+        bind("ValueDown", {keys::PAGE_DOWN});
+    }
     bind("MenuBack", {keys::ESCAPE});
     // HOME/END are double-bound with TextHome/TextEnd below, the way
     // BACKSPACE is: a focused field consumes directional input, and the

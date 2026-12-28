@@ -188,6 +188,14 @@ struct HasLeftRightListener : BaseComponent {
       : cb(callback) {}
 };
 
+// Focused value adjustment through the host's optional ValueUp/ValueDown
+// actions. The callback takes +1 or -1.
+struct HasValueListener : BaseComponent {
+  std::function<void(Entity &, int)> cb;
+  HasValueListener(const std::function<void(Entity &, int)> &callback)
+      : cb(callback) {}
+};
+
 struct HasCheckboxState : BaseComponent {
   bool changed_since = false;
   bool on;
@@ -198,6 +206,7 @@ struct HasSliderState : BaseComponent {
   bool changed_since = false;
   float value;
   float grab_offset = 0.f; // px from handle left to grab point, set on press
+  bool full_keyboard = false; // Page/Home/End belong to this slider
   HasSliderState(float val)
       : value(std::isfinite(val) ? std::clamp(val, 0.f, 1.f) : 0.f) {}
 };
@@ -228,6 +237,10 @@ struct InFocusCluster : BaseComponent {};
 // A subtree Tab is confined to (with_focus_scope), and a pane UIContext
 // remembers focus for: set_active_focus_scope() in context.h.
 struct FocusScope : BaseComponent {};
+
+struct FocusGroup : BaseComponent {
+  EntityID last_focused = -1;
+};
 
 struct FocusProxy : BaseComponent {
   EntityID target = -1;

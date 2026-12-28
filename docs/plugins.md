@@ -289,3 +289,17 @@ Cleanup merges pending entities, releases resources while the level still exists
 `ui::overlay::place_submenu(parent, row_y, w, h, screen_w, screen_h)` differs from `place(Right)` on purpose: it overlaps the parent so the pointer doesn't fall through a gap, keeps an edge inset, and stays on its preferred side when neither side fits. Pass the side the parent level used as `preferred`, or a deep chain that flipped left will zigzag back over the top menu.
 
 Menus use that placement themselves. A `MenuItem` with `children` (or `MenuItem::submenu("Export", {...})`) opens a submenu beside its row, as deep as the tree goes, and every level keeps the marks, shortcuts, scrolling and tray arrow keys of the top one. Hovering a parent opens it, with a short grace before a crossing row closes or switches it; clicking a parent or pressing Enter moves in, the right and left arrows go deeper and shallower, Escape peels one level, and a press outside every panel closes the menu. Call `context_menu_selection`, `dropdown_menu_selection` or `menu_list_selection` to get the chosen leaf back as a `MenuSelection` path of one index per level; the plain int entry points still report flat choices and refuse to name a nested one.
+## Prompt atlases
+
+Include `src/plugins/prompt_atlas.h` when a prompt should be art instead of a text keycap. An `Atlas` over a sheet you loaded takes regions by key code, button code, or icon name, which is the shape a manifest loader already has. Resolution always returns text too, so a missing region is a keycap rather than a hole.
+
+```cpp
+prompt_atlas::Atlas atlas(sheet);
+atlas.add_name("keyboard_w", {0, 0, 64, 64});
+auto resolved = atlas.binding(binding); // sprite, or nullopt, plus text
+prompt_bar(ctx, mk(parent), {prompt_item(resolved, "Move")});
+```
+
+Code entries win over name entries, and name lookups go through `input::icon_for_key` and `icon_for_button` on raylib. The library doesn't invent controller family names here; register the names your art uses and ask `atlas.name("playstation_cross", "Cross")` for them. A chord with modifiers, a stick, and a mouse axis stay text on purpose, because drawing "S" for Ctrl+S advertises a control that doesn't do the thing. `atlas.prompt(...)` takes the `input_prompts::Prompt` you already have and keeps its label, including a localized one.
+
+Games without art can call `prompt_atlas::generate()` after graphics init. It draws every key in `key_codes.h` plus buttons 1..17 into a render target and owns the uploaded texture, so there's no image to ship and no licence to track. Sokol has no bundled default face, so load a font first or pass `Style::font`; generation refuses when it can't measure text instead of returning blank keycaps. The pad art is positional, a highlighted d-pad arm or face position, and doesn't claim to know which controller the player holds. On the none backend the resolver and fallbacks work and generation refuses.

@@ -125,6 +125,17 @@ struct IconDrawContext {
   float scale = 1.f;
 };
 using IconDrawFn = std::function<void(const IconDrawContext &)>;
+/// Trailing text for a labelled row or button: a count, a shortcut, a
+/// price, a best time. The label takes the space that is left and truncates
+/// first, so the meta keeps its full measured width and the two never
+/// overlap. Colour unset means the theme's muted font; the meta shares the
+/// label's face and size.
+struct LabelMeta {
+  std::string text;
+  float gap = 16.f;
+  std::optional<Color> color;
+  bool operator==(const LabelMeta &) const = default;
+};
 
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;
@@ -217,6 +228,7 @@ struct ComponentConfig {
   std::optional<CursorType> cursor_type; // Cursor to show on hover
   bool skip_when_tabbing = false;
   bool focus_scope = false;
+  bool focus_group = false;
   std::optional<float> focus_ring_offset;
   // Per-component ring thickness, overriding Theme::focus_ring_thickness.
   // Unset means the theme's value; 0 opts this component out of the ring.
@@ -283,6 +295,7 @@ struct ComponentConfig {
   colors::FontWeight font_weight = colors::FontWeight::Regular;
   std::vector<TextSpan> styled_label; // multi-color runs (see with_styled_label)
   bool rich_label = false; // label carries [kind:name] tokens
+  std::optional<LabelMeta> label_meta;
   Size font_size = TypographyScale::base();
   // Auto-fit is opt-in via with_autofit(); the type scale is the default.
   bool font_size_explicitly_set = true;
@@ -1018,6 +1031,12 @@ struct ComponentConfig {
     focus_scope = scope;
     return *this;
   }
+  /// One Tab stop for the subtree: WidgetUp/WidgetDown move between its
+  /// focusable descendants, Tab moves to the next group or plain stop.
+  ComponentConfig &with_focus_group(bool group = true) {
+    focus_group = group;
+    return *this;
+  }
   ComponentConfig &with_focus_ring_offset(float offset) {
     focus_ring_offset = offset;
     return *this;
@@ -1482,6 +1501,24 @@ struct ComponentConfig {
     return *this;
   }
 
+  /// Put trailing meta on the far edge of a labelled widget:
+  /// `Save game .......... Ctrl+S`. The label expands into what the meta
+  /// leaves and truncates there (ask for TextOverflow::Ellipsis to see the
+  /// dots; Wrap becomes Ellipsis, since a slot is one line), while the meta
+  /// is sized to its text and never crushed. RTL mirroring flips the pair
+  /// with the rest of the row. A widget with no label ignores it, as does anything that is not a div or a button.
+  ComponentConfig &with_meta(LabelMeta meta) {
+    label_meta = std::move(meta);
+    return *this;
+  }
+  ComponentConfig &with_meta(std::string_view text, float gap = 16.f) {
+    return with_meta(LabelMeta{std::string(text), gap, std::nullopt});
+  }
+  ComponentConfig &with_meta(std::string_view text, Color color,
+                             float gap = 16.f) {
+    return with_meta(LabelMeta{std::string(text), gap, color});
+  }
+
   /// Set only the font size, leaving the font name to be resolved from
   /// the default font. Use this when you want a custom size but the
   /// theme/default font name.
@@ -1779,6 +1816,7 @@ struct ComponentConfig {
   bool is_hidden() const { return hidden; }
   bool skips_when_tabbing() const { return skip_when_tabbing; }
   bool is_focus_scope() const { return focus_scope; }
+  bool is_focus_group() const { return focus_group; }
   bool selects_on_focus() const { return select_on_focus; }
   bool has_click_activation_override() const {
     return click_activation != ClickActivationMode::Default;
@@ -1865,6 +1903,8 @@ struct ComponentConfig {
       merged.skip_when_tabbing = overrides.skip_when_tabbing;
     if (overrides.is_focus_scope())
       merged.focus_scope = true;
+    if (overrides.is_focus_group())
+      merged.focus_group = true;
     if (overrides.focus_ring_offset.has_value())
       merged.focus_ring_offset = overrides.focus_ring_offset;
     if (overrides.focus_ring_thickness.has_value())
@@ -2062,6 +2102,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.text_stroke_config = overrides.text_stroke_config;
     if (!overrides.styled_label.empty())
       if (merged.styled_label != overrides.styled_label) merged.styled_label = overrides.styled_label;
+    if (overrides.label_meta.has_value())
+      merged.label_meta = overrides.label_meta;
 
     // Interaction
     if (overrides.cursor_type.has_value())

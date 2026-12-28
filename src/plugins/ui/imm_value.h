@@ -404,10 +404,9 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   // Reassigned every frame rather than installed once: a listener that
   // captured the first frame's config would keep the old step after the
   // caller changed it, and keep the full keyboard after they took it away.
-  slider_bg.addComponentIfMissing<ui::HasLeftRightListener>(
-                [](Entity &, int) {})
-      .cb = [apply_slider_value, &sliderState, opted_in, full_keys, key_step,
-             disabled = config.disabled](Entity &ent, int dir) {
+  const auto step_value =
+      [apply_slider_value, &sliderState, opted_in, full_keys, key_step,
+       disabled = config.disabled](Entity &ent, int dir) {
     if (disabled && opted_in)
       return;
     const bool shift = full_keys && (input::is_key_down(keys::LEFT_SHIFT) ||
@@ -415,6 +414,12 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
     const float step = (full_keys ? key_step : 0.01f) * (shift ? 10.f : 1.f);
     apply_slider_value(ent, sliderState.value + (dir < 0 ? -step : step));
   };
+  slider_bg.addComponentIfMissing<ui::HasLeftRightListener>(
+                [](Entity &, int) {})
+      .cb = step_value;
+  slider_bg.addComponentIfMissing<ui::HasValueListener>([](Entity &, int) {})
+      .cb = step_value;
+  sliderState.full_keyboard = full_keys;
   if (full_keys && ctx.has_focus(slider_bg.id) &&
       ctx.is_input_allowed(slider_bg.id)) {
     const auto pressed = [](int key) {
@@ -899,17 +904,18 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
       stepperState.changed_since ? stepperState.index % count : option_index;
   stepperState.num_options = count;
 
-  entity.addComponentIfMissing<ui::HasLeftRightListener>(
-      [](Entity &ent, int dir) {
-        auto &state = ent.get<HasStepperState>();
-        if (state.num_options == 0)
-          return;
-        if (dir < 0)
-          state.index = detail::prev_index(state.index, state.num_options);
-        else
-          state.index = detail::next_index(state.index, state.num_options);
-        state.changed_since = true;
-      });
+  const auto step_value = [](Entity &ent, int dir) {
+    auto &state = ent.get<HasStepperState>();
+    if (state.num_options == 0)
+      return;
+    if (dir < 0)
+      state.index = detail::prev_index(state.index, state.num_options);
+    else
+      state.index = detail::next_index(state.index, state.num_options);
+    state.changed_since = true;
+  };
+  entity.addComponentIfMissing<ui::HasLeftRightListener>(step_value);
+  entity.addComponentIfMissing<ui::HasValueListener>(step_value);
 
   // Shared arrow button config
   const float arrow_w = 24.0f;
@@ -1192,7 +1198,6 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
     if (options.read_only)
       star_btn.ent().template removeComponentIfExists<HasClickListener>();
     state.star_ids.push_back(star_btn.ent().id);
-    star_btn.ent().template addComponentIfMissing<SkipWhenTabbing>();
     star_btn.ent().template removeComponentIfExists<InFocusCluster>();
     if (!options.read_only && star_btn && !config.disabled) {
       int next = i + 1;
