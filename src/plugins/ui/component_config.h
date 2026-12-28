@@ -4,6 +4,7 @@
 #include <bitset>
 #include <functional>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -220,6 +221,13 @@ struct ComponentConfig {
   // Bevel border configuration
   std::optional<BevelBorder> bevel_config;
 
+  // Edges for the hover and pressed states (see StateEdges). Behind a
+  // pointer because four full borders and bevels inline measured 304 bytes,
+  // and this config is copied for every widget every frame to carry a
+  // decoration almost none of them have. Const, with builders cloning on
+  // write, so a copied config can't mutate the original's edges.
+  std::shared_ptr<const StateEdges> state_edges;
+
   // Text stroke/outline configuration
   std::optional<TextStroke> text_stroke_config;
 
@@ -262,9 +270,10 @@ struct ComponentConfig {
   std::optional<std::string> toggle_on_indicator;
   std::optional<std::string> toggle_off_indicator;
 
-  // Dropdown indicator characters (default: " v" for closed, " ^" for open)
-  // TODO: Replace " v" / " ^" with real chevron glyphs (▾ ▴ or ▼ ▲) once
-  // afterhours ships a built-in icon font or vector glyph set.
+  // A dropdown draws its triangle unless a caller asks for text here.
+  // Setting either indicator -- with_dropdown_indicators(" v", " ^") is
+  // the old look, ("", "") is no indicator at all -- puts the string back
+  // in the label and gives the whole trigger back to the text.
   static constexpr const char *DEFAULT_DROPDOWN_CLOSED = " v";
   static constexpr const char *DEFAULT_DROPDOWN_OPEN = " ^";
   std::optional<std::string> dropdown_open_indicator;
@@ -428,6 +437,63 @@ struct ComponentConfig {
     bevel_config = BevelBorder{light, dark, thickness, style};
     return *this;
   }
+  // State edges. Hover follows the hover fill's highlighting rule (Split
+  // only, because the ring is the only highlight in
+  // FollowsMostRecentInput) but not with_skip_hover_override, which names
+  // the fill: a toolbar button that raises an edge without changing colour
+  // is exactly that combination. Pressed paints in either mode while the
+  // widget is active and still hot, and it wins per edge over hover.
+  // Clone-on-write for the state edges above.
+  StateEdges &state_edges_for_write() {
+    auto edges = std::make_shared<StateEdges>(
+        state_edges ? *state_edges : StateEdges{});
+    state_edges = edges;
+    return *edges;
+  }
+  ComponentConfig &with_hover_border(const Border &border) {
+    state_edges_for_write().hover_border = border;
+    return *this;
+  }
+  ComponentConfig &with_hover_border(Color color, Size thickness,
+                                     BorderStyle style = BorderStyle::Solid) {
+    return with_hover_border(Border::all(color, thickness, style));
+  }
+  ComponentConfig &with_hover_border(Color color, float thickness = 1.0f,
+                                     BorderStyle style = BorderStyle::Solid) {
+    return with_hover_border(color, pixels(thickness), style);
+  }
+  ComponentConfig &with_pressed_border(const Border &border) {
+    state_edges_for_write().pressed_border = border;
+    return *this;
+  }
+  ComponentConfig &with_pressed_border(Color color, Size thickness,
+                                       BorderStyle style = BorderStyle::Solid) {
+    return with_pressed_border(Border::all(color, thickness, style));
+  }
+  ComponentConfig &with_pressed_border(Color color, float thickness = 1.0f,
+                                       BorderStyle style = BorderStyle::Solid) {
+    return with_pressed_border(color, pixels(thickness), style);
+  }
+  ComponentConfig &with_hover_bevel(const BevelBorder &bevel) {
+    state_edges_for_write().hover_bevel = bevel;
+    return *this;
+  }
+  ComponentConfig &with_hover_bevel(BevelStyle style,
+                                    Color light = Color{255, 255, 255, 255},
+                                    Color dark = Color{128, 128, 128, 255},
+                                    float thickness = 1.0f) {
+    return with_hover_bevel(BevelBorder{light, dark, thickness, style});
+  }
+  ComponentConfig &with_pressed_bevel(const BevelBorder &bevel) {
+    state_edges_for_write().pressed_bevel = bevel;
+    return *this;
+  }
+  ComponentConfig &with_pressed_bevel(BevelStyle style,
+                                      Color light = Color{255, 255, 255, 255},
+                                      Color dark = Color{128, 128, 128, 255},
+                                      float thickness = 1.0f) {
+    return with_pressed_bevel(BevelBorder{light, dark, thickness, style});
+  }
   // Button variant APIs
   ComponentConfig &with_button_variant(ButtonVariant variant) {
     button_variant = variant;
@@ -549,6 +615,8 @@ struct ComponentConfig {
     checkbox_unchecked_indicator = unchecked;
     return *this;
   }
+  // Text indicators instead of the drawn triangle. The strings are
+  // appended to the value, so include your own leading space.
   ComponentConfig &with_dropdown_indicators(const std::string &closed,
                                             const std::string &open) {
     dropdown_closed_indicator = closed;
@@ -1654,6 +1722,16 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.segments = overrides.segments;
     if (overrides.bevel_config.has_value())
       merged.bevel_config = overrides.bevel_config;
+    // Per slot, so an override naming only the pressed edge doesn't drop
+    // the base config's hover one.
+    if (overrides.state_edges) {
+      StateEdges &edges = merged.state_edges_for_write();
+      const StateEdges &from = *overrides.state_edges;
+      if (from.hover_border) edges.hover_border = from.hover_border;
+      if (from.pressed_border) edges.pressed_border = from.pressed_border;
+      if (from.hover_bevel) edges.hover_bevel = from.hover_bevel;
+      if (from.pressed_bevel) edges.pressed_bevel = from.pressed_bevel;
+    }
     if (overrides.nine_slice_config.has_value())
       merged.nine_slice_config = overrides.nine_slice_config;
 

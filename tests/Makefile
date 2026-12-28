@@ -61,6 +61,8 @@ OUT := $(realpath ..)/output
 $(shell mkdir -p $(OUT))
 
 ALL_TESTS := \
+	stepper_clamp_pixel_test \
+	menu_panel_shadow_pixel_test \
 	prompt_bar_test \
 	subtree_rotation_test \
 	window_events_test \
@@ -115,6 +117,7 @@ ALL_TESTS := \
 	label_clip_test \
 	label_test \
 	tooltip_truncated_test \
+	dropdown_indicator_test \
 	batched_text_overflow_test \
 	scroll_clip_decoration_test \
 	animation_test \
@@ -501,7 +504,8 @@ lighting_zones_test \
 	padding_empty_test \
 	mouse_pre_event_test \
 	tooltip_style_test \
-	absolute_button_child_test
+	absolute_button_child_test \
+	hover_edge_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
@@ -549,6 +553,8 @@ ALL_TESTS += staging_texture_leak_test
 endif
 
 RAYLIB_TESTS := \
+	stepper_clamp_pixel_test \
+	menu_panel_shadow_pixel_test \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
@@ -572,11 +578,13 @@ RAYLIB_TESTS := \
 	subtree_rotation_test \
 	font_unload_manager_test \
 	border_width_test \
+	hover_edge_test \
 	ui_glow_test \
 	border_only_test \
 	gradient_line_pixel_test \
 	text_visibility_test \
 	image_tint_test \
+	dropdown_indicator_test \
 	scroll_input_gate_test \
 	middle_click_test \
 	wheel_input_test \

@@ -166,6 +166,9 @@ struct HasSliderState : BaseComponent {
 // really just a dropdown variant where only the selected element is shown.
 struct HasStepperState : BaseComponent {
   bool changed_since = false;
+  // Rewritten every build, because the left/right listener is installed once
+  // and has to answer for the ends the caller asked for this frame.
+  bool wraps = true;
   size_t index;
   size_t num_options;
   HasStepperState(size_t idx, size_t count) : index(idx), num_options(count) {}
@@ -568,6 +571,35 @@ struct HasBevelBorder : BaseComponent {
   BevelBorder bevel;
   HasBevelBorder() = default;
   explicit HasBevelBorder(const BevelBorder &b) : bevel(b) {}
+};
+
+// The edge a widget wears while the pointer is on it, and the one it wears
+// while the pointer holds it down. A toolbar button is flat at rest, raised
+// under the mouse and sunken under the press, and none of that is a fill --
+// the hover colour was the only state the renderer could paint, so a classic
+// chrome had to be hand-drawn from on_draw_fg or not exist.
+//
+// Each slot is optional on purpose, and the option carries meaning a plain
+// Border could not: unset means "this state says nothing about this edge",
+// while a set-but-empty Border{} (or a BevelStyle::None bevel) means "take
+// the edge away in this state". Resolution is per edge, the way CSS cascades:
+// a hover border with only a pressed bevel keeps its border while pressed,
+// and a caller who wants it gone states an empty pressed border.
+struct StateEdges {
+  std::optional<Border> hover_border;
+  std::optional<Border> pressed_border;
+  std::optional<BevelBorder> hover_bevel;
+  std::optional<BevelBorder> pressed_bevel;
+
+  bool any() const {
+    return hover_border || pressed_border || hover_bevel || pressed_bevel;
+  }
+};
+
+struct HasStateEdges : BaseComponent {
+  StateEdges edges;
+  HasStateEdges() = default;
+  explicit HasStateEdges(const StateEdges &e) : edges(e) {}
 };
 
 // Nine-slice border configuration
