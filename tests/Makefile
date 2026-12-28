@@ -113,6 +113,7 @@ ALL_TESTS := \
 	drag_scroll_hit_test \
 	parent_gesture_test \
 	label_clip_test \
+	label_line_culling_test \
 	label_test \
 	tooltip_truncated_test \
 	batched_text_overflow_test \
