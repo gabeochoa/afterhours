@@ -262,6 +262,15 @@ struct files : developer::Plugin {
   // (pulled in by ui.h) needs them without forcing every UI consumer to link
   // files.cpp.
 
+  // Absolute and lexically normal; the original path if that fails.
+  // Lexical only, because resolving symlinks would change which file a
+  // path names when an atomic rename replaces the link itself.
+  static fs::path absolute_normal(const fs::path &path) {
+    std::error_code ec;
+    const fs::path absolute = fs::absolute(path, ec);
+    return ec ? path : absolute.lexically_normal();
+  }
+
   static bool path_within_root(const fs::path &base, const fs::path &p) {
     auto b = base.begin();
     auto it = p.begin();
@@ -632,9 +641,8 @@ private:
   static std::optional<fs::path> file_group_normalize(const fs::path &path) {
     if (path.empty())
       return std::nullopt;
-    std::error_code ec;
-    const fs::path normal = fs::absolute(path, ec).lexically_normal();
-    if (ec || !normal.has_filename())
+    const fs::path normal = absolute_normal(path);
+    if (!normal.is_absolute() || !normal.has_filename())
       return std::nullopt;
     return normal;
   }

@@ -520,22 +520,8 @@ struct Selection {
   }
 };
 
-enum class WordPolicy { Prose, Identifier, Path };
-
-inline bool is_word_char(char c, WordPolicy policy = WordPolicy::Prose) {
-  const auto u = static_cast<unsigned char>(c);
-  if (u >= 0x80)
-    return true;
-  switch (policy) {
-  case WordPolicy::Prose:
-    return !std::isspace(u) && !std::ispunct(u);
-  case WordPolicy::Identifier:
-    return std::isalnum(u) || c == '_';
-  case WordPolicy::Path:
-    return !std::isspace(u);
-  }
-  return false;
-}
+using ::afterhours::ui::is_word_char;
+using ::afterhours::ui::WordPolicy;
 
 inline size_t find_word_start(std::string_view text, size_t pos,
                               WordPolicy policy = WordPolicy::Prose) {

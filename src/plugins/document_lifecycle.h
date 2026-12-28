@@ -1,12 +1,12 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -16,6 +16,7 @@
 #include "../core/hash.h"
 #include "../local_time.h"
 #include "files.h"
+#include "ui/text_units.h"
 
 namespace afterhours::documents {
 
@@ -36,23 +37,11 @@ private:
 };
 
 namespace detail {
-inline std::filesystem::path document_absolute(std::filesystem::path path) {
-  std::error_code ec;
-  const std::filesystem::path absolute = std::filesystem::absolute(path, ec);
-  return ec ? path : absolute.lexically_normal();
-}
-
-inline bool document_is_word_byte(unsigned char c) {
-  return c >= 128 || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
-         (c >= 'A' && c <= 'Z');
-}
-
 inline std::string document_sanitize(std::string_view name) {
   std::string out;
   for (unsigned char c : name) {
-    const bool keep = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
-                      (c >= 'A' && c <= 'Z') || c == '.' || c == '_' ||
-                      c == '-';
+    const bool keep =
+        (c < 128 && std::isalnum(c)) || c == '.' || c == '_' || c == '-';
     out.push_back(keep ? static_cast<char>(c) : '_');
     if (out.size() == 64)
       break;
@@ -123,7 +112,7 @@ public:
     if (keep == 0 || path.empty() ||
         path.string().find_first_of("\r\n") != std::string::npos)
       return false;
-    const std::filesystem::path absolute = detail::document_absolute(path);
+    const std::filesystem::path absolute = files::absolute_normal(path);
     std::erase(entries, absolute);
     entries.insert(entries.begin(), absolute);
     if (entries.size() > keep)
@@ -154,15 +143,19 @@ public:
   static RecentFiles load(const std::filesystem::path &file,
                           std::size_t keep = 10) {
     RecentFiles recent(keep);
-    std::ifstream in(file, std::ios::binary);
-    std::string line;
-    while (std::getline(in, line)) {
+    const std::string text = files::read_string(file).value_or("");
+    std::size_t at = 0;
+    while (at <= text.size()) {
+      const std::size_t end = text.find('\n', at);
+      std::string line = text.substr(
+          at, end == std::string::npos ? std::string::npos : end - at);
+      at = end == std::string::npos ? text.size() + 1 : end + 1;
       if (!line.empty() && line.back() == '\r')
         line.pop_back();
       if (line.empty())
         continue;
       const std::filesystem::path absolute =
-          detail::document_absolute(line);
+          files::absolute_normal(line);
       auto &entries = recent.entries;
       if (std::find(entries.begin(), entries.end(), absolute) == entries.end())
         entries.push_back(absolute);
@@ -251,8 +244,8 @@ list_snapshots(const std::filesystem::path &base,
                               text.size(), 0};
     bool in_word = false;
     for (unsigned char c : text) {
-      snapshot.words += detail::document_is_word_byte(c) && !in_word;
-      in_word = detail::document_is_word_byte(c);
+      snapshot.words += ui::is_word_char(static_cast<char>(c)) && !in_word;
+      in_word = ui::is_word_char(static_cast<char>(c));
     }
     out.push_back(std::move(snapshot));
   }

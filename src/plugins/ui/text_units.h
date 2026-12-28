@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -11,6 +12,23 @@ namespace afterhours {
 namespace ui {
 
 enum struct TextUnit { Char, Word };
+
+enum class WordPolicy { Prose, Identifier, Path };
+
+inline bool is_word_char(char c, WordPolicy policy = WordPolicy::Prose) {
+  const auto u = static_cast<unsigned char>(c);
+  if (u >= 0x80)
+    return true;
+  switch (policy) {
+  case WordPolicy::Prose:
+    return !std::isspace(u) && !std::ispunct(u);
+  case WordPolicy::Identifier:
+    return std::isalnum(u) || c == '_';
+  case WordPolicy::Path:
+    return !std::isspace(u);
+  }
+  return false;
+}
 
 struct UnitSpan {
   size_t begin = 0;
