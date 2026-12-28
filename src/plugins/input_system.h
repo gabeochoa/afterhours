@@ -1157,17 +1157,8 @@ struct input : developer::Plugin {
     static constexpr GamepadButton button(int code) {
         return GamepadButton(code);
     }
-    static constexpr GamepadButton button(GamepadButtonCode code) {
-        return GamepadButton(code);
-    }
     static constexpr GamepadAxis axis(int code) { return GamepadAxis(code); }
-    static constexpr GamepadAxis axis(GamepadAxisCode code) {
-        return GamepadAxis(code);
-    }
     static constexpr GamepadAxisWithDir axis(int code, int dir) {
-        return {GamepadAxis(code), dir};
-    }
-    static constexpr GamepadAxisWithDir axis(GamepadAxisCode code, int dir) {
         return {GamepadAxis(code), dir};
     }
 
