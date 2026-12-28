@@ -817,11 +817,19 @@ public:
     }
   }
 
+  // C-string defaults return an owned string; get<const char *>() borrows.
   template <typename T>
-  std::decay_t<T> value(std::string_view key, T &&default_value) const {
-    using U = std::decay_t<T>;
+  auto value(std::string_view key, T &&default_value) const {
+    using Decayed = std::decay_t<T>;
+    constexpr bool c_string = std::is_same_v<Decayed, const char *> ||
+                              std::is_same_v<Decayed, char *>;
+    using U = std::conditional_t<c_string, std::string, Decayed>;
     if (is_object() && contains(key)) return at(key).template get<U>();
-    return U(std::forward<T>(default_value));
+    if constexpr (c_string) {
+      return default_value ? std::string(default_value) : std::string{};
+    } else {
+      return U(std::forward<T>(default_value));
+    }
   }
 
   operator std::string() const { return get<std::string>(); }
