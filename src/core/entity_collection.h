@@ -790,6 +790,11 @@ private:
 
 public:
   void cleanup() {
+    cleanup_if([](const Entity &) { return true; });
+  }
+
+  // Merge drops marked temp entities regardless of predicate.
+  template <typename Pred> void cleanup_if(Pred should_sweep) {
     merge_entity_arrays();
     Entities &entities = get_entities_for_mod();
     std::unordered_set<Entity *> singleton_entities = singleton_entity_set();
@@ -799,7 +804,7 @@ public:
     std::size_t write = 0;
     for (std::size_t read = 0; read < entities.size(); ++read) {
       const auto &sp = entities[read];
-      if (sp && !sp->cleanup) {
+      if (sp && !(sp->cleanup && should_sweep(*sp))) {
         if (write != read)
           entities[write] = std::move(entities[read]);
         ++write;
