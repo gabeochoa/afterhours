@@ -18,7 +18,6 @@
 #define AFTER_HOURS_ENABLE_RANDOM
 #endif
 
-#include <charconv>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -33,6 +32,7 @@
 #include "../developer.h"
 #include "../ecs.h"
 #include "../random_engine.h"
+#include "storage_codec.h"
 
 namespace afterhours {
 
@@ -119,8 +119,8 @@ struct random_plugin : developer::Plugin {
       out += std::to_string(named.size());
       out += '\n';
       for (const auto &[name, stream] : named) {
-        append_token(out, name);
-        append_token(out, stream.save());
+        storage::detail::append_token(out, name);
+        storage::detail::append_token(out, stream.save());
       }
       return out;
     }
@@ -128,17 +128,17 @@ struct random_plugin : developer::Plugin {
     // False leaves this component exactly as it was.
     bool load(std::string_view text) {
       std::string_view rest = text, line;
-      if (!read_line(rest, line) || line != "afterhours-rng-streams/1")
+      if (!storage::detail::read_line(rest, line) || line != "afterhours-rng-streams/1")
         return false;
-      const auto saved_master = read_u64_line(rest);
-      const auto count = read_u64_line(rest);
+      const auto saved_master = storage::detail::read_u64_line(rest);
+      const auto count = storage::detail::read_u64_line(rest);
       if (!saved_master || *saved_master > 0xFFFFFFFFull || !count)
         return false;
 
       std::map<std::string, RNGStream, std::less<>> loaded;
       for (std::uint64_t i = 0; i < *count; ++i) {
         std::string_view name, state;
-        if (!read_token(rest, name) || !read_token(rest, state))
+        if (!storage::detail::read_token(rest, name) || !storage::detail::read_token(rest, state))
           return false;
         if (name.empty() || loaded.contains(name))
           return false;
@@ -156,46 +156,6 @@ struct random_plugin : developer::Plugin {
     }
 
   private:
-    // Names can hold any byte, so tokens are length-prefixed.
-    static void append_token(std::string &out, std::string_view value) {
-      out += std::to_string(value.size());
-      out += ':';
-      out += value;
-    }
-    static std::optional<std::uint64_t> parse_u64(std::string_view text) {
-      if (text.empty())
-        return std::nullopt;
-      std::uint64_t value = 0;
-      const auto r =
-          std::from_chars(text.data(), text.data() + text.size(), value);
-      if (r.ec != std::errc{} || r.ptr != text.data() + text.size())
-        return std::nullopt;
-      return value;
-    }
-    static bool read_line(std::string_view &rest, std::string_view &line) {
-      const auto newline = rest.find('\n');
-      if (newline == std::string_view::npos)
-        return false;
-      line = rest.substr(0, newline);
-      rest.remove_prefix(newline + 1);
-      return true;
-    }
-    static std::optional<std::uint64_t> read_u64_line(std::string_view &rest) {
-      std::string_view line;
-      return read_line(rest, line) ? parse_u64(line) : std::nullopt;
-    }
-    static bool read_token(std::string_view &rest, std::string_view &token) {
-      const auto colon = rest.find(':');
-      if (colon == std::string_view::npos)
-        return false;
-      const auto length = parse_u64(rest.substr(0, colon));
-      if (!length || *length > rest.size() - colon - 1)
-        return false;
-      token = rest.substr(colon + 1, static_cast<std::size_t>(*length));
-      rest.remove_prefix(colon + 1 + static_cast<std::size_t>(*length));
-      return true;
-    }
-
     std::uint32_t master;
     std::map<std::string, RNGStream, std::less<>> named;
   };
