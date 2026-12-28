@@ -909,15 +909,11 @@ known_texture_options() {
   return m;
 }
 
-inline std::unordered_map<unsigned int, int> &known_texture_filters() {
-  static std::unordered_map<unsigned int, int> m;
-  return m;
-}
-
 inline int known_texture_filter(TextureType tex) {
-  const auto &m = known_texture_filters();
+  const auto &m = known_texture_options();
   const auto it = m.find(tex.id);
-  return it == m.end() ? raylib::TEXTURE_FILTER_POINT : it->second;
+  return it == m.end() ? raylib::TEXTURE_FILTER_POINT
+                       : static_cast<int>(it->second.filter);
 }
 
 inline void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
@@ -1023,12 +1019,19 @@ inline void apply_options(TextureType &texture, TextureOptions wanted) {
     raylib::GenTextureMipmaps(&texture);
   raylib::SetTextureFilter(texture, static_cast<int>(options.filter));
   raylib::SetTextureWrap(texture, static_cast<int>(options.wrap));
-  known_texture_filters()[texture.id] = static_cast<int>(options.filter);
   known_texture_options()[texture.id] = options;
 }
 inline TextureOptions *known_options(unsigned int id) {
   const auto it = known_texture_options().find(id);
   return it == known_texture_options().end() ? nullptr : &it->second;
+}
+// Legacy textures start from raylib's own defaults.
+inline TextureOptions &remembered(const TextureType &texture) {
+  return known_texture_options()
+      .try_emplace(texture.id,
+                   TextureOptions{texture.mipmaps > 1, TextureFilter::Point,
+                                  TextureWrap::Repeat})
+      .first->second;
 }
 } // namespace raylib_texture_detail
 
@@ -1152,7 +1155,6 @@ read_texture_rgba(TextureType texture,
 inline void unload_texture(TextureType &texture) {
   if (texture.id != 0) {
     known_texture_options().erase(texture.id);
-    known_texture_filters().erase(texture.id);
     raylib::UnloadTexture(texture);
     texture = TextureType{};
   }
@@ -1171,17 +1173,16 @@ inline void set_texture_filter(TextureType &texture, int filter) {
     if (filter == TEXTURE_FILTER_TRILINEAR && texture.mipmaps <= 1)
       filter = TEXTURE_FILTER_BILINEAR;
     raylib::SetTextureFilter(texture, filter);
-    known_texture_filters()[texture.id] = filter;
-    if (auto *o = raylib_texture_detail::known_options(texture.id))
-      o->filter = static_cast<TextureFilter>(filter);
+    raylib_texture_detail::remembered(texture).filter =
+        static_cast<TextureFilter>(filter);
   }
 }
 
 inline void set_texture_wrap(TextureType &texture, int wrap) {
   if (texture.id != 0) {
     raylib::SetTextureWrap(texture, wrap);
-    if (auto *o = raylib_texture_detail::known_options(texture.id))
-      o->wrap = static_cast<TextureWrap>(wrap);
+    raylib_texture_detail::remembered(texture).wrap =
+        static_cast<TextureWrap>(wrap);
   }
 }
 
@@ -1201,7 +1202,8 @@ load_texture_with_color_key(const char *path, const Color key,
   if (texture.id != 0) {
     render_counters::note_create();
     raylib::SetTextureFilter(texture, filter);
-    known_texture_filters()[texture.id] = filter;
+    raylib_texture_detail::remembered(texture).filter =
+        static_cast<TextureFilter>(filter);
   }
   return texture;
 }
