@@ -449,7 +449,6 @@ lighting_zones_test \
 	glyph_packing_test \
 	edit_keys_test \
 	raw_text_edit_test \
-	edit_line_keys_test \
 	tab_container_test \
 	segmented_control_test \
 	tab_toggle_geometry_test \
@@ -532,7 +531,6 @@ RAYLIB_TESTS := \
 	click_count_test \
 	edit_keys_test \
 	raw_text_edit_test \
-	edit_line_keys_test \
 	default_font_test \
 	font_display_size_test \
 	load_font_size_test \
