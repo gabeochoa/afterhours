@@ -8,6 +8,7 @@
 
 #include "../drawing_helpers.h"
 #include "key_codes.h"
+#include "ui/text_selection.h"
 
 namespace afterhours::immediate_modal {
 
@@ -77,38 +78,6 @@ inline Font font_of(const Style &style) {
   return style.font ? *style.font : get_default_font();
 }
 
-inline std::vector<std::string> wrap(Font font, const std::string &text,
-                                     float size, float width) {
-  std::vector<std::string> lines;
-  size_t start = 0;
-  while (start <= text.size()) {
-    size_t nl = text.find('\n', start);
-    std::string para =
-        text.substr(start, nl == std::string::npos ? nl : nl - start);
-    std::string line;
-    size_t i = 0;
-    while (i < para.size()) {
-      size_t sp = para.find(' ', i);
-      std::string word =
-          para.substr(i, sp == std::string::npos ? sp : sp - i);
-      i = sp == std::string::npos ? para.size() : sp + 1;
-      if (word.empty()) continue;
-      std::string candidate = line.empty() ? word : line + " " + word;
-      if (!line.empty() &&
-          measure_text(font, candidate.c_str(), size, 1.f).x > width) {
-        lines.push_back(line);
-        line = word;
-      } else {
-        line = candidate;
-      }
-    }
-    lines.push_back(line);
-    if (nl == std::string::npos) break;
-    start = nl + 1;
-  }
-  while (lines.size() > 1 && lines.back().empty()) lines.pop_back();
-  return lines;
-}
 }
 
 inline Layout layout(const Spec &spec, RectangleType bounds,
@@ -118,9 +87,14 @@ inline Layout layout(const Spec &spec, RectangleType bounds,
   const float width =
       std::max(0.f, std::min(style.panel_width, bounds.width - 32.f));
   const float inner = std::max(0.f, width - 2.f * style.padding);
-  out.body_lines = spec.body.empty()
-                       ? std::vector<std::string>{}
-                       : detail::wrap(font, spec.body, style.body_size, inner);
+  out.body_lines =
+      spec.body.empty()
+          ? std::vector<std::string>{}
+          : ui::detail::wrap_text_to_width(
+                spec.body, inner, [&](const std::string &line) {
+                  return measure_text(font, line.c_str(), style.body_size, 1.f)
+                      .x;
+                });
   const float title_h = spec.title.empty() ? 0.f : style.title_size + 10.f;
   const float body_h =
       out.body_lines.empty()
