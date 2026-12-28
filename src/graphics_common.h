@@ -169,7 +169,7 @@ struct Config {
 template <typename T>
 concept GraphicsBackend =
     requires(T t, const Config &cfg, const std::filesystem::path &path) {
-      { t.init(cfg) } -> std::same_as<bool>;
+      { t.try_init(cfg) } -> std::same_as<std::optional<InitFailure>>;
       { t.shutdown() } -> std::same_as<void>;
       { t.is_headless() } -> std::same_as<bool>;
       { t.begin_frame() } -> std::same_as<void>;

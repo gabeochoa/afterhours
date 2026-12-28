@@ -24,10 +24,6 @@ struct RaylibWindowed {
   /// Initialize the windowed backend with the given configuration.
   /// Creates a resizable window with MSAA and sets up a render texture for
   /// consistent capture.
-  /// @return true if initialization succeeded, false if window or render
-  /// texture creation failed.
-  bool init(const Config &cfg) { return !try_init(cfg); }
-
   std::optional<InitFailure> try_init(const Config &cfg) {
     if (cfg.width <= 0 || cfg.height <= 0 || cfg.target_fps <= 0) {
       return InitFailure{InitFailure::Kind::InvalidConfig,

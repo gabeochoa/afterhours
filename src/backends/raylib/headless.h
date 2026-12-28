@@ -41,9 +41,6 @@ struct RaylibHeadless {
   /// Initialize the headless backend with the given configuration.
   /// Creates a headless GL context, initializes rlgl, and sets up a render
   /// texture.
-  /// @return true if initialization succeeded, false on any failure.
-  inline bool init(const Config &cfg) { return !try_init(cfg); }
-
   inline std::optional<InitFailure> try_init(const Config &cfg) {
     if (cfg.width <= 0 || cfg.height <= 0 || cfg.target_fps <= 0) {
       return InitFailure{InitFailure::Kind::InvalidConfig,

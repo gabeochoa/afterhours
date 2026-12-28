@@ -1697,7 +1697,6 @@ inline void ensure_registered() {
   static bool registered = false;
   if (!registered) {
     BackendInterface iface{};
-    iface.init = metal_init;
     iface.try_init = metal_try_init;
     iface.capabilities = metal_capabilities;
     iface.shutdown = metal_shutdown;

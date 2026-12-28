@@ -80,8 +80,6 @@ inline std::optional<InitFailure> raylib_try_init(const Config &cfg) {
   return std::nullopt;
 }
 
-inline bool raylib_init(const Config &cfg) { return !raylib_try_init(cfg); }
-
 inline BackendCapabilities raylib_capabilities() {
   BackendCapabilities caps;
   caps.backend = "raylib";
@@ -341,7 +339,6 @@ inline void ensure_registered() {
   static bool registered = false;
   if (!registered) {
     BackendInterface iface{};
-    iface.init = raylib_init;
     iface.try_init = raylib_try_init;
     iface.capabilities = raylib_capabilities;
     iface.shutdown = raylib_shutdown;

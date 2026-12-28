@@ -21,7 +21,6 @@ inline std::optional<InitFailure> none_try_init(const Config &cfg) {
   return std::nullopt;
 }
 
-inline bool init(const Config &cfg) { return !none_try_init(cfg); }
 inline void shutdown() { session().reset(); }
 inline bool is_headless() { return session().has_value(); }
 inline float get_delta_time() {
@@ -55,7 +54,6 @@ inline void ensure_registered() {
   if (registered)
     return;
   BackendInterface iface{};
-  iface.init = init;
   iface.try_init = none_try_init;
   iface.capabilities = report;
   iface.shutdown = shutdown;
