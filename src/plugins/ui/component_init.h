@@ -835,6 +835,9 @@ Entity &parent, const ComponentConfig &config,
     hp->transform.origin_x = config.origin_x;
     hp->transform.origin_y = config.origin_y;
   }
+  if (auto *hc =
+          entity.toggleComponent<HasClipPath>(config.clip_path.has_value()))
+    hc->path = *config.clip_path;
   if (config.origin_x != 0.5f || config.origin_y != 0.5f) {
     auto &mods = entity.addComponentIfMissing<HasUIModifiers>();
     mods.origin_x = config.origin_x;
