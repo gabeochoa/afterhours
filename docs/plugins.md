@@ -266,3 +266,7 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Animated models
+
+`src/plugins/animated_model.h` (raylib only): `AnimatedModel::load(path)` loads a skinned model with its clips and fails when either is missing. `play("wave", {.loop = false, .crossfade = 0.25f})`, `update(dt)`, then `draw(...)` inside your 3D pass; `HasAnimatedModel`/`AnimatedModelUpdateSystem` cover entities. Raylib drops clip timing, so load takes an fps (60 by default), and CPU skinning means each character owns its model copy.
