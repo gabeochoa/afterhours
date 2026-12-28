@@ -66,40 +66,40 @@ struct Resolved {
 class Atlas {
 public:
   Atlas() = default;
-  explicit Atlas(TextureType texture) : borrowed_(texture) {}
+  explicit Atlas(TextureType texture) : borrowed(texture) {}
   Atlas(const Atlas &) = delete;
   Atlas &operator=(const Atlas &) = delete;
   Atlas(Atlas &&) = default;
   Atlas &operator=(Atlas &&) = default;
 
   [[nodiscard]] TextureType texture() const {
-    return owned_.valid() ? owned_.handle : borrowed_;
+    return owned.valid() ? owned.handle : borrowed;
   }
   [[nodiscard]] bool valid() const {
     const TextureType tex = texture();
     return tex.width > 0 && tex.height > 0;
   }
   [[nodiscard]] std::size_t size() const {
-    return keys_.size() + buttons_.size() + names_.size();
+    return key_regions.size() + button_regions.size() + name_regions.size();
   }
 
   bool add_key(int key, RectangleType source) {
-    return add(keys_, key, source);
+    return add(key_regions, key, source);
   }
   bool add_button(int button, RectangleType source) {
-    return add(buttons_, button, source);
+    return add(button_regions, button, source);
   }
   bool add_name(std::string_view icon, RectangleType source) {
     if (icon.empty() || !usable(source))
       return false;
-    return names_.emplace(std::string(icon), source).second;
+    return name_regions.emplace(std::string(icon), source).second;
   }
 
   // A code entry wins over a name entry, since the code says exactly which
   // control this is while a name may cover a whole family.
   [[nodiscard]] Resolved key(int code) const {
     Resolved out{std::nullopt, input_prompts::key_label(code)};
-    if (auto it = keys_.find(code); it != keys_.end())
+    if (auto it = key_regions.find(code); it != key_regions.end())
       out.sprite = Sprite{texture(), it->second};
     else
       out.sprite = by_icon_name(icon_name_for_key(code));
@@ -109,7 +109,7 @@ public:
   [[nodiscard]] Resolved button(int code) const {
     Resolved out{std::nullopt,
                  input_prompts::format_binding(detail::button_of(code))};
-    if (auto it = buttons_.find(code); it != buttons_.end())
+    if (auto it = button_regions.find(code); it != button_regions.end())
       out.sprite = Sprite{texture(), it->second};
     else
       out.sprite = by_icon_name(icon_name_for_button(code));
@@ -164,8 +164,8 @@ private:
   by_icon_name(std::string_view icon) const {
     if (icon.empty())
       return std::nullopt;
-    auto it = names_.find(icon);
-    if (it == names_.end())
+    auto it = name_regions.find(icon);
+    if (it == name_regions.end())
       return std::nullopt;
     return Sprite{texture(), it->second};
   }
@@ -187,11 +187,11 @@ private:
 #endif
   }
 
-  OwnedTexture owned_;
-  TextureType borrowed_{};
-  std::map<int, RectangleType> keys_;
-  std::map<int, RectangleType> buttons_;
-  std::map<std::string, RectangleType, std::less<>> names_;
+  OwnedTexture owned;
+  TextureType borrowed{};
+  std::map<int, RectangleType> key_regions;
+  std::map<int, RectangleType> button_regions;
+  std::map<std::string, RectangleType, std::less<>> name_regions;
 
   friend std::optional<Atlas> generate(struct Style);
 };
@@ -401,7 +401,7 @@ inline std::optional<Atlas> generate(Style style = {}) {
   if (!pixels)
     return std::nullopt;
   Atlas atlas;
-  atlas.owned_ = OwnedTexture::from_rgba(pixels->pixels, pixels->width,
+  atlas.owned = OwnedTexture::from_rgba(pixels->pixels, pixels->width,
                                          pixels->height);
   if (!atlas.valid())
     return std::nullopt;

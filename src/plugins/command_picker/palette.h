@@ -62,38 +62,38 @@ class Palette {
   // enabled/preview depend on live state. It is cheap enough for a command
   // table; it is not meant to run every frame over a file index.
   void set_items(std::vector<PaletteItem> items) {
-    items_ = std::move(items);
-    entries_.clear();
-    by_entry_.clear();
-    entries_.reserve(items_.size());
-    for (size_t i = 0; i < items_.size(); ++i) {
-      const auto &item = items_[i];
+    stored_items = std::move(items);
+    stored_entries.clear();
+    rows_by_entry.clear();
+    stored_entries.reserve(stored_items.size());
+    for (size_t i = 0; i < stored_items.size(); ++i) {
+      const auto &item = stored_items[i];
       Entry entry{.command = item.id,
                   .label = item.label.empty() ? item.id : item.label,
                   .category = item.category,
                   .shortcut = item.shortcut};
       if (entry.label.empty()) entry.label = "(unnamed)";
-      by_entry_[key(entry)].push_back(i);
-      entries_.push_back(std::move(entry));
+      rows_by_entry[key(entry)].push_back(i);
+      stored_entries.push_back(std::move(entry));
     }
-    picker_.set_entries(entries_);
-    rows_.clear();
-    selected_.reset();
+    picker.set_entries(stored_entries);
+    stored_rows.clear();
+    selected_index.reset();
   }
 
-  const std::vector<PaletteItem> &items() const { return items_; }
-  std::string &query() { return picker_.query; }
-  const std::string &query() const { return picker_.query; }
-  const std::vector<PaletteRow> &rows() const { return rows_; }
-  std::optional<size_t> selected_item() const { return selected_; }
+  const std::vector<PaletteItem> &items() const { return stored_items; }
+  std::string &query() { return picker.query; }
+  const std::string &query() const { return picker.query; }
+  const std::vector<PaletteRow> &rows() const { return stored_rows; }
+  std::optional<size_t> selected_item() const { return selected_index; }
 
   const PaletteItem *selected() const {
-    return selected_ ? &items_.at(*selected_) : nullptr;
+    return selected_index ? &stored_items.at(*selected_index) : nullptr;
   }
 
   bool activatable(size_t item) const {
-    return item < items_.size() && items_[item].enabled &&
-           static_cast<bool>(items_[item].on_activate);
+    return item < stored_items.size() && stored_items[item].enabled &&
+           static_cast<bool>(stored_items[item].on_activate);
   }
 
   // Rank with the Picker, then group. A category takes the position of
@@ -102,19 +102,19 @@ class Palette {
   // sorting the groups alphabetically would bury it, and heading every
   // run would print "File" three times for one query.
   bool refresh() {
-    if (!picker_.refresh()) return false;
+    if (!picker.refresh()) return false;
 
     std::vector<size_t> matched;
-    matched.reserve(picker_.count());
+    matched.reserve(picker.count());
     std::unordered_map<std::string, size_t> taken;
-    for (size_t i = 0; i < picker_.count(); ++i) {
+    for (size_t i = 0; i < picker.count(); ++i) {
       // Picker hands back entries, and identical entries always match or
       // miss together, so the n-th match with a given entry is the n-th
       // item that produced it. Encoding an index into the command would
       // have made the index searchable.
-      const std::string entry_key = key(picker_.entry(i));
-      const auto found = by_entry_.find(entry_key);
-      if (found == by_entry_.end()) continue;
+      const std::string entry_key = key(picker.entry(i));
+      const auto found = rows_by_entry.find(entry_key);
+      if (found == rows_by_entry.end()) continue;
       size_t &next = taken[entry_key];
       if (next < found->second.size()) matched.push_back(found->second[next++]);
     }
@@ -122,18 +122,18 @@ class Palette {
     std::vector<std::string> categories;
     for (size_t item : matched)
       if (std::find(categories.begin(), categories.end(),
-                    items_[item].category) == categories.end())
-        categories.push_back(items_[item].category);
+                    stored_items[item].category) == categories.end())
+        categories.push_back(stored_items[item].category);
 
-    rows_.clear();
+    stored_rows.clear();
     for (size_t group = 0; group < categories.size(); ++group) {
       if (!categories[group].empty())
-        rows_.push_back({.header = true,
+        stored_rows.push_back({.header = true,
                          .category = categories[group],
                          .group = group});
       for (size_t item : matched)
-        if (items_[item].category == categories[group])
-          rows_.push_back({.category = categories[group],
+        if (stored_items[item].category == categories[group])
+          stored_rows.push_back({.category = categories[group],
                            .item = item,
                            .group = group});
     }
@@ -142,10 +142,10 @@ class Palette {
   }
 
   void reset_selection() {
-    selected_.reset();
-    for (const auto &row : rows_)
+    selected_index.reset();
+    for (const auto &row : stored_rows)
       if (!row.header && activatable(row.item)) {
-        selected_ = row.item;
+        selected_index = row.item;
         return;
       }
   }
@@ -154,9 +154,9 @@ class Palette {
   // stale index from before a query change doesn't leave Enter armed.
   bool select_item(size_t item) {
     if (!activatable(item)) return false;
-    for (const auto &row : rows_)
+    for (const auto &row : stored_rows)
       if (!row.header && row.item == item) {
-        selected_ = item;
+        selected_index = item;
         return true;
       }
     return false;
@@ -167,26 +167,26 @@ class Palette {
   // feels broken however good the ranking was. Wraps, like Picker::move.
   void move(bool next) {
     std::vector<size_t> choices;
-    for (const auto &row : rows_)
+    for (const auto &row : stored_rows)
       if (!row.header && activatable(row.item)) choices.push_back(row.item);
     if (choices.empty()) {
-      selected_.reset();
+      selected_index.reset();
       return;
     }
-    const auto at = selected_ ? std::find(choices.begin(), choices.end(), *selected_)
+    const auto at = selected_index ? std::find(choices.begin(), choices.end(), *selected_index)
                               : choices.end();
     if (at == choices.end()) {
-      selected_ = next ? choices.front() : choices.back();
+      selected_index = next ? choices.front() : choices.back();
       return;
     }
     const size_t i = static_cast<size_t>(at - choices.begin());
-    selected_ = choices[next ? (i + 1) % choices.size()
+    selected_index = choices[next ? (i + 1) % choices.size()
                               : (i + choices.size() - 1) % choices.size()];
   }
 
   // The label the row shows, with the fallbacks applied.
   std::string_view label_of(size_t item) const {
-    return item < entries_.size() ? std::string_view(entries_[item].label)
+    return item < stored_entries.size() ? std::string_view(stored_entries[item].label)
                                   : std::string_view{};
   }
 
@@ -203,12 +203,12 @@ class Palette {
     return out;
   }
 
-  std::vector<PaletteItem> items_;
-  std::vector<Entry> entries_;
-  std::unordered_map<std::string, std::vector<size_t>> by_entry_;
-  std::vector<PaletteRow> rows_;
-  std::optional<size_t> selected_;
-  Picker picker_;
+  std::vector<PaletteItem> stored_items;
+  std::vector<Entry> stored_entries;
+  std::unordered_map<std::string, std::vector<size_t>> rows_by_entry;
+  std::vector<PaletteRow> stored_rows;
+  std::optional<size_t> selected_index;
+  Picker picker;
 };
 
 struct PaletteConfig {

@@ -34,7 +34,7 @@ struct MenuDriver {
   bool plain = false;
   bool trigger = true;
   MenuSelection chosen;
-  int chosen_index = kNoMenuSelection;
+  int chosen_index = NO_MENU_SELECTION;
   float dt = 1.f / 60.f;
   ui_test::TestInputAction staged = ui_test::TestInputAction::None;
   std::function<void(ImmTestHarness &)> backdrop;

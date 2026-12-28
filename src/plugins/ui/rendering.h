@@ -1766,8 +1766,8 @@ layout_violation_stripes(const Entity &entity) {
       out.push_back({{box.x, box.y + box.height - h, w, h}, true});
   }
   if (out.empty() && v.wrap) {
-    constexpr float kWrapBar = 4.f;
-    const float w = std::min(box.width, kWrapBar);
+    constexpr float WRAP_BAR = 4.f;
+    const float w = std::min(box.width, WRAP_BAR);
     if (w > 0.f && box.height > 0.f)
       out.push_back({{box.x, box.y, w, box.height}, false});
   }
@@ -1779,9 +1779,9 @@ layout_violation_stripes(const Entity &entity) {
 // notices, which is the problem this exists to solve. The fill stays
 // translucent so the content under it is still readable; the edge marks where
 // the parent stopped, which is the number the caller has to change.
-inline constexpr Color kLayoutViolationFill{255, 40, 40, 110};
-inline constexpr Color kLayoutViolationEdge{255, 40, 40, 255};
-inline constexpr float kLayoutViolationEdgePx = 2.f;
+inline constexpr Color LAYOUT_VIOLATION_FILL{255, 40, 40, 110};
+inline constexpr Color LAYOUT_VIOLATION_EDGE{255, 40, 40, 255};
+inline constexpr float LAYOUT_VIOLATION_EDGE_PX = 2.f;
 
 // Paints one layer's violations after that layer's widgets, for the same
 // reason the scrollbars go there: a stripe under the panel it belongs to
@@ -1814,15 +1814,15 @@ void draw_layer_layout_violations(UIContext<InputAction> &context,
       continue;
     for (const auto &marked : layout_violation_stripes(entity)) {
       const RectangleType &stripe = marked.rect;
-      draw(cmd, stripe, kLayoutViolationFill);
+      draw(cmd, stripe, LAYOUT_VIOLATION_FILL);
       draw(cmd,
            marked.off_the_bottom
                ? RectangleType{stripe.x, stripe.y, stripe.width,
-                               std::min(kLayoutViolationEdgePx, stripe.height)}
+                               std::min(LAYOUT_VIOLATION_EDGE_PX, stripe.height)}
                : RectangleType{stripe.x, stripe.y,
-                               std::min(kLayoutViolationEdgePx, stripe.width),
+                               std::min(LAYOUT_VIOLATION_EDGE_PX, stripe.width),
                                stripe.height},
-           kLayoutViolationEdge);
+           LAYOUT_VIOLATION_EDGE);
     }
   }
 }

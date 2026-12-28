@@ -94,13 +94,13 @@ struct HasTextAreaStateT : HasTextInputStateT<Storage> {
 
   // Breathing room the caret keeps from either edge, the same margin the
   // single-line field uses, so the two widgets feel like one.
-  static constexpr float kHorizontalScrollMargin = 4.f;
+  static constexpr float HORIZONTAL_SCROLL_MARGIN = 4.f;
 
   /// Furthest the field may scroll sideways: the widest row plus the
   /// caret's margin, because a caret at the very end of that row still
   /// has to be visible rather than flush against the clip.
   static float max_scroll_x(float viewport_width, float content_width) {
-    return std::max(0.f, content_width + kHorizontalScrollMargin -
+    return std::max(0.f, content_width + HORIZONTAL_SCROLL_MARGIN -
                              viewport_width);
   }
 
@@ -117,11 +117,11 @@ struct HasTextAreaStateT : HasTextInputStateT<Storage> {
   void ensure_cursor_visible_x(float caret_x, float viewport_width,
                                float content_width) {
     if (caret_x - this->scroll_offset_x >
-        viewport_width - kHorizontalScrollMargin)
+        viewport_width - HORIZONTAL_SCROLL_MARGIN)
       this->scroll_offset_x =
-          caret_x - viewport_width + kHorizontalScrollMargin;
-    if (caret_x - this->scroll_offset_x < kHorizontalScrollMargin)
-      this->scroll_offset_x = caret_x - kHorizontalScrollMargin;
+          caret_x - viewport_width + HORIZONTAL_SCROLL_MARGIN;
+    if (caret_x - this->scroll_offset_x < HORIZONTAL_SCROLL_MARGIN)
+      this->scroll_offset_x = caret_x - HORIZONTAL_SCROLL_MARGIN;
     clamp_scroll_x(viewport_width, content_width);
   }
 

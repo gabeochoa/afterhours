@@ -86,7 +86,7 @@ struct MenuItem {
 };
 
 // Result of a menu: index of the item chosen this frame, or -1.
-inline constexpr int kNoMenuSelection = -1;
+inline constexpr int NO_MENU_SELECTION = -1;
 
 // What a menu with submenus chose: one item index per level, starting at the
 // top. Choosing "PDF" under Export under File gives {0, 2, 1}, and an empty
@@ -120,7 +120,7 @@ struct MenuSelection {
 // way into that submenu. Opening stays immediate; only closing or switching
 // waits, because a diagonal trip to a lower item passes over the rows below
 // the parent and shouldn't take the menu away mid-gesture.
-inline constexpr float kMenuSubmenuHoverGraceSeconds = 0.25f;
+inline constexpr float MENU_SUBMENU_HOVER_GRACE_SECONDS = 0.25f;
 
 // Tracks the opening edge, the open chain of panels, and the focus to restore
 // on dismissal. `panel` stays the top panel, which is all a popover has.
@@ -149,7 +149,7 @@ struct HasMenuState : BaseComponent {
   std::vector<std::vector<EntityID>> rows;
   std::vector<int> selections; // selected item index per level, -1 for none
   // The row whose hover would close or switch a submenu, and how long the
-  // pointer has rested on it. See kMenuSubmenuHoverGraceSeconds.
+  // pointer has rested on it. See MENU_SUBMENU_HOVER_GRACE_SECONDS.
   int hover_depth = -1;
   int hover_index = -1;
   float hover_elapsed = 0.f;
@@ -638,7 +638,7 @@ MenuFrameDecision decide_menu_frame(Ctx &ctx, HasMenuState &state,
             state.hover_elapsed = 0.f;
           }
           state.hover_elapsed += std::max(0.f, ctx.dt);
-          if (state.hover_elapsed >= kMenuSubmenuHoverGraceSeconds) {
+          if (state.hover_elapsed >= MENU_SUBMENU_HOVER_GRACE_SECONDS) {
             clear_menu_hover(state);
             state.open_path.resize(static_cast<size_t>(hover_depth));
             if (item.has_submenu() && !item.disabled)
@@ -1136,7 +1136,7 @@ MenuSelection menu_list_selection(
     }
     const int open_row = depth < state.open_path.size()
                              ? state.open_path[depth]
-                             : kNoMenuSelection;
+                             : NO_MENU_SELECTION;
     built.push_back(detail::build_menu_panel(
         ctx, entity, level, static_cast<int>(depth), open_row, placed,
         measure, width, item_h, config));
@@ -1186,19 +1186,19 @@ namespace detail {
 inline int plain_menu_index(const MenuSelection &chosen, EntityID menu,
                             const char *selection_fn) {
   if (chosen.path.empty())
-    return kNoMenuSelection;
+    return NO_MENU_SELECTION;
   if (chosen.path.size() == 1)
     return chosen.path.front();
   warn_once(menu,
             "menu {} chose an item {} levels deep, which an int index can't "
             "name; use {} and read the path",
             menu, chosen.path.size(), selection_fn);
-  return kNoMenuSelection;
+  return NO_MENU_SELECTION;
 }
 } // namespace detail
 
 // The shared list for a flat menu. Returns the clicked index, or
-// kNoMenuSelection. Items with children still open submenus here, but a leaf
+// NO_MENU_SELECTION. Items with children still open submenus here, but a leaf
 // under one needs menu_list_selection to be reported.
 template <typename Container>
 int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,

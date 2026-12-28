@@ -492,7 +492,7 @@ TEST(disabled_menu_row_blocks_the_click_and_the_menu_stays_open) {
   h.begin_frame();
   int chosen = emit();
   h.layout_only();
-  ui_test::check(chosen == kNoMenuSelection,
+  ui_test::check(chosen == NO_MENU_SELECTION,
                  "a press on a disabled row chooses nothing", __FILE__,
                  __LINE__);
   ui_test::check(open, "the menu stays open", __FILE__, __LINE__);
@@ -1400,7 +1400,7 @@ TEST(submenu_hover_slowly_switches_branches_and_closes_on_a_leaf) {
   CHECK(d.levels() == 3);
   d.hover("menu_item_2"); // Share, and rest there this time
   CHECK(d.levels() == 3);
-  d.rest(kMenuSubmenuHoverGraceSeconds + 0.1f);
+  d.rest(MENU_SUBMENU_HOVER_GRACE_SECONDS + 0.1f);
   CHECK(d.state().open_path == std::vector<int>({2}));
   CHECK(d.levels() == 2);
   // The reused panel shows Share's two rows, not Export's four, and its
@@ -1410,7 +1410,7 @@ TEST(submenu_hover_slowly_switches_branches_and_closes_on_a_leaf) {
   CHECK(d.state().selections[1] == 0);
 
   d.hover("menu_item_0"); // Open, a leaf
-  d.rest(kMenuSubmenuHoverGraceSeconds + 0.1f);
+  d.rest(MENU_SUBMENU_HOVER_GRACE_SECONDS + 0.1f);
   CHECK(d.levels() == 1);
 }
 
@@ -1681,7 +1681,7 @@ TEST(plain_int_menu_refuses_to_name_a_nested_leaf) {
   d.click("menu_submenu_1_item_0");
   // Reporting 1 would tell the caller it chose Export. It says nothing was
   // chosen and warns once, naming menu_list_selection.
-  CHECK(d.chosen_index == kNoMenuSelection);
+  CHECK(d.chosen_index == NO_MENU_SELECTION);
   CHECK(!d.open);
   // A flat choice still reports exactly as it always has.
   d.reopen();

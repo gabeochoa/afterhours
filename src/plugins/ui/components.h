@@ -743,8 +743,8 @@ enum class ScrollbarVisibility { Always, Never, WhileActive };
 // nobody has touched is at rest rather than briefly active on its first
 // frame.
 struct ScrollActivity {
-  static constexpr float kNever = 1.0e6f;
-  float seconds_since_activity = kNever;
+  static constexpr float NEVER = 1.0e6f;
+  float seconds_since_activity = NEVER;
   // The pointer is over the view this frame. Written by the scroll input
   // system, which is the one place that already knows, and read by the
   // renderer in the same frame.
@@ -752,7 +752,7 @@ struct ScrollActivity {
 
   void note_activity() { seconds_since_activity = 0.f; }
   [[nodiscard]] bool ever_active() const {
-    return seconds_since_activity < kNever;
+    return seconds_since_activity < NEVER;
   }
 };
 
