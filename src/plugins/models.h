@@ -163,6 +163,12 @@ inline void set_model_shader(ModelType &model, ShaderType shader) {
 enum struct LodDither { Off = 0, In = 1, Out = 2 };
 
 namespace detail_models {
+inline bool set_uniform(ShaderType shader, const char *name, const void *v,
+                        int type) {
+  int loc = raylib::GetShaderLocation(shader, name);
+  if (loc != -1) raylib::SetShaderValue(shader, loc, v, type);
+  return loc != -1;
+}
 inline const char *LOD_DITHER_GLSL = R"(
 uniform int lodDither;
 float lod_bayer() {
@@ -221,11 +227,9 @@ void main() {
 }
 
 inline bool set_lod_dither(ShaderType shader, LodDither mode) {
-  int loc = raylib::GetShaderLocation(shader, "lodDither");
-  if (loc < 0) return false;
   int v = static_cast<int>(mode);
-  raylib::SetShaderValue(shader, loc, &v, raylib::SHADER_UNIFORM_INT);
-  return true;
+  return detail_models::set_uniform(shader, "lodDither", &v,
+                                    raylib::SHADER_UNIFORM_INT);
 }
 
 // A shader for draw_model that lights each pixel with `lighting` (see
@@ -277,11 +281,6 @@ inline raylib::Vector3 rgb(Color c) {
   return {c.r / 255.f, c.g / 255.f, c.b / 255.f};
 }
 
-inline void set_uniform(ShaderType shader, const char *name, const void *v,
-                        int type) {
-  int loc = raylib::GetShaderLocation(shader, name);
-  if (loc != -1) raylib::SetShaderValue(shader, loc, v, type);
-}
 } // namespace detail_models
 
 // Sets DEFAULT_LIGHTING's uniforms, plus camPos, on any shader built with it
