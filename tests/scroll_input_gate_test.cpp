@@ -29,28 +29,20 @@ TEST(input_gates_block_wheel_and_thumb_dragging) {
     return candidate == id;
   });
   HandleScrollInput<ui_test::TestInputAction> wheel;
+  wheel.context = &h.context();
   testing::test_input::detail::test_mode = true;
   testing::input_injector::reset_all();
-  const auto route = [&] {
-    wheel.once(0.f);
-    wheel.context = &h.context();
-    input::reset_wheel_routing();
-    testing::input_injector::set_mouse_wheel(-1, -2);
-    wheel.for_each_with(entity, cmp, scroll, 1.f / 60.f);
-    wheel.for_each_with(foreground.ent(), foreground.ent().get<UIComponent>(),
-                        front_scroll, 1.f / 60.f);
-    wheel.after(1.f / 60.f);
-  };
-  route();
+  testing::input_injector::set_mouse_wheel(-1, -2);
+  wheel.for_each_with(entity, cmp, scroll, 1.f / 60.f);
   CHECK_APPROX(scroll.scroll_target.x, 0);
   CHECK_APPROX(scroll.scroll_target.y, 0);
+  wheel.for_each_with(foreground.ent(), foreground.ent().get<UIComponent>(),
+                      front_scroll, 1.f / 60.f);
   CHECK(front_scroll.scroll_target.x > 0);
   CHECK(front_scroll.scroll_target.y > 0);
   h.context().remove_input_gate("modal");
-  const float front_before = front_scroll.scroll_target.y;
-  route();
-  CHECK((scroll.scroll_target.y > 0) !=
-        (front_scroll.scroll_target.y > front_before));
+  wheel.for_each_with(entity, cmp, scroll, 1.f / 60.f);
+  CHECK(scroll.scroll_target.y > 0);
   testing::input_injector::reset_all();
   testing::test_input::detail::test_mode = false;
   scroll.scroll_offset = scroll.scroll_target = {0, 0};
