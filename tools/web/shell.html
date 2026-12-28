@@ -69,8 +69,24 @@
       if (ex && document.fullscreenElement) ex.call(document);
     }
 
+    function moduleArguments() {
+      try {
+        var raw = new URLSearchParams(window.location.search).get('args');
+        if (!raw) return [];
+        var parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || parsed.length > 128) return [];
+        return parsed.filter(function (a) {
+          return typeof a === 'string' && a.length <= 1024 && a.indexOf('\0') < 0;
+        });
+      } catch (e) {
+        console.error('ignoring malformed ?args=', e);
+        return [];
+      }
+    }
+
     var Module = {
       canvas: canvas,
+      arguments: moduleArguments(),
       pendingFullscreen: false,
       print: function () { console.log.apply(console, arguments); },
       printErr: function () { console.error.apply(console, arguments); },
