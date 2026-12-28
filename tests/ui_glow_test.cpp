@@ -86,7 +86,7 @@ static void check_glow_pixels(bool batched) {
                     .with_absolute_position(350, 270)
                     .with_skip_grid_snap(true)
                     .with_custom_background(Color{20, 30, 40, 255})
-                    .with_roundness(0.5f)
+                    .with_roundness_fraction(0.5f)
                     .with_rounded_corners(std::bitset<4>(15))
                     .with_glow(Color{80, 200, 255, 160}, 18.f));
   h.layout_only();
@@ -145,7 +145,7 @@ TEST(showcase_png) {
           .with_absolute_position(90, 80)
           .with_skip_grid_snap(true)
           .with_custom_background(Color{16, 26, 38, 255})
-          .with_roundness(0.35f)
+          .with_roundness_fraction(0.35f)
           .with_rounded_corners(std::bitset<4>(15))
           .with_glow(Color{80, 200, 255, 170}, 26.f));
   div(h.context(), mk(h.root(), 1),
@@ -154,7 +154,7 @@ TEST(showcase_png) {
           .with_absolute_position(120, 360)
           .with_skip_grid_snap(true)
           .with_custom_background(Color{24, 60, 52, 255})
-          .with_roundness(0.5f)
+          .with_roundness_fraction(0.5f)
           .with_rounded_corners(std::bitset<4>(15))
           .with_glow(Color{90, 255, 190, 160}, 18.f));
   h.layout_only();
