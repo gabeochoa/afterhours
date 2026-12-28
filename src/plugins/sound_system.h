@@ -369,6 +369,8 @@ struct sound_system : developer::Plugin {
             caption_clock_ = std::move(clock);
         }
 
+        [[nodiscard]] float caption_now() const { return now(); }
+
         [[nodiscard]] std::optional<Caption> last_caption() const {
             if (!last_) return std::nullopt;
             if (now() - last_->started_at >= last_->duration)
