@@ -1562,24 +1562,37 @@ struct input : developer::Plugin {
         return collector.input_activity();
     }
 
+   private:
+    template <typename Pred>
+    static bool any_done(std::vector<ActionDone> &(PossibleInputCollector::*list)(),
+                         Pred pred) {
+        auto collector = get_input_collector();
+        return collector.has_value() &&
+               std::ranges::any_of((collector.*list)(), pred);
+    }
+    static bool action_done_by(const ActionDone &done, int action,
+                               GamepadID id) {
+        return done.action == action && done.id == id &&
+               (done.medium == DeviceMedium::GamepadButton ||
+                done.medium == DeviceMedium::GamepadAxis);
+    }
+
+   public:
     template <typename Action>
         requires std::is_enum_v<Action>
     static bool is_held(Action action) {
-        auto collector = get_input_collector();
-        return collector.has_value() &&
-               std::ranges::any_of(collector.inputs(), [&](const ActionDone &done) {
-                   return done.action == static_cast<int>(action);
-               });
+        return any_done(&PossibleInputCollector::inputs, [&](const ActionDone &done) {
+            return done.action == static_cast<int>(action);
+        });
     }
 
     template <typename Action>
         requires std::is_enum_v<Action>
     static bool is_pressed(Action action) {
-        auto collector = get_input_collector();
-        return collector.has_value() &&
-               std::ranges::any_of(collector.inputs_pressed(), [&](const ActionDone &done) {
-                   return done.action == static_cast<int>(action);
-               });
+        return any_done(&PossibleInputCollector::inputs_pressed,
+                        [&](const ActionDone &done) {
+                            return done.action == static_cast<int>(action);
+                        });
     }
 
     // True for the one frame in which the layered system cut a held
@@ -1587,11 +1600,10 @@ struct input : developer::Plugin {
     template <typename Action>
         requires std::is_enum_v<Action>
     static bool is_cancelled(Action action) {
-        auto collector = get_input_collector();
-        return collector.has_value() &&
-               std::ranges::any_of(collector.inputs_cancelled(), [&](const ActionDone &done) {
-                   return done.action == static_cast<int>(action);
-               });
+        return any_done(&PossibleInputCollector::inputs_cancelled,
+                        [&](const ActionDone &done) {
+                            return done.action == static_cast<int>(action);
+                        });
     }
 
     template <typename Action>
@@ -1609,41 +1621,28 @@ struct input : developer::Plugin {
     template <typename Action>
         requires std::is_enum_v<Action>
     static bool is_pressed(Action action, DeviceMedium medium) {
-        auto collector = get_input_collector();
-        return collector.has_value() &&
-               std::ranges::any_of(collector.inputs_pressed(), [&](const ActionDone &done) {
-                   return done.action == static_cast<int>(action) &&
-                          done.medium == medium;
-               });
+        return any_done(&PossibleInputCollector::inputs_pressed,
+                        [&](const ActionDone &done) {
+                            return done.action == static_cast<int>(action) &&
+                                   done.medium == medium;
+                        });
     }
 
-   private:
-    static bool action_done_by(const ActionDone &done, int action,
-                               GamepadID id) {
-        return done.action == action && done.id == id &&
-               (done.medium == DeviceMedium::GamepadButton ||
-                done.medium == DeviceMedium::GamepadAxis);
-    }
-
-   public:
     template <typename Action>
         requires std::is_enum_v<Action>
     static bool is_held(Action action, GamepadID id) {
-        auto collector = get_input_collector();
-        return collector.has_value() &&
-               std::ranges::any_of(collector.inputs(), [&](const ActionDone &done) {
-                   return action_done_by(done, static_cast<int>(action), id);
-               });
+        return any_done(&PossibleInputCollector::inputs, [&](const ActionDone &done) {
+            return action_done_by(done, static_cast<int>(action), id);
+        });
     }
 
     template <typename Action>
         requires std::is_enum_v<Action>
     static bool is_pressed(Action action, GamepadID id) {
-        auto collector = get_input_collector();
-        return collector.has_value() &&
-               std::ranges::any_of(collector.inputs_pressed(), [&](const ActionDone &done) {
-                   return action_done_by(done, static_cast<int>(action), id);
-               });
+        return any_done(&PossibleInputCollector::inputs_pressed,
+                        [&](const ActionDone &done) {
+                            return action_done_by(done, static_cast<int>(action), id);
+                        });
     }
 
     // Gates collection only; direct reads and edge ageing continue.
