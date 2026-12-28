@@ -6,8 +6,8 @@
 //   #include <afterhours/src/backends/sokol/capture_vulkan.h>
 //
 // Provides extern "C" implementations called by drawing_helpers.h. PNG uses
-// stb_image_write (no CoreGraphics on Windows); STB_IMAGE_WRITE_IMPLEMENTATION
-// is defined here only. Reads sokol's internals (_sg_lookup_image, _sg.vk,
+// stb_image_write, owned by image_decode.h (its impl is outside stb's guard).
+// Reads sokol internals (_sg_lookup_image, _sg.vk,
 // _sg_vk_image_layout, _sg_vk_*_mask, _sg_vk_format,
 // _sg_vk_mem_find_memory_type_index) directly; reachable because this header
 // lives in the SOKOL_IMPL TU.
@@ -16,8 +16,7 @@
 
 #if defined(SOKOL_VULKAN) && defined(SOKOL_IMPL)
 
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include <stb/stb_image_write.h>
+#include "image_decode.h"
 
 #include <cstdint>
 #include <climits>
