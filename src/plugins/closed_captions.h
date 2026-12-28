@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <bitset>
-#include <chrono>
 #include <cstddef>
 #include <format>
 #include <functional>
@@ -55,9 +54,7 @@ struct Queue {
 
   [[nodiscard]] float now() const {
     return clock ? clock()
-                 : std::chrono::duration<float>(
-                       std::chrono::steady_clock::now().time_since_epoch())
-                       .count();
+                 : sound_system::SoundLibrary::get().caption_now();
   }
 
   void clear() { entries.clear(); }
