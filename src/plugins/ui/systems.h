@@ -2107,14 +2107,8 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     const float extent = horizontal ? rect.width : rect.height;
     if (extent <= 0.f)
       return;
-    const float margin = DragGroupState::edge_scroll_margin_px;
-    float delta = 0.f;
-    if (pos < near_edge + margin)
-      delta = -DragGroupState::edge_scroll_speed_px_s * dt *
-              (1.f - std::max(0.f, pos - near_edge) / margin);
-    else if (pos > near_edge + extent - margin)
-      delta = DragGroupState::edge_scroll_speed_px_s * dt *
-              (1.f - std::max(0.f, near_edge + extent - pos) / margin);
+    const float delta =
+        DragGroupState::edge_scroll_delta(pos, near_edge, extent, dt);
     if (delta == 0.f)
       return;
     if (horizontal) {

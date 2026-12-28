@@ -515,8 +515,7 @@ std::optional<TreeDropTarget> tree_drop_target(
     return std::nullopt;
   const RectangleType view = ui::detail::apply_ancestor_transform(
       scroll_entity, scroll_entity.get<UIComponent>().rect());
-  if (pointer.x < view.x || pointer.x > view.x + view.width ||
-      pointer.y < view.y || pointer.y > view.y + view.height)
+  if (!rect::contains(view, {pointer.x, pointer.y}))
     return std::nullopt;
 
   for (size_t i = 0; i < rows.size(); i++) {
@@ -740,16 +739,8 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
           const RectangleType view =
               ui::detail::apply_ancestor_transform(
                   scroll_entity, scroll_entity.get<UIComponent>().rect());
-          const float margin = DragGroupState::edge_scroll_margin_px;
-          float delta = 0.f;
-          if (ctx.mouse.pos.y < view.y + margin)
-            delta = -DragGroupState::edge_scroll_speed_px_s * ctx.dt *
-                    (1.f - std::max(0.f, ctx.mouse.pos.y - view.y) / margin);
-          else if (ctx.mouse.pos.y > view.y + view.height - margin)
-            delta = DragGroupState::edge_scroll_speed_px_s * ctx.dt *
-                    (1.f - std::max(0.f, view.y + view.height -
-                                             ctx.mouse.pos.y) /
-                               margin);
+          const float delta = DragGroupState::edge_scroll_delta(
+              ctx.mouse.pos.y, view.y, view.height, ctx.dt);
           if (delta != 0.f) {
             scroll.scroll_offset.y += delta;
             scroll.scroll_target.y += delta;
