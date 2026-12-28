@@ -7,6 +7,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -15,6 +16,7 @@
 
 #include "../../developer.h"
 #include "../../logging.h"
+#include "../deterministic_clock.h"
 #include "instant.h"
 #include "spring.h"
 #include "timeline.h"
@@ -116,20 +118,15 @@ inline float stagger_delay(size_t index, size_t count, float step,
     size_t state = seed * 0x9e3779b97f4a7c15ULL + count * 131u +
                    0x2545F4914F6CDD1DULL;
     const auto next = [&state] {
+      const size_t out = deterministic_clock::splitmix64(state);
       state += 0x9e3779b97f4a7c15ULL;
-      size_t h = state;
-      h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9ULL;
-      h = (h ^ (h >> 27)) * 0x94d049bb133111ebULL;
-      return h ^ (h >> 31);
+      return out;
     };
     std::vector<size_t> perm(count);
-    for (size_t i = 0; i < count; ++i)
-      perm[i] = i;
+    std::iota(perm.begin(), perm.end(), size_t{0});
     for (size_t i = count - 1; i > 0; --i)
       std::swap(perm[i], perm[next() % (i + 1)]);
-    for (size_t i = 0; i < count; ++i)
-      if (perm[i] == index)
-        rank = i;
+    rank = std::find(perm.begin(), perm.end(), index) - perm.begin();
     break;
   }
   }
