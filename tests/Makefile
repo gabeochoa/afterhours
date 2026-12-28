@@ -289,6 +289,7 @@ lighting_zones_test \
 	app_states_test \
 	intro_sequence_test \
 	graphics_concepts_pedantic_test \
+	warning_hygiene_test \
 	fixed_tick_rate_test \
 	sound_playback_test \
 	headless_runconfig_test \
@@ -751,6 +752,10 @@ $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
 $(OUT)/graphics_concepts_pedantic_test: CXXFLAGS_T += -Wpedantic -Werror
 $(OUT)/graphics_concepts_pedantic_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
+# -I, not -isystem, or clang silences the warnings being gated.
+$(OUT)/warning_hygiene_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -Wshadow -Wconversion -Werror
+$(OUT)/warning_hygiene_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(RAYLIB_INCLUDE) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
+$(OUT)/warning_hygiene_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 $(OUT)/sound_volume_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/sound_volume_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/caption_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
