@@ -28,28 +28,21 @@ struct KeyHash {
   }
 };
 
-inline std::mutex &mutex() {
-  static std::mutex m;
-  return m;
-}
-
-inline std::unordered_map<Key, std::size_t, KeyHash> &entries() {
-  static std::unordered_map<Key, std::size_t, KeyHash> live;
-  return live;
-}
+inline std::mutex ledger_mutex;
+inline std::unordered_map<Key, std::size_t, KeyHash> live;
 
 inline void record(Resource resource, std::uint64_t id, std::size_t bytes) {
   if (id == 0 || bytes == 0)
     return;
-  const std::lock_guard<std::mutex> lock(mutex());
-  entries()[{resource, id}] = bytes;
+  const std::lock_guard lock(ledger_mutex);
+  live[{resource, id}] = bytes;
 }
 
 inline void erase(Resource resource, std::uint64_t id) {
   if (id == 0)
     return;
-  const std::lock_guard<std::mutex> lock(mutex());
-  entries().erase({resource, id});
+  const std::lock_guard lock(ledger_mutex);
+  live.erase({resource, id});
 }
 
 template <typename SurfaceBytes>
@@ -63,8 +56,8 @@ inline std::size_t mip_chain_bytes(int w, int h, int mips, SurfaceBytes surface)
 }
 
 inline void clear() {
-  const std::lock_guard<std::mutex> lock(mutex());
-  entries().clear();
+  const std::lock_guard lock(ledger_mutex);
+  live.clear();
 }
 
 } // namespace gpu_ledger
@@ -80,9 +73,9 @@ struct GpuMemory {
 };
 
 inline GpuMemory gpu_memory() {
-  const std::lock_guard<std::mutex> lock(gpu_ledger::mutex());
+  const std::lock_guard lock(gpu_ledger::ledger_mutex);
   GpuMemory out;
-  for (const auto &[key, bytes] : gpu_ledger::entries()) {
+  for (const auto &[key, bytes] : gpu_ledger::live) {
     out.bytes += bytes;
     if (key.resource == gpu_ledger::Resource::Buffer) {
       out.buffer_bytes += bytes;
