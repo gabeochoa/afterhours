@@ -28,11 +28,11 @@ TEST(form_slider_drag_mutates_bound_and_external_write_reflects) {
   emit_slider(h, value);
   Entity &bg = slider_bg(h);
   auto *track = h.find("slider_background");
-  auto *handle = h.find("slider_handle");
+  auto handle = h.part_rect("slider_background", "slider_handle");
   CHECK(track && handle);
   if (!track || !handle) return;
   const Rectangle tr = track->rect();
-  const float x = tr.x + handle->rect().width * 0.5f + 0.25f * (tr.width - handle->rect().width);
+  const float x = tr.x + handle->width * 0.5f + 0.25f * (tr.width - handle->width);
   h.context().mouse.pos = {x, tr.y + tr.height * 0.5f};
   h.context().mouse.just_pressed = true;
   bg.get<HasDragListener>().cb(bg);
