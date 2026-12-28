@@ -37,12 +37,11 @@ struct Lod {
 
   int update(float distance, std::span<const float> thresholds,
              float margin = 0.15f) {
-    int n = static_cast<int>(thresholds.size());
-    if (level > n) level = n; // fewer thresholds than last time
-    auto at = [&](int i) { return thresholds[static_cast<size_t>(i)]; };
-    while (level < n && distance > at(level) * (1.f + margin)) level++;
-    while (level > 0 && distance < at(level - 1) * (1.f - margin)) level--;
-    return level;
+    return walk(distance, static_cast<int>(thresholds.size()),
+                [&](int i, float sign) {
+                  return thresholds[static_cast<size_t>(i)] *
+                         (1.f + sign * margin);
+                });
   }
 
   int update(float distance, std::initializer_list<float> thresholds,
@@ -56,14 +55,12 @@ struct Lod {
   // thresholds stay linear and are squared here, so no sqrt per copy.
   int update_sq(float distance_sq, std::span<const float> thresholds,
                 float margin = 0.15f) {
-    int n = static_cast<int>(thresholds.size());
-    if (level > n) level = n;
-    auto sq = [](float v) { return v * v; };
-    auto at = [&](int i) { return thresholds[static_cast<size_t>(i)]; };
-    while (level < n && distance_sq > sq(at(level) * (1.f + margin))) level++;
-    while (level > 0 && distance_sq < sq(at(level - 1) * (1.f - margin)))
-      level--;
-    return level;
+    return walk(distance_sq, static_cast<int>(thresholds.size()),
+                [&](int i, float sign) {
+                  const float v = thresholds[static_cast<size_t>(i)] *
+                                  (1.f + sign * margin);
+                  return v * v;
+                });
   }
 
   int update_sq(float distance_sq, std::initializer_list<float> thresholds,
@@ -74,23 +71,26 @@ struct Lod {
   }
 
   int update(float distance, std::span<const LodThreshold> thresholds) {
-    return walk(distance, thresholds, false);
+    return walk(distance, static_cast<int>(thresholds.size()),
+                [&](int i, float sign) { return bound(thresholds, i, sign); });
   }
 
   int update_sq(float distance_sq, std::span<const LodThreshold> thresholds) {
-    return walk(distance_sq, thresholds, true);
+    return walk(distance_sq, static_cast<int>(thresholds.size()),
+                [&](int i, float sign) {
+                  const float v = bound(thresholds, i, sign);
+                  return v * v;
+                });
   }
 
 private:
-  int walk(float distance, std::span<const LodThreshold> thresholds,
-           bool squared) {
-    int n = static_cast<int>(thresholds.size());
-    if (level > n) level = n;
-    auto bound = [&](int i, float sign) {
-      const LodThreshold &t = thresholds[static_cast<size_t>(i)];
-      float v = t.distance * (1.f + sign * t.margin);
-      return squared ? v * v : v;
-    };
+  static float bound(std::span<const LodThreshold> thresholds, int i,
+                     float sign) {
+    const LodThreshold &t = thresholds[static_cast<size_t>(i)];
+    return t.distance * (1.f + sign * t.margin);
+  }
+  template <typename Bound> int walk(float distance, int n, Bound bound) {
+    if (level > n) level = n; // fewer thresholds than last time
     while (level < n && distance > bound(level, 1.f)) level++;
     while (level > 0 && distance < bound(level - 1, -1.f)) level--;
     return level;
