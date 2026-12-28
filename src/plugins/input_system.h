@@ -109,6 +109,28 @@ struct input : developer::Plugin {
 #endif
     }
 
+    // One window-to-content mapping for the mouse and for gestures, so a
+    // pinch anchor and a hit test cannot drift apart. Raylib's screen size
+    // is device pixels while its positions are logical, hence the DPI
+    // divide; sokol hands back window space directly.
+    static Vector2Type window_point_to_content(Vector2Type point) {
+#if defined(AFTER_HOURS_SOKOL)
+        const int w = graphics::MetalPlatformAPI::get_screen_width();
+        const int h = graphics::MetalPlatformAPI::get_screen_height();
+#elif defined(AFTER_HOURS_USE_RAYLIB)
+        const auto dpi = raylib::GetWindowScaleDPI();
+        const int w = static_cast<int>(
+            static_cast<float>(raylib::GetRenderWidth()) / std::max(1.0f, dpi.x));
+        const int h = static_cast<int>(
+            static_cast<float>(raylib::GetRenderHeight()) / std::max(1.0f, dpi.y));
+#else
+        const int w = 0, h = 0;
+#endif
+        if (w <= 0 || h <= 0)
+            return point;
+        return window_manager::window_to_content(point, w, h);
+    }
+
    public:
 
 #ifdef AFTER_HOURS_USE_RAYLIB
@@ -126,25 +148,7 @@ struct input : developer::Plugin {
         }
 #endif
         const raylib::Vector2 raw = raylib::GetMousePosition();
-        // Shared with content_to_window and with the sokol backend, so a
-        // presented render texture and a hit test cannot drift apart. This
-        // arithmetic used to live here and nowhere else, and consumers kept a
-        // copy in step by comment.
-        // GetScreenWidth/Height return device (framebuffer) pixels on scaled
-        // Windows (GetRenderWidth magnitude) while GetMousePosition reports
-        // logical units, so mapping with the framebuffer size over-divides
-        // and floats the hit point toward the top-left. Use the logical
-        // render size divided by the DPI scale, matching the content
-        // resolution; a no-op at 1x, where the two agree.
-        const auto dpi = raylib::GetWindowScaleDPI();
-        const int win_w = static_cast<int>(static_cast<float>(
-                               raylib::GetRenderWidth()) /
-                           std::max(1.0f, dpi.x));
-        const int win_h = static_cast<int>(static_cast<float>(
-                               raylib::GetRenderHeight()) /
-                           std::max(1.0f, dpi.y));
-        const Vector2Type mapped = window_manager::window_to_content(
-            Vector2Type{raw.x, raw.y}, win_w, win_h);
+        const Vector2Type mapped = window_point_to_content({raw.x, raw.y});
         return {mapped.x, mapped.y};
     }
     static MousePosition get_mouse_delta() {
@@ -665,10 +669,7 @@ struct input : developer::Plugin {
     // because backend.h cannot see window_manager. Same split as raylib.
     static MousePosition letterboxed_mouse_position() {
         auto p = graphics::MetalPlatformAPI::get_mouse_position();
-        const Vector2Type mapped = window_manager::window_to_content(
-            Vector2Type{p.x, p.y},
-            graphics::MetalPlatformAPI::get_screen_width(),
-            graphics::MetalPlatformAPI::get_screen_height());
+        const Vector2Type mapped = window_point_to_content({p.x, p.y});
         return {mapped.x, mapped.y};
     }
 
@@ -992,22 +993,7 @@ struct input : developer::Plugin {
                                                   bool content_space) {
         if (content_space)
             return {x, y};
-#if defined(AFTER_HOURS_SOKOL)
-        const int w = graphics::MetalPlatformAPI::get_screen_width();
-        const int h = graphics::MetalPlatformAPI::get_screen_height();
-#elif defined(AFTER_HOURS_USE_RAYLIB)
-        const auto dpi = raylib::GetWindowScaleDPI();
-        const int w = static_cast<int>(static_cast<float>(raylib::GetRenderWidth()) /
-                                       std::max(1.0f, dpi.x));
-        const int h = static_cast<int>(static_cast<float>(raylib::GetRenderHeight()) /
-                                       std::max(1.0f, dpi.y));
-#else
-        const int w = 0, h = 0;
-#endif
-        if (w <= 0 || h <= 0)
-            return {x, y};
-        const Vector2Type mapped =
-            window_manager::window_to_content(Vector2Type{x, y}, w, h);
+        const Vector2Type mapped = window_point_to_content({x, y});
         return {mapped.x, mapped.y};
     }
 
