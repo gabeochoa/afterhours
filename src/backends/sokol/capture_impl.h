@@ -309,10 +309,7 @@ struct PresentedState {
   std::uint64_t count = 0;
   double presented_at = 0.0;
 };
-PresentedState &presented_state() {
-  static PresentedState state;
-  return state;
-}
+PresentedState presented_state;
 void release_drawable(id<CAMetalDrawable> drawable) {
 #if !__has_feature(objc_arc)
   [drawable release];
@@ -339,10 +336,10 @@ CAMetalLayer *presented_layer() {
 }
 
 extern "C" void metal_presented_capture_enable(bool enabled) {
-  auto &state = presented_state();
+  auto &state = presented_state;
   id<CAMetalDrawable> dropped = nil;
   {
-    std::lock_guard<std::mutex> lock(state.mutex);
+    std::lock_guard lock(state.mutex);
     state.enabled = enabled;
     if (!enabled) {
       dropped = state.presented;
@@ -356,10 +353,10 @@ extern "C" void metal_presented_capture_enable(bool enabled) {
 
 // Call before acquiring the drawable; framebufferOnly is fixed at creation.
 extern "C" void metal_presented_capture_prepare(void) {
-  auto &state = presented_state();
+  auto &state = presented_state;
   bool enabled;
   {
-    std::lock_guard<std::mutex> lock(state.mutex);
+    std::lock_guard lock(state.mutex);
     enabled = state.enabled;
   }
   if (enabled)
@@ -370,19 +367,19 @@ extern "C" void metal_presented_capture_prepare(void) {
 extern "C" void metal_note_drawable(const void *drawable_ptr) {
   if (!drawable_ptr)
     return;
-  auto &state = presented_state();
+  auto &state = presented_state;
   {
-    std::lock_guard<std::mutex> lock(state.mutex);
+    std::lock_guard lock(state.mutex);
     if (state.last_noted == drawable_ptr)
       return;
     state.last_noted = drawable_ptr;
   }
   id<CAMetalDrawable> drawable = (__bridge id<CAMetalDrawable>)drawable_ptr;
   [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
-    auto &s = presented_state();
+    auto &s = presented_state;
     id<CAMetalDrawable> dropped = nil;
     {
-      std::lock_guard<std::mutex> lock(s.mutex);
+      std::lock_guard lock(s.mutex);
       ++s.count;
       s.presented_at =
           std::chrono::duration<double>(
@@ -398,18 +395,18 @@ extern "C" void metal_note_drawable(const void *drawable_ptr) {
 }
 
 extern "C" std::uint64_t metal_presented_count(void) {
-  auto &state = presented_state();
-  std::lock_guard<std::mutex> lock(state.mutex);
+  auto &state = presented_state;
+  std::lock_guard lock(state.mutex);
   return state.count;
 }
 
 extern "C" int metal_presented_pixels(std::uint8_t **out, int *width,
                                       int *height, std::uint64_t *count,
                                       double *presented_at) {
-  auto &state = presented_state();
+  auto &state = presented_state;
   id<CAMetalDrawable> drawable = nil;
   {
-    std::lock_guard<std::mutex> lock(state.mutex);
+    std::lock_guard lock(state.mutex);
     drawable = retain_drawable(state.presented);
     *count = state.count;
     *presented_at = state.presented_at;

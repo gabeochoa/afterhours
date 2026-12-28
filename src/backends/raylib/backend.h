@@ -37,10 +37,7 @@ struct PresentedState {
   std::uint64_t count = 0;
   std::optional<PresentedPixels> pixels;
 };
-inline PresentedState &presented_state() {
-  static PresentedState state;
-  return state;
-}
+inline PresentedState presented_state;
 inline void note_present(bool windowed);
 
 inline Backend &storage() {
@@ -278,7 +275,7 @@ inline bool raylib_capture_presented_frame(const std::filesystem::path &path,
 /// Ensure the raylib backend is registered. Call this before graphics::init().
 /// Safe to call multiple times.
 inline void note_present(bool windowed) {
-  auto &state = presented_state();
+  auto &state = presented_state;
   ++state.count;
   if (!state.enabled)
     return;
@@ -307,19 +304,19 @@ inline void note_present(bool windowed) {
 }
 
 inline bool raylib_enable_presented_capture(bool enabled) {
-  presented_state().enabled = enabled;
+  presented_state.enabled = enabled;
   if (!enabled)
-    presented_state().pixels.reset();
+    presented_state.pixels.reset();
   return true;
 }
 inline std::uint64_t raylib_presented_count() {
-  return presented_state().count;
+  return presented_state.count;
 }
 inline std::optional<PresentedPixels> raylib_presented_pixels() {
-  return presented_state().pixels;
+  return presented_state.pixels;
 }
 inline bool raylib_save_presented_png(const std::filesystem::path &path) {
-  const auto &pixels = presented_state().pixels;
+  const auto &pixels = presented_state.pixels;
   if (!pixels)
     return false;
   if (path.has_parent_path())
