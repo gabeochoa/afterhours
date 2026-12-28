@@ -493,7 +493,8 @@ lighting_zones_test \
 	letter_spacing_zero_test \
 	imm_instance_test \
 	padding_empty_test \
-	mouse_pre_event_test
+	mouse_pre_event_test \
+	text_focus_border_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
@@ -632,6 +633,7 @@ RAYLIB_TESTS := \
 	segmented_control_test \
 	small_components_test \
 	text_area_test \
+	text_focus_border_test \
 	text_input_test \
 	text_input_on_submit_test \
 	focus_select_on_focus_test \
