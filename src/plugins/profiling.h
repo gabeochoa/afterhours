@@ -24,6 +24,7 @@ struct Options {
     bool sample_process = true;
     double spike_threshold_ms = 0;
     std::size_t spike_capacity = 4;
+    bool sample_instructions = true;
 };
 struct SystemSample {
     std::string name;
@@ -53,8 +54,20 @@ struct Snapshot {
     std::uint64_t dropped_system_samples = 0;
     double fps = 0, average_frame_ms = 0, p50_ms = 0, p95_ms = 0, p99_ms = 0;
     std::optional<double> cpu_percent, resident_mb;
+    // Parallel to frame_ms; empty without a counter.
+    std::vector<std::uint64_t> instructions_per_frame;
+    std::optional<double> average_instructions_per_frame;
 };
 
+namespace detail {
+inline std::optional<double> average_instructions(
+    const std::vector<std::uint64_t> &counts) {
+    if (counts.empty()) return std::nullopt;
+    double sum = 0;
+    for (const auto n : counts) sum += static_cast<double>(n);
+    return sum / static_cast<double>(counts.size());
+}
+}
 
 inline Snapshot select_frames(const Snapshot &source, std::size_t first, std::size_t last) {
     Snapshot result;
@@ -65,6 +78,13 @@ inline Snapshot select_frames(const Snapshot &source, std::size_t first, std::si
     const auto count = last - first + 1;
     result.frames = source.frames - source.frame_ms.size() + last + 1;
     result.frame_ms.assign(source.frame_ms.begin() + first, source.frame_ms.begin() + last + 1);
+    if (source.instructions_per_frame.size() == source.frame_ms.size()) {
+        result.instructions_per_frame.assign(
+            source.instructions_per_frame.begin() + first,
+            source.instructions_per_frame.begin() + last + 1);
+        result.average_instructions_per_frame =
+            detail::average_instructions(result.instructions_per_frame);
+    }
     double total = 0;
     for (const auto ms : result.frame_ms) total += ms;
     result.average_frame_ms = total / static_cast<double>(count);
@@ -121,7 +141,8 @@ class Collector {
  public:
     explicit Collector(Options options = {})
 #if AFTERHOURS_ENABLE_PROFILING
-        : options_(options), history_(std::max(std::size_t{1}, options.history))
+        : options_(options), history_(std::max(std::size_t{1}, options.history)),
+          instructions_history_(std::max(std::size_t{1}, options.history))
 #endif
     {
 #if !AFTERHOURS_ENABLE_PROFILING
@@ -138,6 +159,8 @@ class Collector {
             static_cast<Collector *>(context)->record(name, phase, ms, entity_count);
         });
         frame_start_ = detail::Clock::now();
+        last_instructions_ =
+            options_.sample_instructions ? instructions_retired() : std::nullopt;
         return token_ != 0;
 #else
         return false;
@@ -183,6 +206,7 @@ class Collector {
         counters_.clear();
         spikes_.clear();
         frames_ = dropped_ = 0;
+        last_instructions_.reset();
         last_process_ = {};
         cpu_percent_.reset();
         resident_mb_.reset();
@@ -203,6 +227,12 @@ class Collector {
         if (!recording() || !std::isfinite(elapsed_ms) || elapsed_ms < 0) return;
         const auto frame_index = frames_ % history_.size();
         history_[frame_index] = elapsed_ms;
+        if (last_instructions_) {
+            const auto now = instructions_retired();
+            instructions_history_[frame_index] =
+                now && *now >= *last_instructions_ ? *now - *last_instructions_ : 0;
+            if (now) last_instructions_ = now;
+        }
         ++frames_;
         sample_process();
         for (auto &[key, value] : systems_) {
@@ -275,8 +305,13 @@ class Collector {
         for (auto i = frames_ - count; i < frames_; ++i) {
             const double ms = history_[i % history_.size()];
             result.frame_ms.push_back(ms);
+            if (last_instructions_)
+                result.instructions_per_frame.push_back(
+                    instructions_history_[i % history_.size()]);
             total += ms;
         }
+        result.average_instructions_per_frame =
+            detail::average_instructions(result.instructions_per_frame);
         if (count == 0) return result;
         result.average_frame_ms = total / static_cast<double>(count);
         result.fps = total > 0 ? 1000. * static_cast<double>(count) / total : 0;
@@ -317,6 +352,8 @@ class Collector {
     };
     Options options_;
     std::vector<double> history_;
+    std::vector<std::uint64_t> instructions_history_;
+    std::optional<std::uint64_t> last_instructions_;
     std::map<Key, Accum, Less> systems_;
     std::vector<Counter> counters_;
     std::vector<Spike> spikes_;
