@@ -708,6 +708,9 @@ RAYLIB_TESTS := \
 	gaussian_shadow_test \
 	focus_ring_style_test
 
+ALL_TESTS += perspective_subtree_test
+RAYLIB_TESTS += perspective_subtree_test
+
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
 endif

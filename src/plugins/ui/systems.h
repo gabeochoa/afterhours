@@ -274,26 +274,36 @@ static inline bool point_in_hit_rect(const Entity &entity,
   }
   const WorldTransform world = resolve_world_transform(entity, rect);
   rect = world.rect;
+  // A tilted subtree was captured flat and then projected, clips included,
+  // so send the pointer back through the same mapping and run the flat
+  // test unchanged. Edge-on panels hit nothing.
+  input::MousePosition flat = pos;
+  if (const Entity *root = perspective_root(entity)) {
+    const auto unprojected = perspective_unproject(
+        perspective_flat_rect(*root), root->get<HasPerspective>().transform,
+        Vector2Type{pos.x, pos.y});
+    if (!unprojected)
+      return false;
+    flat = {unprojected->x, unprojected->y};
+  }
   const ClipChain chain = clip_chain(entity);
   if (chain.exact() && rotated_clip_supported()) {
-    if (!chain.contains({pos.x, pos.y}))
+    if (!chain.contains({flat.x, flat.y}))
       return false;
   } else {
     auto [has_clip, clip] = compute_intersected_clip_rect(entity);
-    if (has_clip && !is_mouse_inside(pos, clip))
+    if (has_clip && !is_mouse_inside(flat, clip))
       return false;
   }
-  // An unturned rounded ancestor still cuts its corners either way; the
-  // chain spells it as its rectangle.
-  if (!point_in_rounded_clips(entity, pos.x, pos.y))
+  if (!point_in_rounded_clips(entity, flat.x, flat.y))
     return false;
   if (world.rotation == 0.f)
-    return is_mouse_inside(pos, rect);
+    return is_mouse_inside(flat, rect);
   HasUIModifiers rotated;
   rotated.rotation = world.rotation;
   rotated.origin_x = 0.5f;
   rotated.origin_y = 0.5f;
-  return rotated.contains_rotated(rect, pos.x, pos.y);
+  return rotated.contains_rotated(rect, flat.x, flat.y);
 }
 
 } // namespace detail
