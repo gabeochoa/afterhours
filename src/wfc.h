@@ -39,8 +39,8 @@
 namespace afterhours::wfc {
 
 enum class Dir { North, East, South, West };
-inline constexpr int kDx[4] = {0, 1, 0, -1};
-inline constexpr int kDy[4] = {-1, 0, 1, 0};
+inline constexpr int DX[4] = {0, 1, 0, -1};
+inline constexpr int DY[4] = {-1, 0, 1, 0};
 inline Dir opposite(Dir d) {
   return static_cast<Dir>((static_cast<int>(d) + 2) % 4);
 }
@@ -106,7 +106,7 @@ bool propagate(const Tileset<Tile> &set, int w, int h,
     queue.pop_front();
     const int x = cell % w, y = cell / w;
     for (int d = 0; d < 4; ++d) {
-      const int nx = x + kDx[d], ny = y + kDy[d];
+      const int nx = x + DX[d], ny = y + DY[d];
       if (nx < 0 || ny < 0 || nx >= w || ny >= h)
         continue;
       std::uint64_t supported = 0;
@@ -259,7 +259,7 @@ validate(const Result<Tile> &map,
       const auto [x, y] = queue.front();
       queue.pop_front();
       for (int d = 0; d < 4; ++d) {
-        const int nx = x + kDx[d], ny = y + kDy[d];
+        const int nx = x + DX[d], ny = y + DY[d];
         if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height)
           continue;
         const size_t at = static_cast<size_t>(ny) * map.width + nx;
@@ -281,7 +281,7 @@ validate(const Result<Tile> &map,
         const int x = static_cast<int>(i % map.width);
         const int y = static_cast<int>(i / map.width);
         for (int d = 0; d < 4 && !near; ++d) {
-          const int nx = x + kDx[d], ny = y + kDy[d];
+          const int nx = x + DX[d], ny = y + DY[d];
           if (nx >= 0 && ny >= 0 && nx < map.width && ny < map.height)
             near = out.reachable[static_cast<size_t>(ny) * map.width + nx];
         }

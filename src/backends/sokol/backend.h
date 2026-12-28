@@ -308,7 +308,7 @@ struct ShaderQuadParams {
 };
 static_assert(sizeof(ShaderQuadParams) == 56);
 
-inline constexpr const char *kShaderPrelude = R"MSL(
+inline constexpr const char *SHADER_PRELUDE = R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct AfterhoursFragmentIn {
@@ -321,7 +321,7 @@ struct AfterhoursFragmentIn {
 )MSL";
 
 inline std::string shader_quad_vertex_source() {
-  return std::string(kShaderPrelude) + R"MSL(
+  return std::string(SHADER_PRELUDE) + R"MSL(
 struct AfterhoursQuadParams {
   float4 color;
   float2 rect_pos;
@@ -1384,7 +1384,7 @@ struct MetalPlatformAPI {
 
     const std::string vertex = metal_detail::shader_quad_vertex_source();
     const std::string fragment =
-        std::string(metal_detail::kShaderPrelude) + desc.fragment;
+        std::string(metal_detail::SHADER_PRELUDE) + desc.fragment;
     {
       char *compiler = nullptr;
       if (!metal_check_shader_source(fragment.c_str(), &compiler)) {

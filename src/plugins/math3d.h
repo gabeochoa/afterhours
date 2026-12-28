@@ -828,11 +828,8 @@ inline Mat4 to_mat4(const TRS &t) {
   return matrix_multiply(s, matrix_multiply(r, tr));
 }
 
-// A ray and what it met. These lived in drawing_helpers_3d.h, which a model
-// header cannot include: that header's `camera` namespace collides with
-// plugins/camera.h's plugin struct, so any consumer including both stopped
-// compiling. The types are plain math, and drawing_helpers_3d.h still brings
-// them in through this header.
+// A ray and what it met. Plain math, so they live here rather than in
+// drawing_helpers_3d.h, and that header still brings them in.
 struct RayType {
   Vector3Type position;
   Vector3Type direction;
