@@ -121,13 +121,12 @@ else
 WEB_PROFILE_FLAGS ?=
 endif
 
-# ccache wraps em++'s clang, not em++.
+# ccache wraps em++'s clang. No BASEDIR: rewrites __FILE__ paths (#596).
 ifeq ($(WEB_CACHE),ccache)
 export EM_COMPILER_WRAPPER := ccache
 CCACHE_SLOPPINESS ?= pch_defines,time_macros,include_file_mtime,include_file_ctime
-CCACHE_BASEDIR ?= $(HOME)
 CCACHE_MAXSIZE ?= 50G
-export CCACHE_SLOPPINESS CCACHE_BASEDIR CCACHE_MAXSIZE
+export CCACHE_SLOPPINESS CCACHE_MAXSIZE
 endif
 
 ifeq ($(WEB_ASYNCIFY),auto)
