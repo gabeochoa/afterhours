@@ -1,4 +1,5 @@
 #include <afterhours/src/graphics.h>
+#include <afterhours/src/image.h>
 #include <afterhours/src/backends/sokol/drawing_helpers.h>
 #include <afterhours/src/backends/sokol/font_helper.h>
 
@@ -165,6 +166,46 @@ int main() {
     }
     check(saw_hello, "text records draw_text_ex content");
     check(saw_world, "text records draw_text content");
+  }
+
+  {
+    const auto path = std::filesystem::temp_directory_path() /
+                      "afterhours-sokol-take-screenshot.png";
+    std::filesystem::remove(path);
+    g::begin_drawing();
+    g::clear_background(Color{24, 28, 38, 255});
+    afterhours::draw_rectangle_rounded(RectangleType{120, 110, 560, 380},
+                                       0.08f, 12, Color{238, 240, 244, 255},
+                                       std::bitset<4>().set());
+    afterhours::draw_rectangle(RectangleType{120, 110, 560, 84},
+                               Color{28, 110, 104, 255});
+    afterhours::draw_circle_v(Vector2Type{210, 340}, 58,
+                              Color{232, 122, 63, 255});
+    afterhours::draw_rectangle_rounded(RectangleType{310, 282, 300, 116},
+                                       0.18f, 12, Color{52, 84, 150, 255},
+                                       std::bitset<4>().set());
+    g::end_drawing();
+
+    g::take_screenshot(path.string().c_str());
+    check(std::filesystem::exists(path), "take_screenshot writes a file");
+    const auto image = afterhours::load_image(path);
+    check(image.has_value(), "and it is a PNG that decodes");
+    if (image) {
+      check(image->width == 800 && image->height == 600,
+            "at the canvas size");
+      const auto near = [](Color a, Color b) {
+        const auto close = [](int x, int y) { return std::abs(x - y) <= 3; };
+        return close(a.r, b.r) && close(a.g, b.g) && close(a.b, b.b);
+      };
+      check(near(image->pixel(20, 20), Color{24, 28, 38, 255}),
+            "with the cleared background");
+      check(near(image->pixel(210, 340), Color{232, 122, 63, 255}),
+            "the circle where it was drawn, not flipped");
+      check(near(image->pixel(460, 340), Color{52, 84, 150, 255}),
+            "and the card beside it");
+      check(near(image->pixel(640, 150), Color{28, 110, 104, 255}),
+            "under the header band");
+    }
   }
 
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
