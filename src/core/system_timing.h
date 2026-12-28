@@ -8,8 +8,9 @@ namespace afterhours {
 namespace crash {
 namespace detail {
 // Which system is running. SystemManager sets it; crash reports read it.
+// Per thread, or a crash could name the other world's system.
 inline const char *&running_system() {
-  static const char *name = nullptr;
+  thread_local const char *name = nullptr;
   return name;
 }
 } // namespace detail
