@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "drawing_helpers.h"
+#include "image_resample.h"
 #include "logging.h"
 
 #ifndef AFTER_HOURS_SOKOL
@@ -30,11 +31,6 @@
 #endif
 
 namespace afterhours {
-
-struct ImageSize {
-  int width = 0;
-  int height = 0;
-};
 
 struct ImageLimits {
   int max_dimension = 16384;

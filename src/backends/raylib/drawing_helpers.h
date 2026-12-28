@@ -1016,7 +1016,7 @@ inline TextureType load_texture(const char *path, int max_dimension = 0) {
     raylib::Image image = raylib::LoadImage(path);
     if (image.data == nullptr)
       return TextureType{};
-    const image_resample::Size fitted =
+    const ImageSize fitted =
         image_resample::fit(image.width, image.height, max_dimension);
     if (fitted.width != image.width || fitted.height != image.height) {
       raylib::ImageFormat(&image, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
