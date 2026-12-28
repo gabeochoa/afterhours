@@ -1,0 +1,481 @@
+
+#include "ui_test_harness.h"
+
+#include <afterhours/src/graphics.h>
+#include <afterhours/src/plugins/modal.h>
+
+using namespace afterhours;
+using namespace afterhours::ui;
+using namespace afterhours::ui::imm;
+using ui_test::ImmTestHarness;
+
+static void ensure_modal_singleton() {
+  if (!EntityHelper::has_singleton<modal::ModalRoot>()) {
+    Entity &e = EntityHelper::createPermanentEntity();
+    modal::detail::init_singleton(e);
+  }
+  modal::detail::get_modal_root().modal_stack.clear();
+}
+
+static Entity *find_ent(ImmTestHarness &h, const std::string &name) {
+  for (const auto &e : h.coll.get_entities())
+    if (e && e->has<UIComponentDebug>() &&
+        e->get<UIComponentDebug>().name() == name)
+      return e.get();
+  return nullptr;
+}
+
+static bool same(Color a, Color b) {
+  return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
+static std::string label_of(Entity *e) {
+  return e && e->has<HasLabel>() ? e->get<HasLabel>().label : "<none>";
+}
+
+TEST(empty_config_lays_out_exactly_like_no_config) {
+  struct Rects { Rectangle panel, title, body, neutral, primary; };
+  std::vector<Rects> seen;
+  for (bool empty_config : {false, true}) {
+    ImmTestHarness h;
+    ensure_modal_singleton();
+    bool open = true;
+    if (empty_config)
+      modal::confirm(h.context(), mk(h.root(), 0), open, "Apply?", "Message.",
+                     "Apply", "Cancel", DialogConfig{});
+    else
+      modal::confirm(h.context(), mk(h.root(), 0), open, "Apply?", "Message.",
+                     "Apply", "Cancel");
+    h.layout_only();
+    auto *panel = h.find("modal");
+    auto *title = h.find("modal_title");
+    auto *body = h.find("dialog_message");
+    auto *neutral = h.find("dialog_action_neutral");
+    auto *primary = h.find("dialog_action_primary");
+    CHECK(panel && title && body && neutral && primary);
+    if (!panel || !title || !body || !neutral || !primary) return;
+    seen.push_back({panel->rect(), title->rect(), body->rect(),
+                    neutral->rect(), primary->rect()});
+  }
+  CHECK(seen.size() == 2);
+  const Rectangle a[] = {seen[0].panel, seen[0].title, seen[0].body,
+                         seen[0].neutral, seen[0].primary};
+  const Rectangle b[] = {seen[1].panel, seen[1].title, seen[1].body,
+                         seen[1].neutral, seen[1].primary};
+  for (int i = 0; i < 5; i++) {
+    CHECK(a[i].x == b[i].x && a[i].y == b[i].y);
+    CHECK(a[i].width == b[i].width && a[i].height == b[i].height);
+  }
+  CHECK_APPROX(seen[0].panel.width, 450.f);
+  CHECK_APPROX(seen[0].panel.height, 280.f * 600.f / 720.f);
+  CHECK_APPROX(seen[0].panel.x, 175.f);
+}
+
+TEST(configured_confirm_keeps_centring_padding_border_and_panel) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool open = true;
+  const Color ink{28, 24, 20, 255};
+  const Color edge{216, 164, 65, 255};
+  auto result = modal::confirm(
+      h.context(), mk(h.root(), 0), open, "Delete?", "Gone for good.",
+      "Delete harbour", "Keep it",
+      DialogConfig{}
+          .with_size(pixels(620), pixels(296))
+          .with_padding(Padding::all(pixels(32)))
+          .with_border(edge, pixels(3))
+          .with_panel_config(ComponentConfig{}
+                                 .with_custom_background(ink)
+                                 .with_corner_radius(6)
+                                 .with_border(Color{1, 2, 3, 255}, 9.f)
+                                 .with_padding(Padding::all(pixels(4)))));
+  h.layout_only();
+  auto *panel = h.find("modal");
+  auto *header = h.find("modal_header");
+  CHECK(panel && header);
+  if (!panel || !header) return;
+  CHECK_APPROX(panel->rect().width, 620.f);
+  CHECK_APPROX(panel->rect().height, 296.f);
+  CHECK_APPROX(panel->rect().x, 90.f);
+  CHECK_APPROX(panel->rect().y, 152.f);
+  CHECK_APPROX(header->rect().x, panel->rect().x + 32.f);
+  CHECK_APPROX(header->rect().y, panel->rect().y + 32.f);
+  CHECK(same(result.ent().get<HasColor>().color(), ink));
+  CHECK(result.ent().has<HasBorder>());
+  const auto &border = result.ent().get<HasBorder>().border;
+  CHECK(same(border.top.color, edge));
+  CHECK_APPROX(border.top.thickness.value, 3.f);
+  CHECK_APPROX(result.ent().get<HasRoundedCorners>().radius_px.value_or(-1.f), 6.f);
+}
+
+TEST(without_border_removes_the_default_edge) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool open = true;
+  auto result = modal::info(h.context(), mk(h.root(), 0), open, "Saved",
+                            "The harbour is on disk.",
+                            DialogConfig{}.without_border());
+  h.layout_only();
+  CHECK(!result.ent().has<HasBorder>() ||
+        !result.ent().get<HasBorder>().border.has_border());
+  CHECK(h.find("dialog_action_primary") != nullptr);
+}
+
+TEST(dialog_font_reaches_every_text_part_without_flattening_sizes) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool open = true;
+  modal::confirm(h.context(), mk(h.root(), 0), open, "Apply?", "Message.",
+                 "Apply", "Cancel",
+                 DialogConfig{}
+                     .with_font("narrow")
+                     .with_show_close_button(true)
+                     .with_body_config(ComponentConfig{}.with_font(
+                         "serif", h720(18.f))));
+  h.layout_only();
+  auto *title = h.find("modal_title");
+  auto *body = h.find("dialog_message");
+  auto *close = h.find("modal_close");
+  auto *primary = h.find("dialog_action_primary");
+  auto *neutral = h.find("dialog_action_neutral");
+  CHECK(title && body && close && primary && neutral);
+  if (!title || !body || !close || !primary || !neutral) return;
+  CHECK(title->font_name == "narrow");
+  CHECK(close->font_name == "narrow");
+  CHECK(primary->font_name == "narrow");
+  CHECK(neutral->font_name == "narrow");
+  CHECK(body->font_name == "serif");
+  auto size_of = [](const UIComponent *c) {
+    return c->font_size.dim == Dim::ScreenPercent ? c->font_size.value * 600.f
+                                                  : c->font_size.value;
+  };
+  CHECK(size_of(title) > size_of(primary));
+  CHECK_APPROX(size_of(primary), 16.f * 600.f / 720.f);
+}
+
+TEST(parts_size_and_recolour_and_emphasis_merges_over_actions) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool open = true;
+  const Color danger{164, 52, 38, 255};
+  const Color shared{54, 48, 40, 255};
+  modal::confirm_danger(
+      h.context(), mk(h.root(), 0), open, "Delete?", "Gone.",
+      DialogConfig{}
+          .with_size(pixels(620), pixels(300))
+          .with_header_config(
+              ComponentConfig{}.with_size({percent(1.f), pixels(48)}))
+          .with_title_config(ComponentConfig{}.with_font_size(pixels(32)))
+          .with_body_config(ComponentConfig{}
+                                .with_size({percent(1.f), pixels(84)})
+                                .with_font_size(pixels(20)))
+          .with_action_config(ComponentConfig{}
+                                  .with_size({pixels(170), pixels(50)})
+                                  .with_custom_background(shared))
+          .with_danger_action_config(
+              ComponentConfig{}.with_custom_background(danger)));
+  h.layout_only();
+  auto *header = h.find("modal_header");
+  auto *title = h.find("modal_title");
+  auto *body = h.find("dialog_message");
+  auto *neutral = h.find("dialog_action_neutral");
+  auto *danger_cmp = h.find("dialog_action_danger");
+  CHECK(header && title && body && neutral && danger_cmp);
+  if (!header || !title || !body || !neutral || !danger_cmp) return;
+  CHECK_APPROX(header->rect().height, 48.f);
+  CHECK_APPROX(title->font_size.value, 32.f);
+  CHECK_APPROX(body->rect().height, 84.f);
+  CHECK_APPROX(body->font_size.value, 20.f);
+  CHECK_APPROX(neutral->rect().width, 170.f);
+  CHECK_APPROX(danger_cmp->rect().width, 170.f);
+  CHECK_APPROX(danger_cmp->rect().height, 50.f);
+  CHECK(same(find_ent(h, "dialog_action_neutral")->get<HasColor>().color(), shared));
+  CHECK(same(find_ent(h, "dialog_action_danger")->get<HasColor>().color(), danger));
+  CHECK(label_of(find_ent(h, "dialog_action_danger")) == "Delete");
+  CHECK(label_of(find_ent(h, "dialog_action_neutral")) == "Cancel");
+}
+
+TEST(left_aligned_flush_actions_are_sayable) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool open = true;
+  modal::confirm(h.context(), mk(h.root(), 0), open, "Apply?", "Message.",
+                 "Apply", "Cancel",
+                 DialogConfig{}
+                     .with_size(pixels(500), pixels(260))
+                     .with_padding(Padding::all(pixels(20)))
+                     .with_actions_justify(JustifyContent::FlexStart)
+                     .with_action_gap(pixels(0))
+                     .with_actions_config(ComponentConfig{}.with_padding(
+                         Padding::all(pixels(0)))));
+  h.layout_only();
+  auto *panel = h.find("modal");
+  auto *neutral = h.find("dialog_action_neutral");
+  auto *primary = h.find("dialog_action_primary");
+  CHECK(panel && neutral && primary);
+  if (!panel || !neutral || !primary) return;
+  CHECK_APPROX(neutral->rect().x, panel->rect().x + 20.f);
+  CHECK_APPROX(primary->rect().x, neutral->rect().x + neutral->rect().width);
+}
+
+TEST(part_configs_cannot_rename_relabel_or_move_parts_off_the_layer) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool open = true;
+  const auto hostile = ComponentConfig{}
+                           .with_label("hijacked")
+                           .with_debug_name("hijacked")
+                           .with_render_layer(3)
+                           .with_overlay(7);
+  modal::confirm(h.context(), mk(h.root(), 0), open, "Apply?", "Message.",
+                 "Apply", "Cancel",
+                 DialogConfig{}
+                     .with_size(pixels(500), pixels(260))
+                     .with_panel_config(ComponentConfig{hostile}.with_size(
+                         {pixels(90), pixels(90)}))
+                     .with_title_config(hostile)
+                     .with_body_config(hostile)
+                     .with_action_config(hostile));
+  h.layout_only();
+  CHECK(find_ent(h, "hijacked") == nullptr);
+  auto *panel = h.find("modal");
+  CHECK(panel != nullptr);
+  if (!panel) return;
+  CHECK_APPROX(panel->rect().width, 500.f);
+  CHECK(panel->render_layer == 1000);
+  for (const char *name : {"modal_header", "modal_title", "dialog_message",
+                           "dialog_buttons", "dialog_action_neutral",
+                           "dialog_action_primary"}) {
+    auto *c = h.find(name);
+    CHECK(c != nullptr);
+    if (c) CHECK(c->render_layer == 1000);
+  }
+  CHECK(label_of(find_ent(h, "modal_title")) == "Apply?");
+  CHECK(label_of(find_ent(h, "dialog_message")) == "Message.");
+  CHECK(label_of(find_ent(h, "dialog_action_primary")) == "Apply");
+}
+
+TEST(modal_children_inherit_the_layer_without_repeating_it) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool open = true;
+  auto panel = afterhours::modal(h.context(), mk(h.root(), 0), open,
+                                 ModalConfig{}.with_show_close_button(false));
+  auto plain = div(h.context(), mk(panel.ent(), 1),
+                   ComponentConfig{}.with_label("plain").with_size({pixels(80), pixels(20)}));
+  auto lower = div(h.context(), mk(panel.ent(), 2),
+                   ComponentConfig{}.with_label("lower").with_size({pixels(80), pixels(20)}).with_render_layer(5));
+  auto grandchild = div(h.context(), mk(plain.ent(), 0),
+                        ComponentConfig{}.with_label("deep").with_size({pixels(60), pixels(16)}));
+  auto higher = div(h.context(), mk(panel.ent(), 3),
+                    ComponentConfig{}.with_label("hi").with_size({pixels(80), pixels(20)}).with_render_layer(1200));
+  h.layout_only();
+  CHECK(panel.cmp().render_layer == 1000);
+  CHECK(plain.cmp().render_layer == 1000);
+  CHECK(lower.cmp().render_layer == 1000);
+  CHECK(grandchild.cmp().render_layer == 1000);
+  CHECK(higher.cmp().render_layer == 1200);
+}
+
+TEST(every_preset_takes_a_config) {
+  {
+    ImmTestHarness h;
+    ensure_modal_singleton();
+    bool open = true;
+    modal::fyi(h.context(), mk(h.root(), 0), open, "Unsaved", "Keep them?",
+               "Save", "Discard", "Review",
+               DialogConfig{}
+                   .with_size(pixels(640), pixels(280))
+                   .with_tertiary_action_config(ComponentConfig{}
+                       .with_custom_background(Color{10, 90, 60, 255})));
+    h.layout_only();
+    auto *tertiary = find_ent(h, "dialog_action_tertiary");
+    CHECK(tertiary != nullptr);
+    if (tertiary)
+      CHECK(same(tertiary->get<HasColor>().color(), Color{10, 90, 60, 255}));
+    CHECK_APPROX(h.find("modal")->rect().width, 640.f);
+  }
+  {
+    ImmTestHarness h;
+    ensure_modal_singleton();
+    bool open = true;
+    std::string value = "Harbour";
+    modal::prompt(h.context(), mk(h.root(), 0), open, value, "Rename",
+                  "What should it be called?",
+                  DialogConfig{}
+                      .with_size(pixels(560), pixels(300))
+                      .with_font("narrow")
+                      .with_input_config(ComponentConfig{}
+                          .with_size({expand(), pixels(52)})
+                          .with_placeholder("Harbour name")
+                          .with_custom_background(Color{12, 14, 18, 255})));
+    h.layout_only();
+    auto *input = h.find("dialog_input");
+    auto *body = h.find("dialog_message");
+    CHECK(input != nullptr);
+    CHECK(body != nullptr);
+    if (input && body) {
+      CHECK_APPROX(input->rect().height, 52.f);
+      CHECK(input->font_name == "narrow");
+      CHECK(body->font_name == "narrow");
+      CHECK(input->render_layer == 1000);
+      auto *panel = h.find("modal");
+      CHECK(input->rect().x + input->rect().width <=
+            panel->rect().x + panel->rect().width + 1.f);
+    }
+    CHECK(value == "Harbour");
+  }
+  {
+    ImmTestHarness h;
+    ensure_modal_singleton();
+    bool open = true;
+    modal::info(h.context(), mk(h.root(), 0), open, "Saved", "On disk.",
+                DialogConfig{}.with_width(pixels(360)));
+    h.layout_only();
+    CHECK_APPROX(h.find("modal")->rect().width, 360.f);
+    CHECK_APPROX(h.find("modal")->rect().height, 280.f * 600.f / 720.f);
+  }
+}
+
+TEST(configured_dialog_is_still_a_modal) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  EntityHelper::registerSingleton<UIContext<ui_test::TestInputAction>>(
+      h.context_entity());
+  modal::ModalCloseWatcherSystem<ui_test::TestInputAction> watcher;
+  auto trigger = button(h.context(), mk(h.root(), 9),
+                        ComponentConfig{}.with_label("Open"));
+  h.context().set_focus(trigger.ent().id);
+  bool open = true;
+  const auto config = DialogConfig{}
+                          .with_size(pixels(500), pixels(260))
+                          .with_anchor(ModalAnchor::Bottom)
+                          .with_backdrop_color(Color{8, 6, 4, 170});
+  auto emit = [&] {
+    return modal::confirm(h.context(), mk(h.root(), 0), open, "Apply?",
+                          "Message.", "Apply", "Cancel", config);
+  };
+  auto panel = emit();
+  h.layout_only();
+  watcher.once(0);
+  CHECK(modal::top_modal() == panel.ent().id);
+  CHECK(!h.context().is_input_allowed(trigger.ent().id));
+  CHECK(h.context().is_input_allowed(panel.ent().id));
+  CHECK_APPROX(panel.cmp().rect().y + panel.cmp().rect().height, 600.f);
+  auto *backdrop = find_ent(h, "modal_backdrop");
+  CHECK(backdrop != nullptr);
+  if (backdrop)
+    CHECK(same(backdrop->get<HasColor>().color(), Color{8, 6, 4, 170}));
+  h.context().last_action = ui_test::TestInputAction::MenuBack;
+  watcher.once(0);
+  CHECK(panel.ent().get<modal::Modal>().pending_close);
+  h.begin_frame();
+  auto closed = emit();
+  h.layout_only();
+  CHECK(!open);
+  CHECK(closed.cancelled());
+  CHECK(modal::detail::get_modal_root().modal_stack.empty());
+  CHECK(h.context().is_input_allowed(trigger.ent().id));
+  EntityHelper::get_default_collection().singletonMap.erase(
+      components::get_type_id<UIContext<ui_test::TestInputAction>>());
+}
+
+TEST(light_dismiss_is_the_callers_to_ask_for) {
+  for (bool any : {false, true}) {
+    ImmTestHarness h;
+    ensure_modal_singleton();
+    bool open = true;
+    auto config = DialogConfig{};
+    if (any) config.with_closed_by(ClosedBy::Any);
+    auto panel = modal::confirm(h.context(), mk(h.root(), 0), open, "Apply?",
+                                "Message.", "Apply", "Cancel", config);
+    h.layout_only();
+    CHECK(panel.ent().get<modal::Modal>().closed_by ==
+          (any ? ClosedBy::Any : ClosedBy::CloseRequest));
+  }
+}
+
+TEST(bare_modal_parts_work_outside_the_dialogs) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool open = true;
+  auto panel = afterhours::modal(
+      h.context(), mk(h.root(), 0), open,
+      ModalConfig{}
+          .with_size(pixels(420), pixels(240))
+          .with_title("Settings")
+          .with_font("narrow")
+          .with_panel_overrides(ComponentConfig{}
+                                    .with_custom_background(Color{20, 22, 30, 255})
+                                    .with_padding(Padding::all(pixels(12))))
+          .with_title_config(ComponentConfig{}.with_font_size(pixels(28))));
+  h.layout_only();
+  CHECK_APPROX(panel.cmp().rect().x, 190.f);
+  CHECK(same(panel.ent().get<HasColor>().color(), Color{20, 22, 30, 255}));
+  auto *title = h.find("modal_title");
+  CHECK(title != nullptr);
+  if (title) {
+    CHECK(title->font_name == "narrow");
+    CHECK_APPROX(title->font_size.value, 28.f);
+    CHECK_APPROX(h.find("modal_header")->rect().x, panel.cmp().rect().x + 12.f);
+  }
+}
+
+static void check_both_renderers(bool batched) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool open = true;
+  const Color ink{28, 24, 20, 255};
+  const Color danger{164, 52, 38, 255};
+  const Color edge{216, 164, 65, 255};
+  h.begin_frame();
+  modal::confirm_danger(
+      h.context(), mk(h.root(), 0), open, "Delete?", "Gone for good.",
+      "Delete", "Cancel",
+      DialogConfig{}
+          .with_size(pixels(520), pixels(280))
+          .with_border(edge, pixels(3))
+          .with_panel_config(ComponentConfig{}.with_custom_background(ink))
+          .with_danger_action_config(
+              ComponentConfig{}.with_custom_background(danger)));
+  FontManager fonts;
+  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
+  h.layout_only();
+  graphics::begin_frame();
+  graphics::clear_background(Color{0, 0, 0, 255});
+  if (batched)
+    RenderBatched<ui_test::TestInputAction>{}.for_each_with_derived(
+        h.root(), h.context(), fonts, 0.f);
+  else
+    RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
+        h.root(), h.context(), fonts, 0.f);
+  graphics::end_frame();
+  auto capture = capture_render_texture_rgba(graphics::get_render_texture());
+  CHECK(capture.has_value());
+  if (!capture) return;
+  auto pixels_of = [&](Color c) {
+    long n = 0;
+    for (size_t i = 0; i + 3 < capture->pixels.size(); i += 4)
+      if (capture->pixels[i] == c.r && capture->pixels[i + 1] == c.g &&
+          capture->pixels[i + 2] == c.b)
+        n++;
+    return n;
+  };
+  CHECK(pixels_of(ink) > 20000);
+  CHECK(pixels_of(danger) > 500);
+  CHECK(pixels_of(edge) > 200);
+}
+TEST(immediate_renderer_draws_the_configured_dialog) { check_both_renderers(false); }
+TEST(batched_renderer_draws_the_configured_dialog) { check_both_renderers(true); }
+
+int main() {
+  graphics::Config config;
+  config.display = graphics::DisplayMode::Headless;
+  config.width = 800;
+  config.height = 600;
+  if (!graphics::init(config)) return 1;
+  const int result = ui_test::run_registered_tests("dialog config");
+  graphics::shutdown();
+  return result;
+}
