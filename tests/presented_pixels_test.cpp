@@ -20,7 +20,7 @@ static constexpr int W = 200, H = 120;
 struct Px { int r, g, b; };
 static Px at(const g::PresentedPixels &p, int x, int y) {
   const size_t i = (static_cast<size_t>(y) * p.width + x) * 4;
-  return {p.rgba[i], p.rgba[i + 1], p.rgba[i + 2]};
+  return {p.pixels[i], p.pixels[i + 1], p.pixels[i + 2]};
 }
 static void paint(Color ground, Color card) {
   draw_rectangle(RectangleType{0, 0, W, H}, ground);
@@ -59,7 +59,7 @@ int main() {
               first->windowed ? 1 : 0, at(*first, 150, 80).r,
               at(*first, 150, 80).g, at(*first, 150, 80).b);
   check(first->width == W && first->height == H, "at the target's own size");
-  check(first->rgba.size() == static_cast<size_t>(W) * H * 4,
+  check(first->pixels.size() == static_cast<size_t>(W) * H * 4,
         "RGBA, whole");
   check(first->count == g::presented_count() && first->presented_at > 0,
         "with its count and its time");
