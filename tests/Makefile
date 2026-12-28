@@ -162,6 +162,7 @@ ALL_TESTS := \
 	music_stream_wrappers_test \
 	synth_beep_test \
 	json_test \
+	telemetry_file_test \
 	mcp_server_test \
 	settings_save_test \
 	settings_comment_test \
@@ -762,6 +763,7 @@ $(OUT)/spatial_voice_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/audio_stream_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/audio_stream_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/json_test: $(YYJSON_OBJ)
+$(OUT)/telemetry_file_test: $(YYJSON_OBJ)
 $(OUT)/mcp_server_test: $(YYJSON_OBJ)
 $(OUT)/settings_comment_test: $(YYJSON_OBJ)
 $(OUT)/settings_table_test: $(YYJSON_OBJ)
