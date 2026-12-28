@@ -114,6 +114,7 @@ ALL_TESTS := \
 	parent_gesture_test \
 	label_clip_test \
 	label_test \
+	label_meta_slot_test \
 	tooltip_truncated_test \
 	batched_text_overflow_test \
 	scroll_clip_decoration_test \
@@ -541,6 +542,7 @@ ALL_TESTS += staging_texture_leak_test
 endif
 
 RAYLIB_TESTS := \
+	label_meta_slot_test \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
