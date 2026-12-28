@@ -14,4 +14,13 @@ inline constexpr std::uint64_t CORE_HASH_PRIME = 1099511628211ull;
   return h;
 }
 
+inline constexpr std::uint64_t SPLITMIX64_INCREMENT = 0x9e3779b97f4a7c15ull;
+
+[[nodiscard]] inline std::uint64_t splitmix64(std::uint64_t x) {
+  x += SPLITMIX64_INCREMENT;
+  x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
+  x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
+  return x ^ (x >> 31);
+}
+
 } // namespace afterhours
