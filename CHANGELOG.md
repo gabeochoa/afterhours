@@ -6,6 +6,8 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
+- **`imm::dock_panel` over the draggable divider.** A panel docks to any edge with header, collapse strip, clipped body, and minima for both the panel and the content it squeezes; the caller keeps the size and collapsed flag, so they persist wherever settings do. Nesting calls gives a left outline with Problems along the bottom of the remaining room, and a container that shrinks squeezes the panel without forgetting the width you dragged it to. Covered by `dock_panel_test`.
+
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 
 - **Batched rotation now covers borders, custom draws, decorations, and slider dragging.** The immediate renderer already rotated whole widgets, while the batched path shifted custom-draw rects and left borders, shadows, bevels, nine-slices, checkbox marks, and selection rectangles unturned; over-paint missed rotation in both renderers. A slider also unrotates the pointer into its track's frame, so a rotated settings panel no longer needs its own pointer maths. Covered by the new pixel and drag cases in `subtree_rotation_test`.
