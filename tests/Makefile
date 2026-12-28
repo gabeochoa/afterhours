@@ -179,6 +179,7 @@ ALL_TESTS := \
 	input_prompts_test \
 	input_device_activity_test \
 	input_activity_snapshot_test \
+	pending_input_activity_test \
 	input_chord_specificity_test \
 	input_enum_actions_test \
 	mouse_injection_parity_test \
@@ -535,6 +536,7 @@ ALL_TESTS += sokol_include_order_test
 ALL_TESTS += sokol_wrappers_test
 ALL_TESTS += sokol_frame_dt_test
 ALL_TESTS += sokol_mixed_admission_test
+ALL_TESTS += sokol_pending_activity_test
 ALL_TESTS += sokol_msaa_test
 ALL_TESTS += sokol_cmd_chords_test
 ALL_TESTS += sokol_mouse_pre_init_test
@@ -582,6 +584,7 @@ RAYLIB_TESTS := \
 	curved_text_test \
 	input_device_activity_test \
 	input_activity_snapshot_test \
+	pending_input_activity_test \
 	input_enum_actions_test \
 	mouse_injection_parity_test \
 	mouse_press_edge_test \
@@ -917,6 +920,11 @@ $(OUT)/sokol_mixed_admission_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_mixed_admission_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_mixed_admission_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mixed_admission_test: ../src/backends/sokol/backend.h
+$(OUT)/sokol_pending_activity_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_pending_activity_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_pending_activity_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_pending_activity_test: ../src/backends/sokol/backend.h
+$(OUT)/pending_input_activity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/sokol_msaa_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_msaa_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_msaa_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
