@@ -133,12 +133,21 @@ inline std::vector<GlyphData> load_font_data(std::span<const std::uint8_t> ttf,
     return out;
 #ifdef AFTER_HOURS_USE_RAYLIB
   const int count = static_cast<int>(codepoints.size());
+#if RAYLIB_VERSION_MAJOR >= 6
+  int loaded_count = 0;
+  raylib::GlyphInfo *glyphs = raylib::LoadFontData(
+      ttf.data(), static_cast<int>(ttf.size()), font_size, codepoints.data(),
+      count, raylib::FONT_DEFAULT, &loaded_count);
+  const int glyph_count = loaded_count > 0 ? loaded_count : count;
+#else
   raylib::GlyphInfo *glyphs = raylib::LoadFontData(
       ttf.data(), static_cast<int>(ttf.size()), font_size,
       const_cast<int *>(codepoints.data()), count, raylib::FONT_DEFAULT);
+  const int glyph_count = count;
+#endif
   if (!glyphs)
     return out;
-  for (int i = 0; i < count; i++) {
+  for (int i = 0; i < glyph_count; i++) {
     GlyphData g;
     g.codepoint = static_cast<std::uint32_t>(glyphs[i].value);
     g.offset_x = glyphs[i].offsetX;
@@ -159,7 +168,7 @@ inline std::vector<GlyphData> load_font_data(std::span<const std::uint8_t> ttf,
     }
     out.push_back(std::move(g));
   }
-  raylib::UnloadFontData(glyphs, count);
+  raylib::UnloadFontData(glyphs, glyph_count);
   return out;
 #elif defined(AFTER_HOURS_SOKOL)
   graphics::metal_detail::ensure_sokol_gl_and_fonts();

@@ -33,6 +33,9 @@ void SetSoundPitch(Sound, float) {}
 void UnloadSound(Sound) {}
 void PlaySound(Sound) {}
 bool IsSoundPlaying(Sound) { return false; }
+void StopSound(Sound) {}
+void PauseSound(Sound) {}
+void ResumeSound(Sound) {}
 
 Music LoadMusicStream(const char *) {
     Music m{};
@@ -44,6 +47,11 @@ void UnloadMusicStream(Music) {}
 void PlayMusicStream(Music) {}
 void StopMusicStream(Music) {}
 void UpdateMusicStream(Music) {}
+void SetMusicPan(Music, float) {}
+void SetMusicPitch(Music, float) {}
+void PauseMusicStream(Music) {}
+void ResumeMusicStream(Music) {}
+bool IsMusicStreamPlaying(Music) { return false; }
 }  // namespace raylib
 
 int main() {

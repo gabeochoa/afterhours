@@ -456,15 +456,15 @@ ElementResult alert(HasUIContext auto &ctx, EntityParent ep_pair,
       .with_align_items(AlignItems::Center)
       .with_justify_content(JustifyContent::FlexStart);
   if (!config.has_padding() && !config.padding_explicitly_set)
-    config.with_padding(Padding::all(pixels(12.f)));
+    config.with_padding(Padding::all(DefaultSpacing::resolve(12.f)));
   if (config.flex_gap.value == 0.f)
-    config.with_gap(pixels(12.f));
+    config.with_gap(DefaultSpacing::resolve(12.f));
   if (config.color_usage == Theme::Usage::Default &&
       !config.custom_color.has_value())
     config.with_custom_background(
         colors::mix(ctx.theme.surface, LEVEL_COLOR, 0.22f));
   if (!config.has_border())
-    config.with_border_left(LEVEL_COLOR, h720(4.f));
+    config.with_border_left(LEVEL_COLOR, DefaultSpacing::resolve(4.f));
   const std::string ACCESSIBLE_VALUE = fmt::format(
       "{}: {}", alert_level_name(level),
       HAS_TITLE ? fmt::format("{} {}", TITLE, message)
@@ -477,11 +477,12 @@ ElementResult alert(HasUIContext auto &ctx, EntityParent ep_pair,
     config.with_debug_name("alert");
   init_component(ctx, ep_pair, config, ComponentType::Alert, false, "alert");
 
-  constexpr float ICON_SIZE = 28.f;
   div(ctx, mk(entity, 0),
-      ComponentConfig{}
+      ComponentConfig::inherit_from(config, "alert_icon")
+          .without_border()
+          .with_disabled(false)
           .with_label(std::string(alert_level_glyph(level)))
-          .with_size(ComponentSize{pixels(ICON_SIZE), pixels(ICON_SIZE)})
+          .with_size(ComponentSize{DefaultSpacing::resolve(28.f), DefaultSpacing::resolve(28.f)})
           .with_custom_background(LEVEL_COLOR)
           .with_custom_text_color(colors::auto_text_color(
               LEVEL_COLOR, ctx.theme.font, ctx.theme.darkfont))
@@ -500,24 +501,42 @@ ElementResult alert(HasUIContext auto &ctx, EntityParent ep_pair,
               .with_flex_direction(FlexDirection::Column)
               .with_background(Theme::Usage::None)
               .with_debug_name("alert_text"));
+  // Text inherits the caller and sizes to itself. Fresh labels pinned both
+  // lines at the 50px component default and clipped anything longer.
+  const auto text_config = [&](const char *name) {
+    auto cfg = ComponentConfig::inherit_from(config, name)
+                   .without_border()
+                   .with_disabled(false)
+                   .with_alignment(TextAlignment::Left)
+                   .with_size(ComponentSize{percent(1.f), Size{Dim::Text}})
+                   .with_text_overflow(TextOverflow::Wrap)
+                   .with_background(Theme::Usage::None)
+                   .with_debug_name(name);
+    if (cfg.font_size_is_default)
+      cfg.with_font_size(UIStylingDefaults::get().default_font_size);
+    return cfg;
+  };
   int text_index = 0;
-  if (HAS_TITLE) {
+  if (HAS_TITLE)
     label(ctx, mk(text_column.ent(), text_index++), TITLE,
-          ComponentConfig{}.with_debug_name("alert_title"));
-  }
+          text_config("alert_title"));
   label(ctx, mk(text_column.ent(), text_index), std::string(message),
-        ComponentConfig{}.with_debug_name("alert_message"));
+        text_config("alert_message"));
 
   bool dismissed = false;
   if (dismissible) {
     auto close =
         div(ctx, mk(entity, 2),
-            ComponentConfig{}
+            ComponentConfig::inherit_from(config, "alert_close")
+                .without_border()
+                .with_disabled(false)
                 .with_label("x")
-                .with_size(ComponentSize{pixels(32.f), pixels(32.f)})
+                .with_size(ComponentSize{DefaultSpacing::resolve(32.f), DefaultSpacing::resolve(32.f)})
+                .with_background(Theme::Usage::None)
                 .with_alignment(TextAlignment::Center)
                 .with_align_items(AlignItems::Center)
                 .with_justify_content(JustifyContent::Center)
+                .with_accessible(AccessibleRole::Button, "Dismiss alert")
                 .with_debug_name("alert_close"));
     if (!DISABLED) {
       close.ent().template addComponentIfMissing<HasClickListener>(
