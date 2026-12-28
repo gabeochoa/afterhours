@@ -490,7 +490,8 @@ struct HandleShiftTabRelease : System<> {
     using namespace shift_tab_detail;
     if (release_countdown > 0) {
       release_countdown--;
-      if (release_countdown == 0) {
+      if (release_countdown == 0 &&
+          !input_injector::modifier_is_script_held(keys::LEFT_SHIFT)) {
         input_injector::set_key_up(keys::LEFT_SHIFT);
       }
     }

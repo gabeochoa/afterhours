@@ -38,6 +38,7 @@ inline std::array<int, 512> synthetic_press_delay{};
 inline std::array<int, 512> synthetic_release_count{};
 inline std::array<int, 512> synthetic_release_delay{};
 inline std::array<bool, 512> synthetic_press_read{};
+inline std::array<bool, 512> script_held_modifiers{};
 inline std::vector<std::string> unread_presses;
 
 inline void note_unread_press(std::string label) {
@@ -161,6 +162,7 @@ inline void set_key_held(int key) {
 /// Release a synthetically held key
 inline void set_key_up(int key) {
   if (key >= 0 && key < 512) {
+    detail::script_held_modifiers[key] = false;
     if (detail::synthetic_keys[key]) {
       detail::synthetic_release_count[key]++;
       detail::synthetic_release_delay[key] =
@@ -168,6 +170,25 @@ inline void set_key_up(int key) {
     }
     detail::synthetic_keys[key] = false;
   }
+}
+
+/// Held, not down: no press edge.
+inline void hold_modifier(int key) {
+  if (key < 0 || key >= 512)
+    return;
+  detail::script_held_modifiers[key] = true;
+  set_key_held(key);
+}
+
+inline bool modifier_is_script_held(int key) {
+  return key >= 0 && key < 512 && detail::script_held_modifiers[key];
+}
+
+/// Natural end skips reset_all(); do not leak Ctrl.
+inline void release_held_modifiers() {
+  for (int key = 0; key < 512; key++)
+    if (detail::script_held_modifiers[key])
+      set_key_up(key);
 }
 
 /// Held state without counting as a read. The layered collector polls levels
@@ -542,6 +563,7 @@ inline void reset_all() {
   detail::synthetic_release_delay.fill(0);
   std::queue<detail::QueuedPress>().swap(detail::key_press_queue);
   detail::synthetic_press_read.fill(false);
+  detail::script_held_modifiers.fill(false);
   detail::unread_presses.clear();
   detail::mouse = {};
   detail::pending_click = {};
