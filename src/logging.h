@@ -192,14 +192,10 @@ inline void emit_log(LogSeverity level, std::string_view category,
     stream = stderr;
     break;
   }
-  std::string text;
-  if (loc && log_source_location.load(std::memory_order_relaxed)) {
-    text += loc->file_name();
-    text += ":";
-    text += std::to_string(loc->line());
-    text += ": ";
-  }
-  text += message;
+  const std::string text =
+      loc && log_source_location.load(std::memory_order_relaxed)
+          ? std::format("{}:{}: {}", loc->file_name(), loc->line(), message)
+          : std::string(message);
   static std::recursive_mutex mutex;
   std::lock_guard<std::recursive_mutex> lock(mutex);
   std::fprintf(stream, "%s %s\n", tag, text.c_str());
