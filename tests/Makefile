@@ -289,6 +289,7 @@ lighting_zones_test \
 	app_states_test \
 	intro_sequence_test \
 	graphics_concepts_pedantic_test \
+	consumer_warnings_test \
 	fixed_tick_rate_test \
 	sound_playback_test \
 	headless_runconfig_test \
@@ -751,6 +752,10 @@ $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
 $(OUT)/graphics_concepts_pedantic_test: CXXFLAGS_T += -Wpedantic -Werror
 $(OUT)/graphics_concepts_pedantic_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
+# -I and two units, or header warnings and ODR stay hidden.
+$(OUT)/consumer_warnings_test: consumer_warnings_other.cpp
+$(OUT)/consumer_warnings_test: CXXFLAGS_T += -Wshadow -Wunused-function -Werror
+$(OUT)/consumer_warnings_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
 $(OUT)/sound_volume_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/sound_volume_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/caption_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
