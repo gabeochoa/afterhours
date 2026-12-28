@@ -322,12 +322,6 @@ void ah_panel_set_visible(void *handle, bool visible) {
   }
 }
 
-void ah_panel_set_title(void *handle, const char *title) {
-  auto *state = static_cast<AhPanelState *>(handle);
-  if (state && title)
-    [state->panel setTitle:[NSString stringWithUTF8String:title]];
-}
-
 void ah_panel_resize(void *handle, int width, int height) {
   auto *state = static_cast<AhPanelState *>(handle);
   if (state)

@@ -157,14 +157,6 @@ public:
       ah_panel_set_visible(panel_, false);
 #endif
   }
-  void set_title(const std::string &title) {
-#ifdef AFTERHOURS_FLOATING_PANEL_LIVE
-    if (panel_)
-      ah_panel_set_title(panel_, title.c_str());
-#else
-    (void)title;
-#endif
-  }
   void resize(int w, int h) {
 #ifdef AFTERHOURS_FLOATING_PANEL_LIVE
     if (panel_ && w > 0 && h > 0)

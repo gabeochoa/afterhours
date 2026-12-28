@@ -70,7 +70,6 @@ extern "C" {
 void *ah_panel_open(const AhPanelConfig *config);
 void ah_panel_close(void *panel); // also frees it
 void ah_panel_set_visible(void *panel, bool visible);
-void ah_panel_set_title(void *panel, const char *title);
 void ah_panel_resize(void *panel, int width, int height);
 AhPanelGeometry ah_panel_geometry(void *panel);
 int ah_panel_poll(void *panel, AhPanelEvent *out, int capacity);
