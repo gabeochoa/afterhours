@@ -13,6 +13,7 @@
 #include <type_traits>
 
 #include "../../graphics_common.h"
+#include "../tunable.h"
 #include "runner.h"
 
 namespace afterhours {
@@ -131,15 +132,9 @@ inline const E2EFlagSpec *find_e2e_flag(std::string_view name) {
 namespace harness_detail {
 template <typename T>
 std::optional<T> parse_number(const std::string &v) {
-  size_t used = 0;
   T out{};
-  try {
-    out = std::is_same_v<T, int> ? static_cast<T>(std::stoi(v, &used))
-                                 : static_cast<T>(std::stof(v, &used));
-  } catch (...) {
-    return std::nullopt;
-  }
-  if (used != v.size() || (std::is_floating_point_v<T> && !std::isfinite(out)))
+  if (!developer::tunable_detail::parse_value(v, out) ||
+      (std::is_floating_point_v<T> && !std::isfinite(out)))
     return std::nullopt;
   return out;
 }

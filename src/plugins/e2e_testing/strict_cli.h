@@ -183,13 +183,13 @@ struct CLIFlags {
           continue;
         }
         const std::string value = arg.substr(eq + 1);
-        const auto parsed = parse_bool(value);
-        if (!parsed) {
+        bool parsed = false;
+        if (!developer::tunable_detail::parse_value(value, parsed)) {
           result.error =
               std::format("{}: '{}' is not a bool", key, value);
           return result;
         }
-        result.values[def->name] = *parsed;
+        result.values[def->name] = parsed;
         continue;
       }
       const bool text = std::holds_alternative<std::string>(def->fallback);
@@ -256,14 +256,6 @@ private:
     }
     defs.push_back(std::move(def));
     return *this;
-  }
-
-  static std::optional<bool> parse_bool(const std::string &value) {
-    if (value == "true" || value == "1" || value == "yes" || value == "on")
-      return true;
-    if (value == "false" || value == "0" || value == "no" || value == "off")
-      return false;
-    return std::nullopt;
   }
 
   static std::string default_text(const Def &def) {
