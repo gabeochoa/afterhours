@@ -527,4 +527,83 @@ TEST(expect_screenshot_honours_the_logical_size_it_was_registered_with) {
   std::filesystem::remove_all(dir);
 }
 
+TEST(per_screen_tolerance_only_loosens_the_screen_it_names) {
+  auto dir = dir_for("per-screen");
+  CHECK(export_image(scene(320, 180), dir / "lava.png"));
+  CHECK(export_image(scene(320, 180), dir / "quiet.png"));
+  const auto current = dir / "current.png";
+  CHECK(export_image(scene(320, 180, false), current));
+
+  ScreenshotBaselineOptions opts;
+  opts.baseline_dir = dir.string();
+  opts.per_screen["lava"] = {.max_mismatch_pct = 10.0};
+  CHECK(check_screenshot_baseline(current, "lava", opts).status ==
+        ExpectScreenshotStatus::Passed);
+  const auto quiet = check_screenshot_baseline(current, "quiet", opts);
+  CHECK(quiet.status == ExpectScreenshotStatus::Mismatch);
+  CHECK(expect_screenshot_message("quiet", quiet, opts)
+            .find("budget 0.05") != std::string::npos);
+  std::filesystem::remove_all(dir);
+}
+
+TEST(prefix_tolerances_and_exact_names) {
+  ScreenshotBaselineOptions opts;
+  opts.per_screen["lava_*"] = {.channel_tolerance = 20,
+                               .max_mismatch_pct = 5.0};
+  opts.per_screen["lava_boss_*"] = {.max_mismatch_pct = 9.0};
+  opts.per_screen["lava_boss_720p"] = {.max_mismatch_pct = 1.0};
+
+  const auto sized = opts.for_screen("lava_720p");
+  CHECK(sized.channel_tolerance == 20 && sized.max_mismatch_pct == 5.0);
+  const auto boss = opts.for_screen("lava_boss_1080p");
+  CHECK(boss.max_mismatch_pct == 9.0);
+  CHECK(boss.channel_tolerance == opts.channel_tolerance);
+  CHECK(opts.for_screen("lava_boss_720p").max_mismatch_pct == 1.0);
+  const auto other = opts.for_screen("meadow");
+  CHECK(other.channel_tolerance == opts.channel_tolerance &&
+        other.max_mismatch_pct == opts.max_mismatch_pct);
+  CHECK(opts.for_screen("xlava_720p").max_mismatch_pct ==
+        opts.max_mismatch_pct);
+}
+
+TEST(a_tighter_screen_and_an_impossible_budget) {
+  auto dir = dir_for("per-screen-tight");
+  CHECK(export_image(scene(320, 180), dir / "hud.png"));
+  auto noisy = scene(320, 180);
+  draw_rectangle(noisy, 0, 0, 8, 8, Color{255, 0, 0, 255});
+  const auto current = dir / "current.png";
+  CHECK(export_image(noisy, current));
+
+  ScreenshotBaselineOptions opts;
+  opts.baseline_dir = dir.string();
+  opts.max_mismatch_pct = 5.0;
+  opts.per_screen["hud"] = {.max_mismatch_pct = 0.0};
+  CHECK(check_screenshot_baseline(current, "hud", opts).status ==
+        ExpectScreenshotStatus::Mismatch);
+
+  opts.per_screen["hud"] = {.max_mismatch_pct = 400.0};
+  const auto bad = check_screenshot_baseline(current, "hud", opts);
+  CHECK(bad.status == ExpectScreenshotStatus::InvalidTolerance);
+  CHECK(bad.diff.total_pixels == 0);
+  CHECK(expect_screenshot_message("hud", bad, opts)
+            .find("invalid tolerance") != std::string::npos);
+  opts.per_screen["hud"] = {.channel_tolerance = -1};
+  CHECK(check_screenshot_baseline(current, "hud", opts).status ==
+        ExpectScreenshotStatus::InvalidTolerance);
+  std::filesystem::remove_all(dir);
+}
+
+TEST(expect_screenshot_reads_the_per_screen_table) {
+  auto dir = dir_for("per-screen-handler");
+  CHECK(export_image(scene(320, 180), dir / "lava_720p.png"));
+  ScreenshotBaselineOptions opts;
+  opts.baseline_dir = dir.string();
+  opts.per_screen["lava_*"] = {.max_mismatch_pct = 10.0};
+  auto gone = run_expect(HandleExpectScreenshotCommand(
+                             capture_image(scene(320, 180, false)), opts),
+                         "lava_720p");
+  CHECK(gone.is_consumed() && gone.succeeded());
+  std::filesystem::remove_all(dir);
+}
+
 int main() { return ui_test::run_registered_tests("E2E expect_screenshot"); }
