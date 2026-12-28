@@ -280,6 +280,7 @@ lighting_zones_test \
 	graphics_concepts_pedantic_test \
 	fixed_tick_rate_test \
 	simulation_driver_test \
+	simulation_driver_failed_test \
 	sound_playback_test \
 	headless_runconfig_test \
 	window_state_runconfig_test \
