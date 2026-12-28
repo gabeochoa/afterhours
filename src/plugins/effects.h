@@ -391,13 +391,16 @@ struct Effect {
 };
 
 namespace detail {
-inline graphics::RenderTextureType make_target(int w, int h) {
-  auto rt = load_render_texture(w, h);
+inline void configure_target(graphics::RenderTextureType &rt) {
   graphics::set_render_texture_filter(rt, graphics::TEXTURE_FILTER_BILINEAR);
 #ifndef AFTER_HOURS_SOKOL
   auto t = texture_of(rt);
   set_texture_wrap(t, TEXTURE_WRAP_CLAMP);
 #endif
+}
+inline graphics::RenderTextureType make_target(int w, int h) {
+  auto rt = load_render_texture(w, h);
+  configure_target(rt);
   return rt;
 }
 }
@@ -550,7 +553,6 @@ struct ShaderPasses {
   std::vector<std::string> last_order;
   int last_skipped = 0;
 
-  ~ShaderPasses() { release_targets(); }
   ShaderPasses() = default;
   ShaderPasses(const ShaderPasses &) = delete;
   ShaderPasses &operator=(const ShaderPasses &) = delete;
@@ -600,14 +602,14 @@ struct ShaderPasses {
   void resize(int width, int height) {
     width = std::max(1, width);
     height = std::max(1, height);
-    if (ready_ && width == w_ && height == h_)
+    if (targets_[0].valid() && width == w_ && height == h_)
       return;
-    release_targets();
     w_ = width;
     h_ = height;
-    targets_[0] = detail::make_target(w_, h_);
-    targets_[1] = detail::make_target(w_, h_);
-    ready_ = true;
+    for (auto &target : targets_) {
+      target.ensure(w_, h_);
+      detail::configure_target(target.rt);
+    }
   }
   int width() const { return w_; }
   int height() const { return h_; }
@@ -629,7 +631,7 @@ struct ShaderPasses {
         continue;
       }
       resize(w, h);
-      graphics::RenderTextureType &out = targets_[next];
+      graphics::RenderTextureType &out = targets_[next].rt;
       if (pass.set_uniforms)
         pass.set_uniforms(pass.effect, w, h);
       begin_texture_mode(out);
@@ -652,17 +654,8 @@ struct ShaderPasses {
   }
 
 private:
-  graphics::RenderTextureType targets_[2]{};
+  RenderTarget targets_[2];
   int w_ = 0, h_ = 0;
-  bool ready_ = false;
-  void release_targets() {
-    if (!ready_)
-      return;
-    unload_render_texture(targets_[0]);
-    unload_render_texture(targets_[1]);
-    targets_[0] = targets_[1] = {};
-    ready_ = false;
-  }
 };
 #endif // AFTER_HOURS_USE_RAYLIB
 
