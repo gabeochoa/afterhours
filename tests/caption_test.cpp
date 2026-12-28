@@ -30,6 +30,7 @@ Sound LoadSound(const char *) {
 void SetSoundVolume(Sound s, float v) { sound_gains[s.frameCount] = v; }
 void SetSoundPan(Sound, float) {}
 void SetSoundPitch(Sound, float) {}
+bool IsSoundValid(Sound s) { return s.frameCount != 0; }
 void UnloadSound(Sound) {}
 void PlaySound(Sound) {}
 bool IsSoundPlaying(Sound) { return false; }
@@ -43,6 +44,7 @@ Music LoadMusicStream(const char *) {
     return m;
 }
 void SetMusicVolume(Music, float) {}
+bool IsMusicValid(Music m) { return m.frameCount != 0; }
 void UnloadMusicStream(Music) {}
 void PlayMusicStream(Music) {}
 void StopMusicStream(Music) {}
