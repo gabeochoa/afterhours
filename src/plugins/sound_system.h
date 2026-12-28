@@ -441,6 +441,15 @@ struct sound_system : developer::Plugin {
 #endif
         }
 
+        [[nodiscard]] float time_played(const std::string &name) {
+            return contains(name) ? ::afterhours::GetSoundTimePlayed(get(name))
+                                  : 0.f;
+        }
+        [[nodiscard]] float time_length(const std::string &name) {
+            return contains(name) ? ::afterhours::GetSoundTimeLength(get(name))
+                                  : 0.f;
+        }
+
         void fade_to(const std::string &name, float target, float seconds) {
             begin_fade(name, target, seconds, false);
         }
