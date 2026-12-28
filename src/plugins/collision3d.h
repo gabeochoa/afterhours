@@ -7,23 +7,16 @@
 #include <utility>
 #include <vector>
 
-#include "../developer.h"
+#include "math3d.h"
 
 // Heightfield solid iff y <= sample(x,z) inside XZ bounds.
 // Sampling can miss narrower peaks; other shapes are exact.
 // Inside/on ray origin: t=0, point=origin, normal=-dir.
 namespace afterhours::collision3d {
 
-inline constexpr float kHeightfieldSampleStep = 0.25f;
-inline constexpr int kHeightfieldMaxGridPoints = 65;
-inline constexpr int kHeightfieldMaxRaySteps = 8192;
-
-inline Vector3Type closest_on_segment(Vector3Type p, Vector3Type a, Vector3Type b) {
-  float abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
-  float d = abx * abx + aby * aby + abz * abz;
-  float t = d > 1e-12f ? std::clamp(((p.x - a.x) * abx + (p.y - a.y) * aby + (p.z - a.z) * abz) / d, 0.f, 1.f) : 0.f;
-  return {a.x + abx * t, a.y + aby * t, a.z + abz * t};
-}
+inline constexpr float HEIGHTFIELD_SAMPLE_STEP = 0.25f;
+inline constexpr int HEIGHTFIELD_MAX_GRID_POINTS = 65;
+inline constexpr int HEIGHTFIELD_MAX_RAY_STEPS = 8192;
 
 using MaterialId = int;
 constexpr MaterialId NO_MATERIAL = -1;
@@ -65,11 +58,18 @@ struct Hit {
 struct Overlap { Kind kind; int index; MaterialId material; };
 
 namespace detail {
+inline Vector3Type normalize_or_zero(Vector3Type v) {
+  float l = vector3_length(v);
+  return l > 1e-8f ? vector3_scale(v, 1.f / l) : Vector3Type{0, 0, 0};
+}
+inline bool point_in_aabb(Vector3Type p, const AABB &b) {
+  return p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y && p.z >= b.min.z && p.z <= b.max.z;
+}
 // d is unit length.
 inline bool ray_aabb(Vector3Type o, Vector3Type d, const AABB &b, float &t_out, Vector3Type &n_out) {
-  if (o.x >= b.min.x && o.x <= b.max.x && o.y >= b.min.y && o.y <= b.max.y && o.z >= b.min.z && o.z <= b.max.z) {
+  if (point_in_aabb(o, b)) {
     t_out = 0.f;
-    n_out = {-d.x, -d.y, -d.z};
+    n_out = vector3_negate(d);
     return true;
   }
   float tmin = 0.f, tmax = std::numeric_limits<float>::max();
@@ -98,21 +98,19 @@ inline bool ray_aabb(Vector3Type o, Vector3Type d, const AABB &b, float &t_out, 
 }
 
 inline bool ray_sphere(Vector3Type o, Vector3Type d, Vector3Type c, float r, float &t_out, Vector3Type &n_out) {
-  float ocx = o.x - c.x, ocy = o.y - c.y, ocz = o.z - c.z;
-  float cc = ocx * ocx + ocy * ocy + ocz * ocz - r * r;
+  Vector3Type oc = vector3_subtract(o, c);
+  float cc = vector3_length_sqr(oc) - r * r;
   if (cc <= 0.f) {
     t_out = 0.f;
-    n_out = {-d.x, -d.y, -d.z};
+    n_out = vector3_negate(d);
     return true;
   }
-  float b = ocx * d.x + ocy * d.y + ocz * d.z, disc = b * b - cc;
+  float b = vector3_dot_product(oc, d), disc = b * b - cc;
   if (disc < 0) return false;
   float t = -b - std::sqrt(disc);
   if (t < 0) return false;
   t_out = t;
-  float nx = o.x + d.x * t - c.x, ny = o.y + d.y * t - c.y, nz = o.z + d.z * t - c.z;
-  float l = std::sqrt(nx * nx + ny * ny + nz * nz);
-  n_out = l > 1e-8f ? Vector3Type{nx * (1.f / l), ny * (1.f / l), nz * (1.f / l)} : Vector3Type{0, 0, 0};
+  n_out = normalize_or_zero(vector3_subtract(vector3_add(o, vector3_scale(d, t)), c));
   return true;
 }
 
@@ -120,74 +118,54 @@ inline Vector3Type capsule_a(const Capsule &c) { return {c.center.x, c.center.y 
 
 inline Vector3Type capsule_b(const Capsule &c) { return {c.center.x, c.center.y + c.half_height, c.center.z}; }
 
+// Capsules are Y-only, so the shaft point is just a clamped y.
+inline Vector3Type closest_on_capsule(Vector3Type p, const Capsule &c) {
+  float a = capsule_a(c).y, b = capsule_b(c).y;
+  return {c.center.x, std::clamp(p.y, std::min(a, b), std::max(a, b)), c.center.z};
+}
+
 inline Vector3Type closest_point_aabb(Vector3Type p, const AABB &b) {
   return {std::clamp(p.x, b.min.x, b.max.x), std::clamp(p.y, b.min.y, b.max.y), std::clamp(p.z, b.min.z, b.max.z)};
 }
 
-inline bool point_in_aabb(Vector3Type p, const AABB &b) {
-  return p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y && p.z >= b.min.z && p.z <= b.max.z;
-}
-
-inline float point_aabb_dist_sq(Vector3Type p, Vector3Type qmin, Vector3Type qmax) {
-  float dx = p.x < qmin.x ? qmin.x - p.x : (p.x > qmax.x ? p.x - qmax.x : 0.f);
-  float dy = p.y < qmin.y ? qmin.y - p.y : (p.y > qmax.y ? p.y - qmax.y : 0.f);
-  float dz = p.z < qmin.z ? qmin.z - p.z : (p.z > qmax.z ? p.z - qmax.z : 0.f);
-  return dx * dx + dy * dy + dz * dz;
-}
-
-// Expanded box would over-report corners.
-inline float segment_aabb_dist_sq(Vector3Type a, Vector3Type b, Vector3Type qmin, Vector3Type qmax) {
-  const float pa[3] = {a.x, a.y, a.z};
-  const float da[3] = {b.x - a.x, b.y - a.y, b.z - a.z};
-  const float mn[3] = {qmin.x, qmin.y, qmin.z}, mx[3] = {qmax.x, qmax.y, qmax.z};
-  auto at = [&](float t) {
-    return point_aabb_dist_sq({a.x + da[0] * t, a.y + da[1] * t, a.z + da[2] * t}, qmin, qmax);
+// Exact for a Y-capsule: independent x/z point gaps plus the y interval gap.
+inline float capsule_aabb_dist_sq(const Capsule &c, Vector3Type qmin, Vector3Type qmax) {
+  auto gap = [](float lo, float hi, float qlo, float qhi) {
+    return std::max({qlo - hi, lo - qhi, 0.f});
   };
-  float ts[8] = {0.f, 1.f};
-  int n = 2;
-  for (int i = 0; i < 3; i++) {
-    if (std::fabs(da[i]) < 1e-12f) continue;
-    for (float plane : {mn[i], mx[i]}) {
-      float t = (plane - pa[i]) / da[i];
-      if (t > 0.f && t < 1.f) ts[n++] = t;
-    }
-  }
-  std::sort(ts, ts + n);
-  float best = std::min(at(0.f), at(1.f));
-  for (int k = 0; k < n; k++) best = std::min(best, at(ts[k]));
-  for (int k = 0; k + 1 < n; k++) {
-    float lo = ts[k], hi = ts[k + 1];
-    if (hi - lo < 1e-12f) continue;
-    float mid = (lo + hi) * 0.5f;
-    float A = 0.f, B = 0.f;
-    for (int i = 0; i < 3; i++) {
-      float p = pa[i] + da[i] * mid;
-      if (p < mn[i]) { A += da[i] * da[i]; B += -2.f * da[i] * (mn[i] - pa[i]); }
-      else if (p > mx[i]) { A += da[i] * da[i]; B += 2.f * da[i] * (pa[i] - mx[i]); }
-    }
-    if (A <= 1e-12f) continue;
-    best = std::min(best, at(std::clamp(-B / (2.f * A), lo, hi)));
-  }
-  return best;
+  float a = capsule_a(c).y, b = capsule_b(c).y;
+  float dx = gap(c.center.x, c.center.x, qmin.x, qmax.x);
+  float dy = gap(std::min(a, b), std::max(a, b), qmin.y, qmax.y);
+  float dz = gap(c.center.z, c.center.z, qmin.z, qmax.z);
+  return dx * dx + dy * dy + dz * dz;
 }
 
 // Endpoints included; cap grows spacing.
 inline int hf_grid_intervals(float lo, float hi) {
   if (hi - lo < 1e-12f) return 0;
-  int intervals = (int)std::ceil((hi - lo) / kHeightfieldSampleStep);
-  return std::clamp(intervals, 1, kHeightfieldMaxGridPoints - 1);
+  int intervals = (int)std::ceil((hi - lo) / HEIGHTFIELD_SAMPLE_STEP);
+  return std::clamp(intervals, 1, HEIGHTFIELD_MAX_GRID_POINTS - 1);
 }
 
-inline float hf_max_over_rect(const Heightfield &h, float x0, float x1, float z0, float z1) {
+// Visits grid points until fn returns true.
+template <typename Fn>
+inline void hf_for_grid(float x0, float x1, float z0, float z1, Fn &&fn) {
   int nx = hf_grid_intervals(x0, x1), nz = hf_grid_intervals(z0, z1);
-  float best = -std::numeric_limits<float>::max();
   for (int i = 0; i <= nx; i++) {
     float x = nx == 0 ? x0 : x0 + (x1 - x0) * (float)i / (float)nx;
     for (int j = 0; j <= nz; j++) {
       float z = nz == 0 ? z0 : z0 + (z1 - z0) * (float)j / (float)nz;
-      best = std::max(best, h.sample(x, z));
+      if (fn(x, z)) return;
     }
   }
+}
+
+inline float hf_max_over_rect(const Heightfield &h, float x0, float x1, float z0, float z1) {
+  float best = -std::numeric_limits<float>::max();
+  hf_for_grid(x0, x1, z0, z1, [&](float x, float z) {
+    best = std::max(best, h.sample(x, z));
+    return false;
+  });
   return best;
 }
 
@@ -195,23 +173,27 @@ inline Vector3Type hf_normal(const Heightfield &h, float x, float z) {
   float e = 0.1f;
   float dx = h.sample(x + e, z) - h.sample(x - e, z);
   float dz = h.sample(x, z + e) - h.sample(x, z - e);
-  float vx = -dx / (2 * e), vy = 1.f, vz = -dz / (2 * e);
-  float l = std::sqrt(vx * vx + vy * vy + vz * vz);
-  return l > 1e-8f ? Vector3Type{vx * (1.f / l), vy * (1.f / l), vz * (1.f / l)} : Vector3Type{0, 0, 0};
+  return normalize_or_zero({-dx / (2 * e), 1.f, -dz / (2 * e)});
+}
+
+// Zero when separated; coincident centers push straight up.
+inline Vector3Type radial_push(Vector3Type center, Vector3Type from, float rr) {
+  Vector3Type delta = vector3_subtract(center, from);
+  float dist = vector3_length(delta);
+  if (dist >= rr) return {0, 0, 0};
+  return dist > 1e-8f ? vector3_scale(delta, (rr - dist) / dist) : Vector3Type{0, rr, 0};
 }
 }
 
 inline std::optional<Hit> raycast(const World &w, Vector3Type origin, Vector3Type dir, float max_dist = 1e4f) {
-  float dl = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+  float dl = vector3_length(dir);
   if (dl < 1e-8f || max_dist < 0) return std::nullopt;
-  Vector3Type d{dir.x * (1.f / dl), dir.y * (1.f / dl), dir.z * (1.f / dl)};
+  Vector3Type d = vector3_scale(dir, 1.f / dl);
   std::optional<Hit> best;
   auto consider = [&](float t, Vector3Type n, MaterialId m, Kind k, int idx) {
     if (t < 0 || t > max_dist) return;
     if (!best || t < best->t) {
-      float nl = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-      Vector3Type nn = nl > 1e-8f ? Vector3Type{n.x * (1.f / nl), n.y * (1.f / nl), n.z * (1.f / nl)} : Vector3Type{0, 0, 0};
-      best = Hit{t, {origin.x + d.x * t, origin.y + d.y * t, origin.z + d.z * t}, nn, m, k, idx};
+      best = Hit{t, vector3_add(origin, vector3_scale(d, t)), detail::normalize_or_zero(n), m, k, idx};
     }
   };
   for (int i = 0; i < (int)w.aabbs.size(); i++) {
@@ -227,10 +209,8 @@ inline std::optional<Hit> raycast(const World &w, Vector3Type origin, Vector3Typ
     const Capsule &c = w.capsules[i];
     Vector3Type a = detail::capsule_a(c), b = detail::capsule_b(c);
     float t; Vector3Type n;
-    Vector3Type cp = closest_on_segment(origin, a, b);
-    float odx = origin.x - cp.x, ody = origin.y - cp.y, odz = origin.z - cp.z;
-    if (odx * odx + ody * ody + odz * odz <= c.radius * c.radius) {
-      consider(0.f, {-d.x, -d.y, -d.z}, c.material, Kind::Capsule, i);
+    if (vector3_distance_sqr(origin, detail::closest_on_capsule(origin, c)) <= c.radius * c.radius) {
+      consider(0.f, vector3_negate(d), c.material, Kind::Capsule, i);
       continue;
     }
     if (detail::ray_sphere(origin, d, a, c.radius, t, n)) consider(t, n, c.material, Kind::Capsule, i);
@@ -253,7 +233,7 @@ inline std::optional<Hit> raycast(const World &w, Vector3Type origin, Vector3Typ
   for (int i = 0; i < (int)w.heightfields.size(); i++) {
     const Heightfield &h = w.heightfields[i];
     if (!h.sample) continue;
-    auto at = [&](float t) { return Vector3Type{origin.x + d.x * t, origin.y + d.y * t, origin.z + d.z * t}; };
+    auto at = [&](float t) { return vector3_add(origin, vector3_scale(d, t)); };
     auto f_at = [&](float t) { Vector3Type p = at(t); return p.y - h.sample(p.x, p.z); };
     // Clip XZ so march scales with terrain, not max_dist.
     float t_enter = 0.f, t_exit = max_dist;
@@ -280,7 +260,7 @@ inline std::optional<Hit> raycast(const World &w, Vector3Type origin, Vector3Typ
     float t0 = std::max(t_enter, 0.f), t1 = std::min(t_exit, max_dist);
     if (t0 > t1) continue;
     if (t0 == 0.f && f_at(0.f) <= 0.f) {
-      consider(0.f, {-d.x, -d.y, -d.z}, h.material, Kind::Heightfield, i);
+      consider(0.f, vector3_negate(d), h.material, Kind::Heightfield, i);
       continue;
     }
     if (f_at(t0) <= 0.f) {
@@ -289,7 +269,7 @@ inline std::optional<Hit> raycast(const World &w, Vector3Type origin, Vector3Typ
       continue;
     }
     float xz_len = std::sqrt(d.x * d.x + d.z * d.z) * (t1 - t0);
-    int steps = std::clamp((int)std::ceil(xz_len / kHeightfieldSampleStep), 1, kHeightfieldMaxRaySteps);
+    int steps = std::clamp((int)std::ceil(xz_len / HEIGHTFIELD_SAMPLE_STEP), 1, HEIGHTFIELD_MAX_RAY_STEPS);
     float prev_t = t0;
     for (int s = 1; s <= steps; s++) {
       float t = t0 + (t1 - t0) * (float)s / (float)steps;
@@ -318,13 +298,12 @@ inline std::vector<Overlap> overlap_aabb(const World &w, Vector3Type qmin, Vecto
   }
   for (int i = 0; i < (int)w.spheres.size(); i++) {
     const Sphere &s = w.spheres[i];
-    Vector3Type cp = detail::closest_point_aabb(s.center, {qmin, qmax, 0});
-    float dx = s.center.x - cp.x, dy = s.center.y - cp.y, dz = s.center.z - cp.z;
-    if (dx * dx + dy * dy + dz * dz <= s.radius * s.radius) out.push_back({Kind::Sphere, i, s.material});
+    if (vector3_distance_sqr(s.center, detail::closest_point_aabb(s.center, {qmin, qmax, 0})) <= s.radius * s.radius)
+      out.push_back({Kind::Sphere, i, s.material});
   }
   for (int i = 0; i < (int)w.capsules.size(); i++) {
     const Capsule &c = w.capsules[i];
-    float dist_sq = detail::segment_aabb_dist_sq(detail::capsule_a(c), detail::capsule_b(c), qmin, qmax);
+    float dist_sq = detail::capsule_aabb_dist_sq(c, qmin, qmax);
     if (dist_sq <= c.radius * c.radius) out.push_back({Kind::Capsule, i, c.material});
   }
   for (int i = 0; i < (int)w.heightfields.size(); i++) {
@@ -340,21 +319,17 @@ inline std::vector<Overlap> overlap_aabb(const World &w, Vector3Type qmin, Vecto
 inline std::vector<Overlap> overlap_sphere(const World &w, Vector3Type center, float radius) {
   std::vector<Overlap> out;
   for (int i = 0; i < (int)w.aabbs.size(); i++) {
-    Vector3Type cp = detail::closest_point_aabb(center, w.aabbs[i]);
-    float dx = center.x - cp.x, dy = center.y - cp.y, dz = center.z - cp.z;
-    if (dx * dx + dy * dy + dz * dz <= radius * radius) out.push_back({Kind::AABB, i, w.aabbs[i].material});
+    if (vector3_distance_sqr(center, detail::closest_point_aabb(center, w.aabbs[i])) <= radius * radius)
+      out.push_back({Kind::AABB, i, w.aabbs[i].material});
   }
   for (int i = 0; i < (int)w.spheres.size(); i++) {
     float rr = radius + w.spheres[i].radius;
-    float dx = center.x - w.spheres[i].center.x, dy = center.y - w.spheres[i].center.y, dz = center.z - w.spheres[i].center.z;
-    if (dx * dx + dy * dy + dz * dz <= rr * rr) out.push_back({Kind::Sphere, i, w.spheres[i].material});
+    if (vector3_distance_sqr(center, w.spheres[i].center) <= rr * rr) out.push_back({Kind::Sphere, i, w.spheres[i].material});
   }
   for (int i = 0; i < (int)w.capsules.size(); i++) {
     const Capsule &c = w.capsules[i];
-    Vector3Type cp = closest_on_segment(center, detail::capsule_a(c), detail::capsule_b(c));
     float rr = radius + c.radius;
-    float dx = center.x - cp.x, dy = center.y - cp.y, dz = center.z - cp.z;
-    if (dx * dx + dy * dy + dz * dz <= rr * rr) out.push_back({Kind::Capsule, i, c.material});
+    if (vector3_distance_sqr(center, detail::closest_on_capsule(center, c)) <= rr * rr) out.push_back({Kind::Capsule, i, c.material});
   }
   for (int i = 0; i < (int)w.heightfields.size(); i++) {
     const Heightfield &h = w.heightfields[i];
@@ -371,14 +346,7 @@ inline std::vector<Overlap> overlap_sphere(const World &w, Vector3Type center, f
       return underside <= h.sample(x, z);
     };
     bool hit = reaches(std::clamp(center.x, h.min_x, h.max_x), std::clamp(center.z, h.min_z, h.max_z));
-    int nx = detail::hf_grid_intervals(x0, x1), nz = detail::hf_grid_intervals(z0, z1);
-    for (int a = 0; a <= nx && !hit; a++) {
-      float x = nx == 0 ? x0 : x0 + (x1 - x0) * (float)a / (float)nx;
-      for (int b = 0; b <= nz && !hit; b++) {
-        float z = nz == 0 ? z0 : z0 + (z1 - z0) * (float)b / (float)nz;
-        hit = reaches(x, z);
-      }
-    }
+    if (!hit) detail::hf_for_grid(x0, x1, z0, z1, [&](float x, float z) { return hit = reaches(x, z); });
     if (hit) out.push_back({Kind::Heightfield, i, h.material});
   }
   return out;
@@ -388,7 +356,7 @@ inline Vector3Type push_out_sphere(const World &w, Vector3Type center, float rad
   Vector3Type best{0, 0, 0};
   float best_len = 0;
   auto consider = [&](Vector3Type push) {
-    float l = push.x * push.x + push.y * push.y + push.z * push.z;
+    float l = vector3_length_sqr(push);
     if (l > best_len) { best_len = l; best = push; }
   };
   for (const AABB &b : w.aabbs) {
@@ -404,23 +372,12 @@ inline Vector3Type push_out_sphere(const World &w, Vector3Type center, float rad
       if (dzr < m) { push = {0, 0, dzr + radius}; }
       consider(push);
     } else {
-      Vector3Type cp = detail::closest_point_aabb(center, b);
-      Vector3Type delta{center.x - cp.x, center.y - cp.y, center.z - cp.z};
-      float dist = std::sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
-      if (dist < radius && dist > 1e-8f) consider({(delta.x * (1.f / dist)) * (radius - dist), (delta.y * (1.f / dist)) * (radius - dist), (delta.z * (1.f / dist)) * (radius - dist)});
+      consider(detail::radial_push(center, detail::closest_point_aabb(center, b), radius));
     }
   }
-  for (const Sphere &s : w.spheres) {
-    Vector3Type delta{center.x - s.center.x, center.y - s.center.y, center.z - s.center.z};
-    float dist = std::sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z), rr = radius + s.radius;
-    if (dist < rr) consider(dist > 1e-8f ? Vector3Type{(delta.x * (1.f / dist)) * (rr - dist), (delta.y * (1.f / dist)) * (rr - dist), (delta.z * (1.f / dist)) * (rr - dist)} : Vector3Type{0, rr, 0});
-  }
-  for (const Capsule &c : w.capsules) {
-    Vector3Type cp = closest_on_segment(center, detail::capsule_a(c), detail::capsule_b(c));
-    Vector3Type delta{center.x - cp.x, center.y - cp.y, center.z - cp.z};
-    float dist = std::sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z), rr = radius + c.radius;
-    if (dist < rr) consider(dist > 1e-8f ? Vector3Type{(delta.x * (1.f / dist)) * (rr - dist), (delta.y * (1.f / dist)) * (rr - dist), (delta.z * (1.f / dist)) * (rr - dist)} : Vector3Type{0, rr, 0});
-  }
+  for (const Sphere &s : w.spheres) consider(detail::radial_push(center, s.center, radius + s.radius));
+  for (const Capsule &c : w.capsules)
+    consider(detail::radial_push(center, detail::closest_on_capsule(center, c), radius + c.radius));
   for (const Heightfield &h : w.heightfields) {
     if (!h.sample || center.x < h.min_x || center.x > h.max_x || center.z < h.min_z || center.z > h.max_z) continue;
     float ground = h.sample(center.x, center.z);
