@@ -958,6 +958,35 @@ static inline WorldTransform resolve_world_transform(const Entity &entity,
   return out;
 }
 
+// The visual scale the rect actually got: the entity's own modifier
+// times every ancestor's, the same chain apply_modifier and
+// apply_ancestor_steps put the box through. Pinned type has to follow
+// it, or scaling a card up grows the card and leaves its text behind.
+// A zero or broken scale reads as 1, because a label that vanishes
+// partway through an animation helps nobody debug the animation.
+static inline float modifier_scale(const Entity &entity) {
+  float out = 1.f;
+  const auto take = [&out](const Entity &e) {
+    if (e.has<HasUIModifiers>()) {
+      const float s = e.get<HasUIModifiers>().scale;
+      if (std::isfinite(s) && s > 0.f)
+        out *= s;
+    }
+  };
+  take(entity);
+  if (!entity.has<UIComponent>())
+    return out;
+  EntityID pid = entity.get<UIComponent>().parent;
+  for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
+    OptEntity opt = UICollectionHolder::getEntityForID(pid);
+    if (!opt.valid() || !opt.asE().has<UIComponent>())
+      break;
+    take(opt.asE());
+    pid = opt.asE().get<UIComponent>().parent;
+  }
+  return out;
+}
+
 } // namespace detail
 
 } // namespace ui

@@ -60,6 +60,7 @@ struct PreparedTextRequest {
   TextOverflow overflow = TextOverflow::Clip;
   std::optional<Vector2Type> inset; // unset: the theme's text inset
   float letter_spacing = 0.f;
+  TextAdvance advance;
   float line_height = 0.f; // 0: the face's own
   TextEffects effects;
 };
@@ -113,6 +114,7 @@ struct PreparedText {
   float font_size = 0.f;
   float line_height = 0.f;
   float spacing = 1.f;
+  TextAdvance advance;
   bool text_fits = true;
   bool truncated = false;
   // The measurement generation this was prepared under. A font reload
@@ -249,6 +251,7 @@ inline PreparedText own_label_layout(FontManager &fonts,
   out.font_size = layout.font_size;
   out.line_height = layout.line_height;
   out.spacing = layout.spacing;
+  out.advance = layout.advance;
   out.text_fits = layout.text_fits;
   out.truncated = layout.truncated;
   out.font_generation = measure_memo::generation();
@@ -290,8 +293,13 @@ inline PreparedText own_label_layout(FontManager &fonts,
         const std::string prefix =
             own.text.substr(0, std::min(byte, own.end) - own.begin);
         return own.rect.x +
-               measure_text(fonts.get_font(own.font_name), prefix.c_str(),
-                            out.font_size, out.spacing)
+               measure_with_tabular(
+                   prefix, out.advance.tabular_numbers,
+                   [&](const std::string &one) {
+                     return measure_text(fonts.get_font(own.font_name),
+                                         one.c_str(), out.font_size,
+                                         out.spacing);
+                   })
                        .x *
                    layout.horizontal_scale;
       };
@@ -341,6 +349,7 @@ inline PreparedText own_label_layout(FontManager &fonts,
   req.inset = *request.inset;
   req.explicit_font_size = request.font_size;
   req.letter_spacing = request.letter_spacing;
+  req.advance = request.advance;
   req.line_height_px = request.line_height;
   req.effects = request.effects;
   req.base_font = request.font;
@@ -438,6 +447,8 @@ inline PreparedKey prepared_key(const FontManager &fonts,
     text(s.text);
     color(s.color);
     mix(static_cast<std::uint64_t>(s.weight));
+    text(s.face);
+    mix(s.italic ? 1 : 0);
     if (s.object) {
       text(s.object->key);
       text(s.object->alt);
@@ -455,6 +466,10 @@ inline PreparedKey prepared_key(const FontManager &fonts,
   real(r.inset ? r.inset->x : 0.f);
   real(r.inset ? r.inset->y : 0.f);
   real(r.letter_spacing);
+  mix(r.advance.letter_spacing_em ? 1 : 0);
+  if (r.advance.letter_spacing_em)
+    real(*r.advance.letter_spacing_em);
+  mix(r.advance.tabular_numbers ? 1 : 0);
   real(r.line_height);
   const TextEffects &e = r.effects;
   real(e.horizontal_scale);

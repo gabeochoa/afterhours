@@ -147,6 +147,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   state.cut_disabled = config.text_cut_disabled;
   state.paste_disabled = config.text_paste_disabled;
   state.escape_blurs = config.text_escape_blurs;
+  state.apply_config_max_length(config.max_length);
 
   // Edits queued from outside the UI -- a native Edit menu knows the focused
   // entity, not `text`. This is the only place both are in scope with the
@@ -225,9 +226,16 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   if (config.mask_char) {
     const size_t codepoint_count =
         codepoint_index_for_byte_offset(display_text, display_text.size());
+    // A byte offset INTO the masked string, which the caret substr below
+    // needs: a bullet is three bytes, so the codepoint index alone would
+    // park the caret a third of the way along the field.
     display_cursor_pos =
-        codepoint_index_for_byte_offset(display_text, state.cursor_position);
-    display_text = std::string(codepoint_count, *config.mask_char);
+        codepoint_index_for_byte_offset(display_text, state.cursor_position) *
+        config.mask_char->size();
+    display_text.clear();
+    display_text.reserve(codepoint_count * config.mask_char->size());
+    for (size_t i = 0; i < codepoint_count; i++)
+      display_text += *config.mask_char;
   }
 
   // Create input field container (clip overflow for horizontal scroll)
@@ -338,7 +346,8 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       // The caret the scroll is decided against is the one about to draw.
       display_cursor_pos =
           config.mask_char ? codepoint_index_for_byte_offset(
-                                 state.text(), state.cursor_position)
+                                 state.text(), state.cursor_position) *
+                                 config.mask_char->size()
                            : state.cursor_position;
     }
   }
@@ -428,8 +437,12 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       size_t from = state.selection_start();
       size_t to = state.selection_end();
       if (config.mask_char) {
-        from = codepoint_index_for_byte_offset(state.text(), from);
-        to = codepoint_index_for_byte_offset(state.text(), to);
+        // Masked bytes, the same mapping the caret uses: the bullet's own
+        // width is what gets measured, and a bullet is three bytes.
+        from = codepoint_index_for_byte_offset(state.text(), from) *
+               config.mask_char->size();
+        to = codepoint_index_for_byte_offset(state.text(), to) *
+             config.mask_char->size();
       }
       const float x1 = glyphs_x + measure(std::string_view(display_text).substr(
                                       0, std::min(from, display_text.size())));
@@ -549,7 +562,9 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
             pixel_x_to_byte_offset(dt, local_x, font, afs,
                                        1.f + label.letter_spacing);
         const size_t click_pos =
-            s.masked ? byte_offset_for_codepoint(s.text(), display_pos)
+            s.masked ? byte_offset_for_codepoint(
+                           s.text(),
+                           codepoint_index_for_byte_offset(dt, display_pos))
                      : display_pos;
 
         // Multi-click detection (double = word, triple = select all)

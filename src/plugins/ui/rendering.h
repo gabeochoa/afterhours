@@ -646,10 +646,14 @@ using WrappedTextMetrics = detail::WrappedTextMetrics;
 measure_text_wrapped(TextMeasureCache &cache, std::string_view text,
                      std::string_view font_name, float font_size,
                      float max_width, float spacing = 1.0f,
-                     const TextEffects &effects = {}) {
+                     const TextEffects &effects = {},
+                     bool tabular_numbers = false) {
   return detail::measure_wrapped(
       std::string(text), max_width, [&](const std::string &s) {
-        Vector2Type v = cache.measure(s, font_name, font_size, spacing);
+        Vector2Type v = detail::measure_with_tabular(
+            s, tabular_numbers, [&](const std::string &one) {
+              return cache.measure(one, font_name, font_size, spacing);
+            });
         v.x *= effects.scale_x();
         return v;
       });
@@ -826,11 +830,12 @@ inline void draw_label_layout(FontManager &fonts, const LabelLayout &layout,
 #else
       (void)register_runs;
 #endif
-      text_effect::draw_layers(fonts.get_font(run.font_name),
-                               std::string(run.text), run.glyph,
-                               layout.font_size, layout.spacing, run.color,
-                               stroke, run.effects, rotation, center_x,
-                               center_y);
+      text_effect::draw_line(fonts.get_font(run.font_name),
+                             std::string(run.text), run.glyph,
+                             layout.font_size, layout.spacing, run.color,
+                             stroke, run.effects,
+                             layout.advance.tabular_numbers, rotation,
+                             center_x, center_y);
     }
   }
 }
@@ -867,7 +872,7 @@ inline void collect_label_layout(RenderCommandBuffer &buffer,
           std::string(run.text), run.font_name, layout.font_size, run.color,
           TextAlignment::Left, layer, entity_id, stroke, std::nullopt,
           rotation, rot_center_x, rot_center_y, layout.spacing - 1.f,
-          run.effects);
+          run.effects, layout.advance.tabular_numbers);
     }
   }
 }
@@ -916,11 +921,11 @@ inline void draw_prepared_text(FontManager &fonts, const PreparedText &text,
       }
       if (run.text.empty())
         continue;
-      text_effect::draw_layers(
+      text_effect::draw_line(
           fonts.get_font(run.font_name), run.text,
           {origin.x + run.glyph.x, origin.y + run.glyph.y}, text.font_size,
-          text.spacing, run.span.color, stroke, run.effects, rotation,
-          center_x, center_y);
+          text.spacing, run.span.color, stroke, run.effects,
+          text.advance.tabular_numbers, rotation, center_x, center_y);
     }
   }
 }
@@ -961,7 +966,7 @@ inline void collect_prepared_text(RenderCommandBuffer &buffer,
           run.text, run.font_name, text.font_size, run.span.color,
           TextAlignment::Left, layer, entity_id, stroke, std::nullopt,
           rotation, rot_center_x, rot_center_y, text.spacing - 1.f,
-          run.effects);
+          run.effects, text.advance.tabular_numbers);
     }
   }
 }
@@ -982,7 +987,9 @@ static inline bool draw_text_in_rect(
     bool register_text = true,
     // Pinned row height; 0 means the measured one. It stacks the multiline
     // split and, with a pinned font size, decides whether the text fits.
-    float line_height_px = 0.0f, TextEffects effects = {}) {  if (!effects.shadow.has_value())
+    float line_height_px = 0.0f, TextEffects effects = {},
+    TextAdvance advance = {}) {
+  if (!effects.shadow.has_value())
     effects.shadow = shadow;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
   // Register text for E2E testing assertions (only visible-in-viewport text)
@@ -1004,6 +1011,7 @@ static inline bool draw_text_in_rect(
   req.inset = inset;
   req.explicit_font_size = explicit_font_size;
   req.letter_spacing = letter_spacing;
+  req.advance = advance;
   req.line_height_px = line_height_px;
   req.effects = effects;
   req.base_font = fm.active_font;
@@ -1034,7 +1042,9 @@ static inline bool draw_runs_in_rect(
     Vector2Type inset = default_text_inset(),
     bool register_text = true,
     // Pinned row height; 0 means the measured one.
-    float line_height_px = 0.0f, TextEffects effects = {}) {  if (runs.empty() || rect.width <= 0.f)
+    float line_height_px = 0.0f, TextEffects effects = {},
+    TextAdvance advance = {}) {
+  if (runs.empty() || rect.width <= 0.f)
     return false;
   if (!effects.shadow.has_value())
     effects.shadow = shadow;
@@ -1047,6 +1057,7 @@ static inline bool draw_runs_in_rect(
   req.inset = inset;
   req.explicit_font_size = explicit_font_size;
   req.letter_spacing = letter_spacing;
+  req.advance = advance;
   req.line_height_px = line_height_px;
   req.effects = effects;
   req.base_font = fm.active_font;
@@ -2512,41 +2523,56 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         // the glyphs are deliberately away from rest, which is also why
         // text_rects() answers nothing for it. Everything else collects
         // the shared lines.
+        // A cleared label has no lines, but its exiting units still have
+        // somewhere to fade from.
         const bool per_unit =
             !layout.block && entity.template has<HasTextUnitMotion>() &&
             hasLabel.alignment == TextAlignment::Left &&
-            layout.lines.size() == 1 &&
-            layout.lines.front().end == hasLabel.label.size() &&
-            !layout.lines.front().runs.empty() &&
-            layout.lines.front().runs.front().text.size() ==
-                hasLabel.label.size() &&
+            ((layout.lines.empty() && hasLabel.label.empty()) ||
+             (layout.lines.size() == 1 &&
+              layout.lines.front().end == hasLabel.label.size() &&
+              !layout.lines.front().runs.empty() &&
+              layout.lines.front().runs.front().text.size() ==
+                  hasLabel.label.size())) &&
             hasLabel.label.find('\n') == std::string::npos;
         if (per_unit) {
           const auto &units = entity.template get<HasTextUnitMotion>();
-          const std::string resolved =
-              layout.lines.front().runs.front().font_name;
+          const std::string resolved = layout.component_face;
           Font font = font_manager.get_font(resolved);
           const float font_size = layout.font_size;
-          const float spacing = 1.f + hasLabel.letter_spacing;
+          const float spacing = layout.spacing;
           std::vector<TextUnitInstance> instances;
           instances.reserve(units.spans.size());
           float prefix_w = 0.f;
           size_t prev_end = 0;
-          const float total_w =
-              measure_text(font, hasLabel.label.c_str(), font_size, spacing).x *
-              effects.scale_x();
+          // Units advance by tabular cells too, or an animated number
+          // would shuffle its neighbours on every digit change.
+          const auto unit_measure = [&](const std::string &one) {
+            return measure_text(font, one.c_str(), font_size, spacing);
+          };
+          const auto unit_width = [&](const std::string &one) {
+            return detail::measure_with_tabular(
+                       one, hasLabel.advance.tabular_numbers, unit_measure)
+                       .x *
+                   effects.scale_x();
+          };
+          const float total_w = unit_width(hasLabel.label);
           for (size_t i = 0; i < units.spans.size(); ++i) {
             const UnitSpan &sp = units.spans[i];
             if (sp.begin > prev_end)
-              prefix_w += measure_text(font, hasLabel.label.substr(prev_end, sp.begin - prev_end).c_str(),
-                                       font_size, spacing)
-                              .x *
-                          effects.scale_x();
+              prefix_w += unit_width(
+                  hasLabel.label.substr(prev_end, sp.begin - prev_end));
             const UnitDraw d = unit_draw(entity, i);
-            const float w = measure_text(font, units.units[i].c_str(), font_size, spacing).x *
-                            effects.scale_x();
+            const float w = unit_width(units.units[i]);
+            const float centre =
+                hasLabel.advance.tabular_numbers && units.units[i].size() == 1 &&
+                        detail::is_tabular_digit(units.units[i][0])
+                    ? (w - unit_measure(units.units[i]).x * effects.scale_x()) *
+                          0.5f
+                    : 0.f;
             if (d.opacity > 0.f) {
-              TextUnitInstance instance{units.units[i].c_str(), prefix_w + d.x,
+              TextUnitInstance instance{units.units[i].c_str(),
+                                        prefix_w + centre + d.x,
                                         d.y, font_size * d.scale,
                                         colors::opacity_pct(font_col, d.opacity)};
               if (effects.has_gradient() && total_w > 0.f) {
@@ -2562,6 +2588,39 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             prefix_w += w;
             prev_end = sp.begin + units.units[i].size();
           }
+          // Units the text lost, still fading where they stood. They go
+          // after the live ones so a replacement reads on top of what it
+          // replaced, and their x is the sum of the pieces that preceded
+          // them rather than anything about the text that's here now.
+          for (const ExitingUnit &exit : units.exits) {
+            const UnitDraw d = unit_draw_at(entity, exit.key);
+            if (d.opacity <= 0.f)
+              continue;
+            float x = 0.f;
+            for (const std::string &piece : exit.before)
+              x += unit_width(piece);
+            // Where it stood includes its tabular cell, or a changed
+            // digit's ghost fades beside the column it left.
+            const float w = unit_width(exit.text);
+            const float centre =
+                hasLabel.advance.tabular_numbers && exit.text.size() == 1 &&
+                        detail::is_tabular_digit(exit.text[0])
+                    ? (w - unit_measure(exit.text).x * effects.scale_x()) *
+                          0.5f
+                    : 0.f;
+            TextUnitInstance instance{exit.text.c_str(), x + centre + d.x, d.y,
+                                      font_size * d.scale,
+                                      colors::opacity_pct(font_col, d.opacity)};
+            if (effects.has_gradient() && total_w > 0.f) {
+              const TextGradient slice = effects.gradient->slice(
+                  x / total_w, (x + w) / total_w);
+              instance.has_gradient = true;
+              instance.gradient_from = colors::opacity_pct(slice.from, d.opacity);
+              instance.gradient_to = colors::opacity_pct(slice.to, d.opacity);
+              instance.gradient_horizontal = slice.horizontal;
+            }
+            instances.push_back(instance);
+          }
           if (!instances.empty())
             buffer.add_text_units(
                 RectangleType{layout.box.x + layout.inset.x, layout.box.y,
@@ -2570,7 +2629,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                               layout.box.height},
                 instances.data(), instances.size(), resolved,
                                   layer, entity.id, stroke, std::nullopt, rotation, centerX, centerY,
-                                  hasLabel.letter_spacing, effects);
+                                  layout.spacing - 1.f, effects);
         } else {
           detail::collect_label_layout(buffer, layout, layer, entity.id,
                                        stroke, rotation, centerX, centerY);

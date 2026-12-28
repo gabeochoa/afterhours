@@ -71,7 +71,7 @@ struct HasTextInputStateT : BaseComponent {
   bool cut_disabled = false;
   bool paste_disabled = false;
   bool escape_blurs = true;
-  size_t max_length = 256; // Maximum text length in bytes (0 = unlimited)
+  size_t max_length = 256; // Codepoints typing/paste may reach (0 = unlimited)
   // Which widget drew this field last. Runtime, not a type, because that is
   // the whole point: paste has to know whether a break is a break or a space
   // this frame, and a concept cannot tell it.
@@ -80,6 +80,11 @@ struct HasTextInputStateT : BaseComponent {
   // unlimited multiline). A caller who set their own keeps it across a
   // switch; see set_multiline.
   bool max_length_is_default = true;
+  // The cap the widget config last claimed, if it claimed one. Removing
+  // with_max_length from a config has to hand the cap back to the shape's
+  // default, while a config that never claimed one must not overwrite a
+  // cap the caller set on the state itself.
+  std::optional<size_t> config_max_length;
   float cursor_blink_timer = 0.f;  // Current timer value
   float cursor_blink_rate = 0.53f; // Seconds per half-cycle (configurable)
 
@@ -184,7 +189,7 @@ struct HasTextInputStateT : BaseComponent {
   // draft and the selection in it, and one that shrinks back keeps the line
   // breaks, which a single-line field clips rather than edits away.
   //
-  // The length cap is the one thing that has to move: 256 bytes is a
+  // The length cap is the one thing that has to move: 256 codepoints is a
   // single-line field's default and no composer at all, so a state created
   // by text_input would silently stop accepting typing the moment it grew.
   // Only a cap still sitting at the old widget's default is swapped, so a
@@ -206,6 +211,20 @@ struct HasTextInputStateT : BaseComponent {
       // than believing a scroll from the other shape of field.
       last_scroll_cursor_position.reset();
     }
+  }
+
+  // A configured cap wins every frame it is present, in either shape.
+  // An absent one claims nothing, unless it was present last frame, in
+  // which case the shape's default comes back.
+  void apply_config_max_length(std::optional<size_t> configured) {
+    if (configured) {
+      max_length = *configured;
+      max_length_is_default = false;
+    } else if (config_max_length) {
+      max_length = multiline ? 0 : 256;
+      max_length_is_default = true;
+    }
+    config_max_length = configured;
   }
 
   /// Rebuild line index from current text

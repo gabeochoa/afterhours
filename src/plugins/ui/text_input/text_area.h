@@ -206,6 +206,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   // the press for good.
   state.masked = false;
   state.escape_blurs = false;
+  state.apply_config_max_length(config.max_length);
 
   // Edits queued from outside the UI -- a native Edit menu knows the focused
   // entity, not `text`. This is the only place both are in scope with the

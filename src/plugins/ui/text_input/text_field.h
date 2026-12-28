@@ -32,7 +32,7 @@ namespace text_input {
 ///
 /// Text, caret, selection, undo, focus and the submit listener survive the
 /// flip in both directions, line breaks included. What changes is what the
-/// shape means: the length cap (256 bytes one row, unlimited several, unless
+/// shape means: the length cap (256 codepoints one row, unlimited several, unless
 /// the caller set their own), what paste does with a break, and who Escape
 /// belongs to. Sizes are the caller's, as they are for both widgets --
 /// with_auto_grow() only means anything multiline, and a label on the config

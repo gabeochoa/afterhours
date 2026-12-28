@@ -79,6 +79,7 @@ ALL_TESTS := \
 	touch_target_test \
 	touch_target_single_test \
 	font_tier_scaling_test \
+	font_registry_test \
 	text_scale_test \
 	text_visibility_test \
 	image_tint_test \
@@ -155,6 +156,7 @@ ALL_TESTS := \
 	none_measure_test \
 	triangle_winding_none_test \
 	text_unit_motion_test \
+	text_unit_diff_test \
 	text_alignment_test \
 	text_origin_test \
 	text_rects_test \
@@ -319,6 +321,7 @@ lighting_zones_test \
 	scroll_to_test \
 	text_line_edit_test \
 	grapheme_edit_test \
+	unicode_text_editing_test \
 	entity_mapping_test \
 	collection_binding_test \
 	files_atomic_write_test \
@@ -396,7 +399,9 @@ lighting_zones_test \
 	text_stroke_test \
 	text_stroke_render_test \
 	text_effects_test \
+	text_advance_test \
 	text_effects_pixel_test \
+	text_advance_pixel_test \
 	multiline_text_test \
 	curved_text_test \
 	subtree_hover_test \
@@ -481,6 +486,7 @@ lighting_zones_test \
 	text_area_test \
 	text_area_wrap_cache_test \
 	text_input_test \
+	utf8_mask_test \
 	text_input_on_submit_test \
 	text_storage_test \
 	text_state_switch_test \
@@ -552,6 +558,7 @@ ALL_TESTS += staging_texture_leak_test
 endif
 
 RAYLIB_TESTS := \
+	text_unit_diff_test \
 	text_input_no_host_enum_test \
 	caret_glyph_origin_test \
 	text_area_geometry_test \
@@ -574,6 +581,7 @@ RAYLIB_TESTS := \
 	load_font_size_test \
 	glyph_packing_test \
 	prompt_bar_test \
+	font_registry_test \
 	subtree_rotation_test \
 	font_unload_manager_test \
 	border_width_test \
@@ -590,6 +598,7 @@ RAYLIB_TESTS := \
 	terminal_ui_test \
 	text_stroke_render_test \
 	text_effects_pixel_test \
+	text_advance_pixel_test \
 	curved_text_test \
 	input_device_activity_test \
 	input_activity_snapshot_test \
@@ -631,6 +640,7 @@ RAYLIB_TESTS := \
 	widget_retirement_test \
 	text_line_edit_test \
 	grapheme_edit_test \
+	unicode_text_editing_test \
 	delayed_busy_test \
 	progress_bar_test \
 	render_order_test \
@@ -646,6 +656,7 @@ RAYLIB_TESTS := \
 	small_components_test \
 	text_area_test \
 	text_input_test \
+	utf8_mask_test \
 	text_input_on_submit_test \
 	text_state_switch_test \
 	caret_on_replace_test \
@@ -843,6 +854,7 @@ $(OUT)/sokol_text_effects_pixel_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x o
 $(OUT)/sokol_text_effects_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_text_effects_pixel_test: ../src/plugins/ui/text_effects.h ../src/plugins/ui/rendering.h text_effects_pixel_cases.h
 $(OUT)/text_effects_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/text_advance_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_geometry_test: ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_text_rects_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_text_rects_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
