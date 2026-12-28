@@ -1,9 +1,6 @@
 // vendor/afterhours/src/graphics/raylib/raylib_backend.h
 // Raylib backend implementation - header-only
 //
-// Include this header in exactly one translation unit to register the raylib
-// backend. Alternatively, call
-// afterhours::graphics::raylib::ensure_registered() before init().
 
 #pragma once
 

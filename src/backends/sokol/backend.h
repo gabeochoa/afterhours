@@ -18,8 +18,6 @@
 #include "../../warn_once.h"
 #include "../../window_events.h"
 
-// The implementation must be compiled in exactly one .cpp/.mm file
-// with SOKOL_IMPL defined before including these headers.
 // We use SOKOL_NO_ENTRY so we call sapp_run() ourselves from run().
 #ifndef SOKOL_NO_ENTRY
 #define SOKOL_NO_ENTRY
