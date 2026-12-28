@@ -145,6 +145,20 @@ struct Entity {
     componentSet.reset();
   }
 
+  void destroy_cleanup_components() {
+    if (!components::internal::any_destroy_on_cleanup())
+      return;
+    const auto &table = components::internal::destroy_on_cleanup_table();
+    for (size_t i = componentSet.next_set(0); i < max_num_components;
+         i = componentSet.next_set(i + 1)) {
+      if (!table[i])
+        continue;
+      componentSet.set(i, false);
+      note_component_mutation(i);
+      componentArray[i].reset();
+    }
+  }
+
   void recycle(EntityID new_id) {
     clear_components();
     tags.reset();
