@@ -7,7 +7,12 @@ import json
 import os
 import select
 import subprocess
+import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from e2e_parallel_runner import stop_process  # noqa: E402
 
 PROTOCOL_VERSION = "2024-11-05"
 
@@ -46,7 +51,7 @@ class MCPClient:
         self.timeout = timeout
         self.proc = subprocess.Popen(
             list(command), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=stderr, env=env, cwd=cwd)
+            stderr=stderr, env=env, cwd=cwd, start_new_session=True)
         self.request_id = 0
         self.buffer = b""
 
@@ -205,12 +210,7 @@ class MCPClient:
             try:
                 self.proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
-                self.proc.terminate()
-                try:
-                    self.proc.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    self.proc.kill()
-                    self.proc.wait()
+                stop_process(self.proc)
         for stream in (self.proc.stdin, self.proc.stdout):
             try:
                 stream.close()
