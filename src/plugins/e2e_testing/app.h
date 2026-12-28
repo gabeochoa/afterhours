@@ -62,47 +62,6 @@ struct E2EApp {
                          default_screenshot_dir);
   }
 
-  void set_seed(std::uint32_t seed) {
-    RandomEngine::get().set_seed(seed);
-    runner.set_reset_callback([seed] { RandomEngine::get().set_seed(seed); });
-  }
-
-  void tick(float dt) {
-    runner.tick(dt);
-    if (external_handlers)
-      return;
-    EntityHelper::merge_entity_arrays();
-    handlers.tick_all(EntityHelper::get_entities_for_mod(), dt);
-  }
-
-  void post_render(const graphics::RenderTextureType &target) {
-    if (pending_screenshot.empty())
-      return;
-    const std::string name = std::move(pending_screenshot);
-    pending_screenshot.clear();
-    const std::filesystem::path path =
-        screenshot_path(args, name, default_screenshot_dir);
-    if (path.has_parent_path())
-      std::filesystem::create_directories(path.parent_path());
-    const auto png = capture_render_texture_png(target);
-    if (!png) {
-      log_warn("e2e: screenshot '{}' failed to capture", name);
-      return;
-    }
-    std::ofstream out(path, std::ios::binary);
-    out.write(reinterpret_cast<const char *>(png->bytes.data()),
-              static_cast<std::streamsize>(png->bytes.size()));
-    if (!out)
-      log_warn("e2e: screenshot '{}' failed to write {}", name, path.string());
-  }
-
-  bool finished() const { return runner.is_finished(); }
-
-  int finish() const {
-    runner.print_results();
-    return runner.is_finished() && !runner.has_failed() ? 0 : 1;
-  }
-
 private:
   static std::unique_ptr<E2EApp> create_common(
       SystemManager *external, int argc, char *argv[],
@@ -183,6 +142,48 @@ private:
       app->exit_code = app->finish();
     };
     return app;
+  }
+
+public:
+  void set_seed(std::uint32_t seed) {
+    RandomEngine::get().set_seed(seed);
+    runner.set_reset_callback([seed] { RandomEngine::get().set_seed(seed); });
+  }
+
+  void tick(float dt) {
+    runner.tick(dt);
+    if (external_handlers)
+      return;
+    EntityHelper::merge_entity_arrays();
+    handlers.tick_all(EntityHelper::get_entities_for_mod(), dt);
+  }
+
+  void post_render(const graphics::RenderTextureType &target) {
+    if (pending_screenshot.empty())
+      return;
+    const std::string name = std::move(pending_screenshot);
+    pending_screenshot.clear();
+    const std::filesystem::path path =
+        screenshot_path(args, name, default_screenshot_dir);
+    if (path.has_parent_path())
+      std::filesystem::create_directories(path.parent_path());
+    const auto png = capture_render_texture_png(target);
+    if (!png) {
+      log_warn("e2e: screenshot '{}' failed to capture", name);
+      return;
+    }
+    std::ofstream out(path, std::ios::binary);
+    out.write(reinterpret_cast<const char *>(png->bytes.data()),
+              static_cast<std::streamsize>(png->bytes.size()));
+    if (!out)
+      log_warn("e2e: screenshot '{}' failed to write {}", name, path.string());
+  }
+
+  bool finished() const { return runner.is_finished(); }
+
+  int finish() const {
+    runner.print_results();
+    return runner.is_finished() && !runner.has_failed() ? 0 : 1;
   }
 };
 
