@@ -24,7 +24,7 @@ namespace text_input {
 using afterhours::ui::utf8_char_length;
 using afterhours::ui::is_valid_utf8;
 using afterhours::ui::sanitize_utf8;
-using afterhours::ui::codepoint_to_utf8;
+using afterhours::codepoint_to_utf8;
 
 
 // Get number of bytes in a UTF-8 character starting at pos
