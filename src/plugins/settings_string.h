@@ -41,6 +41,16 @@ namespace detail {
 inline void note_error(std::string *error, const char *what) {
   if (error) *error = what;
 }
+// Every format fails the same way: the exception's words, nothing partial.
+template <typename T, typename F>
+T guarded(F &&run, T fallback, std::string *error) {
+  try {
+    return run();
+  } catch (const std::exception &e) {
+    note_error(error, e.what());
+    return fallback;
+  }
+}
 }
 
 #ifdef AFTERHOURS_SETTINGS_JSON_AVAILABLE
@@ -48,7 +58,7 @@ template <typename SettingsData>
 std::optional<std::string> serialize_json(const SettingsData &data,
                                           std::string_view previous = {},
                                           std::string *error = nullptr) {
-  try {
+  return detail::guarded([&]() -> std::optional<std::string> {
     json j = data.to_json();
     std::string content = j.dump(2);
 #ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON
@@ -61,17 +71,14 @@ std::optional<std::string> serialize_json(const SettingsData &data,
     (void)previous;
 #endif
     return content;
-  } catch (const std::exception &e) {
-    detail::note_error(error, e.what());
-    return std::nullopt;
-  }
+  }, std::optional<std::string>{}, error);
 }
 
 template <typename SettingsData>
 // False leaves out untouched; previous text preserves JSON comments.
 bool deserialize_json(std::string_view text, SettingsData &out,
                       std::string *error = nullptr) {
-  try {
+  return detail::guarded([&] {
 #ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON
     json j = settings_preserve::parse_tolerant(std::string(text));
 #else
@@ -83,68 +90,51 @@ bool deserialize_json(std::string_view text, SettingsData &out,
       return false;
     }
 #endif
-    SettingsData parsed = SettingsData::from_json(j);
-    out = parsed;
+    out = SettingsData::from_json(j);
     return true;
-  } catch (const std::exception &e) {
-    detail::note_error(error, e.what());
-    return false;
-  }
+  }, false, error);
 }
 #endif
 
 template <typename SettingsData>
 std::optional<std::string> serialize_raw(const SettingsData &data,
                                          std::string *error = nullptr) {
-  try {
-    return data.to_string();
-  } catch (const std::exception &e) {
-    detail::note_error(error, e.what());
-    return std::nullopt;
-  }
+  return detail::guarded(
+      [&]() -> std::optional<std::string> { return data.to_string(); },
+      std::optional<std::string>{}, error);
 }
 
 template <typename SettingsData>
 bool deserialize_raw(std::string_view text, SettingsData &out,
                      std::string *error = nullptr) {
-  try {
-    SettingsData parsed = SettingsData::from_string(std::string(text));
-    out = parsed;
+  return detail::guarded([&] {
+    out = SettingsData::from_string(std::string(text));
     return true;
-  } catch (const std::exception &e) {
-    detail::note_error(error, e.what());
-    return false;
-  }
+  }, false, error);
 }
 
 #if defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY)
 template <typename SettingsData>
 std::optional<std::string> serialize_bitsery(const SettingsData &data,
                                              std::string *error = nullptr) {
-  try {
+  return detail::guarded([&]() -> std::optional<std::string> {
     BitsBuffer buffer;
     bitsery::quickSerialization<BitsOutputAdapter>(buffer, data);
     return buffer;
-  } catch (const std::exception &e) {
-    detail::note_error(error, e.what());
-    return std::nullopt;
-  }
+  }, std::optional<std::string>{}, error);
 }
 
 template <typename SettingsData>
 bool deserialize_bitsery(std::string_view text, SettingsData &out,
                          std::string *error = nullptr) {
-  try {
+  return detail::guarded([&] {
     std::string buffer(text);
     SettingsData parsed{};
     bitsery::quickDeserialization<BitsInputAdapter>(
         {buffer.begin(), buffer.size()}, parsed);
     out = parsed;
     return true;
-  } catch (const std::exception &e) {
-    detail::note_error(error, e.what());
-    return false;
-  }
+  }, false, error);
 }
 #endif
 
