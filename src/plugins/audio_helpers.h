@@ -696,22 +696,23 @@ inline void SetSoundPan(SoundType sound, float pan) {
   if (auto *v = audio_detail::find_sound(sound.id))
     v->pan = std::clamp(pan, 0.f, 1.f);
 }
-inline float GetSoundTimeLength(SoundType sound) {
-  std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
-  auto *v = audio_detail::find_sound(sound.id);
-  if (!v || !v->audio || v->audio->sample_rate <= 0 || v->audio->channels <= 0)
-    return 0.f;
-  return static_cast<float>(v->audio->samples.size() / v->audio->channels) /
-         static_cast<float>(v->audio->sample_rate);
-}
-inline float GetSoundTimePlayed(SoundType sound) {
-  std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
-  auto *v = audio_detail::find_sound(sound.id);
+namespace audio_detail {
+inline float sound_time(SoundType sound, bool played) {
+  std::lock_guard<std::mutex> lock(engine().mutex);
+  auto *v = find_sound(sound.id);
   if (!v || !v->audio || v->audio->sample_rate <= 0 || v->audio->channels <= 0)
     return 0.f;
   const double total =
       static_cast<double>(v->audio->samples.size() / v->audio->channels);
-  return static_cast<float>(std::min(v->pos, total) / v->audio->sample_rate);
+  return static_cast<float>((played ? std::min(v->pos, total) : total) /
+                            v->audio->sample_rate);
+}
+} // namespace audio_detail
+inline float GetSoundTimeLength(SoundType sound) {
+  return audio_detail::sound_time(sound, false);
+}
+inline float GetSoundTimePlayed(SoundType sound) {
+  return audio_detail::sound_time(sound, true);
 }
 
 bool export_wav(const char *path, std::span<const float> samples,
