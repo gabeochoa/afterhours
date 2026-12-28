@@ -7,16 +7,19 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "../core/hash.h"
+#include "../random_engine.h"
+#include "math_helpers.h"
 #include "ui/text_units.h"
 
 namespace afterhours::babble {
 
 constexpr int SAMPLE_RATE = 44100;
-constexpr float PI_F = 3.14159265358979f;
 
 enum struct Mode { Vowels, SomeConsonants, ManyConsonants };
 
@@ -261,18 +264,6 @@ inline float char_delay(char c, float chars_per_sec) {
   return base;
 }
 
-struct RNG {
-  uint32_t state;
-  explicit RNG(uint32_t seed) : state(seed ? seed : 0x9e3779b9u) {}
-  float next() {
-    state ^= state << 13;
-    state ^= state >> 17;
-    state ^= state << 5;
-    return (float)(state & 0xFFFFFFu) / (float)0x1000000u;
-  }
-  float range(float lo, float hi) { return lo + (hi - lo) * next(); }
-};
-
 struct Event {
   size_t unit_index;
   float time;
@@ -305,26 +296,6 @@ inline size_t bytes_visible(const Plan &p, float elapsed) {
     bytes = step.byte_end;
   }
   return bytes;
-}
-
-inline std::uint32_t decode_codepoint(std::string_view s, size_t i) {
-  const auto byte = [&](size_t k) {
-    return k < s.size() ? static_cast<std::uint32_t>(
-                              static_cast<unsigned char>(s[k]))
-                        : 0u;
-  };
-  std::uint32_t c = byte(i);
-  if (c < 0x80)
-    return c;
-  if ((c & 0xE0) == 0xC0)
-    return ((c & 0x1F) << 6) | (byte(i + 1) & 0x3F);
-  if ((c & 0xF0) == 0xE0)
-    return ((c & 0x0F) << 12) | ((byte(i + 1) & 0x3F) << 6) |
-           (byte(i + 2) & 0x3F);
-  if ((c & 0xF8) == 0xF0)
-    return ((c & 0x07) << 18) | ((byte(i + 1) & 0x3F) << 12) |
-           ((byte(i + 2) & 0x3F) << 6) | (byte(i + 3) & 0x3F);
-  return 0xFFFD;
 }
 
 // Latin folds; CJK/kana/hangul syllabic; other non-ASCII silent.
@@ -383,16 +354,13 @@ inline Plan plan(std::string_view original, const Voice &v) {
   text.reserve(units.size());
   for (const ui::UnitSpan &unit : units) {
     bool is_syllabic = false;
-    text += fold_codepoint(decode_codepoint(original, unit.begin),
+    text += fold_codepoint(ui::decode_codepoint(original, unit.begin),
                            is_syllabic);
     syllabic.push_back(is_syllabic);
   }
-  std::uint32_t hash = 2166136261u ^ (v.seed * 2654435761u);
-  for (char c : original) {
-    hash ^= static_cast<unsigned char>(c);
-    hash *= 16777619u;
-  }
-  RNG rng(hash);
+  RNGStream rng(
+      static_cast<std::uint32_t>(core_hash({reinterpret_cast<const std::uint8_t *>(original.data()), original.size()})) ^
+      (v.seed * 2654435761u));
   const float chars_per_sec =
       std::isfinite(v.chars_per_sec) && v.chars_per_sec > 0.f
           ? v.chars_per_sec
@@ -425,7 +393,7 @@ inline Plan plan(std::string_view original, const Voice &v) {
   out.duration = t;
 
   for (Event &e : out.events)
-    e.semitones = rng.range(-v.nudge, v.nudge);
+    e.semitones = rng.get_float(-std::abs(v.nudge), std::abs(v.nudge));
 
   size_t first = 0;
   while (first < out.events.size()) {
@@ -509,7 +477,7 @@ struct Resonator {
   Resonator(float freq, float bandwidth) { set(freq, bandwidth); }
   void set(float freq, float bandwidth) {
     freq = std::min(freq, SAMPLE_RATE * 0.45f);
-    float w0 = 2.f * PI_F * freq / SAMPLE_RATE;
+    float w0 = 2.f * std::numbers::pi_v<float> * freq / SAMPLE_RATE;
     float alpha = std::sin(w0) * bandwidth / (2.f * freq);
     float a0 = 1.f + alpha;
     b0 = alpha / a0;
@@ -530,15 +498,10 @@ struct Resonator {
 inline float envelope(float t, float dur) {
   float p = t / dur;
   if (p < 0.3f)
-    return 0.5f - 0.5f * std::cos(PI_F * p / 0.3f);
+    return 0.5f - 0.5f * std::cos(std::numbers::pi_v<float> * p / 0.3f);
   if (p < 0.6f)
     return 1.f;
-  return 0.5f + 0.5f * std::cos(PI_F * (p - 0.6f) / 0.4f);
-}
-
-inline float smoothstep(float x) {
-  x = std::clamp(x, 0.f, 1.f);
-  return x * x * (3.f - 2.f * x);
+  return 0.5f + 0.5f * std::cos(std::numbers::pi_v<float> * (p - 0.6f) / 0.4f);
 }
 
 inline float onset_seconds(const Consonant &c) {
@@ -559,7 +522,7 @@ inline float event_f0(const Event &e, const Voice &v) {
 }
 
 inline void render_grain(std::vector<float> &out, const Event &e, float dur,
-                         const Voice &v, RNG &rng, float prev_f0) {
+                         const Voice &v, RNGStream &rng, float prev_f0) {
   float f0 = event_f0(e, v);
   bool wah = v.style == Style::WahWah;
   float glide = wah ? std::max(v.glide, 0.7f) : v.glide;
@@ -624,7 +587,7 @@ inline void render_grain(std::vector<float> &out, const Event &e, float dur,
       size_t a = (size_t)(seg_start * SAMPLE_RATE);
       size_t b = (size_t)((seg_start + seg_dur[k]) * SAMPLE_RATE);
       for (size_t i = a; i < b; i++)
-        out[i] *= 1.f - smoothstep((float)(i - a) / (0.006f * SAMPLE_RATE));
+        out[i] *= 1.f - math::smoothstep(0.f, 1.f, (float)(i - a) / (0.006f * SAMPLE_RATE));
     }
     seg_start += seg_dur[k];
   }
@@ -638,7 +601,7 @@ inline void render_grain(std::vector<float> &out, const Event &e, float dur,
   const float chase_fast = 1.f - std::exp(-32.f / (SAMPLE_RATE * STOP_GLIDE));
   Resonator mute(WAH_CLOSED * v.tract, 250.f), body(2.f * f0, 200.f);
 
-  const float soft_k = 1.f - std::exp(-2.f * PI_F * 2.f * f0 / SAMPLE_RATE);
+  const float soft_k = 1.f - std::exp(-2.f * std::numbers::pi_v<float> * 2.f * f0 / SAMPLE_RATE);
 
   float phase = 0.f, phase2 = 0.f, period_jitter = 0.f, soft = 0.f;
   bool odd_pulse = false;
@@ -671,16 +634,16 @@ inline void render_grain(std::vector<float> &out, const Event &e, float dur,
     }
 
     float since = (float)n / SAMPLE_RATE;
-    float bend = v.wobble_depth * std::sin(2.f * PI_F * v.wobble_hz * (e.time + u));
+    float bend = v.wobble_depth * std::sin(2.f * std::numbers::pi_v<float> * v.wobble_hz * (e.time + u));
     if (glide > 0.f)
-      bend += glide_from * (1.f - smoothstep(since / (glide * 0.08f)));
+      bend += glide_from * (1.f - math::smoothstep(0.f, 1.f, since / (glide * 0.08f)));
     if (v.scoop > 0.f)
-      bend -= 3.f * v.scoop * (1.f - smoothstep(since / 0.05f));
+      bend -= 3.f * v.scoop * (1.f - math::smoothstep(0.f, 1.f, since / 0.05f));
     float freq = f0 * std::pow(2.f, bend / 12.f);
     phase += freq * (1.f + period_jitter) / SAMPLE_RATE;
     if (phase >= 1.f) {
       phase -= 1.f;
-      period_jitter = rng.range(-v.jitter, v.jitter);
+      period_jitter = rng.get_float(-std::abs(v.jitter), std::abs(v.jitter));
       odd_pulse = !odd_pulse;
     }
     float buzz = 1.f - 2.f * phase;
@@ -701,7 +664,7 @@ inline void render_grain(std::vector<float> &out, const Event &e, float dur,
     if (!c) {
       float env = envelope(u, dur);
       if (snap && u < 0.3f * dur)
-        env = smoothstep(u / (stop ? POP : SNAP));
+        env = math::smoothstep(0.f, 1.f, u / (stop ? POP : SNAP));
       if (stop)
         env *= 1.f + PUNCH * v.consonants * std::exp(-u / 0.015f);
       if (carry > 0.f)
@@ -712,7 +675,7 @@ inline void render_grain(std::vector<float> &out, const Event &e, float dur,
       s = c->voiced ? r1.step(buzz) * 0.03f * v.consonants : 0.f;
     } else {
       s = formants(buzz, c->muffle) * c->level * v.consonants *
-          smoothstep(t / 0.01f);
+          math::smoothstep(0.f, 1.f, t / 0.01f);
     }
     out[start + n] += s * e.gain;
   }
@@ -721,7 +684,7 @@ inline void render_grain(std::vector<float> &out, const Event &e, float dur,
 // Mono float samples in [-1, 1] at SAMPLE_RATE. Pass the Voice plan() saw.
 inline std::vector<float> render(const Plan &p, const Voice &v) {
   std::vector<float> out((size_t)(p.duration * SAMPLE_RATE), 0.f);
-  RNG rng(0x5eed1234u ^ (v.seed * 2654435761u));
+  RNGStream rng(0x5eed1234u ^ (v.seed * 2654435761u));
 
   float overlap = v.style == Style::Animalese ? 1.f : 1.25f;
   for (size_t i = 0; i < p.events.size(); i++) {
