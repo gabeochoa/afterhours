@@ -117,6 +117,12 @@ extern "C" void vulkan_destroy_headless_environment();
 #ifdef AFTER_HOURS_USE_VULKAN
 extern "C" bool vulkan_capture_render_texture(uint32_t color_img_id, int width,
                                               int height, const char *path);
+extern "C" int vulkan_capture_render_texture_to_memory(
+    uint32_t color_img_id, int width, int height, std::uint8_t **out_data,
+    int *out_size);
+extern "C" bool vulkan_write_rgba_png(const char *path,
+                                      const std::uint8_t *rgba, int width,
+                                      int height);
 #endif
 
 // One R8 atlas, allocated once at init and never grown. 2048 is 4 MB and fits
@@ -125,6 +131,64 @@ extern "C" bool vulkan_capture_render_texture(uint32_t color_img_id, int width,
 #ifndef AFTERHOURS_FONT_ATLAS_SIZE
 #define AFTERHOURS_FONT_ATLAS_SIZE 2048
 #endif
+
+namespace afterhours {
+
+// Here, not drawing_helpers: the presented-frame path in this header
+// needs the readback, and drawing_helpers includes this file first.
+inline uint32_t render_texture_capture_image_id(
+    const graphics::RenderTextureType &rt) {
+  return rt.resolve_img_id ? rt.resolve_img_id : rt.color_img_id;
+}
+
+inline std::optional<RGBACapture>
+capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
+  if (rt.color_img_id == 0)
+    return {};
+  // The blit below waits for GPU completion; sokol pass work only
+  // reaches the GPU at sg_commit (frame end), so commit first or the
+  // wait deadlocks against the uncommitted pass.
+  if (!graphics::metal_detail::g_pass_active &&
+      graphics::metal_detail::g_frame_dirty) {
+    sg_commit();
+    graphics::metal_detail::g_frame_dirty = false;
+  }
+#ifdef AFTER_HOURS_USE_VULKAN
+  uint8_t *data = nullptr;
+  int size = 0;
+  if (!vulkan_capture_render_texture_to_memory(render_texture_capture_image_id(rt), rt.width,
+                                               rt.height, &data, &size)) {
+    return {};
+  }
+  const auto expected = static_cast<size_t>(rt.width) * static_cast<size_t>(rt.height) * 4;
+  if (!data || size < 0 || static_cast<size_t>(size) != expected) {
+    free(data);
+    return std::nullopt;
+  }
+  RGBACapture result{rt.width, rt.height, {data, data + size}};
+  free(data);
+  return result;
+#elif defined(SOKOL_METAL)
+  uint8_t *data = nullptr;
+  int size = 0;
+  if (!metal_capture_render_texture_to_memory(render_texture_capture_image_id(rt), rt.width,
+                                              rt.height, &data, &size)) {
+    return {};
+  }
+  const auto expected = static_cast<size_t>(rt.width) * static_cast<size_t>(rt.height) * 4;
+  if (!data || size < 0 || static_cast<size_t>(size) != expected) {
+    free(data);
+    return std::nullopt;
+  }
+  RGBACapture result{rt.width, rt.height, {data, data + size}};
+  free(data);
+  return result;
+#else
+  return std::nullopt;
+#endif
+}
+
+} // namespace afterhours
 
 namespace afterhours::graphics {
 
@@ -693,30 +757,13 @@ inline void note_headless_present() {
   ++g_headless_presented;
   if (!g_presented_capture || !g_headless_rt.color_img_id)
     return;
-  std::uint8_t *data = nullptr;
-  int size = 0;
-  const std::uint32_t image =
-      g_headless_rt.resolve_img_id ? g_headless_rt.resolve_img_id
-                                   : g_headless_rt.color_img_id;
-#if defined(AFTER_HOURS_USE_VULKAN)
-  const int ok = vulkan_capture_render_texture_to_memory(
-      image, g_headless_rt.width, g_headless_rt.height, &data, &size);
-#elif defined(SOKOL_METAL)
-  const int ok = metal_capture_render_texture_to_memory(
-      image, g_headless_rt.width, g_headless_rt.height, &data, &size);
-#else
-  const int ok = 0;
-  (void)image;
-#endif
-  if (!ok || !data) {
-    std::free(data);
+  auto shot = capture_render_texture_rgba(g_headless_rt);
+  if (!shot) {
     g_headless_presented_pixels.reset();
     return;
   }
-  g_headless_presented_pixels = detail::make_presented(
-      g_headless_rt.width, g_headless_rt.height, data,
-      static_cast<size_t>(size), g_headless_presented, false);
-  std::free(data);
+  g_headless_presented_pixels =
+      detail::make_presented(std::move(*shot), g_headless_presented, false);
 }
 } // namespace metal_detail
 
@@ -1703,8 +1750,9 @@ inline std::optional<PresentedPixels> metal_presented_pixels_backend() {
   if (!metal_presented_pixels(&data, &width, &height, &count, &at))
     return std::nullopt;
   const auto pixels = detail::make_presented(
-      width, height, data, static_cast<size_t>(width) * height * 4, count,
-      true, at);
+      RGBACapture{width, height,
+                  {data, data + static_cast<size_t>(width) * height * 4}},
+      count, true, at);
   std::free(data);
   return pixels;
 #else
@@ -1719,10 +1767,10 @@ inline bool metal_save_presented_png(const std::filesystem::path &path) {
   if (path.has_parent_path())
     std::filesystem::create_directories(path.parent_path());
 #if defined(AFTER_HOURS_USE_VULKAN)
-  return vulkan_write_rgba_png(path.string().c_str(), pixels->rgba.data(),
+  return vulkan_write_rgba_png(path.string().c_str(), pixels->pixels.data(),
                                pixels->width, pixels->height);
 #elif defined(SOKOL_METAL)
-  return metal_write_rgba_png(path.string().c_str(), pixels->rgba.data(),
+  return metal_write_rgba_png(path.string().c_str(), pixels->pixels.data(),
                               pixels->width, pixels->height);
 #else
   return false;
