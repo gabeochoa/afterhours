@@ -18,8 +18,9 @@ using namespace imm;
 inline ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
                             const std::string &label, float &value,
                             ComponentConfig config = ComponentConfig(),
-                            SettingRowConfig row = SettingRowConfig()) {
-  return imm::setting_row_slider(ctx, ep_pair, label, value, "",
+                            SettingRowConfig row = SettingRowConfig(),
+                            const std::string &icon = "") {
+  return imm::setting_row_slider(ctx, ep_pair, label, value, icon,
                                  colors::soft_red, config, row);
 }
 
@@ -34,8 +35,9 @@ inline ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
 inline ElementResult toggle(HasUIContext auto &ctx, EntityParent ep_pair,
                             const std::string &label, bool &value,
                             ComponentConfig config = ComponentConfig(),
-                            SettingRowConfig row = SettingRowConfig()) {
-  return imm::setting_row_toggle(ctx, ep_pair, label, value, "",
+                            SettingRowConfig row = SettingRowConfig(),
+                            const std::string &icon = "") {
+  return imm::setting_row_toggle(ctx, ep_pair, label, value, icon,
                                  colors::soft_green, config, row);
 }
 
@@ -51,9 +53,10 @@ inline ElementResult integer(HasUIContext auto &ctx, EntityParent ep_pair,
                              const std::string &label, int &value,
                              int min_value = 0, int max_value = 10,
                              ComponentConfig config = ComponentConfig(),
-                             SettingRowConfig row = SettingRowConfig()) {
+                             SettingRowConfig row = SettingRowConfig(),
+                             const std::string &icon = "") {
   return imm::setting_row_integer(ctx, ep_pair, label, value, min_value,
-                                  max_value, "", colors::soft_blue, config,
+                                  max_value, icon, colors::soft_blue, config,
                                   row);
 }
 

@@ -104,19 +104,18 @@ inline bool render_field(HasUIContext auto &ctx, EntityParent ep_pair,
                          .with_font_size(19.f)
                          .with_debug_name("form_section"));
         } else if constexpr (std::is_same_v<T, Field::Slider>) {
-          imm::setting_row_slider(ctx, ep_pair, f.label, *c.value, f.icon,
-                                  colors::soft_red, ComponentConfig{}, row);
+          slider(ctx, ep_pair, f.label, *c.value, ComponentConfig{}, row,
+                 f.icon);
         } else if constexpr (std::is_same_v<T, Field::Toggle>) {
-          imm::setting_row_toggle(ctx, ep_pair, f.label, *c.value, f.icon,
-                                  colors::soft_green, ComponentConfig{}, row);
+          toggle(ctx, ep_pair, f.label, *c.value, ComponentConfig{}, row,
+                 f.icon);
         } else if constexpr (std::is_same_v<T, Field::Checkbox>) {
           checkbox(ctx, ep_pair, f.label, *c.value,
                    ComponentConfig{}.with_size(
                        ComponentSize{percent(1.f), pixels(44)}));
         } else if constexpr (std::is_same_v<T, Field::Integer>) {
-          imm::setting_row_integer(ctx, ep_pair, f.label, *c.value, c.lo,
-                                   c.hi, f.icon, colors::soft_blue,
-                                   ComponentConfig{}, row);
+          integer(ctx, ep_pair, f.label, *c.value, c.lo, c.hi,
+                  ComponentConfig{}, row, f.icon);
         } else if constexpr (std::is_same_v<T, Field::Options>) {
           if (!c.options.empty() && *c.index >= c.options.size())
             *c.index = c.options.size() - 1;
