@@ -328,6 +328,20 @@ struct sound_system : developer::Plugin {
             return true;
         }
 
+        static std::string alias_name(const std::string &name, int i) {
+            return name + "_a" + std::to_string(i);
+        }
+
+        // Register the conventional aliases without creating any: the
+        // request system may be naming sounds the game loaded itself.
+        void adopt_alias_pool(const std::string &name, int copies) {
+            if (pools.contains(name)) return;
+            Pool &pool = pools[name];
+            for (int i = 0; i < copies; ++i)
+                pool.voices.push_back(alias_name(name, i));
+            pool.voices.push_back(name);
+        }
+
         // Failed loads register nothing; pools rotate free voices.
         int make_pool(const std::string &name, int copies) {
             if (!contains(name)) {
@@ -338,7 +352,7 @@ struct sound_system : developer::Plugin {
             }
             std::vector<std::string> voices;
             for (int i = 0; i < copies; ++i) {
-                const std::string alias = name + "_a" + std::to_string(i);
+                const std::string alias = alias_name(name, i);
                 if (!contains(alias)) {
                     SoundType voice =
                         ::afterhours::LoadSoundAlias(get(name));
@@ -365,19 +379,24 @@ struct sound_system : developer::Plugin {
                 return contains(name) ? name : std::string{};
             }
             Pool &pool = it->second;
-            size_t chosen = pool.next % pool.voices.size();
+            size_t chosen = pool.voices.size();
             for (size_t i = 0; i < pool.voices.size(); ++i) {
                 const size_t at = (pool.next + i) % pool.voices.size();
                 const std::string &voice = pool.voices[at];
-                if (contains(voice) && !voice_owns(VoiceKind::Sound, voice) &&
+                if (!contains(voice)) continue;
+                if (chosen == pool.voices.size()) chosen = at;
+                if (!voice_owns(VoiceKind::Sound, voice) &&
                     !::afterhours::IsSoundPlaying(get(voice))) {
                     chosen = at;
                     break;
                 }
             }
+            if (chosen == pool.voices.size()) {
+                play_loaded(name, volume_scale, pan, pitch);
+                return {};
+            }
             const std::string voice = pool.voices[chosen];
             pool.next = (chosen + 1) % pool.voices.size();
-            if (!contains(voice)) return {};
             play_loaded(voice, volume_scale, pan, pitch);
             if (voice != name) note_played(name);
             return voice;
@@ -940,11 +959,6 @@ struct sound_system : developer::Plugin {
 
     struct SoundEmitter : BaseComponent {
         int default_alias_copies = 4;
-        struct AliasState {
-            std::vector<std::string> names;
-            size_t next_index = 0;
-        };
-        std::map<std::string, AliasState> alias_state_by_base;
     };
 
     struct PlaySoundRequest : BaseComponent {
@@ -991,64 +1005,15 @@ struct sound_system : developer::Plugin {
             entity.removeComponent<PlaySoundRequest>();
         }
 
-        static void ensure_alias_names(SoundEmitter *emitter,
-                                       const std::string &base, int copies) {
-            if (!emitter) return;
-            if (emitter->alias_state_by_base.contains(base)) return;
-            SoundEmitter::AliasState state;
-            state.names.reserve(static_cast<size_t>(copies));
-            for (int i = 0; i < copies; ++i) {
-                state.names.push_back(base + std::string("_a") +
-                                      std::to_string(i));
-            }
-            emitter->alias_state_by_base[base] = std::move(state);
-        }
-
-        static bool library_contains(const std::string &name) {
-            return SoundLibrary::get().contains(name);
-        }
-
         static void play_with_alias_or_name(SoundEmitter *emitter,
                                             const char *name,
                                             bool prefer_alias) {
             SoundLibrary &lib = SoundLibrary::get();
-            const std::string base{name};
-
             if (prefer_alias && emitter) {
-                ensure_alias_names(emitter, base,
-                                   emitter->default_alias_copies);
-                SoundEmitter::AliasState &state =
-                    emitter->alias_state_by_base[base];
-                auto &names = state.names;
-                auto &idx = state.next_index;
-
-                for (size_t i = 0; i < names.size(); ++i) {
-                    size_t try_index = (idx + i) % names.size();
-                    const std::string &alias_name = names[try_index];
-                    if (lib.contains(alias_name) &&
-                        !voice_owns(VoiceKind::Sound, alias_name)) {
-                        auto &s = lib.get(alias_name);
-                        if (!::afterhours::IsSoundPlaying(s)) {
-                            lib.play_loaded(alias_name);
-                            lib.note_played(base);
-                            idx = (try_index + 1) % names.size();
-                            return;
-                        }
-                    }
-                }
-                if (lib.contains(base)) {
-                    lib.play_loaded(base);
-                } else {
-                    lib.play(name);
-                }
-                idx = (idx + 1) % names.size();
-                return;
-            }
-
-            if (lib.contains(base)) {
-                lib.play_loaded(base);
+                lib.adopt_alias_pool(name, emitter->default_alias_copies);
+                lib.play_pooled(name);
             } else {
-                lib.play(name);
+                lib.play_loaded(name);
             }
         }
     };
