@@ -342,24 +342,6 @@ template <typename Cfg> inline void configure_resources(const Cfg &cfg) {
 #endif
 }
 
-// Pipelines carry context formats, so pipeline caches key on context.
-inline sgl_pipeline blend_pipeline() {
-  const uint32_t context = sgl_get_context().id;
-  static std::unordered_map<uint32_t, sgl_pipeline> cache;
-  const auto found = cache.find(context);
-  if (found != cache.end())
-    return found->second;
-  sg_pipeline_desc d{};
-  d.colors[0].blend.enabled = true;
-  d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
-  d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-  d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
-  d.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-  const sgl_pipeline pip = sgl_make_pipeline(&d);
-  cache.emplace(context, pip);
-  return pip;
-}
-
 // Draw what this context has recorded and free its buffers, counting it.
 //
 // Every sokol-gl draw in the backend goes through here, including the ones
