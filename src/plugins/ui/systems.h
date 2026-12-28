@@ -230,26 +230,23 @@ struct BuildUIEntityMapping : System<> {
   // and do nothing (the base for_each_with is empty).
   bool should_iterate() const override { return false; }
 
-  virtual void once(float) override {
-    auto *cache = EntityHelper::get_singleton_cmp<UIEntityMappingCache>();
-    if (!cache) {
-      return;
-    }
-
+  static std::vector<Entity *> build() {
     auto &ui_coll = UICollectionHolder::get().collection;
     auto ui_entities = EntityQuery(ui_coll, {.ignore_temp_warning = true})
                            .whereHasComponent<UIComponent>()
                            .gen();
-
     EntityID max_id = 0;
-    for (Entity &entity : ui_entities) {
+    for (Entity &entity : ui_entities)
       max_id = std::max(max_id, entity.id);
-    }
+    std::vector<Entity *> components(static_cast<size_t>(max_id) + 1, nullptr);
+    for (Entity &entity : ui_entities)
+      components[entity.id] = &entity;
+    return components;
+  }
 
-    cache->components.assign(static_cast<size_t>(max_id) + 1, nullptr);
-    for (Entity &entity : ui_entities) {
-      cache->components[entity.id] = &entity;
-    }
+  virtual void once(float) override {
+    if (auto *cache = EntityHelper::get_singleton_cmp<UIEntityMappingCache>())
+      cache->components = build();
   }
 };
 
@@ -413,6 +410,16 @@ struct PublishContextTheme : System<UIContext<InputAction>> {
   }
 };
 
+namespace detail {
+inline void clear_size_dirty(UIComponent &w) {
+  w.size_dirty = false;
+  for (EntityID child : w.children)
+    if (auto opt = UICollectionHolder::getEntityForID(child);
+        opt.valid() && opt.asE().has<UIComponent>())
+      clear_size_dirty(opt.asE().get<UIComponent>());
+}
+} // namespace detail
+
 struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
   UIEntityMappingCache *cache = nullptr;
   window_manager::Resolution resolution;
@@ -464,15 +471,7 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
                              theme.text_scale);
       cmp.laid_out = true;
     }
-    const std::function<void(UIComponent &)> clear = [&](UIComponent &w) {
-      w.size_dirty = false;
-      for (EntityID child : w.children) {
-        auto opt = UICollectionHolder::getEntityForID(child);
-        if (opt.valid() && opt.asE().has<UIComponent>())
-          clear(opt.asE().get<UIComponent>());
-      }
-    };
-    clear(cmp);
+    detail::clear_size_dirty(cmp);
   }
 };
 
@@ -500,14 +499,7 @@ inline RectangleType rect_now(Entity &ent) {
     rebuild.once(0.f);
     mapping = &cache->components;
   } else {
-    EntityID max_id = 0;
-    for (const auto &e : coll.get_entities())
-      if (e)
-        max_id = std::max(max_id, e->id);
-    local_mapping.assign(static_cast<size_t>(max_id) + 1, nullptr);
-    for (const auto &e : coll.get_entities())
-      if (e)
-        local_mapping[static_cast<size_t>(e->id)] = e.get();
+    local_mapping = BuildUIEntityMapping::build();
     mapping = &local_mapping;
   }
 
@@ -555,28 +547,18 @@ inline RectangleType rect_now(Entity &ent) {
     ancestors_current = !flow_dirty_outside(*root, false);
   }
 
-  const std::function<void(UIComponent &)> clear_dirty =
-      [&](UIComponent &w) {
-        w.size_dirty = false;
-        for (EntityID child : w.children) {
-          auto opt = UICollectionHolder::getEntityForID(child);
-          if (opt.valid() && opt.asE().has<UIComponent>())
-            clear_dirty(opt.asE().get<UIComponent>());
-        }
-      };
-
   if (ancestors_current) {
     AutoLayout::autolayout_subtree(cmp, resolution, *mapping, grid,
                                    theme.ui_scale,
                                    theme.text_inset.x * theme.ui_scale,
                                    theme.text_scale);
-    clear_dirty(cmp);
+    detail::clear_size_dirty(cmp);
   } else {
     AutoLayout::autolayout(*root, resolution, *mapping, grid, theme.ui_scale,
                            theme.text_inset.x * theme.ui_scale,
                            theme.text_scale);
     root->laid_out = true;
-    clear_dirty(*root);
+    detail::clear_size_dirty(*root);
   }
   return cmp.rect();
 }
