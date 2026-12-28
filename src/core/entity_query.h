@@ -890,39 +890,29 @@ struct EntityQuery : EntityQueryCore {
     template<auto TagEnum,
              std::enable_if_t<std::is_enum_v<decltype(TagEnum)>, int> = 0>
     auto &whereHasAllTags() {
-        TagBitset mask;
-        mask.set(static_cast<TagId>(TagEnum));
-        return whereHasAllTags(mask);
+        return whereHasAllTags(TagBitset{}.set(static_cast<TagId>(TagEnum)));
     }
 
     template<typename TEnum, std::enable_if_t<std::is_enum_v<TEnum>, int> = 0>
     auto &whereHasAnyTag(const TEnum tag_enum) {
-        TagBitset mask;
-        mask.set(static_cast<TagId>(tag_enum));
-        return whereHasAnyTag(mask);
+        return whereHasAnyTag(TagBitset{}.set(static_cast<TagId>(tag_enum)));
     }
 
     template<auto TagEnum,
              std::enable_if_t<std::is_enum_v<decltype(TagEnum)>, int> = 0>
     auto &whereHasAnyTag() {
-        TagBitset mask;
-        mask.set(static_cast<TagId>(TagEnum));
-        return whereHasAnyTag(mask);
+        return whereHasAnyTag(TagBitset{}.set(static_cast<TagId>(TagEnum)));
     }
 
     template<typename TEnum, std::enable_if_t<std::is_enum_v<TEnum>, int> = 0>
     auto &whereHasNoTags(const TEnum tag_enum) {
-        TagBitset mask;
-        mask.set(static_cast<TagId>(tag_enum));
-        return whereHasNoTags(mask);
+        return whereHasNoTags(TagBitset{}.set(static_cast<TagId>(tag_enum)));
     }
 
     template<auto TagEnum,
              std::enable_if_t<std::is_enum_v<decltype(TagEnum)>, int> = 0>
     auto &whereHasNoTags() {
-        TagBitset mask;
-        mask.set(static_cast<TagId>(TagEnum));
-        return whereHasNoTags(mask);
+        return whereHasNoTags(TagBitset{}.set(static_cast<TagId>(TagEnum)));
     }
 
    private:
