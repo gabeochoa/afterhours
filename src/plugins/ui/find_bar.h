@@ -285,14 +285,6 @@ inline bool find_chord_pressed(int key, uint8_t modifiers) {
          input::is_key_pressed(key);
 }
 
-inline uint8_t find_primary_modifier() {
-#if defined(__APPLE__)
-  return input::KeyChord::MOD_SUPER;
-#else
-  return input::KeyChord::MOD_CTRL;
-#endif
-}
-
 template <typename Action>
 bool find_action_pressed(auto &ctx, std::string_view name, int key,
                          uint8_t modifiers) {
@@ -309,7 +301,7 @@ ElementResult find_bar(HasUIContext auto &ctx, EntityParent ep_pair,
                        ComponentConfig config = ComponentConfig()) {
   auto [entity, parent] = deref(ep_pair);
   using Action = typename std::remove_reference_t<decltype(ctx)>::value_type;
-  const uint8_t primary = detail::find_primary_modifier();
+  const uint8_t primary = input::KeyChord::MOD_PRIMARY;
   const uint8_t shift = input::KeyChord::MOD_SHIFT;
 
   const auto give_focus_back = [&] {
