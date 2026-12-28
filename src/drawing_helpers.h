@@ -751,6 +751,13 @@ struct OwnedTexture {
   static OwnedTexture load(const char *path) {
     return OwnedTexture{load_texture(path)};
   }
+  static OwnedTexture load(const char *path, TextureOptions options) {
+    return OwnedTexture{load_texture(path, options)};
+  }
+  static OwnedTexture from_rgba(std::span<const uint8_t> rgba, int w, int h,
+                                TextureOptions options) {
+    return OwnedTexture{load_texture_from_rgba(rgba.data(), w, h, options)};
+  }
   static OwnedTexture from_rgba(std::span<const uint8_t> rgba, int w, int h,
                                 int filter = TEXTURE_FILTER_BILINEAR) {
     return OwnedTexture{load_texture_from_rgba(rgba.data(), w, h, filter)};
@@ -795,6 +802,8 @@ struct OwnedTexture {
   void set_filter(int filter) { set_texture_filter(handle, filter); }
   void set_wrap(int wrap) { set_texture_wrap(handle, wrap); }
   void gen_mipmaps() { gen_texture_mipmaps(handle); }
+  TextureOptions options() const { return texture_options(handle); }
+  int mip_levels() const { return texture_mip_levels(handle); }
 };
 
 // Move-only owning render target. ensure() (re)creates at a size;
