@@ -9,7 +9,6 @@
 
 #include "../../capture.h"
 #include "../../measure_memo.h"
-#include "inline_objects.h"
 #include "text_effects.h"
 #include "text_stroke.h"
 #include "utilities.h"
@@ -23,8 +22,6 @@ namespace ui {
 
 struct WorldReset {
   bool keep_fonts = true;
-  bool keep_inline_objects = true;
-  bool keep_resolution = true;
   std::function<void()> on_reset;
 };
 
@@ -49,21 +46,17 @@ Entity &reset_world(const WorldReset &options = {}) {
     }
   }
   std::optional<window_manager::Resolution> resolution;
-  if (options.keep_resolution)
-    if (auto *pcr =
-            EntityHelper::has_singleton<
-                window_manager::ProvidesCurrentResolution>()
-                ? EntityHelper::get_singleton_cmp<
+  if (auto *pcr = EntityHelper::has_singleton<
                       window_manager::ProvidesCurrentResolution>()
-                : nullptr)
-      resolution = pcr->current_resolution;
+                      ? EntityHelper::get_singleton_cmp<
+                            window_manager::ProvidesCurrentResolution>()
+                      : nullptr)
+    resolution = pcr->current_resolution;
 
   // Caches first, while the entities they name still exist.
   imm::clear_existing_ui_elements();
   imm::imm_instance_stack.clear();
   imm::ui_build_frame = 0;
-  if (!options.keep_inline_objects)
-    inline_object_registry().clear();
   measure_memo::invalidate();
   detail::wrap_memo::clear();
   text_stroke::clear_cache();
