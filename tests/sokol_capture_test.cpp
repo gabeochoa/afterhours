@@ -74,9 +74,11 @@ int main() {
                               Vector2Type{0, 10}, Color{128, 128, 128, 255});
     const Vector2Type quad[4] = {{0, 0}, {10, 0}, {10, 10}, {0, 10}};
     afterhours::draw_quad(quad, Color{64, 64, 64, 255});
-    TextureType tex{};
+    const std::uint8_t pixels[4 * 2 * 4] = {};
+    TextureType tex = afterhours::load_texture_from_rgba(pixels, 4, 2);
     afterhours::draw_texture_quad(tex, quad, Color{255, 255, 255, 255});
     g::end_drawing();
+    afterhours::unload_texture(tex);
     check(has_op("rectangle"), "rectangle recorded");
     check(has_op("rectangle_outline"), "rectangle_outline recorded");
     check(has_op("rectangle_rounded"), "rectangle_rounded recorded");
@@ -165,6 +167,70 @@ int main() {
     }
     check(saw_hello, "text records draw_text_ex content");
     check(saw_world, "text records draw_text content");
+  }
+
+  {
+    const std::uint8_t pixels[4 * 2 * 4] = {};
+    TextureType tex = afterhours::load_texture_from_rgba(pixels, 4, 2);
+    check(tex.view_id != 0, "fixture texture uploads");
+    const auto count = [](const char *op) {
+      int n = 0;
+      for (const auto &c : afterhours::capture::calls())
+        if (c.op == op) n++;
+      return n;
+    };
+    afterhours::capture::clear();
+    g::begin_drawing();
+    afterhours::texture_manager::draw_texture_pro(
+        tex, RectangleType{0, 0, 4, 2}, RectangleType{100, 80, 40, 20},
+        Vector2Type{20, 10}, 0.f, Color{255, 255, 255, 255});
+    afterhours::draw_texture_rec(tex, RectangleType{0, 0, -4, 2},
+                                 Vector2Type{10, 150}, Color{255, 0, 0, 255});
+    afterhours::draw_texture(tex, 30, 150, Color{255, 255, 255, 255});
+    afterhours::draw_texture_ex(tex, Vector2Type{50, 150}, 0.f, 2.f,
+                                Color{255, 255, 255, 255});
+    g::end_drawing();
+    check(count("texture") == 4, "every sprite path records one texture");
+    check(!afterhours::capture::calls().empty() &&
+              afterhours::capture::calls()[0].rect.x == 80.f &&
+              afterhours::capture::calls()[0].rect.y == 70.f,
+          "a centred sprite records where it is, not its pivot");
+
+    afterhours::capture::clear();
+    g::begin_drawing();
+    afterhours::draw_texture_npatch(tex, RectangleType{20, 20, 80, 40}, 1, 1,
+                                    1, 1, Color{255, 255, 255, 255});
+    const Vector2Type quad[4] = {{10, 100}, {60, 105}, {55, 140}, {5, 135}};
+    afterhours::draw_texture_quad(tex, quad, Color{255, 255, 255, 255});
+    g::end_drawing();
+    check(count("texture_npatch") == 1, "npatch records");
+    check(count("texture_quad") == 1, "texture quad records once");
+    check(count("texture") == 0,
+          "the quad doesn't also land as a plain texture");
+
+    auto rt = afterhours::load_render_texture(32, 16);
+    afterhours::capture::clear();
+    g::begin_drawing();
+    afterhours::draw_render_texture(rt, 12, 24, Color{255, 255, 255, 255});
+    g::end_drawing();
+    check(count("render_texture") == 1, "a presented render texture records");
+    afterhours::unload_render_texture(rt);
+
+    afterhours::capture::clear();
+    afterhours::draw_texture_pro(TextureType{}, RectangleType{0, 0, 4, 2},
+                                 RectangleType{0, 0, 40, 20}, Vector2Type{},
+                                 0.f, Color{255, 255, 255, 255});
+    check(afterhours::capture::calls().empty(),
+          "an empty texture records nothing");
+    afterhours::capture::disable();
+    g::begin_drawing();
+    afterhours::draw_texture_pro(tex, RectangleType{0, 0, 4, 2},
+                                 RectangleType{0, 0, 40, 20}, Vector2Type{},
+                                 33.f, Color{255, 255, 255, 255});
+    g::end_drawing();
+    check(afterhours::capture::calls().empty(), "capture off records no sprite");
+    afterhours::capture::enable();
+    afterhours::unload_texture(tex);
   }
 
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);

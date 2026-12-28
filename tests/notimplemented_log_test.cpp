@@ -115,16 +115,14 @@ int main() {
   check_once([] { (void)afterhours::load_instancing_shader(); },
              "load_instancing_shader");
 
-  check_once(
-      [] {
-        afterhours::texture_manager::draw_texture_pro(
-            afterhours::texture_manager::Texture{},
-            afterhours::texture_manager::Rectangle{},
-            afterhours::texture_manager::Rectangle{},
-            Vector2Type{}, 0.f,
-            afterhours::texture_manager::Color{});
-      },
-      "texture_manager::draw_texture_pro");
+  afterhours::capture::clear();
+  afterhours::texture_manager::draw_texture_pro(
+      TextureType{8, 8}, RectangleType{0, 0, 8, 8},
+      RectangleType{10, 10, 8, 8}, Vector2Type{}, 0.f,
+      afterhours::Color{255, 255, 255, 255});
+  check(afterhours::capture::calls().size() == 1 &&
+            afterhours::capture::calls()[0].op == "texture",
+        "texture_manager::draw_texture_pro records a sprite");
 
   check_once(
       [] {
