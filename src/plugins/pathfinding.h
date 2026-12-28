@@ -1,6 +1,9 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
+#include <cstring>
+#include <optional>
 #include <chrono>
 #include <deque>
 #include <functional>
@@ -20,20 +23,24 @@
 
 // Vector2Type is defined in developer.h
 
-// Hash for grid coords. Safe as an unordered key because A*/BFS never iterate
-// these tables in sorted order.
-template <> struct std::hash<Vector2Type> {
-  size_t operator()(const Vector2Type &v) const noexcept {
-    size_t hx = std::hash<float>{}(v.x);
-    size_t hy = std::hash<float>{}(v.y);
-    return hx ^ (hy + 0x9e3779b97f4a7c15ULL + (hx << 6) + (hx >> 2));
-  }
-};
-
 namespace afterhours {
 
 struct pathfinding : developer::Plugin {
   using Vec2 = Vector2Type;
+
+  // not std::hash: a host may already specialize it for Vector2
+  struct Vec2Hash {
+    size_t operator()(const Vec2 &v) const noexcept {
+      const size_t hx = std::hash<float>{}(v.x);
+      const size_t hy = std::hash<float>{}(v.y);
+      return hx ^ (hy + 0x9e3779b97f4a7c15ULL + (hx << 6) + (hx >> 2));
+    }
+  };
+  struct Vec2Equal {
+    bool operator()(const Vec2 &a, const Vec2 &b) const noexcept {
+      return a.x == b.x && a.y == b.y;
+    }
+  };
 
   enum class Algorithm { AStar, BFS };
 
@@ -83,6 +90,14 @@ struct pathfinding : developer::Plugin {
     mutable std::mutex m_mutex;
   };
 
+  struct SerializedPath {
+    Vec2 start{};
+    Vec2 goal{};
+    std::vector<Vec2> path;
+    bool had_active_request = false;
+    size_t max_path_length = 0;
+  };
+
   // Component for entities that can pathfind
   struct CanPathfind : BaseComponent {
     std::deque<Vec2> path;
@@ -102,7 +117,127 @@ struct pathfinding : developer::Plugin {
       has_active_request = false;
       max_path_length = std::max(max_path_length, path.size());
     }
+
+    [[nodiscard]] SerializedPath snapshot() const {
+      return {start, goal, std::vector<Vec2>(path.begin(), path.end()),
+              has_active_request, max_path_length};
+    }
+    void restore(const SerializedPath &s) {
+      start = s.start;
+      goal = s.goal;
+      path.assign(s.path.begin(), s.path.end());
+      path_size = static_cast<int>(path.size());
+      has_active_request = false; // the queue entry did not survive either
+      max_path_length = s.max_path_length;
+    }
   };
+
+  static std::vector<std::uint8_t> encode_path(const SerializedPath &s) {
+    std::vector<std::uint8_t> out{'A', 'F', 'P', 1};
+    auto u32 = [&](std::uint32_t v) {
+      for (int i = 0; i < 4; ++i) out.push_back(std::uint8_t(v >> (8 * i)));
+    };
+    auto f32 = [&](float f) {
+      std::uint32_t bits = 0;
+      std::memcpy(&bits, &f, 4);
+      u32(bits);
+    };
+    auto vec = [&](Vec2 v) { f32(v.x); f32(v.y); };
+    vec(s.start);
+    vec(s.goal);
+    u32(static_cast<std::uint32_t>(s.path.size()));
+    for (Vec2 v : s.path) vec(v);
+    out.push_back(s.had_active_request ? 1 : 0);
+    u32(static_cast<std::uint32_t>(s.max_path_length));
+    return out;
+  }
+
+  static std::optional<SerializedPath>
+  decode_path(const std::vector<std::uint8_t> &bytes) {
+    size_t at = 0;
+    auto take = [&](size_t n) -> const std::uint8_t * {
+      if (at + n > bytes.size()) return nullptr;
+      const std::uint8_t *p = bytes.data() + at;
+      at += n;
+      return p;
+    };
+    const std::uint8_t *magic = take(4);
+    if (!magic || magic[0] != 'A' || magic[1] != 'F' || magic[2] != 'P' ||
+        magic[3] != 1)
+      return std::nullopt;
+    auto u32 = [&]() -> std::optional<std::uint32_t> {
+      const std::uint8_t *p = take(4);
+      if (!p) return std::nullopt;
+      return std::uint32_t(p[0]) | std::uint32_t(p[1]) << 8 |
+             std::uint32_t(p[2]) << 16 | std::uint32_t(p[3]) << 24;
+    };
+    auto f32 = [&]() -> std::optional<float> {
+      auto bits = u32();
+      if (!bits) return std::nullopt;
+      float f = 0;
+      std::memcpy(&f, &*bits, 4);
+      return f;
+    };
+    auto vec = [&]() -> std::optional<Vec2> {
+      auto x = f32();
+      auto y = f32();
+      if (!x || !y) return std::nullopt;
+      return Vec2{*x, *y};
+    };
+    SerializedPath s;
+    auto start = vec(), goal = vec();
+    auto count = u32();
+    if (!start || !goal || !count) return std::nullopt;
+    s.start = *start;
+    s.goal = *goal;
+    if (*count > (bytes.size() - at) / 8) return std::nullopt;
+    for (std::uint32_t i = 0; i < *count; ++i) {
+      auto v = vec();
+      if (!v) return std::nullopt;
+      s.path.push_back(*v);
+    }
+    const std::uint8_t *flag = take(1);
+    auto longest = u32();
+    if (!flag || !longest || at != bytes.size()) return std::nullopt;
+    s.had_active_request = *flag != 0;
+    s.max_path_length = *longest;
+    return s;
+  }
+
+  static Vec2 snap_to_grid(Vec2 pos, float tile_size) {
+    if (!(tile_size > 0.f)) return pos;
+    auto axis = [&](float v) {
+      return std::floor(v / tile_size) * tile_size + tile_size * 0.5f;
+    };
+    return {axis(pos.x), axis(pos.y)};
+  }
+
+  static std::deque<Vec2>
+  find_path_grid(Vec2 start, Vec2 end, float tile_size,
+                 const std::function<bool(Vec2)> &is_walkable,
+                 bool diagonals = false) {
+    if (!(tile_size > 0.f) || !is_walkable) return {};
+    const Vec2 from = snap_to_grid(start, tile_size);
+    const Vec2 to = snap_to_grid(end, tile_size);
+    auto neighbors = [&](Vec2 pos) {
+      std::vector<Vec2> out;
+      const Vec2 ortho[4] = {{tile_size, 0}, {-tile_size, 0},
+                             {0, tile_size}, {0, -tile_size}};
+      for (Vec2 d : ortho) out.push_back({pos.x + d.x, pos.y + d.y});
+      if (diagonals)
+        for (float dx : {-tile_size, tile_size})
+          for (float dy : {-tile_size, tile_size})
+            if (is_walkable({pos.x + dx, pos.y}) &&
+                is_walkable({pos.x, pos.y + dy}))
+              out.push_back({pos.x + dx, pos.y + dy});
+      return out;
+    };
+    auto distance = [](Vec2 a, Vec2 b) {
+      return std::hypot(a.x - b.x, a.y - b.y);
+    };
+    return find_path_astar(from, to, is_walkable, neighbors, distance,
+                           distance);
+  }
 
   // Component that provides walkability data (optional)
   struct HasWalkabilityMap : BaseComponent {
@@ -162,7 +297,7 @@ struct pathfinding : developer::Plugin {
       Node *parent = nullptr;
     };
 
-    std::unordered_set<Vec2> visited;
+    std::unordered_set<Vec2, Vec2Hash, Vec2Equal> visited;
     // deque never relocates elements, so &arena.back() stays valid as a parent.
     std::deque<Node> arena;
     std::deque<Node *> queue;
@@ -239,20 +374,22 @@ struct pathfinding : developer::Plugin {
         // Min-heap by f, breaking f-ties toward the smallest Vec2.
         if (a.f != b.f)
           return a.f > b.f;
-        return b.pos < a.pos;
+        if (b.pos.x != a.pos.x)
+          return b.pos.x < a.pos.x;
+        return b.pos.y < a.pos.y;
       }
     };
     std::priority_queue<OpenEntry, std::vector<OpenEntry>, OpenCmp> open_set;
     open_set.push(OpenEntry{static_cast<float>(distance(start, end)), start});
 
-    std::unordered_map<Vec2, Vec2> parent_map;
-    std::unordered_map<Vec2, ScoreValue> g_score;
-    std::unordered_map<Vec2, ScoreValue> f_score;
+    std::unordered_map<Vec2, Vec2, Vec2Hash, Vec2Equal> parent_map;
+    std::unordered_map<Vec2, ScoreValue, Vec2Hash, Vec2Equal> g_score;
+    std::unordered_map<Vec2, ScoreValue, Vec2Hash, Vec2Equal> f_score;
 
     g_score[start] = ScoreValue(0.0f);
     f_score[start] = ScoreValue(distance(start, end));
 
-    auto reconstruct_path = [](std::unordered_map<Vec2, Vec2> &parent_map,
+    auto reconstruct_path = [](std::unordered_map<Vec2, Vec2, Vec2Hash, Vec2Equal> &parent_map,
                                Vec2 current) {
       std::deque<Vec2> path;
       while (parent_map.contains(current)) {
@@ -286,12 +423,15 @@ struct pathfinding : developer::Plugin {
       float current_dist = distance(current, end);
       if (current_dist < 0.5f) {
         auto path = reconstruct_path(parent_map, current);
-        path.push_back(end);
+        if (path.empty() || !Vec2Equal{}(path.back(), end))
+          path.push_back(end);
         return path;
       }
 
       auto neighbors = get_neighbors(current);
       for (const auto &neighbor : neighbors) {
+        if (!is_walkable(neighbor))
+          continue;
         float tentative_g =
             static_cast<float>(g_score[current]) + step(current, neighbor);
         float neighbor_g = static_cast<float>(g_score[neighbor]);
