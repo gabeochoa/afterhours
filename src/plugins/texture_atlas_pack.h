@@ -1,10 +1,8 @@
 #pragma once
 
 #include <algorithm>
-#include <cctype>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <set>
 #include <string>
@@ -13,6 +11,7 @@
 #include "../image.h"
 #include "impostor_atlas.h"
 #include "texture_atlas.h"
+#include "tunable.h"
 
 namespace afterhours {
 
@@ -108,9 +107,8 @@ load_texture_atlas_folder(const std::filesystem::path &folder) {
   for (const auto &entry : std::filesystem::recursive_directory_iterator(
            folder, std::filesystem::directory_options::skip_permission_denied,
            error)) {
-    std::string extension = entry.path().extension().string();
-    for (char &c : extension)
-      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const std::string extension =
+        developer::tunable_detail::lower(entry.path().extension().string());
     if (entry.is_regular_file(error) && extension == ".png")
       paths.push_back(entry.path());
   }
@@ -156,9 +154,8 @@ inline bool write_texture_atlas(const PackedTextureAtlas &packed,
       error);
   manifest.texture =
       error ? png_path.generic_string() : relative.generic_string();
-  std::ofstream out(manifest_path);
-  out << texture_atlas_manifest_json(manifest);
-  if (!out) {
+  if (!files::write_string_atomic(manifest_path,
+                                  texture_atlas_manifest_json(manifest))) {
     log_error("pack_texture_atlas: cannot write '{}'",
               manifest_path.string());
     return false;

@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -18,6 +17,7 @@
 #include "../logging.h"
 #include "../singleton.h"
 #include "../warn_once.h"
+#include "files.h"
 #include "json.h"
 
 namespace afterhours {
@@ -239,15 +239,6 @@ texture_atlas_manifest_json(const TextureAtlasManifest &manifest) {
   return root.dump(2) + "\n";
 }
 
-namespace texture_atlas_detail {
-inline bool texture_loaded(TextureType texture) {
-  OwnedTexture probe(texture);
-  const bool valid = probe.valid();
-  (void)probe.release();
-  return valid && texture.width > 0 && texture.height > 0;
-}
-}
-
 struct TextureAtlas {
   TextureType texture{};
   TextureAtlasManifest manifest;
@@ -317,15 +308,14 @@ struct TextureAtlas {
 // None backend makes no textures; parse directly there.
 inline std::optional<TextureAtlas>
 load_texture_atlas(const std::filesystem::path &manifest_path) {
-  std::ifstream in(manifest_path);
-  if (!in) {
+  const auto text = files::read_string(manifest_path);
+  if (!text) {
     log_error("TextureAtlas: cannot open manifest '{}'",
               manifest_path.string());
     return std::nullopt;
   }
-  const std::string text(std::istreambuf_iterator<char>(in), {});
   auto manifest =
-      parse_texture_atlas_manifest(text, manifest_path.string());
+      parse_texture_atlas_manifest(*text, manifest_path.string());
   if (!manifest)
     return std::nullopt;
 
@@ -337,7 +327,7 @@ load_texture_atlas(const std::filesystem::path &manifest_path) {
     return std::nullopt;
   }
   TextureType texture = load_texture(sheet.string().c_str());
-  if (!texture_atlas_detail::texture_loaded(texture)) {
+  if (!texture_loaded(texture)) {
     log_error("TextureAtlas: failed to load sheet '{}'", sheet.string());
     return std::nullopt;
   }
@@ -416,7 +406,7 @@ private:
       return load_texture_atlas(filename).value_or(TextureAtlas{});
     }
     void unload(TextureAtlas atlas) override {
-      if (texture_atlas_detail::texture_loaded(atlas.texture))
+      if (texture_loaded(atlas.texture))
         unload_texture(atlas.texture);
     }
   } impl;
