@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -44,8 +45,7 @@ struct Preview {
   std::uint64_t payload_size = 0;
   std::string message;
   [[nodiscard]] bool has_header() const {
-    return status == Status::Ok || status == Status::Migrated ||
-           status == Status::TooNew;
+    return status == Status::Ok || status == Status::TooNew;
   }
 };
 
@@ -54,8 +54,8 @@ struct Preview {
 class Envelope {
  public:
   using MigrationFn = std::function<std::optional<Contents>(Contents)>;
-  static constexpr size_t kPrefix = 48;
-  static constexpr std::uint32_t kMaxHeader = 1024 * 1024;
+  static constexpr size_t PREFIX = 48;
+  static constexpr std::uint32_t MAX_HEADER = 1024 * 1024;
 
   explicit Envelope(int current_version, std::string game_id = {})
       : version_(current_version),
@@ -114,12 +114,12 @@ class Envelope {
       out.message = "save payload is larger than this game allows";
       return out;
     }
-    if (bytes.size() < kPrefix + prefix->header_size) {
+    if (bytes.size() < PREFIX + prefix->header_size) {
       out.message = "save is truncated inside its header";
       return out;
     }
-    out.header.assign(bytes.begin() + kPrefix,
-                      bytes.begin() + kPrefix + prefix->header_size);
+    out.header.assign(bytes.begin() + PREFIX,
+                      bytes.begin() + PREFIX + prefix->header_size);
     if (core_hash(out.header) != prefix->header_checksum) {
       out.header.clear();
       out.message = "save header checksum does not match";
@@ -144,7 +144,7 @@ class Envelope {
       return out;
     }
     const auto prefix = parse_prefix(bytes, out.message);
-    const size_t payload_at = kPrefix + prefix->header_size;
+    const size_t payload_at = PREFIX + prefix->header_size;
     if (bytes.size() != payload_at + prefix->payload_size) {
       out.message = bytes.size() < payload_at + prefix->payload_size
                         ? "save payload is truncated"
@@ -160,13 +160,13 @@ class Envelope {
     for (int v = prefix->version; v < version_; ++v) {
       const auto it = migrations_.find(v);
       if (it == migrations_.end()) {
-        out.message = "no migration from version " + std::to_string(v);
+        out.message = std::format("no migration from version {}", v);
         return out;
       }
       auto migrated = it->second(std::move(contents));
       if (!migrated) {
-        out.message = "migration from version " + std::to_string(v) +
-                      " rejected the save";
+        out.message =
+            std::format("migration from version {} rejected the save", v);
         return out;
       }
       contents = std::move(*migrated);
@@ -181,17 +181,17 @@ class Envelope {
     std::ifstream in(path, std::ios::binary);
     if (!in)
       return {Status::Missing, 0, {}, 0, "no save file"};
-    Bytes bytes(kPrefix);
-    in.read(reinterpret_cast<char *>(bytes.data()), kPrefix);
+    Bytes bytes(PREFIX);
+    in.read(reinterpret_cast<char *>(bytes.data()), PREFIX);
     bytes.resize(static_cast<size_t>(in.gcount()));
     std::string message;
     const auto prefix = parse_prefix(bytes, message);
     if (!prefix)
       return {Status::Corrupt, 0, {}, 0, message};
-    bytes.resize(kPrefix + prefix->header_size);
-    in.read(reinterpret_cast<char *>(bytes.data() + kPrefix),
+    bytes.resize(PREFIX + prefix->header_size);
+    in.read(reinterpret_cast<char *>(bytes.data() + PREFIX),
             prefix->header_size);
-    bytes.resize(kPrefix + static_cast<size_t>(in.gcount()));
+    bytes.resize(PREFIX + static_cast<size_t>(in.gcount()));
     return preview(bytes);
   }
 
@@ -225,9 +225,9 @@ class Envelope {
   };
   static std::optional<Prefix> parse_prefix(std::span<const std::uint8_t> b,
                                             std::string &message) {
-    static constexpr std::uint8_t kMagic[8] = {'A', 'F', 'H', 'S',
+    static constexpr std::uint8_t MAGIC[8] = {'A', 'F', 'H', 'S',
                                                 'A', 'V', 'E', 1};
-    if (b.size() < kPrefix || std::memcmp(b.data(), kMagic, 8) != 0) {
+    if (b.size() < PREFIX || std::memcmp(b.data(), MAGIC, 8) != 0) {
       message = "not a save envelope";
       return std::nullopt;
     }
@@ -243,7 +243,7 @@ class Envelope {
     p.header_checksum = get(24, 8);
     p.payload_checksum = get(32, 8);
     p.game = get(40, 8);
-    if (p.version < 1 || p.header_size > kMaxHeader) {
+    if (p.version < 1 || p.header_size > MAX_HEADER) {
       message = "save prefix is not plausible";
       return std::nullopt;
     }

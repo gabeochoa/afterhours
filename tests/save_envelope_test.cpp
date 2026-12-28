@@ -55,7 +55,7 @@ int main() {
   auto row = saves.preview_file(path);
   CHECK(row.has_header() && text_of(row.header) == "Salty Fox, day 3");
   CHECK(row.payload_size == big.size());
-  fs::resize_file(path, Envelope::kPrefix + header.size() + 10);
+  fs::resize_file(path, Envelope::PREFIX + header.size() + 10);
   CHECK(saves.preview_file(path).has_header());
   auto torn = saves.load_file(path);
   CHECK(torn.status == Status::Corrupt);
@@ -64,7 +64,7 @@ int main() {
   flipped.back() ^= 1;
   CHECK(saves.decode(flipped).status == Status::Corrupt);
   Bytes header_flipped = now;
-  header_flipped[Envelope::kPrefix] ^= 1;
+  header_flipped[Envelope::PREFIX] ^= 1;
   CHECK(saves.preview(header_flipped).status == Status::Corrupt);
   const Bytes future = Envelope::encode_at(9, header, world);
   CHECK(saves.preview(future).status == Status::TooNew);
