@@ -343,14 +343,6 @@ inline ShaderType load_shader_source(const ShaderSourceDesc &desc) {
                            desc.fragment ? "<memory>" : "", true, shader, "");
   return shader;
 }
-inline ShaderType load_shader_source(const char *vs_text, const char *fs_text,
-                                     ShaderDialect dialect) {
-  ShaderSourceDesc desc;
-  desc.vertex = vs_text;
-  desc.fragment = fs_text;
-  desc.dialect = dialect;
-  return load_shader_source(desc);
-}
 inline std::string last_shader_compile_error() {
   return PlatformAPI::last_shader_compile_error();
 }
