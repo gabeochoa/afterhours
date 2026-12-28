@@ -35,27 +35,21 @@ endif
 endif
 AH_LANGUAGE ?= c++
 
-ifeq ($(AH_BACKEND),raylib)
-AH_BACKEND_DEFINE := -DAFTER_HOURS_USE_RAYLIB=
-else ifeq ($(AH_BACKEND),sokol)
-AH_BACKEND_DEFINE := -DAFTER_HOURS_USE_SOKOL=
-else ifeq ($(AH_BACKEND),none)
-AH_BACKEND_DEFINE := -DAFTER_HOURS_USE_NONE=
-else ifeq ($(AH_BACKEND),psx)
-AH_BACKEND_DEFINE := -DAFTER_HOURS_USE_PSX=
-else
+AH_DEFINE_raylib := -DAFTER_HOURS_USE_RAYLIB=
+AH_DEFINE_sokol := -DAFTER_HOURS_USE_SOKOL=
+AH_DEFINE_none := -DAFTER_HOURS_USE_NONE=
+AH_DEFINE_psx := -DAFTER_HOURS_USE_PSX=
+AH_BACKEND_DEFINE := $(AH_DEFINE_$(AH_BACKEND))
+ifeq ($(AH_BACKEND_DEFINE),)
 $(error AH_BACKEND is "$(AH_BACKEND)"; use raylib, sokol, none or psx)
 endif
 
-ifeq ($(AH_DEBUG),full)
-AH_DEBUG_FLAGS := -g
-else ifeq ($(AH_DEBUG),modules)
-AH_DEBUG_FLAGS := -gmodules
-else ifeq ($(AH_DEBUG),line)
-AH_DEBUG_FLAGS := -gline-tables-only
-else ifeq ($(AH_DEBUG),none)
-AH_DEBUG_FLAGS := -g0
-else
+AH_FLAGS_full := -g
+AH_FLAGS_modules := -gmodules
+AH_FLAGS_line := -gline-tables-only
+AH_FLAGS_none := -g0
+AH_DEBUG_FLAGS := $(AH_FLAGS_$(AH_DEBUG))
+ifeq ($(AH_DEBUG_FLAGS),)
 $(error AH_DEBUG is "$(AH_DEBUG)"; use full, modules, line or none)
 endif
 # yyjson is C and has no PCH to put types in.
