@@ -3,6 +3,7 @@
 
 #include "../logging.h"
 #include "key_codes.h"
+#include "ui/text_units.h"
 #include "wheel_delta.h"
 
 #include <algorithm>
@@ -592,32 +593,12 @@ inline void push_char(int codepoint) {
 }
 
 inline bool push_text(std::string_view text) {
-  std::vector<int> codepoints;
-  for (size_t i = 0; i < text.size();) {
-    const auto lead = static_cast<unsigned char>(text[i]);
-    const int len = lead < 0x80 ? 1
-                    : (lead & 0xE0) == 0xC0 ? 2
-                    : (lead & 0xF0) == 0xE0 ? 3
-                    : (lead & 0xF8) == 0xF0 ? 4
-                                            : 0;
-    if (len == 0 || i + len > text.size())
-      return false;
-    int cp = len == 1 ? lead : lead & (0x7F >> len);
-    for (int k = 1; k < len; ++k) {
-      const auto b = static_cast<unsigned char>(text[i + k]);
-      if ((b & 0xC0) != 0x80)
-        return false;
-      cp = (cp << 6) | (b & 0x3F);
-    }
-    constexpr int min_for_len[] = {0, 0, 0x80, 0x800, 0x10000};
-    if (cp < min_for_len[len] || cp > 0x10FFFF ||
-        (cp >= 0xD800 && cp <= 0xDFFF))
-      return false;
-    codepoints.push_back(cp);
-    i += len;
-  }
-  for (int cp : codepoints)
-    push_char(cp);
+  // text_units is std-only and already strict RFC 3629; translation.h
+  // decodes through the same detail helper.
+  if (!ui::is_valid_utf8(text))
+    return false;
+  for (size_t i = 0; i < text.size();)
+    push_char(static_cast<int>(ui::text_units_detail::decode(text, i)));
   return true;
 }
 
