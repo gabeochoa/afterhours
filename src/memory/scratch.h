@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <new>
 #include <vector>
 
@@ -81,11 +82,7 @@ template <typename T> struct ScratchAllocator {
       if (!p) throw std::bad_alloc();
       return static_cast<T *>(p);
     }
-    if constexpr (alignof(T) > __STDCPP_DEFAULT_NEW_ALIGNMENT__)
-      return static_cast<T *>(
-          ::operator new(bytes, std::align_val_t(alignof(T))));
-    else
-      return static_cast<T *>(::operator new(bytes));
+    return std::allocator<T>{}.allocate(n);
   }
 
   void deallocate(T *p, std::size_t n) noexcept {
@@ -95,10 +92,7 @@ template <typename T> struct ScratchAllocator {
       detail::scratch_unmap(p, bytes);
       return;
     }
-    if constexpr (alignof(T) > __STDCPP_DEFAULT_NEW_ALIGNMENT__)
-      ::operator delete(p, bytes, std::align_val_t(alignof(T)));
-    else
-      ::operator delete(p, bytes);
+    std::allocator<T>{}.deallocate(p, n);
   }
 
   template <typename U>
