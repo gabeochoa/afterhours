@@ -108,16 +108,13 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
                config.icon_source_rect.value(), icon_config);
         return;
       }
-      Color build_color = ctx.theme.font;
-      if (config.text_color_usage == Theme::Usage::Custom &&
-          config.custom_text_color.has_value())
-        build_color = config.custom_text_color.value();
-      else if (Theme::is_valid(config.text_color_usage))
-        build_color = ctx.theme.from_usage(config.text_color_usage);
-      else if (config.auto_text_color)
-        build_color = colors::auto_text_color(
-            config.resolve_background_color(ctx.theme), ctx.theme.font,
-            ctx.theme.darkfont);
+      Color build_color =
+          config.explicit_text_color(ctx.theme)
+              .value_or(config.auto_text_color
+                            ? colors::auto_text_color(
+                                  config.resolve_background_color(ctx.theme),
+                                  ctx.theme.font, ctx.theme.darkfont)
+                            : ctx.theme.font);
       const EntityID control_id = entity.id;
       const IconDrawFn draw = config.icon_draw;
       icon_config.with_transparent_bg().with_on_draw_fg(

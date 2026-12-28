@@ -1403,6 +1403,17 @@ struct ComponentConfig {
 
   // Resolve the effective background color from color_usage / custom_color.
   // Falls back to Primary if no usage is set.
+  // The explicit text colour, if one was asked for; apply_label and drawn
+  // icons share it so an icon can't drift from the words beside it.
+  std::optional<Color> explicit_text_color(const Theme &theme) const {
+    if (text_color_usage == Theme::Usage::Custom &&
+        custom_text_color.has_value())
+      return custom_text_color;
+    if (Theme::is_valid(text_color_usage))
+      return theme.from_usage(text_color_usage, disabled);
+    return std::nullopt;
+  }
+
   Color resolve_background_color(const Theme &theme) const {
     if (color_usage == Theme::Usage::Custom && custom_color.has_value()) {
       // Matches the live path in component_init.h; this one only feeds variants.
