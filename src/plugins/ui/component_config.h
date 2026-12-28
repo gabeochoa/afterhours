@@ -138,6 +138,16 @@ struct ValueMotion {
   float period = 1.0f;        // one indeterminate sweep, DelayedBusy's pace
 };
 
+// Interaction feedback for one widget, turned into motion rules by the
+// ui_motion bridge. Extensions rather than fields, and plain data, because
+// config is a leaf and already large.
+struct PressScale {
+  float scale = 1.f;
+};
+struct HoverMotion {
+  float seconds = 0.15f;
+};
+
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;
   ComponentSize size = ComponentSize(pixels(default_component_size.x),
@@ -182,6 +192,7 @@ struct ComponentConfig {
   Theme::Usage color_usage = Theme::Usage::Default;
   std::optional<Color> custom_color;
   std::optional<Color> hover_color; // Per-component hover background override
+  std::optional<Color> pressed_color;
   std::optional<bool> skip_hover_override;
   std::optional<Vector2Type> bg_inset;
   // Text color settings (explicit override)
@@ -354,6 +365,26 @@ struct ComponentConfig {
   static constexpr const char *DEFAULT_DROPDOWN_OPEN = " ^";
   std::optional<std::string> dropdown_open_indicator;
   std::optional<std::string> dropdown_closed_indicator;
+  // Width of a dropdown's label child. Unset keeps the old even split with
+  // the trigger; set, the trigger takes whatever the label leaves.
+  std::optional<Size> dropdown_label_width;
+
+  // The widget animates its own state changes (a dropdown tray's presence,
+  // a tab indicator's glide, and so on). Off by default: the capability
+  // lands first, and flipping what twenty vendoring projects see is its own
+  // reviewed change.
+  bool widget_motion = false;
+
+  // A toggle_switch whose whole row is the target: at least 44px tall, the
+  // track sized in h720 units, and the track lightened while the row is
+  // hovered. Separate from widget_motion, because a bigger hit target is
+  // not an animation.
+  bool toggle_row_target = false;
+
+  // A slider thumb of this size whatever the track width is, with the row
+  // standing at least 44px tall for the drag. Unset keeps the old handle,
+  // which is a quarter of the track and compresses as the track narrows.
+  std::optional<Size> slider_fixed_thumb;
 
   // Text area (multiline) configuration
   std::optional<Size> text_area_line_height; // Line height (default: 20px)
@@ -558,6 +589,24 @@ struct ComponentConfig {
     hover_color = color;
     return *this;
   }
+  // Painted while the widget is both active and hot, so sliding off a pressed
+  // button clears it the way the click itself would not fire.
+  ComponentConfig &with_custom_pressed_bg(Color color) {
+    pressed_color = color;
+    return *this;
+  }
+  // Scale while pressed, overriding Theme::press_scale. 1 opts this widget
+  // out of a theme that turned it on. Needs ui_motion.h, which wires the
+  // on_press rule.
+  ComponentConfig &with_press_scale(float scale) {
+    extensions.push_back(PressScale{scale});
+    return *this;
+  }
+  // Crossfade the hover background instead of swapping it. Also ui_motion.
+  ComponentConfig &with_hover_motion(float seconds = 0.15f) {
+    extensions.push_back(HoverMotion{seconds});
+    return *this;
+  }
   ComponentConfig &with_skip_hover_override(bool skip = true) {
     skip_hover_override = skip;
     return *this;
@@ -637,6 +686,17 @@ struct ComponentConfig {
     dropdown_chevron = style;
     return *this;
   }
+  /// A thumb that stays this size on any track, instead of a quarter of
+  /// whatever width it was given. The value maps over the track minus the
+  /// thumb, and the row stands at least 44px tall so the drag has room.
+  /// A screen-percent size is read against the screen height, or the thumb
+  /// would be an ellipse: layout resolves x against the width.
+  ComponentConfig &with_fixed_slider_thumb(Size thumb = h720(20.0f)) {
+    if (thumb.dim == Dim::ScreenPercent)
+      thumb.screen_reference = ScreenReference::Height;
+    slider_fixed_thumb = thumb;
+    return *this;
+  }
 
   ComponentConfig &with_escape_blurs(bool blur = true) {
     text_escape_blurs = blur;
@@ -660,6 +720,20 @@ struct ComponentConfig {
                                             const std::string &open) {
     dropdown_closed_indicator = closed;
     dropdown_open_indicator = open;
+    return *this;
+  }
+  ComponentConfig &with_dropdown_label_width(Size width) {
+    dropdown_label_width = width;
+    return *this;
+  }
+  /// Animate this widget's own state changes. Reduced motion still applies:
+  /// transforms land and opacity or colour keeps a short fade.
+  ComponentConfig &with_widget_motion(bool on = true) {
+    widget_motion = on;
+    return *this;
+  }
+  ComponentConfig &with_toggle_row_target(bool on = true) {
+    toggle_row_target = on;
     return *this;
   }
 
@@ -1743,6 +1817,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     // Colour and corner detail
     if (overrides.hover_color.has_value())
       merged.hover_color = overrides.hover_color;
+    if (overrides.pressed_color.has_value())
+      merged.pressed_color = overrides.pressed_color;
     if (overrides.skip_hover_override.has_value())
       merged.skip_hover_override = overrides.skip_hover_override;
     if (overrides.bg_inset.has_value())
@@ -1838,6 +1914,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.dropdown_chevron = overrides.dropdown_chevron;
     if (!overrides.debug_name_prefix.empty())
       merged.debug_name_prefix = overrides.debug_name_prefix;
+    if (overrides.slider_fixed_thumb.has_value())
+      merged.slider_fixed_thumb = overrides.slider_fixed_thumb;
     if (overrides.toggle_on_indicator.has_value())
       if (merged.toggle_on_indicator != overrides.toggle_on_indicator) merged.toggle_on_indicator = overrides.toggle_on_indicator;
     if (overrides.toggle_off_indicator.has_value())
@@ -1846,6 +1924,12 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       if (merged.dropdown_open_indicator != overrides.dropdown_open_indicator) merged.dropdown_open_indicator = overrides.dropdown_open_indicator;
     if (overrides.dropdown_closed_indicator.has_value())
       if (merged.dropdown_closed_indicator != overrides.dropdown_closed_indicator) merged.dropdown_closed_indicator = overrides.dropdown_closed_indicator;
+    if (overrides.dropdown_label_width.has_value())
+      merged.dropdown_label_width = overrides.dropdown_label_width;
+    if (overrides.widget_motion)
+      merged.widget_motion = true;
+    if (overrides.toggle_row_target)
+      merged.toggle_row_target = true;
 
     // Button and icon
     if (overrides.button_variant != ButtonVariant::Filled)

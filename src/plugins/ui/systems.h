@@ -170,7 +170,8 @@ static inline RectangleType hit_rect(const Entity &entity,
 
 static inline bool point_in_hit_rect(const Entity &entity,
                                      const UIComponent &component,
-                                     const input::MousePosition &pos) {
+                                     const input::MousePosition &pos,
+                                     float extra_pad = 0.f) {
   RectangleType rect = component.rect();
   if (entity.has<HasUIModifiers>())
     rect = entity.get<HasUIModifiers>().apply_modifier(rect);
@@ -180,6 +181,15 @@ static inline bool point_in_hit_rect(const Entity &entity,
     rect.y -= pad.pad_y;
     rect.width += pad.pad_x * 2.f;
     rect.height += pad.pad_y * 2.f;
+  }
+  // Click hysteresis, expanded before the transform so a rotated widget
+  // grows along its own axes. The clip below still wins: a row scrolled out
+  // of its viewport does not get to keep a press.
+  if (extra_pad > 0.f) {
+    rect.x -= extra_pad;
+    rect.y -= extra_pad;
+    rect.width += extra_pad * 2.f;
+    rect.height += extra_pad * 2.f;
   }
   const WorldTransform world = resolve_world_transform(entity, rect);
   rect = world.rect;
@@ -914,6 +924,28 @@ struct ResolveHitTarget : SystemWithUIContext<> {
     const bool hot_locked = context->mouse.left_down &&
                             locked_active != context->ROOT &&
                             locked_active != context->FAKE;
+    // Opt-in hysteresis: a pressed widget stays hot a little past its edge,
+    // stops being hot once you have clearly dragged away, and takes the click
+    // back if you return. Without it the press stays hot however far you go,
+    // so a button you abandoned still looks pressed.
+    if (const auto pad = context->theme.click_hysteresis_px;
+        pad.has_value() && locked_active != context->ROOT &&
+        locked_active != context->FAKE) {
+      OptEntity active = UICollectionHolder::getEntityForID(locked_active);
+      const bool inside =
+          active.valid() && active.asE().has<UIComponent>() &&
+          is_candidate(active.asE(), active.asE().get<UIComponent>()) &&
+          detail::point_in_hit_rect(active.asE(),
+                                    active.asE().get<UIComponent>(),
+                                    context->mouse.pos, std::max(*pad, 0.f));
+      if (context->mouse.left_down) {
+        // Nothing else becomes hot mid-press either way.
+        context->set_hot(inside ? locked_active : context->ROOT);
+        return;
+      }
+      if (inside)
+        winner = locked_active; // released in the margin: still its click
+    }
     context->set_hot(hot_locked ? locked_active : winner);
     // The condition active_if_mouse_inside used: claim on press only, and
     // never steal from a press already in flight. active deliberately persists

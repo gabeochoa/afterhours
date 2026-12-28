@@ -480,6 +480,16 @@ struct Theme {
 
   ClickActivationMode click_activation_mode = ClickActivationMode::Press;
 
+  // Interaction feedback, all off by default. Flipping any of these for every
+  // app is a defaults decision; this is only the capability, and the motion
+  // ones need ui_motion.h to wire their tracks.
+  float press_scale = 1.0f;        // e.g. 0.97 while a widget is pressed
+  float hover_motion_seconds = 0.f; // e.g. 0.15 to crossfade hover
+  bool focus_ring_motion = false;   // ring springs between widgets
+  // How far past its hit rect a pressed widget stays hot, e.g. 10. Unset
+  // keeps the old lock, where a press stays hot however far you drag.
+  std::optional<float> click_hysteresis_px;
+
   float text_area_line_height_ratio = 0.f; // 0 = fixed 20px text-area row
                                            // height; >0 = ratio x font size
 
@@ -617,6 +627,77 @@ struct Theme {
     return font_sizing.get(FontSizing::Tier::Large);
   }
   float font_size_xl() const { return font_sizing.get(FontSizing::Tier::XL); }
+
+
+  // The theme partway between two others, for a dark/light switch or a screen
+  // that changes mood. Colours and metrics travel; the things that cannot --
+  // fonts, highlight and activation modes, the on/off switches -- change at
+  // the halfway point, because half a font is not a font. The ends are exact,
+  // optional fields included.
+  static Theme lerp(const Theme &a, const Theme &b, float t) {
+    t = std::isfinite(t) ? std::clamp(t, 0.f, 1.f) : 0.f;
+    if (t <= 0.f)
+      return a;
+    if (t >= 1.f)
+      return b;
+    Theme out = t < 0.5f ? a : b; // the discrete fields
+    auto colour = [t](Color x, Color y) { return colors::mix(x, y, t); };
+    auto num = [t](float x, float y) { return x + (y - x) * t; };
+    out.font = colour(a.font, b.font);
+    out.darkfont = colour(a.darkfont, b.darkfont);
+    out.font_muted = colour(a.font_muted, b.font_muted);
+    out.background = colour(a.background, b.background);
+    out.surface = colour(a.surface, b.surface);
+    out.primary = colour(a.primary, b.primary);
+    out.secondary = colour(a.secondary, b.secondary);
+    out.accent = colour(a.accent, b.accent);
+    out.error = colour(a.error, b.error);
+    out.success = colour(a.success, b.success);
+    out.warning = colour(a.warning, b.warning);
+    out.focus = colour(a.focus, b.focus);
+    out.selection = colour(a.selection, b.selection);
+    // Effective values, so a theme that derived its border and one that named
+    // it meet in the middle instead of jumping when the optional appears.
+    out.border = colour(a.control_border(), b.control_border());
+    out.border_muted = colour(a.subtle_border(), b.subtle_border());
+    out.surface_raised = colour(a.raised_surface(), b.raised_surface());
+    out.panel_corner_radius = num(a.panel_corner_radius, b.panel_corner_radius);
+    out.divider_min_hit_thickness =
+        num(a.divider_min_hit_thickness, b.divider_min_hit_thickness);
+    out.focus_ring_thickness = num(a.focus_ring_thickness, b.focus_ring_thickness);
+    out.focus_ring_offset = num(a.focus_ring_offset, b.focus_ring_offset);
+    out.press_scale = num(a.press_scale, b.press_scale);
+    out.hover_motion_seconds = num(a.hover_motion_seconds, b.hover_motion_seconds);
+    if (a.click_hysteresis_px || b.click_hysteresis_px)
+      out.click_hysteresis_px =
+          num(a.click_hysteresis_px.value_or(0.f),
+              b.click_hysteresis_px.value_or(0.f));
+    out.text_area_line_height_ratio =
+        num(a.text_area_line_height_ratio, b.text_area_line_height_ratio);
+    out.disabled_opacity = num(a.disabled_opacity, b.disabled_opacity);
+    out.ui_scale = num(a.ui_scale, b.ui_scale);
+    out.text_scale = num(a.text_scale, b.text_scale);
+    out.text_inset = {num(a.text_inset.x, b.text_inset.x),
+                      num(a.text_inset.y, b.text_inset.y)};
+    out.min_font_size_warn_720p =
+        num(a.min_font_size_warn_720p, b.min_font_size_warn_720p);
+    // Sizes travel even though the face doesn't. Negative is FontSizing's
+    // "interpolated" marker, which is exactly what these now are.
+    out.font_sizing.small = -num(a.font_sizing.get(FontSizing::Tier::Small),
+                                 b.font_sizing.get(FontSizing::Tier::Small));
+    out.font_sizing.medium = -num(a.font_sizing.get(FontSizing::Tier::Medium),
+                                  b.font_sizing.get(FontSizing::Tier::Medium));
+    out.font_sizing.large = -num(a.font_sizing.get(FontSizing::Tier::Large),
+                                 b.font_sizing.get(FontSizing::Tier::Large));
+    out.font_sizing.xl = -num(a.font_sizing.get(FontSizing::Tier::XL),
+                              b.font_sizing.get(FontSizing::Tier::XL));
+    out.roundness = num(a.roundness, b.roundness);
+    if (a.corner_radius && b.corner_radius)
+      out.corner_radius = num(*a.corner_radius, *b.corner_radius);
+    out.segments = static_cast<int>(std::lround(
+        num(static_cast<float>(a.segments), static_cast<float>(b.segments))));
+    return out;
+  }
 
   // Builder pattern - use Theme::create() to start building
   class Builder;

@@ -122,6 +122,7 @@ ALL_TESTS := \
 	sprite_animation_test \
 	reveal_test \
 	motion_config_test \
+	widget_motion_test \
 	reduced_motion_test \
 	gesture_availability_test \
 	appearance_test \
@@ -413,6 +414,7 @@ lighting_zones_test \
 	delayed_busy_test \
 	progress_bar_test \
 	progress_motion_test \
+	interaction_motion_test \
 	psx_budget_test \
 	psx_backend_test \
 	pagination_test \

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -130,6 +131,36 @@ static inline RectangleType fill_rect_for(const Entity &entity,
 // fill; without one, every stop takes the flat fill's own tint, which keeps
 // the gradient a gradient. Nothing paints when every stop ended up
 // transparent, as with a transparent flat fill.
+// Pressed is active AND hot, so sliding off a held button clears the paint
+// on the same terms the click would not fire. Only a named pressed colour
+// counts: there is no derived default to repaint existing apps with.
+template <typename InputAction>
+static inline std::optional<Color>
+pressed_background_for(const UIContext<InputAction> &context,
+                       const Entity &entity) {
+  if (!context.is_active(entity.id) || !context.is_hot(entity.id) ||
+      !entity.has<HasColor>() ||
+      !entity.get<HasColor>().pressed_color.has_value())
+    return {};
+  return entity.get<HasColor>().pressed_bg();
+}
+
+// The flat fill, resolved once for both renderers. Pressed beats hover, and
+// it paints in either highlight mode: FollowsMostRecentInput makes the ring
+// the only hover highlight, but a press is an action, not a highlight.
+template <typename InputAction>
+static inline Color background_for(const UIContext<InputAction> &context,
+                                   const Entity &entity) {
+  if (const auto pressed = pressed_background_for(context, entity))
+    return *pressed;
+  Color col = entity.get<HasColor>().color();
+  if (context.theme.highlight_mode == HighlightMode::Split &&
+      context.is_hot(entity.id) &&
+      !entity.get<HasColor>().skip_hover_override)
+    col = entity.get<HasColor>().hover_bg();
+  return col;
+}
+
 template <typename InputAction>
 static inline std::optional<GradientFill>
 gradient_fill_for(const UIContext<InputAction> &context, const Entity &entity,
@@ -139,7 +170,10 @@ gradient_fill_for(const UIContext<InputAction> &context, const Entity &entity,
   GradientFill fill = entity.get<HasGradient>();
   const bool skip_hover = entity.has<HasColor>() &&
                           entity.get<HasColor>().skip_hover_override;
-  if (context.theme.highlight_mode == HighlightMode::Split &&
+  if (const auto pressed = pressed_background_for(context, entity)) {
+    fill.from = fill.to = *pressed;
+    fill.inner_stops.clear();
+  } else if (context.theme.highlight_mode == HighlightMode::Split &&
       context.is_hot(entity.id) && !skip_hover) {
     const std::optional<Color> hover_color =
         entity.has<HasColor>() ? entity.get<HasColor>().hover_color
@@ -387,6 +421,14 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
   if (entity.has<HasUIModifiers>())
     ring.rect = entity.get<HasUIModifiers>().apply_modifier(ring.rect);
   ring.rect = detail::apply_ancestor_transform(entity, ring.rect);
+  // A ring in transit is somewhere between two widgets. The bridge only
+  // leaves this here while its spring is running, so a settled ring takes
+  // exactly the path it always did, clipping and rotation included.
+  if (entity.has<HasTravelingFocusRing>()) {
+    const RectangleType travelling = entity.get<HasTravelingFocusRing>().rect;
+    if (travelling.width > 0.f && travelling.height > 0.f)
+      ring.rect = travelling;
+  }
 
   // No HasRoundedCorners means square, the same reading the fill uses. Falling
   // back to the theme here instead drew a rounded ring inside a square border
@@ -452,6 +494,12 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
   for (size_t i = context.render_cmds.size(); i > 0; --i) {
     const auto &cmd = context.render_cmds[i - 1];
     if (!descendants.contains(cmd.id)) continue;
+    if (entity.has<HasTravelingFocusRing>())
+      // Between widgets it belongs to neither one's clip or rotation.
+      return FocusPaint{*ring, entity.id, i - 1, cmd.layer, 0.f,
+                        {ring->rect.x + ring->rect.width * .5f,
+                         ring->rect.y + ring->rect.height * .5f},
+                        {}};
     const auto [has_clip, clip] =
         compute_intersected_clip_rect(entity, /*include_self=*/false);
     RectangleType widget = cmp.rect();
@@ -1195,6 +1243,33 @@ resolved_text_origin(const Entity &entity,
   };
 }
 
+// Draw the first `t` of a polyline, measured along its length rather than
+// per segment, so a check mark's long arm takes longer than its short one.
+// Both renderers pass their own line sink, exactly as they do for HasLine.
+template <typename DrawLine>
+void draw_partial(std::span<const Vector2Type> path, float t, float thickness,
+                  Color color, DrawLine draw) {
+  if (path.size() < 2 || t <= 0.f)
+    return;
+  float total = 0.f;
+  for (size_t i = 1; i < path.size(); ++i)
+    total += std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+  float left = total * std::clamp(t, 0.f, 1.f);
+  for (size_t i = 1; i < path.size() && left > 0.f; ++i) {
+    const float length =
+        std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+    if (length <= 0.f)
+      continue;
+    const float take = std::min(left, length);
+    const float u = take / length;
+    draw(path[i - 1],
+         Vector2Type{path[i - 1].x + (path[i].x - path[i - 1].x) * u,
+                     path[i - 1].y + (path[i].y - path[i - 1].y) * u},
+         thickness, color);
+    left -= take;
+  }
+}
+
 template <typename DrawLine>
 void render_checkbox_mark(RectangleType rect, const HasLabel &style,
                           const HasCheckboxMark &mark, const Theme &theme,
@@ -1219,8 +1294,8 @@ void render_checkbox_mark(RectangleType rect, const HasLabel &style,
   const Vector2Type end{x + size * .82f, y + size * .25f};
   const float thickness = std::max(0.f, mark.thickness.value_or(size / 11.f));
   if (thickness <= 0.f) return;
-  draw(start, joint, thickness, color);
-  draw(joint, end, thickness, color);
+  const Vector2Type path[] = {start, joint, end};
+  draw_partial(path, mark.progress, thickness, color, draw);
 }
 
 // For the free draw helpers, which are not handed a context. ThemeDefaults is
@@ -2202,15 +2277,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                                         fill->horizontal);
     }
     if (entity.has<HasColor>() && !entity.has<HasGradient>()) {
-      Color col = entity.template get<HasColor>().color();
-
-      // In FollowsMostRecentInput the ring is the only highlight, so skip the
-      // hover fill entirely (mouse and keyboard render identically).
-      if (context.theme.highlight_mode == HighlightMode::Split &&
-          context.is_hot(entity.id) &&
-          !entity.template get<HasColor>().skip_hover_override) {
-        col = entity.template get<HasColor>().hover_bg();
-      }
+      Color col = detail::background_for(context, entity);
 
       if (effective_opacity < 1.0f) {
         col = colors::opacity_pct(col, effective_opacity);
@@ -2892,15 +2959,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     // Background color
     if (entity.has<HasColor>() && !entity.has<HasGradient>()) {
-      Color col = entity.template get<HasColor>().color();
-
-      // In FollowsMostRecentInput the ring is the only highlight, so skip the
-      // hover fill entirely (mouse and keyboard render identically).
-      if (context.theme.highlight_mode == HighlightMode::Split &&
-          context.is_hot(entity.id) &&
-          !entity.template get<HasColor>().skip_hover_override) {
-        col = entity.template get<HasColor>().hover_bg();
-      }
+      Color col = detail::background_for(context, entity);
 
       if (effective_opacity < 1.0f) {
         col = colors::opacity_pct(col, effective_opacity);

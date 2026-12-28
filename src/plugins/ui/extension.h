@@ -34,6 +34,9 @@ struct InitHookInputs {
   bool hot = false;
   bool active = false;
   bool focus = false;
+  // The widget the ring is drawn on, which is not always the focused one:
+  // clusters and trays move it, and :focus-visible hides it.
+  bool visual_focus = false;
 };
 inline InitHookInputs &current_init_inputs() {
   static thread_local InitHookInputs inputs;
@@ -43,7 +46,8 @@ inline InitHookInputs &current_init_inputs() {
 template <typename Ctx>
 inline void run_init_hooks(Ctx &ctx, Entity &entity, const ComponentConfig &config) {
   current_init_inputs() = {ctx.was_hot(entity.id), ctx.was_active(entity.id),
-                           ctx.has_focus(entity.id)};
+                           ctx.has_focus(entity.id),
+                           ctx.visual_focus_id == entity.id};
   for (const InitHook &hook : init_hooks())
     hook(static_cast<void *>(&ctx), entity, config);
 }
@@ -61,7 +65,8 @@ template <typename Ctx>
 inline void run_post_init_hooks(Ctx &ctx, Entity &entity,
                                 const ComponentConfig &config) {
   current_init_inputs() = {ctx.was_hot(entity.id), ctx.was_active(entity.id),
-                           ctx.has_focus(entity.id)};
+                           ctx.has_focus(entity.id),
+                           ctx.visual_focus_id == entity.id};
   for (const InitHook &hook : post_init_hooks())
     hook(static_cast<void *>(&ctx), entity, config);
 }
@@ -73,6 +78,14 @@ inline std::vector<UIExtensionSystemFactory> &ui_extension_system_factories() {
 
 inline void register_ui_extension_system(UIExtensionSystemFactory factory) {
   ui_extension_system_factories().push_back(std::move(factory));
+}
+
+// Whoever gets there first installs the one system that advances entity
+// tracks in the UI tree. Several headers want it, and two copies would
+// advance every animation twice a frame.
+inline bool &track_advance_registered() {
+  static bool v = false;
+  return v;
 }
 
 template <typename T>
