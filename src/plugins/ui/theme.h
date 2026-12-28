@@ -40,6 +40,15 @@ enum class ClickActivationMode {
 //     drives the ring to the hovered widget; keyboard nav keeps it until the
 //     mouse moves again; the separate hover fill is suppressed so both inputs
 //     render identically.
+/// Optional per field, resolving component then theme then off.
+struct FocusRingStyle {
+  std::optional<float> halo_spread;
+  std::optional<Color> halo_color;  // unset: focus colour at low alpha
+  std::optional<float> hover_offset; // positive insets, negative outsets
+  std::optional<float> brightness;  // 0..1 white lift
+  std::optional<float> transition_seconds; // on UIContext::dt; instant snaps
+};
+
 enum class HighlightMode {
   Split,
   FollowsMostRecentInput,
@@ -477,6 +486,7 @@ struct Theme {
       4.0f; // Distance from element edge to focus ring. Positive insets (ring
             // inside bounds); negative outsets, for a halo around small
             // controls. Set focus_ring_thickness to 0 to disable the ring.
+  FocusRingStyle focus_ring_style;
 
   ClickActivationMode click_activation_mode = ClickActivationMode::Press;
 

@@ -276,6 +276,7 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
     context.render_cmds.clear();
     context.focus_order.clear();
     context.dt = dt;
+    context.frame_index++;
     context.last_action = InputAction::None;
     context.last_action_modifiers = 0;
     // Before anything builds UI, so teardown cannot free what is iterating.
