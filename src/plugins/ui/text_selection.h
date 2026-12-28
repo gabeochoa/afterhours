@@ -152,11 +152,12 @@ inline const std::vector<TextRunLine> *lookup(std::uint64_t key) {
   return &it->second->lines;
 }
 
-inline void subscribe_to_memory_pressure();
+inline void clear();
 
 inline const std::vector<TextRunLine> &store(std::uint64_t key,
                                              std::vector<TextRunLine> lines) {
-  subscribe_to_memory_pressure();
+  memory_pressure::subscribe_once_from(memory_pressure::Level::Warning,
+                                       [] { clear(); });
   auto &idx = index();
   const auto dup = idx.find(key);
   if (dup != idx.end()) {
@@ -175,12 +176,6 @@ inline const std::vector<TextRunLine> &store(std::uint64_t key,
 inline void clear() {
   lru().clear();
   index().clear();
-}
-
-inline void subscribe_to_memory_pressure() {
-  memory_pressure::subscribe_once([](memory_pressure::Level level) {
-    if (level != memory_pressure::Level::Normal) clear();
-  });
 }
 
 } // namespace wrap_memo

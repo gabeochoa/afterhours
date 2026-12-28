@@ -61,6 +61,13 @@ template <class F> void subscribe_once(F handler) {
   (void)done;
 }
 
+// Caches: subscribe once, run clear at minimum or worse.
+template <class F> void subscribe_once_from(Level minimum, F clear) {
+  subscribe_once([minimum, clear = std::move(clear)](Level level) {
+    if (level >= minimum) clear();
+  });
+}
+
 inline bool unsubscribe(SubscriptionId id) {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);

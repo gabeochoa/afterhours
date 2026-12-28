@@ -129,10 +129,12 @@ inline bool lookup(const Key &key, Vector2Type &out) {
   return true;
 }
 
-inline void subscribe_to_memory_pressure();
+inline void clear();
 
 inline void store(const Key &key, const Vector2Type &size) {
-  subscribe_to_memory_pressure();
+  // clear(), not invalidate(): bump looks like font reload.
+  memory_pressure::subscribe_once_from(memory_pressure::Level::Warning,
+                                       [] { clear(); });
   auto &idx = index();
   const auto existing = idx.find(key.hash);
   if (existing != idx.end()) {
@@ -164,13 +166,6 @@ inline std::uint64_t &generation() {
 inline void invalidate() {
   clear();
   generation()++;
-}
-
-// clear(), not invalidate(): bump looks like font reload.
-inline void subscribe_to_memory_pressure() {
-  memory_pressure::subscribe_once([](memory_pressure::Level level) {
-    if (level != memory_pressure::Level::Normal) clear();
-  });
 }
 
 } // namespace measure_memo
