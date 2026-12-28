@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <atomic>
 
+#include "bitwise.h"
+
 namespace afterhours::input_activity {
 
 // Non-consuming: bits=edges/queues, held=levels.
@@ -16,18 +18,6 @@ enum class Bits : std::uint32_t {
   Window = 1u << 4,
 };
 
-constexpr Bits operator|(Bits a, Bits b) {
-  return static_cast<Bits>(static_cast<std::uint32_t>(a) |
-                           static_cast<std::uint32_t>(b));
-}
-constexpr Bits operator&(Bits a, Bits b) {
-  return static_cast<Bits>(static_cast<std::uint32_t>(a) &
-                           static_cast<std::uint32_t>(b));
-}
-constexpr Bits &operator|=(Bits &a, Bits b) {
-  a = a | b;
-  return a;
-}
 constexpr bool any(Bits bits) { return bits != Bits::None; }
 constexpr bool contains(Bits bits, Bits flag) {
   return (bits & flag) != Bits::None;
