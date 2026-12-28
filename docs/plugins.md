@@ -166,6 +166,12 @@ Text commands such as `type`, `expect_text` and the value in `expect_input_text`
 
 `wait SECONDS` and `wait_until SECONDS cmd ...` count the host's `dt`, so `--time-scale 4` makes them four times faster in real time and a slow headless tick makes them slower. That is right for anything the frame loop drives. A thread, subprocess or socket keeps real time instead, so use `wait_wall SECONDS` to pause the script for that long on `steady_clock`, or `wait_until_wall SECONDS cmd ...` to retry a check until a real-time deadline. Frames keep running during both. The per-script timeout pauses until the deadline, and `is_idle_waiting()` stays false, so the host renders every frame. An expired `wait_until_wall` fails the script with the last mismatch, e.g. `wait_until_wall 2s: worker still busy`. A custom handler that calls `retry()` inside one is not timed out after 30 frames.
 
+## E2E dispatch: checks share a frame, knobs run in order
+
+A tick dispatches one barrier, or one same-kind run (cap 64). Adjacent positive retrying reads — `expect_text`, `assert_ui`, `expect_input_text` and the rest of the list in `runner.h` — dispatch together and settle once, each retrying and timing out on its own budget while dispatch holds behind the run. Absence, `assert_no_overflow`, screenshots, dumps, `wait_until`, input and unknown names are barriers: absence at an earlier frame is a weaker claim, and overflow fails on the first fresh render instead of retrying.
+
+`declare_check_command("expect_panes")` promises a handler system retries on a read and mutates nothing a neighbour can see. `register_instant_command("set_fixture", fn)` is for knobs: the runner calls it synchronously in script order, and an instant command that asks to retry fails by name. Knob and check runs never share a tick, `wait_frames 0` is a no-op, slow mode stays one at a time, and `set_batch_dispatch(false)` is the way back. A script relying on a settle frame between two checks should say `wait_frames`.
+
 ## E2E running commands
 
 Checks retry, but a command with side effects, such as walking somewhere while a key is held, needs to start once and then steer. `start_running(timeout_seconds, release)` gives it that lifecycle, so there's no command-name whitelist to join and nobody resets `frames_alive`:
