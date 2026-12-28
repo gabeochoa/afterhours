@@ -1211,4 +1211,59 @@ TEST(short_menu_needs_no_scroll_view) {
                  __LINE__);
 }
 
+TEST(destructive_named_and_custom_rows) {
+  ImmTestHarness h;
+  bool open = true;
+  int custom_calls = 0;
+  MenuItem custom;
+  custom.label = "Recent: tooltip.h";
+  custom.debug_name = "menu_recent";
+  custom.height = 56.f;
+  custom.render_row = [&](Entity &row, bool) {
+    ++custom_calls;
+    div(h.context(), mk(row, 0),
+        ComponentConfig{}
+            .with_size({pixels(200), pixels(24)})
+            .with_label("tooltip.h")
+            .with_debug_name("menu_recent_title"));
+  };
+  MenuItem discard = MenuItem::destructive_item("Discard changes", "Cmd+D");
+  discard.debug_name = "menu_discard";
+  const std::vector<MenuItem> items = {
+      MenuItem{.label = "Open", .shortcut = "Cmd+O"}, custom, MenuItem::sep(),
+      discard};
+  auto emit = [&] {
+    context_menu(h.context(), mk(h.root(), 0), items, Vector2Type{100, 100},
+                 open, ComponentConfig{}.with_size(
+                           ComponentSize{pixels(260), pixels(28)}));
+  };
+  h.begin_frame(); emit(); h.layout_only();
+  h.begin_frame(); emit(); h.layout_only();
+
+  auto entity_named = [&](const std::string &name) -> Entity * {
+    UIComponent *cmp = h.find(name);
+    return cmp ? &UICollectionHolder::getEntityForIDEnforce(cmp->id) : nullptr;
+  };
+  Entity *danger = entity_named("menu_discard");
+  Entity *recent = entity_named("menu_recent");
+  CHECK(danger != nullptr && recent != nullptr);
+  if (!danger || !recent)
+    return;
+  const auto danger_color = danger->get<HasLabel>().explicit_text_color;
+  CHECK(danger_color && danger_color->r == h.context().theme.error.r &&
+        danger_color->g == h.context().theme.error.g &&
+        danger_color->b == h.context().theme.error.b);
+  CHECK(custom_calls >= 2);
+  CHECK(entity_named("menu_recent_title") != nullptr);
+  CHECK(!recent->has<HasLabel>() || recent->get<HasLabel>().label.empty());
+  CHECK(recent->has<HasAccessibility>() &&
+        recent->get<HasAccessibility>().name == "Recent: tooltip.h");
+  CHECK_APPROX(recent->get<UIComponent>().rect().height, 56.f);
+  UIComponent *list = h.find("menu_list");
+  CHECK(list != nullptr);
+  if (list)
+    CHECK(list->rect().height >= 28.f + 56.f + 7.f + 28.f - 1.f);
+  CHECK(open);
+}
+
 int main() { return ui_test::run_registered_tests("menu"); }
