@@ -3,6 +3,7 @@
 // ranges, and the interpolation properties consumers rely on.
 
 #include <cmath>
+#include <numbers>
 #include <cstdio>
 #include <string>
 
@@ -10,6 +11,7 @@
 #include <afterhours/src/random_engine.h>
 
 using namespace afterhours;
+constexpr float PI = std::numbers::pi_v<float>;
 
 static int checks_run = 0;
 static int checks_passed = 0;
