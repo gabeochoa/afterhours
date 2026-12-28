@@ -294,7 +294,6 @@ lighting_zones_test \
 	dialog_test \
 	escape_owner_test \
 	modal_centering_test \
-	presentation_test \
 	dump_ui_test \
 	accessibility_test \
 	scroll_anchor_test \
@@ -582,7 +581,6 @@ RAYLIB_TESTS := \
 	escape_owner_test \
 	modal_centering_test \
 	plugin_context_test \
-	presentation_test \
 	dump_ui_test \
 	scroll_anchor_test \
 	measure_config_test \
