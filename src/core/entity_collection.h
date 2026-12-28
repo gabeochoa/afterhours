@@ -184,9 +184,7 @@ struct EntityCollection {
       return none;
     }
     // Wrong key is silent wrong answer.
-    auto *idx = it->second->type == type_token<Index<C, Key>>()
-                    ? static_cast<Index<C, Key> *>(it->second.get())
-                    : nullptr;
+    auto *idx = token_cast<Index<C, Key>>(it->second->type, it->second.get());
     if (!idx) {
       log_error("indexed<{}>: key type does not match the registered index",
                 type_name<C>());
@@ -202,10 +200,10 @@ struct EntityCollection {
   template <typename C, typename Key>
   std::function<bool(const Entity &)> index_predicate(const Key &key) const {
     const auto it = indexes.find(components::get_type_id<C>());
-    auto *idx = it == indexes.end() ||
-                        it->second->type != type_token<Index<C, Key>>()
+    auto *idx = it == indexes.end()
                     ? nullptr
-                    : static_cast<Index<C, Key> *>(it->second.get());
+                    : token_cast<Index<C, Key>>(it->second->type,
+                                                it->second.get());
     if (!idx) {
       log_error("index_predicate<{}>: no index registered for this key type",
                 type_name<C>());

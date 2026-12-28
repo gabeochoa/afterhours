@@ -24,4 +24,10 @@ template <typename T> [[nodiscard]] constexpr TypeToken type_token() noexcept {
   return &TYPE_TOKEN_ANCHOR<T>;
 }
 
+// The dynamic_cast these tokens replace, in one place.
+template <typename T, typename Base>
+[[nodiscard]] T *token_cast(TypeToken token, Base *base) noexcept {
+  return base && token == type_token<T>() ? static_cast<T *>(base) : nullptr;
+}
+
 }
