@@ -35,7 +35,6 @@ struct HasUISounds : BaseComponent {
 
 namespace detail {
 
-
 inline std::string sound_for(const Entity &e, const std::string &fallback,
                              bool hover) {
   const HasUISounds *own =
@@ -148,7 +147,6 @@ private:
 // Extra playback is safe: the first runner removes each request.
 template <typename InputAction> struct UISoundPlugin {
   ui_sound::Config config{};
-  bool play_in_same_frame = true;
 
   UISoundPlugin() = default;
   UISoundPlugin(std::string hover, std::string click) {
@@ -161,10 +159,8 @@ template <typename InputAction> struct UISoundPlugin {
     ctx.add_system(
         Stage::PostUpdate,
         std::make_unique<ui_sound::EmitUISounds<InputAction>>(config));
-    if (play_in_same_frame)
-      ctx.add_system(
-          Stage::PostUpdate,
-          std::make_unique<sound_system::SoundPlaybackSystem>());
+    ctx.add_system(Stage::PostUpdate,
+                   std::make_unique<sound_system::SoundPlaybackSystem>());
   }
 };
 
