@@ -710,21 +710,38 @@ static inline LabelLayout layout_label(FontManager &fonts,
   const std::string &source_string =
       out.source_owned ? out.source_storage : (req.text ? *req.text : empty);
 
-  // A run that asks for a weight gets it; one that doesn't inherits the
-  // component's. Resolving against the active face instead made a bold
-  // component swallow every span weight under it, and made an unset font
-  // mean whichever widget drew last.
-  std::array<std::optional<std::string>, 5> faces;
-  const auto font_for = [&](colors::FontWeight span_weight) {
-    const colors::FontWeight weight =
-        span_weight == colors::FontWeight::Regular ? req.component_weight
-                                                   : span_weight;
-    const size_t at = static_cast<size_t>(static_cast<int>(weight) / 100 - 3);
-    if (!faces[at])
-      faces[at] = fonts.resolve_weighted(req.base_font, weight);
-    return *faces[at];
+  // A run that asks for a family, weight or slant gets it; one that
+  // doesn't inherits the component's. Resolving against the active face
+  // instead made a bold component swallow every span weight under it, and
+  // made an unset font mean whichever widget drew last. A base that names
+  // one family face ("sans@700i") still says what the component is when
+  // the component weight doesn't, so bold inside an italic label leans.
+  colors::FontWeight inherited_weight = req.component_weight;
+  bool inherited_italic = false;
+  if (const auto base_face = fonts.face_named(req.base_font)) {
+    inherited_italic = base_face->italic;
+    if (inherited_weight == colors::FontWeight::Regular)
+      inherited_weight = static_cast<colors::FontWeight>(base_face->weight);
+  }
+  struct FaceRequest {
+    std::string face;
+    colors::FontWeight weight;
+    bool italic;
+    std::string name;
   };
-  const std::string component_face = font_for(colors::FontWeight::Regular);
+  std::vector<FaceRequest> faces;
+  const auto font_for = [&](const TextSpan &span) {
+    for (const FaceRequest &seen : faces)
+      if (seen.face == span.face && seen.weight == span.weight &&
+          seen.italic == span.italic)
+        return seen.name;
+    const std::string name = font_name_for_span(
+        fonts, req.base_font, span, inherited_weight, inherited_italic);
+    faces.push_back({span.face, span.weight, span.italic, name});
+    return name;
+  };
+  const TextSpan plain_span{"", req.plain_color};
+  const std::string component_face = font_for(plain_span);
 
   // position_text_ex measures with the active face, so that face has to
   // be this label's for the length of the question and the caller's
@@ -747,8 +764,8 @@ static inline LabelLayout layout_label(FontManager &fonts,
   }
 
   const auto weighted_width = [&](const std::string &text,
-                                  colors::FontWeight weight) {
-    return measure_text(fonts.get_font(font_for(weight)), text.c_str(),
+                                  const TextSpan &span) {
+    return measure_text(fonts.get_font(font_for(span)), text.c_str(),
                         out.font_size, out.spacing)
                .x *
            out.horizontal_scale;
@@ -790,7 +807,7 @@ static inline LabelLayout layout_label(FontManager &fonts,
     std::string key_font = req.base_font + "|" + component_face;
     if (display)
       for (const TextSpan &span : *display) {
-        const std::string face = font_for(span.weight);
+        const std::string face = font_for(span);
         if (key_font.find("|" + face) == std::string::npos)
           key_font += "|" + face;
       }
@@ -846,7 +863,7 @@ static inline LabelLayout layout_label(FontManager &fonts,
     if (ellipsize) {
       std::string text = ellipsize_text(
           out.source, avail_width, [&](const std::string &s) {
-            return weighted_width(s, colors::FontWeight::Regular);
+            return weighted_width(s, plain_span);
           });
       if (text != out.source) {
         cut = true;
@@ -931,12 +948,12 @@ static inline LabelLayout layout_label(FontManager &fonts,
       const TextSpan &span = spans[j];
       const float width =
           span.object ? span.object->width_em * out.font_size
-                      : weighted_width(span.text, span.weight);
+                      : weighted_width(span.text, span);
       LaidOutRun run;
       run.span = &span;
       run.text = span.text;
       run.color = span.color;
-      run.font_name = font_for(span.weight);
+      run.font_name = font_for(span);
       run.begin = std::min(display_at, keep);
       run.end = std::min(display_at + span.text.size(), keep);
       run.rect = {line.rect.x + offsets[j], y, width, out.line_height};

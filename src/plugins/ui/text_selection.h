@@ -1,6 +1,7 @@
 #pragma once
 
 #include <list>
+#include <type_traits>
 #include <unordered_map>
 
 #include "text_units.h"
@@ -56,6 +57,22 @@ namespace detail {
 
 // One visual line, as coloured runs.
 using TextRunLine = std::vector<TextSpan>;
+
+// A measure may take the whole run -- face, weight and slant -- or, as every
+// caller before families did, only its weight. Both spellings keep working;
+// the run one is what lets a mono stretch be measured in the mono face.
+template <typename MeasureFn>
+inline float measure_run(MeasureFn &measure, const std::string &text,
+                         const TextSpan &run) {
+  if constexpr (std::is_invocable_v<MeasureFn &, const std::string &,
+                                     const TextSpan &>)
+    return measure(text, run);
+  else
+    return measure(text, run.weight);
+}
+inline bool same_face(const TextSpan &a, const TextSpan &b) {
+  return a.weight == b.weight && a.face == b.face && a.italic == b.italic;
+}
 
 // Greedy word-wrap over styled runs. Over-wide words break between graphemes;
 // '\n' is a hard break, so '\n\n' leaves a blank line.
@@ -140,7 +157,8 @@ inline std::uint64_t hash_wrap_question(float max_width, float font_size,
 
 inline std::uint64_t hash_wrap_run(std::string_view text, colors::FontWeight weight,
                                    Color color, const InlineObject *object,
-                                   std::uint64_t h) {
+                                   std::uint64_t h, std::string_view face = {},
+                                   bool italic = false) {
   const auto mix = [&h](std::uint64_t v) {
     h ^= v;
     h *= 1099511628211ull;
@@ -149,6 +167,9 @@ inline std::uint64_t hash_wrap_run(std::string_view text, colors::FontWeight wei
     mix(c);
   mix(0xff); // run boundary, so ["ab"]["c"] and ["a"]["bc"] differ
   mix(static_cast<std::uint64_t>(weight));
+  for (unsigned char c : face)
+    mix(c);
+  mix(italic ? 0x17a11cull : 0ull);
   mix(color.r | (color.g << 8) | (color.b << 16) | (color.a << 24));
   if (object) {
     for (unsigned char c : object->key) mix(c);
@@ -164,7 +185,7 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
   std::uint64_t h = 1469598103934665603ull;
   for (const auto &r : runs)
     h = hash_wrap_run(r.text, r.weight, r.color,
-                      r.object ? &*r.object : nullptr, h);
+                      r.object ? &*r.object : nullptr, h, r.face, r.italic);
   return hash_wrap_question(max_width, font_size, spacing, font_name,
                             horizontal_scale, h);
 }
@@ -331,11 +352,11 @@ struct JoinedRuns {
         seg = stop;
         continue;
       }
-      const colors::FontWeight weight = runs[run_at(seg)].weight;
+      const TextSpan &stretch = runs[run_at(seg)];
       if (stop > seg &&
           (stop == end || runs[run_at(stop)].object ||
-           runs[run_at(stop)].weight != weight)) {
-        total += measure(text.substr(seg, stop - seg), weight);
+           !same_face(runs[run_at(stop)], stretch))) {
+        total += measure_run(measure, text.substr(seg, stop - seg), stretch);
         seg = stop;
       }
     }
@@ -347,15 +368,15 @@ struct JoinedRuns {
     const auto same_style = [](const TextSpan &a, const TextSpan &b) {
       return a.color.r == b.color.r && a.color.g == b.color.g &&
              a.color.b == b.color.b && a.color.a == b.color.a &&
-             a.weight == b.weight;
+             same_face(a, b);
     };
     std::vector<TextSpan> out;
     for (size_t pos = begin, r = run_at(begin); pos < end; r++) {
       const size_t stop = std::min(end, run_ends[r]);
       if (stop == pos)
         continue;
-      TextSpan part{text.substr(pos, stop - pos), runs[r].color,
-                    runs[r].weight, runs[r].object};
+      TextSpan part = runs[r];
+      part.text = text.substr(pos, stop - pos);
       if (merge_same_style && !part.object && !out.empty() &&
           !out.back().object && same_style(out.back(), part))
         out.back().text += part.text;
@@ -410,14 +431,21 @@ ellipsize_runs_ex(const std::vector<TextSpan> &runs, float max_width,
   const size_t keep = fit_text_prefix(
       joined.text, max_width, [&](const std::string &s) {
         return joined.measure_range(0, s.size(), measure) +
-               measure("...", joined.weight_at(s.size()));
+               measure_run(measure, "...",
+                           runs[std::min(joined.run_at(s.size()),
+                                         runs.size() - 1)]);
       });
+  const auto dots = [&] {
+    TextSpan span = runs.front();
+    span.text = "...";
+    span.object.reset();
+    return span;
+  };
   if (keep == 0)
-    return {{TextSpan{"...", runs.front().color, runs.front().weight}}, 0,
-            true};
+    return {{dots()}, 0, true};
   std::vector<TextSpan> out = joined.slice(0, keep, false);
   if (out.back().object)
-    out.push_back(TextSpan{"...", runs.front().color, runs.front().weight});
+    out.push_back(dots());
   else
     out.back().text += "...";
   return {std::move(out), keep, true};
@@ -454,16 +482,16 @@ text_run_offsets(const TextRunLine &line, MeasureFn &&measure,
     size_t j = i;
     std::string joined;
     while (j < line.size() && !line[j].object &&
-           line[j].weight == line[i].weight) {
+           same_face(line[j], line[i])) {
       joined += line[j].text;
       j++;
     }
     size_t prefix = 0;
     for (size_t k = i; k < j; k++) {
-      offsets[k] = stretch_x + (prefix == 0 ? 0.f : measure(joined.substr(0, prefix), line[i].weight));
+      offsets[k] = stretch_x + (prefix == 0 ? 0.f : measure_run(measure, joined.substr(0, prefix), line[i]));
       prefix += line[k].text.size();
     }
-    stretch_x += measure(joined, line[i].weight);
+    stretch_x += measure_run(measure, joined, line[i]);
     i = j;
   }
   total_width = stretch_x;
@@ -705,6 +733,31 @@ inline size_t offset_nearest_x(const std::string &text, float x,
 }
 } // namespace detail_sel
 
+namespace detail_sel {
+// Width of a line's first `upto` bytes. A run-aware measure (text, span)
+// measures each stretch in its own face; a plain one keeps the old answer.
+template <typename MeasureFn>
+inline float line_prefix_width(const detail::TextRunLine &line, size_t upto,
+                               MeasureFn &measure) {
+  if constexpr (std::is_invocable_v<MeasureFn &, const std::string &,
+                                     const TextSpan &>) {
+    float total = 0.f;
+    size_t at = 0;
+    for (const auto &run : line) {
+      if (at >= upto)
+        break;
+      const size_t take = std::min(run.text.size(), upto - at);
+      if (take)
+        total += measure(run.text.substr(0, take), run);
+      at += run.text.size();
+    }
+    return total;
+  } else {
+    return measure(line_text(line).substr(0, upto));
+  }
+}
+} // namespace detail_sel
+
 // Which byte a point lands on. `local` is relative to the text block's top
 // left. Above the first line clamps to 0; below the last clamps to the end,
 // which is what a drag that runs off the bottom should do.
@@ -719,9 +772,12 @@ inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
   int row = static_cast<int>(local.y / line_height);
   row = std::clamp(row, 0, static_cast<int>(lines.size()) - 1);
 
-  const std::string text = line_text(lines[static_cast<size_t>(row)]);
-  const size_t within =
-      detail_sel::offset_nearest_x(text, local.x, measure);
+  const auto &line = lines[static_cast<size_t>(row)];
+  const std::string text = line_text(line);
+  const size_t within = detail_sel::offset_nearest_x(
+      text, local.x, [&](const std::string &prefix) {
+        return detail_sel::line_prefix_width(line, prefix.size(), measure);
+      });
   return starts[static_cast<size_t>(row)] + within;
 }
 
@@ -753,8 +809,8 @@ selection_rects(const std::vector<detail::TextRunLine> &lines, Range range,
     if (to <= from)
       continue;
 
-    const float x0 = measure(text.substr(0, from));
-    const float x1 = measure(text.substr(0, to));
+    const float x0 = detail_sel::line_prefix_width(lines[row], from, measure);
+    const float x1 = detail_sel::line_prefix_width(lines[row], to, measure);
     rects.push_back(RectangleType{origin.x + x0,
                                   origin.y + line_height *
                                                  static_cast<float>(row),
