@@ -117,7 +117,9 @@ std::optional<Prompt> prompt_for(const ProvidesLayeredInputMapping<Layer> &mappi
                                 int action, const input::InputCollector &collector,
                                 const DevicePreference &preference = {},
                                 const BindingFormatter &formatter = [](const input::AnyInput &binding) { return format_binding(binding); }) {
-    return prompt_for(mapping.get_bindings(action), preference.preferred(collector), formatter);
+    // Effective bindings, so an open overlay's actions get prompts and a
+    // borrowed control doesn't keep advertising the action underneath.
+    return prompt_for(mapping.effective_bindings(action), preference.preferred(collector), formatter);
 }
 
 }

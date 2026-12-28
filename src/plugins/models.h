@@ -21,6 +21,12 @@
 
 #include "../developer.h"
 #include "../graphics_common.h"
+// Only the raylib branch loads shaders, and it loads them through graphics::
+// so a fallback reaches shader_failures(). graphics.h #errors without a
+// backend, and the stub below has to keep building on none.
+#ifdef AFTER_HOURS_USE_RAYLIB
+#include "../graphics.h"
+#endif
 #include "../library.h"
 #include "../logging.h"
 #include "../render_counters.h"
@@ -180,11 +186,14 @@ uniform sampler2D texture0;
 uniform vec4 colDiffuse;
 out vec4 finalColor;
 void main() { finalColor = texture(texture0, fragTexCoord) * colDiffuse * fragTint; })";
-  ShaderType shader = raylib::LoadShaderFromMemory(vs, fs);
+  ShaderType shader = graphics::load_shader_from_memory_named(
+      "afterhours.instancing_shader", vs, fs);
   // raylib 5.5 looks the instance attribute up under MATRIX_MODEL; 5.6 moves
-  // it to raylib::SHADER_LOC_VERTEX_INSTANCE_TX.
-  shader.locs[raylib::SHADER_LOC_MATRIX_MODEL] =
-      raylib::GetShaderLocationAttrib(shader, "instanceTransform");
+  // it to raylib::SHADER_LOC_VERTEX_INSTANCE_TX. A compile failure comes
+  // back with no location table at all, so don't write through it.
+  if (shader.locs)
+    shader.locs[raylib::SHADER_LOC_MATRIX_MODEL] =
+        raylib::GetShaderLocationAttrib(shader, "instanceTransform");
   return shader;
 }
 
@@ -225,8 +234,9 @@ void main() {
   vec4 albedo = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
   finalColor = vec4(lighting(albedo.rgb, fragPos, normalize(fragNormal)), albedo.a);
 })";
-  ShaderType shader = raylib::LoadShaderFromMemory(vs, fs.c_str());
-  if (raylib::GetShaderLocation(shader, "camPos") == -1)
+  ShaderType shader = graphics::load_shader_from_memory_named(
+      "afterhours.lit_shader", vs, fs.c_str());
+  if (!graphics::is_shader_valid(shader))
     log_error("load_lit_shader: shader failed to compile");
   return shader;
 }

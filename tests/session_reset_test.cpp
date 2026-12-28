@@ -122,7 +122,7 @@ TEST(reset_rebuild_is_identical) {
   CHECK(ec.permanent_ids.empty());
   CHECK(!ec.has_singleton<Session>());
   CHECK(ec.pool_size() == 0);
-  CHECK(ec.free_ids_.empty());
+  CHECK(ec.free_id_count() == 0);
   CHECK((ec.indexed<Health, int>(100).empty()));
 
   Snapshot second = build_world(ec);

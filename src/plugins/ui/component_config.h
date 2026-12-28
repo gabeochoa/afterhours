@@ -3,7 +3,9 @@
 #include <any>
 #include <bitset>
 #include <functional>
+#include <initializer_list>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -15,6 +17,7 @@
 #include "accessibility.h"
 #include "components.h"
 #include "extension.h"
+#include "inline_objects.h"
 #include "overlay.h"
 #include "text_unit_motion.h"
 #include "render_primitives.h"
@@ -43,6 +46,9 @@ struct TextureConfig {
 // - Make it obvious which components need new features when adding them
 // See: https://en.cppreference.com/w/cpp/language/constraints
 
+// Defined beside the components that carry them, in render_primitives.h.
+using afterhours::ui::GradientFill;
+using afterhours::ui::LineStroke;
 enum struct ButtonVariant { Filled, Outline, Ghost };
 
 struct SliderStyle {
@@ -185,10 +191,13 @@ struct ComponentConfig {
   RenderPrimitive::CustomDrawFn on_draw_over;
   using OnSubmitFn = std::function<void(std::string_view)>;
   OnSubmitFn on_submit;
+  std::optional<GradientFill> gradient;
+  std::vector<LineStroke> lines;
 
   std::string font_name = UIComponent::UNSET_FONT;
   colors::FontWeight font_weight = colors::FontWeight::Regular;
   std::vector<TextSpan> styled_label; // multi-color runs (see with_styled_label)
+  bool rich_label = false; // label carries [kind:name] tokens
   Size font_size = TypographyScale::base();
   // Auto-fit is opt-in via with_autofit(); the type scale is the default.
   bool font_size_explicitly_set = true;
@@ -213,6 +222,10 @@ struct ComponentConfig {
 
   // Text drop shadow configuration
   std::optional<TextShadow> text_shadow_config;
+
+  // Display-type effects, as one config. Optional so apply_overrides can
+  // tell "not set" from "set to no effects".
+  std::optional<TextEffects> text_effects_config;
 
   // Text input: character to display instead of actual text (for passwords)
   std::optional<char> mask_char;
@@ -295,6 +308,7 @@ struct ComponentConfig {
 
   ComponentConfig &with_label(const std::string &lbl) {
     label = lbl;
+    rich_label = false;
     return *this;
   }
   ComponentConfig &with_size(const ComponentSize &sz) {
@@ -740,6 +754,61 @@ struct ComponentConfig {
     on_submit = std::move(fn);
     return *this;
   }
+  // Linear gradient fill, shaped by the widget's rounded corners and
+  // background inset exactly as a flat fill is, and hovered the same way:
+  // each stop takes the flat fill's automatic tint, while an explicit
+  // with_custom_hover_bg() or with_skip_hover_override() still wins.
+  // Precedence: a set gradient replaces the flat fill from
+  // with_custom_background()/with_background() in both renderers, whichever
+  // order the calls come in — the flat colour still seeds HasColor
+  // (hover/border inputs) but is not painted while a gradient is set, and
+  // auto-contrast text seeds from the gradient stops
+  // (gradient_background_hint), not the flat colour. Transparent stops
+  // still replace the fill; drop the gradient to get the flat fill back.
+  ComponentConfig &with_gradient(Color from, Color to, bool horizontal = true) {
+    gradient = GradientFill{from, to, horizontal};
+    return *this;
+  }
+  // The same fill from named stops: {{0.f, red}, {0.5f, green}, {1.f, blue}}.
+  // Positions clamp and the end colours extend to the edges, two stops at
+  // one position paint a hard edge, and one stop is flat. No stops at all
+  // clears the gradient, because the latest call is the one that meant it.
+  ComponentConfig &with_gradient_stops(std::span<const GradientStop> stops,
+                                       bool horizontal = true) {
+    const std::vector<GradientStop> normalized =
+        normalized_gradient_stops(stops);
+    if (normalized.size() < 2) {
+      gradient.reset();
+      return *this;
+    }
+    gradient = GradientFill{normalized.front().color, normalized.back().color,
+                            horizontal};
+    gradient->inner_stops.assign(normalized.begin() + 1, normalized.end() - 1);
+    return *this;
+  }
+  ComponentConfig &
+  with_gradient_stops(std::initializer_list<GradientStop> stops,
+                      bool horizontal = true) {
+    return with_gradient_stops(
+        std::span<const GradientStop>(stops.begin(), stops.size()), horizontal);
+  }
+  // A line drawn over the fill, endpoints normalized 0..1 in rect space.
+  // Each call adds one, in order, so a cross is two with_line calls on one
+  // widget rather than two widgets that have to agree on a rect.
+  ComponentConfig &with_line(Vector2Type from, Vector2Type to, Color color,
+                             float thickness = 1.f) {
+    lines.push_back(LineStroke{from, to, color, thickness});
+    return *this;
+  }
+  // The same, for a list the caller already has. Appends, like with_line.
+  ComponentConfig &with_lines(std::span<const LineStroke> strokes) {
+    lines.insert(lines.end(), strokes.begin(), strokes.end());
+    return *this;
+  }
+  ComponentConfig &with_lines(std::initializer_list<LineStroke> strokes) {
+    return with_lines(
+        std::span<const LineStroke>(strokes.begin(), strokes.size()));
+  }
   ComponentConfig &with_disabled(bool dis) {
     disabled = dis;
     return *this;
@@ -1000,6 +1069,17 @@ struct ComponentConfig {
     return *this;
   }
 
+  // A sentence with things in it: "Click the [model:watermelon] to go home".
+  // Parse after translation and formatting, never before, so a locale can
+  // put the watermelon wherever its grammar wants. Explicit rather than
+  // with_label guessing, because plenty of real copy has brackets in it.
+  ComponentConfig &with_rich_label(const std::string &text) {
+    label = text;
+    rich_label = true;
+    styled_label.clear();
+    return *this;
+  }
+
   /// Set only the font size, leaving the font name to be resolved from
   /// the default font. Use this when you want a custom size but the
   /// theme/default font name.
@@ -1197,9 +1277,12 @@ struct ComponentConfig {
     return *this;
   }
 
+  // Blurred, not just fainter: blur is a Gaussian standard deviation in
+  // logical pixels.
   ComponentConfig &with_soft_text_shadow(float offset_x = 2.0f,
-                                         float offset_y = 2.0f) {
-    text_shadow_config = TextShadow::soft(offset_x, offset_y);
+                                         float offset_y = 2.0f,
+                                         float blur = 4.0f) {
+    text_shadow_config = TextShadow::soft(offset_x, offset_y, blur);
     return *this;
   }
 
@@ -1211,6 +1294,23 @@ struct ComponentConfig {
 
   bool has_text_shadow() const {
     return text_shadow_config.has_value() && text_shadow_config->has_shadow();
+  }
+
+  // Squeeze, blurred shadow, gradient fill and chromatic fringing for a
+  // label, in one TextEffects. The squeeze changes measurement everywhere
+  // it matters; the rest paints past the text without moving it. A shadow
+  // here wins over with_text_shadow(), and the older call still composes
+  // when this config carries no shadow of its own.
+  ComponentConfig &with_text_effects(const TextEffects &effects) {
+    text_effects_config = effects;
+    return *this;
+  }
+
+  TextEffects text_effects() const {
+    TextEffects out = text_effects_config.value_or(TextEffects{});
+    if (!out.shadow.has_value())
+      out.shadow = text_shadow_config;
+    return out;
   }
 
   // Nine-slice border configuration methods
@@ -1460,6 +1560,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.glow_config = overrides.glow_config;
     if (overrides.text_shadow_config.has_value())
       merged.text_shadow_config = overrides.text_shadow_config;
+    if (overrides.text_effects_config.has_value())
+      merged.text_effects_config = overrides.text_effects_config;
     if (overrides.on_draw_bg)
       merged.on_draw_bg = overrides.on_draw_bg;
     if (overrides.on_draw_fg)
@@ -1468,6 +1570,12 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.on_draw_over = overrides.on_draw_over;
     if (overrides.on_submit)
       merged.on_submit = overrides.on_submit;
+    if (overrides.gradient.has_value())
+      merged.gradient = overrides.gradient;
+    // Lines replace across layers rather than piling up: a caller naming
+    // any has said what this widget's strokes are, defaults included.
+    if (!overrides.lines.empty())
+      merged.lines = overrides.lines;
 
     // Size constraints
     if (overrides.min_width.dim != Dim::None)
