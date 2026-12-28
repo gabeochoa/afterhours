@@ -5,7 +5,8 @@
 #include <optional>
 #include <string>
 
-#include "../autolayout.h"
+#include "layout_types.h"
+#include "ui_core_components.h"
 #include "pseudo_locale.h"
 #include "theme.h"
 #include "validation_config.h"
@@ -13,6 +14,9 @@
 namespace afterhours {
 
 namespace ui {
+
+// Full type in context.h.
+template <typename InputAction> struct UIContext;
 
 namespace imm {
 
