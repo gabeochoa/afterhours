@@ -50,12 +50,8 @@ private:
   void update_ground(float dt, Vector3Type wish_dir, float speed,
                      const GroundSampler &ground) {
     if (dt <= 0.f || !ground) return;
-    float wish_len =
-        std::sqrt(wish_dir.x * wish_dir.x + wish_dir.z * wish_dir.z);
-    Vector3Type dir = wish_len > 0.f
-                          ? Vector3Type{wish_dir.x / wish_len, 0.f,
-                                        wish_dir.z / wish_len}
-                          : Vector3Type{};
+    const Vector2Type flat = vector2_normalize({wish_dir.x, wish_dir.z});
+    Vector3Type dir{flat.x, 0.f, flat.y};
     Vector3Type step{dir.x * (speed * dt), 0.f, dir.z * (speed * dt)};
     velocity.x = dir.x * speed;
     velocity.z = dir.z * speed;
@@ -119,10 +115,8 @@ private:
       }
       position.y += velocity.y * dt;
       GroundHit below = ground(position.x, position.z);
-      float horiz = std::sqrt(below.normal.x * below.normal.x +
-                              below.normal.z * below.normal.z);
-      float slide_travel = std::sqrt(slide_step.x * slide_step.x +
-                                     slide_step.z * slide_step.z);
+      float horiz = vector2_length({below.normal.x, below.normal.z});
+      float slide_travel = vector2_length({slide_step.x, slide_step.z});
       float contact_gap = snap_distance;
       if (sliding && below.normal.y > 1e-6f)
         contact_gap += slide_travel * horiz / below.normal.y;
@@ -142,8 +136,8 @@ private:
             float accel = -gravity * horiz * dt;
             slide_velocity.x += below.normal.x / horiz * accel;
             slide_velocity.z += below.normal.z / horiz * accel;
-            float slide_len = std::sqrt(slide_velocity.x * slide_velocity.x +
-                                        slide_velocity.z * slide_velocity.z);
+            float slide_len =
+                vector2_length({slide_velocity.x, slide_velocity.z});
             if (slide_len > max_slide_speed && slide_len > 0.f) {
               float scale = max_slide_speed / slide_len;
               slide_velocity.x *= scale;
