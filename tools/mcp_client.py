@@ -122,11 +122,11 @@ class MCPClient:
             payload["params"] = params
         self._send(payload)
 
-    def initialize(self, client_name="afterhours-python"):
+    def initialize(self):
         result = self.request("initialize", {
             "protocolVersion": PROTOCOL_VERSION,
             "capabilities": {},
-            "clientInfo": {"name": client_name, "version": "1.0"},
+            "clientInfo": {"name": "afterhours-python", "version": "1.0"},
         })
         self.notify("notifications/initialized")
         return result

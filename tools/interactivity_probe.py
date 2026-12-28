@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import sys
 import time
@@ -83,13 +84,7 @@ def elements(tree):
 
 
 def find(tree, pattern):
-    def matches(name):
-        if "*" not in pattern:
-            return name == pattern
-        prefix, suffix = pattern.split("*", 1)
-        return name.startswith(prefix) and name.endswith(suffix)
-
-    return [element for element in elements(tree) if matches(element.name)]
+    return [e for e in elements(tree) if fnmatch.fnmatchcase(e.name, pattern)]
 
 
 def _strip(value, ignored):
@@ -120,8 +115,6 @@ def _act(client, control, target, sleep):
     elif control.action == "drag_full":
         _drag(client, target.left_edge, target.right_edge, sleep)
         _drag(client, target.right_edge, target.center, sleep)
-    else:
-        raise SpecError(f"unknown action {control.action!r}")
 
 
 def probe_control(client, control, settle=0.1, sleep=time.sleep,
