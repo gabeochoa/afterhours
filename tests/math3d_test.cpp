@@ -3,6 +3,7 @@
 // internally: multiply/invert round-trips, quaternion round-trips).
 
 #include <cmath>
+#include <numbers>
 #include <cstdio>
 
 #include "../src/plugins/math3d.h"
@@ -42,6 +43,9 @@ static bool m_near(Mat4 a, Mat4 b) {
 }
 
 int main() {
+  check(PI == std::numbers::pi_v<float>, "PI is std::numbers::pi_v<float>");
+  check(near(DEG2RAD * RAD2DEG, 1.f, 1e-6f) && near(180.f * DEG2RAD, PI, 1e-6f),
+        "degree conversions round trip through PI");
   const Vec3 a{1, 2, 3}, b{-4, 5, 0.5f};
   check(v3_near(vector3_add(a, b), {-3, 7, 3.5f}), "vector3_add");
   check(near(vector3_dot_product(a, b), 7.5f), "vector3_dot_product");
