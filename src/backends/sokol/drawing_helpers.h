@@ -900,6 +900,24 @@ inline void pop_world_transform() {
   sgl_pop_matrix();
 }
 } // namespace detail
+// Push a whole 2D transform into sokol_gl's modelview, which the GPU
+// applies, so a projective matrix divides by w here as it should.
+inline bool clip_masks_supported() { return false; }
+
+inline void push_transform(const Transform2D &t,
+                           std::span<const ClipMask> = {}) {
+  detail_transform::push(t);
+  sgl_push_matrix();
+  const MatrixType m = t.to_matrix();
+  const float matf[16] = {m.m0, m.m1, m.m2,  m.m3,  m.m4,  m.m5,
+                          m.m6, m.m7, m.m8,  m.m9,  m.m10, m.m11,
+                          m.m12, m.m13, m.m14, m.m15};
+  sgl_mult_matrix(matf);
+}
+inline void pop_transform() {
+  detail_transform::pop();
+  sgl_pop_matrix();
+}
 
 inline void draw_line(int x1, int y1, int x2, int y2, Color color) {
   sgl_begin_lines();
@@ -2350,8 +2368,17 @@ inline bool fan(std::uint32_t view, std::uint32_t sampler, RectangleType dest,
   if (!view || !(dest.width > 0.f) || !(dest.height > 0.f) ||
       points.size() < 3)
     return false;
-  const Vector2Type centre{dest.x + dest.width * 0.5f,
-                           dest.y + dest.height * 0.5f};
+  Vector2Type centre{};
+  float signed_area = 0.f;
+  for (size_t i = 0; i < points.size(); ++i) {
+    centre.x += points[i].x / static_cast<float>(points.size());
+    centre.y += points[i].y / static_cast<float>(points.size());
+    const Vector2Type b = points[(i + 1) % points.size()];
+    signed_area += points[i].x * b.y - b.x * points[i].y;
+  }
+  const auto ordered = [&](size_t i) {
+    return points[signed_area >= 0.f ? i : points.size() - 1 - i];
+  };
   const auto vertex = [&](Vector2Type at) {
     sgl_v2f_t2f(at.x, at.y,
                 u0 + (at.x - dest.x) / dest.width * (u1 - u0),
@@ -2364,8 +2391,8 @@ inline bool fan(std::uint32_t view, std::uint32_t sampler, RectangleType dest,
   sgl_c4b(tint.r, tint.g, tint.b, tint.a);
   for (size_t i = 0; i < points.size(); ++i) {
     vertex(centre);
-    vertex(points[i]);
-    vertex(points[(i + 1) % points.size()]);
+    vertex(ordered(i));
+    vertex(ordered((i + 1) % points.size()));
   }
   sgl_end();
   sgl_disable_texture();
@@ -2433,6 +2460,17 @@ inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
       src.y / rt.height, (src.x + src.width) / rt.width,
       (src.y + src.height) / rt.height,
       rounded_rect::perimeter(dest, shape, segments), tint);
+}
+
+inline bool draw_render_texture_polygon(
+    const graphics::RenderTextureType &rt, RectangleType src,
+    RectangleType bounds, const std::vector<Vector2Type> &points, Color tint) {
+  if (rt.width <= 0 || rt.height <= 0)
+    return false;
+  return metal_rounded_detail::fan(
+      rt.tex_view_id, rt.sampler_id, bounds, src.x / rt.width,
+      src.y / rt.height, (src.x + src.width) / rt.width,
+      (src.y + src.height) / rt.height, points, tint);
 }
 
 namespace metal_texture_detail {

@@ -103,6 +103,32 @@ inline bool rtl_mirroring(const ComponentConfig &config) {
          UIStylingDefaults::get().pseudo_locale == PseudoLocale::RtlWords;
 }
 
+// The nearest ancestor that was given a face for its subtree. Read before
+// defaults merge, while "the caller named no font" is still sayable --
+// afterwards the app default sits in the same field and an explicit default
+// would be overridden along with it.
+inline void apply_inherited_font(Entity &parent, ComponentConfig &config) {
+  if (config.font_name != UIComponent::UNSET_FONT)
+    return;
+  Entity *current = &parent;
+  for (int depth = 0; current && depth < 64; ++depth) {
+    if (current->has<HasInheritedFont>()) {
+      const std::string &name = current->get<HasInheritedFont>().font_name;
+      if (!name.empty() && name != UIComponent::UNSET_FONT) {
+        config.font_name = name;
+        return;
+      }
+    }
+    if (!current->has<UIComponent>())
+      return;
+    const EntityID parent_id = current->get<UIComponent>().parent;
+    if (parent_id < 0)
+      return;
+    auto next = UICollectionHolder::getEntityForID(parent_id);
+    current = next.has_value() ? &next.asE() : nullptr;
+  }
+}
+
 inline void overwrite_defaults(HasUIContext auto &ctx,
                                ComponentConfig &config,
                                ComponentType component_type,
@@ -639,6 +665,15 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
 
   if (config.draggable_children) {
     entity.enableTag(DragTag::Group);
+    auto &group = entity.addComponentIfMissing<HasDragGroup>();
+    group.id = config.drag_group_id;
+    group.accept_from = config.drag_accept_from;
+    group.motion = config.drag_motion;
+  } else if (!overlay) {
+    // A reused entity that stopped being a drag group used to keep the tag,
+    // so its children stayed draggable after the caller turned it off.
+    entity.disableTag(DragTag::Group);
+    entity.removeComponentIfExists<HasDragGroup>();
   }
 
   // An explicit size counts even with no font name: enable_font is the only
@@ -663,6 +698,8 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     auto &color = entity.get<HasColor>();
     if (config.hover_color.has_value() || !overlay)
       color.hover_color = config.hover_color;
+    if (config.pressed_color.has_value() || !overlay)
+      color.pressed_color = config.pressed_color;
     if (config.skip_hover_override.has_value() || !overlay)
       color.skip_hover_override = config.skip_hover_override.value_or(false);
     if (config.bg_inset.has_value() || !overlay) {
@@ -696,6 +733,12 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
   if (entity.has<HasUIModifiers>()) {
     auto &prior = entity.get<HasUIModifiers>();
     prior.scale = 1.0f;
+    prior.scale_x = 1.0f;
+    prior.scale_y = 1.0f;
+    prior.skew_x = prior.skew_y = 0.f;
+    prior.rotate_x = prior.rotate_y = prior.perspective = 0.f;
+    prior.clip_inset.reset();
+    prior.layout_transform.reset();
     prior.translate_x = 0.f;
     prior.translate_y = 0.f;
     prior.rotation = 0.f;
@@ -703,13 +746,26 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     prior.origin_y = 0.5f;
   }
   // Apply UI modifiers (scale, translate) if any are non-default
-  bool needs_modifiers = config.scale != 1.0f || config.rotation != 0.0f ||
+  bool needs_modifiers = config.scale != 1.0f || config.scale_x != 1.0f ||
+                         config.scale_y != 1.0f || config.skew_x != 0.0f ||
+                         config.skew_y != 0.0f || config.rotate_x != 0.0f ||
+                         config.rotate_y != 0.0f ||
+                         config.clip_inset.has_value() ||
+                         config.rotation != 0.0f ||
                          config.translate_x.value != 0.0f ||
                          config.translate_y.value != 0.0f;
   if (needs_modifiers) {
     auto &mods = entity.addComponentIfMissing<HasUIModifiers>();
     // Apply scale (visual scaling after layout - smooth for animations)
     mods.scale = config.scale;
+    mods.scale_x = config.scale_x;
+    mods.scale_y = config.scale_y;
+    mods.skew_x = config.skew_x;
+    mods.skew_y = config.skew_y;
+    mods.rotate_x = config.rotate_x;
+    mods.rotate_y = config.rotate_y;
+    mods.perspective = config.perspective;
+    mods.clip_inset = config.clip_inset;
     mods.rotation = config.rotation;
     // Resolve each axis against its own screen dimension (720p
     // baseline without a resolution singleton). Both axes used the
@@ -728,9 +784,11 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     auto scaling = entity.get<UIComponent>().resolved_scaling_mode;
     float uis = ctx.theme.ui_scale;
     float resolved_tx = resolve_to_pixels(config.translate_x, screen_width,
-                                          scaling, uis, screen_height);
+                                          scaling, uis, screen_height,
+                                          screen_width);
     float resolved_ty = resolve_to_pixels(config.translate_y, screen_height,
-                                          scaling, uis, screen_height);
+                                          scaling, uis, screen_height,
+                                          screen_width);
 
     auto &uic = entity.get<UIComponent>();
     if (uic.absolute) {
@@ -755,6 +813,8 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     if (entity.has<HasUIModifiers>()) {
       auto &mods = entity.get<HasUIModifiers>();
       mods.scale = 1.0f;
+      mods.scale_x = 1.0f;
+      mods.scale_y = 1.0f;
       mods.translate_x = 0.0f;
       mods.translate_y = 0.0f;
     }
@@ -837,6 +897,10 @@ Entity &parent, const ComponentConfig &config,
                            : fmt::format("{} {}", config.label, debug_name));
   }
 
+  // The build is the tree. A reused entity kept the parent it was created
+  // under, so a card mk_item() moved to another list laid out there and then
+  // painted through the old list's transform, on top of whatever was below.
+  entity.get<UIComponent>().set_parent(parent.id);
   UIComponent &parent_cmp = parent.get<UIComponent>();
   parent_cmp.add_child(entity.id);
 
@@ -856,8 +920,8 @@ Entity &parent, const ComponentConfig &config,
           entity.toggleComponent<HasBackdropBlur>(config.backdrop_blur.has_value()))
     glass->material = *config.backdrop_blur;
   if (auto *hp =
-          entity.toggleComponent<HasPerspective>(config.perspective.has_value())) {
-    hp->transform = *config.perspective;
+          entity.toggleComponent<HasPerspective>(config.perspective_record.has_value())) {
+    hp->transform = *config.perspective_record;
     hp->transform.origin_x = config.origin_x;
     hp->transform.origin_y = config.origin_y;
   }
@@ -885,6 +949,7 @@ Entity &parent, const ComponentConfig &config,
           config.world_anchor.has_value()))
     static_cast<WorldAnchor &>(*anchor) = *config.world_anchor;
   apply_render_layer(ctx, entity, parent, config);
+  run_post_init_hooks(ctx, entity, config);
   return created;
 }
 
@@ -949,6 +1014,7 @@ inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
                            bool enable_color = false,
                            const std::string &debug_name = "") {
   auto [entity, parent] = ep_pair;
+  detail::apply_inherited_font(parent, config);
   detail::overwrite_defaults(ctx, config, component_type, enable_color);
   detail::validate_config(config, debug_name);
   return detail::add_missing_components(ctx, entity, parent, config,

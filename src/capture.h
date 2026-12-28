@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "developer.h"
+#include "transform2d.h"
 
 namespace afterhours {
 
@@ -101,7 +102,13 @@ inline void record(const char *op, const RectangleType &rect,
     calls().clear();
     frame_clear_pending() = false;
   }
-  calls().push_back({op, rect, color, text ? text : "", current_entity(),
+  // A draw under push_transform records where it landed, as the box round
+  // its mapped corners. Without this the none backend would report the
+  // layout rect of a scaled subtree, which is the one place nothing drew.
+  const RectangleType drawn = detail_transform::stack().empty()
+                                  ? rect
+                                  : active_transform().bounds(rect);
+  calls().push_back({op, drawn, color, text ? text : "", current_entity(),
                      current_layer()});
 }
 

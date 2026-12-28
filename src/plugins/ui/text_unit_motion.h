@@ -12,7 +12,7 @@
 namespace afterhours {
 namespace ui {
 
-enum struct StaggerOrder { Forward, Reverse, CenterOut, Random };
+using StaggerOrder = motion::StaggerOrder;
 
 struct TextUnitMotion {
   TextUnit unit = TextUnit::Char;
@@ -25,44 +25,7 @@ struct TextUnitMotion {
   StaggerOrder order = StaggerOrder::Forward;
 };
 
-inline float stagger_delay(size_t index, size_t count, float step, StaggerOrder order,
-                           size_t seed = 0) {
-  if (count == 0)
-    return 0.f;
-  size_t rank = index;
-  switch (order) {
-  case StaggerOrder::Forward:
-    break;
-  case StaggerOrder::Reverse:
-    rank = count - 1 - index;
-    break;
-  case StaggerOrder::CenterOut: {
-    const float centre = (static_cast<float>(count) - 1.f) / 2.f;
-    rank = static_cast<size_t>(std::lround(std::fabs(static_cast<float>(index) - centre)));
-    break;
-  }
-  case StaggerOrder::Random: {
-    size_t state = seed * 0x9e3779b97f4a7c15ULL + count * 131u + 0x2545F4914F6CDD1DULL;
-    const auto next = [&state] {
-      state += 0x9e3779b97f4a7c15ULL;
-      size_t h = state;
-      h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9ULL;
-      h = (h ^ (h >> 27)) * 0x94d049bb133111ebULL;
-      return h ^ (h >> 31);
-    };
-    std::vector<size_t> order(count);
-    for (size_t i = 0; i < count; ++i)
-      order[i] = i;
-    for (size_t i = count - 1; i > 0; --i)
-      std::swap(order[i], order[next() % (i + 1)]);
-    for (size_t i = 0; i < count; ++i)
-      if (order[i] == index)
-        rank = i;
-    break;
-  }
-  }
-  return step * static_cast<float>(rank);
-}
+using motion::stagger_delay;
 
 enum struct UnitProp : size_t { X, Y, Opacity, Scale };
 constexpr size_t kUnitKeyBase = 1000;

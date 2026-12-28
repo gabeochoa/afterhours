@@ -1,7 +1,8 @@
 #pragma once
 
 // A subtree captured in place, then composited as something a scissor
-// cannot say: a perspective quad or a polygon. One scope for both, on
+// cannot say: a polygon. Perspective lives in Transform2D, so tilted
+// content paints transformed into this target. One scope, on
 // the texture-mode and draw-transform stacks rounded and rotated clips
 // use, so captures nest inside any clip and restore scissor, transform
 // and blend the same way. Screen-sized and in place, so ancestor
@@ -88,58 +89,6 @@ triangulate_clip_path(const std::vector<Vector2Type> &p) {
 }
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-inline void draw_projected_panel(TextureType texture, RectangleType rect,
-                                 const PerspectiveTransform &t, int width,
-                                 int height) {
-  // The batch interpolates texture coordinates linearly across a triangle,
-  // so one quad would crease down its diagonal. A modest grid keeps the
-  // error under a pixel at book-cover angles, which is what the game that
-  // asked for this did by hand with 24 slices.
-  constexpr int STEPS = 16;
-  std::array<std::array<std::optional<Vector2Type>, STEPS + 1>, STEPS + 1>
-      points;
-  for (int j = 0; j <= STEPS; ++j)
-    for (int i = 0; i <= STEPS; ++i) {
-      points[j][i] = perspective_project(
-          rect, t,
-          {rect.x + rect.width * i / STEPS, rect.y + rect.height * j / STEPS});
-      if (!points[j][i]) {
-        log_error("with_perspective: the panel reaches the viewer plane; "
-                  "raise distance ({}) or flatten the tilt",
-                  t.distance);
-        return;
-      }
-    }
-  const auto vertex = [&](int i, int j) {
-    const float x = rect.x + rect.width * i / STEPS;
-    const float y = rect.y + rect.height * j / STEPS;
-    // Render textures are stored bottom-up.
-    tex_coord2f(x / static_cast<float>(width),
-                1.f - y / static_cast<float>(height));
-    normal3f(0.f, 0.f, 1.f);
-    color4ub(255, 255, 255, 255);
-    vertex2f(points[j][i]->x, points[j][i]->y);
-  };
-  blend_scope premultiplied(blend::Mode::AlphaPremultiply);
-  check_draw_batch_limit(STEPS * STEPS * 4);
-  set_draw_texture(texture);
-  begin_draw(DrawMode::Quads);
-  for (int j = 0; j < STEPS; ++j)
-    for (int i = 0; i < STEPS; ++i) {
-      // Screen-clockwise quads get culled, and a panel tilted past
-      // edge-on flips its winding, so normalize each cell.
-      int cell[4][2] = {{i, j}, {i, j + 1}, {i + 1, j + 1}, {i + 1, j}};
-      const Vector2Type a = *points[j][i];
-      const Vector2Type b = *points[j][i + 1];
-      const Vector2Type c = *points[j + 1][i];
-      if ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y) < 0.f)
-        std::swap(cell[1], cell[3]);
-      for (const auto &v : cell)
-        vertex(v[0], v[1]);
-    }
-  end_draw();
-  set_draw_texture(TextureType{});
-}
 inline void draw_clipped_panel(TextureType texture,
                                const std::vector<Vector2Type> &points,
                                const std::vector<std::array<size_t, 3>> &tris,
@@ -198,10 +147,7 @@ struct CapturedSubtreeScope {
         std::max(1, static_cast<int>(std::ceil(data.width * scale))),
         std::max(1, static_cast<int>(std::ceil(data.height * scale))));
     if (!data.target->valid()) {
-      log_error("{}: couldn't create the offscreen target",
-                data.kind == CapturedSubtree::Kind::Perspective
-                    ? "with_perspective"
-                    : "with_clip_path");
+      log_error("with_clip_path: couldn't create the offscreen target");
       empty_flag = true;
       return;
     }
@@ -223,12 +169,8 @@ struct CapturedSubtreeScope {
     set_blend_mode_separate(blend::Separate{});
 #else
     warn_once(static_cast<int>(data.root),
-              "@notimplemented {} on this backend; the subtree draws {}",
-              data.kind == CapturedSubtree::Kind::Perspective
-                  ? "with_perspective"
-                  : "with_clip_path",
-              data.kind == CapturedSubtree::Kind::Perspective ? "flat"
-                                                               : "unclipped");
+              "@notimplemented with_clip_path on this backend; the "
+              "subtree draws unclipped");
 #endif
   }
   ~CapturedSubtreeScope() { end(); }
@@ -253,12 +195,8 @@ struct CapturedSubtreeScope {
     end_texture_mode();
     resume_draw_transform();
     restore_scissor();
-    if (data.kind == CapturedSubtree::Kind::Perspective)
-      draw_projected_panel(data.target->texture(), data.rect, data.transform,
-                           data.width, data.height);
-    else
-      draw_clipped_panel(data.target->texture(), points, tris, data.width,
-                         data.height);
+    draw_clipped_panel(data.target->texture(), points, tris, data.width,
+                       data.height);
 #endif
   }
 

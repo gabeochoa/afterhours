@@ -1268,6 +1268,8 @@ struct RotatedClipShape {
   int segments = 8;
   std::bitset<4> corners;
   std::optional<CornerShape> corner_shape;
+  Transform2D transform;
+  bool exact = false;
 
   bool operator==(const RotatedClipShape &o) const {
     const auto same_shape =
@@ -1278,7 +1280,8 @@ struct RotatedClipShape {
     return rect.x == o.rect.x && rect.y == o.rect.y &&
            rect.width == o.rect.width && rect.height == o.rect.height &&
            rotation == o.rotation && roundness == o.roundness &&
-           segments == o.segments && corners == o.corners && same_shape;
+           segments == o.segments && corners == o.corners && same_shape &&
+           transform.m == o.transform.m && exact == o.exact;
   }
 
   [[nodiscard]] Vector2Type centre() const {
@@ -1291,8 +1294,16 @@ struct RotatedClipShape {
     const float rad = -rotation * PI / 180.f;
     const float co = std::cos(rad), si = std::sin(rad);
     const float dx = point.x - c.x, dy = point.y - c.y;
-    const Vector2Type local{c.x + dx * co - dy * si,
-                            c.y + dx * si + dy * co};
+    Vector2Type local{c.x + dx * co - dy * si, c.y + dx * si + dy * co};
+    if (!transform.is_identity()) {
+      const auto inv = transform.inverse();
+      if (!inv)
+        return false;
+      const auto mapped = inv->try_map(point);
+      if (!mapped)
+        return false;
+      local = *mapped;
+    }
     const auto polygon =
         corner_shape ? detail::rounded_gradient_polygon(rect, *corner_shape,
                                                         segments)
@@ -1308,6 +1319,8 @@ struct RotatedClipShape {
     return inside;
   }
   [[nodiscard]] RectangleType bounds() const {
+    if (!transform.is_identity())
+      return transform.bounds(rect);
     const Vector2Type c = centre();
     const float rad = rotation * PI / 180.f;
     const float co = std::abs(std::cos(rad)), si = std::abs(std::sin(rad));
@@ -1397,7 +1410,10 @@ inline void erase_clip_complement(const RotatedClipShape &shape,
   float area = 0.f;
   for (size_t i = 0; i < flat.count; ++i) {
     const float dx = flat.points[i].x - c.x, dy = flat.points[i].y - c.y;
-    points[i] = {c.x + dx * co - dy * si, c.y + dx * si + dy * co};
+    points[i] = shape.transform.is_identity()
+                    ? Vector2Type{c.x + dx * co - dy * si,
+                                  c.y + dx * si + dy * co}
+                    : shape.transform.map(flat.points[i]);
   }
   for (size_t i = 0; i < flat.count; ++i) {
     const Vector2Type a = points[i], b = points[(i + 1) % flat.count];

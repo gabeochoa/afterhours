@@ -44,6 +44,8 @@ inline EntityQuery<> ui_query() {
 // and hit-test place it. Read-only, so a const view of the entity is enough.
 inline RectangleType get_screen_rect(const Entity &entity) {
   const auto &cmp = entity.get<ui::UIComponent>();
+  if (ui::detail::resolve_matrix_transform(entity))
+    return ui::detail::screen_bounds(entity, cmp.rect());
   RectangleType rect = cmp.rect();
   if (entity.has<ui::HasUIModifiers>()) {
     rect = entity.get<ui::HasUIModifiers>().apply_modifier(rect);
@@ -1608,6 +1610,57 @@ inline bool parse_prop_assertion(const std::string &arg, std::string &prop,
   return true;
 }
 
+struct PaintedPart {
+  Entity *owner = nullptr;
+  RectangleType rect{};
+  Color color{};
+  float opacity = 1.f;
+};
+// Compound widgets paint their boxes now, but debug names didn't stop
+// meaning something. assert_ui finds a part by its full debug name,
+// scoped by its owner, with the same ambiguity rule as entities.
+inline std::vector<PaintedPart> painted_parts(const std::string &name,
+                                              EntityID scope) {
+  std::vector<PaintedPart> out;
+  for (Entity &e : ui_query()
+           .whereHasComponent<ui::HasWidgetParts>()
+           .whereHasComponent<ui::UIComponent>()
+           .gen()) {
+    if (scope != -1 && !is_within_scope(e, scope))
+      continue;
+    if (!e.get<ui::UIComponent>().was_rendered_to_screen)
+      continue;
+    const auto &cmp = e.get<ui::UIComponent>();
+    float w = 1280.f, h = 720.f;
+    if (const auto *res = EntityHelper::get_singleton_cmp<
+            window_manager::ProvidesCurrentResolution>()) {
+      w = static_cast<float>(res->current_resolution.width);
+      h = static_cast<float>(res->current_resolution.height);
+    }
+    const ui::WidgetParts parts = ui::widget_parts_for(
+        e, cmp.rect(), w, h, cmp.resolved_scaling_mode,
+        ui::imm::ThemeDefaults::get().theme.ui_scale);
+    for (const ui::WidgetPart &part : parts) {
+      if (part.debug_name != name && part.name != name)
+        continue;
+      RectangleType rect = part.rect;
+      if (const auto matrix = ui::detail::resolve_matrix_transform(e)) {
+        rect = matrix->bounds(rect);
+      } else {
+        const ui::detail::DrawSpace space = ui::detail::draw_space(e, cmp.rect());
+        rect.x += space.rect.x - cmp.rect().x;
+        rect.y += space.rect.y - cmp.rect().y;
+        if (space.rotation != 0.f)
+          rect = Transform2D::about(space.center,
+                                    Transform2D::rotation_deg(space.rotation))
+                     .bounds(rect);
+      }
+      out.push_back({&e, rect, part.style.color, part.style.opacity});
+    }
+  }
+  return out;
+}
+
 // Check a single property assertion against an entity.
 // Returns empty string on match, error message on mismatch.
 inline std::string check_ui_property(const Entity &entity,
@@ -1708,6 +1761,42 @@ inline std::string check_ui_property(const Entity &entity,
   return "";
 }
 
+inline std::string check_part_property(const PaintedPart &part,
+                                       const std::string &prop,
+                                       const std::string &expected) {
+  if (prop == "hidden")
+    return expected == "false" ? "" : "hidden=true but got false";
+  if (prop == "bg") {
+    Color want;
+    if (!parse_hex_color(expected, want))
+      return std::format("bg={} is not a #rrggbb[aa] colour", expected);
+    Color actual = part.color;
+    const float opacity =
+        ui::detail::compute_effective_opacity(*part.owner) * part.opacity;
+    if (opacity < 1.f)
+      actual = colors::opacity_pct(actual, opacity);
+    if (actual.r != want.r || actual.g != want.g || actual.b != want.b ||
+        actual.a != want.a)
+      return std::format("bg={} but got {}", format_hex_color(want),
+                         format_hex_color(actual));
+    return "";
+  }
+  float actual = 0.f;
+  if (prop == "x") actual = part.rect.x;
+  else if (prop == "y") actual = part.rect.y;
+  else if (prop == "w") actual = part.rect.width;
+  else if (prop == "h") actual = part.rect.height;
+  else return std::format("unknown property '{}' for a painted part", prop);
+  if (expected.find_first_of(".eE") != std::string::npos) {
+    if (std::fabs(actual - std::stof(expected)) > 0.01f)
+      return std::format("{}={} but got {}", prop, expected, format_dim(actual));
+    return "";
+  }
+  if (std::lroundf(actual) != std::stol(expected))
+    return std::format("{}={} but got {}", prop, expected, std::lroundf(actual));
+  return "";
+}
+
 struct HandleAssertUICommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("assert_ui")) return;
@@ -1726,9 +1815,21 @@ struct HandleAssertUICommand : System<PendingE2ECommand> {
     auto res = resolve_ui_single(name, scope, UIMatchKind::DebugName,
                                  UIVisibility::Rendered);
     if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
+    std::optional<PaintedPart> part;
     if (!res.entity) {
-      cmd.retry();  // Element may not be rendered yet
-      return;
+      auto parts = painted_parts(name, scope);
+      if (parts.size() > 1) {
+        cmd.fail(std::format(
+            "{} painted parts match '{}'; scope it with under=<scope>",
+            parts.size(), name));
+        return;
+      }
+      if (parts.empty()) {
+        cmd.retry();
+        return;
+      }
+      part = parts[0];
+      res.entity = *part->owner;
     }
     Entity &entity = res.entity.asE();
     for (const std::string &p : props) {
@@ -1737,7 +1838,8 @@ struct HandleAssertUICommand : System<PendingE2ECommand> {
         cmd.fail(std::format("assert_ui: malformed assertion '{}'", p));
         return;
       }
-      std::string err = check_ui_property(entity, prop, expected);
+      std::string err = part ? check_part_property(*part, prop, expected)
+                             : check_ui_property(entity, prop, expected);
       if (!err.empty()) {
         cmd.retry_with(std::format("assert_ui '{}': {}", name, err));
         return;
@@ -1991,6 +2093,71 @@ private:
 
 // Register all UI command handlers.
 // dump_fn receives (name, xml) for `dump_ui`; without one the dump is logged.
+
+// 'assert_layout_qa [overlap|occluded|offscreen|parent|edge|focus|all]...'
+// over ui::layout_qa. No arguments means the questions no other command
+// asks -- controls on controls, controls under a HUD, rendered things
+// nobody can see, Tab reaching the invisible -- because containment and
+// edges already have assert_within_parents and assert_no_overflow, and a
+// new command repeating their failures would just be noise in triage.
+// An audit that scanned nothing fails: a screen that was never built is
+// not a clean screen.
+struct HandleAssertLayoutQACommand : System<PendingE2ECommand> {
+  virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
+    if (cmd.is_consumed() || !cmd.is("assert_layout_qa"))
+      return;
+    if (render_checkpoint_pending(cmd)) return;
+    using Kind = ui::layout_qa::IssueKind;
+    std::set<Kind> wanted{Kind::Overlap, Kind::Occluded, Kind::OffScreen,
+                          Kind::FocusableNotVisible};
+    if (!cmd.args.empty()) {
+      wanted.clear();
+      for (const std::string &arg : cmd.args) {
+        if (arg == "overlap") wanted.insert(Kind::Overlap);
+        else if (arg == "occluded") wanted.insert(Kind::Occluded);
+        else if (arg == "offscreen") wanted.insert(Kind::OffScreen);
+        else if (arg == "parent") wanted.insert(Kind::ParentOverflow);
+        else if (arg == "edge") wanted.insert(Kind::PartiallyOffScreen);
+        else if (arg == "focus") wanted.insert(Kind::FocusableNotVisible);
+        else if (arg == "all") {
+          wanted = {Kind::Overlap, Kind::Occluded, Kind::OffScreen,
+                    Kind::PartiallyOffScreen, Kind::ParentOverflow,
+                    Kind::FocusableNotVisible};
+        } else {
+          cmd.fail(std::format(
+              "assert_layout_qa: '{}' is not overlap, occluded, offscreen, "
+              "parent, edge, focus or all",
+              arg));
+          return;
+        }
+      }
+    }
+    const auto report = ui::layout_qa::audit();
+    if (report.scanned == 0) {
+      cmd.retry_with("assert_layout_qa: nothing rendered to audit");
+      return;
+    }
+    std::vector<ui::layout_qa::Issue> issues;
+    for (const auto &issue : report.issues)
+      if (wanted.contains(issue.kind))
+        issues.push_back(issue);
+    if (issues.empty()) {
+      cmd.consume();
+      return;
+    }
+    std::string msg = std::format(
+        "assert_layout_qa: {} issue(s) across {} elements:\n", issues.size(),
+        report.scanned);
+    for (const auto &issue : issues)
+      msg += std::format("  [{}] {}{}{} ({:.0f},{:.0f}) {:.0f}x{:.0f} -- {}\n",
+                         ui::layout_qa::issue_kind_name(issue.kind),
+                         issue.element, issue.other.empty() ? "" : " / ",
+                         issue.other, issue.rect.x, issue.rect.y,
+                         issue.rect.width, issue.rect.height, issue.detail);
+    cmd.fail(msg);
+  }
+};
+
 template <typename InputAction>
 void register_ui_commands(SystemManager &sm,
                           HandleDumpUICommand::DumpFn dump_fn = nullptr) {
@@ -2061,6 +2228,7 @@ void register_ui_commands(SystemManager &sm,
 
   // UI property assertions
   sm.register_update_system(std::make_unique<HandleAssertUICommand>());
+  sm.register_update_system(std::make_unique<HandleAssertLayoutQACommand>());
   sm.register_update_system(std::make_unique<HandleAssertUITextCommand>());
   sm.register_update_system(std::make_unique<HandleExpectPointInCommand>());
   sm.register_update_system(std::make_unique<HandleExpectNoUICommand>());

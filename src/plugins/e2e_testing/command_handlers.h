@@ -694,6 +694,21 @@ struct HandleWaitWallCommand : System<PendingE2ECommand> {
     }
 };
 
+// 'wait_for_motion' - retry until AdvanceTracks last reported nothing
+// active, so a script screenshots the settled state without guessing a
+// wait. Not a wait command for timeout purposes: a looping track never
+// settles, and the script should fail saying so rather than hang.
+struct HandleWaitForMotionCommand : System<PendingE2ECommand> {
+    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
+                               float) override {
+        if (cmd.is_consumed() || !cmd.is("wait_for_motion")) return;
+        if (motion::active_track_count() == 0)
+            cmd.consume();
+        else
+            cmd.retry();
+    }
+};
+
 // Handle 'expect_text "text"' command - checks visible text
 // This command retries across frames until text is found or timeout occurs
 struct HandleExpectTextCommand : System<PendingE2ECommand> {
@@ -1271,7 +1286,17 @@ struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
                     }
                     if (font_mgr->fonts.contains(fname)) {
                         Font font = font_mgr->fonts.at(fname);
-                        float font_size = cmp.font_size.value;
+                        // Resolved, not the raw number: an h720 or design
+                        // font would otherwise be measured at a size it is
+                        // never drawn at, and this check would pass or fail
+                        // for the wrong reason.
+                        const auto [screen_w, screen_h] = e2e_screen_size();
+                        const auto &theme =
+                            ui::imm::ThemeDefaults::get().theme;
+                        float font_size = ui::resolve_font_size(
+                            cmp.font_size, screen_h, cmp.resolved_scaling_mode,
+                            theme.ui_scale, theme.text_scale, screen_h,
+                            screen_w);
                         if (font_size < 1.0f) font_size = 14.0f;
 
                         // Wrapped text is meant to be wider than the box on

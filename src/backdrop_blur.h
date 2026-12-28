@@ -240,15 +240,24 @@ inline bool draw_backdrop_blur(RoundedClipShape shape, BackdropBlur material,
   graphics::RenderTextureType &source = *active_render_texture();
   const float scale = current_target_scale();
   const auto transform = draw_transform_detail::current();
-  const RectangleType physical{(shape.rect.x + transform.x) * scale,
-                               (shape.rect.y + transform.y) * scale,
-                               shape.rect.width * scale,
-                               shape.rect.height * scale};
+  const RectangleType bounds = shape.bounds();
+  // Inside a detour its offset is the whole mapping. Outside one, a
+  // world camera may be up, and the backdrop pixels are where it put them.
+  const auto camera = graphics::detail::scissor_transform();
+  const float zoom = transform.active ? 1.f : camera.scale;
+  const RectangleType physical{
+      (transform.active ? bounds.x + transform.x
+                        : bounds.x * camera.scale + camera.translate_x) *
+          scale,
+      (transform.active ? bounds.y + transform.y
+                        : bounds.y * camera.scale + camera.translate_y) *
+          scale,
+      bounds.width * zoom * scale, bounds.height * zoom * scale};
   const auto scissor = draw_transform_detail::scissor();
   if (scissor)
     end_scissor_mode();
   auto blurred = backdrop_blur_detail::blur_region(
-      source, physical, material.radius * scale, material.saturation);
+      source, physical, material.radius * zoom * scale, material.saturation);
   if (scissor)
     begin_scissor_mode((*scissor)[0], (*scissor)[1], (*scissor)[2],
                        (*scissor)[3]);
@@ -272,7 +281,10 @@ inline bool draw_backdrop_blur(RoundedClipShape shape, BackdropBlur material,
     const Color white{
         255, 255, 255,
         static_cast<unsigned char>(std::lround(opacity * 255.f))};
-    if (shape.corner_shape)
+    if (!shape.transform.is_identity())
+      draw_render_texture_polygon(blurred->final->rt, blurred->src, bounds,
+                                  shape.perimeter(), white);
+    else if (shape.corner_shape)
       draw_render_texture_rounded(blurred->final->rt, blurred->src,
                                   shape.rect, *shape.corner_shape, white,
                                   shape.segments);
@@ -285,9 +297,13 @@ inline bool draw_backdrop_blur(RoundedClipShape shape, BackdropBlur material,
   tint.a = static_cast<unsigned char>(std::lround(tint.a * opacity));
   if (tint.a > 0) {
     blend_scope alpha(blend::Mode::Alpha);
+    if (!shape.transform.is_identity())
+      push_transform(shape.transform);
     if (shape.corner_shape) {
       draw_rectangle_corners(shape.rect, *shape.corner_shape,
                              shape.segments, tint);
+      if (!shape.transform.is_identity())
+        pop_transform();
       return true;
     }
     const float shorter = std::min(shape.rect.width, shape.rect.height);
@@ -296,6 +312,8 @@ inline bool draw_backdrop_blur(RoundedClipShape shape, BackdropBlur material,
         shorter > 0.f ? std::clamp(shape.radius / (shorter * 0.5f), 0.f, 1.f)
                       : 0.f,
         shape.segments, tint, shape.corners);
+    if (!shape.transform.is_identity())
+      pop_transform();
   }
   return true;
 }

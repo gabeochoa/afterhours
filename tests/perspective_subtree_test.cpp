@@ -203,8 +203,8 @@ TEST(no_perspective_no_component_and_overrides_forward_it) {
   ComponentConfig over{};
   over.with_perspective(6.f, -34.f, 760.f);
   ComponentConfig merged = ComponentConfig{}.apply_overrides(over);
-  CHECK(merged.perspective.has_value());
-  CHECK_APPROX(merged.perspective->rotate_y_deg, -34.f);
+  CHECK(merged.perspective_record.has_value());
+  CHECK_APPROX(merged.perspective_record->rotate_y_deg, -34.f);
 }
 
 int main(int argc, char **argv) {

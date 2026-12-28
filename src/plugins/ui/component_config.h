@@ -60,6 +60,107 @@ struct SliderStyle {
   Size track_thickness = pixels(8.f);
 };
 enum struct IconPosition { Left, Right };
+// Drawn-indicator styles, in the shape SliderStyle already established: the
+// dimensions and colours of the piece the library draws itself, with every
+// default equal to what the widget hardcoded. They deliberately don't carry
+// a ComponentConfig per part. A ring that could take a tooltip, a drag
+// policy and a tab index would freeze today's entity tree into public API,
+// and nobody forked radio_group for its tooltip -- they forked it for the
+// ring. Sizes are pixels at build time, like the constants they replace and
+// like DisclosureConfig::chevron_size; a screen that scales computes them.
+//
+// Colours are optional because the theme already answers them, and a style
+// that only wants a bigger ring shouldn't have to restate the palette.
+struct RadioStyle {
+  float ring_size = 24.f;
+  float dot_size = 14.f;
+  float border_width = 2.f;
+  float label_gap = 10.f;
+  float label_width = 150.f;
+  // The dash inside an unselected ring carries state without colour, so it
+  // stays on unless a screen has another way to say it.
+  bool show_dash = true;
+  std::optional<Color> ring;
+  std::optional<Color> ring_selected;
+  std::optional<Color> dot;
+  std::optional<Color> dash;
+  std::optional<Color> ring_background;
+};
+
+struct ToggleStyle {
+  float track_width = 52.f;
+  float track_height = 28.f;
+  float padding = 4.f;
+  // Unset fits the knob to the track, which is what keeps the capsule's ends
+  // and the knob concentric.
+  std::optional<float> knob_size;
+  std::optional<Color> track_on;
+  std::optional<Color> track_off;
+  std::optional<Color> knob;
+  std::optional<Color> knob_border;
+};
+
+// The checkbox's check is already drawn strokes rather than a glyph. This is
+// how big and how heavy those strokes are; a text indicator still wins when
+// the caller sets one, because that was an explicit choice of glyph.
+struct CheckboxMarkStyle {
+  float size_fraction = 0.5f; // Of the indicator's shorter side
+  std::optional<float> thickness;
+  std::optional<Color> color;
+};
+
+// A chevron drawn as strokes, for the dropdown indicator that is otherwise
+// the literal text " v". Opt-in: the text spelling is in baselines
+// everywhere, and swapping it under callers isn't this change to make.
+struct ChevronStyle {
+  float size = 14.f;
+  float thickness = 2.f;
+  std::optional<Color> color;
+  float inset = 10.f; // Inside the trigger's padding, which layout owns
+};
+
+// A composite's children, named under it: "quality" + "radio_ring_1" gives
+// "quality/radio_ring_1". No prefix gives the bare part name, which is what
+// every existing e2e already looks up.
+inline std::string debug_part_name(std::string_view prefix,
+                                   std::string_view part) {
+  if (prefix.empty())
+    return std::string(part);
+  return std::string(prefix) + "/" + std::string(part);
+}
+
+// How a progress widget moves its displayed value. Plain data on purpose:
+// config is a leaf, so the tween itself lives with the widget. Carried as an
+// extension rather than a field, because ComponentConfig is already large
+// and only two widgets read this.
+struct ValueMotion {
+  float seconds = 0.3f;       // determinate tween, the smooth spring's pace
+  bool indeterminate = false; // sweep instead of showing the value
+  float period = 1.0f;        // one indeterminate sweep, DelayedBusy's pace
+};
+
+// Interaction feedback for one widget, turned into motion rules by the
+// ui_motion bridge. Extensions rather than fields, and plain data, because
+// config is a leaf and already large.
+struct PressScale {
+  float scale = 1.f;
+};
+struct HoverMotion {
+  float seconds = 0.15f;
+};
+
+// What a virtual_list shows when it has no rows. The callback builds into
+// the slot the list gives it, so an empty state can be a message and a
+// button rather than only a string.
+struct EmptyState {
+  std::function<void(Entity &)> build;
+};
+// How a split pane travels to a ratio the code set. A drag is never routed
+// through it. Extensions, both of them: ComponentConfig is already large
+// and one widget reads each.
+struct RatioMotion {
+  float seconds = 0.3f;
+};
 
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;
@@ -67,7 +168,8 @@ struct ComponentConfig {
                                      pixels(default_component_size.y), true);
 
   // Clamps on the computed size. Dim::None (default) = no constraint.
-  // Pixels/Percent/ScreenPercent/Text only; Children/Expand are ignored.
+  // Pixels/Percent/ScreenPercent/Design/NativePixels/Text only;
+  // Children/Expand are ignored.
   Size min_width;
   Size max_width;
   Size min_height;
@@ -91,6 +193,11 @@ struct ComponentConfig {
   std::optional<ClipPath> clip_path;
   bool draggable_children =
       false; // Enable drag-and-drop reordering of children
+  std::string drag_group_id;
+  // Unset takes drops from every group; see HasDragGroup.
+  std::optional<std::vector<std::string>> drag_accept_from;
+  std::optional<DragMotion> drag_motion;
+  bool draggable_tabs = false; // tab_container only
 
   // Per-component scaling mode override.
   // If set, overrides the screen/app-level scaling mode for this component.
@@ -106,6 +213,7 @@ struct ComponentConfig {
   Theme::Usage color_usage = Theme::Usage::Default;
   std::optional<Color> custom_color;
   std::optional<Color> hover_color; // Per-component hover background override
+  std::optional<Color> pressed_color;
   std::optional<bool> skip_hover_override;
   // How far the background fill sits inside the widget rect, one Size a
   // side. Unset means the fill is the widget rect.
@@ -167,8 +275,16 @@ struct ComponentConfig {
   // ui modifiers
   float opacity = 1.0f;
   float scale = 1.0f; // Visual scale applied after layout (smooth animations)
+  float scale_x = 1.0f; // Per-axis, multiplied by scale
+  float scale_y = 1.0f;
+  float skew_x = 0.0f;
+  float skew_y = 0.0f;
+  float rotate_x = 0.0f;
+  float rotate_y = 0.0f;
+  float perspective = 0.0f;
+  std::optional<ClipInset> clip_inset;
   float rotation = 0.0f;
-  std::optional<PerspectiveTransform> perspective;
+  std::optional<PerspectiveTransform> perspective_record;
   Size translate_x = pixels(0.0f);
   Size translate_y = pixels(0.0f);
   // Trailing: (x,y) insets from far edges; explicit size grows inward.
@@ -178,6 +294,11 @@ struct ComponentConfig {
 
   // debugs
   std::string debug_name = "";
+  // Names this composite's children under it, so two radio groups on one
+  // screen stop both owning "radio_ring_1". Empty keeps the bare part
+  // names. It's separate from debug_name on purpose: deriving it would
+  // rename children for every caller who already named a widget.
+  std::string debug_name_prefix;
   int render_layer = 0;
   // Layers above the parent, resolved in apply_render_layer where the parent
   // is known. An absolute number cannot say "above whatever contains me".
@@ -265,6 +386,10 @@ struct ComponentConfig {
   std::optional<std::string> checkbox_unchecked_indicator;
 
   std::optional<SliderStyle> slider_style;
+  std::optional<RadioStyle> radio_style;
+  std::optional<ToggleStyle> toggle_style;
+  std::optional<CheckboxMarkStyle> checkbox_mark_style;
+  std::optional<ChevronStyle> dropdown_chevron;
 
   // Glyphs on a toggle_switch track. Unset draws nothing.
   std::optional<std::string> toggle_on_indicator;
@@ -277,6 +402,26 @@ struct ComponentConfig {
   static constexpr const char *DEFAULT_DROPDOWN_OPEN = " ^";
   std::optional<std::string> dropdown_open_indicator;
   std::optional<std::string> dropdown_closed_indicator;
+  // Width of a dropdown's label child. Unset keeps the old even split with
+  // the trigger; set, the trigger takes whatever the label leaves.
+  std::optional<Size> dropdown_label_width;
+
+  // The widget animates its own state changes (a dropdown tray's presence,
+  // a tab indicator's glide, and so on). Off by default: the capability
+  // lands first, and flipping what twenty vendoring projects see is its own
+  // reviewed change.
+  bool widget_motion = false;
+
+  // A toggle_switch whose whole row is the target: at least 44px tall, the
+  // track sized in h720 units, and the track lightened while the row is
+  // hovered. Separate from widget_motion, because a bigger hit target is
+  // not an animation.
+  bool toggle_row_target = false;
+
+  // A slider thumb of this size whatever the track width is, with the row
+  // standing at least 44px tall for the drag. Unset keeps the old handle,
+  // which is a quarter of the track and compresses as the track narrows.
+  std::optional<Size> slider_fixed_thumb;
 
   // Text area (multiline) configuration
   std::optional<Size> text_area_line_height; // Line height (default: 20px)
@@ -345,9 +490,15 @@ struct ComponentConfig {
     max_height = s;
     return *this;
   }
-  // Size in 720p reference coordinates (w1280 for width, h720 for height)
+  // Size in 720p reference coordinates (w1280 for width, h720 for height).
+  // Each axis follows its own screen dimension, so the box changes shape with
+  // the aspect ratio; with_design_size is the letterboxed spelling.
   ComponentConfig &with_720p_size(float w, float h) {
     return with_size(ComponentSize{w1280(w), h720(h)});
+  }
+  // Size in 1280x720 design units, one uniform scale on both axes.
+  ComponentConfig &with_design_size(float w, float h) {
+    return with_size(design_xy(w, h));
   }
   ComponentConfig &with_padding(const Padding &padding_) {
     padding = padding_;
@@ -476,6 +627,24 @@ struct ComponentConfig {
     hover_color = color;
     return *this;
   }
+  // Painted while the widget is both active and hot, so sliding off a pressed
+  // button clears it the way the click itself would not fire.
+  ComponentConfig &with_custom_pressed_bg(Color color) {
+    pressed_color = color;
+    return *this;
+  }
+  // Scale while pressed, overriding Theme::press_scale. 1 opts this widget
+  // out of a theme that turned it on. Needs ui_motion.h, which wires the
+  // on_press rule.
+  ComponentConfig &with_press_scale(float scale) {
+    extensions.push_back(PressScale{scale});
+    return *this;
+  }
+  // Crossfade the hover background instead of swapping it. Also ui_motion.
+  ComponentConfig &with_hover_motion(float seconds = 0.15f) {
+    extensions.push_back(HoverMotion{seconds});
+    return *this;
+  }
   ComponentConfig &with_skip_hover_override(bool skip = true) {
     skip_hover_override = skip;
     return *this;
@@ -564,6 +733,34 @@ struct ComponentConfig {
     slider_style = style;
     return *this;
   }
+  ComponentConfig &with_radio_style(const RadioStyle &style) {
+    radio_style = style;
+    return *this;
+  }
+  ComponentConfig &with_toggle_style(const ToggleStyle &style) {
+    toggle_style = style;
+    return *this;
+  }
+  ComponentConfig &with_checkbox_mark_style(const CheckboxMarkStyle &style) {
+    checkbox_mark_style = style;
+    return *this;
+  }
+  // Draw the dropdown's indicator instead of appending " v" to its label.
+  ComponentConfig &with_dropdown_chevron(const ChevronStyle &style = {}) {
+    dropdown_chevron = style;
+    return *this;
+  }
+  /// A thumb that stays this size on any track, instead of a quarter of
+  /// whatever width it was given. The value maps over the track minus the
+  /// thumb, and the row stands at least 44px tall so the drag has room.
+  /// A screen-percent size is read against the screen height, or the thumb
+  /// would be an ellipse: layout resolves x against the width.
+  ComponentConfig &with_fixed_slider_thumb(Size thumb = h720(20.0f)) {
+    if (thumb.dim == Dim::ScreenPercent)
+      thumb.screen_reference = ScreenReference::Height;
+    slider_fixed_thumb = thumb;
+    return *this;
+  }
 
   ComponentConfig &with_escape_blurs(bool blur = true) {
     text_escape_blurs = blur;
@@ -587,6 +784,20 @@ struct ComponentConfig {
                                             const std::string &open) {
     dropdown_closed_indicator = closed;
     dropdown_open_indicator = open;
+    return *this;
+  }
+  ComponentConfig &with_dropdown_label_width(Size width) {
+    dropdown_label_width = width;
+    return *this;
+  }
+  /// Animate this widget's own state changes. Reduced motion still applies:
+  /// transforms land and opacity or colour keeps a short fade.
+  ComponentConfig &with_widget_motion(bool on = true) {
+    widget_motion = on;
+    return *this;
+  }
+  ComponentConfig &with_toggle_row_target(bool on = true) {
+    toggle_row_target = on;
     return *this;
   }
 
@@ -737,6 +948,13 @@ struct ComponentConfig {
   ComponentConfig &with_debug_name(std::string_view name) {
     debug_name = name;
     return *this;
+  }
+  ComponentConfig &with_debug_name_prefix(std::string_view prefix) {
+    debug_name_prefix = prefix;
+    return *this;
+  }
+  std::string part_name(std::string_view part) const {
+    return debug_part_name(debug_name_prefix, part);
   }
   ComponentConfig &with_accessible(AccessibleRole role,
                                    const std::string &name) {
@@ -997,19 +1215,77 @@ struct ComponentConfig {
     scale = s;
     return *this;
   }
+  /// Scale the axes apart: a squash, or a panel that grows one way.
+  /// The whole subtree follows, glyphs and custom draws included.
+  ComponentConfig &with_scale_xy(float x, float y) {
+    scale_x = x;
+    scale_y = y;
+    return *this;
+  }
+  ComponentConfig &with_scale_x(float x) {
+    scale_x = x;
+    return *this;
+  }
+  ComponentConfig &with_scale_y(float y) {
+    scale_y = y;
+    return *this;
+  }
+  /// Lean the whole subtree, in degrees. A speed-lines panel, a tab that
+  /// isn't a rectangle, an italic that includes the box.
+  ComponentConfig &with_skew(float x, float y) {
+    skew_x = x;
+    skew_y = y;
+    return *this;
+  }
+  ComponentConfig &with_skew_x(float deg) {
+    skew_x = deg;
+    return *this;
+  }
+  ComponentConfig &with_skew_y(float deg) {
+    skew_y = deg;
+    return *this;
+  }
+  /// Turn the plane the subtree is painted on. Pair it with
+  /// with_perspective for real convergence; without one it's the
+  /// orthographic tilt, which foreshortens and doesn't converge.
+  ComponentConfig &with_rotate_x(float deg) {
+    rotate_x = deg;
+    return *this;
+  }
+  ComponentConfig &with_rotate_y(float deg) {
+    rotate_y = deg;
+    return *this;
+  }
+  ComponentConfig &with_perspective(float distance) {
+    perspective = distance;
+    return *this;
+  }
+  /// Mask this element and its children to its own box, inset per side,
+  /// with an optional feather measured inward. The reveal a scissor
+  /// can't soften, and it follows the panel through a flip.
+  ComponentConfig &with_clip_inset(ClipInset inset) {
+    clip_inset = inset;
+    return *this;
+  }
+  ComponentConfig &with_clip_inset(float top, float right, float bottom,
+                                   float left, float feather = 0.f) {
+    clip_inset = ClipInset{top, right, bottom, left, feather};
+    return *this;
+  }
   ComponentConfig &with_rotation(float deg) {
     rotation = deg;
     return *this;
   }
-  /// Tilt this whole subtree in 3D. Positive rotate_y turns the right edge
-  /// away, positive rotate_x the top edge; distance is the viewer distance
-  /// in pixels and with_origin picks the hinge. The subtree paints
-  /// offscreen and composites over the flat UI (raylib; other backends log
-  /// @notimplemented and draw it flat), cropped to this box. Clicks are
-  /// inverse-projected, so children stay clickable where they look.
+  /// Tilt this whole subtree in 3D, as one call. This is the same
+  /// Transform2D with_rotate_x/y and with_perspective(distance) build,
+  /// not an offscreen system beside it.
   ComponentConfig &with_perspective(float rotate_x_deg, float rotate_y_deg,
                                     float distance = 900.f) {
-    perspective = PerspectiveTransform{rotate_x_deg, rotate_y_deg, distance};
+    rotate_x = rotate_x_deg;
+    rotate_y = rotate_y_deg;
+    perspective = distance;
+    perspective_record =
+        PerspectiveTransform{rotate_x_deg, rotate_y_deg, distance};
     return *this;
   }
   ComponentConfig &with_shader(graphics::ShaderType &s) {
@@ -1044,10 +1320,41 @@ struct ComponentConfig {
     unit_motion = m;
     return *this;
   }
+  // progress_bar / circular_progress tween to a changed value instead of
+  // jumping, and sweep when the caller does not know one yet. Off unless
+  // asked: existing callers keep the value they wrote, exactly. Both calls
+  // edit the one extension, in whichever order they come.
+  ComponentConfig &with_value_motion(float seconds = 0.3f) {
+    value_motion().seconds = seconds;
+    return *this;
+  }
+  ComponentConfig &with_indeterminate(float period = 1.0f, bool on = true) {
+    ValueMotion &m = value_motion();
+    m.indeterminate = on;
+    m.period = period;
+    return *this;
+  }
+  ComponentConfig &with_empty_state(std::function<void(Entity &)> build) {
+    extensions.push_back(EmptyState{std::move(build)});
+    return *this;
+  }
+  // hsplit_pane / vsplit_pane glide when the code sets a new ratio (a
+  // collapse button, a restored layout). Dragging stays 1:1 either way.
+  ComponentConfig &with_ratio_motion(float seconds = 0.3f) {
+    extensions.push_back(RatioMotion{seconds});
+    return *this;
+  }
   ComponentConfig &with_origin(float x, float y) {
     origin_x = x;
     origin_y = y;
     return *this;
+  }
+  ValueMotion &value_motion() {
+    for (std::any &ext : extensions)
+      if (ValueMotion *m = std::any_cast<ValueMotion>(&ext))
+        return *m;
+    extensions.push_back(ValueMotion{});
+    return *std::any_cast<ValueMotion>(&extensions.back());
   }
   template <typename T> ComponentConfig &with(T ext) {
     extensions.push_back(std::move(ext));
@@ -1159,6 +1466,54 @@ struct ComponentConfig {
   /// Equivalent to what drag_group() used to do.
   ComponentConfig &with_draggable_children(bool enabled = true) {
     draggable_children = enabled;
+    return *this;
+  }
+
+  /// Name this drag group. Drops carry the name, and accept lists match on
+  /// it. Naming a group makes it one, so this also enables draggable
+  /// children.
+  ComponentConfig &with_drag_group_id(std::string id) {
+    drag_group_id = std::move(id);
+    draggable_children = true;
+    return *this;
+  }
+
+  /// Only take drops from these named groups. The list is exact: include
+  /// this group's own name if it should still reorder its own children, and
+  /// pass an empty list to take nothing. A group that will not take the item
+  /// shows no spacer and the drop cancels, instead of the screen having to
+  /// undo a drop it never wanted.
+  ComponentConfig &
+  with_drag_accept_from(std::initializer_list<std::string_view> names) {
+    drag_accept_from = std::vector<std::string>(names.begin(), names.end());
+    draggable_children = true;
+    return *this;
+  }
+  ComponentConfig &with_drag_accept_from(std::vector<std::string> names) {
+    drag_accept_from = std::move(names);
+    draggable_children = true;
+    return *this;
+  }
+
+  /// Animate drags that start in this group: the preview lifts and leans,
+  /// siblings glide, and the drop flies into place with the throw in it.
+  /// Off unless asked, and skipped whole under reduced or instant motion,
+  /// so no existing caller moves a pixel. Give each draggable child a
+  /// mk_item(parent, item_key) rather than its index, or the flying preview
+  /// will be whatever the reorder moved into that index, and a card dropped
+  /// in another group will not even be the same entity.
+  ComponentConfig &with_drag_motion(DragMotion motion = {}) {
+    drag_motion = motion;
+    draggable_children = true;
+    return *this;
+  }
+
+  /// tab_container: tabs drag to reorder, and out of the strip. Reorders
+  /// arrive in DragGroupState::events and a release outside the strip in
+  /// drag_outs, which is where a workspace floats the panel. A strip takes
+  /// only its own tabs unless with_drag_accept_from says otherwise.
+  ComponentConfig &with_draggable_tabs(bool enabled = true) {
+    draggable_tabs = enabled;
     return *this;
   }
 
@@ -1467,6 +1822,14 @@ struct ComponentConfig {
     text_effects_config = effects;
     return *this;
   }
+  /// Lean the glyphs without leaning the box. Negative is the italic
+  /// direction.
+  ComponentConfig &with_label_skew(float degrees) {
+    TextEffects effects = text_effects_config.value_or(TextEffects{});
+    effects.skew_x = degrees;
+    text_effects_config = effects;
+    return *this;
+  }
 
   TextEffects text_effects() const {
     TextEffects out = text_effects_config.value_or(TextEffects{});
@@ -1725,10 +2088,30 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.opacity = overrides.opacity;
     if (overrides.scale != 1.0f)
       merged.scale = overrides.scale;
+    if (overrides.scale_x != 1.0f)
+      merged.scale_x = overrides.scale_x;
+    if (overrides.scale_y != 1.0f)
+      merged.scale_y = overrides.scale_y;
+    if (overrides.skew_x != 0.0f)
+      merged.skew_x = overrides.skew_x;
+    if (overrides.skew_y != 0.0f)
+      merged.skew_y = overrides.skew_y;
+    if (overrides.rotate_x != 0.0f)
+      merged.rotate_x = overrides.rotate_x;
+    if (overrides.rotate_y != 0.0f)
+      merged.rotate_y = overrides.rotate_y;
+    if (overrides.perspective != 0.0f)
+      merged.perspective = overrides.perspective;
+    if (overrides.clip_inset.has_value())
+      merged.clip_inset = overrides.clip_inset;
     if (overrides.rotation != 0.0f)
       merged.rotation = overrides.rotation;
-    if (overrides.perspective.has_value())
+    if (overrides.perspective_record.has_value()) {
+      merged.perspective_record = overrides.perspective_record;
+      merged.rotate_x = overrides.rotate_x;
+      merged.rotate_y = overrides.rotate_y;
       merged.perspective = overrides.perspective;
+    }
     if (overrides.translate_x.value != 0.0f)
       merged.translate_x = overrides.translate_x;
     if (overrides.translate_y.value != 0.0f)
@@ -1781,6 +2164,14 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.clip_path = overrides.clip_path;
     if (overrides.draggable_children)
       merged.draggable_children = true;
+    if (!overrides.drag_group_id.empty())
+      merged.drag_group_id = overrides.drag_group_id;
+    if (overrides.drag_accept_from.has_value())
+      merged.drag_accept_from = overrides.drag_accept_from;
+    if (overrides.drag_motion.has_value())
+      merged.drag_motion = overrides.drag_motion;
+    if (overrides.draggable_tabs)
+      merged.draggable_tabs = true;
     if (overrides.scaling_mode.has_value())
       merged.scaling_mode = overrides.scaling_mode;
     if (overrides.overflow_x != Overflow::Visible)
@@ -1793,6 +2184,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     // Colour and corner detail
     if (overrides.hover_color.has_value())
       merged.hover_color = overrides.hover_color;
+    if (overrides.pressed_color.has_value())
+      merged.pressed_color = overrides.pressed_color;
     if (overrides.skip_hover_override.has_value())
       merged.skip_hover_override = overrides.skip_hover_override;
     if (overrides.bg_inset.has_value())
@@ -1876,6 +2269,18 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
         merged.checkbox_unchecked_indicator = overrides.checkbox_unchecked_indicator;
     if (overrides.slider_style.has_value())
       merged.slider_style = overrides.slider_style;
+    if (overrides.radio_style.has_value())
+      merged.radio_style = overrides.radio_style;
+    if (overrides.toggle_style.has_value())
+      merged.toggle_style = overrides.toggle_style;
+    if (overrides.checkbox_mark_style.has_value())
+      merged.checkbox_mark_style = overrides.checkbox_mark_style;
+    if (overrides.dropdown_chevron.has_value())
+      merged.dropdown_chevron = overrides.dropdown_chevron;
+    if (!overrides.debug_name_prefix.empty())
+      merged.debug_name_prefix = overrides.debug_name_prefix;
+    if (overrides.slider_fixed_thumb.has_value())
+      merged.slider_fixed_thumb = overrides.slider_fixed_thumb;
     if (overrides.toggle_on_indicator.has_value())
       if (merged.toggle_on_indicator != overrides.toggle_on_indicator) merged.toggle_on_indicator = overrides.toggle_on_indicator;
     if (overrides.toggle_off_indicator.has_value())
@@ -1884,6 +2289,12 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       if (merged.dropdown_open_indicator != overrides.dropdown_open_indicator) merged.dropdown_open_indicator = overrides.dropdown_open_indicator;
     if (overrides.dropdown_closed_indicator.has_value())
       if (merged.dropdown_closed_indicator != overrides.dropdown_closed_indicator) merged.dropdown_closed_indicator = overrides.dropdown_closed_indicator;
+    if (overrides.dropdown_label_width.has_value())
+      merged.dropdown_label_width = overrides.dropdown_label_width;
+    if (overrides.widget_motion)
+      merged.widget_motion = true;
+    if (overrides.toggle_row_target)
+      merged.toggle_row_target = true;
 
     // Button and icon
     if (overrides.button_variant != ButtonVariant::Filled)

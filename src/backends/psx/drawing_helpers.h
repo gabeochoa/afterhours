@@ -246,6 +246,13 @@ namespace detail {
 inline void push_world_transform(Vector2Type, Vector2Type, float) {}
 inline void pop_world_transform() {}
 } // namespace detail
+// No GPU to transform with, but capture still records where the draw
+// landed, so a test can assert on a scaled subtree's box.
+inline bool clip_masks_supported() { return false; }
+
+inline void push_transform(const Transform2D &t,
+                           std::span<const ClipMask> = {}) { detail_transform::push(t); }
+inline void pop_transform() { detail_transform::pop(); }
 inline void draw_line(int, int, int, int, Color) {
   log_error("@notimplemented draw_line");
 }
@@ -428,6 +435,13 @@ inline bool draw_render_texture_rounded(const graphics::RenderTextureType &,
   return false;
 }
 
+inline bool draw_render_texture_polygon(const graphics::RenderTextureType &,
+                                        RectangleType, RectangleType,
+                                        const std::vector<Vector2Type> &,
+                                        Color) {
+  log_error("@notimplemented draw_render_texture_polygon");
+  return false;
+}
 inline bool blur_render_texture_region(const graphics::RenderTextureType &,
                                        const graphics::RenderTextureType &,
                                        RectangleType, RectangleType,

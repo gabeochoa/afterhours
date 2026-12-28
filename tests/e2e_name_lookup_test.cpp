@@ -298,4 +298,31 @@ TEST(single_match_unchanged_across_assertions) {
   ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), notfound, 0.f);
   CHECK(notfound.is_retry());
 }
+TEST(assert_ui_finds_a_painted_part_by_its_debug_name) {
+  ImmTestHarness h;
+  h.begin_frame();
+  size_t selected = 1;
+  ui::imm::radio_group(
+      h.context(), ui::imm::mk(h.root(), 0),
+      std::array<std::string_view, 2>{"A", "B"}, selected,
+      ui::imm::ComponentConfig{}.with_size({ui::pixels(300), ui::pixels(48)})
+          .with_debug_name_prefix("quality")
+          .with_radio_style(ui::imm::RadioStyle{.ring_size = 34, .dot_size = 16}));
+  float value = .5f;
+  auto bar = ui::imm::div(h.context(), ui::imm::mk(h.root(), 1),
+                          ui::imm::ComponentConfig{}
+                              .with_size({ui::pixels(300), ui::pixels(40)})
+                              .with_absolute_position(0, 140)
+                              .with_debug_name("ps_bar"));
+  ui::imm::progress_bar(h.context(), ui::imm::mk(bar.ent(), 0), value,
+                        ui::imm::ComponentConfig{}.with_size(
+                            {ui::pixels(210), ui::pixels(20)}));
+  h.layout_only();
+  auto ring = pending_for("assert_ui", {"quality/radio_ring_1", "w=34", "h=34"});
+  ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), ring, 0.f);
+  CHECK(ring.is_consumed() && ring.succeeded());
+  auto fill = pending_for("assert_ui", {"progress_fill", "w=105", "under=ps_bar"});
+  ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), fill, 0.f);
+  CHECK(fill.is_consumed() && fill.succeeded());
+}
 int main() { return ui_test::run_registered_tests("E2E name lookup"); }

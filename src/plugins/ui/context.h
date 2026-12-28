@@ -606,8 +606,12 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   }
 
   [[nodiscard]] bool is_mouse_click(EntityID id) const {
+    // With hysteresis on, leaving and coming back is the whole point, so a
+    // sticky press_moved cannot veto a release that resolution already
+    // judged inside. A draggable ancestor still claims real drags first.
     bool was_click = mouse.just_released && is_active(id) && is_hot(id) &&
-                     !mouse.press_moved;
+                     (!mouse.press_moved ||
+                      theme.click_hysteresis_px.has_value());
     // if(was_click){play_sound();}
     return was_click;
   }
@@ -915,14 +919,14 @@ static inline void apply_ancestor_steps(const Entity &entity, RectangleType &rec
       break;
     if (parent.has<HasUIModifiers>()) {
       const HasUIModifiers &mods = parent.get<HasUIModifiers>();
-      if (mods.scale != 1.f) {
+      if (mods.has_scale()) {
         const RectangleType pr = parent.get<UIComponent>().rect();
         const float px = pr.x + pr.width * mods.origin_x;
         const float py = pr.y + pr.height * mods.origin_y;
-        rect.x = px + (rect.x - px) * mods.scale;
-        rect.y = py + (rect.y - py) * mods.scale;
-        rect.width *= mods.scale;
-        rect.height *= mods.scale;
+        rect.x = px + (rect.x - px) * mods.total_scale_x();
+        rect.y = py + (rect.y - py) * mods.total_scale_y();
+        rect.width *= mods.total_scale_x();
+        rect.height *= mods.total_scale_y();
       }
       rect.x += mods.translate_x;
       rect.y += mods.translate_y;
@@ -986,6 +990,8 @@ static inline WorldTransform resolve_world_transform(const Entity &entity,
   return out;
 }
 
+static inline std::optional<Transform2D> resolve_matrix_transform(const Entity &entity);
+
 // The outermost tilted ancestor, this entity included.
 static inline const Entity *perspective_root(const Entity &entity) {
   const Entity *root = nullptr;
@@ -1004,14 +1010,10 @@ static inline const Entity *perspective_root(const Entity &entity) {
   return root;
 }
 
-// The flat box the offscreen capture crops to and the quad projects from:
-// own scale and translate, then whatever the ancestors did. A 2D rotation
-// stays in the captured pixels rather than moving this box.
+// The layout box a tilt was declared on. The matrix chain carries it
+// from here; there is no capture box beside that chain.
 static inline RectangleType perspective_flat_rect(const Entity &root) {
-  RectangleType rect = root.get<UIComponent>().rect();
-  if (root.has<HasUIModifiers>())
-    rect = root.get<HasUIModifiers>().apply_modifier(rect);
-  return apply_ancestor_transform(root, rect);
+  return root.get<UIComponent>().rect();
 }
 
 // The outermost clip-path ancestor, this entity included.
@@ -1032,10 +1034,9 @@ static inline const Entity *clip_path_root(const Entity &entity) {
   return root;
 }
 
-// The flat box the polygon's normalized points map onto: own scale and
-// translate, then whatever the ancestors did. A 2D rotation stays in the
-// captured pixels rather than moving this box.
 static inline RectangleType clip_path_flat_rect(const Entity &root) {
+  if (resolve_matrix_transform(root))
+    return root.get<UIComponent>().rect();
   RectangleType rect = root.get<UIComponent>().rect();
   if (root.has<HasUIModifiers>())
     rect = root.get<HasUIModifiers>().apply_modifier(rect);
@@ -1043,7 +1044,7 @@ static inline RectangleType clip_path_flat_rect(const Entity &root) {
 }
 
 static inline std::vector<Vector2Type>
-clip_path_screen_points(const Entity &root) {
+clip_path_layout_points(const Entity &root) {
   const RectangleType rect = clip_path_flat_rect(root);
   std::vector<Vector2Type> out;
   for (const Vector2Type p : root.get<HasClipPath>().path.points)
@@ -1051,7 +1052,135 @@ clip_path_screen_points(const Entity &root) {
   return out;
 }
 
+// Polygon points in the space content painted in: layout points through
+// the owner's one matrix, or the legacy screen points untouched.
+static inline std::vector<Vector2Type>
+clip_path_screen_points(const Entity &root) {
+  auto out = clip_path_layout_points(root);
+  if (const auto matrix = resolve_matrix_transform(root))
+    for (auto &p : out)
+      p = matrix->map(p);
+  return out;
+}
+
+// Does this element's chain need a matrix, rather than a moved rect?
+//
+// Translation, scroll and rotation already compose exactly into
+// (rect, rotation, pivot), and that path keeps every existing pixel: a
+// label still clips to its own box, origins still snap, and nothing pays
+// for a matrix. Scale is the one that never composed. The rect grew and
+// the glyphs, border thickness, shadows and custom draws inside it did
+// not, so a panel at 2x held 1x text in a 2x box.
+//
+// When a chain does scale, the element draws in layout coordinates under
+// this matrix instead. Layout space is shared by the whole tree, which is
+// what makes an ancestor's transform a plain composition rather than a
+// change of basis per level.
+inline bool modifiers_need_matrix(const HasUIModifiers &mods) {
+  return mods.has_scale() || mods.skew_x != 0.f || mods.skew_y != 0.f ||
+         mods.rotate_x != 0.f || mods.rotate_y != 0.f ||
+         mods.clip_inset.has_value() || mods.layout_transform.has_value();
+}
+
+// Every clip inset in the chain, nearest first, as rectangles in the
+// shared layout space. That's the payoff for keeping one space: an
+// ancestor's mask needs no change of basis to apply to a descendant,
+// even through a flip, because the fragment knows its layout position.
+//
+// Four is what the shader carries. A deeper stack keeps the nearest
+// four and says so, rather than quietly dropping the closest clip,
+// which is the one a reveal is usually animating.
+static inline std::vector<ClipMask> clip_masks(const Entity &entity) {
+  std::vector<ClipMask> out;
+  const Entity *current = &entity;
+  for (int guard = 0; current && guard < 64; ++guard) {
+    if (current->has<HasUIModifiers>() && current->has<UIComponent>())
+      if (const auto &inset = current->get<HasUIModifiers>().clip_inset)
+        out.push_back({inset->apply(current->get<UIComponent>().rect()),
+                       std::max(0.f, inset->feather)});
+    if (!current->has<UIComponent>())
+      break;
+    OptEntity parent =
+        UICollectionHolder::getEntityForID(current->get<UIComponent>().parent);
+    current = parent.valid() ? &parent.asE() : nullptr;
+  }
+  if (out.size() > 4) {
+    warn_once(1, "ui: {} clip insets in one chain, keeping the nearest 4",
+              out.size());
+    out.resize(4);
+  }
+  return out;
+}
+
+static inline std::optional<Transform2D>
+resolve_matrix_transform(const Entity &entity) {
+  if (!entity.has<UIComponent>())
+    return std::nullopt;
+  Transform2D total;
+  bool needed = false;
+  if (entity.has<HasUIModifiers>()) {
+    const auto &mods = entity.get<HasUIModifiers>();
+    needed = modifiers_need_matrix(mods);
+    total = mods.local_transform(entity.get<UIComponent>().rect());
+  }
+  EntityID pid = entity.get<UIComponent>().parent;
+  for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
+    OptEntity opt_parent = UICollectionHolder::getEntityForID(pid);
+    if (!opt_parent.valid() || !opt_parent.asE().has<UIComponent>())
+      break;
+    Entity &parent = opt_parent.asE();
+    // A scroll view shifts its children before its own transform applies,
+    // the order apply_ancestor_steps uses for rects.
+    Transform2D step;
+    if (parent.has<HasScrollView>()) {
+      const HasScrollView &sv = parent.get<HasScrollView>();
+      if (!(sv.auto_overflow && !sv.needs_scroll_y() && !sv.needs_scroll_x()))
+        step = Transform2D::translation(-sv.scroll_offset.x,
+                                        -sv.scroll_offset.y);
+    }
+    if (parent.has<HasUIModifiers>()) {
+      const auto &mods = parent.get<HasUIModifiers>();
+      needed = needed || modifiers_need_matrix(mods);
+      step = mods.local_transform(parent.get<UIComponent>().rect()) * step;
+    }
+    total = step * total;
+    pid = parent.get<UIComponent>().parent;
+  }
+  if (!needed)
+    return std::nullopt;
+  return total;
+}
+
+// Where an element's layout rect actually is, as the axis-aligned box
+// round it. Exact for scale and translation; for rotation it's the box
+// round the turned corners, which is what a scissor or an overlap audit
+// wants and what the old rect (unturned, centre moved) wasn't.
+static inline RectangleType screen_bounds(const Entity &entity,
+                                          RectangleType rect) {
+  if (const auto matrix = resolve_matrix_transform(entity))
+    return matrix->bounds(rect);
+  RectangleType r = rect;
+  if (entity.has<HasUIModifiers>())
+    r = entity.get<HasUIModifiers>().apply_modifier(r);
+  const WorldTransform world = resolve_world_transform(entity, r);
+  if (world.rotation == 0.f)
+    return world.rect;
+  return Transform2D::about(world.rot_center,
+                            Transform2D::rotation_deg(world.rotation))
+      .bounds(world.rect);
+}
+
 } // namespace detail
+
+// The box an element occupies on screen, transforms and ancestors
+// included. Layout audits, overlap checks and anything placing something
+// beside a widget want this rather than cmp.rect(), which is where layout
+// put it before anyone scaled or turned its parent.
+inline RectangleType transformed_bounds(const Entity &entity) {
+  if (!entity.has<UIComponent>())
+    return {};
+  return detail::screen_bounds(entity, entity.get<UIComponent>().rect());
+}
 
 } // namespace ui
 

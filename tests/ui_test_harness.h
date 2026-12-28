@@ -332,6 +332,34 @@ struct ImmTestHarness {
     return part ? std::optional<Color>(part->style.color) : std::nullopt;
   }
 
+  std::optional<WidgetPart> painted_part(const std::string &name) {
+    for (const auto &e : coll.get_entities()) {
+      if (!e || !e->has<HasWidgetParts>() || !e->has<UIComponent>())
+        continue;
+      const auto &cmp = e->get<UIComponent>();
+      const WidgetParts parts = widget_parts_for(
+          *e, cmp.rect(), 800.f, 600.f, cmp.resolved_scaling_mode,
+          ctx->theme.ui_scale);
+      if (const WidgetPart *part = parts.find(name))
+        return *part;
+    }
+    return std::nullopt;
+  }
+  int count_painted(const std::string &name) {
+    int n = 0;
+    for (const auto &e : coll.get_entities()) {
+      if (!e || !e->has<HasWidgetParts>() || !e->has<UIComponent>())
+        continue;
+      const auto &cmp = e->get<UIComponent>();
+      const WidgetParts parts = widget_parts_for(
+          *e, cmp.rect(), 800.f, 600.f, cmp.resolved_scaling_mode,
+          ctx->theme.ui_scale);
+      if (parts.find(name))
+        ++n;
+    }
+    return n;
+  }
+
   // First UIComponent whose debug name == `name` (nullptr if none).
   UIComponent *find(const std::string &name) {
     for (const auto &e : coll.get_entities()) {

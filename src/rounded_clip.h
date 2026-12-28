@@ -46,6 +46,87 @@ struct RoundedClipShape {
   // Four radii and a curve, when the widget named them. The single
   // radius above stays what a legacy caller said, byte for byte.
   std::optional<CornerShape> corner_shape;
+  // Layout to the space content paints in. Identity keeps the legacy
+  // route exactly; a matrix shape keeps its layout rect and corners.
+  Transform2D transform;
+  std::array<ClipMask, 4> masks{};
+  int mask_count = 0;
+  [[nodiscard]] RectangleType bounds() const {
+    return transform.is_identity() ? rect : transform.bounds(rect);
+  }
+  [[nodiscard]] std::vector<Vector2Type> perimeter() const {
+    auto points = corner_shape
+                      ? rounded_rect::perimeter(rect, *corner_shape, segments)
+                      : rounded_rect::perimeter(rect, radius, corners,
+                                                segments);
+    // Clip insets are layout rectangles. Glass needs them applied to
+    // its fan; content clips already have masked pixels, so applying
+    // the same hard edge here changes nothing for them.
+    for (int m = 0; m < mask_count; ++m) {
+      const RectangleType box = masks[m].rect;
+      const auto clip_edge = [&](auto inside, auto crossing) {
+        std::vector<Vector2Type> next;
+        for (size_t i = 0; i < points.size(); ++i) {
+          const Vector2Type a = points[i];
+          const Vector2Type b = points[(i + 1) % points.size()];
+          if (inside(a))
+            next.push_back(a);
+          if (inside(a) != inside(b))
+            next.push_back(crossing(a, b));
+        }
+        points = std::move(next);
+      };
+      clip_edge([&](Vector2Type p) { return p.x >= box.x; },
+                [&](Vector2Type a, Vector2Type b) {
+                  const float s = (box.x - a.x) / (b.x - a.x);
+                  return Vector2Type{box.x, a.y + (b.y - a.y) * s};
+                });
+      clip_edge([&](Vector2Type p) { return p.x <= box.x + box.width; },
+                [&](Vector2Type a, Vector2Type b) {
+                  const float x = box.x + box.width;
+                  const float s = (x - a.x) / (b.x - a.x);
+                  return Vector2Type{x, a.y + (b.y - a.y) * s};
+                });
+      clip_edge([&](Vector2Type p) { return p.y >= box.y; },
+                [&](Vector2Type a, Vector2Type b) {
+                  const float s = (box.y - a.y) / (b.y - a.y);
+                  return Vector2Type{a.x + (b.x - a.x) * s, box.y};
+                });
+      clip_edge([&](Vector2Type p) { return p.y <= box.y + box.height; },
+                [&](Vector2Type a, Vector2Type b) {
+                  const float y = box.y + box.height;
+                  const float s = (y - a.y) / (b.y - a.y);
+                  return Vector2Type{a.x + (b.x - a.x) * s, y};
+                });
+      if (points.empty())
+        return points;
+    }
+    if (!transform.is_identity())
+      for (auto &p : points)
+        p = transform.map(p);
+    return points;
+  }
+  [[nodiscard]] bool contains(Vector2Type point) const {
+    if (!transform.is_identity()) {
+      const auto inv = transform.inverse();
+      if (!inv)
+        return false;
+      const auto local = inv->try_map(point);
+      if (!local)
+        return false;
+      point = *local;
+    }
+    for (int m = 0; m < mask_count; ++m) {
+      const RectangleType box = masks[m].rect;
+      if (point.x < box.x || point.y < box.y ||
+          point.x > box.x + box.width || point.y > box.y + box.height)
+        return false;
+    }
+    return corner_shape
+               ? rounded_rect::contains(rect, *corner_shape, point.x, point.y)
+               : rounded_rect::contains(rect, radius, corners, point.x,
+                                        point.y);
+  }
 };
 
 namespace rounded_clip_detail {
@@ -130,9 +211,12 @@ struct RoundedClipScope {
       return;
     }
     scale = std::clamp(current_target_scale(), 1.f, 4.f);
-    origin = {std::floor(shape.rect.x), std::floor(shape.rect.y)};
-    const float logical_w = std::ceil(shape.rect.x + shape.rect.width) - origin.x;
-    const float logical_h = std::ceil(shape.rect.y + shape.rect.height) - origin.y;
+    target_bounds = shape.bounds();
+    origin = {std::floor(target_bounds.x), std::floor(target_bounds.y)};
+    const float logical_w =
+        std::ceil(target_bounds.x + target_bounds.width) - origin.x;
+    const float logical_h =
+        std::ceil(target_bounds.y + target_bounds.height) - origin.y;
     const int width = std::max(1, static_cast<int>(std::ceil(logical_w * scale)));
     const int height = std::max(1, static_cast<int>(std::ceil(logical_h * scale)));
     target = rounded_clip_detail::acquire(width, height);
@@ -171,11 +255,15 @@ struct RoundedClipScope {
     // compositing would square it and darken every translucent edge.
     {
       blend_scope premultiplied(blend::Mode::AlphaPremultiply);
-      const RectangleType src{(clip_shape.rect.x - origin.x) * scale,
-                              (clip_shape.rect.y - origin.y) * scale,
-                              clip_shape.rect.width * scale,
-                              clip_shape.rect.height * scale};
-      if (clip_shape.corner_shape)
+      const RectangleType src{(target_bounds.x - origin.x) * scale,
+                              (target_bounds.y - origin.y) * scale,
+                              target_bounds.width * scale,
+                              target_bounds.height * scale};
+      if (!clip_shape.transform.is_identity())
+        draw_render_texture_polygon(target->layer.rt, src, target_bounds,
+                                    clip_shape.perimeter(),
+                                    Color{255, 255, 255, 255});
+      else if (clip_shape.corner_shape)
         draw_render_texture_rounded(target->layer.rt, src, clip_shape.rect,
                                     *clip_shape.corner_shape,
                                     Color{255, 255, 255, 255},
@@ -200,6 +288,7 @@ private:
   RoundedClipShape clip_shape;
   std::optional<std::array<int, 4>> saved_scissor;
   Vector2Type origin{};
+  RectangleType target_bounds{};
   float scale = 1.f;
   rounded_clip_detail::Target *target = nullptr;
   bool is_active = false;

@@ -77,6 +77,35 @@ int main() {
           "effect preset timeline has the requested length");
   }
 
+  {
+    const RectangleType r{0.f, 0.f, 100.f, 50.f};
+    const auto *flip = presets::effect_preset(presets::EffectId::Flip);
+    const auto *blur = presets::effect_preset(presets::EffectId::Blur);
+    presets::EffectParams vertical;
+    vertical.vertical = true;
+    const auto q = presets::effect_quad(*flip, r, 0.5f, vertical);
+    check(std::fabs(q.corners[3].y - q.corners[0].y) < 1e-3f &&
+              std::fabs(q.corners[1].x - q.corners[0].x - 100.f) < 1e-3f,
+          "a vertical flip is edge-on in y and full width in x");
+    presets::EffectParams strong;
+    strong.radius = 20.f;
+    strong.crossfade = true;
+    check(presets::effect_blur_radius(*blur, 1.f, strong) == 20.f &&
+              presets::effect_quad(*blur, r, 1.f, strong).opacity == 0.f &&
+              presets::effect_quad(*blur, r, 1.f).opacity == 1.f,
+          "blur radius is a parameter and crossfade is opt-in");
+    presets::EffectParams corner;
+    corner.origin = {0.f, 0.f};
+    const auto *recede = presets::effect_preset(presets::EffectId::Recede);
+    check(std::fabs(presets::effect_quad(*recede, r, 1.f, corner).corners[0].x) < 1e-3f,
+          "origin moves the pivot");
+    check(presets::shake_rule(3, 9.f).props.translate_x.to == 9.f &&
+              presets::pulse_rule().trigger == ui_motion::MotionTrigger::Loop &&
+              presets::slide_in(afterhours::presets::Direction::Left, 30.f)
+                      .props.translate_x.from_size->value == -30.f,
+          "shake/spin/pulse are rules and shake takes an amplitude");
+  }
+
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) {
     printf("FAILURES: %d\n", checks_run - checks_passed);

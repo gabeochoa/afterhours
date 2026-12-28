@@ -231,8 +231,10 @@ TEST(toast_scheduled_from_a_game_collection_renders_in_the_ui_one) {
   // it's registered ahead of the toast update here, so the toast gets marked
   // on one tick and freed on the next.
   auto &entities = EntityHelper::get_entities_for_mod();
-  systems.tick(entities, 31.f);
-  systems.tick(entities, 1.f / 60.f);
+  // Motion time has a hitch ceiling and expiry plays an exit, so step
+  // real frames rather than teleporting 31 seconds.
+  for (int i = 0; i < 400 && ui_coll.getEntityForID(toast_id).valid(); ++i)
+    systems.tick(entities, 0.1f);
   CHECK(!ui_coll.getEntityForID(toast_id).valid());
   CHECK(toasts_in(ui_coll) == 0);
 }

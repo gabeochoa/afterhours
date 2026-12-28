@@ -16,6 +16,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
+#include <utility>
 
 #include "../drawing_helpers.h"
 #include "../graphics.h"
@@ -47,6 +49,14 @@ public:
   }
 
   [[nodiscard]] bool active() const { return remaining_ > 0.f; }
+
+  // 0 at begin(), 1 when it's done. A game that would rather apply the fade
+  // itself — HUD alpha up while boot text goes down — can read this and skip
+  // draw() altogether.
+  [[nodiscard]] float progress() const {
+    if (duration_ <= 0.f) return 1.f;
+    return std::clamp(1.f - remaining_ / duration_, 0.f, 1.f);
+  }
 
   // Per-effect timing: the dip-to-black plays two halves (out then in) and
   // the wipe reads better slower; the cross-dissolve stays snappy.
@@ -189,6 +199,146 @@ private:
   float duration_ = 0.18f;  // total for the in-flight transition
   bool loaded_ = false;
   TransitionKind kind_ = TransitionKind::CrossDissolve;
+};
+
+
+// A cross-fade where both scenes keep living. ScreenTransition above
+// snapshots the outgoing frame, which is right for menus and wrong for toss,
+// where the camera and hands keep moving while boot text fades and HUD alpha
+// rises, because the camera never cuts. This renders each scene into its own
+// target on every draw and composites them, so what fades out is the scene
+// as it is now rather than as it was.
+//
+// Scenes are callbacks because the library doesn't own a game's screens:
+// update(dt) advances both, draw() paints a full frame. A scene should clear
+// or cover its whole frame, since the targets start black. progress() and
+// the alphas are readable on their own, so a game that wants to apply the
+// fade to its own camera and HUD can ignore the targets entirely and never
+// call init().
+//
+// Render targets don't nest on main, so call draw() outside a texture mode
+// (it composites to the default framebuffer) or hand draw_to() the target
+// you present from. This header already needs raylib or sokol, so there's no
+// none/PSX arm to keep honest here.
+class LiveTransition {
+public:
+  struct Scene {
+    std::function<void(float dt)> update = nullptr;
+    std::function<void()> draw = nullptr;
+  };
+
+  void init(int w, int h) {
+    if (loaded_) shutdown();
+    outgoing_target_ = load_render_texture(w, h);
+    incoming_target_ = load_render_texture(w, h);
+    width_ = w;
+    height_ = h;
+    loaded_ = true;
+  }
+  void shutdown() {
+    if (!loaded_) return;
+    unload_render_texture(outgoing_target_);
+    unload_render_texture(incoming_target_);
+    loaded_ = false;
+  }
+
+  // False when one is already running, because dropping a transition halfway
+  // through to start another is a decision the caller should make with
+  // finish() first. A duration of zero or less finishes immediately.
+  bool begin(Scene outgoing, Scene incoming, float duration,
+             std::function<void()> on_finished = nullptr) {
+    if (active_) return false;
+    outgoing_ = std::move(outgoing);
+    incoming_ = std::move(incoming);
+    on_finished_ = std::move(on_finished);
+    duration_ = duration;
+    elapsed_ = 0.f;
+    active_ = true;
+    begun_ = true;
+    if (duration_ <= 0.f) finish();
+    return true;
+  }
+
+  [[nodiscard]] bool active() const { return active_; }
+  [[nodiscard]] float elapsed() const { return elapsed_; }
+  [[nodiscard]] float duration() const { return duration_; }
+  [[nodiscard]] float progress() const {
+    if (duration_ <= 0.f) return begun_ ? 1.f : 0.f;
+    return std::clamp(elapsed_ / duration_, 0.f, 1.f);
+  }
+  [[nodiscard]] float outgoing_alpha() const { return 1.f - progress(); }
+  [[nodiscard]] float incoming_alpha() const { return progress(); }
+
+  // Both scenes get the whole dt, including the frame that ends the
+  // transition: the incoming scene shouldn't lose the part of the frame past
+  // the boundary, and the outgoing one is about to be dropped anyway.
+  void update(float dt) {
+    if (!active_ || dt < 0.f) return;
+    if (outgoing_.update) outgoing_.update(dt);
+    if (incoming_.update) incoming_.update(dt);
+    elapsed_ += dt;
+    if (elapsed_ >= duration_) finish();
+  }
+
+  void finish() {
+    if (!active_) return;
+    active_ = false;
+    elapsed_ = std::max(elapsed_, duration_);
+    if (auto fn = std::move(on_finished_)) fn();
+  }
+
+  // Renders both scenes fresh, then composites. False when nothing is
+  // running or init() wasn't called, so a caller knows to draw its current
+  // scene itself rather than getting a black frame.
+  bool draw(RectangleType dest) {
+    if (!render_scenes()) return false;
+    composite(dest);
+    return true;
+  }
+  bool draw_to(graphics::RenderTextureType &target, RectangleType dest) {
+    if (!render_scenes()) return false;
+    begin_texture_mode(target);
+    composite(dest);
+    end_texture_mode();
+    return true;
+  }
+
+private:
+  bool render_scenes() {
+    if (!active_ || !loaded_) return false;
+    for (auto [target, scene] :
+         {std::pair{&outgoing_target_, &outgoing_},
+          std::pair{&incoming_target_, &incoming_}}) {
+      begin_texture_mode(*target);
+      graphics::clear_background(Color{0, 0, 0, 255});
+      if (scene->draw) scene->draw();
+      end_texture_mode();
+    }
+    return true;
+  }
+  void composite(RectangleType dest) {
+    // Incoming opaque underneath, outgoing over it at the fading alpha. That
+    // order can't let the background show through the middle of the fade.
+    const auto blit = [&](graphics::RenderTextureType &rt, float alpha) {
+      draw_texture_pro(
+          texture_of(rt),
+          RectangleType{0.f, 0.f, static_cast<float>(width_),
+                        -static_cast<float>(height_)},
+          dest, Vector2Type{0.f, 0.f}, 0.f,
+          Color{255, 255, 255,
+                static_cast<std::uint8_t>(
+                    255.f * std::clamp(alpha, 0.f, 1.f))});
+    };
+    blit(incoming_target_, 1.f);
+    blit(outgoing_target_, outgoing_alpha());
+  }
+
+  Scene outgoing_, incoming_;
+  std::function<void()> on_finished_;
+  graphics::RenderTextureType outgoing_target_{}, incoming_target_{};
+  int width_ = 0, height_ = 0;
+  float elapsed_ = 0.f, duration_ = 0.f;
+  bool active_ = false, loaded_ = false, begun_ = false;
 };
 
 } // namespace afterhours

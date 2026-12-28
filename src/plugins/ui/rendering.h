@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <numeric>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -51,15 +52,16 @@ struct WidgetPart {
   std::string_view name;
   RectangleType rect{};
   WidgetPartStyle style;
+  std::string_view debug_name;
 };
 struct WidgetParts {
-  std::array<WidgetPart, 3> parts{};
+  std::array<WidgetPart, 4> parts{};
   std::size_t count = 0;
   [[nodiscard]] const WidgetPart *begin() const { return parts.data(); }
   [[nodiscard]] const WidgetPart *end() const { return parts.data() + count; }
   [[nodiscard]] const WidgetPart *find(std::string_view name) const {
     for (const WidgetPart &part : *this)
-      if (part.name == name)
+      if (part.name == name || part.debug_name == name)
         return &part;
     return nullptr;
   }
@@ -80,15 +82,18 @@ inline WidgetParts widget_parts_for(const Entity &entity,
     return out;
   const HasWidgetParts &w = entity.get<HasWidgetParts>();
   const auto add = [&](std::string_view name, RectangleType rect,
-                       const WidgetPartStyle &style) {
-    out.parts[out.count++] = WidgetPart{name, rect, style};
+                       const WidgetPartStyle &style,
+                       std::string_view debug_name = {}) {
+    out.parts[out.count++] = WidgetPart{name, rect, style, debug_name};
   };
   switch (w.kind) {
   case HasWidgetParts::Kind::ProgressBar: {
-    add("progress_track", owner, w.track);
+    add("progress_track", owner, w.track, w.track_name);
     if (w.has_fill)
       add("progress_fill",
-          {owner.x, owner.y, owner.width * w.value, owner.height}, w.fill);
+          {owner.x + owner.width * w.fill_from, owner.y,
+           owner.width * (w.value - w.fill_from), owner.height},
+          w.fill, w.fill_name);
     break;
   }
   case HasWidgetParts::Kind::Slider: {
@@ -98,7 +103,7 @@ inline WidgetParts widget_parts_for(const Entity &entity,
       add("slider_handle",
           {owner.x + owner.width * w.value * 0.75f, owner.y,
            owner.width * 0.25f, owner.height},
-          w.handle);
+          w.handle, w.handle_name);
       break;
     }
     const float knob = w.knob_size.dim == Dim::Percent
@@ -106,7 +111,9 @@ inline WidgetParts widget_parts_for(const Entity &entity,
                            : w.knob_size.dim == Dim::Pixels
                                  ? w.knob_size.value
                                  : resolve_to_pixels(w.knob_size, screen_width,
-                                                     screen_height);
+                                                     mode, ui_scale,
+                                                     screen_height,
+                                                     screen_width);
     const float thickness =
         w.track_thickness.dim == Dim::Percent
             ? w.track_thickness.value * owner.height
@@ -116,37 +123,50 @@ inline WidgetParts widget_parts_for(const Entity &entity,
                               owner.y + (owner.height - thickness) * 0.5f,
                               owner.width, thickness};
     const float travel = std::max(0.f, owner.width - knob);
-    add("slider_track", track, w.track);
+    add("slider_track", track, w.track, w.track_name);
     // The fill ends under the centre of the knob, not at its edge.
     add("slider_fill",
         {track.x, track.y, w.value * travel + knob * 0.5f, track.height},
-        w.fill);
+        w.fill, w.fill_name);
     add("slider_handle",
         {owner.x + w.value * travel,
          owner.y + (owner.height - knob) * 0.5f, knob, knob},
-        w.handle);
+        w.handle, w.handle_name);
     break;
   }
   case HasWidgetParts::Kind::ToggleKnob: {
-    // 52x28 track, 4px pad, 20px knob, 24px of travel: the constants
-    // toggle_switch() laid the child out with.
-    add("toggle_knob",
-        {owner.x + 4.f + 24.f * w.value, owner.y + 4.f, 20.f, 20.f},
-        w.handle);
+    RectangleType knob = w.handle_rect.value_or(
+        RectangleType{4.f + 24.f * w.value, 4.f, 20.f, 20.f});
+    knob.x += owner.x;
+    knob.y += owner.y;
+    add("toggle_knob", knob, w.handle, w.handle_name);
     break;
   }
   case HasWidgetParts::Kind::RadioMark: {
-    // After the row's 6px left padding, centred in whatever height the row
-    // got. The label entity carries the 34px the ring and its margin used
-    // to take, so nothing downstream moves.
     const RectangleType ring{owner.x + 6.f,
-                             owner.y + (owner.height - 24.f) * 0.5f, 24.f,
-                             24.f};
-    add("radio_ring", ring, w.track);
-    if (w.selected)
-      add("radio_dot", {ring.x + 5.f, ring.y + 5.f, 14.f, 14.f}, w.fill);
-    else
-      add("radio_dash", {ring.x + 7.2f, ring.y + 11.f, 9.6f, 2.f}, w.fill);
+                             owner.y + (owner.height - w.ring_size) * 0.5f,
+                             w.ring_size, w.ring_size};
+    add("radio_ring", ring, w.track, w.track_name);
+    const auto scaled = [](RectangleType r, float s) {
+      return RectangleType{r.x + r.width * (1.f - s) * .5f,
+                           r.y + r.height * (1.f - s) * .5f, r.width * s,
+                           r.height * s};
+    };
+    if (w.animated_marks || w.selected)
+      add("radio_dot",
+          scaled({ring.x + (ring.width - w.dot_size) * .5f,
+                  ring.y + (ring.height - w.dot_size) * .5f, w.dot_size,
+                  w.dot_size},
+                 std::max(0.f, w.dot_scale)),
+          w.fill, w.fill_name);
+    if (w.show_dash && (w.animated_marks || !w.selected)) {
+      const float dash_w = ring.width * 0.4f;
+      add("radio_dash",
+          scaled({ring.x + (ring.width - dash_w) * .5f,
+                  ring.y + (ring.height - 2.f) * .5f, dash_w, 2.f},
+                 std::clamp(w.dash_scale, 0.f, 1.f)),
+          w.dash, w.dash_name);
+    }
     break;
   }
   }
@@ -187,6 +207,19 @@ static inline RectangleType snap_origin(RectangleType rect,
   return rect;
 }
 
+// One place builds what on_draw sees, so the immediate and batched
+// renderers cannot hand a painter different units for the same box.
+static inline RenderPrimitive::DrawContext
+draw_context(RectangleType rect, const UIComponent &cmp, float ui_scale,
+             float screen_width, float screen_height) {
+  return {rect,
+          cmp.resolved_scaling_mode == ScalingMode::Adaptive ? ui_scale
+                                                              : 1.f,
+          design_scale(cmp.resolved_scaling_mode, ui_scale, screen_width,
+                       screen_height),
+          active_transform()};
+}
+
 static inline RectangleType apply_text_offset(RectangleType rect,
                                               TextAlignment alignment,
                                               float dx, float dy) {
@@ -203,6 +236,66 @@ static inline RectangleType apply_text_offset(RectangleType rect,
 }
 
 static inline float compute_effective_opacity(const Entity &entity);
+
+// The space an entity draws in, resolved once for both renderers.
+//
+// Without a matrix this is what it always was: the rect with own and
+// ancestor scale, translation and scroll folded in, plus one rotation
+// about one pivot. With one, the rect stays the layout rect and the
+// matrix carries everything, which is the only way the glyphs, border
+// thickness, shadow offsets and custom draws inside the box can follow
+// the box -- they're all computed from the rect, in its units.
+struct DrawSpace {
+  RectangleType rect{};
+  float rotation = 0.f;
+  Vector2Type center{0.f, 0.f};
+  std::optional<Transform2D> matrix;
+  std::vector<ClipMask> clips;
+};
+
+static inline DrawSpace
+draw_space(const Entity &entity, RectangleType layout_rect,
+           std::optional<RectangleType> snapped = std::nullopt) {
+  if (const auto matrix = resolve_matrix_transform(entity))
+    return {layout_rect, 0.f, rect_center_of(layout_rect), matrix,
+            clip_masks(entity)};
+  RectangleType r = snapped.value_or(layout_rect);
+  if (entity.has<HasUIModifiers>())
+    r = entity.get<HasUIModifiers>().apply_modifier(r);
+  const WorldTransform world = resolve_world_transform(entity, r);
+  return {world.rect, world.rotation, world.rot_center, std::nullopt, {}};
+}
+
+// Perspective and clip masks run through the library's shader on raylib,
+// because rlgl's CPU matrix drops w. A caller's shader can't also be
+// bound, so it loses, and saying so once beats a widget that quietly
+// stopped shimmering when someone flipped it.
+static inline bool transform_takes_shader(const Entity &entity) {
+  if (!clip_masks_supported())
+    return false;
+  const auto matrix = resolve_matrix_transform(entity);
+  const bool takes =
+      matrix && (!matrix->is_affine() || !clip_masks(entity).empty());
+  if (takes && entity.has<HasShader>() && entity.get<HasShader>().shader)
+    warn_once(1, "ui: a perspective or clip inset replaced this widget's "
+                 "own shader; the two can't be bound at once");
+  return takes;
+}
+
+// Runs `fn` under whatever the space needs. The matrix and the rotation
+// never both apply: a matrix already holds the rotation.
+template <typename Fn>
+static inline void with_draw_space(const DrawSpace &space, Fn &&fn) {
+  if (space.matrix) {
+    push_transform(*space.matrix, space.clips);
+    fn();
+    pop_transform();
+    return;
+  }
+  push_rotation(space.center.x, space.center.y, space.rotation);
+  fn();
+  pop_rotation();
+}
 
 static inline const Theme &theme_for(const Entity &entity,
                                      const Theme &fallback) {
@@ -312,7 +405,9 @@ static inline std::optional<PreparedGaussian>
 prepare_gaussian_shadow(const Shadow &shadow, RectangleType draw_rect,
                         std::bitset<4> corners, float roundness,
                         float effective_opacity,
-                        std::optional<CornerShape> shaped = std::nullopt) {
+                        std::optional<CornerShape> shaped = std::nullopt,
+                    const std::optional<Transform2D> &matrix = std::nullopt,
+                    std::span<const ClipMask> masks = {}) {
   Color color = shadow.color;
   if (effective_opacity < 1.0f)
     color.a = static_cast<unsigned char>(color.a * effective_opacity);
@@ -462,8 +557,9 @@ for_each_widget_part(const UIContext<InputAction> &context,
       shape = resolve_corner_shape(corners, part.rect);
     }
     Color color = part.style.color;
-    if (effective_opacity < 1.0f)
-      color = colors::opacity_pct(color, effective_opacity);
+    const float part_opacity = effective_opacity * part.style.opacity;
+    if (part_opacity < 1.0f)
+      color = colors::opacity_pct(color, part_opacity);
     if (color.a > 0)
       emit_box(part.rect, color, roundness, segments, part.style.corners, shape);
 
@@ -481,7 +577,7 @@ for_each_widget_part(const UIContext<InputAction> &context,
       const auto &[edge, side] = *stroke;
       emit_stroke(part.rect, roundness, segments, part.style.corners,
                   side.thickness.value,
-                  colors::opacity_pct(side.color, effective_opacity), edge,
+                  colors::opacity_pct(side.color, part_opacity), edge,
                   shape);
       continue;
     }
@@ -489,7 +585,7 @@ for_each_widget_part(const UIContext<InputAction> &context,
                                float w, float h) {
       if (!side.has_border())
         return;
-      Color c = colors::opacity_pct(side.color, effective_opacity);
+      Color c = colors::opacity_pct(side.color, part_opacity);
       if (side.style != BorderStyle::Dotted) {
         emit_rect(RectangleType{x, y, w, h}, c);
         return;
@@ -526,6 +622,36 @@ for_each_widget_part(const UIContext<InputAction> &context,
 // fill; without one, every stop takes the flat fill's own tint, which keeps
 // the gradient a gradient. Nothing paints when every stop ended up
 // transparent, as with a transparent flat fill.
+// Pressed is active AND hot, so sliding off a held button clears the paint
+// on the same terms the click would not fire. Only a named pressed colour
+// counts: there is no derived default to repaint existing apps with.
+template <typename InputAction>
+static inline std::optional<Color>
+pressed_background_for(const UIContext<InputAction> &context,
+                       const Entity &entity) {
+  if (!context.is_active(entity.id) || !context.is_hot(entity.id) ||
+      !entity.has<HasColor>() ||
+      !entity.get<HasColor>().pressed_color.has_value())
+    return {};
+  return entity.get<HasColor>().pressed_bg();
+}
+
+// The flat fill, resolved once for both renderers. Pressed beats hover, and
+// it paints in either highlight mode: FollowsMostRecentInput makes the ring
+// the only hover highlight, but a press is an action, not a highlight.
+template <typename InputAction>
+static inline Color background_for(const UIContext<InputAction> &context,
+                                   const Entity &entity) {
+  if (const auto pressed = pressed_background_for(context, entity))
+    return *pressed;
+  Color col = entity.get<HasColor>().color();
+  if (context.theme.highlight_mode == HighlightMode::Split &&
+      context.is_hot(entity.id) &&
+      !entity.get<HasColor>().skip_hover_override)
+    col = entity.get<HasColor>().hover_bg();
+  return col;
+}
+
 template <typename InputAction>
 static inline std::optional<GradientFill>
 gradient_fill_for(const UIContext<InputAction> &context, const Entity &entity,
@@ -535,7 +661,10 @@ gradient_fill_for(const UIContext<InputAction> &context, const Entity &entity,
   GradientFill fill = entity.get<HasGradient>();
   const bool skip_hover = entity.has<HasColor>() &&
                           entity.get<HasColor>().skip_hover_override;
-  if (context.theme.highlight_mode == HighlightMode::Split &&
+  if (const auto pressed = pressed_background_for(context, entity)) {
+    fill.from = fill.to = *pressed;
+    fill.inner_stops.clear();
+  } else if (context.theme.highlight_mode == HighlightMode::Split &&
       context.is_hot(entity.id) && !skip_hover) {
     const std::optional<Color> hover_color =
         entity.has<HasColor>() ? entity.get<HasColor>().hover_color
@@ -580,15 +709,16 @@ void for_each_line(const Entity &entity, const RectangleType &draw_rect,
 }
 
 // The glass a widget declared, in the shape its fill will be drawn in.
-// Rotated and custom-shaded widgets draw sharp: the backdrop under a
-// rotated card is not the axis-aligned rect the detour samples, and a
-// shader scope is not something the blur can put back afterwards. The
-// tint and fill still paint, which is the flat wash this replaces.
+// Legacy rotation and custom shaders draw sharp. A matrix chain is
+// different: the shape carries it, samples its screen bounds, and
+// composites the mapped fan.
 static inline std::optional<RoundedClipShape>
 backdrop_blur_shape(const Entity &entity, RectangleType fill,
                     std::bitset<4> corners, float roundness, int segments,
                     float rotation,
-                    std::optional<CornerShape> shaped = std::nullopt) {
+                    std::optional<CornerShape> shaped = std::nullopt,
+                    const std::optional<Transform2D> &matrix = std::nullopt,
+                    std::span<const ClipMask> masks = {}) {
   if (!entity.has<HasBackdropBlur>() ||
       entity.get<HasBackdropBlur>().material.radius <= 0.f)
     return std::nullopt;
@@ -600,11 +730,16 @@ backdrop_blur_shape(const Entity &entity, RectangleType fill,
   }
   if (!(fill.width > 0.f) || !(fill.height > 0.f))
     return std::nullopt;
-  return RoundedClipShape{
+  RoundedClipShape shape{
       fill,
       corners.any() ? rounded_rect::radius_for_roundness(fill, roundness)
                     : 0.f,
-      corners, std::max(8, segments), shaped};
+      corners, std::max(8, segments), shaped,
+      matrix.value_or(Transform2D{})};
+  shape.mask_count = static_cast<int>(std::min<size_t>(masks.size(), 4));
+  for (int i = 0; i < shape.mask_count; ++i)
+    shape.masks[i] = masks[i];
+  return shape;
 }
 
 // Every visible path on a widget, flattened into the widget's place on
@@ -659,8 +794,23 @@ void draw_drag_preview(Entity &overlay, Draw draw) {
   const EntityID parent = root.parent;
   const bool had_opacity = source.asE().has<HasOpacity>();
   const float original_opacity = had_opacity ? source.asE().get<HasOpacity>().value : 1.f;
+  const auto &preview = overlay.get<HasDragPreview>();
+  // A settling drop hides the landed item, so put its own opacity back for
+  // the effective walk rather than painting an invisible preview.
+  if (preview.source_opacity >= 0.f)
+    source.asE().addComponentIfMissing<HasOpacity>().value = preview.source_opacity;
   const float opacity = compute_effective_opacity(source.asE());
   source.asE().addComponentIfMissing<HasOpacity>().value = opacity;
+  const bool had_mods = source.asE().has<HasUIModifiers>();
+  const float original_scale = had_mods ? source.asE().get<HasUIModifiers>().scale : 1.f;
+  const float original_rotation = had_mods ? source.asE().get<HasUIModifiers>().rotation : 0.f;
+  if (preview.scale != 1.f || preview.rotation != 0.f) {
+    auto &mods = source.asE().addComponentIfMissing<HasUIModifiers>();
+    mods.scale *= preview.scale;
+    mods.rotation += preview.rotation;
+  }
+  const bool added_shadow = preview.shadow && !source.asE().has<HasShadow>();
+  if (added_shadow) source.asE().addComponent<HasShadow>(Shadow::soft());
   root.parent = -1;
   const auto visit = [&](auto &&self, Entity &entity, bool first) -> void {
     auto &cmp = entity.get<UIComponent>();
@@ -680,6 +830,12 @@ void draw_drag_preview(Entity &overlay, Draw draw) {
   };
   visit(visit, source.asE(), true);
   root.parent = parent;
+  if (added_shadow) source.asE().removeComponent<HasShadow>();
+  if (had_mods) {
+    source.asE().get<HasUIModifiers>().scale = original_scale;
+    source.asE().get<HasUIModifiers>().rotation = original_rotation;
+  }
+  else source.asE().removeComponentIfExists<HasUIModifiers>();
   if (had_opacity) source.asE().get<HasOpacity>().value = original_opacity;
   else source.asE().removeComponent<HasOpacity>();
 }
@@ -889,6 +1045,12 @@ struct FocusRing {
   float brightness = 0.f;
   float transition_progress = 1.f;
   float hover_progress = 0.f;
+  // Set when the widget's chain carries a matrix. `rect` is then in
+  // layout space and this is what takes it to screen, so a caller drawing
+  // its own ring pushes the transform rather than guessing a screen rect
+  // for a panel that isn't axis-aligned any more.
+  std::optional<Transform2D> transform;
+  std::vector<ClipMask> clips;
 
   // Outward expansion `t` of the main ring.
   // TODO: downstream apps keep re-implementing this (puzzle has
@@ -981,18 +1143,40 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
       0.f, pick(own.halo_spread, themed.halo_spread).value_or(0.f));
   ring.brightness = std::clamp(
       pick(own.brightness, themed.brightness).value_or(0.f), 0.f, 1.f);
-  ring.rect = detail::snap_origin(cmp.focus_rect(ring_offset),
-                                   cmp.resolved_scaling_mode,
-                                   context.theme.ui_scale);
-  if (entity.has<HasUIModifiers>())
-    ring.rect = entity.get<HasUIModifiers>().apply_modifier(ring.rect);
-  ring.rect = detail::apply_ancestor_transform(entity, ring.rect);
-  ring.lift_rect = detail::snap_origin(cmp.rect(), cmp.resolved_scaling_mode,
-                                       context.theme.ui_scale);
-  if (entity.has<HasUIModifiers>())
-    ring.lift_rect =
-        entity.get<HasUIModifiers>().apply_modifier(ring.lift_rect);
-  ring.lift_rect = detail::apply_ancestor_transform(entity, ring.lift_rect);
+  ring.transform = detail::resolve_matrix_transform(entity);
+  if (ring.transform)
+    ring.clips = detail::clip_masks(entity);
+  if (ring.transform) {
+    ring.rect = cmp.focus_rect(ring_offset);
+    ring.lift_rect = cmp.rect();
+  } else {
+    ring.rect = detail::snap_origin(cmp.focus_rect(ring_offset),
+                                     cmp.resolved_scaling_mode,
+                                     context.theme.ui_scale);
+    if (entity.has<HasUIModifiers>())
+      ring.rect = entity.get<HasUIModifiers>().apply_modifier(ring.rect);
+    ring.rect = detail::apply_ancestor_transform(entity, ring.rect);
+    ring.lift_rect = detail::snap_origin(cmp.rect(), cmp.resolved_scaling_mode,
+                                         context.theme.ui_scale);
+    if (entity.has<HasUIModifiers>())
+      ring.lift_rect =
+          entity.get<HasUIModifiers>().apply_modifier(ring.lift_rect);
+    ring.lift_rect = detail::apply_ancestor_transform(entity, ring.lift_rect);
+  }
+  // A ring in transit is somewhere between two widgets, in screen space.
+  // The bridge only leaves this here while its spring is running, so a
+  // settled ring takes exactly the path it always did, clipping, rotation
+  // and matrix included; a travelling one belongs to neither widget's
+  // transform, so it doesn't carry one.
+  if (entity.has<HasTravelingFocusRing>()) {
+    const RectangleType travelling = entity.get<HasTravelingFocusRing>().rect;
+    if (travelling.width > 0.f && travelling.height > 0.f) {
+      ring.rect = travelling;
+      ring.lift_rect = travelling;
+      ring.transform.reset();
+      ring.clips.clear();
+    }
+  }
 
   // No HasRoundedCorners means square, the same reading the fill uses. Falling
   // back to the theme here instead drew a rounded ring inside a square border
@@ -1007,7 +1191,7 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
                          std::min(rect.width, rect.height) * .5f;
     const float inset = std::min(ring_offset,
                                 std::max(0.f, (std::min(rect.width, rect.height) - 1.f) * .5f));
-    const float scale = entity.has<HasUIModifiers>() ? entity.get<HasUIModifiers>().scale : 1.f;
+    const float scale = ring.transform || !entity.has<HasUIModifiers>() ? 1.f : entity.get<HasUIModifiers>().scale;
     const float shorter = std::min(ring.rect.width, ring.rect.height);
     ring.roundness = shorter > 0.f ? std::clamp(2.f * std::max(0.f, radius - inset) * scale / shorter, 0.f, 1.f) : 0.f;
     if (const auto shape = resolve_corner_shape(corners, rect)) {
@@ -1076,6 +1260,12 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
   for (size_t i = context.render_cmds.size(); i > 0; --i) {
     const auto &cmd = context.render_cmds[i - 1];
     if (!descendants.contains(cmd.id)) continue;
+    if (entity.has<HasTravelingFocusRing>())
+      // Between widgets it belongs to neither one's clip or rotation.
+      return FocusPaint{*ring, entity.id, i - 1, cmd.layer, 0.f,
+                        {ring->rect.x + ring->rect.width * .5f,
+                         ring->rect.y + ring->rect.height * .5f},
+                        {}};
     const auto [has_clip, clip] =
         compute_intersected_clip_rect(entity, /*include_self=*/false);
     RectangleType widget = cmp.rect();
@@ -1088,6 +1278,10 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
       widget = detail::apply_ancestor_transform(entity, widget);
       pivot = {widget.x + widget.width * .5f, widget.y + widget.height * .5f};
     }
+    if (ring->transform)
+      return FocusPaint{*ring, entity.id, i - 1, cmd.layer, 0.f,
+                        {ring->rect.x, ring->rect.y},
+                        has_clip ? clip : std::optional<RectangleType>{}};
     RectangleType base = cmp.rect();
     if (entity.has<HasUIModifiers>())
       base = entity.get<HasUIModifiers>().apply_modifier(base);
@@ -1119,7 +1313,10 @@ inline void draw_focus_paint(const FocusPaint &paint) {
       opt.valid() ? entity_clip(opt.asE(), false) : EntityClip{};
   with_entity_clip(clip, [&] {
   capture::Scope attribute(paint.entity_id, paint.layer);
-  push_rotation(paint.rotation_pivot.x, paint.rotation_pivot.y, paint.rotation);
+  if (ring.transform)
+    push_transform(*ring.transform, ring.clips);
+  else
+    push_rotation(paint.rotation_pivot.x, paint.rotation_pivot.y, paint.rotation);
   const auto line = [&](RectangleType r, float t, Color c) {
     if (const auto shape = ring.shape_at(t))
       draw_rectangle_corners_lines(r, *shape, ring.segments, c);
@@ -1143,9 +1340,20 @@ inline void draw_focus_paint(const FocusPaint &paint) {
     line(ring.outer_contrast(), ring.thickness, ring.contrast);
   if (ring.contrast_edges && ring.rect.width > 2.f && ring.rect.height > 2.f)
     line(ring.inner_contrast(), -1.f, ring.contrast);
-  for (float t = 0; t < ring.thickness; t += 1.f)
-    line(ring.expanded(t), t, ring.color);
-  pop_rotation();
+  if (ring.transform) {
+    const auto shape = ring.shape_at(ring.thickness);
+    if (shape)
+      draw_uniform_border(ring.expanded(ring.thickness), *shape,
+                          ring.segments, ring.thickness, ring.color);
+    else
+      draw_uniform_border(ring.expanded(ring.thickness),
+                          ring.roundness_at(ring.thickness), ring.segments,
+                          ring.corners, ring.thickness, ring.color);
+  } else {
+    for (float t = 0; t < ring.thickness; t += 1.f)
+      line(ring.expanded(t), t, ring.color);
+  }
+  if (ring.transform) pop_transform(); else pop_rotation();
   });
 }
 
@@ -1155,6 +1363,8 @@ inline void collect_focus_paint(RenderCommandBuffer &buffer, const FocusPaint &p
   const EntityClip clip =
       opt.valid() ? entity_clip(opt.asE(), false) : EntityClip{};
   collect_clip_start(buffer, clip, paint.layer, paint.entity_id);
+  if (ring.transform)
+    buffer.add_transform_start(*ring.transform, paint.layer, paint.entity_id, ring.clips);
   const auto outline = [&](RectangleType r, float t, Color c, float thickness) {
     const std::optional<CornerShape> shape = ring.shape_at(t);
     buffer.add_rounded_rectangle_outline(
@@ -1177,7 +1387,17 @@ inline void collect_focus_paint(RenderCommandBuffer &buffer, const FocusPaint &p
     outline(ring.outer_contrast(), ring.thickness, ring.contrast, 0.f);
   if (ring.contrast_edges && ring.rect.width > 2.f && ring.rect.height > 2.f)
     outline(ring.inner_contrast(), -1.f, ring.contrast, 0.f);
-  outline(ring.rect, 0.f, ring.color, ring.thickness);
+  if (ring.transform) {
+    const auto shape = ring.shape_at(ring.thickness);
+    buffer.add_border(ring.expanded(ring.thickness), ring.color,
+                      ring.roundness_at(ring.thickness), ring.segments,
+                      ring.corners, ring.thickness, paint.layer,
+                      paint.entity_id, BorderEdge::All, 0.f, 0.f, 0.f,
+                      shape ? &*shape : nullptr);
+    buffer.add_transform_end(paint.layer, paint.entity_id);
+  } else {
+    outline(ring.rect, 0.f, ring.color, ring.thickness);
+  }
   collect_clip_end(buffer, clip, paint.layer, paint.entity_id);
 }
 
@@ -1227,18 +1447,8 @@ inline std::vector<OverPaint> prepare_over_paints(
   return out;
 }
 
-inline RectangleType on_draw_rect(const Entity &entity) {
-  RectangleType r = entity.get<UIComponent>().rect();
-  if (entity.has<HasUIModifiers>())
-    r = entity.get<HasUIModifiers>().apply_modifier(r);
-  return apply_ancestor_transform(entity, r);
-}
-
-inline WorldTransform on_draw_world(const Entity &entity) {
-  RectangleType r = entity.get<UIComponent>().rect();
-  if (entity.has<HasUIModifiers>())
-    r = entity.get<HasUIModifiers>().apply_modifier(r);
-  return resolve_world_transform(entity, r);
+inline DrawSpace on_draw_space(const Entity &entity) {
+  return draw_space(entity, entity.get<UIComponent>().rect());
 }
 
 inline void draw_over_paint(const OverPaint &paint) {
@@ -1252,10 +1462,8 @@ inline void draw_over_paint(const OverPaint &paint) {
     clip = EntityClip{};
   with_entity_clip(clip, [&] {
     capture::Scope attribute(paint.entity_id, paint.layer);
-    const WorldTransform world = on_draw_world(entity);
-    push_rotation(world.rot_center.x, world.rot_center.y, world.rotation);
-    entity.get<HasOnDraw>().over(world.rect);
-    pop_rotation();
+    const DrawSpace space = on_draw_space(entity);
+    with_draw_space(space, [&] { entity.get<HasOnDraw>().over(space.rect); });
   });
 }
 
@@ -1269,17 +1477,21 @@ inline void collect_over_paint(RenderCommandBuffer &buffer, const OverPaint &pai
   if (entity.has<HasScrollView>())
     clip = EntityClip{};
   collect_clip_start(buffer, clip, paint.layer, paint.entity_id);
-  const WorldTransform world = on_draw_world(entity);
-  buffer.add_custom(world.rect, &entity.get<HasOnDraw>().over, paint.layer,
-                    paint.entity_id, world.rotation, world.rot_center.x,
-                    world.rot_center.y);
+  const DrawSpace space = on_draw_space(entity);
+  if (space.matrix)
+    buffer.add_transform_start(*space.matrix, paint.layer, paint.entity_id, space.clips);
+  buffer.add_custom(space.rect, &entity.get<HasOnDraw>().over, paint.layer,
+                    paint.entity_id, space.rotation, space.center.x,
+                    space.center.y);
+  if (space.matrix)
+    buffer.add_transform_end(paint.layer, paint.entity_id);
   collect_clip_end(buffer, clip, paint.layer, paint.entity_id);
 }
 
 // Which commands paint inside which clip. A command belongs to the
 // nearest ancestor that is itself painting and either clips its
-// children to rounded corners or captures its whole subtree (a
-// perspective quad, a polygon); a nested card is its outer card's
+// children to rounded corners or captures its whole subtree for
+// a polygon; a nested card is its outer card's
 // content and its own children's container. Commands are already in
 // paint order, and each clip keeps that order inside itself, in its
 // container's place in the frame rather than at the end of it.
@@ -1310,7 +1522,7 @@ inline RoundedClipTree prepare_rounded_clips(const UIContext<InputAction> &conte
     update_scroll_view_content_size(opt.asE());
     if (auto shape = rounded_clip_shape(opt.asE()))
       tree.shapes.emplace(i, *shape);
-    if (opt.asE().template has_any<HasPerspective, HasClipPath>())
+    if (opt.asE().template has<HasClipPath>())
       tree.captures.insert(i);
   }
   if (tree.empty())
@@ -1345,9 +1557,9 @@ inline RoundedClipTree prepare_rounded_clips(const UIContext<InputAction> &conte
   return tree;
 }
 
-// The captures one widget declared, outermost first: a polygon clips in
-// flat box coordinates, so the perspective quad projects the clipped
-// panel rather than the other way round.
+// A polygon is the one capture left. Perspective is in the matrix
+// chain, so its content paints transformed into this target and the
+// mapped polygon composites it.
 struct CaptureSpec {
   CapturedSubtree data;
   std::vector<Vector2Type> points;
@@ -1356,26 +1568,16 @@ template <typename InputAction>
 inline std::vector<CaptureSpec>
 captured_specs(const UIContext<InputAction> &context, Entity &entity) {
   std::vector<CaptureSpec> out;
-  const int width = std::max(1, static_cast<int>(context.screen_width));
-  const int height = std::max(1, static_cast<int>(context.screen_height));
-  if (entity.has<HasPerspective>()) {
-    auto &has = entity.get<HasPerspective>();
-    if (!has.target)
-      has.target = std::make_shared<RenderTarget>();
-    out.push_back({CapturedSubtree{CapturedSubtree::Kind::Perspective,
-                                   entity.id, has.target.get(),
-                                   perspective_flat_rect(entity), has.transform,
-                                   width, height},
-                   {}});
-  }
-  if (entity.has<HasClipPath>()) {
-    auto &has = entity.get<HasClipPath>();
-    if (!has.target)
-      has.target = std::make_shared<RenderTarget>();
-    out.push_back({CapturedSubtree{CapturedSubtree::Kind::ClipPath, entity.id,
-                                   has.target.get(), {}, {}, width, height},
-                   clip_path_screen_points(entity)});
-  }
+  if (!entity.has<HasClipPath>())
+    return out;
+  auto &has = entity.get<HasClipPath>();
+  if (!has.target)
+    has.target = std::make_shared<RenderTarget>();
+  out.push_back({CapturedSubtree{CapturedSubtree::Kind::ClipPath, entity.id,
+                                 has.target.get(), {}, {},
+                                 std::max(1, static_cast<int>(context.screen_width)),
+                                 std::max(1, static_cast<int>(context.screen_height))},
+                 clip_path_screen_points(entity)});
   return out;
 }
 
@@ -1837,13 +2039,14 @@ namespace detail {
 // The pinned row height in pixels, or 0. One copy, because the two
 // renderers and resolved_text_origin all have to agree about it.
 inline float resolved_line_height(const HasLabel &label, const UIComponent &cmp,
-                                  float screen_height) {
+                                  float screen_height,
+                                  float screen_width = -1.f) {
   if (!label.line_height.has_value())
     return 0.f;
   const auto &theme = imm::ThemeDefaults::get().theme;
   return resolve_font_size(*label.line_height, screen_height,
                            cmp.resolved_scaling_mode, theme.ui_scale,
-                           theme.text_scale);
+                           theme.text_scale, screen_height, screen_width);
 }
 
 inline TextEffects effects_with_opacity(const HasLabel &label, float opacity) {
@@ -1872,12 +2075,7 @@ inline TextEffects effects_with_opacity(const HasLabel &label, float opacity) {
 inline RectangleType label_clip_rect(RectangleType rect,
                                      const TextEffects &effects,
                                      const std::optional<TextStroke> &stroke) {
-  const TextPaintExtent e = effects.paint_extent(stroke);
-  if (!e.any())
-    return rect;
-  return RectangleType{rect.x - e.left, rect.y - e.top,
-                       rect.width + e.left + e.right,
-                       rect.height + e.top + e.bottom};
+  return effects.transformed_bounds(rect, stroke);
 }
 
 // A run's effects, with the gradient cut to the part of the line that run
@@ -1915,7 +2113,7 @@ struct ResolvedTextOrigin {
 static inline std::optional<ResolvedTextOrigin>
 resolved_text_origin(const Entity &entity,
                      const ui::FontManager &fm, const Theme &theme,
-                     float screen_height) {
+                     float screen_height, float screen_width = -1.f) {
   if (!entity.has<HasLabel>() || !entity.has<UIComponent>())
     return std::nullopt;
   const HasLabel &hasLabel = entity.get<HasLabel>();
@@ -1924,7 +2122,8 @@ resolved_text_origin(const Entity &entity,
   if (cmp.font_size_explicitly_set) {
     const float uis = imm::ThemeDefaults::get().theme.ui_scale;
     explicit_fs = resolve_to_pixels(cmp.font_size, screen_height,
-                                    cmp.resolved_scaling_mode, uis);
+                                    cmp.resolved_scaling_mode, uis,
+                                    screen_height, screen_width);
   }
   const Vector2Type inset = resolve_text_inset(theme, hasLabel.text_inset);
   RectangleType label_rect = detail::apply_text_offset(
@@ -1933,7 +2132,7 @@ resolved_text_origin(const Entity &entity,
   const TextPositionResult pos = position_text_ex(
       fm, hasLabel.label.c_str(), label_rect, hasLabel.alignment, inset,
       explicit_fs, hasLabel.letter_spacing, hasLabel.text_overflow, false,
-      detail::resolved_line_height(hasLabel, cmp, screen_height),
+      detail::resolved_line_height(hasLabel, cmp, screen_height, screen_width),
       hasLabel.effects());
   return ResolvedTextOrigin{
       .origin = Vector2Type{pos.rect.x, pos.rect.y},
@@ -1944,11 +2143,43 @@ resolved_text_origin(const Entity &entity,
   };
 }
 
+// Draw the first `t` of a polyline, measured along its length rather than
+// per segment, so a check mark's long arm takes longer than its short one.
+// Both renderers pass their own line sink, exactly as they do for HasLine.
+template <typename DrawLine>
+void draw_partial(std::span<const Vector2Type> path, float t, float thickness,
+                  Color color, DrawLine draw) {
+  if (path.size() < 2 || t <= 0.f)
+    return;
+  float total = 0.f;
+  for (size_t i = 1; i < path.size(); ++i)
+    total += std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+  float left = total * std::clamp(t, 0.f, 1.f);
+  for (size_t i = 1; i < path.size() && left > 0.f; ++i) {
+    const float length =
+        std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+    if (length <= 0.f)
+      continue;
+    const float take = std::min(left, length);
+    const float u = take / length;
+    draw(path[i - 1],
+         Vector2Type{path[i - 1].x + (path[i].x - path[i - 1].x) * u,
+                     path[i - 1].y + (path[i].y - path[i - 1].y) * u},
+         thickness, color);
+    left -= take;
+  }
+}
+
 template <typename DrawLine>
 void render_checkbox_mark(RectangleType rect, const HasLabel &style,
-                          const Theme &theme, float opacity, DrawLine draw) {
+                          const HasCheckboxMark &mark, const Theme &theme,
+                          float opacity, DrawLine draw) {
   const auto inset = resolve_text_inset(theme, style.text_inset);
-  const float size = std::max(0.f, std::min({rect.width * .5f, rect.height * .5f,
+  // The inset still bounds the mark whatever fraction the caller asked for,
+  // so a heavy check can't run off the indicator it belongs to.
+  const float fraction = std::max(0.f, mark.size_fraction);
+  const float size = std::max(0.f, std::min({rect.width * fraction,
+                                          rect.height * fraction,
                                           rect.width - 2.f * inset.x,
                                           rect.height - 2.f * inset.y}));
   if (size <= 0.f) return;
@@ -1956,12 +2187,15 @@ void render_checkbox_mark(RectangleType rect, const HasLabel &style,
   if (style.alignment == TextAlignment::Left) x = rect.x + inset.x;
   if (style.alignment == TextAlignment::Right) x = rect.x + rect.width - inset.x - size;
   const float y = rect.y + (rect.height - size) * .5f;
-  const auto color = colors::opacity_pct(detail::resolve_label_color(style, theme), opacity);
+  const auto color = colors::opacity_pct(
+      mark.color.value_or(detail::resolve_label_color(style, theme)), opacity);
   const Vector2Type start{x + size * .20f, y + size * .50f};
   const Vector2Type joint{x + size * .43f, y + size * .73f};
   const Vector2Type end{x + size * .82f, y + size * .25f};
-  draw(start, joint, size / 11.f, color);
-  draw(joint, end, size / 11.f, color);
+  const float thickness = std::max(0.f, mark.thickness.value_or(size / 11.f));
+  if (thickness <= 0.f) return;
+  const Vector2Type path[] = {start, joint, end};
+  draw_partial(path, mark.progress, thickness, color, draw);
 }
 
 // For the free draw helpers, which are not handed a context. ThemeDefaults is
@@ -2431,9 +2665,17 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
     if (!cmp.was_rendered_to_screen || detail::is_hidden_for_render(entity)) continue;
     const auto &scroll = entity.get<HasScrollView>();
     // Ride an outer view's scroll the same way the frame around us does.
-    const RectangleType view = detail::apply_ancestor_transform(entity, cmp.rect());
+    // A scaled view's bar scales with it, so the geometry comes from the
+    // layout rect and the draw runs under the matrix.
+    const auto matrix = detail::resolve_matrix_transform(entity);
+    const std::vector<ClipMask> clips =
+        matrix ? detail::clip_masks(entity) : std::vector<ClipMask>{};
+    const RectangleType view =
+        matrix ? cmp.rect()
+               : detail::apply_ancestor_transform(entity, cmp.rect());
     const auto metrics = scrollbar_metrics(
-        scroll, cmp.resolved_scaling_mode, context.screen_height);
+        scroll, cmp.resolved_scaling_mode, context.screen_height,
+        context.theme.ui_scale, context.screen_width);
     const auto [has_clip, clip] = detail::compute_intersected_clip_rect(entity);
     const float opacity = detail::compute_effective_opacity(entity);
     const auto draw_axis = [&](bool vertical) {
@@ -2446,8 +2688,8 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
       const auto thumb = colors::opacity_pct(scroll.scrollbar_thumb_color.value_or(
           theme.from_usage(scroll.scrollbar_thumb_usage)), opacity);
       // Fully rounded: at 6px wide that is a capsule, which reads as a bar.
-      draw(cmd, geometry.track, track, has_clip, clip);
-      draw(cmd, geometry.thumb, thumb, has_clip, clip);
+      draw(cmd, geometry.track, track, has_clip, clip, matrix, clips);
+      draw(cmd, geometry.thumb, thumb, has_clip, clip, matrix, clips);
     };
     if (scroll.vertical_enabled) draw_axis(true);
     if (scroll.horizontal_enabled) draw_axis(false);
@@ -2931,13 +3173,15 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       return;
     const UIComponent &cmp = entity.get<UIComponent>();
     const float effective_opacity = detail::compute_effective_opacity(entity);
-    RectangleType draw_rect = detail::snap_origin(
-        cmp.rect(), cmp.resolved_scaling_mode, context.theme.ui_scale);
-    if (entity.has<HasUIModifiers>())
-      draw_rect = entity.get<HasUIModifiers>().apply_modifier(draw_rect);
-    const auto world = detail::resolve_world_transform(entity, draw_rect);
-    draw_rect = world.rect;
-    float rotation = world.rotation;
+    // A matrix chain draws the layout rect itself: snapping its origin
+    // first would move it away from the pivot the matrix was built round,
+    // and a scaled panel can't land on whole pixels anyway.
+    const auto space = detail::draw_space(
+        entity, cmp.rect(),
+        detail::snap_origin(cmp.rect(), cmp.resolved_scaling_mode,
+                            context.theme.ui_scale));
+    RectangleType draw_rect = space.rect;
+    float rotation = space.rotation;
 
     // Box corners for border/shadow/glow, fill corners for the fill: a
     // pixel radius (or four radii) describes the inset chip, not the box.
@@ -2952,10 +3196,13 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     const float fill_roundness = fill_corner.roundness;
     const int segments = corner.segments;
 
-    const Vector2Type rot_center = world.rot_center;
+    const Vector2Type rot_center = space.center;
     float centerX = rot_center.x;
     float centerY = rot_center.y;
-    push_rotation(centerX, centerY, rotation);
+    if (space.matrix)
+      push_transform(*space.matrix, space.clips);
+    else
+      push_rotation(centerX, centerY, rotation);
 
     // Draw shadow first (behind the element)
     render_shadow(entity, draw_rect, corner_settings, effective_opacity,
@@ -2976,17 +3223,22 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     // instead of the material's.
     if (const auto glass = detail::backdrop_blur_shape(
             entity, fill_rect, corner_settings, fill_roundness, segments,
-            rotation, fill_corner.shape))
+            rotation, fill_corner.shape, space.matrix, space.clips)) {
+      // The blur samples screen pixels, so it runs outside the matrix
+      // and maps its own fan back through it.
+      if (space.matrix)
+        pop_transform();
       draw_backdrop_blur(*glass, entity.get<HasBackdropBlur>().material,
                          effective_opacity);
+      if (space.matrix)
+        push_transform(*space.matrix, space.clips);
+    }
 
     // Custom draw (behind): drawn before the widget's own fill.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().bg)
-      entity.get<HasOnDraw>().bg(RenderPrimitive::DrawContext{
-          draw_rect,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f});
+      entity.get<HasOnDraw>().bg(detail::draw_context(
+          draw_rect, cmp, context.theme.ui_scale, context.screen_width,
+          context.screen_height));
 
     if (const auto fill =
             detail::gradient_fill_for(context, entity, effective_opacity)) {
@@ -3005,15 +3257,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                                         fill->horizontal);
     }
     if (entity.has<HasColor>() && !entity.has<HasGradient>()) {
-      Color col = entity.template get<HasColor>().color();
-
-      // In FollowsMostRecentInput the ring is the only highlight, so skip the
-      // hover fill entirely (mouse and keyboard render identically).
-      if (context.theme.highlight_mode == HighlightMode::Split &&
-          context.is_hot(entity.id) &&
-          !entity.template get<HasColor>().skip_hover_override) {
-        col = entity.template get<HasColor>().hover_bg();
-      }
+      Color col = detail::background_for(context, entity);
 
       if (effective_opacity < 1.0f) {
         col = colors::opacity_pct(col, effective_opacity);
@@ -3059,7 +3303,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       Border border = entity.template get<HasBorder>().border;
       for (auto *side : {&border.top, &border.right, &border.bottom, &border.left}) {
         side->thickness = pixels(resolve_to_pixels(side->thickness, context.screen_height,
-            cmp.resolved_scaling_mode, context.theme.ui_scale));
+            cmp.resolved_scaling_mode, context.theme.ui_scale,
+            context.screen_height, context.screen_width));
       }
       if (border.has_border()) {
         // Draw a dashed run of small rects along a side rect. Orientation is
@@ -3141,7 +3386,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         [](RectangleType rect, Color color) { draw_rectangle(rect, color); });
 
     if (entity.has<HasCheckboxMark>()) {
-      render_checkbox_mark(draw_rect, entity.get<HasLabel>(), detail::theme_for(entity, context.theme),
+      render_checkbox_mark(draw_rect, entity.get<HasLabel>(), entity.get<HasCheckboxMark>(), detail::theme_for(entity, context.theme),
                            effective_opacity, draw_line_ex);
     } else if (entity.has<HasLabel>()) {
       const HasLabel &hasLabel = entity.get<HasLabel>();
@@ -3173,10 +3418,12 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         const auto &theme = imm::ThemeDefaults::get().theme;
         explicit_fs = resolve_font_size(cmp.font_size, context.screen_height,
                                         cmp.resolved_scaling_mode, theme.ui_scale,
-                                        theme.text_scale);
+                                        theme.text_scale,
+                                        context.screen_height,
+                                        context.screen_width);
       }
       const float label_line_h = detail::resolved_line_height(
-          hasLabel, cmp, context.screen_height);
+          hasLabel, cmp, context.screen_height, context.screen_width);
 
       const Vector2Type immediate_inset =
           resolve_text_inset(detail::theme_for(entity, context.theme), hasLabel.text_inset);
@@ -3202,13 +3449,22 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         ancestor_clip = clip_rect;
         label_clip = detail::intersect_rects(label_clip, clip_rect);
       }
-      const bool clip_label = rotation == 0.f && label_clip.width > 0.f &&
+      // A matrix label is exempt for the same reason a rotated one is,
+      // and one more: its box is in layout space, so an axis-aligned
+      // scissor built from it would clip somewhere else entirely. Any
+      // ancestor clip is already scissored in screen space around us.
+      const bool clip_label = !space.matrix && rotation == 0.f &&
+                              label_clip.width > 0.f &&
                               label_clip.height > 0.f;
       if (clip_label)
         begin_scissor_mode(static_cast<int>(label_clip.x),
                            static_cast<int>(label_clip.y),
                            static_cast<int>(label_clip.width),
                            static_cast<int>(label_clip.height));
+      // The glyphs lean, the box doesn't. The clip above already grew
+      // by the lean, so the scissor isn't what cuts the top off.
+      if (effects.skew_x != 0.f)
+        push_transform(effects.skew_transform(text_rect));
       if (entity.has<HasSelectableText>()) {
         const std::string sel_font = cmp.resolved_font_name();
         const float sel_fs =
@@ -3252,6 +3508,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
             centerX, centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
             explicit_fs, true, immediate_inset, false, label_line_h, effects);
       }
+      if (effects.skew_x != 0.f)
+        pop_transform();
       if (clip_label) {
         if (ancestor_clip)
           begin_scissor_mode(static_cast<int>(ancestor_clip->x),
@@ -3299,13 +3557,14 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
     // Custom draw (on top): drawn after all of the widget's own primitives.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().fg)
-      entity.get<HasOnDraw>().fg(RenderPrimitive::DrawContext{
-          draw_rect,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f});
+      entity.get<HasOnDraw>().fg(detail::draw_context(
+          draw_rect, cmp, context.theme.ui_scale, context.screen_width,
+          context.screen_height));
 
-    pop_rotation();
+    if (space.matrix)
+      pop_transform();
+    else
+      pop_rotation();
   }
 
   void render(UIContext<InputAction> &context, FontManager &font_manager,
@@ -3353,8 +3612,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       // is offset by apply_modifier() (translate/rotate) which we don't model
       // here, so culling on the untransformed rect could wrongly drop them.
       if (!entity.has<HasUIModifiers>()) {
-        const RectangleType er = detail::decoration_rect(
-            entity, detail::apply_ancestor_transform(entity, cmp.rect()));
+        const RectangleType er = detail::screen_bounds(
+            entity, detail::decoration_rect(entity, cmp.rect()));
         RectangleType vis = detail::intersect_rects(er, clip_rect);
         if (vis.width <= 0.0f || vis.height <= 0.0f)
           return;
@@ -3377,7 +3636,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                        HasBackdropBlur, HasWidgetParts>() ||
         context.visual_focus_id == entity.id) {
       const bool shaded = entity.has<HasShader>() && entity.get<HasShader>().shader &&
-                          entity.get<HasShader>().shader->id != 0;
+                          entity.get<HasShader>().shader->id != 0 &&
+                          !detail::transform_takes_shader(entity);
       if (shaded)
         ::afterhours::begin_shader_mode(*entity.get<HasShader>().shader);
       std::optional<blend_scope> blend;
@@ -3443,12 +3703,16 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     const auto clips =
         detail::prepare_rounded_clips(context, world_panel >= 0);
     const auto scrollbar = [](const RenderInfo &cmd, RectangleType rect,
-                              ColorType color, bool has_clip, RectangleType clip) {
+                              ColorType color, bool has_clip, RectangleType clip,
+                              const std::optional<Transform2D> &matrix,
+                              const std::vector<ClipMask> &clips) {
       capture::Scope attribute(cmd.id, cmd.layer);
       if (has_clip)
         begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
                            static_cast<int>(clip.width), static_cast<int>(clip.height));
+      if (matrix) push_transform(*matrix, clips);
       draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
+      if (matrix) pop_transform();
       if (has_clip) end_scissor_mode();
     };
     int cursor_to_set = 0; // Default cursor
@@ -3937,15 +4201,19 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     const UIComponent &cmp = entity.get<UIComponent>();
 
     const float effective_opacity = detail::compute_effective_opacity(entity);
-    RectangleType draw_rect = detail::snap_origin(
-        cmp.rect(), cmp.resolved_scaling_mode, context.theme.ui_scale);
-    if (entity.has<HasUIModifiers>())
-      draw_rect = entity.get<HasUIModifiers>().apply_modifier(draw_rect);
-    const auto world = detail::resolve_world_transform(entity, draw_rect);
-    draw_rect = world.rect;
-    float rotation = world.rotation;
-    const float world_center_x = world.rot_center.x;
-    const float world_center_y = world.rot_center.y;
+    const auto space = detail::draw_space(
+        entity, cmp.rect(),
+        detail::snap_origin(cmp.rect(), cmp.resolved_scaling_mode,
+                            context.theme.ui_scale));
+    RectangleType draw_rect = space.rect;
+    float rotation = space.rotation;
+    const float world_center_x = space.center.x;
+    const float world_center_y = space.center.y;
+    // The pair wraps this entity's commands and nothing else. A scissor
+    // for its label would sit inside, which is why a matrix label doesn't
+    // emit one: scissors are screen space and the label isn't.
+    if (space.matrix)
+      buffer.add_transform_start(*space.matrix, layer, entity.id, space.clips);
 
     // Box corners for border/shadow/glow, fill corners for the fill: a
     // pixel radius (or four radii) describes the inset chip, not the box.
@@ -3963,10 +4231,10 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // Shadow first
     collect_shadow(buffer, entity, draw_rect, corner_settings,
                    effective_opacity, layer, roundness, segments, rotation,
-                   world.rot_center, corner.shape);
+                   space.center, corner.shape);
     collect_glow(buffer, entity, draw_rect, corner_settings,
                  effective_opacity, layer, roundness, segments, rotation,
-                 world.rot_center, corner.shape);
+                 space.center, corner.shape);
     // A new ScissorStart replaces the active clip at dispatch, so no end
     // command is needed in the middle. Shadow and glow stay under the
     // ancestor clip; glass and the rest take the widget's own too.
@@ -3980,20 +4248,26 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     if (const auto glass = detail::backdrop_blur_shape(
             entity, fill_rect, corner_settings, fill_roundness, segments,
-            rotation, fill_corner.shape))
+            rotation, fill_corner.shape, space.matrix, space.clips)) {
+      if (space.matrix)
+        buffer.add_transform_end(layer, entity.id);
       buffer.add_backdrop_blur(*glass,
                                entity.get<HasBackdropBlur>().material,
                                effective_opacity, layer, entity.id);
+      if (space.matrix)
+        buffer.add_transform_start(*space.matrix, layer, entity.id,
+                                   space.clips);
+    }
 
     // Custom draw (behind): enqueued before the fill so it renders under the
     // widget; the fn pointer is stable on the HasOnDraw component for the frame.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().bg) {
-      buffer.add_custom(
-          draw_rect, &entity.get<HasOnDraw>().bg.fn,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f,
-          layer, entity.id, rotation, world_center_x, world_center_y);
+      const auto draw = detail::draw_context(
+          draw_rect, cmp, context.theme.ui_scale, context.screen_width,
+          context.screen_height);
+      buffer.add_custom(draw_rect, &entity.get<HasOnDraw>().bg.fn,
+                        draw.scale, layer, entity.id, rotation,
+                        world_center_x, world_center_y, draw.design_scale);
     }
 
     if (const auto fill =
@@ -4006,15 +4280,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     // Background color
     if (entity.has<HasColor>() && !entity.has<HasGradient>()) {
-      Color col = entity.template get<HasColor>().color();
-
-      // In FollowsMostRecentInput the ring is the only highlight, so skip the
-      // hover fill entirely (mouse and keyboard render identically).
-      if (context.theme.highlight_mode == HighlightMode::Split &&
-          context.is_hot(entity.id) &&
-          !entity.template get<HasColor>().skip_hover_override) {
-        col = entity.template get<HasColor>().hover_bg();
-      }
+      Color col = detail::background_for(context, entity);
 
       if (effective_opacity < 1.0f) {
         col = colors::opacity_pct(col, effective_opacity);
@@ -4055,12 +4321,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // transparent-center border still lets the fill show through.
     if (entity.has<HasNineSliceBorder>()) {
       collect_nine_slice(buffer, entity, draw_rect, effective_opacity, layer,
-                         rotation, world.rot_center);
+                         rotation, space.center);
     }
 
     // Bevel border
     collect_bevel(buffer, entity, draw_rect, effective_opacity, layer,
-                  rotation, world.rot_center);
+                  rotation, space.center);
 
     // Circular progress
     collect_circular_progress(buffer, entity, draw_rect, effective_opacity,
@@ -4071,7 +4337,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       Border border = entity.template get<HasBorder>().border;
       for (auto *side : {&border.top, &border.right, &border.bottom, &border.left}) {
         side->thickness = pixels(resolve_to_pixels(side->thickness, context.screen_height,
-            cmp.resolved_scaling_mode, context.theme.ui_scale));
+            cmp.resolved_scaling_mode, context.theme.ui_scale,
+            context.screen_height, context.screen_width));
       }
       if (border.has_border()) {
         // Add a dashed run of small rects along a side rect. Orientation is
@@ -4159,7 +4426,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     // Label/text
     if (entity.has<HasCheckboxMark>()) {
-      render_checkbox_mark(draw_rect, entity.get<HasLabel>(), detail::theme_for(entity, context.theme),
+      render_checkbox_mark(draw_rect, entity.get<HasLabel>(), entity.get<HasCheckboxMark>(), detail::theme_for(entity, context.theme),
                            effective_opacity,
                            [&](Vector2Type start, Vector2Type end, float thickness, Color color) {
         const Vector2Type pivot{world_center_x, world_center_y};
@@ -4198,10 +4465,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         const auto &theme = imm::ThemeDefaults::get().theme;
         explicit_fs = resolve_font_size(cmp.font_size, context.screen_height,
                                         cmp.resolved_scaling_mode, theme.ui_scale,
-                                        theme.text_scale);
+                                        theme.text_scale,
+                                        context.screen_height,
+                                        context.screen_width);
       }
       const float label_line_h = detail::resolved_line_height(
-          hasLabel, cmp, context.screen_height);
+          hasLabel, cmp, context.screen_height, context.screen_width);
 
       const Vector2Type label_inset =
           resolve_text_inset(detail::theme_for(entity, context.theme), hasLabel.text_inset);
@@ -4237,7 +4506,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         ancestor_clip = clip_rect;
         label_clip = detail::intersect_rects(label_clip, clip_rect);
       }
-      const bool clip_label = rotation == 0.f && label_clip.width > 0.f &&
+      // A matrix label is exempt for the same reason a rotated one is,
+      // and one more: its box is in layout space, so an axis-aligned
+      // scissor built from it would clip somewhere else entirely. Any
+      // ancestor clip is already scissored in screen space around us.
+      const bool clip_label = !space.matrix && rotation == 0.f &&
+                              label_clip.width > 0.f &&
                               label_clip.height > 0.f;
 
       // See render_me: effectively zero, not the readability floor.
@@ -4247,6 +4521,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
               static_cast<int>(label_clip.x), static_cast<int>(label_clip.y),
               static_cast<int>(label_clip.width),
               static_cast<int>(label_clip.height), layer, entity.id);
+        if (effects.skew_x != 0.f)
+          buffer.add_transform_start(effects.skew_transform(text_rect), layer,
+                                     entity.id);
         if (SHOW_TEXT_OVERFLOW_DEBUG && !result.text_fits) {
           RectangleType dr = detail::apply_text_offset(
               text_rect, hasLabel.alignment, hasLabel.text_x_offset,
@@ -4510,6 +4787,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
               hasLabel.letter_spacing, effects);
         }
 
+        if (effects.skew_x != 0.f)
+          buffer.add_transform_end(layer, entity.id);
         if (clip_label) {
           if (ancestor_clip)
             buffer.add_scissor_start(
@@ -4533,7 +4812,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     // Texture
     if (entity.has<HasBlur>() && entity.get<HasBlur>().radius > 0.f)
-      blur_requests().push_back({draw_rect, entity.get<HasBlur>().radius});
+      blur_requests().push_back(
+          {space.matrix ? space.matrix->bounds(draw_rect) : draw_rect,
+           entity.get<HasBlur>().radius});
 
     if (entity.has<texture_manager::HasTexture>()) {
       const texture_manager::HasTexture &texture =
@@ -4574,13 +4855,15 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     // Custom draw (on top): enqueued after all of the widget's own primitives.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().fg) {
-      buffer.add_custom(
-          draw_rect, &entity.get<HasOnDraw>().fg.fn,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f,
-          layer, entity.id, rotation, world_center_x, world_center_y);
+      const auto draw = detail::draw_context(
+          draw_rect, cmp, context.theme.ui_scale, context.screen_width,
+          context.screen_height);
+      buffer.add_custom(draw_rect, &entity.get<HasOnDraw>().fg.fn,
+                        draw.scale, layer, entity.id, rotation,
+                        world_center_x, world_center_y, draw.design_scale);
     }
+    if (space.matrix)
+      buffer.add_transform_end(layer, entity.id);
   }
 
   void collect(RenderCommandBuffer &buffer, UIContext<InputAction> &context,
@@ -4615,7 +4898,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                        HasCircularProgressState, HasScrollView,
                        HasBackdropBlur, HasWidgetParts>() ||
         context.visual_focus_id == entity.id) {
-      const bool shaded = entity.has<HasShader>() && entity.get<HasShader>().shader;
+      const bool shaded = entity.has<HasShader>() && entity.get<HasShader>().shader &&
+                          !detail::transform_takes_shader(entity);
       if (shaded)
         buffer.add_shader_start(entity.get<HasShader>().shader, layer, entity.id);
       const bool blended = entity.has<HasBlend>();
@@ -4677,13 +4961,17 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // lift content out from between the clip's two commands.
     const auto scrollbar_at = [&](int layer) {
       return [&, layer](const RenderInfo &cmd, RectangleType rect,
-                        ColorType color, bool has_clip, RectangleType clip) {
+                        ColorType color, bool has_clip, RectangleType clip,
+                        const std::optional<Transform2D> &matrix,
+                        const std::vector<ClipMask> &masks) {
         if (has_clip)
           buffer.add_scissor_start(static_cast<int>(clip.x), static_cast<int>(clip.y),
                                    static_cast<int>(clip.width), static_cast<int>(clip.height),
                                    layer, cmd.id);
+        if (matrix) buffer.add_transform_start(*matrix, layer, cmd.id, masks);
         buffer.add_rounded_rectangle(rect, color, 1.f, 6, std::bitset<4>().set(),
                                      layer, cmd.id);
+        if (matrix) buffer.add_transform_end(layer, cmd.id);
         if (has_clip) buffer.add_scissor_end(layer, cmd.id);
       };
     };
