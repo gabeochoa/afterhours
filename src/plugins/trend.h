@@ -4,12 +4,11 @@
 #include <cstddef>
 #include <vector>
 
+#include "charts.h"
+
 namespace afterhours::trend {
 
-struct Point {
-  double x = 0;
-  double y = 0;
-};
+using Point = charts::Point;
 
 struct Trend {
   double per_1k = 0; // median pairwise slope, y units per 1000 x units

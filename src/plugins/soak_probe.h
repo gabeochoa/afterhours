@@ -48,7 +48,7 @@ inline Row judge(std::string name, std::string unit,
   row.budget_per_1k = budget_per_1k;
   std::vector<trend::Point> fit;
   for (const auto &point : points)
-    if (point.x > static_cast<double>(warm_frames) && std::isfinite(point.y))
+    if (point.x > static_cast<double>(warm_frames) && charts::finite(point))
       fit.push_back(point);
   row.trend = trend::theil_sen(fit);
   if (!row.trend.valid) {
