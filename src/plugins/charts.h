@@ -72,14 +72,10 @@ inline ValueDomain finish_value_domain(ValueDomain domain, bool include_zero) {
         domain.high = std::max(0., domain.high);
     }
     if (domain.low == domain.high) {
-        const double low = domain.low - 0.5, high = domain.high + 0.5;
-        if (low < domain.low || high > domain.high) {
-            domain.low = std::isfinite(low) ? low : domain.low;
-            domain.high = std::isfinite(high) ? high : domain.high;
-        } else {
-            domain.low = std::nextafter(domain.low, -std::numeric_limits<double>::infinity());
-            domain.high = std::nextafter(domain.high, std::numeric_limits<double>::infinity());
-        }
+        // Relative pad: 0.5 vanishes at 1e308.
+        const double pad = std::max(0.5, std::abs(domain.low) * 1e-6);
+        domain.low -= pad;
+        domain.high += pad;
     }
     return domain;
 }
@@ -127,7 +123,7 @@ inline std::vector<std::size_t> axis_label_indices(std::size_t categories,
         out.push_back(static_cast<std::size_t>(std::round(
             static_cast<double>(k) * static_cast<double>(categories - 1) /
             static_cast<double>(max_labels - 1))));
-    out.erase(std::unique(out.begin(), out.end()), out.end());
+    // Step > 1 here, so rounded indices can't collide.
     return out;
 }
 

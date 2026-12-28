@@ -81,6 +81,16 @@ inline void draw_point(Vector2Type at, float radius, Color color,
                    color);
 }
 
+inline void draw_run(const std::vector<Vector2Type> &run, float stroke,
+                     Color color, std::pair<float, float> dash) {
+  if (run.size() < 2) return;
+  if (dash.first > 0)
+    polyline::draw_dashed(run, stroke, color, dash.first, dash.second);
+  else
+    for (std::size_t k = 1; k < run.size(); ++k)
+      draw_line_ex(run[k - 1], run[k], stroke, color);
+}
+
 }
 
 // Shared data; null draws empty text.
@@ -191,12 +201,8 @@ categorical_chart(HasUIContext auto &ctx, EntityParent parent,
         if (bars) {
           draw_rectangle({x, middle - 5, sample, 10}, color);
         } else {
-          const auto [dash, gap] = chart_detail::series_dash(series, si);
-          const std::vector<Vector2Type> line{{x, middle}, {x + sample, middle}};
-          if (dash > 0)
-            polyline::draw_dashed(line, stroke, color, dash, gap);
-          else
-            draw_line_ex(line.front(), line.back(), stroke, color);
+          chart_detail::draw_run({{x, middle}, {x + sample, middle}}, stroke,
+                                 color, chart_detail::series_dash(series, si));
           chart_detail::draw_point({x + sample / 2, middle}, radius, color,
                              chart_detail::point_mark(series, si));
         }
@@ -227,16 +233,10 @@ categorical_chart(HasUIContext auto &ctx, EntityParent parent,
         }
         continue;
       }
-      const auto [dash, gap] = chart_detail::series_dash(series, si);
+      const auto dash = chart_detail::series_dash(series, si);
       std::vector<Vector2Type> run;
       const auto flush = [&] {
-        if (run.size() >= 2) {
-          if (dash > 0)
-            polyline::draw_dashed(run, stroke, color, dash, gap);
-          else
-            for (std::size_t k = 1; k < run.size(); ++k)
-              draw_line_ex(run[k - 1], run[k], stroke, color);
-        }
+        chart_detail::draw_run(run, stroke, color, dash);
         run.clear();
       };
       std::vector<Vector2Type> points;
