@@ -10,6 +10,7 @@
 
 #include "../../drawing_helpers.h"
 #include "../../ecs.h"
+#include "../../offscreen_layer.h"
 #include "../../font_helper.h"
 #include "../../logging.h"
 #include "inline_objects.h"
@@ -2599,6 +2600,111 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     context.render_cmds.clear();
   }
 };
+
+// Origin, detached from ancestor clip/scroll/hidden/transform; opacity kept.
+// Normal RenderImm path preserves layers/focus/scrollbars; state restored.
+template <typename InputAction>
+void render_subtree_to_texture(RenderImm<InputAction> &renderer,
+                               UIContext<InputAction> &context,
+                               FontManager &font_manager, Entity &root,
+                               graphics::RenderTextureType &rt) {
+  if (!root.has<UIComponent>())
+    return;
+  const RectangleType root_rect = root.get<UIComponent>().rect();
+  const Vector2Type offset{-root_rect.x, -root_rect.y};
+
+  std::vector<EntityID> subtree_ids;
+  std::set<EntityID> in_subtree;
+  const auto collect = [&](auto &&self, Entity &entity) -> void {
+    if (!in_subtree.insert(entity.id).second)
+      return;
+    subtree_ids.push_back(entity.id);
+    for (auto id : entity.get<UIComponent>().children) {
+      auto child = UICollectionHolder::getEntityForID(id);
+      if (child && child.asE().has<UIComponent>())
+        self(self, child.asE());
+    }
+  };
+  collect(collect, root);
+
+  // Drained context list: document order at render_layer.
+  std::vector<RenderInfo> subtree_cmds;
+  for (const auto &cmd : context.render_cmds) {
+    if (in_subtree.contains(cmd.id))
+      subtree_cmds.push_back(cmd);
+  }
+  if (subtree_cmds.empty()) {
+    for (auto id : subtree_ids) {
+      auto ent = UICollectionHolder::getEntityForID(id);
+      subtree_cmds.push_back(
+          RenderInfo{id, ent.asE().get<UIComponent>().render_layer});
+    }
+  }
+
+  TextureModeScope target(rt);
+  if (!target.active())
+    return;
+  ::afterhours::detail::clear_layer_background(colors::transparent());
+
+  const float effective_opacity = detail::compute_effective_opacity(root);
+  const bool had_opacity = root.has<HasOpacity>();
+  const float original_opacity =
+      had_opacity ? root.get<HasOpacity>().value : 1.f;
+  root.addComponentIfMissing<HasOpacity>().value = effective_opacity;
+  auto &root_cmp = root.get<UIComponent>();
+  const EntityID parent = root_cmp.parent;
+  const bool root_should_hide = root_cmp.should_hide;
+  const bool root_had_should_hide = root.has<ShouldHide>();
+  if (root_had_should_hide)
+    root.removeComponent<ShouldHide>();
+  root_cmp.parent = -1;
+  root_cmp.should_hide = false;
+
+  struct SavedLayout {
+    EntityID id;
+    decltype(UIComponent::computed_rel) position;
+    bool was_rendered_to_screen;
+  };
+  std::vector<SavedLayout> saved;
+  saved.reserve(subtree_ids.size());
+  for (auto id : subtree_ids) {
+    auto ent = UICollectionHolder::getEntityForID(id);
+    auto &cmp = ent.asE().get<UIComponent>();
+    saved.push_back(SavedLayout{id, cmp.computed_rel,
+                                cmp.was_rendered_to_screen});
+    cmp.computed_rel[Axis::X] += offset.x;
+    cmp.computed_rel[Axis::Y] += offset.y;
+    // Else scrollbars skipped.
+    cmp.was_rendered_to_screen = true;
+  }
+
+  std::vector<RenderInfo> saved_cmds;
+  saved_cmds.swap(context.render_cmds);
+  context.render_cmds = std::move(subtree_cmds);
+  {
+    blend_separate_scope layer_blend(blend::Separate{});
+    renderer.for_each_with_derived(root, context, font_manager, 0.f);
+  }
+  context.render_cmds.swap(saved_cmds);
+
+  for (const auto &entry : saved) {
+    auto ent = UICollectionHolder::getEntityForID(entry.id);
+    if (!ent)
+      continue;
+    Entity &entity = ent.asE();
+    auto &cmp = entity.get<UIComponent>();
+    cmp.computed_rel = entry.position;
+    cmp.was_rendered_to_screen = entry.was_rendered_to_screen;
+  }
+  root_cmp.parent = parent;
+  root_cmp.should_hide = root_should_hide;
+  if (root_had_should_hide)
+    root.addComponent<ShouldHide>();
+  if (had_opacity)
+    root.get<HasOpacity>().value = original_opacity;
+  else
+    root.removeComponent<HasOpacity>();
+}
 
 // Batched renderer system - collects render commands into a buffer
 // then executes them all at once for better batching opportunities
