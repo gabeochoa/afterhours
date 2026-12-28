@@ -26,6 +26,9 @@
 #include "../logging.h"
 
 #include <fcntl.h>
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#endif
 
 #ifdef _WIN32
 #include <io.h>
@@ -236,6 +239,90 @@ struct files : developer::Plugin {
   reveal_command(const fs::path &path);
   static bool reveal(const fs::path &path);
 
+  // Async: true = sync started, not landed; native is already durable.
+  static std::atomic<int> &persistent_sync_state() {
+    static std::atomic<int> state{0}; // 0 idle, 1 running, 2 done, 3 failed
+    return state;
+  }
+  static bool persistent_storage_synced() {
+#if defined(__EMSCRIPTEN__)
+    return persistent_sync_state() == 2;
+#else
+    return true;
+#endif
+  }
+  static bool sync_persistent_storage() {
+#if defined(__EMSCRIPTEN__)
+    persistent_sync_state() = 1;
+    const int started = EM_ASM_INT({
+      if (typeof FS === 'undefined' || !FS.syncfs) return 0;
+      FS.syncfs(false, function(err) {
+        if (err) console.error('afterhours: IDBFS sync failed', err);
+        Module._afterhours_idbfs_synced(err ? 0 : 1);
+      });
+      return 1;
+    });
+    if (!started) persistent_sync_state() = 3;
+    return started != 0;
+#else
+    return true;
+#endif
+  }
+
+  static bool download_bytes(const std::string &filename,
+                             std::span<const std::uint8_t> bytes,
+                             const std::string &mime = "application/octet-stream") {
+#if defined(__EMSCRIPTEN__)
+    return EM_ASM_INT(
+               {
+                 var name = UTF8ToString($0);
+                 var data = HEAPU8.slice($1, $1 + $2);
+                 var blob = new Blob([data], {type : UTF8ToString($3)});
+                 var url = URL.createObjectURL(blob);
+                 var a = document.createElement('a');
+                 a.href = url;
+                 a.download = name;
+                 document.body.appendChild(a);
+                 a.click();
+                 a.remove();
+                 setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
+                 return 1;
+               },
+               filename.c_str(), bytes.data(),
+               static_cast<int>(bytes.size()), mime.c_str()) != 0;
+#else
+    (void)filename; (void)bytes; (void)mime;
+    return false;
+#endif
+  }
+
+  // Fire-and-forget: true doesn't mean delivered.
+  static bool post_bytes(const std::string &url,
+                         std::span<const std::uint8_t> bytes,
+                         const std::string &mime = "application/octet-stream") {
+#if defined(__EMSCRIPTEN__)
+    if (!url.starts_with("https://") && !url.starts_with("http://"))
+      return false;
+    EM_ASM(
+        {
+          var data = HEAPU8.slice($1, $1 + $2);
+          fetch(UTF8ToString($0),
+                {method : 'POST', headers : {'Content-Type' : UTF8ToString($3)},
+                 body : data})
+              .then(function(r) {
+                if (!r.ok) console.error('afterhours: POST', r.status);
+              })
+              .catch(function(e) { console.error('afterhours: POST', e); });
+        },
+        url.c_str(), bytes.data(), static_cast<int>(bytes.size()),
+        mime.c_str());
+    return true;
+#else
+    (void)url; (void)bytes; (void)mime;
+    return false;
+#endif
+  }
+
   static void for_resources_in_group(
       const std::string &group,
       const std::function<void(std::string, std::string, std::string)> &cb);
@@ -362,6 +449,11 @@ struct files : developer::Plugin {
     if (std::string why = sys::sync_dir(dir); !why.empty())
       log_warn("write_string_atomic: wrote {} but fsync of {} failed: {}",
                path.string(), dir.string(), why);
+#if defined(__EMSCRIPTEN__)
+    const std::string text = path.string();
+    if (text.starts_with("/save/") || text.starts_with("/config/"))
+      sync_persistent_storage();
+#endif
     return true;
   }
 
@@ -1049,3 +1141,11 @@ struct FilesPlugin {
 static_assert(InstallablePlugin<FilesPlugin>);
 
 } // namespace afterhours
+
+#if defined(__EMSCRIPTEN__)
+// Weak/inline: several TUs including files.h must not collide in wasm-ld.
+extern "C" EMSCRIPTEN_KEEPALIVE inline __attribute__((weak)) void
+afterhours_idbfs_synced(int ok) {
+  afterhours::files::persistent_sync_state() = ok ? 2 : 3;
+}
+#endif
