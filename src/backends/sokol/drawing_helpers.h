@@ -2484,9 +2484,9 @@ inline void draw_texture_pro(TextureType tex, RectangleType src,
         tex.sampler_id ? metal_texture_detail::state_of(smp)
                        : sampling::State{},
         filter);
-    if (wanted.filter == sampling::kFilterTrilinear && tex.img_id &&
+    if (wanted.filter == sampling::FILTER_TRILINEAR && tex.img_id &&
         sg_query_image_desc({tex.img_id}).num_mipmaps <= 1)
-      wanted = {sampling::kFilterBilinear, 1};
+      wanted = {sampling::FILTER_BILINEAR, 1};
     const auto key =
         std::make_tuple(wanted.filter, wanted.anisotropy, static_cast<int>(wrap));
     auto &slot = cache[key];
@@ -2647,9 +2647,9 @@ inline std::vector<uint8_t> capture_screen_to_memory() {
   return {};
 }
 
-inline constexpr int TEXTURE_FILTER_POINT = sampling::kFilterPoint;
-inline constexpr int TEXTURE_FILTER_BILINEAR = sampling::kFilterBilinear;
-inline constexpr int TEXTURE_FILTER_TRILINEAR = sampling::kFilterTrilinear;
+inline constexpr int TEXTURE_FILTER_POINT = sampling::FILTER_POINT;
+inline constexpr int TEXTURE_FILTER_BILINEAR = sampling::FILTER_BILINEAR;
+inline constexpr int TEXTURE_FILTER_TRILINEAR = sampling::FILTER_TRILINEAR;
 inline constexpr int TEXTURE_WRAP_REPEAT = 0;
 inline constexpr int TEXTURE_WRAP_CLAMP = 1;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT = 2;
@@ -2667,10 +2667,10 @@ inline sg_wrap to_sg_wrap(TextureWrap wrap) {
 // mapping only looked at the mipmap filter, so pixel art got bilinear.
 inline sg_sampler sampler_for(sampling::State state, sg_wrap wrap) {
   sg_sampler_desc sd{};
-  const bool point = state.filter == sampling::kFilterPoint;
+  const bool point = state.filter == sampling::FILTER_POINT;
   sd.min_filter = point ? SG_FILTER_NEAREST : SG_FILTER_LINEAR;
   sd.mag_filter = point ? SG_FILTER_NEAREST : SG_FILTER_LINEAR;
-  sd.mipmap_filter = state.filter == sampling::kFilterTrilinear
+  sd.mipmap_filter = state.filter == sampling::FILTER_TRILINEAR
                          ? SG_FILTER_LINEAR
                          : SG_FILTER_NEAREST;
   sd.max_anisotropy = static_cast<uint32_t>(state.anisotropy);
@@ -2709,10 +2709,10 @@ inline sampling::State state_of(sg_sampler smp) {
     return {};
   const sg_sampler_desc sd = sg_query_sampler_desc(smp);
   const int filter = sd.mag_filter == SG_FILTER_NEAREST
-                         ? sampling::kFilterPoint
+                         ? sampling::FILTER_POINT
                      : sd.mipmap_filter == SG_FILTER_LINEAR
-                         ? sampling::kFilterTrilinear
-                         : sampling::kFilterBilinear;
+                         ? sampling::FILTER_TRILINEAR
+                         : sampling::FILTER_BILINEAR;
   return {filter, sampling::clamp_anisotropy(
                       static_cast<int>(sd.max_anisotropy))};
 }
@@ -3237,9 +3237,9 @@ namespace metal_texture_detail {
 inline void resample(TextureType &texture, sampling::State wanted) {
   // Levels are fixed at creation here, so a texture created without mips
   // cannot grow trilinear or anisotropy later.
-  if (wanted.filter == sampling::kFilterTrilinear && texture.img_id &&
+  if (wanted.filter == sampling::FILTER_TRILINEAR && texture.img_id &&
       sg_query_image_desc({texture.img_id}).num_mipmaps <= 1)
-    wanted = {sampling::kFilterBilinear, 1};
+    wanted = {sampling::FILTER_BILINEAR, 1};
   sg_wrap wrap = SG_WRAP_CLAMP_TO_EDGE;
   if (texture.sampler_id) {
     wrap = sg_query_sampler_desc({texture.sampler_id}).wrap_u;

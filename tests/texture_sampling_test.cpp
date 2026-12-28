@@ -120,20 +120,20 @@ int main() {
   check(clamp_anisotropy(0) == 1 && clamp_anisotropy(-8) == 1 &&
             clamp_anisotropy(8) == 8 && clamp_anisotropy(64) == 16,
         "#14 anisotropy clamps to 1..16");
-  check(from_filter(3) == State{kFilterTrilinear, 4} &&
-            from_filter(4) == State{kFilterTrilinear, 8} &&
-            from_filter(5) == State{kFilterTrilinear, 16},
+  check(from_filter(3) == State{FILTER_TRILINEAR, 4} &&
+            from_filter(4) == State{FILTER_TRILINEAR, 8} &&
+            from_filter(5) == State{FILTER_TRILINEAR, 16},
         "#14 raylib's anisotropic filter names resolve into a state");
-  check(with_anisotropy({kFilterPoint, 1}, 8) == State{kFilterTrilinear, 8},
+  check(with_anisotropy({FILTER_POINT, 1}, 8) == State{FILTER_TRILINEAR, 8},
         "#14 asking for anisotropy promotes the filter");
-  check(with_filter({kFilterTrilinear, 8}, kFilterTrilinear) ==
-                State{kFilterTrilinear, 8} &&
-            with_filter({kFilterTrilinear, 8}, kFilterBilinear) ==
-                State{kFilterBilinear, 1} &&
-            with_filter({kFilterTrilinear, 8}, kFilterPoint) ==
-                State{kFilterPoint, 1},
+  check(with_filter({FILTER_TRILINEAR, 8}, FILTER_TRILINEAR) ==
+                State{FILTER_TRILINEAR, 8} &&
+            with_filter({FILTER_TRILINEAR, 8}, FILTER_BILINEAR) ==
+                State{FILTER_BILINEAR, 1} &&
+            with_filter({FILTER_TRILINEAR, 8}, FILTER_POINT) ==
+                State{FILTER_POINT, 1},
         "#14 a filter change keeps anisotropy only where it can live");
-  check(with_anisotropy({kFilterTrilinear, 8}, 1) == State{kFilterTrilinear, 1},
+  check(with_anisotropy({FILTER_TRILINEAR, 8}, 1) == State{FILTER_TRILINEAR, 1},
         "#14 turning anisotropy off leaves the filter alone");
 
   g::Config cfg;

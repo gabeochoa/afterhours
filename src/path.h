@@ -92,9 +92,9 @@ public:
   }
   Path &close() { return push({Kind::Close}); }
 
-  const std::vector<Segment> &segments() const { return segments_; }
-  bool empty() const { return segments_.empty(); }
-  void clear() { segments_.clear(); }
+  const std::vector<Segment> &segments() const { return segment_list; }
+  bool empty() const { return segment_list.empty(); }
+  void clear() { segment_list.clear(); }
 
   // The same path somewhere else, for a shape authored once and placed twice
   // (a tab's two feet are one fillet and its mirror, which is translate plus
@@ -106,17 +106,17 @@ public:
       return Vector2Type{translate.x + p.x * scale.x,
                          translate.y + p.y * scale.y};
     };
-    for (const Segment &s : segments_)
-      out.segments_.push_back({s.kind, map(s.a), map(s.b), map(s.c)});
+    for (const Segment &s : segment_list)
+      out.segment_list.push_back({s.kind, map(s.a), map(s.b), map(s.c)});
     return out;
   }
 
 private:
   Path &push(Segment s) {
-    segments_.push_back(s);
+    segment_list.push_back(s);
     return *this;
   }
-  std::vector<Segment> segments_;
+  std::vector<Segment> segment_list;
 };
 
 struct FlatSubpath {

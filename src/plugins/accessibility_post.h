@@ -112,7 +112,7 @@ inline Color transform_color(Color color, Settings settings) {
 struct PostProcess {
   Settings settings;
 
-  [[nodiscard]] bool has_resources() const { return scratch_.valid(); }
+  [[nodiscard]] bool has_resources() const { return scratch.valid(); }
 
   // Transforms the frame in place through a scratch target the same size.
   // False means the backend refused and the frame is untouched.
@@ -124,8 +124,8 @@ struct PostProcess {
     const int h = static_cast<int>(effects::texture_height(frame));
     if (w <= 0 || h <= 0)
       return false;
-    scratch_.ensure(w, h);
-    if (!scratch_.valid())
+    scratch.ensure(w, h);
+    if (!scratch.valid())
       return false;
     const auto row = matrix_for(settings.vision);
     const float contrast = clamped_contrast(settings);
@@ -134,7 +134,7 @@ struct PostProcess {
 #ifdef AFTER_HOURS_SOKOL
     if (!commit_pending_gpu_work())
       return false;
-    begin_texture_mode(scratch_.rt);
+    begin_texture_mode(scratch.rt);
     const ColorQuadParams params{{0.f, 0.f},
                                  {fw, fh},
                                  {fw, fh},
@@ -146,38 +146,38 @@ struct PostProcess {
                                  {row[2][0], row[2][1], row[2][2], 0.f},
                                  {contrast, 0.f, 0.f, 0.f}};
     const bool mapped =
-        color_matrix_render_texture(frame, scratch_.rt, params);
+        color_matrix_render_texture(frame, scratch.rt, params);
     end_texture_mode();
     if (!mapped)
       return false;
     begin_texture_mode(frame);
     const TexturedQuadParams back{{0.f, 0.f}, {0.f, 0.f}, {fw, fh},
                                   {fw, fh},   {0.f, 1.f}, {1.f, -1.f}};
-    const bool copied = textured_quad_render_texture(scratch_.rt, frame, back);
+    const bool copied = textured_quad_render_texture(scratch.rt, frame, back);
     end_texture_mode();
     return copied;
 #else
-    if (!effect_)
-      effect_ = effects::Effect::load("accessibility");
-    if (!effect_->ok())
+    if (!effect)
+      effect = effects::Effect::load("accessibility");
+    if (!effect->ok())
       return false;
-    effect_->set("colorRow0", Vector3Type{row[0][0], row[0][1], row[0][2]});
-    effect_->set("colorRow1", Vector3Type{row[1][0], row[1][1], row[1][2]});
-    effect_->set("colorRow2", Vector3Type{row[2][0], row[2][1], row[2][2]});
-    effect_->set("contrast", contrast);
+    effect->set("colorRow0", Vector3Type{row[0][0], row[0][1], row[0][2]});
+    effect->set("colorRow1", Vector3Type{row[1][0], row[1][1], row[1][2]});
+    effect->set("colorRow2", Vector3Type{row[2][0], row[2][1], row[2][2]});
+    effect->set("contrast", contrast);
     const RectangleType full{0.f, 0.f, fw, fh};
     const RectangleType flipped{0.f, 0.f, fw, -fh};
     const Color white{255, 255, 255, 255};
-    begin_texture_mode(scratch_.rt);
+    begin_texture_mode(scratch.rt);
     graphics::clear_background(Color{0, 0, 0, 255});
     {
-      effects::Effect::Scope scope(*effect_);
+      effects::Effect::Scope scope(*effect);
       draw_texture_pro(effects::texture_of(frame), flipped, full,
                        Vector2Type{0.f, 0.f}, 0.f, white);
     }
     end_texture_mode();
     begin_texture_mode(frame);
-    draw_texture_pro(scratch_.texture(), flipped, full, Vector2Type{0.f, 0.f},
+    draw_texture_pro(scratch.texture(), flipped, full, Vector2Type{0.f, 0.f},
                      0.f, white);
     end_texture_mode();
     return true;
@@ -191,9 +191,9 @@ struct PostProcess {
   }
 
 private:
-  RenderTarget scratch_;
+  RenderTarget scratch;
 #ifdef AFTER_HOURS_USE_RAYLIB
-  std::optional<effects::Effect> effect_;
+  std::optional<effects::Effect> effect;
 #endif
 };
 

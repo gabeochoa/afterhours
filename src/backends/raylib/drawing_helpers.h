@@ -1106,7 +1106,7 @@ known_texture_sampling() {
 inline sampling::State known_sampling(TextureType tex) {
   const auto &m = known_texture_sampling();
   const auto it = m.find(tex.id);
-  return it == m.end() ? sampling::State{sampling::kFilterPoint, 1}
+  return it == m.end() ? sampling::State{sampling::FILTER_POINT, 1}
                        : it->second;
 }
 
@@ -1140,13 +1140,13 @@ inline sampling::State apply(TextureType &tex, sampling::State wanted,
   const bool said_no_mips =
       known != known_texture_options().end() && !known->second.mipmaps;
   if (generate_mips && !said_no_mips &&
-      wanted.filter == sampling::kFilterTrilinear && tex.mipmaps <= 1)
+      wanted.filter == sampling::FILTER_TRILINEAR && tex.mipmaps <= 1)
     raylib::GenTextureMipmaps(&tex);
-  if (wanted.filter == sampling::kFilterTrilinear && tex.mipmaps <= 1) {
+  if (wanted.filter == sampling::FILTER_TRILINEAR && tex.mipmaps <= 1) {
     // Mipmaps didn't generate (a 1x1 texture has nowhere to go, and NPOT can
     // refuse on old GL). Downgrade rather than leave GL_LINEAR_MIPMAP_LINEAR
     // on an incomplete texture, which samples black.
-    wanted = {sampling::kFilterBilinear, 1};
+    wanted = {sampling::FILTER_BILINEAR, 1};
   }
   raylib::SetTextureFilter(tex, wanted.filter);
   if (wanted.anisotropy > 1)
@@ -1547,7 +1547,7 @@ inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
   const sampling::State state = sampling::from_filter(filter);
   return load_texture_from_rgba(
       rgba, w, h,
-      TextureOptions{state.filter == sampling::kFilterTrilinear,
+      TextureOptions{state.filter == sampling::FILTER_TRILINEAR,
                      static_cast<TextureFilter>(state.filter),
                      TextureWrap::Repeat, state.anisotropy});
 }

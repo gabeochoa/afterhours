@@ -114,7 +114,7 @@ inline void clear_rounded_clip_targets() {
 }
 
 struct RoundedClipScope {
-  explicit RoundedClipScope(RoundedClipShape shape) : shape_(shape) {
+  explicit RoundedClipScope(RoundedClipShape shape) : clip_shape(shape) {
     if (!(shape.rect.width > 0.f) || !(shape.rect.height > 0.f) ||
         (shape.corner_shape ? !shape.corner_shape->radii.any()
                             : shape.radius <= 0.f || shape.corners.none()))
@@ -129,41 +129,41 @@ struct RoundedClipScope {
                    "(Config::readable_frame avoids the first frame)");
       return;
     }
-    scale_ = std::clamp(current_target_scale(), 1.f, 4.f);
-    origin_ = {std::floor(shape.rect.x), std::floor(shape.rect.y)};
-    const float logical_w = std::ceil(shape.rect.x + shape.rect.width) - origin_.x;
-    const float logical_h = std::ceil(shape.rect.y + shape.rect.height) - origin_.y;
-    const int width = std::max(1, static_cast<int>(std::ceil(logical_w * scale_)));
-    const int height = std::max(1, static_cast<int>(std::ceil(logical_h * scale_)));
-    target_ = rounded_clip_detail::acquire(width, height);
-    if (!target_)
+    scale = std::clamp(current_target_scale(), 1.f, 4.f);
+    origin = {std::floor(shape.rect.x), std::floor(shape.rect.y)};
+    const float logical_w = std::ceil(shape.rect.x + shape.rect.width) - origin.x;
+    const float logical_h = std::ceil(shape.rect.y + shape.rect.height) - origin.y;
+    const int width = std::max(1, static_cast<int>(std::ceil(logical_w * scale)));
+    const int height = std::max(1, static_cast<int>(std::ceil(logical_h * scale)));
+    target = rounded_clip_detail::acquire(width, height);
+    if (!target)
       return;
-    scissor_ = draw_transform_detail::scissor();
-    if (scissor_)
+    saved_scissor = draw_transform_detail::scissor();
+    if (saved_scissor)
       end_scissor_mode();
-    target_->layer.begin();
-    if (!target_->layer.active()) {
-      target_->in_use = false;
-      target_ = nullptr;
+    target->layer.begin();
+    if (!target->layer.active()) {
+      target->in_use = false;
+      target = nullptr;
       restore_scissor();
       return;
     }
-    active_ = true;
-    push_draw_transform(scale_, -origin_.x, -origin_.y);
+    is_active = true;
+    push_draw_transform(scale, -origin.x, -origin.y);
   }
 
   ~RoundedClipScope() { end(); }
   RoundedClipScope(const RoundedClipScope &) = delete;
   RoundedClipScope &operator=(const RoundedClipScope &) = delete;
 
-  [[nodiscard]] bool active() const { return active_; }
+  [[nodiscard]] bool active() const { return is_active; }
 
   void end() {
-    if (!active_)
+    if (!is_active)
       return;
-    active_ = false;
+    is_active = false;
     pop_draw_transform();
-    target_->layer.end();
+    target->layer.end();
     resume_draw_transform();
     restore_scissor();
     // Premultiplied, as OffscreenLayer::composite is: the content
@@ -171,38 +171,38 @@ struct RoundedClipScope {
     // compositing would square it and darken every translucent edge.
     {
       blend_scope premultiplied(blend::Mode::AlphaPremultiply);
-      const RectangleType src{(shape_.rect.x - origin_.x) * scale_,
-                              (shape_.rect.y - origin_.y) * scale_,
-                              shape_.rect.width * scale_,
-                              shape_.rect.height * scale_};
-      if (shape_.corner_shape)
-        draw_render_texture_rounded(target_->layer.rt, src, shape_.rect,
-                                    *shape_.corner_shape,
+      const RectangleType src{(clip_shape.rect.x - origin.x) * scale,
+                              (clip_shape.rect.y - origin.y) * scale,
+                              clip_shape.rect.width * scale,
+                              clip_shape.rect.height * scale};
+      if (clip_shape.corner_shape)
+        draw_render_texture_rounded(target->layer.rt, src, clip_shape.rect,
+                                    *clip_shape.corner_shape,
                                     Color{255, 255, 255, 255},
-                                    shape_.segments);
+                                    clip_shape.segments);
       else
-        draw_render_texture_rounded(target_->layer.rt, src, shape_.rect,
-                                    shape_.radius, shape_.corners,
+        draw_render_texture_rounded(target->layer.rt, src, clip_shape.rect,
+                                    clip_shape.radius, clip_shape.corners,
                                     Color{255, 255, 255, 255},
-                                    shape_.segments);
+                                    clip_shape.segments);
     }
-    target_->in_use = false;
-    target_ = nullptr;
+    target->in_use = false;
+    target = nullptr;
   }
 
 private:
   void restore_scissor() {
-    if (scissor_)
-      begin_scissor_mode((*scissor_)[0], (*scissor_)[1], (*scissor_)[2],
-                         (*scissor_)[3]);
+    if (saved_scissor)
+      begin_scissor_mode((*saved_scissor)[0], (*saved_scissor)[1], (*saved_scissor)[2],
+                         (*saved_scissor)[3]);
   }
 
-  RoundedClipShape shape_;
-  std::optional<std::array<int, 4>> scissor_;
-  Vector2Type origin_{};
-  float scale_ = 1.f;
-  rounded_clip_detail::Target *target_ = nullptr;
-  bool active_ = false;
+  RoundedClipShape clip_shape;
+  std::optional<std::array<int, 4>> saved_scissor;
+  Vector2Type origin{};
+  float scale = 1.f;
+  rounded_clip_detail::Target *target = nullptr;
+  bool is_active = false;
 };
 
 template <typename Draw>

@@ -1084,9 +1084,9 @@ struct ResolveHitTarget : SystemWithUIContext<> {
     Resolution resolution;
     resolution.screen = context->ROOT;
     resolution.world = context->ROOT;
-    occluders_.clear();
+    occluders.clear();
     for (const auto &o : context->world_occluders)
-      occluders_.push_back({o.camera, o.z, o.rect, 0.f});
+      occluders.push_back({o.camera, o.z, o.rect, 0.f});
     for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
       if (!e || !e->has<UIComponent>() || !e->has<HasWorldAnchor>())
         continue;
@@ -1098,7 +1098,7 @@ struct ResolveHitTarget : SystemWithUIContext<> {
       }
       rect = detail::apply_ancestor_transform(*e, rect);
       const auto &anchor = e->get<HasWorldAnchor>();
-      occluders_.push_back({anchor.camera, anchor.z, rect, rotation});
+      occluders.push_back({anchor.camera, anchor.z, rect, rotation});
     }
 
     // Pre-order is paint order, so a later visit is drawn on top. Walked over
@@ -1172,7 +1172,7 @@ private:
     RectangleType rect{};
     float rotation = 0.f;
   };
-  std::vector<Occluder> occluders_;
+  std::vector<Occluder> occluders;
   struct Resolution {
     EntityID screen = -1;
     int screen_layer = std::numeric_limits<int>::min();
@@ -1182,7 +1182,7 @@ private:
   };
 
   bool covered(float z) const {
-    for (const auto &o : occluders_) {
+    for (const auto &o : occluders) {
       if (o.z <= z)
         continue;
       const Vector2Type p = o.camera.screen_to_world(

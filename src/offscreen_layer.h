@@ -72,21 +72,21 @@ render_texture_size(const graphics::RenderTextureType &rt) {
 // the caller's outer texture frame.
 struct TextureModeScope {
   explicit TextureModeScope(graphics::RenderTextureType &rt)
-      : active_(begin_texture_mode(rt)) {}
+      : is_active(begin_texture_mode(rt)) {}
   ~TextureModeScope() { end(); }
   TextureModeScope(const TextureModeScope &) = delete;
   TextureModeScope &operator=(const TextureModeScope &) = delete;
 
   void end() {
-    if (!active_)
+    if (!is_active)
       return;
-    active_ = false;
+    is_active = false;
     end_texture_mode();
   }
-  [[nodiscard]] bool active() const { return active_; }
+  [[nodiscard]] bool active() const { return is_active; }
 
 private:
-  bool active_ = false;
+  bool is_active = false;
 };
 
 struct OffscreenLayer {
@@ -96,17 +96,17 @@ struct OffscreenLayer {
   OffscreenLayer() = default;
   OffscreenLayer(int w, int h) { resize(w, h); }
   ~OffscreenLayer() {
-    if (active_)
+    if (is_active)
       end();
     unload();
   }
   OffscreenLayer(const OffscreenLayer &) = delete;
   OffscreenLayer &operator=(const OffscreenLayer &) = delete;
 
-  [[nodiscard]] bool active() const { return active_; }
+  [[nodiscard]] bool active() const { return is_active; }
 
   void resize(int w, int h) {
-    if (active_) {
+    if (is_active) {
       log_error("OffscreenLayer::resize: layer is begun; end it first");
       return;
     }
@@ -124,7 +124,7 @@ struct OffscreenLayer {
   }
 
   void unload() {
-    if (active_) {
+    if (is_active) {
       log_error("OffscreenLayer::unload: layer is begun; end it first");
       return;
     }
@@ -139,7 +139,7 @@ struct OffscreenLayer {
   // separate scope restores the prior blend on end(), including a prior
   // CustomSeparate setting.
   void begin(Color clear = Color{0, 0, 0, 0}) {
-    if (active_) {
+    if (is_active) {
       log_error("OffscreenLayer::begin: layer is already begun");
       return;
     }
@@ -149,7 +149,7 @@ struct OffscreenLayer {
     }
     if (!begin_texture_mode(rt))
       return;
-    active_ = true;
+    is_active = true;
     detail::clear_layer_background(clear);
     // And actually clear it. Sokol's clear_background is a blended quad
     // the size of the screen: a transparent one changes no pixel, and a
@@ -168,21 +168,21 @@ struct OffscreenLayer {
           RectangleType{0, 0, static_cast<float>(w), static_cast<float>(h)},
           clear);
     }
-    layer_blend_.emplace(blend::Separate{});
+    layer_blend.emplace(blend::Separate{});
   }
 
   void end() {
-    if (!active_) {
+    if (!is_active) {
       log_error("OffscreenLayer::end: layer is not begun");
       return;
     }
-    active_ = false;
-    layer_blend_.reset();
+    is_active = false;
+    layer_blend.reset();
     end_texture_mode();
   }
 
   void composite(float x, float y, Color tint = Color{255, 255, 255, 255}) {
-    if (active_) {
+    if (is_active) {
       log_error("OffscreenLayer::composite: layer is begun; end it first");
       return;
     }
@@ -196,8 +196,8 @@ struct OffscreenLayer {
   }
 
 private:
-  bool active_ = false;
-  std::optional<blend_separate_scope> layer_blend_;
+  bool is_active = false;
+  std::optional<blend_separate_scope> layer_blend;
 };
 
 } // namespace afterhours

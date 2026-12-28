@@ -184,10 +184,10 @@ blur_region(graphics::RenderTextureType &source, RectangleType rect,
   const float scale_y = static_cast<float>(height) / padded.height;
   // The kernel's furthest tap is 3.230769 directions out, so this is the
   // direction whose support is the radius asked for, in scratch pixels.
-  constexpr float kFurthestTap = 3.2307692308f;
+  constexpr float FURTHEST_TAP = 3.2307692308f;
   Target *before = current_target;
   if (!step(width, height,
-            {radius * scale_x / kFurthestTap / static_cast<float>(width), 0},
+            {radius * scale_x / FURTHEST_TAP / static_cast<float>(width), 0},
             1.f))
     return std::nullopt;
   // Back into the target the horizontal pass read from, which the pool
@@ -197,7 +197,7 @@ blur_region(graphics::RenderTextureType &source, RectangleType rect,
   detail::clear_layer_background(Color{0, 0, 0, 0});
   const bool ok = blur_render_texture_region(
       *current, before->rt, current_rect, current_rect,
-      Vector2Type{0, radius * scale_y / kFurthestTap /
+      Vector2Type{0, radius * scale_y / FURTHEST_TAP /
                          static_cast<float>(height)},
       saturation);
   end_texture_mode();

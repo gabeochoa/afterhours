@@ -4823,8 +4823,8 @@ template <typename InputAction> struct WorldQueue {
   explicit WorldQueue(WorldCamera camera = {}) : camera(camera) {}
 
   template <typename Fn> void draw(float z, Fn &&fn) {
-    items_.push_back(
-        {z, items_.size(), std::function<void()>(std::forward<Fn>(fn)), -1});
+    items.push_back(
+        {z, items.size(), std::function<void()>(std::forward<Fn>(fn)), -1});
   }
   void panel(EntityID id) {
     auto opt = UICollectionHolder::getEntityForID(id);
@@ -4832,17 +4832,17 @@ template <typename InputAction> struct WorldQueue {
       log_error("WorldQueue::panel: entity {} has no world anchor", id);
       return;
     }
-    items_.push_back(
-        {opt->template get<HasWorldAnchor>().z, items_.size(), nullptr, id});
+    items.push_back(
+        {opt->template get<HasWorldAnchor>().z, items.size(), nullptr, id});
   }
   void panel(const Entity &entity) { panel(entity.id); }
 
   // Call from the world pass, before the screen renderer runs and clears
   // the frame's render commands.
   void flush(UIContext<InputAction> &context, FontManager &fonts) {
-    std::stable_sort(items_.begin(), items_.end(),
+    std::stable_sort(items.begin(), items.end(),
                      [](const Item &a, const Item &b) { return a.z < b.z; });
-    for (const auto &item : items_) {
+    for (const auto &item : items) {
       if (item.panel >= 0) {
         render_panel(context, fonts, item.panel);
       } else if (item.draw) {
@@ -4850,7 +4850,7 @@ template <typename InputAction> struct WorldQueue {
         item.draw();
       }
     }
-    items_.clear();
+    items.clear();
   }
 
 private:
@@ -4860,7 +4860,7 @@ private:
     std::function<void()> draw;
     EntityID panel = -1;
   };
-  std::vector<Item> items_;
+  std::vector<Item> items;
 
   void render_panel(UIContext<InputAction> &context, FontManager &fonts,
                     EntityID panel_id) {

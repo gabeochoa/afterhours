@@ -7,7 +7,7 @@
 // here so getters answer identically on every backend.
 
 #include <cmath>
-#include <cstdio>
+#include <format>
 #include <cstdint>
 
 #include "capture.h"
@@ -435,15 +435,14 @@ inline void draw_textured_quad_3d(TextureType texture, Vector3Type a,
   if (texture.width <= 0 || texture.height <= 0)
     return;
   if (capture::enabled()) {
-    char tiling[64];
-    std::snprintf(tiling, sizeof tiling, "tile=%g,%g", tile_u, tile_v);
+    const std::string tiling = std::format("tile={:g},{:g}", tile_u, tile_v);
     const float x0 = std::min(std::min(a.x, b.x), std::min(c.x, d.x));
     const float x1 = std::max(std::max(a.x, b.x), std::max(c.x, d.x));
     const float z0 = std::min(std::min(a.z, b.z), std::min(c.z, d.z));
     const float z1 = std::max(std::max(a.z, b.z), std::max(c.z, d.z));
     capture::record(
         "textured_quad_3d", RectangleType{x0, z0, x1 - x0, z1 - z0}, tint,
-        tiling);
+        tiling.c_str());
   }
   set_draw_texture(texture);
   begin_draw(DrawMode::Quads);
@@ -465,14 +464,13 @@ inline void draw_textured_cube(TextureType texture, Vector3Type pos,
   if (texture.width <= 0 || texture.height <= 0)
     return;
   if (capture::enabled()) {
-    char tiling[80];
-    std::snprintf(tiling, sizeof tiling, "tile=%g,%g,%g", tile_x, tile_y,
-                  tile_z);
+    const std::string tiling =
+        std::format("tile={:g},{:g},{:g}", tile_x, tile_y, tile_z);
     capture::record(
         "textured_cube",
         RectangleType{pos.x - size.x / 2.f, pos.z - size.z / 2.f, size.x,
                       size.z},
-        tint, tiling);
+        tint, tiling.c_str());
   }
   const float hx = size.x / 2.f, hy = size.y / 2.f, hz = size.z / 2.f;
   const auto v = [&](float x, float y, float z) {

@@ -1613,11 +1613,14 @@ struct ComponentConfig {
       merged.corner_radii = overrides.corner_radii;
       merged.corner_radius.reset();
       merged.roundness.reset();
-    } else if (overrides.corner_radius.has_value() ||
-               overrides.roundness.has_value()) {
+    } else if (overrides.corner_radius.has_value()) {
       merged.corner_radii.reset();
-      if (overrides.corner_radius.has_value())
-        merged.corner_radius = overrides.corner_radius;
+      merged.roundness.reset();
+      merged.corner_radius = overrides.corner_radius;
+    } else if (overrides.roundness.has_value()) {
+      merged.corner_radii.reset();
+      merged.corner_radius.reset();
+      merged.roundness = overrides.roundness;
     }
     if (overrides.corner_curve.has_value())
       merged.corner_curve = overrides.corner_curve;
@@ -1797,8 +1800,6 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     // Defaults true, so only a caller turning it off can be detected.
     if (!overrides.auto_text_color)
       merged.auto_text_color = false;
-    if (overrides.roundness.has_value())
-      merged.roundness = overrides.roundness;
     if (overrides.segments.has_value())
       merged.segments = overrides.segments;
     if (overrides.bevel_config.has_value())

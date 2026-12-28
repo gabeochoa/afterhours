@@ -597,17 +597,17 @@ struct ShaderPasses {
   void resize(int width, int height) {
     width = std::max(1, width);
     height = std::max(1, height);
-    if (ready_ && width == w_ && height == h_)
+    if (ready && width == target_w && height == target_h)
       return;
     release_targets();
-    w_ = width;
-    h_ = height;
-    targets_[0] = detail::make_target(w_, h_);
-    targets_[1] = detail::make_target(w_, h_);
-    ready_ = true;
+    target_w = width;
+    target_h = height;
+    targets[0] = detail::make_target(target_w, target_h);
+    targets[1] = detail::make_target(target_w, target_h);
+    ready = true;
   }
-  int width() const { return w_; }
-  int height() const { return h_; }
+  int width() const { return target_w; }
+  int height() const { return target_h; }
 
   // Runs the enabled passes over input and returns the target holding
   // the result. The intermediates follow the input's size, so a window
@@ -631,7 +631,7 @@ struct ShaderPasses {
         continue;
       }
       resize(w, h); // first pass that runs pays for the targets
-      graphics::RenderTextureType &out = targets_[next];
+      graphics::RenderTextureType &out = targets[next];
       if (pass.set_uniforms)
         pass.set_uniforms(pass.effect, w, h);
       begin_texture_mode(out);
@@ -656,16 +656,16 @@ struct ShaderPasses {
   }
 
 private:
-  graphics::RenderTextureType targets_[2]{};
-  int w_ = 0, h_ = 0;
-  bool ready_ = false;
+  graphics::RenderTextureType targets[2]{};
+  int target_w = 0, target_h = 0;
+  bool ready = false;
   void release_targets() {
-    if (!ready_)
+    if (!ready)
       return;
-    unload_render_texture(targets_[0]);
-    unload_render_texture(targets_[1]);
-    targets_[0] = targets_[1] = {};
-    ready_ = false;
+    unload_render_texture(targets[0]);
+    unload_render_texture(targets[1]);
+    targets[0] = targets[1] = {};
+    ready = false;
   }
 };
 #endif // AFTER_HOURS_USE_RAYLIB
