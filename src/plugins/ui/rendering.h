@@ -171,6 +171,8 @@ void for_each_line(const Entity &entity, const RectangleType &draw_rect,
       fn(line_point(draw_rect, line.from), line_point(draw_rect, line.to),
          line.thickness, color);
   }
+}
+
 // The glass a widget declared, in the shape its fill will be drawn in.
 // Rotated and custom-shaded widgets draw sharp: the backdrop under a
 // rotated card is not the axis-aligned rect the detour samples, and a
