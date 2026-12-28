@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -37,9 +36,6 @@ struct TextAdvance {
   }
   float letter_spacing(float font_px, float letter_spacing_px = 0.f) const {
     return spacing(font_px, letter_spacing_px) - 1.f;
-  }
-  bool any() const {
-    return letter_spacing_em.has_value() || tabular_numbers;
   }
 };
 
@@ -100,7 +96,6 @@ struct TabularToken {
   std::string text;
   float x = 0.f;
   float width = 0.f;
-  bool digit = false;
 };
 
 template <typename Measure>
@@ -120,7 +115,6 @@ std::vector<TabularToken> tabular_tokens(const std::string &text,
         ++end;
     TabularToken token;
     token.text = text.substr(i, end - i);
-    token.digit = digit;
     token.width = measure(token.text).x;
     const float natural = measure(text.substr(0, end)).x - token.width;
     token.x = natural + shift;

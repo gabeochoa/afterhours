@@ -40,6 +40,15 @@ namespace ui {
 
 namespace detail {
 
+// One tabular-aware face measurement for every renderer site below.
+static inline Vector2Type measure_font(Font font, const std::string &text,
+                                       float size, float spacing,
+                                       bool tabular) {
+  return measure_with_tabular(text, tabular, [&](const std::string &one) {
+    return measure_text(font, one.c_str(), size, spacing);
+  });
+}
+
 static inline RectangleType snap_origin(RectangleType rect,
                                         ScalingMode mode, float ui_scale) {
   const float scale = mode == ScalingMode::Adaptive ? ui_scale : 1.0f;
@@ -636,7 +645,8 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
 #endif
 constexpr float MIN_FONT_SIZE = AFTERHOURS_MIN_FONT_SIZE;
 
-inline float resolved_min_font_size(const Theme &theme) {
+inline float resolved_min_font_size() {
+  const Theme &theme = imm::ThemeDefaults::get().theme;
   const float base = theme.min_font_size > 0.f && std::isfinite(theme.min_font_size)
                          ? theme.min_font_size
                          : MIN_FONT_SIZE;
@@ -649,9 +659,6 @@ inline float resolved_min_font_size(const Theme &theme) {
                           ? theme.text_scale
                           : 1.f);
   return base * zoom;
-}
-inline float resolved_min_font_size() {
-  return resolved_min_font_size(imm::ThemeDefaults::get().theme);
 }
 // Font size threshold for debug visualization - text is likely unreadable
 constexpr float DEBUG_FONT_SIZE_THRESHOLD = 8.0f;
@@ -812,10 +819,8 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   const auto measure_laid_out = [&](float size, bool pinned = false) {
     const float spacing = advance.spacing(size, extra_spacing);
     const auto measured = [&](const std::string &s) {
-      Vector2Type v = detail::measure_with_tabular(
-          s, advance.tabular_numbers, [&](const std::string &one) {
-            return measure_text(font, one.c_str(), size, spacing);
-          });
+      Vector2Type v =
+          detail::measure_font(font, s, size, spacing, advance.tabular_numbers);
       v.x *= effects.scale_x();
       return v;
     };
@@ -941,11 +946,9 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   // Measure with final font size for accurate positioning. The height
   // stays the face's own even under a pinned row: glyphs centre in the box
   // by where they actually are, while the row says what they occupy.
-  Vector2Type text_size = detail::measure_with_tabular(
-      text, advance.tabular_numbers, [&](const std::string &one) {
-        return measure_text(font, one.c_str(), font_size,
-                            advance.spacing(font_size, extra_spacing));
-      });
+  Vector2Type text_size = detail::measure_font(
+      font, text, font_size, advance.spacing(font_size, extra_spacing),
+      advance.tabular_numbers);
   text_size.x *= effects.scale_x();
 
   // Calculate the text position based on the alignment and margins
@@ -1347,11 +1350,8 @@ static inline bool draw_text_in_rect(
 
     const float spacing = advance.spacing(font_size, letter_spacing);
     auto line_width = [&](const std::string &s) {
-      return detail::measure_with_tabular(
-                 s, advance.tabular_numbers,
-                 [&](const std::string &one) {
-                   return measure_text(font, one.c_str(), font_size, spacing);
-                 })
+      return detail::measure_font(font, s, font_size, spacing,
+                                  advance.tabular_numbers)
                  .x *
              effects.scale_x();
     };
@@ -1438,11 +1438,8 @@ static inline bool draw_text_in_rect(
       return text;
 
     truncated_text = ellipsize_text(text, max_width, [&](const std::string &s) {
-      return detail::measure_with_tabular(
-                 s, advance.tabular_numbers,
-                 [&](const std::string &one) {
-                   return measure_text(font, one.c_str(), font_size, spacing);
-                 })
+      return detail::measure_font(font, s, font_size, spacing,
+                                  advance.tabular_numbers)
                  .x *
              effects.scale_x();
     });
@@ -1516,12 +1513,8 @@ static inline bool draw_runs_in_rect(
     return fm.get_font(fm.resolve_weighted(base_font, w));
   };
   const auto weighted_width = [&](const std::string &s, colors::FontWeight w) {
-    return detail::measure_with_tabular(
-               s, advance.tabular_numbers,
-               [&](const std::string &one) {
-                 return measure_text(font_for(w), one.c_str(), font_size,
-                                     spacing);
-               })
+    return detail::measure_font(font_for(w), s, font_size, spacing,
+                                advance.tabular_numbers)
                .x *
            effects.scale_x();
   };
@@ -3165,12 +3158,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           if (max_width > 0.f)
             display_text = ellipsize_text(
                 hasLabel.label, max_width, [&](const std::string &s) {
-                  return detail::measure_with_tabular(
-                             s, hasLabel.advance.tabular_numbers,
-                             [&](const std::string &one) {
-                               return measure_text(font, one.c_str(), font_size,
-                                                   spacing);
-                             })
+                  return detail::measure_font(
+                             font, s, font_size, spacing,
+                             hasLabel.advance.tabular_numbers)
                              .x *
                          effects.scale_x();
                 });
@@ -3245,13 +3235,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           };
           const auto weighted_width = [&](const std::string &s,
                                           colors::FontWeight sw) {
-            return detail::measure_with_tabular(
-                       s, hasLabel.advance.tabular_numbers,
-                       [&](const std::string &one) {
-                         return measure_text(
-                             font_manager.get_font(name_for(sw)), one.c_str(),
-                             font_size, spacing);
-                       })
+            return detail::measure_font(font_manager.get_font(name_for(sw)), s,
+                                        font_size, spacing,
+                                        hasLabel.advance.tabular_numbers)
                        .x *
                    effects.scale_x();
           };

@@ -765,17 +765,6 @@ public:
     return *this;
   }
 
-  Builder &with_font_tiers(FontTiers tiers) {
-    theme_.font_tiers = tiers;
-    return *this;
-  }
-
-  Builder &with_min_font_size(float px, bool scales_with_ui = false) {
-    theme_.min_font_size = std::max(0.f, px);
-    theme_.min_font_scales_with_ui_scale = scales_with_ui;
-    return *this;
-  }
-
   // Corner rounding, in pixels. Clears any fraction, since a theme setting
   // both would just be asking which one wins.
   Builder &with_corner_radius(float px) {
