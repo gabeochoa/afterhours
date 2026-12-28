@@ -25,7 +25,6 @@ DATA_DEFINES = {
     "FONT_DIR", "FONT_PATH", "IMAGE_PATH", "WEB_METAL_AUDIT_PATH",
 }
 
-PROMOTED = {"AFTER_HOURS_ENABLE_E2E_TESTING"}
 
 def plain_reason(flags: list[str], defines: dict[str, str]) -> str | None:
     if any(flag.startswith("-Werror") for flag in flags):
@@ -69,7 +68,7 @@ def parse(arguments: list[str]) -> dict:
             language = arguments[i + 1]
             i += 2
             continue
-        if word in ("-MF", "-MT", "-MQ", "-MJ"):
+        if word in ah_pch.DROPPED_WITH_ARGUMENT:
             i += 2
             continue
         if word in ah_pch.KEPT_WITH_ARGUMENT:
@@ -196,9 +195,10 @@ def decide(source: Path, flags: list[str]) -> dict:
     if "FMT_HEADER_ONLY" not in defines:
         # Empty, so source defines don't warn.
         added["FMT_HEADER_ONLY"] = ""
-    for name in PROMOTED & set(mine):
-        if name not in defines:
-            added[name] = mine[name]
+    if "AFTER_HOURS_ENABLE_E2E_TESTING" in mine \
+            and "AFTER_HOURS_ENABLE_E2E_TESTING" not in defines:
+        added["AFTER_HOURS_ENABLE_E2E_TESTING"] = \
+            mine["AFTER_HOURS_ENABLE_E2E_TESTING"]
 
     if profile and not reason:
         problems = ah_pch.source_problems(source, {**defines, **added})
@@ -216,11 +216,20 @@ def pch_flags(flags: list[str], added: dict[str, str]) -> list[str]:
         return ROOT not in here.parents and here != ROOT or \
             here.name == ".afh-include" or ROOT / "vendor" in \
             (here, *here.parents)
+    # Defines collect aside: argument order must not split PCHs.
     out: list[str] = []
+    defines: dict[str, str] = {}
     seen: set[tuple[str, str]] = set()
     i = 0
     while i < len(flags):
         flag = flags[i]
+        if flag == "-D" or (flag.startswith("-D") and len(flag) > 2):
+            spec = flags[i + 1] if flag == "-D" else flag[2:]
+            i += 2 if flag == "-D" else 1
+            name, sep, value = spec.partition("=")
+            if name not in DATA_DEFINES:
+                defines[name] = value if sep else "1"
+            continue
         if flag in ("-isystem", "-I", "-iquote", "-idirafter", "-F",
                     "-iframework"):
             path = str(Path(flags[i + 1]).resolve())
@@ -237,37 +246,15 @@ def pch_flags(flags: list[str], added: dict[str, str]) -> list[str]:
             i += 1
             continue
         if flag in ah_pch.KEPT_WITH_ARGUMENT:
-            if flag != "-D" or flags[i + 1].split("=")[0] not in DATA_DEFINES:
-                out += [flag, flags[i + 1]]
+            out += [flag, flags[i + 1]]
             i += 2
             continue
-        if flag.startswith("-D") and flag[2:].split("=")[0] in DATA_DEFINES:
-            i += 1
-            continue
-        if flag in ah_pch.DROPPED:
-            i += 1
-            continue
-        out.append(flag)
+        if flag not in ah_pch.DROPPED:
+            out.append(flag)
         i += 1
-    # Argument order must not split PCHs.
-    defines = {}
-    rest = []
-    i = 0
-    while i < len(out):
-        if out[i] == "-D":
-            name, _sep, value = out[i + 1].partition("=")
-            defines[name] = value if _sep else "1"
-            i += 2
-        elif out[i].startswith("-D"):
-            name, _sep, value = out[i][2:].partition("=")
-            defines[name] = value if _sep else "1"
-            i += 1
-        else:
-            rest.append(out[i])
-            i += 1
     defines.update(added)
-    return rest + [f"-D{name}={value}"
-                   for name, value in sorted(defines.items())]
+    return out + [f"-D{name}={value}"
+                  for name, value in sorted(defines.items())]
 
 
 def build_pch(args: argparse.Namespace, compiler: list[str], parsed: dict,
