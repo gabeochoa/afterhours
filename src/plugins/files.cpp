@@ -54,6 +54,7 @@ namespace afterhours {
 
 #ifndef __EMSCRIPTEN__
 namespace {
+//
 // Directory holding the running executable, or empty if it cannot be found.
 std::filesystem::path executable_dir() {
   std::error_code ec;
@@ -84,17 +85,26 @@ std::filesystem::path executable_dir() {
 // "/", so a bundled app could never find its own resources -- the API failed
 // in exactly the case it exists for. CWD stays as the last resort so running
 // from a build tree keeps working.
+// Directory holding root_folder beside the binary, stepping out of output/.
+std::filesystem::path executable_resource_dir(
+    const std::filesystem::path &exe, const std::string &root_folder) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  if (fs::is_directory(exe / root_folder, ec))
+    return exe;
+  if (exe.filename() == "output" &&
+      fs::is_directory(exe.parent_path() / root_folder, ec))
+    return exe.parent_path();
+  return {};
+}
 std::filesystem::path resolve_resource_root(const std::string &root_folder) {
   namespace fs = std::filesystem;
   std::error_code ec;
   const fs::path exe = executable_dir();
   if (!exe.empty()) {
-    if (fs::is_directory(exe / root_folder, ec)) // binary next to resources/
-      return fs::weakly_canonical(exe / root_folder, ec);
-
-    if (exe.filename() == "output" &&
-        fs::is_directory(exe.parent_path() / root_folder, ec))
-      return fs::weakly_canonical(exe.parent_path() / root_folder, ec);
+    if (const fs::path dir = executable_resource_dir(exe, root_folder);
+        !dir.empty())
+      return fs::weakly_canonical(dir / root_folder, ec);
 
     // .app only, recognised by the Contents/MacOS layout rather than by the
     // mere existence of a sibling Resources dir -- otherwise an unrelated
@@ -337,13 +347,9 @@ void files::chdir_to_resource_root(const std::string &root_folder) {
   const fs::path exe = executable_dir();
   if (exe.empty())
     return;
-  fs::path target = exe;
-  if (!fs::is_directory(exe / root_folder, ec)) {
-    if (exe.filename() != "output" ||
-        !fs::is_directory(exe.parent_path() / root_folder, ec))
-      return;
-    target = exe.parent_path();
-  }
+  const fs::path target = executable_resource_dir(exe, root_folder);
+  if (target.empty())
+    return;
   if (chdir(target.string().c_str()) != 0)
     log_warn("chdir_to_resource_root: chdir(%s) failed", target.string().c_str());
 #endif
