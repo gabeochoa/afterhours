@@ -27,7 +27,7 @@ int main() {
   cfg.target_fps = 60;
   graphics::raylib_backend::ensure_registered();
   check(graphics::init(cfg), "headless init");
-  check(graphics::get_fps() == 0.f, "no frames yet reads 0");
+  check(near(graphics::get_fps(), 60.0), "fps is the configured dt right away");
   check(near(graphics::get_frame_time(), 1.0 / 60.0),
         "frame time is the simulated step, not 0");
   frames(60);

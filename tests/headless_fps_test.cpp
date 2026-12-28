@@ -79,55 +79,38 @@ int main() {
   cfg.target_fps = 60;
   cfg.time_scale = 1.f;
   check(graphics::init(cfg), "headless init");
-  check(!graphics::measured_fps(), "no frames yet is empty, not 0 fps");
-  check(!run_command(ec, "expect_fps_above", {"1"}),
-        "expect_fps_above fails honestly before any frame");
-
-  frames(10);
-  std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  check(graphics::measured_fps() && near(*graphics::measured_fps(), 60.f),
-        "10 frames at a 1/60 step read 60 fps, sleep or no sleep");
-  check(!graphics::frame_rate_stats().ready(),
-        "ready() still waits for a full window");
-  frames(110);
-  check(graphics::frame_rate_stats().ready() &&
-            near(*graphics::measured_fps(), 60.f),
-        "a closed window still reads 60");
   check(run_command(ec, "expect_fps_above", {"59"}),
-        "expect_fps_above passes with no provider and no opt-in call");
+        "expect_fps_above reads the configured dt with no provider");
   check(!run_command(ec, "expect_fps_above", {"61"}),
         "and it can still fail, so the number is really 60");
+  frames(10);
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  check(near(graphics::get_delta_time(), 1.f / 60.f),
+        "a sleep does not change the simulated dt");
   check(run_command(ec, "dump_profile", {}),
-        "dump_profile reports the frame stats without a provider");
+        "dump_profile reports fps without a provider");
   graphics::shutdown();
 
   cfg.time_scale = 2.f;
   check(graphics::init(cfg), "re-init at time scale 2");
-  check(!graphics::measured_fps(), "init resets the stats");
-  frames(30);
-  check(near(*graphics::measured_fps(), 30.f),
+  check(near(1.f / graphics::get_delta_time(), 30.f),
         "60 fps at time scale 2 is 30 frames per simulated second");
+  frames(30);
   check(std::fabs(simulated - 1.0) < 1e-5, "which is the second they spanned");
   graphics::shutdown();
 
   cfg.target_fps = 144;
   cfg.time_scale = 1.f;
   graphics::init(cfg);
-  frames(144);
-  check(near(*graphics::measured_fps(), 144.f), "target_fps carries through");
+  check(near(1.f / graphics::get_delta_time(), 144.f),
+        "target_fps carries through");
   graphics::shutdown();
 
   cfg.target_fps = 60;
   graphics::init(cfg);
   step_dt = 0.f;
-  frames(1);
-  check(!graphics::measured_fps(), "a zero-dt frame records nothing");
-  step_dt = 0.02f;
-  frames(25);
-  step_dt = 0.01f;
-  frames(50);
-  check(near(*graphics::measured_fps(), 75.f),
-        "75 frames over 1.0s of reported dt average to 75");
+  check(!run_command(ec, "expect_fps_above", {"1"}),
+        "a zero dt fails honestly instead of inventing a rate");
   graphics::shutdown();
 
   graphics::init(cfg);
@@ -136,7 +119,7 @@ int main() {
   p.get_fps = []() -> std::optional<float> { return 12.f; };
   testing::perf_commands::set_provider(p);
   check(!run_command(ec, "expect_fps_above", {"59"}),
-        "a provider's fps beats the frame stats");
+        "a provider's fps beats the dt default");
   testing::perf_commands::provider() = testing::perf_commands::PerfProvider{};
   graphics::shutdown();
 

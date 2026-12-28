@@ -28,7 +28,7 @@ int main() {
     std::printf("sokol headless unavailable, skipping\n");
     return 0;
   }
-  check(g::get_fps() == 0.f, "no frames yet reads 0, not a guessed 60");
+  check(near(g::get_fps(), 15.0), "fps is the configured dt right away");
   check(near(g::get_delta_time(), 1.0 / 15.0), "dt is (1/30)*2");
   check(near(g::get_frame_time(), 1.0 / 15.0), "frame time agrees");
   for (int i = 0; i < 15; i++) {
