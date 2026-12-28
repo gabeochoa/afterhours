@@ -109,8 +109,7 @@ void for_each_dashed_border_quad(RectangleType rect, float roundness,
   stations.push_back(stations.front());
 
   const auto centre = [](const BorderStation &s) {
-    return Vector2Type{(s.outer.x + s.inner.x) * 0.5f,
-                       (s.outer.y + s.inner.y) * 0.5f};
+    return polyline::lerp(s.outer, s.inner, 0.5f);
   };
   std::vector<double> at(stations.size(), 0.0);
   for (size_t i = 1; i < stations.size(); ++i) {
@@ -122,15 +121,12 @@ void for_each_dashed_border_quad(RectangleType rect, float roundness,
     return;
   const auto station_at = [&](size_t segment, double distance) {
     const double span = at[segment + 1] - at[segment];
-    const double f = span > 0.0 ? (distance - at[segment]) / span : 0.0;
-    const auto lerp = [f](Vector2Type a, Vector2Type b) {
-      return Vector2Type{static_cast<float>(a.x + (b.x - a.x) * f),
-                         static_cast<float>(a.y + (b.y - a.y) * f)};
-    };
-    return BorderStation{lerp(stations[segment].outer,
-                              stations[segment + 1].outer),
-                         lerp(stations[segment].inner,
-                              stations[segment + 1].inner)};
+    const float f =
+        span > 0.0 ? static_cast<float>((distance - at[segment]) / span) : 0.f;
+    return BorderStation{polyline::lerp(stations[segment].outer,
+                                        stations[segment + 1].outer, f),
+                         polyline::lerp(stations[segment].inner,
+                                        stations[segment + 1].inner, f)};
   };
   polyline::for_each_pattern_run(at.back(), pattern, [&](double from,
                                                           double to) {
