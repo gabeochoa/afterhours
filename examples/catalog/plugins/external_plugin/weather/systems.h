@@ -53,12 +53,11 @@ inline Reading sample(const Sky &sky, float elapsed) {
   const Front &previous =
       sky.fronts[(index + sky.fronts.size() - 1) % sky.fronts.size()];
   const float t = into / window;
-  const auto blend = [t](float a, float b) { return a + (b - a) * t; };
   return {t < 0.5f ? previous.condition : current.condition,
-          blend(previous.wind, current.wind),
+          std::lerp(previous.wind, current.wind, t),
           sky.base_temperature +
-              blend(previous.temperature_delta, current.temperature_delta),
-          blend(previous.precipitation, current.precipitation)};
+              std::lerp(previous.temperature_delta, current.temperature_delta, t),
+          std::lerp(previous.precipitation, current.precipitation, t)};
 }
 
 inline void refresh(Sky &sky) {
