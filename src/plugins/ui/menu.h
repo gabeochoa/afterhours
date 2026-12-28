@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,10 @@ struct MenuItem {
   bool disabled = false;
   MenuMark mark = MenuMark::None;
   bool checked = false;
+  bool destructive = false;
+  std::string debug_name;
+  float height = 0.f;
+  std::function<void(Entity &, bool)> render_row;
 
   static MenuItem sep() {
     MenuItem m;
@@ -50,6 +55,14 @@ struct MenuItem {
     m.checked = checked;
     return m;
   }
+  static MenuItem destructive_item(std::string label,
+                                   std::string shortcut = "") {
+    MenuItem m;
+    m.label = std::move(label);
+    m.shortcut = std::move(shortcut);
+    m.destructive = true;
+    return m;
+  }
 };
 
 // Result of a menu: index of the item chosen this frame, or -1.
@@ -59,7 +72,7 @@ inline constexpr int kNoMenuSelection = -1;
 struct HasMenuState : BaseComponent {
   bool was_open_last_frame = false;
   EntityID panel = -1;
-  EntityHandle restore_focus = EntityHandle::invalid();
+  FocusReturnToken restore_focus;
 };
 
 namespace detail {
@@ -148,7 +161,8 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
   size_t longest_shortcut = 0;
   bool any_marks = false;
   for (const auto &it : items) {
-    total_h += it.separator ? item_h * 0.25f : item_h;
+    total_h += it.separator ? item_h * 0.25f
+                            : (it.height > 0.f ? it.height : item_h);
     longest_shortcut = std::max(longest_shortcut, it.shortcut.size());
     any_marks = any_marks || it.mark != MenuMark::None;
   }
@@ -251,13 +265,23 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
 
     // Square rows: rounding each one carves notches out of the edge it shares
     // with its neighbour, which reads as a gap between them.
+    const float row_h = item.height > 0.f ? item.height : item_h;
     auto row = ComponentConfig::inherit_from(
-                   config, fmt::format("menu_item_{}", index))
-                   .with_size(ComponentSize{percent(1.0f), pixels(item_h)})
+                   config, item.debug_name.empty()
+                               ? fmt::format("menu_item_{}", index)
+                               : item.debug_name)
+                   .with_size(ComponentSize{percent(1.0f), pixels(row_h)})
                    .disable_rounded_corners()
                    .without_border()
-                   .with_label(item.label)
+                   .with_label(item.render_row ? std::string{} : item.label)
                    .with_disabled(item.disabled);
+    if (item.render_row && !item.label.empty())
+      row.with_accessible_name(item.label);
+    if (item.destructive && !item.disabled)
+      row.with_custom_text_color(ctx.theme.error)
+          .with_custom_hover_bg(
+              colors::mix(ctx.theme.from_usage(Theme::Usage::Surface),
+                          ctx.theme.error, 0.18f));
     const bool caller_set_padding =
         config.padding_explicitly_set || config.padding.top.dim != Dim::None ||
         config.padding.left.dim != Dim::None ||
@@ -298,7 +322,13 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
     // Accessories are children of the row so they scroll with it. The scroll
     // measurement sums the list's own children, so anything hung on the list
     // at a row offset would double-count that row's height.
-    if (!item.shortcut.empty()) {
+    if (item.render_row) {
+      item.render_row(item_el.ent(),
+                      !item.disabled &&
+                          (ctx.mouse_was_in_subtree(item_el.ent().id) ||
+                           ctx.visual_focus_id == item_el.ent().id));
+    }
+    if (!item.render_row && !item.shortcut.empty()) {
       const bool highlighted =
           !item.disabled &&
           (ctx.mouse_was_in_subtree(item_el.ent().id) ||
@@ -306,14 +336,16 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
       div(ctx, mk(item_el.ent(), 1),
           ComponentConfig::inherit_from(config, "menu_shortcut")
               .with_size(ComponentSize{pixels(gutter - shortcut_pad),
-                                       pixels(item_h)})
+                                       pixels(row_h)})
               .without_border()
               .with_transparent_bg()
               .with_absolute_position(width - gutter - bw, 0.f)
               .with_label(item.shortcut)
               .with_alignment(TextAlignment::Right)
               .with_custom_text_color(
-                  highlighted
+                  item.destructive
+                      ? ctx.theme.error
+                      : highlighted
                       ? ctx.theme.from_usage(Theme::Usage::Font)
                       : config.custom_text_color.has_value()
                             ? *config.custom_text_color
@@ -327,14 +359,14 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
               .with_render_layer(config.render_layer +
                                  overlay::OVERLAY_BASE + 1));
     }
-    if (item.checked && item.mark != MenuMark::None) {
+    if (!item.render_row && item.checked && item.mark != MenuMark::None) {
       const Color mark_color = ctx.theme.from_usage(
           item.disabled ? Theme::Usage::FontMuted : Theme::Usage::Font);
       const MenuMark mark = item.mark;
       div(ctx, mk(item_el.ent(), 2),
           ComponentConfig::inherit_from(config,
                                         fmt::format("menu_mark_{}", index))
-              .with_size(ComponentSize{pixels(item_h), pixels(item_h)})
+              .with_size(ComponentSize{pixels(item_h), pixels(row_h)})
               .with_absolute_position(0.f, 0.f)
               .without_border()
               .with_transparent_bg()
@@ -365,7 +397,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
 
   state.panel = list.ent().id;
   if (!state.was_open_last_frame) {
-    state.restore_focus = ctx.capture_focus();
+    state.restore_focus = ctx.capture_focus_return();
     ctx.set_focus(state.panel);
   }
   if (chosen != kNoMenuSelection) open = false;
@@ -490,7 +522,7 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
 
   state.panel = panel.ent().id;
   if (!was_open) {
-    state.restore_focus = ctx.capture_focus();
+    state.restore_focus = ctx.capture_focus_return();
     ctx.set_focus(state.panel);
   }
   state.was_open_last_frame = open;

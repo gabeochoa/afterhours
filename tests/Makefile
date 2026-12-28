@@ -63,6 +63,7 @@ $(shell mkdir -p $(OUT))
 ALL_TESTS := \
 	stepper_clamp_pixel_test \
 	menu_panel_shadow_pixel_test \
+	sokol_weighted_runs_pixel_test \
 	prompt_bar_test \
 	subtree_rotation_test \
 	window_events_test \
@@ -74,6 +75,7 @@ ALL_TESTS := \
 	focus_return_test \
 	border_width_test \
 	ui_glow_test \
+	semantic_focus_pixel_test \
 	border_only_test \
 	checkbox_mark_test \
 	touch_target_test \
@@ -118,6 +120,7 @@ ALL_TESTS := \
 	label_test \
 	tooltip_truncated_test \
 	dropdown_indicator_test \
+	tooltip_row_pixel_test \
 	batched_text_overflow_test \
 	scroll_clip_decoration_test \
 	animation_test \
@@ -315,6 +318,7 @@ lighting_zones_test \
 	escape_owner_test \
 	modal_centering_test \
 	dump_ui_test \
+	label_fit_probe_test \
 	accessibility_test \
 	scroll_anchor_test \
 	scroll_absolute_content_test \
@@ -351,6 +355,7 @@ lighting_zones_test \
 	effect_uniforms_test \
 	texture_raii_test \
 	cpu_image_test \
+	platform_image_pixel_test \
 	mesh3d_test \
 	audio_engine_test \
 	graphics_window_test \
@@ -409,6 +414,7 @@ lighting_zones_test \
 	inert_test \
 	menu_test \
 	dropdown_empty_focus_test \
+	menu_items_pixel_test \
 	color_swatch_test \
 	overlay_placement_test \
 	tooltip_test \
@@ -495,6 +501,7 @@ lighting_zones_test \
 	inline_objects_test \
 	label_word_wrap_test \
 	styled_ellipsis_test \
+	weighted_runs_pixel_test \
 	theme_io_test \
 	tree_view_test \
 	window_helpers_test \
@@ -559,6 +566,11 @@ ALL_TESTS += staging_texture_leak_test
 endif
 
 RAYLIB_TESTS := \
+	menu_items_pixel_test \
+	tooltip_row_pixel_test \
+	semantic_focus_pixel_test \
+	platform_image_pixel_test \
+	weighted_runs_pixel_test \
 	stepper_clamp_pixel_test \
 	menu_panel_shadow_pixel_test \
 	text_input_no_host_enum_test \
@@ -1125,3 +1137,8 @@ $(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOUR
 $(OUT)/form_screen_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/settings_remap_test: $(YYJSON_OBJ) ../src/plugins/files.cpp
 $(OUT)/settings_remap_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/platform_image_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_weighted_runs_pixel_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_weighted_runs_pixel_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_weighted_runs_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_weighted_runs_pixel_test: ../src/plugins/ui/rendering.h weighted_runs_pixel_cases.h

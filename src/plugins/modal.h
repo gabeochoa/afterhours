@@ -150,7 +150,7 @@ struct modal : developer::Plugin {
         ClosedBy closed_by = ClosedBy::CloseRequest;
         bool show_close_button = true;
         size_t open_order = 0;
-        EntityHandle previously_focused_element = EntityHandle::invalid();
+        ui::FocusReturnToken previously_focused_element;
         int render_layer = static_cast<int>(RenderLayer::Modal);
         std::string title;
 
@@ -163,14 +163,14 @@ struct modal : developer::Plugin {
 
         // Initialize modal state when opening
         void open_with(const ModalConfig &config,
-                       EntityHandle focus_to_restore) {
+                       ui::FocusReturnToken focus_to_restore) {
             result = DialogResult::Pending;
             backdrop_color = config.backdrop_color;
             closed_by = config.closed_by;
             show_close_button = config.show_close_button;
             render_layer = config.render_layer;
             title = config.title;
-            previously_focused_element = focus_to_restore;
+            previously_focused_element = std::move(focus_to_restore);
             exit_motion = config.exit_motion;
             pending_close = false;
             pending_close_result = DialogResult::Pending;
@@ -365,7 +365,7 @@ struct modal : developer::Plugin {
                 if (m.exiting()) {
                     presence.to(1.f, config.enter_motion.value_or(motion::Spring::smooth()));
                 } else {
-                    m.open_with(config, ctx.capture_focus());
+                    m.open_with(config, ctx.capture_focus_return());
                     auto &root = get_modal_root();
                     m.open_order = root.modal_sequence++;
                     root.modal_stack.push_back(entity.id);

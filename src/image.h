@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <climits>
 #include <cmath>
 #include <cstdint>
@@ -9,8 +10,13 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <memory>
 #include <span>
+#include <stop_token>
 #include <vector>
+#ifdef __APPLE__
+#include <dlfcn.h>
+#endif
 
 #include "drawing_helpers.h"
 #include "logging.h"
@@ -36,6 +42,7 @@ struct ImageSize {
 struct ImageLimits {
   int max_dimension = 16384;
   std::size_t max_bytes = std::size_t{256} << 20;
+  std::size_t max_encoded_bytes = 0;
 };
 
 struct Image {
@@ -57,56 +64,390 @@ struct Image {
   }
 };
 
+namespace image_detail {
+
+#ifdef __APPLE__
+// ImageIO reaches MacTypes.h, whose global Size collides with consumers'
+// own unqualified Size. This header is pulled in by font_atlas.h and the
+// e2e harness, so including it everywhere isn't an option and neither is
+// a .cpp nobody was told to compile. Load the frameworks when stb has
+// already refused the bytes, the way appearance.h reads the Objective-C
+// runtime. That also leaves consumers with no ImageIO link flag to add.
+struct PlatformImageAPI {
+  using Ref = const void *;
+  struct Rect {
+    double x, y, width, height;
+  };
+  void (*release)(Ref) = nullptr;
+  Ref (*data_no_copy)(Ref, const std::uint8_t *, long, Ref) = nullptr;
+  Ref (*source_with_data)(Ref, Ref) = nullptr;
+  size_t (*source_count)(Ref) = nullptr;
+  Ref (*copy_properties)(Ref, size_t, Ref) = nullptr;
+  Ref (*dictionary_value)(Ref, Ref) = nullptr;
+  unsigned char (*number_value)(Ref, long, void *) = nullptr;
+  Ref (*create_image)(Ref, size_t, Ref) = nullptr;
+  Ref (*color_space)(Ref) = nullptr;
+  Ref (*bitmap_context)(void *, size_t, size_t, size_t, size_t, Ref,
+                        std::uint32_t) = nullptr;
+  void (*clear_rect)(Ref, Rect) = nullptr;
+  void (*draw_image)(Ref, Rect, Ref) = nullptr;
+  Ref allocator_null = nullptr;
+  Ref pixel_width = nullptr;
+  Ref pixel_height = nullptr;
+  Ref srgb = nullptr;
+
+  bool ok() const {
+    return release && data_no_copy && source_with_data && source_count &&
+           copy_properties && dictionary_value && number_value &&
+           create_image && color_space && bitmap_context && clear_rect &&
+           draw_image && allocator_null && pixel_width && pixel_height && srgb;
+  }
+};
+
+inline const PlatformImageAPI *platform_image_api() {
+  static const PlatformImageAPI *api = [] {
+    static PlatformImageAPI loaded;
+    const auto framework = [](const char *name) {
+      const std::string path = std::string("/System/Library/Frameworks/") +
+                               name + ".framework/" + name;
+      return dlopen(path.c_str(), RTLD_LAZY | RTLD_LOCAL);
+    };
+    void *cf = framework("CoreFoundation");
+    void *cg = framework("CoreGraphics");
+    void *io = framework("ImageIO");
+    if (!cf || !cg || !io)
+      return static_cast<PlatformImageAPI *>(nullptr);
+    const auto sym = [](void *handle, const char *name, auto &slot) {
+      slot = reinterpret_cast<std::remove_reference_t<decltype(slot)>>(
+          dlsym(handle, name));
+    };
+    const auto constant = [](void *handle, const char *name) {
+      auto *value = static_cast<PlatformImageAPI::Ref *>(dlsym(handle, name));
+      return value ? *value : nullptr;
+    };
+    sym(cf, "CFRelease", loaded.release);
+    sym(cf, "CFDataCreateWithBytesNoCopy", loaded.data_no_copy);
+    sym(cf, "CFDictionaryGetValue", loaded.dictionary_value);
+    sym(cf, "CFNumberGetValue", loaded.number_value);
+    loaded.allocator_null = constant(cf, "kCFAllocatorNull");
+    sym(io, "CGImageSourceCreateWithData", loaded.source_with_data);
+    sym(io, "CGImageSourceGetCount", loaded.source_count);
+    sym(io, "CGImageSourceCopyPropertiesAtIndex", loaded.copy_properties);
+    sym(io, "CGImageSourceCreateImageAtIndex", loaded.create_image);
+    loaded.pixel_width = constant(io, "kCGImagePropertyPixelWidth");
+    loaded.pixel_height = constant(io, "kCGImagePropertyPixelHeight");
+    sym(cg, "CGColorSpaceCreateWithName", loaded.color_space);
+    sym(cg, "CGBitmapContextCreate", loaded.bitmap_context);
+    sym(cg, "CGContextClearRect", loaded.clear_rect);
+    sym(cg, "CGContextDrawImage", loaded.draw_image);
+    loaded.srgb = constant(cg, "kCGColorSpaceSRGB");
+    return loaded.ok() ? &loaded : nullptr;
+  }();
+  return api;
+}
+
+// kCFNumberIntType, and premultiplied RGBA in 32-bit big-endian order.
+inline constexpr long CF_NUMBER_INT = 9;
+inline constexpr std::uint32_t CG_PREMULTIPLIED_RGBA = 1u | (4u << 12);
+
+struct CFOwned {
+  PlatformImageAPI::Ref ref = nullptr;
+  const PlatformImageAPI *api = nullptr;
+  CFOwned() = default;
+  CFOwned(PlatformImageAPI::Ref value, const PlatformImageAPI *owner)
+      : ref(value), api(owner) {}
+  CFOwned(const CFOwned &) = delete;
+  CFOwned &operator=(const CFOwned &) = delete;
+  CFOwned(CFOwned &&other) noexcept
+      : ref(std::exchange(other.ref, nullptr)), api(other.api) {}
+  CFOwned &operator=(CFOwned &&other) noexcept {
+    if (this != &other) {
+      reset();
+      ref = std::exchange(other.ref, nullptr);
+      api = other.api;
+    }
+    return *this;
+  }
+  ~CFOwned() { reset(); }
+  void reset() {
+    if (ref && api)
+      api->release(ref);
+    ref = nullptr;
+  }
+  explicit operator bool() const { return ref != nullptr; }
+};
+
+struct PlatformSource {
+  CFOwned source;
+  size_t index = 0;
+  int width = 0;
+  int height = 0;
+};
+
+inline PlatformSource platform_source(std::span<const std::uint8_t> encoded) {
+  PlatformSource out;
+  const PlatformImageAPI *api = platform_image_api();
+  if (!api)
+    return out;
+  CFOwned data(api->data_no_copy(nullptr, encoded.data(),
+                                 static_cast<long>(encoded.size()),
+                                 api->allocator_null),
+               api);
+  if (!data)
+    return out;
+  out.source = CFOwned(api->source_with_data(data.ref, nullptr), api);
+  for (size_t i = 0; out.source && i < api->source_count(out.source.ref);
+       ++i) {
+    CFOwned properties(
+        api->copy_properties(out.source.ref, i, nullptr), api);
+    if (!properties)
+      continue;
+    const auto number = [&](PlatformImageAPI::Ref key) {
+      int value = 0;
+      if (auto ref = api->dictionary_value(properties.ref, key))
+        api->number_value(ref, CF_NUMBER_INT, &value);
+      return value;
+    };
+    const int width = number(api->pixel_width);
+    const int height = number(api->pixel_height);
+    if (static_cast<long long>(width) * height >
+        static_cast<long long>(out.width) * out.height) {
+      out.index = i;
+      out.width = width;
+      out.height = height;
+    }
+  }
+  return out;
+}
+
+inline std::optional<Image> platform_pixels(const PlatformSource &source) {
+  const PlatformImageAPI *api = platform_image_api();
+  if (!api || !source.source)
+    return std::nullopt;
+  CFOwned image(
+      api->create_image(source.source.ref, source.index, nullptr), api);
+  CFOwned space(api->color_space(api->srgb), api);
+  if (!image || !space)
+    return std::nullopt;
+  Image out{source.width, source.height,
+            std::vector<std::uint8_t>(static_cast<size_t>(source.width) *
+                                      static_cast<size_t>(source.height) * 4)};
+  CFOwned context(api->bitmap_context(
+                      out.rgba.data(), static_cast<size_t>(source.width),
+                      static_cast<size_t>(source.height), 8,
+                      static_cast<size_t>(source.width) * 4, space.ref,
+                      CG_PREMULTIPLIED_RGBA),
+                  api);
+  if (!context)
+    return std::nullopt;
+  const PlatformImageAPI::Rect rect{0, 0, static_cast<double>(source.width),
+                                    static_cast<double>(source.height)};
+  api->clear_rect(context.ref, rect);
+  api->draw_image(context.ref, rect, image.ref);
+  for (size_t i = 0; i + 3 < out.rgba.size(); i += 4)
+    if (const unsigned alpha = out.rgba[i + 3]; alpha && alpha < 255)
+      for (size_t c = 0; c < 3; ++c)
+        out.rgba[i + c] = static_cast<std::uint8_t>(std::min(
+            255u, (out.rgba[i + c] * 255u + alpha / 2) / alpha));
+  return out;
+}
+#endif
+
+} // namespace image_detail
+
 inline std::optional<ImageSize>
 image_size(std::span<const std::uint8_t> encoded) {
   int w = 0, h = 0, comp = 0;
-  if (encoded.size() > INT_MAX ||
-      !stbi_info_from_memory(encoded.data(), static_cast<int>(encoded.size()),
-                             &w, &h, &comp)) {
-    log_warn("image_size: unreadable image header");
-    return std::nullopt;
+  if (encoded.size() <= INT_MAX &&
+      stbi_info_from_memory(encoded.data(), static_cast<int>(encoded.size()),
+                            &w, &h, &comp))
+    return ImageSize{w, h};
+#ifdef __APPLE__
+  const auto platform = image_detail::platform_source(encoded);
+  if (platform.width > 0 && platform.height > 0)
+    return ImageSize{platform.width, platform.height};
+#endif
+  log_warn("image_size: unreadable image header");
+  return std::nullopt;
+}
+
+enum struct ImageDecodeStatus {
+  Ok,
+  Invalid,
+  TooLarge,
+  BudgetExhausted,
+  Cancelled
+};
+
+struct DecodedByteBudget {
+  explicit DecodedByteBudget(std::size_t limit_bytes) : limit(limit_bytes) {}
+
+  bool try_reserve(std::size_t bytes) {
+    std::size_t current = reserved.load();
+    do {
+      if (bytes > limit - std::min(current, limit))
+        return false;
+    } while (!reserved.compare_exchange_weak(current, current + bytes));
+    return true;
   }
-  return ImageSize{w, h};
+
+  void release(std::size_t bytes) { reserved.fetch_sub(bytes); }
+  [[nodiscard]] std::size_t reserved_bytes() const { return reserved.load(); }
+  [[nodiscard]] std::size_t limit_bytes() const { return limit; }
+
+private:
+  std::size_t limit;
+  std::atomic<std::size_t> reserved{0};
+};
+
+struct DecodedImage {
+  Image image;
+  std::shared_ptr<DecodedByteBudget> budget;
+  std::size_t reserved_bytes = 0;
+
+  DecodedImage() = default;
+  DecodedImage(Image decoded, std::shared_ptr<DecodedByteBudget> b,
+               std::size_t bytes)
+      : image(std::move(decoded)), budget(std::move(b)),
+        reserved_bytes(bytes) {}
+  DecodedImage(DecodedImage &&other) noexcept
+      : image(std::move(other.image)), budget(std::move(other.budget)),
+        reserved_bytes(std::exchange(other.reserved_bytes, 0)) {}
+  DecodedImage &operator=(DecodedImage &&other) noexcept {
+    if (this != &other) {
+      reset();
+      image = std::move(other.image);
+      budget = std::move(other.budget);
+      reserved_bytes = std::exchange(other.reserved_bytes, 0);
+    }
+    return *this;
+  }
+  DecodedImage(const DecodedImage &) = delete;
+  DecodedImage &operator=(const DecodedImage &) = delete;
+  ~DecodedImage() { reset(); }
+
+  void reset() {
+    if (budget && reserved_bytes)
+      budget->release(reserved_bytes);
+    reserved_bytes = 0;
+    budget.reset();
+    image = Image{};
+  }
+};
+
+struct ImageDecodeOptions {
+  ImageLimits limits;
+  std::shared_ptr<DecodedByteBudget> budget;
+  std::stop_token stop;
+};
+
+struct ImageDecodeResult {
+  ImageDecodeStatus status = ImageDecodeStatus::Invalid;
+  std::optional<DecodedImage> decoded;
+
+  [[nodiscard]] bool ok() const {
+    return status == ImageDecodeStatus::Ok && decoded.has_value();
+  }
+};
+
+inline ImageDecodeResult decode_image(std::span<const std::uint8_t> encoded,
+                                      const ImageDecodeOptions &options) {
+  const auto &limits = options.limits;
+  if (options.stop.stop_requested())
+    return {ImageDecodeStatus::Cancelled, std::nullopt};
+  if (limits.max_encoded_bytes && encoded.size() > limits.max_encoded_bytes)
+    return {ImageDecodeStatus::TooLarge, std::nullopt};
+  int w = 0, h = 0, comp = 0;
+  const bool stb =
+      encoded.size() <= INT_MAX &&
+      stbi_info_from_memory(encoded.data(), static_cast<int>(encoded.size()),
+                            &w, &h, &comp);
+#ifdef __APPLE__
+  image_detail::PlatformSource platform;
+  if (!stb) {
+    platform = image_detail::platform_source(encoded);
+    w = platform.width;
+    h = platform.height;
+  }
+#endif
+  if (w <= 0 || h <= 0) {
+    log_warn("decode_image: unreadable image header");
+    return {ImageDecodeStatus::Invalid, std::nullopt};
+  }
+  const std::size_t bytes =
+      static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4;
+  if (w > limits.max_dimension || h > limits.max_dimension ||
+      bytes > limits.max_bytes) {
+    log_warn("decode_image: {}x{} exceeds limits ({} px, {} bytes)", w, h,
+             limits.max_dimension, limits.max_bytes);
+    return {ImageDecodeStatus::TooLarge, std::nullopt};
+  }
+  if (options.stop.stop_requested())
+    return {ImageDecodeStatus::Cancelled, std::nullopt};
+  if (options.budget && !options.budget->try_reserve(bytes))
+    return {ImageDecodeStatus::BudgetExhausted, std::nullopt};
+  const auto give_back = [&] {
+    if (options.budget)
+      options.budget->release(bytes);
+  };
+
+  std::optional<Image> image;
+  if (stb) {
+    int decoded_w = 0, decoded_h = 0;
+    stbi_uc *pixels = stbi_load_from_memory(
+        encoded.data(), static_cast<int>(encoded.size()), &decoded_w,
+        &decoded_h, &comp, 4);
+    if (pixels) {
+      image = Image{decoded_w, decoded_h,
+                    std::vector<std::uint8_t>(
+                        pixels, pixels + static_cast<std::size_t>(decoded_w) *
+                                             static_cast<std::size_t>(decoded_h) *
+                                             4)};
+      stbi_image_free(pixels);
+    } else {
+      log_warn("decode_image: {}", stbi_failure_reason());
+    }
+  }
+#ifdef __APPLE__
+  else {
+    image = image_detail::platform_pixels(platform);
+  }
+#endif
+  if (!image) {
+    give_back();
+    return {ImageDecodeStatus::Invalid, std::nullopt};
+  }
+  if (options.stop.stop_requested()) {
+    give_back();
+    return {ImageDecodeStatus::Cancelled, std::nullopt};
+  }
+  ImageDecodeResult out;
+  out.status = ImageDecodeStatus::Ok;
+  out.decoded.emplace(std::move(*image), options.budget,
+                      options.budget ? bytes : 0);
+  return out;
 }
 
 inline std::optional<Image> decode_image(std::span<const std::uint8_t> encoded,
                                          ImageLimits limits = {}) {
-  auto size = image_size(encoded);
-  if (!size)
+  auto result = decode_image(encoded, ImageDecodeOptions{.limits = limits});
+  if (!result.ok())
     return std::nullopt;
-  const std::size_t bytes =
-      static_cast<std::size_t>(size->width) *
-      static_cast<std::size_t>(size->height) * 4;
-  if (size->width > limits.max_dimension ||
-      size->height > limits.max_dimension || bytes > limits.max_bytes) {
-    log_warn("decode_image: {}x{} exceeds limits ({} px, {} bytes)",
-             size->width, size->height, limits.max_dimension,
-             limits.max_bytes);
-    return std::nullopt;
-  }
-  int w = 0, h = 0, comp = 0;
-  stbi_uc *pixels =
-      stbi_load_from_memory(encoded.data(), static_cast<int>(encoded.size()),
-                            &w, &h, &comp, 4);
-  if (pixels == nullptr) {
-    log_warn("decode_image: {}", stbi_failure_reason());
-    return std::nullopt;
-  }
-  Image image{w, h,
-              std::vector<std::uint8_t>(
-                  pixels, pixels + static_cast<std::size_t>(w) *
-                                   static_cast<std::size_t>(h) * 4)};
-  stbi_image_free(pixels);
-  return image;
+  return std::move(result.decoded->image);
 }
 
 inline std::optional<ImageSize> image_size(const std::filesystem::path &path) {
   int w = 0, h = 0, comp = 0;
-  if (!stbi_info(path.string().c_str(), &w, &h, &comp)) {
+  if (stbi_info(path.string().c_str(), &w, &h, &comp))
+    return ImageSize{w, h};
+  std::ifstream file(path, std::ios::binary);
+  if (!file) {
     log_warn("image_size: cannot read '{}'", path.string());
     return std::nullopt;
   }
-  return ImageSize{w, h};
+  const std::vector<std::uint8_t> bytes(std::istreambuf_iterator<char>(file),
+                                        {});
+  return image_size(bytes);
 }
 
 inline std::optional<Image> load_image(const std::filesystem::path &path,
