@@ -112,6 +112,16 @@ int main() {
     check(game_frames > 0 && app && app->finished() && app->exit_code == 0,
           "wrapped frames run the game and the script to a passing exit");
   }
+  {
+    char a0[] = "game", a1[] = "--headless", a2[] = "--test-script",
+         a3[] = "/nonexistent.e2e";
+    char *argv[] = {a0, a1, a2, a3};
+    graphics::RunConfig cfg;
+    auto app = E2EApp::attach(cfg, 4, argv);
+    check(app != nullptr && app->exit_code == 1 &&
+              cfg.display == graphics::DisplayMode::Headless,
+          "a missing script fails, and it keeps --headless while doing it");
+  }
   std::filesystem::remove(script);
   EntityHelper::set_default_collection(nullptr);
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
