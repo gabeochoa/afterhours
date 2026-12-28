@@ -855,19 +855,19 @@ private:
 };
 struct ScopedInstancePass {
   ScopedInstancePass(Camera3D &cam, InstanceBatcher &batcher)
-      : batcher_(batcher) {
+      : instances(batcher) {
     begin_3d(cam);
   }
   ~ScopedInstancePass() {
-    batcher_.flush();
+    instances.flush();
     end_3d();
   }
   ScopedInstancePass(const ScopedInstancePass &) = delete;
   ScopedInstancePass &operator=(const ScopedInstancePass &) = delete;
-  void flush_now() { batcher_.flush(); }
+  void flush_now() { instances.flush(); }
 
  private:
-  InstanceBatcher &batcher_;
+  InstanceBatcher &instances;
 };
 
 #else
