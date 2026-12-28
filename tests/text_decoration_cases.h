@@ -1,0 +1,359 @@
+#pragma once
+
+#include "ui_test_harness.h"
+#include <afterhours/src/capture_async.h>
+#include <afterhours/src/graphics.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace text_decoration {
+
+using namespace afterhours;
+using namespace afterhours::ui;
+using namespace afterhours::ui::imm;
+
+inline const Color kInk{238, 240, 244, 255};
+inline const Color kRule{255, 64, 64, 255};
+inline const Color kScript{64, 220, 255, 255};
+inline const Color kBg{24, 26, 32, 255};
+
+inline Font fixture_font() {
+  static Font font = [] {
+    const auto path = std::filesystem::path(AFTERHOURS_TEST_FIXTURES) /
+                      "AtkinsonHyperlegible-Regular.ttf";
+    return load_font_from_file(path.c_str(), 128);
+  }();
+  return font;
+}
+
+struct Frame {
+  std::optional<RGBACapture> capture;
+  Color pixel(int x, int y) const {
+    const size_t i =
+        (static_cast<size_t>(y) * capture->width + static_cast<size_t>(x)) * 4;
+    return Color{capture->pixels[i], capture->pixels[i + 1],
+                 capture->pixels[i + 2], capture->pixels[i + 3]};
+  }
+};
+
+inline TextSpan under(std::string text, Color color = kInk) {
+  TextSpan s{std::move(text), color};
+  s.underline = true;
+  s.decoration_color = kRule;
+  return s;
+}
+inline TextSpan script(std::string text, TextBaseline where,
+                       Color color = kScript) {
+  TextSpan s{std::move(text), color};
+  s.baseline = where;
+  return s;
+}
+
+inline ComponentConfig box(std::vector<TextSpan> spans, float x = 60,
+                           float y = 60, float w = 680, float h = 160,
+                           float font_size = 60,
+                           TextOverflow overflow = TextOverflow::Clip) {
+  return ComponentConfig{}
+      .with_size(ComponentSize{pixels(w), pixels(h)})
+      .with_absolute_position(static_cast<int>(x), static_cast<int>(y))
+      .with_corner_radius(0)
+      .with_skip_grid_snap(true)
+      .with_transparent_bg()
+      .with_styled_label(std::move(spans))
+      .with_font(UIComponent::DEFAULT_FONT, pixels(font_size))
+      .with_alignment(TextAlignment::Left)
+      .with_text_overflow(overflow);
+}
+
+inline Frame render(bool batched, std::vector<ComponentConfig> configs) {
+  ui_test::ImmTestHarness h;
+  h.begin_frame();
+  for (size_t i = 0; i < configs.size(); i++)
+    div(h.context(), mk(h.root(), static_cast<int>(i)), configs[i]);
+  FontManager fonts;
+  fonts.load_font(UIComponent::DEFAULT_FONT, fixture_font());
+  fonts.load_font(UIComponent::UNSET_FONT, fixture_font());
+  h.layout_only();
+  graphics::begin_frame();
+  graphics::clear_background(kBg);
+  if (batched)
+    RenderBatched<ui_test::TestInputAction>{}.for_each_with_derived(
+        h.root(), h.context(), fonts, 0.f);
+  else
+    RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
+        h.root(), h.context(), fonts, 0.f);
+  graphics::end_frame();
+  Frame frame;
+  frame.capture = capture_render_texture_rgba(graphics::get_render_texture());
+  CHECK(frame.capture.has_value());
+  return frame;
+}
+inline Frame render(bool batched, ComponentConfig config) {
+  return render(batched, std::vector<ComponentConfig>{std::move(config)});
+}
+
+struct Ink {
+  int left = 1 << 20, top = 1 << 20, right = -1, bottom = -1, count = 0;
+  int width() const { return right - left + 1; }
+  int height() const { return bottom - top + 1; }
+};
+template <typename Pred> Ink find(const Frame &f, Pred pred) {
+  Ink ink;
+  if (!f.capture)
+    return ink;
+  for (int y = 0; y < f.capture->height; y++)
+    for (int x = 0; x < f.capture->width; x++) {
+      if (!pred(f.pixel(x, y)))
+        continue;
+      ink.left = std::min(ink.left, x);
+      ink.top = std::min(ink.top, y);
+      ink.right = std::max(ink.right, x);
+      ink.bottom = std::max(ink.bottom, y);
+      ink.count++;
+    }
+  return ink;
+}
+inline Ink rules(const Frame &f) {
+  return find(f, [](Color c) { return c.r > 180 && c.g < 120 && c.b < 120; });
+}
+inline Ink letter_ink(const Frame &f) {
+  return find(f, [](Color c) { return c.r > 180 && c.g > 180 && c.b > 180; });
+}
+inline Ink script_ink(const Frame &f) {
+  return find(f, [](Color c) { return c.b > 180 && c.g > 150 && c.r < 130; });
+}
+inline int rule_bands(const Frame &f) {
+  int bands = 0;
+  bool inside = false;
+  for (int y = 0; y < f.capture->height; y++) {
+    bool any = false;
+    for (int x = 0; x < f.capture->width && !any; x++) {
+      const Color c = f.pixel(x, y);
+      any = c.r > 180 && c.g < 120 && c.b < 120;
+    }
+    bands += any && !inside ? 1 : 0;
+    inside = any;
+  }
+  return bands;
+}
+
+inline void check_underline(bool batched) {
+  Frame f = render(batched, box({TextSpan{"HHHH ", kInk}, under("HHHH")}));
+  const Ink rule = rules(f), letters = letter_ink(f);
+  fprintf(stderr, "        underline rule %d..%d y %d..%d, letters %d..%d y %d..%d\n",
+          rule.left, rule.right, rule.top, rule.bottom, letters.left,
+          letters.right, letters.top, letters.bottom);
+  CHECK(rule.count > 200);
+  CHECK(rule.top > letters.bottom);
+  CHECK(rule.height() >= 2 && rule.height() <= 7);
+  CHECK(rule.left > letters.left + letters.width() / 3);
+  CHECK(rule.right >= letters.right - 2);
+  CHECK(rule.count > rule.width() * rule.height() * 3 / 4);
+
+  Frame plain = render(batched, box({TextSpan{"HHHH HHHH", kInk}}));
+  CHECK(rules(plain).count == 0);
+}
+
+inline void check_strikethrough(bool batched) {
+  TextSpan struck{"HHHH", kInk};
+  struck.strikethrough = true;
+  struck.decoration_color = kRule;
+  Frame f = render(batched, box({struck}));
+  const Ink rule = rules(f), letters = letter_ink(f);
+  fprintf(stderr, "        strike y %d..%d, letters y %d..%d\n", rule.top,
+          rule.bottom, letters.top, letters.bottom);
+  CHECK(rule.count > 200);
+  CHECK(rule.top > letters.top + 6);
+  CHECK(rule.bottom < letters.bottom - 6);
+  CHECK(rule.right >= letters.right - 2);
+
+  TextSpan both = struck;
+  both.underline = true;
+  Frame two = render(batched, box({both}));
+  CHECK(rule_bands(two) == 2);
+}
+
+inline void check_scripts(bool batched) {
+  const auto scene = [&](TextBaseline where) {
+    return render(batched, box({TextSpan{"H", kInk},
+                                script("2", where), TextSpan{"H", kInk}}));
+  };
+  Frame up = scene(TextBaseline::Superscript);
+  const Ink up_ink = script_ink(up), up_letters = letter_ink(up);
+  Frame down = scene(TextBaseline::Subscript);
+  const Ink down_ink = script_ink(down), down_letters = letter_ink(down);
+  Frame flat = scene(TextBaseline::Normal);
+  const Ink flat_ink = script_ink(flat), flat_letters = letter_ink(flat);
+  fprintf(stderr,
+          "        super y %d..%d h%d, sub y %d..%d, flat y %d..%d h%d, "
+          "letters y %d..%d, widths %d/%d\n",
+          up_ink.top, up_ink.bottom, up_ink.height(), down_ink.top,
+          down_ink.bottom, flat_ink.top, flat_ink.bottom, flat_ink.height(),
+          up_letters.top, up_letters.bottom, up_letters.right - up_letters.left,
+          flat_letters.right - flat_letters.left);
+  CHECK(up_ink.count > 100 && down_ink.count > 100 && flat_ink.count > 100);
+  CHECK(up_ink.height() < flat_ink.height() * 0.85f);
+  CHECK(up_ink.bottom < up_letters.bottom - 8);
+  CHECK(up_ink.top <= up_letters.top + 10);
+  CHECK(down_ink.bottom > down_letters.bottom + 3);
+  CHECK(down_ink.top > down_letters.top + 10);
+  CHECK(down_ink.height() < flat_ink.height() * 0.85f);
+  CHECK(up_letters.right < flat_letters.right - 4);
+  CHECK(down_letters.right < flat_letters.right - 4);
+}
+
+inline void check_wrapped_and_cut(bool batched) {
+  Frame wrapped = render(
+      batched, box({TextSpan{"see the ", kInk},
+                    under("long field guide to planting in poor soil")},
+                   60, 60, 340, 260, 40, TextOverflow::Wrap));
+  const int bands = rule_bands(wrapped);
+  fprintf(stderr, "        wrapped rule bands %d\n", bands);
+  CHECK(bands >= 2);
+  CHECK(rules(wrapped).right <= 60 + 340);
+
+  Frame cut = render(batched,
+                     box({under("a very long underlined destination")}, 60,
+                         60, 300, 120, 40, TextOverflow::Ellipsis));
+  const Ink rule = rules(cut);
+  fprintf(stderr, "        ellipsised rule %d..%d (box ends 360)\n",
+          rule.left, rule.right);
+  CHECK(rule.count > 100);
+  CHECK(rule.right <= 360);
+  CHECK(rule_bands(cut) == 1);
+}
+
+inline float mock(const std::string &s, const TextSpan &run) {
+  return static_cast<float>(s.size()) *
+         (run.baseline == TextBaseline::Normal ? 10.f : 7.f);
+}
+inline std::string joined(const std::vector<TextSpan> &runs) {
+  std::string out;
+  for (const auto &r : runs)
+    out += r.text;
+  return out;
+}
+
+inline void check_layout() {
+  using namespace afterhours::ui::detail;
+  const std::vector<TextSpan> runs{
+      TextSpan{"aaaa ", kInk}, script("bbbb", TextBaseline::Superscript, kInk)};
+  CHECK(wrap_runs_to_width(runs, 85.f, mock).size() == 1);
+  CHECK(wrap_runs_to_width(
+            runs, 85.f,
+            [](const std::string &s, colors::FontWeight) {
+              return static_cast<float>(s.size()) * 10.f;
+            })
+            .size() == 2);
+  const auto metrics = measure_wrapped_runs(runs, 1e9f, mock, 20.f, 24.f);
+  CHECK(std::abs(metrics.width - 78.f) < 0.01f);
+
+  const auto line = wrap_runs_to_width(
+      {TextSpan{"aa", kInk}, under("bb")}, 1e9f, mock);
+  CHECK(line.size() == 1 && line[0].size() == 2);
+  CHECK(!line[0][0].underline && line[0][1].underline);
+  CHECK(line[0][1].decoration_color.has_value());
+
+  TextSpan small = script("abcdefgh", TextBaseline::Superscript, kInk);
+  small.underline = true;
+  const auto cut = ellipsize_runs({small}, 55.f, mock);
+  CHECK(joined(cut) == "abcd...");
+  CHECK(cut.back().baseline == TextBaseline::Superscript);
+  CHECK(cut.back().underline);
+  const auto dots = ellipsize_runs({small}, 10.f, mock);
+  CHECK(joined(dots) == "..." && !dots[0].object);
+  CHECK(ellipsize_runs({}, 10.f, mock).empty());
+
+  const auto key = [&](TextSpan s) {
+    return wrap_memo::key_for({s}, 100.f, 20.f, 1.f, "f");
+  };
+  TextSpan base{"word", kInk};
+  TextSpan ruled = base; ruled.underline = true;
+  TextSpan struck = base; struck.strikethrough = true;
+  TextSpan up = base; up.baseline = TextBaseline::Superscript;
+  TextSpan tinted = ruled; tinted.decoration_color = kRule;
+  CHECK(key(base) != key(ruled) && key(base) != key(struck));
+  CHECK(key(base) != key(up) && key(ruled) != key(tinted));
+  CHECK(base != ruled && ruled != tinted && base == base);
+
+  const std::vector<TextRunLine> lines{{
+      TextSpan{"H", kInk}, script("2222", TextBaseline::Subscript, kInk)}};
+  const auto rects = text_selection::selection_rects(
+      lines, text_selection::Range{0, 5}, Vector2Type{0, 0}, 20.f, mock);
+  CHECK(rects.size() == 1 && std::abs(rects[0].width - 38.f) < 0.01f);
+  CHECK(text_selection::byte_offset_at(lines, Vector2Type{37.f, 5.f}, 20.f,
+                                       mock) == 5);
+
+  const auto geom = [&](TextSpan s) {
+    const float size = text_span_font_size(s.baseline, 100.f);
+    return text_run_geometry(s, 100.f, 120.f, 100.f, 80.f, size,
+                             size * 0.8f);
+  };
+  const auto flat = geom(base), raised = geom(up);
+  TextSpan down = base; down.baseline = TextBaseline::Subscript;
+  const auto lowered = geom(down);
+  CHECK(flat.rect_y_offset == 0.f && flat.font_size == 100.f);
+  CHECK(raised.font_size == 70.f && lowered.font_size == 70.f);
+  CHECK(raised.baseline_y < flat.baseline_y - 20.f);
+  CHECK(lowered.baseline_y > flat.baseline_y + 10.f);
+  CHECK(flat.underline_y > flat.baseline_y);
+  CHECK(flat.strikethrough_y < flat.baseline_y - 10.f);
+  CHECK(flat.rule_thickness > 1.f);
+  CHECK(text_run_geometry(base, 9.f, 11.f, 9.f, 7.f, 9.f, 7.f)
+            .rule_thickness == 1.f);
+  CHECK(text_run_rules(base, 0, 0, 50, flat).empty());
+  TextSpan both = base; both.underline = both.strikethrough = true;
+  const auto two = text_run_rules(both, 10, 20, 50, flat);
+  CHECK(two.size() == 2 && two[0].x == 10.f && two[0].width == 50.f);
+  TextSpan thing = both;
+  thing.object = InlineObject{"icon:coin", 1.f, "coin"};
+  thing.baseline = TextBaseline::Superscript;
+  CHECK(text_run_rules(thing, 0, 0, 50, geom(thing)).empty());
+  CHECK(geom(thing).font_size == 100.f);
+}
+
+inline void check_box_sizing() {
+  const auto width = [](std::vector<TextSpan> spans) {
+    Size text_dim;
+    text_dim.dim = Dim::Text;
+    ui_test::ImmTestHarness h;
+    div(h.context(), mk(h.root(), 0),
+        ComponentConfig{}
+            .with_styled_label(std::move(spans))
+            .with_font_size(pixels(20.f))
+            .with_size(ComponentSize{text_dim, text_dim})
+            .with_debug_name("sized"));
+    h.layout_only();
+    UIComponent *c = h.find("sized");
+    return c ? c->rect().width : -1.f;
+  };
+  const float flat = width({TextSpan{"H2222O", kInk}});
+  const float sub = width({TextSpan{"H", kInk},
+                           script("2222", TextBaseline::Subscript, kInk),
+                           TextSpan{"O", kInk}});
+  fprintf(stderr, "        Dim::Text flat %.1f, subscript %.1f\n", flat, sub);
+  CHECK(flat > 0.f && sub > 0.f && sub < flat - 5.f);
+}
+
+}
+
+TEST(layout_believes_scripts_and_rules) { text_decoration::check_layout(); }
+TEST(box_sized_to_a_script_is_narrower) { text_decoration::check_box_sizing(); }
+TEST(underline_immediate) { text_decoration::check_underline(false); }
+TEST(underline_batched) { text_decoration::check_underline(true); }
+TEST(strikethrough_immediate) { text_decoration::check_strikethrough(false); }
+TEST(strikethrough_batched) { text_decoration::check_strikethrough(true); }
+TEST(scripts_immediate) { text_decoration::check_scripts(false); }
+TEST(scripts_batched) { text_decoration::check_scripts(true); }
+TEST(wrapped_and_ellipsised_immediate) {
+  text_decoration::check_wrapped_and_cut(false);
+}
+TEST(wrapped_and_ellipsised_batched) {
+  text_decoration::check_wrapped_and_cut(true);
+}
