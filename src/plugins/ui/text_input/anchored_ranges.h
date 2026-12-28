@@ -70,7 +70,6 @@ struct AnchoredRange {
       : start(std::min(from, to)), end(std::max(from, to)), policy(how),
         expected(std::move(text)), alive(end > start) {}
 
-  [[nodiscard]] size_t size() const { return alive ? end - start : 0; }
   [[nodiscard]] bool active() const { return alive && verified; }
 
   bool apply(const TextEdit &edit) {
@@ -83,17 +82,10 @@ struct AnchoredRange {
     return alive;
   }
 
-  [[nodiscard]] bool matches(std::string_view text) const {
-    if (!alive || end > text.size())
-      return false;
-    if (!expected)
-      return true;
-    return text.substr(start, end - start) == *expected;
-  }
-
   // Recomputed, never latched: undo can bring a stale mark's text back.
   bool verify(std::string_view text) {
-    verified = matches(text);
+    verified = alive && end <= text.size() &&
+               (!expected || text.substr(start, end - start) == *expected);
     return verified;
   }
 
@@ -163,12 +155,6 @@ inline void adjust_ranges(std::vector<AnchoredRange> &ranges,
                           const TextEdit &edit) {
   std::erase_if(ranges,
                 [&](AnchoredRange &r) { return !r.apply(edit); });
-}
-
-inline void adjust_points(std::vector<AnchoredPoint> &points,
-                          const TextEdit &edit) {
-  for (AnchoredPoint &p : points)
-    p.apply(edit);
 }
 
 }
