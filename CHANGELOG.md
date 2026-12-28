@@ -6,6 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
+- **A div can answer pointer questions without borrowing a click listener.** `card.clicked()` and `card.pressed_inside()` come from the same hit walk that picks click targets, so render layers, modal gates, and clips all hold, a button inside the card still wins its own area, and a disabled card blocks what is under it without firing. Asking is what opts an element in for that frame, so decorative containers still block nothing, and neither question makes the element a Tab stop. `pointer_inside_non_consuming()` is the inspector's version: it names the topmost element under the pointer and eats no click. Covered by `container_pointer_test`.
 - **`ElementResult` can live in a container.** It holds a generation-checked handle in the collection that owns the widget rather than a reference, so chips built in a loop go into an array, a resized vector or a map entry instead of six variables. Every existing call site compiles unchanged, and `live()`/`resolve()` are there for a result kept across frames: a retired widget stops resolving even when a fresh entity takes both its id and its slot, where the reference used to hand back whatever recycled the shell. `ent()` on a result with nothing behind it aborts with the id, and an entity marked for cleanup still resolves until the sweep runs, since a fading toast gets read on that frame.
 - **Disabled controls are shields, not Tab stops.** Tab skipped disabled tray children but not disabled controls themselves, so keyboard users landed on things that could not act; disabling the focused control now hands focus to whoever followed it instead of stranding Tab with nobody to ask. The click listener stays on purpose -- it is what stops a press reaching whatever is underneath. Covered by `tab_order_test`.
 - **Inner texture alignment, stepper neighbor styling, and component references.** `HasTexture::Alignment::InnerLeft` and `InnerRight` pin a texture inside its box, while `Left` and `Right` keep drawing beside it, so nothing that already ships moves. `imm::stepper` takes an optional `StepperNeighborStyle` for the values beside the current one — colour, font size and opacity, each left alone when you don't set it. `RefComponent<T>` and `RefComponents<T>` spell the collect-then-apply pattern next to `RefEntity`, and `EntityQuery::gen_as` returns them. Covered by pixel cases in `image_tint_test` and by `stepper_test`.
@@ -45,6 +46,36 @@ Started partway through the project's life, so it does not go all the way back.
 
 - **One dismissal stack for menus, popovers, dropdowns, modals, and app panels.** Temporary layers join `UIContext` in opening order; only the top may take Escape or an outside press, a press dismisses at most one layer, and a layer under another no longer closes because focus moved into the thing above it. App pickers join with `push_dismissal_layer(owner, panel)` and claim with `dismissal_escape` / `dismissal_outside_press`. Covered by `dismissal_stack_test`, `dismissal_stack_pixel_test`, and the existing escape-owner suite.
 - **Focus per scope, with the app naming the active one (hanabi #335).** `ctx.set_active_focus_scope(pane.id())` remembers which widget in each `with_focus_scope()` subtree had the caret and gives it back on a switch, so split panes stop being hand-rolled focus state; one collection, one pointer and one `focus_id` stay exactly as they were. Handles rather than ids, so a closed pane cannot hand its caret to the next one in its slot; an empty or newly built pane stays pending until layout gives it a first stop, a click in the other pane is never undone, and a modal keeps focus without overwriting the pane behind it. New `FocusSource::Restore` for focus given back where it was — a pane switch or a modal closing — so a text field keeps its caret instead of selecting all and a select-on-focus widget is not clicked by coming back. `remembered_focus()`, `active_focus_scope()` and `forget_focus_scope()` are there for inactive carets and reused panes. Covered by `focus_scope_memory_test`.
+||||||||| b0697883
+=========
+- **`with_dropdown_max_visible_rows(n)`** caps how tall an open dropdown gets before it scrolls. Zero, the default, is the uncapped tray every dropdown had; a small window still wins over the cap, and every option stays reachable by scroll and keyboard.
+>>>>>>>>> Temporary merge branch 2
+||||||||| b0697883
+=========
+- **`popover` can take the element that opens it, and re-clicking that anchor closes the panel.** The rect spelling couldn't know whose press dismissed the panel, so the click that followed reopened it unless the caller hand-tracked press-began-while-open. Hand the anchor button over instead and don't flip `open` yourself; placement uses its screen rect, transforms included. `dropdown_menu`'s trigger and both colour swatch panels get the same fix, and the swatch's private latch is gone — it cleared on the release, a build too early in release mode. The rect spelling still works for points and carets. Covered by `popover_anchor_test`.
+>>>>>>>>> Temporary merge branch 2
+||||||||| b0697883
+=========
+- **Children can say where they sit with `with_order()`, instead of their source having to move.** `mk(parent, index)` only feeds an identity hash, so lifting a row above an input used to cost a 229-line code move and a hoisted variable. Autolayout now stable-sorts each child list once, before measuring, which means layout, paint, clicks and tab order all follow the screen; ties and the all-default case keep build order exactly, and render layer still decides overlaps first. Order is per parent and isn't inherited, and it doesn't belong inside a drag-reorder group. Covered by `child_order_test`.
+>>>>>>>>> Temporary merge branch 2
+||||||||| b0697883
+=========
+- **A slider can take the whole keyboard, if you ask.** `with_slider_keys()` adds Shift+arrow for ten steps, Page Up and Down for a tenth of the track, and Home and End for the ends, with the step and page sizes yours to set. Sliders nobody asked about answer the arrows exactly as they did before.
+>>>>>>>>> Temporary merge branch 2
+
+||||||||| b0697883
+=========
+- **Inner texture alignment, stepper neighbor styling, and component references.** `HasTexture::Alignment::InnerLeft` and `InnerRight` pin a texture inside its box, while `Left` and `Right` keep drawing beside it, so nothing that already ships moves. `imm::stepper` takes an optional `StepperNeighborStyle` for the values beside the current one — colour, font size and opacity, each left alone when you don't set it. `RefComponent<T>` and `RefComponents<T>` spell the collect-then-apply pattern next to `RefEntity`, and `EntityQuery::gen_as` returns them. Covered by pixel cases in `image_tint_test` and by `stepper_test`.
+>>>>>>>>> Temporary merge branch 2
+||||||||| b0697883
+=========
+- **Disabled controls are shields, not Tab stops.** Tab skipped disabled tray children but not disabled controls themselves, so keyboard users landed on things that could not act; disabling the focused control now hands focus to whoever followed it instead of stranding Tab with nobody to ask. The click listener stays on purpose -- it is what stops a press reaching whatever is underneath. Covered by `tab_order_test`.
+
+>>>>>>>>> Temporary merge branch 2
+||||||||| b0697883
+=========
+=======
+>>>>>>> 906086cd415dff6c0e4ab97902ab9d1a19385811
 - **A notification badge.** `imm::badge(ctx, mk(bell.ent()), unread)` straddles a corner of whatever contains it, caps the count at `99+` while the accessible name keeps the real number, hides in place at zero so identity survives counts coming and going, and takes neither pointer input nor a tab stop. Dots, other corners, an in-flow row badge and the caps are `BadgeOptions`; everything visual overrides through the usual config. WM's frozen two-div workaround can retire on its next bump. Covered by `badge_test`.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.

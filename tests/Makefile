@@ -406,6 +406,7 @@ lighting_zones_test \
 	label_clear_test \
 	hit_priority_test \
 	child_order_test \
+	container_pointer_test \
 	pointer_owner_test \
 	two_trees_test \
 	text_selection_test \
