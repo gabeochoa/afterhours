@@ -2039,11 +2039,7 @@ struct HandleAssertLayoutQACommand : System<PendingE2ECommand> {
         "assert_layout_qa: {} issue(s) across {} elements:\n", issues.size(),
         report.scanned);
     for (const auto &issue : issues)
-      msg += std::format("  [{}] {}{}{} ({:.0f},{:.0f}) {:.0f}x{:.0f} -- {}\n",
-                         ui::layout_qa::issue_kind_name(issue.kind),
-                         issue.element, issue.other.empty() ? "" : " / ",
-                         issue.other, issue.rect.x, issue.rect.y,
-                         issue.rect.width, issue.rect.height, issue.detail);
+      msg += ui::layout_qa::issue_text(issue);
     cmd.fail(msg);
   }
 };

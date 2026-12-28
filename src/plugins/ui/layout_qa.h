@@ -2,7 +2,6 @@
 
 // Rotation audited as unrotated transform box.
 
-
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -161,9 +160,9 @@ inline Report audit(Options options = {}) {
         !entity.get<UIComponentDebug>().name().empty())
       b.name = entity.get<UIComponentDebug>().name();
     else if (entity.has<HasLabel>() && !entity.get<HasLabel>().label.empty())
-      b.name = "\"" + entity.get<HasLabel>().label + "\"";
+      b.name = std::format("\"{}\"", entity.get<HasLabel>().label);
     else
-      b.name = "entity_" + std::to_string(entity.id);
+      b.name = std::format("entity_{}", entity.id);
 
     b.interactive = entity.has_any<HasClickListener, HasDragListener,
                                    HasLeftRightListener>() &&
@@ -293,6 +292,13 @@ inline Report audit(Options options = {}) {
   return report;
 }
 
+inline std::string issue_text(const Issue &issue) {
+  return std::format("  [{}] {}{}{} {} -- {}\n",
+                     issue_kind_name(issue.kind), issue.element,
+                     issue.other.empty() ? "" : " / ", issue.other,
+                     detail_qa::rect_text(issue.rect), issue.detail);
+}
+
 inline std::string summary(const Report &report) {
   std::string out =
       std::format("layout: {} elements, {} issue(s)\n", report.scanned,
@@ -303,10 +309,7 @@ inline std::string summary(const Report &report) {
                        e.interactive ? " interactive" : "",
                        e.visible ? "" : " not-visible");
   for (const Issue &issue : report.issues)
-    out += std::format("  [{}] {}{}{} {} -- {}\n",
-                       issue_kind_name(issue.kind), issue.element,
-                       issue.other.empty() ? "" : " / ", issue.other,
-                       detail_qa::rect_text(issue.rect), issue.detail);
+    out += issue_text(issue);
   return out;
 }
 
