@@ -502,6 +502,7 @@ struct EntityQuery {
             }
             return;
         }
+        size_t visited = 0;
         for (const auto &e_ptr : pool()) {
             if (!e_ptr) continue;
             Entity &e = *e_ptr;
@@ -512,8 +513,12 @@ struct EntityQuery {
                     break;
                 }
             }
-            if (ok) std::invoke(fn, e);
+            if (ok) {
+                ++visited;
+                std::invoke(fn, e);
+            }
         }
+        detail::note_ecs_query(visited);
     }
 
     template<typename Component>
@@ -809,6 +814,7 @@ struct EntityQuery {
             }
         }
 
+        detail::note_ecs_query(best ? 1 : 0);
         if (!best) return {};
         return *best;
     }
@@ -838,9 +844,11 @@ struct EntityQuery {
                 }
                 if (ok) {
                     out.push_back(const_cast<Entity &>(e));
+                    detail::note_ecs_query(out.size());
                     return;
                 }
             }
+            detail::note_ecs_query(out.size());
             return;
         }
 
@@ -858,13 +866,17 @@ struct EntityQuery {
                 Entity &e = *e_ptr;
                 if (passes(e, 0, mods.size())) candidates.push_back(e);
             }
-            if (candidates.empty()) return;
+            if (candidates.empty()) {
+                detail::note_ecs_query(0);
+                return;
+            }
             auto best = std::min_element(
                 candidates.begin(), candidates.end(),
                 [&](const Entity &a, const Entity &b) {
                     return (*orderby)(a, b);
                 });
             out.push_back(*best);
+            detail::note_ecs_query(out.size());
             return;
         }
 
@@ -895,6 +907,7 @@ struct EntityQuery {
             }
             out.erase(out.begin() + static_cast<long>(kept), out.end());
         }
+        detail::note_ecs_query(out.size());
     }
 };
 }  // namespace afterhours

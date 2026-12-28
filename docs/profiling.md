@@ -34,6 +34,22 @@ already covers spot values; zones are for whole blocks of work.
 - `AFTERHOURS_PROFILE_COUNTER(collector, "Queue", "jobs", expression)` avoids evaluating
   the expression when stopped/compiled out. Direct arguments obey normal C++ evaluation.
 
+## ECS counters
+
+`Snapshot::ecs` counts query executions and results, merges and temp entities, and
+`get<T>()` / `has<T>()` calls in total and per component type. `total` covers completed
+frames since reset, `last_frame` the most recent one, and unfinished work is in neither.
+`select_frames` leaves it zero; no per-frame counter history exists.
+
+The names are literal. A cached `gen()` isn't an execution, a stop-on-first terminal
+produces at most one result, an empty merge isn't a merge, and membership or index
+rebuilds don't call `has<T>()`. The library's own accesses do count. Types appear as
+`components::get_type_id<T>()` ids, since there's no name registry.
+
+Counters are per thread, and collectors keep separate baselines, so overlapping windows
+don't steal work. Counting runs only while a collector records, allocates nothing, and
+compiled out it's absent entirely.
+
 ## Display
 
 Include `src/plugins/ui/profiler.h`; call
