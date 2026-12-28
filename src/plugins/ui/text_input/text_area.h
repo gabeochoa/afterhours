@@ -179,6 +179,13 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   state.masked = false;
   state.escape_blurs = false;
 
+  // Edits queued from outside the UI -- a native Edit menu knows the focused
+  // entity, not `text`. This is the only place both are in scope with the
+  // host replacement above already synced and this frame's flags applied, and
+  // the wrap below measures the result, so a menu paste lays out the frame it
+  // lands rather than the one after.
+  consume_queued_edit_commands(entity, state, text);
+
   if (state.disabled) {
     config.opacity = std::min(config.opacity, ctx.theme.disabled_opacity);
   }
