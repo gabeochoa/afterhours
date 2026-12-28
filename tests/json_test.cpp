@@ -38,6 +38,42 @@ int main() {
   check(parsed["name"].get<std::string>() == "afterhours", "string access");
   check(parsed.value("volume", 0) == 42, "value int");
   check(parsed.value("missing", 7) == 7, "value default");
+
+  static_assert(
+      std::is_same_v<decltype(parsed.value("name", "fallback")), std::string>);
+  static_assert(std::is_same_v<decltype(parsed.value(
+                                   "name", std::string_view("fallback"))),
+                               std::string>);
+  static_assert(
+      std::is_same_v<decltype(parsed.value("volume", 0)), int>);
+  {
+    std::string stored;
+    std::string stored_default;
+    std::string stored_view;
+    {
+      Json scoped = Json::parse(
+          R"({"name":"a name long enough to leave small-string storage"})");
+      stored = scoped.value("name", "fallback");
+      stored_default = scoped.value("missing", "fallback");
+      stored_view = scoped.value("name", std::string_view("fallback"));
+    }
+    std::vector<std::string> churn;
+    for (int i = 0; i < 256; ++i)
+      churn.emplace_back(96, static_cast<char>('a' + i % 26));
+    check(stored == "a name long enough to leave small-string storage",
+          "value literal fallback owns the present string");
+    check(stored_default == "fallback", "value literal fallback default");
+    check(stored_view == stored, "value string_view fallback owns too");
+  }
+  check(Json::parse(R"({"s":"a\u0000b"})").value("s", "fallback").size() == 3,
+        "owned value keeps embedded NUL");
+  const char *no_fallback = nullptr;
+  check(parsed.value("missing", no_fallback).empty(),
+        "null char* fallback is an empty string");
+  check(std::string_view(parsed["name"].get<const char *>()) == "afterhours",
+        "explicit get<const char*> still borrows");
+  check(parsed["name"].get<std::string_view>() == "afterhours",
+        "explicit get<string_view> still borrows");
   check(parsed["window"]["h"] == 720, "nested access");
   check(parsed["tags"].get<std::vector<std::string>>() ==
             std::vector<std::string>({"a", "b"}),
