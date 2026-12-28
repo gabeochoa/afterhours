@@ -13,18 +13,10 @@ namespace afterhours {
 
 // One owner per colour; exhaustion is nullopt, never a shared fallback.
 struct ManagesAvailableColors : BaseComponent {
-  // Values, not backend colour macros.
   static std::vector<Color> default_palette() {
-    return {
-        {0, 121, 241, 255},   // blue
-        {255, 161, 0, 255},   // orange
-        {200, 122, 255, 255}, // purple
-        {102, 191, 255, 255}, // sky blue
-        {0, 117, 44, 255},    // dark green
-        {211, 176, 131, 255}, // beige
-        {190, 33, 55, 255},   // maroon
-        {255, 203, 0, 255},   // gold
-    };
+    return {colors::BLUE,   colors::ORANGE, colors::PURPLE,
+            colors::SKYBLUE, colors::DARKGREEN, colors::BEIGE,
+            colors::MAROON, colors::GOLD};
   }
 
   ManagesAvailableColors() : ManagesAvailableColors(default_palette()) {}
