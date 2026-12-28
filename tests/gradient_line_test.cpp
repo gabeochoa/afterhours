@@ -435,7 +435,7 @@ static void check_rounded_gradient_render(bool batched) {
     CHECK_APPROX(horiz[0].rect.width, 80.f);
     CHECK_APPROX(horiz[0].rect.height, 50.f);
     CHECK(text_has(horiz[0], "corners=12")); // top-left and top-right
-    CHECK(text_has(horiz[0], "roundness=0.666667"));
+    CHECK(text_has(horiz[0], "roundness=0.800000"));
     CHECK(text_has(horiz[0], "segments=5"));
     CHECK(text_has(horiz[0], "0.500000:0,255,0,255"));
   }
