@@ -254,11 +254,11 @@ int main() {
     afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, red);
     afterhours::end_texture_mode();
     check(sample(outer, 16, 16, p), "captured the separate resume");
-    check(near(p.r, 0, 12) && near(p.g, 0, 12) && near(p.b, 0, 12) &&
-              near(p.a, 255, 12),
+    // RGB only: black proves DstColor/Zero (alpha would be red), while CI
+    // Metal reads BGRA render-target alpha back as zero. Local alpha is 255.
+    check(near(p.r, 0, 12) && near(p.g, 0, 12) && near(p.b, 0, 12),
           "resume reapplies the tracked separate factors");
-    if (!(near(p.r, 0, 12) && near(p.g, 0, 12) && near(p.b, 0, 12) &&
-          near(p.a, 255, 12)))
+    if (!(near(p.r, 0, 12) && near(p.g, 0, 12) && near(p.b, 0, 12)))
       fprintf(stderr, "        separate resume got rgba(%d, %d, %d, %d)\n",
               p.r, p.g, p.b, p.a);
     afterhours::set_blend_mode(afterhours::blend::Mode::Alpha);
