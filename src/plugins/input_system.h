@@ -1075,6 +1075,14 @@ struct input : developer::Plugin {
         static constexpr uint8_t MOD_CTRL  = 2;
         static constexpr uint8_t MOD_ALT   = 4;
         static constexpr uint8_t MOD_SUPER = 8;
+        // Cmd on macOS, Ctrl elsewhere; accepting both breaks macOS Ctrl+arrows.
+#if defined(__APPLE__)
+        static constexpr uint8_t MOD_PRIMARY = MOD_SUPER;
+        static constexpr uint8_t MOD_WORD = MOD_ALT;
+#else
+        static constexpr uint8_t MOD_PRIMARY = MOD_CTRL;
+        static constexpr uint8_t MOD_WORD = MOD_CTRL;
+#endif
 
         KeyChord() = default;
         // NOLINTNEXTLINE(google-explicit-constructor)

@@ -165,15 +165,6 @@ int tree_row_index(const std::vector<TreeVisibleRow<T>> &rows,
   return -1;
 }
 
-// Cmd on macOS, Ctrl elsewhere; accepting both breaks macOS Ctrl+Down.
-inline uint8_t tree_primary_modifier() {
-#if defined(__APPLE__)
-  return input::KeyChord::MOD_SUPER;
-#else
-  return input::KeyChord::MOD_CTRL;
-#endif
-}
-
 enum class TreeKey { None, Up, Down, Left, Right, Home, End, Press };
 
 // Fresh presses beat repeats; Shift+Left arrives as TextSelectLeft.
@@ -211,7 +202,7 @@ void tree_apply_selection(HasTreeViewState &state,
                           bool multiple, uint8_t modifiers,
                           bool keep_on_primary) {
   const bool shift = modifiers & input::KeyChord::MOD_SHIFT;
-  const bool primary = modifiers & tree_primary_modifier();
+  const bool primary = modifiers & input::KeyChord::MOD_PRIMARY;
   if (multiple && keep_on_primary && primary && !shift)
     return;
   if (multiple && shift) {
@@ -370,7 +361,7 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
   const auto activate = [&](const std::string &id, bool expandable,
                             uint8_t modifiers) {
     const bool shift = modifiers & input::KeyChord::MOD_SHIFT;
-    const bool primary = modifiers & detail::tree_primary_modifier();
+    const bool primary = modifiers & input::KeyChord::MOD_PRIMARY;
     if (multiple && primary && !shift) {
       detail::tree_toggle_selected(state, rows, id);
     } else if (multiple && shift) {

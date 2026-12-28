@@ -544,13 +544,8 @@ static input::ProvidesInputMapping::GameMapping default_keymap() {
     // for delete-to-line-start; delete-to-line-end has no convention there
     // and stays unbound (the action and EditCommand still work).
     constexpr uint8_t SHIFT = KeyChord::MOD_SHIFT;
-#if defined(__APPLE__)
-    constexpr uint8_t PRIMARY = KeyChord::MOD_SUPER;
-    constexpr uint8_t WORD = KeyChord::MOD_ALT;
-#else
-    constexpr uint8_t PRIMARY = KeyChord::MOD_CTRL;
-    constexpr uint8_t WORD = KeyChord::MOD_CTRL;
-#endif
+    constexpr uint8_t PRIMARY = KeyChord::MOD_PRIMARY;
+    constexpr uint8_t WORD = KeyChord::MOD_WORD;
     auto bind_primary = [&bind](std::string_view name, int key) {
         bind(name, {KeyChord{key, PRIMARY}});
     };
