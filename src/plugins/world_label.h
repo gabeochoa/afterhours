@@ -44,26 +44,7 @@ struct WorldLabel : public BaseComponent {
   [[nodiscard]] bool has_icon() const {
     return icon_source.width > 0.f && icon_source.height > 0.f;
   }
-  [[nodiscard]] WorldLabel clone() const {
-    WorldLabel out;
-    out.text = text;
-    out.anchor = anchor;
-    out.fade_near = fade_near;
-    out.fade_far = fade_far;
-    out.font_size = font_size;
-    out.rise = rise;
-    out.color = color;
-    out.icon = icon;
-    out.icon_source = icon_source;
-    out.icon_size = icon_size;
-    out.bubble = bubble;
-    out.bubble_color = bubble_color;
-    out.bubble_padding = bubble_padding;
-    out.edge = edge;
-    out.margin = margin;
-    out.cull_margin = cull_margin;
-    return out;
-  }
+
 };
 
 struct LabelEdgeOptions {
@@ -156,12 +137,13 @@ struct WorldLabelProjection {
   return out;
 }
 
-inline bool draw_world_label(const Font font, const Camera3D &cam,
-                             const WorldLabel &label, float viewport_w,
-                             float viewport_h) {
+namespace world_label_detail {
+inline bool draw(const Font font, const Camera3D &cam, const WorldLabel &label,
+                 float viewport_w, float viewport_h, Vector3Type label_anchor,
+                 Color text_color) {
   if (label.text.empty() && !label.has_icon()) return false;
-  Vector3Type anchor{label.anchor.x, label.anchor.y + label.rise,
-                     label.anchor.z};
+  Vector3Type anchor{label_anchor.x, label_anchor.y + label.rise,
+                     label_anchor.z};
   Vector2Type text_size =
       label.text.empty()
           ? Vector2Type{0.f, 0.f}
@@ -202,8 +184,16 @@ inline bool draw_world_label(const Font font, const Camera3D &cam,
   if (!label.text.empty())
     draw_text_ex(font, label.text.c_str(),
                  {x, p.rect.y + (p.rect.height - text_size.y) * 0.5f},
-                 label.font_size, 1.f, faded(label.color));
+                 label.font_size, 1.f, faded(text_color));
   return true;
+}
+} // namespace world_label_detail
+
+inline bool draw_world_label(const Font font, const Camera3D &cam,
+                             const WorldLabel &label, float viewport_w,
+                             float viewport_h) {
+  return world_label_detail::draw(font, cam, label, viewport_w, viewport_h,
+                                  label.anchor, label.color);
 }
 
 namespace world_labels {
@@ -249,12 +239,13 @@ struct Floaters {
            float viewport_h) const {
     int drawn = 0;
     for (const auto &f : live) {
-      WorldLabel label = f.label.clone();
       const float t = f.lifetime > 0.f ? f.age / f.lifetime : 1.f;
       const float alpha = t < 0.65f ? 1.f : 1.f - (t - 0.65f) / 0.35f;
-      label.color.a = static_cast<unsigned char>(
-          label.color.a * std::clamp(alpha, 0.f, 1.f));
-      if (draw_world_label(font, cam, label, viewport_w, viewport_h))
+      Color color = f.label.color;
+      color.a = static_cast<unsigned char>(
+          color.a * std::clamp(alpha, 0.f, 1.f));
+      if (world_label_detail::draw(font, cam, f.label, viewport_w, viewport_h,
+                                   f.label.anchor, color))
         drawn++;
     }
     return drawn;
@@ -272,11 +263,11 @@ struct DrawWorldLabels : System<WorldLabel> {
   void for_each_with(Entity &entity, WorldLabel &label, float) override {
     if (!camera || !font || !viewport)
       return;
-    WorldLabel placed = label.clone();
-    if (anchor_of)
-      placed.anchor = anchor_of(entity, label);
     const Vector2Type size = viewport();
-    if (draw_world_label(font(), camera(), placed, size.x, size.y))
+    if (world_label_detail::draw(font(), camera(), label, size.x, size.y,
+                                 anchor_of ? anchor_of(entity, label)
+                                           : label.anchor,
+                                 label.color))
       drawn_last_frame++;
   }
 };
