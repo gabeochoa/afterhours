@@ -1,12 +1,17 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "../../logging.h"
+#include "../input_system.h"
 #include "component_init.h"
 #include "element_result.h"
 #include "entity_management.h"
@@ -24,9 +29,19 @@ template <typename T> struct TreeNode {
   bool is_leaf = false;
 };
 
+enum class TreeSelectionMode {
+  Single,
+  Multiple,
+};
+
 struct HasTreeViewState : BaseComponent {
   std::unordered_set<std::string> expanded_nodes;
   std::string selected_node_id;
+  // Full selection, primary included; removed ids aren't pruned.
+  std::unordered_set<std::string> selected_node_ids;
+  // May sit unselected: Cmd+Down walks without disturbing selection.
+  std::string cursor_node_id;
+  std::string selection_anchor_id;
   bool changed_since = false;
 
   bool is_expanded(const std::string &id) const {
@@ -40,6 +55,30 @@ struct HasTreeViewState : BaseComponent {
       expanded_nodes.insert(id);
     }
   }
+
+  bool is_selected(const std::string &id) const {
+    return selected_node_ids.contains(id) || selected_node_id == id;
+  }
+
+  void select_only(const std::string &id) {
+    selected_node_ids = id.empty() ? std::unordered_set<std::string>{}
+                                   : std::unordered_set<std::string>{id};
+    selected_node_id = id;
+    cursor_node_id = id;
+    selection_anchor_id = id;
+  }
+
+  void clear_selection() {
+    selected_node_ids.clear();
+    selected_node_id.clear();
+    selection_anchor_id.clear();
+  }
+
+  struct BuiltRow {
+    EntityID entity = -1;
+    std::string id;
+  };
+  std::vector<BuiltRow> built_rows;
 };
 
 struct TreeRowInfo {
@@ -47,11 +86,15 @@ struct TreeRowInfo {
   bool expandable = false;
   bool expanded = false;
   bool selected = false;
+  bool cursor = false;
+  int visible_index = 0;
 };
 
 template <typename T> struct TreeViewConfig {
   float indent_width = 20.0f;
   float row_height = 28.0f;
+  TreeSelectionMode selection_mode = TreeSelectionMode::Single;
+  bool keyboard_navigation = true;
   std::function<std::string(const T &)> get_label = nullptr;
   std::function<std::string(const T &)> get_id = nullptr;
   std::function<bool(const T &)> is_expandable = nullptr;
@@ -59,73 +102,195 @@ template <typename T> struct TreeViewConfig {
       nullptr;
 };
 
+// Pointer borrows the caller's roots and lasts as long as they do.
+template <typename T> struct TreeVisibleRow {
+  const TreeNode<T> *node = nullptr;
+  std::string id;
+  std::optional<std::string> parent_id;
+  int depth = 0;
+  int sibling_index = 0;
+  bool expandable = false;
+  bool expanded = false;
+};
+
 namespace detail {
 
 template <typename T>
-void render_tree_node(HasUIContext auto &ctx, Entity &scroll_entity,
-                      const TreeNode<T> &node, HasTreeViewState &state,
-                      const TreeViewConfig<T> &view_config,
-                      const ComponentConfig &base_config, int depth,
-                      int &child_index) {
-  std::string node_id = view_config.get_id(node.data);
-  std::string label = view_config.get_label(node.data);
-  bool expandable = view_config.is_expandable
-                        ? view_config.is_expandable(node.data)
-                        : !node.children.empty();
-  bool expanded = state.is_expanded(node_id);
-  bool is_selected = (state.selected_node_id == node_id);
+void collect_tree_rows(const TreeNode<T> &node,
+                       const TreeViewConfig<T> &view_config,
+                       const HasTreeViewState &state,
+                       const std::optional<std::string> &parent_id, int depth,
+                       int sibling_index,
+                       std::vector<TreeVisibleRow<T>> &rows) {
+  const std::string id = view_config.get_id(node.data);
+  const bool expandable = view_config.is_expandable
+                              ? view_config.is_expandable(node.data)
+                              : !node.children.empty();
+  const bool expanded = expandable && state.is_expanded(id);
+  rows.push_back(TreeVisibleRow<T>{&node, id, parent_id, depth, sibling_index,
+                                   expandable, expanded});
+  if (!expanded)
+    return;
+  for (size_t i = 0; i < node.children.size(); i++)
+    collect_tree_rows(node.children[i], view_config, state, id, depth + 1,
+                      static_cast<int>(i), rows);
+}
 
-  float indent_px = static_cast<float>(depth) * view_config.indent_width;
+}
 
-  // Row button for this node
-  std::string arrow = expandable ? (expanded ? "v " : "> ") : "  ";
-  std::string row_label = arrow + label;
+template <typename T>
+std::vector<TreeVisibleRow<T>>
+tree_visible_rows(const std::vector<TreeNode<T>> &roots,
+                  const TreeViewConfig<T> &view_config,
+                  const HasTreeViewState &state) {
+  std::vector<TreeVisibleRow<T>> rows;
+  if (!view_config.get_id)
+    return rows;
+  for (size_t i = 0; i < roots.size(); i++)
+    detail::collect_tree_rows(roots[i], view_config, state, std::nullopt, 0,
+                              static_cast<int>(i), rows);
+  return rows;
+}
 
-  auto row_config = ComponentConfig::inherit_from(base_config, "tree_row")
-                        .with_size(ComponentSize{
-                            percent(1.0f), pixels(view_config.row_height)})
-                        .with_flex_direction(FlexDirection::Row)
-                        .with_align_items(AlignItems::Center)
-                        .with_no_wrap()
-                        .with_padding(Padding::Left(pixels(indent_px)));
+namespace detail {
 
-  if (is_selected) {
-    row_config.with_color_usage(Theme::Usage::Primary);
-  } else {
-    row_config.with_custom_background(colors::transparent());
-  }
+template <typename T>
+int tree_row_index(const std::vector<TreeVisibleRow<T>> &rows,
+                   const std::string &id) {
+  if (id.empty())
+    return -1;
+  for (size_t i = 0; i < rows.size(); i++)
+    if (rows[i].id == id)
+      return static_cast<int>(i);
+  return -1;
+}
 
-  auto row = button(ctx, mk(scroll_entity, child_index), row_config);
-  if (row) {
-    if (expandable) {
-      state.toggle_expanded(node_id);
+// Cmd on macOS, Ctrl elsewhere; accepting both breaks macOS Ctrl+Down.
+inline uint8_t tree_primary_modifier() {
+#if defined(__APPLE__)
+  return input::KeyChord::MOD_SUPER;
+#else
+  return input::KeyChord::MOD_CTRL;
+#endif
+}
+
+enum class TreeKey { None, Up, Down, Left, Right, Home, End, Press };
+
+// Fresh presses beat repeats; Shift+Left arrives as TextSelectLeft.
+template <typename Ctx> TreeKey take_tree_key(Ctx &ctx) {
+  using Action = std::remove_cvref_t<decltype(ctx.last_action)>;
+  struct Binding {
+    std::optional<Action> action;
+    TreeKey key;
+    bool repeats;
+  };
+  static const Binding bindings[] = {
+      {magic_enum::enum_cast<Action>("WidgetUp"), TreeKey::Up, true},
+      {magic_enum::enum_cast<Action>("WidgetDown"), TreeKey::Down, true},
+      {magic_enum::enum_cast<Action>("WidgetLeft"), TreeKey::Left, true},
+      {magic_enum::enum_cast<Action>("WidgetRight"), TreeKey::Right, true},
+      {magic_enum::enum_cast<Action>("TextSelectLeft"), TreeKey::Left, true},
+      {magic_enum::enum_cast<Action>("TextSelectRight"), TreeKey::Right, true},
+      {magic_enum::enum_cast<Action>("TextHome"), TreeKey::Home, false},
+      {magic_enum::enum_cast<Action>("TextEnd"), TreeKey::End, false},
+      {magic_enum::enum_cast<Action>("WidgetPress"), TreeKey::Press, false},
+  };
+  for (const bool repeat : {false, true})
+    for (const Binding &binding : bindings)
+      if (binding.action && (!repeat || binding.repeats) &&
+          (repeat ? ctx.pressed_or_repeat(*binding.action)
+                  : ctx.pressed(*binding.action)))
+        return binding.key;
+  return TreeKey::None;
+}
+
+// Rows must show the shape the move left, or a range stops at the old one.
+template <typename T>
+void tree_apply_selection(HasTreeViewState &state,
+                          const std::vector<TreeVisibleRow<T>> &rows,
+                          bool multiple, uint8_t modifiers,
+                          bool keep_on_primary) {
+  const bool shift = modifiers & input::KeyChord::MOD_SHIFT;
+  const bool primary = modifiers & tree_primary_modifier();
+  if (multiple && keep_on_primary && primary && !shift)
+    return;
+  if (multiple && shift) {
+    const int anchor = tree_row_index(rows, state.selection_anchor_id);
+    const int cursor = tree_row_index(rows, state.cursor_node_id);
+    if (anchor >= 0 && cursor >= 0) {
+      state.selected_node_ids.clear();
+      for (int i = std::min(anchor, cursor); i <= std::max(anchor, cursor);
+           i++)
+        state.selected_node_ids.insert(rows[static_cast<size_t>(i)].id);
+      state.selected_node_id = state.cursor_node_id;
+      return;
     }
-    state.selected_node_id = node_id;
-    state.changed_since = true;
   }
+  state.select_only(state.cursor_node_id);
+}
 
-  if (view_config.render_row) {
-    view_config.render_row(
-        row.ent(), node.data,
-        TreeRowInfo{depth, expandable, expanded, is_selected});
-  } else {
-    div(ctx, mk(row.ent(), 0),
-        ComponentConfig::inherit_from(base_config, "tree_row_label")
-            .with_size(ComponentSize{expand(), percent(1.0f)})
-            .with_label(row_label)
-            .with_alignment(TextAlignment::Left)
-            .with_color_usage(Theme::Usage::None)
-            .with_skip_tabbing(true));
+template <typename T>
+void tree_toggle_selected(HasTreeViewState &state,
+                          const std::vector<TreeVisibleRow<T>> &rows,
+                          const std::string &id) {
+  if (state.selected_node_ids.contains(id))
+    state.selected_node_ids.erase(id);
+  else
+    state.selected_node_ids.insert(id);
+  state.selection_anchor_id = id;
+  if (state.selected_node_ids.contains(id)) {
+    state.selected_node_id = id;
+    return;
   }
-  child_index++;
-
-  // Render children if expanded
-  if (expanded && expandable) {
-    for (const auto &child : node.children) {
-      render_tree_node(ctx, scroll_entity, child, state, view_config,
-                       base_config, depth + 1, child_index);
+  if (state.selected_node_id != id)
+    return;
+  state.selected_node_id.clear();
+  for (const auto &row : rows)
+    if (state.selected_node_ids.contains(row.id)) {
+      state.selected_node_id = row.id;
+      return;
     }
+  if (!state.selected_node_ids.empty())
+    state.selected_node_id = *state.selected_node_ids.begin();
+}
+
+// Last build's geometry is all that exists; new rows use uniform height.
+template <typename T>
+void tree_reveal_cursor(Entity &scroll_entity, const HasTreeViewState &state,
+                        const std::vector<TreeVisibleRow<T>> &rows,
+                        float row_height) {
+  if (!scroll_entity.has<HasScrollView>() || !scroll_entity.has<UIComponent>())
+    return;
+  auto &scroll = scroll_entity.get<HasScrollView>();
+  if (!scroll.viewport_size.has_value() || scroll.viewport_size->y <= 0.f)
+    return;
+  const int index = tree_row_index(rows, state.cursor_node_id);
+  if (index < 0)
+    return;
+
+  float top = static_cast<float>(index) * row_height;
+  float height = row_height;
+  for (const auto &built : state.built_rows) {
+    if (built.id != state.cursor_node_id)
+      continue;
+    auto opt = UICollectionHolder::getEntityForID(built.entity);
+    if (opt.valid() && opt.asE().has<UIComponent>()) {
+      const RectangleType rect = opt.asE().get<UIComponent>().rect();
+      if (rect.height > 0.f) {
+        top = rect.y - scroll_entity.get<UIComponent>().rect().y;
+        height = rect.height;
+      }
+    }
+    break;
   }
+
+  float offset = scroll.scroll_offset.y;
+  if (top < offset)
+    offset = top;
+  else if (top + height > offset + scroll.viewport_size->y)
+    offset = top + height - scroll.viewport_size->y;
+  if (offset != scroll.scroll_offset.y)
+    scroll.scroll_to({scroll.scroll_offset.x, offset});
 }
 
 } // namespace detail
@@ -167,12 +332,202 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
   auto [scroll_entity, scroll_parent] = deref(scroll_pair);
   div(ctx, scroll_pair, scroll_config);
 
-  // Render all root nodes
-  int child_index = 0;
-  for (const auto &root : roots) {
-    detail::render_tree_node(ctx, scroll_entity, root, state, view_config,
-                             config, 0, child_index);
+  const bool multiple =
+      view_config.selection_mode == TreeSelectionMode::Multiple;
+  const bool input_allowed =
+      !config.disabled && ctx.is_input_allowed(entity.id) &&
+      !ctx.pointer_is_owned_externally();
+
+  if (!multiple) {
+    state.selected_node_ids =
+        state.selected_node_id.empty()
+            ? std::unordered_set<std::string>{}
+            : std::unordered_set<std::string>{state.selected_node_id};
+  } else if (state.selected_node_ids.empty() &&
+             !state.selected_node_id.empty()) {
+    state.selected_node_ids.insert(state.selected_node_id);
   }
+  if (state.selection_anchor_id.empty())
+    state.selection_anchor_id = state.selected_node_id;
+
+  auto rows = tree_visible_rows(roots, view_config, state);
+
+  // Focused row wins over remembered cursor; custom controls keep keys.
+  std::optional<std::string> focused_id;
+  for (const auto &built : state.built_rows)
+    if (built.entity == ctx.focus_id)
+      focused_id = built.id;
+  if (focused_id && detail::tree_row_index(rows, *focused_id) >= 0)
+    state.cursor_node_id = *focused_id;
+  if (detail::tree_row_index(rows, state.cursor_node_id) < 0)
+    state.cursor_node_id =
+        detail::tree_row_index(rows, state.selected_node_id) >= 0
+            ? state.selected_node_id
+            : rows.empty() ? std::string{} : rows.front().id;
+
+  std::optional<FocusSource> refocus;
+
+  const auto activate = [&](const std::string &id, bool expandable,
+                            uint8_t modifiers) {
+    const bool shift = modifiers & input::KeyChord::MOD_SHIFT;
+    const bool primary = modifiers & detail::tree_primary_modifier();
+    if (multiple && primary && !shift) {
+      detail::tree_toggle_selected(state, rows, id);
+    } else if (multiple && shift) {
+      detail::tree_apply_selection(state, rows, multiple, modifiers, false);
+    } else {
+      if (expandable)
+        state.toggle_expanded(id);
+      state.select_only(id);
+      rows = tree_visible_rows(roots, view_config, state);
+    }
+    state.changed_since = true;
+  };
+
+  // Clicks before rows, so expanded children show now, not next frame.
+  if (input_allowed) {
+    for (const auto &built : state.built_rows) {
+      auto opt = UICollectionHolder::getEntityForID(built.entity);
+      if (!opt.valid() || !opt.asE().template has<HasClickListener>() ||
+          !opt.asE().template get<HasClickListener>().down)
+        continue;
+      opt.asE().template get<HasClickListener>().down = false;
+      const int index = detail::tree_row_index(rows, built.id);
+      if (index < 0)
+        continue;
+      if (detail::tree_row_index(rows, state.selection_anchor_id) < 0)
+        state.selection_anchor_id = state.cursor_node_id;
+      state.cursor_node_id = built.id;
+      activate(built.id, rows[static_cast<size_t>(index)].expandable,
+               input::get_current_modifiers());
+      if (ctx.focus_id == built.entity)
+        refocus = ctx.focus_modality;
+      break;
+    }
+  }
+
+  if (input_allowed && view_config.keyboard_navigation && focused_id &&
+      !rows.empty()) {
+    const detail::TreeKey key = detail::take_tree_key(ctx);
+    if (key != detail::TreeKey::None) {
+      const uint8_t modifiers = input::get_current_modifiers();
+      const std::string before_cursor = state.cursor_node_id;
+      const auto before_selection = state.selected_node_ids;
+      const auto before_expanded = state.expanded_nodes;
+      if (detail::tree_row_index(rows, state.selection_anchor_id) < 0)
+        state.selection_anchor_id = state.cursor_node_id;
+
+      int index = detail::tree_row_index(rows, state.cursor_node_id);
+      if (index < 0)
+        index = 0;
+      // A copy: expanding or collapsing replaces rows under it.
+      const auto row = rows[static_cast<size_t>(index)];
+
+      if (key == detail::TreeKey::Press) {
+        activate(row.id, row.expandable, modifiers);
+      } else {
+        switch (key) {
+        case detail::TreeKey::Up:
+          index = std::max(0, index - 1);
+          break;
+        case detail::TreeKey::Down:
+          index = std::min(static_cast<int>(rows.size()) - 1, index + 1);
+          break;
+        case detail::TreeKey::Home:
+          index = 0;
+          break;
+        case detail::TreeKey::End:
+          index = static_cast<int>(rows.size()) - 1;
+          break;
+        case detail::TreeKey::Right:
+          if (row.expandable && !row.expanded) {
+            state.expanded_nodes.insert(row.id);
+            rows = tree_visible_rows(roots, view_config, state);
+            index = std::max(0, detail::tree_row_index(rows, row.id));
+          } else if (row.expanded &&
+                     index + 1 < static_cast<int>(rows.size()) &&
+                     rows[static_cast<size_t>(index + 1)].parent_id == row.id) {
+            index += 1;
+          }
+          break;
+        case detail::TreeKey::Left:
+          if (row.expanded) {
+            state.expanded_nodes.erase(row.id);
+            rows = tree_visible_rows(roots, view_config, state);
+            index = std::max(0, detail::tree_row_index(rows, row.id));
+          } else if (row.parent_id) {
+            index = std::max(0, detail::tree_row_index(rows, *row.parent_id));
+          }
+          break;
+        case detail::TreeKey::None:
+        case detail::TreeKey::Press:
+          break;
+        }
+        state.cursor_node_id = rows[static_cast<size_t>(index)].id;
+        detail::tree_apply_selection(state, rows, multiple, modifiers, true);
+      }
+
+      if (state.cursor_node_id != before_cursor ||
+          state.selected_node_ids != before_selection ||
+          state.expanded_nodes != before_expanded)
+        state.changed_since = true;
+      detail::tree_reveal_cursor(scroll_entity, state, rows,
+                                 view_config.row_height);
+      refocus = FocusSource::Explicit;
+    }
+  }
+
+  std::vector<HasTreeViewState::BuiltRow> built_now;
+  built_now.reserve(rows.size());
+  for (size_t child_index = 0; child_index < rows.size(); child_index++) {
+    const auto &visible = rows[child_index];
+    const auto &node = *visible.node;
+    const std::string label = view_config.get_label(node.data);
+    const bool is_selected = state.is_selected(visible.id);
+    const float indent_px =
+        static_cast<float>(visible.depth) * view_config.indent_width;
+
+    std::string arrow =
+        visible.expandable ? (visible.expanded ? "v " : "> ") : "  ";
+    std::string row_label = arrow + label;
+
+    auto row_config = ComponentConfig::inherit_from(config, "tree_row")
+                          .with_size(ComponentSize{
+                              percent(1.0f), pixels(view_config.row_height)})
+                          .with_flex_direction(FlexDirection::Row)
+                          .with_align_items(AlignItems::Center)
+                          .with_no_wrap()
+                          .with_padding(Padding::Left(pixels(indent_px)));
+
+    if (is_selected) {
+      row_config.with_color_usage(Theme::Usage::Primary);
+    } else {
+      row_config.with_custom_background(colors::transparent());
+    }
+
+    auto row = button(ctx, mk(scroll_entity, static_cast<int>(child_index)),
+                      row_config);
+    built_now.push_back({row.ent().id, visible.id});
+    if (refocus && visible.id == state.cursor_node_id)
+      ctx.set_focus(row.ent().id, *refocus);
+
+    if (view_config.render_row) {
+      view_config.render_row(
+          row.ent(), node.data,
+          TreeRowInfo{visible.depth, visible.expandable, visible.expanded,
+                      is_selected, visible.id == state.cursor_node_id,
+                      static_cast<int>(child_index)});
+    } else {
+      div(ctx, mk(row.ent(), 0),
+          ComponentConfig::inherit_from(config, "tree_row_label")
+              .with_size(ComponentSize{expand(), percent(1.0f)})
+              .with_label(row_label)
+              .with_alignment(TextAlignment::Left)
+              .with_color_usage(Theme::Usage::None)
+              .with_skip_tabbing(true));
+    }
+  }
+  state.built_rows = std::move(built_now);
 
   bool changed = state.changed_since;
   state.changed_since = false;
