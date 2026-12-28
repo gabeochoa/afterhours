@@ -138,10 +138,8 @@ struct input : developer::Plugin {
         const auto logical = window_manager::logical_render_size(
             raylib::GetRenderWidth(), raylib::GetRenderHeight(),
             raylib::GetScreenWidth(), raylib::GetScreenHeight(), dpi.x, dpi.y);
-        const int win_w = logical.width;
-        const int win_h = logical.height;
         const Vector2Type mapped = window_manager::window_to_content(
-            Vector2Type{raw.x, raw.y}, win_w, win_h);
+            Vector2Type{raw.x, raw.y}, logical.width, logical.height);
         return {mapped.x, mapped.y};
     }
     static MousePosition get_mouse_delta() {
