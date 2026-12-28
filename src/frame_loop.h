@@ -205,11 +205,11 @@ inline FixedAdvance advance_fixed(double &accumulator, double wall_dt,
   accumulator += wall_dt;
   // Epsilon for sums landing a hair under a whole step.
   const auto wanted =
-      static_cast<uint64_t>(std::floor((accumulator + 1e-9) / step));
+      static_cast<uint64_t>(std::floor((accumulator + step * 1e-6) / step));
   if (wanted == 0)
     return {};
   accumulator -= static_cast<double>(wanted) * step;
-  if (accumulator < 0.0 && accumulator > -1e-9)
+  if (accumulator < 0.0 && accumulator > -step * 1e-6)
     accumulator = 0.0;
   const uint64_t run = max_steps <= 0
                            ? wanted
