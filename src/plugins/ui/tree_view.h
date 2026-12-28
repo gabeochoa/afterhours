@@ -218,8 +218,6 @@ struct VirtualTreeState {
 struct VirtualTreeConfig {
   float indent_width = 20.0f;
   float row_height = 28.0f;
-  bool keyboard_enabled = true;
-  std::chrono::milliseconds type_timeout{700};
   std::function<void(Entity &row, size_t row_index, const VirtualTreeRow &,
                      const TreeRowInfo &)>
       render_row = nullptr;
@@ -259,20 +257,19 @@ inline void virtual_tree_visible(std::span<const VirtualTreeRow> rows,
 
 inline std::optional<size_t>
 virtual_tree_find(std::span<const VirtualTreeRow> rows, std::string_view id) {
-  for (size_t i = 0; i < rows.size(); i++)
-    if (rows[i].id == id)
-      return i;
-  return std::nullopt;
+  const auto it = std::ranges::find(rows, id, &VirtualTreeRow::id);
+  if (it == rows.end()) return std::nullopt;
+  return static_cast<size_t>(it - rows.begin());
 }
 
 inline std::optional<size_t>
 virtual_tree_visible_pos(std::span<const VirtualTreeRow> rows,
                          const std::vector<size_t> &visible,
                          std::string_view id) {
-  for (size_t i = 0; i < visible.size(); i++)
-    if (rows[visible[i]].id == id)
-      return i;
-  return std::nullopt;
+  const auto it = std::ranges::find_if(
+      visible, [&](size_t i) { return rows[i].id == id; });
+  if (it == visible.end()) return std::nullopt;
+  return static_cast<size_t>(it - visible.begin());
 }
 
 inline std::vector<size_t>
@@ -291,8 +288,8 @@ virtual_tree_ancestors(std::span<const VirtualTreeRow> rows, size_t index) {
 
 inline std::optional<size_t>
 virtual_tree_step(std::span<const VirtualTreeRow> rows,
-                  const std::vector<size_t> &visible, size_t from, int dir) {
-  for (long i = static_cast<long>(from) + dir;
+                  const std::vector<size_t> &visible, long from, int dir) {
+  for (long i = from + dir;
        i >= 0 && i < static_cast<long>(visible.size()); i += dir)
     if (rows[visible[static_cast<size_t>(i)]].selectable)
       return static_cast<size_t>(i);
@@ -383,8 +380,7 @@ VirtualTreeResult virtual_tree(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
-  bool keyboard = tree_config.keyboard_enabled && !visible.empty() &&
-                  ctx.focus_in_subtree(entity.id);
+  bool keyboard = !visible.empty() && ctx.focus_in_subtree(entity.id);
 #if !defined(AFTER_HOURS_BACKEND_NONE) && !defined(AFTER_HOURS_BACKEND_PSX)
   if (keyboard &&
       (input::get_current_modifiers() &
@@ -405,17 +401,10 @@ VirtualTreeResult virtual_tree(HasUIContext auto &ctx, EntityParent ep_pair,
       right = ctx.pressed_or_repeat(Action::WidgetRight);
     const auto current =
         detail::virtual_tree_visible_pos(rows, visible, state.focused_id);
-    const auto first_or_last = [&](bool last) -> std::optional<size_t> {
-      if (last) {
-        for (size_t i = visible.size(); i > 0; i--)
-          if (rows[visible[i - 1]].selectable)
-            return i - 1;
-      } else {
-        for (size_t i = 0; i < visible.size(); i++)
-          if (rows[visible[i]].selectable)
-            return i;
-      }
-      return std::nullopt;
+    const auto first_or_last = [&](bool last) {
+      return detail::virtual_tree_step(
+          rows, visible, last ? static_cast<long>(visible.size()) : -1,
+          last ? -1 : 1);
     };
 
     if (up || down || left || right) {
@@ -426,7 +415,9 @@ VirtualTreeResult virtual_tree(HasUIContext auto &ctx, EntityParent ep_pair,
           move_to(*pos);
       } else if (up || down) {
         if (const auto pos =
-                detail::virtual_tree_step(rows, visible, *current, up ? -1 : 1))
+                detail::virtual_tree_step(rows, visible,
+                                          static_cast<long>(*current),
+                                          up ? -1 : 1))
           move_to(*pos);
       } else {
         const size_t index = visible[*current];
@@ -484,7 +475,8 @@ VirtualTreeResult virtual_tree(HasUIContext auto &ctx, EntityParent ep_pair,
           if (const auto pos = detail::virtual_tree_type_select(
                   rows, visible, state,
                   std::string_view(typed).substr(at, len),
-                  std::chrono::steady_clock::now(), tree_config.type_timeout))
+                  std::chrono::steady_clock::now(),
+                  std::chrono::milliseconds{700}))
             move_to(*pos);
           at += len;
         }
