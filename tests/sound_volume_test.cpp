@@ -32,8 +32,6 @@ void SetSoundVolume(Sound sound, float volume) {
     sound_gains.at(sound.frameCount) = volume;
 }
 void UnloadSound(Sound) {}
-bool IsAudioDeviceReady() { return true; }
-void UnloadSoundAlias(Sound) {}
 void StopSound(Sound) {}
 void PauseSound(Sound) {}
 void ResumeSound(Sound) {}

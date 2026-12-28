@@ -56,7 +56,6 @@ Sound LoadSoundAlias(Sound src) {
 }
 void UnloadSoundAlias(Sound) {}
 void UnloadSound(Sound) {}
-bool IsAudioDeviceReady() { return true; }
 void SetSoundVolume(Sound s, float v) { sound_gains[s.frameCount] = v; }
 void SetSoundPan(Sound s, float p) { sound_pans[s.frameCount] = p; }
 void SetSoundPitch(Sound s, float p) { sound_pitches[s.frameCount] = p; }
