@@ -26,11 +26,11 @@ RAYLIB_PREFIX="${RAYLIB_PREFIX:-$(brew --prefix raylib 2>/dev/null)}"
 RAYLIB_PREFIX="${RAYLIB_PREFIX:-/opt/homebrew/Cellar/raylib/5.5}"
 
 echo "==> Running injector delta runtime test"
-clang++ -std=c++23 -isystem "$INCLUDE_ROOT" "$INJECTOR_TEST" -o "$OUT_DIR/injector_delta_test"
+clang++ -std=c++20 -isystem "$INCLUDE_ROOT" "$INJECTOR_TEST" -o "$OUT_DIR/injector_delta_test"
 "$OUT_DIR/injector_delta_test"
 
 echo "==> Compile smoke: raylib backend"
-clang++ -std=c++23 \
+clang++ -std=c++20 \
   -I"$RAYLIB_PREFIX/include" \
   -isystem "$INCLUDE_ROOT" \
   -isystem "$ROOT/vendor" \
@@ -40,7 +40,7 @@ clang++ -std=c++23 \
   -o "$OUT_DIR/smoke_raylib.o"
 
 echo "==> Compile smoke: sokol backend"
-clang++ -std=c++23 \
+clang++ -std=c++20 \
   -isystem "$INCLUDE_ROOT" \
   -isystem "$ROOT/vendor" \
   -DAFTER_HOURS_ENABLE_E2E_TESTING \
