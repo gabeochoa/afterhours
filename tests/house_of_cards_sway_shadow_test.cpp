@@ -123,10 +123,10 @@ vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
   };
 
   Shot still = one(plain);
-  hoc::apply_sway(swaying, {.time = 4.f, .strength = 0.f, .amplitude = .25f});
+  hoc::apply_sway(swaying, {.time = 4.f, .amplitude = 0.f});
   Shot calm = one(swaying);
   check(differing(still, calm, 0) == 0,
-        "strength 0 renders exactly the plain card");
+        "amplitude 0 renders exactly the plain card");
 
   hoc::apply_sway(swaying, {.time = 1.3f, .amplitude = .25f});
   Shot lean_a = one(swaying);

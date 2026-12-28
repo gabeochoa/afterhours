@@ -609,7 +609,6 @@ inline void unload(Cards &cards) {
 // Without it they are unlit, like raylib's default shader.
 inline const char *SWAY = R"(
 uniform float ahSwayTime;
-uniform float ahSwayStrength;
 uniform float ahSwayAmplitude;
 uniform float ahSwayPhase;
 vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
@@ -618,14 +617,13 @@ vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
   float phase = ahSwayPhase + world_center.x * 0.4 + world_center.z * 0.3;
   float sway = (sin(ahSwayTime * 1.2 + phase) * 0.65 +
                 sin(ahSwayTime * 0.7 + phase * 2.1) * 0.35) *
-               ahSwayStrength * ahSwayAmplitude * w;
+               ahSwayAmplitude * w;
   return right * sway - up * sway * 0.4;
 }
 )";
 
 struct Sway {
   float time = 0.f; // seconds
-  float strength = 1.f;
   float amplitude = 0.1f; // model units
   float phase = 0.f;
 };
@@ -637,7 +635,6 @@ inline void apply_sway(ShaderType shader, const Sway &sway) {
       raylib::SetShaderValue(shader, loc, &value, raylib::SHADER_UNIFORM_FLOAT);
   };
   set("ahSwayTime", sway.time);
-  set("ahSwayStrength", sway.strength);
   set("ahSwayAmplitude", sway.amplitude);
   set("ahSwayPhase", sway.phase);
 }
