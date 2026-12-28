@@ -274,3 +274,9 @@ Include `src/plugins/ui/session_reset.h` when a host switches screens or resolut
 `ui::capture_ui_styling()` takes the snapshot, and `ui::reset_ui_session<MyAction>({.styling = pristine, .on_reset = ...})` applies it between frames.
 
 Every widget dies, along with focus, scroll, drag, modals, toasts, deferred work and the text caches. The root, loaded fonts, resolution and input singletons, and non-UI entities stay, so this composes with a resolution change instead of replacing `reset_for_new_session()`. App singletons and font faces an app wants dropped belong in `on_reset`.
+
+## Gallery shell
+
+Include `src/plugins/gallery/shell.h` to browse a set of example screens without writing the apparatus again. The host owns its category order, its legacy category aliases, and whatever has to happen before a screen is created, such as loading that screen's fonts (`category_order`, `category_aliases`, `on_create`, `add<T>(...)`). Register `gallery::ScreenSystem`, `Navigator`, and `HUD` around a `gallery::Host`, then `host.show(name)`.
+
+Only the current screen's system runs, so a screen doesn't check whether it's current. Grave opens the searchable navigator, arrows browse its categories, Enter opens a screen through the deferred queue, and comma and period step while it's shut. Switching resets the UI session, so focus, scroll and styling from one screen can't colour the next. `AFTER_HOURS_GALLERY_SCREEN` registers into `default_gallery()` for apps that would rather self-register by header, and `listing()` prints the grouped `--list-screens` text.

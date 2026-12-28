@@ -713,6 +713,16 @@ struct HasScrollView : BaseComponent {
     scroll_offset.x = scroll_target.x = last_eased_offset.x = right_offset();
   }
 
+  // Bring a content row into view with the smallest move.
+  void reveal_y(float top, float row_height, float view_height) {
+    float y = scroll_offset.y;
+    if (top < y)
+      y = top;
+    if (top + row_height > y + view_height)
+      y = std::max(0.f, top + row_height - view_height);
+    scroll_to({scroll_offset.x, y});
+  }
+
   // Furthest valid offset per axis. Unmeasured: a sentinel the first clamp
   // brings to the real max.
   [[nodiscard]] float bottom_offset() const {
