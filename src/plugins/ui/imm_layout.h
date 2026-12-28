@@ -159,6 +159,7 @@ ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
                                 : ComponentSize{percent(1.f),
                                                 pixels(default_thickness)});
   config.with_cursor(moves_in_x ? CursorType::ResizeH : CursorType::ResizeV);
+  config.with_draggable();
 
   auto elem = div(ctx, ep_pair, config);
   Entity &entity = elem.ent();
@@ -170,11 +171,8 @@ ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
     expand.pad_x = moves_in_x ? pad : 0.f;
     expand.pad_y = moves_in_x ? 0.f : pad;
   }
-  // The no-op callback is only there to make the element hit-testable; the
-  // movement is read off `down` on the next build pass instead, so the caller
+  // The movement is read off `down` on the next build pass, so the caller
   // can act on it in normal control flow rather than inside a lambda.
-  entity.addComponentIfMissing<HasDragListener>([](Entity &) {});
-
   const float moved = entity.get<HasDragListener>().down
                           ? (moves_in_x ? ctx.mouse.delta.x : ctx.mouse.delta.y)
                           : 0.f;

@@ -33,6 +33,16 @@ struct ElementResult {
   ElementResult(Entity &ent) : result(true), element(ent) {}
 
   operator bool() const { return result; }
+
+  [[nodiscard]] bool drag_down() const {
+    return element.has<HasDragListener>() &&
+           element.get<HasDragListener>().down;
+  }
+
+  [[nodiscard]] bool dragging() const {
+    return element.has<HasDragListener>() &&
+           element.get<HasDragListener>().dragging;
+  }
   EntityID id() const { return element.id; }
   Entity &ent() const { return element; }
   UIComponent &cmp() const { return element.get<UIComponent>(); }
