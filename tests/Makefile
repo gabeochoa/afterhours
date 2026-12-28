@@ -72,6 +72,7 @@ ALL_TESTS := \
 	focus_return_test \
 	border_width_test \
 	ui_glow_test \
+	semantic_focus_pixel_test \
 	border_only_test \
 	checkbox_mark_test \
 	touch_target_test \
@@ -565,6 +566,7 @@ RAYLIB_TESTS := \
 	font_unload_manager_test \
 	border_width_test \
 	ui_glow_test \
+	semantic_focus_pixel_test \
 	border_only_test \
 	gradient_line_pixel_test \
 	text_visibility_test \
