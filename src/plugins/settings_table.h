@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "field_value.h"
 #include "settings.h"
 
 #if defined(AFTER_HOURS_ENABLE_E2E_TESTING)
@@ -39,36 +40,6 @@ template <typename M> constexpr SettingKind setting_kind_for() {
     return SettingKind::Float;
   else
     return SettingKind::String;
-}
-
-inline bool parse_setting_bool(std::string_view s, bool &out) {
-  if (s == "true" || s == "1" || s == "yes" || s == "on") out = true;
-  else if (s == "false" || s == "0" || s == "no" || s == "off") out = false;
-  else return false;
-  return true;
-}
-
-template <typename M> bool parse_setting_number(std::string_view s, M &out) {
-  try {
-    size_t used = 0;
-    if constexpr (std::is_floating_point_v<M>) {
-      out = static_cast<M>(std::stod(std::string(s), &used));
-    } else {
-      out = static_cast<M>(std::stoll(std::string(s), &used));
-    }
-    return used == s.size();
-  } catch (...) {
-    return false;
-  }
-}
-
-template <typename M> std::string format_setting_value(const M &value) {
-  if constexpr (std::is_same_v<M, bool>)
-    return value ? "true" : "false";
-  else if constexpr (std::is_same_v<M, std::string>)
-    return value;
-  else
-    return std::format("{}", value);
 }
 
 } // namespace detail
@@ -105,13 +76,7 @@ SettingField<T> setting_field(std::string_view name, M T::*member) {
   field.set_string = [member, name = field.name](T &obj, std::string_view s,
                                                  std::string &err) {
     M value{};
-    bool ok = true;
-    if constexpr (std::is_same_v<M, bool>)
-      ok = detail::parse_setting_bool(s, value);
-    else if constexpr (std::is_same_v<M, std::string>)
-      value = std::string(s);
-    else
-      ok = detail::parse_setting_number(s, value);
+    const bool ok = field_value::parse(s, value);
     if (!ok) {
       err = std::format("setting '{}': cannot parse '{}'", name, s);
       return false;
@@ -120,7 +85,7 @@ SettingField<T> setting_field(std::string_view name, M T::*member) {
     return true;
   };
   field.to_string = [member](const T &obj) {
-    return detail::format_setting_value(obj.*member);
+    return field_value::format(obj.*member);
   };
   return field;
 }
