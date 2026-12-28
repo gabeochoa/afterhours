@@ -18,6 +18,7 @@
 #include "entity_management.h"
 #include "fmt/format.h"
 #include "rendering.h"
+#include "text_measure.h"
 #include "rounded_corners.h"
 
 #include "imm_primitives.h"
@@ -474,7 +475,6 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
 /// @param config Component configuration
 ///
 /// Features:
-/// - Equal-width segments (expand) inside a Secondary track
 /// - Selected segment drawn as a Surface pill with Font text; inactive
 ///   segments are transparent with FontMuted text
 /// - Click another segment to select it; clicking the selected segment is a
@@ -505,8 +505,26 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
                                 "segmented_control");
   const std::string accessible_name = config.label;
   config.label = "";
+  const bool styled = config.segmented_style.has_value();
+  const SegmentedStyle style =
+      config.segmented_style.value_or(SegmentedStyle{});
+  const bool wrap = style.wrap;
+  const bool hug = style.sizing == SegmentedSizing::Hug;
+  const auto segment_disabled = [&](size_t i) {
+    return std::find(style.disabled_segments.begin(),
+                     style.disabled_segments.end(),
+                     i) != style.disabled_segments.end();
+  };
+  std::vector<size_t> enabled;
+  for (size_t i = 0; i < labels.size(); ++i)
+    if (!segment_disabled(i))
+      enabled.push_back(i);
+  const std::optional<float> previous_width =
+      entity.has<UIComponent>() &&
+              entity.get<UIComponent>().computed[Axis::X] > 0.f
+          ? std::optional<float>(entity.get<UIComponent>().computed[Axis::X])
+          : std::nullopt;
 
-  // Apply styling defaults if available
   if (config.size.is_default) {
     auto &styling_defaults = UIStylingDefaults::get();
     if (auto def = styling_defaults.find_component_config(
@@ -516,60 +534,226 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
       config.size = ComponentSize(percent(1.0f), pixels(40.f));
     }
   }
+  if (wrap && config.size.y_axis.dim != Dim::Pixels &&
+      config.size.y_axis.dim != Dim::ScreenPercent)
+    config.size.y_axis = pixels(40.f);
 
-  config.flex_direction = FlexDirection::Row;
+  const ScalingMode mode = config.scaling_mode.value_or(
+      ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode));
+  const auto definite = [&](const Size &size,
+                            float dimension) -> std::optional<float> {
+    if (size.dim != Dim::Pixels && size.dim != Dim::ScreenPercent)
+      return std::nullopt;
+    return resolve_to_pixels(size, dimension, mode, ctx.theme.ui_scale,
+                             ctx.screen_height);
+  };
+  // children() must not reuse last frame's packing as its width; it latches.
+  std::optional<float> available;
+  if (wrap) {
+    available = definite(config.size.x_axis, ctx.screen_width);
+    if (!available && config.size.x_axis.dim != Dim::Children)
+      available = previous_width;
+    if (const auto cap = definite(config.max_width, ctx.screen_width))
+      available = available ? std::min(*available, *cap) : cap;
+  }
+
   config.with_no_wrap();
-  config.with_color_usage(Theme::Usage::Secondary);
+  if (style.track)
+    config.with_custom_background(*style.track);
+  else
+    config.with_color_usage(Theme::Usage::Secondary);
   const bool user_padding = config.padding_explicitly_set;
   constexpr float TRACK_PAD = 3.f;
   if (!user_padding)
     config.with_padding(Padding::all(pixels(TRACK_PAD)));
+  const Padding track_padding = config.padding;
   Size segment_height = config.size.y_axis;
   if (!user_padding && config.size.y_axis.dim == Dim::Pixels)
     segment_height =
         pixels(std::max(1.f, config.size.y_axis.value - TRACK_PAD * 2.f));
+
+  const float segment_padding =
+      style.segment_padding.value_or(hug ? 10.f : ctx.theme.text_inset.x);
+  // Probe through button defaults below, so packed widths match layout.
+  ComponentConfig probe = ComponentConfig::inherit_from(config, "segmented");
+  probe.with_scaling_mode(mode); // inherit_from doesn't carry the mode
+  if (styled) {
+    probe.with_padding(Padding::all(pixels(0.f))).without_border();
+    if (hug || wrap || style.segment_padding)
+      probe.with_text_inset(segment_padding, ctx.theme.text_inset.y);
+  }
+  std::vector<float> widths(labels.size(), 0.f);
+  if (hug || wrap) {
+    ComponentConfig measured = probe;
+    measured.with_size(ComponentSize{Size{Dim::Text}, segment_height});
+    detail::overwrite_defaults(ctx, measured, ComponentType::Button, true);
+    std::string font_name = measured.font_name;
+    if (font_name != UIComponent::UNSET_FONT)
+      if (auto *fm = EntityHelper::get_singleton_cmp<FontManager>())
+        font_name = fm->resolve_weighted(font_name, measured.font_weight);
+    const float font_size = resolve_font_size(
+        measured.font_size, ctx.screen_height, mode, ctx.theme.ui_scale,
+        ctx.theme.text_scale);
+    const float spacing = 1.f + measured.letter_spacing.value_or(0.f);
+    for (size_t i = 0; i < labels.size(); ++i)
+      widths[i] =
+          measure_text_line(
+              pseudo_localize(std::string(labels[i]),
+                              UIStylingDefaults::get().pseudo_locale),
+              font_name, font_size, spacing)
+                  .x +
+              2.f * segment_padding * ctx.theme.ui_scale;
+    if (!hug)
+      std::fill(widths.begin(), widths.end(),
+                *std::max_element(widths.begin(), widths.end()));
+  }
+
+  const float track_pad_x =
+      definite(track_padding.left, ctx.screen_width).value_or(0.f) +
+      definite(track_padding.right, ctx.screen_width).value_or(0.f);
+  const float gap =
+      definite(style.segment_gap, ctx.screen_width).value_or(0.f);
+  std::vector<std::vector<size_t>> lines;
+  if (wrap && available.has_value()) {
+    const float capacity = std::max(1.f, *available - track_pad_x);
+    float used = 0.f;
+    for (size_t i = 0; i < labels.size(); ++i) {
+      if (lines.empty() || used + widths[i] > capacity) {
+        lines.push_back({});
+        used = 0.f;
+      }
+      lines.back().push_back(i);
+      used += widths[i] + gap;
+    }
+  } else {
+    lines.push_back({});
+    for (size_t i = 0; i < labels.size(); ++i)
+      lines.back().push_back(i);
+  }
+
+  ComponentConfig track_template = config;
+  if (wrap) {
+    config.flex_direction = FlexDirection::Column;
+    config.size.y_axis = children();
+    config.with_transparent_bg()
+        .with_padding(Padding::all(pixels(0.f)))
+        .with_gap(style.line_gap)
+        .without_border();
+  } else {
+    config.flex_direction = FlexDirection::Row;
+    if (styled)
+      config.with_gap(style.segment_gap);
+  }
   init_component(ctx, ep_pair, config, ComponentType::SegmentedControl, false,
                  "segmented_control");
-  HasTray &tray = detail::init_widget_tray(entity, config.disabled);
+  HasTray &tray =
+      detail::init_widget_tray(entity, config.disabled || enabled.empty());
+  tray.navigable_descendants = wrap;
+  tray.navigation_direction = FlexDirection::Row;
+
   bool changed = false;
-  if (tray.navigation_delta != 0 && !config.disabled) {
+  if (tray.navigation_delta != 0 && !config.disabled && !enabled.empty()) {
+    const int direction = tray.navigation_delta > 0 ? 1 : -1;
     const int count = static_cast<int>(labels.size());
-    const int next =
-        (static_cast<int>(selected_index) + tray.navigation_delta % count +
-         count) %
-        count;
-    changed = next != static_cast<int>(selected_index);
-    selected_index = static_cast<size_t>(next);
+    size_t at = selected_index;
+    for (int step = 0; step < std::abs(tray.navigation_delta); ++step)
+      do {
+        at = static_cast<size_t>(
+            (static_cast<int>(at) + direction + count) % count);
+      } while (segment_disabled(at));
+    changed = at != selected_index;
+    selected_index = at;
   }
   tray.navigation_delta = 0;
+  // tray index counts navigable children; selected_index counts labels.
+  const auto tray_index = [&]() {
+    for (size_t i = 0; i < enabled.size(); ++i)
+      if (enabled[i] >= selected_index)
+        return static_cast<int>(i);
+    return enabled.empty() ? 0 : static_cast<int>(enabled.size() - 1);
+  };
+  tray.selection_index = tray_index();
   const size_t current = selected_index;
-  tray.selection_index = static_cast<int>(current);
-  for (size_t i = 0; i < labels.size(); ++i) {
-    bool is_selected = (i == current);
-    auto segment_config =
-        ComponentConfig::inherit_from(
-            config, fmt::format("segmented_control_segment_{}", i))
-            .with_size(ComponentSize{expand(), segment_height})
-            .with_label(std::string(labels[i]))
-            .with_custom_background(is_selected ? ctx.theme.surface
-                                                : colors::transparent())
-            .with_custom_text_color(is_selected ? ctx.theme.font
-                                                : ctx.theme.font_muted)
-            .with_align_items(AlignItems::Center)
-            .with_justify_content(JustifyContent::Center)
-            .with_text_overflow(TextOverflow::Ellipsis);
+
+  const float adaptive =
+      mode == ScalingMode::Adaptive ? ctx.theme.ui_scale : 1.f;
+  const auto build_segment = [&](size_t i, Entity &into) {
+    const bool is_selected = (i == current);
+    ComponentConfig segment_config = probe;
+    segment_config.with_debug_name(
+        fmt::format("segmented_control_segment_{}", i));
+    Size width = expand();
+    if (hug)
+      width = Size{Dim::Text};
+    else if (wrap) // real pixels; Adaptive would scale pixels() again
+      width = pixels(widths[i] / adaptive);
+    segment_config.with_size(ComponentSize{width, segment_height})
+        .with_label(std::string(labels[i]))
+        .with_custom_background(is_selected
+                                    ? style.selection.value_or(
+                                          ctx.theme.surface)
+                                    : colors::transparent())
+        .with_custom_text_color(
+            is_selected ? style.selected_text.value_or(ctx.theme.font)
+                        : style.unselected_text.value_or(ctx.theme.font_muted))
+        .with_align_items(AlignItems::Center)
+        .with_justify_content(JustifyContent::Center)
+        .with_text_overflow(TextOverflow::Ellipsis)
+        .with_disabled(config.disabled || segment_disabled(i));
+    if (hug || wrap)
+      segment_config.with_skip_grid_snap(true);
+    if (wrap && available.has_value() && hug)
+      segment_config.with_max_width(
+          pixels(std::max(1.f, *available - track_pad_x) / adaptive));
     if (config.rounded_corners)
       segment_config.with_rounded_corners(*config.rounded_corners);
-    auto segment = button(ctx, mk(entity, i), segment_config);
+    // Keyed to root, built into its line, so a moved segment keeps its entity.
+    auto keyed = mk(entity, static_cast<EntityID>(i));
+    auto segment =
+        button(ctx, EntityParent{keyed.first, std::ref(into)}, segment_config);
+    segment.ent().template get<UIComponent>().set_parent(into.id);
     segment.ent().template addComponentIfMissing<SkipWhenTabbing>();
     segment.ent().template removeComponentIfExists<InFocusCluster>();
-    if (segment && !config.disabled && !is_selected) {
+    if (segment && !config.disabled && !segment_disabled(i) && !is_selected) {
       selected_index = i;
       changed = true;
     }
+  };
+
+  if (!wrap) {
+    for (size_t i : lines.front())
+      build_segment(i, entity);
+  } else {
+    for (size_t line = 0; line < lines.size(); ++line) {
+      ComponentConfig line_config = ComponentConfig::inherit_from(
+          track_template, fmt::format("segmented_control_line_{}", line));
+      line_config.with_size(ComponentSize{children(), children()})
+          .with_padding(track_padding)
+          .with_flex_direction(FlexDirection::Row)
+          .with_no_wrap()
+          .with_gap(style.segment_gap)
+          .with_skip_grid_snap(true)
+          .with_align_items(AlignItems::Center);
+      if (track_template.color_usage == Theme::Usage::Custom &&
+          track_template.custom_color.has_value())
+        line_config.with_custom_background(track_template.custom_color.value());
+      else
+        line_config.with_color_usage(Theme::Usage::Secondary);
+      if (track_template.rounded_corners)
+        line_config.with_rounded_corners(*track_template.rounded_corners);
+      if (track_template.border_config.has_value())
+        line_config.border_config = track_template.border_config;
+      line_config.disabled = config.disabled;
+      line_config.with_scaling_mode(mode);
+      auto track = div(ctx, mk(entity, static_cast<EntityID>(1000 + line)),
+                       line_config);
+      track.ent().template addComponentIfMissing<SkipWhenTabbing>();
+      for (size_t i : lines[line])
+        build_segment(i, track.ent());
+    }
   }
 
-  tray.selection_index = static_cast<int>(selected_index);
+  tray.selection_index = tray_index();
   detail::apply_accessibility(entity, config, AccessibleRole::Tab,
                               accessible_name,
                               std::string(labels[selected_index]));

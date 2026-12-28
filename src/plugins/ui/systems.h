@@ -1295,22 +1295,26 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
     if (!component.was_rendered_to_screen)
       return;
 
-    // Rebuild navigable children list each frame
     tray.navigable_children.clear();
-    for (auto child_id : component.children) {
-      auto child_opt = UICollectionHolder::getEntityForID(child_id);
-      if (!child_opt.has_value())
-        continue;
-      Entity &child = child_opt.asE();
-      // Mark all children as skip-tabbing
-      child.addComponentIfMissing<SkipWhenTabbing>();
-      // Only navigable if it has a click listener and is rendered
-      if (child.has<HasClickListener>() && child.has<UIComponent>() &&
-          child.get<UIComponent>().was_rendered_to_screen &&
-          !is_disabled(child)) {
-        tray.navigable_children.push_back(child_id);
+    const auto collect = [&](auto &&self, const UIComponent &parent,
+                             int depth) -> void {
+      for (auto child_id : parent.children) {
+        auto child_opt = UICollectionHolder::getEntityForID(child_id);
+        if (!child_opt.has_value())
+          continue;
+        Entity &child = child_opt.asE();
+        child.addComponentIfMissing<SkipWhenTabbing>();
+        const bool clickable =
+            child.has<HasClickListener>() && child.has<UIComponent>() &&
+            child.get<UIComponent>().was_rendered_to_screen;
+        if (clickable && !is_disabled(child))
+          tray.navigable_children.push_back(child_id);
+        if (tray.navigable_descendants && depth < 8 && !clickable &&
+            !child.has<HasTray>() && child.has<UIComponent>())
+          self(self, child.get<UIComponent>(), depth + 1);
       }
-    }
+    };
+    collect(collect, component, 0);
 
     if (tray.navigable_children.empty())
       return;
@@ -1340,7 +1344,8 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
       return;
 
     // Determine axis from flex direction
-    bool horizontal = (component.flex_direction == FlexDirection::Row);
+    bool horizontal = (tray.navigation_direction.value_or(
+                           component.flex_direction) == FlexDirection::Row);
 
     // Arrow key navigation with key repeat
     auto fwd = horizontal ? InputAction::WidgetRight : InputAction::WidgetDown;
