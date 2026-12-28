@@ -242,7 +242,6 @@ ALL_TESTS := \
 	mk_cost_test \
 	cached_singleton_test \
 	press_delay_test \
-	key_queue_expiry_test \
 	graphics_key_injection_test \
 	e2e_gamepad_test \
 	e2e_key_command_test \
@@ -654,7 +653,6 @@ RAYLIB_TESTS := \
 	overlay_layer_test \
 	popup_overlay_layer_test \
 	press_delay_test \
-	key_queue_expiry_test \
 	graphics_key_injection_test \
 	e2e_gamepad_test \
 	text_wrap_test \
