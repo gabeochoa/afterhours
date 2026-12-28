@@ -32,6 +32,24 @@ enum struct TransitionKind {
   COUNT,
 };
 
+namespace transition_detail {
+// Full-texture source rect with the bottom-up flip baked in.
+inline RectangleType flip_src(float w, float h) {
+  return RectangleType{0.f, 0.f, w, -h};
+}
+inline std::uint8_t u8(float a) {
+  return static_cast<std::uint8_t>(255.f * std::clamp(a, 0.f, 1.f));
+}
+inline void blit(const graphics::RenderTextureType &rt, RectangleType dest,
+                 int width, int height, float alpha) {
+  draw_texture_pro(texture_of(rt),
+                   flip_src(static_cast<float>(width),
+                            static_cast<float>(height)),
+                   dest, Vector2Type{0.f, 0.f}, 0.f,
+                   Color{255, 255, 255, u8(alpha)});
+}
+} // namespace transition_detail
+
 class ScreenTransition {
 public:
   void init(int w, int h) {
@@ -97,7 +115,7 @@ public:
     begin_texture_mode(snapshot_);
     graphics::clear_background(Color{0, 0, 0, 255});
     draw_texture_pro(outgoing,
-                     flip_src(static_cast<float>(outgoing.width),
+                     transition_detail::flip_src(static_cast<float>(outgoing.width),
                               static_cast<float>(outgoing.height)),
                      dst, Vector2Type{0.f, 0.f}, 0.f, colors::WHITE);
     end_texture_mode();
@@ -131,22 +149,9 @@ public:
   }
 
 private:
-  // Full-texture source rect with the bottom-up flip baked in.
-  static RectangleType flip_src(float w, float h) {
-    return RectangleType{0.f, 0.f, w, -h};
-  }
-  static std::uint8_t u8(float a) {
-    return static_cast<std::uint8_t>(
-        255.f * std::clamp(a, 0.f, 1.f));
-  }
-
   // Blit the whole snapshot over dest at the given alpha (0..1).
   void blit_prev(RectangleType dest, float alpha) const {
-    draw_texture_pro(detail::snapshot_texture(snapshot_),
-                     flip_src(static_cast<float>(width_),
-                              static_cast<float>(height_)),
-                     dest, Vector2Type{0.f, 0.f}, 0.f,
-                     Color{255, 255, 255, u8(alpha)});
+    transition_detail::blit(snapshot_, dest, width_, height_, alpha);
   }
 
   // Outgoing shown, ramps to black by the midpoint, then black ramps off
@@ -154,9 +159,9 @@ private:
   void draw_fade_to_black(RectangleType dest, float t) const {
     if (t < 0.5f) {
       blit_prev(dest, 1.f);
-      draw_rectangle(dest, Color{0, 0, 0, u8(t * 2.f)});
+      draw_rectangle(dest, Color{0, 0, 0, transition_detail::u8(t * 2.f)});
     } else {
-      draw_rectangle(dest, Color{0, 0, 0, u8((1.f - t) * 2.f)});
+      draw_rectangle(dest, Color{0, 0, 0, transition_detail::u8((1.f - t) * 2.f)});
     }
   }
 
@@ -170,24 +175,9 @@ private:
     const RectangleType src{t * tw, 0.f, keep * tw, -th};
     const RectangleType dst{dest.x + t * dest.width, dest.y,
                             keep * dest.width, dest.height};
-    draw_texture_pro(detail::snapshot_texture(snapshot_), src, dst,
+    draw_texture_pro(texture_of(snapshot_), src, dst,
                      Vector2Type{0.f, 0.f}, 0.f, colors::WHITE);
   }
-
-  struct detail {
-    static TextureType snapshot_texture(const graphics::RenderTextureType &rt) {
-#if defined(AFTER_HOURS_USE_RAYLIB)
-      return rt.texture;
-#elif defined(AFTER_HOURS_SOKOL)
-      return TextureType{static_cast<float>(rt.width),
-                         static_cast<float>(rt.height), rt.color_img_id,
-                         rt.tex_view_id, rt.sampler_id};
-#else
-      (void)rt;
-      return TextureType{};
-#endif
-    }
-  };
 
   graphics::RenderTextureType snapshot_{};
   int width_ = 0;
@@ -208,17 +198,16 @@ public:
   };
 
   void init(int w, int h) {
-    if (loaded_) shutdown();
-    outgoing_target_ = load_render_texture(w, h);
-    incoming_target_ = load_render_texture(w, h);
+    outgoing_target_.ensure(w, h);
+    incoming_target_.ensure(w, h);
     width_ = w;
     height_ = h;
     loaded_ = true;
   }
   void shutdown() {
     if (!loaded_) return;
-    unload_render_texture(outgoing_target_);
-    unload_render_texture(incoming_target_);
+    outgoing_target_.reset();
+    incoming_target_.reset();
     loaded_ = false;
   }
 
@@ -280,7 +269,7 @@ private:
     for (auto [target, scene] :
          {std::pair{&outgoing_target_, &outgoing_},
           std::pair{&incoming_target_, &incoming_}}) {
-      begin_texture_mode(*target);
+      begin_texture_mode(target->rt);
       graphics::clear_background(Color{0, 0, 0, 255});
       if (scene->draw) scene->draw();
       end_texture_mode();
@@ -288,23 +277,14 @@ private:
     return true;
   }
   void composite(RectangleType dest) {
-    const auto blit = [&](graphics::RenderTextureType &rt, float alpha) {
-      draw_texture_pro(
-          texture_of(rt),
-          RectangleType{0.f, 0.f, static_cast<float>(width_),
-                        -static_cast<float>(height_)},
-          dest, Vector2Type{0.f, 0.f}, 0.f,
-          Color{255, 255, 255,
-                static_cast<std::uint8_t>(
-                    255.f * std::clamp(alpha, 0.f, 1.f))});
-    };
-    blit(incoming_target_, 1.f);
-    blit(outgoing_target_, outgoing_alpha());
+    transition_detail::blit(incoming_target_.rt, dest, width_, height_, 1.f);
+    transition_detail::blit(outgoing_target_.rt, dest, width_, height_,
+                            outgoing_alpha());
   }
 
   Scene outgoing_, incoming_;
   std::function<void()> on_finished_;
-  graphics::RenderTextureType outgoing_target_{}, incoming_target_{};
+  RenderTarget outgoing_target_, incoming_target_;
   int width_ = 0, height_ = 0;
   float elapsed_ = 0.f, duration_ = 0.f;
   bool active_ = false, loaded_ = false, begun_ = false;
