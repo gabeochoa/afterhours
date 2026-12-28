@@ -123,13 +123,11 @@ void apply_anchor_toggle(Ctx &ctx, HasMenuState *state, Entity &anchor,
   } else if (state->anchor_press_ended) {
     state->anchor_press_began_while_open = state->anchor_press_ended = false;
   }
-  if (ctx.mouse.just_pressed) {
-    if (!state->anchor_press_began_while_open) {
-      state->anchor_press_began_while_open =
-          open && state->was_open_last_frame && !disabled &&
-          is_point_inside_entity_tree(anchor.id, ctx.mouse.pos);
-      state->anchor_press_ended = false;
-    }
+  if (ctx.mouse.just_pressed && !state->anchor_press_began_while_open) {
+    state->anchor_press_began_while_open =
+        open && state->was_open_last_frame && !disabled &&
+        is_point_inside_entity_tree(anchor.id, ctx.mouse.pos);
+    state->anchor_press_ended = false;
   }
   if (ctx.mouse.just_released && state->anchor_press_began_while_open)
     state->anchor_press_ended = true;
@@ -444,8 +442,7 @@ int dropdown_menu(HasUIContext auto &ctx, EntityParent ep_pair,
                  .with_label(label));
 
   auto menu_pair = mk(entity, 1);
-  auto [menu_entity, menu_parent] = deref(menu_pair);
-  (void)menu_parent;
+  Entity &menu_entity = deref(menu_pair).first;
   detail::apply_anchor_toggle(
       ctx, &menu_entity.template addComponentIfMissing<HasMenuState>(),
       trigger.ent(), open);
@@ -549,8 +546,7 @@ inline ElementResult
 popover(HasUIContext auto &ctx, EntityParent ep_pair, Entity &anchor,
         bool &open, overlay::Placement preferred = overlay::Placement::Below,
         ComponentConfig config = ComponentConfig()) {
-  auto [entity, parent] = deref(ep_pair);
-  (void)parent;
+  Entity &entity = deref(ep_pair).first;
   detail::apply_anchor_toggle(
       ctx,
       entity.template has<HasMenuState>()
