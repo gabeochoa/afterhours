@@ -240,49 +240,41 @@ extern "C" int metal_live_resize_drag_start(int dw, int dh, int steps,
     d.start_w = d.end_w = static_cast<int>(content.width);
     d.start_h = d.end_h = static_cast<int>(content.height);
   }
-  NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-  d.observers[0] = [center
-      addObserverForName:NSWindowWillStartLiveResizeNotification
-                  object:window
-                   queue:nil
-              usingBlock:^(NSNotification *) {
-                LiveDrag &x = live_drag();
-                std::lock_guard<std::mutex> g(x.mu);
-                x.started = true;
-              }];
-  d.observers[1] = [center
-      addObserverForName:NSWindowDidResizeNotification
-                  object:window
-                   queue:nil
-              usingBlock:^(NSNotification *) {
-                LiveDrag &x = live_drag();
-                std::lock_guard<std::mutex> g(x.mu);
-                if (!x.started || x.ended)
-                  return;
-                const NSSize content = [[window contentView] frame].size;
-                const int w = static_cast<int>(content.width);
-                const int h = static_cast<int>(content.height);
-                if (!x.steps.empty() && x.steps.back().w == w &&
-                    x.steps.back().h == h)
-                  return;
-                x.steps.push_back({w, h, live_resize_draw_count()});
-                x.end_w = w;
-                x.end_h = h;
-              }];
-  d.observers[2] = [center
-      addObserverForName:NSWindowDidEndLiveResizeNotification
-                  object:window
-                   queue:nil
-              usingBlock:^(NSNotification *) {
-                LiveDrag &x = live_drag();
-                std::lock_guard<std::mutex> g(x.mu);
-                x.ended = true;
-                x.running = false;
-                x.draws_at_end = live_resize_draw_count();
-                const NSSize content = [[window contentView] frame].size;
-                x.end_w = static_cast<int>(content.width);
-                x.end_h = static_cast<int>(content.height);
-              }];
+  const auto observe = [&](NSNotificationName name, auto &&fn) {
+    return [[NSNotificationCenter defaultCenter]
+        addObserverForName:name
+                    object:window
+                     queue:nil
+                usingBlock:^(NSNotification *) {
+                  LiveDrag &x = live_drag();
+                  std::lock_guard<std::mutex> g(x.mu);
+                  fn(x);
+                }];
+  };
+  d.observers[0] = observe(NSWindowWillStartLiveResizeNotification,
+                           [](LiveDrag &x) { x.started = true; });
+  d.observers[1] = observe(NSWindowDidResizeNotification, [&](LiveDrag &x) {
+    if (!x.started || x.ended)
+      return;
+    const NSSize content = [[window contentView] frame].size;
+    const int w = static_cast<int>(content.width);
+    const int h = static_cast<int>(content.height);
+    if (!x.steps.empty() && x.steps.back().w == w && x.steps.back().h == h)
+      return;
+    x.steps.push_back({w, h, live_resize_draw_count()});
+    x.end_w = w;
+    x.end_h = h;
+  });
+  d.observers[2] = observe(NSWindowDidEndLiveResizeNotification,
+                           [&](LiveDrag &x) {
+                             x.ended = true;
+                             x.running = false;
+                             x.draws_at_end = live_resize_draw_count();
+                             const NSSize content =
+                                 [[window contentView] frame].size;
+                             x.end_w = static_cast<int>(content.width);
+                             x.end_h = static_cast<int>(content.height);
+                           });
 
   const NSRect frame = [window frame];
   const NSPoint corner = NSMakePoint(NSMaxX(frame) - 3.0, NSMinY(frame) + 3.0);
