@@ -521,6 +521,9 @@ struct Theme {
   // floor is separate and still clamps.
   float min_font_size_warn_720p = 0.f;
 
+  // Runtime stripe; off draws nothing.
+  bool show_layout_violations = false;
+
   // ===== Font configuration =====
   // Per-language font configuration
   std::map<translation::Language, FontConfig> language_fonts;
