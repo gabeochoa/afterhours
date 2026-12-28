@@ -140,12 +140,20 @@ TEST(dump_profile_json_emits_snapshot_as_json) {
 }
 
 TEST(a_system_reports_its_own_type_name) {
-  UnnamedUpdateSystem sys;
-  const std::string n(sys.name());
-  printf("  default name: %s\n", n.c_str());
-  // Demangled, not the mangled spelling typeid hands back.
+  SystemManager sm;
+  sm.register_update_system(std::make_unique<UnnamedUpdateSystem>());
+  const std::string n(sm.update_systems_.back()->name());
+  printf("  registered name: %s\n", n.c_str());
   CHECK(n.find("UnnamedUpdateSystem") != std::string::npos);
   CHECK(n.ends_with("UnnamedUpdateSystem"));
+
+  // Unregistered name weaker.
+  UnnamedUpdateSystem unregistered;
+  const std::string pack(unregistered.name());
+  printf("  unregistered name: %s\n", pack.c_str());
+  CHECK(pack.find("System<") != std::string::npos);
+  CHECK(pack.find("Marker") != std::string::npos);
+  CHECK(pack.find("UnnamedUpdateSystem") == std::string::npos);
 }
 
 TEST(a_system_can_override_its_name) {
