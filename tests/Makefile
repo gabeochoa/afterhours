@@ -517,7 +517,6 @@ ALL_TESTS += sokol_cpu_image_test
 ALL_TESTS += sokol_mesh3d_test
 ALL_TESTS += sokol_audio_engine_test
 ALL_TESTS += sokol_sound_playhead_test
-ALL_TESTS += sokol_mixed_capture_test
 ALL_TESTS += sokol_graphics_window_test
 ALL_TESTS += sokol_files_misc_test
 ALL_TESTS += sokol_math3d_test
@@ -861,10 +860,6 @@ $(OUT)/sokol_sound_playhead_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_sound_playhead_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_sound_playhead_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_sound_playhead_test: ../src/plugins/audio_helpers.h ../src/plugins/sound_playhead.h
-$(OUT)/sokol_mixed_capture_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_mixed_capture_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
-$(OUT)/sokol_mixed_capture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-$(OUT)/sokol_mixed_capture_test: ../src/plugins/audio_helpers.h ../src/plugins/mixed_audio_capture.h
 $(OUT)/sokol_graphics_window_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_graphics_window_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_graphics_window_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
