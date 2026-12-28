@@ -507,7 +507,8 @@ lighting_zones_test \
 	corner_geometry_test \
 	path_test \
 	rounded_radius_test \
-	gaussian_shadow_test
+	gaussian_shadow_test \
+	focus_ring_style_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
@@ -704,7 +705,8 @@ RAYLIB_TESTS := \
 	corner_geometry_test \
 	path_test \
 	rounded_radius_test \
-	gaussian_shadow_test
+	gaussian_shadow_test \
+	focus_ring_style_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
