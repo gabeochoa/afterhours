@@ -133,12 +133,6 @@ void apply_anchor_toggle(Ctx &ctx, HasMenuState *state, Entity &anchor,
     state->anchor_press_ended = true;
 }
 
-inline RectangleType anchor_screen_rect(const Entity &anchor) {
-  RectangleType rect = anchor.get<UIComponent>().rect();
-  if (anchor.has<HasUIModifiers>())
-    rect = anchor.get<HasUIModifiers>().apply_modifier(rect);
-  return ui::detail::apply_ancestor_transform(anchor, rect);
-}
 } // namespace detail
 
 // The shared list. `anchor` is what it opens against, in screen space.
@@ -553,7 +547,7 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair, Entity &anchor,
           ? &entity.template get<HasMenuState>()
           : nullptr,
       anchor, open);
-  return popover(ctx, ep_pair, detail::anchor_screen_rect(anchor), open,
+  return popover(ctx, ep_pair, ui::detail::on_draw_rect(anchor), open,
                  preferred, config);
 }
 
