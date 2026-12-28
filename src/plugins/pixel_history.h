@@ -27,9 +27,6 @@ struct PixelRect {
   int height = 0;
 
   bool empty() const { return width <= 0 || height <= 0; }
-  bool contains(int px, int py) const {
-    return px >= x && py >= y && px < x + width && py < y + height;
-  }
   bool operator==(const PixelRect &) const = default;
 };
 
@@ -142,19 +139,14 @@ struct AppliedPixelEdit {
 };
 
 struct PixelHistory {
-  static constexpr std::size_t MAX_BYTES = 32u * 1024 * 1024;
-  static constexpr std::size_t MAX_ENTRIES = 64;
-
-  std::size_t max_bytes = MAX_BYTES;
-  std::size_t max_entries = MAX_ENTRIES;
+  std::size_t max_bytes = 32u * 1024 * 1024;
+  std::size_t max_entries = 64;
   std::deque<PixelPatch> undo_stack;
   std::deque<PixelPatch> redo_stack;
 
-  bool edit_open() const { return open_gesture.has_value(); }
-  std::optional<int> gesture_layer() const {
-    return open_gesture ? std::optional{open_gesture->layer} : std::nullopt;
+  bool can_undo() const {
+    return !undo_stack.empty() || open_gesture.has_value();
   }
-  bool can_undo() const { return !undo_stack.empty() || edit_open(); }
   bool can_redo() const { return !redo_stack.empty(); }
   const PixelPatch *next_undo() const {
     return undo_stack.empty() ? nullptr : &undo_stack.back();
@@ -210,12 +202,6 @@ struct PixelHistory {
     finish_edit(buffer);
     return apply(redo_stack, undo_stack, buffer, true);
   }
-  void clear() {
-    open_gesture.reset();
-    undo_stack.clear();
-    redo_stack.clear();
-  }
-
   static PixelRect changed_rect(const PixelBuffer &before,
                                 const PixelBuffer &after) {
     if (!before.valid() || !after.valid() || before.width != after.width ||
@@ -306,7 +292,9 @@ inline std::vector<float> row_crossings(std::span<const LassoPoint> loop,
   return crossings;
 }
 
-inline PixelRect stamp_lasso(PixelBuffer &buffer, LassoSelection &sel,
+}
+
+inline PixelRect move_lasso(PixelBuffer &buffer, LassoSelection &sel,
                              int offset_x, int offset_y) {
   if (!sel.alive || !buffer.valid() || buffer.width != sel.base.width ||
       buffer.height != sel.base.height)
@@ -341,8 +329,6 @@ inline PixelRect stamp_lasso(PixelBuffer &buffer, LassoSelection &sel,
   sel.offset_x = offset_x;
   sel.offset_y = offset_y;
   return dirty;
-}
-
 }
 
 // Only alpha lifts; the buffer is unchanged until a move.
@@ -405,20 +391,15 @@ lift_lasso(const PixelBuffer &buffer, std::span<const LassoPoint> loop) {
   return sel;
 }
 
-inline PixelRect move_lasso(PixelBuffer &buffer, LassoSelection &sel,
-                            int offset_x, int offset_y) {
-  return detail::stamp_lasso(buffer, sel, offset_x, offset_y);
-}
-
 inline PixelRect commit_lasso(PixelBuffer &buffer, LassoSelection &sel,
                               int offset_x, int offset_y) {
-  PixelRect dirty = detail::stamp_lasso(buffer, sel, offset_x, offset_y);
+  PixelRect dirty = move_lasso(buffer, sel, offset_x, offset_y);
   sel.alive = false;
   return dirty;
 }
 
 inline PixelRect cancel_lasso(PixelBuffer &buffer, LassoSelection &sel) {
-  PixelRect dirty = detail::stamp_lasso(buffer, sel, 0, 0);
+  PixelRect dirty = move_lasso(buffer, sel, 0, 0);
   sel.alive = false;
   return dirty;
 }
