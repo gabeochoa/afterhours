@@ -2,7 +2,6 @@
 
 #include <atomic>
 #include <cmath>
-#include <numbers>
 #include <functional>
 #include <string>
 #include <unordered_map>
@@ -58,7 +57,6 @@ struct TreeRowInfo {
 
 struct HasTreeChevronState : BaseComponent {
   motion::AnimatedValue<float> angle;
-  bool primed = false;
 };
 
 template <typename T> struct TreeViewConfig {
@@ -125,10 +123,6 @@ void render_tree_node(HasUIContext auto &ctx, Entity &scroll_entity,
   float chevron = expanded ? 90.f : 0.f;
   if (view_config.animate_chevron && expandable) {
     auto &cs = row.ent().template addComponentIfMissing<HasTreeChevronState>();
-    if (!cs.primed) {
-      cs.primed = true;
-      cs.angle.snap(chevron);
-    }
     cs.angle.set(chevron,
                  motion::ease(std::max(view_config.chevron_seconds, 0.f),
                               motion::ease_out_strong()));
@@ -158,11 +152,8 @@ void render_tree_node(HasUIContext auto &ctx, Entity &scroll_entity,
              r.height - 2.f * inset},
             polyline::ChevronDirection::Right);
         const Vector2Type c{r.x + r.width / 2.f, r.y + r.height / 2.f};
-        const float rad = chevron * std::numbers::pi_v<float> / 180.f;
-        const float cs = std::cos(rad), sn = std::sin(rad);
-        auto turn = [&](Vector2Type q) {
-          return Vector2Type{c.x + (q.x - c.x) * cs - (q.y - c.y) * sn,
-                             c.y + (q.x - c.x) * sn + (q.y - c.y) * cs};
+        const auto turn = [&](Vector2Type q) {
+          return ui::detail::rotate_point_around(q, c, chevron);
         };
         polyline::draw_chevron({turn(pts.first), turn(pts.tip), turn(pts.second)},
                                2.f, ink);

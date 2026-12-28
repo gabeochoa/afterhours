@@ -287,7 +287,6 @@ ElementResult settings_row(HasUIContext auto &ctx, EntityParent ep_pair,
 
 struct HasSplitPaneState : BaseComponent {
   motion::AnimatedValue<float> displayed;
-  bool primed = false;
 };
 
 namespace detail {
@@ -313,10 +312,6 @@ split_pane_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
   if (const RatioMotion *rm = extensions_of<RatioMotion>(config)) {
     pane_state =
         &container.ent().template addComponentIfMissing<HasSplitPaneState>();
-    if (!pane_state->primed) {
-      pane_state->primed = true;
-      pane_state->displayed.snap(ratio);
-    }
     pane_state->displayed.set(
         ratio, motion::ease(std::max(rm->seconds, 0.f),
                             motion::ease_in_out_strong()));
