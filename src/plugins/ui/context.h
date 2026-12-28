@@ -457,6 +457,27 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return true;
   }
 
+  // The one parent-chain walk: visit returns false to stop early, and the
+  // result is false only when an id on the chain didn't resolve. Bounded,
+  // because a parent cycle shouldn't hang a frame.
+  template <typename Fn>
+  bool walk_parent_chain(EntityID id, Fn &&visit) const {
+    EntityID cur = id;
+    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
+      OptEntity opt = UICollectionHolder::getEntityForID(cur);
+      if (!opt.has_value())
+        return false;
+      Entity &entity = opt.asE();
+      if (!visit(entity) || !entity.has<UIComponent>())
+        return true;
+      const EntityID parent = entity.get<UIComponent>().parent;
+      if (parent == cur)
+        return true;
+      cur = parent;
+    }
+    return true;
+  }
+
   struct SemanticFocusMatch {
     SemanticFocusIdentity identity;
     EntityID bound_id = -1;
@@ -467,12 +488,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   semantic_focus_match(EntityID id) const {
     std::string control;
     bool proxy_control = false;
-    EntityID cur = id;
-    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
-      OptEntity opt = UICollectionHolder::getEntityForID(cur);
-      if (!opt.has_value())
-        return std::nullopt;
-      Entity &entity = opt.asE();
+    std::optional<SemanticFocusMatch> match;
+    walk_parent_chain(id, [&](Entity &entity) {
       std::string debug_name;
       if (entity.has<UIComponentDebug>() &&
           entity.get<UIComponentDebug>().type !=
@@ -480,26 +497,22 @@ template <typename InputAction> struct UIContext final : BaseComponent {
         debug_name = entity.get<UIComponentDebug>().name();
       if (control.empty())
         control = debug_name;
-      if (entity.has<FocusProxy>() && !proxy_control && !debug_name.empty()) {
+      if (entity.has<FocusProxy>() && !proxy_control &&
+          !debug_name.empty()) {
         control = debug_name;
         proxy_control = true;
       }
-      if (entity.has<HasSemanticFocusIdentity>()) {
-        const auto &bound = entity.get<HasSemanticFocusIdentity>();
-        SemanticFocusIdentity identity = bound.identity;
-        if (identity.control.empty())
-          identity.control = control;
-        return SemanticFocusMatch{std::move(identity), entity.id,
-                                  bound.region_fallback};
-      }
-      if (!entity.has<UIComponent>())
-        return std::nullopt;
-      const EntityID parent = entity.get<UIComponent>().parent;
-      if (parent == cur)
-        return std::nullopt;
-      cur = parent;
-    }
-    return std::nullopt;
+      if (!entity.has<HasSemanticFocusIdentity>())
+        return true;
+      const auto &bound = entity.get<HasSemanticFocusIdentity>();
+      SemanticFocusIdentity identity = bound.identity;
+      if (identity.control.empty())
+        identity.control = control;
+      match = SemanticFocusMatch{std::move(identity), entity.id,
+                                 bound.region_fallback};
+      return false;
+    });
+    return match;
   }
 
   [[nodiscard]] std::optional<SemanticFocusIdentity>
@@ -529,24 +542,13 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     if (component.should_hide || component.width() <= 0.f ||
         component.height() <= 0.f)
       return false;
-    EntityID cur = entity.id;
-    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
-      OptEntity opt = UICollectionHolder::getEntityForID(cur);
-      if (!opt.has_value())
-        return false;
-      Entity &ancestor = opt.asE();
-      if (ancestor.has_any<Inert, ShouldHide>() ||
-          (ancestor.has<UIComponent>() &&
-           ancestor.get<UIComponent>().should_hide))
-        return false;
-      if (!ancestor.has<UIComponent>())
-        break;
-      const EntityID parent = ancestor.get<UIComponent>().parent;
-      if (parent == cur)
-        break;
-      cur = parent;
-    }
-    return tab_focusable_without_gates(entity);
+    bool visible = true;
+    const bool resolved = walk_parent_chain(entity.id, [&](Entity &a) {
+      visible = !a.has_any<Inert, ShouldHide>() &&
+                !(a.has<UIComponent>() && a.get<UIComponent>().should_hide);
+      return visible;
+    });
+    return resolved && visible && tab_focusable_without_gates(entity);
   }
 
   SemanticFocusResult resolve_semantic_focus() {
@@ -932,17 +934,13 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       return false;
     if (e.template has_any<SkipWhenTabbing, DoesNotTakeFocus, ShouldHide>())
       return false;
-    EntityID cur_id = e.id;
-    for (int depth = 0; depth < 64 && cur_id >= 0; ++depth) {
-      OptEntity cur = UICollectionHolder::getEntityForID(cur_id);
-      if (!cur.valid())
-        break;
-      if (cur.asE().template has<Inert>())
-        return false;
-      if (!cur.asE().template has<UIComponent>())
-        break;
-      cur_id = cur.asE().template get<UIComponent>().parent;
-    }
+    bool inert = false;
+    walk_parent_chain(e.id, [&](Entity &a) {
+      inert = a.template has<Inert>();
+      return !inert;
+    });
+    if (inert)
+      return false;
     if (e.template is_missing<UIComponent>() ||
         e.template get<UIComponent>().skip_when_tabbing ||
         !e.template get<UIComponent>().was_rendered_to_screen)
@@ -983,19 +981,14 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   }
 
   [[nodiscard]] EntityID nearest_focus_scope(EntityID id) const {
-    EntityID cur = id;
-    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
-      OptEntity opt = UICollectionHolder::getEntityForID(cur);
-      if (!opt.valid())
-        return ROOT;
-      Entity &e = opt.asE();
-      if (e.template has<FocusScope>())
-        return e.id;
-      if (!e.template has<UIComponent>())
-        return ROOT;
-      cur = e.get<UIComponent>().parent;
-    }
-    return ROOT;
+    EntityID scope = ROOT;
+    walk_parent_chain(id, [&](Entity &e) {
+      if (!e.template has<FocusScope>())
+        return true;
+      scope = e.id;
+      return false;
+    });
+    return scope;
   }
 
   [[nodiscard]] std::vector<EntityID>
