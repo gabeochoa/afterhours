@@ -423,19 +423,6 @@ struct ClipPath {
   std::vector<Vector2Type> points;
 };
 
-inline bool clip_path_contains(const std::vector<Vector2Type> &points,
-                               Vector2Type p) {
-  bool inside = false;
-  for (size_t i = 0, j = points.empty() ? 0 : points.size() - 1;
-       i < points.size(); j = i++) {
-    const Vector2Type a = points[i], b = points[j];
-    if ((a.y > p.y) != (b.y > p.y) &&
-        p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x)
-      inside = !inside;
-  }
-  return inside;
-}
-
 struct HasClipPath : BaseComponent {
   ClipPath path;
   std::shared_ptr<RenderTarget> target;
