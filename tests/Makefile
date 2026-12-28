@@ -260,6 +260,7 @@ ALL_TESTS := \
 	e2e_audio_volume_disabled_test \
 	e2e_register_command_test \
 	e2e_screenshot_test \
+	e2e_screenshot_geometry_test \
 	e2e_expect_screenshot_test \
 	e2e_is_running_test \
 	e2e_defer_unknown_test \
@@ -544,6 +545,7 @@ RAYLIB_TESTS := \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
+	e2e_screenshot_geometry_test \
 	skeletal_test \
 	math3d_test \
 	drawing_helpers_3d_test \
@@ -762,6 +764,7 @@ $(OUT)/spatial_voice_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/audio_stream_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/audio_stream_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/json_test: $(YYJSON_OBJ)
+$(OUT)/e2e_screenshot_geometry_test: $(YYJSON_OBJ)
 $(OUT)/mcp_server_test: $(YYJSON_OBJ)
 $(OUT)/settings_comment_test: $(YYJSON_OBJ)
 $(OUT)/settings_table_test: $(YYJSON_OBJ)
