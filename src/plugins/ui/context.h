@@ -618,10 +618,9 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   void push_focus_return(std::string overlay,
                          std::function<bool()> still_valid = {}) {
-    if (std::any_of(focus_return_stack.begin(), focus_return_stack.end(),
-                    [&](const FocusReturnPoint &point) {
-                      return point.overlay == overlay;
-                    }))
+    if (std::ranges::find(focus_return_stack, overlay,
+                          &FocusReturnPoint::overlay) !=
+        focus_return_stack.end())
       return;
     std::optional<SemanticFocusRequest> request;
     if (pending_semantic_focus) {
@@ -638,11 +637,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   bool pop_focus_return(
       std::string_view overlay,
       FocusReturnDismissal dismissal = FocusReturnDismissal::Restore) {
-    const auto it = std::find_if(
-        focus_return_stack.begin(), focus_return_stack.end(),
-        [&](const FocusReturnPoint &point) {
-          return point.overlay == overlay;
-        });
+    const auto it = std::ranges::find(focus_return_stack, overlay,
+                                      &FocusReturnPoint::overlay);
     if (it == focus_return_stack.end())
       return false;
     const bool top = std::next(it) == focus_return_stack.end();
