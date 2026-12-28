@@ -8,11 +8,11 @@
 namespace afterhours {
 namespace texture_manager {
 
-#ifdef AFTER_HOURS_USE_RAYLIB
-using Rectangle = raylib::Rectangle;
-using Texture = raylib::Texture2D;
-using Color = raylib::Color;
+using Rectangle = RectangleType;
+using Texture = TextureType;
+using Color = ColorType;
 
+#ifdef AFTER_HOURS_USE_RAYLIB
 } // namespace texture_manager
 void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
                       Vector2Type origin, float rotation, ColorType tint,
@@ -27,10 +27,6 @@ inline void draw_texture_pro(const Texture sheet, const Rectangle frame,
                                  filter);
 }
 #else
-using Rectangle = RectangleType;
-using Texture = TextureType;
-using Color = ColorType;
-
 #if defined(AFTER_HOURS_SOKOL)
 } // namespace texture_manager
 void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
