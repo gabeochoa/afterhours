@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../../logging.h"
+#include "../../rect.h"
 
 namespace afterhours {
 namespace testing {
@@ -94,11 +95,11 @@ public:
                              int entity_id = -1) {
     if (text.empty() || w <= 0.f || h <= 0.f || clip_w <= 0.f || clip_h <= 0.f)
       return;
-    const float left = std::max(x, clip_x);
-    const float top = std::max(y, clip_y);
-    const float right = std::min(x + w, clip_x + clip_w);
-    const float bottom = std::min(y + h, clip_y + clip_h);
-    if (right - left < 1.f || bottom - top < 1.f) return;
+    const RectangleType clipped =
+        rect::intersection({x, y, w, h}, {clip_x, clip_y, clip_w, clip_h});
+    if (clipped.width < 1.f || clipped.height < 1.f) return;
+    const float left = clipped.x, top = clipped.y;
+    const float right = left + clipped.width, bottom = top + clipped.height;
     std::lock_guard<std::mutex> lock(mutex_);
     TextEntry entry;
     entry.text = text;
@@ -242,39 +243,35 @@ public:
   }
 
 private:
-  struct Rect {
-    float x, y, w, h;
-  };
-
   TextCoverage coverage_locked(const TextEntry &entry) const {
     if (entry.clipped_w <= 0.f || entry.clipped_h <= 0.f)
       return TextCoverage::Visible;
-    std::vector<Rect> surviving{
+    std::vector<RectangleType> surviving{
         {entry.clipped_x, entry.clipped_y, entry.clipped_w, entry.clipped_h}};
     bool touched = false;
     for (const Occluder &occluder : occluders_) {
       if (occluder.sequence <= entry.sequence) continue;
-      std::vector<Rect> next;
-      for (const Rect &rect : surviving) {
-        const float left = std::max(rect.x, occluder.x);
-        const float top = std::max(rect.y, occluder.y);
-        const float right = std::min(rect.x + rect.w, occluder.x + occluder.w);
-        const float bottom =
-            std::min(rect.y + rect.h, occluder.y + occluder.h);
-        if (right <= left || bottom <= top) {
-          next.push_back(rect);
+      std::vector<RectangleType> next;
+      for (const RectangleType &box : surviving) {
+        const RectangleType covered = rect::intersection(
+            box, {occluder.x, occluder.y, occluder.w, occluder.h});
+        if (rect::is_empty(covered)) {
+          next.push_back(box);
           continue;
         }
+        const float left = covered.x, top = covered.y;
+        const float right = left + covered.width;
+        const float bottom = top + covered.height;
         touched = true;
-        if (left > rect.x)
-          next.push_back({rect.x, rect.y, left - rect.x, rect.h});
-        if (right < rect.x + rect.w)
-          next.push_back({right, rect.y, rect.x + rect.w - right, rect.h});
-        if (top > rect.y)
-          next.push_back({left, rect.y, right - left, top - rect.y});
-        if (bottom < rect.y + rect.h)
+        if (left > box.x)
+          next.push_back({box.x, box.y, left - box.x, box.height});
+        if (right < box.x + box.width)
+          next.push_back({right, box.y, box.x + box.width - right, box.height});
+        if (top > box.y)
+          next.push_back({left, box.y, right - left, top - box.y});
+        if (bottom < box.y + box.height)
           next.push_back(
-              {left, bottom, right - left, rect.y + rect.h - bottom});
+              {left, bottom, right - left, box.y + box.height - bottom});
       }
       surviving = std::move(next);
       if (surviving.empty()) return TextCoverage::Occluded;
