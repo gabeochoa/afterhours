@@ -343,7 +343,6 @@ public:
       return before;
     }
     bool operator==(const iterator &other) const { return at == other.at; }
-    bool operator!=(const iterator &other) const { return at != other.at; }
   };
 
   [[nodiscard]] iterator begin() const { return {parts(), 0}; }
@@ -449,19 +448,9 @@ public:
     return compare(a, b) == 0;
   }
 
-  friend bool operator!=(const path &a, const path &b) { return !(a == b); }
-
-  friend bool operator<(const path &a, const path &b) {
-    return compare(a, b) < 0;
+  friend auto operator<=>(const path &a, const path &b) {
+    return compare(a, b) <=> 0;
   }
-
-  friend bool operator<=(const path &a, const path &b) {
-    return compare(a, b) <= 0;
-  }
-
-  friend bool operator>(const path &a, const path &b) { return b < a; }
-
-  friend bool operator>=(const path &a, const path &b) { return b <= a; }
 
 private:
   struct Roots {
@@ -1169,10 +1158,6 @@ public:
 
   bool operator==(const walk_iterator &other) const {
     return walk_.done && other.walk_.done;
-  }
-
-  bool operator!=(const walk_iterator &other) const {
-    return !(*this == other);
   }
 
 private:

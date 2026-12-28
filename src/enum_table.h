@@ -36,11 +36,6 @@ constexpr std::optional<std::size_t> find_index(const Entry<E> (&table)[N],
 }
 
 template <typename E, std::size_t N>
-constexpr std::size_t index_of(const Entry<E> (&table)[N], E value) {
-  return find_index(table, value).value_or(0);
-}
-
-template <typename E, std::size_t N>
 constexpr std::optional<E> from_name(const Entry<E> (&table)[N],
                                      std::string_view name) {
   for (const auto &entry : table)
