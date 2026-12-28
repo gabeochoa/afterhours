@@ -1114,12 +1114,9 @@ public:
     const auto &commands = buffer.commands();
     statistics.total_commands = commands.size();
 
-    active_clip_.reset();
-    active_blend_ = blend::current();
-    active_shader_.reset();
-    auto &active_clip = active_clip_;
-    auto &active_blend = active_blend_;
-    auto &active_shader = active_shader_;
+    active_clip.reset();
+    active_blend = blend::current();
+    active_shader.reset();
     size_t i = 0;
     while (i < commands.size()) {
       const auto &cmd = commands[i];
@@ -1406,9 +1403,9 @@ private:
     return records;
   }
   Stats statistics;
-  std::optional<std::array<int, 4>> active_clip_;
-  blend::Mode active_blend_ = blend::Mode::Alpha;
-  std::optional<graphics::ShaderType> active_shader_;
+  std::optional<std::array<int, 4>> active_clip;
+  blend::Mode active_blend = blend::Mode::Alpha;
+  std::optional<graphics::ShaderType> active_shader;
   std::vector<DrawBoundary> boundary_records;
   std::set<std::string> seen_textures;
   size_t same_state_run = 0;
@@ -1538,11 +1535,11 @@ private:
   void note_draw(bool binds_texture = false) {
 #if AFTERHOURS_ENABLE_PROFILING
     Submission submission = current_submission;
-    submission.clip = active_clip_;
-    submission.shader = active_shader_
-                            ? static_cast<std::uint64_t>(active_shader_->id)
+    submission.clip = active_clip;
+    submission.shader = active_shader
+                            ? static_cast<std::uint64_t>(active_shader->id)
                             : 0;
-    submission.blend = active_blend_;
+    submission.blend = active_blend;
     submission.separate = blend::current_separate();
     if (!binds_texture)
       submission.texture.clear();
