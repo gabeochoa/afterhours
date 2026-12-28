@@ -10,6 +10,9 @@
 #include "../../../vendor/magic_enum/magic_enum.hpp"
 #endif
 #include <algorithm>
+#include <array>
+#include <initializer_list>
+#include <span>
 #include <functional>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
@@ -467,13 +470,32 @@ struct HasGlow : BaseComponent {
 };
 
 // Border line style
-enum struct BorderStyle { Solid, Dotted };
+enum struct BorderStyle { Solid, Dotted, Dashed };
+
+// Logical pixels, max four pairs, fixed-size.
+struct BorderDashPattern {
+  static constexpr size_t MAX = 8;
+  std::array<float, MAX> lengths{};
+  unsigned char count = 0;
+
+  constexpr BorderDashPattern() = default;
+  constexpr BorderDashPattern(std::initializer_list<float> px) {
+    for (float v : px) {
+      if (count >= MAX)
+        break;
+      lengths[count++] = v;
+    }
+  }
+  std::span<const float> span() const { return {lengths.data(), count}; }
+  bool operator==(const BorderDashPattern &) const = default;
+};
 
 // Per-side border configuration
 struct BorderSide {
   Color color = Color{0, 0, 0, 0};
   Size thickness = pixels(0.0f);
   BorderStyle style = BorderStyle::Solid;
+  BorderDashPattern dash; // Dashed only
   bool has_border() const { return thickness.value > 0.0f && color.a > 0; }
 };
 
@@ -486,6 +508,10 @@ struct Border {
   static Border all(Color color, Size thickness,
                     BorderStyle style = BorderStyle::Solid) {
     BorderSide s{color, thickness, style};
+    return {s, s, s, s};
+  }
+  static Border all(Color color, Size thickness, BorderDashPattern dash) {
+    BorderSide s{color, thickness, BorderStyle::Dashed, dash};
     return {s, s, s, s};
   }
 
@@ -503,7 +529,10 @@ struct Border {
            colors_equal(bottom.color, left.color) &&
            top.thickness.value == right.thickness.value &&
            right.thickness.value == bottom.thickness.value &&
-           bottom.thickness.value == left.thickness.value;
+           bottom.thickness.value == left.thickness.value &&
+           top.style == right.style && right.style == bottom.style &&
+           bottom.style == left.style && top.dash == right.dash &&
+           right.dash == bottom.dash && bottom.dash == left.dash;
   }
 
   // Convenience accessors for uniform border (returns top side values)
