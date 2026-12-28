@@ -59,7 +59,13 @@ inline float row_height(HasUIContext auto &ctx, const ComponentConfig &config) {
   return std::max(px, 28.f * static_cast<float>(px <= 0.f));
 }
 
-inline float button_pad(HasUIContext auto &ctx, Axis axis) {
+// What the button will actually be padded by, in the order init decides
+// it: this config, a registered Button default, then the Spacing::sm
+// pad_button_if_unset is about to give it. The caller's own padding used to
+// be missing from this list, so a swatch padded by hand put its chip in one
+// place and its hex in another.
+inline float button_pad(HasUIContext auto &ctx, const ComponentConfig &config,
+                        Axis axis) {
   Size pad = spacing_to_size(Spacing::sm);
   if (const auto *defaults = UIStylingDefaults::get().find_component_config(
           ComponentType::Button)) {
@@ -68,6 +74,11 @@ inline float button_pad(HasUIContext auto &ctx, Axis axis) {
     if (side.dim != Dim::None)
       pad = side;
   }
+  const Size own = axis == Axis::X ? config.padding.left : config.padding.top;
+  if (own.dim != Dim::None)
+    pad = own;
+  else if (config.padding_explicitly_set)
+    pad = pixels(0.f);
   return resolve_to_pixels(
       pad, ctx.screen_height,
       ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode),
@@ -622,13 +633,18 @@ ElementResult color_swatch_button(HasUIContext auto &ctx, EntityParent ep_pair,
                                   ComponentConfig config = ComponentConfig()) {
   auto [entity, parent] = deref(ep_pair);
   const float item_h = color_swatch_detail::row_height(ctx, config);
-  const float pad_left = color_swatch_detail::button_pad(ctx, Axis::X);
-  const float pad_top = color_swatch_detail::button_pad(ctx, Axis::Y);
+  const float pad_left = color_swatch_detail::button_pad(ctx, config, Axis::X);
+  const float pad_top = color_swatch_detail::button_pad(ctx, config, Axis::Y);
   const float chip_w = item_h * 1.5f;
   const float chip_h = std::max(10.f, item_h - 12.f);
 
+  ComponentConfig btn_config(config);
+  // The chip is an absolute child at the content box's corner and the hex
+  // is inset past it, so the padding both were measured against has to be
+  // asked for now that a button does not carry it by default.
+  detail::pad_button_if_unset(btn_config);
   auto btn = button(ctx, ep_pair,
-                    ComponentConfig(config)
+                    btn_config
                         .with_label("#" + colors::to_hex_string(
                                               value, value.a < 255))
                         .with_alignment(TextAlignment::Left)

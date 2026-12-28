@@ -75,6 +75,7 @@ ALL_TESTS := \
 	border_only_test \
 	checkbox_mark_test \
 	touch_target_test \
+	hit_expand_config_test \
 	touch_target_single_test \
 	font_tier_scaling_test \
 	text_scale_test \
@@ -83,6 +84,7 @@ ALL_TESTS := \
 	icon_row_test \
 	e2e_arguments_test \
 	scrollbar_render_test \
+	layout_violation_test \
 	scroll_input_gate_test \
 	middle_click_test \
 	wheel_input_test \
