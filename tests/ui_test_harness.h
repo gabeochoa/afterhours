@@ -70,10 +70,6 @@ enum struct TestInputAction {
   TextDeleteWordBack,
   TextDeleteWordForward,
   MenuBack,
-  ScrollPageUp,
-  ScrollPageDown,
-  ScrollHome,
-  ScrollEnd,
 };
 
 // ---------------------------------------------------------------------------
