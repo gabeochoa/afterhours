@@ -14,10 +14,6 @@ namespace afterhours::markdown {
 
 enum class Kind { Heading, Paragraph, ListItem, Code, Image, Table, Blank };
 
-inline bool literal(Kind kind) {
-  return kind == Kind::Code || kind == Kind::Table;
-}
-
 enum class Style { Link, Bold, Italic, Code };
 
 struct Span {
@@ -74,8 +70,7 @@ inline bool is_markdown_path(std::string_view path) {
 }
 
 // Unclosed markers stay literal; snake_case underscores aren't italics.
-inline std::string inline_spans(std::string_view text, std::vector<Span> &spans,
-                                size_t offset = 0) {
+inline std::string inline_spans(std::string_view text, std::vector<Span> &spans) {
   std::string out;
   const auto word = [&](size_t at) {
     return at < text.size() &&
@@ -86,7 +81,7 @@ inline std::string inline_spans(std::string_view text, std::vector<Span> &spans,
     const size_t begin = out.size();
     out += content;
     spans.push_back(
-        {offset + begin, offset + out.size(), style, std::move(target)});
+        {begin, out.size(), style, std::move(target)});
   };
   for (size_t i = 0; i < text.size();) {
     const char c = text[i];

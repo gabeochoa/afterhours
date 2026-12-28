@@ -61,33 +61,27 @@ inline Language language(std::string_view path) {
   return Language::Plain;
 }
 
-// Unknown tag = Plain, never a guess.
+// Unknown tag = Plain, never a guess. Known extensions come from the path
+// table; only the spellings that aren't extensions need aliases.
 inline Language language_from_tag(std::string_view tag) {
   std::string lower(tag);
   for (char &c : lower)
     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  if (lower == "py" || lower == "python")
-    return Language::Python;
-  if (lower == "sh" || lower == "bash" || lower == "zsh" ||
-      lower == "shell" || lower == "console" || lower == "yaml" ||
-      lower == "yml" || lower == "toml" || lower == "rb" || lower == "ruby")
-    return Language::Hash;
-  if (lower == "sql" || lower == "lua")
-    return Language::Sql;
-  if (lower == "json")
-    return Language::Json;
-  if (lower == "c" || lower == "objc")
-    return Language::C;
-  if (lower == "cpp" || lower == "c++" || lower == "cc" || lower == "h" ||
-      lower == "hpp" || lower == "cxx")
-    return Language::Cpp;
-  if (lower == "js" || lower == "jsx" || lower == "ts" || lower == "tsx" ||
-      lower == "javascript" || lower == "typescript")
-    return Language::JavaScript;
-  if (lower == "java" || lower == "go" || lower == "rust" || lower == "rs" ||
-      lower == "kt" || lower == "kotlin" || lower == "swift" ||
-      lower == "cs" || lower == "zig" || lower == "proto")
-    return Language::Slash;
+  static constexpr LanguageRule ALIASES[] = {
+      {"python", Language::Python}, {"shell", Language::Hash},
+      {"console", Language::Hash},  {"ruby", Language::Hash},
+      {"objc", Language::C},        {"c++", Language::Cpp},
+      {"javascript", Language::JavaScript},
+      {"typescript", Language::JavaScript},
+      {"rust", Language::Slash},    {"kotlin", Language::Slash},
+  };
+  for (const LanguageRule &rule : ALIASES)
+    if (rule.match == lower)
+      return rule.language;
+  const std::string ext = "." + lower;
+  for (const LanguageRule &rule : LANGUAGE_RULES)
+    if (rule.match == ext)
+      return rule.language;
   return Language::Plain;
 }
 
@@ -100,14 +94,6 @@ struct State {
   unsigned char delimiter_size = 0;
   std::array<char, 16> delimiter{};
   bool operator==(const State &) const = default;
-
-  [[nodiscard]] std::string key() const {
-    std::string value{static_cast<char>(mode), static_cast<char>(skip),
-                      static_cast<char>(closing), static_cast<char>(escaped),
-                      static_cast<char>(delimiter_size)};
-    value.append(delimiter.data(), delimiter_size);
-    return value;
-  }
 };
 
 inline Region region(Mode mode) {
@@ -226,26 +212,6 @@ inline Region advance_with_lookahead(State &state, Language lang,
     return Region::String;
   }
   return Region::Code;
-}
-
-inline State scan(std::string_view text, Language lang, State state = {}) {
-  for (size_t i = 0; i < text.size(); ++i)
-    advance_with_lookahead(state, lang, text.substr(i, LOOKAHEAD_SIZE));
-  return state;
-}
-
-inline State scan_line(std::string_view text, bool newline, Language lang,
-                       State state = {}) {
-  for (size_t i = 0; i < text.size(); ++i) {
-    const std::string_view next =
-        newline && i + 1 == text.size() && text[i] == '\r'
-            ? std::string_view("\r\n")
-            : text.substr(i, LOOKAHEAD_SIZE);
-    advance_with_lookahead(state, lang, next);
-  }
-  if (newline)
-    advance_with_lookahead(state, lang, "\n");
-  return state;
 }
 
 enum class TokenKind { Plain, Keyword, String, Number, Comment };
