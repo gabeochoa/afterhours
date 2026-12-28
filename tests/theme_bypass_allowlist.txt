@@ -8,4 +8,5 @@ src/plugins/ui/imm_value.h 1 slider track gray with fixed alpha; a muted fill, n
 src/plugins/ui/layout_inspector.h 1 orange diagnostic orange in the debug inspector overlay
 src/plugins/ui/line_chart.h 1 translucent series fill; alpha on a caller-supplied line color
 src/plugins/ui/rendering.h 5 computed contrast ring + debug drag overlay; semantic, not themed surfaces
+src/plugins/ui/tile_cache.h 1 red changed-tile diagnostic in the debug overlay; semantic, not a themed surface
 src/plugins/ui/validation_systems.h 3 severity red/orange/yellow for validation borders; semantic status colors
