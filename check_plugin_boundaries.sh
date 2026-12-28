@@ -36,16 +36,11 @@ done < <(find "$PLUGIN_DIR" -name "*.h" -type f)
 echo ""
 echo "Checking for direct access to private EntityHelper members..."
 
-PRIVATE_MEMBERS=(
-  "EntityHelper::singletonMap"
-  "EntityHelper::entities_DO_NOT_USE"
-  "EntityHelper::permanent_ids"
-  "EntityHelper::temp_entities"
-  "EntityHelper::get\\(\\)\\.singletonMap"
-  "EntityHelper::get\\(\\)\\.entities_DO_NOT_USE"
-  "EntityHelper::get\\(\\)\\.permanent_ids"
-  "EntityHelper::get\\(\\)\\.temp_entities"
-)
+PRIVATE_MEMBER_NAMES=(singletonMap entities_DO_NOT_USE permanent_ids temp_entities)
+PRIVATE_MEMBERS=()
+for member in "${PRIVATE_MEMBER_NAMES[@]}"; do
+  PRIVATE_MEMBERS+=("EntityHelper::$member" "EntityHelper::get\(\)\.$member")
+done
 
 for member in "${PRIVATE_MEMBERS[@]}"; do
   while IFS= read -r file; do
@@ -88,7 +83,7 @@ while IFS= read -r file; do
       *) ;;
     esac
   done < <(sed -n 's/^[[:space:]]*#include[[:space:]]*\([<"][^>"]*[>"]\).*/\1/p' "$file")
-  for member in "singletonMap" "entities_DO_NOT_USE" "permanent_ids" "temp_entities"; do
+  for member in "${PRIVATE_MEMBER_NAMES[@]}"; do
     if grep -q "\.$member\|->$member\|::$member" "$file"; then
       echo -e "${RED}VIOLATION:${NC} $file accesses private member: $member"
       grep -n "$member" "$file" | sed 's/^/    /'
