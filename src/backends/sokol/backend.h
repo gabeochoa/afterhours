@@ -622,10 +622,18 @@ inline void sokol_event_cb(const sapp_event *ev) {
   // deltas are not here: they are the continuous demand in
   // add_local_input_demand, so a gesture runs at the cap instead of past it,
   // and they still need a callback to be seen in -- hence the wake below.
+  using input_activity::Bits;
   switch (ev->type) {
   case SAPP_EVENTTYPE_KEY_DOWN:
   case SAPP_EVENTTYPE_KEY_UP:
+    frame_loop::request_frame(frame_loop::FrameReason::Input);
+    input_activity::note(Bits::Key);
+    break;
   case SAPP_EVENTTYPE_CHAR:
+    frame_loop::request_frame(frame_loop::FrameReason::Input);
+    if (ev->char_code > 0 && !is_control_char_code(ev->char_code))
+      input_activity::note(Bits::Text);
+    break;
   case SAPP_EVENTTYPE_MOUSE_DOWN:
   case SAPP_EVENTTYPE_MOUSE_UP:
   case SAPP_EVENTTYPE_MOUSE_ENTER:
@@ -634,6 +642,8 @@ inline void sokol_event_cb(const sapp_event *ev) {
   case SAPP_EVENTTYPE_TOUCHES_ENDED:
   case SAPP_EVENTTYPE_TOUCHES_CANCELLED:
     frame_loop::request_frame(frame_loop::FrameReason::Input);
+    s.pointer_changed = true;
+    input_activity::note(Bits::Pointer);
     break;
   case SAPP_EVENTTYPE_RESIZED:
   case SAPP_EVENTTYPE_ICONIFIED:
@@ -643,6 +653,8 @@ inline void sokol_event_cb(const sapp_event *ev) {
   case SAPP_EVENTTYPE_SUSPENDED:
   case SAPP_EVENTTYPE_RESUMED:
     frame_loop::request_frame(frame_loop::FrameReason::Window);
+    s.window_changed = true;
+    input_activity::note(Bits::Window);
     break;
   case SAPP_EVENTTYPE_FILES_DROPPED:
     frame_loop::request_frame(frame_loop::FrameReason::Async);
@@ -657,54 +669,15 @@ inline void sokol_event_cb(const sapp_event *ev) {
     if (!g_headless && g_initialized)
       ::metal_frame_wake_if_paused();
 #endif
+    if (ev->type == SAPP_EVENTTYPE_MOUSE_SCROLL) {
+      if (ev->scroll_x != 0.f || ev->scroll_y != 0.f)
+        input_activity::note(Bits::Wheel);
+    } else if (ev->mouse_dx != 0.f || ev->mouse_dy != 0.f) {
+      input_activity::note(Bits::Pointer);
+    }
     break;
   default:
     break;
-  }
-
-  {
-    using input_activity::Bits;
-    switch (ev->type) {
-    case SAPP_EVENTTYPE_KEY_DOWN:
-    case SAPP_EVENTTYPE_KEY_UP:
-      input_activity::note(Bits::Key);
-      break;
-    case SAPP_EVENTTYPE_CHAR:
-      if (ev->char_code > 0 && !is_control_char_code(ev->char_code))
-        input_activity::note(Bits::Text);
-      break;
-    case SAPP_EVENTTYPE_MOUSE_DOWN:
-    case SAPP_EVENTTYPE_MOUSE_UP:
-    case SAPP_EVENTTYPE_MOUSE_ENTER:
-    case SAPP_EVENTTYPE_MOUSE_LEAVE:
-    case SAPP_EVENTTYPE_TOUCHES_BEGAN:
-    case SAPP_EVENTTYPE_TOUCHES_ENDED:
-    case SAPP_EVENTTYPE_TOUCHES_CANCELLED:
-      s.pointer_changed = true;
-      input_activity::note(Bits::Pointer);
-      break;
-    case SAPP_EVENTTYPE_MOUSE_MOVE:
-    case SAPP_EVENTTYPE_TOUCHES_MOVED:
-      if (ev->mouse_dx != 0.f || ev->mouse_dy != 0.f)
-        input_activity::note(Bits::Pointer);
-      break;
-    case SAPP_EVENTTYPE_MOUSE_SCROLL:
-      if (ev->scroll_x != 0.f || ev->scroll_y != 0.f)
-        input_activity::note(Bits::Wheel);
-      break;
-    case SAPP_EVENTTYPE_RESIZED:
-    case SAPP_EVENTTYPE_ICONIFIED:
-    case SAPP_EVENTTYPE_FOCUSED:
-    case SAPP_EVENTTYPE_UNFOCUSED:
-    case SAPP_EVENTTYPE_RESTORED:
-    case SAPP_EVENTTYPE_SUSPENDED:
-    case SAPP_EVENTTYPE_RESUMED:
-      s.window_changed = true;
-      input_activity::note(Bits::Window);
-      break;
-    default:
-      break;
-    }
   }
 
   {
