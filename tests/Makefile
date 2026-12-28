@@ -306,6 +306,7 @@ lighting_zones_test \
 	escape_owner_test \
 	modal_centering_test \
 	dump_ui_test \
+	debug_name_view_test \
 	accessibility_test \
 	scroll_anchor_test \
 	scroll_absolute_content_test \
