@@ -627,4 +627,55 @@ TEST(virtual_list_keyed_identity_survives_insert_and_remove_above) {
   CHECK(row_for[8] != before.at(11) && row_for[9] != before.at(11));
 }
 
+
+TEST(empty_list_builds_the_slot_and_a_full_one_does_not) {
+  ImmTestHarness h;
+  size_t count = 0;
+  int slots = 0, rows = 0;
+  auto frame = [&] {
+    return virtual_list(
+        h.context(), mk(h.root(), 0), count, 20.f,
+        [&](size_t i, Entity &row) {
+          rows++;
+          div(h.context(), mk(row, 0),
+              ComponentConfig{}
+                  .with_size(ComponentSize{percent(1.f), percent(1.f)})
+                  .with_label("row " + std::to_string(i)));
+        },
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(300), pixels(200)})
+            .with_empty_state([&](Entity &slot) {
+              slots++;
+              div(h.context(), mk(slot, 0),
+                  ComponentConfig{}
+                      .with_size(ComponentSize{pixels(200), pixels(30)})
+                      .with_label("Nothing here yet")
+                      .with_debug_name("empty_message"));
+            }));
+  };
+  auto list = frame();
+  h.layout_only();
+  CHECK(slots == 1 && rows == 0);
+  UIComponent *msg = h.find("empty_message");
+  CHECK(msg != nullptr);
+  if (msg) {
+    CHECK(msg->rect().width > 0.f);
+    // Centred in the list, not parked at its top.
+    CHECK(msg->rect().y > 40.f);
+  }
+  count = 5;
+  h.begin_frame();
+  frame();
+  h.layout_only();
+  CHECK(slots == 1); // not built again
+  CHECK(rows > 0);
+  count = 0;
+  h.begin_frame();
+  frame();
+  h.layout_only();
+  CHECK(slots == 2);
+  CHECK(list.ent().get<HasScrollView>().scroll_offset.y == 0.f);
+}
+
 int main() { return ui_test::run_registered_tests("virtual_list"); }
+

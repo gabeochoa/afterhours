@@ -148,6 +148,19 @@ struct HoverMotion {
   float seconds = 0.15f;
 };
 
+// What a virtual_list shows when it has no rows. The callback builds into
+// the slot the list gives it, so an empty state can be a message and a
+// button rather than only a string.
+struct EmptyState {
+  std::function<void(Entity &)> build;
+};
+// How a split pane travels to a ratio the code set. A drag is never routed
+// through it. Extensions, both of them: ComponentConfig is already large
+// and one widget reads each.
+struct RatioMotion {
+  float seconds = 0.3f;
+};
+
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;
   ComponentSize size = ComponentSize(pixels(default_component_size.x),
@@ -177,6 +190,11 @@ struct ComponentConfig {
   bool clip_children = false;   // Enable scissor clipping for children
   bool draggable_children =
       false; // Enable drag-and-drop reordering of children
+  std::string drag_group_id;
+  // Unset takes drops from every group; see HasDragGroup.
+  std::optional<std::vector<std::string>> drag_accept_from;
+  std::optional<DragMotion> drag_motion;
+  bool draggable_tabs = false; // tab_container only
 
   // Per-component scaling mode override.
   // If set, overrides the screen/app-level scaling mode for this component.
@@ -1137,6 +1155,16 @@ struct ComponentConfig {
     m.period = period;
     return *this;
   }
+  ComponentConfig &with_empty_state(std::function<void(Entity &)> build) {
+    extensions.push_back(EmptyState{std::move(build)});
+    return *this;
+  }
+  // hsplit_pane / vsplit_pane glide when the code sets a new ratio (a
+  // collapse button, a restored layout). Dragging stays 1:1 either way.
+  ComponentConfig &with_ratio_motion(float seconds = 0.3f) {
+    extensions.push_back(RatioMotion{seconds});
+    return *this;
+  }
   ComponentConfig &with_origin(float x, float y) {
     origin_x = x;
     origin_y = y;
@@ -1235,6 +1263,54 @@ struct ComponentConfig {
   /// Equivalent to what drag_group() used to do.
   ComponentConfig &with_draggable_children(bool enabled = true) {
     draggable_children = enabled;
+    return *this;
+  }
+
+  /// Name this drag group. Drops carry the name, and accept lists match on
+  /// it. Naming a group makes it one, so this also enables draggable
+  /// children.
+  ComponentConfig &with_drag_group_id(std::string id) {
+    drag_group_id = std::move(id);
+    draggable_children = true;
+    return *this;
+  }
+
+  /// Only take drops from these named groups. The list is exact: include
+  /// this group's own name if it should still reorder its own children, and
+  /// pass an empty list to take nothing. A group that will not take the item
+  /// shows no spacer and the drop cancels, instead of the screen having to
+  /// undo a drop it never wanted.
+  ComponentConfig &
+  with_drag_accept_from(std::initializer_list<std::string_view> names) {
+    drag_accept_from = std::vector<std::string>(names.begin(), names.end());
+    draggable_children = true;
+    return *this;
+  }
+  ComponentConfig &with_drag_accept_from(std::vector<std::string> names) {
+    drag_accept_from = std::move(names);
+    draggable_children = true;
+    return *this;
+  }
+
+  /// Animate drags that start in this group: the preview lifts and leans,
+  /// siblings glide, and the drop flies into place with the throw in it.
+  /// Off unless asked, and skipped whole under reduced or instant motion,
+  /// so no existing caller moves a pixel. Give each draggable child a
+  /// mk_item(parent, item_key) rather than its index, or the flying preview
+  /// will be whatever the reorder moved into that index, and a card dropped
+  /// in another group will not even be the same entity.
+  ComponentConfig &with_drag_motion(DragMotion motion = {}) {
+    drag_motion = motion;
+    draggable_children = true;
+    return *this;
+  }
+
+  /// tab_container: tabs drag to reorder, and out of the strip. Reorders
+  /// arrive in DragGroupState::events and a release outside the strip in
+  /// drag_outs, which is where a workspace floats the panel. A strip takes
+  /// only its own tabs unless with_drag_accept_from says otherwise.
+  ComponentConfig &with_draggable_tabs(bool enabled = true) {
+    draggable_tabs = enabled;
     return *this;
   }
 
@@ -1805,6 +1881,14 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.clip_children = true;
     if (overrides.draggable_children)
       merged.draggable_children = true;
+    if (!overrides.drag_group_id.empty())
+      merged.drag_group_id = overrides.drag_group_id;
+    if (overrides.drag_accept_from.has_value())
+      merged.drag_accept_from = overrides.drag_accept_from;
+    if (overrides.drag_motion.has_value())
+      merged.drag_motion = overrides.drag_motion;
+    if (overrides.draggable_tabs)
+      merged.draggable_tabs = true;
     if (overrides.scaling_mode.has_value())
       merged.scaling_mode = overrides.scaling_mode;
     if (overrides.overflow_x != Overflow::Visible)
