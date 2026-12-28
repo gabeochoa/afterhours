@@ -453,6 +453,7 @@ lighting_zones_test \
 	texture_usable_test \
 	texture_usable_raylib_test \
 	texture_rgba_io_test \
+	flush_deleted_raylib_test \
 	per_draw_filter_test \
 	stepper_test \
 	bg_inset_test \
@@ -538,6 +539,7 @@ ALL_TESTS += sokol_cmd_chords_test
 ALL_TESTS += sokol_mouse_pre_init_test
 ALL_TESTS += sokol_startup_order_test
 ALL_TESTS += staging_texture_leak_test
+ALL_TESTS += flush_deleted_test
 endif
 
 RAYLIB_TESTS := \
@@ -972,6 +974,12 @@ $(OUT)/texture_usable_metal_test: texture_usable_test.cpp ../examples/web/sokol_
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
 
 $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/flush_deleted_test: flush_deleted_test.cpp ../examples/web/sokol_impl.cc ../src/graphics_common.h ../src/backends/sokol/backend.h
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
+
+$(OUT)/flush_deleted_raylib_test: flush_deleted_test.cpp ../src/graphics_common.h ../src/backends/raylib/backend.h
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
