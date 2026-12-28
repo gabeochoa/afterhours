@@ -817,10 +817,18 @@ public:
     }
   }
 
+  // String-shaped fallbacks own: const char* would point into the document.
   template <typename T>
-  std::decay_t<T> value(std::string_view key, T &&default_value) const {
-    using U = std::decay_t<T>;
+  auto value(std::string_view key, T &&default_value) const {
+    using Decayed = std::decay_t<T>;
+    constexpr bool string_shaped = std::is_same_v<Decayed, const char *> ||
+                                   std::is_same_v<Decayed, char *> ||
+                                   std::is_same_v<Decayed, std::string_view>;
+    using U = std::conditional_t<string_shaped, std::string, Decayed>;
     if (is_object() && contains(key)) return at(key).template get<U>();
+    if constexpr (std::is_pointer_v<Decayed>) {
+      if (default_value == nullptr) return U{};
+    }
     return U(std::forward<T>(default_value));
   }
 

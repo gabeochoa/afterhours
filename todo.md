@@ -69,7 +69,7 @@ and the installed Emscripten header.
   don't rewrite the index on suspicion. Extend
   `tests/entity_membership_test.cpp`; PR #518 predates the collection
   rewrite and needs rebasing rather than trust.
-- [ ] Make `Json::value(key, "fallback")` own its string. It currently
+- [x] Make `Json::value(key, "fallback")` own its string. It currently
   deduces `const char*` in `src/plugins/json.h` and returns a pointer into
   the yyjson document, exactly the shape an nlohmann migration stores past
   the parse. Explicit `get<const char*>()` and `get<std::string_view>()`
