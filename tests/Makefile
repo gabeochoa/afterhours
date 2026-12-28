@@ -190,6 +190,7 @@ ALL_TESTS := \
 	file_watcher_test \
 	render_capture_test \
 	presented_frame_test \
+	multi_tu_test \
 	resize_render_target_test \
 	triangle_winding_test \
 	bug_note_test \
@@ -531,6 +532,7 @@ ALL_TESTS += sokol_headless_run_test
 ALL_TESTS += web_metal_symbols_test
 ALL_TESTS += sokol_lazy_gl_test
 ALL_TESTS += sokol_include_order_test
+ALL_TESTS += sokol_multi_tu_test
 ALL_TESTS += sokol_wrappers_test
 ALL_TESTS += sokol_frame_dt_test
 ALL_TESTS += sokol_msaa_test
@@ -588,6 +590,7 @@ RAYLIB_TESTS := \
 	render_capture_test \
 	texture_rgba_io_test \
 	presented_frame_test \
+	multi_tu_test \
 	resize_render_target_test \
 	triangle_winding_test \
 	bug_note_test \
@@ -899,6 +902,11 @@ $(OUT)/sokol_lazy_gl_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_lazy_gl_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_lazy_gl_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_lazy_gl_test: ../src/backends/sokol/drawing_helpers.h ../src/backends/sokol/backend.h
+# Separate .cpp files are the point; do not fold into a header.
+$(OUT)/multi_tu_test: multi_tu_second.cpp multi_tu_common.cpp multi_tu_probe.h
+$(OUT)/sokol_multi_tu_test: multi_tu_second.cpp multi_tu_common.cpp multi_tu_probe.h ../examples/web/sokol_impl.cc
+$(OUT)/sokol_multi_tu_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_multi_tu_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_include_order_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_include_order_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_include_order_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
