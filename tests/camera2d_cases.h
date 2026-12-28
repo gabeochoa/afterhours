@@ -86,8 +86,6 @@ inline int camera2d_cases() {
   const auto before_dt0 = fast.target;
   fast.follow({0, 0}, 0.f, 4.f);
   check(near(fast.target.x, before_dt0.x), "dt 0 doesn't move it");
-  fast.pan_screen({30, -10});
-  check(near(fast.offset.x, 350) && near(fast.offset.y, 190), "pan is screen px");
 
   auto draw_world = [&] {
     draw_rectangle({0, 0, 1280, 720}, {238, 196, 132, 255});

@@ -34,7 +34,7 @@ struct camera : developer::Plugin {
 #else
       const float z = zoom == 0.f ? 1.f : zoom;
       const float x = (p.x - offset.x) / z, y = (p.y - offset.y) / z;
-      const float r = -rotation * 3.14159265358979323846f / 180.f;
+      const float r = -rotation * DEG2RAD;
       const float c = std::cos(r), s = std::sin(r);
       return {x * c - y * s + target.x, x * s + y * c + target.y};
 #endif
@@ -46,7 +46,7 @@ struct camera : developer::Plugin {
 #else
       const float z = zoom == 0.f ? 1.f : zoom;
       const float x = p.x - target.x, y = p.y - target.y;
-      const float r = rotation * 3.14159265358979323846f / 180.f;
+      const float r = rotation * DEG2RAD;
       const float c = std::cos(r), s = std::sin(r);
       return {offset.x + (x * c - y * s) * z, offset.y + (x * s + y * c) * z};
 #endif
@@ -83,12 +83,8 @@ struct camera : developer::Plugin {
     void zoom_to_cursor(Vector2Type cursor, float factor, float min_zoom,
                         float max_zoom) {
       if (!(factor > 0.f)) return;
-      set_zoom_to_cursor(cursor, zoom * factor, min_zoom, max_zoom);
-    }
-    void set_zoom_to_cursor(Vector2Type cursor, float wanted, float min_zoom,
-                            float max_zoom) {
       const Vector2Type under = screen_to_world(cursor);
-      zoom = std::clamp(wanted, std::max(0.0001f, min_zoom),
+      zoom = std::clamp(zoom * factor, std::max(0.0001f, min_zoom),
                         std::max(min_zoom, max_zoom));
       const Vector2Type now = world_to_screen(under);
       offset.x += cursor.x - now.x;
@@ -113,10 +109,6 @@ struct camera : developer::Plugin {
       target.y += (world.y - target.y) * t;
     }
 
-    void pan_screen(Vector2Type delta) {
-      offset.x += delta.x;
-      offset.y += delta.y;
-    }
   };
 
   // NONE/PSX: maths works, begin warns once and draws untransformed.
