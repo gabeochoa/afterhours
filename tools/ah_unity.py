@@ -7,6 +7,9 @@ import argparse
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ah_pch import write_if_changed  # noqa: E402
+
 SOURCE_SUFFIXES = {".cpp", ".cc"}
 
 
@@ -50,8 +53,7 @@ def write_groups(out: Path, profile: str, size: int,
     for at, members in enumerate(groups(resolved, size)):
         path = out / f"{profile}-{at}.cpp"
         text = generated(profile, at, members)
-        if not path.is_file() or path.read_text() != text:
-            path.write_text(text)
+        write_if_changed(path, text)
         written.append(path)
     # Stale groups must not link.
     for stale in out.glob(f"{profile}-*.cpp"):

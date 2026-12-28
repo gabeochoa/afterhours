@@ -1,33 +1,6 @@
-#include "screens.h"
-
-#include <afterhours/src/plugins/ui.h>
+#include "panel.h"
 
 namespace game {
-namespace map_screen {
-
-using namespace afterhours;
-using namespace afterhours::ui;
-using namespace afterhours::ui::imm;
-
-struct Map : System<DefaultUIContext> {
-  void for_each_with(Entity &entity, DefaultUIContext &ctx, float) override {
-    ScreenState &state = map_state();
-    state.frames++;
-    auto column = div(ctx, mk(entity, 4),
-                      ComponentConfig{}
-                          .with_size(ComponentSize{pixels(260), children()})
-                          .with_flex_direction(FlexDirection::Column)
-                          .with_gap(pixels(8))
-                          .with_debug_name("map"));
-    int i = 0;
-    for (const char *label : {"North", "South", "Camp"})
-      state.last_button = button(ctx, mk(column.ent(), i++),
-          ComponentConfig{}.with_label(label)
-              .with_size(ComponentSize{pixels(260), pixels(40)})).ent().id;
-  }
-};
-
-}
 
 ScreenState &map_state() {
   static ScreenState state;
@@ -35,7 +8,8 @@ ScreenState &map_state() {
 }
 
 std::unique_ptr<afterhours::SystemBase> make_map() {
-  return std::make_unique<map_screen::Map>();
+  return make_panel(map_state(), 4, "map", 260, 40,
+                    {"North", "South", "Camp"});
 }
 
-}
+} // namespace game
