@@ -473,6 +473,7 @@ lighting_zones_test \
 	raw_text_edit_test \
 	tab_container_test \
 	segmented_control_test \
+	breadcrumbs_test \
 	tab_toggle_geometry_test \
 	small_components_test \
 	text_area_test \
@@ -632,6 +633,7 @@ RAYLIB_TESTS := \
 	styling_test \
 	tab_container_test \
 	segmented_control_test \
+	breadcrumbs_test \
 	small_components_test \
 	text_area_test \
 	text_input_test \
