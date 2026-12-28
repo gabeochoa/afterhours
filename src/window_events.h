@@ -53,26 +53,23 @@ inline void push(Event e) {
   {
     std::lock_guard lock(s.mutex);
     // Transitions deduped; exposure/resize queue.
-    if ((e.type == Type::Focused && s.focused) ||
-        (e.type == Type::Unfocused && !s.focused) ||
-        (e.type == Type::Activated && s.active) ||
-        (e.type == Type::Deactivated && !s.active) ||
-        (e.type == Type::Occluded && s.occluded) ||
-        (e.type == Type::Revealed && !s.occluded))
-      return;
-    if (e.type == Type::Occluded || e.type == Type::Suspended)
-      s.occluded = true;
-    if (e.type == Type::Revealed || e.type == Type::Resumed ||
-        e.type == Type::Exposed)
-      s.occluded = false;
-    if (e.type == Type::Focused)
-      s.focused = true;
-    if (e.type == Type::Unfocused)
-      s.focused = false;
-    if (e.type == Type::Activated)
-      s.active = true;
-    if (e.type == Type::Deactivated)
-      s.active = false;
+    const auto transition = [](bool &level, bool value) {
+      const bool changed = level != value;
+      level = value;
+      return changed;
+    };
+    switch (e.type) {
+    case Type::Focused: if (!transition(s.focused, true)) return; break;
+    case Type::Unfocused: if (!transition(s.focused, false)) return; break;
+    case Type::Activated: if (!transition(s.active, true)) return; break;
+    case Type::Deactivated: if (!transition(s.active, false)) return; break;
+    case Type::Occluded: if (!transition(s.occluded, true)) return; break;
+    case Type::Revealed: if (!transition(s.occluded, false)) return; break;
+    case Type::Suspended: s.occluded = true; break;
+    case Type::Resumed:
+    case Type::Exposed: s.occluded = false; break;
+    default: break;
+    }
     if (e.scale > 0.f)
       s.scale = e.scale;
     s.pending.push_back(e);
