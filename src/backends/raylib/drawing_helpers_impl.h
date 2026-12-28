@@ -526,19 +526,8 @@ AH_DEF void set_blend_mode(blend::Mode mode) {
   }
 }
 
-AH_DEF void set_blend_mode_separate(const blend::Separate &separate) {
-  if (blend::detail::current_mode() == blend::Mode::CustomSeparate &&
-      blend::detail::current_separate() == separate)
-    return;
-  blend::detail::current_separate() = separate;
-  blend::detail::current_mode() = blend::Mode::CustomSeparate;
-  blend::detail::transition_count()++;
-  apply_blend_separate(separate);
-}
 
 
-AH_DEF void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_shader_mode(shader); }
-AH_DEF void end_shader_mode() { graphics::end_shader_mode(); }
 
 AH_DEF void begin_scissor_mode(int x, int y, int width, int height) {
   const int s = graphics::render_scale();
@@ -875,12 +864,6 @@ capture_render_texture_png(const graphics::RenderTextureType &rt) {
   return PNGCapture{std::move(result)};
 }
 
-AH_DEF std::vector<uint8_t>
-capture_render_texture_to_memory(const graphics::RenderTextureType &rt) {
-  auto result = capture_render_texture_png(rt);
-  if (!result) return {};
-  return std::move(result->bytes);
-}
 
 AH_DEF std::vector<uint8_t> capture_screen_to_memory() {
   raylib::Image img = raylib::LoadImageFromScreen();

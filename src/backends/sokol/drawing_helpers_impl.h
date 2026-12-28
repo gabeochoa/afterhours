@@ -653,19 +653,8 @@ AH_DEF void set_blend_mode(blend::Mode mode) {
   detail_lowlevel::apply_state_pipeline();
 }
 
-AH_DEF void set_blend_mode_separate(const blend::Separate &separate) {
-  if (blend::detail::current_mode() == blend::Mode::CustomSeparate &&
-      blend::detail::current_separate() == separate)
-    return;
-  blend::detail::current_separate() = separate;
-  blend::detail::current_mode() = blend::Mode::CustomSeparate;
-  blend::detail::transition_count()++;
-  apply_blend_separate(separate);
-}
 
 
-AH_DEF void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_shader_mode(shader); }
-AH_DEF void end_shader_mode() { graphics::end_shader_mode(); }
 
 AH_DEF void begin_scissor_mode(int x, int y, int w, int h) {
   // Framebuffer pixels: scale by DPI.
@@ -757,45 +746,8 @@ AH_DEF void draw_line_strip(Vector2Type *points, int point_count, Color color) {
   sgl_end();
 }
 
-AH_DEF bool check_collision_point_line(Vector2Type point, Vector2Type p1,
-                                       Vector2Type p2, float threshold) {
-  const float vx = p2.x - p1.x;
-  const float vy = p2.y - p1.y;
-  const float len_sq = vx * vx + vy * vy;
-  if (len_sq <= 1e-8f) {
-    const float dx = point.x - p1.x;
-    const float dy = point.y - p1.y;
-    return (dx * dx + dy * dy) < (threshold * threshold);
-  }
 
-  float t = ((point.x - p1.x) * vx + (point.y - p1.y) * vy) / len_sq;
-  if (t < 0.0f)
-    t = 0.0f;
-  if (t > 1.0f)
-    t = 1.0f;
 
-  const float proj_x = p1.x + t * vx;
-  const float proj_y = p1.y + t * vy;
-  const float dx = point.x - proj_x;
-  const float dy = point.y - proj_y;
-  // Strict <, as raylib.
-  return (dx * dx + dy * dy) < (threshold * threshold);
-}
-
-AH_DEF bool check_collision_recs(RectangleType a, RectangleType b) {
-  return (a.x < b.x + b.width) && (a.x + a.width > b.x) &&
-         (a.y < b.y + b.height) && (a.y + a.height > b.y);
-}
-
-AH_DEF RectangleType get_collision_rec(RectangleType a, RectangleType b) {
-  if (!check_collision_recs(a, b))
-    return RectangleType{0, 0, 0, 0};
-  const float x1 = std::max(a.x, b.x);
-  const float y1 = std::max(a.y, b.y);
-  const float x2 = std::min(a.x + a.width, b.x + b.width);
-  const float y2 = std::min(a.y + a.height, b.y + b.height);
-  return RectangleType{x1, y1, x2 - x1, y2 - y1};
-}
 
 AH_DEF void draw_circle_filled(float cx, float cy, float radius,
                                Color color) {
@@ -1105,23 +1057,9 @@ AH_DEF void set_mouse_cursor(int cursor_id) {
   sapp_set_mouse_cursor(static_cast<sapp_mouse_cursor>(cursor_id));
 }
 
-namespace detail {
-AH_DEF afterhours::Font &default_font_override() {
-  static afterhours::Font font{};
-  return font;
-}
-}
 
-AH_DEF void set_default_font(afterhours::Font font) {
-  detail::default_font_override() = font;
-}
 
-AH_DEF void clear_default_font() { detail::default_font_override() = {}; }
-AH_DEF afterhours::Font get_default_font() {
-  return detail::default_font_override();
-}
 
-AH_DEF afterhours::Font get_unset_font() { return get_default_font(); }
 
 // Shared context: destroying strands pipelines.
 AH_DEF sgl_context sgl_context_for(sg_pixel_format color_fmt,
@@ -1812,12 +1750,6 @@ capture_render_texture_png(const graphics::RenderTextureType &rt) {
 #endif
 }
 
-AH_DEF std::vector<uint8_t>
-capture_render_texture_to_memory(const graphics::RenderTextureType &rt) {
-  auto result = capture_render_texture_png(rt);
-  if (!result) return {};
-  return std::move(result->bytes);
-}
 
 AH_DEF std::vector<uint8_t> capture_screen_to_memory() {
   log_warn("capture_screen_to_memory: use capture_render_texture_to_memory "
