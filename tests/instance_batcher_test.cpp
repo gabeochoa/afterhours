@@ -605,6 +605,48 @@ int main() {
 
   raylib::UnloadRenderTexture(rt);
   raylib::UnloadShader(shader);
+  {
+    std::vector<ModelType> many(600);
+    std::vector<size_t> order;
+    for (size_t i = 0; i < many.size(); i++) order.push_back((i * 137) % many.size());
+    InstanceBatcher wide;
+    for (size_t i : order) {
+      wide.add(many[i], {static_cast<float>(i), 0, 0}, 0.f, {1, 1, 1});
+      if (i % 100 == 0)
+        wide.add(many[i], {0, 0, 0}, 0.f, {1, 1, 1}, 7);
+      wide.add(many[i], {0, 1, 0}, 0.f, {1, 1, 1});
+    }
+    check(wide.group_count() == 606, "600 models and 6 keys make 606 groups");
+    check(wide.copies() == 1206, "every copy of every model is collected");
+
+    std::vector<size_t> drained, keyed;
+    bool counts_right = true;
+    wide.drain([&](const ModelType &m, uint32_t key,
+                   std::span<const MatrixType> ts) {
+      size_t index = static_cast<size_t>(&m - many.data());
+      if (key == 7) {
+        keyed.push_back(index);
+        counts_right = counts_right && ts.size() == 1;
+      } else {
+        drained.push_back(index);
+        counts_right = counts_right && ts.size() == 2;
+      }
+    });
+    check(drained == order,
+          "600 groups drain in first-seen order, not hash or address order");
+    check(counts_right, "each group kept exactly its own copies");
+    check(keyed.size() == 6, "keyed groups stay separate at this width");
+
+    for (auto it = order.rbegin(); it != order.rend(); ++it)
+      wide.add(many[*it], {0, 0, 0}, 0.f, {1, 1, 1});
+    std::vector<size_t> again;
+    wide.drain([&](const ModelType &m, uint32_t, std::span<const MatrixType>) {
+      again.push_back(static_cast<size_t>(&m - many.data()));
+    });
+    check(again == order,
+          "a reversed second frame still draws in the order first seen");
+  }
+
   models.unload_all();
   afterhours::graphics::shutdown();
 
