@@ -56,11 +56,11 @@ inline TestResultsCheck check_test_results_json(std::string_view text) {
     }
     const Json version = manifest["version"];
     if (!version.is_number_integer() ||
-        version.get<int>() != kTestManifestVersion) {
+        version.get<int>() != TEST_MANIFEST_VERSION) {
         problem(std::format("manifest version {} isn't {}",
                             version.is_number() ? std::to_string(version.get<int>())
                                                 : std::string("missing"),
-                            kTestManifestVersion));
+                            TEST_MANIFEST_VERSION));
         return check;
     }
     const std::string requested = string_at(manifest, "requested_mode");

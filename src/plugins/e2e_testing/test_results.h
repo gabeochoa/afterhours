@@ -48,7 +48,6 @@ struct ScriptResult {
     bool expected_to_pass = true;
     bool passed = false;
     int error_count = 0;
-    int validation_failures = 0;
     bool timed_out = false;
     TestStatus status = TestStatus::NotRun;
     std::string message;
@@ -66,7 +65,7 @@ struct ScriptResult {
     }
 };
 
-inline constexpr int kTestManifestVersion = 1;
+inline constexpr int TEST_MANIFEST_VERSION = 1;
 
 inline bool modes_mismatch(std::string_view requested, std::string_view actual) {
     const auto known = [](std::string_view m) {
@@ -162,30 +161,11 @@ inline DecodedChar decode_utf8(std::string_view text, std::size_t at) {
     return {cp, len};
 }
 
-inline std::string encode_utf8(std::uint32_t cp) {
-    std::string out;
-    if (cp < 0x80) {
-        out += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-        out += static_cast<char>(0xC0 | (cp >> 6));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else if (cp < 0x10000) {
-        out += static_cast<char>(0xE0 | (cp >> 12));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else {
-        out += static_cast<char>(0xF0 | (cp >> 18));
-        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    }
-    return out;
-}
-
 inline std::string json_quote(std::string_view text) {
     std::string out = "\"";
     for (std::size_t i = 0; i < text.size();) {
         const DecodedChar decoded = decode_utf8(text, i);
+        const std::string_view bytes = text.substr(i, decoded.bytes);
         i += decoded.bytes;
         const std::uint32_t cp = decoded.codepoint;
         if (cp == '"' || cp == '\\') {
@@ -193,8 +173,10 @@ inline std::string json_quote(std::string_view text) {
             out += static_cast<char>(cp);
         } else if (cp < 0x20) {
             out += std::format("\\u{:04x}", cp);
+        } else if (cp == 0xFFFD) {
+            out += "\xEF\xBF\xBD";
         } else {
-            out += encode_utf8(cp);
+            out += bytes;
         }
     }
     return out + "\"";
@@ -205,6 +187,7 @@ inline std::string xml_escape(std::string_view text) {
     std::string out;
     for (std::size_t i = 0; i < text.size();) {
         const DecodedChar decoded = decode_utf8(text, i);
+        const std::string_view bytes = text.substr(i, decoded.bytes);
         i += decoded.bytes;
         std::uint32_t cp = decoded.codepoint;
         const bool xml_char = cp == 0x9 || cp == 0xA || cp == 0xD ||
@@ -221,7 +204,8 @@ inline std::string xml_escape(std::string_view text) {
         case '\t': out += "&#9;"; break;
         case '\n': out += "&#10;"; break;
         case '\r': out += "&#13;"; break;
-        default: out += encode_utf8(cp); break;
+        case 0xFFFD: out += "\xEF\xBF\xBD"; break;
+        default: out += bytes; break;
         }
     }
     return out;
@@ -337,15 +321,14 @@ inline std::string test_results_json(const TestRunReport &report) {
         "  \"success\": {},\n"
         "  \"complete\": {}\n"
         "}}\n",
-        kTestManifestVersion, detail::json_quote(report.requested_mode),
+        TEST_MANIFEST_VERSION, detail::json_quote(report.requested_mode),
         detail::json_quote(report.actual_mode), manifest, scripts,
         report.tests.size(), report.count(TestStatus::Passed), failed,
         report.count(TestStatus::Skipped), report.count(TestStatus::NotRun),
         errors, report.success(), report.is_complete());
 }
 
-inline std::string test_results_junit_xml(const TestRunReport &report,
-                                          std::string_view suite = "afterhours") {
+inline std::string test_results_junit_xml(const TestRunReport &report) {
     const std::vector<std::string> problems = detail::runner_problems(report);
     const int errors = report.count(TestStatus::Error) +
                        report.count(TestStatus::TimedOut) +
@@ -362,9 +345,8 @@ inline std::string test_results_junit_xml(const TestRunReport &report,
 
     std::string out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
     out += std::format(
-        "<testsuite name=\"{}\" tests=\"{}\" failures=\"{}\" errors=\"{}\" "
+        "<testsuite name=\"afterhours\" tests=\"{}\" failures=\"{}\" errors=\"{}\" "
         "skipped=\"{}\"{}>\n",
-        detail::xml_escape(suite),
         report.tests.size() + (problems.empty() ? 0 : 1),
         report.count(TestStatus::Failed), errors,
         report.count(TestStatus::Skipped),
@@ -375,7 +357,7 @@ inline std::string test_results_junit_xml(const TestRunReport &report,
         out += std::format("    <property name=\"{}\" value=\"{}\"/>\n", name,
                            detail::xml_escape(value));
     };
-    property("manifest_version", std::to_string(kTestManifestVersion));
+    property("manifest_version", std::to_string(TEST_MANIFEST_VERSION));
     property("requested_mode", report.requested_mode);
     property("actual_mode", report.actual_mode);
     property("complete", report.is_complete() ? "true" : "false");

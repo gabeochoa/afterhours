@@ -996,36 +996,6 @@ class E2ERunner {
         skip_to_next_script();
     }
 
-    void skip_current_script(std::string reason) {
-        if (reason.empty()) reason = "skipped by the caller";
-        cancel_all_pending_commands("script skipped");
-        // A skip can't take back errors already earned.
-        if (!script_results_.empty() &&
-            current_script_idx_ < script_results_.size() &&
-            script_results_[current_script_idx_].status ==
-                TestStatus::NotRun &&
-            current_script_errors_ + get_command_error_count() == 0) {
-            auto &result = script_results_[current_script_idx_];
-            result.set_status(TestStatus::Skipped);
-            result.skip_reason = reason;
-            log_info("[SKIP] {} ({})", result.name, reason);
-        } else if (script_results_.empty() && !script_path_.empty() &&
-                   !finished_ &&
-                   current_script_errors_ + get_command_error_count() == 0) {
-            single_skip_reason_ = reason;
-            finished_ = true;
-            refresh_result_files();
-            return;
-        } else {
-            finalize_current_script();
-        }
-        wait_time_ = 0.f;
-        wait_ticks_ = 0;
-        wall_deadline.reset();
-        skip_to_next_script();
-        refresh_result_files();
-    }
-
     // Backward compatibility aliases
     bool isFinished() const { return is_finished(); }
     bool hasFailed() const { return has_failed(); }
