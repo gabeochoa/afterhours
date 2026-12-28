@@ -325,6 +325,7 @@ lighting_zones_test \
 	capture_test \
 	capture_perf_test \
 	capture_async_test \
+	record_video_test \
 	polyline_test \
 	measure_memo_test \
 	design_defaults_test \
@@ -544,6 +545,7 @@ RAYLIB_TESTS := \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
+	record_video_test \
 	skeletal_test \
 	math3d_test \
 	drawing_helpers_3d_test \
