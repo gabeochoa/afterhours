@@ -2,6 +2,7 @@
 
 #include <condition_variable>
 #include <cstdint>
+#include <format>
 #include <mutex>
 #include <queue>
 #include <string>
@@ -80,11 +81,9 @@ public:
     if (frame.width != stats_.width || frame.height != stats_.height) {
       stats_.rejected++;
       if (error_.empty())
-        error_ = "video: frame size changed from " +
-                 std::to_string(stats_.width) + "x" +
-                 std::to_string(stats_.height) + " to " +
-                 std::to_string(frame.width) + "x" +
-                 std::to_string(frame.height);
+        error_ = std::format("video: frame size changed from {}x{} to {}x{}",
+                             stats_.width, stats_.height, frame.width,
+                             frame.height);
       return false;
     }
     if (!config_.drop_when_full)
@@ -134,11 +133,11 @@ public:
     }
     std::lock_guard<std::mutex> lock(mutex_);
     if (WIFEXITED(status) && WEXITSTATUS(status) != 0 && error_.empty())
-      error_ = "video: " + config_.encoder + " exited with status " +
-               std::to_string(WEXITSTATUS(status));
+      error_ = std::format("video: {} exited with status {}", config_.encoder,
+                           WEXITSTATUS(status));
     else if (WIFSIGNALED(status) && error_.empty())
-      error_ = "video: " + config_.encoder + " died on signal " +
-               std::to_string(WTERMSIG(status));
+      error_ = std::format("video: {} died on signal {}", config_.encoder,
+                           WTERMSIG(status));
     result_ = error_.empty() && stats_.written == stats_.accepted;
     if (!result_ && error_.empty())
       error_ = "video: the encoder didn't take every queued frame";
@@ -182,14 +181,14 @@ private:
 
     int fds[2];
     if (pipe(fds) != 0) {
-      error_ = std::string("video: pipe failed: ") + std::strerror(errno);
+      error_ = std::format("video: pipe failed: {}", std::strerror(errno));
       return false;
     }
     // pad: yuv420p needs even sides.
     std::vector<std::string> args = {
         config_.encoder, "-hide_banner", "-loglevel", "error", "-y",
         "-f", "rawvideo", "-pix_fmt", "rgba", "-s",
-        std::to_string(width) + "x" + std::to_string(height),
+        std::format("{}x{}", width, height),
         "-r", std::to_string(config_.fps), "-i", "-", "-an",
         "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264",
         "-pix_fmt", "yuv420p", config_.path};
@@ -215,9 +214,10 @@ private:
     close(fds[0]);
     if (spawned != 0) {
       close(fds[1]);
-      error_ = "video: couldn't start encoder '" + config_.encoder +
-               "': " + std::strerror(spawned) +
-               ". Install ffmpeg, or point --record-encoder at one.";
+      error_ = std::format(
+          "video: couldn't start encoder '{}': {}. Install ffmpeg, or point "
+          "--record-encoder at one.",
+          config_.encoder, std::strerror(spawned));
       return false;
     }
     write_fd_ = fds[1];
@@ -250,8 +250,8 @@ private:
         if (n <= 0) {
           std::lock_guard<std::mutex> lock(mutex_);
           if (error_.empty())
-            error_ = std::string("video: the encoder stopped reading: ") +
-                     std::strerror(errno);
+            error_ = std::format("video: the encoder stopped reading: {}",
+                                 std::strerror(errno));
           space_.notify_all();
           return;
         }
