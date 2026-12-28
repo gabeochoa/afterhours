@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <concepts>
 #include <atomic>
-#include <cmath>
 #include <format>
 #include <functional>
 #include <optional>
@@ -434,19 +433,8 @@ struct HandleMouseDeltaCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
         if (cmd.is_consumed() || !cmd.is("mouse_delta")) return;
-        const auto pixels = [](const std::string &text) -> std::optional<float> {
-            try {
-                size_t read = 0;
-                const float value = std::stof(text, &read);
-                if (read != text.size() || !std::isfinite(value))
-                    return std::nullopt;
-                return value;
-            } catch (...) {
-                return std::nullopt;
-            }
-        };
-        const auto x = cmd.args.size() == 2 ? pixels(cmd.args[0]) : std::nullopt;
-        const auto y = cmd.args.size() == 2 ? pixels(cmd.args[1]) : std::nullopt;
+        const auto x = cmd.args.size() == 2 ? cmd.maybe_finite_float(0) : std::nullopt;
+        const auto y = cmd.args.size() == 2 ? cmd.maybe_finite_float(1) : std::nullopt;
         if (!x || !y) {
             cmd.fail("mouse_delta requires two pixel arguments: mouse_delta x y");
             return;

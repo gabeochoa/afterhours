@@ -7,6 +7,7 @@
 #include "../../ecs.h"
 
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <optional>
 #include <string>
@@ -288,6 +289,21 @@ struct PendingE2ECommand : BaseComponent {
       return std::nullopt;
     try {
       return parser(args[idx]);
+    } catch (...) {
+      return std::nullopt;
+    }
+  }
+
+  // Strict: parse_string<float> would take "12px" and "inf".
+  std::optional<float> maybe_finite_float(size_t idx) const {
+    if (idx >= args.size())
+      return std::nullopt;
+    try {
+      size_t read = 0;
+      const float value = std::stof(args[idx], &read);
+      if (read != args[idx].size() || !std::isfinite(value))
+        return std::nullopt;
+      return value;
     } catch (...) {
       return std::nullopt;
     }
