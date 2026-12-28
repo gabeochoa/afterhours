@@ -266,3 +266,9 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Document lifecycle
+
+Include `src/plugins/document_lifecycle.h` for recent files, timestamped snapshots, launch recovery, and dirty state; menus and dialogs stay yours. `documents::SavedVersion` derives dirty from the buffer's version (`mark_saved()` after a save succeeds, `mark_unsaved()` for a recovery with no saved version). `write_recovery()` / `recovery_candidate()` / `clear_recovery()` offer recovery only when it's strictly newer than the real save, though an untitled document has no save to beat.
+
+`write_snapshot()`, `list_snapshots()`, and `read_snapshot()` use local-time timestamped files in a hash-suffixed directory (no index), never overwriting an earlier save from the same second and ordering by the parsed suffix, not lexical order. `RecentFiles` and snapshot pruning both take a count; `RecentFiles::prune_missing()` is explicit, since a file on an unmounted disk isn't gone for good.
