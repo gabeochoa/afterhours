@@ -1,10 +1,12 @@
 #pragma once
 
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
+#include <future>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -21,6 +23,22 @@
 namespace afterhours::jobs {
 
 enum class Priority { Foreground, Background };
+
+// No pthreads (COOP/COEP-free web): drain() runs work inline.
+inline constexpr bool threads_available =
+#if defined(AFTERHOURS_JOBS_SINGLE_THREAD) && AFTERHOURS_JOBS_SINGLE_THREAD
+    false;
+#elif defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+    false;
+#else
+    true;
+#endif
+
+template <class Fn> auto async(Fn &&fn) {
+  return std::async(threads_available ? std::launch::async
+                                      : std::launch::deferred,
+                    std::forward<Fn>(fn));
+}
 
 using JobId = uint32_t;
 
@@ -43,7 +61,7 @@ class Pool {
     Fn deliver;
   };
 
-  std::mutex mutex;
+  mutable std::mutex mutex;
   std::condition_variable ready;
   std::deque<Job> foreground;
   std::deque<Job> background;
@@ -101,6 +119,7 @@ public:
                 threads, queue_capacity);
       std::abort();
     }
+    if (!threads_available) return;
     for (size_t slot = 0; slot < threads; slot++)
       workers.emplace_back([this, slot] { work(slot); });
   }
@@ -142,7 +161,53 @@ public:
     std::erase_if(mailbox, [id](const Done &done) { return done.id == id; });
   }
 
-  size_t drain() {
+  bool deferred() const { return !threads_available; }
+  size_t queued() const {
+    std::lock_guard lock(mutex);
+    return foreground.size() + background.size();
+  }
+
+private:
+  // One job always runs, or a job longer than the budget never would.
+  void pump(double budget_ms) {
+    require_owner("pump");
+    const auto started = std::chrono::steady_clock::now();
+    size_t ran = 0;
+    for (;;) {
+      std::optional<Job> job;
+      {
+        std::lock_guard lock(mutex);
+        auto *queue = !foreground.empty() ? &foreground
+                      : !background.empty() ? &background
+                                            : nullptr;
+        if (!queue || stopping) break;
+        if (ran && budget_ms >= 0 &&
+            std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - started)
+                    .count() >= budget_ms)
+          break;
+        job = std::move(queue->front());
+        queue->pop_front();
+      }
+      Done::Fn deliver = job->run(job->stop.get_token());
+      {
+        std::lock_guard lock(mutex);
+        if (!stopping && !job->stop.stop_requested())
+          mailbox.push_back({job->id, std::move(deliver)});
+      }
+      ++ran;
+    }
+  }
+
+public:
+  size_t drain(double budget_ms) {
+    if (!threads_available) pump(budget_ms);
+    return drain_ready();
+  }
+  size_t drain() { return drain(-1); }
+
+private:
+  size_t drain_ready() {
     require_owner("drain");
     size_t pending;
     {
@@ -163,6 +228,7 @@ public:
     return delivered;
   }
 
+public:
   void shutdown() {
     require_owner("shutdown");
     {
