@@ -96,11 +96,6 @@ template <typename Id> class CommandCatalog {
     return !spec.enabled || spec.enabled();
   }
 
-  static std::optional<bool> checked(const Spec &spec) {
-    if (!spec.checked) return std::nullopt;
-    return spec.checked();
-  }
-
   std::string shortcut_text(
       const Spec &spec,
       input::Device device = input::Device::KeyboardMouse) const {
@@ -209,30 +204,23 @@ template <typename Id> class CommandCatalog {
       return all;
     }
     query = query.substr(first, query.find_last_not_of(" \t") - first + 1);
+    const auto contains = [&query](std::string_view text) {
+      return detail::fold(text).find(query) != std::string::npos;
+    };
     std::vector<std::pair<int, Id>> hits;
     for (const auto &spec : commands) {
       const std::string label = detail::fold(spec.label);
-      int score = 0;
-      if (label == query)
-        score = 1000;
-      else if (label.starts_with(query))
-        score = 800;
-      else if (detail::word_prefix(label, query))
-        score = 600;
-      else if (label.find(query) != std::string::npos ||
-               detail::fold(spec.key).find(query) != std::string::npos)
-        score = 400;
-      for (const auto &term : spec.search_terms) {
-        const std::string folded = detail::fold(term);
-        if (detail::word_prefix(folded, query))
-          score = std::max(score, 300);
-        else if (folded.find(query) != std::string::npos)
-          score = std::max(score, 200);
-      }
-      if (detail::fold(spec.category).find(query) != std::string::npos)
-        score = std::max(score, 120);
-      if (detail::fold(spec.description).find(query) != std::string::npos)
-        score = std::max(score, 60);
+      int score = label == query ? 1000
+                  : label.starts_with(query) ? 800
+                  : detail::word_prefix(label, query) ? 600
+                  : contains(spec.label) || contains(spec.key) ? 400
+                  : 0;
+      for (const auto &term : spec.search_terms)
+        score = std::max(score, detail::word_prefix(detail::fold(term), query)
+                                    ? 300
+                                    : contains(term) ? 200 : 0);
+      if (contains(spec.category)) score = std::max(score, 120);
+      if (contains(spec.description)) score = std::max(score, 60);
       if (score > 0) hits.emplace_back(score, spec.id);
     }
     std::stable_sort(hits.begin(), hits.end(),

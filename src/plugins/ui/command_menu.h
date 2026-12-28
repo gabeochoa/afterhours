@@ -18,9 +18,9 @@ ui::imm::MenuItem menu_item(const CommandCatalog<Id> &catalog,
   item.shortcut = catalog.shortcut_text(spec, device);
   item.disabled = !catalog.enabled(spec);
   item.id = static_cast<int>(spec.id);
-  if (const auto checked = catalog.checked(spec)) {
+  if (spec.checked) {
     item.mark = spec.radio ? ui::imm::MenuMark::Radio : ui::imm::MenuMark::Check;
-    item.checked = *checked;
+    item.checked = spec.checked();
   }
   return item;
 }
