@@ -507,6 +507,7 @@ ALL_TESTS += texture_usable_metal_test
 ALL_TESTS += sokol_blend_test
 ALL_TESTS += sokol_capture_test
 ALL_TESTS += sokol_text_effects_pixel_test
+ALL_TESTS += sokol_atlas_tofu_test
 ALL_TESTS += sokol_geometry_test
 ALL_TESTS += sokol_raw_draw_test
 ALL_TESTS += sokol_effect_uniforms_test
@@ -826,6 +827,11 @@ $(OUT)/sokol_text_effects_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_text_effects_pixel_test: ../src/plugins/ui/text_effects.h ../src/plugins/ui/rendering.h text_effects_pixel_cases.h
 $(OUT)/text_effects_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_geometry_test: ../src/backends/sokol/drawing_helpers.h
+$(OUT)/sokol_atlas_tofu_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_atlas_tofu_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_atlas_tofu_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_atlas_tofu_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_atlas_tofu_test: ../src/image.h ../vendor/fontstash/fontstash.h ../src/backends/sokol/font_helper.h
 $(OUT)/sokol_raw_draw_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_raw_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_raw_draw_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
