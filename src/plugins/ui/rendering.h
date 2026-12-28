@@ -408,6 +408,20 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
   return ring;
 }
 
+inline std::set<EntityID> subtree_ids(EntityID root) {
+  std::set<EntityID> ids{root};
+  std::vector<EntityID> pending{root};
+  while (!pending.empty()) {
+    const auto id = pending.back();
+    pending.pop_back();
+    auto child = UICollectionHolder::getEntityForID(id);
+    if (!child.valid() || !child->template has<UIComponent>()) continue;
+    for (auto next : child->template get<UIComponent>().children)
+      if (ids.insert(next).second) pending.push_back(next);
+  }
+  return ids;
+}
+
 struct FocusPaint {
   FocusRing ring;
   EntityID entity_id;
@@ -427,16 +441,7 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
   if (is_hidden_for_render(entity)) return {};
   auto ring = detail::focus_ring_for(context, entity, cmp);
   if (!ring) return {};
-  std::set<EntityID> descendants{entity.id};
-  std::vector<EntityID> pending{entity.id};
-  while (!pending.empty()) {
-    const auto id = pending.back();
-    pending.pop_back();
-    auto child = UICollectionHolder::getEntityForID(id);
-    if (!child.valid() || !child->template has<UIComponent>()) continue;
-    for (auto next : child->template get<UIComponent>().children)
-      if (descendants.insert(next).second) pending.push_back(next);
-  }
+  const auto descendants = subtree_ids(entity.id);
   for (size_t i = context.render_cmds.size(); i > 0; --i) {
     const auto &cmd = context.render_cmds[i - 1];
     if (!descendants.contains(cmd.id)) continue;
@@ -538,16 +543,7 @@ inline std::vector<OverPaint> prepare_over_paints(
       continue;
     const Entity &entity = opt.asE();
     if (is_hidden_for_render(entity)) continue;
-    std::set<EntityID> descendants{entity.id};
-    std::vector<EntityID> pending{entity.id};
-    while (!pending.empty()) {
-      const auto id = pending.back();
-      pending.pop_back();
-      auto child = UICollectionHolder::getEntityForID(id);
-      if (!child.valid() || !child->template has<UIComponent>()) continue;
-      for (auto next : child->template get<UIComponent>().children)
-        if (descendants.insert(next).second) pending.push_back(next);
-    }
+    const auto descendants = subtree_ids(entity.id);
     size_t after = i;
     for (size_t j = context.render_cmds.size(); j > 0; --j)
       if (descendants.contains(context.render_cmds[j - 1].id)) {
@@ -636,18 +632,7 @@ prepare_row_region_paints(const UIContext<InputAction> &context) {
     const Entity &entity = opt.asE();
     if (is_hidden_for_render(entity))
       continue;
-    std::set<EntityID> descendants{entity.id};
-    std::vector<EntityID> pending{entity.id};
-    while (!pending.empty()) {
-      const auto id = pending.back();
-      pending.pop_back();
-      auto child = UICollectionHolder::getEntityForID(id);
-      if (!child.valid() || !child->template has<UIComponent>())
-        continue;
-      for (auto next : child->template get<UIComponent>().children)
-        if (descendants.insert(next).second)
-          pending.push_back(next);
-    }
+    const auto descendants = subtree_ids(entity.id);
     size_t after = i;
     for (size_t j = context.render_cmds.size(); j > 0; --j)
       if (context.render_cmds[j - 1].layer == context.render_cmds[i].layer &&
@@ -661,8 +646,7 @@ prepare_row_region_paints(const UIContext<InputAction> &context) {
   return out;
 }
 
-inline std::optional<RectangleType>
-row_region_viewport(const Entity &entity) {
+inline RectangleType row_region_viewport(const Entity &entity) {
   const RectangleType view = on_draw_rect(entity);
   const auto [has_clip, clip] = compute_intersected_clip_rect(entity);
   return has_clip ? intersect_rects(view, clip) : view;
@@ -697,12 +681,12 @@ inline void draw_row_region_paint(const RowRegionPaint &paint) {
   auto opt = UICollectionHolder::getEntityForID(paint.entity_id);
   if (!opt.valid())
     return;
-  const auto clip = row_region_viewport(opt.asE());
-  if (!clip || clip->width <= 0.f || clip->height <= 0.f)
+  const RectangleType clip = row_region_viewport(opt.asE());
+  if (clip.width <= 0.f || clip.height <= 0.f)
     return;
-  begin_scissor_mode(static_cast<int>(clip->x), static_cast<int>(clip->y),
-                     static_cast<int>(clip->width),
-                     static_cast<int>(clip->height));
+  begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
+                     static_cast<int>(clip.width),
+                     static_cast<int>(clip.height));
   capture::Scope attribute(paint.entity_id, paint.layer);
   for_each_row_region(
       paint,
@@ -722,13 +706,13 @@ inline void collect_row_region_paint(RenderCommandBuffer &buffer,
   auto opt = UICollectionHolder::getEntityForID(paint.entity_id);
   if (!opt.valid())
     return;
-  const auto clip = row_region_viewport(opt.asE());
-  if (!clip || clip->width <= 0.f || clip->height <= 0.f)
+  const RectangleType clip = row_region_viewport(opt.asE());
+  if (clip.width <= 0.f || clip.height <= 0.f)
     return;
-  buffer.add_scissor_start(static_cast<int>(clip->x),
-                           static_cast<int>(clip->y),
-                           static_cast<int>(clip->width),
-                           static_cast<int>(clip->height), paint.layer,
+  buffer.add_scissor_start(static_cast<int>(clip.x),
+                           static_cast<int>(clip.y),
+                           static_cast<int>(clip.width),
+                           static_cast<int>(clip.height), paint.layer,
                            paint.entity_id);
   for_each_row_region(
       paint,
