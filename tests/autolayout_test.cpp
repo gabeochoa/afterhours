@@ -3740,6 +3740,40 @@ TEST(overflow_warning_ignores_margin_but_catches_real_overflow) {
   }
 }
 
+TEST(zero_size_parent_defers_overflow_until_it_settles) {
+  TestLayout t;
+  auto &root = t.make_ui(pixels(0), pixels(32));
+  TestLayout::ui(root).set_flex_direction(FlexDirection::Column);
+  auto &child = t.make_ui(pixels(28), pixels(28));
+  t.add_child(root, child);
+  t.run(root);
+  CHECK(captured_warnings().empty());
+  TestLayout::ui(root).set_desired_width(pixels(10));
+  t.run(root);
+  EXPECT_WARN("extends outside parent");
+}
+
+TEST(zero_size_parent_is_quiet_about_wrapping_too) {
+  TestLayout t;
+  auto &root = t.make_ui(pixels(0), pixels(64));
+  TestLayout::ui(root).set_flex_direction(FlexDirection::Row);
+  TestLayout::ui(root).set_flex_wrap(FlexWrap::NoWrap);
+  auto &child = t.make_ui(pixels(28), pixels(28));
+  t.add_child(root, child);
+  t.run(root);
+  CHECK(captured_warnings().empty());
+}
+
+TEST(zero_axis_does_not_hide_overflow_on_the_other_axis) {
+  TestLayout t;
+  auto &root = t.make_ui(pixels(0), pixels(20));
+  TestLayout::ui(root).set_flex_direction(FlexDirection::Row);
+  auto &child = t.make_ui(pixels(28), pixels(60));
+  t.add_child(root, child);
+  t.run(root);
+  EXPECT_WARN("extends outside parent");
+}
+
 // ---------------------------------------------------------------------------
 // TextOverflow::Wrap does nothing without a pinned font size -- auto-fit sizes
 // from the measured text and wrapping changes the measurement, so the two
