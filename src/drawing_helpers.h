@@ -580,6 +580,31 @@ inline void draw_texture_ex(const TextureType tex,
                    Vector2Type{0.f, 0.f}, rotation, tint);
 }
 
+// Mode::CustomSeparate reuses the factors already set.
+inline void draw_texture_pro(const TextureType tex, const RectangleType src,
+                             const RectangleType dest,
+                             const Vector2Type origin, const float rotation,
+                             const Color tint, const int filter,
+                             const blend::Mode mode) {
+  const blend_scope scope(mode);
+  draw_texture_pro(tex, src, dest, origin, rotation, tint, filter);
+}
+
+inline void draw_texture_pro(const TextureType tex, const RectangleType src,
+                             const RectangleType dest,
+                             const Vector2Type origin, const float rotation,
+                             const Color tint, const blend::Mode mode) {
+  draw_texture_pro(tex, src, dest, origin, rotation, tint, -1, mode);
+}
+
+inline void draw_texture_pro(const TextureType tex, const RectangleType src,
+                             const RectangleType dest,
+                             const Vector2Type origin, const float rotation,
+                             const Color tint, const blend::Separate &separate) {
+  const blend_separate_scope scope(separate);
+  draw_texture_pro(tex, src, dest, origin, rotation, tint, -1);
+}
+
 // Collision queries (pure math, one implementation for every backend).
 // Edge semantics match raylib: point-in-rect is half-open
 // [x, x+width) x [y, y+height); circle tests are inclusive.
