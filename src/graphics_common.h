@@ -328,6 +328,11 @@ struct RunConfig {
 
   float fixed_dt = 0.f;
   int sim_steps = 1;
+  int max_fixed_steps = 5;
+  // Caller-owned, written after every frame.
+  frame_loop::FixedStepStats *fixed_step_stats = nullptr;
+  // Monotonic seconds; empty means steady_clock.
+  std::function<double()> fixed_now = nullptr;
 
   int capture_scale = 1;
 
@@ -339,6 +344,8 @@ struct RunConfig {
   }
 
   std::function<void()> init = nullptr;
+  // Whole steps, then frame once; absent keeps hosts unchanged.
+  std::function<void(float)> fixed_update = nullptr;
   std::function<void()> frame = nullptr;
   std::function<void()> cleanup = nullptr;
 
