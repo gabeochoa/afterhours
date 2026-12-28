@@ -84,13 +84,10 @@ struct settings : developer::Plugin {
   }
 
   static std::optional<std::string> read_settings_file(const fs::path &path) {
-    std::ifstream ifs(path);
-    if (!ifs.is_open()) {
+    auto text = files::read_string(path);
+    if (!text)
       log_warn("Failed to open settings file: {}", path.string().c_str());
-      return std::nullopt;
-    }
-    return std::string((std::istreambuf_iterator<char>(ifs)),
-                       std::istreambuf_iterator<char>());
+    return text;
   }
 
   // Helper functions for loading/saving
