@@ -199,8 +199,26 @@ struct HasTextInputStateT : BaseComponent {
     return line_index.offset_to_position(cursor_position);
   }
 
-  /// Get number of lines in the text
+  /// Source lines: hard breaks only, so a paragraph wrapped onto five
+  /// rows is still one.
   size_t line_count() const { return line_index.line_count(); }
+
+  /// Visual rows the text last wrapped to, hard breaks and soft wraps
+  /// both. After a text_area call this is the current text at the current
+  /// width; the auto-grow height that call chose lagged a frame, so on a
+  /// change rows() leads the field and from the next frame they agree.
+  /// Before the first call nothing has wrapped and this is 1.
+  size_t rows() const {
+    return std::max<size_t>(1, layout_cache.line_count());
+  }
+
+  /// rows() under the configured cap (with_max_lines, or 1 single-line;
+  /// no cap when max_lines is 0) -- the exact arithmetic auto-grow uses,
+  /// so chrome built on it cannot disagree with the field by a row.
+  size_t capped_rows() const {
+    return area_config.max_lines > 0 ? std::min(rows(), area_config.max_lines)
+                                     : rows();
+  }
 
   /// Get visible line count (for viewport calculations)
   size_t visible_lines(float viewport_height) const {
