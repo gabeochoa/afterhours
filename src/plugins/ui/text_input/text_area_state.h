@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../../rect.h"
 #include "concepts.h"
 #include "line_index.h"
 #include "selection.h"
@@ -107,12 +108,9 @@ struct HasTextAreaStateT : HasTextInputStateT<Storage> {
 
   void ensure_cursor_visible_x(float caret_x, float viewport_width,
                                float content_width) {
-    if (caret_x - this->scroll_offset_x >
-        viewport_width - HORIZONTAL_SCROLL_MARGIN)
-      this->scroll_offset_x =
-          caret_x - viewport_width + HORIZONTAL_SCROLL_MARGIN;
-    if (caret_x - this->scroll_offset_x < HORIZONTAL_SCROLL_MARGIN)
-      this->scroll_offset_x = caret_x - HORIZONTAL_SCROLL_MARGIN;
+    this->scroll_offset_x += rect::scroll_delta(
+        caret_x, 0.f, this->scroll_offset_x + HORIZONTAL_SCROLL_MARGIN,
+        viewport_width - 2.f * HORIZONTAL_SCROLL_MARGIN);
     clamp_scroll_x(viewport_width, content_width);
   }
 

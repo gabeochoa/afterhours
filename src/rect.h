@@ -240,5 +240,15 @@ inline bool overlaps(RectangleType a, RectangleType b) {
          a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
+// Smallest scroll that shows [start, start+extent] in the viewport.
+inline float scroll_delta(float start, float extent, float viewport_start,
+                          float viewport_extent) {
+  if (start < viewport_start) return start - viewport_start;
+  if (start + extent > viewport_start + viewport_extent)
+    return std::min(start - viewport_start,
+                    start + extent - viewport_start - viewport_extent);
+  return 0.f;
+}
+
 } // namespace rect
 } // namespace afterhours

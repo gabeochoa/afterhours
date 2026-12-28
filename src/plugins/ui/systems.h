@@ -793,11 +793,7 @@ struct ComputeVisualFocusId : System<UIContext<InputAction>> {
 
 inline float focus_scroll_delta(float start, float extent, float viewport_start,
                                 float viewport_extent) {
-  if (start < viewport_start) return start - viewport_start;
-  if (start + extent > viewport_start + viewport_extent)
-    return std::min(start - viewport_start,
-                    start + extent - viewport_start - viewport_extent);
-  return 0.f;
+  return rect::scroll_delta(start, extent, viewport_start, viewport_extent);
 }
 
 // Bring any entity into view in each scrollable ancestor (smallest scroll
