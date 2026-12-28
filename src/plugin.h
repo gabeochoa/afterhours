@@ -95,8 +95,7 @@ struct PluginContext {
                   std::string_view group = {}) {
     systems.register_system(stage, std::move(sys), group);
   }
-  template <typename S>
-    requires(IsSystem<S> && !std::is_same_v<S, SystemBase>)
+  template <TypedSystem S>
   void add_system(Stage stage, std::unique_ptr<S> sys,
                   std::string_view group = {}) {
     systems.register_system(stage, std::move(sys), group);

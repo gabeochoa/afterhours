@@ -176,6 +176,9 @@ class SystemBase {
 template<typename S>
 concept IsSystem = std::is_base_of_v<SystemBase, S>;
 
+template<typename S>
+concept TypedSystem = IsSystem<S> && !std::is_same_v<S, SystemBase>;
+
 // Capture before erasure.
 template<typename S>
 std::unique_ptr<S> named_system(std::unique_ptr<S> system) {
@@ -800,68 +803,54 @@ struct SystemManager {
     }
 
     // Typed keeps derived name.
-    template<typename S>
-        requires(IsSystem<S> && !std::is_same_v<S, SystemBase>)
+    template<TypedSystem S>
     void register_update_system(std::unique_ptr<S> system) {
-        if (system) system->set_captured_name(::type_name<S>());
         register_update_system(
-            std::unique_ptr<SystemBase>(std::move(system)));
+            std::unique_ptr<SystemBase>(named_system(std::move(system))));
     }
 
-    template<typename S>
-        requires(IsSystem<S> && !std::is_same_v<S, SystemBase>)
+    template<TypedSystem S>
     void register_update_system(std::unique_ptr<S> system,
                                 std::string_view group) {
-        if (system) system->set_captured_name(::type_name<S>());
         register_update_system(
-            std::unique_ptr<SystemBase>(std::move(system)),
+            std::unique_ptr<SystemBase>(named_system(std::move(system))),
             group);
     }
 
-    template<typename S>
-        requires(IsSystem<S> && !std::is_same_v<S, SystemBase>)
+    template<TypedSystem S>
     void register_fixed_update_system(std::unique_ptr<S> system) {
-        if (system) system->set_captured_name(::type_name<S>());
         register_fixed_update_system(
-            std::unique_ptr<SystemBase>(std::move(system)));
+            std::unique_ptr<SystemBase>(named_system(std::move(system))));
     }
 
-    template<typename S>
-        requires(IsSystem<S> && !std::is_same_v<S, SystemBase>)
+    template<TypedSystem S>
     void register_fixed_update_system(std::unique_ptr<S> system,
                                       std::string_view group) {
-        if (system) system->set_captured_name(::type_name<S>());
         register_fixed_update_system(
-            std::unique_ptr<SystemBase>(std::move(system)),
+            std::unique_ptr<SystemBase>(named_system(std::move(system))),
             group);
     }
 
-    template<typename S>
-        requires(IsSystem<S> && !std::is_same_v<S, SystemBase>)
+    template<TypedSystem S>
     void register_render_system(std::unique_ptr<S> system) {
-        if (system) system->set_captured_name(::type_name<S>());
         register_render_system(
-            std::unique_ptr<SystemBase>(std::move(system)));
+            std::unique_ptr<SystemBase>(named_system(std::move(system))));
     }
 
-    template<typename S>
-        requires(IsSystem<S> && !std::is_same_v<S, SystemBase>)
+    template<TypedSystem S>
     void register_render_system(std::unique_ptr<S> system,
                                 std::string_view group) {
-        if (system) system->set_captured_name(::type_name<S>());
         register_render_system(
-            std::unique_ptr<SystemBase>(std::move(system)),
+            std::unique_ptr<SystemBase>(named_system(std::move(system))),
             group);
     }
 
-    template<typename S>
-        requires(IsSystem<S> && !std::is_same_v<S, SystemBase>)
+    template<TypedSystem S>
     void register_system(Stage stage, std::unique_ptr<S> system,
                          std::string_view group = {}) {
-        if (system) system->set_captured_name(::type_name<S>());
         register_system(
             stage,
-            std::unique_ptr<SystemBase>(std::move(system)),
+            std::unique_ptr<SystemBase>(named_system(std::move(system))),
             group);
     }
 
