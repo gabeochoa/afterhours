@@ -42,6 +42,19 @@
 namespace afterhours {
 
 struct camera : developer::Plugin {
+  // The 3D projection and update_camera constants live here too, not in a
+  // namespace of the same name in drawing_helpers_3d.h: a TU that included
+  // both headers didn't compile at all, so WM had to hide its camera
+  // panels in their own TUs. camera::PERSPECTIVE still reads the same.
+  static constexpr int PERSPECTIVE = 0;
+  static constexpr int ORTHOGRAPHIC = 1;
+  // update_camera modes (raylib CameraMode numbering).
+  static constexpr int CUSTOM = 0;
+  static constexpr int FREE = 1;
+  static constexpr int ORBITAL = 2;
+  static constexpr int FIRST_PERSON = 3;
+  static constexpr int THIRD_PERSON = 4;
+
   // Screen is offset + R(rotation) * zoom * (world - target), which is what
   // both backends push. Field names and the 0.75 default zoom are the ones
   // HasCamera always had, so cam.camera.target still means what it meant.

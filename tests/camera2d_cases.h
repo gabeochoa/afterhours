@@ -24,6 +24,11 @@ inline int camera2d_cases() {
 
   // --- the maths plant asked for ---------------------------------------
   camera::View2D view;
+  Camera3D cam3d{};
+  cam3d.projection = camera::PERSPECTIVE;
+  check(cam3d.projection == 0 && camera::ORTHOGRAPHIC == 1 &&
+            camera::THIRD_PERSON == 4,
+        "the 3D constants share the plugin's name in this TU");
   check(near(view.zoom, 0.75f), "default zoom is the one HasCamera had");
   view.centre_on({640, 360}, screen);
   view.zoom = 1.5f;

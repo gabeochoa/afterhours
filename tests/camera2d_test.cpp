@@ -2,6 +2,9 @@
 #define FMT_HEADER_ONLY
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/plugins/camera.h>
+// Both headers in one TU, plugin first: camera used to be a struct here
+// and a namespace there, so this file could not exist.
+#include <afterhours/src/drawing_helpers_3d.h>
 #include "camera2d_cases.h"
 
 int main() {

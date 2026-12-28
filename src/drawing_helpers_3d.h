@@ -20,19 +20,9 @@
 #include "low_level_state.h"
 #include "plugins/key_codes.h"
 #include "plugins/math3d.h"
+#include "plugins/camera.h" // camera::PERSPECTIVE etc.; one owner of the name
 
 namespace afterhours {
-
-namespace camera {
-constexpr int PERSPECTIVE = 0;
-constexpr int ORTHOGRAPHIC = 1;
-// update_camera modes (raylib CameraMode numbering).
-constexpr int CUSTOM = 0;
-constexpr int FREE = 1;
-constexpr int ORBITAL = 2;
-constexpr int FIRST_PERSON = 3;
-constexpr int THIRD_PERSON = 4;
-} // namespace camera
 
 // CPU mesh: the backend-free geometry builders produce. upload_mesh()
 // (per backend) turns one into a drawable MeshType.
@@ -557,7 +547,7 @@ inline Vector2Type get_world_to_screen_ex(Vector3Type position, Camera3D camera,
 
 #if !defined(AFTER_HOURS_USE_NONE) && !defined(AFTER_HOURS_USE_PSX)
 inline void update_camera(Camera3D &cam, int mode) {
-  namespace cam_ns = camera;
+  using cam_ns = camera;
   if (mode == cam_ns::CUSTOM)
     return;
   // Mouse delta from successive positions (single active camera assumed,
