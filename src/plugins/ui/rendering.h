@@ -1152,10 +1152,6 @@ inline float run_advance(const std::vector<float> &offsets, size_t i,
   return (i + 1 < offsets.size() ? offsets[i + 1] : line_width) - offsets[i];
 }
 
-inline Color run_paint(Color color, float opacity) {
-  return opacity < 1.f ? colors::opacity_pct(color, opacity) : color;
-}
-
 inline void draw_text_overflow_debug(RectangleType rect) {
   const Color overlay{255, 50, 50, 60}, border{255, 50, 50, 200};
   const float t = 2.0f;
@@ -1586,7 +1582,7 @@ static inline bool draw_runs_in_rect(
           run, x + offsets[ri], y, detail::run_advance(offsets, ri, line_w),
           geom);
       if (band)
-        paint_turned(*band, detail::run_paint(*run.background_color, opacity),
+        paint_turned(*band, colors::opacity_pct(*run.background_color, opacity),
                      RectangleType{x + offsets[ri], y + geom.rect_y_offset,
                                    weighted_width(run.text, run), line_h});
     }
@@ -1608,7 +1604,7 @@ static inline bool draw_runs_in_rect(
               {run_rect.x + w,
                run_rect.y + (line_h + font_size) * 0.5f, w, font_size},
               Vector2Type{w, font_size}, 0.f,
-              detail::run_paint(run.color, opacity));
+              colors::opacity_pct(run.color, opacity));
         continue;
       }
       // draw_text_in_rect draws with the ACTIVE font, so the weight has to be
@@ -1622,7 +1618,7 @@ static inline bool draw_runs_in_rect(
       truncated =
           draw_text_in_rect(
               fm, run.text, run_rect, TextAlignment::Left,
-              detail::run_paint(run.color, opacity),
+              colors::opacity_pct(run.color, opacity),
               /*show_debug_indicator=*/false, stroke, std::nullopt, rotation,
               rot_center_x, rot_center_y, TextOverflow::Clip, letter_spacing,
               geom.font_size, false, Vector2Type{0.f, 0.f}, register_text,
@@ -1632,7 +1628,7 @@ static inline bool draw_runs_in_rect(
           truncated;
       if (swap)
         fm.set_active(base_font);
-      const Color rule_color = detail::run_paint(
+      const Color rule_color = colors::opacity_pct(
           run.decoration_color.value_or(run.color), opacity);
       for (const RectangleType &rule : detail::text_run_rules(
                run, x + offsets[ri], y,
@@ -3295,7 +3291,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                   RectangleType lr{label_rect.x, y, label_rect.width, line_h};
                   buffer.add_text(
                       lr, line[0].text, name_for(line[0].weight), font_size,
-                      detail::run_paint(line[0].color, span_opacity),
+                      colors::opacity_pct(line[0].color, span_opacity),
                       hasLabel.alignment, layer, entity.id, stroke,
                       std::nullopt, rotation, centerX, centerY,
                       hasLabel.letter_spacing, effects);
@@ -3322,7 +3318,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                             detail::run_advance(offsets, ri, line_w), geom))
                       buffer.add_rectangle(
                           *band,
-                          detail::run_paint(*run.background_color,
+                          colors::opacity_pct(*run.background_color,
                                             span_opacity),
                           layer, entity.id, rotation, centerX, centerY);
                   }
@@ -3340,7 +3336,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                       if (const auto tex = inline_object_texture(*run.object))
                         buffer.add_image({sr.x + w, sr.y + (line_h + font_size) * 0.5f, w, font_size},
                                          tex->source, tex->texture,
-                                         detail::run_paint(run.color,
+                                         colors::opacity_pct(run.color,
                                                            span_opacity),
                                          layer, entity.id, -1,
                                          rotation, centerX, centerY);
@@ -3348,7 +3344,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                     }
                     buffer.add_text(
                         sr, run.text, name_for(run.weight), geom.font_size,
-                        detail::run_paint(run.color, span_opacity),
+                        colors::opacity_pct(run.color, span_opacity),
                         TextAlignment::Left, layer, entity.id, stroke,
                         std::nullopt, rotation, centerX, centerY,
                         hasLabel.letter_spacing,
@@ -3360,7 +3356,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                              detail::run_advance(offsets, ri, line_w), geom))
                       buffer.add_rectangle(
                           rule,
-                          detail::run_paint(
+                          colors::opacity_pct(
                               run.decoration_color.value_or(run.color),
                               span_opacity),
                           layer,
