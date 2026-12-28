@@ -1712,6 +1712,32 @@ ah_result capture_ready(void *out) {
   return AH_OK;
 }
 
+// A draw needs an open target and finite geometry; say it once.
+template <typename F> ah_result draw_op(bool valid, const char *what, F &&fn) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_target(); r != AH_OK)
+      return r;
+    if (!valid)
+      return invalid(what);
+    fn();
+    return AH_OK;
+  });
+}
+
+template <typename F>
+ah_result capture_op(const ah_render_texture *texture, const void *out,
+                     F &&fn) {
+  return guarded([&]() -> ah_result {
+    if (texture)
+      if (const ah_result r = check_texture(texture); r != AH_OK)
+        return r;
+    if (const ah_result r = capture_ready(const_cast<void *>(out));
+        r != AH_OK)
+      return r;
+    return fn();
+  });
+}
+
 unsigned int window_flags_of(uint32_t flags) {
   static constexpr std::pair<uint32_t, unsigned int> table[] = {
       {AH_WINDOW_RESIZABLE, graphics::FLAG_WINDOW_RESIZABLE},
@@ -1728,7 +1754,7 @@ unsigned int window_flags_of(uint32_t flags) {
   return out;
 }
 
-constexpr uint32_t kWindowFlags = AH_WINDOW_RESIZABLE | AH_WINDOW_VSYNC |
+constexpr uint32_t WINDOW_FLAGS = AH_WINDOW_RESIZABLE | AH_WINDOW_VSYNC |
                                   AH_WINDOW_BORDERLESS | AH_WINDOW_HIDDEN |
                                   AH_WINDOW_UNDECORATED | AH_WINDOW_TOPMOST |
                                   AH_WINDOW_ALWAYS_RUN;
@@ -1782,7 +1808,7 @@ ah_result ah_graphics_init(const ah_config *config) {
       return invalid("the time scale has to be finite and not negative");
     if (config->msaa_samples < 1 || config->hidpi_scale < 1)
       return invalid("sample counts and HiDPI scale start at one");
-    if (config->window_flags & ~kWindowFlags)
+    if (config->window_flags & ~WINDOW_FLAGS)
       return invalid("unknown window flag bits");
 
     graphics::Config cfg;
@@ -1989,32 +2015,18 @@ ah_result ah_graphics_set_exit_key(int32_t key) {
 }
 
 ah_result ah_graphics_set_cursor_mode(ah_cursor_mode mode) {
+  static_assert(static_cast<int>(graphics::CursorMode::Captured) ==
+                AH_CURSOR_CAPTURED);
   return guarded([&]() -> ah_result {
-    switch (mode) {
-    case AH_CURSOR_FREE:
-      graphics::set_cursor_mode(graphics::CursorMode::Free);
-      return AH_OK;
-    case AH_CURSOR_HIDDEN:
-      graphics::set_cursor_mode(graphics::CursorMode::Hidden);
-      return AH_OK;
-    case AH_CURSOR_CAPTURED:
-      graphics::set_cursor_mode(graphics::CursorMode::Captured);
-      return AH_OK;
-    }
-    return invalid("unknown cursor mode");
+    if (mode < AH_CURSOR_FREE || mode > AH_CURSOR_CAPTURED)
+      return invalid("unknown cursor mode");
+    graphics::set_cursor_mode(static_cast<graphics::CursorMode>(mode));
+    return AH_OK;
   });
 }
 
 ah_cursor_mode ah_graphics_cursor_mode(void) {
-  switch (graphics::get_cursor_mode()) {
-  case graphics::CursorMode::Free:
-    return AH_CURSOR_FREE;
-  case graphics::CursorMode::Hidden:
-    return AH_CURSOR_HIDDEN;
-  case graphics::CursorMode::Captured:
-    return AH_CURSOR_CAPTURED;
-  }
-  return AH_CURSOR_FREE;
+  return static_cast<ah_cursor_mode>(graphics::get_cursor_mode());
 }
 
 ah_result ah_graphics_set_window_size(int32_t width, int32_t height) {
@@ -2042,94 +2054,62 @@ ah_result ah_graphics_toggle_fullscreen(void) {
 }
 
 ah_result ah_draw_clear(ah_color color) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_target(); r != AH_OK)
-      return r;
-    graphics::clear_background(color_of(color));
-    return AH_OK;
-  });
+  return draw_op(true, "", [&] { graphics::clear_background(color_of(color)); });
 }
 
 ah_result ah_draw_rectangle(ah_rect rect, ah_color color) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_target(); r != AH_OK)
-      return r;
-    if (!finite_rect(rect))
-      return invalid("that rectangle isn't finite");
+  return draw_op(finite_rect(rect), "that rectangle isn't finite", [&] {
     draw_rectangle(rect_of(rect), color_of(color));
-    return AH_OK;
   });
 }
 
 ah_result ah_draw_rectangle_outline(ah_rect rect, float thickness,
                                     ah_color color) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_target(); r != AH_OK)
-      return r;
-    if (!finite_rect(rect) || !finite_nonnegative(thickness))
-      return invalid("that rectangle or thickness isn't finite");
-    draw_rectangle_outline(rect_of(rect), color_of(color), thickness);
-    return AH_OK;
-  });
+  return draw_op(finite_rect(rect) && finite_nonnegative(thickness),
+                 "that rectangle or thickness isn't finite", [&] {
+                   draw_rectangle_outline(rect_of(rect), color_of(color),
+                                          thickness);
+                 });
 }
 
 ah_result ah_draw_rectangle_gradient_v(ah_rect rect, ah_color top,
                                        ah_color bottom) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_target(); r != AH_OK)
-      return r;
-    if (!finite_rect(rect))
-      return invalid("that rectangle isn't finite");
+  return draw_op(finite_rect(rect), "that rectangle isn't finite", [&] {
     draw_rectangle_gradient_v(rect_of(rect), color_of(top), color_of(bottom));
-    return AH_OK;
   });
 }
 
 ah_result ah_draw_circle(ah_vec2 center, float radius, ah_color color) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_target(); r != AH_OK)
-      return r;
-    if (!finite_vec(center) || !finite_nonnegative(radius))
-      return invalid("that circle isn't finite");
-    draw_circle_v(vec_of(center), radius, color_of(color));
-    return AH_OK;
-  });
+  return draw_op(finite_vec(center) && finite_nonnegative(radius),
+                 "that circle isn't finite", [&] {
+                   draw_circle_v(vec_of(center), radius, color_of(color));
+                 });
 }
 
 ah_result ah_draw_circle_outline(ah_vec2 center, float radius,
                                  ah_color color) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_target(); r != AH_OK)
-      return r;
-    if (!finite_vec(center) || !finite_nonnegative(radius))
-      return invalid("that circle isn't finite");
-    draw_circle_lines_v(vec_of(center), radius, color_of(color));
-    return AH_OK;
-  });
+  return draw_op(finite_vec(center) && finite_nonnegative(radius),
+                 "that circle isn't finite", [&] {
+                   draw_circle_lines_v(vec_of(center), radius, color_of(color));
+                 });
 }
 
 ah_result ah_draw_line(ah_vec2 from, ah_vec2 to, float thickness,
                        ah_color color) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_target(); r != AH_OK)
-      return r;
-    if (!finite_vec(from) || !finite_vec(to) ||
-        !finite_nonnegative(thickness))
-      return invalid("that line isn't finite");
-    draw_line_ex(vec_of(from), vec_of(to), thickness, color_of(color));
-    return AH_OK;
-  });
+  return draw_op(finite_vec(from) && finite_vec(to) &&
+                     finite_nonnegative(thickness),
+                 "that line isn't finite", [&] {
+                   draw_line_ex(vec_of(from), vec_of(to), thickness,
+                                color_of(color));
+                 });
 }
 
 ah_result ah_draw_triangle(ah_vec2 a, ah_vec2 b, ah_vec2 c, ah_color color) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_target(); r != AH_OK)
-      return r;
-    if (!finite_vec(a) || !finite_vec(b) || !finite_vec(c))
-      return invalid("that triangle isn't finite");
-    draw_triangle(vec_of(a), vec_of(b), vec_of(c), color_of(color));
-    return AH_OK;
-  });
+  return draw_op(finite_vec(a) && finite_vec(b) && finite_vec(c),
+                 "that triangle isn't finite", [&] {
+                   draw_triangle(vec_of(a), vec_of(b), vec_of(c),
+                                 color_of(color));
+                 });
 }
 
 ah_render_texture *ah_render_texture_create(int32_t width, int32_t height) {
@@ -2231,9 +2211,7 @@ void ah_image_free(ah_image *image) {
 }
 
 ah_result ah_graphics_capture_frame(ah_image *out_image) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = capture_ready(out_image); r != AH_OK)
-      return r;
+  return capture_op(nullptr, out_image, [&] {
     return image_out(capture_render_texture_rgba(graphics::get_render_texture()),
                      out_image);
   });
@@ -2241,19 +2219,15 @@ ah_result ah_graphics_capture_frame(ah_image *out_image) {
 
 ah_result ah_render_texture_capture(const ah_render_texture *texture,
                                     ah_image *out_image) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = check_texture(texture); r != AH_OK)
-      return r;
-    if (const ah_result r = capture_ready(out_image); r != AH_OK)
-      return r;
+  if (!texture)
+    return guarded([] { return invalid("render texture is NULL"); });
+  return capture_op(texture, out_image, [&] {
     return image_out(capture_render_texture_rgba(texture->texture), out_image);
   });
 }
 
 ah_result ah_graphics_capture_frame_png(ah_buffer *out_png) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = capture_ready(out_png); r != AH_OK)
-      return r;
+  return capture_op(nullptr, out_png, [&] {
     return png_out(capture_render_texture_png(graphics::get_render_texture()),
                    out_png);
   });
@@ -2261,22 +2235,17 @@ ah_result ah_graphics_capture_frame_png(ah_buffer *out_png) {
 
 ah_result ah_render_texture_capture_png(const ah_render_texture *texture,
                                         ah_buffer *out_png) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = check_texture(texture); r != AH_OK)
-      return r;
-    if (const ah_result r = capture_ready(out_png); r != AH_OK)
-      return r;
+  if (!texture)
+    return guarded([] { return invalid("render texture is NULL"); });
+  return capture_op(texture, out_png, [&] {
     return png_out(capture_render_texture_png(texture->texture), out_png);
   });
 }
 
 ah_result ah_graphics_capture_frame_to_file(const char *path) {
-  return guarded([&]() -> ah_result {
-    if (!path || !path[0])
-      return invalid("a capture path is required");
-    if (const ah_result r = capture_ready(const_cast<char *>(path));
-        r != AH_OK)
-      return r;
+  if (!path || !path[0])
+    return guarded([] { return invalid("a capture path is required"); });
+  return capture_op(nullptr, path, [&] {
     return graphics::capture_frame(path)
                ? AH_OK
                : fail(AH_ERROR_BACKEND, "the frame capture couldn't be written");
@@ -2285,14 +2254,12 @@ ah_result ah_graphics_capture_frame_to_file(const char *path) {
 
 ah_result ah_render_texture_capture_to_file(const ah_render_texture *texture,
                                             const char *path) {
-  return guarded([&]() -> ah_result {
-    if (!path || !path[0])
-      return invalid("a capture path is required");
-    if (const ah_result r = check_texture(texture); r != AH_OK)
-      return r;
-    if (const ah_result r = capture_ready(const_cast<char *>(path));
-        r != AH_OK)
-      return r;
+  if (!path || !path[0] || !texture)
+    return guarded([&] {
+      return invalid(!path || !path[0] ? "a capture path is required"
+                             : "render texture is NULL");
+    });
+  return capture_op(texture, path, [&] {
     return capture_render_texture(texture->texture, path)
                ? AH_OK
                : fail(AH_ERROR_BACKEND,
