@@ -113,7 +113,7 @@ inline void window_did_resize_and_draw(id delegate, SEL selector,
     return;
   // Asked last: suppressed means a real draw turned away.
   if (!afterhours::live_resize::sync_draw_enabled()) {
-    afterhours::live_resize::detail::note_sync_draw_suppressed();
+    ++afterhours::live_resize::detail::suppressed;
     return;
   }
   window.backgroundColor =
@@ -124,7 +124,7 @@ inline void window_did_resize_and_draw(id delegate, SEL selector,
   drawing_for_resize() = true;
   [view draw];
   drawing_for_resize() = false;
-  afterhours::live_resize::detail::note_sync_draw();
+  ++afterhours::live_resize::detail::draws;
 }
 
 }

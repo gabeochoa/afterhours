@@ -9,7 +9,7 @@
 
 namespace afterhours::live_resize {
 
-inline constexpr const char *kSyncDrawEnv = "AFTERHOURS_LIVE_RESIZE_SYNC_DRAW";
+inline constexpr const char *SYNC_DRAW_ENV = "AFTERHOURS_LIVE_RESIZE_SYNC_DRAW";
 
 namespace detail {
 inline std::atomic<bool> configured{true};
@@ -18,7 +18,7 @@ inline std::atomic<int> draws{0}, suppressed{0};
 
 // Unreadable is no opinion, never a guess; read on every ask.
 inline std::optional<bool> sync_draw_env_override() {
-  const char *raw = std::getenv(kSyncDrawEnv);
+  const char *raw = std::getenv(SYNC_DRAW_ENV);
   if (!raw)
     return std::nullopt;
   std::string value;
@@ -51,14 +51,5 @@ inline int sync_draw_count() {
 inline int sync_draw_suppressed_count() {
   return detail::suppressed.load(std::memory_order_relaxed);
 }
-
-namespace detail {
-inline void note_sync_draw() {
-  draws.fetch_add(1, std::memory_order_relaxed);
-}
-inline void note_sync_draw_suppressed() {
-  suppressed.fetch_add(1, std::memory_order_relaxed);
-}
-} // namespace detail
 
 } // namespace afterhours::live_resize

@@ -34,11 +34,11 @@ static void check(bool condition, const char *message) {
 }
 
 static void check_switch() {
-  const char *launched = std::getenv(lr::kSyncDrawEnv);
+  const char *launched = std::getenv(lr::SYNC_DRAW_ENV);
   const std::string saved = launched ? launched : "";
   const bool had = launched != nullptr;
 
-  unsetenv(lr::kSyncDrawEnv);
+  unsetenv(lr::SYNC_DRAW_ENV);
   lr::set_sync_draw_enabled(true);
   check(lr::sync_draw_enabled(), "on by default, as it was before the switch");
   check(!lr::sync_draw_env_override(), "no environment, no opinion");
@@ -46,10 +46,10 @@ static void check_switch() {
   check(!lr::sync_draw_enabled(), "the app's own setting turns it off");
   check(!lr::sync_draw_configured(), "and says so");
 
-  setenv(lr::kSyncDrawEnv, "1", 1);
+  setenv(lr::SYNC_DRAW_ENV, "1", 1);
   check(lr::sync_draw_enabled(), "environment 1 beats a configured off");
   lr::set_sync_draw_enabled(true);
-  setenv(lr::kSyncDrawEnv, "0", 1);
+  setenv(lr::SYNC_DRAW_ENV, "0", 1);
   check(!lr::sync_draw_enabled(), "environment 0 beats a configured on");
   check(lr::sync_draw_configured(),
         "without rewriting what the app configured");
@@ -57,21 +57,21 @@ static void check_switch() {
         "a gate can read back that its spelling landed");
 
   for (const char *off : {"false", "FALSE", "no", "off", " 0 "}) {
-    setenv(lr::kSyncDrawEnv, off, 1);
+    setenv(lr::SYNC_DRAW_ENV, off, 1);
     check(!lr::sync_draw_enabled(), "every off spelling is off");
   }
   lr::set_sync_draw_enabled(false);
   for (const char *on : {"true", "True", "yes", "on", "1"}) {
-    setenv(lr::kSyncDrawEnv, on, 1);
+    setenv(lr::SYNC_DRAW_ENV, on, 1);
     check(lr::sync_draw_enabled(), "every on spelling is on");
   }
   for (const char *junk : {"", "maybe", "2", "disabled", "offf"}) {
-    setenv(lr::kSyncDrawEnv, junk, 1);
+    setenv(lr::SYNC_DRAW_ENV, junk, 1);
     check(!lr::sync_draw_env_override(), "unreadable values have no opinion");
     check(!lr::sync_draw_enabled(), "so the app's setting stands");
   }
 
-  setenv(lr::kSyncDrawEnv, "1", 1);
+  setenv(lr::SYNC_DRAW_ENV, "1", 1);
   check(lr::sync_draw_enabled(), "moving it after launch is seen");
 
   check(g::RunConfig{}.live_resize_sync_draw,
@@ -86,9 +86,9 @@ static void check_switch() {
 
   lr::set_sync_draw_enabled(true);
   if (had)
-    setenv(lr::kSyncDrawEnv, saved.c_str(), 1);
+    setenv(lr::SYNC_DRAW_ENV, saved.c_str(), 1);
   else
-    unsetenv(lr::kSyncDrawEnv);
+    unsetenv(lr::SYNC_DRAW_ENV);
 }
 
 #if defined(__APPLE__) && defined(__OBJC__)
