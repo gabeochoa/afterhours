@@ -298,6 +298,7 @@ lighting_zones_test \
 	label_inset_test \
 	text_memo_test \
 	pseudo_locale_test \
+	pseudo_locale_alloc_test \
 	editing_capability_test \
 	autolayout_test \
 	origin_rounding_test \
