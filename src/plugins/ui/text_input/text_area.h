@@ -43,7 +43,8 @@ inline Vector2Type field_local_point(const UIComponent &cmp,
                                      const HasTextAreaState &s,
                                      Vector2Type mouse) {
   const RectangleType fr = cmp.rect();
-  return Vector2Type{mouse.x - fr.x - cmp.computed_padd[Axis::left],
+  return Vector2Type{mouse.x - fr.x - cmp.computed_padd[Axis::left] +
+                         s.scroll_offset_x,
                      mouse.y - fr.y - cmp.computed_padd[Axis::top] +
                          s.scroll_offset_y};
 }
@@ -61,7 +62,6 @@ inline Vector2Type field_local_point(const UIComponent &cmp,
 /// - Up/Down arrows move by VISUAL row, Left/Right by character
 /// - Alt/Ctrl+Left/Right move by word; Alt/Ctrl+Backspace/Delete erase a word
 /// - Home/End go to the ends of the visual row, not the source line
-/// - Mouse wheel scrolls when the content overflows
 /// - Click positions the caret; drag, double-click (word) and triple-click
 ///   (visual row) select; Shift+click and Shift+any movement extend
 /// - Cut/copy/paste, select-all and undo/redo
@@ -295,8 +295,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   // further off with every wrap above it.
   const size_t cursor_row =
       state.layout_cache.line_at_offset(state.cursor_position);
-  const size_t cursor_col =
-      state.layout_cache.column_at_offset(state.cursor_position);
 
   // Update focus state
   if (!state.disabled) {
@@ -315,15 +313,32 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         Border::all(ctx.theme.accent, pixels(2.0f));
   }
 
+  const bool horizontal_scroll = wrap_width == 0.f;
+  if (!horizontal_scroll)
+    state.scroll_offset_x = 0.f;
+  const auto caret_content_x = [&]() {
+    const std::string row_text = state.layout_cache.line_text(
+        state.text(),
+        state.layout_cache.line_at_offset(state.cursor_position));
+    const size_t col =
+        state.layout_cache.column_at_offset(state.cursor_position);
+    return line_width(
+        std::string_view(row_text).substr(0, std::min(col, row_text.size())));
+  };
   if (gained_focus || state.last_scroll_cursor_position != state.cursor_position ||
       state.last_scroll_layout_version != state.last_layout_version) {
     state.ensure_cursor_visible_at_row(cursor_row, viewport_height, vlines.size());
+    if (horizontal_scroll)
+      state.ensure_cursor_visible_x(caret_content_x(), viewport_width,
+                                    state.layout_cache.max_width());
   }
   state.last_scroll_cursor_position = state.cursor_position;
   state.last_scroll_layout_version = state.last_layout_version;
   state.scroll_offset_y = std::clamp(
       state.scroll_offset_y, 0.f,
       std::max(0.f, static_cast<float>(vlines.size()) * line_height - viewport_height));
+  if (horizontal_scroll)
+    state.clamp_scroll_x(viewport_width, state.layout_cache.max_width());
 
   // Wheel scrolling. Works on hover rather than focus, which is what a wheel
   // over a box is expected to do, and is deliberately NOT consumed when the
@@ -333,17 +348,26 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
     const float max_scroll =
         std::max(0.f, static_cast<float>(vlines.size()) * line_height -
                           viewport_height);
+    const float max_scroll_x =
+        horizontal_scroll ? HasTextAreaState::max_scroll_x(
+                                viewport_width, state.layout_cache.max_width())
+                          : 0.f;
     const RectangleType fr = field_cmp.rect();
     const bool hovered = ctx.mouse.pos.x >= fr.x &&
                          ctx.mouse.pos.x <= fr.x + fr.width &&
                          ctx.mouse.pos.y >= fr.y &&
                          ctx.mouse.pos.y <= fr.y + fr.height;
-    if (max_scroll > 0.f && hovered && !state.disabled && ctx.is_input_allowed(field_entity.id)) {
-      const float wheel = input::get_mouse_wheel_move_v().y;
-      if (wheel != 0.f) {
+    if ((max_scroll > 0.f || max_scroll_x > 0.f) && hovered && !state.disabled && ctx.is_input_allowed(field_entity.id)) {
+      Vector2Type wheel = input::get_mouse_wheel_move_v();
+      if (wheel.x == 0.f && max_scroll_x > 0.f &&
+          (input::get_current_modifiers() & input::KeyChord::MOD_SHIFT))
+        wheel = {wheel.y, 0.f};
+      if (wheel.y != 0.f && max_scroll > 0.f)
         state.scroll_offset_y = std::clamp(
-            state.scroll_offset_y - wheel * line_height, 0.f, max_scroll);
-      }
+            state.scroll_offset_y - wheel.y * line_height, 0.f, max_scroll);
+      if (wheel.x != 0.f && max_scroll_x > 0.f)
+        state.scroll_offset_x = std::clamp(
+            state.scroll_offset_x - wheel.x * line_height, 0.f, max_scroll_x);
     }
   }
 
@@ -390,6 +414,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                                         : config.custom_text_color.value_or(
                                               ctx.theme.font))
             .with_alignment(TextAlignment::Left)
+            .with_text_offset(-state.scroll_offset_x, 0.f) // text moves, clip does not
             .with_translate(0.f, -std::fmod(state.scroll_offset_y, line_height))
             .with_skip_tabbing(true)
             .with_render_layer(config.render_layer + 2)
@@ -410,11 +435,14 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
     for (const RectangleType &r : selection_rects(
              state.layout_cache, display_text, state.selection_start(),
              state.selection_end(),
-             Vector2Type{pad_l, pad_t - state.scroll_offset_y}, line_height,
+             Vector2Type{pad_l - state.scroll_offset_x,
+                         pad_t - state.scroll_offset_y},
+             line_height,
              line_width)) {
       // Rows scrolled out of the viewport are skipped rather than clamped, so
       // a partially-scrolled selection does not smear along the top edge.
-      if (r.y + r.height <= pad_t || r.y >= pad_t + viewport_height)
+      if (r.y + r.height <= pad_t || r.y >= pad_t + viewport_height ||
+          r.x + r.width <= pad_l || r.x >= pad_l + viewport_width)
         continue;
       div(ctx, mk(field_entity, sel_key++),
           ComponentConfig()
@@ -442,14 +470,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
     float cursor_x = pad_left;
     float cursor_height = std::max(line_height * 0.8f, 12.f);
 
-    // Measured through the same line_width the wrap used, so the caret lands
-    // on the break the text actually took.
-    if (cursor_row >= first_visible_line) {
-      const std::string row_text =
-          state.layout_cache.line_text(display_text, cursor_row);
-      cursor_x += line_width(std::string_view(row_text).substr(
-          0, std::min(cursor_col, row_text.size())));
-    }
+    cursor_x += caret_content_x() - state.scroll_offset_x;
 
     // Calculate cursor Y position based on row
     float cursor_y =
@@ -458,13 +479,11 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         (line_height - cursor_height) / 2.f;
 
     constexpr float CURSOR_WIDTH = 2.0f;
-    float field_width = field_cmp.computed[Axis::X];
-    float pad_right = field_cmp.computed_padd[Axis::right];
-    cursor_x = std::min(cursor_x, field_width - pad_right - CURSOR_WIDTH);
-
     // Only render cursor if visible in viewport
     if (cursor_row >= first_visible_line &&
-        cursor_row < first_visible_line + visible_line_count) {
+        cursor_row < first_visible_line + visible_line_count &&
+        cursor_x + CURSOR_WIDTH > pad_left &&
+        cursor_x < pad_left + viewport_width) {
       div(ctx, mk(field_entity, 1000),
           ComponentConfig()
               .with_size(ComponentSize(pixels(CURSOR_WIDTH), pixels(cursor_height)))
@@ -773,6 +792,9 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
       state.ensure_cursor_visible_at_row(
           state.layout_cache.line_at_offset(state.cursor_position),
           viewport_height, state.layout_cache.line_count());
+      if (horizontal_scroll)
+        state.ensure_cursor_visible_x(caret_content_x(), viewport_width,
+                                      state.layout_cache.max_width());
     }
   }
 
