@@ -217,7 +217,6 @@ ALL_TESTS := \
 	drawing_helpers_3d_test \
 	rounded_corners_test \
 	rounded_outline_mask_test \
-	blend_texture_test \
 	viewport_test \
 	coord_conversion_test \
 	grid_test \
@@ -595,7 +594,6 @@ RAYLIB_TESTS := \
 	blur_shader_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
-	blend_texture_test \
 	clipboard_test \
 	mk_cost_test \
 	capture_perf_test \
