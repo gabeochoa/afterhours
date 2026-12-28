@@ -306,9 +306,6 @@ inline void set_mouse_position(float x, float y) {
   if (detail::mouse.active) {
     detail::mouse.delta.x += x - detail::mouse.pos.x;
     detail::mouse.delta.y += y - detail::mouse.pos.y;
-  } else {
-    // First synthetic position has no previous point to diff against.
-    detail::mouse.delta = {};
   }
   detail::mouse.pos.x = x;
   detail::mouse.pos.y = y;
@@ -336,6 +333,12 @@ inline Position get_mouse_position() { return detail::mouse.pos; }
 inline Position consume_mouse_delta() { return detail::mouse.delta; }
 
 inline Position get_mouse_delta() { return detail::mouse.delta; }
+
+/// One frame of look delta; does not move or activate the pointer.
+inline void add_mouse_delta(float x, float y) {
+  detail::mouse.delta.x += x;
+  detail::mouse.delta.y += y;
+}
 
 /// Schedule a click at center of rectangle
 inline void schedule_click_at(float x, float y, float w, float h) {
