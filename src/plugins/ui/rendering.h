@@ -182,7 +182,7 @@ void for_each_path(const Entity &entity, const RectangleType &draw_rect,
       color = colors::opacity_pct(color, effective_opacity);
     if (color.a == 0 || (!paint.filled && !(paint.width > 0.f)))
       continue;
-    FlatPath flat = flatten_path(paint.path, paint.tolerance);
+    FlatPath flat = flatten_path(paint.path);
     for (FlatSubpath &sub : flat.subpaths)
       for (Vector2Type &point : sub.points) {
         point.x += draw_rect.x;

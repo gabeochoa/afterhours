@@ -812,17 +812,14 @@ struct ComponentConfig {
         std::span<const LineStroke>(strokes.begin(), strokes.size()));
   }
   // Pixels from the widget's top-left; each call adds one path, in order.
-  ComponentConfig &with_path_filled(Path path, Color color,
-                                    float tolerance = 0.25f) {
-    paths.push_back(
-        PathPaint{std::move(path), color, true, 1.f, {}, tolerance});
+  ComponentConfig &with_path_filled(Path path, Color color) {
+    paths.push_back(PathPaint{std::move(path), color, true, 1.f, {}});
     return *this;
   }
   ComponentConfig &with_path_stroked(Path path, float width, Color color,
-                                     DashPattern dash = {},
-                                     float tolerance = 0.25f) {
-    paths.push_back(PathPaint{std::move(path), color, false, width,
-                              std::move(dash), tolerance});
+                                     DashPattern dash = {}) {
+    paths.push_back(
+        PathPaint{std::move(path), color, false, width, std::move(dash)});
     return *this;
   }
   ComponentConfig &with_disabled(bool dis) {

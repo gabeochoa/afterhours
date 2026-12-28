@@ -462,15 +462,13 @@ inline void draw_flat_path_stroked(const FlatPath &flat, const float width,
   }
 }
 
-inline void draw_path_filled(const Path &path, const Color color,
-                             const float tolerance = 0.25f) {
-  draw_flat_path_filled(flatten_path(path, tolerance), color);
+inline void draw_path_filled(const Path &path, const Color color) {
+  draw_flat_path_filled(flatten_path(path), color);
 }
 
 inline void draw_path_stroked(const Path &path, const float width,
-                              const Color color, const DashPattern &dash = {},
-                              const float tolerance = 0.25f) {
-  draw_flat_path_stroked(flatten_path(path, tolerance), width, color, dash);
+                              const Color color, const DashPattern &dash = {}) {
+  draw_flat_path_stroked(flatten_path(path), width, color, dash);
 }
 
 namespace detail {

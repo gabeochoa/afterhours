@@ -664,7 +664,6 @@ struct PathPaint {
   bool filled = true;
   float width = 1.f; // stroke only
   DashPattern dash;  // stroke only
-  float tolerance = 0.25f;
 };
 struct HasPath : BaseComponent {
   std::vector<PathPaint> paths;

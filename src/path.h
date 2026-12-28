@@ -35,7 +35,6 @@ struct DashPattern {
       (i % 2 == 0 ? on : off) += out[i];
     return on > 0.f && off > 0.f ? out : std::vector<float>{};
   }
-  bool solid() const { return usable().empty(); }
 };
 
 class Path {

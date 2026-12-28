@@ -173,8 +173,10 @@ TEST(dash_patterns_carry_across_corners) {
   for (const auto &r : runs) ink += run_length(r);
   CHECK(std::abs(ink - 20) < 0.01); // the closing edge is walked too
   CHECK(DashPattern({6, 3, 1}).usable().size() == 6);
-  CHECK(DashPattern({}).solid() && DashPattern({4, 0}).solid() &&
-        DashPattern({0, 4}).solid() && DashPattern({-1, 4}).solid());
+  CHECK(DashPattern({}).usable().empty() &&
+        DashPattern({4, 0}).usable().empty() &&
+        DashPattern({0, 4}).usable().empty() &&
+        DashPattern({-1, 4}).usable().empty());
   CHECK(path_stroke_runs(line, DashPattern{{4, 0}}).size() == 1);
   CHECK(path_stroke_runs(box).size() == 1 &&
         path_stroke_runs(box)[0].size() == 5);
