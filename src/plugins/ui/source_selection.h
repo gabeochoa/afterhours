@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../rect.h"
 #include "../input_system.h"
 #include "components.h"
 #include "text_selection.h"
@@ -112,10 +113,12 @@ inline Row make_row(size_t line, size_t byte_begin, std::string source_text,
   row.boundaries.push_back({0, 0});
   tab_width = std::max<size_t>(1, tab_width);
   size_t column = starting_column;
-  for (size_t at = 0; at < row.source_text.size();) {
-    const size_t end = next_grapheme_end(row.source_text, at);
+  std::vector<UnitSpan> spans;
+  split_graphemes(row.source_text, spans);
+  for (const UnitSpan span : spans) {
+    const size_t end = span.end;
     const std::string_view grapheme =
-        std::string_view(row.source_text).substr(at, end - at);
+        std::string_view(row.source_text).substr(span.begin, end - span.begin);
     if (grapheme == "\t") {
       const size_t spaces = tab_width - column % tab_width;
       row.display_text.append(spaces, ' ');
@@ -125,7 +128,6 @@ inline Row make_row(size_t line, size_t byte_begin, std::string source_text,
       ++column;
     }
     row.boundaries.push_back({end, row.display_text.size()});
-    at = end;
   }
   return row;
 }
@@ -153,19 +155,17 @@ inline float rect_distance_squared(RectangleType rect, Vector2Type point) {
 }
 
 inline size_t grapheme_index(std::string_view text, size_t byte) {
-  size_t index = 0;
-  for (size_t at = 0; at < std::min(byte, text.size());) {
-    at = next_grapheme_end(text, at);
-    ++index;
-  }
-  return index;
+  std::vector<UnitSpan> spans;
+  split_graphemes(text, spans);
+  return static_cast<size_t>(std::ranges::count_if(
+      spans,
+      [&](UnitSpan sp) { return sp.begin < std::min(byte, text.size()); }));
 }
 
 inline size_t byte_at_grapheme(std::string_view text, size_t index) {
-  size_t at = 0;
-  for (size_t i = 0; i < index && at < text.size(); ++i)
-    at = next_grapheme_end(text, at);
-  return at;
+  std::vector<UnitSpan> spans;
+  split_graphemes(text, spans);
+  return index < spans.size() ? spans[index].begin : text.size();
 }
 
 }
@@ -176,8 +176,7 @@ std::optional<Position> position_at(std::span<const Row> rows,
                                     bool clamp_to_nearest = false) {
   const Row *chosen = nullptr;
   for (const Row &row : rows)
-    if (point.x >= row.rect.x && point.x <= row.rect.x + row.rect.width &&
-        point.y >= row.rect.y && point.y <= row.rect.y + row.rect.height) {
+    if (rect::contains(row.rect, point)) {
       chosen = &row;
       break;
     }
