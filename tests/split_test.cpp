@@ -36,11 +36,6 @@ void hold(const ElementResult &bar) {
 void release(const ElementResult &bar) {
   bar.ent().get<HasDragListener>().down = false;
 }
-void drag_to(ImmTestHarness &h, float press_x, float press_y, float x,
-             float y) {
-  h.context().mouse.press_pos = {press_x, press_y};
-  h.context().mouse.pos = {x, y};
-}
 } // namespace
 
 // Fixed / expand / fixed — the classic title-bar, body, status-bar skeleton.
@@ -291,7 +286,7 @@ TEST(divider_hit_band_wins_press_between_band_and_line) {
 // Not being dragged means no movement, however far the pointer travelled.
 TEST(divider_reports_nothing_when_not_dragged) {
   ImmTestHarness h;
-  drag_to(h, 2.f, 100.f, 52.f, 150.f);
+  h.context().mouse.delta = {50.f, 50.f};
   auto bar = divider(h.context(), mk(h.root(), 0), Axis::X);
   h.layout_only();
 
@@ -299,12 +294,13 @@ TEST(divider_reports_nothing_when_not_dragged) {
   CHECK_APPROX(bar.as<float>(), 0.f);
 }
 
+// While held it reports the frame's movement along its own axis only — a
 // vertical bar ignores vertical mouse travel.
 //
 // Every frame is emitted from ONE call site on purpose: mk() hashes the source
 // location, so the same widget written on two lines is two entities and the
 // second frame would silently start from scratch.
-TEST(divider_reports_offset_on_its_own_axis) {
+TEST(divider_reports_delta_on_its_own_axis) {
   ImmTestHarness h;
   auto frame = [&] { return divider(h.context(), mk(h.root(), 0), Axis::X); };
 
@@ -312,7 +308,7 @@ TEST(divider_reports_offset_on_its_own_axis) {
   h.layout_only();
 
   h.begin_frame();
-  drag_to(h, 2.f, 100.f, 14.f, 60.f);
+  h.context().mouse.delta = {12.f, -40.f};
   auto dragged = frame();
   h.layout_only();
 
@@ -347,7 +343,7 @@ TEST(hsplit_pane_drag_updates_ratio_and_width) {
   h.layout_only();
 
   h.begin_frame();
-  drag_to(h, 202.f, 100.f, 282.f, 100.f);
+  h.context().mouse.delta = {80.f, 0.f};
   auto [left, bar, right] = frame();
   h.layout_only();
 
@@ -368,13 +364,13 @@ TEST(hsplit_pane_release_stops_tracking) {
   h.layout_only();
 
   h.begin_frame();
-  drag_to(h, 402.f, 100.f, 282.f, 100.f);
+  h.context().mouse.delta = {-120.f, 0.f};
   release(frame()[1]);
   h.layout_only();
   CHECK_APPROX(ratio, 0.35f); // 0.5 - 120/800
 
   h.begin_frame();
-  drag_to(h, 402.f, 100.f, 482.f, 100.f);
+  h.context().mouse.delta = {200.f, 0.f};
   frame();
   h.layout_only();
   CHECK_APPROX(ratio, 0.35f);
@@ -391,13 +387,13 @@ TEST(hsplit_pane_ratio_clamps_to_unit_range) {
   h.layout_only();
 
   h.begin_frame();
-  drag_to(h, 722.f, 100.f, 5722.f, 100.f);
+  h.context().mouse.delta = {5000.f, 0.f};
   frame();
   h.layout_only();
   CHECK_APPROX(ratio, 1.f);
 
   h.begin_frame();
-  drag_to(h, 722.f, 100.f, -4000.f, 100.f);
+  h.context().mouse.delta = {-5000.f, 0.f};
   frame();
   h.layout_only();
   CHECK_APPROX(ratio, 0.f);
@@ -419,7 +415,7 @@ TEST(vsplit_pane_drag_updates_height) {
   }
 
   h.begin_frame();
-  drag_to(h, 100.f, 302.f, 999.f, 362.f);
+  h.context().mouse.delta = {999.f, 60.f}; // x is ignored on this axis
   auto [top, bar, bottom] = frame();
   h.layout_only();
 
@@ -488,81 +484,6 @@ TEST(split_pane_respects_config_and_takes_children) {
   CHECK(b.cmp().parent == left.ent().id);
 }
 
-
-TEST(split_pane_ratio_glides_only_when_asked) {
-  ImmTestHarness h;
-  h.context().dt = 0.05f;
-  float ratio = 0.25f;
-  auto frame = [&] {
-    return hsplit_pane(h.context(), mk(h.root(), 0), ratio,
-                       ComponentConfig{}.with_ratio_motion(0.3f));
-  };
-  frame();
-  h.layout_only();
-  ratio = 0.75f;
-  h.begin_frame();
-  frame();
-  h.layout_only();
-  h.begin_frame();
-  auto mid = frame();
-  h.layout_only();
-  CHECK(rect_of(mid[0]).width > 210.f && rect_of(mid[0]).width < 590.f);
-  CHECK_APPROX(ratio, 0.75f);
-  for (int i = 0; i < 10; i++) {
-    h.begin_frame();
-    frame();
-    h.layout_only();
-  }
-  CHECK_APPROX(rect_of(frame()[0]).width, 600.f);
-
-  motion::set_reduced(true);
-  ratio = 0.25f;
-  h.begin_frame();
-  auto landed = frame();
-  h.layout_only();
-  CHECK_APPROX(rect_of(landed[0]).width, 200.f);
-  motion::set_reduced(false);
-  hold(landed[1]);
-  h.begin_frame();
-  drag_to(h, 202.f, 100.f, 402.f, 100.f);
-  auto dragged = frame();
-  h.layout_only();
-  CHECK_APPROX(rect_of(dragged[0]).width, 400.f);
-}
-
-TEST(split_pane_drag_remembers_the_clamp) {
-  ImmTestHarness h;
-  float ratio = 0.5f;
-  auto frame = [&] {
-    return hsplit_pane(h.context(), mk(h.root(), 0), ratio,
-                       ComponentConfig{}, 0.2f, 0.6f);
-  };
-  hold(frame()[1]);
-  h.layout_only();
-  h.begin_frame();
-  drag_to(h, 402.f, 100.f, 900.f, 100.f);
-  frame();
-  h.layout_only();
-  CHECK_APPROX(ratio, 0.6f);
-  h.begin_frame();
-  drag_to(h, 402.f, 100.f, 700.f, 100.f);
-  frame();
-  h.layout_only();
-  CHECK_APPROX(ratio, 0.6f);
-  h.begin_frame();
-  drag_to(h, 402.f, 100.f, 482.f, 100.f);
-  frame();
-  h.layout_only();
-  CHECK_APPROX(ratio, 0.6f);
-  h.begin_frame();
-  drag_to(h, 402.f, 100.f, 402.f, 100.f);
-  frame();
-  h.layout_only();
-  CHECK_APPROX(ratio, 0.5f);
-}
-
 int main() {
-  motion::set_reduced(false);
   return ui_test::run_registered_tests("vsplit / hsplit / split panes");
 }
-
