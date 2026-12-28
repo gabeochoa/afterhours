@@ -489,6 +489,7 @@ lighting_zones_test \
 	alert_test \
 	skeletal_test \
 	translation_test \
+	translation_json_test \
 	layout_inspector_test \
 	letter_spacing_zero_test \
 	imm_instance_test \
@@ -762,6 +763,7 @@ $(OUT)/spatial_voice_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/audio_stream_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/audio_stream_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/json_test: $(YYJSON_OBJ)
+$(OUT)/translation_json_test: $(YYJSON_OBJ)
 $(OUT)/mcp_server_test: $(YYJSON_OBJ)
 $(OUT)/settings_comment_test: $(YYJSON_OBJ)
 $(OUT)/settings_table_test: $(YYJSON_OBJ)
