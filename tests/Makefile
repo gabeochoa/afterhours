@@ -1008,6 +1008,10 @@ win-vulkan: $(WIN_VULKAN_BINS)
 
 # Runs every test even when one fails, then reports. The old loop dropped each
 # exit code, so only the last test's status escaped and a red suite read green.
+test: test-compat-hash
+test-compat-hash:
+	cd ../tools && python3 -m unittest test_compat_hash
+.PHONY: test-compat-hash
 check-boundaries:
 	sh check_test_hygiene.sh
 	bash ../check_plugin_boundaries.sh
