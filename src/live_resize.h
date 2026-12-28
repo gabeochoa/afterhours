@@ -4,7 +4,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <optional>
-#include "tunable.h"
+#include "core/text_parse.h"
 
 namespace afterhours::live_resize {
 
@@ -19,7 +19,7 @@ inline std::atomic<int> draws{0}, suppressed{0};
 inline std::optional<bool> sync_draw_env_override() {
   const char *raw = std::getenv(SYNC_DRAW_ENV);
   bool value = false;
-  if (!raw || !developer::tunable_detail::parse_value<bool>(raw, value))
+  if (!raw || !text_parse::parse_value<bool>(raw, value))
     return std::nullopt;
   return value;
 }
