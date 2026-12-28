@@ -19,12 +19,8 @@ constexpr int SAMPLE_RATE = 44100;
 constexpr float PI_F = 3.14159265358979f;
 
 enum struct Mode { Vowels, SomeConsonants, ManyConsonants };
-inline constexpr std::array<const char *, 3> MODE_NAMES = {
-    "Vowels only", "Some consonants", "Many consonants"};
 
 enum struct Style { Mumble, Animalese, WahWah };
-inline constexpr std::array<const char *, 3> STYLE_NAMES = {
-    "Mumble", "Animalese", "Wah-wah (Peanuts)"};
 
 struct Person {
   float pitch_hz = 120.f;
@@ -49,8 +45,6 @@ struct Synth {
   float tone = 0.5f; // 0 soft, 0.5 plain buzz, 1 brassy
   float growl = 0.f;
   float chorus = 0.f;
-  float overlap = 1.25f;
-  bool swell = true; // false = struck, decaying envelope
   float volume = 0.8f;
   std::uint32_t seed = 0;
 };
@@ -281,7 +275,6 @@ struct RNG {
 
 struct Event {
   size_t unit_index;
-  size_t byte_offset;
   float time;
   Vowel vowel;
   float semitones;
@@ -411,11 +404,11 @@ inline Plan plan(std::string_view original, const Voice &v) {
       if (is_letter(text[i])) {
         if (is_vowel_at(text, i)) {
           Vowel a = vowel_for_letter(text[i]);
-          out.events.push_back({i, units[i].begin, t, a, 0.f, 1.f, {}, a});
+          out.events.push_back({i, t, a, 0.f, 1.f, {}, a});
         } else {
           char c = lower_at(text, i);
           char tok[2] = {c == 'c' || c == 'q' ? 'k' : c == 'x' ? 'z' : c, 0};
-          out.events.push_back({i, units[i].begin, t, EH, 0.f, 1.f,
+          out.events.push_back({i, t, EH, 0.f, 1.f,
                                 {consonant_for(tok)}, EH});
         }
       }
@@ -424,7 +417,7 @@ inline Plan plan(std::string_view original, const Voice &v) {
       std::vector<Consonant> onset;
       if (v.style == Style::Mumble && v.mode != Mode::Vowels)
         onset = onset_for(text, i, v.mode == Mode::SomeConsonants);
-      out.events.push_back({i, units[i].begin, t, a, 0.f, 1.f, onset,
+      out.events.push_back({i, t, a, 0.f, 1.f, onset,
                             glide_target(text, i, a)});
     }
     t += char_delay(text[i], chars_per_sec);
@@ -534,10 +527,8 @@ struct Resonator {
   }
 };
 
-inline float envelope(float t, float dur, bool swell) {
+inline float envelope(float t, float dur) {
   float p = t / dur;
-  if (!swell)
-    return std::exp(-6.f * p) * std::min(1.f, t * 2000.f);
   if (p < 0.3f)
     return 0.5f - 0.5f * std::cos(PI_F * p / 0.3f);
   if (p < 0.6f)
@@ -551,10 +542,7 @@ inline float smoothstep(float x) {
 }
 
 inline float onset_seconds(const Consonant &c) {
-  switch (c.kind) {
-  case ConsonantKind::Stop: return c.voiced ? 0.025f : 0.04f;
-  default: return 0.04f;
-  }
+  return c.kind == ConsonantKind::Stop && c.voiced ? 0.025f : 0.04f;
 }
 
 constexpr float SNAP = 0.012f;
@@ -676,7 +664,7 @@ inline void render_grain(std::vector<float> &out, const Event &e, float dur,
       r2.set(cur[1], 110.f);
       r3.set(cur[2], 160.f);
       if (wah) {
-        float open = u >= 0.f ? envelope(u, dur, true) : 0.f;
+        float open = u >= 0.f ? envelope(u, dur) : 0.f;
         mute.set((WAH_CLOSED + (WAH_OPEN[e.vowel] - WAH_CLOSED) * open) * v.tract,
                  250.f);
       }
@@ -711,12 +699,12 @@ inline void render_grain(std::vector<float> &out, const Event &e, float dur,
 
     float s = 0.f;
     if (!c) {
-      float env = envelope(u, dur, v.swell);
-      if (snap && v.swell && u < 0.3f * dur)
+      float env = envelope(u, dur);
+      if (snap && u < 0.3f * dur)
         env = smoothstep(u / (stop ? POP : SNAP));
       if (stop)
         env *= 1.f + PUNCH * v.consonants * std::exp(-u / 0.015f);
-      if (carry > 0.f && v.swell)
+      if (carry > 0.f)
         env = std::max(env, carry * v.consonants * (1.f - u / SNAP));
       s = (wah ? mute.step(buzz) + 0.5f * body.step(buzz) : formants(buzz, 0.f)) *
           env;
@@ -735,7 +723,7 @@ inline std::vector<float> render(const Plan &p, const Voice &v) {
   std::vector<float> out((size_t)(p.duration * SAMPLE_RATE), 0.f);
   RNG rng(0x5eed1234u ^ (v.seed * 2654435761u));
 
-  float overlap = v.style == Style::Animalese ? std::min(v.overlap, 1.f) : v.overlap;
+  float overlap = v.style == Style::Animalese ? 1.f : 1.25f;
   for (size_t i = 0; i < p.events.size(); i++) {
     float gap = i + 1 < p.events.size()
                     ? p.events[i + 1].time - p.events[i].time
