@@ -396,7 +396,9 @@ inline void draw_circle_gradient(int centerX, int centerY, float radius,
 // The rectangle rotates around its center
 inline void draw_rectangle_rounded_rotated(
     const RectangleType rect, const float roundness, const int segments,
-    const Color color, const std::bitset<4> corners, const float rotation) {
+    const Color color,
+    const std::bitset<4> corners = std::bitset<4>().set(),
+    const float rotation = 0.f) {
   // Skip rotation if angle is effectively zero
   if (std::abs(rotation) < 0.001f) {
     draw_rectangle_rounded(rect, roundness, segments, color, corners);
@@ -667,6 +669,20 @@ inline void begin_scissor_mode(int x, int y, int width, int height) {
   draw_transform_detail::scissor() = std::array<int, 4>{x, y, width, height};
   const auto transform = draw_transform_detail::current();
   const float s = current_target_scale();
+  if (!transform.active) {
+    // A world camera, if one is up. Inside a detour the target's own
+    // transform is the whole story, so the camera must not also apply.
+    const auto t = graphics::detail::scissor_transform();
+    const float x0 = (x * t.scale + t.translate_x) * s;
+    const float y0 = (y * t.scale + t.translate_y) * s;
+    const float x1 = ((x + width) * t.scale + t.translate_x) * s;
+    const float y1 = ((y + height) * t.scale + t.translate_y) * s;
+    raylib::BeginScissorMode(static_cast<int>(std::floor(std::min(x0, x1))),
+                             static_cast<int>(std::floor(std::min(y0, y1))),
+                             static_cast<int>(std::ceil(std::abs(x1 - x0))),
+                             static_cast<int>(std::ceil(std::abs(y1 - y0))));
+    return;
+  }
   raylib::BeginScissorMode(
       static_cast<int>(std::floor((x + transform.x) * s)),
       static_cast<int>(std::floor((y + transform.y) * s)),
@@ -1017,6 +1033,8 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
     raylib::UnloadRenderTexture(rt);
   rt = {};
 }
+
+
 
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &dst, RectangleType src) {
   raylib::rlDrawRenderBatchActive();

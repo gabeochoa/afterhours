@@ -251,8 +251,8 @@ inline void draw_rectangle_rounded(
 inline void
 draw_rectangle_rounded_rotated(const RectangleType rect, const float roundness,
                                const int segments, const Color color,
-                               const std::bitset<4> corners,
-                               const float rotation) {
+                               const std::bitset<4> corners = std::bitset<4>().set(),
+                               const float rotation = 0.f) {
   if (std::abs(rotation) >= 0.001f) {
     const float centerX = rect.x + rect.width * 0.5f;
     const float centerY = rect.y + rect.height * 0.5f;
@@ -801,6 +801,18 @@ inline void begin_scissor_mode(int x, int y, int w, int h) {
   // and origin inside one (draw_transform.h).
   const auto transform = draw_transform_detail::current();
   const float scale = current_target_scale();
+  if (!transform.active) {
+    const auto t = graphics::detail::scissor_transform();
+    const float x0 = (x * t.scale + t.translate_x) * scale;
+    const float y0 = (y * t.scale + t.translate_y) * scale;
+    const float x1 = ((x + w) * t.scale + t.translate_x) * scale;
+    const float y1 = ((y + h) * t.scale + t.translate_y) * scale;
+    sgl_scissor_rect(static_cast<int>(std::floor(std::min(x0, x1))),
+                     static_cast<int>(std::floor(std::min(y0, y1))),
+                     static_cast<int>(std::ceil(std::abs(x1 - x0))),
+                     static_cast<int>(std::ceil(std::abs(y1 - y0))), true);
+    return;
+  }
   sgl_scissor_rect(
       static_cast<int>(std::floor((x + transform.x) * scale)),
       static_cast<int>(std::floor((y + transform.y) * scale)),
@@ -1951,6 +1963,7 @@ inline void unload_readable_window_frame() {
   unload_render_texture(graphics::metal_detail::g_window_rt);
 }
 
+
 // Textured quad with the blur.fs weights; direction (0,0) copies exactly.
 struct TexturedQuadParams {
   float direction[2];
@@ -2889,8 +2902,10 @@ void apply_state_pipeline();
 // Depth/cull state rides the blend pipeline cache: every combination of
 // (blend, depth test, depth write, culling) is its own sgl pipeline.
 struct GlState {
-  bool depth_test = true;
-  bool depth_write = true;
+  // Off until a low-level caller asks: an ordinary 2D blend change must
+  // not load a depth-testing pipeline whose first quad occludes the rest.
+  bool depth_test = false;
+  bool depth_write = false;
   bool culling = false;
   // False until a low-level depth/cull call asks for this state. Ordinary
   // 2D drawing must not inherit it merely because the blend changed: the
@@ -2921,6 +2936,7 @@ inline sgl_pipeline state_pipeline() {
   if (found != cache.end())
     return found->second;
   sg_pipeline_desc d{};
+  d.colors[0].write_mask = SG_COLORMASK_RGBA;
   d.colors[0].blend.enabled = true;
   d.colors[0].write_mask = SG_COLORMASK_RGBA;
   using graphics::metal_detail::to_sg_equation;

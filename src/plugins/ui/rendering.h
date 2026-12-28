@@ -472,6 +472,103 @@ static inline float compute_effective_opacity(const Entity &entity) {
   return std::clamp(result, 0.0f, 1.0f);
 }
 
+// What clips one entity, in both spellings: the shapes when a turned
+// container asked for its real rectangle, and the axis-aligned rect that
+// remains the answer everywhere else.
+struct EntityClip {
+  ClipChain chain; // ancestors, as shapes
+  ClipPlan plan;   // ancestors vs ancestors+self, as rectangles
+  bool has = false;
+  RectangleType fallback{};
+  [[nodiscard]] bool rotated() const {
+    return chain.exact() && rotated_clip_supported();
+  }
+};
+static inline EntityClip entity_clip(const Entity &entity,
+                                     bool include_self = true) {
+  EntityClip clip;
+  // Ancestors only in the chain: a container's own paint, shadow and
+  // glow included, stays outside its clip the way a CSS overflow
+  // layer's does. The plan keeps the rectangle split the shadow needs
+  // when no turned shape is involved.
+  clip.chain = clip_chain(entity, false);
+  clip.plan = clip_plan(entity);
+  if (!include_self)
+    clip.plan.full = clip.plan.ancestor;
+  clip.has = clip.plan.full.has_value();
+  clip.fallback = clip.plan.full.value_or(RectangleType{});
+  if (clip.chain.exact() && !rotated_clip_supported()) {
+    graphics::require_readable_frame();
+    warn_once(0, "with_rotated_clip needs a frame the backend can resume; "
+                 "this frame keeps its rectangle, and the frame is "
+                 "readable from the next one where that exists");
+  }
+  return clip;
+}
+
+// Consecutive content under the same chain shares one offscreen pass. The
+// session is closed before anything that paints outside that run, which is
+// what keeps the composite in the run's own place in paint order.
+struct ClipSession {
+  ::afterhours::detail::RotatedClipDetour detour;
+  ClipChain chain;
+  bool open = false;
+  void close() {
+    if (open)
+      detour.end();
+    open = false;
+  }
+  bool enter(const ClipChain &wanted) {
+    if (open && chain == wanted)
+      return true;
+    close();
+    if (!detour.begin(wanted.shapes))
+      return false;
+    chain = wanted;
+    open = true;
+    return true;
+  }
+  ~ClipSession() { close(); }
+};
+
+template <typename Fn>
+static inline void with_entity_clip(const EntityClip &clip, Fn &&fn) {
+  if (clip.rotated() && with_rotated_clip(clip.chain.shapes, fn))
+    return;
+  if (clip.has)
+    begin_scissor_mode(static_cast<int>(clip.fallback.x),
+                       static_cast<int>(clip.fallback.y),
+                       static_cast<int>(clip.fallback.width),
+                       static_cast<int>(clip.fallback.height));
+  fn();
+  if (clip.has)
+    end_scissor_mode();
+}
+// `ancestors_first` is the entity render itself: shadow and glow paint
+// under the ancestor clip, and render_me/collect_me raises the full
+// rectangle afterwards. Focus and over-paints take the full clip at once.
+static inline void collect_clip_start(RenderCommandBuffer &buffer,
+                                      const EntityClip &clip, int layer,
+                                      EntityID id,
+                                      bool ancestors_first = false) {
+  if (clip.rotated())
+    buffer.add_rotated_clip_start(clip.chain.shapes, clip.fallback, layer, id);
+  else if (const auto rect =
+               ancestors_first ? clip.plan.ancestor : clip.plan.full)
+    buffer.add_scissor_start(static_cast<int>(rect->x),
+                             static_cast<int>(rect->y),
+                             static_cast<int>(rect->width),
+                             static_cast<int>(rect->height), layer, id);
+}
+static inline void collect_clip_end(RenderCommandBuffer &buffer,
+                                    const EntityClip &clip, int layer,
+                                    EntityID id) {
+  if (clip.rotated())
+    buffer.add_rotated_clip_end(layer, id);
+  else if (clip.has)
+    buffer.add_scissor_end(layer, id);
+}
+
 // Find the nearest ancestor with HasScrollView or HasClipChildren
 // Returns invalid OptEntity if no clipping ancestor exists
 static inline OptEntity find_clip_ancestor(const Entity &entity) {
@@ -708,11 +805,10 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
 
 inline void draw_focus_paint(const FocusPaint &paint) {
   const auto &ring = paint.ring;
-  if (paint.clip) {
-    const auto &r = *paint.clip;
-    begin_scissor_mode(static_cast<int>(r.x), static_cast<int>(r.y),
-                       static_cast<int>(r.width), static_cast<int>(r.height));
-  }
+  auto opt = UICollectionHolder::getEntityForID(paint.entity_id);
+  const EntityClip clip =
+      opt.valid() ? entity_clip(opt.asE(), false) : EntityClip{};
+  with_entity_clip(clip, [&] {
   capture::Scope attribute(paint.entity_id, paint.layer);
   push_rotation(paint.rotation_pivot.x, paint.rotation_pivot.y, paint.rotation);
   const auto line = [&](RectangleType r, float t, Color c) {
@@ -729,17 +825,15 @@ inline void draw_focus_paint(const FocusPaint &paint) {
   for (float t = 0; t < ring.thickness; t += 1.f)
     line(ring.expanded(t), t, ring.color);
   pop_rotation();
-  if (paint.clip) end_scissor_mode();
+  });
 }
 
 inline void collect_focus_paint(RenderCommandBuffer &buffer, const FocusPaint &paint) {
   const auto &ring = paint.ring;
-  if (paint.clip) {
-    const auto &r = *paint.clip;
-    buffer.add_scissor_start(static_cast<int>(r.x), static_cast<int>(r.y),
-                              static_cast<int>(r.width), static_cast<int>(r.height),
-                              paint.layer, paint.entity_id);
-  }
+  auto opt = UICollectionHolder::getEntityForID(paint.entity_id);
+  const EntityClip clip =
+      opt.valid() ? entity_clip(opt.asE(), false) : EntityClip{};
+  collect_clip_start(buffer, clip, paint.layer, paint.entity_id);
   const auto outline = [&](RectangleType r, float t, Color c, float thickness) {
     const std::optional<CornerShape> shape = ring.shape_at(t);
     buffer.add_rounded_rectangle_outline(
@@ -752,7 +846,7 @@ inline void collect_focus_paint(RenderCommandBuffer &buffer, const FocusPaint &p
   if (ring.contrast_edges && ring.rect.width > 2.f && ring.rect.height > 2.f)
     outline(ring.inner_contrast(), -1.f, ring.contrast, 0.f);
   outline(ring.rect, 0.f, ring.color, ring.thickness);
-  if (paint.clip) buffer.add_scissor_end(paint.layer, paint.entity_id);
+  collect_clip_end(buffer, clip, paint.layer, paint.entity_id);
 }
 
 struct OverPaint {
@@ -821,17 +915,16 @@ inline void draw_over_paint(const OverPaint &paint) {
       !opt->template get<HasOnDraw>().over)
     return;
   const Entity &entity = opt.asE();
-  const auto [has_clip, clip] = compute_intersected_clip_rect(entity);
-  const bool clipped = has_clip && !entity.has<HasScrollView>();
-  if (clipped)
-    begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
-                       static_cast<int>(clip.width), static_cast<int>(clip.height));
-  capture::Scope attribute(paint.entity_id, paint.layer);
-  const WorldTransform world = on_draw_world(entity);
-  push_rotation(world.rot_center.x, world.rot_center.y, world.rotation);
-  entity.get<HasOnDraw>().over(world.rect);
-  pop_rotation();
-  if (clipped) end_scissor_mode();
+  EntityClip clip = entity_clip(entity);
+  if (entity.has<HasScrollView>())
+    clip = EntityClip{};
+  with_entity_clip(clip, [&] {
+    capture::Scope attribute(paint.entity_id, paint.layer);
+    const WorldTransform world = on_draw_world(entity);
+    push_rotation(world.rot_center.x, world.rot_center.y, world.rotation);
+    entity.get<HasOnDraw>().over(world.rect);
+    pop_rotation();
+  });
 }
 
 inline void collect_over_paint(RenderCommandBuffer &buffer, const OverPaint &paint) {
@@ -840,17 +933,15 @@ inline void collect_over_paint(RenderCommandBuffer &buffer, const OverPaint &pai
       !opt->template get<HasOnDraw>().over)
     return;
   const Entity &entity = opt.asE();
-  const auto [has_clip, clip] = compute_intersected_clip_rect(entity);
-  const bool clipped = has_clip && !entity.has<HasScrollView>();
-  if (clipped)
-    buffer.add_scissor_start(static_cast<int>(clip.x), static_cast<int>(clip.y),
-                             static_cast<int>(clip.width), static_cast<int>(clip.height),
-                             paint.layer, paint.entity_id);
+  EntityClip clip = entity_clip(entity);
+  if (entity.has<HasScrollView>())
+    clip = EntityClip{};
+  collect_clip_start(buffer, clip, paint.layer, paint.entity_id);
   const WorldTransform world = on_draw_world(entity);
   buffer.add_custom(world.rect, &entity.get<HasOnDraw>().over, paint.layer,
                     paint.entity_id, world.rotation, world.rot_center.x,
                     world.rot_center.y);
-  if (clipped) buffer.add_scissor_end(paint.layer, paint.entity_id);
+  collect_clip_end(buffer, clip, paint.layer, paint.entity_id);
 }
 
 // Which commands paint inside which rounded clip. A command belongs to
@@ -2488,12 +2579,12 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                 roundness, segments, corner.shape);
     // Shadow and glow painted under the ancestor clip; the rest of the
     // widget takes its own clip too.
-    if (const detail::ClipPlan clip = detail::clip_plan(entity);
-        clip.differs())
-      begin_scissor_mode(static_cast<int>(clip.full->x),
-                         static_cast<int>(clip.full->y),
-                         static_cast<int>(clip.full->width),
-                         static_cast<int>(clip.full->height));
+    if (const detail::EntityClip clip = detail::entity_clip(entity);
+        !clip.rotated() && clip.plan.differs())
+      begin_scissor_mode(static_cast<int>(clip.plan.full->x),
+                         static_cast<int>(clip.plan.full->y),
+                         static_cast<int>(clip.plan.full->width),
+                         static_cast<int>(clip.plan.full->height));
 
     // Glass after the shadow and before the fill: the shadow belongs on
     // the backdrop, and the fill is the tint a caller may be using
@@ -2694,6 +2785,11 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       std::optional<RectangleType> ancestor_clip;
       auto [has_clip, clip_rect] =
           detail::compute_intersected_clip_rect(entity);
+      // Inside a rotated clip the ancestor rectangle is not a clip any
+      // more, and restoring it would square off the rest of the run.
+      if (has_clip && rotation == 0.f &&
+          detail::entity_clip(entity).rotated())
+        has_clip = false;
       if (has_clip) {
         ancestor_clip = clip_rect;
         label_clip = detail::intersect_rects(label_clip, clip_rect);
@@ -2805,9 +2901,10 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
   }
 
   void render(UIContext<InputAction> &context, FontManager &font_manager,
-              Entity &entity) {
+              Entity &entity, detail::ClipSession *session = nullptr) {
     if (detail::is_hidden_for_render(entity)) return;
     if (entity.has<HasDragPreview>()) {
+      if (session) session->close();
       detail::draw_drag_preview(entity, [&](Entity &source) { render(context, font_manager, source); });
       return;
     }
@@ -2820,10 +2917,21 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
           font_manager.resolve_weighted(cmp.font_name, cmp.font_weight));
     }
 
-    const detail::ClipPlan clip = detail::clip_plan(entity);
-    bool needs_scissor = clip.full.has_value();
-    if (clip.ancestor.has_value()) {
-      const RectangleType clip_rect = *clip.ancestor;
+    detail::ClipSession own_session;
+    const detail::EntityClip clip = detail::entity_clip(entity);
+    bool needs_scissor = !clip.rotated() && clip.plan.full.has_value();
+    bool in_detour = false;
+    if (clip.rotated()) {
+      detail::ClipSession *active = session ? session : &own_session;
+      in_detour = active->enter(clip.chain);
+      if (in_detour && active->detour.empty)
+        return;
+      needs_scissor = !in_detour && clip.plan.full.has_value();
+    } else if (session) {
+      session->close();
+    }
+    if (!in_detour && clip.plan.ancestor.has_value()) {
+      const RectangleType clip_rect = *clip.plan.ancestor;
       // Off-screen cull: if this entity is entirely outside its clip
       // viewport, skip drawing it. Scrolled-away rows (e.g. the thousands of
       // diff lines in a long diff) no longer pay text-shaping + draw cost
@@ -2927,21 +3035,26 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     // One command, its clipped content, then what paints over it. The
     // container's own focus ring and over-paint stay outside its clip --
     // a ring is around the card -- while a descendant's are inside, where
-    // the corners can cut them.
-    const std::function<void(size_t)> paint = [&](size_t index) {
+    // the corners can cut them. Each nesting level gets its own rotated
+    // session, closed before the rounded target around it composites.
+    const std::function<void(size_t, detail::ClipSession &)> paint =
+        [&](size_t index, detail::ClipSession &clip_session) {
       const auto &cmd = context.render_cmds[index];
       if (auto opt = UICollectionHolder::getEntityForID(cmd.id); opt.valid()) {
         Entity &ent = opt.asE();
         capture::Scope attribute(ent.id, cmd.layer);
-        render(context, font_manager, ent);
+        render(context, font_manager, ent, &clip_session);
         if (context.is_hot(ent.id) && ent.has<HasCursor>())
           cursor_to_set = to_cursor_id(ent.get<HasCursor>().cursor);
       }
       if (const auto shape = clips.shapes.find(index);
           shape != clips.shapes.end()) {
+        clip_session.close();
         with_rounded_clip(shape->second, [&] {
+          detail::ClipSession inner_session;
           for (const size_t child : clips.content.at(index))
-            paint(child);
+            paint(child, inner_session);
+          inner_session.close();
           // The bars belong to the content they scroll, corners included.
           detail::draw_layer_scrollbars(context, index, index + 1, scrollbar);
           for (const size_t child : clips.content.at(index))
@@ -2950,7 +3063,14 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                                             scrollbar);
         });
       }
-      if (focus_paint && focus_paint->after_command == index)
+      const bool focus_here =
+          focus_paint && focus_paint->after_command == index;
+      const bool over_here = std::any_of(
+          over_paints.begin(), over_paints.end(),
+          [&](const auto &o) { return o.after_command == index; });
+      if (focus_here || over_here)
+        clip_session.close();
+      if (focus_here)
         detail::draw_focus_paint(*focus_paint);
       for (const auto &over : over_paints)
         if (over.after_command == index) detail::draw_over_paint(over);
@@ -2959,16 +3079,19 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       return clips.claimed.contains(index) || clips.shapes.contains(index);
     };
     size_t layer_begin = 0;
+    detail::ClipSession clip_session;
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
       const auto &cmd = context.render_cmds[index];
       if (cmd.layer != context.render_cmds[layer_begin].layer) {
+        clip_session.close();
         detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar,
                                       in_clip);
         layer_begin = index;
       }
       if (!clips.claimed.contains(index))
-        paint(index);
+        paint(index, clip_session);
     }
+    clip_session.close();
     detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar, in_clip);
     set_mouse_cursor(cursor_to_set);
     context.render_cmds.clear();
@@ -3391,12 +3514,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // A new ScissorStart replaces the active clip at dispatch, so no end
     // command is needed in the middle. Shadow and glow stay under the
     // ancestor clip; glass and the rest take the widget's own too.
-    if (const detail::ClipPlan clip = detail::clip_plan(entity);
-        clip.differs())
-      buffer.add_scissor_start(static_cast<int>(clip.full->x),
-                               static_cast<int>(clip.full->y),
-                               static_cast<int>(clip.full->width),
-                               static_cast<int>(clip.full->height), layer,
+    if (const detail::EntityClip clip = detail::entity_clip(entity);
+        !clip.rotated() && clip.plan.differs())
+      buffer.add_scissor_start(static_cast<int>(clip.plan.full->x),
+                               static_cast<int>(clip.plan.full->y),
+                               static_cast<int>(clip.plan.full->width),
+                               static_cast<int>(clip.plan.full->height), layer,
                                entity.id);
 
     if (const auto glass = detail::backdrop_blur_shape(
@@ -3624,6 +3747,11 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       std::optional<RectangleType> ancestor_clip;
       auto [has_clip, clip_rect] =
           detail::compute_intersected_clip_rect(entity);
+      // Inside a rotated clip the ancestor rectangle is not a clip any
+      // more, and restoring it would square off the rest of the run.
+      if (has_clip && rotation == 0.f &&
+          detail::entity_clip(entity).rotated())
+        has_clip = false;
       if (has_clip) {
         ancestor_clip = clip_rect;
         label_clip = detail::intersect_rects(label_clip, clip_rect);
@@ -3990,13 +4118,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           font_manager.resolve_weighted(cmp.font_name, cmp.font_weight));
     }
 
-    const detail::ClipPlan clip = detail::clip_plan(entity);
-    const bool needs_scissor = clip.full.has_value();
-    if (clip.ancestor.has_value())
-      buffer.add_scissor_start(
-          static_cast<int>(clip.ancestor->x), static_cast<int>(clip.ancestor->y),
-          static_cast<int>(clip.ancestor->width),
-          static_cast<int>(clip.ancestor->height), layer, entity.id);
+    const detail::EntityClip clip = detail::entity_clip(entity);
+    detail::collect_clip_start(buffer, clip, layer, entity.id,
+                               /*ancestors_first=*/true);
 
     // Update scroll view content size
     if (entity.has<HasScrollView>()) {
@@ -4022,9 +4146,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         buffer.add_shader_end(layer, entity.id);
     }
 
-    if (needs_scissor) {
-      buffer.add_scissor_end(layer, entity.id);
-    }
+    detail::collect_clip_end(buffer, clip, layer, entity.id);
   }
 
   virtual void for_each_with_derived(Entity &, UIContext<InputAction> &context,

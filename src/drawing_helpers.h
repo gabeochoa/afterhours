@@ -5,6 +5,8 @@
 #include <array>
 #include <bitset>
 #include <cmath>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -870,6 +872,45 @@ inline void draw_texture_ex(const TextureType tex,
                    Vector2Type{0.f, 0.f}, rotation, tint);
 }
 
+// One blit in a named blend mode, for the compositing loop that used to wrap
+// every textured draw in its own begin/end pair outside the library's sight.
+// The scope restores whatever was active, a mode already active costs no
+// state change (blend::transitions_this_frame proves it), and
+// Mode::CustomSeparate means the factors currently set -- pass a
+// blend::Separate to name them for this blit alone.
+inline void draw_texture_pro(const TextureType tex, const RectangleType src,
+                             const RectangleType dest,
+                             const Vector2Type origin, const float rotation,
+                             const Color tint, const int filter,
+                             const blend::Mode mode) {
+  const blend_scope scope(mode);
+#ifdef AFTER_HOURS_BACKEND_PSX
+  (void)filter;
+  draw_texture_pro(tex, src, dest, origin, rotation, tint);
+#else
+  draw_texture_pro(tex, src, dest, origin, rotation, tint, filter);
+#endif
+}
+
+inline void draw_texture_pro(const TextureType tex, const RectangleType src,
+                             const RectangleType dest,
+                             const Vector2Type origin, const float rotation,
+                             const Color tint, const blend::Mode mode) {
+  draw_texture_pro(tex, src, dest, origin, rotation, tint, -1, mode);
+}
+
+inline void draw_texture_pro(const TextureType tex, const RectangleType src,
+                             const RectangleType dest,
+                             const Vector2Type origin, const float rotation,
+                             const Color tint, const blend::Separate &separate) {
+  const blend_separate_scope scope(separate);
+#ifdef AFTER_HOURS_BACKEND_PSX
+  draw_texture_pro(tex, src, dest, origin, rotation, tint);
+#else
+  draw_texture_pro(tex, src, dest, origin, rotation, tint, -1);
+#endif
+}
+
 // Collision queries (pure math, one implementation for every backend).
 // Edge semantics match raylib: point-in-rect is half-open
 // [x, x+width) x [y, y+height); circle tests are inclusive.
@@ -1189,6 +1230,309 @@ struct RenderTarget {
     Scope &operator=(const Scope &) = delete;
   };
 };
+
+// A clip region a scissor cannot say: a rectangle turned about its centre,
+// with the same rounded corners a fill gets. Coordinates are frame-logical,
+// because that is the space the offscreen target and the composite share.
+struct RotatedClipShape {
+  RectangleType rect{};
+  float rotation = 0.f;
+  float roundness = 0.f;
+  int segments = 8;
+  std::bitset<4> corners;
+
+  bool operator==(const RotatedClipShape &o) const {
+    return rect.x == o.rect.x && rect.y == o.rect.y &&
+           rect.width == o.rect.width && rect.height == o.rect.height &&
+           rotation == o.rotation && roundness == o.roundness &&
+           segments == o.segments && corners == o.corners;
+  }
+
+  [[nodiscard]] Vector2Type centre() const {
+    return {rect.x + rect.width * .5f, rect.y + rect.height * .5f};
+  }
+  [[nodiscard]] bool contains(Vector2Type point) const {
+    if (!(rect.width > 0.f) || !(rect.height > 0.f))
+      return false;
+    const Vector2Type c = centre();
+    const float rad = -rotation * PI / 180.f;
+    const float co = std::cos(rad), si = std::sin(rad);
+    const float dx = point.x - c.x, dy = point.y - c.y;
+    const Vector2Type local{c.x + dx * co - dy * si,
+                            c.y + dx * si + dy * co};
+    const auto polygon =
+        detail::rounded_gradient_polygon(rect, roundness, segments, corners);
+    bool inside = false;
+    for (size_t i = 0, j = polygon.count - 1; i < polygon.count; j = i++) {
+      const Vector2Type a = polygon.points[i], b = polygon.points[j];
+      if ((a.y > local.y) != (b.y > local.y) &&
+          local.x < (b.x - a.x) * (local.y - a.y) / (b.y - a.y) + a.x)
+        inside = !inside;
+    }
+    return inside;
+  }
+  [[nodiscard]] RectangleType bounds() const {
+    const Vector2Type c = centre();
+    const float rad = rotation * PI / 180.f;
+    const float co = std::abs(std::cos(rad)), si = std::abs(std::sin(rad));
+    const float w = rect.width * co + rect.height * si;
+    const float h = rect.width * si + rect.height * co;
+    return {c.x - w * .5f, c.y - h * .5f, w, h};
+  }
+};
+
+inline bool rotated_clip_supported() {
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  // The same question every clip asks: can a detour be taken from here?
+  // Sokol's readable frame answers yes in a window too, and a caller
+  // already in a target nests instead of being refused.
+  return offscreen_detour_available();
+#else
+  return false;
+#endif
+}
+
+namespace detail {
+// Targets keyed by physical size and capped: steady state creates none, and
+// a resize drag does not keep every size it passed through. The pool itself
+// is leaked on purpose, since a static destructor would run after the GPU
+// context it would try to free into.
+struct ClipTargetPool {
+  struct Entry {
+    std::unique_ptr<RenderTarget> target;
+    bool in_use = false;
+  };
+  std::uint64_t epoch = 0;
+  std::vector<Entry> targets;
+  RenderTarget *acquire(int w, int h) {
+    if (epoch != graphics::context_epoch()) {
+      epoch = graphics::context_epoch();
+      for (auto &e : targets)
+        e.target->owns = false;
+      targets.clear();
+    }
+    // In use matters now that clips nest: a rotated card inside a
+    // rotated card at the same size must not get the target its parent
+    // is still painting into.
+    for (auto &e : targets)
+      if (!e.in_use && e.target->width() == w && e.target->height() == h) {
+        e.in_use = true;
+        return e.target.get();
+      }
+    auto target = std::make_unique<RenderTarget>();
+    target->ensure(w, h);
+    if (!target->valid())
+      return nullptr;
+    while (targets.size() >= 8) {
+      const auto stale = std::find_if(targets.begin(), targets.end(),
+                                      [](const Entry &e) { return !e.in_use; });
+      if (stale == targets.end())
+        break;
+      targets.erase(stale);
+    }
+    targets.push_back(Entry{std::move(target), true});
+    return targets.back().target.get();
+  }
+  void release(RenderTarget *target) {
+    for (auto &e : targets)
+      if (e.target.get() == target)
+        e.in_use = false;
+  }
+};
+inline ClipTargetPool &clip_target_pool() {
+  static ClipTargetPool *pool = new ClipTargetPool();
+  return *pool;
+}
+
+inline void erase_clip_complement(const RotatedClipShape &shape,
+                                  RectangleType bounds) {
+  const auto flat = rounded_gradient_polygon(shape.rect, shape.roundness,
+                                             shape.segments, shape.corners);
+  if (flat.count < 3)
+    return;
+  const Vector2Type c = shape.centre();
+  const float rad = shape.rotation * PI / 180.f;
+  const float co = std::cos(rad), si = std::sin(rad);
+  std::array<Vector2Type, 268> points{};
+  float area = 0.f;
+  for (size_t i = 0; i < flat.count; ++i) {
+    const float dx = flat.points[i].x - c.x, dy = flat.points[i].y - c.y;
+    points[i] = {c.x + dx * co - dy * si, c.y + dx * si + dy * co};
+  }
+  for (size_t i = 0; i < flat.count; ++i) {
+    const Vector2Type a = points[i], b = points[(i + 1) % flat.count];
+    area += a.x * b.y - b.x * a.y;
+  }
+  // The union of the outward half-plane of every edge is exactly the
+  // complement of a convex shape, which a rounded rectangle always is.
+  const float reach = bounds.width + bounds.height + 8.f;
+  const float sign = area >= 0.f ? 1.f : -1.f;
+  for (size_t i = 0; i < flat.count; ++i) {
+    const Vector2Type a = points[i], b = points[(i + 1) % flat.count];
+    const float ex = b.x - a.x, ey = b.y - a.y;
+    const float len = std::sqrt(ex * ex + ey * ey);
+    if (len <= 0.f)
+      continue;
+    const Vector2Type dir{ex / len, ey / len};
+    const Vector2Type out{sign * dir.y, -sign * dir.x};
+    const Vector2Type p0{a.x - dir.x * reach, a.y - dir.y * reach};
+    const Vector2Type p1{b.x + dir.x * reach, b.y + dir.y * reach};
+    const Vector2Type p2{p1.x + out.x * reach, p1.y + out.y * reach};
+    const Vector2Type p3{p0.x + out.x * reach, p0.y + out.y * reach};
+    draw_triangle(p0, p1, p2, Color{255, 255, 255, 255});
+    draw_triangle(p0, p2, p3, Color{255, 255, 255, 255});
+  }
+}
+
+inline blend::Separate erase_blend() {
+  blend::Separate s;
+  s.src_rgb = blend::Factor::Zero;
+  s.dst_rgb = blend::Factor::Zero;
+  s.src_alpha = blend::Factor::Zero;
+  s.dst_alpha = blend::Factor::Zero;
+  return s;
+}
+
+// One offscreen pass over the shapes' intersected bounds. Content draws in
+// ordinary frame coordinates, then everything outside every shape is erased
+// and what is left composites back where it was painted, so paint order
+// against the rest of the frame does not move.
+struct RotatedClipDetour {
+  std::vector<RotatedClipShape> shapes;
+  RectangleType bounds{};
+  RenderTarget *target = nullptr;
+  bool active = false;
+  bool empty = false;
+  blend::Mode previous_blend = blend::Mode::Alpha;
+  blend::Separate previous_separate;
+  std::optional<std::array<int, 4>> scissor;
+  void restore_scissor() {
+    if (scissor)
+      begin_scissor_mode((*scissor)[0], (*scissor)[1], (*scissor)[2],
+                         (*scissor)[3]);
+  }
+
+  // Raylib's own alpha mode blends the alpha channel by src alpha too, so
+  // half-transparent content would record quarter alpha and composite
+  // wrong. Separate src-over is what sokol's pipeline already does.
+  void apply_content_blend() { set_blend_mode_separate(blend::Separate{}); }
+
+  bool begin(std::span<const RotatedClipShape> wanted) {
+    shapes.assign(wanted.begin(), wanted.end());
+    active = false;
+    empty = shapes.empty();
+    if (empty)
+      return true;
+    bounds = shapes.front().bounds();
+    for (size_t i = 1; i < shapes.size(); ++i) {
+      const RectangleType b = shapes[i].bounds();
+      const float x0 = std::max(bounds.x, b.x);
+      const float y0 = std::max(bounds.y, b.y);
+      const float x1 = std::min(bounds.x + bounds.width, b.x + b.width);
+      const float y1 = std::min(bounds.y + bounds.height, b.y + b.height);
+      bounds = {x0, y0, x1 - x0, y1 - y0};
+    }
+    if (!(bounds.width > 0.f) || !(bounds.height > 0.f)) {
+      empty = true;
+      return true;
+    }
+    const float x0 = std::floor(bounds.x), y0 = std::floor(bounds.y);
+    bounds = {x0, y0, std::ceil(bounds.x + bounds.width) - x0,
+              std::ceil(bounds.y + bounds.height) - y0};
+    if (!rotated_clip_supported())
+      return false;
+    // One clip story: this detour nests on the texture-mode and
+    // draw-transform stacks the rounded clip and glass use, so it
+    // composes inside either and restores scissor, transform and blend
+    // the same way they do. It used to end the frame, commit, and begin
+    // the frame again, which only worked while targets could not nest.
+    const float scale = std::clamp(current_target_scale(), 1.f, 4.f);
+    target = clip_target_pool().acquire(
+        std::max(1, static_cast<int>(std::ceil(bounds.width * scale))),
+        std::max(1, static_cast<int>(std::ceil(bounds.height * scale))));
+    if (!target)
+      return false;
+    scissor = draw_transform_detail::scissor();
+    if (scissor)
+      end_scissor_mode();
+    if (!begin_texture_mode(target->rt)) {
+      clip_target_pool().release(target);
+      target = nullptr;
+      restore_scissor();
+      return false;
+    }
+    active = true;
+    push_draw_transform(scale, -bounds.x, -bounds.y);
+    previous_blend = blend::current();
+    previous_separate = blend::current_separate();
+    {
+      blend_separate_scope erase(erase_blend());
+      draw_rectangle(bounds, Color{255, 255, 255, 255});
+    }
+    apply_content_blend();
+    return true;
+  }
+
+  void end() {
+    if (!active)
+      return;
+    active = false;
+    {
+      blend_separate_scope erase(erase_blend());
+      for (const auto &shape : shapes)
+        erase_clip_complement(shape, bounds);
+    }
+    if (previous_blend == blend::Mode::CustomSeparate)
+      set_blend_mode_separate(previous_separate);
+    else
+      set_blend_mode(previous_blend);
+    if (draw_transform_detail::scissor())
+      end_scissor_mode();
+    pop_draw_transform();
+    end_texture_mode();
+    resume_draw_transform();
+    restore_scissor();
+    const float w = static_cast<float>(target->width());
+    const float h = static_cast<float>(target->height());
+    // The target holds premultiplied colour, having been drawn over
+    // transparency with ordinary alpha blending; src-over would darken
+    // every translucent pixel a second time.
+    blend_scope composite(blend::Mode::AlphaPremultiply);
+#ifdef AFTER_HOURS_USE_RAYLIB
+    const RectangleType src{0.f, 0.f, w, -h};
+#else
+    const RectangleType src{0.f, 0.f, w, h};
+#endif
+    draw_texture_pro(target->texture(), src, bounds, {0.f, 0.f}, 0.f,
+                     Color{255, 255, 255, 255});
+    clip_target_pool().release(target);
+    target = nullptr;
+  }
+};
+} // namespace detail
+
+// Draw `fn` clipped to every shape at once. This is an offscreen pass over
+// the shapes' bounds, not a state change, which is why it takes a callback
+// and why the UI only reaches for it when a container asks. Returns false
+// without drawing where no detour can be taken (a sokol swapchain pass
+// before the readable frame, none, PSX), so the caller decides what its
+// fallback is. Callers already in a target nest.
+template <typename Fn>
+inline bool with_rotated_clip(std::span<const RotatedClipShape> shapes,
+                              Fn &&fn) {
+  detail::RotatedClipDetour detour;
+  if (!detour.begin(shapes))
+    return false;
+  if (!detour.empty)
+    fn();
+  detour.end();
+  return true;
+}
+template <typename Fn>
+inline bool with_rotated_clip(const RotatedClipShape &shape, Fn &&fn) {
+  return with_rotated_clip(std::span<const RotatedClipShape>(&shape, 1),
+                           std::forward<Fn>(fn));
+}
 
 // RAII scissor: begins on construction, ends on destruction. Nesting
 // replaces rather than intersects, matching begin_scissor_mode.

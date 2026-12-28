@@ -122,6 +122,8 @@ enum class RenderPrimitiveType {
   RoundedClipStart,
   RoundedClipEnd,
   BackdropBlur,
+  RotatedClipStart,
+  RotatedClipEnd,
   ShaderStart,
   ShaderEnd,
   BlendStart,
@@ -301,6 +303,12 @@ struct RenderPrimitive {
       int width;
       int height;
     } scissor;
+
+    struct {
+      const RotatedClipShape *shapes;
+      size_t count;
+      RectangleType fallback;
+    } rotated_clip;
 
     struct {
       graphics::ShaderType *shader;
@@ -563,6 +571,20 @@ public:
     cmd.data.backdrop_blur.material = material;
     cmd.data.backdrop_blur.opacity = opacity;
     return cmd;
+  }
+  static RenderPrimitive rotated_clip_start(const RotatedClipShape *shapes,
+                                            size_t count,
+                                            RectangleType fallback, int layer,
+                                            EntityID entity_id = -1) {
+    RenderPrimitive cmd(RenderPrimitiveType::RotatedClipStart, layer,
+                        entity_id);
+    cmd.data.rotated_clip = {shapes, count, fallback};
+    return cmd;
+  }
+  static RenderPrimitive rotated_clip_end(int layer,
+                                          EntityID entity_id = -1) {
+    return RenderPrimitive(RenderPrimitiveType::RotatedClipEnd, layer,
+                           entity_id);
   }
 
   static RenderPrimitive shader_start(graphics::ShaderType *shader, int layer,
@@ -1146,6 +1168,27 @@ public:
     commands_.push_back(
         RenderPrimitive::backdrop_blur(shape, material, opacity, layer, entity_id));
   }
+  void add_rotated_clip_start(std::span<const RotatedClipShape> shapes,
+                              RectangleType fallback, int layer,
+                              EntityID entity_id = -1) {
+    RotatedClipShape *copy =
+        arena_->create_array_uninitialized<RotatedClipShape>(shapes.size());
+    if (!copy) {
+      log_arena_exhausted("rotated clip shapes",
+                          shapes.size() * sizeof(RotatedClipShape));
+      add_scissor_start(static_cast<int>(fallback.x),
+                        static_cast<int>(fallback.y),
+                        static_cast<int>(fallback.width),
+                        static_cast<int>(fallback.height), layer, entity_id);
+      return;
+    }
+    std::copy(shapes.begin(), shapes.end(), copy);
+    commands_.push_back(RenderPrimitive::rotated_clip_start(
+        copy, shapes.size(), fallback, layer, entity_id));
+  }
+  void add_rotated_clip_end(int layer, EntityID entity_id = -1) {
+    commands_.push_back(RenderPrimitive::rotated_clip_end(layer, entity_id));
+  }
 
   void add_shader_start(graphics::ShaderType *shader, int layer, EntityID entity_id = -1) {
     commands_.push_back(RenderPrimitive::shader_start(shader, layer, entity_id));
@@ -1260,17 +1303,37 @@ public:
     std::optional<std::array<int, 4>> active_clip;
     blend::Mode active_blend = blend::current();
     std::optional<graphics::ShaderType> active_shader;
-    // Open rounded clips, with the scissor each suspended. A fresh target
-    // starts unclipped, and the outer scissor is still the outer pass's.
+    // Every open clip detour, rounded or rotated, on one stack with the
+    // scissor each suspended. The commands nest (a turned card inside a
+    // rounded one), so the dispatcher has to nest the same way instead
+    // of keeping a detour per kind that can disagree about restore.
     struct OpenClip {
       std::unique_ptr<RoundedClipScope> scope;
+      std::unique_ptr<::afterhours::detail::RotatedClipDetour> detour;
+      bool rotated = false;
+      bool fallback = false; // rotated shapes drawn under their rectangle
+      bool empty = false;    // shapes that intersect to nothing
       std::optional<std::array<int, 4>> scissor;
+      [[nodiscard]] bool active() const {
+        return scope != nullptr || (detour && detour->active);
+      }
     };
     std::vector<OpenClip> clips;
     size_t i = 0;
     while (i < commands.size()) {
       const auto &cmd = commands[i];
       capture::Scope attribute(cmd.entity_id, cmd.layer);
+      // Shapes that intersect to nothing paint nothing, nested commands
+      // included; clip starts and ends still balance the stack.
+      if (std::any_of(clips.begin(), clips.end(),
+                      [](const OpenClip &c) { return c.empty; }) &&
+          cmd.type != RenderPrimitiveType::RoundedClipStart &&
+          cmd.type != RenderPrimitiveType::RoundedClipEnd &&
+          cmd.type != RenderPrimitiveType::RotatedClipStart &&
+          cmd.type != RenderPrimitiveType::RotatedClipEnd) {
+        i++;
+        continue;
+      }
 
       switch (cmd.type) {
       case RenderPrimitiveType::Border: {
@@ -1433,24 +1496,30 @@ public:
         break;
 
       case RenderPrimitiveType::RoundedClipStart: {
+        if (std::any_of(clips.begin(), clips.end(),
+                        [](const OpenClip &c) { return c.empty; })) {
+          clips.push_back(OpenClip{nullptr, nullptr, false, false, true, active_clip});
+          i++;
+          break;
+        }
         const auto &clip = cmd.data.rounded_clip;
         auto scope = std::make_unique<RoundedClipScope>(RoundedClipShape{
             clip.rect, clip.radius, clip.corners, clip.segments});
         if (scope->active()) {
-          clips.push_back(OpenClip{std::move(scope), active_clip});
+          clips.push_back(OpenClip{std::move(scope), nullptr, false, false, false, active_clip});
           active_clip.reset();
           active_blend = blend::current();
         } else {
           // No target: content draws square, and the matching end finds
           // no clip of its own to close.
-          clips.push_back(OpenClip{nullptr, active_clip});
+          clips.push_back(OpenClip{nullptr, nullptr, false, false, false, active_clip});
         }
         i++;
         break;
       }
 
       case RenderPrimitiveType::RoundedClipEnd: {
-        if (!clips.empty()) {
+        if (!clips.empty() && !clips.back().rotated) {
           OpenClip clip = std::move(clips.back());
           clips.pop_back();
           if (clip.scope) {
@@ -1479,6 +1548,76 @@ public:
                 glass.material, glass.opacity))
           note_draw(true);
         active_blend = blend::current();
+        i++;
+        break;
+      }
+
+      case RenderPrimitiveType::RotatedClipStart: {
+        if (std::any_of(clips.begin(), clips.end(),
+                        [](const OpenClip &c) { return c.empty; })) {
+          clips.push_back(OpenClip{nullptr, nullptr, true, false, true, active_clip});
+          i++;
+          break;
+        }
+        const auto &clip = cmd.data.rotated_clip;
+        auto detour =
+            std::make_unique<::afterhours::detail::RotatedClipDetour>();
+        OpenClip open{nullptr, nullptr, true, false, false, active_clip};
+        if (detour->begin(std::span<const RotatedClipShape>(clip.shapes,
+                                                            clip.count))) {
+          open.empty = detour->empty;
+          open.detour = std::move(detour);
+          active_clip.reset();
+          active_blend = blend::current();
+        } else {
+          // No detour to be had: the rectangle stays, as the immediate
+          // renderer keeps it.
+          open.fallback = true;
+          begin_scissor_mode(static_cast<int>(clip.fallback.x),
+                             static_cast<int>(clip.fallback.y),
+                             static_cast<int>(clip.fallback.width),
+                             static_cast<int>(clip.fallback.height));
+        }
+        clips.push_back(std::move(open));
+        statistics.scissor_operations++;
+        i++;
+        break;
+      }
+
+      case RenderPrimitiveType::RotatedClipEnd: {
+        // Adjacent content under the same chain is one offscreen pass, the
+        // way adjacent scissors are already one scissor.
+        if (!clips.empty() && clips.back().detour && clips.back().detour->active &&
+            i + 1 < commands.size() &&
+            commands[i + 1].type == RenderPrimitiveType::RotatedClipStart) {
+          const auto &next = commands[i + 1].data.rotated_clip;
+          if (next.count == clips.back().detour->shapes.size() &&
+              std::equal(next.shapes, next.shapes + next.count,
+                         clips.back().detour->shapes.begin())) {
+            i += 2;
+            break;
+          }
+        }
+        if (!clips.empty() && clips.back().rotated) {
+          OpenClip clip = std::move(clips.back());
+          clips.pop_back();
+          if (active_clip) {
+            end_scissor_mode();
+            active_clip.reset();
+          }
+          if (clip.fallback) {
+            end_scissor_mode();
+          } else if (clip.detour->active) {
+            clip.detour->end(); // composites, restores scissor and blend
+            note_draw(true);
+          }
+          active_clip = clip.scissor;
+          if (active_clip && clip.fallback)
+            begin_scissor_mode((*active_clip)[0], (*active_clip)[1],
+                               (*active_clip)[2], (*active_clip)[3]);
+          active_blend = blend::current();
+        }
+        statistics.scissor_operations++;
         i++;
         break;
       }
@@ -1533,11 +1672,12 @@ public:
           break;
         }
         if (std::any_of(clips.begin(), clips.end(),
-                        [](const OpenClip &c) { return c.scope != nullptr; })) {
+                        [](const OpenClip &c) { return c.active(); })) {
           // Back to the layer's separate factors, not alpha: the rest of
           // the card would square its translucent alpha.
           set_blend_mode_separate(blend::Separate{});
           active_blend = blend::Mode::CustomSeparate;
+          statistics.blend_operations++;
         } else if (active_blend != blend::Mode::Alpha) {
           set_blend_mode(blend::Mode::Alpha);
           active_blend = blend::Mode::Alpha;
@@ -1608,6 +1748,17 @@ public:
         i++;
         break;
       }
+    }
+    // Unbalanced starts close in reverse, so no target outlives the pass.
+    while (!clips.empty()) {
+      OpenClip clip = std::move(clips.back());
+      clips.pop_back();
+      if (clip.scope)
+        clip.scope->end();
+      if (clip.detour)
+        clip.detour->end();
+      if (clip.fallback)
+        end_scissor_mode();
     }
 #if AFTERHOURS_ENABLE_PROFILING
     statistics.creates =

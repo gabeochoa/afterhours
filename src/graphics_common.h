@@ -131,6 +131,23 @@ inline int &render_scale() {
   static int s = 1;
   return s;
 }
+
+namespace detail {
+// Scissors are device rectangles, so they cannot ride a camera matrix.
+// Whoever pushes one records its axis-aligned part here (screen = logical *
+// scale + translate); begin_scissor_mode applies it only when no offscreen
+// detour is up, because a detour's draw_transform stack already says where
+// content lands in its target. Rotation is not representable.
+struct ScissorTransform {
+  float scale = 1.f;
+  float translate_x = 0.f;
+  float translate_y = 0.f;
+};
+inline ScissorTransform &scissor_transform() {
+  static ScissorTransform t;
+  return t;
+}
+} // namespace detail
 } // namespace afterhours::graphics
 
 namespace afterhours {
