@@ -10,6 +10,7 @@
 
 #include "../drawing_helpers.h"
 #include "../warn_once.h"
+#include "color.h"
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
 #include "../graphics.h"
 #include "effects.h"
@@ -60,22 +61,14 @@ inline float clamped_contrast(Settings settings) {
 inline Color transform_color(Color color, Settings settings) {
   const auto row = matrix_for(settings.vision);
   const float contrast = clamped_contrast(settings);
-  const float encoded[3] = {color.r / 255.f, color.g / 255.f,
-                            color.b / 255.f};
-  float linear[3];
-  for (int i = 0; i < 3; i++)
-    linear[i] = encoded[i] <= 0.04045f
-                    ? encoded[i] / 12.92f
-                    : std::pow((encoded[i] + 0.055f) / 1.055f, 2.4f);
+  const float linear[3] = {colors::linearize_srgb_component(color.r),
+                           colors::linearize_srgb_component(color.g),
+                           colors::linearize_srgb_component(color.b)};
   std::uint8_t out[3];
   for (int i = 0; i < 3; i++) {
-    const float mapped = std::clamp(row[i][0] * linear[0] +
-                                        row[i][1] * linear[1] +
-                                        row[i][2] * linear[2],
-                                    0.f, 1.f);
-    float value = mapped <= 0.0031308f
-                      ? mapped * 12.92f
-                      : 1.055f * std::pow(mapped, 1.f / 2.4f) - 0.055f;
+    float value = colors::encode_srgb_component(row[i][0] * linear[0] +
+                                                row[i][1] * linear[1] +
+                                                row[i][2] * linear[2]);
     value = std::clamp((value - 0.5f) * contrast + 0.5f,
                        0.f, 1.f);
     out[i] = static_cast<std::uint8_t>(std::lround(value * 255.f));

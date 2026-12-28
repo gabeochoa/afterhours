@@ -316,12 +316,19 @@ static std::optional<Color> parse_hex(std::string_view text) {
 // ============================================================
 
 // Helper: linearize a single sRGB component for luminance calculation
+static float linearize_srgb_component(float c) {
+  return c <= 0.04045f ? c / 12.92f
+                       : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
 static float linearize_srgb_component(unsigned char component) {
-  float c = static_cast<float>(component) / 255.0f;
-  if (c <= 0.04045f) {
-    return c / 12.92f;
-  }
-  return std::pow((c + 0.055f) / 1.055f, 2.4f);
+  return linearize_srgb_component(static_cast<float>(component) / 255.0f);
+}
+
+// The inverse, clamped: a linear component back to encoded sRGB 0..1.
+static float encode_srgb_component(float linear) {
+  const float c = std::clamp(linear, 0.f, 1.f);
+  return c <= 0.0031308f ? c * 12.92f
+                         : 1.055f * std::pow(c, 1.f / 2.4f) - 0.055f;
 }
 
 // Relative luminance per WCAG 2.1 (returns 0.0 to 1.0)

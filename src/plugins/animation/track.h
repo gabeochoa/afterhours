@@ -13,6 +13,7 @@
 
 #include "../../developer.h"
 #include "../../logging.h"
+#include "../color.h"
 #include "instant.h"
 #include "spring.h"
 #include "timeline.h"
@@ -43,17 +44,8 @@ template <> struct Components<RectangleType> {
   }
 };
 namespace detail {
-inline float srgb_to_linear(float u) {
-  return u <= 0.04045f ? u / 12.92f : std::pow((u + 0.055f) / 1.055f, 2.4f);
-}
-
-inline float linear_to_srgb(float u) {
-  u = std::clamp(u, 0.f, 1.f);
-  return u <= 0.0031308f ? u * 12.92f : 1.055f * std::pow(u, 1.f / 2.4f) - 0.055f;
-}
-
 inline std::array<float, 3> srgb_to_oklab(float r, float g, float b) {
-  const float lr = srgb_to_linear(r), lg = srgb_to_linear(g), lb = srgb_to_linear(b);
+  const float lr = colors::linearize_srgb_component(r), lg = colors::linearize_srgb_component(g), lb = colors::linearize_srgb_component(b);
   const float l = std::cbrt(0.4122214708f * lr + 0.5363325363f * lg + 0.0514459929f * lb);
   const float m = std::cbrt(0.2119034982f * lr + 0.6806995451f * lg + 0.1073969566f * lb);
   const float s = std::cbrt(0.0883024619f * lr + 0.2817188376f * lg + 0.6299787005f * lb);
@@ -67,9 +59,9 @@ inline std::array<float, 3> oklab_to_srgb(float L, float a, float b) {
   const float m0 = L - 0.1055613458f * a - 0.0638541728f * b;
   const float s0 = L - 0.0894841775f * a - 1.2914855480f * b;
   const float l = l0 * l0 * l0, m = m0 * m0 * m0, s = s0 * s0 * s0;
-  return {linear_to_srgb(4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s),
-          linear_to_srgb(-1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s),
-          linear_to_srgb(-0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s)};
+  return {colors::encode_srgb_component(4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s),
+          colors::encode_srgb_component(-1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s),
+          colors::encode_srgb_component(-0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s)};
 }
 } // namespace detail
 
