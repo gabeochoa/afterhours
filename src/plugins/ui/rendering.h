@@ -3292,7 +3292,21 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           const float total_w =
               measure_text(font, hasLabel.label.c_str(), font_size, spacing).x *
               effects.scale_x();
-          for (size_t i = 0; i < units.spans.size(); ++i) {
+          const auto push_unit = [&](const char *text, float x, float w,
+                                     const UnitDraw &d) {
+            TextUnitInstance instance{text, x + d.x, d.y, font_size * d.scale,
+                                      colors::opacity_pct(font_col, d.opacity)};
+            if (effects.has_gradient() && total_w > 0.f) {
+              const TextGradient slice =
+                  effects.gradient->slice(x / total_w, (x + w) / total_w);
+              instance.has_gradient = true;
+              instance.gradient_from = colors::opacity_pct(slice.from, d.opacity);
+              instance.gradient_to = colors::opacity_pct(slice.to, d.opacity);
+              instance.gradient_horizontal = slice.horizontal;
+            }
+            instances.push_back(instance);
+          };
+          float prefix_w = 0.f;          for (size_t i = 0; i < units.spans.size(); ++i) {
             const UnitSpan &sp = units.spans[i];
             if (sp.begin > prev_end)
               prefix_w += measure_text(font, hasLabel.label.substr(prev_end, sp.begin - prev_end).c_str(),
@@ -3302,20 +3316,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             const UnitDraw d = unit_draw(entity, i);
             const float w = measure_text(font, units.units[i].c_str(), font_size, spacing).x *
                             effects.scale_x();
-            if (d.opacity > 0.f) {
-              TextUnitInstance instance{units.units[i].c_str(), prefix_w + d.x,
-                                        d.y, font_size * d.scale,
-                                        colors::opacity_pct(font_col, d.opacity)};
-              if (effects.has_gradient() && total_w > 0.f) {
-                const TextGradient slice = effects.gradient->slice(
-                    prefix_w / total_w, (prefix_w + w) / total_w);
-                instance.has_gradient = true;
-                instance.gradient_from = colors::opacity_pct(slice.from, d.opacity);
-                instance.gradient_to = colors::opacity_pct(slice.to, d.opacity);
-                instance.gradient_horizontal = slice.horizontal;
-              }
-              instances.push_back(instance);
-            }
+            if (d.opacity > 0.f)
+              push_unit(units.units[i].c_str(), prefix_w, w, d);
             prefix_w += w;
             prev_end = sp.begin + units.units[i].size();
           }
@@ -3327,22 +3329,10 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             for (const std::string &piece : exit.before)
               x += measure_text(font, piece.c_str(), font_size, spacing).x *
                    effects.scale_x();
-            TextUnitInstance instance{exit.text.c_str(), x + d.x, d.y,
-                                      font_size * d.scale,
-                                      colors::opacity_pct(font_col, d.opacity)};
-            if (effects.has_gradient() && total_w > 0.f) {
-              const float w = measure_text(font, exit.text.c_str(), font_size,
-                                           spacing)
-                                  .x *
-                              effects.scale_x();
-              const TextGradient slice = effects.gradient->slice(
-                  x / total_w, (x + w) / total_w);
-              instance.has_gradient = true;
-              instance.gradient_from = colors::opacity_pct(slice.from, d.opacity);
-              instance.gradient_to = colors::opacity_pct(slice.to, d.opacity);
-              instance.gradient_horizontal = slice.horizontal;
-            }
-            instances.push_back(instance);
+            push_unit(exit.text.c_str(), x,
+                      measure_text(font, exit.text.c_str(), font_size, spacing).x *
+                          effects.scale_x(),
+                      d);
           }
           if (!instances.empty())
             buffer.add_text_units(label_rect, instances.data(), instances.size(), resolved,
