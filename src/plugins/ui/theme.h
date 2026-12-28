@@ -540,6 +540,15 @@ struct Theme {
   // and off it draws nothing at all. Text that doesn't fit its own box is
   // still the compile-time flag's job; this is about a child and its parent.
   bool show_layout_violations = false;
+  // ===== Overlay scrollbars =====
+  // How long a ScrollbarVisibility::WhileActive bar stays at full strength
+  // after the last scroll, and how long it then takes to leave. The hold is
+  // the one that matters: too short and the bar blinks between the notches of
+  // a slow wheel, which is worse than a bar that never leaves. A fade of zero
+  // makes it disappear the moment the hold ends, which is a legitimate thing
+  // to want and also what instant motion does on its own.
+  float scrollbar_hold_seconds = 0.8f;
+  float scrollbar_fade_seconds = 0.35f;
 
   // ===== Font configuration =====
   // Per-language font configuration

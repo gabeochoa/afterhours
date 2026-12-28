@@ -138,6 +138,10 @@ struct ComponentConfig {
   bool scrollbar_gutter = false;
   std::optional<ScrollbarStyle> scrollbar_style;
   std::optional<std::vector<ScrollMark>> scroll_marks;
+  // Unset means the config has no opinion, which matters more here than it
+  // usually does: an app that reaches into HasScrollView and sets the timing
+  // itself shouldn't have next frame's rebuild quietly put it back.
+  std::optional<ScrollbarVisibility> scrollbar_visibility;
 
   // Background color settings
   Theme::Usage color_usage = Theme::Usage::Default;
@@ -1111,6 +1115,14 @@ struct ComponentConfig {
   // stating them leaves whatever the app set on HasScrollView.
   ComponentConfig &with_scroll_marks(std::vector<ScrollMark> marks) {
     scroll_marks = std::move(marks);
+  /// When this view's scrollbar shows. WhileActive is macOS overlay
+  /// scrollers: nothing at rest, a bar while the view is being scrolled or
+  /// pointed at, then gone again. Pair it with with_scrollbar_gutter() when
+  /// the bar shouldn't paint over chrome at the trailing edge; the gutter is
+  /// reserved either way, so the content doesn't move as the bar comes and
+  /// goes.
+  ComponentConfig &with_scrollbar_visibility(ScrollbarVisibility v) {
+    scrollbar_visibility = v;
     return *this;
   }
 
@@ -1708,6 +1720,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.scrollbar_style = overrides.scrollbar_style;
     if (overrides.scroll_marks.has_value())
       merged.scroll_marks = overrides.scroll_marks;
+    if (overrides.scrollbar_visibility.has_value())
+      merged.scrollbar_visibility = overrides.scrollbar_visibility;
 
     // Colour and corner detail
     if (overrides.hover_color.has_value())
