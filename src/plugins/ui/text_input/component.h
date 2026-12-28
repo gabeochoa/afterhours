@@ -28,6 +28,9 @@ inline constexpr std::string_view optional_editing_actions[] = {
     "TextWordRight", "TextSelectLeft", "TextSelectRight",
     "TextDeleteWordBack", "TextDeleteWordForward",
     "TextDeleteLineBack", "TextDeleteLineForward",
+    "TextCharLeft",   "TextCharRight",  "TextLineUp",
+    "TextLineDown",   "TextDocumentStart", "TextDocumentEnd",
+    "TextPageUp",     "TextPageDown",   "TextTranspose",
 };
 
 template <typename InputAction>
@@ -708,7 +711,8 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
     }
 
     // Plain left/right movement (collapses selection when shift not held).
-    if (ctx.pressed_or_repeat(InputAction::WidgetLeft)) {
+    if (ctx.pressed_or_repeat(InputAction::WidgetLeft) ||
+        text_action_pressed<InputAction>(ctx, "TextCharLeft", true)) {
       navigate([&] {
         if (!shift_held && state.has_selection()) {
           state.cursor_position = state.selection_start();
@@ -717,7 +721,8 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
         }
       });
     }
-    if (ctx.pressed_or_repeat(InputAction::WidgetRight)) {
+    if (ctx.pressed_or_repeat(InputAction::WidgetRight) ||
+        text_action_pressed<InputAction>(ctx, "TextCharRight", true)) {
       navigate([&] {
         if (!shift_held && state.has_selection()) {
           state.cursor_position = state.selection_end();
@@ -783,6 +788,11 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
         }
         reset_blink(state);
       }
+      if (text_action_pressed<InputAction>(ctx, "TextTranspose", true)) {
+        state.push_undo_snapshot();
+        if (transpose_at_cursor(state))
+          reset_blink(state);
+      }
       if (text_action_pressed<InputAction>(ctx, "TextDelete", true)) {
         state.push_undo_snapshot();
         if (state.has_selection()) {
@@ -801,6 +811,12 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
     if (text_action_pressed<InputAction>(ctx, "TextEnd", true)) {
       navigate([&] { state.cursor_position = state.text_size(); });
     }
+    if (text_action_pressed<InputAction>(ctx, "TextDocumentStart", true) ||
+        text_action_pressed<InputAction>(ctx, "TextPageUp", true))
+      navigate([&] { state.cursor_position = 0; });
+    if (text_action_pressed<InputAction>(ctx, "TextDocumentEnd", true) ||
+        text_action_pressed<InputAction>(ctx, "TextPageDown", true))
+      navigate([&] { state.cursor_position = state.text_size(); });
 
     // FAKE prevents try_to_grab from immediately re-focusing the first widget.
     // with_escape_blurs(false) leaves both focus and the press to the app.

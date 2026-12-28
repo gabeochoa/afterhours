@@ -37,6 +37,7 @@ inline std::optional<EditCommand> edit_command_from_keys() {
       {DefaultAction::TextPaste, EditCommand::Paste},
       {DefaultAction::TextUndo, EditCommand::Undo},
       {DefaultAction::TextRedo, EditCommand::Redo},
+      {DefaultAction::TextTranspose, EditCommand::Transpose},
   };
   const uint8_t mods = input::get_current_modifiers();
   for (const auto &[action, cmd] : table) {

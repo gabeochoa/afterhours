@@ -77,6 +77,15 @@ enum struct DefaultAction {
   TextUndo,
   TextWordLeft,
   TextWordRight,
+  TextCharLeft,
+  TextCharRight,
+  TextLineUp,
+  TextLineDown,
+  TextDocumentStart,
+  TextDocumentEnd,
+  TextPageUp,
+  TextPageDown,
+  TextTranspose,
 };
 
 static inline bool is_mouse_inside(const input::MousePosition &mouse_pos,
