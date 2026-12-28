@@ -20,6 +20,189 @@
 
 namespace afterhours {
 
+// Bodies more than one backend shares verbatim live here, not in each
+// backend object. rect.h already owns overlap/intersection.
+AH_DEF void set_blend_mode_separate(const blend::Separate &separate) {
+  if (blend::detail::current_mode() == blend::Mode::CustomSeparate &&
+      blend::detail::current_separate() == separate)
+    return;
+  blend::detail::current_separate() = separate;
+  blend::detail::current_mode() = blend::Mode::CustomSeparate;
+  blend::detail::transition_count()++;
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  apply_blend_separate(separate);
+#else
+  capture::record("blend_separate", RectangleType{}, ColorType{});
+#endif
+}
+
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+AH_DEF void begin_shader_mode(graphics::ShaderType &shader) {
+  graphics::begin_shader_mode(shader);
+}
+AH_DEF void end_shader_mode() { graphics::end_shader_mode(); }
+
+AH_DEF std::vector<uint8_t>
+capture_render_texture_to_memory(const graphics::RenderTextureType &rt) {
+  auto result = capture_render_texture_png(rt);
+  if (!result) return {};
+  return std::move(result->bytes);
+}
+#else
+AH_DEF std::vector<uint8_t>
+capture_render_texture_to_memory(const graphics::RenderTextureType &) {
+  log_error("@notimplemented capture_render_texture_to_memory");
+  return {};
+}
+#endif
+
+#ifndef AFTER_HOURS_USE_RAYLIB
+AH_DEF bool check_collision_point_line(Vector2Type point, Vector2Type p1,
+                                       Vector2Type p2, float threshold) {
+  const float dx = p2.x - p1.x, dy = p2.y - p1.y;
+  const float len_sq = dx * dx + dy * dy;
+  float t = len_sq > 0.f
+                ? ((point.x - p1.x) * dx + (point.y - p1.y) * dy) / len_sq
+                : 0.f;
+  t = std::clamp(t, 0.f, 1.f);
+  const float nx = p1.x + t * dx - point.x;
+  const float ny = p1.y + t * dy - point.y;
+  // Strict <, as raylib.
+  return nx * nx + ny * ny < threshold * threshold;
+}
+AH_DEF bool check_collision_recs(RectangleType a, RectangleType b) {
+  return rect::overlaps(a, b);
+}
+AH_DEF RectangleType get_collision_rec(RectangleType a, RectangleType b) {
+  return rect::overlaps(a, b) ? rect::intersection(a, b)
+                               : RectangleType{0, 0, 0, 0};
+}
+
+namespace detail {
+AH_DEF afterhours::Font &default_font_override() {
+  static afterhours::Font font{};
+  return font;
+}
+}
+
+AH_DEF void set_default_font(afterhours::Font font) {
+  detail::default_font_override() = font;
+}
+AH_DEF void clear_default_font() { detail::default_font_override() = {}; }
+AH_DEF afterhours::Font get_default_font() {
+  return detail::default_font_override();
+}
+AH_DEF afterhours::Font get_unset_font() { return get_default_font(); }
+#endif
+
+#if defined(AFTER_HOURS_USE_NONE) || defined(AFTER_HOURS_USE_PSX)
+AH_DEF void draw_rectangle_gradient_ex(const RectangleType, const Color,
+                                       const Color, const Color, const Color) {
+  log_error("@notimplemented draw_rectangle_gradient_ex");
+}
+AH_DEF void draw_circle_gradient(int, int, float, Color, Color) {
+  log_error("@notimplemented draw_circle_gradient");
+}
+AH_DEF void draw_texture_npatch(const TextureType,
+                                const RectangleType, int, int, int, int,
+                                const Color) {
+  log_error("@notimplemented draw_texture_npatch");
+}
+AH_DEF void draw_ring_segment(float, float, float, float, float, float, int,
+                              Color) {
+  log_error("@notimplemented draw_ring_segment");
+}
+AH_DEF void draw_ring(float, float, float, float, int, Color) {
+  log_error("@notimplemented draw_ring");
+}
+AH_DEF void set_blend_mode(blend::Mode mode) {
+  if (mode == blend::detail::current_mode())
+    return;
+  blend::detail::current_mode() = mode;
+  blend::detail::transition_count()++;
+  capture::record("blend", RectangleType{}, ColorType{});
+}
+AH_DEF void begin_scissor_mode(int, int, int, int) {
+  log_error("@notimplemented begin_scissor_mode");
+}
+AH_DEF void end_scissor_mode() {
+  log_error("@notimplemented end_scissor_mode");
+}
+AH_DEF void push_rotation(float, float, float) {
+  log_error("@notimplemented push_rotation");
+}
+AH_DEF void pop_rotation() { log_error("@notimplemented pop_rotation"); }
+AH_DEF void draw_line(int, int, int, int, Color) {
+  log_error("@notimplemented draw_line");
+}
+AH_DEF void draw_line_strip(Vector2Type *, int, Color) {
+  log_error("@notimplemented draw_line_strip");
+}
+AH_DEF void draw_circle(int, int, float, Color) {
+  log_error("@notimplemented draw_circle");
+}
+AH_DEF void draw_circle_v(Vector2Type, float, Color) {
+  log_error("@notimplemented draw_circle_v");
+}
+AH_DEF void draw_circle_lines(int, int, float, Color) {
+  log_error("@notimplemented draw_circle_lines");
+}
+AH_DEF void draw_circle_sector(Vector2Type, float, float, float, int, Color) {
+  log_error("@notimplemented draw_circle_sector");
+}
+AH_DEF void draw_circle_sector_lines(Vector2Type, float, float, float, int,
+                                     Color) {
+  log_error("@notimplemented draw_circle_sector_lines");
+}
+AH_DEF void draw_ellipse(int, int, float, float, Color) {
+  log_error("@notimplemented draw_ellipse");
+}
+AH_DEF void draw_ellipse_lines(int, int, float, float, Color) {
+  log_error("@notimplemented draw_ellipse_lines");
+}
+AH_DEF void draw_triangle_lines(Vector2Type a, Vector2Type b, Vector2Type c,
+                                Color color) {
+  draw_triangle(a, b, c, color);
+}
+AH_DEF void draw_poly(Vector2Type, int, float, float, Color) {
+  log_error("@notimplemented draw_poly");
+}
+AH_DEF void draw_poly_lines(Vector2Type, int, float, float, Color) {
+  log_error("@notimplemented draw_poly_lines");
+}
+AH_DEF void draw_poly_lines_ex(Vector2Type, int, float, float, float, Color) {
+  log_error("@notimplemented draw_poly_lines_ex");
+}
+AH_DEF void begin_texture_mode(graphics::RenderTextureType &) {
+  log_error("@notimplemented begin_texture_mode");
+}
+AH_DEF void end_texture_mode() {
+  log_error("@notimplemented end_texture_mode");
+}
+AH_DEF void copy_screen_to_render_texture(graphics::RenderTextureType &, RectangleType) {
+  log_error("@notimplemented copy_screen_to_render_texture");
+}
+AH_DEF void draw_render_texture(const graphics::RenderTextureType &, float,
+                                float, Color) {
+  log_error("@notimplemented draw_render_texture");
+}
+AH_DEF bool capture_render_texture(const graphics::RenderTextureType &,
+                                   const std::filesystem::path &) {
+  log_error("@notimplemented capture_render_texture");
+  return false;
+}
+AH_DEF std::vector<uint8_t> capture_screen_to_memory() {
+  log_error("@notimplemented capture_screen_to_memory");
+  return {};
+}
+namespace graphics {
+AH_DEF void clear_background(Color c) {
+  capture::record("clear", RectangleType{0, 0, 0, 0}, c, "");
+}
+}
+#endif
+
+
 AH_DEF std::vector<GradientStop>
 normalized_gradient_stops(std::span<const GradientStop> stops) {
   std::vector<GradientStop> out(stops.begin(), stops.end());
