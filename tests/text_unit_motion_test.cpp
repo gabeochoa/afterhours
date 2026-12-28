@@ -102,9 +102,12 @@ int main() {
       const float before = tr.value();
       check(before > 0.f && before < 1.f, "unit is mid-flight before retarget");
       update_text_units(e, "one two five");
-      const float after = e.get<motion::HasTracks>().floats.at(unit_key(2, UnitProp::Opacity)).value();
-      check(std::fabs(after - before) < 1e-4f && after > 0.f,
-            "changed mid-flight unit keeps its current opacity, no blink to 0");
+      const float entering = e.get<motion::HasTracks>().floats.at(unit_key(2, UnitProp::Opacity)).value();
+      check(st.exits.size() == 2 && st.exits.back().text == "four" &&
+                std::fabs(unit_draw_at(e, st.exits.back().key).opacity - before) < 1e-4f,
+            "a word replaced mid-flight fades from where it had got to");
+      check(near(entering, 0.f),
+            "its replacement starts from its from values, over the top");
     }
 
     update_text_units(e, "one two four five");
