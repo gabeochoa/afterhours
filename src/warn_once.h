@@ -21,6 +21,7 @@
 #include <string_view>
 #include <utility>
 
+#include "core/hash.h"
 #include "logging.h"
 
 namespace log_detail {
@@ -30,17 +31,16 @@ template <typename Key> inline bool warn_gate(const void *site, Key key) {
 }
 
 inline std::uint64_t warn_hash(std::uint64_t h, std::string_view text) {
-  for (unsigned char c : text) {
-    h ^= c;
-    h *= 1099511628211ULL;
-  }
-  return h ^ 0xffULL;
+  return afterhours::core_hash(
+             {reinterpret_cast<const std::uint8_t *>(text.data()), text.size()},
+             h) ^
+         0xffULL;
 }
 inline std::uint64_t warn_hash(std::uint64_t h, std::uint64_t value) {
-  return (h ^ (value + 0x9e3779b97f4a7c15ULL)) * 1099511628211ULL;
+  return (h ^ (value + 0x9e3779b97f4a7c15ULL)) * afterhours::CORE_HASH_PRIME;
 }
 template <typename... Parts> inline std::uint64_t warn_key(Parts... parts) {
-  std::uint64_t h = 1469598103934665603ULL;
+  std::uint64_t h = afterhours::CORE_HASH_OFFSET_BASIS;
   ((h = warn_hash(h, parts)), ...);
   return h;
 }
