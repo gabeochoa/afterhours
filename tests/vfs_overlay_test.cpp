@@ -82,6 +82,24 @@ craft(const std::vector<std::pair<std::string, std::string>> &entries,
   return out;
 }
 
+
+// Embedded fixture, built the way tools/pack_assets.py append builds one.
+static bool append_pack(
+    const fs::path &path,
+    const std::vector<std::pair<std::string, std::string>> &entries) {
+  std::vector<std::uint8_t> whole = read_file(path);
+  const auto pack = craft(entries);
+  const std::uint64_t offset = whole.size();
+  whole.insert(whole.end(), pack.begin(), pack.end());
+  const std::string magic = "APAKFTR1";
+  whole.insert(whole.end(), magic.begin(), magic.end());
+  for (const std::uint64_t v : {offset, std::uint64_t(pack.size())})
+    for (int i = 0; i < 8; i++)
+      whole.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+  write_bytes(path, whole);
+  return true;
+}
+
 static bool make_pack(const fs::path &path, const std::string &key,
                       const std::string &text) {
   std::error_code ec;
@@ -118,8 +136,7 @@ int main() {
           "plain packs are byte-for-byte the original APAK v1, no footer");
     write_bytes(tmp / "golden_raw.pak", golden);
     AssetPack pack;
-    check(pack.open((tmp / "golden_raw.pak").string()) && !pack.has_footer() &&
-              pack.pack_offset() == 0 && pack.pack_length() == golden.size(),
+    check(pack.open((tmp / "golden_raw.pak").string()) && !pack.has_footer(),
           "the golden bytes open as a plain pack");
     check(pack.read_text("a.txt") == "hello", "golden text reads back");
     check(pack.read("dir//./b.bin") ==
@@ -192,17 +209,12 @@ int main() {
     AssetPack probe;
     check(probe.try_open(exe.string()) == AssetPack::OpenStatus::NotAPack,
           "incidental footer magic inside a binary isn't an overlay");
-    check(AssetPack::append_to(
-              exe.string(), {{"resources/a.txt", bytes_of("embedded")},
-                             {"resources/empty", {}}}),
+    check(append_pack(exe, {{"resources/a.txt", "embedded"},
+                            {"resources/empty", ""}}),
           "append a pack to a copy of a file");
     AssetPack pack;
-    check(pack.open(exe.string()) && pack.has_footer() &&
-              pack.pack_offset() == prefix.size(),
+    check(pack.open(exe.string()) && pack.has_footer(),
           "the footer locates the appended pack");
-    check(pack.pack_length() + prefix.size() + AssetPack::FOOTER_SIZE ==
-              fs::file_size(exe),
-          "the footer length covers the pack and nothing else");
     check(pack.read_text("resources/a.txt") == "embedded",
           "embedded entries read at their real offset");
     check(pack.read("resources/empty") == std::vector<std::uint8_t>{},
@@ -210,9 +222,6 @@ int main() {
     const std::vector<std::uint8_t> whole = read_file(exe);
     check(std::string(whole.begin(), whole.begin() + prefix.size()) == prefix,
           "appending didn't touch the executable bytes");
-    check(!AssetPack::append_to(exe.string(), {{"b", bytes_of("x")}}),
-          "a copy that already carries a pack won't take a second");
-
     {
       std::ofstream out(exe, std::ios::binary | std::ios::app);
       out << std::string(4096, 's');
@@ -230,12 +239,6 @@ int main() {
     check(pack.try_open((tmp / "broken_footer.bin").string()) ==
               AssetPack::OpenStatus::Invalid,
           "a damaged footer at EOF is Invalid");
-    check(!AssetPack::append_to((tmp / "golden.pak").string(),
-                                {{"b", bytes_of("x")}}),
-          "a plain pack won't take an overlay either");
-    check(!AssetPack::append_to((tmp / "no_such_binary").string(),
-                                {{"b", bytes_of("x")}}),
-          "appending needs an existing copy to append to");
   }
 
   auto mount_exe = [&](const fs::path &exe,
@@ -249,8 +252,7 @@ int main() {
   {
     const fs::path dir = tmp / "embedded_case";
     write_file(dir / "game", std::string(2000, 'e'));
-    check(AssetPack::append_to((dir / "game").string(),
-                               {{"who", bytes_of("embedded")}}),
+    check(append_pack(dir / "game", {{"who", "embedded"}}),
           "build the embedded case");
     check(make_pack(dir / "assets.pak", "who", "sidecar"), "its sidecar too");
     const auto result = mount_exe(dir / "game", dir);

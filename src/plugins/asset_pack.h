@@ -95,39 +95,6 @@ class AssetPack : public AssetReader {
         return write_pack(out, *entries).has_value() && out.good();
     }
 
-    // Refuses a file already carrying a pack; failure truncates it back.
-    static bool append_to(
-        const std::string& path,
-        const std::vector<std::pair<std::string, std::vector<uint8_t>>>&
-            files) {
-        const auto entries = prepare(files);
-        if (!entries) return false;
-        std::error_code ec;
-        if (!std::filesystem::is_regular_file(path, ec)) return false;
-        const uint64_t original = std::filesystem::file_size(path, ec);
-        if (ec) return false;
-        AssetPack probe;
-        if (probe.try_open(path) == OpenStatus::Ok) return false;
-
-        bool ok = false;
-        {
-            std::ofstream out(path, std::ios::binary | std::ios::app);
-            if (out) {
-                if (const auto length = write_pack(out, *entries)) {
-                    const auto magic = footer_magic();
-                    out.write(reinterpret_cast<const char*>(magic.data()),
-                              static_cast<std::streamsize>(magic.size()));
-                    write_int(out, original);
-                    write_int(out, *length);
-                    out.flush();
-                    ok = out.good();
-                }
-            }
-        }
-        if (!ok) std::filesystem::resize_file(path, original, ec);
-        return ok;
-    }
-
     OpenStatus try_open(const std::string& path) {
         close();
         std::error_code ec;
@@ -197,8 +164,6 @@ class AssetPack : public AssetReader {
 
     std::vector<std::string> keys() const override { return sorted_keys_; }
     size_t size() const override { return index_.size(); }
-    uint64_t pack_offset() const { return pack_offset_; }
-    uint64_t pack_length() const { return pack_length_; }
     bool has_footer() const { return has_footer_; }
 
    private:

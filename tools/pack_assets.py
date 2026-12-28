@@ -40,8 +40,6 @@ def normalize_key(raw: str) -> str | None:
     return "/".join(parts) or None
 
 
-
-
 def collect(root: Path, selected: list[str], excludes: list[str],
             skip: set[Path]) -> list[tuple[str, Path]]:
     root = root.resolve()
@@ -100,8 +98,6 @@ def collect(root: Path, selected: list[str], excludes: list[str],
     if not found:
         raise PackError("the selection contains no files")
     return sorted(found.items())
-
-
 
 
 def write_pack(out, files: list[tuple[str, Path]]) -> int:
@@ -206,8 +202,6 @@ def read_index(path: Path) -> tuple[int, int, bool, list[tuple[str, int, int]]]:
         if entries is None:
             raise PackError(f"{path} is not an APAK pack")
         return 0, data_size, False, entries
-
-
 
 
 def cmd_pack(args: argparse.Namespace) -> int:
