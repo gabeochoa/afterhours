@@ -19,9 +19,6 @@ namespace afterhours {
 class LiteSettings {
 public:
   LiteSettings() = default;
-  explicit LiteSettings(std::map<std::string, std::string> values)
-      : values_(std::move(values)) {}
-
   [[nodiscard]] static bool valid_key(std::string_view key) {
     if (key.empty())
       return false;
