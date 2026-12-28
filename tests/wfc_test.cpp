@@ -31,7 +31,7 @@ static bool legal(const wfc::Tileset<Tile> &set,
   for (int y = 0; y < map.height; ++y)
     for (int x = 0; x < map.width; ++x)
       for (int d = 0; d < 4; ++d) {
-        const int nx = x + wfc::kDx[d], ny = y + wfc::kDy[d];
+        const int nx = x + wfc::DX[d], ny = y + wfc::DY[d];
         if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
         const int a = set.index_of(map.at(x, y));
         const int b = set.index_of(map.at(nx, ny));
