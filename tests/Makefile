@@ -127,6 +127,7 @@ ALL_TESTS := \
 	frame_loop_test \
 	headless_cadence_test \
 	mixed_frame_admission_test \
+	frame_deadlines_test \
 	headless_time_test \
 	file_drop_test \
 	timer_test \
