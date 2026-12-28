@@ -26,6 +26,8 @@ template <typename T> T parse_string(const std::string &s) {
     return std::stoi(s);
   else if constexpr (std::is_same_v<T, long>)
     return std::stol(s);
+  else if constexpr (std::is_same_v<T, std::size_t>)
+    return static_cast<std::size_t>(std::stoull(s));
   else if constexpr (std::is_same_v<T, float>)
     return std::stof(s);
   else if constexpr (std::is_same_v<T, double>)
@@ -34,6 +36,14 @@ template <typename T> T parse_string(const std::string &s) {
     return s == "true" || s == "1" || s == "yes" || s == "on";
   else
     static_assert(sizeof(T) == 0, "No built-in parser for T");
+}
+
+template <typename T> std::optional<T> try_parse(const std::string &s) {
+  try {
+    return parse_string<T>(s);
+  } catch (...) {
+    return std::nullopt;
+  }
 }
 
 inline std::chrono::steady_clock::time_point wall_deadline_after(float seconds) {
@@ -274,11 +284,7 @@ struct PendingE2ECommand : BaseComponent {
   template <typename T> std::optional<T> maybe_arg_as(size_t idx) const {
     if (idx >= args.size())
       return std::nullopt;
-    try {
-      return detail::parse_string<T>(args[idx]);
-    } catch (...) {
-      return std::nullopt;
-    }
+    return detail::try_parse<T>(args[idx]);
   }
 
   // Get arg as optional<T> with custom parser
