@@ -515,7 +515,7 @@ std::optional<TreeDropTarget> tree_drop_target(
     return std::nullopt;
   const RectangleType view = ui::detail::apply_ancestor_transform(
       scroll_entity, scroll_entity.get<UIComponent>().rect());
-  if (!rect::contains(view, {pointer.x, pointer.y}))
+  if (!rect::contains(view, Vector2Type{pointer.x, pointer.y}))
     return std::nullopt;
 
   for (size_t i = 0; i < rows.size(); i++) {
