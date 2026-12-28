@@ -15,7 +15,6 @@ struct Trend {
   double per_1k = 0; // median pairwise slope, y units per 1000 x units
   double rising = 0; // fraction of pairs that go up; noise reads about 0.5
   int points = 0;
-  long pairs = 0;
   bool degraded = false; // two points is just the two-point delta
   bool valid = false;    // false means unmeasured, which isn't flat
 };
@@ -56,8 +55,7 @@ inline Trend theil_sen(const std::vector<Point> &points) {
   if (slopes.empty())
     return result;
 
-  result.pairs = static_cast<long>(slopes.size());
-  result.rising = static_cast<double>(up) / static_cast<double>(result.pairs);
+  result.rising = static_cast<double>(up) / static_cast<double>(slopes.size());
   result.per_1k = median_of(slopes);
   result.degraded = points.size() < 3;
   result.valid = true;

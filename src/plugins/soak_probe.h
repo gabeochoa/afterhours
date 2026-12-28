@@ -110,8 +110,6 @@ public:
       sample();
   }
 
-  long frame_count() const { return frames; }
-
   Verdict verdict() const {
     Verdict result;
     result.frames = frames;

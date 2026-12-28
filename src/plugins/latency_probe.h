@@ -30,8 +30,6 @@ enum class Phase { AwaitingBaseline, AwaitingEvent, AwaitingInk, Settled, Failed
 inline constexpr int INK_TOLERANCE = 24;
 inline constexpr int INK_FLOOR = 40;
 inline constexpr long DEADLINE_FRAMES = 600;
-// Any lag would credit unrelated ink: outcome and pixels share a present.
-inline constexpr long RENDER_LAG_FRAMES = 0;
 
 struct Frame {
   int width = 0;
@@ -89,25 +87,6 @@ struct Frame {
           return std::abs(static_cast<int>(value) - ground) > INK_TOLERANCE;
         }));
   }
-
-  Frame crop(int x, int y, int w, int h) const {
-    Frame out;
-    if (!valid())
-      return out;
-    const int x0 = std::max(0, x), y0 = std::max(0, y);
-    const int x1 = std::min(width, x + w), y1 = std::min(height, y + h);
-    if (x1 <= x0 || y1 <= y0)
-      return out;
-    out.width = x1 - x0;
-    out.height = y1 - y0;
-    out.luma.reserve(static_cast<std::size_t>(out.width) *
-                     static_cast<std::size_t>(out.height));
-    for (int row = y0; row < y1; ++row)
-      out.luma.insert(out.luma.end(),
-                      luma.begin() + static_cast<std::ptrdiff_t>(row) * width + x0,
-                      luma.begin() + static_cast<std::ptrdiff_t>(row) * width + x1);
-    return out;
-  }
 };
 
 struct Difference {
@@ -119,7 +98,7 @@ struct Difference {
 inline std::optional<Difference> difference(const Frame &before,
                                             const Frame &after) {
   if (!before.valid() || !after.valid() || before.width != after.width ||
-      before.height != after.height || before.luma.size() != after.luma.size())
+      before.height != after.height)
     return std::nullopt;
   const int before_ground = before.background();
   const int after_ground = after.background();
@@ -178,35 +157,9 @@ inline std::uint64_t now_us() {
           .count());
 }
 
-enum class InkDirection { Gained, Lost };
-
-inline InkDirection ink_direction(Outcome outcome) {
-  switch (outcome) {
-  case Outcome::UIAppears:
-  case Outcome::TextAppears:
-  case Outcome::FocusGained:
-  case Outcome::PressHeld:
-  case Outcome::HoverHeld:
-    return InkDirection::Gained;
-  case Outcome::UIDisappears:
-  case Outcome::TextDisappears:
-  case Outcome::FocusLost:
-    return InkDirection::Lost;
-  }
-  return InkDirection::Gained;
-}
-
-inline std::string_view ink_direction_name(Outcome outcome) {
-  return ink_direction(outcome) == InkDirection::Gained ? "gained" : "lost";
-}
-
-inline int directional_ink(Outcome outcome, const Difference &delta) {
-  return ink_direction(outcome) == InkDirection::Gained ? delta.ink_gained
-                                                          : delta.ink_lost;
-}
-
-inline bool expects_present(Outcome outcome) {
-  return ink_direction(outcome) == InkDirection::Gained;
+inline bool expects_ink_gained(Outcome outcome) {
+  return outcome != Outcome::UIDisappears &&
+         outcome != Outcome::TextDisappears && outcome != Outcome::FocusLost;
 }
 
 inline std::string unresolved_reason(const Watch &watch) {
@@ -244,7 +197,7 @@ public:
       return std::format("duplicate arm '{}'", label);
     if (active() != nullptr)
       return std::string("another latency arm is still active");
-    if (target_present == expects_present(outcome))
+    if (target_present == expects_ink_gained(outcome))
       return std::format("'{}' is ALREADY {}", target,
                          target_present ? "present" : "absent");
     Watch watch;
@@ -273,12 +226,6 @@ public:
     watch->event_frame = frames_presented;
     watch->phase = Phase::AwaitingInk;
     return EventResult::Fired;
-  }
-
-  bool awaiting_delivery() const {
-    const Watch *watch = active();
-    return watch != nullptr && watch->phase == Phase::AwaitingInk &&
-           watch->first_probe_frame < 0;
   }
 
   void input_delivered(int effect_lag_frames = 0) {
@@ -344,10 +291,12 @@ public:
         fail(*watch, "first-ink pixel probe changed shape");
         return;
       }
-      const int required = directional_ink(watch->outcome, *delta);
+      const int required =
+          expects_ink_gained(watch->outcome) ? delta->ink_gained : delta->ink_lost;
       const bool ink_now = required >= INK_FLOOR && frame->ink() >= INK_FLOOR;
       watch->ink_seen = watch->ink_seen || ink_now;
-      if (ink_now && outcome_within_render_lag(*watch)) {
+      // Outcome and pixels must share this present; lag credits unrelated ink.
+      if (ink_now && watch->outcome_frame == frames_presented) {
         Reading reading;
         reading.event_to_ink_us = confirmed_at_us > watch->event_at_us
                                       ? confirmed_at_us - watch->event_at_us
@@ -386,7 +335,6 @@ public:
   }
 
   void mark_reported(Watch &watch) { watch.reported = true; }
-  long presented_frames() const { return frames_presented; }
   void reset() {
     watches.clear();
     frames_presented = 0;
@@ -404,10 +352,6 @@ private:
   }
   const Watch *active() const { return const_cast<Probe *>(this)->active(); }
 
-  bool outcome_within_render_lag(const Watch &watch) const {
-    return watch.outcome_frame >= 0 &&
-           frames_presented - watch.outcome_frame <= RENDER_LAG_FRAMES;
-  }
   void adopt_basis(Watch &watch, const std::optional<Frame> &frame) {
     if (!frame || !frame->valid())
       return;
