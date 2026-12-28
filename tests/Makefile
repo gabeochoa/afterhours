@@ -1014,7 +1014,10 @@ check-boundaries:
 	sh ui_boundary_check.sh
 	sh theme_bypass_check.sh
 .PHONY: check-boundaries
-test: check-boundaries all
+test-gate-audit:
+	cd ../tools && python3 -m unittest test_gate_audit
+.PHONY: test-gate-audit
+test: check-boundaries test-gate-audit all
 	@fail=0; for t in $(ALL_TESTS); do \
 		echo "Running $$t"; \
 		$(OUT)/$$t || fail=1; \
