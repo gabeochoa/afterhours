@@ -21,8 +21,8 @@ TEST(simulate_right_press_holds_until_release) {
   CHECK(m.right_down);
   CHECK(m.right_just_pressed);
   CHECK(!m.right_press_read);
-  CHECK(m.press_frames == 1);
-  CHECK(!m.auto_release);
+  CHECK(m.press_frames[1] == 1);
+  CHECK(!m.auto_release[1]);
   CHECK(m.active);
   CHECK(inj::is_mouse_right_button_pressed());
   test_input::reset_frame();
