@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+#include "string_helpers.h"
+
 namespace afterhours::markdown {
 
 // Quotes, ordered lists, rules, nested emphasis: paragraph text.
@@ -36,19 +38,10 @@ struct Block {
 
 namespace detail {
 
-inline std::string_view trimmed(std::string_view input) {
-  const auto space = [](char c) {
-    return std::isspace(static_cast<unsigned char>(c)) != 0;
-  };
-  while (!input.empty() && space(input.front()))
-    input.remove_prefix(1);
-  while (!input.empty() && space(input.back()))
-    input.remove_suffix(1);
-  return input;
-}
+using string_helpers::trim;
 
 inline std::string link_target(std::string_view text, size_t open, size_t end) {
-  const std::string_view target = trimmed(text.substr(open, end - open));
+  const std::string_view target = trim(text.substr(open, end - open));
   return std::string(target.substr(0, target.find(' ')));
 }
 
@@ -63,9 +56,8 @@ inline int column_at_byte(std::string_view text, size_t byte) {
 }
 
 inline bool is_markdown_path(std::string_view path) {
-  std::string ext = std::filesystem::path(path).extension().string();
-  for (char &c : ext)
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  const std::string ext =
+      string_helpers::lower(std::filesystem::path(path).extension().string());
   return ext == ".md" || ext == ".markdown";
 }
 
@@ -185,7 +177,7 @@ inline std::vector<std::string> table_cells(std::string_view row) {
       end = row.find('|', end + 1);
     std::vector<Span> ignored;
     cells.push_back(inline_spans(
-        trimmed(row.substr(begin, end == std::string_view::npos
+        trim(row.substr(begin, end == std::string_view::npos
                                       ? end
                                       : end - begin)),
         ignored));
@@ -211,12 +203,12 @@ inline std::vector<Block> parse(std::string_view text) {
     start = last ? text.size() : end + 1;
     if (line.ends_with('\r'))
       line.remove_suffix(1);
-    const std::string_view stripped = detail::trimmed(line);
+    const std::string_view stripped = detail::trim(line);
     const size_t count = blocks.size();
 
     if (stripped.starts_with("```")) {
       in_code = !in_code;
-      const std::string_view tag = detail::trimmed(stripped.substr(3));
+      const std::string_view tag = detail::trim(stripped.substr(3));
       language = in_code ? std::string(tag.substr(0, tag.find(' ')))
                          : std::string{};
     } else if (in_code) {
@@ -232,7 +224,7 @@ inline std::vector<Block> parse(std::string_view text) {
       std::vector<Span> spans;
       if (hashes <= 6 && hashes < stripped.size() && stripped[hashes] == ' ') {
         std::string body =
-            inline_spans(detail::trimmed(stripped.substr(hashes + 1)), spans);
+            inline_spans(detail::trim(stripped.substr(hashes + 1)), spans);
         blocks.push_back({Kind::Heading, std::move(body),
                           static_cast<int>(hashes), 1, 1, std::move(spans)});
       } else {
