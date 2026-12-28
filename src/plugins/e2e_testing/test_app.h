@@ -3,6 +3,7 @@
 #include "../../plugin.h"
 #include "test_input.h"
 
+#include <charconv>
 #include <coroutine>
 #include <cstdio>
 #include <cstdlib>
@@ -464,13 +465,10 @@ inline TestAppArgs parse_test_app_args(int argc, char *argv[]) {
       if (key == "--run-test") {
         args.run_test = *v;
       } else {
-        size_t used = 0;
-        try {
-          args.frame_budget = std::stoi(*v, &used);
-        } catch (...) {
-          used = 0;
-        }
-        if (used != v->size() || args.frame_budget <= 0) {
+        const auto parsed = std::from_chars(
+            v->data(), v->data() + v->size(), args.frame_budget);
+        if (parsed.ec != std::errc{} ||
+            parsed.ptr != v->data() + v->size() || args.frame_budget <= 0) {
           args.error = std::format(
               "--test-frame-budget: '{}' is not a positive frame count", *v);
           return args;
