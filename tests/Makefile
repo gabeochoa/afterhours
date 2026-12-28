@@ -619,6 +619,7 @@ RAYLIB_TESTS := \
 	ui_glow_test \
 	element_result_test \
 	border_only_test \
+	focus_group_test \
 	gradient_line_pixel_test \
 	child_order_test \
 	text_visibility_test \
@@ -691,7 +692,6 @@ RAYLIB_TESTS := \
 	styling_test \
 	tab_container_test \
 	segmented_control_test \
-	focus_group_test \
 	value_up_down_test \
 	small_components_test \
 	text_area_test \

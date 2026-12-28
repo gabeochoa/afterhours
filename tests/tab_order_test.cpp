@@ -234,6 +234,7 @@ TEST(disabling_the_focused_control_hands_focus_on) {
   tabbing.once(0.f);
   ctx.set_focus(ids[1]);
 
+  ctx.focus_order.clear(); // BeginUIContextManager, every real frame
   build(true);
   tabbing.once(0.f);
   // Whoever followed it, not the top of the screen and not nobody.

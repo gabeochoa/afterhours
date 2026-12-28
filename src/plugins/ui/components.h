@@ -238,8 +238,12 @@ struct InFocusCluster : BaseComponent {};
 // remembers focus for: set_active_focus_scope() in context.h.
 struct FocusScope : BaseComponent {};
 
-struct FocusGroup : BaseComponent {
-  EntityID last_focused = -1;
+// A roving focus group: Tab reaches one member, the group's arrows move the
+// real focus between members, and Tab leaves. The handle is identity, never
+// an index, so a reorder or a recycled slot cannot resurrect the wrong
+// control; an ineligible memory simply falls back to the first member.
+struct HasFocusGroup : BaseComponent {
+  EntityHandle remembered = EntityHandle::invalid();
 };
 
 struct FocusProxy : BaseComponent {

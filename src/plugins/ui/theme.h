@@ -500,8 +500,8 @@ struct Theme {
   //  1. The background color is desaturated using disabled_opacity
   //  2. The color is shifted toward grayscale (50% desaturation)
   //  3. The element does NOT respond to hover or click
-  //  4. Focus can still move to disabled elements (for accessibility)
-  //     but they won't activate
+  //  4. Focus cannot move to it, by Tab or by pointer; disabling the
+  //     focused control hands focus to whoever followed it
   float disabled_opacity = 0.3f;
   // How far disabled TEXT darkens. A second number on purpose, now that both
   // are named: disabled_opacity mixes a fill toward the background and drops

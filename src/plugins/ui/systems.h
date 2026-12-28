@@ -758,8 +758,15 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
     if (context.focus_id != context.ROOT &&
         context.focus_id != context.FAKE &&
         !context.focused_ids.contains(context.focus_id)) {
-      EntityID target = context.ROOT;
-      if (context.prev_focus_index >= 0 && !context.focus_order.empty()) {
+      // A group root can hold focus from a click without being a stop, and
+      // a tray stop can stop being eligible under the pointer. Land on the
+      // tray or the stop it belongs to, rather than on whatever held the
+      // slot last frame.
+      EntityID target = context.focus_owner(context.focus_id);
+      if (!context.focused_ids.contains(target))
+        target = context.tab_stop_for(context.focus_id, context.focus_order);
+      if (target == context.ROOT && context.prev_focus_index >= 0 &&
+          !context.focus_order.empty()) {
         const auto slot = std::min(
             static_cast<std::size_t>(context.prev_focus_index),
             context.focus_order.size() - 1);
@@ -767,15 +774,18 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
       }
       context.set_focus(target, FocusSource::Grab);
     }
-    if (context.focus_id != context.ROOT) {
-      const EntityID order_id = context.current_tab_id(context.focus_order);
-      const auto it = std::find(context.focus_order.begin(),
-                                context.focus_order.end(), order_id);
-      context.prev_focus_index =
-          it == context.focus_order.end()
-              ? -1
-              : static_cast<int>(it - context.focus_order.begin());
-    }
+    // A clicked group member isn't the stop the order was built with, so
+    // the slot has to come from its group. Without that, removing the
+    // clicked control next frame dropped focus instead of landing beside
+    // where it had been.
+    const EntityID stop =
+        context.tab_stop_for(context.focus_id, context.focus_order);
+    const auto it = std::find(context.focus_order.begin(),
+                              context.focus_order.end(), stop);
+    context.prev_focus_index =
+        context.focus_id == context.ROOT || it == context.focus_order.end()
+            ? -1
+            : static_cast<int>(it - context.focus_order.begin());
     context.remember_focus_scopes();
     context.focused_ids.clear();
 
@@ -1335,8 +1345,9 @@ struct CloseDropdownOnClickOutside : System<HasDropdownState, UIComponent> {
   }
 };
 
-// One eligibility check, asked two ways. Only the Tab form skips a tray's
-// stops; with_skip_tabbing, SkipWhenTabbing and disabled refuse both.
+// One eligibility check in the context, asked two ways. The Tab form
+// refuses a tray's stops and a group root; disabled, with_skip_tabbing and
+// the manual SkipWhenTabbing refuse both.
 template <typename InputAction>
 bool can_be_focused(UIContext<InputAction> &ctx, const Entity &e) {
   return !e.hasTag(UITag::DrawOnly) && ctx.is_tab_focusable(e);
@@ -1361,35 +1372,7 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
   void begin_frame() {
     if (!context)
       return;
-    const std::vector<EntityID> previous_order = context->focus_order;
-    context->focus_order = context->build_tab_order();
-    // A control disabled while it held focus would keep it forever:
-    // process_tabbing only runs for focusable entities, so Tab had nobody
-    // to ask. Hand focus to whoever followed it, or drop it when nothing
-    // can take it. Only disabled evicts -- a pointer-focused skip-tabbing
-    // element is legitimately absent from the order.
-    if (auto focused = UICollectionHolder::getEntityForID(context->focus_id);
-        focused.valid() && is_disabled(focused.asE())) {
-      EntityID next = context->ROOT;
-      const auto was = std::find(previous_order.begin(), previous_order.end(),
-                                 context->focus_id);
-      if (was != previous_order.end()) {
-        for (size_t step = 1; step <= previous_order.size(); ++step) {
-          const EntityID cand = previous_order[
-              (static_cast<size_t>(was - previous_order.begin()) + step) %
-              previous_order.size()];
-          if (std::find(context->focus_order.begin(),
-                        context->focus_order.end(),
-                        cand) != context->focus_order.end()) {
-            next = cand;
-            break;
-          }
-        }
-      }
-      if (next == context->ROOT && !context->focus_order.empty())
-        next = context->focus_order.front();
-      context->set_focus(next, FocusSource::Explicit);
-    }
+    context->prepare_focus_order();
     for (EntityID id : context->focus_order)
       context->focused_ids.insert(id);
     if (!context->apply_active_focus_scope() &&
@@ -1401,18 +1384,23 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
 
   virtual void for_each_with(Entity &entity, UIComponent &,
                              float) override {
-    if (can_be_focused(*context, entity)) {
-      context->try_to_grab(entity.id);
-      context->process_tabbing(entity.id);
-      return;
-    }
-    // A tray child the pointer put focus on is live focus, and Tab still has
-    // to be able to leave it.
-    if (can_be_pointer_focused(*context, entity)) {
-      context->focused_ids.insert(entity.id);
+    if (!can_be_focused(*context, entity)) {
+      // A tray stop the pointer focused is live focus, so it stays in
+      // focused_ids for the frame end. Whoever holds focus still gets asked
+      // about Tab, tray stop or not: a control made skip-tabbing or gated
+      // behind a modal otherwise leaves nobody to move focus off it.
+      if (can_be_pointer_focused(*context, entity) &&
+          context->tray_parent_of(entity.id) != context->ROOT)
+        context->focused_ids.insert(entity.id);
       if (context->has_focus(entity.id))
         context->process_tabbing(entity.id);
+      return;
     }
+
+    // Valid things to tab to, group members included, so focused_ids holds
+    // the clicked member and the frame end doesn't evict it.
+    context->try_to_grab(entity.id);
+    context->process_tabbing(entity.id);
   }
 };
 

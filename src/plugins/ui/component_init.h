@@ -280,7 +280,9 @@ inline void apply_flags(Entity &entity, const ComponentConfig &config) {
     expand->pad_x = config.hit_expand->x;
     expand->pad_y = config.hit_expand->y;
   }
-  entity.toggleComponent<FocusGroup>(config.focus_group);
+  // toggleComponent keeps a live HasFocusGroup, which is where the
+  // remembered member survives the rebuild.
+  entity.toggleComponent<HasFocusGroup>(config.focus_group);
   entity.toggleComponent<IgnorePointerEvents>(config.ignore_pointer_events);
   entity.toggleComponent<Inert>(config.inert);
   entity.toggleComponent<DoesNotTakeFocus>(!config.takes_focus);

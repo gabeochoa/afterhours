@@ -20,6 +20,7 @@
 #else
 #include "../../../vendor/magic_enum/magic_enum.hpp"
 #endif
+#include <map>
 #include <set>
 #include <string_view>
 #include <vector>
@@ -122,6 +123,20 @@ enum struct FocusSource {
   Restore
 };
 
+// Which order Tab (and a focus group's arrows) believe. Tree is the shipped
+// default and the right answer for structured screens, where the source
+// knows a sidebar is a column. Visual is for screens laid out by position
+// -- absolute panels, canvases, a row built right to left -- where reading
+// the tree would send the ring backwards across the screen.
+enum struct TabOrderMode { Tree, Visual };
+
+namespace detail {
+// Defined below UIContext, with the rest of the transform walk. Visual tab
+// order needs where an element is actually put, scroll and all.
+static inline RectangleType apply_ancestor_transform(const Entity &entity,
+                                                     RectangleType rect);
+} // namespace detail
+
 // The focusable ids for one frame, in a flat buffer that keeps its
 // capacity. This was a std::set cleared and refilled every frame, which
 // cost a tree-node allocation per focusable widget.
@@ -166,7 +181,15 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   EntityID FAKE = -2;
 
   FocusedIdSet focused_ids;
+  // Tab stops, not every focusable: a focus group contributes the one member
+  // Tab should land on, while focused_ids still holds every member.
   std::vector<EntityID> focus_order;
+  // Last frame's candidates and stops, kept on purpose. BeginUIContextManager
+  // clears focus_order every frame, so a control disabled under focus used
+  // to evict to the front of the screen instead of to whoever followed it.
+  std::vector<EntityID> previous_focus_candidates;
+  std::vector<EntityID> previous_focus_order;
+  TabOrderMode tab_order_mode = TabOrderMode::Tree;
 
   EntityID text_selection_entity = ROOT;
   text_selection::Selection label_text_selection;
@@ -439,36 +462,33 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return id;
   }
 
+  // The tray this control is a stop of, or ROOT. Direct children always;
+  // deeper stops only where the tray asked for descendants, and only
+  // through containers that are not themselves clickable -- the same walk
+  // HandleTrayNavigation collects with, so a wrapped segmented control's
+  // segments belong to it and a button inside a clickable row does not.
+  // Nothing is stamped on the child: a stamp landed a frame after Tab had
+  // already offered every child, and outlived the tray that put it there.
   [[nodiscard]] EntityID tray_parent_of(EntityID id) const {
-    if (id < 0)
-      return ROOT;
-    OptEntity opt = UICollectionHolder::getEntityForID(id);
-    if (!opt.valid() || !opt.asE().template has<UIComponent>())
-      return ROOT;
-    const EntityID parent = opt.asE().template get<UIComponent>().parent;
-    if (parent < 0)
-      return ROOT;
-    OptEntity parent_opt = UICollectionHolder::getEntityForID(parent);
-    return parent_opt.valid() && parent_opt.asE().template has<HasTray>()
-               ? parent
-               : ROOT;
-  }
-
-  // Ancestors only, so a clickable group root stays its own stop.
-  [[nodiscard]] EntityID nearest_focus_group(EntityID id) const {
     EntityID cur = id;
     for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
       OptEntity opt = UICollectionHolder::getEntityForID(cur);
       if (!opt.valid() || !opt.asE().template has<UIComponent>())
         return ROOT;
-      cur = opt.asE().template get<UIComponent>().parent;
-      if (cur < 0)
+      const EntityID parent = opt.asE().template get<UIComponent>().parent;
+      if (parent < 0)
         return ROOT;
-      OptEntity parent = UICollectionHolder::getEntityForID(cur);
-      if (!parent.valid())
+      OptEntity parent_opt = UICollectionHolder::getEntityForID(parent);
+      if (!parent_opt.valid())
         return ROOT;
-      if (parent.asE().template has<FocusGroup>())
-        return cur;
+      Entity &p = parent_opt.asE();
+      if (p.template has<HasTray>())
+        return depth == 0 || p.template get<HasTray>().navigable_descendants
+                   ? parent
+                   : ROOT;
+      if (p.template has<HasClickListener>())
+        return ROOT;
+      cur = parent;
     }
     return ROOT;
   }
@@ -492,14 +512,10 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       focus_set_line = static_cast<int>(loc.line());
     }
     focus_id = id;
-    if (const EntityID group = nearest_focus_group(id); group != ROOT) {
-      if (OptEntity opt = UICollectionHolder::getEntityForID(group);
-          opt.valid()) {
-        const EntityID tray = tray_parent_of(id);
-        opt.asE().template get<FocusGroup>().last_focused =
-            tray == ROOT ? id : tray;
-      }
-    }
+    // Every route in -- Tab, arrows, a click, hover-follow, an app restoring
+    // focus -- goes through here, so this is the
+    // one place a group's remembered member has to learn about it.
+    remember_focus_group_member(id);
   }
 
   [[nodiscard]] EntityHandle capture_focus() const {
@@ -890,10 +906,18 @@ public:
     focus_modality = FocusSource::Grab;
     focused_ids.clear();
     focus_order.clear();
+    previous_focus_candidates.clear();
+    previous_focus_order.clear();
     focus_scope_memory.clear();
     active_scope_handle = EntityHandle::invalid();
     focus_scope_pending = false;
     prev_focus_index = -1;
+    // Group memory is focus state, so pristine means it goes too. The mode
+    // stays: like grab_initial_focus and the theme, it is how the app asked
+    // this context to behave, not something a session accumulated.
+    for (const auto &e : UICollectionHolder::get().collection.get_entities())
+      if (e && e->template has<HasFocusGroup>())
+        e->template get<HasFocusGroup>().remembered = EntityHandle::invalid();
     render_cmds.clear();
     input_gates.clear();
     dismissal_layers.clear();
@@ -1138,6 +1162,396 @@ public:
            opt.asE().template has<ConsumesDirectionalInput>();
   }
 
+private:
+  // The control the keyboard thinks this is. A clicked segment isn't a
+  // member of anything; the segmented control around it is, and that's what
+  // a group should remember and what Tab should move relative to.
+  [[nodiscard]] EntityID effective_focus(EntityID id) const {
+    const EntityID tray = tray_parent_of(id);
+    return tray == ROOT ? id : tray;
+  }
+
+  // Every control the keyboard may land on, before groups collapse to one
+  // stop each. Group members stay in here individually: they are clicked,
+  // hovered and arrowed to as real controls, and only the Tab list treats
+  // them as one stop.
+  [[nodiscard]] std::vector<EntityID> focus_candidates() const {
+    std::vector<EntityID> candidates;
+    std::set<EntityID> visited;
+    const auto take = [&](Entity &entity) {
+      if (!is_tab_focusable(entity))
+        return;
+      candidates.push_back(entity.id);
+    };
+    const auto visit = [&](auto &&self, Entity &entity) -> void {
+      if (!visited.insert(entity.id).second)
+        return;
+      take(entity);
+      if (!entity.template has<UIComponent>())
+        return;
+      for (EntityID child_id : entity.get<UIComponent>().children) {
+        OptEntity child = UICollectionHolder::getEntityForID(child_id);
+        if (child.has_value() && child.asE().template has<UIComponent>())
+          self(self, child.asE());
+      }
+    };
+    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
+      if (e && e->template has<UIComponent>() &&
+          e->get<UIComponent>().parent == -1)
+        visit(visit, *e);
+    }
+    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
+      if (e && !visited.contains(e->id))
+        take(*e);
+    }
+    return tab_order_mode == TabOrderMode::Visual
+               ? visual_focus_order(std::move(candidates))
+               : candidates;
+  }
+
+  // Reading rows: controls whose boxes overlap vertically by at least half
+  // the shorter box are one row and go left to right, and rows go top to
+  // bottom. A plain sort on the top edge is not enough, since a control four
+  // pixels lower than its neighbour would still belong after it, and the
+  // row's anchor shrinks to its shortest member so a tall card cannot
+  // bridge the rows beside it into one. This is left-to-right reading order
+  // and nothing cleverer; a screen whose columns matter wants the tree.
+  [[nodiscard]] std::vector<EntityID>
+  visual_focus_order(std::vector<EntityID> candidates) const {
+    struct Placed {
+      EntityID id;
+      RectangleType rect;
+    };
+    std::vector<Placed> placed;
+    placed.reserve(candidates.size());
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+      OptEntity opt = UICollectionHolder::getEntityForID(candidates[i]);
+      RectangleType rect{};
+      if (opt.valid() && opt.asE().template has<UIComponent>()) {
+        const Entity &e = opt.asE();
+        rect = e.template get<UIComponent>().rect();
+        if (e.template has<HasUIModifiers>())
+          rect = e.template get<HasUIModifiers>().apply_modifier(rect);
+        rect = detail::apply_ancestor_transform(e, rect);
+      }
+      // A rotated control keeps the box its centre moved to. Tab order is
+      // not worth an axis-aligned hull, and pretending otherwise would
+      // only make the answer harder to predict from the layout.
+      placed.push_back({candidates[i], rect});
+    }
+    std::stable_sort(placed.begin(), placed.end(),
+                     [](const Placed &a, const Placed &b) {
+                       if (a.rect.y != b.rect.y)
+                         return a.rect.y < b.rect.y;
+                       if (a.rect.height != b.rect.height)
+                         return a.rect.height < b.rect.height;
+                       return a.rect.x < b.rect.x;
+                     });
+
+    const auto same_row = [](const RectangleType &anchor,
+                             const RectangleType &rect) {
+      const float shorter = std::min(anchor.height, rect.height);
+      if (shorter <= 0.f) {
+        const float centre = rect.y + rect.height * 0.5f;
+        return centre >= anchor.y && centre <= anchor.y + anchor.height;
+      }
+      const float overlap =
+          std::min(anchor.y + anchor.height, rect.y + rect.height) -
+          std::max(anchor.y, rect.y);
+      return overlap >= shorter * 0.5f;
+    };
+
+    std::vector<std::vector<Placed>> rows;
+    RectangleType anchor{};
+    for (const Placed &item : placed) {
+      if (rows.empty() || !same_row(anchor, item.rect)) {
+        rows.push_back({item});
+        anchor = item.rect;
+        continue;
+      }
+      rows.back().push_back(item);
+      if (item.rect.height > 0.f && item.rect.height < anchor.height)
+        anchor = item.rect;
+    }
+
+    std::vector<EntityID> order;
+    order.reserve(candidates.size());
+    for (auto &row : rows) {
+      std::stable_sort(row.begin(), row.end(),
+                       [](const Placed &a, const Placed &b) {
+                         if (a.rect.x != b.rect.x)
+                           return a.rect.x < b.rect.x;
+                         return a.rect.y < b.rect.y;
+                       });
+      for (const Placed &item : row)
+        order.push_back(item.id);
+    }
+    return order;
+  }
+
+  // Which member Tab lands on. The focused one wins, so focus assigned
+  // directly cannot leave the stop naming somebody else; then the
+  // remembered handle, if it's still a member this frame; then the first.
+  [[nodiscard]] EntityID
+  focus_group_stop(EntityID group,
+                   const std::vector<EntityID> &members) const {
+    if (members.empty())
+      return ROOT;
+    if (std::find(members.begin(), members.end(), focus_id) != members.end())
+      return focus_id;
+    OptEntity owner = UICollectionHolder::getEntityForID(group);
+    if (owner.valid() && owner.asE().template has<HasFocusGroup>()) {
+      const EntityHandle remembered =
+          owner.asE().template get<HasFocusGroup>().remembered;
+      if (remembered.is_valid()) {
+        OptEntity member = UICollectionHolder::resolve(remembered);
+        if (member.valid() &&
+            std::find(members.begin(), members.end(), member.asE().id) !=
+                members.end())
+          return member.asE().id;
+      }
+    }
+    return members.front();
+  }
+
+  void remember_focus_group_member(EntityID id) {
+    id = effective_focus(id);
+    const EntityID group = nearest_focus_group(id);
+    if (group == ROOT)
+      return;
+    OptEntity owner = UICollectionHolder::getEntityForID(group);
+    OptEntity member = UICollectionHolder::getEntityForID(id);
+    if (owner.valid() && member.valid() &&
+        owner.asE().template has<HasFocusGroup>())
+      owner.asE().template get<HasFocusGroup>().remembered =
+          UICollectionHolder::handle_for(member.asE());
+  }
+
+  // The press and its repeat, both spent. pressed_or_repeat leaves the
+  // repeat bit up when the press answered first, and HandleTabbing goes on
+  // to visit the control focus just moved to, so a held arrow would step
+  // twice in one frame.
+  [[nodiscard]] bool navigation_action_pending(InputAction action) const {
+    if (last_action == action)
+      return true;
+    const auto idx = magic_enum::enum_index<InputAction>(action);
+    return idx.has_value() && all_actions_repeat[idx.value()];
+  }
+
+  bool consume_navigation_action(InputAction action) {
+    const bool once = pressed(action);
+    bool repeat = false;
+    if (const auto idx = magic_enum::enum_index<InputAction>(action);
+        idx.has_value()) {
+      repeat = all_actions_repeat[idx.value()];
+      all_actions_repeat.reset(idx.value());
+    }
+    return once || repeat;
+  }
+
+  // Arrows along the group's flex direction, wrapping the way a tray wraps.
+  // False when the group has no claim on the key, which is also when the key
+  // hasn't been touched: a member that owns its arrows -- a slider in a
+  // row, a text field, a segmented control -- still needs to find the
+  // action there when its own system runs.
+  bool process_focus_group_arrows() {
+    const EntityID group = nearest_focus_group(focus_id);
+    if (group == ROOT)
+      return false;
+    OptEntity owner = UICollectionHolder::getEntityForID(group);
+    OptEntity focused = UICollectionHolder::getEntityForID(focus_id);
+    if (!owner.valid() || !focused.valid() ||
+        owner.asE().template is_missing<UIComponent>())
+      return false;
+    if (focused.asE().template has<ConsumesDirectionalInput>() ||
+        tray_parent_of(focus_id) != ROOT)
+      return false; // a tray stop's arrows belong to the tray
+    const UIComponent &cmp = owner.asE().template get<UIComponent>();
+    const bool horizontal = cmp.flex_direction == FlexDirection::Row;
+    if (horizontal && focused.asE().template has<HasLeftRightListener>())
+      return false;
+    // This runs every frame focus sits in a group, and the candidate walk
+    // below is a whole tree. No arrow on this axis, no walk.
+    bool pending = false;
+    if (horizontal) {
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetLeft"))
+        pending = pending || navigation_action_pending(InputAction::WidgetLeft);
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetRight"))
+        pending = pending || navigation_action_pending(InputAction::WidgetRight);
+    } else {
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp"))
+        pending = pending || navigation_action_pending(InputAction::WidgetUp);
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown"))
+        pending = pending || navigation_action_pending(InputAction::WidgetDown);
+    }
+    if (!pending)
+      return false;
+
+    // One group can hold a scope, and arrows are not a way out of one.
+    // The sequence is the members who share the focused control's nearest
+    // scope, which is the same slice of the group Tab sees as one stop.
+    const EntityID scope = nearest_focus_scope(focus_id);
+    std::vector<EntityID> members;
+    for (EntityID id : focus_candidates())
+      if (nearest_focus_group(id) == group &&
+          nearest_focus_scope(id) == scope)
+        members.push_back(id);
+    if (members.empty())
+      return false;
+
+    int dir = 0;
+    if (horizontal) {
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetLeft")) {
+        if (consume_navigation_action(InputAction::WidgetLeft))
+          dir = -1;
+      }
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetRight")) {
+        if (dir == 0 && consume_navigation_action(InputAction::WidgetRight))
+          dir = 1;
+      }
+      // A mirrored row put its first child on the right, so Right in tree
+      // order is the previous member. Visual order already reads the
+      // screen left to right and needs no correction.
+      if (cmp.flex_row_reversed && tab_order_mode == TabOrderMode::Tree)
+        dir = -dir;
+    } else {
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp")) {
+        if (consume_navigation_action(InputAction::WidgetUp))
+          dir = -1;
+      }
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown")) {
+        if (dir == 0 && consume_navigation_action(InputAction::WidgetDown))
+          dir = 1;
+      }
+    }
+    if (dir == 0)
+      return false;
+
+    const auto it = std::find(members.begin(), members.end(), focus_id);
+    if (it == members.end()) {
+      // Focus is parked on a member that stopped being one -- disabled or
+      // skip-tabbing since it was focused. Repair to the stop rather than
+      // step from a position the keyboard can no longer reach.
+      set_focus(focus_group_stop(group, members), FocusSource::Explicit);
+    } else {
+      const long n = static_cast<long>(members.size());
+      const long idx = (static_cast<long>(it - members.begin()) + dir) % n;
+      set_focus(members[static_cast<std::size_t>(idx < 0 ? idx + n : idx)],
+                FocusSource::Explicit);
+    }
+    // The stop just became somebody else, and the frame-end fallback reads
+    // the focused control's slot out of this list.
+    focus_order = build_tab_order();
+    return true;
+  }
+
+  [[nodiscard]] std::vector<EntityID>
+  build_tab_order_from(const std::vector<EntityID> &candidates) const {
+    // A group is one stop per scope it touches. Keying on the group alone
+    // would leave the members outside an inner scope unreachable whenever
+    // the remembered one happened to sit inside it.
+    using Slice = std::pair<EntityID, EntityID>;
+    std::map<Slice, std::vector<EntityID>> slices;
+    for (EntityID id : candidates)
+      if (const EntityID group = nearest_focus_group(id); group != ROOT)
+        slices[{group, nearest_focus_scope(id)}].push_back(id);
+
+    std::vector<EntityID> order;
+    std::set<Slice> placed;
+    for (EntityID id : candidates) {
+      const EntityID group = nearest_focus_group(id);
+      if (group == ROOT) {
+        order.push_back(id);
+        continue;
+      }
+      const Slice slice{group, nearest_focus_scope(id)};
+      if (!placed.insert(slice).second)
+        continue;
+      // The stop sits where the group's first member sits, not where the
+      // remembered one does. Otherwise leaving a toolbar from its last
+      // button would move the whole toolbar later in the order, and
+      // Shift+Tab back would land somewhere the user never left.
+      order.push_back(focus_group_stop(group, slices[slice]));
+    }
+    return order;
+  }
+
+  // Who followed the anchor last frame and can still take focus, wrapping.
+  [[nodiscard]] EntityID
+  next_after(const std::vector<EntityID> &previous, EntityID anchor,
+             const std::vector<EntityID> &want) const {
+    const auto was = std::find(previous.begin(), previous.end(), anchor);
+    if (was == previous.end())
+      return ROOT;
+    for (std::size_t step = 1; step <= previous.size(); ++step) {
+      const EntityID cand = previous[
+          (static_cast<std::size_t>(was - previous.begin()) + step) %
+          previous.size()];
+      if (std::find(want.begin(), want.end(), cand) != want.end())
+        return cand;
+    }
+    return ROOT;
+  }
+
+  // A control disabled while it held focus would keep it forever: nobody
+  // asks an ineligible control about Tab in the ordinary pass. Hand focus
+  // to whoever followed it. A tray stop goes to its tray, a group member
+  // stays in its group while anyone there can take it, and a scope never
+  // spills focus outside itself -- dropping it beats escaping a modal pane.
+  void evict_disabled_focus(const std::vector<EntityID> &candidates) {
+    OptEntity focused = UICollectionHolder::getEntityForID(focus_id);
+    if (!focused.valid() || !is_disabled(focused.asE()))
+      return;
+    const std::vector<EntityID> scoped = tab_order_for(focus_id, focus_order);
+    const EntityID tray = tray_parent_of(focus_id);
+    const EntityID anchor = tray == ROOT ? focus_id : tray;
+    EntityID next = ROOT;
+    if (tray != ROOT &&
+        std::find(candidates.begin(), candidates.end(), tray) !=
+            candidates.end())
+      next = tray;
+    if (next == ROOT) {
+      OptEntity a = UICollectionHolder::getEntityForID(anchor);
+      if (a.valid() && a.asE().template has<HasFocusGroup>())
+        next = tab_stop_for(anchor, scoped);
+    }
+    if (next == ROOT) {
+      const EntityID group = nearest_focus_group(anchor);
+      if (group != ROOT) {
+        const EntityID scope = nearest_focus_scope(anchor);
+        std::vector<EntityID> members;
+        for (EntityID id : candidates)
+          if (nearest_focus_group(id) == group &&
+              nearest_focus_scope(id) == scope)
+            members.push_back(id);
+        next = next_after(previous_focus_candidates, anchor, members);
+        if (next == ROOT && !members.empty())
+          next = members.front();
+      }
+    }
+    if (next == ROOT && !scoped.empty()) {
+      EntityID order_anchor = anchor;
+      if (std::find(previous_focus_order.begin(),
+                    previous_focus_order.end(), anchor) ==
+          previous_focus_order.end())
+        if (const EntityID stop = tab_stop_for(anchor, previous_focus_order);
+            stop != ROOT)
+          order_anchor = stop;
+      next = next_after(previous_focus_order, order_anchor, scoped);
+      if (next == ROOT)
+        next = scoped.front();
+    }
+    set_focus(next, FocusSource::Explicit);
+    if (next != ROOT)
+      focus_order = build_tab_order_from(candidates);
+  }
+
+public:
+  // One eligibility check, asked two ways. The Tab form refuses a tray's
+  // stops and a focus group's root; the pointer form reaches both, because
+  // hovering a tray item focuses that item and clicking a toolbar's frame
+  // lands on its stop at the frame end. Disabled, skip-tabbing and the
+  // manual SkipWhenTabbing refuse both: a locked row means unreachable.
   [[nodiscard]] bool is_focusable(const Entity &e, bool for_tab) const {
     if (!e.template has_any<HasClickListener, HasDragListener,
                             HasLeftRightListener, HasValueListener>())
@@ -1145,11 +1559,8 @@ public:
     if (e.template has_any<SkipWhenTabbing, DoesNotTakeFocus, ShouldHide>() ||
         is_disabled(e))
       return false;
-    // Disabled keeps its click listener on purpose -- it is the shield that
-    // stops a press reaching whatever is underneath -- but a shield is not
-    // a Tab stop. Trays already skipped disabled children; Tab did not, so
-    // keyboard users landed on controls that could not act.
-    if (is_disabled(e))
+    if (for_tab && (e.template has<HasFocusGroup>() ||
+                    tray_parent_of(e.id) != ROOT))
       return false;
     EntityID cur_id = e.id;
     for (int depth = 0; depth < 64 && cur_id >= 0; ++depth) {
@@ -1157,10 +1568,6 @@ public:
       if (!cur.valid())
         break;
       if (cur.asE().template has<Inert>())
-        return false;
-      // Depth 1 is the parent: a tray is the Tab stop, its direct children
-      // are not, and no public skip flag has to be borrowed to say so.
-      if (for_tab && depth == 1 && cur.asE().template has<HasTray>())
         return false;
       if (!cur.asE().template has<UIComponent>())
         break;
@@ -1181,32 +1588,41 @@ public:
     return is_focusable(e, false);
   }
 
+  // The group this control belongs to, ROOT when it belongs to none.
+  // Ancestors only: a group isn't its own member, and a nested group's
+  // members belong to the nested group rather than the one around it.
+  [[nodiscard]] EntityID nearest_focus_group(EntityID id) const {
+    EntityID cur = id;
+    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
+      OptEntity opt = UICollectionHolder::getEntityForID(cur);
+      if (!opt.valid() || !opt.asE().template has<UIComponent>())
+        return ROOT;
+      cur = opt.asE().get<UIComponent>().parent;
+      if (cur < 0)
+        return ROOT;
+      OptEntity parent = UICollectionHolder::getEntityForID(cur);
+      if (!parent.valid())
+        return ROOT;
+      if (parent.asE().template has<HasFocusGroup>())
+        return parent.asE().id;
+    }
+    return ROOT;
+  }
+
+  // The members arrows can reach this frame, in the context's tab order.
+  // A group holding a focus scope contributes a stop to each scope, but
+  // this still names the group whole; the arrow walk narrows it.
+  [[nodiscard]] std::vector<EntityID>
+  focus_group_members(EntityID group) const {
+    std::vector<EntityID> members;
+    for (EntityID id : focus_candidates())
+      if (nearest_focus_group(id) == group)
+        members.push_back(id);
+    return members;
+  }
+
   [[nodiscard]] std::vector<EntityID> build_tab_order() const {
-    std::vector<EntityID> order;
-    std::set<EntityID> visited;
-    const auto visit = [&](auto &&self, Entity &entity) -> void {
-      if (!visited.insert(entity.id).second)
-        return;
-      if (is_tab_focusable(entity))
-        order.push_back(entity.id);
-      if (!entity.template has<UIComponent>())
-        return;
-      for (EntityID child_id : entity.get<UIComponent>().children) {
-        OptEntity child = UICollectionHolder::getEntityForID(child_id);
-        if (child.has_value() && child.asE().template has<UIComponent>())
-          self(self, child.asE());
-      }
-    };
-    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
-      if (e && e->template has<UIComponent>() &&
-          e->get<UIComponent>().parent == -1)
-        visit(visit, *e);
-    }
-    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
-      if (e && !visited.contains(e->id) && is_tab_focusable(*e))
-        order.push_back(e->id);
-    }
-    return order;
+    return build_tab_order_from(focus_candidates());
   }
 
   [[nodiscard]] EntityID nearest_focus_scope(EntityID id) const {
@@ -1237,145 +1653,109 @@ public:
     return scoped;
   }
 
-  void move_focus_in(const std::vector<EntityID> &ids, EntityID current,
-                     int dir) {
-    if (ids.empty())
-      return;
-    const auto it = std::find(ids.begin(), ids.end(), current);
-    if (it == ids.end()) {
-      set_focus(dir < 0 ? ids.back() : ids.front(), FocusSource::Explicit);
-      return;
-    }
-    const long n = static_cast<long>(ids.size());
-    const long idx = (static_cast<long>(it - ids.begin()) + dir) % n;
-    set_focus(ids[static_cast<size_t>(idx < 0 ? idx + n : idx)],
-              FocusSource::Explicit);
+  // The control the keyboard thinks this is: a tray's child answers with
+  // the tray, everything else with itself.
+  [[nodiscard]] EntityID focus_owner(EntityID id) const {
+    return effective_focus(id);
   }
 
-  [[nodiscard]] EntityID current_tab_id(
-      const std::vector<EntityID> &scoped) const {
-    if (std::find(scoped.begin(), scoped.end(), focus_id) != scoped.end())
-      return focus_id;
-    const EntityID tray = tray_parent_of(focus_id);
-    return tray == ROOT ? focus_id : tray;
+  // The Tab stop a control belongs to: itself, or its group's stop in the
+  // same scope. Focus can sit on a member that isn't the stop -- it was
+  // clicked after the order was built, or it has since been disabled -- and
+  // Tab still has to move relative to the group rather than to the front of
+  // the screen.
+  [[nodiscard]] EntityID
+  tab_stop_for(EntityID id, const std::vector<EntityID> &order) const {
+    if (std::find(order.begin(), order.end(), id) != order.end())
+      return id;
+    id = effective_focus(id);
+    if (std::find(order.begin(), order.end(), id) != order.end())
+      return id;
+    // A clicked group root belongs to its own stop, even though it isn't a
+    // member of it.
+    OptEntity opt = UICollectionHolder::getEntityForID(id);
+    const EntityID group =
+        opt.valid() && opt.asE().template has<HasFocusGroup>()
+            ? id
+            : nearest_focus_group(id);
+    if (group == ROOT)
+      return ROOT;
+    const EntityID scope = nearest_focus_scope(id);
+    for (EntityID stop : order)
+      if (nearest_focus_group(stop) == group &&
+          nearest_focus_scope(stop) == scope)
+        return stop;
+    return ROOT;
   }
 
-  // Tab. A focus group collapses to one stop at the place its first member
-  // holds in tree order; a FocusScope still confines the whole walk first.
   void move_focus(int dir) {
     const std::vector<EntityID> order = build_tab_order();
     focus_order = order;
     const std::vector<EntityID> scoped = tab_order_for(focus_id, order);
     if (scoped.empty())
       return;
-    struct Stop {
-      EntityID group;
-      std::vector<EntityID> members;
-    };
-    std::vector<Stop> stops;
-    for (EntityID id : scoped) {
-      const EntityID group = nearest_focus_group(id);
-      auto stop =
-          group == ROOT
-              ? stops.end()
-              : std::find_if(stops.begin(), stops.end(), [group](const Stop &x) {
-                  return x.group == group;
-                });
-      if (stop == stops.end())
-        stops.push_back(Stop{group, {id}});
-      else
-        stop->members.push_back(id);
-    }
-    const EntityID current = current_tab_id(scoped);
-    size_t at = stops.size();
-    for (size_t i = 0; i < stops.size(); ++i)
-      if (std::find(stops[i].members.begin(), stops[i].members.end(),
-                    current) != stops[i].members.end())
-        at = i;
-    size_t next = 0;
-    if (at == stops.size()) {
-      next = dir < 0 ? stops.size() - 1 : 0;
-    } else {
-      const long n = static_cast<long>(stops.size());
-      const long idx = (static_cast<long>(at) + dir) % n;
-      next = static_cast<size_t>(idx < 0 ? idx + n : idx);
-    }
-    const Stop &stop = stops[next];
-    EntityID entry = stop.members.front();
-    if (stop.group != ROOT) {
-      OptEntity group = UICollectionHolder::getEntityForID(stop.group);
-      if (group.valid()) {
-        const EntityID remembered =
-            group.asE().template get<FocusGroup>().last_focused;
-        if (std::find(stop.members.begin(), stop.members.end(), remembered) !=
-            stop.members.end())
-          entry = remembered;
-      }
-    }
-    set_focus(entry, FocusSource::Explicit);
-  }
-
-  // Arrows wrap inside the nearest group, as trays and Tab already wrap.
-  // Outside a group they keep the old flat walk, so entering one from either
-  // side lands on the end you came from.
-  void move_focus_arrow(int dir) {
-    const std::vector<EntityID> order = build_tab_order();
-    focus_order = order;
-    const std::vector<EntityID> scoped = tab_order_for(focus_id, order);
-    const EntityID current = current_tab_id(scoped);
-    const EntityID group = nearest_focus_group(current);
-    if (group == ROOT ||
-        std::find(scoped.begin(), scoped.end(), current) == scoped.end()) {
-      move_focus_in(scoped, current, dir);
+    const EntityID anchor = tab_stop_for(focus_id, scoped);
+    const auto it = std::find(scoped.begin(), scoped.end(), anchor);
+    if (it == scoped.end()) {
+      set_focus(dir < 0 ? scoped.back() : scoped.front(),
+                FocusSource::Explicit);
       return;
     }
-    std::vector<EntityID> members;
-    for (EntityID id : scoped)
-      if (nearest_focus_group(id) == group)
-        members.push_back(id);
-    move_focus_in(members, current, dir);
+    const long n = static_cast<long>(scoped.size());
+    const long idx = (static_cast<long>(it - scoped.begin()) + dir) % n;
+    set_focus(scoped[static_cast<std::size_t>(idx < 0 ? idx + n : idx)],
+              FocusSource::Explicit);
+  }
+
+  // One frame's Tab list: build it, evict a disabled focus against last
+  // frame's lists, then keep this frame's for the next one.
+  void prepare_focus_order() {
+    std::vector<EntityID> candidates = focus_candidates();
+    focus_order = build_tab_order_from(candidates);
+    evict_disabled_focus(candidates);
+    previous_focus_candidates = std::move(candidates);
+    previous_focus_order = focus_order;
   }
 
   void process_tabbing(EntityID id) {
     if (has_focus(id)) {
-      // Arrow Up/Down move focus, EXCEPT when the focused element owns them
-      // (a tray stepping its children, a spinbox adjusting a value) or the
-      // app has taken them over wholesale.
-      const bool arrows_navigate =
-          theme.arrows_tab && !focused_consumes_directional_input();
-      int tab_dir = 0;
-      int arrow_dir = 0;
+      bool forward = false, backward = false;
       if constexpr (magic_enum::enum_contains<InputAction>("WidgetNext")) {
-        if (pressed(InputAction::WidgetNext))
-          tab_dir = 1;
-        if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown")) {
-          if (arrows_navigate && pressed(InputAction::WidgetDown))
-            arrow_dir = 1;
-        }
+        forward = pressed(InputAction::WidgetNext);
       }
       if constexpr (magic_enum::enum_contains<InputAction>("WidgetBack")) {
-        if (pressed(InputAction::WidgetBack))
-          tab_dir = -1;
-        if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp")) {
-          if (arrows_navigate && pressed(InputAction::WidgetUp))
-            arrow_dir = -1;
-        }
+        backward = !forward && pressed(InputAction::WidgetBack);
       }
-      if (arrow_dir != 0) {
-        if (arrow_dir > 0) {
-          if constexpr (magic_enum::enum_contains<InputAction>("WidgetMod")) {
-            if (is_held_down(InputAction::WidgetMod))
-              arrow_dir = -1;
+      // A group's arrows come before arrows_tab, and they don't answer to
+      // it: asking for a focus group is asking for those arrows, the same
+      // bargain a tray already makes with an app that owns its own
+      // directional navigation. Arrows across the group's axis fall
+      // through, so Down still leaves a toolbar row.
+      const bool in_group =
+          !forward && !backward && process_focus_group_arrows();
+      if (!in_group && !forward && !backward) {
+        // Arrow Up/Down move focus just like Tab / Shift+Tab, EXCEPT when
+        // the focused element owns them (a tray stepping its children, a
+        // spinbox adjusting a value) or the app has taken them over
+        // wholesale.
+        const bool arrows_navigate =
+            theme.arrows_tab && !focused_consumes_directional_input();
+        if (arrows_navigate) {
+          if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown")) {
+            forward = pressed(InputAction::WidgetDown);
+          }
+          if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp")) {
+            backward = !forward && pressed(InputAction::WidgetUp);
           }
         }
-        move_focus_arrow(arrow_dir);
-      } else if (tab_dir > 0) {
+      }
+      if (forward) {
         bool reverse = false;
         if constexpr (magic_enum::enum_contains<InputAction>("WidgetMod")) {
           reverse = is_held_down(InputAction::WidgetMod);
         }
         move_focus(reverse ? -1 : 1);
-      } else if (tab_dir < 0) {
+      } else if (backward) {
         move_focus(-1);
       }
     }
