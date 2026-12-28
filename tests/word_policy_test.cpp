@@ -33,8 +33,8 @@ int main() {
               "prose: hello");
   check_range(ts::select_word_at("hello world", 7), 6, 11,
               "prose: world");
-  check_range(ts::select_word_at("don't stop", 1), 0, 3,
-              "prose: don");
+  check_range(ts::select_word_at("don't stop", 1), 0, 5,
+              "prose: don't whole");
   check(ts::select_word_at("hello world", 5) ==
             std::make_pair<size_t, size_t>(5, 6),
         "prose: click on space selects the separator byte");
