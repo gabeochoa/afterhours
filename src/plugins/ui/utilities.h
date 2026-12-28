@@ -105,6 +105,11 @@ static Entity &init_ui_plugin() {
 #ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
     // Grab the shared_ptr before anything else merges temp_entities
     auto root_shared = ui_coll.temp_entities.back();
+    // Alias it in default before registering singletons: registration merges
+    // both collections, so screen systems can find the root immediately.
+    auto &default_coll = EntityHelper::get_default_collection();
+    default_coll.temp_entities.push_back(root_shared);
+    default_coll.permanent_ids.insert(ui_root.id);
 #endif
 
     // UIContext
@@ -176,19 +181,6 @@ static Entity &init_ui_plugin() {
                             "'tab' back between ui elements");
     validate_enum_has_value(InputAction, "WidgetPress", "click on element");
     warn_missing_text_actions<InputAction>();
-
-    // In split-collection mode, also add root entity to default collection so
-    // that screen systems (which iterate default collection entities via
-    // for_each_with) can find it. In single-collection mode this is a no-op
-    // since ui_coll IS the default collection.
-#ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
-    auto &default_coll = EntityHelper::get_default_collection();
-    default_coll.temp_entities.push_back(root_shared);
-    default_coll.permanent_ids.insert(ui_root.id);
-#endif
-
-    // Temp in both collections in split mode.
-    EntityHelper::merge_entity_arrays_for(ui_root);
 
     return ui_root;
 }
@@ -414,7 +406,6 @@ static inline void ensure_tooltip_state() {
     Entity &e = EntityHelper::createPermanentEntity();
     e.addComponent<ui::TooltipState>();
     EntityHelper::registerSingleton<ui::TooltipState>(e);
-    EntityHelper::merge_entity_arrays_for(e);
 }
 
 template<typename InputAction>
@@ -453,8 +444,6 @@ static Entity &setup_with_resolution(SystemManager &sm,
     // Fold: one register_update_system() call per system, in argument order.
     (sm.register_update_system(std::forward<UserSystems>(user_systems)), ...);
     register_after_ui_updates<InputAction>(sm);
-    // Also covers entities a user system constructor created.
-    EntityHelper::merge_entity_arrays_for(ui_root);
     return ui_root;
 }
 

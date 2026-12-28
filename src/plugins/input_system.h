@@ -1663,7 +1663,6 @@ struct input : developer::Plugin {
         EntityHelper::registerSingleton<input::ProvidesInputConfig>(entity);
 
         input::try_load_gamepad_mappings();
-        EntityHelper::merge_entity_arrays_for(entity);
     }
 
     static void enforce_singletons(SystemManager &sm) {
@@ -1703,7 +1702,6 @@ struct input : developer::Plugin {
         EntityHelper::registerSingleton<input::ProvidesInputMapping>(entity);
 
         input::try_load_gamepad_mappings();
-        EntityHelper::merge_entity_arrays_for(entity);
     }
 
     static void register_update_systems(SystemManager &sm) {
@@ -2291,7 +2289,6 @@ struct layered_input : developer::Plugin {
             entity);
 
         input::try_load_gamepad_mappings();
-        EntityHelper::merge_entity_arrays_for(entity);
     }
 
     // Default overload for PluginCore concept compatibility (empty mapping)
