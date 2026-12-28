@@ -129,13 +129,12 @@ static ah_component register_component(ah_world *world, const char *name,
 }
 
 int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
-  ah_version version = ah_api_version();
-  CHECK(version.major == 1 && version.minor == 0);
   ah_backend_info info;
   memset(&info, 0, sizeof(info));
   CHECK(ah_backend_info_query(&info) == AH_ERROR_INVALID_ARGUMENT);
   info.struct_size = (uint32_t)sizeof(info);
   CHECK(ah_backend_info_query(&info) == AH_OK);
+  CHECK(info.api_version.major == 1 && info.api_version.minor == 0);
   CHECK(info.backend == AH_BACKEND_RAYLIB);
   CHECK(strcmp(info.backend_name, "raylib") == 0);
   CHECK(info.raylib_version.major == 5 || info.raylib_version.major == 6);
@@ -163,7 +162,6 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
   ah_component tag = register_component(world, "Held", 0, 0, NULL, NULL);
   CHECK(ah_world_find_component(world, "Position") == run.position);
   CHECK(strcmp(ah_world_component_name(world, tag), "Held") == 0);
-  CHECK(ah_world_component_count(world) == 3);
 
   ah_component_desc again;
   memset(&again, 0, sizeof(again));
@@ -199,9 +197,6 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(ah_world_add_component(world, still, tag, NULL, NULL) == AH_OK);
   CHECK(ah_world_has_component(world, still, tag));
   CHECK(ah_world_get_component(world, bare, run.position) == NULL);
-  CHECK(ah_world_component_entity_count(world, run.position) == 2);
-  int32_t raw_id = -1;
-  CHECK(ah_world_entity_id(world, moving, &raw_id) == AH_OK && raw_id >= 0);
 
   CHECK(ah_world_set_fixed_dt(world, 0.25f) == AH_OK);
   CHECK(ah_world_set_fixed_dt(world, 0.0f) == AH_ERROR_INVALID_ARGUMENT);
@@ -214,7 +209,6 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(ah_world_add_entity_system(world, AH_STAGE_RENDER, NULL,
                                    &run.position, 1, rendered, &run,
                                    NULL) == AH_OK);
-  CHECK(ah_world_system_count(world) == 3);
   ah_component twice[2] = {run.position, run.position};
   CHECK(ah_world_add_entity_system(world, AH_STAGE_UPDATE, NULL, twice, 2,
                                    rendered, &run, NULL) ==
@@ -253,20 +247,12 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(ah_world_set_max_fixed_ticks(world, 1) == AH_OK);
   CHECK(ah_world_fixed(world, 1.0f, &ticks) == AH_OK && ticks == 1);
   CHECK(ah_world_set_max_fixed_ticks(world, 0) == AH_OK);
-  ah_system_stats stats;
-  CHECK(ah_world_system_stats(world, mover, &stats) == AH_OK);
-  printf("  mover: %llu runs, %llu entities, position (%.1f, %.1f)\n",
-         (unsigned long long)stats.runs, (unsigned long long)stats.entities,
-         position->x, position->y);
-  CHECK(stats.runs == 10 && stats.entities == 10);
 
   double x_before = position->x;
   CHECK(ah_world_set_system_enabled(world, mover, 0) == AH_OK);
   CHECK(!ah_world_system_enabled(world, mover));
   CHECK(ah_world_fixed_steps(world, 2) == AH_OK);
   CHECK(position->x == x_before);
-  CHECK(ah_world_system_stats(world, mover, &stats) == AH_OK &&
-        stats.runs == 10);
   CHECK(ah_world_set_system_enabled(world, mover, 1) == AH_OK);
   CHECK(ah_world_set_group_enabled(world, "game", 0) == AH_OK);
   CHECK(ah_world_update(world, 0.1f) == AH_OK);

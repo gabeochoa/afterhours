@@ -175,7 +175,6 @@ struct ComponentInfo {
 struct SystemState {
   std::string label;
   bool enabled = true;
-  ah_system_stats stats{};
 };
 
 BlobComponents *blobs_of(Entity &entity) {
@@ -183,8 +182,7 @@ BlobComponents *blobs_of(Entity &entity) {
                                        : nullptr;
 }
 const BlobComponents *blobs_of(const Entity &entity) {
-  return entity.has<BlobComponents>() ? &entity.get<BlobComponents>()
-                                       : nullptr;
+  return blobs_of(const_cast<Entity &>(entity));
 }
 
 bool carries_all(const Entity &entity,
@@ -227,9 +225,7 @@ Entity *resolve(ah_world &world, ah_entity entity) {
   return found.has_value() ? found.value() : nullptr;
 }
 const Entity *resolve(const ah_world &world, ah_entity entity) {
-  OptEntity found =
-      world.collection.resolve(EntityHandle{entity.slot, entity.generation});
-  return found.has_value() ? found.value() : nullptr;
+  return resolve(const_cast<ah_world &>(world), entity);
 }
 
 const ComponentInfo *component_info(const ah_world &world,
@@ -237,6 +233,14 @@ const ComponentInfo *component_info(const ah_world &world,
   if (component == 0 || component > world.components.size())
     return nullptr;
   return &world.components[component - 1];
+}
+
+template <typename F> void scan_entities(const ah_world &world, F &&fn) {
+  for (const auto *entities :
+       {&world.collection.get_entities(), &world.collection.temp_entities})
+    for (const auto &entity : *entities)
+      if (entity)
+        fn(entity);
 }
 
 ah_result check_required(const ah_world &world, const ah_component *required,
@@ -260,12 +264,10 @@ void clear_blobs(Entity &entity) {
 
 void cleanup_now(ah_world &world) {
   std::vector<EntityType> marked;
-  for (const auto &entity : world.collection.get_entities())
-    if (entity && entity->cleanup)
+  scan_entities(world, [&](const EntityType &entity) {
+    if (entity->cleanup)
       marked.push_back(entity);
-  for (const auto &entity : world.collection.temp_entities)
-    if (entity && entity->cleanup)
-      marked.push_back(entity);
+  });
   for (const auto &entity : marked)
     clear_blobs(*entity);
   world.collection.cleanup();
@@ -315,11 +317,9 @@ struct EntityCallback {
   void *userdata = nullptr;
   std::shared_ptr<SystemState> state;
 
-  void ran() { state->stats.runs++; }
   void visit(Entity &entity, float dt) {
     if (!carries_all(entity, required))
       return;
-    state->stats.entities++;
     callback(world, handle_of(*world, entity), dt, userdata);
   }
 };
@@ -329,7 +329,6 @@ struct BlobSystem : System<BlobComponents> {
   explicit BlobSystem(EntityCallback c) : call(std::move(c)) {}
   std::string_view name() const override { return call.state->label; }
   bool should_run(float) const override { return call.state->enabled; }
-  void once(float) override { call.ran(); }
   void for_each_with(Entity &entity, BlobComponents &, float dt) override {
     call.visit(entity, dt);
   }
@@ -340,7 +339,6 @@ struct AllEntitiesSystem : System<> {
   explicit AllEntitiesSystem(EntityCallback c) : call(std::move(c)) {}
   std::string_view name() const override { return call.state->label; }
   bool should_run(float) const override { return call.state->enabled; }
-  void once(float) override { call.ran(); }
   void for_each_with(Entity &entity, float dt) override {
     call.visit(entity, dt);
   }
@@ -355,7 +353,6 @@ struct OnceSystem : System<> {
   bool should_run(float) const override { return state->enabled; }
   bool should_iterate() const override { return false; }
   void once(float dt) override {
-    state->stats.runs++;
     callback(world, dt, userdata);
   }
 };
@@ -379,6 +376,23 @@ std::shared_ptr<SystemState> new_system(ah_world &world, ah_system &id) {
   return state;
 }
 
+ah_result check_new_system(ah_world *world, bool has_callback, ah_stage stage,
+                           Stage &where) {
+  if (!world || !has_callback)
+    return invalid("world and callback are required");
+  if (world->driving)
+    return bad_state("systems can't be added from inside a system");
+  return stage_of(stage, where) ? AH_OK : invalid("unknown stage");
+}
+
+ah_result check_run(ah_world *world, float dt) {
+  if (!world || !finite_nonnegative(dt))
+    return invalid("world is required and dt can't be negative");
+  if (world->driving)
+    return bad_state("the world is already running a system");
+  return AH_OK;
+}
+
 ah_entity create_entity(ah_world *world, bool permanent) {
   return guarded_value<ah_entity>(ah_entity_invalid(), [&]() -> ah_entity {
     if (!world) {
@@ -398,15 +412,6 @@ ah_entity create_entity(ah_world *world, bool permanent) {
 
 extern "C" {
 
-const char *ah_result_string(ah_result result) {
-  static constexpr const char *names[] = {
-      "ok", "invalid argument", "not found", "invalid state",
-      "unsupported", "backend failure", "out of memory"};
-  return result >= 0 && static_cast<size_t>(result) < std::size(names)
-             ? names[result]
-             : "unknown result";
-}
-
 ah_result ah_last_error(void) { return last_error.code; }
 const char *ah_last_error_message(void) { return last_error.message.c_str(); }
 
@@ -420,11 +425,6 @@ void ah_buffer_free(ah_buffer *buffer) {
 
 void ah_string_free(char *text) { std::free(text); }
 
-ah_version ah_api_version(void) {
-  return {AH_C_API_VERSION_MAJOR, AH_C_API_VERSION_MINOR,
-          AH_C_API_VERSION_PATCH};
-}
-
 ah_result ah_backend_info_query(ah_backend_info *out_info) {
   return guarded([&]() -> ah_result {
     if (!out_info)
@@ -435,7 +435,8 @@ ah_result ah_backend_info_query(ah_backend_info *out_info) {
     const uint32_t given = out_info->struct_size;
     *out_info = {};
     out_info->struct_size = given;
-    out_info->api_version = ah_api_version();
+    out_info->api_version = {AH_C_API_VERSION_MAJOR, AH_C_API_VERSION_MINOR,
+                             AH_C_API_VERSION_PATCH};
     out_info->backend = AH_BACKEND_RAYLIB;
     out_info->backend_name = "raylib";
     out_info->raylib_version = {RAYLIB_VERSION_MAJOR, RAYLIB_VERSION_MINOR,
@@ -458,12 +459,8 @@ void ah_world_destroy(ah_world *world) {
     return;
   }
   last_error = {};
-  for (const auto &entity : world->collection.get_entities())
-    if (entity)
-      clear_blobs(*entity);
-  for (const auto &entity : world->collection.temp_entities)
-    if (entity)
-      clear_blobs(*entity);
+  scan_entities(*world,
+                [](const EntityType &entity) { clear_blobs(*entity); });
   delete world;
 }
 
@@ -538,19 +535,6 @@ ah_bool ah_world_entity_pending_cleanup(const ah_world *world,
   return found && found->cleanup ? 1 : 0;
 }
 
-ah_result ah_world_entity_id(const ah_world *world, ah_entity entity,
-                             int32_t *out_id) {
-  return guarded([&]() -> ah_result {
-    if (!world || !out_id)
-      return invalid("world and out parameter are required");
-    const Entity *found = resolve(*world, entity);
-    if (!found)
-      return not_found("that entity handle doesn't resolve in this world");
-    *out_id = found->id;
-    return AH_OK;
-  });
-}
-
 ah_result ah_world_add_component(ah_world *world, ah_entity entity,
                                  ah_component component, const void *initial,
                                  void **out_bytes) {
@@ -623,36 +607,9 @@ size_t ah_world_entity_count(const ah_world *world) {
   if (!world)
     return 0;
   size_t count = 0;
-  for (const auto &entity : world->collection.get_entities())
-    count += entity && !entity->cleanup;
-  for (const auto &entity : world->collection.temp_entities)
-    count += entity && !entity->cleanup;
-  return count;
-}
-
-size_t ah_world_pending_entity_count(const ah_world *world) {
-  return world ? world->collection.temp_entities.size() : 0;
-}
-size_t ah_world_component_count(const ah_world *world) {
-  return world ? world->components.size() : 0;
-}
-size_t ah_world_system_count(const ah_world *world) {
-  return world ? world->system_states.size() : 0;
-}
-
-size_t ah_world_component_entity_count(const ah_world *world,
-                                       ah_component component) {
-  if (!world || !component_info(*world, component))
-    return 0;
-  size_t count = 0;
-  const auto scan = [&](const Entities &entities) {
-    for (const auto &entity : entities) {
-      const BlobComponents *blobs = entity ? blobs_of(*entity) : nullptr;
-      count += blobs && blobs->blobs.contains(component);
-    }
-  };
-  scan(world->collection.get_entities());
-  scan(world->collection.temp_entities);
+  scan_entities(*world, [&](const EntityType &entity) {
+    count += !entity->cleanup;
+  });
   return count;
 }
 
@@ -715,12 +672,10 @@ ah_result ah_world_clear_entities(ah_world *world, ah_bool include_permanent) {
       return world->collection.permanent_ids.contains(entity.id);
     };
     std::vector<EntityType> doomed;
-    for (const auto &entity : world->collection.get_entities())
-      if (entity && (include_permanent || !permanent(*entity)))
+    scan_entities(*world, [&](const EntityType &entity) {
+      if (include_permanent || !permanent(*entity))
         doomed.push_back(entity);
-    for (const auto &entity : world->collection.temp_entities)
-      if (entity && (include_permanent || !permanent(*entity)))
-        doomed.push_back(entity);
+    });
     for (const auto &entity : doomed)
       clear_blobs(*entity);
     world->collection.delete_all_entities(include_permanent != 0);
@@ -735,13 +690,10 @@ ah_result ah_world_add_entity_system(ah_world *world, ah_stage stage,
                                      ah_entity_system_fn callback,
                                      void *userdata, ah_system *out_system) {
   return guarded([&]() -> ah_result {
-    if (!world || !callback)
-      return invalid("world and callback are required");
-    if (world->driving)
-      return bad_state("systems can't be added from inside a system");
     Stage where;
-    if (!stage_of(stage, where))
-      return invalid("unknown stage");
+    if (const ah_result r = check_new_system(world, callback, stage, where);
+        r != AH_OK)
+      return r;
     std::vector<ah_component> wanted;
     if (const ah_result r = check_required(*world, required, required_count,
                                            wanted);
@@ -769,13 +721,10 @@ ah_result ah_world_add_once_system(ah_world *world, ah_stage stage,
                                    ah_once_system_fn callback, void *userdata,
                                    ah_system *out_system) {
   return guarded([&]() -> ah_result {
-    if (!world || !callback)
-      return invalid("world and callback are required");
-    if (world->driving)
-      return bad_state("systems can't be added from inside a system");
     Stage where;
-    if (!stage_of(stage, where))
-      return invalid("unknown stage");
+    if (const ah_result r = check_new_system(world, callback, stage, where);
+        r != AH_OK)
+      return r;
     ah_system id = 0;
     auto system = std::make_unique<OnceSystem>();
     system->world = world;
@@ -822,19 +771,6 @@ ah_result ah_world_set_group_enabled(ah_world *world, const char *group,
 
 ah_bool ah_world_group_enabled(const ah_world *world, const char *group) {
   return world && group && world->systems.group_enabled(group) ? 1 : 0;
-}
-
-ah_result ah_world_system_stats(const ah_world *world, ah_system system,
-                                ah_system_stats *out_stats) {
-  return guarded([&]() -> ah_result {
-    if (!world || !out_stats)
-      return invalid("world and out parameter are required");
-    const auto it = world->system_states.find(system);
-    if (it == world->system_states.end())
-      return not_found("that system isn't in this world");
-    *out_stats = it->second->stats;
-    return AH_OK;
-  });
 }
 
 ah_result ah_world_set_fixed_dt(ah_world *world, float fixed_dt) {
@@ -911,10 +847,8 @@ ah_result ah_world_reset_clock(ah_world *world) {
 
 ah_result ah_world_run(ah_world *world, float dt) {
   return guarded([&]() -> ah_result {
-    if (!world || !finite_nonnegative(dt))
-      return invalid("world is required and dt can't be negative");
-    if (world->driving)
-      return bad_state("the world is already running a system");
+    if (const ah_result r = check_run(world, dt); r != AH_OK)
+      return r;
     int32_t ticks = 0;
     if (const ah_result r = ticks_for(*world, scaled_dt(*world, dt), ticks);
         r != AH_OK)
@@ -932,10 +866,8 @@ ah_result ah_world_run(ah_world *world, float dt) {
 
 ah_result ah_world_update(ah_world *world, float dt) {
   return guarded([&]() -> ah_result {
-    if (!world || !finite_nonnegative(dt))
-      return invalid("world is required and dt can't be negative");
-    if (world->driving)
-      return bad_state("the world is already running a system");
+    if (const ah_result r = check_run(world, dt); r != AH_OK)
+      return r;
     Drive drive(*world);
     world->collection.merge_entity_arrays();
     world->systems.tick_all(world->collection.get_entities_for_mod(),
@@ -947,10 +879,8 @@ ah_result ah_world_update(ah_world *world, float dt) {
 
 ah_result ah_world_fixed(ah_world *world, float dt, int32_t *out_ticks) {
   return guarded([&]() -> ah_result {
-    if (!world || !finite_nonnegative(dt))
-      return invalid("world is required and dt can't be negative");
-    if (world->driving)
-      return bad_state("the world is already running a system");
+    if (const ah_result r = check_run(world, dt); r != AH_OK)
+      return r;
     int32_t ticks = 0;
     if (const ah_result r = ticks_for(*world, scaled_dt(*world, dt), ticks);
         r != AH_OK)
@@ -981,10 +911,8 @@ ah_result ah_world_fixed_steps(ah_world *world, int32_t steps) {
 
 ah_result ah_world_render(ah_world *world, float dt) {
   return guarded([&]() -> ah_result {
-    if (!world || !finite_nonnegative(dt))
-      return invalid("world is required and dt can't be negative");
-    if (world->driving)
-      return bad_state("the world is already running a system");
+    if (const ah_result r = check_run(world, dt); r != AH_OK)
+      return r;
     Drive drive(*world);
     world->collection.merge_entity_arrays();
     world->systems.render(world->collection.get_entities_for_mod(), dt);

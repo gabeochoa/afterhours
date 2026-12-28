@@ -27,7 +27,6 @@ typedef enum ah_result {
   AH_ERROR_OUT_OF_MEMORY = 6
 } ah_result;
 
-const char *ah_result_string(ah_result result);
 ah_result ah_last_error(void);
 const char *ah_last_error_message(void);
 
@@ -66,7 +65,6 @@ typedef struct ah_backend_info {
   const char *raylib_version_string;
 } ah_backend_info;
 
-ah_version ah_api_version(void);
 ah_result ah_backend_info_query(ah_backend_info *out_info);
 
 /* C components are aligned blobs in one real component; ids are per-world. */
@@ -132,8 +130,6 @@ ah_result ah_world_mark_entity_for_cleanup(ah_world *world, ah_entity entity);
 ah_bool ah_world_entity_alive(const ah_world *world, ah_entity entity);
 ah_bool ah_world_entity_pending_cleanup(const ah_world *world,
                                         ah_entity entity);
-ah_result ah_world_entity_id(const ah_world *world, ah_entity entity,
-                             int32_t *out_id);
 
 ah_result ah_world_add_component(ah_world *world, ah_entity entity,
                                  ah_component component, const void *initial,
@@ -147,11 +143,6 @@ ah_result ah_world_remove_component(ah_world *world, ah_entity entity,
                                     ah_component component);
 
 size_t ah_world_entity_count(const ah_world *world);
-size_t ah_world_pending_entity_count(const ah_world *world);
-size_t ah_world_component_count(const ah_world *world);
-size_t ah_world_system_count(const ah_world *world);
-size_t ah_world_component_entity_count(const ah_world *world,
-                                       ah_component component);
 
 /* Snapshot of merged entities; creations during the walk do not join it. */
 ah_result ah_world_for_each(ah_world *world, const ah_component *required,
@@ -181,14 +172,6 @@ ah_bool ah_world_system_enabled(const ah_world *world, ah_system system);
 ah_result ah_world_set_group_enabled(ah_world *world, const char *group,
                                      ah_bool enabled);
 ah_bool ah_world_group_enabled(const ah_world *world, const char *group);
-
-typedef struct ah_system_stats {
-  uint64_t runs;
-  uint64_t entities;
-} ah_system_stats;
-
-ah_result ah_world_system_stats(const ah_world *world, ah_system system,
-                                ah_system_stats *out_stats);
 
 ah_result ah_world_set_fixed_dt(ah_world *world, float fixed_dt);
 float ah_world_fixed_dt(const ah_world *world);
