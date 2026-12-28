@@ -947,6 +947,19 @@ struct DragGroupState : BaseComponent {
   static constexpr float edge_scroll_margin_px = 24.f;
   static constexpr float edge_scroll_speed_px_s = 240.f;
 
+  // How far a drag near an edge scrolls this frame, ramping to the edge.
+  static float edge_scroll_delta(float pos, float near_edge, float extent,
+                                 float dt) {
+    const float margin = edge_scroll_margin_px;
+    if (pos < near_edge + margin)
+      return -edge_scroll_speed_px_s * dt *
+             (1.f - std::max(0.f, pos - near_edge) / margin);
+    if (pos > near_edge + extent - margin)
+      return edge_scroll_speed_px_s * dt *
+             (1.f - std::max(0.f, near_edge + extent - pos) / margin);
+    return 0.f;
+  }
+
   // Pressed but not yet moved past the drag threshold.
   bool armed = false;
   EntityID armed_item = -1;
