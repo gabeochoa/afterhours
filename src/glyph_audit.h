@@ -3,7 +3,6 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <string>
 #include <string_view>
@@ -72,15 +71,7 @@ inline font_coverage::Ranges merge(std::vector<font_coverage::Ranges> faces) {
   font_coverage::Ranges all;
   for (auto &face : faces)
     all.insert(all.end(), face.begin(), face.end());
-  std::sort(all.begin(), all.end());
-  font_coverage::Ranges out;
-  for (const auto &r : all) {
-    if (!out.empty() && r.first <= out.back().second + 1)
-      out.back().second = std::max(out.back().second, r.second);
-    else
-      out.push_back(r);
-  }
-  return out;
+  return font_coverage::merge_ranges(std::move(all));
 }
 
 inline Report audit_paths(const std::vector<std::filesystem::path> &paths,
@@ -89,13 +80,14 @@ inline Report audit_paths(const std::vector<std::filesystem::path> &paths,
   Report report;
   std::map<uint32_t, Missing> found;
   const auto scan = [&](const fs::path &path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
+    std::vector<unsigned char> bytes;
+    std::error_code ec;
+    if (!font_coverage::read_file(path.string().c_str(), bytes) &&
+        fs::file_size(path, ec) != 0) {
       ++report.files_skipped;
       return;
     }
-    std::string text((std::istreambuf_iterator<char>(in)),
-                     std::istreambuf_iterator<char>());
+    std::string text(bytes.begin(), bytes.end());
     if (text.substr(0, 4096).find('\0') != std::string::npos) {
       ++report.files_skipped;
       return;

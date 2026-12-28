@@ -104,6 +104,18 @@ inline const unsigned char *find_table(const unsigned char *d, size_t n,
   return nullptr;
 }
 
+inline Ranges merge_ranges(Ranges ranges) {
+  std::sort(ranges.begin(), ranges.end());
+  Ranges merged;
+  for (const auto &r : ranges) {
+    if (!merged.empty() && r.first <= merged.back().second + 1)
+      merged.back().second = std::max(merged.back().second, r.second);
+    else
+      merged.push_back(r);
+  }
+  return merged;
+}
+
 inline bool parse_cmap(const unsigned char *d, size_t n, Ranges &out) {
   const unsigned char *cmap = find_table(d, n, "cmap", 4);
   if (!cmap)
@@ -123,15 +135,7 @@ inline bool parse_cmap(const unsigned char *d, size_t n, Ranges &out) {
   }
   if (!parsed)
     return false;
-  std::sort(out.begin(), out.end());
-  Ranges merged;
-  for (const auto &r : out) {
-    if (!merged.empty() && r.first <= merged.back().second + 1)
-      merged.back().second = std::max(merged.back().second, r.second);
-    else
-      merged.push_back(r);
-  }
-  out = std::move(merged);
+  out = merge_ranges(std::move(out));
   return true;
 }
 
