@@ -1687,11 +1687,10 @@ inline bool parse_border_thickness(const std::string &expected, float &want,
     decimal = false;
     return true;
   }
-  if (expected.empty()) return false;
-  char *end = nullptr;
-  want = std::strtof(expected.c_str(), &end);
-  return end == expected.c_str() + expected.size() && std::isfinite(want) &&
-         want >= 0.f;
+  const auto parsed = ui::theme_io::parse_float(expected);
+  if (!parsed || *parsed < 0.f) return false;
+  want = *parsed;
+  return true;
 }
 
 // Check a single property assertion against an entity.
