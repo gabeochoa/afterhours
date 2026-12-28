@@ -399,15 +399,16 @@ ElementResult navigation_bar(HasUIContext auto &ctx, EntityParent ep_pair,
     new_index = detail::prev_index(navState.current_index(), options.size());
   }
 
+  auto centre_config =
+      ComponentConfig::inherit_from(config, "center_label")
+          .with_size(ComponentSize{percent(label_ratio), config.size.y_axis})
+          .with_color_usage(Theme::Usage::Primary)
+          .with_rounded_corners(RoundedCorners().all_sharp())
+          .with_skip_tabbing(true)
+          .with_margin(Margin{});
   if (config.widget_motion) {
     auto box = div(ctx, mk(entity),
-                   ComponentConfig::inherit_from(config, "center_label_box")
-                       .with_size(ComponentSize{percent(label_ratio),
-                                                config.size.y_axis})
-                       .with_color_usage(Theme::Usage::Primary)
-                       .with_rounded_corners(RoundedCorners().all_sharp())
-                       .with_skip_tabbing(true)
-                       .with_margin(Margin{}));
+                   centre_config.with_debug_name("center_label_box"));
     auto centre_pair = mk(box.ent());
     const auto [slide_x, slide_fade] = detail::index_slide_values(
         deref(centre_pair).first, navState.current_index(), options.size(),
@@ -425,13 +426,8 @@ ElementResult navigation_bar(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_margin(Margin{}));
   } else {
     div(ctx, mk(entity),
-        ComponentConfig::inherit_from(config, "center_label")
-            .with_size(ComponentSize{percent(label_ratio), config.size.y_axis})
-            .with_label(std::string(options[navState.current_index()]))
-            .with_color_usage(Theme::Usage::Primary)
-            .with_rounded_corners(RoundedCorners().all_sharp())
-            .with_skip_tabbing(true)
-            .with_margin(Margin{}));
+        centre_config.with_label(
+            std::string(options[navState.current_index()])));
   }
 
   if (button(ctx, mk(entity),
