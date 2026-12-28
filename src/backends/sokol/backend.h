@@ -1231,7 +1231,7 @@ struct MetalPlatformAPI {
 
   static bool is_mouse_button_up(int btn) { return !is_mouse_button_down(btn); }
 
-  using Vec2 = CameraVec2;
+  using Vec2 = Vector2Type;
   using Camera2D = ::afterhours::graphics::Camera2D;
 
   static Vec2 get_mouse_position() {
