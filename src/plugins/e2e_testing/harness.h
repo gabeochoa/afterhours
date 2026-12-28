@@ -37,6 +37,7 @@ struct E2EArgs {
   float time_scale = 1.0f;
   int capture_interval = 0;
   std::string results_json;
+  std::string results_junit;
   int capture_scale = 1;
 
   // For RunConfig::display, so a consumer need not map the bool themselves.
@@ -109,8 +110,10 @@ inline E2EArgs parse_e2e_args(int argc, char *argv[]) {
       args.time_scale = std::stof(next(i));
     } else if (arg == "--capture-interval") {
       args.capture_interval = std::stoi(next(i));
-    } else if (arg == "--results-json") {
-      args.results_json = next(i);
+    } else if (key == "--results-json") {
+      args.results_json = value();
+    } else if (key == "--results-junit") {
+      args.results_junit = value();
     } else if (key == "--time-scale" || key == "--e2e-speed") {
       args.time_scale = std::stof(value());
     } else if (key == "--capture-interval") {
@@ -171,8 +174,11 @@ inline void configure_runner(E2ERunner &runner, const E2EArgs &args) {
   runner.set_timeout(args.timeout_seconds);
   if (args.slow_mode)
     runner.set_slow_mode(true, args.slow_delay);
+  runner.set_requested_mode(args.headless ? "headless" : "windowed");
   if (!args.results_json.empty())
     runner.set_results_path(args.results_json);
+  if (!args.results_junit.empty())
+    runner.set_junit_path(args.results_junit);
 }
 
 } // namespace testing
