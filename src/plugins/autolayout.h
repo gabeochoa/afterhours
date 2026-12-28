@@ -469,9 +469,12 @@ struct AutoLayout {
         ((axis == Axis::bottom || axis == Axis::Y) && sv.horizontal_enabled);
     if (!trailing)
       return 0.f;
-    return resolve_to_pixels(sv.scrollbar_thickness,
-                             fetch_screen_value_(Axis::Y),
-                             widget.resolved_scaling_mode, ui_scale);
+    const auto px = [&](const Size &size) {
+      return resolve_to_pixels(size, fetch_screen_value_(Axis::Y),
+                               widget.resolved_scaling_mode, ui_scale);
+    };
+    return px(sv.scrollbar_thickness) +
+           std::max(0.f, px(sv.scrollbar_track_inset_edge));
   }
   float compute_padding_for_standalone_expectation(UIComponent &widget,
                                                    Axis axis) {
