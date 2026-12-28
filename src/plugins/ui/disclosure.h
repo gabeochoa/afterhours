@@ -38,7 +38,10 @@ ElementResult disclosure(HasUIContext auto &ctx, EntityParent ep_pair,
     config.with_size(ComponentSize{percent(1.f), children()});
   }
   config.with_flex_direction(FlexDirection::Column);
-  init_component(ctx, ep_pair, config, ComponentType::Div, false, "disclosure");
+  init_component(ctx, ep_pair, config, ComponentType::Div, false,
+                 config.label.empty()
+                     ? detail::labelled_debug_name(label, "disclosure")
+                     : std::string("disclosure"));
 
   auto &state = init_state<HasDisclosureState>(
       entity, [](HasDisclosureState &) {}, disclosure_config.default_expanded);

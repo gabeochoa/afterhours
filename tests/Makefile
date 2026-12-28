@@ -63,6 +63,8 @@ $(shell mkdir -p $(OUT))
 ALL_TESTS := \
 	prompt_bar_test \
 	subtree_rotation_test \
+	offscreen_layer_test \
+	subtree_texture_test \
 	window_events_test \
 	text_input_no_host_enum_test \
 	scroll_logical_anchor_test \
@@ -309,9 +311,11 @@ lighting_zones_test \
 	accessibility_test \
 	scroll_anchor_test \
 	scroll_absolute_content_test \
+	sticky_children_test \
 	measure_config_test \
 	widget_retirement_test \
 	scroll_to_test \
+	exit_animation_test \
 	text_line_edit_test \
 	grapheme_edit_test \
 	entity_mapping_test \
@@ -382,6 +386,7 @@ lighting_zones_test \
 	input_injector_mouse_delta_test \
 	keymap_test \
 	label_clear_test \
+	div_label_align_test \
 	hit_priority_test \
 	pointer_owner_test \
 	two_trees_test \
@@ -398,6 +403,7 @@ lighting_zones_test \
 	hover_focus_name_test \
 	inert_test \
 	menu_test \
+	access_key_test \
 	color_swatch_test \
 	overlay_placement_test \
 	tooltip_test \
@@ -418,6 +424,7 @@ lighting_zones_test \
 	size_constraints_test \
 	theme_scope_test \
 	defer_test \
+	post_build_test \
 	draw_sort_test \
 	gradient_line_test \
 	gradient_line_pixel_test \
@@ -469,6 +476,7 @@ lighting_zones_test \
 	glyph_packing_test \
 	edit_keys_test \
 	raw_text_edit_test \
+	list_menu_test \
 	tab_container_test \
 	segmented_control_test \
 	tab_toggle_geometry_test \
@@ -556,6 +564,7 @@ RAYLIB_TESTS := \
 	click_count_test \
 	edit_keys_test \
 	raw_text_edit_test \
+	list_menu_test \
 	default_logger_test \
 	default_font_test \
 	font_display_size_test \
@@ -596,6 +605,8 @@ RAYLIB_TESTS := \
 	blur_shader_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
+	offscreen_layer_test \
+	subtree_texture_test \
 	clipboard_test \
 	mk_cost_test \
 	capture_perf_test \
@@ -615,8 +626,10 @@ RAYLIB_TESTS := \
 	plugin_context_test \
 	dump_ui_test \
 	scroll_anchor_test \
+	sticky_children_test \
 	measure_config_test \
 	scroll_anchor_test \
+	sticky_children_test \
 	widget_retirement_test \
 	text_line_edit_test \
 	grapheme_edit_test \
@@ -624,6 +637,7 @@ RAYLIB_TESTS := \
 	progress_bar_test \
 	render_order_test \
 	setup_test \
+	post_build_test \
 	size_constraints_test \
 	slider_test \
 	form_binding_test \
@@ -720,7 +734,7 @@ $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_ax
 $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test $(OUT)/input_overlay_test $(OUT)/mouse_press_edge_test: LDFLAGS_T = $(subst -lraylib,,$(subst $(RAYLIB_LIB)/libraylib.a,,$(LDFLAGS_RAYLIB)))
 
 $(OUT)/text_input_no_host_enum_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
-$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/middle_click_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/middle_click_test $(OUT)/edit_keys_test $(OUT)/list_menu_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/raw_text_edit_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test $(OUT)/input_activity_snapshot_test $(OUT)/e2e_gamepad_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
@@ -741,6 +755,7 @@ $(YYJSON_OBJ): ../vendor/yyjson/yyjson.c ../vendor/yyjson/yyjson.h
 
 # Exceptions. A rule with prerequisites and no recipe adds to the pattern rule
 # above instead of replacing it.
+$(OUT)/access_key_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/ui_update_lifecycle_single_test: ui_update_lifecycle_single_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
 

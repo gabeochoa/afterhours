@@ -37,21 +37,12 @@ For finer control the pieces are still public. `init_ui_plugin()`,
 
 ### Which renderer you get
 
-Unbatched (`RenderImm`) on every convenience path, including `ui::run()`.
-`ui::register_batched_render_systems()` collects an arena command buffer first,
-dropping redundant scissor/shader/blend transitions, grouping adjacent
-primitives, and optionally stable-sorting by layer. It does not merge geometry:
-expect less state churn, not fewer GPU submissions.
-
-```cpp
-ui::setup<>(systems, std::make_unique<MyUI>());
-ui::register_batched_render_systems<DefaultAction>(systems); // or the default
-```
-
-`ui::run()` has no knob; batched means owning the loop. Never register both:
+Unbatched (`RenderImm`) everywhere by default, including `ui::run()`. To opt
+into the batched command buffer, own your loop and call
+`ui::register_batched_render_systems<DefaultAction>(systems)` after
+`ui::setup<>()` instead of the default registration. Never register both:
 each drains `context.render_cmds`. `tests/render_parity_test.cpp` renders a
-settings screen byte-identically both ways (0 of 480,000 pixels), with timing
-favouring neither, so measure your screen before opting in.
+settings screen byte-identically both ways (0 of 480,000 pixels differ).
 
 ### Input actions
 
