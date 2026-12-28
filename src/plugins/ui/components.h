@@ -17,7 +17,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "../../drawing_helpers.h"
+#include "../../blend.h"
+#include "../../graphics_types.h"
 #include "../../ecs.h"
 #include "../../logging.h"
 #include "layout_types.h"

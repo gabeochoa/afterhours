@@ -11,159 +11,26 @@
 #include <string>
 #include <utility>
 
-namespace afterhours::graphics {
-enum class DisplayMode { Windowed, Headless };
-
-enum class CursorMode { Free, Hidden, Captured };
-
-inline CursorMode &cursor_mode_state() {
-  static CursorMode mode = CursorMode::Free;
-  return mode;
-}
-
-#if defined(AFTER_HOURS_USE_NONE) || defined(AFTER_HOURS_USE_PSX)
-inline CursorMode get_cursor_mode() { return cursor_mode_state(); }
-
-inline void set_cursor_mode(CursorMode mode) {
-  if (cursor_mode_state() == mode) return;
-  cursor_mode_state() = mode;
-}
-#endif
-
-enum class TraceLogLevel {
-  All = 0,
-  Trace,
-  Debug,
-  Info,
-  Warning,
-  Error,
-  Fatal,
-  None
-};
-} // namespace afterhours::graphics
+#include "graphics_types.h"
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-
-#if defined(__has_include)
-#if __has_include(<raylib.h>)
+// Only backend bodies call rlgl.
+#if __has_include(<rlgl.h>)
 namespace raylib {
-#include <raylib.h>
 #include <rlgl.h>
 } // namespace raylib
-#elif __has_include("raylib/raylib.h")
+#elif __has_include("raylib/rlgl.h")
 namespace raylib {
-#include "raylib/raylib.h"
 #include "raylib/rlgl.h"
 } // namespace raylib
 #else
 #error "raylib headers not found"
 #endif
-#else
-namespace raylib {
-#include <raylib.h>
-#include <rlgl.h>
-} // namespace raylib
 #endif
-
-namespace afterhours::graphics {
-using RenderTextureType = raylib::RenderTexture2D;
-using ShaderType = raylib::Shader;
-} // namespace afterhours::graphics
-
-#elif defined(AFTER_HOURS_SOKOL)
-
-namespace afterhours::graphics {
-struct RenderTextureType {
-  uint32_t color_img_id = 0;
-  uint32_t depth_img_id = 0;
-  uint32_t color_view_id = 0;
-  uint32_t depth_view_id = 0;
-  uint32_t tex_view_id = 0;
-  uint32_t sampler_id = 0;
-  uint32_t sgl_ctx_id = 0;
-  uint32_t resolve_img_id = 0;
-  uint32_t resolve_view_id = 0;
-  int sample_count = 1;
-  int width = 0;   // physical, i.e. logical * scale
-  int height = 0;
-  // Supersample factor. Drawing stays in logical coords (width / scale) and
-  // rasterises into the denser texture. Uniform on both axes, matching
-  // render_scale() and what the backends report for display DPI.
-  int scale = 1;
-};
-struct ShaderType {
-  uint32_t id = 0;
-};
-} // namespace afterhours::graphics
-
-#elif defined(AFTER_HOURS_USE_PSX)
-
-namespace afterhours::graphics {
-struct RenderTextureType {
-  int width = 0;
-  int height = 0;
-  uint64_t budget_id = 0;
-};
-struct ShaderType {
-  uint32_t id = 0;
-};
-}
-
-#else // no backend
-
-namespace afterhours::graphics {
-struct RenderTextureType {};
-struct ShaderType {
-  uint32_t id = 0;
-};
-} // namespace afterhours::graphics
-
-#endif // AFTER_HOURS_USE_RAYLIB / AFTER_HOURS_SOKOL
-
-namespace afterhours::graphics {
-// Device-pixel scale when the render texture is supersampled (Config.hidpi).
-// 1 = no scaling. Set by the active backend at init.
-inline int &render_scale() {
-  static int s = 1;
-  return s;
-}
-} // namespace afterhours::graphics
-
-namespace afterhours {
-
-template <typename C>
-concept ColorLike = requires(C c) {
-  { c.r } -> std::convertible_to<unsigned char>;
-  { c.g } -> std::convertible_to<unsigned char>;
-  { c.b } -> std::convertible_to<unsigned char>;
-  { c.a } -> std::convertible_to<unsigned char>;
-};
-
-} // namespace afterhours
 
 #include "capture.h"
 
 namespace afterhours::graphics {
-
-struct Config {
-  DisplayMode display = DisplayMode::Windowed;
-  int width = 1280;
-  int height = 720;
-  std::string title = "Afterhours";
-  float time_scale = 1.0f;
-  bool uncapped_fps = false;
-  int target_fps = 60;
-  unsigned int config_flags = 0;
-  bool enable_msaa = true;
-  int msaa_samples = 1;
-  bool audio = false;
-  // Supersample the render texture at design*dpi (crisp on Retina); game keeps
-  // logical coords. Honoured by raylib windowed and sokol headless capture.
-  bool hidpi = false;
-  // Supersample factor used when hidpi is set and there is no display to query
-  // (headless capture). 2 matches a typical Retina window.
-  int hidpi_scale = 2;
-};
 
 template <typename T>
 concept GraphicsBackend =

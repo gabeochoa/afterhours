@@ -24,7 +24,6 @@
 #include <string_view>
 #include <vector>
 
-#include "../../drawing_helpers.h"
 #include "../../ecs.h"
 #include "../../logging.h"
 #include "../../warn_once.h"
