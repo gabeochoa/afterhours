@@ -1,6 +1,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 
 #include "../../capture.h"
@@ -133,6 +134,8 @@ inline void draw_billboard_pro(Camera3D &cam, TextureType texture,
 
 inline MeshType upload_mesh(const CpuMesh &cpu) {
   MeshType mesh{};
+  if (!detail_3d::mesh_uploadable(cpu, true))
+    return mesh;
   mesh.vertexCount = static_cast<int>(cpu.vertices.size());
   mesh.triangleCount = cpu.triangle_count();
   const size_t nv = cpu.vertices.size();
@@ -142,8 +145,13 @@ inline MeshType upload_mesh(const CpuMesh &cpu) {
       raylib::MemAlloc(static_cast<unsigned int>(nv * 3 * sizeof(float))));
   mesh.texcoords = static_cast<float *>(
       raylib::MemAlloc(static_cast<unsigned int>(nv * 2 * sizeof(float))));
-  mesh.indices = static_cast<unsigned short *>(raylib::MemAlloc(
-      static_cast<unsigned int>(cpu.indices.size() * sizeof(unsigned short))));
+  if (cpu.indexed())
+    mesh.indices = static_cast<unsigned short *>(raylib::MemAlloc(
+        static_cast<unsigned int>(cpu.indices.size() *
+                                  sizeof(unsigned short))));
+  if (!cpu.colors.empty())
+    mesh.colors = static_cast<unsigned char *>(
+        raylib::MemAlloc(static_cast<unsigned int>(nv * 4)));
   for (size_t i = 0; i < nv; i++) {
     mesh.vertices[i * 3] = cpu.vertices[i].x;
     mesh.vertices[i * 3 + 1] = cpu.vertices[i].y;
@@ -157,6 +165,12 @@ inline MeshType upload_mesh(const CpuMesh &cpu) {
         i < cpu.texcoords.size() ? cpu.texcoords[i] : Vector2Type{0, 0};
     mesh.texcoords[i * 2] = t.x;
     mesh.texcoords[i * 2 + 1] = t.y;
+    if (mesh.colors) {
+      mesh.colors[i * 4] = cpu.colors[i].r;
+      mesh.colors[i * 4 + 1] = cpu.colors[i].g;
+      mesh.colors[i * 4 + 2] = cpu.colors[i].b;
+      mesh.colors[i * 4 + 3] = cpu.colors[i].a;
+    }
   }
   for (size_t i = 0; i < cpu.indices.size(); i++)
     mesh.indices[i] = static_cast<unsigned short>(cpu.indices[i]);
@@ -170,6 +184,22 @@ inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
   static raylib::Material material = raylib::LoadMaterialDefault();
   material.maps[raylib::MATERIAL_MAP_DIFFUSE].color = tint;
   raylib::DrawMesh(mesh, material, transform);
+}
+
+// Prefix only, clamped; zero draws nothing.
+inline void draw_mesh_triangles(MeshType &mesh, MatrixType transform,
+                                Color tint, int triangle_count) {
+  const int total = mesh.triangleCount;
+  const int wanted = std::clamp(triangle_count, 0, total);
+  if (wanted == 0)
+    return;
+  const int vertices = mesh.vertexCount;
+  mesh.triangleCount = wanted;
+  if (!mesh.indices)
+    mesh.vertexCount = wanted * 3;
+  draw_mesh(mesh, transform, tint);
+  mesh.triangleCount = total;
+  mesh.vertexCount = vertices;
 }
 
 inline BoundingBoxType get_mesh_bounding_box(MeshType &mesh) {

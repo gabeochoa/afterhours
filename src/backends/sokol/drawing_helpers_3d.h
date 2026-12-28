@@ -1,6 +1,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <unordered_map>
@@ -540,30 +541,51 @@ inline void draw_billboard_pro(Camera3D &cam, TextureType texture,
 }
 
 inline MeshType upload_mesh(const CpuMesh &cpu) {
+  if (!detail_3d::mesh_uploadable(cpu, false))
+    return MeshType{};
   const std::uint32_t id = detail_mesh::next_id()++;
   detail_mesh::registry()[id] = std::make_shared<CpuMesh>(cpu);
   return MeshType{id};
 }
 
-inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
+inline void draw_mesh_triangles(MeshType &mesh, MatrixType transform,
+                                Color tint, int triangle_count) {
   capture::record("mesh", RectangleType{transform.m12, transform.m14, 0, 0},
                   tint, "");
   auto it = detail_mesh::registry().find(mesh.id);
   if (it == detail_mesh::registry().end())
     return;
   const CpuMesh &cpu = *it->second;
+  const int wanted =
+      std::clamp(triangle_count, 0, cpu.triangle_count());
+  if (wanted == 0)
+    return;
   detail_3d::set_color(tint);
   sgl_begin_triangles();
-  for (size_t i = 0; i + 2 < cpu.indices.size(); i += 3)
+  for (int t = 0; t < wanted; t++)
     for (int k = 0; k < 3; k++) {
-      const Vector3Type v = detail_3d::transform_point(
-          transform, cpu.vertices[cpu.indices[i + k]]);
-      const Vector2Type t = cpu.indices[i + k] < cpu.texcoords.size()
-                                ? cpu.texcoords[cpu.indices[i + k]]
-                                : Vector2Type{0, 0};
-      sgl_v3f_t2f(v.x, v.y, v.z, t.x, t.y);
+      const std::size_t i = detail_3d::mesh_corner(cpu, t, k);
+      if (!cpu.colors.empty())
+        detail_3d::set_color(Color{
+            static_cast<unsigned char>(cpu.colors[i].r * tint.r / 255),
+            static_cast<unsigned char>(cpu.colors[i].g * tint.g / 255),
+            static_cast<unsigned char>(cpu.colors[i].b * tint.b / 255),
+            static_cast<unsigned char>(cpu.colors[i].a * tint.a / 255)});
+      const Vector3Type v =
+          detail_3d::transform_point(transform, cpu.vertices[i]);
+      const Vector2Type tc =
+          i < cpu.texcoords.size() ? cpu.texcoords[i] : Vector2Type{0, 0};
+      sgl_v3f_t2f(v.x, v.y, v.z, tc.x, tc.y);
     }
   sgl_end();
+}
+
+inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
+  auto it = detail_mesh::registry().find(mesh.id);
+  draw_mesh_triangles(mesh, transform, tint,
+                      it == detail_mesh::registry().end()
+                          ? 0
+                          : it->second->triangle_count());
 }
 
 inline BoundingBoxType get_mesh_bounding_box(MeshType &mesh) {
