@@ -135,6 +135,15 @@ struct DoesNotTakeFocus : BaseComponent {};
 
 struct Hoverable : BaseComponent {};
 
+struct HasPointerQuery : BaseComponent {
+  bool consuming_requested = false;
+  bool inspector_requested = false;
+  bool clicked = false;
+  bool pressed_inside = false;
+  bool pointer_inside_non_consuming = false;
+  bool press_began_inside = false;
+};
+
 struct HasDragListener : BaseComponent {
   bool down = false;
   std::function<void(Entity &)> cb;
