@@ -211,25 +211,9 @@ struct UpdateCamera3D : System<HasCamera3D> {
   }
 };
 
-struct BeginCamera3DMode : System<HasCamera3D> {
-  void once(float) const override {
-    if (auto *cam = EntityHelper::get_singleton_cmp<HasCamera3D>()) {
-      Camera3D resolved = cam->rig.camera();
-      begin_3d(resolved);
-    }
-  }
-};
-struct EndCamera3DMode : System<HasCamera3D> {
-  void once(float) const override {
-    if (EntityHelper::get_singleton_cmp<HasCamera3D>())
-      end_3d();
-  }
-};
-
 struct Camera3DPlugin {
   Camera3D initial{{0.f, 2.f, 10.f}, {0.f, 0.f, 0.f}, {0.f, 1.f, 0.f},
                    45.f, camera::PERSPECTIVE};
-  bool with_begin_end = false;
 
   void install(PluginContext &ctx) const {
     const bool existed = ctx.collection.has_singleton<HasCamera3D>();
@@ -237,12 +221,6 @@ struct Camera3DPlugin {
     if (!existed)
       cam.rig.set_rest(initial);
     ctx.add_system(Stage::PostUpdate, std::make_unique<UpdateCamera3D>());
-    if (with_begin_end) {
-      ctx.add_system(Stage::PreRender,
-                     std::make_unique<BeginCamera3DMode>());
-      ctx.add_system(Stage::OverlayRender,
-                     std::make_unique<EndCamera3DMode>());
-    }
   }
 };
 static_assert(InstallablePlugin<Camera3DPlugin>);
