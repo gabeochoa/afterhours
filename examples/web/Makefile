@@ -1,12 +1,10 @@
 # Makefile for the afterhours SOKOL web example.
 #
 #   make        - native build (macOS/Metal, for quick local testing) -> ./demo
-#   make web    - Emscripten/WebGL2 build                    -> index.html/.js/.wasm
-#   make serve  - build web, then serve it on :8000
+#   make web    - Emscripten/WebGL2 build, zipped            -> output/web/
+#   make web-test - build it, then boot it in headless Chrome
 #   make clean  - remove build artifacts
 #
-# Sokol targets WebGL natively, so `make web` is a single emcc invocation and
-# needs nothing but the Emscripten SDK (see README).
 
 # <afterhours/...> lives under vendor/ ; <sokol/...>,<fontstash/...> under
 # vendor/afterhours/vendor/.
@@ -24,15 +22,14 @@ demo: main.cpp sokol_impl.cc
 	clang++ main.o sokol_impl.o $(FRAMEWORKS) -o demo
 
 # ---- Web build (Emscripten, WebGL2) -----------------------------------------
-web: main.cpp sokol_impl.cc
-	emcc $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL $(INCLUDES) main.cpp sokol_impl.cc \
-	    -sUSE_WEBGL2=1 -sFULL_ES3=1 -sALLOW_MEMORY_GROWTH=1 -o index.html
-
-serve: web
-	@echo "Serving on http://localhost:8000/index.html"
-	python3 -m http.server 8000
+WEB_BACKEND := sokol
+WEB_NAME := sokol_demo
+WEB_SRCS := main.cpp sokol_impl.cc
+WEB_RESOURCES_DIR :=
+include ../../tools/web.mk
 
 clean:
-	rm -f demo main.o sokol_impl.o index.html index.js index.wasm
+	rm -f demo main.o sokol_impl.o
+	rm -rf output
 
-.PHONY: web serve clean
+.PHONY: clean
