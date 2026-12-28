@@ -158,6 +158,8 @@ bool hex_field(HasUIContext auto &ctx, EntityParent row_pair,
   return true;
 }
 
+using colors::same_color;
+
 // Whether this frame's anchor click should toggle a swatch popover.
 // The press half of a closing click is the popover's outside-press
 // dismissal. Without remembering which side of it we were on, the
