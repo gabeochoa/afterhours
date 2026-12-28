@@ -334,27 +334,6 @@ inline std::string key_to_name(int key) {
   return "KEY " + std::to_string(key);
 }
 
-inline int modifier_from_name(const std::string &name) {
-  static constexpr std::array<std::pair<std::string_view, int>, 11> names = {{
-      {"CTRL", keys::LEFT_CONTROL},
-      {"CONTROL", keys::LEFT_CONTROL},
-      {"SHIFT", keys::LEFT_SHIFT},
-      {"ALT", keys::LEFT_ALT},
-      {"OPTION", keys::LEFT_ALT},
-      {"SUPER", keys::LEFT_SUPER},
-      {"CMD", keys::LEFT_SUPER},
-      {"COMMAND", keys::LEFT_SUPER},
-      {"WIN", keys::LEFT_SUPER},
-      {"META", keys::LEFT_SUPER},
-      {"GUI", keys::LEFT_SUPER},
-  }};
-  const std::string upper = detail::to_upper(name);
-  for (const auto &[modifier, code] : names)
-    if (modifier == upper)
-      return code;
-  return 0;
-}
-
 // Key combo with modifiers
 struct KeyCombo {
   bool ctrl = false;
@@ -371,7 +350,10 @@ inline KeyCombo parse_key_combo(const std::string &str) {
 
   static constexpr std::pair<const char *, bool KeyCombo::*> modifiers[] = {
       {"CTRL+", &KeyCombo::ctrl},
+      {"CONTROL+", &KeyCombo::ctrl},
       {"CMD+", &KeyCombo::super},
+      {"COMMAND+", &KeyCombo::super},
+      {"GUI+", &KeyCombo::super},
       {"SHIFT+", &KeyCombo::shift},
       {"ALT+", &KeyCombo::alt},
       {"OPTION+", &KeyCombo::alt}, // Mac name for Alt
@@ -395,6 +377,21 @@ inline KeyCombo parse_key_combo(const std::string &str) {
 
   combo.key = key_from_name(s);
   return combo;
+}
+
+// One modifier name, via the chord table so scripts spell Cmd one way.
+// Ordinary and right-side keys are not modifiers here.
+inline int modifier_from_name(const std::string &name) {
+  if (name.find('+') != std::string::npos)
+    return 0;
+  const KeyCombo combo = parse_key_combo(name + "+");
+  if (combo.key != 0 ||
+      combo.ctrl + combo.shift + combo.alt + combo.super != 1)
+    return 0;
+  return combo.ctrl    ? keys::LEFT_CONTROL
+         : combo.shift ? keys::LEFT_SHIFT
+         : combo.alt   ? keys::LEFT_ALT
+                       : keys::LEFT_SUPER;
 }
 
 } // namespace afterhours
