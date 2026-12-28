@@ -86,18 +86,16 @@ static inline bool is_mouse_inside(const input::MousePosition &mouse_pos,
 
 // Tagged library entities only; both collections, temps merged.
 inline RefEntities library_owned_entities() {
-  EntityCollection &ui = UICollectionHolder::get().collection;
-  EntityCollection &fallback = EntityHelper::get_default_collection();
-  ui.merge_entity_arrays();
-  if (&fallback != &ui)
-    fallback.merge_entity_arrays();
   RefEntities out;
   std::set<Entity *> seen;
-  for (EntityCollection *collection : {&ui, &fallback})
-    for (const auto &entity : collection->get_entities())
-      if (entity && entity->hasTag(UITag::LibraryOwned) &&
-          seen.insert(entity.get()).second)
-        out.push_back(*entity);
+  for (EntityCollection *collection :
+       {&UICollectionHolder::get().collection,
+        &EntityHelper::get_default_collection()})
+    for (Entity &entity : EntityQuery<>(*collection, {.force_merge = true})
+                              .whereHasTag(UITag::LibraryOwned)
+                              .gen())
+      if (seen.insert(&entity).second)
+        out.push_back(entity);
   return out;
 }
 
