@@ -148,11 +148,8 @@ inline WindowPlacement fit_window_to_display(int width, int height,
   const int usable_h = std::max(
       1, display.height - std::clamp(margin_y, 0, display.height - 1));
   if (width > usable_w || height > usable_h) {
-    const double scale =
-        std::min(static_cast<double>(usable_w) / width,
-                 static_cast<double>(usable_h) / height);
-    out.size = {std::max(1, static_cast<int>(std::round(width * scale))),
-                std::max(1, static_cast<int>(std::round(height * scale)))};
+    out.size = letterbox_content_size(width, height, usable_w, usable_h);
+    out.size = {std::max(1, out.size.first), std::max(1, out.size.second)};
     out.fitted = true;
   }
   out.size.first = std::max(out.size.first, min_width);
