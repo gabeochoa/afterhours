@@ -91,10 +91,6 @@ public:
   [[nodiscard]] bool contains(std::string_view key) const {
     return entries.contains(key);
   }
-  [[nodiscard]] std::size_t size() const { return entries.size(); }
-  bool erase(std::string_view key) {
-    return entries.erase(std::string(key)) != 0;
-  }
   bool operator==(const ProgressStore &) const = default;
 
   [[nodiscard]] std::string encode(std::int64_t written_at) const {
@@ -133,21 +129,9 @@ private:
     return true;
   }
   static std::string_view kind_name(Kind kind) {
-    switch (kind) {
-    case Kind::Flag:
-      return "flag";
-    case Kind::Counter:
-      return "counter";
-    case Kind::BestHigher:
-      return "best-higher";
-    case Kind::BestLower:
-      return "best-lower";
-    case Kind::Badge:
-      return "badge";
-    case Kind::Unlock:
-      return "unlock";
-    }
-    return "flag";
+    static constexpr std::string_view NAMES[] = {
+        "flag", "counter", "best-higher", "best-lower", "badge", "unlock"};
+    return NAMES[static_cast<std::size_t>(kind)];
   }
   static std::optional<Kind> kind_from_name(std::string_view name) {
     for (Kind kind : {Kind::Flag, Kind::Counter, Kind::BestHigher,

@@ -12,9 +12,13 @@
 
 namespace afterhours::saves {
 
+namespace detail {
+inline constexpr std::string_view BASE64_ALPHABET =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+}
+
 inline std::string base64_encode(std::string_view data) {
-  static constexpr std::string_view ALPHABET =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  constexpr std::string_view ALPHABET = detail::BASE64_ALPHABET;
   std::string out;
   out.reserve((data.size() + 2) / 3 * 4);
   for (std::size_t i = 0; i < data.size(); i += 3) {
@@ -45,19 +49,6 @@ inline std::optional<std::string> base64_decode(std::string_view text) {
     return std::string{};
   if (cleaned.size() % 4 != 0)
     return std::nullopt;
-  auto value_of = [](char c) -> int {
-    if (c >= 'A' && c <= 'Z')
-      return c - 'A';
-    if (c >= 'a' && c <= 'z')
-      return c - 'a' + 26;
-    if (c >= '0' && c <= '9')
-      return c - '0' + 52;
-    if (c == '+')
-      return 62;
-    if (c == '/')
-      return 63;
-    return -1;
-  };
   std::string out;
   out.reserve(cleaned.size() / 4 * 3);
   for (std::size_t i = 0; i < cleaned.size(); i += 4) {
@@ -69,8 +60,9 @@ inline std::optional<std::string> base64_decode(std::string_view text) {
     std::uint32_t v = 0;
     for (int k = 0; k < 4; k++) {
       const char c = cleaned[i + static_cast<std::size_t>(k)];
-      const int value = c == '=' ? 0 : value_of(c);
-      if (value < 0)
+      const std::size_t value =
+          c == '=' ? 0 : detail::BASE64_ALPHABET.find(c);
+      if (value == std::string_view::npos)
         return std::nullopt;
       v = (v << 6) | static_cast<std::uint32_t>(value);
     }
@@ -91,7 +83,6 @@ enum class EnvelopeStatus { Ok, Malformed, BadChecksum, UnsupportedVersion };
 struct Envelope {
   std::int64_t written_at = 0; // epoch seconds; 0 means unknown
   std::string payload;         // arbitrary bytes, caller-owned format
-  bool operator==(const Envelope &) const = default;
 };
 
 struct EnvelopeResult {
@@ -141,15 +132,10 @@ std::optional<T> parse_number(std::string_view text, int base = 10) {
 }
 
 inline std::string_view trim(std::string_view text) {
-  while (!text.empty() &&
-         (text.front() == ' ' || text.front() == '\n' || text.front() == '\r' ||
-          text.front() == '\t'))
-    text.remove_prefix(1);
-  while (!text.empty() &&
-         (text.back() == ' ' || text.back() == '\n' || text.back() == '\r' ||
-          text.back() == '\t'))
-    text.remove_suffix(1);
-  return text;
+  const std::size_t first = text.find_first_not_of(" \t\r\n");
+  if (first == std::string_view::npos)
+    return {};
+  return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
 }
 }
 
