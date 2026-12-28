@@ -67,8 +67,8 @@ take_components(Converter &&convert, const Options &opt = {}) {
   static_assert_pointer_free_types<Serializable>();
   static_assert(std::is_copy_constructible_v<Serializable>,
                 "snapshot serializables must be CopyConstructible");
-  static_assert(std::is_base_of_v<BaseComponent, Component>,
-                "Component must inherit from BaseComponent");
+  static_assert(std::is_class_v<Component>,
+                "Component must be a struct or class");
 
   if (opt.force_merge) {
     EntityHelper::merge_entity_arrays();

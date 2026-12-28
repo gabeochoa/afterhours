@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <utility>
 #include <type_traits>
 #include <vector>
 
@@ -33,8 +34,9 @@ inline ComponentID get_unique_id() noexcept {
 } // namespace internal
 
 template <typename T> inline ComponentID get_type_id() noexcept {
-  static_assert(std::is_base_of<BaseComponent, T>::value,
-                "T must inherit from BaseComponent");
+  static_assert(std::is_class_v<T>,
+                "a component must be a struct or class; wrap a scalar in "
+                "one so the type says what the state is");
   static ComponentID typeID{internal::get_unique_id()};
   return typeID;
 }
@@ -45,4 +47,37 @@ struct BaseComponent {
   BaseComponent(BaseComponent &&) = default;
   virtual ~BaseComponent() {}
 };
+
+// Plain structs are boxed; derived-child discovery stays BaseComponent-only.
+namespace components::internal {
+template <typename T> struct BoxedComponent final : BaseComponent {
+  T value;
+  template <typename... Args>
+  explicit BoxedComponent(Args &&...args)
+      : value(std::forward<Args>(args)...) {}
+};
+
+template <typename T>
+inline constexpr bool stored_boxed_v = !std::is_base_of_v<BaseComponent, T>;
+
+template <typename T, typename... Args>
+std::unique_ptr<BaseComponent> make_component(Args &&...args) {
+  if constexpr (stored_boxed_v<T>) {
+    return std::make_unique<BoxedComponent<T>>(std::forward<Args>(args)...);
+  } else {
+    return std::make_unique<T>(std::forward<Args>(args)...);
+  }
+}
+
+template <typename T, typename Stored> auto &component_ref(Stored &stored) {
+  if constexpr (stored_boxed_v<T>)
+    return static_cast<std::conditional_t<std::is_const_v<Stored>,
+                                          const BoxedComponent<T>,
+                                          BoxedComponent<T>> &>(stored)
+        .value;
+  else
+    return static_cast<std::conditional_t<std::is_const_v<Stored>, const T, T> &>(
+        stored);
+}
+}
 } // namespace afterhours

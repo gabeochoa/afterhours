@@ -177,6 +177,9 @@ struct Entity {
     if (componentSet.test(components::get_type_id<T>()))
       return true;
 
+    if constexpr (components::internal::stored_boxed_v<T>)
+      return false;
+
     // Nothing can derive from a final type, so there is nothing left to find.
     // The compiler enforces that, unlike a comment saying so.
     if constexpr (std::is_final_v<T>)
@@ -248,7 +251,8 @@ struct Entity {
     }
 #endif
 
-    auto component = std::make_unique<T>(std::forward<TArgs>(args)...);
+    auto component =
+        components::internal::make_component<T>(std::forward<TArgs>(args)...);
     const ComponentID component_id = components::get_type_id<T>();
     componentArray[component_id] = std::move(component);
     componentSet.set(component_id, true);
@@ -309,14 +313,18 @@ struct Entity {
     log_trace("fetching for child components {} {} on entity {}",
               components::get_type_id<T>(), type_name<T>(), id);
 #endif
-    for (size_t i = componentSet.next_set(0); i < max_num_components;
-         i = componentSet.next_set(i + 1)) {
-      if (child_of<T>(componentArray[i].get())) {
-        return static_cast<T &>(*componentArray[i]);
+    if constexpr (components::internal::stored_boxed_v<T>) {
+      return get<T>();
+    } else {
+      for (size_t i = componentSet.next_set(0); i < max_num_components;
+           i = componentSet.next_set(i + 1)) {
+        if (child_of<T>(componentArray[i].get())) {
+          return static_cast<T &>(*componentArray[i]);
+        }
       }
+      warnIfMissingComponent<T>();
+      return get<T>();
     }
-    warnIfMissingComponent<T>();
-    return get<T>();
   }
 
   template <typename T> [[nodiscard]] const T &get_with_child() const {
@@ -324,13 +332,17 @@ struct Entity {
     log_trace("fetching for child components {} {} on entity {}",
               components::get_type_id<T>(), type_name<T>(), id);
 #endif
-    for (size_t i = componentSet.next_set(0); i < max_num_components;
-         i = componentSet.next_set(i + 1)) {
-      if (child_of<T>(componentArray[i].get())) {
-        return static_cast<const T &>(*componentArray[i]);
+    if constexpr (components::internal::stored_boxed_v<T>) {
+      return get<T>();
+    } else {
+      for (size_t i = componentSet.next_set(0); i < max_num_components;
+           i = componentSet.next_set(i + 1)) {
+        if (child_of<T>(componentArray[i].get())) {
+          return static_cast<const T &>(*componentArray[i]);
+        }
       }
+      return get<T>();
     }
-    return get<T>();
   }
 
   template <typename T> [[nodiscard]] T &get() {
@@ -342,14 +354,14 @@ struct Entity {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wreturn-local-addr"
 #endif
-    return static_cast<T &>(
+    return components::internal::component_ref<T>(
         *componentArray.at(components::get_type_id<T>()).get());
   }
 
   template <typename T> [[nodiscard]] const T &get() const {
     warnIfMissingComponent<T>();
 
-    return static_cast<const T &>(
+    return components::internal::component_ref<T>(
         *componentArray.at(components::get_type_id<T>()).get());
 #ifdef __clang__
 #pragma clang diagnostic pop

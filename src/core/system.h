@@ -53,18 +53,6 @@ struct list_prepend<type_list<Ts...>, T> {
     using type = type_list<T, Ts...>;
 };
 
-template<typename T, typename Enable = void>
-struct is_component : std::false_type {};
-template<typename T>
-struct is_component<T, std::enable_if_t<std::is_base_of_v<BaseComponent, T>>>
-    : std::true_type {};
-
-// Support for Not<T> negation
-template<typename T>
-struct is_component<Not<T>,
-                    std::enable_if_t<std::is_base_of_v<BaseComponent, T>>>
-    : std::true_type {};
-
 // Helper to detect Not<T> types
 template<typename T>
 struct is_not_component : std::false_type {};
@@ -80,6 +68,14 @@ template<auto... Es>
 struct is_tag_type<tags::Any<Es...>> : std::true_type {};
 template<auto... Es>
 struct is_tag_type<tags::None<Es...>> : std::true_type {};
+
+template<typename T, typename Enable = void>
+struct is_component
+    : std::bool_constant<std::is_class_v<T> && !is_tag_type<T>::value &&
+                         !is_not_component<T>::value> {};
+
+template<typename T>
+struct is_component<Not<T>> : is_component<T> {};
 
 // Helper to unwrap Not<T> to get T
 template<typename T>
