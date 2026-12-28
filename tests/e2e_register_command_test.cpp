@@ -136,7 +136,7 @@ TEST(a_builtin_taking_the_name_warns_once) {
   CHECK(ours_ran);
   CHECK(captured.find("was consumed") == std::string::npos);
   log_sink_fn = previous;
-  animation::set_instant(false);
+  motion::set_instant(false);
 }
 
 TEST(first_registered_handler_sees_a_command_on_its_dispatch_frame) {
@@ -158,7 +158,7 @@ TEST(first_registered_handler_sees_a_command_on_its_dispatch_frame) {
   runner.tick(1.f / 60.f);
   f.systems.run(1.f / 60.f);
   CHECK(ours_ran);
-  CHECK(!animation::is_instant());
+  CHECK(!motion::is_instant());
   std::filesystem::remove(path);
 }
 
