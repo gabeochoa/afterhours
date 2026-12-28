@@ -194,10 +194,20 @@ struct RenderTooltip : System<UIContext<InputAction>> {
     const float roundness = resolve_roundness(context.theme.corner_radius,
                                              context.theme.roundness, box);
     const auto background = context.theme.raised_surface();
-    draw_rectangle_rounded(box, roundness, context.theme.segments, background,
-                           context.theme.rounded_corners);
-    draw_rectangle_rounded_lines(box, roundness, context.theme.segments,
-        context.theme.subtle_border(), context.theme.rounded_corners);
+    if (context.theme.corner_curve == CornerCurve::Continuous) {
+      const CornerShape shape{
+          CornerRadii::from_roundness(box, roundness)
+              .masked(context.theme.rounded_corners),
+          context.theme.corner_curve};
+      draw_rectangle_corners(box, shape, context.theme.segments, background);
+      draw_rectangle_corners_lines(box, shape, context.theme.segments,
+                                   context.theme.subtle_border());
+    } else {
+      draw_rectangle_rounded(box, roundness, context.theme.segments, background,
+                             context.theme.rounded_corners);
+      draw_rectangle_rounded_lines(box, roundness, context.theme.segments,
+          context.theme.subtle_border(), context.theme.rounded_corners);
+    }
     begin_scissor_mode(static_cast<int>(box.x + padding),
                        static_cast<int>(box.y + padding),
                        static_cast<int>(std::max(0.f, w - padding * 2.f)),

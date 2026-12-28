@@ -284,6 +284,8 @@ struct HasRoundedCorners : BaseComponent {
   // fraction of the widget's short side, so one theme value is 8px on a row
   // and 180px on a full-height panel; say px when you mean px.
   std::optional<float> radius_px;
+  std::optional<CornerRadii> corner_radii;
+  CornerCurve corner_curve = CornerCurve::Circular;
   int segments = 8; // Number of segments per corner
 
   auto &set(std::bitset<4> input) {
@@ -296,6 +298,14 @@ struct HasRoundedCorners : BaseComponent {
   }
   auto &set_radius_px(std::optional<float> px) {
     radius_px = px;
+    return *this;
+  }
+  auto &set_corner_radii(std::optional<CornerRadii> radii) {
+    corner_radii = radii;
+    return *this;
+  }
+  auto &set_corner_curve(CornerCurve curve) {
+    corner_curve = curve;
     return *this;
   }
   auto &set_segments(int s) {
@@ -316,6 +326,20 @@ inline float resolve_roundness(const std::optional<float> &radius_px,
   if (shorter <= 0.f)
     return 0.f;
   return std::clamp(2.f * radius_px.value() / shorter, 0.f, 1.f);
+}
+
+// Nullopt keeps legacy backend calls; resolve against the painted rect.
+inline std::optional<CornerShape>
+resolve_corner_shape(const HasRoundedCorners &corners,
+                     const RectangleType &rect) {
+  if (!corners.corner_radii.has_value() &&
+      corners.corner_curve == CornerCurve::Circular)
+    return std::nullopt;
+  const CornerRadii radii = corners.corner_radii.value_or(
+      CornerRadii::from_roundness(
+          rect, resolve_roundness(corners.radius_px, corners.roundness, rect)));
+  return CornerShape{radii.masked(corners.rounded_corners),
+                     corners.corner_curve};
 }
 
 struct HasImage : BaseComponent {
