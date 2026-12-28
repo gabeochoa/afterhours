@@ -227,6 +227,8 @@ ALL_TESTS := \
 	default_logger_test \
 	logging_stubs_test \
 	logging_stubs_replace_test \
+	logging_categories_test \
+	logging_error_aborts_test \
 	core_include_shim_test \
 	core_include_plugin_test \
 	crash_handler_reentry_test \
@@ -749,6 +751,7 @@ $(OUT)/entity_mapping_test: ../examples/entity_mapping_test_helper.cpp
 $(OUT)/entity_mapping_test: INCLUDES_T += -I../examples
 $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
+$(OUT)/logging_error_aborts_test: CXXFLAGS_T += -DAFTER_HOURS_LOG_ERROR_ABORTS
 $(OUT)/graphics_concepts_pedantic_test: CXXFLAGS_T += -Wpedantic -Werror
 $(OUT)/graphics_concepts_pedantic_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
 $(OUT)/sound_volume_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
