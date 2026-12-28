@@ -6,6 +6,7 @@
 
 #include "../../ecs.h"
 
+#include <any>
 #include <chrono>
 #include <functional>
 #include <optional>
@@ -86,6 +87,13 @@ struct PendingE2ECommand : BaseComponent {
   // Latest report_progress(). Command and script timeouts quote it, because
   // "walk_to timed out" doesn't say where the walker got stuck.
   std::string last_progress;
+
+  // Command-owned: retry, line, id, and frames_alive all reset or recycle.
+  template <typename T> T &handler_state() {
+    if (!handler_state_.has_value())
+      handler_state_.emplace<T>();
+    return std::any_cast<T &>(handler_state_);
+  }
 
   // Increment frame counter, returns true if timed out
   bool tick_frame() {
@@ -322,6 +330,7 @@ private:
   bool started_running = false;
   bool cancelled = false;
   std::function<void()> release_fn;
+  std::any handler_state_;
 };
 
 } // namespace testing
