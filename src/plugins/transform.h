@@ -51,9 +51,7 @@ struct Transform : BaseComponent {
 
   // Alpha clamps; the angle takes the short way and is not normalised.
   [[nodiscard]] Vector2Type interpolated_position(float alpha) const {
-    const float a = std::clamp(alpha, 0.f, 1.f);
-    return {prev.x + (position.x - prev.x) * a,
-            prev.y + (position.y - prev.y) * a};
+    return vector2_lerp(prev, position, std::clamp(alpha, 0.f, 1.f));
   }
   [[nodiscard]] float interpolated_angle_deg(float alpha) const {
     const float a = std::clamp(alpha, 0.f, 1.f);
@@ -74,9 +72,7 @@ struct HasVelocity : BaseComponent {
 
   HasVelocity() = default;
   explicit HasVelocity(Vector2Type v) : velocity(v) {}
-  [[nodiscard]] float speed() const {
-    return std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
-  }
+  [[nodiscard]] float speed() const { return vector2_length(velocity); }
 };
 
 struct Transform3D : BaseComponent {
@@ -94,11 +90,8 @@ struct Transform3D : BaseComponent {
   [[nodiscard]] TRS trs() const { return {position, rotation, scale}; }
   [[nodiscard]] TRS interpolated_trs(float alpha) const {
     const float a = std::clamp(alpha, 0.f, 1.f);
-    return {{prev.x + (position.x - prev.x) * a,
-             prev.y + (position.y - prev.y) * a,
-             prev.z + (position.z - prev.z) * a},
-            slerp(rotation_prev, rotation, a),
-            scale};
+    return {vector3_lerp(prev, position, a),
+            slerp(rotation_prev, rotation, a), scale};
   }
   void teleport(Vector3Type to) {
     position = to;
@@ -119,10 +112,7 @@ struct HasVelocity3D : BaseComponent {
 
   HasVelocity3D() = default;
   explicit HasVelocity3D(Vector3Type v) : velocity(v) {}
-  [[nodiscard]] float speed() const {
-    return std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y +
-                     velocity.z * velocity.z);
-  }
+  [[nodiscard]] float speed() const { return vector3_length(velocity); }
 };
 
 namespace transform {
@@ -132,8 +122,7 @@ inline void step(Transform &t, const HasVelocity &v, float dt) {
   if (dt <= 0.f) return;
   t.prev = t.position;
   t.angle_prev = t.angle_deg;
-  t.position = {t.position.x + v.velocity.x * dt,
-                t.position.y + v.velocity.y * dt};
+  t.position = vector2_add(t.position, vector2_scale(v.velocity, dt));
   t.angle_deg += v.angular_velocity_deg * dt;
 }
 
@@ -141,16 +130,10 @@ inline void step(Transform3D &t, const HasVelocity3D &v, float dt) {
   if (dt <= 0.f) return;
   t.prev = t.position;
   t.rotation_prev = t.rotation;
-  t.position = {t.position.x + v.velocity.x * dt,
-                t.position.y + v.velocity.y * dt,
-                t.position.z + v.velocity.z * dt};
-  const float rate = std::sqrt(v.angular_velocity.x * v.angular_velocity.x +
-                               v.angular_velocity.y * v.angular_velocity.y +
-                               v.angular_velocity.z * v.angular_velocity.z);
+  t.position = vector3_add(t.position, vector3_scale(v.velocity, dt));
+  const float rate = vector3_length(v.angular_velocity);
   if (rate > 0.f) {
-    const Vector3Type axis{v.angular_velocity.x / rate,
-                           v.angular_velocity.y / rate,
-                           v.angular_velocity.z / rate};
+    const Vector3Type axis = vector3_scale(v.angular_velocity, 1.f / rate);
     t.rotation = quaternion_normalize(quaternion_multiply(
         quaternion_from_axis_angle(axis, rate * dt), t.rotation));
   }
