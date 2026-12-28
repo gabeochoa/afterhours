@@ -110,6 +110,7 @@ ALL_TESTS := \
 	ui_update_lifecycle_test \
 	ui_update_lifecycle_single_test \
 	drag_preview_test \
+	dock_workspace_test \
 	drag_scroll_hit_test \
 	parent_gesture_test \
 	label_clip_test \
