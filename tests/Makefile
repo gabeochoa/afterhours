@@ -157,6 +157,7 @@ ALL_TESTS := \
 	text_unit_motion_test \
 	text_alignment_test \
 	text_origin_test \
+	div_left_alignment_test \
 	sound_volume_test \
 	caption_test \
 	audio_plugin_test \
@@ -171,6 +172,7 @@ ALL_TESTS := \
 	storage_codec_test \
 	settings_path_test \
 	settings_table_test \
+	settings_remap_test \
 	files_test_roots_test \
 	files_e2e_temp_roots_test \
 	files_e2e_tmpdir_env_test \
@@ -361,6 +363,7 @@ lighting_zones_test \
 	blend_batch_test \
 	draw_coalesce_test \
 	focus_origin_test \
+	explicit_rect_controls_test \
 	tab_order_test \
 	reset_focus_test \
 	focus_select_on_focus_test \
@@ -405,6 +408,7 @@ lighting_zones_test \
 	hover_focus_name_test \
 	inert_test \
 	menu_test \
+	dropdown_empty_focus_test \
 	color_swatch_test \
 	overlay_placement_test \
 	tooltip_test \
@@ -438,6 +442,7 @@ lighting_zones_test \
 	slider_test \
 	rating_test \
 	form_binding_test \
+	form_screen_test \
 	split_test \
 	downstream_gaps_test \
 	headless_fallback_test \
@@ -499,6 +504,7 @@ lighting_zones_test \
 	translation_test \
 	layout_inspector_test \
 	final_rect_test \
+	inspector_test \
 	letter_spacing_zero_test \
 	imm_instance_test \
 	padding_empty_test \
@@ -616,6 +622,10 @@ RAYLIB_TESTS := \
 	headless_fallback_test \
 	raylib_fallback_test \
 	models_test \
+	inspector_test \
+	explicit_rect_controls_test \
+	dropdown_empty_focus_test \
+	div_left_alignment_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
@@ -643,6 +653,8 @@ RAYLIB_TESTS := \
 	size_constraints_test \
 	slider_test \
 	form_binding_test \
+	form_screen_test \
+	settings_remap_test \
 	split_test \
 	stepper_test \
 	styling_test \
@@ -1109,3 +1121,7 @@ $(OUT)/sokol_mouse_pre_init_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mouse_pre_init_test: ../src/backends/sokol/backend.h
 
 $(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+
+$(OUT)/form_screen_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/settings_remap_test: $(YYJSON_OBJ) ../src/plugins/files.cpp
+$(OUT)/settings_remap_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING

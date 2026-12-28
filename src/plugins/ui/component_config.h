@@ -1276,6 +1276,20 @@ struct ComponentConfig {
   }
   ComponentConfig &with_absolute_center() {
     return with_absolute_center(0.f, 0.f);
+  // The supported explicit-rect path for screens whose geometry already
+  // exists (an SVG, a legacy absolute layout, a design export). The rect is
+  // in immediate-parent pixels -- screen pixels under the UI root -- and it
+  // is the whole placement: absolute position, fixed size, and no margin
+  // left to offset it. Composite controls keep arranging their own insides,
+  // so slider/checkbox/dropdown can take this directly instead of each game
+  // rediscovering the same three-call wrapping.
+  ComponentConfig &with_rect(RectangleType rect) {
+    margin = Margin{};
+    return with_size(ComponentSize{pixels(rect.width), pixels(rect.height)})
+        .with_absolute_position(rect.x, rect.y);
+  }
+  ComponentConfig &with_rect(float x, float y, float width, float height) {
+    return with_rect(RectangleType{x, y, width, height});
   }
   ComponentConfig &with_internal(bool internal = true) {
     is_internal = internal;
