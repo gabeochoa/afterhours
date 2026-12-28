@@ -1432,21 +1432,6 @@ struct HandleExpectInputSelectionCommand : System<PendingE2ECommand> {
 // dump_ui command - XML tree dump of rendered UI hierarchy
 // ============================================================================
 
-inline std::string xml_escape(const std::string &s) {
-  std::string out;
-  out.reserve(s.size());
-  for (char c : s) {
-    switch (c) {
-    case '&': out += "&amp;"; break;
-    case '<': out += "&lt;"; break;
-    case '>': out += "&gt;"; break;
-    case '"': out += "&quot;"; break;
-    default: out += c; break;
-    }
-  }
-  return out;
-}
-
 inline std::string truncate_text(const std::string &s, size_t max_len = 80) {
   if (s.size() <= max_len) return s;
   return s.substr(0, max_len) + "...";
@@ -1475,7 +1460,7 @@ inline void dump_ui_node(std::string &out, const Entity &entity, int depth) {
   if (entity.has<ui::UIComponentDebug>()) {
     const auto &dbg = entity.get<ui::UIComponentDebug>();
     if (dbg.type == ui::UIComponentDebug::Type::custom)
-      out += " name=\"" + xml_escape(dbg.name_value) + "\"";
+      out += " name=\"" + detail::xml_escape(dbg.name_value) + "\"";
   }
 
   out += std::format(" x=\"{}\" y=\"{}\" w=\"{}\" h=\"{}\"",
@@ -1483,19 +1468,19 @@ inline void dump_ui_node(std::string &out, const Entity &entity, int depth) {
                      format_dim(rect.width), format_dim(rect.height));
 
   if (entity.has<ui::HasLabel>())
-    out += " text=\"" + xml_escape(truncate_text(entity.get<ui::HasLabel>().label)) + "\"";
+    out += " text=\"" + detail::xml_escape(truncate_text(entity.get<ui::HasLabel>().label)) + "\"";
 
   if (entity.has<ui::HasAccessibility>()) {
     const auto &a = entity.get<ui::HasAccessibility>();
     if (a.role != ui::AccessibleRole::None)
       out += std::format(" role=\"{}\"", ui::accessible_role_name(a.role));
     if (!a.name.empty())
-      out += " accessible_name=\"" + xml_escape(truncate_text(a.name)) + "\"";
+      out += " accessible_name=\"" + detail::xml_escape(truncate_text(a.name)) + "\"";
     if (!a.value.empty())
-      out += " accessible_value=\"" + xml_escape(truncate_text(a.value)) + "\"";
+      out += " accessible_value=\"" + detail::xml_escape(truncate_text(a.value)) + "\"";
     if (!a.description.empty())
       out += " accessible_description=\"" +
-             xml_escape(truncate_text(a.description)) + "\"";
+             detail::xml_escape(truncate_text(a.description)) + "\"";
   }
   const auto sides = [&](const char *attr, const auto &v) {
     const float t = v[ui::Axis::top], r = v[ui::Axis::right],

@@ -16,6 +16,7 @@
 #include "../../warn_once.h"
 #include "../profiling.h"
 #include "pending_command.h"
+#include "test_results.h"
 
 namespace afterhours {
 namespace testing {
@@ -84,22 +85,6 @@ inline void disable() { profiling::default_collector().stop(); }
 
 } // namespace builtin_profile
 
-inline std::string escape_json_string(std::string_view in) {
-    std::string out;
-    out.reserve(in.size());
-    for (const char c : in) {
-        switch (c) {
-        case '"': out += "\\\""; break;
-        case '\\': out += "\\\\"; break;
-        case '\n': out += "\\n"; break;
-        case '\r': out += "\\r"; break;
-        case '\t': out += "\\t"; break;
-        default: out += c; break;
-        }
-    }
-    return out;
-}
-
 inline const char *phase_name(SystemPhase phase) {
     switch (phase) {
     case SystemPhase::Render: return "render";
@@ -122,10 +107,10 @@ inline std::string snapshot_json(const profiling::Snapshot &snapshot) {
         if (!first) out << ',';
         first = false;
         out << std::format(
-            "{{\"name\":\"{}\",\"phase\":\"{}\",\"mean_ms\":{:.3f},"
+            "{{\"name\":{},\"phase\":\"{}\",\"mean_ms\":{:.3f},"
             "\"average_frame_ms\":{:.3f},\"recent_average_frame_ms\":{:.3f},"
             "\"peak_frame_ms\":{:.3f},\"last_frame_ms\":{:.3f},\"calls\":{}}}",
-            escape_json_string(sample.name), phase_name(sample.phase),
+            detail::json_quote(sample.name), phase_name(sample.phase),
             sample.mean_ms(), sample.average_frame_ms,
             sample.recent_average_frame_ms, sample.peak_frame_ms,
             sample.last_frame_ms, sample.calls);
@@ -135,9 +120,9 @@ inline std::string snapshot_json(const profiling::Snapshot &snapshot) {
     for (const auto &counter : snapshot.counters) {
         if (!first_counter) out << ',';
         first_counter = false;
-        out << std::format("{{\"name\":\"{}\",\"unit\":\"{}\",\"value\":{:.3f}}}",
-                           escape_json_string(counter.name),
-                           escape_json_string(counter.unit), counter.value);
+        out << std::format("{{\"name\":{},\"unit\":{},\"value\":{:.3f}}}",
+                           detail::json_quote(counter.name),
+                           detail::json_quote(counter.unit), counter.value);
     }
     out << "]}";
     return out.str();
