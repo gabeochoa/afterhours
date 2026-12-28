@@ -1211,4 +1211,135 @@ TEST(short_menu_needs_no_scroll_view) {
                  __LINE__);
 }
 
+namespace {
+int shadowed_entities() {
+  int n = 0;
+  for (const auto &e : UICollectionHolder::get().collection.get_entities())
+    if (e && e->has<HasShadow>())
+      n++;
+  return n;
+}
+}
+
+TEST(menu_shadow_lands_on_the_panel_and_nowhere_else) {
+  ImmTestHarness h;
+  bool open = true;
+  h.begin_frame();
+  context_menu(h.context(), mk(h.root(), 0), marked_sample(),
+               Vector2Type{100, 100}, open,
+               ComponentConfig{}
+                   .with_size(ComponentSize{pixels(220), pixels(28)})
+                   .with_hard_shadow(6.f, 9.f, Color{3, 4, 5, 150}));
+  h.layout_only();
+  UIComponent *list = h.find("menu_list");
+  CHECK(list != nullptr);
+  if (!list)
+    return;
+  auto panel = UICollectionHolder::getEntityForID(list->id);
+  CHECK(panel->has<HasShadow>());
+  if (panel->has<HasShadow>()) {
+    const Shadow got = panel->get<HasShadow>().shadow;
+    CHECK(got.style == ShadowStyle::Hard);
+    CHECK_APPROX(got.offset_x, 6.f);
+    CHECK_APPROX(got.offset_y, 9.f);
+    CHECK(got.color.a == 150);
+  }
+  CHECK(shadowed_entities() == 1);
+}
+
+TEST(menu_without_a_shadow_stays_unshadowed) {
+  ImmTestHarness h;
+  bool open = true;
+  h.begin_frame();
+  context_menu(h.context(), mk(h.root(), 0), sample(), Vector2Type{100, 100},
+               open, ComponentConfig{}.with_size(
+                         ComponentSize{pixels(180), pixels(28)}));
+  h.layout_only();
+  CHECK(h.find("menu_list") != nullptr);
+  CHECK(shadowed_entities() == 0);
+}
+
+TEST(dropdown_shadow_belongs_to_the_open_panel_not_the_trigger) {
+  ImmTestHarness h;
+  bool open = false;
+  auto emit = [&] {
+    return dropdown_menu(
+        h.context(), mk(h.root(), 0), "File", sample(), open,
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(180), pixels(28)})
+            .with_absolute_position(60.f, 40.f)
+            .with_soft_shadow(4.f, 7.f, 14.f, Color{0, 0, 0, 90}));
+  };
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(shadowed_entities() == 0);
+
+  open = true;
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  UIComponent *list = h.find("menu_list");
+  CHECK(list != nullptr);
+  if (!list)
+    return;
+  auto panel = UICollectionHolder::getEntityForID(list->id);
+  CHECK(panel->has<HasShadow>());
+  if (panel->has<HasShadow>()) {
+    CHECK(panel->get<HasShadow>().shadow.style == ShadowStyle::Soft);
+    CHECK_APPROX(panel->get<HasShadow>().shadow.blur_radius, 14.f);
+  }
+  CHECK(shadowed_entities() == 1);
+}
+
+TEST(popover_shadow_lands_on_the_panel_not_its_content) {
+  ImmTestHarness h;
+  bool open = true;
+  h.begin_frame();
+  auto pop = popover(h.context(), mk(h.root(), 0),
+                     RectangleType{100, 100, 120, 30}, open,
+                     overlay::Placement::Below,
+                     ComponentConfig{}
+                         .with_size(ComponentSize{pixels(220), pixels(130)})
+                         .with_hard_shadow(5.f, 5.f, Color{0, 0, 0, 140}));
+  CHECK(pop);
+  if (pop)
+    button(h.context(), mk(pop.ent(), 0),
+           ComponentConfig{}
+               .with_label("Apply")
+               .with_size(ComponentSize{pixels(120), pixels(32)}));
+  h.layout_only();
+  UIComponent *panel_ui = h.find("popover_panel");
+  CHECK(panel_ui != nullptr);
+  if (!panel_ui)
+    return;
+  CHECK(UICollectionHolder::getEntityForID(panel_ui->id)->has<HasShadow>());
+  CHECK(shadowed_entities() == 1);
+}
+
+TEST(removing_the_menu_shadow_clears_the_reused_panel) {
+  ImmTestHarness h;
+  bool open = true;
+  auto emit = [&](bool shadow) {
+    ComponentConfig config =
+        ComponentConfig{}.with_size(ComponentSize{pixels(180), pixels(28)});
+    if (shadow)
+      config.with_hard_shadow(6.f, 6.f);
+    return context_menu(h.context(), mk(h.root(), 0), sample(),
+                        Vector2Type{100, 100}, open, config);
+  };
+  h.begin_frame();
+  emit(true);
+  h.layout_only();
+  CHECK(shadowed_entities() == 1);
+  const EntityID panel_id = h.find("menu_list")->id;
+
+  h.begin_frame();
+  emit(false);
+  h.layout_only();
+  CHECK(h.find("menu_list") != nullptr);
+  CHECK(h.find("menu_list")->id == panel_id);
+  CHECK(shadowed_entities() == 0);
+}
+
 int main() { return ui_test::run_registered_tests("menu"); }
