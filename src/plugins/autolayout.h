@@ -1935,10 +1935,10 @@ struct AutoLayout {
       // accumulated grid snapping across many children
       constexpr float BASE_WRAP_TOLERANCE = 4.0f;
       bool should_warn_wrap_column =
-          is_column &&
+          is_column && sy > 0.f &&
           (cy + offy > sy + accumulated_snap_tolerance_y + BASE_WRAP_TOLERANCE);
       bool should_warn_wrap_row =
-          is_row &&
+          is_row && sx > 0.f &&
           (cx + offx > sx + accumulated_snap_tolerance_x + BASE_WRAP_TOLERANCE);
       if ((should_warn_wrap_column || should_warn_wrap_row) &&
           !is_scroll_view) {
@@ -2076,11 +2076,11 @@ struct AutoLayout {
       float margin_x = child.computed_margin[Axis::X];
       float margin_y = child.computed_margin[Axis::Y];
       bool overflows_x =
-          !suppress_x && child_end_x > sx + margin_x +
+          !suppress_x && sx > 0.f && child_end_x > sx + margin_x +
                                            accumulated_snap_tolerance_x +
                                            BASE_OVERFLOW_TOLERANCE;
       bool overflows_y =
-          !suppress_y && child_end_y > sy + margin_y +
+          !suppress_y && sy > 0.f && child_end_y > sy + margin_y +
                                            accumulated_snap_tolerance_y +
                                            BASE_OVERFLOW_TOLERANCE;
       if ((overflows_x || overflows_y) && !is_scroll_view) {
