@@ -13,12 +13,14 @@
 
 namespace afterhours::storage {
 
-enum class DecodeStatus { Ok, Migrated, Corrupt, TooNew };
+enum class DecodeStatus { Ok, Migrated, Legacy, Rejected, Corrupt, TooNew };
 
 inline const char *to_string(DecodeStatus status) {
   switch (status) {
   case DecodeStatus::Ok: return "Ok";
   case DecodeStatus::Migrated: return "Migrated";
+  case DecodeStatus::Legacy: return "Legacy";
+  case DecodeStatus::Rejected: return "Rejected";
   case DecodeStatus::Corrupt: return "Corrupt";
   case DecodeStatus::TooNew: return "TooNew";
   }
@@ -33,9 +35,12 @@ template <typename T> struct DecodeResult {
   std::string message;
 
   [[nodiscard]] bool ok() const {
-    return status == DecodeStatus::Ok || status == DecodeStatus::Migrated;
+    return status == DecodeStatus::Ok || status == DecodeStatus::Migrated ||
+           status == DecodeStatus::Legacy;
   }
-  [[nodiscard]] bool migrated() const { return status == DecodeStatus::Migrated; }
+  [[nodiscard]] bool migrated() const {
+    return status == DecodeStatus::Migrated || status == DecodeStatus::Legacy;
+  }
 };
 
 namespace detail {
@@ -81,6 +86,7 @@ public:
   using DecodeFn = std::function<std::optional<T>(std::string_view)>;
   using MigrationFn =
       std::function<std::optional<std::string>(std::string_view)>;
+  using ValidateFn = std::function<std::optional<std::string>(const T &)>;
 
   Codec(int current_version, EncodeFn encode, DecodeFn decode)
       : version(current_version), encode_fn(std::move(encode)),
@@ -110,6 +116,24 @@ public:
     return *this;
   }
 
+  Codec &legacy_decode(DecodeFn fn) {
+    if (!fn)
+      throw std::invalid_argument("storage::Codec: empty legacy decoder");
+    if (legacy_fn)
+      throw std::invalid_argument("storage::Codec: duplicate legacy decoder");
+    legacy_fn = std::move(fn);
+    return *this;
+  }
+
+  Codec &validate(ValidateFn fn) {
+    if (!fn)
+      throw std::invalid_argument("storage::Codec: empty validator");
+    if (validate_fn)
+      throw std::invalid_argument("storage::Codec: duplicate validator");
+    validate_fn = std::move(fn);
+    return *this;
+  }
+
   [[nodiscard]] int current_version() const { return version; }
 
   [[nodiscard]] std::string encode(const T &value) const {
@@ -132,6 +156,15 @@ public:
 
     const auto env = detail::parse_envelope(text);
     if (!env.error.empty()) {
+      if (legacy_fn && !text.starts_with(detail::MAGIC)) {
+        auto value = legacy_fn(text);
+        if (!value) {
+          result.message = "legacy decoder rejected the unversioned input";
+          return result;
+        }
+        return finish(std::move(result), std::move(*value),
+                      DecodeStatus::Legacy);
+      }
       result.message = std::string(env.error);
       return result;
     }
@@ -165,17 +198,30 @@ public:
       result.message = "payload rejected by the current decoder";
       return result;
     }
-    result.value = std::move(*value);
-    result.status = env.version == version ? DecodeStatus::Ok
-                                           : DecodeStatus::Migrated;
-    return result;
+    return finish(std::move(result), std::move(*value),
+                  env.version == version ? DecodeStatus::Ok
+                                         : DecodeStatus::Migrated);
   }
 
 private:
+  [[nodiscard]] DecodeResult<T> finish(DecodeResult<T> result, T value,
+                                       DecodeStatus status) const {
+    if (auto p = validate_fn ? validate_fn(value) : std::nullopt) {
+      result.status = DecodeStatus::Rejected;
+      result.message = std::move(*p);
+      return result;
+    }
+    result.value = std::move(value);
+    result.status = status;
+    return result;
+  }
+
   int version;
   EncodeFn encode_fn;
   DecodeFn decode_fn;
   std::map<int, MigrationFn> migration_map;
+  DecodeFn legacy_fn;
+  ValidateFn validate_fn;
 };
 
 inline Codec<std::string> make_string_codec(
