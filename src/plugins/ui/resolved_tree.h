@@ -15,20 +15,14 @@ namespace ui {
 namespace detail {
 
 // Epoch: dormant child keeps old parent otherwise.
-inline std::uint64_t &resolved_tree_epoch() {
-  static std::uint64_t epoch = 0;
-  return epoch;
-}
+inline std::uint64_t resolved_tree_epoch = 0;
 
-inline void begin_resolved_tree_snapshot() {
-  if (++resolved_tree_epoch() == 0)
-    ++resolved_tree_epoch();
-}
+inline void begin_resolved_tree_snapshot() { ++resolved_tree_epoch; }
 
 // Handles, not reused ids; always on.
 inline void snapshot_and_clear_children(Entity &entity, UIComponent &cmp) {
-  const std::uint64_t epoch = resolved_tree_epoch();
-  auto &snapshot = cmp.resolved_tree_;
+  const std::uint64_t epoch = resolved_tree_epoch;
+  auto &snapshot = cmp.resolved_tree;
   snapshot.children.clear();
   snapshot.children.reserve(cmp.children.size());
   snapshot.children_epoch = epoch;
@@ -43,7 +37,7 @@ inline void snapshot_and_clear_children(Entity &entity, UIComponent &cmp) {
       continue;
     snapshot.children.push_back(handle);
     // Two parents: last wins.
-    auto &child_snapshot = child.asE().get<UIComponent>().resolved_tree_;
+    auto &child_snapshot = child.asE().get<UIComponent>().resolved_tree;
     child_snapshot.parent = self;
     child_snapshot.parent_epoch = epoch;
   }
@@ -61,8 +55,8 @@ inline std::vector<EntityID> resolved_children(EntityID id) {
   OptEntity entity = UICollectionHolder::getEntityForID(id);
   if (!entity.valid() || !detail::live_ui_entity(entity.asE()))
     return out;
-  const auto &snapshot = entity.asE().get<UIComponent>().resolved_tree_;
-  if (snapshot.children_epoch != detail::resolved_tree_epoch())
+  const auto &snapshot = entity.asE().get<UIComponent>().resolved_tree;
+  if (snapshot.children_epoch != detail::resolved_tree_epoch)
     return out;
   out.reserve(snapshot.children.size());
   for (EntityHandle handle : snapshot.children) {
@@ -77,8 +71,8 @@ inline std::optional<EntityID> resolved_parent(EntityID id) {
   OptEntity entity = UICollectionHolder::getEntityForID(id);
   if (!entity.valid() || !detail::live_ui_entity(entity.asE()))
     return std::nullopt;
-  const auto &snapshot = entity.asE().get<UIComponent>().resolved_tree_;
-  if (snapshot.parent_epoch != detail::resolved_tree_epoch())
+  const auto &snapshot = entity.asE().get<UIComponent>().resolved_tree;
+  if (snapshot.parent_epoch != detail::resolved_tree_epoch)
     return std::nullopt;
   OptEntity parent = UICollectionHolder::resolve(snapshot.parent);
   if (!parent.valid() || !detail::live_ui_entity(parent.asE()))

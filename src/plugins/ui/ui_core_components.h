@@ -143,7 +143,7 @@ struct UIComponent : BaseComponent {
     EntityHandle parent = EntityHandle::invalid();
     std::uint64_t parent_epoch = 0;
   };
-  ResolvedTreeSnapshot resolved_tree_;
+  ResolvedTreeSnapshot resolved_tree;
 
   std::string font_name = UNSET_FONT;
   Size font_size = pixels(50.f);
