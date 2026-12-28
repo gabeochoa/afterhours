@@ -377,13 +377,20 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return entity_has<HasTray>(parent) ? parent : ROOT;
   }
 
+  template <typename C>
+  [[nodiscard]] EntityID nearest_with(EntityID id, bool include_self) const {
+    EntityID cur = include_self ? id : ui_parent_of(id);
+    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
+      if (entity_has<C>(cur))
+        return cur;
+      cur = ui_parent_of(cur);
+    }
+    return ROOT;
+  }
+
   // Ancestors only, so a clickable group root stays its own stop.
   [[nodiscard]] EntityID nearest_focus_group(EntityID id) const {
-    EntityID cur = id;
-    for (int depth = 0; depth < 64 && (cur = ui_parent_of(cur)) >= 0; ++depth)
-      if (entity_has<FocusGroup>(cur))
-        return cur;
-    return ROOT;
+    return nearest_with<FocusGroup>(id, false);
   }
 
   void set_focus(EntityID id, FocusSource src = FocusSource::Explicit,
@@ -779,19 +786,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   }
 
   [[nodiscard]] EntityID nearest_focus_scope(EntityID id) const {
-    EntityID cur = id;
-    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
-      OptEntity opt = UICollectionHolder::getEntityForID(cur);
-      if (!opt.valid())
-        return ROOT;
-      Entity &e = opt.asE();
-      if (e.template has<FocusScope>())
-        return e.id;
-      if (!e.template has<UIComponent>())
-        return ROOT;
-      cur = e.get<UIComponent>().parent;
-    }
-    return ROOT;
+    return nearest_with<FocusScope>(id, true);
   }
 
   [[nodiscard]] std::vector<EntityID>
