@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config.h"
+#include "glsl_es.h"
 #include "graphics_common.h"
 #include "shader_failures.h"
 #include "window_helpers.h"
@@ -285,6 +286,22 @@ inline void note_load(const std::string &name, const std::string &vertex,
           : "backend returned a fallback shader instead of the requested one "
             "(link failed or a source was missing; see backend log)");
 }
+#if defined(__EMSCRIPTEN__) && defined(AFTER_HOURS_USE_RAYLIB)
+// Problems logged, source still compiled: the error names the game line.
+inline std::string web_stage(const char *code, glsl::Stage stage,
+                             const std::string &name) {
+  if (!code) return {};
+  auto transformed = glsl::to_es300(code, stage);
+  for (const auto &problem : transformed.problems)
+    log_warn("shader '{}': {}", name, problem);
+  return std::move(transformed.source);
+}
+inline std::string read_stage(const char *path) {
+  if (!path) return {};
+  std::ifstream in(path);
+  return {std::istreambuf_iterator<char>(in), {}};
+}
+#endif
 } // namespace shader_detail
 
 // The loaders below return exactly what the backend returned, fallback and
@@ -298,7 +315,17 @@ inline ShaderType load_shader_named(const std::string &name,
                                     const char *fsFileName) {
   const std::string problem =
       shader_detail::missing_stages(vsFileName, fsFileName);
+#if defined(__EMSCRIPTEN__) && defined(AFTER_HOURS_USE_RAYLIB)
+  // Raylib would read the files itself and hand desktop GLSL to WebGL2.
+  const std::string vs = shader_detail::web_stage(
+      shader_detail::read_stage(vsFileName).c_str(), glsl::Stage::Vertex, name);
+  const std::string fs = shader_detail::web_stage(
+      shader_detail::read_stage(fsFileName).c_str(), glsl::Stage::Fragment, name);
+  ShaderType shader = PlatformAPI::load_shader_from_memory(
+      vsFileName ? vs.c_str() : nullptr, fsFileName ? fs.c_str() : nullptr);
+#else
   ShaderType shader = PlatformAPI::load_shader(vsFileName, fsFileName);
+#endif
   shader_detail::note_load(
       name.empty() ? (fsFileName ? fsFileName
                                  : (vsFileName ? vsFileName : "<default shader>"))
@@ -323,7 +350,16 @@ inline void set_shader_value(ShaderType &shader, int locIndex, const void *value
 inline ShaderType load_shader_from_memory_named(const std::string &name,
                                                 const char *vsCode,
                                                 const char *fsCode) {
+#if defined(__EMSCRIPTEN__) && defined(AFTER_HOURS_USE_RAYLIB)
+  const std::string vs =
+      shader_detail::web_stage(vsCode, glsl::Stage::Vertex, name);
+  const std::string fs =
+      shader_detail::web_stage(fsCode, glsl::Stage::Fragment, name);
+  ShaderType shader = PlatformAPI::load_shader_from_memory(
+      vsCode ? vs.c_str() : nullptr, fsCode ? fs.c_str() : nullptr);
+#else
   ShaderType shader = PlatformAPI::load_shader_from_memory(vsCode, fsCode);
+#endif
   shader_detail::note_load(
       name.empty() ? ((vsCode || fsCode) ? "<memory shader>"
                                          : "<default shader>")
