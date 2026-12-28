@@ -10,7 +10,7 @@
 
 namespace afterhours {
 
-inline void begin_3d(Camera3D &cam) {
+inline void begin_3d(const Camera3D &cam) {
   const float aspect = raylib::GetScreenHeight() > 0
                            ? static_cast<float>(raylib::GetScreenWidth()) /
                                  static_cast<float>(raylib::GetScreenHeight())
@@ -99,7 +99,7 @@ inline void draw_triangle_3d(Vector3Type v1, Vector3Type v2, Vector3Type v3,
   raylib::DrawTriangle3D(v1, v2, v3, c);
 }
 
-inline void draw_billboard(Camera3D &cam, TextureType texture,
+inline void draw_billboard(const Camera3D &cam, TextureType texture,
                            Vector3Type position, float size, Color tint) {
   capture::record("billboard",
                   RectangleType{position.x - size / 2, position.z - size / 2,
@@ -108,7 +108,7 @@ inline void draw_billboard(Camera3D &cam, TextureType texture,
   raylib::DrawBillboard(cam, texture, position, size, tint);
 }
 
-inline void draw_billboard_rec(Camera3D &cam, TextureType texture,
+inline void draw_billboard_rec(const Camera3D &cam, TextureType texture,
                                RectangleType source, Vector3Type position,
                                Vector2Type size, Color tint) {
   capture::record("billboard",
@@ -118,7 +118,7 @@ inline void draw_billboard_rec(Camera3D &cam, TextureType texture,
   raylib::DrawBillboardRec(cam, texture, source, position, size, tint);
 }
 
-inline void draw_billboard_pro(Camera3D &cam, TextureType texture,
+inline void draw_billboard_pro(const Camera3D &cam, TextureType texture,
                                RectangleType source, Vector3Type position,
                                Vector3Type up, Vector2Type size,
                                Vector2Type origin, float rotation,
