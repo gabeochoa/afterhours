@@ -3,6 +3,8 @@
 #include "config.h"
 #include "frame_loop.h"
 #include "mouse_edges.h"
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <concepts>
 #include <cstdint>
@@ -146,13 +148,8 @@ concept ColorLike = requires(C c) {
 namespace afterhours::graphics {
 
 inline int normalize_msaa_samples(int samples) {
-  if (samples <= 1)
-    return 1;
-  if (samples <= 2)
-    return 2;
-  if (samples <= 4)
-    return 4;
-  return 8;
+  return static_cast<int>(std::bit_ceil(
+      static_cast<unsigned>(std::clamp(samples, 1, 8))));
 }
 
 struct Config {
