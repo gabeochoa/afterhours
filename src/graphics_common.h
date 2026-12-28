@@ -380,7 +380,7 @@ inline PresentedFrame presented_frame(int canvas_w, int canvas_h, int window_w,
   pf.dest_y = static_cast<float>((window_h - dest_h) / 2);
   pf.dest_w = static_cast<float>(dest_w);
   pf.dest_h = static_cast<float>(dest_h);
-  pf.scale = dest_w > 0 ? static_cast<float>(canvas_w) / dest_w : 1.f;
+  pf.scale = dest_w > 0 ? static_cast<float>(canvas_w) / static_cast<float>(dest_w) : 1.f;
   return pf;
 }
 

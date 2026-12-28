@@ -174,9 +174,9 @@ inline GradientPolygon rounded_gradient_polygon(RectangleType rect,
   const float radius =
       (roundness > 0.f ? std::min(roundness, 1.f) : 0.f) * shorter * 0.5f;
   const int steps = std::clamp(segments <= 0 ? 8 : segments, 4, 64);
-  const std::array<int, 4> bits{2, 0, 1, 3}; // TR, BR, BL, TL
+  const std::array<size_t, 4> bits{2, 0, 1, 3}; // TR, BR, BL, TL
   GradientPolygon polygon;
-  for (int corner = 0; corner < 4; ++corner) {
+  for (size_t corner = 0; corner < 4; ++corner) {
     const float r = corners.test(bits[corner]) ? radius : 0.f;
     const bool right = corner < 2;
     const bool bottom = corner == 1 || corner == 2;
@@ -184,8 +184,8 @@ inline GradientPolygon rounded_gradient_polygon(RectangleType rect,
                              rect.y + (bottom ? rect.height - r : r)};
     const int count = r > 0.f ? steps : 1;
     for (int step = 0; step <= count; ++step) {
-      const float angle = (static_cast<float>(corner - 1) +
-                           static_cast<float>(step) / count) *
+      const float angle = (static_cast<float>(corner) - 1.f +
+                           static_cast<float>(step) / static_cast<float>(count)) *
                           PI * 0.5f;
       polygon.push(Vector2Type{center.x + r * std::cos(angle),
                                center.y + r * std::sin(angle)});
