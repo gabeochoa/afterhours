@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+#include "../core/hash.h"
+
 namespace afterhours {
 namespace deterministic_clock {
 
@@ -29,13 +31,6 @@ inline bool& has_seed_slot() {
 inline double& elapsed_slot() {
     static double elapsed = 0.0;
     return elapsed;
-}
-
-inline uint64_t splitmix64(uint64_t x) {
-    x += 0x9e3779b97f4a7c15ULL;
-    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-    return x ^ (x >> 31);
 }
 
 }  // namespace detail
@@ -67,7 +62,7 @@ inline double seconds() { return detail::elapsed_slot(); }
 // No seed is a real answer here, distinct from seeding with any value.
 inline std::optional<uint64_t> try_seed_for(uint64_t salt) {
     if (!detail::has_seed_slot()) return std::nullopt;
-    return detail::splitmix64(detail::seed_slot() ^ salt);
+    return splitmix64(detail::seed_slot() ^ salt);
 }
 
 inline std::optional<uint64_t> try_seed_for(std::string_view label) {
@@ -82,7 +77,7 @@ inline std::optional<uint64_t> try_seed_for(std::string_view label) {
 // Convenience form for callers that always want a stream; it falls back to a
 // documented base when nothing was seeded.
 inline uint64_t seed_for(uint64_t salt) {
-    return try_seed_for(salt).value_or(detail::splitmix64(1337ULL ^ salt));
+    return try_seed_for(salt).value_or(splitmix64(1337ULL ^ salt));
 }
 
 inline uint64_t seed_for(std::string_view label) {
