@@ -404,16 +404,14 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
              disabled = config.disabled](Entity &ent, int dir) {
     if (disabled && opted_in)
       return;
-    const bool shift = full_keys && (input::is_key_down(keys::LEFT_SHIFT) ||
-                                     input::is_key_down(keys::RIGHT_SHIFT));
+    const bool shift =
+        full_keys && (input::get_current_modifiers() & input::KeyChord::MOD_SHIFT);
     const float step = (full_keys ? key_step : 0.01f) * (shift ? 10.f : 1.f);
     apply_slider_value(ent, sliderState.value + (dir < 0 ? -step : step));
   };
   if (full_keys && ctx.has_focus(slider_bg.id) &&
       ctx.is_input_allowed(slider_bg.id)) {
-    const auto pressed = [](int key) {
-      return input::is_key_pressed(key) || input::is_key_pressed_repeat(key);
-    };
+    const auto pressed = input::is_key_pressed_or_repeat;
     if (pressed(keys::HOME))
       apply_slider_value(slider_bg, 0.f);
     else if (pressed(keys::END))
