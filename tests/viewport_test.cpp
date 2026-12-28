@@ -76,15 +76,40 @@ TEST(window_and_content_round_trip) {
   }
 }
 
-// A cursor over a bar is outside the content, and reporting a clamped
-// in-content position there would be a lie. Matches what get_mouse_position
-// always did.
-TEST(a_point_on_a_bar_is_returned_unchanged) {
+TEST(a_point_on_a_bar_maps_outside_the_content) {
   set_content_resolution(1280, 720);
-  const auto p = Vector2Type{10.f, 400.f}; // inside the left pillar
-  const auto mapped = window_manager::window_to_content(p, 2000, 720);
-  CHECK(near(mapped.x, p.x));
-  CHECK(near(mapped.y, p.y));
+  const auto left = window_manager::window_to_content({10.f, 400.f}, 2000, 720);
+  CHECK(left.x < 0.f);
+  CHECK(near(left.x, -350.f));
+  CHECK(near(left.y, 400.f));
+  const auto right =
+      window_manager::window_to_content({1990.f, 400.f}, 2000, 720);
+  CHECK(right.x > 1280.f);
+  const auto back = window_manager::content_to_window(left, 2000, 720);
+  CHECK(near(back.x, 10.f));
+  CHECK(near(back.y, 400.f));
+  const auto scaled =
+      window_manager::window_to_content({0.f, 0.f}, 2560, 1080);
+  CHECK(scaled.x < 0.f);
+}
+
+TEST(a_delta_takes_the_scale_and_never_the_offset) {
+  set_content_resolution(1280, 720);
+  const auto same = window_manager::window_delta_to_content({30.f, -12.f}, 2000, 720);
+  CHECK(near(same.x, 30.f));
+  CHECK(near(same.y, -12.f));
+  const auto big = window_manager::window_delta_to_content({100.f, 40.f}, 2560, 1440);
+  CHECK(near(big.x, 50.f));
+  CHECK(near(big.y, 20.f));
+  const auto back = window_manager::content_delta_to_window(big, 2560, 1440);
+  CHECK(near(back.x, 100.f));
+  CHECK(near(back.y, 40.f));
+  const Vector2Type at{900.f, 500.f};
+  const Vector2Type moved{at.x + 100.f, at.y + 40.f};
+  const auto a = window_manager::window_to_content(at, 2560, 1440);
+  const auto b = window_manager::window_to_content(moved, 2560, 1440);
+  CHECK(near(b.x - a.x, big.x));
+  CHECK(near(b.y - a.y, big.y));
 }
 
 // No resolution registered means no letterbox, so an app that does not use one
