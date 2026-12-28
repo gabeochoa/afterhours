@@ -203,28 +203,20 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
     list.ent().template get<HasColor>().skip_hover_override = true;
 
   Size row_pad_left = spacing_to_size(Spacing::sm);
-  Size row_pad_top = spacing_to_size(Spacing::sm);
   if (const auto *def = UIStylingDefaults::get().find_component_config(
           ComponentType::Button)) {
     if (def->padding.left.dim != Dim::None)
       row_pad_left = def->padding.left;
-    if (def->padding.top.dim != Dim::None)
-      row_pad_top = def->padding.top;
   }
   if (!config.padding_is_default) {
     if (config.padding.left.dim != Dim::None)
       row_pad_left = config.padding.left;
-    if (config.padding.top.dim != Dim::None)
-      row_pad_top = config.padding.top;
   }
   const auto scaling =
       ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode);
   const float row_pad = resolve_to_pixels(row_pad_left, ctx.screen_height,
                                           scaling, ctx.theme.ui_scale,
                                           ctx.screen_height);
-  const float row_pad_y = resolve_to_pixels(row_pad_top, ctx.screen_height,
-                                            scaling, ctx.theme.ui_scale,
-                                            ctx.screen_height);
 
   int chosen = kNoMenuSelection;
   int index = 0;
@@ -304,8 +296,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                                        pixels(item_h)})
               .without_border()
               .with_transparent_bg()
-              .with_absolute_position(width - gutter - bw - row_pad,
-                                      -row_pad_y)
+              .with_absolute_position(width - gutter - bw, 0.f)
               .with_label(item.shortcut)
               .with_alignment(TextAlignment::Right)
               .with_custom_text_color(
@@ -331,7 +322,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
           ComponentConfig::inherit_from(config,
                                         fmt::format("menu_mark_{}", index))
               .with_size(ComponentSize{pixels(item_h), pixels(item_h)})
-              .with_absolute_position(-row_pad, -row_pad_y)
+              .with_absolute_position(0.f, 0.f)
               .without_border()
               .with_transparent_bg()
               .with_ignore_pointer_events()

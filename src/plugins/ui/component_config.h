@@ -58,7 +58,7 @@ struct SliderStyle {
   Size handle_size = pixels(16.f);
   Size track_thickness = pixels(8.f);
 };
-enum struct IconPosition { Left, Right };
+enum struct IconPosition { Left, Right, Center };
 
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;
@@ -84,6 +84,7 @@ struct ComponentConfig {
   SelfAlign self_align = SelfAlign::Auto;
   FlexWrap flex_wrap = FlexWrap::NoWrap;
   bool debug_wrap = false;
+  bool flex_direction_is_explicit = false;
   Size flex_gap = pixels(0.0f); // Spacing between children (CSS gap)
   bool clip_children = false;   // Enable scissor clipping for children
   bool draggable_children =
@@ -187,6 +188,7 @@ struct ComponentConfig {
   std::optional<Size> tooltip_font_size;
   float tooltip_padding = 8.f;
   float tooltip_gap = 4.f;
+  std::optional<TooltipStyle> tooltip_style;
   RenderPrimitive::DrawCallback on_draw_bg;
   RenderPrimitive::DrawCallback on_draw_fg;
   RenderPrimitive::CustomDrawFn on_draw_over;
@@ -432,7 +434,8 @@ struct ComponentConfig {
     return *this;
   }
 
-  // Icon APIs for icon+text buttons
+  // Icon for button, div, label, sprite and image. Center suits an
+  // icon-only tab or stamp; with_icon_size overrides the 60%-of-height fit.
   ComponentConfig &with_icon(texture_manager::Texture texture,
                              texture_manager::Rectangle source_rect) {
     icon_texture = texture;
@@ -730,6 +733,16 @@ struct ComponentConfig {
     tooltip_gap = gap;
     return *this;
   }
+  ComponentConfig &with_tooltip_style(TooltipStyle style) {
+    tooltip_style = style;
+    return *this;
+  }
+  ComponentConfig &with_tooltip_corner_radius(float radius) {
+    if (!tooltip_style)
+      tooltip_style = TooltipStyle{};
+    tooltip_style->corner_radius = radius;
+    return *this;
+  }
   // Hit rule for overlaps: highest layer wins; on a tie the element later
   // in tree (paint) order wins -- so a close-x button drawn after its tab,
   // or nested inside it, takes the click.
@@ -943,6 +956,7 @@ struct ComponentConfig {
   }
   ComponentConfig &with_flex_direction(FlexDirection dir) {
     flex_direction = dir;
+    flex_direction_is_explicit = true;
     return *this;
   }
   ComponentConfig &with_justify_content(JustifyContent jc) {
@@ -1521,8 +1535,12 @@ struct ComponentConfig {
       merged.is_absolute = overrides.is_absolute;
     if (overrides.absolute_anchor != AbsoluteAnchor::LeadingTop)
       merged.absolute_anchor = overrides.absolute_anchor;
-    if (overrides.flex_direction != FlexDirection::Column)
+    if (overrides.flex_direction_is_explicit ||
+        overrides.flex_direction != FlexDirection::Column) {
       merged.flex_direction = overrides.flex_direction;
+      merged.flex_direction_is_explicit =
+          overrides.flex_direction_is_explicit;
+    }
     if (overrides.render_layer != 0)
       merged.render_layer = overrides.render_layer;
     if (overrides.render_layer_offset != 0)
@@ -1535,6 +1553,10 @@ struct ComponentConfig {
       merged.tooltip_padding = overrides.tooltip_padding;
       merged.tooltip_gap = overrides.tooltip_gap;
     }
+    // Outside the text check: styling a tooltip the base config declared is
+    // the ordinary case for an override.
+    if (overrides.tooltip_style.has_value())
+      merged.tooltip_style = overrides.tooltip_style;
     if (!overrides.debug_name.empty())
 if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.debug_name;
     if (overrides.has_accessible_override())

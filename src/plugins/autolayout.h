@@ -1928,7 +1928,15 @@ struct AutoLayout {
 
       // Dont worry about any children that are absolutely positioned
       if (child.absolute) {
-        resolve_absolute_rel(child, container_w, container_h);
+        // A button's absolute children measure from its box, not inside
+        // its padding. Both resolves below must use this pair.
+        const float absolute_w = widget.absolute_children_use_box
+                                     ? widget.computed[Axis::X]
+                                     : container_w;
+        const float absolute_h = widget.absolute_children_use_box
+                                     ? widget.computed[Axis::Y]
+                                     : container_h;
+        resolve_absolute_rel(child, absolute_w, absolute_h);
         compute_relative_positions(child);
         // Again, now that the child's size is really final. A wrapped
         // children()-sized box only learns its height while its own children
@@ -1937,7 +1945,7 @@ struct AutoLayout {
         // up off by half of whatever it grew. Descendants are still relative
         // to the child here -- compute_rect_bounds adds the parent offset
         // later -- so moving the child now moves the whole subtree with it.
-        resolve_absolute_rel(child, container_w, container_h);
+        resolve_absolute_rel(child, absolute_w, absolute_h);
         continue;
       }
 
@@ -2204,11 +2212,13 @@ struct AutoLayout {
       UIComponent &parent = cmp(widget.parent);
       // Include parent's position, margin, AND padding to position child
       // within parent's content area (after padding)
+      const bool from_box =
+          widget.absolute && parent.absolute_children_use_box;
       offset = Vector2Type{
           parent.computed_rel[Axis::X] + parent.computed_margin[Axis::left] +
-              parent.computed_padd[Axis::left],
+              (from_box ? 0.f : parent.computed_padd[Axis::left]),
           parent.computed_rel[Axis::Y] + parent.computed_margin[Axis::top] +
-              parent.computed_padd[Axis::top],
+              (from_box ? 0.f : parent.computed_padd[Axis::top]),
       };
       widget.computed_rel[Axis::X] += offset.x;
       widget.computed_rel[Axis::Y] += offset.y;
@@ -2295,10 +2305,14 @@ struct AutoLayout {
         UIComponent &parent = al.cmp(widget.parent);
         al.resolve_absolute_rel(
             widget,
-            fmaxf(0.f,
-                  parent.computed[Axis::X] - parent.computed_padd[Axis::X]),
-            fmaxf(0.f,
-                  parent.computed[Axis::Y] - parent.computed_padd[Axis::Y]));
+            parent.absolute_children_use_box
+                ? parent.computed[Axis::X]
+                : fmaxf(0.f, parent.computed[Axis::X] -
+                                  parent.computed_padd[Axis::X]),
+            parent.absolute_children_use_box
+                ? parent.computed[Axis::Y]
+                : fmaxf(0.f, parent.computed[Axis::Y] -
+                                  parent.computed_padd[Axis::Y]));
       } else if (widget.absolute) {
         widget.computed_rel[Axis::X] = widget.absolute_pos_x;
         widget.computed_rel[Axis::Y] = widget.absolute_pos_y;
