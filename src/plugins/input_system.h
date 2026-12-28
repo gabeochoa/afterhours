@@ -373,39 +373,8 @@ struct input : developer::Plugin {
     }
 
     static std::string icon_for_button(const GamepadButton input) {
-        switch (input) {
-            case raylib::GAMEPAD_BUTTON_LEFT_FACE_UP:
-                return "xbox_dpad_up";
-            case raylib::GAMEPAD_BUTTON_LEFT_FACE_RIGHT:
-                return "xbox_dpad_right";
-            case raylib::GAMEPAD_BUTTON_LEFT_FACE_DOWN:
-                return "xbox_dpad_down";
-            case raylib::GAMEPAD_BUTTON_LEFT_FACE_LEFT:
-                return "xbox_dpad_left";
-            case raylib::GAMEPAD_BUTTON_RIGHT_FACE_UP:
-                // return "PS3: Triangle, Xbox: Y";
-                // TODO for now just use the xbox ones
-                return "xbox_button_color_y";
-            case raylib::GAMEPAD_BUTTON_RIGHT_FACE_LEFT:
-                // return "PS3: Square, Xbox: X";
-                return "xbox_button_color_x";
-            case raylib::GAMEPAD_BUTTON_RIGHT_FACE_DOWN:
-                // return "PS3: Cross, Xbox: A";
-                return "xbox_button_color_a";
-            case raylib::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT:
-                // return "PS3: Circle, Xbox: B";
-                return "xbox_button_color_b";
-            case raylib::GAMEPAD_BUTTON_MIDDLE_LEFT:
-                return "xbox_button_view";
-            case raylib::GAMEPAD_BUTTON_MIDDLE:
-                return "xbox_guide";
-            case raylib::GAMEPAD_BUTTON_MIDDLE_RIGHT:
-                return "xbox_button_menu";
-            default:
-                log_warn("Missing icon for button {}",
-                         magic_enum::enum_name(input));
-                return std::string(magic_enum::enum_name(input));
-        }
+        return prompt_icons::icon_for_button(
+            static_cast<int>(input), prompt_icons::ControllerKind::Xbox);
     }
 
     static prompt_icons::ControllerKind controller_kind(
