@@ -289,18 +289,6 @@ struct UIComponent : BaseComponent {
   }
 
 private:
-  static bool same_size(const Size &a, const Size &b) {
-    return a.dim == b.dim && a.value == b.value &&
-           a.strictness == b.strictness &&
-           a.screen_reference == b.screen_reference &&
-           a.adaptive_pixels == b.adaptive_pixels;
-  }
-
-  void set_size_slot(Size &slot, Size s) {
-    if (!same_size(slot, s))
-      size_dirty = true;
-    slot = s;
-  }
   template <typename T> void set_field(T &slot, T value) {
     if (slot != value)
       size_dirty = true;
@@ -309,55 +297,55 @@ private:
 
 public:
   auto &set_desired_width(Size s) {
-    set_size_slot(desired[Axis::X], s);
+    set_field(desired[Axis::X], s);
     return *this;
   }
 
   auto &set_desired_height(Size s) {
-    set_size_slot(desired[Axis::Y], s);
+    set_field(desired[Axis::Y], s);
     return *this;
   }
 
   auto &set_min_width(Size s) {
-    set_size_slot(min_size[Axis::X], s);
+    set_field(min_size[Axis::X], s);
     return *this;
   }
 
   auto &set_max_width(Size s) {
-    set_size_slot(max_size[Axis::X], s);
+    set_field(max_size[Axis::X], s);
     return *this;
   }
 
   auto &set_min_height(Size s) {
-    set_size_slot(min_size[Axis::Y], s);
+    set_field(min_size[Axis::Y], s);
     return *this;
   }
 
   auto &set_max_height(Size s) {
-    set_size_slot(max_size[Axis::Y], s);
+    set_field(max_size[Axis::Y], s);
     return *this;
   }
 
   auto &set_desired_margin(Size s, Axis axis) {
     if (axis == Axis::X) {
-      set_size_slot(desired_margin[Axis::left], s);
-      set_size_slot(desired_margin[Axis::right], s);
+      set_field(desired_margin[Axis::left], s);
+      set_field(desired_margin[Axis::right], s);
       return *this;
     }
     if (axis == Axis::Y) {
-      set_size_slot(desired_margin[Axis::top], s);
-      set_size_slot(desired_margin[Axis::bottom], s);
+      set_field(desired_margin[Axis::top], s);
+      set_field(desired_margin[Axis::bottom], s);
       return *this;
     }
-    set_size_slot(desired_margin[axis], s);
+    set_field(desired_margin[axis], s);
     return *this;
   }
 
   auto &set_desired_margin(Margin margin) {
-    set_size_slot(desired_margin[Axis::top], margin.top);
-    set_size_slot(desired_margin[Axis::left], margin.left);
-    set_size_slot(desired_margin[Axis::bottom], margin.bottom);
-    set_size_slot(desired_margin[Axis::right], margin.right);
+    set_field(desired_margin[Axis::top], margin.top);
+    set_field(desired_margin[Axis::left], margin.left);
+    set_field(desired_margin[Axis::bottom], margin.bottom);
+    set_field(desired_margin[Axis::right], margin.right);
     return *this;
   }
 
@@ -369,25 +357,25 @@ public:
       //
       // desired_padding[Axis::left] = half_size(s);
       // desired_padding[Axis::right] = half_size(s);
-      set_size_slot(desired_padding[Axis::left], s);
-      set_size_slot(desired_padding[Axis::right], s);
+      set_field(desired_padding[Axis::left], s);
+      set_field(desired_padding[Axis::right], s);
       return *this;
     }
     if (axis == Axis::Y) {
-      set_size_slot(desired_padding[Axis::top], s);
-      set_size_slot(desired_padding[Axis::bottom], s);
+      set_field(desired_padding[Axis::top], s);
+      set_field(desired_padding[Axis::bottom], s);
       return *this;
     }
-    set_size_slot(desired_padding[axis], s);
+    set_field(desired_padding[axis], s);
     return *this;
   }
 
   auto &set_desired_padding(Padding padding) {
     padding_is_default = false;
-    set_size_slot(desired_padding[Axis::top], padding.top);
-    set_size_slot(desired_padding[Axis::left], padding.left);
-    set_size_slot(desired_padding[Axis::bottom], padding.bottom);
-    set_size_slot(desired_padding[Axis::right], padding.right);
+    set_field(desired_padding[Axis::top], padding.top);
+    set_field(desired_padding[Axis::left], padding.left);
+    set_field(desired_padding[Axis::bottom], padding.bottom);
+    set_field(desired_padding[Axis::right], padding.right);
     return *this;
   }
 
