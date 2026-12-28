@@ -1660,12 +1660,12 @@ layout_violation_stripes(const Entity &entity) {
   const UIComponent &cmp = entity.get<UIComponent>();
   const LayoutViolation &v = cmp.layout_violation;
 
-  // Margin box.
-  RectangleType box{cmp.computed_rel[Axis::X], cmp.computed_rel[Axis::Y],
-                    std::max(0.f, cmp.computed[Axis::X]) +
-                        cmp.computed_margin[Axis::X],
-                    std::max(0.f, cmp.computed[Axis::Y]) +
-                        cmp.computed_margin[Axis::Y]};
+  // Margin box; bounds() would add padding too.
+  RectangleType box = rect::expand(
+      cmp.rect(), rect::Sides{cmp.computed_margin[Axis::top],
+                              cmp.computed_margin[Axis::left],
+                              cmp.computed_margin[Axis::bottom],
+                              cmp.computed_margin[Axis::right]});
   const float laid_out_w = box.width, laid_out_h = box.height;
   if (entity.has<HasUIModifiers>())
     box = entity.get<HasUIModifiers>().apply_modifier(box);
