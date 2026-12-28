@@ -101,9 +101,7 @@ struct ScriptArguments {
         std::vector<std::string> scopes;
         while (error.empty() && !empty()) {
             std::string token = next();
-            const bool scope = token.starts_with("under=") ||
-                               token.starts_with("in=");
-            if (!scope || token.substr(token.find('=') + 1).empty()) {
+            if (!is_scope_token(token) || scope_value(token).empty()) {
                 error = "Unexpected argument '" + token +
                         "' (only under=<scope> may follow)";
                 break;
@@ -357,9 +355,7 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
                     tokens.push_back(args.next());
                 }
                 std::vector<std::string> scopes;
-                while (tokens.size() > 1 &&
-                       (tokens.back().starts_with("under=") ||
-                        tokens.back().starts_with("in="))) {
+                while (tokens.size() > 1 && detail::is_scope_token(tokens.back())) {
                     scopes.push_back(std::move(tokens.back()));
                     tokens.pop_back();
                 }

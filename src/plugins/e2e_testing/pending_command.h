@@ -36,6 +36,14 @@ template <typename T> T parse_string(const std::string &s) {
     static_assert(sizeof(T) == 0, "No built-in parser for T");
 }
 
+// One spelling of a scope token for the parser and the handlers.
+inline bool is_scope_token(const std::string &token) {
+  return token.starts_with("under=") || token.starts_with("in=");
+}
+inline std::string scope_value(const std::string &token) {
+  return token.substr(token.find('=') + 1);
+}
+
 inline std::chrono::steady_clock::time_point wall_deadline_after(float seconds) {
   return std::chrono::steady_clock::now() +
          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
