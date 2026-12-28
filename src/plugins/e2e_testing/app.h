@@ -113,6 +113,13 @@ struct E2EApp {
   }
 
   void tick(float dt) {
+    if (const auto placed = window_manager::apply_pending_window_resize()) {
+      if (auto *pcr = EntityHelper::get_singleton_cmp<
+              window_manager::ProvidesCurrentResolution>()) {
+        pcr->current_resolution = placed->logical_size;
+        pcr->should_refetch = false;
+      }
+    }
     test_input::reset_frame();
     runner.tick(dt);
     EntityHelper::merge_entity_arrays();

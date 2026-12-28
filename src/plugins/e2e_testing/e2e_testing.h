@@ -93,6 +93,9 @@ inline void register_builtin_handlers(SystemManager &sm) {
   sm.register_update_system(std::make_unique<HandleWaitResizedCommand>());
   sm.register_update_system(
       std::make_unique<HandleExpectWindowSizeCommand>());
+  sm.register_update_system(std::make_unique<HandleSetWindowSizeCommand>());
+  sm.register_update_system(
+      std::make_unique<HandleExpectWindowCenteredCommand>());
   sm.register_update_system(std::make_unique<HandleAssertNoOverflowCommand>());
   // expect_no_shader_failures / clear_shader_failures. The collector needs
   // no backend, so this costs a game nothing and a script can just ask.
