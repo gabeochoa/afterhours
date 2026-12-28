@@ -122,18 +122,15 @@ struct ShaderType {
 #endif // AFTER_HOURS_USE_RAYLIB / AFTER_HOURS_SOKOL
 
 #ifndef AFTER_HOURS_USE_RAYLIB
+#include "host_types.h"
 namespace afterhours::graphics {
 // The platform APIs used to own the camera, which meant naming one cost a
 // whole backend. Raylib keeps its own type above; this is the same four
 // fields sokol always had, and none and PSX gain a camera they can at
 // least describe.
-struct CameraVec2 {
-  float x, y;
-};
-
 struct Camera2D {
-  CameraVec2 offset;
-  CameraVec2 target;
+  Vector2Type offset;
+  Vector2Type target;
   float rotation;
   float zoom;
 };
