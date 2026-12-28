@@ -79,6 +79,10 @@ bool IsMusicStreamPlaying(Music m) {
     return music_playing.contains(m.frameCount);
 }
 void UpdateMusicStream(Music) {}
+void SetMusicPan(Music, float) {}
+void SetMusicPitch(Music, float) {}
+void PauseMusicStream(Music m) { music_playing.erase(m.frameCount); }
+void ResumeMusicStream(Music m) { music_playing.insert(m.frameCount); }
 }
 
 int main() {

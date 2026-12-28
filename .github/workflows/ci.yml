@@ -60,7 +60,7 @@ jobs:
         shell: bash
         run: |
           if [ -f examples/run_all_as_tests.sh ]; then
-            sh examples/run_all_as_tests.sh
+            bash examples/run_all_as_tests.sh
           else
             make -C examples all
           fi

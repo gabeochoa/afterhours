@@ -2,6 +2,7 @@
 
 #include "../../blend.h"
 
+#include <array>
 #include <bitset>
 #include <algorithm>
 #include <cmath>
@@ -344,6 +345,7 @@ inline void draw_rectangle_rounded_lines_ex(const RectangleType rect,
 
 inline void draw_rectangle_gradient_v(const RectangleType rect, const Color top,
                                       const Color bottom) {
+  capture::record_gradient(false, rect, top, bottom);
   sgl_begin_quads();
   sgl_c4b(top.r, top.g, top.b, top.a);
   sgl_v2f(rect.x, rect.y);
@@ -356,6 +358,7 @@ inline void draw_rectangle_gradient_v(const RectangleType rect, const Color top,
 
 inline void draw_rectangle_gradient_h(const RectangleType rect,
                                       const Color left, const Color right) {
+  capture::record_gradient(true, rect, left, right);
   sgl_begin_quads();
   sgl_c4b(left.r, left.g, left.b, left.a);
   sgl_v2f(rect.x, rect.y);
@@ -744,7 +747,30 @@ struct blend_separate_scope {
 inline void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_shader_mode(shader); }
 inline void end_shader_mode() { graphics::end_shader_mode(); }
 
+// Pointer+view: activation mutates rt; changed identity dropped on resume.
+// push_ctx_id identifies modelview stack to pop.
+struct TextureModeFrame {
+  graphics::RenderTextureType *rt;
+  std::uint32_t color_view_id;
+  std::uint32_t sgl_ctx_id = 0;
+  std::uint32_t push_ctx_id = 0;
+  std::optional<std::array<int, 4>> scissor;
+  int camera_depth = 0;
+};
+
+inline std::vector<TextureModeFrame> &texture_mode_stack() {
+  static std::vector<TextureModeFrame> stack;
+  return stack;
+}
+
+// Logical coords; empty is full target.
+inline std::optional<std::array<int, 4>> &current_scissor() {
+  static std::optional<std::array<int, 4>> scissor;
+  return scissor;
+}
+
 inline void begin_scissor_mode(int x, int y, int w, int h) {
+  current_scissor() = std::array<int, 4>{x, y, w, h};
   // Scissor operates in framebuffer pixels; scale logical coords by DPI.
   float dpi = graphics::metal_detail::dpi_scale();
   sgl_scissor_rect(
@@ -756,7 +782,15 @@ inline void begin_scissor_mode(int x, int y, int w, int h) {
 }
 
 inline void end_scissor_mode() {
-  // Reset scissor to full viewport (framebuffer pixels)
+  current_scissor().reset();
+  // Active texture may exceed screen.
+  const auto &stack = texture_mode_stack();
+  if (graphics::metal_detail::g_in_texture_mode && !stack.empty() &&
+      stack.back().rt && stack.back().rt->color_view_id != 0) {
+    sgl_scissor_rect(0, 0, stack.back().rt->width, stack.back().rt->height,
+                     true);
+    return;
+  }
   sgl_scissor_rect(0, 0, graphics::metal_detail::screen_w(),
                    graphics::metal_detail::screen_h(), true);
 }
@@ -1098,6 +1132,23 @@ inline void draw_triangle_lines(Vector2Type v1, Vector2Type v2, Vector2Type v3,
   sgl_end();
 }
 
+namespace detail {
+// Triangles with a colour per vertex, for the shared rounded-gradient
+// tessellation. The caller records the shape once, so nothing here reaches
+// capture.
+inline void draw_vertex_colored_triangles(const Vector2Type *points,
+                                          const Color *colors, size_t count) {
+  if (count < 3)
+    return;
+  sgl_begin_triangles();
+  for (size_t i = 0; i < count; ++i) {
+    metal_draw_detail::set_color(colors[i]);
+    sgl_v2f(points[i].x, points[i].y);
+  }
+  sgl_end();
+}
+} // namespace detail
+
 // Draw a filled regular polygon (triangle fan from center). rotation in
 // degrees. Matches raylib's DrawPoly.
 inline void draw_poly(Vector2Type center, int sides, float radius,
@@ -1412,6 +1463,12 @@ inline graphics::RenderTextureType load_msaa_render_texture(int w, int h,
 }
 
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
+  // Same post-shutdown case as unload_texture (a RenderTarget outliving
+  // graphics::shutdown): nothing left to release.
+  if (!sg_isvalid()) {
+    rt = {};
+    return;
+  }
   // The sgl context is shared and outlives this texture, see sgl_context_for.
   if (rt.tex_view_id)
     sg_destroy_view({rt.tex_view_id});
@@ -1432,8 +1489,31 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
   rt = {};
 }
 
-inline void begin_texture_mode(graphics::RenderTextureType &rt) {
+// Offscreen end must commit, or the next pass redraws this one.
+inline void finish_active_pass() {
+  if (!graphics::metal_detail::g_pass_active)
+    return;
+  const bool offscreen =
+      graphics::metal_detail::g_active_rt_color_view_id != 0;
+  if (graphics::metal_detail::g_fons_ctx)
+    sfons_flush(graphics::metal_detail::g_fons_ctx);
+  sgl_context_draw(sgl_get_context());
+  sg_end_pass();
+  graphics::metal_detail::g_pass_active = false;
+  graphics::metal_detail::g_active_rt_color_view_id = 0;
+  if (offscreen) {
+    sg_commit();
+    graphics::metal_detail::g_frame_dirty = false;
+  }
+}
+
+// False leaves current pass untouched. Reapply blend lost by sgl_defaults.
+inline bool activate_texture_mode(graphics::RenderTextureType &rt) {
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  if (rt.color_view_id == 0) {
+    log_error("begin_texture_mode: render texture is not loaded");
+    return false;
+  }
   if (rt.sgl_ctx_id == 0) {
     const auto cdesc = sg_query_image_desc({rt.color_img_id});
     const auto ddesc = sg_query_image_desc({rt.depth_img_id});
@@ -1441,37 +1521,19 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
         sgl_context_for(cdesc.pixel_format, ddesc.pixel_format, cdesc.sample_count);
     if (ctx.id == SG_INVALID_ID) {
       log_error("begin_texture_mode: sgl context creation failed");
-      return;
+      return false;
     }
     rt.sgl_ctx_id = ctx.id;
   }
-  auto unwind_camera_stack = []() {
-    if (graphics::metal_detail::g_camera_mode_depth <= 0)
-      return;
-    while (graphics::metal_detail::g_camera_mode_depth > 0) {
-      sgl_matrix_mode_modelview();
-      sgl_pop_matrix();
-      --graphics::metal_detail::g_camera_mode_depth;
-    }
-    log_warn("begin_texture_mode: cleared unbalanced begin_mode_2d stack");
-  };
 
   // If this render texture's pass is already active, continue drawing
   // into the existing pass (matches Raylib's begin_texture_mode behavior).
   if (graphics::metal_detail::g_pass_active &&
       graphics::metal_detail::g_active_rt_color_view_id == rt.color_view_id) {
-    return;
+    return true;
   }
 
-  // Flush and end the current pass (swapchain or another offscreen)
-  if (graphics::metal_detail::g_pass_active) {
-    unwind_camera_stack();
-    if (graphics::metal_detail::g_fons_ctx)
-      sfons_flush(graphics::metal_detail::g_fons_ctx);
-    sgl_context_draw(sgl_get_context());
-    sg_end_pass();
-    graphics::metal_detail::g_pass_active = false;
-  }
+  finish_active_pass();
 
   // Switch to the render texture's sgl context (matching pixel format)
   sgl_set_context({rt.sgl_ctx_id});
@@ -1492,24 +1554,10 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   graphics::metal_detail::g_active_rt_color_view_id = rt.color_view_id;
 
   sgl_defaults();
-  if (rt.sample_count > 1) {
-    // sokol checks sample counts: blend here, not g_blend_pip.
-    static std::unordered_map<uint32_t, uint32_t> msaa_blend_pips;
-    auto it = msaa_blend_pips.find(rt.sgl_ctx_id);
-    if (it == msaa_blend_pips.end()) {
-      sg_pipeline_desc bd{};
-      bd.colors[0].blend.enabled = true;
-      bd.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
-      bd.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-      bd.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
-      bd.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-      const sgl_pipeline pip = sgl_make_pipeline(&bd);
-      it = msaa_blend_pips.emplace(rt.sgl_ctx_id, pip.id).first;
-    }
-    sgl_load_pipeline({it->second});
-  } else {
-    sgl_load_pipeline(graphics::metal_detail::g_blend_pip);
-  }
+  sgl_load_pipeline(graphics::metal_detail::blend_pipeline_2d());
+  // Fresh pass full scissor; resume restores saved.
+  current_scissor().reset();
+  sgl_scissor_rect(0, 0, rt.width, rt.height, true);
   sgl_matrix_mode_projection();
   // Apply GL→Metal clip-space Z fixup before the ortho projection.
   // clang-format off
@@ -1523,8 +1571,39 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   const int s = rt.scale > 0 ? rt.scale : 1;
   sgl_ortho(0.0f, static_cast<float>(rt.width / s),
             static_cast<float>(rt.height / s), 0.0f, -1.0f, 1.0f);
+  sgl_matrix_mode_modelview();
 
   graphics::metal_detail::g_in_texture_mode = true;
+  return true;
+}
+
+inline bool begin_texture_mode(graphics::RenderTextureType &rt) {
+  graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  if (rt.color_view_id == 0) {
+    log_error("begin_texture_mode: render texture is not loaded");
+    return false;
+  }
+  auto &stack = texture_mode_stack();
+  // Push preserves camera across sgl_defaults identity.
+  if (!stack.empty()) {
+    stack.back().scissor = current_scissor();
+    stack.back().camera_depth = graphics::metal_detail::g_camera_mode_depth;
+  }
+  const std::uint32_t push_ctx_id = sgl_get_context().id;
+  sgl_matrix_mode_modelview();
+  sgl_push_matrix();
+  // Always push active target too, or one end pops outer.
+  stack.push_back(TextureModeFrame{&rt, rt.color_view_id, 0, push_ctx_id,
+                                   std::nullopt,
+                                   graphics::metal_detail::g_camera_mode_depth});
+  if (!activate_texture_mode(rt)) {
+    stack.pop_back();
+    sgl_matrix_mode_modelview();
+    sgl_pop_matrix();
+    return false;
+  }
+  stack.back().sgl_ctx_id = rt.sgl_ctx_id;
+  return true;
 }
 
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &, RectangleType) {
@@ -1532,33 +1611,95 @@ inline void copy_screen_to_render_texture(graphics::RenderTextureType &, Rectang
 }
 
 inline void end_texture_mode() {
-  auto unwind_camera_stack = []() {
-    if (graphics::metal_detail::g_camera_mode_depth <= 0)
-      return;
+  auto &stack = texture_mode_stack();
+  if (stack.empty()) {
+    // Stray end: legacy unwind closes pass.
     while (graphics::metal_detail::g_camera_mode_depth > 0) {
       sgl_matrix_mode_modelview();
       sgl_pop_matrix();
       --graphics::metal_detail::g_camera_mode_depth;
     }
-    log_warn("end_texture_mode: cleared unbalanced begin_mode_2d stack");
-  };
-
-  if (graphics::metal_detail::g_pass_active) {
-    unwind_camera_stack();
-    if (graphics::metal_detail::g_fons_ctx)
-      sfons_flush(graphics::metal_detail::g_fons_ctx);
-    sgl_context_draw(sgl_get_context());
-    sg_end_pass();
-    graphics::metal_detail::g_pass_active = false;
-    graphics::metal_detail::g_active_rt_color_view_id = 0;
+    finish_active_pass();
+    if (graphics::metal_detail::g_sgl_ready)
+      sgl_set_context(sgl_default_context());
+    graphics::metal_detail::g_in_texture_mode = false;
+    current_scissor().reset();
+    return;
   }
 
-  // Restore the default sgl context (swapchain format).
-  // The caller is responsible for starting the next pass
-  // (via begin_drawing or another begin_texture_mode).
-  if (graphics::metal_detail::g_sgl_ready)
-    sgl_set_context(sgl_default_context());
-  graphics::metal_detail::g_in_texture_mode = false;
+  std::vector<std::uint32_t> ended_push_ctxs;
+  ended_push_ctxs.push_back(stack.back().push_ctx_id);
+  stack.pop_back();
+  while (!stack.empty()) {
+    const TextureModeFrame &candidate = stack.back();
+    if (candidate.rt && candidate.rt->color_view_id != 0 &&
+        candidate.rt->color_view_id == candidate.color_view_id)
+      break;
+    log_error("end_texture_mode: resumed render texture was resized or "
+              "unloaded while suspended; dropping it");
+    ended_push_ctxs.push_back(candidate.push_ctx_id);
+    stack.pop_back();
+  }
+
+  const int target_camera_depth =
+      stack.empty() ? 0 : stack.back().camera_depth;
+  bool unwound = false;
+  while (graphics::metal_detail::g_camera_mode_depth > target_camera_depth) {
+    sgl_matrix_mode_modelview();
+    sgl_pop_matrix();
+    --graphics::metal_detail::g_camera_mode_depth;
+    unwound = true;
+  }
+  if (unwound)
+    log_warn("end_texture_mode: cleared unbalanced begin_mode_2d stack");
+
+  if (stack.empty()) {
+    finish_active_pass();
+    // Caller starts next pass.
+    if (graphics::metal_detail::g_sgl_ready)
+      sgl_set_context(sgl_default_context());
+    graphics::metal_detail::g_in_texture_mode = false;
+    graphics::metal_detail::g_camera_mode_depth = 0;
+    // Screen camera survives detour.
+    sgl_matrix_mode_modelview();
+    for (const std::uint32_t ctx_id : ended_push_ctxs)
+      if (ctx_id == sgl_default_context().id)
+        sgl_pop_matrix();
+    current_scissor().reset();
+    return;
+  }
+
+  // Drop unreactivatable frames, never half-resume.
+  while (!stack.empty() && !activate_texture_mode(*stack.back().rt)) {
+    log_error("end_texture_mode: could not reactivate resumed render "
+              "texture; dropping it");
+    ended_push_ctxs.push_back(stack.back().push_ctx_id);
+    stack.pop_back();
+  }
+  if (stack.empty()) {
+    finish_active_pass();
+    if (graphics::metal_detail::g_sgl_ready)
+      sgl_set_context(sgl_default_context());
+    graphics::metal_detail::g_in_texture_mode = false;
+    graphics::metal_detail::g_camera_mode_depth = 0;
+    current_scissor().reset();
+    return;
+  }
+  TextureModeFrame &frame = stack.back();
+  frame.sgl_ctx_id = frame.rt->sgl_ctx_id;
+  // Pop identitied copy; resumed camera is underneath.
+  sgl_matrix_mode_modelview();
+  for (const std::uint32_t ctx_id : ended_push_ctxs)
+    if (ctx_id == frame.sgl_ctx_id)
+      sgl_pop_matrix();
+  graphics::metal_detail::g_camera_mode_depth = frame.camera_depth;
+  if (frame.scissor) {
+    const auto &s = *frame.scissor;
+    begin_scissor_mode(s[0], s[1], s[2], s[3]);
+  } else {
+    current_scissor().reset();
+    sgl_scissor_rect(0, 0, frame.rt->width, frame.rt->height, true);
+  }
 }
 
 // Textured quad with the blur.fs weights; direction (0,0) copies exactly.
@@ -2311,6 +2452,13 @@ inline bool update_texture_rgba(TextureType texture,
 }
 
 inline void unload_texture(TextureType &texture) {
+  // Post-shutdown (an OwnedTexture outliving graphics::shutdown): the GPU is
+  // gone, so there is nothing to release; clear the handle instead of
+  // aborting inside sokol.
+  if (!sg_isvalid()) {
+    texture = TextureType{};
+    return;
+  }
   if (texture.view_id)
     sg_destroy_view({texture.view_id});
   if (texture.sampler_id)
@@ -2415,7 +2563,8 @@ inline sgl_pipeline state_pipeline() {
       graphics::metal_detail::separate_key(sep) + "|" +
       std::to_string(static_cast<int>(mode)) + "|" +
       (st.depth_test ? "1" : "0") + (st.depth_write ? "1" : "0") +
-      (st.culling ? "1" : "0");
+      (st.culling ? "1" : "0") + "|" +
+      std::to_string(sgl_get_context().id);
   auto &cache = graphics::metal_detail::separate_pipelines();
   const auto found = cache.find(key);
   if (found != cache.end())
@@ -2685,6 +2834,11 @@ inline void backend_unload_vertex_buffer(std::uint32_t id) {
   auto it = vbos().find(id);
   if (it == vbos().end())
     return;
+  // Post-shutdown: drop the CPU record without touching the dead GPU.
+  if (!sg_isvalid()) {
+    vbos().erase(it);
+    return;
+  }
   if (it->second.gpu.id)
     sg_destroy_buffer(it->second.gpu);
   vbos().erase(it);

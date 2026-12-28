@@ -21,11 +21,20 @@
 // Include this after a header that has already pulled <raylib.h> into
 // namespace raylib (e.g. input_system.h); signatures mirror raylib 5.5/6.x.
 
+// Scripted window focus. It defaults to false, which is what a headless
+// run reports, so tests that don't care about focus keep polling normally.
+// The input overlay test flips it to drive focus loss and regain.
+inline bool &input_test_window_focused() {
+  static bool focused = false;
+  return focused;
+}
+
 namespace raylib {
 
 inline void InitWindow(int, int, const char *) {}
 inline void CloseWindow() {}
 inline bool IsWindowReady() { return false; }
+inline bool IsWindowFocused() { return input_test_window_focused(); }
 inline bool IsWindowHidden() { return false; }
 inline bool IsWindowMinimized() { return false; }
 inline bool IsWindowResized() { return false; }
@@ -34,6 +43,8 @@ inline int GetScreenHeight() { return 0; }
 inline Vector2 GetWindowScaleDPI() { return {1.f, 1.f}; }
 inline void BeginTextureMode(RenderTexture2D) {}
 inline void EndTextureMode() {}
+inline void BeginMode2D(Camera2D) {}
+inline void EndMode2D() {}
 inline void SetTargetFPS(int) {}
 inline float GetFrameTime() { return 0.f; }
 inline void SetConfigFlags(unsigned int) {}

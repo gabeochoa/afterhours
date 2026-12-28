@@ -102,13 +102,15 @@ inline void draw_rectangle_rounded_lines_ex(const RectangleType rect,
                                             const float, const Color color) {
   capture::record("rectangle_rounded_lines", rect, color);
 }
-inline void draw_rectangle_gradient_v(const RectangleType, const Color,
-                                      const Color) {
-  log_error("@notimplemented draw_rectangle_gradient_v");
+// Recorded like the other UI fills: gradient tests assert on the stops and
+// rect the renderers emitted.
+inline void draw_rectangle_gradient_v(const RectangleType rect,
+                                      const Color from, const Color to) {
+  capture::record_gradient(false, rect, from, to);
 }
-inline void draw_rectangle_gradient_h(const RectangleType, const Color,
-                                      const Color) {
-  log_error("@notimplemented draw_rectangle_gradient_h");
+inline void draw_rectangle_gradient_h(const RectangleType rect,
+                                      const Color from, const Color to) {
+  capture::record_gradient(true, rect, from, to);
 }
 inline void draw_rectangle_gradient_ex(const RectangleType, const Color,
                                        const Color, const Color, const Color) {
@@ -328,6 +330,12 @@ inline void draw_triangle_lines(Vector2Type a, Vector2Type b, Vector2Type c,
                                 Color color) {
   draw_triangle(a, b, c, color);
 }
+namespace detail {
+// The rounded-gradient tessellation already recorded itself as one
+// gradient call, and there is no GPU here to give the triangles to.
+inline void draw_vertex_colored_triangles(const Vector2Type *, const Color *,
+                                          size_t) {}
+} // namespace detail
 inline void draw_poly(Vector2Type, int, float, float, Color) {
   log_error("@notimplemented draw_poly");
 }
@@ -374,13 +382,22 @@ inline void unload_render_texture(graphics::RenderTextureType &) {
   log_error("@notimplemented unload_render_texture");
 }
 
-inline void begin_texture_mode(graphics::RenderTextureType &) {
+inline bool begin_texture_mode(graphics::RenderTextureType &) {
   log_error("@notimplemented begin_texture_mode");
+  return false;
 }
 
 inline void end_texture_mode() {
   log_error("@notimplemented end_texture_mode");
 }
+
+namespace graphics {
+// Headless record-only clear: the none backend has no GPU target, so record
+// the clear colour for draw-call assertions (mirrors backend_clear_screen_buffers).
+inline void clear_background(Color c) {
+  capture::record("clear", RectangleType{0, 0, 0, 0}, c, "");
+}
+} // namespace graphics
 
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &, RectangleType) {
   log_error("@notimplemented copy_screen_to_render_texture");

@@ -241,6 +241,9 @@ struct UIPluginPreUpdateBridge : System<> {
     bool should_iterate() const override { return false; }
 
     virtual void once(float dt) override {
+        // Model thumbnails render here, before any UI pass opens a target
+        // of its own.
+        ui::update_inline_objects();
         run_systems_on_ui_entities(systems, dt);
     }
 };
@@ -252,6 +255,8 @@ inline std::vector<std::unique_ptr<SystemBase>> make_layout_systems() {
     systems.push_back(
         std::make_unique<ui::UpdateDropdownOptions<InputAction>>());
     systems.push_back(std::make_unique<ui::ClearVisibity>());
+    for (const auto &factory : imm::ui_post_update_system_factories())
+        systems.push_back(factory());
     systems.push_back(
         std::make_unique<ui::HandleDragGroupsPreLayout<InputAction>>());
     systems.push_back(std::make_unique<ui::BuildUIEntityMapping>());
@@ -259,6 +264,7 @@ inline std::vector<std::unique_ptr<SystemBase>> make_layout_systems() {
         std::make_unique<ui::PublishContextTheme<InputAction>>());
     systems.push_back(std::make_unique<ui::RunAutoLayout>());
     systems.push_back(std::make_unique<ui::MeasureScrollViews>());
+    systems.push_back(std::make_unique<ui::ApplyStickyChildren>());
     return systems;
 }
 
@@ -266,6 +272,8 @@ inline std::vector<std::unique_ptr<SystemBase>> make_layout_systems() {
 template<typename InputAction>
 inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
     std::vector<std::unique_ptr<SystemBase>> systems;
+    systems.push_back(
+        std::make_unique<ui::RunPostBuildActions<InputAction>>());
     systems.push_back(std::make_unique<
                   ui::TrackIfComponentWillBeRendered<InputAction>>());
     systems.push_back(std::make_unique<ui::HandleTabbing<InputAction>>());
@@ -283,6 +291,7 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
     systems.push_back(
         std::make_unique<ui::HandleScrollInput<InputAction>>());
     systems.push_back(std::make_unique<ui::SyncScrollViews>());
+    systems.push_back(std::make_unique<ui::ApplyStickyChildren>());
     systems.push_back(
         std::make_unique<ui::CloseDropdownOnClickOutside<InputAction>>());
     systems.push_back(std::make_unique<ui::HandleDrags<InputAction>>());
@@ -295,6 +304,7 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
         std::make_unique<ui::ComputeVisualFocusId<InputAction>>());
     systems.push_back(
         std::make_unique<ui::RevealKeyboardFocus<InputAction>>());
+    systems.push_back(std::make_unique<ui::ApplyStickyChildren>());
     systems.push_back(
     std::make_unique<ui::EndUIContextManager<InputAction>>());
     return systems;
