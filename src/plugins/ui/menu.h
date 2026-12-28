@@ -195,8 +195,23 @@ bool focus_inside_menu(Ctx &ctx, const HasMenuState &state) {
 }
 
 template <typename Ctx>
-bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
+bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open, EntityID owner) {
   if (!state.was_open_last_frame) return !open;
+  if (open && !ctx.is_dismissal_top(owner)) {
+    const auto top = ctx.dismissal_top();
+    using Kind = std::remove_cvref_t<decltype(ctx)>::DismissalKind;
+    // A sibling menu still closes this one through focus loss below. A
+    // menu opened from any panel in this chain is above it, not beside it.
+    const bool nested =
+        top && (ctx.contains_in_subtree(state.panel, top->owner) ||
+                std::any_of(state.panels.begin(), state.panels.end(),
+                            [&](EntityID panel) {
+                              return ctx.contains_in_subtree(panel,
+                                                             top->owner);
+                            }));
+    if (!top || top->kind != Kind::Menu || nested)
+      return false;
+  }
   // Submenus are siblings of the top panel, not children of it, so focus and
   // presses have to be asked about the whole chain. A child of the panel
   // would inherit its scroll clip and disappear exactly when the menu is
@@ -205,16 +220,15 @@ bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
   const auto press_inside = [&](EntityID panel) {
     return is_point_inside_entity_tree(panel, ctx.mouse.pos);
   };
+  const bool press_in_chain =
+      state.panels.empty() ? press_inside(state.panel)
+                           : std::any_of(state.panels.begin(),
+                                         state.panels.end(), press_inside);
   const bool outside_press =
-      ctx.mouse.just_pressed &&
-      (state.panels.empty() ? !press_inside(state.panel)
-                            : std::none_of(state.panels.begin(),
-                                           state.panels.end(), press_inside));
-  using Action = std::remove_cvref_t<decltype(ctx.last_action)>;
-  bool escape = false;
-  if constexpr (magic_enum::enum_contains<Action>("MenuBack"))
-    escape = inside && ctx.pressed(Action::MenuBack);
+      open && ctx.dismissal_outside_press(owner, press_in_chain);
+  const bool escape = inside && ctx.dismissal_escape(owner);
   if (open && inside && !escape && !outside_press) return false;
+  ctx.remove_dismissal_layer(owner);
   if (inside) ctx.restore_focus(state.restore_focus);
   state.was_open_last_frame = false;
   if (state.panels.empty()) {
@@ -441,8 +455,10 @@ MenuFrameDecision decide_menu_frame(Ctx &ctx, HasMenuState &state,
   } else if (focused_depth >= 0) {
     using Action = std::remove_cvref_t<decltype(ctx.last_action)>;
     bool back = false, left = false, right = false, vertical = false;
+    // Escape belongs to the top dismissal layer. A submenu is one level of
+    // this menu's layer, so it peels here only when nothing opened above it.
     if constexpr (magic_enum::enum_contains<Action>("MenuBack"))
-      back = ctx.last_action == Action::MenuBack;
+      back = ctx.last_action == Action::MenuBack && ctx.is_dismissal_top(root);
     if constexpr (magic_enum::enum_contains<Action>("WidgetLeft"))
       left = ctx.last_action == Action::WidgetLeft;
     if constexpr (magic_enum::enum_contains<Action>("WidgetRight"))
@@ -982,7 +998,7 @@ MenuSelection menu_list_selection(
                  "menu_root");
 
   if (!open || top.empty()) {
-    detail::dismiss_menu(ctx, state, false);
+    detail::dismiss_menu(ctx, state, false, entity.id);
     detail::clear_menu_chain(state);
     state.last_pointer = ctx.mouse.pos;
     open = false;
@@ -1075,10 +1091,13 @@ MenuSelection menu_list_selection(
         state.panels[static_cast<size_t>(decision.pending_focus_depth)],
         decision.pending_focus_source);
   }
+  ctx.push_dismissal_layer(entity.id, state.panel,
+                             std::remove_cvref_t<decltype(ctx)>::DismissalKind::Menu);
   if (decision.close_all)
     open = false;
-  if (detail::dismiss_menu(ctx, state, open))
+  if (detail::dismiss_menu(ctx, state, open, entity.id))
     open = false;
+  if (!open) ctx.remove_dismissal_layer(entity.id);
   state.was_open_last_frame = open;
   return decision.chosen;
 }
@@ -1216,7 +1235,10 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   if (!open && !was_open) return ElementResult{false, entity};
   auto &state = entity.template addComponentIfMissing<HasMenuState>();
 
-  const bool dismissed = detail::dismiss_menu(ctx, state, open);
+  if (was_open)
+    ctx.push_dismissal_layer(entity.id, state.panel,
+                             std::remove_cvref_t<decltype(ctx)>::DismissalKind::Popover);
+  const bool dismissed = detail::dismiss_menu(ctx, state, open, entity.id);
   const bool final_frame = dismissed && open && was_open;
   if (dismissed && !final_frame) {
     open = false;
@@ -1253,6 +1275,9 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
     panel.ent().template get<HasColor>().skip_hover_override = true;
 
   state.panel = panel.ent().id;
+  if (open)
+    ctx.push_dismissal_layer(entity.id, state.panel,
+                             std::remove_cvref_t<decltype(ctx)>::DismissalKind::Popover);
   if (!was_open) {
     state.restore_focus = ctx.capture_focus();
     ctx.set_focus(state.panel);
