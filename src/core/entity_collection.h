@@ -600,15 +600,6 @@ struct EntityCollection {
   }
 
   template <typename Component, typename... Args>
-  Component &add_singleton(Args &&...args) {
-    Entity &ent = createPermanentEntity();
-    Component &cmp = ent.addComponent<Component>(std::forward<Args>(args)...);
-    registerSingleton<Component>(ent);
-    merge_entity_arrays();
-    return cmp;
-  }
-
-  template <typename Component, typename... Args>
   Component &add_singleton_on(Entity &ent, Args &&...args) {
     Component &cmp = ent.addComponent<Component>(std::forward<Args>(args)...);
     registerSingleton<Component>(ent);
@@ -616,13 +607,17 @@ struct EntityCollection {
     return cmp;
   }
 
+  template <typename Component, typename... Args>
+  Component &add_singleton(Args &&...args) {
+    return add_singleton_on<Component>(createPermanentEntity(),
+                                       std::forward<Args>(args)...);
+  }
+
   template <typename... Components> Entity &add_singleton_group() {
     static_assert(sizeof...(Components) > 0,
                   "add_singleton_group<> needs at least one component type");
     Entity &ent = createPermanentEntity();
-    (ent.addComponent<Components>(), ...);
-    (registerSingleton<Components>(ent), ...);
-    merge_entity_arrays();
+    (add_singleton_on<Components>(ent), ...);
     return ent;
   }
 
