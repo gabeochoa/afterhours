@@ -63,6 +63,13 @@ struct Separate {
     s.dst_alpha = Factor::One;
     return s;
   }
+
+  static Separate opaque_preserving_alpha() {
+    return {.src_rgb = Factor::One,
+            .dst_rgb = Factor::Zero,
+            .src_alpha = Factor::Zero,
+            .dst_alpha = Factor::One};
+  }
 };
 
 namespace detail {
