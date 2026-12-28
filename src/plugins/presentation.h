@@ -45,29 +45,8 @@ struct presentation {
 
     static constexpr size_t kTrack = 900;
 
-    static bool in_tree(EntityID root_id, EntityID search_id) {
-        for (int depth = 0; depth < 64 && search_id != -1; ++depth) {
-            if (root_id == search_id) return true;
-            auto opt = ui::UICollectionHolder::getEntityForID(search_id);
-            if (!opt.valid() || !opt->has<ui::UIComponent>()) return false;
-            search_id = opt->get<ui::UIComponent>().parent;
-        }
-        return false;
-    }
-
     static std::string gate_name(EntityID id) {
         return "presentation:" + std::to_string(id);
-    }
-
-    static Entity &layout_root(Entity &parent) {
-        Entity *root = &parent;
-        for (int depth = 0; depth < 64; ++depth) {
-            if (root->has<ui::AutoLayoutRoot>() || !root->has<ui::UIComponent>()) break;
-            auto next = ui::UICollectionHolder::getEntityForID(root->get<ui::UIComponent>().parent);
-            if (!next.valid()) break;
-            root = &next.asE();
-        }
-        return *root;
     }
 
     static float presence_of(Entity &entity) {
@@ -88,7 +67,7 @@ struct presentation {
 
         const auto finish_close = [&] {
             ctx.remove_input_gate(gate_name(entity.id));
-            if (ctx.focus_id == ctx.ROOT || in_tree(entity.id, ctx.focus_id)) {
+            if (ctx.focus_id == ctx.ROOT || ui::is_entity_in_tree(entity.id, ctx.focus_id)) {
                 if (!ctx.restore_focus(p.previously_focused_element))
                     ctx.focus_id = ctx.ROOT;
             }
@@ -99,11 +78,11 @@ struct presentation {
             const bool exiting = p.exiting();
             const EntityID self = entity.id;
             ctx.add_input_gate(gate_name(self), [self, exiting](EntityID id) {
-                return id == -1 || (!exiting && in_tree(self, id));
+                return id == -1 || (!exiting && ui::is_entity_in_tree(self, id));
             });
-            if (!in_tree(self, ctx.focus_id)) ctx.focus_id = ctx.ROOT;
-            if (!in_tree(self, ctx.hot_id)) ctx.hot_id = ctx.ROOT;
-            if (!in_tree(self, ctx.active_id)) ctx.active_id = ctx.ROOT;
+            if (!ui::is_entity_in_tree(self, ctx.focus_id)) ctx.focus_id = ctx.ROOT;
+            if (!ui::is_entity_in_tree(self, ctx.hot_id)) ctx.hot_id = ctx.ROOT;
+            if (!ui::is_entity_in_tree(self, ctx.active_id)) ctx.active_id = ctx.ROOT;
         };
 
         if (open && !p.was_open_last_frame) {
@@ -136,7 +115,7 @@ struct presentation {
         p.was_open_last_frame = open;
 
         // Resolve always so earlier backdrop can hide.
-        auto &overlay_root = layout_root(parent);
+        auto &overlay_root = ui::layout_root(parent);
         auto backdrop_ep = mk(overlay_root, entity.id + 1000000);
         auto [backdrop_entity, backdrop_parent] = deref(backdrop_ep);
         const bool show_backdrop = p.presenting() && p.backdrop_color.has_value();

@@ -84,6 +84,34 @@ static inline bool is_mouse_inside(const input::MousePosition &mouse_pos,
          mouse_pos.y >= rect.y && mouse_pos.y <= rect.y + rect.height;
 }
 
+// Walks UP: the tree is cleared each frame, so a caller asking before it has
+// re-added its children would see an empty subtree. Bounded to avoid a hang.
+static inline bool is_entity_in_tree(EntityID root_id, EntityID search_id) {
+  for (int depth = 0; depth < 64 && search_id != -1; ++depth) {
+    if (root_id == search_id)
+      return true;
+    auto opt = UICollectionHolder::getEntityForID(search_id);
+    if (!opt.valid() || !opt->has<UIComponent>())
+      return false;
+    search_id = opt->get<UIComponent>().parent;
+  }
+  return false;
+}
+
+static inline Entity &layout_root(Entity &parent) {
+  Entity *root = &parent;
+  for (int depth = 0; depth < 64; ++depth) {
+    if (root->has<AutoLayoutRoot>() || !root->has<UIComponent>())
+      break;
+    auto next =
+        UICollectionHolder::getEntityForID(root->get<UIComponent>().parent);
+    if (!next.valid())
+      break;
+    root = &next.asE();
+  }
+  return *root;
+}
+
 struct RenderInfo {
   EntityID id;
   int layer = 0;
@@ -394,19 +422,10 @@ template <typename InputAction> struct UIContext final : BaseComponent {
                        focus_set_line);
   }
 
-  // Walks UP: the tree is cleared each frame, so a caller asking before it has
-  // re-added its children would see an empty subtree. Bounded to avoid a hang.
   [[nodiscard]] bool contains_in_subtree(EntityID ancestor,
                                          EntityID descendant) const {
-    EntityID cur = descendant;
-    for (int depth = 0; depth < 64 && cur != -1; depth++) {
-      if (cur == ancestor)
-        return true;
-      OptEntity opt = UICollectionHolder::getEntityForID(cur);
-      if (!opt.has_value() || !opt.asE().template has<UIComponent>())
-        return false;
-      cur = opt.asE().template get<UIComponent>().parent;
-    }
+    return is_entity_in_tree(ancestor, descendant);
+  }
     return false;
   }
 
