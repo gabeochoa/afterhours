@@ -288,7 +288,7 @@ def build(args: argparse.Namespace, flags: list[str], header: str,
     with open(str(pch) + ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         write_if_changed(header_path, header)
-        if not args.force and is_fresh(pch, header_path):
+        if is_fresh(pch, header_path):
             print(pch)
             return 0
         temporary = pch.with_name(f"{pch.name}.tmp.{os.getpid()}")
@@ -449,10 +449,6 @@ def main(argv: list[str]) -> int:
         sub.add_argument("--include-after", action="append", default=[],
                          metavar="HEADER",
                          help="extra header, after the profile")
-        sub.add_argument("--no-warm", action="store_true",
-                         help="parse only, no DefaultAction instantiation")
-        if name == "build":
-            sub.add_argument("--force", action="store_true")
         sub.add_argument("flags", nargs=argparse.REMAINDER,
                          help="-- then the consumer compile flags")
     check = commands.add_parser("check")
@@ -479,7 +475,7 @@ def main(argv: list[str]) -> int:
                                     normalize_flags(args.flags))
         header = generated_header(args.profile, args.backend,
                                   args.include_before,
-                                  args.include_after, not args.no_warm)
+                                  args.include_after, warm=True)
         version = compiler_version(shlex.split(args.cxx))
         pch = pch_path(args, flags, header, version)
         if args.command == "path":
