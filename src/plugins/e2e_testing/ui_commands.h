@@ -5,6 +5,7 @@
 
 #include <algorithm>
 
+#include "../../function_ref.h"
 #include "../key_codes.h"
 #include "command_handlers.h"
 #include "draw_commands.h"
@@ -100,7 +101,7 @@ inline std::string describe_candidate(Entity &entity) {
 inline RefEntities resolve_ui_candidates(
     const std::string &needle, EntityID scope, UIMatchKind kind,
     UIVisibility vis,
-    const std::function<bool(Entity &)> &extra = nullptr) {
+    FunctionRef<bool(Entity &)> extra = {}) {
   RefEntities out;
   // TODO: make kind/visibility first-class query modifiers (whereRendered/whereClickable?) instead of hand-rolled predicates here.
   for (Entity &e : ui_query()
@@ -159,7 +160,7 @@ struct UIResolution {
 inline UIResolution resolve_ui_single(
     const std::string &needle, EntityID scope, UIMatchKind kind,
     UIVisibility vis,
-    const std::function<bool(Entity &)> &extra = nullptr) {
+    FunctionRef<bool(Entity &)> extra = {}) {
   auto candidates = resolve_ui_candidates(needle, scope, kind, vis, extra);
   UIResolution out;
   if (candidates.size() == 1) {
@@ -297,21 +298,131 @@ inline ElementPointResult element_point(
                      rect.y + off_at(2, rect.height)};
   return r;
 }
-template <typename InputAction>
-std::optional<Position> find_component_center(const std::string &name) {
+namespace detail {
+
+// Context looked up at run.
+struct UIContextOps {
+  void *(*find)();
+  EntityID (*focus_id)(void *);
+  EntityID (*visual_focus_id)(void *);
+  EntityID (*root_id)(void *);
+  bool (*has_focus)(void *, EntityID);
+  bool (*is_hot)(void *, EntityID);
+  void (*set_focus)(void *, EntityID, std::source_location);
+  std::string (*focus_origin)(void *);
+  EntityID (*resolve_hit)(void *, Vector2Type);
+  bool (*defer_action)(void *, const std::string &);
+  bool (*set_action_held)(void *, const std::string &, bool);
+  std::string_view (*first_action_name)();
+};
+
+}
+
+struct UIContextAccess {
+  void *context = nullptr;
+  const detail::UIContextOps *ops = nullptr;
+
+  explicit operator bool() const { return context != nullptr; }
+  EntityID focus_id() const { return ops->focus_id(context); }
+  EntityID visual_focus_id() const { return ops->visual_focus_id(context); }
+  EntityID root_id() const { return ops->root_id(context); }
+  bool has_focus(EntityID id) const { return ops->has_focus(context, id); }
+  bool is_hot(EntityID id) const { return ops->is_hot(context, id); }
+  // Location names command, not thunk.
+  void set_focus(EntityID id, std::source_location loc =
+                                  std::source_location::current()) const {
+    ops->set_focus(context, id, loc);
+  }
+  std::string focus_origin() const { return ops->focus_origin(context); }
+  EntityID resolve_hit(Vector2Type point) const {
+    return ops->resolve_hit(context, point);
+  }
+  bool defer_action(const std::string &name) const {
+    return ops->defer_action(context, name);
+  }
+  bool set_action_held(const std::string &name, bool held) const {
+    return ops->set_action_held(context, name, held);
+  }
+};
+
+// Default finds nothing.
+struct UIContextPort {
+  const detail::UIContextOps *ops = nullptr;
+
+  [[nodiscard]] UIContextAccess find() const {
+    return ops ? UIContextAccess{ops->find(), ops} : UIContextAccess{};
+  }
+
+  [[nodiscard]] std::string_view first_action_name() const {
+    return ops ? ops->first_action_name() : std::string_view{};
+  }
+};
+
+template <typename InputAction> UIContextPort ui_context_port() {
+  using Context = ui::UIContext<InputAction>;
+  static const detail::UIContextOps ops{
+      []() -> void * {
+        return EntityHelper::get_singleton_cmp<Context>();
+      },
+      [](void *p) { return static_cast<Context *>(p)->focus_id; },
+      [](void *p) { return static_cast<Context *>(p)->visual_focus_id; },
+      [](void *p) { return static_cast<Context *>(p)->ROOT; },
+      [](void *p, EntityID id) {
+        return static_cast<Context *>(p)->has_focus(id);
+      },
+      [](void *p, EntityID id) { return static_cast<Context *>(p)->is_hot(id); },
+      [](void *p, EntityID id, std::source_location loc) {
+        static_cast<Context *>(p)->set_focus(
+            id, ui::FocusSource::Explicit, loc);
+      },
+      [](void *p) { return static_cast<Context *>(p)->focus_origin(); },
+      [](void *p, Vector2Type point) {
+        Context *ctx = static_cast<Context *>(p);
+        const auto saved_pos = ctx->mouse.pos;
+        const EntityID saved_hot = ctx->hot_id;
+        ctx->mouse.pos = point;
+        ui::ResolveHitTarget<InputAction> resolver;
+        resolver.context = ctx;
+        resolver.resolve();
+        const EntityID winner = ctx->hot_id;
+        ctx->mouse.pos = saved_pos;
+        ctx->hot_id = saved_hot;
+        return winner;
+      },
+      [](void *p, const std::string &name) {
+        Context *ctx = static_cast<Context *>(p);
+        const auto action = magic_enum::enum_cast<InputAction>(name);
+        if (!action)
+          return false;
+        ctx->defer([ctx, action = *action] { ctx->last_action = action; });
+        return true;
+      },
+      [](void *p, const std::string &name, bool held) {
+        Context *ctx = static_cast<Context *>(p);
+        const auto action = magic_enum::enum_cast<InputAction>(name);
+        if (!action)
+          return false;
+        if (const auto index = magic_enum::enum_index(*action))
+          ctx->all_actions[*index] = held;
+        return true;
+      },
+      []() { return magic_enum::enum_names<InputAction>()[0]; },
+  };
+  return {&ops};
+}
+
+inline std::optional<Position> find_component_center(const std::string &name) {
   auto res = resolve_ui_single(name, -1, UIMatchKind::DebugName,
                                UIVisibility::Clickable);
   if (!res.entity) return std::nullopt;
   return visible_center(res.entity.asE());
 }
-template <typename InputAction>
-std::optional<Position> find_component_with_text(const std::string &text) {
+inline std::optional<Position> find_component_with_text(const std::string &text) {
   auto res = resolve_ui_single(text, -1, UIMatchKind::TextSubstring,
                                UIVisibility::Clickable);
   if (!res.entity) return std::nullopt;
   return visible_center(res.entity.asE());
 }
-template <typename InputAction>
 struct HandleClickUICommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("click_ui"))
@@ -338,7 +449,6 @@ struct HandleClickUICommand : System<PendingE2ECommand> {
 
 // A context menu is opened by name in the app and could only be opened by
 // coordinate in a test, which goes stale the moment the layout moves.
-template <typename InputAction>
 struct HandleRightClickUICommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("right_click_ui"))
@@ -364,7 +474,6 @@ struct HandleRightClickUICommand : System<PendingE2ECommand> {
   }
 };
 
-template <typename InputAction>
 struct HandleRightClickTextCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("right_click_text"))
@@ -390,7 +499,6 @@ struct HandleRightClickTextCommand : System<PendingE2ECommand> {
   }
 };
 
-template <typename InputAction>
 struct HandleClickTextCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("click_text"))
@@ -415,8 +523,9 @@ struct HandleClickTextCommand : System<PendingE2ECommand> {
   }
 };
 
-template <typename InputAction>
 struct HandleFocusUICommand : System<PendingE2ECommand> {
+  UIContextPort context_port;
+  explicit HandleFocusUICommand(UIContextPort port = {}) : context_port(port) {}
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("focus_ui"))
       return;
@@ -436,7 +545,7 @@ struct HandleFocusUICommand : System<PendingE2ECommand> {
     }
     Entity &entity = res.entity.asE();
     auto &cmp = entity.get<ui::UIComponent>();
-    auto *ctx = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+    const UIContextAccess ctx = context_port.find();
     if (ctx) {
       EntityID focus_target = cmp.id;
       for (int child_id : cmp.children) {
@@ -445,7 +554,7 @@ struct HandleFocusUICommand : System<PendingE2ECommand> {
           focus_target = child_id;
         }
       }
-      ctx->set_focus(focus_target);
+      ctx.set_focus(focus_target);
       cmd.consume();
       return;
     }
@@ -549,8 +658,9 @@ struct HandleArrowCommand : System<PendingE2ECommand> {
   }
 };
 
-template <typename InputAction>
 struct HandleExpectFocusedCommand : System<PendingE2ECommand> {
+  UIContextPort context_port;
+  explicit HandleExpectFocusedCommand(UIContextPort port = {}) : context_port(port) {}
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("expect_focused"))
       return;
@@ -558,7 +668,7 @@ struct HandleExpectFocusedCommand : System<PendingE2ECommand> {
     auto pos = strip_trailing_scope(cmd, 0, 1, scope_name, scope_err);
     if (!scope_err.empty()) { cmd.fail(scope_err); return; }
     if (pos.empty()) { cmd.fail("expect_focused requires component name"); return; }
-    auto *ctx = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+    const UIContextAccess ctx = context_port.find();
     if (!ctx) { cmd.fail("UIContext not found"); return; }
     EntityID scope = -1;
     if (!scope_or_done(cmd, "expect_focused", scope_name, true, scope))
@@ -574,7 +684,7 @@ struct HandleExpectFocusedCommand : System<PendingE2ECommand> {
     auto &cmp = entity.get<ui::UIComponent>();
     // A tray child carries the ring while its widget holds focus, and both
     // names are honest answers to "what's focused".
-    if (ctx->has_focus(cmp.id) || ctx->visual_focus_id == cmp.id) {
+    if (ctx.has_focus(cmp.id) || ctx.visual_focus_id() == cmp.id) {
       cmd.consume();
       return;
     }
@@ -582,20 +692,20 @@ struct HandleExpectFocusedCommand : System<PendingE2ECommand> {
       auto child_opt = ui::UICollectionHolder::getEntityForID(child_id);
       if (child_opt.valid() &&
           child_opt.asE().template has<ui::InFocusCluster>() &&
-          ctx->has_focus(child_id)) {
+          ctx.has_focus(child_id)) {
         cmd.consume();
         return;
       }
     }
     std::string holder = "nothing";
-    if (ctx->focus_id != ctx->ROOT) {
-      auto opt = ui::UICollectionHolder::getEntityForID(ctx->focus_id);
+    if (ctx.focus_id() != ctx.root_id()) {
+      auto opt = ui::UICollectionHolder::getEntityForID(ctx.focus_id());
       holder = (opt.valid() && opt.asE().template has<ui::UIComponentDebug>())
                    ? opt.asE().template get<ui::UIComponentDebug>().name()
-                   : std::format("entity {}", ctx->focus_id);
+                   : std::format("entity {}", ctx.focus_id());
     }
     cmd.retry_with(std::format("'{}' is not focused, '{}' is. Focus set by {}",
-                               pos[0], holder, ctx->focus_origin()));
+                               pos[0], holder, ctx.focus_origin()));
   }
 };
 
@@ -604,30 +714,32 @@ inline bool is_within_scope(const Entity &entity, EntityID scope);
 inline bool is_partially_visible(const Entity &entity);
 
 // Handle 'expect_no_focus' - asserts nothing holds keyboard focus.
-template <typename InputAction>
 struct HandleExpectNoFocusCommand : System<PendingE2ECommand> {
+  UIContextPort context_port;
+  explicit HandleExpectNoFocusCommand(UIContextPort port = {}) : context_port(port) {}
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("expect_no_focus"))
       return;
-    auto *ctx = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+    const UIContextAccess ctx = context_port.find();
     if (!ctx) {
       cmd.fail("UIContext not found");
       return;
     }
-    if (ctx->focus_id == ctx->ROOT) {
+    if (ctx.focus_id() == ctx.root_id()) {
       cmd.consume();
       return;
     }
-    std::string holder = std::format("entity {}", ctx->focus_id);
-    auto opt = ui::UICollectionHolder::getEntityForID(ctx->focus_id);
+    std::string holder = std::format("entity {}", ctx.focus_id());
+    auto opt = ui::UICollectionHolder::getEntityForID(ctx.focus_id());
     if (opt.valid() && opt.asE().template has<ui::UIComponentDebug>())
       holder = opt.asE().template get<ui::UIComponentDebug>().name();
     cmd.retry_with(std::format("'{}' is focused, expected none", holder));
   }
 };
 
-template <typename InputAction>
 struct HandleExpectHoveredCommand : System<PendingE2ECommand> {
+  UIContextPort context_port;
+  explicit HandleExpectHoveredCommand(UIContextPort port = {}) : context_port(port) {}
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("expect_hovered"))
       return;
@@ -635,7 +747,7 @@ struct HandleExpectHoveredCommand : System<PendingE2ECommand> {
     auto pos = strip_trailing_scope(cmd, 0, 1, scope_name, scope_err);
     if (!scope_err.empty()) { cmd.fail(scope_err); return; }
     if (pos.empty()) { cmd.fail("expect_hovered requires component name"); return; }
-    auto *ctx = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+    const UIContextAccess ctx = context_port.find();
     if (!ctx) { cmd.fail("UIContext not found"); return; }
     EntityID scope = -1;
     if (!scope_or_done(cmd, "expect_hovered", scope_name, true, scope))
@@ -647,7 +759,7 @@ struct HandleExpectHoveredCommand : System<PendingE2ECommand> {
       cmd.retry_with(std::format("UI component not found: {}", pos[0]));
       return;
     }
-    if (ctx->is_hot(res.entity->id)) {
+    if (ctx.is_hot(res.entity->id)) {
       cmd.consume();
     } else {
       cmd.retry_with(std::format("'{}' is not hovered", pos[0]));
@@ -661,8 +773,9 @@ struct HandleExpectHoveredCommand : System<PendingE2ECommand> {
 // resolves the hit target the way a real click would (same ResolveHitTarget
 // walk, including modal gates) and retries while a different element covers
 // the centre.
-template <typename InputAction>
 struct HandleClickLabelCommand : System<PendingE2ECommand> {
+  UIContextPort context_port;
+  explicit HandleClickLabelCommand(UIContextPort port = {}) : context_port(port) {}
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("click_label"))
       return;
@@ -693,25 +806,17 @@ struct HandleClickLabelCommand : System<PendingE2ECommand> {
       cmd.fail(std::format("click_label \"{}\": element has no click listener", text));
       return;
     }
-    auto *ctx = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+    const UIContextAccess ctx = context_port.find();
     if (!ctx) { cmd.fail("UIContext not found"); return; }
     const auto rect = get_screen_rect(target);
     const Vector2Type centre{rect.x + rect.width / 2, rect.y + rect.height / 2};
-    const auto saved_pos = ctx->mouse.pos;
-    const EntityID saved_hot = ctx->hot_id;
-    ctx->mouse.pos = centre;
-    ui::ResolveHitTarget<InputAction> resolver;
-    resolver.context = ctx;
-    resolver.resolve();
-    const EntityID winner = ctx->hot_id;
-    ctx->mouse.pos = saved_pos;
-    ctx->hot_id = saved_hot;
+    const EntityID winner = ctx.resolve_hit(centre);
     if (winner == target.id) {
       test_input::simulate_click(centre.x, centre.y);
       cmd.consume();
       return;
     }
-    if (winner == ctx->ROOT) {
+    if (winner == ctx.root_id()) {
       cmd.retry_with(std::format("click_label \"{}\": nothing hit-testable at its centre", text));
       return;
     }
@@ -723,7 +828,6 @@ struct HandleClickLabelCommand : System<PendingE2ECommand> {
   }
 };
 
-template <typename InputAction>
 struct HandleClickButtonCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("click_button"))
@@ -750,7 +854,6 @@ struct HandleClickButtonCommand : System<PendingE2ECommand> {
   }
 };
 
-template <typename InputAction>
 struct HandleToggleCheckboxCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("toggle_checkbox"))
@@ -797,7 +900,6 @@ inline OptEntity find_state_under(Entity &named) {
 }
 
 // set_slider: press the handle centre, move to the target, release.
-template <typename InputAction>
 struct HandleSetSliderCommand : System<PendingE2ECommand> {
   int phase = 0; // 0=press, 1=move, 2=release
   int owner_line = -1;
@@ -868,7 +970,6 @@ struct HandleSetSliderCommand : System<PendingE2ECommand> {
   }
 };
 
-template <typename InputAction>
 struct HandleSelectDropdownCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("select_dropdown"))
@@ -896,7 +997,6 @@ struct HandleSelectDropdownCommand : System<PendingE2ECommand> {
   }
 };
 
-template <typename InputAction>
 struct HandleExpectCheckboxCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("expect_checkbox"))
@@ -929,7 +1029,6 @@ struct HandleExpectCheckboxCommand : System<PendingE2ECommand> {
   }
 };
 
-template <typename InputAction>
 struct HandleExpectAccessibleCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("expect_accessible")) return;
@@ -1000,7 +1099,6 @@ struct HandleExpectAccessibleCommand : System<PendingE2ECommand> {
 };
 
 // Handle 'expect_slider name value [tolerance]' - asserts slider value
-template <typename InputAction>
 struct HandleExpectSliderCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("expect_slider"))
@@ -1048,8 +1146,9 @@ struct HandleExpectSliderCommand : System<PendingE2ECommand> {
 
 // Handle 'action ActionName' - triggers a semantic input action
 // Example: action WidgetLeft, action TextBackspace, action WidgetPress
-template <typename InputAction>
 struct HandleActionCommand : System<PendingE2ECommand> {
+  UIContextPort context_port;
+  explicit HandleActionCommand(UIContextPort port = {}) : context_port(port) {}
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("action"))
       return;
@@ -1058,29 +1157,25 @@ struct HandleActionCommand : System<PendingE2ECommand> {
       return;
     }
 
-    auto *ctx = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+    const UIContextAccess ctx = context_port.find();
     if (!ctx) {
       cmd.fail("UIContext not found");
       return;
     }
 
-    // Parse action name using magic_enum
-    auto action = magic_enum::enum_cast<InputAction>(cmd.arg(0));
-    if (!action) {
+    if (!ctx.defer_action(cmd.arg(0))) {
       cmd.fail(std::format("Unknown action: {}. Valid actions: {}, ...",
-                           cmd.arg(0),
-                           magic_enum::enum_names<InputAction>()[0]));
+                           cmd.arg(0), context_port.first_action_name()));
       return;
     }
-
-    ctx->defer([ctx, action = *action] { ctx->last_action = action; });
     cmd.consume();
   }
 };
 
 // Handle 'hold ActionName' - holds an action down (sets in bitset)
-template <typename InputAction>
 struct HandleHoldActionCommand : System<PendingE2ECommand> {
+  UIContextPort context_port;
+  explicit HandleHoldActionCommand(UIContextPort port = {}) : context_port(port) {}
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("hold"))
       return;
@@ -1089,29 +1184,24 @@ struct HandleHoldActionCommand : System<PendingE2ECommand> {
       return;
     }
 
-    auto *ctx = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+    const UIContextAccess ctx = context_port.find();
     if (!ctx) {
       cmd.fail("UIContext not found");
       return;
     }
 
-    auto action = magic_enum::enum_cast<InputAction>(cmd.arg(0));
-    if (!action) {
+    if (!ctx.set_action_held(cmd.arg(0), true)) {
       cmd.fail(std::format("Unknown action: {}", cmd.arg(0)));
       return;
-    }
-
-    auto idx = magic_enum::enum_index(*action);
-    if (idx) {
-      ctx->all_actions[*idx] = true;
     }
     cmd.consume();
   }
 };
 
 // Handle 'release ActionName' - releases a held action
-template <typename InputAction>
 struct HandleReleaseActionCommand : System<PendingE2ECommand> {
+  UIContextPort context_port;
+  explicit HandleReleaseActionCommand(UIContextPort port = {}) : context_port(port) {}
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("release"))
       return;
@@ -1120,27 +1210,20 @@ struct HandleReleaseActionCommand : System<PendingE2ECommand> {
       return;
     }
 
-    auto *ctx = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+    const UIContextAccess ctx = context_port.find();
     if (!ctx) {
       cmd.fail("UIContext not found");
       return;
     }
 
-    auto action = magic_enum::enum_cast<InputAction>(cmd.arg(0));
-    if (!action) {
+    if (!ctx.set_action_held(cmd.arg(0), false)) {
       cmd.fail(std::format("Unknown action: {}", cmd.arg(0)));
       return;
-    }
-
-    auto idx = magic_enum::enum_index(*action);
-    if (idx) {
-      ctx->all_actions[*idx] = false;
     }
     cmd.consume();
   }
 };
 
-template <typename InputAction>
 struct HandleExpectInputTextCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("expect_input_text"))
@@ -1184,7 +1267,6 @@ struct HandleExpectInputTextCommand : System<PendingE2ECommand> {
 // offset assertion on a clicked selection is really an assertion about the
 // font; this one says "double clicking there selected that word" and stays
 // true whatever the face measures.
-template <typename InputAction>
 struct HandleExpectSelectedTextCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("expect_selected_text"))
@@ -1282,10 +1364,13 @@ inline void reset() {
 }
 } // namespace multi_click_ui_detail
 
-template <typename InputAction, int Clicks>
 struct HandleMultiClickUICommand : System<PendingE2ECommand> {
-  static constexpr const char *name_for() {
-    return Clicks == 3 ? "triple_click_ui" : "double_click_ui";
+  int clicks;
+  explicit HandleMultiClickUICommand(int click_count = 2)
+      : clicks(click_count) {}
+
+  const char *name_for() const {
+    return clicks == 3 ? "triple_click_ui" : "double_click_ui";
   }
 
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
@@ -1317,10 +1402,10 @@ struct HandleMultiClickUICommand : System<PendingE2ECommand> {
 
     // Each click needs the previous one's auto-release to land first, so the
     // clicks sit on every third phase.
-    if (phase % 3 == 0 && phase / 3 < Clicks)
+    if (phase % 3 == 0 && phase / 3 < clicks)
       test_input::simulate_click(x, y);
     phase++;
-    if (phase / 3 >= Clicks && phase % 3 == 0) {
+    if (phase / 3 >= clicks && phase % 3 == 0) {
       phase = 0;
       cmd.consume();
     } else {
@@ -1371,7 +1456,6 @@ struct HandlePointerUICommand : System<PendingE2ECommand> {
   }
 };
 
-template <typename InputAction>
 struct HandleExpectInputSelectionCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("expect_input_selection"))
@@ -1902,24 +1986,25 @@ struct HandleExpectNoUICommand : System<PendingE2ECommand> {
 
 // What holds focus and what set it. dump_ui says WHICH widget is focused; it
 // could not say WHY, so a screen whose Tab order broke had nothing to read.
-template <typename InputAction>
 struct HandleDumpFocusCommand : System<PendingE2ECommand> {
+  UIContextPort context_port;
+  explicit HandleDumpFocusCommand(UIContextPort port = {}) : context_port(port) {}
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("dump_focus")) return;
-    auto *ctx = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+    const UIContextAccess ctx = context_port.find();
     if (!ctx) {
       cmd.fail("dump_focus: UIContext not found");
       return;
     }
     std::string holder = "nothing";
-    if (ctx->focus_id != ctx->ROOT) {
-      auto opt = ui::UICollectionHolder::getEntityForID(ctx->focus_id);
+    if (ctx.focus_id() != ctx.root_id()) {
+      auto opt = ui::UICollectionHolder::getEntityForID(ctx.focus_id());
       holder = (opt.valid() && opt.asE().template has<ui::UIComponentDebug>())
                    ? opt.asE().template get<ui::UIComponentDebug>().name()
-                   : std::format("entity {}", ctx->focus_id);
+                   : std::format("entity {}", ctx.focus_id());
     }
     log_info("[E2E] dump_focus: '{}' holds focus, set by {}", holder,
-             ctx->focus_origin());
+             ctx.focus_origin());
     cmd.consume();
   }
 };
@@ -1991,36 +2076,38 @@ private:
 
 // Register all UI command handlers.
 // dump_fn receives (name, xml) for `dump_ui`; without one the dump is logged.
-template <typename InputAction>
-void register_ui_commands(SystemManager &sm,
-                          HandleDumpUICommand::DumpFn dump_fn = nullptr) {
+namespace detail {
+
+inline void register_ui_commands_core(SystemManager &sm,
+                                      UIContextPort context_port,
+                                      HandleDumpUICommand::DumpFn dump_fn) {
   // Semantic actions (preferred - works with your InputAction enum)
   sm.register_update_system(
-      std::make_unique<HandleActionCommand<InputAction>>());
+      std::make_unique<HandleActionCommand>(context_port));
   sm.register_update_system(
-      std::make_unique<HandleHoldActionCommand<InputAction>>());
+      std::make_unique<HandleHoldActionCommand>(context_port));
   sm.register_update_system(
-      std::make_unique<HandleReleaseActionCommand<InputAction>>());
+      std::make_unique<HandleReleaseActionCommand>(context_port));
 
   // Component interactions (auto-find by name/text)
   sm.register_update_system(
-      std::make_unique<HandleClickUICommand<InputAction>>());
+      std::make_unique<HandleClickUICommand>());
   sm.register_update_system(
-      std::make_unique<HandleRightClickUICommand<InputAction>>());
+      std::make_unique<HandleRightClickUICommand>());
   sm.register_update_system(
-      std::make_unique<HandleRightClickTextCommand<InputAction>>());
+      std::make_unique<HandleRightClickTextCommand>());
   sm.register_update_system(
-      std::make_unique<HandleClickTextCommand<InputAction>>());
+      std::make_unique<HandleClickTextCommand>());
   sm.register_update_system(
-      std::make_unique<HandleClickButtonCommand<InputAction>>());
+      std::make_unique<HandleClickButtonCommand>());
   sm.register_update_system(
-      std::make_unique<HandleFocusUICommand<InputAction>>());
+      std::make_unique<HandleFocusUICommand>(context_port));
   sm.register_update_system(
-      std::make_unique<HandleToggleCheckboxCommand<InputAction>>());
+      std::make_unique<HandleToggleCheckboxCommand>());
   sm.register_update_system(
-      std::make_unique<HandleSetSliderCommand<InputAction>>());
+      std::make_unique<HandleSetSliderCommand>());
   sm.register_update_system(
-      std::make_unique<HandleSelectDropdownCommand<InputAction>>());
+      std::make_unique<HandleSelectDropdownCommand>());
 
   // Raw key fallbacks (for edge cases)
   sm.register_update_system(std::make_unique<HandleTabCommand>());
@@ -2032,31 +2119,31 @@ void register_ui_commands(SystemManager &sm,
 
   // Assertions
   sm.register_update_system(
-      std::make_unique<HandleExpectFocusedCommand<InputAction>>());
+      std::make_unique<HandleExpectFocusedCommand>(context_port));
   sm.register_update_system(
-      std::make_unique<HandleExpectCheckboxCommand<InputAction>>());
+      std::make_unique<HandleExpectCheckboxCommand>());
   sm.register_update_system(
-      std::make_unique<HandleExpectSliderCommand<InputAction>>());
+      std::make_unique<HandleExpectSliderCommand>());
   sm.register_update_system(
-      std::make_unique<HandleExpectAccessibleCommand<InputAction>>());
+      std::make_unique<HandleExpectAccessibleCommand>());
   sm.register_update_system(
-      std::make_unique<HandleExpectInputTextCommand<InputAction>>());
+      std::make_unique<HandleExpectInputTextCommand>());
   sm.register_update_system(
-      std::make_unique<HandleExpectInputSelectionCommand<InputAction>>());
+      std::make_unique<HandleExpectInputSelectionCommand>());
   sm.register_update_system(
-      std::make_unique<HandleExpectSelectedTextCommand<InputAction>>());
+      std::make_unique<HandleExpectSelectedTextCommand>());
   sm.register_update_system(
       std::make_unique<HandleExpectClipboardCommand>());
   sm.register_update_system(
-      std::make_unique<HandleExpectNoFocusCommand<InputAction>>());
+      std::make_unique<HandleExpectNoFocusCommand>(context_port));
   sm.register_update_system(
-      std::make_unique<HandleExpectHoveredCommand<InputAction>>());
+      std::make_unique<HandleExpectHoveredCommand>(context_port));
   sm.register_update_system(
-      std::make_unique<HandleClickLabelCommand<InputAction>>());
+      std::make_unique<HandleClickLabelCommand>(context_port));
   sm.register_update_system(
-      std::make_unique<HandleMultiClickUICommand<InputAction, 2>>());
+      std::make_unique<HandleMultiClickUICommand>(2));
   sm.register_update_system(
-      std::make_unique<HandleMultiClickUICommand<InputAction, 3>>());
+      std::make_unique<HandleMultiClickUICommand>(3));
   sm.register_update_system(std::make_unique<HandlePointerUICommand>());
 
   // UI property assertions
@@ -2067,7 +2154,7 @@ void register_ui_commands(SystemManager &sm,
 
   // Diagnostics
   sm.register_update_system(
-      std::make_unique<HandleDumpFocusCommand<InputAction>>());
+      std::make_unique<HandleDumpFocusCommand>(context_port));
   sm.register_update_system(
       std::make_unique<HandleDumpUICommand>(std::move(dump_fn)));
 
@@ -2085,6 +2172,15 @@ void register_ui_commands(SystemManager &sm,
       std::make_unique<draw_commands::HandleDumpDrawsCommand>());
   sm.register_update_system(
       std::make_unique<draw_commands::HandleExpectDrawCallsBelowCommand>());
+}
+
+}
+
+template <typename InputAction>
+void register_ui_commands(SystemManager &sm,
+                          HandleDumpUICommand::DumpFn dump_fn = nullptr) {
+  detail::register_ui_commands_core(sm, ui_context_port<InputAction>(),
+                                    std::move(dump_fn));
 }
 
 // All command packs in one call, in registration order.

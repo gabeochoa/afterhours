@@ -14,6 +14,7 @@
 
 #include "../core/base_component.h"
 #include "../ecs.h"
+#include "../function_ref.h"
 #include "../core/system.h"
 #include "../developer.h"
 #include "../logging.h"
@@ -153,9 +154,9 @@ struct pathfinding : developer::Plugin {
   // BFS pathfinding implementation
   static std::deque<Vec2>
   find_path_bfs(Vec2 start, Vec2 end,
-                const std::function<bool(Vec2)> &is_walkable,
-                const std::function<std::vector<Vec2>(Vec2)> &get_neighbors,
-                const std::function<float(Vec2, Vec2)> &distance,
+                FunctionRef<bool(Vec2)> is_walkable,
+                FunctionRef<std::vector<Vec2>(Vec2)> get_neighbors,
+                FunctionRef<float(Vec2, Vec2)> distance,
                 int max_path_length = 50) {
     struct Node {
       Vec2 pos;
@@ -214,11 +215,11 @@ struct pathfinding : developer::Plugin {
   // A* pathfinding implementation
   static std::deque<Vec2>
   find_path_astar(Vec2 start, Vec2 end,
-                  const std::function<bool(Vec2)> &is_walkable,
-                  const std::function<std::vector<Vec2>(Vec2)> &get_neighbors,
-                  const std::function<float(Vec2, Vec2)> &distance,
-                  const std::function<float(Vec2, Vec2)> &step_cost = nullptr) {
-    const auto &step = step_cost ? step_cost : distance;
+                  FunctionRef<bool(Vec2)> is_walkable,
+                  FunctionRef<std::vector<Vec2>(Vec2)> get_neighbors,
+                  FunctionRef<float(Vec2, Vec2)> distance,
+                  FunctionRef<float(Vec2, Vec2)> step_cost = {}) {
+    const auto step = step_cost ? step_cost : distance;
     struct ScoreValue {
       float value;
       ScoreValue() { value = std::numeric_limits<float>::max(); }
@@ -477,7 +478,7 @@ struct pathfinding : developer::Plugin {
 
   static std::deque<Vec2>
   find_path_sync(Vec2 start, Vec2 end,
-                 const std::function<bool(Vec2)> &is_walkable) {
+                 FunctionRef<bool(Vec2)> is_walkable) {
     auto *provider = get_provider();
     if (!provider) {
       log_error("Pathfinding plugin not initialized. Call pathfinding::init() "
