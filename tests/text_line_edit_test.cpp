@@ -46,6 +46,7 @@ static HasTextInputState field(const std::string &text, size_t cursor) {
 
 static HasTextAreaState area(const std::string &text, size_t cursor) {
   HasTextAreaState s;
+  s.set_multiline(true);
   s.storage.insert(0, text);
   s.rebuild_line_index();
   s.cursor_position = cursor;
@@ -215,7 +216,6 @@ static void test_command_respects_readonly() {
   CHECK(s.has_selection());
 }
 
-// ---- dispatch onto an entity carrying either state type ----
 
 static void reset_world() {
   ui::UICollectionHolder::get().collection
@@ -227,6 +227,7 @@ static void test_command_dispatches_to_area_entity_and_rebuilds_index() {
   Entity &e = ui::UICollectionHolder::get().collection.createEntity();
   ui::UICollectionHolder::get().collection.merge_entity_arrays();
   auto &s = e.addComponent<HasTextAreaState>();
+  s.set_multiline(true);
   s.storage.insert(0, "one\ntwo three");
   s.rebuild_line_index();
   s.cursor_position = 8;
@@ -329,8 +330,6 @@ static void test_command_paste_maps_breaks_for_single_line() {
   CHECK(a.text() == "x\ny\tz");
 }
 
-// External replacement (host normalization) clamps the caret, snaps it off a
-// codepoint middle, and clears selection and undo, in both state types.
 static void test_external_replace_keeps_caret_and_clears_history() {
   auto f = field("xy", 1);
   f.push_undo_snapshot();
