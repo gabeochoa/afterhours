@@ -68,7 +68,7 @@ struct TooltipState : BaseComponent {
 
   bool is_showing() const { return showing != -1 && !text.empty(); }
   float presence_value() const {
-    return presence.started() ? std::clamp(presence.value(), 0.f, 1.f) : 1.f;
+    return std::clamp(presence.value_or(1.f), 0.f, 1.f);
   }
 };
 
@@ -242,12 +242,8 @@ struct RenderTooltip : System<UIContext<InputAction>> {
                            ? 1.f
                            : 1.f - (1.f - presence) *
                                        (1.f - tooltip_motion()->from_scale);
-    const auto clamp01 = [](float v) { return std::clamp(v, 0.f, 1.f); };
-    const float ax = w > 0.f ? clamp01((state->anchor.x + state->anchor.width / 2.f - placed.x) / w) : .5f;
-    const float ay = h > 0.f ? clamp01((state->anchor.y + state->anchor.height / 2.f - placed.y) / h) : .5f;
-    using P = overlay::Placement;
-    const float ox = placed.used == P::Right ? 0.f : placed.used == P::Left ? 1.f : ax;
-    const float oy = placed.used == P::Below ? 0.f : placed.used == P::Above ? 1.f : ay;
+    const Vector2Type origin = overlay::anchor_origin(state->anchor, placed, w, h);
+    const float ox = origin.x, oy = origin.y;
     const RectangleType box{placed.x + w * ox * (1.f - grow),
                             placed.y + h * oy * (1.f - grow), w * grow,
                             h * grow};
