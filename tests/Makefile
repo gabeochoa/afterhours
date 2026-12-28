@@ -490,6 +490,7 @@ lighting_zones_test \
 	skeletal_test \
 	translation_test \
 	layout_inspector_test \
+	layout_qa_test \
 	letter_spacing_zero_test \
 	imm_instance_test \
 	padding_empty_test \
