@@ -26,13 +26,13 @@
 
 namespace afterhours::memory {
 
-inline constexpr std::size_t scratch_mmap_threshold = 256 * 1024;
+inline constexpr std::size_t SCRATCH_MMAP_THRESHOLD = 256 * 1024;
 
 namespace detail {
 inline bool scratch_uses_mapping(std::size_t bytes, std::size_t alignment) {
 #if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
   // Over-page alignment uses aligned new at every size.
-  return bytes >= scratch_mmap_threshold && alignment <= 4096;
+  return bytes >= SCRATCH_MMAP_THRESHOLD && alignment <= 4096;
 #else
   (void)bytes;
   (void)alignment;
