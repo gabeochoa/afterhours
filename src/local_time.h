@@ -48,14 +48,14 @@ to_local_time(std::chrono::system_clock::time_point when) {
 
 [[nodiscard]] inline std::optional<SerializableLocalDateTime> local_time_now() {
   return to_local_time(std::chrono::system_clock::now());
+}
+
 // Seconds since first read, monotonic. One clock for playheads and play logs.
 [[nodiscard]] inline double monotonic_seconds() {
   static const auto start = std::chrono::steady_clock::now();
   return std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                        start)
       .count();
-}
-
 }
 
 } // namespace afterhours
