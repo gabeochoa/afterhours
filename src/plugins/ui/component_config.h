@@ -918,14 +918,6 @@ struct ComponentConfig {
     scale_y = y;
     return *this;
   }
-  ComponentConfig &with_scale_x(float x) {
-    scale_x = x;
-    return *this;
-  }
-  ComponentConfig &with_scale_y(float y) {
-    scale_y = y;
-    return *this;
-  }
   ComponentConfig &with_rotation(float deg) {
     rotation = deg;
     return *this;

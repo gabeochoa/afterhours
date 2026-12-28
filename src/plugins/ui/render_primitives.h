@@ -141,12 +141,6 @@ struct RenderPrimitive {
     RectangleType rect;
     float scale = 1.f;
     Transform2D transform{};
-    [[nodiscard]] Vector2Type to_screen(Vector2Type p) const {
-      return transform.map(p);
-    }
-    [[nodiscard]] RectangleType screen_rect() const {
-      return transform.bounds(rect);
-    }
   };
   using CustomDrawContextFn = std::function<void(const DrawContext &)>;
 

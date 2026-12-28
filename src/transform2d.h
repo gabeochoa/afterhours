@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -15,7 +14,6 @@ namespace afterhours {
 struct Transform2D {
   std::array<float, 9> m{1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f};
 
-  static Transform2D identity() { return {}; }
   static Transform2D translation(float x, float y) {
     Transform2D t;
     t.m[2] = x;
