@@ -47,45 +47,50 @@ struct HasTracks : BaseComponent {
       return colors[key];
   }
 
+  // The one walk over all four maps; advance and the schedule queries
+  // differ only in what they do with a track.
+  template <typename Fn> void for_each_track(Fn &&fn) {
+    walk_tracks(*this, fn);
+  }
+  template <typename Fn> void for_each_track(Fn &&fn) const {
+    walk_tracks(*this, fn);
+  }
+
   void advance(float dt) {
-    for (auto &[k, t] : floats)
-      t.advance(dt);
-    for (auto &[k, t] : vec2s)
-      t.advance(dt);
-    for (auto &[k, t] : rects)
-      t.advance(dt);
-    for (auto &[k, t] : colors)
-      t.advance(dt);
+    for_each_track([dt](auto &t) { t.advance(dt); });
   }
 
   bool any_moving() const {
-    auto moving = [](const auto &tracks) {
-      for (const auto &[k, t] : tracks)
-        if (t.moving())
-          return true;
-      return false;
-    };
-    return moving(floats) || moving(vec2s) || moving(rects) ||
-           moving(colors);
+    bool moving = false;
+    for_each_track([&](const auto &t) { moving = moving || t.moving(); });
+    return moving;
   }
 
   std::optional<float> next_delay() const {
     std::optional<float> best;
-    auto consider = [&best](const auto &tracks) {
-      for (const auto &[k, t] : tracks)
-        if (const auto delay = t.delay_remaining();
-            delay && (!best || *delay < *best))
-          best = delay;
-    };
-    consider(floats);
-    consider(vec2s);
-    consider(rects);
-    consider(colors);
+    for_each_track([&](const auto &t) {
+      if (const auto delay = t.delay_remaining();
+          delay && (!best || *delay < *best))
+        best = delay;
+    });
     return best;
   }
 
   size_t size() const {
     return floats.size() + vec2s.size() + rects.size() + colors.size();
+  }
+
+private:
+  template <typename Self, typename Fn>
+  static void walk_tracks(Self &self, Fn &&fn) {
+    const auto walk = [&fn](auto &tracks) {
+      for (auto &[k, t] : tracks)
+        fn(t);
+    };
+    walk(self.floats);
+    walk(self.vec2s);
+    walk(self.rects);
+    walk(self.colors);
   }
 };
 
