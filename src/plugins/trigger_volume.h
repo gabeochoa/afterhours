@@ -86,11 +86,7 @@ struct trigger_volume : developer::Plugin {
   };
 
 
-  enum class Entrants {
-    One,
-    Count,
-    All,
-  };
+  enum class Entrants { One, Count, All };
   enum class DwellPhase { Idle, Filling, Cooldown, Latched };
 
   struct DwellConfig {
@@ -170,15 +166,6 @@ struct trigger_volume : developer::Plugin {
     void reset() {
       volume.reset();
       state = {};
-    }
-  };
-
-  struct HasDwellTrigger : BaseComponent {
-    DwellTrigger trigger;
-    HasDwellTrigger() = default;
-    HasDwellTrigger(AABB bounds, DwellConfig config) {
-      trigger.volume.bounds = bounds;
-      trigger.config = config;
     }
   };
 
