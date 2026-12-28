@@ -338,30 +338,12 @@ struct files : developer::Plugin {
     AtomicWriter(AtomicWriter &&other) noexcept
         : target_(std::move(other.target_)), tmp_(std::move(other.tmp_)),
           buffer_(std::move(other.buffer_)), error_(std::move(other.error_)),
-          fd_(other.fd_), bytes_(other.bytes_), state_(other.state_) {
+          fd_(other.fd_), state_(other.state_) {
       other.fd_ = -1;
       other.state_ = State::Aborted;
     }
-    AtomicWriter &operator=(AtomicWriter &&other) noexcept {
-      if (this != &other) {
-        abort();
-        target_ = std::move(other.target_);
-        tmp_ = std::move(other.tmp_);
-        buffer_ = std::move(other.buffer_);
-        error_ = std::move(other.error_);
-        fd_ = other.fd_;
-        bytes_ = other.bytes_;
-        state_ = other.state_;
-        other.fd_ = -1;
-        other.state_ = State::Aborted;
-      }
-      return *this;
-    }
-
     explicit operator bool() const { return state_ == State::Open; }
     const std::string &error() const { return error_; }
-    std::uint64_t bytes_written() const { return bytes_; }
-    const fs::path &path() const { return target_; }
 
     bool write(std::string_view chunk) {
       if (state_ != State::Open)
@@ -372,12 +354,10 @@ struct files : developer::Plugin {
         if (chunk.size() >= BUFFER_BYTES) {
           if (!write_all(chunk))
             return false;
-          bytes_ += chunk.size();
           return true;
         }
       }
       buffer_.append(chunk);
-      bytes_ += chunk.size();
       return true;
     }
     bool write(std::span<const std::uint8_t> chunk) {
@@ -464,7 +444,6 @@ struct files : developer::Plugin {
     std::string buffer_;
     std::string error_;
     int fd_ = -1;
-    std::uint64_t bytes_ = 0;
     State state_ = State::Open;
   };
 

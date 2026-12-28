@@ -61,7 +61,6 @@ int main() {
 
     std::string want;
     bool wrote = true;
-    std::uint64_t handed = 0;
     {
       files::AtomicWriter out(p);
       check(static_cast<bool>(out), "streaming writer opens");
@@ -79,7 +78,6 @@ int main() {
                   binary.size())) &&
               wrote;
       want += binary;
-      handed = out.bytes_written();
 
       auto during = files::read_string(p);
       check(during.has_value() && *during == "old",
@@ -90,7 +88,6 @@ int main() {
       check(out.error().empty(), "a committed writer has no error");
     }
     check(wrote, "every chunk was accepted");
-    check(handed == want.size(), "bytes_written counts what was handed over");
     auto got = files::read_string(p);
     check(got.has_value() && *got == want,
           "runs, an over-buffer chunk and NULs land in order");
