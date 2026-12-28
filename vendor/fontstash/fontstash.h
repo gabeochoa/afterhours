@@ -1248,6 +1248,7 @@ static void fons__getQuad(FONScontext* stash, FONSfont* font,
 }
 
 // afterhours: refused glyph keeps advance, box uses reserved white rect.
+static int fons__tt_glyphAdvance(FONSttFontImpl* font, int glyph, float size);
 static int fons__invisible(unsigned int codepoint)
 {
 	return codepoint <= 0x20 || codepoint == 0x7f || codepoint == 0xa0 ||
@@ -1261,7 +1262,7 @@ static int fons__substituteQuad(FONScontext* stash, FONSfont* font,
 								short isize, float scale, float spacing,
 								float* x, float* y, FONSquad* q, int* index)
 {
-	int i, g, advance, lsb, x0, y0, x1, y1, advance_px;
+	int i, g, advance_px;
 	float size, render_scale, width, height, left;
 	FONSfont* renderFont = font;
 
@@ -1288,14 +1289,12 @@ static int fons__substituteQuad(FONScontext* stash, FONSfont* font,
 	}
 	*index = g;
 	render_scale = fons__tt_getPixelHeightScale(&renderFont->font, size);
-	fons__tt_buildGlyphBitmap(&renderFont->font, g, size, render_scale,
-							  &advance, &lsb, &x0, &y0, &x1, &y1);
 	if (prevGlyphIndex != -1) {
 		float adv = fons__tt_getGlyphKernAdvance(&font->font, prevGlyphIndex, g) * scale;
 		*x += (int)(adv + spacing + 0.5f);
 	}
 	// Match the cached glyph quantisation exactly.
-	advance_px = (int)((short)(render_scale * advance * 10.0f) / 10.0f + 0.5f);
+	advance_px = (int)((short)(render_scale * fons__tt_glyphAdvance(&renderFont->font, g, size) * 10.0f) / 10.0f + 0.5f);
 	left = *x;
 	*x += advance_px;
 	if (fons__invisible(codepoint)) {
@@ -1308,13 +1307,8 @@ static int fons__substituteQuad(FONScontext* stash, FONSfont* font,
 	if (height < 2.0f) height = 2.0f;
 	q->x0 = (float)(int)(left + (advance_px > 2 ? 1.0f : 0.0f));
 	q->x1 = q->x0 + width;
-	if (stash->params.flags & FONS_ZERO_TOPLEFT) {
-		q->y0 = (float)(int)(*y - height);
-		q->y1 = (float)(int)(*y);
-	} else {
-		q->y0 = (float)(int)(*y + height);
-		q->y1 = (float)(int)(*y);
-	}
+	q->y0 = (float)(int)(*y + ((stash->params.flags & FONS_ZERO_TOPLEFT) ? -height : height));
+	q->y1 = (float)(int)(*y);
 	q->substitute = 1;
 	return 1;
 }
