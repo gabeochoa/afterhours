@@ -1,7 +1,6 @@
 #!/bin/sh
 # ui core is a leaf: component config/init and the pre-update bridge must not
-# include animation or the ui_motion bridge. text_unit_motion.h is the one
-# remaining exception; it moves with the GPU text-motion work.
+# include animation or the ui_motion bridge.
 set -eu
 cd "$(dirname "$0")/.."
 core="src/plugins/ui/component_config.h src/plugins/ui/component_init.h src/plugins/ui/utilities.h src/plugins/ui/extension.h"
