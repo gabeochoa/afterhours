@@ -227,6 +227,7 @@ ALL_TESTS := \
 	default_logger_test \
 	logging_stubs_test \
 	logging_stubs_replace_test \
+	logging_compiled_test \
 	core_include_shim_test \
 	core_include_plugin_test \
 	crash_handler_reentry_test \
@@ -967,6 +968,10 @@ $(OUT)/image_raylib_test: image_test.cpp
 
 $(OUT)/logging_stubs_replace_test: logging_stubs_test.cpp
 	$(CXX) $(CXXFLAGS_T) -DLOGGING_STUBS_REPLACE $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
+
+# Define covers every TU.
+$(OUT)/logging_compiled_test: logging_compiled_probe.cpp ../src/logging.cpp
+$(OUT)/logging_compiled_test: CXXFLAGS_T += -DAFTER_HOURS_COMPILED_LOGGING
 
 $(OUT)/texture_usable_metal_test: texture_usable_test.cpp ../examples/web/sokol_impl.cc
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
