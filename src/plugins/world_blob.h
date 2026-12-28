@@ -294,9 +294,8 @@ struct unique_types<T, Rest...>
 
 inline constexpr std::uint64_t checksum_append(std::uint64_t h,
                                                std::string_view s) {
-  for (char c : s)
-    h = (h ^ static_cast<std::uint8_t>(c)) * CORE_HASH_PRIME;
-  return (h ^ 0) * CORE_HASH_PRIME;
+  // The zero byte keeps ("ab","c") and ("a","bc") apart.
+  return core_hash_update(h, s) * CORE_HASH_PRIME;
 }
 
 }
