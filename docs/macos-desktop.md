@@ -40,12 +40,23 @@ warns not to assume what it hands back on macOS. A bridge that needs an
 
 ### Waking the frame loop from a native callback
 
-`afterhours::frame_loop::request_frame()` (`src/frame_loop.h`) is the wake-up.
-It is mutex/condition-variable state, so an AppKit, Carbon or notification
-callback may call it from its own thread. It matters when the app runs
-`frame_loop::Mode::OnDemand`: without a request, a menu pick or hotkey that
-arrives while the app is idle changes state nobody draws until the next
-unrelated frame. In `Continuous` mode it is harmless bookkeeping.
+`afterhours::frame_loop::request_frame(reason)` (`src/frame_loop.h`) is the
+wake-up. It is mutex/condition-variable state, so an AppKit, Carbon or
+notification callback may call it from its own thread, and on Metal it hops to
+the main queue and draws, because a paused display link will not produce a
+callback to notice it in. It is honoured in every mode: without a request, a
+menu pick or hotkey that arrives while an on-demand app is idle changes state
+nobody draws, and a capped app used to make it wait out the cap.
+
+Standing work says so with a keyed demand instead of requesting frames in a
+loop: `request_periodic("timers", 0.1)` for timers,
+`request_continuous("backdrop")` while something moves, and
+`clear_cadence_demand(key)` when it stops. `target_fps` is the ceiling on
+regular frames in both modes, so an on-demand app that wants a 2 fps pulse and
+60 fps motion sets `target_fps = 60` and says both, rather than capping itself
+at the pulse rate. With nothing scheduled the Metal display link pauses; a
+frame due further out than a vsync or two books one timer instead of keeping
+the link firing at panel rate to be declined.
 
 ### Delivering a native event into the app
 
@@ -56,7 +67,7 @@ already model in-tree, is:
 
 1. The native callback records a small owned payload (menu id, URL string,
    hotkey id) in an app-owned mutex/atomic slot or bounded queue, then calls
-   `frame_loop::request_frame()`. It never touches ECS state, entities or UI
+   `frame_loop::request_frame(FrameReason::Async)`. It never touches ECS state, entities or UI
    from the callback thread.
 2. A normal system (or the top of the frame callback) drains that queue on
    the app thread and acts on it.

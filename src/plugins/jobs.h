@@ -78,7 +78,7 @@ class Pool {
       if (is_background) background_active--;
       if (!stopping && !job.stop.stop_requested()) {
         mailbox.push_back({job.id, std::move(deliver)});
-        frame_loop::request_frame();
+        frame_loop::request_frame(frame_loop::FrameReason::Async);
       }
       ready.notify_all();
     }

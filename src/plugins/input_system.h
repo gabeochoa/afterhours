@@ -252,9 +252,10 @@ struct input : developer::Plugin {
     }
     static int get_char_pressed() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::get_char_pressed(raylib::GetCharPressed);
+        return testing::test_input::get_char_pressed(
+            []() { return graphics::RaylibPlatformAPI::get_char_pressed(); });
 #else
-        return raylib::GetCharPressed();
+        return graphics::RaylibPlatformAPI::get_char_pressed();
 #endif
     }
     static float get_mouse_wheel_move() {
@@ -264,7 +265,7 @@ struct input : developer::Plugin {
             return w.y;
         }
 #endif
-        return raylib::GetMouseWheelMove();
+        return graphics::RaylibPlatformAPI::get_mouse_wheel_move();
     }
     static MousePosition get_mouse_wheel_move_v() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -273,7 +274,7 @@ struct input : developer::Plugin {
             return {w.x, w.y};
         }
 #endif
-        raylib::Vector2 v = raylib::GetMouseWheelMoveV();
+        raylib::Vector2 v = graphics::RaylibPlatformAPI::get_mouse_wheel_move_v();
         return {v.x, v.y};
     }
     static WheelDeltaKind get_mouse_wheel_kind() {
