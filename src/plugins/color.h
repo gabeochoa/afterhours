@@ -205,6 +205,10 @@ static unsigned char comp_max(const Color &a) {
   return static_cast<unsigned char>(std::max({a.r, a.g, a.b}));
 }
 
+static bool same_color(Color a, Color b) {
+  return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
 static bool is_empty(const Color &c) {
   return c.r == 0 && c.g == 0 && c.b == 0 && c.a == 0;
 }
