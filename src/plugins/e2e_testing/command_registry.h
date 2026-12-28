@@ -37,9 +37,9 @@ class CommandRegistry : public System<PendingE2ECommand> {
                 return;
             }
             f(cmd);
-            // One-shot handlers get consumed for free. A handler that started
-            // running keeps the command until it finishes or times out.
-            if (!cmd.is_consumed() && !cmd.is_running()) cmd.consume();
+            // Running/retrying handlers keep the command.
+            if (!cmd.is_consumed() && !cmd.is_running() && !cmd.is_retry())
+                cmd.consume();
         };
     }
 
