@@ -143,6 +143,17 @@ On raylib, if `RAYLIB_H` is not already defined, afterhours includes `<raylib.h>
 
 `examples/catalog/utility/host_types` swaps in all six types on the none backend.
 
+### The backend preamble, if you want one
+
+Raylib games kept growing the same `rl.h`: raise `MAGIC_ENUM_RANGE_MAX` before magic_enum reads it, get the OpenGL deprecation defines in before GLFW pulls in `<OpenGL/gl.h>`, include GLFW, then wrap raylib in `namespace raylib` with its C warnings silenced. `src/backend_preamble.h` is that file, and it's opt-in — nothing in the library includes it, so a build that doesn't ask is unchanged.
+
+```cpp
+#include <afterhours/src/backend_preamble.h>  // first, before afterhours
+#include <afterhours/src/graphics.h>
+```
+
+You still choose the backend yourself, usually with `-DAFTER_HOURS_USE_RAYLIB` in your makefile; the preamble reads that choice and doesn't make one. GLFW is taken when it's on your include path and skipped when it isn't (`AFTERHOURS_PREAMBLE_HAS_GLFW` says which), and a game that calls GLFW directly should define `AFTERHOURS_PREAMBLE_REQUIRE_GLFW` first so a missing header is one clear error. On sokol, none and PSX there's no raylib to arrange, so only the magic_enum range is left, which those games want anyway.
+
 ## Packaging a desktop app (macOS)
 
 `tools/mk_bundle.sh` packages a built executable as a `.app`. Nothing in the
