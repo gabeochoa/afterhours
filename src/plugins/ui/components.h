@@ -423,28 +423,52 @@ struct HasHitExpand : BaseComponent {
   float pad_y = 0.f;
 };
 
-// Shadow styles for UI elements
 enum struct ShadowStyle {
-  Hard, // Sharp offset shadow (retro/flat design)
-  Soft  // Blurred/layered shadow (modern/soft design)
+  Hard,
+  Soft,
+  Gaussian
 };
 
 // Shadow configuration (plain struct like Margin/Padding)
+// CSS blur radius = 2*sigma; layered_spread is Soft's total spread.
 struct Shadow {
   ShadowStyle style = ShadowStyle::Soft;
   float offset_x = 4.0f;
   float offset_y = 4.0f;
-  float blur_radius = 8.0f;
+  float layered_spread = 8.0f; // Soft only
   Color color = Color{0, 0, 0, 80};
+  float blur_sigma = 0.0f; // Gaussian only, logical pixels
+  float spread = 0.0f;     // Gaussian only, per side, may be negative
+
+  float sigma() const {
+    return std::isfinite(blur_sigma) ? std::clamp(blur_sigma, 0.0f, 128.0f)
+                                     : 0.0f;
+  }
+  float spread_px() const {
+    return std::isfinite(spread) ? std::clamp(spread, -512.0f, 512.0f) : 0.0f;
+  }
 
   static Shadow hard(float ox = 4.0f, float oy = 4.0f,
                      Color c = Color{0, 0, 0, 120}) {
     return Shadow{ShadowStyle::Hard, ox, oy, 0.0f, c};
   }
 
-  static Shadow soft(float ox = 4.0f, float oy = 6.0f, float blur = 12.0f,
+  static Shadow soft(float ox = 4.0f, float oy = 6.0f,
+                     float layered_spread = 12.0f,
                      Color c = Color{0, 0, 0, 60}) {
-    return Shadow{ShadowStyle::Soft, ox, oy, blur, c};
+    return Shadow{ShadowStyle::Soft, ox, oy, layered_spread, c};
+  }
+
+  static Shadow gaussian_sigma(float ox, float oy, float sigma, Color c,
+                               float spread = 0.0f) {
+    Shadow out{ShadowStyle::Gaussian, ox, oy, 0.0f, c};
+    out.blur_sigma = sigma;
+    out.spread = spread;
+    return out;
+  }
+  static Shadow gaussian(float ox, float oy, float blur_radius, Color c,
+                         float spread = 0.0f) {
+    return gaussian_sigma(ox, oy, blur_radius * 0.5f, c, spread);
   }
 };
 
