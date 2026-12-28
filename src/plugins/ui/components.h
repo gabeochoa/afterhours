@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
-#include <span>
 
 #include "../animation/instant.h"
 #include "../texture_manager.h"
@@ -363,7 +362,6 @@ struct ShaderClip {
   float left = 0.f, top = 0.f, right = 0.f, bottom = 0.f;
   bool fractional = false; // shares, not pixels
 
-  static ShaderClip bounds() { return {}; }
   static ShaderClip inset_px(float l, float t, float r, float b) {
     return {l, t, r, b, false};
   }
@@ -391,10 +389,6 @@ struct ElementShader {
   ElementShader() = default;
   explicit ElementShader(graphics::ShaderType &s) : shader(&s) {}
 
-  ElementShader &with_uniforms(std::span<const std::uint8_t> bytes) {
-    uniforms.assign(bytes.begin(), bytes.end());
-    return *this;
-  }
   template <typename T>
     requires std::is_trivially_copyable_v<T>
   ElementShader &with_uniform_block(const T &block) {

@@ -186,7 +186,7 @@ TEST(shader_clip_math) {
   CHECK(a.x == 110 && a.y == 55 && a.width == 160 && a.height == 60);
   const auto b = ShaderClip::inset_fraction(0.25f, 0, 0.25f, 0.5f).resolve(r);
   CHECK(b.x == 150 && b.width == 100 && b.height == 40);
-  CHECK(ShaderClip::bounds().resolve(r).width == 200);
+  CHECK(ShaderClip{}.resolve(r).width == 200);
   CHECK(ShaderClip::inset_px(150, 0, 150, 0).resolve(r).width == 0);
   ElementShader e(program());
   e.with_progress(0.5f, "no_such_uniform");
