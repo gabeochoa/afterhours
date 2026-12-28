@@ -22,3 +22,8 @@ bool web_probe_headless_device() {
   cfg.height = 64;
   return afterhours::graphics::metal_backend::metal_init(cfg);
 }
+
+// Keeps take_screenshot's references where the nm audit can see them.
+void web_probe_screenshot() {
+  afterhours::graphics::take_screenshot("o.png");
+}
