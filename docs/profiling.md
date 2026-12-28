@@ -3,18 +3,32 @@
 Build every translation unit with `AFTERHOURS_ENABLE_PROFILING=1`, default 0.
 Include `src/plugins/profiling.h`, own a `profiling::Collector`, check `start()` and
 call `end_frame()` once after the complete application frame. `end_frame(ms)` accepts
-wall-clock milliseconds, not simulation dt. Multiple managers can contribute.
+milliseconds in the collector's clock, not simulation dt. Multiple managers can contribute.
+
+## Which clock
+
+`Options::clock`: `Wall` (default; present/GPU included) or `ThreadCpu`
+(CPU granted this thread; descheduling free, so use it for thresholds).
+Systems, zones, and `end_frame()` follow it; collectors in different clocks
+can share a frame, and only subscribed clocks are read. `start()` returns
+false for thread CPU without `CLOCK_THREAD_CPUTIME_ID` (macOS/Linux today).
+`Snapshot::clock` / JSON `"clock"` name it; thread-CPU fps is not a present
+rate and excludes GPU. `profiling::thread_cpu_seconds()` is the clock.
 
 ## Scoped zones
 
-Any code can open a nested zone with
-`AFTERHOURS_PROFILE_ZONE("name")` (or `profiling::ScopedZone zone{name};`),
-optionally with a `SystemPhase`. At destruction the zone's wall-clock
-milliseconds are delivered to every subscribed `Collector` exactly like a
-system sample, so zones nest: a child zone's duration never exceeds its
-parent's. With profiling compiled out the macro and class are inert no-ops,
-so zone calls need no `#if` at their call sites. `AFTERHOURS_PROFILE_COUNTER`
-already covers spot values; zones are for whole blocks of work.
+`AFTERHOURS_PROFILE_ZONE("name")` inherits the open phase; `ScopedZone` keeps
+its given phase. Rows carry `parent`, `depth`, inclusive `total_ms`, and
+`self_total_ms`; same zone under two parents is two rows. No collector: one
+thread-local test. Compiled out: no-ops, no `#if` needed.
+
+Library zones: `ui.layout` (`prepare`, `standalone`, `parents`, `children`,
+`violations`, `relative`, `bounds`; `ui.layout.subtree` scoped),
+`ui.text_measure` (cache misses only), `ui.text_wrap` (memo hits excluded),
+`ui.hit_resolution`, `ui.render_command_build`, `ui.render_draw` (immediate
+build is its sort/prepared paints; batched builds a buffer). Recording small
+frequent zones costs a clock read and map lookup each: compare recording runs
+with recording runs.
 
 ## Collection contract
 
@@ -27,8 +41,8 @@ already covers spot values; zones are for whole blocks of work.
   reuses storage; system histories allocate on first appearance.
 - Recent/overall averages include zero for skipped systems and combine repeated calls
   per frame. Recent uses retained history, overall uses completed frames since reset.
-  Snapshots exclude unfinished work. Inclusive nested timings can overlap; do not sum
-  them as exclusive frame cost. FPS/percentiles use recent history.
+  Snapshots exclude unfinished work. Inclusive totals overlap by construction; sum
+  `self_total_ms`, never `total_ms`. FPS/percentiles use recent history.
 - macOS process CPU/RAM sample at most twice a second. 100% CPU means one core.
   Unsupported/initial samples are empty optionals; `sample_process=false` disables probes.
 - `AFTERHOURS_PROFILE_COUNTER(collector, "Queue", "jobs", expression)` avoids evaluating
@@ -68,9 +82,12 @@ only the window after it. Missing metrics must stay unavailable.
 `tools/sample_to_collapsed.py` converts macOS sample output.
 
 `profiling::snapshot_to_collapsed(snapshot)` serializes a snapshot to
-folded-stack lines (`frame;<phase>;<system> <total_ms>`, aggregated and sorted
-by stack) for flamegraph.pl. Snapshots hold per-system totals only, so stacks
-are one level deep; zero totals are omitted.
+folded-stack lines (`frame;<phase>;[<parent>;]<system> <self_ms>`, aggregated
+and sorted by stack) for flamegraph.pl. Self time, or a flamegraph counts a
+zone once as itself and again inside its system; a hand-built snapshot with
+totals and no self times keeps the old reading. A sample names who opened it,
+not the whole chain, so a zone inside a zone inside a system folds under its
+zone. Zero weights are omitted.
 
 ```sh
 nice -n 10 make -C tests -j2 profiling-benchmark

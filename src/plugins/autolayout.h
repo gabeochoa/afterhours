@@ -2188,20 +2188,24 @@ struct AutoLayout {
                          bool enable_grid_snapping = false,
                          float ui_scale = 1.0f, float text_inset_x = 0.f,
                          float text_scale = 1.0f) {
+    AFTERHOURS_PROFILE_ZONE("ui.layout");
     AutoLayout al(resolution, map);
     al.set_grid_snapping(enable_grid_snapping);
     al.ui_scale = ui_scale;
     al.text_scale = text_scale;
     al.text_inset_x = text_inset_x;
-    al.build_cmp_cache();
-    al.prune_stale_children(widget);
+    {
+      AFTERHOURS_PROFILE_ZONE("ui.layout.prepare");
+      al.build_cmp_cache();
+      al.prune_stale_children(widget);
+    }
 
-    al.reset_and_calculate_standalone(widget);
-    al.calculate_those_with_parents(widget);
-    al.calculate_those_with_children(widget);
-    al.solve_violations(widget);
-    al.compute_relative_positions(widget);
-    al.compute_rect_bounds(widget);
+    { AFTERHOURS_PROFILE_ZONE("ui.layout.standalone"); al.reset_and_calculate_standalone(widget); }
+    { AFTERHOURS_PROFILE_ZONE("ui.layout.parents"); al.calculate_those_with_parents(widget); }
+    { AFTERHOURS_PROFILE_ZONE("ui.layout.children"); al.calculate_those_with_children(widget); }
+    { AFTERHOURS_PROFILE_ZONE("ui.layout.violations"); al.solve_violations(widget); }
+    { AFTERHOURS_PROFILE_ZONE("ui.layout.relative"); al.compute_relative_positions(widget); }
+    { AFTERHOURS_PROFILE_ZONE("ui.layout.bounds"); al.compute_rect_bounds(widget); }
   }
 
   // Re-lay out one widget and its descendants against the parent's current
@@ -2214,13 +2218,17 @@ struct AutoLayout {
                                  bool enable_grid_snapping = false,
                                  float ui_scale = 1.0f, float text_inset_x = 0.f,
                                  float text_scale = 1.0f) {
+    AFTERHOURS_PROFILE_ZONE("ui.layout.subtree");
     AutoLayout al(resolution, map);
     al.set_grid_snapping(enable_grid_snapping);
     al.ui_scale = ui_scale;
     al.text_scale = text_scale;
     al.text_inset_x = text_inset_x;
-    al.build_cmp_cache();
-    al.prune_stale_children(widget);
+    {
+      AFTERHOURS_PROFILE_ZONE("ui.layout.prepare");
+      al.build_cmp_cache();
+      al.prune_stale_children(widget);
+    }
 
     if (widget.parent != -1) {
       for (Axis axis : {Axis::X, Axis::Y})
@@ -2229,10 +2237,10 @@ struct AutoLayout {
           widget.computed[axis] =
               al.compute_size_for_parent_expectation(widget, axis);
     }
-    al.reset_and_calculate_standalone(widget);
-    al.calculate_those_with_parents(widget);
-    al.calculate_those_with_children(widget);
-    al.solve_violations(widget);
+    { AFTERHOURS_PROFILE_ZONE("ui.layout.standalone"); al.reset_and_calculate_standalone(widget); }
+    { AFTERHOURS_PROFILE_ZONE("ui.layout.parents"); al.calculate_those_with_parents(widget); }
+    { AFTERHOURS_PROFILE_ZONE("ui.layout.children"); al.calculate_those_with_children(widget); }
+    { AFTERHOURS_PROFILE_ZONE("ui.layout.violations"); al.solve_violations(widget); }
     if (widget.absolute && widget.parent != -1) {
       UIComponent &parent = al.cmp(widget.parent);
       al.resolve_absolute_rel(
@@ -2243,8 +2251,8 @@ struct AutoLayout {
       widget.computed_rel[Axis::X] = widget.absolute_pos_x;
       widget.computed_rel[Axis::Y] = widget.absolute_pos_y;
     }
-    al.compute_relative_positions(widget);
-    al.compute_rect_bounds(widget);
+    { AFTERHOURS_PROFILE_ZONE("ui.layout.relative"); al.compute_relative_positions(widget); }
+    { AFTERHOURS_PROFILE_ZONE("ui.layout.bounds"); al.compute_rect_bounds(widget); }
   }
 
   static Entity &to_ent_static(EntityID id) {

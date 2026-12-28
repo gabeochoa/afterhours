@@ -90,6 +90,8 @@ public:
     }
 
     cache_misses_++;
+    // Miss only.
+    AFTERHOURS_PROFILE_ZONE("ui.text_measure");
     Vector2Type size = measure_fn_(text, font_name, font_size, spacing);
     if (cache.put(key, size))
       last_used_generation[key] = current_generation_;
