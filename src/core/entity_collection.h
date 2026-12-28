@@ -585,6 +585,11 @@ struct EntityCollection {
     singletonMap.emplace(id, &ent);
     log_info("Registered singleton {} for {} ({})", ent.id,
              type_name<Component>(), id);
+    // A registered singleton is queryable now, not after a caller's merge.
+    // Owner and this collection can differ when one aliases the other.
+    if (ent.ah_owner_collection && ent.ah_owner_collection != this)
+      ent.ah_owner_collection->merge_entity_arrays();
+    merge_entity_arrays();
   }
 
   template <typename Component, typename... Args>
@@ -592,7 +597,6 @@ struct EntityCollection {
     Entity &ent = createPermanentEntity();
     Component &cmp = ent.addComponent<Component>(std::forward<Args>(args)...);
     registerSingleton<Component>(ent);
-    merge_entity_arrays();
     return cmp;
   }
 
