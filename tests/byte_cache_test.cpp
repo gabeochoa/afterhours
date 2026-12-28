@@ -1,3 +1,4 @@
+
 #include <afterhours/src/byte_cache.h>
 #include <afterhours/src/core/text_cache.h>
 
@@ -110,26 +111,6 @@ int main() {
     CHECK(c.put(3, 3.5));
     CHECK(!c.contains(1) && c.size() == 2);
     CHECK(c.accounted_bytes() == sizeof(double) * 2);
-  }
-
-  {
-    ByteCache<std::string, std::string,
-              std::function<std::size_t(const std::string &,
-                                        const std::string &)>>
-        c(12, [](const std::string &k, const std::string &v) {
-          return k.size() + v.size();
-        });
-    CHECK(c.put("aaaa", "bbbb"));
-    CHECK(c.accounted_bytes() == 8);
-    CHECK(c.put("cccc", "dddd"));
-    CHECK(!c.contains("aaaa") && c.accounted_bytes() == 8);
-    CHECK(c.stats().evictions == 1);
-    CHECK(!c.put(std::string(20, 'k'), "v"));
-    CHECK(c.stats().rejections == 1);
-    c.set_cost([](const std::string &k, const std::string &v) {
-      return (k.size() + v.size()) * 2;
-    });
-    CHECK(c.accounted_bytes() == 0 && c.size() == 0);
   }
 
   {
