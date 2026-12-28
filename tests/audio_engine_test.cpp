@@ -10,6 +10,7 @@
 
 #include "../src/plugins/audio_helpers.h"
 #include "../src/plugins/files.h"
+#include "../src/plugins/sound_system.h"
 
 using namespace afterhours;
 
@@ -129,6 +130,78 @@ int main() {
     afterhours::UnloadSound(s);
   }
 #endif
+
+  {
+    const std::vector<float> constant(44100 * 3, 0.5f);
+    const auto long_path =
+        std::filesystem::temp_directory_path() / "ah_audio_plugin_test.wav";
+    check(afterhours::export_wav(long_path.string().c_str(), constant, 44100,
+                                 1),
+          "plugin fixture writes");
+    auto &sounds = sound_system::SoundLibrary::get();
+    sounds.load_pool(long_path.string().c_str(), "plug", 2);
+    check(sounds.contains("plug") && sounds.contains("plug_a0") &&
+              sounds.contains("plug_a1"),
+          "load_pool makes aliases on this backend");
+    sounds.set_bus_volume("effects", 0.5f);
+    sounds.play("plug");
+    check(sounds.is_playing("plug") || !ready, "plugin sound plays");
+#ifdef AFTER_HOURS_SOKOL
+    const auto mix = [] {
+      std::vector<float> buf(256 * 2, 0.f);
+      audio_detail::stream_cb(buf.data(), 256, 2);
+      float left = 0, right = 0;
+      for (int i = 0; i < 256; ++i) {
+        left = std::max(left, std::abs(buf[2 * i]));
+        right = std::max(right, std::abs(buf[2 * i + 1]));
+      }
+      return std::pair{left, right};
+    };
+    // 0.5 samples * 0.5 bus * cos(pi/4) centre pan.
+    auto [left, right] = mix();
+    check(std::abs(left - 0.1768f) < 0.01f && std::abs(right - left) < 0.001f,
+          "bus volume reaches the sokol mixer, centred");
+    sounds.pause("plug");
+    check(mix().first == 0.f, "plugin pause silences the mixer");
+    sounds.resume("plug");
+    check(mix().first > 0.1f, "plugin resume brings it back");
+    sounds.set_bus_volume("effects", 0.f);
+    check(mix().first == 0.f, "a zero bus is silent, not ignored");
+    sounds.set_bus_volume("effects", 1.f);
+    sounds.stop("plug");
+    check(mix().first == 0.f, "plugin stop silences the mixer");
+
+    sounds.play_loaded("plug", 1.f, 1.f);
+    auto [pan_left, pan_right] = mix();
+    check(pan_left < 0.001f && pan_right > 0.4f,
+          "logical hard right lands in the right channel");
+    sounds.stop("plug");
+
+    sounds.play("plug_a0");
+    check(mix().first > 0.1f, "a pool alias sounds");
+    sounds.stop("plug_a0");
+    sound_system::set_listener(sound_system::Listener{});
+    auto voice = sound_system::play_voice_at("plug", Vector3Type{0.f, 0.f, -2.f});
+    check(voice.valid() && mix().first > 0.01f, "a spatial voice sounds");
+    voice.pause();
+    check(mix().first == 0.f, "and pauses");
+    voice.stop();
+
+    auto &music_lib = sound_system::MusicLibrary::get();
+    music_lib.load(long_path.string().c_str(), "theme");
+    music_lib.play("theme");
+    check(music_lib.is_playing("theme") && mix().first > 0.1f,
+          "plugin music reaches the mixer");
+    music_lib.set_bus_volume("music", 0.f);
+    check(mix().first == 0.f, "the music bus works too");
+    music_lib.stop("theme");
+    music_lib.set_bus_volume("music", 1.f);
+#else
+    sounds.stop("plug");
+    sounds.set_bus_volume("effects", 1.f);
+#endif
+    std::filesystem::remove(long_path);
+  }
 
   afterhours::SetMasterVolume(0.5f);
   check(std::abs(afterhours::GetMasterVolume() - 0.5f) < 0.001f, "master volume sticks");
