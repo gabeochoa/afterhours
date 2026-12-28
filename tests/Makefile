@@ -161,6 +161,7 @@ ALL_TESTS := \
 	audio_stream_test \
 	music_stream_wrappers_test \
 	synth_beep_test \
+	synth_sfx_test \
 	json_test \
 	mcp_server_test \
 	settings_save_test \
