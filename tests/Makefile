@@ -370,6 +370,7 @@ lighting_zones_test \
 	level_scope_test \
 	upstream_plugins_test \
 	session_reset_test \
+	concurrent_worlds_test \
 	entity_query_test \
 	entity_membership_test \
 	temp_warning_caller_test \
@@ -752,6 +753,7 @@ $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
 # The overflow test needs a limit it can actually reach: 16 types, not 256.
 $(OUT)/component_id_overflow_test: CXXFLAGS_T += -DAFTER_HOURS_MAX_COMPONENTS=16 -pthread
+$(OUT)/concurrent_worlds_test: CXXFLAGS_T += -pthread
 $(OUT)/graphics_concepts_pedantic_test: CXXFLAGS_T += -Wpedantic -Werror
 $(OUT)/graphics_concepts_pedantic_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
 $(OUT)/sound_volume_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
@@ -1011,6 +1013,14 @@ win-vulkan: $(WIN_VULKAN_BINS)
 
 # Runs every test even when one fails, then reports. The old loop dropped each
 # exit code, so only the last test's status escaped and a red suite read green.
+# Opt-in: TSan doesn't exist on every toolchain here.
+$(OUT)/concurrent_worlds_tsan: concurrent_worlds_test.cpp
+	$(CXX) $(CXXFLAGS) -O1 -fsanitize=thread -pthread $(DEPFLAGS) $(INCLUDES) $< -o $@
+
+.PHONY: concurrent_worlds_tsan
+concurrent_worlds_tsan: $(OUT)/concurrent_worlds_tsan
+	TSAN_OPTIONS=halt_on_error=1 $(OUT)/concurrent_worlds_tsan
+
 check-boundaries:
 	sh check_test_hygiene.sh
 	bash ../check_plugin_boundaries.sh
