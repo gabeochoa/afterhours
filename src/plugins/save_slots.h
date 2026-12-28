@@ -30,7 +30,6 @@ struct SaveHeader {
   std::string thumbnail;
   std::uint64_t sequence = 0;     // autosaves only, set by the store
   std::uint64_t payload_size = 0; // set by the store
-  bool operator==(const SaveHeader &) const = default;
 };
 
 // Present = header decoded, payload beside it unread.
@@ -212,8 +211,8 @@ public:
       return false;
     header.sequence = 0;
     header.payload_size = payload.size();
-    return write_pair(slot_stem(slot), slot_stem(slot) + ".afh-journal",
-                      header, payload);
+    const std::string stem = slot_stem(slot);
+    return write_pair(stem, stem + ".afh-journal", header, payload);
   }
 
   std::vector<SlotInfo> list_slots() {
@@ -242,19 +241,21 @@ public:
   bool delete_slot(int slot) {
     if (!valid_slot(slot))
       return false;
+    const std::string stem = slot_stem(slot);
     std::error_code ec;
-    std::filesystem::remove(root / (slot_stem(slot) + ".afh-journal"), ec);
+    std::filesystem::remove(root / (stem + ".afh-journal"), ec);
     if (ec)
       return false;
-    std::filesystem::remove(root / (slot_stem(slot) + ".header"), ec);
-    ec.clear();
-    std::filesystem::remove(root / (slot_stem(slot) + ".payload"), ec);
-    ec.clear();
-    const bool header_gone =
-        !std::filesystem::exists(root / (slot_stem(slot) + ".header"), ec);
-    ec.clear();
-    return header_gone &&
-           !std::filesystem::exists(root / (slot_stem(slot) + ".payload"), ec);
+    bool gone = true;
+    for (const char *extension : {".header", ".payload"}) {
+      ec.clear();
+      std::filesystem::remove(root / (stem + extension), ec);
+    }
+    for (const char *extension : {".header", ".payload"}) {
+      ec.clear();
+      gone &= !std::filesystem::exists(root / (stem + extension), ec);
+    }
+    return gone;
   }
 
   bool write_autosave(SaveHeader header, std::string_view payload) {
