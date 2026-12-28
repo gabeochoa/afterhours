@@ -77,6 +77,7 @@ ALL_TESTS := \
 	border_width_test \
 	ui_glow_test \
 	semantic_focus_pixel_test \
+	source_selection_pixel_test \
 	border_only_test \
 	checkbox_mark_test \
 	touch_target_test \
@@ -402,6 +403,7 @@ lighting_zones_test \
 	pointer_owner_test \
 	two_trees_test \
 	text_selection_test \
+	source_selection_test \
 	selectable_text_test \
 	word_policy_test \
 	text_stroke_test \
@@ -443,6 +445,7 @@ lighting_zones_test \
 	config_strings_test \
 	overdraw_audit_test \
 	virtual_list_test \
+	virtual_row_region_test \
 	folded_range_test \
 	text_action_names_test \
 	sizing_repro_test \
@@ -451,6 +454,7 @@ lighting_zones_test \
 	form_binding_test \
 	form_screen_test \
 	split_test \
+	divider_drag_capture_test \
 	downstream_gaps_test \
 	headless_fallback_test \
 	raylib_fallback_test \
@@ -505,6 +509,7 @@ lighting_zones_test \
 	weighted_runs_pixel_test \
 	theme_io_test \
 	tree_view_test \
+	virtual_tree_test \
 	window_helpers_test \
 	disclosure_test \
 	alert_test \
@@ -567,6 +572,10 @@ ALL_TESTS += staging_texture_leak_test
 endif
 
 RAYLIB_TESTS := \
+	virtual_tree_test \
+	virtual_row_region_test \
+	source_selection_pixel_test \
+	divider_drag_capture_test \
 	menu_items_pixel_test \
 	tooltip_row_pixel_test \
 	semantic_focus_pixel_test \
@@ -772,6 +781,7 @@ $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_ax
 $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test $(OUT)/input_overlay_test $(OUT)/mouse_press_edge_test: LDFLAGS_T = $(subst -lraylib,,$(subst $(RAYLIB_LIB)/libraylib.a,,$(LDFLAGS_RAYLIB)))
 
 $(OUT)/text_input_no_host_enum_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/virtual_tree_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/middle_click_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/raw_text_edit_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING

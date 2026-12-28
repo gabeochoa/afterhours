@@ -5,6 +5,7 @@
 #include <bitset>
 #include <chrono>
 #include <fstream>
+#include <span>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -160,12 +161,18 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
   auto &cmp = entity.template get<UIComponent>();
   auto &scroll = entity.template get<HasScrollView>();
   scroll.unbuilt_content_size.y = 0.f;
+  auto *row_regions = entity.template has<HasVirtualRowRegions>()
+                          ? &entity.template get<HasVirtualRowRegions>()
+                          : nullptr;
+  if (row_regions)
+    row_regions->built.clear();
   if (count == 0) {
     scroll.scroll_offset.y = 0.f;
     scroll.scroll_target.y = 0.f;
     scroll.virtual_first = scroll.virtual_last = 0;
     scroll.virtual_visible_first = scroll.virtual_visible_last = 0;
     scroll.virtual_count = 0;
+    scroll.virtual_reveal_row.reset();
     return {true, entity};
   }
   const auto mode = cmp.resolved_scaling_mode;
@@ -234,6 +241,19 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
     const float max_offset = std::max(0.f, rows.total() + top_padding + bottom_padding - view_h);
     sv.scroll_offset.y = std::clamp(sv.scroll_offset.y, 0.f, max_offset);
     sv.scroll_target.y = std::clamp(sv.scroll_target.y, 0.f, max_offset);
+    if (sv.virtual_reveal_row && view_h > 0.f) {
+      const size_t row = std::min(*sv.virtual_reveal_row, count - 1);
+      const float top = top_padding + rows.offset_of(row);
+      float target = sv.scroll_offset.y;
+      if (top < target)
+        target = top;
+      else if (top + rows.height_of(row) > target + view_h)
+        target = top + rows.height_of(row) - view_h;
+      sv.scroll_offset.y = sv.scroll_target.y = sv.last_eased_offset.y =
+          std::clamp(target, 0.f, max_offset);
+      sv.anchor_child = -1;
+      sv.virtual_reveal_row.reset();
+    }
     lo = std::min(sv.scroll_offset.y, sv.scroll_target.y) - top_padding;
     hi = std::max(sv.scroll_offset.y, sv.scroll_target.y) + view_h - top_padding;
     // Bounded, because dragging the scroll bar throws the target the length of
@@ -330,6 +350,7 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
     for (auto it = key_index->key_slots.begin(); it != key_index->key_slots.end();)
       it = live.contains(it->first) ? std::next(it) : key_index->key_slots.erase(it);
   }
+  size_t region_index = 0;
   for (size_t i = first; i < last; ++i) {
     bool now_a_different_item = false;
     EntityID slot = static_cast<EntityID>(i % capacity);
@@ -361,9 +382,66 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
       if (ctx.is_hot(re.id))
         ctx.set_hot(ctx.ROOT);
     }
+    if (row_regions) {
+      while (region_index < row_regions->regions.size() &&
+             std::min(row_regions->regions[region_index].last, count) <= i)
+        region_index++;
+      const VirtualRowRegion *region = nullptr;
+      if (region_index < row_regions->regions.size()) {
+        const auto &candidate = row_regions->regions[region_index];
+        if (candidate.first <= i && i < std::min(candidate.last, count))
+          region = &candidate;
+      }
+      if (!region) {
+        row.ent().template removeComponentIfExists<HasVirtualRowRegionClip>();
+      } else {
+        if (i == std::max(region->first, first)) {
+          const size_t region_last = std::min(region->last, count);
+          BuiltVirtualRowRegion built;
+          built.geometry = {row.ent().id,
+                            rows.offset_of(region->first) - rows.offset_of(i),
+                            rows.offset_of(region_last - 1) +
+                                rows.height_of(region_last - 1) -
+                                rows.offset_of(region->first),
+                            region->left_inset * rows.scale,
+                            region->right_inset * rows.scale};
+          built.border_color = region->border_color;
+          built.border_thickness =
+              std::max(0.f, region->border_thickness * rows.scale);
+          built.corner_radius =
+              std::max(0.f, region->corner_radius * rows.scale);
+          built.corners = region->corners;
+          built.background = region->background;
+          row_regions->built.push_back(built);
+        }
+        auto clip = row_regions->built.back().geometry;
+        const float thickness = row_regions->built.back().border_thickness;
+        clip.top += thickness;
+        clip.height = std::max(0.f, clip.height - 2.f * thickness);
+        clip.left_inset += thickness;
+        clip.right_inset += thickness;
+        row.ent().template addComponentIfMissing<HasVirtualRowRegionClip>()
+            .geometry = clip;
+      }
+    }
     render_row(i, row.ent());
   }
   return {true, entity};
+}
+
+/// Declare the cards over a virtual list's rows, before building it. Only
+/// regions that meet the built window are kept for paint, and no entity is
+/// created for a card whether it's in the window or not. Call it each frame
+/// the ranges may have changed; an empty span clears them. Regions are
+/// sorted here and shouldn't overlap.
+inline void set_virtual_row_regions(
+    Entity &list, std::span<const VirtualRowRegion> regions) {
+  auto &state = list.template addComponentIfMissing<HasVirtualRowRegions>();
+  state.regions.assign(regions.begin(), regions.end());
+  std::stable_sort(state.regions.begin(), state.regions.end(),
+                   [](const VirtualRowRegion &a, const VirtualRowRegion &b) {
+                     return a.first < b.first;
+                   });
 }
 
 /// Every row the same height.
@@ -533,6 +611,14 @@ struct VirtualListRange {
   return static_cast<float>(
       idx.prefix[count] * idx.last_scale +
       static_cast<double>(count ? count - 1 : 0) * idx.last_gap);
+}
+
+/// Queue the smallest scroll that shows a virtual row in full. Unlike
+/// `scroll_to_item`, this works before the first build and runs inside the
+/// next one, so an unbuilt row is in the window that build produces.
+inline void reveal_virtual_row(Entity &list, size_t index) {
+  list.template addComponentIfMissing<HasScrollView>().virtual_reveal_row =
+      index;
 }
 
 inline void scroll_to_item(Entity &list, size_t index) {

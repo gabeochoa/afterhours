@@ -43,6 +43,20 @@ static inline RectangleType intersect_rects(const RectangleType &a,
 // (HandleClicks below), so a row scissored out of a scroll viewport is also not
 // clickable. Auto-overflow scroll views that don't need scrolling are excluded.
 // Returns {true, rect} if any clip ancestor was found, {false, {}} otherwise.
+static inline std::optional<RectangleType>
+virtual_row_region_rect(const VirtualRowRegionGeometry &geometry) {
+  const OptEntity anchor =
+      UICollectionHolder::getEntityForID(geometry.anchor);
+  if (!anchor.valid() || !anchor.asE().template has<UIComponent>())
+    return std::nullopt;
+  const RectangleType row = anchor.asE().template get<UIComponent>().rect();
+  const RectangleType rect{
+      row.x + geometry.left_inset, row.y + geometry.top,
+      std::max(0.f, row.width - geometry.left_inset - geometry.right_inset),
+      geometry.height};
+  return apply_ancestor_transform(anchor.asE(), rect);
+}
+
 static inline std::pair<bool, RectangleType>
 compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
   if (!entity.has<UIComponent>())
@@ -67,6 +81,29 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
       result = entity.get<HasUIModifiers>().apply_modifier(result);
     result = apply_ancestor_transform(entity, result);
     found = true;
+  }
+
+  // A virtual row's card clips the row and everything in it, through this
+  // same helper, so paint, culling and hit testing cannot disagree about
+  // where the card ends. The clip is the card's interior rectangle; rounding
+  // it needs an offscreen pass this code deliberately does not invent.
+  {
+    const Entity *current = &entity;
+    for (int depth = 0; current && depth < 64; depth++) {
+      if (current->has<HasVirtualRowRegionClip>()) {
+        if (const auto region = virtual_row_region_rect(
+                current->get<HasVirtualRowRegionClip>().geometry)) {
+          result = found ? intersect_rects(result, *region) : *region;
+          found = true;
+        }
+        break;
+      }
+      if (!current->has<UIComponent>())
+        break;
+      const EntityID parent_id = current->get<UIComponent>().parent;
+      const OptEntity parent = UICollectionHolder::getEntityForID(parent_id);
+      current = parent.valid() ? &parent.asE() : nullptr;
+    }
   }
 
   int guard = 0;
@@ -899,6 +936,7 @@ struct ResolveHitTarget : SystemWithUIContext<> {
 
     EntityID winner = context->ROOT;
     int best_layer = std::numeric_limits<int>::min();
+    bool best_is_drag_band = false;
 
     // Pre-order is paint order, so a later visit is drawn on top. Walked over
     // the tree rather than the entity array because array order is creation
@@ -908,16 +946,21 @@ struct ResolveHitTarget : SystemWithUIContext<> {
         continue;
       if (e->get<UIComponent>().parent != -1)
         continue;
-      visit(*e, winner, best_layer);
+      visit(*e, winner, best_layer, best_is_drag_band);
     }
 
     // Past the drag threshold, a draggable ancestor claims the press from
-    // its child, so the child keeps taps and the parent gets drags.
+    // its child, so the child keeps taps and the parent gets drags. A child
+    // that drags itself keeps the press: it is not a tap waiting to happen.
     if (context->mouse.left_down && context->mouse.press_moved) {
-      const EntityID drag_parent =
-          detail::nearest_drag_ancestor(context->active_id);
-      if (drag_parent != context->ROOT)
-        context->set_active(drag_parent);
+      const OptEntity held =
+          UICollectionHolder::getEntityForID(context->active_id);
+      if (!held.valid() || !held.asE().template has<HasDragListener>()) {
+        const EntityID drag_parent =
+            detail::nearest_drag_ancestor(context->active_id);
+        if (drag_parent != context->ROOT)
+          context->set_active(drag_parent);
+      }
     }
 
     const EntityID locked_active = context->active_id;
@@ -959,21 +1002,31 @@ private:
     return context->is_input_allowed(e.id);
   }
 
-  void visit(Entity &entity, EntityID &winner, int &best_layer) {
+  void visit(Entity &entity, EntityID &winner, int &best_layer,
+             bool &best_is_drag_band) {
     UIComponent &cmp = entity.get<UIComponent>();
 
+    // An expanded drag band overlaps the panes on both sides, and the pane
+    // below is painted later. Within a layer the band wins, or half of a
+    // 1px divider's grip belongs to whatever button sits under it; a menu
+    // or modal above it still wins on layer alone.
+    const bool drag_band =
+        entity.has<HasHitExpand>() && entity.has<HasDragListener>();
     if (is_candidate(entity, cmp) &&
         detail::point_in_hit_rect(entity, cmp, context->mouse.pos) &&
-        // >= rather than >: on a tie the later visit is painted on top.
-        cmp.render_layer >= best_layer) {
+        (cmp.render_layer > best_layer ||
+         (cmp.render_layer == best_layer &&
+          (drag_band || !best_is_drag_band ||
+           context->contains_in_subtree(winner, entity.id))))) {
       best_layer = cmp.render_layer;
+      best_is_drag_band = drag_band;
       winner = entity.id;
     }
 
     for (EntityID child_id : cmp.children) {
       OptEntity child = UICollectionHolder::getEntityForID(child_id);
       if (child.has_value() && child.asE().has<UIComponent>())
-        visit(child.asE(), winner, best_layer);
+        visit(child.asE(), winner, best_layer, best_is_drag_band);
     }
   }
 };
@@ -1356,7 +1409,10 @@ struct HandleDrags : SystemWithUIContext<ui::HasDragListener> {
     if (context->is_active(entity.id)) {
       if (entity.is_missing<DoesNotTakeFocus>())
         context->set_focus(entity.id, FocusSource::Pointer);
-      hasDragListener.down = true;
+      // The callback still runs on release, so a slider gets the final
+      // position. `down` must not, or the next build reads a fresh mouse
+      // delta as a drag nobody is holding.
+      hasDragListener.down = context->mouse.left_down;
       hasDragListener.cb(entity);
     }
   }

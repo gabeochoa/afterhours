@@ -10,6 +10,7 @@
 #include "../../../vendor/magic_enum/magic_enum.hpp"
 #endif
 #include <algorithm>
+#include <bitset>
 #include <functional>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
@@ -674,6 +675,9 @@ struct HasScrollView : BaseComponent {
   size_t virtual_first = 0, virtual_last = 0;
   size_t virtual_visible_first = 0, virtual_visible_last = 0;
   size_t virtual_count = 0;
+  // Applied by the next virtual_list build, which alone knows the resolved
+  // viewport, scale, gap and padding needed to place the row.
+  std::optional<size_t> virtual_reveal_row;
 
   // Hold the viewport on whatever child is at the top of it when content is
   // added or removed above, the way a browser does. Off by default: it costs a
@@ -857,6 +861,49 @@ struct HasVirtualListIndex : BaseComponent {
     dirty_to = std::max(dirty_to, last);
     prefix_from = std::min(prefix_from, first);
   }
+};
+
+/// A card over rows [first, last) of a virtual list. The rows stay siblings
+/// and stay culled; no container entity exists for the card, in the window
+/// or out of it. Sizes are in the list's row units, like its row heights.
+struct VirtualRowRegion {
+  size_t first = 0;
+  size_t last = 0;
+  Color border_color{0, 0, 0, 0};
+  float border_thickness = 1.f;
+  float corner_radius = 0.f;
+  std::bitset<4> corners = std::bitset<4>().set();
+  float left_inset = 0.f;
+  float right_inset = 0.f;
+  std::optional<Color> background;
+};
+
+// Geometry is relative to a built row, the one rect layout is guaranteed to
+// have placed correctly whatever the list's padding, gap and spacer did.
+struct VirtualRowRegionGeometry {
+  EntityID anchor = -1;
+  float top = 0.f;
+  float height = 0.f;
+  float left_inset = 0.f;
+  float right_inset = 0.f;
+};
+
+struct BuiltVirtualRowRegion {
+  VirtualRowRegionGeometry geometry;
+  Color border_color{0, 0, 0, 0};
+  float border_thickness = 0.f;
+  float corner_radius = 0.f;
+  std::bitset<4> corners = std::bitset<4>().set();
+  std::optional<Color> background;
+};
+
+struct HasVirtualRowRegions : BaseComponent {
+  std::vector<VirtualRowRegion> regions;
+  std::vector<BuiltVirtualRowRegion> built;
+};
+
+struct HasVirtualRowRegionClip : BaseComponent {
+  VirtualRowRegionGeometry geometry;
 };
 
 // Where a scroll view's bar goes; empty when it needs none. Pure, so it is
