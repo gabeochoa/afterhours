@@ -2482,8 +2482,7 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
         const RectangleType button =
             end < 0 ? g.begin_button : g.end_button;
         // Half-open, or the arrow swallows the track's first pixel.
-        if (mx < button.x || mx >= button.x + button.width || my < button.y ||
-            my >= button.y + button.height)
+        if (!check_collision_point_rec({mx, my}, button))
           continue;
         scroll.scrollbar_arrow_held = end;
         scroll.scrollbar_arrow_vertical = vertical;
