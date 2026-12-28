@@ -1211,4 +1211,86 @@ TEST(short_menu_needs_no_scroll_view) {
                  __LINE__);
 }
 
+TEST(dropdown_visible_row_cap) {
+  std::vector<std::string> options;
+  for (int i = 0; i < 20; ++i) options.push_back("Option " + std::to_string(i + 1));
+  const auto open_with = [&](ImmTestHarness &h, size_t cap, float y = 40.f) {
+    size_t selected = 0;
+    auto emit = [&] {
+      return dropdown(h.context(), mk(h.root(), 0), options, selected,
+                      ComponentConfig{}
+                          .with_size({pixels(220), pixels(40)})
+                          .with_absolute_position(40, y)
+                          .with_dropdown_max_visible_rows(cap));
+    };
+    h.begin_frame();
+    auto holder = emit();
+    h.layout_only();
+    holder.ent().get<HasDropdownState>().on = true;
+    h.begin_frame();
+    emit();
+    h.layout_only();
+    return h.find("dropdown_options_tray");
+  };
+
+  {
+    ImmTestHarness h;
+    UIComponent *tray = open_with(h, 5);
+    CHECK(tray != nullptr);
+    if (!tray) return;
+    CHECK_APPROX(tray->rect().height, 200.f);
+    CHECK(tray->children.size() == 20);
+    auto tray_entity = UICollectionHolder::getEntityForID(tray->id);
+    CHECK(tray_entity->has<HasScrollView>());
+    const auto last_row =
+        UICollectionHolder::getEntityForID(tray->children.back());
+    CHECK(last_row->get<UIComponent>().rect().y +
+                  last_row->get<UIComponent>().rect().height -
+                  tray->rect().y >=
+              800.f);
+
+    EntityHelper::registerSingleton<UIContext<ui_test::TestInputAction>>(
+        h.context_entity());
+    h.context().focus_id = tray->id;
+    ui::HandleTrayNavigation<ui_test::TestInputAction> nav;
+    nav.once(0.f);
+    auto &state = tray_entity->get<HasTray>();
+    for (int i = 0; i < 19; ++i) {
+      h.context().last_action = ui_test::TestInputAction::WidgetDown;
+      nav.for_each_with(tray_entity.asE(), *tray, state, 0.016f);
+    }
+    CHECK(state.selection_index == 19);
+    auto last = UICollectionHolder::getEntityForID(
+        state.navigable_children[19]);
+    ui::scroll_to_entity(last.asE());
+    CHECK(tray_entity->get<HasScrollView>().scroll_offset.y > 0.f);
+    EntityHelper::get_default_collection().singletonMap.erase(
+        components::get_type_id<UIContext<ui_test::TestInputAction>>());
+  }
+  {
+    ImmTestHarness h;
+    UIComponent *tray = open_with(h, 0);
+    CHECK(tray != nullptr && tray->rect().height > 200.f);
+  }
+  {
+    ImmTestHarness h;
+    UIComponent *tray = open_with(h, 50);
+    ImmTestHarness h2;
+    UIComponent *uncapped = open_with(h2, 0);
+    CHECK(tray && uncapped && tray->rect().height == uncapped->rect().height);
+  }
+  {
+    ImmTestHarness h;
+    UIComponent *tray = open_with(h, 5, 520.f);
+    CHECK(tray != nullptr);
+    if (tray)
+      CHECK(tray->rect().y >= 0.f &&
+            tray->rect().y + tray->rect().height <= 600.f);
+  }
+  CHECK(ComponentConfig{}
+            .apply_overrides(
+                ComponentConfig{}.with_dropdown_max_visible_rows(5))
+            .dropdown_max_visible_rows == 5);
+}
+
 int main() { return ui_test::run_registered_tests("menu"); }
