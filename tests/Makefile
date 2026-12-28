@@ -254,6 +254,7 @@ ALL_TESTS := \
 	e2e_resize_steps_test \
 	e2e_render_checkpoint_test \
 	e2e_window_size_test \
+	e2e_live_resize_test \
 	e2e_app_test \
 	e2e_audio_commands_test \
 	e2e_audio_volume_test \
@@ -537,6 +538,7 @@ ALL_TESTS += sokol_msaa_test
 ALL_TESTS += sokol_cmd_chords_test
 ALL_TESTS += sokol_mouse_pre_init_test
 ALL_TESTS += sokol_startup_order_test
+ALL_TESTS += sokol_live_resize_test
 ALL_TESTS += staging_texture_leak_test
 endif
 
@@ -911,6 +913,10 @@ $(OUT)/sokol_frame_dt_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_frame_dt_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_frame_dt_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_frame_dt_test: ../src/backends/sokol/backend.h
+$(OUT)/sokol_live_resize_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_live_resize_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -DAFTER_HOURS_ENABLE_E2E_TESTING -x objective-c++
+$(OUT)/sokol_live_resize_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_live_resize_test: ../src/backends/sokol/window_macos.h ../src/plugins/e2e_testing/live_resize.h
 $(OUT)/sokol_msaa_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_msaa_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_msaa_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
