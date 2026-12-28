@@ -11,9 +11,7 @@
 //     -isystem <root-with-afterhours-symlink> -isystem vendor \
 //     random_engine_test.cpp -o /tmp/t && /tmp/t
 
-#define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_ENTITY_QUERY
-#define AFTER_HOURS_SYSTEM
 #include <afterhours/ah.h>
 #include <afterhours/src/random_engine.h>
 

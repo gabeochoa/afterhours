@@ -503,7 +503,9 @@ lighting_zones_test \
 	small_hot_edges_test \
 	text_input_clock_test \
 	text_input_psx_test \
-	e2e_runner_only_test
+	e2e_runner_only_test \
+	setup_entry_test \
+	e2e_ui_commands_instantiation_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
@@ -1023,7 +1025,11 @@ win-vulkan: $(WIN_VULKAN_BINS)
 
 # Runs every test even when one fails, then reports. The old loop dropped each
 # exit code, so only the last test's status escaped and a red suite read green.
-check-boundaries:
+check-headers:
+	HEADER_CHECK_CXX="$(CXX)" BREW_PREFIX="$(BREW_PREFIX)" RAYLIB_PREFIX="$(RAYLIB_PREFIX)" python3 header_checks.py
+.PHONY: check-headers
+
+check-boundaries: check-headers
 	sh check_test_hygiene.sh
 	bash ../check_plugin_boundaries.sh
 	sh ui_boundary_check.sh

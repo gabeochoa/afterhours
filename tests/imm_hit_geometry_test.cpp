@@ -7,10 +7,7 @@
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
 
-#include <afterhours/src/plugins/ui/hit_geometry.h>
-#include <afterhours/src/plugins/ui/immediate.h>
-#include <afterhours/src/plugins/ui/menu.h>
-#include <afterhours/src/plugins/window_manager.h>
+#include <afterhours/src/plugins/ui/imm.h>
 
 #include <cstdio>
 #include <string>
@@ -145,6 +142,12 @@ int main() {
       DisclosureConfig{.default_expanded = true});
   prompt_bar(ctx, mk(root, 22),
              {PromptItem{"A", "Accept"}, PromptItem{"B", "Back"}});
+
+  auto tbl = grid(ctx, mk(root, 24), GridConfig{}.with_rows(2).with_cols(2),
+                  sized);
+  grid_cell(ctx, tbl, 0, 0, ComponentConfig{}.with_label("cell"));
+  bool music = true;
+  setting_row_toggle(ctx, mk(root, 25), "Music", music);
 
   CHECK(row.ent().has<UIComponent>());
   CHECK(rows_built > 0);
