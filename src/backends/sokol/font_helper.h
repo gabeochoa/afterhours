@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "../../font_coverage.h"
@@ -384,7 +383,30 @@ inline float text_ascent(const Font font, const float size) {
   return ascender / dpi;
 }
 
-inline float get_first_glyph_bearing(const Font, const char *) { return 0.0f; }
+// Fontstash quad at pen 0.
+inline float get_first_glyph_bearing(const Font font, const char *text,
+                                     float size) {
+  auto *ctx = graphics::metal_detail::g_fons_ctx;
+  if (!ctx || !text || text[0] == '\0' || !std::isfinite(size) || size <= 0.f)
+    return 0.0f;
+  const int fid = (font.id != FONS_INVALID)
+                      ? font.id
+                      : graphics::metal_detail::g_active_font;
+  if (fid == FONS_INVALID)
+    return 0.0f;
+  std::string shown;
+  text = drawable_text(fid, text, shown);
+  const float dpi = graphics::metal_detail::dpi_scale();
+  fonsSetFont(ctx, fid);
+  fonsSetAlign(ctx, FONS_ALIGN_LEFT | FONS_ALIGN_TOP);
+  fonsSetSize(ctx, size * dpi);
+  FONStextIter iter;
+  FONSquad quad{};
+  if (fonsTextIterInit(ctx, &iter, 0, 0, text, nullptr) &&
+      fonsTextIterNext(ctx, &iter, &quad))
+    return quad.x0 / dpi;
+  return 0.0f;
+}
 
 inline bool is_font_loaded(const Font &font) { return font.id != FONS_INVALID; }
 

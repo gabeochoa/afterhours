@@ -1,4 +1,3 @@
-
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -28,6 +27,7 @@ static std::vector<uint8_t> render_diagonal(g::RenderTextureType &rt) {
   afterhours::draw_rectangle(RectangleType{0, 0, W, H}, Color{0, 0, 0, 255});
   afterhours::draw_triangle(Vector2Type{0, 0}, Vector2Type{W, H},
                             Vector2Type{0, H}, Color{255, 255, 255, 255});
+  // End committed; explicit commit not allowed.
   afterhours::end_texture_mode();
   // No explicit sg_commit here: capture_render_texture_rgba commits the dirty
   // frame itself, and a second commit with no active work aborts inside sokol
