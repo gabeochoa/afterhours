@@ -268,6 +268,7 @@ ALL_TESTS := \
 	e2e_right_hold_test \
 	e2e_script_info_test \
 	e2e_results_test \
+	e2e_test_manifest_test \
 	e2e_script_headers_test \
 	point_in_element_test \
 	e2e_ui_gestures_test \
@@ -762,6 +763,7 @@ $(OUT)/spatial_voice_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/audio_stream_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/audio_stream_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/json_test: $(YYJSON_OBJ)
+$(OUT)/e2e_test_manifest_test: $(YYJSON_OBJ)
 $(OUT)/mcp_server_test: $(YYJSON_OBJ)
 $(OUT)/settings_comment_test: $(YYJSON_OBJ)
 $(OUT)/settings_table_test: $(YYJSON_OBJ)
