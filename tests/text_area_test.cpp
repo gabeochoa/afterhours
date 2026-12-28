@@ -352,7 +352,6 @@ std::string after_enter(bool submit_on_enter, bool shift, bool *submitted) {
   testing::input_injector::reset_all();
   if (shift)
     testing::input_injector::set_key_held(keys::LEFT_SHIFT);
-  // pressed() reads last_action, not the held-actions bitset.
   h.context().last_action = ui_test::TestInputAction::WidgetPress;
 
   h.begin_frame();
