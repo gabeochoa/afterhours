@@ -2,8 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-
-#include "../developer.h"
+#include <numbers>
 
 namespace afterhours {
 namespace math {
@@ -20,11 +19,11 @@ inline float damp(float current, float target, float lambda, float dt) {
 }
 
 inline float wrap_angle(float rad) {
-  const float two_pi = 2.0f * PI;
-  float wrapped = std::fmod(rad + PI, two_pi);
+  const float two_pi = 2.0f * std::numbers::pi_v<float>;
+  float wrapped = std::fmod(rad + std::numbers::pi_v<float>, two_pi);
   if (wrapped < 0.0f)
     wrapped += two_pi;
-  return wrapped - PI;
+  return wrapped - std::numbers::pi_v<float>;
 }
 
 inline float lerp_angle(float a, float b, float t) {

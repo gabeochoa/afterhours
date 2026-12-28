@@ -116,6 +116,15 @@ inline bool is_valid_utf8(std::string_view text) {
   return true;
 }
 
+// One codepoint at i; invalid or truncated input reads as U+FFFD.
+inline uint32_t decode_codepoint(std::string_view text, size_t i) {
+  if (i >= text.size())
+    return 0xFFFD;
+  bool valid = false;
+  text_units_detail::utf8_unit_length(text, i, valid);
+  return valid ? text_units_detail::decode(text, i) : 0xFFFD;
+}
+
 // Invalid sequences become U+FFFD (maximal subpart); valid passes through.
 inline std::string sanitize_utf8(std::string_view text) {
   std::string out;
