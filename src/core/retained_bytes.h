@@ -195,8 +195,7 @@ public:
 
     for (const bool pending : {false, true}) {
       for (const auto &sp :
-           pending ? collection.temp_entities
-                   : collection.entities_DO_NOT_USE) {
+           pending ? collection.get_temp() : collection.get_entities()) {
         if (!sp || !seen.insert(sp.get()).second) continue;
         if (!collection.owns(*sp)) {
           out.aliased_entities++;
