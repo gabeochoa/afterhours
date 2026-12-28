@@ -266,3 +266,18 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Stat tables
+
+Include `src/plugins/stat_table.h`. `MixedStatTable<Key>` keys int and float stats by one enum through `magic_enum`, so there are no per-key switches:
+
+```cpp
+enum class Stat { RoundLength, MaxOrders };
+MixedStatTable<Stat> stats;
+stats.set_base(Stat::RoundLength, 60.f);
+stats.add_modifier(Stat::RoundLength, StatOperation::Add, 10.f, hour_ends_at);
+auto length = stats.get<float>(Stat::RoundLength, now); // std::optional
+stats.clear_temporary(); // the hour turned over
+```
+
+Setting a base fixes the key's type. Modifiers apply in the order they were added, a modifier is gone at its expiry time, and dividing by zero skips that modifier with a log rather than poisoning the stat. Time is whatever double clock the game already keeps. `tunable.h` remains the developer-override tool.
