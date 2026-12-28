@@ -6,7 +6,7 @@
 #include <functional>
 #include <vector>
 
-#include "../developer.h"
+#include "math3d.h"
 
 namespace afterhours {
 
@@ -22,10 +22,7 @@ struct GroundHit {
 namespace detail {
 
 inline Vector3Type normal_from_gradient(float dx, float dz) {
-  Vector3Type n{-dx, 1.f, -dz};
-  float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-  return len > 0.f ? Vector3Type{n.x / len, n.y / len, n.z / len}
-                   : Vector3Type{0.f, 1.f, 0.f};
+  return vector3_normalize({-dx, 1.f, -dz});
 }
 
 }
@@ -40,7 +37,7 @@ inline Vector3Type heightfield_normal(const HeightSampler &sample, float x,
 }
 
 inline float heightfield_slope_deg(Vector3Type normal) {
-  return std::acos(std::clamp(normal.y, -1.f, 1.f)) * RAD2DEG;
+  return vector3_angle(normal, {0.f, 1.f, 0.f}) * RAD2DEG;
 }
 
 inline GroundHit sample_ground(const HeightSampler &sample, float x, float z,
@@ -85,11 +82,8 @@ struct Heightfield {
     int c0 = int(gx), r0 = int(gz);
     int c1 = std::min(c0 + 1, cols - 1), r1 = std::min(r0 + 1, rows - 1);
     float fx = gx - float(c0), fz = gz - float(r0);
-    float top =
-        height_at_grid(c0, r0) * (1.f - fx) + height_at_grid(c1, r0) * fx;
-    float bot =
-        height_at_grid(c0, r1) * (1.f - fx) + height_at_grid(c1, r1) * fx;
-    return top * (1.f - fz) + bot * fz;
+    return lerp(lerp(height_at_grid(c0, r0), height_at_grid(c1, r0), fx),
+                lerp(height_at_grid(c0, r1), height_at_grid(c1, r1), fx), fz);
   }
 
   // One-sided edge stencil: clamping must not halve slopes.
