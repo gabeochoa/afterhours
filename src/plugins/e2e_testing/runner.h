@@ -918,6 +918,10 @@ class E2ERunner {
             else if (!screenshot_fn_ && !presented_screenshot_fn_)
                 pending.fail("screenshot_fresh: no screenshot callback "
                              "registered");
+            else {
+                pending.runner_owned = true;
+                pending.recognised = true;
+            }
         }
         if (cmd.name == "screenshot_presented" && !cmd.args.empty()) {
             if (!presented_screenshot_fn_)

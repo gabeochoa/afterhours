@@ -325,6 +325,16 @@ struct HandleExpectDrawCallsBelowCommand : System<PendingE2ECommand> {
   }
 };
 
+// Host must still capture::enable().
+inline void register_draw_commands(SystemManager &sm) {
+  sm.register_update_system(std::make_unique<HandleExpectDrawnCommand>());
+  sm.register_update_system(std::make_unique<HandleExpectNotDrawnCommand>());
+  sm.register_update_system(std::make_unique<HandleExpectDrawnAtCommand>());
+  sm.register_update_system(std::make_unique<HandleDumpDrawsCommand>());
+  sm.register_update_system(
+      std::make_unique<HandleExpectDrawCallsBelowCommand>());
+}
+
 } // namespace draw_commands
 } // namespace testing
 } // namespace afterhours

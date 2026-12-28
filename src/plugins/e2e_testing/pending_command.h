@@ -78,6 +78,8 @@ struct PendingE2ECommand : BaseComponent {
   // Some handler called retry() or retry_with(), so the command is known
   // here. A timeout without it means nothing on this SystemManager handled it.
   bool recognised = false;
+  // Runner resolves it later; handler packs must leave it alone.
+  bool runner_owned = false;
   // The running budget the handler asked for in start_running(), and how
   // much of it cleanup has handed back in dt. A timeout of 0 leaves the
   // script timeout as the only bound.
