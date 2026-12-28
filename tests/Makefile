@@ -89,6 +89,7 @@ ALL_TESTS := \
 	click_count_test \
 	wheel_delta_kind_test \
 	command_picker_test \
+	command_catalog_test \
 	command_picker_ui_test \
 	terminal_test \
 	terminal_commands_test \
