@@ -463,6 +463,7 @@ lighting_zones_test \
 	texture_options_test \
 	per_draw_filter_test \
 	circle_segments_raylib_test \
+	texture_sampling_test \
 	stepper_test \
 	bg_inset_test \
 	styling_test \
@@ -549,6 +550,7 @@ ALL_TESTS += web_metal_symbols_test
 ALL_TESTS += sokol_lazy_gl_test
 ALL_TESTS += sokol_include_order_test
 ALL_TESTS += sokol_wrappers_test
+ALL_TESTS += texture_sampling_metal_test
 ALL_TESTS += sokol_frame_dt_test
 ALL_TESTS += sokol_msaa_test
 ALL_TESTS += sokol_cmd_chords_test
@@ -1027,6 +1029,13 @@ $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 # Raylib pixels for the arc counts sokol_geometry_test covers on Metal.
 $(OUT)/circle_segments_raylib_test: circle_segments_raylib_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+# One suite, both GPU backends: the sampling failures differ per backend, and
+# parity is only worth claiming if the same pixels are measured the same way.
+$(OUT)/texture_sampling_test: texture_sampling_test.cpp
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/texture_sampling_metal_test: texture_sampling_test.cpp ../examples/web/sokol_impl.cc
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
 
 # Windows/Vulkan cross-build (from macOS, via zig). The .exes link on the Mac
 # and run on the Windows box. They render headless and read pixels back, so

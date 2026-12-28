@@ -16,11 +16,11 @@
 // bilinear, because an incomplete texture is not a degraded one: GL samples
 // it black. texture_options() answers what was actually kept.
 //
-// The old loaders keep each backend's old default. Sokol always built the
-// chain and still does; raylib never generated one and still does not, so
-// nothing that ships changes pixels or memory for having read this header.
-// Asking for options is the opt-in, and TextureOptions{} is the mipped,
-// bilinear, clamped texture most content wants.
+// The old loaders load trilinear with a chain on both GPU backends.
+// Asking for options is how a caller says otherwise, and TextureOptions{}
+// is the mipped, bilinear, clamped texture most content wants.
+
+#include "texture_sampling.h"
 
 namespace afterhours {
 
@@ -33,6 +33,7 @@ struct TextureOptions {
   bool mipmaps = true;
   TextureFilter filter = TextureFilter::Bilinear;
   TextureWrap wrap = TextureWrap::Clamp;
+  int anisotropy = 1; // 1 is off; above that needs mips and trilinear
 
   // A field drawn at or above its own size, rewritten every frame.
   static TextureOptions live_field() {
@@ -43,8 +44,14 @@ struct TextureOptions {
 
 namespace texture_option_detail {
 inline TextureOptions resolved(TextureOptions options) {
-  if (!options.mipmaps && options.filter == TextureFilter::Trilinear)
+  options.anisotropy = sampling::clamp_anisotropy(options.anisotropy);
+  if (options.anisotropy > 1)
+    options.filter = TextureFilter::Trilinear;
+  if (!options.mipmaps && options.filter == TextureFilter::Trilinear) {
+    // No chain to sample between, so neither setting can be honoured.
     options.filter = TextureFilter::Bilinear;
+    options.anisotropy = 1;
+  }
   return options;
 }
 } // namespace texture_option_detail

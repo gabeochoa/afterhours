@@ -311,10 +311,11 @@ inline std::optional<Raster> raster_for(MaskSpec spec) {
   // Registers the bilinear filter, so a later explicit bilinear draw does not
   // look like a filter change and flush the batch.
   entry->raster.texture =
-      load_texture_from_rgba(rgba.data(), mask->width, mask->height);
+      load_texture_from_rgba(rgba.data(), mask->width, mask->height,
+                             TEXTURE_FILTER_BILINEAR);
 #elif defined(AFTER_HOURS_SOKOL)
   entry->raster.texture = metal_texture_detail::load_texture_from_pixels(
-      rgba.data(), mask->width, mask->height);
+      rgba.data(), mask->width, mask->height, TEXTURE_FILTER_BILINEAR);
   entry->bytes += entry->bytes / 3; // the mip chain
 #endif
   if (!detail::valid(entry->raster.texture))

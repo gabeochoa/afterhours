@@ -180,17 +180,24 @@ int main() {
           "trilinear without mips resolves to bilinear, not black");
   }
 
-  // The old loaders keep each backend's old default.
+  // The old loaders load trilinear with a chain on both backends now;
+  // options are how a caller says otherwise.
   {
     auto tex = OwnedTexture::from_rgba(solid(64, 64, 9, 9, 9), 64, 64);
-#ifdef AFTER_HOURS_SOKOL
-    check(tex.mip_levels() > 1, "sokol's legacy loader still builds the chain");
-#else
-    check(tex.mip_levels() == 1, "raylib's legacy loader still generates none");
-#endif
+    check(tex.mip_levels() > 1, "the legacy loader builds the chain");
+    check(tex.options().filter == TextureFilter::Trilinear,
+          "and remembers the trilinear default");
+    tex.set_anisotropy(8);
+    check(tex.options().anisotropy == 8, "anisotropy is remembered too");
     tex.set_filter(g::TEXTURE_FILTER_POINT);
-    check(tex.options().filter == TextureFilter::Point,
-          "a later filter call is remembered too");
+    check(tex.options().filter == TextureFilter::Point &&
+              tex.options().anisotropy == 1,
+          "a later filter call is remembered, anisotropy and all");
+    auto field = OwnedTexture::from_rgba(solid(64, 64, 9, 9, 9), 64, 64,
+                                         TextureOptions::live_field());
+    field.set_anisotropy(16);
+    check(field.mip_levels() == 1 && field.anisotropy() == 1,
+          "a live field does not grow a chain for anisotropy");
   }
 
   g::shutdown();

@@ -5,6 +5,7 @@
 #include "../../blend.h"
 #include "../../draw_transform.h"
 #include "../../rounded_rect.h"
+#include "../../texture_sampling.h"
 
 #include <bitset>
 #include <algorithm>
@@ -1065,37 +1066,98 @@ inline void draw_texture_rec(TextureType tex, RectangleType src,
   raylib::DrawTextureRec(tex, src, pos, tint);
 }
 
-// Creation options by texture id: raylib's handle is its own struct, so
-// there is nowhere on it to keep them. Erased on unload, since ids are
-// reused.
+// Creation options and sampling by texture id: raylib's handle is its
+// own struct, and it won't say what sampling a texture carries either.
+// Erased on unload, since ids are reused. A texture we never set up is
+// point-sampled with one mip level, which is what rlLoadTexture leaves.
 inline std::unordered_map<unsigned int, TextureOptions> &
 known_texture_options() {
   static std::unordered_map<unsigned int, TextureOptions> m;
   return m;
 }
-
-inline std::unordered_map<unsigned int, int> &known_texture_filters() {
-  static std::unordered_map<unsigned int, int> m;
+inline std::unordered_map<unsigned int, sampling::State> &
+known_texture_sampling() {
+  static std::unordered_map<unsigned int, sampling::State> m;
   return m;
 }
 
-inline int known_texture_filter(TextureType tex) {
-  const auto &m = known_texture_filters();
+inline sampling::State known_sampling(TextureType tex) {
+  const auto &m = known_texture_sampling();
   const auto it = m.find(tex.id);
-  return it == m.end() ? raylib::TEXTURE_FILTER_POINT : it->second;
+  return it == m.end() ? sampling::State{sampling::kFilterPoint, 1}
+                       : it->second;
 }
+
+inline int known_texture_filter(TextureType tex) {
+  return known_sampling(tex).filter;
+}
+
+namespace detail_sampling {
+// Put a whole sampling state on a texture, and say what actually landed.
+//
+// Order matters more than it looks. rlTextureParameters resets
+// GL_TEXTURE_MAX_ANISOTROPY to 1 at the top of every call, whatever parameter
+// you came to set, so anisotropy has to go last or the next wrap change takes
+// it away again. SetTextureFilter is no help either: its ANISOTROPIC_4X/8X/16X
+// cases set the anisotropy and leave the min and mag filters exactly as they
+// were, so a point-sampled texture stays point-sampled at 16x.
+//
+// We also can't hand raylib an arbitrary level through SetTextureFilter, since
+// its enum only names 4, 8 and 16. RL_TEXTURE_FILTER_ANISOTROPIC takes the
+// number directly, so that's the call, and rlgl clamps it to the device.
+//
+// A texture with one mip level can't blend between levels or sample a
+// stretched footprint. Generating the chain here is what makes trilinear and
+// anisotropy mean something on this backend, rather than a filter name the GL
+// driver quietly can't honour; sokol builds its chain at load.
+inline sampling::State apply(TextureType &tex, sampling::State wanted,
+                             bool generate_mips = true) {
+  if (tex.id == 0)
+    return wanted;
+  const auto known = known_texture_options().find(tex.id);
+  const bool said_no_mips =
+      known != known_texture_options().end() && !known->second.mipmaps;
+  if (generate_mips && !said_no_mips &&
+      wanted.filter == sampling::kFilterTrilinear && tex.mipmaps <= 1)
+    raylib::GenTextureMipmaps(&tex);
+  if (wanted.filter == sampling::kFilterTrilinear && tex.mipmaps <= 1) {
+    // Mipmaps didn't generate (a 1x1 texture has nowhere to go, and NPOT can
+    // refuse on old GL). Downgrade rather than leave GL_LINEAR_MIPMAP_LINEAR
+    // on an incomplete texture, which samples black.
+    wanted = {sampling::kFilterBilinear, 1};
+  }
+  raylib::SetTextureFilter(tex, wanted.filter);
+  if (wanted.anisotropy > 1)
+    raylib::rlTextureParameters(tex.id, RL_TEXTURE_FILTER_ANISOTROPIC,
+                                wanted.anisotropy);
+  known_texture_sampling()[tex.id] = wanted;
+  if (auto it = known_texture_options().find(tex.id);
+      it != known_texture_options().end()) {
+    it->second.filter = static_cast<TextureFilter>(wanted.filter);
+    it->second.anisotropy = wanted.anisotropy;
+    it->second.mipmaps = tex.mipmaps > 1;
+  }
+  return wanted;
+}
+} // namespace detail_sampling
 
 inline void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
                              Vector2Type origin, float rotation, Color tint,
                              int filter) {
-  const int saved = known_texture_filter(tex);
-  if (filter >= 0 && filter != saved) {
-    raylib::rlDrawRenderBatchActive();
-    raylib::SetTextureFilter(tex, filter);
-    raylib::DrawTexturePro(tex, src, dest, origin, rotation, tint);
-    raylib::rlDrawRenderBatchActive();
-    raylib::SetTextureFilter(tex, saved);
-    return;
+  const sampling::State saved = known_sampling(tex);
+  if (filter >= 0) {
+    // The whole state, not the filter alone: a per-draw trilinear override
+    // shouldn't strip the anisotropy the texture was given, and restoring
+    // only the filter wouldn't put it back either.
+    const sampling::State wanted = sampling::with_filter(saved, filter);
+    if (!(wanted == saved)) {
+      raylib::rlDrawRenderBatchActive();
+      detail_sampling::apply(tex, wanted, /*generate_mips=*/false);
+      raylib::DrawTexturePro(tex, src, dest, origin, rotation, tint);
+      raylib::rlDrawRenderBatchActive();
+      detail_sampling::apply(tex, saved, /*generate_mips=*/false);
+      return;
+    }
   }
   raylib::DrawTexturePro(tex, src, dest, origin, rotation, tint);
 }
@@ -1325,6 +1387,7 @@ inline std::vector<uint8_t> capture_screen_to_memory() {
   return result;
 }
 
+inline constexpr int TEXTURE_FILTER_POINT = raylib::TEXTURE_FILTER_POINT;
 inline constexpr int TEXTURE_FILTER_BILINEAR = raylib::TEXTURE_FILTER_BILINEAR;
 inline constexpr int TEXTURE_FILTER_TRILINEAR =
     raylib::TEXTURE_FILTER_TRILINEAR;
@@ -1338,10 +1401,12 @@ inline void apply_options(TextureType &texture, TextureOptions wanted) {
   const TextureOptions options = texture_option_detail::resolved(wanted);
   if (options.mipmaps && texture.mipmaps <= 1)
     raylib::GenTextureMipmaps(&texture);
-  raylib::SetTextureFilter(texture, static_cast<int>(options.filter));
+  // Wrap before sampling: rlTextureParameters resets anisotropy to 1.
   raylib::SetTextureWrap(texture, static_cast<int>(options.wrap));
-  known_texture_filters()[texture.id] = static_cast<int>(options.filter);
   known_texture_options()[texture.id] = options;
+  detail_sampling::apply(
+      texture, {static_cast<int>(options.filter), options.anisotropy},
+      /*generate_mips=*/false);
 }
 } // namespace raylib_texture_detail
 
@@ -1354,9 +1419,22 @@ inline TextureType load_texture(const char *path, TextureOptions options) {
   return texture;
 }
 
+// Trilinear by default, matching sokol, where the loaders below have always
+// taken a filter and this one hadn't. Raylib leaves a fresh texture
+// point-sampled with a single mip level, so an icon atlas loaded this way was
+// nearest-neighbour on raylib and bilinear-with-mips on sokol -- the two
+// backends didn't even agree about the default, let alone about quality.
+// Generating the chain costs a third more texture memory, which is the price
+// sokol already pays on every load. set_texture_filter(tex,
+// TEXTURE_FILTER_POINT) gets square texels back.
 inline TextureType load_texture(const char *path) {
   auto texture = raylib::LoadTexture(path);
-  if (texture.id != 0) render_counters::note_create();
+  if (texture.id != 0) {
+    render_counters::note_create();
+    raylib_texture_detail::apply_options(
+        texture, TextureOptions{true, TextureFilter::Trilinear,
+                                TextureWrap::Repeat});
+  }
   return texture;
 }
 
@@ -1366,6 +1444,11 @@ inline TextureOptions texture_options(const TextureType &texture) {
       it == known_texture_options().end()
           ? TextureOptions{false, TextureFilter::Point, TextureWrap::Repeat}
           : it->second;
+  if (it == known_texture_options().end()) {
+    const sampling::State state = known_sampling(texture);
+    options.filter = static_cast<TextureFilter>(state.filter);
+    options.anisotropy = state.anisotropy;
+  }
   options.mipmaps = texture.mipmaps > 1;
   return options;
 }
@@ -1401,12 +1484,16 @@ inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
 
 inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
                                           int h,
-                                          int filter = TEXTURE_FILTER_BILINEAR) {
-  // Raylib's old default, kept: no chain unless somebody asks.
-  TextureOptions options;
-  options.mipmaps = false;
-  options.filter = static_cast<TextureFilter>(filter);
-  return load_texture_from_rgba(rgba, w, h, options);
+                                          int filter = TEXTURE_FILTER_TRILINEAR) {
+  // Trilinear (or raylib's anisotropic names) gets the chain it needs;
+  // an explicit point or bilinear caller did not ask for one. Wrap keeps
+  // raylib's own repeat default.
+  const sampling::State state = sampling::from_filter(filter);
+  return load_texture_from_rgba(
+      rgba, w, h,
+      TextureOptions{state.filter == sampling::kFilterTrilinear,
+                     static_cast<TextureFilter>(state.filter),
+                     TextureWrap::Repeat, state.anisotropy});
 }
 
 inline bool update_texture_rgba(TextureType texture,
@@ -1473,7 +1560,9 @@ read_texture_rgba(TextureType texture,
 inline void unload_texture(TextureType &texture) {
   if (texture.id != 0) {
     known_texture_options().erase(texture.id);
-    known_texture_filters().erase(texture.id);
+    // GL hands texture ids back, so a remembered state would otherwise
+    // describe whatever gets that id next.
+    known_texture_sampling().erase(texture.id);
     raylib::UnloadTexture(texture);
     texture = TextureType{};
   }
@@ -1485,19 +1574,35 @@ inline void gen_texture_mipmaps(TextureType &texture) {
     if (auto it = known_texture_options().find(texture.id);
         it != known_texture_options().end())
       it->second.mipmaps = texture.mipmaps > 1;
+    // SetTextureFilter reads texture.mipmaps to decide whether bilinear means
+    // the closest level or the only one, so a chain arriving later has to be
+    // followed by re-applying the state.
+    detail_sampling::apply(texture, known_sampling(texture));
   }
 }
 
+// See the sokol header, or texture_sampling.h, for why these two can't be
+// independent. Raylib's own TEXTURE_FILTER_ANISOTROPIC_4X/8X/16X are accepted
+// here and mean trilinear at that level, which is more than SetTextureFilter
+// does with them on its own.
 inline void set_texture_filter(TextureType &texture, int filter) {
-  if (texture.id != 0) {
-    if (filter == TEXTURE_FILTER_TRILINEAR && texture.mipmaps <= 1)
-      filter = TEXTURE_FILTER_BILINEAR;
-    raylib::SetTextureFilter(texture, filter);
-    known_texture_filters()[texture.id] = filter;
-    if (auto it = known_texture_options().find(texture.id);
-        it != known_texture_options().end())
-      it->second.filter = static_cast<TextureFilter>(filter);
-  }
+  if (texture.id != 0)
+    detail_sampling::apply(
+        texture, sampling::with_filter(known_sampling(texture), filter));
+}
+
+inline void set_texture_anisotropy(TextureType &texture, int anisotropy) {
+  if (texture.id != 0)
+    detail_sampling::apply(texture, sampling::with_anisotropy(
+                                        known_sampling(texture), anisotropy));
+}
+
+inline int texture_anisotropy(const TextureType &texture) {
+  return known_sampling(texture).anisotropy;
+}
+
+inline int texture_filter(const TextureType &texture) {
+  return known_sampling(texture).filter;
 }
 
 inline void set_texture_wrap(TextureType &texture, int wrap) {
@@ -1506,6 +1611,13 @@ inline void set_texture_wrap(TextureType &texture, int wrap) {
     if (auto it = known_texture_options().find(texture.id);
         it != known_texture_options().end())
       it->second.wrap = static_cast<TextureWrap>(wrap);
+    // rlTextureParameters resets anisotropy to 1 before it sets anything, the
+    // wrap included. Without this, changing a floor texture to repeat would
+    // quietly take away the anisotropy it was repeating for.
+    const sampling::State state = known_sampling(texture);
+    if (state.anisotropy > 1)
+      raylib::rlTextureParameters(texture.id, RL_TEXTURE_FILTER_ANISOTROPIC,
+                                  state.anisotropy);
   }
 }
 
@@ -1514,7 +1626,7 @@ inline void draw_fps(int x, int y) { raylib::DrawFPS(x, y); }
 inline TextureType
 load_texture_with_color_key(const char *path, const Color key,
                             const Color replacement,
-                            int filter = TEXTURE_FILTER_BILINEAR) {
+                            int filter = TEXTURE_FILTER_TRILINEAR) {
   raylib::Image img = raylib::LoadImage(path);
   if (img.data == nullptr) {
     return TextureType{};
@@ -1524,8 +1636,7 @@ load_texture_with_color_key(const char *path, const Color key,
   raylib::UnloadImage(img);
   if (texture.id != 0) {
     render_counters::note_create();
-    raylib::SetTextureFilter(texture, filter);
-    known_texture_filters()[texture.id] = filter;
+    detail_sampling::apply(texture, sampling::from_filter(filter));
   }
   return texture;
 }
