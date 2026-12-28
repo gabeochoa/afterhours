@@ -107,17 +107,10 @@ inline bool operator==(const KeyView &a, const KeyView &b) {
          a.font_size_bits == b.font_size_bits &&
          a.spacing_bits == b.spacing_bits;
 }
-inline bool operator!=(const KeyView &a, const KeyView &b) {
-  return !(a == b);
-}
 
 inline KeyView view_of(const Key &k) {
   return {k.runs, k.font_name, k.max_width_bits, k.font_size_bits,
           k.spacing_bits};
-}
-
-inline bool key_matches(const Key &k, const KeyView &v) {
-  return view_of(k) == v;
 }
 
 inline Key owning_key(const KeyView &v) {
@@ -196,7 +189,7 @@ inline std::list<Entry>::iterator find_entry(std::uint64_t hash,
   auto bucket = buckets().find(hash);
   if (bucket != buckets().end())
     for (auto entry : bucket->second)
-      if (key_matches(entry->key, key))
+      if (view_of(entry->key) == key)
         return entry;
   return lru().end();
 }
@@ -225,10 +218,6 @@ inline const std::vector<TextRunLine> *lookup(const KeyView &key) {
   return &found->lines;
 }
 
-inline const std::vector<TextRunLine> *lookup(const Key &key) {
-  return lookup(view_of(key));
-}
-
 inline const std::vector<TextRunLine> &store(const KeyView &key,
                                              std::vector<TextRunLine> lines) {
   const std::uint64_t hash = hash_key(key);
@@ -241,11 +230,6 @@ inline const std::vector<TextRunLine> &store(const KeyView &key,
       {owning_key(key), hash, measure_memo::generation(), std::move(lines)});
   idx[hash].push_back(lru().begin());
   return lru().front().lines;
-}
-
-inline const std::vector<TextRunLine> &store(const Key &key,
-                                             std::vector<TextRunLine> lines) {
-  return store(view_of(key), std::move(lines));
 }
 
 inline void clear() {

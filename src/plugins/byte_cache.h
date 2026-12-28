@@ -66,12 +66,7 @@ public:
   }
 
   [[nodiscard]] bool contains(const K &key) const {
-    return contains_view(key);
-  }
-
-  template <typename View>
-  [[nodiscard]] bool contains_view(const View &view) const {
-    return index.find(view) != index.end();
+    return index.find(key) != index.end();
   }
 
   bool put(K key, V value) {
@@ -136,11 +131,11 @@ private:
     std::size_t cost = 0;
   };
 
-  static constexpr bool kCostTakesKey =
+  static constexpr bool COST_TAKES_KEY =
       std::invocable<Cost &, const K &, const V &>;
 
   void ensure_cost_fn() {
-    if constexpr (kCostTakesKey) {
+    if constexpr (COST_TAKES_KEY) {
       if constexpr (std::assignable_from<
                         Cost &, std::size_t (*)(const K &, const V &)>) {
         if (!cost_fn)
@@ -154,7 +149,7 @@ private:
   }
 
   [[nodiscard]] std::size_t compute_cost(const K &key, const V &value) {
-    if constexpr (kCostTakesKey)
+    if constexpr (COST_TAKES_KEY)
       return cost_fn(key, value);
     else
       return cost_fn(value);
