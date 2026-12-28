@@ -135,36 +135,48 @@ constexpr int FORWARD = 5;
 constexpr int BACK = 6;
 } // namespace mouse_buttons
 
+struct GamepadButtonCode {
+  int value = 0;
+  constexpr operator int() const { return value; }
+  bool operator==(const GamepadButtonCode &) const = default;
+};
+
+struct GamepadAxisCode {
+  int value = 0;
+  constexpr operator int() const { return value; }
+  bool operator==(const GamepadAxisCode &) const = default;
+};
+
 // Gamepad button codes — match raylib values
 namespace gamepad_buttons {
-constexpr int UNKNOWN = 0;
-constexpr int LEFT_FACE_UP = 1;
-constexpr int LEFT_FACE_RIGHT = 2;
-constexpr int LEFT_FACE_DOWN = 3;
-constexpr int LEFT_FACE_LEFT = 4;
-constexpr int RIGHT_FACE_UP = 5;
-constexpr int RIGHT_FACE_RIGHT = 6;
-constexpr int RIGHT_FACE_DOWN = 7;
-constexpr int RIGHT_FACE_LEFT = 8;
-constexpr int LEFT_TRIGGER_1 = 9;
-constexpr int LEFT_TRIGGER_2 = 10;
-constexpr int RIGHT_TRIGGER_1 = 11;
-constexpr int RIGHT_TRIGGER_2 = 12;
-constexpr int MIDDLE_LEFT = 13;
-constexpr int MIDDLE = 14;
-constexpr int MIDDLE_RIGHT = 15;
-constexpr int LEFT_THUMB = 16;
-constexpr int RIGHT_THUMB = 17;
+inline constexpr GamepadButtonCode UNKNOWN{0};
+inline constexpr GamepadButtonCode LEFT_FACE_UP{1};
+inline constexpr GamepadButtonCode LEFT_FACE_RIGHT{2};
+inline constexpr GamepadButtonCode LEFT_FACE_DOWN{3};
+inline constexpr GamepadButtonCode LEFT_FACE_LEFT{4};
+inline constexpr GamepadButtonCode RIGHT_FACE_UP{5};
+inline constexpr GamepadButtonCode RIGHT_FACE_RIGHT{6};
+inline constexpr GamepadButtonCode RIGHT_FACE_DOWN{7};
+inline constexpr GamepadButtonCode RIGHT_FACE_LEFT{8};
+inline constexpr GamepadButtonCode LEFT_TRIGGER_1{9};
+inline constexpr GamepadButtonCode LEFT_TRIGGER_2{10};
+inline constexpr GamepadButtonCode RIGHT_TRIGGER_1{11};
+inline constexpr GamepadButtonCode RIGHT_TRIGGER_2{12};
+inline constexpr GamepadButtonCode MIDDLE_LEFT{13};
+inline constexpr GamepadButtonCode MIDDLE{14};
+inline constexpr GamepadButtonCode MIDDLE_RIGHT{15};
+inline constexpr GamepadButtonCode LEFT_THUMB{16};
+inline constexpr GamepadButtonCode RIGHT_THUMB{17};
 } // namespace gamepad_buttons
 
 // Gamepad axis codes — match raylib values
 namespace gamepad_axes {
-constexpr int LEFT_X = 0;
-constexpr int LEFT_Y = 1;
-constexpr int RIGHT_X = 2;
-constexpr int RIGHT_Y = 3;
-constexpr int LEFT_TRIGGER = 4;
-constexpr int RIGHT_TRIGGER = 5;
+inline constexpr GamepadAxisCode LEFT_X{0};
+inline constexpr GamepadAxisCode LEFT_Y{1};
+inline constexpr GamepadAxisCode RIGHT_X{2};
+inline constexpr GamepadAxisCode RIGHT_Y{3};
+inline constexpr GamepadAxisCode LEFT_TRIGGER{4};
+inline constexpr GamepadAxisCode RIGHT_TRIGGER{5};
 } // namespace gamepad_axes
 
 namespace detail {
