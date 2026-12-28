@@ -132,24 +132,8 @@ inline Row make_row(size_t line, size_t byte_begin, std::string source_text,
 
 namespace detail {
 
-inline std::string_view display_text(const Row &row) {
-  return row.display_text.empty() ? std::string_view(row.source_text)
-                                  : std::string_view(row.display_text);
-}
-
-inline std::vector<Boundary> boundaries(const Row &row) {
-  if (!row.boundaries.empty())
-    return row.boundaries;
-  std::vector<Boundary> out{{0, 0}};
-  for (size_t at = 0; at < row.source_text.size();) {
-    at = next_grapheme_end(row.source_text, at);
-    out.push_back({at, at});
-  }
-  return out;
-}
-
 inline size_t display_offset(const Row &row, size_t source) {
-  const auto points = boundaries(row);
+  const auto &points = row.boundaries;
   if (source <= points.front().source)
     return points.front().display;
   for (size_t i = 1; i < points.size(); ++i)
@@ -209,11 +193,11 @@ std::optional<Position> position_at(std::span<const Row> rows,
   if (!chosen)
     return std::nullopt;
 
-  const std::string_view display = detail::display_text(*chosen);
+  const std::string_view display = chosen->display_text;
   const float local = point.x - chosen->text_x;
   Boundary best{0, 0};
   float best_distance = std::abs(local);
-  for (const Boundary boundary : detail::boundaries(*chosen)) {
+  for (const Boundary boundary : chosen->boundaries) {
     const float x =
         measure(std::string(display.substr(0, boundary.display)));
     const float distance = std::abs(local - x);
@@ -253,7 +237,7 @@ selection_rects(std::span<const Row> rows, Position first, Position last,
     if (row.line == last.line && last.byte == row.byte_begin &&
         row.source_text.empty())
       continue;
-    const std::string_view display = detail::display_text(row);
+    const std::string_view display = row.display_text;
     const size_t from = detail::display_offset(row, begin - row.byte_begin);
     const size_t to = detail::display_offset(row, end - row.byte_begin);
     const float x0 = measure(std::string(display.substr(0, from)));
