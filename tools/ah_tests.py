@@ -109,14 +109,6 @@ def absolute(root: Path, name: str) -> Path:
     return Path(os.path.normpath(path))
 
 
-def group_of(backend: str, profile: str, special: bool) -> str:
-    if special:
-        return "outliers"
-    if backend == "sokol":
-        return "sokol"
-    return f"{backend}-{profile}"
-
-
 def assign_shards(tests: dict[str, Test]) -> None:
     groups: dict[str, list[Test]] = {}
     for test in tests.values():
@@ -203,7 +195,8 @@ def parse_manifest(text: str, root: Path,
             name=name, binary=binary, source=compile.source,
             objects=objects + extra.get(name, []), backend=backend,
             profile=profile, special=bool(decision["special"]),
-            group=group_of(backend, profile, bool(decision["special"])),
+            group="outliers" if decision["special"] else
+            "sokol" if backend == "sokol" else f"{backend}-{profile}",
             data_paths=data_paths(root, compile.flags), local_sources=local)
     assign_shards(tests)
     return Suite(root, tests, compiles, make_args or [])
@@ -494,19 +487,18 @@ def run_tests(suite: Suite, tests: list[Test], jobs: int, timeout: float,
 def select(suite: Suite, args: argparse.Namespace) -> tuple[list[Test],
                                                              Selection | None]:
     chosen = [name for name, given in (
-        ("affected", getattr(args, "changed", None)
-         or getattr(args, "base", None)),
-        ("--shard", getattr(args, "shard", None)),
-        ("tests", getattr(args, "tests", None))) if given]
+        ("affected", args.changed or args.base),
+        ("--shard", args.shard),
+        ("tests", args.tests)) if given]
     if len(chosen) > 1:
         raise ValueError("one selection, not " + " and ".join(chosen))
-    if getattr(args, "changed", None) or getattr(args, "base", None):
+    selection = None
+    if args.changed or args.base:
         changed = normalise_changed(suite.root, args.changed) \
             if args.changed else changed_from_git(suite.root, args.base)
         selection = affected(suite, changed)
         tests = selection.tests
-    elif getattr(args, "shard", None):
-        selection = None
+    elif args.shard:
         shards = suite.shards()
         tests = []
         for name in args.shard:
@@ -514,32 +506,29 @@ def select(suite: Suite, args: argparse.Namespace) -> tuple[list[Test],
                 raise ValueError(f"no shard {name!r}; shards are: "
                                  + ", ".join(shards))
             tests += shards[name]
-    elif getattr(args, "tests", None):
-        selection = None
+    elif args.tests:
         tests = []
         for name in args.tests:
             if name not in suite.tests:
                 raise ValueError(f"no test {name!r}")
             tests.append(suite.tests[name])
     else:
-        selection = None
-        tests = [suite.tests[name] for name in sorted(suite.tests)]
+        tests = list(suite.tests.values())
     seen = {t.name: t for t in tests}
     return [seen[name] for name in sorted(seen)], selection
 
-
 def add_selection(parser: argparse.ArgumentParser,
-                  positional: bool = True) -> None:
-    parser.add_argument("--shard", action="append", default=[],
-                        metavar="NAME")
+                  full: bool = True) -> None:
+    if full:
+        parser.add_argument("--shard", action="append", default=[],
+                            metavar="NAME")
     parser.add_argument("--base", metavar="REF",
                         help="tests affected since REF's merge base, "
                              "working tree included")
     parser.add_argument("--changed", action="append", default=[],
                         metavar="PATH", help="one changed path; repeat")
-    if positional:
+    if full:
         parser.add_argument("tests", nargs="*", metavar="TEST")
-
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -553,9 +542,7 @@ def main(argv: list[str]) -> int:
 
     affected_parser = commands.add_parser("affected")
     affected_parser.add_argument("--json", action="store_true")
-    affected_parser.add_argument("--base", metavar="REF")
-    affected_parser.add_argument("--changed", action="append", default=[],
-                                 metavar="PATH")
+    add_selection(affected_parser, full=False)
 
     deps_parser = commands.add_parser("deps")
     deps_parser.add_argument("--jobs", type=int, default=4)
@@ -572,6 +559,9 @@ def main(argv: list[str]) -> int:
         add_selection(sub)
 
     args = parser.parse_args(argv)
+    for name in ("shard", "tests"):
+        if not hasattr(args, name):
+            setattr(args, name, [])
     if getattr(args, "jobs", 1) < 1:
         parser.error("--jobs is at least 1")
     try:
