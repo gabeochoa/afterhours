@@ -8,8 +8,6 @@
 #include "../../../../ah.h"
 #include "../../shared/vector.h"
 
-// System<Not<SkipMe>> visits every entity that does NOT have SkipMe
-// (see the Not<> support in src/core/system.h).
 
 namespace afterhours {
 
@@ -19,7 +17,6 @@ struct SkipMe : public BaseComponent {};
 struct SkipsSkippable : System<Exists, Not<SkipMe>> {
   std::vector<int> visited;
   void for_each_with(Entity &entity, Exists &, float) override {
-    if (entity.has<SkipMe>()) return;
     visited.push_back(entity.id);
     std::cout << "entity " << entity.id << std::endl;
   }

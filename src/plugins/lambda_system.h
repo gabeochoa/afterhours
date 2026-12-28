@@ -12,6 +12,7 @@ template <typename Fn>
 struct LambdaUpdateSystem : System<> {
     Fn fn;
     explicit LambdaUpdateSystem(Fn&& f) : fn(std::forward<Fn>(f)) {}
+    // Non-const: SINGLE_RENDER_PASS drops the const pass.
     void once(float dt) override { fn(dt); }
 };
 
@@ -19,7 +20,7 @@ template <typename Fn>
 struct LambdaRenderSystem : System<> {
     Fn fn;
     explicit LambdaRenderSystem(Fn&& f) : fn(std::forward<Fn>(f)) {}
-    void once(float dt) const override { fn(dt); }
+    void once(float dt) override { fn(dt); }
 };
 
 template <typename Fn>

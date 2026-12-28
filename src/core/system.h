@@ -30,7 +30,7 @@
 
 namespace afterhours {
 
-// Negation wrapper for component queries
+// Not<T> filters and never appears in for_each_with (write override).
 template<typename T>
 struct Not {};
 
@@ -92,19 +92,20 @@ struct unwrap_not<Not<T>> {
     using type = T;
 };
 
-template<typename...>
+template<bool IncludeNot, typename...>
 struct filter_components;
-template<>
-struct filter_components<> {
+template<bool IncludeNot>
+struct filter_components<IncludeNot> {
     using type = type_list<>;
 };
-template<typename T, typename... Rest>
-struct filter_components<T, Rest...> {
-    using prev = typename filter_components<Rest...>::type;
-    using type = std::conditional_t<is_component<T>::value &&
-                                        !is_not_component<T>::value,
-                                    typename list_prepend<prev, T>::type, prev>;
+template<bool IncludeNot, typename T, typename... Rest>
+struct filter_components<IncludeNot, T, Rest...> {
+    using prev = typename filter_components<IncludeNot, Rest...>::type;
+    using type = std::conditional_t<
+        is_component<T>::value && (IncludeNot || !is_not_component<T>::value),
+        typename list_prepend<prev, T>::type, prev>;
 };
+
 namespace detail {
 // typeid hands back a mangled name. Called once per system, off the frame path.
 inline std::string demangle_type(const char *mangled) {
@@ -220,8 +221,10 @@ struct SystemForEachBase<type_list<>> {
 template<typename... Components>
 struct System
     : SystemBase,
-      SystemForEachBase<typename filter_components<Components...>::type> {
-    using ComponentsOnly = typename filter_components<Components...>::type;
+      SystemForEachBase<typename filter_components<false, Components...>::type> {
+    using ComponentsOnly = typename filter_components<false, Components...>::type;
+    using MatchComponents =
+        typename filter_components<true, Components...>::type;
     using ForEachBase = SystemForEachBase<ComponentsOnly>;
 
     template<typename>
@@ -465,7 +468,7 @@ struct System
 
     void for_each(Entity &entity, const float dt) override {
         if (!tags_ok(entity)) return;
-        bool has_all = HasAllComponents<ComponentsOnly>::value(entity);
+        bool has_all = HasAllComponents<MatchComponents>::value(entity);
         if (has_all) {
             CallWithComponents<ComponentsOnly>::call(this, entity, dt);
         }
@@ -473,14 +476,14 @@ struct System
 
     void for_each_derived(Entity &entity, const float dt) override {
         if (!tags_ok(entity)) return;
-        if (HasAllComponents<ComponentsOnly>::value_child(entity)) {
+        if (HasAllComponents<MatchComponents>::value_child(entity)) {
             CallWithChildComponents<ComponentsOnly>::call(this, entity, dt);
         }
     }
 
     void for_each_derived(const Entity &entity, const float dt) const override {
         if (!tags_ok(entity)) return;
-        if (HasAllComponents<ComponentsOnly>::value_child(entity)) {
+        if (HasAllComponents<MatchComponents>::value_child(entity)) {
             CallWithChildComponents<ComponentsOnly>::call_const(this, entity,
                                                                 dt);
         }
@@ -488,7 +491,7 @@ struct System
 
     void for_each(const Entity &entity, const float dt) const override {
         if (!tags_ok(entity)) return;
-        if (HasAllComponents<ComponentsOnly>::value(entity)) {
+        if (HasAllComponents<MatchComponents>::value(entity)) {
             CallWithComponents<ComponentsOnly>::call_const(this, entity, dt);
         }
     }

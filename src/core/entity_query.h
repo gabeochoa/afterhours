@@ -120,6 +120,7 @@ struct EntityQuery {
     // walked: an unseedable query still returns the same set, just slower.
     template<typename C, typename Key>
     TReturn &whereIndexed(const Key &key) {
+        note_required(components::get_type_id<C>());
         if (!source) {
             log_error("whereIndexed needs a query built from a collection");
             return add_filter([](const Entity &) { return false; });
@@ -676,38 +677,14 @@ struct EntityQuery {
                          )
         : entities(init_entities_ref(collection, options)),
           source(&collection),
-          source_temp_empty(collection.get_temp().empty()) {
-        const size_t size = collection.get_temp().size();
-        if (size == 0) return;
-
-        if (!options.force_merge && !options.ignore_temp_warning) {
-            const auto &temp_entities = collection.get_temp();
-            const size_t num_to_print =
-                std::min(size_t(10), temp_entities.size());
-
-            for (size_t i = 0; i < num_to_print; ++i) {
-                const auto &entity = temp_entities[i];
-                if (entity) {
-                    log_warn("  temp entity {}: id={}, cleanup={}", i,
-                             entity->id, entity->cleanup);
-                } else {
-                    log_warn("  temp entity {}: null", i);
-                }
-            }
+          source_temp_empty(collection.get_temp().empty()),
+          warn_about_temp(!options.force_merge &&
+                          !options.ignore_temp_warning)
 #if defined(AFTER_HOURS_DEBUG)
-            const char *file =
-                location.file_name() ? location.file_name() : "<unknown>";
-            const char *base = file;
-            for (const char *p = file; *p; ++p) {
-                if (*p == '/' || *p == '\\') base = p + 1;
-            }
-            log_error("query will miss {} ents in temp (query at {}:{} in {})",
-                      size, base, location.line(),
-                      location.function_name());
-#else
-            log_error("query will miss {} ents in temp", size);
+          ,
+          query_location(location)
 #endif
-        }
+    {
     }
     explicit EntityQuery(const Entities &entsIn) : entities(entsIn) {}
 
@@ -720,6 +697,47 @@ struct EntityQuery {
     // seen the same entities. The slot table includes temp; `entities` does
     // not, so a pending temp entity makes the two disagree.
     bool source_temp_empty = true;
+    bool warn_about_temp = false;
+    mutable bool temp_checked = false;
+#if defined(AFTER_HOURS_DEBUG)
+    std::source_location query_location{};
+#endif
+
+    // Component requirements only; never run stateful filters on temp.
+    void warn_if_temp_matches() const {
+        if (temp_checked) return;
+        temp_checked = true;
+        if (!warn_about_temp || !source) return;
+        const auto &temp_entities = source->get_temp();
+        std::vector<const Entity *> missed;
+        for (const auto &entity : temp_entities) {
+            if (!entity) continue;
+            bool could_match = true;
+            for (std::uint8_t i = 0; i < required_count; i++)
+                if (!entity->componentSet.test(required_ids[i]))
+                    could_match = false;
+            if (could_match) missed.push_back(entity.get());
+        }
+        if (missed.empty()) return;
+        const size_t num_to_print = std::min(size_t(10), missed.size());
+        for (size_t i = 0; i < num_to_print; ++i)
+            log_warn("  temp entity {}: id={}, cleanup={}", i, missed[i]->id,
+                     missed[i]->cleanup);
+#if defined(AFTER_HOURS_DEBUG)
+        const char *file = query_location.file_name()
+                               ? query_location.file_name()
+                               : "<unknown>";
+        const char *base = file;
+        for (const char *p = file; *p; ++p) {
+            if (*p == '/' || *p == '\\') base = p + 1;
+        }
+        log_error("query will miss {} ents in temp (query at {}:{} in {})",
+                  missed.size(), base, query_location.line(),
+                  query_location.function_name());
+#else
+        log_error("query will miss {} ents in temp", missed.size());
+#endif
+    }
     // A candidate set to walk instead of the whole collection. Empty-but-set
     // means "provably nothing matches", which is different from unset.
     mutable std::optional<Entities> seed;
@@ -736,6 +754,7 @@ struct EntityQuery {
     }
 
     const Entities &pool() const {
+        warn_if_temp_matches();
         if (seed) return *seed;
         if (required_count && source && source_temp_empty) {
             if (required_count == 1)

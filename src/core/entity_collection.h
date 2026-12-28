@@ -141,6 +141,18 @@ struct EntityCollection {
     indexed_version = static_cast<std::size_t>(-1);
   }
 
+  template <typename C, typename Fn>
+  bool mutate_indexed(Entity &e, Fn &&fn) {
+    if (!e.has<C>()) {
+      log_error("mutate_indexed<{}>: entity {} doesn't have the component",
+                type_name<C>(), e.id);
+      return false;
+    }
+    fn(e.get<C>());
+    invalidate_indexes();
+    return true;
+  }
+
   bool indexes_are_fresh() const {
     return indexes.empty() || indexed_version == version;
   }
@@ -594,6 +606,24 @@ struct EntityCollection {
     registerSingleton<Component>(ent);
     merge_entity_arrays();
     return cmp;
+  }
+
+  template <typename Component, typename... Args>
+  Component &add_singleton_on(Entity &ent, Args &&...args) {
+    Component &cmp = ent.addComponent<Component>(std::forward<Args>(args)...);
+    registerSingleton<Component>(ent);
+    merge_entity_arrays();
+    return cmp;
+  }
+
+  template <typename... Components> Entity &add_singleton_group() {
+    static_assert(sizeof...(Components) > 0,
+                  "add_singleton_group<> needs at least one component type");
+    Entity &ent = createPermanentEntity();
+    (ent.addComponent<Components>(), ...);
+    (registerSingleton<Components>(ent), ...);
+    merge_entity_arrays();
+    return ent;
   }
 
   template <typename Component> RefEntity get_singleton() const {

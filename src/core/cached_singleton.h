@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdlib>
+
+#include "../type_name.h"
 #include "entity_helper.h"
 
 namespace afterhours {
@@ -19,6 +22,27 @@ template <typename T> struct CachedSingleton {
   [[nodiscard]] const T *get() const {
     const Entity *e = lookup_const();
     return e ? &e->get<T>() : nullptr;
+  }
+
+  [[nodiscard]] T *get_mutable() const {
+    const Entity *e = lookup_const();
+    return e ? &const_cast<Entity *>(e)->get<T>() : nullptr;
+  }
+
+  [[nodiscard]] T &enforce() {
+    if (T *p = get())
+      return *p;
+    log_error("CachedSingleton::enforce: Missing required singleton {}",
+              type_name<T>());
+    std::abort();
+  }
+
+  [[nodiscard]] const T &enforce() const {
+    if (const T *p = get())
+      return *p;
+    log_error("CachedSingleton::enforce: Missing required singleton {}",
+              type_name<T>());
+    std::abort();
   }
 
   void reset() { handle = EntityHandle::invalid(); }

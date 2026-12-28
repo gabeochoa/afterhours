@@ -121,6 +121,9 @@ struct Entity {
   TagBitset tags{};
   bool cleanup = false;
 
+  // Deferred to the cleanup sweep; safe while iterating.
+  void destroy() { cleanup = true; }
+
   // Which level load created this entity, stamped by the collection at
   // creation time. Only level cleanup reads it, so it lives down here
   // rather than in the header cache line.
