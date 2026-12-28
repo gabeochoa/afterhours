@@ -604,6 +604,46 @@ struct HandleScrollWheelCommand : System<PendingE2ECommand> {
     }
 };
 
+// pointer_edge <button> <down|up> x y; pointer_tap <button> x y [up_x up_y]
+struct HandlePointerEdgeCommand : System<PendingE2ECommand> {
+    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
+                               float) override {
+        if (cmd.is_consumed() || !(cmd.is("pointer_edge") || cmd.is("pointer_tap")))
+            return;
+        const bool tap = cmd.is("pointer_tap");
+        if (!cmd.has_args(tap ? 3 : 4)) {
+            cmd.fail(tap ? "pointer_tap requires button x y [up_x up_y]"
+                         : "pointer_edge requires button down|up x y");
+            return;
+        }
+        const std::string name = cmd.arg(0);
+        const int button = name == "left" ? 0 : name == "right" ? 1
+                           : name == "middle"                     ? 2
+                                                                  : -1;
+        if (button < 0) {
+            cmd.fail("pointer button must be left, right or middle");
+            return;
+        }
+        auto [sw, sh] = e2e_screen_size();
+        if (tap) {
+            const float x = cmd.coord_arg(1, sw), y = cmd.coord_arg(2, sh);
+            const float up_x = cmd.has_args(5) ? cmd.coord_arg(3, sw) : x;
+            const float up_y = cmd.has_args(5) ? cmd.coord_arg(4, sh) : y;
+            input_injector::queue_pointer_tap(button, x, y, up_x, up_y);
+        } else {
+            const std::string direction = cmd.arg(1);
+            if (direction != "down" && direction != "up") {
+                cmd.fail("pointer_edge direction must be down or up");
+                return;
+            }
+            input_injector::queue_pointer_edge(
+                button, direction == "down", cmd.coord_arg(2, sw),
+                cmd.coord_arg(3, sh));
+        }
+        cmd.consume();
+    }
+};
+
 // Handle 'drag_to x1 y1 x2 y2' command - multi-frame press→move→release.
 // Spreads the operation across 3 frames so UI systems see proper state
 // transitions (just_pressed on frame 1, held+moved on frame 2, released on
