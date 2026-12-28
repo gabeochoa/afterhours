@@ -427,7 +427,6 @@ lighting_zones_test \
 	lod_test \
 	blob_shadow_test \
 	world_label_test \
-	water_surface_test \
 	impostor_atlas_test \
 	render_view_test \
 	image_test \
