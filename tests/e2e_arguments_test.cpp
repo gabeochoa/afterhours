@@ -483,6 +483,72 @@ TEST(parse_hex_color_accepts_six_and_eight_digits) {
   CHECK(!ui_commands::parse_hex_color("0x1020", c));
 }
 
+TEST(assert_ui_border_properties) {
+  ui_test::ImmTestHarness h;
+  h.begin_frame();
+  auto box = [](const char *name) {
+    return ui::imm::ComponentConfig{}
+        .with_size({ui::pixels(200), ui::pixels(40)})
+        .with_debug_name(name);
+  };
+  const Color accent{0, 122, 204, 255};
+  Entity *uniform = &ui::imm::div(h.context(), ui::imm::mk(h.root(), 0),
+      box("uniform").with_border(accent, 2.0f)).ent();
+  Entity *scaled = &ui::imm::div(h.context(), ui::imm::mk(h.root(), 1),
+      box("scaled").with_border(accent, ui::h720(2.4f))).ent();
+  Entity *rule = &ui::imm::div(h.context(), ui::imm::mk(h.root(), 2),
+      box("rule").with_border_bottom(accent, ui::pixels(1.0f))).ent();
+  Entity *two_colours = &ui::imm::div(h.context(), ui::imm::mk(h.root(), 3),
+      box("two_colours").with_border(accent, 2.0f)
+          .with_border_top(Color{200, 30, 30, 255}, ui::pixels(2.0f))).ent();
+  Entity *two_widths = &ui::imm::div(h.context(), ui::imm::mk(h.root(), 4),
+      box("two_widths").with_border(accent, 2.0f)
+          .with_border_top(accent, ui::pixels(4.0f))).ent();
+  Entity *faded = &ui::imm::div(h.context(), ui::imm::mk(h.root(), 5),
+      box("faded_edge").with_border(accent, 2.0f).with_opacity(0.5f)).ent();
+  Entity *bare = &ui::imm::div(h.context(), ui::imm::mk(h.root(), 6),
+      box("bare")).ent();
+  h.layout_only();
+  auto prop = [](Entity *e, const char *p, const char *v) {
+    return ui_commands::check_ui_property(*e, p, v);
+  };
+
+  CHECK(prop(uniform, "border", "#007acc").empty());
+  CHECK(prop(uniform, "border", "#007accff").empty());
+  CHECK(prop(uniform, "border_thickness", "2").empty());
+  CHECK(prop(uniform, "border_thickness", "2.0").empty());
+  CHECK(prop(scaled, "border_thickness", "2.0").empty());
+  CHECK(prop(faded, "border", "#007acc7f").empty());
+
+  const std::string wrong = prop(uniform, "border", "#000000");
+  CHECK(wrong.find("but got #007accff") != std::string::npos);
+  CHECK(!prop(uniform, "border_thickness", "3").empty());
+  CHECK(prop(uniform, "border", "accent").find("not a #rrggbb[aa]") !=
+        std::string::npos);
+  CHECK(prop(bare, "border", "#007acc").find("has no border") !=
+        std::string::npos);
+  CHECK(prop(bare, "border_thickness", "2").find("has no border") !=
+        std::string::npos);
+
+  const std::string refused = prop(rule, "border", "#007acc");
+  CHECK(refused.find("per-side") != std::string::npos);
+  CHECK(refused.find("top none") != std::string::npos);
+  CHECK(refused.find("bottom #007accff@1px") != std::string::npos);
+  CHECK(prop(rule, "border_thickness", "1").find("per-side") !=
+        std::string::npos);
+  CHECK(prop(two_colours, "border", "#007acc").find("per-side") !=
+        std::string::npos);
+  CHECK(prop(two_colours, "border_thickness", "2").empty());
+  CHECK(prop(two_widths, "border", "#007acc").empty());
+  CHECK(prop(two_widths, "border_thickness", "2").find("per-side") !=
+        std::string::npos);
+
+  auto good = pending_for("assert_ui",
+                          {"uniform", "border=#007acc", "border_thickness=2"});
+  ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), good, 0.f);
+  CHECK(good.is_consumed() && good.error_message.empty());
+}
+
 TEST(expect_input_text_reads_a_text_area) {
   ui_test::ImmTestHarness h;
   h.begin_frame();
