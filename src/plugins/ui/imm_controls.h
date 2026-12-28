@@ -47,8 +47,9 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
-  if (config.icon_draw && config.label.empty() &&
-      config.styled_label.empty() && !config.padding_explicitly_set)
+  const bool drawn_alone = config.icon_draw && config.label.empty() &&
+                           config.styled_label.empty();
+  if (drawn_alone && !config.padding_explicitly_set)
     config.with_padding(Padding{});
 
   init_component(ctx, ep_pair, config, ComponentType::Button, true, "button");
@@ -149,9 +150,6 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
 
     // The label is not a child, so child index cannot order it against one.
     make_icon(0);
-    const bool drawn_alone = static_cast<bool>(config.icon_draw) &&
-                             config.label.empty() &&
-                             config.styled_label.empty();
     entity.get<UIComponent>().justify_content =
         drawn_alone ? JustifyContent::Center
                     : config.icon_position == IconPosition::Right
