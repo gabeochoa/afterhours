@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <map>
 #include <optional>
 #include <string>
 
@@ -20,6 +21,14 @@ namespace testing {
 // of the frame rather than all of it. Both are options below because the
 // baseline check, the expect_screenshot command and the frame-to-frame
 // diffs all want the same contract.
+// One screen's tolerance, for the screen that is legitimately noisier than
+// the rest -- particles, a shader backdrop, text that rasterises differently
+// per machine. Either field may be left unset to keep the global answer.
+struct ScreenshotTolerance {
+  std::optional<int> channel_tolerance;
+  std::optional<double> max_mismatch_pct;
+};
+
 struct ScreenshotBaselineOptions {
   int channel_tolerance = 8;
   double max_mismatch_pct = 0.05;
@@ -41,6 +50,48 @@ struct ScreenshotBaselineOptions {
   // inside the compared frame is refused, since clipping it would check
   // less than the caller asked for.
   std::optional<RectangleType> region;
+  // Per-screen tolerances by baseline name. Without these, one noisy screen
+  // raises the budget for every screen, which is how a removed landmark on a
+  // quiet screen starts passing (WM kept its own per-screen table for this).
+  // A key ending in `*` is a prefix -- "lava_*" covers a screen captured at
+  // several sizes -- and the longest matching prefix wins, with an exact
+  // name beating any prefix. Nothing here loosens a screen nobody named.
+  std::map<std::string, ScreenshotTolerance> per_screen;
+
+  // The options one baseline is actually compared under.
+  ScreenshotBaselineOptions for_screen(const std::string &name) const {
+    ScreenshotBaselineOptions out = *this;
+    const ScreenshotTolerance *chosen = nullptr;
+    if (auto exact = per_screen.find(name); exact != per_screen.end()) {
+      chosen = &exact->second;
+    } else {
+      size_t longest = 0;
+      for (const auto &[pattern, tolerance] : per_screen) {
+        if (pattern.empty() || pattern.back() != '*')
+          continue;
+        const std::string_view prefix(pattern.data(), pattern.size() - 1);
+        if (name.size() >= prefix.size() &&
+            std::string_view(name).substr(0, prefix.size()) == prefix &&
+            prefix.size() >= longest) {
+          longest = prefix.size();
+          chosen = &tolerance;
+        }
+      }
+    }
+    if (chosen) {
+      if (chosen->channel_tolerance)
+        out.channel_tolerance = *chosen->channel_tolerance;
+      if (chosen->max_mismatch_pct)
+        out.max_mismatch_pct = *chosen->max_mismatch_pct;
+    }
+    return out;
+  }
+
+  bool tolerance_valid() const {
+    return channel_tolerance >= 0 && channel_tolerance <= 255 &&
+           std::isfinite(max_mismatch_pct) && max_mismatch_pct >= 0.0 &&
+           max_mismatch_pct <= 100.0;
+  }
 };
 
 // Why a comparison produced the diff it did. Only Compared means pixels
@@ -55,6 +106,7 @@ enum class ScreenshotDiffStatus {
   InvalidImage,        // empty or truncated frame
   InvalidLogicalSize,  // non-positive, or beyond ImageLimits
   InvalidRegion,       // empty, non-finite, or not inside the frame
+  InvalidTolerance,    // a budget no comparison could mean
 };
 
 struct ScreenshotDiff {
@@ -177,6 +229,8 @@ inline ScreenshotDiff diff_images(const Image &a, const Image &b,
 inline ScreenshotDiff diff_images(const Image &a, const Image &b,
                                   const ScreenshotBaselineOptions &opts) {
   namespace detail = screenshot_baseline_detail;
+  if (!opts.tolerance_valid())
+    return detail::refused(ScreenshotDiffStatus::InvalidTolerance, a, b);
   if (!opts.logical_size && !opts.region)
     return diff_images(a, b, opts.channel_tolerance);
   if (!image_valid(a) || !image_valid(b))
@@ -244,6 +298,7 @@ enum class ExpectScreenshotStatus {
   InvalidImage,
   InvalidLogicalSize,
   InvalidRegion,
+  InvalidTolerance,
 };
 
 struct ExpectScreenshotResult {
@@ -277,7 +332,8 @@ inline std::string baseline_path_for(const ScreenshotBaselineOptions &o,
 inline ExpectScreenshotResult
 check_screenshot_baseline(const std::filesystem::path &current_path,
                           const std::string &name,
-                          const ScreenshotBaselineOptions &opts) {
+                          const ScreenshotBaselineOptions &given) {
+  const ScreenshotBaselineOptions opts = given.for_screen(name);
   const auto baseline = baseline_path_for(opts, name);
   ExpectScreenshotResult r{ExpectScreenshotStatus::Mismatch, {}, baseline};
   if (opts.update_baselines) {
@@ -325,6 +381,9 @@ check_screenshot_baseline(const std::filesystem::path &current_path,
     case ScreenshotDiffStatus::InvalidRegion:
       r.status = ExpectScreenshotStatus::InvalidRegion;
       break;
+    case ScreenshotDiffStatus::InvalidTolerance:
+      r.status = ExpectScreenshotStatus::InvalidTolerance;
+      break;
     case ScreenshotDiffStatus::InvalidImage:
     case ScreenshotDiffStatus::NotCompared:
       r.status = ExpectScreenshotStatus::InvalidImage;
@@ -336,7 +395,8 @@ check_screenshot_baseline(const std::filesystem::path &current_path,
 inline std::string
 expect_screenshot_message(const std::string &name,
                           const ExpectScreenshotResult &r,
-                          const ScreenshotBaselineOptions &opts) {
+                          const ScreenshotBaselineOptions &given) {
+  const ScreenshotBaselineOptions opts = given.for_screen(name);
   switch (r.status) {
     case ExpectScreenshotStatus::Passed:
       return "";
@@ -390,6 +450,12 @@ expect_screenshot_message(const std::string &name,
                          screenshot_baseline_detail::size_text(r.diff.a_size),
                          screenshot_baseline_detail::size_text(r.diff.b_size),
                          r.baseline_path);
+    case ExpectScreenshotStatus::InvalidTolerance:
+      return std::format(
+          "expect_screenshot '{}': invalid tolerance (channel {}, budget "
+          "{}%); a budget outside 0..100 or a channel outside 0..255 is a "
+          "config bug, not a pass",
+          name, opts.channel_tolerance, opts.max_mismatch_pct);
     case ExpectScreenshotStatus::Mismatch: {
       std::string context;
       if (opts.logical_size)

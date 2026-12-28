@@ -142,6 +142,7 @@ struct ComponentConfig {
   // usually does: an app that reaches into HasScrollView and sets the timing
   // itself shouldn't have next frame's rebuild quietly put it back.
   std::optional<ScrollbarVisibility> scrollbar_visibility;
+  ScrollOptions scroll_options;
 
   // Background color settings
   Theme::Usage color_usage = Theme::Usage::Default;
@@ -1129,6 +1130,96 @@ struct ComponentConfig {
     return *this;
   }
 
+  /// Scroll physics, all opt-in and all off by default. Smoothing takes a
+  /// per-60fps-frame fraction (~0.25 glides); the time constant states the
+  /// same glide in seconds and wins when both are set.
+  ComponentConfig &with_scroll_smoothing(float fraction) {
+    scroll_options.smoothing = fraction;
+    return *this;
+  }
+  ComponentConfig &with_scroll_time_constant(float seconds) {
+    scroll_options.time_constant_s = seconds;
+    return *this;
+  }
+  /// A notch gives the view a velocity that carries and decays, instead of
+  /// a target the offset merely lerps after.
+  ComponentConfig &with_scroll_momentum(bool enabled = true) {
+    scroll_options.momentum = enabled;
+    return *this;
+  }
+  /// A wheel at an end stretches past it with resistance and springs back.
+  /// The view absorbs that delta, so it no longer chains to its parent.
+  ComponentConfig &with_rubber_band(bool enabled = true) {
+    scroll_options.rubber_band = enabled;
+    return *this;
+  }
+  /// Precise trackpad deltas already arrive smoothed by the OS; land them
+  /// directly rather than easing them a second time.
+  ComponentConfig &with_trackpad_bypassing_smoothing(bool enabled = true) {
+    scroll_options.trackpad_bypasses_smoothing = enabled;
+    return *this;
+  }
+
+  /// PageUp/PageDown/Home/End scroll this view while focus is in it, or
+  /// while the pointer is over it. A focused field keeps its own keys.
+  ComponentConfig &with_keyboard_scroll(bool enabled = true) {
+    scroll_options.keyboard_scroll = enabled;
+    return *this;
+  }
+  /// Invert the wheel for this view. The field has existed for a while;
+  /// this is the config door it never got.
+  ComponentConfig &with_invert_scroll(bool enabled = true) {
+    scroll_options.invert_scroll = enabled;
+    return *this;
+  }
+  /// Views sharing a non-zero id scroll together, each still clamped to its
+  /// own content and written only on its enabled axes.
+  ComponentConfig &with_scroll_sync_group(size_t group) {
+    scroll_options.sync_group = group;
+    return *this;
+  }
+  /// Wheel speed as a Size, so h720(20) is the same notch on any window.
+  ComponentConfig &with_scroll_speed(Size speed) {
+    scroll_options.speed = speed;
+    return *this;
+  }
+  ComponentConfig &with_scroll_speed_precise(Size speed) {
+    scroll_options.speed_precise = speed;
+    return *this;
+  }
+  /// Fade into `color` (the theme background by default) at each edge that
+  /// still hides content. An edge you have reached does not fade.
+  ComponentConfig &with_scroll_edge_fade(Size extent) {
+    scroll_options.edge_fade = extent;
+    return *this;
+  }
+  ComponentConfig &with_scroll_edge_fade(Size extent, Color color) {
+    scroll_options.edge_fade = extent;
+    scroll_options.edge_fade_color = color;
+    return *this;
+  }
+  /// Grab more than you see: a hit thickness growing inward from the edge.
+  ComponentConfig &with_scrollbar_hit_thickness(Size thickness) {
+    scroll_options.scrollbar_hit_thickness = thickness;
+    return *this;
+  }
+  /// Draw the bar this thick while the pointer is on it or dragging it.
+  ComponentConfig &with_scrollbar_hover_thickness(Size thickness) {
+    scroll_options.scrollbar_hover_thickness = thickness;
+    return *this;
+  }
+  /// A direct child just became visible in the viewport.
+  ComponentConfig &with_on_enter_viewport(std::function<void(EntityID)> fn) {
+    scroll_options.on_enter_viewport = std::move(fn);
+    return *this;
+  }
+  /// scroll_progress() changed; {0,0} at the start, {1,1} at the end.
+  ComponentConfig &with_on_scroll_progress(
+      std::function<void(Vector2Type)> fn) {
+    scroll_options.on_scroll_progress = std::move(fn);
+    return *this;
+  }
+
   /// Enable drag-and-drop reordering of this container's children.
   /// Equivalent to what drag_group() used to do.
   ComponentConfig &with_draggable_children(bool enabled = true) {
@@ -1725,6 +1816,7 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.scroll_marks = overrides.scroll_marks;
     if (overrides.scrollbar_visibility.has_value())
       merged.scrollbar_visibility = overrides.scrollbar_visibility;
+    merged.scroll_options.merge_from(overrides.scroll_options);
 
     // Colour and corner detail
     if (overrides.hover_color.has_value())

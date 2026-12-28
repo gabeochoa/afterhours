@@ -55,7 +55,8 @@ static constexpr const char *REQUIRED_ACTIONS[] = {
     "TextDeleteLineBack", "TextDeleteLineForward",
     "TextPaste",     "TextRedo",       "TextSelectAll",
     "TextSelectLeft", "TextSelectRight", "TextUndo",
-    "TextWordLeft",  "TextWordRight",
+    "TextWordLeft",  "TextWordRight",  "ScrollPageUp",
+    "ScrollPageDown", "ScrollHome",    "ScrollEnd",
 };
 
 static EntityID g_button_id = -1;

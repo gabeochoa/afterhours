@@ -1879,9 +1879,10 @@ void emit_scrollbar_arrow(RectangleType button, bool vertical,
   }
 }
 
-template <typename InputAction, typename Draw>
+template <typename InputAction, typename Draw, typename DrawGradient>
 void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
-                           size_t end, Draw draw) {
+                           size_t end, Draw draw,
+                           DrawGradient draw_gradient) {
   for (size_t index = begin; index < end; ++index) {
     const auto &cmd = context.render_cmds[index];
     auto owner = UICollectionHolder::getEntityForID(cmd.id);
@@ -1894,19 +1895,66 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
     // Ride an outer view's scroll the same way the frame around us does.
     const RectangleType view = detail::apply_ancestor_transform(entity, cmp.rect());
     const auto metrics = scrollbar_metrics(
-        scroll, cmp.resolved_scaling_mode, context.screen_height);
+        scroll, cmp.resolved_scaling_mode, context.screen_height,
+        context.theme.ui_scale);
     const auto [has_clip, clip] = detail::compute_intersected_clip_rect(entity);
     const Theme &theme = theme_for(entity, context.theme);
-    // One alpha for both axes and both renderers, because this function is
-    // the only place either of them paints a bar. A bar that's gone paints
-    // nothing rather than a transparent rectangle, so a resting list costs
-    // no draws and a capture doesn't see a bar nobody can.
+    float opacity = detail::compute_effective_opacity(entity);
+    // The fade goes under the bar and over the content, which is why it
+    // lives in this pass: it is the only one that runs after a layer's
+    // children. Only an edge still hiding something fades, so reaching the
+    // bottom removes the bottom gradient instead of dimming the last row.
+    {
+      const float fade = resolve_to_pixels(scroll.scroll_edge_fade,
+                                           context.screen_height,
+                                           cmp.resolved_scaling_mode, 1.f);
+      if (fade > 0.f) {
+        const auto solid = colors::opacity_pct(
+            scroll.scroll_edge_fade_color.value_or(
+                theme.from_usage(Theme::Usage::Background)),
+            opacity);
+        const ColorType clear{solid.r, solid.g, solid.b, 0};
+        const auto band = [&](bool vertical, bool near_edge) {
+          const float extent = vertical ? view.height : view.width;
+          const float size = std::min(fade, extent);
+          if (size <= 0.f) return;
+          const RectangleType rect =
+              vertical ? RectangleType{view.x,
+                                       near_edge ? view.y
+                                                 : view.y + view.height - size,
+                                       view.width, size}
+                       : RectangleType{near_edge ? view.x
+                                                 : view.x + view.width - size,
+                                       view.y, size, view.height};
+          draw_gradient(cmd, rect, near_edge ? solid : clear,
+                        near_edge ? clear : solid, !vertical, has_clip, clip);
+        };
+        if (scroll.vertical_enabled && scroll.needs_scroll_y()) {
+          if (scroll.scroll_offset.y > 0.5f) band(true, true);
+          if (scroll.scroll_offset.y < scroll.bottom_offset() - 0.5f)
+            band(true, false);
+        }
+        if (scroll.horizontal_enabled && scroll.needs_scroll_x()) {
+          if (scroll.scroll_offset.x > 0.5f) band(false, true);
+          if (scroll.scroll_offset.x < scroll.right_offset() - 0.5f)
+            band(false, false);
+        }
+      }
+    }
+    // The edge fade above is content, so it paints even when no bar does.
+    // One alpha then covers both axes and both renderers, and a resting
+    // WhileActive bar costs no draws at all.
     const float bar_alpha = scrollbar_alpha(scroll, theme);
     if (bar_alpha <= 0.f) continue;
-    const float opacity = detail::compute_effective_opacity(entity) * bar_alpha;
+    opacity *= bar_alpha;
     const auto draw_axis = [&](bool vertical) {
+      const bool hovered = vertical ? scroll.scrollbar_hovered_vertical
+                                    : scroll.scrollbar_hovered_horizontal;
+      ScrollbarMetrics drawn = metrics;
+      if (hovered)
+        drawn.thickness = metrics.hover_thickness;
       const auto geometry =
-          scrollbar_geometry(scroll, view, vertical, metrics);
+          scrollbar_geometry(scroll, view, vertical, drawn);
       if (!geometry.visible) return;
       const auto track = colors::opacity_pct(scroll.scrollbar_track_color.value_or(
           theme.from_usage(scroll.scrollbar_track_usage)), opacity);
@@ -2822,12 +2870,23 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       capture::Scope attribute(cmd.id, cmd.layer);
       draw_rectangle(rect, color);
     };
+    const auto scroll_fade = [](const RenderInfo &cmd, RectangleType rect,
+                                ColorType from, ColorType to, bool horizontal,
+                                bool has_clip, RectangleType clip) {
+      capture::Scope attribute(cmd.id, cmd.layer);
+      if (has_clip)
+        begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
+                           static_cast<int>(clip.width), static_cast<int>(clip.height));
+      draw_rectangle_rounded_gradient(rect, 0.f, 8, std::bitset<4>().reset(),
+                                      from, to, horizontal);
+      if (has_clip) end_scissor_mode();
+    };
     size_t layer_begin = 0;
     int cursor_to_set = 0; // Default cursor
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
       const auto &cmd = context.render_cmds[index];
       if (cmd.layer != context.render_cmds[layer_begin].layer) {
-        detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar);
+        detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar, scroll_fade);
         detail::draw_layer_layout_violations(context, layer_begin, index,
                                              violation);
         layer_begin = index;
@@ -2847,7 +2906,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       for (const auto &over : over_paints)
         if (over.after_command == index) detail::draw_over_paint(over);
     }
-    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
+    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar, scroll_fade);
     detail::draw_layer_layout_violations(
         context, layer_begin, context.render_cmds.size(), violation);
     set_mouse_cursor(cursor_to_set);
@@ -3735,12 +3794,22 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                ColorType color) {
       buffer.add_rectangle(rect, color, cmd.layer, cmd.id);
     };
+    const auto scroll_fade = [&](const RenderInfo &cmd, RectangleType rect,
+                                 ColorType from, ColorType to, bool horizontal,
+                                 bool has_clip, RectangleType clip) {
+      if (has_clip)
+        buffer.add_scissor_start(static_cast<int>(clip.x), static_cast<int>(clip.y),
+                                 static_cast<int>(clip.width), static_cast<int>(clip.height),
+                                 cmd.layer, cmd.id);
+      buffer.add_gradient_rectangle(rect, from, to, horizontal, cmd.layer, cmd.id);
+      if (has_clip) buffer.add_scissor_end(cmd.layer, cmd.id);
+    };
     size_t layer_begin = 0;
     int cursor_to_set = 0; // Default cursor
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
       const auto &cmd = context.render_cmds[index];
       if (cmd.layer != context.render_cmds[layer_begin].layer) {
-        detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar);
+        detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar, scroll_fade);
         detail::draw_layer_layout_violations(context, layer_begin, index,
                                              violation);
         layer_begin = index;
@@ -3760,7 +3829,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       for (const auto &over : over_paints)
         if (over.after_command == index) detail::collect_over_paint(buffer, over);
     }
-    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
+    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar, scroll_fade);
     detail::draw_layer_layout_violations(
         context, layer_begin, context.render_cmds.size(), violation);
     set_mouse_cursor(cursor_to_set);

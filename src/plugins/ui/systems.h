@@ -137,6 +137,15 @@ static inline bool in_inert_subtree(const Entity &entity) {
   return false;
 }
 
+// The explicit pointer opt-outs, in one place. ResolveHitTarget honoured
+// them from the start, but the systems that read the pointer directly didn't,
+// so a fading inert screen still scrolled and its scrollbar still dragged --
+// exactly the meaning of an opt-out changing under a caller who trusted it.
+static inline bool pointer_opted_out(const Entity &entity) {
+  return entity.has<IgnorePointerEvents>() ||
+         entity.hasTag(UITag::DrawOnly) || in_inert_subtree(entity);
+}
+
 // Nearest ancestor (not self) that can drag: it may claim a press that
 // started on a child once the pointer moves past the drag threshold.
 static inline EntityID nearest_drag_ancestor(EntityID id) {
@@ -833,8 +842,11 @@ inline void scroll_to_entity(const Entity &entity) {
     // notice. Only when something actually moved: revealing a row that's
     // already in view shouldn't flash a bar.
     if (scroll.scroll_offset.x != before.x ||
-        scroll.scroll_offset.y != before.y)
+        scroll.scroll_offset.y != before.y) {
+      scroll.scroll_velocity = {0, 0};
+      scroll.scroll_gliding = false;
       scroll.note_scroll_activity();
+    }
   }
 }
 
@@ -948,8 +960,7 @@ private:
                    Hoverable>())
       return false;
     // Opted out of hit-testing entirely: the element behind it wins instead.
-    if (e.has<IgnorePointerEvents>() || e.hasTag(UITag::DrawOnly) ||
-        detail::in_inert_subtree(e))
+    if (detail::pointer_opted_out(e))
       return false;
     if (!cmp.was_rendered_to_screen)
       return false;
@@ -2231,6 +2242,8 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
               continue;
 
             Entity &child = child_opt.asE();
+            if (detail::pointer_opted_out(child))
+              continue;
             auto &child_cmp = child.get<UIComponent>();
             const RectangleType drawn =
                 detail::apply_ancestor_transform(child, child_cmp.rect());
@@ -2385,9 +2398,12 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
     if (!cmp.was_rendered_to_screen || cmp.should_hide ||
         entity.has<ShouldHide>() ||
         context->pointer_is_owned_externally() ||
-        !context->is_input_allowed(entity.id)) {
+        !context->is_input_allowed(entity.id) ||
+        detail::pointer_opted_out(entity)) {
       scroll.dragging_scrollbar = false;
       scroll.scrollbar_arrow_held = 0;
+      scroll.scrollbar_hovered_vertical = false;
+      scroll.scrollbar_hovered_horizontal = false;
       return;
     }
 
@@ -2396,7 +2412,8 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
     const RectangleType view = detail::apply_ancestor_transform(entity, cmp.rect());
 
     const ScrollbarMetrics m = scrollbar_metrics(
-        scroll, cmp.resolved_scaling_mode, context->screen_height);
+        scroll, cmp.resolved_scaling_mode, context->screen_height,
+        context->theme.ui_scale);
     const float mx = context->mouse.pos.x, my = context->mouse.pos.y;
 
     // Turn a thumb position back into a scroll offset. The inverse of what
@@ -2432,8 +2449,23 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
         scroll.scroll_offset.x = value;
         scroll.scroll_target.x = value;
       }
-      scroll.clamp_scroll();
+      scroll.scroll_velocity = {0, 0};
+      scroll.scroll_gliding = false;
+      scroll.clamp_scroll(true);
     };
+
+    // Hover is read off the hit track, which does not move when the drawn
+    // bar widens -- reading it off the drawn bar would make the edge flicker.
+    const auto hovered = [&](bool vertical) {
+      const auto g = scrollbar_geometry(scroll, view, vertical, m);
+      return g.visible && (inside(g.hit_track, mx, my) ||
+                           inside(g.hit_begin_button, mx, my) ||
+                           inside(g.hit_end_button, mx, my));
+    };
+    scroll.scrollbar_hovered_vertical =
+        scroll.vertical_enabled && hovered(true);
+    scroll.scrollbar_hovered_horizontal =
+        scroll.horizontal_enabled && hovered(false);
 
     if (scroll.dragging_scrollbar) {
       if (!context->mouse.left_down) {
@@ -2445,6 +2477,8 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
         return;
       }
       scroll.note_scroll_activity();
+      (scroll.drag_is_vertical ? scroll.scrollbar_hovered_vertical
+                               : scroll.scrollbar_hovered_horizontal) = true;
       apply(scroll.drag_is_vertical,
             (scroll.drag_is_vertical ? my : mx) - scroll.drag_grab_offset);
       // Keep swallowing while held, or the release lands on the content.
@@ -2458,16 +2492,18 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
     // must not glide back to where it started.
     const auto step_arrow = [&](bool vertical, int direction) {
       const Vector2Type before = scroll.scroll_offset;
-      const float amount = (m.arrow_step > 0.f ? m.arrow_step
-                                                : scroll.scroll_speed) *
-                           static_cast<float>(direction);
-      if (vertical)
+      const float amount = m.arrow_step * static_cast<float>(direction);
+      if (vertical) {
         scroll.scroll_offset.y = scroll.scroll_target.y =
             scroll.scroll_offset.y + amount;
-      else
+        scroll.scroll_velocity.y = 0.f;
+      } else {
         scroll.scroll_offset.x = scroll.scroll_target.x =
             scroll.scroll_offset.x + amount;
-      scroll.clamp_scroll();
+        scroll.scroll_velocity.x = 0.f;
+      }
+      scroll.scroll_gliding = false;
+      scroll.clamp_scroll(true);
       // The clamp resyncs the ease, so an arrow step has to report itself
       // or a WhileActive classic bar fades under the press that moved it.
       if (scroll.scroll_offset.x != before.x ||
@@ -2485,8 +2521,8 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
       const bool vertical = scroll.scrollbar_arrow_vertical;
       const auto g = scrollbar_geometry(scroll, view, vertical, m);
       const RectangleType button = scroll.scrollbar_arrow_held < 0
-                                       ? g.begin_button
-                                       : g.end_button;
+                                       ? g.hit_begin_button
+                                       : g.hit_end_button;
       // Dragging off pauses the repeat without surrendering the press;
       // coming back resumes it, and the release never reaches the content.
       if (g.has_arrow_buttons() && inside(button, mx, my)) {
@@ -2519,7 +2555,7 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
         return false;
       for (const int end : {-1, 1}) {
         const RectangleType button =
-            end < 0 ? g.begin_button : g.end_button;
+            end < 0 ? g.hit_begin_button : g.hit_end_button;
         // Half-open: the button's far edge is the track's first pixel, and
         // the inclusive test the track uses would let the arrow swallow it.
         if (mx < button.x || mx >= button.x + button.width || my < button.y ||
@@ -2553,11 +2589,16 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
     const auto try_grab = [&](bool vertical) -> bool {
       const ScrollbarGeometry g =
           scrollbar_geometry(scroll, view, vertical, m);
-      if (!g.visible || !inside(g.track, mx, my))
+      if (!g.visible || !inside(g.hit_track, mx, my))
         return false;
 
       const float len = vertical ? g.thumb.height : g.thumb.width;
-      if (inside(g.thumb, mx, my)) {
+      // Along the bar decides thumb-or-track. A press in the hit margin
+      // beside the thumb means the thumb; jumping would punish exactly the
+      // imprecise aim the margin exists for.
+      const float along = vertical ? my : mx;
+      const float thumb_begin = vertical ? g.thumb.y : g.thumb.x;
+      if (along >= thumb_begin && along <= thumb_begin + len) {
         // Grab where it was clicked, so the thumb does not jump under the
         // cursor on the first pixel of movement.
         scroll.drag_grab_offset =
@@ -2595,6 +2636,7 @@ struct SyncScrollViews : System<HasScrollView> {
   struct Position {
     Vector2Type target;
     Vector2Type offset;
+    Vector2Type velocity;
   };
 
   std::map<size_t, Position> drivers;
@@ -2614,7 +2656,8 @@ struct SyncScrollViews : System<HasScrollView> {
     if (sv.scroll_target.x == sv.last_synced.x &&
         sv.scroll_target.y == sv.last_synced.y)
       return;
-    drivers[sv.sync_group] = Position{sv.scroll_target, sv.scroll_offset};
+    drivers[sv.sync_group] =
+        Position{sv.scroll_target, sv.scroll_offset, sv.scroll_velocity};
   }
 
   virtual void after(float) override {
@@ -2630,10 +2673,12 @@ struct SyncScrollViews : System<HasScrollView> {
       if (sv.vertical_enabled) {
         sv.scroll_target.y = it->second.target.y;
         sv.scroll_offset.y = it->second.offset.y;
+        sv.scroll_velocity.y = it->second.velocity.y;
       }
       if (sv.horizontal_enabled) {
         sv.scroll_target.x = it->second.target.x;
         sv.scroll_offset.x = it->second.offset.x;
+        sv.scroll_velocity.x = it->second.velocity.x;
       }
       sv.clamp_scroll();
       // A follower that moved was scrolled, whoever drove it. Without this a
@@ -2658,15 +2703,129 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
   // usually not first.
   struct Candidate {
     HasScrollView *scroll = nullptr;
+    EntityID id = -1;
+    ScalingMode scaling_mode = ScalingMode::Proportional;
     int layer = 0;
     int depth = 0;
     float area = 0.f;
+    bool under_pointer = false;
   };
   std::vector<Candidate> candidates;
+  std::vector<Candidate> keyboard_candidates;
+  // Hooks wait until after(): a callback that rebuilds or scrolls something
+  // else shouldn't run in the middle of the entity walk.
+  std::vector<std::function<void()>> pending_hooks;
+
+  static void innermost_first(std::vector<Candidate> &views) {
+    std::stable_sort(views.begin(), views.end(),
+                     [](const Candidate &a, const Candidate &b) {
+                       if (a.layer != b.layer)
+                         return a.layer > b.layer;
+                       if (a.depth != b.depth)
+                         return a.depth > b.depth;
+                       return a.area < b.area;
+                     });
+  }
 
   virtual void once(float) override {
     this->context = EntityHelper::get_singleton_cmp<UIContext<InputAction>>();
     candidates.clear();
+    keyboard_candidates.clear();
+    pending_hooks.clear();
+  }
+
+  // What changed about what is on screen. Direct children intersecting the
+  // viewport, compared with last frame's set, so a row that stays visible
+  // is announced once and a row scrolled past entirely is not announced at
+  // all -- it never was on a frame anyone saw.
+  void collect_hooks(Entity &entity, UIComponent &cmp, HasScrollView &sv) {
+    if (sv.on_scroll_progress) {
+      const Vector2Type progress = sv.scroll_progress();
+      if (progress.x != sv.last_scroll_progress.x ||
+          progress.y != sv.last_scroll_progress.y) {
+        sv.last_scroll_progress = progress;
+        auto fn = sv.on_scroll_progress;
+        pending_hooks.push_back([fn, progress] { fn(progress); });
+      }
+    }
+    if (!sv.on_enter_viewport)
+      return;
+    const RectangleType view = detail::apply_ancestor_transform(entity, cmp.rect());
+    std::vector<EntityID> visible;
+    for (EntityID child_id : cmp.children) {
+      OptEntity opt = UICollectionHolder::getEntityForID(child_id);
+      if (!opt.valid() || !opt.asE().has<UIComponent>())
+        continue;
+      Entity &child = opt.asE();
+      const UIComponent &c = child.get<UIComponent>();
+      if (c.should_hide || child.has<ShouldHide>())
+        continue;
+      const RectangleType r = detail::apply_ancestor_transform(child, c.rect());
+      if (r.x < view.x + view.width && r.x + r.width > view.x &&
+          r.y < view.y + view.height && r.y + r.height > view.y)
+        visible.push_back(child_id);
+    }
+    for (EntityID id : visible)
+      if (std::find(sv.viewport_children.begin(), sv.viewport_children.end(),
+                    id) == sv.viewport_children.end()) {
+        auto fn = sv.on_enter_viewport;
+        pending_hooks.push_back([fn, id] { fn(id); });
+      }
+    sv.viewport_children = std::move(visible);
+  }
+
+  // PageUp/PageDown/Home/End for one view: the nearest opted-in ancestor of
+  // the focus, else the innermost opted-in view under the pointer. A focused
+  // widget that consumes directional input -- a field, a slider, a tray --
+  // keeps the keys, because Home in a text field is not a scroll.
+  void handle_keyboard() {
+    if constexpr (magic_enum::enum_contains<InputAction>("ScrollPageDown") &&
+                  magic_enum::enum_contains<InputAction>("ScrollPageUp") &&
+                  magic_enum::enum_contains<InputAction>("ScrollHome") &&
+                  magic_enum::enum_contains<InputAction>("ScrollEnd")) {
+      if (!context || keyboard_candidates.empty() ||
+          context->focused_consumes_directional_input())
+        return;
+      const Candidate *chosen = nullptr;
+      for (EntityID cur = context->focus_id, guard = 0;
+           cur >= 0 && guard < 64 && !chosen; ++guard) {
+        for (const Candidate &c : keyboard_candidates)
+          if (c.id == cur)
+            chosen = &c;
+        OptEntity opt = UICollectionHolder::getEntityForID(cur);
+        if (!opt.valid() || !opt.asE().has<UIComponent>())
+          break;
+        cur = opt.asE().get<UIComponent>().parent;
+      }
+      if (!chosen) {
+        innermost_first(keyboard_candidates);
+        for (const Candidate &c : keyboard_candidates)
+          if (c.under_pointer && !chosen)
+            chosen = &c;
+      }
+      if (!chosen)
+        return; // nobody's keys: leave them for the app
+      HasScrollView &sv = *chosen->scroll;
+      const bool vertical = sv.vertical_enabled;
+      const Vector2Type viewport = sv.viewport_or_zero();
+      const float page = vertical ? viewport.y : viewport.x;
+      const float limit = vertical ? sv.bottom_offset() : sv.right_offset();
+      float &target = vertical ? sv.scroll_target.y : sv.scroll_target.x;
+      std::optional<float> wanted;
+      if (context->pressed_or_repeat(InputAction::ScrollPageDown))
+        wanted = target + page;
+      else if (context->pressed_or_repeat(InputAction::ScrollPageUp))
+        wanted = target - page;
+      else if (context->pressed_or_repeat(InputAction::ScrollHome))
+        wanted = 0.f;
+      else if (context->pressed_or_repeat(InputAction::ScrollEnd))
+        wanted = limit;
+      if (!wanted)
+        return;
+      Vector2Type to = sv.scroll_target;
+      (vertical ? to.y : to.x) = *wanted;
+      sv.glide_to(to); // clamps, animates, and instant motion lands it
+    }
   }
 
   static int depth_of(const Entity &entity) {
@@ -2705,6 +2864,7 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
     // -- or stops being allowed input because a modal opened over it -- lets
     // its bar leave instead of holding it open forever.
     scroll_state.activity.pointer_over = false;
+    collect_hooks(entity, cmp, scroll_state);
 
     // In auto mode, skip scroll input when content fits in viewport
     if (scroll_state.auto_overflow) {
@@ -2725,18 +2885,23 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
       return;
 
     if (!context || context->pointer_is_owned_externally() ||
-        !context->is_input_allowed(entity.id))
+        !context->is_input_allowed(entity.id) ||
+        detail::pointer_opted_out(entity))
       return;
 
-    if (!detail::point_in_hit_rect(entity, cmp, context->mouse.pos))
-      return;
-    // The same hit test the wheel uses, clip rect and rotation included, so
-    // a bar never appears for a view that's scrolled out of sight inside
-    // another one. Only a WhileActive bar reads it.
-    scroll_state.activity.pointer_over = true;
-
-    candidates.push_back({&scroll_state, cmp.render_layer, depth_of(entity),
-                          rect.width * rect.height});
+    const bool under_pointer =
+        detail::point_in_hit_rect(entity, cmp, context->mouse.pos);
+    // The same hit test the wheel uses, clip and rotation included, so a
+    // WhileActive bar never appears for a view scrolled out of sight.
+    scroll_state.activity.pointer_over = under_pointer;
+    const Candidate candidate{&scroll_state, entity.id,
+                              cmp.resolved_scaling_mode, cmp.render_layer,
+                              depth_of(entity), rect.width * rect.height,
+                              under_pointer};
+    if (scroll_state.keyboard_scroll)
+      keyboard_candidates.push_back(candidate);
+    if (under_pointer)
+      candidates.push_back(candidate);
   }
 
   // The innermost scrollable under the pointer takes what it can use on
@@ -2755,6 +2920,10 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
   // siblings at one layer and depth, where the smaller is the more specific
   // thing under the hand.
   virtual void after(float) override {
+    for (auto &hook : pending_hooks)
+      hook();
+    pending_hooks.clear();
+    handle_keyboard();
     if (candidates.empty())
       return;
     auto remaining = input::wheel_remaining();
@@ -2771,55 +2940,57 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
                 : Vector2Type{remaining.x, remaining.y};
     const Vector2Type offered = routed;
 
-    std::stable_sort(candidates.begin(), candidates.end(),
-                     [](const Candidate &a, const Candidate &b) {
-                       if (a.layer != b.layer)
-                         return a.layer > b.layer;
-                       if (a.depth != b.depth)
-                         return a.depth > b.depth;
-                       return a.area < b.area;
-                     });
+    innermost_first(candidates);
 
     for (const Candidate &candidate : candidates) {
       if (routed.x == 0.f && routed.y == 0.f)
         break;
       HasScrollView &scroll = *candidate.scroll;
-      const Vector2Type before = scroll.scroll_target;
-      const float speed = input::wheel_kind() == WheelDeltaKind::Precise
-                              ? scroll.scroll_speed_precise
-                              : scroll.scroll_speed;
+      const Vector2Type before_target = scroll.scroll_target;
+      const Vector2Type before_offset = scroll.scroll_offset;
+      const bool precise_kind =
+          input::wheel_kind() == WheelDeltaKind::Precise;
+      const float speed = resolve_to_pixels(
+          precise_kind ? scroll.scroll_speed_precise : scroll.scroll_speed,
+          context->screen_height, candidate.scaling_mode,
+          context->theme.ui_scale);
       if (speed == 0.f)
         continue;
       // Natural scrolling (default) vs inverted, per view: a view that
       // inverts takes the same wheel and moves the other way, and what it
       // could not use is still the same remainder.
       const float direction = scroll.invert_scroll ? 1.0f : -1.0f;
-      const auto take = [&](bool enabled, float &wheel, float &target,
-                            float limit) {
+      const bool precise = input::wheel_kind() == WheelDeltaKind::Precise;
+      const auto take = [&](bool enabled, float &wheel, float &offset,
+                            float &target, float &velocity, float limit,
+                            float extent) {
         if (!enabled || wheel == 0.f)
           return;
-        const float reached =
-            std::clamp(target + direction * wheel * speed, 0.f, limit);
-        const float used = (reached - target) / (direction * speed);
-        target = reached;
-        wheel -= used;
-        // Clamping arithmetic at a limit leaves dust; a remainder of 1e-8
-        // offered outward is a view moving by nothing and a test reading
-        // it as movement.
+        // The view says what it could not use, in pixels; rubber banding
+        // absorbs an edge, everything else chains the remainder outward.
+        const float excess = scroll.apply_scroll_delta(
+            offset, target, velocity, limit, extent,
+            direction * wheel * speed, precise);
+        wheel = excess / (direction * speed);
         if (std::abs(wheel) < 1e-6f)
           wheel = 0.f;
       };
-      // Wheel writes to scroll_target; scroll_offset eases toward it.
-      take(scroll.vertical_enabled, routed.y, scroll.scroll_target.y,
-           scroll.bottom_offset());
-      take(scroll.horizontal_enabled, routed.x, scroll.scroll_target.x,
-           scroll.right_offset());
+      const Vector2Type viewport = scroll.viewport_or_zero();
+      take(scroll.vertical_enabled, routed.y, scroll.scroll_offset.y,
+           scroll.scroll_target.y, scroll.scroll_velocity.y,
+           scroll.bottom_offset(), viewport.y);
+      take(scroll.horizontal_enabled, routed.x, scroll.scroll_offset.x,
+           scroll.scroll_target.x, scroll.scroll_velocity.x,
+           scroll.right_offset(), viewport.x);
       scroll.clamp_scroll();
       // This frame's ease already ran, so a view that took part of the
       // wheel says so now or its bar arrives a frame late. A view the
       // clamp left where it was took nothing and stays quiet.
-      if (scroll.scroll_target.x != before.x ||
-          scroll.scroll_target.y != before.y)
+      // A rubber stretch moves only the offset, so both fields count.
+      if (scroll.scroll_target.x != before_target.x ||
+          scroll.scroll_target.y != before_target.y ||
+          scroll.scroll_offset.x != before_offset.x ||
+          scroll.scroll_offset.y != before_offset.y)
         scroll.note_scroll_activity();
     }
 

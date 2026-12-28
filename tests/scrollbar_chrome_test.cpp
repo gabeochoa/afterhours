@@ -118,6 +118,23 @@ TEST(buttons_shorten_the_one_track_everyone_reads) {
   g = scrollbar_geometry(s, {10, 20, 200, 200}, true, m);
   CHECK_APPROX(g.begin_button.y, 64.f);
   CHECK_APPROX(g.track.y, 80.f);
+  // The wider hit target follows the insets and the buttons, and hover
+  // widening the drawn bar moves neither the track nor the buttons.
+  m.track_inset_edge = 4;
+  m.hit_thickness = 24;
+  m.arrow_length = 16;
+  g = scrollbar_geometry(s, {10, 20, 200, 200}, true, m);
+  CHECK_APPROX(g.track.x + g.track.width, 206.f);
+  CHECK_APPROX(g.hit_track.x, 182.f);
+  CHECK_APPROX(g.hit_track.y, g.track.y);
+  CHECK_APPROX(g.hit_begin_button.y, 64.f);
+  CHECK_APPROX(g.hit_begin_button.width, 24.f);
+  const float track_y = g.track.y, track_h = g.track.height;
+  m.thickness = 22; // what the renderer does on hover
+  g = scrollbar_geometry(s, {10, 20, 200, 200}, true, m);
+  CHECK_APPROX(g.track.y, track_y);
+  CHECK_APPROX(g.track.height, track_h);
+  CHECK_APPROX(g.begin_button.height, 16.f);
 }
 
 namespace {

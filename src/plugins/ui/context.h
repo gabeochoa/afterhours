@@ -57,6 +57,12 @@ enum struct DefaultAction {
   WidgetUp,
   WidgetDown,
   MenuBack,
+  // Optional, like every name here is resolved: a host enum without them
+  // simply has no keyboard scrolling.
+  ScrollPageUp,
+  ScrollPageDown,
+  ScrollHome,
+  ScrollEnd,
   // Text editing — referenced by the text_input/text_area systems.
   TextBackspace,
   TextCopy,

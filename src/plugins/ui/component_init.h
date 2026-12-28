@@ -624,6 +624,7 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
       // visibility is the specific answer and wins over it.
       if (config.scrollbar_visibility.has_value())
         sv.set_scrollbar_visibility(*config.scrollbar_visibility);
+      config.scroll_options.apply_to(sv);
     } else if (entity.has<HasScrollView>() &&
                entity.get<HasScrollView>().config_owned) {
       entity.removeComponentIfExists<HasScrollView>();
