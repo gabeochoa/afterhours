@@ -140,6 +140,7 @@ ALL_TESTS := \
 	window_state_test \
 	cursor_mode_test \
 	animation_presets_test \
+	timeline_presets_test \
 	shimmer_test \
 	particles_test \
 	trigger_volume_test \
@@ -749,6 +750,13 @@ $(OUT)/entity_mapping_test: ../examples/entity_mapping_test_helper.cpp
 $(OUT)/entity_mapping_test: INCLUDES_T += -I../examples
 $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
+# Dependency allowlist keeps presets UI-free.
+$(OUT)/timeline_presets_test: timeline_presets_test.cpp
+	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
+	@grep -q 'afterhours/src/plugins/animation/presets.h' $@.d && grep -q 'afterhours/src/plugins/animation/timeline.h' $@.d || { echo "timeline_presets: dependency file is missing the headers it should have"; exit 1; }
+	@bad=$$(grep -o '[^ ]*afterhours/[^ ]*\.h' $@.d | grep -v -E 'plugins/animation/(presets|timeline)\.h$$' | sort -u); if [ -n "$$bad" ]; then echo "timeline_presets: headers beyond presets.h and timeline.h crept into a UI-free preset:"; echo "$$bad"; exit 1; fi
+	@echo "timeline_presets: dependency file carries only presets.h and timeline.h"
+
 $(OUT)/graphics_concepts_pedantic_test: CXXFLAGS_T += -Wpedantic -Werror
 $(OUT)/graphics_concepts_pedantic_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
 $(OUT)/sound_volume_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
