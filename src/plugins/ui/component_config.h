@@ -50,6 +50,7 @@ struct TextureConfig {
 // Defined beside the components that carry them, in render_primitives.h.
 using afterhours::ui::GradientFill;
 using afterhours::ui::LineStroke;
+using afterhours::ui::PathPaint;
 enum struct ButtonVariant { Filled, Outline, Ghost };
 
 struct SliderStyle {
@@ -204,6 +205,7 @@ struct ComponentConfig {
   OnSubmitFn on_submit;
   std::optional<GradientFill> gradient;
   std::vector<LineStroke> lines;
+  std::vector<PathPaint> paths;
 
   std::string font_name = UIComponent::UNSET_FONT;
   colors::FontWeight font_weight = colors::FontWeight::Regular;
@@ -836,6 +838,17 @@ struct ComponentConfig {
   ComponentConfig &with_lines(std::initializer_list<LineStroke> strokes) {
     return with_lines(
         std::span<const LineStroke>(strokes.begin(), strokes.size()));
+  }
+  // Pixels from the widget's top-left; each call adds one path, in order.
+  ComponentConfig &with_path_filled(Path path, Color color) {
+    paths.push_back(PathPaint{std::move(path), color, true, 1.f, {}});
+    return *this;
+  }
+  ComponentConfig &with_path_stroked(Path path, float width, Color color,
+                                     DashPattern dash = {}) {
+    paths.push_back(
+        PathPaint{std::move(path), color, false, width, std::move(dash)});
+    return *this;
   }
   ComponentConfig &with_disabled(bool dis) {
     disabled = dis;
@@ -1650,6 +1663,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     // any has said what this widget's strokes are, defaults included.
     if (!overrides.lines.empty())
       merged.lines = overrides.lines;
+    if (!overrides.paths.empty())
+      merged.paths = overrides.paths;
 
     // Size constraints
     if (overrides.min_width.dim != Dim::None)
