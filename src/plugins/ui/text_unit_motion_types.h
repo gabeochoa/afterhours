@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../../core/base_component.h"
+#include "../../core/hash.h"
 #include "text_units.h"
 
 namespace afterhours {
@@ -45,11 +46,9 @@ inline float stagger_delay(size_t index, size_t count, float step, StaggerOrder 
   case StaggerOrder::Random: {
     size_t state = seed * 0x9e3779b97f4a7c15ULL + count * 131u + 0x2545F4914F6CDD1DULL;
     const auto next = [&state] {
+      const auto h = splitmix64(state);
       state += 0x9e3779b97f4a7c15ULL;
-      size_t h = state;
-      h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9ULL;
-      h = (h ^ (h >> 27)) * 0x94d049bb133111ebULL;
-      return h ^ (h >> 31);
+      return h;
     };
     std::vector<size_t> order(count);
     for (size_t i = 0; i < count; ++i)
