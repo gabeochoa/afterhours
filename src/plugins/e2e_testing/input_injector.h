@@ -361,21 +361,44 @@ inline void release_scheduled_click() {
   }
 }
 
-/// Hold or release the right button across frames. Unlike simulate_right_click
-/// this does not auto-release, so scripts can drag with it.
-inline void set_right_button_down(bool down) {
+/// Hold or release a button across frames. Unlike the simulate_*_click
+/// helpers this does not auto-release, so scripts can drag with it.
+/// False for a button the injector doesn't model.
+inline bool set_mouse_button_down(int button, bool down) {
   auto &m = detail::mouse;
-  if (m.right_down == down)
-    return;
+  bool *is_down = nullptr;
+  bool *pressed = nullptr;
+  bool *read = nullptr;
+  bool *released = nullptr;
+  if (button == mouse_buttons::LEFT) {
+    is_down = &m.left_down; pressed = &m.just_pressed;
+    read = &m.press_read; released = &m.just_released;
+  } else if (button == mouse_buttons::RIGHT) {
+    is_down = &m.right_down; pressed = &m.right_just_pressed;
+    read = &m.right_press_read; released = &m.right_just_released;
+  } else if (button == mouse_buttons::MIDDLE) {
+    is_down = &m.middle_down; pressed = &m.middle_just_pressed;
+    read = &m.middle_press_read; released = &m.middle_just_released;
+  } else {
+    return false;
+  }
   m.active = true;
   m.auto_release = false;
-  m.right_down = down;
+  m.press_frames = 0;
+  if (*is_down == down)
+    return true;
+  *is_down = down;
   if (down) {
-    m.right_just_pressed = true;
-    m.right_press_read = false;
+    *pressed = true;
+    *read = false;
   } else {
-    m.right_just_released = true;
+    *released = true;
   }
+  return true;
+}
+
+inline void set_right_button_down(bool down) {
+  (void)set_mouse_button_down(mouse_buttons::RIGHT, down);
 }
 
 /// Check mouse button state

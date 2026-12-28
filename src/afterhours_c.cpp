@@ -105,12 +105,15 @@ template <typename T, typename F> T guarded_value(T fallback, F &&body) {
   return result ? *result : fallback;
 }
 
-char *copy_string(const std::string &text) {
-  char *out = static_cast<char *>(std::malloc(text.size() + 1));
+unsigned char *copy_bytes(const void *data, size_t length) {
+  auto *out = static_cast<unsigned char *>(std::malloc(length));
   if (!out)
     throw std::bad_alloc();
-  std::memcpy(out, text.data(), text.size() + 1);
+  std::memcpy(out, data, length);
   return out;
+}
+char *copy_string(const std::string &text) {
+  return reinterpret_cast<char *>(copy_bytes(text.data(), text.size() + 1));
 }
 
 bool finite_nonnegative(float value) {
@@ -292,17 +295,10 @@ void run_fixed_ticks(ah_world &world, int32_t ticks) {
 }
 
 ah_result ticks_for(ah_world &world, float dt, int32_t &out_ticks) {
-  const double rate = world.systems.fixed_tick_rate;
-  const double total = static_cast<double>(world.systems.accumulator) + dt;
-  const double whole = std::floor(total / rate);
-  if (whole > 2147483647.0)
+  const auto ticks = world.systems.consume_fixed_ticks(dt);
+  if (!ticks)
     return invalid("that dt asks for more fixed ticks than fit in int32");
-  int32_t ticks = static_cast<int32_t>(whole);
-  world.systems.accumulator =
-      static_cast<float>(total - static_cast<double>(ticks) * rate);
-  if (world.systems.max_fixed_ticks > 0)
-    ticks = std::min(ticks, world.systems.max_fixed_ticks);
-  out_ticks = ticks;
+  out_ticks = *ticks;
   return AH_OK;
 }
 
@@ -1109,33 +1105,12 @@ ah_result ah_input_inject_mouse_wheel(float x, float y) {
 
 ah_result ah_input_inject_mouse_button(int32_t button, ah_bool down) {
   return guarded([&]() -> ah_result {
-    if (button == AH_MOUSE_RIGHT) {
-      testing::test_input::set_right_button_down(down != 0);
+    if (testing::input_injector::set_mouse_button_down(button, down != 0))
       return AH_OK;
-    }
-    if (button != AH_MOUSE_LEFT && button != AH_MOUSE_MIDDLE) {
-      if (button < 0 || button >= 7)
-        return invalid("that mouse button is out of range");
-      return fail(AH_ERROR_UNSUPPORTED,
-                  "the injector models left, right, and middle only");
-    }
-    auto &mouse = testing::input_injector::detail::mouse;
-    mouse.active = true;
-    mouse.auto_release = false;
-    mouse.press_frames = 0;
-    const bool want = down != 0;
-    const bool left = button == AH_MOUSE_LEFT;
-    bool &is_down = left ? mouse.left_down : mouse.middle_down;
-    if (is_down != want) {
-      is_down = want;
-      if (want) {
-        (left ? mouse.just_pressed : mouse.middle_just_pressed) = true;
-        (left ? mouse.press_read : mouse.middle_press_read) = false;
-      } else {
-        (left ? mouse.just_released : mouse.middle_just_released) = true;
-      }
-    }
-    return AH_OK;
+    if (button < 0 || button >= 7)
+      return invalid("that mouse button is out of range");
+    return fail(AH_ERROR_UNSUPPORTED,
+                "the injector models left, right, and middle only");
   });
 }
 
@@ -1310,11 +1285,7 @@ ah_result ah_files_read(const char *path, ah_buffer *out_bytes) {
     if (!bytes)
       return not_found("that file couldn't be read");
     if (!bytes->empty()) {
-      out_bytes->data =
-          static_cast<unsigned char *>(std::malloc(bytes->size()));
-      if (!out_bytes->data)
-        throw std::bad_alloc();
-      std::memcpy(out_bytes->data, bytes->data(), bytes->size());
+      out_bytes->data = copy_bytes(bytes->data(), bytes->size());
       out_bytes->length = bytes->size();
     }
     return AH_OK;

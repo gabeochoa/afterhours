@@ -9,6 +9,7 @@
 #include "../mouse_edges.h"
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -879,13 +880,22 @@ struct SystemManager {
 
     void tick_all(Entities &entities, const float dt) { tick(entities, dt); }
 
-    void fixed_tick_all(Entities &entities, const float dt) {
+    // Spend dt against the accumulator; nullopt, with nothing spent, when
+    // the count wouldn't fit an int. The cap drops ticks, not time.
+    std::optional<int> consume_fixed_ticks(const float dt) {
         VALIDATE(fixed_tick_rate > 0.f, "fixed_tick_rate must be positive");
-        accumulator += dt;
-        int num_ticks = (int) std::floor(accumulator / fixed_tick_rate);
-        accumulator -= (float) num_ticks * fixed_tick_rate;
+        const double total = static_cast<double>(accumulator) + dt;
+        const double whole = std::floor(total / fixed_tick_rate);
+        if (whole > 2147483647.0) return std::nullopt;
+        int num_ticks = static_cast<int>(whole);
+        accumulator = static_cast<float>(
+            total - static_cast<double>(num_ticks) * fixed_tick_rate);
         if (max_fixed_ticks > 0) num_ticks = std::min(num_ticks, max_fixed_ticks);
+        return num_ticks;
+    }
 
+    void fixed_tick_all(Entities &entities, const float dt) {
+        int num_ticks = consume_fixed_ticks(dt).value_or(0);
         while (num_ticks > 0) {
             fixed_tick(entities, fixed_tick_rate);
             num_ticks--;
