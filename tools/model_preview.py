@@ -12,6 +12,8 @@ import sys
 
 from PIL import Image, ImageDraw
 
+from model_kit import cross, sub
+
 BACKGROUND = (42, 46, 52)
 SHEET = (24, 26, 30)
 
@@ -175,11 +177,7 @@ def load_triangles(path):
                 if N is not None:
                     n = [sum(N[i][k] for i in (a, b, c)) / 3 for k in range(3)]
                 else:
-                    u_ = [P[b][k] - P[a][k] for k in range(3)]
-                    v_ = [P[c][k] - P[a][k] for k in range(3)]
-                    n = [u_[1] * v_[2] - u_[2] * v_[1],
-                         u_[2] * v_[0] - u_[0] * v_[2],
-                         u_[0] * v_[1] - u_[1] * v_[0]]
+                    n = cross(sub(P[b], P[a]), sub(P[c], P[a]))
                 tris.append((P[a], P[b], P[c], n, col))
     return tris
 

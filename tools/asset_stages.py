@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,12 +9,12 @@ def _mtime(p, newest):
     if p.is_file():
         return p.stat().st_mtime
     times = []
-    for root, _, files in os.walk(p):
-        for f in files:
-            try:
-                times.append((Path(root) / f).stat().st_mtime)
-            except OSError:
-                continue
+    for f in p.rglob("*"):
+        try:
+            if f.is_file():
+                times.append(f.stat().st_mtime)
+        except OSError:
+            continue
     return (max(times) if newest else min(times)) if times else None
 
 
