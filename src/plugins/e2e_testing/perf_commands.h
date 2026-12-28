@@ -121,11 +121,19 @@ inline std::string snapshot_json(const profiling::Snapshot &snapshot) {
     for (const auto &sample : snapshot.systems) {
         if (!first) out << ',';
         first = false;
+        std::string enclosing = "[";
+        for (const auto &zone : sample.enclosing) {
+            if (enclosing.size() > 1) enclosing += ',';
+            enclosing += '"' + escape_json_string(zone.name) + '"';
+        }
+        enclosing += ']';
         out << std::format(
-            "{{\"name\":\"{}\",\"phase\":\"{}\",\"mean_ms\":{:.3f},"
+            "{{\"name\":\"{}\",\"phase\":\"{}\",\"parent\":\"{}\","
+            "\"depth\":{},\"enclosing\":{},\"mean_ms\":{:.3f},"
             "\"average_frame_ms\":{:.3f},\"recent_average_frame_ms\":{:.3f},"
             "\"peak_frame_ms\":{:.3f},\"last_frame_ms\":{:.3f},\"calls\":{}}}",
             escape_json_string(sample.name), phase_name(sample.phase),
+            escape_json_string(sample.parent), sample.depth, enclosing,
             sample.mean_ms(), sample.average_frame_ms,
             sample.recent_average_frame_ms, sample.peak_frame_ms,
             sample.last_frame_ms, sample.calls);
