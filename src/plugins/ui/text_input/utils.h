@@ -555,16 +555,21 @@ inline bool delete_at_cursor_multiline(AnyTextAreaState auto &s) {
 /// own entity for the state therefore finds nothing and returns without doing
 /// anything -- which is why click-to-position silently did nothing in either
 /// widget. Walk up one level rather than keeping a second copy on the field.
-template <typename StateT> inline StateT *state_for_field(Entity &field) {
+template <typename StateT> inline Entity *field_owner(Entity &field) {
   if (field.has<StateT>())
-    return &field.get<StateT>();
+    return &field;
   if (!field.has<ui::UIComponent>())
     return nullptr;
   OptEntity parent =
       ui::UICollectionHolder::getEntityForID(field.get<ui::UIComponent>().parent);
   if (parent.has_value() && parent.asE().template has<StateT>())
-    return &parent.asE().template get<StateT>();
+    return &parent.asE();
   return nullptr;
+}
+
+template <typename StateT> inline StateT *state_for_field(Entity &field) {
+  Entity *owner = field_owner<StateT>(field);
+  return owner ? &owner->template get<StateT>() : nullptr;
 }
 
 /// A pasted newline breaks the line in a multiline field. In a single-line one
@@ -901,14 +906,9 @@ struct HasPendingEditCommands : BaseComponent {
 inline Entity *text_state_owner(Entity &entity) {
   if (entity.has<HasTextAreaState>() || entity.has<HasTextInputState>())
     return &entity;
-  if (!entity.has<ui::UIComponent>())
-    return nullptr;
-  OptEntity parent = ui::UICollectionHolder::getEntityForID(
-      entity.get<ui::UIComponent>().parent);
-  if (parent.has_value() && (parent.asE().has<HasTextAreaState>() ||
-                             parent.asE().has<HasTextInputState>()))
-    return &parent.asE();
-  return nullptr;
+  if (Entity *owner = field_owner<HasTextAreaState>(entity))
+    return owner;
+  return field_owner<HasTextInputState>(entity);
 }
 
 /// Next widget call; disabled drops, expires after next frame. UI thread.
