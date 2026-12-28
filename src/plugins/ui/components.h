@@ -435,7 +435,7 @@ struct Basis {
 };
 
 inline Basis basis(const PerspectiveTransform &t) {
-  const float rad = 3.14159265358979323846f / 180.f;
+  const float rad = DEG2RAD;
   const float cx = std::cos(t.rotate_x_deg * rad);
   const float sx = std::sin(t.rotate_x_deg * rad);
   const float cy = std::cos(t.rotate_y_deg * rad);
