@@ -56,8 +56,8 @@ void stripes(ImmTestHarness &h, Entity &panel, float hgt) {
 TEST(polygon_math_including_the_refusals) {
   const std::vector<Vector2Type> arrow{{0, 0}, {60, 0}, {100, 50},
                                        {60, 100}, {0, 100}, {35, 50}};
-  CHECK(clip_path_contains(arrow, {60, 50}));
-  CHECK(!clip_path_contains(arrow, {10, 50}));
+  CHECK(check_collision_point_poly({60, 50}, arrow.data(), (int)arrow.size()));
+  CHECK(!check_collision_point_poly({10, 50}, arrow.data(), (int)arrow.size()));
   CHECK(ui::detail::triangulate_clip_path(arrow).size() == 4);
   std::vector<Vector2Type> reversed(arrow.rbegin(), arrow.rend());
   CHECK(ui::detail::triangulate_clip_path(reversed).size() == 4);
