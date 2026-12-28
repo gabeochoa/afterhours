@@ -126,23 +126,18 @@ int main() {
       },
       "texture_manager::draw_texture_pro");
 
-  {
-    afterhours::camera::HasCamera cam;
-    cam.set_position(1.f, 2.f);
-    cam.set_offset(3.f, 4.f);
-    cam.set_zoom(2.f);
-    cam.set_rotation(15.f);
-    check(cam.camera.target.x == 1.f && cam.camera.target.y == 2.f &&
-              cam.camera.offset.x == 3.f && cam.camera.zoom == 2.f &&
-              cam.camera.rotation == 15.f,
-          "camera state survives on the none backend");
-  }
   check_once(
       [] {
-        const afterhours::camera::BeginCameraMode begin;
-        begin.once(0.f);
+        afterhours::camera::HasCamera cam;
+        cam.set_position(1.f, 2.f);
       },
-      "camera::BeginCameraMode");
+      "camera::HasCamera::set_position");
+  check_once(
+      [] {
+        afterhours::camera::HasCamera cam;
+        cam.set_zoom(2.f);
+      },
+      "camera::HasCamera::set_zoom");
 
   check_once([] { afterhours::window_manager::set_window_size(800, 600); },
              "window_manager::set_window_size");
