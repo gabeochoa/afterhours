@@ -72,12 +72,19 @@ static void default_padding_does_not_warn() {
   };
   render_button(ComponentConfig{});
   check(warnings.find("padding_warning_probe") == std::string::npos,
-        "built-in button padding does not produce a user styling warning");
+        "an unpadded button does not produce a user styling warning");
+  check(h.find("padding_warning_probe")->computed_padd[Axis::X] == 0.f,
+        "a button carries no padding nobody asked for");
+  render_button(ComponentConfig{}
+                    .with_size(ComponentSize{children(), children()})
+                    .with_padding(Spacing::sm));
+  check(warnings.find("padding_warning_probe") == std::string::npos,
+        "padding on a children()-sized label does something, and says nothing");
   check(h.find("padding_warning_probe")->computed_padd[Axis::X] > 0.f,
-        "default button padding remains available for children");
+        "and it is really there");
   render_button(ComponentConfig{}.with_padding(Spacing::sm));
   check(warnings.find("padding_warning_probe") != std::string::npos,
-        "explicit padding equal to the default still warns on a leaf label");
+        "explicit padding on a fixed leaf label still warns");
   log_sink_fn = previous_sink;
 }
 
