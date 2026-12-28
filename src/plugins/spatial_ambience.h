@@ -7,11 +7,11 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <random>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "../random_engine.h"
 #include "math3d.h"
 #include "math_helpers.h"
 #include "sound_system.h"
@@ -139,7 +139,7 @@ private:
 
   std::map<std::string, SurfaceProfile> surfaces;
   std::vector<ZoneState> zones;
-  std::mt19937 rng;
+  RNGStream rng;
   std::optional<Vec3> last_position;
   float stride_progress = 0.f;
   float elapsed = 0.f;
@@ -179,15 +179,16 @@ private:
     if (it == surfaces.end() || it->second.sounds.empty())
       return;
     const SurfaceProfile &profile = it->second;
-    std::size_t pick = rng() % profile.sounds.size();
+    std::size_t pick = static_cast<std::size_t>(rng.get_index(profile.sounds));
     if (profile.sounds.size() > 1 && last_variation.contains(it->first) &&
         pick == last_variation[it->first])
-      pick = (pick + 1 + rng() % (profile.sounds.size() - 1)) %
+      pick = (pick + 1 +
+              static_cast<std::size_t>(rng.get_int(
+                  0, static_cast<int>(profile.sounds.size()) - 2))) %
              profile.sounds.size();
     last_variation[it->first] = pick;
-    const float pitch =
-        1.f + std::uniform_real_distribution<float>(-profile.pitch_variation,
-                                                    profile.pitch_variation)(rng);
+    const float pitch = 1.f + rng.get_float(-profile.pitch_variation,
+                                            profile.pitch_variation);
     if (sink.play)
       sink.play(profile.sounds[pick], profile.volume, pitch, listener);
     if (caption_hook && !profile.caption.empty() &&
