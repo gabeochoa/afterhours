@@ -596,11 +596,11 @@ struct FontManager final : BaseComponent {
     alias_family(family);
   }
   [[nodiscard]] bool has_family(const std::string &family) const {
-    return families_.contains(family);
+    return families.contains(family);
   }
   [[nodiscard]] std::vector<FontFace> family_faces(const std::string &f) const {
     std::vector<FontFace> out;
-    if (auto it = families_.find(f); it != families_.end())
+    if (auto it = families.find(f); it != families.end())
       for (const auto &face : it->second)
         out.push_back(FontFace{face.weight, face.italic, face.path});
     return out;
@@ -610,8 +610,8 @@ struct FontManager final : BaseComponent {
   [[nodiscard]] std::optional<ResolvedFace>
   resolved_face(const std::string &family, int weight, bool italic) const {
     const std::string name = family_of(family);
-    const auto it = families_.find(name);
-    if (it == families_.end() || it->second.empty())
+    const auto it = families.find(name);
+    if (it == families.end() || it->second.empty())
       return std::nullopt;
     const FamilyFace *best = nullptr;
     for (bool slant : {italic, !italic}) {
@@ -667,7 +667,7 @@ struct FontManager final : BaseComponent {
   }
   [[nodiscard]] std::optional<ResolvedFace>
   face_named(const std::string &font_name) const {
-    for (const auto &[family, faces] : families_)
+    for (const auto &[family, faces] : families)
       for (const auto &face : faces)
         if (face.name == font_name)
           return ResolvedFace{family, face.name, face.path, face.weight,
@@ -698,20 +698,20 @@ private:
     std::string path;
     std::string name;
   };
-  std::map<std::string, std::vector<FamilyFace>> families_;
-  static constexpr colors::FontWeight kWeightSteps[] = {
+  std::map<std::string, std::vector<FamilyFace>> families;
+  static constexpr colors::FontWeight WEIGHT_STEPS[] = {
       colors::FontWeight::Light, colors::FontWeight::Regular,
       colors::FontWeight::Medium, colors::FontWeight::SemiBold,
       colors::FontWeight::Bold};
 
   std::string family_of(const std::string &name) const {
-    if (families_.contains(name))
+    if (families.contains(name))
       return name;
-    for (const auto &[family, faces] : families_) {
+    for (const auto &[family, faces] : families) {
       for (const auto &face : faces)
         if (face.name == name)
           return family;
-      for (colors::FontWeight w : kWeightSteps)
+      for (colors::FontWeight w : WEIGHT_STEPS)
         if (name == family + weight_suffix(w))
           return family;
     }
@@ -721,7 +721,7 @@ private:
                        Font font) {
     const std::string name = family + "@" + std::to_string(face.weight) +
                              (face.italic ? "i" : "");
-    auto &faces = families_[family];
+    auto &faces = families[family];
     std::erase_if(faces, [&](const FamilyFace &f) {
       return f.weight == face.weight && f.italic == face.italic;
     });
@@ -729,7 +729,7 @@ private:
     load_font(name, font);
   }
   void alias_family(const std::string &family) {
-    for (colors::FontWeight w : kWeightSteps)
+    for (colors::FontWeight w : WEIGHT_STEPS)
       if (const auto face = resolved_face(family, w, false))
         fonts[family + weight_suffix(w)] = fonts.at(face->name);
     measure_memo::invalidate();
@@ -737,7 +737,6 @@ private:
       cache->clear();
   }
 
-public:
 };
 
 enum struct TextAlignment {
@@ -789,7 +788,7 @@ inline bool operator==(const TextSpan &a, const TextSpan &b) {
   return a.text == b.text && a.color.r == b.color.r &&
          a.color.g == b.color.g && a.color.b == b.color.b &&
          a.color.a == b.color.a && a.weight == b.weight &&
-         a.object == b.object;
+         a.object == b.object && a.face == b.face && a.italic == b.italic;
 }
 
 inline std::string font_name_for_span(const FontManager &fm,
