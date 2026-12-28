@@ -42,7 +42,7 @@ int main() {
   md::g_frame_fn = [] { dts.push_back(g::get_frame_time()); };
 
   md::g_target_fps = 0;
-  md::g_on_demand = false;
+  afterhours::frame_loop::set_mode(afterhours::frame_loop::Mode::Continuous);
   md::sokol_frame_cb();
   const float wall1 = callback_after(50);
   const float wall2 = callback_after(20);
@@ -54,7 +54,7 @@ int main() {
   check(dts[2] >= 0.015f && dts[2] <= wall2 + 0.05f,
         "and then the 20ms after that");
 
-  md::g_on_demand = true;
+  afterhours::frame_loop::set_mode(afterhours::frame_loop::Mode::OnDemand);
   for (int i = 0; i < 4; ++i)
     callback_after(10);
   check(dts.size() == 3, "idle callbacks run no frame");
