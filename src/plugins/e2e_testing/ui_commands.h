@@ -1740,10 +1740,7 @@ inline std::string check_ui_property(const Entity &entity,
       const bool uniform =
           all_drawn &&
           std::all_of(sides.begin(), sides.end(), [&](const ui::BorderSide &s) {
-            return s.color.r == border.top.color.r &&
-                   s.color.g == border.top.color.g &&
-                   s.color.b == border.top.color.b &&
-                   s.color.a == border.top.color.a;
+            return colors::same_color(s.color, border.top.color);
           });
       if (!uniform)
         return std::format(
@@ -1752,8 +1749,7 @@ inline std::string check_ui_property(const Entity &entity,
       Color actual = border.top.color;
       const float opacity = ui::detail::compute_effective_opacity(entity);
       if (opacity < 1.0f) actual = colors::opacity_pct(actual, opacity);
-      if (actual.r != want.r || actual.g != want.g || actual.b != want.b ||
-          actual.a != want.a)
+      if (!colors::same_color(actual, want))
         return std::format("border={} but got {}", format_hex_color(want),
                            format_hex_color(actual));
       return "";
