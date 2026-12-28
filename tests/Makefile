@@ -334,6 +334,7 @@ lighting_zones_test \
 	index_scaling_test \
 	query_seed_test \
 	query_skip_mods_test \
+	query_core_test \
 	capture_attribution_test \
 	capture_frame_boundary_test \
 	draw_commands_test \
