@@ -712,7 +712,6 @@ inline std::vector<MotionRule> motion_rules(const ui::imm::ComponentConfig &conf
   return rules;
 }
 
-
 enum struct FocusRingTrack { Rect };
 inline void update_traveling_focus_ring(MotionInputs in, Entity &entity) {
   if (!in.visual_focus || !entity.has<ui::UIComponent>() ||
@@ -765,9 +764,7 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
     if (!config.disabled && std::isfinite(scale) && scale != 1.f)
       feedback.push_back(on_press({.scale = scale}, motion::Spring::press()).rule);
     const auto *hover = ui::imm::extensions_of<ui::imm::HoverMotion>(config);
-    const float seconds =
-        hover ? hover->seconds
-              : (theme && interactive ? theme->hover_motion_seconds : 0.f);
+    const float seconds = hover ? hover->seconds : 0.f;
     if (!config.disabled && seconds > 0.f && entity.has<HasColor>() &&
         !entity.has<ui::HasGradient>() &&
         !entity.get<HasColor>().skip_hover_override &&

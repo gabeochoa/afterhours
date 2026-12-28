@@ -574,9 +574,6 @@ public:
       return hover_color.value();
     return colors::hover_variant(color());
   }
-  Color pressed_bg() const {
-    return pressed_color.value_or(hover_bg());
-  }
   auto &set(const Color col) {
     color_ = col;
     return *this;

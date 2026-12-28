@@ -126,7 +126,7 @@ pressed_background_for(const UIContext<InputAction> &context,
       !entity.has<HasColor>() ||
       !entity.get<HasColor>().pressed_color.has_value())
     return {};
-  return entity.get<HasColor>().pressed_bg();
+  return entity.get<HasColor>().pressed_color;
 }
 
 template <typename InputAction>

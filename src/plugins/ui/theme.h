@@ -481,7 +481,6 @@ struct Theme {
   ClickActivationMode click_activation_mode = ClickActivationMode::Press;
 
   float press_scale = 1.0f;
-  float hover_motion_seconds = 0.f;
   bool focus_ring_motion = false;
   std::optional<float> click_hysteresis_px;
 
@@ -623,7 +622,6 @@ struct Theme {
   }
   float font_size_xl() const { return font_sizing.get(FontSizing::Tier::XL); }
 
-
   // Colours/metrics travel; discrete fields switch halfway; ends exact.
   static Theme lerp(const Theme &a, const Theme &b, float t) {
     t = std::isfinite(t) ? std::clamp(t, 0.f, 1.f) : 0.f;
@@ -633,7 +631,7 @@ struct Theme {
       return b;
     Theme out = t < 0.5f ? a : b;
     auto colour = [t](Color x, Color y) { return colors::mix(x, y, t); };
-    auto num = [t](float x, float y) { return x + (y - x) * t; };
+    auto num = [t](float x, float y) { return std::lerp(x, y, t); };
     out.font = colour(a.font, b.font);
     out.darkfont = colour(a.darkfont, b.darkfont);
     out.font_muted = colour(a.font_muted, b.font_muted);
@@ -656,7 +654,6 @@ struct Theme {
     out.focus_ring_thickness = num(a.focus_ring_thickness, b.focus_ring_thickness);
     out.focus_ring_offset = num(a.focus_ring_offset, b.focus_ring_offset);
     out.press_scale = num(a.press_scale, b.press_scale);
-    out.hover_motion_seconds = num(a.hover_motion_seconds, b.hover_motion_seconds);
     if (a.click_hysteresis_px || b.click_hysteresis_px)
       out.click_hysteresis_px =
           num(a.click_hysteresis_px.value_or(0.f),
