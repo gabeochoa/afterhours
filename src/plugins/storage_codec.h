@@ -3,6 +3,7 @@
 
 #include <charconv>
 #include <cstdint>
+#include <format>
 #include <functional>
 #include <map>
 #include <optional>
@@ -66,16 +67,6 @@ inline std::uint64_t envelope_checksum(std::string_view header,
   const std::string bytes = std::string(header) + std::string(payload);
   return core_hash(
       {reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size()});
-}
-
-inline std::string checksum_text(std::uint64_t checksum) {
-  constexpr std::string_view digits = "0123456789abcdef";
-  std::string out(16, '0');
-  for (int i = 15; i >= 0; --i) {
-    out[static_cast<std::size_t>(i)] = digits[checksum & 0xF];
-    checksum >>= 4;
-  }
-  return out;
 }
 
 inline std::optional<std::uint64_t> parse_checksum(std::string_view text) {
@@ -207,7 +198,7 @@ public:
     std::string out;
     out.reserve(header.size() + 17 + body.size());
     out += header;
-    out += detail::checksum_text(detail::envelope_checksum(header, body));
+    out += std::format("{:016x}", detail::envelope_checksum(header, body));
     out += '\n';
     out += body;
     return out;

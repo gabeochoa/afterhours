@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <any>
 #include <cstdint>
+#include <format>
 #include <map>
 #include <optional>
 #include <set>
@@ -69,9 +70,9 @@ public:
             .second;
     if (!inserted)
       return {Error::DuplicateName,
-              "'" + std::string(name) +
-                  "' already has a codec; one name means one format, or "
-                  "profiles stop agreeing with each other"};
+              std::format("'{}' already has a codec; one name means one "
+                          "format, or profiles stop agreeing with each other",
+                          name)};
     return {};
   }
 
@@ -81,13 +82,12 @@ public:
     const auto it = entries.find(name);
     if (it == entries.end())
       return {.error = Error::UnknownName,
-              .message = "no codec is registered as '" + std::string(name) +
-                         "'"};
+              .message = std::format("no codec is registered as '{}'", name)};
     if (it->second.type != std::type_index(typeid(T)))
       return {.error = Error::WrongType,
-              .message = "'" + std::string(name) + "' holds a codec for " +
-                         it->second.registered_type + ", not " +
-                         std::string(::type_name<T>())};
+              .message = std::format("'{}' holds a codec for {}, not {}", name,
+                                     it->second.registered_type,
+                                     ::type_name<T>())};
     return {.codec = std::any_cast<Codec<T>>(&it->second.codec)};
   }
 
@@ -120,9 +120,9 @@ public:
     std::set<std::string_view> seen;
     for (const std::string &component : component_names) {
       if (component.empty() || !seen.insert(component).second)
-        throw std::invalid_argument("snapshot profile '" + profile_name +
-                                    "': empty or repeated component '" +
-                                    component + "'");
+        throw std::invalid_argument(std::format(
+            "snapshot profile '{}': empty or repeated component '{}'",
+            profile_name, component));
     }
   }
 
@@ -157,13 +157,13 @@ struct ProfileSnapshot {
   extract(const CodecRegistry &registry, std::string_view component) const {
     if (!includes(component))
       return {.error = Error::NotInProfile,
-              .message = "profile '" + profile + "' doesn't carry '" +
-                         std::string(component) + "'"};
+              .message = std::format("profile '{}' doesn't carry '{}'",
+                                     profile, component)};
     const auto found = registry.get<T>(component);
     if (!found)
       return {.error = found.error, .message = found.message};
 
-    const std::string field = std::string(component) + ".value";
+    const std::string field = std::format("{}.value", component);
     std::vector<std::pair<std::string, T>> out;
     for (const auto &entity : snap.entities) {
       const snapshot::Field *match = nullptr;
@@ -172,8 +172,8 @@ struct ProfileSnapshot {
           continue;
         if (match)
           return {.error = Error::Corrupt,
-                  .message = "entity '" + entity.identity + "' has '" +
-                             std::string(component) + "' twice"};
+                  .message = std::format("entity '{}' has '{}' twice",
+                                         entity.identity, component)};
         match = &candidate;
       }
       if (!match)
@@ -183,10 +183,10 @@ struct ProfileSnapshot {
         return {.error = decoded.status == DecodeStatus::TooNew
                              ? Error::TooNew
                              : Error::Corrupt,
-                .message = "entity '" + entity.identity + "' component '" +
-                           std::string(component) + "': " +
-                           to_string(decoded.status) + " (" + decoded.message +
-                           ")"};
+                .message = std::format("entity '{}' component '{}': {} ({})",
+                                       entity.identity, component,
+                                       to_string(decoded.status),
+                                       decoded.message)};
       out.emplace_back(entity.identity, std::move(*decoded.value));
     }
     return {.value = std::move(out)};
@@ -201,10 +201,9 @@ public:
       : codecs(&registry), chosen(std::move(profile)), snap(std::move(base)) {
     for (const auto &entity : snap.entities)
       if (!entity.fields.empty())
-        throw std::invalid_argument(
-            "snapshot profile '" + chosen.name() +
-            "': base snapshot already has fields on '" + entity.identity +
-            "'");
+        throw std::invalid_argument(std::format(
+            "snapshot profile '{}': base snapshot already has fields on '{}'",
+            chosen.name(), entity.identity));
   }
 
   // IdentityFn: std::string(const EntityHandle &); unknown IDs throw.
@@ -218,9 +217,9 @@ public:
     if (!chosen.includes(component))
       return {};
     if (added.contains(component))
-      return {Error::AlreadyAdded, "'" + std::string(component) +
-                                       "' is already in profile '" +
-                                       chosen.name() + "'"};
+      return {Error::AlreadyAdded,
+              std::format("'{}' is already in profile '{}'", component,
+                          chosen.name())};
     snapshot::add_components(
         snap, records, identity_of, std::string(component), [&](const T &value) {
           return std::vector<snapshot::Field>{
@@ -272,7 +271,7 @@ inline bool read_token(std::string_view &rest, std::string_view &token) {
 
 template <typename T> Result<T> corrupt(std::string why) {
   return {.error = Error::Corrupt,
-          .message = "snapshot profile document: " + std::move(why)};
+          .message = std::format("snapshot profile document: {}", why)};
 }
 
 inline Result<snapshot::CanonicalSnapshot>
@@ -291,43 +290,39 @@ decode_canonical(std::string_view text) {
         !read_token(rest, tags) || !read_token(rest, cleanup))
       return bad("an entity header doesn't fit");
     if (identity.empty() || !identities.insert(std::string(identity)).second)
-      return bad("empty or repeated identity '" +
-                              std::string(identity) + "'");
+      return bad(std::format("empty or repeated identity '{}'", identity));
     const auto type = detail::parse_number<int>(entity_type);
     if (!type)
-      return bad(
-          "entity '" + std::string(identity) + "' has a malformed type");
+      return bad(std::format("entity '{}' has a malformed type", identity));
     if (tags.size() != TagBitset{}.size() ||
         tags.find_first_not_of("01") != std::string_view::npos)
-      return bad("entity '" + std::string(identity) +
-                              "' has tags from another tag width");
+      return bad(std::format("entity '{}' has tags from another tag width",
+                             identity));
     if (cleanup != "0" && cleanup != "1")
-      return bad("entity '" + std::string(identity) +
-                              "' has a malformed cleanup flag");
+      return bad(std::format("entity '{}' has a malformed cleanup flag",
+                             identity));
 
     const auto semi = rest.find(';');
     if (semi == std::string_view::npos)
-      return bad("entity '" + std::string(identity) +
-                              "' has no field count");
+      return bad(std::format("entity '{}' has no field count", identity));
     const auto count = detail::parse_number<std::uint64_t>(rest.substr(0, semi));
     if (!count)
-      return bad("entity '" + std::string(identity) +
-                              "' has a malformed field count");
+      return bad(std::format("entity '{}' has a malformed field count",
+                             identity));
     rest.remove_prefix(semi + 1);
 
     std::vector<snapshot::Field> fields;
     for (std::uint64_t i = 0; i < *count; ++i) {
       std::string_view name, value;
       if (!read_token(rest, name) || !read_token(rest, value))
-        return bad("a field of '" + std::string(identity) +
-                                "' doesn't fit");
+        return bad(std::format("a field of '{}' doesn't fit", identity));
       fields.emplace_back(std::string(name), std::string(value));
     }
     std::sort(fields.begin(), fields.end());
     for (std::size_t i = 1; i < fields.size(); ++i)
       if (fields[i - 1].first == fields[i].first)
-        return bad("entity '" + std::string(identity) +
-                                "' repeats field '" + fields[i].first + "'");
+        return bad(std::format("entity '{}' repeats field '{}'", identity,
+                               fields[i].first));
 
     out.entities.push_back(
         snapshot::CanonicalEntity{.identity = std::string(identity),
@@ -361,7 +356,8 @@ inline Result<ProfileSnapshot> ProfileSnapshot::decode(std::string_view text) {
   if (!outer.ok())
     return {.error = outer.status == DecodeStatus::TooNew ? Error::TooNew
                                                            : Error::Corrupt,
-            .message = "snapshot profile document: " + outer.message};
+            .message = std::format("snapshot profile document: {}",
+                                   outer.message)};
 
   std::string_view rest = *outer.value;
   std::string_view profile, count_text, canonical;
@@ -381,7 +377,7 @@ inline Result<ProfileSnapshot> ProfileSnapshot::decode(std::string_view text) {
     if (!profile_detail::read_token(rest, component) || component.empty())
       return refuse("a component name doesn't fit");
     if (!seen.insert(std::string(component)).second)
-      return refuse("component '" + std::string(component) + "' repeats");
+      return refuse(std::format("component '{}' repeats", component));
     components.emplace_back(component);
   }
   if (!profile_detail::read_token(rest, canonical) || !rest.empty())
@@ -393,12 +389,13 @@ inline Result<ProfileSnapshot> ProfileSnapshot::decode(std::string_view text) {
 
   std::set<std::string> allowed;
   for (const std::string &component : components)
-    allowed.insert(component + ".value");
+    allowed.insert(std::format("{}.value", component));
   for (const auto &entity : snap.value->entities)
     for (const auto &field : entity.fields)
       if (!allowed.contains(field.first))
-        return refuse("entity '" + entity.identity + "' carries '" +
-                      field.first + "', which the profile doesn't claim");
+        return refuse(std::format(
+            "entity '{}' carries '{}', which the profile doesn't claim",
+            entity.identity, field.first));
 
   return {.value = ProfileSnapshot{std::string(profile), std::move(components),
                                    std::move(*snap.value)}};
