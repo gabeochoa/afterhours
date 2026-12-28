@@ -25,6 +25,7 @@
 #include "../ecs.h"
 #include "../core/system.h"
 #include "../developer.h"
+#include "../json_escape.h"
 #include "../logging.h"
 
 namespace afterhours {
@@ -304,9 +305,11 @@ struct FileTelemetryProvider : TelemetryProvider {
     for (const auto &k : keys) {
       if (!first) out += ",";
       first = false;
-      append_escaped(out, k);
-      out += ":";
-      append_escaped(out, query.at(k));
+      out += '"';
+      append_json_escaped(out, k);
+      out += "\":\"";
+      append_json_escaped(out, query.at(k));
+      out += '"';
     }
     out += "}\n";
     return out;
@@ -314,31 +317,6 @@ struct FileTelemetryProvider : TelemetryProvider {
 
  private:
   bool first_warning() { return !std::exchange(warned_, true); }
-
-  static void append_escaped(std::string &out, std::string_view text) {
-    static constexpr char hex[] = "0123456789abcdef";
-    out += '"';
-    for (const unsigned char c : text) {
-      switch (c) {
-      case '"': out += "\\\""; break;
-      case '\\': out += "\\\\"; break;
-      case '\n': out += "\\n"; break;
-      case '\r': out += "\\r"; break;
-      case '\t': out += "\\t"; break;
-      case '\b': out += "\\b"; break;
-      case '\f': out += "\\f"; break;
-      default:
-        if (c < 0x20) {
-          out += "\\u00";
-          out += hex[c >> 4];
-          out += hex[c & 0x0F];
-        } else {
-          out += static_cast<char>(c);
-        }
-      }
-    }
-    out += '"';
-  }
 
   bool open(const std::string &path) {
     if (path.empty()) {

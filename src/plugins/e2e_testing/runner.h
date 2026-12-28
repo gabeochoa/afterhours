@@ -12,6 +12,7 @@
 #include <sstream>
 #include <string_view>
 
+#include "../../json_escape.h"
 #include "../../logging.h"
 #include "command_handlers.h"
 
@@ -750,18 +751,7 @@ class E2ERunner {
 
     bool write_results_json(const std::string &path) const {
         const auto quote = [](const std::string &text) {
-            std::string out = "\"";
-            for (char c : text) {
-                if (c == '"' || c == '\\') {
-                    out += '\\';
-                    out += c;
-                } else if (static_cast<unsigned char>(c) < 0x20) {
-                    out += std::format("\\u{:04x}", static_cast<int>(c));
-                } else {
-                    out += c;
-                }
-            }
-            return out + "\"";
+            return "\"" + escape_json_string(text) + "\"";
         };
         const auto records = results();
         int passed = 0;

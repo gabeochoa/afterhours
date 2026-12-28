@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "../../json_escape.h"
 #include "../../logging.h"
 #include "../../warn_once.h"
 #include "../profiling.h"
@@ -83,22 +84,6 @@ inline void enable() {
 inline void disable() { profiling::default_collector().stop(); }
 
 } // namespace builtin_profile
-
-inline std::string escape_json_string(std::string_view in) {
-    std::string out;
-    out.reserve(in.size());
-    for (const char c : in) {
-        switch (c) {
-        case '"': out += "\\\""; break;
-        case '\\': out += "\\\\"; break;
-        case '\n': out += "\\n"; break;
-        case '\r': out += "\\r"; break;
-        case '\t': out += "\\t"; break;
-        default: out += c; break;
-        }
-    }
-    return out;
-}
 
 inline const char *phase_name(SystemPhase phase) {
     switch (phase) {
