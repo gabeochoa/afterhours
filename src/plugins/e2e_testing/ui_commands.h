@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "../key_codes.h"
+#include "../terminal/arguments.h"
 #include "command_handlers.h"
 #include "draw_commands.h"
 #include "e2e_testing.h"
@@ -1402,14 +1403,13 @@ struct HandleScrollToCommand : System<PendingE2ECommand> {
     Entity &entity = res.entity.asE();
 
     if (cmd.is("scroll_into_view")) {
+      // find_clip_ancestor stops at clips too, so keep climbing from each.
       bool scrollable_ancestor = false;
-      EntityID parent = entity.get<ui::UIComponent>().parent;
-      for (int depth = 0; depth < 64 && parent >= 0; ++depth) {
-        auto opt = ui::UICollectionHolder::getEntityForID(parent);
-        if (!opt.valid() || !opt.asE().has<ui::UIComponent>()) break;
-        if (opt.asE().has<ui::HasScrollView>()) scrollable_ancestor = true;
-        parent = opt.asE().get<ui::UIComponent>().parent;
-      }
+      int clips = 0;
+      for (auto opt = ui::detail::find_clip_ancestor(entity);
+           opt.valid() && !scrollable_ancestor && clips++ < 64;
+           opt = ui::detail::find_clip_ancestor(opt.asE()))
+        scrollable_ancestor = opt.asE().has<ui::HasScrollView>();
       if (!scrollable_ancestor) {
         cmd.fail(std::format(
             "scroll_into_view: '{}' has no scrollable ancestor", pos[0]));
@@ -1441,14 +1441,8 @@ struct HandleScrollToCommand : System<PendingE2ECommand> {
                              pos[0]));
         return;
       }
-      long long index = -1;
-      try {
-        size_t used = 0;
-        index = std::stoll(pos[1], &used);
-        if (used != pos[1].size()) index = -1;
-      } catch (...) {
-        index = -1;
-      }
+      const long long index =
+          terminal::Arguments(pos).get<long long>(1).value_or(-1);
       const size_t count = entity.get<ui::HasVirtualListIndex>().row_count;
       if (index < 0 || static_cast<size_t>(index) >= count) {
         cmd.fail(std::format("scroll_to_row: '{}' has {} rows, no row {}",
