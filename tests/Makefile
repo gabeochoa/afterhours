@@ -436,6 +436,7 @@ lighting_zones_test \
 	headless_fallback_test \
 	raylib_fallback_test \
 	models_test \
+	model_kit_fixture_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
@@ -600,6 +601,7 @@ RAYLIB_TESTS := \
 	headless_fallback_test \
 	raylib_fallback_test \
 	models_test \
+	model_kit_fixture_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
@@ -1071,6 +1073,12 @@ $(OUT)/capture_perf_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/f
 $(OUT)/raylib_fallback_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 # Shares the examples' Kenney tree rather than checking in a second copy.
 $(OUT)/models_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_FIXTURE=\"$(realpath ../examples/catalog/3d/tree-large.glb)\"
+$(OUT)/model_kit_fixture_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_KIT_FIXTURE=\"$(CURDIR)/fixtures/model_kit/kit_lamp.gltf\"
+# Python kit needs Pillow, absent in CI; fixture covers loader there.
+test: test-model-kit-python
+.PHONY: test-model-kit-python
+test-model-kit-python:
+	cd .. && python3 -m unittest tools.test_model_kit
 $(OUT)/house_of_cards_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/instance_batcher_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/instance_batcher_persist_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
