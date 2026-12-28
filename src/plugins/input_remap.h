@@ -13,7 +13,6 @@ namespace afterhours::key_remap {
 using Mapping = std::map<int, input::ValidInputs>;
 
 enum class State { Idle, Listening, Conflict, Accepted, Cancelled };
-enum class Policy { Refuse, Steal, Share };
 
 inline void apply_binding(Mapping &mapping, int action,
                           const input::AnyInput &binding) {
@@ -42,12 +41,6 @@ struct Capture {
   }
   void cancel() { state_ = State::Cancelled; }
   void reset() { state_ = State::Idle; }
-  void keep_listening() {
-    pending_.reset();
-    conflicts_.clear();
-    state_ = State::Listening;
-    axes_primed_ = false;
-  }
 
   [[nodiscard]] State state() const { return state_; }
   [[nodiscard]] bool listening() const { return state_ == State::Listening; }
@@ -59,8 +52,7 @@ struct Capture {
     return conflicts_;
   }
 
-  State feed(const input::AnyInput &binding, Mapping &mapping,
-             Policy policy = Policy::Refuse) {
+  State feed(const input::AnyInput &binding, Mapping &mapping) {
     if (state_ != State::Listening)
       return state_;
     if (const auto *chord = std::get_if<input::KeyChord>(&binding);
@@ -70,12 +62,10 @@ struct Capture {
     }
     pending_ = binding;
     conflicts_ = conflicts_for(mapping, action_, binding);
-    if (!conflicts_.empty() && policy == Policy::Refuse) {
+    if (!conflicts_.empty()) {
       state_ = State::Conflict;
       return state_;
     }
-    if (policy == Policy::Steal)
-      remove_from_conflicts(mapping);
     apply_binding(mapping, action_, binding);
     state_ = State::Accepted;
     return state_;
@@ -91,21 +81,20 @@ struct Capture {
     return state_;
   }
 
-  State poll(Mapping &mapping, Policy policy = Policy::Refuse,
-             int gamepad_id = 0) {
+  State poll(Mapping &mapping, int gamepad_id = 0) {
     if (state_ != State::Listening)
       return state_;
     if (input::is_key_pressed(keys::ESCAPE))
-      return feed(input::KeyChord{keys::ESCAPE}, mapping, policy);
+      return feed(input::KeyChord{keys::ESCAPE}, mapping);
     for (int key : capturable_keys()) {
       if (!input::is_key_pressed(key))
         continue;
       const std::uint8_t mods = input::get_current_modifiers();
       return feed(mods ? input::KeyChord{key, mods} : input::KeyChord{key},
-                  mapping, policy);
+                  mapping);
     }
     if (const int button = input::get_gamepad_button_pressed(); button > 0)
-      return feed(static_cast<input::GamepadButton>(button), mapping, policy);
+      return feed(static_cast<input::GamepadButton>(button), mapping);
     if (input::is_gamepad_available(gamepad_id)) { // primed first: a held stick is not a choice
       std::array<float, 6> now{};
       for (int axis = 0; axis < 6; ++axis)
@@ -121,7 +110,7 @@ struct Capture {
           return feed(input::GamepadAxisWithDir{
                           static_cast<input::GamepadAxis>(axis),
                           now[axis] < 0.f ? -1 : 1},
-                      mapping, policy);
+                      mapping);
       axes_ = now;
     }
     return state_;

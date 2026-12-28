@@ -11,12 +11,11 @@ namespace afterhours::ui::imm {
 inline bool remap_field(HasUIContext auto &ctx, EntityParent ep_pair,
                         const std::string &label, int action,
                         key_remap::Mapping &mapping, key_remap::Capture &capture,
-                        const std::function<std::string(int)> &name_of = {},
-                        key_remap::Policy policy = key_remap::Policy::Refuse) {
+                        const std::function<std::string(int)> &name_of = {}) {
   const bool mine = capture.action() == action;
   bool accepted = false;
   if (mine && capture.listening())
-    accepted = capture.poll(mapping, policy) == key_remap::State::Accepted;
+    accepted = capture.poll(mapping) == key_remap::State::Accepted;
 
   std::string value = key_remap::binding_labels(mapping, action);
   if (mine && capture.listening())
