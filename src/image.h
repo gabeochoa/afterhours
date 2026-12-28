@@ -150,32 +150,13 @@ inline const PlatformImageAPI *platform_image_api() {
 inline constexpr long CF_NUMBER_INT = 9;
 inline constexpr std::uint32_t CG_PREMULTIPLIED_RGBA = 1u | (4u << 12);
 
-struct CFOwned {
-  PlatformImageAPI::Ref ref = nullptr;
-  const PlatformImageAPI *api = nullptr;
-  CFOwned() = default;
-  CFOwned(PlatformImageAPI::Ref value, const PlatformImageAPI *owner)
-      : ref(value), api(owner) {}
-  CFOwned(const CFOwned &) = delete;
-  CFOwned &operator=(const CFOwned &) = delete;
-  CFOwned(CFOwned &&other) noexcept
-      : ref(std::exchange(other.ref, nullptr)), api(other.api) {}
-  CFOwned &operator=(CFOwned &&other) noexcept {
-    if (this != &other) {
-      reset();
-      ref = std::exchange(other.ref, nullptr);
-      api = other.api;
-    }
-    return *this;
+struct CFReleaseDeleter {
+  void operator()(PlatformImageAPI::Ref ref) const {
+    if (ref)
+      platform_image_api()->release(ref);
   }
-  ~CFOwned() { reset(); }
-  void reset() {
-    if (ref && api)
-      api->release(ref);
-    ref = nullptr;
-  }
-  explicit operator bool() const { return ref != nullptr; }
 };
+using CFOwned = std::unique_ptr<const void, CFReleaseDeleter>;
 
 struct PlatformSource {
   CFOwned source;
@@ -191,20 +172,18 @@ inline PlatformSource platform_source(std::span<const std::uint8_t> encoded) {
     return out;
   CFOwned data(api->data_no_copy(nullptr, encoded.data(),
                                  static_cast<long>(encoded.size()),
-                                 api->allocator_null),
-               api);
+                                 api->allocator_null));
   if (!data)
     return out;
-  out.source = CFOwned(api->source_with_data(data.ref, nullptr), api);
-  for (size_t i = 0; out.source && i < api->source_count(out.source.ref);
+  out.source = CFOwned(api->source_with_data(data.get(), nullptr));
+  for (size_t i = 0; out.source && i < api->source_count(out.source.get());
        ++i) {
-    CFOwned properties(
-        api->copy_properties(out.source.ref, i, nullptr), api);
+    CFOwned properties(api->copy_properties(out.source.get(), i, nullptr));
     if (!properties)
       continue;
     const auto number = [&](PlatformImageAPI::Ref key) {
       int value = 0;
-      if (auto ref = api->dictionary_value(properties.ref, key))
+      if (auto ref = api->dictionary_value(properties.get(), key))
         api->number_value(ref, CF_NUMBER_INT, &value);
       return value;
     };
@@ -224,9 +203,8 @@ inline std::optional<Image> platform_pixels(const PlatformSource &source) {
   const PlatformImageAPI *api = platform_image_api();
   if (!api || !source.source)
     return std::nullopt;
-  CFOwned image(
-      api->create_image(source.source.ref, source.index, nullptr), api);
-  CFOwned space(api->color_space(api->srgb), api);
+  CFOwned image(api->create_image(source.source.get(), source.index, nullptr));
+  CFOwned space(api->color_space(api->srgb));
   if (!image || !space)
     return std::nullopt;
   Image out{source.width, source.height,
@@ -235,15 +213,14 @@ inline std::optional<Image> platform_pixels(const PlatformSource &source) {
   CFOwned context(api->bitmap_context(
                       out.rgba.data(), static_cast<size_t>(source.width),
                       static_cast<size_t>(source.height), 8,
-                      static_cast<size_t>(source.width) * 4, space.ref,
-                      CG_PREMULTIPLIED_RGBA),
-                  api);
+                      static_cast<size_t>(source.width) * 4, space.get(),
+                      CG_PREMULTIPLIED_RGBA));
   if (!context)
     return std::nullopt;
   const PlatformImageAPI::Rect rect{0, 0, static_cast<double>(source.width),
                                     static_cast<double>(source.height)};
-  api->clear_rect(context.ref, rect);
-  api->draw_image(context.ref, rect, image.ref);
+  api->clear_rect(context.get(), rect);
+  api->draw_image(context.get(), rect, image.get());
   for (size_t i = 0; i + 3 < out.rgba.size(); i += 4)
     if (const unsigned alpha = out.rgba[i + 3]; alpha && alpha < 255)
       for (size_t c = 0; c < 3; ++c)

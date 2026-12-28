@@ -87,6 +87,7 @@ int main() {
   Entity *crumbs = nullptr;
 
   auto build = [&](ComponentConfig config = ComponentConfig{}) {
+    imm::ui_build_frame++; // each build here is its own frame
     coll.merge_entity_arrays();
     for (const auto &e : coll.get_entities())
       if (e && e->has<UIComponent>())
