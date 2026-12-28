@@ -430,11 +430,8 @@ struct RetainedInputResult {
     bool ran = false;
     bool needs_full_frame = false;
     float dt = 0.f; // since last full frame, not last callback
-    input_activity::Snapshot activity;
     std::uint64_t tree_generation = 0;
     EntityID hot_id = -1;
-    EntityID focus_id = -1;
-    EntityID active_id = -1;
 };
 
 template<typename InputAction = DefaultAction>
@@ -487,23 +484,21 @@ struct RetainedInputPass {
         if (!ctx)
             return owe_a_frame();
         result.tree_generation = ctx->tree_generation;
-        result.activity = input::pending_activity();
+        const auto activity = input::pending_activity();
         result.hot_id = ctx->hot_id;
-        result.focus_id = ctx->focus_id;
-        result.active_id = ctx->active_id;
         if (!ctx->retained_tree_valid || ctx->retained_delivery_pending)
             return owe_a_frame();
 
         using Bits = input_activity::Bits; // decline before mouse update
-        if (result.activity.contains(Bits::Key) ||
-            result.activity.contains(Bits::Text) ||
-            result.activity.contains(Bits::Window))
+        if (activity.contains(Bits::Key) ||
+            activity.contains(Bits::Text) ||
+            activity.contains(Bits::Window))
             return owe_a_frame();
         const bool mouse_held = input::is_mouse_button_down(0) ||
                                 input::is_mouse_button_down(1) ||
                                 input::is_mouse_button_down(2);
-        if (!result.activity.contains(Bits::Pointer) &&
-            !result.activity.contains(Bits::Wheel) && !mouse_held) {
+        if (!activity.contains(Bits::Pointer) &&
+            !activity.contains(Bits::Wheel) && !mouse_held) {
             return scroll_gliding() ? owe_a_frame() : result;
         }
         if (drag_group_at_risk(mouse_held))
@@ -531,8 +526,6 @@ struct RetainedInputPass {
         run_systems_on_ui_entities(systems, dt);
         result.ran = true;
         result.hot_id = ctx->hot_id;
-        result.focus_id = ctx->focus_id;
-        result.active_id = ctx->active_id;
 
         const Observed after = observe(*ctx);
         const auto &mouse = ctx->mouse;
