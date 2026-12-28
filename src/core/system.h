@@ -180,6 +180,10 @@ class SystemBase {
         return nullptr;
     }
 
+    // Hooks may run on fresh state, so they should be harmless there.
+    virtual void on_session_dispose(const std::uint64_t) {}
+    virtual void on_session_reset(const std::uint64_t) {}
+
     virtual void for_each(Entity &, const float) = 0;
     virtual void for_each(const Entity &, const float) const = 0;
 
@@ -683,6 +687,16 @@ struct SystemManager {
         ProfileScope &operator=(const ProfileScope &) = delete;
     };
 
+    struct SessionCallScope {
+        SystemManager &manager;
+        explicit SessionCallScope(SystemManager &m) : manager(m) {
+            if (manager.session_call_depth++ == 0) manager.sync_session();
+        }
+        ~SessionCallScope() { --manager.session_call_depth; }
+        SessionCallScope(const SessionCallScope &) = delete;
+        SessionCallScope &operator=(const SessionCallScope &) = delete;
+    };
+
    public:
     constexpr static float FIXED_TICK_RATE = 1.f / 120.f;
     float fixed_tick_rate = FIXED_TICK_RATE;
@@ -700,6 +714,86 @@ struct SystemManager {
    private:
     std::unordered_map<SystemBase *, std::string> system_groups;
     std::unordered_map<std::string, bool> group_states;
+
+    std::vector<SystemBase *> registration_order;
+    std::vector<SystemBase *> disposed_systems;
+    const EntityCollection *session_collection = nullptr;
+    std::uint64_t seen_session_generation = 0;
+    bool session_seen = false;
+    int session_call_depth = 0;
+
+    std::string_view group_of(SystemBase *sys) const {
+        const auto it = system_groups.find(sys);
+        return it == system_groups.end() ? std::string_view{}
+                                         : std::string_view(it->second);
+    }
+
+    void adopt_session(const EntityCollection &collection) {
+        session_collection = &collection;
+        seen_session_generation = collection.session_generation();
+        session_seen = true;
+    }
+
+    // Public stage vectors may be cleared or pushed to directly.
+    void reconcile_registration_order() {
+        std::vector<SystemBase *> live;
+        for (const auto *list : {&pre_update_systems, &update_systems_,
+                                 &post_update_systems,
+                                 &fixed_update_systems_, &pre_render_systems,
+                                 &render_systems_, &overlay_render_systems})
+            for (const auto &sys : *list)
+                if (sys) live.push_back(sys.get());
+        const auto is_live = [&](SystemBase *sys) {
+            return std::find(live.begin(), live.end(), sys) != live.end();
+        };
+        std::erase_if(registration_order,
+                      [&](SystemBase *sys) { return !is_live(sys); });
+        std::erase_if(disposed_systems,
+                      [&](SystemBase *sys) { return !is_live(sys); });
+        for (SystemBase *sys : live)
+            if (std::find(registration_order.begin(),
+                          registration_order.end(),
+                          sys) == registration_order.end())
+                registration_order.push_back(sys);
+    }
+    bool has_systems() {
+        if (registration_order.empty()) reconcile_registration_order();
+        return !registration_order.empty();
+    }
+    bool session_ready() {
+        if (!has_systems()) return false;
+        if (!session_seen)
+            adopt_session(EntityHelper::get_default_collection());
+        return true;
+    }
+
+    // Snapshot first: a callback may register another system.
+    template<typename Fn>
+    void each_matching(bool all, std::string_view group, bool reverse, Fn fn) {
+        reconcile_registration_order();
+        std::vector<SystemBase *> order = registration_order;
+        if (reverse) std::reverse(order.begin(), order.end());
+        for (SystemBase *sys : order)
+            if (all || group_of(sys) == group) fn(sys);
+    }
+    void dispose_matching(bool all, std::string_view group,
+                          std::uint64_t generation) {
+        each_matching(all, group, true, [&](SystemBase *sys) {
+            if (std::find(disposed_systems.begin(), disposed_systems.end(),
+                          sys) != disposed_systems.end())
+                return;
+            // Mark first, so a reentrant dispose can't repeat it.
+            disposed_systems.push_back(sys);
+            sys->on_session_dispose(generation);
+        });
+    }
+    void reset_matching(bool all, std::string_view group,
+                        std::uint64_t generation) {
+        each_matching(all, group, false, [&](SystemBase *sys) {
+            std::erase(disposed_systems, sys);
+            sys->on_session_reset(generation);
+        });
+    }
 
     void assign_group(SystemBase *sys, std::string_view group) {
         system_groups[sys] = std::string(group);
@@ -753,38 +847,45 @@ struct SystemManager {
 
    public:
     void register_update_system(std::unique_ptr<SystemBase> system) {
+        registration_order.push_back(system.get());
         update_systems_.emplace_back(std::move(system));
     }
 
     void register_update_system(std::unique_ptr<SystemBase> system,
                                 std::string_view group) {
         assign_group(system.get(), group);
+        registration_order.push_back(system.get());
         update_systems_.emplace_back(std::move(system));
     }
 
     void register_fixed_update_system(std::unique_ptr<SystemBase> system) {
+        registration_order.push_back(system.get());
         fixed_update_systems_.emplace_back(std::move(system));
     }
 
     void register_fixed_update_system(std::unique_ptr<SystemBase> system,
                                       std::string_view group) {
         assign_group(system.get(), group);
+        registration_order.push_back(system.get());
         fixed_update_systems_.emplace_back(std::move(system));
     }
 
     void register_render_system(std::unique_ptr<SystemBase> system) {
+        registration_order.push_back(system.get());
         render_systems_.emplace_back(std::move(system));
     }
 
     void register_render_system(std::unique_ptr<SystemBase> system,
                                 std::string_view group) {
         assign_group(system.get(), group);
+        registration_order.push_back(system.get());
         render_systems_.emplace_back(std::move(system));
     }
 
     void register_system(Stage stage, std::unique_ptr<SystemBase> system,
                          std::string_view group = {}) {
         if (!group.empty()) assign_group(system.get(), group);
+        registration_order.push_back(system.get());
         switch (stage) {
             case Stage::PreUpdate:
                 pre_update_systems.emplace_back(std::move(system));
@@ -845,6 +946,52 @@ struct SystemManager {
         return out;
     }
 
+    // Automatic dispose has no old world; dispose_session() first keeps it.
+    bool sync_session(const EntityCollection &collection) {
+        if (!has_systems()) return false;
+        if (!session_seen) {
+            adopt_session(collection);
+            return false;
+        }
+        const std::uint64_t generation = collection.session_generation();
+        if (session_collection == &collection &&
+            seen_session_generation == generation)
+            return false;
+        const std::uint64_t ending = seen_session_generation;
+        // Record first, so a syncing callback does nothing.
+        session_collection = &collection;
+        seen_session_generation = generation;
+        dispose_matching(true, {}, ending);
+        reset_matching(true, {}, generation);
+        return true;
+    }
+    bool sync_session() {
+        return sync_session(EntityHelper::get_default_collection());
+    }
+
+    std::uint64_t session_generation() const {
+        return session_seen
+                   ? seen_session_generation
+                   : EntityHelper::get_default_collection()
+                         .session_generation();
+    }
+
+    void dispose_session() {
+        if (!session_ready()) return;
+        dispose_matching(true, {}, seen_session_generation);
+    }
+
+    // Empty name means ungrouped; this doesn't mark the session synced.
+    void dispose_session_group(std::string_view group) {
+        if (!session_ready()) return;
+        dispose_matching(false, group, seen_session_generation);
+    }
+    void reset_session_group(std::string_view group) {
+        if (!session_ready()) return;
+        reset_matching(false, group,
+                       session_collection->session_generation());
+    }
+
     void register_update_system(const std::function<void(float)> &cb) {
         register_update_system(std::make_unique<CallbackSystem>(cb));
     }
@@ -858,6 +1005,7 @@ struct SystemManager {
     }
 
     void tick(Entities &entities, const float dt) {
+        SessionCallScope session(*this);
         run_update_list(pre_update_systems, entities, dt, SystemPhase::Update,
                         true);
         run_update_list(update_systems_, entities, dt, SystemPhase::Update,
@@ -867,11 +1015,13 @@ struct SystemManager {
     }
 
     void fixed_tick(Entities &entities, const float dt) {
+        SessionCallScope session(*this);
         run_update_list(fixed_update_systems_, entities, dt,
                         SystemPhase::FixedUpdate, false);
     }
 
     void render(Entities &entities, const float dt) {
+        SessionCallScope session(*this);
         run_render_list(pre_render_systems, entities, dt);
         run_render_list(render_systems_, entities, dt);
         run_render_list(overlay_render_systems, entities, dt);
@@ -880,6 +1030,7 @@ struct SystemManager {
     void tick_all(Entities &entities, const float dt) { tick(entities, dt); }
 
     void fixed_tick_all(Entities &entities, const float dt) {
+        SessionCallScope session(*this);
         VALIDATE(fixed_tick_rate > 0.f, "fixed_tick_rate must be positive");
         accumulator += dt;
         int num_ticks = (int) std::floor(accumulator / fixed_tick_rate);
@@ -893,11 +1044,13 @@ struct SystemManager {
     }
 
     void render_all(const float dt) {
+        SessionCallScope session(*this);
         auto &entities = EntityHelper::get_entities_for_mod();
         render(entities, dt);
     }
 
     void run(const float dt) {
+        SessionCallScope session(*this);
         mouse_edges::begin_run();
         auto &entities = EntityHelper::get_entities_for_mod();
         fixed_tick_all(entities, dt);
