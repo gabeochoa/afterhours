@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -12,6 +11,7 @@
 #include "../../drawing_helpers.h"
 #include "../../graphics.h"
 #include "../../random_engine.h"
+#include "../files.h"
 #include "e2e_testing.h"
 #include "harness.h"
 #include "platform_test_input.h"
@@ -157,15 +157,6 @@ struct E2EApp {
     clear_pending_screenshot();
     const std::filesystem::path path =
         screenshot_path(args, name, default_screenshot_dir);
-    std::error_code ec;
-    if (path.has_parent_path())
-      std::filesystem::create_directories(path.parent_path(), ec);
-    if (ec) {
-      fail_screenshot(name, optional, script,
-                      "cannot create " + path.parent_path().string() +
-                          ": " + ec.message());
-      return;
-    }
     const auto png = screenshot_capture
                          ? screenshot_capture(target)
                          : capture_render_texture_png(target);
@@ -173,16 +164,8 @@ struct E2EApp {
       fail_screenshot(name, optional, script, "failed to capture");
       return;
     }
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out) {
-      fail_screenshot(name, optional, script,
-                      "cannot open " + path.string() + " for writing");
-      return;
-    }
-    out.write(reinterpret_cast<const char *>(png->bytes.data()),
-              static_cast<std::streamsize>(png->bytes.size()));
-    out.close();
-    if (!out)
+    // save_file_data creates parents and writes atomically.
+    if (!files::save_file_data(path, png->bytes))
       fail_screenshot(name, optional, script,
                       "failed to write " + path.string());
   }
