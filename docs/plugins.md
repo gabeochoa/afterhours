@@ -266,3 +266,18 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Colour-vision simulation and contrast
+
+Own an `accessibility::PostProcess` from `src/plugins/accessibility_post.h`, call `apply(frame)` after `end_texture_mode()`, then present. Typical vision at contrast 1 allocates nothing, so the call can stay in the frame loop.
+
+```cpp
+accessibility::PostProcess post;
+post.settings = {accessibility::Vision::Deuteranopia, 1.f};
+// post.settings = accessibility::Settings::high_contrast();
+post.apply(graphics::get_render_texture());
+```
+
+The matrices are Machado, Oliveira and Fernandes (2009) at severity 1.0, in linear sRGB; contrast comes last and clamps to 0..3. This simulates, it doesn't correct. `transform_color(color, settings)` runs the same maths on one colour for a settings preview.
+
+Raylib loads the shipped `resources/shaders/accessibility.fs`, so ship it beside `blur.fs`; sokol uses a Metal twin and reads no file. None, PSX, and Vulkan refuse with `@notimplemented` and leave the frame alone, as does sokol while a pass is active — `apply` returns false in those cases.

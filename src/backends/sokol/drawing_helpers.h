@@ -1717,6 +1717,17 @@ inline void end_texture_mode() {
   }
 }
 
+// Commit before a custom pass, or sokol_gl replays over the result.
+inline bool commit_pending_gpu_work() {
+  if (graphics::metal_detail::g_pass_active)
+    return false;
+  if (graphics::metal_detail::g_frame_dirty) {
+    sg_commit();
+    graphics::metal_detail::g_frame_dirty = false;
+  }
+  return true;
+}
+
 // Textured quad with the blur.fs weights; direction (0,0) copies exactly.
 struct TexturedQuadParams {
   float direction[2];
@@ -1727,18 +1738,84 @@ struct TexturedQuadParams {
   float src_size[2];
 };
 
+namespace metal_draw_detail {
+// One fullscreen shader quad per pipeline; callers own only their shaders.
+template <typename Params>
+inline bool render_shader_quad(graphics::metal_detail::BlurPipelineState &state,
+                               const graphics::RenderTextureType &src,
+                               const graphics::RenderTextureType &dst,
+                               const Params &params, const char *vs_source,
+                               const char *fs_source, const char *name,
+                               const char *shader_label,
+                               const char *pipeline_label) {
+  if (state.failed)
+    return false;
+  if (!state.ready) {
+    sg_shader_desc sd{};
+    sd.vertex_func.source = vs_source;
+    sd.fragment_func.source = fs_source;
+    sd.uniform_blocks[0].stage = SG_SHADERSTAGE_VERTEX;
+    sd.uniform_blocks[0].size = sizeof(Params);
+    sd.uniform_blocks[0].msl_buffer_n = 0;
+    sd.uniform_blocks[1].stage = SG_SHADERSTAGE_FRAGMENT;
+    sd.uniform_blocks[1].size = sizeof(Params);
+    sd.uniform_blocks[1].msl_buffer_n = 0;
+    sd.views[0].texture.stage = SG_SHADERSTAGE_FRAGMENT;
+    sd.views[0].texture.image_type = SG_IMAGETYPE_2D;
+    sd.views[0].texture.sample_type = SG_IMAGESAMPLETYPE_FLOAT;
+    sd.views[0].texture.msl_texture_n = 0;
+    sd.samplers[0].stage = SG_SHADERSTAGE_FRAGMENT;
+    sd.samplers[0].sampler_type = SG_SAMPLERTYPE_FILTERING;
+    sd.samplers[0].msl_sampler_n = 0;
+    sd.texture_sampler_pairs[0].stage = SG_SHADERSTAGE_FRAGMENT;
+    sd.texture_sampler_pairs[0].view_slot = 0;
+    sd.texture_sampler_pairs[0].sampler_slot = 0;
+    sd.label = shader_label;
+    state.shader = sg_make_shader(&sd);
+    if (sg_query_shader_state(state.shader) != SG_RESOURCESTATE_VALID) {
+      state.failed = true;
+      log_error("{}: shader creation failed", name);
+      return false;
+    }
+    const auto dst_desc = sg_query_image_desc({dst.color_img_id});
+    sg_pipeline_desc pd{};
+    pd.shader = state.shader;
+    pd.primitive_type = SG_PRIMITIVETYPE_TRIANGLE_STRIP;
+    pd.colors[0].pixel_format = dst_desc.pixel_format;
+    pd.depth.pixel_format = SG_PIXELFORMAT_DEPTH_STENCIL;
+    pd.depth.write_enabled = false;
+    pd.depth.compare = SG_COMPAREFUNC_ALWAYS;
+    pd.sample_count = dst_desc.sample_count;
+    pd.label = pipeline_label;
+    state.pip = sg_make_pipeline(&pd);
+    if (sg_query_pipeline_state(state.pip) != SG_RESOURCESTATE_VALID) {
+      state.failed = true;
+      log_error("{}: pipeline creation failed", name);
+      return false;
+    }
+    state.ready = true;
+  }
+  sgl_context_draw(sgl_get_context());
+  sg_apply_pipeline(state.pip);
+  sg_bindings bind{};
+  bind.views[0] = {src.tex_view_id};
+  bind.samplers[0] = {src.sampler_id};
+  sg_apply_bindings(&bind);
+  sg_apply_uniforms(0, SG_RANGE(params));
+  sg_apply_uniforms(1, SG_RANGE(params));
+  sg_draw(0, 4, 1);
+  return true;
+}
+} // namespace metal_draw_detail
+
 inline bool textured_quad_render_texture(const graphics::RenderTextureType &src,
                                          const graphics::RenderTextureType &dst,
                                          const TexturedQuadParams &params) {
-  auto &state = graphics::metal_detail::g_blur_pipeline;
-  if (state.failed)
-    return false;
 #ifdef AFTER_HOURS_USE_VULKAN
   log_error("@notimplemented textured_quad_render_texture on the Vulkan backend");
   throw std::runtime_error("textured_quad_render_texture is not implemented on the Vulkan backend");
 #endif
-  if (!state.ready) {
-    static constexpr const char *VS_SOURCE = R"MSL(
+  static constexpr const char *VS_SOURCE = R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct VsOut { float4 pos [[position]]; float2 uv; };
@@ -1756,7 +1833,7 @@ vertex VsOut _main(uint vid [[vertex_id]], constant Params &p [[buffer(0)]]) {
   return o;
 }
 )MSL";
-    static constexpr const char *FS_SOURCE = R"MSL(
+  static constexpr const char *FS_SOURCE = R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct FsIn { float4 pos [[position]]; float2 uv; };
@@ -1774,60 +1851,10 @@ fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
   return sum;
 }
 )MSL";
-    sg_shader_desc sd{};
-    sd.vertex_func.source = VS_SOURCE;
-    sd.fragment_func.source = FS_SOURCE;
-    sd.uniform_blocks[0].stage = SG_SHADERSTAGE_VERTEX;
-    sd.uniform_blocks[0].size = sizeof(TexturedQuadParams);
-    sd.uniform_blocks[0].msl_buffer_n = 0;
-    sd.uniform_blocks[1].stage = SG_SHADERSTAGE_FRAGMENT;
-    sd.uniform_blocks[1].size = sizeof(TexturedQuadParams);
-    sd.uniform_blocks[1].msl_buffer_n = 0;
-    sd.views[0].texture.stage = SG_SHADERSTAGE_FRAGMENT;
-    sd.views[0].texture.image_type = SG_IMAGETYPE_2D;
-    sd.views[0].texture.sample_type = SG_IMAGESAMPLETYPE_FLOAT;
-    sd.views[0].texture.msl_texture_n = 0;
-    sd.samplers[0].stage = SG_SHADERSTAGE_FRAGMENT;
-    sd.samplers[0].sampler_type = SG_SAMPLERTYPE_FILTERING;
-    sd.samplers[0].msl_sampler_n = 0;
-    sd.texture_sampler_pairs[0].stage = SG_SHADERSTAGE_FRAGMENT;
-    sd.texture_sampler_pairs[0].view_slot = 0;
-    sd.texture_sampler_pairs[0].sampler_slot = 0;
-    sd.label = "ah-textured-quad-shader";
-    state.shader = sg_make_shader(&sd);
-    if (sg_query_shader_state(state.shader) != SG_RESOURCESTATE_VALID) {
-      state.failed = true;
-      log_error("textured_quad_render_texture: shader creation failed");
-      return false;
-    }
-    const auto dst_desc = sg_query_image_desc({dst.color_img_id});
-    sg_pipeline_desc pd{};
-    pd.shader = state.shader;
-    pd.primitive_type = SG_PRIMITIVETYPE_TRIANGLE_STRIP;
-    pd.colors[0].pixel_format = dst_desc.pixel_format;
-    pd.depth.pixel_format = SG_PIXELFORMAT_DEPTH_STENCIL;
-    pd.depth.write_enabled = false;
-    pd.depth.compare = SG_COMPAREFUNC_ALWAYS;
-    pd.sample_count = dst_desc.sample_count;
-    pd.label = "ah-textured-quad-pipeline";
-    state.pip = sg_make_pipeline(&pd);
-    if (sg_query_pipeline_state(state.pip) != SG_RESOURCESTATE_VALID) {
-      state.failed = true;
-      log_error("textured_quad_render_texture: pipeline creation failed");
-      return false;
-    }
-    state.ready = true;
-  }
-  sgl_context_draw(sgl_get_context());
-  sg_apply_pipeline(state.pip);
-  sg_bindings bind{};
-  bind.views[0] = {src.tex_view_id};
-  bind.samplers[0] = {src.sampler_id};
-  sg_apply_bindings(&bind);
-  sg_apply_uniforms(0, SG_RANGE(params));
-  sg_apply_uniforms(1, SG_RANGE(params));
-  sg_draw(0, 4, 1);
-  return true;
+  return metal_draw_detail::render_shader_quad(
+      graphics::metal_detail::g_blur_pipeline, src, dst, params, VS_SOURCE,
+      FS_SOURCE, "textured_quad_render_texture", "ah-textured-quad-shader",
+      "ah-textured-quad-pipeline");
 }
 
 inline bool blur_render_texture(const graphics::RenderTextureType &src,
@@ -1836,6 +1863,83 @@ inline bool blur_render_texture(const graphics::RenderTextureType &src,
   const float w = static_cast<float>(dst.width), h = static_cast<float>(dst.height);
   const TexturedQuadParams params{{dir_x, dir_y}, {0.f, 0.f}, {w, h}, {w, h}, {0.f, 1.f}, {1.f, -1.f}};
   return textured_quad_render_texture(src, dst, params);
+}
+
+// Keep in sync with resources/shaders/accessibility.fs.
+struct ColorQuadParams {
+  float dst_pos[2];
+  float dst_size[2];
+  float dst_extent[2];
+  float src_pos[2];
+  float src_size[2];
+  float pad[2];
+  float row0[4];
+  float row1[4];
+  float row2[4];
+  float extra[4];
+};
+
+inline bool color_matrix_render_texture(const graphics::RenderTextureType &src,
+                                        const graphics::RenderTextureType &dst,
+                                        const ColorQuadParams &params) {
+#ifdef AFTER_HOURS_USE_VULKAN
+  (void)src; (void)dst; (void)params;
+  log_error("@notimplemented color_matrix_render_texture on the Vulkan backend");
+  return false;
+#else
+  static constexpr const char *VS_SOURCE = R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+struct VsOut { float4 pos [[position]]; float2 uv; };
+struct Params {
+  float2 dst_pos; float2 dst_size; float2 dst_extent; float2 src_pos;
+  float2 src_size; float2 pad; float4 row0; float4 row1; float4 row2;
+  float4 extra;
+};
+vertex VsOut _main(uint vid [[vertex_id]], constant Params &p [[buffer(0)]]) {
+  float2 q = float2(float((vid << 1) & 2), float(vid & 2)) * 0.5f;
+  float2 px = p.dst_pos + q * p.dst_size;
+  VsOut o;
+  o.uv = p.src_pos + q * p.src_size;
+  o.pos = float4(px.x / p.dst_extent.x * 2.0f - 1.0f,
+                 1.0f - px.y / p.dst_extent.y * 2.0f, 0.0f, 1.0f);
+  return o;
+}
+)MSL";
+  static constexpr const char *FS_SOURCE = R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+struct FsIn { float4 pos [[position]]; float2 uv; };
+struct Params {
+  float2 dst_pos; float2 dst_size; float2 dst_extent; float2 src_pos;
+  float2 src_size; float2 pad; float4 row0; float4 row1; float4 row2;
+  float4 extra;
+};
+float3 to_linear(float3 c) {
+  return mix(c / 12.92f, pow((c + 0.055f) / 1.055f, float3(2.4f)),
+             step(0.04045f, c));
+}
+float3 to_srgb(float3 c) {
+  c = clamp(c, 0.0f, 1.0f);
+  return mix(c * 12.92f, 1.055f * pow(c, float3(1.0f / 2.4f)) - 0.055f,
+             step(0.0031308f, c));
+}
+fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
+                      sampler smp [[sampler(0)]], constant Params &p [[buffer(0)]]) {
+  float4 source = tex.sample(smp, in.uv);
+  float3 linear = to_linear(source.rgb);
+  float3 mapped = float3(dot(p.row0.xyz, linear), dot(p.row1.xyz, linear),
+                         dot(p.row2.xyz, linear));
+  float3 encoded = to_srgb(mapped);
+  encoded = clamp((encoded - 0.5f) * p.extra.x + 0.5f, 0.0f, 1.0f);
+  return float4(encoded, source.a);
+}
+)MSL";
+  return metal_draw_detail::render_shader_quad(
+      graphics::metal_detail::g_color_pipeline, src, dst, params, VS_SOURCE,
+      FS_SOURCE, "color_matrix_render_texture", "ah-color-quad-shader",
+      "ah-color-quad-pipeline");
+#endif
 }
 
 inline void draw_render_texture(const graphics::RenderTextureType &rt, float x,
@@ -2003,11 +2107,7 @@ capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
   // The blit below waits for GPU completion; sokol pass work only
   // reaches the GPU at sg_commit (frame end), so commit first or the
   // wait deadlocks against the uncommitted pass.
-  if (!graphics::metal_detail::g_pass_active &&
-      graphics::metal_detail::g_frame_dirty) {
-    sg_commit();
-    graphics::metal_detail::g_frame_dirty = false;
-  }
+  (void)commit_pending_gpu_work();
 #ifdef AFTER_HOURS_USE_VULKAN
   uint8_t *data = nullptr;
   int size = 0;
