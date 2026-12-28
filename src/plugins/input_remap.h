@@ -60,63 +60,63 @@ inline std::vector<int> conflicts_for(const Mapping &mapping, int action,
 
 struct Capture {
   void begin(int action) {
-    action_ = action;
-    state_ = State::Listening;
-    pending_.reset();
-    conflicts_.clear();
-    axes_primed_ = false;
+    target_action = action;
+    capture_state = State::Listening;
+    pending_binding.reset();
+    conflicting_actions.clear();
+    axes_primed = false;
   }
-  void cancel() { state_ = State::Cancelled; }
-  void reset() { state_ = State::Idle; }
+  void cancel() { capture_state = State::Cancelled; }
+  void reset() { capture_state = State::Idle; }
   void keep_listening() {
-    pending_.reset();
-    conflicts_.clear();
-    state_ = State::Listening;
-    axes_primed_ = false;
+    pending_binding.reset();
+    conflicting_actions.clear();
+    capture_state = State::Listening;
+    axes_primed = false;
   }
 
-  [[nodiscard]] State state() const { return state_; }
-  [[nodiscard]] bool listening() const { return state_ == State::Listening; }
-  [[nodiscard]] int action() const { return action_; }
+  [[nodiscard]] State state() const { return capture_state; }
+  [[nodiscard]] bool listening() const { return capture_state == State::Listening; }
+  [[nodiscard]] int action() const { return target_action; }
   [[nodiscard]] const std::optional<input::AnyInput> &pending() const {
-    return pending_;
+    return pending_binding;
   }
   [[nodiscard]] const std::vector<int> &conflicts() const {
-    return conflicts_;
+    return conflicting_actions;
   }
 
   // One captured input, from poll() or from a test / a game's own device.
   State feed(const input::AnyInput &binding, Mapping &mapping,
              Policy policy = Policy::Refuse) {
-    if (state_ != State::Listening)
-      return state_;
+    if (capture_state != State::Listening)
+      return capture_state;
     if (const auto *chord = std::get_if<input::KeyChord>(&binding);
         chord && chord->key == keys::ESCAPE) {
-      state_ = State::Cancelled;
-      return state_;
+      capture_state = State::Cancelled;
+      return capture_state;
     }
-    pending_ = binding;
-    conflicts_ = conflicts_for(mapping, action_, binding);
-    if (!conflicts_.empty() && policy == Policy::Refuse) {
-      state_ = State::Conflict;
-      return state_;
+    pending_binding = binding;
+    conflicting_actions = conflicts_for(mapping, target_action, binding);
+    if (!conflicting_actions.empty() && policy == Policy::Refuse) {
+      capture_state = State::Conflict;
+      return capture_state;
     }
     if (policy == Policy::Steal)
       remove_from_conflicts(mapping);
-    apply_binding(mapping, action_, binding);
-    state_ = State::Accepted;
-    return state_;
+    apply_binding(mapping, target_action, binding);
+    capture_state = State::Accepted;
+    return capture_state;
   }
 
   // The player saw the conflict and wants the key anyway.
   State confirm_steal(Mapping &mapping) {
-    if (state_ != State::Conflict || !pending_)
-      return state_;
+    if (capture_state != State::Conflict || !pending_binding)
+      return capture_state;
     remove_from_conflicts(mapping);
-    apply_binding(mapping, action_, *pending_);
-    conflicts_.clear();
-    state_ = State::Accepted;
-    return state_;
+    apply_binding(mapping, target_action, *pending_binding);
+    conflicting_actions.clear();
+    capture_state = State::Accepted;
+    return capture_state;
   }
 
   // Real devices. Keys first, then pad buttons, then a stick pushed past
@@ -124,8 +124,8 @@ struct Capture {
   // is the menu navigation that got here, not a choice.
   State poll(Mapping &mapping, Policy policy = Policy::Refuse,
              int gamepad_id = 0) {
-    if (state_ != State::Listening)
-      return state_;
+    if (capture_state != State::Listening)
+      return capture_state;
     if (input::is_key_pressed(keys::ESCAPE))
       return feed(input::KeyChord{keys::ESCAPE}, mapping, policy);
     for (int key : capturable_keys()) {
@@ -142,20 +142,20 @@ struct Capture {
       for (int axis = 0; axis < 6; ++axis)
         now[axis] = input::get_gamepad_axis_mvt(
             gamepad_id, static_cast<input::GamepadAxis>(axis));
-      if (!axes_primed_) {
-        axes_ = now;
-        axes_primed_ = true;
-        return state_;
+      if (!axes_primed) {
+        resting_axes = now;
+        axes_primed = true;
+        return capture_state;
       }
       for (int axis = 0; axis < 6; ++axis)
-        if (std::abs(axes_[axis]) < 0.3f && std::abs(now[axis]) > 0.6f)
+        if (std::abs(resting_axes[axis]) < 0.3f && std::abs(now[axis]) > 0.6f)
           return feed(input::GamepadAxisWithDir{
                           static_cast<input::GamepadAxis>(axis),
                           now[axis] < 0.f ? -1 : 1},
                       mapping, policy);
-      axes_ = now;
+      resting_axes = now;
     }
-    return state_;
+    return capture_state;
   }
 
   static const std::vector<int> &capturable_keys() {
@@ -180,20 +180,20 @@ struct Capture {
 
  private:
   void remove_from_conflicts(Mapping &mapping) {
-    if (!pending_)
+    if (!pending_binding)
       return;
-    for (int other : conflicts_) {
+    for (int other : conflicting_actions) {
       auto it = mapping.find(other);
       if (it != mapping.end())
-        std::erase(it->second, *pending_);
+        std::erase(it->second, *pending_binding);
     }
   }
-  int action_ = -1;
-  State state_ = State::Idle;
-  std::optional<input::AnyInput> pending_;
-  std::vector<int> conflicts_;
-  std::array<float, 6> axes_{};
-  bool axes_primed_ = false;
+  int target_action = -1;
+  State capture_state = State::Idle;
+  std::optional<input::AnyInput> pending_binding;
+  std::vector<int> conflicting_actions;
+  std::array<float, 6> resting_axes{};
+  bool axes_primed = false;
 };
 
 // "Space / Face down" -- every device the action is bound on, using the

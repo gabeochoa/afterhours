@@ -22,9 +22,9 @@ using ui_test::ImmTestHarness;
 
 namespace {
 
-const Color kDesk{92, 104, 114, 255};
-const Color kPage{247, 244, 237, 255};
-const Color kInk{38, 44, 54, 255};
+const Color DESK{92, 104, 114, 255};
+const Color PAGE{247, 244, 237, 255};
+const Color INK{38, 44, 54, 255};
 
 ComponentConfig menu_config(bool shadow, float width = 380.f,
                             float row_h = 46.f) {
@@ -42,7 +42,7 @@ ComponentConfig menu_config(bool shadow, float width = 380.f,
 
 void light_theme(ImmTestHarness &h) {
   h.context().theme.surface = Color{253, 253, 251, 255};
-  h.context().theme.font = kInk;
+  h.context().theme.font = INK;
   h.context().theme.font_muted = Color{105, 114, 126, 255};
 }
 
@@ -69,12 +69,12 @@ void document(ImmTestHarness &h) {
       ComponentConfig{}
           .with_size(ComponentSize{pixels(700.f), pixels(520.f)})
           .with_absolute_position(50.f, 40.f)
-          .with_custom_background(kPage)
+          .with_custom_background(PAGE)
           .without_border()
           .disable_rounded_corners()
           .with_skip_tabbing(true)
           .with_debug_name("page"));
-  label(h, 101, "Chapter four", 100.f, 74.f, 34.f, kInk);
+  label(h, 101, "Chapter four", 100.f, 74.f, 34.f, INK);
   label(h, 102, "The harbour had gone quiet by the time Mara", 100.f, 132.f,
         22.f, Color{74, 82, 94, 255});
   label(h, 103, "reached the end of the pier, and the only", 100.f, 168.f, 22.f,
@@ -93,7 +93,7 @@ std::optional<RGBACapture> render(ImmTestHarness &h, bool batched) {
   fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
   fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
   graphics::begin_frame();
-  graphics::clear_background(kDesk);
+  graphics::clear_background(DESK);
   if (batched)
     RenderBatched<ui_test::TestInputAction>{}.for_each_with_derived(
         h.root(), h.context(), fonts, 0.f);
@@ -237,7 +237,7 @@ TEST(popover_shadow_paints_behind_its_panel) {
             .with_transparent_bg()
             .without_border()
             .with_alignment(TextAlignment::Left)
-            .with_custom_text_color(kInk)
+            .with_custom_text_color(INK)
             .with_font_size(pixels(23.f))
             .with_skip_tabbing(true));
   auto cap = render(h, false);

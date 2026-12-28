@@ -147,13 +147,13 @@ namespace {
 using Action = ui_test::TestInputAction;
 namespace inj = testing::input_injector;
 
-constexpr uint8_t kShift = input::KeyChord::MOD_SHIFT;
+constexpr uint8_t SHIFT = input::KeyChord::MOD_SHIFT;
 #if defined(__APPLE__)
-constexpr uint8_t kPrimary = input::KeyChord::MOD_SUPER;
-constexpr int kPrimaryKey = keys::LEFT_SUPER;
+constexpr uint8_t PRIMARY = input::KeyChord::MOD_SUPER;
+constexpr int PRIMARY_KEY = keys::LEFT_SUPER;
 #else
-constexpr uint8_t kPrimary = input::KeyChord::MOD_CTRL;
-constexpr int kPrimaryKey = keys::LEFT_CONTROL;
+constexpr uint8_t PRIMARY = input::KeyChord::MOD_CTRL;
+constexpr int PRIMARY_KEY = keys::LEFT_CONTROL;
 #endif
 
 Entity &input_entity() {
@@ -294,7 +294,7 @@ struct TreeFixture {
 
   void hold(uint8_t modifiers, bool down) {
     const std::pair<uint8_t, int> mod_keys[] = {
-        {kShift, keys::LEFT_SHIFT}, {kPrimary, kPrimaryKey}};
+        {SHIFT, keys::LEFT_SHIFT}, {PRIMARY, PRIMARY_KEY}};
     for (auto [bit, key] : mod_keys) {
       if (!(modifiers & bit))
         continue;
@@ -480,16 +480,16 @@ TEST(tree_shift_extends_a_range_from_its_anchor) {
   f.state().expanded_nodes = {"src", "ui"};
   f.frame();
   f.press(keys::DOWN); // main.cpp becomes the anchor
-  f.press(keys::DOWN, kShift);
-  f.press(keys::DOWN, kShift);
+  f.press(keys::DOWN, SHIFT);
+  f.press(keys::DOWN, SHIFT);
   CHECK(f.state().cursor_node_id == "tree.h");
   CHECK(selection_is(f.state(), {"main.cpp", "ui", "tree.h"}));
   CHECK(f.state().selection_anchor_id == "main.cpp");
   CHECK(f.state().selected_node_id == "tree.h");
 
-  f.press(keys::UP, kShift); // the anchor held, so the range can shrink
+  f.press(keys::UP, SHIFT); // the anchor held, so the range can shrink
   CHECK(selection_is(f.state(), {"main.cpp", "ui"}));
-  f.press(keys::END, kShift);
+  f.press(keys::END, SHIFT);
   CHECK(f.state().selected_node_ids.size() == 7);
   CHECK(!f.state().is_selected("src"));
 
@@ -498,7 +498,7 @@ TEST(tree_shift_extends_a_range_from_its_anchor) {
   CHECK(f.state().selection_anchor_id == "src");
 
   // Shift+click reads the same anchor, and doesn't open what it lands on.
-  f.click_row("util.h", kShift);
+  f.click_row("util.h", SHIFT);
   CHECK(f.state().cursor_node_id == "util.h");
   CHECK(f.state().selected_node_ids.size() == 6);
   CHECK(f.state().is_expanded("ui"));
@@ -510,17 +510,17 @@ TEST(tree_primary_modifier_toggles_rows_one_at_a_time) {
   f.state().expanded_nodes = {"src"};
   f.frame();
   f.press(keys::DOWN);
-  f.press(keys::DOWN, kPrimary);
-  f.press(keys::DOWN, kPrimary);
+  f.press(keys::DOWN, PRIMARY);
+  f.press(keys::DOWN, PRIMARY);
   // The cursor walked to util.h and the selection didn't follow it.
   CHECK(f.state().cursor_node_id == "util.h");
   CHECK(selection_is(f.state(), {"main.cpp"}));
   CHECK(f.h.context().focus_id == f.row_entity("util.h")->id);
 
-  f.press(keys::SPACE, kPrimary);
+  f.press(keys::SPACE, PRIMARY);
   CHECK(selection_is(f.state(), {"main.cpp", "util.h"}));
   CHECK(f.state().selected_node_id == "util.h");
-  f.press(keys::SPACE, kPrimary);
+  f.press(keys::SPACE, PRIMARY);
   // Turning the primary off hands the job to a row that's still selected,
   // or is_selected would keep painting util.h.
   CHECK(selection_is(f.state(), {"main.cpp"}));
@@ -528,7 +528,7 @@ TEST(tree_primary_modifier_toggles_rows_one_at_a_time) {
   CHECK(!f.state().is_selected("util.h"));
 
   // Cmd/Ctrl+click on a closed folder selects it without opening it.
-  f.click_row("docs", kPrimary);
+  f.click_row("docs", PRIMARY);
   CHECK(selection_is(f.state(), {"main.cpp", "docs"}));
   CHECK(!f.state().is_expanded("docs"));
   f.click_row("README"); // plain click starts over
@@ -545,18 +545,18 @@ TEST(tree_single_select_is_what_it_was) {
 
   // Modifiers don't mean anything in Single mode: a Shift+click still
   // toggles and replaces, and the selection stays one id.
-  f.click_row("docs", kShift);
+  f.click_row("docs", SHIFT);
   CHECK(f.state().is_expanded("docs"));
   CHECK(selection_is(f.state(), {"docs"}));
-  f.click_row("guide.md", kPrimary);
+  f.click_row("guide.md", PRIMARY);
   CHECK(selection_is(f.state(), {"guide.md"}));
 
   f.frame();
   f.h.context().set_focus(f.row_entity("guide.md")->id);
-  f.press(keys::UP, kPrimary);
+  f.press(keys::UP, PRIMARY);
   CHECK(f.state().cursor_node_id == "docs");
   CHECK(selection_is(f.state(), {"docs"}));
-  f.press(keys::DOWN, kShift);
+  f.press(keys::DOWN, SHIFT);
   CHECK(selection_is(f.state(), {"guide.md"}));
 }
 
@@ -646,7 +646,7 @@ TEST(tree_custom_row_gets_the_cursor) {
   f.press(keys::DOWN);
   seen.clear();
   names.clear();
-  f.press(keys::DOWN, kPrimary); // cursor leaves the selection behind
+  f.press(keys::DOWN, PRIMARY); // cursor leaves the selection behind
   CHECK(names.size() == seen.size());
   for (size_t i = 0; i < names.size(); i++) {
     CHECK(seen[i].visible_index == static_cast<int>(i));
@@ -759,12 +759,12 @@ TEST(tree_keyboard_walk_screenshot) {
   f.press(keys::DOWN);  // Chapter 1
   f.press(keys::RIGHT); // open it where it stands
   f.press(keys::RIGHT); // Scene 1, and the anchor
-  f.press(keys::DOWN, kShift);
-  f.press(keys::DOWN, kShift);
-  f.press(keys::DOWN, kShift); // through Chapter 2's heading
-  f.press(keys::DOWN, kPrimary);
-  f.press(keys::DOWN, kPrimary);
-  f.press(keys::SPACE, kPrimary); // plus Scene 5, away from the range
+  f.press(keys::DOWN, SHIFT);
+  f.press(keys::DOWN, SHIFT);
+  f.press(keys::DOWN, SHIFT); // through Chapter 2's heading
+  f.press(keys::DOWN, PRIMARY);
+  f.press(keys::DOWN, PRIMARY);
+  f.press(keys::SPACE, PRIMARY); // plus Scene 5, away from the range
   CHECK(f.state().cursor_node_id == "Scene 5  What the tide took");
   CHECK(f.state().selected_node_ids.size() == 5);
   CHECK(f.state().selection_anchor_id == "Scene 5  What the tide took");

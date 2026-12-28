@@ -51,22 +51,22 @@ template <typename T> class Store {
   using MigrationFn = std::function<bool(json &)>;
 
   Store(int version, std::vector<SettingField<T>> fields)
-      : version_(version), fields_(std::move(fields)) {}
+      : schema_version(version), setting_fields(std::move(fields)) {}
 
   Store &migration(int from_version, MigrationFn fn) {
-    migrations_[from_version] = std::move(fn);
+    migrations[from_version] = std::move(fn);
     return *this;
   }
-  [[nodiscard]] int version() const { return version_; }
+  [[nodiscard]] int version() const { return schema_version; }
   // The whole document, unknown keys and bindings included.
-  json &document() { return document_; }
-  [[nodiscard]] const json &document() const { return document_; }
+  json &document() { return stored_document; }
+  [[nodiscard]] const json &document() const { return stored_document; }
 
   Result load(const std::filesystem::path &path, T &data) {
     std::ifstream in(path);
     if (!in) {
-      document_ = json::object();
-      raw_.clear();
+      stored_document = json::object();
+      raw_text.clear();
       return {Status::Missing, 0, "no settings file; defaults stand"};
     }
     std::string raw((std::istreambuf_iterator<char>(in)),
@@ -85,14 +85,14 @@ template <typename T> class Store {
         return {Status::Corrupt, 0, "_version is not an integer"};
       found = doc.at("_version").template get<int>();
     }
-    if (found > version_)
+    if (found > schema_version)
       return {Status::TooNew, found,
               "settings are from a newer build; left untouched"};
     if (found < 1)
       return {Status::Corrupt, found, "_version must be at least 1"};
-    for (int v = found; v < version_; ++v) {
-      const auto it = migrations_.find(v);
-      if (it == migrations_.end() || !it->second)
+    for (int v = found; v < schema_version; ++v) {
+      const auto it = migrations.find(v);
+      if (it == migrations.end() || !it->second)
         return {Status::Corrupt, found,
                 "no migration from version " + std::to_string(v)};
       if (!it->second(doc))
@@ -102,39 +102,39 @@ template <typename T> class Store {
     // Apply to a copy: a type error mid-table must not half-load a screen.
     T candidate = data;
     std::string error;
-    if (!settings_from_json(candidate, fields_, doc, &error))
+    if (!settings_from_json(candidate, setting_fields, doc, &error))
       return {Status::Corrupt, found, error};
     data = std::move(candidate);
-    document_ = doc;
-    raw_ = std::move(raw);
-    return {found == version_ ? Status::Ok : Status::Migrated, found, {}};
+    stored_document = doc;
+    raw_text = std::move(raw);
+    return {found == schema_version ? Status::Ok : Status::Migrated, found, {}};
   }
 
   bool save(const std::filesystem::path &path, const T &data) {
-    if (!document_.is_object())
-      document_ = json::object();
-    document_.update(settings_to_json(data, fields_));
-    document_["_version"] = version_;
-    std::string content = document_.dump(2);
-    if (!raw_.empty()) {
+    if (!stored_document.is_object())
+      stored_document = json::object();
+    stored_document.update(settings_to_json(data, setting_fields));
+    stored_document["_version"] = schema_version;
+    std::string content = stored_document.dump(2);
+    if (!raw_text.empty()) {
       // Comments and formatting elsewhere in the file are the player's.
       if (const std::string spliced =
-              settings_preserve::splice(raw_, document_);
+              settings_preserve::splice(raw_text, stored_document);
           !spliced.empty())
         content = spliced;
     }
     if (!files::write_string_atomic(path, content))
       return false;
-    raw_ = content;
+    raw_text = content;
     return true;
   }
 
  private:
-  int version_;
-  std::vector<SettingField<T>> fields_;
-  std::map<int, MigrationFn> migrations_;
-  json document_ = json::object();
-  std::string raw_;
+  int schema_version;
+  std::vector<SettingField<T>> setting_fields;
+  std::map<int, MigrationFn> migrations;
+  json stored_document = json::object();
+  std::string raw_text;
 };
 
 // Bindings in the same document, keyed by action NAME: reordering an action

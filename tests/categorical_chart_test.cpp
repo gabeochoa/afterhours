@@ -19,11 +19,11 @@ using namespace afterhours::ui::imm;
 
 namespace {
 
-const Color kGrid{1, 2, 3, 255};
-const Color kText{4, 5, 6, 255};
-const Color kA{200, 30, 30, 255};
-const Color kB{30, 30, 200, 255};
-constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+const Color GRID{1, 2, 3, 255};
+const Color TEXT{4, 5, 6, 255};
+const Color A{200, 30, 30, 255};
+const Color B{30, 30, 200, 255};
+constexpr double NAN_VALUE = std::numeric_limits<double>::quiet_NaN();
 
 bool same(const Color &c, const Color &wanted) {
   return c.r == wanted.r && c.g == wanted.g && c.b == wanted.b;
@@ -50,8 +50,8 @@ CategoricalSeries series_of(const std::string &name,
 CategoricalChartOptions options_for(CategoricalMark mark) {
   CategoricalChartOptions options;
   options.mark = mark;
-  options.grid_color = kGrid;
-  options.label_color = kText;
+  options.grid_color = GRID;
+  options.label_color = TEXT;
   options.show_legend = false;
   return options;
 }
@@ -82,7 +82,7 @@ std::vector<DrawCall> ops(ui_test::ImmTestHarness &h, const std::string &op,
 // than recomputed here, so a test can't agree with itself while disagreeing
 // with the drawing.
 RectangleType plot_of(ui_test::ImmTestHarness &h) {
-  const auto grid = ops(h, "line", kGrid);
+  const auto grid = ops(h, "line", GRID);
   if (grid.empty())
     return {};
   float top = grid.front().rect.y, bottom = top;
@@ -147,7 +147,7 @@ TEST(category_positions_for_lines_and_bars) {
 
 TEST(value_domain_keeps_zero_for_bars_and_room_for_constants) {
   std::optional<charts::ValueDomain> found;
-  for (const double v : {5., kNan, 15., std::numeric_limits<double>::infinity()})
+  for (const double v : {5., NAN_VALUE, 15., std::numeric_limits<double>::infinity()})
     charts::expand_value_domain(found, v);
   CHECK(found && found->low == 5 && found->high == 15);
 
@@ -166,7 +166,7 @@ TEST(value_domain_keeps_zero_for_bars_and_room_for_constants) {
   const auto huge = charts::finish_value_domain({1e308, 1e308}, false);
   CHECK(huge.low < huge.high);
   CHECK(std::isfinite(charts::value_fraction(1e308, huge)));
-  CHECK_APPROX(static_cast<float>(charts::value_fraction(kNan, bars)), 0.5f);
+  CHECK_APPROX(static_cast<float>(charts::value_fraction(NAN_VALUE, bars)), 0.5f);
   CHECK(charts::value_fraction(999, bars) == 1);
   CHECK(charts::value_fraction(-999, bars) == 0);
 }
@@ -224,13 +224,13 @@ TEST(grouped_bars_draw_side_by_side_from_the_zero_baseline) {
   ui_test::ImmTestHarness h;
   draw_chart(h,
              data_of({"Mon", "Tue", "Wed"},
-                     {series_of("Read", {10, -10, 20}, kA),
-                      series_of("Unread", {5, 5, 5}, kB)}),
+                     {series_of("Read", {10, -10, 20}, A),
+                      series_of("Unread", {5, 5, 5}, B)}),
              options_for(CategoricalMark::Bar));
   const RectangleType plot = plot_of(h);
   CHECK(plot.width > 0 && plot.height > 0);
-  const auto a = ops(h, "rectangle", kA);
-  const auto b = ops(h, "rectangle", kB);
+  const auto a = ops(h, "rectangle", A);
+  const auto b = ops(h, "rectangle", B);
   CHECK(a.size() == 3 && b.size() == 3);
   if (a.size() == 3 && b.size() == 3) {
     for (std::size_t i = 0; i < 3; ++i) {
@@ -249,7 +249,7 @@ TEST(grouped_bars_draw_side_by_side_from_the_zero_baseline) {
   }
   // Category labels are the labels, not numbers.
   std::set<std::string> texts;
-  for (const auto &call : ops(h, "text", kText))
+  for (const auto &call : ops(h, "text", TEXT))
     texts.insert(call.text);
   CHECK(texts.count("Mon") && texts.count("Tue") && texts.count("Wed"));
   CHECK(all_finite());
@@ -259,16 +259,16 @@ TEST(lines_dash_after_the_first_and_mark_their_points) {
   ui_test::ImmTestHarness h;
   draw_chart(h,
              data_of({"Mon", "Tue", "Wed", "Thu"},
-                     {series_of("Read", {1, 4, 2, 5}, kA),
-                      series_of("Unread", {5, 2, 4, 1}, kB)}),
+                     {series_of("Read", {1, 4, 2, 5}, A),
+                      series_of("Unread", {5, 2, 4, 1}, B)}),
              options_for(CategoricalMark::Line));
-  const auto solid = ops(h, "line", kA);
-  const auto dashed = ops(h, "line", kB);
+  const auto solid = ops(h, "line", A);
+  const auto dashed = ops(h, "line", B);
   CHECK(solid.size() == 3);        // one segment per joint
   CHECK(dashed.size() > 6);        // a dash pattern, not a line
-  CHECK(ops(h, "circle", kA).size() == 4);
-  CHECK(ops(h, "rectangle", kB).size() == 4); // squares
-  CHECK(ops(h, "circle", kB).empty());
+  CHECK(ops(h, "circle", A).size() == 4);
+  CHECK(ops(h, "rectangle", B).size() == 4); // squares
+  CHECK(ops(h, "circle", B).empty());
   for (const auto &segment : dashed) {
     const float length = std::hypot(segment.rect.width, segment.rect.height);
     CHECK(length <= 6.5f); // series 2 dashes are 6px
@@ -278,33 +278,33 @@ TEST(lines_dash_after_the_first_and_mark_their_points) {
 
 TEST(a_series_can_ask_for_its_own_dash_or_a_solid_line) {
   ui_test::ImmTestHarness h;
-  auto second = series_of("Unread", {5, 2, 4, 1}, kB);
+  auto second = series_of("Unread", {5, 2, 4, 1}, B);
   second.dash = std::pair{0.f, 0.f};
   second.point_mark = ChartPointMark::None;
   draw_chart(h,
              data_of({"Mon", "Tue", "Wed", "Thu"},
-                     {series_of("Read", {1, 4, 2, 5}, kA), second}),
+                     {series_of("Read", {1, 4, 2, 5}, A), second}),
              options_for(CategoricalMark::Line));
-  CHECK(ops(h, "line", kB).size() == 3);
-  CHECK(ops(h, "rectangle", kB).empty());
+  CHECK(ops(h, "line", B).size() == 3);
+  CHECK(ops(h, "rectangle", B).empty());
 }
 
 TEST(gaps_break_the_line_and_skip_the_bar) {
   {
     ui_test::ImmTestHarness h;
     draw_chart(h, data_of({"a", "b", "c", "d", "e"},
-                          {series_of("s", {1, 2, kNan, 4, 5}, kA)}),
+                          {series_of("s", {1, 2, NAN_VALUE, 4, 5}, A)}),
                options_for(CategoricalMark::Line));
     // Two runs of two points, and no segment reaching across the gap.
-    CHECK(ops(h, "line", kA).size() == 2);
-    CHECK(ops(h, "circle", kA).size() == 4);
+    CHECK(ops(h, "line", A).size() == 2);
+    CHECK(ops(h, "circle", A).size() == 4);
     CHECK(all_finite());
   }
   {
     ui_test::ImmTestHarness h;
-    draw_chart(h, data_of({"a", "b", "c"}, {series_of("s", {1, kNan, 3}, kA)}),
+    draw_chart(h, data_of({"a", "b", "c"}, {series_of("s", {1, NAN_VALUE, 3}, A)}),
                options_for(CategoricalMark::Bar));
-    CHECK(ops(h, "rectangle", kA).size() == 2);
+    CHECK(ops(h, "rectangle", A).size() == 2);
     CHECK(all_finite());
   }
 }
@@ -328,22 +328,22 @@ TEST(empty_single_and_ragged_data_dont_crash_or_draw_nan) {
   {
     ui_test::ImmTestHarness h;
     draw_chart(h, data_of({"Mon", "Tue"}, {}), empty_options);
-    CHECK(ops(h, "rectangle", kA).empty());
+    CHECK(ops(h, "rectangle", A).empty());
     CHECK(all_finite());
   }
   {
     // Series present, but every value a gap.
     ui_test::ImmTestHarness h;
-    draw_chart(h, data_of({"Mon"}, {series_of("s", {kNan}, kA)}), empty_options);
-    CHECK(ops(h, "rectangle", kA).empty());
+    draw_chart(h, data_of({"Mon"}, {series_of("s", {NAN_VALUE}, A)}), empty_options);
+    CHECK(ops(h, "rectangle", A).empty());
     CHECK(all_finite());
   }
   {
     // One category, one bar, in the middle.
     ui_test::ImmTestHarness h;
-    draw_chart(h, data_of({"Only"}, {series_of("s", {3}, kA)}), empty_options);
+    draw_chart(h, data_of({"Only"}, {series_of("s", {3}, A)}), empty_options);
     const RectangleType plot = plot_of(h);
-    const auto bars = ops(h, "rectangle", kA);
+    const auto bars = ops(h, "rectangle", A);
     CHECK(bars.size() == 1);
     if (bars.size() == 1)
       CHECK_APPROX(bars[0].rect.x + bars[0].rect.width / 2,
@@ -352,10 +352,10 @@ TEST(empty_single_and_ragged_data_dont_crash_or_draw_nan) {
   {
     // One point is a mark with no line to draw.
     ui_test::ImmTestHarness h;
-    draw_chart(h, data_of({"Only"}, {series_of("s", {3}, kA)}),
+    draw_chart(h, data_of({"Only"}, {series_of("s", {3}, A)}),
                options_for(CategoricalMark::Line));
-    CHECK(ops(h, "circle", kA).size() == 1);
-    CHECK(ops(h, "line", kA).empty());
+    CHECK(ops(h, "circle", A).size() == 1);
+    CHECK(ops(h, "line", A).empty());
     CHECK(all_finite());
   }
   {
@@ -363,17 +363,17 @@ TEST(empty_single_and_ragged_data_dont_crash_or_draw_nan) {
     ui_test::ImmTestHarness h;
     draw_chart(h,
                data_of({"a", "b", "c"},
-                       {series_of("short", {1}, kA),
-                        series_of("long", {1, 2, 3, 4, 5}, kB)}),
+                       {series_of("short", {1}, A),
+                        series_of("long", {1, 2, 3, 4, 5}, B)}),
                empty_options);
-    CHECK(ops(h, "rectangle", kA).size() == 1);
-    CHECK(ops(h, "rectangle", kB).size() == 3);
+    CHECK(ops(h, "rectangle", A).size() == 1);
+    CHECK(ops(h, "rectangle", B).size() == 3);
     CHECK(all_finite());
   }
   {
     // Constant and zero series keep a plot rather than dividing by zero.
     ui_test::ImmTestHarness h;
-    draw_chart(h, data_of({"a", "b"}, {series_of("s", {0, 0}, kA)}),
+    draw_chart(h, data_of({"a", "b"}, {series_of("s", {0, 0}, A)}),
                empty_options);
     CHECK(all_finite());
     CHECK(plot_of(h).height > 0);
@@ -392,10 +392,10 @@ TEST(drawn_axis_labels_never_overlap) {
   }
   const std::set<std::string> wanted(labels.begin(), labels.end());
   ui_test::ImmTestHarness h;
-  draw_chart(h, data_of(labels, {series_of("s", values, kA)}),
+  draw_chart(h, data_of(labels, {series_of("s", values, A)}),
              options_for(CategoricalMark::Bar), 340, 200);
   std::vector<std::pair<float, float>> intervals;
-  for (const auto &call : ops(h, "text", kText))
+  for (const auto &call : ops(h, "text", TEXT))
     if (wanted.count(call.text))
       intervals.push_back(
           {call.rect.x,
@@ -413,7 +413,7 @@ TEST(drawn_axis_labels_never_overlap) {
 
 TEST(the_draw_callback_shares_the_data_rather_than_copying_it) {
   auto data = data_of({"Mon", "Tue", "Wed"},
-                      {series_of("Read", {1, 2, 3}, kA)});
+                      {series_of("Read", {1, 2, 3}, A)});
   const std::weak_ptr<const CategoricalChartData> weak = data;
   const CategoricalSeries *series_address = data->series.data();
   ui_test::ImmTestHarness h;
@@ -431,7 +431,7 @@ TEST(the_draw_callback_shares_the_data_rather_than_copying_it) {
   if (held)
     CHECK(held->series.data() == series_address);
   h.render();
-  CHECK(ops(h, "rectangle", kA).size() == 3);
+  CHECK(ops(h, "rectangle", A).size() == 3);
 }
 
 TEST(the_legend_sample_carries_the_dash_and_the_mark) {
@@ -440,16 +440,16 @@ TEST(the_legend_sample_carries_the_dash_and_the_mark) {
   options.show_legend = true;
   draw_chart(h,
              data_of({"Mon", "Tue"},
-                     {series_of("Read", {1, 2}, kA),
-                      series_of("Unread", {2, 1}, kB)}),
+                     {series_of("Read", {1, 2}, A),
+                      series_of("Unread", {2, 1}, B)}),
              options);
   std::set<std::string> texts;
-  for (const auto &call : ops(h, "text", kText))
+  for (const auto &call : ops(h, "text", TEXT))
     texts.insert(call.text);
   CHECK(texts.count("Read") && texts.count("Unread"));
   // Two plot marks plus the one in the legend, for each series.
-  CHECK(ops(h, "circle", kA).size() == 3);
-  CHECK(ops(h, "rectangle", kB).size() == 3);
+  CHECK(ops(h, "circle", A).size() == 3);
+  CHECK(ops(h, "rectangle", B).size() == 3);
 }
 
 TEST(series_without_a_colour_get_the_palette) {

@@ -16,7 +16,7 @@ namespace {
 // Pharmasea mig-M09, repro-first: a settings column of fixed-size divs,
 // labels of very different lengths, TextAlignment::Left, and deliberately
 // no padding, justify, font-size, or inset overrides to lean on.
-const std::vector<std::string> kLabels{
+const std::vector<std::string> LABELS{
     "M",
     "Master",
     "Music volume",
@@ -35,9 +35,9 @@ TEST(left_aligned_divs_share_one_edge) {
                        .with_absolute_position(80, 60)
                        .with_flex_direction(FlexDirection::Column)
                        .with_transparent_bg());
-  for (size_t i = 0; i < kLabels.size(); ++i)
+  for (size_t i = 0; i < LABELS.size(); ++i)
     rows.push_back(&div(h.context(), mk(panel.ent(), static_cast<int>(i)),
-                        ComponentConfig{}.with_label(kLabels[i])
+                        ComponentConfig{}.with_label(LABELS[i])
                             .with_size({pixels(420), pixels(44)})
                             .with_alignment(TextAlignment::Left)
                             .with_custom_background(Color{38, 46, 66, 255}))
@@ -56,13 +56,13 @@ TEST(left_aligned_divs_share_one_edge) {
     if (!origin) continue;
     origins.push_back(origin->origin.x);
     printf("  %-44s rect %.1f,%.1f %.1fx%.1f text x %.2f font %.1f\n",
-           kLabels[i].c_str(), rect.x, rect.y, rect.width, rect.height,
+           LABELS[i].c_str(), rect.x, rect.y, rect.width, rect.height,
            origin->origin.x, origin->font_size);
     CHECK_APPROX(rect.x, rows[0]->get<UIComponent>().rect().x);
     CHECK_APPROX(rect.width, 420.f);
     CHECK(rows[i]->get<HasLabel>().alignment == TextAlignment::Left);
   }
-  CHECK(origins.size() == kLabels.size());
+  CHECK(origins.size() == LABELS.size());
   for (float x : origins) CHECK_APPROX(x, origins[0]);
 
   graphics::begin_frame();
@@ -114,13 +114,13 @@ TEST(settings_rows_under_grid_snap_share_the_edge_in_both_renderers) {
                        .with_absolute_position(73, 57)
                        .with_flex_direction(FlexDirection::Column)
                        .with_transparent_bg());
-  for (size_t i = 0; i < kLabels.size(); ++i) {
+  for (size_t i = 0; i < LABELS.size(); ++i) {
     auto row = div(h.context(), mk(panel.ent(), static_cast<int>(i)),
                    ComponentConfig{}.with_size({pixels(520), pixels(44)})
                        .with_flex_direction(FlexDirection::Row)
                        .with_transparent_bg());
     labels.push_back(&div(h.context(), mk(row.ent(), 0),
-                          ComponentConfig{}.with_label(kLabels[i])
+                          ComponentConfig{}.with_label(LABELS[i])
                               .with_size({pixels(300), pixels(44)})
                               .with_alignment(TextAlignment::Left)
                               .with_custom_background(Color{38, 46, 66, 255}))
