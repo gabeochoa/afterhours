@@ -502,9 +502,12 @@ inline void apply_render_layer(HasUIContext auto &ctx, Entity &entity,
   const int parent_layer = parent.get<UIComponent>().render_layer;
   // An offset is relative to the parent; otherwise inherit, so a child is at
   // least on its parent's layer.
-  const int layer = config.render_layer_offset != 0
-                        ? parent_layer + config.render_layer_offset
-                        : std::max(config.render_layer, parent_layer);
+  int layer = config.render_layer_offset != 0
+                  ? parent_layer + config.render_layer_offset
+                  : std::max(config.render_layer, parent_layer);
+  // Above siblings for paint/hit; explicit higher wins.
+  if (config.has_sticky())
+    layer = std::max(layer, parent_layer + 1);
   entity.get<UIComponent>().render_layer = layer;
   ctx.queue_render(RenderInfo{entity.id, layer});
 }
@@ -570,6 +573,21 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                entity.get<HasScrollView>().config_owned) {
       entity.removeComponentIfExists<HasScrollView>();
     }
+  }
+
+  // Overlay with no edge leaves existing sticky.
+  if (config.has_sticky()) {
+    auto *st = entity.toggleComponent<HasSticky>(true);
+    st->top = config.sticky_top;
+    st->bottom = config.sticky_bottom;
+    st->left = config.sticky_left;
+    st->right = config.sticky_right;
+    st->top_offset = config.sticky_top_offset;
+    st->bottom_offset = config.sticky_bottom_offset;
+    st->left_offset = config.sticky_left_offset;
+    st->right_offset = config.sticky_right_offset;
+  } else if (!overlay) {
+    entity.toggleComponent<HasSticky>(false);
   }
 
   if (config.draggable_children) {

@@ -264,6 +264,7 @@ inline std::vector<std::unique_ptr<SystemBase>> make_layout_systems() {
         std::make_unique<ui::PublishContextTheme<InputAction>>());
     systems.push_back(std::make_unique<ui::RunAutoLayout>());
     systems.push_back(std::make_unique<ui::MeasureScrollViews>());
+    systems.push_back(std::make_unique<ui::ApplyStickyChildren>());
     return systems;
 }
 
@@ -290,6 +291,7 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
     systems.push_back(
         std::make_unique<ui::HandleScrollInput<InputAction>>());
     systems.push_back(std::make_unique<ui::SyncScrollViews>());
+    systems.push_back(std::make_unique<ui::ApplyStickyChildren>());
     systems.push_back(
         std::make_unique<ui::CloseDropdownOnClickOutside<InputAction>>());
     systems.push_back(std::make_unique<ui::HandleDrags<InputAction>>());
@@ -302,6 +304,7 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
         std::make_unique<ui::ComputeVisualFocusId<InputAction>>());
     systems.push_back(
         std::make_unique<ui::RevealKeyboardFocus<InputAction>>());
+    systems.push_back(std::make_unique<ui::ApplyStickyChildren>());
     systems.push_back(
     std::make_unique<ui::EndUIContextManager<InputAction>>());
     return systems;
