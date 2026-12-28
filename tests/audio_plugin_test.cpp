@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <map>
 #include <set>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -56,6 +57,7 @@ Sound LoadSoundAlias(Sound src) {
 }
 void UnloadSoundAlias(Sound) {}
 void UnloadSound(Sound) {}
+bool IsAudioDeviceReady() { return true; }
 void SetSoundVolume(Sound s, float v) { sound_gains[s.frameCount] = v; }
 void SetSoundPan(Sound s, float p) { sound_pans[s.frameCount] = p; }
 void SetSoundPitch(Sound s, float p) { sound_pitches[s.frameCount] = p; }
@@ -207,8 +209,8 @@ int main() {
     check_near(sound_gains.at(sounds.get("beep_gen").frameCount), 0.8f,
                "generated sound got category gain at registration");
     auto direct = afterhours::load_sound_from_samples(samples, 44100, 1);
-    check(sounds.add("beep_direct", direct), "load_sound_from_samples + add");
-    check(afterhours::load_sound_from_samples({}, 44100).frameCount == 0,
+    check(sounds.add("beep_direct", std::move(direct)), "load_sound_from_samples + add");
+    check(afterhours::load_sound_from_samples({}, 44100).handle.frameCount == 0,
           "empty samples return an empty sound");
     Audio::clear_play_log();
     sounds.play("beep_gen");

@@ -7,7 +7,6 @@
 #include <cstdio>
 #include <vector>
 
-using afterhours::SoundType;
 using afterhours::InitAudioDevice;
 using afterhours::CloseAudioDevice;
 using afterhours::IsAudioDeviceReady;
@@ -35,18 +34,18 @@ int main() {
   SetMasterVolume(0.f);
   check(std::fabs(GetMasterVolume()) < 1e-6f, "master volume round-trips");
 
-  SoundType tone = synth::beep(440.f, 2.f);
-  afterhours::PlaySound(tone);
-  check(afterhours::IsSoundPlaying(tone), "a played sound is playing");
-  afterhours::PauseSound(tone);
-  check(!afterhours::IsSoundPlaying(tone), "a paused sound is not playing");
-  afterhours::ResumeSound(tone);
-  check(afterhours::IsSoundPlaying(tone), "a resumed sound plays again");
-  afterhours::SetSoundPitch(tone, 1.5f);
-  afterhours::SetSoundPan(tone, 0.25f);
-  check(afterhours::IsSoundPlaying(tone), "pitch and pan do not stop it");
-  afterhours::StopSound(tone);
-  check(!afterhours::IsSoundPlaying(tone), "a stopped sound is not playing");
+  afterhours::OwnedSound tone = synth::beep(440.f, 2.f);
+  afterhours::PlaySound(tone.handle);
+  check(afterhours::IsSoundPlaying(tone.handle), "a played sound is playing");
+  afterhours::PauseSound(tone.handle);
+  check(!afterhours::IsSoundPlaying(tone.handle), "a paused sound is not playing");
+  afterhours::ResumeSound(tone.handle);
+  check(afterhours::IsSoundPlaying(tone.handle), "a resumed sound plays again");
+  afterhours::SetSoundPitch(tone.handle, 1.5f);
+  afterhours::SetSoundPan(tone.handle, 0.25f);
+  check(afterhours::IsSoundPlaying(tone.handle), "pitch and pan do not stop it");
+  afterhours::StopSound(tone.handle);
+  check(!afterhours::IsSoundPlaying(tone.handle), "a stopped sound is not playing");
 
   const char *music_path = "/tmp/afterhours_music_stream_wrappers_test.wav";
   std::vector<float> music_samples(44100, 0.1f);
@@ -75,7 +74,7 @@ int main() {
   afterhours::UnloadMusicStream(music);
   std::remove(music_path);
 
-  afterhours::UnloadSound(tone);
+  tone.reset();
   CloseAudioDevice();
   check(!IsAudioDeviceReady(), "closing the device is visible");
 
