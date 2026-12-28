@@ -3306,7 +3306,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             }
             instances.push_back(instance);
           };
-          float prefix_w = 0.f;          for (size_t i = 0; i < units.spans.size(); ++i) {
+          for (size_t i = 0; i < units.spans.size(); ++i) {
             const UnitSpan &sp = units.spans[i];
             if (sp.begin > prev_end)
               prefix_w += measure_text(font, hasLabel.label.substr(prev_end, sp.begin - prev_end).c_str(),
