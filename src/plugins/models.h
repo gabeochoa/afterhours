@@ -35,6 +35,7 @@
 #include "color.h"
 #include "eye_position.h"
 #include "math3d.h"
+#include "shaders_generated.h"
 
 namespace afterhours {
 
@@ -65,22 +66,7 @@ struct Bounds {
 // It may declare its own uniforms; `camPos` (the camera, in world space) is
 // always declared for it. DEFAULT_LIGHTING is one directional light, ambient,
 // and linear distance fog, driven by a Lighting through apply_lighting().
-inline const char *DEFAULT_LIGHTING = R"(
-uniform vec3 lightDir;     // direction the light travels, world space
-uniform vec3 lightColor;
-uniform vec3 ambientColor;
-uniform vec3 fogColor;
-uniform float fogNear;     // fog starts here...
-uniform float fogFar;      // ...and is solid here; fogFar <= fogNear is off
-vec3 lighting(vec3 albedo, vec3 world_pos, vec3 world_normal) {
-  float diffuse = max(dot(world_normal, -normalize(lightDir)), 0.0);
-  vec3 lit = albedo * (ambientColor + lightColor * diffuse);
-  if (fogFar <= fogNear) return lit;
-  float fog = clamp((distance(world_pos, camPos) - fogNear) / (fogFar - fogNear),
-                    0.0, 1.0);
-  return mix(lit, fogColor, fog);
-}
-)";
+inline const char *DEFAULT_LIGHTING = shaders::DEFAULT_LIGHTING;
 
 // Values for DEFAULT_LIGHTING's uniforms.
 struct Lighting {
@@ -166,26 +152,8 @@ inline void set_model_shader(ModelType &model, ShaderType shader) {
 // as the default. GLSL 330: desktop GL only. The caller unloads it with
 // raylib::UnloadShader.
 inline ShaderType load_instancing_shader() {
-  const char *vs = R"(#version 330
-in vec3 vertexPosition;
-in vec2 vertexTexCoord;
-in mat4 instanceTransform;
-in vec4 instanceTint;
-uniform mat4 mvp;
-out vec2 fragTexCoord;
-out vec4 fragTint;
-void main() {
-  fragTexCoord = vertexTexCoord;
-  fragTint = instanceTint;
-  gl_Position = mvp * instanceTransform * vec4(vertexPosition, 1.0);
-})";
-  const char *fs = R"(#version 330
-in vec2 fragTexCoord;
-in vec4 fragTint;
-uniform sampler2D texture0;
-uniform vec4 colDiffuse;
-out vec4 finalColor;
-void main() { finalColor = texture(texture0, fragTexCoord) * colDiffuse * fragTint; })";
+  const char *vs = shaders::MODELS_INSTANCING_VS;
+  const char *fs = shaders::MODELS_INSTANCING_FS;
   ShaderType shader = graphics::load_shader_from_memory_named(
       "afterhours.instancing_shader", vs, fs);
   // raylib 5.5 looks the instance attribute up under MATRIX_MODEL; 5.6 moves
@@ -201,39 +169,9 @@ void main() { finalColor = texture(texture0, fragTexCoord) * colDiffuse * fragTi
 // DEFAULT_LIGHTING). Put it on a model with set_model_shader; call
 // apply_lighting (or set your own uniforms) before drawing.
 inline ShaderType load_lit_shader(const char *lighting = DEFAULT_LIGHTING) {
-  const char *vs = R"(#version 330
-in vec3 vertexPosition;
-in vec2 vertexTexCoord;
-in vec3 vertexNormal;
-in vec4 vertexColor;
-uniform mat4 mvp;
-uniform mat4 matModel;
-uniform mat4 matNormal;
-out vec3 fragPos;
-out vec3 fragNormal;
-out vec2 fragTexCoord;
-out vec4 fragColor;
-void main() {
-  fragPos = (matModel * vec4(vertexPosition, 1.0)).xyz;
-  fragNormal = normalize(mat3(matNormal) * vertexNormal);
-  fragTexCoord = vertexTexCoord;
-  fragColor = vertexColor;
-  gl_Position = mvp * vec4(vertexPosition, 1.0);
-})";
-  std::string fs = std::string(R"(#version 330
-in vec3 fragPos;
-in vec3 fragNormal;
-in vec2 fragTexCoord;
-in vec4 fragColor;
-uniform sampler2D texture0;
-uniform vec4 colDiffuse;
-uniform vec3 camPos;
-out vec4 finalColor;
-)") + lighting + R"(
-void main() {
-  vec4 albedo = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
-  finalColor = vec4(lighting(albedo.rgb, fragPos, normalize(fragNormal)), albedo.a);
-})";
+  const char *vs = shaders::MODELS_LIT_VS;
+  std::string fs = std::string(shaders::MODELS_LIT_FS_HEAD) + lighting +
+                   shaders::MODELS_LIT_FS_BODY;
   ShaderType shader = graphics::load_shader_from_memory_named(
       "afterhours.lit_shader", vs, fs.c_str());
   if (!graphics::is_shader_valid(shader))
