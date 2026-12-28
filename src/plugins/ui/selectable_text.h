@@ -15,6 +15,10 @@ namespace afterhours {
 namespace ui {
 
 struct HasSelectableText : BaseComponent {
+  // Kept for callers that read it, but neither selection painting nor a
+  // drag fills it any more: both ask label_layout.h for the lines the
+  // renderers drew, because this cache could only ever describe plain
+  // text at one size.
   text_input::TextLayoutCache layout;
   std::string cached_text;
   float cached_wrap_width = -1.f;
