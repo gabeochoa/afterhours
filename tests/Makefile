@@ -63,6 +63,9 @@ $(shell mkdir -p $(OUT))
 ALL_TESTS := \
 	prompt_bar_test \
 	subtree_rotation_test \
+	offscreen_layer_test \
+	subtree_texture_test \
+	rounded_clip_test \
 	window_events_test \
 	text_input_no_host_enum_test \
 	scroll_logical_anchor_test \
@@ -521,6 +524,7 @@ ALL_TESTS += sokol_math3d_test
 ALL_TESTS += sokol_low_level_draw_test
 ALL_TESTS += sokol_vao_test
 ALL_TESTS += sokol_rounded_outline_mask_test
+ALL_TESTS += sokol_rounded_clip_test
 # Own process: the Metal backend cannot be re-initialised, so this cannot be a
 # section of sokol_blend_test.
 ALL_TESTS += sokol_hidpi_test
@@ -594,6 +598,9 @@ RAYLIB_TESTS := \
 	blur_shader_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
+	offscreen_layer_test \
+	subtree_texture_test \
+	rounded_clip_test \
 	clipboard_test \
 	mk_cost_test \
 	capture_perf_test \
@@ -878,6 +885,10 @@ $(OUT)/sokol_rounded_outline_mask_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_rounded_outline_mask_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_rounded_outline_mask_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_rounded_outline_mask_test: ../src/backends/sokol/drawing_helpers.h ../src/plugins/ui/rounded_corners.h
+$(OUT)/sokol_rounded_clip_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_rounded_clip_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_rounded_clip_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_rounded_clip_test: ../src/rounded_clip.h ../src/plugins/ui/rendering.h ../src/plugins/ui/render_primitives.h
 $(OUT)/sokol_hidpi_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_hidpi_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_hidpi_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)

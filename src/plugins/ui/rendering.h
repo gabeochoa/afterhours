@@ -6,10 +6,12 @@
 #include <cmath>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "../../drawing_helpers.h"
 #include "../../ecs.h"
+#include "../../offscreen_layer.h"
 #include "../../font_helper.h"
 #include "../../logging.h"
 #include "inline_objects.h"
@@ -614,6 +616,62 @@ inline void collect_over_paint(RenderCommandBuffer &buffer, const OverPaint &pai
                     paint.entity_id, world.rotation, world.rot_center.x,
                     world.rot_center.y);
   if (clipped) buffer.add_scissor_end(paint.layer, paint.entity_id);
+}
+
+// Which commands paint inside which rounded clip. A command belongs to
+// the nearest rounded ancestor that is itself painting; a nested card is
+// its outer card's content and its own children's container. Commands are
+// already in paint order, and each clip keeps that order inside itself.
+struct RoundedClipTree {
+  std::unordered_map<size_t, RoundedClipShape> shapes;
+  std::unordered_map<size_t, std::vector<size_t>> content;
+  std::unordered_set<size_t> claimed;
+  [[nodiscard]] bool empty() const { return shapes.empty(); }
+};
+
+template <typename InputAction>
+inline RoundedClipTree prepare_rounded_clips(const UIContext<InputAction> &context) {
+  RoundedClipTree tree;
+  for (size_t i = 0; i < context.render_cmds.size(); ++i) {
+    auto opt = UICollectionHolder::getEntityForID(context.render_cmds[i].id);
+    if (!opt.valid() || is_hidden_for_render(opt.asE()))
+      continue;
+    // Before the shape, not during the container's own paint: an
+    // auto-overflow view only knows it clips once its content is measured.
+    update_scroll_view_content_size(opt.asE());
+    if (auto shape = rounded_clip_shape(opt.asE()))
+      tree.shapes.emplace(i, *shape);
+  }
+  if (tree.shapes.empty())
+    return tree;
+  std::unordered_map<EntityID, size_t> index_of;
+  for (size_t i = 0; i < context.render_cmds.size(); ++i)
+    index_of.emplace(context.render_cmds[i].id, i);
+  for (size_t i = 0; i < context.render_cmds.size(); ++i) {
+    auto opt = UICollectionHolder::getEntityForID(context.render_cmds[i].id);
+    if (!opt.valid() || !opt.asE().template has<UIComponent>())
+      continue;
+    EntityID pid = opt.asE().template get<UIComponent>().parent;
+    for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
+      if (const auto found = index_of.find(pid);
+          found != index_of.end() && tree.shapes.contains(found->second)) {
+        tree.content[found->second].push_back(i);
+        tree.claimed.insert(i);
+        break;
+      }
+      auto parent = UICollectionHolder::getEntityForID(pid);
+      if (!parent.valid() || !parent.asE().template has<UIComponent>())
+        break;
+      pid = parent.asE().template get<UIComponent>().parent;
+    }
+  }
+  // A card with nothing painting inside it needs no target.
+  for (auto it = tree.shapes.begin(); it != tree.shapes.end();)
+    if (!tree.content.contains(it->first))
+      it = tree.shapes.erase(it);
+    else
+      ++it;
+  return tree;
 }
 
 } // namespace detail
@@ -1647,10 +1705,12 @@ draw_texture_in_rect(texture_manager::Texture texture, RectangleType rect,
 
 namespace detail {
 
-template <typename InputAction, typename Draw>
+template <typename InputAction, typename Draw, typename Skip>
 void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
-                           size_t end, Draw draw) {
+                           size_t end, Draw draw, Skip skip) {
   for (size_t index = begin; index < end; ++index) {
+    if (skip(index))
+      continue;
     const auto &cmd = context.render_cmds[index];
     auto owner = UICollectionHolder::getEntityForID(cmd.id);
     if (!owner.valid()) continue;
@@ -1681,6 +1741,13 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
     if (scroll.vertical_enabled) draw_axis(true);
     if (scroll.horizontal_enabled) draw_axis(false);
   }
+}
+
+template <typename InputAction, typename Draw>
+void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
+                           size_t end, Draw draw) {
+  draw_layer_scrollbars(context, begin, end, draw,
+                        [](size_t) { return false; });
 }
 
 }
@@ -2547,6 +2614,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
+    const auto clips = detail::prepare_rounded_clips(context);
     const auto scrollbar = [](const RenderInfo &cmd, RectangleType rect,
                               ColorType color, bool has_clip, RectangleType clip) {
       capture::Scope attribute(cmd.id, cmd.layer);
@@ -2556,34 +2624,182 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
       if (has_clip) end_scissor_mode();
     };
-    size_t layer_begin = 0;
     int cursor_to_set = 0; // Default cursor
-    for (size_t index = 0; index < context.render_cmds.size(); ++index) {
+    // One command, its clipped content, then what paints over it. The
+    // container's own focus ring and over-paint stay outside its clip --
+    // a ring is around the card -- while a descendant's are inside, where
+    // the corners can cut them.
+    const std::function<void(size_t)> paint = [&](size_t index) {
       const auto &cmd = context.render_cmds[index];
-      if (cmd.layer != context.render_cmds[layer_begin].layer) {
-        detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar);
-        layer_begin = index;
-      }
-      auto id = cmd.id;
-      OptEntity opt_ent = UICollectionHolder::getEntityForID(id);
-      if (opt_ent.valid()) {
-        Entity &ent = opt_ent.asE();
+      if (auto opt = UICollectionHolder::getEntityForID(cmd.id); opt.valid()) {
+        Entity &ent = opt.asE();
         capture::Scope attribute(ent.id, cmd.layer);
         render(context, font_manager, ent);
-        if (context.is_hot(ent.id) && ent.has<HasCursor>()) {
+        if (context.is_hot(ent.id) && ent.has<HasCursor>())
           cursor_to_set = to_cursor_id(ent.get<HasCursor>().cursor);
-        }
+      }
+      if (const auto shape = clips.shapes.find(index);
+          shape != clips.shapes.end()) {
+        with_rounded_clip(shape->second, [&] {
+          for (const size_t child : clips.content.at(index))
+            paint(child);
+          // The bars belong to the content they scroll, corners included.
+          detail::draw_layer_scrollbars(context, index, index + 1, scrollbar);
+          for (const size_t child : clips.content.at(index))
+            if (!clips.shapes.contains(child))
+              detail::draw_layer_scrollbars(context, child, child + 1,
+                                            scrollbar);
+        });
       }
       if (focus_paint && focus_paint->after_command == index)
         detail::draw_focus_paint(*focus_paint);
       for (const auto &over : over_paints)
         if (over.after_command == index) detail::draw_over_paint(over);
+    };
+    const auto in_clip = [&](size_t index) {
+      return clips.claimed.contains(index) || clips.shapes.contains(index);
+    };
+    size_t layer_begin = 0;
+    for (size_t index = 0; index < context.render_cmds.size(); ++index) {
+      const auto &cmd = context.render_cmds[index];
+      if (cmd.layer != context.render_cmds[layer_begin].layer) {
+        detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar,
+                                      in_clip);
+        layer_begin = index;
+      }
+      if (!clips.claimed.contains(index))
+        paint(index);
     }
-    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
+    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar, in_clip);
     set_mouse_cursor(cursor_to_set);
     context.render_cmds.clear();
   }
 };
+
+// Render one subtree into rt with the subtree root at the texture origin.
+//
+// The subtree is detached for the pass, the way draw_drag_preview detaches
+// its source: the root's parent is cut, its visibility forced, and its
+// effective opacity baked into the root. Ancestor clip, scroll, hidden
+// state and world transforms therefore cannot leak into the texture (a
+// hidden subtree still renders), while transforms, clips and scrolls
+// inside the subtree keep working. Painting goes through
+// RenderImm::for_each_with_derived over the subtree's own render_cmds, so
+// render-layer ordering, focus and over-paints, and scrollbars match the
+// main frame instead of plain document order. The texture is cleared
+// transparent and painted with separate blend factors, so no stale pixels
+// from a previous occupant survive and translucent content keeps its alpha
+// instead of squaring it. Everything detached or moved is restored before
+// returning, including the context's render_cmds.
+template <typename InputAction>
+void render_subtree_to_texture(RenderImm<InputAction> &renderer,
+                               UIContext<InputAction> &context,
+                               FontManager &font_manager, Entity &root,
+                               graphics::RenderTextureType &rt) {
+  if (!root.has<UIComponent>())
+    return;
+  const RectangleType root_rect = root.get<UIComponent>().rect();
+  const Vector2Type offset{-root_rect.x, -root_rect.y};
+
+  // Collect the subtree in document (pre-order) order.
+  std::vector<EntityID> subtree_ids;
+  std::set<EntityID> in_subtree;
+  const auto collect = [&](auto &&self, Entity &entity) -> void {
+    if (!in_subtree.insert(entity.id).second)
+      return;
+    subtree_ids.push_back(entity.id);
+    for (auto id : entity.get<UIComponent>().children) {
+      auto child = UICollectionHolder::getEntityForID(id);
+      if (child && child.asE().has<UIComponent>())
+        self(self, child.asE());
+    }
+  };
+  collect(collect, root);
+
+  // The subtree's paint commands: the context's, filtered to the subtree,
+  // carrying the layers layout assigned. After a main render the context
+  // list is drained, so fall back to document order at each entity's
+  // render_layer -- the order queue_render would have produced.
+  std::vector<RenderInfo> subtree_cmds;
+  for (const auto &cmd : context.render_cmds) {
+    if (in_subtree.contains(cmd.id))
+      subtree_cmds.push_back(cmd);
+  }
+  if (subtree_cmds.empty()) {
+    for (auto id : subtree_ids) {
+      auto ent = UICollectionHolder::getEntityForID(id);
+      subtree_cmds.push_back(
+          RenderInfo{id, ent.asE().get<UIComponent>().render_layer});
+    }
+  }
+
+  TextureModeScope target(rt);
+  if (!target.active())
+    return;
+  ::afterhours::detail::clear_layer_background(colors::transparent());
+
+  // Detach the root (preserving its effective opacity, which the parent
+  // chain contributed) and shift the subtree to the texture origin.
+  const float effective_opacity = detail::compute_effective_opacity(root);
+  const bool had_opacity = root.has<HasOpacity>();
+  const float original_opacity =
+      had_opacity ? root.get<HasOpacity>().value : 1.f;
+  root.addComponentIfMissing<HasOpacity>().value = effective_opacity;
+  auto &root_cmp = root.get<UIComponent>();
+  const EntityID parent = root_cmp.parent;
+  const bool root_should_hide = root_cmp.should_hide;
+  const bool root_had_should_hide = root.has<ShouldHide>();
+  if (root_had_should_hide)
+    root.removeComponent<ShouldHide>();
+  root_cmp.parent = -1;
+  root_cmp.should_hide = false;
+
+  struct SavedLayout {
+    EntityID id;
+    decltype(UIComponent::computed_rel) position;
+    bool was_rendered_to_screen;
+  };
+  std::vector<SavedLayout> saved;
+  saved.reserve(subtree_ids.size());
+  for (auto id : subtree_ids) {
+    auto ent = UICollectionHolder::getEntityForID(id);
+    auto &cmp = ent.asE().get<UIComponent>();
+    saved.push_back(SavedLayout{id, cmp.computed_rel,
+                                cmp.was_rendered_to_screen});
+    cmp.computed_rel[Axis::X] += offset.x;
+    cmp.computed_rel[Axis::Y] += offset.y;
+    // A hidden or never-screen-rendered subtree has this clear, which
+    // would make draw_layer_scrollbars skip its scrollbars.
+    cmp.was_rendered_to_screen = true;
+  }
+
+  std::vector<RenderInfo> saved_cmds;
+  saved_cmds.swap(context.render_cmds);
+  context.render_cmds = std::move(subtree_cmds);
+  {
+    blend_separate_scope layer_blend(blend::Separate{});
+    renderer.for_each_with_derived(root, context, font_manager, 0.f);
+  }
+  context.render_cmds.swap(saved_cmds);
+
+  for (const auto &entry : saved) {
+    auto ent = UICollectionHolder::getEntityForID(entry.id);
+    if (!ent)
+      continue;
+    Entity &entity = ent.asE();
+    auto &cmp = entity.get<UIComponent>();
+    cmp.computed_rel = entry.position;
+    cmp.was_rendered_to_screen = entry.was_rendered_to_screen;
+  }
+  root_cmp.parent = parent;
+  root_cmp.should_hide = root_should_hide;
+  if (root_had_should_hide)
+    root.addComponent<ShouldHide>();
+  if (had_opacity)
+    root.get<HasOpacity>().value = original_opacity;
+  else
+    root.removeComponent<HasOpacity>();
+}
 
 // Batched renderer system - collects render commands into a buffer
 // then executes them all at once for better batching opportunities
@@ -3497,40 +3713,76 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // Collect all commands
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
-    const auto scrollbar = [&](const RenderInfo &cmd, RectangleType rect,
-                               ColorType color, bool has_clip, RectangleType clip) {
-      if (has_clip)
-        buffer.add_scissor_start(static_cast<int>(clip.x), static_cast<int>(clip.y),
-                                 static_cast<int>(clip.width), static_cast<int>(clip.height),
-                                 cmd.layer, cmd.id);
-      buffer.add_rounded_rectangle(rect, color, 1.f, 6, std::bitset<4>().set(),
-                                   cmd.layer, cmd.id);
-      if (has_clip) buffer.add_scissor_end(cmd.layer, cmd.id);
+    const auto clips = detail::prepare_rounded_clips(context);
+    // The layer is the caller's, not the command's: everything inside a
+    // clip carries its container's, or sorting the buffer by layer would
+    // lift content out from between the clip's two commands.
+    const auto scrollbar_at = [&](int layer) {
+      return [&, layer](const RenderInfo &cmd, RectangleType rect,
+                        ColorType color, bool has_clip, RectangleType clip) {
+        if (has_clip)
+          buffer.add_scissor_start(static_cast<int>(clip.x), static_cast<int>(clip.y),
+                                   static_cast<int>(clip.width), static_cast<int>(clip.height),
+                                   layer, cmd.id);
+        buffer.add_rounded_rectangle(rect, color, 1.f, 6, std::bitset<4>().set(),
+                                     layer, cmd.id);
+        if (has_clip) buffer.add_scissor_end(layer, cmd.id);
+      };
+    };
+    int cursor_to_set = 0;
+    const std::function<void(size_t, int)> collect_at = [&](size_t index,
+                                                            int layer) {
+      const auto &cmd = context.render_cmds[index];
+      if (auto opt = UICollectionHolder::getEntityForID(cmd.id); opt.valid()) {
+        Entity &ent = opt.asE();
+        collect(buffer, context, font_manager, ent, layer);
+        if (context.is_hot(ent.id) && ent.has<HasCursor>())
+          cursor_to_set = to_cursor_id(ent.get<HasCursor>().cursor);
+      }
+      if (const auto shape = clips.shapes.find(index);
+          shape != clips.shapes.end()) {
+        buffer.add_rounded_clip_start(shape->second, layer, cmd.id);
+        for (const size_t child : clips.content.at(index))
+          collect_at(child, layer);
+        detail::draw_layer_scrollbars(context, index, index + 1,
+                                      scrollbar_at(layer));
+        for (const size_t child : clips.content.at(index))
+          if (!clips.shapes.contains(child))
+            detail::draw_layer_scrollbars(context, child, child + 1,
+                                          scrollbar_at(layer));
+        buffer.add_rounded_clip_end(layer, cmd.id);
+      }
+      if (focus_paint && focus_paint->after_command == index) {
+        auto paint = *focus_paint;
+        paint.layer = layer;
+        detail::collect_focus_paint(buffer, paint);
+      }
+      for (const auto &over : over_paints)
+        if (over.after_command == index) {
+          auto paint = over;
+          paint.layer = layer;
+          detail::collect_over_paint(buffer, paint);
+        }
+    };
+    const auto in_clip = [&](size_t index) {
+      return clips.claimed.contains(index) || clips.shapes.contains(index);
     };
     size_t layer_begin = 0;
-    int cursor_to_set = 0; // Default cursor
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
       const auto &cmd = context.render_cmds[index];
       if (cmd.layer != context.render_cmds[layer_begin].layer) {
-        detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar);
+        detail::draw_layer_scrollbars(
+            context, layer_begin, index,
+            scrollbar_at(context.render_cmds[layer_begin].layer), in_clip);
         layer_begin = index;
       }
-      auto id = cmd.id;
-      auto layer = cmd.layer;
-      OptEntity opt_ent = UICollectionHolder::getEntityForID(id);
-      if (opt_ent.valid()) {
-        Entity &ent = opt_ent.asE();
-        collect(buffer, context, font_manager, ent, layer);
-        if (context.is_hot(ent.id) && ent.has<HasCursor>()) {
-          cursor_to_set = to_cursor_id(ent.get<HasCursor>().cursor);
-        }
-      }
-      if (focus_paint && focus_paint->after_command == index)
-        detail::collect_focus_paint(buffer, *focus_paint);
-      for (const auto &over : over_paints)
-        if (over.after_command == index) detail::collect_over_paint(buffer, over);
+      if (!clips.claimed.contains(index))
+        collect_at(index, cmd.layer);
     }
-    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
+    if (!context.render_cmds.empty())
+      detail::draw_layer_scrollbars(
+          context, layer_begin, context.render_cmds.size(),
+          scrollbar_at(context.render_cmds[layer_begin].layer), in_clip);
     set_mouse_cursor(cursor_to_set);
     context.render_cmds.clear();
 

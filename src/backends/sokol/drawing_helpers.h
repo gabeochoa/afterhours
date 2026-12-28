@@ -2,7 +2,10 @@
 #pragma once
 
 #include "../../blend.h"
+#include "../../draw_transform.h"
+#include "../../rounded_rect.h"
 
+#include <array>
 #include <bitset>
 #include <algorithm>
 #include <cmath>
@@ -682,12 +685,14 @@ inline void draw_text_pro(const afterhours::Font font, const char *content,
 // sokol has no rlSetBlendMode, so each mode is its own pipeline. Skipped when
 namespace detail_lowlevel {
 void apply_state_pipeline();
+sgl_pipeline current_blend_pipeline();
 } // namespace detail_lowlevel
 
 // already active: a pipeline swap breaks the batch.
 inline void apply_blend_separate(const blend::Separate &separate) {
   (void)separate;
-  detail_lowlevel::apply_state_pipeline();
+  graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  sgl_load_pipeline(detail_lowlevel::current_blend_pipeline());
 }
 
 inline void set_blend_mode(blend::Mode mode) {
@@ -705,7 +710,7 @@ inline void set_blend_mode(blend::Mode mode) {
     return;
   blend::detail::current_mode() = mode;
   blend::detail::transition_count()++;
-  detail_lowlevel::apply_state_pipeline();
+  sgl_load_pipeline(detail_lowlevel::current_blend_pipeline());
 }
 
 inline void set_blend_mode_separate(const blend::Separate &separate) {
@@ -762,19 +767,100 @@ struct blend_separate_scope {
 inline void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_shader_mode(shader); }
 inline void end_shader_mode() { graphics::end_shader_mode(); }
 
+// Stack of active render targets so texture modes can nest: ending an inner
+// mode resumes the outer pass (LOAD preserves what it already drew). A frame
+// holds a pointer to the caller's render texture plus the color view that
+// was activated for it: a by-value copy taken before activation goes stale
+// (activation writes sgl_ctx_id back into the caller's rt, and a resize or
+// unload replaces its ids), so resume re-reads the rt and drops the frame if
+// its identity changed instead of binding destroyed views. `scissor` and
+// `camera_depth` snapshot the suspended frame's state; `push_ctx_id` records
+// which sgl context the modelview push at this frame's begin landed on, so
+// resume pops exactly the pushes that stack holds.
+struct TextureModeFrame {
+  graphics::RenderTextureType *rt;
+  std::uint32_t color_view_id;
+  std::uint32_t sgl_ctx_id = 0;
+  std::uint32_t push_ctx_id = 0;
+  std::optional<std::array<int, 4>> scissor;
+  int camera_depth = 0;
+};
+
+inline std::vector<TextureModeFrame> &texture_mode_stack() {
+  static std::vector<TextureModeFrame> stack;
+  return stack;
+}
+
+// The scissor rect begin_scissor_mode last set, in logical coords; empty
+// means the full target. Tracked so a suspended texture frame can restore
+// its scissor on resume (a fresh pass starts with a full scissor).
+inline std::optional<std::array<int, 4>> &current_scissor() {
+  return draw_transform_detail::scissor();
+}
+
+inline float current_target_scale();
+
 inline void begin_scissor_mode(int x, int y, int w, int h) {
-  // Scissor operates in framebuffer pixels; scale logical coords by DPI.
-  float dpi = graphics::metal_detail::dpi_scale();
+  current_scissor() = std::array<int, 4>{x, y, w, h};
+  // Framebuffer pixels: the DPI in a window, and the detour's own scale
+  // and origin inside one (draw_transform.h).
+  const auto transform = draw_transform_detail::current();
+  const float scale = current_target_scale();
   sgl_scissor_rect(
-      static_cast<int>(static_cast<float>(x) * dpi),
-      static_cast<int>(static_cast<float>(y) * dpi),
-      static_cast<int>(static_cast<float>(w) * dpi),
-      static_cast<int>(static_cast<float>(h) * dpi),
-      true);
+      static_cast<int>(std::floor((x + transform.x) * scale)),
+      static_cast<int>(std::floor((y + transform.y) * scale)),
+      static_cast<int>(std::ceil(static_cast<float>(w) * scale)),
+      static_cast<int>(std::ceil(static_cast<float>(h) * scale)), true);
+}
+
+// Draw absolute content into an offscreen target at another origin and
+// scale, scissor included. The matrix does the geometry; the state above
+// does the scissor.
+inline void push_draw_transform(float scale, float x, float y) {
+  draw_transform_detail::stack().push_back({scale, x, y, true});
+  sgl_matrix_mode_modelview();
+  sgl_push_matrix();
+  sgl_scale(scale, scale, 1.f);
+  sgl_translate(x, y, 0.f);
+}
+inline void pop_draw_transform() {
+  if (!draw_transform_detail::stack().empty())
+    draw_transform_detail::stack().pop_back();
+  sgl_matrix_mode_modelview();
+  sgl_pop_matrix();
+}
+
+// The texture-mode stack pushes and pops the modelview, so a resumed
+// target still has its transform.
+inline void resume_draw_transform() {}
+
+// Device pixels per logical one where drawing is going right now, so an
+// offscreen detour can be made at the resolution it will be shown at.
+inline float current_target_scale() {
+  const auto transform = draw_transform_detail::current();
+  if (transform.active)
+    return transform.scale;
+  const auto &stack = texture_mode_stack();
+  if (!stack.empty() && stack.back().rt) {
+    const auto &rt = *stack.back().rt;
+    return rt.logical_width > 0.f
+               ? static_cast<float>(rt.width) / rt.logical_width
+               : static_cast<float>(std::max(1, rt.scale));
+  }
+  return graphics::metal_detail::dpi_scale();
 }
 
 inline void end_scissor_mode() {
-  // Reset scissor to full viewport (framebuffer pixels)
+  current_scissor().reset();
+  // Reset scissor to the full target: the active render texture in texture
+  // mode (which may be larger than the screen), else the screen.
+  const auto &stack = texture_mode_stack();
+  if (graphics::metal_detail::g_in_texture_mode && !stack.empty() &&
+      stack.back().rt && stack.back().rt->color_view_id != 0) {
+    sgl_scissor_rect(0, 0, stack.back().rt->width, stack.back().rt->height,
+                     true);
+    return;
+  }
   sgl_scissor_rect(0, 0, graphics::metal_detail::screen_w(),
                    graphics::metal_detail::screen_h(), true);
 }
@@ -1447,8 +1533,7 @@ inline graphics::RenderTextureType load_msaa_render_texture(int w, int h,
 }
 
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
-  // Same post-shutdown case as unload_texture (a RenderTarget outliving
-  // graphics::shutdown): nothing left to release.
+  // Post-shutdown: a pooled target can outlive shutdown in a static.
   if (!sg_isvalid()) {
     rt = {};
     return;
@@ -1473,8 +1558,47 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
   rt = {};
 }
 
-inline void begin_texture_mode(graphics::RenderTextureType &rt) {
+// End the active pass, flushing fontstash and the sgl command list into
+// it. Ending an offscreen pass also commits: sokol_gl uploads its vertex
+// buffer once per sg_commit and rewinds its command list there, so without
+// a commit at an offscreen pass switch the next pass would redraw this
+// pass's commands and drop its own (their vertices were never uploaded).
+// That is what makes nested texture modes work at all on sokol. The commit
+// also submits any swapchain pass ended earlier in the frame; a texture
+// detour already ends that pass and the caller restarts it, so nothing
+// that would have survived is lost.
+inline void finish_active_pass() {
+  if (!graphics::metal_detail::g_pass_active)
+    return;
+  const bool offscreen =
+      graphics::metal_detail::g_active_rt_color_view_id != 0;
+  if (graphics::metal_detail::g_fons_ctx)
+    sfons_flush(graphics::metal_detail::g_fons_ctx);
+  sgl_context_draw(sgl_get_context());
+  sg_end_pass();
+  graphics::metal_detail::g_pass_active = false;
+  graphics::metal_detail::g_active_rt_color_view_id = 0;
+  if (offscreen) {
+    sg_commit();
+    graphics::metal_detail::g_frame_dirty = false;
+  }
+}
+
+// Switch the active pass to rt. Returns false without touching the current
+// pass when rt is unloaded or its sgl context cannot be created, so the
+// caller can roll its stack push back. Reapplying blend here is the point:
+// sgl_defaults() loads sokol_gl's blend-off default pipeline and identities
+// the matrices, while blend::current() still names the tracked mode --
+// without the reapply, a resumed target draws with the wrong pipeline until
+// the next set_blend_mode call (which dedups against the tracked mode and
+// would not repair it).
+inline bool activate_texture_mode(graphics::RenderTextureType &rt,
+                                  bool clear_depth = true) {
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  if (rt.color_view_id == 0) {
+    log_error("begin_texture_mode: render texture is not loaded");
+    return false;
+  }
   if (rt.sgl_ctx_id == 0) {
     const auto cdesc = sg_query_image_desc({rt.color_img_id});
     const auto ddesc = sg_query_image_desc({rt.depth_img_id});
@@ -1482,44 +1606,34 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
         sgl_context_for(cdesc.pixel_format, ddesc.pixel_format, cdesc.sample_count);
     if (ctx.id == SG_INVALID_ID) {
       log_error("begin_texture_mode: sgl context creation failed");
-      return;
+      return false;
     }
     rt.sgl_ctx_id = ctx.id;
   }
-  auto unwind_camera_stack = []() {
-    if (graphics::metal_detail::g_camera_mode_depth <= 0)
-      return;
-    while (graphics::metal_detail::g_camera_mode_depth > 0) {
-      sgl_matrix_mode_modelview();
-      sgl_pop_matrix();
-      --graphics::metal_detail::g_camera_mode_depth;
-    }
-    log_warn("begin_texture_mode: cleared unbalanced begin_mode_2d stack");
-  };
 
   // If this render texture's pass is already active, continue drawing
   // into the existing pass (matches Raylib's begin_texture_mode behavior).
+  // The stack still counts the nested begin: the matching end pops one
+  // frame and resumes this same pass.
   if (graphics::metal_detail::g_pass_active &&
       graphics::metal_detail::g_active_rt_color_view_id == rt.color_view_id) {
-    return;
+    return true;
   }
 
-  // Flush and end the current pass (swapchain or another offscreen)
-  if (graphics::metal_detail::g_pass_active) {
-    unwind_camera_stack();
-    if (graphics::metal_detail::g_fons_ctx)
-      sfons_flush(graphics::metal_detail::g_fons_ctx);
-    sgl_context_draw(sgl_get_context());
-    sg_end_pass();
-    graphics::metal_detail::g_pass_active = false;
-  }
+  // Flush and end the current pass (swapchain or another offscreen). The
+  // camera stack is not unwound here: begin_texture_mode pushed the
+  // modelview before suspending, and end_texture_mode pops it back.
+  finish_active_pass();
 
   // Switch to the render texture's sgl context (matching pixel format)
   sgl_set_context({rt.sgl_ctx_id});
 
   sg_pass pass{};
   pass.action.colors[0].load_action = SG_LOADACTION_LOAD;
-  pass.action.depth.load_action = SG_LOADACTION_CLEAR;
+  // A resumed target keeps its depth: a detour in the middle of a 3D
+  // frame must not hand the rest of the frame an empty depth buffer.
+  pass.action.depth.load_action =
+      clear_depth ? SG_LOADACTION_CLEAR : SG_LOADACTION_LOAD;
   pass.action.depth.clear_value = 1.0f;
   pass.attachments.colors[0] = {rt.color_view_id};
   if (rt.resolve_view_id) {
@@ -1533,24 +1647,14 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   graphics::metal_detail::g_active_rt_color_view_id = rt.color_view_id;
 
   sgl_defaults();
-  if (rt.sample_count > 1) {
-    // sokol checks sample counts: blend here, not g_blend_pip.
-    static std::unordered_map<uint32_t, uint32_t> msaa_blend_pips;
-    auto it = msaa_blend_pips.find(rt.sgl_ctx_id);
-    if (it == msaa_blend_pips.end()) {
-      sg_pipeline_desc bd{};
-      bd.colors[0].blend.enabled = true;
-      bd.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
-      bd.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-      bd.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
-      bd.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-      const sgl_pipeline pip = sgl_make_pipeline(&bd);
-      it = msaa_blend_pips.emplace(rt.sgl_ctx_id, pip.id).first;
-    }
-    sgl_load_pipeline({it->second});
-  } else {
-    sgl_load_pipeline(graphics::metal_detail::g_blend_pip);
-  }
+  // Reapply the tracked blend (mode or separate factors) on this context:
+  // the pipeline cache is keyed by context, so MSAA targets get a pipeline
+  // with their sample count instead of the old fixed alpha pipeline.
+  sgl_load_pipeline(detail_lowlevel::current_blend_pipeline());
+  // A fresh pass starts with a full scissor; end_texture_mode restores a
+  // resumed frame's saved scissor after activation.
+  current_scissor().reset();
+  sgl_scissor_rect(0, 0, rt.width, rt.height, true);
   sgl_matrix_mode_projection();
   // Apply GL→Metal clip-space Z fixup before the ortho projection.
   // clang-format off
@@ -1562,10 +1666,50 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   // Logical, not physical: a supersampled target rasterises the same drawing
   // into more pixels rather than shrinking it into a corner.
   const int s = rt.scale > 0 ? rt.scale : 1;
-  sgl_ortho(0.0f, static_cast<float>(rt.width / s),
-            static_cast<float>(rt.height / s), 0.0f, -1.0f, 1.0f);
+  sgl_ortho(0.0f,
+            rt.logical_width > 0.f ? rt.logical_width
+                                   : static_cast<float>(rt.width / s),
+            rt.logical_height > 0.f ? rt.logical_height
+                                    : static_cast<float>(rt.height / s),
+            0.0f, -1.0f, 1.0f);
+  sgl_matrix_mode_modelview();
 
   graphics::metal_detail::g_in_texture_mode = true;
+  return true;
+}
+
+inline bool begin_texture_mode(graphics::RenderTextureType &rt) {
+  graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  if (rt.color_view_id == 0) {
+    log_error("begin_texture_mode: render texture is not loaded");
+    return false;
+  }
+  auto &stack = texture_mode_stack();
+  // Snapshot the suspended frame's scissor/camera so its resume restores
+  // them; the modelview push preserves its camera transform across
+  // sgl_defaults() (which identities the pushed copy, not the original).
+  if (!stack.empty()) {
+    stack.back().scissor = current_scissor();
+    stack.back().camera_depth = graphics::metal_detail::g_camera_mode_depth;
+  }
+  const std::uint32_t push_ctx_id = sgl_get_context().id;
+  sgl_matrix_mode_modelview();
+  sgl_push_matrix();
+  // Always push, even for the already-active target: begins and ends must
+  // balance, so a deduped begin would let one end pop the outer frame.
+  stack.push_back(TextureModeFrame{&rt, rt.color_view_id, 0, push_ctx_id,
+                                   std::nullopt,
+                                   graphics::metal_detail::g_camera_mode_depth});
+  if (!activate_texture_mode(rt)) {
+    // Activation failed before switching passes: roll the push back so the
+    // outer frame (and its pass) is exactly as it was.
+    stack.pop_back();
+    sgl_matrix_mode_modelview();
+    sgl_pop_matrix();
+    return false;
+  }
+  stack.back().sgl_ctx_id = rt.sgl_ctx_id;
+  return true;
 }
 
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &, RectangleType) {
@@ -1573,33 +1717,209 @@ inline void copy_screen_to_render_texture(graphics::RenderTextureType &, Rectang
 }
 
 inline void end_texture_mode() {
-  auto unwind_camera_stack = []() {
-    if (graphics::metal_detail::g_camera_mode_depth <= 0)
-      return;
+  auto &stack = texture_mode_stack();
+  if (stack.empty()) {
+    // No frame was begun through begin_texture_mode (or the stack was
+    // already drained): keep the legacy unwind so a stray end still closes
+    // the pass instead of leaving it dangling.
     while (graphics::metal_detail::g_camera_mode_depth > 0) {
       sgl_matrix_mode_modelview();
       sgl_pop_matrix();
       --graphics::metal_detail::g_camera_mode_depth;
     }
-    log_warn("end_texture_mode: cleared unbalanced begin_mode_2d stack");
-  };
-
-  if (graphics::metal_detail::g_pass_active) {
-    unwind_camera_stack();
-    if (graphics::metal_detail::g_fons_ctx)
-      sfons_flush(graphics::metal_detail::g_fons_ctx);
-    sgl_context_draw(sgl_get_context());
-    sg_end_pass();
-    graphics::metal_detail::g_pass_active = false;
-    graphics::metal_detail::g_active_rt_color_view_id = 0;
+    finish_active_pass();
+    if (graphics::metal_detail::g_sgl_ready)
+      sgl_set_context(sgl_default_context());
+    graphics::metal_detail::g_in_texture_mode = false;
+    current_scissor().reset();
+    return;
   }
 
-  // Restore the default sgl context (swapchain format).
-  // The caller is responsible for starting the next pass
-  // (via begin_drawing or another begin_texture_mode).
-  if (graphics::metal_detail::g_sgl_ready)
-    sgl_set_context(sgl_default_context());
-  graphics::metal_detail::g_in_texture_mode = false;
+  // Pop the finished frame, then any suspended frames whose target was
+  // resized or unloaded while suspended: resuming one would bind destroyed
+  // views. Their modelview pushes are counted for the restore below.
+  std::vector<std::uint32_t> ended_push_ctxs;
+  ended_push_ctxs.push_back(stack.back().push_ctx_id);
+  stack.pop_back();
+  while (!stack.empty()) {
+    const TextureModeFrame &candidate = stack.back();
+    if (candidate.rt && candidate.rt->color_view_id != 0 &&
+        candidate.rt->color_view_id == candidate.color_view_id)
+      break;
+    log_error("end_texture_mode: resumed render texture was resized or "
+              "unloaded while suspended; dropping it");
+    ended_push_ctxs.push_back(candidate.push_ctx_id);
+    stack.pop_back();
+  }
+
+  // Unwind cameras begun inside the ended frame on its context, down to
+  // the resumed frame's depth (0 when returning to the screen).
+  const int target_camera_depth =
+      stack.empty() ? 0 : stack.back().camera_depth;
+  bool unwound = false;
+  while (graphics::metal_detail::g_camera_mode_depth > target_camera_depth) {
+    sgl_matrix_mode_modelview();
+    sgl_pop_matrix();
+    --graphics::metal_detail::g_camera_mode_depth;
+    unwound = true;
+  }
+  if (unwound)
+    log_warn("end_texture_mode: cleared unbalanced begin_mode_2d stack");
+
+  if (stack.empty()) {
+    finish_active_pass();
+    // Restore the default sgl context (swapchain format). The caller is
+    // responsible for starting the next pass (via begin_drawing or another
+    // begin_texture_mode).
+    if (graphics::metal_detail::g_sgl_ready)
+      sgl_set_context(sgl_default_context());
+    graphics::metal_detail::g_in_texture_mode = false;
+    graphics::metal_detail::g_camera_mode_depth = 0;
+    // Restore the modelview pushes the ended frames made on the default
+    // context (a camera active on the screen survives a texture detour).
+    sgl_matrix_mode_modelview();
+    for (const std::uint32_t ctx_id : ended_push_ctxs)
+      if (ctx_id == sgl_default_context().id)
+        sgl_pop_matrix();
+    current_scissor().reset();
+    return;
+  }
+
+  // The resumed frame's context existed when it was suspended, so
+  // activation failing here is unreachable in practice; drop and retry
+  // with the next frame rather than leaving a half-resumed stack.
+  while (!stack.empty() &&
+         !activate_texture_mode(*stack.back().rt, false)) {
+    log_error("end_texture_mode: could not reactivate resumed render "
+              "texture; dropping it");
+    ended_push_ctxs.push_back(stack.back().push_ctx_id);
+    stack.pop_back();
+  }
+  if (stack.empty()) {
+    // Every suspended frame failed to reactivate: close the ended pass
+    // and fall back to the screen state.
+    finish_active_pass();
+    if (graphics::metal_detail::g_sgl_ready)
+      sgl_set_context(sgl_default_context());
+    graphics::metal_detail::g_in_texture_mode = false;
+    graphics::metal_detail::g_camera_mode_depth = 0;
+    current_scissor().reset();
+    return;
+  }
+  TextureModeFrame &frame = stack.back();
+  frame.sgl_ctx_id = frame.rt->sgl_ctx_id;
+  // Pop the modelview pushes the ended frames made on this context: the
+  // top one is the copy sgl_defaults() just identitied, so the resumed
+  // frame's camera transform is back on top.
+  sgl_matrix_mode_modelview();
+  for (const std::uint32_t ctx_id : ended_push_ctxs)
+    if (ctx_id == frame.sgl_ctx_id)
+      sgl_pop_matrix();
+  graphics::metal_detail::g_camera_mode_depth = frame.camera_depth;
+  // Restore the suspended frame's scissor (a fresh pass starts full).
+  if (frame.scissor) {
+    const auto &s = *frame.scissor;
+    begin_scissor_mode(s[0], s[1], s[2], s[3]);
+  } else {
+    current_scissor().reset();
+    sgl_scissor_rect(0, 0, frame.rt->width, frame.rt->height, true);
+  }
+}
+
+// Whether an offscreen detour can be taken from here. A swapchain pass
+// cannot be left and returned to: ending it presents the drawable, and
+// committing the detour puts a partial frame on screen.
+inline bool offscreen_detour_available() {
+  return !graphics::metal_detail::g_pass_active ||
+         graphics::metal_detail::g_active_rt_color_view_id != 0;
+}
+
+// The readable window frame (Config::readable_frame). The target is the
+// drawable's own size, so a live resize reallocates it at the next frame
+// begin and nothing is ever stretched over a stale size; the window is
+// single-sampled here, so there is no resolve to arrange. Presenting is
+// one unblended quad in the swapchain pass the frame would otherwise have
+// been drawn in.
+inline bool begin_readable_window_frame() {
+  namespace md = graphics::metal_detail;
+  if (md::g_headless || !graphics::readable_frame_requested() ||
+      md::g_pass_active)
+    return false;
+  const int width = sapp_width();
+  const int height = sapp_height();
+  if (width <= 0 || height <= 0)
+    return false;
+  if (md::g_window_rt.color_img_id == 0 || md::g_window_rt.width != width ||
+      md::g_window_rt.height != height) {
+    auto replacement = load_render_texture_with_samples(width, height, 1);
+    if (replacement.color_img_id == 0)
+      return false;
+    unload_render_texture(md::g_window_rt);
+    md::g_window_rt = replacement;
+  }
+  const float dpi = sapp_dpi_scale() > 0.f ? sapp_dpi_scale() : 1.f;
+  md::g_window_rt.logical_width = static_cast<float>(width) / dpi;
+  md::g_window_rt.logical_height = static_cast<float>(height) / dpi;
+  md::g_window_rt.scale = std::max(1, static_cast<int>(std::lround(dpi)));
+  if (!begin_texture_mode(md::g_window_rt))
+    return false;
+  md::g_window_frame_active = true;
+  // What the swapchain pass action would have cleared to. The target is
+  // retained, so without this a frame that draws less than the last one
+  // presents the last one around the edges.
+  const auto clear = md::g_pass_action.colors[0].clear_value;
+  const auto byte = [](float v) {
+    return static_cast<unsigned char>(
+        std::lround(std::clamp(v, 0.f, 1.f) * 255.f));
+  };
+  blend::Separate replace;
+  replace.src_rgb = blend::Factor::One;
+  replace.dst_rgb = blend::Factor::Zero;
+  replace.src_alpha = blend::Factor::One;
+  replace.dst_alpha = blend::Factor::Zero;
+  blend_separate_scope writing(replace);
+  draw_rectangle(RectangleType{0, 0, md::g_window_rt.logical_width,
+                               md::g_window_rt.logical_height},
+                 Color{byte(clear.r), byte(clear.g), byte(clear.b),
+                       byte(clear.a)});
+  return true;
+}
+
+inline bool present_readable_window_frame() {
+  namespace md = graphics::metal_detail;
+  if (!md::g_window_frame_active)
+    return false;
+  md::g_window_frame_active = false;
+  while (!texture_mode_stack().empty())
+    end_texture_mode();
+  if (md::g_pass_active)
+    end_texture_mode();
+  const auto &rt = md::g_window_rt;
+  md::begin_swapchain_pass();
+  // Unblended, and the tracked blend is left alone: the next target to
+  // start reapplies it.
+  sgl_load_default_pipeline();
+  sgl_enable_texture();
+  sgl_texture({rt.tex_view_id}, {rt.sampler_id});
+  sgl_begin_quads();
+  sgl_c4b(255, 255, 255, 255);
+  sgl_v2f_t2f(0.f, 0.f, 0.f, 0.f);
+  sgl_v2f_t2f(rt.logical_width, 0.f, 1.f, 0.f);
+  sgl_v2f_t2f(rt.logical_width, rt.logical_height, 1.f, 1.f);
+  sgl_v2f_t2f(0.f, rt.logical_height, 0.f, 1.f);
+  sgl_end();
+  sgl_disable_texture();
+  sgl_draw();
+  sg_end_pass();
+  md::g_pass_active = false;
+  sg_commit();
+  md::g_frame_dirty = false;
+  return true;
+}
+
+inline void unload_readable_window_frame() {
+  graphics::metal_detail::g_window_frame_active = false;
+  unload_render_texture(graphics::metal_detail::g_window_rt);
 }
 
 // Textured quad with the blur.fs weights; direction (0,0) copies exactly.
@@ -1781,6 +2101,64 @@ inline void draw_render_texture(const graphics::RenderTextureType &rt, float x,
     sgl_v2f(x + scan_w - band, y + scan_h - band);
     sgl_end();
   }
+}
+
+namespace metal_rounded_detail {
+inline bool fan(std::uint32_t view, std::uint32_t sampler, RectangleType dest,
+                float u0, float v0, float u1, float v1, float radius,
+                std::bitset<4> corners, Color tint, int segments) {
+  if (!view || !(dest.width > 0.f) || !(dest.height > 0.f))
+    return false;
+  const auto points = rounded_rect::perimeter(dest, radius, corners, segments);
+  const Vector2Type centre{dest.x + dest.width * 0.5f,
+                           dest.y + dest.height * 0.5f};
+  const auto vertex = [&](Vector2Type at) {
+    sgl_v2f_t2f(at.x, at.y,
+                u0 + (at.x - dest.x) / dest.width * (u1 - u0),
+                v0 + (at.y - dest.y) / dest.height * (v1 - v0));
+  };
+  capture::record("texture_rounded", dest, tint);
+  sgl_enable_texture();
+  sgl_texture({view}, {sampler});
+  sgl_begin_triangles();
+  sgl_c4b(tint.r, tint.g, tint.b, tint.a);
+  for (size_t i = 0; i < points.size(); ++i) {
+    vertex(centre);
+    vertex(points[i]);
+    vertex(points[(i + 1) % points.size()]);
+  }
+  sgl_end();
+  sgl_disable_texture();
+  return true;
+}
+} // namespace metal_rounded_detail
+
+// A picture in a rounded box, in one fan. The app this replaces laid an
+// image down in horizontal slices and paid for the chords a point at a
+// time, visible at 2x to anybody who looked.
+inline bool draw_texture_rounded(TextureType tex, RectangleType src,
+                                 RectangleType dest, float radius_px,
+                                 std::bitset<4> corners, Color tint,
+                                 int segments = 12) {
+  if (!(tex.width > 0.f) || !(tex.height > 0.f))
+    return false;
+  return metal_rounded_detail::fan(
+      tex.view_id, tex.sampler_id, dest, src.x / tex.width,
+      src.y / tex.height, (src.x + src.width) / tex.width,
+      (src.y + src.height) / tex.height, radius_px, corners, tint, segments);
+}
+
+inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
+                                        RectangleType src, RectangleType dest,
+                                        float radius_px,
+                                        std::bitset<4> corners, Color tint,
+                                        int segments = 12) {
+  if (rt.width <= 0 || rt.height <= 0)
+    return false;
+  return metal_rounded_detail::fan(
+      rt.tex_view_id, rt.sampler_id, dest, src.x / rt.width,
+      src.y / rt.height, (src.x + src.width) / rt.width,
+      (src.y + src.height) / rt.height, radius_px, corners, tint, segments);
 }
 
 namespace metal_texture_detail {
@@ -2449,6 +2827,11 @@ struct GlState {
   bool depth_test = true;
   bool depth_write = true;
   bool culling = false;
+  // False until a low-level depth/cull call asks for this state. Ordinary
+  // 2D drawing must not inherit it merely because the blend changed: the
+  // depth test below is LESS with writes on, every 2D draw shares a z, and
+  // an offscreen layer's clear quad therefore occluded the whole layer.
+  bool engaged = false;
 };
 inline GlState &gl_state() {
   static GlState s;
@@ -2459,17 +2842,22 @@ inline sgl_pipeline state_pipeline() {
   const GlState &st = gl_state();
   const blend::Mode mode = blend::current();
   const blend::Separate sep = blend::current_separate();
+  // Keyed by sgl context too: sgl_make_pipeline fills the desc's formats
+  // and sample count from the current context, so a pipeline created for
+  // the swapchain context is invalid inside an MSAA render texture.
   const std::string key =
       graphics::metal_detail::separate_key(sep) + "|" +
       std::to_string(static_cast<int>(mode)) + "|" +
       (st.depth_test ? "1" : "0") + (st.depth_write ? "1" : "0") +
-      (st.culling ? "1" : "0");
+      (st.culling ? "1" : "0") + "|" +
+      std::to_string(sgl_get_context().id);
   auto &cache = graphics::metal_detail::separate_pipelines();
   const auto found = cache.find(key);
   if (found != cache.end())
     return found->second;
   sg_pipeline_desc d{};
   d.colors[0].blend.enabled = true;
+  d.colors[0].write_mask = SG_COLORMASK_RGBA;
   using graphics::metal_detail::to_sg_equation;
   using graphics::metal_detail::to_sg_factor;
   if (mode == blend::Mode::CustomSeparate) {
@@ -2509,8 +2897,14 @@ inline sgl_pipeline state_pipeline() {
   return pip;
 }
 
+inline sgl_pipeline current_blend_pipeline() {
+  return gl_state().engaged ? state_pipeline()
+                             : graphics::metal_detail::blend_pipeline_2d();
+}
+
 inline void apply_state_pipeline() {
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  gl_state().engaged = true;
   sgl_load_pipeline(state_pipeline());
 }
 
