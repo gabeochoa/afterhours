@@ -992,17 +992,12 @@ private:
 
     // Straight from disk, never through the virtual-file callbacks. An asset
     // pack shouldn't be able to invent a pending save or hide a real one.
-    std::ifstream in(journal, std::ios::binary);
-    if (!in) {
-      log_warn("recover_file_group: {} couldn't be opened", journal.string());
+    const auto disk = files_plugin_internal::read_disk_bytes(journal);
+    if (!disk) {
+      log_warn("recover_file_group: {} couldn't be read", journal.string());
       return FileGroupRecovery::Failed;
     }
-    const std::string bytes((std::istreambuf_iterator<char>(in)),
-                            std::istreambuf_iterator<char>());
-    if (in.bad()) {
-      log_warn("recover_file_group: reading {} failed", journal.string());
-      return FileGroupRecovery::Failed;
-    }
+    const std::string bytes(disk->begin(), disk->end());
 
     // The whole journal validates before any member moves, so a damaged one
     // can't half-apply itself on the way to being refused.
