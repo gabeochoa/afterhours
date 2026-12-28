@@ -2,10 +2,9 @@
 
 // Environment wins so a gate can control a shipped binary.
 #include <atomic>
-#include <cctype>
 #include <cstdlib>
 #include <optional>
-#include <string>
+#include "tunable.h"
 
 namespace afterhours::live_resize {
 
@@ -19,19 +18,10 @@ inline std::atomic<int> draws{0}, suppressed{0};
 // Unreadable is no opinion, never a guess; read on every ask.
 inline std::optional<bool> sync_draw_env_override() {
   const char *raw = std::getenv(SYNC_DRAW_ENV);
-  if (!raw)
+  bool value = false;
+  if (!raw || !developer::tunable_detail::parse_value<bool>(raw, value))
     return std::nullopt;
-  std::string value;
-  for (const char *p = raw; *p; ++p) {
-    if (*p == ' ' || *p == '\t')
-      continue;
-    value += static_cast<char>(std::tolower(static_cast<unsigned char>(*p)));
-  }
-  if (value == "1" || value == "true" || value == "yes" || value == "on")
-    return true;
-  if (value == "0" || value == "false" || value == "no" || value == "off")
-    return false;
-  return std::nullopt;
+  return value;
 }
 
 inline void set_sync_draw_enabled(bool enabled) {
