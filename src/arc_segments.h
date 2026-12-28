@@ -2,27 +2,27 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace afterhours::arc {
 
 // Sagitta under quarter pixel.
-inline constexpr float kMaxSagitta = 0.25f;
+inline constexpr float MAX_SAGITTA = 0.25f;
 
 // Old sokol floor: small pixels unmoved.
-inline constexpr int kMinSegments = 32;
+inline constexpr int MIN_SEGMENTS = 32;
 
-inline constexpr int kMaxSegments = 256;
+inline constexpr int MAX_SEGMENTS = 256;
 
 // Non-finite gets floor, not NaN cast.
 inline int segments_for_radius(float radius) {
-  if (!std::isfinite(radius) || radius <= kMaxSagitta)
-    return kMinSegments;
-  const float half_angle = std::acos(1.0f - kMaxSagitta / radius);
+  if (!std::isfinite(radius) || radius <= MAX_SAGITTA)
+    return MIN_SEGMENTS;
+  const float half_angle = std::acos(1.0f - MAX_SAGITTA / radius);
   if (!(half_angle > 0.0f))
-    return kMaxSegments;
-  const float wanted =
-      std::ceil(3.14159265358979323846f / half_angle);
-  return std::clamp(static_cast<int>(wanted), kMinSegments, kMaxSegments);
+    return MAX_SEGMENTS;
+  const float wanted = std::ceil(std::numbers::pi_v<float> / half_angle);
+  return std::clamp(static_cast<int>(wanted), MIN_SEGMENTS, MAX_SEGMENTS);
 }
 
 inline int segments_for_sweep(float radius, float sweep_degrees) {

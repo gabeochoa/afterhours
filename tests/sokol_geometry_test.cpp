@@ -117,7 +117,7 @@ int main() {
               arc::segments_for_radius(1000.f) >
                   arc::segments_for_radius(400.f),
           "#78 the count grows with the radius");
-    check(arc::segments_for_radius(1e9f) == arc::kMaxSegments &&
+    check(arc::segments_for_radius(1e9f) == arc::MAX_SEGMENTS &&
               arc::segments_for_radius(-5.f) == 32 &&
               arc::segments_for_radius(0.f) == 32,
           "#78 a stray radius is clamped, not cast from a NaN");
