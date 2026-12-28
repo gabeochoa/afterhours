@@ -28,16 +28,6 @@ enum struct AccessibleRole {
   Tab,
   Link,
 };
-// Every role, for name round-trips.
-inline constexpr AccessibleRole accessible_roles[] = {
-    AccessibleRole::Button,   AccessibleRole::Checkbox,
-    AccessibleRole::Radio,    AccessibleRole::Slider,
-    AccessibleRole::Switch,   AccessibleRole::Stepper,
-    AccessibleRole::Dropdown, AccessibleRole::TextInput,
-    AccessibleRole::Text,     AccessibleRole::Group,
-    AccessibleRole::Image,    AccessibleRole::ProgressBar,
-    AccessibleRole::Tab,      AccessibleRole::Link,
-    AccessibleRole::None};
 
 inline constexpr enum_table::Entry<AccessibleRole> ACCESSIBLE_ROLE_NAMES[] = {
     {AccessibleRole::None, "none"},
@@ -63,8 +53,8 @@ inline std::string accessible_role_name(AccessibleRole role) {
 
 inline bool accessible_role_from_name(std::string_view s,
                                       AccessibleRole &out) {
-  for (auto r : accessible_roles) {
-    if (s == accessible_role_name(r)) { out = r; return true; }
+  for (const auto &entry : ACCESSIBLE_ROLE_NAMES) {
+    if (s == entry.name) { out = entry.value; return true; }
   }
   return false;
 }

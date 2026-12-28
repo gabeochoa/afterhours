@@ -74,8 +74,6 @@ TEST(library_enum_tables_are_exhaustive) {
   CHECK(highlight_mode_name(HighlightMode::FollowsMostRecentInput) ==
         "FollowsMostRecentInput");
 
-  CHECK(std::size(accessible_roles) ==
-        magic_enum::enum_count<AccessibleRole>());
   for (AccessibleRole role : magic_enum::enum_values<AccessibleRole>()) {
     AccessibleRole back = AccessibleRole::None;
     CHECK(accessible_role_from_name(accessible_role_name(role), back));
