@@ -201,6 +201,27 @@ std::string ellipsize_text(std::string_view text, float max_width,
   return std::string(text.substr(0, fit_text_prefix(text, room, width))) + tail;
 }
 
+template <typename Width>
+std::string ellipsize_middle(std::string_view text, float max_width,
+                             Width &&width, std::string_view ellipsis = "…") {
+  std::string full(text);
+  if (width(full) <= max_width)
+    return full;
+  std::vector<UnitSpan> graphemes;
+  split_graphemes(text, graphemes);
+  for (size_t kept = graphemes.size(); kept-- > 0;) {
+    const size_t head = (kept + 1) / 2;
+    const size_t tail = kept - head;
+    std::string candidate(text.substr(0, graphemes[head - 1].end));
+    candidate += ellipsis;
+    if (tail)
+      candidate += text.substr(graphemes[graphemes.size() - tail].begin);
+    if (width(candidate) <= max_width)
+      return candidate;
+  }
+  return std::string(ellipsis);
+}
+
 inline void split_words(std::string_view text, std::vector<UnitSpan> &out) {
   using namespace text_units_detail;
   out.clear();
