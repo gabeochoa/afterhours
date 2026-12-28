@@ -28,9 +28,7 @@
 #error "afterhours: <format> not available (need libstdc++ 13+/libc++ 17+ or a newer compiler). Unset AFTER_HOURS_REQUIRE_FORMAT to fall back to no-op logging."
 #endif
 
-// Somewhere else for the log to go. log_file.h is the one in the box; a
-// pointer, not an include, so a TU that does not want it pays nothing.
-inline void (*log_sink_fn)(const char *level, const char *message) = nullptr;
+#include "log_sink.h"
 // Raylib-style trace callback (level: 1 trace, 3 info, 4 warning, 5 error).
 inline void (*trace_log_callback)(int level, const char *message) = nullptr;
 inline void set_trace_log_callback(void (*callback)(int, const char *)) {
@@ -143,8 +141,7 @@ inline void log_v(LogSeverity level, std::string_view message) {
   static std::recursive_mutex mutex;
   std::lock_guard<std::recursive_mutex> lock(mutex);
   std::fprintf(stream, "%s %s\n", tag, text.c_str());
-  if (log_sink_fn)
-    log_sink_fn(tag, text.c_str());
+  forward_to_log_sink(tag, text.c_str());
 }
 
 template <typename... Args>
