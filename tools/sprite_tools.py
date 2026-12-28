@@ -3,7 +3,6 @@
 
 import argparse
 import re
-import struct
 import sys
 from pathlib import Path
 
@@ -11,15 +10,13 @@ from PIL import Image, ImageDraw, ImageFilter
 
 
 def png_size(path):
-    with open(path, "rb") as f:
-        header = f.read(24)
-    if (len(header) < 24 or header[:8] != b"\x89PNG\r\n\x1a\n"
-            or header[12:16] != b"IHDR"):
-        raise ValueError(f"not a PNG: {path}")
-    width, height = struct.unpack(">II", header[16:24])
-    if width <= 0 or height <= 0:
-        raise ValueError(f"bad IHDR size in {path}")
-    return width, height
+    try:
+        with Image.open(path) as img:
+            if img.format != "PNG" or min(img.size) <= 0:
+                raise ValueError(f"not a PNG: {path}")
+            return img.size
+    except OSError as e:
+        raise ValueError(f"not a PNG: {path}") from e
 
 
 def check_order(sprites, source, pattern):
