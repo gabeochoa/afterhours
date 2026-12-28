@@ -31,7 +31,7 @@ MODELS := $(MODELS_DIR)/tree-large.glb $(wildcard $(MODELS_DIR)/kaykit/*.gltf)
 
 all: $(OUT)/hoc_bake $(OUT)/hoc_compare
 
-$(OUT)/hoc_bake: bake.cpp
+$(OUT)/hoc_bake: bake.cpp batch.h
 	$(CXX) $(FLAGS) -MF $@.d $< $(LDFLAGS) -o $@
 
 $(OUT)/hoc_compare: compare.cpp
