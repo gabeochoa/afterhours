@@ -344,6 +344,7 @@ lighting_zones_test \
 	cpu_image_test \
 	mesh3d_test \
 	audio_engine_test \
+	asset_pack_decode_test \
 	graphics_window_test \
 	files_misc_test \
 	screen_luma_test \
@@ -515,6 +516,7 @@ ALL_TESTS += sokol_texture_raii_test
 ALL_TESTS += sokol_cpu_image_test
 ALL_TESTS += sokol_mesh3d_test
 ALL_TESTS += sokol_audio_engine_test
+ALL_TESTS += sokol_asset_pack_decode_test
 ALL_TESTS += sokol_graphics_window_test
 ALL_TESTS += sokol_files_misc_test
 ALL_TESTS += sokol_math3d_test
@@ -670,6 +672,7 @@ RAYLIB_TESTS := \
 	cpu_image_test \
 	mesh3d_test \
 	audio_engine_test \
+	asset_pack_decode_test \
 	graphics_window_test \
 	files_misc_test \
 	low_level_draw_test \
@@ -854,6 +857,10 @@ $(OUT)/sokol_audio_engine_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_audio_engine_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_audio_engine_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_audio_engine_test: ../src/plugins/audio_helpers.h
+$(OUT)/sokol_asset_pack_decode_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_asset_pack_decode_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_asset_pack_decode_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_asset_pack_decode_test: ../src/plugins/asset_pack_decode.h ../src/plugins/audio_helpers.h
 $(OUT)/sokol_graphics_window_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_graphics_window_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_graphics_window_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -952,6 +959,8 @@ $(OUT)/sokol_low_level_draw_test: ../src/plugins/files.cpp
 $(OUT)/cpu_image_test: ../src/plugins/files.cpp
 $(OUT)/mesh3d_test: ../src/plugins/files.cpp
 $(OUT)/audio_engine_test: ../src/plugins/files.cpp
+$(OUT)/asset_pack_decode_test: ../src/plugins/files.cpp ../src/plugins/asset_pack_decode.h ../src/plugins/audio_helpers.h
+$(OUT)/sokol_asset_pack_decode_test: ../src/plugins/files.cpp
 $(OUT)/graphics_window_test: ../src/plugins/files.cpp
 $(OUT)/files_misc_test: ../src/plugins/files.cpp
 $(OUT)/sokol_files_misc_test: ../src/plugins/files.cpp
