@@ -64,7 +64,6 @@ struct input : developer::Plugin {
     using GamepadButton = input_types::GamepadButton;
     using DeviceMedium = input_types::DeviceMedium;
     using ActionDone = input_types::ActionDone;
-    using ActionDoneInputAction = input_types::ActionDoneInputAction;
     using KeyChord = input_types::KeyChord;
     using GamepadAxisWithDir = input_types::GamepadAxisWithDir;
     using MouseAxis = input_types::MouseAxis;
@@ -1018,11 +1017,6 @@ struct input : developer::Plugin {
         return input_types::modifiers_from(is_key_down);
     }
 
-    template <typename KeyCheckFn>
-    static uint8_t modifiers_from(KeyCheckFn key_check) {
-        return input_types::modifiers_from(key_check);
-    }
-
     static float visit_key(const int keycode) {
         return is_key_pressed(keycode) ? 1.f : 0.f;
     }
@@ -1155,7 +1149,7 @@ struct input : developer::Plugin {
         KeyCheckFn key_check, ButtonCheckFn button_check, AxisCheckFn axis_check,
         ModCheckFn mod_check) {
         ActionCheckResult result;
-        uint8_t current_mods = modifiers_from(mod_check);
+        uint8_t current_mods = input_types::modifiers_from(mod_check);
         for (const auto &inp : valid_inputs) {
             DeviceMedium temp_medium = DeviceMedium::None;
             float temp = 0.f;

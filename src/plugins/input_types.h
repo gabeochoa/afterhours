@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include <cstdint>
 #include <variant>
 #include <vector>
@@ -64,10 +63,6 @@ struct ActionDone {
   bool has_explicit_modifiers = false;
 
   ActionDone() = default;
-  ActionDone(const ActionDone &) = default;
-  ActionDone(ActionDone &&) = default;
-  ActionDone &operator=(const ActionDone &) = default;
-  ActionDone &operator=(ActionDone &&) = default;
 
   ActionDone(DeviceMedium m, GamepadID i, int a, float amount, float length,
              KeyCode key = 0, uint8_t mods = 0, bool explicit_mods = false)
@@ -75,8 +70,6 @@ struct ActionDone {
         length_pressed(length), matched_key(key), required_modifiers(mods),
         has_explicit_modifiers(explicit_mods) {}
 };
-
-using ActionDoneInputAction = ActionDone;
 
 struct KeyChord {
   KeyCode key = 0;
