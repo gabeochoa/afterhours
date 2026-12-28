@@ -186,4 +186,82 @@ TEST(handle_tabbing_publishes_tree_order_and_grabs_its_first) {
   CHECK(ctx.has_focus(p.a1));
 }
 
+TEST(disabled_controls_are_shields_not_tab_stops) {
+  using namespace imm;
+  ImmTestHarness h;
+  auto &ctx = h.context();
+  h.begin_frame();
+  auto a = button(ctx, mk(h.root(), 0), ComponentConfig{});
+  auto off = button(ctx, mk(h.root(), 1),
+                    ComponentConfig{}.with_disabled(true));
+  auto c = button(ctx, mk(h.root(), 2), ComponentConfig{});
+  h.layout_only();
+
+  CHECK(off.ent().has<HasClickListener>());
+  CHECK(!ctx.is_tab_focusable(off.ent()));
+  const auto order = ctx.build_tab_order();
+  CHECK(order == std::vector<EntityID>({a.ent().id, c.ent().id}));
+  ctx.set_focus(a.ent().id);
+  press_tab(ctx);
+  CHECK(ctx.has_focus(c.ent().id));
+}
+
+TEST(disabling_the_focused_control_hands_focus_on) {
+  using namespace imm;
+  ImmTestHarness h;
+  auto &ctx = h.context();
+  EntityHelper::get_default_collection().singletonMap.erase(
+      components::get_type_id<UIContext<ui_test::TestInputAction>>());
+  EntityHelper::registerSingleton<UIContext<ui_test::TestInputAction>>(
+      h.context_entity());
+  auto build = [&](bool middle_disabled, bool all_disabled = false) {
+    h.begin_frame();
+    auto a = button(ctx, mk(h.root(), 0),
+                    ComponentConfig{}.with_disabled(all_disabled));
+    auto b = button(ctx, mk(h.root(), 1),
+                    ComponentConfig{}.with_disabled(middle_disabled ||
+                                                     all_disabled));
+    auto c = button(ctx, mk(h.root(), 2),
+                    ComponentConfig{}.with_disabled(all_disabled));
+    h.layout_only();
+    return std::array<EntityID, 3>{a.ent().id, b.ent().id, c.ent().id};
+  };
+  HandleTabbing<ui_test::TestInputAction> tabbing;
+  const auto ids = build(false);
+  tabbing.once(0.f);
+  ctx.set_focus(ids[1]);
+
+  build(true);
+  tabbing.once(0.f);
+  CHECK(ctx.has_focus(ids[2]));
+
+  ctx.set_focus(ids[1]);
+  build(true, true);
+  tabbing.once(0.f);
+  CHECK(ctx.focus_id == ctx.ROOT);
+
+  EntityHelper::get_default_collection().singletonMap.erase(
+      components::get_type_id<UIContext<ui_test::TestInputAction>>());
+}
+
+TEST(a_skip_tabbing_focus_is_not_evicted) {
+  using namespace imm;
+  ImmTestHarness h;
+  auto &ctx = h.context();
+  EntityHelper::registerSingleton<UIContext<ui_test::TestInputAction>>(
+      h.context_entity());
+  h.begin_frame();
+  auto a = button(ctx, mk(h.root(), 0), ComponentConfig{});
+  auto quiet = button(ctx, mk(h.root(), 1),
+                      ComponentConfig{}.with_skip_tabbing(true));
+  h.layout_only();
+  ctx.set_focus(quiet.ent().id, FocusSource::Pointer);
+  HandleTabbing<ui_test::TestInputAction> tabbing;
+  tabbing.once(0.f);
+  CHECK(ctx.has_focus(quiet.ent().id));
+  (void)a;
+  EntityHelper::get_default_collection().singletonMap.erase(
+      components::get_type_id<UIContext<ui_test::TestInputAction>>());
+}
+
 int main() { return ui_test::run_registered_tests("tab order tests"); }
