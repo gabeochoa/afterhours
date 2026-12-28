@@ -360,6 +360,7 @@ inline void draw_rectangle_rounded_lines_ex(const RectangleType rect,
 
 inline void draw_rectangle_gradient_v(const RectangleType rect, const Color top,
                                       const Color bottom) {
+  capture::record_gradient(false, rect, top, bottom);
   sgl_begin_quads();
   sgl_c4b(top.r, top.g, top.b, top.a);
   sgl_v2f(rect.x, rect.y);
@@ -372,6 +373,7 @@ inline void draw_rectangle_gradient_v(const RectangleType rect, const Color top,
 
 inline void draw_rectangle_gradient_h(const RectangleType rect,
                                       const Color left, const Color right) {
+  capture::record_gradient(true, rect, left, right);
   sgl_begin_quads();
   sgl_c4b(left.r, left.g, left.b, left.a);
   sgl_v2f(rect.x, rect.y);
@@ -1114,6 +1116,23 @@ inline void draw_triangle_lines(Vector2Type v1, Vector2Type v2, Vector2Type v3,
   sgl_end();
 }
 
+namespace detail {
+// Triangles with a colour per vertex, for the shared rounded-gradient
+// tessellation. The caller records the shape once, so nothing here reaches
+// capture.
+inline void draw_vertex_colored_triangles(const Vector2Type *points,
+                                          const Color *colors, size_t count) {
+  if (count < 3)
+    return;
+  sgl_begin_triangles();
+  for (size_t i = 0; i < count; ++i) {
+    metal_draw_detail::set_color(colors[i]);
+    sgl_v2f(points[i].x, points[i].y);
+  }
+  sgl_end();
+}
+} // namespace detail
+
 // Draw a filled regular polygon (triangle fan from center). rotation in
 // degrees. Matches raylib's DrawPoly.
 inline void draw_poly(Vector2Type center, int sides, float radius,
@@ -1428,6 +1447,12 @@ inline graphics::RenderTextureType load_msaa_render_texture(int w, int h,
 }
 
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
+  // Same post-shutdown case as unload_texture (a RenderTarget outliving
+  // graphics::shutdown): nothing left to release.
+  if (!sg_isvalid()) {
+    rt = {};
+    return;
+  }
   // The sgl context is shared and outlives this texture, see sgl_context_for.
   if (rt.tex_view_id)
     sg_destroy_view({rt.tex_view_id});
@@ -2327,6 +2352,13 @@ inline bool update_texture_rgba(TextureType texture,
 }
 
 inline void unload_texture(TextureType &texture) {
+  // Post-shutdown (an OwnedTexture outliving graphics::shutdown): the GPU is
+  // gone, so there is nothing to release; clear the handle instead of
+  // aborting inside sokol.
+  if (!sg_isvalid()) {
+    texture = TextureType{};
+    return;
+  }
   if (texture.view_id)
     sg_destroy_view({texture.view_id});
   if (texture.sampler_id)
@@ -2701,6 +2733,11 @@ inline void backend_unload_vertex_buffer(std::uint32_t id) {
   auto it = vbos().find(id);
   if (it == vbos().end())
     return;
+  // Post-shutdown: drop the CPU record without touching the dead GPU.
+  if (!sg_isvalid()) {
+    vbos().erase(it);
+    return;
+  }
   if (it->second.gpu.id)
     sg_destroy_buffer(it->second.gpu);
   vbos().erase(it);

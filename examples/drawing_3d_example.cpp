@@ -1,5 +1,7 @@
 // drawing_3d_example.cpp
 // Demonstrates the afterhours 3D drawing helpers with headless rendering
+// (same pattern as graphics_example: the engine headless backend, so this
+// runs with or without a display).
 //
 // Build:
 //   make drawing_3d_example
@@ -26,6 +28,7 @@ namespace raylib {
 #include <afterhours/ah.h>
 #include <afterhours/src/developer.h>
 #include <afterhours/src/drawing_helpers_3d.h>
+#include <afterhours/src/graphics.h>
 
 using Color = raylib::Color;
 using Vector3 = raylib::Vector3;
@@ -85,8 +88,7 @@ void test_3d_draw_calls() {
   cam.fovy = 45.0f;
   cam.projection = CAMERA_PERSPECTIVE;
 
-  raylib::InitWindow(320, 240, "3d_test");
-  raylib::BeginDrawing();
+  afterhours::graphics::begin_drawing();
 
   afterhours::begin_3d(cam);
 
@@ -118,15 +120,13 @@ void test_3d_draw_calls() {
   afterhours::end_3d();
   CHECK(true, "begin_3d / end_3d cycle completes");
 
-  raylib::EndDrawing();
-  raylib::CloseWindow();
+  afterhours::graphics::end_drawing();
 }
 
 // Verify get_world_to_screen returns plausible values
 void test_world_to_screen() {
   std::cout << "\n--- get_world_to_screen ---\n";
 
-  raylib::InitWindow(800, 600, "w2s_test");
 
   afterhours::Camera3D cam{};
   cam.position = {0.0f, 10.0f, 10.0f};
@@ -149,15 +149,13 @@ void test_world_to_screen() {
   CHECK(true, "Behind-camera projection does not crash");
   (void)behind;
 
-  raylib::CloseWindow();
 }
 
 // Verify orthographic projection mode works
 void test_orthographic_camera() {
   std::cout << "\n--- Orthographic camera ---\n";
 
-  raylib::InitWindow(320, 240, "ortho_test");
-  raylib::BeginDrawing();
+  afterhours::graphics::begin_drawing();
 
   afterhours::Camera3D cam{};
   cam.position = {10.0f, 10.0f, 10.0f};
@@ -173,8 +171,7 @@ void test_orthographic_camera() {
 
   CHECK(true, "Orthographic camera renders without error");
 
-  raylib::EndDrawing();
-  raylib::CloseWindow();
+  afterhours::graphics::end_drawing();
 }
 
 // Verify using-declarations work (game code imports into global scope)
@@ -189,8 +186,7 @@ void test_using_declarations() {
   using afterhours::end_3d;
   using afterhours::get_world_to_screen;
 
-  raylib::InitWindow(320, 240, "using_test");
-  raylib::BeginDrawing();
+  afterhours::graphics::begin_drawing();
 
   afterhours::Camera3D cam{};
   cam.position = {5.0f, 5.0f, 5.0f};
@@ -209,12 +205,24 @@ void test_using_declarations() {
   Vector2 pos = get_world_to_screen(Vector3{0, 0, 0}, cam);
   CHECK(pos.x > 0.0f, "get_world_to_screen via using-declaration works");
 
-  raylib::EndDrawing();
-  raylib::CloseWindow();
+  afterhours::graphics::end_drawing();
 }
 
 int main() {
   std::cout << "=== Afterhours 3D Drawing Helpers Example ===\n";
+
+  // Headless engine session (works with or without a display); the checks
+  // below only need a GL context, and the world-to-screen ranges assume an
+  // 800x600 target.
+  afterhours::graphics::Config config;
+  config.display = afterhours::graphics::DisplayMode::Headless;
+  config.width = 800;
+  config.height = 600;
+  config.title = "drawing_3d_example";
+  if (!afterhours::graphics::init(config)) {
+    std::cout << "FATAL: headless backend init failed\n";
+    return 1;
+  }
 
   test_camera3d_type();
   test_3d_draw_calls();
@@ -224,5 +232,6 @@ int main() {
 
   std::cout << "\n=== Results: " << tests_passed << "/" << tests_run
             << " passed ===\n";
+  afterhours::graphics::shutdown();
   return (tests_passed == tests_run) ? 0 : 1;
 }

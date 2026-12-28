@@ -395,10 +395,10 @@ inline Baked bake(const ModelType &model, int grid = 16, int tile = 64) {
                                      {128, 255, 128, 255});
 
   raylib::RenderTexture2D rt = raylib::LoadRenderTexture(tile, tile);
-  raylib::Shader depth_shader =
-      raylib::LoadShaderFromMemory(DEPTH_VS, DEPTH_FS);
-  raylib::Shader normal_shader =
-      raylib::LoadShaderFromMemory(NORMAL_VS, NORMAL_FS);
+  raylib::Shader depth_shader = graphics::load_shader_from_memory_named(
+      "afterhours.house_of_cards_depth", DEPTH_VS, DEPTH_FS);
+  raylib::Shader normal_shader = graphics::load_shader_from_memory_named(
+      "afterhours.house_of_cards_normal", NORMAL_VS, NORMAL_FS);
   int loc_center = raylib::GetShaderLocation(depth_shader, "center");
   int loc_dir = raylib::GetShaderLocation(depth_shader, "viewDir");
   int loc_radius = raylib::GetShaderLocation(depth_shader, "radius");
@@ -565,18 +565,23 @@ inline ShaderType load_shader(const char *lighting = nullptr) {
   std::string fs = std::string("#version 330\n") +
                    (lighting ? "#define LIT\n" : "") + detail::CARD_FS_HEAD +
                    (lighting ? lighting : "") + detail::CARD_FS_BODY;
-  ShaderType shader = raylib::LoadShaderFromMemory(detail::CARD_VS, fs.c_str());
+  ShaderType shader = graphics::load_shader_from_memory_named(
+      "afterhours.house_of_cards", detail::CARD_VS, fs.c_str());
   // raylib 5.5 looks the instance attribute up under MATRIX_MODEL; 5.6 moves
-  // it to SHADER_LOC_VERTEX_INSTANCE_TX.
-  shader.locs[raylib::SHADER_LOC_MATRIX_MODEL] =
-      raylib::GetShaderLocationAttrib(shader, "instanceTransform");
-  shader.locs[raylib::SHADER_LOC_MAP_HEIGHT] =
-      raylib::GetShaderLocation(shader, "depthTex");
-  shader.locs[raylib::SHADER_LOC_MAP_NORMAL] =
-      raylib::GetShaderLocation(shader, "normalTex");
-  // A failed compile falls back to raylib's default shader, which has no
+  // it to SHADER_LOC_VERTEX_INSTANCE_TX. A compile failure comes back with
+  // no location table at all, so a bad lighting snippet used to crash here
+  // rather than report itself.
+  if (shader.locs) {
+    shader.locs[raylib::SHADER_LOC_MATRIX_MODEL] =
+        raylib::GetShaderLocationAttrib(shader, "instanceTransform");
+    shader.locs[raylib::SHADER_LOC_MAP_HEIGHT] =
+        raylib::GetShaderLocation(shader, "depthTex");
+    shader.locs[raylib::SHADER_LOC_MAP_NORMAL] =
+        raylib::GetShaderLocation(shader, "normalTex");
+  }
+  // A failed link falls back to raylib's default shader, which has no
   // depthTex, and every card would draw as a flat square.
-  if (shader.locs[raylib::SHADER_LOC_MAP_HEIGHT] == -1)
+  if (!graphics::is_shader_valid(shader))
     log_error("house_of_cards: card shader failed to compile");
   return shader;
 }

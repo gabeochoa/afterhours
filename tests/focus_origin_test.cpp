@@ -70,6 +70,17 @@ TEST(a_deliberate_focus_move_counts_as_interaction) {
   CHECK(h.context().has_interacted);
 }
 
+// Focusing the widget the framework already grabbed -- a tray that happens
+// to be first, driven by arrows -- is still the user's first interaction.
+TEST(explicit_focus_on_the_grabbed_widget_counts_as_interaction) {
+  ImmTestHarness h;
+  h.context().try_to_grab(7);
+  CHECK(!h.context().has_interacted);
+  h.context().set_focus(7, FocusSource::Explicit);
+  CHECK(h.context().has_interacted);
+  CHECK(h.context().focus_visible());
+}
+
 TEST(pointer_focus_counts_too) {
   ImmTestHarness h;
   h.context().set_focus(3, FocusSource::Pointer);

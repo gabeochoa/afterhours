@@ -13,6 +13,7 @@
 #include "../texture_manager.h"
 #include "../window_manager.h"
 #include "accessibility.h"
+#include "arabic_shaping.h"
 #include "component_config.h"
 #include "components.h"
 #include "context.h"
@@ -221,16 +222,17 @@ inline AccessibleRole default_accessible_role(ComponentType type) {
   case ComponentType::ToggleSwitch: return AccessibleRole::Switch;
   case ComponentType::Dropdown: return AccessibleRole::Dropdown;
   case ComponentType::Stepper: return AccessibleRole::Stepper;
+  case ComponentType::Rating: return AccessibleRole::Slider;
   case ComponentType::TextInput: return AccessibleRole::TextInput;
   case ComponentType::CircularProgress: return AccessibleRole::ProgressBar;
   case ComponentType::Image: return AccessibleRole::Image;
+  case ComponentType::SegmentedControl: return AccessibleRole::Tab;
   case ComponentType::ButtonGroup:
   case ComponentType::Div:
   case ComponentType::Pagination:
   case ComponentType::NavigationBar:
   case ComponentType::CheckboxGroup:
   case ComponentType::Separator:
-  case ComponentType::SegmentedControl: return AccessibleRole::Tab;
   case ComponentType::TabContainer:
   case ComponentType::DecorativeFrame:
   case ComponentType::Tray: return AccessibleRole::None;
@@ -405,11 +407,40 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
     lbl.clear_explicit_text_color();
   }
 
+  // Tokens become runs here, where the colour is resolved and the
+  // pseudo-locale has already had its say, so a doubled or mirrored
+  // sentence carries its watermelons with it.
+  if (config.rich_label) {
+    auto spans = parse_inline_text(
+        lbl.label, lbl.explicit_text_color.value_or(ctx.theme.font));
+    std::string joined;
+    for (const auto &span : spans) joined += span.text;
+    spans = shape_spans(spans);
+    joined.clear();
+    for (const auto &span : spans) joined += span.text;
+    lbl.set_label(joined);
+    lbl.set_spans(std::move(spans));
+  } else if (contains_arabic(lbl.label)) {
+    if (lbl.spans.empty())
+      lbl.set_label(shape_arabic(lbl.label));
+    else {
+      auto spans = shape_spans(lbl.spans);
+      std::string joined;
+      for (const auto &span : spans) joined += span.text;
+      lbl.set_label(joined);
+      lbl.set_spans(std::move(spans));
+    }
+  }
+
   // Set background_hint for auto-contrast text color (Garnish integration)
   // Note: Check config directly since HasColor is added later in apply_config()
   if (config.auto_text_color) {
-    if (config.color_usage == Theme::Usage::Custom &&
-        config.custom_color.has_value()) {
+    if (config.gradient.has_value()) {
+      // The gradient is the fill the text sits on (it wins over a custom
+      // background in both renderers), so it seeds the hint too.
+      lbl.set_background_hint(gradient_background_hint(*config.gradient));
+    } else if (config.color_usage == Theme::Usage::Custom &&
+               config.custom_color.has_value()) {
       lbl.set_background_hint(config.custom_color.value());
     } else if (Theme::is_valid(config.color_usage)) {
       lbl.set_background_hint(ctx.theme.from_usage(config.color_usage));
@@ -433,6 +464,9 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
   } else {
     lbl.clear_text_shadow();
   }
+  // Always, including back to none: the tree is rebuilt every frame, so a
+  // label that dropped its squeeze this frame must stop measuring squeezed.
+  lbl.set_text_effects(config.text_effects_config.value_or(TextEffects{}));
   if (auto *st = entity.toggleComponent<HasTextUnitMotion>(
           config.unit_motion.has_value())) {
     st->cfg = *config.unit_motion;
@@ -482,6 +516,13 @@ inline void apply_bevel(Entity &entity, const ComponentConfig &config) {
       config.has_bevel() ? config.bevel_config.value() : BevelBorder{});
 }
 
+inline void apply_gradient_line(Entity &entity, const ComponentConfig &config) {
+  if (auto *g = entity.toggleComponent<HasGradient>(config.gradient.has_value()))
+    static_cast<GradientFill &>(*g) = *config.gradient;
+  if (auto *l = entity.toggleComponent<HasLine>(!config.lines.empty()))
+    l->lines = config.lines;
+}
+
 inline void apply_on_draw(Entity &entity, const ComponentConfig &config) {
   if (auto *hod = entity.toggleComponent<HasOnDraw>(
           config.on_draw_bg || config.on_draw_fg || config.on_draw_over)) {
@@ -496,9 +537,12 @@ inline void apply_render_layer(HasUIContext auto &ctx, Entity &entity,
   const int parent_layer = parent.get<UIComponent>().render_layer;
   // An offset is relative to the parent; otherwise inherit, so a child is at
   // least on its parent's layer.
-  const int layer = config.render_layer_offset != 0
-                        ? parent_layer + config.render_layer_offset
-                        : std::max(config.render_layer, parent_layer);
+  int layer = config.render_layer_offset != 0
+                  ? parent_layer + config.render_layer_offset
+                  : std::max(config.render_layer, parent_layer);
+  // Above siblings for paint/hit; explicit higher wins.
+  if (config.has_sticky())
+    layer = std::max(layer, parent_layer + 1);
   entity.get<UIComponent>().render_layer = layer;
   ctx.queue_render(RenderInfo{entity.id, layer});
 }
@@ -510,19 +554,25 @@ inline void apply_nine_slice(Entity &entity, const ComponentConfig &config) {
 }
 
 // Most of this already behaves as an overlay: every field guards on has_value()
-// or a sentinel, so an unset one is skipped. Three branches instead force a
+// or a sentinel, so an unset one is skipped. A few branches instead force a
 // reset, which is what stops a reused entity keeping last frame's state. Pass
-// overlay=true to skip those three and apply only what the config explicitly
+// overlay=true to skip those and apply only what the config explicitly
 // set — see apply_restyle().
 inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                           const ComponentConfig &config, bool overlay = false) {
-  if (config.rounded_corners.has_value() &&
-      config.rounded_corners.value().any()) {
-    entity.addComponentIfMissing<HasRoundedCorners>()
-        .set(config.rounded_corners.value())
-        .set_roundness(config.roundness.value_or(0.5f))
-        .set_radius_px(config.corner_radius)
-        .set_segments(config.segments.value_or(8));
+  if (config.rounded_corners.has_value()) {
+    // An empty mask is a setting, not an absence: disable_rounded_corners()
+    // on a widget that was rounded last frame, or in a restyle, has to take
+    // the corners away rather than leave the old component painting them.
+    if (config.rounded_corners.value().any()) {
+      entity.addComponentIfMissing<HasRoundedCorners>()
+          .set(config.rounded_corners.value())
+          .set_roundness(config.roundness.value_or(0.5f))
+          .set_radius_px(config.corner_radius)
+          .set_segments(config.segments.value_or(8));
+    } else {
+      entity.toggleComponent<HasRoundedCorners>(false);
+    }
   }
 
   // Scroll implies clipping, so both Scroll and Hidden add HasClipChildren.
@@ -558,6 +608,21 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                entity.get<HasScrollView>().config_owned) {
       entity.removeComponentIfExists<HasScrollView>();
     }
+  }
+
+  // Overlay with no edge leaves existing sticky.
+  if (config.has_sticky()) {
+    auto *st = entity.toggleComponent<HasSticky>(true);
+    st->top = config.sticky_top;
+    st->bottom = config.sticky_bottom;
+    st->left = config.sticky_left;
+    st->right = config.sticky_right;
+    st->top_offset = config.sticky_top_offset;
+    st->bottom_offset = config.sticky_bottom_offset;
+    st->left_offset = config.sticky_left_offset;
+    st->right_offset = config.sticky_right_offset;
+  } else if (!overlay) {
+    entity.toggleComponent<HasSticky>(false);
   }
 
   if (config.draggable_children) {
@@ -598,14 +663,18 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     entity.addComponentIfMissing<HasColor>(colors::transparent());
     entity.get<HasColor>().set(colors::transparent());
   }
-  // Apply per-component hover color if specified
-  if (config.hover_color.has_value() && entity.has<HasColor>()) {
-    entity.get<HasColor>().hover_color = config.hover_color;
-  }
-  if (config.skip_hover_override.has_value() && entity.has<HasColor>())
-    entity.get<HasColor>().skip_hover_override = *config.skip_hover_override;
-  if (config.bg_inset.has_value() && entity.has<HasColor>()) {
-    entity.get<HasColor>().bg_inset = config.bg_inset;
+  // Hover and the background inset, reset on a full apply for the same
+  // reason the fill is: a config that stopped naming them has withdrawn
+  // them, and code that sets them by hand does so after this every frame.
+  // A restyle still touches only what it names.
+  if (entity.has<HasColor>()) {
+    auto &color = entity.get<HasColor>();
+    if (config.hover_color.has_value() || !overlay)
+      color.hover_color = config.hover_color;
+    if (config.skip_hover_override.has_value() || !overlay)
+      color.skip_hover_override = config.skip_hover_override.value_or(false);
+    if (config.bg_inset.has_value() || !overlay)
+      color.bg_inset = config.bg_inset;
   }
   if (config.image_tint.has_value()) {
     entity.toggleComponent<HasImageTint>(true, *config.image_tint)->color =
@@ -713,14 +782,30 @@ inline void apply_restyle(HasUIContext auto &ctx, Entity &entity,
 
   apply_visuals(ctx, entity, config, /*overlay=*/true);
 
+  // Gradient/line are explicit-set overlays here, like the visuals above:
+  // apply_visuals does not carry them, so a restyle naming one applies it.
+  // Lines replace rather than append, or a restyle run every frame would
+  // grow the stroke list without bound.
+  if (config.gradient.has_value())
+    static_cast<GradientFill &>(entity.addComponentIfMissing<HasGradient>()) =
+        *config.gradient;
+  if (!config.lines.empty())
+    entity.addComponentIfMissing<HasLine>().lines = config.lines;
+
   // apply_label seeds HasLabel::background_hint from the config background and
   // auto-contrast text reads it. A live hint means auto-contrast is on, so a
   // new background has to refresh it or light text stays on a light fill.
-  if (sets_background && entity.has<HasLabel>() && entity.has<HasColor>() &&
+  // A restyled gradient wins over a restyled flat background, as in apply_label.
+  if (entity.has<HasLabel>() &&
       entity.get<HasLabel>().background_hint.has_value()) {
-    entity.get<HasLabel>().set_background_hint(
-        config.color_usage == Theme::Usage::None ? ctx.theme.background
-                                                 : entity.get<HasColor>().color());
+    if (config.gradient.has_value()) {
+      entity.get<HasLabel>().set_background_hint(
+          gradient_background_hint(*config.gradient));
+    } else if (sets_background && entity.has<HasColor>()) {
+      entity.get<HasLabel>().set_background_hint(
+          config.color_usage == Theme::Usage::None ? ctx.theme.background
+                                                   : entity.get<HasColor>().color());
+    }
   }
 }
 
@@ -783,6 +868,7 @@ Entity &parent, const ComponentConfig &config,
   apply_bevel(entity, config);
   apply_nine_slice(entity, config);
   apply_on_draw(entity, config);
+  apply_gradient_line(entity, config);
   apply_render_layer(ctx, entity, parent, config);
   return created;
 }

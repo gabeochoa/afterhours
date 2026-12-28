@@ -28,7 +28,9 @@ static void check(bool cond, const char *expr, const char *file, int line) {
 // Register one element under a made-up call-site hash, as mk() would.
 static EntityID make_element(imm::UI_UUID hash) {
   Entity &e = UICollectionHolder::get().collection.createEntity();
-  imm::existing_ui_elements[hash] = {e.id, imm::ui_build_frame};
+  imm::existing_ui_elements[hash] = {
+      e.id, imm::ui_build_frame, 0, -1,
+      UICollectionHolder::get().collection.shared_ptr_for(e)};
   UICollectionHolder::get().collection.merge_entity_arrays();
   return e.id;
 }
@@ -254,6 +256,27 @@ static void test_grace_zero_disables_the_cascade_too() {
   CHECK(alive(child));
 }
 
+// A harness can clear both collections, recreate singletons that reuse the
+// old widgets' IDs, and only then clear the widget registry. The stale
+// records must not kill those fresh entities.
+static void test_stale_records_do_not_kill_reused_ids() {
+  reset_world();
+  Entity &root = UICollectionHolder::get().collection.createEntity();
+  UICollectionHolder::get().collection.merge_entity_arrays();
+  const EntityID old = build_child(root, 0);
+  UICollectionHolder::get().collection.merge_entity_arrays();
+  for (const auto &e : UICollectionHolder::get().collection.get_entities())
+    e->cleanup = true;
+  UICollectionHolder::get().collection.cleanup();
+
+  Entity &fresh = UICollectionHolder::get().collection.createEntity();
+  CHECK(fresh.id == old);
+  imm::clear_existing_ui_elements();
+  CHECK(!fresh.cleanup);
+  UICollectionHolder::get().collection.cleanup();
+  CHECK(alive(fresh.id));
+}
+
 int main() {
   printf("Running widget retirement tests...\n\n");
   printf("  keyed_slot_recycles_and_reports\n");
@@ -274,6 +297,8 @@ int main() {
   test_grace_zero_disables_the_sweep();
   printf("  clear_destroys_rather_than_orphans\n");
   test_clear_destroys_rather_than_orphans();
+  printf("  stale_records_do_not_kill_reused_ids\n");
+  test_stale_records_do_not_kill_reused_ids();
 
   printf("\n%d/%d tests passed.\n", tests_passed, tests_run);
   if (tests_passed != tests_run) {

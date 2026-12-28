@@ -269,6 +269,16 @@ inline bool is_key_pressed(int key, BackendFn backend_fn) {
   return backend_fn(key);
 }
 
+template <typename BackendFn>
+inline bool peek_key_down(int key, BackendFn backend_fn) {
+  if (input_injector::peek_key_down(key))
+    return true;
+  if (detail::test_mode)
+    return !detail::key_queue.empty() && !detail::key_queue.front().is_char &&
+           detail::key_queue.front().key == key;
+  return backend_fn(key);
+}
+
 // Check if key is down (wraps backend call)
 template <typename BackendFn>
 inline bool is_key_down(int key, BackendFn backend_fn) {

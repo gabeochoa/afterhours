@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <format>
+#include <optional>
 #include <string>
 
 #include "../../image.h"
@@ -11,36 +13,150 @@
 namespace afterhours {
 namespace testing {
 
+// Screenshot comparisons are strict about size by default: a capture whose
+// dimensions differ from the reference fails, however similar it looks.
+// A game rendering the same scene at 1x on one machine and 2x on another
+// can opt in to a declared logical size instead, and can watch one region
+// of the frame rather than all of it. Both are options below because the
+// baseline check, the expect_screenshot command and the frame-to-frame
+// diffs all want the same contract.
 struct ScreenshotBaselineOptions {
   int channel_tolerance = 8;
   double max_mismatch_pct = 0.05;
   std::string baseline_dir = "screenshot-baselines";
   bool update_baselines = false;
+  // Opt-in logical size, e.g. {1280, 720}. When set, both frames are
+  // resized to this size in memory before they're compared, so 1x and 2x
+  // captures of one scene can pass within tolerance while a removed
+  // landmark still fails. Each frame has to carry the logical aspect
+  // ratio (whole-pixel rounding aside); anything else is refused rather
+  // than stretched. Resampling moves pixels along hard edges, so a game
+  // turning this on usually raises max_mismatch_pct to match its art.
+  // References are never rewritten to make a comparison pass: only
+  // update_baselines writes one, and it stores the capture as captured.
+  std::optional<ImageSize> logical_size;
+  // Opt-in sub-rectangle to compare, in logical coordinates when
+  // logical_size is set and in capture pixels otherwise. The mismatch
+  // percentage is of the region itself. A region that doesn't lie fully
+  // inside the compared frame is refused, since clipping it would check
+  // less than the caller asked for.
+  std::optional<RectangleType> region;
+};
+
+// Why a comparison produced the diff it did. Only Compared means pixels
+// were actually looked at; every refusal leaves total_pixels at zero, so
+// it can't be mistaken for a clean match by a caller that only reads the
+// mismatch percentage.
+enum class ScreenshotDiffStatus {
+  NotCompared,
+  Compared,
+  SizeMismatch,        // strict comparison, captures differ in size
+  AspectMismatch,      // a frame doesn't carry the logical aspect ratio
+  InvalidImage,        // empty or truncated frame
+  InvalidLogicalSize,  // non-positive, or beyond ImageLimits
+  InvalidRegion,       // empty, non-finite, or not inside the frame
 };
 
 struct ScreenshotDiff {
+  // True only when pixels were compared, which after logical-size
+  // normalisation doesn't mean the captures arrived the same size.
   bool size_match = false;
   long long mismatched_pixels = 0;
   long long total_pixels = 0;
   int max_channel_delta = 0;
+  ScreenshotDiffStatus status = ScreenshotDiffStatus::NotCompared;
+  ImageSize a_size;         // first frame as captured
+  ImageSize b_size;         // second frame as captured
+  ImageSize compared_size;  // what was diffed; {0, 0} on a refusal
   double mismatch_pct() const {
     return total_pixels == 0 ? 100.0
                              : 100.0 * static_cast<double>(mismatched_pixels) /
                                    static_cast<double>(total_pixels);
   }
   bool within(const ScreenshotBaselineOptions &o) const {
-    return size_match && mismatch_pct() <= o.max_mismatch_pct;
+    return status == ScreenshotDiffStatus::Compared && size_match &&
+           total_pixels > 0 && mismatch_pct() <= o.max_mismatch_pct;
   }
 };
 
+namespace screenshot_baseline_detail {
+
+inline ImageSize size_of(const Image &image) {
+  return ImageSize{image.width, image.height};
+}
+
+inline ScreenshotDiff refused(ScreenshotDiffStatus status, const Image &a,
+                              const Image &b) {
+  ScreenshotDiff d;
+  d.status = status;
+  d.a_size = size_of(a);
+  d.b_size = size_of(b);
+  return d;
+}
+
+inline bool logical_size_valid(ImageSize size) {
+  const ImageLimits limits;
+  if (size.width <= 0 || size.height <= 0 ||
+      size.width > limits.max_dimension ||
+      size.height > limits.max_dimension)
+    return false;
+  const std::size_t bytes = static_cast<std::size_t>(size.width) *
+                            static_cast<std::size_t>(size.height) * 4;
+  return bytes <= limits.max_bytes;
+}
+
+// A capture carries the logical aspect when it's within half a pixel of an
+// exact scaling of it in each dimension. Exact multiples (1280x720 at 2x)
+// are the common case, but letterboxing rounds to whole pixels too, and
+// 1366x768 content isn't a different aspect from 1280x720 in any sense a
+// game would care about. The cross-product form keeps this in integers:
+// rounding each dimension by at most half a pixel moves
+// |w*H - h*W| by at most (W + H) / 2.
+inline bool aspect_matches(ImageSize size, ImageSize logical) {
+  const long long cross = static_cast<long long>(size.width) * logical.height -
+                          static_cast<long long>(size.height) * logical.width;
+  const long long distance = cross < 0 ? -cross : cross;
+  return 2 * distance <=
+         static_cast<long long>(logical.width) + logical.height;
+}
+
+inline bool region_fits(RectangleType region, ImageSize frame) {
+  return std::isfinite(region.x) && std::isfinite(region.y) &&
+         std::isfinite(region.width) && std::isfinite(region.height) &&
+         region.width > 0.f && region.height > 0.f && region.x >= 0.f &&
+         region.y >= 0.f &&
+         region.x + region.width <= static_cast<float>(frame.width) &&
+         region.y + region.height <= static_cast<float>(frame.height);
+}
+
+inline std::string size_text(ImageSize size) {
+  return std::format("{}x{}", size.width, size.height);
+}
+
+inline std::string region_text(RectangleType region) {
+  return std::format("{:g},{:g} {:g}x{:g}", region.x, region.y, region.width,
+                     region.height);
+}
+
+}  // namespace screenshot_baseline_detail
+
+// Strict tolerant diff: the frames have to be the same size, and that's
+// still what every caller gets unless it asks for something else.
 inline ScreenshotDiff diff_images(const Image &a, const Image &b,
                                   int channel_tolerance = 8) {
+  namespace detail = screenshot_baseline_detail;
+  if (!image_valid(a) || !image_valid(b))
+    return detail::refused(ScreenshotDiffStatus::InvalidImage, a, b);
+  if (a.width != b.width || a.height != b.height)
+    return detail::refused(ScreenshotDiffStatus::SizeMismatch, a, b);
   ScreenshotDiff d;
-  d.total_pixels = static_cast<long long>(a.width) * a.height;
-  if (a.width != b.width || a.height != b.height) return d;
+  d.status = ScreenshotDiffStatus::Compared;
   d.size_match = true;
-  const std::size_t n =
-      std::min(a.rgba.size(), b.rgba.size()) / 4;
+  d.a_size = detail::size_of(a);
+  d.b_size = detail::size_of(b);
+  d.compared_size = d.a_size;
+  d.total_pixels = static_cast<long long>(a.width) * a.height;
+  const std::size_t n = static_cast<std::size_t>(d.total_pixels);
   for (std::size_t i = 0; i < n; ++i) {
     int mx = 0;
     for (int c = 0; c < 4; ++c) {
@@ -54,6 +170,68 @@ inline ScreenshotDiff diff_images(const Image &a, const Image &b,
   return d;
 }
 
+// The options form honours logical_size and region on top of the strict
+// diff. Default options behave exactly like the strict call, and
+// baseline_dir/update_baselines mean nothing here: nothing is read from or
+// written to disk, and neither frame is modified.
+inline ScreenshotDiff diff_images(const Image &a, const Image &b,
+                                  const ScreenshotBaselineOptions &opts) {
+  namespace detail = screenshot_baseline_detail;
+  if (!opts.logical_size && !opts.region)
+    return diff_images(a, b, opts.channel_tolerance);
+  if (!image_valid(a) || !image_valid(b))
+    return detail::refused(ScreenshotDiffStatus::InvalidImage, a, b);
+
+  ImageSize frame;
+  if (opts.logical_size) {
+    if (!detail::logical_size_valid(*opts.logical_size))
+      return detail::refused(ScreenshotDiffStatus::InvalidLogicalSize, a, b);
+    // Both frames answer to the declared size, not to each other, so two
+    // 4:3 captures can't talk their way into a 16:9 comparison.
+    if (!detail::aspect_matches(detail::size_of(a), *opts.logical_size) ||
+        !detail::aspect_matches(detail::size_of(b), *opts.logical_size))
+      return detail::refused(ScreenshotDiffStatus::AspectMismatch, a, b);
+    frame = *opts.logical_size;
+  } else {
+    if (a.width != b.width || a.height != b.height)
+      return detail::refused(ScreenshotDiffStatus::SizeMismatch, a, b);
+    frame = detail::size_of(a);
+  }
+  if (opts.region && !detail::region_fits(*opts.region, frame))
+    return detail::refused(ScreenshotDiffStatus::InvalidRegion, a, b);
+
+  Image left = a;
+  Image right = b;
+  if (opts.logical_size) {
+    const auto at_logical = [&](Image &image) {
+      if (image.width == frame.width && image.height == frame.height)
+        return true;  // already logical; leave its pixels exactly as drawn
+      return resize(image, frame.width, frame.height);
+    };
+    if (!at_logical(left) || !at_logical(right))
+      return detail::refused(ScreenshotDiffStatus::InvalidLogicalSize, a, b);
+  }
+  if (opts.region && (!crop(left, *opts.region) || !crop(right, *opts.region)))
+    return detail::refused(ScreenshotDiffStatus::InvalidRegion, a, b);
+
+  ScreenshotDiff d = diff_images(left, right, opts.channel_tolerance);
+  d.a_size = detail::size_of(a);
+  d.b_size = detail::size_of(b);
+  return d;
+}
+
+// Compare one region of two captured frames, e.g. the frames before and
+// after an action. The region argument replaces any region in opts; a
+// logical_size in opts means the coordinates are logical, so the same
+// rectangle works at 1x and at 2x.
+inline ScreenshotDiff
+diff_image_region(const Image &a, const Image &b, RectangleType region,
+                  const ScreenshotBaselineOptions &opts = {}) {
+  ScreenshotBaselineOptions region_opts = opts;
+  region_opts.region = region;
+  return diff_images(a, b, region_opts);
+}
+
 enum class ExpectScreenshotStatus {
   Passed,
   Updated,
@@ -62,6 +240,10 @@ enum class ExpectScreenshotStatus {
   SizeMismatch,
   UnreadableCurrent,
   UnreadableBaseline,
+  AspectMismatch,
+  InvalidImage,
+  InvalidLogicalSize,
+  InvalidRegion,
 };
 
 struct ExpectScreenshotResult {
@@ -88,6 +270,10 @@ inline std::string baseline_path_for(const ScreenshotBaselineOptions &o,
   return (std::filesystem::path(o.baseline_dir) / (name + ".png")).string();
 }
 
+// Compare a capture the game wrote to current_path against its baseline.
+// Checking never writes anything, so the reference keeps its bytes and the
+// capture stays put as the game's failure image; opts.update_baselines is
+// the one explicit switch that rewrites a reference.
 inline ExpectScreenshotResult
 check_screenshot_baseline(const std::filesystem::path &current_path,
                           const std::string &name,
@@ -95,6 +281,9 @@ check_screenshot_baseline(const std::filesystem::path &current_path,
   const auto baseline = baseline_path_for(opts, name);
   ExpectScreenshotResult r{ExpectScreenshotStatus::Mismatch, {}, baseline};
   if (opts.update_baselines) {
+    // The capture goes in as captured, logical size or not. Later checks
+    // normalise both sides in memory, so a reference updated from a 2x
+    // machine still accepts a 1x capture.
     std::error_code ec;
     std::filesystem::create_directories(opts.baseline_dir, ec);
     std::filesystem::copy_file(
@@ -118,12 +307,29 @@ check_screenshot_baseline(const std::filesystem::path &current_path,
     r.status = ExpectScreenshotStatus::UnreadableBaseline;
     return r;
   }
-  r.diff = diff_images(*current, *base, opts.channel_tolerance);
-  if (!r.diff.size_match)
-    r.status = ExpectScreenshotStatus::SizeMismatch;
-  else
-    r.status = r.diff.within(opts) ? ExpectScreenshotStatus::Passed
-                                   : ExpectScreenshotStatus::Mismatch;
+  r.diff = diff_images(*current, *base, opts);
+  switch (r.diff.status) {
+    case ScreenshotDiffStatus::Compared:
+      r.status = r.diff.within(opts) ? ExpectScreenshotStatus::Passed
+                                     : ExpectScreenshotStatus::Mismatch;
+      break;
+    case ScreenshotDiffStatus::SizeMismatch:
+      r.status = ExpectScreenshotStatus::SizeMismatch;
+      break;
+    case ScreenshotDiffStatus::AspectMismatch:
+      r.status = ExpectScreenshotStatus::AspectMismatch;
+      break;
+    case ScreenshotDiffStatus::InvalidLogicalSize:
+      r.status = ExpectScreenshotStatus::InvalidLogicalSize;
+      break;
+    case ScreenshotDiffStatus::InvalidRegion:
+      r.status = ExpectScreenshotStatus::InvalidRegion;
+      break;
+    case ScreenshotDiffStatus::InvalidImage:
+    case ScreenshotDiffStatus::NotCompared:
+      r.status = ExpectScreenshotStatus::InvalidImage;
+      break;
+  }
   return r;
 }
 
@@ -145,16 +351,61 @@ expect_screenshot_message(const std::string &name,
       return "expect_screenshot '" + name + "': baseline unreadable: " +
              r.baseline_path;
     case ExpectScreenshotStatus::SizeMismatch:
-      return "expect_screenshot '" + name + "': size mismatch vs " +
-             r.baseline_path;
-    case ExpectScreenshotStatus::Mismatch:
+      return std::format(
+          "expect_screenshot '{}': size mismatch (current {}, baseline {}) "
+          "vs {}; size matching is strict unless logical_size is set",
+          name, screenshot_baseline_detail::size_text(r.diff.a_size),
+          screenshot_baseline_detail::size_text(r.diff.b_size),
+          r.baseline_path);
+    case ExpectScreenshotStatus::AspectMismatch:
+      return std::format(
+          "expect_screenshot '{}': aspect mismatch (current {}, baseline "
+          "{}, logical {}) vs {}; refusing to stretch across aspect ratios",
+          name, screenshot_baseline_detail::size_text(r.diff.a_size),
+          screenshot_baseline_detail::size_text(r.diff.b_size),
+          opts.logical_size
+              ? screenshot_baseline_detail::size_text(*opts.logical_size)
+              : std::string{"unset"},
+          r.baseline_path);
+    case ExpectScreenshotStatus::InvalidLogicalSize:
+      return std::format("expect_screenshot '{}': invalid logical size {}",
+                         name,
+                         opts.logical_size
+                             ? screenshot_baseline_detail::size_text(
+                                   *opts.logical_size)
+                             : std::string{"unset"});
+    case ExpectScreenshotStatus::InvalidRegion:
+      return std::format(
+          "expect_screenshot '{}': invalid region {} for the compared "
+          "frame vs {}",
+          name,
+          opts.region ? screenshot_baseline_detail::region_text(*opts.region)
+                      : std::string{"unset"},
+          r.baseline_path);
+    case ExpectScreenshotStatus::InvalidImage:
+      return std::format("expect_screenshot '{}': captured or baseline "
+                         "image is empty or truncated (current {}, baseline "
+                         "{}) vs {}",
+                         name,
+                         screenshot_baseline_detail::size_text(r.diff.a_size),
+                         screenshot_baseline_detail::size_text(r.diff.b_size),
+                         r.baseline_path);
+    case ExpectScreenshotStatus::Mismatch: {
+      std::string context;
+      if (opts.logical_size)
+        context += " at logical " +
+                   screenshot_baseline_detail::size_text(*opts.logical_size);
+      if (opts.region)
+        context += " in region " +
+                   screenshot_baseline_detail::region_text(*opts.region);
       return "expect_screenshot '" + name + "': " +
              std::to_string(r.diff.mismatched_pixels) + "/" +
              std::to_string(r.diff.total_pixels) + " pixels differ (" +
              std::to_string(r.diff.mismatch_pct()) + "%, budget " +
              std::to_string(opts.max_mismatch_pct) + "%, max channel delta " +
-             std::to_string(r.diff.max_channel_delta) + ") vs " +
-             r.baseline_path;
+             std::to_string(r.diff.max_channel_delta) + ")" + context +
+             " vs " + r.baseline_path;
+    }
   }
   return "expect_screenshot '" + name + "': failed";
 }

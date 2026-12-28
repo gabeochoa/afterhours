@@ -105,6 +105,23 @@ inline void record(const char *op, const RectangleType &rect,
                      current_layer()});
 }
 
+// One gradient, whichever backend painted it. DrawnCall carries one colour,
+// so `from` is the colour and the far stop rides in text as
+// "to=r,g,b,a"; the rounded primitive appends its corners and any interior
+// stops after a semicolon. The string is built only while capture is on, so
+// a shipping build still pays one branch.
+inline void record_gradient(bool horizontal, const RectangleType &rect,
+                            const ColorType &from, const ColorType &to,
+                            const char *detail = nullptr) {
+  if (!enabled())
+    return;
+  std::string text = "to=" + std::to_string(to.r) + "," + std::to_string(to.g) +
+                     "," + std::to_string(to.b) + "," + std::to_string(to.a);
+  if (detail)
+    text += detail;
+  record(horizontal ? "gradient_h" : "gradient_v", rect, from, text.c_str());
+}
+
 } // namespace capture
 
 } // namespace afterhours

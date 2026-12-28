@@ -37,8 +37,47 @@ inline void set_trace_log_callback(void (*callback)(int, const char *)) {
   trace_log_callback = callback;
 }
 
+namespace afterhours {
+
+// Not LogLevel: nine games define a global one for their replaced
+// logger, and their log macros expand inside namespace afterhours,
+// where ours would hijack the name.
+enum class LogSeverity {
+  LOG_TRACE = 0,
+  LOG_DEBUG = 1,
+  LOG_INFO = 2,
+  LOG_WARN = 3,
+  LOG_ERROR = 4,
+};
+
+} // namespace afterhours
+
+// The level argument to log_once_per, including for hosts that replace
+// the logger. These are levels, not throttle keys.
+enum {
+  VENDOR_LOG_TRACE = 1,
+  VENDOR_LOG_INFO = 2,
+  VENDOR_LOG_WARN = 3,
+  VENDOR_LOG_ERROR = 4
+};
+
 #if (defined(AFTER_HOURS_LEAN_LOGGING) || !AFTER_HOURS_HAS_FORMAT) &&           \
     !defined(AFTER_HOURS_REPLACE_LOGGING)
+
+#include <string_view>
+
+namespace afterhours {
+
+inline void set_log_level(LogSeverity) {}
+
+inline LogSeverity get_log_level() { return LogSeverity::LOG_INFO; }
+
+inline void log_v(LogSeverity, std::string_view) {}
+
+template <typename... Args>
+inline void log_v(LogSeverity, const char *, Args &&...) {}
+
+} // namespace afterhours
 
 template <typename... Args> inline void log_trace(const char *, Args &&...) {}
 template <typename... Args> inline void log_info(const char *, Args &&...) {}
@@ -48,40 +87,99 @@ template <typename... Args> inline void log_clean(const char *, Args &&...) {}
 template <typename Duration, typename... Args>
 inline void log_once_per(Duration, int, const char *, Args &&...) {}
 
-
 #elif !defined(AFTER_HOURS_REPLACE_LOGGING)
 
+#include <atomic>
+#include <chrono>
 #include <format>
+#include <mutex>
+#include <source_location>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <unordered_map>
 
 // C++20 format-based logging with {} placeholders
 
+namespace afterhours {
+
+inline std::atomic<LogSeverity> &min_log_level_storage() {
+  static std::atomic<LogSeverity> level{LogSeverity::LOG_INFO};
+  return level;
+}
+
+inline void set_log_level(LogSeverity level) {
+  min_log_level_storage().store(level, std::memory_order_relaxed);
+}
+
+inline LogSeverity get_log_level() {
+  return min_log_level_storage().load(std::memory_order_relaxed);
+}
+
+inline void log_v(LogSeverity level, std::string_view message) {
+  if (level < get_log_level())
+    return;
+  const char *tag = "[INFO]";
+  std::FILE *stream = stdout;
+  switch (level) {
+  case LogSeverity::LOG_TRACE:
+    tag = "[TRACE]";
+    break;
+  case LogSeverity::LOG_DEBUG:
+    tag = "[DEBUG]";
+    break;
+  case LogSeverity::LOG_INFO:
+    tag = "[INFO]";
+    break;
+  case LogSeverity::LOG_WARN:
+    tag = "[WARN]";
+    break;
+  case LogSeverity::LOG_ERROR:
+    tag = "[ERROR]";
+    stream = stderr;
+    break;
+  }
+  const std::string text{message};
+  static std::recursive_mutex mutex;
+  std::lock_guard<std::recursive_mutex> lock(mutex);
+  std::fprintf(stream, "%s %s\n", tag, text.c_str());
+  if (log_sink_fn)
+    log_sink_fn(tag, text.c_str());
+}
+
 template <typename... Args>
-inline void log_trace(std::format_string<Args...>, Args &&...) {
-  // For now, trace logging is disabled
+inline void log_v(LogSeverity level, std::format_string<Args...> fmt,
+                  Args &&...args) {
+  if (level < get_log_level())
+    return;
+  const std::string message = std::format(fmt, std::forward<Args>(args)...);
+  log_v(level, std::string_view{message});
+}
+
+} // namespace afterhours
+
+template <typename... Args>
+inline void log_trace(std::format_string<Args...> fmt, Args &&...args) {
+  afterhours::log_v(afterhours::LogSeverity::LOG_TRACE, fmt,
+                    std::forward<Args>(args)...);
 }
 
 template <typename... Args>
 inline void log_info(std::format_string<Args...> fmt, Args &&...args) {
-  const std::string message = std::format(fmt, std::forward<Args>(args)...);
-  std::fprintf(stdout, "[INFO] %s\n", message.c_str());
-  if (log_sink_fn)
-    log_sink_fn("[INFO]", message.c_str());
+  afterhours::log_v(afterhours::LogSeverity::LOG_INFO, fmt,
+                    std::forward<Args>(args)...);
 }
 
 template <typename... Args>
 inline void log_warn(std::format_string<Args...> fmt, Args &&...args) {
-  const std::string message = std::format(fmt, std::forward<Args>(args)...);
-  std::fprintf(stdout, "[WARN] %s\n", message.c_str());
-  if (log_sink_fn)
-    log_sink_fn("[WARN]", message.c_str());
+  afterhours::log_v(afterhours::LogSeverity::LOG_WARN, fmt,
+                    std::forward<Args>(args)...);
 }
 
 template <typename... Args>
 inline void log_error(std::format_string<Args...> fmt, Args &&...args) {
-  const std::string message = std::format(fmt, std::forward<Args>(args)...);
-  std::fprintf(stderr, "[ERROR] %s\n", message.c_str());
-  if (log_sink_fn)
-    log_sink_fn("[ERROR]", message.c_str());
+  afterhours::log_v(afterhours::LogSeverity::LOG_ERROR, fmt,
+                    std::forward<Args>(args)...);
 }
 
 template <typename... Args>
@@ -89,20 +187,71 @@ inline void log_clean(std::format_string<Args...>, Args &&...) {
   // For now, clean logging is disabled
 }
 
+namespace afterhours::detail {
+
+// A format string that also remembers where it was written, so
+// log_once_per can throttle each call site on its own.
+template <typename... Args> struct once_format_string {
+  std::format_string<Args...> fmt;
+  std::source_location loc;
+  template <typename T>
+  consteval once_format_string(
+      T &&s, std::source_location l = std::source_location::current())
+      : fmt(std::forward<T>(s)), loc(l) {}
+};
+
+} // namespace afterhours::detail
+
+// The int is a VENDOR_LOG_* level. Throttling keys on the call site and
+// the format text, so two warnings never share a window just because
+// they share a level.
 template <typename Duration, typename... Args>
-inline void log_once_per(Duration, int, std::format_string<Args...>,
-                         Args &&...) {
-  // For now, once per logging is disabled
+inline void log_once_per(
+    Duration interval, int vendor_level,
+    afterhours::detail::once_format_string<std::type_identity_t<Args>...> fmt,
+    Args &&...args) {
+  using afterhours::LogSeverity;
+  const LogSeverity level = vendor_level >= VENDOR_LOG_ERROR ? LogSeverity::LOG_ERROR
+                         : vendor_level == VENDOR_LOG_WARN ? LogSeverity::LOG_WARN
+                         : vendor_level == VENDOR_LOG_INFO ? LogSeverity::LOG_INFO
+                                                           : LogSeverity::LOG_TRACE;
+  if (level < afterhours::get_log_level())
+    return;
+  const std::string key = std::string(fmt.loc.file_name()) + ":" +
+                          std::to_string(fmt.loc.line()) + ":" +
+                          std::string(fmt.fmt.get());
+  static std::unordered_map<std::string, std::chrono::steady_clock::time_point>
+      last;
+  static std::mutex mutex;
+  const auto now = std::chrono::steady_clock::now();
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto it = last.find(key);
+    if (it != last.end() && now - it->second < interval)
+      return;
+    last[key] = now;
+  }
+  afterhours::log_v(level, fmt.fmt, std::forward<Args>(args)...);
 }
 
-#endif
+#else
 
-enum {
-  VENDOR_LOG_TRACE = 1,
-  VENDOR_LOG_INFO = 2,
-  VENDOR_LOG_WARN = 3,
-  VENDOR_LOG_ERROR = 4
-};
+#include <string_view>
+
+namespace afterhours {
+
+inline void set_log_level(LogSeverity) {}
+
+inline LogSeverity get_log_level() { return LogSeverity::LOG_INFO; }
+
+inline void log_v(LogSeverity, std::string_view) {}
+
+template <typename... Args>
+inline void log_v(LogSeverity, const char *, Args &&...) {}
+
+} // namespace afterhours
+
+#endif
 
 // A macro, so release does not evaluate the arguments -- sizeof doesn't
 // evaluate its operand, and it keeps the compiler quiet about variables only
