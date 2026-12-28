@@ -304,6 +304,8 @@ lighting_zones_test \
 	autolayout_test \
 	origin_rounding_test \
 	trailing_anchor_test \
+	nested_shop_layout_test \
+	absolute_center_test \
 	dialog_test \
 	escape_owner_test \
 	modal_centering_test \
@@ -493,6 +495,7 @@ lighting_zones_test \
 	skeletal_test \
 	translation_test \
 	layout_inspector_test \
+	final_rect_test \
 	letter_spacing_zero_test \
 	imm_instance_test \
 	padding_empty_test \
@@ -613,6 +616,8 @@ RAYLIB_TESTS := \
 	dialog_test \
 	escape_owner_test \
 	modal_centering_test \
+	nested_shop_layout_test \
+	absolute_center_test \
 	plugin_context_test \
 	dump_ui_test \
 	scroll_anchor_test \
@@ -667,6 +672,7 @@ RAYLIB_TESTS := \
 	tree_view_test \
 	disclosure_test \
 	layout_inspector_test \
+	final_rect_test \
 	raw_draw_test \
 	collision_queries_test \
 	effect_uniforms_test \

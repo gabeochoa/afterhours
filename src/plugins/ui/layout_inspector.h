@@ -17,8 +17,7 @@ namespace ui {
 /// components. Toggle with the specified input action (e.g., F5). Click on any
 /// component in the scene to inspect it. Shows:
 /// - Component name and entity ID
-/// - Computed size (width x height)
-/// - Position (absolute x, y)
+/// - Layout rect beside the final rect the pixels are under
 /// - FlexDirection, JustifyContent, AlignItems
 /// - Padding and Margin values
 /// - Parent chain
@@ -169,19 +168,23 @@ struct LayoutInspector : SystemWithUIContext<> {
     draw_panel_line(y, "Entity ID:", std::to_string(selected_id),
                     context->theme.font);
 
-    // Size
-    draw_panel_header(y, "SIZE");
-    draw_panel_line(y, "Width:", fmt::format("{:.1f}px", cmp.width()),
-                    context->theme.font);
-    draw_panel_line(y, "Height:", fmt::format("{:.1f}px", cmp.height()),
-                    context->theme.font);
-
-    // Position
+    // Both rects, always. Showing the final one only when it differs would
+    // make its absence mean either "nothing moved this" or "this panel
+    // doesn't know", and the second reading is how the old panel lost
+    // people's trust. The final rect is axis-aligned bounds, so a rotated
+    // element reports the box holding it rather than the box it was.
+    const RectangleType layout_rect = cmp.rect();
+    const RectangleType drawn_rect = final_rect(ent);
+    const auto rect_text = [](RectangleType r) {
+      return fmt::format("{:.0f}, {:.0f}   {:.0f} x {:.0f}", r.x, r.y, r.width,
+                         r.height);
+    };
     draw_panel_header(y, "POSITION");
-    draw_panel_line(y, "X:", fmt::format("{:.1f}", cmp.x()),
-                    context->theme.font);
-    draw_panel_line(y, "Y:", fmt::format("{:.1f}", cmp.y()),
-                    context->theme.font);
+    draw_panel_line(y, "Layout:", rect_text(layout_rect), context->theme.font);
+    draw_panel_line(y, "Final:", rect_text(drawn_rect),
+                    detail::rects_differ(layout_rect, drawn_rect)
+                        ? context->theme.accent
+                        : context->theme.font);
 
     // Flex properties
     draw_panel_header(y, "FLEX LAYOUT");
@@ -227,7 +230,8 @@ struct LayoutInspector : SystemWithUIContext<> {
     draw_panel_line(y, "Children:", std::to_string(cmp.children.size()),
                     context->theme.font);
 
-    // Check for overflow
+    // Check for overflow, on layout rects. Whether the solver contained the
+    // tree is a different question from where a translate put the pixels.
     bool has_overflow = false;
     Rectangle rect = cmp.rect();
     for (EntityID child_id : cmp.children) {
@@ -255,8 +259,11 @@ struct LayoutInspector : SystemWithUIContext<> {
                 context->theme.from_usage(Theme::Usage::Error));
     }
 
-    // Draw selection highlight on the component
-    draw_rectangle_outline(cmp.rect(), context->theme.primary, 3.f);
+    // The highlight goes on the pixels, with the solved box dashed behind it
+    // whenever the two parted company.
+    if (detail::rects_differ(layout_rect, drawn_rect))
+      detail::draw_layout_ghost(layout_rect, context->theme.font_muted);
+    draw_rectangle_outline(drawn_rect, context->theme.primary, 3.f);
   }
 
   void for_each_with(Entity &entity, UIComponent &cmp, float) override {
@@ -265,12 +272,16 @@ struct LayoutInspector : SystemWithUIContext<> {
     if (panel_hovered)
       return; // Don't select through panel
 
-    Rectangle rect = cmp.rect();
+    Rectangle rect = final_rect(entity);
     if (rect.width < 2.f || rect.height < 2.f)
       return;
 
-    // Check for click on this component
-    bool is_hovered = is_mouse_inside(context->mouse.pos, rect);
+    // Pick through the hit test rather than through the final rect directly.
+    // That keeps rotation and scroll clipping honest, where an axis-aligned
+    // bounds check would select a turned element from a corner it doesn't
+    // occupy.
+    bool is_hovered =
+        detail::point_in_hit_rect(entity, cmp, context->mouse.pos);
     bool left_clicked = input::is_mouse_button_released(0);
 
     if (is_hovered && left_clicked) {

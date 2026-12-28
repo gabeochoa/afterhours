@@ -66,11 +66,24 @@ inline std::ostream &operator<<(std::ostream &os, const Dim &dim) {
   return os;
 }
 
+// Where an absolute element sits in its parent's content box, named
+// horizontal first and vertical second. The four corners keep the values
+// they always had; the edge and center anchors complete the 3x3 set.
+//
+// Each axis reads its offset the same way. Leading and Top count in from the
+// start edge, Trailing and Bottom count back from the far edge, and Center
+// shifts away from the middle, with a positive offset moving right or down.
+// A percent offset is a fraction of the parent's content box on that axis.
 enum struct AbsoluteAnchor {
   LeadingTop,
   TrailingTop,
   LeadingBottom,
   TrailingBottom,
+  CenterTop,
+  LeadingCenter,
+  Center,
+  TrailingCenter,
+  CenterBottom,
 };
 
 enum class ScreenReference { LayoutAxis, Height };

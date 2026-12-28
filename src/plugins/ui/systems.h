@@ -337,16 +337,13 @@ struct ClearUIComponentChildren : System<UIComponent> {
   }
 };
 
-/// Returns the element's rect with translate offsets applied (the actual
-/// on-screen position). Use this instead of cmp.rect() when you need the
-/// final rendered position including with_translate() offsets.
+/// Kept for callers that already have the component to hand. This used to
+/// apply the element's own modifiers and stop there, which quietly gave the
+/// wrong answer for anything inside a scrolled or translated parent; it now
+/// asks final_rect, the one place that composes the whole chain.
 static RectangleType get_final_rect(const Entity &entity,
-                                    const UIComponent &cmp) {
-  RectangleType r = cmp.rect();
-  if (entity.has<HasUIModifiers>()) {
-    r = entity.get<HasUIModifiers>().apply_modifier(r);
-  }
-  return r;
+                                    const UIComponent &) {
+  return final_rect(entity);
 }
 
 static void print_debug_autolayout_tree(Entity &entity, UIComponent &cmp,
@@ -362,15 +359,19 @@ static void print_debug_autolayout_tree(Entity &entity, UIComponent &cmp,
   std::cout << "Rect(" << cmp.rect().x << "," << cmp.rect().y << " "
             << cmp.rect().width << "x" << cmp.rect().height << ") ";
 
-  // Show translate offset and final position when modifiers are present
-  if (entity.has<HasUIModifiers>()) {
-    auto &mods = entity.get<HasUIModifiers>();
-    if (mods.translate_x != 0.f || mods.translate_y != 0.f) {
-      auto final_r = get_final_rect(entity, cmp);
-      std::cout << "Translate(" << mods.translate_x << "," << mods.translate_y
-                << ") ";
-      std::cout << "FinalPos(" << final_r.x << "," << final_r.y << ") ";
+  // The solved rect is printed above; add where the pixels went whenever
+  // something moved them, including an ancestor this element knows nothing
+  // about.
+  if (const auto final_r = get_final_rect(entity, cmp);
+      detail::rects_differ(cmp.rect(), final_r)) {
+    if (entity.has<HasUIModifiers>()) {
+      auto &mods = entity.get<HasUIModifiers>();
+      if (mods.translate_x != 0.f || mods.translate_y != 0.f)
+        std::cout << "Translate(" << mods.translate_x << "," << mods.translate_y
+                  << ") ";
     }
+    std::cout << "Final(" << final_r.x << "," << final_r.y << " "
+              << final_r.width << "x" << final_r.height << ") ";
   }
 
   std::cout << "Computed(" << cmp.computed[Axis::X] << "x"
