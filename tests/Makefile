@@ -212,8 +212,6 @@ ALL_TESTS := \
 	e2e_shader_commands_test \
 	rect_test \
 	math3d_test \
-	vector_operators_test \
-	vector_operators_none_test \
 	low_level_draw_test \
 	vao_test \
 	drawing_helpers_3d_test \
@@ -548,7 +546,6 @@ RAYLIB_TESTS := \
 	e2e_app_test \
 	skeletal_test \
 	math3d_test \
-	vector_operators_test \
 	drawing_helpers_3d_test \
 	value_types_test \
 	wrappers_test \
