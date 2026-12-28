@@ -3,6 +3,7 @@
 #include "config.h"
 #include "frame_loop.h"
 #include "mouse_edges.h"
+#include "render_capture.h"
 #include <cmath>
 #include <concepts>
 #include <cstdint>
@@ -388,10 +389,7 @@ inline PresentedFrame presented_frame(int canvas_w, int canvas_h, int window_w,
 }
 
 // RGBA, top row first. Enable before the frame; earlier ones can't read back.
-struct PresentedPixels {
-  int width = 0;
-  int height = 0;
-  std::vector<std::uint8_t> rgba;
+struct PresentedPixels : RGBACapture {
   std::uint64_t count = 0;
   double presented_at = 0.0;  // steady-clock seconds
   bool windowed = false;
@@ -403,11 +401,15 @@ inline double presented_now() {
              std::chrono::steady_clock::now().time_since_epoch())
       .count();
 }
-inline PresentedPixels make_presented(int width, int height,
-                                      const std::uint8_t *data, std::size_t size,
+inline PresentedPixels make_presented(RGBACapture capture,
                                       std::uint64_t count, bool windowed,
                                       double at = presented_now()) {
-  return {width, height, {data, data + size}, count, at, windowed};
+  PresentedPixels out;
+  static_cast<RGBACapture &>(out) = std::move(capture);
+  out.count = count;
+  out.presented_at = at;
+  out.windowed = windowed;
+  return out;
 }
 } // namespace detail
 

@@ -942,23 +942,6 @@ inline bool capture_render_texture(const graphics::RenderTextureType &rt,
   return ok;
 }
 
-inline std::optional<RGBACapture>
-capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
-  if (rt.texture.id == 0) return std::nullopt;
-  raylib::Image img = raylib::LoadImageFromTexture(rt.texture);
-  if (!img.data) return std::nullopt;
-  raylib::ImageFlipVertical(&img);
-  raylib::ImageFormat(&img, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-  if (!img.data || img.width <= 0 || img.height <= 0) {
-    raylib::UnloadImage(img);
-    return std::nullopt;
-  }
-  const auto *bytes = static_cast<const uint8_t *>(img.data);
-  const auto size = static_cast<size_t>(img.width) * static_cast<size_t>(img.height) * 4;
-  RGBACapture result{img.width, img.height, {bytes, bytes + size}};
-  raylib::UnloadImage(img);
-  return result;
-}
 
 inline std::optional<PNGCapture>
 capture_render_texture_png(const graphics::RenderTextureType &rt) {

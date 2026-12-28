@@ -1266,10 +1266,6 @@ inline sgl_context sgl_context_for(sg_pixel_format color_fmt,
   return ctx;
 }
 
-inline uint32_t render_texture_capture_image_id(
-    const graphics::RenderTextureType &rt) {
-  return rt.resolve_img_id ? rt.resolve_img_id : rt.color_img_id;
-}
 
 inline graphics::RenderTextureType load_render_texture_with_samples(int w,
                                                                       int h,
@@ -1881,52 +1877,6 @@ inline bool capture_render_texture(const graphics::RenderTextureType &rt,
 #endif
 }
 
-inline std::optional<RGBACapture>
-capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
-  if (rt.color_img_id == 0)
-    return {};
-  // The blit below waits for GPU completion; sokol pass work only
-  // reaches the GPU at sg_commit (frame end), so commit first or the
-  // wait deadlocks against the uncommitted pass.
-  if (!graphics::metal_detail::g_pass_active &&
-      graphics::metal_detail::g_frame_dirty) {
-    sg_commit();
-    graphics::metal_detail::g_frame_dirty = false;
-  }
-#ifdef AFTER_HOURS_USE_VULKAN
-  uint8_t *data = nullptr;
-  int size = 0;
-  if (!vulkan_capture_render_texture_to_memory(render_texture_capture_image_id(rt), rt.width,
-                                               rt.height, &data, &size)) {
-    return {};
-  }
-  const auto expected = static_cast<size_t>(rt.width) * static_cast<size_t>(rt.height) * 4;
-  if (!data || size < 0 || static_cast<size_t>(size) != expected) {
-    free(data);
-    return std::nullopt;
-  }
-  RGBACapture result{rt.width, rt.height, {data, data + size}};
-  free(data);
-  return result;
-#elif defined(SOKOL_METAL)
-  uint8_t *data = nullptr;
-  int size = 0;
-  if (!metal_capture_render_texture_to_memory(render_texture_capture_image_id(rt), rt.width,
-                                              rt.height, &data, &size)) {
-    return {};
-  }
-  const auto expected = static_cast<size_t>(rt.width) * static_cast<size_t>(rt.height) * 4;
-  if (!data || size < 0 || static_cast<size_t>(size) != expected) {
-    free(data);
-    return std::nullopt;
-  }
-  RGBACapture result{rt.width, rt.height, {data, data + size}};
-  free(data);
-  return result;
-#else
-  return std::nullopt;
-#endif
-}
 
 inline std::optional<PNGCapture>
 capture_render_texture_png(const graphics::RenderTextureType &rt) {

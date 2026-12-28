@@ -25,6 +25,30 @@
 #include <utility>
 #include <variant>
 
+namespace afterhours {
+
+// Here, not drawing_helpers: the presented-frame path in this header
+// needs the readback, and drawing_helpers includes this file first.
+inline std::optional<RGBACapture>
+capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
+  if (rt.texture.id == 0) return std::nullopt;
+  raylib::Image img = raylib::LoadImageFromTexture(rt.texture);
+  if (!img.data) return std::nullopt;
+  raylib::ImageFlipVertical(&img);
+  raylib::ImageFormat(&img, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+  if (!img.data || img.width <= 0 || img.height <= 0) {
+    raylib::UnloadImage(img);
+    return std::nullopt;
+  }
+  const auto *bytes = static_cast<const uint8_t *>(img.data);
+  const auto size = static_cast<size_t>(img.width) * static_cast<size_t>(img.height) * 4;
+  RGBACapture result{img.width, img.height, {bytes, bytes + size}};
+  raylib::UnloadImage(img);
+  return result;
+}
+
+} // namespace afterhours
+
 namespace afterhours::graphics {
 
 namespace raylib_backend {
@@ -279,28 +303,28 @@ inline void note_present(bool windowed) {
   ++state.count;
   if (!state.enabled)
     return;
-  raylib::Image image{};
+  std::optional<RGBACapture> shot;
   if (windowed) {
-    image = raylib::LoadImageFromScreen();
+    raylib::Image image = raylib::LoadImageFromScreen();
+    if (image.data) {
+      raylib::ImageFormat(&image, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+      const auto *bytes = static_cast<const std::uint8_t *>(image.data);
+      shot = RGBACapture{image.width, image.height,
+                         {bytes, bytes + static_cast<size_t>(image.width) *
+                                             image.height * 4}};
+      raylib::UnloadImage(image);
+    }
   } else {
     RenderTextureType &rt = raylib_get_render_texture();
     if (rt.id == 0)
       return;
-    image = raylib::LoadImageFromTexture(rt.texture);
-    if (image.data)
-      raylib::ImageFlipVertical(&image);
+    shot = capture_render_texture_rgba(rt);
   }
-  if (!image.data) {
+  if (!shot) {
     state.pixels.reset();
     return;
   }
-  raylib::ImageFormat(&image, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-  state.pixels = detail::make_presented(
-      image.width, image.height,
-      static_cast<const std::uint8_t *>(image.data),
-      static_cast<size_t>(image.width) * image.height * 4, state.count,
-      windowed);
-  raylib::UnloadImage(image);
+  state.pixels = detail::make_presented(std::move(*shot), state.count, windowed);
 }
 
 inline bool raylib_enable_presented_capture(bool enabled) {
@@ -321,7 +345,7 @@ inline bool raylib_save_presented_png(const std::filesystem::path &path) {
     return false;
   if (path.has_parent_path())
     std::filesystem::create_directories(path.parent_path());
-  raylib::Image image{const_cast<std::uint8_t *>(pixels->rgba.data()),
+  raylib::Image image{const_cast<std::uint8_t *>(pixels->pixels.data()),
                       pixels->width, pixels->height, 1,
                       raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
   return raylib::ExportImage(image, path.string().c_str());
