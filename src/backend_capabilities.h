@@ -2,18 +2,7 @@
 
 #include "config.h"
 
-#if __has_include(<expected>)
-#include <expected>
-#if defined(__cpp_lib_expected)
-namespace ah_std = std;
-#else
-#include "../expected.hpp"
-namespace ah_std = tl;
-#endif
-#else
-#include "../expected.hpp"
-namespace ah_std = tl;
-#endif
+#include "expected_compat.h"
 
 #include <functional>
 #include <optional>

@@ -15,18 +15,7 @@
 
 #include "../core/hash.h"
 
-#if __has_include(<expected>)
-#include <expected>
-#if defined(__cpp_lib_expected)
-namespace model_lib_std = std;
-#else
-#include "../../expected.hpp"
-namespace model_lib_std = tl;
-#endif
-#else
-#include "../../expected.hpp"
-namespace model_lib_std = tl;
-#endif
+#include "../expected_compat.h"
 
 namespace afterhours {
 
@@ -45,9 +34,9 @@ template <typename Texture> struct TextureRegistry {
   }
 
   template <typename Upload>
-  model_lib_std::expected<const Texture *, Error>
+  ah_std::expected<const Texture *, Error>
   load(const char *name, std::span<const std::uint8_t> bytes, Upload &&upload) {
-    if (by_name.contains(name)) return model_lib_std::unexpected(Error::DUPLICATE_NAME);
+    if (by_name.contains(name)) return ah_std::unexpected(Error::DUPLICATE_NAME);
     const Texture &tex = get_or_upload(bytes, std::forward<Upload>(upload));
     by_name.emplace(name, &tex);
     return &tex;
@@ -168,15 +157,15 @@ inline bool vec3(const Json *j, std::array<float, 3> &out) {
 }
 }
 
-inline model_lib_std::expected<GLTFBounds, GLTFError>
+inline ah_std::expected<GLTFBounds, GLTFError>
 gltf_bounds_from_json(std::span<const char> text) {
   using namespace detail_gltf;
   Json root; Parser parser{text.data(), text.data() + text.size()};
-  if (!parser.parse(root)) return model_lib_std::unexpected(GLTFError::BAD_JSON);
+  if (!parser.parse(root)) return ah_std::unexpected(GLTFError::BAD_JSON);
   const Json *accessors = root.find("accessors"), *meshes = root.find("meshes");
   if (accessors == nullptr || meshes == nullptr || accessors->type != Json::Arr ||
       meshes->type != Json::Arr)
-    return model_lib_std::unexpected(GLTFError::NO_POSITION_BOUNDS);
+    return ah_std::unexpected(GLTFError::NO_POSITION_BOUNDS);
   GLTFBounds bounds; bool have = false;
   for (const Json &mesh : meshes->arr) {
     const Json *prims = mesh.find("primitives");
@@ -186,10 +175,10 @@ gltf_bounds_from_json(std::span<const char> text) {
       const Json *pos = attrs ? attrs->find("POSITION") : nullptr;
       if (pos == nullptr || pos->type != Json::Num) continue;
       auto idx = static_cast<std::size_t>(pos->num);
-      if (idx >= accessors->arr.size()) return model_lib_std::unexpected(GLTFError::BAD_JSON);
+      if (idx >= accessors->arr.size()) return ah_std::unexpected(GLTFError::BAD_JSON);
       std::array<float, 3> mn{}, mx{};
       if (!vec3(accessors->arr[idx].find("min"), mn) || !vec3(accessors->arr[idx].find("max"), mx))
-        return model_lib_std::unexpected(GLTFError::NO_POSITION_BOUNDS);
+        return ah_std::unexpected(GLTFError::NO_POSITION_BOUNDS);
       if (!have) { bounds = {mn, mx}; have = true; continue; }
       for (int i = 0; i < 3; i++) {
         auto k = static_cast<std::size_t>(i);
@@ -198,35 +187,35 @@ gltf_bounds_from_json(std::span<const char> text) {
       }
     }
   }
-  if (!have) return model_lib_std::unexpected(GLTFError::NO_POSITION_BOUNDS);
+  if (!have) return ah_std::unexpected(GLTFError::NO_POSITION_BOUNDS);
   return bounds;
 }
 
-inline model_lib_std::expected<GLTFBounds, GLTFError>
+inline ah_std::expected<GLTFBounds, GLTFError>
 gltf_bounds_from_bytes(std::span<const std::uint8_t> bytes) {
   auto as_text = [&] {
     return gltf_bounds_from_json({reinterpret_cast<const char *>(bytes.data()), bytes.size()});
   };
   if (bytes.size() < 4 || std::memcmp(bytes.data(), "glTF", 4) != 0) {
     std::size_t first = 0; while (first < bytes.size() && (bytes[first] == ' ' || bytes[first] == '\n')) first++;
-    if (first < bytes.size() && bytes[first] != '{') return model_lib_std::unexpected(GLTFError::BAD_MAGIC);
+    if (first < bytes.size() && bytes[first] != '{') return ah_std::unexpected(GLTFError::BAD_MAGIC);
     return as_text();
   }
-  if (bytes.size() < 20) return model_lib_std::unexpected(GLTFError::TRUNCATED);
+  if (bytes.size() < 20) return ah_std::unexpected(GLTFError::TRUNCATED);
   auto u32 = [&](std::size_t off) {
     std::uint32_t v; std::memcpy(&v, bytes.data() + off, 4); return v;
   };
-  if (u32(4) != 2) return model_lib_std::unexpected(GLTFError::UNSUPPORTED_VERSION);
+  if (u32(4) != 2) return ah_std::unexpected(GLTFError::UNSUPPORTED_VERSION);
   std::uint32_t json_len = u32(12);
   if (u32(16) != 0x4E4F534A || 20ull + json_len > bytes.size())
-    return model_lib_std::unexpected(GLTFError::TRUNCATED);
+    return ah_std::unexpected(GLTFError::TRUNCATED);
   return gltf_bounds_from_json({reinterpret_cast<const char *>(bytes.data() + 20), json_len});
 }
 
-inline model_lib_std::expected<GLTFBounds, GLTFError>
+inline ah_std::expected<GLTFBounds, GLTFError>
 gltf_bounds_from_file(const char *path) {
   std::ifstream in(path, std::ios::binary);
-  if (!in) return model_lib_std::unexpected(GLTFError::FILE_OPEN_FAILED);
+  if (!in) return ah_std::unexpected(GLTFError::FILE_OPEN_FAILED);
   std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   return gltf_bounds_from_bytes(bytes);
 }
