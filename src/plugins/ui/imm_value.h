@@ -861,7 +861,7 @@ ElementResult skeleton(HasUIContext auto &ctx, EntityParent ep_pair,
   auto block = div(ctx, ep_pair, config);
 
   auto &st = entity.template addComponentIfMissing<HasSkeletonState>();
-  st.phase = std::fmod(st.phase + detail::widget_dt(ctx.dt), 1.f);
+  st.phase = std::fmod(st.phase + motion::scaled_dt(ctx.dt), 1.f);
   if (motion::is_reduced() || motion::is_instant())
     return block;
 
@@ -923,7 +923,7 @@ ElementResult hold_button(HasUIContext auto &ctx, EntityParent ep_pair,
                                                    motion::ease_out_strong()));
   }
   st.holding = held;
-  st.fill.advance(detail::widget_dt(ctx.dt));
+  st.fill.advance(motion::scaled_dt(ctx.dt));
   const float progress = std::clamp(st.fill.value(), 0.f, 1.f);
   const bool completed = held && !st.fired && progress >= 1.f;
   if (completed)
