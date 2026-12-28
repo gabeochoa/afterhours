@@ -679,6 +679,9 @@ ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
 endif
 
+ALL_TESTS += model_streaming_test
+RAYLIB_TESTS += model_streaming_test
+
 TEST_BINS := $(addprefix $(OUT)/,$(ALL_TESTS))
 
 # Declared after ALL_TESTS so the bare-name aliases are actually included.
@@ -1072,6 +1075,7 @@ $(OUT)/raylib_fallback_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR
 # Shares the examples' Kenney tree rather than checking in a second copy.
 $(OUT)/models_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_FIXTURE=\"$(realpath ../examples/catalog/3d/tree-large.glb)\"
 $(OUT)/house_of_cards_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/model_streaming_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/instance_batcher_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/instance_batcher_persist_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 
