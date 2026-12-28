@@ -126,18 +126,17 @@ int main() {
       },
       "texture_manager::draw_texture_pro");
 
-  check_once(
-      [] {
-        afterhours::camera::HasCamera cam;
-        cam.set_position(1.f, 2.f);
-      },
-      "camera::HasCamera::set_position");
-  check_once(
-      [] {
-        afterhours::camera::HasCamera cam;
-        cam.set_zoom(2.f);
-      },
-      "camera::HasCamera::set_zoom");
+  {
+    afterhours::camera::HasCamera cam;
+    cam.set_position(1.f, 2.f);
+    cam.set_zoom(2.f);
+    check(cam.camera.target.x == 1.f && cam.camera.zoom == 2.f,
+          "camera state isn't a stub any more");
+    check(cam.camera.world_to_screen({1.f, 2.f}).x == 0.f,
+          "camera maths works with nothing to draw with");
+  }
+  check_once([] { afterhours::camera::begin(afterhours::camera::View2D{}); },
+             "camera::begin");
 
   check_once([] { afterhours::window_manager::set_window_size(800, 600); },
              "window_manager::set_window_size");
