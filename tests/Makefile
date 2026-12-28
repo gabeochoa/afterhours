@@ -532,6 +532,7 @@ ALL_TESTS += web_metal_symbols_test
 ALL_TESTS += sokol_lazy_gl_test
 ALL_TESTS += sokol_include_order_test
 ALL_TESTS += sokol_wrappers_test
+ALL_TESTS += sokol_legacy_measure_test
 ALL_TESTS += sokol_frame_dt_test
 ALL_TESTS += sokol_msaa_test
 ALL_TESTS += sokol_cmd_chords_test
@@ -907,6 +908,11 @@ $(OUT)/sokol_wrappers_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c
 $(OUT)/sokol_wrappers_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_wrappers_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_wrappers_test: ../src/backends/sokol/drawing_helpers.h ../src/backends/sokol/backend.h
+$(OUT)/sokol_legacy_measure_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_legacy_measure_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_legacy_measure_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_legacy_measure_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_legacy_measure_test: ../src/backends/sokol/drawing_helpers.h ../src/backends/sokol/backend.h ../src/backends/sokol/font_helper.h
 $(OUT)/sokol_frame_dt_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_frame_dt_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_frame_dt_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
