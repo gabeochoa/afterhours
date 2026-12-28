@@ -553,6 +553,24 @@ struct HasBevelBorder : BaseComponent {
   explicit HasBevelBorder(const BevelBorder &b) : bevel(b) {}
 };
 
+// Unset says nothing; Border{}/BevelStyle::None removes the edge.
+struct StateEdges {
+  std::optional<Border> hover_border;
+  std::optional<Border> pressed_border;
+  std::optional<BevelBorder> hover_bevel;
+  std::optional<BevelBorder> pressed_bevel;
+
+  bool any() const {
+    return hover_border || pressed_border || hover_bevel || pressed_bevel;
+  }
+};
+
+struct HasStateEdges : BaseComponent {
+  StateEdges edges;
+  HasStateEdges() = default;
+  explicit HasStateEdges(const StateEdges &e) : edges(e) {}
+};
+
 // Nine-slice border configuration
 // Renders a texture as a 9-slice border that scales properly
 struct NineSliceBorder {
