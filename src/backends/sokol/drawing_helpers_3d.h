@@ -566,11 +566,7 @@ inline void draw_mesh_triangles(MeshType &mesh, MatrixType transform,
     for (int k = 0; k < 3; k++) {
       const std::size_t i = detail_3d::mesh_corner(cpu, t, k);
       if (!cpu.colors.empty())
-        detail_3d::set_color(Color{
-            static_cast<unsigned char>(cpu.colors[i].r * tint.r / 255),
-            static_cast<unsigned char>(cpu.colors[i].g * tint.g / 255),
-            static_cast<unsigned char>(cpu.colors[i].b * tint.b / 255),
-            static_cast<unsigned char>(cpu.colors[i].a * tint.a / 255)});
+        detail_3d::set_color(colors::multiply(cpu.colors[i], tint));
       const Vector3Type v =
           detail_3d::transform_point(transform, cpu.vertices[i]);
       const Vector2Type tc =
