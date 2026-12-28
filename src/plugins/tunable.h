@@ -1,6 +1,5 @@
 #pragma once
 #include <cctype>
-#include <cstdlib>
 #include <functional>
 #include <map>
 #include <string>
@@ -8,6 +7,7 @@
 #include <type_traits>
 #include <vector>
 #include "../logging.h"
+#include "../number_parse.h"
 namespace afterhours {
 namespace developer {
 struct tunable_reload_result {
@@ -39,22 +39,17 @@ template <> inline bool parse_value<std::string>(std::string_view text, std::str
 }
 template <typename T> requires (std::is_integral_v<T> && !std::is_same_v<T, bool>)
 bool parse_value(std::string_view text, T &out) {
-  const std::string s(trim(text));
-  if (s.empty()) return false;
-  char *end = nullptr;
-  const long long v = std::strtoll(s.c_str(), &end, 10);
-  if (end != s.c_str() + s.size()) return false;
-  out = static_cast<T>(v);
-  return static_cast<long long>(out) == v;
+  const auto v = parse_number<T>(trim(text));
+  if (!v) return false;
+  out = *v;
+  return true;
 }
 template <typename T> requires std::is_floating_point_v<T>
 bool parse_value(std::string_view text, T &out) {
-  const std::string s(trim(text));
-  if (s.empty()) return false;
-  char *end = nullptr;
-  const double v = std::strtod(s.c_str(), &end);
-  if (end != s.c_str() + s.size()) return false;
-  out = static_cast<T>(v);
+  // Through double, as before; overflow errors instead of becoming inf.
+  const auto v = parse_number<double>(trim(text));
+  if (!v) return false;
+  out = static_cast<T>(*v);
   return true;
 }
 struct entry {
