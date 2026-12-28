@@ -216,6 +216,7 @@ struct RenderPrimitive {
       float font_size;
       Color color;
       TextAlignment alignment;
+      VerticalAlignment vertical = VerticalAlignment::Middle;
       // Rotation data (for rotating text with its parent component)
       float rotation;     // Rotation angle in degrees
       float rot_center_x; // Rotation center X (component center)
@@ -249,6 +250,7 @@ struct RenderPrimitive {
       float shadow_offset_y;
       Color shadow_color;
       const TextEffectData *effects;
+      VerticalAlignment vertical = VerticalAlignment::Middle;
     } text_units;
 
     struct {
@@ -796,7 +798,8 @@ public:
                 const std::optional<TextShadow> &shadow = std::nullopt,
                 float rotation = 0.0f, float rot_center_x = 0.0f,
                 float rot_center_y = 0.0f, float letter_spacing = 0.0f,
-                TextEffects effects = {}) {
+                TextEffects effects = {},
+                VerticalAlignment vertical = VerticalAlignment::Middle) {
     if (!effects.shadow.has_value())
       effects.shadow = shadow;
     // Copy strings to arena for stable pointers
@@ -827,6 +830,7 @@ public:
     cmd.data.text.font_size = font_size;
     cmd.data.text.color = color;
     cmd.data.text.alignment = alignment;
+    cmd.data.text.vertical = vertical;
     cmd.data.text.rotation = rotation;
     cmd.data.text.rot_center_x = rot_center_x;
     cmd.data.text.rot_center_y = rot_center_y;
@@ -854,7 +858,8 @@ public:
                       const std::optional<TextShadow> &shadow = std::nullopt,
                       float rotation = 0.0f, float rot_center_x = 0.0f,
                       float rot_center_y = 0.0f, float letter_spacing = 0.0f,
-                      TextEffects effects = {}) {
+                      TextEffects effects = {},
+                      VerticalAlignment vertical = VerticalAlignment::Middle) {
     if (!effects.shadow.has_value())
       effects.shadow = shadow;
     TextUnitInstance *copy = arena_->create_array_uninitialized<TextUnitInstance>(count);
@@ -895,6 +900,7 @@ public:
       cmd.data.text_units.shadow_color = effects.shadow->color;
     }
     cmd.data.text_units.effects = store_effects(effects);
+    cmd.data.text_units.vertical = vertical;
   }
 
   // Add image
@@ -1476,16 +1482,23 @@ private:
     // for the immediate path. Centring on the unsqueezed width here is how
     // the two renderers would drift apart.
     textSize.x *= effects.scale_x();
-    startPos.y =
-        cmd.data.text.rect.y + (cmd.data.text.rect.height - textSize.y) / 2.0f;
+    startPos.y = cmd.data.text.rect.y +
+                 vertical_offset(cmd.data.text.vertical,
+                                 cmd.data.text.rect.height - textSize.y);
+    const float ink_left =
+        std::min(0.f, get_first_glyph_bearing(font, cmd.data.text.text,
+                                              fontSize)) *
+        effects.scale_x();
     if (cmd.data.text.alignment == TextAlignment::Center)
       startPos.x = std::max(
-          cmd.data.text.rect.x,
+          cmd.data.text.rect.x - ink_left,
           cmd.data.text.rect.x + (cmd.data.text.rect.width - textSize.x) / 2.0f);
     else if (cmd.data.text.alignment == TextAlignment::Right)
       startPos.x = std::max(cmd.data.text.rect.x, cmd.data.text.rect.x +
                                                        cmd.data.text.rect.width -
                                                        textSize.x);
+    else
+      startPos.x = cmd.data.text.rect.x - ink_left;
     const std::optional<TextStroke> stroke =
         cmd.data.text.has_stroke
             ? std::optional<TextStroke>(TextStroke{cmd.data.text.stroke_color,
@@ -1520,7 +1533,9 @@ private:
         continue;
       Vector2Type size = measure_text_utf8(font, u.text, u.font_size, spacing);
       size.x *= effects.scale_x();
-      Vector2Type pos{tu.rect.x + u.x, tu.rect.y + u.y + (tu.rect.height - size.y) / 2.0f};
+      Vector2Type pos{tu.rect.x + u.x,
+                      tu.rect.y + u.y +
+                          vertical_offset(tu.vertical, tu.rect.height - size.y)};
       const float rotation = tu.rotation + u.rotation;
       const float center_x = u.rotation != 0.f ? pos.x + size.x / 2.f : tu.rot_center_x;
       const float center_y = u.rotation != 0.f ? pos.y + size.y / 2.f : tu.rot_center_y;

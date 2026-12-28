@@ -724,7 +724,8 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
                  // font size is pinned too, which is the CSS line box a
                  // caller copies from a mock.
                  float line_height_px = 0.f,
-                 const TextEffects &effects = {}) {
+                 const TextEffects &effects = {},
+                 VerticalAlignment vertical = VerticalAlignment::Middle) {
   // Early return for empty text - prevents infinite loop in font size
   // calculation
   if (text.empty()) {
@@ -921,6 +922,11 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
       measure_text(font, text.c_str(), font_size, 1.f + extra_spacing);
   text_size.x *= effects.scale_x();
 
+  // Draw already applies bearing; move pen only for negative overhang.
+  const float ink_left =
+      std::min(0.f, get_first_glyph_bearing(font, text.c_str(), font_size)) *
+      effects.scale_x();
+
   // Calculate the text position based on the alignment and margins
   Vector2Type position;
   switch (alignment) {
@@ -929,16 +935,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
     [[fallthrough]];
   case TextAlignment::None: // None defaults to Left alignment
   case TextAlignment::Left:
-    position = Vector2Type{
-        // No first-glyph bearing: every backend's text draw already puts
-        // the glyph at its own offset inside the advance, so adding it
-        // here counted it twice -- and only on raylib, where the other
-        // renderer didn't, which moved left-aligned labels by a bearing
-        // when an app flipped use_batched.
-        .x = container.x + margin_px.x,
-        .y = container.y + margin_px.y +
-             (container.height - 2 * margin_px.y - text_size.y) / 2,
-    };
+    position.x = container.x + margin_px.x - ink_left;
     break;
   case TextAlignment::Center: {
     // Calculate centered position, but clamp to prevent starting before
@@ -946,23 +943,17 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
     float centered_offset =
         (container.width - 2 * margin_px.x - text_size.x) / 2;
     float text_x = container.x + margin_px.x + centered_offset;
-    // Clamp so text never starts before container left edge
-    text_x = std::max(container.x + margin_px.x, text_x);
-    position = Vector2Type{
-        .x = text_x,
-        .y = container.y + margin_px.y +
-             (container.height - 2 * margin_px.y - text_size.y) / 2,
-    };
+    position.x = std::max(container.x + margin_px.x - ink_left, text_x);
     break;
   }
   case TextAlignment::Right:
-    position = Vector2Type{
-        .x = container.x + container.width - margin_px.x - text_size.x,
-        .y = container.y + margin_px.y +
-             (container.height - 2 * margin_px.y - text_size.y) / 2,
-    };
+    position.x = container.x + container.width - margin_px.x - text_size.x;
     break;
   }
+  position.y =
+      container.y + margin_px.y +
+      vertical_offset(vertical,
+                      container.height - 2 * margin_px.y - text_size.y);
 
   return TextPositionResult{
       .rect =
@@ -1171,7 +1162,7 @@ resolved_text_origin(const Entity &entity,
       fm, hasLabel.label.c_str(), label_rect, hasLabel.alignment, inset,
       explicit_fs, hasLabel.letter_spacing, hasLabel.text_overflow, false,
       detail::resolved_line_height(hasLabel, cmp, screen_height),
-      hasLabel.effects());
+      hasLabel.effects(), hasLabel.vertical);
   return ResolvedTextOrigin{
       .origin = Vector2Type{pos.rect.x, pos.rect.y},
       .font_size = pos.rect.height,
@@ -1208,6 +1199,7 @@ static inline Vector2Type default_text_inset() {
   return resolve_text_inset(imm::ThemeDefaults::get().theme);
 }
 
+// Block already inset-normalised.
 template <typename InputAction, typename DrawRect>
 inline void paint_label_text_selection(UIContext<InputAction> &context,
                                        Entity &entity, const HasLabel &hasLabel,
@@ -1215,6 +1207,7 @@ inline void paint_label_text_selection(UIContext<InputAction> &context,
                                        float block_top, float block_height,
                                        float avail_width, float wrap_width,
                                        float font_size, float line_height,
+                                       VerticalAlignment vertical,
                                        DrawRect &&draw) {
   if (!entity.template has<HasSelectableText>() ||
       context.text_selection_entity != entity.id || !context.has_selection())
@@ -1230,10 +1223,10 @@ inline void paint_label_text_selection(UIContext<InputAction> &context,
   selectable_text::refresh_layout(sel, hasLabel.label, wrap_width, font_size,
                                   line_height, hasLabel.text_effects.scale_x(),
                                   measure);
-  const Vector2Type origin{
-      block_left,
-      block_top + std::max(0.f, (block_height - sel.layout.total_height()) *
-                                    0.5f)};
+  const float block_y =
+      block_top + vertical_offset(vertical, std::max(0.f, block_height -
+                                                              sel.layout.total_height()));
+  const Vector2Type origin{block_left, block_y};
   for (const RectangleType &r : selectable_text::selection_rects(
            sel.layout, hasLabel.label, context.selection_range(), origin,
            line_height, hasLabel.alignment, avail_width, measure))
@@ -1258,7 +1251,8 @@ static inline bool draw_text_in_rect(
     bool register_text = true,
     // Pinned row height; 0 means the measured one. It stacks the multiline
     // split and, with a pinned font size, decides whether the text fits.
-    float line_height_px = 0.0f, TextEffects effects = {}) {
+    float line_height_px = 0.0f, TextEffects effects = {},
+    VerticalAlignment vertical = VerticalAlignment::Middle) {
   if (!effects.shadow.has_value())
     effects.shadow = shadow;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -1297,7 +1291,7 @@ static inline bool draw_text_in_rect(
       parent = position_text_ex(fm, text, rect, alignment, inset,
                                 explicit_font_size, letter_spacing,
                                 text_overflow, report_overflow,
-                                line_height_px, effects);
+                                line_height_px, effects, vertical);
       font_size = parent->rect.height;
     }
     // Only soft-wrap when asked; otherwise break on '\n' alone.
@@ -1336,11 +1330,13 @@ static inline bool draw_text_in_rect(
         parent = position_text_ex(fm, text, rect, alignment, inset,
                                   explicit_font_size, letter_spacing,
                                   text_overflow, report_overflow,
-                                  line_height_px, effects);
+                                  line_height_px, effects, vertical);
       if (show_debug_indicator && !parent->text_fits)
         detail::draw_text_overflow_debug(rect);
-      // Vertically center the block within the rect.
-      float y = rect.y + std::max(0.f, (rect.height - total_h) * 0.5f);
+      float y = rect.y + inset.y +
+                vertical_offset(vertical, std::max(0.f, rect.height -
+                                                            2.f * inset.y -
+                                                            total_h));
       bool truncated = !parent->text_fits;
       for (const auto &ln : lines) {
         // A line that does not fully fit is dropped, not drawn: the
@@ -1365,7 +1361,7 @@ static inline bool draw_text_in_rect(
 
   const TextPositionResult result = position_text_ex(
       fm, text, rect, alignment, inset, explicit_font_size, letter_spacing,
-      text_overflow, report_overflow, line_height_px, effects);
+      text_overflow, report_overflow, line_height_px, effects, vertical);
   if (show_debug_indicator && !result.text_fits)
     detail::draw_text_overflow_debug(rect);
 
@@ -1432,7 +1428,8 @@ static inline bool draw_runs_in_rect(
     Vector2Type inset = default_text_inset(),
     bool register_text = true,
     // Pinned row height; 0 means the measured one.
-    float line_height_px = 0.0f, TextEffects effects = {}) {
+    float line_height_px = 0.0f, TextEffects effects = {},
+    VerticalAlignment vertical = VerticalAlignment::Middle) {
   if (runs.empty() || rect.width <= 0.f)
     return false;
   if (!effects.shadow.has_value())
@@ -1511,7 +1508,9 @@ static inline bool draw_runs_in_rect(
     }
   }
   const float total_h = line_h * static_cast<float>(lines.size());
-  float y = rect.y + std::max(0.f, (rect.height - total_h) * 0.5f);
+  float y = rect.y + inset.y +
+            vertical_offset(vertical,
+                            std::max(0.f, rect.height - 2.f * inset.y - total_h));
 
   for (const auto &line : lines) {
     if (line.empty()) {
@@ -2360,12 +2359,13 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                       .y;
         paint_label_text_selection(
             context, entity, hasLabel, cmp, label_rect.x + immediate_inset.x,
-            label_rect.y, label_rect.height,
+            label_rect.y + immediate_inset.y,
+            std::max(0.f, label_rect.height - 2.f * immediate_inset.y),
             std::max(0.f, label_rect.width - 2.f * immediate_inset.x),
             hasLabel.text_overflow == TextOverflow::Wrap && explicit_fs > 0.f
                 ? std::max(0.f, label_rect.width - 2.f * immediate_inset.x)
                 : 1e9f,
-            sel_fs, sel_lh,
+            sel_fs, sel_lh, hasLabel.vertical,
             [](const RectangleType &r, Color c) { draw_rectangle(r, c); });
       }
       // Without this branch with_styled_label is a no-op here, so the same
@@ -2376,13 +2376,13 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
             SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation, centerX,
             centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
             explicit_fs, hasLabel.label, immediate_inset, false, label_line_h,
-            effects);
+            effects, hasLabel.vertical);
       } else {
         entity.get<HasLabel>().truncated = draw_text_in_rect(
             font_manager, hasLabel.label.c_str(), label_rect, hasLabel.alignment,
             font_col, SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation,
             centerX, centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
-            explicit_fs, true, immediate_inset, false, label_line_h, effects);
+            explicit_fs, true, immediate_inset, false, label_line_h, effects, hasLabel.vertical);
       }
       if (clip_label) {
         if (ancestor_clip)
@@ -3112,9 +3112,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             hasLabel.text_y_offset);
         label_rect.x += label_inset.x;
         label_rect.width = std::max(0.f, label_rect.width - 2.f * label_inset.x);
-        // No vertical inset, matching the immediate path: it cancels out of
-        // centring, and applying it here only made this renderer drop the
-        // last line of a tight block that the other one drew.
+        // Vertical inset is applied at placement below, not to label_rect:
+        // shrinking the fit box dropped a tight block's last line.
+        RectangleType inset_rect = label_rect;
+        inset_rect.y += label_inset.y;
+        inset_rect.height =
+            std::max(0.f, label_rect.height - 2.f * label_inset.y);
         const Vector2Type rot_center{world_center_x, world_center_y};
         float centerX = rot_center.x;
         float centerY = rot_center.y;
@@ -3131,10 +3134,10 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                       1.f + hasLabel.letter_spacing)
                         .y;
           paint_label_text_selection(
-              context, entity, hasLabel, cmp, label_rect.x, label_rect.y,
-              label_rect.height, label_rect.width,
+              context, entity, hasLabel, cmp, label_rect.x, inset_rect.y,
+              inset_rect.height, label_rect.width,
               sel_wraps ? label_rect.width : 1e9f, sel_fs, sel_lh,
-              [&](const RectangleType &r, Color c) {
+              hasLabel.vertical, [&](const RectangleType &r, Color c) {
                 buffer.add_rectangle(r, c, layer, entity.id, rotation,
                                      world_center_x, world_center_y);
               });
@@ -3206,8 +3209,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                       ? label_line_h
                       : measure_text(font, "Ag", font_size, spacing).y;
               const float total_h = line_h * static_cast<float>(lines.size());
-              float y = label_rect.y +
-                        std::max(0.f, (label_rect.height - total_h) * 0.5f);
+              float y = inset_rect.y +
+                        vertical_offset(hasLabel.vertical,
+                                        std::max(0.f, inset_rect.height - total_h));
               for (const auto &line : lines) {
                 if (line.empty()) {
                   y += line_h; // blank line from a "\n\n"
@@ -3219,6 +3223,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                   y += line_h;
                   continue;
                 }
+                // Block encodes vertical; per-line Middle avoids twice.
                 if (line.size() == 1 && !line[0].object) {
                   // Same call shape as before, so plain wrapped text does
                   // not shift.
@@ -3320,16 +3325,17 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             prev_end = sp.begin + units.units[i].size();
           }
           if (!instances.empty())
-            buffer.add_text_units(label_rect, instances.data(), instances.size(), resolved,
+            buffer.add_text_units(inset_rect, instances.data(), instances.size(), resolved,
                                   layer, entity.id, stroke, std::nullopt, rotation, centerX, centerY,
-                                  hasLabel.letter_spacing, effects);
+                                  hasLabel.letter_spacing, effects,
+                                  hasLabel.vertical);
         } else if (!wrapped) {
           buffer.add_text(
-              label_rect, display_text,
+              inset_rect, display_text,
               font_manager.resolve_weighted(cmp.font_name, cmp.font_weight),
               result.rect.height, font_col, hasLabel.alignment, layer, entity.id,
               stroke, std::nullopt, rotation, centerX, centerY,
-              hasLabel.letter_spacing, effects);
+              hasLabel.letter_spacing, effects, hasLabel.vertical);
         }
 
         if (clip_label) {

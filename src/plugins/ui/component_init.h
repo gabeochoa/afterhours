@@ -103,6 +103,39 @@ inline bool rtl_mirroring(const ComponentConfig &config) {
          UIStylingDefaults::get().pseudo_locale == PseudoLocale::RtlWords;
 }
 
+enum struct OwnLabelPlace { Start, Center, End };
+inline OwnLabelPlace justify_place(JustifyContent j) {
+  return j == JustifyContent::Center || j == JustifyContent::SpaceAround
+             ? OwnLabelPlace::Center
+         : j == JustifyContent::FlexEnd ? OwnLabelPlace::End
+                                         : OwnLabelPlace::Start;
+}
+inline OwnLabelPlace align_place(AlignItems a) {
+  return a == AlignItems::Center    ? OwnLabelPlace::Center
+         : a == AlignItems::FlexEnd ? OwnLabelPlace::End
+                                    : OwnLabelPlace::Start;
+}
+inline TextAlignment own_label_horizontal(const ComponentConfig &config) {
+  const auto p = config.flex_direction == FlexDirection::Row
+                     ? justify_place(config.justify_content)
+                     : align_place(config.align_items);
+  TextAlignment out = p == OwnLabelPlace::Center ? TextAlignment::Center
+                      : p == OwnLabelPlace::End  ? TextAlignment::Right
+                                                 : TextAlignment::Left;
+  if (rtl_mirroring(config) && out != TextAlignment::Center)
+    out = out == TextAlignment::Left ? TextAlignment::Right
+                                      : TextAlignment::Left;
+  return out;
+}
+inline VerticalAlignment own_label_vertical(const ComponentConfig &config) {
+  const auto p = config.flex_direction == FlexDirection::Row
+                     ? align_place(config.align_items)
+                     : justify_place(config.justify_content);
+  return p == OwnLabelPlace::Center ? VerticalAlignment::Middle
+         : p == OwnLabelPlace::End  ? VerticalAlignment::Bottom
+                                    : VerticalAlignment::Top;
+}
+
 inline void overwrite_defaults(HasUIContext auto &ctx,
                                ComponentConfig &config,
                                ComponentType component_type,
@@ -152,12 +185,13 @@ inline void overwrite_defaults(HasUIContext auto &ctx,
   // only the Div default flips, to the right where an RTL run starts: a
   // centred control label is centred in any direction, and flipping it
   // pushed it against the right edge until it clipped.
-  if (config.label_alignment == TextAlignment::None) {
-    if (component_type == ComponentType::Div)
-      config.with_alignment(rtl_mirroring(config) ? TextAlignment::Right
-                                                  : TextAlignment::Left);
-    else
-      config.with_alignment(TextAlignment::Center);
+  if (component_type == ComponentType::Div) {
+    if (config.label_alignment == TextAlignment::None)
+      config.with_alignment(own_label_horizontal(config));
+    if (!config.has_label_vertical_override())
+      config.label_vertical = own_label_vertical(config);
+  } else if (config.label_alignment == TextAlignment::None) {
+    config.with_alignment(TextAlignment::Center);
   }
 
   if (!config.rounded_corners.has_value()) {
@@ -353,6 +387,7 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
   lbl.set_label(pseudo_localize(config.label, pseudo))
       .set_disabled(config.disabled)
       .set_alignment(config.label_alignment)
+      .set_vertical(config.label_vertical)
       .set_text_overflow(config.text_overflow)
       .set_letter_spacing(config.letter_spacing.value_or(0.f))
       .set_text_inset(config.text_inset)
