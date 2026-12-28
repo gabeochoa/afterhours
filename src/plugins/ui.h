@@ -12,6 +12,7 @@
 #include "ui/systems.h"
 #include "ui/curved_text.h"
 #include "ui/text_measure.h"
+#include "ui/font_registry.h"
 #include "ui/theme.h"
 #include "ui/theme_io.h"
 #include "ui/utilities.h"
