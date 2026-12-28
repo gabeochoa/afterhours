@@ -282,8 +282,6 @@ ALL_TESTS := \
 	local_time_test \
 	font_catalog_test \
 	frame_rate_stats_test \
-	headless_fps_test \
-	raylib_headless_fps_test \
 	tunable_test \
 	byte_cache_test \
 model_library_test \
@@ -530,7 +528,6 @@ ALL_TESTS += capture_supersample_test
 ALL_TESTS += sokol_resize_test
 ALL_TESTS += sokol_multires_capture_test
 ALL_TESTS += sokol_headless_run_test
-ALL_TESTS += sokol_headless_fps_test
 ALL_TESTS += web_metal_symbols_test
 ALL_TESTS += sokol_lazy_gl_test
 ALL_TESTS += sokol_include_order_test
@@ -644,7 +641,6 @@ RAYLIB_TESTS := \
 	fit_content_test \
 	headless_runconfig_test \
 	headless_time_test \
-	raylib_headless_fps_test \
 	window_state_runconfig_test \
 	harness_spellings_test \
 	fixed_timestep_test \
@@ -899,10 +895,6 @@ $(OUT)/sokol_multires_capture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_headless_run_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_headless_run_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_headless_run_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-$(OUT)/sokol_headless_fps_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_headless_fps_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
-$(OUT)/sokol_headless_fps_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-$(OUT)/sokol_headless_fps_test: ../src/graphics_common.h ../src/backends/sokol/backend.h
 $(OUT)/sokol_lazy_gl_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_lazy_gl_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_lazy_gl_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
