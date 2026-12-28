@@ -1,4 +1,6 @@
 /*
+Vendored patch: inline definitions inside the guard for multi-TU use.
+
 Its is under the MIT license, to encourage reuse by cut-and-paste.
 
 The original files are hosted here: https://github.com/sago007/PlatformFolders
@@ -300,7 +302,6 @@ class PlatformFolders {
 
 }  // namespace sago
 
-#endif /* PLATFORM_FOLDERS_H */
 
 /*
 Its is under the MIT license, to encourage reuse by cut-and-paste.
@@ -348,7 +349,7 @@ SOFTWARE.
  * @return The home directory. HOME environment is respected for non-root users
  * if it exists.
  */
-static std::string getHome() {
+inline std::string getHome() {
     std::string res;
     int uid = getuid();
     const char* homeEnv = std::getenv("HOME");
@@ -396,7 +397,7 @@ static std::string getHome() {
 namespace sago {
 namespace internal {
 
-std::string win32_utf16_to_utf8(const wchar_t* wstr) {
+inline std::string win32_utf16_to_utf8(const wchar_t* wstr) {
     std::string res;
     // If the 6th parameter is 0 then WideCharToMultiByte returns the number of
     // bytes needed to store the result.
@@ -430,7 +431,7 @@ class FreeCoTaskMemory {
     ~FreeCoTaskMemory() { CoTaskMemFree(pointer); }
 };
 
-static std::string GetKnownWindowsFolder(REFKNOWNFOLDERID folderId,
+inline std::string GetKnownWindowsFolder(REFKNOWNFOLDERID folderId,
                                          const char* errorMsg) {
     LPWSTR wszPath = NULL;
     HRESULT hr;
@@ -443,17 +444,17 @@ static std::string GetKnownWindowsFolder(REFKNOWNFOLDERID folderId,
     return sago::internal::win32_utf16_to_utf8(wszPath);
 }
 
-static std::string GetAppData() {
+inline std::string GetAppData() {
     return GetKnownWindowsFolder(FOLDERID_RoamingAppData,
                                  "RoamingAppData could not be found");
 }
 
-static std::string GetAppDataCommon() {
+inline std::string GetAppDataCommon() {
     return GetKnownWindowsFolder(FOLDERID_ProgramData,
                                  "ProgramData could not be found");
 }
 
-static std::string GetAppDataLocal() {
+inline std::string GetAppDataLocal() {
     return GetKnownWindowsFolder(FOLDERID_LocalAppData,
                                  "LocalAppData could not be found");
 }
@@ -469,7 +470,7 @@ static std::string GetAppDataLocal() {
 // Typically Linux. For easy reading the comments will just say Linux but should
 // work with most *nixes
 
-static void throwOnRelative(const char* envName, const char* envValue) {
+inline void throwOnRelative(const char* envName, const char* envValue) {
     if (envValue[0] != '/') {
         char buffer[200];
         std::snprintf(
@@ -481,7 +482,7 @@ static void throwOnRelative(const char* envName, const char* envValue) {
     }
 }
 
-static std::string getLinuxFolderDefault(const char* envName,
+inline std::string getLinuxFolderDefault(const char* envName,
                                          const char* defaultRelativePath) {
     std::string res;
     const char* tempRes = std::getenv(envName);
@@ -494,7 +495,7 @@ static std::string getLinuxFolderDefault(const char* envName,
     return res;
 }
 
-static void appendExtraFolders(const char* envName, const char* defaultValue,
+inline void appendExtraFolders(const char* envName, const char* defaultValue,
                                std::vector<std::string>& folders) {
     const char* envValue = std::getenv(envName);
     if (!envValue) {
@@ -509,7 +510,7 @@ namespace sago {
 
 #if !defined(_WIN32) && !defined(__APPLE__)
 namespace internal {
-void appendExtraFoldersTokenizer(const char* envName, const char* envValue,
+inline void appendExtraFoldersTokenizer(const char* envName, const char* envValue,
                                  std::vector<std::string>& folders) {
     std::stringstream ss(envValue);
     std::string value;
@@ -529,7 +530,7 @@ void appendExtraFoldersTokenizer(const char* envName, const char* envValue,
 }  // namespace internal
 #endif
 
-std::string getDataHome() {
+inline std::string getDataHome() {
 #ifdef _WIN32
     return GetAppData();
 #elif defined(__APPLE__)
@@ -539,7 +540,7 @@ std::string getDataHome() {
 #endif
 }
 
-std::string getConfigHome() {
+inline std::string getConfigHome() {
 #ifdef _WIN32
     return GetAppData();
 #elif defined(__APPLE__)
@@ -549,7 +550,7 @@ std::string getConfigHome() {
 #endif
 }
 
-std::string getCacheDir() {
+inline std::string getCacheDir() {
 #ifdef _WIN32
     return GetAppDataLocal();
 #elif defined(__APPLE__)
@@ -559,7 +560,7 @@ std::string getCacheDir() {
 #endif
 }
 
-std::string getStateDir() {
+inline std::string getStateDir() {
 #ifdef _WIN32
     return GetAppDataLocal();
 #elif defined(__APPLE__)
@@ -569,7 +570,7 @@ std::string getStateDir() {
 #endif
 }
 
-void appendAdditionalDataDirectories(std::vector<std::string>& homes) {
+inline void appendAdditionalDataDirectories(std::vector<std::string>& homes) {
 #ifdef _WIN32
     homes.push_back(GetAppDataCommon());
 #elif !defined(__APPLE__)
@@ -577,7 +578,7 @@ void appendAdditionalDataDirectories(std::vector<std::string>& homes) {
 #endif
 }
 
-void appendAdditionalConfigDirectories(std::vector<std::string>& homes) {
+inline void appendAdditionalConfigDirectories(std::vector<std::string>& homes) {
 #ifdef _WIN32
     homes.push_back(GetAppDataCommon());
 #elif !defined(__APPLE__)
@@ -590,7 +591,7 @@ struct PlatformFolders::PlatformFoldersData {
     std::map<std::string, std::string> folders;
 };
 
-static void PlatformFoldersAddFromFile(
+inline void PlatformFoldersAddFromFile(
     const std::string& filename, std::map<std::string, std::string>& folders) {
     std::ifstream infile(filename.c_str());
     std::string line;
@@ -616,7 +617,7 @@ static void PlatformFoldersAddFromFile(
     }
 }
 
-static void PlatformFoldersFillData(
+inline void PlatformFoldersFillData(
     std::map<std::string, std::string>& folders) {
     folders["XDG_DOCUMENTS_DIR"] = "$HOME/Documents";
     folders["XDG_DESKTOP_DIR"] = "$HOME/Desktop";
@@ -637,7 +638,7 @@ static void PlatformFoldersFillData(
 }
 #endif
 
-PlatformFolders::PlatformFolders() {
+inline PlatformFolders::PlatformFolders() {
 #if !defined(_WIN32) && !defined(__APPLE__)
     this->data = new PlatformFolders::PlatformFoldersData();
     try {
@@ -649,13 +650,13 @@ PlatformFolders::PlatformFolders() {
 #endif
 }
 
-PlatformFolders::~PlatformFolders() {
+inline PlatformFolders::~PlatformFolders() {
 #if !defined(_WIN32) && !defined(__APPLE__)
     delete this->data;
 #endif
 }
 
-std::string PlatformFolders::getDocumentsFolder() const {
+inline std::string PlatformFolders::getDocumentsFolder() const {
 #ifdef _WIN32
     return GetKnownWindowsFolder(FOLDERID_Documents,
                                  "Failed to find My Documents folder");
@@ -666,7 +667,7 @@ std::string PlatformFolders::getDocumentsFolder() const {
 #endif
 }
 
-std::string PlatformFolders::getDesktopFolder() const {
+inline std::string PlatformFolders::getDesktopFolder() const {
 #ifdef _WIN32
     return GetKnownWindowsFolder(FOLDERID_Desktop,
                                  "Failed to find Desktop folder");
@@ -677,7 +678,7 @@ std::string PlatformFolders::getDesktopFolder() const {
 #endif
 }
 
-std::string PlatformFolders::getPicturesFolder() const {
+inline std::string PlatformFolders::getPicturesFolder() const {
 #ifdef _WIN32
     return GetKnownWindowsFolder(FOLDERID_Pictures,
                                  "Failed to find My Pictures folder");
@@ -688,7 +689,7 @@ std::string PlatformFolders::getPicturesFolder() const {
 #endif
 }
 
-std::string PlatformFolders::getPublicFolder() const {
+inline std::string PlatformFolders::getPublicFolder() const {
 #ifdef _WIN32
     return GetKnownWindowsFolder(FOLDERID_Public,
                                  "Failed to find the Public folder");
@@ -699,7 +700,7 @@ std::string PlatformFolders::getPublicFolder() const {
 #endif
 }
 
-std::string PlatformFolders::getDownloadFolder1() const {
+inline std::string PlatformFolders::getDownloadFolder1() const {
 #ifdef _WIN32
     return GetKnownWindowsFolder(FOLDERID_Downloads,
                                  "Failed to find My Downloads folder");
@@ -710,7 +711,7 @@ std::string PlatformFolders::getDownloadFolder1() const {
 #endif
 }
 
-std::string PlatformFolders::getMusicFolder() const {
+inline std::string PlatformFolders::getMusicFolder() const {
 #ifdef _WIN32
     return GetKnownWindowsFolder(FOLDERID_Music,
                                  "Failed to find My Music folder");
@@ -721,7 +722,7 @@ std::string PlatformFolders::getMusicFolder() const {
 #endif
 }
 
-std::string PlatformFolders::getVideoFolder() const {
+inline std::string PlatformFolders::getVideoFolder() const {
 #ifdef _WIN32
     return GetKnownWindowsFolder(FOLDERID_Videos,
                                  "Failed to find My Video folder");
@@ -732,7 +733,7 @@ std::string PlatformFolders::getVideoFolder() const {
 #endif
 }
 
-std::string PlatformFolders::getSaveGamesFolder1() const {
+inline std::string PlatformFolders::getSaveGamesFolder1() const {
 #ifdef _WIN32
     // A dedicated Save Games folder was not introduced until Vista. For XP and
     // older save games are most often saved in a normal folder named "My
@@ -748,33 +749,33 @@ std::string PlatformFolders::getSaveGamesFolder1() const {
 #endif
 }
 
-std::string getDesktopFolder() { return PlatformFolders().getDesktopFolder(); }
+inline std::string getDesktopFolder() { return PlatformFolders().getDesktopFolder(); }
 
-std::string getDocumentsFolder() {
+inline std::string getDocumentsFolder() {
     return PlatformFolders().getDocumentsFolder();
 }
 
-std::string getDownloadFolder() {
+inline std::string getDownloadFolder() {
     return PlatformFolders().getDownloadFolder1();
 }
 
-std::string getDownloadFolder1() { return getDownloadFolder(); }
+inline std::string getDownloadFolder1() { return getDownloadFolder(); }
 
-std::string getPicturesFolder() {
+inline std::string getPicturesFolder() {
     return PlatformFolders().getPicturesFolder();
 }
 
-std::string getPublicFolder() { return PlatformFolders().getPublicFolder(); }
+inline std::string getPublicFolder() { return PlatformFolders().getPublicFolder(); }
 
-std::string getMusicFolder() { return PlatformFolders().getMusicFolder(); }
+inline std::string getMusicFolder() { return PlatformFolders().getMusicFolder(); }
 
-std::string getVideoFolder() { return PlatformFolders().getVideoFolder(); }
+inline std::string getVideoFolder() { return PlatformFolders().getVideoFolder(); }
 
-std::string getSaveGamesFolder1() {
+inline std::string getSaveGamesFolder1() {
     return PlatformFolders().getSaveGamesFolder1();
 }
 
-std::string getSaveGamesFolder2() {
+inline std::string getSaveGamesFolder2() {
 #ifdef _WIN32
     return GetKnownWindowsFolder(FOLDERID_SavedGames,
                                  "Failed to find Saved Games folder");
@@ -784,3 +785,4 @@ std::string getSaveGamesFolder2() {
 }
 
 }  // namespace sago
+#endif
