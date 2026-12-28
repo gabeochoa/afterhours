@@ -383,7 +383,7 @@ TEST(id_reuse_bounded) {
     ec.cleanup(); // return to pool
   }
 
-  CHECK(ec.free_ids_.size() > 0);
+  CHECK(ec.free_id_count() > 0);
 }
 
 // ============================================================================

@@ -17,9 +17,10 @@ using namespace imm;
 
 inline ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
                             const std::string &label, float &value,
-                            ComponentConfig config = ComponentConfig()) {
-  return imm::setting_row_slider(ctx, ep_pair, label, value, "", colors::soft_red,
-                                 config);
+                            ComponentConfig config = ComponentConfig(),
+                            SettingRowConfig row = SettingRowConfig()) {
+  return imm::setting_row_slider(ctx, ep_pair, label, value, "",
+                                 colors::soft_red, config, row);
 }
 
 inline ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
@@ -32,9 +33,10 @@ inline ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
 
 inline ElementResult toggle(HasUIContext auto &ctx, EntityParent ep_pair,
                             const std::string &label, bool &value,
-                            ComponentConfig config = ComponentConfig()) {
-  return imm::setting_row_toggle(ctx, ep_pair, label, value, "", colors::soft_green,
-                                 config);
+                            ComponentConfig config = ComponentConfig(),
+                            SettingRowConfig row = SettingRowConfig()) {
+  return imm::setting_row_toggle(ctx, ep_pair, label, value, "",
+                                 colors::soft_green, config, row);
 }
 
 inline ElementResult text(HasUIContext auto &ctx, EntityParent ep_pair,
@@ -48,16 +50,11 @@ inline ElementResult text(HasUIContext auto &ctx, EntityParent ep_pair,
 inline ElementResult integer(HasUIContext auto &ctx, EntityParent ep_pair,
                              const std::string &label, int &value,
                              int min_value = 0, int max_value = 10,
-                             ComponentConfig config = ComponentConfig()) {
-  if (max_value < min_value) std::swap(min_value, max_value);
-  value = std::clamp(value, min_value, max_value);
-  std::vector<std::string> options;
-  for (int i = min_value; i <= max_value; ++i) options.push_back(std::to_string(i));
-  size_t idx = static_cast<size_t>(value - min_value);
-  auto result = imm::setting_row_stepper(ctx, ep_pair, label, idx, options, "",
-                                         colors::soft_blue, config);
-  value = min_value + static_cast<int>(idx);
-  return result;
+                             ComponentConfig config = ComponentConfig(),
+                             SettingRowConfig row = SettingRowConfig()) {
+  return imm::setting_row_integer(ctx, ep_pair, label, value, min_value,
+                                  max_value, "", colors::soft_blue, config,
+                                  row);
 }
 
 }

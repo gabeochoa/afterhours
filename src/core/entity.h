@@ -4,8 +4,10 @@
 #include <atomic>
 #include <bitset>
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <type_traits>
+#include <vector>
 
 #include "../logging.h"
 #include "../config.h"
@@ -27,7 +29,50 @@ using ComponentArray =
     std::array<std::unique_ptr<BaseComponent>, max_num_components>;
 using EntityID = int;
 
+// Identity of one LevelScope load (level_scope.h), not of a level: loading
+// Park a second time mints a fresh id, so the two loads can never destroy
+// each other's entities or fire each other's callbacks. Zero means the
+// entity belongs to no level and level cleanup leaves it alone.
+using LevelScopeId = std::uint64_t;
+constexpr LevelScopeId NO_LEVEL_SCOPE = 0;
+
 inline std::atomic_int ENTITY_ID_GEN = 0;
+
+struct EntityCollection;
+
+namespace detail {
+// Entity IDs are process-wide, so their free list has to be too. A list per
+// collection handed the same ID to two collections, and a shared entity such
+// as the UI root was freed twice.
+inline std::mutex &free_entity_ids_mutex() {
+  static std::mutex m;
+  return m;
+}
+inline std::vector<EntityID> &free_entity_ids() {
+  static std::vector<EntityID> ids;
+  return ids;
+}
+inline EntityID alloc_entity_id() {
+  std::lock_guard<std::mutex> lock(free_entity_ids_mutex());
+  auto &ids = free_entity_ids();
+  if (!ids.empty()) {
+    const EntityID id = ids.back();
+    ids.pop_back();
+    return id;
+  }
+  return ENTITY_ID_GEN++;
+}
+inline void free_entity_id(EntityID id) {
+  if (id < 0)
+    return;
+  std::lock_guard<std::mutex> lock(free_entity_ids_mutex());
+  free_entity_ids().push_back(id);
+}
+inline void clear_free_entity_ids() {
+  std::lock_guard<std::mutex> lock(free_entity_ids_mutex());
+  free_entity_ids().clear();
+}
+} // namespace detail
 
 inline std::atomic<std::size_t> COMPONENT_MUTATION_GEN = 0;
 inline void note_component_mutation() {
@@ -63,16 +108,23 @@ struct Entity {
   // a per-frame stamp costs no componentArray/heap chase. Cleared on recycle.
   std::uint64_t user_data = 0;
 
-  // Runtime-only metadata used by the handle-based store.
-  // - INVALID_SLOT means this entity has not been assigned a stable slot yet
-  //   (e.g., it's still in temp_entities pre-merge).
+  // Runtime-only metadata used by the handle-based store. The slot belongs
+  // to the owning collection only: another collection may alias this entity,
+  // as the default collection does with the UI root, but it keeps its own
+  // slot in its own table rather than borrowing this one.
   EntityHandle::Slot ah_slot_index = EntityHandle::INVALID_SLOT;
+  EntityCollection *ah_owner_collection = nullptr;
 
   ComponentBitSet componentSet;
   ComponentArray componentArray;
 
   TagBitset tags{};
   bool cleanup = false;
+
+  // Which level load created this entity, stamped by the collection at
+  // creation time. Only level cleanup reads it, so it lives down here
+  // rather than in the header cache line.
+  LevelScopeId level_scope_id = NO_LEVEL_SCOPE;
 
   Entity() : id(ENTITY_ID_GEN++) {}
   explicit Entity(EntityID id_) : id(id_) {}
@@ -81,18 +133,27 @@ struct Entity {
 
   virtual ~Entity() {}
 
-  void recycle(EntityID new_id) {
+  // Run every component destructor now, rather than whenever the shell
+  // leaves the entity pool. Level cleanup needs the destructors inside
+  // its destroy phase; recycle() needs the same walk before reuse.
+  void clear_components() {
     for (size_t i = componentSet.next_set(0); i < max_num_components;
          i = componentSet.next_set(i + 1)) {
       note_component_mutation(i);
       componentArray[i].reset();
     }
     componentSet.reset();
+  }
+
+  void recycle(EntityID new_id) {
+    clear_components();
     tags.reset();
     cleanup = false;
+    level_scope_id = NO_LEVEL_SCOPE;
     entity_type = 0;
     user_data = 0;
     ah_slot_index = EntityHandle::INVALID_SLOT;
+    ah_owner_collection = nullptr;
     id = new_id;
   }
 

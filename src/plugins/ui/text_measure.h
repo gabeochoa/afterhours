@@ -19,16 +19,20 @@ namespace afterhours {
 namespace ui {
 
 /// Size of a single line, no wrapping. Cache first, FontManager second.
+/// Effects matter only through their squeeze, which scales the advance the
+/// same way layout and the renderers do.
 inline Vector2Type measure_text_line(const std::string &text,
                                      const std::string &font_name,
-                                     float font_size, float spacing = 1.f) {
+                                     float font_size, float spacing = 1.f,
+                                     const TextEffects &effects = {}) {
+  Vector2Type measured{0.f, 0.f};
   if (auto *cache = EntityHelper::get_singleton_cmp<TextMeasureCache>())
-    return cache->measure(text, font_name, font_size, spacing);
-  auto *fonts = EntityHelper::get_singleton_cmp<FontManager>();
-  if (!fonts)
-    return {0.f, 0.f};
-  return measure_text(fonts->get_font(font_name), text.c_str(), font_size,
-                      spacing);
+    measured = cache->measure(text, font_name, font_size, spacing);
+  else if (auto *fonts = EntityHelper::get_singleton_cmp<FontManager>())
+    measured = measure_text(fonts->get_font(font_name), text.c_str(),
+                            font_size, spacing);
+  measured.x *= effects.scale_x();
+  return measured;
 }
 
 inline float monospace_cell_advance(const std::string &font_name,
@@ -46,19 +50,20 @@ inline std::vector<std::string> wrap_text(const std::string &text,
                                           float max_width,
                                           const std::string &font_name,
                                           float font_size,
-                                          float spacing = 1.f) {
+                                          float spacing = 1.f,
+                                          const TextEffects &effects = {}) {
   return detail::wrap_text_to_width(
       text, max_width, [&](const std::string &s) {
-        return measure_text_line(s, font_name, font_size, spacing).x;
+        return measure_text_line(s, font_name, font_size, spacing, effects).x;
       });
 }
 
 inline std::vector<detail::WrappedLine>
 wrap_text_lines(const std::string &text, float max_width,
                 const std::string &font_name, float font_size,
-                float spacing = 1.f) {
+                float spacing = 1.f, const TextEffects &effects = {}) {
   return detail::wrap_lines(text, max_width, [&](const std::string &s) {
-    return measure_text_line(s, font_name, font_size, spacing).x;
+    return measure_text_line(s, font_name, font_size, spacing, effects).x;
   });
 }
 
@@ -67,10 +72,11 @@ wrap_text_lines(const std::string &text, float max_width,
 inline detail::WrappedTextMetrics
 measure_text_wrapped(const std::string &text, float max_width,
                      const std::string &font_name, float font_size,
-                     float spacing = 1.f) {
+                     float spacing = 1.f,
+                     const TextEffects &effects = {}) {
   return detail::measure_wrapped(
       text, max_width, [&](const std::string &s) {
-        return measure_text_line(s, font_name, font_size, spacing);
+        return measure_text_line(s, font_name, font_size, spacing, effects);
       });
 }
 
