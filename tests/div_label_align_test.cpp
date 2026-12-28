@@ -234,4 +234,42 @@ TEST(label_vertical_survives_apply_overrides) {
   CHECK_APPROX(text_pos(cfg).y, 50.f);
 }
 
+TEST(vertical_inset_matches_between_renderers) {
+  auto ys = [](bool batched, ComponentConfig cfg) {
+    ImmTestHarness h;
+    div(h.context(), mk(h.root(), 0), cfg);
+    if (batched)
+      h.render_batched();
+    else
+      h.render();
+    std::vector<float> out;
+    for (const auto &call : h.drawn("text"))
+      out.push_back(call.rect.y);
+    return out;
+  };
+  const auto single = box()
+                          .with_label("HI")
+                          .with_font_size(pixels(TEXT))
+                          .with_text_inset(5.f, 7.f);
+  const auto multi = box()
+                         .with_label("aaa\nbbb")
+                         .with_font_size(pixels(TEXT))
+                         .with_line_height(pixels(40.f))
+                         .with_text_inset(5.f, 7.f);
+  for (bool batched : {false, true}) {
+    CHECK_APPROX(ys(batched, single).at(0), 7.f);
+    CHECK_APPROX(
+        ys(batched, ComponentConfig(single).with_label_vertical(
+                        VerticalAlignment::Bottom))
+            .at(0),
+        93.f);
+    CHECK_APPROX(ys(batched, multi).at(0), 17.f);
+    CHECK_APPROX(
+        ys(batched, ComponentConfig(multi).with_label_vertical(
+                        VerticalAlignment::Bottom))
+            .at(0),
+        43.f);
+  }
+}
+
 int main() { return ui_test::run_registered_tests("div label align"); }
