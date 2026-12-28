@@ -493,10 +493,10 @@ TEST(expect_input_text_reads_a_text_area) {
   field.ent().addComponent<text_input::HasTextAreaState>("hello\nworld");
   h.layout_only();
   auto good = pending_for("expect_input_text", {"composer", "hello\nworld"});
-  ui_commands::HandleExpectInputTextCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), good, 0.f);
+  ui_commands::HandleExpectInputTextCommand{}.for_each_with(h.root(), good, 0.f);
   CHECK(good.is_consumed() && good.error_message.empty());
   auto bad = pending_for("expect_input_text", {"composer", "hello"});
-  ui_commands::HandleExpectInputTextCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), bad, 0.f);
+  ui_commands::HandleExpectInputTextCommand{}.for_each_with(h.root(), bad, 0.f);
   CHECK(bad.is_retry());
   Entity &holder = h.coll.createEntity();
   h.coll.merge_entity_arrays();
@@ -504,7 +504,7 @@ TEST(expect_input_text_reads_a_text_area) {
   for (int i = 0; i <= PendingE2ECommand::MAX_FRAMES && !bad.is_consumed(); i++) {
     cleanup.for_each_with(holder, bad, 0.f);
     if (!bad.is_consumed())
-      ui_commands::HandleExpectInputTextCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), bad, 0.f);
+      ui_commands::HandleExpectInputTextCommand{}.for_each_with(h.root(), bad, 0.f);
   }
   CHECK(bad.is_consumed() && !bad.error_message.empty());
   CHECK(bad.error_message.find("expected \"hello\"") != std::string::npos);
@@ -692,17 +692,17 @@ TEST(expect_state_assertions_retry_on_mismatch) {
 
   // Match directions still consume.
   auto cb_good = pending_for("expect_checkbox", {"box", "true"});
-  ui_commands::HandleExpectCheckboxCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), cb_good, 0.f);
+  ui_commands::HandleExpectCheckboxCommand{}.for_each_with(h.root(), cb_good, 0.f);
   CHECK(cb_good.is_consumed() && cb_good.error_message.empty());
   auto sl_good = pending_for("expect_slider", {"box", "0.5"});
-  ui_commands::HandleExpectSliderCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), sl_good, 0.f);
+  ui_commands::HandleExpectSliderCommand{}.for_each_with(h.root(), sl_good, 0.f);
   CHECK(sl_good.is_consumed() && sl_good.error_message.empty());
   // Cursor starts at end of text: selection is (11, 11) with no anchor.
   auto sel_good = pending_for("expect_input_selection", {"composer", "11", "11"});
-  ui_commands::HandleExpectInputSelectionCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), sel_good, 0.f);
+  ui_commands::HandleExpectInputSelectionCommand{}.for_each_with(h.root(), sel_good, 0.f);
   CHECK(sel_good.is_consumed() && sel_good.error_message.empty());
   auto st_good = pending_for("expect_selected_text", {"composer", ""});
-  ui_commands::HandleExpectSelectedTextCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), st_good, 0.f);
+  ui_commands::HandleExpectSelectedTextCommand{}.for_each_with(h.root(), st_good, 0.f);
   CHECK(st_good.is_consumed() && st_good.error_message.empty());
   auto scroll_good = pending_for("assert_ui", {"box", "scroll_y=42"});
   ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), scroll_good, 0.f);
@@ -710,16 +710,16 @@ TEST(expect_state_assertions_retry_on_mismatch) {
 
   // Mismatch directions retry instead of failing on first evaluation.
   auto cb_bad = pending_for("expect_checkbox", {"box", "false"});
-  ui_commands::HandleExpectCheckboxCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), cb_bad, 0.f);
+  ui_commands::HandleExpectCheckboxCommand{}.for_each_with(h.root(), cb_bad, 0.f);
   CHECK(cb_bad.is_retry());
   auto sl_bad = pending_for("expect_slider", {"box", "0.8"});
-  ui_commands::HandleExpectSliderCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), sl_bad, 0.f);
+  ui_commands::HandleExpectSliderCommand{}.for_each_with(h.root(), sl_bad, 0.f);
   CHECK(sl_bad.is_retry());
   auto sel_bad = pending_for("expect_input_selection", {"composer", "1", "3"});
-  ui_commands::HandleExpectInputSelectionCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), sel_bad, 0.f);
+  ui_commands::HandleExpectInputSelectionCommand{}.for_each_with(h.root(), sel_bad, 0.f);
   CHECK(sel_bad.is_retry());
   auto st_bad = pending_for("expect_selected_text", {"composer", "hello"});
-  ui_commands::HandleExpectSelectedTextCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), st_bad, 0.f);
+  ui_commands::HandleExpectSelectedTextCommand{}.for_each_with(h.root(), st_bad, 0.f);
   CHECK(st_bad.is_retry());
   auto scroll_bad = pending_for("assert_ui", {"box", "scroll_y=10"});
   ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), scroll_bad, 0.f);
@@ -754,23 +754,23 @@ TEST(expect_no_focus_and_hovered) {
   h.layout_only();
 
   auto none = pending_for("expect_no_focus", {});
-  ui_commands::HandleExpectNoFocusCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), none, 0.f);
+  ui_commands::HandleExpectNoFocusCommand{ui_commands::ui_context_port<ui_test::TestInputAction>()}.for_each_with(h.root(), none, 0.f);
   CHECK(none.is_consumed() && none.error_message.empty());
   h.context().focus_id = box.ent().id;
   auto held = pending_for("expect_no_focus", {});
-  ui_commands::HandleExpectNoFocusCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), held, 0.f);
+  ui_commands::HandleExpectNoFocusCommand{ui_commands::ui_context_port<ui_test::TestInputAction>()}.for_each_with(h.root(), held, 0.f);
   CHECK(held.is_retry());
   CHECK(held.last_mismatch.find("'box'") != std::string::npos);
 
   auto not_hot = pending_for("expect_hovered", {"box"});
-  ui_commands::HandleExpectHoveredCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), not_hot, 0.f);
+  ui_commands::HandleExpectHoveredCommand{ui_commands::ui_context_port<ui_test::TestInputAction>()}.for_each_with(h.root(), not_hot, 0.f);
   CHECK(not_hot.is_retry());
   h.context().set_hot(box.ent().id);
   auto hot = pending_for("expect_hovered", {"box"});
-  ui_commands::HandleExpectHoveredCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), hot, 0.f);
+  ui_commands::HandleExpectHoveredCommand{ui_commands::ui_context_port<ui_test::TestInputAction>()}.for_each_with(h.root(), hot, 0.f);
   CHECK(hot.is_consumed() && hot.error_message.empty());
   auto missing = pending_for("expect_hovered", {"nope"});
-  ui_commands::HandleExpectHoveredCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), missing, 0.f);
+  ui_commands::HandleExpectHoveredCommand{ui_commands::ui_context_port<ui_test::TestInputAction>()}.for_each_with(h.root(), missing, 0.f);
   CHECK(missing.is_retry());
   reset_ui_context_singleton();
 }
@@ -798,7 +798,7 @@ TEST(click_label_hit_test) {
     cover.ent().addComponent<ui::HasClickListener>([](Entity &) {});
     h.layout_only();
     auto covered = pending_for("click_label", {"Target"});
-    ui_commands::HandleClickLabelCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), covered, 0.f);
+    ui_commands::HandleClickLabelCommand{ui_commands::ui_context_port<ui_test::TestInputAction>()}.for_each_with(h.root(), covered, 0.f);
     CHECK(covered.is_retry());
     CHECK(covered.last_mismatch.find("covered by 'cover'") != std::string::npos);
   }
@@ -817,7 +817,7 @@ TEST(click_label_hit_test) {
     target.ent().addComponent<ui::HasClickListener>([](Entity &) {});
     h.layout_only();
     auto go = pending_for("click_label", {"Target"});
-    ui_commands::HandleClickLabelCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), go, 0.f);
+    ui_commands::HandleClickLabelCommand{ui_commands::ui_context_port<ui_test::TestInputAction>()}.for_each_with(h.root(), go, 0.f);
     CHECK(go.is_consumed() && go.error_message.empty());
   }
   // Ambiguous: fail, like assert_ui_text.
@@ -838,7 +838,7 @@ TEST(click_label_hit_test) {
                      .with_label("Dupe"));
     h.layout_only();
     auto amb = pending_for("click_label", {"Dupe"});
-    ui_commands::HandleClickLabelCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), amb, 0.f);
+    ui_commands::HandleClickLabelCommand{ui_commands::ui_context_port<ui_test::TestInputAction>()}.for_each_with(h.root(), amb, 0.f);
     CHECK(amb.is_consumed() && !amb.error_message.empty());
     CHECK(amb.error_message.find("2 elements match") != std::string::npos);
     CHECK(amb.error_message.find("candidates") != std::string::npos);
@@ -871,17 +871,17 @@ TEST(click_label_hit_test) {
     right_row.ent().addComponent<ui::HasClickListener>([](Entity &) {});
     h.layout_only();
     auto extra = pending_for("click_label", {"Same", "bogus"});
-    ui_commands::HandleClickLabelCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), extra, 0.f);
+    ui_commands::HandleClickLabelCommand{ui_commands::ui_context_port<ui_test::TestInputAction>()}.for_each_with(h.root(), extra, 0.f);
     CHECK(extra.is_consumed() && !extra.error_message.empty());
     CHECK(extra.error_message.find("unexpected argument 'bogus'") != std::string::npos);
     auto scoped = pending_for("click_label", {"Same", "under=right_panel"});
-    ui_commands::HandleClickLabelCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), scoped, 0.f);
+    ui_commands::HandleClickLabelCommand{ui_commands::ui_context_port<ui_test::TestInputAction>()}.for_each_with(h.root(), scoped, 0.f);
     CHECK(scoped.is_consumed() && scoped.error_message.empty());
     auto aliased = pending_for("click_label", {"Same", "in=left_panel"});
-    ui_commands::HandleClickLabelCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), aliased, 0.f);
+    ui_commands::HandleClickLabelCommand{ui_commands::ui_context_port<ui_test::TestInputAction>()}.for_each_with(h.root(), aliased, 0.f);
     CHECK(aliased.is_consumed() && aliased.error_message.empty());
     auto missing_scope = pending_for("click_label", {"Same", "under=nope"});
-    ui_commands::HandleClickLabelCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), missing_scope, 0.f);
+    ui_commands::HandleClickLabelCommand{ui_commands::ui_context_port<ui_test::TestInputAction>()}.for_each_with(h.root(), missing_scope, 0.f);
     CHECK(missing_scope.is_retry());
   }
   reset_ui_context_singleton();
@@ -988,7 +988,7 @@ TEST(click_ui_clicks_the_visible_centre_of_a_clipped_element) {
   h.layout_only();
   // Partly clipped: full-rect centre (50, 50) is outside the parent clip
   // (0-40); the visible strip is 30-40, so the click lands at (50, 35).
-  auto partly = ui_commands::find_component_center<ui_test::TestInputAction>(
+  auto partly = ui_commands::find_component_center(
       "partly_clipped");
   CHECK(partly.has_value());
   if (partly.has_value()) {
@@ -996,7 +996,7 @@ TEST(click_ui_clicks_the_visible_centre_of_a_clipped_element) {
     CHECK(partly->y == 35.f);
   }
   // Fully clipped: no visible point, so no click target.
-  auto fully = ui_commands::find_component_center<ui_test::TestInputAction>(
+  auto fully = ui_commands::find_component_center(
       "fully_clipped");
   CHECK(!fully.has_value());
 }
