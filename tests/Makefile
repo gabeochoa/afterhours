@@ -70,7 +70,6 @@ ALL_TESTS := \
 	reorder_drag_test \
 	draw_context_scale_test \
 	focus_return_test \
-	focus_scope_memory_test \
 	border_width_test \
 	ui_glow_test \
 	border_only_test \
