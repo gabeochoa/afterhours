@@ -90,12 +90,6 @@ inline LogSeverity get_log_category_level(std::string_view) {
 
 inline void set_log_source_location(bool) {}
 
-inline bool log_source_location_shown() { return false; }
-
-inline void set_log_category_prefix(bool) {}
-
-inline bool log_category_prefix_shown() { return false; }
-
 template <typename... Args>
 inline void log_in_category(LogSeverity, std::string_view, const char *,
                             Args &&...) {}
@@ -158,8 +152,6 @@ template <typename... Args> struct located_format_string {
 
 inline std::atomic<bool> log_source_location{false};
 
-inline std::atomic<bool> log_category_prefix{false};
-
 inline std::mutex log_category_mutex;
 
 inline std::unordered_map<std::string, LogSeverity> log_category_levels;
@@ -207,12 +199,6 @@ inline void emit_log(LogSeverity level, std::string_view category,
     text += std::to_string(loc->line());
     text += ": ";
   }
-  if (!category.empty() &&
-      log_category_prefix.load(std::memory_order_relaxed)) {
-    text += "[";
-    text += category;
-    text += "] ";
-  }
   text += message;
   static std::recursive_mutex mutex;
   std::lock_guard<std::recursive_mutex> lock(mutex);
@@ -241,24 +227,9 @@ inline LogSeverity get_log_category_level(std::string_view category) {
 }
 
 inline void set_log_source_location(bool shown) {
-  detail::log_source_location.store(shown,
-                                              std::memory_order_relaxed);
+  detail::log_source_location.store(shown, std::memory_order_relaxed);
 }
 
-inline bool log_source_location_shown() {
-  return detail::log_source_location.load(
-      std::memory_order_relaxed);
-}
-
-inline void set_log_category_prefix(bool shown) {
-  detail::log_category_prefix.store(shown,
-                                              std::memory_order_relaxed);
-}
-
-inline bool log_category_prefix_shown() {
-  return detail::log_category_prefix.load(
-      std::memory_order_relaxed);
-}
 
 inline void log_v(LogSeverity level, std::string_view message) {
   detail::emit_log(level, {}, nullptr, message);
@@ -395,12 +366,6 @@ inline LogSeverity get_log_category_level(std::string_view) {
 }
 
 inline void set_log_source_location(bool) {}
-
-inline bool log_source_location_shown() { return false; }
-
-inline void set_log_category_prefix(bool) {}
-
-inline bool log_category_prefix_shown() { return false; }
 
 template <typename... Args>
 inline void log_in_category(LogSeverity, std::string_view, const char *,

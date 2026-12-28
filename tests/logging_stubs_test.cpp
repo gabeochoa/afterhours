@@ -47,10 +47,7 @@ int main() {
                                      afterhours::LogSeverity::LOG_WARN);
   afterhours::clear_log_category_level("audio");
   afterhours::set_log_source_location(true);
-  afterhours::set_log_category_prefix(true);
-  if (afterhours::log_source_location_shown() ||
-      afterhours::log_category_prefix_shown() ||
-      afterhours::get_log_category_level("audio") !=
+  if (afterhours::get_log_category_level("audio") !=
           afterhours::LogSeverity::LOG_INFO) {
     std::fprintf(stderr, "stub category knobs should stay off\n");
     return 1;

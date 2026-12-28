@@ -39,8 +39,6 @@ struct Late : BaseComponent {};
 int main() {
   log_sink_fn = &capture_sink;
 
-  check(!log_source_location_shown(), "source location defaults off");
-  check(!log_category_prefix_shown(), "category prefix defaults off");
   check(get_log_category_level(singleton_log_category) ==
             LogSeverity::LOG_INFO,
         "an unset category follows the global level");
@@ -51,7 +49,7 @@ int main() {
   captured.clear();
   log_in_category(LogSeverity::LOG_INFO, "audio", "mixer up {}", 2);
   check(captured.size() == 1 && captured[0] == "[INFO] mixer up 2",
-        "a categorized line carries no tag by default");
+        "a categorized line carries no tag");
   captured.clear();
   log_error("non-fatal by default {}", 1);
   check(captured.size() == 1 &&
@@ -69,7 +67,7 @@ int main() {
   check(count("Registered singleton") == 1,
         "singleton chatter is there by default");
   check(has("Registered singleton") && !has("[ecs.singleton]"),
-        "and it is untagged by default");
+        "and it is untagged");
   set_log_category_level(singleton_log_category, LogSeverity::LOG_WARN);
   captured.clear();
   coll.add_singleton<Audio>();
@@ -132,24 +130,18 @@ int main() {
   check(has("logging_categories_test.cpp:") &&
             has(": throttled but located"),
         "log_once_per knows its call site too");
-  set_log_category_prefix(true);
   captured.clear();
   const int cat_line = __LINE__ + 1;
   log_in_category(LogSeverity::LOG_WARN, "audio", "underrun");
   check(captured.size() == 1 &&
             captured[0].find(":" + std::to_string(cat_line) +
-                             ": [audio] underrun") != std::string::npos,
-        "both prefixes read file:line: [category] message");
+                             ": underrun") != std::string::npos,
+        "a categorized line keeps its call site and no tag");
   set_log_source_location(false);
-  captured.clear();
-  log_in_category(LogSeverity::LOG_INFO, "audio", "tagged only");
-  check(captured.size() == 1 && captured[0] == "[INFO] [audio] tagged only",
-        "the category tag stands on its own");
   captured.clear();
   log_info("plain again");
   check(captured.size() == 1 && captured[0] == "[INFO] plain again",
-        "uncategorized lines never grow a tag");
-  set_log_category_prefix(false);
+        "turning the location off restores today's line");
 
   log_sink_fn = nullptr;
   printf("logging_categories_test: %d/%d checks passed\n", checks_passed,
