@@ -29,6 +29,7 @@
 #include "component_config.h"
 #include "components.h"
 #include "context.h"
+#include "label_color.h"
 #include "theme.h"
 #include "systems.h"
 #include "ui_collection.h"
