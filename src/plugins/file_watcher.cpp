@@ -5,15 +5,8 @@
 #include <utility>
 
 #ifdef __APPLE__
-#include <atomic>
-#include <cerrno>
-#include <cstdint>
-#include <fcntl.h>
-#include <sys/event.h>
-#include <sys/time.h>
-#include <thread>
-#include <unistd.h>
-#include <unordered_map>
+#include <CoreServices/CoreServices.h>
+#include <dispatch/dispatch.h>
 #endif
 
 namespace afterhours::file_watcher {
@@ -23,181 +16,121 @@ struct Watcher::Impl {
     std::vector<Event> events;
     std::size_t limit = 4096;
     bool overflowed = false;
+    std::uint64_t generation = 0;
 
-    void push_event(std::filesystem::path path, bool must_rescan = false) {
+    void push_event(std::filesystem::path path, bool must_rescan,
+                    std::uint64_t from) {
         std::lock_guard lock(mutex);
-        if (overflowed) return;
+        if (from != generation || overflowed) return;
         if (events.size() >= limit) {
             events.clear();
-            events.push_back({{}, true});
+            events.push_back({{}, true, generation});
             overflowed = true;
             return;
         }
-        events.push_back({std::move(path), must_rescan});
+        events.push_back({std::move(path), must_rescan, generation});
     }
 
 #ifdef __APPLE__
-    struct Signature {
-        std::uintmax_t size = 0;
-        std::int64_t mtime_ns = 0;
-        bool operator==(const Signature &) const = default;
-    };
-    struct Watched {
-        std::filesystem::path path;
-        bool is_dir = false;
+    struct StreamContext {
+        Impl *impl = nullptr;
+        std::uint64_t generation = 0;
     };
 
-    std::atomic<bool> running{false};
-    std::thread thread;
-    int kq = -1;
-    std::unordered_map<int, Watched> by_fd;
-    std::unordered_map<std::string,
-                       std::unordered_map<std::string, Signature>>
-        snapshots;
+    FSEventStreamRef stream = nullptr;
+    dispatch_queue_t queue = nullptr;
+    std::unique_ptr<StreamContext> context;
 
-    static Signature signature(const std::filesystem::path &path) {
-        std::error_code ec;
-        Signature sig;
-        sig.size = std::filesystem::file_size(path, ec);
-        if (ec) sig.size = 0;
-        auto t = std::filesystem::last_write_time(path, ec);
-        sig.mtime_ns =
-            ec ? 0
-               : std::chrono::duration_cast<std::chrono::nanoseconds>(
-                     t.time_since_epoch())
-                     .count();
-        return sig;
+    static void callback(ConstFSEventStreamRef, void *info, size_t count,
+                         void *event_paths,
+                         const FSEventStreamEventFlags *flags,
+                         const FSEventStreamEventId *) {
+        auto *ctx = static_cast<StreamContext *>(info);
+        auto paths = static_cast<CFArrayRef>(event_paths);
+        for (size_t i = 0; i < count; ++i) {
+            auto cf_path = static_cast<CFStringRef>(
+                CFArrayGetValueAtIndex(paths, static_cast<CFIndex>(i)));
+            const CFIndex size = CFStringGetMaximumSizeForEncoding(
+                                     CFStringGetLength(cf_path),
+                                     kCFStringEncodingUTF8) +
+                                 1;
+            std::string path(static_cast<size_t>(size), '\0');
+            if (!CFStringGetCString(cf_path, path.data(), size,
+                                    kCFStringEncodingUTF8))
+                continue;
+            path.resize(std::char_traits<char>::length(path.c_str()));
+            const auto flag = flags ? flags[i] : FSEventStreamEventFlags{};
+            const bool rescan =
+                (flag & (kFSEventStreamEventFlagMustScanSubDirs |
+                         kFSEventStreamEventFlagUserDropped |
+                         kFSEventStreamEventFlagKernelDropped |
+                         kFSEventStreamEventFlagRootChanged |
+                         kFSEventStreamEventFlagMount |
+                         kFSEventStreamEventFlagUnmount)) != 0;
+            ctx->impl->push_event(path, rescan, ctx->generation);
+        }
     }
 
-    bool is_watched(const std::filesystem::path &path) const {
-        for (const auto &[fd, w] : by_fd)
-            if (w.path == path) return true;
-        return false;
-    }
-
-    bool watch_path(const std::filesystem::path &path, bool is_dir) {
-        int fd = ::open(path.c_str(), O_EVTONLY | O_CLOEXEC);
-        if (fd < 0) return false;
-        struct kevent change {};
-        const std::uint32_t flags =
-            NOTE_WRITE | NOTE_EXTEND | NOTE_ATTRIB | NOTE_LINK | NOTE_RENAME |
-            NOTE_DELETE | NOTE_REVOKE;
-        EV_SET(&change, static_cast<std::uintptr_t>(fd), EVFILT_VNODE,
-               EV_ADD | EV_CLEAR, flags, 0, nullptr);
-        if (::kevent(kq, &change, 1, nullptr, 0, nullptr) < 0) {
-            ::close(fd);
+    bool start_native(const std::vector<std::filesystem::path> &roots,
+                      double latency) {
+        std::vector<const void *> values;
+        for (const auto &root : roots)
+            if (auto *value = CFStringCreateWithCString(
+                    kCFAllocatorDefault, root.c_str(), kCFStringEncodingUTF8))
+                values.push_back(value);
+        if (values.empty()) return false;
+        CFArrayRef paths = CFArrayCreate(kCFAllocatorDefault, values.data(),
+                                         static_cast<CFIndex>(values.size()),
+                                         &kCFTypeArrayCallBacks);
+        context = std::make_unique<StreamContext>(StreamContext{this, generation});
+        FSEventStreamContext stream_context{};
+        stream_context.info = context.get();
+        stream = FSEventStreamCreate(
+            kCFAllocatorDefault, &Impl::callback, &stream_context, paths,
+            kFSEventStreamEventIdSinceNow, latency,
+            kFSEventStreamCreateFlagUseCFTypes |
+                kFSEventStreamCreateFlagFileEvents |
+                kFSEventStreamCreateFlagWatchRoot);
+        CFRelease(paths);
+        for (const auto *value : values) CFRelease(value);
+        if (!stream) {
+            context.reset();
             return false;
         }
-        by_fd[fd] = {path, is_dir};
+        queue = dispatch_queue_create("afterhours.file_watcher",
+                                      DISPATCH_QUEUE_SERIAL);
+        FSEventStreamSetDispatchQueue(stream, queue);
+        if (!FSEventStreamStart(stream)) {
+            stop_native();
+            return false;
+        }
         return true;
     }
 
-    void scan_dir(const std::filesystem::path &dir, bool emit) {
-        std::unordered_map<std::string, Signature> now;
-        std::error_code ec;
-        for (const auto &entry : std::filesystem::directory_iterator(dir, ec)) {
-            std::error_code sec;
-            if (entry.is_directory(sec)) {
-                if (!is_watched(entry.path())) {
-                    if (emit) push_event(entry.path());
-                    watch_tree(entry.path());
-                }
-                continue;
-            }
-            if (!entry.is_regular_file(sec)) continue;
-            now[entry.path().filename().string()] = signature(entry.path());
-        }
-        auto key = dir.string();
-        auto old_it = snapshots.find(key);
-        if (emit && old_it != snapshots.end()) {
-            const auto &old = old_it->second;
-            for (const auto &[name, sig] : now) {
-                auto it = old.find(name);
-                if (it == old.end() || !(it->second == sig))
-                    push_event(dir / name);
-            }
-            for (const auto &[name, sig] : old)
-                if (!now.count(name)) push_event(dir / name);
-        }
-        for (const auto &[name, sig] : now) {
-            auto path = dir / name;
-            if (!is_watched(path)) watch_path(path, false);
-        }
-        snapshots[key] = std::move(now);
-    }
-
-    void watch_tree(const std::filesystem::path &dir) {
-        if (!is_watched(dir)) watch_path(dir, true);
-        if (!snapshots.count(dir.string())) snapshots[dir.string()] = {};
-        scan_dir(dir, false);
-    }
-
-    void drop_fd(int fd) {
-        auto it = by_fd.find(fd);
-        if (it == by_fd.end()) return;
-        if (it->second.is_dir) snapshots.erase(it->second.path.string());
-        by_fd.erase(it);
-        ::close(fd);
-    }
-
-    void run() {
-        struct kevent out[64];
-        while (running.load()) {
-            struct timespec timeout {0, 200 * 1000 * 1000};
-            int n = ::kevent(kq, nullptr, 0, out, 64, &timeout);
-            if (n < 0) {
-                if (errno == EINTR) continue;
-                break;
-            }
-            for (int i = 0; i < n; ++i) {
-                int fd = static_cast<int>(out[i].ident);
-                auto it = by_fd.find(fd);
-                if (it == by_fd.end()) continue;
-                auto watched = it->second;
-                std::uint32_t flags = out[i].fflags;
-                if (flags & (NOTE_DELETE | NOTE_RENAME | NOTE_REVOKE)) {
-                    push_event(watched.path);
-                    drop_fd(fd);
-                    continue;
-                }
-                if (watched.is_dir) {
-                    scan_dir(watched.path, true);
-                } else {
-                    push_event(watched.path);
-                    auto parent = watched.path.parent_path();
-                    auto sit = snapshots.find(parent.string());
-                    if (sit != snapshots.end())
-                        sit->second[watched.path.filename().string()] =
-                            signature(watched.path);
-                }
-            }
-        }
-    }
-
-    void start_native(const std::vector<std::filesystem::path> &roots) {
-        kq = ::kqueue();
-        if (kq < 0) return;
-        for (const auto &root : roots) watch_tree(root);
-        running.store(true);
-        thread = std::thread([this] { run(); });
-    }
-
     void stop_native() {
-        running.store(false);
-        if (thread.joinable()) thread.join();
-        for (auto &[fd, w] : by_fd) ::close(fd);
-        by_fd.clear();
-        snapshots.clear();
-        if (kq >= 0) {
-            ::close(kq);
-            kq = -1;
+        if (!stream) return;
+        FSEventStreamStop(stream);
+        FSEventStreamFlushSync(stream);
+        FSEventStreamInvalidate(stream);
+        FSEventStreamRelease(stream);
+        stream = nullptr;
+        if (queue) {
+            dispatch_sync_f(queue, nullptr, [](void *) {});
+            dispatch_release(queue);
+            queue = nullptr;
         }
+        context.reset();
     }
 #endif
 };
 
 Watcher::Watcher() : impl_(std::make_unique<Impl>()) {}
 Watcher::~Watcher() { stop(); }
+
+std::uint64_t Watcher::generation() const {
+    std::lock_guard lock(impl_->mutex);
+    return impl_->generation;
+}
 
 StartResult Watcher::start(const std::vector<std::filesystem::path> &roots,
                            Options options) {
@@ -217,9 +150,13 @@ StartResult Watcher::start(const std::vector<std::filesystem::path> &roots,
         if (error) return Error{error.message()};
         canonical.push_back(std::move(path));
     }
-    impl_->limit = options.max_pending_events;
-    impl_->start_native(canonical);
-    if (impl_->kq < 0) return Error{"Unable to create kqueue"};
+    {
+        std::lock_guard lock(impl_->mutex);
+        impl_->limit = options.max_pending_events;
+        ++impl_->generation;
+    }
+    if (!impl_->start_native(canonical, options.latency_seconds))
+        return Error{"Unable to create FSEvents stream"};
     return Started{};
 #endif
 }
