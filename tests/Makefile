@@ -165,6 +165,7 @@ ALL_TESTS := \
 	synth_beep_test \
 	json_test \
 	mcp_server_test \
+	base64_test \
 	settings_save_test \
 	settings_comment_test \
 	storage_codec_test \
