@@ -109,7 +109,6 @@ struct GapBufferStorage {
     }
     return flat;
   }
-  std::string str() const { return std::string(flattened()); }
 
   void insert(size_t pos, std::string_view text) {
     if (text.empty())
@@ -146,11 +145,6 @@ struct GapBufferStorage {
     gap_start = 0;
     gap_end = buffer.size();
     flat_valid = false;
-  }
-
-  void reserve(size_t capacity) {
-    if (capacity > buffer.size())
-      ensure_capacity(capacity - size());
   }
 
   size_t gap_offset() const { return gap_start; }
