@@ -6,6 +6,7 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "../../core/hash.h"
 #include "text_units.h"
 
 // Text selection geometry, with no graphics backend.
@@ -120,11 +121,8 @@ inline Key owning_key(const KeyView &v) {
 }
 
 inline std::uint64_t hash_key(const KeyView &k) noexcept {
-  std::uint64_t h = 1469598103934665603ull;
-  const auto mix = [&h](std::uint64_t v) {
-    h ^= v;
-    h *= 1099511628211ull;
-  };
+  std::uint64_t h = CORE_HASH_OFFSET_BASIS;
+  const auto mix = [&h](std::uint64_t v) { core_hash_mix(h, v); };
   for (const auto &r : k.runs) {
     mix(r.text.size());
     for (unsigned char c : r.text)
@@ -620,16 +618,10 @@ inline void speculative_break(WrapChunkState &state,
         measure(segment.substr(0, graphemes[stable_count - 1].end)) <=
             max_width)
       break;
-    size_t lo = 0;
-    size_t hi = stable_count;
-    while (lo < hi) {
-      const size_t mid = lo + (hi - lo + 1) / 2;
-      if (measure(segment.substr(0, graphemes[mid - 1].end)) <= max_width)
-        lo = mid;
-      else
-        hi = mid - 1;
-    }
-    const size_t emit_len = lo == 0 ? graphemes[0].end : graphemes[lo - 1].end;
+    const size_t fitted = fit_text_prefix(
+        std::string_view(segment).substr(0, graphemes[stable_count - 1].end),
+        max_width, measure);
+    const size_t emit_len = fitted == 0 ? graphemes[0].end : fitted;
     emit_line(out, state.base, state.base + emit_len,
               segment.substr(0, emit_len), measure);
     state.base += emit_len;
