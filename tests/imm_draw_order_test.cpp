@@ -4,6 +4,7 @@
 
 #define FMT_HEADER_ONLY
 
+#define AFTER_HOURS_IMM_UI
 #include <afterhours/src/plugins/ui.h>
 
 #include <afterhours/ah.h>
