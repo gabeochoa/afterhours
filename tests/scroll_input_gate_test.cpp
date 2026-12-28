@@ -71,4 +71,69 @@ TEST(input_gates_block_wheel_and_thumb_dragging) {
   CHECK_APPROX(scroll.scroll_offset.y, 0);
 }
 
+TEST(an_inert_or_ignored_scroll_view_takes_no_wheel_or_thumb) {
+  ui_test::ImmTestHarness h;
+  const auto build = [&](bool inert, bool ignore) {
+    h.begin_frame();
+    auto panel = div(h.context(), mk(h.root(), 0),
+                     ComponentConfig{}
+                         .with_size({pixels(300), pixels(140)})
+                         .with_absolute_position(0, 0)
+                         .with_inert(inert));
+    auto view = div(h.context(), mk(panel.ent(), 0),
+                    ComponentConfig{}
+                        .with_size({pixels(200), pixels(100)})
+                        .with_overflow(Overflow::Scroll, Axis::Y)
+                        .with_ignore_pointer_events(ignore));
+    h.layout_only();
+    auto &scroll = view.ent().get<HasScrollView>();
+    scroll.content_size = {200, 500};
+    scroll.viewport_size = {200, 100};
+    scroll.scroll_offset = scroll.scroll_target = {0, 0};
+    scroll.dragging_scrollbar = false;
+    const auto rect = view.ent().get<UIComponent>().rect();
+    h.context().mouse.pos = {rect.x + 50, rect.y + 50};
+    return view.ent().id;
+  };
+  const auto wheel = [&](EntityID id) {
+    Entity &e = UICollectionHolder::getEntityForIDEnforce(id);
+    HandleScrollInput<ui_test::TestInputAction> sys;
+    sys.context = &h.context();
+    testing::test_input::detail::test_mode = true;
+    testing::input_injector::reset_all();
+    testing::input_injector::set_mouse_wheel(0, -2);
+    sys.for_each_with(e, e.get<UIComponent>(), e.get<HasScrollView>(),
+                      1.f / 60.f);
+    testing::input_injector::reset_all();
+    testing::test_input::detail::test_mode = false;
+    return e.get<HasScrollView>().scroll_target.y;
+  };
+  const auto grab_thumb = [&](EntityID id) {
+    Entity &e = UICollectionHolder::getEntityForIDEnforce(id);
+    auto &cmp = e.get<UIComponent>();
+    auto &scroll = e.get<HasScrollView>();
+    const auto metrics = scrollbar_metrics(scroll, cmp.resolved_scaling_mode,
+                                           h.context().screen_height);
+    const auto g = scrollbar_geometry(scroll, cmp.rect(), true,
+                                      metrics.thickness, metrics.min_thumb);
+    h.context().mouse.pos = {g.thumb.x + g.thumb.width / 2,
+                             g.thumb.y + g.thumb.height / 2};
+    h.context().mouse.just_pressed = true;
+    h.context().mouse.left_down = true;
+    HandleScrollbarDrag<ui_test::TestInputAction> drag;
+    drag.context = &h.context();
+    drag.for_each_with(e, cmp, scroll, 0.f);
+    h.context().mouse.just_pressed = false;
+    h.context().mouse.left_down = false;
+    return scroll.dragging_scrollbar;
+  };
+
+  CHECK_APPROX(wheel(build(true, false)), 0.f);
+  CHECK(!grab_thumb(build(true, false)));
+  CHECK_APPROX(wheel(build(false, true)), 0.f);
+  CHECK(!grab_thumb(build(false, true)));
+  CHECK(wheel(build(false, false)) > 0.f);
+  CHECK(grab_thumb(build(false, false)));
+}
+
 int main() { return ui_test::run_registered_tests("scroll input gates"); }
