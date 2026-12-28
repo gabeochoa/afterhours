@@ -191,7 +191,7 @@ TEST(the_config_choice_survives_a_merge) {
 TEST(the_helper_takes_the_placement_directly) {
   text_input::HasTextInputState s;
   text_input::replace_text_externally(s, "mine",
-                                      text_input::CaretPlacement::End);
+                                      text_input::CaretOnReplace::End);
   CHECK(s.cursor_position == 4);
   s.cursor_position = 1;
   text_input::replace_text_externally(s, "MINE");

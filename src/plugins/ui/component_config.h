@@ -60,7 +60,7 @@ struct SliderStyle {
 };
 enum struct IconPosition { Left, Right };
 
-enum struct CaretOnReplace { Keep, End };
+using afterhours::ui::CaretOnReplace;
 
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;

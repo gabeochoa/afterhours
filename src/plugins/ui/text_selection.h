@@ -34,6 +34,9 @@
 namespace afterhours {
 namespace ui {
 
+// Here so config and editing share one enum without a cycle.
+enum struct CaretOnReplace { Keep, End };
+
 // Byte length of the UTF-8 character starting at `pos`. Lives here rather than
 // in text_input/utils.h so that selection geometry does not have to depend on
 // the editing module; text_input pulls it back in with a using-declaration.

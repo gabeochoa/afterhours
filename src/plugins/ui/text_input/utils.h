@@ -24,6 +24,7 @@ namespace text_input {
 using afterhours::ui::utf8_char_length;
 using afterhours::ui::is_valid_utf8;
 using afterhours::ui::sanitize_utf8;
+using afterhours::ui::CaretOnReplace;
 
 
 // Get number of bytes in a UTF-8 character starting at pos
@@ -159,18 +160,16 @@ inline bool insert_char(AnyTextInputState auto &s, int codepoint) {
   return true;
 }
 
-enum class CaretPlacement { Keep, End };
-
 /// The host replaced the bound text between frames (per-frame normalization
 /// like uppercase/digits-only, or a different string bound to the same
 /// field). Keep caret default; End for drafts. Selection/undo drop.
 template <typename State>
 inline void replace_text_externally(State &s, const std::string &text,
-                                    CaretPlacement placement =
-                                        CaretPlacement::Keep) {
+                                    CaretOnReplace placement =
+                                        CaretOnReplace::Keep) {
   s.storage.clear();
   s.storage.insert(0, sanitize_utf8(text));
-  s.cursor_position = placement == CaretPlacement::End
+  s.cursor_position = placement == CaretOnReplace::End
                           ? s.text_size()
                           : std::min(s.cursor_position, s.text_size());
   const std::string stored = s.text();

@@ -123,11 +123,8 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       entity,
       [&](HasTextInputState &s) {
         if (s.text() != text)
-          replace_text_externally(
-              s, text,
-              config.text_caret_on_replace == CaretOnReplace::End
-                  ? CaretPlacement::End
-                  : CaretPlacement::Keep);
+          replace_text_externally(s, text,
+                                  config.text_caret_on_replace);
         s.changed_since = false;
       },
       text);
