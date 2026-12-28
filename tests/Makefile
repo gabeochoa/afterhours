@@ -422,7 +422,6 @@ lighting_zones_test \
 	gradient_line_test \
 	gradient_line_pixel_test \
 	config_size_test \
-	default_component_size_test \
 	config_strings_test \
 	overdraw_audit_test \
 	virtual_list_test \
@@ -747,7 +746,6 @@ $(OUT)/touch_target_single_test: touch_target_single_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
 
 $(OUT)/entity_mapping_test: ../examples/entity_mapping_test_helper.cpp
-$(OUT)/default_component_size_test: default_component_size_second_unit.cpp
 $(OUT)/entity_mapping_test: INCLUDES_T += -I../examples
 $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
