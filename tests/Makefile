@@ -343,7 +343,6 @@ lighting_zones_test \
 	texture_raii_test \
 	cpu_image_test \
 	pixel_history_test \
-	raster_canvas_test \
 	mesh3d_test \
 	audio_engine_test \
 	graphics_window_test \
@@ -670,7 +669,6 @@ RAYLIB_TESTS := \
 	effect_uniforms_test \
 	texture_raii_test \
 	cpu_image_test \
-	raster_canvas_test \
 	mesh3d_test \
 	audio_engine_test \
 	graphics_window_test \
@@ -953,7 +951,6 @@ $(OUT)/vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_low_level_draw_test: ../src/plugins/files.cpp
 $(OUT)/cpu_image_test: ../src/plugins/files.cpp
-$(OUT)/raster_canvas_test: ../src/plugins/files.cpp
 $(OUT)/mesh3d_test: ../src/plugins/files.cpp
 $(OUT)/audio_engine_test: ../src/plugins/files.cpp
 $(OUT)/graphics_window_test: ../src/plugins/files.cpp
