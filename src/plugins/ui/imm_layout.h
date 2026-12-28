@@ -473,9 +473,8 @@ ElementResult alert(HasUIContext auto &ctx, EntityParent ep_pair,
                          HAS_TITLE ? TITLE : std::string("alert"))
       .with_accessible_value(ACCESSIBLE_VALUE);
   config.label = "";
-  if (config.debug_name.empty())
-    config.with_debug_name("alert");
-  init_component(ctx, ep_pair, config, ComponentType::Alert, false, "alert");
+  init_component(ctx, ep_pair, config, ComponentType::Alert, false,
+                 detail::labelled_debug_name(TITLE, "alert"));
 
   div(ctx, mk(entity, 0),
       ComponentConfig::inherit_from(config, "alert_icon")
@@ -646,7 +645,8 @@ separator(HasUIContext auto &ctx, EntityParent ep_pair,
     }
 
     init_component(ctx, ep_pair, config, ComponentType::Separator, false,
-                   "separator_labeled");
+                   detail::labelled_debug_name(label_text, "separator",
+                                               "separator_labeled"));
 
     // Create line - label - line structure
     auto line_size = orientation == SeparatorOrientation::Horizontal
