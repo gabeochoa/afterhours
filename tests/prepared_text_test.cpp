@@ -384,12 +384,15 @@ TEST(cut_and_dropped_bytes_have_no_rect) {
   short_box.height = 25.f;
   short_box.text = "alpha beta gamma delta epsilon zeta eta theta";
   const PreparedText p = prepare_text(fonts, short_box);
-  CHECK(p.line_count() > 1);
-  CHECK(p.lines[0].drawn && !p.lines[1].drawn);
+  CHECK(p.line_count() > 2);
+  // A line the scissor shaves still draws (#619), so it keeps its rects;
+  // only the line whose top is past the box is dropped.
+  CHECK(p.lines[0].drawn && p.lines[1].drawn && !p.lines[2].drawn);
+  CHECK(!p.rects_for(p.lines[1].begin, p.lines[1].end).empty());
   // The height it wants counts the lines nobody saw; the rects don't.
   CHECK(p.laid_out_height() > p.box.height);
-  CHECK(p.rects_for(p.lines[1].begin, p.lines[1].end).empty());
-  CHECK(p.byte_offset_at({20.f, 500.f}) <= p.lines[0].end);
+  CHECK(p.rects_for(p.lines[2].begin, p.lines[2].end).empty());
+  CHECK(p.byte_offset_at({20.f, 500.f}) <= p.lines[1].end);
 }
 
 TEST(a_widget_the_layout_does_not_describe_answers_nothing) {

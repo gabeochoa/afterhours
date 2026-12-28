@@ -97,7 +97,7 @@ struct PreparedTextLine {
   RectangleType rect{};
   std::vector<PreparedTextRun> runs;         // visual order
   std::vector<PreparedTextGrapheme> glyphs; // visual order
-  bool drawn = true; // false: the box had no room, so nobody can see it
+  bool drawn = true; // false: its top is past the box, so nobody can see it
 };
 
 struct PreparedText {

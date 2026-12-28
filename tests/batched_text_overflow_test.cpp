@@ -200,10 +200,13 @@ TEST(pinned_line_height_covers_every_row_of_a_display_block) {
   // rect, so this also pins one indicator for the block, like the batched one.
   check_both(display_type(204, "IS-\nLANDS").with_line_height(pixels(102)),
              false, 2);
-  // Undeclared, the second natural row doesn't fit and isn't drawn.
-  check_both(display_type(204, "IS-\nLANDS"), true, 1);
+  // Undeclared, the second natural row doesn't fit, and the indicator and
+  // the truncation both still say so. It draws all the same, clipped by the
+  // box's own scissor: dropping a row that partly fits is how a tight label
+  // went blank instead of tight.
+  check_both(display_type(204, "IS-\nLANDS"), true, 2);
   check_both(display_type(150, "IS-\nLANDS").with_line_height(pixels(102)),
-             true, 1);
+             true, 2);
 }
 
 TEST(a_line_height_does_not_silence_a_width_overflow) {

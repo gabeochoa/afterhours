@@ -509,9 +509,10 @@ struct LaidOutRun {
 // One visual line. `rect` is the line box the alignment chose -- its
 // width is the joined measurement wrapped and aligned as one string,
 // which can sit a spacing or two past the last run's own advance.
-// `drawn` is false for a line the box had no room for: the renderers
-// drop those rather than slicing them mid-glyph, so a byte range that
-// only touches one has no rect either.
+// A line that partly fits still draws and the own-box scissor clips it,
+// so its bytes keep their rects. `drawn` is false only when the line's
+// top is past the box -- nobody can see those bytes, and a range that
+// only touches one has no rect.
 struct LaidOutLine {
   size_t begin = 0;
   size_t end = 0;
@@ -910,15 +911,17 @@ static inline LabelLayout layout_label(FontManager &fonts,
   const float total =
       out.line_height * static_cast<float>(out.wrapped->lines.size());
   float y = req.rect.y + std::max(0.f, (req.rect.height - total) * 0.5f);
-  bool dropped = false;
+  bool clipped = false;
   for (size_t i = 0; i < out.wrapped->lines.size(); ++i) {
     const TextRunLine &spans = out.wrapped->lines[i];
     const WrappedLine &range = out.wrapped->ranges[i];
     LaidOutLine line;
     line.begin = std::min(range.begin, keep);
     line.end = std::min(range.end, keep);
-    line.drawn = y + out.line_height <= req.rect.y + req.rect.height + 0.5f;
-    dropped = dropped || !line.drawn;
+    // One rule for both renderers, selection and text_rects: dropping a
+    // line that partly fits emptied any label sized tighter than its face.
+    line.drawn = y < req.rect.y + req.rect.height;
+    clipped = clipped || y + out.line_height > req.rect.y + req.rect.height + 0.5f;
     float line_width = 0.f;
     const std::vector<float> offsets =
         text_run_offsets(spans, weighted_width, line_width, out.font_size);
@@ -952,7 +955,7 @@ static inline LabelLayout layout_label(FontManager &fonts,
     out.lines.push_back(std::move(line));
     y += out.line_height;
   }
-  out.truncated = cut || dropped || !out.text_fits;
+  out.truncated = cut || clipped || !out.text_fits;
   return out;
 }
 
@@ -1056,7 +1059,8 @@ static inline LabelLayout layout_entity_label(const Entity &entity,
 ///     split across a wrap answers with a rect on each line, and the
 ///     space the break consumed is in neither.
 ///   - Bytes nobody can see have no rect: what an ellipsis cut, and
-///     lines the box had no room to draw. The dots themselves belong to
+///     lines whose top is past the box. A line the scissor merely shaves
+///     still answers, because it still draws. The dots belong to
 ///     no byte, so a band stops where the real text does.
 ///   - The rects are layout geometry, not pixels that survived a
 ///     scissor. An over-wide clipped line answers past its box and a
