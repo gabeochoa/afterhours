@@ -39,7 +39,6 @@ WEB_PROFILE ?= release
 WEB_LOOP ?= blocking
 WEB_ASYNCIFY ?= auto
 WEB_PCH ?= 1
-WEB_CACHE ?= none
 WEB_EMXX ?= em++
 WEB_EMCC ?= emcc
 PYTHON3 ?= python3
@@ -52,9 +51,6 @@ $(error WEB_LOOP is "$(WEB_LOOP)"; use blocking or callback)
 endif
 ifneq ($(filter-out auto 0 1,$(WEB_ASYNCIFY)),)
 $(error WEB_ASYNCIFY is "$(WEB_ASYNCIFY)"; use auto, 0 or 1)
-endif
-ifneq ($(filter-out none ccache,$(WEB_CACHE)),)
-$(error WEB_CACHE is "$(WEB_CACHE)"; use none or ccache)
 endif
 
 # ---- Emscripten toolchain ---------------------------------------------------
@@ -121,13 +117,7 @@ else
 WEB_PROFILE_FLAGS ?=
 endif
 
-# ccache wraps em++'s clang. No BASEDIR: rewrites __FILE__ paths (#596).
-ifeq ($(WEB_CACHE),ccache)
-export EM_COMPILER_WRAPPER := ccache
-CCACHE_SLOPPINESS ?= pch_defines,time_macros,include_file_mtime,include_file_ctime
-CCACHE_MAXSIZE ?= 50G
-export CCACHE_SLOPPINESS CCACHE_MAXSIZE
-endif
+include $(AH_WEB_MK_DIR)web_cache.mk
 
 ifeq ($(WEB_ASYNCIFY),auto)
 WEB_USE_ASYNCIFY := $(if $(filter blocking,$(WEB_LOOP)),1,0)

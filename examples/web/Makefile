@@ -26,14 +26,10 @@ demo: main.cpp sokol_impl.cc
 # ---- Web build (Emscripten, WebGL2) -----------------------------------------
 WEB_PROFILE ?= dev
 WEB_PCH ?= 1
-WEB_CACHE ?= none
 PYTHON3 ?= python3
 
 ifneq ($(filter-out dev release,$(WEB_PROFILE)),)
 $(error WEB_PROFILE is "$(WEB_PROFILE)"; use dev or release)
-endif
-ifneq ($(filter-out none ccache,$(WEB_CACHE)),)
-$(error WEB_CACHE is "$(WEB_CACHE)"; use none or ccache)
 endif
 
 # Per profile: never read the other's objects.
@@ -48,13 +44,7 @@ endif
 WEB_FLAGS := $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL= \
 	-DAFTERHOURS_SINGLE_RENDER_PASS= $(INCLUDES) $(WEB_PROFILE_FLAGS)
 
-# Sloppiness lets ccache cache PCH TUs.
-ifeq ($(WEB_CACHE),ccache)
-export EM_COMPILER_WRAPPER := ccache
-CCACHE_SLOPPINESS ?= pch_defines,time_macros,include_file_mtime,include_file_ctime
-CCACHE_MAXSIZE ?= 50G
-export CCACHE_SLOPPINESS CCACHE_MAXSIZE
-endif
+include ../../tools/web_cache.mk
 
 WEB_COMPILE_PREFIX :=
 ifneq ($(WEB_PCH),0)
