@@ -828,4 +828,16 @@ inline Mat4 to_mat4(const TRS &t) {
   return matrix_multiply(s, matrix_multiply(r, tr));
 }
 
+struct RayType {
+  Vector3Type position;
+  Vector3Type direction;
+};
+
+struct RayCollisionType {
+  bool hit = false;
+  float distance = 0.f;
+  Vector3Type point{};
+  Vector3Type normal{};
+};
+
 } // namespace afterhours
