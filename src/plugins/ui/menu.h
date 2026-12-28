@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "../../polyline.h"
 #include "imm_components.h"
 #include "overlay.h"
 
@@ -83,7 +84,7 @@ struct MenuSelection {
 };
 
 // Closing/switching only; opening doesn't wait.
-inline constexpr float kMenuSubmenuHoverGraceSeconds = 0.25f;
+inline constexpr float MENU_SUBMENU_HOVER_GRACE_SECONDS = 0.25f;
 
 struct HasMenuState : BaseComponent {
   bool was_open_last_frame = false;
@@ -443,7 +444,7 @@ MenuFrameDecision decide_menu_frame(Ctx &ctx, HasMenuState &state,
             state.hover_elapsed = 0.f;
           }
           state.hover_elapsed += std::max(0.f, ctx.dt);
-          if (state.hover_elapsed >= kMenuSubmenuHoverGraceSeconds) {
+          if (state.hover_elapsed >= MENU_SUBMENU_HOVER_GRACE_SECONDS) {
             clear_menu_hover(state);
             state.open_path.resize(static_cast<size_t>(hover_depth));
             if (item.has_submenu() && !item.disabled)
@@ -756,15 +757,11 @@ BuiltMenuPanel build_menu_panel(Ctx &ctx, Entity &root,
                     measure.arrow_col, width - measure.arrow_col - bw - row_pad)
               .with_on_draw_fg([chevron_color](RectangleType r) {
                 const float size = std::min(r.width, r.height) * 0.42f;
-                const float x = r.x + (r.width - size) * 0.5f;
-                const float y = r.y + (r.height - size) * 0.5f;
-                const float thick = std::max(1.5f, size / 8.f);
-                afterhours::draw_line_ex({x + size * 0.30f, y + size * 0.12f},
-                                           {x + size * 0.72f, y + size * 0.50f},
-                                           thick, chevron_color);
-                afterhours::draw_line_ex({x + size * 0.72f, y + size * 0.50f},
-                                           {x + size * 0.30f, y + size * 0.88f},
-                                           thick, chevron_color);
+                polyline::draw_chevron_in_rect(
+                    {r.x + (r.width - size) * 0.5f,
+                     r.y + (r.height - size) * 0.5f, size, size},
+                    polyline::ChevronDirection::Right,
+                    std::max(1.5f, size / 8.f), chevron_color);
               }));
     }
     index++;

@@ -1323,7 +1323,7 @@ TEST(submenu_hover_slowly_switches_branches_and_closes_on_a_leaf) {
   CHECK(d.levels() == 3);
   d.hover("menu_item_2");
   CHECK(d.levels() == 3);
-  d.rest(kMenuSubmenuHoverGraceSeconds + 0.1f);
+  d.rest(MENU_SUBMENU_HOVER_GRACE_SECONDS + 0.1f);
   CHECK(d.state().open_path == std::vector<int>({2}));
   CHECK(d.levels() == 2);
   CHECK(d.built("menu_submenu_1_item_1") != nullptr);
@@ -1331,7 +1331,7 @@ TEST(submenu_hover_slowly_switches_branches_and_closes_on_a_leaf) {
   CHECK(d.state().selections[1] == 0);
 
   d.hover("menu_item_0");
-  d.rest(kMenuSubmenuHoverGraceSeconds + 0.1f);
+  d.rest(MENU_SUBMENU_HOVER_GRACE_SECONDS + 0.1f);
   CHECK(d.levels() == 1);
 }
 
