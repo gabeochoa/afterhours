@@ -320,7 +320,7 @@ struct modal : developer::Plugin {
             if (!e.template has<motion::HasTracks>()) return fallback;
             auto &t = e.template get<motion::HasTracks>()
                           .template track<float>(key);
-            return t.started() ? t.value() : fallback;
+            return t.value_or(fallback);
         }
         // Shared dim: most-present alpha, drawn by topmost.
         struct Backdrop { float alpha = 0.f; EntityID owner = -1; };
