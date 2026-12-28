@@ -298,6 +298,7 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
     systems.push_back(
         std::make_unique<ui::HandleDragGroupsPostLayout<InputAction>>());
     systems.push_back(std::make_unique<ui::HandleLeftRight<InputAction>>());
+    systems.push_back(std::make_unique<ui::HandleValueInput<InputAction>>());
     systems.push_back(
         std::make_unique<ui::HandleSelectOnFocus<InputAction>>());
     systems.push_back(
@@ -536,6 +537,11 @@ static input::ProvidesInputMapping::GameMapping default_keymap() {
     bind("WidgetDown", {keys::DOWN});
     bind("WidgetLeft", {keys::LEFT});
     bind("WidgetRight", {keys::RIGHT});
+    if constexpr (magic_enum::enum_contains<InputAction>("ValueUp") &&
+                  magic_enum::enum_contains<InputAction>("ValueDown")) {
+        bind("ValueUp", {keys::PAGE_UP});
+        bind("ValueDown", {keys::PAGE_DOWN});
+    }
     bind("MenuBack", {keys::ESCAPE});
 
     // Text editing. BACKSPACE is deliberately double-bound with WidgetBack
