@@ -2,7 +2,10 @@
 #
 # Usage:
 #   make        - Build all tests
-#   make test   - Build and run all tests
+#   make test   - Build and run all tests (JOBS=4 test processes)
+#   make test-shards - list the backend/configuration shards
+#   make test-shard SHARD=none-ui-1
+#   make test-affected BASE=HEAD - only what the .d graph says changed
 #   make win-vulkan - Cross-build sokol tests for Windows/Vulkan -> output/win/*.exe
 #   make clean  - Remove test binaries
 
@@ -1130,20 +1133,44 @@ $(WIN_VULKAN_OUT)/%.exe: $(WIN_VULKAN_OBJ)/%.o $(WIN_VULKAN_OBJ)/sokol_impl.o $(
 win-vulkan: $(WIN_VULKAN_BINS)
 .PHONY: win-vulkan
 
-# Runs every test even when one fails, then reports. The old loop dropped each
-# exit code, so only the last test's status escaped and a red suite read green.
+# Run all, then report: don't drop exit codes.
 check-boundaries:
 	sh check_test_hygiene.sh
 	bash ../check_plugin_boundaries.sh
 	sh ui_boundary_check.sh
 	sh theme_bypass_check.sh
 .PHONY: check-boundaries
+
+# Missing depfiles select everything.
+JOBS ?= 4
+BASE ?= HEAD
+SHARD ?=
+AH_TESTS := $(PYTHON3) $(AFTERHOURS_ROOT)/tools/ah_tests.py \
+    --make-arg RAYLIB_PREFIX=$(RAYLIB_PREFIX) \
+    --make-arg BREW_PREFIX=$(BREW_PREFIX)
+
+.PHONY: test-shards test-shard build-shard test-deps affected test-affected
+test-shards:
+	$(AH_TESTS) shards
+
+test-deps:
+	$(AH_TESTS) deps --jobs $(JOBS)
+
+affected:
+	$(AH_TESTS) affected --base $(BASE)
+
+build-shard:
+	$(AH_TESTS) build --shard "$(SHARD)" --jobs $(JOBS)
+
+test-shard:
+	$(AH_TESTS) run --shard "$(SHARD)" --build --jobs $(JOBS)
+
+test-affected: check-boundaries
+	$(AH_TESTS) run --base $(BASE) --build --jobs $(JOBS)
+
+# make -j owns the build; JOBS owns test processes.
 test: check-boundaries all
-	@fail=0; for t in $(ALL_TESTS); do \
-		echo "Running $$t"; \
-		$(OUT)/$$t || fail=1; \
-	done; \
-	if [ $$fail -ne 0 ]; then echo "SOME TESTS FAILED"; exit 1; fi
+	$(AH_TESTS) run --jobs $(JOBS)
 
 clean:
 	rm -rf $(TEST_BINS) $(addsuffix .d,$(TEST_BINS)) $(addsuffix .dSYM,$(TEST_BINS))
