@@ -114,17 +114,18 @@ TEST(the_cache_keys_on_the_shape) {
   shadow_raster::MaskSpec spec{180, 110, 13, 0b1111, 5.5f, 0.f, 1.f};
   const auto first = shadow_raster::raster_for(spec);
   CHECK(first && first->has_texture);
-  CHECK(shadow_raster::raster_for(spec).has_value());
-  CHECK(shadow_raster::cache_stats().hits == 1);
-  CHECK(shadow_raster::cache_stats().misses == 1);
+  const auto again = shadow_raster::raster_for(spec);
+  CHECK(again && again->texture.id == first->texture.id);
+  std::vector<unsigned> textures{first->texture.id};
   spec.sigma = 11.f;
-  CHECK(shadow_raster::raster_for(spec).has_value());
+  textures.push_back(shadow_raster::raster_for(spec)->texture.id);
   spec.spread = 2.f;
-  CHECK(shadow_raster::raster_for(spec).has_value());
+  textures.push_back(shadow_raster::raster_for(spec)->texture.id);
   spec.width = 200;
-  CHECK(shadow_raster::raster_for(spec).has_value());
-  CHECK(shadow_raster::cache_stats().misses == 4);
-  CHECK(shadow_raster::cache_stats().entries == 4);
+  textures.push_back(shadow_raster::raster_for(spec)->texture.id);
+  std::sort(textures.begin(), textures.end());
+  CHECK(std::adjacent_find(textures.begin(), textures.end()) ==
+        textures.end());
 }
 
 namespace {

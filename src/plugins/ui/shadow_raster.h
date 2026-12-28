@@ -134,10 +134,6 @@ struct Raster {
   RectangleType relative_dest{};
 };
 
-struct CacheStats {
-  size_t entries = 0, bytes = 0, hits = 0, misses = 0;
-};
-
 namespace detail {
 struct Key {
   int width, height, radius, sigma, spread, scale;
@@ -156,10 +152,6 @@ inline std::deque<std::unique_ptr<Entry>> &cache() {
 inline std::vector<TextureType> &retired() {
   static std::vector<TextureType> textures;
   return textures;
-}
-inline CacheStats &counters() {
-  static CacheStats stats;
-  return stats;
 }
 inline std::uint64_t &epoch() {
   static std::uint64_t value = graphics::context_epoch();
@@ -184,15 +176,6 @@ inline bool valid(const TextureType &texture) {
 }
 } // namespace detail
 
-inline CacheStats cache_stats() {
-  CacheStats out = detail::counters();
-  out.entries = detail::cache().size();
-  out.bytes = 0;
-  for (const auto &e : detail::cache())
-    out.bytes += e->bytes;
-  return out;
-}
-
 // Trim/release only here: queued commands may hold textures later.
 inline void begin_frame() {
   if (detail::epoch() != graphics::context_epoch()) {
@@ -203,7 +186,9 @@ inline void begin_frame() {
     return;
   }
   auto &entries = detail::cache();
-  size_t bytes = cache_stats().bytes;
+  size_t bytes = 0;
+  for (const auto &e : entries)
+    bytes += e->bytes;
   while (entries.size() > 1 &&
          (entries.size() > 64 || bytes > 32 * 1024 * 1024)) {
     bytes -= entries.front()->bytes;
@@ -224,7 +209,6 @@ inline void clear_cache() {
       detail::retired().push_back(e->raster.texture);
   detail::cache().clear();
   begin_frame();
-  detail::counters() = {};
 }
 
 inline std::optional<Raster> raster_for(MaskSpec spec) {
@@ -257,10 +241,8 @@ inline std::optional<Raster> raster_for(MaskSpec spec) {
     auto found = std::move(entries[i]);
     entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(i));
     entries.push_back(std::move(found));
-    detail::counters().hits++;
     return entries.back()->raster;
   }
-  detail::counters().misses++;
   spec.scale = g->scale;
   const auto mask = rasterise_mask(spec);
   if (!mask)
