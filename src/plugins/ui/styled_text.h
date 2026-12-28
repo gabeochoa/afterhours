@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui_core_components.h"
+#include "inline_objects.h"
 
 #include <functional>
 #include <optional>
@@ -58,10 +58,7 @@ inline std::vector<TextSpan> parse_styled_text(
 }
 
 inline std::string strip_styled_markup(std::string_view text) {
-  std::string out;
-  for (const TextSpan &run : parse_styled_text(text, Color{}))
-    out += run.text;
-  return out;
+  return inline_alt_text(parse_styled_text(text, Color{}));
 }
 
 }
