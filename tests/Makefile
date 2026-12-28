@@ -472,6 +472,7 @@ lighting_zones_test \
 	edit_keys_test \
 	raw_text_edit_test \
 	tab_container_test \
+	tab_strip_test \
 	segmented_control_test \
 	tab_toggle_geometry_test \
 	small_components_test \
@@ -631,6 +632,7 @@ RAYLIB_TESTS := \
 	stepper_test \
 	styling_test \
 	tab_container_test \
+	tab_strip_test \
 	segmented_control_test \
 	small_components_test \
 	text_area_test \
