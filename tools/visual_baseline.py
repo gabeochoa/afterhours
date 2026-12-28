@@ -16,6 +16,9 @@ import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from e2e_parallel_runner import expand  # noqa: E402
+
 
 @dataclass
 class Image:
@@ -261,9 +264,7 @@ def capture(args) -> int:
         values = {"point": point["name"], "out": str(target),
                   "seed": str(seed), **{k: str(v) for k, v in
                                         point.get("args", {}).items()}}
-        text = command
-        for key, value in values.items():
-            text = text.replace("{" + key + "}", value)
+        text = expand(command, values)
         if "{" in text:
             return point["name"], f"unfilled placeholder in: {text}"
         run = subprocess.run(text, shell=True, capture_output=True, text=True,
