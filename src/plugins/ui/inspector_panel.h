@@ -85,8 +85,7 @@ struct Panel {
       draw_text_ex(font, shown.c_str(), {rect.x + 150.f, y}, 17.f, 1.f,
                    row.read_only ? muted : ink);
       if (input.click && !row.read_only &&
-          input.click->x >= line.x && input.click->x <= line.x + line.width &&
-          input.click->y >= line.y && input.click->y <= line.y + line.height) {
+          check_collision_point_rec(*input.click, line)) {
         if (row.kind == Kind::Bool) {
           landed = inspector.edit(world, row.component, row.field,
                                   row.value == "true" ? "false" : "true");

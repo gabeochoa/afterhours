@@ -1,8 +1,5 @@
 #pragma once
 
-#include <charconv>
-#include <cmath>
-#include <format>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -14,6 +11,7 @@
 
 #include "../ecs.h"
 #include "command_history.h"
+#include "field_value.h"
 #include "math3d.h"
 
 namespace afterhours::inspector {
@@ -29,53 +27,20 @@ struct Field {
 };
 
 namespace detail {
-inline std::string format_float(double v) {
-  std::string s = std::format("{:.4f}", v);
-  while (s.size() > 1 && s.back() == '0') s.pop_back();
-  if (s.back() == '.') s.pop_back();
-  return s;
-}
-template <typename M> bool parse(const std::string &text, M &out) {
-  if constexpr (std::is_same_v<M, bool>) {
-    if (text == "true" || text == "1") out = true;
-    else if (text == "false" || text == "0") out = false;
-    else return false;
-    return true;
-  } else if constexpr (std::is_same_v<M, std::string>) {
-    out = text;
-    return true;
-  } else {
-    M value{};
-    const auto r =
-        std::from_chars(text.data(), text.data() + text.size(), value);
-    if (r.ec != std::errc{} || r.ptr != text.data() + text.size())
-      return false;
-    if constexpr (std::is_floating_point_v<M>)
-      if (!std::isfinite(value)) return false;
-    out = value;
-    return true;
-  }
-}
 template <typename M> Kind kind_of() {
   if constexpr (std::is_same_v<M, bool>) return Kind::Bool;
   else if constexpr (std::is_integral_v<M>) return Kind::Int;
   else if constexpr (std::is_floating_point_v<M>) return Kind::Float;
   else return Kind::Text;
 }
-template <typename M> std::string show(const M &v) {
-  if constexpr (std::is_same_v<M, bool>) return v ? "true" : "false";
-  else if constexpr (std::is_floating_point_v<M>) return format_float(v);
-  else if constexpr (std::is_same_v<M, std::string>) return v;
-  else return std::to_string(v);
-}
 }
 
 template <typename T, typename M> Field field(std::string name, M T::*member) {
   return {std::move(name), detail::kind_of<M>(), false,
-          [member](Entity &e) { return detail::show(e.get<T>().*member); },
+          [member](Entity &e) { return field_value::format(e.get<T>().*member); },
           [member](Entity &e, const std::string &text) {
             M value{};
-            if (!detail::parse(text, value)) return false;
+            if (!field_value::parse(text, value)) return false;
             e.get<T>().*member = value;
             return true;
           }};
