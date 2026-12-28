@@ -82,19 +82,16 @@ struct BuiltLedger {
 inline BuiltLedger built_ledger() {
   std::unordered_map<EntityID, size_t> stamps;
   size_t latest = 0;
-  bool any = false;
   for (const auto &[hash, record] : ui::imm::existing_ui_elements) {
     (void)hash;
     if (!ui::imm::live_ui_entity(record.entity, record.id)) continue;
     size_t &stamp = stamps[record.id];
     stamp = std::max(stamp, record.last_built_frame);
     latest = std::max(latest, record.last_built_frame);
-    any = true;
   }
   BuiltLedger ledger;
-  if (any)
-    for (const auto &[id, stamp] : stamps)
-      ledger.recorded[id] = stamp == latest;
+  for (const auto &[id, stamp] : stamps)
+    ledger.recorded[id] = stamp == latest;
   return ledger;
 }
 inline bool built_last_frame(const Entity &entity, const BuiltLedger &ledger) {
@@ -1942,8 +1939,8 @@ struct HandleExpectNoUICommand : System<PendingE2ECommand> {
 
 // Read the draw capture; re-deriving would agree where the widget is wrong.
 struct HandleCaretCommands : System<PendingE2ECommand> {
-  static constexpr float kTolerance = 0.75f; // origin snapping, not misalignment
-  static constexpr int kSamples = 30;
+  static constexpr float TOLERANCE_PX = 0.75f; // origin snapping, not misalignment
+  static constexpr int MAX_SAMPLES = 30;
 
   int samples_ = 0;
   int phase_ = 0;
@@ -2198,7 +2195,7 @@ private:
     samples_ = phase_ = 0;
   }
   void again(PendingE2ECommand &cmd, const std::string &report) {
-    if (++samples_ >= kSamples) {
+    if (++samples_ >= MAX_SAMPLES) {
       cmd.fail(report);
       return;
     }
@@ -2285,15 +2282,13 @@ private:
     const bool area = root->has<text_input::HasTextAreaState>();
     const std::string face = face_of(*line.entity, *fonts);
     const float size = line.call->rect.height;
-    const float prefix =
-        advance(*line.entity, *fonts, face, line.text.substr(0, line.column),
-                size);
-    const float want_x = line.call->rect.x + prefix;
     const auto edge = [&](size_t column) {
       return line.call->rect.x +
              advance(*line.entity, *fonts, face, line.text.substr(0, column),
                      size);
     };
+    const float want_x = edge(line.column);
+    const float prefix = want_x - line.call->rect.x;
     const float dx = caret_call->rect.x - want_x;
     const float glyph_h =
         measure_text(fonts->get_font(face), "Ag", size, 1.f).y;
@@ -2304,12 +2299,12 @@ private:
                   : rect.y - line.call->rect.y;
     };
     const float dy = vertical(caret_call->rect);
-    bool ok = std::fabs(dx) <= kTolerance && std::fabs(dy) <= kTolerance;
+    bool ok = std::fabs(dx) <= TOLERANCE_PX && std::fabs(dy) <= TOLERANCE_PX;
     std::string report = std::format(
         "dx={:+.2f} dy={:+.2f} (tol {:.2f}) face={} size={:.2f} row={} "
         "byte={}/{} glyphs at {:.2f},{:.2f} prefix={:.2f} caret at "
         "{:.2f},{:.2f} {:.1f}x{:.1f} text='{}'",
-        dx, dy, kTolerance, face, size, line.row, state->cursor_position,
+        dx, dy, TOLERANCE_PX, face, size, line.row, state->cursor_position,
         state->text().size(), line.call->rect.x, line.call->rect.y, prefix,
         caret_call->rect.x, caret_call->rect.y, caret_call->rect.width,
         caret_call->rect.height, line.text);
@@ -2343,8 +2338,8 @@ private:
       const float band_dx = band->rect.x - want_l;
       const float band_dr = band->rect.x + band->rect.width - want_r;
       const float band_dy = vertical(band->rect);
-      ok = ok && std::fabs(band_dx) <= kTolerance &&
-           std::fabs(band_dr) <= kTolerance && std::fabs(band_dy) <= kTolerance;
+      ok = ok && std::fabs(band_dx) <= TOLERANCE_PX &&
+           std::fabs(band_dr) <= TOLERANCE_PX && std::fabs(band_dy) <= TOLERANCE_PX;
       report += std::format(
           " | selection dx={:+.2f} dy={:+.2f} right={:+.2f} band at "
           "{:.2f},{:.2f} {:.2f}x{:.2f}",
@@ -2371,7 +2366,7 @@ private:
       }
       const float hint_dx = hint->rect.x - want_x;
       const float hint_dsize = hint->rect.height - size;
-      ok = ok && std::fabs(hint_dx) <= kTolerance &&
+      ok = ok && std::fabs(hint_dx) <= TOLERANCE_PX &&
            std::fabs(hint_dsize) <= 0.25f;
       report += std::format(
           " | placeholder dx={:+.2f} dsize={:+.2f} hint at {:.2f},{:.2f} "
@@ -2419,10 +2414,11 @@ private:
     Entity *root = capture_field(cmd, args[0], scope_name, false, fonts);
     if (!root) return;
 
+    std::string line_error;
     const auto point_for =
         [&](size_t byte) -> std::optional<std::pair<float, float>> {
       const Line line = line_for_byte(*root, byte);
-      if (!line.call) return std::nullopt;
+      if (!line.call) { line_error = line.error; return std::nullopt; }
       return std::pair{
           line.call->rect.x +
               advance(*line.entity, *fonts, face_of(*line.entity, *fonts),
@@ -2432,8 +2428,7 @@ private:
     const auto first = point_for(from);
     const auto second = drag ? point_for(to) : first;
     if (!first || !second) {
-      const Line line = line_for_byte(*root, first ? to : from);
-      again(cmd, std::format("{} '{}': {}", cmd.name, args[0], line.error));
+      again(cmd, std::format("{} '{}': {}", cmd.name, args[0], line_error));
       return;
     }
     x1_ = first->first;
