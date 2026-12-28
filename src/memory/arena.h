@@ -261,14 +261,9 @@ public:
     if (n <= capacity_)
       return;
     assert(arena_ && "ArenaVector requires a valid arena");
-    T *fresh = arena_->create_array_uninitialized<T>(n);
-    assert(fresh && "ArenaVector ran out of arena");
-    if (!fresh)
-      return;
-    for (size_t i = 0; i < size_; ++i)
-      new (&fresh[i]) T(std::move(data_[i]));
-    data_ = fresh;
-    capacity_ = n;
+    const bool ok = reallocate(n);
+    assert(ok && "ArenaVector ran out of arena");
+    (void)ok;
   }
   [[nodiscard]] size_t capacity() const { return capacity_; }
 
@@ -281,24 +276,26 @@ public:
   }
 
 private:
+  bool reallocate(size_t n) {
+    T *fresh = arena_->create_array_uninitialized<T>(n);
+    if (!fresh)
+      return false;
+    for (size_t i = 0; i < size_; ++i)
+      new (&fresh[i]) T(std::move(data_[i]));
+    data_ = fresh;
+    capacity_ = n;
+    return true;
+  }
   void grow() {
     assert(arena_ && "ArenaVector requires a valid arena");
     size_t new_capacity = capacity_ == 0 ? 8 : capacity_ * 2;
-    T *new_data = arena_->create_array_uninitialized<T>(new_capacity);
-    while (!new_data && new_capacity > capacity_ + 1) {
+    bool ok = reallocate(new_capacity);
+    while (!ok && new_capacity > capacity_ + 1) {
       new_capacity = capacity_ + (new_capacity - capacity_) / 2;
-      new_data = arena_->create_array_uninitialized<T>(new_capacity);
+      ok = reallocate(new_capacity);
     }
-    assert(new_data && "ArenaVector ran out of arena");
-
-    if (data_ && size_ > 0) {
-      for (size_t i = 0; i < size_; ++i) {
-        new (&new_data[i]) T(std::move(data_[i]));
-      }
-    }
-
-    data_ = new_data;
-    capacity_ = new_capacity;
+    assert(ok && "ArenaVector ran out of arena");
+    (void)ok;
   }
 };
 
