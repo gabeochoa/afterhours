@@ -111,9 +111,6 @@ struct Navigator : System<ui::UIContext<InputAction>> {
   bool handle_keys = true;
 
   explicit Navigator(Host<InputAction> *owner = nullptr) : host(owner) {
-    refresh();
-  }
-  void refresh() {
     if (host)
       tree = tree_for(host->screens, host->order);
   }

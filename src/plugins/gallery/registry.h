@@ -29,7 +29,6 @@ struct Screen {
 struct Gallery {
   std::vector<std::string> category_order;
   std::map<std::string, std::string> category_aliases;
-  std::string uncategorised = "Uncategorised";
   // Runs before screen creation (per-screen fonts etc.).
   std::function<void(std::string_view)> on_create;
 
@@ -53,9 +52,6 @@ struct Gallery {
                 [] { return std::make_unique<SystemType>(); }});
   }
 
-  [[nodiscard]] bool has(std::string_view name) const {
-    return screens.contains(std::string(name));
-  }
   [[nodiscard]] const Screen *find(std::string_view name) const {
     const auto it = screens.find(std::string(name));
     return it == screens.end() ? nullptr : &it->second;
@@ -72,7 +68,7 @@ struct Gallery {
 
   [[nodiscard]] std::string category_of(std::string_view category) const {
     if (category.empty())
-      return uncategorised;
+      return "Uncategorised";
     const auto it = category_aliases.find(std::string(category));
     return it == category_aliases.end() ? std::string(category) : it->second;
   }
@@ -157,14 +153,11 @@ struct ScreenTree {
   void rebuild() {
     const std::string needle = lower(query);
     rows.clear();
-    std::set<std::string> seen;
     std::string group;
     bool first = true;
     // Entries arrive grouped, so a category change is the header.
     for (std::size_t i = 0; i < entries.size(); ++i) {
       const Entry &entry = entries[i];
-      if (!seen.insert(entry.name).second)
-        continue;
       if (!needle.empty() &&
           lower(std::format("{} {} {}", entry.name, entry.category,
                             entry.description))
