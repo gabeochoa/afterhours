@@ -2457,6 +2457,7 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
     // the reason apply() gives: a press is authoritative and the easing
     // must not glide back to where it started.
     const auto step_arrow = [&](bool vertical, int direction) {
+      const Vector2Type before = scroll.scroll_offset;
       const float amount = (m.arrow_step > 0.f ? m.arrow_step
                                                 : scroll.scroll_speed) *
                            static_cast<float>(direction);
@@ -2467,13 +2468,20 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
         scroll.scroll_offset.x = scroll.scroll_target.x =
             scroll.scroll_offset.x + amount;
       scroll.clamp_scroll();
+      // The clamp resyncs the ease, so an arrow step has to report itself
+      // or a WhileActive classic bar fades under the press that moved it.
+      if (scroll.scroll_offset.x != before.x ||
+          scroll.scroll_offset.y != before.y)
+        scroll.note_scroll_activity();
     };
 
     if (scroll.scrollbar_arrow_held != 0) {
       if (!context->mouse.left_down) {
         scroll.scrollbar_arrow_held = 0;
+        scroll.note_scroll_activity();
         return;
       }
+      scroll.note_scroll_activity();
       const bool vertical = scroll.scrollbar_arrow_vertical;
       const auto g = scrollbar_geometry(scroll, view, vertical, m);
       const RectangleType button = scroll.scrollbar_arrow_held < 0

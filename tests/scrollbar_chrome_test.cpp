@@ -163,6 +163,8 @@ TEST(an_arrow_steps_repeats_pauses_and_clamps) {
   CHECK_APPROX(scroll.scroll_offset.y, 140.f);
   CHECK_APPROX(scroll.scroll_target.y, 140.f);
   CHECK(scroll.scrollbar_arrow_held == 1);
+  // An arrow step is scrolling, so a WhileActive classic bar shows for it.
+  CHECK(scroll.activity.seconds_since_activity == 0.f);
   // Inside the initial delay nothing repeats; past it, 0.12s is two steps.
   mouse.just_pressed = false;
   drag.for_each_with(entity, cmp, scroll, 0.34f);

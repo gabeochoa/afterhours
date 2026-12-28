@@ -620,6 +620,8 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
         config.scrollbar_style->apply_to(sv);
       if (config.scroll_marks.has_value())
         sv.scroll_marks = *config.scroll_marks;
+      // Timing last: ScrollbarStyle::show is the coarse on/off, an explicit
+      // visibility is the specific answer and wins over it.
       if (config.scrollbar_visibility.has_value())
         sv.set_scrollbar_visibility(*config.scrollbar_visibility);
     } else if (entity.has<HasScrollView>() &&

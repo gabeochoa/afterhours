@@ -647,6 +647,8 @@ struct ScrollMark {
   float extent = 0.f; // 0: the two-pixel floor
   ColorType color{};
   Axis axis = Axis::Y;
+};
+
 // When a scroll view's bar is on screen.
 //   Always      — whenever the content overflows. The long-standing
 //                 behaviour, and still the default.
@@ -1035,7 +1037,8 @@ inline float scrollbar_alpha(const HasScrollView &scroll, const Theme &theme) {
   // part of the bargain rather than a bonus, because a bar you can't see
   // until you've already scrolled can't be grabbed, and the reference
   // behaviour shows it while the pointer is over the list.
-  if (scroll.dragging_scrollbar || scroll.activity.pointer_over)
+  if (scroll.dragging_scrollbar || scroll.scrollbar_arrow_held != 0 ||
+      scroll.activity.pointer_over)
     return 1.f;
   const float since = scroll.activity.seconds_since_activity;
   const float hold = std::max(0.f, theme.scrollbar_hold_seconds);

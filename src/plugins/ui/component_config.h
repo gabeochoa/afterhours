@@ -1115,6 +1115,9 @@ struct ComponentConfig {
   // stating them leaves whatever the app set on HasScrollView.
   ComponentConfig &with_scroll_marks(std::vector<ScrollMark> marks) {
     scroll_marks = std::move(marks);
+    return *this;
+  }
+
   /// When this view's scrollbar shows. WhileActive is macOS overlay
   /// scrollers: nothing at rest, a bar while the view is being scrolled or
   /// pointed at, then gone again. Pair it with with_scrollbar_gutter() when
