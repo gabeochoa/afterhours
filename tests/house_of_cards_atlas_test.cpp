@@ -1,0 +1,232 @@
+
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include <afterhours/ah.h>
+#include <afterhours/src/graphics.h>
+#include <afterhours/src/plugins/house_of_cards.h>
+
+using namespace afterhours;
+namespace hoc = afterhours::house_of_cards;
+
+static int run_count = 0, passed = 0;
+static void check(bool cond, const std::string &what) {
+  run_count++;
+  if (cond) passed++;
+  else fprintf(stderr, "  FAIL: %s\n", what.c_str());
+}
+
+static const raylib::Color SKY = {135, 190, 230, 255};
+
+static raylib::Image render(int w, int h, const Camera3D &cam,
+                            const std::function<void()> &draw,
+                            raylib::Color bg = SKY) {
+  raylib::RenderTexture2D rt = raylib::LoadRenderTexture(w, h);
+  raylib::BeginTextureMode(rt);
+  raylib::ClearBackground(bg);
+  raylib::BeginMode3D(cam);
+  draw();
+  raylib::EndMode3D();
+  raylib::EndTextureMode();
+  raylib::Image img = raylib::LoadImageFromTexture(rt.texture);
+  raylib::ImageFlipVertical(&img);
+  raylib::ImageFormat(&img, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+  raylib::UnloadRenderTexture(rt);
+  return img;
+}
+
+static std::vector<raylib::Color> pixels(const raylib::Image &img) {
+  const auto *p = static_cast<const raylib::Color *>(img.data);
+  return {p, p + static_cast<size_t>(img.width) * img.height};
+}
+
+int main() {
+  raylib::SetTraceLogLevel(raylib::LOG_ERROR);
+  afterhours::graphics::Config cfg;
+  cfg.display = afterhours::graphics::DisplayMode::Headless;
+  cfg.width = 64;
+  cfg.height = 64;
+  if (!afterhours::graphics::init(cfg)) return 1;
+
+  const char *paths[] = {
+      AFTERHOURS_MODELS_DIR "/tree-large.glb",
+      AFTERHOURS_MODELS_DIR "/kaykit/arch_gate.gltf",
+      AFTERHOURS_MODELS_DIR "/kaykit/lantern.gltf",
+      AFTERHOURS_MODELS_DIR "/kaykit/Tree_3_C_Color1.gltf",
+      AFTERHOURS_MODELS_DIR "/kaykit/drafting_compass.gltf",
+  };
+  std::vector<hoc::Baked> baked;
+  std::vector<hoc::Cards> cards;
+  for (const char *path : paths) {
+    raylib::Model model = raylib::LoadModel(path);
+    check(model.meshCount > 0, std::format("loads {}", path));
+    if (model.meshCount == 0) continue;
+    baked.push_back(hoc::bake(model, 8, 64));
+    cards.push_back(hoc::upload(baked.back()));
+    raylib::UnloadModel(model);
+  }
+  check(baked.size() == 5, "five models baked");
+  if (baked.size() != 5) return 1;
+
+  hoc::Atlas atlas;
+  check(!hoc::pack_atlas({}, atlas), "an empty atlas fails");
+  {
+    std::vector<hoc::Baked> mixed = {baked[0], baked[1]};
+    mixed[1].meta.grid = 16;
+    check(!hoc::pack_atlas(mixed, atlas), "mismatched grids fail");
+    check(atlas.cell_count() == 0, "a failed pack leaves the atlas alone");
+  }
+  check(hoc::pack_atlas(baked, atlas, 3), "five bakes pack");
+  check(atlas.columns == 3 && atlas.rows == 2 && atlas.cell_count() == 5,
+        "3x2 cells for five models");
+  check(atlas.color.width == 3 * 512 && atlas.color.height == 2 * 512,
+        "atlas texture is the cells and nothing else");
+  check(!hoc::atlas_transform(atlas, 5, {}).has_value() &&
+            !hoc::atlas_transform(atlas, -1, {}).has_value(),
+        "a cell the atlas doesn't hold gives no instance");
+
+  {
+    const std::string prefix =
+        (std::filesystem::temp_directory_path() / "hoc_atlas_test").string();
+    check(hoc::save(baked[1], prefix), "save one bake");
+    hoc::Baked back;
+    check(hoc::load_baked(prefix, back), "load_baked reads it back");
+    hoc::Atlas one;
+    check(hoc::pack_atlas(std::span<const hoc::Baked>(&back, 1), one),
+          "a reloaded bake packs");
+    hoc::unload(one);
+    hoc::unload(back);
+  }
+
+  raylib::Shader shader = hoc::load_shader();
+  raylib::Shader atlas_shader = hoc::load_atlas_shader();
+  raylib::Shader lit_atlas = hoc::load_atlas_shader(DEFAULT_LIGHTING);
+  check(atlas_shader.locs[raylib::SHADER_LOC_MAP_HEIGHT] != -1,
+        "atlas shader compiles");
+  check(lit_atlas.locs[raylib::SHADER_LOC_MAP_NORMAL] != -1,
+        "lit atlas shader compiles");
+
+  const MatrixType identity = {1, 0, 0, 0, 0, 1, 0, 0,
+                               0, 0, 1, 0, 0, 0, 0, 1};
+  for (int i = 0; i < 5; i++) {
+    const hoc::Meta &m = baked[static_cast<size_t>(i)].meta;
+    const auto instance = hoc::atlas_transform(atlas, i, identity);
+    check(instance && instance->m3 == static_cast<float>(i) &&
+              instance->m7 == m.radius && instance->m11 == 0.f &&
+              instance->m15 == 1.f,
+          std::format("cell {} rides in the spare row", i));
+    Camera3D cam{};
+    cam.position = {m.center.x + m.radius * 2.4f, m.center.y + m.radius * .9f,
+                    m.center.z + m.radius * 2.4f};
+    cam.target = m.center;
+    cam.up = {0, 1, 0};
+    cam.fovy = 45.f;
+    cam.projection = raylib::CAMERA_PERSPECTIVE;
+    raylib::Image own = render(256, 256, cam, [&] {
+      hoc::draw_instanced(cards[static_cast<size_t>(i)], shader, &identity, 1,
+                          cam);
+    });
+    raylib::Image cell = render(256, 256, cam, [&] {
+      hoc::draw_atlas(atlas, atlas_shader, &*instance, 1, cam);
+    });
+    const auto a = pixels(own), b = pixels(cell);
+    long covered = 0, differing = 0;
+    for (size_t k = 0; k < a.size(); k++) {
+      const int d = std::max({std::abs(a[k].r - b[k].r), std::abs(a[k].g - b[k].g),
+                              std::abs(a[k].b - b[k].b)});
+      if (d > 12) differing++;
+      if (a[k].r != SKY.r || a[k].g != SKY.g) covered++;
+    }
+    check(covered > 2000, std::format("cell {} draws a model, not air", i));
+    check(differing < covered / 50 + 20,
+          std::format("cell {} matches its own Cards", i));
+    raylib::UnloadImage(own);
+    raylib::UnloadImage(cell);
+  }
+
+  const float heights[5] = {7.f, 6.f, 3.2f, 6.f, 5.f};
+  std::vector<MatrixType> crowd;
+  std::vector<std::vector<MatrixType>> per_model(5);
+  for (int i = 0; i < 60; i++) {
+    const int cell = i % 5;
+    const int row = i / 12, col = i % 12;
+    const float x = -19.f + static_cast<float>(col) * 3.5f +
+                    std::sin(static_cast<float>(i) * 2.7f) * 1.1f;
+    const float z = -22.f + static_cast<float>(row) * 5.5f +
+                    std::cos(static_cast<float>(i) * 1.9f) * 1.4f;
+    const float s = heights[cell] /
+                    (2.f * baked[static_cast<size_t>(cell)].meta.radius);
+    const MatrixType t = model_transform(
+        {x, 0.f, z}, static_cast<float>((i * 67) % 360), {s, s, s});
+    crowd.push_back(*hoc::atlas_transform(atlas, cell, t));
+    per_model[static_cast<size_t>(cell)].push_back(t);
+  }
+  Camera3D cam{};
+  cam.position = {0.f, 6.5f, 13.f};
+  cam.target = {0.f, 2.5f, -12.f};
+  cam.up = {0, 1, 0};
+  cam.fovy = 50.f;
+  cam.projection = raylib::CAMERA_PERSPECTIVE;
+  const auto ground = [] {
+    raylib::DrawPlane({0.f, 0.f, -10.f}, {90.f, 70.f}, {96, 140, 84, 255});
+  };
+
+  capture::enable();
+  capture::clear();
+  raylib::Image scene = render(
+      960, 540, cam,
+      [&] {
+        ground();
+        hoc::draw_atlas(atlas, atlas_shader, crowd.data(),
+                        static_cast<int>(crowd.size()), cam);
+      },
+      SKY);
+  const auto atlas_calls = capture::calls();
+  check(atlas_calls.size() == 1 && atlas_calls[0].op == "house_of_cards_atlas" &&
+            atlas_calls[0].text == "instances=60",
+        "sixty cards of five models cost one call");
+
+  capture::clear();
+  raylib::Image loose = render(960, 540, cam, [&] {
+    ground();
+    for (int i = 0; i < 5; i++)
+      hoc::draw_instanced(cards[static_cast<size_t>(i)], shader,
+                          per_model[static_cast<size_t>(i)].data(),
+                          static_cast<int>(per_model[static_cast<size_t>(i)].size()),
+                          cam);
+  });
+  check(capture::calls().size() == 5,
+        "the same crowd costs five calls without the atlas");
+  capture::disable();
+  {
+    const auto a = pixels(scene), b = pixels(loose);
+    long differing = 0, covered = 0;
+    for (int y = 0; y < 540; y++)
+      for (int x = 0; x < 960; x++) {
+        const size_t k = static_cast<size_t>(y) * 960 + x;
+        if (std::max({std::abs(a[k].r - b[k].r), std::abs(a[k].g - b[k].g),
+                      std::abs(a[k].b - b[k].b)}) > 12)
+          differing++;
+        if (a[k].r != SKY.r || a[k].g != SKY.g) covered++;
+      }
+    check(covered > 100000, "the crowd fills the frame");
+    check(differing < covered / 100 + 50,
+          "one call draws what five calls drew");
+  }
+
+  raylib::UnloadImage(scene);
+  raylib::UnloadImage(loose);
+  for (auto &c : cards) hoc::unload(c);
+  for (auto &b : baked) hoc::unload(b);
+  hoc::unload(atlas);
+  raylib::UnloadShader(shader);
+  raylib::UnloadShader(atlas_shader);
+  raylib::UnloadShader(lit_atlas);
+  afterhours::graphics::shutdown();
+  printf("house_of_cards_atlas_test: %d/%d checks passed\n", passed, run_count);
+  return passed == run_count ? 0 : 1;
+}
