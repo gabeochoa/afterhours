@@ -481,6 +481,7 @@ lighting_zones_test \
 	text_input_on_submit_test \
 	text_storage_test \
 	text_state_switch_test \
+	caret_on_replace_test \
 	toast_test \
 	text_wrap_test \
 	inline_objects_test \
@@ -641,6 +642,7 @@ RAYLIB_TESTS := \
 	text_input_test \
 	text_input_on_submit_test \
 	text_state_switch_test \
+	caret_on_replace_test \
 	focus_select_on_focus_test \
 	color_swatch_test \
 	editing_capability_test \
