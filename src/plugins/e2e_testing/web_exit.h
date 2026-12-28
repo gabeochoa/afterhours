@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "json_string.h"
+
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
 #endif
@@ -22,21 +24,6 @@ struct E2EExitStatus {
 inline E2EExitStatus &e2e_exit_status() {
     static E2EExitStatus state;
     return state;
-}
-
-inline std::string json_quote(const std::string &text) {
-    std::string out = "\"";
-    for (const char c : text) {
-        if (c == '"' || c == '\\') {
-            out += '\\';
-            out += c;
-        } else if (static_cast<unsigned char>(c) < 0x20) {
-            out += std::format("\\u{:04x}", static_cast<int>(c));
-        } else {
-            out += c;
-        }
-    }
-    return out + "\"";
 }
 
 inline std::string e2e_exit_status_json(const E2EExitStatus &state) {
