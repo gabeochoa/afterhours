@@ -10,6 +10,7 @@
 #include "../bitwise.h"
 #include "ui/text_cache.h"
 #include "../developer.h"
+#include "../rect.h"
 #include "../warn_once.h"
 #include "fmt/format.h"
 #include "window_manager.h"
@@ -147,56 +148,32 @@ struct AutoLayout {
     };
     const float ox = offset(Axis::X, container_w);
     const float oy = offset(Axis::Y, container_h);
-    enum struct Place { Start, Center, End };
-    Place place_x = Place::Start;
-    Place place_y = Place::Start;
-    switch (child.absolute_anchor) {
-    case AbsoluteAnchor::LeadingTop:
-      break;
-    case AbsoluteAnchor::TrailingTop:
-      place_x = Place::End;
-      break;
-    case AbsoluteAnchor::LeadingBottom:
-      place_y = Place::End;
-      break;
-    case AbsoluteAnchor::TrailingBottom:
-      place_x = place_y = Place::End;
-      break;
-    case AbsoluteAnchor::CenterTop:
-      place_x = Place::Center;
-      break;
-    case AbsoluteAnchor::LeadingCenter:
-      place_y = Place::Center;
-      break;
-    case AbsoluteAnchor::Center:
-      place_x = place_y = Place::Center;
-      break;
-    case AbsoluteAnchor::TrailingCenter:
-      place_x = Place::End;
-      place_y = Place::Center;
-      break;
-    case AbsoluteAnchor::CenterBottom:
-      place_x = Place::Center;
-      place_y = Place::End;
-      break;
-    }
-    const auto place = [](float container, float off, float extent,
-                          Place where) {
-      switch (where) {
-      case Place::Start:
-        return off;
-      case Place::Center:
-        return (container - extent) * 0.5f + off;
-      case Place::End:
-        return container - off - extent;
-      }
-      return off;
+    // rect::align_within owns the nine placements; offsets count inward
+    // from a trailing edge, so those axes subtract instead of add.
+    struct Anchor {
+      rect::Align align;
+      bool trail_x, trail_y, start_x;
     };
+    constexpr Anchor ANCHORS[] = {
+        {rect::Align::top_left, false, false, true},
+        {rect::Align::top_right, true, false, false},
+        {rect::Align::bottom_left, false, true, true},
+        {rect::Align::bottom_right, true, true, false},
+        {rect::Align::top, false, false, false},
+        {rect::Align::left, false, false, true},
+        {rect::Align::center, false, false, false},
+        {rect::Align::right, true, false, false},
+        {rect::Align::bottom, false, true, false},
+    }; // AbsoluteAnchor order
+    const Anchor &anchor =
+        ANCHORS[static_cast<size_t>(child.absolute_anchor)];
     const float extent_x = snapped_extent(child, Axis::X);
-    child.computed_rel[Axis::X] = place(container_w, ox, extent_x, place_x);
-    child.computed_rel[Axis::Y] =
-        place(container_h, oy, snapped_extent(child, Axis::Y), place_y);
-    if (child.rtl_mirrored && place_x == Place::Start)
+    const RectangleType placed = rect::align_within(
+        RectangleType{0.f, 0.f, container_w, container_h}, extent_x,
+        snapped_extent(child, Axis::Y), anchor.align);
+    child.computed_rel[Axis::X] = placed.x + (anchor.trail_x ? -ox : ox);
+    child.computed_rel[Axis::Y] = placed.y + (anchor.trail_y ? -oy : oy);
+    if (child.rtl_mirrored && anchor.start_x)
       child.computed_rel[Axis::X] =
           container_w - child.computed_rel[Axis::X] - extent_x;
   }
