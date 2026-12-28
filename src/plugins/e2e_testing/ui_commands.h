@@ -1468,7 +1468,8 @@ inline void dump_ui_node(std::string &out, const Entity &entity, int depth) {
   if (!cmp.was_rendered_to_screen) return;
 
   std::string indent(depth * 2, ' ');
-  RectangleType rect = get_screen_rect(entity);
+  RectangleType rect = ui::final_rect(entity);
+  const RectangleType layout = cmp.rect();
 
   out += indent + "<ui";
 
@@ -1481,6 +1482,13 @@ inline void dump_ui_node(std::string &out, const Entity &entity, int depth) {
   out += std::format(" x=\"{}\" y=\"{}\" w=\"{}\" h=\"{}\"",
                      format_dim(rect.x), format_dim(rect.y),
                      format_dim(rect.width), format_dim(rect.height));
+
+  // Only moved nodes, so existing dump baselines stay comparable.
+  if (ui::detail::rects_differ(layout, rect))
+    out += std::format(
+        " layout_x=\"{}\" layout_y=\"{}\" layout_w=\"{}\" layout_h=\"{}\"",
+        format_dim(layout.x), format_dim(layout.y), format_dim(layout.width),
+        format_dim(layout.height));
 
   if (entity.has<ui::HasLabel>())
     out += " text=\"" + xml_escape(truncate_text(entity.get<ui::HasLabel>().label)) + "\"";
