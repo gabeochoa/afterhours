@@ -242,11 +242,7 @@ inline UIResolution resolve_ui_single(
     return out;
   }
   if (candidates.empty()) return out;
-  std::string list;
-  for (Entity &e : candidates) {
-    if (!list.empty()) list += "; ";
-    list += describe_candidate(e);
-  }
+  const std::string list = describe_candidates(candidates);
   out.ambiguous =
       std::format("{} elements match '{}'; scope it with under=<scope> "
                   "(in=<scope> accepted as alias) — candidates: {}",
@@ -1923,11 +1919,7 @@ struct HandleAssertUITextCommand : System<PendingE2ECommand> {
       return;
     }
     if (candidates.size() > 1) {
-      std::string list;
-      for (Entity &e : candidates) {
-        if (!list.empty()) list += "; ";
-        list += describe_candidate(e);
-      }
+      const std::string list = describe_candidates(candidates);
       cmd.fail(std::format("{} elements match '{}'; scope it with under=<scope> "
                            "(in=<scope> accepted as alias) — candidates: {}",
                            candidates.size(), text, list));
@@ -1987,11 +1979,11 @@ struct HandleUiMarkCommands : System<PendingE2ECommand> {
     std::string scope_name;
     std::vector<Marked> widgets;
   };
-  std::map<std::string, Mark> marks_;
-  int trace_left_ = 0;
-  int trace_frames_ = 0;
-  std::optional<float> trace_gap_;
-  std::vector<float> trace_offsets_;
+  std::map<std::string, Mark> marks;
+  int trace_left = 0;
+  int trace_frames = 0;
+  std::optional<float> trace_gap;
+  std::vector<float> trace_offsets;
 
   static std::string show(const RectangleType &r) {
     return std::format("[{:.1f},{:.1f} {:.1f}x{:.1f}]", r.x, r.y, r.width,
@@ -2037,42 +2029,46 @@ struct HandleUiMarkCommands : System<PendingE2ECommand> {
     return {&candidates[0].get(), ""};
   }
 
-  static bool options(PendingE2ECommand &cmd, std::vector<std::string> &args,
-                      float &tol, char &axis, std::string &scope_name) {
-    std::vector<std::string> kept;
-    for (const std::string &arg : args) {
-      if (arg.starts_with("under=") || arg.starts_with("in=")) {
-        const std::string value = arg.substr(arg.find('=') + 1);
-        if (!scope_name.empty() && scope_name != value) {
-          cmd.fail(std::format("{}: duplicate scope '{}' and '{}'", cmd.name,
-                               scope_name, value));
-          return false;
-        }
-        scope_name = value;
-      } else if (arg.starts_with("tol=")) {
+  struct Options {
+    std::vector<std::string> args;
+    float tol = 0.5f;
+    char axis = 'y';
+    std::string scope_name;
+    bool ok = false;
+  };
+  static Options options(PendingE2ECommand &cmd) {
+    Options out;
+    std::string error;
+    const auto rest = split_scope_props(cmd, 0, out.scope_name, error);
+    if (!error.empty()) {
+      cmd.fail(std::format("{}: {}", cmd.name, error));
+      return out;
+    }
+    for (const std::string &arg : rest) {
+      if (arg.starts_with("tol=")) {
         try {
-          tol = std::stof(arg.substr(4));
+          out.tol = std::stof(arg.substr(4));
         } catch (const std::exception &) {
           cmd.fail(std::format("{}: '{}' is not a tolerance", cmd.name, arg));
-          return false;
+          return out;
         }
-        if (!(tol >= 0.f)) {
+        if (!(out.tol >= 0.f)) {
           cmd.fail(std::format("{}: '{}' is not a tolerance", cmd.name, arg));
-          return false;
+          return out;
         }
       } else if (arg.starts_with("axis=")) {
         if (arg != "axis=x" && arg != "axis=y") {
           cmd.fail(std::format("{}: '{}' is not axis=x or axis=y", cmd.name,
                                arg));
-          return false;
+          return out;
         }
-        axis = arg.back();
+        out.axis = arg.back();
       } else {
-        kept.push_back(arg);
+        out.args.push_back(arg);
       }
     }
-    args = std::move(kept);
-    return true;
+    out.ok = true;
+    return out;
   }
 
   template <typename T>
@@ -2093,7 +2089,7 @@ struct HandleUiMarkCommands : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     // Before consumed check: runner consumes boundary.
     if (cmd.is("__end_of_script") || cmd.is("reset_test_state")) {
-      marks_.clear();
+      marks.clear();
       return;
     }
     if (cmd.is_consumed()) return;
@@ -2104,17 +2100,14 @@ struct HandleUiMarkCommands : System<PendingE2ECommand> {
 
 private:
   void mark(PendingE2ECommand &cmd) {
-    std::vector<std::string> args = cmd.args;
-    float tol = 0.5f;
-    char axis = 'y';
-    std::string scope_name;
-    for (const std::string &arg : args)
+    for (const std::string &arg : cmd.args)
       if (arg.starts_with("tol=") || arg.starts_with("axis=")) {
         cmd.fail(std::format("mark_ui: '{}' belongs to the expectation, not "
                              "the mark", arg));
         return;
       }
-    if (!options(cmd, args, tol, axis, scope_name)) return;
+    auto [args, tol, axis, scope_name, ok] = options(cmd);
+    if (!ok) return;
     if (args.size() < 2) {
       cmd.fail("mark_ui requires <label> <name[#n]>... [under=<scope>]");
       return;
@@ -2129,21 +2122,18 @@ private:
       }
       entry.widgets.push_back({args[i], get_screen_rect(*found.entity)});
     }
-    marks_[args[0]] = std::move(entry);
+    marks[args[0]] = std::move(entry);
     cmd.consume();
   }
 
   void expect(PendingE2ECommand &cmd) {
-    std::vector<std::string> args = cmd.args;
-    float tol = 0.5f;
-    char axis = 'y';
-    std::string scope_name;
-    for (const std::string &arg : args)
+    for (const std::string &arg : cmd.args)
       if (arg.starts_with("axis=")) {
         cmd.fail("expect_ui_mark: name the field, x, y, w or h, not an axis");
         return;
       }
-    if (!options(cmd, args, tol, axis, scope_name)) return;
+    auto [args, tol, axis, scope_name, ok] = options(cmd);
+    if (!ok) return;
     if (!scope_name.empty()) {
       cmd.fail("expect_ui_mark: the mark carries its scope; name it on "
                "mark_ui, not here");
@@ -2154,8 +2144,8 @@ private:
                "<name[#n]> <x|y|w|h> <min-delta> <max-delta>");
       return;
     }
-    const auto it = marks_.find(args[0]);
-    if (it == marks_.end()) {
+    const auto it = marks.find(args[0]);
+    if (it == marks.end()) {
       cmd.fail(std::format("expect_ui_mark: no mark '{}'", args[0]));
       return;
     }
@@ -2228,11 +2218,8 @@ private:
   }
 
   void trace(PendingE2ECommand &cmd) {
-    std::vector<std::string> args = cmd.args;
-    float tol = 0.5f;
-    char axis = 'y';
-    std::string scope_name;
-    if (!options(cmd, args, tol, axis, scope_name)) return;
+    auto [args, tol, axis, scope_name, ok] = options(cmd);
+    if (!ok) return;
     const bool gap = cmd.is("trace_ui_gap");
     if (args.size() < 3 || args.size() > (gap ? 3u : 4u)) {
       cmd.fail(gap ? "trace_ui_gap requires <frames> <a[#n]> <b[#n]> "
@@ -2264,37 +2251,37 @@ private:
       }
     }
     if (cmd.start_running(0.f, [this] {
-          trace_left_ = trace_frames_ = 0;
-          trace_gap_.reset();
-          trace_offsets_.clear();
+          trace_left = trace_frames = 0;
+          trace_gap.reset();
+          trace_offsets.clear();
         })) {
-      trace_left_ = trace_frames_ = frames;
-      trace_gap_.reset();
-      trace_offsets_.clear();
+      trace_left = trace_frames = frames;
+      trace_gap.reset();
+      trace_offsets.clear();
     }
-    const int sample = trace_frames_ - trace_left_ + 1;
-    cmd.report_progress(std::format("sample {} of {}", sample, trace_frames_));
+    const int sample = trace_frames - trace_left + 1;
+    cmd.report_progress(std::format("sample {} of {}", sample, trace_frames));
 
     if (gap) {
       const Found a = find(args[1], scope_name);
       const Found b = find(args[2], scope_name);
       if (!a.entity || !b.entity) {
         cmd.fail(std::format("trace_ui_gap, sample {} of {}: {}", sample,
-                             trace_frames_, a.entity ? b.error : a.error));
+                             trace_frames, a.entity ? b.error : a.error));
         return;
       }
       const RectangleType ra = get_screen_rect(*a.entity);
       const RectangleType rb = get_screen_rect(*b.entity);
       const float now = axis == 'y' ? rb.y - (ra.y + ra.height)
                                     : rb.x - (ra.x + ra.width);
-      if (!trace_gap_) trace_gap_ = now;
-      if (std::fabs(now - *trace_gap_) > tol) {
+      if (!trace_gap) trace_gap = now;
+      if (std::fabs(now - *trace_gap) > tol) {
         cmd.fail(std::format(
             "trace_ui_gap, sample {} of {}: '{}' {} and '{}' {} left a "
             "{:.1f} {} gap, the trace began at {:.1f} (tol {:.2f}) -- they "
             "did not move in the same frame",
-            sample, trace_frames_, args[1], show(ra), args[2], show(rb), now,
-            axis, *trace_gap_, tol));
+            sample, trace_frames, args[1], show(ra), args[2], show(rb), now,
+            axis, *trace_gap, tol));
         return;
       }
     } else {
@@ -2304,30 +2291,30 @@ private:
       if (!found.entity) {
         cmd.fail(std::format("trace_scroll, sample {} of {}: {} (a scroll "
                              "view is what it samples)",
-                             sample, trace_frames_, found.error));
+                             sample, trace_frames, found.error));
         return;
       }
       const auto &offset = found.entity->get<ui::HasScrollView>().scroll_offset;
-      trace_offsets_.push_back(axis == 'y' ? offset.y : offset.x);
+      trace_offsets.push_back(axis == 'y' ? offset.y : offset.x);
     }
 
-    if (--trace_left_ > 0) return;
+    if (--trace_left > 0) return;
     if (!gap) {
       int moving = 0;
       float worst = 0.f;
-      for (size_t i = 1; i < trace_offsets_.size(); ++i) {
-        const float step = std::fabs(trace_offsets_[i] - trace_offsets_[i - 1]);
+      for (size_t i = 1; i < trace_offsets.size(); ++i) {
+        const float step = std::fabs(trace_offsets[i] - trace_offsets[i - 1]);
         if (step > tol) ++moving;
         worst = std::max(worst, step);
       }
       const float total =
-          std::fabs(trace_offsets_.back() - trace_offsets_.front());
+          std::fabs(trace_offsets.back() - trace_offsets.front());
       if (moving < min_moving || total < min_total) {
         cmd.fail(std::format(
             "trace_scroll '{}': {} moving frames of {} samples over {:.1f} "
             "(worst single step {:.1f}), wanted at least {} moving frames "
             "over {:g}",
-            args[1], moving, trace_offsets_.size(), total, worst, min_moving,
+            args[1], moving, trace_offsets.size(), total, worst, min_moving,
             min_total));
         return;
       }
