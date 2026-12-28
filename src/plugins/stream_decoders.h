@@ -20,7 +20,6 @@ public:
       buffer.append(bytes);
   }
   [[nodiscard]] const std::string &error() const { return error_text; }
-  [[nodiscard]] std::size_t buffered() const { return buffer.size(); }
 
 protected:
   std::string buffer;
@@ -37,8 +36,7 @@ struct SSEEvent {
 
 class SSEDecoder : public detail::DecoderBase {
 public:
-  static constexpr std::size_t DEFAULT_MAX_EVENT = 1024 * 1024;
-  explicit SSEDecoder(std::size_t max_event = DEFAULT_MAX_EVENT)
+  explicit SSEDecoder(std::size_t max_event = 1024 * 1024)
       : max_event_bytes(max_event) {}
 
   // Ends the stream: a final CR is a line ending, not half of a CRLF.
@@ -153,11 +151,9 @@ inline std::string frame_content_length(std::string_view body) {
 
 class ContentLengthDecoder : public detail::DecoderBase {
 public:
-  static constexpr std::size_t DEFAULT_MAX_BODY = 64 * 1024 * 1024;
   static constexpr std::size_t MAX_HEADER = 8192;
-  explicit ContentLengthDecoder(std::size_t max_body = DEFAULT_MAX_BODY)
+  explicit ContentLengthDecoder(std::size_t max_body = 64 * 1024 * 1024)
       : max_body_bytes(max_body) {}
-
 
   std::optional<std::string> next() {
     if (!error_text.empty())
@@ -202,7 +198,6 @@ public:
     buffer.erase(0, end + 4 + *length);
     return body;
   }
-
 
 private:
   static std::string lower(std::string_view value) {
@@ -249,10 +244,8 @@ inline std::optional<std::string> frame_newline(std::string_view body) {
 
 class NewlineDecoder : public detail::DecoderBase {
 public:
-  static constexpr std::size_t DEFAULT_MAX_MESSAGE = 16 * 1024 * 1024;
-  explicit NewlineDecoder(std::size_t max_message = DEFAULT_MAX_MESSAGE)
+  explicit NewlineDecoder(std::size_t max_message = 16 * 1024 * 1024)
       : max_message_bytes(max_message) {}
-
 
   std::optional<std::string> next() {
     while (error_text.empty()) {
@@ -275,7 +268,6 @@ public:
     }
     return std::nullopt;
   }
-
 
 private:
   std::size_t max_message_bytes;
