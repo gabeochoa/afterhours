@@ -7,6 +7,7 @@
 #endif
 
 #include "files.h"
+#include "process.h"
 
 #include <cstdlib>
 #include <format>
@@ -43,9 +44,7 @@
 #include <sys/wait.h>
 #endif
 #include <unistd.h> // chdir 
-#if defined(__APPLE__)
-#include <mach-o/dyld.h>
-#elif defined(_WIN32)
+#if defined(_WIN32)
 #include <windows.h>
 #endif
 #endif
@@ -56,26 +55,9 @@ namespace afterhours {
 namespace {
 // Directory holding the running executable, or empty if it cannot be found.
 std::filesystem::path executable_dir() {
-  std::error_code ec;
-#if defined(__APPLE__)
-  uint32_t size = 0;
-  _NSGetExecutablePath(nullptr, &size);
-  std::string buf(size, '\0');
-  if (_NSGetExecutablePath(buf.data(), &size) != 0)
-    return {};
-  auto exe = std::filesystem::canonical(buf.c_str(), ec);
-#elif defined(_WIN32)
-  char buf[MAX_PATH];
-  DWORD n = GetModuleFileNameA(nullptr, buf, MAX_PATH);
-  if (n == 0 || n == MAX_PATH)
-    return {};
-  auto exe = std::filesystem::canonical(std::string(buf, n), ec);
-#else
-  auto exe = std::filesystem::canonical("/proc/self/exe", ec);
-#endif
-  if (ec)
-    return {};
-  return exe.parent_path();
+  const auto exe = process::current_executable_path();
+  return exe ? std::filesystem::path(*exe).parent_path()
+             : std::filesystem::path{};
 }
 
 // Resource root, preferring the executable's own location.
