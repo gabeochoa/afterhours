@@ -13,8 +13,8 @@ namespace afterhours::units {
 
 enum struct UnitSystem { Metric, Imperial };
 
-inline constexpr double metres_per_foot = 0.3048;
-inline constexpr double feet_per_mile = 5280.0;
+inline constexpr double METRES_PER_FOOT = 0.3048;
+inline constexpr double FEET_PER_MILE = 5280.0;
 
 inline std::string_view name(UnitSystem system) {
   return system == UnitSystem::Imperial ? "imperial" : "metric";
@@ -48,10 +48,10 @@ inline std::string format_distance(double metres, UnitSystem system,
   struct Step { double in_metres; std::string_view unit; };
   const Step small = system == UnitSystem::Metric
       ? Step{1.0, "m"}
-      : Step{metres_per_foot, "ft"};
+      : Step{METRES_PER_FOOT, "ft"};
   const Step large = system == UnitSystem::Metric
       ? Step{1000.0, "km"}
-      : Step{metres_per_foot * feet_per_mile, "mi"};
+      : Step{METRES_PER_FOOT * FEET_PER_MILE, "mi"};
   const double boundary = large.in_metres / small.in_metres;
   double value = metres / small.in_metres;
   int places = detail::places(value, decimals);
@@ -68,7 +68,7 @@ inline std::string format_speed(double metres_per_second, UnitSystem system,
   const bool imperial = system == UnitSystem::Imperial;
   const double value =
       metres_per_second * 3.6 /
-      (imperial ? metres_per_foot * feet_per_mile / 1000.0 : 1.0);
+      (imperial ? METRES_PER_FOOT * FEET_PER_MILE / 1000.0 : 1.0);
   const int places = detail::places(value, decimals);
   return detail::show(value, places, imperial ? "mph" : "km/h");
 }
