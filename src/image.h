@@ -66,6 +66,15 @@ struct Image {
 
 namespace image_detail {
 
+// files::read_bytes would drag the files plugin (ECS) into image.h.
+inline std::optional<std::vector<std::uint8_t>>
+read_bytes(const std::filesystem::path &path) {
+  std::ifstream file(path, std::ios::binary);
+  if (!file)
+    return std::nullopt;
+  return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(file), {});
+}
+
 #ifdef __APPLE__
 struct CFReleaseDeleter {
   void operator()(CFTypeRef ref) const {
@@ -337,26 +346,22 @@ inline std::optional<ImageSize> image_size(const std::filesystem::path &path) {
   int w = 0, h = 0, comp = 0;
   if (stbi_info(path.string().c_str(), &w, &h, &comp))
     return ImageSize{w, h};
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
+  const auto bytes = image_detail::read_bytes(path);
+  if (!bytes) {
     log_warn("image_size: cannot read '{}'", path.string());
     return std::nullopt;
   }
-  const std::vector<std::uint8_t> bytes(std::istreambuf_iterator<char>(file),
-                                        {});
-  return image_size(bytes);
+  return image_size(*bytes);
 }
 
 inline std::optional<Image> load_image(const std::filesystem::path &path,
                                        ImageLimits limits = {}) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
+  const auto bytes = image_detail::read_bytes(path);
+  if (!bytes) {
     log_warn("load_image: cannot open '{}'", path.string());
     return std::nullopt;
   }
-  const std::vector<std::uint8_t> bytes(std::istreambuf_iterator<char>(file),
-                                        {});
-  return decode_image(bytes, limits);
+  return decode_image(*bytes, limits);
 }
 
 inline std::optional<Image> make_image(int width, int height, Color color,
