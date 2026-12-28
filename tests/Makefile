@@ -199,6 +199,7 @@ ALL_TESTS := \
 	allocation_counters_test \
 	system_groups_test \
 	plugin_context_test \
+	enum_table_test \
 	profiling_test \
 	profiling_disabled_test \
 	profiling_collapsed_test \
@@ -541,6 +542,7 @@ ALL_TESTS += staging_texture_leak_test
 endif
 
 RAYLIB_TESTS := \
+	enum_table_test \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
