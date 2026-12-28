@@ -943,6 +943,7 @@ struct modal : developer::Plugin {
             // Handle backdrop click for light dismiss
             if (top_modal.closed_by == ClosedBy::Any && pressed_modal == top_id &&
                 context->is_dismissal_top(top_id) &&
+                !context->dismissal_press_claimed &&
                 context->mouse.just_released) {
                 // Check if click was outside the modal
                 if (!ui::is_point_inside_entity_tree(top_id, press_pos) &&

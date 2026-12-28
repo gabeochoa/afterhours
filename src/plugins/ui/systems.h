@@ -318,7 +318,6 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &entity, UIContext<InputAction> &context,
                              float dt) override {
     context.render_cmds.clear();
-    context.begin_dismissal_frame();
     context.focus_order.clear();
     context.dt = dt;
     context.last_action = InputAction::None;
@@ -333,6 +332,7 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
     context.theme = theme_defaults.get_theme();
 
     context.mouse.update(dt, context.hot_id);
+    context.begin_dismissal_frame();
     // Nothing has claimed focus yet this frame.
     context.focus_source = FocusSource::Grab;
     // A click on the already-focused widget does not move focus, so

@@ -287,11 +287,22 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     EntityID owner = -1;
     EntityID panel = -1;
     DismissalKind kind = DismissalKind::App;
+    // Where focus was when the layer first joined, when that was outside
+    // it. Menus capture their own before focusing the panel, so theirs
+    // stays invalid here; an app panel usually doesn't, and closing it
+    // used to strand focus on a panel nobody builds any more.
+    EntityHandle restore = EntityHandle::invalid();
   };
   std::vector<DismissalLayer> dismissal_layers;
+  // One click dismisses one layer, so the claim lives for the whole
+  // gesture. Clearing it every frame let the backdrop release close the
+  // modal that the press had already spent itself above.
   bool dismissal_press_claimed = false;
 
-  void begin_dismissal_frame() { dismissal_press_claimed = false; }
+  void begin_dismissal_frame() {
+    if (mouse.just_pressed)
+      dismissal_press_claimed = false;
+  }
 
   void prune_dismissal_layers() {
     std::erase_if(dismissal_layers, [](const DismissalLayer &layer) {
@@ -310,13 +321,28 @@ template <typename InputAction> struct UIContext final : BaseComponent {
         layer.kind = kind;
         return;
       }
-    dismissal_layers.push_back({owner, panel, kind});
+    const bool focus_outside =
+        focus_id != ROOT && !contains_in_subtree(panel, focus_id) &&
+        !contains_in_subtree(owner, focus_id);
+    dismissal_layers.push_back({owner, panel, kind,
+                                focus_outside ? capture_focus()
+                                              : EntityHandle::invalid()});
   }
 
   void remove_dismissal_layer(EntityID owner) {
-    std::erase_if(dismissal_layers, [owner](const DismissalLayer &layer) {
-      return layer.owner == owner;
+    std::optional<DismissalLayer> gone;
+    std::erase_if(dismissal_layers, [&](const DismissalLayer &layer) {
+      if (layer.owner != owner)
+        return false;
+      gone = layer;
+      return true;
     });
+    // Give focus back before whatever is underneath asks about it. A menu
+    // that finds focus outside itself closes on focus loss, which is how
+    // one outside click used to take a picker, the menu under it, and
+    // then the dialog.
+    if (gone && contains_in_subtree(gone->panel, focus_id))
+      restore_focus(gone->restore);
   }
 
   [[nodiscard]] std::optional<DismissalLayer> dismissal_top() {
@@ -342,10 +368,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   }
 
   bool dismissal_outside_press(EntityID owner, bool press_inside) {
-    if (!mouse.just_pressed) {
-      dismissal_press_claimed = false;
+    if (!mouse.just_pressed)
       return false;
-    }
     if (press_inside || dismissal_press_claimed || !is_dismissal_top(owner))
       return false;
     dismissal_press_claimed = true;

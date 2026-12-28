@@ -89,6 +89,7 @@ struct Fixture {
     emit();
     h.layout_only();
     h.context().mouse.just_pressed = false;
+    h.context().mouse.just_released = false;
   }
 
   void escape() {
@@ -131,6 +132,25 @@ TEST(one_outside_press_dismisses_one_layer) {
   f.frame();
   CHECK(!f.picker_open);
   CHECK(f.menu_open);
+  CHECK(f.modal_open);
+  // The rest of the click. The picker gave focus back to the menu, so the
+  // menu doesn't close on focus loss, and the release can't light-dismiss
+  // the dialog because the press was already claimed above it.
+  f.frame();
+  f.h.context().mouse.just_released = true;
+  f.frame();
+  f.frame();
+  CHECK(f.menu_open);
+  CHECK(f.modal_open);
+  CHECK(f.h.context().focus_id == f.menu_panel);
+
+  // A second click takes the menu, and still only the menu.
+  f.h.context().mouse.just_pressed = true;
+  f.frame();
+  f.h.context().mouse.just_released = true;
+  f.frame();
+  f.frame();
+  CHECK(!f.menu_open);
   CHECK(f.modal_open);
 }
 
