@@ -57,12 +57,8 @@ inline constexpr std::size_t SLOT_MAX_TEXT = 4096;
 inline constexpr std::size_t SLOT_MAX_THUMBNAIL = 4u << 20;
 inline constexpr std::size_t SLOT_MAX_HEADER_FILE = 5u << 20;
 
-inline void slot_append_u64(std::string &out, std::uint64_t value) {
-  for (int i = 0; i < 8; i++)
-    out.push_back(static_cast<char>((value >> (8 * i)) & 0xFF));
-}
 inline void slot_append_field(std::string &out, std::string_view field) {
-  slot_append_u64(out, field.size());
+  files::append_u64_le(out, field.size());
   out.append(field);
 }
 inline std::uint64_t slot_hash(std::string_view bytes) {
@@ -85,20 +81,20 @@ inline bool slot_header_fits(const SaveHeader &header) {
 inline std::string slot_encode_header(const SaveHeader &header,
                                       std::string_view payload) {
   std::string out = "afterhours-save-header/1\n";
-  slot_append_u64(out, header.sequence);
-  slot_append_u64(out, std::bit_cast<std::uint64_t>(header.written_at));
-  slot_append_u64(out, std::bit_cast<std::uint64_t>(header.playtime_seconds));
-  slot_append_u64(out, payload.size());
-  slot_append_u64(out, slot_hash(payload));
+  files::append_u64_le(out, header.sequence);
+  files::append_u64_le(out, std::bit_cast<std::uint64_t>(header.written_at));
+  files::append_u64_le(out, std::bit_cast<std::uint64_t>(header.playtime_seconds));
+  files::append_u64_le(out, payload.size());
+  files::append_u64_le(out, slot_hash(payload));
   slot_append_field(out, header.display_name);
   slot_append_field(out, header.summary);
-  slot_append_u64(out, header.numbers.size());
+  files::append_u64_le(out, header.numbers.size());
   for (const auto &[key, value] : header.numbers) {
     slot_append_field(out, key);
-    slot_append_u64(out, std::bit_cast<std::uint64_t>(value));
+    files::append_u64_le(out, std::bit_cast<std::uint64_t>(value));
   }
   slot_append_field(out, header.thumbnail);
-  slot_append_u64(out, slot_hash(out));
+  files::append_u64_le(out, slot_hash(out));
   return out;
 }
 
@@ -106,15 +102,7 @@ struct SlotReader {
   std::string_view bytes;
   std::size_t at = 0;
   std::optional<std::uint64_t> u64() {
-    if (bytes.size() - at < 8)
-      return std::nullopt;
-    std::uint64_t value = 0;
-    for (int i = 0; i < 8; i++)
-      value |= static_cast<std::uint64_t>(
-                   static_cast<unsigned char>(bytes[at + i]))
-               << (8 * i);
-    at += 8;
-    return value;
+    return files::read_u64_le(bytes, at, bytes.size());
   }
   std::optional<std::int64_t> i64() {
     const auto value = u64();
@@ -122,12 +110,10 @@ struct SlotReader {
                  : std::nullopt;
   }
   std::optional<std::string> field(std::size_t cap) {
-    const auto size = u64();
-    if (!size || *size > cap || *size > bytes.size() - at)
+    const auto value = files::read_length_prefixed(bytes, at, bytes.size());
+    if (!value || value->size() > cap)
       return std::nullopt;
-    std::string out(bytes.substr(at, static_cast<std::size_t>(*size)));
-    at += static_cast<std::size_t>(*size);
-    return out;
+    return std::string(*value);
   }
 };
 
