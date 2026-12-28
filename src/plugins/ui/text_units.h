@@ -163,6 +163,17 @@ inline size_t prev_grapheme_start(std::string_view text, size_t pos) {
   return start;
 }
 
+// Offset snapped down to a boundary; a boundary offset stays put, unlike
+// prev_grapheme_start, which steps back a whole grapheme.
+inline size_t snap_to_grapheme_boundary(std::string_view text, size_t offset) {
+  const size_t limit = std::min(offset, text.size());
+  if (limit == 0)
+    return 0;
+  const size_t start = prev_grapheme_start(text, limit);
+  const size_t end = next_grapheme_end(text, start);
+  return end <= limit ? end : start;
+}
+
 inline void split_graphemes(std::string_view text, std::vector<UnitSpan> &out) {
   out.clear();
   for (size_t i = 0; i < text.size();) {

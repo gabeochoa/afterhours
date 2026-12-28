@@ -28,22 +28,22 @@ public:
   };
 
   TextInputController &set_text(std::string_view text) {
-    pending_.text = ui::sanitize_utf8(text);
+    pending.text = ui::sanitize_utf8(text);
     return *this;
   }
 
   TextInputController &request_focus() {
-    pending_.focus = true;
+    pending.focus = true;
     return *this;
   }
 
   TextInputController &select_all() {
-    pending_.selection = Selection{.all = true};
+    pending.selection = Selection{.all = true};
     return *this;
   }
 
   TextInputController &select(size_t anchor, size_t cursor) {
-    pending_.selection =
+    pending.selection =
         Selection{.all = false, .anchor = anchor, .cursor = cursor};
     return *this;
   }
@@ -52,32 +52,20 @@ public:
     return select(offset, offset);
   }
 
-  void clear_requests() { pending_ = Pending{}; }
+  void clear_requests() { pending = Pending{}; }
 
   [[nodiscard]] bool has_pending_requests() const {
-    return pending_.text.has_value() || pending_.focus ||
-           pending_.selection.has_value();
+    return pending.text.has_value() || pending.focus ||
+           pending.selection.has_value();
   }
 
-  Pending take_pending() { return std::exchange(pending_, Pending{}); }
+  Pending take_pending() { return std::exchange(pending, Pending{}); }
 
 private:
-  Pending pending_;
+  Pending pending;
 };
 
 namespace detail {
-
-inline size_t snap_to_grapheme_boundary(std::string_view text, size_t offset) {
-  const size_t limit = std::min(offset, text.size());
-  size_t boundary = 0;
-  while (boundary < limit) {
-    const size_t next = ui::next_grapheme_end(text, boundary);
-    if (next > limit)
-      break;
-    boundary = next;
-  }
-  return boundary;
-}
 
 inline void apply_selection_request(HasTextInputState &state,
                                     const TextInputController::Selection &what) {
@@ -86,8 +74,8 @@ inline void apply_selection_request(HasTextInputState &state,
     state.selection_anchor = 0;
     state.cursor_position = text.size();
   } else {
-    const size_t anchor = snap_to_grapheme_boundary(text, what.anchor);
-    const size_t cursor = snap_to_grapheme_boundary(text, what.cursor);
+    const size_t anchor = ui::snap_to_grapheme_boundary(text, what.anchor);
+    const size_t cursor = ui::snap_to_grapheme_boundary(text, what.cursor);
     state.cursor_position = cursor;
     if (anchor == cursor)
       state.clear_selection();
