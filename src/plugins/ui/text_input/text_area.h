@@ -125,11 +125,22 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                                         ctx.theme.text_scale)
                 : resolve_to_pixels(pixels(20.f), resolution_height,
                                     scaling_mode, ctx.theme.ui_scale);
-  // The field's own top+bottom padding (h720(4) each side, below), resolved
-  // the same way: auto-grow adds it back or the last line sits under the
-  // bottom edge, increasingly so above 720p.
-  const float vertical_padding = resolve_to_pixels(
-      h720(8.f), resolution_height, scaling_mode, ctx.theme.ui_scale);
+  // Caller padding per side; the outer row doesn't also take it.
+  const Padding requested_padding = config.padding;
+  config.padding = Padding{};
+  const auto side = [](Size asked, Size fallback) {
+    return asked.dim == Dim::None ? fallback : asked;
+  };
+  const Padding field_padding{
+      .top = side(requested_padding.top, h720(4)),
+      .left = side(requested_padding.left, w1280(6)),
+      .bottom = side(requested_padding.bottom, h720(4)),
+      .right = side(requested_padding.right, w1280(6))};
+  const float vertical_padding =
+      resolve_to_pixels(field_padding.top, resolution_height, scaling_mode,
+                        ctx.theme.ui_scale) +
+      resolve_to_pixels(field_padding.bottom, resolution_height, scaling_mode,
+                        ctx.theme.ui_scale);
 
   // Initialize state
   auto &state = init_state<HasTextAreaState>(
@@ -198,10 +209,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
           .with_background(Theme::Usage::Secondary)
           .with_rounded_corners(base_corners)
           .with_alignment(TextAlignment::Left)
-          .with_padding(Padding{.top = h720(4),
-                                .bottom = h720(4),
-                                .left = w1280(6),
-                                .right = w1280(6)})
+          .with_padding(field_padding)
           // Lines past the bottom of a fixed-height field must not paint
           // over whatever sits below it.
           .with_overflow(Overflow::Hidden)
@@ -405,7 +413,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
     const float pad_t = field_cmp.computed_padd[Axis::top];
     // Distinct translucent tint rather than theme.accent, which can equal the
     // text colour and make the selected text unreadable.
-    const Color sel_color{70, 130, 220, 110};
+    const Color sel_color =
+        config.text_selection_color.value_or(ctx.theme.selection);
     int sel_key = 2000;
     for (const RectangleType &r : selection_rects(
              state.layout_cache, display_text, state.selection_start(),
@@ -457,7 +466,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         static_cast<float>(cursor_row) * line_height - state.scroll_offset_y +
         (line_height - cursor_height) / 2.f;
 
-    constexpr float CURSOR_WIDTH = 2.0f;
+    const float CURSOR_WIDTH =
+        config.text_caret_width.value_or(ctx.theme.caret_width);
     float field_width = field_cmp.computed[Axis::X];
     float pad_right = field_cmp.computed_padd[Axis::right];
     cursor_x = std::min(cursor_x, field_width - pad_right - CURSOR_WIDTH);
@@ -469,7 +479,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
           ComponentConfig()
               .with_size(ComponentSize(pixels(CURSOR_WIDTH), pixels(cursor_height)))
               .with_custom_background(
-                  config.custom_text_color.value_or(ctx.theme.font))
+                  config.text_caret_color.value_or(ctx.theme.caret.value_or(
+                      config.custom_text_color.value_or(ctx.theme.font))))
               .with_corner_radius(0)
               .with_absolute_position()
               .with_translate(cursor_x, cursor_y)
@@ -774,6 +785,35 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
           state.layout_cache.line_at_offset(state.cursor_position),
           viewport_height, state.layout_cache.line_count());
     }
+  }
+
+  // After input, so a keystroke's wrap is the one reported.
+  {
+    const Vector2Type inset =
+        resolve_text_inset(ctx.theme, config.text_inset);
+    const size_t rows = std::max<size_t>(1, state.layout_cache.line_count());
+    const size_t capped =
+        config.text_area_single_line
+            ? 1
+            : config.text_area_max_lines > 0
+                  ? std::min(rows, config.text_area_max_lines)
+                  : rows;
+    state.built_geometry = TextAreaGeometry{
+        .glyph_origin_x = field_cmp.computed_padd[Axis::left] + inset.x,
+        .glyph_origin_y = field_cmp.computed_padd[Axis::top] -
+                          state.scroll_offset_y +
+                          (line_height - resolved_font_size) / 2.f,
+        .line_height = line_height,
+        .visual_rows = rows,
+        .capped_rows = capped,
+        .content_height = static_cast<float>(rows) * line_height,
+        .height = config.text_area_auto_grow
+                      ? static_cast<float>(capped) * line_height +
+                            vertical_padding
+                      : computed_height,
+        .viewport_width = viewport_width,
+        .laid_out = field_cmp.computed[Axis::X] > 0.f,
+    };
   }
 
   text = state.text();

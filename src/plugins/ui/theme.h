@@ -482,6 +482,9 @@ struct Theme {
 
   float text_area_line_height_ratio = 0.f; // 0 = fixed 20px text-area row
                                            // height; >0 = ratio x font size
+  // Unset caret ink is the field's text colour.
+  std::optional<Color> caret;
+  float caret_width = 2.f;
 
   HighlightMode highlight_mode = HighlightMode::Split;
 
