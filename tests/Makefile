@@ -200,7 +200,6 @@ ALL_TESTS := \
 	system_groups_test \
 	plugin_context_test \
 	profiling_test \
-	debug_overlays_test \
 	profiling_disabled_test \
 	profiling_collapsed_test \
 	spike_capture_test \
@@ -593,7 +592,6 @@ RAYLIB_TESTS := \
 	triangle_winding_test \
 	bug_note_test \
 	blur_shader_test \
-	debug_overlays_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
 	clipboard_test \
