@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <mutex>
 #include <optional>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -157,24 +158,57 @@ struct Entity {
     id = new_id;
   }
 
+  // Matching id to type is caller's.
+  [[nodiscard]] bool has_id(const ComponentID component_id) const {
+    return component_id < max_num_components &&
+           componentSet.test(component_id);
+  }
+
+  [[nodiscard]] BaseComponent *get_id(const ComponentID component_id) {
+    return component_id < max_num_components
+               ? componentArray[component_id].get()
+               : nullptr;
+  }
+
+  [[nodiscard]] const BaseComponent *
+  get_id(const ComponentID component_id) const {
+    return component_id < max_num_components
+               ? componentArray[component_id].get()
+               : nullptr;
+  }
+
+  // Quiet, idempotent; typed logs.
+  void remove_id(const ComponentID component_id) {
+    if (!has_id(component_id))
+      return;
+    componentSet.set(component_id, false);
+    componentArray[component_id].reset();
+    note_component_mutation(component_id);
+  }
+
+  void install_id(const ComponentID component_id,
+                  std::unique_ptr<BaseComponent> component) {
+    if (component_id >= max_num_components)
+      return;
+    componentArray[component_id] = std::move(component);
+    componentSet.set(component_id, true);
+    note_component_mutation(component_id);
+  }
+
   template <typename T> [[nodiscard]] bool has() const {
-    const bool result = componentSet[components::get_type_id<T>()];
 #if defined(AFTER_HOURS_DEBUG)
-    log_trace("checking component {} {} on entity {}",
-              components::get_type_id<T>(), type_name<T>(), id);
-    log_trace("your set is now {}", componentSet.to_string());
-    log_trace("and the result was {}", result);
+    return has_id_logged(components::get_type_id<T>(), type_name<T>());
+#else
+    return has_id(components::get_type_id<T>());
 #endif
-    return result;
   }
 
   template <typename T> [[nodiscard]] bool has_child_of() const {
 #if defined(AFTER_HOURS_DEBUG)
-    log_trace("checking for child components {} {} on entity {}",
-              components::get_type_id<T>(), type_name<T>(), id);
+    log_child_check(components::get_type_id<T>(), type_name<T>());
 #endif
     // Exactly T is the common case and needs no scan at all.
-    if (componentSet.test(components::get_type_id<T>()))
+    if (has_id(components::get_type_id<T>()))
       return true;
 
     // Nothing can derive from a final type, so there is nothing left to find.
@@ -215,49 +249,25 @@ struct Entity {
   }
 
   template <typename T> void removeComponent() {
-#if defined(AFTER_HOURS_DEBUG)
-    log_trace("removing component_id:{} {} to entity_id: {}",
-              components::get_type_id<T>(), type_name<T>(), id);
-#endif
-    if (!this->has<T>()) {
-#if defined(AFTER_HOURS_DEBUG)
-      log_error("trying to remove but this entity {} doesnt have the "
-                "component attached {} {}",
-                id, components::get_type_id<T>(), type_name<T>());
-#endif
-      return;
-    }
     const ComponentID component_id = components::get_type_id<T>();
-    componentSet.set(component_id, false);
-    componentArray[component_id].reset();
-    note_component_mutation(component_id);
+#if defined(AFTER_HOURS_DEBUG)
+    if (!note_removing_id(component_id, type_name<T>()))
+      return;
+#endif
+    remove_id(component_id);
   }
 
   template <typename T, typename... TArgs> T &addComponent(TArgs &&...args) {
-#if defined(AFTER_HOURS_DEBUG)
-    log_trace("adding component_id:{} {} to entity_id: {}",
-              components::get_type_id<T>(), type_name<T>(), id);
-
-    if (this->has<T>()) {
-      log_warn("This entity {} already has this component attached id: "
-               "{}, "
-               "component {}",
-               id, components::get_type_id<T>(), type_name<T>());
-
-      VALIDATE(false, "duplicate component");
-    }
-#endif
-
-    auto component = std::make_unique<T>(std::forward<TArgs>(args)...);
     const ComponentID component_id = components::get_type_id<T>();
-    componentArray[component_id] = std::move(component);
-    componentSet.set(component_id, true);
-    note_component_mutation(component_id);
-
 #if defined(AFTER_HOURS_DEBUG)
-    log_trace("your set is now {}", componentSet.to_string());
+    // Duplicate aborts before constructor.
+    note_adding_id(component_id, type_name<T>());
 #endif
-
+    install_id(component_id,
+               std::make_unique<T>(std::forward<TArgs>(args)...));
+#if defined(AFTER_HOURS_DEBUG)
+    log_component_set();
+#endif
     return get<T>();
   }
 
@@ -296,18 +306,13 @@ struct Entity {
 
   template <typename T> void warnIfMissingComponent() const {
 #if defined(AFTER_HOURS_DEBUG)
-    if (this->is_missing<T>()) {
-      log_warn("This entity {} is missing id: {}, "
-               "component {}",
-               id, components::get_type_id<T>(), type_name<T>());
-    }
+    warn_missing_id(components::get_type_id<T>(), type_name<T>());
 #endif
   }
 
   template <typename T> [[nodiscard]] T &get_with_child() {
 #if defined(AFTER_HOURS_DEBUG)
-    log_trace("fetching for child components {} {} on entity {}",
-              components::get_type_id<T>(), type_name<T>(), id);
+    log_child_fetch(components::get_type_id<T>(), type_name<T>());
 #endif
     for (size_t i = componentSet.next_set(0); i < max_num_components;
          i = componentSet.next_set(i + 1)) {
@@ -321,8 +326,7 @@ struct Entity {
 
   template <typename T> [[nodiscard]] const T &get_with_child() const {
 #if defined(AFTER_HOURS_DEBUG)
-    log_trace("fetching for child components {} {} on entity {}",
-              components::get_type_id<T>(), type_name<T>(), id);
+    log_child_fetch(components::get_type_id<T>(), type_name<T>());
 #endif
     for (size_t i = componentSet.next_set(0); i < max_num_components;
          i = componentSet.next_set(i + 1)) {
@@ -342,15 +346,13 @@ struct Entity {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wreturn-local-addr"
 #endif
-    return static_cast<T &>(
-        *componentArray.at(components::get_type_id<T>()).get());
+    return static_cast<T &>(*get_id(components::get_type_id<T>()));
   }
 
   template <typename T> [[nodiscard]] const T &get() const {
     warnIfMissingComponent<T>();
 
-    return static_cast<const T &>(
-        *componentArray.at(components::get_type_id<T>()).get());
+    return static_cast<const T &>(*get_id(components::get_type_id<T>()));
 #ifdef __clang__
 #pragma clang diagnostic pop
 #elif defined(__GNUC__)
@@ -433,6 +435,69 @@ struct Entity {
   [[nodiscard]] bool hasNoTags(const TagBitset &mask) const {
     return (tags & mask).none();
   }
+
+#if defined(AFTER_HOURS_DEBUG)
+ private:
+  bool has_id_logged(const ComponentID component_id,
+                     std::string_view name) const {
+    const bool result = has_id(component_id);
+    log_trace("checking component {} {} on entity {}", component_id, name,
+              id);
+    log_component_set();
+    log_trace("and the result was {}", result);
+    return result;
+  }
+
+  void log_component_set() const {
+    log_trace("your set is now {}", componentSet.to_string());
+  }
+
+  void log_child_check(const ComponentID component_id,
+                       std::string_view name) const {
+    log_trace("checking for child components {} {} on entity {}",
+              component_id, name, id);
+  }
+
+  void log_child_fetch(const ComponentID component_id,
+                       std::string_view name) const {
+    log_trace("fetching for child components {} {} on entity {}",
+              component_id, name, id);
+  }
+
+  bool note_removing_id(const ComponentID component_id,
+                        std::string_view name) const {
+    log_trace("removing component_id:{} {} to entity_id: {}", component_id,
+              name, id);
+    if (has_id_logged(component_id, name))
+      return true;
+    log_error("trying to remove but this entity {} doesnt have the "
+              "component attached {} {}",
+              id, component_id, name);
+    return false;
+  }
+
+  void note_adding_id(const ComponentID component_id,
+                      std::string_view name) const {
+    log_trace("adding component_id:{} {} to entity_id: {}", component_id,
+              name, id);
+    if (!has_id_logged(component_id, name))
+      return;
+    log_warn("This entity {} already has this component attached id: "
+             "{}, "
+             "component {}",
+             id, component_id, name);
+    VALIDATE(false, "duplicate component");
+  }
+
+  void warn_missing_id(const ComponentID component_id,
+                       std::string_view name) const {
+    if (has_id_logged(component_id, name))
+      return;
+    log_warn("This entity {} is missing id: {}, "
+             "component {}",
+             id, component_id, name);
+  }
+#endif
 };
 
 using RefEntity = std::reference_wrapper<Entity>;
