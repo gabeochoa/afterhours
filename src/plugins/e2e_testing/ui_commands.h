@@ -1476,20 +1476,14 @@ struct HandleScrollToCommand : System<PendingE2ECommand> {
       return;
     }
     if (pos.size() == 3) {
-      float x = 0.f, y = 0.f;
-      try {
-        size_t used_x = 0, used_y = 0;
-        x = std::stof(pos[1], &used_x);
-        y = std::stof(pos[2], &used_y);
-        if (used_x != pos[1].size() || used_y != pos[2].size() ||
-            !std::isfinite(x) || !std::isfinite(y))
-          throw std::invalid_argument("offset");
-      } catch (...) {
+      const auto x = ui::theme_io::parse_float(pos[1]);
+      const auto y = ui::theme_io::parse_float(pos[2]);
+      if (!x || !y) {
         cmd.fail(std::format("scroll_to: '{} {}' is not an x y offset",
                              pos[1], pos[2]));
         return;
       }
-      scroll.scroll_to({x, y});
+      scroll.scroll_to({*x, *y});
       cmd.consume();
       return;
     }
