@@ -10,4 +10,5 @@
 #include "prompt_bar.h"
 #include "setting_row.h"
 #include "tree_view.h"
+#include "line_gutter.h"
 #include "ui_decorators.h"
