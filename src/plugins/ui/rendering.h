@@ -60,7 +60,8 @@ draw_context(RectangleType rect, const UIComponent &cmp, float ui_scale,
           cmp.resolved_scaling_mode == ScalingMode::Adaptive ? ui_scale
                                                               : 1.f,
           design_scale(cmp.resolved_scaling_mode, ui_scale, screen_width,
-                       screen_height)};
+                       screen_height),
+          active_transform()};
 }
 
 static inline RectangleType apply_text_offset(RectangleType rect,
@@ -79,6 +80,66 @@ static inline RectangleType apply_text_offset(RectangleType rect,
 }
 
 static inline float compute_effective_opacity(const Entity &entity);
+
+// The space an entity draws in, resolved once for both renderers.
+//
+// Without a matrix this is what it always was: the rect with own and
+// ancestor scale, translation and scroll folded in, plus one rotation
+// about one pivot. With one, the rect stays the layout rect and the
+// matrix carries everything, which is the only way the glyphs, border
+// thickness, shadow offsets and custom draws inside the box can follow
+// the box -- they're all computed from the rect, in its units.
+struct DrawSpace {
+  RectangleType rect{};
+  float rotation = 0.f;
+  Vector2Type center{0.f, 0.f};
+  std::optional<Transform2D> matrix;
+  std::vector<ClipMask> clips;
+};
+
+static inline DrawSpace
+draw_space(const Entity &entity, RectangleType layout_rect,
+           std::optional<RectangleType> snapped = std::nullopt) {
+  if (const auto matrix = resolve_matrix_transform(entity))
+    return {layout_rect, 0.f, rect_center_of(layout_rect), matrix,
+            clip_masks(entity)};
+  RectangleType r = snapped.value_or(layout_rect);
+  if (entity.has<HasUIModifiers>())
+    r = entity.get<HasUIModifiers>().apply_modifier(r);
+  const WorldTransform world = resolve_world_transform(entity, r);
+  return {world.rect, world.rotation, world.rot_center, std::nullopt, {}};
+}
+
+// Perspective and clip masks run through the library's shader on raylib,
+// because rlgl's CPU matrix drops w. A caller's shader can't also be
+// bound, so it loses, and saying so once beats a widget that quietly
+// stopped shimmering when someone flipped it.
+static inline bool transform_takes_shader(const Entity &entity) {
+  if (!clip_masks_supported())
+    return false;
+  const auto matrix = resolve_matrix_transform(entity);
+  const bool takes =
+      matrix && (!matrix->is_affine() || !clip_masks(entity).empty());
+  if (takes && entity.has<HasShader>() && entity.get<HasShader>().shader)
+    warn_once(1, "ui: a perspective or clip inset replaced this widget's "
+                 "own shader; the two can't be bound at once");
+  return takes;
+}
+
+// Runs `fn` under whatever the space needs. The matrix and the rotation
+// never both apply: a matrix already holds the rotation.
+template <typename Fn>
+static inline void with_draw_space(const DrawSpace &space, Fn &&fn) {
+  if (space.matrix) {
+    push_transform(*space.matrix, space.clips);
+    fn();
+    pop_transform();
+    return;
+  }
+  push_rotation(space.center.x, space.center.y, space.rotation);
+  fn();
+  pop_rotation();
+}
 
 static inline const Theme &theme_for(const Entity &entity,
                                      const Theme &fallback) {
@@ -386,6 +447,12 @@ struct FocusRing {
   int segments = 8;
   std::bitset<4> corners;
   bool contrast_edges = true;
+  // Set when the widget's chain carries a matrix. `rect` is then in
+  // layout space and this is what takes it to screen, so a caller drawing
+  // its own ring pushes the transform rather than guessing a screen rect
+  // for a panel that isn't axis-aligned any more.
+  std::optional<Transform2D> transform;
+  std::vector<ClipMask> clips;
 
   // Outward expansion `t` of the main ring.
   // TODO: downstream apps keep re-implementing this (puzzle has
@@ -436,19 +503,31 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
 
   const float ring_offset =
       cmp.focus_ring_offset.value_or(context.theme.focus_ring_offset);
-  ring.rect = detail::snap_origin(cmp.focus_rect(ring_offset),
-                                   cmp.resolved_scaling_mode,
-                                   context.theme.ui_scale);
-  if (entity.has<HasUIModifiers>())
-    ring.rect = entity.get<HasUIModifiers>().apply_modifier(ring.rect);
-  ring.rect = detail::apply_ancestor_transform(entity, ring.rect);
-  // A ring in transit is somewhere between two widgets. The bridge only
-  // leaves this here while its spring is running, so a settled ring takes
-  // exactly the path it always did, clipping and rotation included.
+  ring.transform = detail::resolve_matrix_transform(entity);
+  if (ring.transform)
+    ring.clips = detail::clip_masks(entity);
+  if (ring.transform) {
+    ring.rect = cmp.focus_rect(ring_offset);
+  } else {
+    ring.rect = detail::snap_origin(cmp.focus_rect(ring_offset),
+                                     cmp.resolved_scaling_mode,
+                                     context.theme.ui_scale);
+    if (entity.has<HasUIModifiers>())
+      ring.rect = entity.get<HasUIModifiers>().apply_modifier(ring.rect);
+    ring.rect = detail::apply_ancestor_transform(entity, ring.rect);
+  }
+  // A ring in transit is somewhere between two widgets, in screen space.
+  // The bridge only leaves this here while its spring is running, so a
+  // settled ring takes exactly the path it always did, clipping, rotation
+  // and matrix included; a travelling one belongs to neither widget's
+  // transform, so it doesn't carry one.
   if (entity.has<HasTravelingFocusRing>()) {
     const RectangleType travelling = entity.get<HasTravelingFocusRing>().rect;
-    if (travelling.width > 0.f && travelling.height > 0.f)
+    if (travelling.width > 0.f && travelling.height > 0.f) {
       ring.rect = travelling;
+      ring.transform.reset();
+      ring.clips.clear();
+    }
   }
 
   // No HasRoundedCorners means square, the same reading the fill uses. Falling
@@ -464,7 +543,7 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
                          std::min(rect.width, rect.height) * .5f;
     const float inset = std::min(ring_offset,
                                 std::max(0.f, (std::min(rect.width, rect.height) - 1.f) * .5f));
-    const float scale = entity.has<HasUIModifiers>() ? entity.get<HasUIModifiers>().scale : 1.f;
+    const float scale = ring.transform || !entity.has<HasUIModifiers>() ? 1.f : entity.get<HasUIModifiers>().scale;
     const float shorter = std::min(ring.rect.width, ring.rect.height);
     ring.roundness = shorter > 0.f ? std::clamp(2.f * std::max(0.f, radius - inset) * scale / shorter, 0.f, 1.f) : 0.f;
   }
@@ -533,6 +612,10 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
       widget = detail::apply_ancestor_transform(entity, widget);
       pivot = {widget.x + widget.width * .5f, widget.y + widget.height * .5f};
     }
+    if (ring->transform)
+      return FocusPaint{*ring, entity.id, i - 1, cmd.layer, 0.f,
+                        {ring->rect.x, ring->rect.y},
+                        has_clip ? clip : std::optional<RectangleType>{}};
     RectangleType base = cmp.rect();
     if (entity.has<HasUIModifiers>())
       base = entity.get<HasUIModifiers>().apply_modifier(base);
@@ -561,17 +644,28 @@ inline void draw_focus_paint(const FocusPaint &paint) {
                        static_cast<int>(r.width), static_cast<int>(r.height));
   }
   capture::Scope attribute(paint.entity_id, paint.layer);
-  push_rotation(paint.rotation_pivot.x, paint.rotation_pivot.y, paint.rotation);
+  if (ring.transform)
+    push_transform(*ring.transform, ring.clips);
+  else
+    push_rotation(paint.rotation_pivot.x, paint.rotation_pivot.y, paint.rotation);
   if (ring.contrast_edges)
     draw_rectangle_rounded_lines(ring.outer_contrast(), ring.roundness_at(ring.thickness),
                                  ring.segments, ring.contrast, ring.corners);
   if (ring.contrast_edges && ring.rect.width > 2.f && ring.rect.height > 2.f)
     draw_rectangle_rounded_lines(ring.inner_contrast(), ring.roundness_at(-1.f),
                                  ring.segments, ring.contrast, ring.corners);
-  for (float t = 0; t < ring.thickness; t += 1.f)
-    draw_rectangle_rounded_lines(ring.expanded(t), ring.roundness_at(t),
-                                 ring.segments, ring.color, ring.corners);
-  pop_rotation();
+  if (ring.transform) {
+    // A stroke built from 1px lines one layout pixel apart has gaps in it
+    // at 2x. The border strip is geometry, so it scales as a solid.
+    draw_uniform_border(ring.expanded(ring.thickness),
+                        ring.roundness_at(ring.thickness), ring.segments,
+                        ring.corners, ring.thickness, ring.color);
+  } else {
+    for (float t = 0; t < ring.thickness; t += 1.f)
+      draw_rectangle_rounded_lines(ring.expanded(t), ring.roundness_at(t),
+                                   ring.segments, ring.color, ring.corners);
+  }
+  if (ring.transform) pop_transform(); else pop_rotation();
   if (paint.clip) end_scissor_mode();
 }
 
@@ -583,6 +677,8 @@ inline void collect_focus_paint(RenderCommandBuffer &buffer, const FocusPaint &p
                               static_cast<int>(r.width), static_cast<int>(r.height),
                               paint.layer, paint.entity_id);
   }
+  if (ring.transform)
+    buffer.add_transform_start(*ring.transform, paint.layer, paint.entity_id, ring.clips);
   if (ring.contrast_edges)
     buffer.add_rounded_rectangle_outline(ring.outer_contrast(), ring.contrast,
         ring.roundness_at(ring.thickness), ring.segments, ring.corners,
@@ -593,9 +689,17 @@ inline void collect_focus_paint(RenderCommandBuffer &buffer, const FocusPaint &p
         ring.roundness_at(-1.f), ring.segments, ring.corners,
         paint.layer, paint.entity_id, 0.f, paint.rotation,
         paint.rotation_pivot.x, paint.rotation_pivot.y);
-  buffer.add_rounded_rectangle_outline(ring.rect, ring.color, ring.roundness,
-      ring.segments, ring.corners, paint.layer, paint.entity_id, ring.thickness, paint.rotation,
-      paint.rotation_pivot.x, paint.rotation_pivot.y);
+  if (ring.transform)
+    buffer.add_border(ring.expanded(ring.thickness), ring.color,
+                      ring.roundness_at(ring.thickness), ring.segments,
+                      ring.corners, ring.thickness, paint.layer,
+                      paint.entity_id, BorderEdge::All, 0.f, 0.f, 0.f);
+  else
+    buffer.add_rounded_rectangle_outline(ring.rect, ring.color, ring.roundness,
+        ring.segments, ring.corners, paint.layer, paint.entity_id, ring.thickness, paint.rotation,
+        paint.rotation_pivot.x, paint.rotation_pivot.y);
+  if (ring.transform)
+    buffer.add_transform_end(paint.layer, paint.entity_id);
   if (paint.clip) buffer.add_scissor_end(paint.layer, paint.entity_id);
 }
 
@@ -645,18 +749,8 @@ inline std::vector<OverPaint> prepare_over_paints(
   return out;
 }
 
-inline RectangleType on_draw_rect(const Entity &entity) {
-  RectangleType r = entity.get<UIComponent>().rect();
-  if (entity.has<HasUIModifiers>())
-    r = entity.get<HasUIModifiers>().apply_modifier(r);
-  return apply_ancestor_transform(entity, r);
-}
-
-inline WorldTransform on_draw_world(const Entity &entity) {
-  RectangleType r = entity.get<UIComponent>().rect();
-  if (entity.has<HasUIModifiers>())
-    r = entity.get<HasUIModifiers>().apply_modifier(r);
-  return resolve_world_transform(entity, r);
+inline DrawSpace on_draw_space(const Entity &entity) {
+  return draw_space(entity, entity.get<UIComponent>().rect());
 }
 
 inline void draw_over_paint(const OverPaint &paint) {
@@ -671,10 +765,8 @@ inline void draw_over_paint(const OverPaint &paint) {
     begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
                        static_cast<int>(clip.width), static_cast<int>(clip.height));
   capture::Scope attribute(paint.entity_id, paint.layer);
-  const WorldTransform world = on_draw_world(entity);
-  push_rotation(world.rot_center.x, world.rot_center.y, world.rotation);
-  entity.get<HasOnDraw>().over(world.rect);
-  pop_rotation();
+  const DrawSpace space = on_draw_space(entity);
+  with_draw_space(space, [&] { entity.get<HasOnDraw>().over(space.rect); });
   if (clipped) end_scissor_mode();
 }
 
@@ -690,10 +782,14 @@ inline void collect_over_paint(RenderCommandBuffer &buffer, const OverPaint &pai
     buffer.add_scissor_start(static_cast<int>(clip.x), static_cast<int>(clip.y),
                              static_cast<int>(clip.width), static_cast<int>(clip.height),
                              paint.layer, paint.entity_id);
-  const WorldTransform world = on_draw_world(entity);
-  buffer.add_custom(world.rect, &entity.get<HasOnDraw>().over, paint.layer,
-                    paint.entity_id, world.rotation, world.rot_center.x,
-                    world.rot_center.y);
+  const DrawSpace space = on_draw_space(entity);
+  if (space.matrix)
+    buffer.add_transform_start(*space.matrix, paint.layer, paint.entity_id, space.clips);
+  buffer.add_custom(space.rect, &entity.get<HasOnDraw>().over, paint.layer,
+                    paint.entity_id, space.rotation, space.center.x,
+                    space.center.y);
+  if (space.matrix)
+    buffer.add_transform_end(paint.layer, paint.entity_id);
   if (clipped) buffer.add_scissor_end(paint.layer, paint.entity_id);
 }
 
@@ -1191,12 +1287,7 @@ inline TextEffects effects_with_opacity(const HasLabel &label, float opacity) {
 inline RectangleType label_clip_rect(RectangleType rect,
                                      const TextEffects &effects,
                                      const std::optional<TextStroke> &stroke) {
-  const TextPaintExtent e = effects.paint_extent(stroke);
-  if (!e.any())
-    return rect;
-  return RectangleType{rect.x - e.left, rect.y - e.top,
-                       rect.width + e.left + e.right,
-                       rect.height + e.top + e.bottom};
+  return effects.transformed_bounds(rect, stroke);
 }
 
 // A run's effects, with the gradient cut to the part of the line that run
@@ -1778,7 +1869,14 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
     if (!cmp.was_rendered_to_screen || detail::is_hidden_for_render(entity)) continue;
     const auto &scroll = entity.get<HasScrollView>();
     // Ride an outer view's scroll the same way the frame around us does.
-    const RectangleType view = detail::apply_ancestor_transform(entity, cmp.rect());
+    // A scaled view's bar scales with it, so the geometry comes from the
+    // layout rect and the draw runs under the matrix.
+    const auto matrix = detail::resolve_matrix_transform(entity);
+    const std::vector<ClipMask> clips =
+        matrix ? detail::clip_masks(entity) : std::vector<ClipMask>{};
+    const RectangleType view =
+        matrix ? cmp.rect()
+               : detail::apply_ancestor_transform(entity, cmp.rect());
     const auto metrics = scrollbar_metrics(
         scroll, cmp.resolved_scaling_mode, context.screen_height,
         context.theme.ui_scale, context.screen_width);
@@ -1794,8 +1892,8 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
       const auto thumb = colors::opacity_pct(scroll.scrollbar_thumb_color.value_or(
           theme.from_usage(scroll.scrollbar_thumb_usage)), opacity);
       // Fully rounded: at 6px wide that is a capsule, which reads as a bar.
-      draw(cmd, geometry.track, track, has_clip, clip);
-      draw(cmd, geometry.thumb, thumb, has_clip, clip);
+      draw(cmd, geometry.track, track, has_clip, clip, matrix, clips);
+      draw(cmd, geometry.thumb, thumb, has_clip, clip, matrix, clips);
     };
     if (scroll.vertical_enabled) draw_axis(true);
     if (scroll.horizontal_enabled) draw_axis(false);
@@ -2246,13 +2344,15 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       return;
     const UIComponent &cmp = entity.get<UIComponent>();
     const float effective_opacity = detail::compute_effective_opacity(entity);
-    RectangleType draw_rect = detail::snap_origin(
-        cmp.rect(), cmp.resolved_scaling_mode, context.theme.ui_scale);
-    if (entity.has<HasUIModifiers>())
-      draw_rect = entity.get<HasUIModifiers>().apply_modifier(draw_rect);
-    const auto world = detail::resolve_world_transform(entity, draw_rect);
-    draw_rect = world.rect;
-    float rotation = world.rotation;
+    // A matrix chain draws the layout rect itself: snapping its origin
+    // first would move it away from the pivot the matrix was built round,
+    // and a scaled panel can't land on whole pixels anyway.
+    const auto space = detail::draw_space(
+        entity, cmp.rect(),
+        detail::snap_origin(cmp.rect(), cmp.resolved_scaling_mode,
+                            context.theme.ui_scale));
+    RectangleType draw_rect = space.rect;
+    float rotation = space.rotation;
 
     auto corner_settings = entity.has<HasRoundedCorners>()
                                ? entity.get<HasRoundedCorners>().get()
@@ -2266,10 +2366,13 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                        ? entity.get<HasRoundedCorners>().segments
                        : 8;
 
-    const Vector2Type rot_center = world.rot_center;
+    const Vector2Type rot_center = space.center;
     float centerX = rot_center.x;
     float centerY = rot_center.y;
-    push_rotation(centerX, centerY, rotation);
+    if (space.matrix)
+      push_transform(*space.matrix, space.clips);
+    else
+      push_rotation(centerX, centerY, rotation);
 
     // Draw shadow first (behind the element)
     render_shadow(entity, draw_rect, corner_settings, effective_opacity,
@@ -2446,13 +2549,22 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         ancestor_clip = clip_rect;
         label_clip = detail::intersect_rects(label_clip, clip_rect);
       }
-      const bool clip_label = rotation == 0.f && label_clip.width > 0.f &&
+      // A matrix label is exempt for the same reason a rotated one is,
+      // and one more: its box is in layout space, so an axis-aligned
+      // scissor built from it would clip somewhere else entirely. Any
+      // ancestor clip is already scissored in screen space around us.
+      const bool clip_label = !space.matrix && rotation == 0.f &&
+                              label_clip.width > 0.f &&
                               label_clip.height > 0.f;
       if (clip_label)
         begin_scissor_mode(static_cast<int>(label_clip.x),
                            static_cast<int>(label_clip.y),
                            static_cast<int>(label_clip.width),
                            static_cast<int>(label_clip.height));
+      // The glyphs lean, the box doesn't. The clip above already grew
+      // by the lean, so the scissor isn't what cuts the top off.
+      if (effects.skew_x != 0.f)
+        push_transform(effects.skew_transform(text_rect));
       if (entity.has<HasSelectableText>()) {
         const std::string sel_font = cmp.resolved_font_name();
         const float sel_fs =
@@ -2496,6 +2608,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
             centerX, centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
             explicit_fs, true, immediate_inset, false, label_line_h, effects);
       }
+      if (effects.skew_x != 0.f)
+        pop_transform();
       if (clip_label) {
         if (ancestor_clip)
           begin_scissor_mode(static_cast<int>(ancestor_clip->x),
@@ -2547,7 +2661,10 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
           draw_rect, cmp, context.theme.ui_scale, context.screen_width,
           context.screen_height));
 
-    pop_rotation();
+    if (space.matrix)
+      pop_transform();
+    else
+      pop_rotation();
   }
 
   void render(UIContext<InputAction> &context, FontManager &font_manager,
@@ -2581,7 +2698,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       // is offset by apply_modifier() (translate/rotate) which we don't model
       // here, so culling on the untransformed rect could wrongly drop them.
       if (!entity.has<HasUIModifiers>()) {
-        const RectangleType er = detail::apply_ancestor_transform(entity, cmp.rect());
+        const RectangleType er = detail::screen_bounds(entity, cmp.rect());
         RectangleType vis = detail::intersect_rects(er, clip_rect);
         if (vis.width <= 0.0f || vis.height <= 0.0f)
           return;
@@ -2604,7 +2721,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                        HasCircularProgressState, HasScrollView>() ||
         context.visual_focus_id == entity.id) {
       const bool shaded = entity.has<HasShader>() && entity.get<HasShader>().shader &&
-                          entity.get<HasShader>().shader->id != 0;
+                          entity.get<HasShader>().shader->id != 0 &&
+                          !detail::transform_takes_shader(entity);
       if (shaded)
         ::afterhours::begin_shader_mode(*entity.get<HasShader>().shader);
       std::optional<blend_scope> blend;
@@ -2658,12 +2776,16 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
     const auto scrollbar = [](const RenderInfo &cmd, RectangleType rect,
-                              ColorType color, bool has_clip, RectangleType clip) {
+                              ColorType color, bool has_clip, RectangleType clip,
+                              const std::optional<Transform2D> &matrix,
+                              const std::vector<ClipMask> &clips) {
       capture::Scope attribute(cmd.id, cmd.layer);
       if (has_clip)
         begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
                            static_cast<int>(clip.width), static_cast<int>(clip.height));
+      if (matrix) push_transform(*matrix, clips);
       draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
+      if (matrix) pop_transform();
       if (has_clip) end_scissor_mode();
     };
     size_t layer_begin = 0;
@@ -2929,15 +3051,19 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     const UIComponent &cmp = entity.get<UIComponent>();
 
     const float effective_opacity = detail::compute_effective_opacity(entity);
-    RectangleType draw_rect = detail::snap_origin(
-        cmp.rect(), cmp.resolved_scaling_mode, context.theme.ui_scale);
-    if (entity.has<HasUIModifiers>())
-      draw_rect = entity.get<HasUIModifiers>().apply_modifier(draw_rect);
-    const auto world = detail::resolve_world_transform(entity, draw_rect);
-    draw_rect = world.rect;
-    float rotation = world.rotation;
-    const float world_center_x = world.rot_center.x;
-    const float world_center_y = world.rot_center.y;
+    const auto space = detail::draw_space(
+        entity, cmp.rect(),
+        detail::snap_origin(cmp.rect(), cmp.resolved_scaling_mode,
+                            context.theme.ui_scale));
+    RectangleType draw_rect = space.rect;
+    float rotation = space.rotation;
+    const float world_center_x = space.center.x;
+    const float world_center_y = space.center.y;
+    // The pair wraps this entity's commands and nothing else. A scissor
+    // for its label would sit inside, which is why a matrix label doesn't
+    // emit one: scissors are screen space and the label isn't.
+    if (space.matrix)
+      buffer.add_transform_start(*space.matrix, layer, entity.id, space.clips);
 
     auto corner_settings = entity.has<HasRoundedCorners>()
                                ? entity.get<HasRoundedCorners>().get()
@@ -2954,10 +3080,10 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // Shadow first
     collect_shadow(buffer, entity, draw_rect, corner_settings,
                    effective_opacity, layer, roundness, segments, rotation,
-                   world.rot_center);
+                   space.center);
     collect_glow(buffer, entity, draw_rect, corner_settings,
                  effective_opacity, layer, roundness, segments, rotation,
-                 world.rot_center);
+                 space.center);
 
     // Custom draw (behind): enqueued before the fill so it renders under the
     // widget; the fn pointer is stable on the HasOnDraw component for the frame.
@@ -3010,12 +3136,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // transparent-center border still lets the fill show through.
     if (entity.has<HasNineSliceBorder>()) {
       collect_nine_slice(buffer, entity, draw_rect, effective_opacity, layer,
-                         rotation, world.rot_center);
+                         rotation, space.center);
     }
 
     // Bevel border
     collect_bevel(buffer, entity, draw_rect, effective_opacity, layer,
-                  rotation, world.rot_center);
+                  rotation, space.center);
 
     // Circular progress
     collect_circular_progress(buffer, entity, draw_rect, effective_opacity,
@@ -3164,7 +3290,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         ancestor_clip = clip_rect;
         label_clip = detail::intersect_rects(label_clip, clip_rect);
       }
-      const bool clip_label = rotation == 0.f && label_clip.width > 0.f &&
+      // A matrix label is exempt for the same reason a rotated one is,
+      // and one more: its box is in layout space, so an axis-aligned
+      // scissor built from it would clip somewhere else entirely. Any
+      // ancestor clip is already scissored in screen space around us.
+      const bool clip_label = !space.matrix && rotation == 0.f &&
+                              label_clip.width > 0.f &&
                               label_clip.height > 0.f;
 
       // See render_me: effectively zero, not the readability floor.
@@ -3174,6 +3305,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
               static_cast<int>(label_clip.x), static_cast<int>(label_clip.y),
               static_cast<int>(label_clip.width),
               static_cast<int>(label_clip.height), layer, entity.id);
+        if (effects.skew_x != 0.f)
+          buffer.add_transform_start(effects.skew_transform(text_rect), layer,
+                                     entity.id);
         if (SHOW_TEXT_OVERFLOW_DEBUG && !result.text_fits) {
           RectangleType dr = detail::apply_text_offset(
               text_rect, hasLabel.alignment, hasLabel.text_x_offset,
@@ -3437,6 +3571,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
               hasLabel.letter_spacing, effects);
         }
 
+        if (effects.skew_x != 0.f)
+          buffer.add_transform_end(layer, entity.id);
         if (clip_label) {
           if (ancestor_clip)
             buffer.add_scissor_start(
@@ -3460,7 +3596,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     // Texture
     if (entity.has<HasBlur>() && entity.get<HasBlur>().radius > 0.f)
-      blur_requests().push_back({draw_rect, entity.get<HasBlur>().radius});
+      blur_requests().push_back(
+          {space.matrix ? space.matrix->bounds(draw_rect) : draw_rect,
+           entity.get<HasBlur>().radius});
 
     if (entity.has<texture_manager::HasTexture>()) {
       const texture_manager::HasTexture &texture =
@@ -3508,6 +3646,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                         draw.scale, layer, entity.id, rotation,
                         world_center_x, world_center_y, draw.design_scale);
     }
+    if (space.matrix)
+      buffer.add_transform_end(layer, entity.id);
   }
 
   void collect(RenderCommandBuffer &buffer, UIContext<InputAction> &context,
@@ -3547,7 +3687,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
                        HasCircularProgressState, HasScrollView>() ||
         context.visual_focus_id == entity.id) {
-      const bool shaded = entity.has<HasShader>() && entity.get<HasShader>().shader;
+      const bool shaded = entity.has<HasShader>() && entity.get<HasShader>().shader &&
+                          !detail::transform_takes_shader(entity);
       if (shaded)
         buffer.add_shader_start(entity.get<HasShader>().shader, layer, entity.id);
       const bool blended = entity.has<HasBlend>();
@@ -3603,13 +3744,17 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
     const auto scrollbar = [&](const RenderInfo &cmd, RectangleType rect,
-                               ColorType color, bool has_clip, RectangleType clip) {
+                               ColorType color, bool has_clip, RectangleType clip,
+                               const std::optional<Transform2D> &matrix,
+                              const std::vector<ClipMask> &clips) {
       if (has_clip)
         buffer.add_scissor_start(static_cast<int>(clip.x), static_cast<int>(clip.y),
                                  static_cast<int>(clip.width), static_cast<int>(clip.height),
                                  cmd.layer, cmd.id);
+      if (matrix) buffer.add_transform_start(*matrix, cmd.layer, cmd.id, clips);
       buffer.add_rounded_rectangle(rect, color, 1.f, 6, std::bitset<4>().set(),
                                    cmd.layer, cmd.id);
+      if (matrix) buffer.add_transform_end(cmd.layer, cmd.id);
       if (has_clip) buffer.add_scissor_end(cmd.layer, cmd.id);
     };
     size_t layer_begin = 0;

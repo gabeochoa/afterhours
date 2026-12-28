@@ -390,11 +390,42 @@ inline std::vector<BlurRequest> &blur_requests() {
   return requests;
 }
 
+// Insets from an element's own box, CSS order, plus a soft edge measured
+// inward. A reveal grows the box back to zero insets; the feather is what
+// stops the edge reading as a hard wipe.
+struct ClipInset {
+  float top = 0.f;
+  float right = 0.f;
+  float bottom = 0.f;
+  float left = 0.f;
+  float feather = 0.f;
+  [[nodiscard]] RectangleType apply(RectangleType r) const {
+    return {r.x + left, r.y + top, std::max(0.f, r.width - left - right),
+            std::max(0.f, r.height - top - bottom)};
+  }
+};
+
 struct HasUIModifiers : BaseComponent {
   float scale = 1.0f;
+  // Per-axis scale, multiplied by `scale`. A card that squashes on press
+  // and a drawer that grows from one edge both need the axes apart.
+  float scale_x = 1.0f;
+  float scale_y = 1.0f;
   float translate_x = 0.f;
   float translate_y = 0.f;
   float rotation = 0.f; // Rotation in degrees
+  float skew_x = 0.f;   // Degrees, CSS skewX
+  float skew_y = 0.f;
+  float rotate_x = 0.f; // Degrees: positive sends the top away
+  float rotate_y = 0.f; // Degrees: positive sends the right edge away
+  // Eye distance in pixels for rotate_x/rotate_y. 0 is orthographic.
+  float perspective = 0.f;
+  std::optional<ClipInset> clip_inset;
+  // Applied outside everything above, in layout space. Layout animation
+  // owns this: a FLIP correction has to sit outside a widget's own
+  // rotation and tilt, and no combination of the fields above can say
+  // that once a rotation is involved.
+  std::optional<Transform2D> layout_transform;
   float origin_x = 0.5f;
   float origin_y = 0.5f;
 
@@ -415,14 +446,40 @@ struct HasUIModifiers : BaseComponent {
     return lx >= rect.x && lx <= rect.x + rect.width && ly >= rect.y &&
            ly <= rect.y + rect.height;
   }
+  [[nodiscard]] float total_scale_x() const { return scale * scale_x; }
+  [[nodiscard]] float total_scale_y() const { return scale * scale_y; }
+  [[nodiscard]] bool has_scale() const {
+    return total_scale_x() != 1.0f || total_scale_y() != 1.0f;
+  }
+
+  // This element's own transform of its layout space, in the order the
+  // rect path always used, with the new steps in the middle: scale, then
+  // skew, then the tilt, then rotation, all about the origin, then
+  // translation. Keeping the old order round them is what lets a
+  // scaled-and-rotated panel land where the old maths put its box while
+  // its contents finally follow.
+  [[nodiscard]] Transform2D local_transform(RectangleType rect) const {
+    const Vector2Type pivot{rect.x + rect.width * origin_x,
+                            rect.y + rect.height * origin_y};
+    Transform2D t = Transform2D::scaling(total_scale_x(), total_scale_y());
+    if (skew_x != 0.f || skew_y != 0.f)
+      t = Transform2D::skew_deg(skew_x, skew_y) * t;
+    if (rotate_x != 0.f || rotate_y != 0.f)
+      t = Transform2D::perspective_deg(rotate_x, rotate_y, perspective) * t;
+    if (rotation != 0.f)
+      t = Transform2D::rotation_deg(rotation) * t;
+    const Transform2D own = Transform2D::translation(translate_x, translate_y) *
+                            Transform2D::about(pivot, t);
+    return layout_transform ? *layout_transform * own : own;
+  }
+
   RectangleType apply_modifier(RectangleType rect) const {
     // Apply scale first
-    float s = scale;
-    if (s != 1.0f) {
+    if (has_scale()) {
       float px = rect.x + rect.width * origin_x;
       float py = rect.y + rect.height * origin_y;
-      float new_w = rect.width * s;
-      float new_h = rect.height * s;
+      float new_w = rect.width * total_scale_x();
+      float new_h = rect.height * total_scale_y();
       rect.x = px - new_w * origin_x;
       rect.y = py - new_h * origin_y;
       rect.width = new_w;

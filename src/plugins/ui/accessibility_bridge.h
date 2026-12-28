@@ -155,15 +155,11 @@ inline const Element *find_identity(const std::vector<Element> &elements,
   return nullptr;
 }
 
-// The rect as it reaches the screen, the same way the harness reads one:
-// the widget's own modifiers, then every ancestor's scroll, scale,
-// translate and rotation. Rotation lands as a moved axis-aligned rect,
-// which is all an accessibility frame can be.
+// The box the widget actually occupies on screen, matrix included. An
+// accessibility frame is axis-aligned, so a turned or tilted widget
+// reports the box round it rather than a rect nobody painted.
 inline RectangleType screen_rect(const Entity &entity) {
-  RectangleType rect = entity.get<UIComponent>().rect();
-  if (entity.has<HasUIModifiers>())
-    rect = entity.get<HasUIModifiers>().apply_modifier(rect);
-  return ui::detail::apply_ancestor_transform(entity, rect);
+  return ui::detail::screen_bounds(entity, entity.get<UIComponent>().rect());
 }
 
 inline bool empty(RectangleType r) { return r.width < 1.f || r.height < 1.f; }
@@ -175,6 +171,8 @@ inline RectangleType visible_rect(const Entity &entity,
       ui::detail::compute_intersected_clip_rect(entity);
   if (has_clip)
     rect = rect::intersection(rect, clip);
+  for (const ClipMask &mask : ui::detail::clip_masks(entity))
+    rect = rect::intersection(rect, ui::detail::screen_bounds(entity, mask.rect));
   return empty(screen) ? rect : rect::intersection(rect, screen);
 }
 

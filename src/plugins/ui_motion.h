@@ -2,6 +2,7 @@
 
 #include <array>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 #if __has_include(<magic_enum/magic_enum.hpp>)
@@ -50,14 +51,32 @@ struct MotionColor {
       : set(true), has_from(true), from(start), to(end) {}
 };
 
+// A clip inset as five tracks, CSS order. Animating one side is a wipe;
+// animating the feather with it is the soft version.
+struct MotionClip {
+  MotionProp top;
+  MotionProp right;
+  MotionProp bottom;
+  MotionProp left;
+  MotionProp feather;
+};
+
 struct MotionProps {
   MotionProp scale;
+  MotionProp scale_x;
+  MotionProp scale_y;
   MotionProp translate_x;
   MotionProp translate_y;
   MotionProp rotation;
   MotionProp opacity;
   MotionProp corner_radius;
   MotionProp blur;
+  MotionProp skew_x;
+  MotionProp skew_y;
+  MotionProp rotate_x;
+  MotionProp rotate_y;
+  MotionProp perspective;
+  MotionClip clip_inset;
   MotionColor background;
   MotionColor text;
   MotionColor border;
@@ -65,12 +84,24 @@ struct MotionProps {
 
 enum struct MotionProperty : size_t {
   Scale,
+  ScaleX,
+  ScaleY,
   TranslateX,
   TranslateY,
   Rotation,
   Opacity,
   CornerRadius,
-  Blur
+  Blur,
+  SkewX,
+  SkewY,
+  RotateX,
+  RotateY,
+  Perspective,
+  ClipTop,
+  ClipRight,
+  ClipBottom,
+  ClipLeft,
+  ClipFeather
 };
 constexpr size_t kMotionProperties = magic_enum::enum_count<MotionProperty>();
 
@@ -123,9 +154,15 @@ inline motion::Mode sanitise_mode(motion::Mode mode, size_t i) {
       sp->bounce = std::min(sp->bounce, 0.f);
     if (sp->rest_delta == 0.f) {
       switch (prop) {
-      case MotionProperty::Scale: sp->rest_delta = 0.001f; break;
+      case MotionProperty::Scale:
+    case MotionProperty::ScaleX:
+    case MotionProperty::ScaleY: sp->rest_delta = 0.001f; break;
       case MotionProperty::Opacity: sp->rest_delta = 0.005f; break;
-      case MotionProperty::Rotation: sp->rest_delta = 0.05f; break;
+      case MotionProperty::Rotation:
+    case MotionProperty::SkewX:
+    case MotionProperty::SkewY:
+    case MotionProperty::RotateX:
+    case MotionProperty::RotateY: sp->rest_delta = 0.05f; break;
       case MotionProperty::Blur: sp->rest_delta = 0.1f; break;
       default: sp->rest_delta = 0.5f; break; // translate / radius, px
       }
@@ -147,6 +184,10 @@ inline const MotionProp &motion_prop(const MotionProps &p, size_t i) {
   switch (static_cast<MotionProperty>(i)) {
   case MotionProperty::Scale:
     return p.scale;
+  case MotionProperty::ScaleX:
+    return p.scale_x;
+  case MotionProperty::ScaleY:
+    return p.scale_y;
   case MotionProperty::TranslateX:
     return p.translate_x;
   case MotionProperty::TranslateY:
@@ -157,6 +198,26 @@ inline const MotionProp &motion_prop(const MotionProps &p, size_t i) {
     return p.corner_radius;
   case MotionProperty::Blur:
     return p.blur;
+  case MotionProperty::SkewX:
+    return p.skew_x;
+  case MotionProperty::SkewY:
+    return p.skew_y;
+  case MotionProperty::RotateX:
+    return p.rotate_x;
+  case MotionProperty::RotateY:
+    return p.rotate_y;
+  case MotionProperty::Perspective:
+    return p.perspective;
+  case MotionProperty::ClipTop:
+    return p.clip_inset.top;
+  case MotionProperty::ClipRight:
+    return p.clip_inset.right;
+  case MotionProperty::ClipBottom:
+    return p.clip_inset.bottom;
+  case MotionProperty::ClipLeft:
+    return p.clip_inset.left;
+  case MotionProperty::ClipFeather:
+    return p.clip_inset.feather;
   case MotionProperty::Opacity:
     break;
   }
@@ -168,8 +229,10 @@ inline const MotionColor &motion_colour(const MotionProps &p, size_t i) {
 }
 inline float motion_default_rest(size_t i) {
   const auto p = static_cast<MotionProperty>(i);
-  return (p == MotionProperty::Scale || p == MotionProperty::Opacity) ? 1.f
-                                                                      : 0.f;
+  return (p == MotionProperty::Scale || p == MotionProperty::ScaleX ||
+          p == MotionProperty::ScaleY || p == MotionProperty::Opacity)
+             ? 1.f
+             : 0.f;
 }
 
 struct HasMotionState : BaseComponent {
@@ -417,12 +480,20 @@ struct MotionRests {
 
 struct MotionValues {
   float scale = 1.f;
+  float scale_x = 1.f;
+  float scale_y = 1.f;
   float translate_x = 0.f;
   float translate_y = 0.f;
   float rotation = 0.f;
   float opacity = 1.f;
   std::optional<float> corner_radius;
   std::optional<float> blur;
+  float skew_x = 0.f;
+  float skew_y = 0.f;
+  float rotate_x = 0.f;
+  float rotate_y = 0.f;
+  std::optional<float> perspective;
+  std::optional<ui::ClipInset> clip_inset;
   std::optional<ColorType> background;
   std::optional<ColorType> text;
   std::optional<ColorType> border;
@@ -532,6 +603,8 @@ inline MotionValues apply_motion_inputs(MotionInputs in, Entity &entity,
       into += it->second.value();
   };
   read(MotionProperty::Scale, out.scale, true);
+  read(MotionProperty::ScaleX, out.scale_x, true);
+  read(MotionProperty::ScaleY, out.scale_y, true);
   read(MotionProperty::TranslateX, out.translate_x, false);
   read(MotionProperty::TranslateY, out.translate_y, false);
   read(MotionProperty::Rotation, out.rotation, false);
@@ -542,6 +615,34 @@ inline MotionValues apply_motion_inputs(MotionInputs in, Entity &entity,
   if (auto it = tracks.floats.find(static_cast<size_t>(MotionProperty::Blur));
       it != tracks.floats.end())
     out.blur = it->second.value();
+  read(MotionProperty::SkewX, out.skew_x, false);
+  read(MotionProperty::SkewY, out.skew_y, false);
+  read(MotionProperty::RotateX, out.rotate_x, false);
+  read(MotionProperty::RotateY, out.rotate_y, false);
+  if (auto it =
+          tracks.floats.find(static_cast<size_t>(MotionProperty::Perspective));
+      it != tracks.floats.end())
+    out.perspective = it->second.value();
+  // One mentioned side makes the whole inset live, with the rest at zero:
+  // a wipe from the left shouldn't need three tracks saying nothing.
+  {
+    ui::ClipInset clip;
+    bool any = false;
+    const auto side = [&](MotionProperty p, float &into) {
+      auto it = tracks.floats.find(static_cast<size_t>(p));
+      if (it != tracks.floats.end()) {
+        any = true;
+        into = it->second.value();
+      }
+    };
+    side(MotionProperty::ClipTop, clip.top);
+    side(MotionProperty::ClipRight, clip.right);
+    side(MotionProperty::ClipBottom, clip.bottom);
+    side(MotionProperty::ClipLeft, clip.left);
+    side(MotionProperty::ClipFeather, clip.feather);
+    if (any)
+      out.clip_inset = clip;
+  }
   return out;
 }
 
@@ -615,14 +716,22 @@ inline MotionExt on_press(MotionProps props,
 inline MotionExt on_focus(MotionProps props,
                           motion::Mode mode = motion::Spring::snappy(),
                           float delay = 0.f) {
-  if (props.scale.set || props.translate_x.set || props.translate_y.set ||
-      props.rotation.set) {
+  if (props.scale.set || props.scale_x.set || props.scale_y.set ||
+      props.translate_x.set || props.translate_y.set || props.rotation.set ||
+      props.skew_x.set || props.skew_y.set || props.rotate_x.set ||
+      props.rotate_y.set) {
     warn_once(1, "ui_motion: on_focus transform dropped (focus takes "
                  "background/opacity; use a raw MotionRule to mean it)");
     props.scale = {};
+    props.scale_x = {};
+    props.scale_y = {};
     props.translate_x = {};
     props.translate_y = {};
     props.rotation = {};
+    props.skew_x = {};
+    props.skew_y = {};
+    props.rotate_x = {};
+    props.rotate_y = {};
   }
   return {{MotionTrigger::Focus, props, std::move(mode), delay}};
 }
@@ -731,11 +840,12 @@ inline void update_traveling_focus_ring(MotionInputs in, Entity &entity) {
   const auto &cmp = entity.get<ui::UIComponent>();
   if (cmp.rect().width <= 0.f || cmp.rect().height <= 0.f)
     return; // never laid out yet
-  RectangleType target = cmp.focus_rect(
-      cmp.focus_ring_offset.value_or(theme.focus_ring_offset));
-  if (entity.has<ui::HasUIModifiers>())
-    target = entity.get<ui::HasUIModifiers>().apply_modifier(target);
-  target = ui::detail::apply_ancestor_transform(entity, target);
+  // Screen space, matrix included: the ring travels between widgets, so
+  // its target is the box the new one actually occupies, skew, perspective
+  // and layout animation and all.
+  const RectangleType target = ui::detail::screen_bounds(
+      entity, cmp.focus_rect(
+                  cmp.focus_ring_offset.value_or(theme.focus_ring_offset)));
 
   auto &track = motion::anim<RectangleType>(FocusRingTrack::Rect);
   if (!track.started() || motion::is_reduced() || motion::is_instant()) {
@@ -752,12 +862,210 @@ inline void update_traveling_focus_ring(MotionInputs in, Entity &entity) {
   else
     entity.removeComponentIfExists<ui::HasTravelingFocusRing>();
 }
+// ---------------------------------------------------------------------
+// Layout animation (FLIP) and shared elements
+//
+// A widget that asks for this glides when autolayout moves it, instead of
+// arriving. Nothing about layout changes: the new rect is final on the
+// first frame, and a transform holds the widget where it used to be while
+// a track walks that transform back to nothing. That's why a list can
+// reorder without a single row knowing what a reorder is, and why the
+// text inside a resizing card stretches for a moment, which is the trade
+// FLIP always makes and the reason animate_size is a knob.
+//
+// A shared id is the same move with the start rect remembered by name
+// rather than by entity, so a thumbnail on one screen can become the
+// hero on the next even though they're different widgets.
+
+struct LayoutAnimationExt {
+  motion::Mode mode = motion::Spring::smooth();
+  bool animate_size = true;
+  std::string shared_key;
+};
+
+inline LayoutAnimationExt
+with_layout_animation(motion::Mode mode = motion::Spring::smooth(),
+                      bool animate_size = true) {
+  return {std::move(mode), animate_size, {}};
+}
+// The same move, started from wherever this key was last seen. The
+// destination has to exist: there's no ghost kept alive for a widget
+// whose replacement never arrives, because a library that invents one
+// has to also invent where it goes.
+inline LayoutAnimationExt
+with_shared_id(std::string key, motion::Mode mode = motion::Spring::smooth(),
+               bool animate_size = true) {
+  return {std::move(mode), animate_size, std::move(key)};
+}
+
+struct HasLayoutMotion : BaseComponent {
+  LayoutAnimationExt cfg;
+  // Built this frame, not yet laid out. A widget nobody built isn't
+  // moved, however long its entity lingers.
+  bool pending = false;
+  std::optional<RectangleType> last_layout;
+  std::string active_key;
+  long long last_seen_frame = -1;
+};
+
+// Reserved so a caller's own rect tracks can't land on it.
+inline constexpr size_t kLayoutTrack = 0x464c4950u; // "FLIP"
+
+struct SharedElement {
+  RectangleType rect{};
+  EntityID owner = -1;
+};
+inline std::unordered_map<std::string, SharedElement> &shared_elements() {
+  static std::unordered_map<std::string, SharedElement> v;
+  return v;
+}
+// Forget every remembered rect: a new game, a new save, a test. Without
+// it the first card of a fresh run flies in from wherever the last run
+// left one.
+inline void clear_shared_elements() { shared_elements().clear(); }
+
+inline long long &layout_animation_frame() {
+  static long long v = 0;
+  return v;
+}
+
+inline void apply_layout_animations() {
+  const long long this_frame = layout_animation_frame()++;
+  std::vector<Entity *> pending;
+  for (auto &e : ui::UICollectionHolder::get().collection.get_entities())
+    if (e && e->has<HasLayoutMotion>() && e->get<HasLayoutMotion>().pending)
+      pending.push_back(e.get());
+  if (pending.empty())
+    return;
+  // Parents first, because a child has to know what correction its
+  // ancestors already applied before it works out its own.
+  const auto depth = [](const Entity *e) {
+    int n = 0;
+    while (e && e->has<ui::UIComponent>() && n < 64) {
+      OptEntity parent = ui::UICollectionHolder::getEntityForID(
+          e->get<ui::UIComponent>().parent);
+      if (!parent.valid())
+        break;
+      e = &parent.asE();
+      ++n;
+    }
+    return n;
+  };
+  std::stable_sort(pending.begin(), pending.end(),
+                   [&](Entity *a, Entity *b) { return depth(a) < depth(b); });
+
+  for (Entity *entity : pending) {
+    auto &state = entity->get<HasLayoutMotion>();
+    state.pending = false;
+    if (!entity->has<ui::UIComponent>())
+      continue;
+    if (entity->has<ui::ShouldHide>()) {
+      // Hidden isn't a place. Showing it again starts fresh rather than
+      // gliding in from wherever it was three screens ago.
+      state.last_layout.reset();
+      continue;
+    }
+    const RectangleType layout = entity->get<ui::UIComponent>().rect();
+    if (layout.width <= 0.f || layout.height <= 0.f)
+      continue;
+    auto &track = entity->addComponentIfMissing<motion::HasTracks>()
+                      .track<RectangleType>(kLayoutTrack);
+    motion::Mode mode = state.cfg.mode;
+    if (auto *sp = std::get_if<motion::Spring>(&mode);
+        sp && sp->rest_delta == 0.f)
+      sp->rest_delta = 0.5f; // pixels
+
+    // An entity nobody built last frame is arriving, however familiar
+    // its rect looks. Going back to a list is the ordinary case: the
+    // thumbnail's layout hasn't changed since you left, and it should
+    // still fly home from the hero.
+    const bool arriving = !state.last_layout ||
+                          state.last_seen_frame < this_frame - 1 ||
+                          state.active_key != state.cfg.shared_key;
+    state.last_seen_frame = this_frame;
+    if (motion::is_reduced()) {
+      track.from(layout); // transforms land
+    } else if (arriving) {
+      const auto remembered = state.cfg.shared_key.empty()
+                                  ? shared_elements().end()
+                                  : shared_elements().find(state.cfg.shared_key);
+      if (remembered != shared_elements().end() &&
+          remembered->second.owner != entity->id) {
+        track.from(remembered->second.rect);
+        track.to(layout, mode);
+      } else {
+        track.from(layout); // a first appearance isn't a move
+      }
+    } else if (layout.x != state.last_layout->x ||
+               layout.y != state.last_layout->y ||
+               layout.width != state.last_layout->width ||
+               layout.height != state.last_layout->height) {
+      // Retarget rather than restart, so a list shuffled twice in quick
+      // succession keeps the velocity it already had.
+      track.to(layout, mode);
+    }
+    state.last_layout = layout;
+    state.active_key = state.cfg.shared_key;
+
+    RectangleType shown = track.started() ? track.value() : layout;
+    if (!state.cfg.animate_size) {
+      shown.width = layout.width;
+      shown.height = layout.height;
+    }
+    shown.width = std::max(shown.width, 0.f);
+    shown.height = std::max(shown.height, 0.f);
+    if (!state.cfg.shared_key.empty())
+      shared_elements()[state.cfg.shared_key] = {shown, entity->id};
+
+    const bool settled = !track.active() && shown.x == layout.x &&
+                         shown.y == layout.y && shown.width == layout.width &&
+                         shown.height == layout.height;
+    if (settled)
+      continue; // no transform at all, so the fast path stays fast
+
+    Transform2D flip =
+        Transform2D::translation(shown.x, shown.y) *
+        Transform2D::scaling(shown.width / layout.width,
+                             shown.height / layout.height) *
+        Transform2D::translation(-layout.x, -layout.y);
+    // A child of a gliding parent also changed layout, because its parent
+    // moved it. Correcting both in full would move it twice, so the
+    // child only carries what's left over after its ancestors' share.
+    Transform2D ancestors;
+    EntityID pid = entity->get<ui::UIComponent>().parent;
+    for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
+      OptEntity parent = ui::UICollectionHolder::getEntityForID(pid);
+      if (!parent.valid() || !parent.asE().has<ui::UIComponent>())
+        break;
+      if (parent.asE().has<ui::HasUIModifiers>())
+        if (const auto &outer =
+                parent.asE().get<ui::HasUIModifiers>().layout_transform)
+          ancestors = *outer * ancestors;
+      pid = parent.asE().get<ui::UIComponent>().parent;
+    }
+    if (!ancestors.is_identity())
+      if (const auto inv = ancestors.inverse())
+        flip = *inv * flip;
+    entity->addComponentIfMissing<ui::HasUIModifiers>().layout_transform = flip;
+  }
+}
+
+struct LayoutAnimationSystem : System<> {
+  bool should_iterate() const override { return false; }
+  void once(float) override { apply_layout_animations(); }
+};
 
 inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
                                      const ui::imm::ComponentConfig &config) {
   if (const ChildStaggerExt *ext =
           ui::imm::extensions_of<ChildStaggerExt>(config))
     entity.addComponentIfMissing<HasChildStagger>().cfg = *ext;
+  if (const LayoutAnimationExt *ext =
+          ui::imm::extensions_of<LayoutAnimationExt>(config)) {
+    auto &state = entity.addComponentIfMissing<HasLayoutMotion>();
+    state.cfg = *ext;
+    state.pending = true;
+  }
   std::vector<MotionRule> rules = motion_rules(config);
   // Theme and widget interaction feedback become ordinary rules, in front of
   // the caller's own so an explicit on_hover or on_press still wins. A widget
@@ -854,9 +1162,28 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
   const MotionValues mv = apply_motion_inputs(in, entity, rules, rests);
   auto &mods = entity.addComponentIfMissing<ui::HasUIModifiers>();
   mods.scale *= mv.scale;
+  mods.scale_x *= mv.scale_x;
+  mods.scale_y *= mv.scale_y;
   mods.translate_x += mv.translate_x;
   mods.translate_y += mv.translate_y;
   mods.rotation += mv.rotation;
+  mods.skew_x += mv.skew_x;
+  mods.skew_y += mv.skew_y;
+  mods.rotate_x += mv.rotate_x;
+  mods.rotate_y += mv.rotate_y;
+  if (mv.perspective.has_value())
+    mods.perspective = *mv.perspective;
+  if (mv.clip_inset.has_value()) {
+    // Motion insets add to a static one, so a panel can sit clipped and
+    // still wipe further.
+    ui::ClipInset clip = mods.clip_inset.value_or(ui::ClipInset{});
+    clip.top += mv.clip_inset->top;
+    clip.right += mv.clip_inset->right;
+    clip.bottom += mv.clip_inset->bottom;
+    clip.left += mv.clip_inset->left;
+    clip.feather += mv.clip_inset->feather;
+    mods.clip_inset = clip;
+  }
   if (mv.opacity != 1.f)
     entity.addComponentIfMissing<ui::HasOpacity>().value *= mv.opacity;
   if (mv.corner_radius.has_value()) {
@@ -910,6 +1237,7 @@ inline void apply_motion_hook(Ctx &ctx, Entity &entity,
       entity, config);
 }
 
+
 inline bool &bridge_registered() {
   static bool v = false;
   return v;
@@ -930,6 +1258,8 @@ inline void ensure_bridge() {
     ui::imm::register_ui_extension_system(
         [] { return std::make_unique<motion::AdvanceTracks>(); });
   }
+  ui::imm::register_ui_post_layout_system(
+      [] { return std::make_unique<LayoutAnimationSystem>(); });
 }
 // Including this header is the registration. Before, a consumer that used
 // on_hover without calling register_bridge<TheirContext>() got tracks that

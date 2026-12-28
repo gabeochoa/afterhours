@@ -127,7 +127,9 @@ enum class RenderPrimitiveType {
   Ring,
   RingSegment,
   NineSlice,
-  Custom
+  Custom,
+  TransformStart,
+  TransformEnd
 };
 
 // Render primitive struct with union for different primitive data
@@ -139,14 +141,29 @@ struct RenderPrimitive {
   using CustomDrawFn = std::function<void(RectangleType)>;
 
   struct DrawContext {
-    // Screen pixels, the rect layout computed and hit testing uses. A
-    // design-unit widget does not get design units back here, because then
-    // the painter and the pointer would be looking at different boxes.
+    // The space to draw in. Without a matrix that's screen pixels, and a
+    // design-unit widget doesn't get design units back, because then the
+    // painter and the pointer would be looking at different boxes. With
+    // one it's layout space, and the callback already runs under the
+    // transform, so a 10px square in a 2x panel paints 20px without the
+    // callback knowing anything about it; screen_rect() is there for the
+    // painter that does need the screen box.
     RectangleType rect;
     float scale = 1.f; // Adaptive ui_scale, 1 otherwise
     // Screen pixels per design unit for this widget, so a painter's own
-    // insets can stay in the units the box was written in.
+    // insets can stay in the units the box was written in. This is the
+    // design stage's scale, before any transform below.
     float design_scale = 1.f;
+    // Layout to screen, for the callback that does need to know: one
+    // placing something in screen space, or handing a point back to game
+    // code. Identity when nothing transformed the widget.
+    Transform2D transform{};
+    [[nodiscard]] Vector2Type to_screen(Vector2Type p) const {
+      return transform.map(p);
+    }
+    [[nodiscard]] RectangleType screen_rect() const {
+      return transform.bounds(rect);
+    }
   };
   using CustomDrawContextFn = std::function<void(const DrawContext &)>;
 
@@ -315,6 +332,14 @@ struct RenderPrimitive {
       float rot_center_x;
       float rot_center_y;
     } nine_slice;
+
+    struct {
+      // Inline rather than arena-held: nine floats fit in the union the
+      // text command already sets the size of.
+      float m[9];
+      const ClipMask *clips; // arena-held, like gradient stops
+      int clip_count;
+    } transform;
 
     struct {
       RectangleType rect;
@@ -503,6 +528,24 @@ public:
 
   static RenderPrimitive blend_end(int layer, EntityID entity_id = -1) {
     return RenderPrimitive(RenderPrimitiveType::BlendEnd, layer, entity_id);
+  }
+
+  // Everything until the matching end draws in layout coordinates under
+  // this matrix. The pair carries the entity's layer, so the stable
+  // layer sort can't move another widget's draws inside it.
+  static RenderPrimitive transform_start(const Transform2D &t, int layer,
+                                         EntityID entity_id = -1,
+                                         const ClipMask *clips = nullptr,
+                                         int clip_count = 0) {
+    RenderPrimitive cmd(RenderPrimitiveType::TransformStart, layer, entity_id);
+    for (int i = 0; i < 9; ++i)
+      cmd.data.transform.m[i] = t.m[i];
+    cmd.data.transform.clips = clips;
+    cmd.data.transform.clip_count = clip_count;
+    return cmd;
+  }
+  static RenderPrimitive transform_end(int layer, EntityID entity_id = -1) {
+    return RenderPrimitive(RenderPrimitiveType::TransformEnd, layer, entity_id);
   }
 
   static RenderPrimitive ring(float center_x, float center_y,
@@ -969,6 +1012,25 @@ public:
   void add_blend_end(int layer, EntityID entity_id = -1) {
     commands_.push_back(RenderPrimitive::blend_end(layer, entity_id));
   }
+  void add_transform_start(const Transform2D &t, int layer,
+                           EntityID entity_id = -1,
+                           std::span<const ClipMask> clips = {}) {
+    ClipMask *copy = nullptr;
+    if (!clips.empty()) {
+      copy = arena_->create_array_uninitialized<ClipMask>(clips.size());
+      if (!copy) {
+        log_arena_exhausted("clip masks", clips.size() * sizeof(ClipMask));
+        clips = {};
+      } else {
+        std::copy(clips.begin(), clips.end(), copy);
+      }
+    }
+    commands_.push_back(RenderPrimitive::transform_start(
+        t, layer, entity_id, copy, static_cast<int>(clips.size())));
+  }
+  void add_transform_end(int layer, EntityID entity_id = -1) {
+    commands_.push_back(RenderPrimitive::transform_end(layer, entity_id));
+  }
 
   // Add ring (for circular progress background)
   void add_ring(float center_x, float center_y, float inner_radius,
@@ -1186,6 +1248,7 @@ public:
     active_clip_.reset();
     active_blend_ = blend::current();
     active_shader_.reset();
+    active_masks_.clear();
     auto &active_clip = active_clip_;
     auto &active_blend = active_blend_;
     auto &active_shader = active_shader_;
@@ -1383,6 +1446,24 @@ public:
         i++;
         break;
 
+      case RenderPrimitiveType::TransformStart: {
+        Transform2D t;
+        for (int k = 0; k < 9; ++k)
+          t.m[k] = cmd.data.transform.m[k];
+        const std::span<const ClipMask> masks(
+            cmd.data.transform.clips,
+            static_cast<size_t>(std::max(cmd.data.transform.clip_count, 0)));
+        active_masks_.emplace_back(masks.begin(), masks.end());
+        push_transform(t, masks);
+        i++;
+        break;
+      }
+      case RenderPrimitiveType::TransformEnd:
+        if (!active_masks_.empty()) active_masks_.pop_back();
+        pop_transform();
+        i++;
+        break;
+
       case RenderPrimitiveType::Ring:
         render_ring(cmd);
         note_draw();
@@ -1408,7 +1489,7 @@ public:
               if (cmd.data.custom.fn_ctx && *cmd.data.custom.fn_ctx) {
                 (*cmd.data.custom.fn_ctx)(RenderPrimitive::DrawContext{
                     cmd.data.custom.rect, cmd.data.custom.scale,
-                    cmd.data.custom.design_scale});
+                    cmd.data.custom.design_scale, active_transform()});
                 note_draw();
               } else if (cmd.data.custom.fn && *cmd.data.custom.fn) {
                 (*cmd.data.custom.fn)(cmd.data.custom.rect);
@@ -1486,6 +1567,7 @@ private:
   std::optional<std::array<int, 4>> active_clip_;
   blend::Mode active_blend_ = blend::Mode::Alpha;
   std::optional<graphics::ShaderType> active_shader_;
+  std::vector<std::vector<ClipMask>> active_masks_;
   std::vector<DrawBoundary> boundary_records;
   std::set<std::string> seen_textures;
   size_t same_state_run = 0;
@@ -1504,6 +1586,8 @@ private:
     int layer = 0;
     std::string texture;
     std::array<float, 3> transform{0.f, 0.f, 0.f};
+    Transform2D matrix{};
+    std::vector<std::vector<ClipMask>> masks;
     bool opaque = false;
     std::optional<std::array<int, 4>> clip;
     std::uint64_t shader = 0;
@@ -1638,6 +1722,8 @@ private:
 #if AFTERHOURS_ENABLE_PROFILING
     Submission submission = current_submission;
     submission.clip = active_clip_;
+    submission.matrix = active_transform();
+    submission.masks = active_masks_;
     submission.shader = active_shader_
                             ? static_cast<std::uint64_t>(active_shader_->id)
                             : 0;
@@ -1664,7 +1750,27 @@ private:
           record.reasons = record.reasons | reason;
       };
       add(submission.texture != before.texture, DrawBoundaryReason::Texture);
-      add(submission.clip != before.clip, DrawBoundaryReason::Scissor);
+      const auto masks_differ = [&] {
+        const auto &a = submission.masks;
+        const auto &b = before.masks;
+        if (a.size() != b.size()) return true;
+        for (size_t i = 0; i < a.size(); ++i) {
+          if (a[i].size() != b[i].size()) return true;
+          for (size_t j = 0; j < a[i].size(); ++j) {
+            const auto &x = a[i][j];
+            const auto &y = b[i][j];
+            if (x.feather != y.feather || x.rect.x != y.rect.x ||
+                x.rect.y != y.rect.y || x.rect.width != y.rect.width ||
+                x.rect.height != y.rect.height)
+              return true;
+          }
+        }
+        return false;
+      };
+      // A feathered clip mask is still a clip, even though a shader
+      // applies it rather than the scissor.
+      add(submission.clip != before.clip || masks_differ(),
+          DrawBoundaryReason::Scissor);
       add(submission.shader != before.shader, DrawBoundaryReason::Shader);
       add(submission.blend != before.blend ||
               (submission.blend == blend::Mode::CustomSeparate &&
@@ -1672,7 +1778,8 @@ private:
           DrawBoundaryReason::Blend);
       add(submission.layer != before.layer, DrawBoundaryReason::Layer);
       add(submission.type != before.type, DrawBoundaryReason::Primitive);
-      add(submission.transform != before.transform,
+      add(submission.transform != before.transform ||
+              submission.matrix.m != before.matrix.m,
           DrawBoundaryReason::Transform);
       add(submission.opaque || before.opaque, DrawBoundaryReason::Opaque);
       if (!submission.texture.empty() &&

@@ -11,9 +11,9 @@
 // clips applied, so a scrolled list is judged by what shows rather than by
 // where its content would be.
 //
-// Rotation is the honest edge: rects here are the transform path's rects
-// (centre moved, size unrotated), so a 45-degree control is audited as the
-// box hit-testing starts from, not its true footprint.
+// Rects are screen bounds, so rotation, scale, skew, perspective and a
+// layout animation all audit as the box round what actually paints. A
+// feathered clip still clips to its box here; the soft edge is inside it.
 
 #include <algorithm>
 #include <cmath>
@@ -173,9 +173,7 @@ inline Report audit(Options options = {}) {
     RectangleType screen = cmp.rect();
     if (screen.width < 1.f || screen.height < 1.f)
       continue;
-    if (entity.has<HasUIModifiers>())
-      screen = entity.get<HasUIModifiers>().apply_modifier(screen);
-    screen = detail::apply_ancestor_transform(entity, screen);
+    screen = detail::screen_bounds(entity, screen);
 
     ElementBounds b;
     b.id = entity.id;
@@ -216,6 +214,10 @@ inline Report audit(Options options = {}) {
     if (auto [has_clip, clip] = detail::compute_intersected_clip_rect(entity);
         has_clip && visible)
       visible = detail_qa::intersection(*visible, clip);
+    for (const ClipMask &mask : detail::clip_masks(entity))
+      if (visible)
+        visible = detail_qa::intersection(
+            *visible, detail::screen_bounds(entity, mask.rect));
     if (visible)
       visible = detail_qa::intersection(*visible, viewport);
     b.visible = visible;
