@@ -17,6 +17,7 @@
 #endif
 #include "../logging.h"
 #include "../type_name.h"
+#include "../warn_once.h"
 #include "base_component.h"
 #include "entity.h"
 #include "entity_handle.h"
@@ -597,12 +598,9 @@ struct EntityCollection {
     if (it == singletonMap.end()) {
       // Warn once per component id, not every frame. A missing singleton is
       // queried per-frame and would otherwise flood the log.
-      static std::unordered_set<ComponentID> warned;
-      if (warned.insert(id).second) {
-        log_warn("Singleton map is missing value for component {} ({}). Did "
+      warn_once(id, "Singleton map is missing value for component {} ({}). Did "
                  "you register this component previously?",
                  id, name);
-      }
       return dummy_entity();
     }
     if (!it->second) {
