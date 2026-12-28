@@ -1049,13 +1049,18 @@ struct ModelLibrary {
 
   float release_grace_seconds = 5.f;
 
-  bool load_deferred(const char *filename, const char *name) {
-    return load_deferred(filename, name, std::nullopt);
-  }
-
   bool load_deferred(const char *filename, const char *name,
-                     graphics::ShaderType shader) {
-    return load_deferred(filename, name, std::optional(shader));
+                     std::optional<graphics::ShaderType> shader = std::nullopt) {
+    const ModelState current = state(name);
+    if (current == ModelState::RESIDENT || current == ModelState::PENDING) {
+      log_warn("ModelLibrary: '{}' is already {}, ignoring {}", name,
+               current == ModelState::RESIDENT ? "loaded" : "queued", filename);
+      return false;
+    }
+    remember(name, filename, shader);
+    known[name].failed = false;
+    queue.push_back(name);
+    return true;
   }
 
   // The first file always loads, or an oversize queue would wedge.
@@ -1195,20 +1200,6 @@ private:
     if (auto parsed = gltf_bounds_from_file(filename.c_str()))
       entry.bounds = Bounds{{parsed->min[0], parsed->min[1], parsed->min[2]},
                             {parsed->max[0], parsed->max[1], parsed->max[2]}};
-  }
-
-  bool load_deferred(const char *filename, const char *name,
-                     std::optional<graphics::ShaderType> shader) {
-    const ModelState current = state(name);
-    if (current == ModelState::RESIDENT || current == ModelState::PENDING) {
-      log_warn("ModelLibrary: '{}' is already {}, ignoring {}", name,
-               current == ModelState::RESIDENT ? "loaded" : "queued", filename);
-      return false;
-    }
-    remember(name, filename, shader);
-    known[name].failed = false;
-    queue.push_back(name);
-    return true;
   }
 };
 
