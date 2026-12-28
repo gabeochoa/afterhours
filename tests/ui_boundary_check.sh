@@ -17,4 +17,16 @@ if grep -rn -E '#include.*(animation|ui_motion)' src/plugins/ui/rendering.h; the
   echo "ui boundary violated: rendering includes animation" >&2
   exit 1
 fi
+# fmt only in translation (named args).
+fmt_users=$(grep -rln -E '#include.*fmt/|fmt::' src || true)
+case "$fmt_users" in
+  *src/plugins/translation.h*) ;;
+  *) echo "ui boundary check scanned no fmt users; refusing a vacuous pass" >&2; exit 1 ;;
+esac
+unexpected=$(printf '%s\n' "$fmt_users" | grep -v '^src/plugins/translation\.h$' || true)
+if [ -n "$unexpected" ]; then
+  echo "ui boundary violated: fmt outside translation, use std::format:" >&2
+  printf '%s\n' "$unexpected" >&2
+  exit 1
+fi
 echo "ui boundary ok"
