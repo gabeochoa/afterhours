@@ -49,11 +49,11 @@ int main() {
     tone[i] = std::sin(2.f * PI * 440.f * static_cast<float>(i) / 44100.f) * 0.5f;
 
   check(!OwnedSound{}.valid(), "a default sound holds nothing");
-  check(!OwnedSound::beep(0.f, 0.1f).valid(), "a beep with no frequency");
-  check(!OwnedSound::from_samples({}, 44100).valid(), "no samples, no sound");
+  check(!synth::beep(0.f, 0.1f).valid(), "a beep with no frequency");
+  check(!load_sound_from_samples({}, 44100).valid(), "no samples, no sound");
 
   {
-    OwnedSound beep = OwnedSound::beep(440.f, 0.1f);
+    OwnedSound beep = synth::beep(440.f, 0.1f);
     check(beep.valid(), "synth beep loads");
     check_count(1, "one sound in the engine");
     OwnedSound moved = std::move(beep);
@@ -72,8 +72,8 @@ int main() {
   check_count(0, "destruction after reset unloads nothing more");
 
   {
-    OwnedSound a = OwnedSound::from_samples(tone, 44100, 1);
-    OwnedSound b = OwnedSound::from_samples(tone, 44100, 1);
+    OwnedSound a = load_sound_from_samples(tone, 44100, 1);
+    OwnedSound b = load_sound_from_samples(tone, 44100, 1);
     check(a.valid() && b.valid(), "sample sounds load");
     check_count(2, "two sounds");
     b = std::move(a);
@@ -85,7 +85,7 @@ int main() {
   }
 
   {
-    OwnedSound source = OwnedSound::beep(220.f, 0.05f);
+    OwnedSound source = synth::beep(220.f, 0.05f);
     OwnedSound alias = OwnedSound::alias_of(source);
     check(alias.valid() && alias.alias, "an alias knows it's an alias");
     check_count(2, "source and alias");
@@ -122,7 +122,7 @@ int main() {
   sounds.unload_all();
   check(true, "unload_all twice doesn't free anything twice");
 
-  OwnedSound survivor = OwnedSound::beep(330.f, 0.05f);
+  OwnedSound survivor = synth::beep(330.f, 0.05f);
   check(survivor.valid(), "one more beep");
   afterhours::CloseAudioDevice();
   check(!afterhours::IsAudioDeviceReady(), "device closes first");
