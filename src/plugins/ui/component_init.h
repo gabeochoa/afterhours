@@ -361,16 +361,10 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
   lbl.text_x_offset = config.text_x_offset;
   lbl.text_y_offset = config.text_y_offset;
 
-  // Set explicit text color if specified via with_text_color()
-  if (config.text_color_usage == Theme::Usage::Custom &&
-      config.custom_text_color.has_value()) {
-    lbl.set_explicit_text_color(config.custom_text_color.value());
-  } else if (Theme::is_valid(config.text_color_usage)) {
-    lbl.set_explicit_text_color(
-        ctx.theme.from_usage(config.text_color_usage, config.disabled));
-  } else {
+  if (const auto explicit_color = config.explicit_text_color(ctx.theme))
+    lbl.set_explicit_text_color(*explicit_color);
+  else
     lbl.clear_explicit_text_color();
-  }
 
   // Tokens become runs here, where the colour is resolved and the
   // pseudo-locale has already had its say, so a doubled or mirrored
