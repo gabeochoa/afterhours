@@ -55,20 +55,17 @@ struct Bundle {
     return false;
   }
   [[nodiscard]] std::uint64_t signature() const {
-    std::uint64_t h = CORE_HASH_OFFSET_BASIS;
-    auto mix = [&](std::string_view s) {
-      for (char c : s) {
-        h ^= static_cast<unsigned char>(c);
-        h *= CORE_HASH_PRIME;
-      }
-      h ^= 0xff;
-      h *= CORE_HASH_PRIME;
+    std::string names;
+    const auto add = [&](std::string_view s) {
+      names += s;
+      names.push_back(static_cast<char>(0xff));
     };
     for (const auto &part : parts) {
-      mix(part.name);
-      for (const auto &field : part.fields) mix(field);
+      add(part.name);
+      for (const auto &field : part.fields) add(field);
     }
-    return h;
+    return core_hash({reinterpret_cast<const std::uint8_t *>(names.data()),
+                      names.size()});
   }
 };
 

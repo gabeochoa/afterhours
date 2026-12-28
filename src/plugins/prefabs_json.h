@@ -1,5 +1,6 @@
 #pragma once
 
+#include <format>
 #include <functional>
 #include <map>
 #include <set>
@@ -42,7 +43,7 @@ struct Catalog {
     entry.make = [name, table](const Json &doc, ComponentSpec &out,
                                std::string &error) {
       if (!doc.is_object()) {
-        error = "component '" + name + "' is not an object";
+        error = std::format("component '{}' is not an object", name);
         return false;
       }
       T probe{};
@@ -52,11 +53,11 @@ struct Catalog {
         for (const auto &f : table)
           if (f.name == key) field = &f;
         if (!field) {
-          error = "component '" + name + "' has no field '" + key + "'";
+          error = std::format("component '{}' has no field '{}'", name, key);
           return false;
         }
         if (!field->set(probe, raw)) {
-          error = "field '" + name + "." + key + "' has the wrong type";
+          error = std::format("field '{}.{}' has the wrong type", name, key);
           return false;
         }
         assignments.push_back(
@@ -84,23 +85,23 @@ inline bool resolve(const std::string &name, const Json &doc,
   if (done.contains(name))
     return true;
   if (!visiting.insert(name).second) {
-    error = "prefab '" + name + "' includes itself";
+    error = std::format("prefab '{}' includes itself", name);
     return false;
   }
   const Json spec = doc.at(name);
   if (!spec.is_object()) {
-    error = "prefab '" + name + "' is not an object";
+    error = std::format("prefab '{}' is not an object", name);
     return false;
   }
   Bundle bundle;
   if (spec.contains("includes")) {
     if (!spec.at("includes").is_array()) {
-      error = "prefab '" + name + "': includes is not an array";
+      error = std::format("prefab '{}': includes is not an array", name);
       return false;
     }
     for (const Json &entry : spec.at("includes").array_values()) {
       if (!entry.is_string()) {
-        error = "prefab '" + name + "': an include is not a name";
+        error = std::format("prefab '{}': an include is not a name", name);
         return false;
       }
       const std::string included = entry.template get<std::string>();
@@ -111,26 +112,26 @@ inline bool resolve(const std::string &name, const Json &doc,
       } else if (auto known = registry.bundle_of(included)) {
         bundle.add(*known);
       } else {
-        error = "prefab '" + name + "' includes unknown '" + included + "'";
+        error = std::format("prefab '{}' includes unknown '{}'", name, included);
         return false;
       }
     }
   }
   if (spec.contains("components")) {
     if (!spec.at("components").is_object()) {
-      error = "prefab '" + name + "': components is not an object";
+      error = std::format("prefab '{}': components is not an object", name);
       return false;
     }
     for (const auto &[component_name, raw] : spec.at("components").items()) {
       const auto it = catalog.entries.find(component_name);
       if (it == catalog.entries.end()) {
-        error = "prefab '" + name + "' uses uncatalogued component '" +
-                component_name + "'";
+        error = std::format("prefab '{}' uses uncatalogued component '{}'",
+                            name, component_name);
         return false;
       }
       ComponentSpec made;
       if (!it->second.make(raw, made, error)) {
-        error = "prefab '" + name + "': " + error;
+        error = std::format("prefab '{}': {}", name, error);
         return false;
       }
       bundle.add(std::move(made));
