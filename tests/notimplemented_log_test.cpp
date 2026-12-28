@@ -145,6 +145,10 @@ int main() {
         begin.once(0.f);
       },
       "camera::BeginCameraMode");
+  check(afterhours::camera::View2D{}.world_to_screen({0.f, 0.f}).x == 0.f,
+        "camera maths works with nothing to draw with");
+  check_once([] { afterhours::camera::begin(afterhours::camera::View2D{}); },
+             "camera::begin");
 
   check_once([] { afterhours::window_manager::set_window_size(800, 600); },
              "window_manager::set_window_size");

@@ -111,6 +111,8 @@ inline Vector2Type get_world_to_screen(Vector3Type pos, Camera3D cam) {
 }
 
 inline MeshType upload_mesh(const CpuMesh &cpu) {
+  if (!detail_3d::mesh_uploadable(cpu, false))
+    return MeshType{};
   const std::uint32_t id = detail_mesh::next_id()++;
   detail_mesh::registry()[id] = std::make_shared<CpuMesh>(cpu);
   return MeshType{id};
@@ -121,6 +123,15 @@ inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
   detail_mesh::record_at("mesh",
                          Vector3Type{transform.m12, transform.m13, transform.m14},
                          tint);
+}
+
+// Recorded like a whole mesh; the registry keeps the real CpuMesh, so a
+// test can still read its colours and triangle count back.
+inline void draw_mesh_triangles(MeshType &mesh, MatrixType transform,
+                                Color tint, int triangle_count) {
+  if (triangle_count <= 0)
+    return;
+  draw_mesh(mesh, transform, tint);
 }
 
 inline BoundingBoxType get_mesh_bounding_box(MeshType &mesh) {

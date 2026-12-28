@@ -213,6 +213,7 @@ ALL_TESTS := \
 	shader_uniforms_test \
 	element_shader_test \
 	element_shader_none_test \
+	camera2d_test \
 	shader_fallback_test \
 	shader_files_test \
 	e2e_shader_commands_test \
@@ -224,6 +225,7 @@ ALL_TESTS := \
 	rounded_corners_test \
 	rounded_outline_mask_test \
 	viewport_test \
+	resolution_state_test \
 	coord_conversion_test \
 	grid_test \
 	pathfinding_provider_test \
@@ -311,6 +313,7 @@ lighting_zones_test \
 	dialog_test \
 	escape_owner_test \
 	modal_centering_test \
+	immediate_modal_test \
 	dump_ui_test \
 	accessibility_test \
 	scroll_anchor_test \
@@ -349,6 +352,7 @@ lighting_zones_test \
 	texture_raii_test \
 	cpu_image_test \
 	mesh3d_test \
+	cpu_mesh_colors_test \
 	audio_engine_test \
 	graphics_window_test \
 	files_misc_test \
@@ -414,6 +418,7 @@ lighting_zones_test \
 	pagination_test \
 	random_engine_test \
 	math_noise_helpers_test \
+	noise_test \
 	render_order_test \
 	draw_over_test \
 	imm_draw_order_test \
@@ -453,6 +458,7 @@ lighting_zones_test \
 	lod_test \
 	mesh_decimate_test \
 	blob_shadow_test \
+	juice_2d_test \
 	world_label_test \
 	impostor_atlas_test \
 	render_view_test \
@@ -517,6 +523,7 @@ ALL_TESTS += sokol_capture_test
 ALL_TESTS += camera_plugin_pixel_test
 ALL_TESTS += sokol_text_effects_pixel_test
 ALL_TESTS += sokol_geometry_test
+ALL_TESTS += sokol_camera2d_test
 ALL_TESTS += sokol_raw_draw_test
 ALL_TESTS += sokol_effect_uniforms_test
 ALL_TESTS += sokol_user_shader_test
@@ -603,6 +610,7 @@ RAYLIB_TESTS := \
 	render_capture_test \
 	texture_rgba_io_test \
 	presented_frame_test \
+	resolution_state_test \
 	resize_render_target_test \
 	triangle_winding_test \
 	bug_note_test \
@@ -610,6 +618,7 @@ RAYLIB_TESTS := \
 	user_shader_test \
 	shader_uniforms_test \
 	element_shader_test \
+	camera2d_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
 	clipboard_test \
@@ -630,6 +639,7 @@ RAYLIB_TESTS := \
 	dialog_test \
 	escape_owner_test \
 	modal_centering_test \
+	immediate_modal_test \
 	plugin_context_test \
 	dump_ui_test \
 	scroll_anchor_test \
@@ -688,7 +698,9 @@ RAYLIB_TESTS := \
 	effect_uniforms_test \
 	texture_raii_test \
 	cpu_image_test \
+	noise_test \
 	mesh3d_test \
+	cpu_mesh_colors_test \
 	audio_engine_test \
 	graphics_window_test \
 	files_misc_test \
@@ -751,6 +763,7 @@ $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/wheel_delta_kind_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test $(OUT)/input_activity_snapshot_test $(OUT)/e2e_gamepad_test $(OUT)/form_binding_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/immediate_modal_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/e2e_right_hold_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/e2e_script_info_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
 
@@ -856,6 +869,11 @@ $(OUT)/sokol_text_effects_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_text_effects_pixel_test: ../src/plugins/ui/text_effects.h ../src/plugins/ui/rendering.h text_effects_pixel_cases.h
 $(OUT)/text_effects_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_geometry_test: ../src/backends/sokol/drawing_helpers.h
+$(OUT)/sokol_camera2d_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_camera2d_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_camera2d_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_camera2d_test: ../src/plugins/camera.h camera2d_cases.h
+$(OUT)/camera2d_test: ../src/plugins/camera.h camera2d_cases.h
 $(OUT)/sokol_raw_draw_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_raw_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_raw_draw_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
