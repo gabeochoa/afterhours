@@ -66,13 +66,35 @@ struct window_manager : developer::Plugin {
   // Assign before the first frame to pick a different size.
   inline static Resolution headless_resolution{1280, 720};
 
+  // DPI describes the display, not the window; Windows screen size is physical.
+  static int logical_render_axis(int render, int screen, float dpi,
+                                 bool screen_is_physical) {
+    if (render <= 0)
+      return render;
+    if (screen_is_physical || screen <= 0)
+      return static_cast<int>(std::round(render / std::max(1.0f, dpi)));
+    return std::min(render, screen);
+  }
+  static Resolution logical_render_size(int render_w, int render_h,
+                                        int screen_w, int screen_h,
+                                        float dpi_x, float dpi_y) {
+#if defined(_WIN32)
+    constexpr bool physical = true;
+#else
+    constexpr bool physical = false;
+#endif
+    return {logical_render_axis(render_w, screen_w, dpi_x, physical),
+            logical_render_axis(render_h, screen_h, dpi_y, physical)};
+  }
+
 #ifdef AFTER_HOURS_USE_RAYLIB
   static Resolution fetch_current_resolution() {
     const auto scale = raylib::GetWindowScaleDPI();
-    const float rw =
-        static_cast<float>(raylib::GetRenderWidth()) / std::max(1.0f, scale.x);
-    const float rh =
-        static_cast<float>(raylib::GetRenderHeight()) / std::max(1.0f, scale.y);
+    const Resolution logical = logical_render_size(
+        raylib::GetRenderWidth(), raylib::GetRenderHeight(),
+        raylib::GetScreenWidth(), raylib::GetScreenHeight(), scale.x, scale.y);
+    const float rw = static_cast<float>(logical.width);
+    const float rh = static_cast<float>(logical.height);
 
     if (rw <= 0.f || rh <= 0.f) {
       warn_once(0, "window reported a {}x{} render size, so layout has "
