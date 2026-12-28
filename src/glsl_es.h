@@ -8,6 +8,8 @@
 #include <string_view>
 #include <vector>
 
+#include "string_helpers.h"
+
 namespace afterhours::glsl {
 
 enum struct Stage { Vertex, Fragment };
@@ -54,13 +56,6 @@ template <typename Fn> std::string map_tokens(std::string_view in, Fn fn) {
   return out;
 }
 
-inline std::string_view trim(std::string_view s) {
-  while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front())))
-    s.remove_prefix(1);
-  while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())))
-    s.remove_suffix(1);
-  return s;
-}
 }
 
 inline Transformed to_es300(std::string_view source, Stage stage) {
@@ -77,7 +72,7 @@ inline Transformed to_es300(std::string_view source, Stage stage) {
   }
   if (!source.substr(at).starts_with("#version")) return result;
   const auto line_end = source.find('\n', at);
-  const std::string_view line = detail::trim(
+  const std::string_view line = trim(
       source.substr(at, (line_end == std::string_view::npos ? source.size()
                                                              : line_end) - at));
   if (line.find(" es") != std::string_view::npos ||
@@ -85,7 +80,7 @@ inline Transformed to_es300(std::string_view source, Stage stage) {
     return result;
   int version = 0;
   {
-    std::string_view rest = detail::trim(line.substr(8));
+    std::string_view rest = trim(line.substr(8));
     for (const char c : rest) {
       if (!std::isdigit(static_cast<unsigned char>(c))) break;
       version = version * 10 + (c - '0');
@@ -106,7 +101,7 @@ inline Transformed to_es300(std::string_view source, Stage stage) {
     const auto end = body.find('\n', i);
     const auto stop = end == std::string_view::npos ? body.size() : end + 1;
     const std::string_view raw = body.substr(i, stop - i);
-    const std::string_view text = detail::trim(raw);
+    const std::string_view text = trim(raw);
     if (text.starts_with("#extension")) {
       result.problems.push_back("dropped " + std::string(text));
     } else {
