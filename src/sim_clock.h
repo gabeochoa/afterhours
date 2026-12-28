@@ -5,6 +5,8 @@
 #include <optional>
 #include <string_view>
 
+#include "core/hash.h"
+
 namespace afterhours {
 namespace deterministic_clock {
 
@@ -15,15 +17,6 @@ inline uint64_t splitmix64(uint64_t x) {
     x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
     x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
     return x ^ (x >> 31);
-}
-
-inline uint64_t hash_label(std::string_view label) {
-    uint64_t h = 14695981039346656037ULL;
-    for (unsigned char c : label) {
-        h ^= c;
-        h *= 1099511628211ULL;
-    }
-    return h;
 }
 
 using BackendSeedFn = void (*)(unsigned int);
@@ -72,7 +65,7 @@ struct Clock {
         return detail::splitmix64(*seed_value ^ salt);
     }
     std::optional<uint64_t> try_seed_for(std::string_view label) const {
-        return try_seed_for(detail::hash_label(label));
+        return try_seed_for(core_hash(label));
     }
 
     uint64_t seed_for(uint64_t salt) const {
@@ -80,7 +73,7 @@ struct Clock {
             detail::splitmix64(1337ULL ^ salt));
     }
     uint64_t seed_for(std::string_view label) const {
-        return seed_for(detail::hash_label(label));
+        return seed_for(core_hash(label));
     }
 };
 
