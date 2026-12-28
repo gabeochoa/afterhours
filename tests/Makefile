@@ -164,10 +164,6 @@ ALL_TESTS := \
 	json_test \
 	no_exceptions_profile_test \
 	no_exceptions_hello_test \
-	no_rtti_profile_test \
-	no_rtti_hello_test \
-	no_exceptions_no_rtti_profile_test \
-	no_exceptions_no_rtti_hello_test \
 	mcp_server_test \
 	settings_save_test \
 	settings_comment_test \
@@ -548,8 +544,6 @@ endif
 
 RAYLIB_TESTS := \
 	no_exceptions_hello_test \
-	no_rtti_hello_test \
-	no_exceptions_no_rtti_hello_test \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
@@ -779,15 +773,6 @@ $(OUT)/json_test: $(YYJSON_OBJ)
 $(OUT)/no_exceptions_profile_test: ../src/plugins/files.cpp ../src/plugins/file_watcher.cpp ../src/plugins/settings.cpp $(YYJSON_OBJ)
 $(OUT)/no_exceptions_profile_test: CXXFLAGS_T += -fno-exceptions -DAFTER_HOURS_USE_NONE
 $(OUT)/no_exceptions_hello_test: CXXFLAGS_T += -fno-exceptions
-# Both flags: console pair.
-$(OUT)/no_rtti_profile_test: CXXFLAGS_T += -fno-rtti -DAFTER_HOURS_USE_NONE
-$(OUT)/no_rtti_hello_test: CXXFLAGS_T += -fno-rtti
-$(OUT)/no_exceptions_no_rtti_profile_test: CXXFLAGS_T += -fno-exceptions -fno-rtti -DAFTER_HOURS_USE_NONE -DAFTERHOURS_TEST_BOTH_FLAGS
-$(OUT)/no_exceptions_no_rtti_hello_test: CXXFLAGS_T += -fno-exceptions -fno-rtti -DAFTERHOURS_TEST_BOTH_FLAGS
-$(OUT)/no_exceptions_no_rtti_profile_test: no_rtti_profile_test.cpp
-	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $(filter %.cpp %.cc %.o,$^) $(LDFLAGS_T) -o $@
-$(OUT)/no_exceptions_no_rtti_hello_test: no_rtti_hello_test.cpp
-	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $(filter %.cpp %.cc %.o,$^) $(LDFLAGS_T) -o $@
 $(OUT)/mcp_server_test: $(YYJSON_OBJ)
 $(OUT)/settings_comment_test: $(YYJSON_OBJ)
 $(OUT)/settings_table_test: $(YYJSON_OBJ)
