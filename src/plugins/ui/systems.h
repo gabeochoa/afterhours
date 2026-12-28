@@ -993,6 +993,10 @@ struct HandleClicks : SystemWithUIContext<ui::HasClickListener> {
     if (is_disabled(entity))
       return;
 
+    // Inert blocks focused WidgetPress too.
+    if (detail::in_inert_subtree(entity))
+      return;
+
     // No hit test here: ResolveHitTarget has already picked the single
     // topmost element and pointed both hot and active at it, so
     // mouse_activates below is true for that element and nothing else.
