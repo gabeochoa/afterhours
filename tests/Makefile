@@ -475,6 +475,7 @@ lighting_zones_test \
 	small_components_test \
 	text_area_test \
 	text_area_wrap_cache_test \
+	anchored_ranges_test \
 	text_input_test \
 	text_input_on_submit_test \
 	toast_test \
