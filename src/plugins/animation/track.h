@@ -387,26 +387,26 @@ template <typename T> struct Track {
     float delay = 0.f;
   };
 
-  T value() const { return C::from(unpad(core.value())); }
+  T value() const { return C::from(resized<Vec>(core.value())); }
   T value_or(T fallback) const { return core.started() ? value() : fallback; }
   bool started() const { return core.started(); }
   float elapsed() const { return core.elapsed(); }
-  T target() const { return C::from(unpad(core.target())); }
+  T target() const { return C::from(resized<Vec>(core.target())); }
   bool active() const { return core.active(); }
   bool reversed() const { return core.reversed(); }
 
   Track &from(T v) {
-    core.from(pad(C::to(v)));
+    core.from(resized<typename Core::Vec>(C::to(v)));
     return *this;
   }
 
   Track &to(T v, Mode mode = Spring{}) {
-    core.to(pad(C::to(v)), std::move(mode));
+    core.to(resized<typename Core::Vec>(C::to(v)), std::move(mode));
     return *this;
   }
 
   Track &then(T v, Mode mode = Spring{}) {
-    core.then(pad(C::to(v)), std::move(mode));
+    core.then(resized<typename Core::Vec>(C::to(v)), std::move(mode));
     return *this;
   }
 
@@ -458,15 +458,8 @@ template <typename T> struct Track {
 private:
   using Core = detail::TrackCore<(N <= 4 ? 4 : N)>;
 
-  static typename Core::Vec pad(Vec v) {
-    typename Core::Vec out{};
-    for (size_t i = 0; i < N; ++i)
-      out[i] = v[i];
-    return out;
-  }
-
-  static Vec unpad(const typename Core::Vec &v) {
-    Vec out{};
+  template <typename Out, typename In> static Out resized(const In &v) {
+    Out out{};
     for (size_t i = 0; i < N; ++i)
       out[i] = v[i];
     return out;
