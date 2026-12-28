@@ -167,20 +167,11 @@ public:
 
 class Pool {
   jobs::Pool pool_;
-  std::thread::id owner_ = std::this_thread::get_id();
   uint64_t session_ = 1;
   std::vector<std::shared_ptr<detail::Control>> live_;
   bool shut_down_ = false;
   Time draining_at_{};
   DrainResult *draining_ = nullptr;
-
-  void require_owner(const char *what) const {
-    if (std::this_thread::get_id() == owner_) return;
-    log_error("jobs::typed::Pool::{} called off the thread that created "
-              "the pool",
-              what);
-    std::abort();
-  }
 
   void prune() {
     std::erase_if(live_, [](const auto &control) {
@@ -212,7 +203,7 @@ public:
 
   // Retries drop here; in-pool stale results drop at drain.
   uint64_t begin_new_session() {
-    require_owner("begin_new_session");
+    pool_.require_owner("begin_new_session");
     if (shut_down_) return session_;
     session_++;
     for (const auto &control : live_) {
@@ -231,7 +222,7 @@ public:
   Result<Handle, Refusal> submit(std::string name, Work work, Deliver deliver,
                                  RetryPolicy policy = {},
                                  Priority priority = Priority::Foreground) {
-    require_owner("submit");
+    pool_.require_owner("submit");
     using WorkResult = std::invoke_result_t<Work &, std::stop_token>;
     using T = typename detail::result_traits<WorkResult>::value;
     using E = typename detail::result_traits<WorkResult>::error;
@@ -358,7 +349,7 @@ public:
 
   // No delivery promised, not a stopped worker; shutdown waits.
   void cancel(const Handle &handle) {
-    require_owner("cancel");
+    pool_.require_owner("cancel");
     auto control = handle.control_;
     if (!control || is_terminal(control->state.load())) return;
     const bool in_pool = control->in_pool;
@@ -370,7 +361,7 @@ public:
 
   // Backoff from now; callbacks may submit/cancel/pump, not drain.
   DrainResult drain(Time now) {
-    require_owner("drain");
+    pool_.require_owner("drain");
     if (draining_) {
       log_error("jobs::typed::Pool::drain called from a delivery callback");
       std::abort();
@@ -385,7 +376,7 @@ public:
   }
 
   PumpResult pump(Time now) {
-    require_owner("pump");
+    pool_.require_owner("pump");
     PumpResult result;
     if (shut_down_) return result;
     std::vector<std::shared_ptr<detail::Control>> due;
@@ -406,7 +397,7 @@ public:
 
   void shutdown() {
     if (shut_down_) return;
-    require_owner("shutdown");
+    pool_.require_owner("shutdown");
     shut_down_ = true;
     for (const auto &control : live_)
       if (!is_terminal(control->state.load()))

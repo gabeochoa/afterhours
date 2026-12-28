@@ -84,13 +84,6 @@ class Pool {
     }
   }
 
-  void require_owner(const char *what) const {
-    if (std::this_thread::get_id() == owner) return;
-    log_error("jobs::Pool::{} called off the thread that created the pool",
-              what);
-    std::abort();
-  }
-
 public:
   Pool(size_t threads, size_t queue_capacity)
       : running(threads), capacity(queue_capacity),
@@ -107,6 +100,14 @@ public:
   Pool(const Pool &) = delete;
   Pool &operator=(const Pool &) = delete;
   ~Pool() { shutdown(); }
+
+  // Wrappers that own a Pool check the same thread this one does.
+  void require_owner(const char *what) const {
+    if (std::this_thread::get_id() == owner) return;
+    log_error("jobs::Pool::{} called off the thread that created the pool",
+              what);
+    std::abort();
+  }
 
   template <class Work, class Deliver>
   std::optional<JobId> submit(Work work, Deliver deliver,
