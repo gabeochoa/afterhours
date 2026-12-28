@@ -615,19 +615,32 @@ inline bool check_collision_circle_rec(const Vector2Type center,
   return dx * dx + dy * dy <= radius * radius;
 }
 
+namespace detail {
+inline float segment_distance_sq(Vector2Type point, Vector2Type p1,
+                                 Vector2Type p2) {
+  const float dx = p2.x - p1.x, dy = p2.y - p1.y;
+  const float len_sq = dx * dx + dy * dy;
+  float t = len_sq > 0.f
+                ? ((point.x - p1.x) * dx + (point.y - p1.y) * dy) / len_sq
+                : 0.f;
+  t = std::clamp(t, 0.f, 1.f);
+  const float nx = p1.x + t * dx - point.x;
+  const float ny = p1.y + t * dy - point.y;
+  return nx * nx + ny * ny;
+}
+} // namespace detail
+
+// Strict < matches raylib's boundary; raylib's own call truncates to int.
+inline bool check_collision_point_line(Vector2Type point, Vector2Type p1,
+                                       Vector2Type p2, float threshold) {
+  return detail::segment_distance_sq(point, p1, p2) < threshold * threshold;
+}
+
 inline bool check_collision_circle_line(const Vector2Type center,
                                         const float radius,
                                         const Vector2Type p1,
                                         const Vector2Type p2) {
-  const float dx = p2.x - p1.x, dy = p2.y - p1.y;
-  const float len_sq = dx * dx + dy * dy;
-  float t = len_sq > 0.f
-                ? ((center.x - p1.x) * dx + (center.y - p1.y) * dy) / len_sq
-                : 0.f;
-  t = std::clamp(t, 0.f, 1.f);
-  const float nx = p1.x + t * dx - center.x;
-  const float ny = p1.y + t * dy - center.y;
-  return nx * nx + ny * ny <= radius * radius;
+  return detail::segment_distance_sq(center, p1, p2) <= radius * radius;
 }
 
 inline bool check_collision_point_triangle(const Vector2Type point,
