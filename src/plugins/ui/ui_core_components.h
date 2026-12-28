@@ -370,9 +370,13 @@ struct UIComponent : BaseComponent {
 struct FontManager final : BaseComponent {
   std::string active_font = UIComponent::DEFAULT_FONT;
   std::map<std::string, Font> fonts;
+  // Mutable: renderers hold the manager const; the render pass is one thread.
+  mutable TextFitCache fit_cache;
 
   // Memo goes whole (generation retires wraps); first loads keep all.
   void invalidate_measurements_for(const std::string &font_name) {
+    // Even first load: fits may name a fallback face.
+    fit_cache.invalidate_font(font_name);
     if (!fonts.contains(font_name))
       return;
     measure_memo::invalidate();

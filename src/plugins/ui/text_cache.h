@@ -7,8 +7,11 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <bit>
+#include <optional>
 
 #include "../../byte_cache.h"
+#include "../../core/hash.h"
 #include "../../developer.h"
 #include "../../ecs.h"
 
@@ -219,6 +222,102 @@ private:
       }
     }
   }
+};
+
+// On FontManager, not shared: the renderer may measure another manager.
+class TextFitCache {
+public:
+  static constexpr size_t MAX_ENTRIES = 512;
+
+  // Exact floats; quantising served one box's lines for another (#292).
+  struct Question {
+    std::string_view text;
+    std::string_view font_name;
+    float max_width = 0.f;
+    float max_height = 0.f;
+    float extra_spacing = 0.f;
+    float scale_x = 1.f;
+    float backend_scale = 1.f;
+    int overflow = 0;
+    uint64_t generation = 0;
+  };
+  struct Answer {
+    float font_size = 0.f;
+    bool text_fits = true;
+    Vector2Type text_size{0.f, 0.f};
+  };
+
+  std::optional<Answer> lookup(const Question &q) {
+    const Entry *entry = cache_.get(hash_of(q));
+    if (!entry || !same(entry->question, q))
+      return std::nullopt;
+    hits_++;
+    return entry->answer;
+  }
+
+  void store(const Question &q, Answer answer) {
+    cache_.put(hash_of(q),
+               Entry{Owned{std::string(q.text), std::string(q.font_name),
+                           q.max_width, q.max_height, q.extra_spacing,
+                           q.scale_x, q.backend_scale, q.overflow,
+                           q.generation},
+                     answer});
+  }
+
+  size_t invalidate_font(std::string_view font_name) {
+    return cache_.erase_if([&](uint64_t, const Entry &entry) {
+      return entry.question.font_name == font_name;
+    });
+  }
+
+  void clear() { cache_.clear(); }
+  [[nodiscard]] size_t size() const { return cache_.size(); }
+  [[nodiscard]] uint64_t hits() const { return hits_; }
+
+private:
+  struct Owned {
+    std::string text;
+    std::string font_name;
+    float max_width, max_height, extra_spacing, scale_x, backend_scale;
+    int overflow;
+    uint64_t generation;
+  };
+  struct Entry {
+    Owned question;
+    Answer answer;
+  };
+
+  // Stored question decides the hit, so a hash collision is a miss.
+  static bool same(const Owned &a, const Question &q) {
+    return a.text == q.text && a.font_name == q.font_name &&
+           a.max_width == q.max_width && a.max_height == q.max_height &&
+           a.extra_spacing == q.extra_spacing && a.scale_x == q.scale_x &&
+           a.backend_scale == q.backend_scale && a.overflow == q.overflow &&
+           a.generation == q.generation;
+  }
+  static uint64_t hash_of(const Question &q) {
+    uint64_t h = CORE_HASH_OFFSET_BASIS;
+    const auto mix = [&h](uint64_t v) {
+      h ^= v;
+      h *= CORE_HASH_PRIME;
+    };
+    for (unsigned char c : q.text)
+      mix(c);
+    mix(0xff);
+    for (unsigned char c : q.font_name)
+      mix(c);
+    for (float f : {q.max_width, q.max_height, q.extra_spacing, q.scale_x,
+                    q.backend_scale})
+      mix(std::bit_cast<uint32_t>(f));
+    mix(static_cast<uint64_t>(q.overflow));
+    mix(q.generation);
+    return h;
+  }
+
+  // One unit per entry, like TextMeasureCache above.
+  ByteCache<uint64_t, Entry> cache_{MAX_ENTRIES,
+                                    [](const Entry &) { return size_t{1}; }};
+  uint64_t hits_ = 0;
 };
 
 } // namespace ui

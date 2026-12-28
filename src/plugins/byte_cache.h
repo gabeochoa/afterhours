@@ -99,6 +99,19 @@ public:
     return true;
   }
 
+  // pred(key, value); for dropping a family, like one font's entries.
+  template <typename Pred> std::size_t erase_if(Pred pred) {
+    std::size_t dropped = 0;
+    for (auto it = lru_list.begin(); it != lru_list.end();) {
+      if (!pred(it->key, it->value)) { ++it; continue; }
+      accounted -= it->cost;
+      index.erase(it->key);
+      it = lru_list.erase(it);
+      ++dropped;
+    }
+    return dropped;
+  }
+
   void clear() {
     lru_list.clear();
     index.clear();

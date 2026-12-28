@@ -774,10 +774,28 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
         .text_fits = false,
     };
   }
-  // TODO add some caching here?
-
   float font_size;
   bool text_fits;
+
+  float backend_scale = 1.f;
+#ifdef AFTER_HOURS_SOKOL
+  backend_scale = graphics::metal_detail::dpi_scale();
+#endif
+  const TextFitCache::Question fit_question{
+      text, fm.active_font, max_text_size.x, max_text_size.y, extra_spacing,
+      effects.scale_x(), backend_scale, static_cast<int>(text_overflow),
+      measure_memo::generation()};
+  const bool cacheable = explicit_font_size <= 0.f &&
+                         std::isfinite(max_text_size.x) &&
+                         std::isfinite(max_text_size.y) &&
+                         std::isfinite(extra_spacing) &&
+                         std::isfinite(fit_question.scale_x);
+  const auto cached_fit =
+      cacheable ? fm.fit_cache.lookup(fit_question) : std::nullopt;
+  if (cached_fit) {
+    font_size = cached_fit->font_size;
+    text_fits = cached_fit->text_fits;
+  }
 
   // "Does it fit" has to be asked of the layout the text will actually be
   // drawn as. A wrapping or hard-broken label measured as one long line is
@@ -870,7 +888,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
       }
     }
 #endif
-  } else {
+  } else if (!cached_fit) {
     // Use binary search to find largest font size that fits
     float low = MIN_FONT_SIZE;
     float high = std::min(max_text_size.y, 200.f); // Cap at reasonable max
@@ -917,9 +935,16 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   // Measure with final font size for accurate positioning. The height
   // stays the face's own even under a pinned row: glyphs centre in the box
   // by where they actually are, while the row says what they occupy.
-  Vector2Type text_size =
-      measure_text(font, text.c_str(), font_size, 1.f + extra_spacing);
-  text_size.x *= effects.scale_x();
+  Vector2Type text_size;
+  if (cached_fit) {
+    text_size = cached_fit->text_size;
+  } else {
+    text_size =
+        measure_text(font, text.c_str(), font_size, 1.f + extra_spacing);
+    text_size.x *= effects.scale_x();
+    if (cacheable)
+      fm.fit_cache.store(fit_question, {font_size, text_fits, text_size});
+  }
 
   // Calculate the text position based on the alignment and margins
   Vector2Type position;
