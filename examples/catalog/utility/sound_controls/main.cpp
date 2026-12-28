@@ -13,22 +13,22 @@ int main() {
   }
   audio::SetMasterVolume(0.f);
 
-  audio::SoundType line = audio::synth::beep(220.f, 3.f);
-  audio::PlaySound(line);
-  audio::SetSoundPitch(line, 1.25f);
-  audio::SetSoundPan(line, 0.3f);
-  std::printf("playing: %d\n", audio::IsSoundPlaying(line));
+  audio::OwnedSound line = audio::synth::beep(220.f, 3.f);
+  audio::PlaySound(line.handle);
+  audio::SetSoundPitch(line.handle, 1.25f);
+  audio::SetSoundPan(line.handle, 0.3f);
+  std::printf("playing: %d\n", audio::IsSoundPlaying(line.handle));
 
-  audio::PauseSound(line);
-  std::printf("paused:  %d\n", audio::IsSoundPlaying(line));
-  audio::ResumeSound(line);
-  std::printf("resumed: %d\n", audio::IsSoundPlaying(line));
+  audio::PauseSound(line.handle);
+  std::printf("paused:  %d\n", audio::IsSoundPlaying(line.handle));
+  audio::ResumeSound(line.handle);
+  std::printf("resumed: %d\n", audio::IsSoundPlaying(line.handle));
 
-  audio::StopSound(line);
-  const bool stopped = !audio::IsSoundPlaying(line);
+  audio::StopSound(line.handle);
+  const bool stopped = !audio::IsSoundPlaying(line.handle);
   std::printf("skipped: %d\n", stopped);
 
-  audio::UnloadSound(line);
+  line.reset();
   audio::CloseAudioDevice();
   return stopped ? 0 : 1;
 }
