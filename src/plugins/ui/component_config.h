@@ -1336,6 +1336,16 @@ struct ComponentConfig {
   }
 
   bool has_nine_slice() const { return nine_slice_config.has_value(); }
+
+  // Frame art covers the edges, so text insets past it. Init and
+  // measurement share this, or a measured cell disagrees with the built one.
+  void apply_nine_slice_text_inset() {
+    if (!nine_slice_config.has_value() || text_inset.has_value())
+      return;
+    const NineSliceBorder &ns = nine_slice_config.value();
+    with_text_inset(static_cast<float>(std::max(ns.left, ns.right)),
+                    static_cast<float>(std::max(ns.top, ns.bottom)));
+  }
   bool has_icon() const {
     return icon_texture.has_value() && icon_source_rect.has_value();
   }
