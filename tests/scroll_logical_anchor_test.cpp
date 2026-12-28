@@ -1,5 +1,4 @@
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include "ui_test_harness.h"
 

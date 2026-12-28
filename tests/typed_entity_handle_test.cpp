@@ -14,7 +14,6 @@
 //   ./typed_entity_handle_test
 
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/ah.h>
 

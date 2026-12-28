@@ -5,7 +5,6 @@
 // box model produces -- otherwise every spacer in every windowed list is
 // quietly the wrong size and nothing fails to compile.
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/ah.h>
 #include <afterhours/src/plugins/ui/measure_config.h>
