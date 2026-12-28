@@ -97,6 +97,7 @@ ALL_TESTS := \
 	terminal_ui_test \
 	font_atlas_measure_test \
 	font_prewarm_test \
+	graphics_prewarm_raylib_test \
 	sokol_letter_spacing_test \
 	font_display_size_test \
 	font_points_test \
@@ -528,6 +529,7 @@ ALL_TESTS += capture_supersample_test
 ALL_TESTS += sokol_resize_test
 ALL_TESTS += sokol_multires_capture_test
 ALL_TESTS += sokol_headless_run_test
+ALL_TESTS += graphics_prewarm_test
 ALL_TESTS += web_metal_symbols_test
 ALL_TESTS += sokol_lazy_gl_test
 ALL_TESTS += sokol_include_order_test
@@ -973,6 +975,12 @@ $(OUT)/texture_usable_metal_test: texture_usable_test.cpp ../examples/web/sokol_
 
 $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/graphics_prewarm_test: graphics_prewarm_test.cpp ../examples/web/sokol_impl.cc ../src/graphics_common.h ../src/prewarm_draws.h ../src/backends/sokol/drawing_helpers.h
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\" -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
+
+$(OUT)/graphics_prewarm_raylib_test: graphics_prewarm_test.cpp ../src/graphics_common.h ../src/prewarm_draws.h ../src/backends/raylib/drawing_helpers.h
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\" $< $(LDFLAGS_RAYLIB) -o $@
 
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
