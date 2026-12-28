@@ -103,18 +103,6 @@ inline std::optional<RectangleType> intersection(RectangleType a,
     return std::nullopt;
   return r;
 }
-inline bool is_ancestor(EntityID maybe_ancestor, EntityID id) {
-  EntityID current = id;
-  for (int depth = 0; depth < 64 && current >= 0; ++depth) {
-    auto opt = UICollectionHolder::getEntityForID(current);
-    if (!opt.valid() || !opt.asE().has<UIComponent>())
-      return false;
-    current = opt.asE().get<UIComponent>().parent;
-    if (current == maybe_ancestor)
-      return true;
-  }
-  return false;
-}
 inline std::string rect_text(RectangleType r) {
   return std::format("({:.0f},{:.0f}) {:.0f}x{:.0f}", r.x, r.y, r.width,
                      r.height);
@@ -169,8 +157,8 @@ inline Report audit(Options options = {}) {
                     !entity.has<IsDisabled>() &&
                     !entity.has<IgnorePointerEvents>();
     b.tab_focusable = b.interactive && !cmp.skip_when_tabbing &&
-                      !entity.has_any<SkipWhenTabbing, DoesNotTakeFocus,
-                                      Inert>();
+                      !entity.has_any<SkipWhenTabbing, DoesNotTakeFocus>() &&
+                      !detail::in_inert_subtree(entity);
     b.opaque = entity.has<HasColor>() && entity.get<HasColor>().color().a >= 240;
 
     EntityID pid = cmp.parent;
@@ -180,8 +168,6 @@ inline Report audit(Options options = {}) {
         break;
       if (opt.asE().has_any<HasScrollView, HasClipChildren>())
         b.in_scroller = true;
-      if (opt.asE().has<Inert>())
-        b.tab_focusable = false;
       pid = opt.asE().get<UIComponent>().parent;
     }
 
@@ -264,8 +250,8 @@ inline Report audit(Options options = {}) {
       const ElementBounds &b = all[j];
       if (!b.visible || ignored(b) || allowed(a, b))
         continue;
-      if (detail_qa::is_ancestor(a.id, b.id) ||
-          detail_qa::is_ancestor(b.id, a.id))
+      if (detail::contains_in_subtree(a.id, b.id) ||
+          detail::contains_in_subtree(b.id, a.id))
         continue;
       auto shared = detail_qa::intersection(*a.visible, *b.visible);
       if (!shared || shared->width <= options.tolerance ||

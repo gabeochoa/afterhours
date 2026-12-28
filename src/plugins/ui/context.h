@@ -42,6 +42,23 @@ namespace afterhours {
 
 namespace ui {
 
+namespace detail {
+// Walks UP: the tree is cleared each frame, so a caller asking before it has
+// re-added its children would see an empty subtree. Bounded to avoid a hang.
+inline bool contains_in_subtree(EntityID ancestor, EntityID descendant) {
+  EntityID cur = descendant;
+  for (int depth = 0; depth < 64 && cur != -1; depth++) {
+    if (cur == ancestor)
+      return true;
+    OptEntity opt = UICollectionHolder::getEntityForID(cur);
+    if (!opt.has_value() || !opt.asE().template has<UIComponent>())
+      return false;
+    cur = opt.asE().template get<UIComponent>().parent;
+  }
+  return false;
+}
+} // namespace detail
+
 /// Every action name the UI plugin looks up. Apps supplying their own
 /// InputAction enum must define all of these; use this one unless you need UI
 /// actions fused with game bindings. Pinned by tests/setup_test.cpp.
@@ -423,20 +440,9 @@ template <typename InputAction> struct UIContext final : BaseComponent {
                        focus_set_line);
   }
 
-  // Walks UP: the tree is cleared each frame, so a caller asking before it has
-  // re-added its children would see an empty subtree. Bounded to avoid a hang.
   [[nodiscard]] bool contains_in_subtree(EntityID ancestor,
-                                         EntityID descendant) const {
-    EntityID cur = descendant;
-    for (int depth = 0; depth < 64 && cur != -1; depth++) {
-      if (cur == ancestor)
-        return true;
-      OptEntity opt = UICollectionHolder::getEntityForID(cur);
-      if (!opt.has_value() || !opt.asE().template has<UIComponent>())
-        return false;
-      cur = opt.asE().template get<UIComponent>().parent;
-    }
-    return false;
+                                          EntityID descendant) const {
+    return detail::contains_in_subtree(ancestor, descendant);
   }
 
   /// Mouse over this element or anything inside it. One global hot_id means a
