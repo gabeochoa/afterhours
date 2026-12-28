@@ -497,7 +497,8 @@ lighting_zones_test \
 	imm_hit_geometry_test \
 	component_config_header_test \
 	graphics_types_test \
-	host_types_test
+	host_types_test \
+	input_types_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
