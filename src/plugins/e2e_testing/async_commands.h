@@ -9,22 +9,26 @@
 #include <vector>
 
 #include "../async_registry.h"
-#include "pending_command.h"
+#include "command_registry.h"
 
 namespace afterhours::testing::async_commands {
 
 using Snapshot =
     std::function<std::optional<std::vector<async_registry::Status>>()>;
 
-struct HandleAsyncCommands : System<PendingE2ECommand> {
-  Snapshot snapshot;
-  explicit HandleAsyncCommands(Snapshot snapshot)
-      : snapshot(std::move(snapshot)) {}
+struct HandleAsyncCommands : CommandRegistry {
+  explicit HandleAsyncCommands(Snapshot snapshot) {
+    const auto handle = [snapshot = std::move(snapshot)](
+                            PendingE2ECommand &cmd, float) {
+      handle_async(snapshot, cmd);
+    };
+    on_cmd("expect_async_idle", handle);
+    on_cmd("expect_async_phase", handle);
+  }
 
-  void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
-    if (cmd.is_consumed() ||
-        (!cmd.is("expect_async_idle") && !cmd.is("expect_async_phase")))
-      return;
+private:
+  static void handle_async(const Snapshot &snapshot,
+                           PendingE2ECommand &cmd) {
     if (cmd.is("expect_async_phase") && !cmd.has_args(2)) {
       cmd.fail("expect_async_phase requires: <name> <phase>");
       return;
