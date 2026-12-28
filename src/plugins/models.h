@@ -89,6 +89,12 @@ struct LitShaderOptions {
   bool shadow_map = false;
 };
 
+#ifdef AFTER_HOURS_USE_RAYLIB
+// rlgl can't say whether culling is on. Declared rather than included: the
+// platform GL header differs everywhere this builds, this symbol doesn't.
+extern "C" unsigned char glIsEnabled(unsigned int);
+#endif
+
 // TODO: split this header by platform/backend.
 #ifdef AFTER_HOURS_USE_RAYLIB
 using ModelType = raylib::Model;
@@ -256,31 +262,45 @@ inline void apply_lighting(ShaderType shader, const Lighting &l) {
 // impostors to cast on a ground and on each other, and deliberately not a
 // shadow system. There are no cascades, no point or spot lights, and no
 // filtering beyond a 3x3 PCF, because a game that needs those already has
-// opinions about its scene that a library default would fight.
+// opinions about its scene that a library default would fight. Blob
+// shadows stay the cheap contact cue beside it.
+//
+// Two ways in, one map underneath. The object frames itself on bounds and
+// owns the caster and receiver draws:
+//
+//   ShadowMap shadows;
+//   shadows.render(light_direction, scene_bounds, [&] {
+//     shadows.draw_caster(house, model_transform(pos, yaw, scale));
+//     draw_everything_else();  // callback draws write depth too
+//   });
+//   shadows.draw_receiver(ground, material, shader, identity);
+//
+// The free functions take an explicit view, which is what cards want,
+// because their caster shader reconstructs the baked surface:
 //
 //   ShadowMap shadows = load_shadow_map(1024);
-//   ShaderType ground = load_lit_shader({.shadow_map = true});
-//   // each frame the light or the scene moves:
 //   begin_shadow_map(shadows, shadow_view(centre, light.direction, radius));
 //     house_of_cards::draw_shadow_casters(cards, caster, transforms, n, shadows);
-//     draw_model(...)  // with load_depth_shader() on its materials
 //   end_shadow_map(shadows);
-//   apply_shadow_map(ground, shadows); set_model_shadow_map(ground_model, shadows);
+//   apply_shadow_map(ground, shadows); set_model_shadow_map(model, shadows);
 //
-// The map rides raylib's occlusion material slot, which nothing here uses,
-// because raylib binds a material's maps by slot index and a sampler we
-// bound by hand would be overwritten by the next draw.
-struct ShadowMap {
-  raylib::RenderTexture2D target{};
-  MatrixType light_vp{}; // from the last begin_shadow_map
-  raylib::Camera3D camera{};
-  int size = 0;
-  // In depth-buffer units over the view's tight near..far, before the
-  // slope term in shadow_map.glsl grows it. Cards need more than models
-  // do: their surface is a bake, not the mesh.
-  float bias = 0.002f;
-  double saved_near = 0.0, saved_far = 0.0;
-  [[nodiscard]] bool valid() const { return target.id != 0 && size > 0; }
+// Instanced batches have no special entry point and don't need one: run
+// the same draw callback in both passes. A shader of your own that should
+// receive carries SHADOW_MAP_GLSL, multiplies its sun term by
+// afterhours_shadow_factor(), and takes its uniforms from apply_to(); the
+// depth texture rides the material's occlusion slot, which nothing here
+// uses, because raylib binds maps by slot and a sampler bound by hand
+// would be overwritten by the next draw.
+
+inline constexpr const char *SHADOW_MAP_GLSL = shaders::SHADOW_MAP;
+
+struct ShadowMapConfig {
+  int size = 1024;
+  float bias = 0.0015f;        // depth units, across the light's range
+  float normal_offset = 0.04f; // world units along the receiver's normal
+  float strength = 0.8f;
+  float pcf_radius = 1.f; // texels; 0 makes the 3x3 PCF read one texel
+  float slope_scale = 0.f; // extra bias multiple at a grazing angle
 };
 
 struct ShadowView {
@@ -295,18 +315,12 @@ struct ShadowView {
 // bias that looks small in depth units is half a world unit.
 inline ShadowView shadow_view(Vector3Type centre, Vector3Type light_direction,
                               float radius) {
-  const float len = std::sqrt(light_direction.x * light_direction.x +
-                              light_direction.y * light_direction.y +
-                              light_direction.z * light_direction.z);
-  const Vector3Type d = len > 0.f ? Vector3Type{light_direction.x / len,
-                                                 light_direction.y / len,
-                                                 light_direction.z / len}
-                                  : Vector3Type{0.f, -1.f, 0.f};
+  const Vector3Type d = vector3_length(light_direction) > 0.f
+                            ? vector3_normalize(light_direction)
+                            : Vector3Type{0.f, -1.f, 0.f};
   const float distance = radius * 2.5f + 1.f;
   ShadowView view;
-  view.camera.position = {centre.x - d.x * distance,
-                          centre.y - d.y * distance,
-                          centre.z - d.z * distance};
+  view.camera.position = vector3_subtract(centre, vector3_scale(d, distance));
   view.camera.target = centre;
   view.camera.up = std::fabs(d.y) > 0.999f ? Vector3Type{0, 0, 1}
                                             : Vector3Type{0, 1, 0};
@@ -317,93 +331,267 @@ inline ShadowView shadow_view(Vector3Type centre, Vector3Type light_direction,
   return view;
 }
 
-// A framebuffer whose depth is a texture. raylib's LoadRenderTexture
-// makes its depth a renderbuffer, which nothing can sample.
-inline ShadowMap load_shadow_map(int size = 1024, float bias = 0.002f) {
-  ShadowMap map;
-  map.size = size > 0 ? size : 1024;
-  map.bias = bias;
-  map.target.id = raylib::rlLoadFramebuffer();
-  map.target.texture.id = raylib::rlLoadTexture(
-      nullptr, map.size, map.size, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
-      1);
-  map.target.texture.width = map.size;
-  map.target.texture.height = map.size;
-  map.target.texture.mipmaps = 1;
-  map.target.texture.format = raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
-  map.target.depth.id = raylib::rlLoadTextureDepth(map.size, map.size, false);
-  map.target.depth.width = map.size;
-  map.target.depth.height = map.size;
-  map.target.depth.mipmaps = 1;
-  map.target.depth.format = raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
-  raylib::rlFramebufferAttach(map.target.id, map.target.texture.id,
-                              raylib::RL_ATTACHMENT_COLOR_CHANNEL0,
-                              raylib::RL_ATTACHMENT_TEXTURE2D, 0);
-  raylib::rlFramebufferAttach(map.target.id, map.target.depth.id,
-                              raylib::RL_ATTACHMENT_DEPTH,
-                              raylib::RL_ATTACHMENT_TEXTURE2D, 0);
-  if (!raylib::rlFramebufferComplete(map.target.id)) {
-    log_error("load_shadow_map: framebuffer incomplete at {}x{}", map.size,
-              map.size);
-    raylib::rlUnloadFramebuffer(map.target.id);
-    raylib::rlUnloadTexture(map.target.texture.id);
-    raylib::rlUnloadTexture(map.target.depth.id);
-    return {};
+struct ShadowMap {
+  ShadowMapConfig config;
+  raylib::RenderTexture2D target{};
+  MatrixType light_vp{}; // from the last pass that opened
+  raylib::Camera3D camera{};
+
+  explicit ShadowMap(ShadowMapConfig config = {}) : config(config) {}
+  ShadowMap(const ShadowMap &) = delete;
+  ShadowMap &operator=(const ShadowMap &) = delete;
+  ShadowMap(ShadowMap &&other) noexcept { *this = std::move(other); }
+  ShadowMap &operator=(ShadowMap &&other) noexcept {
+    if (this == &other) return *this;
+    unload();
+    config = other.config;
+    target = other.target;
+    light_vp = other.light_vp;
+    camera = other.camera;
+    depth_shader = other.depth_shader;
+    open = other.open;
+    has_rendered = other.has_rendered;
+    saved_near = other.saved_near;
+    saved_far = other.saved_far;
+    saved_culling = other.saved_culling;
+    other.target = {};
+    other.depth_shader = {};
+    other.open = other.has_rendered = false;
+    return *this;
   }
-  // Point sampling: the PCF in the shader is the filter, and filtering
-  // depth values first would average a roof with the sky behind it.
-  raylib::SetTextureFilter(map.target.depth, raylib::TEXTURE_FILTER_POINT);
-  raylib::SetTextureWrap(map.target.depth, raylib::TEXTURE_WRAP_CLAMP);
+  ~ShadowMap() { unload(); }
+
+  [[nodiscard]] bool valid() const { return target.id != 0; }
+  [[nodiscard]] bool rendered() const { return has_rendered; }
+  [[nodiscard]] raylib::Camera3D light_camera() const { return camera; }
+  [[nodiscard]] MatrixType light_matrix() const { return light_vp; }
+  [[nodiscard]] TextureType depth_texture() const { return target.depth; }
+
+  // Frames the light camera on bounds and opens the depth pass. False
+  // means nothing opened: a zero direction, empty bounds, a framebuffer
+  // the driver refused, or a pass that's already open.
+  bool begin(Vector3Type light_direction, Bounds bounds) {
+    const Vector3Type direction = vector3_normalize(light_direction);
+    const float radius = bounds.radius();
+    if (vector3_length(direction) == 0.f || radius <= 0.f) {
+      log_error("ShadowMap::begin needs a real direction and non-empty bounds");
+      return false;
+    }
+    const Vector3Type centre = bounds.center();
+    // Any up that isn't parallel to the light will do; ortho has no roll
+    // the receiver can notice, as long as the matrix matches the render.
+    Vector3Type right = vector3_cross_product(direction, {0.f, 1.f, 0.f});
+    if (vector3_length(right) < 1e-4f)
+      right = vector3_cross_product(direction, {1.f, 0.f, 0.f});
+    right = vector3_normalize(right);
+    const float distance = radius + 1.f;
+    ShadowView view;
+    view.camera = {vector3_subtract(centre, vector3_scale(direction, distance)),
+                   centre, vector3_cross_product(right, direction),
+                   radius * 2.f, raylib::CAMERA_ORTHOGRAPHIC};
+    view.near_plane = 0.1f;
+    view.far_plane = distance + radius + 1.f;
+    return begin(view);
+  }
+
+  // Opens the depth pass on an explicit view, recording the light's
+  // view-projection from the matrices raylib actually set up rather than
+  // rebuilding them and hoping the two agree.
+  bool begin(const ShadowView &view) {
+    if (open) {
+      log_error("ShadowMap::begin called while a pass is open");
+      return false;
+    }
+    if (!valid() && !load_resources()) return false;
+    camera = view.camera;
+    saved_near = raylib::rlGetCullDistanceNear();
+    saved_far = raylib::rlGetCullDistanceFar();
+    saved_culling = glIsEnabled(0x0B44) != 0; // GL_CULL_FACE
+    raylib::rlSetClipPlanes(view.near_plane, view.far_plane);
+    raylib::BeginTextureMode(target);
+    raylib::ClearBackground(Color{255, 255, 255, 255});
+    raylib::BeginMode3D(view.camera);
+    light_vp = matrix_multiply(raylib::rlGetMatrixModelview(),
+                               raylib::rlGetMatrixProjection());
+    raylib::rlDisableBackfaceCulling();
+    open = true;
+    return true;
+  }
+
+  void end() {
+    if (!open) return;
+    raylib::rlDrawRenderBatchActive();
+    if (saved_culling) raylib::rlEnableBackfaceCulling();
+    raylib::EndMode3D();
+    raylib::EndTextureMode();
+    raylib::rlSetClipPlanes(saved_near, saved_far);
+    open = false;
+    has_rendered = true;
+  }
+
+  template <typename Casters>
+  bool render(Vector3Type light_direction, Bounds bounds, Casters &&casters) {
+    if (!begin(light_direction, bounds)) return false;
+    casters();
+    end();
+    return true;
+  }
+
+  // Alpha-tested, so foliage casts leaves. load_depth_shader() is the
+  // untested version, for a caller that wants the quad.
+  void draw_caster(MeshType &mesh, const MaterialType &material,
+                   MatrixType transform) {
+    if (depth_shader.id == 0)
+      depth_shader = graphics::load_shader_from_memory_named(
+          "afterhours.shadow_depth", shaders::SHADOW_MAP_DEPTH_VS,
+          shaders::SHADOW_MAP_DEPTH_FS);
+    MaterialType depth = material;
+    depth.shader = depth_shader;
+    raylib::DrawMesh(mesh, depth, transform);
+  }
+  void draw_caster(const ModelType &model, MatrixType transform) {
+    for (int i = 0; i < model.meshCount; i++)
+      draw_caster(model.meshes[i], model.materials[model.meshMaterial[i]],
+                  transform);
+  }
+
+  // Uniforms for a shader carrying SHADOW_MAP_GLSL, including pointing
+  // raylib's occlusion slot at the shadow sampler. False when the shader
+  // has no chunk. A map nothing has rendered into yet answers enabled=0,
+  // so receivers draw unshadowed rather than black.
+  bool apply_to(ShaderType shader) const {
+    const int map = raylib::GetShaderLocation(shader, "ahShadowTex");
+    if (map < 0 || !shader.locs) return false;
+    shader.locs[raylib::SHADER_LOC_MAP_OCCLUSION] = map;
+    raylib::SetShaderValueMatrix(
+        shader, raylib::GetShaderLocation(shader, "ahLightVP"), light_vp);
+    const float params[4] = {1.f / static_cast<float>(std::max(config.size, 1)),
+                             config.normal_offset, config.bias,
+                             has_rendered ? 1.f : 0.f};
+    raylib::SetShaderValue(shader,
+                           raylib::GetShaderLocation(shader, "ahShadowParams"),
+                           params, raylib::SHADER_UNIFORM_VEC4);
+    const float style[2] = {std::clamp(config.strength, 0.f, 1.f),
+                            std::max(config.pcf_radius, 0.f)};
+    raylib::SetShaderValue(shader,
+                           raylib::GetShaderLocation(shader, "ahShadowStyle"),
+                           style, raylib::SHADER_UNIFORM_VEC2);
+    detail_models::set_uniform(shader, "ahShadowSlope", &config.slope_scale,
+                               raylib::SHADER_UNIFORM_FLOAT);
+    return true;
+  }
+
+  void draw_receiver(MeshType &mesh, const MaterialType &material,
+                     ShaderType shader, MatrixType transform) {
+    if (!apply_to(shader)) {
+      log_error("ShadowMap::draw_receiver: shader has no SHADOW_MAP_GLSL");
+      return;
+    }
+    MaterialType lit = material;
+    lit.shader = shader;
+    if (has_rendered)
+      lit.maps[raylib::MATERIAL_MAP_OCCLUSION].texture = target.depth;
+    raylib::DrawMesh(mesh, lit, transform);
+  }
+  void draw_receiver(const ModelType &model, ShaderType shader,
+                     MatrixType transform) {
+    for (int i = 0; i < model.meshCount; i++)
+      draw_receiver(model.meshes[i], model.materials[model.meshMaterial[i]],
+                    shader, transform);
+  }
+
+  void unload() {
+    if (depth_shader.id != 0) raylib::UnloadShader(depth_shader);
+    if (target.id != 0) {
+      raylib::rlUnloadFramebuffer(target.id);
+      raylib::rlUnloadTexture(target.texture.id);
+      raylib::rlUnloadTexture(target.depth.id);
+    }
+    target = {};
+    depth_shader = {};
+    open = has_rendered = false;
+  }
+
+  // A framebuffer whose depth is a texture. raylib's LoadRenderTexture
+  // makes its depth a renderbuffer, which nothing can sample.
+  bool load_resources() {
+    config.size = std::max(config.size, 16);
+    const int size = config.size;
+    target.id = raylib::rlLoadFramebuffer();
+    // The colour attachment goes unread. It stays because a depth-only
+    // framebuffer needs raw GL calls to say so.
+    target.texture = {raylib::rlLoadTexture(
+                          nullptr, size, size,
+                          raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1),
+                      size, size, 1,
+                      raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    target.depth = {raylib::rlLoadTextureDepth(size, size, false), size, size,
+                    1, 19};
+    raylib::rlFramebufferAttach(target.id, target.texture.id,
+                                raylib::RL_ATTACHMENT_COLOR_CHANNEL0,
+                                raylib::RL_ATTACHMENT_TEXTURE2D, 0);
+    raylib::rlFramebufferAttach(target.id, target.depth.id,
+                                raylib::RL_ATTACHMENT_DEPTH,
+                                raylib::RL_ATTACHMENT_TEXTURE2D, 0);
+    if (!raylib::rlFramebufferComplete(target.id)) {
+      log_error("ShadowMap: the driver refused a {}x{} depth framebuffer", size,
+                size);
+      unload();
+      return false;
+    }
+    // Point sampling: the PCF in the shader is the filter, and filtering
+    // depth values first would average a roof with the sky behind it.
+    raylib::SetTextureFilter(target.depth, raylib::TEXTURE_FILTER_POINT);
+    raylib::SetTextureWrap(target.depth, raylib::TEXTURE_WRAP_CLAMP);
+    return true;
+  }
+
+private:
+  ShaderType depth_shader{};
+  double saved_near = 0.01;
+  double saved_far = 1000.0;
+  bool saved_culling = true;
+  bool open = false;
+  bool has_rendered = false;
+};
+
+// An eager map with the card-friendly settings: full strength, no normal
+// offset (a baked surface isn't the mesh, so pushing it along its normal
+// moves it off itself), and a bias that grows at grazing angles. The
+// default-constructed map keeps the softer model settings.
+inline ShadowMap load_shadow_map(int size = 1024, float bias = 0.002f) {
+  ShadowMap map{ShadowMapConfig{.size = size > 0 ? size : 1024,
+                                .bias = bias,
+                                .normal_offset = 0.f,
+                                .strength = 1.f,
+                                .pcf_radius = 1.f,
+                                .slope_scale = 3.f}};
+  (void)map.load_resources();
   return map;
 }
 
-inline void unload_shadow_map(ShadowMap &map) {
-  raylib::rlUnloadFramebuffer(map.target.id);
-  raylib::rlUnloadTexture(map.target.texture.id);
-  raylib::rlUnloadTexture(map.target.depth.id);
-  map = {};
-}
-
-// Opens the depth pass and records the light's view-projection from the
-// matrices raylib actually set up, rather than rebuilding them and hoping
-// the two agree. Draw casters between this and end_shadow_map.
+inline void unload_shadow_map(ShadowMap &map) { map.unload(); }
 inline void begin_shadow_map(ShadowMap &map, const ShadowView &view) {
-  if (!map.valid()) return;
-  map.camera = view.camera;
-  map.saved_near = raylib::rlGetCullDistanceNear();
-  map.saved_far = raylib::rlGetCullDistanceFar();
-  raylib::rlSetClipPlanes(view.near_plane, view.far_plane);
-  raylib::BeginTextureMode(map.target);
-  raylib::ClearBackground({255, 255, 255, 255});
-  raylib::BeginMode3D(view.camera);
-  map.light_vp = matrix_multiply(raylib::rlGetMatrixModelview(),
-                                 raylib::rlGetMatrixProjection());
+  (void)map.begin(view);
 }
-
-inline void end_shadow_map(ShadowMap &map) {
-  if (!map.valid()) return;
-  raylib::EndMode3D();
-  raylib::EndTextureMode();
-  raylib::rlSetClipPlanes(map.saved_near, map.saved_far);
-}
+inline void end_shadow_map(ShadowMap &map) { map.end(); }
 
 // The uniforms a receiving shader needs. The map itself goes on the
 // material (set_model_shadow_map, house_of_cards::apply_shadow_map).
-inline void apply_shadow_map(ShaderType shader, const ShadowMap &map) {
-  if (!map.valid()) return;
-  const int vp = raylib::GetShaderLocation(shader, "ahLightVP");
-  if (vp != -1) raylib::SetShaderValueMatrix(shader, vp, map.light_vp);
-  const float texel = 1.f / static_cast<float>(map.size);
-  detail_models::set_uniform(shader, "ahShadowBias", &map.bias,
-                             raylib::SHADER_UNIFORM_FLOAT);
-  detail_models::set_uniform(shader, "ahShadowTexel", &texel,
-                             raylib::SHADER_UNIFORM_FLOAT);
+inline bool apply_shadow_map(ShaderType shader, const ShadowMap &map) {
+  return map.apply_to(shader);
 }
 
 inline void set_model_shadow_map(ModelType &model, const ShadowMap &map) {
   for (int i = 0; i < model.materialCount; i++)
     model.materials[i].maps[raylib::MATERIAL_MAP_OCCLUSION].texture =
         map.target.depth;
+}
+
+// DEFAULT_LIGHTING with its sun term shadowed and ambient and fog left
+// alone, so apply_lighting() feeds it exactly as before.
+inline ShaderType load_shadow_lit_shader() {
+  return load_lit_shader({.shadow_map = true});
 }
 
 // One DrawMeshInstanced per mesh instead of one DrawModelEx per copy. The

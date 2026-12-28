@@ -1,6 +1,10 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
+#include <format>
+#include <span>
+#include <string_view>
 #include <filesystem>
 #include <string>
 #include <unordered_map>
@@ -49,6 +53,155 @@ struct ShaderFiles {
   std::string vertex_path;   // empty = backend default vertex shader
   std::string fragment_path;
 };
+
+// ---------------------------------------------------------------------------
+// Shader #include
+//
+// GLSL has no include, so every game ends up with the same lighting code
+// pasted into each fragment shader, and then with four versions of it. The
+// resolver expands `#include "lighting.glsl"` on its own line, relative to
+// the file doing the including, as deep as eight levels.
+//
+// Line numbers survive it. The output carries #line directives whose source
+// numbers index into `files`, so a driver error naming source 2, line 17
+// means files[2] at line 17 rather than a line in a file nobody wrote. A
+// #version line stays first, where GLSL wants it, and the numbering starts
+// after it.
+struct ShaderSource {
+  bool ok = false;
+  std::string source;
+  std::vector<std::string> files; // #line source numbers index into this
+  std::string error;              // one line, ready to log
+  std::string error_file;
+  int error_line = 0;
+};
+
+namespace detail {
+inline std::string shader_path_key(std::string_view path) {
+  // Normalised, not made absolute: files::read_string can be answering from
+  // an asset pack, and a path it knows shouldn't become one it doesn't.
+  return std::filesystem::path(path).lexically_normal().string();
+}
+
+// The path in `#include "x"`, "" for a line that isn't an include, and
+// nullopt for one that's trying to be and isn't. A commented-out include is
+// just a comment.
+inline std::optional<std::string> include_target(std::string_view line) {
+  size_t i = 0;
+  while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i])))
+    i++;
+  if (line.substr(i, 8) != "#include") return std::string{};
+  const size_t q1 = line.find('"', i + 8);
+  const size_t q2 = q1 == std::string_view::npos ? q1 : line.find('"', q1 + 1);
+  if (q1 == std::string_view::npos || q2 == std::string_view::npos ||
+      q2 == q1 + 1)
+    return std::nullopt;
+  return std::string(line.substr(q1 + 1, q2 - q1 - 1));
+}
+
+inline bool resolve_into(const std::string &path, const std::string &text,
+                         bool included, ShaderSource &out,
+                         std::vector<std::string> &stack) {
+  const auto fail = [&](int line, const std::string &message) {
+    out.error_file = path;
+    out.error_line = line;
+    out.error = std::format("{}:{}: {}", path, line, message);
+    return false;
+  };
+  int id = static_cast<int>(std::find(out.files.begin(), out.files.end(), path) -
+                            out.files.begin());
+  if (id == static_cast<int>(out.files.size())) out.files.push_back(path);
+
+  std::vector<std::string_view> lines;
+  for (size_t pos = 0; pos <= text.size();) {
+    const size_t eol = text.find('\n', pos);
+    if (eol == std::string::npos) {
+      if (pos < text.size()) lines.push_back(std::string_view(text).substr(pos));
+      break;
+    }
+    lines.push_back(std::string_view(text).substr(pos, eol - pos));
+    pos = eol + 1;
+  }
+
+  size_t first = 0;
+  if (!lines.empty() && lines[0].starts_with("#version")) {
+    if (included)
+      return fail(1, "an included file can't carry #version; the shader that "
+                     "includes it owns that line");
+    out.source += lines[0];
+    out.source += "\n";
+    first = 1;
+  }
+  out.source += std::format("#line {} {}\n", first + 1, id);
+
+  const std::filesystem::path dir = std::filesystem::path(path).parent_path();
+  for (size_t i = first; i < lines.size(); i++) {
+    const int line = static_cast<int>(i) + 1;
+    const auto target = include_target(lines[i]);
+    if (!target)
+      return fail(line, "malformed #include; write #include \"file.glsl\"");
+    if (target->empty()) {
+      out.source += lines[i];
+      out.source += "\n";
+      continue;
+    }
+    const std::string child = shader_path_key((dir / *target).string());
+    if (std::find(stack.begin(), stack.end(), child) != stack.end()) {
+      std::string chain;
+      for (const std::string &step : stack)
+        chain += std::filesystem::path(step).filename().string() + " -> ";
+      return fail(line, std::format("include cycle: {}{}", chain,
+                                    std::filesystem::path(child).filename().string()));
+    }
+    if (stack.size() >= 8)
+      return fail(line, "includes nested past eight levels");
+    const auto child_text = files::read_string(child);
+    if (!child_text)
+      return fail(line, std::format("can't read included file '{}'", child));
+    stack.push_back(child);
+    const bool ok = resolve_into(child, *child_text, true, out, stack);
+    stack.pop_back();
+    if (!ok) return false;
+    out.source += std::format("#line {} {}\n", line + 1, id);
+  }
+  return true;
+}
+} // namespace detail
+
+// Reads `path` and expands its includes. On failure `error` names the file
+// and line that caused it, which for a missing include is the line asking
+// for it, not the file that isn't there.
+inline ShaderSource resolve_shader_includes(std::string_view path) {
+  ShaderSource out;
+  const std::string key = detail::shader_path_key(path);
+  const auto text = files::read_string(key);
+  if (!text) {
+    out.error_file = key;
+    out.error = std::format("{}: can't read shader file", key);
+    return out;
+  }
+  std::vector<std::string> stack{key};
+  out.ok = detail::resolve_into(key, *text, false, out, stack);
+  if (!out.ok) out.source.clear();
+  return out;
+}
+
+// The same for a shader the game holds in memory, whose includes are relative
+// to `base_directory`. `name` is what errors and `files` call it.
+inline ShaderSource resolve_shader_includes_from(std::string_view source,
+                                                 std::string_view base_directory,
+                                                 std::string_view name = "<memory>") {
+  ShaderSource out;
+  const std::string key =
+      (std::filesystem::path(detail::shader_path_key(base_directory)) /
+       std::filesystem::path(name).filename())
+          .string();
+  std::vector<std::string> stack{key};
+  out.ok = detail::resolve_into(key, std::string(source), false, out, stack);
+  if (!out.ok) out.source.clear();
+  return out;
+}
+
 
 struct Effect {
   std::string name;
@@ -142,63 +295,17 @@ struct Effect {
     return *this;
   }
 
-  // Expand `#include "file"` lines relative to the including file's
-  // directory, recursively. Returns false (and logs) on a missing file,
-  // an include cycle, or nesting past the depth cap.
+  // The resolver above, in the shape this used to have. Kept because games
+  // call it; `stack` is the resolver's business now.
   static bool expand_includes(const std::string &file_path, std::string &out,
                               std::vector<std::string> &stack) {
-    if (std::find(stack.begin(), stack.end(), file_path) != stack.end()) {
-      log_error("effects: shader include cycle at '{}'", file_path);
+    (void)stack;
+    const ShaderSource resolved = resolve_shader_includes(file_path);
+    if (!resolved.ok) {
+      log_error("effects: {}", resolved.error);
       return false;
     }
-    if (stack.size() >= 8) {
-      log_error("effects: shader include depth exceeded at '{}'", file_path);
-      return false;
-    }
-    const auto text = files::read_string(file_path);
-    if (!text) {
-      log_error("effects: could not read shader file '{}'", file_path);
-      return false;
-    }
-    stack.push_back(file_path);
-    const std::filesystem::path dir =
-        std::filesystem::path(file_path).parent_path();
-    std::string result;
-    size_t pos = 0;
-    while (pos < text->size()) {
-      const size_t eol = text->find('\n', pos);
-      const std::string line =
-          text->substr(pos, eol == std::string::npos ? std::string::npos
-                                                      : eol - pos);
-      const size_t inc = line.find("#include");
-      bool expanded = false;
-      if (inc != std::string::npos) {
-        const size_t q1 = line.find('"', inc);
-        const size_t q2 =
-            q1 == std::string::npos ? q1 : line.find('"', q1 + 1);
-        if (q1 != std::string::npos && q2 != std::string::npos) {
-          std::string inner;
-          if (!expand_includes(
-                  (dir / line.substr(q1 + 1, q2 - q1 - 1)).string(), inner,
-                  stack)) {
-            stack.pop_back();
-            return false;
-          }
-          result += inner;
-          result += "\n";
-          expanded = true;
-        }
-      }
-      if (!expanded) {
-        result += line;
-        result += "\n";
-      }
-      if (eol == std::string::npos)
-        break;
-      pos = eol + 1;
-    }
-    stack.pop_back();
-    out = std::move(result);
+    out = resolved.source;
     return true;
   }
 
@@ -224,17 +331,19 @@ struct Effect {
       shader = graphics::load_shader_named(
           name, vs_path.empty() ? nullptr : vs_path.c_str(), path.c_str());
 #else
-      std::string fs_code, vs_code;
-      std::vector<std::string> stack;
-      if (!expand_includes(path, fs_code, stack) ||
-          (!vs_path.empty() && !expand_includes(vs_path, vs_code, stack))) {
+      const ShaderSource fs = resolve_shader_includes(path);
+      const ShaderSource vs =
+          vs_path.empty() ? ShaderSource{true} : resolve_shader_includes(vs_path);
+      if (!fs.ok || !vs.ok) {
         // This never reaches the backend, so the loader can't record it.
         // Without this, a renamed .fs passes expect_no_shader_failures.
-        graphics::record_shader_failure(
-            name, vs_path, path,
-            "could not read or expand the shader files (see log)");
+        const std::string &error = fs.ok ? vs.error : fs.error;
+        log_error("effects: {}", error);
+        graphics::record_shader_failure(name, vs_path, path, error);
         return;
       }
+      const std::string &fs_code = fs.source;
+      const std::string &vs_code = vs.source;
       shader = graphics::load_shader_from_memory_named(
           name, vs_code.empty() ? nullptr : vs_code.c_str(),
           fs_code.c_str());
@@ -528,6 +637,11 @@ struct BlurPass {
   }
 };
 
+// Sixteen point lights, because a street has more than four lanterns and a
+// town at night is mostly the ones you can see. The uniform names and the
+// helper didn't move: a shader still carrying a copied four-light chunk
+// reads the first four and ignores the rest, since GLSL drops uniforms a
+// program doesn't declare.
 inline constexpr const char *SCENE_LIGHTS_GLSL = R"(
 uniform vec3 ahSunDirection;
 uniform vec3 ahSunColor;
@@ -536,14 +650,14 @@ uniform vec3 ahFogColor;
 uniform float ahFogNear;
 uniform float ahFogFar;
 uniform vec3 ahCameraPos;
-uniform vec3 ahPointPos[4];
-uniform vec3 ahPointColor[4];
-uniform float ahPointRange[4];
+uniform vec3 ahPointPos[16];
+uniform vec3 ahPointColor[16];
+uniform float ahPointRange[16];
 uniform float ahPointCount;
 vec3 ah_apply_scene_lights(vec3 albedo, vec3 world_pos, vec3 world_normal) {
   vec3 n = normalize(world_normal);
   vec3 lit = albedo * (ahAmbientColor + ahSunColor * max(dot(n, -normalize(ahSunDirection)), 0.0));
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 16; i++) {
     if (float(i) >= ahPointCount) break;
     vec3 to_light = ahPointPos[i] - world_pos;
     float d = length(to_light);
@@ -569,8 +683,33 @@ struct SceneLights {
   float fog_near = 0.f;
   float fog_far = 0.f;
   Vector3Type camera_pos{};
-  Point points[4]{};
+  static constexpr int MAX_POINTS = 16;
+  Point points[MAX_POINTS]{};
   int point_count = 0;
+
+  // Fills `points` with the lights nearest `from`, nearest first, and
+  // returns how many landed. A town can hold hundreds of lanterns and a
+  // shader can hold sixteen, so something has to choose; distance to the
+  // camera is the choice that doesn't pop as you walk. Ties keep the order
+  // you passed in, so the same town always selects the same lights.
+  int select_nearest(std::span<const Point> all, Vector3Type from) {
+    std::vector<size_t> order(all.size());
+    for (size_t i = 0; i < all.size(); i++) order[i] = i;
+    const auto distance2 = [&](size_t i) {
+      const Vector3Type p = all[i].position;
+      // A light out of its own range of the camera still lights a wall the
+      // camera can see, so rank by distance alone and let range do its own
+      // work in the shader.
+      const float x = p.x - from.x, y = p.y - from.y, z = p.z - from.z;
+      return x * x + y * y + z * z;
+    };
+    std::stable_sort(order.begin(), order.end(),
+                     [&](size_t a, size_t b) { return distance2(a) < distance2(b); });
+    point_count = std::min(static_cast<int>(all.size()), MAX_POINTS);
+    for (int i = 0; i < point_count; i++)
+      points[i] = all[order[static_cast<size_t>(i)]];
+    return point_count;
+  }
 
   void apply_to(Effect &e) const {
     auto rgb = [](ColorType c) { return Vector3Type{c.r / 255.f, c.g / 255.f, c.b / 255.f}; };
@@ -581,12 +720,14 @@ struct SceneLights {
     e.set("ahFogNear", fog_near);
     e.set("ahFogFar", fog_far);
     e.set("ahCameraPos", camera_pos);
-    e.set("ahPointCount", static_cast<float>(std::clamp(point_count, 0, 4)));
-    for (int i = 0; i < 4; i++) {
-      const std::string base = "ahPoint";
-      e.set((base + "Pos[" + std::to_string(i) + "]").c_str(), points[i].position);
-      e.set((base + "Color[" + std::to_string(i) + "]").c_str(), rgb(points[i].color));
-      e.set((base + "Range[" + std::to_string(i) + "]").c_str(), points[i].range);
+    const int count = std::clamp(point_count, 0, MAX_POINTS);
+    e.set("ahPointCount", static_cast<float>(count));
+    // Only the live lights. The shader stops at the count, so uploading the
+    // other twelve would be work nobody reads.
+    for (int i = 0; i < count; i++) {
+      e.set(std::format("ahPointPos[{}]", i).c_str(), points[i].position);
+      e.set(std::format("ahPointColor[{}]", i).c_str(), rgb(points[i].color));
+      e.set(std::format("ahPointRange[{}]", i).c_str(), points[i].range);
     }
   }
 };

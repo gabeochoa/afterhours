@@ -514,6 +514,8 @@ lighting_zones_test \
 	padding_empty_test \
 	mouse_pre_event_test
 
+ALL_TESTS += scene_lights_16_test
+
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += bundle_test
@@ -568,6 +570,8 @@ ALL_TESTS += staging_texture_leak_test
 endif
 
 ALL_TESTS += horizon_culler_test
+ALL_TESTS += view_capture_test
+ALL_TESTS += opaque_present_test
 
 RAYLIB_TESTS := \
 	text_input_no_host_enum_test \
@@ -721,6 +725,7 @@ RAYLIB_TESTS := \
 
 ALL_TESTS += world_anchor_test
 RAYLIB_TESTS += world_anchor_test
+RAYLIB_TESTS += scene_lights_16_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
@@ -728,6 +733,10 @@ endif
 
 ALL_TESTS += surface_material_test
 RAYLIB_TESTS += surface_material_test
+ALL_TESTS += shadow_map_test
+RAYLIB_TESTS += shadow_map_test
+ALL_TESTS += time_of_day_test
+RAYLIB_TESTS += time_of_day_test
 
 TEST_BINS := $(addprefix $(OUT)/,$(ALL_TESTS))
 
@@ -1158,6 +1167,8 @@ $(OUT)/capture_perf_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/f
 $(OUT)/raylib_fallback_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 # Shares the examples' Kenney tree rather than checking in a second copy.
 $(OUT)/models_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_FIXTURE=\"$(realpath ../examples/catalog/3d/tree-large.glb)\"
+$(OUT)/shadow_map_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_FIXTURE=\"$(realpath ../examples/catalog/3d/tree-large.glb)\"
+$(OUT)/time_of_day_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_FIXTURE=\"$(realpath ../examples/catalog/3d/tree-large.glb)\"
 $(OUT)/house_of_cards_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/card_shadow_alpha_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/shader_files_test: CXXFLAGS_T += -DAFTERHOURS_SHADERS_DIR=\"$(realpath ../src/plugins/shaders)\"
@@ -1171,3 +1182,9 @@ $(OUT)/sokol_mouse_pre_init_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mouse_pre_init_test: ../src/backends/sokol/backend.h
 
 $(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/view_capture_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/view_capture_test: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/view_capture_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
+$(OUT)/opaque_present_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/opaque_present_test: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/opaque_present_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
