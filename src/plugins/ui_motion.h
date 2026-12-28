@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <vector>
@@ -589,10 +590,8 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
         parent.asE().has<ui::UIComponent>()) {
       const auto &cfg = parent.asE().get<HasChildStagger>().cfg;
       const auto &kids = parent.asE().get<ui::UIComponent>().children;
-      size_t index = 0;
-      for (size_t i = 0; i < kids.size(); ++i)
-        if (kids[i] == entity.id)
-          index = i;
+      const auto at = std::find(kids.begin(), kids.end(), entity.id);
+      const size_t index = at == kids.end() ? 0 : size_t(at - kids.begin());
       const size_t count = cfg.count ? cfg.count : index + 1;
       const float extra =
           motion::stagger_delay(index, count, cfg.step, cfg.order, cfg.seed);
