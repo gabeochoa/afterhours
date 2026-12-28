@@ -427,15 +427,29 @@ inline void color_brightness(Image &image, int delta) {
           std::clamp(image.rgba[i + ch] + delta, 0, 255));
 }
 
+namespace image_detail {
+// Fractional rect to the whole pixels it touches, clipped to the image.
+inline RectangleType clipped_pixel_rect(const Image &image,
+                                        RectangleType rect) {
+  const int x0 = std::clamp(static_cast<int>(std::floor(rect.x)), 0, image.width);
+  const int y0 =
+      std::clamp(static_cast<int>(std::floor(rect.y)), 0, image.height);
+  const int x1 = std::clamp(static_cast<int>(std::ceil(rect.x + rect.width)),
+                            0, image.width);
+  const int y1 = std::clamp(static_cast<int>(std::ceil(rect.y + rect.height)),
+                            0, image.height);
+  return {static_cast<float>(x0), static_cast<float>(y0),
+          static_cast<float>(x1 - x0), static_cast<float>(y1 - y0)};
+}
+} // namespace image_detail
+
 inline bool crop(Image &image, RectangleType rect) {
   if (!image_valid(image))
     return false;
-  const int x0 = std::max(0, static_cast<int>(std::floor(rect.x)));
-  const int y0 = std::max(0, static_cast<int>(std::floor(rect.y)));
-  const int x1 = std::min(image.width,
-                          static_cast<int>(std::ceil(rect.x + rect.width)));
-  const int y1 = std::min(image.height,
-                          static_cast<int>(std::ceil(rect.y + rect.height)));
+  const RectangleType clipped = image_detail::clipped_pixel_rect(image, rect);
+  const int x0 = static_cast<int>(clipped.x), y0 = static_cast<int>(clipped.y);
+  const int x1 = x0 + static_cast<int>(clipped.width);
+  const int y1 = y0 + static_cast<int>(clipped.height);
   if (x1 <= x0 || y1 <= y0)
     return false;
   Image out{x1 - x0, y1 - y0,
@@ -703,13 +717,10 @@ ink_bounds(const Image &image,
   const RectangleType r =
       region.value_or(RectangleType{0.f, 0.f, static_cast<float>(image.width),
                                     static_cast<float>(image.height)});
-  const int x0 = std::clamp(static_cast<int>(std::floor(r.x)), 0, image.width);
-  const int y0 =
-      std::clamp(static_cast<int>(std::floor(r.y)), 0, image.height);
-  const int x1 = std::clamp(static_cast<int>(std::ceil(r.x + r.width)), 0,
-                            image.width);
-  const int y1 = std::clamp(static_cast<int>(std::ceil(r.y + r.height)), 0,
-                            image.height);
+  const RectangleType clipped = image_detail::clipped_pixel_rect(image, r);
+  const int x0 = static_cast<int>(clipped.x), y0 = static_cast<int>(clipped.y);
+  const int x1 = x0 + static_cast<int>(clipped.width);
+  const int y1 = y0 + static_cast<int>(clipped.height);
   int min_x = x1, min_y = y1, max_x = x0 - 1, max_y = y0 - 1;
   for (int y = y0; y < y1; y++) {
     const std::uint8_t *row =
