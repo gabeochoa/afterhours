@@ -11,6 +11,7 @@
 #include "../../byte_cache.h"
 #include "../../developer.h"
 #include "../../ecs.h"
+#include "../../memory_pressure.h"
 
 namespace afterhours {
 
@@ -78,6 +79,12 @@ public:
   [[nodiscard]] Vector2Type measure(std::string_view text,
                                     std::string_view font_name, float font_size,
                                     float spacing = 1.0f) {
+    // Lookup at pressure time: reset can retire entity.
+    memory_pressure::subscribe_once_from(
+        memory_pressure::Level::Warning, [] {
+          if (auto *c = EntityHelper::get_singleton_cmp<TextMeasureCache>())
+            c->clear();
+        });
     if (!measure_fn_) {
       return {0.0f, 0.0f};
     }

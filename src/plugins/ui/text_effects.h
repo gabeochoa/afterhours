@@ -32,6 +32,7 @@
 
 #include "../../capture.h"
 #include "../../drawing_helpers.h"
+#include "../../memory_pressure.h"
 #include "../../warn_once.h"
 #include "text_stroke.h"
 #include "theme.h"
@@ -858,6 +859,10 @@ inline int draw_layers(Font font, const std::string &text, Vector2Type position,
                        float center_x = 0.f, float center_y = 0.f) {
   if (text.empty() || !(size > 0.f) || !std::isfinite(size))
     return 0;
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  memory_pressure::subscribe_once_from(memory_pressure::Level::Critical,
+                                       [] { clear_cache(); });
+#endif
   if (!effects.needs_raster())
     return detail::draw_plain_layers(font, position, text, size, spacing,
                                      color, stroke, effects, rotation,

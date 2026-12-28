@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../../drawing_helpers.h"
+#include "../../memory_pressure.h"
 
 namespace afterhours::ui::text_stroke {
 
@@ -364,6 +365,10 @@ inline void draw(Font font, const std::string &text, Vector2Type position,
                  float rotation, float center_x, float center_y) {
   if (!(thickness > 0) || !std::isfinite(thickness) || !(size > 0) ||
       !std::isfinite(size) || text.empty()) return;
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  memory_pressure::subscribe_once_from(memory_pressure::Level::Critical,
+                                       [] { clear_cache(); });
+#endif
 #ifdef AFTER_HOURS_USE_RAYLIB
   const auto outline = outline_font(font, text, size, thickness);
   if (outline.texture.id == 0) return;

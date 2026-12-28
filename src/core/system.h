@@ -6,6 +6,7 @@
 #include <concepts>
 #include <cstdint>
 
+#include "../memory_pressure.h"
 #include "../mouse_edges.h"
 #include <functional>
 #include <memory>
@@ -858,6 +859,7 @@ struct SystemManager {
     }
 
     void tick(Entities &entities, const float dt) {
+        memory_pressure::distribute();
         run_update_list(pre_update_systems, entities, dt, SystemPhase::Update,
                         true);
         run_update_list(update_systems_, entities, dt, SystemPhase::Update,

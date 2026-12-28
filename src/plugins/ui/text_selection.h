@@ -29,6 +29,7 @@
 
 #include "../../ecs.h"
 #include "../../measure_memo.h"
+#include "../../memory_pressure.h"
 #include "ui_core_components.h"
 
 namespace afterhours {
@@ -151,8 +152,12 @@ inline const std::vector<TextRunLine> *lookup(std::uint64_t key) {
   return &it->second->lines;
 }
 
+inline void clear();
+
 inline const std::vector<TextRunLine> &store(std::uint64_t key,
                                              std::vector<TextRunLine> lines) {
+  memory_pressure::subscribe_once_from(memory_pressure::Level::Warning,
+                                       [] { clear(); });
   auto &idx = index();
   const auto dup = idx.find(key);
   if (dup != idx.end()) {

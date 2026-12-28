@@ -9,6 +9,7 @@
 #include <unordered_map>
 
 #include "developer.h"
+#include "memory_pressure.h"
 
 namespace afterhours {
 
@@ -128,7 +129,12 @@ inline bool lookup(const Key &key, Vector2Type &out) {
   return true;
 }
 
+inline void clear();
+
 inline void store(const Key &key, const Vector2Type &size) {
+  // clear(), not invalidate(): bump looks like font reload.
+  memory_pressure::subscribe_once_from(memory_pressure::Level::Warning,
+                                       [] { clear(); });
   auto &idx = index();
   const auto existing = idx.find(key.hash);
   if (existing != idx.end()) {
