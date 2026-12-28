@@ -469,6 +469,7 @@ TEST(single_line_does_not_wrap_long_text) {
 }
 TEST(single_line_paste_maps_breaks_to_spaces) {
   ti::HasTextAreaState s;
+  s.set_multiline(true);
   s.storage.insert(0, "ab");
   s.cursor_position = 2;
   s.area_config.single_line = true;
@@ -1322,13 +1323,6 @@ TEST(shift_arrow_extends_the_selection) {
 
 // ---------------------------------------------------------------------------
 // Click-to-position, across frames
-//
-// The listener is installed with addComponentIfMissing, so the lambda stored
-// on the FIRST frame is the one that runs for the life of the widget. Anything
-// it closed over from that frame's stack is long gone by the time a real click
-// arrives. These run several frames before clicking, which is the only way to
-// catch that -- a same-frame click would read the stack while it is still warm
-// and pass.
 // ---------------------------------------------------------------------------
 
 namespace {
