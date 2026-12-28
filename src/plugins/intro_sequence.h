@@ -48,6 +48,11 @@ struct IntroSequence {
     advance();
   }
 
+  void finish_all() {
+    current_step = steps.size();
+    finish();
+  }
+
   void update(float dt) {
     if (is_finished) return;
     if (steps.empty()) { finish(); return; }
