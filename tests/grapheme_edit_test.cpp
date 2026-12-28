@@ -40,6 +40,7 @@ static HasTextInputState field(const std::string &text, size_t cursor) {
 
 static HasTextAreaState area(const std::string &text, size_t cursor) {
   HasTextAreaState s;
+  s.set_multiline(true); // one state now; the shape is not in the type
   s.storage.insert(0, text);
   s.rebuild_line_index();
   s.cursor_position = cursor;

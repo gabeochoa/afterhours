@@ -274,6 +274,7 @@ struct ComponentConfig {
   bool text_area_auto_grow = false;          // Height follows the content
   bool text_area_submit_on_enter = false;    // Enter submits, Shift+Enter breaks
   bool text_area_single_line = false;        // One row: Enter submits
+  bool text_multiline = false;               // text_field draws a text_area
   size_t virtual_list_overscan = VIRTUAL_LIST_OVERSCAN_DEFAULT;
 
   // Button variant configuration
@@ -587,6 +588,15 @@ struct ComponentConfig {
   // One row: Enter submits, pasted breaks become spaces.
   ComponentConfig &with_single_line(bool enabled = true) {
     text_area_single_line = enabled;
+    return *this;
+  }
+  // Which shape text_field() draws. A composer that grows flips this on the
+  // config it already has, at the call site it already has -- which matters
+  // beyond tidiness, because an imm entity's identity is its call site, so
+  // a branch between text_input() and text_area() is two fields however
+  // unified the state is.
+  ComponentConfig &with_multiline(bool enabled = true) {
+    text_multiline = enabled;
     return *this;
   }
   ComponentConfig &with_virtual_list_overscan(size_t overscan) {
@@ -1678,6 +1688,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.text_area_submit_on_enter = true;
     if (overrides.text_area_single_line)
       merged.text_area_single_line = true;
+    if (overrides.text_multiline)
+      merged.text_multiline = true;
     if (overrides.virtual_list_overscan != VIRTUAL_LIST_OVERSCAN_DEFAULT)
       merged.virtual_list_overscan = overrides.virtual_list_overscan;
 

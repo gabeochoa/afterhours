@@ -3,6 +3,7 @@
 #include "line_index.h"
 #include <concepts>
 #include <string>
+#include <string_view>
 
 namespace afterhours {
 namespace text_input {
@@ -18,13 +19,18 @@ concept AnyTextInputState = requires(T t, const T ct) {
   { t.cursor_blink_timer } -> std::convertible_to<float>;
   { t.cursor_blink_rate } -> std::convertible_to<float>;
   { ct.text() } -> std::convertible_to<std::string>;
+  { ct.flattened() } -> std::convertible_to<std::string_view>;
   { ct.text_size() } -> std::convertible_to<size_t>;
 };
 
-/// Concept for any text area state (multiline text input).
-/// Extends AnyTextInputState with multiline-specific requirements.
+/// A state that can be drawn multiline. HasTextInputStateT is one, so this
+/// no longer tells the two widgets apart and nothing may use it to try: which
+/// widget drew a field last is `multiline`, at runtime. What it still does is
+/// keep a caller's own single-line state type out of the row arithmetic.
 template <typename T>
 concept AnyTextAreaState = AnyTextInputState<T> && requires(T t, const T ct) {
+  { t.multiline } -> std::convertible_to<bool>;
+  { t.area_config };
   { t.line_index } -> std::convertible_to<LineIndex &>;
   { t.preferred_column } -> std::convertible_to<size_t &>;
   { t.rebuild_line_index() } -> std::same_as<void>;
