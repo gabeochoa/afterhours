@@ -3,6 +3,7 @@
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/ui/prompt_bar.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 
@@ -296,6 +297,157 @@ TEST(render_three_styled_prompt_bars_to_png) {
   file.close();
   CHECK(std::filesystem::exists(out));
   CHECK(std::filesystem::file_size(out) > 100);
+}
+
+TEST(prompt_bar_draws_atlas_sprites_and_keeps_text_fallback) {
+  auto atlas = prompt_atlas::generate();
+  CHECK(atlas.has_value());
+  if (!atlas)
+    return;
+  ImmTestHarness h;
+  h.begin_frame();
+  std::vector<PromptItem> items = {
+      prompt_item(atlas->key(keys::W), "Move"),
+      prompt_item(atlas->key(keys::ENTER), "Confirm"),
+      prompt_item(atlas->button(gamepad_buttons::RIGHT_FACE_DOWN), "Select"),
+      prompt_item(atlas->binding(input::AnyInput{input::KeyChord{
+                      keys::Q, input::KeyChord::MOD_CTRL}}),
+                  "Quit"),
+  };
+  prompt_bar(h.context(), mk(h.root(), 0), std::span<const PromptItem>(items),
+             ComponentConfig{}.with_debug_name("atlas_bar"));
+  h.layout_only();
+  Entity &w = ent_for(h, "prompt_keycap_0");
+  Entity &enter = ent_for(h, "prompt_keycap_1");
+  Entity &face = ent_for(h, "prompt_keycap_2");
+  Entity &chord = ent_for(h, "prompt_keycap_3");
+  CHECK(w.has<HasImage>());
+  CHECK(enter.has<HasImage>());
+  CHECK(face.has<HasImage>());
+  CHECK(!w.has<HasLabel>());
+  CHECK(chord.has<HasLabel>());
+  CHECK(!chord.has<HasImage>());
+  if (w.has<HasImage>() && w.get<HasImage>().source_rect)
+    CHECK(w.get<HasImage>().source_rect->width > 0.f);
+  auto *w_cmp = h.find("prompt_keycap_0");
+  auto *enter_cmp = h.find("prompt_keycap_1");
+  auto *face_cmp = h.find("prompt_keycap_2");
+  CHECK(w_cmp && enter_cmp && face_cmp);
+  if (w_cmp && enter_cmp && face_cmp) {
+    CHECK_APPROX(w_cmp->rect().height, 28.f);
+    CHECK_APPROX(face_cmp->rect().height, 28.f);
+    CHECK(enter_cmp->rect().width > w_cmp->rect().width);
+    CHECK(w_cmp->rect().width > 0.f && face_cmp->rect().width > 0.f);
+  }
+}
+
+TEST(render_atlas_prompt_bars_to_png) {
+  auto atlas = prompt_atlas::generate();
+  CHECK(atlas.has_value());
+  if (!atlas)
+    return;
+  ImmTestHarness h;
+  h.begin_frame();
+  auto screen =
+      div(h.context(), mk(h.root(), 0),
+          ComponentConfig{}
+              .with_size(ComponentSize{pixels(800.f), pixels(600.f)})
+              .with_custom_background(Color{14, 18, 28, 255})
+              .with_flex_direction(FlexDirection::Column)
+              .with_padding(Padding::all(pixels(36.f)))
+              .with_gap(pixels(24.f))
+              .with_debug_name("atlas_shot_root"));
+  div(h.context(), mk(screen.ent(), 90),
+      ComponentConfig{}
+          .with_label("Controls")
+          .with_size(ComponentSize{children(), pixels(36.f)})
+          .with_custom_text_color(Color{238, 242, 250, 255})
+          .with_font_size(pixels(30.f))
+          .with_debug_name("atlas_shot_title"));
+  const auto panel = [](const char *name) {
+    return ComponentConfig{}
+        .with_size(ComponentSize{percent(1.f), children()})
+        .with_custom_background(Color{26, 34, 50, 255})
+        .with_padding(Padding::all(pixels(18.f)))
+        .with_gap(pixels(16.f))
+        .with_debug_name(name);
+  };
+  const auto labels = [] {
+    return ComponentConfig{}
+        .with_size(ComponentSize{pixels(96.f), children()})
+        .with_custom_text_color(Color{225, 233, 246, 255});
+  };
+  std::vector<PromptItem> keyboard = {
+      prompt_item(atlas->key(keys::W), "Move"),
+      prompt_item(atlas->key(keys::SPACE), "Jump"),
+      prompt_item(atlas->key(keys::ENTER), "Confirm"),
+      prompt_item(atlas->key(keys::ESCAPE), "Back"),
+  };
+  prompt_bar(h.context(), mk(screen.ent(), 0),
+             std::span<const PromptItem>(keyboard), panel("shot_keyboard"),
+             ComponentConfig{}, labels());
+  std::vector<PromptItem> pad = {
+      prompt_item(atlas->button(gamepad_buttons::RIGHT_FACE_DOWN), "Confirm"),
+      prompt_item(atlas->button(gamepad_buttons::LEFT_FACE_UP), "Navigate"),
+      prompt_item(atlas->button(gamepad_buttons::LEFT_TRIGGER_1), "Previous"),
+      prompt_item(atlas->button(gamepad_buttons::RIGHT_THUMB), "Camera"),
+  };
+  prompt_bar(h.context(), mk(screen.ent(), 1),
+             std::span<const PromptItem>(pad), panel("shot_pad"),
+             ComponentConfig{}, labels());
+  std::vector<PromptItem> fallback = {
+      prompt_item(atlas->binding(input::AnyInput{input::KeyChord{
+                      keys::Q, input::KeyChord::MOD_CTRL}}),
+                  "Quit"),
+      prompt_item(atlas->binding(input::AnyInput{input::GamepadAxisWithDir{
+                      static_cast<input::GamepadAxis>(0), 1}}),
+                  "Steer"),
+      prompt_item(atlas->key(keys::F9), "Screenshot"),
+  };
+  prompt_bar(h.context(), mk(screen.ent(), 2),
+             std::span<const PromptItem>(fallback), panel("shot_fallback"),
+             ComponentConfig{}, labels());
+  div(h.context(), mk(screen.ent(), 91),
+      ComponentConfig{}
+          .with_label("Generated at runtime. Chords and sticks stay text.")
+          .with_size(ComponentSize{children(), pixels(28.f)})
+          .with_custom_text_color(Color{170, 182, 202, 255})
+          .with_font_size(pixels(19.f))
+          .with_debug_name("atlas_shot_note"));
+  h.layout_only();
+  FontManager fonts;
+  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
+  graphics::begin_frame();
+  graphics::clear_background(Color{14, 18, 28, 255});
+  RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
+      h.root(), h.context(), fonts, 0.f);
+  graphics::end_frame();
+  auto capture = capture_render_texture_rgba(graphics::get_render_texture());
+  CHECK(capture.has_value());
+  if (!capture)
+    return;
+  int accent = 0;
+  int light = 0;
+  for (size_t i = 0; i + 3 < capture->pixels.size(); i += 4) {
+    if (capture->pixels[i] < 80 && capture->pixels[i + 1] > 70 &&
+        capture->pixels[i + 2] > 180)
+      accent++;
+    if (capture->pixels[i] > 210 && capture->pixels[i + 1] > 210)
+      light++;
+  }
+  CHECK(accent > 40);
+  CHECK(light > 1000);
+  if (const char *dir = std::getenv("PUZ_SHOT_DIR")) {
+    std::filesystem::create_directories(dir);
+    raylib::Image img{const_cast<uint8_t *>(capture->pixels.data()),
+                      capture->width, capture->height, 1,
+                      raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    const auto path =
+        (std::filesystem::path(dir) / "puzzle-prompt-atlas.png").string();
+    CHECK(raylib::ExportImage(img, path.c_str()));
+    img.data = nullptr;
+  }
 }
 
 int main() {
