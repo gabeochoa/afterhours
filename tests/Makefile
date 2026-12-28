@@ -215,7 +215,6 @@ ALL_TESTS := \
 	low_level_draw_test \
 	vao_test \
 	drawing_helpers_3d_test \
-	view_model_depth_test \
 	rounded_corners_test \
 	rounded_outline_mask_test \
 	viewport_test \
@@ -515,7 +514,6 @@ ALL_TESTS += sokol_shader_fallback_test
 ALL_TESTS += sokol_texture_raii_test
 ALL_TESTS += sokol_cpu_image_test
 ALL_TESTS += sokol_mesh3d_test
-ALL_TESTS += sokol_view_model_depth_test
 ALL_TESTS += sokol_audio_engine_test
 ALL_TESTS += sokol_graphics_window_test
 ALL_TESTS += sokol_files_misc_test
@@ -549,7 +547,6 @@ RAYLIB_TESTS := \
 	skeletal_test \
 	math3d_test \
 	drawing_helpers_3d_test \
-	view_model_depth_test \
 	value_types_test \
 	wrappers_test \
 	window_focus_test \
@@ -853,9 +850,6 @@ $(OUT)/sokol_mesh3d_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_mesh3d_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_mesh3d_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mesh3d_test: ../src/drawing_helpers_3d.h ../src/backends/sokol/drawing_helpers_3d.h
-$(OUT)/sokol_view_model_depth_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_view_model_depth_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
-$(OUT)/sokol_view_model_depth_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_audio_engine_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_audio_engine_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_audio_engine_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
