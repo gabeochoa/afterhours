@@ -162,9 +162,10 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-def unmet_requires(headers: Headers, provides: set[str]) -> list[str]:
+def unmet_requires(requirements: list[str], provides: set[str],
+                   platform: str | None = None) -> list[str]:
     missing = []
-    for req in headers.requires:
+    for req in requirements:
         kind, sep, arg = req.partition(":")
         if sep and kind == "file":
             ok = Path(arg).exists()
@@ -173,7 +174,7 @@ def unmet_requires(headers: Headers, provides: set[str]) -> list[str]:
         elif sep and kind == "cmd":
             ok = shutil.which(arg) is not None
         elif sep and kind == "os":
-            ok = sys.platform.startswith(arg)
+            ok = (platform or sys.platform).startswith(arg)
         else:
             ok = req in provides
         if not ok:
@@ -247,7 +248,7 @@ class Runner:
             result.reason = "; ".join(headers.errors)
             result.duration = time.monotonic() - started
             return result
-        missing = unmet_requires(headers, self.provides)
+        missing = unmet_requires(headers.requires, self.provides)
         if missing:
             result.status = "SKIP"
             result.reason = "missing requires: " + ", ".join(missing)

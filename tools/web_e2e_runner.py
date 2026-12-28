@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import script_headers as sh  # noqa: E402
+from e2e_parallel_runner import collect_scripts, free_port, unmet_requires  # noqa: E402
 
 CHROME_FLAGS = [
     "--headless=new",
@@ -52,32 +53,6 @@ def find_chrome(explicit: str = "") -> str:
         if path and os.path.exists(path):
             return path
     raise SystemExit("web_e2e_runner: Chrome not found; set --chrome or CHROME_BIN")
-
-
-def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
-def unmet_requires(headers: sh.ScriptHeaders, provides: set[str]) -> list[str]:
-    missing = []
-    for req in headers.requirements:
-        kind, sep, arg = req.partition(":")
-        if sep and kind == "file":
-            ok = Path(arg).exists()
-        elif sep and kind == "env":
-            ok = bool(os.environ.get(arg))
-        elif sep and kind == "cmd":
-            ok = shutil.which(arg) is not None
-        elif sep and kind == "os":
-            ok = arg == "web"
-        else:
-            ok = req in provides
-        if not ok:
-            missing.append(req)
-    return missing
-
 
 
 class WebSocket:
@@ -187,7 +162,6 @@ class Cdp:
         result = self.call("Runtime.evaluate", expression=expression,
                            returnByValue=True)
         return result.get("result", {}).get("value")
-
 
 
 @dataclass
@@ -376,9 +350,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("scripts", nargs="*")
     args = parser.parse_args(argv)
 
-    scripts = [Path(s) for s in args.scripts]
-    if args.script_dir:
-        scripts += sorted(Path(args.script_dir).glob("*.e2e"))
+    scripts = collect_scripts(args)
     if not scripts:
         print("web_e2e_runner: no scripts", file=sys.stderr)
         return 2
@@ -398,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
             results[index] = Result(script.stem, rel, "ERROR",
                                     reason="; ".join(headers.errors))
             continue
-        missing = unmet_requires(headers, provides)
+        missing = unmet_requires(headers.requirements, provides, platform="web")
         if missing:
             results[index] = Result(script.stem, rel, "SKIP",
                                     reason="missing requires: " + ", ".join(missing))
