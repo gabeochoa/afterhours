@@ -493,7 +493,6 @@ struct FocusPaint {
   int layer;
   float rotation;
   Vector2Type rotation_pivot{0.f, 0.f};
-  std::optional<RectangleType> clip;
 };
 
 template <typename InputAction>
@@ -518,8 +517,6 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
   for (size_t i = context.render_cmds.size(); i > 0; --i) {
     const auto &cmd = context.render_cmds[i - 1];
     if (!descendants.contains(cmd.id)) continue;
-    const auto [has_clip, clip] =
-        compute_intersected_clip_rect(entity, /*include_self=*/false);
     RectangleType widget = cmp.rect();
     Vector2Type pivot;
     if (entity.has<HasUIModifiers>()) {
@@ -539,13 +536,11 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
       adjusted.rect.x += world.rot_center.x - (widget.x + widget.width * .5f);
       adjusted.rect.y += world.rot_center.y - (widget.y + widget.height * .5f);
       return FocusPaint{adjusted, entity.id, i - 1, cmd.layer, world.rotation,
-                        world.rot_center,
-                        has_clip ? clip : std::optional<RectangleType>{}};
+                        world.rot_center};
     }
     return FocusPaint{*ring, entity.id, i - 1, cmd.layer,
                       entity.has<HasUIModifiers>() ? entity.get<HasUIModifiers>().rotation : 0.f,
-                      pivot,
-                      has_clip ? clip : std::optional<RectangleType>{}};
+                      pivot};
   }
   return {};
 }

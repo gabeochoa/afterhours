@@ -902,7 +902,7 @@ inline bool begin_offscreen_detour(graphics::RenderTextureType &rt,
   begin_texture_mode(rt);
   set_logical_ortho(bounds.x, bounds.x + bounds.width,
                     bounds.y + bounds.height, bounds.y);
-  graphics::detail::scissor_transform() = {1.f, -bounds.x, -bounds.y};
+  graphics::detail::scissor_transform() = {-bounds.x, -bounds.y};
   return true;
 }
 inline void end_offscreen_detour() {

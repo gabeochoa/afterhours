@@ -1629,7 +1629,7 @@ inline bool begin_offscreen_detour(graphics::RenderTextureType &rt,
   sgl_matrix_mode_modelview();
   sgl_load_identity();
   sgl_translate(-bounds.x, -bounds.y, 0.0f);
-  graphics::detail::scissor_transform() = {1.f, -bounds.x, -bounds.y};
+  graphics::detail::scissor_transform() = {-bounds.x, -bounds.y};
   return true;
 }
 inline void end_offscreen_detour() {
