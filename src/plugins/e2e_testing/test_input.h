@@ -24,6 +24,7 @@ inline std::queue<KeyPress> key_queue;
 inline bool test_mode = false;
 inline bool key_consumed = false;
 inline bool char_consumed = false;
+inline std::uint64_t reset_frame_count = 0;
 } // namespace detail
 
 // Press a key for one frame.
@@ -172,6 +173,7 @@ inline void simulate_middle_click(float x, float y) {
 
 // Reset per-frame state
 inline void reset_frame() {
+  detail::reset_frame_count++;
   detail::key_consumed = false;
   detail::char_consumed = false;
 

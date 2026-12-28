@@ -638,6 +638,15 @@ struct SystemManager {
         profile_hook() = std::move(hook);
     }
 
+    // Run at render() start, only if this manager has render systems.
+    static std::function<void()> &render_boundary_hook() {
+        static std::function<void()> hook;
+        return hook;
+    }
+    static void set_render_boundary_hook(std::function<void()> hook) {
+        render_boundary_hook() = std::move(hook);
+    }
+
     // Frame identity for once-per-frame sampling (input mouse edges).
     // The clock lives in mouse_edges.h because the graphics API reads
     // it too. run() opens a frame before any system ticks; once an app
@@ -872,6 +881,10 @@ struct SystemManager {
     }
 
     void render(Entities &entities, const float dt) {
+        if (pre_render_systems.empty() && render_systems_.empty() &&
+            overlay_render_systems.empty())
+            return;
+        if (render_boundary_hook()) render_boundary_hook()();
         run_render_list(pre_render_systems, entities, dt);
         run_render_list(render_systems_, entities, dt);
         run_render_list(overlay_render_systems, entities, dt);

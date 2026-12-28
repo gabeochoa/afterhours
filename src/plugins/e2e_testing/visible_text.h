@@ -23,12 +23,37 @@ public:
 
   void clear() {
     std::lock_guard<std::mutex> lock(mutex_);
-    entries_.clear();
-    generation_++;
+    clear_locked();
   }
 
-  /// Bumped by clear(), which runs once per render pass. An assertion that
-  /// needs fresh data waits for this to change rather than counting frames:
+  // Armed in tick(), spent by the first render, so handlers keep prior text.
+  void arm_render_clear() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    boundary_owned_ = true;
+    clear_armed_ = true;
+  }
+
+  void mark_render_boundary_owned() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    boundary_owned_ = true;
+  }
+
+  bool begin_render_if_armed() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!clear_armed_)
+      return false;
+    clear_locked();
+    return true;
+  }
+
+  // Unowned boundary keeps old behaviour; owned one spends the armed clear.
+  void clear_for_render_pass() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!boundary_owned_ || clear_armed_)
+      clear_locked();
+  }
+
+  /// Bumped once per rendered frame; assertions wait on this, not frames:
   /// an app is free to tick many times per rendered frame, and only a render
   /// refills the registry.
   size_t generation() const {
@@ -132,6 +157,11 @@ public:
   }
 
 private:
+  void clear_locked() {
+    entries_.clear();
+    clear_armed_ = false;
+    generation_++;
+  }
   struct TextEntry {
     std::string text;
     float x = 0.f, y = 0.f, w = 0.f, h = 0.f;  // 0x0 = position unknown
@@ -177,6 +207,8 @@ private:
   mutable std::mutex mutex_;
   std::vector<TextEntry> entries_;
   size_t generation_ = 0;
+  bool boundary_owned_ = false;
+  bool clear_armed_ = false;
 };
 
 } // namespace testing

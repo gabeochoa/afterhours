@@ -60,7 +60,7 @@ inline bool should_run_e2e(int argc, char *argv[]) {
     const std::string arg = argv[i];
     const std::string key = arg.substr(0, arg.find('='));
     if (key == "--e2e" || key == "--test-mode" || key == "--test-script" ||
-        key == "--test-script-dir")
+        key == "--test-script-dir" || key == "-f" || key == "-d")
       return true;
   }
   return false;
@@ -82,10 +82,10 @@ inline E2EArgs parse_e2e_args(int argc, char *argv[]) {
     };
     if (key == "--e2e" || key == "--test-mode") {
       args.enabled = true;
-    } else if (key == "--test-script") {
+    } else if (key == "--test-script" || key == "-f") {
       args.script_path = value();
       args.enabled = true;
-    } else if (key == "--test-script-dir") {
+    } else if (key == "--test-script-dir" || key == "-d") {
       args.script_dir = value();
       args.enabled = true;
     } else if (key == "--screenshot-dir") {
