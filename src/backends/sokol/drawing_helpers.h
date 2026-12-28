@@ -1535,21 +1535,9 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   graphics::metal_detail::g_active_rt_color_view_id = rt.color_view_id;
 
   sgl_defaults();
-  {
-    static std::unordered_map<uint32_t, uint32_t> blend_pips;
-    auto it = blend_pips.find(rt.sgl_ctx_id);
-    if (it == blend_pips.end()) {
-      sg_pipeline_desc bd{};
-      bd.colors[0].blend.enabled = true;
-      bd.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
-      bd.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-      bd.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
-      bd.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-      const sgl_pipeline pip = sgl_make_pipeline(&bd);
-      it = blend_pips.emplace(rt.sgl_ctx_id, pip.id).first;
-    }
-    sgl_load_pipeline({it->second});
-  }
+  // Default Separate is src-over, and separate_key now carries the context.
+  sgl_load_pipeline(
+      graphics::metal_detail::separate_pipeline(blend::Separate{}));
   sgl_matrix_mode_projection();
   // Apply GL→Metal clip-space Z fixup before the ortho projection.
   // clang-format off
