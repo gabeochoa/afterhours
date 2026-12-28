@@ -1033,6 +1033,7 @@ struct modal : developer::Plugin {
         if (!EntityHelper::get_default_collection()
                  .has_singleton<ModalRoot>()) {
             Entity &singleton = EntityHelper::createEntity();
+            singleton.enableTag(ui::UITag::LibraryOwned);
             detail::init_singleton(singleton);
         }
     }
