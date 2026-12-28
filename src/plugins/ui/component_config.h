@@ -52,6 +52,17 @@ using afterhours::ui::GradientFill;
 using afterhours::ui::LineStroke;
 enum struct ButtonVariant { Filled, Outline, Ghost };
 
+// The full slider keyboard: Shift+arrow, Page Up/Down, Home and End.
+// Steps are fractions of the track, because that is what a slider here
+// holds -- there is no ranged slider in the library, and a caller mapping
+// 0..1 onto 20..80 gets 20 from Home and 80 from End. `step` is what a
+// plain arrow already did before any of this existed, Shift multiplies
+// it by ten, and a page is a tenth of the track however small the step is.
+struct SliderKeys {
+  float step = 0.01f;
+  float page = 0.10f;
+};
+
 struct SliderStyle {
   std::optional<Color> track;
   std::optional<Color> fill;
@@ -98,6 +109,22 @@ struct SegmentedStyle {
   std::vector<size_t> disabled_segments;
 };
 enum struct IconPosition { Left, Right };
+
+// A drawn icon, told everything a texture icon would have been told by its
+// tint: where it landed, what colour the label beside it resolved to, and
+// what state the control is in. State is the control's, not the icon
+// child's -- an icon that could not see hover would be the one part of the
+// button that never reacts.
+struct IconDrawContext {
+  RectangleType rect;
+  Color color;
+  bool hovered = false;
+  bool pressed = false;
+  bool disabled = false;
+  bool focused = false;
+  float scale = 1.f;
+};
+using IconDrawFn = std::function<void(const IconDrawContext &)>;
 
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;
@@ -230,6 +257,7 @@ struct ComponentConfig {
   // Layers above the parent, resolved in apply_render_layer where the parent
   // is known. An absolute number cannot say "above whatever contains me".
   int render_layer_offset = 0;
+  int order = 0;
 
   // Custom-draw callbacks (see HasOnDraw): bg draws behind the widget's fill,
   // fg on top of all its primitives, both receiving the widget's final rect.
@@ -315,6 +343,8 @@ struct ComponentConfig {
   std::optional<SliderStyle> slider_style;
   std::optional<ToggleStyle> toggle_style;
   std::optional<SegmentedStyle> segmented_style;
+  // Unset keeps the long-standing arrows-only behaviour.
+  std::optional<SliderKeys> slider_keys;
 
   // Glyphs on a toggle_switch track. Unset draws nothing.
   std::optional<std::string> toggle_on_indicator;
@@ -327,6 +357,10 @@ struct ComponentConfig {
   static constexpr const char *DEFAULT_DROPDOWN_OPEN = " ^";
   std::optional<std::string> dropdown_open_indicator;
   std::optional<std::string> dropdown_closed_indicator;
+  // Rows an open dropdown tray shows before it scrolls. 0 is uncapped,
+  // which is what every dropdown did before this existed: twenty options
+  // took twenty rows of screen if the screen had them.
+  size_t dropdown_max_visible_rows = 0;
 
   // Text area (multiline) configuration
   std::optional<Size> text_area_line_height; // Line height (default: 20px)
@@ -345,6 +379,10 @@ struct ComponentConfig {
   std::optional<texture_manager::Rectangle> icon_source_rect;
   IconPosition icon_position = IconPosition::Left;
   std::optional<ComponentSize> icon_size;
+  // The vector spelling of with_icon: no atlas cell, no glyph the face may
+  // not have. Mutually exclusive in spirit with icon_texture; if both are
+  // set the drawn icon wins, since it is the one somebody wrote code for.
+  IconDrawFn icon_draw;
 
   // Nine-slice border configuration
   std::optional<NineSliceBorder> nine_slice_config;
@@ -499,6 +537,18 @@ struct ComponentConfig {
     icon_source_rect = source_rect;
     return *this;
   }
+  /// Draw the icon instead of blitting one. The callback receives the
+  /// icon's final rect, the resolved label colour and the control's state,
+  /// and draws with the raw draw_* primitives. An icon-only button says
+  /// nothing to a screen reader on its own, so name it here:
+  /// `.with_icon_draw(draw_arrow_up, "Send")`.
+  ComponentConfig &with_icon_draw(IconDrawFn fn,
+                                  std::string_view accessible_name = "") {
+    icon_draw = std::move(fn);
+    if (!accessible_name.empty() && accessible.name.empty())
+      accessible.name = std::string(accessible_name);
+    return *this;
+  }
   ComponentConfig &with_icon_position(IconPosition pos) {
     icon_position = pos;
     return *this;
@@ -600,6 +650,13 @@ struct ComponentConfig {
     slider_style = style;
     return *this;
   }
+  // Opt in to Shift+arrow (ten steps), Page Up/Down, Home and End.
+  // The default flip is a separate decision, so a slider nobody asked
+  // about keeps answering the arrows and nothing else.
+  ComponentConfig &with_slider_keys(SliderKeys keys = SliderKeys{}) {
+    slider_keys = keys;
+    return *this;
+  }
 
   ComponentConfig &with_segmented_style(const SegmentedStyle &style) {
     segmented_style = style;
@@ -633,6 +690,13 @@ struct ComponentConfig {
                                             const std::string &open) {
     dropdown_closed_indicator = closed;
     dropdown_open_indicator = open;
+    return *this;
+  }
+  // A ceiling, not a floor: a small window still wins, and a cap above
+  // the option count changes nothing. Every option stays reachable by
+  // scroll and by keyboard, because the tray already scrolls.
+  ComponentConfig &with_dropdown_max_visible_rows(size_t rows) {
+    dropdown_max_visible_rows = rows;
     return *this;
   }
 
@@ -726,16 +790,20 @@ struct ComponentConfig {
     rounded_corners = corners.get();
     return *this;
   }
-  /// Corner rounding as a fraction of the widget's SHORT SIDE, 0..1. The same
-  /// value is a few px on a row and a hundred on a panel -- use
-  /// with_corner_radius for a fixed size.
-  ComponentConfig &with_roundness(float r) {
+  /// Corner rounding as a fraction of the widget's SHORT SIDE, 0..1, where
+  /// 1 is a capsule and 0.5 is a corner a quarter of the short side -- not
+  /// "half way to round", which is how the old spelling was read in every
+  /// chip one consumer shipped. The same value is a few px on a row and a
+  /// hundred on a panel; with_corner_radius is the fixed size and with_pill
+  /// is the capsule, so reach for this only when scaling with the widget is
+  /// the point.
+  ComponentConfig &with_roundness_fraction(float r) {
     if (r > 1.f) {
       // Almost certainly pixels: both backends clamp the radius to half the
       // short side, so this silently draws a full pill rather than an r-px
       // corner. Warn once per value so immediate mode does not spam.
       warn_once(r,
-                "with_roundness({}) is out of range: roundness is a 0..1 "
+                "with_roundness_fraction({}) is out of range: it is a 0..1 "
                 "fraction of the short side and clamps to a full pill. Did "
                 "you mean with_corner_radius({}) for {}px corners?",
                 r, r, r);
@@ -743,6 +811,20 @@ struct ComponentConfig {
     roundness = r;
     corner_radius.reset();
     return *this;
+  }
+  /// A capsule: corners at half the short side, whatever size the widget
+  /// lands at. Spelled as a word because the number for it is 1, and 0.5 --
+  /// the number people write believing it means stadium -- is half of that.
+  ComponentConfig &with_pill() {
+    if (!rounded_corners.has_value())
+      rounded_corners = std::bitset<4>(0b1111);
+    return with_roundness_fraction(1.f);
+  }
+  [[deprecated("0.5 is a quarter-round corner, not a pill: use "
+               "with_pill(), with_corner_radius(px), or "
+               "with_roundness_fraction(r) when scaling is the point")]]
+  ComponentConfig &with_roundness(float r) {
+    return with_roundness_fraction(r);
   }
   /// Corner rounding in pixels, the same on every widget it is applied to.
   ComponentConfig &with_corner_radius(float px) {
@@ -818,6 +900,30 @@ struct ComponentConfig {
   // or nested inside it, takes the click.
   ComponentConfig &with_render_layer(int layer) {
     render_layer = layer;
+    return *this;
+  }
+  /// Where this element sits among its siblings, whatever order the code
+  /// built them in. Lower first, negatives allowed, and siblings that tie
+  /// keep build order, so the default 0 everywhere changes nothing.
+  ///
+  /// This is the property `mk(parent, index)` looks like and isn't: that
+  /// index only feeds an identity hash, so moving a row above an input used
+  /// to mean moving its source past everything it was written after, hoisted
+  /// variables and all. Now the row says `with_order(-1)` and stays put in
+  /// the function.
+  ///
+  /// Autolayout sorts the child list itself, once, before measuring. That
+  /// choice is the whole design: layout, paint, hit-testing, the inspector
+  /// and tab order all walk that list, so they cannot come to different
+  /// conclusions about where an element is. Tab order following what's on
+  /// screen is a deliberate break from CSS, where `order` leaves navigation
+  /// in document order and focus jumps backwards across the screen; there's
+  /// no document here to stay faithful to, only a source file. An absolute
+  /// child keeps its position and only changes who paints and hits on top
+  /// when siblings overlap. Order is per parent, never inherited, and it
+  /// doesn't belong inside a drag-reorder group, where the drag owns order.
+  ComponentConfig &with_order(int sibling_order) {
+    order = sibling_order;
     return *this;
   }
   // bg: behind fill; fg: over own primitives; over: over whole subtree.
@@ -1633,7 +1739,8 @@ struct ComponentConfig {
 
   bool has_nine_slice() const { return nine_slice_config.has_value(); }
   bool has_icon() const {
-    return icon_texture.has_value() && icon_source_rect.has_value();
+    return static_cast<bool>(icon_draw) ||
+           (icon_texture.has_value() && icon_source_rect.has_value());
   }
   bool has_button_variant_override() const {
     return button_variant != ButtonVariant::Filled;
@@ -1816,6 +1923,8 @@ struct ComponentConfig {
       merged.render_layer = overrides.render_layer;
     if (overrides.render_layer_offset != 0)
       merged.render_layer_offset = overrides.render_layer_offset;
+    if (overrides.order != 0)
+      merged.order = overrides.order;
     if (!overrides.tooltip_text.empty()) {
       if (merged.tooltip_text != overrides.tooltip_text) merged.tooltip_text = overrides.tooltip_text;
       merged.tooltip_delay = overrides.tooltip_delay;
@@ -2013,6 +2122,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.toggle_style = overrides.toggle_style;
     if (overrides.segmented_style.has_value())
       merged.segmented_style = overrides.segmented_style;
+    if (overrides.slider_keys.has_value())
+      merged.slider_keys = overrides.slider_keys;
     if (overrides.toggle_on_indicator.has_value())
       if (merged.toggle_on_indicator != overrides.toggle_on_indicator) merged.toggle_on_indicator = overrides.toggle_on_indicator;
     if (overrides.toggle_off_indicator.has_value())
@@ -2021,6 +2132,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       if (merged.dropdown_open_indicator != overrides.dropdown_open_indicator) merged.dropdown_open_indicator = overrides.dropdown_open_indicator;
     if (overrides.dropdown_closed_indicator.has_value())
       if (merged.dropdown_closed_indicator != overrides.dropdown_closed_indicator) merged.dropdown_closed_indicator = overrides.dropdown_closed_indicator;
+    if (overrides.dropdown_max_visible_rows != 0)
+      merged.dropdown_max_visible_rows = overrides.dropdown_max_visible_rows;
 
     // Button and icon
     if (overrides.button_variant != ButtonVariant::Filled)
@@ -2033,6 +2146,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.icon_position = overrides.icon_position;
     if (overrides.icon_size.has_value())
       merged.icon_size = overrides.icon_size;
+    if (overrides.icon_draw)
+      merged.icon_draw = overrides.icon_draw;
 
     if (!overrides.extensions.empty())
       merged.extensions = overrides.extensions;

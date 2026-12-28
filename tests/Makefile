@@ -65,6 +65,7 @@ ALL_TESTS := \
 	menu_submenu_injector_test \
 	menu_submenu_pixel_test \
 	prompt_bar_test \
+	badge_test \
 	subtree_rotation_test \
 	window_events_test \
 	text_input_no_host_enum_test \
@@ -73,6 +74,7 @@ ALL_TESTS := \
 	reorder_drag_test \
 	drag_listener_config_test \
 	draw_context_scale_test \
+	element_result_test \
 	focus_return_test \
 	focus_scope_memory_test \
 	border_width_test \
@@ -246,6 +248,8 @@ ALL_TESTS := \
 	crash_report_file_test \
 	setting_row_style_test \
 	icon_sizing_test \
+	icon_draw_test \
+	roundness_spelling_test \
 	settings_presets_test \
 	singleton_iteration_test \
 	get_unique_test \
@@ -357,6 +361,7 @@ lighting_zones_test \
 	effect_uniforms_test \
 	texture_raii_test \
 	cpu_image_test \
+	sprite_ink_test \
 	mesh3d_test \
 	audio_engine_test \
 	graphics_window_test \
@@ -400,6 +405,7 @@ lighting_zones_test \
 	keymap_test \
 	label_clear_test \
 	hit_priority_test \
+	child_order_test \
 	pointer_owner_test \
 	two_trees_test \
 	text_selection_test \
@@ -415,6 +421,7 @@ lighting_zones_test \
 	hover_focus_name_test \
 	inert_test \
 	menu_test \
+	popover_anchor_test \
 	color_swatch_test \
 	overlay_placement_test \
 	utility_styled_submenu_test \
@@ -447,6 +454,7 @@ lighting_zones_test \
 	text_action_names_test \
 	sizing_repro_test \
 	slider_test \
+	slider_keys_test \
 	rating_test \
 	form_binding_test \
 	split_test \
@@ -492,6 +500,7 @@ lighting_zones_test \
 	tab_toggle_geometry_test \
 	small_components_test \
 	text_area_test \
+	text_area_h_scroll_test \
 	text_area_wrap_cache_test \
 	text_input_test \
 	text_input_on_submit_test \
@@ -589,12 +598,18 @@ RAYLIB_TESTS := \
 	load_font_size_test \
 	glyph_packing_test \
 	prompt_bar_test \
+	sprite_ink_test \
+	icon_draw_test \
+	roundness_spelling_test \
+	badge_test \
 	subtree_rotation_test \
 	font_unload_manager_test \
 	border_width_test \
 	ui_glow_test \
+	element_result_test \
 	border_only_test \
 	gradient_line_pixel_test \
+	child_order_test \
 	text_visibility_test \
 	image_tint_test \
 	scroll_input_gate_test \
@@ -658,6 +673,7 @@ RAYLIB_TESTS := \
 	setup_test \
 	size_constraints_test \
 	slider_test \
+	slider_keys_test \
 	form_binding_test \
 	split_test \
 	stepper_test \
@@ -667,10 +683,12 @@ RAYLIB_TESTS := \
 	small_components_test \
 	text_area_test \
 	text_focus_border_test \
+	text_area_h_scroll_test \
 	text_input_test \
 	text_input_on_submit_test \
 	focus_select_on_focus_test \
 	color_swatch_test \
+	popover_anchor_test \
 	editing_capability_test \
 	label_inset_test \
 	fit_content_test \

@@ -22,7 +22,7 @@ static void check_border_pixels(bool batched) {
           .with_scaling_mode(ScalingMode::Adaptive).with_skip_grid_snap(true)
           .with_transparent_bg().with_border(Color{200, 100, 50, 128},
                                              i == 4 ? h720(3.6f) : pixels(widths[i]))
-          .with_roundness(i == 0 || i == 5 ? 0.f : .5f)
+          .with_roundness_fraction(i == 0 || i == 5 ? 0.f : .5f)
           .with_rounded_corners(std::bitset<4>(i == 2 ? 0b1010 : 15));
       ids[i] = div(h.context(), mk(h.root(), static_cast<int>(i)), style).ent().id;
     }
@@ -80,7 +80,7 @@ TEST(border_follows_filled_corners) {
       for (int bordered = 0; bordered < 3; ++bordered) {
         auto style = ComponentConfig{}.with_size({pixels(40), pixels(40)})
             .with_absolute_position(20.f + corner * 180.f + bordered * 60.f, 20)
-            .with_roundness(.5f).with_rounded_corners(std::bitset<4>(1 << corner))
+            .with_roundness_fraction(.5f).with_rounded_corners(std::bitset<4>(1 << corner))
             .with_custom_background(Color{0, 80, 160, 255});
         if (bordered == 1) style.with_border(Color{200, 100, 50, 255}, pixels(3));
         if (bordered == 2) style.with_border_top(Color{200, 100, 50, 255}, pixels(3));

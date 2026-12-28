@@ -92,17 +92,14 @@ split_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
     config.with_size(ComponentSize{percent(1.f), percent(1.f)});
   auto container = div(ctx, ep_pair, config);
 
-  // Built in place: ElementResult holds a reference, so it is not
-  // default-constructible. Braced-list expansion is left-to-right, which keeps
-  // the regions in declared order.
-  return [&]<size_t... I>(std::index_sequence<I...>) {
-    return std::array<ElementResult, N>{
-        div(ctx, mk(container.ent(), I),
-            ComponentConfig{}.with_size(
-                dir == FlexDirection::Column
-                    ? ComponentSize{percent(1.f), sizes[I]}
-                    : ComponentSize{sizes[I], percent(1.f)}))...};
-  }(std::make_index_sequence<N>{});
+  std::array<ElementResult, N> regions;
+  for (size_t i = 0; i < N; i++)
+    regions[i] = div(ctx, mk(container.ent(), static_cast<EntityID>(i)),
+                     ComponentConfig{}.with_size(
+                         dir == FlexDirection::Column
+                             ? ComponentSize{percent(1.f), sizes[i]}
+                             : ComponentSize{sizes[i], percent(1.f)}));
+  return regions;
 }
 } // namespace detail
 
@@ -216,7 +213,7 @@ ElementResult value_pill(HasUIContext auto &ctx, EntityParent ep_pair,
   if (!config.has_padding() && !config.padding_explicitly_set)
     config.with_padding(Padding::horizontal(pixels(12.f)));
   if (!config.corner_radius.has_value())
-    config.with_roundness(1.f);
+    config.with_pill();
   if (config.color_usage == Theme::Usage::Default &&
       !config.custom_color.has_value())
     config.with_color_usage(Theme::Usage::Surface);
@@ -488,7 +485,7 @@ ElementResult alert(HasUIContext auto &ctx, EntityParent ep_pair,
           .with_custom_text_color(colors::auto_text_color(
               LEVEL_COLOR, ctx.theme.font, ctx.theme.darkfont))
           .with_auto_text_color(false)
-          .with_roundness(1.f)
+          .with_pill()
           .with_alignment(TextAlignment::Center)
           .with_align_items(AlignItems::Center)
           .with_justify_content(JustifyContent::Center)

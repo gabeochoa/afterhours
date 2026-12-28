@@ -166,7 +166,11 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     const float row_height = main_btn.cmp().height() > 0.f
         ? main_btn.cmp().height() : config.size.y_axis.value;
     const float available = std::max(anchor.y, ctx.screen_height - anchor.y - anchor.height);
-    const float tray_h = std::min(static_cast<float>(options.size()) * row_height,
+    const size_t visible_rows =
+        config.dropdown_max_visible_rows == 0
+            ? options.size()
+            : std::min(options.size(), config.dropdown_max_visible_rows);
+    const float tray_h = std::min(static_cast<float>(visible_rows) * row_height,
                                   std::max(1.f, available));
     const auto placed = overlay::place(
         anchor, anchor.width, tray_h, ctx.screen_width, ctx.screen_height,
@@ -235,13 +239,8 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   if (!dropdownState.on) ctx.remove_dismissal_layer(entity.id);
   dropdownState.was_open_last_frame = dropdownState.on;
 
-  // TODO add a way to set tags directly from a bool
   // Block clicks on elements behind the open dropdown
-  if (dropdownState.on) {
-    entity.enableTag(UITag::InputExclusivity);
-  } else {
-    entity.disableTag(UITag::InputExclusivity);
-  }
+  entity.setTag(UITag::InputExclusivity, dropdownState.on);
 
   detail::apply_accessibility(entity, config, AccessibleRole::Dropdown,
                                 label_str, current_option);

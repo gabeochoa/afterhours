@@ -92,6 +92,39 @@ struct HasTextAreaStateT : HasTextInputStateT<Storage> {
     scroll_offset_y = std::max(0.f, std::min(scroll_offset_y, max_scroll));
   }
 
+  // Breathing room the caret keeps from either edge, the same margin the
+  // single-line field uses, so the two widgets feel like one.
+  static constexpr float kHorizontalScrollMargin = 4.f;
+
+  /// Furthest the field may scroll sideways: the widest row plus the
+  /// caret's margin, because a caret at the very end of that row still
+  /// has to be visible rather than flush against the clip.
+  static float max_scroll_x(float viewport_width, float content_width) {
+    return std::max(0.f, content_width + kHorizontalScrollMargin -
+                             viewport_width);
+  }
+
+  void clamp_scroll_x(float viewport_width, float content_width) {
+    this->scroll_offset_x =
+        std::clamp(this->scroll_offset_x, 0.f,
+                   max_scroll_x(viewport_width, content_width));
+  }
+
+  /// Scroll sideways just enough to show a caret at `caret_x` pixels
+  /// into its row. A caret already on screen moves nothing, so wheel
+  /// scrolling away from it is not undone by the next frame -- the
+  /// caller only asks after the caret or the layout actually changed.
+  void ensure_cursor_visible_x(float caret_x, float viewport_width,
+                               float content_width) {
+    if (caret_x - this->scroll_offset_x >
+        viewport_width - kHorizontalScrollMargin)
+      this->scroll_offset_x =
+          caret_x - viewport_width + kHorizontalScrollMargin;
+    if (caret_x - this->scroll_offset_x < kHorizontalScrollMargin)
+      this->scroll_offset_x = caret_x - kHorizontalScrollMargin;
+    clamp_scroll_x(viewport_width, content_width);
+  }
+
   /// Ensure cursor is visible by adjusting scroll offset
   void ensure_cursor_visible(float viewport_height) {
     auto pos = cursor_position_rc();
