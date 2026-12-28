@@ -13,20 +13,12 @@
 #include "../core/entity_handle.h"
 #include "../logging.h"
 
-// Default Json targets compile vendor/yyjson/yyjson.c as C.
-// Substitute needs surface below; field errors throw std::exception.
-#ifndef AFTERHOURS_LEVEL_JSON_TYPE
-#define AFTERHOURS_LEVEL_BUILTIN_JSON
+// Json targets compile vendor/yyjson/yyjson.c as C.
 #include "json.h"
-#endif
 
 namespace afterhours::level {
 
-#ifdef AFTERHOURS_LEVEL_BUILTIN_JSON
 using Json = ::afterhours::Json;
-#else
-using Json = AFTERHOURS_LEVEL_JSON_TYPE;
-#endif
 
 enum class ErrorKind {
   UnknownType,
@@ -90,8 +82,6 @@ public:
   [[nodiscard]] bool has(const std::string &name) const { return types.contains(name); }
 
   [[nodiscard]] std::size_t size() const { return types.size(); }
-
-  void clear() { types.clear(); }
 
   // Half-built failures stay visible until sweep.
   [[nodiscard]] LoadResult load(EntityCollection &collection, const Json &records) const {
@@ -192,16 +182,6 @@ public:
             continue;
           }
         }
-      } catch (const std::exception &e) {
-        fail(out.errors, callback_kind(e, ErrorKind::WriteFailed), entry.type, i,
-             std::format("level entity {} ({}): {}", i, entry.type, e.what()));
-        continue;
-      } catch (...) {
-        fail(out.errors, ErrorKind::WriteFailed, entry.type, i,
-             std::format("level entity {} ({}) write threw a non-std::exception", i, entry.type));
-        continue;
-      }
-      try {
         rec["type"] = entry.type;
         out.records.push_back(std::move(rec));
       } catch (const std::exception &e) {
@@ -230,11 +210,7 @@ private:
   };
 
   static ErrorKind callback_kind(const std::exception &e, ErrorKind fallback) {
-#ifdef AFTERHOURS_LEVEL_BUILTIN_JSON
     if (dynamic_cast<const JsonError *>(&e)) return ErrorKind::InvalidField;
-#else
-    (void)e;
-#endif
     return fallback;
   }
 
