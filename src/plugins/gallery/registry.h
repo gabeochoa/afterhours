@@ -1,7 +1,6 @@
 #pragma once
 
 #include <algorithm>
-#include <cctype>
 #include <format>
 #include <functional>
 #include <map>
@@ -14,6 +13,7 @@
 
 #include "../../ecs.h"
 #include "../../logging.h"
+#include "../tunable.h"
 
 namespace afterhours {
 namespace gallery {
@@ -142,16 +142,8 @@ struct ScreenTree {
   std::string query;
   int cursor = 0;
 
-  static std::string lower(std::string_view value) {
-    std::string out(value);
-    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
-      return static_cast<char>(std::tolower(c));
-    });
-    return out;
-  }
-
   void rebuild() {
-    const std::string needle = lower(query);
+    const std::string needle = developer::tunable_detail::lower(query);
     rows.clear();
     std::string group;
     bool first = true;
@@ -159,8 +151,9 @@ struct ScreenTree {
     for (std::size_t i = 0; i < entries.size(); ++i) {
       const Entry &entry = entries[i];
       if (!needle.empty() &&
-          lower(std::format("{} {} {}", entry.name, entry.category,
-                            entry.description))
+          developer::tunable_detail::lower(std::format(
+                              "{} {} {}", entry.name, entry.category,
+                              entry.description))
                   .find(needle) == std::string::npos)
         continue;
       if (first || entry.category != group) {
