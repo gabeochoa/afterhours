@@ -215,7 +215,7 @@ ElementResult value_pill(HasUIContext auto &ctx, EntityParent ep_pair,
   if (!config.has_padding() && !config.padding_explicitly_set)
     config.with_padding(Padding::horizontal(pixels(12.f)));
   if (!config.corner_radius.has_value())
-    config.with_roundness(1.f);
+    config.with_pill();
   if (config.color_usage == Theme::Usage::Default &&
       !config.custom_color.has_value())
     config.with_color_usage(Theme::Usage::Surface);
@@ -487,7 +487,7 @@ ElementResult alert(HasUIContext auto &ctx, EntityParent ep_pair,
           .with_custom_text_color(colors::auto_text_color(
               LEVEL_COLOR, ctx.theme.font, ctx.theme.darkfont))
           .with_auto_text_color(false)
-          .with_roundness(1.f)
+          .with_pill()
           .with_alignment(TextAlignment::Center)
           .with_align_items(AlignItems::Center)
           .with_justify_content(JustifyContent::Center)
