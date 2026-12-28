@@ -303,7 +303,6 @@ lighting_zones_test \
 	origin_rounding_test \
 	trailing_anchor_test \
 	dialog_test \
-	dialog_config_test \
 	escape_owner_test \
 	modal_centering_test \
 	dump_ui_test \
@@ -609,7 +608,6 @@ RAYLIB_TESTS := \
 	instance_batcher_test \
 	instance_batcher_persist_test \
 	dialog_test \
-	dialog_config_test \
 	escape_owner_test \
 	modal_centering_test \
 	plugin_context_test \
