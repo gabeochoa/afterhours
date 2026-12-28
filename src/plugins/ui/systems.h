@@ -1219,25 +1219,25 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
       return;
 
     tray.navigable_children.clear();
-    const std::function<void(const UIComponent &, int)> collect =
-        [&](const UIComponent &parent, int depth) {
-          for (auto child_id : parent.children) {
-            auto child_opt = UICollectionHolder::getEntityForID(child_id);
-            if (!child_opt.has_value())
-              continue;
-            Entity &child = child_opt.asE();
-            child.addComponentIfMissing<SkipWhenTabbing>();
-            const bool clickable =
-                child.has<HasClickListener>() && child.has<UIComponent>() &&
-                child.get<UIComponent>().was_rendered_to_screen;
-            if (clickable && !is_disabled(child))
-              tray.navigable_children.push_back(child_id);
-            if (tray.navigable_descendants && depth < 8 && !clickable &&
-                !child.has<HasTray>() && child.has<UIComponent>())
-              collect(child.get<UIComponent>(), depth + 1);
-          }
+    const auto collect = [&](auto &&self, const UIComponent &parent,
+                             int depth) -> void {
+      for (auto child_id : parent.children) {
+        auto child_opt = UICollectionHolder::getEntityForID(child_id);
+        if (!child_opt.has_value())
+          continue;
+        Entity &child = child_opt.asE();
+        child.addComponentIfMissing<SkipWhenTabbing>();
+        const bool clickable =
+            child.has<HasClickListener>() && child.has<UIComponent>() &&
+            child.get<UIComponent>().was_rendered_to_screen;
+        if (clickable && !is_disabled(child))
+          tray.navigable_children.push_back(child_id);
+        if (tray.navigable_descendants && depth < 8 && !clickable &&
+            !child.has<HasTray>() && child.has<UIComponent>())
+          self(self, child.get<UIComponent>(), depth + 1);
+      }
         };
-    collect(component, 0);
+    collect(collect, component, 0);
 
     if (tray.navigable_children.empty())
       return;
