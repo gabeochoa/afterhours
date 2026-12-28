@@ -14,7 +14,8 @@
 #include <string>
 #include <vector>
 
-#include "../../developer.h"
+#include "../../host_types.h"
+#include "../../logging.h"
 #include "metal_state.h"
 
 namespace afterhours::graphics::metal_detail {

@@ -9,7 +9,7 @@
 #include <cstdint>
 
 #include "capture.h"
-#include "developer.h"
+#include "host_types.h"
 #include "plugins/color.h"
 #include "low_level_state.h"
 #include "plugins/math3d.h"

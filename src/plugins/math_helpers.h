@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "../developer.h"
+#include "../host_types.h"
 
 namespace afterhours {
 namespace math {

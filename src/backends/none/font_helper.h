@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "../../developer.h"
+#include "../../host_types.h"
 #include "../../warn_once.h"
 
 namespace afterhours {
