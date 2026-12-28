@@ -171,7 +171,7 @@ inline bool &window_hidden_storage() {
   return hidden;
 }
 }
-inline bool window_is_hidden() { return detail::window_hidden_storage(); }
+// is_window_hidden() in each backend reads this too.
 inline void note_window_hidden(bool hidden) {
   detail::window_hidden_storage() = hidden;
 }

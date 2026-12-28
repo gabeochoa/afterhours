@@ -741,7 +741,8 @@ struct MetalPlatformAPI {
     return false;
   }
   static bool is_window_hidden() {
-    return !metal_detail::g_headless && metal_detail::g_window_hidden;
+    return detail::window_hidden_storage() ||
+           (!metal_detail::g_headless && metal_detail::g_window_hidden);
   }
   static bool is_window_maximized() { return false; }
   // sokol_app exposes one implicit monitor (the window's).

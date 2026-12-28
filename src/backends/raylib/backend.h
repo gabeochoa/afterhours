@@ -344,7 +344,9 @@ struct RaylibPlatformAPI {
   static bool is_window_state(unsigned int flags) {
     return raylib::IsWindowState(flags);
   }
-  static bool is_window_hidden() { return raylib::IsWindowHidden(); }
+  static bool is_window_hidden() {
+    return detail::window_hidden_storage() || raylib::IsWindowHidden();
+  }
   static bool is_window_maximized() { return raylib::IsWindowMaximized(); }
   static int get_monitor_count() { return raylib::GetMonitorCount(); }
   static int get_monitor_width(int monitor) {
