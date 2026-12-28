@@ -660,7 +660,7 @@ struct ComponentConfig {
   }
   ComponentConfig &with_pill() {
     if (!rounded_corners.has_value())
-      rounded_corners = std::bitset<4>(0b1111);
+      with_rounded_corners(RoundedCorners().all_round());
     return with_roundness_fraction(1.f);
   }
   [[deprecated("0.5 is a quarter-round corner, not a pill: use "
