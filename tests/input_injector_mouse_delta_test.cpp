@@ -299,14 +299,11 @@ TEST(manual_release_before_reset_does_not_reassert_pressed) {
   detail::test_mode = false;
 }
 
-TEST(key_press_is_deferred_until_next_frame) {
+TEST(key_press_lands_in_its_injecting_frame) {
   input_injector::reset_all();
   constexpr int k = 65; // 'A'
 
   input_injector::set_key_down(k);
-  CHECK(!input_injector::consume_press(k));
-
-  input_injector::reset_frame();
   CHECK(input_injector::consume_press(k));
 
   input_injector::reset_frame();
@@ -327,10 +324,6 @@ TEST(char_poll_does_not_drop_pending_key) {
   int c0 = get_char_pressed([]() { return 0; });
   CHECK(c0 == static_cast<int>('x'));
 
-  // The injector press lands on the NEXT frame, the same way a real key press
-  // is only observable after the input system has polled.
-  CHECK(!is_key_pressed(afterhours::keys::TAB, [](int) { return false; }));
-  input_injector::reset_frame();
   CHECK(is_key_pressed(afterhours::keys::TAB, [](int) { return false; }));
 
   detail::test_mode = false;
