@@ -125,8 +125,8 @@ static inline RectangleType decoration_rect(const Entity &entity,
     top = std::max(top, radius);
     bottom = std::max(bottom, radius);
   }
-  return {rect.x - left, rect.y - top, rect.width + left + right,
-          rect.height + top + bottom};
+  return ::afterhours::rect::expand(rect, {.top = top, .left = left, .bottom = bottom,
+                             .right = right});
 }
 
 struct PreparedGaussian {

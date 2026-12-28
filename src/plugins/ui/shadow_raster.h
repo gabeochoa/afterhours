@@ -41,10 +41,9 @@ struct Geometry {
 
 inline float device_scale() {
   float scale = static_cast<float>(std::max(1, graphics::render_scale()));
-#ifdef AFTER_HOURS_USE_RAYLIB
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  // Sokol's font scale is dpi_scale floored at one, so this covers both.
   scale = std::max(scale, font_display_scale());
-#elif defined(AFTER_HOURS_SOKOL)
-  scale = std::max(scale, graphics::metal_detail::dpi_scale());
 #endif
   return std::max(1.f, scale);
 }
@@ -164,16 +163,6 @@ inline bool gpu() {
   return false;
 #endif
 }
-inline bool valid(const TextureType &texture) {
-#ifdef AFTER_HOURS_USE_RAYLIB
-  return texture.id != 0;
-#elif defined(AFTER_HOURS_SOKOL)
-  return texture.img_id != 0;
-#else
-  (void)texture;
-  return false;
-#endif
-}
 } // namespace detail
 
 // Trim/release only here: queued commands may hold textures later.
@@ -247,24 +236,24 @@ inline std::optional<Raster> raster_for(MaskSpec spec) {
   const auto mask = rasterise_mask(spec);
   if (!mask)
     return std::nullopt;
-  // White, straight alpha: tintable without a dark fringe.
-  std::vector<unsigned char> rgba(mask->alpha.size() * 4, 255);
-  for (size_t i = 0; i < mask->alpha.size(); ++i)
-    rgba[i * 4 + 3] = mask->alpha[i];
   auto entry = std::make_unique<detail::Entry>();
   entry->key = key;
-  entry->bytes = rgba.size();
   entry->raster.relative_dest = mask->relative_dest;
-#if defined(AFTER_HOURS_USE_RAYLIB)
-  entry->raster.texture =
-      load_texture_from_rgba(rgba.data(), mask->width, mask->height);
-#elif defined(AFTER_HOURS_SOKOL)
-  entry->raster.texture = metal_texture_detail::load_texture_from_pixels(
-      rgba.data(), mask->width, mask->height);
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  // Text layers already upload a white alpha mask this way.
+  const auto uploaded = text_effect::detail::upload(
+      text_effect::detail::white_rgba(mask->alpha), mask->width,
+      mask->height, 0.f, 0.f, 1.f);
+  if (!uploaded)
+    return std::nullopt;
+  entry->raster.texture = uploaded->texture;
+  entry->bytes = uploaded->bytes;
+#ifdef AFTER_HOURS_SOKOL
   entry->bytes += entry->bytes / 3; // the mip chain
 #endif
-  if (!detail::valid(entry->raster.texture))
-    return std::nullopt;
+#else
+  return std::nullopt;
+#endif
   entry->raster.has_texture = true;
   entries.push_back(std::move(entry));
   return entries.back()->raster;
