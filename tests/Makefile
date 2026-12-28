@@ -68,6 +68,7 @@ ALL_TESTS := \
 	rounded_clip_test \
 	backdrop_blur_test \
 	rotated_clip_test \
+	imm_world_test \
 	window_events_test \
 	text_input_no_host_enum_test \
 	scroll_logical_anchor_test \
@@ -196,6 +197,7 @@ ALL_TESTS := \
 	render_capture_test \
 	presented_frame_test \
 	resize_render_target_test \
+	window_resize_queue_test \
 	triangle_winding_test \
 	bug_note_test \
 	charts_test \
@@ -213,6 +215,8 @@ ALL_TESTS := \
 	perf_provider_warn_test \
 	blend_mode_test \
 	blur_shader_test \
+	accessibility_post_test \
+	accessibility_post_none_test \
 	shader_fallback_test \
 	e2e_shader_commands_test \
 	rect_test \
@@ -523,9 +527,11 @@ ALL_TESTS += sokol_blend_test
 ALL_TESTS += sokol_capture_test
 ALL_TESTS += sokol_text_effects_pixel_test
 ALL_TESTS += sokol_rotated_clip_test
+ALL_TESTS += sokol_imm_world_test
 ALL_TESTS += sokol_geometry_test
 ALL_TESTS += sokol_raw_draw_test
 ALL_TESTS += sokol_effect_uniforms_test
+ALL_TESTS += sokol_accessibility_post_test
 ALL_TESTS += sokol_shader_fallback_test
 ALL_TESTS += sokol_texture_raii_test
 ALL_TESTS += sokol_texture_options_test
@@ -583,6 +589,7 @@ RAYLIB_TESTS := \
 	prompt_bar_test \
 	subtree_rotation_test \
 	rotated_clip_test \
+	imm_world_test \
 	font_unload_manager_test \
 	border_width_test \
 	ui_glow_test \
@@ -611,9 +618,11 @@ RAYLIB_TESTS := \
 	texture_options_test \
 	presented_frame_test \
 	resize_render_target_test \
+	window_resize_queue_test \
 	triangle_winding_test \
 	bug_note_test \
 	blur_shader_test \
+	accessibility_post_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
 	offscreen_layer_test \
@@ -869,6 +878,11 @@ $(OUT)/sokol_rotated_clip_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objecti
 $(OUT)/sokol_rotated_clip_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_rotated_clip_test: ../src/drawing_helpers.h ../src/plugins/ui/rendering.h rotated_clip_cases.h
 $(OUT)/rotated_clip_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_imm_world_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_imm_world_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_imm_world_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_imm_world_test: ../src/plugins/ui/rendering.h ../src/plugins/ui/systems.h imm_world_cases.h
+$(OUT)/imm_world_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_geometry_test: ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_raw_draw_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_raw_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
@@ -878,6 +892,10 @@ $(OUT)/sokol_effect_uniforms_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_effect_uniforms_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_effect_uniforms_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_effect_uniforms_test: ../src/plugins/effects.h ../src/backends/sokol/backend.h
+$(OUT)/sokol_accessibility_post_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_accessibility_post_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_accessibility_post_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_accessibility_post_test: ../src/plugins/accessibility_post.h ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_shader_fallback_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_shader_fallback_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_shader_fallback_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -996,6 +1014,9 @@ $(OUT)/image_metal_test: image_test.cpp ../examples/web/sokol_impl.cc
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
 
 $(OUT)/blur_shader_test: ../src/plugins/files.cpp
+$(OUT)/accessibility_post_test: ../src/plugins/files.cpp ../src/plugins/accessibility_post.h ../src/plugins/effects.h
+$(OUT)/sokol_accessibility_post_test: ../src/plugins/files.cpp
+$(OUT)/accessibility_post_none_test: ../src/plugins/accessibility_post.h
 $(OUT)/effect_uniforms_test: ../src/plugins/files.cpp
 $(OUT)/shader_fallback_test: ../src/plugins/files.cpp
 $(OUT)/sokol_shader_fallback_test: ../src/plugins/files.cpp

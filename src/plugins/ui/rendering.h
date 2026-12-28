@@ -1064,11 +1064,13 @@ struct RoundedClipTree {
 };
 
 template <typename InputAction>
-inline RoundedClipTree prepare_rounded_clips(const UIContext<InputAction> &context) {
+inline RoundedClipTree prepare_rounded_clips(const UIContext<InputAction> &context,
+                                             bool world_pass = false) {
   RoundedClipTree tree;
   for (size_t i = 0; i < context.render_cmds.size(); ++i) {
     auto opt = UICollectionHolder::getEntityForID(context.render_cmds[i].id);
-    if (!opt.valid() || is_hidden_for_render(opt.asE()))
+    if (!opt.valid() || is_hidden_for_render(opt.asE()) ||
+        in_world_panel(opt.asE()) != world_pass)
       continue;
     // Before the shape, not during the container's own paint: an
     // auto-overflow view only knows it clips once its content is measured.
@@ -2175,9 +2177,14 @@ draw_texture_in_rect(texture_manager::Texture texture, RectangleType rect,
 
 namespace detail {
 
+static inline bool id_in_world(EntityID id) {
+  auto opt = UICollectionHolder::getEntityForID(id);
+  return opt.valid() && in_world_panel(opt.asE());
+}
+
 template <typename InputAction, typename Draw, typename Skip>
 void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
-                           size_t end, Draw draw, Skip skip) {
+                           size_t end, Draw draw, Skip skip, EntityID panel = -1) {
   for (size_t index = begin; index < end; ++index) {
     if (skip(index))
       continue;
@@ -2186,6 +2193,7 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
     if (!owner.valid()) continue;
     Entity &entity = owner.asE();
     if (!entity.has<HasScrollView>() || !entity.has<UIComponent>()) continue;
+    if (world_placement(entity).panel != panel) continue;
     const auto &cmp = entity.get<UIComponent>();
     if (!cmp.was_rendered_to_screen || detail::is_hidden_for_render(entity)) continue;
     const auto &scroll = entity.get<HasScrollView>();
@@ -2215,9 +2223,9 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
 
 template <typename InputAction, typename Draw>
 void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
-                           size_t end, Draw draw) {
+                           size_t end, Draw draw, EntityID panel = -1) {
   draw_layer_scrollbars(context, begin, end, draw,
-                        [](size_t) { return false; });
+                        [](size_t) { return false; }, panel);
 }
 
 }
@@ -3045,8 +3053,10 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
   }
 
   void render(UIContext<InputAction> &context, FontManager &font_manager,
-              Entity &entity, detail::ClipSession *session = nullptr) {
+              Entity &entity, detail::ClipSession *session = nullptr,
+              bool world_pass = false) {
     if (detail::is_hidden_for_render(entity)) return;
+    if (!world_pass && detail::in_world_panel(entity)) return;
     if (entity.has<HasDragPreview>()) {
       if (session) session->close();
       detail::draw_drag_preview(entity, [&](Entity &source) { render(context, font_manager, source); });
@@ -3162,10 +3172,20 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
     if (capture::enabled() && !capture::app_owns_frame())
       capture::clear();
+    paint_commands(context, font_manager);
+    context.render_cmds.clear();
+  }
 
+  // The commands in the context, through the one clip tree. A world
+  // panel swaps its own commands in and names itself, so it gets the
+  // same rounded, rotated and captured clips, scrollbars and focus
+  // the screen pass has instead of a flat loop of its own.
+  void paint_commands(UIContext<InputAction> &context,
+                      FontManager &font_manager, EntityID world_panel = -1) {
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
-    const auto clips = detail::prepare_rounded_clips(context);
+    const auto clips =
+        detail::prepare_rounded_clips(context, world_panel >= 0);
     const auto scrollbar = [](const RenderInfo &cmd, RectangleType rect,
                               ColorType color, bool has_clip, RectangleType clip) {
       capture::Scope attribute(cmd.id, cmd.layer);
@@ -3188,7 +3208,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         if (auto opt = UICollectionHolder::getEntityForID(cmd.id); opt.valid()) {
           Entity &ent = opt.asE();
           capture::Scope attribute(ent.id, cmd.layer);
-          render(context, font_manager, ent, &session);
+          render(context, font_manager, ent, &session, world_panel >= 0);
           if (context.is_hot(ent.id) && ent.has<HasCursor>())
             cursor_to_set = to_cursor_id(ent.get<HasCursor>().cursor);
         }
@@ -3201,11 +3221,11 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
             paint(child, inner_session);
           inner_session.close();
           // The bars belong to the content they scroll, corners included.
-          detail::draw_layer_scrollbars(context, index, index + 1, scrollbar);
+          detail::draw_layer_scrollbars(context, index, index + 1, scrollbar, world_panel);
           for (const size_t child : children->second)
             if (!clips.special(child))
               detail::draw_layer_scrollbars(context, child, child + 1,
-                                            scrollbar);
+                                            scrollbar, world_panel);
         };
         if (const auto shape = clips.shapes.find(index);
             shape != clips.shapes.end()) {
@@ -3237,17 +3257,23 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       } else {
         own_and_content(clip_session);
       }
-      const bool focus_here =
-          focus_paint && focus_paint->after_command == index;
+      const bool focus_here = focus_paint &&
+                              focus_paint->after_command == index &&
+                              (world_panel >= 0 ||
+                               !detail::id_in_world(focus_paint->entity_id));
       const bool over_here = std::any_of(
-          over_paints.begin(), over_paints.end(),
-          [&](const auto &o) { return o.after_command == index; });
+          over_paints.begin(), over_paints.end(), [&](const auto &o) {
+            return o.after_command == index &&
+                   (world_panel >= 0 || !detail::id_in_world(o.entity_id));
+          });
       if (focus_here || over_here)
         clip_session.close();
       if (focus_here)
         detail::draw_focus_paint(*focus_paint);
       for (const auto &over : over_paints)
-        if (over.after_command == index) detail::draw_over_paint(over);
+        if (over.after_command == index &&
+            (world_panel >= 0 || !detail::id_in_world(over.entity_id)))
+          detail::draw_over_paint(over);
     };
     const auto in_clip = [&](size_t index) {
       return clips.claimed.contains(index) || clips.special(index);
@@ -3259,16 +3285,16 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       if (cmd.layer != context.render_cmds[layer_begin].layer) {
         clip_session.close();
         detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar,
-                                      in_clip);
+                                      in_clip, world_panel);
         layer_begin = index;
       }
       if (!clips.claimed.contains(index))
         paint(index, clip_session);
     }
     clip_session.close();
-    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar, in_clip);
-    set_mouse_cursor(cursor_to_set);
-    context.render_cmds.clear();
+    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar, in_clip, world_panel);
+    if (world_panel < 0)
+      set_mouse_cursor(cursor_to_set);
   }
 };
 
@@ -4279,6 +4305,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
   void collect(RenderCommandBuffer &buffer, UIContext<InputAction> &context,
                FontManager &font_manager, Entity &entity, int layer) {
     if (detail::is_hidden_for_render(entity)) return;
+    if (detail::in_world_panel(entity)) return;
     if (entity.has<HasDragPreview>()) {
       detail::draw_drag_preview(entity, [&](Entity &source) { collect(buffer, context, font_manager, source, layer); });
       return;
@@ -4413,13 +4440,15 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       }
       for (size_t i = 0; i < specs.size(); ++i)
         buffer.add_captured_end(layer, cmd.id);
-      if (focus_paint && focus_paint->after_command == index) {
+      if (focus_paint && focus_paint->after_command == index &&
+          !detail::id_in_world(focus_paint->entity_id)) {
         auto paint = *focus_paint;
         paint.layer = layer;
         detail::collect_focus_paint(buffer, paint);
       }
       for (const auto &over : over_paints)
-        if (over.after_command == index) {
+        if (over.after_command == index &&
+            !detail::id_in_world(over.entity_id)) {
           auto paint = over;
           paint.layer = layer;
           detail::collect_over_paint(buffer, paint);
@@ -4453,6 +4482,135 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // Execute all commands with batching
     BatchedRenderer renderer;
     renderer.render(buffer, font_manager);
+  }
+};
+
+
+namespace detail {
+// The matrix moves ordinary draws and the recorded transform moves
+// scissors, which are device rectangles and cannot ride a matrix. Both
+// come from the one camera, so a clipped panel stays clipped at any zoom.
+struct WorldCameraScope {
+  graphics::detail::ScissorTransform previous;
+  explicit WorldCameraScope(const WorldCamera &camera)
+      : previous(graphics::detail::scissor_transform()) {
+    const float zoom = camera.zoom == 0.f ? 1.f : camera.zoom;
+    ::afterhours::detail::push_world_transform(camera.offset, camera.target,
+                                               zoom);
+    graphics::detail::scissor_transform() = {
+        zoom, camera.offset.x - camera.target.x * zoom,
+        camera.offset.y - camera.target.y * zoom};
+  }
+  ~WorldCameraScope() {
+    graphics::detail::scissor_transform() = previous;
+    ::afterhours::detail::pop_world_transform();
+  }
+  WorldCameraScope(const WorldCameraScope &) = delete;
+  WorldCameraScope &operator=(const WorldCameraScope &) = delete;
+};
+
+static inline std::set<EntityID> subtree_ids(EntityID root) {
+  std::set<EntityID> ids{root};
+  std::vector<EntityID> pending{root};
+  while (!pending.empty()) {
+    const auto id = pending.back();
+    pending.pop_back();
+    auto opt = UICollectionHolder::getEntityForID(id);
+    if (!opt.valid() || !opt->template has<UIComponent>())
+      continue;
+    for (const auto child : opt->template get<UIComponent>().children)
+      if (ids.insert(child).second)
+        pending.push_back(child);
+  }
+  return ids;
+}
+} // namespace detail
+
+// One queue for the world, fed by the game's own draws and by imm panels,
+// so the two sort against each other instead of the UI always landing on
+// top. Panels paint through the immediate renderer even when the screen
+// pass is batched, because painting at a z is the whole point and a buffer
+// executed later has already lost its place in the order.
+//
+// Text rides the camera like everything else. Zoomed in, glyphs come from
+// the same atlas and get softer; zoomed out, nothing holds a readable
+// floor or swaps in a placeholder. That policy belongs to the game, which
+// can hide a panel or rebuild it simpler below a zoom it chooses.
+template <typename InputAction> struct WorldQueue {
+  WorldCamera camera;
+
+  explicit WorldQueue(WorldCamera camera = {}) : camera(camera) {}
+
+  template <typename Fn> void draw(float z, Fn &&fn) {
+    items_.push_back(
+        {z, items_.size(), std::function<void()>(std::forward<Fn>(fn)), -1});
+  }
+  void panel(EntityID id) {
+    auto opt = UICollectionHolder::getEntityForID(id);
+    if (!opt.valid() || !opt->template has<HasWorldAnchor>()) {
+      log_error("WorldQueue::panel: entity {} has no world anchor", id);
+      return;
+    }
+    items_.push_back(
+        {opt->template get<HasWorldAnchor>().z, items_.size(), nullptr, id});
+  }
+  void panel(const Entity &entity) { panel(entity.id); }
+
+  // Call from the world pass, before the screen renderer runs and clears
+  // the frame's render commands.
+  void flush(UIContext<InputAction> &context, FontManager &fonts) {
+    std::stable_sort(items_.begin(), items_.end(),
+                     [](const Item &a, const Item &b) { return a.z < b.z; });
+    for (const auto &item : items_) {
+      if (item.panel >= 0) {
+        render_panel(context, fonts, item.panel);
+      } else if (item.draw) {
+        detail::WorldCameraScope scope(camera);
+        item.draw();
+      }
+    }
+    items_.clear();
+  }
+
+private:
+  struct Item {
+    float z = 0.f;
+    size_t order = 0;
+    std::function<void()> draw;
+    EntityID panel = -1;
+  };
+  std::vector<Item> items_;
+
+  void render_panel(UIContext<InputAction> &context, FontManager &fonts,
+                    EntityID panel_id) {
+    auto opt = UICollectionHolder::getEntityForID(panel_id);
+    if (!opt.valid() || !opt->template has<HasWorldAnchor>())
+      return;
+    const WorldAnchor anchor =
+        static_cast<const WorldAnchor &>(opt->template get<HasWorldAnchor>());
+    const auto ids = detail::subtree_ids(panel_id);
+    std::vector<RenderInfo> commands;
+    for (const auto &cmd : context.render_cmds)
+      if (ids.contains(cmd.id))
+        commands.push_back(cmd);
+    if (commands.empty()) {
+      warn_once(static_cast<int>(panel_id),
+                "world panel {} has no render commands; flush the queue "
+                "before the screen renderer clears them",
+                panel_id);
+      return;
+    }
+    std::stable_sort(commands.begin(), commands.end(),
+                     [](RenderInfo a, RenderInfo b) {
+                       return a.layer < b.layer;
+                     });
+    detail::WorldCameraScope scope(anchor.camera);
+    std::vector<RenderInfo> saved;
+    saved.swap(context.render_cmds);
+    context.render_cmds = std::move(commands);
+    RenderImm<InputAction> renderer;
+    renderer.paint_commands(context, fonts, panel_id);
+    context.render_cmds.swap(saved);
   }
 };
 

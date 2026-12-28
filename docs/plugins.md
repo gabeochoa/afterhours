@@ -251,6 +251,32 @@ Uniform UI borders draw inside the component bounds at their configured width, w
 
 `with_skip_tabbing(true)` excludes a control from keyboard traversal without changing pointer input. Passing false or omitting it on a later frame restores traversal. A manually added `SkipWhenTabbing` tag remains independent and must be removed by its owner. Config state is available as `UIComponent::skip_when_tabbing`.
 
+## Imm panels in the world pass
+
+A canvas that draws its nodes in z order can't use ordinary imm controls, because the screen pass runs after the whole world and every control floats on top. Anchor the panel instead, then queue it beside the game's own draws:
+
+```cpp
+ui::WorldCamera camera{{400, 300}, target, zoom};
+auto node = imm::div(ctx, mk(root, 0),
+    ComponentConfig{}
+        .with_size({pixels(300), pixels(200)})
+        .with_absolute_position(node.x, node.y)
+        .with_world_anchor(camera, node.z));
+imm::button(ctx, mk(node.ent(), 0), /* ordinary config, world units */);
+ctx.add_world_occluder(camera, front.z, front.rect);
+
+// In the world pass, before the screen renderer:
+ui::WorldQueue<Action> queue(camera);
+queue.draw(back.z, [&] { draw_node(back); });
+queue.panel(node.ent());
+queue.draw(front.z, [&] { draw_node(front); });
+queue.flush(ctx, fonts);
+```
+
+Position and size are world units. The screen renderers skip the subtree, the queue paints it at its z through the immediate renderer, and hit testing maps the pointer through the same camera, so buttons, slider drags, scrollbar drags, and selectable text stay under the cursor at any zoom. Screen chrome takes the pointer first. Declare an occluder for each node the game drew itself, or a covered control will still take clicks; panels cover lower panels on their own.
+
+The camera pans and zooms, and deliberately doesn't turn, since a scissor can't follow a turned camera. Text rides the zoom with no readable floor and no placeholder, which is the game's policy to make. Dropdowns, tooltips, menus, text inputs, and drag groups still read the screen pointer or open in screen space, so keep those out of world panels for now.
+
 ## Level scopes
 
 Include `src/core/level_scope.h` to switch levels inside one state. A `LevelScope` represents one load, owns its cleanup callbacks, and tracks every collection that holds the world. Entities those collections create while the scope is active belong to the load, including gameplay spawns, while permanent entities stay app-owned.
@@ -266,3 +292,18 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Colour-vision simulation and contrast
+
+Include `src/plugins/accessibility_post.h` and own an `accessibility::PostProcess`. Render the frame into a render texture as usual, call `apply(frame)` after `end_texture_mode()`, then present it. Typical vision at contrast 1 allocates nothing, so leaving the call in the frame loop costs nothing until a setting turns it on.
+
+```cpp
+accessibility::PostProcess post;
+post.settings = {accessibility::Vision::Deuteranopia, 1.f};
+// post.settings = accessibility::Settings::high_contrast();
+post.apply(graphics::get_render_texture());
+```
+
+The matrices are Machado, Oliveira and Fernandes (2009) at severity 1.0, applied in linear sRGB; contrast comes last, on encoded values, and clamps to 0..3. Simulation is for checking whether colour coding survives. It isn't a correction, and it doesn't move colours apart for a player who can't tell them apart. `accessibility::transform_color(color, settings)` runs the same maths on one colour, which suits a settings preview that shouldn't need a frame.
+
+Raylib loads the shipped `resources/shaders/accessibility.fs` through `effects::Effect`, so ship that file beside `blur.fs`. Sokol uses a Metal twin of the same shader and reads no file. The none, PSX, and Vulkan paths refuse with `@notimplemented` and leave the frame alone; `apply` returns false there, and also when a pass is still active on sokol.

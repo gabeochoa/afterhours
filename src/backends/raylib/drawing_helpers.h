@@ -709,10 +709,21 @@ inline void pop_draw_transform() {
 // under. A nested clip has to put its parent's back.
 inline void resume_draw_transform() {
   const auto transform = draw_transform_detail::current();
-  if (transform.active)
+  if (transform.active) {
     raylib::BeginMode2D(raylib::Camera2D{
         {transform.x * transform.scale, transform.y * transform.scale},
         {0.f, 0.f}, 0.f, transform.scale});
+    return;
+  }
+  // A world camera under the detour: BeginMode2D loaded identity over
+  // it, so put its axis-aligned part back. The matrix push it came in
+  // with is still below, which is what its pop expects.
+  const auto t = graphics::detail::scissor_transform();
+  if (t.scale != 1.f || t.translate_x != 0.f || t.translate_y != 0.f) {
+    raylib::rlDrawRenderBatchActive();
+    raylib::rlTranslatef(t.translate_x, t.translate_y, 0.f);
+    raylib::rlScalef(t.scale, t.scale, 1.f);
+  }
 }
 inline float current_target_scale() {
   const auto transform = draw_transform_detail::current();
@@ -750,6 +761,17 @@ inline void push_rotation(float centerX, float centerY, float rotation) {
 
 // Pop rotation transform
 inline void pop_rotation() { raylib::rlPopMatrix(); }
+
+namespace detail {
+inline void push_world_transform(Vector2Type offset, Vector2Type target,
+                                 float zoom) {
+  raylib::rlPushMatrix();
+  raylib::rlTranslatef(offset.x, offset.y, 0.f);
+  raylib::rlScalef(zoom, zoom, 1.f);
+  raylib::rlTranslatef(-target.x, -target.y, 0.f);
+}
+inline void pop_world_transform() { raylib::rlPopMatrix(); }
+} // namespace detail
 
 // Line drawing primitives
 inline void draw_line(int x1, int y1, int x2, int y2, Color color) {
