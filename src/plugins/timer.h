@@ -91,11 +91,6 @@ struct timer : developer::Plugin {
     [[nodiscard]] float remaining() const {
       return std::max(0.0f, duration - elapsed);
     }
-    void restart() {
-      elapsed = 0.0f;
-      fired_this_update = false;
-      finished = false;
-    }
     bool update(float dt) {
       fired_this_update = false;
       if (paused || dt < 0.0f || finished) return false;
@@ -109,7 +104,6 @@ struct timer : developer::Plugin {
 
   // Register one update system per tag (register_tagged).
   template <typename Tag> struct TaggedTimer : BaseComponent {
-    using tag = Tag;
     Clock clock;
     TaggedTimer() = default;
     explicit TaggedTimer(float duration, Expiry expiry = Expiry::Keep)
@@ -158,13 +152,11 @@ struct timer : developer::Plugin {
   struct TriggerOnDt : BaseComponent {
     float reset;
     float current;
-    int fire_count = 0;
 
     explicit TriggerOnDt(float time_to_pass)
         : reset(time_to_pass), current(0.0f) {}
 
     [[nodiscard]] bool fired() const { return fired_this_update; }
-    void clear() { fired_this_update = false; }
 
     void advance(float dt) {
       fired_this_update = false;
@@ -173,7 +165,6 @@ struct timer : developer::Plugin {
       if (current >= reset) {
         current = 0.0f;
         fired_this_update = true;
-        ++fire_count;
       }
     }
 

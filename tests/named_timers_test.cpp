@@ -143,16 +143,14 @@ int main() {
     sm.tick_all(ec.get_entities_for_mod(), 0.7f);
     check(a == 1 && b == 1,
           "both systems read the same firing in one frame");
-    check(e.get<timer::TriggerOnDt>().fire_count == 1 &&
-              near(e.get<timer::TriggerOnDt>().current, 0.f),
+    check(near(e.get<timer::TriggerOnDt>().current, 0.f),
           "the period still discards its 0.1s overshoot");
     sm.tick_all(ec.get_entities_for_mod(), 0.2f);
     check(a == 1 && b == 1, "the latch doesn't leak into the next frame");
     sm.tick_all(ec.get_entities_for_mod(), 2.5f);
-    check(a == 2 && b == 2 && e.get<timer::TriggerOnDt>().fire_count == 2,
+    check(a == 2 && b == 2,
           "a 2.5s frame is one firing, as it always was");
-    std::printf("  trigger: reader A %d, reader B %d, fires %d\n", a, b,
-                e.get<timer::TriggerOnDt>().fire_count);
+    std::printf("  trigger: reader A %d, reader B %d\n", a, b);
   }
 
   {
