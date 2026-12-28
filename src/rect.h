@@ -241,4 +241,116 @@ inline bool overlaps(RectangleType a, RectangleType b) {
 }
 
 } // namespace rect
+
+// Converts implicitly to/from RectangleType.
+struct Rect {
+  float x = 0.f;
+  float y = 0.f;
+  float width = 0.f;
+  float height = 0.f;
+
+  constexpr Rect() = default;
+  constexpr Rect(float x_, float y_, float w, float h)
+      : x(x_), y(y_), width(w), height(h) {}
+  constexpr Rect(RectangleType r) : x(r.x), y(r.y), width(r.width), height(r.height) {}
+  constexpr operator RectangleType() const {
+    return RectangleType{x, y, width, height};
+  }
+  constexpr bool operator==(const Rect &) const = default;
+
+  struct Split;
+  struct Take;
+
+  [[nodiscard]] Rect pad(rect::Sides s) const { return rect::pad(*this, s); }
+  [[nodiscard]] Rect pad(float all) const { return rect::pad(*this, all); }
+  [[nodiscard]] Rect inset(rect::Sides s) const { return rect::inset(*this, s); }
+  [[nodiscard]] Rect inset(float all) const { return rect::inset(*this, all); }
+  [[nodiscard]] Rect expand(rect::Sides s) const { return rect::expand(*this, s); }
+  [[nodiscard]] Rect expand(float all) const { return rect::expand(*this, all); }
+
+  [[nodiscard]] Split cut_top(float h) const;
+  [[nodiscard]] Split cut_bottom(float h) const;
+  [[nodiscard]] Split cut_left(float w) const;
+  [[nodiscard]] Split cut_right(float w) const;
+  [[nodiscard]] Take cut(rect::Edge edge, float amount) const;
+
+  [[nodiscard]] Rect align_within(float w, float h, rect::Align a) const {
+    return rect::align_within(*this, w, h, a);
+  }
+  [[nodiscard]] Rect align_within(Rect size, rect::Align a) const {
+    return rect::align_within(*this, RectangleType(size), a);
+  }
+  [[nodiscard]] Rect align_center(float w, float h) const {
+    return rect::align_center(*this, w, h);
+  }
+  [[nodiscard]] Rect align_top(float w, float h) const {
+    return rect::align_top(*this, w, h);
+  }
+  [[nodiscard]] Rect align_bottom(float w, float h) const {
+    return rect::align_bottom(*this, w, h);
+  }
+  [[nodiscard]] Rect align_left(float w, float h) const {
+    return rect::align_left(*this, w, h);
+  }
+  [[nodiscard]] Rect align_right(float w, float h) const {
+    return rect::align_right(*this, w, h);
+  }
+
+  [[nodiscard]] Rect with_size(float w, float h) const {
+    return rect::with_size(*this, w, h);
+  }
+  [[nodiscard]] Rect with_pos(float x_, float y_) const {
+    return rect::with_pos(*this, x_, y_);
+  }
+  [[nodiscard]] Rect offset(float dx, float dy) const {
+    return rect::offset(*this, dx, dy);
+  }
+  [[nodiscard]] Vector2Type center() const { return rect::center(*this); }
+  [[nodiscard]] bool contains(Vector2Type p) const {
+    return rect::contains(*this, p);
+  }
+  [[nodiscard]] bool contains(Rect inner) const {
+    return rect::contains(*this, RectangleType(inner));
+  }
+  [[nodiscard]] bool is_empty() const { return rect::is_empty(*this); }
+  [[nodiscard]] Rect intersection(Rect other) const {
+    return rect::intersection(*this, RectangleType(other));
+  }
+  [[nodiscard]] Rect bounding(Rect other) const {
+    return rect::bounding(*this, RectangleType(other));
+  }
+  [[nodiscard]] bool overlaps(Rect other) const {
+    return rect::overlaps(*this, RectangleType(other));
+  }
+};
+
+struct Rect::Split {
+  Rect first;
+  Rect second;
+};
+struct Rect::Take {
+  Rect strip;
+  Rect rest;
+};
+inline Rect::Split Rect::cut_top(float h) const {
+  const auto s = rect::cut_top(*this, h);
+  return {s.first, s.second};
+}
+inline Rect::Split Rect::cut_bottom(float h) const {
+  const auto s = rect::cut_bottom(*this, h);
+  return {s.first, s.second};
+}
+inline Rect::Split Rect::cut_left(float w) const {
+  const auto s = rect::cut_left(*this, w);
+  return {s.first, s.second};
+}
+inline Rect::Split Rect::cut_right(float w) const {
+  const auto s = rect::cut_right(*this, w);
+  return {s.first, s.second};
+}
+inline Rect::Take Rect::cut(rect::Edge edge, float amount) const {
+  const auto t = rect::cut(*this, edge, amount);
+  return {t.strip, t.rest};
+}
+
 } // namespace afterhours
