@@ -329,8 +329,6 @@ inline bool &run_loop_active() {
 inline void poll_window_events() {
   using namespace window_events;
   static float last_dpi = 0.f;
-  static bool was_occluded = false;
-  static bool was_focused = false;
   static int last_width = 0;
   static int last_height = 0;
   if (!raylib::IsWindowReady())
@@ -338,16 +336,11 @@ inline void poll_window_events() {
   const float scale = raylib::GetWindowScaleDPI().x;
   const int width = raylib::GetScreenWidth();
   const int height = raylib::GetScreenHeight();
-  const bool focused = raylib::IsWindowFocused();
-  if (focused != was_focused) {
-    push({focused ? Type::Focused : Type::Unfocused, width, height, scale});
-    was_focused = focused;
-  }
+  // push() dedupes levels, so the poll just reports them.
+  push({raylib::IsWindowFocused() ? Type::Focused : Type::Unfocused, width,
+        height, scale});
   const bool occ = raylib::IsWindowHidden() || raylib::IsWindowMinimized();
-  if (occ != was_occluded) {
-    push({occ ? Type::Occluded : Type::Revealed, width, height, scale});
-    was_occluded = occ;
-  }
+  push({occ ? Type::Occluded : Type::Revealed, width, height, scale});
   if (last_width > 0 && (width != last_width || height != last_height))
     push({Type::Resized, width, height, scale});
   last_width = width;
