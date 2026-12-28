@@ -82,7 +82,14 @@ inline float monospace_cell_advance(const Font font, const float size) {
 }
 
 inline float get_first_glyph_bearing(const Font, const char *) { return 0.0f; }
+// Every face is the same empty handle here, so unloading one must not be
+// read as freeing a face another name still uses.
+inline bool font_same_face(const Font, const Font) { return true; }
 inline bool is_font_loaded(const Font &) { return false; }
+inline float text_ascent(const Font, const float size) {
+  return size > 0.f ? size * 0.8f : 0.f;
+}
+inline std::vector<int> glyph_packing_failures(const Font &) { return {}; }
 inline bool font_has_glyph(const Font, int) { return false; }
 
 } // namespace afterhours

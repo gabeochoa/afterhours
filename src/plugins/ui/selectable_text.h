@@ -20,6 +20,7 @@ struct HasSelectableText : BaseComponent {
   float cached_wrap_width = -1.f;
   float cached_font_size = -1.f;
   float cached_line_height = -1.f;
+  float cached_horizontal_scale = 1.f;
   text_selection::ClickStreak clicks;
 };
 
@@ -42,10 +43,12 @@ inline float line_shift(TextAlignment alignment, float avail_width,
 template <typename MeasureFn>
 inline bool refresh_layout(HasSelectableText &sel, const std::string &text,
                            float wrap_width, float font_size,
-                           float line_height, MeasureFn &&measure) {
+                           float line_height, float horizontal_scale,
+                           MeasureFn &&measure) {
   if (sel.cached_text == text && sel.cached_wrap_width == wrap_width &&
       sel.cached_font_size == font_size &&
-      sel.cached_line_height == line_height)
+      sel.cached_line_height == line_height &&
+      sel.cached_horizontal_scale == horizontal_scale)
     return false;
   sel.layout.rebuild(text, wrap_width, line_height,
                      std::forward<MeasureFn>(measure));
@@ -53,6 +56,7 @@ inline bool refresh_layout(HasSelectableText &sel, const std::string &text,
   sel.cached_wrap_width = wrap_width;
   sel.cached_font_size = font_size;
   sel.cached_line_height = line_height;
+  sel.cached_horizontal_scale = horizontal_scale;
   return true;
 }
 

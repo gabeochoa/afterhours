@@ -191,8 +191,16 @@ struct FocusProxy : BaseComponent {
   EntityID target = -1;
 };
 
+struct HasRatingState : BaseComponent {
+  std::vector<EntityID> star_ids;
+  int hover_value = -1; // value the pointer would choose, -1 when away
+};
+
 struct HasTray : BaseComponent {
   int selection_index = 0;
+  // Arrow steps since the widget last built. Hover moves selection_index
+  // too, so a widget whose value follows arrows needs to tell them apart.
+  int navigation_delta = 0;
   std::vector<EntityID> navigable_children; // rebuilt each frame
 
   // Key repeat timing

@@ -39,6 +39,7 @@
 #include "input_injector.h"
 #include "pending_command.h"
 #include "runner.h"
+#include "shader_commands.h"
 #include "test_input.h"
 #include "visible_text.h"
 
@@ -93,6 +94,9 @@ inline void register_builtin_handlers(SystemManager &sm) {
   sm.register_update_system(
       std::make_unique<HandleExpectWindowSizeCommand>());
   sm.register_update_system(std::make_unique<HandleAssertNoOverflowCommand>());
+  // expect_no_shader_failures / clear_shader_failures. The collector needs
+  // no backend, so this costs a game nothing and a script can just ask.
+  shader_commands::register_shader_commands(sm);
   // Note: screenshot and reset_test_state need callbacks, registered separately
 }
 

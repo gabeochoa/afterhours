@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <bitset>
 #include <cassert>
 #include <cmath>
@@ -58,26 +59,194 @@ struct TextStroke {
   }
 };
 
-// Text drop shadow configuration for labels
-// Renders a shadow behind text by drawing the text at an offset
+// Text drop shadow configuration for labels.
+//
+// blur_radius is the standard deviation of a Gaussian, in logical pixels,
+// and zero keeps the old hard offset copy. "Soft" used to mean only a
+// fainter copy, which is why a bloom had to be faked with a translucent
+// stroke; soft() now blurs for real on the backends that can rasterise
+// glyphs. See docs/text-effects.md for which those are.
 struct TextShadow {
   Color color = Color{0, 0, 0, 128};
   float offset_x = 2.0f;
   float offset_y = 2.0f;
+  float blur_radius = 0.0f;
 
   bool has_shadow() const { return color.a > 0; }
 
-  // Factory methods for common use cases
+  // The blur the renderer will use. A negative or non-finite radius is no
+  // blur rather than a texture of no size, and the cap keeps a stray large
+  // number from padding a line into a huge texture.
+  float blur_sigma() const {
+    return std::isfinite(blur_radius)
+               ? std::clamp(blur_radius, 0.0f, 64.0f)
+               : 0.0f;
+  }
+
   static TextShadow with_color(Color c, float ox = 2.0f, float oy = 2.0f) {
     return TextShadow{c, ox, oy};
   }
 
-  static TextShadow soft(float ox = 2.0f, float oy = 2.0f) {
-    return TextShadow{Color{0, 0, 0, 80}, ox, oy};
+  static TextShadow blurred(Color c, float blur = 6.0f, float ox = 0.0f,
+                            float oy = 0.0f) {
+    return TextShadow{c, ox, oy, blur};
+  }
+
+  static TextShadow soft(float ox = 2.0f, float oy = 2.0f,
+                         float blur = 4.0f) {
+    return TextShadow{Color{0, 0, 0, 80}, ox, oy, blur};
   }
 
   static TextShadow hard(float ox = 2.0f, float oy = 2.0f) {
     return TextShadow{Color{0, 0, 0, 180}, ox, oy};
+  }
+};
+
+// Two-stop fill for the glyphs themselves. Horizontal runs across the
+// measured advance of a line, vertical down its measured line height, so
+// the stops land where measurement said the text is rather than wherever
+// the ink happened to start. Styled runs take the slice of the gradient
+// their part of the line occupies, which keeps it continuous.
+struct TextGradient {
+  Color from{255, 255, 255, 255};
+  Color to{255, 255, 255, 255};
+  bool horizontal = true;
+
+  bool visible() const { return from.a > 0 || to.a > 0; }
+
+  Color at(float t) const {
+    t = std::isfinite(t) ? std::clamp(t, 0.0f, 1.0f) : 0.0f;
+    const auto channel = [t](unsigned char a, unsigned char b) {
+      return static_cast<unsigned char>(
+          std::lround(a + (static_cast<float>(b) - a) * t));
+    };
+    return Color{channel(from.r, to.r), channel(from.g, to.g),
+                 channel(from.b, to.b), channel(from.a, to.a)};
+  }
+
+  // The part of this gradient covering [begin, end] of a line, as
+  // fractions of that line. A vertical gradient is the same for every run.
+  TextGradient slice(float begin, float end) const {
+    if (!horizontal)
+      return *this;
+    return TextGradient{at(begin), at(end), true};
+  }
+};
+
+// A pair of tinted copies either side of the text, first at -offset and
+// second at +offset, with the fill drawn over both. One cyan shadow was
+// the closest a game could get before, and it reads as a shadow rather
+// than as fringing.
+struct TextChromatic {
+  Color first{0, 230, 255, 190};
+  Color second{255, 40, 90, 190};
+  float offset_x = 2.0f;
+  float offset_y = 0.0f;
+
+  bool visible() const { return first.a > 0 || second.a > 0; }
+};
+
+// How far the decoration paints past the text box, per side. The label clip
+// grows by this and then still meets any ancestor clip, because a blur
+// scissored to the glyphs it came from isn't a blur.
+struct TextPaintExtent {
+  float left = 0.0f;
+  float top = 0.0f;
+  float right = 0.0f;
+  float bottom = 0.0f;
+
+  bool any() const { return left > 0 || top > 0 || right > 0 || bottom > 0; }
+};
+
+// Display-type effects for one label, as one config rather than four
+// unrelated fields. They're one config because they share a draw: the
+// renderer rasterises a line once and then blurs, tints, gradients and
+// squeezes that one raster, so the four can't drift apart in placement.
+//
+// Only horizontal_scale changes measurement, and it changes all of it --
+// layout, wrapping, ellipsis, alignment, selection and the overflow
+// indicator all see the squeezed advance. Shadow, gradient and fringing
+// paint past the advance without moving anything, the way CSS text-shadow
+// behaves, so a Dim::Text box stays the size of the text.
+struct TextEffects {
+  float horizontal_scale = 1.0f;
+  std::optional<TextShadow> shadow;
+  std::optional<TextGradient> gradient;
+  std::optional<TextChromatic> chromatic;
+
+  // The scale every measurement and draw uses. Zero, negative and
+  // non-finite scales mean "no squeeze": a label that measures nothing
+  // wide because a tuning value went through zero is a worse surprise.
+  float scale_x() const {
+    if (!std::isfinite(horizontal_scale) || horizontal_scale <= 0.0f)
+      return 1.0f;
+    return std::clamp(horizontal_scale, 0.05f, 8.0f);
+  }
+
+  bool has_shadow() const { return shadow.has_value() && shadow->has_shadow(); }
+  bool has_gradient() const {
+    return gradient.has_value() && gradient->visible();
+  }
+  bool has_chromatic() const {
+    return chromatic.has_value() && chromatic->visible();
+  }
+  bool any() const {
+    return scale_x() != 1.0f || has_shadow() || has_gradient() ||
+           has_chromatic();
+  }
+  // A plain hard shadow needs no raster, so it keeps the direct text draw
+  // it has always had. Everything else goes through the shared one.
+  bool needs_raster() const {
+    return scale_x() != 1.0f || has_gradient() || has_chromatic() ||
+           (has_shadow() && shadow->blur_sigma() > 0.0f);
+  }
+
+  TextPaintExtent
+  paint_extent(const std::optional<TextStroke> &stroke = std::nullopt) const {
+    TextPaintExtent out;
+    const auto grow = [&out](float l, float t, float r, float b) {
+      out.left = std::max(out.left, l);
+      out.top = std::max(out.top, t);
+      out.right = std::max(out.right, r);
+      out.bottom = std::max(out.bottom, b);
+    };
+    if (has_shadow()) {
+      // Three standard deviations is where the Gaussian stops being
+      // visible in 8-bit alpha, and it's the padding the texture gets.
+      const float spread = 3.0f * shadow->blur_sigma();
+      grow(std::max(0.0f, spread - shadow->offset_x),
+           std::max(0.0f, spread - shadow->offset_y),
+           std::max(0.0f, spread + shadow->offset_x),
+           std::max(0.0f, spread + shadow->offset_y));
+    }
+    if (has_chromatic()) {
+      const float x = std::abs(chromatic->offset_x);
+      const float y = std::abs(chromatic->offset_y);
+      grow(x, y, x, y);
+    }
+    if (stroke.has_value() && stroke->has_stroke()) {
+      const float t = stroke->thickness;
+      grow(t, t, t, t);
+    }
+    return out;
+  }
+
+  TextEffects &with_horizontal_scale(float scale) {
+    horizontal_scale = scale;
+    return *this;
+  }
+  TextEffects &with_shadow(const TextShadow &value) {
+    shadow = value;
+    return *this;
+  }
+  TextEffects &with_gradient(Color from, Color to, bool horizontal = true) {
+    gradient = TextGradient{from, to, horizontal};
+    return *this;
+  }
+  TextEffects &with_chromatic(Color first, Color second,
+                              float offset_x = 2.0f, float offset_y = 0.0f) {
+    chromatic = TextChromatic{first, second, offset_x, offset_y};
+    return *this;
   }
 };
 

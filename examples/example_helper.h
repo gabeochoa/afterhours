@@ -177,6 +177,17 @@ struct Graphics {
 
   bool ok() const { return initialized; }
 
+  // Retry the same dimensions headless when a windowed init failed (no
+  // display on CI). Shutdown on the failed backend is a guarded no-op and
+  // the retry reassigns the backend slot, so no failed-window state leaks.
+  bool fallback_headless(int width, int height, const char *title = "example") {
+    if (initialized)
+      return true;
+    graphics::shutdown();
+    initialized = graphics::init(headless(width, height, title));
+    return initialized;
+  }
+
   static graphics::Config headless(int width, int height,
                                    const char *title = "example") {
     graphics::Config config{};
@@ -242,6 +253,9 @@ template <typename Action = InputAction> struct ImmScreenshot {
   template <typename... UserSystems>
   ImmScreenshot(int width, int height, bool batched, UserSystems &&...user_systems)
       : graphics(Graphics::hidden_window(width, height)) {
+    // Humans keep the hidden window; windowless machines (CI) render the
+    // same UI headless instead of failing.
+    graphics.fallback_headless(width, height);
     if (!graphics.ok()) return;
 
     Entity &ui_root = ui::init_ui_plugin<Action>();

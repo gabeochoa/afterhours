@@ -9,7 +9,7 @@
 namespace afterhours {
 namespace translation {
 
-enum struct Language { English, Korean, Japanese };
+enum struct Language { English, Korean, Japanese, Thai, Arabic };
 
 } // namespace translation
 } // namespace afterhours
