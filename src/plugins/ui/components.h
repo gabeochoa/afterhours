@@ -79,11 +79,9 @@ inline void unindex_debug_name(const std::string &name,
   if (it == index.end())
     return;
   auto &bucket = it->second;
-  bucket.erase(std::remove_if(bucket.begin(), bucket.end(),
-                              [&](const DebugNameEntry &entry) {
-                                return entry.component == component;
-                              }),
-               bucket.end());
+  std::erase_if(bucket, [&](const DebugNameEntry &entry) {
+    return entry.component == component;
+  });
   if (bucket.empty()) // auto-derived names would keep every label ever shown
     index.erase(it);
 }
