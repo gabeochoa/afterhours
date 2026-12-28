@@ -13,6 +13,7 @@
 #include "../core/system.h"
 #include "../developer.h"
 #include "../ecs.h"
+#include "event_queue.h"
 #include "input_system.h"
 
 namespace afterhours {
@@ -69,30 +70,29 @@ struct app_states : developer::Plugin {
 
     // Applied in order at the next boundary, not during update.
     void queue_set(E next, std::string_view reason = {}) {
-      pending.push_back({PendingKind::Set, next, std::string(reason)});
+      pending.emit(0, {PendingKind::Set, next, std::string(reason)});
     }
     void queue_push(E next, std::string_view reason = {}) {
-      pending.push_back({PendingKind::Push, next, std::string(reason)});
+      pending.emit(0, {PendingKind::Push, next, std::string(reason)});
     }
     void queue_pop(std::string_view reason = {}) {
-      pending.push_back({PendingKind::Pop, std::nullopt, std::string(reason)});
+      pending.emit(0, {PendingKind::Pop, std::nullopt, std::string(reason)});
     }
-    [[nodiscard]] std::size_t pending_count() const { return pending.size(); }
+    [[nodiscard]] std::size_t pending_count() const { return pending.pending(); }
 
     int apply_pending() {
-      // Swap first: a hook that queues waits for the next boundary.
-      std::vector<Pending> ready;
-      ready.swap(pending);
       int applied = 0;
-      for (const auto &item : ready) {
-        bool ok = false;
-        switch (item.kind) {
-          case PendingKind::Set: ok = set(*item.target, item.reason); break;
-          case PendingKind::Push: ok = push(*item.target, item.reason); break;
-          case PendingKind::Pop: ok = pop(item.reason); break;
-        }
-        if (ok) ++applied;
-      }
+      // The cap is this boundary's queue: a hook that queues waits for the next.
+      pending.drain(
+          [&](int, Pending &item) {
+            const bool ok = item.kind == PendingKind::Set
+                                ? set(*item.target, item.reason)
+                            : item.kind == PendingKind::Push
+                                ? push(*item.target, item.reason)
+                                : pop(item.reason);
+            if (ok) ++applied;
+          },
+          pending.pending());
       return applied;
     }
 
@@ -104,22 +104,11 @@ struct app_states : developer::Plugin {
       std::string reason;
     };
 
-    bool transition_to(E next, std::string_view reason) {
-      if (next == current_value) return false;
-      const E old = current_value;
-      for (auto &hook : exit_hooks) hook(old);
-      previous_value = old;
-      current_value = next;
-      reason_value = reason;
-      for (auto &hook : enter_hooks) hook(next);
-      return true;
-    }
-
     E current_value;
     std::optional<E> previous_value;
     std::string reason_value;
     std::vector<E> return_stack;
-    std::vector<Pending> pending;
+    EventQueue<Pending> pending;
     std::vector<Hook> enter_hooks;
     std::vector<Hook> exit_hooks;
   };
