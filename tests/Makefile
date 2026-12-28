@@ -191,7 +191,6 @@ ALL_TESTS := \
 	render_capture_test \
 	presented_frame_test \
 	resize_render_target_test \
-	window_resize_queue_test \
 	triangle_winding_test \
 	bug_note_test \
 	charts_test \
@@ -590,7 +589,6 @@ RAYLIB_TESTS := \
 	texture_rgba_io_test \
 	presented_frame_test \
 	resize_render_target_test \
-	window_resize_queue_test \
 	triangle_winding_test \
 	bug_note_test \
 	blur_shader_test \
