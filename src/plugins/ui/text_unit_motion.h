@@ -90,7 +90,7 @@ constexpr size_t kUnitKeyBase = 1000;
 // Leaving units get keys of their own, well clear of the index keys a
 // label would need: an exit and the unit that replaced it are alive at
 // the same time, which is the entire point of a crossfade.
-constexpr size_t kExitKeyBase = 1000000;
+constexpr size_t EXIT_KEY_BASE = 1000000;
 inline size_t unit_key(size_t index, UnitProp prop) {
   return kUnitKeyBase + index * 4 + static_cast<size_t>(prop);
 }
@@ -260,7 +260,7 @@ inline void update_text_units(Entity &entity, const std::string &label) {
       if (st.last_spans[i].begin > prev_end)
         exit.before.push_back(st.last_label.substr(
             prev_end, st.last_spans[i].begin - prev_end));
-      exit.key = kExitKeyBase + (st.next_exit++) * 4;
+      exit.key = EXIT_KEY_BASE + (st.next_exit++) * 4;
       const float delay = stagger_delay(rank++, removed.size(), st.cfg.stagger,
                                         st.cfg.order, st.seed, st.cfg.max_total);
       // The enter in reverse, starting from wherever the unit had got to:

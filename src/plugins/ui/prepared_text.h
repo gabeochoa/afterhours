@@ -546,7 +546,7 @@ inline PreparedKey prepared_key(const FontManager &fonts,
 // under an older measurement generation miss and prepare again.
 struct PreparedTextCache {
   explicit PreparedTextCache(std::size_t capacity = 256)
-      : capacity_(capacity) {}
+      : capacity(capacity) {}
 
   // The reference is the cache's, so an eviction ends it. Copy the
   // value if a row wants to keep its own.
@@ -554,36 +554,36 @@ struct PreparedTextCache {
                               PreparedTextRequest request) {
     request = detail::normalize_prepared(fonts, std::move(request));
     const detail::PreparedKey key = detail::prepared_key(fonts, request);
-    if (auto it = index_.find(key); it != index_.end()) {
+    if (auto it = index.find(key); it != index.end()) {
       if (!it->second->text.stale()) {
-        lru_.splice(lru_.begin(), lru_, it->second);
-        hits_++;
-        return lru_.front().text;
+        lru.splice(lru.begin(), lru, it->second);
+        hit_count++;
+        return lru.front().text;
       }
-      lru_.erase(it->second);
-      index_.erase(it);
+      lru.erase(it->second);
+      index.erase(it);
     }
-    misses_++;
+    miss_count++;
     PreparedText prepared = prepare_text(fonts, std::move(request));
-    if (capacity_ == 0) {
-      uncached_ = std::move(prepared);
-      return uncached_;
+    if (capacity == 0) {
+      uncached = std::move(prepared);
+      return uncached;
     }
-    while (index_.size() >= capacity_) {
-      index_.erase(lru_.back().key);
-      lru_.pop_back();
+    while (index.size() >= capacity) {
+      index.erase(lru.back().key);
+      lru.pop_back();
     }
-    lru_.push_front({key, std::move(prepared)});
-    index_[key] = lru_.begin();
-    return lru_.front().text;
+    lru.push_front({key, std::move(prepared)});
+    index[key] = lru.begin();
+    return lru.front().text;
   }
 
-  [[nodiscard]] std::size_t size() const { return index_.size(); }
-  [[nodiscard]] std::uint64_t hits() const { return hits_; }
-  [[nodiscard]] std::uint64_t misses() const { return misses_; }
+  [[nodiscard]] std::size_t size() const { return index.size(); }
+  [[nodiscard]] std::uint64_t hits() const { return hit_count; }
+  [[nodiscard]] std::uint64_t misses() const { return miss_count; }
   void clear() {
-    lru_.clear();
-    index_.clear();
+    lru.clear();
+    index.clear();
   }
 
 private:
@@ -591,13 +591,13 @@ private:
     detail::PreparedKey key;
     PreparedText text;
   };
-  std::size_t capacity_;
-  std::list<Entry> lru_;
+  std::size_t capacity;
+  std::list<Entry> lru;
   std::unordered_map<detail::PreparedKey, std::list<Entry>::iterator,
                      detail::PreparedKeyHash>
-      index_;
-  PreparedText uncached_;
-  std::uint64_t hits_ = 0, misses_ = 0;
+      index;
+  PreparedText uncached;
+  std::uint64_t hit_count = 0, miss_count = 0;
 };
 
 } // namespace ui

@@ -161,6 +161,7 @@ ALL_TESTS := \
 	text_origin_test \
 	text_rects_test \
 	prepared_text_test \
+	text_integration_test \
 	sound_volume_test \
 	caption_test \
 	audio_plugin_test \
