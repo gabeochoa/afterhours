@@ -1349,6 +1349,8 @@ TEST(removing_the_menu_shadow_clears_the_reused_panel) {
   CHECK(h.find("menu_list") != nullptr);
   CHECK(h.find("menu_list")->id == panel_id);
   CHECK(shadowed_entities() == 0);
+}
+
 TEST(destructive_named_and_custom_rows) {
   ImmTestHarness h;
   bool open = true;
