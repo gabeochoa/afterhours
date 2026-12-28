@@ -46,3 +46,4 @@ examples/graphics_example_captures/
 examples/headless_validation_output/
 
 internet-mode-used_DO_NOT_REMOVE_MANUALLY_SECURITY_RISK
+__pycache__/
