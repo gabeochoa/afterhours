@@ -236,6 +236,7 @@ ALL_TESTS := \
 	icon_sizing_test \
 	settings_presets_test \
 	singleton_iteration_test \
+	derived_components_test \
 	get_unique_test \
 	singleton_add_test \
 	ui_idle_cost_test \
