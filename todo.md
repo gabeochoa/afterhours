@@ -119,7 +119,7 @@ and the installed Emscripten header.
   in public headers `inline` rather than `static`, starting with
   `src/plugins/color.h` and `src/plugins/texture_manager.h`. Single-unit
   backend implementation headers don't need the same treatment.
-- [ ] Rotate sokol text in the batched renderer, or explicitly document why
+- [x] Rotate sokol text in the batched renderer, or explicitly document why
   it remains unsupported. Text effects correctly follow plain text, but
   plain batched sokol text still doesn't turn at all; see
   `docs/text-effects.md`. This is larger than the items above and shouldn't
