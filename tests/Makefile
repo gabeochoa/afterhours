@@ -777,6 +777,9 @@ $(OUT)/files_cache_path_test: ../src/plugins/files.cpp
 $(OUT)/files_documents_test: ../src/plugins/files.cpp
 $(OUT)/bundle_test: ../src/plugins/files.cpp
 $(OUT)/file_watcher_test: ../src/plugins/file_watcher.cpp
+ifeq ($(UNAME_S),Darwin)
+$(OUT)/file_watcher_test: LDFLAGS_T += -framework CoreServices
+endif
 
 $(OUT)/native_dialogs_async_test: ../src/plugins/native_dialogs.cpp
 
