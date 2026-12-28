@@ -16,7 +16,7 @@ class Runner(unittest.TestCase):
     def test_requires(self):
         h = sh.parse_script_headers_text(
             "# requires: native, webgl2, os:web, env:AH_DEFINITELY_UNSET_X\nwait 1\n")
-        missing = web.unmet_requires(h, {"web", "browser", "webgl2"})
+        missing = web.unmet_requires(h.requirements, {"web", "browser", "webgl2"}, platform="web")
         self.assertEqual(missing, ["native", "env:AH_DEFINITELY_UNSET_X"])
 
     def test_anti_throttle_flags_are_not_optional(self):
