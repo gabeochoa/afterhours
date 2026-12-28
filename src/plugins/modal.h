@@ -72,17 +72,8 @@ constexpr size_t kPushBackTrack = 902;
 constexpr size_t kDragTrack = 903;
 
 struct ModalMotion {
-    bool transform = true; // centre scales, edges slide
-    bool fast_backdrop_exit = true;
-    bool backdrop_handover = true;
-    bool push_back = true;
     bool drag_to_close = false;
-    float center_from_scale = 0.96f;
-    float push_back_scale = 0.96f;
-    float push_back_opacity = 0.75f;
     float backdrop_exit_seconds = 0.15f;
-    float drag_threshold = 0.35f; // fraction of travel
-    float drag_velocity_px_s = 600.f;
 };
 
 // TODO eventually it would be nice to use ComponentConfig
@@ -339,7 +330,7 @@ struct modal : developer::Plugin {
                 auto opt = ui::UICollectionHolder::getEntityForID(id);
                 if (!opt.valid() || !opt->template has<Modal>()) continue;
                 const auto &cfg = opt->template get<Modal>().motion_cfg;
-                if (cfg && cfg->backdrop_handover) {
+                if (cfg) {
                     out.owner = id;
                     out.alpha = std::max(out.alpha, track_value(
                         opt.asE(), kBackdropTrack, 0.f));
@@ -468,10 +459,7 @@ struct modal : developer::Plugin {
                     drag_track.to(0.f, motion::Spring::move());
                 } else {
                     const float inherited =
-                        config.overlay_motion &&
-                                config.overlay_motion->backdrop_handover
-                            ? shared_backdrop().alpha
-                            : 0.f;
+                        config.overlay_motion ? shared_backdrop().alpha : 0.f;
                     m.open_with(config, ctx.capture_focus());
                     auto &root = get_modal_root();
                     m.open_order = root.modal_sequence++;
@@ -500,11 +488,9 @@ struct modal : developer::Plugin {
                                                    m.motion_cfg.has_value()));
                     if (m.motion_cfg) {
                         backdrop_track.reduced_fade(true);
-                        backdrop_track.to(0.f, m.motion_cfg->fast_backdrop_exit
-                            ? motion::ease(std::max(
-                                  m.motion_cfg->backdrop_exit_seconds, 0.f),
-                                  motion::ease_out_strong())
-                            : presence_mode(*m.exit_motion, true));
+                        backdrop_track.to(0.f, motion::ease(std::max(
+                            m.motion_cfg->backdrop_exit_seconds, 0.f),
+                            motion::ease_out_strong()));
                     }
                 } else {
                     finish_close();
@@ -615,9 +601,9 @@ struct modal : developer::Plugin {
                 if (m.dragging && mouse.just_released) {
                     m.dragging = false;
                     const float off = drag_track.value_or(0.f);
-                    if (off >= m.motion_cfg->drag_threshold * extent ||
+                    if (off >= 0.35f * extent ||
                         (off > 6.f && m.drag_velocity >=
-                                           m.motion_cfg->drag_velocity_px_s)) {
+                                           600.f)) {
                         m.exit_from_drag = true;
                         drag_track.to(extent, motion::Spring::drawer(),
                                       m.drag_velocity);
@@ -630,7 +616,7 @@ struct modal : developer::Plugin {
                 }
             }
 
-            if (m.motion_cfg && m.motion_cfg->push_back) {
+            if (m.motion_cfg) {
                 const float goal =
                     (!m.exiting() && effective_top() != entity.id) ? 1.f : 0.f;
                 if (!push_track.started()) push_track.from(goal);
@@ -659,23 +645,19 @@ struct modal : developer::Plugin {
             const Backdrop dim = shared_backdrop();
             const float backdrop_alpha =
                 !m.motion_cfg ? presence_value
-                : m.motion_cfg->backdrop_handover
-                    ? (dim.owner == entity.id ? dim.alpha : 0.f)
-                    : std::clamp(backdrop_track.value_or(presence_value), 0.f, 1.f);
+                              : (dim.owner == entity.id ? dim.alpha : 0.f);
             backdrop_entity.template addComponentIfMissing<HasOpacity>().value *= backdrop_alpha;
-            if (m.motion_cfg && m.motion_cfg->backdrop_handover) {
-                const auto [shared, owner] = shared_backdrop();
+            if (m.motion_cfg) {
                 for (EntityID id : get_modal_root().modal_stack) {
                     auto opt = ui::UICollectionHolder::getEntityForID(id);
                     if (!opt.valid() || !opt->template has<Modal>()) continue;
                     const auto &other = opt->template get<Modal>();
-                    if (!other.motion_cfg || !other.motion_cfg->backdrop_handover)
-                        continue;
+                    if (!other.motion_cfg) continue;
                     auto bd = ui::UICollectionHolder::getEntityForID(
                         other.backdrop_entity);
                     if (bd.valid())
                         bd.asE().template addComponentIfMissing<HasOpacity>()
-                            .value = id == owner ? shared : 0.f;
+                            .value = id == dim.owner ? dim.alpha : 0.f;
                 }
             }
 
@@ -702,36 +684,31 @@ struct modal : developer::Plugin {
             panel_config.with_render_layer(config.render_layer);
             init_component(ctx, EntityParent{entity, config.panel ? parent : overlay_root},
                            panel_config, ComponentType::Div);
-            const float push = m.motion_cfg && m.motion_cfg->push_back
+            const float push = m.motion_cfg
                                    ? std::clamp(push_track.value_or(0.f), 0.f, 1.f)
                                    : 0.f;
-            const bool sliding = m.motion_cfg && m.motion_cfg->transform &&
+            const bool sliding = m.motion_cfg &&
                                  config.anchor != ModalAnchor::Center &&
                                  !motion::is_reduced();
             float panel_alpha = sliding ? 1.f : std::clamp(presence_value, 0.f, 1.f);
             if (m.motion_cfg)
-                panel_alpha *= 1.f - push * (1.f - m.motion_cfg->push_back_opacity);
+                panel_alpha *= 1.f - push * 0.25f;
             entity.template addComponentIfMissing<HasOpacity>().value *= panel_alpha;
 
-            if (m.motion_cfg &&
-                (m.motion_cfg->transform || m.motion_cfg->push_back ||
-                 m.motion_cfg->drag_to_close)) {
+            if (m.motion_cfg) {
                 auto &mods = entity.template addComponentIfMissing<HasUIModifiers>();
                 const float travel =
-                    (m.motion_cfg->transform && !motion::is_reduced() &&
-                     !m.exit_from_drag)
+                    (!motion::is_reduced() && !m.exit_from_drag)
                         ? 1.f - std::clamp(presence_value, 0.f, 1.f)
                         : 0.f;
                 if (config.anchor == ModalAnchor::Center) {
-                    mods.scale *= 1.f - travel *
-                        (1.f - m.motion_cfg->center_from_scale);
+                    mods.scale *= 1.f - travel * 0.04f;
                 } else if (horizontal) {
                     mods.translate_x += close_way * travel * extent;
                 } else {
                     mods.translate_y += close_way * travel * extent;
                 }
-                mods.scale *= 1.f - (motion::is_reduced() ? 0.f : push) *
-                                        (1.f - m.motion_cfg->push_back_scale);
+                mods.scale *= 1.f - (motion::is_reduced() ? 0.f : push) * 0.04f;
                 const float drag = drag_track.value_or(0.f);
                 const float shown =
                     (motion::is_reduced() && !m.dragging)
