@@ -138,4 +138,88 @@ TEST(wrap_memo_entries_die_with_the_measure_generation) {
   CHECK(wm::lookup(key) == nullptr);
 }
 
+TEST(invalidate_font_drops_one_face_and_keeps_the_rest) {
+  int calls = 0;
+  float scale = 1.f;
+  TextMeasureCache cache([&](std::string_view text, std::string_view font,
+                             float size, float) -> Vector2Type {
+    calls++;
+    const float per_char = font == "serif" ? 0.6f * scale : 0.4f;
+    return {static_cast<float>(text.size()) * size * per_char, size};
+  });
+  (void)cache.measure("chapter one", "serif", 20.f);
+  (void)cache.measure("chapter one", "serif", 28.f);
+  (void)cache.measure("chapter one", "ui", 20.f);
+  (void)cache.measure("status bar", "ui", 14.f);
+  CHECK(cache.size() == 4);
+  CHECK(calls == 4);
+
+  CHECK(cache.invalidate_font("no such font") == 0);
+  CHECK(cache.size() == 4);
+
+  scale = 2.f;
+  CHECK(cache.invalidate_font("serif") == 2);
+  CHECK(cache.size() == 2);
+  CHECK(cache.invalidate_font("serif") == 0);
+
+  CHECK_APPROX(cache.measure("chapter one", "ui", 20.f).x, 88.f);
+  CHECK_APPROX(cache.measure("status bar", "ui", 14.f).x, 56.f);
+  CHECK(calls == 4);
+  CHECK_APPROX(cache.measure("chapter one", "serif", 20.f).x, 264.f);
+  CHECK(calls == 5);
+  CHECK(cache.hits() == 2);
+  CHECK(cache.misses() == 5);
+}
+
+TEST(font_reload_keeps_other_fonts_in_the_shared_cache) {
+  ui_test::ImmTestHarness h;
+  auto *cache = EntityHelper::get_singleton_cmp<TextMeasureCache>();
+  CHECK(cache != nullptr);
+  if (!cache) return;
+  cache->clear();
+  (void)cache->measure("document line", "serif", 20.f);
+  (void)cache->measure("toolbar label", "ui", 14.f);
+
+  FontManager fm;
+  fm.load_font("serif", Font{});
+  fm.load_font("ui", Font{});
+  fm.load_font("serif", Font{});
+
+  const auto hits = cache->hits();
+  const auto misses = cache->misses();
+  (void)cache->measure("toolbar label", "ui", 14.f);
+  CHECK(cache->hits() == hits + 1);
+  (void)cache->measure("document line", "serif", 20.f);
+  CHECK(cache->misses() == misses + 1);
+
+  CHECK(fm.unload_font("serif"));
+  const auto misses2 = cache->misses();
+  (void)cache->measure("document line", "serif", 20.f);
+  CHECK(cache->misses() == misses2 + 1);
+  const auto hits2 = cache->hits();
+  (void)cache->measure("toolbar label", "ui", 14.f);
+  CHECK(cache->hits() == hits2 + 1);
+}
+
+TEST(invalidate_font_does_not_count_evicted_or_pruned_entries) {
+  TextMeasureCache cache([](std::string_view text, std::string_view,
+                            float size, float) -> Vector2Type {
+    return {static_cast<float>(text.size()) * size, size};
+  });
+  cache.set_max_entries(2);
+  (void)cache.measure("a", "serif", 10.f);
+  (void)cache.measure("bb", "serif", 10.f);
+  (void)cache.measure("ccc", "ui", 10.f);
+  CHECK(cache.size() == 2);
+  CHECK(cache.invalidate_font("serif") == 1);
+  CHECK(cache.size() == 1);
+
+  cache.set_max_age(1);
+  cache.end_frame();
+  cache.end_frame();
+  cache.prune();
+  CHECK(cache.size() == 0);
+  CHECK(cache.invalidate_font("ui") == 0);
+}
+
 int main() { return ui_test::run_registered_tests("text memo"); }
