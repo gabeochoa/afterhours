@@ -1008,7 +1008,7 @@ inline void register_label_for_testing(const Entity &entity,
         static_cast<float>(static_cast<int>(clip.y)),
         static_cast<float>(static_cast<int>(clip.width)),
         static_cast<float>(static_cast<int>(clip.height))};
-    viewport = intersect_rects(viewport, scissor);
+    viewport = rect::intersection(viewport, scissor);
   }
   testing::VisibleTextRegistry::instance().register_text_in_clip(
       readable, bounds.x, bounds.y, bounds.width, bounds.height,
@@ -2331,7 +2331,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
           detail::compute_intersected_clip_rect(entity);
       if (has_clip) {
         ancestor_clip = clip_rect;
-        label_clip = detail::intersect_rects(label_clip, clip_rect);
+        label_clip = rect::intersection(label_clip, clip_rect);
       }
       const bool clip_label = rotation == 0.f && label_clip.width > 0.f &&
                               label_clip.height > 0.f;
@@ -2471,7 +2471,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       // here, so culling on the untransformed rect could wrongly drop them.
       if (!entity.has<HasUIModifiers>()) {
         const RectangleType er = detail::apply_ancestor_transform(entity, cmp.rect());
-        RectangleType vis = detail::intersect_rects(er, clip_rect);
+        RectangleType vis = rect::intersection(er, clip_rect);
         if (vis.width <= 0.0f || vis.height <= 0.0f)
           return;
       }
@@ -3056,7 +3056,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           detail::compute_intersected_clip_rect(entity);
       if (has_clip) {
         ancestor_clip = clip_rect;
-        label_clip = detail::intersect_rects(label_clip, clip_rect);
+        label_clip = rect::intersection(label_clip, clip_rect);
       }
       const bool clip_label = rotation == 0.f && label_clip.width > 0.f &&
                               label_clip.height > 0.f;

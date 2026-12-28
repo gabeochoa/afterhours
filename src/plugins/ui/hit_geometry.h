@@ -15,11 +15,6 @@ namespace afterhours {
 namespace ui {
 
 namespace detail {
-static inline RectangleType intersect_rects(const RectangleType &a,
-                                            const RectangleType &b) {
-  return rect::intersection(a, b);
-}
-
 // {false,{}} if no clip ancestor.
 static inline std::pair<bool, RectangleType>
 compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
@@ -68,7 +63,7 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
         result = ancestor_rect;
         found = true;
       } else {
-        result = intersect_rects(result, ancestor_rect);
+        result = rect::intersection(result, ancestor_rect);
       }
     }
 
@@ -83,7 +78,7 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
 static inline RectangleType clip_hit_rect(const Entity &entity,
                                           RectangleType rect) {
   auto [has_clip, clip] = compute_intersected_clip_rect(entity);
-  return has_clip ? intersect_rects(rect, clip) : rect;
+  return has_clip ? rect::intersection(rect, clip) : rect;
 }
 
 // Translation, scroll, clip: one hit rect.
@@ -117,18 +112,22 @@ static inline EntityID nearest_drag_ancestor(EntityID id) {
   return -1;
 }
 
-static inline RectangleType hit_rect(const Entity &entity,
-                                     const UIComponent &component) {
-  RectangleType rect = component.rect();
+static inline RectangleType expanded_rect(const Entity &entity,
+                                          const UIComponent &component) {
+  RectangleType r = component.rect();
   if (entity.has<HasUIModifiers>())
-    rect = entity.get<HasUIModifiers>().apply_modifier(rect);
+    r = entity.get<HasUIModifiers>().apply_modifier(r);
   if (entity.has<HasHitExpand>()) {
     const HasHitExpand &pad = entity.get<HasHitExpand>();
-    rect.x -= pad.pad_x;
-    rect.y -= pad.pad_y;
-    rect.width += pad.pad_x * 2.f;
-    rect.height += pad.pad_y * 2.f;
+    r = rect::expand(r, {.top = pad.pad_y, .left = pad.pad_x,
+                         .bottom = pad.pad_y, .right = pad.pad_x});
   }
+  return r;
+}
+
+static inline RectangleType hit_rect(const Entity &entity,
+                                     const UIComponent &component) {
+  RectangleType rect = expanded_rect(entity, component);
   rect = apply_ancestor_transform(entity, rect);
   return clip_hit_rect(entity, rect);
 }
@@ -136,16 +135,7 @@ static inline RectangleType hit_rect(const Entity &entity,
 static inline bool point_in_hit_rect(const Entity &entity,
                                      const UIComponent &component,
                                      const input::MousePosition &pos) {
-  RectangleType rect = component.rect();
-  if (entity.has<HasUIModifiers>())
-    rect = entity.get<HasUIModifiers>().apply_modifier(rect);
-  if (entity.has<HasHitExpand>()) {
-    const HasHitExpand &pad = entity.get<HasHitExpand>();
-    rect.x -= pad.pad_x;
-    rect.y -= pad.pad_y;
-    rect.width += pad.pad_x * 2.f;
-    rect.height += pad.pad_y * 2.f;
-  }
+  RectangleType rect = expanded_rect(entity, component);
   const WorldTransform world = resolve_world_transform(entity, rect);
   rect = world.rect;
   auto [has_clip, clip] = compute_intersected_clip_rect(entity);
