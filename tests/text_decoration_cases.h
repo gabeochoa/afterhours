@@ -659,7 +659,9 @@ inline void check_layout() {
               return static_cast<float>(s.size()) * 10.f;
             })
             .size() == 2);
-  const auto metrics = measure_wrapped_runs(runs, 1e9f, mock, 20.f, 24.f);
+  const auto metrics = measure_wrapped_runs(
+      runs, 1e9f, mock, 20.f, 24.f,
+      [](const TextSpan &) { return TextRunGeometry{}; });
   CHECK(std::abs(metrics.width - 78.f) < 0.01f);
 
   // Half a link must not merge into the plain text beside it.
@@ -901,7 +903,6 @@ inline void check_span_size_layout() {
                                    TextSpan{"\ncc", kInk}};
   const auto m = measure_wrapped_runs(para, 1e9f, mock, 100.f, 100.f, geom);
   CHECK(m.line_count == 3 && m.height == 400.f);
-  CHECK(measure_wrapped_runs(para, 1e9f, mock, 100.f, 100.f).height == 300.f);
 
   const auto key = [&](TextSpan s) {
     return wrap_memo::key_for({s}, 100.f, 20.f, 1.f, "f");

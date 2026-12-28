@@ -678,16 +678,6 @@ measure_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
   return m;
 }
 
-// No geometry, so every line stays nominal.
-template <typename MeasureFn>
-static inline WrappedTextMetrics
-measure_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
-                     MeasureFn &&measure, float em_px, float line_h) {
-  return measure_wrapped_runs(
-      runs, max_width, measure, em_px, line_h,
-      [](const TextSpan &) { return TextRunGeometry{}; });
-}
-
 } // namespace detail
 
 namespace text_selection {
