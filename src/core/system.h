@@ -6,9 +6,11 @@
 #include <concepts>
 #include <cstdint>
 
+#include "../frame_loop.h"
 #include "../mouse_edges.h"
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -169,6 +171,16 @@ class SystemBase {
     virtual void after(const float) {}
     virtual void after(const float) const {}
     virtual bool should_iterate() const { return true; }
+
+    // Absolute now_seconds(), after run.
+    virtual std::optional<double> next_frame_at() const {
+        return std::nullopt;
+    }
+    // Terminal frame stops declaring.
+    virtual bool wants_continuous_frames() const { return false; }
+    virtual frame_loop::FrameReason frame_reason() const {
+        return frame_loop::FrameReason::Timer;
+    }
 
     // The only entity that can possibly match. Empty when the caller has to
     // scan. See System's override.
@@ -628,6 +640,18 @@ inline int run_system_over(Sys &system, Entities &entities, const float dt,
     return visited;
 }
 
+inline void publish_frame_schedule(const SystemBase &system) {
+    const auto at = system.next_frame_at();
+    const bool continuous = system.wants_continuous_frames();
+    if (!at && !continuous) return;
+    const std::string key =
+        "system:" +
+        std::to_string(reinterpret_cast<std::uintptr_t>(&system));
+    if (at) frame_loop::declare_next_frame_at(key, *at, system.frame_reason());
+    if (continuous)
+        frame_loop::declare_continuous(key, system.frame_reason());
+}
+
 struct SystemManager {
     // Static: set once, not per manager. Apps often have several.
     static SystemProfileHook &profile_hook() {
@@ -725,6 +749,7 @@ struct SystemManager {
                 *system, entities, dt, EntityHelper::get_default_collection(),
                 false);
             system->after(dt);
+            publish_frame_schedule(*system);
             if (merge_after) EntityHelper::merge_entity_arrays();
         }
     }
@@ -748,6 +773,7 @@ struct SystemManager {
                             EntityHelper::get_default_collection(), false);
             sys.after(dt);
 #endif
+            publish_frame_schedule(*system);
         }
     }
 

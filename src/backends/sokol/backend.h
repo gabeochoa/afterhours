@@ -597,8 +597,10 @@ inline void sokol_frame_cb() {
   if (decision.admitted) {
     const double lap = stm_sec(stm_laptime(&g_last_frame_tick));
     g_frame_dt = lap > 0.0 ? lap : sapp_frame_duration();
+    frame_loop::begin_admitted_frame();
     if (g_frame_fn)
       g_frame_fn();
+    frame_loop::end_admitted_frame();
     input_begin_frame();
   }
   // After the frame, not before it: a system that started an animation or
@@ -1613,8 +1615,10 @@ struct MetalPlatformAPI {
     while (!metal_detail::g_headless_quit) {
       frame_loop::consume_frame_request();
       frame_loop::note_frame(true);
+      frame_loop::begin_admitted_frame();
       if (cfg.frame)
         cfg.frame();
+      frame_loop::end_admitted_frame();
       metal_detail::input_begin_frame();
     }
     if (cfg.cleanup)

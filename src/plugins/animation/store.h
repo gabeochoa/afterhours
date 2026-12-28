@@ -47,19 +47,50 @@ struct HasTracks : BaseComponent {
       return colors[key];
   }
 
+  // The one walk over all four maps; advance and the schedule queries
+  // differ only in what they do with a track.
+  template <typename Fn> void for_each_track(Fn &&fn) {
+    walk_tracks(*this, fn);
+  }
+  template <typename Fn> void for_each_track(Fn &&fn) const {
+    walk_tracks(*this, fn);
+  }
+
   void advance(float dt) {
-    for (auto &[k, t] : floats)
-      t.advance(dt);
-    for (auto &[k, t] : vec2s)
-      t.advance(dt);
-    for (auto &[k, t] : rects)
-      t.advance(dt);
-    for (auto &[k, t] : colors)
-      t.advance(dt);
+    for_each_track([dt](auto &t) { t.advance(dt); });
+  }
+
+  bool any_moving() const {
+    bool moving = false;
+    for_each_track([&](const auto &t) { moving = moving || t.moving(); });
+    return moving;
+  }
+
+  std::optional<float> next_delay() const {
+    std::optional<float> best;
+    for_each_track([&](const auto &t) {
+      if (const auto delay = t.delay_remaining();
+          delay && (!best || *delay < *best))
+        best = delay;
+    });
+    return best;
   }
 
   size_t size() const {
     return floats.size() + vec2s.size() + rects.size() + colors.size();
+  }
+
+private:
+  template <typename Self, typename Fn>
+  static void walk_tracks(Self &self, Fn &&fn) {
+    const auto walk = [&fn](auto &tracks) {
+      for (auto &[k, t] : tracks)
+        fn(t);
+    };
+    walk(self.floats);
+    walk(self.vec2s);
+    walk(self.rects);
+    walk(self.colors);
   }
 };
 
@@ -91,10 +122,34 @@ template <typename T = float, typename E> Track<T> &anim(E key, EntityID id) {
 
 struct AdvanceTracks : System<HasTracks> {
   size_t total = 0;
-  void once(const float) override { total = 0; }
+  bool moving = false;
+  std::optional<float> delay;
+  void once(const float) override {
+    total = 0;
+    moving = false;
+    delay.reset();
+  }
   void for_each_with(Entity &, HasTracks &tracks, const float dt) override {
     tracks.advance(scaled_dt(dt));
     total += tracks.size();
+    moving = moving || tracks.any_moving();
+    if (const auto next = tracks.next_delay();
+        next && (!delay || *next < *delay))
+      delay = next;
+  }
+
+  // Paused/zero scale declares neither.
+  bool wants_continuous_frames() const override {
+    return moving && !is_paused() && time_scale() > 0.f;
+  }
+  std::optional<double> next_frame_at() const override {
+    if (!delay || is_paused() || !(time_scale() > 0.f))
+      return std::nullopt;
+    return frame_loop::now_seconds() +
+           static_cast<double>(*delay) / time_scale();
+  }
+  frame_loop::FrameReason frame_reason() const override {
+    return frame_loop::FrameReason::Animation;
   }
   void after(const float) override {
     AFTERHOURS_PROFILE_COUNTER(profiling::default_collector(), "motion.tracks",

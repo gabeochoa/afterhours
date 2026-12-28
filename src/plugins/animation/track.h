@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../../developer.h"
+#include "../../frame_loop.h"
 #include "../../logging.h"
 #include "instant.h"
 #include "spring.h"
@@ -112,6 +113,11 @@ template <typename T> struct Track {
     return C::from(has_step ? step.target : pos);
   }
   bool active() const { return is_active; }
+  bool moving() const { return is_active && delay_left <= 0.f; }
+  std::optional<float> delay_remaining() const {
+    return is_active && delay_left > 0.f ? std::optional<float>(delay_left)
+                                         : std::nullopt;
+  }
   bool reversed() const { return dir < 0.f; }
 
   Track &from(T v) {
@@ -308,6 +314,8 @@ private:
   }
 
   void begin(const Step &s) {
+    // Started after animation ran: frame now.
+    frame_loop::request_frame(frame_loop::FrameReason::Animation);
     has_step = true;
     dir = 1.f;
     if (!is_active)

@@ -219,6 +219,7 @@ inline void run_systems_on_ui_entities(
             run_system_over(csys, entities, dt, ui_coll, true);
             csys.after(dt);
         }
+        publish_frame_schedule(*system);
 
         ui_coll.merge_entity_arrays();
     }
