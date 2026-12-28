@@ -55,7 +55,6 @@ struct State {
   int hovered = -1;
   // Hover selects only when the cursor moved.
   Vector2Type last_mouse{-1e6f, -1e6f};
-  bool seen_mouse = false;
 };
 
 struct Layout {
@@ -72,11 +71,6 @@ struct Result {
   Layout layout;
   bool open() const { return status == Status::Open; }
 };
-
-inline bool contains(RectangleType r, Vector2Type p) {
-  return p.x >= r.x && p.y >= r.y && p.x < r.x + r.width &&
-         p.y < r.y + r.height;
-}
 
 namespace detail {
 inline Font font_of(const Style &style) {
@@ -184,13 +178,11 @@ inline Result row(State &state, const Spec &spec, RectangleType bounds,
 
   state.hovered = -1;
   for (int i = 0; i < n; ++i)
-    if (contains(out.layout.choices[static_cast<size_t>(i)], input.mouse))
+    if (check_collision_point_rec(input.mouse, out.layout.choices[static_cast<size_t>(i)]))
       state.hovered = i;
-  const bool moved = !state.seen_mouse ||
-                     std::fabs(input.mouse.x - state.last_mouse.x) > 0.5f ||
+  const bool moved = std::fabs(input.mouse.x - state.last_mouse.x) > 0.5f ||
                      std::fabs(input.mouse.y - state.last_mouse.y) > 0.5f;
   state.last_mouse = input.mouse;
-  state.seen_mouse = true;
   if (moved && state.hovered >= 0) state.selected = state.hovered;
   if (n) {
     if (input.left) state.selected = (state.selected + n - 1) % n;
@@ -205,7 +197,7 @@ inline Result row(State &state, const Spec &spec, RectangleType bounds,
     out.choice = state.hovered;
     state.selected = state.hovered;
   } else if (input.mouse_pressed && spec.dismiss_on_backdrop &&
-             !contains(out.layout.panel, input.mouse)) {
+             !check_collision_point_rec(input.mouse, out.layout.panel)) {
     out.status = Status::Cancelled;
     out.choice = spec.cancel_choice;
   } else if (input.accept && n) {
