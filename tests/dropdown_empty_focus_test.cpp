@@ -115,7 +115,11 @@ TEST(empty_dropdown_is_a_disabled_stub_not_a_gap) {
   CHECK(trigger != nullptr);
   if (trigger) {
     CHECK(trigger->has<IsDisabled>());
-    CHECK(trigger->get<HasLabel>().label.find("Auto") != std::string::npos);
+    // The drawn triangle owns the trigger's children, so the value lives
+    // in dropdown_value rather than in the button's own label.
+    Entity *value = find_ent(h, "dropdown_value");
+    CHECK(value && value->get<HasLabel>().label.find("Auto") !=
+                       std::string::npos);
   }
   CHECK(find_ent(h, "dropdown_options_tray") == nullptr ||
         result.cmp().children.size() == 2);
@@ -127,8 +131,9 @@ TEST(empty_dropdown_is_a_disabled_stub_not_a_gap) {
   h.layout_only();
   CHECK(!result.ent().has<IsDisabled>());
   trigger = find_ent(h, "option 1");
-  CHECK(trigger && trigger->get<HasLabel>().label.find("1920") !=
-                       std::string::npos);
+  Entity *value = find_ent(h, "dropdown_value");
+  CHECK(trigger && value &&
+        value->get<HasLabel>().label.find("1920") != std::string::npos);
 }
 
 TEST(hovering_the_trigger_does_not_close_the_tray) {

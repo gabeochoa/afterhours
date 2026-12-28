@@ -96,6 +96,7 @@ TEST(composite_controls_take_an_explicit_rect_directly) {
   bool on = false;
   auto nested = checkbox(h.context(), mk(panel.ent(), 0), on,
                          ComponentConfig{}.with_label("Nested")
+                             .with_absolute_center()
                              .with_rect({25, 30, 260, 40}));
   h.layout_only();
   check_rect(&nested.ent(), {225, 130, 260, 40}, "nested checkbox");

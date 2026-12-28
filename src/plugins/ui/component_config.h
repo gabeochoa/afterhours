@@ -1276,6 +1276,7 @@ struct ComponentConfig {
   }
   ComponentConfig &with_absolute_center() {
     return with_absolute_center(0.f, 0.f);
+  }
   // The supported explicit-rect path for screens whose geometry already
   // exists (an SVG, a legacy absolute layout, a design export). The rect is
   // in immediate-parent pixels -- screen pixels under the UI root -- and it
@@ -1285,6 +1286,8 @@ struct ComponentConfig {
   // rediscovering the same three-call wrapping.
   ComponentConfig &with_rect(RectangleType rect) {
     margin = Margin{};
+    // An anchor left on a reused config isn't part of the rect either.
+    absolute_anchor = AbsoluteAnchor::LeadingTop;
     return with_size(ComponentSize{pixels(rect.width), pixels(rect.height)})
         .with_absolute_position(rect.x, rect.y);
   }
