@@ -708,7 +708,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
     }
 
     // Plain left/right movement (collapses selection when shift not held).
-    if (ctx.pressed_or_repeat(InputAction::WidgetLeft)) {
+    if (ctx.pressed_or_repeat_named("WidgetLeft")) {
       navigate([&] {
         if (!shift_held && state.has_selection()) {
           state.cursor_position = state.selection_start();
@@ -717,7 +717,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
         }
       });
     }
-    if (ctx.pressed_or_repeat(InputAction::WidgetRight)) {
+    if (ctx.pressed_or_repeat_named("WidgetRight")) {
       navigate([&] {
         if (!shift_held && state.has_selection()) {
           state.cursor_position = state.selection_end();
@@ -804,13 +804,13 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
 
     // FAKE prevents try_to_grab from immediately re-focusing the first widget.
     // with_escape_blurs(false) leaves both focus and the press to the app.
-    if (config.text_escape_blurs && ctx.pressed(InputAction::MenuBack)) {
+    if (config.text_escape_blurs && ctx.pressed_named("MenuBack")) {
       state.clear_selection();
       ctx.set_focus(ctx.FAKE);
     }
 
     // Enter/Submit
-    if (ctx.pressed(InputAction::WidgetPress)) {
+    if (ctx.pressed_named("WidgetPress")) {
       submit_state.submitted = true;
       if (entity.has<HasTextInputListener>())
         if (auto &listener = entity.get<HasTextInputListener>();
