@@ -72,7 +72,6 @@ enum struct UIVisibility {
   RenderedPartiallyVisible,
   Clickable,
 };
-
 inline bool is_within_scope(const Entity &entity, EntityID scope);
 inline bool is_partially_visible(const Entity &entity);
 inline std::string describe_candidate(Entity &entity) {
@@ -1644,20 +1643,20 @@ resolved_border_sides(const Entity &entity) {
   return out;
 }
 
-inline constexpr std::array kBorderSides{"top", "right", "bottom", "left"};
+inline constexpr std::array BORDER_SIDES{"top", "right", "bottom", "left"};
 inline std::string
 describe_border(const std::array<ResolvedBorderSide, 4> &sides) {
   std::string out;
   for (size_t i = 0; i < sides.size(); ++i) {
     if (!out.empty()) out += ", ";
     out += sides[i].drawn
-               ? std::format("{} {}@{}px{}", kBorderSides[i],
+               ? std::format("{} {}@{}px{}", BORDER_SIDES[i],
                              format_hex_color(sides[i].color),
                              format_dim(sides[i].px),
                              sides[i].style == ui::BorderStyle::Dotted
                                  ? " dotted"
                                  : "")
-               : std::format("{} none", kBorderSides[i]);
+               : std::format("{} none", BORDER_SIDES[i]);
   }
   return out;
 }
@@ -1669,9 +1668,9 @@ inline bool parse_border_property(const std::string &prop, int &side,
     colour = prop == "border_color";
     return true;
   }
-  for (size_t i = 0; i < kBorderSides.size(); ++i) {
-    if (prop == std::format("border_{}", kBorderSides[i]) ||
-        prop == std::format("border_{}_color", kBorderSides[i])) {
+  for (size_t i = 0; i < BORDER_SIDES.size(); ++i) {
+    if (prop == std::format("border_{}", BORDER_SIDES[i]) ||
+        prop == std::format("border_{}_color", BORDER_SIDES[i])) {
       side = static_cast<int>(i);
       colour = prop.ends_with("_color");
       return true;
@@ -1783,12 +1782,10 @@ inline std::string check_ui_property(const Entity &entity,
       return std::format("unknown property '{}'", prop);
     const auto sides = resolved_border_sides(entity);
     const std::string actual_sides = describe_border(sides);
-    const bool any_drawn = std::any_of(
-        sides.begin(), sides.end(),
-        [](const ResolvedBorderSide &s) { return s.drawn; });
-    const bool all_drawn = std::all_of(
-        sides.begin(), sides.end(),
-        [](const ResolvedBorderSide &s) { return s.drawn; });
+    const bool any_drawn =
+        std::ranges::any_of(sides, &ResolvedBorderSide::drawn);
+    const bool all_drawn =
+        std::ranges::all_of(sides, &ResolvedBorderSide::drawn);
     if (colour) {
       Color want;
       if (!parse_hex_color(expected, want))
@@ -1801,21 +1798,16 @@ inline std::string check_ui_property(const Entity &entity,
         return std::format("{}={} but element has no border", prop,
                            expected);
       // Per property; style not asserted.
-      const auto same = [&](const Color &c) {
-        return c.r == sides[0].color.r && c.g == sides[0].color.g &&
-               c.b == sides[0].color.b && c.a == sides[0].color.a;
-      };
       if (side < 0 &&
           (!all_drawn ||
-           !std::all_of(sides.begin(), sides.end(),
-                        [&](const ResolvedBorderSide &s) {
-                          return same(s.color);
-                        })))
+           !std::ranges::all_of(sides, [&](const ResolvedBorderSide &s) {
+             return format_hex_color(s.color) ==
+                    format_hex_color(sides[0].color);
+           })))
         return std::format("{}={} but the border is per-side ({})", prop,
                            expected, actual_sides);
       const Color actual = sides[side >= 0 ? side : 0].color;
-      if (actual.r != want.r || actual.g != want.g || actual.b != want.b ||
-          actual.a != want.a)
+      if (format_hex_color(actual) != format_hex_color(want))
         return std::format("{}={} but got {} ({})", prop,
                            format_hex_color(want), format_hex_color(actual),
                            actual_sides);
@@ -1852,10 +1844,9 @@ inline std::string check_ui_property(const Entity &entity,
     if (!any_drawn)
       return std::format("{}={} but element has no border", prop, expected);
     if (!all_drawn ||
-        !std::all_of(sides.begin(), sides.end(),
-                     [&](const ResolvedBorderSide &s) {
-                       return std::fabs(s.px - sides[0].px) <= 0.01f;
-                     }))
+        !std::ranges::all_of(sides, [&](const ResolvedBorderSide &s) {
+          return std::fabs(s.px - sides[0].px) <= 0.01f;
+        }))
       return std::format("{}={} but the border is per-side ({})", prop,
                          expected, actual_sides);
     if (!thickness_matches(sides[0].px))
