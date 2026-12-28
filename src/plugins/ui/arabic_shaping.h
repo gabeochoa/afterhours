@@ -15,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+#include "text_units.h"
 #include "ui_core_components.h"
 
 namespace afterhours {
@@ -22,26 +23,10 @@ namespace ui {
 
 namespace arabic_detail {
 
-// Permissive: masked, truncated as-is.
-inline uint32_t decode_one(std::string_view s, size_t i, size_t &len) {
-  const unsigned char c = static_cast<unsigned char>(s[i]);
-  uint32_t cp = c;
-  len = 1;
-  if (c >= 0xF0) { cp = c & 7; len = 4; }
-  else if (c >= 0xE0) { cp = c & 15; len = 3; }
-  else if (c >= 0xC0) { cp = c & 31; len = 2; }
-  for (size_t k = 1; k < len && i + k < s.size(); ++k)
-    cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
-  return cp;
-}
-
 inline std::vector<uint32_t> decode(std::string_view s) {
   std::vector<uint32_t> out;
-  for (size_t i = 0; i < s.size();) {
-    size_t len = 1;
-    out.push_back(decode_one(s, i, len));
-    i += len;
-  }
+  for (size_t i = 0; i < s.size();)
+    out.push_back(text_units_detail::decode(s, i));
   return out;
 }
 
@@ -182,10 +167,8 @@ inline bool contains_arabic(std::string_view text) {
       i++;
       continue;
     }
-    size_t len = 1;
-    if (arabic_detail::is_arabic(arabic_detail::decode_one(text, i, len)))
+    if (arabic_detail::is_arabic(text_units_detail::decode(text, i)))
       return true;
-    i += len;
   }
   return false;
 }
