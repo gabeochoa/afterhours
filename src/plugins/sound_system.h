@@ -262,16 +262,12 @@ struct sound_system : developer::Plugin {
                    get_bus_volume(bus_of(name));
         }
         void apply_volume(const std::string &name) {
-#ifdef AFTER_HOURS_USE_RAYLIB
             // A spatial voice owns its instance's gain, so bus, master,
             // and fade changes compose under the spatial scale instead
             // of resetting a distant voice to full volume.
             ::afterhours::SetSoundVolume(
                 get(name), effective_volume(name) * fade_gain(name) *
                                voice_scale_for(VoiceKind::Sound, name));
-#else
-            (void)name;
-#endif
         }
 
         void load(const char *filename, const char *name) {
@@ -308,7 +304,6 @@ struct sound_system : developer::Plugin {
                        const std::string &bus = "effects") {
             load_on_bus(filename, name, bus);
             if (!contains(name)) return;
-#ifdef AFTER_HOURS_USE_RAYLIB
             for (int i = 0; i < copies; ++i) {
                 const std::string alias =
                     std::string{name} + "_a" + std::to_string(i);
@@ -320,9 +315,6 @@ struct sound_system : developer::Plugin {
                     apply_volume(alias);
                 }
             }
-#else
-            (void)copies;
-#endif
         }
 
         void set_range(const std::string &name, float max_distance) {
@@ -389,7 +381,6 @@ struct sound_system : developer::Plugin {
             // Playing an instance directly reuses it, so any spatial
             // voice holding it ends and its handle goes stale.
             retire_voice_for(VoiceKind::Sound, name);
-#ifdef AFTER_HOURS_USE_RAYLIB
             auto &sound = get(name);
             // Always send volume, pan, and pitch. A plain play after a
             // positional one used to inherit the old distance and side.
@@ -398,7 +389,6 @@ struct sound_system : developer::Plugin {
             ::afterhours::SetSoundPan(sound, backend_pan(pan));
             ::afterhours::SetSoundPitch(sound, pitch);
             if (audio_enabled_) ::afterhours::PlaySound(sound);
-#endif
             record_play(PlayRecord{name, bus_of(name),
                                    effective_volume(name) * volume_scale *
                                        fade_gain(name),
@@ -411,34 +401,23 @@ struct sound_system : developer::Plugin {
         void stop(const std::string &name) {
             fades.erase(name);
             retire_voice_for(VoiceKind::Sound, name);
-#ifdef AFTER_HOURS_USE_RAYLIB
             if (contains(name)) {
                 ::afterhours::StopSound(get(name));
                 apply_volume(name);
             }
-#endif
         }
         void pause(const std::string &name) {
             // A paused voice must not look finished to the voice tick,
             // and its layers pause with it so they stay in step.
             if (pause_voice_for(VoiceKind::Sound, name, true)) return;
-#ifdef AFTER_HOURS_USE_RAYLIB
             if (contains(name)) ::afterhours::PauseSound(get(name));
-#endif
         }
         void resume(const std::string &name) {
             if (pause_voice_for(VoiceKind::Sound, name, false)) return;
-#ifdef AFTER_HOURS_USE_RAYLIB
             if (contains(name)) ::afterhours::ResumeSound(get(name));
-#endif
         }
         [[nodiscard]] bool is_playing(const std::string &name) {
-#ifdef AFTER_HOURS_USE_RAYLIB
             return contains(name) && ::afterhours::IsSoundPlaying(get(name));
-#else
-            (void)name;
-            return false;
-#endif
         }
 
         void fade_to(const std::string &name, float target, float seconds) {
@@ -487,14 +466,12 @@ struct sound_system : developer::Plugin {
                 log_warn("got no matches for your prefix search: {}", prefix);
                 return;
             }
-#ifdef AFTER_HOURS_USE_RAYLIB
             for (auto it = matches.first; it != matches.second; ++it) {
                 if (voice_owns(VoiceKind::Sound, it->first) ||
                     ::afterhours::IsSoundPlaying(it->second)) {
                     return;
                 }
             }
-#endif
             play_loaded(matches.first->first);
         }
 
@@ -504,7 +481,6 @@ struct sound_system : developer::Plugin {
                 log_warn("got no matches for your prefix search: {}", prefix);
                 return;
             }
-#ifdef AFTER_HOURS_USE_RAYLIB
             for (auto it = matches.first; it != matches.second; ++it) {
                 if (!voice_owns(VoiceKind::Sound, it->first) &&
                     !::afterhours::IsSoundPlaying(it->second)) {
@@ -515,7 +491,6 @@ struct sound_system : developer::Plugin {
             // Nothing was available, and a spatial voice isn't the
             // consolation prize for a prefix play.
             if (voice_owns(VoiceKind::Sound, matches.first->first)) return;
-#endif
             play_loaded(matches.first->first);
         }
 
@@ -619,19 +594,10 @@ struct sound_system : developer::Plugin {
         struct SoundLibraryImpl : Library<SoundType> {
             virtual SoundType convert_filename_to_object(
                 const char *, const char *filename) override {
-#ifdef AFTER_HOURS_USE_RAYLIB
                 return ::afterhours::LoadSound(filename);
-#else
-                (void)filename;
-                return SoundType{};
-#endif
             }
             virtual void unload(SoundType sound) override {
-#ifdef AFTER_HOURS_USE_RAYLIB
                 ::afterhours::UnloadSound(sound);
-#else
-                (void)sound;
-#endif
             }
         } impl;
     };
@@ -688,13 +654,9 @@ struct sound_system : developer::Plugin {
                    get_bus_volume(bus_of(name));
         }
         void apply_volume(const std::string &name) {
-#ifdef AFTER_HOURS_USE_RAYLIB
             ::afterhours::SetMusicVolume(
                 get(name), effective_volume(name) * fade_gain(name) *
                                voice_scale_for(VoiceKind::Music, name));
-#else
-            (void)name;
-#endif
         }
         void load(const char *filename, const char *name) {
             load_on_bus(filename, name, bus_of(name));
@@ -726,13 +688,11 @@ struct sound_system : developer::Plugin {
                 return;
             }
             retire_voice_for(VoiceKind::Music, name);
-#ifdef AFTER_HOURS_USE_RAYLIB
             auto &music = get(name);
             apply_volume(name);
             ::afterhours::SetMusicPan(music, backend_pan(0.5f));
             ::afterhours::SetMusicPitch(music, 1.f);
             if (audio_enabled_) ::afterhours::PlayMusicStream(music);
-#endif
             record_play(PlayRecord{name, bus_of(name),
                                    effective_volume(name) * fade_gain(name),
                                    0.5f, 1.f, std::nullopt});
@@ -740,33 +700,22 @@ struct sound_system : developer::Plugin {
         void stop(const std::string &name) {
             fades.erase(name);
             retire_voice_for(VoiceKind::Music, name);
-#ifdef AFTER_HOURS_USE_RAYLIB
             if (contains(name)) {
                 ::afterhours::StopMusicStream(get(name));
                 apply_volume(name);
             }
-#endif
         }
         void pause(const std::string &name) {
             if (pause_voice_for(VoiceKind::Music, name, true)) return;
-#ifdef AFTER_HOURS_USE_RAYLIB
             if (contains(name)) ::afterhours::PauseMusicStream(get(name));
-#endif
         }
         void resume(const std::string &name) {
             if (pause_voice_for(VoiceKind::Music, name, false)) return;
-#ifdef AFTER_HOURS_USE_RAYLIB
             if (contains(name)) ::afterhours::ResumeMusicStream(get(name));
-#endif
         }
         [[nodiscard]] bool is_playing(const std::string &name) {
-#ifdef AFTER_HOURS_USE_RAYLIB
             return contains(name) &&
                    ::afterhours::IsMusicStreamPlaying(get(name));
-#else
-            (void)name;
-            return false;
-#endif
         }
 
         void fade_to(const std::string &name, float target, float seconds) {
@@ -810,11 +759,7 @@ struct sound_system : developer::Plugin {
         // not this method's (it used to take a dt just to tick fades).
         void update() {
             for (const auto &kv : impl.storage) {
-#ifdef AFTER_HOURS_USE_RAYLIB
                 ::afterhours::UpdateMusicStream(kv.second);
-#else
-                (void)kv;
-#endif
             }
         }
 
@@ -892,19 +837,10 @@ struct sound_system : developer::Plugin {
         struct MusicLibraryImpl : Library<MusicType> {
             virtual MusicType convert_filename_to_object(
                 const char *, const char *filename) override {
-#ifdef AFTER_HOURS_USE_RAYLIB
                 return ::afterhours::LoadMusicStream(filename);
-#else
-                (void)filename;
-                return MusicType{};
-#endif
             }
             virtual void unload(MusicType music) override {
-#ifdef AFTER_HOURS_USE_RAYLIB
                 ::afterhours::UnloadMusicStream(music);
-#else
-                (void)music;
-#endif
             }
         } impl;
     };
@@ -999,12 +935,7 @@ struct sound_system : developer::Plugin {
                     if (lib.contains(alias_name) &&
                         !voice_owns(VoiceKind::Sound, alias_name)) {
                         auto &s = lib.get(alias_name);
-#ifdef AFTER_HOURS_USE_RAYLIB
                         if (!::afterhours::IsSoundPlaying(s)) {
-#else
-                        if (true) {
-                            (void)s;
-#endif
                             lib.play_loaded(alias_name);
                             lib.note_played(base);
                             idx = (try_index + 1) % names.size();
@@ -1278,14 +1209,12 @@ struct sound_system : developer::Plugin {
         if (enabled) return;
         for (auto &slot : voice_slots_)
             if (slot.voice) slot.voice->backend_started = false;
-#ifdef AFTER_HOURS_USE_RAYLIB
         auto &sounds = SoundLibrary::get();
         for (const auto &kv : sounds.impl.storage)
             ::afterhours::StopSound(kv.second);
         auto &music = MusicLibrary::get();
         for (const auto &kv : music.impl.storage)
             ::afterhours::StopMusicStream(kv.second);
-#endif
     }
     [[nodiscard]] static bool audio_enabled() { return audio_enabled_; }
 
@@ -1387,16 +1316,11 @@ struct sound_system : developer::Plugin {
                    : MusicLibrary::get().contains(name);
     }
     static bool instance_is_playing(VoiceKind kind, const std::string &name) {
-#ifdef AFTER_HOURS_USE_RAYLIB
         if (!instance_contains(kind, name)) return false;
         return kind == VoiceKind::Sound
                    ? ::afterhours::IsSoundPlaying(SoundLibrary::get().get(name))
                    : ::afterhours::IsMusicStreamPlaying(
                          MusicLibrary::get().get(name));
-#else
-        (void)kind; (void)name;
-        return false;
-#endif
     }
     static bool voice_is_playing(VoiceHandle handle) {
         const VoiceState *voice = find_voice(handle);
@@ -1430,30 +1354,21 @@ struct sound_system : developer::Plugin {
     }
 
     static void backend_stop(VoiceKind kind, const std::string &name) {
-#ifdef AFTER_HOURS_USE_RAYLIB
         if (!instance_contains(kind, name)) return;
         if (kind == VoiceKind::Sound)
             ::afterhours::StopSound(SoundLibrary::get().get(name));
         else
             ::afterhours::StopMusicStream(MusicLibrary::get().get(name));
-#else
-        (void)kind; (void)name;
-#endif
     }
     static void backend_play(VoiceKind kind, const std::string &name) {
-#ifdef AFTER_HOURS_USE_RAYLIB
         if (!instance_contains(kind, name)) return;
         if (kind == VoiceKind::Sound)
             ::afterhours::PlaySound(SoundLibrary::get().get(name));
         else
             ::afterhours::PlayMusicStream(MusicLibrary::get().get(name));
-#else
-        (void)kind; (void)name;
-#endif
     }
     static void backend_pause(VoiceKind kind, const std::string &name,
                               bool paused) {
-#ifdef AFTER_HOURS_USE_RAYLIB
         if (!instance_contains(kind, name)) return;
         if (kind == VoiceKind::Sound) {
             if (paused) ::afterhours::PauseSound(SoundLibrary::get().get(name));
@@ -1462,13 +1377,9 @@ struct sound_system : developer::Plugin {
             if (paused) ::afterhours::PauseMusicStream(MusicLibrary::get().get(name));
             else ::afterhours::ResumeMusicStream(MusicLibrary::get().get(name));
         }
-#else
-        (void)kind; (void)name; (void)paused;
-#endif
     }
     static void apply_instance(const VoiceInstance &inst, float pan,
                                float pitch) {
-#ifdef AFTER_HOURS_USE_RAYLIB
         if (!instance_contains(inst.kind, inst.name)) return;
         if (inst.kind == VoiceKind::Sound) {
             SoundLibrary::get().apply_volume(inst.name);
@@ -1483,9 +1394,6 @@ struct sound_system : developer::Plugin {
             ::afterhours::SetMusicPitch(MusicLibrary::get().get(inst.name),
                                         pitch);
         }
-#else
-        (void)inst; (void)pan; (void)pitch;
-#endif
     }
 
     static void start_backend(VoiceState &voice) {

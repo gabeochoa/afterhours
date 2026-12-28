@@ -80,7 +80,7 @@ and the installed Emscripten header.
   a legacy no-argument form and `tests/web_sim/emscripten.h` declares that
   friendlier shape. Three web consumers carry shims. Correct the mock as
   well as the code; a mock easier than the platform is worse than no test.
-- [ ] Make `sound_system` reach the sokol mixer. The thin wrappers in
+- [x] Make `sound_system` reach the sokol mixer. The thin wrappers in
   `src/plugins/audio_helpers.h` work on raylib and sokol and have safe stub
   answers, but nearly every playback, loading, pool, bus, pause, and voice
   call in `src/plugins/sound_system.h` is gated to raylib. A sokol game
