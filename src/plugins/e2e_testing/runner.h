@@ -703,15 +703,15 @@ class E2ERunner {
         }
         return false;
     }
-    /// True when the next tick will still sit inside a plain `wait` with no
-    /// command pending, so nothing reads this frame's render. Hosts can skip
-    /// rendering those frames; the last frame of each wait reports false.
+    /// Pending-free wait; last frame false so settled frame renders.
     bool is_idle_waiting() const {
-        if (needs_render()) return false;
-        if (index_ == 0 || index_ > commands_.size()) return false;
-        if (commands_[index_ - 1].name != "wait") return false;
-        if (wait_time_ <= 0) return false;
+        if (finished_ || commands_.empty()) return false;
+        if (wait_ticks_ <= 0 && wait_time_ <= 0.f) return false;
         return !has_pending_commands();
+    }
+    /// After tick(dt); update always runs.
+    bool will_read_render() const {
+        return !finished_ && !commands_.empty() && !is_idle_waiting();
     }
     bool has_commands() const { return !commands_.empty(); }
     size_t pending_command_count() const {
