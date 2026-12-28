@@ -26,6 +26,7 @@
 
 #include "../../ecs.h"
 #include "../../logging.h"
+#include "../../rect.h"
 #include "../autolayout.h"
 #include "../window_manager.h"
 #include "component_config.h"
@@ -76,7 +77,7 @@ struct ValidateMinTouchTarget : System<> {
       const auto &cmp = entity.get<UIComponent>();
       if (!cmp.was_rendered_to_screen || excluded(entity))
         continue;
-      const auto rect = ui::detail::intersect_rects(
+      const auto rect = ::afterhours::rect::intersection(
           ui::detail::hit_rect(entity, cmp), screen);
       if (rect.width <= 0 || rect.height <= 0)
         continue;
@@ -853,7 +854,7 @@ struct RenderOverlay : System<UIContext<InputAction>> {
         continue;
 
       const ValidationViolation &violation = entity.get<ValidationViolation>();
-      const RectangleType rect = ui::detail::intersect_rects(
+      const RectangleType rect = ::afterhours::rect::intersection(
           ui::detail::hit_rect(entity, cmp), screen);
       if (rect.width <= 0 || rect.height <= 0)
         continue;
