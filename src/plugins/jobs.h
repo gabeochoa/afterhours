@@ -1,11 +1,13 @@
 #pragma once
 
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -24,17 +26,66 @@ enum class Priority { Foreground, Background };
 
 using JobId = uint32_t;
 
+template <typename T> class Task {
+  std::future<T> future;
+  std::stop_source stop{std::nostopstate};
+  bool was_rejected = false;
+
+public:
+  Task() = default;
+  Task(std::future<T> f, std::stop_source s, bool rejected = false)
+      : future(std::move(f)), stop(std::move(s)), was_rejected(rejected) {}
+  Task(Task &&other) noexcept { *this = std::move(other); }
+  Task &operator=(Task &&other) noexcept {
+    if (this != &other) {
+      cancel();
+      future = std::move(other.future);
+      stop = std::move(other.stop);
+      was_rejected = other.was_rejected;
+      other.was_rejected = false;
+    }
+    return *this;
+  }
+  Task(const Task &) = delete;
+  Task &operator=(const Task &) = delete;
+  ~Task() { cancel(); }
+
+  [[nodiscard]] bool valid() const { return future.valid(); }
+  [[nodiscard]] bool rejected() const { return was_rejected; }
+  [[nodiscard]] bool can_cancel() const {
+    return valid() && stop.stop_possible();
+  }
+  [[nodiscard]] bool ready() const {
+    return valid() && future.wait_for(std::chrono::seconds(0)) ==
+                          std::future_status::ready;
+  }
+  void cancel() { stop.request_stop(); }
+  T get() { return future.get(); }
+  std::optional<T> poll() {
+    return ready() ? std::optional<T>(future.get()) : std::nullopt;
+  }
+};
+
+template <typename T> Task<T> completed(T value) {
+  std::promise<T> done;
+  done.set_value(std::move(value));
+  return Task<T>(done.get_future(), std::stop_source{std::nostopstate});
+}
+
 class Pool {
   struct Job {
     using RunFn = std::function<std::function<void()>(std::stop_token)>;
 
-    JobId id;
+    JobId id = 0;
     std::stop_source stop;
     RunFn run;
+    bool cancellable = true;
+    bool drains_on_shutdown = false;
   };
   struct Running {
     JobId id;
     std::stop_source stop;
+    bool cancellable = true;
   };
   struct Done {
     using Fn = std::function<void()>;
@@ -61,23 +112,24 @@ class Pool {
     std::unique_lock lock(mutex);
     for (;;) {
       ready.wait(lock, [&] {
-        return stopping || !foreground.empty() ||
+        return (stopping && foreground.empty() && background.empty()) ||
+               !foreground.empty() ||
                (!background.empty() && background_active < background_limit);
       });
-      if (stopping) return;
+      if (foreground.empty() && background.empty()) return;
       const bool is_background = foreground.empty();
       auto &queue = is_background ? background : foreground;
       Job job = std::move(queue.front());
       queue.pop_front();
       if (is_background) background_active++;
-      running[slot] = Running{job.id, job.stop};
+      running[slot] = Running{job.id, job.stop, job.cancellable};
       lock.unlock();
       Done::Fn deliver = job.run(job.stop.get_token());
       lock.lock();
       running[slot].reset();
       if (is_background) background_active--;
-      if (!stopping && !job.stop.stop_requested()) {
-        mailbox.push_back({job.id, std::move(deliver)});
+      if (!stopping && (!deliver || !job.stop.stop_requested())) {
+        if (deliver) mailbox.push_back({job.id, std::move(deliver)});
         frame_loop::request_frame();
       }
       ready.notify_all();
@@ -120,19 +172,58 @@ public:
         deliver(std::move(*value));
       };
     };
+    Job job;
+    job.run = std::move(run);
+    return enqueue(std::move(job), priority);
+  }
+
+  template <class Work>
+  auto launch(Work work, Priority priority = Priority::Foreground,
+              std::invoke_result_t<Work &, std::stop_token> rejected = {},
+              bool cancellable = true) {
+    using T = std::invoke_result_t<Work &, std::stop_token>;
+    static_assert(!std::is_void_v<T>, "a job must return its result");
+    std::stop_source stop;
+    auto promise = std::make_shared<std::promise<T>>();
+    auto future = promise->get_future();
+    Job job;
+    job.stop = stop;
+    job.cancellable = cancellable;
+    job.drains_on_shutdown = true;
+    job.run = [work = std::move(work), promise](std::stop_token token) mutable
+        -> Done::Fn {
+      try {
+        promise->set_value(token.stop_requested() ? T{} : work(token));
+      } catch (...) {
+        promise->set_exception(std::current_exception());
+      }
+      return {};
+    };
+    const bool accepted = enqueue(std::move(job), priority).has_value();
+    if (!accepted)
+      promise->set_value(std::move(rejected));
+    return Task<T>(std::move(future),
+                   cancellable ? std::move(stop)
+                               : std::stop_source{std::nostopstate},
+                   !accepted);
+  }
+
+private:
+  std::optional<JobId> enqueue(Job job, Priority priority) {
     std::lock_guard lock(mutex);
     const size_t queued = foreground.size() + background.size();
     const size_t limit = priority == Priority::Background
                              ? capacity - capacity / 4
                              : capacity;
     if (stopping || queued >= limit) return std::nullopt;
-    const JobId id = next_id++;
+    job.id = next_id++;
     auto &queue = priority == Priority::Background ? background : foreground;
-    queue.push_back({id, std::stop_source{}, std::move(run)});
+    queue.push_back(std::move(job));
     ready.notify_all();
-    return id;
+    return queue.back().id;
   }
 
+public:
   void cancel(JobId id) {
     std::lock_guard lock(mutex);
     for (auto *queue : {&foreground, &background})
@@ -168,11 +259,12 @@ public:
     {
       std::lock_guard lock(mutex);
       stopping = true;
-      foreground.clear();
-      background.clear();
+      for (auto *queue : {&foreground, &background})
+        std::erase_if(*queue,
+                      [](const Job &job) { return !job.drains_on_shutdown; });
       mailbox.clear();
       for (auto &slot : running)
-        if (slot) slot->stop.request_stop();
+        if (slot && slot->cancellable) slot->stop.request_stop();
     }
     ready.notify_all();
     for (auto &worker : workers)
