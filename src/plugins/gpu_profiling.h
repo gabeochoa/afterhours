@@ -15,6 +15,7 @@
     !defined(__EMSCRIPTEN__)
 #define AFTERHOURS_GPU_PROFILING_GL 1
 #include "../graphics.h"
+#include "../low_level_draw.h"
 #include <OpenGL/gl3.h>
 #else
 #define AFTERHOURS_GPU_PROFILING_GL 0
@@ -72,7 +73,7 @@ struct GlQueryBackend : QueryBackend {
     return query;
   }
   void destroy(std::uint32_t query) override { glDeleteQueries(1, &query); }
-  void flush_batch() override { raylib::rlDrawRenderBatchActive(); }
+  void flush_batch() override { flush_draw_batch(); }
   void begin(std::uint32_t query) override {
     glBeginQuery(GL_TIME_ELAPSED, query);
   }
