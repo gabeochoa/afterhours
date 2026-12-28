@@ -273,19 +273,13 @@ inline CGPoint screen_to_cg(NSPoint screen) {
   return CGPointMake(screen.x, height - screen.y);
 }
 
-inline bool &cursor_saved() {
-  static bool s = false;
-  return s;
-}
-inline NSPoint &saved_cursor() {
-  static NSPoint s = {0, 0};
-  return s;
-}
+inline bool cursor_saved = false;
+inline NSPoint saved_cursor = {0, 0};
 
 inline void cg_post(int phase, NSPoint screen) {
-  if (!cursor_saved()) {
-    cursor_saved() = true;
-    saved_cursor() = [NSEvent mouseLocation];
+  if (!cursor_saved) {
+    cursor_saved = true;
+    saved_cursor = [NSEvent mouseLocation];
   }
   const CGEventType types[4] = {kCGEventMouseMoved, kCGEventLeftMouseDown,
                                 kCGEventLeftMouseDragged,
@@ -300,18 +294,9 @@ inline void cg_post(int phase, NSPoint screen) {
   CFRelease(event);
 }
 
-inline pid_t &source_pid() {
-  static pid_t s = 0;
-  return s;
-}
-inline std::string &source_ready() {
-  static std::string s;
-  return s;
-}
-inline std::string &source_result() {
-  static std::string s;
-  return s;
-}
+inline pid_t source_pid = 0;
+inline std::string source_ready;
+inline std::string source_result;
 
 } // namespace afterhours::graphics::window_macos_detail
 
@@ -348,10 +333,10 @@ extern "C" void metal_native_cg_mouse(int phase, float x, float y) {
 
 extern "C" void metal_native_restore_cursor(void) {
   using namespace afterhours::graphics::window_macos_detail;
-  if (!cursor_saved())
+  if (!cursor_saved)
     return;
-  cg_post(0, saved_cursor());
-  cursor_saved() = false;
+  cg_post(0, saved_cursor);
+  cursor_saved = false;
 }
 
 extern "C" int metal_native_file_source_start(const char *paths, float x,
@@ -367,13 +352,13 @@ extern "C" int metal_native_file_source_start(const char *paths, float x,
   const std::string stem = "/tmp/afterhours-drag-source-" +
                            std::to_string(getpid()) + "-" +
                            std::to_string((long long)time(nullptr));
-  source_ready() = stem + ".ready";
-  source_result() = stem + ".result";
+  source_ready = stem + ".ready";
+  source_result = stem + ".result";
   const NSPoint centre = content_to_screen(window, x, y);
   std::vector<std::string> args = {self,
                                    "--afterhours-drag-source",
-                                   source_ready(),
-                                   source_result(),
+                                   source_ready,
+                                   source_result,
                                    std::to_string(centre.x),
                                    std::to_string(centre.y)};
   for (const char *at = paths; *at;) {
@@ -387,20 +372,20 @@ extern "C" int metal_native_file_source_start(const char *paths, float x,
   for (std::string &a : args)
     argv.push_back(a.data());
   argv.push_back(nullptr);
-  source_pid() = 0;
-  return posix_spawn(&source_pid(), self, nullptr, nullptr, argv.data(),
+  source_pid = 0;
+  return posix_spawn(&source_pid, self, nullptr, nullptr, argv.data(),
                      environ) == 0;
 }
 
 extern "C" int metal_native_file_source_ready(void) {
   using namespace afterhours::graphics::window_macos_detail;
-  return !source_ready().empty() && access(source_ready().c_str(), F_OK) == 0;
+  return !source_ready.empty() && access(source_ready.c_str(), F_OK) == 0;
 }
 
 extern "C" int metal_native_file_source_finished(char *out, int cap) {
   using namespace afterhours::graphics::window_macos_detail;
   std::FILE *f =
-      source_result().empty() ? nullptr : std::fopen(source_result().c_str(), "r");
+      source_result.empty() ? nullptr : std::fopen(source_result.c_str(), "r");
   if (!f)
     return 0;
   const std::size_t n =
@@ -408,28 +393,28 @@ extern "C" int metal_native_file_source_finished(char *out, int cap) {
   std::fclose(f);
   if (out && cap > 0)
     out[n] = '\0';
-  if (source_pid() > 0) {
+  if (source_pid > 0) {
     int status = 0;
-    if (waitpid(source_pid(), &status, WNOHANG) == source_pid())
-      source_pid() = 0;
+    if (waitpid(source_pid, &status, WNOHANG) == source_pid)
+      source_pid = 0;
   }
   return 1;
 }
 
 extern "C" void metal_native_file_source_stop(void) {
   using namespace afterhours::graphics::window_macos_detail;
-  if (source_pid() > 0) {
-    kill(source_pid(), SIGTERM);
+  if (source_pid > 0) {
+    kill(source_pid, SIGTERM);
     int status = 0;
-    waitpid(source_pid(), &status, 0);
-    source_pid() = 0;
+    waitpid(source_pid, &status, 0);
+    source_pid = 0;
   }
-  if (!source_ready().empty())
-    unlink(source_ready().c_str());
-  if (!source_result().empty())
-    unlink(source_result().c_str());
-  source_ready().clear();
-  source_result().clear();
+  if (!source_ready.empty())
+    unlink(source_ready.c_str());
+  if (!source_result.empty())
+    unlink(source_result.c_str());
+  source_ready.clear();
+  source_result.clear();
 }
 
 @interface AfterhoursDragSourceView : NSView <NSDraggingSource>
