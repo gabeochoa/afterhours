@@ -191,8 +191,16 @@ struct FocusProxy : BaseComponent {
   EntityID target = -1;
 };
 
+struct HasRatingState : BaseComponent {
+  std::vector<EntityID> star_ids;
+  int hover_value = -1; // value the pointer would choose, -1 when away
+};
+
 struct HasTray : BaseComponent {
   int selection_index = 0;
+  // Arrow steps since the widget last built. Hover moves selection_index
+  // too, so a widget whose value follows arrows needs to tell them apart.
+  int navigation_delta = 0;
   std::vector<EntityID> navigable_children; // rebuilt each frame
 
   // Key repeat timing
@@ -787,6 +795,13 @@ struct HasScrollView : BaseComponent {
   Theme::Usage scrollbar_thumb_usage = Theme::Usage::FontMuted;
   std::optional<ColorType> scrollbar_track_color;
   std::optional<ColorType> scrollbar_thumb_color;
+};
+
+// Near edge wins; parent-sized axis never sticks.
+struct HasSticky : BaseComponent {
+  bool top = false, bottom = false, left = false, right = false;
+  float top_offset = 0.f, bottom_offset = 0.f, left_offset = 0.f,
+        right_offset = 0.f;
 };
 
 // Retained row geometry for a measured virtual_list (hanabi #420). The

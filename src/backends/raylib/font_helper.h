@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <algorithm>
@@ -760,12 +759,148 @@ inline raylib::Vector2 estimate_text_size(const char *content,
                          size};
 }
 
+// Windowless measurement from loaded glyph advances, replicating raylib 5.5's
+// MeasureTextEx line for line (same decode, GetGlyphIndex, advance/recs
+// fallback, scale + spacing math), so 5.5 results are bit-identical. raylib
+// 6.2 returns {0,0} for any textureless font, so the raw call cannot be used
+// once the GPU drops out; use this whenever glyphs are loaded but no atlas
+// exists yet. Line spacing hardcodes raylib's default of 2 (it exposes no
+// getter for SetTextLineSpacing).
+inline raylib::Vector2 measure_text_from_advances(const raylib::Font font,
+                                                  const char *content,
+                                                  const float size,
+                                                  const float spacing) {
+  raylib::Vector2 out{0.f, 0.f};
+  if (!content || content[0] == '\0')
+    return out;
+  if (!font.glyphs || font.glyphCount <= 0 || font.baseSize <= 0)
+    return out;
+  float text_width = 0.f, longest_width = 0.f;
+  float text_height = size;
+  const float scale = size / static_cast<float>(font.baseSize);
+  const size_t len = std::strlen(content);
+  int line_chars = 0, longest_chars = 0;
+  for (size_t i = 0; i < len;) {
+    int bytes = 0;
+    const int codepoint = raylib::GetCodepointNext(content + i, &bytes);
+    const int index = raylib::GetGlyphIndex(font, codepoint);
+    i += bytes > 0 ? static_cast<size_t>(bytes) : 1;
+    line_chars++;
+    if (codepoint != '\n') {
+      if (index >= 0 && index < font.glyphCount) {
+        if (font.glyphs[index].advanceX > 0)
+          text_width += font.glyphs[index].advanceX;
+        else if (font.recs)
+          text_width += font.recs[index].width + font.glyphs[index].offsetX;
+      }
+    } else {
+      longest_width = std::max(longest_width, text_width);
+      line_chars = 0;
+      text_width = 0.f;
+      text_height += size + 2.f;
+    }
+    longest_chars = std::max(longest_chars, line_chars);
+  }
+  longest_width = std::max(longest_width, text_width);
+  out.x = longest_width * scale + static_cast<float>(longest_chars - 1) * spacing;
+  out.y = text_height;
+  return out;
+}
+
+// Thai tone marks, Arabic points and friends sit on the letter before
+// them. raylib gives a zero-advance glyph its bitmap width instead, which
+// pulls every mark into its own column -- Thai came out with holes in it.
+inline bool is_combining_mark(int cp) {
+  return (cp >= 0x0E31 && cp <= 0x0E3A) || (cp >= 0x0E47 && cp <= 0x0E4E) ||
+         (cp >= 0x064B && cp <= 0x065F) || cp == 0x0670 ||
+         (cp >= 0x0300 && cp <= 0x036F) || (cp >= 0x05B0 && cp <= 0x05BD);
+}
+inline bool has_combining_marks(const char *content) {
+  if (!content) return false;
+  for (size_t i = 0; content[i];) {
+    int bytes = 0;
+    const int cp = raylib::GetCodepointNext(content + i, &bytes);
+    if (is_combining_mark(cp)) return true;
+    i += bytes > 0 ? static_cast<size_t>(bytes) : 1;
+  }
+  return false;
+}
+// MeasureTextEx's arithmetic, except marks advance nothing and don't earn
+// letter spacing either.
+inline raylib::Vector2 measure_text_marked(const raylib::Font font,
+                                           const char *content, float size,
+                                           float spacing) {
+  if (!has_combining_marks(content))
+    return raylib::MeasureTextEx(font, content, size, spacing);
+  const float scale = size / static_cast<float>(font.baseSize);
+  float width = 0.f, longest = 0.f, height = size;
+  int chars = 0, longest_chars = 0;
+  for (size_t i = 0; content[i];) {
+    int bytes = 0;
+    const int cp = raylib::GetCodepointNext(content + i, &bytes);
+    i += bytes > 0 ? static_cast<size_t>(bytes) : 1;
+    if (cp == '\n') {
+      longest = std::max(longest, width); width = 0; chars = 0;
+      height += size + 2.f; continue;
+    }
+    if (is_combining_mark(cp)) continue;
+    chars++;
+    const int index = raylib::GetGlyphIndex(font, cp);
+    if (index >= 0 && index < font.glyphCount)
+      width += font.glyphs[index].advanceX > 0
+                   ? font.glyphs[index].advanceX
+                   : font.recs[index].width + font.glyphs[index].offsetX;
+    longest_chars = std::max(longest_chars, chars);
+  }
+  longest = std::max(longest, width);
+  return {longest * scale + std::max(0, longest_chars - 1) * spacing, height};
+}
+inline void draw_text_marked(const raylib::Font font, const char *content,
+                             raylib::Vector2 position, float size,
+                             float spacing, raylib::Color color) {
+  if (!has_combining_marks(content)) {
+    raylib::DrawTextEx(font, content, position, size, spacing, color);
+    return;
+  }
+  const float scale = size / static_cast<float>(font.baseSize);
+  float x = position.x, y = position.y, base_x = x, last_x = x;
+  for (size_t i = 0; content[i];) {
+    int bytes = 0;
+    const int cp = raylib::GetCodepointNext(content + i, &bytes);
+    i += bytes > 0 ? static_cast<size_t>(bytes) : 1;
+    if (cp == '\n') { x = base_x; y += size + 2.f; continue; }
+    const int index = raylib::GetGlyphIndex(font, cp);
+    if (index < 0 || index >= font.glyphCount) continue;
+    const bool mark = is_combining_mark(cp);
+    // A mark draws over the glyph that just advanced past it.
+    const float draw_x = mark ? last_x : x;
+    if (!mark) last_x = x;
+    raylib::DrawTexturePro(
+        font.texture, font.recs[index],
+        {draw_x + font.glyphs[index].offsetX * scale,
+         y + font.glyphs[index].offsetY * scale,
+         font.recs[index].width * scale, font.recs[index].height * scale},
+        {0, 0}, 0.f, color);
+    if (!mark)
+      x += (font.glyphs[index].advanceX > 0
+                ? font.glyphs[index].advanceX
+                : font.recs[index].width + font.glyphs[index].offsetX) *
+               scale +
+           spacing;
+  }
+}
+
 inline raylib::Vector2 measure_text(const raylib::Font font,
                                     const char *content, const float size,
                                     const float spacing) {
   if (!std::isfinite(size) || size <= 0.f || !std::isfinite(spacing))
     return raylib::Vector2{0, 0};
   if (!font_is_usable(font)) {
+    // Glyphs loaded but no atlas yet (windowless): measure from advances
+    // exactly like raylib 5.5's MeasureTextEx instead of estimating, so text
+    // sizes hold without a GL context on either raylib version.
+    if (font.glyphs && font.glyphCount > 0)
+      return measure_text_from_advances(font, content, size, spacing);
     warn_once(0, "no glyph atlas to measure against, so text is being "
                  "estimated at {}x its height per character. Expected "
                  "headless -- load a font to measure for real.",
@@ -785,9 +920,9 @@ inline raylib::Vector2 measure_text(const raylib::Font font,
   const std::vector<FaceRun> runs = fallback_runs(font, visible);
   raylib::Vector2 measured{0.f, 0.f};
   if (runs.empty())
-    measured = raylib::MeasureTextEx(font, visible, size, spacing);
+    measured = measure_text_marked(font, visible, size, spacing);
   for (size_t i = 0; i < runs.size(); i++) {
-    const raylib::Vector2 run = raylib::MeasureTextEx(
+    const raylib::Vector2 run = measure_text_marked(
         runs[i].face, runs[i].text.c_str(), size, spacing);
     measured.x += run.x + (i > 0 ? spacing : 0.f);
     measured.y = std::max(measured.y, run.y);
@@ -850,17 +985,18 @@ inline float text_ascent(const raylib::Font font, const float size) {
          scale;
 }
 
-// Get the left-side bearing (offsetX) for the first glyph in a string.
+// Scaled ink-left vs pen; negative hangs left.
 inline float get_first_glyph_bearing(const raylib::Font font,
-                                     const char *text) {
-  if (!text || text[0] == '\0')
+                                     const char *text, float size) {
+  if (!text || text[0] == '\0' || size <= 0.f || font.baseSize <= 0)
     return 0.0f;
   int bytesProcessed = 0;
   int codepoint = raylib::GetCodepoint(text, &bytesProcessed);
   int glyphIndex = raylib::GetGlyphIndex(font, codepoint);
   if (glyphIndex < 0 || glyphIndex >= font.glyphCount)
     return 0.0f;
-  return static_cast<float>(font.glyphs[glyphIndex].offsetX);
+  return static_cast<float>(font.glyphs[glyphIndex].offsetX) * size /
+         static_cast<float>(font.baseSize);
 }
 
 inline bool is_font_loaded(const raylib::Font &font) {

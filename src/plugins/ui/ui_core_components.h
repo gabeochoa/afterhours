@@ -579,6 +579,16 @@ enum struct TextAlignment {
   None,
 };
 
+enum struct VerticalAlignment {
+  Top,
+  Middle,
+  Bottom,
+};
+inline float vertical_offset(VerticalAlignment v, float slack) {
+  return v == VerticalAlignment::Top      ? 0.f
+         : v == VerticalAlignment::Bottom ? slack
+                                          : slack * 0.5f;
+}
 enum struct TextOverflow {
   Clip,     // Default: text is clipped at container boundary
   Ellipsis, // Text is truncated with "..." when it overflows
@@ -591,16 +601,35 @@ enum struct TextOverflow {
 // back to the base face when that variant was never loaded -- so a run asking
 // for Bold in an app that registered no bold font renders regular rather than
 // failing. Registering the variant is what turns it on.
+// A thing that isn't text, sitting in a line of it: an icon, a keycap, a
+// spinning watermelon. Layout only ever needs a box, so that's all this
+// carries -- the registry in inline_objects.h knows how to paint the key.
+// Width is in ems because the same label renders at several sizes, and the
+// height is the line's, the way emoji behave.
+struct InlineObject {
+  std::string key; // "model:watermelon", "icon:coin"
+  float width_em = 1.f;
+  std::string alt; // what screen readers and dumps get instead
+  bool operator==(const InlineObject &) const = default;
+};
+
+// U+FFFC OBJECT REPLACEMENT CHARACTER, which is exactly what it's for. It
+// keeps byte offsets, grapheme splitting and selection honest without a
+// parallel index space.
+inline constexpr const char *kInlineObjectText = "\xEF\xBF\xBC";
+
 struct TextSpan {
   std::string text;
   Color color;
   colors::FontWeight weight = colors::FontWeight::Regular;
+  std::optional<InlineObject> object;
 };
 
 inline bool operator==(const TextSpan &a, const TextSpan &b) {
   return a.text == b.text && a.color.r == b.color.r &&
          a.color.g == b.color.g && a.color.b == b.color.b &&
-         a.color.a == b.color.a && a.weight == b.weight;
+         a.color.a == b.color.a && a.weight == b.weight &&
+         a.object == b.object;
 }
 
 struct HasThemeSnapshot : BaseComponent {
@@ -611,6 +640,7 @@ struct HasCheckboxMark : BaseComponent {};
 
 struct HasLabel : BaseComponent {
   TextAlignment alignment = TextAlignment::None;
+  VerticalAlignment vertical = VerticalAlignment::Middle;
   TextOverflow text_overflow = TextOverflow::Clip;
   bool truncated = false;
   float letter_spacing = 0.f; // Additional spacing between characters (pixels)
@@ -646,6 +676,11 @@ struct HasLabel : BaseComponent {
   // When set, renders a shadow behind the text for depth/legibility
   std::optional<TextShadow> text_shadow;
 
+  // Display-type effects: squeeze, blurred shadow, gradient fill and
+  // chromatic fringing. The squeeze is measurement, so layout reads this
+  // too; the rest is paint.
+  TextEffects text_effects;
+
   // Horizontal offset applied to the label rect before text rendering.
   // Positive values push text rightward (used by text_input for padding inset).
   float text_x_offset = 0.f;
@@ -665,6 +700,10 @@ struct HasLabel : BaseComponent {
     return *this;
   }
 
+  auto &set_vertical(VerticalAlignment v) {
+    vertical = v;
+    return *this;
+  }
   auto &set_text_overflow(TextOverflow overflow) {
     text_overflow = overflow;
     return *this;
@@ -766,6 +805,21 @@ struct HasLabel : BaseComponent {
 
   bool has_text_shadow() const {
     return text_shadow.has_value() && text_shadow->has_shadow();
+  }
+
+  auto &set_text_effects(const TextEffects &effects) {
+    text_effects = effects;
+    return *this;
+  }
+
+  // The effects to draw with. A shadow set the older way still counts, so
+  // with_text_shadow() and a squeeze compose; a shadow inside the effects
+  // wins when a caller set both, because it's the more specific config.
+  TextEffects effects() const {
+    TextEffects out = text_effects;
+    if (!out.shadow.has_value())
+      out.shadow = text_shadow;
+    return out;
   }
 };
 

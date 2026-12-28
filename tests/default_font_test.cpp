@@ -11,6 +11,9 @@
 
 #include <afterhours/ah.h>
 #include <afterhours/src/drawing_helpers.h>
+#include <afterhours/src/plugins/ui/component_init.h>
+#include <afterhours/src/plugins/ui/imm_components.h>
+#include <afterhours/src/plugins/ui/rendering.h>
 
 using namespace afterhours;
 
@@ -52,16 +55,19 @@ int main() {
   check(get_default_font().glyphCount == unset.glyphCount,
         "clear_default_font restores the bundled default");
 
-  const int expected_bundled = static_cast<int>(std::ceil(
-      raylib::MeasureTextEx(get_default_font(), "Hello World", 24.f, 1.f).x));
+  // Expectations go through measure_text, the supported windowless path:
+  // raw raylib MeasureTextEx needs a GPU atlas (6.2 returns {0,0} without
+  // one), while measure_text measures from loaded glyph advances.
+  const int expected_bundled = static_cast<int>(
+      std::ceil(measure_text(get_default_font(), "Hello World", 24.f, 1.f).x));
   check(expected_bundled > 0, "bundled default measures Hello World");
   check(graphics::measure_text("Hello World", 24) == expected_bundled,
         "graphics measure_text matches MeasureTextEx with bundled default");
   raylib::Font custom = get_default_font();
   custom.baseSize = custom.baseSize * 2;
   set_default_font(custom);
-  const int expected_custom = static_cast<int>(std::ceil(
-      raylib::MeasureTextEx(get_default_font(), "Hello World", 24.f, 1.f).x));
+  const int expected_custom = static_cast<int>(
+      std::ceil(measure_text(get_default_font(), "Hello World", 24.f, 1.f).x));
   check(expected_custom != expected_bundled,
         "custom override changes the expected width");
   check(graphics::measure_text("Hello World", 24) == expected_custom,
@@ -86,6 +92,35 @@ int main() {
   capture::clear();
   capture::disable();
   clear_default_font();
+
+  // Roboto j hooks left; bearing scales.
+  {
+    const raylib::Font font = get_default_font();
+    const float b16 = get_first_glyph_bearing(font, "justify", 16.f);
+    const float b32 = get_first_glyph_bearing(font, "justify", 32.f);
+    check(b16 < 0.f, "Roboto j ink hangs left of the pen");
+    check(std::fabs(b32 - 2.f * b16) < 0.01f, "bearing scales with size");
+
+    ui::FontManager fm;
+    fm.load_font(ui::UIComponent::DEFAULT_FONT, font);
+    const RectangleType box{24.f, 58.f, 300.f, 26.f};
+    const auto jpos = ui::position_text_ex(
+        fm, "justify", box, ui::TextAlignment::Left, Vector2Type{0.f, 0.f},
+        16.f);
+    check(std::fabs(jpos.rect.x + b16 - 24.f) < 0.01f,
+          "j ink starts on the container edge");
+    const auto hpos = ui::position_text_ex(
+        fm, "Hello", box, ui::TextAlignment::Left, Vector2Type{0.f, 0.f},
+        16.f);
+    check(std::fabs(hpos.rect.x - 24.f) < 0.01f,
+          "positive bearing is not added twice");
+    const RectangleType narrow{24.f, 58.f, 20.f, 26.f};
+    const auto cpos = ui::position_text_ex(
+        fm, "justify", narrow, ui::TextAlignment::Center,
+        Vector2Type{0.f, 0.f}, 16.f);
+    check(cpos.rect.x + b16 >= 24.f - 0.01f,
+          "centred clamp keeps j ink inside the box");
+  }
 
   printf("default_font_test: %d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;

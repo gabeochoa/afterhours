@@ -216,6 +216,96 @@ int main() {
     }
   }
 
+  // Rounded gradient stops and a cross, under both UI renderers on Metal.
+  // The tessellation is shared with raylib, so this is the block that says
+  // sokol's per-vertex colours, winding, and texture state agree with it:
+  // green at the middle of the top edge only happens when interior stops
+  // clip the outline into slabs.
+  {
+    auto render_ui = [&](bool batched, bool hover) {
+      ImmTestHarness h;
+      h.begin_frame();
+      if (hover) {
+        const auto gradient = [](float y) {
+          return imm::ComponentConfig{}
+              .with_size({ui::pixels(160), ui::pixels(50)})
+              .with_absolute_position(20, y)
+              .with_gradient(Color{40, 40, 40, 255},
+                             Color{240, 240, 240, 255});
+        };
+        auto hot = imm::div(h.context(), imm::mk(h.root(), 0), gradient(20));
+        imm::div(h.context(), imm::mk(h.root(), 1), gradient(110));
+        h.context().set_hot(hot.ent().id);
+      } else {
+        imm::div(h.context(), imm::mk(h.root(), 0),
+                 imm::ComponentConfig{}
+                     .with_size({ui::pixels(120), ui::pixels(70)})
+                     .with_absolute_position(20, 20)
+                     .with_rounded_corners(imm::RoundedCorners().top_round())
+                     .with_corner_radius(24.f)
+                     .with_gradient_stops({{0.f, Color{255, 0, 0, 255}},
+                                           {0.5f, Color{0, 255, 0, 255}},
+                                           {1.f, Color{0, 0, 255, 255}}}));
+        imm::div(h.context(), imm::mk(h.root(), 1),
+                 imm::ComponentConfig{}
+                     .with_size({ui::pixels(100), ui::pixels(50)})
+                     .with_absolute_position(20, 120)
+                     .with_line(Vector2Type{0.f, 0.f}, Vector2Type{1.f, 1.f},
+                                Color{255, 220, 60, 255}, 3.f)
+                     .with_line(Vector2Type{0.f, 1.f}, Vector2Type{1.f, 0.f},
+                                Color{60, 220, 255, 255}, 3.f));
+      }
+      h.layout_only();
+      Entity &font_ent = EntityHelper::createPermanentEntity();
+      auto &fm = font_ent.addComponent<ui::FontManager>();
+      fm.load_font(ui::UIComponent::DEFAULT_FONT,
+                   afterhours::get_default_font());
+      fm.load_font(ui::UIComponent::UNSET_FONT, afterhours::get_default_font());
+      g::begin_drawing();
+      afterhours::draw_rectangle(RectangleType{0, 0, W, H}, BLACK);
+      afterhours::draw_rectangle(RectangleType{0, 0, W, H}, BLACK);
+      if (batched) {
+        ui::RenderBatched<ui_test::TestInputAction> renderer;
+        renderer.for_each_with_derived(h.root(), h.context(), fm, 0.f);
+      } else {
+        ui::RenderImm<ui_test::TestInputAction> renderer;
+        renderer.for_each_with_derived(h.root(), h.context(), fm, 0.f);
+      }
+      g::end_drawing();
+      auto shot = afterhours::capture_render_texture_rgba(
+          g::metal_detail::g_headless_rt);
+      return shot ? shot->pixels : std::vector<uint8_t>{};
+    };
+    auto pixel = [&](const std::vector<uint8_t> &px, int x, int y) {
+      const size_t i = (static_cast<size_t>(y) * W + x) * 4;
+      return px.size() == static_cast<size_t>(W) * H * 4
+                 ? Color{px[i], px[i + 1], px[i + 2], px[i + 3]}
+                 : Color{0, 0, 0, 0};
+    };
+    for (bool batched : {false, true}) {
+      const char *path = batched ? "batched" : "immediate";
+      auto px = render_ui(batched, false);
+      check(pixel(px, 22, 22).r < 40 && pixel(px, 22, 22).b < 40,
+            std::string("rounded gradient cuts its corner (") + path + ")");
+      const Color middle = pixel(px, 80, 23);
+      check(middle.g > 200 && middle.r < 40 && middle.b < 40,
+            std::string("interior stop is green at the top edge (") + path +
+                ")");
+      const Color sharp = pixel(px, 22, 87);
+      check(sharp.r > 200 && sharp.b < 60,
+            std::string("sharp gradient corner stays square (") + path + ")");
+      const Color falling = pixel(px, 35, 128);
+      const Color rising = pixel(px, 35, 163);
+      check(falling.r > 200 && falling.b < 120 && rising.b > 200 &&
+                rising.r < 120,
+            std::string("one widget paints both diagonals (") + path + ")");
+      auto hov = render_ui(batched, true);
+      check(pixel(hov, 25, 45).r > pixel(hov, 25, 135).r + 15 &&
+                pixel(hov, 175, 45).r + 15 < pixel(hov, 175, 135).r,
+            std::string("hover tints each gradient stop (") + path + ")");
+    }
+  }
+
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) {
     printf("FAILURES: %d\n", checks_run - checks_passed);

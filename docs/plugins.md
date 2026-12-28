@@ -71,6 +71,25 @@ The macOS backend uses kqueue vnode events on a private thread (it used to use F
 
 Call start, stop and destruction from the owning app thread. `stop` waits for in-flight native callbacks and clears pending events; destruction calls stop. No callbacks can retain the watcher after stop. Filtering, debounce, Git state and refresh policy remain application-owned.
 
+## Related save files
+
+`files::write_string_atomic` protects one file. When several files only make sense together, such as a submitted sheet and the progress file that counts it, `files::write_file_group` commits them as a unit and `files::recover_file_group` finishes a group that died partway. Prefer one blob when the files can honestly become one, since a single atomic write needs no journal at all.
+
+Give each save slot its own journal path, then pass whole contents for every member:
+
+```cpp
+const auto journal = save_dir / "slot1.afh-journal";
+bool saved = files::write_file_group(
+    journal, {{save_dir / "sheet.png", sheet_content},
+              {save_dir / "progress.json", progress_json}});
+```
+
+The writer first commits a journal holding every member's full contents, closed by a commit marker and checksum, and it won't touch a member until that journal is durable. Then it replaces members one at a time and retires the journal. Whole files make replay idempotent, so recovering twice can't count a submission twice. Members are writes only, and the journal holds a copy of each one until the group finishes.
+
+Call `recover_file_group(journal)` before loading, and load only on `Clean` or `Recovered`. `Corrupt` and `Unsupported` mean the journal couldn't be trusted, so recovery touched nothing and preserved it. `Failed` means a valid journal couldn't finish yet, and the files on disk may still be a mixture. A false return from `write_file_group` needs the same care, because a failure after the commit leaves the journal for recovery rather than rolling anything back. The next group replays a pending journal first, while a damaged one makes the write refuse instead of overwriting evidence.
+
+Calls serialize within a process, but there's no cross-process lock, so one process should own a journal at a time and groups shouldn't share members. The web promise is weaker. Nothing mounts persistent storage, the default save directories live in memory, and a host that mounts its own persistent filesystem still owns when it syncs. Groups recover within a session there; across reloads there's no atomicity to claim.
+
 ## Input binding persistence
 
 Include `src/plugins/input_binding_codec.h`. `encode` and `decode` handle one binding; `encode_bindings` and `decode_bindings` handle an ordered binding list. Decoding returns `std::nullopt` for malformed data, unsupported versions/tags, unknown key/button/axis codes, invalid modifiers or invalid directions.
@@ -81,13 +100,23 @@ Decoding builds a separate complete list. Apply it to the active mapping only af
 
 `v1` identifies the library's binding wire format, independently of the app's settings schema version. It is not configurable: a decoder version must agree with the bytes it accepts. Apps may keep their own schema version around these strings or serialize the public `AnyInput` alternatives using a different codec. Using afterhours input does not require using this persistence format.
 
+## Input overlays
+
+A temporary mode doesn't have to replace the active input layer. Call `open_overlay(layer)` on `ProvidesLayeredInputMapping<Layer>` and the overlay borrows every physical control that layer binds, while the active layer keeps the rest, so a held drawing mode can take the right stick and the interact button and walking on the left stick carries on underneath it. Borrowing ignores direction and modifiers, because a cursor bound to one direction of a stick shouldn't leave the opposite direction turning the camera. Only individual bindings disappear, so an alternate the overlay didn't borrow still works, and an action that exists in both layers collects once. There's one overlay at a time; opening another replaces it, opening a layer with no mapping returns false, and `close_overlay()`, `is_overlay_open()` and `get_overlay_layer()` cover the rest. Changes take effect at the next collection, the same as `set_active_layer`.
+
+Controls held across a change don't change hands. The layered system reports the held actions it cut in `InputCollector::inputs_cancelled` for one frame, with `input::is_cancelled(action)` beside `is_held` and `is_pressed`, and it suppresses those controls until the player lets go. Check cancellation before treating a missing held action as released: a stroke ended by closing the overlay otherwise looks exactly like letting go, so it would commit a mark, and the still-held button would land as an interaction underneath. A release between frames isn't a cancellation, and neither is an action that an unborrowed alternate kept alive.
+
+A gamepad disconnect and a window focus loss cancel held input the same way, with or without an overlay open, and neither closes the overlay. A disconnected pad's controls stay suppressed until it returns and can be seen letting go, since it reads as released while it's gone. The system collects nothing while a window that once had focus doesn't, and anything still held when focus returns needs a fresh press, which covers keys a backend never saw released. Headless and E2E runs never report focus, so they poll as they always have. Mouse motion is the one exception throughout, because each frame's delta is new input rather than a held level: an overlay consumes it while open and doesn't latch it afterwards. A plain layer switch also keeps its old meaning, including a held key carrying across it.
+
+`effective_bindings(action)` returns what an action collects from right now, and prompts read it. `get_bindings(action)` still means the active layer alone.
+
 ## Input prompts
 
 Include `src/plugins/input_prompts.h`. Device activity belongs to the normal `InputCollector`: both the standard and layered collection systems update it while checking bindings, before alternatives are reduced to one action. Prompts read `collector.device_activity.preferred()`; they do not poll inputs or maintain a second input history. Activity uses the same deadzone-filtered axis samples as gameplay. Axis identity is the physical axis and controller, so two bindings for one action cannot hide a held axis from device tracking.
 
 Mapped key/button presses, new stick excursions and mouse clicks select the device. Incidental mouse motion and a held stick do not repeatedly switch prompts. Keyboard or mouse clicks win simultaneous activity. Unmapped keyboard or controller inputs do not affect prompts.
 
-Pass `prompt_for(mapping, action, collector, preference)` to read the current layer and bindings. `DevicePreference::pinned` optionally overrides presentation; reset it to resume automatic selection. It never disables device input. An unbound device returns `std::nullopt`. The result retains the typed binding for artwork or glyphs.
+Pass `prompt_for(mapping, action, collector, preference)` to read the effective bindings, which include an open overlay and exclude the controls it borrowed. `DevicePreference::pinned` optionally overrides presentation; reset it to resume automatic selection. It never disables device input. An unbound device returns `std::nullopt`. The result retains the typed binding for artwork or glyphs.
 
 English text is the default. `format_binding(binding, key_name)` accepts an app-owned key-name lookup, for example to show Return instead of Enter. `prompt_for` accepts an optional `BindingFormatter` for the entire binding. Use this for localization so modifier names, ordering and separators can follow the locale. The library does not impose a translation catalog or global mutable label map. Default gamepad labels describe button positions without assuming a controller brand. Persistence remains in a separate optional header.
 
@@ -137,6 +166,28 @@ Text commands such as `type`, `expect_text` and the value in `expect_input_text`
 
 `wait SECONDS` and `wait_until SECONDS cmd ...` count the host's `dt`, so `--time-scale 4` makes them four times faster in real time and a slow headless tick makes them slower. That is right for anything the frame loop drives. A thread, subprocess or socket keeps real time instead, so use `wait_wall SECONDS` to pause the script for that long on `steady_clock`, or `wait_until_wall SECONDS cmd ...` to retry a check until a real-time deadline. Frames keep running during both. The per-script timeout pauses until the deadline, and `is_idle_waiting()` stays false, so the host renders every frame. An expired `wait_until_wall` fails the script with the last mismatch, e.g. `wait_until_wall 2s: worker still busy`. A custom handler that calls `retry()` inside one is not timed out after 30 frames.
 
+## E2E running commands
+
+Checks retry, but a command with side effects, such as walking somewhere while a key is held, needs to start once and then steer. `start_running(timeout_seconds, release)` gives it that lifecycle, so there's no command-name whitelist to join and nobody resets `frames_alive`:
+
+```cpp
+register_command(sm, "walk_to", [&](PendingE2ECommand &cmd) {
+  if (cmd.start_running(10.f, [] { input_injector::set_key_up(keys::W); }))
+    input_injector::set_key_down(keys::W);   // first frame only
+  steer_toward(cmd.arg(0));
+  cmd.report_progress(std::format("{}m from {}", metres_left(), cmd.arg(0)));
+  if (arrived()) cmd.consume();
+});
+```
+
+The runner already holds dispatch while the command pends, and running replaces the 30-frame check timeout with the handler's budget of cleanup `dt`. A timeout of 0 leaves the script timeout as the only bound. The framework calls `release` exactly once. Completion, handler failure, the running timeout, and cancellation by script timeout, skip, or reset all go through it, so held input can't leak into the script that follows.
+
+Timeouts quote the latest `report_progress()`, for example `Command 'walk_to' ('pond') timed out after 10s running (612 frames); 12m from pond`. A host can also read `runner.running_command()` for the name, line, progress, elapsed time, budget, and frame count.
+
+`wait_until` still means "retry this check". Once a command has started running, `wait_until` won't rearm it, even if a script wrapped it in one, because rearming a side effect would start it a second time. The running budget and the handler's result win instead.
+
+Two things stay with the handler. It has to supply the release callback, since only it knows which keys and steering state it took, and the budget counts `dt`, not wall time.
+
 ## E2E --time-scale on a fixed-step sim
 
 `--time-scale N` runs N fixed ticks of `fixed_dt` per frame. It never scales dt.
@@ -151,6 +202,24 @@ run_fixed_steps(systems, entities, cfg, dt);    // step_count() fixed_ticks
 ```
 
 `substeps_for_time_scale` rounds a fractional scale to a whole step, minimum 1. Without `fixed_dt`, `apply_time_scale` does nothing.
+
+## Shader failures in tests
+
+Raylib doesn't fail a shader load in any way a test can see. A program that won't link, or a `.fs` that got renamed, comes back as raylib's default program with a perfectly good id, so `shader.id != 0` calls it loaded and a screenshot still looks plausible while the water draws flat. The loaders now record those loads instead of letting them pass quietly.
+
+`graphics::is_shader_valid(shader)` answers for the handle: it holds a live custom program, not an empty id and not raylib's default. `graphics::shader_failures()` answers for the run, and it's the stricter of the two, because a missing vertex file beside a good fragment shader links against raylib's default vertex stage and leaves a live program that still isn't the one you asked for. Each entry carries the shader's name, where its stages came from, what the backend did, and how many times it happened. Nothing about the return value changes, though. A load still hands back whatever the backend handed back, fallback and all, so a shipping game keeps drawing the way it draws today and only the test gets stricter.
+
+Give memory shaders a name with `load_shader_from_memory_named("water", vs, fs)`, and file shaders with `load_shader_named` when the path won't identify them. Unnamed file loads keep their path. Effects, the lit and instancing shaders, and house_of_cards already load under their own names, including effect files the include expander couldn't even read. A game with its own loader can report through `graphics::record_shader_failure(...)` so its scripts see those too.
+
+In a script, that's one line, and the builtin handlers register it for you:
+
+```
+expect_no_shader_failures
+expect_no_shader_failures water
+clear_shader_failures
+```
+
+Put the assertion after whatever loads the shaders. Startup loads count, since nothing clears the collector at a script boundary, and `clear_shader_failures` is there for a script that wants a fresh window on purpose. The named form also fails when nothing ever loaded that shader, because otherwise it would pass just as happily with the load deleted. The failure names every broken shader rather than timing out, because a recorded failure can't un-happen on a later frame. What it can't give you is the GLSL compiler's own error: raylib prints that through its trace log and offers no way to ask for it back, so the reason says "fallback" or "no shader" and points you at the log.
 
 ## Image tint
 
@@ -181,3 +250,19 @@ Uniform UI borders draw inside the component bounds at their configured width, w
 ## Tab navigation
 
 `with_skip_tabbing(true)` excludes a control from keyboard traversal without changing pointer input. Passing false or omitting it on a later frame restores traversal. A manually added `SkipWhenTabbing` tag remains independent and must be removed by its owner. Config state is available as `UIComponent::skip_when_tabbing`.
+
+## Level scopes
+
+Include `src/core/level_scope.h` to switch levels inside one state. A `LevelScope` represents one load, owns its cleanup callbacks, and tracks every collection that holds the world. Entities those collections create while the scope is active belong to the load, including gameplay spawns, while permanent entities stay app-owned.
+
+```cpp
+LevelScope park{"park", world, ui};
+park.activate();
+load_park(); // registers callbacks where each cache is built
+park.on_release_resources([] { unload_terrain_gpu(); });
+park.on_clear_references([] { collidable_grid::reset(); });
+// At a frame boundary, when the player leaves:
+park.unload();
+```
+
+Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.

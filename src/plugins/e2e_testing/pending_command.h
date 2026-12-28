@@ -7,8 +7,10 @@
 #include "../../ecs.h"
 
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace afterhours {
@@ -45,8 +47,9 @@ inline std::chrono::steady_clock::time_point wall_deadline_after(float seconds) 
 // Command processing state
 enum class CommandState {
   Ready,    // Ready to be processed by handlers
-  Retry,    // Handler recognized it but needs to retry next frame
-  Consumed, // Fully processed (success or failure)
+  Retry,    // A check handler recognized it but needs to retry next frame
+  Running,  // A handler started a side effect and still owns the command
+  Consumed, // Fully processed (success, failure, or cancellation)
 };
 
 // Component for ALL command dispatch (built-in and custom)
@@ -75,6 +78,14 @@ struct PendingE2ECommand : BaseComponent {
   // Some handler called retry() or retry_with(), so the command is known
   // here. A timeout without it means nothing on this SystemManager handled it.
   bool recognised = false;
+  // The running budget the handler asked for in start_running(), and how
+  // much of it cleanup has handed back in dt. A timeout of 0 leaves the
+  // script timeout as the only bound.
+  float running_timeout_seconds = 0.f;
+  float running_elapsed_seconds = 0.f;
+  // Latest report_progress(). Command and script timeouts quote it, because
+  // "walk_to timed out" doesn't say where the walker got stuck.
+  std::string last_progress;
 
   // Increment frame counter, returns true if timed out
   bool tick_frame() {
@@ -91,13 +102,82 @@ struct PendingE2ECommand : BaseComponent {
   // Check if this is a specific command
   bool is(const std::string &cmd_name) const { return name == cmd_name; }
 
-  // Mark command as successfully processed
-  void consume() { state = CommandState::Consumed; }
+  // Mark command as successfully processed. A running command releases its
+  // input here, so handlers don't repeat that at every exit.
+  void consume() {
+    state = CommandState::Consumed;
+    release_running_input();
+  }
 
-  // Mark command to retry next frame (recognized but waiting for condition)
-  void retry() {
-    state = CommandState::Retry;
+  // Start a command with side effects that takes more than a frame, such as
+  // walking somewhere while a key is held. Returns true only on the frame it
+  // starts, so the handler can press the key once and then just steer:
+  //
+  //   if (cmd.start_running(10.f, [] { set_key_up(keys::W); }))
+  //     set_key_down(keys::W);
+  //   cmd.report_progress(...);
+  //   if (arrived) cmd.consume();
+  //
+  // Running replaces the 30-frame check timeout with timeout_seconds of
+  // cleanup dt (0 means only the script timeout bounds it). frames_alive
+  // keeps counting, the unknown handler leaves the command alone, and the
+  // runner already holds dispatch while it pends. The framework calls
+  // release exactly once, on consume(), fail(), the running timeout, or
+  // cancellation. Later calls return false and keep the first timeout and
+  // release, and a consumed command never restarts.
+  bool start_running(float timeout_seconds,
+                     std::function<void()> release = {}) {
+    if (started_running || state == CommandState::Consumed) return false;
+    state = CommandState::Running;
     recognised = true;
+    started_running = true;
+    running_timeout_seconds = timeout_seconds > 0.f ? timeout_seconds : 0.f;
+    release_fn = std::move(release);
+    return true;
+  }
+
+  bool is_running() const { return state == CommandState::Running; }
+
+  // True once start_running() has succeeded, including after the command
+  // ends. wait_until uses it to leave side effects alone.
+  bool has_started_running() const { return started_running; }
+
+  // Say where a running command has got to. The runner exposes the latest
+  // message and both timeouts quote it.
+  void report_progress(std::string message) {
+    if (!is_consumed()) last_progress = std::move(message);
+  }
+
+  // Charge cleanup dt to a running command, returning true when its budget
+  // runs out. Handlers run before cleanup, so finishing on the deadline
+  // frame still counts as finishing in time.
+  bool tick_running(float dt) {
+    frames_alive++;
+    if (dt > 0.f) running_elapsed_seconds += dt;
+    return running_timeout_seconds > 0.f &&
+           running_elapsed_seconds >= running_timeout_seconds;
+  }
+
+  // End an unconsumed command without failing it, releasing running input.
+  // The runner cancels on script timeout, skip, and reset, and whoever did
+  // that owns the script's result, so cleanup won't charge a second error.
+  void cancel(const std::string &reason = {}) {
+    if (is_consumed()) return;
+    state = CommandState::Consumed;
+    cancelled = true;
+    error_message = reason;
+    release_running_input();
+  }
+
+  bool was_cancelled() const { return cancelled; }
+
+  // Mark command to retry next frame (recognized but waiting for condition).
+  // A running command stays running, since demoting it would hand it back
+  // to the 30-frame check timeout.
+  void retry() {
+    recognised = true;
+    if (is_running()) return;
+    state = CommandState::Retry;
   }
 
   // Retry with the mismatch to report if the command still hasn't passed
@@ -107,14 +187,17 @@ struct PendingE2ECommand : BaseComponent {
   // the assertion runs passes instead of failing on first evaluation.
   // Malformed assertions still fail() immediately; they can never pass.
   void retry_with(const std::string &mismatch) {
-    state = CommandState::Retry;
     recognised = true;
     last_mismatch = mismatch;
+    if (is_running()) return;
+    state = CommandState::Retry;
   }
 
   // Undo a failure so handlers evaluate the command again next frame. Used
-  // by wait_until; only safe for checks, not commands with side effects.
+  // by wait_until; only safe for checks, so a command that started running
+  // keeps whatever result it reached.
   void rearm() {
+    if (started_running) return;
     if (!success) last_mismatch = error_message;
     state = CommandState::Ready;
     success = true;
@@ -141,11 +224,13 @@ struct PendingE2ECommand : BaseComponent {
       state = CommandState::Ready;
   }
 
-  // Mark command as failed with error message
+  // Mark command as failed with error message, releasing running input.
   void fail(const std::string &msg) {
     state = CommandState::Consumed;
     success = false;
+    cancelled = false;
     error_message = msg;
+    release_running_input();
   }
 
   // Check if command succeeded (only valid after consumed)
@@ -225,7 +310,18 @@ struct PendingE2ECommand : BaseComponent {
   }
 
 private:
+  // The callback moves out before it runs, so a release that ends the
+  // command again, or a second terminal call, can't run it twice.
+  void release_running_input() {
+    auto release = std::move(release_fn);
+    release_fn = nullptr;
+    if (release) release();
+  }
+
   bool success = true;
+  bool started_running = false;
+  bool cancelled = false;
+  std::function<void()> release_fn;
 };
 
 } // namespace testing
