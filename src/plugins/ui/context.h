@@ -42,6 +42,24 @@ namespace afterhours {
 
 namespace ui {
 
+namespace detail {
+// The built tree under root, root included. Cycles and stale ids end a
+// branch rather than hanging or dereferencing a dead entity.
+inline std::set<EntityID> subtree_ids(EntityID root) {
+  std::set<EntityID> out{root};
+  std::vector<EntityID> pending{root};
+  while (!pending.empty()) {
+    const auto id = pending.back();
+    pending.pop_back();
+    auto entity = UICollectionHolder::getEntityForID(id);
+    if (!entity.valid() || !entity->template has<UIComponent>()) continue;
+    for (auto next : entity->template get<UIComponent>().children)
+      if (out.insert(next).second) pending.push_back(next);
+  }
+  return out;
+}
+} // namespace detail
+
 /// Every action name the UI plugin looks up. Apps supplying their own
 /// InputAction enum must define all of these; use this one unless you need UI
 /// actions fused with game bindings. Pinned by tests/setup_test.cpp.

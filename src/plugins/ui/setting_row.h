@@ -148,10 +148,10 @@ struct SettingRowControl {
 namespace detail {
 // HandleClicks/Tab ask the entity, not its inert ancestors.
 inline void enforce_row_state(Entity &slot, bool disabled, bool skip_tabbing) {
-  if (!slot.has<UIComponent>())
-    return;
-  for (EntityID child_id : slot.get<UIComponent>().children) {
-    OptEntity child = UICollectionHolder::getEntityForID(child_id);
+  for (EntityID id : ui::detail::subtree_ids(slot.id)) {
+    if (id == slot.id)
+      continue;
+    OptEntity child = UICollectionHolder::getEntityForID(id);
     if (!child.valid())
       continue;
     Entity &e = child.asE();
@@ -162,7 +162,6 @@ inline void enforce_row_state(Entity &slot, bool disabled, bool skip_tabbing) {
     }
     if (skip_tabbing && e.has<UIComponent>())
       e.get<UIComponent>().skip_when_tabbing = true;
-    enforce_row_state(e, disabled, skip_tabbing);
   }
 }
 }
