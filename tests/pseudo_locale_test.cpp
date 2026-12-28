@@ -202,4 +202,18 @@ TEST(rtl_rows_put_the_label_on_the_other_side) {
   CHECK(rtl.first > rtl.second);
 }
 
+TEST(accented_stresses_glyphs_and_length) {
+  const auto out = pseudo_localize("Save changes", PseudoLocale::Accented);
+  CHECK(out.rfind("[", 0) == 0 && out.back() == ']');
+  CHECK(out.find("áá") != std::string::npos);
+  CHECK(out.size() > std::string("Save changes").size() + 4);
+  CHECK(pseudo_localize("", PseudoLocale::Accented).empty());
+  CHECK(pseudo_localize("123 !", PseudoLocale::Accented) == "[123 !]");
+  const std::vector<TextSpan> spans{{"Save ", {}}, {"now", {}}};
+  const auto accented = pseudo_localize_spans(spans, PseudoLocale::Accented);
+  CHECK(accented.size() == 2 && accented[0].text.rfind("[", 0) == 0 &&
+        accented[1].text.back() == ']' &&
+        accented[0].text.find(']') == std::string::npos);
+}
+
 int main() { return ui_test::run_registered_tests("pseudo locale"); }
