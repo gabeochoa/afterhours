@@ -233,23 +233,10 @@ void main() {
 };
 
 inline ShaderType load_shadow_lit_shader() {
-  const std::string lighting = std::string(SHADOW_MAP_GLSL) + R"(
-uniform vec3 lightDir;
-uniform vec3 lightColor;
-uniform vec3 ambientColor;
-uniform vec3 fogColor;
-uniform float fogNear;
-uniform float fogFar;
-vec3 lighting(vec3 albedo, vec3 world_pos, vec3 world_normal) {
-  float diffuse = max(dot(world_normal, -normalize(lightDir)), 0.0);
-  float sun = diffuse * ah_shadow_factor(world_pos, world_normal);
-  vec3 lit = albedo * (ambientColor + lightColor * sun);
-  if (fogFar <= fogNear) return lit;
-  float fog = clamp((distance(world_pos, camPos) - fogNear) / (fogFar - fogNear),
-                    0.0, 1.0);
-  return mix(lit, fogColor, fog);
-}
-)";
+  const std::string lighting =
+      std::string(SHADOW_MAP_GLSL) +
+      "#define AH_SUN_SCALE ah_shadow_factor(world_pos, world_normal)\n" +
+      DEFAULT_LIGHTING;
   return load_lit_shader(lighting.c_str());
 }
 

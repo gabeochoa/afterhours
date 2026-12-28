@@ -65,6 +65,8 @@ struct Bounds {
 // It may declare its own uniforms; `camPos` (the camera, in world space) is
 // always declared for it. DEFAULT_LIGHTING is one directional light, ambient,
 // and linear distance fog, driven by a Lighting through apply_lighting().
+// A snippet prepended to it may define AH_SUN_SCALE (in terms of world_pos
+// and world_normal) to scale the sun term, which is how shadows reuse it.
 inline const char *DEFAULT_LIGHTING = R"(
 uniform vec3 lightDir;     // direction the light travels, world space
 uniform vec3 lightColor;
@@ -74,6 +76,9 @@ uniform float fogNear;     // fog starts here...
 uniform float fogFar;      // ...and is solid here; fogFar <= fogNear is off
 vec3 lighting(vec3 albedo, vec3 world_pos, vec3 world_normal) {
   float diffuse = max(dot(world_normal, -normalize(lightDir)), 0.0);
+#ifdef AH_SUN_SCALE
+  diffuse *= AH_SUN_SCALE;
+#endif
   vec3 lit = albedo * (ambientColor + lightColor * diffuse);
   if (fogFar <= fogNear) return lit;
   float fog = clamp((distance(world_pos, camPos) - fogNear) / (fogFar - fogNear),
