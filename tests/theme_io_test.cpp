@@ -65,6 +65,7 @@ TEST(full_round_trip_preserves_every_field) {
   original.focus_ring_thickness = 5.f;
   original.focus_ring_offset = 1.5f;
   original.disabled_opacity = 0.75f;
+  original.corner_curve = CornerCurve::Continuous;
   original.ui_scale = 1.5f;
   original.click_activation_mode = ClickActivationMode::Release;
   original.highlight_mode = HighlightMode::FollowsMostRecentInput;
@@ -97,6 +98,7 @@ TEST(full_round_trip_preserves_every_field) {
   CHECK(restored.focus_ring_thickness == 5.f);
   CHECK(restored.focus_ring_offset == 1.5f);
   CHECK(restored.disabled_opacity == 0.75f);
+  CHECK(restored.corner_curve == CornerCurve::Continuous);
   CHECK(restored.ui_scale == 1.5f);
   CHECK(restored.click_activation_mode == ClickActivationMode::Release);
   CHECK(restored.highlight_mode == HighlightMode::FollowsMostRecentInput);
