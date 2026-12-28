@@ -43,8 +43,7 @@ namespace detail {
 
 inline void report_line(const std::string &message) {
   std::fprintf(stderr, "[ERROR] %s\n", message.c_str());
-  if (log_sink_fn)
-    log_sink_fn("[ERROR]", message.c_str());
+  forward_to_log_sink("[ERROR]", message.c_str());
 }
 
 inline volatile std::sig_atomic_t &reporting() {
