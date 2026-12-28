@@ -6,9 +6,12 @@
 #include <array>
 #include <cmath>
 #include <initializer_list>
+#include <optional>
 #include <vector>
 
+#include "core/math3d.h"
 #include "developer.h"
+#include "rect.h"
 
 namespace afterhours {
 
@@ -73,8 +76,7 @@ public:
                    Vector2Type scale = {1.f, 1.f}) const {
     Path out;
     const auto map = [&](Vector2Type p) {
-      return Vector2Type{translate.x + p.x * scale.x,
-                         translate.y + p.y * scale.y};
+      return vector2_add(translate, vector2_multiply(p, scale));
     };
     for (const Segment &s : segments_)
       out.segments_.push_back({s.kind, map(s.a), map(s.b), map(s.c)});
@@ -100,30 +102,18 @@ struct FlatPath {
                         [](const FlatSubpath &s) { return s.points.size() > 1; });
   }
   RectangleType bounds() const {
-    bool any = false;
-    float x0 = 0.f, y0 = 0.f, x1 = 0.f, y1 = 0.f;
+    std::optional<RectangleType> out;
     for (const auto &s : subpaths)
-      for (Vector2Type p : s.points) {
-        if (!any) {
-          x0 = x1 = p.x;
-          y0 = y1 = p.y;
-          any = true;
-        }
-        x0 = std::min(x0, p.x);
-        y0 = std::min(y0, p.y);
-        x1 = std::max(x1, p.x);
-        y1 = std::max(y1, p.y);
-      }
-    return {x0, y0, x1 - x0, y1 - y0};
+      for (Vector2Type p : s.points)
+        out = out ? rect::bounding(*out, {p.x, p.y, 0.f, 0.f})
+                  : RectangleType{p.x, p.y, 0.f, 0.f};
+    return out.value_or(RectangleType{0.f, 0.f, 0.f, 0.f});
   }
 };
 
 namespace path_detail {
 inline bool finite(Vector2Type p) {
   return std::isfinite(p.x) && std::isfinite(p.y);
-}
-inline Vector2Type mid(Vector2Type a, Vector2Type b) {
-  return {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
 }
 inline double cross(Vector2Type a, Vector2Type b, Vector2Type c) {
   return (static_cast<double>(b.x) - a.x) * (static_cast<double>(c.y) - a.y) -
@@ -148,7 +138,9 @@ inline void flatten_quad(std::vector<Vector2Type> &out, Vector2Type p0,
     add_point(out, p1);
     return;
   }
-  const Vector2Type a = mid(p0, c), b = mid(c, p1), m = mid(a, b);
+  const Vector2Type a = vector2_lerp(p0, c, 0.5f),
+                    b = vector2_lerp(c, p1, 0.5f),
+                    m = vector2_lerp(a, b, 0.5f);
   flatten_quad(out, p0, a, m, tolerance, depth - 1);
   flatten_quad(out, m, b, p1, tolerance, depth - 1);
 }
@@ -160,8 +152,12 @@ inline void flatten_cubic(std::vector<Vector2Type> &out, Vector2Type p0,
     add_point(out, p1);
     return;
   }
-  const Vector2Type a = mid(p0, c1), b = mid(c1, c2), d = mid(c2, p1);
-  const Vector2Type e = mid(a, b), f = mid(b, d), m = mid(e, f);
+  const Vector2Type a = vector2_lerp(p0, c1, 0.5f),
+                    b = vector2_lerp(c1, c2, 0.5f),
+                    d = vector2_lerp(c2, p1, 0.5f);
+  const Vector2Type e = vector2_lerp(a, b, 0.5f),
+                    f = vector2_lerp(b, d, 0.5f),
+                    m = vector2_lerp(e, f, 0.5f);
   flatten_cubic(out, p0, a, e, m, tolerance, depth - 1);
   flatten_cubic(out, m, f, d, p1, tolerance, depth - 1);
 }
