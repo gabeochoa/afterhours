@@ -7,6 +7,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "string_helpers.h"
+
 namespace afterhours::code_lexer {
 
 // A scanner, not a parser: fragments degrade, not vanish.
@@ -51,10 +53,8 @@ inline Language language(std::string_view path) {
   const std::string_view name =
       slash == std::string_view::npos ? path : path.substr(slash + 1);
   const size_t dot = name.find_last_of('.');
-  std::string ext(dot == std::string_view::npos ? std::string_view{}
-                                                : name.substr(dot));
-  for (char &c : ext)
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  const std::string ext = string_helpers::lower(
+      dot == std::string_view::npos ? std::string_view{} : name.substr(dot));
   for (const LanguageRule &rule : LANGUAGE_RULES)
     if (rule.match == name || rule.match == ext)
       return rule.language;
@@ -64,9 +64,7 @@ inline Language language(std::string_view path) {
 // Unknown tag = Plain, never a guess. Known extensions come from the path
 // table; only the spellings that aren't extensions need aliases.
 inline Language language_from_tag(std::string_view tag) {
-  std::string lower(tag);
-  for (char &c : lower)
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  const std::string lower = string_helpers::lower(tag);
   static constexpr LanguageRule ALIASES[] = {
       {"python", Language::Python}, {"shell", Language::Hash},
       {"console", Language::Hash},  {"ruby", Language::Hash},
