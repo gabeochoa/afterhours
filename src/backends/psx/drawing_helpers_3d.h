@@ -6,9 +6,18 @@
 #include "../../capture.h"
 #include "budget.h"
 #include "../../developer.h"
+#include "../../low_level_state.h"
 #include "../../plugins/color.h"
 
 namespace afterhours {
+
+namespace detail_lowlevel {
+inline bool backend_clear_depth() {
+  capture::record("clear_depth", RectangleType{0, 0, 0, 0},
+                  Color{255, 255, 255, 255}, "");
+  return true;
+}
+}
 
 // Headless 3D: draws record through capture::record (ops visible to
 // expect_drawn) instead of logging @notimplemented; projection math is

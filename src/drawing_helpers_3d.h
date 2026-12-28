@@ -687,4 +687,24 @@ struct ScopedMode3D {
   ScopedMode3D &operator=(const ScopedMode3D &) = delete;
 };
 
+// False = camera began but depth is shared (sokol).
+inline bool begin_view_model(Camera3D &cam) {
+  const bool independent = detail_lowlevel::backend_clear_depth();
+  begin_3d(cam);
+  capture::record("view_model", RectangleType{cam.position.x, cam.position.z, 0, 0},
+                  Color{255, 255, 255, 255}, independent ? "depth" : "shared");
+  return independent;
+}
+
+inline void end_view_model() { end_3d(); }
+
+struct ScopedViewModel {
+  bool independent_depth;
+  explicit ScopedViewModel(Camera3D &cam)
+      : independent_depth(begin_view_model(cam)) {}
+  ~ScopedViewModel() { end_view_model(); }
+  ScopedViewModel(const ScopedViewModel &) = delete;
+  ScopedViewModel &operator=(const ScopedViewModel &) = delete;
+};
+
 } // namespace afterhours
