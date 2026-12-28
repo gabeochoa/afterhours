@@ -184,9 +184,8 @@ inline IndexedName parse_indexed_name(const std::string &spec) {
       spec.find_first_not_of("0123456789", hash + 1) != std::string::npos)
     return {spec, std::nullopt, ""};
   IndexedName out{spec.substr(0, hash), std::nullopt, ""};
-  try {
-    out.nth = std::stoull(spec.substr(hash + 1));
-  } catch (...) {
+  out.nth = detail::try_parse<size_t>(spec.substr(hash + 1));
+  if (!out.nth) {
     out.error = std::format("'{}' is not an index a widget can have", spec);
     return out;
   }
@@ -1798,9 +1797,8 @@ inline bool parse_ui_props(
                            expected));
       return false;
     }
-    try {
-      count = std::stoull(expected);
-    } catch (const std::exception &) {
+    count = detail::try_parse<size_t>(expected);
+    if (!count) {
       cmd.fail(std::format("{}: count={} is not one whole count", cmd.name,
                            expected));
       return false;
