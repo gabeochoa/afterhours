@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "../core/utf8.h"
 #include "../developer.h"
 #include "../image.h"
 #include "../logging.h"
@@ -65,27 +66,6 @@ inline std::vector<int> load_codepoints(const char *text) {
     int bytes = 0;
     out.push_back(get_codepoint(text, &bytes));
     text += bytes > 0 ? bytes : 1;
-  }
-  return out;
-}
-
-inline std::string codepoint_to_utf8(int codepoint) {
-  std::string out;
-  const std::uint32_t cp = static_cast<std::uint32_t>(codepoint);
-  if (cp < 0x80) {
-    out += static_cast<char>(cp);
-  } else if (cp < 0x800) {
-    out += static_cast<char>(0xC0 | (cp >> 6));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  } else if (cp < 0x10000) {
-    out += static_cast<char>(0xE0 | (cp >> 12));
-    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  } else {
-    out += static_cast<char>(0xF0 | (cp >> 18));
-    out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
   }
   return out;
 }
