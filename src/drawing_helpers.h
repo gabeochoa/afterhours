@@ -14,7 +14,13 @@
 
 // Rect geometry lives beside the draw calls that consume it.
 #include "corner_geometry.h"
+#include "path.h"
 #include "rect.h"
+
+// Chord counts for curves, shared by the backends and readable by callers
+// tessellating their own arcs. Included here as well as in the backend
+// headers so the none and PSX backends, which draw no curves, still expose it.
+#include "arc_segments.h"
 
 #ifdef AFTER_HOURS_USE_RAYLIB
 #include "backends/raylib/drawing_helpers.h"
@@ -74,21 +80,80 @@ inline void draw_text_with_shadow(const Font font, const char *text,
   draw_text_ex(font, text, Vector2Type{x, y}, size, spacing, color);
 }
 
-// Rounded rects sized in pixels, not in `with_roundness` fractions of the
-// short side: the same `px` radius on a row and on a panel. `roundness` in
-// the backend calls is a fraction of half the short side, and the default
-// corner mask is empty (a square fill that silently discards the radius),
-// so these convert and always pass the all-corners mask.
+// Rounded rects whose corner is a radius in pixels, not a fraction. The
+// backend `roundness` is a fraction of HALF the short side, so a capsule is
+// 1 rather than a half and a 6px corner on a 22px track is 12/22 --
+// arithmetic that is correct only while the track stays 22px, and wrong in a
+// way that still looks like a rounded rectangle. These take the radius the
+// token already states; the fraction spellings stay for callers who mean a
+// proportion.
+//
+// `roundness_for_px` capped its answer at 0.5 until now, which is a quarter
+// of the short side: the pixel helpers that existed could not draw a capsule
+// at all, and a 6px corner on a 22px track came out 5.5px. Anything drawn
+// through them at more than a quarter of its short side gets rounder here,
+// by the amount it was always asking for.
 inline float roundness_for_px(const RectangleType rect, const float px) {
   const float s = std::min(rect.width, rect.height);
-  return s <= 0.f ? 0.f : std::min(0.5f, px * 2.f / s);
+  if (!(s > 0.f) || !(px > 0.f))
+    return 0.f;
+  return std::min(1.f, px * 2.f / s);
 }
 
+inline void draw_rectangle_rounded_radius(
+    const RectangleType rect, const float radius_px, const Color color,
+    const int segments = 8,
+    const std::bitset<4> corners = std::bitset<4>().set()) {
+  draw_rectangle_rounded(rect, roundness_for_px(rect, radius_px), segments,
+                         color, corners);
+}
+
+// The outline of the same shape. A partial corner mask has no thick backend
+// call -- `draw_rectangle_rounded_lines_ex` rounds every corner -- so a thick
+// partial outline walks inward a pixel at a time, shrinking the radius with
+// the rect so the inner edge stays concentric. Thickness rounds to whole
+// pixels on that path, the way sokol's lines_ex already does.
+inline void draw_rectangle_rounded_lines_radius(
+    const RectangleType rect, const float radius_px, const float thickness,
+    const Color color, const int segments = 8,
+    const std::bitset<4> corners = std::bitset<4>().set()) {
+  if (!(thickness > 0.f))
+    return;
+  if (corners.all()) {
+    draw_rectangle_rounded_lines_ex(rect, roundness_for_px(rect, radius_px),
+                                    segments, thickness, color);
+    return;
+  }
+  const int layers = std::max(1, static_cast<int>(std::round(thickness)));
+  for (int i = 0; i < layers; ++i) {
+    const float inset = static_cast<float>(i);
+    const RectangleType r{rect.x + inset, rect.y + inset,
+                          rect.width - 2.f * inset,
+                          rect.height - 2.f * inset};
+    if (!(r.width > 0.f) || !(r.height > 0.f))
+      break;
+    draw_rectangle_rounded_lines(
+        r, roundness_for_px(r, std::max(0.f, radius_px - inset)), segments,
+        color, corners);
+  }
+}
+
+// Rotation in degrees, clockwise, about the rect's centre -- the rotated
+// backend call's own convention, with the radius resolved against the
+// unrotated rect, which is the shape being turned.
+inline void draw_rectangle_rounded_rotated_radius(
+    const RectangleType rect, const float radius_px, const Color color,
+    const float rotation, const int segments = 8,
+    const std::bitset<4> corners = std::bitset<4>().set()) {
+  draw_rectangle_rounded_rotated(rect, roundness_for_px(rect, radius_px),
+                                 segments, color, corners, rotation);
+}
+
+// The earlier pixel spellings, kept: they are the all-corners cases above.
 inline void draw_rectangle_rounded_px(const RectangleType rect,
                                         const float px, const Color color,
                                         const int segments = 8) {
-  draw_rectangle_rounded(rect, roundness_for_px(rect, px), segments, color,
-                         std::bitset<4>().set());
+  draw_rectangle_rounded_radius(rect, px, color, segments);
 }
 
 inline void draw_rectangle_rounded_lines_px(const RectangleType rect,
@@ -96,8 +161,7 @@ inline void draw_rectangle_rounded_lines_px(const RectangleType rect,
                                               const float thickness,
                                               const Color color,
                                               const int segments = 8) {
-  draw_rectangle_rounded_lines_ex(rect, roundness_for_px(rect, px), segments,
-                                  thickness, color);
+  draw_rectangle_rounded_lines_radius(rect, px, thickness, color, segments);
 }
 
 // One stop of a linear gradient. `position` runs 0..1 along the gradient
@@ -606,6 +670,54 @@ inline void draw_triangle_fan(const Vector2Type *points,
                   color, "");
   for (int i = 2; i < point_count; i++)
     draw_triangle(points[0], points[i - 1], points[i], color);
+}
+
+// A path, filled or stroked (src/path.h holds the geometry). The flat forms
+// are what the UI command buffer replays, since a command carries points it
+// already resolved against a widget rather than curves to re-flatten.
+inline void draw_flat_path_filled(const FlatPath &flat, const Color color) {
+  if (flat.empty() || color.a == 0)
+    return;
+  capture::record("path_filled", flat.bounds(), color, "");
+  for (const FlatSubpath &subpath : flat.subpaths)
+    for (const auto &t : triangulate_polygon(subpath.points))
+      draw_triangle(t[0], t[1], t[2], color);
+}
+
+inline void draw_flat_path_stroked(const FlatPath &flat, const float width,
+                                   const Color color,
+                                   const DashPattern &dash = {}) {
+  if (flat.empty() || color.a == 0 || !(width > 0.f))
+    return;
+  capture::record("path_stroked", flat.bounds(), color, "");
+  for (const FlatSubpath &subpath : flat.subpaths) {
+    for (const std::vector<Vector2Type> &run : path_stroke_runs(subpath, dash)) {
+      for (size_t i = 0; i + 1 < run.size(); ++i)
+        draw_line_ex(run[i], run[i + 1], width, color);
+      // A disc at each joint, the way the splines join: two thick segments
+      // at an angle leave a notch on the outside of the bend. Butt ends stay
+      // butt, so a dash measures what it says; a run that came back to its
+      // start is a join rather than an end and gets its disc too.
+      if (width > 1.f) {
+        for (size_t i = 1; i + 1 < run.size(); ++i)
+          draw_circle_v(run[i], width * 0.5f, color);
+        if (run.size() > 2 && run.front().x == run.back().x &&
+            run.front().y == run.back().y)
+          draw_circle_v(run.front(), width * 0.5f, color);
+      }
+    }
+  }
+}
+
+inline void draw_path_filled(const Path &path, const Color color,
+                             const float tolerance = 0.25f) {
+  draw_flat_path_filled(flatten_path(path, tolerance), color);
+}
+
+inline void draw_path_stroked(const Path &path, const float width,
+                              const Color color, const DashPattern &dash = {},
+                              const float tolerance = 0.25f) {
+  draw_flat_path_stroked(flatten_path(path, tolerance), width, color, dash);
 }
 
 namespace detail {

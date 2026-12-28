@@ -232,6 +232,32 @@ backdrop_blur_shape(const Entity &entity, RectangleType draw_rect,
       corners, std::max(8, segments)};
 }
 
+// Every visible path on a widget, flattened into the widget's place on
+// screen. One resolver for both renderers, like for_each_line: the immediate
+// one draws under its rotation, the batched one rotates the points it is
+// handed, and neither decides opacity or the alpha gate on its own.
+template <typename Fn>
+void for_each_path(const Entity &entity, const RectangleType &draw_rect,
+                   float effective_opacity, Fn &&fn) {
+  if (!entity.has<HasPath>())
+    return;
+  for (const PathPaint &paint : entity.get<HasPath>().paths) {
+    Color color = paint.color;
+    if (effective_opacity < 1.0f)
+      color = colors::opacity_pct(color, effective_opacity);
+    if (color.a == 0 || (!paint.filled && !(paint.width > 0.f)))
+      continue;
+    FlatPath flat = flatten_path(paint.path, paint.tolerance);
+    for (FlatSubpath &sub : flat.subpaths)
+      for (Vector2Type &point : sub.points) {
+        point.x += draw_rect.x;
+        point.y += draw_rect.y;
+      }
+    if (!flat.empty())
+      fn(std::move(flat), paint, color);
+  }
+}
+
 static inline bool is_hidden_for_render(const Entity &entity) {
   const Entity *current = &entity;
   for (int depth = 0; depth < 64; ++depth) {
@@ -2362,6 +2388,15 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
           draw_line_ex(from, to, thickness, color);
         });
 
+    detail::for_each_path(
+        entity, draw_rect, effective_opacity,
+        [](FlatPath flat, const PathPaint &paint, Color color) {
+          if (paint.filled)
+            draw_flat_path_filled(flat, color);
+          else
+            draw_flat_path_stroked(flat, paint.width, color, paint.dash);
+        });
+
     // Over the fill: filled panel art would otherwise be hidden by it, and a
     // transparent-center border still lets the fill show through.
     if (entity.has<HasNineSliceBorder>()) {
@@ -2647,7 +2682,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       detail::update_scroll_view_content_size(entity);
     }
 
-    if (entity.has_any<HasColor, HasGradient, HasLine, HasLabel, HasBorder,
+    if (entity.has_any<HasColor, HasGradient, HasLine, HasPath, HasLabel, HasBorder,
                        HasNineSliceBorder, HasBevelBorder, ui::HasImage,
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
                        HasCircularProgressState, HasScrollView,
@@ -3223,6 +3258,17 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                           thickness, color, layer, entity.id);
         });
 
+    detail::for_each_path(
+        entity, draw_rect, effective_opacity,
+        [&](FlatPath flat, const PathPaint &paint, Color color) {
+          const Vector2Type pivot{world_center_x, world_center_y};
+          for (FlatSubpath &sub : flat.subpaths)
+            for (Vector2Type &point : sub.points)
+              point = detail::rotate_point_around(point, pivot, rotation);
+          buffer.add_path(flat, paint.filled, paint.width, color, paint.dash,
+                          layer, entity.id);
+        });
+
     // Over the fill: filled panel art would otherwise be hidden by it, and a
     // transparent-center border still lets the fill show through.
     if (entity.has<HasNineSliceBorder>()) {
@@ -3757,7 +3803,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       detail::update_scroll_view_content_size(entity);
     }
 
-    if (entity.has_any<HasColor, HasGradient, HasLine, HasLabel, HasBorder,
+    if (entity.has_any<HasColor, HasGradient, HasLine, HasPath, HasLabel, HasBorder,
                        HasNineSliceBorder, HasBevelBorder, ui::HasImage,
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
                        HasCircularProgressState, HasScrollView,

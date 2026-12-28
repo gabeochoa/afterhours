@@ -458,6 +458,7 @@ lighting_zones_test \
 	texture_usable_raylib_test \
 	texture_rgba_io_test \
 	per_draw_filter_test \
+	circle_segments_raylib_test \
 	stepper_test \
 	bg_inset_test \
 	styling_test \
@@ -498,7 +499,9 @@ lighting_zones_test \
 	imm_instance_test \
 	padding_empty_test \
 	mouse_pre_event_test \
-	corner_geometry_test
+	corner_geometry_test \
+	path_test \
+	rounded_radius_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
@@ -685,7 +688,9 @@ RAYLIB_TESTS := \
 	files_misc_test \
 	low_level_draw_test \
 	vao_test \
-	corner_geometry_test
+	corner_geometry_test \
+	path_test \
+	rounded_radius_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
@@ -996,6 +1001,10 @@ $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+# Raylib pixels for the arc counts sokol_geometry_test covers on Metal.
+$(OUT)/circle_segments_raylib_test: circle_segments_raylib_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 
 # Windows/Vulkan cross-build (from macOS, via zig). The .exes link on the Mac
