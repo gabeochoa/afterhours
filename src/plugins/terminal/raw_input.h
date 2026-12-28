@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../utf8.h"
 #include "../key_codes.h"
 #include "console.h"
 
@@ -25,24 +26,6 @@ inline void drain_chars(const RawInputKeys &keys) {
   if (!keys.get_char) return;
   while (keys.get_char() > 0) {
   }
-}
-inline std::string encode_utf8(int cp) {
-  std::string out;
-  if (cp < 0x80) out += static_cast<char>(cp);
-  else if (cp < 0x800) {
-    out += static_cast<char>(0xC0 | (cp >> 6));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  } else if (cp < 0x10000) {
-    out += static_cast<char>(0xE0 | (cp >> 12));
-    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  } else {
-    out += static_cast<char>(0xF0 | (cp >> 18));
-    out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  }
-  return out;
 }
 }
 
@@ -79,7 +62,7 @@ inline bool update_raw_input(RawInput &state, Console &console,
       if (cp < 32 || cp == 127 || cp > 0x10FFFF ||
           (cp >= 0xD800 && cp <= 0xDFFF))
         continue;
-      const std::string encoded = raw_input_detail::encode_utf8(cp);
+      const std::string encoded = codepoint_to_utf8(cp);
       if (console.input.size() + encoded.size() <= state.max_input)
         console.input += encoded;
     }
