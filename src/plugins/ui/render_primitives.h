@@ -4,6 +4,7 @@
 
 #include "../../capture.h"
 #include "../../blend.h"
+#include "../../bitwise.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1042,14 +1043,9 @@ enum class DrawBoundaryReason : std::uint32_t {
   Opaque = 1u << 8,
 };
 
-inline DrawBoundaryReason operator|(DrawBoundaryReason a,
-                                    DrawBoundaryReason b) {
-  return static_cast<DrawBoundaryReason>(static_cast<std::uint32_t>(a) |
-                                         static_cast<std::uint32_t>(b));
-}
+// bitwise.h provides | and & for flag enums.
 inline bool has_reason(DrawBoundaryReason reasons, DrawBoundaryReason reason) {
-  return (static_cast<std::uint32_t>(reasons) &
-          static_cast<std::uint32_t>(reason)) != 0;
+  return static_cast<bool>(reasons & reason);
 }
 
 struct DrawBoundary {
