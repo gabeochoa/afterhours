@@ -38,11 +38,43 @@ inline bool texture_loaded(TextureType texture) {
   return valid && texture.width > 0 && texture.height > 0;
 }
 
+// The accessors every named library shares; the concrete impl stays in the
+// derived struct because shader conversion needs its own load path.
+template <typename T> struct NamedLibrary {
+  using Handle = typename Library<T>::Handle;
+  [[nodiscard]] T &get(const std::string &name) { return library.get(name); }
+  [[nodiscard]] const T &get(const std::string &name) const {
+    return library.get(name);
+  }
+  [[nodiscard]] Handle intern(const std::string &name) {
+    return library.intern(name);
+  }
+  [[nodiscard]] T &get(Handle handle) { return library.get(handle); }
+  [[nodiscard]] bool contains(Handle handle) const {
+    return library.contains(handle);
+  }
+  [[nodiscard]] bool contains(const std::string &name) const {
+    return library.contains(name);
+  }
+  [[nodiscard]] size_t size() const { return library.size(); }
+  void unload_all() {
+    library.unload_all();
+    library.storage.clear();
+    library.reset_handles();
+  }
+
+protected:
+  explicit NamedLibrary(Library<T> &impl) : library(impl) {}
+  Library<T> &library;
+};
+
 }
 
 SINGLETON_FWD(TextureLibrary)
-struct TextureLibrary {
+struct TextureLibrary : asset_libraries_detail::NamedLibrary<TextureType> {
   SINGLETON(TextureLibrary)
+  TextureLibrary() : NamedLibrary(impl) {}
+  using NamedLibrary::get;
 
   bool load(const char *filename, const char *name) {
     if (impl.contains(name)) {
@@ -66,30 +98,6 @@ struct TextureLibrary {
     impl.unload(impl.get(name));
     impl.storage[name] = *texture;
     return true;
-  }
-
-  [[nodiscard]] TextureType &get(const std::string &name) {
-    return impl.get(name);
-  }
-  [[nodiscard]] const TextureType &get(const std::string &name) const {
-    return impl.get(name);
-  }
-  using Handle = Library<TextureType>::Handle;
-  [[nodiscard]] Handle intern(const std::string &name) {
-    return impl.intern(name);
-  }
-  [[nodiscard]] TextureType &get(Handle handle) { return impl.get(handle); }
-  [[nodiscard]] bool contains(Handle handle) const {
-    return impl.contains(handle);
-  }
-  [[nodiscard]] bool contains(const std::string &name) const {
-    return impl.contains(name);
-  }
-  [[nodiscard]] size_t size() const { return impl.size(); }
-  void unload_all() {
-    impl.unload_all();
-    impl.storage.clear();
-    impl.reset_handles();
   }
 
 private:
@@ -118,8 +126,11 @@ private:
 };
 
 SINGLETON_FWD(ShaderLibrary)
-struct ShaderLibrary {
+struct ShaderLibrary
+    : asset_libraries_detail::NamedLibrary<graphics::ShaderType> {
   SINGLETON(ShaderLibrary)
+  ShaderLibrary() : NamedLibrary(impl) {}
+  using NamedLibrary::get;
   using ShaderType = graphics::ShaderType;
 
   bool load(const char *fragment, const char *name) {
@@ -170,28 +181,8 @@ struct ShaderLibrary {
     return location;
   }
 
-  [[nodiscard]] ShaderType &get(const std::string &name) {
-    return impl.get(name);
-  }
-  [[nodiscard]] const ShaderType &get(const std::string &name) const {
-    return impl.get(name);
-  }
-  using Handle = Library<ShaderType>::Handle;
-  [[nodiscard]] Handle intern(const std::string &name) {
-    return impl.intern(name);
-  }
-  [[nodiscard]] ShaderType &get(Handle handle) { return impl.get(handle); }
-  [[nodiscard]] bool contains(Handle handle) const {
-    return impl.contains(handle);
-  }
-  [[nodiscard]] bool contains(const std::string &name) const {
-    return impl.contains(name);
-  }
-  [[nodiscard]] size_t size() const { return impl.size(); }
   void unload_all() {
-    impl.unload_all();
-    impl.storage.clear();
-    impl.reset_handles();
+    NamedLibrary::unload_all();
     locations.clear();
   }
 
@@ -293,8 +284,10 @@ private:
 };
 
 SINGLETON_FWD(FontLibrary)
-struct FontLibrary {
+struct FontLibrary : asset_libraries_detail::NamedLibrary<Font> {
   SINGLETON(FontLibrary)
+  FontLibrary() : NamedLibrary(impl) {}
+  using NamedLibrary::get;
 
   bool load(const char *filename, const char *name, int size = 0) {
     if (!claim(name))
@@ -331,22 +324,6 @@ struct FontLibrary {
     return true;
   }
 
-  [[nodiscard]] Font &get(const std::string &name) { return impl.get(name); }
-  [[nodiscard]] const Font &get(const std::string &name) const {
-    return impl.get(name);
-  }
-  using Handle = Library<Font>::Handle;
-  [[nodiscard]] Handle intern(const std::string &name) {
-    return impl.intern(name);
-  }
-  [[nodiscard]] Font &get(Handle handle) { return impl.get(handle); }
-  [[nodiscard]] bool contains(Handle handle) const {
-    return impl.contains(handle);
-  }
-  [[nodiscard]] bool contains(const std::string &name) const {
-    return impl.contains(name);
-  }
-  [[nodiscard]] size_t size() const { return impl.size(); }
   void unload_all() {
     // The same face can sit under two names on sokol; unload it once.
     std::vector<Font> done;
