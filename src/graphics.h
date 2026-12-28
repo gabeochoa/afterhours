@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config.h"
+#include "core/system_timing.h"
 #include "graphics_common.h"
 #include "shader_failures.h"
 #include "window_helpers.h"
@@ -200,7 +201,14 @@ inline void clear_backend_log_route() {}
 
 inline void begin_drawing() { PlatformAPI::begin_drawing(); }
 inline void end_drawing() {
-  PlatformAPI::end_drawing();
+  {
+#if AFTERHOURS_ENABLE_PROFILING
+    profiling::detail::TimingScope present(
+        "present", SystemPhase::Render,
+        profiling::detail::TimingKind::Present);
+#endif
+    PlatformAPI::end_drawing();
+  }
   mouse_edges::close_frame();
 }
 inline void clear_background(::afterhours::ColorLike auto c) {

@@ -35,6 +35,8 @@ struct PerfProvider {
     std::function<std::optional<float>()> get_p99_ms;
     // Return top profile entries (already sorted or unsorted; handler sorts).
     std::function<std::vector<PerfEntry>(int)> top_entries;
+    // Builtin snapshot only; a custom provider leaves it empty.
+    std::function<std::optional<profiling::Snapshot>()> snapshot;
 };
 
 inline PerfProvider &provider() {
@@ -77,6 +79,10 @@ inline void enable() {
         if (count > 0 && out.size() > static_cast<std::size_t>(count)) out.resize(count);
         return out;
     };
+    p.snapshot = []() -> std::optional<profiling::Snapshot> {
+        auto snapshot = profiling::default_collector().snapshot();
+        return snapshot.frames ? std::optional(snapshot) : std::nullopt;
+    };
     set_provider(std::move(p));
 }
 
@@ -110,13 +116,21 @@ inline const char *phase_name(SystemPhase phase) {
 
 inline std::string snapshot_json(const profiling::Snapshot &snapshot) {
     std::ostringstream out;
+    const profiling::FrameBreakdown last =
+        snapshot.breakdown.empty() ? profiling::FrameBreakdown{}
+                                   : snapshot.breakdown.back();
     out << std::format(
         "{{\"frames\":{},\"fps\":{:.3f},\"average_frame_ms\":{:.3f},"
         "\"p50_ms\":{:.3f},\"p95_ms\":{:.3f},\"p99_ms\":{:.3f},"
-        "\"dropped_system_samples\":{},\"systems\":[",
+        "\"dropped_system_samples\":{},\"average_systems_ms\":{:.3f},"
+        "\"average_present_ms\":{:.3f},\"average_outside_ms\":{:.3f},"
+        "\"last_breakdown\":{{\"frame_ms\":{:.3f},\"systems_ms\":{:.3f},"
+        "\"present_ms\":{:.3f},\"outside_ms\":{:.3f}}},\"systems\":[",
         snapshot.frames, snapshot.fps, snapshot.average_frame_ms,
         snapshot.p50_ms, snapshot.p95_ms, snapshot.p99_ms,
-        snapshot.dropped_system_samples);
+        snapshot.dropped_system_samples, snapshot.average_systems_ms,
+        snapshot.average_present_ms, snapshot.average_outside_ms,
+        last.frame_ms, last.systems_ms, last.present_ms, last.outside_ms);
     bool first = true;
     for (const auto &sample : snapshot.systems) {
         if (!first) out << ',';
@@ -201,6 +215,14 @@ struct HandleDumpProfileCommand : System<PendingE2ECommand> {
         if (p.get_p99_ms) {
             std::optional<float> p99 = p.get_p99_ms();
             if (p99) log_info("P99 frame time: {:.2f}ms", *p99);
+        }
+        if (p.snapshot) {
+            if (const auto snapshot = p.snapshot())
+                log_info("Frame split (avg): {:.2f}ms systems, {:.2f}ms "
+                         "present, {:.2f}ms outside systems",
+                         snapshot->average_systems_ms,
+                         snapshot->average_present_ms,
+                         snapshot->average_outside_ms);
         }
         log_info("--- Top {} systems by avg time ---", entries.size());
         for (const PerfEntry &e : entries) {

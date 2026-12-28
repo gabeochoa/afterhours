@@ -18,6 +18,9 @@ inline void set_running_system(const char *name) {
 }
 inline const char *running_system() { return detail::running_system(); }
 } // namespace crash
+
+// Here, not system.h, so graphics can time present without the ECS.
+enum struct SystemPhase { Update, FixedUpdate, Render };
 } // namespace afterhours
 
 #if AFTERHOURS_ENABLE_PROFILING
@@ -27,10 +30,11 @@ inline const char *running_system() { return detail::running_system(); }
 #include <string_view>
 
 namespace afterhours {
-enum struct SystemPhase;
 namespace profiling::detail {
 using Clock = std::chrono::steady_clock;
-using Callback = void (*)(void *, std::string_view, SystemPhase, double, int);
+enum struct TimingKind { Scope, Present };
+using Callback = void (*)(void *, std::string_view, SystemPhase, double, int,
+                          TimingKind, int);
 struct Observer {
     std::uint64_t token = 0;
     void *context = nullptr;
@@ -39,6 +43,8 @@ struct Observer {
 inline thread_local std::array<Observer, 8> observers{};
 inline thread_local std::uint64_t next_token = 1;
 inline thread_local std::size_t observer_count = 0;
+// Only depth 0 accounts for frame time; nested zones would double-count.
+inline thread_local int scope_depth = 0;
 inline std::uint64_t subscribe(void *context, Callback callback) {
     for (auto &observer : observers) {
         if (observer.token) continue;
@@ -63,22 +69,30 @@ struct TimingScope {
     std::string_view name;
     SystemPhase phase;
     int entity_count = 0;
+    TimingKind kind = TimingKind::Scope;
+    int depth = 0;
     bool active = false;
-    TimingScope(std::string_view label, SystemPhase p) : name(label), phase(p) {
+    TimingScope(std::string_view label, SystemPhase p,
+                TimingKind k = TimingKind::Scope)
+        : name(label), phase(p), kind(k) {
         if (!observer_count) return;
         for (std::size_t i = 0; i < observers.size(); ++i) {
             tokens[i] = observers[i].token;
             active |= tokens[i] != 0;
         }
-        if (active) start = Clock::now();
+        if (!active) return;
+        depth = scope_depth++;
+        start = Clock::now();
     }
     ~TimingScope() {
         if (!active) return;
         const double elapsed = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        --scope_depth;
         for (std::size_t i = 0; i < observers.size(); ++i) {
             const auto observer = observers[i];
             if (!tokens[i] || observer.token != tokens[i]) continue;
-            observer.callback(observer.context, name, phase, elapsed, entity_count);
+            observer.callback(observer.context, name, phase, elapsed,
+                              entity_count, kind, depth);
         }
     }
     TimingScope(const TimingScope &) = delete;
