@@ -2,9 +2,9 @@
 
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <string>
 
+#include "../files.h"
 #include "../profiling.h"
 #include "console.h"
 
@@ -97,13 +97,7 @@ inline bool register_profiling_commands(
                    "nothing to export",
                    false};
          const std::filesystem::path path(args[0]);
-         std::error_code ec;
-         if (!path.parent_path().empty())
-           std::filesystem::create_directories(path.parent_path(), ec);
-         std::ofstream out(path, std::ios::binary | std::ios::trunc);
-         out << collapsed;
-         out.close();
-         if (!out)
+         if (!files::write_string_atomic(path, collapsed))
            return {"could not write " + path.string(), false};
          return {std::format("wrote {} ({} frames)", path.string(),
                              snapshot.frames)};
