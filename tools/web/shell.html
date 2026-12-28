@@ -59,6 +59,42 @@
       e.preventDefault();
     }, false);
 
+    // Wrap AudioContext pre-game: miniaudio misses keyboard gestures.
+    var audioContexts = [];
+    (function trackAudioContexts() {
+      var NativeAC = window.AudioContext || window.webkitAudioContext;
+      if (!NativeAC) return;
+      function TrackedAudioContext() {
+        var ctx = new (Function.prototype.bind.apply(
+          NativeAC, [null].concat(Array.prototype.slice.call(arguments))))();
+        audioContexts.push(ctx);
+        return ctx;
+      }
+      TrackedAudioContext.prototype = NativeAC.prototype;
+      if (window.AudioContext) window.AudioContext = TrackedAudioContext;
+      if (window.webkitAudioContext) window.webkitAudioContext = TrackedAudioContext;
+    })();
+
+    function resumeAudioContexts() {
+      for (var i = audioContexts.length - 1; i >= 0; i--) {
+        var ctx = audioContexts[i];
+        if (!ctx || ctx.state === 'closed') {
+          audioContexts.splice(i, 1);
+          continue;
+        }
+        // Safari interrupted as well as suspended.
+        if (ctx.state !== 'running') {
+          var resumed = ctx.resume();
+          if (resumed && resumed.catch) resumed.catch(function () {});
+        }
+      }
+    }
+    // Passive, or touchstart stalls mobile tapping.
+    ['keydown', 'pointerdown', 'touchstart'].forEach(function (type) {
+      window.addEventListener(type, resumeAudioContexts,
+                              { capture: true, passive: true });
+    });
+
     function enterBrowserFullscreen() {
       var el = document.documentElement;
       var req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
@@ -78,6 +114,10 @@
       // Browsers require a user gesture — pendingFullscreen is fulfilled below.
       requestFullscreen: function (/*lockPointer, resizeCanvas*/) {
         enterBrowserFullscreen();
+      },
+      // Embedded games do not start focused; tabindex=-1 keeps tab order.
+      onRuntimeInitialized: function () {
+        canvas.focus();
       },
       setStatus: function (text) {
         if (!Module.setStatus.last) Module.setStatus.last = { time: Date.now(), text: '' };
@@ -117,6 +157,20 @@
       }
       fulfillPendingFullscreen();
     }, true);
+
+    // Game-focused scroll keys only; Tab always leaves.
+    var SCROLL_KEYS = { Space: true, ArrowUp: true, ArrowDown: true,
+                        ArrowLeft: true, ArrowRight: true };
+    window.addEventListener('keydown', function (e) {
+      var target = e.target;
+      if (target && target !== canvas && target !== document.body &&
+          target !== document.documentElement) return;
+      var code = e.code || (e.key === ' ' || e.key === 'Spacebar'
+                              ? 'Space' : e.key);
+      if (SCROLL_KEYS[code]) e.preventDefault();
+    }, { capture: true, passive: false });
+
+    canvas.addEventListener('pointerdown', function () { canvas.focus(); });
 
     Module.setStatus('Loading…');
     // Audio ScriptProcessorNode glitches should not repaint the loading overlay.

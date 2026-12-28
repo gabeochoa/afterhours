@@ -797,6 +797,13 @@ struct HasScrollView : BaseComponent {
   std::optional<ColorType> scrollbar_thumb_color;
 };
 
+// Near edge wins; parent-sized axis never sticks.
+struct HasSticky : BaseComponent {
+  bool top = false, bottom = false, left = false, right = false;
+  float top_offset = 0.f, bottom_offset = 0.f, left_offset = 0.f,
+        right_offset = 0.f;
+};
+
 // Retained row geometry for a measured virtual_list (hanabi #420). The
 // prefix is summed once and kept on the list entity; height_of is re-asked
 // only for the dirty range, because asking is the expensive part (it wraps
