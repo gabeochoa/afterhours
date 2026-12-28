@@ -517,11 +517,19 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
 
   const Theme &theme = ctx.theme;
 
-  // Dimensions — declared early so label width can reference track_w
-  constexpr float track_w = 52.0f, track_h = 28.0f;
-  constexpr float pad = 4.0f;
-  constexpr float knob_sz = track_h - pad * 2.0f;          // 20px
-  constexpr float travel = track_w - knob_sz - pad * 2.0f; // 24px
+  // config.size is the row, not the track; the style sizes the track.
+  const ToggleStyle style = config.toggle_style.value_or(ToggleStyle{});
+  const float track_h =
+      std::isfinite(style.track_h) ? std::max(8.0f, style.track_h) : 28.0f;
+  const float pad = std::isfinite(style.pad)
+                        ? std::clamp(style.pad, 0.0f, track_h * 0.5f - 1.0f)
+                        : 4.0f;
+  const float track_w =
+      std::isfinite(style.track_w) ? std::max(track_h, style.track_w) : 52.0f;
+  const float knob_sz = track_h - pad * 2.0f;
+  const float travel = track_w - knob_sz - pad * 2.0f;
+  const std::string part =
+      config.debug_name.empty() ? "toggle" : config.debug_name;
 
   // The label takes whatever the track leaves. This used to be computed by
   // hand as parent_width - track_w - padding, to dodge expand() resolving
@@ -531,7 +539,7 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
     // Reserve the label/track gap up front: expand() fills the remainder, so a
     // fixed right margin shrinks the label by that amount instead of the track.
     div(ctx, mk(entity),
-        ComponentConfig::inherit_from(config, "toggle_label")
+        ComponentConfig::inherit_from(config, part + "_label")
             .with_size(ComponentSize{expand(), config.size.y_axis})
             .with_margin(Margin{.right = pixels(8)})
             .with_label(label)
@@ -545,18 +553,22 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   // inside the capsule's rounded ends (centers coincide).
 
   // Colors — visible gray for OFF, accent for ON
-  Color track_off = colors::lerp(theme.font_muted,
-                                 colors::lighten(theme.background, 0.3f), 0.4f);
-  Color track_on = theme.accent;
-  Color track_color =
+  const Color track_off = style.track_off.value_or(colors::lerp(
+      theme.font_muted, colors::lighten(theme.background, 0.3f), 0.4f));
+  const Color track_on = style.track_on.value_or(theme.accent);
+  const Color track_color =
       colors::lerp(track_off, track_on, state.animation_progress);
+  const Color knob_color = colors::lerp(
+      style.knob_off.value_or(Color{255, 255, 255, 255}),
+      style.knob_on.value_or(Color{255, 255, 255, 255}),
+      state.animation_progress);
 
   // Track toggle — skip_hover_override keeps correct color on hover
   // Explicit zero padding prevents default Spacing::sm button padding
   // which would offset the absolute-positioned knob outside the capsule.
   auto track_btn = primitive::toggle_button(
       ctx, mk(entity),
-      ComponentConfig::inherit_from(config, "toggle_track")
+      ComponentConfig::inherit_from(config, part + "_track")
           .with_size(ComponentSize{pixels(track_w), pixels(track_h)})
           .with_padding(Padding{.top = pixels(0),
                                 .left = pixels(0),
@@ -564,7 +576,7 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
                                 .right = pixels(0)})
           .with_custom_background(track_color)
           .with_rounded_corners(RoundedCorners().all_round())
-          .with_roundness(0.5f)
+          .with_corner_radius(track_h * 0.5f)
           .with_self_align(SelfAlign::Center),
       state.on);
   track_btn.ent().template addComponentIfMissing<InFocusCluster>();
@@ -575,13 +587,13 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   if (config.toggle_on_indicator.has_value())
     div(ctx, mk(track_btn.ent(), 10),
         ComponentConfig{}
-            .with_debug_name("toggle_on_indicator")
+            .with_debug_name(part + "_on_indicator")
             .with_size(ComponentSize{pixels(track_w / 2.0f - pad),
                                      pixels(track_h - pad * 2.0f)})
             .with_absolute_position()
             .with_translate(pixels(pad + 1.0f), pixels(pad))
             .with_label(config.toggle_on_indicator.value())
-            .with_font_size(pixels(14.f))
+            .with_font_size(pixels(track_h * 0.5f))
             .with_custom_text_color(Color{255, 255, 255, 200})
             .with_alignment(TextAlignment::Center)
             .with_skip_tabbing(true));
@@ -589,27 +601,26 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   if (config.toggle_off_indicator.has_value())
     div(ctx, mk(track_btn.ent(), 11),
         ComponentConfig{}
-            .with_debug_name("toggle_off_indicator")
+            .with_debug_name(part + "_off_indicator")
             .with_size(ComponentSize{pixels(track_w / 2.0f - pad),
                                      pixels(track_h - pad * 2.0f)})
             .with_absolute_position()
             .with_translate(pixels(track_w / 2.0f), pixels(pad))
             .with_label(config.toggle_off_indicator.value())
-            .with_font_size(pixels(12.f))
+            .with_font_size(pixels(track_h * 12.f / 28.f))
             .with_custom_text_color(Color{255, 255, 255, 160})
             .with_alignment(TextAlignment::Center)
             .with_skip_tabbing(true));
 
-  // Knob — white circle with subtle dark border for visibility
   float knob_x = pad + travel * state.animation_progress;
   div(ctx, mk(track_btn.ent()),
       ComponentConfig{}
-          .with_debug_name("toggle_knob")
+          .with_debug_name(part + "_knob")
           .with_size(ComponentSize{pixels(knob_sz), pixels(knob_sz)})
           .with_absolute_position()
           .with_translate(pixels(knob_x), pixels(pad))
-          .with_custom_background(Color{255, 255, 255, 255})
-          .with_border(Color{0, 0, 0, 40}, 1.0f)
+          .with_custom_background(knob_color)
+          .with_border(style.knob_border.value_or(Color{0, 0, 0, 40}), 1.0f)
           .with_rounded_corners(RoundedCorners().all_round())
           .with_roundness(1.0f)
           .with_skip_tabbing(true));

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <variant>
@@ -299,6 +300,15 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
       auto toggle_cfg = ComponentConfig{}
                             .with_size(ComponentSize{children(), children()})
                             .with_margin(Margin{.right = pixels(4)})
+                            .with_toggle_style(ToggleStyle{
+                                .track_w = row_config.toggle_track_width,
+                                .track_h = row_config.toggle_track_height,
+                                .pad = std::max(
+                                    0.f, (row_config.toggle_track_height -
+                                          row_config.toggle_knob_size) *
+                                             0.5f),
+                                .track_on = row_config.toggle_on_color,
+                                .track_off = row_config.toggle_off_color})
                             .with_debug_name("setting_row_toggle");
 
       // Apply user override if provided
