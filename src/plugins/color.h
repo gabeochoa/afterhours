@@ -187,6 +187,10 @@ static Color opacity_pct(const Color &color, const float percentage) {
   return transparentColor;
 }
 
+static bool same_color(Color a, Color b) {
+  return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
 // Additional color utility functions
 static Color get_opposite(const Color &color) {
   Color opposite;

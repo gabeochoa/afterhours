@@ -637,16 +637,13 @@ struct TextSpan {
 };
 
 inline bool operator==(const TextSpan &a, const TextSpan &b) {
-  const auto same_color = [](Color x, Color y) {
-    return x.r == y.r && x.g == y.g && x.b == y.b && x.a == y.a;
-  };
-  return a.text == b.text && same_color(a.color, b.color) &&
+  return a.text == b.text && colors::same_color(a.color, b.color) &&
          a.weight == b.weight && a.object == b.object &&
          a.underline == b.underline && a.strikethrough == b.strikethrough &&
          a.baseline == b.baseline &&
          a.decoration_color.has_value() == b.decoration_color.has_value() &&
          (!a.decoration_color ||
-          same_color(*a.decoration_color, *b.decoration_color));
+          colors::same_color(*a.decoration_color, *b.decoration_color));
 }
 
 struct HasThemeSnapshot : BaseComponent {

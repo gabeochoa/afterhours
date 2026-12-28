@@ -159,10 +159,6 @@ bool hex_field(HasUIContext auto &ctx, EntityParent row_pair,
   return true;
 }
 
-inline bool same_color(Color a, Color b) {
-  return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
-}
-
 // Whether this frame's anchor click should toggle a swatch popover.
 // The press half of a closing click is the popover's outside-press
 // dismissal. Without remembering which side of it we were on, the
@@ -298,7 +294,7 @@ inline bool preset_panel(HasUIContext auto &ctx, EntityParent body_pair,
                       .with_corner_radius(4.f)
                       .with_tooltip(
                           "#" + colors::to_hex_string(preset, preset.a < 255));
-      if (same_color(preset, value))
+      if (colors::same_color(preset, value))
         chip.with_border(focus_color, std::max(1.f, item_h * 0.06f));
       if (preset.a < 255) {
         const Color dark = ctx.theme.from_usage(Theme::Usage::Background);
@@ -311,7 +307,7 @@ inline bool preset_panel(HasUIContext auto &ctx, EntityParent body_pair,
       if (ctx.was_hot(chip_result.id()))
         state.hover_preview = preset;
       if (chip_result) {
-        if (!same_color(preset, value))
+        if (!colors::same_color(preset, value))
           changed = true;
         value = preset;
         picked = true;
@@ -348,7 +344,7 @@ inline HasColorSwatchState *editor_state(EntityID id) {
 }
 
 inline void set_editor_pending(HasColorSwatchState &state, Color next) {
-  if (same_color(next, state.editor_value))
+  if (colors::same_color(next, state.editor_value))
     return;
   state.editor_value = next;
   state.editor_changed = true;
@@ -447,7 +443,7 @@ inline bool editor_vertical_keys(HasUIContext auto &ctx,
   colors::HSV hsv = colors::to_hsv(state.editor_value);
   hsv.v = std::clamp(hsv.v + dv, 0.f, 1.f);
   const Color next = colors::from_hsv(hsv, state.editor_value.a);
-  if (same_color(next, state.editor_value))
+  if (colors::same_color(next, state.editor_value))
     return false;
   state.editor_value = next;
   return true;
@@ -516,12 +512,12 @@ inline bool editor_panel(HasUIContext auto &ctx, EntityParent body_pair,
     state.editor_tracking = true;
   }
   if (state.editor_changed) {
-    if (!same_color(state.editor_value, value)) {
+    if (!colors::same_color(state.editor_value, value)) {
       value = state.editor_value;
       changed = true;
     }
     state.editor_changed = false;
-  } else if (!same_color(state.editor_value, value)) {
+  } else if (!colors::same_color(state.editor_value, value)) {
     state.editor_value = value;
   }
   if (editor_vertical_keys(ctx, state)) {
