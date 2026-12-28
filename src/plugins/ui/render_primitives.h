@@ -247,9 +247,9 @@ struct RenderPrimitive {
       float rot_center_y; // Rotation center Y (component center)
       // Optional stroke/shadow data
       bool has_stroke;
+      bool has_shadow;
       float stroke_thickness;
       Color stroke_color;
-      bool has_shadow;
       float shadow_offset_x;
       float shadow_offset_y;
       Color shadow_color;
@@ -270,9 +270,9 @@ struct RenderPrimitive {
       float rot_center_x;
       float rot_center_y;
       bool has_stroke;
+      bool has_shadow;
       float stroke_thickness;
       Color stroke_color;
-      bool has_shadow;
       float shadow_offset_x;
       float shadow_offset_y;
       Color shadow_color;
