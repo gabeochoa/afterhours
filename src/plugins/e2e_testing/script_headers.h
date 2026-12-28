@@ -29,6 +29,8 @@ struct ScriptHeaders {
     std::vector<std::string> flags;
     std::vector<std::string> requirements;
     std::string batch;
+    // One word after `# spawn:`; more words are a process.
+    std::string spawn_location;
     std::vector<SpawnSpec> spawns;
     std::vector<WaitForLogSpec> wait_for_logs;
     std::vector<std::string> errors;
@@ -153,9 +155,11 @@ inline ScriptHeaders parse_script_headers_text(const std::string &text) {
             auto words = split_shell_words(value, &error);
             if (!error.empty()) {
                 headers.errors.push_back(where + " " + error);
-            } else if (words.size() < 2) {
+            } else if (words.empty()) {
                 headers.errors.push_back(where +
-                                         " expected '<label> <command...>'");
+                                         " expected a place or a command");
+            } else if (words.size() == 1) {
+                headers.spawn_location = words[0];
             } else {
                 SpawnSpec spec;
                 spec.label = words[0];
