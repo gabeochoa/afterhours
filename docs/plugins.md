@@ -266,3 +266,18 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Stream decoders
+
+`src/plugins/stream_decoders.h`: `SSEDecoder`, `ContentLengthDecoder`, and `NewlineDecoder` take `feed(bytes)`, yield whole `next()` messages, hold partials, and make malformed/oversized input a sticky error.
+
+```cpp
+stream::SSEDecoder decoder;
+while (auto bytes = read_somehow()) {
+  decoder.feed(*bytes);
+  while (auto event = decoder.next())
+    handle(event->type, event->data);
+}
+```
+
+SSE keeps type/id/retry and ignores heartbeats. Content-Length is LSP framing with `frame_content_length`; newline matches MCP. `ReconnectPolicy` is bounded deterministic backoff, server retry replacing first delay. No transport.

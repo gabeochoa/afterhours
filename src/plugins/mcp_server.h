@@ -23,6 +23,7 @@
 #include "json.h"
 
 #include "key_codes.h"
+#include "stream_decoders.h"
 
 namespace afterhours {
 namespace mcp {
@@ -43,7 +44,7 @@ namespace detail {
 inline MCPConfig g_config;
 inline bool g_initialized = false;
 inline bool g_exit_requested = false;
-inline std::string g_input_buffer;
+inline stream::NewlineDecoder g_input;
 inline int g_stdout_fd = -1; // Can be set to use a different fd for output
 
 inline std::string base64_encode(const std::vector<uint8_t> &data) {
@@ -409,25 +410,14 @@ inline void update() {
     return;
   }
 
-  std::string new_data = detail::read_stdin_nonblocking();
-  if (!new_data.empty()) {
-    detail::g_input_buffer += new_data;
-  }
-
-  size_t pos;
-  while ((pos = detail::g_input_buffer.find('\n')) != std::string::npos) {
-    std::string message = detail::g_input_buffer.substr(0, pos);
-    detail::g_input_buffer = detail::g_input_buffer.substr(pos + 1);
-
-    if (!message.empty()) {
-      detail::process_message(message);
-    }
-  }
+  detail::g_input.feed(detail::read_stdin_nonblocking());
+  while (auto message = detail::g_input.next())
+    detail::process_message(*message);
 }
 
 inline void shutdown() {
   detail::g_initialized = false;
-  detail::g_input_buffer.clear();
+  detail::g_input = stream::NewlineDecoder{};
 }
 
 inline bool exit_requested() { return detail::g_exit_requested; }
