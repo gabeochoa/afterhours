@@ -1,10 +1,8 @@
 #pragma once
 
-
 #include "config.h"
 
 #include <concepts>
-#include <cstdarg>
 #include <cstdint>
 #include <string>
 
@@ -78,9 +76,6 @@ struct RenderTextureType {
   // Logical coords; uniform both axes.
   int scale = 1;
 };
-struct ShaderType {
-  uint32_t id = 0;
-};
 }
 
 #elif defined(AFTER_HOURS_USE_PSX)
@@ -91,24 +86,21 @@ struct RenderTextureType {
   int height = 0;
   uint64_t budget_id = 0;
 };
-struct ShaderType {
-  uint32_t id = 0;
-};
 }
 
 #else
 
 namespace afterhours::graphics {
 struct RenderTextureType {};
-struct ShaderType {
-  uint32_t id = 0;
-};
 }
 
 #endif
 
 #ifndef AFTER_HOURS_USE_RAYLIB
 namespace afterhours::graphics {
+struct ShaderType {
+  uint32_t id = 0;
+};
 struct CameraVec2 {
   float x, y;
 };
