@@ -111,9 +111,11 @@ struct KeyHold {
   float remaining = 0.0f;
 };
 // Drained destructively by pop_key_pressed, like GetKeyPressed.
+// Entries die at the reset after their visible frame, read or not.
+inline uint64_t frame_index = 0;
 struct QueuedPress {
   int key = 0;
-  int delay = 1;
+  uint64_t visible_frame = 0;
 };
 inline std::queue<QueuedPress> key_press_queue{};
 inline KeyHold key_hold;
@@ -144,7 +146,7 @@ inline void set_key_down(int key) {
     detail::synthetic_keys[key] = true;
     detail::synthetic_press_count[key]++;
     detail::synthetic_press_delay[key] = 1;
-    detail::key_press_queue.push({key, 1});
+    detail::key_press_queue.push({key, detail::frame_index + 1});
     detail::synthetic_press_read[key] = false;
   }
 }
@@ -201,12 +203,14 @@ inline bool consume_press(int key) {
 /// Pop the next mature injected key press, or 0 when none is ready.
 inline int pop_key_pressed() {
   auto &q = detail::key_press_queue;
-  if (q.empty() || q.front().delay > 0)
+  if (q.empty() || q.front().visible_frame > detail::frame_index)
     return 0;
   int key = q.front().key;
   q.pop();
   return key;
 }
+
+inline std::size_t queued_key_presses() { return detail::key_press_queue.size(); }
 
 inline bool consume_release(int key) {
   if (key < 0 || key >= 512)
@@ -516,15 +520,10 @@ inline void reset_frame() {
         pad.down[b] = false;
     }
   }
-  std::queue<detail::QueuedPress> matured;
-  while (!detail::key_press_queue.empty()) {
-    detail::QueuedPress p = detail::key_press_queue.front();
+  ++detail::frame_index;
+  while (!detail::key_press_queue.empty() &&
+         detail::key_press_queue.front().visible_frame < detail::frame_index)
     detail::key_press_queue.pop();
-    if (p.delay > 0)
-      p.delay--;
-    matured.push(p);
-  }
-  detail::key_press_queue = std::move(matured);
 }
 
 inline std::vector<std::string> take_unread_presses() {
@@ -541,6 +540,7 @@ inline void reset_all() {
   detail::synthetic_release_count.fill(0);
   detail::synthetic_release_delay.fill(0);
   std::queue<detail::QueuedPress>().swap(detail::key_press_queue);
+  detail::frame_index = 0;
   detail::synthetic_press_read.fill(false);
   detail::unread_presses.clear();
   detail::mouse = {};
