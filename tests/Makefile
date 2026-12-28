@@ -478,6 +478,7 @@ lighting_zones_test \
 	text_input_test \
 	text_input_on_submit_test \
 	toast_test \
+	notification_queue_test \
 	text_wrap_test \
 	inline_objects_test \
 	label_word_wrap_test \
@@ -591,6 +592,7 @@ RAYLIB_TESTS := \
 	resize_render_target_test \
 	triangle_winding_test \
 	bug_note_test \
+	notification_queue_test \
 	blur_shader_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \

@@ -197,4 +197,45 @@ TEST(hover_pauses_expiry_and_click_dismisses) {
   h.context().mouse.just_pressed = false;
 }
 
+TEST(queue_renderer_mirrors_the_notification_queue) {
+  ui_test::ImmTestHarness h;
+  notifications::Queue queue(2);
+  const auto comms = queue.post({.sender = "COMMS",
+                                 .lines = {"Signal weak."},
+                                 .key = "comms",
+                                 .duration = 0.f});
+  const auto system = queue.post("SYSTEM", "Scanner ready", 8.f);
+  toast::QueueRenderer renderer;
+  renderer.sync(h.context(), queue);
+  EntityHelper::merge_entity_arrays();
+  CHECK(renderer.entity_for(comms).has_value());
+  CHECK(renderer.entity_for(system).has_value());
+  const auto comms_entity = renderer.entity_for(comms);
+  CHECK(comms_entity.has_value());
+
+  queue.update(2.f);
+  renderer.sync(h.context(), queue);
+  auto &entity = EntityHelper::getEntityForIDEnforce(*comms_entity);
+  toast::ToastUpdateSystem update;
+  update.for_each_with(entity, entity.get<toast::Toast>(), 5.f);
+  CHECK_APPROX(entity.get<toast::Toast>().elapsed, 2.f);
+  CHECK(entity.get<toast::Toast>().message == "COMMS: Signal weak.");
+
+  queue.post({.sender = "COMMS",
+              .lines = {"MAYDAY", "Ball loose."},
+              .priority = 9,
+              .key = "comms",
+              .duration = 0.f});
+  renderer.sync(h.context(), queue);
+  CHECK(renderer.entity_for(comms) == comms_entity);
+  CHECK(entity.get<toast::Toast>().message == "COMMS: MAYDAY Ball loose.");
+  CHECK_APPROX(entity.get<toast::Toast>().elapsed, 0.f);
+
+  entity.get<toast::Toast>().dismiss();
+  renderer.sync(h.context(), queue);
+  CHECK(queue.find(comms) == nullptr);
+  CHECK(!renderer.entity_for(comms).has_value());
+  CHECK(entity.cleanup);
+}
+
 int main() { return ui_test::run_registered_tests("toast"); }
