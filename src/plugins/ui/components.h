@@ -318,6 +318,19 @@ inline float resolve_roundness(const std::optional<float> &radius_px,
   return std::clamp(2.f * radius_px.value() / shorter, 0.f, 1.f);
 }
 
+/// Unset fields read the theme; sizes are pixels.
+struct TooltipStyle {
+  std::optional<float> corner_radius;
+  std::optional<std::bitset<4>> rounded_corners;
+  std::optional<int> segments;
+  std::optional<Color> background;
+  // Unset: readable against the resolved background.
+  std::optional<Color> text;
+  std::optional<Color> border;
+  // Unset: hairline; 0: no border.
+  std::optional<float> border_thickness;
+};
+
 struct HasImage : BaseComponent {
   afterhours::texture_manager::Texture texture;
   std::optional<afterhours::texture_manager::Rectangle> source_rect;
