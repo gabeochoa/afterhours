@@ -1,8 +1,5 @@
 #pragma once
 
-#include <cstdlib>
-
-#include "../type_name.h"
 #include "entity_helper.h"
 
 namespace afterhours {
@@ -29,41 +26,24 @@ template <typename T> struct CachedSingleton {
     return e ? &const_cast<Entity *>(e)->get<T>() : nullptr;
   }
 
+  // The miss goes through get_singleton_cmp_enforce, which logs and aborts.
   [[nodiscard]] T &enforce() {
     if (T *p = get())
       return *p;
-    log_error("CachedSingleton::enforce: Missing required singleton {}",
-              type_name<T>());
-    std::abort();
+    return EntityHelper::get_singleton_cmp_enforce<T>();
   }
 
   [[nodiscard]] const T &enforce() const {
     if (const T *p = get())
       return *p;
-    log_error("CachedSingleton::enforce: Missing required singleton {}",
-              type_name<T>());
-    std::abort();
+    return EntityHelper::get_singleton_cmp_enforce<T>();
   }
 
   void reset() { handle = EntityHandle::invalid(); }
   [[nodiscard]] bool valid() const { return handle.is_valid(); }
 
 private:
-  Entity *lookup() {
-    if (handle.is_valid()) {
-      OptEntity e = EntityHelper::resolve(handle);
-      if (e && e->has<T>())
-        return &e.asE();
-      handle = EntityHandle::invalid();
-    }
-    RefEntity ent = EntityHelper::get_singleton<T>();
-    if (!ent.get().has<T>())
-      return nullptr;
-    const EntityHandle h = EntityHelper::handle_for(ent.get());
-    if (h.is_valid())
-      handle = h;
-    return &ent.get();
-  }
+  Entity *lookup() { return const_cast<Entity *>(lookup_const()); }
 
   const Entity *lookup_const() const {
     if (handle.is_valid()) {
