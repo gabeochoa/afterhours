@@ -322,6 +322,7 @@ lighting_zones_test \
 	files_resource_path_test \
 	files_cache_path_test \
 	files_documents_test \
+	sago_two_tu_test \
 	capture_test \
 	capture_perf_test \
 	capture_async_test \
@@ -775,6 +776,7 @@ $(OUT)/files_e2e_temp_roots_test: ../src/plugins/files.cpp
 $(OUT)/files_e2e_tmpdir_env_test: ../src/plugins/files.cpp
 $(OUT)/files_cache_path_test: ../src/plugins/files.cpp
 $(OUT)/files_documents_test: ../src/plugins/files.cpp
+$(OUT)/sago_two_tu_test: sago_two_tu_other.cpp ../src/plugins/files.cpp
 $(OUT)/bundle_test: ../src/plugins/files.cpp
 $(OUT)/file_watcher_test: ../src/plugins/file_watcher.cpp
 
