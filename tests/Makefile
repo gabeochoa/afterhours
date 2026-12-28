@@ -174,6 +174,8 @@ ALL_TESTS := \
 	clipboard_test \
 	native_dialogs_test \
 	native_dialogs_async_test \
+	gamepad_bindings_test \
+	gamepad_bindings_raylib_test \
 	input_binding_codec_test \
 	input_prompts_test \
 	input_device_activity_test \
@@ -503,6 +505,7 @@ ALL_TESTS += render_capture_metal_test
 ALL_TESTS += triangle_winding_metal_test
 ALL_TESTS += image_metal_test
 ALL_TESTS += texture_usable_metal_test
+ALL_TESTS += gamepad_bindings_sokol_test
 # Sokol is Metal here, so macOS-only; renders headless, no window.
 ALL_TESTS += sokol_blend_test
 ALL_TESTS += sokol_capture_test
@@ -973,6 +976,12 @@ $(OUT)/texture_usable_metal_test: texture_usable_test.cpp ../examples/web/sokol_
 
 $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/gamepad_bindings_test: CXXFLAGS_T += -DAFTER_HOURS_USE_NONE
+$(OUT)/gamepad_bindings_raylib_test: gamepad_bindings_test.cpp
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+$(OUT)/gamepad_bindings_sokol_test: gamepad_bindings_test.cpp ../examples/web/sokol_impl.cc
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
 
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
