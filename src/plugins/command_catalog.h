@@ -12,6 +12,7 @@
 
 #include "command_picker/picker.h"
 #include "input_prompts.h"
+#include "tunable.h"
 
 namespace afterhours::command_catalog {
 
@@ -30,13 +31,6 @@ template <typename Id> struct CommandSpec {
 };
 
 namespace detail {
-
-inline std::string fold(std::string_view text) {
-  std::string out(text);
-  for (char &c : out)
-    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-  return out;
-}
 
 inline bool word_prefix(std::string_view text, std::string_view query) {
   if (query.empty()) return false;
@@ -196,27 +190,26 @@ template <typename Id> class CommandCatalog {
   }
 
   std::vector<Id> search(std::string_view raw_query) const {
-    std::string query = detail::fold(raw_query);
-    const size_t first = query.find_first_not_of(" \t");
-    if (first == std::string::npos) {
+    const std::string lowered = developer::tunable_detail::lower(raw_query);
+    const std::string query(developer::tunable_detail::trim(lowered));
+    if (query.empty()) {
       std::vector<Id> all;
       for (const auto &spec : commands) all.push_back(spec.id);
       return all;
     }
-    query = query.substr(first, query.find_last_not_of(" \t") - first + 1);
     const auto contains = [&query](std::string_view text) {
-      return detail::fold(text).find(query) != std::string::npos;
+      return developer::tunable_detail::lower(text).find(query) != std::string::npos;
     };
     std::vector<std::pair<int, Id>> hits;
     for (const auto &spec : commands) {
-      const std::string label = detail::fold(spec.label);
+      const std::string label = developer::tunable_detail::lower(spec.label);
       int score = label == query ? 1000
                   : label.starts_with(query) ? 800
                   : detail::word_prefix(label, query) ? 600
                   : contains(spec.label) || contains(spec.key) ? 400
                   : 0;
       for (const auto &term : spec.search_terms)
-        score = std::max(score, detail::word_prefix(detail::fold(term), query)
+        score = std::max(score, detail::word_prefix(developer::tunable_detail::lower(term), query)
                                     ? 300
                                     : contains(term) ? 200 : 0);
       if (contains(spec.category)) score = std::max(score, 120);
