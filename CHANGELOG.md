@@ -570,7 +570,7 @@ Same behaviour, they just say so; expect a burst on first run. `with_font_weight
 
 ### Already works, despite the gap docs
 
-- **`with_roundness` is deprecated; `with_pill()` is the capsule.** 0.5 was a quarter-round corner, not a stadium. Use `with_pill()`, `with_corner_radius(px)`, or `with_roundness_fraction(r)`; old spelling draws the same. Toggle tracks become real capsules, so baselines change.
+The resolved layout tree is walkable (hanabi #74): `UIComponent::children` is emptied only at the start of the UI update, so a system registered after `register_after_ui_updates` (or after `ui::setup`), or any render system, sees this frame's full tree with laid-out rects. It is the app's UI-building systems, between the two, that see a tree still being rebuilt. Pinned in `setup_test`. Don't rebuild: styled spans wrap (hanabi #22), `\n` is a hard break (#24), ellipsis + `expand()` doesn't hang, `with_styled_label` gives multi-colour text, `with_font_tier` is deprecated for `with_font_size(FontSize::Small)`.
 
 ### Docs
 - **Native macOS desktop integration stays app-side** (`docs/macos-desktop.md`, linked from the README): the decision record for hanabi/floatinghotel's menu bar, status item, notifications, global hotkeys and deep links. The library grows no such API — both apps already ship working `.mm` bridges and none of it is testable headless. The guide lists the hooks a bridge actually uses (sokol's `sapp_macos_get_window`, `frame_loop::request_frame()`, an app-owned drain queue, `tools/mk_bundle.sh` for bundle id/URL schemes/entitlements), names hanabi's bridge as the copy-from reference, and corrects one stale assumption: there is no `jobs::Pool` in the library yet. No API change.
