@@ -1,7 +1,7 @@
 #include <cassert>
 #include <iostream>
 
-#include "../../../../src/ecs.h"
+#include <afterhours/src/ecs.h>
 #include "demo_tags.h"
 
 using namespace afterhours;

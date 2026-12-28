@@ -1,8 +1,8 @@
 #include <cstdio>
 #include <optional>
 
-#include "../../../../ah.h"
-#include "../../../../src/plugins/e2e_testing/perf_commands.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/e2e_testing/perf_commands.h>
 
 using namespace afterhours::testing::perf_commands;
 

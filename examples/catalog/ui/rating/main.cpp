@@ -4,9 +4,9 @@
 #define AFTER_HOURS_USE_NONE 1
 #endif
 
-#include "../../../../ah.h"
-#include "../../../../src/plugins/ui/component_init.h"
-#include "../../../../src/plugins/ui/imm_components.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/ui/component_init.h>
+#include <afterhours/src/plugins/ui/imm_components.h>
 
 #include <cstdio>
 #include <string_view>

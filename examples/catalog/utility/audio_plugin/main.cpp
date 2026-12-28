@@ -1,8 +1,8 @@
 #include <cstdio>
 #include <vector>
 
-#include "../../../../src/graphics.h"
-#include "../../../../src/plugins/sound_system.h"
+#include <afterhours/src/graphics.h>
+#include <afterhours/src/plugins/sound_system.h>
 
 namespace graphics = afterhours::graphics;
 using Audio = afterhours::sound_system;

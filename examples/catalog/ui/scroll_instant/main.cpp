@@ -2,8 +2,8 @@
 
 #include <cstdio>
 
-#include "../../../../src/plugins/animation/track.h"
-#include "../../../../src/plugins/ui/components.h"
+#include <afterhours/src/plugins/animation/track.h>
+#include <afterhours/src/plugins/ui/components.h>
 
 using afterhours::ui::HasScrollView;
 

@@ -1,7 +1,7 @@
 #include <iostream>
 #include <vector>
 
-#include "../../../../ah.h"
+#include <afterhours/ah.h>
 
 using namespace afterhours;
 

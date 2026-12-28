@@ -24,8 +24,8 @@
 #define AFTER_HOURS_EXAMPLE_UI
 #define AFTER_HOURS_EXAMPLE_GRAPHICS
 #include "../../../example_helper.h"
-#include "../../../../src/drawing_helpers.h"
-#include "../../../../src/plugins/autolayout.h"
+#include <afterhours/src/drawing_helpers.h>
+#include <afterhours/src/plugins/autolayout.h>
 
 using namespace afterhours;
 using namespace afterhours::examples;

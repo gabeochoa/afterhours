@@ -14,22 +14,22 @@
 #include <memory>
 #include <utility>
 
-#include "../ah.h"
+#include <afterhours/ah.h>
 
 #if defined(AFTER_HOURS_EXAMPLE_UI) && !defined(AFTER_HOURS_IMM_UI)
 #define AFTER_HOURS_IMM_UI
 #endif
 
 #ifdef AFTER_HOURS_EXAMPLE_GRAPHICS
-#include "../src/graphics.h"
+#include <afterhours/src/graphics.h>
 #endif
 
 #ifdef AFTER_HOURS_EXAMPLE_UI
-#include "../src/plugins/ui.h"
+#include <afterhours/src/plugins/ui.h>
 #endif
 
 #ifdef AFTER_HOURS_EXAMPLE_TEST_INPUT
-#include "../src/plugins/e2e_testing/platform_test_input.h"
+#include <afterhours/src/plugins/e2e_testing/platform_test_input.h>
 #endif
 
 #ifdef AFTER_HOURS_EXAMPLE_E2E
@@ -37,8 +37,8 @@
 #include <set>
 #include <string>
 
-#include "../src/plugins/e2e_testing/e2e_testing.h"
-#include "../src/plugins/e2e_testing/harness.h"
+#include <afterhours/src/plugins/e2e_testing/e2e_testing.h>
+#include <afterhours/src/plugins/e2e_testing/harness.h>
 #endif
 
 namespace afterhours::examples {

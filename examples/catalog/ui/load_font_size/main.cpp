@@ -1,9 +1,9 @@
 #include <cassert>
 #include <cstdio>
 
-#include "../../../../ah.h"
-#include "../../../../src/graphics.h"
-#include "../../../../src/plugins/ui/ui_core_components.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/graphics.h>
+#include <afterhours/src/plugins/ui/ui_core_components.h>
 
 using namespace afterhours;
 

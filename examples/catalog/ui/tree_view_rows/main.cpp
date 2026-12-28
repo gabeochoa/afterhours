@@ -4,7 +4,7 @@
 
 #define AFTER_HOURS_EXAMPLE_UI
 #include "../../../example_helper.h"
-#include "../../../../src/plugins/ui/tree_view.h"
+#include <afterhours/src/plugins/ui/tree_view.h>
 
 using namespace afterhours;
 using namespace afterhours::examples;

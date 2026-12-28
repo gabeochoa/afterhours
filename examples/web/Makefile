@@ -5,12 +5,13 @@
 #   make serve  - build web, then serve it on :8000
 #   make clean  - remove build artifacts
 #
-# Sokol targets WebGL natively, so `make web` is a single emcc invocation and
+# `make web` is one em++ invocation (emcc doesn't link libc++) and
 # needs nothing but the Emscripten SDK (see README).
 
-# <afterhours/...> lives under vendor/ ; <sokol/...>,<fontstash/...> under
-# vendor/afterhours/vendor/.
-INCLUDES := -isystem ../../.. -isystem ../../vendor
+AFTERHOURS_ROOT := $(realpath ../..)
+INCLUDE_ROOT := $(CURDIR)/.afh-include
+$(shell mkdir -p $(INCLUDE_ROOT) && ln -sfn $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours)
+INCLUDES := -isystem $(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor
 CXXFLAGS := -std=c++20
 
 # ---- Native build (macOS, Metal) --------------------------------------------
@@ -25,7 +26,7 @@ demo: main.cpp sokol_impl.cc
 
 # ---- Web build (Emscripten, WebGL2) -----------------------------------------
 web: main.cpp sokol_impl.cc
-	emcc $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL $(INCLUDES) main.cpp sokol_impl.cc \
+	em++ $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL $(INCLUDES) main.cpp sokol_impl.cc \
 	    -sUSE_WEBGL2=1 -sFULL_ES3=1 -sALLOW_MEMORY_GROWTH=1 -o index.html
 
 serve: web

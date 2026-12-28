@@ -1,7 +1,7 @@
 #include <cstdio>
 #include <string>
 
-#include "../../../../ah.h"
+#include <afterhours/ah.h>
 
 using namespace afterhours;
 

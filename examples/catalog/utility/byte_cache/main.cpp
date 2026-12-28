@@ -1,7 +1,7 @@
 #include <cstdio>
 #include <string>
 
-#include "../../../../src/byte_cache.h"
+#include <afterhours/src/byte_cache.h>
 
 int main() {
   using namespace afterhours;

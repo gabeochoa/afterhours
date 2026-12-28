@@ -4,8 +4,8 @@
 #include <string>
 #include <thread>
 
-#include "../../../../ah.h"
-#include "../../../../src/plugins/files.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/files.h>
 
 using afterhours::files;
 namespace fs = std::filesystem;

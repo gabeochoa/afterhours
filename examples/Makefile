@@ -40,7 +40,10 @@ endif
 # it as the sole afterhours root.
 AFTERHOURS_ROOT := $(realpath ..)
 INCLUDE_ROOT := $(CURDIR)/.afh-include
-$(shell mkdir -p $(INCLUDE_ROOT) && ln -sfn $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours)
+# Create once: relinking breaks parallel compiles.
+$(shell mkdir -p $(INCLUDE_ROOT); \
+    [ -L $(INCLUDE_ROOT)/afterhours ] || ln -s $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours 2>/dev/null; \
+    [ "$$(readlink $(INCLUDE_ROOT)/afterhours)" = "$(AFTERHOURS_ROOT)" ] || ln -sfn $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours)
 
 # -MD, not -MMD: afterhours headers arrive via -isystem, and -MMD omits system
 # headers by definition, which would leave them untracked. See tests/Makefile.

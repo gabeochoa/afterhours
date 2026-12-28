@@ -1,8 +1,8 @@
 #include <cassert>
 #include <cstdio>
 
-#include "../../../../ah.h"
-#include "../../../../src/font_helper.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/font_helper.h>
 
 int main(int, char **) {
   const afterhours::Font font{};

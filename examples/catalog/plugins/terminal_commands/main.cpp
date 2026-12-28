@@ -1,6 +1,6 @@
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY 1
-#include "../../../../src/plugins/e2e_testing/terminal_commands.h"
+#include <afterhours/src/plugins/e2e_testing/terminal_commands.h>
 
 #include <cassert>
 #include <cstdio>

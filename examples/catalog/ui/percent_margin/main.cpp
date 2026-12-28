@@ -3,8 +3,8 @@
 #include <memory>
 #include <vector>
 
-#include "../../../../ah.h"
-#include "../../../../src/plugins/autolayout.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/autolayout.h>
 
 using namespace afterhours;
 using namespace afterhours::ui;
