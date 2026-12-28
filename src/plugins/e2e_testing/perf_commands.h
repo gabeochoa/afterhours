@@ -35,6 +35,7 @@ struct PerfProvider {
     std::function<std::optional<float>()> get_p99_ms;
     // Return top profile entries (already sorted or unsorted; handler sorts).
     std::function<std::vector<PerfEntry>(int)> top_entries;
+    std::function<std::uint64_t()> frames_recorded;
 };
 
 inline PerfProvider &provider() {
@@ -43,7 +44,8 @@ inline PerfProvider &provider() {
 }
 
 inline void set_provider(PerfProvider p) {
-    if (provider().get_fps || provider().get_p99_ms || provider().top_entries)
+    if (provider().get_fps || provider().get_p99_ms || provider().top_entries ||
+        provider().frames_recorded)
         warn_once(0, "perf_commands::set_provider: overwriting an existing perf provider, the previous provider will be discarded");
     provider() = std::move(p);
 }
@@ -76,6 +78,9 @@ inline void enable() {
         std::sort(out.begin(), out.end(), [](const auto &a, const auto &b) { return a.ms > b.ms; });
         if (count > 0 && out.size() > static_cast<std::size_t>(count)) out.resize(count);
         return out;
+    };
+    p.frames_recorded = []() {
+        return profiling::default_collector().snapshot().frames;
     };
     set_provider(std::move(p));
 }
@@ -172,7 +177,8 @@ struct HandleDumpProfileCommand : System<PendingE2ECommand> {
                 profiling::default_collector().snapshot();
             if (!snapshot.frames) {
                 cmd.fail("dump_profile --json unavailable: no frames recorded "
-                         "(enable the builtin profile first)");
+                         "(enable the builtin profile and call end_frame() "
+                         "each frame)");
                 return;
             }
             log_info("{}", snapshot_json(snapshot));
@@ -183,6 +189,11 @@ struct HandleDumpProfileCommand : System<PendingE2ECommand> {
         PerfProvider &p = provider();
         if (!p.top_entries) {
             cmd.fail("dump_profile unavailable: no perf provider configured");
+            return;
+        }
+        if (p.frames_recorded && p.frames_recorded() == 0) {
+            cmd.fail("dump_profile unavailable: no frames recorded (enable "
+                     "the builtin profile and call end_frame() each frame)");
             return;
         }
 
