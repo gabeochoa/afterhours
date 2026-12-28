@@ -22,6 +22,7 @@ enum struct SettingRowControlType {
   Toggle,   // Boolean toggle switch (iOS style)
   Stepper,  // < value > arrows for cycling through options
   Slider,   // Inline slider for 0.0-1.0 values
+  Integer,  // Stepper over a signed range, without an option list
   Display,  // Read-only value display (no interaction)
   Dropdown, // Opens dropdown (future support)
 };
@@ -32,10 +33,17 @@ enum struct SettingRowControlType {
 /// - Stepper: pair<size_t*, vector<string>>
 /// - Slider: float*
 /// - Display: string
+struct SettingRowInteger {
+  int *value;
+  int min_value;
+  int max_value;
+};
+
 using SettingRowValue =
     std::variant<bool *,                                        // Toggle
                  std::pair<size_t *, std::vector<std::string>>, // Stepper
                  float *,                                       // Slider
+                 SettingRowInteger,                             // Integer
                  std::string                                    // Display
                  >;
 
@@ -173,8 +181,12 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
                           ComponentConfig config = ComponentConfig()) {
   auto [entity, parent] = deref(ep_pair);
 
-  // Calculate row dimensions
-  float row_h = row_config.row_height;
+  // A caller who sized the row already chose its height. Keeping the
+  // config's 44px for children put 44px labels inside 37px rows.
+  float row_h = !config.size.is_default &&
+                        config.size.y_axis.dim == Dim::Pixels
+                    ? config.size.y_axis.value
+                    : row_config.row_height;
 
   // Default size: fill parent width, fixed height
   if (config.size.is_default) {
@@ -312,10 +324,12 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
       auto stepper_cfg =
           ComponentConfig{}
               .with_size(ComponentSize{
-                  pixels((int)(row_config.stepper_arrow_width * 2 +
-                               row_config.stepper_value_width)),
-                  pixels((int)row_h - 8)})
+                  pixels(row_config.stepper_arrow_width * 2 +
+                             row_config.stepper_value_width,
+                         0.5f),
+                  pixels(std::max(1.f, row_h - 8.f))})
               .with_font(config.font_name, config.font_size)
+              .with_min_width(pixels(72.f))
               .with_debug_name("setting_row_stepper");
 
       if (row_config.slot_control_config) {
@@ -329,14 +343,40 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
     break;
   }
 
+  case SettingRowControlType::Integer: {
+    if constexpr (std::is_same_v<ValueT, SettingRowInteger>) {
+      auto stepper_cfg =
+          ComponentConfig{}
+              .with_size(ComponentSize{
+                  pixels(row_config.stepper_arrow_width * 2 +
+                             row_config.stepper_value_width,
+                         0.5f),
+                  pixels(std::max(1.f, row_h - 8.f))})
+              .with_font(config.font_name, config.font_size)
+              .with_min_width(pixels(72.f))
+              .with_debug_name("setting_row_stepper");
+      if (row_config.slot_control_config)
+        stepper_cfg =
+            stepper_cfg.apply_overrides(*row_config.slot_control_config);
+      if (integer_stepper(ctx, mk(entity), *value.value, value.min_value,
+                          value.max_value, stepper_cfg))
+        changed = true;
+    }
+    break;
+  }
+
   case SettingRowControlType::Slider: {
     // Expect float* value
     if constexpr (std::is_same_v<ValueT, float *>) {
       // Build slider - no label means compact mode (no left label area)
+      // Preferred width, not a promise: strictness below 1 lets autolayout
+      // give the label its text first and shrink the track into what's left.
       auto slider_cfg =
           ComponentConfig{}
-              .with_size(ComponentSize{pixels((int)row_config.slider_width),
-                                       pixels((int)row_config.slider_height)})
+              .with_size(ComponentSize{
+                  pixels(row_config.slider_width, 0.5f),
+                  pixels(std::min(row_config.slider_height, row_h))})
+              .with_min_width(pixels(64.f))
               .with_debug_name("setting_row_slider");
 
       // Apply user override if provided
@@ -392,7 +432,9 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
       // Build dropdown with sensible defaults
       auto dropdown_cfg =
           ComponentConfig{}
-              .with_size(ComponentSize{pixels(120), pixels((int)row_h - 4)})
+              .with_size(ComponentSize{pixels(120.f, 0.5f),
+                                   pixels(std::max(1.f, row_h - 4.f))})
+              .with_min_width(pixels(72.f))
               .with_debug_name("setting_row_dropdown");
 
       // Apply user override if provided
@@ -415,6 +457,20 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 // ========== Convenience overloads ==========
+// Each takes the row config last, so slot sizes and overrides are reachable
+// without dropping to setting_row() itself.
+
+namespace detail {
+inline SettingRowConfig prepare_row(SettingRowConfig row,
+                                    const std::string &label,
+                                    SettingRowControlType type,
+                                    const std::string &icon, Color icon_color) {
+  row.with_label(label).with_control_type(type);
+  if (!icon.empty())
+    row.with_icon(icon).with_icon_bg_color(icon_color);
+  return row;
+}
+} // namespace detail
 
 /// Toggle setting row (bool value)
 inline ElementResult
@@ -422,12 +478,9 @@ setting_row_toggle(HasUIContext auto &ctx, EntityParent ep_pair,
                    const std::string &label, bool &value,
                    const std::string &icon = "",
                    Color icon_color = colors::soft_green,
-                   ComponentConfig config = ComponentConfig()) {
-  auto row_config = SettingRowConfig{}.with_label(label).with_control_type(
-      SettingRowControlType::Toggle);
-  if (!icon.empty()) {
-    row_config.with_icon(icon).with_icon_bg_color(icon_color);
-  }
+                   ComponentConfig config = ComponentConfig(),
+                   SettingRowConfig row_config = SettingRowConfig()) {
+  row_config = detail::prepare_row(row_config, label, SettingRowControlType::Toggle, icon, icon_color);
   return setting_row(ctx, ep_pair, row_config, &value, config);
 }
 
@@ -436,12 +489,9 @@ inline ElementResult setting_row_stepper(
     HasUIContext auto &ctx, EntityParent ep_pair, const std::string &label,
     size_t &option_idx, const std::vector<std::string> &options,
     const std::string &icon = "", Color icon_color = colors::soft_blue,
-    ComponentConfig config = ComponentConfig()) {
-  auto row_config = SettingRowConfig{}.with_label(label).with_control_type(
-      SettingRowControlType::Stepper);
-  if (!icon.empty()) {
-    row_config.with_icon(icon).with_icon_bg_color(icon_color);
-  }
+    ComponentConfig config = ComponentConfig(),
+                   SettingRowConfig row_config = SettingRowConfig()) {
+  row_config = detail::prepare_row(row_config, label, SettingRowControlType::Stepper, icon, icon_color);
   return setting_row(ctx, ep_pair, row_config,
                      std::make_pair(&option_idx, options), config);
 }
@@ -451,12 +501,9 @@ inline ElementResult setting_row_dropdown(
     HasUIContext auto &ctx, EntityParent ep_pair, const std::string &label,
     size_t &option_idx, const std::vector<std::string> &options,
     const std::string &icon = "", Color icon_color = colors::soft_blue,
-    ComponentConfig config = ComponentConfig()) {
-  auto row_config = SettingRowConfig{}.with_label(label).with_control_type(
-      SettingRowControlType::Dropdown);
-  if (!icon.empty()) {
-    row_config.with_icon(icon).with_icon_bg_color(icon_color);
-  }
+    ComponentConfig config = ComponentConfig(),
+                   SettingRowConfig row_config = SettingRowConfig()) {
+  row_config = detail::prepare_row(row_config, label, SettingRowControlType::Dropdown, icon, icon_color);
   return setting_row(ctx, ep_pair, row_config,
                      std::make_pair(&option_idx, options), config);
 }
@@ -467,13 +514,24 @@ setting_row_slider(HasUIContext auto &ctx, EntityParent ep_pair,
                    const std::string &label, float &value,
                    const std::string &icon = "",
                    Color icon_color = colors::soft_red,
-                   ComponentConfig config = ComponentConfig()) {
-  auto row_config = SettingRowConfig{}.with_label(label).with_control_type(
-      SettingRowControlType::Slider);
-  if (!icon.empty()) {
-    row_config.with_icon(icon).with_icon_bg_color(icon_color);
-  }
+                   ComponentConfig config = ComponentConfig(),
+                   SettingRowConfig row_config = SettingRowConfig()) {
+  row_config = detail::prepare_row(row_config, label, SettingRowControlType::Slider, icon, icon_color);
   return setting_row(ctx, ep_pair, row_config, &value, config);
+}
+
+/// Integer setting row (signed range, no option list)
+inline ElementResult setting_row_integer(
+    HasUIContext auto &ctx, EntityParent ep_pair, const std::string &label,
+    int &value, int min_value, int max_value, const std::string &icon = "",
+    Color icon_color = colors::soft_blue,
+    ComponentConfig config = ComponentConfig(),
+    SettingRowConfig row_config = SettingRowConfig()) {
+  row_config = detail::prepare_row(row_config, label,
+                                   SettingRowControlType::Integer, icon,
+                                   icon_color);
+  return setting_row(ctx, ep_pair, row_config,
+                     SettingRowInteger{&value, min_value, max_value}, config);
 }
 
 /// Display-only setting row (read-only string)
@@ -482,12 +540,9 @@ setting_row_display(HasUIContext auto &ctx, EntityParent ep_pair,
                     const std::string &label, const std::string &value,
                     const std::string &icon = "",
                     Color icon_color = colors::soft_purple,
-                    ComponentConfig config = ComponentConfig()) {
-  auto row_config = SettingRowConfig{}.with_label(label).with_control_type(
-      SettingRowControlType::Display);
-  if (!icon.empty()) {
-    row_config.with_icon(icon).with_icon_bg_color(icon_color);
-  }
+                    ComponentConfig config = ComponentConfig(),
+                   SettingRowConfig row_config = SettingRowConfig()) {
+  row_config = detail::prepare_row(row_config, label, SettingRowControlType::Display, icon, icon_color);
   return setting_row(ctx, ep_pair, row_config, value, config);
 }
 

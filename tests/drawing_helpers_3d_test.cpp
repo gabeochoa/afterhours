@@ -1,8 +1,11 @@
 #include <afterhours/ah.h>
 #include <afterhours/src/drawing_helpers_3d.h>
+#include <afterhours/src/graphics.h>
+#include <afterhours/src/plugins/files.h>
 
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 
 using namespace afterhours;
@@ -25,8 +28,35 @@ static bool near(float a, float b, float eps = 2.f) {
 
 int main() {
   raylib::SetTraceLogLevel(raylib::LOG_ERROR);
-  raylib::SetConfigFlags(raylib::FLAG_WINDOW_HIDDEN);
-  raylib::InitWindow(64, 64, "drawing_helpers_3d_test");
+  // Headless GL context (same pattern as texture_raii_test): raw InitWindow
+  // has no display on CI, so the render texture never loaded there.
+  if (std::filesystem::exists("../resources/shaders/blur.fs"))
+    std::filesystem::current_path("..");
+  files::init("drawing_helpers_3d_test");
+  graphics::Config cfg;
+  cfg.display = graphics::DisplayMode::Headless;
+  cfg.width = 64;
+  cfg.height = 64;
+  cfg.hidpi = true;
+  cfg.title = "drawing helpers 3d test";
+  if (!graphics::init(cfg)) {
+    std::printf("SKIP: headless init failed\n");
+    return 0;
+  }
+  check(graphics::get_screen_width() == 64 &&
+            graphics::get_screen_height() == 64,
+        "headless HiDPI screen size stays logical");
+  check(graphics::get_render_width() == 128 &&
+            graphics::get_render_height() == 128,
+        "headless HiDPI render size reports pixels");
+  check(graphics::resize_render_target(80, 40, 2) &&
+            graphics::get_screen_width() == 80 &&
+            graphics::get_screen_height() == 40 &&
+            graphics::get_render_width() == 160 &&
+            graphics::get_render_height() == 80,
+        "headless resize keeps logical and render sizes apart");
+  check(graphics::resize_render_target(64, 64, 2),
+        "headless resize back to the test size");
 
   Camera3D cam{};
   cam.position = {0.f, 0.f, 5.f};
@@ -68,7 +98,7 @@ int main() {
   raylib::UnloadImage(img);
   raylib::UnloadRenderTexture(rt);
 
-  raylib::CloseWindow();
+  graphics::shutdown();
   std::printf("%d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;
 }

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <bitset>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #if __has_include(<magic_enum/magic_enum.hpp>)
 #include <magic_enum/magic_enum.hpp>
@@ -114,6 +115,33 @@ enum struct FocusSource {
   Explicit
 };
 
+// The focusable ids for one frame, in a flat buffer that keeps its
+// capacity. This was a std::set cleared and refilled every frame, which
+// cost a tree-node allocation per focusable widget.
+struct FocusedIdSet {
+  std::vector<EntityID> ids;
+  void insert(EntityID id) {
+    if (!contains(id))
+      ids.push_back(id);
+  }
+  [[nodiscard]] bool contains(EntityID id) const {
+    return std::find(ids.begin(), ids.end(), id) != ids.end();
+  }
+  void clear() { ids.clear(); }
+  [[nodiscard]] bool empty() const { return ids.empty(); }
+  [[nodiscard]] std::size_t size() const { return ids.size(); }
+  [[nodiscard]] std::size_t capacity() const { return ids.capacity(); }
+  auto begin() { return ids.begin(); }
+  auto end() { return ids.end(); }
+  auto begin() const { return ids.begin(); }
+  auto end() const { return ids.end(); }
+  FocusedIdSet &operator=(std::initializer_list<EntityID> init) {
+    ids = init;
+    return *this;
+  }
+  bool operator==(const FocusedIdSet &) const = default;
+};
+
 // Forward declaration - full type in styling_defaults.h
 namespace imm {
 struct UIStylingDefaults;
@@ -130,7 +158,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   EntityID ROOT = -1;
   EntityID FAKE = -2;
 
-  std::set<EntityID> focused_ids;
+  FocusedIdSet focused_ids;
   std::vector<EntityID> focus_order;
 
   EntityID text_selection_entity = ROOT;
@@ -198,6 +226,40 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     for (auto &fn : pending)
       if (fn)
         fn();
+  }
+
+  // Render flag lags a frame; discard hits queued chains only.
+  using PostBuildOwner = std::uint64_t;
+  static constexpr PostBuildOwner no_post_build_owner = 0;
+  struct PostBuildAction {
+    PostBuildOwner owner = no_post_build_owner;
+    std::function<void()> fn;
+  };
+  std::vector<PostBuildAction> post_build_actions;
+
+  void post_build(std::function<void()> fn) {
+    post_build(no_post_build_owner, std::move(fn));
+  }
+  void post_build(PostBuildOwner owner, std::function<void()> fn) {
+    post_build_actions.push_back({owner, std::move(fn)});
+  }
+  void discard_post_build(PostBuildOwner owner) {
+    if (owner == no_post_build_owner)
+      return;
+    std::erase_if(post_build_actions,
+                  [&](const PostBuildAction &a) { return a.owner == owner; });
+  }
+  std::size_t pending_post_build_count() const {
+    return post_build_actions.size();
+  }
+  void run_post_build() {
+    if (post_build_actions.empty())
+      return;
+    auto pending = std::move(post_build_actions);
+    post_build_actions.clear();
+    for (auto &a : pending)
+      if (a.fn)
+        a.fn();
   }
 
   // Prefer this over assigning `theme` directly. Colour resolution and layout
@@ -339,8 +401,10 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     id = resolve_focus_target(id);
     // Only a change is news. try_to_grab re-asserts focus every frame, so
     // recording every write would report the grab and bury whatever actually
-    // moved focus, which is the question worth answering.
-    if (focus_id != id) {
+    // moved focus, which is the question worth answering. A pointer or
+    // explicit write to the already-grabbed widget is news too: it's the
+    // interaction that should finally show the ring.
+    if (focus_id != id || src != FocusSource::Grab) {
       focus_source = src;
       if (src != FocusSource::Grab)
         focus_modality = src;
@@ -507,6 +571,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     prev_focus_index = -1;
     render_cmds.clear();
     input_gates.clear();
+    deferred.clear();
+    post_build_actions.clear();
     last_action = InputAction::None;
     last_action_modifiers = 0;
     all_actions.reset();

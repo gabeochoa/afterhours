@@ -105,7 +105,9 @@ struct Effect {
   ~Effect() {
     auto &r = registry();
     std::erase(r, this);
-    if (loaded)
+    // Keyed on the handle rather than `loaded`: a fallback program isn't
+    // loaded, but raylib still allocated a location table for it.
+    if (shader.id != 0)
       graphics::unload_shader(shader);
   }
   Effect() = default;
@@ -118,6 +120,8 @@ struct Effect {
     auto &r = registry();
     std::erase(r, &other);
     std::erase(r, this);
+    if (shader.id != 0)
+      graphics::unload_shader(shader);
     name = std::move(other.name);
     path = std::move(other.path);
     vs_path = std::move(other.vs_path);
@@ -133,6 +137,7 @@ struct Effect {
     upload_count = other.upload_count;
     other.upload_count = 0;
     other.loaded = false;
+    other.shader = graphics::ShaderType{};
     r.push_back(this);
     return *this;
   }
@@ -198,7 +203,7 @@ struct Effect {
   }
 
   void reload() {
-    if (loaded)
+    if (shader.id != 0)
       graphics::unload_shader(shader);
     locations.clear();
     attrib_locations.clear();
@@ -208,28 +213,36 @@ struct Effect {
     upload_count = 0;
     loaded = false;
     if (from_memory) {
-      shader = graphics::load_shader_from_memory(
-          sources.vertex.empty() ? nullptr : sources.vertex.c_str(),
+      shader = graphics::load_shader_from_memory_named(
+          name, sources.vertex.empty() ? nullptr : sources.vertex.c_str(),
           sources.fragment.c_str());
     } else {
 #ifdef AFTER_HOURS_SOKOL
       // Sokol shaders are precompiled and matched by file name; GLSL
       // include expansion does not apply (the backend fails closed on
       // vertex shaders and unknown fragment files).
-      shader = graphics::load_shader(
-          vs_path.empty() ? nullptr : vs_path.c_str(), path.c_str());
+      shader = graphics::load_shader_named(
+          name, vs_path.empty() ? nullptr : vs_path.c_str(), path.c_str());
 #else
       std::string fs_code, vs_code;
       std::vector<std::string> stack;
-      if (!expand_includes(path, fs_code, stack))
+      if (!expand_includes(path, fs_code, stack) ||
+          (!vs_path.empty() && !expand_includes(vs_path, vs_code, stack))) {
+        // This never reaches the backend, so the loader can't record it.
+        // Without this, a renamed .fs passes expect_no_shader_failures.
+        graphics::record_shader_failure(
+            name, vs_path, path,
+            "could not read or expand the shader files (see log)");
         return;
-      if (!vs_path.empty() && !expand_includes(vs_path, vs_code, stack))
-        return;
-      shader = graphics::load_shader_from_memory(
-          vs_code.empty() ? nullptr : vs_code.c_str(), fs_code.c_str());
+      }
+      shader = graphics::load_shader_from_memory_named(
+          name, vs_code.empty() ? nullptr : vs_code.c_str(),
+          fs_code.c_str());
 #endif
     }
-    loaded = shader.id != 0;
+    // Not `shader.id != 0`: raylib's fallback program has an id, and an
+    // effect wearing it would draw unshaded while reporting itself fine.
+    loaded = graphics::is_shader_valid(shader);
     if (!loaded)
       log_error("effects: could not load shader '{}' from {}", name,
                 from_memory ? std::string("<memory>") : path);

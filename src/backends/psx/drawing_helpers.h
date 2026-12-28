@@ -308,6 +308,14 @@ inline void draw_triangle_lines(Vector2Type a, Vector2Type b, Vector2Type c,
                                 Color color) {
   draw_triangle(a, b, c, color);
 }
+namespace detail {
+// The rounded-gradient tessellation already recorded itself as one
+// gradient call; the budget still pays for its triangles.
+inline void draw_vertex_colored_triangles(const Vector2Type *, const Color *,
+                                          size_t count) {
+  psx::budget::add_primitives(count / 3);
+}
+} // namespace detail
 inline void draw_poly(Vector2Type, int, float, float, Color) {
   log_error("@notimplemented draw_poly");
 }
@@ -358,6 +366,13 @@ inline bool begin_texture_mode(graphics::RenderTextureType &) {
 inline void end_texture_mode() {
   log_error("@notimplemented end_texture_mode");
 }
+
+namespace graphics {
+// Headless record-only clear, mirroring the none backend stub.
+inline void clear_background(Color c) {
+  capture::record("clear", RectangleType{0, 0, 0, 0}, c, "");
+}
+} // namespace graphics
 
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &, RectangleType) {
   log_error("@notimplemented copy_screen_to_render_texture");

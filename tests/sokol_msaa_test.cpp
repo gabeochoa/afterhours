@@ -29,6 +29,9 @@ static std::vector<uint8_t> render_diagonal(g::RenderTextureType &rt) {
                             Vector2Type{0, H}, Color{255, 255, 255, 255});
   // End committed; explicit commit not allowed.
   afterhours::end_texture_mode();
+  // No explicit sg_commit here: capture_render_texture_rgba commits the dirty
+  // frame itself, and a second commit with no active work aborts inside sokol
+  // (nil cmd_buffer on Metal).
   auto cap = afterhours::capture_render_texture_rgba(rt);
   if (!cap) return {};
   return cap->pixels;

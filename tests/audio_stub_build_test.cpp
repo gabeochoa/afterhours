@@ -56,6 +56,16 @@ int main() {
   check(!Playback::library_contains("missing"),
         "playback system contains check works");
 
+  // Voices evaluate on the stub backend and the tick doesn't retire
+  // them just because nothing there can report playing.
+  auto voice = ah::sound_system::play_voice_at("click", {5.f, 0.f, 0.f});
+  check(voice.valid(), "stub voice starts");
+  check(voice.gain().pan == 1.f, "stub voice pans logically");
+  ah::sound_system::VoiceUpdateSystem{}.once(0.016f);
+  check(voice.valid(), "stub tick keeps the voice");
+  voice.stop();
+  check(!voice.valid(), "stub voice stops");
+
   sounds.unload_all();
   std::printf("%d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;
