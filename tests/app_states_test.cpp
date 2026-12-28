@@ -161,21 +161,20 @@ int main() {
 
     CHECK(!state.pop("back_at_root"));
     CHECK(state.is(Screen::Menu));
-    CHECK(state.transition_count() == 0);
     CHECK(state.last_reason().empty());
     CHECK(!state.previous().has_value());
 
     CHECK(state.push(Screen::Options, "menu_options"));
     CHECK(state.push(Screen::Controls, "options_controls"));
-    CHECK(state.stack_depth() == 2);
+    CHECK(state.stack().size() == 2);
     CHECK((state.stack() == std::vector<Screen>{Screen::Menu, Screen::Options}));
     CHECK(!state.push(Screen::Controls, "again"));
-    CHECK(state.stack_depth() == 2);
+    CHECK(state.stack().size() == 2);
     CHECK(state.last_reason() == "options_controls");
     CHECK(state.previous() == Screen::Options);
 
-    CHECK(state.replace(Screen::About, "controls_about"));
-    CHECK(state.stack_depth() == 2);
+    CHECK(state.set(Screen::About, "controls_about"));
+    CHECK(state.stack().size() == 2);
     CHECK(state.pop("about_back"));
     CHECK(state.is(Screen::Options));
     CHECK(state.last_reason() == "about_back");
@@ -188,7 +187,6 @@ int main() {
     CHECK((exited == std::vector<Screen>{Screen::Menu, Screen::Options,
                                          Screen::Controls, Screen::About,
                                          Screen::Options}));
-    CHECK(state.transition_count() == 5);
 
     state.on_enter([&](Screen s) {
       if (s == Screen::Game) state.queue_push(Screen::Options, "hook_queued");
@@ -204,11 +202,11 @@ int main() {
     CHECK(state.apply_pending() == 1);
     CHECK(state.is(Screen::Options));
     CHECK(state.last_reason() == "hook_queued");
-    CHECK(state.stack_depth() == 1);
+    CHECK(state.stack().size() == 1);
 
     state.queue_set(Screen::About, "stale");
     CHECK(state.reset(Screen::Menu, "quit_to_menu"));
-    CHECK(state.stack_depth() == 0);
+    CHECK(state.stack().size() == 0);
     CHECK(state.pending_count() == 0);
     CHECK(state.last_reason() == "quit_to_menu");
   }
@@ -235,7 +233,7 @@ int main() {
     sm.tick(coll.get_entities_for_mod(), 0.016f);
     CHECK(state.is(Screen::Game));
     CHECK(state.last_reason() == "start_pressed");
-    CHECK(state.stack_depth() == 1);
+    CHECK(state.stack().size() == 1);
   }
 
   std::printf("app_states_test: %d/%d checks passed\n", checks - failures,

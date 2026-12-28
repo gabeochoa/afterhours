@@ -33,13 +33,20 @@ struct app_states : developer::Plugin {
     void on_exit(Hook hook) { exit_hooks.push_back(std::move(hook)); }
 
     bool set(E next, std::string_view reason = {}) {
-      return transition_to(next, reason);
+      if (next == current_value) return false;
+      const E old = current_value;
+      for (auto &hook : exit_hooks) hook(old);
+      previous_value = old;
+      current_value = next;
+      reason_value = reason;
+      for (auto &hook : enter_hooks) hook(next);
+      return true;
     }
 
     bool push(E next, std::string_view reason = {}) {
       if (next == current_value) return false;
       return_stack.push_back(current_value);
-      return transition_to(next, reason);
+      return set(next, reason);
     }
 
     bool pop(std::string_view reason = {}) {
@@ -47,26 +54,18 @@ struct app_states : developer::Plugin {
       const E next = return_stack.back();
       return_stack.pop_back();
       if (next == current_value) return true;
-      return transition_to(next, reason);
-    }
-
-    bool replace(E next, std::string_view reason = {}) {
-      return transition_to(next, reason);
+      return set(next, reason);
     }
 
     bool reset(E next, std::string_view reason = {}) {
       return_stack.clear();
       pending.clear();
-      return transition_to(next, reason);
+      return set(next, reason);
     }
 
-    [[nodiscard]] std::size_t stack_depth() const {
-      return return_stack.size();
-    }
     [[nodiscard]] const std::vector<E> &stack() const { return return_stack; }
     [[nodiscard]] std::optional<E> previous() const { return previous_value; }
     [[nodiscard]] const std::string &last_reason() const { return reason_value; }
-    [[nodiscard]] int transition_count() const { return transitions_done; }
 
     // Applied in order at the next boundary, not during update.
     void queue_set(E next, std::string_view reason = {}) {
@@ -74,9 +73,6 @@ struct app_states : developer::Plugin {
     }
     void queue_push(E next, std::string_view reason = {}) {
       pending.push_back({PendingKind::Push, next, std::string(reason)});
-    }
-    void queue_replace(E next, std::string_view reason = {}) {
-      pending.push_back({PendingKind::Set, next, std::string(reason)});
     }
     void queue_pop(std::string_view reason = {}) {
       pending.push_back({PendingKind::Pop, std::nullopt, std::string(reason)});
@@ -115,7 +111,6 @@ struct app_states : developer::Plugin {
       previous_value = old;
       current_value = next;
       reason_value = reason;
-      ++transitions_done;
       for (auto &hook : enter_hooks) hook(next);
       return true;
     }
@@ -123,7 +118,6 @@ struct app_states : developer::Plugin {
     E current_value;
     std::optional<E> previous_value;
     std::string reason_value;
-    int transitions_done = 0;
     std::vector<E> return_stack;
     std::vector<Pending> pending;
     std::vector<Hook> enter_hooks;
@@ -245,11 +239,10 @@ template <typename E, typename Action = int> struct AppStatesPlugin {
     ctx.add_system(Stage::PreUpdate,
                    std::make_unique<app_states::ApplyPendingSystem<E>>());
     if constexpr (std::is_enum_v<Action>) {
-      if (!transitions.empty()) {
-      ctx.add_system(Stage::Update,
-                     std::make_unique<app_states::TransitionSystem<E, Action>>(
-                         transitions));
-      }
+      if (!transitions.empty())
+        ctx.add_system(Stage::Update,
+                       std::make_unique<app_states::TransitionSystem<E, Action>>(
+                           transitions));
     }
   }
 };
