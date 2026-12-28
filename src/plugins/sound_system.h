@@ -351,28 +351,18 @@ struct sound_system : developer::Plugin {
             }
             const int aliases = static_cast<int>(voices.size());
             voices.push_back(name);
-            Pool &pool = pools_[name];
+            Pool &pool = pools[name];
             pool.voices = std::move(voices);
             pool.next = std::min(pool.next, pool.voices.size() - 1);
             return aliases;
         }
-        [[nodiscard]] bool has_pool(const std::string &name) const {
-            return pools_.contains(name);
-        }
-
         std::string play_pooled(const std::string &name,
                                 float volume_scale = 1.f, float pan = 0.5f,
                                 float pitch = 1.f) {
-            auto it = pools_.find(name);
-            if (it == pools_.end()) {
-                if (!contains(name)) {
-                    log_warn("SoundLibrary::play: no sound loaded named "
-                             "'{}'",
-                             name.c_str());
-                    return {};
-                }
+            auto it = pools.find(name);
+            if (it == pools.end()) {
                 play_loaded(name, volume_scale, pan, pitch);
-                return name;
+                return contains(name) ? name : std::string{};
             }
             Pool &pool = it->second;
             size_t chosen = pool.next % pool.voices.size();
@@ -443,10 +433,7 @@ struct sound_system : developer::Plugin {
             last_->started_at = now();
         }
 
-        void play(const char *const name) {
-            if (pools_.contains(name)) play_pooled(name);
-            else play_loaded(name);
-        }
+        void play(const char *const name) { play_pooled(name); }
 
         void play_loaded(const std::string &name, float volume_scale = 1.f,
                          float pan = 0.5f, float pitch = 1.f,
@@ -584,7 +571,7 @@ struct sound_system : developer::Plugin {
             bus_by_name.clear();
             range_by_name.clear();
             fades.clear();
-            pools_.clear();
+            pools.clear();
         }
 
         [[nodiscard]] float get_volume() const { return current_volume; }
@@ -665,7 +652,7 @@ struct sound_system : developer::Plugin {
             std::vector<std::string> voices;  // aliases, then the base
             size_t next = 0;
         };
-        std::map<std::string, Pool> pools_;
+        std::map<std::string, Pool> pools;
         std::map<std::string, Caption> captions_;
         std::optional<Caption> last_;
         std::function<float()> caption_clock_ = [] {
