@@ -45,7 +45,6 @@ struct HasVelocity3D : BaseComponent {
 
 struct HasSockets : BaseComponent {
   std::map<std::string, Pose3D> sockets;
-  std::map<std::string, Pose2D> sockets_2d;
 };
 
 struct AttachedTo : BaseComponent {
@@ -184,13 +183,9 @@ inline bool attach_to_socket(EntityCollection &ec, Entity &child,
   if (const auto held = held_in_socket(ec, parent.id, socket);
       held && *held != child.id)
     return false;
-  if (const auto it = sockets.sockets.find(socket);
-      it != sockets.sockets.end())
-    return attach_3d(ec, child, parent, it->second, socket, filter);
-  if (const auto it = sockets.sockets_2d.find(socket);
-      it != sockets.sockets_2d.end())
-    return attach(ec, child, parent, it->second, socket, filter);
-  return false;
+  const auto it = sockets.sockets.find(socket);
+  return it != sockets.sockets.end() &&
+         attach_3d(ec, child, parent, it->second, socket, filter);
 }
 
 inline std::optional<Pose3D> world_pose_3d(const EntityCollection &ec,
