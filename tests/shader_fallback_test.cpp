@@ -15,6 +15,9 @@
 #include <string>
 
 #include "../src/graphics.h"
+#ifdef AFTER_HOURS_USE_RAYLIB
+#include "../src/backends/raylib/rlgl_include.h"
+#endif
 #include "../src/plugins/e2e_testing/shader_commands.h"
 #include "../src/plugins/effects.h"
 #ifdef AFTER_HOURS_USE_RAYLIB

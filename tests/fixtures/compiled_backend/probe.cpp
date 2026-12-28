@@ -14,6 +14,7 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -179,6 +180,10 @@ void print_answers() {
   std::printf("blend mode=%d transitions=%zu\n",
               static_cast<int>(blend::current()),
               blend::transitions_this_frame());
+  const auto presented = graphics::presented_frame(160, 120, 200, 200);
+  std::printf("presented %.0f,%.0f %.0fx%.0f scale=%.3f\n", presented.dest_x,
+              presented.dest_y, presented.dest_w, presented.dest_h,
+              presented.scale);
 }
 
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
@@ -266,6 +271,54 @@ int run() {
                 back->pixels[3]);
   std::printf("\n");
   unload_texture(tex);
+
+  std::printf("graphics screen=%dx%d render=%dx%d headless=%d frames=%d "
+              "delta=%.4f time=%.4f input=%d%d%d mouse=%.1f,%.1f\n",
+              graphics::get_screen_width(), graphics::get_screen_height(),
+              graphics::get_render_width(), graphics::get_render_height(),
+              graphics::is_headless(), graphics::get_frame_count(),
+              graphics::get_delta_time(), graphics::get_time(),
+              graphics::is_key_down(65), graphics::is_mouse_button_down(0),
+              graphics::get_char_pressed(),
+              graphics::get_mouse_position().x,
+              graphics::get_mouse_position().y);
+  const graphics::Camera2D camera{{10, 20}, {30, 40}, 0.f, 2.f};
+  const auto world =
+      graphics::get_screen_to_world_2d({50, 80}, camera);
+  const auto screen =
+      graphics::get_world_to_screen_2d(world, camera);
+  std::printf("camera world=%.1f,%.1f back=%.1f,%.1f measure=%d\n", world.x,
+              world.y, screen.x, screen.y, graphics::measure_text("Ah", 18));
+  graphics::clear_shader_failures();
+  const auto missing =
+      graphics::load_shader_named("probe", nullptr, "no-such-shader.fs");
+  std::printf("shader valid=%d failures=%zu", graphics::is_shader_valid(missing),
+              graphics::shader_failures().size());
+  if (!graphics::shader_failures().empty())
+    std::printf(" %s: %s", graphics::shader_failures()[0].name.c_str(),
+                graphics::shader_failures()[0].reason.c_str());
+  std::printf("\n");
+  std::printf("capture frame=%d presented=%d file=%d\n",
+              graphics::capture_frame("probe-frame.png"),
+              graphics::capture_presented_frame("probe-presented.png", 200,
+                                                200),
+              std::filesystem::exists("probe-frame.png"));
+#ifdef AFTER_HOURS_SOKOL
+  graphics::take_screenshot("probe-screenshot.png");
+  std::printf("screenshot file=%d\n",
+              std::filesystem::exists("probe-screenshot.png"));
+#endif
+  std::printf("resize=%d\n", graphics::resize_render_target(80, 60, 1));
+  graphics::begin_frame();
+  draw_rectangle(RectangleType{0, 0, 80, 60}, Color{20, 160, 90, 255});
+  draw_circle_v(Vector2Type{40, 30}, 12.f, Color{250, 240, 220, 255});
+  graphics::end_frame();
+  if (const auto small =
+          capture_render_texture_rgba(graphics::get_render_texture()))
+    print_pixels("resized", *small);
+  std::printf("resized screen=%dx%d frames=%d\n", graphics::get_screen_width(),
+              graphics::get_screen_height(), graphics::get_frame_count());
+
   // In a frame of its own, because blend state on sokol is a pipeline and
   // the scene above should be painted by the state it set itself.
   graphics::begin_frame();
@@ -295,6 +348,11 @@ int run() {
               report.vram_used_bytes);
 #endif
   unload_texture(tex);
+  std::printf("common init=%d headless=%d delta=%.4f capture=%d resize=%d\n",
+              graphics::init(graphics::Config{}), graphics::is_headless(),
+              graphics::get_delta_time(),
+              graphics::capture_frame("probe-frame.png"),
+              graphics::resize_render_target(80, 60, 1));
   return failures;
 }
 #endif
@@ -417,6 +475,94 @@ void reference_every_declaration() {
 #endif
 #ifdef AFTER_HOURS_USE_PSX
   ref(&make_budgeted_texture);
+#endif
+  ref(&graphics::presented_frame); ref(&graphics::init);
+  ref(&graphics::shutdown); ref(&graphics::begin_frame);
+  ref(&graphics::capture_frame); ref(&graphics::capture_presented_frame);
+  ref(&graphics::end_frame); ref(&graphics::capture_every_n_frames);
+  ref(&graphics::stop_auto_capture); ref(&graphics::get_delta_time);
+  ref(&graphics::is_headless); ref(&graphics::get_render_texture);
+  ref(&graphics::resize_render_target);
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  ref(&graphics::init_window); ref(&graphics::close_window);
+  ref(&graphics::window_should_close); ref(&graphics::is_window_ready);
+  ref(&graphics::is_window_fullscreen);
+  ref(&graphics::is_window_borderless_windowed);
+  ref(&graphics::is_window_focused); ref(&graphics::is_window_state);
+  ref(&graphics::is_window_hidden); ref(&graphics::is_window_maximized);
+  ref(&graphics::get_monitor_count); ref(&graphics::get_monitor_width);
+  ref(&graphics::get_monitor_height); ref(&graphics::get_monitor_position);
+  ref(&graphics::get_monitor_name); ref(&graphics::get_current_monitor);
+  ref(&graphics::get_window_scale_dpi); ref(&graphics::get_window_position);
+  ref(&graphics::set_window_position); ref(&graphics::get_render_width);
+  ref(&graphics::get_render_height); ref(&graphics::hide_cursor);
+  ref(&graphics::show_cursor); ref(&graphics::enable_cursor);
+  ref(&graphics::disable_cursor); ref(&graphics::is_cursor_hidden);
+  ref(&graphics::set_mouse_cursor); ref(&graphics::set_random_seed);
+  ref(&graphics::set_shapes_texture); ref(&graphics::open_url);
+  ref(&graphics::toggle_fullscreen);
+  ref(&graphics::toggle_borderless_windowed);
+  ref(&graphics::minimize_window); ref(&graphics::set_window_size);
+  ref(&graphics::set_window_min_size); ref(&graphics::window_resize_pending);
+  ref(&graphics::set_window_state); ref(&graphics::clear_window_state);
+  ref(&graphics::window_state); ref(&graphics::get_cursor_mode);
+  ref(&graphics::set_cursor_mode); ref(&graphics::set_config_flags);
+  ref(&graphics::set_target_fps); ref(&graphics::set_exit_key);
+  ref(&graphics::begin_drawing); ref(&graphics::end_drawing);
+  ref(&graphics::get_screen_width); ref(&graphics::get_screen_height);
+  ref(&graphics::get_frame_time); ref(&graphics::get_fps);
+  ref(&graphics::get_time); ref(&graphics::measure_text);
+  ref(&graphics::take_screenshot); ref(&graphics::set_render_texture_filter);
+  ref(&graphics::is_shader_valid); ref(&graphics::load_shader_named);
+  ref(&graphics::load_shader); ref(&graphics::unload_shader);
+  ref(&graphics::get_shader_location); ref(&graphics::set_shader_value);
+  ref(&graphics::load_shader_from_memory_named);
+  ref(&graphics::load_shader_from_memory);
+  ref(&graphics::get_shader_location_attrib);
+  ref(&graphics::set_shader_value_matrix);
+  ref(&graphics::set_shader_value_texture);
+  ref(&graphics::set_shader_value_v); ref(&graphics::begin_shader_mode);
+  ref(&graphics::end_shader_mode); ref(&graphics::is_key_pressed);
+  ref(&graphics::is_key_down); ref(&graphics::is_key_released);
+  ref(&graphics::is_key_pressed_repeat); ref(&graphics::get_key_pressed);
+  ref(&graphics::get_char_pressed); ref(&graphics::is_mouse_button_pressed);
+  ref(&graphics::is_mouse_button_down);
+  ref(&graphics::is_mouse_button_released);
+  ref(&graphics::is_mouse_button_up); ref(&graphics::get_mouse_wheel_move);
+  ref(&graphics::get_mouse_position); ref(&graphics::get_screen_to_world_2d);
+  ref(&graphics::get_world_to_screen_2d); ref(&graphics::begin_mode_2d);
+  ref(&graphics::end_mode_2d); ref(&graphics::request_quit);
+  ref(&graphics::run); ref(&graphics::route_backend_logs);
+  ref(&graphics::clear_backend_log_route);
+  ref(static_cast<void (*)(int)>(&graphics::set_trace_log_level));
+  ref(static_cast<void (*)(graphics::TraceLogLevel)>(
+      &graphics::set_trace_log_level));
+  // clear_background has no forwarder.
+  ref(static_cast<void (*)(graphics::PlatformAPI::color_type)>(
+      &graphics::PlatformAPI::clear_background));
+#endif
+#ifdef AFTER_HOURS_USE_RAYLIB
+  ref(&graphics::raylib_backend::ensure_registered);
+  ref(&graphics::PlatformAPI::quit_flag);
+#endif
+#ifdef AFTER_HOURS_SOKOL
+  ref(&graphics::metal_backend::ensure_registered);
+  ref(&graphics::metal_backend::metal_init);
+  ref(&graphics::metal_backend::metal_shutdown);
+  ref(&graphics::PlatformAPI::get_mouse_delta);
+  ref(&graphics::PlatformAPI::get_mouse_wheel_move_v);
+  ref(&graphics::PlatformAPI::get_mouse_wheel_precise);
+  ref(&graphics::PlatformAPI::run_headless);
+  ref(&graphics::metal_detail::ensure_sokol_gl_and_fonts);
+  ref(&graphics::metal_detail::to_sg_factor);
+  ref(&graphics::metal_detail::to_sg_equation);
+  ref(&graphics::metal_detail::separate_pipelines);
+  ref(&graphics::metal_detail::separate_key);
+  ref(&graphics::metal_detail::input_begin_frame);
+  ref(&graphics::metal_detail::sokol_init_cb);
+  ref(&graphics::metal_detail::sokol_frame_cb);
+  ref(&graphics::metal_detail::sokol_cleanup_cb);
+  ref(&graphics::metal_detail::sokol_event_cb);
 #endif
 }
 
