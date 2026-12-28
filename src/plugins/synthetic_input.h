@@ -101,6 +101,56 @@ struct MouseState {
 };
 inline MouseState mouse;
 
+// Buttons 0/1/2 share one press shape; fields stay named for e2e.
+struct ButtonFields {
+  bool *down;
+  bool *just_pressed;
+  bool *just_released;
+  bool *press_read;
+};
+inline ButtonFields button_fields(int button) {
+  if (button == 0)
+    return {&mouse.left_down, &mouse.just_pressed, &mouse.just_released,
+            &mouse.press_read};
+  if (button == 1)
+    return {&mouse.right_down, &mouse.right_just_pressed,
+            &mouse.right_just_released, &mouse.right_press_read};
+  return {&mouse.middle_down, &mouse.middle_just_pressed,
+          &mouse.middle_just_released, &mouse.middle_press_read};
+}
+inline void press_button(int button, bool auto_release) {
+  auto b = button_fields(button);
+  *b.down = true;
+  *b.just_pressed = true;
+  *b.press_read = false;
+  mouse.press_frames = 1;
+  mouse.auto_release = auto_release;
+  mouse.active = true;
+}
+inline void release_button(int button) {
+  auto b = button_fields(button);
+  *b.down = false;
+  *b.just_released = true;
+  mouse.press_frames = 0;
+  mouse.auto_release = false;
+  mouse.active = true;
+}
+inline bool button_pressed(int button) {
+  auto b = button_fields(button);
+  const bool pressed = mouse.active && *b.just_pressed;
+  *b.press_read |= pressed;
+  return pressed;
+}
+inline bool button_down(int button) {
+  auto b = button_fields(button);
+  if (*b.just_pressed)
+    *b.press_read = true;
+  return mouse.active && *b.down;
+}
+inline bool button_released(int button) {
+  return mouse.active && *button_fields(button).just_released;
+}
+
 // Survives reset; stable within frame like raylib.
 struct WheelState {
   float x = 0.0f;
@@ -369,44 +419,22 @@ inline void set_right_button_down(bool down) {
   }
 }
 
-inline bool is_mouse_button_pressed() {
-  const bool pressed = detail::mouse.active && detail::mouse.just_pressed;
-  detail::mouse.press_read |= pressed;
-  return pressed;
-}
-inline bool is_mouse_button_down() {
-  if (detail::mouse.just_pressed)
-    detail::mouse.press_read = true;
-  return detail::mouse.active && detail::mouse.left_down;
-}
-inline bool is_mouse_right_button_down() {
-  if (detail::mouse.right_just_pressed)
-    detail::mouse.right_press_read = true;
-  return detail::mouse.active && detail::mouse.right_down;
-}
-inline bool is_mouse_middle_button_down() {
-  if (detail::mouse.middle_just_pressed)
-    detail::mouse.middle_press_read = true;
-  return detail::mouse.active && detail::mouse.middle_down;
-}
+inline bool is_mouse_button_pressed() { return detail::button_pressed(0); }
+inline bool is_mouse_button_down() { return detail::button_down(0); }
+inline bool is_mouse_right_button_down() { return detail::button_down(1); }
+inline bool is_mouse_middle_button_down() { return detail::button_down(2); }
 inline bool is_mouse_middle_button_pressed() {
-  const bool pressed = detail::mouse.active && detail::mouse.middle_just_pressed;
-  detail::mouse.middle_press_read |= pressed;
-  return pressed;
+  return detail::button_pressed(2);
 }
 inline bool is_mouse_right_button_pressed() {
-  const bool pressed = detail::mouse.active && detail::mouse.right_just_pressed;
-  detail::mouse.right_press_read |= pressed;
-  return pressed;
+  return detail::button_pressed(1);
 }
-inline bool is_mouse_button_released() {
-  return detail::mouse.active && detail::mouse.just_released;
-}
+inline bool is_mouse_button_released() { return detail::button_released(0); }
 inline bool is_mouse_right_button_released() {
-  return detail::mouse.active && detail::mouse.right_just_released;
+  return detail::button_released(1);
 }
 inline bool is_mouse_middle_button_released() {
-  return detail::mouse.active && detail::mouse.middle_just_released;
+  return detail::button_released(2);
 }
 
 inline void set_mouse_wheel(float dx, float dy,
@@ -448,12 +476,10 @@ inline float consume_pinch() {
 inline bool is_pinching() { return detail::pinching; }
 
 inline void reset_frame() {
-  detail::mouse.just_pressed = false;
-  detail::mouse.just_released = false;
-  detail::mouse.middle_just_pressed = false;
-  detail::mouse.right_just_pressed = false;
-  detail::mouse.right_just_released = false;
-  detail::mouse.middle_just_released = false;
+  for (int i = 0; i < 3; i++) {
+    *detail::button_fields(i).just_pressed = false;
+    *detail::button_fields(i).just_released = false;
+  }
   detail::mouse.delta = {};
   if (detail::wheel_read) {
     // Consumed: do not deliver again.
@@ -546,11 +572,10 @@ struct KeyPress {
 
 namespace detail {
 inline bool e2e_running = false;
+// Chars only: keys go through the injector (multi-reader).
 inline std::queue<KeyPress> key_queue;
 // Same flag as armed_state.
 inline bool &test_mode = synthetic_input::detail::armed_state;
-inline bool key_consumed = false;
-inline bool char_consumed = false;
 }
 
 // Injector, not global-latch queue: multi-reader.
@@ -609,24 +634,9 @@ template <HasPosition T> inline void set_mouse_position(const T &pos) {
   set_mouse_position(static_cast<float>(pos.x), static_cast<float>(pos.y));
 }
 
-inline void simulate_mouse_press() {
-  auto &m = injector::detail::mouse;
-  m.left_down = true;
-  m.just_pressed = true;
-  m.press_read = false;
-  m.press_frames = 1;
-  m.auto_release = true;
-  m.active = true;
-}
+inline void simulate_mouse_press() { injector::detail::press_button(0, true); }
 
-inline void simulate_mouse_release() {
-  auto &m = injector::detail::mouse;
-  m.left_down = false;
-  m.just_released = true;
-  m.press_frames = 0;
-  m.auto_release = false;
-  m.active = true;
-}
+inline void simulate_mouse_release() { injector::detail::release_button(0); }
 
 inline void simulate_click(float x, float y) {
   set_mouse_position(x, y);
@@ -635,13 +645,7 @@ inline void simulate_click(float x, float y) {
 
 inline void simulate_right_click(float x, float y) {
   set_mouse_position(x, y);
-  auto &m = injector::detail::mouse;
-  m.active = true;
-  m.right_down = true;
-  m.right_just_pressed = true;
-  m.right_press_read = false;
-  m.press_frames = 1;
-  m.auto_release = true;
+  injector::detail::press_button(1, true);
 }
 
 inline void set_right_button_down(bool down) {
@@ -650,56 +654,30 @@ inline void set_right_button_down(bool down) {
 
 inline void simulate_right_press(float x, float y) {
   set_mouse_position(x, y);
-  auto &m = injector::detail::mouse;
-  m.right_down = true;
-  m.right_just_pressed = true;
-  m.right_press_read = false;
-  m.press_frames = 1;
-  m.auto_release = false;
-  m.active = true;
+  injector::detail::press_button(1, false);
 }
 
-inline void simulate_right_release() {
-  auto &m = injector::detail::mouse;
-  m.right_down = false;
-  m.right_just_released = true;
-  m.press_frames = 0;
-  m.auto_release = false;
-  m.active = true;
-}
+inline void simulate_right_release() { injector::detail::release_button(1); }
 
 inline void simulate_middle_click(float x, float y) {
   set_mouse_position(x, y);
-  auto &m = injector::detail::mouse;
-  m.active = true;
-  m.middle_down = true;
-  m.middle_just_pressed = true;
-  m.middle_press_read = false;
-  m.press_frames = 1;
-  m.auto_release = true;
+  injector::detail::press_button(2, true);
 }
 
 inline void reset_frame() {
-  detail::key_consumed = false;
-  detail::char_consumed = false;
-
   // Save before injector reset clears flags.
   auto &m = injector::detail::mouse;
-  int pf = m.press_frames;
-  const bool press_seen = m.press_read;
-  const bool middle_press_seen = m.middle_press_read;
-  const bool right_press_seen = m.right_press_read;
-  if (m.just_pressed && !press_seen && !(pf > 0 && m.left_down))
-    injector::detail::note_unread_press("left mouse button");
-  if (m.right_just_pressed && !right_press_seen && !(pf > 0 && m.right_down))
-    injector::detail::note_unread_press("right mouse button");
-  if (m.middle_just_pressed && !middle_press_seen &&
-      !(pf > 0 && m.middle_down))
-    injector::detail::note_unread_press("middle mouse button");
-  m.press_read = false;
-  m.middle_press_read = false;
-  m.right_press_read = false;
-
+  const int pf = m.press_frames;
+  const bool seen[3] = {m.press_read, m.right_press_read,
+                        m.middle_press_read};
+  const char *labels[3] = {"left mouse button", "right mouse button",
+                           "middle mouse button"};
+  for (int i = 0; i < 3; i++) {
+    auto b = injector::detail::button_fields(i);
+    if (*b.just_pressed && !seen[i] && !(pf > 0 && *b.down))
+      injector::detail::note_unread_press(labels[i]);
+    *b.press_read = false;
+  }
   injector::reset_frame();
 
   // Either button holds press open.
@@ -707,17 +685,17 @@ inline void reset_frame() {
   if (pf > 0 && any_down) {
     m.press_frames = pf - 1;
     // Re-raise only if unread.
-    m.just_pressed |= m.left_down && !press_seen;
-    m.middle_just_pressed |= m.middle_down && !middle_press_seen;
-    m.right_just_pressed |= m.right_down && !right_press_seen;
+    for (int i = 0; i < 3; i++) {
+      auto b = injector::detail::button_fields(i);
+      *b.just_pressed |= *b.down && !seen[i];
+    }
   } else if (m.auto_release && any_down) {
     // Each button gets own release edge.
-    m.just_released |= m.left_down;
-    m.right_just_released |= m.right_down;
-    m.middle_just_released |= m.middle_down;
-    m.left_down = false;
-    m.right_down = false;
-    m.middle_down = false;
+    for (int i = 0; i < 3; i++) {
+      auto b = injector::detail::button_fields(i);
+      *b.just_released |= *b.down;
+      *b.down = false;
+    }
     m.auto_release = false;
     m.press_frames = 0;
   }
@@ -742,20 +720,8 @@ inline bool is_key_pressed(int key, BackendFn backend_fn) {
   if (synthetic_input::detail::injected_keys_visible() &&
       injector::consume_press(key))
     return true;
-
-  if (detail::test_mode) {
-    if (detail::key_queue.empty() || detail::key_consumed) {
-      return false;
-    }
-    if (!detail::key_queue.front().is_char &&
-        detail::key_queue.front().key == key) {
-      detail::key_queue.pop();
-      detail::key_consumed = true;
-      return true;
-    }
+  if (detail::test_mode)
     return false;
-  }
-
   return backend_fn(key);
 }
 
@@ -765,8 +731,7 @@ inline bool peek_key_down(int key, BackendFn backend_fn) {
       injector::peek_key_down(key))
     return true;
   if (detail::test_mode)
-    return !detail::key_queue.empty() && !detail::key_queue.front().is_char &&
-           detail::key_queue.front().key == key;
+    return false;
   return backend_fn(key);
 }
 
@@ -775,15 +740,8 @@ inline bool is_key_down(int key, BackendFn backend_fn) {
   if (synthetic_input::detail::injected_keys_visible() &&
       injector::is_key_down(key))
     return true;
-
-  if (detail::test_mode) {
-    if (!detail::key_queue.empty() && !detail::key_queue.front().is_char &&
-        detail::key_queue.front().key == key) {
-      return true;
-    }
+  if (detail::test_mode)
     return false;
-  }
-
   return backend_fn(key);
 }
 
@@ -838,25 +796,15 @@ inline float get_gamepad_axis(int id, int axis, BackendFn backend_fn) {
   return backend_fn(id, axis);
 }
 
-// Queue pops chars; no char_consumed latch.
 template <typename BackendFn>
 inline int get_char_pressed(BackendFn backend_fn) {
   if (detail::test_mode) {
-    // Do not discard keys when chars poll first.
-    if (!detail::key_queue.empty() && !detail::key_queue.front().is_char) {
+    if (detail::key_queue.empty() || !detail::key_queue.front().is_char)
       return 0;
-    }
-    if (detail::key_queue.empty()) {
-      return 0;
-    }
-    if (detail::key_queue.front().is_char) {
-      const int cp = detail::key_queue.front().char_value;
-      detail::key_queue.pop();
-      return cp;
-    }
-    return 0;
+    const int cp = detail::key_queue.front().char_value;
+    detail::key_queue.pop();
+    return cp;
   }
-
   return backend_fn();
 }
 
@@ -885,13 +833,8 @@ template <typename BackendFn>
 inline bool is_mouse_button_pressed(int button, BackendFn backend_fn) {
   if (detail::test_mode) {
     // Accessor records read; flag would re-raise.
-    if (button == 0)
-      return injector::is_mouse_button_pressed();
-    if (button == 1)
-      return injector::is_mouse_right_button_pressed();
-    if (button == 2)
-      return injector::is_mouse_middle_button_pressed();
-    return false;
+    return button >= 0 && button <= 2 &&
+           injector::detail::button_pressed(button);
   }
   return backend_fn(button);
 }
@@ -899,13 +842,8 @@ inline bool is_mouse_button_pressed(int button, BackendFn backend_fn) {
 template <typename BackendFn>
 inline bool is_mouse_button_down(int button, BackendFn backend_fn) {
   if (detail::test_mode) {
-    if (button == 0)
-      return injector::is_mouse_button_down();
-    if (button == 1)
-      return injector::is_mouse_right_button_down();
-    if (button == 2)
-      return injector::is_mouse_middle_button_down();
-    return false;
+    return button >= 0 && button <= 2 &&
+           injector::detail::button_down(button);
   }
   return backend_fn(button);
 }
@@ -1035,39 +973,14 @@ inline bool valid_key(int key) { return key > 0 && key < 512; }
 
 // Unread edge survives one begin_frame().
 inline bool mouse_button(int button, bool down) {
-  auto &m = injector::detail::mouse;
-  bool *is_down = button == 0   ? &m.left_down
-                  : button == 1 ? &m.right_down
-                  : button == 2 ? &m.middle_down
-                                : nullptr;
-  if (!is_down)
+  if (button < 0 || button > 2)
     return false;
-  if (*is_down == down)
+  if (*injector::detail::button_fields(button).down == down)
     return true;
-  m.active = true;
-  m.auto_release = false;
-  *is_down = down;
-  if (down) {
-    m.press_frames = 1;
-    if (button == 0) {
-      m.just_pressed = true;
-      m.press_read = false;
-    } else if (button == 1) {
-      m.right_just_pressed = true;
-      m.right_press_read = false;
-    } else {
-      m.middle_just_pressed = true;
-      m.middle_press_read = false;
-    }
-  } else {
-    m.press_frames = 0;
-    if (button == 0)
-      m.just_released = true;
-    else if (button == 1)
-      m.right_just_released = true;
-    else
-      m.middle_just_released = true;
-  }
+  if (down)
+    injector::detail::press_button(button, false);
+  else
+    injector::detail::release_button(button);
   return true;
 }
 }

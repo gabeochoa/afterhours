@@ -77,8 +77,8 @@ struct input : developer::Plugin {
     // frame already has a sample. InputSystem and LayeredInputSystem
     // call the no-argument form at the start of their tick, and readers
     // sample lazily if they get there first. Sampling goes through
-    // is_mouse_button_down, armed injector not real
-    // mouse. A caller numbering frames on its own clock while a
+    // is_mouse_button_down, so an armed run samples the injector,
+    // never the real mouse. A caller numbering frames on its own clock while a
     // SystemManager also runs can't stamp a frame nobody reads, because
     // advance_to only ever moves the shared clock forward.
     static void update_mouse_button_edges(const std::uint64_t frame) {
