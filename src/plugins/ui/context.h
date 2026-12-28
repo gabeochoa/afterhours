@@ -973,9 +973,7 @@ static inline WorldTransform resolve_world_transform(const Entity &entity,
   return out;
 }
 
-// The outermost tilted ancestor, this entity included. A perspective panel
-// inside another one paints flat into the outer panel, so both rendering
-// and hit testing only ever deal with the outer mapping.
+// The outermost tilted ancestor, this entity included.
 static inline const Entity *perspective_root(const Entity &entity) {
   const Entity *root = nullptr;
   const Entity *current = &entity;
@@ -1001,9 +999,9 @@ static inline RectangleType perspective_flat_rect(const Entity &root) {
   if (root.has<HasUIModifiers>())
     rect = root.get<HasUIModifiers>().apply_modifier(rect);
   return apply_ancestor_transform(root, rect);
-// The outermost clip-path ancestor, this entity included. A clipped panel
-// inside another one paints into the outer capture unclipped by its own
-// polygon, so rendering and hit testing only deal with the outer shape.
+}
+
+// The outermost clip-path ancestor, this entity included.
 static inline const Entity *clip_path_root(const Entity &entity) {
   const Entity *root = nullptr;
   const Entity *current = &entity;

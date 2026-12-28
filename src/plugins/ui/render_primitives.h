@@ -18,6 +18,7 @@
 #include "../../memory/arena.h"
 #include "../../render_counters.h"
 #include "../profiling.h"
+#include "captured_subtree.h"
 #include "components.h"
 #include "border_rendering.h"
 #include "shadow_raster.h"
@@ -124,6 +125,8 @@ enum class RenderPrimitiveType {
   BackdropBlur,
   RotatedClipStart,
   RotatedClipEnd,
+  CapturedStart,
+  CapturedEnd,
   ShaderStart,
   ShaderEnd,
   BlendStart,
@@ -388,6 +391,12 @@ struct RenderPrimitive {
       ::afterhours::BackdropBlur material;
       float opacity;
     } backdrop_blur;
+
+    struct {
+      detail::CapturedSubtree data;
+      const Vector2Type *points;
+      size_t count;
+    } captured;
 
     // Default constructor for union
     PrimitiveData() { std::memset(this, 0, sizeof(PrimitiveData)); }
@@ -1189,6 +1198,32 @@ public:
   void add_rotated_clip_end(int layer, EntityID entity_id = -1) {
     commands_.push_back(RenderPrimitive::rotated_clip_end(layer, entity_id));
   }
+  void add_captured_start(detail::CapturedSubtree data,
+                          std::span<const Vector2Type> points, int layer,
+                          EntityID entity_id = -1) {
+    Vector2Type *copy = nullptr;
+    if (!points.empty()) {
+      copy = arena_->create_array_uninitialized<Vector2Type>(points.size());
+      if (!copy) {
+        log_arena_exhausted("captured subtree points",
+                            points.size() * sizeof(Vector2Type));
+        points = {};
+      } else {
+        std::copy(points.begin(), points.end(), copy);
+      }
+    }
+    auto &cmd = commands_.emplace_back();
+    cmd.type = RenderPrimitiveType::CapturedStart;
+    cmd.layer = layer;
+    cmd.entity_id = entity_id;
+    cmd.data.captured = {data, copy, points.size()};
+  }
+  void add_captured_end(int layer, EntityID entity_id = -1) {
+    auto &cmd = commands_.emplace_back();
+    cmd.type = RenderPrimitiveType::CapturedEnd;
+    cmd.layer = layer;
+    cmd.entity_id = entity_id;
+  }
 
   void add_shader_start(graphics::ShaderType *shader, int layer, EntityID entity_id = -1) {
     commands_.push_back(RenderPrimitive::shader_start(shader, layer, entity_id));
@@ -1311,11 +1346,14 @@ public:
       std::unique_ptr<RoundedClipScope> scope;
       std::unique_ptr<::afterhours::detail::RotatedClipDetour> detour;
       bool rotated = false;
+      std::unique_ptr<detail::CapturedSubtreeScope> capture;
+      bool captured = false;
       bool fallback = false; // rotated shapes drawn under their rectangle
       bool empty = false;    // shapes that intersect to nothing
       std::optional<std::array<int, 4>> scissor;
       [[nodiscard]] bool active() const {
-        return scope != nullptr || (detour && detour->active);
+        return scope != nullptr || (detour && detour->active) ||
+               (capture && capture->active());
       }
     };
     std::vector<OpenClip> clips;
@@ -1330,7 +1368,9 @@ public:
           cmd.type != RenderPrimitiveType::RoundedClipStart &&
           cmd.type != RenderPrimitiveType::RoundedClipEnd &&
           cmd.type != RenderPrimitiveType::RotatedClipStart &&
-          cmd.type != RenderPrimitiveType::RotatedClipEnd) {
+          cmd.type != RenderPrimitiveType::RotatedClipEnd &&
+          cmd.type != RenderPrimitiveType::CapturedStart &&
+          cmd.type != RenderPrimitiveType::CapturedEnd) {
         i++;
         continue;
       }
@@ -1498,7 +1538,7 @@ public:
       case RenderPrimitiveType::RoundedClipStart: {
         if (std::any_of(clips.begin(), clips.end(),
                         [](const OpenClip &c) { return c.empty; })) {
-          clips.push_back(OpenClip{nullptr, nullptr, false, false, true, active_clip});
+          clips.push_back(OpenClip{nullptr, nullptr, false, nullptr, false, false, true, active_clip});
           i++;
           break;
         }
@@ -1506,20 +1546,20 @@ public:
         auto scope = std::make_unique<RoundedClipScope>(RoundedClipShape{
             clip.rect, clip.radius, clip.corners, clip.segments});
         if (scope->active()) {
-          clips.push_back(OpenClip{std::move(scope), nullptr, false, false, false, active_clip});
+          clips.push_back(OpenClip{std::move(scope), nullptr, false, nullptr, false, false, false, active_clip});
           active_clip.reset();
           active_blend = blend::current();
         } else {
           // No target: content draws square, and the matching end finds
           // no clip of its own to close.
-          clips.push_back(OpenClip{nullptr, nullptr, false, false, false, active_clip});
+          clips.push_back(OpenClip{nullptr, nullptr, false, nullptr, false, false, false, active_clip});
         }
         i++;
         break;
       }
 
       case RenderPrimitiveType::RoundedClipEnd: {
-        if (!clips.empty() && !clips.back().rotated) {
+        if (!clips.empty() && !clips.back().rotated && !clips.back().captured) {
           OpenClip clip = std::move(clips.back());
           clips.pop_back();
           if (clip.scope) {
@@ -1555,14 +1595,14 @@ public:
       case RenderPrimitiveType::RotatedClipStart: {
         if (std::any_of(clips.begin(), clips.end(),
                         [](const OpenClip &c) { return c.empty; })) {
-          clips.push_back(OpenClip{nullptr, nullptr, true, false, true, active_clip});
+          clips.push_back(OpenClip{nullptr, nullptr, true, nullptr, false, false, true, active_clip});
           i++;
           break;
         }
         const auto &clip = cmd.data.rotated_clip;
         auto detour =
             std::make_unique<::afterhours::detail::RotatedClipDetour>();
-        OpenClip open{nullptr, nullptr, true, false, false, active_clip};
+        OpenClip open{nullptr, nullptr, true, nullptr, false, false, false, active_clip};
         if (detour->begin(std::span<const RotatedClipShape>(clip.shapes,
                                                             clip.count))) {
           open.empty = detour->empty;
@@ -1616,6 +1656,49 @@ public:
             begin_scissor_mode((*active_clip)[0], (*active_clip)[1],
                                (*active_clip)[2], (*active_clip)[3]);
           active_blend = blend::current();
+        }
+        statistics.scissor_operations++;
+        i++;
+        break;
+      }
+
+      case RenderPrimitiveType::CapturedStart: {
+        if (std::any_of(clips.begin(), clips.end(),
+                        [](const OpenClip &c) { return c.empty; })) {
+          clips.push_back(OpenClip{nullptr, nullptr, false, nullptr, true, false, true, active_clip});
+          i++;
+          break;
+        }
+        const auto &cap = cmd.data.captured;
+        auto scope = std::make_unique<detail::CapturedSubtreeScope>(
+            cap.data, std::span<const Vector2Type>(cap.points, cap.count));
+        OpenClip open{nullptr, nullptr, false, nullptr, true, false,
+                      scope->empty(), active_clip};
+        if (scope->active()) {
+          active_clip.reset();
+          active_blend = blend::current();
+        }
+        open.capture = std::move(scope);
+        clips.push_back(std::move(open));
+        statistics.scissor_operations++;
+        i++;
+        break;
+      }
+
+      case RenderPrimitiveType::CapturedEnd: {
+        if (!clips.empty() && clips.back().captured) {
+          OpenClip clip = std::move(clips.back());
+          clips.pop_back();
+          if (clip.capture && clip.capture->active()) {
+            if (active_clip) {
+              end_scissor_mode();
+              active_clip.reset();
+            }
+            clip.capture->end();
+            note_draw(true);
+            active_clip = clip.scissor;
+            active_blend = blend::current();
+          }
         }
         statistics.scissor_operations++;
         i++;
@@ -1757,6 +1840,8 @@ public:
         clip.scope->end();
       if (clip.detour)
         clip.detour->end();
+      if (clip.capture)
+        clip.capture->end();
       if (clip.fallback)
         end_scissor_mode();
     }

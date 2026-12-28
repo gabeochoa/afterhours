@@ -1043,15 +1043,24 @@ inline void collect_over_paint(RenderCommandBuffer &buffer, const OverPaint &pai
   collect_clip_end(buffer, clip, paint.layer, paint.entity_id);
 }
 
-// Which commands paint inside which rounded clip. A command belongs to
-// the nearest rounded ancestor that is itself painting; a nested card is
-// its outer card's content and its own children's container. Commands are
-// already in paint order, and each clip keeps that order inside itself.
+// Which commands paint inside which clip. A command belongs to the
+// nearest ancestor that is itself painting and either clips its
+// children to rounded corners or captures its whole subtree (a
+// perspective quad, a polygon); a nested card is its outer card's
+// content and its own children's container. Commands are already in
+// paint order, and each clip keeps that order inside itself, in its
+// container's place in the frame rather than at the end of it.
 struct RoundedClipTree {
   std::unordered_map<size_t, RoundedClipShape> shapes;
+  std::unordered_set<size_t> captures;
   std::unordered_map<size_t, std::vector<size_t>> content;
   std::unordered_set<size_t> claimed;
-  [[nodiscard]] bool empty() const { return shapes.empty(); }
+  [[nodiscard]] bool empty() const {
+    return shapes.empty() && captures.empty();
+  }
+  [[nodiscard]] bool special(size_t index) const {
+    return shapes.contains(index) || captures.contains(index);
+  }
 };
 
 template <typename InputAction>
@@ -1066,8 +1075,10 @@ inline RoundedClipTree prepare_rounded_clips(const UIContext<InputAction> &conte
     update_scroll_view_content_size(opt.asE());
     if (auto shape = rounded_clip_shape(opt.asE()))
       tree.shapes.emplace(i, *shape);
+    if (opt.asE().template has_any<HasPerspective, HasClipPath>())
+      tree.captures.insert(i);
   }
-  if (tree.shapes.empty())
+  if (tree.empty())
     return tree;
   std::unordered_map<EntityID, size_t> index_of;
   for (size_t i = 0; i < context.render_cmds.size(); ++i)
@@ -1079,7 +1090,7 @@ inline RoundedClipTree prepare_rounded_clips(const UIContext<InputAction> &conte
     EntityID pid = opt.asE().template get<UIComponent>().parent;
     for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
       if (const auto found = index_of.find(pid);
-          found != index_of.end() && tree.shapes.contains(found->second)) {
+          found != index_of.end() && tree.special(found->second)) {
         tree.content[found->second].push_back(i);
         tree.claimed.insert(i);
         break;
@@ -1097,6 +1108,40 @@ inline RoundedClipTree prepare_rounded_clips(const UIContext<InputAction> &conte
     else
       ++it;
   return tree;
+}
+
+// The captures one widget declared, outermost first: a polygon clips in
+// flat box coordinates, so the perspective quad projects the clipped
+// panel rather than the other way round.
+struct CaptureSpec {
+  CapturedSubtree data;
+  std::vector<Vector2Type> points;
+};
+template <typename InputAction>
+inline std::vector<CaptureSpec>
+captured_specs(const UIContext<InputAction> &context, Entity &entity) {
+  std::vector<CaptureSpec> out;
+  const int width = std::max(1, static_cast<int>(context.screen_width));
+  const int height = std::max(1, static_cast<int>(context.screen_height));
+  if (entity.has<HasPerspective>()) {
+    auto &has = entity.get<HasPerspective>();
+    if (!has.target)
+      has.target = std::make_shared<RenderTarget>();
+    out.push_back({CapturedSubtree{CapturedSubtree::Kind::Perspective,
+                                   entity.id, has.target.get(),
+                                   perspective_flat_rect(entity), has.transform,
+                                   width, height},
+                   {}});
+  }
+  if (entity.has<HasClipPath>()) {
+    auto &has = entity.get<HasClipPath>();
+    if (!has.target)
+      has.target = std::make_shared<RenderTarget>();
+    out.push_back({CapturedSubtree{CapturedSubtree::Kind::ClipPath, entity.id,
+                                   has.target.get(), {}, {}, width, height},
+                   clip_path_screen_points(entity)});
+  }
+  return out;
 }
 
 } // namespace detail
@@ -2410,377 +2455,6 @@ inline void draw_radial_glow(Vector2Type center, float radius_x,
   }
 }
 
-namespace detail {
-
-// One tilted subtree pulled out of the frame's render commands. Both
-// renderers extract before they sort or prepare focus paint, paint the
-// flat UI as they always did, and composite these over it at the end.
-struct PerspectiveSubtree {
-  EntityID root = -1;
-  std::vector<RenderInfo> cmds;
-};
-
-template <typename InputAction>
-inline std::vector<PerspectiveSubtree>
-extract_perspective_subtrees(UIContext<InputAction> &context) {
-  std::vector<PerspectiveSubtree> out;
-  for (const auto &cmd : context.render_cmds) {
-    auto opt = UICollectionHolder::getEntityForID(cmd.id);
-    if (opt.valid() && opt.asE().template has<HasPerspective>() &&
-        perspective_root(opt.asE()) == &opt.asE())
-      out.push_back({cmd.id, {}});
-  }
-  if (out.empty())
-    return out;
-  std::vector<RenderInfo> flat;
-  for (const auto &cmd : context.render_cmds) {
-    auto opt = UICollectionHolder::getEntityForID(cmd.id);
-    const Entity *root = opt.valid() ? perspective_root(opt.asE()) : nullptr;
-    auto owner = root ? std::ranges::find_if(out, [&](const auto &s) {
-                          return s.root == root->id;
-                        })
-                      : out.end();
-    if (owner == out.end())
-      flat.push_back(cmd);
-    else
-      owner->cmds.push_back(cmd);
-  }
-  context.render_cmds = std::move(flat);
-  for (auto &subtree : out)
-    std::ranges::stable_sort(subtree.cmds, [](RenderInfo a, RenderInfo b) {
-      return a.layer < b.layer;
-    });
-  return out;
-}
-
-#ifdef AFTER_HOURS_USE_RAYLIB
-// Draws keep logical coordinates in a denser target, the same projection
-// override begin_frame applies for supersampling.
-inline void bind_logical_target(graphics::RenderTextureType &rt, int width,
-                                int height) {
-  begin_texture_mode(rt);
-  if (graphics::render_scale() == 1)
-    return;
-  flush_draw_batch();
-  matrix_mode(MatrixMode::Projection);
-  load_identity();
-  ortho(0, static_cast<float>(width), static_cast<float>(height), 0, 0.f,
-        1.f);
-  matrix_mode(MatrixMode::Modelview);
-  load_identity();
-}
-
-inline void draw_projected_panel(TextureType texture, RectangleType rect,
-                                 const PerspectiveTransform &t, int width,
-                                 int height) {
-  // The batch interpolates texture coordinates linearly across a triangle,
-  // so one quad would crease down its diagonal. A modest grid keeps the
-  // error under a pixel at book-cover angles, which is what the game that
-  // asked for this did by hand with 24 slices.
-  constexpr int STEPS = 16;
-  std::array<std::array<std::optional<Vector2Type>, STEPS + 1>, STEPS + 1>
-      points;
-  for (int j = 0; j <= STEPS; ++j)
-    for (int i = 0; i <= STEPS; ++i) {
-      points[j][i] = perspective_project(
-          rect, t,
-          {rect.x + rect.width * i / STEPS, rect.y + rect.height * j / STEPS});
-      if (!points[j][i]) {
-        log_error("with_perspective: the panel reaches the viewer plane; "
-                  "raise distance ({}) or flatten the tilt",
-                  t.distance);
-        return;
-      }
-    }
-  const auto vertex = [&](int i, int j) {
-    const float x = rect.x + rect.width * i / STEPS;
-    const float y = rect.y + rect.height * j / STEPS;
-    // Render textures are stored bottom-up.
-    tex_coord2f(x / static_cast<float>(width),
-                1.f - y / static_cast<float>(height));
-    normal3f(0.f, 0.f, 1.f);
-    color4ub(255, 255, 255, 255);
-    vertex2f(points[j][i]->x, points[j][i]->y);
-  };
-  blend_scope premultiplied(blend::Mode::AlphaPremultiply);
-  check_draw_batch_limit(STEPS * STEPS * 4);
-  set_draw_texture(texture);
-  begin_draw(DrawMode::Quads);
-  for (int j = 0; j < STEPS; ++j)
-    for (int i = 0; i < STEPS; ++i) {
-      // Screen-clockwise quads get culled, and a panel tilted past
-      // edge-on flips its winding, so normalize each cell.
-      int cell[4][2] = {{i, j}, {i, j + 1}, {i + 1, j + 1}, {i + 1, j}};
-      const Vector2Type a = *points[j][i];
-      const Vector2Type b = *points[j][i + 1];
-      const Vector2Type c = *points[j + 1][i];
-      if ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y) < 0.f)
-        std::swap(cell[1], cell[3]);
-      for (const auto &v : cell)
-        vertex(v[0], v[1]);
-    }
-  end_draw();
-  set_draw_texture(TextureType{});
-}
-#endif
-
-template <typename InputAction, typename DrawEntity>
-inline void draw_perspective_subtrees(
-    UIContext<InputAction> &context,
-    const std::vector<PerspectiveSubtree> &subtrees, DrawEntity draw) {
-  for (const auto &subtree : subtrees) {
-    auto opt = UICollectionHolder::getEntityForID(subtree.root);
-    if (!opt.valid() || is_hidden_for_render(opt.asE()))
-      continue;
-    Entity &root = opt.asE();
-#ifdef AFTER_HOURS_USE_RAYLIB
-    const int width = std::max(1, static_cast<int>(context.screen_width));
-    const int height = std::max(1, static_cast<int>(context.screen_height));
-    auto &has = root.get<HasPerspective>();
-    if (!has.target)
-      has.target = std::make_shared<RenderTarget>();
-    has.target->ensure(width * graphics::render_scale(),
-                       height * graphics::render_scale());
-    if (!has.target->valid()) {
-      log_error("with_perspective: couldn't create the offscreen target");
-      continue;
-    }
-    // Screen-sized and in place, so ancestor scroll, scissors, 2D rotation
-    // and opacity all land in the capture exactly as the flat renderer
-    // would have painted them. Separate alpha factors keep translucent
-    // content from squaring its alpha against a cleared target.
-    bind_logical_target(has.target->rt, width, height);
-    graphics::clear_background(colors::transparent());
-    {
-      blend_separate_scope layer(blend::Separate{});
-      for (const auto &cmd : subtree.cmds)
-        if (auto ent = UICollectionHolder::getEntityForID(cmd.id);
-            ent.valid()) {
-          capture::Scope attribute(ent.asE().id, cmd.layer);
-          draw(ent.asE());
-        }
-    }
-    end_texture_mode();
-    // Render textures don't nest: ending one returns to the screen, so put
-    // the frame's own target back before compositing.
-    bind_logical_target(graphics::get_render_texture(), width, height);
-    draw_projected_panel(has.target->texture(), perspective_flat_rect(root),
-                         has.transform, width, height);
-#else
-    (void)context;
-    warn_once(subtree.root,
-              "@notimplemented with_perspective on this backend; the "
-              "subtree draws flat");
-// One clipped subtree pulled out of the frame's render commands. Both
-// renderers extract before they sort or prepare focus paint, paint the
-// flat UI as they always did, and composite these over it at the end.
-struct ClippedSubtree {
-  EntityID root = -1;
-  std::vector<RenderInfo> cmds;
-};
-
-template <typename InputAction>
-inline std::vector<ClippedSubtree>
-extract_clipped_subtrees(UIContext<InputAction> &context) {
-  std::vector<ClippedSubtree> out;
-  for (const auto &cmd : context.render_cmds) {
-    auto opt = UICollectionHolder::getEntityForID(cmd.id);
-    if (opt.valid() && opt.asE().template has<HasClipPath>() &&
-        clip_path_root(opt.asE()) == &opt.asE())
-      out.push_back({cmd.id, {}});
-  }
-  if (out.empty())
-    return out;
-  std::vector<RenderInfo> flat;
-  for (const auto &cmd : context.render_cmds) {
-    auto opt = UICollectionHolder::getEntityForID(cmd.id);
-    const Entity *root = opt.valid() ? clip_path_root(opt.asE()) : nullptr;
-    auto owner = root ? std::ranges::find_if(out, [&](const auto &s) {
-                          return s.root == root->id;
-                        })
-                      : out.end();
-    if (owner == out.end())
-      flat.push_back(cmd);
-    else
-      owner->cmds.push_back(cmd);
-  }
-  context.render_cmds = std::move(flat);
-  for (auto &subtree : out)
-    std::ranges::stable_sort(subtree.cmds, [](RenderInfo a, RenderInfo b) {
-      return a.layer < b.layer;
-    });
-  return out;
-}
-
-// Ear clipping, so concave shapes (an arrow, a chamfered tab with a notch)
-// work and a fan's hidden assumption doesn't. Empty for a shape that isn't
-// a simple polygon with area; the caller says so instead of painting junk.
-inline std::vector<std::array<size_t, 3>>
-triangulate_clip_path(const std::vector<Vector2Type> &p) {
-  if (p.size() < 3)
-    return {};
-  float area = 0.f;
-  for (size_t i = 0; i < p.size(); ++i) {
-    const Vector2Type a = p[i], b = p[(i + 1) % p.size()];
-    area += a.x * b.y - b.x * a.y;
-  }
-  if (std::fabs(area) < 1e-4f)
-    return {};
-  const float sign = area > 0.f ? 1.f : -1.f;
-  const auto cross = [](Vector2Type a, Vector2Type b, Vector2Type c) {
-    return (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
-  };
-  std::vector<size_t> left(p.size());
-  std::iota(left.begin(), left.end(), size_t{0});
-  std::vector<std::array<size_t, 3>> out;
-  size_t guard = p.size() * p.size() + 8;
-  while (left.size() > 3 && guard-- > 0) {
-    bool clipped = false;
-    for (size_t i = 0; i < left.size() && !clipped; ++i) {
-      const size_t a = left[(i + left.size() - 1) % left.size()];
-      const size_t b = left[i];
-      const size_t c = left[(i + 1) % left.size()];
-      if (cross(p[a], p[b], p[c]) * sign <= 0.f)
-        continue; // reflex or straight, not an ear tip
-      const bool occupied = std::ranges::any_of(left, [&](size_t k) {
-        return k != a && k != b && k != c &&
-               cross(p[a], p[b], p[k]) * sign > 0.f &&
-               cross(p[b], p[c], p[k]) * sign > 0.f &&
-               cross(p[c], p[a], p[k]) * sign > 0.f;
-      });
-      if (occupied)
-        continue;
-      out.push_back({a, b, c});
-      left.erase(left.begin() + static_cast<long>(i));
-      clipped = true;
-    }
-    if (!clipped)
-      return {};
-  }
-  if (left.size() != 3)
-    return {};
-  out.push_back({left[0], left[1], left[2]});
-  return out;
-}
-
-#ifdef AFTER_HOURS_USE_RAYLIB
-// Draws keep logical coordinates in a denser target, the same projection
-// override begin_frame applies for supersampling.
-inline void bind_logical_target(graphics::RenderTextureType &rt, int width,
-                                int height) {
-  begin_texture_mode(rt);
-  if (graphics::render_scale() == 1)
-    return;
-  flush_draw_batch();
-  matrix_mode(MatrixMode::Projection);
-  load_identity();
-  ortho(0, static_cast<float>(width), static_cast<float>(height), 0, 0.f,
-        1.f);
-  matrix_mode(MatrixMode::Modelview);
-  load_identity();
-}
-
-inline void draw_clipped_panel(TextureType texture,
-                               const std::vector<Vector2Type> &points,
-                               const std::vector<std::array<size_t, 3>> &tris,
-                               int width, int height) {
-  const auto vertex = [&](Vector2Type p) {
-    // Render textures are stored bottom-up, and the capture was painted in
-    // place, so a point's texture coordinate is just where it sits.
-    tex_coord2f(p.x / static_cast<float>(width),
-                1.f - p.y / static_cast<float>(height));
-    normal3f(0.f, 0.f, 1.f);
-    color4ub(255, 255, 255, 255);
-    vertex2f(p.x, p.y);
-  };
-  blend_scope premultiplied(blend::Mode::AlphaPremultiply);
-  check_draw_batch_limit(static_cast<int>(tris.size() * 4));
-  set_draw_texture(texture);
-  // Quads with a degenerate fourth vertex: textured triangles lose their
-  // texture in raylib's batch here, where the same vertices as quads
-  // sample correctly.
-  begin_draw(DrawMode::Quads);
-  for (const auto &tri : tris) {
-    std::array<Vector2Type, 3> v{points[tri[0]], points[tri[1]],
-                                 points[tri[2]]};
-    if ((v[1].x - v[0].x) * (v[2].y - v[0].y) -
-            (v[2].x - v[0].x) * (v[1].y - v[0].y) >
-        0.f)
-      std::swap(v[1], v[2]);
-    vertex(v[0]);
-    vertex(v[1]);
-    vertex(v[2]);
-    vertex(v[2]);
-  }
-  end_draw();
-  set_draw_texture(TextureType{});
-}
-#endif
-
-template <typename InputAction, typename DrawEntity>
-inline void draw_clipped_subtrees(UIContext<InputAction> &context,
-                                  const std::vector<ClippedSubtree> &subtrees,
-                                  DrawEntity draw) {
-  for (const auto &subtree : subtrees) {
-    auto opt = UICollectionHolder::getEntityForID(subtree.root);
-    if (!opt.valid() || is_hidden_for_render(opt.asE()))
-      continue;
-    Entity &root = opt.asE();
-#ifdef AFTER_HOURS_USE_RAYLIB
-    const auto points = clip_path_screen_points(root);
-    const auto tris = triangulate_clip_path(points);
-    if (tris.empty()) {
-      warn_once(subtree.root,
-                "with_clip_path: not a simple polygon with area ({} "
-                "points); the subtree isn't drawn",
-                points.size());
-      continue;
-    }
-    const int width = std::max(1, static_cast<int>(context.screen_width));
-    const int height = std::max(1, static_cast<int>(context.screen_height));
-    auto &has = root.get<HasClipPath>();
-    if (!has.target)
-      has.target = std::make_shared<RenderTarget>();
-    has.target->ensure(width * graphics::render_scale(),
-                       height * graphics::render_scale());
-    if (!has.target->valid()) {
-      log_error("with_clip_path: couldn't create the offscreen target");
-      continue;
-    }
-    // Screen-sized and in place, so ancestor scissors, scroll, 2D rotation
-    // and opacity land in the capture as the flat renderer would have
-    // painted them; the polygon is the only new clip. Separate alpha
-    // factors keep translucent content from squaring its alpha.
-    bind_logical_target(has.target->rt, width, height);
-    graphics::clear_background(colors::transparent());
-    {
-      blend_separate_scope layer(blend::Separate{});
-      for (const auto &cmd : subtree.cmds)
-        if (auto ent = UICollectionHolder::getEntityForID(cmd.id);
-            ent.valid()) {
-          capture::Scope attribute(ent.asE().id, cmd.layer);
-          draw(ent.asE());
-        }
-    }
-    end_texture_mode();
-    // Render textures don't nest: ending one returns to the screen, so put
-    // the frame's own target back before compositing.
-    bind_logical_target(graphics::get_render_texture(), width, height);
-    draw_clipped_panel(has.target->texture(), points, tris, width, height);
-#else
-    (void)context;
-    warn_once(subtree.root,
-              "@notimplemented with_clip_path on this backend; the subtree "
-              "draws unclipped");
-    for (const auto &cmd : subtree.cmds)
-      if (auto ent = UICollectionHolder::getEntityForID(cmd.id); ent.valid())
-        draw(ent.asE());
-#endif
-  }
-}
-
-} // namespace detail
-
 template <typename InputAction>
 struct RenderImm : System<UIContext<InputAction>, FontManager> {
   RenderImm() : System<UIContext<InputAction>, FontManager>() {
@@ -3465,8 +3139,6 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                                      float) override {
     text_effect::begin_frame();
     shadow_raster::begin_frame();
-    const auto perspective = detail::extract_perspective_subtrees(context);
-    const auto clipped = detail::extract_clipped_subtrees(context);
     // Stable-sort by layer only. render_cmds are queued in document pre-order
     // (parent before child), which is the correct paint order within a layer.
     // Do NOT tiebreak by entity id: ids are recycled across screens and are
@@ -3512,28 +3184,58 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     const std::function<void(size_t, detail::ClipSession &)> paint =
         [&](size_t index, detail::ClipSession &clip_session) {
       const auto &cmd = context.render_cmds[index];
-      if (auto opt = UICollectionHolder::getEntityForID(cmd.id); opt.valid()) {
-        Entity &ent = opt.asE();
-        capture::Scope attribute(ent.id, cmd.layer);
-        render(context, font_manager, ent, &clip_session);
-        if (context.is_hot(ent.id) && ent.has<HasCursor>())
-          cursor_to_set = to_cursor_id(ent.get<HasCursor>().cursor);
-      }
-      if (const auto shape = clips.shapes.find(index);
-          shape != clips.shapes.end()) {
-        clip_session.close();
-        with_rounded_clip(shape->second, [&] {
+      const auto own_and_content = [&](detail::ClipSession &session) {
+        if (auto opt = UICollectionHolder::getEntityForID(cmd.id); opt.valid()) {
+          Entity &ent = opt.asE();
+          capture::Scope attribute(ent.id, cmd.layer);
+          render(context, font_manager, ent, &session);
+          if (context.is_hot(ent.id) && ent.has<HasCursor>())
+            cursor_to_set = to_cursor_id(ent.get<HasCursor>().cursor);
+        }
+        const auto children = clips.content.find(index);
+        if (children == clips.content.end())
+          return;
+        const auto paint_children = [&] {
           detail::ClipSession inner_session;
-          for (const size_t child : clips.content.at(index))
+          for (const size_t child : children->second)
             paint(child, inner_session);
           inner_session.close();
           // The bars belong to the content they scroll, corners included.
           detail::draw_layer_scrollbars(context, index, index + 1, scrollbar);
-          for (const size_t child : clips.content.at(index))
-            if (!clips.shapes.contains(child))
+          for (const size_t child : children->second)
+            if (!clips.special(child))
               detail::draw_layer_scrollbars(context, child, child + 1,
                                             scrollbar);
-        });
+        };
+        if (const auto shape = clips.shapes.find(index);
+            shape != clips.shapes.end()) {
+          session.close();
+          with_rounded_clip(shape->second, paint_children);
+        } else {
+          paint_children();
+        }
+      };
+      if (clips.captures.contains(index)) {
+        clip_session.close();
+        auto opt = UICollectionHolder::getEntityForID(cmd.id);
+        const auto specs =
+            opt.valid() ? detail::captured_specs(context, opt.asE())
+                        : std::vector<detail::CaptureSpec>{};
+        const std::function<void(size_t)> captured = [&](size_t at) {
+          if (at == specs.size()) {
+            detail::ClipSession inner_session;
+            own_and_content(inner_session);
+            inner_session.close();
+            return;
+          }
+          detail::CapturedSubtreeScope scope(specs[at].data, specs[at].points);
+          if (!scope.empty())
+            captured(at + 1);
+          scope.end();
+        };
+        captured(0);
+      } else {
+        own_and_content(clip_session);
       }
       const bool focus_here =
           focus_paint && focus_paint->after_command == index;
@@ -3548,7 +3250,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         if (over.after_command == index) detail::draw_over_paint(over);
     };
     const auto in_clip = [&](size_t index) {
-      return clips.claimed.contains(index) || clips.shapes.contains(index);
+      return clips.claimed.contains(index) || clips.special(index);
     };
     size_t layer_begin = 0;
     detail::ClipSession clip_session;
@@ -3567,10 +3269,6 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar, in_clip);
     set_mouse_cursor(cursor_to_set);
     context.render_cmds.clear();
-    detail::draw_perspective_subtrees(context, perspective, [&](Entity &ent) {
-    detail::draw_clipped_subtrees(context, clipped, [&](Entity &ent) {
-      render(context, font_manager, ent);
-    });
   }
 };
 
@@ -4640,8 +4338,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     // Create command buffer
     RenderCommandBuffer buffer(arena);
-    const auto perspective = detail::extract_perspective_subtrees(context);
-    const auto clipped = detail::extract_clipped_subtrees(context);
 
     // Stable-sort by layer only. render_cmds are queued in document pre-order
     // (parent before child), which is the correct paint order within a layer.
@@ -4687,25 +4383,36 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     const std::function<void(size_t, int)> collect_at = [&](size_t index,
                                                             int layer) {
       const auto &cmd = context.render_cmds[index];
+      std::vector<detail::CaptureSpec> specs;
+      if (clips.captures.contains(index))
+        if (auto opt = UICollectionHolder::getEntityForID(cmd.id); opt.valid())
+          specs = detail::captured_specs(context, opt.asE());
+      for (const auto &spec : specs)
+        buffer.add_captured_start(spec.data, spec.points, layer, cmd.id);
       if (auto opt = UICollectionHolder::getEntityForID(cmd.id); opt.valid()) {
         Entity &ent = opt.asE();
         collect(buffer, context, font_manager, ent, layer);
         if (context.is_hot(ent.id) && ent.has<HasCursor>())
           cursor_to_set = to_cursor_id(ent.get<HasCursor>().cursor);
       }
-      if (const auto shape = clips.shapes.find(index);
-          shape != clips.shapes.end()) {
-        buffer.add_rounded_clip_start(shape->second, layer, cmd.id);
-        for (const size_t child : clips.content.at(index))
+      if (const auto children = clips.content.find(index);
+          children != clips.content.end()) {
+        const auto shape = clips.shapes.find(index);
+        if (shape != clips.shapes.end())
+          buffer.add_rounded_clip_start(shape->second, layer, cmd.id);
+        for (const size_t child : children->second)
           collect_at(child, layer);
         detail::draw_layer_scrollbars(context, index, index + 1,
                                       scrollbar_at(layer));
-        for (const size_t child : clips.content.at(index))
-          if (!clips.shapes.contains(child))
+        for (const size_t child : children->second)
+          if (!clips.special(child))
             detail::draw_layer_scrollbars(context, child, child + 1,
                                           scrollbar_at(layer));
-        buffer.add_rounded_clip_end(layer, cmd.id);
+        if (shape != clips.shapes.end())
+          buffer.add_rounded_clip_end(layer, cmd.id);
       }
+      for (size_t i = 0; i < specs.size(); ++i)
+        buffer.add_captured_end(layer, cmd.id);
       if (focus_paint && focus_paint->after_command == index) {
         auto paint = *focus_paint;
         paint.layer = layer;
@@ -4719,7 +4426,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         }
     };
     const auto in_clip = [&](size_t index) {
-      return clips.claimed.contains(index) || clips.shapes.contains(index);
+      return clips.claimed.contains(index) || clips.special(index);
     };
     size_t layer_begin = 0;
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
@@ -4746,16 +4453,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // Execute all commands with batching
     BatchedRenderer renderer;
     renderer.render(buffer, font_manager);
-    // A tilted subtree paints through the immediate renderer into its
-    // target; batching one panel on its own would buy nothing.
-    RenderImm<InputAction> imm_renderer;
-    detail::draw_perspective_subtrees(context, perspective, [&](Entity &ent) {
-    // A clipped subtree paints through the immediate renderer into its
-    // target; batching one panel on its own would buy nothing.
-    RenderImm<InputAction> imm_renderer;
-    detail::draw_clipped_subtrees(context, clipped, [&](Entity &ent) {
-      imm_renderer.render(context, font_manager, ent);
-    });
   }
 };
 

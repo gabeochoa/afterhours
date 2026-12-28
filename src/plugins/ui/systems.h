@@ -278,13 +278,31 @@ static inline bool point_in_hit_rect(const Entity &entity,
   // so send the pointer back through the same mapping and run the flat
   // test unchanged. Edge-on panels hit nothing.
   input::MousePosition flat = pos;
-  if (const Entity *root = perspective_root(entity)) {
-    const auto unprojected = perspective_unproject(
-        perspective_flat_rect(*root), root->get<HasPerspective>().transform,
-        Vector2Type{pos.x, pos.y});
-    if (!unprojected)
-      return false;
-    flat = {unprojected->x, unprojected->y};
+  {
+    // Captures nest, so unproject every tilted ancestor outermost first
+    // and keep every polygon for the flat test below.
+    std::vector<const Entity *> tilted;
+    const Entity *current = &entity;
+    for (int depth = 0; depth < 64; ++depth) {
+      if (current->has<HasPerspective>())
+        tilted.push_back(current);
+      if (!current->has<UIComponent>())
+        break;
+      OptEntity parent = UICollectionHolder::getEntityForID(
+          current->get<UIComponent>().parent);
+      if (!parent.valid())
+        break;
+      current = &parent.asE();
+    }
+    for (auto root = tilted.rbegin(); root != tilted.rend(); ++root) {
+      const auto unprojected = perspective_unproject(
+          perspective_flat_rect(**root),
+          (*root)->get<HasPerspective>().transform,
+          Vector2Type{flat.x, flat.y});
+      if (!unprojected)
+        return false;
+      flat = {unprojected->x, unprojected->y};
+    }
   }
   const ClipChain chain = clip_chain(entity);
   if (chain.exact() && rotated_clip_supported()) {
@@ -297,10 +315,22 @@ static inline bool point_in_hit_rect(const Entity &entity,
   }
   if (!point_in_rounded_clips(entity, flat.x, flat.y))
     return false;
-  if (const Entity *root = clip_path_root(entity);
-      root && !clip_path_contains(clip_path_screen_points(*root),
-                                  Vector2Type{pos.x, pos.y}))
-    return false;
+  {
+    const Entity *current = &entity;
+    for (int depth = 0; depth < 64; ++depth) {
+      if (current->has<HasClipPath>() &&
+          !clip_path_contains(clip_path_screen_points(*current),
+                              Vector2Type{flat.x, flat.y}))
+        return false;
+      if (!current->has<UIComponent>())
+        break;
+      OptEntity parent = UICollectionHolder::getEntityForID(
+          current->get<UIComponent>().parent);
+      if (!parent.valid())
+        break;
+      current = &parent.asE();
+    }
+  }
   if (world.rotation == 0.f)
     return is_mouse_inside(flat, rect);
   HasUIModifiers rotated;

@@ -544,6 +544,10 @@ perspective_unproject(RectangleType rect, const PerspectiveTransform &t,
 struct HasPerspective : BaseComponent {
   PerspectiveTransform transform;
   // Screen-sized, cached on the entity: a swinging cover shouldn't
+  // allocate a framebuffer per frame.
+  std::shared_ptr<RenderTarget> target;
+};
+
 // A polygon clip for one subtree, points normalized to the box (0,0 is its
 // top-left, values outside 0..1 are fine, which is how a sweep front moves
 // past the edge). The renderer paints the subtree offscreen and composites
