@@ -61,6 +61,7 @@ OUT := $(realpath ..)/output
 $(shell mkdir -p $(OUT))
 
 ALL_TESTS := \
+	menu_mixed_mark_pixel_test \
 	prompt_bar_test \
 	subtree_rotation_test \
 	window_events_test \
@@ -92,6 +93,7 @@ ALL_TESTS := \
 	wheel_delta_kind_test \
 	command_picker_test \
 	command_picker_ui_test \
+	command_palette_test \
 	terminal_test \
 	terminal_commands_test \
 	three_d_commands_test \
@@ -499,7 +501,9 @@ lighting_zones_test \
 	toggle_style_test \
 	segmented_style_test \
 	disabled_colours_test \
-	scrollbar_style_test
+	scrollbar_style_test \
+	scrollbar_chrome_test \
+	scroll_marks_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
@@ -547,6 +551,7 @@ ALL_TESTS += staging_texture_leak_test
 endif
 
 RAYLIB_TESTS := \
+	menu_mixed_mark_pixel_test \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
@@ -580,6 +585,7 @@ RAYLIB_TESTS := \
 	wheel_input_test \
 	wheel_delta_kind_test \
 	command_picker_ui_test \
+	command_palette_test \
 	terminal_ui_test \
 	text_stroke_render_test \
 	text_effects_pixel_test \
@@ -679,7 +685,9 @@ RAYLIB_TESTS := \
 	graphics_window_test \
 	files_misc_test \
 	low_level_draw_test \
-	vao_test
+	vao_test \
+	scrollbar_chrome_test \
+	scroll_marks_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test

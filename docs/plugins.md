@@ -49,6 +49,21 @@ Search matches command lines, labels and categories using case-insensitive ASCII
 
 `picker.query`, `set_entries()`, and `result` support app control. `Style` provides search, row, selected-row and detail overrides. For custom rendering, include only `picker.h` and use `refresh()`, `count()`, `entry()`, `select()` / `move()` and `activate(console)`. WM's `command_picker` screen demonstrates counter, color, grid and zoom commands.
 
+Apps without a console use `command_picker::Palette` and `palette_overlay(ctx, mk(parent), palette, open, config)` from the same header. Items are `{id, label, category, shortcut, description, preview, on_activate, enabled}` — designated initializers read better than that list does — and ranking still comes from `Picker`, so the overlay and the panel can't disagree about what matched. Call it every frame, open or not, and flip `open` from your own shortcut.
+
+```cpp
+command_picker::Palette palette{{
+    {.id = "save", .label = "Save", .category = "File", .shortcut = "Ctrl+S",
+     .description = "Write the document", .preview = "Writes it back to...",
+     .on_activate = [&] { save(); }},
+}};
+command_picker::palette_overlay(ctx, mk(root), palette, palette_open);
+```
+
+Matches gather under one header per category, with each category placed where its best match ranked and the commands inside it keeping their ranked order. Up and Down walk what's on screen, crossing headers and disabled rows and wrapping at both ends; Enter or a click closes the palette and then runs the callback, while Escape, a press outside and focus leaving all close without running anything. Every close restores the focus the palette found. Disabled commands stay visible but can't be selected, an item with no callback counts as disabled, and an empty query result says so in both panes.
+
+The preview pane shows the selected command's `preview`, or its description when there's no preview. `PaletteConfig::render_preview` replaces that with your own drawing, `preview_fraction` sizes or hides the pane, and a narrow panel drops it on its own rather than squeezing the labels. The rest of the config covers the panel surface and size, the panel's `Style` overrides, header and preview overrides, the backdrop, and whether opening clears the query or activating closes. This isn't a modal: there's no singleton to install and no input gate, so pause the world yourself while `open` is true if that's what you want. Rebuild the table with `set_items()` before opening when enabled state or previews depend on live data.
+
 ## Timing charts
 
 Include `src/plugins/charts.h` for backend-independent point bounds and nearest-sample lookup. Include `src/plugins/ui/line_chart.h` for `ui::imm::line_chart`.
