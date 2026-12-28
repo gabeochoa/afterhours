@@ -43,8 +43,11 @@
 #include "image_decode.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <optional>
 #include <utility>
 #include <string>
@@ -81,6 +84,7 @@ extern "C" void metal_install_live_resize_draw(void);
 // (SOKOL_GLES3) builds never reference Metal symbols.
 #if defined(SOKOL_METAL)
 extern "C" const void *metal_create_system_device(void);
+extern "C" bool metal_check_shader_source(const char *source, char **error);
 #ifdef SOKOL_METAL
 extern "C" void metal_install_first_frame_early_draw(void);
 extern "C" bool metal_should_draw_first_frame_early(bool has_view,
@@ -123,11 +127,224 @@ inline uint32_t g_next_shader_id = 1;
 struct ShaderRecord {
   bool is_ps1_post = false;
   bool is_blur = false;
+  // A fragment program the app wrote (shader_source.h). Pipelines are per
+  // blend state and target format, made on first draw into each, because a
+  // pipeline sokol accepted for the swapchain is not one it accepts for a
+  // supersampled or MSAA target.
+  sg_shader user_shader{};
+  bool sampled_texture = false;
+  std::unordered_map<std::string, sg_pipeline> pipelines;
+  std::string label;
+  // The declared uniform block and its bytes, zero until written. A draw
+  // snapshots the bytes, so setting a uniform between two quads in one
+  // pass gives each quad its own.
+  std::vector<ShaderUniformField> uniforms;
+  std::vector<std::uint8_t> uniform_bytes;
+  std::uint32_t bound_view = 0;
+  std::uint32_t bound_sampler = 0;
   float resolution[2] = {0.0f, 0.0f};
   float direction[2] = {0.0f, 0.0f};
+  [[nodiscard]] bool user() const { return user_shader.id != 0; }
 };
+// MetalPlatformAPI's SHADER_UNIFORM_* numbering, which is raylib's.
+inline std::optional<ShaderUniformKind> kind_for_uniform_type(int type) {
+  switch (type) {
+  case 0: return ShaderUniformKind::Float;
+  case 1: return ShaderUniformKind::Vec2;
+  case 2: return ShaderUniformKind::Vec3;
+  case 3: return ShaderUniformKind::Vec4;
+  case 4: return ShaderUniformKind::Int;
+  case 5: return ShaderUniformKind::IVec2;
+  case 6: return ShaderUniformKind::IVec3;
+  case 7: return ShaderUniformKind::IVec4;
+  case 8: return ShaderUniformKind::Sampler2D;
+  default: return {};
+  }
+}
+
+inline ShaderUniformField *uniform_at(ShaderRecord &rec, int location) {
+  const int index = location - 1;
+  if (index < 0 || index >= static_cast<int>(rec.uniforms.size()))
+    return nullptr;
+  return &rec.uniforms[static_cast<std::size_t>(index)];
+}
+
+inline void write_uniform(ShaderRecord &rec, int location, const void *value,
+                          int uniform_type, int count) {
+  ShaderUniformField *field = uniform_at(rec, location);
+  if (!field) {
+    log_error("set_shader_value: '{}' has no uniform at location {}",
+              rec.label, location);
+    return;
+  }
+  const auto kind = kind_for_uniform_type(uniform_type);
+  if (!kind || *kind != field->kind) {
+    log_error("set_shader_value: '{}.{}' was declared as another kind than "
+              "uniform type {}",
+              rec.label, field->name, uniform_type);
+    return;
+  }
+  if (field->kind == ShaderUniformKind::Sampler2D) {
+    log_error("set_shader_value: '{}.{}' is a texture; "
+              "set_shader_value_texture binds it",
+              rec.label, field->name);
+    return;
+  }
+  if (count <= 0 || count > field->count) {
+    log_error("set_shader_value: '{}.{}' holds {}, handed {}", rec.label,
+              field->name, field->count, count);
+    return;
+  }
+  const std::size_t packed = shader_uniform_detail::packed_size(field->kind);
+  const std::size_t stride = shader_uniform_detail::stride(field->kind);
+  const auto *src = static_cast<const std::uint8_t *>(value);
+  for (int i = 0; i < count; ++i) {
+    std::uint8_t *dst =
+        rec.uniform_bytes.data() + field->offset + stride * i;
+    // Zeroed first: a vec3's fourth word is padding the program may still
+    // read as part of a float3 load, and stale bytes there are a colour
+    // nobody chose.
+    std::memset(dst, 0, stride);
+    std::memcpy(dst, src + packed * i, packed);
+  }
+}
+
 inline std::unordered_map<uint32_t, ShaderRecord> g_shaders;
 inline uint32_t g_active_shader_id = 0;
+
+// The compiler's own words from the last shader load that failed. sokol
+// hands Metal's message to its logger and returns only a failed resource,
+// so the logger below keeps what it said while a load is listening; an
+// in-app editor cannot show "shader creation failed" to the person who
+// just typed the shader.
+inline std::string g_last_shader_error;
+inline std::string *g_sokol_log_capture = nullptr;
+
+inline void sokol_logger(const char *tag, uint32_t log_level,
+                         uint32_t log_item, const char *message,
+                         uint32_t line_nr, const char *filename,
+                         void *user_data) {
+  if (g_sokol_log_capture && message && *message) {
+    if (!g_sokol_log_capture->empty())
+      *g_sokol_log_capture += "\n";
+    *g_sokol_log_capture += message;
+  }
+  slog_func(tag, log_level, log_item, message, line_nr, filename, user_data);
+}
+
+// sg_commit, and the sokol_gl rewind that comes with it: the layer counter
+// in metal_state.h counts layers in one commit's command lists.
+inline void commit_frame() {
+  sg_commit();
+  g_sgl_layer = 0;
+  g_pass_first_layer = 0;
+  g_pending_direct_draws.clear();
+}
+
+inline void begin_pass_layers() {
+  g_pass_first_layer = g_sgl_layer;
+  sgl_layer(g_sgl_layer);
+  g_pass_scissor.reset();
+}
+
+// A direct draw's viewport and scissor, from what was in force when it was
+// queued. The sokol_gl layer before it may have left either anywhere.
+inline void apply_pass_viewport(
+    const ActivePass &pass,
+    const std::optional<std::array<int, 4>> &scissor) {
+  sg_apply_viewport(0, 0, pass.physical_w, pass.physical_h, true);
+  if (scissor)
+    sg_apply_scissor_rect((*scissor)[0], (*scissor)[1], (*scissor)[2],
+                          (*scissor)[3], true);
+  else
+    sg_apply_scissor_rect(0, 0, pass.physical_w, pass.physical_h, true);
+}
+
+inline void queue_direct_draw(std::function<void()> draw) {
+  // Text is still in fontstash until this; it belongs to the layer that is
+  // about to close, under the direct draw rather than over it.
+  if (g_fons_ctx)
+    sfons_flush(g_fons_ctx);
+  g_pending_direct_draws.push_back(
+      PendingDirectDraw{sgl_get_context().id, g_sgl_layer, std::move(draw)});
+  sgl_layer(++g_sgl_layer);
+}
+
+// Everything the active pass recorded, in paint order. Callers end the pass
+// straight after, so the layer advances past this pass's commands.
+inline void flush_pass_draws() {
+  if (g_fons_ctx)
+    sfons_flush(g_fons_ctx);
+  const sgl_context ctx = sgl_get_context();
+  for (int layer = g_pass_first_layer; layer <= g_sgl_layer; ++layer) {
+    sgl_context_draw_layer(ctx, layer);
+    for (auto &pending : g_pending_direct_draws) {
+      if (pending.after_layer != layer)
+        continue;
+      if (pending.sgl_ctx_id != ctx.id) {
+        log_error("flush_pass_draws: a direct draw was queued on another "
+                  "sokol_gl context and cannot land in this pass");
+        continue;
+      }
+      pending.draw();
+    }
+  }
+  g_pending_direct_draws.clear();
+  g_active_pass.valid = false;
+  ++g_sgl_layer;
+}
+
+// The fixed quad a user fragment program runs on (shader_source.h). One
+// uniform block in the vertex stage, so the fragment's buffers are the
+// app's, and no vertex buffer at all: four vertices from the vertex id.
+struct ShaderQuadParams {
+  float color[4];
+  float rect_pos[2];
+  float rect_size[2];
+  float target_size[2];
+  float uv_pos[2];
+  float uv_size[2];
+};
+static_assert(sizeof(ShaderQuadParams) == 56);
+
+inline constexpr const char *kShaderPrelude = R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+struct AfterhoursFragmentIn {
+  float4 position [[position]];
+  float2 uv;
+  float2 pixel;
+  float4 color;
+  float2 rect_size;
+};
+)MSL";
+
+inline std::string shader_quad_vertex_source() {
+  return std::string(kShaderPrelude) + R"MSL(
+struct AfterhoursQuadParams {
+  float4 color;
+  float2 rect_pos;
+  float2 rect_size;
+  float2 target_size;
+  float2 uv_pos;
+  float2 uv_size;
+};
+vertex AfterhoursFragmentIn _main(
+    uint vid [[vertex_id]],
+    constant AfterhoursQuadParams &p [[buffer(0)]]) {
+  float2 q = float2(float((vid << 1) & 2), float(vid & 2)) * 0.5f;
+  float2 pixel = p.rect_pos + q * p.rect_size;
+  AfterhoursFragmentIn o;
+  o.position = float4(pixel.x / p.target_size.x * 2.0f - 1.0f,
+                      1.0f - pixel.y / p.target_size.y * 2.0f, 0.0f, 1.0f);
+  o.uv = p.uv_pos + q * p.uv_size;
+  o.pixel = pixel;
+  o.color = p.color;
+  o.rect_size = p.rect_size;
+  return o;
+}
+)MSL";
+}
 
 // Offscreen render target for headless (windowless) mode, created in metal_init.
 inline RenderTextureType g_headless_rt{};
@@ -248,6 +465,46 @@ inline std::string separate_key(const blend::Separate &separate) {
          std::to_string(f(separate.dst_alpha)) + "," +
          std::to_string(e(separate.rgb_eq)) + "," +
          std::to_string(e(separate.alpha_eq));
+}
+
+// The tracked blend state on a pipeline description, for pipelines the
+// library builds itself. The factors are the ones ensure_sokol_gl_and_fonts
+// gives sokol_gl, so a direct draw composites like the draws around it.
+inline void apply_blend(sg_pipeline_desc &d, blend::Mode mode,
+                        const blend::Separate &separate) {
+  auto &b = d.colors[0].blend;
+  b.enabled = true;
+  if (mode == blend::Mode::CustomSeparate) {
+    b.src_factor_rgb = to_sg_factor(separate.src_rgb);
+    b.dst_factor_rgb = to_sg_factor(separate.dst_rgb);
+    b.src_factor_alpha = to_sg_factor(separate.src_alpha);
+    b.dst_factor_alpha = to_sg_factor(separate.dst_alpha);
+    b.op_rgb = to_sg_equation(separate.rgb_eq);
+    b.op_alpha = to_sg_equation(separate.alpha_eq);
+    return;
+  }
+  b.src_factor_alpha = SG_BLENDFACTOR_ONE;
+  b.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+  switch (mode) {
+  case blend::Mode::Additive:
+    b.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
+    b.dst_factor_rgb = SG_BLENDFACTOR_ONE;
+    b.dst_factor_alpha = SG_BLENDFACTOR_ONE;
+    break;
+  case blend::Mode::Multiplied:
+    b.src_factor_rgb = SG_BLENDFACTOR_DST_COLOR;
+    b.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    b.src_factor_alpha = SG_BLENDFACTOR_DST_ALPHA;
+    break;
+  case blend::Mode::AlphaPremultiply:
+    b.src_factor_rgb = SG_BLENDFACTOR_ONE;
+    b.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    break;
+  default:
+    b.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
+    b.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    break;
+  }
 }
 
 inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
@@ -472,7 +729,7 @@ inline void apply_pool_sizes(sg_desc &desc) {
 inline void sokol_init_cb() {
   sg_desc desc{};
   desc.environment = sglue_environment();
-  desc.logger.func = slog_func;
+  desc.logger.func = metal_detail::sokol_logger;
   // sgl sample_count: the default sgl context here matches the swapchain (4x
   // MSAA); an offscreen render texture draws through a context keyed on its
   // format and sample count, shared by every texture with the same ones (see
@@ -927,6 +1184,11 @@ struct MetalPlatformAPI {
     sgl_ortho(0.0f, w, h, 0.0f, -1.0f, 1.0f);
     sgl_matrix_mode_modelview();
     sgl_load_identity();
+    metal_detail::g_active_pass = metal_detail::ActivePass{
+        w, h, pass.swapchain.width, pass.swapchain.height,
+        pass.swapchain.color_format, pass.swapchain.depth_format,
+        pass.swapchain.sample_count, sgl_get_context().id, true};
+    metal_detail::begin_pass_layers();
   }
 
   static void end_drawing() {
@@ -934,7 +1196,7 @@ struct MetalPlatformAPI {
     // and submit the GPU work so the render texture is ready for readback.
     if (metal_detail::g_headless) {
       ::afterhours::end_texture_mode();
-      sg_commit();
+      metal_detail::commit_frame();
     metal_detail::g_frame_dirty = false;
       metal_detail::g_simulated_time +=
           static_cast<double>(get_frame_time());
@@ -949,15 +1211,10 @@ struct MetalPlatformAPI {
       }
       log_warn("Unbalanced begin_mode_2d/end_mode_2d; camera stack reset at frame end");
     }
-    // Flush fontstash texture updates
-    if (metal_detail::g_fons_ctx) {
-      sfons_flush(metal_detail::g_fons_ctx);
-    }
-    // Render all sokol_gl draw calls
-    sgl_draw();
+    metal_detail::flush_pass_draws();
     sg_end_pass();
     metal_detail::g_pass_active = false;
-    sg_commit();
+    metal_detail::commit_frame();
     metal_detail::g_frame_dirty = false;
   }
 
@@ -1065,12 +1322,23 @@ struct MetalPlatformAPI {
     }
 
     const std::string file(fsFileName);
+    if (file.ends_with(".metal") || file.ends_with(".msl")) {
+      std::ifstream in(file);
+      std::stringstream text;
+      text << in.rdbuf();
+      const std::string source = text.str();
+      ShaderSourceDesc desc;
+      desc.fragment = source.c_str();
+      desc.dialect = ShaderDialect::Metal;
+      desc.label = fsFileName;
+      return load_shader_source(desc);
+    }
     metal_detail::ShaderRecord rec{};
     rec.is_ps1_post = file.find("ps1_post.fs") != std::string::npos;
     rec.is_blur = file.find("blur.fs") != std::string::npos;
     if (!rec.is_ps1_post && !rec.is_blur) {
-      log_error("load_shader: '{}' has no Metal implementation (only blur.fs "
-                "and ps1_post.fs are supported); failing closed",
+      log_error("load_shader: '{}' has no Metal implementation (blur.fs, "
+                "ps1_post.fs, or MSL in a .metal/.msl file); failing closed",
                 fsFileName);
       return shader;
     }
@@ -1078,6 +1346,97 @@ struct MetalPlatformAPI {
     metal_detail::g_shaders[id] = rec;
     shader.id = id;
     return shader;
+  }
+  // A fragment program the app wrote. The contract, and why the vertex
+  // stage is the library's, are in shader_source.h.
+  static ShaderType load_shader_source(const ShaderSourceDesc &desc) {
+    const auto fail = [](std::string message) {
+      metal_detail::g_last_shader_error = message;
+      log_error("load_shader_source: {}", message);
+      return ShaderType{};
+    };
+    metal_detail::g_last_shader_error.clear();
+    if (!metal_detail::g_initialized)
+      return fail("the graphics backend is not initialised");
+    if (desc.dialect != ShaderDialect::Metal)
+      return fail("sokol compiles MSL here, not GLSL; say "
+                  "ShaderDialect::Metal and hand it MSL");
+#if !defined(SOKOL_METAL)
+    return fail("user shader text is Metal-only on sokol; this build has no "
+                "runtime shader compiler to hand it to");
+#else
+    if (desc.vertex && *desc.vertex)
+      return fail("the vertex stage is the library's quad; a user vertex "
+                  "stage would have to guess the pass, the scissor and the "
+                  "target it is drawing into");
+    if (!desc.fragment || !*desc.fragment)
+      return fail("no fragment source");
+    const auto uniforms = shader_uniform_detail::resolve(
+        desc.uniforms, desc.uniform_block_size, desc.sampled_texture);
+    if (!uniforms.error.empty())
+      return fail(uniforms.error);
+
+    const std::string vertex = metal_detail::shader_quad_vertex_source();
+    const std::string fragment =
+        std::string(metal_detail::kShaderPrelude) + desc.fragment;
+    {
+      char *compiler = nullptr;
+      if (!metal_check_shader_source(fragment.c_str(), &compiler)) {
+        std::string message = compiler ? compiler : "Metal refused the shader";
+        std::free(compiler);
+        return fail(message);
+      }
+    }
+    const std::string label = desc.label ? desc.label : "ah-user-shader";
+    sg_shader_desc sd{};
+    sd.vertex_func.source = vertex.c_str();
+    sd.fragment_func.source = fragment.c_str();
+    sd.uniform_blocks[0].stage = SG_SHADERSTAGE_VERTEX;
+    sd.uniform_blocks[0].size = sizeof(metal_detail::ShaderQuadParams);
+    sd.uniform_blocks[0].msl_buffer_n = 0;
+    if (uniforms.block_size) {
+      sd.uniform_blocks[1].stage = SG_SHADERSTAGE_FRAGMENT;
+      sd.uniform_blocks[1].size = uniforms.block_size;
+      sd.uniform_blocks[1].msl_buffer_n = 0;
+    }
+    if (uniforms.sampled_texture) {
+      sd.views[0].texture.stage = SG_SHADERSTAGE_FRAGMENT;
+      sd.views[0].texture.image_type = SG_IMAGETYPE_2D;
+      sd.views[0].texture.sample_type = SG_IMAGESAMPLETYPE_FLOAT;
+      sd.views[0].texture.msl_texture_n = 0;
+      sd.samplers[0].stage = SG_SHADERSTAGE_FRAGMENT;
+      sd.samplers[0].sampler_type = SG_SAMPLERTYPE_FILTERING;
+      sd.samplers[0].msl_sampler_n = 0;
+      sd.texture_sampler_pairs[0].stage = SG_SHADERSTAGE_FRAGMENT;
+      sd.texture_sampler_pairs[0].view_slot = 0;
+      sd.texture_sampler_pairs[0].sampler_slot = 0;
+    }
+    sd.label = label.c_str();
+
+    std::string compiler;
+    metal_detail::g_sokol_log_capture = &compiler;
+    const sg_shader compiled = sg_make_shader(&sd);
+    metal_detail::g_sokol_log_capture = nullptr;
+    if (sg_query_shader_state(compiled) != SG_RESOURCESTATE_VALID) {
+      // Not destroyed: see metal_check_shader_source. The text already
+      // compiled, so this is a pool or description refusal, not a typo.
+      return fail(compiler.empty() ? "sokol refused a shader Metal had "
+                                     "already accepted"
+                                   : compiler);
+    }
+    metal_detail::ShaderRecord rec{};
+    rec.user_shader = compiled;
+    rec.sampled_texture = uniforms.sampled_texture;
+    rec.label = label;
+    rec.uniforms = uniforms.fields;
+    rec.uniform_bytes.assign(uniforms.block_size, 0);
+    const uint32_t id = metal_detail::g_next_shader_id++;
+    metal_detail::g_shaders[id] = std::move(rec);
+    return ShaderType{id};
+#endif
+  }
+  static std::string last_shader_compile_error() {
+    return metal_detail::g_last_shader_error;
   }
   // Sokol has no fallback program, so a live shader is simply one the
   // backend still holds. The registry lookup also catches a stale copy of
@@ -1088,6 +1447,12 @@ struct MetalPlatformAPI {
   static void unload_shader(ShaderType &shader) {
     if (shader.id == 0)
       return;
+    if (auto it = metal_detail::g_shaders.find(shader.id);
+        it != metal_detail::g_shaders.end() && it->second.user()) {
+      for (auto &[key, pip] : it->second.pipelines)
+        sg_destroy_pipeline(pip);
+      sg_destroy_shader(it->second.user_shader);
+    }
     metal_detail::g_shaders.erase(shader.id);
     if (metal_detail::g_active_shader_id == shader.id) {
       metal_detail::g_active_shader_id = 0;
@@ -1098,11 +1463,18 @@ struct MetalPlatformAPI {
   static int get_shader_location(ShaderType &shader, const char *uniformName) {
     if (shader.id == 0 || uniformName == nullptr)
       return -1;
+    auto it = metal_detail::g_shaders.find(shader.id);
+    if (it == metal_detail::g_shaders.end())
+      return -1;
+    if (it->second.user()) {
+      for (std::size_t i = 0; i < it->second.uniforms.size(); ++i)
+        if (it->second.uniforms[i].name == uniformName)
+          return static_cast<int>(i) + 1;
+      return -1;
+    }
     if (std::strcmp(uniformName, "resolution") == 0)
       return 1;
-    auto it = metal_detail::g_shaders.find(shader.id);
-    if (it != metal_detail::g_shaders.end() && it->second.is_blur &&
-        std::strcmp(uniformName, "direction") == 0)
+    if (it->second.is_blur && std::strcmp(uniformName, "direction") == 0)
       return 2;
     return -1;
   }
@@ -1113,6 +1485,10 @@ struct MetalPlatformAPI {
     auto it = metal_detail::g_shaders.find(shader.id);
     if (it == metal_detail::g_shaders.end())
       return;
+    if (it->second.user()) {
+      metal_detail::write_uniform(it->second, locIndex, value, uniformType, 1);
+      return;
+    }
     if (uniformType == SHADER_UNIFORM_VEC2) {
       const float *vec2 = static_cast<const float *>(value);
       if (locIndex == 1) {
@@ -1135,8 +1511,9 @@ struct MetalPlatformAPI {
     }
   }
   static ShaderType load_shader_from_memory(const char *, const char *) {
-    log_error("load_shader_from_memory: GLSL sources unsupported on sokol "
-              "(precompiled shaders only; load blur.fs/ps1_post.fs by file)");
+    log_error("load_shader_from_memory: GLSL sources unsupported on sokol; "
+              "load_shader_source takes MSL text with the dialect said out "
+              "loud");
     return ShaderType{};
   }
   static int get_shader_location_attrib(ShaderType &, const char *) {
@@ -1145,19 +1522,82 @@ struct MetalPlatformAPI {
   }
   static void set_shader_value_v(ShaderType &shader, int locIndex,
                                  const void *value, int uniformType,
-                                 int) {
+                                 int count) {
+    auto it = metal_detail::g_shaders.find(shader.id);
+    if (it != metal_detail::g_shaders.end() && it->second.user() && value) {
+      metal_detail::write_uniform(it->second, locIndex, value, uniformType,
+                                  count);
+      return;
+    }
     set_shader_value(shader, locIndex, value, uniformType);
   }
-  static void set_shader_value_matrix(ShaderType &shader, int, MatrixType) {
-    if (shader.id != 0)
-      log_error("set_shader_value_matrix: unsupported for sokol builtin "
-                "shaders");
+  static void set_shader_value_matrix(ShaderType &shader, int locIndex,
+                                      MatrixType m) {
+    auto it = metal_detail::g_shaders.find(shader.id);
+    if (it == metal_detail::g_shaders.end() || !it->second.user()) {
+      if (shader.id != 0)
+        log_error("set_shader_value_matrix: unsupported for sokol builtin "
+                  "shaders");
+      return;
+    }
+    ShaderUniformField *field = metal_detail::uniform_at(it->second, locIndex);
+    if (!field || field->kind != ShaderUniformKind::Mat4) {
+      log_error("set_shader_value_matrix: '{}' has no mat4 at location {}",
+                it->second.label, locIndex);
+      return;
+    }
+    // MatrixType is stored by rows, translation in m12..m14; a Metal
+    // float4x4 is four columns. Same matrix, read the other way round.
+    const float columns[16] = {m.m0, m.m1, m.m2,  m.m3,  m.m4,  m.m5,
+                               m.m6, m.m7, m.m8,  m.m9,  m.m10, m.m11,
+                               m.m12, m.m13, m.m14, m.m15};
+    std::memcpy(it->second.uniform_bytes.data() + field->offset, columns,
+                sizeof(columns));
   }
-  static void set_shader_value_texture(ShaderType &shader, int,
-                                       TextureType) {
-    if (shader.id != 0)
-      log_error("set_shader_value_texture: unsupported for sokol builtin "
-                "shaders");
+  static void set_shader_value_texture(ShaderType &shader, int locIndex,
+                                       TextureType texture) {
+    auto it = metal_detail::g_shaders.find(shader.id);
+    if (it == metal_detail::g_shaders.end() || !it->second.user()) {
+      if (shader.id != 0)
+        log_error("set_shader_value_texture: unsupported for sokol builtin "
+                  "shaders");
+      return;
+    }
+    ShaderUniformField *field = metal_detail::uniform_at(it->second, locIndex);
+    if (!field || field->kind != ShaderUniformKind::Sampler2D) {
+      log_error("set_shader_value_texture: '{}' has no sampler at location "
+                "{}",
+                it->second.label, locIndex);
+      return;
+    }
+    it->second.bound_view = texture.view_id;
+    it->second.bound_sampler = texture.sampler_id;
+  }
+  // The whole block as bytes, for an app that owns the struct. Shorter than
+  // the block is fine -- a struct need not carry the tail padding -- and
+  // the rest is zeroed rather than left as last frame's.
+  static bool set_shader_uniforms(ShaderType &shader, const void *data,
+                                  std::size_t size) {
+    auto it = metal_detail::g_shaders.find(shader.id);
+    if (it == metal_detail::g_shaders.end() || !it->second.user() || !data)
+      return false;
+    if (it->second.uniform_bytes.empty() ||
+        size > it->second.uniform_bytes.size()) {
+      log_error("set_shader_uniforms: '{}' declared {} bytes, handed {}",
+                it->second.label, it->second.uniform_bytes.size(), size);
+      return false;
+    }
+    std::fill(it->second.uniform_bytes.begin(),
+              it->second.uniform_bytes.end(), 0);
+    std::memcpy(it->second.uniform_bytes.data(), data, size);
+    return true;
+  }
+  static std::vector<ShaderUniformField>
+  shader_uniforms(const ShaderType &shader) {
+    const auto it = metal_detail::g_shaders.find(shader.id);
+    return it == metal_detail::g_shaders.end()
+               ? std::vector<ShaderUniformField>{}
+               : it->second.uniforms;
   }
   static void begin_shader_mode(ShaderType &shader) {
     if (shader.id == 0)
@@ -1494,7 +1934,7 @@ inline bool metal_init(const Config &cfg) {
     desc.environment.defaults.color_format = SG_PIXELFORMAT_BGRA8;
     desc.environment.defaults.depth_format = SG_PIXELFORMAT_DEPTH_STENCIL;
     desc.environment.defaults.sample_count = 1;
-    desc.logger.func = slog_func;
+    desc.logger.func = metal_detail::sokol_logger;
     metal_detail::apply_pool_sizes(desc);
     sg_setup(&desc);
     if (!sg_isvalid()) {

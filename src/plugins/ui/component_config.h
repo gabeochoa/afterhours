@@ -292,6 +292,7 @@ struct ComponentConfig {
   std::optional<TextUnitMotion> unit_motion;
   float blur = 0.f;
   graphics::ShaderType *shader = nullptr;
+  std::shared_ptr<const ElementShader> element_shader;
   std::optional<blend::Mode> blend_mode;
   float origin_x = 0.5f;
   float origin_y = 0.5f;
@@ -917,6 +918,15 @@ struct ComponentConfig {
   }
   ComponentConfig &with_shader(graphics::ShaderType &s) {
     shader = &s;
+    element_shader.reset(); // a plain program carries no element's values
+    return *this;
+  }
+  // The same scope, with this element's uniform block, progress and clip
+  // mask uploaded just before it draws (ElementShader in components.h).
+  ComponentConfig &with_element_shader(ElementShader effect) {
+    shader = effect.shader;
+    element_shader =
+        std::make_shared<const ElementShader>(std::move(effect));
     return *this;
   }
   ComponentConfig &with_blend_mode(blend::Mode m) {
@@ -1716,8 +1726,10 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.unit_motion = overrides.unit_motion;
     if (overrides.blur != 0.f)
       merged.blur = overrides.blur;
-    if (overrides.shader)
+    if (overrides.shader) {
       merged.shader = overrides.shader;
+      merged.element_shader = overrides.element_shader;
+    }
     if (overrides.blend_mode.has_value())
       merged.blend_mode = overrides.blend_mode;
     if (overrides.origin_x != 0.5f || overrides.origin_y != 0.5f) {

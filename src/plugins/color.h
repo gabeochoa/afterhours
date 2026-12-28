@@ -12,11 +12,8 @@
 
 namespace afterhours {
 
-#ifdef AFTER_HOURS_USE_RAYLIB
-using Color = raylib::Color;
-#else
+// ColorType already is raylib's colour on that backend.
 using Color = ColorType;
-#endif
 
 namespace colors {
 using afterhours::Color;

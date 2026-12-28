@@ -32,6 +32,35 @@
 
 namespace afterhours {
 
+// Upload a declared uniform block (shader_source.h) or one named float,
+// where the backend has shaders at all. The none and PSX backends have no
+// program to upload to, so these say false and do nothing -- a widget
+// carrying an element shader still draws its ordinary colours there,
+// rather than logging once per element per frame.
+inline bool apply_shader_uniforms(graphics::ShaderType &shader,
+                                  const void *data, std::size_t size) {
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  return data && size && graphics::set_shader_uniforms(shader, data, size);
+#else
+  (void)shader; (void)data; (void)size;
+  return false;
+#endif
+}
+inline bool set_shader_float(graphics::ShaderType &shader, const char *name,
+                             float value) {
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  if (!name || !*name) return false;
+  const int loc = graphics::get_shader_location(shader, name);
+  if (loc < 0) return false;
+  graphics::set_shader_value(shader, loc, &value,
+                             graphics::SHADER_UNIFORM_FLOAT);
+  return true;
+#else
+  (void)shader; (void)name; (void)value;
+  return false;
+#endif
+}
+
 // Text layout for raw (non-UI) drawing. Anchors: centered takes the text
 // centre, right-aligned takes the text's right edge, with_shadow takes the
 // text's top-left and draws the shadow first. For centred + shadow,
@@ -323,6 +352,53 @@ inline void draw_rectangle_rounded_gradient(const RectangleType rect,
                                           GradientStop{1.f, to}};
   detail::draw_rounded_gradient_stops(rect, roundness, segments, corners,
                                       stops, horizontal);
+}
+
+// A radial fill and the vignette built on it: one tessellated mesh with a
+// colour per vertex, not ten translucent ellipses banding over art.
+// `inner`/`outer` are elliptical radii as fractions of the half-size, so
+// inner 0.55 leaves the middle alone and the corners (1.41) take the full
+// colour. Smoothstepped between them.
+inline void draw_radial_fill(const RectangleType rect, const Color centre,
+                             const Color edge, const float inner = 0.f,
+                             const float outer = 1.f, const int cells = 24) {
+  if (!(rect.width > 0.f) || !(rect.height > 0.f) || cells < 1)
+    return;
+  const float cx = rect.x + rect.width / 2.f, cy = rect.y + rect.height / 2.f;
+  auto colour_at = [&](float x, float y) {
+    const float dx = (x - cx) / (rect.width / 2.f);
+    const float dy = (y - cy) / (rect.height / 2.f);
+    const float d = std::sqrt(dx * dx + dy * dy);
+    float t = outer > inner ? (d - inner) / (outer - inner) : 1.f;
+    t = std::clamp(t, 0.f, 1.f);
+    return gradient_lerp(centre, edge, t * t * (3.f - 2.f * t));
+  };
+  std::vector<Vector2Type> points;
+  std::vector<Color> colours;
+  points.reserve(size_t(cells) * cells * 6);
+  colours.reserve(size_t(cells) * cells * 6);
+  for (int j = 0; j < cells; ++j)
+    for (int i = 0; i < cells; ++i) {
+      const float x0 = rect.x + rect.width * i / cells;
+      const float x1 = rect.x + rect.width * (i + 1) / cells;
+      const float y0 = rect.y + rect.height * j / cells;
+      const float y1 = rect.y + rect.height * (j + 1) / cells;
+      for (Vector2Type p : {Vector2Type{x0, y0}, {x1, y0}, {x1, y1},
+                            {x0, y0}, {x1, y1}, {x0, y1}}) {
+        points.push_back(p);
+        colours.push_back(colour_at(p.x, p.y));
+      }
+    }
+  detail::draw_vertex_colored_triangles(points.data(), colours.data(), points.size());
+}
+
+inline void draw_vignette(const RectangleType rect,
+                          const Color color = Color{0, 0, 0, 180},
+                          const float inner = 0.55f,
+                          const float outer = 1.35f) {
+  Color clear = color;
+  clear.a = 0;
+  draw_radial_fill(rect, clear, color, inner, outer);
 }
 
 // ---------------------------------------------------------------------------

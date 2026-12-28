@@ -336,6 +336,39 @@ inline ShaderType load_shader_from_memory(const char *vsCode,
                                           const char *fsCode) {
   return load_shader_from_memory_named("", vsCode, fsCode);
 }
+// A shader the app wrote, as text, with the dialect said out loud
+// (shader_source.h). Returns {0} on a refusal or a failed compile, never a
+// fallback program wearing the requested shader's name, and
+// last_shader_compile_error() carries the compiler's own words where the
+// backend can reach them: Metal's always, raylib's when its log is routed
+// through route_backend_logs().
+inline ShaderType load_shader_source(const ShaderSourceDesc &desc) {
+  ShaderType shader = PlatformAPI::load_shader_source(desc);
+  shader_detail::note_load(desc.label ? desc.label : "<user shader>",
+                           desc.vertex ? "<memory>" : "",
+                           desc.fragment ? "<memory>" : "", true, shader, "");
+  return shader;
+}
+inline ShaderType load_shader_source(const char *vs_text, const char *fs_text,
+                                     ShaderDialect dialect) {
+  ShaderSourceDesc desc;
+  desc.vertex = vs_text;
+  desc.fragment = fs_text;
+  desc.dialect = dialect;
+  return load_shader_source(desc);
+}
+// The whole declared block as bytes (shader_source.h), and the layout it
+// was given, offsets included.
+inline bool set_shader_uniforms(ShaderType &shader, const void *data,
+                                std::size_t size) {
+  return PlatformAPI::set_shader_uniforms(shader, data, size);
+}
+inline std::vector<ShaderUniformField> shader_uniforms(const ShaderType &shader) {
+  return PlatformAPI::shader_uniforms(shader);
+}
+inline std::string last_shader_compile_error() {
+  return PlatformAPI::last_shader_compile_error();
+}
 inline int get_shader_location_attrib(ShaderType &shader,
                                       const char *attribName) {
   return PlatformAPI::get_shader_location_attrib(shader, attribName);

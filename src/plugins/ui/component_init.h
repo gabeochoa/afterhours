@@ -792,8 +792,10 @@ Entity &parent, const ComponentConfig &config,
   resolve_scaling_mode(entity, ctx, config);
   apply_visuals(ctx, entity, config);
   run_init_hooks(ctx, entity, config);
-  if (auto *hs = entity.toggleComponent<HasShader>(config.shader != nullptr))
+  if (auto *hs = entity.toggleComponent<HasShader>(config.shader != nullptr)) {
     hs->shader = config.shader;
+    hs->effect = config.element_shader;
+  }
   if (auto *hb =
           entity.toggleComponent<HasBlend>(config.blend_mode.has_value()))
     hb->mode = *config.blend_mode;

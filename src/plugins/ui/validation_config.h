@@ -186,23 +186,23 @@ inline void report_violation(const ValidationConfig &config,
     return;
   }
 
-  std::string full_message = "[UI Validation] " + category + ": " + message +
-                             " (entity: " + std::to_string(entity_id) + ")";
-
   if (config.mode == ValidationMode::Warn) {
     // Once per element per category, not once per frame. This runs on the
     // frame path, so an element that fails one check reports it sixty times a
     // second and buries everything else; cartographer reported the log as
     // unusable for that reason. The category is part of the key so a second,
     // different problem on the same element still gets said.
-    warn_once(category + "#" + std::to_string(entity_id), "{}", full_message);
+    warn_once_parts((std::string_view(category), (std::uint64_t)entity_id),
+                    "[UI Validation] {}: {} (entity: {})", category, message,
+                    entity_id);
   } else if (config.mode == ValidationMode::Strict) {
-    // Strict mode: use log_error which will assert
-    log_error("{}", full_message);
+    log_error("[UI Validation] {}: {} (entity: {})", category, message,
+              entity_id);
   }
 
   if (config.should_assert()) {
-    log_error("STRICT MODE: {}", full_message);
+    log_error("STRICT MODE: [UI Validation] {}: {} (entity: {})", category,
+              message, entity_id);
     // In strict mode, we log as error but don't actually assert
     // This allows collecting all violations before failing
   }

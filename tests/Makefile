@@ -142,6 +142,7 @@ ALL_TESTS := \
 	animation_presets_test \
 	shimmer_test \
 	particles_test \
+	prompt_icons_test \
 	trigger_volume_test \
 	ui_modifiers_test \
 	rotation_hit_test \
@@ -208,7 +209,12 @@ ALL_TESTS := \
 	perf_provider_warn_test \
 	blend_mode_test \
 	blur_shader_test \
+	user_shader_test \
+	shader_uniforms_test \
+	element_shader_test \
+	element_shader_none_test \
 	shader_fallback_test \
+	shader_files_test \
 	e2e_shader_commands_test \
 	rect_test \
 	math3d_test \
@@ -439,11 +445,13 @@ lighting_zones_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
+	card_shadow_alpha_test \
 	frustum_test \
 	eye_position_test \
 	instance_batcher_test \
 	instance_batcher_persist_test \
 	lod_test \
+	mesh_decimate_test \
 	blob_shadow_test \
 	world_label_test \
 	impostor_atlas_test \
@@ -506,10 +514,14 @@ ALL_TESTS += texture_usable_metal_test
 # Sokol is Metal here, so macOS-only; renders headless, no window.
 ALL_TESTS += sokol_blend_test
 ALL_TESTS += sokol_capture_test
+ALL_TESTS += camera_plugin_pixel_test
 ALL_TESTS += sokol_text_effects_pixel_test
 ALL_TESTS += sokol_geometry_test
 ALL_TESTS += sokol_raw_draw_test
 ALL_TESTS += sokol_effect_uniforms_test
+ALL_TESTS += sokol_user_shader_test
+ALL_TESTS += sokol_shader_uniforms_test
+ALL_TESTS += sokol_element_shader_test
 ALL_TESTS += sokol_shader_fallback_test
 ALL_TESTS += sokol_texture_raii_test
 ALL_TESTS += sokol_cpu_image_test
@@ -592,6 +604,9 @@ RAYLIB_TESTS := \
 	triangle_winding_test \
 	bug_note_test \
 	blur_shader_test \
+	user_shader_test \
+	shader_uniforms_test \
+	element_shader_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
 	clipboard_test \
@@ -603,10 +618,12 @@ RAYLIB_TESTS := \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
+	card_shadow_alpha_test \
 	frustum_test \
 	eye_position_test \
 	instance_batcher_test \
 	instance_batcher_persist_test \
+	mesh_decimate_test \
 	dialog_test \
 	escape_owner_test \
 	modal_centering_test \
@@ -804,6 +821,10 @@ $(OUT)/sokol_capture_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_capture_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_capture_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_capture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/camera_plugin_pixel_test: ../examples/web/sokol_impl.cc
+$(OUT)/camera_plugin_pixel_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/camera_plugin_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/camera_plugin_pixel_test: ../src/plugins/camera.h ../src/plugins/collision.h
 $(OUT)/sokol_geometry_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_geometry_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_geometry_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -834,6 +855,18 @@ $(OUT)/sokol_effect_uniforms_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_effect_uniforms_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_effect_uniforms_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_effect_uniforms_test: ../src/plugins/effects.h ../src/backends/sokol/backend.h
+$(OUT)/sokol_user_shader_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_user_shader_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_user_shader_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_user_shader_test: ../src/shader_source.h ../src/backends/sokol/backend.h ../src/backends/sokol/drawing_helpers.h
+$(OUT)/sokol_shader_uniforms_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_shader_uniforms_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_shader_uniforms_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_shader_uniforms_test: ../src/shader_source.h ../src/backends/sokol/backend.h ../src/backends/sokol/drawing_helpers.h
+$(OUT)/sokol_element_shader_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_element_shader_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_element_shader_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_element_shader_test: ../src/shader_source.h ../src/backends/sokol/backend.h ../src/plugins/ui/rendering.h
 $(OUT)/sokol_shader_fallback_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_shader_fallback_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_shader_fallback_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -1072,8 +1105,11 @@ $(OUT)/raylib_fallback_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR
 # Shares the examples' Kenney tree rather than checking in a second copy.
 $(OUT)/models_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_FIXTURE=\"$(realpath ../examples/catalog/3d/tree-large.glb)\"
 $(OUT)/house_of_cards_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/card_shadow_alpha_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/shader_files_test: CXXFLAGS_T += -DAFTERHOURS_SHADERS_DIR=\"$(realpath ../src/plugins/shaders)\"
 $(OUT)/instance_batcher_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/instance_batcher_persist_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/mesh_decimate_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 
 $(OUT)/sokol_mouse_pre_init_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_mouse_pre_init_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++

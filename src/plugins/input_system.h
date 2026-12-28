@@ -18,6 +18,7 @@
 #include "../developer.h"
 #include "../drawing_helpers.h"
 #include "../gestures_macos.h"
+#include "prompt_icons.h"
 #include "window_manager.h"
 
 #ifdef AFTER_HOURS_SOKOL
@@ -355,11 +356,11 @@ struct input : developer::Plugin {
             case raylib::GAMEPAD_BUTTON_RIGHT_FACE_UP:
                 return "PS3: Triangle, Xbox: Y";
             case raylib::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT:
-                return "PS3: Square, Xbox: X";
+                return "PS3: Circle, Xbox: B";
             case raylib::GAMEPAD_BUTTON_RIGHT_FACE_DOWN:
                 return "PS3: Cross, Xbox: A";
             case raylib::GAMEPAD_BUTTON_RIGHT_FACE_LEFT:
-                return "PS3: Circle, Xbox: B";
+                return "PS3: Square, Xbox: X";
             case raylib::GAMEPAD_BUTTON_MIDDLE_LEFT:
                 return "Select";
             case raylib::GAMEPAD_BUTTON_MIDDLE:
@@ -407,6 +408,19 @@ struct input : developer::Plugin {
         }
     }
 
+    static prompt_icons::ControllerKind controller_kind(
+        const GamepadID gamepad_id = 0) {
+        return prompt_icons::kind_from_name(get_gamepad_name(gamepad_id));
+    }
+    static std::string name_for_button(const GamepadButton input,
+                                       prompt_icons::ControllerKind kind) {
+        return prompt_icons::name_for_button(static_cast<int>(input), kind);
+    }
+    static std::string icon_for_button(const GamepadButton input,
+                                       prompt_icons::ControllerKind kind) {
+        return prompt_icons::icon_for_button(static_cast<int>(input), kind);
+    }
+
     static std::string icon_for_key(const int keycode) {
         // Direct cast, NOT magic_enum::enum_cast: magic_enum only scans the
         // [-128, 127] value range by default, so every raylib key above it
@@ -423,8 +437,11 @@ struct input : developer::Plugin {
             case raylib::KEY_BACKSPACE:
                 return "keyboard_backspace";
             case raylib::KEY_LEFT_SUPER:
-                // TODO add icon for mac?
-                return "keyboard_win";
+#if defined(__APPLE__)
+                return prompt_icons::icon_for_super_key(true);
+#else
+                return prompt_icons::icon_for_super_key(false);
+#endif
             case raylib::KEY_V:
                 return "keyboard_v";
             case raylib::KEY_ENTER:
@@ -858,13 +875,20 @@ struct input : developer::Plugin {
     static void try_load_gamepad_mappings() {
         log_warn("try_load_gamepad_mappings: no backend configured");
     }
-    static std::string name_for_button(const GamepadButton) {
-        log_error("@notimplemented name_for_button");
-        return "unknown";
+    static std::string name_for_button(
+        const GamepadButton button,
+        prompt_icons::ControllerKind kind =
+            prompt_icons::ControllerKind::Xbox) {
+        return prompt_icons::name_for_button(button.value, kind);
     }
-    static std::string icon_for_button(const GamepadButton) {
-        log_error("@notimplemented icon_for_button");
-        return "unknown";
+    static std::string icon_for_button(
+        const GamepadButton button,
+        prompt_icons::ControllerKind kind =
+            prompt_icons::ControllerKind::Xbox) {
+        return prompt_icons::icon_for_button(button.value, kind);
+    }
+    static prompt_icons::ControllerKind controller_kind(const GamepadID = 0) {
+        return prompt_icons::ControllerKind::Generic;
     }
     static std::string icon_for_key(const int) {
         log_error("@notimplemented icon_for_key");
@@ -973,13 +997,20 @@ struct input : developer::Plugin {
     static void try_load_gamepad_mappings() {
         log_warn("try_load_gamepad_mappings: gamepad mappings not supported on Metal backend");
     }
-    static std::string name_for_button(const GamepadButton) {
-        log_error("@notimplemented name_for_button");
-        return "unknown";
+    static std::string name_for_button(
+        const GamepadButton button,
+        prompt_icons::ControllerKind kind =
+            prompt_icons::ControllerKind::Xbox) {
+        return prompt_icons::name_for_button(button.value, kind);
     }
-    static std::string icon_for_button(const GamepadButton) {
-        log_error("@notimplemented icon_for_button");
-        return "unknown";
+    static std::string icon_for_button(
+        const GamepadButton button,
+        prompt_icons::ControllerKind kind =
+            prompt_icons::ControllerKind::Xbox) {
+        return prompt_icons::icon_for_button(button.value, kind);
+    }
+    static prompt_icons::ControllerKind controller_kind(const GamepadID = 0) {
+        return prompt_icons::ControllerKind::Generic;
     }
     static std::string icon_for_key(const int) {
         log_error("@notimplemented icon_for_key");

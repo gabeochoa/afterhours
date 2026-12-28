@@ -26,8 +26,9 @@
 //   ShaderType shader = house_of_cards::load_shader();
 //   house_of_cards::draw_instanced(cards, shader, transforms, n, camera);
 //
-// Unlit, like raylib's default shader: nothing is baked for normals, so cards
-// do not respond to scene lighting. raylib only, desktop GL (GLSL 330).
+// Normals are baked too, so a lit shader lights cards with the same
+// function as real models, and cards can cast into a ShadowMap (models.h)
+// and receive from one. raylib only, desktop GL (GLSL 330).
 
 // TODO(backend-agnostic): the whole plugin is raylib calls and GLSL 330.
 // Route baking and drawing through backend APIs so sokol/Metal get cards too.
@@ -45,6 +46,15 @@
 #include "../logging.h"
 #include "eye_position.h"
 #include "models.h"
+
+// Two GL enables rlgl doesn't expose. Declared rather than included: the
+// platform GL header is a different file on every system this builds on,
+// and these two symbols are in whatever GL library raylib linked.
+extern "C" {
+void glEnable(unsigned int);
+void glDisable(unsigned int);
+unsigned char glIsEnabled(unsigned int);
+}
 
 namespace afterhours::house_of_cards {
 
@@ -182,193 +192,19 @@ inline raylib::Image read_target(const raylib::RenderTexture2D &rt) {
   return img;
 }
 
-inline const char *DEPTH_VS = R"(#version 330
-in vec3 vertexPosition;
-uniform mat4 mvp;
-uniform mat4 matModel;
-out vec3 worldPos;
-void main() {
-  worldPos = (matModel * vec4(vertexPosition, 1.0)).xyz;
-  gl_Position = mvp * vec4(vertexPosition, 1.0);
-})";
-
-inline const char *DEPTH_FS = R"(#version 330
-in vec3 worldPos;
-uniform vec3 center;
-uniform vec3 viewDir;
-uniform float radius;
-out vec4 finalColor;
-void main() {
-  float h = dot(worldPos - center, viewDir) / (2.0 * radius) + 0.5;
-  finalColor = vec4(h, h, h, 1.0);
-})";
-
-inline const char *NORMAL_VS = R"(#version 330
-in vec3 vertexPosition;
-in vec3 vertexNormal;
-uniform mat4 mvp;
-uniform mat4 matNormal;
-out vec3 normal;
-void main() {
-  normal = mat3(matNormal) * vertexNormal;
-  gl_Position = mvp * vec4(vertexPosition, 1.0);
-})";
-
-inline const char *NORMAL_FS = R"(#version 330
-in vec3 normal;
-out vec4 finalColor;
-void main() { finalColor = vec4(normalize(normal) * 0.5 + 0.5, 1.0); })";
-
-inline const char *CARD_VS = R"(#version 330
-in vec3 vertexPosition;
-in mat4 instanceTransform;
-uniform mat4 mvp;
-uniform vec3 camPos;
-uniform vec3 center;
-uniform float radius;
-out vec3 fragPos;
-flat out vec3 fragCam;
-flat out mat4 fragModel;    // for lighting: model space to world
-flat out mat3 fragNormalMat;
-
-vec3 up_for(vec3 d) { return abs(d.y) > 0.999 ? vec3(0, 0, 1) : vec3(0, 1, 0); }
-
-void main() {
-  fragModel = instanceTransform;
-  fragNormalMat = transpose(inverse(mat3(instanceTransform)));
-  // Everything below is in the model's own space, where the bake happened.
-  vec3 cam = (inverse(instanceTransform) * vec4(camPos, 1.0)).xyz;
-  vec3 to = cam - center;
-  float dist = length(to);
-  vec3 d = to / dist;
-  vec3 r = normalize(cross(up_for(d), d));
-  vec3 u = cross(d, r);
-  // The quad sits in the plane through the centre, grown to cover the
-  // bounding sphere's silhouette from this distance.
-  float half_size = radius * dist /
-                    sqrt(max(dist * dist - radius * radius, 0.01 * radius * radius));
-  // GenMeshPlane lies in XZ facing +Y; x -> r, z -> -u keeps it facing us.
-  vec3 p = center + (vertexPosition.x * r - vertexPosition.z * u) * half_size;
-  fragPos = p;
-  fragCam = cam;
-  gl_Position = mvp * instanceTransform * vec4(p, 1.0);
-})";
-
-// load_shader assembles: "#version 330", "#define LIT" when lit, CARD_FS_HEAD,
-// the game's lighting function when lit, then CARD_FS_BODY.
-inline const char *CARD_FS_HEAD = R"(
-in vec3 fragPos;
-flat in vec3 fragCam;
-flat in mat4 fragModel;
-flat in mat3 fragNormalMat;
-uniform sampler2D texture0; // colour atlas
-uniform sampler2D depthTex;
-uniform sampler2D normalTex;
-uniform vec3 camPos;
-uniform vec4 colDiffuse;
-uniform vec3 center;
-uniform float radius;
-uniform int grid;
-uniform int tile;
-uniform int steps;
-out vec4 finalColor;
-)";
-
-inline const char *CARD_FS_BODY = R"(
-vec3 up_for(vec3 d) { return abs(d.y) > 0.999 ? vec3(0, 0, 1) : vec3(0, 1, 0); }
-vec2 sgn(vec2 v) { return vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0); }
-
-vec3 octa_decode(vec2 uv) {
-  vec2 p = uv * 2.0 - 1.0;
-  vec3 n = vec3(p.x, 1.0 - abs(p.x) - abs(p.y), p.y);
-  if (n.y < 0.0) n.xz = (1.0 - abs(n.zx)) * sgn(n.xz);
-  return normalize(n);
-}
-
-vec2 octa_encode(vec3 d) {
-  d /= abs(d.x) + abs(d.y) + abs(d.z);
-  vec2 p = d.xz;
-  if (d.y < 0.0) p = (1.0 - abs(d.zx)) * sgn(d.xz);
-  return p * 0.5 + 0.5;
-}
-
-vec3 view_dir(int k) {
-  return octa_decode(vec2(k % grid, k / grid) / float(grid - 1));
-}
-
-// Premultiplied colour of the eye ray as baked view k saw it, and where it
-// hit (model space) and the normal there. The nearest views are close to the
-// camera direction, so a few fixed-point steps converge: intersect the ray
-// with the plane at height h along dk, move h to the baked depth there, and
-// go again.
-vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
-  hit = vec3(0.0);
-  n = vec3(0.0);
-  vec3 dk = view_dir(k);
-  vec3 rk = normalize(cross(up_for(dk), dk));
-  vec3 uk = cross(dk, rk);
-  vec2 origin = vec2(k % grid, k / grid);
-  float ht = 0.5 / float(tile);
-  float denom = dot(D, dk);
-  if (abs(denom) < 1e-4) return vec4(0.0);
-  float h = 0.0;
-  vec2 uv = vec2(0.0);
-  vec3 X = vec3(0.0);
-  for (int s = 0; s <= steps; s++) {
-    float t = (h - dot(O - center, dk)) / denom;
-    X = O + t * D - center;
-    uv = vec2(0.5 + dot(X, rk) / (2.0 * radius), 0.5 - dot(X, uk) / (2.0 * radius));
-    if (s == steps) break;
-    vec2 a = (origin + clamp(uv, ht, 1.0 - ht)) / float(grid);
-    h = (texture(depthTex, a).r - 0.5) * 2.0 * radius;
-  }
-  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
-  vec2 a = (origin + clamp(uv, ht, 1.0 - ht)) / float(grid);
-  vec4 c = texture(texture0, a);
-#ifdef LIT
-  hit = center + X;
-  n = texture(normalTex, a).rgb * 2.0 - 1.0;
-#endif
-  return vec4(c.rgb * c.a, c.a);
-}
-
-void main() {
-  vec3 O = fragCam;
-  vec3 D = normalize(fragPos - fragCam);
-  vec3 v = normalize(fragCam - center);
-  // The camera direction lands in one cell of the view grid; blend the
-  // three corners of the triangle it falls in.
-  vec2 g = octa_encode(v) * float(grid - 1);
-  vec2 cell = min(floor(g), vec2(grid - 2));
-  vec2 f = g - cell;
-  int i = int(cell.x), j = int(cell.y);
-  int k0, k1, k2;
-  vec3 w;
-  if (f.x + f.y < 1.0) {
-    k0 = j * grid + i; k1 = j * grid + i + 1; k2 = (j + 1) * grid + i;
-    w = vec3(1.0 - f.x - f.y, f.x, f.y);
-  } else {
-    k0 = (j + 1) * grid + i + 1; k1 = (j + 1) * grid + i; k2 = j * grid + i + 1;
-    w = vec3(f.x + f.y - 1.0, 1.0 - f.x, 1.0 - f.y);
-  }
-  vec3 h0, h1, h2, n0, n1, n2;
-  vec4 c0 = sample_view(k0, O, D, h0, n0);
-  vec4 c1 = sample_view(k1, O, D, h1, n1);
-  vec4 c2 = sample_view(k2, O, D, h2, n2);
-  vec4 c = w.x * c0 + w.y * c1 + w.z * c2;
-  if (c.a < 0.5) discard;
-  vec3 albedo = (c.rgb / c.a) * colDiffuse.rgb;
-#ifdef LIT
-  // Blend hit points and normals the way the colours were, then light.
-  vec3 hit = (w.x * c0.a * h0 + w.y * c1.a * h1 + w.z * c2.a * h2) / c.a;
-  vec3 n = w.x * c0.a * n0 + w.y * c1.a * n1 + w.z * c2.a * n2;
-  vec3 world_pos = (fragModel * vec4(hit, 1.0)).xyz;
-  vec3 world_normal = normalize(fragNormalMat * n);
-  finalColor = vec4(lighting(albedo, world_pos, world_normal), 1.0);
-#else
-  finalColor = vec4(albedo, 1.0);
-#endif
-})";
+// The GLSL lives in src/plugins/shaders/house_of_cards_*.glsl and arrives
+// through the generated header, so a game still ships nothing at runtime.
+// load_shader assembles the card fragment shader from parts: "#version
+// 330", "#define LIT" when lit, CARD_FS_HEAD, the game's lighting function
+// when lit, then CARD_FS_BODY. The head and body are separate files for
+// exactly that reason.
+inline const char *DEPTH_VS = shaders::HOUSE_OF_CARDS_DEPTH_VS;
+inline const char *DEPTH_FS = shaders::HOUSE_OF_CARDS_DEPTH_FS;
+inline const char *NORMAL_VS = shaders::HOUSE_OF_CARDS_NORMAL_VS;
+inline const char *NORMAL_FS = shaders::HOUSE_OF_CARDS_NORMAL_FS;
+inline const char *CARD_VS = shaders::HOUSE_OF_CARDS_CARD_VS;
+inline const char *CARD_FS_HEAD = shaders::HOUSE_OF_CARDS_CARD_FS_HEAD;
+inline const char *CARD_FS_BODY = shaders::HOUSE_OF_CARDS_CARD_FS_BODY;
 } // namespace detail
 
 // Renders `model` from every view. Needs a GL context (an open window,
@@ -561,10 +397,36 @@ inline void unload(Cards &cards) {
 // models.h) cards are lit like real models drawn with load_lit_shader; call
 // apply_lighting, or set the function's own uniforms, before drawing.
 // Without it they are unlit, like raylib's default shader.
-inline ShaderType load_shader(const char *lighting = nullptr) {
-  std::string fs = std::string("#version 330\n") +
-                   (lighting ? "#define LIT\n" : "") + detail::CARD_FS_HEAD +
-                   (lighting ? lighting : "") + detail::CARD_FS_BODY;
+struct ShaderOptions {
+  const char *lighting = nullptr;
+  // Receive a ShadowMap. Needs lighting: there is no direct light to
+  // shadow without one, so asking for this alone gets you an unlit shader
+  // and a log line rather than a silently darkened albedo.
+  bool shadow_map = false;
+  // Edges through the multisample mask instead of an alpha test. It only
+  // does anything when the target is actually multisampled and the draw
+  // asks for it too (DrawOptions::alpha_to_coverage); into a single-sample
+  // target the coverage is one bit wide and the edge is the alpha test's.
+  bool alpha_to_coverage = false;
+  bool depth_only = false; // load_shadow_caster_shader's, not a caller's
+};
+
+inline ShaderType load_shader(ShaderOptions options) {
+  const char *lighting = options.depth_only ? nullptr : options.lighting;
+  if (options.shadow_map && !lighting)
+    log_error("house_of_cards: shadow_map without lighting shades nothing; "
+              "pass DEFAULT_LIGHTING or your own");
+  std::string fs =
+      std::string("#version 330\n") + (lighting ? "#define LIT\n" : "") +
+      (options.depth_only ? "#define AH_CARD_DEPTH_ONLY\n" : "") +
+      (options.alpha_to_coverage && !options.depth_only
+           ? "#define AH_CARD_ALPHA_TO_COVERAGE\n"
+           : "") +
+      detail::CARD_FS_HEAD +
+      (options.shadow_map && lighting
+           ? std::string("#define AH_SHADOW_MAP\n") + shaders::SHADOW_MAP
+           : std::string()) +
+      (lighting ? lighting : "") + detail::CARD_FS_BODY;
   ShaderType shader = graphics::load_shader_from_memory_named(
       "afterhours.house_of_cards", detail::CARD_VS, fs.c_str());
   // raylib 5.5 looks the instance attribute up under MATRIX_MODEL; 5.6 moves
@@ -578,6 +440,8 @@ inline ShaderType load_shader(const char *lighting = nullptr) {
         raylib::GetShaderLocation(shader, "depthTex");
     shader.locs[raylib::SHADER_LOC_MAP_NORMAL] =
         raylib::GetShaderLocation(shader, "normalTex");
+    shader.locs[raylib::SHADER_LOC_MAP_OCCLUSION] =
+        raylib::GetShaderLocation(shader, "ahShadowTex");
   }
   // A failed link falls back to raylib's default shader, which has no
   // depthTex, and every card would draw as a flat square.
@@ -585,14 +449,41 @@ inline ShaderType load_shader(const char *lighting = nullptr) {
     log_error("house_of_cards: card shader failed to compile");
   return shader;
 }
+inline ShaderType load_shader(const char *lighting = nullptr) {
+  return load_shader(ShaderOptions{.lighting = lighting});
+}
+
+// The caster half: the card shader's own reconstruction, writing the baked
+// surface's depth instead of its colour. Draw it inside begin_shadow_map.
+inline ShaderType load_shadow_caster_shader() {
+  return load_shader(ShaderOptions{.depth_only = true});
+}
+
+// A receiving card shader's uniforms, and the map on the cards' material.
+inline void apply_shadow_map(Cards &cards, ShaderType shader,
+                             const ShadowMap &map) {
+  afterhours::apply_shadow_map(shader, map);
+  cards.material.maps[raylib::MATERIAL_MAP_OCCLUSION].texture =
+      map.target.depth;
+}
+
+struct DrawOptions {
+  int parallax_steps = 2;
+  // GL_SAMPLE_ALPHA_TO_COVERAGE for this draw, with blending off: the mask
+  // is already the edge, and blending it again would square it. Previous
+  // state goes back afterwards. Pair it with a shader compiled with
+  // ShaderOptions::alpha_to_coverage, or the alpha it reads is the alpha
+  // test's 1.0 and nothing changes.
+  bool alpha_to_coverage = false;
+};
 
 // One instanced draw for every copy. `transforms` place the model as they
 // would for draw_model_instanced. parallax_steps is how many times each view
 // refines the hit with its depth; 0 treats the views as flat cards.
 inline void draw_instanced(Cards &cards, ShaderType shader,
                            const MatrixType *transforms, int count,
-                           const Camera3D &camera,
-                           int parallax_steps = 2) {
+                           const Camera3D &camera, DrawOptions options) {
+  const int parallax_steps = options.parallax_steps;
   if (count <= 0) return;
   const Meta &m = cards.meta;
   auto set = [&](const char *name, const void *value, int type) {
@@ -606,7 +497,43 @@ inline void draw_instanced(Cards &cards, ShaderType shader,
   set("tile", &m.tile, raylib::SHADER_UNIFORM_INT);
   set("steps", &parallax_steps, raylib::SHADER_UNIFORM_INT);
   cards.material.shader = shader;
+  constexpr unsigned int kAlphaToCoverage = 0x809E, kBlend = 0x0BE2;
+  const bool had_coverage = glIsEnabled(kAlphaToCoverage) != 0;
+  const bool had_blend = glIsEnabled(kBlend) != 0;
+  if (options.alpha_to_coverage) {
+    glEnable(kAlphaToCoverage);
+    glDisable(kBlend);
+  }
   raylib::DrawMeshInstanced(cards.quad, cards.material, transforms, count);
+  if (options.alpha_to_coverage) {
+    if (!had_coverage) glDisable(kAlphaToCoverage);
+    if (had_blend) glEnable(kBlend);
+  }
+}
+inline void draw_instanced(Cards &cards, ShaderType shader,
+                           const MatrixType *transforms, int count,
+                           const Camera3D &camera, int parallax_steps = 2) {
+  draw_instanced(cards, shader, transforms, count, camera,
+                 DrawOptions{.parallax_steps = parallax_steps});
+}
+
+// Cards into an open shadow pass. The camera is the map's, which is the
+// whole point: the quad turns to face the light and the baked views nearest
+// the light are the ones that answer. Fewer parallax steps is a fair trade
+// here if the map is small, since nobody sees this surface directly.
+inline void draw_shadow_casters(Cards &cards, ShaderType caster,
+                                const MatrixType *transforms, int count,
+                                const ShadowMap &map,
+                                int parallax_steps = 2) {
+  if (!map.valid() || count <= 0) return;
+  const int vp = raylib::GetShaderLocation(caster, "ahLightVP");
+  if (vp == -1) {
+    log_error("house_of_cards: that shader isn't a shadow caster; use "
+              "load_shadow_caster_shader()");
+    return;
+  }
+  raylib::SetShaderValueMatrix(caster, vp, map.light_vp);
+  draw_instanced(cards, caster, transforms, count, map.camera, parallax_steps);
 }
 
 // Eye-position-only form: draw_instanced reads nothing else from the camera,

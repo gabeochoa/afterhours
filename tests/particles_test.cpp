@@ -108,6 +108,23 @@ int main() {
     check(decayed, "drag keeps decaying velocity at clamped low-fps steps");
   }
 
+  {
+    Emitter<4> em;
+    em.reduced_motion = true;
+    em.gravity = {0.f, 1000.f};
+    auto &p = em.spawn();
+    p.pos = {10.f, 20.f};
+    p.vel = {500.f, -500.f};
+    p.spin = 9.f;
+    p.life = 0.2f;
+    em.update(0.1f);
+    check(p.pos.x == 10.f && p.pos.y == 20.f && p.rotation == 0.f &&
+              p.progress() > 0.4f,
+          "reduced particles fade where they spawned");
+    em.update(0.1f);
+    check(em.count() == 0, "and still die on time");
+  }
+
   check(hash01(1) != hash01(2) && hash01(7) >= 0.f && hash01(7) <= 1.f, "hash01 is in range and varies");
 
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);

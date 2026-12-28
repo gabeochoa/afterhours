@@ -1960,8 +1960,8 @@ struct AutoLayout {
         }
 
         if (should_warn) {
-          warn_once(get_child_debug_name() + " in " +
-                        get_parent_debug_name() + ": " + warn_reason,
+          warn_once_parts(((std::uint64_t)child.id, (std::uint64_t)widget.id,
+                           std::string_view(warn_reason)),
                     "Layout wrap: '{}' in parent '{}' - {} "
                     "(child_size={:.1f}, "
                     "offset={:.1f}, container={:.1f})",
@@ -2084,7 +2084,7 @@ struct AutoLayout {
                                            accumulated_snap_tolerance_y +
                                            BASE_OVERFLOW_TOLERANCE;
       if ((overflows_x || overflows_y) && !is_scroll_view) {
-        warn_once(get_child_debug_name() + " in " + get_parent_debug_name(),
+        warn_once_parts(((std::uint64_t)child.id, (std::uint64_t)widget.id),
                   "Layout overflow: '{}' extends outside parent '{}' bounds "
                   "(child_rel=[{:.1f},{:.1f}], child_size=[{:.1f},{:.1f}], "
                   "child_end=[{:.1f},{:.1f}], parent_size=[{:.1f},{:.1f}], "
