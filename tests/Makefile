@@ -195,6 +195,7 @@ ALL_TESTS := \
 	bug_note_test \
 	charts_test \
 	chart_options_test \
+	categorical_chart_test \
 	system_profile_test \
 	allocation_counters_test \
 	system_groups_test \
@@ -220,6 +221,7 @@ ALL_TESTS := \
 	viewport_test \
 	coord_conversion_test \
 	grid_test \
+	grid_measure_test \
 	pathfinding_provider_test \
 	bitset_test \
 	log_file_test \
