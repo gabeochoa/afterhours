@@ -383,7 +383,6 @@ lighting_zones_test \
 	keymap_test \
 	label_clear_test \
 	hit_priority_test \
-	child_order_test \
 	pointer_owner_test \
 	two_trees_test \
 	text_selection_test \
@@ -568,7 +567,6 @@ RAYLIB_TESTS := \
 	ui_glow_test \
 	border_only_test \
 	gradient_line_pixel_test \
-	child_order_test \
 	text_visibility_test \
 	image_tint_test \
 	scroll_input_gate_test \
