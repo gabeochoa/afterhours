@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -213,6 +214,109 @@ static void move_only_results() {
   check(value == 7, "a move-only result is handed over");
 }
 
+static void futures_poll_throw_and_reject() {
+  jobs::Pool pool(1, 2);
+  Gate gate;
+  auto blocked = pool.launch(gate.work());
+  check(eventually([&] { return gate.started.load(); }), "future blocker starts");
+  auto queued = pool.launch([](std::stop_token) { return 42; });
+  check(!queued.ready() && !queued.poll().has_value(),
+        "poll does not block on queued work");
+  auto also = pool.launch([](std::stop_token) { return 1; });
+  auto refused = pool.launch([](std::stop_token) { return 7; },
+                             jobs::Priority::Foreground, -99);
+  check(refused.rejected() && refused.ready(),
+        "a full queue rejects a future at once");
+  check(refused.get() == -99, "rejection carries the caller value");
+  gate.open = true;
+  check(eventually([&] { return queued.ready(); }), "queued future finishes");
+  check(queued.poll() == std::optional<int>(42), "poll hands the value over");
+  check(blocked.get() == 0 && also.get() == 1, "neighbours still run");
+
+  auto boom = pool.launch([](std::stop_token) -> int {
+    throw std::runtime_error("decode failed");
+  });
+  bool threw = false;
+  try {
+    (void)boom.get();
+  } catch (const std::runtime_error &e) {
+    threw = std::string(e.what()) == "decode failed";
+  }
+  check(threw, "a worker exception reaches the future, not the process");
+  check(jobs::completed(5).get() == 5, "a value in hand takes the same path");
+}
+
+static void future_cancellation_and_shutdown() {
+  {
+    Gate gate;
+    std::atomic<bool> queued_ran = false;
+    jobs::Pool pool(1, 8);
+    auto blocked = pool.launch(gate.work());
+    check(eventually([&] { return gate.started.load(); }), "blocker starts");
+    auto cancelled = pool.launch([&](std::stop_token) {
+      queued_ran = true;
+      return 3;
+    });
+    cancelled.cancel();
+    gate.open = true;
+    check(cancelled.get() == 0 && !queued_ran,
+          "work cancelled while queued never runs and stays readable");
+    check(blocked.get() == 0, "blocker result");
+  }
+  {
+    Gate gate;
+    std::atomic<bool> callback_ran = false;
+    jobs::Pool pool(1, 8);
+    auto running = pool.launch(gate.work());
+    check(eventually([&] { return gate.started.load(); }), "blocker starts");
+    auto accepted = pool.launch([](std::stop_token) { return 11; });
+    auto background = pool.launch([](std::stop_token) { return 12; },
+                                  jobs::Priority::Background);
+    pool.submit(
+        [&](std::stop_token) {
+          callback_ran = true;
+          return 0;
+        },
+        [](int) {});
+    pool.shutdown();
+    check(gate.saw_stop, "shutdown stops running cancellable work");
+    check(accepted.get() == 11 && background.get() == 12,
+          "shutdown drains accepted future work, foreground and background");
+    check(!callback_ran, "queued callback work keeps its old shutdown drop");
+    check(running.get() == 0, "stopped work still answers");
+    auto late = pool.launch([](std::stop_token) { return 1; },
+                            jobs::Priority::Foreground, -1);
+    check(late.rejected() && late.get() == -1,
+          "launch after shutdown is a rejection, not a hang");
+  }
+  {
+    std::atomic<bool> started = false;
+    std::atomic<bool> release = false;
+    std::atomic<bool> saw_stop = false;
+    jobs::Pool pool(1, 8);
+    auto pinned = pool.launch(
+        [&](std::stop_token stop) {
+          started = true;
+          while (!release)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+          saw_stop = stop.stop_requested();
+          return 9;
+        },
+        jobs::Priority::Foreground, 0, false);
+    check(eventually([&] { return started.load(); }), "pinned work starts");
+    check(!pinned.can_cancel(), "non-cancellable work says so");
+    pinned.cancel();
+    std::thread opener([&] {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      release = true;
+    });
+    pool.shutdown();
+    opener.join();
+    check(!saw_stop && pinned.get() == 9,
+          "shutdown waits for non-cancellable work instead of stopping it");
+  }
+}
+
 int main() {
   printf("Running jobs tests...\n\n");
   delivers_on_owner_thread();
@@ -221,6 +325,8 @@ int main() {
   cancels_at_every_stage();
   shuts_down_cleanly();
   move_only_results();
+  futures_poll_throw_and_reject();
+  future_cancellation_and_shutdown();
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;
 }
