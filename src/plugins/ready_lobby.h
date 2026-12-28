@@ -2,6 +2,7 @@
 
 // All-ready is an edge, not a level.
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <functional>
@@ -26,13 +27,8 @@ public:
 
   explicit ReadyLobby(std::size_t min_players = N,
                       std::function<void()> on_all_ready = {})
-      : min_players_(min_players == 0 ? 1
-                                      : (min_players > N ? N : min_players)),
+      : min_players_(std::clamp<std::size_t>(min_players, 1, N)),
         on_all_ready_(std::move(on_all_ready)) {}
-
-  void set_on_all_ready(std::function<void()> callback) {
-    on_all_ready_ = std::move(callback);
-  }
 
   std::optional<std::size_t> join(std::string_view label = {}) {
     for (std::size_t i = 0; i < N; ++i)
@@ -88,10 +84,6 @@ public:
   [[nodiscard]] std::size_t min_players() const { return min_players_; }
   [[nodiscard]] const std::array<Slot, N> &slots() const { return slots_; }
 
-  [[nodiscard]] std::optional<Slot> slot(std::size_t index) const {
-    return index < N ? std::optional<Slot>{slots_[index]} : std::nullopt;
-  }
-
   [[nodiscard]] Activity activity(std::size_t index) const {
     if (index >= N || !slots_[index].occupied)
       return Activity::Empty;
@@ -103,17 +95,13 @@ public:
   }
 
   [[nodiscard]] std::size_t player_count() const {
-    std::size_t count = 0;
-    for (const Slot &slot : slots_)
-      count += slot.occupied ? 1 : 0;
-    return count;
+    return std::count_if(slots_.begin(), slots_.end(),
+                         [](const Slot &s) { return s.occupied; });
   }
 
   [[nodiscard]] std::size_t ready_count() const {
-    std::size_t count = 0;
-    for (const Slot &slot : slots_)
-      count += slot.occupied && slot.ready ? 1 : 0;
-    return count;
+    return std::count_if(slots_.begin(), slots_.end(),
+                         [](const Slot &s) { return s.occupied && s.ready; });
   }
 
   [[nodiscard]] bool full() const { return player_count() == N; }
