@@ -41,11 +41,16 @@ inline InitHookInputs &current_init_inputs() {
 }
 
 template <typename Ctx>
-inline void run_init_hooks(Ctx &ctx, Entity &entity, const ComponentConfig &config) {
+inline void run_hooks(const std::vector<InitHook> &hooks, Ctx &ctx,
+                      Entity &entity, const ComponentConfig &config) {
   current_init_inputs() = {ctx.was_hot(entity.id), ctx.was_active(entity.id),
                            ctx.has_focus(entity.id)};
-  for (const InitHook &hook : init_hooks())
+  for (const InitHook &hook : hooks)
     hook(static_cast<void *>(&ctx), entity, config);
+}
+template <typename Ctx>
+inline void run_init_hooks(Ctx &ctx, Entity &entity, const ComponentConfig &config) {
+  run_hooks(init_hooks(), ctx, entity, config);
 }
 
 // After label/border init, which would overwrite an early hook's paint.
@@ -59,10 +64,7 @@ inline void register_post_init_hook(InitHook hook) {
 template <typename Ctx>
 inline void run_post_init_hooks(Ctx &ctx, Entity &entity,
                                 const ComponentConfig &config) {
-  current_init_inputs() = {ctx.was_hot(entity.id), ctx.was_active(entity.id),
-                           ctx.has_focus(entity.id)};
-  for (const InitHook &hook : post_init_hooks())
-    hook(static_cast<void *>(&ctx), entity, config);
+  run_hooks(post_init_hooks(), ctx, entity, config);
 }
 
 inline std::vector<UIExtensionSystemFactory> &ui_extension_system_factories() {
