@@ -102,6 +102,7 @@ ALL_TESTS := \
 	font_points_test \
 	window_focus_test \
 	glyph_placeholder_test \
+	color_glyph_test \
 	monospace_cell_test \
 	font_memory_test \
 	font_unload_test \
@@ -505,6 +506,7 @@ ALL_TESTS += image_metal_test
 ALL_TESTS += texture_usable_metal_test
 # Sokol is Metal here, so macOS-only; renders headless, no window.
 ALL_TESTS += sokol_blend_test
+ALL_TESTS += sokol_color_emoji_test
 ALL_TESTS += sokol_capture_test
 ALL_TESTS += sokol_text_effects_pixel_test
 ALL_TESTS += sokol_geometry_test
@@ -796,7 +798,8 @@ endif
 # Sokol's implementation TU must be Objective-C++ for Metal; reuse the web
 # example's rather than keeping a second copy.
 SOKOL_FRAMEWORKS := -framework Metal -framework MetalKit -framework Cocoa \
-                    -framework QuartzCore -framework AudioToolbox -framework Foundation
+                    -framework QuartzCore -framework AudioToolbox -framework Foundation \
+                    -framework CoreText
 $(OUT)/sokol_blend_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_blend_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_blend_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -826,6 +829,10 @@ $(OUT)/sokol_text_effects_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_text_effects_pixel_test: ../src/plugins/ui/text_effects.h ../src/plugins/ui/rendering.h text_effects_pixel_cases.h
 $(OUT)/text_effects_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_geometry_test: ../src/backends/sokol/drawing_helpers.h
+$(OUT)/sokol_color_emoji_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_color_emoji_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_color_emoji_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_color_emoji_test: ../src/color_glyph.h ../src/backends/sokol/color_emoji_macos.h ../src/backends/sokol/font_helper.h ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_raw_draw_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_raw_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_raw_draw_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
