@@ -157,14 +157,14 @@ struct settings : developer::Plugin {
     (!defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY) && \
      !defined(AFTERHOURS_SETTINGS_OUTPUT_RAW_STRING))
 #ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON
-  static constexpr const char *kStampKey = "_afterhours_settings";
+  static constexpr const char *STAMP_KEY = "_afterhours_settings";
 
   static FileStatus classify_json(const SchemaGuard &guard, const json &j,
                                   int *found_version = nullptr) {
     if (!j.is_object())
       return FileStatus::Corrupt;
-    if (j.contains(kStampKey)) {
-      const json stamp = j[kStampKey];
+    if (j.contains(STAMP_KEY)) {
+      const json stamp = j[STAMP_KEY];
       if (!stamp.is_object() || !stamp.contains("identity") ||
           !stamp["identity"].is_string() || !stamp.contains("version") ||
           !stamp["version"].is_number_integer())
@@ -346,7 +346,7 @@ struct settings : developer::Plugin {
                     "object to stamp");
           return false;
         }
-        j[kStampKey] = json{{"identity", provider->schema_guard->identity},
+        j[STAMP_KEY] = json{{"identity", provider->schema_guard->identity},
                             {"version", provider->schema_guard->version}};
       }
 #else
