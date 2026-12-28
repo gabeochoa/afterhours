@@ -55,7 +55,6 @@ Sound LoadSoundAlias(Sound src) {
     return s;
 }
 void UnloadSoundAlias(Sound) {}
-bool IsSoundValid(Sound s) { return s.frameCount != 0; }
 void UnloadSound(Sound) {}
 void SetSoundVolume(Sound s, float v) { sound_gains[s.frameCount] = v; }
 void SetSoundPan(Sound s, float p) { sound_pans[s.frameCount] = p; }
@@ -73,7 +72,6 @@ Music LoadMusicStream(const char *) {
     return m;
 }
 void SetMusicVolume(Music m, float v) { music_gains[m.frameCount] = v; }
-bool IsMusicValid(Music m) { return m.frameCount != 0; }
 void UnloadMusicStream(Music) {}
 void PlayMusicStream(Music m) { music_playing.insert(m.frameCount); }
 void StopMusicStream(Music m) { music_playing.erase(m.frameCount); }

@@ -31,7 +31,6 @@ Sound LoadSound(const char *) {
 void SetSoundVolume(Sound sound, float volume) {
     sound_gains.at(sound.frameCount) = volume;
 }
-bool IsSoundValid(Sound s) { return s.frameCount != 0; }
 void UnloadSound(Sound) {}
 void StopSound(Sound) {}
 void PauseSound(Sound) {}
@@ -47,7 +46,6 @@ Music LoadMusicStream(const char *) {
 void SetMusicVolume(Music music, float volume) {
     music_gains.at(music.frameCount) = volume;
 }
-bool IsMusicValid(Music m) { return m.frameCount != 0; }
 void UnloadMusicStream(Music) {}
 void StopMusicStream(Music) {}
 void PauseMusicStream(Music) {}
