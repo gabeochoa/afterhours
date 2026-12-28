@@ -318,7 +318,7 @@ decode_canonical(std::string_view text) {
         return bad(std::format("a field of '{}' doesn't fit", identity));
       fields.emplace_back(std::string(name), std::string(value));
     }
-    std::sort(fields.begin(), fields.end());
+    snapshot::detail::sort_fields(fields);
     for (std::size_t i = 1; i < fields.size(); ++i)
       if (fields[i - 1].first == fields[i].first)
         return bad(std::format("entity '{}' repeats field '{}'", identity,
