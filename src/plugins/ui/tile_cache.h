@@ -17,6 +17,7 @@
 
 #include "../../core/hash.h"
 #include "../../rect.h"
+#include "../math3d.h"
 #include "render_primitives.h"
 
 namespace afterhours {
@@ -85,11 +86,8 @@ struct Hasher {
       ok = false;
       return;
     }
-    size_t length = 0;
-    for (; s[length]; ++length) {
-      value ^= static_cast<unsigned char>(s[length]);
-      value *= CORE_HASH_PRIME;
-    }
+    const size_t length = std::char_traits<char>::length(s);
+    mix(core_hash({reinterpret_cast<const std::uint8_t *>(s), length}));
     mix(length);
   }
 
@@ -284,15 +282,14 @@ inline RectangleType normalized(RectangleType r) {
 inline RectangleType rotated_bounds(RectangleType r, float rotation,
                                     Vector2Type center) {
   if (std::abs(rotation) < 0.001f) return r;
-  const float radians = rotation * DEG2RAD;
-  const float c = std::cos(radians);
-  const float s = std::sin(radians);
   float left = 0.f, top = 0.f, right = 0.f, bottom = 0.f;
   for (int i = 0; i < 4; ++i) {
-    const float x = (i & 1 ? r.x + r.width : r.x) - center.x;
-    const float y = (i & 2 ? r.y + r.height : r.y) - center.y;
-    const float rx = center.x + x * c - y * s;
-    const float ry = center.y + x * s + y * c;
+    const Vector2Type corner{(i & 1 ? r.x + r.width : r.x) - center.x,
+                             (i & 2 ? r.y + r.height : r.y) - center.y};
+    const Vector2Type turned =
+        vector2_add(center, vector2_rotate(corner, rotation * DEG2RAD));
+    const float rx = turned.x;
+    const float ry = turned.y;
     if (i == 0) {
       left = right = rx;
       top = bottom = ry;
@@ -304,11 +301,6 @@ inline RectangleType rotated_bounds(RectangleType r, float rotation,
     }
   }
   return {left, top, right - left, bottom - top};
-}
-
-inline Vector2Type center_or(float cx, float cy, RectangleType r) {
-  if (cx != 0.f || cy != 0.f) return {cx, cy};
-  return rect::center(r);
 }
 
 inline RectangleType clip_bounds(const std::array<int, 4> &c) {
@@ -335,13 +327,7 @@ inline RectangleType unclipped_text_bounds(const RenderPrimitive &cmd,
   const Font font = fonts.find_font(d.font_name);
   const Vector2Type size =
       measure_text_utf8(font, d.text, d.font_size, 1.f + d.letter_spacing);
-  Vector2Type position{d.rect.x,
-                       d.rect.y + (d.rect.height - size.y) / 2.f};
-  if (d.alignment == TextAlignment::Center)
-    position.x = std::max(d.rect.x,
-                          d.rect.x + (d.rect.width - size.x) / 2.f);
-  else if (d.alignment == TextAlignment::Right)
-    position.x = std::max(d.rect.x, d.rect.x + d.rect.width - size.x);
+  const Vector2Type position = detail::text_primitive_start(cmd, size);
   const RectangleType ink = text_ink(
       position, size, d.font_size, d.has_stroke, d.stroke_thickness,
       d.has_shadow, d.shadow_offset_x, d.shadow_offset_y);
@@ -357,16 +343,11 @@ inline RectangleType unclipped_text_units_bounds(const RenderPrimitive &cmd,
     const TextUnitInstance &u = d.units[i];
     const Vector2Type size = measure_text_utf8(
         font, u.text, u.font_size, 1.f + d.letter_spacing);
-    const Vector2Type position{d.rect.x + u.x,
-                               d.rect.y + u.y + (d.rect.height - size.y) / 2.f};
+    const auto [position, center] =
+        detail::text_unit_placement(cmd, u, size);
     const RectangleType ink = text_ink(
         position, size, u.font_size, d.has_stroke, d.stroke_thickness,
         d.has_shadow, d.shadow_offset_x, d.shadow_offset_y);
-    const Vector2Type center =
-        u.rotation != 0.f
-            ? Vector2Type{position.x + size.x / 2.f,
-                          position.y + size.y / 2.f}
-            : Vector2Type{d.rot_center_x, d.rot_center_y};
     const RectangleType unit =
         rotated_bounds(ink, d.rotation + u.rotation, center);
     bounds = bounds ? rect::bounding(*bounds, unit) : unit;
@@ -392,7 +373,8 @@ inline RectangleType primitive_bounds(
   case RenderPrimitiveType::RoundedRectangle: {
     const auto &d = cmd.data.rectangle;
     return rotated_bounds(rect::expand(normalized(d.rect), PAD), d.rotation,
-                          center_or(d.rot_center_x, d.rot_center_y, d.rect));
+                          detail::rotation_center(d.rot_center_x, d.rot_center_y,
+                                                  d.rect));
   }
   case RenderPrimitiveType::Border:
     // draw_uniform_border paints inside the rect and ignores rotation.
@@ -403,7 +385,8 @@ inline RectangleType primitive_bounds(
     return rotated_bounds(
         rect::expand(normalized(d.rect), std::abs(d.thickness) + PAD),
         d.rotation,
-        center_or(d.rot_center_x, d.rot_center_y, d.rect));
+        detail::rotation_center(d.rot_center_x, d.rot_center_y,
+                                                  d.rect));
   }
   case RenderPrimitiveType::Text:
   case RenderPrimitiveType::TextUnits:
@@ -418,7 +401,8 @@ inline RectangleType primitive_bounds(
                               d.dest_rect.y - d.dest_rect.height,
                               d.dest_rect.width, d.dest_rect.height};
     return rotated_bounds(rect::expand(normalized(drawn), PAD), d.rotation,
-                          center_or(d.rot_center_x, d.rot_center_y, d.dest_rect));
+                          detail::rotation_center(d.rot_center_x, d.rot_center_y,
+                                                  d.dest_rect));
   }
   case RenderPrimitiveType::Ring: {
     const auto &d = cmd.data.ring;

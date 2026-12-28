@@ -743,6 +743,47 @@ public:
   void clear() { commands_.clear(); }
 };
 
+namespace detail {
+
+// Explicit pivot, or the rect's centre when the command left it zero.
+inline Vector2Type rotation_center(float cx, float cy, RectangleType r) {
+  if (cx != 0.f || cy != 0.f) return {cx, cy};
+  return {r.x + r.width * .5f, r.y + r.height * .5f};
+}
+
+// Where a text command's glyphs start: vertically centred, then alignment,
+// clamped so overflowing text starts at the box edge.
+inline Vector2Type text_primitive_start(const RenderPrimitive &cmd,
+                                        Vector2Type size) {
+  const auto &d = cmd.data.text;
+  Vector2Type pos{d.rect.x, d.rect.y + (d.rect.height - size.y) / 2.f};
+  if (d.alignment == TextAlignment::Center)
+    pos.x = std::max(d.rect.x, d.rect.x + (d.rect.width - size.x) / 2.f);
+  else if (d.alignment == TextAlignment::Right)
+    pos.x = std::max(d.rect.x, d.rect.x + d.rect.width - size.x);
+  return pos;
+}
+
+struct TextUnitPlacement {
+  Vector2Type position;
+  Vector2Type center;
+};
+
+// A unit's glyph origin and rotation pivot (its own centre when it turns
+// itself, the command's pivot otherwise).
+inline TextUnitPlacement text_unit_placement(const RenderPrimitive &cmd,
+                                             const TextUnitInstance &u,
+                                             Vector2Type size) {
+  const auto &d = cmd.data.text_units;
+  const Vector2Type pos{d.rect.x + u.x,
+                        d.rect.y + u.y + (d.rect.height - size.y) / 2.f};
+  return {pos, u.rotation != 0.f
+                   ? Vector2Type{pos.x + size.x / 2.f, pos.y + size.y / 2.f}
+                   : Vector2Type{d.rot_center_x, d.rot_center_y}};
+}
+
+} // namespace detail
+
 // Batched renderer that executes render commands
 class BatchedRenderer {
 public:
@@ -1079,11 +1120,6 @@ private:
     return end;
   }
 
-  static Vector2Type rotation_center(float cx, float cy, RectangleType r) {
-    if (cx != 0.f || cy != 0.f) return {cx, cy};
-    return {r.x + r.width * .5f, r.y + r.height * .5f};
-  }
-
   void draw_rectangle_primitive(const RenderPrimitive &cmd, bool rounded) {
     capture::Scope attribute(cmd.entity_id, cmd.layer);
     const auto &rect = cmd.data.rectangle;
@@ -1114,7 +1150,7 @@ private:
     const auto &outline = cmd.data.outline;
     const bool rotated = outline.rotation != 0.f;
     if (rotated) {
-      const Vector2Type pivot = rotation_center(
+      const Vector2Type pivot = detail::rotation_center(
           outline.rot_center_x, outline.rot_center_y, outline.rect);
       push_rotation(pivot.x, pivot.y, outline.rotation);
     }
@@ -1137,7 +1173,7 @@ private:
   void draw_rounded_outline_primitive(const RenderPrimitive &cmd) {
     capture::Scope attribute(cmd.entity_id, cmd.layer);
     const auto &outline = cmd.data.outline;
-    const Vector2Type pivot = rotation_center(
+    const Vector2Type pivot = detail::rotation_center(
         outline.rot_center_x, outline.rot_center_y, outline.rect);
     push_rotation(pivot.x, pivot.y, outline.rotation);
     if (outline.thickness > 1.0f) {
@@ -1203,26 +1239,8 @@ private:
     float fontSize = cmd.data.text.font_size;
     float spacing = 1.0f + cmd.data.text.letter_spacing;
 
-    Vector2Type startPos = {cmd.data.text.rect.x, cmd.data.text.rect.y};
-
-    // Vertically center text for all alignments
-    {
-      Vector2Type textSize =
-          measure_text_utf8(font, cmd.data.text.text, fontSize, spacing);
-      startPos.y = cmd.data.text.rect.y +
-                   (cmd.data.text.rect.height - textSize.y) / 2.0f;
-
-      if (cmd.data.text.alignment == TextAlignment::Center) {
-        float centered_x =
-            cmd.data.text.rect.x +
-            (cmd.data.text.rect.width - textSize.x) / 2.0f;
-        startPos.x = std::max(cmd.data.text.rect.x, centered_x);
-      } else if (cmd.data.text.alignment == TextAlignment::Right) {
-        float right_x =
-            cmd.data.text.rect.x + cmd.data.text.rect.width - textSize.x;
-        startPos.x = std::max(cmd.data.text.rect.x, right_x);
-      }
-    }
+    const Vector2Type startPos = detail::text_primitive_start(
+        cmd, measure_text_utf8(font, cmd.data.text.text, fontSize, spacing));
 
     // Get rotation parameters
     float rotation = cmd.data.text.rotation;
@@ -1263,11 +1281,11 @@ private:
       const TextUnitInstance &u = tu.units[i];
       if (!u.text)
         continue;
-      Vector2Type size = measure_text_utf8(font, u.text, u.font_size, spacing);
-      Vector2Type pos{tu.rect.x + u.x, tu.rect.y + u.y + (tu.rect.height - size.y) / 2.0f};
+      const auto [pos, center] = detail::text_unit_placement(
+          cmd, u, measure_text_utf8(font, u.text, u.font_size, spacing));
       const float rotation = tu.rotation + u.rotation;
-      const float center_x = u.rotation != 0.f ? pos.x + size.x / 2.f : tu.rot_center_x;
-      const float center_y = u.rotation != 0.f ? pos.y + size.y / 2.f : tu.rot_center_y;
+      const float center_x = center.x;
+      const float center_y = center.y;
       if (tu.has_shadow) {
         draw_text_ex(font, u.text, {pos.x + tu.shadow_offset_x, pos.y + tu.shadow_offset_y},
                      u.font_size, spacing, tu.shadow_color, rotation, center_x, center_y);
@@ -1286,18 +1304,12 @@ private:
 
   void render_image(const RenderPrimitive &cmd) {
     const bool rotated = cmd.data.image.rotation != 0.f;
-    if (rotated)
-      push_rotation(cmd.data.image.rot_center_x != 0.f ||
-                            cmd.data.image.rot_center_y != 0.f
-                        ? cmd.data.image.rot_center_x
-                        : cmd.data.image.dest_rect.x +
-                              cmd.data.image.dest_rect.width * .5f,
-                    cmd.data.image.rot_center_x != 0.f ||
-                            cmd.data.image.rot_center_y != 0.f
-                        ? cmd.data.image.rot_center_y
-                        : cmd.data.image.dest_rect.y +
-                              cmd.data.image.dest_rect.height * .5f,
-                    cmd.data.image.rotation);
+    if (rotated) {
+      const Vector2Type pivot = detail::rotation_center(
+          cmd.data.image.rot_center_x, cmd.data.image.rot_center_y,
+          cmd.data.image.dest_rect);
+      push_rotation(pivot.x, pivot.y, cmd.data.image.rotation);
+    }
     texture_manager::draw_texture_pro(
         cmd.data.image.texture, cmd.data.image.source_rect,
         cmd.data.image.dest_rect,
