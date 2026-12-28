@@ -3,9 +3,7 @@
 #include <string>
 #include <vector>
 
-#define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_ENTITY_QUERY
-#define AFTER_HOURS_SYSTEM
 #include "../../../example_helper.h"
 
 using namespace afterhours;

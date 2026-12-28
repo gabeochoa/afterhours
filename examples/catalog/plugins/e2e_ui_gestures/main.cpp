@@ -1,4 +1,3 @@
-#define AFTER_HOURS_IMM_UI
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #define AFTER_HOURS_EXAMPLE_E2E
 #include "../../../example_helper.h"

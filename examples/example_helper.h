@@ -16,10 +16,6 @@
 
 #include "../ah.h"
 
-#if defined(AFTER_HOURS_EXAMPLE_UI) && !defined(AFTER_HOURS_IMM_UI)
-#define AFTER_HOURS_IMM_UI
-#endif
-
 #ifdef AFTER_HOURS_EXAMPLE_GRAPHICS
 #include "../src/graphics.h"
 #endif

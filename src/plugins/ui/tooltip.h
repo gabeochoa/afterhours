@@ -15,7 +15,7 @@
 #include "components.h"
 #include "context.h"
 #include "overlay.h"
-#include "styling_defaults.h"
+#include "component_config.h"
 #include "text_selection.h"
 
 namespace afterhours {

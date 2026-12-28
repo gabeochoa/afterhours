@@ -133,7 +133,9 @@ struct UIStylingDefaults {
   // Validation configuration for design rule enforcement
   ValidationConfig validation;
 
-  UIStylingDefaults() = default;
+  // ComponentConfig incomplete here.
+  UIStylingDefaults();
+  ~UIStylingDefaults();
 
   std::string resolved_font_name() const {
     return default_font_name == UIComponent::UNSET_FONT
@@ -225,11 +227,7 @@ struct UIStylingDefaults {
   // Get mutable validation config for direct modification
   ValidationConfig &get_validation_config_mut() { return validation; }
 
-  // Singleton pattern
-  static UIStylingDefaults &get() {
-    static UIStylingDefaults instance;
-    return instance;
-  }
+  static UIStylingDefaults &get();
 
   // Delete copy constructor and assignment operator
   UIStylingDefaults(const UIStylingDefaults &) = delete;

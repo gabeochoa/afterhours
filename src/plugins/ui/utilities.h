@@ -1,6 +1,10 @@
 #pragma once
 
+#include <memory>
 #include <string>
+#include <utility>
+#include <vector>
+
 #if __has_include(<magic_enum/magic_enum.hpp>)
 #include <magic_enum/magic_enum.hpp>
 #else
@@ -23,7 +27,16 @@
 #include "extension.h"
 #include "context.h"
 #include "default_keymap.h"
+#include "inline_objects.h"
+#include "rendering.h"
+#include "systems.h"
+#include "tooltip.h"
 #include "ui_collection.h"
+#if defined(AFTER_HOURS_USE_RAYLIB)
+// graphics.h #errors on none/PSX.
+#include "../../drawing_helpers.h"
+#include "../../graphics.h"
+#endif
 
 namespace afterhours {
 

@@ -13,6 +13,7 @@
 #include "../clipboard.h"
 #include "../input_system.h"
 #include "../window_manager.h"
+#include "component_config.h"
 #include "components.h"
 #include "context.h"
 #include "entity_management.h"
