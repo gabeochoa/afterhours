@@ -25,7 +25,6 @@ struct BreadcrumbItem {
 struct BreadcrumbConfig {
   // Screen px; 0 uses the component size.
   float max_width = 0.f;
-  std::string overflow_label = "...";
   // (segment, sibling); unset means no chevrons.
   std::function<void(size_t, size_t)> on_sibling;
   ComponentConfig menu;
@@ -130,7 +129,7 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
   };
   const float chevron_w = 20.f * px;
   const float separator_w = label_width(separator);
-  const float overflow_w = label_width(options.overflow_label);
+  const float overflow_w = label_width("...");
   const float gap = detail::breadcrumb_edge(config.flex_gap, budget, screen_w,
                                             screen_h, mode, ui_scale);
   std::vector<float> crumb_w(items.size());
@@ -273,7 +272,7 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
       auto more = button(
           ctx, mk(entity, child_index++),
           piece(fmt::format("breadcrumb_overflow_{}", entry.index),
-                options.overflow_label)
+                "...")
               .with_custom_background(colors::transparent())
               .with_custom_text_color(ctx.theme.font_muted)
               .with_accessible(
