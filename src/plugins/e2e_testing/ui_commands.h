@@ -1459,13 +1459,9 @@ inline std::string xml_escape(const std::string &s) {
 inline std::string truncate_text(const std::string &s, size_t max_len = 80) {
   const std::string clean = ui::sanitize_utf8(s);
   if (clean.size() <= max_len) return clean;
-  size_t end = 0;
-  while (end < clean.size()) {
-    bool valid = false;
-    const size_t n = ui::text_units_detail::utf8_unit_length(clean, end, valid);
-    if (end + n > max_len) break;
-    end += n;
-  }
+  const size_t end = ui::fit_text_prefix(
+      clean, static_cast<float>(max_len),
+      [](const std::string &t) { return static_cast<float>(t.size()); });
   return clean.substr(0, end) + "...";
 }
 
