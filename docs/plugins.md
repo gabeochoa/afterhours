@@ -94,11 +94,17 @@ Calls serialize within a process, but there's no cross-process lock, so one proc
 
 Include `src/plugins/input_binding_codec.h`. `encode` and `decode` handle one binding; `encode_bindings` and `decode_bindings` handle an ordered binding list. Decoding returns `std::nullopt` for malformed data, unsupported versions/tags, unknown key/button/axis codes, invalid modifiers or invalid directions.
 
-The format uses versioned strings, suitable for a JSON array or another application-owned container. For example, `v1:key:65:3:1` records A with Shift+Ctrl and explicit modifiers. `v1:key:65:0:0` is a permissive A binding; `v1:key:65:0:1` requires no modifiers. All four current binding alternatives are supported. Numeric codes follow the shared afterhours key/gamepad codes.
+The format uses versioned strings, suitable for a JSON array or another application-owned container. For example, `v1:key:65:3:1` records A with Shift+Ctrl and explicit modifiers. `v1:key:65:0:0` is a permissive A binding, and `v1:key:65:0:1` is an explicit chord that requires nothing, which the matcher still accepts under any modifiers. Only an exact chord carries a sixth field — `v1:key:258:0:1:exact` is Tab and nothing else — so every other binding saves exactly the bytes it always has, and an older build refuses the longer record instead of widening it into a subset chord. All four current binding alternatives are supported. Numeric codes follow the shared afterhours key/gamepad codes.
 
 Decoding builds a separate complete list. Apply it to the active mapping only after successful decoding, so invalid input does not partially replace live bindings. Action names, layers, filenames, file containers and migrations from old application-specific formats remain caller-owned. This header adds no JSON dependency and is independent of binding display.
 
 `v1` identifies the library's binding wire format, independently of the app's settings schema version. It is not configurable: a decoder version must agree with the bytes it accepts. Apps may keep their own schema version around these strings or serialize the public `AnyInput` alternatives using a different codec. Using afterhours input does not require using this persistence format.
+
+## Exact key chords
+
+A chord's modifiers can mean three things. `KeyChord{keys::TAB}` doesn't consult them at all, `KeyChord{keys::LEFT, MOD_SUPER}` wants at least Cmd and so also matches Cmd+Opt+Left, and `KeyChord::exactly(keys::LEFT, MOD_SUPER)` wants Cmd and no others. `KeyChord::exactly(keys::TAB)` is Tab on its own, which is what a focus ring usually means and what neither older form could say: bind it beside `exactly(keys::TAB, MOD_SHIFT)` and the ring won't walk on Ctrl+Tab, without having to know which other chords the app handles itself.
+
+An exact chord that matches has its key outright, so a bare or subset binding on the same key doesn't also fire, and the subset binding still has the states the exact one refused. Two exact bindings on one key both fire, since neither is more specific. Overlays still borrow whole physical controls, so `exactly()` isn't a way around one.
 
 ## Input overlays
 
