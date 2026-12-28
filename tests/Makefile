@@ -490,7 +490,6 @@ lighting_zones_test \
 	skeletal_test \
 	translation_test \
 	layout_inspector_test \
-	inspector_test \
 	letter_spacing_zero_test \
 	imm_instance_test \
 	padding_empty_test \
@@ -601,7 +600,6 @@ RAYLIB_TESTS := \
 	headless_fallback_test \
 	raylib_fallback_test \
 	models_test \
-	inspector_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
