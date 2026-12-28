@@ -2,6 +2,7 @@
 
 
 #include <charconv>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -41,13 +42,45 @@ template <typename T> struct DecodeResult {
 namespace detail {
 inline constexpr std::string_view MAGIC = "afterhours-storage-codec/1";
 
-inline std::optional<int> parse_version(std::string_view text) {
+// Length-prefixed tokens, for values that can hold any byte.
+inline void append_token(std::string &out, std::string_view value) {
+  out += std::to_string(value.size());
+  out += ':';
+  out += value;
+}
+inline std::optional<std::uint64_t> parse_u64(std::string_view text) {
   if (text.empty()) return std::nullopt;
-  int value = 0;
+  std::uint64_t value = 0;
   const auto r = std::from_chars(text.data(), text.data() + text.size(), value);
   if (r.ec != std::errc{} || r.ptr != text.data() + text.size())
     return std::nullopt;
   return value;
+}
+inline bool read_line(std::string_view &rest, std::string_view &line) {
+  const auto newline = rest.find('\n');
+  if (newline == std::string_view::npos) return false;
+  line = rest.substr(0, newline);
+  rest.remove_prefix(newline + 1);
+  return true;
+}
+inline std::optional<std::uint64_t> read_u64_line(std::string_view &rest) {
+  std::string_view line;
+  return read_line(rest, line) ? parse_u64(line) : std::nullopt;
+}
+inline bool read_token(std::string_view &rest, std::string_view &token) {
+  const auto colon = rest.find(':');
+  if (colon == std::string_view::npos) return false;
+  const auto length = parse_u64(rest.substr(0, colon));
+  if (!length || *length > rest.size() - colon - 1) return false;
+  token = rest.substr(colon + 1, static_cast<std::size_t>(*length));
+  rest.remove_prefix(colon + 1 + static_cast<std::size_t>(*length));
+  return true;
+}
+
+inline std::optional<int> parse_version(std::string_view text) {
+  const auto value = parse_u64(text);
+  if (!value || *value > 2147483647ull) return std::nullopt;
+  return static_cast<int>(*value);
 }
 struct Envelope {
   int version = 0;

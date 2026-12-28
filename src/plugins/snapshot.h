@@ -13,6 +13,7 @@
 #include "../core/hash.h"
 #include "../core/pointer_policy.h"
 #include "../ecs.h"
+#include "storage_codec.h"
 
 namespace afterhours::snapshot {
 
@@ -120,11 +121,6 @@ struct SnapshotDifference {
 };
 
 namespace detail {
-inline void append_token(std::string &out, const std::string &v) {
-  out += std::to_string(v.size());
-  out += ':';
-  out += v;
-}
 inline void sort_fields(std::vector<Field> &f) {
   std::sort(f.begin(), f.end());
 }
@@ -133,15 +129,15 @@ inline void sort_fields(std::vector<Field> &f) {
 inline std::string CanonicalSnapshot::encode() const {
   std::string out = "ah-snapshot-v1;";
   for (const auto &e : entities) {
-    detail::append_token(out, e.identity);
-    detail::append_token(out, std::to_string(e.entity_type));
-    detail::append_token(out, e.tags.to_string());
-    detail::append_token(out, e.cleanup ? "1" : "0");
+    storage::detail::append_token(out, e.identity);
+    storage::detail::append_token(out, std::to_string(e.entity_type));
+    storage::detail::append_token(out, e.tags.to_string());
+    storage::detail::append_token(out, e.cleanup ? "1" : "0");
     out += std::to_string(e.fields.size());
     out += ';';
     for (const auto &f : e.fields) {
-      detail::append_token(out, f.first);
-      detail::append_token(out, f.second);
+      storage::detail::append_token(out, f.first);
+      storage::detail::append_token(out, f.second);
     }
   }
   return out;
