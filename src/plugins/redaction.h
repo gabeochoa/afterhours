@@ -9,19 +9,13 @@
 #include <utility>
 #include <vector>
 
+#include "../core/string_helpers.h"
+
 namespace afterhours::redaction {
 
 inline constexpr std::string_view MASK = "<redacted>";
 
 namespace detail {
-
-inline std::string lowered(std::string_view text) {
-  std::string out(text);
-  std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
-  });
-  return out;
-}
 
 inline bool alnum(char c) {
   return std::isalnum(static_cast<unsigned char>(c)) != 0;
@@ -77,7 +71,7 @@ inline void key_spans(std::string_view text, const std::string &lower,
 inline bool token_char(char c) { return alnum(c) || c == '-' || c == '_'; }
 
 inline std::vector<Span> secret_spans(std::string_view text) {
-  const std::string lower = lowered(text);
+  const std::string lower = afterhours::lower(text);
   std::vector<Span> spans;
   for (std::size_t pos = 0;
        (pos = lower.find("://", pos)) != std::string::npos; pos += 3) {
@@ -164,7 +158,7 @@ inline std::string apply(std::string_view text, std::vector<Span> spans) {
 
 // Suffix match only: user_password yes, token_count no.
 [[nodiscard]] inline bool is_secret_key(std::string_view key) {
-  const std::string lower = detail::lowered(key);
+  const std::string lower = afterhours::lower(key);
   const auto ends = [&](std::string_view secret) {
     return lower.ends_with(secret) &&
            (lower.size() == secret.size() ||
@@ -204,7 +198,7 @@ redact_command(std::span<const std::string> arguments, std::string output,
           secret.substr(at, end == std::string_view::npos
                                 ? std::string_view::npos
                                 : end - at);
-      const std::string lower_part = detail::lowered(part);
+      const std::string lower_part = afterhours::lower(part);
       if (part.size() >= 4 && lower_part != "bearer" && lower_part != "basic")
         secrets.emplace_back(part);
       if (end == std::string_view::npos) break;
@@ -221,7 +215,7 @@ redact_command(std::span<const std::string> arguments, std::string output,
         remember(std::string_view(argument).substr(first, last - first));
       safe_arguments.push_back(detail::apply(argument, spans));
     }
-    const std::string lower = detail::lowered(argument);
+    const std::string lower = afterhours::lower(argument);
     secret_next = std::find(std::begin(FLAGS), std::end(FLAGS), lower) !=
                   std::end(FLAGS);
   }
