@@ -187,6 +187,14 @@ static Color opacity_pct(const Color &color, const float percentage) {
   return transparentColor;
 }
 
+// Channel-wise multiply, the way a tint colours a vertex or a pixel.
+static Color multiply(Color a, Color b) {
+  return {static_cast<unsigned char>(a.r * b.r / 255),
+          static_cast<unsigned char>(a.g * b.g / 255),
+          static_cast<unsigned char>(a.b * b.b / 255),
+          static_cast<unsigned char>(a.a * b.a / 255)};
+}
+
 // Additional color utility functions
 static Color get_opposite(const Color &color) {
   Color opposite;

@@ -394,13 +394,14 @@ inline void color_tint(Image &image, Color tint) {
   if (!image_valid(image))
     return;
   for (std::size_t i = 0; i + 3 < image.rgba.size(); i += 4) {
-    image.rgba[i] = static_cast<std::uint8_t>(image.rgba[i] * tint.r / 255);
-    image.rgba[i + 1] =
-        static_cast<std::uint8_t>(image.rgba[i + 1] * tint.g / 255);
-    image.rgba[i + 2] =
-        static_cast<std::uint8_t>(image.rgba[i + 2] * tint.b / 255);
-    image.rgba[i + 3] =
-        static_cast<std::uint8_t>(image.rgba[i + 3] * tint.a / 255);
+    const Color c = colors::multiply(
+        {image.rgba[i], image.rgba[i + 1], image.rgba[i + 2],
+         image.rgba[i + 3]},
+        tint);
+    image.rgba[i] = c.r;
+    image.rgba[i + 1] = c.g;
+    image.rgba[i + 2] = c.b;
+    image.rgba[i + 3] = c.a;
   }
 }
 
