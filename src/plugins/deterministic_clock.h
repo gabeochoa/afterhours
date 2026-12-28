@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+#include "../core/hash.h"
+
 namespace afterhours {
 namespace deterministic_clock {
 
@@ -31,11 +33,9 @@ inline double& elapsed_slot() {
     return elapsed;
 }
 
-inline uint64_t splitmix64(uint64_t x) {
-    x += 0x9e3779b97f4a7c15ULL;
-    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-    return x ^ (x >> 31);
+inline uint64_t label_hash(std::string_view label) {
+    return core_hash({reinterpret_cast<const std::uint8_t *>(label.data()),
+                      label.size()});
 }
 
 }  // namespace detail
@@ -67,31 +67,21 @@ inline double seconds() { return detail::elapsed_slot(); }
 // No seed is a real answer here, distinct from seeding with any value.
 inline std::optional<uint64_t> try_seed_for(uint64_t salt) {
     if (!detail::has_seed_slot()) return std::nullopt;
-    return detail::splitmix64(detail::seed_slot() ^ salt);
+    return splitmix64(detail::seed_slot() ^ salt);
 }
 
 inline std::optional<uint64_t> try_seed_for(std::string_view label) {
-    uint64_t h = 14695981039346656037ULL;
-    for (unsigned char c : label) {
-        h ^= c;
-        h *= 1099511628211ULL;
-    }
-    return try_seed_for(h);
+    return try_seed_for(detail::label_hash(label));
 }
 
 // Convenience form for callers that always want a stream; it falls back to a
 // documented base when nothing was seeded.
 inline uint64_t seed_for(uint64_t salt) {
-    return try_seed_for(salt).value_or(detail::splitmix64(1337ULL ^ salt));
+    return try_seed_for(salt).value_or(splitmix64(1337ULL ^ salt));
 }
 
 inline uint64_t seed_for(std::string_view label) {
-    uint64_t h = 14695981039346656037ULL;
-    for (unsigned char c : label) {
-        h ^= c;
-        h *= 1099511628211ULL;
-    }
-    return seed_for(h);
+    return seed_for(detail::label_hash(label));
 }
 
 }  // namespace deterministic_clock
