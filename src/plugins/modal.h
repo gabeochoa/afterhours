@@ -233,27 +233,6 @@ struct modal : developer::Plugin {
             return *root;
         }
 
-        static bool is_entity_in_tree(EntityID root_id, EntityID search_id) {
-            for (int depth = 0; depth < 64 && search_id != -1; ++depth) {
-                if (root_id == search_id) return true;
-                auto opt = ui::UICollectionHolder::getEntityForID(search_id);
-                if (!opt.valid() || !opt->has<ui::UIComponent>()) return false;
-                search_id = opt->get<ui::UIComponent>().parent;
-            }
-            return false;
-        }
-
-        static Entity &layout_root(Entity &parent) {
-            Entity *root = &parent;
-            for (int depth = 0; depth < 64; ++depth) {
-                if (root->has<ui::AutoLayoutRoot>() || !root->has<ui::UIComponent>()) break;
-                auto next = ui::UICollectionHolder::getEntityForID(root->get<ui::UIComponent>().parent);
-                if (!next.valid()) break;
-                root = &next.asE();
-            }
-            return *root;
-        }
-
         static bool focus_in_temporary_layer(auto &ctx) {
             for (EntityID cur = ctx.focus_id, depth = 0;
                  depth < 64 && cur >= 0 && cur != ctx.ROOT; ++depth) {
@@ -284,11 +263,11 @@ struct modal : developer::Plugin {
                 opt.valid() && opt->template has<Modal>())
                 exiting = opt->template get<Modal>().exiting();
             ctx.add_input_gate("modal", [top, exiting](EntityID id) {
-                return id == -1 || (!exiting && is_entity_in_tree(top, id));
+                return id == -1 || (!exiting && ui::is_entity_in_tree(top, id));
             });
-            if (!is_entity_in_tree(top, ctx.focus_id)) ctx.focus_id = ctx.ROOT;
-            if (!is_entity_in_tree(top, ctx.hot_id)) ctx.hot_id = ctx.ROOT;
-            if (!is_entity_in_tree(top, ctx.active_id)) ctx.active_id = ctx.ROOT;
+            if (!ui::is_entity_in_tree(top, ctx.focus_id)) ctx.focus_id = ctx.ROOT;
+            if (!ui::is_entity_in_tree(top, ctx.hot_id)) ctx.hot_id = ctx.ROOT;
+            if (!ui::is_entity_in_tree(top, ctx.active_id)) ctx.active_id = ctx.ROOT;
         }
 
         static float resolve_size(const ui::Size &size, int screen_w,
@@ -356,7 +335,7 @@ struct modal : developer::Plugin {
                 if (it != root.modal_stack.end()) {
                     root.modal_stack.erase(it);
                 }
-                if (ctx.focus_id == ctx.ROOT || is_entity_in_tree(entity.id, ctx.focus_id))
+                if (ctx.focus_id == ctx.ROOT || ui::is_entity_in_tree(entity.id, ctx.focus_id))
                     ctx.restore_focus(m.previously_focused_element);
                 m.phase = Modal::Phase::Hidden;
             };
@@ -394,7 +373,7 @@ struct modal : developer::Plugin {
             // Always get/create the backdrop entity so we can manage its
             // visibility
             EntityID backdrop_id = entity.id + 1000000;
-            auto &overlay_root = layout_root(parent);
+            auto &overlay_root = ui::layout_root(parent);
             auto backdrop_ep = mk(overlay_root, backdrop_id);
             auto [backdrop_entity, backdrop_parent] = deref(backdrop_ep);
 
@@ -867,7 +846,7 @@ struct modal : developer::Plugin {
         if (root.modal_stack.empty()) return true;
 
         EntityID top = root.modal_stack.back();
-        return detail::is_entity_in_tree(top, entity_id);
+        return ui::is_entity_in_tree(top, entity_id);
     }
 
     // Close a modal programmatically
@@ -975,7 +954,7 @@ struct modal : developer::Plugin {
                 if (opt->template has<Modal>()) {
                     auto &m = opt->template get<Modal>();
                     if (context->focus_id == context->ROOT ||
-                        detail::is_entity_in_tree(id, context->focus_id))
+                        ui::is_entity_in_tree(id, context->focus_id))
                         context->restore_focus(m.previously_focused_element);
                     m.was_open_last_frame = false;
                     m.pending_close = false;
@@ -1009,7 +988,7 @@ struct modal : developer::Plugin {
 
             // If focus is outside the modal, try to move it inside
             if (context->focus_id != context->ROOT &&
-                !detail::is_entity_in_tree(top_id, context->focus_id)) {
+                !ui::is_entity_in_tree(top_id, context->focus_id)) {
                 // Reset focus to ROOT so the modal can grab it
                 context->focus_id = context->ROOT;
             }
