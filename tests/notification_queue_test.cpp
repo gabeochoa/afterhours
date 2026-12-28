@@ -27,13 +27,13 @@ static void queue_logic() {
                              .priority = 0,
                              .key = "comms",
                              .duration = 0.f});
-    q.post("SYSTEM", "Scanner ready", 4.f);
+    const Id system = q.post("SYSTEM", "Scanner ready", 4.f);
     q.post({.sender = "LAB", .lines = {"Sample logged"}, .priority = 3});
     check(senders(q) == std::vector<std::string>{"LAB", "COMMS"},
           "priority first, then posting order, capped at two");
     q.update(1.f);
-    check(near(q.find_key("comms")->elapsed, 1.f), "visible items age");
-    check(near(q.items()[1].elapsed, 0.f),
+    check(near(q.find(comms)->elapsed, 1.f), "visible items age");
+    check(near(q.find(system)->elapsed, 0.f),
           "a waiting item doesn't age behind the cap");
 
     const Id again = q.post({.sender = "COMMS",
@@ -51,9 +51,9 @@ static void queue_logic() {
     check(senders(q) == std::vector<std::string>{"COMMS", "LAB"},
           "raising the priority displaced SYSTEM again");
     q.update(100.f);
-    check(q.find_key("comms") && q.size() == 2,
+    check(q.find(comms) && q.size() == 2,
           "permanent survives 100s; LAB expired and SYSTEM came back");
-    check(near(q.items()[1].elapsed, 0.f),
+    check(near(q.find(system)->elapsed, 0.f),
           "the returning item kept its unspent time");
     q.update(4.f);
     check(q.size() == 1 && q.current()->sender() == "COMMS",
@@ -79,8 +79,7 @@ static void queue_logic() {
     check(a != b, "an empty key never replaces, even for identical text");
     check(q.dismiss(low) && !q.dismiss(low) && q.find(low) == nullptr,
           "dismiss is exact and idempotent");
-    check(!q.dismiss_key("") && !q.set_paused(9999, true),
-          "unknown ids and keys answer false");
+    check(!q.set_paused(9999, true), "an unknown id answers false");
     q.clear();
     check(q.empty() && q.current() == nullptr && q.visible().empty(),
           "clear empties it");

@@ -86,7 +86,6 @@ struct Queue {
     const auto v = visible();
     return v.empty() ? nullptr : v.front();
   }
-  const std::vector<Item> &items() const { return items_; }
   std::size_t size() const { return items_.size(); }
   bool empty() const { return items_.empty(); }
 
@@ -95,19 +94,9 @@ struct Queue {
       if (item.id == id) return &item;
     return nullptr;
   }
-  const Item *find_key(const std::string &key) const {
-    if (key.empty()) return nullptr;
-    for (const Item &item : items_)
-      if (item.notice.key == key) return &item;
-    return nullptr;
-  }
 
   bool dismiss(Id id) {
     return std::erase_if(items_, [&](const Item &i) { return i.id == id; }) > 0;
-  }
-  bool dismiss_key(const std::string &key) {
-    const Item *item = find_key(key);
-    return item && dismiss(item->id);
   }
   bool set_paused(Id id, bool paused) {
     for (Item &item : items_)
