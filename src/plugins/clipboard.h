@@ -38,6 +38,7 @@ class MemoryProvider final : public Provider {
     text_ = text;
     ++generation_;
   }
+  using Provider::get_text; // the budgeted form; overriding one hides both
   std::string get_text() const override { return text_; }
   std::uint64_t generation() const { return generation_; }
   void reset() { text_.clear(); generation_ = 0; }

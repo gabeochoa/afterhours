@@ -295,6 +295,11 @@ TEST(max_bytes_never_splits_a_codepoint) {
     CHECK(clipboard::get_text(2) == "ab");
     CHECK(clipboard::get_text(0).empty());
     CHECK(clipboard::truncate_utf8("\xC3\xA9x", 1).empty());
+    // Straight on the provider, not through the scope: MemoryProvider's
+    // override used to hide Provider::get_text(size_t), so WM couldn't
+    // compile this call at all.
+    CHECK(memory.get_text(5) == "ab");
+    CHECK(memory.get_text().size() == 7);
 }
 
 int main() { return ui_test::run_registered_tests("clipboard"); }
