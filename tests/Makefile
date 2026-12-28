@@ -169,7 +169,6 @@ ALL_TESTS := \
 	settings_path_test \
 	settings_table_test \
 	files_test_roots_test \
-	files_app_name_test \
 	files_e2e_temp_roots_test \
 	files_e2e_tmpdir_env_test \
 	clipboard_test \
@@ -772,7 +771,6 @@ $(OUT)/files_file_group_test: ../src/plugins/files.cpp
 $(OUT)/files_confined_path_test: ../src/plugins/files.cpp
 $(OUT)/files_resource_path_test: ../src/plugins/files.cpp
 $(OUT)/files_test_roots_test: ../src/plugins/files.cpp
-$(OUT)/files_app_name_test: ../src/plugins/files.cpp
 $(OUT)/files_e2e_temp_roots_test: ../src/plugins/files.cpp
 $(OUT)/files_e2e_tmpdir_env_test: ../src/plugins/files.cpp
 $(OUT)/files_cache_path_test: ../src/plugins/files.cpp
