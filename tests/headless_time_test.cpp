@@ -25,6 +25,7 @@ static void check(bool cond, const std::string &what) {
 }
 
 static bool near(double a, double b) { return std::abs(a - b) < 1e-6; }
+static bool near_fps(double a, double b) { return std::abs(a - b) < 1e-3; }
 
 static void step_frames(int n) {
   for (int i = 0; i < n; i++) {
@@ -51,6 +52,9 @@ int main() {
   graphics::raylib_backend::ensure_registered();
   check(graphics::init(cfg), "headless init at 60fps scale 1");
   check(near(graphics::get_time(), 0.0), "time starts at 0");
+  check(near(graphics::get_frame_time(), 1.0f / 60.0f),
+        "frame time is the simulated step before any frame");
+  check(near_fps(graphics::get_fps(), 60.0), "FPS is the simulated rate");
   step_frames(10);
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   check(near(graphics::get_time(), expected_time(10, 1.0f)),
@@ -69,6 +73,26 @@ int main() {
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   check(near(graphics::get_time(), expected_time(5, 2.0f)),
         "time is 5*dt at scale 2 regardless of wall sleep");
+  check(near(graphics::get_frame_time(), (1.0f / 60.0f) * 2.0f),
+        "frame time follows the time scale");
+  check(near(graphics::get_frame_time(), graphics::get_delta_time()),
+        "frame time and delta time are the same clock");
+  check(near_fps(graphics::get_fps(), 30.0),
+        "FPS is frames per simulated second at scale 2");
+  graphics::shutdown();
+
+  cfg.target_fps = 144;
+  cfg.time_scale = 1.0f;
+  check(graphics::init(cfg), "headless re-init at 144fps");
+  check(near_fps(graphics::get_fps(), 144.0), "FPS follows target_fps");
+  graphics::shutdown();
+
+  cfg.time_scale = 0.0f;
+  check(graphics::init(cfg), "headless re-init at scale 0");
+  step_frames(3);
+  check(near(graphics::get_frame_time(), 0.0), "zero step, zero frame time");
+  check(near_fps(graphics::get_fps(), 0.0), "zero step, zero FPS");
+  check(near(graphics::get_time(), 0.0), "and time does not advance");
   graphics::shutdown();
 
   printf("headless_time_test: %d/%d checks passed\n", checks_passed,
