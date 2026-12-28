@@ -77,11 +77,11 @@ vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
     X = O + t * D - center;
     uv = vec2(0.5 + dot(X, rk) / (2.0 * radius), 0.5 - dot(X, uk) / (2.0 * radius));
     if (s == steps) break;
-    vec2 a = (origin + clamp(uv, ht, 1.0 - ht)) / float(grid);
+    vec2 a = card_uv(origin, uv, ht);
     h = (texture(depthTex, a).r - 0.5) * 2.0 * radius;
   }
   if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
-  vec2 a = (origin + clamp(uv, ht, 1.0 - ht)) / float(grid);
+  vec2 a = card_uv(origin, uv, ht);
   vec4 c = texture(texture0, a);
 #if defined(LIT) || defined(AH_CARD_DEPTH_ONLY)
   hit = center + X;
@@ -94,6 +94,10 @@ vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
 }
 
 void main() {
+#ifdef ATLAS
+  center = vec3(0.0);
+  radius = fragRadius;
+#endif
   vec3 O = fragCam;
   vec3 D = normalize(fragPos - fragCam);
   // The quad is the bounding sphere's square, so its corners -- a fifth of
@@ -168,8 +172,19 @@ uniform sampler2D depthTex;
 uniform sampler2D normalTex;
 uniform vec3 camPos;
 uniform vec4 colDiffuse;
+#ifdef ATLAS
+flat in vec2 fragCell;
+flat in float fragRadius;
+uniform int atlasCols;
+uniform int atlasRows;
+// Set from the instance at the top of main, so the body reads the same two
+// names in both modes.
+vec3 center;
+float radius;
+#else
 uniform vec3 center;
 uniform float radius;
+#endif
 uniform int grid;
 uniform int tile;
 uniform int steps;
@@ -177,28 +192,61 @@ out vec4 finalColor;
 #ifdef AH_CARD_DEPTH_ONLY
 uniform mat4 ahLightVP;
 #endif
+
+// Where a view texel lives. Clamping inside the view is what stops bilinear
+// filtering bleeding in the neighbouring view, or the neighbouring model.
+vec2 card_uv(vec2 origin, vec2 uv, float ht) {
+  vec2 view = origin + clamp(uv, ht, 1.0 - ht);
+#ifdef ATLAS
+  return (fragCell * float(grid) + view) /
+         vec2(float(atlasCols * grid), float(atlasRows * grid));
+#else
+  return view / float(grid);
+#endif
+}
 )AFTERHOURS_GLSL";
 
 inline constexpr const char *HOUSE_OF_CARDS_CARD_VS =
-    R"AFTERHOURS_GLSL(#version 330
-in vec3 vertexPosition;
+    R"AFTERHOURS_GLSL(in vec3 vertexPosition;
 in mat4 instanceTransform;
 uniform mat4 mvp;
 uniform vec3 camPos;
+#ifndef ATLAS
 uniform vec3 center;
 uniform float radius;
+#endif
 out vec3 fragPos;
 flat out vec3 fragCam;
 flat out mat4 fragModel;    // for lighting: model space to world
 flat out mat3 fragNormalMat;
+#ifdef ATLAS
+uniform int atlasCols;
+flat out vec2 fragCell;
+flat out float fragRadius;
+#endif
 
 vec3 up_for(vec3 d) { return abs(d.y) > 0.999 ? vec3(0, 0, 1) : vec3(0, 1, 0); }
 
 void main() {
-  fragModel = instanceTransform;
-  fragNormalMat = transpose(inverse(mat3(instanceTransform)));
+  mat4 model = instanceTransform;
+#ifdef ATLAS
+  // See Atlas in house_of_cards.h: the spare row carries cell and radius,
+  // and the bake centre is already folded into the matrix, so the card is
+  // centred on the origin here.
+  float cell = instanceTransform[0][3];
+  float radius = instanceTransform[1][3];
+  vec3 center = vec3(0.0);
+  model[0][3] = 0.0;
+  model[1][3] = 0.0;
+  model[2][3] = 0.0;
+  model[3][3] = 1.0;
+  fragCell = vec2(mod(cell, float(atlasCols)), floor(cell / float(atlasCols)));
+  fragRadius = radius;
+#endif
+  fragModel = model;
+  fragNormalMat = transpose(inverse(mat3(model)));
   // Everything below is in the model's own space, where the bake happened.
-  vec3 cam = (inverse(instanceTransform) * vec4(camPos, 1.0)).xyz;
+  vec3 cam = (inverse(model) * vec4(camPos, 1.0)).xyz;
   vec3 to = cam - center;
   float dist = length(to);
   vec3 d = to / dist;
@@ -212,7 +260,7 @@ void main() {
   vec3 p = center + (vertexPosition.x * r - vertexPosition.z * u) * half_size;
   fragPos = p;
   fragCam = cam;
-  gl_Position = mvp * instanceTransform * vec4(p, 1.0);
+  gl_Position = mvp * model * vec4(p, 1.0);
 }
 )AFTERHOURS_GLSL";
 

@@ -42,11 +42,11 @@ vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
     X = O + t * D - center;
     uv = vec2(0.5 + dot(X, rk) / (2.0 * radius), 0.5 - dot(X, uk) / (2.0 * radius));
     if (s == steps) break;
-    vec2 a = (origin + clamp(uv, ht, 1.0 - ht)) / float(grid);
+    vec2 a = card_uv(origin, uv, ht);
     h = (texture(depthTex, a).r - 0.5) * 2.0 * radius;
   }
   if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
-  vec2 a = (origin + clamp(uv, ht, 1.0 - ht)) / float(grid);
+  vec2 a = card_uv(origin, uv, ht);
   vec4 c = texture(texture0, a);
 #if defined(LIT) || defined(AH_CARD_DEPTH_ONLY)
   hit = center + X;
@@ -59,6 +59,10 @@ vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
 }
 
 void main() {
+#ifdef ATLAS
+  center = vec3(0.0);
+  radius = fragRadius;
+#endif
   vec3 O = fragCam;
   vec3 D = normalize(fragPos - fragCam);
   // The quad is the bounding sphere's square, so its corners -- a fifth of

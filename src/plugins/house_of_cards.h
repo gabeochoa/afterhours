@@ -26,6 +26,13 @@
 //   ShaderType shader = house_of_cards::load_shader();
 //   house_of_cards::draw_instanced(cards, shader, transforms, n, camera);
 //
+// A scene of many different models wants pack_atlas() instead: every bake
+// goes into one texture set and draw_atlas() spends one instanced call on
+// all of them, where draw_instanced() spends one call per model. That is the
+// difference that matters on macOS OpenGL, where a call costs far more than
+// the quads in it. The packed instance format is documented on Atlas below,
+// so nobody has to fork the card shader to get it.
+//
 // Normals are baked too, so a lit shader lights cards with the same
 // function as real models, and cards can cast into a ShadowMap (models.h)
 // and receive from one. raylib only, desktop GL (GLSL 330).
@@ -34,17 +41,23 @@
 // Route baking and drawing through backend APIs so sokol/Metal get cards too.
 #ifdef AFTER_HOURS_USE_RAYLIB
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <format>
 #include <cstring>
 #include <initializer_list>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
+#include "../capture.h"
 #include "../developer.h"
 #include "../drawing_helpers_3d.h"
 #include "../logging.h"
 #include "eye_position.h"
+#include "math3d.h"
 #include "models.h"
 
 // Two GL enables rlgl doesn't expose. Declared rather than included: the
@@ -195,8 +208,8 @@ inline raylib::Image read_target(const raylib::RenderTexture2D &rt) {
 // The GLSL lives in src/plugins/shaders/house_of_cards_*.glsl and arrives
 // through the generated header, so a game still ships nothing at runtime.
 // load_shader assembles the card fragment shader from parts: "#version
-// 330", "#define LIT" when lit, CARD_FS_HEAD, the game's lighting function
-// when lit, then CARD_FS_BODY. The head and body are separate files for
+// 330", "#define ATLAS" for a packed atlas, "#define LIT" when lit,
+// CARD_FS_HEAD, the game's lighting function when lit, then CARD_FS_BODY. The head and body are separate files for
 // exactly that reason.
 inline const char *DEPTH_VS = shaders::HOUSE_OF_CARDS_DEPTH_VS;
 inline const char *DEPTH_FS = shaders::HOUSE_OF_CARDS_DEPTH_FS;
@@ -325,16 +338,48 @@ inline bool save(const Baked &baked, const std::string &prefix) {
 }
 
 namespace detail {
-inline void finish(Cards &cards) {
-  for (raylib::Texture2D *t : {&cards.color, &cards.depth, &cards.normal}) {
-    raylib::SetTextureFilter(*t, raylib::TEXTURE_FILTER_BILINEAR);
-    raylib::SetTextureWrap(*t, raylib::TEXTURE_WRAP_CLAMP);
+inline void finish(raylib::Texture2D color, raylib::Texture2D depth,
+                   raylib::Texture2D normal, raylib::Mesh &quad,
+                   raylib::Material &material) {
+  for (raylib::Texture2D t : {color, depth, normal}) {
+    raylib::SetTextureFilter(t, raylib::TEXTURE_FILTER_BILINEAR);
+    raylib::SetTextureWrap(t, raylib::TEXTURE_WRAP_CLAMP);
   }
-  cards.quad = raylib::GenMeshPlane(2.f, 2.f, 1, 1);
-  cards.material = raylib::LoadMaterialDefault();
-  cards.material.maps[raylib::MATERIAL_MAP_DIFFUSE].texture = cards.color;
-  cards.material.maps[raylib::MATERIAL_MAP_HEIGHT].texture = cards.depth;
-  cards.material.maps[raylib::MATERIAL_MAP_NORMAL].texture = cards.normal;
+  quad = raylib::GenMeshPlane(2.f, 2.f, 1, 1);
+  material = raylib::LoadMaterialDefault();
+  material.maps[raylib::MATERIAL_MAP_DIFFUSE].texture = color;
+  material.maps[raylib::MATERIAL_MAP_HEIGHT].texture = depth;
+  material.maps[raylib::MATERIAL_MAP_NORMAL].texture = normal;
+}
+
+inline void finish(Cards &cards) {
+  finish(cards.color, cards.depth, cards.normal, cards.quad, cards.material);
+}
+
+// One record per instanced call, so capture::calls() can answer "how many
+// draws did the cards cost" without a profiler. Costs a branch when capture
+// is off, which is the shipping case.
+inline void record_draw(const char *op, int count) {
+  if (!capture::enabled()) return;
+  const std::string text = std::format("instances={}", count);
+  capture::record(op, {}, {}, text.c_str());
+}
+
+inline bool read_meta(const std::string &prefix, Meta &meta) {
+  FILE *f = std::fopen((prefix + ".cards").c_str(), "r");
+  if (!f) {
+    log_error("house_of_cards: cannot open {}.cards", prefix);
+    return false;
+  }
+  const int n = std::fscanf(f, "grid %d tile %d radius %f center %f %f %f",
+                            &meta.grid, &meta.tile, &meta.radius,
+                            &meta.center.x, &meta.center.y, &meta.center.z);
+  std::fclose(f);
+  if (n != 6 || meta.grid < 2 || meta.tile <= 0 || meta.radius <= 0.f) {
+    log_error("house_of_cards: {}.cards does not parse", prefix);
+    return false;
+  }
+  return true;
 }
 } // namespace detail
 
@@ -352,20 +397,7 @@ inline Cards upload(const Baked &baked) {
 // missing or the .cards file does not parse.
 inline bool load(const std::string &prefix, Cards &out) {
   Cards cards;
-  FILE *f = std::fopen((prefix + ".cards").c_str(), "r");
-  if (!f) {
-    log_error("house_of_cards: cannot open {}.cards", prefix);
-    return false;
-  }
-  int n = std::fscanf(f, "grid %d tile %d radius %f center %f %f %f",
-                      &cards.meta.grid, &cards.meta.tile, &cards.meta.radius,
-                      &cards.meta.center.x, &cards.meta.center.y,
-                      &cards.meta.center.z);
-  std::fclose(f);
-  if (n != 6 || cards.meta.grid < 2 || cards.meta.radius <= 0.f) {
-    log_error("house_of_cards: {}.cards does not parse", prefix);
-    return false;
-  }
+  if (!detail::read_meta(prefix, cards.meta)) return false;
   cards.color = raylib::LoadTexture((prefix + ".png").c_str());
   cards.depth = raylib::LoadTexture((prefix + "_depth.png").c_str());
   cards.normal = raylib::LoadTexture((prefix + "_normal.png").c_str());
@@ -392,6 +424,197 @@ inline void unload(Cards &cards) {
   cards = {};
 }
 
+// Reads what save() wrote, on the CPU. This is the half pack_atlas() needs:
+// load() goes straight to GPU textures, and an atlas can't be built from
+// those without reading them all back. False, with `out` untouched, if any
+// part is missing or the images don't match the .cards file.
+inline bool load_baked(const std::string &prefix, Baked &out) {
+  Baked baked;
+  if (!detail::read_meta(prefix, baked.meta)) return false;
+  baked.color = raylib::LoadImage((prefix + ".png").c_str());
+  baked.depth = raylib::LoadImage((prefix + "_depth.png").c_str());
+  baked.normal = raylib::LoadImage((prefix + "_normal.png").c_str());
+  const int side = baked.meta.grid * baked.meta.tile;
+  const auto fits = [side](const raylib::Image &img) {
+    return img.data && img.width == side && img.height == side;
+  };
+  if (!fits(baked.color) || !fits(baked.depth) || !fits(baked.normal)) {
+    log_error("house_of_cards: {} needs three {}x{} images", prefix, side,
+              side);
+    unload(baked);
+    return false;
+  }
+  raylib::ImageFormat(&baked.color,
+                      raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+  raylib::ImageFormat(&baked.depth, raylib::PIXELFORMAT_UNCOMPRESSED_GRAYSCALE);
+  raylib::ImageFormat(&baked.normal, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8);
+  out = baked;
+  return true;
+}
+
+// Many bakes in one texture set, in a regular grid of cells. Cell i is the
+// i-th bake pack_atlas() was given, row-major, and cells past the end stay
+// transparent. Regular rather than shelf-packed (impostor_atlas::pack)
+// because the shader finds a model with arithmetic, not a lookup table.
+//
+// The forked-shader contract, now upstream so games don't keep a copy. An
+// atlas instance is one mat4 whose spare bottom row is not part of the
+// transform:
+//
+//   m0..m2, m4..m6, m8..m10, m12..m14   the model transform, with the bake
+//                                        centre folded in:
+//                                        matrix_multiply(matrix_translate(center), t)
+//   m3                                   cell index, as a float
+//   m7                                   bounding radius (Meta::radius)
+//   m11                                  0 here; reserved for per-card flags
+//   m15                                  1
+//
+// GLSL sees those as instanceTransform[0][3], [1][3] and [2][3]. The vertex
+// shader strips them back out before it touches the matrix, which is the
+// whole reason the card can billboard around the origin instead of around a
+// uniform centre that only one model can own. atlas_transform() writes this
+// for you; write it by hand only if you're filling an instance buffer in a
+// loop that can't afford the call, and then keep m11 at 0.
+struct Atlas {
+  int grid = 0;
+  int tile = 0;
+  int columns = 0;
+  int rows = 0;
+  std::vector<Meta> cells; // one per bake, in the order they were packed
+  raylib::Texture2D color{};
+  raylib::Texture2D depth{};
+  raylib::Texture2D normal{};
+  raylib::Mesh quad{};
+  raylib::Material material{};
+
+  [[nodiscard]] int cell_count() const {
+    return static_cast<int>(cells.size());
+  }
+};
+
+// Packs every bake into `out`, uploading one colour, depth and normal
+// texture. Bakes must all share a grid and tile size, which they do when one
+// bake run produced them; anything else fails rather than resampling a bake
+// behind your back. `columns` 0 picks something close to square. False, with
+// `out` untouched, on an empty list, a mismatch, or an atlas past what
+// desktop GL will hold. The bakes are yours to unload either way.
+inline bool pack_atlas(std::span<const Baked> baked, Atlas &out,
+                       int columns = 0) {
+  if (baked.empty()) {
+    log_error("house_of_cards: pack_atlas needs at least one bake");
+    return false;
+  }
+  const Meta &first = baked.front().meta;
+  const int side = first.grid * first.tile;
+  for (const Baked &b : baked) {
+    const auto fits = [side](const raylib::Image &img, int format) {
+      return img.data && img.width == side && img.height == side &&
+             img.format == format;
+    };
+    if (b.meta.grid != first.grid || b.meta.tile != first.tile ||
+        b.meta.radius <= 0.f ||
+        !fits(b.color, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) ||
+        !fits(b.depth, raylib::PIXELFORMAT_UNCOMPRESSED_GRAYSCALE) ||
+        !fits(b.normal, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8)) {
+      log_error("house_of_cards: every bake in an atlas needs grid {}, tile "
+                "{} and the formats bake()/load_baked() produce",
+                first.grid, first.tile);
+      return false;
+    }
+  }
+  const int count = static_cast<int>(baked.size());
+  // 16384 is the floor desktop GL guarantees, and a 1024px bake reaches it
+  // at 256 models. Say so instead of uploading a texture that comes back
+  // incomplete.
+  constexpr int MAX_SIDE = 16384;
+  if (columns <= 0) {
+    columns = static_cast<int>(std::ceil(std::sqrt(count)));
+    columns = std::min(columns, std::max(1, MAX_SIDE / side));
+  }
+  const int rows = (count + columns - 1) / columns;
+  if (columns * side > MAX_SIDE || rows * side > MAX_SIDE) {
+    log_error("house_of_cards: {} bakes of {}px would need a {}x{} atlas, "
+              "past the {}px GL floor; bake smaller or use two atlases",
+              count, side, columns * side, rows * side, MAX_SIDE);
+    return false;
+  }
+
+  raylib::Image color =
+      raylib::GenImageColor(columns * side, rows * side, {0, 0, 0, 0});
+  raylib::Image depth =
+      raylib::GenImageColor(columns * side, rows * side, {128, 128, 128, 255});
+  raylib::Image normal =
+      raylib::GenImageColor(columns * side, rows * side, {128, 255, 128, 255});
+  raylib::ImageFormat(&depth, raylib::PIXELFORMAT_UNCOMPRESSED_GRAYSCALE);
+  raylib::ImageFormat(&normal, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8);
+  const auto blit_bytes = [](raylib::Image &dst, const raylib::Image &src,
+                             int ox, int oy, int bytes_per_pixel) {
+    const auto *from = static_cast<const unsigned char *>(src.data);
+    auto *to = static_cast<unsigned char *>(dst.data);
+    const int row = src.width * bytes_per_pixel;
+    for (int y = 0; y < src.height; y++)
+      std::memcpy(&to[((oy + y) * dst.width + ox) * bytes_per_pixel],
+                  &from[y * row], static_cast<size_t>(row));
+  };
+  for (int i = 0; i < count; i++) {
+    const Baked &b = baked[static_cast<size_t>(i)];
+    const int ox = (i % columns) * side, oy = (i / columns) * side;
+    blit_bytes(color, b.color, ox, oy, 4);
+    blit_bytes(depth, b.depth, ox, oy, 1);
+    blit_bytes(normal, b.normal, ox, oy, 3);
+  }
+
+  Atlas atlas;
+  atlas.grid = first.grid;
+  atlas.tile = first.tile;
+  atlas.columns = columns;
+  atlas.rows = rows;
+  for (const Baked &b : baked) atlas.cells.push_back(b.meta);
+  atlas.color = raylib::LoadTextureFromImage(color);
+  atlas.depth = raylib::LoadTextureFromImage(depth);
+  atlas.normal = raylib::LoadTextureFromImage(normal);
+  raylib::UnloadImage(color);
+  raylib::UnloadImage(depth);
+  raylib::UnloadImage(normal);
+  if (atlas.color.id == 0 || atlas.depth.id == 0 || atlas.normal.id == 0) {
+    log_error("house_of_cards: atlas textures did not upload");
+    raylib::UnloadTexture(atlas.color);
+    raylib::UnloadTexture(atlas.depth);
+    raylib::UnloadTexture(atlas.normal);
+    return false;
+  }
+  detail::finish(atlas.color, atlas.depth, atlas.normal, atlas.quad,
+                 atlas.material);
+  out = std::move(atlas);
+  return true;
+}
+
+inline void unload(Atlas &atlas) {
+  raylib::UnloadTexture(atlas.color);
+  raylib::UnloadTexture(atlas.depth);
+  raylib::UnloadTexture(atlas.normal);
+  raylib::UnloadMesh(atlas.quad);
+  raylib::MemFree(atlas.material.maps);
+  atlas = {};
+}
+
+// One instance for draw_atlas(): `transform` places the model exactly as it
+// would for draw_instanced(), and this folds in the bake centre, cell and
+// radius the contract on Atlas describes. Nothing for a cell the atlas
+// doesn't hold.
+inline std::optional<MatrixType> atlas_transform(const Atlas &atlas, int cell,
+                                                 MatrixType transform) {
+  if (cell < 0 || cell >= atlas.cell_count()) return std::nullopt;
+  const Meta &m = atlas.cells[static_cast<size_t>(cell)];
+  MatrixType out = matrix_multiply(
+      matrix_translate(m.center.x, m.center.y, m.center.z), transform);
+  out.m3 = static_cast<float>(cell);
+  out.m7 = m.radius;
+  out.m11 = 0.f;
+  out.m15 = 1.f;
+  return out;
+}
+
 // Shared by every Cards; the caller unloads it with raylib::UnloadShader.
 // With `lighting` (a GLSL lighting function, see DEFAULT_LIGHTING in
 // models.h) cards are lit like real models drawn with load_lit_shader; call
@@ -409,6 +632,7 @@ struct ShaderOptions {
   // target the coverage is one bit wide and the edge is the alpha test's.
   bool alpha_to_coverage = false;
   bool depth_only = false; // load_shadow_caster_shader's, not a caller's
+  bool atlas = false;      // load_atlas_shader's; cell and radius per instance
 };
 
 inline ShaderType load_shader(ShaderOptions options) {
@@ -416,8 +640,11 @@ inline ShaderType load_shader(ShaderOptions options) {
   if (options.shadow_map && !lighting)
     log_error("house_of_cards: shadow_map without lighting shades nothing; "
               "pass DEFAULT_LIGHTING or your own");
+  const std::string defines = std::string("#version 330\n") +
+                              (options.atlas ? "#define ATLAS\n" : "");
+  const std::string vs = defines + detail::CARD_VS;
   std::string fs =
-      std::string("#version 330\n") + (lighting ? "#define LIT\n" : "") +
+      defines + (lighting ? "#define LIT\n" : "") +
       (options.depth_only ? "#define AH_CARD_DEPTH_ONLY\n" : "") +
       (options.alpha_to_coverage && !options.depth_only
            ? "#define AH_CARD_ALPHA_TO_COVERAGE\n"
@@ -428,7 +655,9 @@ inline ShaderType load_shader(ShaderOptions options) {
            : std::string()) +
       (lighting ? lighting : "") + detail::CARD_FS_BODY;
   ShaderType shader = graphics::load_shader_from_memory_named(
-      "afterhours.house_of_cards", detail::CARD_VS, fs.c_str());
+      options.atlas ? "afterhours.house_of_cards_atlas"
+                    : "afterhours.house_of_cards",
+      vs.c_str(), fs.c_str());
   // raylib 5.5 looks the instance attribute up under MATRIX_MODEL; 5.6 moves
   // it to SHADER_LOC_VERTEX_INSTANCE_TX. A compile failure comes back with
   // no location table at all, so a bad lighting snippet used to crash here
@@ -477,6 +706,58 @@ struct DrawOptions {
   bool alpha_to_coverage = false;
 };
 
+namespace detail {
+// One instanced quad draw, with the coverage state put back afterwards.
+inline void draw_cards(raylib::Mesh &quad, raylib::Material &material,
+                       ShaderType shader, const MatrixType *transforms,
+                       int count, DrawOptions options, const char *op) {
+  material.shader = shader;
+  constexpr unsigned int ALPHA_TO_COVERAGE = 0x809E, BLEND = 0x0BE2;
+  const bool had_coverage = glIsEnabled(ALPHA_TO_COVERAGE) != 0;
+  const bool had_blend = glIsEnabled(BLEND) != 0;
+  if (options.alpha_to_coverage) {
+    glEnable(ALPHA_TO_COVERAGE);
+    glDisable(BLEND);
+  }
+  record_draw(op, count);
+  raylib::DrawMeshInstanced(quad, material, transforms, count);
+  if (options.alpha_to_coverage) {
+    if (!had_coverage) glDisable(ALPHA_TO_COVERAGE);
+    if (had_blend) glEnable(BLEND);
+  }
+}
+inline bool caster_ready(ShaderType caster, const ShadowMap &map) {
+  const int vp = raylib::GetShaderLocation(caster, "ahLightVP");
+  if (vp == -1) {
+    log_error("house_of_cards: that shader isn't a shadow caster; use "
+              "load_shadow_caster_shader() or its atlas form");
+    return false;
+  }
+  raylib::SetShaderValueMatrix(caster, vp, map.light_vp);
+  return true;
+}
+} // namespace detail
+
+// The same shader reading its cell, centre and radius from the instance
+// instead of from uniforms. Lighting, shadow receiving and coverage edges
+// mean what they mean on load_shader(), so an atlas doesn't give those up.
+inline ShaderType load_atlas_shader(ShaderOptions options) {
+  options.atlas = true;
+  return load_shader(options);
+}
+inline ShaderType load_atlas_shader(const char *lighting = nullptr) {
+  return load_atlas_shader(ShaderOptions{.lighting = lighting});
+}
+inline ShaderType load_atlas_shadow_caster_shader() {
+  return load_shader(ShaderOptions{.depth_only = true, .atlas = true});
+}
+inline void apply_shadow_map(Atlas &atlas, ShaderType shader,
+                             const ShadowMap &map) {
+  afterhours::apply_shadow_map(shader, map);
+  atlas.material.maps[raylib::MATERIAL_MAP_OCCLUSION].texture =
+      map.target.depth;
+}
+
 // One instanced draw for every copy. `transforms` place the model as they
 // would for draw_model_instanced. parallax_steps is how many times each view
 // refines the hit with its depth; 0 treats the views as flat cards.
@@ -496,19 +777,8 @@ inline void draw_instanced(Cards &cards, ShaderType shader,
   set("grid", &m.grid, raylib::SHADER_UNIFORM_INT);
   set("tile", &m.tile, raylib::SHADER_UNIFORM_INT);
   set("steps", &parallax_steps, raylib::SHADER_UNIFORM_INT);
-  cards.material.shader = shader;
-  constexpr unsigned int kAlphaToCoverage = 0x809E, kBlend = 0x0BE2;
-  const bool had_coverage = glIsEnabled(kAlphaToCoverage) != 0;
-  const bool had_blend = glIsEnabled(kBlend) != 0;
-  if (options.alpha_to_coverage) {
-    glEnable(kAlphaToCoverage);
-    glDisable(kBlend);
-  }
-  raylib::DrawMeshInstanced(cards.quad, cards.material, transforms, count);
-  if (options.alpha_to_coverage) {
-    if (!had_coverage) glDisable(kAlphaToCoverage);
-    if (had_blend) glEnable(kBlend);
-  }
+  detail::draw_cards(cards.quad, cards.material, shader, transforms, count,
+                     options, "house_of_cards");
 }
 inline void draw_instanced(Cards &cards, ShaderType shader,
                            const MatrixType *transforms, int count,
@@ -525,15 +795,60 @@ inline void draw_shadow_casters(Cards &cards, ShaderType caster,
                                 const MatrixType *transforms, int count,
                                 const ShadowMap &map,
                                 int parallax_steps = 2) {
-  if (!map.valid() || count <= 0) return;
-  const int vp = raylib::GetShaderLocation(caster, "ahLightVP");
-  if (vp == -1) {
-    log_error("house_of_cards: that shader isn't a shadow caster; use "
-              "load_shadow_caster_shader()");
+  if (!map.valid() || count <= 0 || !detail::caster_ready(caster, map))
     return;
-  }
-  raylib::SetShaderValueMatrix(caster, vp, map.light_vp);
   draw_instanced(cards, caster, transforms, count, map.camera, parallax_steps);
+}
+
+// Every model in the atlas, in one instanced call. `instances` are what
+// atlas_transform() returned, in any mix of cells, so a street of forty
+// different buildings costs the call one building used to. raylib only,
+// like the rest of this plugin, and the instance buffer is still raylib's:
+// DrawMeshInstanced creates and frees one per call, which is now once a
+// frame rather than once a model.
+inline void draw_atlas(Atlas &atlas, ShaderType shader,
+                       const MatrixType *instances, int count,
+                       const Camera3D &camera, DrawOptions options) {
+  if (count <= 0 || atlas.cell_count() == 0) return;
+  const int parallax_steps = options.parallax_steps;
+  auto set = [&](const char *name, const void *value, int type) {
+    raylib::SetShaderValue(shader, raylib::GetShaderLocation(shader, name),
+                           value, type);
+  };
+  set("camPos", &camera.position, raylib::SHADER_UNIFORM_VEC3);
+  set("grid", &atlas.grid, raylib::SHADER_UNIFORM_INT);
+  set("tile", &atlas.tile, raylib::SHADER_UNIFORM_INT);
+  set("steps", &parallax_steps, raylib::SHADER_UNIFORM_INT);
+  set("atlasCols", &atlas.columns, raylib::SHADER_UNIFORM_INT);
+  set("atlasRows", &atlas.rows, raylib::SHADER_UNIFORM_INT);
+  detail::draw_cards(atlas.quad, atlas.material, shader, instances, count,
+                     options, "house_of_cards_atlas");
+}
+inline void draw_atlas(Atlas &atlas, ShaderType shader,
+                       const MatrixType *instances, int count,
+                       const Camera3D &camera, int parallax_steps = 2) {
+  draw_atlas(atlas, shader, instances, count, camera,
+             DrawOptions{.parallax_steps = parallax_steps});
+}
+
+// The whole atlas into an open shadow pass, in the one call it costs to
+// draw it lit.
+inline void draw_atlas_shadow_casters(Atlas &atlas, ShaderType caster,
+                                      const MatrixType *instances, int count,
+                                      const ShadowMap &map,
+                                      int parallax_steps = 2) {
+  if (!map.valid() || count <= 0 || !detail::caster_ready(caster, map))
+    return;
+  draw_atlas(atlas, caster, instances, count, map.camera, parallax_steps);
+}
+
+// Eye-position-only form, as on draw_instanced().
+inline void draw_atlas(Atlas &atlas, ShaderType shader,
+                       const MatrixType *instances, int count,
+                       int parallax_steps = 2) {
+  Camera3D camera{};
+  camera.position = eye_position::get();
+  draw_atlas(atlas, shader, instances, count, camera, parallax_steps);
 }
 
 // Eye-position-only form: draw_instanced reads nothing else from the camera,

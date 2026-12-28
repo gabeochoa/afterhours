@@ -515,6 +515,7 @@ lighting_zones_test \
 	mouse_pre_event_test
 
 ALL_TESTS += scene_lights_16_test
+ALL_TESTS += house_of_cards_atlas_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
@@ -726,6 +727,9 @@ RAYLIB_TESTS := \
 ALL_TESTS += world_anchor_test
 RAYLIB_TESTS += world_anchor_test
 RAYLIB_TESTS += scene_lights_16_test
+RAYLIB_TESTS += house_of_cards_atlas_test
+ALL_TESTS += animated_model_test
+RAYLIB_TESTS += animated_model_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
@@ -737,6 +741,8 @@ ALL_TESTS += shadow_map_test
 RAYLIB_TESTS += shadow_map_test
 ALL_TESTS += time_of_day_test
 RAYLIB_TESTS += time_of_day_test
+ALL_TESTS += model_streaming_test
+RAYLIB_TESTS += model_streaming_test
 
 TEST_BINS := $(addprefix $(OUT)/,$(ALL_TESTS))
 
@@ -1172,6 +1178,7 @@ $(OUT)/time_of_day_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_FIXTURE=\"$(realpath .
 $(OUT)/house_of_cards_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/card_shadow_alpha_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/shader_files_test: CXXFLAGS_T += -DAFTERHOURS_SHADERS_DIR=\"$(realpath ../src/plugins/shaders)\"
+$(OUT)/model_streaming_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/instance_batcher_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/instance_batcher_persist_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/mesh_decimate_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
@@ -1188,3 +1195,4 @@ $(OUT)/view_capture_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 $(OUT)/opaque_present_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/opaque_present_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/opaque_present_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
+$(OUT)/house_of_cards_atlas_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
