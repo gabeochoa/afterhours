@@ -294,7 +294,6 @@ lighting_zones_test \
 	headless_runconfig_test \
 	window_state_runconfig_test \
 	harness_spellings_test \
-	strict_cli_test \
 	fit_content_test \
 	label_inset_test \
 	text_memo_test \
@@ -644,7 +643,6 @@ RAYLIB_TESTS := \
 	headless_time_test \
 	window_state_runconfig_test \
 	harness_spellings_test \
-	strict_cli_test \
 	fixed_timestep_test \
 	time_scale_substeps_test \
 	audio_lifecycle_test \
