@@ -24,6 +24,7 @@ uniform float radius;
 uniform int grid;
 uniform int tile;
 uniform int steps;
+uniform float lodAlpha; // swap alpha, or its t when dithering
 // Blob shadows a receiving card can sit in: centre and radii, then alpha.
 // Count 0, which is the default, costs the loop nothing.
 uniform vec4 ahBlobShadow[16];  // x, y, z, alpha

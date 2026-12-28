@@ -10,6 +10,14 @@
 //   ModelLibrary::get().load("resources/tree.glb", "tree");
 //   draw_model(ModelLibrary::get().get("tree"), pos, yaw_deg, {1, 1, 1});
 //
+// Models the first frame does not need can queue instead of loading, and
+// stream in under a per-frame budget while a low-detail stand-in draws:
+//
+//   models.load("resources/tree_low.glb", "tree_low");
+//   models.register_lazy("resources/tree.glb", "tree", "tree_low");
+//   models.pump_lazy(4.0);                        // once a frame
+//   const ModelType *m = models.get_or_fallback("tree");
+//
 // raylib only. The none and sokol backends get a stub whose loads always
 // fail, so ModelLibrary::load returns false there instead of drawing nothing.
 
@@ -169,6 +177,17 @@ inline void set_model_shader(ModelType &model, ShaderType shader) {
     model.materials[i].shader = shader;
 }
 
+// The screen-door half of a dithered LOD swap (lod_chain.h). A shader
+// carrying shaders/lod_dither.glsl reads an int uniform `lodDither`: In
+// keeps the pixels whose pattern value is under the swap's t, Out keeps
+// exactly the rest, so the two representations partition the screen instead
+// of overlapping or leaving holes.
+enum struct LodDither { Off = 0, In = 1, Out = 2 };
+
+namespace detail_models {
+inline const char *LOD_DITHER_GLSL = shaders::LOD_DITHER;
+} // namespace detail_models
+
 // raylib's default shader has no per-instance transform, so
 // draw_model_instanced needs this one (or any shader reading the
 // instanceTransform attribute). Unlit, diffuse texture times colour, the same
@@ -176,9 +195,10 @@ inline void set_model_shader(ModelType &model, ShaderType shader) {
 // raylib::UnloadShader.
 inline ShaderType load_instancing_shader() {
   const char *vs = shaders::MODELS_INSTANCING_VS;
-  const char *fs = shaders::MODELS_INSTANCING_FS;
+  const std::string fs = std::string(shaders::MODELS_INSTANCING_FS_HEAD) +
+                         shaders::LOD_DITHER + shaders::MODELS_INSTANCING_FS_BODY;
   ShaderType shader = graphics::load_shader_from_memory_named(
-      "afterhours.instancing_shader", vs, fs);
+      "afterhours.instancing_shader", vs, fs.c_str());
   // raylib 5.5 looks the instance attribute up under MATRIX_MODEL; 5.6 moves
   // it to raylib::SHADER_LOC_VERTEX_INSTANCE_TX. A compile failure comes
   // back with no location table at all, so don't write through it.
@@ -186,6 +206,17 @@ inline ShaderType load_instancing_shader() {
     shader.locs[raylib::SHADER_LOC_MATRIX_MODEL] =
         raylib::GetShaderLocationAttrib(shader, "instanceTransform");
   return shader;
+}
+
+// Points a shader's `lodDither` uniform at one half of a dithered swap, or
+// back to Off. False when the shader has no such uniform, so the caller can
+// say so instead of quietly drawing both representations whole.
+inline bool set_lod_dither(ShaderType shader, LodDither mode) {
+  const int loc = raylib::GetShaderLocation(shader, "lodDither");
+  if (loc < 0) return false;
+  const int v = static_cast<int>(mode);
+  raylib::SetShaderValue(shader, loc, &v, raylib::SHADER_UNIFORM_INT);
+  return true;
 }
 
 // A shader for draw_model that lights each pixel with `lighting` (see
@@ -1356,11 +1387,15 @@ struct ModelLibrary {
   SINGLETON(ModelLibrary)
 
   // False, with nothing stored, when the file does not load or the name is
-  // taken. Library::load would store the empty model and report success.
+  // loaded or queued. Library::load would store the empty model and report
+  // success. A queued name refuses rather than loading out of turn: its
+  // queue entry carries the shader, fallback and budget somebody chose for
+  // it, and a plain load() knows none of those. load_now() is the escape
+  // hatch that keeps them.
   bool load(const char *filename, const char *name) {
     if (impl.contains(name) || state(name) == ModelState::PENDING) {
-      log_warn("ModelLibrary: '{}' is already loaded or queued, ignoring {}", name,
-               filename);
+      log_warn("ModelLibrary: '{}' is already loaded or queued, ignoring {}",
+               name, filename);
       return false;
     }
     ModelType model = load_model(filename);
@@ -1370,7 +1405,8 @@ struct ModelLibrary {
       return false;
     }
     (void)impl.add(name, model);
-    remember(name, filename, std::nullopt);
+    remember(name, filename, std::nullopt, "");
+    generation_count++;
     return true;
   }
 
@@ -1401,9 +1437,15 @@ struct ModelLibrary {
 
   [[nodiscard]] size_t size() const { return impl.size(); }
 
-  // --- Deferred loads, pins, and a release grace period ---
+  // --- one queue for everything that isn't loaded yet ---
+  //
+  // Three PRs built this three times, which is why the spellings below
+  // overlap. There's one registry and one queue underneath, so a model
+  // queued under any of them can be pinned, prioritised, given a stand-in
+  // and evicted without the others losing track of it.
   //
   //   models.load_deferred("tree.glb", "tree", lit_shader);
+  //   models.register_lazy("tree.glb", "tree", "tree_low");
   //   models.pump({.ms = 4.0});        // once a frame, on the render thread
   //   models.pin("tree");              // a level needs it
   //   models.release("tree");          // ...and then it doesn't
@@ -1412,13 +1454,26 @@ struct ModelLibrary {
   // The work is staged on the calling thread, deliberately. Raylib's
   // LoadModel decodes and uploads to GL in one call and there's no
   // from-memory entry point, so a jobs::Pool could only read bytes that
-  // then get read again. Instead pump() measures what each slice really
-  // cost and stops at the budget. Header bounds come from the existing
-  // glTF parser at queue time, so a pending model can still be placed;
-  // textures aren't shared here, because LoadModel owns that and the
-  // existing TextureRegistry never sees its bytes.
+  // then get read again. Instead a pump measures what each slice really
+  // cost and stops at the budget. Textures aren't shared here, because
+  // LoadModel owns that and the TextureRegistry never sees its bytes.
 
-  enum struct ModelState { UNKNOWN, PENDING, RESIDENT, FAILED, EVICTED };
+  // The order is load-bearing: WM indexes a name table with it. The other
+  // spellings are the names the lazy PRs used, kept as aliases rather than
+  // as a second enum that could disagree.
+  enum struct ModelState {
+    UNKNOWN = 0,
+    PENDING = 1,  // queued, waiting its turn
+    RESIDENT = 2, // loaded, and get() will answer
+    FAILED = 3,   // its turn came and the file didn't load
+    EVICTED = 4,  // released, grace ran out, path still known
+    Unknown = UNKNOWN,
+    Pending = PENDING,
+    Registered = PENDING,
+    Loaded = RESIDENT,
+    Failed = FAILED,
+  };
+  using State = ModelState;
 
   struct PumpBudget {
     double ms = 4.0;
@@ -1436,13 +1491,30 @@ struct ModelLibrary {
 
   float release_grace_seconds = 5.f;
 
+  // Queues a model, reading its size and glTF header bounds right away so a
+  // pending model can still be placed and budgeted by bytes.
   bool load_deferred(const char *filename, const char *name) {
-    return load_deferred(filename, name, std::nullopt);
+    return enqueue(filename, name, std::nullopt, "", true);
   }
-
   bool load_deferred(const char *filename, const char *name,
                      graphics::ShaderType shader) {
-    return load_deferred(filename, name, std::optional(shader));
+    return enqueue(filename, name, std::optional(shader), "", true);
+  }
+
+  // Remembers a path without touching the file, for models the first frame
+  // doesn't need. `fallback` names another model, loaded or itself queued,
+  // and chains are followed, so a low model can stand in for a high one
+  // while cards stand in for the low. False when the name is loaded or
+  // already queued; a failed or evicted name may register again.
+  bool register_lazy(const char *filename, const char *name,
+                     const char *fallback = nullptr) {
+    if (!enqueue(filename, name, std::nullopt, fallback ? fallback : "",
+                 false))
+      return false;
+    if (std::find(registered.begin(), registered.end(), name) ==
+        registered.end())
+      registered.push_back(name);
+    return true;
   }
 
   // Progress always happens: a queue whose first file alone busts the
@@ -1458,27 +1530,16 @@ struct ModelLibrary {
     PumpResult result;
     while (!queue.empty()) {
       const int done = result.loaded + result.failed;
+      const size_t next_bytes = bytes_of(queue.front());
       if (done > 0 &&
           (elapsed() >= budget.ms || done >= budget.max_models ||
-           result.bytes + queue.front().bytes > budget.bytes))
+           result.bytes + next_bytes > budget.bytes))
         break;
       if (done == 0 && budget.max_models <= 0) break;
-      Request request = std::move(queue.front());
+      const std::string name = queue.front();
       queue.pop_front();
-      result.bytes += request.bytes;
-      ModelType model = load_model(request.filename.c_str());
-      if (!is_model_loaded(model)) {
-        log_error("ModelLibrary: deferred load of '{}' from {} failed",
-                  request.name, request.filename);
-        unload_model(model);
-        known[request.name].failed = true;
-        result.failed++;
-        continue;
-      }
-      if (request.shader) set_model_shader(model, *request.shader);
-      (void)impl.add(request.name.c_str(), model);
-      known[request.name].failed = false;
-      result.loaded++;
+      result.bytes += next_bytes;
+      (finish(name) ? result.loaded : result.failed)++;
     }
     result.remaining = queue.size();
     result.elapsed_ms = elapsed();
@@ -1487,17 +1548,63 @@ struct ModelLibrary {
 
   PumpResult pump(double budget_ms) { return pump(PumpBudget{.ms = budget_ms}); }
 
+  // The same queue under a plain time budget, returning how many left it,
+  // loaded or failed. A single model cannot be split, so one always loads
+  // even on a budget of zero.
+  size_t pump_lazy(double budget_ms) {
+    return pump_lazy(budget_ms, [] {
+      using namespace std::chrono;
+      return duration<double, std::milli>(
+                 steady_clock::now().time_since_epoch())
+          .count();
+    });
+  }
+
+  // The same pump with the caller's clock, in milliseconds, for a game loop
+  // that already measures its frame and for tests that will not sleep.
+  template <typename Clock>
+  size_t pump_lazy(double budget_ms, Clock &&now_ms) {
+    if (queue.empty()) return 0;
+    const double start = now_ms();
+    size_t attempted = 0;
+    do {
+      const std::string name = queue.front();
+      queue.pop_front();
+      (void)finish(name);
+      attempted++;
+    } while (!queue.empty() && now_ms() - start < budget_ms);
+    return attempted;
+  }
+
+  // Moves a queued name to the front, which is what a streaming system
+  // wants when the player turns toward something still pending.
+  bool request(const std::string &name) {
+    const auto it = std::find(queue.begin(), queue.end(), name);
+    if (it == queue.end()) return false;
+    std::rotate(queue.begin(), it, it + 1);
+    return true;
+  }
+
+  // Loads one known model right now, budget or not, keeping the shader it
+  // was queued with: the escape hatch for a cutscene, a screenshot, or
+  // physics that needs the real mesh. A failed name doesn't retry itself.
+  bool load_now(const std::string &name) {
+    if (impl.contains(name)) return true;
+    const auto it = known.find(name);
+    if (it == known.end() || it->second.failed) return false;
+    std::erase(queue, name);
+    return finish(name);
+  }
+
   // Pinning a pending model just marks it wanted. Pinning an evicted one
-  // queues it again from where it came from, shader included. False when
-  // the name was never loaded or queued.
+  // queues it again from where it came from, shader and fallback included.
+  // False when the name was never loaded or queued.
   bool pin(const std::string &name) {
     auto it = known.find(name);
     if (it == known.end()) return false;
     it->second.pins++;
     it->second.grace_left.reset();
-    if (state(name) == ModelState::EVICTED)
-      queue.push_back({name, it->second.filename, it->second.bytes,
-                       it->second.shader});
+    if (state(name) == ModelState::EVICTED) queue.push_back(name);
     return true;
   }
 
@@ -1522,33 +1629,137 @@ struct ModelLibrary {
       entry.grace_left.reset();
       evicted += impl.erase(name) ? 1 : 0;
     }
+    // A cached pointer just went stale, which is what the counter is for.
+    if (evicted) generation_count++;
     return evicted;
   }
 
   [[nodiscard]] ModelState state(const std::string &name) const {
     if (impl.contains(name)) return ModelState::RESIDENT;
-    for (const Request &r : queue)
-      if (r.name == name) return ModelState::PENDING;
-    auto it = known.find(name);
+    if (std::find(queue.begin(), queue.end(), name) != queue.end())
+      return ModelState::PENDING;
+    const auto it = known.find(name);
     if (it == known.end()) return ModelState::UNKNOWN;
     return it->second.failed ? ModelState::FAILED : ModelState::EVICTED;
   }
+  [[nodiscard]] ModelState load_state(const std::string &name) const {
+    return state(name);
+  }
 
   [[nodiscard]] size_t pending_count() const { return queue.size(); }
+  [[nodiscard]] size_t pending_lazy() const { return queue.size(); }
+
+  // Models named through register_lazy(), which is the set a loading screen
+  // counts. Deferred loads aren't in it: they're a level asking for its own
+  // models, not the game's furniture registering at startup.
+  [[nodiscard]] size_t registered_count() const { return registered.size(); }
+  [[nodiscard]] float load_progress() const {
+    if (registered.empty()) return 1.f;
+    size_t done = 0;
+    for (const std::string &name : registered)
+      done += state(name) != ModelState::PENDING;
+    return static_cast<float>(done) / static_cast<float>(registered.size());
+  }
+
+  // One registered model, for a loading screen that must keep drawing.
+  // False when they're all done (failures count as done).
+  bool load_next_registered() {
+    for (const std::string &name : registered) {
+      if (state(name) != ModelState::PENDING) continue;
+      (void)load_now(name);
+      return true;
+    }
+    return false;
+  }
 
   [[nodiscard]] int pins(const std::string &name) const {
-    auto it = known.find(name);
+    const auto it = known.find(name);
     return it == known.end() ? 0 : it->second.pins;
   }
 
-  // Header bounds for a glTF or GLB, known from queue time. Other formats
-  // answer nothing rather than a made-up box.
-  [[nodiscard]] std::optional<Bounds> header_bounds(
-      const std::string &name) const {
-    auto it = known.find(name);
-    return it == known.end() ? std::nullopt : it->second.bounds;
+  // The loaded model, or nullptr. get() is still the loud version.
+  [[nodiscard]] const ModelType *try_get(const std::string &name) const {
+    return impl.contains(name) ? &impl.get(name) : nullptr;
   }
 
+  // What to draw for this name right now: the model when it's resident,
+  // otherwise the first loaded fallback down its chain, otherwise nullptr.
+  // A failed or evicted model keeps its fallback, so a bad path degrades a
+  // scene instead of emptying it.
+  [[nodiscard]] const ModelType *
+  get_or_fallback(const std::string &name) const {
+    std::vector<std::string> seen;
+    std::string current = name;
+    while (!current.empty()) {
+      if (const ModelType *model = try_get(current)) return model;
+      if (std::find(seen.begin(), seen.end(), current) != seen.end())
+        return nullptr; // fallbacks in a circle stand in for nothing
+      seen.push_back(current);
+      const auto it = known.find(current);
+      if (it == known.end()) return nullptr;
+      current = it->second.fallback;
+    }
+    return nullptr;
+  }
+
+  // The model, loading it if this is the first ask. A missing file or an
+  // unknown name is the fallback cube and one log line, never an empty model
+  // that draws nothing and leaves a hole nobody can see in a screenshot. A
+  // failure is remembered, since retrying a missing file every frame is a
+  // disk hit per draw. It deliberately doesn't take the named fallback
+  // get_or_fallback() would: this caller asked for the real thing now, and
+  // magenta is how it finds out the real thing isn't there.
+  ModelType &get_and_load_if_needed(const std::string &name) {
+    if (impl.contains(name)) return impl.get(name);
+    if (!known.contains(name)) {
+      log_warn("ModelLibrary: no model named '{}', drawing the fallback", name);
+      return fallback_model();
+    }
+    return load_now(name) ? impl.get(name) : fallback_model();
+  }
+
+  // Magenta, unit-sized, and impossible to mistake for art.
+  ModelType &fallback_model() {
+    if (!fallback_cube) {
+#ifdef AFTER_HOURS_USE_RAYLIB
+      ModelType cube = load_model_from_mesh(raylib::GenMeshCube(1.f, 1.f, 1.f));
+      if (cube.materialCount > 0)
+        cube.materials[0].maps[raylib::MATERIAL_MAP_DIFFUSE].color =
+            raylib::Color{235, 60, 200, 255};
+      fallback_cube = cube;
+#else
+      warn_once(0, "@notimplemented fallback model on this backend (models "
+                   "are raylib-only); returning an empty model");
+      fallback_cube = ModelType{};
+#endif
+    }
+    return *fallback_cube;
+  }
+
+  // Header bounds for a glTF or GLB, whether or not the model is resident.
+  // Other formats answer nothing rather than a made-up box. Node transforms
+  // in the file aren't applied, so a model whose parts carry large
+  // translations understates itself here and corrects itself when it loads.
+  [[nodiscard]] std::optional<Bounds>
+  header_bounds(const std::string &name) const {
+    const auto it = known.find(name);
+    if (it == known.end()) return std::nullopt;
+    ensure_bounds(it->second);
+    return it->second.bounds;
+  }
+
+  // Bounds before the model exists, so a scene can space copies and size a
+  // stand-in while the file streams. A resident model answers from its
+  // meshes; anything else answers from its header.
+  std::optional<Bounds> bounds(const std::string &name) {
+    if (impl.contains(name)) return model_bounds(impl.get(name));
+    return header_bounds(name);
+  }
+
+  // Bumps whenever a model arrives, one is evicted, or everything unloads.
+  // A consumer that resolved get_or_fallback() into a pointer keeps the
+  // generation beside it and re-resolves when it moves.
+  [[nodiscard]] std::uint64_t generation() const { return generation_count; }
 
   // Library::unload_all frees the models but keeps the entries; clearing them
   // means a later get() fails loudly instead of handing back freed GPU data.
@@ -1558,6 +1769,12 @@ struct ModelLibrary {
     impl.reset_handles();
     queue.clear();
     known.clear();
+    registered.clear();
+    if (fallback_cube) {
+      unload_model(*fallback_cube);
+      fallback_cube.reset();
+    }
+    generation_count++;
   }
 
 private:
@@ -1569,53 +1786,95 @@ private:
     void unload(ModelType model) override { unload_model(model); }
   } impl;
 
-  struct Request {
-    std::string name;
-    std::string filename;
-    size_t bytes = 0;
-    std::optional<graphics::ShaderType> shader;
-  };
-
   struct Known {
     std::string filename;
-    size_t bytes = 0;
+    std::string fallback;
     std::optional<graphics::ShaderType> shader;
-    std::optional<Bounds> bounds;
+    std::optional<size_t> bytes;
+    mutable std::optional<Bounds> bounds;
+    mutable bool bounds_tried = false;
     std::optional<float> grace_left;
     int pins = 0;
     bool failed = false;
   };
 
-  std::deque<Request> queue;
+  std::deque<std::string> queue;      // pending names, in load order
+  std::vector<std::string> registered; // register_lazy names, in that order
   std::unordered_map<std::string, Known> known;
+  std::optional<ModelType> fallback_cube;
+  std::uint64_t generation_count = 0;
 
-  void remember(const std::string &name, const std::string &filename,
-                std::optional<graphics::ShaderType> shader) {
-    Known &entry = known[name];
-    entry.filename = filename;
-    entry.shader = shader;
-    std::error_code ec;
-    const auto size = std::filesystem::file_size(filename, ec);
-    entry.bytes = ec ? 0 : static_cast<size_t>(size);
-    if (auto parsed = gltf_bounds_from_file(filename.c_str()))
+  static void ensure_bounds(const Known &entry) {
+    if (entry.bounds_tried) return;
+    entry.bounds_tried = true;
+    if (auto parsed = gltf_bounds_from_file(entry.filename.c_str()))
       entry.bounds = Bounds{{parsed->min[0], parsed->min[1], parsed->min[2]},
                             {parsed->max[0], parsed->max[1], parsed->max[2]}};
   }
 
-  bool load_deferred(const char *filename, const char *name,
-                     std::optional<graphics::ShaderType> shader) {
-    if (state(name) == ModelState::RESIDENT ||
-        state(name) == ModelState::PENDING) {
+  size_t bytes_of(const std::string &name) {
+    Known &entry = known[name];
+    if (!entry.bytes) {
+      std::error_code ec;
+      const auto size = std::filesystem::file_size(entry.filename, ec);
+      entry.bytes = ec ? 0 : static_cast<size_t>(size);
+    }
+    return *entry.bytes;
+  }
+
+  // A new path for a name forgets what the old file promised, but not who
+  // pinned it.
+  void remember(const std::string &name, const std::string &filename,
+                std::optional<graphics::ShaderType> shader,
+                const std::string &fallback, bool eager = false) {
+    Known &entry = known[name];
+    entry.filename = filename;
+    entry.fallback = fallback;
+    entry.shader = shader;
+    entry.bytes.reset();
+    entry.bounds.reset();
+    entry.bounds_tried = false;
+    entry.failed = false;
+    if (eager) {
+      (void)bytes_of(name);
+      ensure_bounds(entry);
+    }
+  }
+
+  bool enqueue(const char *filename, const char *name,
+               std::optional<graphics::ShaderType> shader,
+               const std::string &fallback, bool eager) {
+    if (impl.contains(name) || state(name) == ModelState::PENDING) {
       log_warn("ModelLibrary: '{}' is already {}, ignoring {}", name,
-               state(name) == ModelState::RESIDENT ? "loaded" : "queued",
-               filename);
+               impl.contains(name) ? "loaded" : "queued", filename);
       return false;
     }
-    remember(name, filename, shader);
-    known[name].failed = false;
-    queue.push_back({name, filename, known[name].bytes, shader});
+    remember(name, filename, shader, fallback, eager);
+    queue.push_back(name);
+    return true;
+  }
+
+  // The name is already out of the queue by the time this runs. Failure
+  // keeps the record, fallback and bounds included.
+  bool finish(const std::string &name) {
+    Known &entry = known[name];
+    ModelType model = load_model(entry.filename.c_str());
+    if (!is_model_loaded(model)) {
+      log_error("ModelLibrary: deferred load of '{}' from {} failed", name,
+                entry.filename);
+      unload_model(model);
+      entry.failed = true;
+      return false;
+    }
+    if (entry.shader) set_model_shader(model, *entry.shader);
+    (void)impl.add(name.c_str(), model);
+    entry.failed = false;
+    generation_count++;
     return true;
   }
 };
+
+// The name the lazy PR gave the state enum.
+using ModelLoadState = ModelLibrary::ModelState;
 
 } // namespace afterhours

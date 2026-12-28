@@ -96,11 +96,14 @@ void main() {
   // multisample mask keeps the depth binary per sample, which is what an
   // alpha test was buying, without the hard stair it charged for it.
   if (c.a < 0.02) discard;
-  float out_alpha = c.a * colDiffuse.a;
+  // Coverage and a swap compose rather than fight: a dithered pixel that
+  // survives keeps its edge coverage, while a cross-fade scales it.
+  float out_alpha = c.a * colDiffuse.a * (lodDither == 0 ? lodAlpha : 1.0);
 #else
   if (c.a < 0.5) discard;
-  float out_alpha = 1.0;
+  float out_alpha = lodDither == 0 ? lodAlpha : 1.0;
 #endif
+  lod_discard_dithered(lodAlpha);
   vec3 albedo = (c.rgb / c.a) * colDiffuse.rgb;
   // Blend hit points the way the colours were: lighting wants one, and so
   // does sitting inside somebody else's blob shadow.

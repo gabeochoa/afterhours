@@ -771,7 +771,7 @@ inline ShaderType load_shader(ShaderOptions options) {
       (options.alpha_to_coverage && !options.depth_only
            ? "#define AH_CARD_ALPHA_TO_COVERAGE\n"
            : "") +
-      detail::CARD_FS_HEAD +
+      detail::CARD_FS_HEAD + shaders::LOD_DITHER +
       (options.shadow_map && lighting
            ? std::string("#define AH_SHADOW_MAP\n") + shaders::SHADOW_MAP
            : std::string()) +
@@ -835,6 +835,11 @@ struct DrawOptions {
   // shadowed one would otherwise inherit its blobs.
   std::span<const BlobShadow> blobs{};
   float receive_height = 4.f;
+  // A LOD swap in progress (lod_chain.h). With dither Off, alpha blends the
+  // whole card; with In or Out it is the swap's t, and the shader keeps only
+  // this half's share of the pixels.
+  float alpha = 1.f;
+  LodDither dither = LodDither::Off;
 };
 
 namespace detail {
@@ -846,6 +851,11 @@ inline void draw_cards(raylib::Mesh &quad, raylib::Material &material,
     raylib::SetShaderValue(shader, raylib::GetShaderLocation(shader, name),
                            value, type);
   };
+  // Always set, never inherited: a swap that ran last frame must not leave
+  // this frame's plain cards dithered or faded, and lodAlpha defaults to 0
+  // in a fresh program.
+  set("lodAlpha", &options.alpha, raylib::SHADER_UNIFORM_FLOAT);
+  (void)set_lod_dither(shader, options.dither);
   const int blob_count =
       std::min(static_cast<int>(options.blobs.size()), 16);
   set("ahBlobCount", &blob_count, raylib::SHADER_UNIFORM_INT);

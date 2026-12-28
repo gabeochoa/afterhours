@@ -131,11 +131,14 @@ void main() {
   // multisample mask keeps the depth binary per sample, which is what an
   // alpha test was buying, without the hard stair it charged for it.
   if (c.a < 0.02) discard;
-  float out_alpha = c.a * colDiffuse.a;
+  // Coverage and a swap compose rather than fight: a dithered pixel that
+  // survives keeps its edge coverage, while a cross-fade scales it.
+  float out_alpha = c.a * colDiffuse.a * (lodDither == 0 ? lodAlpha : 1.0);
 #else
   if (c.a < 0.5) discard;
-  float out_alpha = 1.0;
+  float out_alpha = lodDither == 0 ? lodAlpha : 1.0;
 #endif
+  lod_discard_dithered(lodAlpha);
   vec3 albedo = (c.rgb / c.a) * colDiffuse.rgb;
   // Blend hit points the way the colours were: lighting wants one, and so
   // does sitting inside somebody else's blob shadow.
@@ -189,6 +192,7 @@ uniform float radius;
 uniform int grid;
 uniform int tile;
 uniform int steps;
+uniform float lodAlpha; // swap alpha, or its t when dithering
 // Blob shadows a receiving card can sit in: centre and radii, then alpha.
 // Count 0, which is the default, costs the loop nothing.
 uniform vec4 ahBlobShadow[16];  // x, y, z, alpha
@@ -375,6 +379,23 @@ vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
 }
 )AFTERHOURS_GLSL";
 
+inline constexpr const char *LOD_DITHER =
+    R"AFTERHOURS_GLSL(// 4x4 Bayer pattern on gl_FragCoord, shared by the instancing shader and
+// the house_of_cards card shader: both halves of a dithered LOD swap have
+// to agree on which pixels are whose, so there is one copy of the pattern.
+uniform int lodDither;
+float lod_bayer() {
+  int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+  int x = int(gl_FragCoord.x) % 4;
+  int y = int(gl_FragCoord.y) % 4;
+  return (float(m[y * 4 + x]) + 0.5) / 16.0;
+}
+void lod_discard_dithered(float t) {
+  if (lodDither == 1 && lod_bayer() >= t) discard;
+  if (lodDither == 2 && lod_bayer() < t) discard;
+}
+)AFTERHOURS_GLSL";
+
 inline constexpr const char *MODELS_DEPTH_FS =
     R"AFTERHOURS_GLSL(#version 330
 out vec4 finalColor;
@@ -388,14 +409,23 @@ uniform mat4 mvp;
 void main() { gl_Position = mvp * vec4(vertexPosition, 1.0); }
 )AFTERHOURS_GLSL";
 
-inline constexpr const char *MODELS_INSTANCING_FS =
+inline constexpr const char *MODELS_INSTANCING_FS_BODY =
+    R"AFTERHOURS_GLSL(void main() {
+  // Dithered, the tint's alpha is the swap's t rather than a blend factor,
+  // and the pixel that survives draws opaque.
+  lod_discard_dithered(fragTint.a);
+  vec4 tint = vec4(fragTint.rgb, lodDither == 0 ? fragTint.a : 1.0);
+  finalColor = texture(texture0, fragTexCoord) * colDiffuse * tint;
+}
+)AFTERHOURS_GLSL";
+
+inline constexpr const char *MODELS_INSTANCING_FS_HEAD =
     R"AFTERHOURS_GLSL(#version 330
 in vec2 fragTexCoord;
 in vec4 fragTint;
 uniform sampler2D texture0;
 uniform vec4 colDiffuse;
 out vec4 finalColor;
-void main() { finalColor = texture(texture0, fragTexCoord) * colDiffuse * fragTint; }
 )AFTERHOURS_GLSL";
 
 inline constexpr const char *MODELS_INSTANCING_VS =
@@ -523,7 +553,7 @@ void main() {
 
 // Every source beside what got embedded, for the currency test.
 inline constexpr std::array<
-    std::pair<std::string_view, std::string_view>, 21>
+    std::pair<std::string_view, std::string_view>, 23>
     SOURCES = {{
         {"default_lighting.glsl", DEFAULT_LIGHTING},
         {"house_of_cards_card.fs_body.glsl", HOUSE_OF_CARDS_CARD_FS_BODY},
@@ -536,9 +566,11 @@ inline constexpr std::array<
         {"house_of_cards_normal.fs.glsl", HOUSE_OF_CARDS_NORMAL_FS},
         {"house_of_cards_normal.vs.glsl", HOUSE_OF_CARDS_NORMAL_VS},
         {"house_of_cards_sway.glsl", HOUSE_OF_CARDS_SWAY},
+        {"lod_dither.glsl", LOD_DITHER},
         {"models_depth.fs.glsl", MODELS_DEPTH_FS},
         {"models_depth.vs.glsl", MODELS_DEPTH_VS},
-        {"models_instancing.fs.glsl", MODELS_INSTANCING_FS},
+        {"models_instancing.fs_body.glsl", MODELS_INSTANCING_FS_BODY},
+        {"models_instancing.fs_head.glsl", MODELS_INSTANCING_FS_HEAD},
         {"models_instancing.vs.glsl", MODELS_INSTANCING_VS},
         {"models_lit.fs_body.glsl", MODELS_LIT_FS_BODY},
         {"models_lit.fs_head.glsl", MODELS_LIT_FS_HEAD},
