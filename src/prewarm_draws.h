@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 namespace afterhours {
 bool graphics_prewarm();
@@ -28,9 +29,9 @@ inline Install install{};
 inline void draws(TextureType texture, Font font, bool has_font) {
   const bool recording = capture::enabled();
   capture::disable();
-  const blend::Mode mode = blend::current();
-  const blend::Separate separate = blend::current_separate();
   const std::size_t transitions = blend::detail::transition_count();
+  std::optional<blend_scope> blend;
+  blend.emplace(blend::Mode::Alpha);
 
   draw_rectangle(RectangleType{0, 0, 64, 64}, Color{24, 28, 38, 255});
   draw_rectangle_gradient_v(RectangleType{0, 0, 32, 32},
@@ -59,10 +60,7 @@ inline void draws(TextureType texture, Font font, bool has_font) {
     draw_rectangle(RectangleType{8, 8, 48, 48}, Color{255, 255, 255, 64});
   }
 
-  if (mode == blend::Mode::CustomSeparate)
-    set_blend_mode_separate(separate);
-  else
-    set_blend_mode(mode);
+  blend.reset();
   blend::detail::transition_count() = transitions;
   if (recording)
     capture::enable();
