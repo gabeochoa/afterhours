@@ -5,6 +5,7 @@
 #include "../key_codes.h"
 #include "../../logging.h"
 #include "../wheel_delta.h"
+#include "../../wheel_frame.h"
 #include "concepts.h"
 
 #include <array>
@@ -476,10 +477,12 @@ inline void reset_frame() {
     detail::wheel = {};
     detail::wheel_fresh = false;
     detail::wheel_read = false;
+    wheel::reset();
   } else if (detail::wheel_fresh) {
     detail::wheel_fresh = false; // survive this reset, clear on the next
   } else {
     detail::wheel = {};
+    wheel::reset();
   }
   if (detail::pinch_fresh) {
     detail::pinch_fresh = false; // survive this reset, clear on the next
@@ -553,6 +556,7 @@ inline void reset_all() {
   detail::pinch = 0.0f;
   detail::pinching = false;
   detail::pinch_fresh = false;
+  wheel::reset();
 }
 
 } // namespace input_injector
