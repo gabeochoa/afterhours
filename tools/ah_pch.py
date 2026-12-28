@@ -417,6 +417,18 @@ def branch_is_dead(conditions: list[str], defines: dict[str, str]) -> bool:
     return False
 
 
+DEFINE_NAME = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(\([^)]*\))?\s*(.*)$")
+
+
+def local_include(path: Path, name: str) -> Path | None:
+    """A quoted include outside src/ and vendor/, or None."""
+    included = (path.parent / name).resolve()
+    if any(included == base or base in included.parents
+           for base in (ROOT / "src", ROOT / "vendor")):
+        return None
+    return included if included.is_file() else None
+
+
 def source_problems(path: Path, defines: dict[str, str],
                     seen: set[Path] | None = None) -> list[str]:
     """Why this file may not use a PCH built with these command-line defines.
@@ -462,18 +474,13 @@ def source_problems(path: Path, defines: dict[str, str],
         if kind == "include":
             quoted = re.match(r'"([^"]+)"', rest.strip())
             if quoted:
-                included = (path.parent / quoted.group(1)).resolve()
-                inside_library = any(
-                    included == base or base in included.parents
-                    for base in (ROOT / "src", ROOT / "vendor"))
-                if included.is_file() and not inside_library \
-                        and included != ROOT / "ah.h":
+                included = local_include(path, quoted.group(1))
+                if included and included != ROOT / "ah.h":
                     problems += source_problems(included, defines, seen)
             continue
         if kind not in ("define", "undef"):
             continue
-        named = re.match(r"([A-Za-z_][A-Za-z0-9_]*)(\([^)]*\))?\s*(.*)$",
-                         rest.strip())
+        named = DEFINE_NAME.match(rest.strip())
         if not named:
             continue
         name, _parameters, value = named.groups()

@@ -101,11 +101,9 @@ def local_files(path: Path, seen: set[Path] | None = None) -> list[Path]:
         included = re.match(r'\s*#\s*include\s*"([^"]+)"', line)
         if not included:
             continue
-        target = (path.parent / included.group(1)).resolve()
-        if any(target == base or base in target.parents
-               for base in (ROOT / "src", ROOT / "vendor")):
-            continue
-        files += local_files(target, seen)
+        target = ah_pch.local_include(path, included.group(1))
+        if target:
+            files += local_files(target, seen)
     return files
 
 
@@ -127,9 +125,9 @@ def source_defines(path: Path) -> dict[str, str]:
     """Guarded or not; first spelling wins."""
     defines: dict[str, str] = {}
     for _number, line in ah_pch.logical_lines(path.read_text(errors="replace")):
-        named = re.match(
-            r"\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)(\([^)]*\))?\s*(.*)$",
-            line)
+        directive = re.match(r"\s*#\s*define\s+(.*)$", line)
+        named = ah_pch.DEFINE_NAME.match(directive.group(1).strip()) \
+            if directive else None
         if named:
             name, _parameters, value = named.groups()
             defines.setdefault(name, " ".join(value.split()))
