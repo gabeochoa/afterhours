@@ -11,6 +11,8 @@
 #include <string>
 #include <string_view>
 
+#include "bitwise.h"
+
 namespace afterhours::frame_loop {
 
 // Immediate/Periodic/Continuous over mode; thread-safe but driver.
@@ -28,18 +30,6 @@ enum class FrameReason : std::uint32_t {
   State = 1u << 6,
 };
 
-constexpr FrameReason operator|(FrameReason a, FrameReason b) {
-  return static_cast<FrameReason>(static_cast<std::uint32_t>(a) |
-                                  static_cast<std::uint32_t>(b));
-}
-constexpr FrameReason operator&(FrameReason a, FrameReason b) {
-  return static_cast<FrameReason>(static_cast<std::uint32_t>(a) &
-                                  static_cast<std::uint32_t>(b));
-}
-constexpr FrameReason &operator|=(FrameReason &a, FrameReason b) {
-  a = a | b;
-  return a;
-}
 constexpr bool any(FrameReason reasons) { return reasons != FrameReason::None; }
 constexpr bool contains(FrameReason reasons, FrameReason flag) {
   return (reasons & flag) != FrameReason::None;
