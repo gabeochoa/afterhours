@@ -1105,6 +1105,92 @@ ah_result ah_draw_vertex_color(ah_color color);
 ah_result ah_draw_vertex_texcoord(float u, float v);
 ah_result ah_draw_vertex_normal(ah_vec3 normal);
 
+/* Pan 0 left..1 right; null device renders only when pulled. */
+typedef enum ah_audio_device_kind {
+  AH_AUDIO_NONE = 0,
+  AH_AUDIO_REAL = 1,
+  AH_AUDIO_NULL = 2
+} ah_audio_device_kind;
+
+typedef struct ah_audio_config {
+  uint32_t struct_size; /* sizeof(ah_audio_config) */
+  int32_t kind;         /* AH_AUDIO_REAL or AH_AUDIO_NULL */
+  int32_t sample_rate;  /* null only */
+  int32_t channels;     /* null only, 1 or 2 */
+  ah_bool simulate_failure;
+} ah_audio_config;
+
+typedef struct ah_audio_info {
+  uint32_t struct_size;
+  int32_t kind;
+  ah_bool ready;
+  int32_t sample_rate;
+  int32_t channels;
+  float master_volume;
+  uint64_t frames_rendered; /* null only */
+  uint64_t session;
+} ah_audio_info;
+
+ah_result ah_audio_config_default(ah_audio_config *out_config);
+ah_result ah_audio_open(const ah_audio_config *config);
+ah_result ah_audio_close(void);
+ah_result ah_audio_info_query(ah_audio_info *out_info);
+ah_result ah_audio_set_master_volume(float volume);
+float ah_audio_master_volume(void);
+ah_result ah_audio_render(float *interleaved, int32_t frames);
+ah_result ah_audio_export_wav(const char *path, const float *samples,
+                              size_t length, int32_t sample_rate,
+                              int32_t channels);
+
+typedef struct ah_sound ah_sound;
+typedef struct ah_music ah_music;
+typedef struct ah_audio_stream ah_audio_stream;
+
+ah_sound *ah_sound_load(const char *path);
+ah_sound *ah_sound_from_samples(const float *samples, size_t length,
+                                int32_t sample_rate, int32_t channels);
+void ah_sound_destroy(ah_sound *sound);
+ah_result ah_sound_play(ah_sound *sound);
+ah_result ah_sound_stop(ah_sound *sound);
+ah_result ah_sound_pause(ah_sound *sound);
+ah_result ah_sound_resume(ah_sound *sound);
+ah_bool ah_sound_is_playing(const ah_sound *sound);
+ah_result ah_sound_set_volume(ah_sound *sound, float volume);
+ah_result ah_sound_set_pitch(ah_sound *sound, float pitch);
+ah_result ah_sound_set_pan(ah_sound *sound, float pan);
+
+ah_music *ah_music_load(const char *path);
+void ah_music_destroy(ah_music *music);
+ah_result ah_music_play(ah_music *music);
+ah_result ah_music_stop(ah_music *music);
+ah_result ah_music_pause(ah_music *music);
+ah_result ah_music_resume(ah_music *music);
+ah_result ah_music_update(ah_music *music);
+ah_bool ah_music_is_playing(const ah_music *music);
+ah_result ah_music_set_looping(ah_music *music, ah_bool looping);
+ah_result ah_music_set_volume(ah_music *music, float volume);
+ah_result ah_music_set_pitch(ah_music *music, float pitch);
+ah_result ah_music_set_pan(ah_music *music, float pan);
+float ah_music_length_seconds(const ah_music *music);
+float ah_music_time_played(const ah_music *music);
+ah_result ah_music_seek(ah_music *music, float seconds);
+
+/* Real: audio thread, no API calls/locks. Null: inside ah_audio_render. */
+typedef void (*ah_audio_fill_fn)(float *interleaved, int32_t frames,
+                                 int32_t channels, void *userdata);
+
+ah_audio_stream *ah_audio_stream_create(int32_t sample_rate, int32_t channels,
+                                        ah_audio_fill_fn fill, void *userdata);
+void ah_audio_stream_destroy(ah_audio_stream *stream);
+ah_result ah_audio_stream_play(ah_audio_stream *stream);
+ah_result ah_audio_stream_stop(ah_audio_stream *stream);
+ah_result ah_audio_stream_pause(ah_audio_stream *stream);
+ah_result ah_audio_stream_resume(ah_audio_stream *stream);
+ah_bool ah_audio_stream_is_playing(const ah_audio_stream *stream);
+ah_result ah_audio_stream_set_volume(ah_audio_stream *stream, float volume);
+ah_result ah_audio_stream_set_pitch(ah_audio_stream *stream, float pitch);
+ah_result ah_audio_stream_set_pan(ah_audio_stream *stream, float pan);
+
 #ifdef __cplusplus
 }
 #endif
