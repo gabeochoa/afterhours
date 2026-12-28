@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "text_units.h"
 #include "ui_core_components.h"
 
 namespace afterhours {
@@ -21,20 +22,12 @@ struct Decoded {
   size_t end = 0;
 };
 
-// Forgiving UTF-8: malformed input yields bytes, never an error.
+// The shared decoder is forgiving the same way: malformed input
+// yields bytes, never an error, and a truncated tail stops at the end.
 inline Decoded decode_one(std::string_view s, size_t &i, size_t base = 0) {
-  const unsigned char c = static_cast<unsigned char>(s[i]);
-  uint32_t cp = c;
-  size_t len = 1;
-  if (c >= 0xF0) { cp = c & 7; len = 4; }
-  else if (c >= 0xE0) { cp = c & 15; len = 3; }
-  else if (c >= 0xC0) { cp = c & 31; len = 2; }
-  len = std::min(len, s.size() - i);
-  for (size_t k = 1; k < len; ++k)
-    cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
-  Decoded out{cp, base + i, base + i + len};
-  i += len;
-  return out;
+  const size_t begin = i;
+  const uint32_t cp = text_units_detail::decode(s, i);
+  return {cp, base + begin, base + i};
 }
 
 inline std::vector<uint32_t> decode(std::string_view s) {
