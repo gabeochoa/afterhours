@@ -265,6 +265,16 @@ struct files : developer::Plugin {
   // (pulled in by ui.h) needs them without forcing every UI consumer to link
   // files.cpp.
 
+  // Absolute and weakly canonical, or empty on error.
+  static fs::path absolute_canonical(const fs::path &path) {
+    std::error_code ec;
+    const fs::path absolute = fs::absolute(path, ec);
+    if (ec)
+      return {};
+    const fs::path out = fs::weakly_canonical(absolute, ec);
+    return ec ? fs::path{} : out;
+  }
+
   static bool path_within_root(const fs::path &base, const fs::path &p) {
     auto b = base.begin();
     auto it = p.begin();
@@ -279,8 +289,8 @@ struct files : developer::Plugin {
     if (relative.is_absolute() || relative.has_root_name())
       return std::nullopt;
     std::error_code ec;
-    const fs::path base = fs::weakly_canonical(fs::absolute(root, ec), ec);
-    if (ec)
+    const fs::path base = absolute_canonical(root);
+    if (base.empty())
       return std::nullopt;
     fs::path cur = base;
     for (const auto &part : relative) {
@@ -404,12 +414,9 @@ struct files : developer::Plugin {
     return fs::is_directory(path, ec);
   }
 
+  // Disk only, for the layer that installs the load callback itself.
   static std::optional<std::vector<std::uint8_t>>
-  read_bytes(const fs::path &path) {
-    if (auto &cb = load_data_callback(); cb) {
-      if (auto served = cb(path))
-        return served;
-    }
+  read_bytes_from_disk(const fs::path &path) {
     std::ifstream in(path, std::ios::binary);
     if (!in)
       return std::nullopt;
@@ -418,6 +425,15 @@ struct files : developer::Plugin {
     if (in.bad())
       return std::nullopt;
     return bytes;
+  }
+
+  static std::optional<std::vector<std::uint8_t>>
+  read_bytes(const fs::path &path) {
+    if (auto &cb = load_data_callback(); cb) {
+      if (auto served = cb(path))
+        return served;
+    }
+    return read_bytes_from_disk(path);
   }
 
   // Whole file, or nullopt if missing/unreadable.
