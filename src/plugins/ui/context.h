@@ -27,6 +27,7 @@
 #include "../../drawing_helpers.h"
 #include "../../ecs.h"
 #include "../../logging.h"
+#include "../../rect.h"
 #include "../../warn_once.h"
 #include "../input_system.h"
 #include "../polyline.h"
@@ -851,10 +852,6 @@ struct WorldTransform {
   bool ancestor_rotated = false;
 };
 
-static inline Vector2Type rect_center_of(RectangleType r) {
-  return {r.x + r.width * 0.5f, r.y + r.height * 0.5f};
-}
-
 static inline Vector2Type rotate_point_around(Vector2Type p, Vector2Type pivot,
                                               float deg) {
   if (deg == 0.f)
@@ -903,7 +900,7 @@ static inline void apply_ancestor_steps(const Entity &entity, RectangleType &rec
         RectangleType parent_rect = parent.get<UIComponent>().rect();
         parent_rect = mods.apply_modifier(parent_rect);
         const Vector2Type pivot = mods.rotation_center(parent_rect);
-        const Vector2Type c = rect_center_of(rect);
+        const Vector2Type c = rect::center(rect);
         const Vector2Type nc = rotate_point_around(c, pivot, mods.rotation);
         rect.x += nc.x - c.x;
         rect.y += nc.y - c.y;
@@ -943,7 +940,7 @@ static inline WorldTransform resolve_world_transform(const Entity &entity,
     const HasUIModifiers &mods = entity.get<HasUIModifiers>();
     if (mods.rotation != 0.f) {
       const Vector2Type pivot = mods.rotation_center(rect);
-      const Vector2Type c = rect_center_of(rect);
+      const Vector2Type c = rect::center(rect);
       const Vector2Type nc = rotate_point_around(c, pivot, mods.rotation);
       rect.x += nc.x - c.x;
       rect.y += nc.y - c.y;
@@ -954,7 +951,7 @@ static inline WorldTransform resolve_world_transform(const Entity &entity,
   apply_ancestor_steps(entity, rect, &total, &ancestor_rotated);
   out.rect = rect;
   out.rotation = total;
-  out.rot_center = rect_center_of(rect);
+  out.rot_center = rect::center(rect);
   out.ancestor_rotated = ancestor_rotated;
   return out;
 }
@@ -967,11 +964,7 @@ static inline bool rects_differ(RectangleType a, RectangleType b) {
 }
 
 static inline void draw_layout_ghost(RectangleType rect, Color color) {
-  const Vector2Type corners[] = {
-      {rect.x, rect.y},
-      {rect.x + rect.width, rect.y},
-      {rect.x + rect.width, rect.y + rect.height},
-      {rect.x, rect.y + rect.height}};
+  const auto corners = rect::corners(rect);
   for (int i = 0; i < 4; ++i)
     polyline::draw_dashed({corners[i], corners[(i + 1) % 4]}, 2.f, color, 7.f,
                           5.f);
@@ -992,10 +985,7 @@ inline RectangleType final_rect(const Entity &entity) {
     return world.rect;
   const RectangleType r = world.rect;
   float min_x = 0.f, min_y = 0.f, max_x = 0.f, max_y = 0.f;
-  const Vector2Type corners[] = {{r.x, r.y},
-                                 {r.x + r.width, r.y},
-                                 {r.x + r.width, r.y + r.height},
-                                 {r.x, r.y + r.height}};
+  const auto corners = rect::corners(r);
   for (int i = 0; i < 4; ++i) {
     const Vector2Type c = detail::rotate_point_around(
         corners[i], world.rot_center, world.rotation);
