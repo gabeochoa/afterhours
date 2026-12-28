@@ -360,11 +360,11 @@ TEST(text_fit_cache_stays_bounded_and_verifies_its_question) {
                                   0, generation};
   };
   std::string last;
-  for (size_t i = 0; i < TextFitCache::kMaxEntries + 40; i++) {
+  for (size_t i = 0; i < TextFitCache::MAX_ENTRIES + 40; i++) {
     last = "label " + std::to_string(i);
     cache.store(question(last), {12.f, true, {50.f, 12.f}});
   }
-  CHECK(cache.size() == TextFitCache::kMaxEntries);
+  CHECK(cache.size() == TextFitCache::MAX_ENTRIES);
   CHECK(!cache.lookup(question("label 0")));
   CHECK(cache.lookup(question(last)).has_value());
   CHECK(!cache.lookup(question(last, 1)));

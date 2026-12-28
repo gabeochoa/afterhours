@@ -237,7 +237,7 @@ private:
 // On FontManager, not shared: the renderer may measure another manager.
 class TextFitCache {
 public:
-  static constexpr size_t kMaxEntries = 512;
+  static constexpr size_t MAX_ENTRIES = 512;
 
   // Exact floats; quantising served one box's lines for another (#292).
   struct Question {
@@ -272,7 +272,7 @@ public:
       lru_.erase(dup->second);
       index_.erase(dup);
     }
-    while (index_.size() >= kMaxEntries) {
+    while (index_.size() >= MAX_ENTRIES) {
       index_.erase(lru_.back().hash);
       lru_.pop_back();
     }
