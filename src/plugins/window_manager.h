@@ -281,10 +281,6 @@ struct window_manager : developer::Plugin {
     set_backend_window_size(backend.width, backend.height);
   }
 
-  static void set_window_size_pixels(const int width, const int height) {
-    set_window_size(width, height, SizeUnits::Pixels);
-  }
-
   inline static std::optional<std::pair<Resolution, SizeUnits>>
       stored_minimum;
   inline static std::optional<WindowRequest> pending_window_request;
@@ -371,14 +367,6 @@ struct window_manager : developer::Plugin {
                      placed.position, monitor, placed.fitted};
   }
 
-  static std::optional<Placement> fit_to_monitor(
-      Resolution size, SizeUnits units = SizeUnits::Logical,
-      Resolution minimum = {0, 0}) {
-    return plan_window_size(WindowRequest{.size = size,
-                                          .units = units,
-                                          .minimum = minimum});
-  }
-
   static std::optional<Placement> apply_window_size(const WindowRequest &request) {
 #ifdef AFTER_HOURS_USE_RAYLIB
     if (graphics::is_window_fullscreen()) return std::nullopt;
@@ -394,11 +382,6 @@ struct window_manager : developer::Plugin {
     (void)request;
     return std::nullopt;
 #endif
-  }
-  static std::optional<Placement> apply_window_size(
-      int width, int height, SizeUnits units = SizeUnits::Logical) {
-    return apply_window_size(
-        WindowRequest{.size = {width, height}, .units = units});
   }
 
   static bool center_on_monitor() {

@@ -1136,8 +1136,9 @@ struct HandleSetWindowSizeCommand : System<PendingE2ECommand> {
             if (cmd.args[2] == "pixels")
                 units = window_manager::SizeUnits::Pixels;
             else if (cmd.args[2] != "logical") {
-                cmd.fail("set_window_size units must be logical or pixels, not " +
-                         cmd.args[2]);
+                cmd.fail(std::format(
+                    "set_window_size units must be logical or pixels, not {}",
+                    cmd.args[2]));
                 return;
             }
         }
