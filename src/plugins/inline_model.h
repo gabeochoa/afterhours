@@ -57,8 +57,8 @@ inline void render(Target &target, const ModelType &model,
   const Bounds b = model_bounds(model);
   const Vector3Type center = b.center();
   const float radius = b.radius() > 0.f ? b.radius() : 1.f;
-  const float yaw = static_cast<float>(angle) * 3.14159265f / 180.f;
-  const float pitch = opts.pitch_deg * 3.14159265f / 180.f;
+  const float yaw = static_cast<float>(angle) * DEG2RAD;
+  const float pitch = opts.pitch_deg * DEG2RAD;
   raylib::Camera3D cam{};
   cam.position = {center.x + radius * 3.f * std::sin(yaw) * std::cos(pitch),
                   center.y + radius * 3.f * std::sin(pitch),
@@ -95,7 +95,7 @@ inline void register_inline_model(const std::string &name,
     // projects to. A stable box has to hold the widest angle, the way an
     // emoji box doesn't resize as it animates.
     const Vector3Type size = model_bounds(model).size();
-    const float pitch = opts.pitch_deg * 3.14159265f / 180.f;
+    const float pitch = opts.pitch_deg * DEG2RAD;
     const float projected_h = size.y * std::cos(pitch) +
                               std::max(size.x, size.z) * std::sin(pitch);
     opts.width_em = projected_h > 0.f
