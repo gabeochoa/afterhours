@@ -5,12 +5,12 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "files.h"
 #include "json.h"
 #include "translation.h"
 
@@ -105,12 +105,10 @@ void read_language(const Json &object, std::string_view where, Language language
 
 inline std::optional<std::string> read_file(const std::filesystem::path &path,
                                             std::vector<std::string> &problems) {
-  std::ifstream in(path);
-  if (!in) {
+  auto text = files::read_string(path);
+  if (!text)
     problems.push_back(path.string() + ": cannot read");
-    return std::nullopt;
-  }
-  return std::string(std::istreambuf_iterator<char>(in), {});
+  return text;
 }
 
 inline std::optional<Json> parse(std::string_view text, std::string_view where,
