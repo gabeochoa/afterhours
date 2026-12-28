@@ -11,7 +11,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <source_location>
 #include <stdexcept>
 #include <string>
@@ -392,25 +391,21 @@ private:
 
   void drive() {
     try {
-      drive_inner();
+      while (current && !current->is_done()) {
+        TestApp *active = &*current;
+        while (active->handle.promise().child &&
+               !active->handle.promise().child->is_done())
+          active = active->handle.promise().child.get();
+        const bool child_finished = active->handle.promise().child != nullptr;
+        if (!child_finished && !wait_ready(active->handle.promise(), frame))
+          return;
+        active->handle.resume();
+      }
+      if (current && current->is_done())
+        finish(current->error());
     } catch (const std::exception &e) {
       finish(e.what());
     }
-  }
-
-  void drive_inner() {
-    while (current && !current->is_done()) {
-      TestApp *active = &*current;
-      while (active->handle.promise().child &&
-             !active->handle.promise().child->is_done())
-        active = active->handle.promise().child.get();
-      const bool child_finished = active->handle.promise().child != nullptr;
-      if (!child_finished && !wait_ready(active->handle.promise(), frame))
-        return;
-      active->handle.resume();
-    }
-    if (current && current->is_done())
-      finish(current->error());
   }
 };
 
@@ -439,7 +434,6 @@ struct TestAppArgs {
   bool list_tests = false;
   std::string run_test;
   int frame_budget = 6000;
-  std::set<std::string> consumed_flags;
   std::string error;
 };
 
@@ -482,10 +476,7 @@ inline TestAppArgs parse_test_app_args(int argc, char *argv[]) {
           return args;
         }
       }
-    } else {
-      continue;
     }
-    args.consumed_flags.insert(key);
   }
   return args;
 }
