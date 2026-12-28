@@ -2046,12 +2046,7 @@ struct HandleUiMarkCommands : System<PendingE2ECommand> {
     }
     for (const std::string &arg : rest) {
       if (arg.starts_with("tol=")) {
-        try {
-          out.tol = std::stof(arg.substr(4));
-        } catch (const std::exception &) {
-          cmd.fail(std::format("{}: '{}' is not a tolerance", cmd.name, arg));
-          return out;
-        }
+        out.tol = detail::parse_number<float>(arg.substr(4)).value_or(-1.f);
         if (!(out.tol >= 0.f)) {
           cmd.fail(std::format("{}: '{}' is not a tolerance", cmd.name, arg));
           return out;
