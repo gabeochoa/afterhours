@@ -218,7 +218,7 @@ web: web-build
 	@echo "Packaged: $(WEB_ZIP) ($$(du -h $(WEB_ZIP) | cut -f1))"
 
 web-test: web-build
-	python3 $(AH_WEB_MK_DIR)web_smoke_test.py --dir $(WEB_OUT) $(WEB_TEST_ARGS)
+	python3 $(AH_WEB_MK_DIR)web_smoke.py --dir $(WEB_OUT) $(WEB_TEST_ARGS)
 
 web-serve: web-build
 	@echo "Serving http://localhost:8000/index.html  (ctrl-c to stop)"

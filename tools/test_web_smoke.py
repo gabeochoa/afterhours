@@ -17,7 +17,7 @@ TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
 
-import web_smoke_test as smoke  # noqa: E402
+import web_smoke as smoke  # noqa: E402
 
 
 def png(width, height, pixel, filter_type=0, channels=3):
@@ -217,7 +217,7 @@ class WebMkTest(unittest.TestCase):
         self.assertIn("sokol_impl.cc", out)
         self.assertIn("-std=c99", out)
         self.assertIn("-MD -MP -MF", out)
-        self.assertIn("web_smoke_test.py", out)
+        self.assertIn("web_smoke.py", out)
         self.assertNotIn("ASYNCIFY", out)
         self.assertNotIn("libraylib", out)
         self.assertNotIn("--preload-file", out)
