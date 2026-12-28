@@ -125,6 +125,23 @@ gradient_fill_for(const UIContext<InputAction> &context, const Entity &entity,
   if (!entity.has<HasGradient>())
     return {};
   GradientFill fill = entity.get<HasGradient>();
+  // A gradient used to ignore disabled outright, so a disabled primary
+  // button with a gradient was the brightest thing on the card.
+  if (entity.has<IsDisabled>()) {
+    const Theme &theme = theme_for(entity, context.theme);
+    fill.from = theme.disabled_variant(fill.from);
+    fill.to = theme.disabled_variant(fill.to);
+    for (auto &stop : fill.inner_stops)
+      stop.color = theme.disabled_variant(stop.color);
+    if (effective_opacity < 1.0f) {
+      fill.from = colors::opacity_pct(fill.from, effective_opacity);
+      fill.to = colors::opacity_pct(fill.to, effective_opacity);
+      for (auto &stop : fill.inner_stops)
+        stop.color = colors::opacity_pct(stop.color, effective_opacity);
+    }
+    return fill.any_visible_stop() ? std::optional<GradientFill>(fill)
+                                   : std::nullopt;
+  }
   const bool skip_hover = entity.has<HasColor>() &&
                           entity.get<HasColor>().skip_hover_override;
   if (context.theme.highlight_mode == HighlightMode::Split &&
@@ -1017,21 +1034,21 @@ inline void register_label_for_testing(const Entity &entity,
 }
 #endif
 
-// Explicit override, else auto-contrast, else theme font; disabled in each.
-// Shared by RenderImm and RenderBatched, which had identical copies.
-// Disabled text darkens by 0.5 while disabled backgrounds use
-// Theme::disabled_variant -- kept as-is, see todo.md D14b.
+// A stated disabled colour first, then explicit override, auto-contrast and
+// theme font, with the theme's disabled text look applied once to whichever
+// of those answered. Shared by RenderImm and RenderBatched, which had
+// identical copies.
 inline Color resolve_label_color(const HasLabel &hasLabel, const Theme &theme) {
-  if (hasLabel.explicit_text_color.has_value()) {
-    const Color c = hasLabel.explicit_text_color.value();
-    return hasLabel.is_disabled ? colors::darken(c, 0.5f) : c;
-  }
-  if (hasLabel.background_hint.has_value()) {
-    const Color c = colors::auto_text_color(hasLabel.background_hint.value(),
-                                            theme.font, theme.darkfont);
-    return hasLabel.is_disabled ? colors::darken(c, 0.5f) : c;
-  }
-  return theme.from_usage(Theme::Usage::Font, hasLabel.is_disabled);
+  if (hasLabel.is_disabled && hasLabel.disabled_text_color.has_value())
+    return hasLabel.disabled_text_color.value();
+  const Color color = hasLabel.explicit_text_color.has_value()
+                          ? hasLabel.explicit_text_color.value()
+                      : hasLabel.background_hint.has_value()
+                          ? colors::auto_text_color(
+                                hasLabel.background_hint.value(), theme.font,
+                                theme.darkfont)
+                          : theme.font;
+  return hasLabel.is_disabled ? theme.disabled_text_variant(color) : color;
 }
 } // namespace detail
 
