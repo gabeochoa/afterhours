@@ -53,20 +53,6 @@ enum class State {
   DroppedStaleSession
 };
 
-[[nodiscard]] inline const char *state_name(State state) {
-  switch (state) {
-  case State::Queued: return "queued";
-  case State::Running: return "running";
-  case State::AwaitingDelivery: return "awaiting delivery";
-  case State::WaitingToRetry: return "waiting to retry";
-  case State::Succeeded: return "succeeded";
-  case State::Failed: return "failed";
-  case State::Cancelled: return "cancelled";
-  case State::DroppedStaleSession: return "dropped stale session";
-  }
-  return "unknown";
-}
-
 [[nodiscard]] inline bool is_terminal(State state) {
   return state == State::Succeeded || state == State::Failed ||
          state == State::Cancelled || state == State::DroppedStaleSession;
@@ -223,11 +209,6 @@ public:
   ~Pool() { shutdown(); }
 
   [[nodiscard]] uint64_t session_generation() const { return session_; }
-  [[nodiscard]] size_t waiting_to_retry() const {
-    return static_cast<size_t>(std::count_if(
-        live_.begin(), live_.end(),
-        [](const auto &control) { return control->waiting; }));
-  }
 
   // Retries drop here; in-pool stale results drop at drain.
   uint64_t begin_new_session() {
@@ -402,7 +383,6 @@ public:
     prune();
     return result;
   }
-  DrainResult drain() { return drain(std::chrono::steady_clock::now()); }
 
   PumpResult pump(Time now) {
     require_owner("pump");
@@ -423,7 +403,6 @@ public:
     }
     return result;
   }
-  PumpResult pump() { return pump(std::chrono::steady_clock::now()); }
 
   void shutdown() {
     if (shut_down_) return;

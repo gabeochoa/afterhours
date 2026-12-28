@@ -178,8 +178,6 @@ static void states_in_order() {
                                           typed::State::AwaitingDelivery,
                                           typed::State::Succeeded},
         "the states come in order");
-  check(std::string(typed::state_name(job->state())) == "succeeded",
-        "a state can be shown to a person");
 }
 
 static void retry_succeeds_on_a_later_attempt() {
@@ -206,7 +204,6 @@ static void retry_succeeds_on_a_later_attempt() {
   check(job->state() == typed::State::WaitingToRetry,
         "the handle says it is waiting");
   check(job->next_attempt_at() == at(100), "due exactly one backoff later");
-  check(pool.waiting_to_retry() == 1, "the envelope owns the waiting retry");
   check(delivered == 0, "the caller has not been bothered yet");
 
   check(pool.pump(at(99)).resubmitted == 0, "a millisecond early is early");
@@ -226,7 +223,6 @@ static void retry_succeeds_on_a_later_attempt() {
   check(drained.delivered == 1 && delivered == 1 && value == 7,
         "one delivery, with the successful value");
   check(job->attempts() == 3, "three attempts started");
-  check(pool.waiting_to_retry() == 0, "nothing is left waiting");
   check(pool.pump(at(100000)).resubmitted == 0,
         "a finished job never comes back");
 }
@@ -335,7 +331,6 @@ static void stale_sessions_are_dropped() {
   pool.begin_new_session();
   check(waiting->state() == typed::State::DroppedStaleSession,
         "the pending retry goes with its session");
-  check(pool.waiting_to_retry() == 0, "nothing is waiting");
   check(pool.pump(at(100000)).resubmitted == 0 && calls == 1,
         "and the network never hears about it");
 }
@@ -595,7 +590,6 @@ static void shutdown_ends_everything() {
   check(running->state() == typed::State::Cancelled &&
             queued->state() == typed::State::Cancelled,
         "every live handle ends, none is left reading as running");
-  check(pool.waiting_to_retry() == 0, "nothing is waiting");
   check(pool.pump(at(100000)).resubmitted == 0,
         "pump after shutdown is nothing");
   check(pool.drain(at(0)).delivered == 0 && delivered == 0,
