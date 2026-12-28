@@ -168,6 +168,7 @@ ALL_TESTS := \
 	storage_codec_test \
 	settings_path_test \
 	settings_table_test \
+	lite_settings_test \
 	files_test_roots_test \
 	files_e2e_temp_roots_test \
 	files_e2e_tmpdir_env_test \
