@@ -710,7 +710,7 @@ inline bool check_collision_box_sphere(const BoundingBoxType box,
 }
 
 // The color texture of a render target, for draw_texture* calls.
-inline TextureType texture_of(graphics::RenderTextureType &rt) {
+inline TextureType texture_of(const graphics::RenderTextureType &rt) {
 #ifdef AFTER_HOURS_SOKOL
   return TextureType{static_cast<float>(rt.width),
                      static_cast<float>(rt.height), rt.color_img_id,
