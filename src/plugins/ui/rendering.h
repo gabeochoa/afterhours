@@ -86,7 +86,7 @@ static inline std::vector<float> border_dash_lengths(const BorderSide &side) {
     const float dash = std::max(1.0f, side.thickness.value * 2.0f);
     return {dash, dash};
   }
-  if (side.style == BorderStyle::Dashed && side.dash.usable())
+  if (side.style == BorderStyle::Dashed)
     return std::vector<float>(side.dash.span().begin(), side.dash.span().end());
   return {};
 }

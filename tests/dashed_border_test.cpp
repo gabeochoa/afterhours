@@ -97,9 +97,9 @@ TEST(patterns_a_thickness_cannot_state) {
   CHECK(runs(24, {0, 0}).size() == 1);       // solid, not vanished
   CHECK(runs(24, {-3, 0}).size() == 1);
   CHECK(!runs(1000, {8, 5.6f}).empty());     // the ulp case terminates
-  CHECK(BorderDashPattern({3, 3}).usable());
-  CHECK(!BorderDashPattern({0, 3}).usable());
-  CHECK(!BorderDashPattern({3, 0}).usable());
+  CHECK(runs(24, {3, 3}).size() == 4);
+  CHECK(runs(24, {0, 3}).size() == 1); // nothing on: solid
+  CHECK(runs(24, {3, 0}).size() == 1); // nothing off: solid
   CHECK(BorderDashPattern({1, 2, 3, 4, 5, 6, 7, 8, 9}).count == 8);
 }
 

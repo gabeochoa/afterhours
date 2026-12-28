@@ -487,18 +487,6 @@ struct BorderDashPattern {
     }
   }
   std::span<const float> span() const { return {lengths.data(), count}; }
-  bool usable() const {
-    if (count == 0)
-      return false;
-    if (count % 2 == 1)
-      return std::any_of(lengths.begin(), lengths.begin() + count,
-                         [](float v) { return std::isfinite(v) && v > 0.f; });
-    float on = 0.f, off = 0.f;
-    for (size_t i = 0; i < count; ++i)
-      if (std::isfinite(lengths[i]) && lengths[i] > 0.f)
-        (i % 2 == 0 ? on : off) += lengths[i];
-    return on > 0.f && off > 0.f;
-  }
   bool operator==(const BorderDashPattern &) const = default;
 };
 
