@@ -204,7 +204,7 @@ TEST(preset_hover_previews_on_the_anchor_without_publishing) {
   if (chip_entity->has<HasColor>()) {
     const auto &hc = chip_entity->get<HasColor>();
     ui_test::check(hc.hover_color.has_value() &&
-                       !color_swatch_detail::same_color(
+                       !colors::same_color(
                            hc.hover_color.value(), test_presets[1]),
                    "the chip hover background differs from the preset",
                    __FILE__, __LINE__);
@@ -220,11 +220,11 @@ TEST(preset_hover_previews_on_the_anchor_without_publishing) {
 
   auto &state = result.ent().template get<HasColorSwatchState>();
   ui_test::check(state.hover_preview.has_value() &&
-                     color_swatch_detail::same_color(
+                     colors::same_color(
                          state.hover_preview.value(), test_presets[1]),
                  "hovering records the preset as a preview", __FILE__,
                  __LINE__);
-  ui_test::check(color_swatch_detail::same_color(value, test_presets[0]),
+  ui_test::check(colors::same_color(value, test_presets[0]),
                  "hovering does not publish the preset", __FILE__, __LINE__);
   const UIComponent *btn = h.find("accent_presets");
   ui_test::check(btn != nullptr, "the anchor exists", __FILE__, __LINE__);
@@ -241,7 +241,7 @@ TEST(preset_hover_previews_on_the_anchor_without_publishing) {
   h.begin_frame(); emit(); h.layout_only();
   ui_test::check(!state.hover_preview.has_value(),
                  "moving away clears the preview", __FILE__, __LINE__);
-  ui_test::check(color_swatch_detail::same_color(value, test_presets[0]),
+  ui_test::check(colors::same_color(value, test_presets[0]),
                  "the value is still the saved one", __FILE__, __LINE__);
   const UIComponent *btn2 = h.find("accent_presets");
   ui_test::check(btn2 != nullptr, "the anchor still exists", __FILE__,
@@ -311,7 +311,7 @@ TEST(editor_popover_open_builds_square_strips_hex_and_compare) {
                    "the editor fits inside the sized popover panel",
                    __FILE__, __LINE__);
   }
-  ui_test::check(color_swatch_detail::same_color(value, test_presets[0]),
+  ui_test::check(colors::same_color(value, test_presets[0]),
                  "building does not change the value", __FILE__, __LINE__);
 }
 
@@ -337,14 +337,14 @@ TEST(editor_pending_edits_publish_on_the_next_build) {
   if (strip_entity->has<HasLeftRightListener>())
     strip_entity->get<HasLeftRightListener>().cb(strip_entity.asE(), 1);
 
-  ui_test::check(color_swatch_detail::same_color(value, test_presets[0]),
+  ui_test::check(colors::same_color(value, test_presets[0]),
                  "a drag or key edit lands in state first", __FILE__,
                  __LINE__);
   h.begin_frame(); emit(); h.layout_only();
   colors::HSV expected_hsv = colors::to_hsv(test_presets[0]);
   expected_hsv.h += 1.f;
   const Color expected = colors::from_hsv(expected_hsv, 255);
-  ui_test::check(color_swatch_detail::same_color(value, expected),
+  ui_test::check(colors::same_color(value, expected),
                  "the next build publishes the hue edit", __FILE__,
                  __LINE__);
 
@@ -354,7 +354,7 @@ TEST(editor_pending_edits_publish_on_the_next_build) {
   h.begin_frame(); emit(); h.layout_only();
   h.begin_frame(); emit(); h.layout_only();
   ui_test::check(
-      color_swatch_detail::same_color(value, Color{255, 0, 0, 128}),
+      colors::same_color(value, Color{255, 0, 0, 128}),
       "a square drag publishes through the same pending state", __FILE__,
       __LINE__);
   const UIComponent *before = h.find("color_editor_before");
@@ -363,7 +363,7 @@ TEST(editor_pending_edits_publish_on_the_next_build) {
   if (before) {
     auto before_entity = UICollectionHolder::getEntityForID(before->id);
     ui_test::check(before_entity->has<HasColor>() &&
-                       color_swatch_detail::same_color(
+                       colors::same_color(
                            before_entity->get<HasColor>().color(),
                            test_presets[0]),
                    "the before chip still shows the opening colour",
