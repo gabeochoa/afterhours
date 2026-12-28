@@ -6,10 +6,13 @@
 #include <cstdlib>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <stop_token>
+#include <string>
+#include <string_view>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -50,6 +53,7 @@ class Pool {
   std::deque<Done> mailbox;
   std::vector<std::optional<Running>> running;
   std::vector<std::thread> workers;
+  std::map<std::string, JobId, std::less<>> keyed;
   std::thread::id owner = std::this_thread::get_id();
   size_t capacity;
   size_t background_limit;
@@ -108,9 +112,13 @@ public:
   Pool &operator=(const Pool &) = delete;
   ~Pool() { shutdown(); }
 
+private:
+  void free_key(JobId id) {
+    std::erase_if(keyed, [id](const auto &entry) { return entry.second == id; });
+  }
   template <class Work, class Deliver>
-  std::optional<JobId> submit(Work work, Deliver deliver,
-                              Priority priority = Priority::Foreground) {
+  std::optional<JobId> submit_impl(std::string_view key, Work work,
+                                   Deliver deliver, Priority priority) {
     using T = std::invoke_result_t<Work &, std::stop_token>;
     static_assert(!std::is_void_v<T>, "a job must return its result");
     Job::RunFn run = [work = std::move(work), deliver = std::move(deliver)](
@@ -121,6 +129,8 @@ public:
       };
     };
     std::lock_guard lock(mutex);
+    if (const auto found = keyed.find(key); found != keyed.end())
+      return found->second;
     const size_t queued = foreground.size() + background.size();
     const size_t limit = priority == Priority::Background
                              ? capacity - capacity / 4
@@ -129,8 +139,33 @@ public:
     const JobId id = next_id++;
     auto &queue = priority == Priority::Background ? background : foreground;
     queue.push_back({id, std::stop_source{}, std::move(run)});
+    if (!key.empty()) keyed.emplace(key, id);
     ready.notify_all();
     return id;
+  }
+
+public:
+  template <class Work, class Deliver>
+  std::optional<JobId> submit(Work work, Deliver deliver,
+                              Priority priority = Priority::Foreground) {
+    return submit_impl({}, std::move(work), std::move(deliver), priority);
+  }
+
+  // The key frees before delivery, so delivery can resubmit.
+  template <class Work, class Deliver>
+  std::optional<JobId> submit_keyed(std::string_view key, Work work,
+                                    Deliver deliver,
+                                    Priority priority = Priority::Foreground) {
+    if (key.empty()) {
+      log_error("jobs::Pool::submit_keyed needs a nonempty key");
+      return std::nullopt;
+    }
+    return submit_impl(key, std::move(work), std::move(deliver), priority);
+  }
+
+  bool has_key(std::string_view key) {
+    std::lock_guard lock(mutex);
+    return keyed.contains(key);
   }
 
   void cancel(JobId id) {
@@ -140,6 +175,7 @@ public:
     for (auto &slot : running)
       if (slot && slot->id == id) slot->stop.request_stop();
     std::erase_if(mailbox, [id](const Done &done) { return done.id == id; });
+    free_key(id);
   }
 
   size_t drain() {
@@ -156,6 +192,7 @@ public:
         std::lock_guard lock(mutex);
         if (mailbox.empty()) break;
         deliver = std::move(mailbox.front().deliver);
+        free_key(mailbox.front().id);
         mailbox.pop_front();
       }
       deliver();
@@ -171,6 +208,7 @@ public:
       foreground.clear();
       background.clear();
       mailbox.clear();
+      keyed.clear();
       for (auto &slot : running)
         if (slot) slot->stop.request_stop();
     }
