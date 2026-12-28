@@ -18,14 +18,7 @@ CC := clang
 endif
 
 AH_UNAME := $(shell uname -s)
-BREW_PREFIX ?= $(shell brew --prefix 2>/dev/null)
-ifeq ($(strip $(BREW_PREFIX)),)
-BREW_PREFIX := /opt/homebrew
-endif
-RAYLIB_PREFIX ?= $(shell brew --prefix raylib 2>/dev/null)
-ifeq ($(strip $(RAYLIB_PREFIX)),)
-RAYLIB_PREFIX := $(BREW_PREFIX)
-endif
+include $(AH_TOOLS)/build_common.mk
 
 # Make 3.81 (macOS) has no $(and).
 ifeq ($(AH_BACKEND),sokol)
@@ -69,7 +62,7 @@ $(error AH_CACHE is "$(AH_CACHE)"; use none or ccache)
 endif
 
 AH_INCLUDE_ROOT := $(abspath $(AH_BUILD_DIR))/.afh-include
-$(shell mkdir -p $(AH_INCLUDE_ROOT) && ln -sfn $(AH_ROOT) $(AH_INCLUDE_ROOT)/afterhours)
+$(call ah_pin_include,$(AH_INCLUDE_ROOT),$(AH_ROOT))
 
 AH_CXXFLAGS ?= -std=c++20 -Wall -Wextra
 AH_COMPILE_FLAGS := $(AH_CXXFLAGS) $(AH_OPT) $(AH_DEBUG_FLAGS) \

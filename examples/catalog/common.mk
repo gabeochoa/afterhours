@@ -28,27 +28,11 @@ SRCS ?= main.cpp
 
 EXE := $(OUT)/$(NAME).exe
 
-BREW_PREFIX ?= $(shell brew --prefix 2>/dev/null)
-ifeq ($(strip $(BREW_PREFIX)),)
-    BREW_PREFIX := /opt/homebrew
-endif
+include $(ROOT)/tools/build_common.mk
 
-# Respect a RAYLIB_PREFIX from the environment/CLI or the leaf; otherwise ask
-# brew, otherwise the classic Apple-Silicon Cellar path. Works the same with
-# /opt/homebrew and a per-user ~/homebrew.
-RAYLIB_PREFIX ?= $(shell brew --prefix raylib 2>/dev/null)
-ifeq ($(strip $(RAYLIB_PREFIX)),)
-    RAYLIB_PREFIX := /opt/homebrew/Cellar/raylib/5.5
-endif
-
-# Pin <afterhours/...> to THIS checkout regardless of the directory's name.
-# A bare `-isystem $(ROOT)/..` resolves <afterhours/...> to the *parent* of
-# the checkout dir, which only works when the checkout is literally named
-# `afterhours`; in any other clone it silently picks up a sibling checkout
-# (or fails outright). Same pattern as examples/Makefile: a private include
-# dir holding a symlink named exactly `afterhours` -> this checkout root.
+# Pin <afterhours/...> to this checkout (build_common.mk).
 AFH_INCLUDE := $(ROOT)/examples/catalog/.afh-include
-$(shell mkdir -p $(AFH_INCLUDE) && ln -sfn $(ROOT) $(AFH_INCLUDE)/afterhours)
+$(call ah_pin_include,$(AFH_INCLUDE),$(ROOT))
 
 # -MD, not -MMD: vendor headers arrive via -isystem, and -MMD omits system
 # headers by definition, so dependency tracking would silently cover nothing.
