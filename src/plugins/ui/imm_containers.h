@@ -231,13 +231,8 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
   dropdownState.was_open_last_frame = dropdownState.on;
 
-  // TODO add a way to set tags directly from a bool
   // Block clicks on elements behind the open dropdown
-  if (dropdownState.on) {
-    entity.enableTag(UITag::InputExclusivity);
-  } else {
-    entity.disableTag(UITag::InputExclusivity);
-  }
+  entity.setTag(UITag::InputExclusivity, dropdownState.on);
 
   detail::apply_accessibility(entity, config, AccessibleRole::Dropdown,
                                 label_str, current_option);

@@ -436,6 +436,8 @@ struct Entity {
 };
 
 using RefEntity = std::reference_wrapper<Entity>;
+template <typename T> using RefComponent = std::reference_wrapper<T>;
+template <typename T> using RefComponents = std::vector<RefComponent<T>>;
 using OptEntityType = std::optional<std::reference_wrapper<Entity>>;
 
 struct OptEntity {
