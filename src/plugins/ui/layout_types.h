@@ -66,11 +66,17 @@ inline std::ostream &operator<<(std::ostream &os, const Dim &dim) {
   return os;
 }
 
+// Per axis: start counts in, far counts back, center shifts; % = parent box.
 enum struct AbsoluteAnchor {
   LeadingTop,
   TrailingTop,
   LeadingBottom,
   TrailingBottom,
+  CenterTop,
+  LeadingCenter,
+  Center,
+  TrailingCenter,
+  CenterBottom,
 };
 
 enum class ScreenReference { LayoutAxis, Height };
