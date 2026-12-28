@@ -348,4 +348,142 @@ TEST(stepper_index_helpers_assert_on_empty_total) {
 }
 #endif
 
+namespace {
+bool arrow_disabled(ImmTestHarness &h, const char *name) {
+  auto *cmp = h.find(name);
+  return cmp && ui::is_disabled(AutoLayout::to_ent_static(cmp->id));
+}
+ComponentConfig stepper_cfg(float width = 360) {
+  return ComponentConfig{}
+      .with_size({pixels(width), pixels(48)})
+      .with_font(UIComponent::DEFAULT_FONT, pixels(18));
+}
+}
+
+TEST(clamped_stepper_stops_at_both_ends) {
+  ImmTestHarness h;
+  std::vector<std::string> options{"Page 1", "Page 2", "Page 3"};
+  size_t index = 0;
+  const auto build = [&] {
+    h.begin_frame();
+    auto result = stepper(h.context(), mk(h.root(), 0), options, index,
+                          stepper_cfg(),
+                          1, StepperEnds::Clamp);
+    h.layout_only();
+    return result;
+  };
+  auto &entity = build().ent();
+  auto &listener = entity.get<HasLeftRightListener>();
+
+  CHECK(arrow_disabled(h, "stepper_left"));
+  CHECK(!arrow_disabled(h, "stepper_right"));
+  listener.cb(entity, -1);
+  CHECK(!build());
+  CHECK(index == 0);
+
+  listener.cb(entity, 1);
+  CHECK(build());
+  CHECK(index == 1);
+  CHECK(!arrow_disabled(h, "stepper_left"));
+  CHECK(!arrow_disabled(h, "stepper_right"));
+
+  listener.cb(entity, 1);
+  CHECK(build());
+  CHECK(index == 2);
+  CHECK(!arrow_disabled(h, "stepper_left"));
+  CHECK(arrow_disabled(h, "stepper_right"));
+  listener.cb(entity, 1);
+  listener.cb(entity, 1);
+  CHECK(!build());
+  CHECK(index == 2);
+
+  index = 7;
+  CHECK(!build());
+  CHECK(index == 2);
+}
+
+TEST(wrapping_stepper_keeps_both_arrows_and_its_modulo) {
+  ImmTestHarness h;
+  std::vector<std::string> options{"Low", "Medium", "High"};
+  size_t index = 7;
+  h.begin_frame();
+  stepper(h.context(), mk(h.root(), 0), options, index,
+          stepper_cfg());
+  h.layout_only();
+  CHECK(index == 1);
+  index = 0;
+  h.begin_frame();
+  stepper(h.context(), mk(h.root(), 0), options, index,
+          stepper_cfg());
+  h.layout_only();
+  CHECK(!arrow_disabled(h, "stepper_left"));
+  CHECK(!arrow_disabled(h, "stepper_right"));
+}
+
+TEST(clamped_stepper_shows_no_neighbour_past_the_end) {
+  ImmTestHarness h;
+  std::vector<std::string> options{"One", "Two", "Three"};
+  size_t index = 0;
+  const auto labels = [&] {
+    std::vector<std::string> out;
+    auto *container = h.find("stepper_labels");
+    if (!container) return out;
+    for (EntityID cid : container->children) {
+      Entity &slot = AutoLayout::to_ent_static(cid);
+      out.push_back(slot.has<HasLabel>() ? slot.get<HasLabel>().label : "");
+    }
+    return out;
+  };
+  const auto build = [&] {
+    h.begin_frame();
+    stepper(h.context(), mk(h.root(), 0), options, index,
+            stepper_cfg(420),
+            3, StepperEnds::Clamp);
+    h.layout_only();
+  };
+  build();
+  CHECK(labels() == (std::vector<std::string>{"", "One", "Two"}));
+  index = 2;
+  build();
+  CHECK(labels() == (std::vector<std::string>{"Two", "Three", ""}));
+}
+
+TEST(clamped_integer_stepper_stops_at_its_range) {
+  ImmTestHarness h;
+  int page = 400;
+  const auto build = [&] {
+    h.begin_frame();
+    auto result = integer_stepper(
+        h.context(), mk(h.root(), 0), page, 1, 400,
+        stepper_cfg(300),
+        StepperEnds::Clamp);
+    h.layout_only();
+    return result;
+  };
+  auto &entity = build().ent();
+  CHECK(arrow_disabled(h, "stepper_right"));
+  entity.get<HasLeftRightListener>().cb(entity, 1);
+  CHECK(!build());
+  CHECK(page == 400);
+  page = 1;
+  build();
+  CHECK(arrow_disabled(h, "stepper_left"));
+  entity.get<HasLeftRightListener>().cb(entity, -1);
+  CHECK(!build());
+  CHECK(page == 1);
+}
+
+TEST(single_clamped_option_disables_both_arrows) {
+  ImmTestHarness h;
+  std::vector<std::string> options{"Only"};
+  size_t index = 0;
+  h.begin_frame();
+  stepper(h.context(), mk(h.root(), 0), options, index,
+          stepper_cfg(300),
+          1, StepperEnds::Clamp);
+  h.layout_only();
+  CHECK(arrow_disabled(h, "stepper_left"));
+  CHECK(arrow_disabled(h, "stepper_right"));
+}
+
 int main() { return ui_test::run_registered_tests("stepper tests"); }
