@@ -124,4 +124,46 @@ TEST(results_json_flag_reaches_the_runner) {
   CHECK(parse_e2e_args(3, argv).results_json == "/tmp/r.json");
 }
 
+TEST(running_then_passed) {
+  ui_test::ImmTestHarness h;
+  ScriptDir dir;
+  E2ERunner runner;
+  runner.load_script(dir.add("passes", "ok\nok\n"));
+  CHECK(e2e_exit_status().status == "running");
+  run(runner);
+  CHECK(e2e_exit_status().status == "passed");
+  CHECK(e2e_exit_status().passed == 1 && e2e_exit_status().failed == 0);
+  CHECK(e2e_exit_status().errors.empty());
+  CHECK(e2e_exit_status_json(e2e_exit_status()) ==
+        R"({"status":"passed","passed":1,"failed":0,"errors":[]})");
+}
+
+TEST(a_failure_names_the_script) {
+  ui_test::ImmTestHarness h;
+  ScriptDir dir;
+  E2ERunner runner;
+  runner.load_script(dir.add("breaks", "broken\n"));
+  run(runner);
+  CHECK(e2e_exit_status().status == "failed");
+  CHECK(e2e_exit_status().failed == 1);
+  CHECK(e2e_exit_status().errors.size() == 1);
+  CHECK(e2e_exit_status().errors[0].find("breaks") == 0);
+}
+
+TEST(an_empty_script_fails_at_load_not_in_silence) {
+  ui_test::ImmTestHarness h;
+  ScriptDir dir;
+  E2ERunner runner;
+  runner.load_script(dir.add("empty", "# nothing\n"));
+  CHECK(e2e_exit_status().status == "failed");
+}
+
+TEST(json_escapes_what_a_script_can_contain) {
+  E2EExitStatus state{"failed", 0, 1, {"a \"quoted\" \\ name\nline"}};
+  const std::string json = e2e_exit_status_json(state);
+  CHECK(json.find(R"(\"quoted\")") != std::string::npos);
+  CHECK(json.find("\\u000a") != std::string::npos);
+  CHECK(json.find('\n') == std::string::npos);
+}
+
 int main() { return ui_test::run_registered_tests("E2E results"); }
