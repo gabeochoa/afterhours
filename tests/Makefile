@@ -552,6 +552,8 @@ ALL_TESTS += sokol_startup_order_test
 ALL_TESTS += staging_texture_leak_test
 endif
 
+ALL_TESTS += horizon_culler_test
+
 RAYLIB_TESTS := \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
@@ -692,9 +694,15 @@ RAYLIB_TESTS := \
 	low_level_draw_test \
 	vao_test
 
+ALL_TESTS += world_anchor_test
+RAYLIB_TESTS += world_anchor_test
+
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
 endif
+
+ALL_TESTS += surface_material_test
+RAYLIB_TESTS += surface_material_test
 
 TEST_BINS := $(addprefix $(OUT)/,$(ALL_TESTS))
 
