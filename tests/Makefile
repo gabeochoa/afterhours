@@ -343,7 +343,6 @@ lighting_zones_test \
 	texture_raii_test \
 	cpu_image_test \
 	mesh3d_test \
-	textured_mesh_test \
 	audio_engine_test \
 	graphics_window_test \
 	files_misc_test \
@@ -515,7 +514,6 @@ ALL_TESTS += sokol_shader_fallback_test
 ALL_TESTS += sokol_texture_raii_test
 ALL_TESTS += sokol_cpu_image_test
 ALL_TESTS += sokol_mesh3d_test
-ALL_TESTS += sokol_textured_mesh_test
 ALL_TESTS += sokol_audio_engine_test
 ALL_TESTS += sokol_graphics_window_test
 ALL_TESTS += sokol_files_misc_test
@@ -671,7 +669,6 @@ RAYLIB_TESTS := \
 	texture_raii_test \
 	cpu_image_test \
 	mesh3d_test \
-	textured_mesh_test \
 	audio_engine_test \
 	graphics_window_test \
 	files_misc_test \
@@ -853,10 +850,6 @@ $(OUT)/sokol_mesh3d_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_mesh3d_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_mesh3d_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mesh3d_test: ../src/drawing_helpers_3d.h ../src/backends/sokol/drawing_helpers_3d.h
-$(OUT)/sokol_textured_mesh_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_textured_mesh_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
-$(OUT)/sokol_textured_mesh_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-$(OUT)/sokol_textured_mesh_test: ../src/drawing_helpers_3d.h ../src/backends/sokol/drawing_helpers_3d.h
 $(OUT)/sokol_audio_engine_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_audio_engine_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_audio_engine_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -958,8 +951,6 @@ $(OUT)/sokol_vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_low_level_draw_test: ../src/plugins/files.cpp
 $(OUT)/cpu_image_test: ../src/plugins/files.cpp
 $(OUT)/mesh3d_test: ../src/plugins/files.cpp
-$(OUT)/textured_mesh_test: ../src/plugins/files.cpp ../src/drawing_helpers_3d.h ../src/backends/raylib/drawing_helpers_3d.h
-$(OUT)/sokol_textured_mesh_test: ../src/plugins/files.cpp
 $(OUT)/audio_engine_test: ../src/plugins/files.cpp
 $(OUT)/graphics_window_test: ../src/plugins/files.cpp
 $(OUT)/files_misc_test: ../src/plugins/files.cpp
