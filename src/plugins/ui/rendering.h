@@ -1657,12 +1657,8 @@ struct LayoutViolationStripe {
 inline std::vector<LayoutViolationStripe>
 layout_violation_stripes(const Entity &entity) {
   std::vector<LayoutViolationStripe> out;
-  if (!entity.has<UIComponent>())
-    return out;
   const UIComponent &cmp = entity.get<UIComponent>();
   const LayoutViolation &v = cmp.layout_violation;
-  if (!v.any())
-    return out;
 
   // Margin box.
   RectangleType box{cmp.computed_rel[Axis::X], cmp.computed_rel[Axis::Y],
@@ -1677,31 +1673,27 @@ layout_violation_stripes(const Entity &entity) {
   const float scale_x = laid_out_w > 0.f ? box.width / laid_out_w : 1.f;
   const float scale_y = laid_out_h > 0.f ? box.height / laid_out_h : 1.f;
 
-  if (v.past_right > 0.f) {
-    const float w = std::min(box.width, v.past_right * scale_x);
-    if (w > 0.f && box.height > 0.f)
-      out.push_back({{box.x + box.width - w, box.y, w, box.height}, false});
-  }
+  const float right_w =
+      v.past_right > 0.f ? std::min(box.width, v.past_right * scale_x) : 0.f;
+  if (right_w > 0.f && box.height > 0.f)
+    out.push_back(
+        {{box.x + box.width - right_w, box.y, right_w, box.height}, false});
   if (v.past_bottom > 0.f) {
     const float h = std::min(box.height, v.past_bottom * scale_y);
-    const float w = v.past_right > 0.f
-                        ? box.width - std::min(box.width, v.past_right * scale_x)
-                        : box.width;
+    const float w = box.width - right_w;
     if (h > 0.f && w > 0.f)
       out.push_back({{box.x, box.y + box.height - h, w, h}, true});
   }
   if (out.empty() && v.wrap) {
-    constexpr float kWrapBar = 4.f;
-    const float w = std::min(box.width, kWrapBar);
+    const float w = std::min(box.width, 4.f);
     if (w > 0.f && box.height > 0.f)
       out.push_back({{box.x, box.y, w, box.height}, false});
   }
   return out;
 }
 
-inline constexpr Color kLayoutViolationFill{255, 40, 40, 110};
-inline constexpr Color kLayoutViolationEdge{255, 40, 40, 255};
-inline constexpr float kLayoutViolationEdgePx = 2.f;
+inline constexpr Color LAYOUT_VIOLATION_FILL{255, 40, 40, 110};
+inline constexpr Color LAYOUT_VIOLATION_EDGE{255, 40, 40, 255};
 
 // Unclipped: scissor would hide stripe.
 template <typename InputAction, typename Draw>
@@ -1723,15 +1715,13 @@ void draw_layer_layout_violations(UIContext<InputAction> &context,
       continue;
     for (const auto &marked : layout_violation_stripes(entity)) {
       const RectangleType &stripe = marked.rect;
-      draw(cmd, stripe, kLayoutViolationFill);
-      draw(cmd,
-           marked.off_the_bottom
-               ? RectangleType{stripe.x, stripe.y, stripe.width,
-                               std::min(kLayoutViolationEdgePx, stripe.height)}
-               : RectangleType{stripe.x, stripe.y,
-                               std::min(kLayoutViolationEdgePx, stripe.width),
-                               stripe.height},
-           kLayoutViolationEdge);
+      draw(cmd, stripe, LAYOUT_VIOLATION_FILL);
+      RectangleType edge = stripe;
+      if (marked.off_the_bottom)
+        edge.height = std::min(2.f, stripe.height);
+      else
+        edge.width = std::min(2.f, stripe.width);
+      draw(cmd, edge, LAYOUT_VIOLATION_EDGE);
     }
   }
 }
