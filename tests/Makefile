@@ -343,6 +343,7 @@ lighting_zones_test \
 	session_reset_test \
 	entity_query_test \
 	entity_membership_test \
+	membership_release_test \
 	temp_warning_caller_test \
 	query_scratch_test \
 	prefabs_test \
