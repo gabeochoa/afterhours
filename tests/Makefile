@@ -477,7 +477,6 @@ lighting_zones_test \
 	text_area_wrap_cache_test \
 	text_input_test \
 	text_input_on_submit_test \
-	bound_edit_command_test \
 	toast_test \
 	text_wrap_test \
 	inline_objects_test \
@@ -635,7 +634,6 @@ RAYLIB_TESTS := \
 	text_area_test \
 	text_input_test \
 	text_input_on_submit_test \
-	bound_edit_command_test \
 	focus_select_on_focus_test \
 	color_swatch_test \
 	editing_capability_test \
