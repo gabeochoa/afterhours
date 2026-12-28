@@ -41,8 +41,6 @@ template <typename Owner> class Registry {
   explicit Registry(std::vector<Entry<Owner>> entries)
       : held(std::move(entries)) {}
 
-  const std::vector<Entry<Owner>> &entries() const { return held; }
-
   const Entry<Owner> *find(std::string_view name) const {
     for (const auto &entry : held)
       if (entry.name == name) return &entry;

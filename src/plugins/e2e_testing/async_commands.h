@@ -61,23 +61,18 @@ struct HandleAsyncCommands : System<PendingE2ECommand> {
   }
 };
 
-inline void register_async_commands(SystemManager &sm, Snapshot snapshot) {
-  sm.register_update_system(
-      std::make_unique<HandleAsyncCommands>(std::move(snapshot)));
-}
-
 template <typename Owner, typename FindOwner>
 void register_async_commands(SystemManager &sm,
                              async_registry::Registry<Owner> registry,
                              FindOwner find_owner) {
-  register_async_commands(
-      sm, Snapshot{[registry = std::move(registry),
+  sm.register_update_system(std::make_unique<HandleAsyncCommands>(
+      Snapshot{[registry = std::move(registry),
                     find_owner = std::move(find_owner)]()
                        -> std::optional<std::vector<async_registry::Status>> {
         const Owner *owner = find_owner();
         if (!owner) return std::nullopt;
         return registry.snapshot(*owner);
-      }});
+      }}));
 }
 
 }
