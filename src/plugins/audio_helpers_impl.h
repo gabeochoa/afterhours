@@ -214,46 +214,6 @@ AH_DEF void DetachAudioMixedProcessor(AudioProcessor processor) {
   raylib::DetachAudioMixedProcessor(processor);
 }
 
-AH_DEF AudioStream::AudioStream(int sample_rate, int channels, StreamFillCallback fill) {
-  open(sample_rate, channels, fill);
-}
-
-AH_DEF AudioStream::~AudioStream() { close(); }
-
-AH_DEF AudioStream::AudioStream(AudioStream &&other) noexcept : stream_(other.stream_) {
-  other.stream_ = AudioStreamType{};
-}
-
-AH_DEF AudioStream &AudioStream::operator=(AudioStream &&other) noexcept {
-  if (this != &other) {
-    close();
-    stream_ = other.stream_;
-    other.stream_ = AudioStreamType{};
-  }
-  return *this;
-}
-
-AH_DEF bool AudioStream::open(int sample_rate, int channels, StreamFillCallback fill) {
-  close();
-  if (sample_rate <= 0 || channels <= 0 || fill == nullptr) return false;
-  stream_ = raylib::LoadAudioStream(
-      static_cast<unsigned int>(sample_rate), 32,
-      static_cast<unsigned int>(channels));
-  if (!raylib::IsAudioStreamValid(stream_)) {
-    stream_ = AudioStreamType{};
-    return false;
-  }
-  raylib::SetAudioStreamCallback(stream_, fill);
-  return true;
-}
-
-AH_DEF void AudioStream::close() {
-  if (!valid()) return;
-  raylib::StopAudioStream(stream_);
-  raylib::UnloadAudioStream(stream_);
-  stream_ = AudioStreamType{};
-}
-
 }
 #elif defined(AFTER_HOURS_SOKOL)
 
@@ -890,13 +850,22 @@ AH_DEF void SetAudioStreamPan(AudioStreamType stream, float pan) {
     it->second.pan = std::clamp(pan, 0.f, 1.f);
 }
 
-AH_DEF AudioStream::AudioStream(int sample_rate, int channels, StreamFillCallback fill) {
+}
+#endif
+
+namespace afterhours {
+
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+// One RAII stream over the shared audio API; only sokol must remember shape.
+AH_DEF AudioStream::AudioStream(int sample_rate, int channels,
+                                StreamFillCallback fill) {
   open(sample_rate, channels, fill);
 }
 
 AH_DEF AudioStream::~AudioStream() { close(); }
 
-AH_DEF AudioStream::AudioStream(AudioStream &&other) noexcept : stream_(other.stream_) {
+AH_DEF AudioStream::AudioStream(AudioStream &&other) noexcept
+    : stream_(other.stream_) {
   other.stream_ = AudioStreamType{};
 }
 
@@ -909,34 +878,33 @@ AH_DEF AudioStream &AudioStream::operator=(AudioStream &&other) noexcept {
   return *this;
 }
 
-AH_DEF bool AudioStream::open(int sample_rate, int channels, StreamFillCallback fill) {
+AH_DEF bool AudioStream::open(int sample_rate, int channels,
+                              StreamFillCallback fill) {
   close();
   if (sample_rate <= 0 || channels <= 0 || fill == nullptr)
     return false;
-  stream_ = LoadAudioStream(static_cast<unsigned int>(sample_rate), 32,
+  stream_ = afterhours::LoadAudioStream(static_cast<unsigned int>(sample_rate), 32,
                             static_cast<unsigned int>(channels));
-  if (!IsAudioStreamValid(stream_)) {
+  if (!afterhours::IsAudioStreamValid(stream_)) {
     stream_ = AudioStreamType{};
     return false;
   }
+#ifdef AFTER_HOURS_SOKOL
   rate_ = sample_rate;
   channels_ = channels;
-  SetAudioStreamCallback(stream_, fill);
+#endif
+  afterhours::SetAudioStreamCallback(stream_, fill);
   return true;
 }
 
 AH_DEF void AudioStream::close() {
   if (!valid())
     return;
-  StopAudioStream(stream_);
-  UnloadAudioStream(stream_);
+  afterhours::StopAudioStream(stream_);
+  afterhours::UnloadAudioStream(stream_);
   stream_ = AudioStreamType{};
 }
-
-}
 #endif
-
-namespace afterhours {
 
 AH_DEF SoundType load_sound_from_samples(std::span<const float> samples,
                                          int sample_rate, int channels) {
