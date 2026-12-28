@@ -1218,19 +1218,13 @@ public:
         continue;
       const std::string_view middle(name.data() + target.size(),
                                     name.size() - target.size() - suffix.size());
-      const auto digits = [](std::string_view part) {
-        unsigned long value = 0;
-        return !part.empty() &&
-               std::from_chars(part.data(), part.data() + part.size(), value).ptr ==
-                   part.data() + part.size();
-      };
-      if (!middle.empty()) {
-        const size_t second_dot = middle.find('.', 1);
-        if (middle.front() != '.' || second_dot == std::string_view::npos ||
-            !digits(middle.substr(1, second_dot - 1)) ||
-            !digits(middle.substr(second_dot + 1)))
-          continue;
-      }
+      // One .pid.n tail, validated by the sweep's own parser.
+      if (!middle.empty() &&
+          (middle.front() != '.' ||
+           std::count(middle.begin(), middle.end(), '.') != 2 ||
+           temp_writer_pid(std::string_view(name).substr(
+               0, name.size() - suffix.size())) <= 0))
+        continue;
       std::error_code rm;
       if (fs::remove(it->path(), rm))
         removed++;
