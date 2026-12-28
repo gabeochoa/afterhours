@@ -5,6 +5,7 @@
 
 #define FMT_HEADER_ONLY
 #define AFTER_HOURS_USE_NONE
+#include <fmt/format.h>
 
 #include <afterhours/ah.h>
 #include <afterhours/src/plugins/e2e_testing/e2e_testing.h>

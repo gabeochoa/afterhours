@@ -4,7 +4,6 @@
 #include "ui_test_harness.h"
 
 #include <array>
-#include <format>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -37,7 +36,7 @@ struct SegmentedFixture {
     for (const auto &e : h.coll.get_entities())
       if (e && e->has<UIComponentDebug>() &&
           e->get<UIComponentDebug>().name() ==
-              std::format("segmented_control_segment_{}", i))
+              fmt::format("segmented_control_segment_{}", i))
         return e.get();
     return nullptr;
   }

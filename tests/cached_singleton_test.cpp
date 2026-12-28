@@ -3,6 +3,7 @@
 // lookup that get_singleton_cmp pays per call.
 
 #define FMT_HEADER_ONLY
+#include <fmt/format.h>
 
 #include <afterhours/src/core/cached_singleton.h>
 

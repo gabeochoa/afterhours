@@ -6,6 +6,7 @@
 // size for the wrong font and a memo that is too fine never hits.
 
 #define FMT_HEADER_ONLY
+#include <fmt/format.h>
 
 #include <afterhours/ah.h>
 #include <afterhours/src/measure_memo.h>

@@ -11,6 +11,7 @@
 // process — everything here shares the single call in main().
 
 #define FMT_HEADER_ONLY
+#include <fmt/format.h>
 
 // ui.h FIRST, deliberately: it is what apps include, and a header beneath it
 // that forgets an include only fails when nothing else pulled that include in

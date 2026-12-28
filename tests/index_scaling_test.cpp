@@ -11,6 +11,7 @@
 // changes.
 
 #define FMT_HEADER_ONLY
+#include <fmt/format.h>
 
 #include <afterhours/ah.h>
 

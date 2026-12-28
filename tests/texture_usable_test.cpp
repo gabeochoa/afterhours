@@ -2,6 +2,7 @@
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_NONE
 #define AFTERHOURS_STB_IMAGE_IMPLEMENTATION
+#include <fmt/format.h>
 #include <afterhours/ah.h>
 #else
 #include <afterhours/src/graphics.h>

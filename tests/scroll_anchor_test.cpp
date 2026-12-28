@@ -4,6 +4,7 @@
 // leaves the same pixel showing older content and the view appears to jump to
 // the top. Anchoring follows a pinned child instead.
 #define FMT_HEADER_ONLY
+#include <fmt/format.h>
 
 #include "ui_test_harness.h"
 

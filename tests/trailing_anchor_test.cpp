@@ -1,5 +1,6 @@
 #define FMT_HEADER_ONLY
 #define AFTER_HOURS_USE_NONE
+#include <fmt/format.h>
 #define AFTER_HOURS_REPLACE_LOGGING
 #include <cstdio>
 #include <format>

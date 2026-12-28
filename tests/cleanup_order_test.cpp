@@ -5,6 +5,7 @@
 // where Tab goes. Nothing removed a UI entity mid-session until the retirement
 // sweep, which is why swap-with-back went unnoticed.
 #define FMT_HEADER_ONLY
+#include <fmt/format.h>
 
 #include <afterhours/ah.h>
 
