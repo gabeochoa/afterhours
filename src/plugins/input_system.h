@@ -1741,6 +1741,25 @@ struct InputPlugin {
 };
 static_assert(InstallablePlugin<InputPlugin>);
 
+// Raylib's button is an enum, while the other backends wrap an int so the
+// variant doesn't have two int alternatives. These are templates because
+// a discarded if-constexpr branch still has to be valid outside one.
+template <typename Button = input::GamepadButton>
+int button_code(Button button) {
+    if constexpr (std::is_enum_v<Button>)
+        return static_cast<int>(button);
+    else
+        return button.value;
+}
+
+template <typename Button = input::GamepadButton>
+Button button_from_code(int code) {
+    if constexpr (std::is_enum_v<Button>)
+        return static_cast<Button>(code);
+    else
+        return Button(code);
+}
+
 namespace layered_input_detail {
 
 using LayerMapping = std::map<int, input::ValidInputs>;
@@ -1781,25 +1800,6 @@ bool contains(const std::vector<T> &values, const T &value) {
 template <typename T>
 void add_unique(std::vector<T> &values, const T &value) {
     if (!contains(values, value)) values.push_back(value);
-}
-
-// Raylib's button is an enum, while the other backends wrap an int so the
-// variant doesn't have two int alternatives. These are templates because
-// a discarded if-constexpr branch still has to be valid outside one.
-template <typename Button = input::GamepadButton>
-int button_code(Button button) {
-    if constexpr (std::is_enum_v<Button>)
-        return static_cast<int>(button);
-    else
-        return button.value;
-}
-
-template <typename Button = input::GamepadButton>
-Button button_from_code(int code) {
-    if constexpr (std::is_enum_v<Button>)
-        return static_cast<Button>(code);
-    else
-        return Button(code);
 }
 
 inline Control control_of(const input::AnyInput &binding) {
