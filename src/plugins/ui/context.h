@@ -734,13 +734,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       log_error("{}", problem);
   }
 
-  [[nodiscard]] bool value_up_pressed() {
-    return value_pressed("ValueUp");
-  }
-  [[nodiscard]] bool value_down_pressed() {
-    return value_pressed("ValueDown");
-  }
-
   [[nodiscard]] bool value_pressed(std::string_view name) {
     if (!has_value_action_pair() || !value_problems.empty())
       return false;

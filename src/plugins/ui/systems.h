@@ -1577,9 +1577,9 @@ struct HandleValueInput : SystemWithUIContext<ui::HasValueListener> {
         !context->has_focus(entity.id) || is_disabled(entity) ||
         !context->is_input_allowed(entity.id))
       return;
-    if (context->value_up_pressed())
+    if (context->value_pressed("ValueUp"))
       listener.cb(entity, 1);
-    else if (context->value_down_pressed())
+    else if (context->value_pressed("ValueDown"))
       listener.cb(entity, -1);
   }
 };
