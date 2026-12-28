@@ -443,6 +443,7 @@ inline void apply_motion_hook(Ctx &ctx, Entity &entity,
     if (!rc.rounded_corners.any())
       rc.set(std::bitset<4>().set());
     rc.set_radius_px(*mv.corner_radius);
+    rc.corner_radii.reset(); // or motion writes a value nothing reads
   }
   if (mv.background.has_value()) {
     auto &hc = entity.addComponentIfMissing<HasColor>(*mv.background);
