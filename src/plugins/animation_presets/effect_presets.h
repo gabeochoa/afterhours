@@ -82,7 +82,6 @@ struct EffectParams {
   float radius = 6.f;
   bool vertical = false;
   Vector2Type origin{0.5f, 0.5f};
-  float amount = 1.f;
   bool crossfade = false;
 };
 
@@ -123,7 +122,7 @@ inline EffectQuad effect_quad(const EffectPreset &e, RectangleType r, float p,
   };
   switch (e.id) {
   case EffectId::Shear: {
-    const float off = (p - 0.5f) * 0.5f * params.amount * (params.vertical ? r.height : r.width);
+    const float off = (p - 0.5f) * 0.5f * (params.vertical ? r.height : r.width);
     if (params.vertical) {
       q.corners[0].y += off; q.corners[3].y += off;
       q.corners[1].y -= off; q.corners[2].y -= off;
@@ -135,9 +134,9 @@ inline EffectQuad effect_quad(const EffectPreset &e, RectangleType r, float p,
   }
   case EffectId::Stretch:
     if (params.vertical)
-      scale_about({cx, cy}, 1.f - p * 0.25f * params.amount, 1.f + p * 0.5f * params.amount);
+      scale_about({cx, cy}, 1.f - p * 0.25f, 1.f + p * 0.5f);
     else
-      scale_about({cx, cy}, 1.f + p * 0.5f * params.amount, 1.f - p * 0.25f * params.amount);
+      scale_about({cx, cy}, 1.f + p * 0.5f, 1.f - p * 0.25f);
     break;
   case EffectId::Flip:
     if (params.vertical)
@@ -147,15 +146,15 @@ inline EffectQuad effect_quad(const EffectPreset &e, RectangleType r, float p,
     break;
   case EffectId::Tumble:
     for (Vector2Type &pt : q.corners)
-      pt = rotate(pt, {cx, cy}, p * 1.2f * params.amount);
+      pt = rotate(pt, {cx, cy}, p * 1.2f);
     scale_about({cx, cy}, 1.f, std::max(0.2f, std::cos(p * std::numbers::pi_v<float>)));
     break;
   case EffectId::Swing:
     for (Vector2Type &pt : q.corners)
-      pt = rotate(pt, {cx, params.origin.y == 0.5f ? r.y : cy}, (1.f - p) * -0.45f * params.amount);
+      pt = rotate(pt, {cx, params.origin.y == 0.5f ? r.y : cy}, (1.f - p) * -0.45f);
     break;
   case EffectId::Recede:
-    scale_about({cx, cy}, 1.f - p * 0.3f * params.amount, 1.f - p * 0.3f * params.amount);
+    scale_about({cx, cy}, 1.f - p * 0.3f, 1.f - p * 0.3f);
     q.opacity = 1.f - p * 0.75f;
     break;
   case EffectId::Emerge:
