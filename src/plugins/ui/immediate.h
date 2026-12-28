@@ -11,4 +11,5 @@
 #include "setting_row.h"
 #include "tree_view.h"
 #include "breadcrumbs.h"
+#include "line_gutter.h"
 #include "ui_decorators.h"

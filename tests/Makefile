@@ -65,6 +65,7 @@ ALL_TESTS := \
 	menu_panel_shadow_pixel_test \
 	sokol_weighted_runs_pixel_test \
 	prompt_bar_test \
+	line_gutter_test \
 	subtree_rotation_test \
 	window_events_test \
 	text_input_no_host_enum_test \
@@ -593,6 +594,7 @@ RAYLIB_TESTS := \
 	load_font_size_test \
 	glyph_packing_test \
 	prompt_bar_test \
+	line_gutter_test \
 	subtree_rotation_test \
 	font_unload_manager_test \
 	border_width_test \

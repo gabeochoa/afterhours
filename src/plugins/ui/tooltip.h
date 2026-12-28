@@ -7,6 +7,8 @@
 // dropdown uses, so a tooltip on an element near an edge turns to the other
 // side instead of going off screen.
 
+#include <bitset>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <vector>
@@ -37,9 +39,9 @@ struct HasTooltip : BaseComponent {
   HasTooltip() = default;
   HasTooltip(std::string t, float d, overlay::Placement p,
              std::optional<Size> fs = std::nullopt, float pad = 8.f,
-             float g = 4.f)
+             float g = 4.f, TooltipStyle s = {})
       : text(std::move(t)), delay(d), placement(p), font_size(fs),
-        padding(pad), gap(g) {}
+        padding(pad), gap(g), style(s) {}
 };
 
 // Which tooltip is up, and how long its element has been hovered. Singleton:
@@ -195,24 +197,36 @@ struct ResolvedTooltipStyle {
   std::optional<float> border_thickness;
 };
 
-// One place decides what a tooltip paints with. A field the caller left
-// unset reads the theme here and nowhere else, which is what makes an empty
-// TooltipStyle pixel-identical to the theme-only renderer it replaces.
-inline ResolvedTooltipStyle resolve_tooltip_style(const TooltipStyle &style,
+// The one place that decides tooltip paint: the widget's field, then the
+// theme's tooltip style, then what tooltips have always done. Nothing set
+// anywhere therefore paints exactly the theme-only tooltip this replaced.
+inline ResolvedTooltipStyle resolve_tooltip_style(const TooltipStyle &own,
                                                   const Theme &theme,
                                                   const RectangleType &box) {
+  const TooltipStyle &themed = theme.tooltip_style;
+  const auto pick = [](const auto &widget, const auto &fallback) {
+    return widget.has_value() ? widget : fallback;
+  };
   ResolvedTooltipStyle out;
-  out.roundness = resolve_roundness(
-      style.corner_radius.has_value() ? style.corner_radius
-                                      : theme.corner_radius,
-      theme.roundness, box);
-  out.segments = style.segments.value_or(theme.segments);
-  out.corners = style.rounded_corners.value_or(theme.rounded_corners);
-  out.background = style.background.value_or(theme.raised_surface());
-  out.text = style.text.value_or(
-      colors::auto_text_color(out.background, theme.font, theme.darkfont));
-  out.border = style.border.value_or(theme.subtle_border());
-  out.border_thickness = style.border_thickness;
+  out.background = pick(own.background, themed.background)
+                       .value_or(theme.raised_surface());
+  out.text = pick(own.text, themed.text)
+                 .value_or(colors::auto_text_color(out.background, theme.font,
+                                                   theme.darkfont));
+  out.border =
+      pick(own.border, themed.border).value_or(theme.subtle_border());
+  out.border_thickness = pick(own.border_thickness, themed.border_thickness);
+  out.segments = pick(own.segments, themed.segments).value_or(theme.segments);
+
+  const auto mask = pick(own.rounded_corners, themed.rounded_corners);
+  if (const auto radius = pick(own.corner_radius, themed.corner_radius)) {
+    const float px = std::isfinite(*radius) ? std::max(0.f, *radius) : 0.f;
+    out.roundness = resolve_roundness(px, 0.f, box);
+    out.corners = mask.value_or(std::bitset<4>().set());
+  } else {
+    out.roundness = resolve_roundness(theme.corner_radius, theme.roundness, box);
+    out.corners = mask.value_or(theme.rounded_corners);
+  }
   return out;
 }
 
@@ -283,10 +297,9 @@ struct RenderTooltip : System<UIContext<InputAction>> {
                        static_cast<int>(std::max(0.f, w - padding * 2.f)),
                        static_cast<int>(std::max(0.f, h - padding * 2.f)));
     float y = box.y + padding;
-    const auto foreground = paint.text;
     for (const auto &line : lines) {
       draw_text_ex(font, line.c_str(), Vector2Type{box.x + padding, y},
-                   font_size, 1.f, foreground);
+                   font_size, 1.f, paint.text);
       y += line_height;
     }
     end_scissor_mode();

@@ -338,7 +338,8 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
           !config.tooltip_text.empty(),
           pseudo_localize(config.tooltip_text, pseudo), config.tooltip_delay,
           config.tooltip_placement, config.tooltip_font_size,
-          config.tooltip_padding, config.tooltip_gap)) {
+          config.tooltip_padding, config.tooltip_gap,
+          config.tooltip_style.value_or(TooltipStyle{}))) {
     tip->text = pseudo_localize(config.tooltip_text, pseudo);
     tip->delay = config.tooltip_delay;
     tip->placement = config.tooltip_placement;

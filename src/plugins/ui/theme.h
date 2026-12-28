@@ -335,6 +335,37 @@ struct FontSizing {
 
 using FontSize = FontSizing::Tier;
 
+// How a tooltip is painted. Every field resolves on its own: the widget's,
+// then Theme::tooltip_style, then what tooltips always did. An empty style
+// everywhere is exactly the old tooltip. Sizes are pixels, like
+// Theme::corner_radius.
+//
+// A word processor sets square, pale-yellow tooltips on its theme once. A
+// marker that needs its own paint sets it through
+// ComponentConfig::with_tooltip_style, and the fields it leaves alone still
+// come from the theme, so it doesn't have to rewrite the theme radius after
+// building its tabs just to round the tooltips.
+struct TooltipStyle {
+  // 0 is square. Setting a radius turns every corner on unless
+  // rounded_corners says otherwise, so a theme with corners off can't
+  // quietly veto it. A non-finite radius is square.
+  std::optional<float> corner_radius;
+  std::optional<std::bitset<4>> rounded_corners;
+  std::optional<int> segments;
+  std::optional<Color> background;
+  // Unset picks readable text against the resolved background, so changing
+  // only the background can't strand dark text on a dark tooltip.
+  std::optional<Color> text;
+  std::optional<Color> border;
+  // Unset keeps the hairline outline. 0 draws no border at all.
+  std::optional<float> border_thickness;
+
+  bool empty() const {
+    return !corner_radius && !rounded_corners && !segments && !background &&
+           !text && !border && !border_thickness;
+  }
+};
+
 struct Theme {
   enum struct Usage {
     Font,
@@ -400,6 +431,9 @@ struct Theme {
   std::optional<Color> border_muted;
   std::optional<Color> surface_raised;
   float panel_corner_radius = 12.f;
+  // Empty by default: tooltips keep the raised surface, automatic text,
+  // subtle border and theme corners they have always had.
+  TooltipStyle tooltip_style;
 
   float divider_min_hit_thickness = 12.f;
 
@@ -746,6 +780,13 @@ public:
   Builder &with_roundness(float r) {
     theme_.roundness = r;
     theme_.corner_radius.reset();
+    return *this;
+  }
+
+  // Tooltip paint for the whole theme. Fields left unset keep resolving
+  // the way they did before TooltipStyle existed.
+  Builder &with_tooltip_style(const TooltipStyle &style) {
+    theme_.tooltip_style = style;
     return *this;
   }
 
