@@ -1441,8 +1441,8 @@ struct HandleScrollToCommand : System<PendingE2ECommand> {
                              pos[0]));
         return;
       }
-      const long long index =
-          terminal::Arguments(pos).get<long long>(1).value_or(-1);
+      const auto parsed_index = terminal::Arguments(pos).get<long long>(1);
+      const long long index = parsed_index ? *parsed_index : -1;
       const size_t count = entity.get<ui::HasVirtualListIndex>().row_count;
       if (index < 0 || static_cast<size_t>(index) >= count) {
         cmd.fail(std::format("scroll_to_row: '{}' has {} rows, no row {}",
