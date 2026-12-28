@@ -88,7 +88,7 @@ and the installed Emscripten header.
   plugin even though its mixer can play sound. Keep the backend-specific pan
   conversion. Extend the shared `tests/audio_engine_test.cpp` so it drives
   the plugin and drives the sokol mixer buffer, not only the wrappers.
-- [ ] Define sokol `graphics::take_screenshot`. The public call references
+- [x] Define sokol `graphics::take_screenshot`. The public call references
   `metal_take_screenshot`, which doesn't exist, so calling it fails to link.
   Headless capture already knows how to read the offscreen canvas. A
   windowed swapchain may still need an honest warning and a render-texture
