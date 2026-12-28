@@ -110,7 +110,7 @@ TEST(custom_panel_keeps_modal_lifecycle_and_focus_restore) {
   auto action = button(h.context(), mk(panel.ent(), 1), ComponentConfig{}.with_label("Close"));
   h.context().set_focus(action.ent().id);
   panel.cmp().children.clear();
-  CHECK(modal::detail::is_entity_in_tree(panel.ent().id, action.ent().id));
+  CHECK(ui::is_entity_in_tree(panel.ent().id, action.ent().id));
   open = false;
   h.begin_frame();
   emit();
