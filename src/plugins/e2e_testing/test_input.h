@@ -94,25 +94,12 @@ template <HasPosition T> inline void set_mouse_position(const T &pos) {
   set_mouse_position(static_cast<float>(pos.x), static_cast<float>(pos.y));
 }
 
-// Simulate mouse press (auto-releases after press_frames expires)
 inline void simulate_mouse_press() {
-  auto &m = input_injector::detail::mouse;
-  m.left_down = true;
-  m.just_pressed = true;
-  m.press_read = false;
-  m.press_frames = 1;
-  m.auto_release = true;
-  m.active = true;
+  input_injector::press_mouse_button(0, true);
 }
 
-// Simulate mouse release
 inline void simulate_mouse_release() {
-  auto &m = input_injector::detail::mouse;
-  m.left_down = false;
-  m.just_released = true;
-  m.press_frames = 0;
-  m.auto_release = false;
-  m.active = true;
+  input_injector::set_mouse_button_down(0, false);
 }
 
 // Click at position (press + release on next frame)
@@ -121,53 +108,45 @@ inline void simulate_click(float x, float y) {
   simulate_mouse_press();
 }
 
+inline void set_left_button_down(bool down) {
+  input_injector::set_mouse_button_down(0, down);
+}
+inline void set_right_button_down(bool down) {
+  input_injector::set_mouse_button_down(1, down);
+}
+inline void set_middle_button_down(bool down) {
+  input_injector::set_mouse_button_down(2, down);
+}
+
+inline void simulate_mouse_wheel(
+    float dx, float dy, WheelDeltaKind kind = WheelDeltaKind::Notched) {
+  input_injector::set_mouse_wheel(dx, dy, kind);
+}
+
+inline input_injector::MouseSnapshot injected_mouse_state() {
+  return input_injector::peek_mouse_state();
+}
+
 // Secondary click. Held for one frame then released by reset_frame, same as
 // the left button, so the UI sees a clean down-then-up transition.
 inline void simulate_right_click(float x, float y) {
   set_mouse_position(x, y);
-  auto &m = input_injector::detail::mouse;
-  m.active = true;
-  m.right_down = true;
-  m.right_just_pressed = true;
-  m.right_press_read = false;
-  m.press_frames = 1;
-  m.auto_release = true;
-}
-
-inline void set_right_button_down(bool down) {
-  input_injector::set_right_button_down(down);
+  input_injector::press_mouse_button(1, true);
 }
 
 inline void simulate_right_press(float x, float y) {
   set_mouse_position(x, y);
-  auto &m = input_injector::detail::mouse;
-  m.right_down = true;
-  m.right_just_pressed = true;
-  m.right_press_read = false;
-  m.press_frames = 1;
-  m.auto_release = false;
-  m.active = true;
+  input_injector::set_mouse_button_down(1, true);
 }
 
 inline void simulate_right_release() {
-  auto &m = input_injector::detail::mouse;
-  m.right_down = false;
-  m.right_just_released = true;
-  m.press_frames = 0;
-  m.auto_release = false;
-  m.active = true;
+  input_injector::set_mouse_button_down(1, false);
 }
 
 // Middle click. Same one-frame hold and auto-release as the other two.
 inline void simulate_middle_click(float x, float y) {
   set_mouse_position(x, y);
-  auto &m = input_injector::detail::mouse;
-  m.active = true;
-  m.middle_down = true;
-  m.middle_just_pressed = true;
-  m.middle_press_read = false;
-  m.press_frames = 1;
-  m.auto_release = true;
+  input_injector::press_mouse_button(2, true);
 }
 
 // Reset per-frame state
@@ -175,59 +154,37 @@ inline void reset_frame() {
   detail::key_consumed = false;
   detail::char_consumed = false;
 
-  // Save press_frames before injector reset clears flags
   auto &m = input_injector::detail::mouse;
-  int pf = m.press_frames;
-  const bool press_seen = m.press_read;
-  const bool middle_press_seen = m.middle_press_read;
-  const bool right_press_seen = m.right_press_read;
-  if (m.just_pressed && !press_seen && !(pf > 0 && m.left_down))
-    input_injector::detail::note_unread_press("left mouse button");
-  if (m.right_just_pressed && !right_press_seen && !(pf > 0 && m.right_down))
-    input_injector::detail::note_unread_press("right mouse button");
-  if (m.middle_just_pressed && !middle_press_seen &&
-      !(pf > 0 && m.middle_down))
-    input_injector::detail::note_unread_press("middle mouse button");
-  m.press_read = false;
-  m.middle_press_read = false;
-  m.right_press_read = false;
+  static constexpr const char *button_names[3] = {
+      "left mouse button", "right mouse button", "middle mouse button"};
+  struct ButtonFrame {
+    int press_frames;
+    bool press_seen;
+    bool press_edge;
+  };
+  ButtonFrame frames[3];
+  for (int button = 0; button < 3; ++button) {
+    frames[button] = {m.press_frames[button], m.press_read_flag(button),
+                      m.pressed_flag(button)};
+    if (m.pressed_flag(button) && !frames[button].press_seen &&
+        !(frames[button].press_frames > 0 && m.down_flag(button)))
+      input_injector::detail::note_unread_press(button_names[button]);
+    m.press_read_flag(button) = false;
+  }
 
-  // Clears just_pressed/just_released unconditionally
   input_injector::reset_frame();
 
-  // Restore just_pressed if we still have press frames remaining
-  // (simulate_mouse_press sets press_frames=1, so just_pressed survives
-  // one reset_frame call after the injection frame)
-  // Either button holds the press open. Gating this on left_down alone left a
-  // right-click held down forever -- press_frames never decremented and
-  // right_down never cleared -- so every later script in the run saw a stuck
-  // secondary button.
-  const bool any_down = m.left_down || m.right_down || m.middle_down;
-  if (pf > 0 && any_down) {
-    m.press_frames = pf - 1;
-    // Only re-raise the edge if nothing read it on the frame just ended. The
-    // window exists for readers that run before the injecting command; holding
-    // it open past an actual read made one `click` fire a cycling handler
-    // twice, and the button stays down either way.
-    m.just_pressed |= m.left_down && !press_seen;
-    m.middle_just_pressed |= m.middle_down && !middle_press_seen;
-    m.right_just_pressed |= m.right_down && !right_press_seen;
-  } else if (m.auto_release && any_down) {
-    // Auto-release: simulate_click/simulate_mouse_press set auto_release
-    // and press_frames=1. Once press_frames expires, release the button
-    // so subsequent clicks see a clean down-transition and produce
-    // just_pressed=true in the UI system.
-    // just_released is the LEFT button's flag; setting it for a right-only
-    // press would fake a left click that never happened. Each button gets
-    // its own release edge instead.
-    m.just_released |= m.left_down;
-    m.right_just_released |= m.right_down;
-    m.middle_just_released |= m.middle_down;
-    m.left_down = false;
-    m.right_down = false;
-    m.middle_down = false;
-    m.auto_release = false;
-    m.press_frames = 0;
+  for (int button = 0; button < 3; ++button) {
+    if (frames[button].press_frames > 0 && m.down_flag(button)) {
+      m.press_frames[button] = frames[button].press_frames - 1;
+      m.pressed_flag(button) =
+          frames[button].press_edge && !frames[button].press_seen;
+    } else if (m.auto_release[button] && m.down_flag(button)) {
+      m.released_flag(button) = true;
+      m.down_flag(button) = false;
+      m.auto_release[button] = false;
+      m.press_frames[button] = 0;
+    }
   }
 }
 

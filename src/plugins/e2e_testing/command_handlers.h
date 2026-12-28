@@ -245,15 +245,7 @@ struct HandleMiddleDownCommand : System<PendingE2ECommand> {
         auto [sw, sh] = e2e_screen_size();
         test_input::set_mouse_position(cmd.coord_arg(0, sw),
                                        cmd.coord_arg(1, sh));
-        auto &m = input_injector::detail::mouse;
-        m.middle_down = true;
-        m.middle_just_pressed = true;
-        m.middle_press_read = false;
-        m.press_frames = 1;
-        // Held until middle_up, so the same sticky-auto_release trap that
-        // mouse_down documents applies here.
-        m.auto_release = false;
-        m.active = true;
+        test_input::set_middle_button_down(true);
         cmd.consume();
     }
 };
@@ -262,11 +254,7 @@ struct HandleMiddleUpCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
         if (cmd.is_consumed() || !cmd.is("middle_up")) return;
-        auto &m = input_injector::detail::mouse;
-        m.middle_down = false;
-        m.press_frames = 0;
-        m.auto_release = false;
-        m.active = true;
+        test_input::set_middle_button_down(false);
         cmd.consume();
     }
 };
@@ -431,19 +419,7 @@ struct HandleMouseMoveCommand : System<PendingE2ECommand> {
 
 inline void press_mouse_at(float x, float y) {
     test_input::set_mouse_position(x, y);
-    auto &m = input_injector::detail::mouse;
-    m.left_down = true;
-    m.just_pressed = true;
-    m.press_read = false;
-    // One-frame window, like click: a system that runs before this
-    // handler still sees the press edge next frame if nothing read it.
-    m.press_frames = 1;
-    // mouse_down means HELD until mouse_up. auto_release is sticky global
-    // state -- any earlier click() leaves it set, and reset_frame would
-    // then let go of the button on the very next frame, so nothing could
-    // be dragged.
-    m.auto_release = false;
-    m.active = true;
+    test_input::set_left_button_down(true);
 }
 
 // Handle 'mouse_down x y' command - press mouse at position (no release).
