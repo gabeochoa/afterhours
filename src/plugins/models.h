@@ -160,6 +160,24 @@ inline void set_model_shader(ModelType &model, ShaderType shader) {
     model.materials[i].shader = shader;
 }
 
+enum struct LodDither { Off = 0, In = 1, Out = 2 };
+
+namespace detail_models {
+inline const char *LOD_DITHER_GLSL = R"(
+uniform int lodDither;
+float lod_bayer() {
+  int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+  int x = int(gl_FragCoord.x) % 4;
+  int y = int(gl_FragCoord.y) % 4;
+  return (float(m[y * 4 + x]) + 0.5) / 16.0;
+}
+void lod_discard_dithered(float t) {
+  if (lodDither == 1 && lod_bayer() >= t) discard;
+  if (lodDither == 2 && lod_bayer() < t) discard;
+}
+)";
+}
+
 // raylib's default shader has no per-instance transform, so
 // draw_model_instanced needs this one (or any shader reading the
 // instanceTransform attribute). Unlit, diffuse texture times colour, the same
@@ -179,15 +197,20 @@ void main() {
   fragTint = instanceTint;
   gl_Position = mvp * instanceTransform * vec4(vertexPosition, 1.0);
 })";
-  const char *fs = R"(#version 330
+  std::string fs = std::string(R"(#version 330
 in vec2 fragTexCoord;
 in vec4 fragTint;
 uniform sampler2D texture0;
 uniform vec4 colDiffuse;
 out vec4 finalColor;
-void main() { finalColor = texture(texture0, fragTexCoord) * colDiffuse * fragTint; })";
+)") + detail_models::LOD_DITHER_GLSL + R"(
+void main() {
+  lod_discard_dithered(fragTint.a);
+  vec4 tint = vec4(fragTint.rgb, lodDither == 0 ? fragTint.a : 1.0);
+  finalColor = texture(texture0, fragTexCoord) * colDiffuse * tint;
+})";
   ShaderType shader = graphics::load_shader_from_memory_named(
-      "afterhours.instancing_shader", vs, fs);
+      "afterhours.instancing_shader", vs, fs.c_str());
   // raylib 5.5 looks the instance attribute up under MATRIX_MODEL; 5.6 moves
   // it to raylib::SHADER_LOC_VERTEX_INSTANCE_TX. A compile failure comes
   // back with no location table at all, so don't write through it.
@@ -195,6 +218,14 @@ void main() { finalColor = texture(texture0, fragTexCoord) * colDiffuse * fragTi
     shader.locs[raylib::SHADER_LOC_MATRIX_MODEL] =
         raylib::GetShaderLocationAttrib(shader, "instanceTransform");
   return shader;
+}
+
+inline bool set_lod_dither(ShaderType shader, LodDither mode) {
+  int loc = raylib::GetShaderLocation(shader, "lodDither");
+  if (loc < 0) return false;
+  int v = static_cast<int>(mode);
+  raylib::SetShaderValue(shader, loc, &v, raylib::SHADER_UNIFORM_INT);
+  return true;
 }
 
 // A shader for draw_model that lights each pixel with `lighting` (see
