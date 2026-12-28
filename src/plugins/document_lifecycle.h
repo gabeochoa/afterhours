@@ -133,8 +133,6 @@ public:
   [[nodiscard]] const std::vector<std::filesystem::path> &paths() const {
     return entries;
   }
-  void clear() { entries.clear(); }
-
   // Explicit: an unmounted disk isn't gone for good.
   std::size_t prune_missing() {
     const std::size_t before = entries.size();
@@ -248,9 +246,7 @@ list_snapshots(const std::filesystem::path &base,
   std::vector<DocumentSnapshot> out;
   for (const auto &known :
        detail::document_scan_snapshots(snapshot_dir(base, document_id))) {
-    std::ifstream in(known.path, std::ios::binary);
-    const std::string text((std::istreambuf_iterator<char>(in)),
-                           std::istreambuf_iterator<char>());
+    const std::string text = files::read_string(known.path).value_or("");
     DocumentSnapshot snapshot{known.path.stem().string(), known.path,
                               text.size(), 0};
     bool in_word = false;
@@ -265,12 +261,7 @@ list_snapshots(const std::filesystem::path &base,
 
 inline std::optional<std::string>
 read_snapshot(const std::filesystem::path &path) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in)
-    return std::nullopt;
-  std::string text((std::istreambuf_iterator<char>(in)),
-                   std::istreambuf_iterator<char>());
-  return in.bad() ? std::nullopt : std::optional(std::move(text));
+  return files::read_string(path);
 }
 
 inline bool write_recovery(const std::filesystem::path &path,
