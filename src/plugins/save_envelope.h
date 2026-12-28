@@ -3,80 +3,17 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "../base64.h"
 #include "../core/hash.h"
+#include "../core/string_helpers.h"
 
 namespace afterhours::saves {
-
-namespace detail {
-inline constexpr std::string_view BASE64_ALPHABET =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-}
-
-inline std::string base64_encode(std::string_view data) {
-  constexpr std::string_view ALPHABET = detail::BASE64_ALPHABET;
-  std::string out;
-  out.reserve((data.size() + 2) / 3 * 4);
-  for (std::size_t i = 0; i < data.size(); i += 3) {
-    const std::size_t remain = data.size() - i;
-    std::uint32_t v =
-        static_cast<std::uint32_t>(static_cast<unsigned char>(data[i])) << 16;
-    if (remain > 1)
-      v |= static_cast<std::uint32_t>(static_cast<unsigned char>(data[i + 1]))
-           << 8;
-    if (remain > 2)
-      v |= static_cast<unsigned char>(data[i + 2]);
-    out.push_back(ALPHABET[(v >> 18) & 63]);
-    out.push_back(ALPHABET[(v >> 12) & 63]);
-    out.push_back(remain > 1 ? ALPHABET[(v >> 6) & 63] : '=');
-    out.push_back(remain > 2 ? ALPHABET[v & 63] : '=');
-  }
-  return out;
-}
-
-// Whitespace ignored: pasted, line-wrapped copies decode.
-inline std::optional<std::string> base64_decode(std::string_view text) {
-  std::string cleaned;
-  cleaned.reserve(text.size());
-  for (char c : text)
-    if (c != ' ' && c != '\n' && c != '\r' && c != '\t')
-      cleaned.push_back(c);
-  if (cleaned.empty())
-    return std::string{};
-  if (cleaned.size() % 4 != 0)
-    return std::nullopt;
-  std::string out;
-  out.reserve(cleaned.size() / 4 * 3);
-  for (std::size_t i = 0; i < cleaned.size(); i += 4) {
-    const bool last = i + 4 == cleaned.size();
-    const int pad = cleaned[i + 3] == '=' ? (cleaned[i + 2] == '=' ? 2 : 1) : 0;
-    if ((pad > 0 && !last) || cleaned[i] == '=' || cleaned[i + 1] == '=' ||
-        (pad == 0 && cleaned[i + 2] == '='))
-      return std::nullopt;
-    std::uint32_t v = 0;
-    for (int k = 0; k < 4; k++) {
-      const char c = cleaned[i + static_cast<std::size_t>(k)];
-      const std::size_t value =
-          c == '=' ? 0 : detail::BASE64_ALPHABET.find(c);
-      if (value == std::string_view::npos)
-        return std::nullopt;
-      v = (v << 6) | static_cast<std::uint32_t>(value);
-    }
-    // Padding bits must be zero, or two spellings decode alike.
-    if ((pad == 1 && (v & 0xFF) != 0) || (pad == 2 && (v & 0xFFFF) != 0))
-      return std::nullopt;
-    out.push_back(static_cast<char>((v >> 16) & 0xFF));
-    if (pad < 2)
-      out.push_back(static_cast<char>((v >> 8) & 0xFF));
-    if (pad < 1)
-      out.push_back(static_cast<char>(v & 0xFF));
-  }
-  return out;
-}
 
 enum class EnvelopeStatus { Ok, Malformed, BadChecksum, UnsupportedVersion };
 
@@ -96,27 +33,16 @@ namespace detail {
 inline std::uint64_t envelope_checksum(std::int64_t written_at,
                                        std::string_view payload) {
   std::uint64_t hash = CORE_HASH_OFFSET_BASIS;
-  auto feed = [&hash](std::string_view bytes) {
-    for (unsigned char c : bytes) {
-      hash ^= c;
-      hash *= CORE_HASH_PRIME;
-    }
+  const auto feed = [&hash](std::string_view bytes) {
+    hash = core_hash_update(
+        hash, {reinterpret_cast<const std::uint8_t *>(bytes.data()),
+               bytes.size()});
   };
   feed("afterhours-save/1\n");
   feed(std::to_string(written_at));
   feed("\n");
   feed(payload);
   return hash;
-}
-
-inline std::string hex64(std::uint64_t value) {
-  static constexpr std::string_view DIGITS = "0123456789abcdef";
-  std::string out(16, '0');
-  for (int i = 15; i >= 0; i--) {
-    out[static_cast<std::size_t>(i)] = DIGITS[value & 0xF];
-    value >>= 4;
-  }
-  return out;
 }
 
 template <typename T>
@@ -131,12 +57,6 @@ std::optional<T> parse_number(std::string_view text, int base = 10) {
   return value;
 }
 
-inline std::string_view trim(std::string_view text) {
-  const std::size_t first = text.find_first_not_of(" \t\r\n");
-  if (first == std::string_view::npos)
-    return {};
-  return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
-}
 }
 
 // One copy-pasteable line: afterhours-save/1 <written-at> <checksum> <base64>
@@ -145,21 +65,21 @@ inline std::string encode_envelope(std::string_view payload,
   std::string out = "afterhours-save/1 ";
   out += std::to_string(written_at);
   out += ' ';
-  out += detail::hex64(detail::envelope_checksum(written_at, payload));
+  out += std::format("{:016x}", detail::envelope_checksum(written_at, payload));
   out += ' ';
   out += payload.empty() ? "-" : base64_encode(payload);
   return out;
 }
 
 inline EnvelopeResult decode_envelope(std::string_view text) {
-  text = detail::trim(text);
+  text = trim(text);
   std::string_view fields[3];
   for (auto &field : fields) {
     const std::size_t at = text.find_first_of(" \t\r\n");
     if (at == std::string_view::npos)
       return {};
     field = text.substr(0, at);
-    text = detail::trim(text.substr(at));
+    text = trim(text.substr(at));
   }
   if (text.empty())
     return {};
