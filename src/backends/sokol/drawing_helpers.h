@@ -82,7 +82,7 @@ inline bool draw_text_with_colour(FONScontext *ctx, int fid,
       const float qy = baseline + glyph.top * scale;
       const float qw = static_cast<float>(glyph.slot.width) * scale;
       const float qh = static_cast<float>(glyph.slot.height) * scale;
-      constexpr float page = static_cast<float>(color_glyph::kPageSize);
+      constexpr float page = static_cast<float>(color_glyph::PAGE_SIZE);
       const float u0 = static_cast<float>(glyph.slot.x) / page;
       const float v0 = static_cast<float>(glyph.slot.y) / page;
       const float u1 =

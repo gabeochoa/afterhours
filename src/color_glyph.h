@@ -212,7 +212,7 @@ inline std::vector<Segment> segment(std::string_view text) {
 }
 
 // Pages never grow or move: queued quads already hold UVs into them.
-inline constexpr int kPageSize = 1024;
+inline constexpr int PAGE_SIZE = 1024;
 
 struct Slot {
   int page = -1;
@@ -253,32 +253,32 @@ inline State &state() {
 }
 
 inline std::optional<Slot> place(State &s, const Raster &r) {
-  if (r.width <= 0 || r.height <= 0 || r.width + 2 > kPageSize ||
-      r.height + 2 > kPageSize ||
+  if (r.width <= 0 || r.height <= 0 || r.width + 2 > PAGE_SIZE ||
+      r.height + 2 > PAGE_SIZE ||
       r.rgba.size() !=
           static_cast<std::size_t>(r.width) * static_cast<std::size_t>(r.height) * 4)
     return std::nullopt;
   const auto fresh_page = [&s] {
     Page p;
-    p.rgba.assign(static_cast<std::size_t>(kPageSize) * kPageSize * 4, 0);
+    p.rgba.assign(static_cast<std::size_t>(PAGE_SIZE) * PAGE_SIZE * 4, 0);
     s.pages.push_back(std::move(p));
   };
   if (s.pages.empty())
     fresh_page();
-  if (s.pages.back().shelf_x + r.width + 1 > kPageSize) {
+  if (s.pages.back().shelf_x + r.width + 1 > PAGE_SIZE) {
     Page &p = s.pages.back();
     p.shelf_y += p.shelf_height + 1;
     p.shelf_x = 1;
     p.shelf_height = 0;
   }
-  if (s.pages.back().shelf_y + r.height + 1 > kPageSize)
+  if (s.pages.back().shelf_y + r.height + 1 > PAGE_SIZE)
     fresh_page();
   Page &p = s.pages.back();
   Slot slot{static_cast<int>(s.pages.size()) - 1, p.shelf_x, p.shelf_y,
             r.width, r.height};
   for (int y = 0; y < r.height; y++) {
     const std::size_t dst =
-        (static_cast<std::size_t>(slot.y + y) * kPageSize + slot.x) * 4;
+        (static_cast<std::size_t>(slot.y + y) * PAGE_SIZE + slot.x) * 4;
     const std::size_t src = static_cast<std::size_t>(y) * r.width * 4;
     std::copy_n(r.rgba.begin() + static_cast<std::ptrdiff_t>(src),
                 static_cast<std::size_t>(r.width) * 4,

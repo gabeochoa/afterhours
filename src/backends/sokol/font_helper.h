@@ -510,46 +510,43 @@ struct ColorAtlasPage {
   std::uint32_t updated_frame = ~0u;
 };
 
-inline std::vector<ColorAtlasPage> &color_atlas_gpu_pages() {
-  static std::vector<ColorAtlasPage> pages;
-  return pages;
-}
-inline std::uint64_t &color_atlas_gpu_generation() {
-  static std::uint64_t generation = 0;
-  return generation;
-}
-inline sg_sampler &color_atlas_gpu_sampler() {
-  static sg_sampler sampler{};
-  return sampler;
+struct ColorAtlasGpu {
+  std::vector<ColorAtlasPage> pages;
+  std::uint64_t generation = 0;
+  sg_sampler sampler{};
+};
+inline ColorAtlasGpu &color_atlas_gpu() {
+  static ColorAtlasGpu gpu;
+  return gpu;
 }
 
 inline void color_atlas_release_gpu() {
   if (sg_isvalid()) {
-    for (ColorAtlasPage &page : color_atlas_gpu_pages()) {
+    for (ColorAtlasPage &page : color_atlas_gpu().pages) {
       if (page.view.id)
         sg_destroy_view(page.view);
       if (page.image.id)
         sg_destroy_image(page.image);
     }
-    if (color_atlas_gpu_sampler().id)
-      sg_destroy_sampler(color_atlas_gpu_sampler());
+    if (color_atlas_gpu().sampler.id)
+      sg_destroy_sampler(color_atlas_gpu().sampler);
   }
-  color_atlas_gpu_pages().clear();
-  color_atlas_gpu_sampler() = {};
+  color_atlas_gpu().pages.clear();
+  color_atlas_gpu().sampler = {};
   for (color_glyph::Page &page : color_glyph::pages())
     page.dirty = true;
 }
 
 inline void color_atlas_sync_generation() {
-  if (color_atlas_gpu_generation() == color_glyph::generation())
+  if (color_atlas_gpu().generation == color_glyph::generation())
     return;
   color_atlas_release_gpu();
-  color_atlas_gpu_generation() = color_glyph::generation();
+  color_atlas_gpu().generation = color_glyph::generation();
 }
 
 inline sg_view color_atlas_view(int page) {
   color_atlas_sync_generation();
-  auto &gpu = color_atlas_gpu_pages();
+  auto &gpu = color_atlas_gpu().pages;
   if (!sg_isvalid() || page < 0 ||
       page >= static_cast<int>(color_glyph::pages().size()))
     return {};
@@ -560,8 +557,8 @@ inline sg_view color_atlas_view(int page) {
     return entry.view;
   sg_image_desc desc{};
   desc.usage.dynamic_update = true;
-  desc.width = color_glyph::kPageSize;
-  desc.height = color_glyph::kPageSize;
+  desc.width = color_glyph::PAGE_SIZE;
+  desc.height = color_glyph::PAGE_SIZE;
   desc.pixel_format = SG_PIXELFORMAT_RGBA8;
   desc.num_mipmaps = 1;
   desc.label = "color-glyph-atlas";
@@ -581,7 +578,7 @@ inline sg_view color_atlas_view(int page) {
 }
 
 inline sg_sampler color_atlas_sampler() {
-  sg_sampler &sampler = color_atlas_gpu_sampler();
+  sg_sampler &sampler = color_atlas_gpu().sampler;
   if (!sampler.id && sg_isvalid()) {
     sg_sampler_desc desc{};
     desc.min_filter = SG_FILTER_LINEAR;
@@ -603,7 +600,7 @@ inline void flush_color_glyph_atlas() {
   for (std::size_t i = 0; i < pages.size(); i++) {
     if (!pages[i].dirty || !color_atlas_view(static_cast<int>(i)).id)
       continue;
-    ColorAtlasPage &entry = color_atlas_gpu_pages()[i];
+    ColorAtlasPage &entry = color_atlas_gpu().pages[i];
     if (entry.updated_frame == g_frame_index)
       continue;
     sg_image_data data{};

@@ -115,7 +115,7 @@ static void atlas() {
     }
   CHECK(!overlap);
   for (const cg::Slot &s : slots)
-    CHECK(s.x + s.width <= cg::kPageSize && s.y + s.height <= cg::kPageSize);
+    CHECK(s.x + s.width <= cg::PAGE_SIZE && s.y + s.height <= cg::PAGE_SIZE);
   CHECK(cg::glyph_for("a-cluster", 32.f)->slot.page == 0);
 
   cg::set_provider([](std::string_view, float) -> std::optional<cg::Raster> {
