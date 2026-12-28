@@ -11,6 +11,7 @@
 #include <optional>
 
 #include "../../byte_cache.h"
+#include "../../core/hash.h"
 #include "../../developer.h"
 #include "../../ecs.h"
 
@@ -258,47 +259,30 @@ public:
   };
 
   std::optional<Answer> lookup(const Question &q) {
-    const auto it = index_.find(hash_of(q));
-    if (it == index_.end() || !same(it->second->question, q))
+    const Entry *entry = cache_.get(hash_of(q));
+    if (!entry || !same(entry->question, q))
       return std::nullopt;
-    lru_.splice(lru_.begin(), lru_, it->second);
     hits_++;
-    return it->second->answer;
+    return entry->answer;
   }
 
   void store(const Question &q, Answer answer) {
-    const uint64_t hash = hash_of(q);
-    if (const auto dup = index_.find(hash); dup != index_.end()) {
-      lru_.erase(dup->second);
-      index_.erase(dup);
-    }
-    while (index_.size() >= MAX_ENTRIES) {
-      index_.erase(lru_.back().hash);
-      lru_.pop_back();
-    }
-    lru_.push_front(Entry{hash,
-                          Owned{std::string(q.text), std::string(q.font_name),
-                                q.max_width, q.max_height, q.extra_spacing,
-                                q.scale_x, q.backend_scale, q.overflow,
-                                q.generation},
-                          answer});
-    index_[hash] = lru_.begin();
+    cache_.put(hash_of(q),
+               Entry{Owned{std::string(q.text), std::string(q.font_name),
+                           q.max_width, q.max_height, q.extra_spacing,
+                           q.scale_x, q.backend_scale, q.overflow,
+                           q.generation},
+                     answer});
   }
 
   size_t invalidate_font(std::string_view font_name) {
-    return std::erase_if(lru_, [&](const Entry &entry) {
-      if (entry.question.font_name != font_name)
-        return false;
-      index_.erase(entry.hash);
-      return true;
+    return cache_.erase_if([&](uint64_t, const Entry &entry) {
+      return entry.question.font_name == font_name;
     });
   }
 
-  void clear() {
-    lru_.clear();
-    index_.clear();
-  }
-  [[nodiscard]] size_t size() const { return index_.size(); }
+  void clear() { cache_.clear(); }
+  [[nodiscard]] size_t size() const { return cache_.size(); }
   [[nodiscard]] uint64_t hits() const { return hits_; }
 
 private:
@@ -310,7 +294,6 @@ private:
     uint64_t generation;
   };
   struct Entry {
-    uint64_t hash;
     Owned question;
     Answer answer;
   };
@@ -324,10 +307,10 @@ private:
            a.generation == q.generation;
   }
   static uint64_t hash_of(const Question &q) {
-    uint64_t h = 14695981039346656037ULL;
+    uint64_t h = CORE_HASH_OFFSET_BASIS;
     const auto mix = [&h](uint64_t v) {
       h ^= v;
-      h *= 1099511628211ULL;
+      h *= CORE_HASH_PRIME;
     };
     for (unsigned char c : q.text)
       mix(c);
@@ -342,8 +325,9 @@ private:
     return h;
   }
 
-  std::list<Entry> lru_;
-  std::unordered_map<uint64_t, std::list<Entry>::iterator> index_;
+  // One unit per entry, like TextMeasureCache above.
+  ByteCache<uint64_t, Entry> cache_{MAX_ENTRIES,
+                                    [](const Entry &) { return size_t{1}; }};
   uint64_t hits_ = 0;
 };
 
