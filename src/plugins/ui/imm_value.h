@@ -856,8 +856,7 @@ struct HasSkeletonState : BaseComponent {
 };
 
 ElementResult skeleton(HasUIContext auto &ctx, EntityParent ep_pair,
-                       ComponentConfig config = ComponentConfig(),
-                       float period = 1.0f) {
+                       ComponentConfig config = ComponentConfig()) {
   auto [entity, parent] = deref(ep_pair);
   if (!Theme::is_valid(config.color_usage) &&
       config.color_usage != Theme::Usage::Custom)
@@ -866,8 +865,7 @@ ElementResult skeleton(HasUIContext auto &ctx, EntityParent ep_pair,
   auto block = div(ctx, ep_pair, config);
 
   auto &st = entity.template addComponentIfMissing<HasSkeletonState>();
-  const float p = std::isfinite(period) && period > 0.f ? period : 1.f;
-  st.phase = std::fmod(st.phase + detail::widget_dt(ctx.dt) / p, 1.f);
+  st.phase = std::fmod(st.phase + detail::widget_dt(ctx.dt), 1.f);
   if (motion::is_reduced() || motion::is_instant())
     return block;
 

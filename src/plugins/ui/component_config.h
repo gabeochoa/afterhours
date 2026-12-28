@@ -941,9 +941,9 @@ struct ComponentConfig {
     value_motion().seconds = seconds;
     return *this;
   }
-  ComponentConfig &with_indeterminate(float period = 1.0f, bool on = true) {
+  ComponentConfig &with_indeterminate(float period = 1.0f) {
     ValueMotion &m = value_motion();
-    m.indeterminate = on;
+    m.indeterminate = true;
     m.period = period;
     return *this;
   }
