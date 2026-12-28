@@ -14,6 +14,7 @@
 
 #include "../../logging.h"
 #include "command_handlers.h"
+#include "web_exit.h"
 
 namespace afterhours {
 namespace testing {
@@ -433,6 +434,7 @@ class E2ERunner {
             failed_ = true;
             finished_ = true;
         }
+        publish_exit_status();
     }
 
     void load_scripts_from_directory(const std::string &dir) {
@@ -453,6 +455,7 @@ class E2ERunner {
             log_error("[E2E] no .e2e scripts found in {}", dir);
             failed_ = true;
             finished_ = true;
+            publish_exit_status();
             return;
         }
 
@@ -484,6 +487,7 @@ class E2ERunner {
 
         log_info("[BATCH] Loaded {} scripts with {} commands",
                  script_results_.size(), commands_.size());
+        publish_exit_status();
     }
 
     std::optional<std::string> expected_unread;
@@ -563,8 +567,36 @@ class E2ERunner {
         property_getter_ = fn;
     }
 
+    void publish_exit_status() {
+        E2EExitStatus state;
+        state.status = !finished_ ? "running"
+                       : has_failed() ? "failed"
+                                      : "passed";
+        for (const auto &result : results()) {
+            if (result.passed) {
+                if (finished_) ++state.passed;
+            } else {
+                ++state.failed;
+                state.errors.push_back(std::format(
+                    "{}: {} error{}{}", result.name, result.error_count,
+                    result.error_count == 1 ? "" : "s",
+                    result.timed_out ? ", timed out" : ""));
+            }
+        }
+        publish_e2e_exit_status(std::move(state));
+    }
+
     /// Call each frame with delta time (preferred)
     void tick(float dt) {
+        const bool was_finished = finished_;
+        const std::size_t was_script = current_script_idx_;
+        tick_impl(dt);
+        if (finished_ != was_finished || current_script_idx_ != was_script)
+            publish_exit_status();
+    }
+
+private:
+    void tick_impl(float dt) {
         if (finished_ || commands_.empty()) return;
         resolve_fresh_screenshots();
 
@@ -678,6 +710,7 @@ class E2ERunner {
         // report the failure instead of a false PASS.
     }
 
+public:
     /// Call each frame assuming 60fps (legacy, prefer tick(dt))
     void tick() { tick(1.0f / 60.0f); }
 
@@ -749,20 +782,6 @@ class E2ERunner {
     }
 
     bool write_results_json(const std::string &path) const {
-        const auto quote = [](const std::string &text) {
-            std::string out = "\"";
-            for (char c : text) {
-                if (c == '"' || c == '\\') {
-                    out += '\\';
-                    out += c;
-                } else if (static_cast<unsigned char>(c) < 0x20) {
-                    out += std::format("\\u{:04x}", static_cast<int>(c));
-                } else {
-                    out += c;
-                }
-            }
-            return out + "\"";
-        };
         const auto records = results();
         int passed = 0;
         std::string scripts;
@@ -771,7 +790,8 @@ class E2ERunner {
             scripts += std::format(
                 "{}\n    {{\"name\": {}, \"path\": {}, \"passed\": {}, "
                 "\"expected_to_pass\": {}, \"errors\": {}, \"timed_out\": {}}}",
-                scripts.empty() ? "" : ",", quote(r.name), quote(r.path),
+                scripts.empty() ? "" : ",", json_quote(r.name),
+                json_quote(r.path),
                 r.passed, r.expected_to_pass, r.error_count, r.timed_out);
         }
         const std::string json = std::format(
