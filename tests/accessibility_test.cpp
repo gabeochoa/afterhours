@@ -21,7 +21,7 @@ testing::PendingE2ECommand run_expect(ImmTestHarness &h,
   testing::PendingE2ECommand cmd;
   cmd.name = "expect_accessible";
   cmd.args = std::move(args);
-  testing::ui_commands::HandleExpectAccessibleCommand{}
+  testing::ui_commands::HandleExpectAccessibleCommand<TestInputAction>{}
       .for_each_with(h.root(), cmd, 0.f);
   return cmd;
 }

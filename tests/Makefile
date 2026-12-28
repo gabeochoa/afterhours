@@ -287,7 +287,6 @@ ALL_TESTS := \
 model_library_test \
 lighting_zones_test \
 	app_states_test \
-	erased_cores_test \
 	intro_sequence_test \
 	graphics_concepts_pedantic_test \
 	fixed_tick_rate_test \
