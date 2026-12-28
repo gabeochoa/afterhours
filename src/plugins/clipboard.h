@@ -72,13 +72,9 @@ inline void web_clipboard_write(const char *text) {
             var ta = document.createElement('textarea');
             ta.value = t;
             ta.readOnly = true;
-            ta.style.position = 'fixed';
-            ta.style.top = '0';
-            ta.style.left = '0';
-            ta.style.width = '1px';
-            ta.style.height = '1px';
-            ta.style.opacity = '0';
-            ta.style.pointerEvents = 'none';
+            ta.style.cssText =
+                'position:fixed;top:0;left:0;width:1px;height:1px;' +
+                'opacity:0;pointer-events:none';
             document.body.appendChild(ta);
             var previous = document.activeElement;
             ta.focus();
