@@ -23,6 +23,7 @@
 // bezel uses pad: it is inside the frame.
 
 #include <algorithm>
+#include <array>
 
 #include "developer.h"
 
@@ -193,6 +194,12 @@ inline RectangleType with_pos(RectangleType r, float x, float y) {
 }
 inline RectangleType offset(RectangleType r, float dx, float dy) {
   return RectangleType{r.x + dx, r.y + dy, r.width, r.height};
+}
+
+// Clockwise from the top-left.
+inline std::array<Vector2Type, 4> corners(RectangleType r) {
+  return {Vector2Type{r.x, r.y}, {r.x + r.width, r.y},
+          {r.x + r.width, r.y + r.height}, {r.x, r.y + r.height}};
 }
 
 inline Vector2Type center(RectangleType r) {
