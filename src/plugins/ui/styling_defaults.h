@@ -5,10 +5,7 @@
 #include <optional>
 #include <string>
 
-#include "components.h"
 #include "layout_types.h"
-#include "text_selection.h"
-#include "ui_collection.h"
 #include "ui_core_components.h"
 #include "pseudo_locale.h"
 #include "theme.h"
