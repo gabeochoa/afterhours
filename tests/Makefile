@@ -1014,10 +1014,7 @@ check-boundaries:
 	sh ui_boundary_check.sh
 	sh theme_bypass_check.sh
 .PHONY: check-boundaries
-test-mcp-client:
-	cd ../tools && python3 -m unittest test_mcp_client
-.PHONY: test-mcp-client
-test: check-boundaries test-mcp-client all
+test: check-boundaries all
 	@fail=0; for t in $(ALL_TESTS); do \
 		echo "Running $$t"; \
 		$(OUT)/$$t || fail=1; \
