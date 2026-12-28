@@ -165,7 +165,11 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     const float row_height = main_btn.cmp().height() > 0.f
         ? main_btn.cmp().height() : config.size.y_axis.value;
     const float available = std::max(anchor.y, ctx.screen_height - anchor.y - anchor.height);
-    const float tray_h = std::min(static_cast<float>(options.size()) * row_height,
+    const size_t visible_rows =
+        config.dropdown_max_visible_rows == 0
+            ? options.size()
+            : std::min(options.size(), config.dropdown_max_visible_rows);
+    const float tray_h = std::min(static_cast<float>(visible_rows) * row_height,
                                   std::max(1.f, available));
     const auto placed = overlay::place(
         anchor, anchor.width, tray_h, ctx.screen_width, ctx.screen_height,
