@@ -213,6 +213,7 @@ ALL_TESTS := \
 	rect_test \
 	math3d_test \
 	low_level_draw_test \
+	color_only_target_test \
 	vao_test \
 	drawing_helpers_3d_test \
 	rounded_corners_test \
@@ -519,6 +520,7 @@ ALL_TESTS += sokol_graphics_window_test
 ALL_TESTS += sokol_files_misc_test
 ALL_TESTS += sokol_math3d_test
 ALL_TESTS += sokol_low_level_draw_test
+ALL_TESTS += sokol_color_only_target_test
 ALL_TESTS += sokol_vao_test
 ALL_TESTS += sokol_rounded_outline_mask_test
 # Own process: the Metal backend cannot be re-initialised, so this cannot be a
@@ -673,6 +675,7 @@ RAYLIB_TESTS := \
 	graphics_window_test \
 	files_misc_test \
 	low_level_draw_test \
+	color_only_target_test \
 	vao_test
 
 ifeq ($(UNAME_S),Darwin)
@@ -949,6 +952,12 @@ $(OUT)/low_level_draw_test: ../src/plugins/files.cpp
 $(OUT)/vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_low_level_draw_test: ../src/plugins/files.cpp
+$(OUT)/color_only_target_test: ../src/plugins/files.cpp
+$(OUT)/sokol_color_only_target_test: ../src/plugins/files.cpp
+$(OUT)/sokol_color_only_target_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_color_only_target_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_color_only_target_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_color_only_target_test: ../src/backends/sokol/drawing_helpers.h
 $(OUT)/cpu_image_test: ../src/plugins/files.cpp
 $(OUT)/mesh3d_test: ../src/plugins/files.cpp
 $(OUT)/audio_engine_test: ../src/plugins/files.cpp
