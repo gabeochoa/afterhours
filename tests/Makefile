@@ -259,6 +259,7 @@ ALL_TESTS := \
 	e2e_audio_volume_test \
 	e2e_audio_volume_disabled_test \
 	e2e_register_command_test \
+	e2e_optional_command_args_test \
 	e2e_screenshot_test \
 	e2e_expect_screenshot_test \
 	e2e_is_running_test \
