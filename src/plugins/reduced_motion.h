@@ -34,10 +34,6 @@ inline std::optional<bool> reduce_transparency_known() {
   return std::nullopt; // no GNOME key
 #endif
 }
-inline bool reduce_transparency_enabled() {
-  return reduce_transparency_known().value_or(false);
-}
-
 inline std::optional<bool> increase_contrast_known() {
 #if defined(__APPLE__)
   return detail::mac_workspace_bool(
@@ -58,10 +54,6 @@ inline std::optional<bool> increase_contrast_known() {
   return std::nullopt;
 #endif
 }
-inline bool increase_contrast_enabled() {
-  return increase_contrast_known().value_or(false);
-}
-
 struct Accessibility {
   std::optional<bool> reduced_motion;
   std::optional<bool> reduce_transparency;
