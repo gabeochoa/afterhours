@@ -2,6 +2,7 @@
 
 #include "../../drawing_helpers.h"
 #include "../../ecs.h"
+#include "../../enum_table.h"
 #include "../color.h"
 #include "../input_system.h"
 #include "components.h"
@@ -84,63 +85,41 @@ struct LayoutInspector : SystemWithUIContext<> {
     return "None";
   }
 
-  // Switches: new enumerators warn here.
+  // enum_table_test checks every table against magic_enum.
   std::string enum_str(JustifyContent value) const {
-    switch (value) {
-    case JustifyContent::FlexStart:
-      return "FlexStart";
-    case JustifyContent::FlexEnd:
-      return "FlexEnd";
-    case JustifyContent::Center:
-      return "Center";
-    case JustifyContent::SpaceBetween:
-      return "SpaceBetween";
-    case JustifyContent::SpaceAround:
-      return "SpaceAround";
-    }
-    return "";
+    static constexpr enum_table::Entry<JustifyContent> NAMES[] = {
+        {JustifyContent::FlexStart, "FlexStart"},
+        {JustifyContent::FlexEnd, "FlexEnd"},
+        {JustifyContent::Center, "Center"},
+        {JustifyContent::SpaceBetween, "SpaceBetween"},
+        {JustifyContent::SpaceAround, "SpaceAround"}};
+    return std::string(enum_table::name_of(NAMES, value));
   }
 
   std::string enum_str(AlignItems value) const {
-    switch (value) {
-    case AlignItems::FlexStart:
-      return "FlexStart";
-    case AlignItems::FlexEnd:
-      return "FlexEnd";
-    case AlignItems::Center:
-      return "Center";
-    case AlignItems::Stretch:
-      return "Stretch";
-    case AlignItems::Baseline:
-      return "Baseline";
-    }
-    return "";
+    static constexpr enum_table::Entry<AlignItems> NAMES[] = {
+        {AlignItems::FlexStart, "FlexStart"},
+        {AlignItems::FlexEnd, "FlexEnd"},
+        {AlignItems::Center, "Center"},
+        {AlignItems::Stretch, "Stretch"},
+        {AlignItems::Baseline, "Baseline"}};
+    return std::string(enum_table::name_of(NAMES, value));
   }
 
   std::string enum_str(SelfAlign value) const {
-    switch (value) {
-    case SelfAlign::Auto:
-      return "Auto";
-    case SelfAlign::FlexStart:
-      return "FlexStart";
-    case SelfAlign::FlexEnd:
-      return "FlexEnd";
-    case SelfAlign::Center:
-      return "Center";
-    case SelfAlign::Baseline:
-      return "Baseline";
-    }
-    return "";
+    static constexpr enum_table::Entry<SelfAlign> NAMES[] = {
+        {SelfAlign::Auto, "Auto"},
+        {SelfAlign::FlexStart, "FlexStart"},
+        {SelfAlign::FlexEnd, "FlexEnd"},
+        {SelfAlign::Center, "Center"},
+        {SelfAlign::Baseline, "Baseline"}};
+    return std::string(enum_table::name_of(NAMES, value));
   }
 
   std::string enum_str(FlexWrap value) const {
-    switch (value) {
-    case FlexWrap::Wrap:
-      return "Wrap";
-    case FlexWrap::NoWrap:
-      return "NoWrap";
-    }
-    return "";
+    static constexpr enum_table::Entry<FlexWrap> NAMES[] = {
+        {FlexWrap::Wrap, "Wrap"}, {FlexWrap::NoWrap, "NoWrap"}};
+    return std::string(enum_table::name_of(NAMES, value));
   }
 
   void draw_panel_line(float &y, const std::string &label,
