@@ -1607,15 +1607,13 @@ struct input : developer::Plugin {
     // at some point
     struct InputSystem
         : System<InputCollector, ProvidesMaxGamepadID, ProvidesInputMapping> {
-        int fetch_max_gampad_id() { return input::fetch_max_gamepad_id(); }
-
         virtual void for_each_with(Entity &, InputCollector &collector,
                                    ProvidesMaxGamepadID &mxGamepadID,
                                    ProvidesInputMapping &input_mapper,
                                    const float dt) override {
             update_mouse_button_edges();
             mxGamepadID.max_gamepad_available =
-                std::max(0, fetch_max_gampad_id());
+                std::max(0, input::fetch_max_gamepad_id());
             collector.inputs.clear();
             collector.inputs_pressed.clear();
             collector.inputs_pressed_repeat.clear();
@@ -2258,8 +2256,6 @@ template<typename LayerEnum>
 struct LayeredInputSystem
     : System<input::InputCollector, input::ProvidesMaxGamepadID,
              ProvidesLayeredInputMapping<LayerEnum>> {
-    int fetch_max_gamepad_id() { return input::fetch_max_gamepad_id(); }
-
     virtual void for_each_with(Entity &, input::InputCollector &collector,
                                input::ProvidesMaxGamepadID &maxGamepad,
                                ProvidesLayeredInputMapping<LayerEnum> &mapper,

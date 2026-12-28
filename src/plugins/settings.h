@@ -173,11 +173,6 @@ struct settings : developer::Plugin {
     return root_path() / fs::path(settings_file);
   }
 
-  template <typename SettingsData>
-  static fs::path resolve_path(const ProvidesSettings<SettingsData> *provider) {
-    return resolve_path(provider->settings_file);
-  }
-
   // Startup quiet; explicit isn't.
   static bool load_settings_core(
       const std::string &settings_file, bool warn_if_empty,
