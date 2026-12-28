@@ -421,9 +421,9 @@ inline std::vector<uint8_t> capture_screen_to_memory() {
   return {};
 }
 
-inline constexpr int TEXTURE_FILTER_POINT = sampling::kFilterPoint;
-inline constexpr int TEXTURE_FILTER_BILINEAR = sampling::kFilterBilinear;
-inline constexpr int TEXTURE_FILTER_TRILINEAR = sampling::kFilterTrilinear;
+inline constexpr int TEXTURE_FILTER_POINT = sampling::FILTER_POINT;
+inline constexpr int TEXTURE_FILTER_BILINEAR = sampling::FILTER_BILINEAR;
+inline constexpr int TEXTURE_FILTER_TRILINEAR = sampling::FILTER_TRILINEAR;
 inline constexpr int TEXTURE_WRAP_REPEAT = 0;
 inline constexpr int TEXTURE_WRAP_CLAMP = 1;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT = 2;

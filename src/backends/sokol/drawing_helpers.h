@@ -1987,9 +1987,9 @@ inline std::vector<uint8_t> capture_screen_to_memory() {
   return {};
 }
 
-inline constexpr int TEXTURE_FILTER_POINT = sampling::kFilterPoint;
-inline constexpr int TEXTURE_FILTER_BILINEAR = sampling::kFilterBilinear;
-inline constexpr int TEXTURE_FILTER_TRILINEAR = sampling::kFilterTrilinear;
+inline constexpr int TEXTURE_FILTER_POINT = sampling::FILTER_POINT;
+inline constexpr int TEXTURE_FILTER_BILINEAR = sampling::FILTER_BILINEAR;
+inline constexpr int TEXTURE_FILTER_TRILINEAR = sampling::FILTER_TRILINEAR;
 inline constexpr int TEXTURE_WRAP_REPEAT = 0;
 inline constexpr int TEXTURE_WRAP_CLAMP = 1;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT = 2;
@@ -1998,10 +1998,10 @@ namespace metal_texture_detail {
 
 inline sg_sampler sampler_for(sampling::State state, sg_wrap wrap) {
   sg_sampler_desc sd{};
-  const bool point = state.filter == sampling::kFilterPoint;
+  const bool point = state.filter == sampling::FILTER_POINT;
   sd.min_filter = point ? SG_FILTER_NEAREST : SG_FILTER_LINEAR;
   sd.mag_filter = point ? SG_FILTER_NEAREST : SG_FILTER_LINEAR;
-  sd.mipmap_filter = state.filter == sampling::kFilterTrilinear
+  sd.mipmap_filter = state.filter == sampling::FILTER_TRILINEAR
                          ? SG_FILTER_LINEAR
                          : SG_FILTER_NEAREST;
   sd.max_anisotropy = static_cast<uint32_t>(state.anisotropy);
@@ -2017,10 +2017,10 @@ inline sampling::State state_of(sg_sampler smp) {
     return {};
   const sg_sampler_desc sd = sg_query_sampler_desc(smp);
   const int filter = sd.mag_filter == SG_FILTER_NEAREST
-                         ? sampling::kFilterPoint
+                         ? sampling::FILTER_POINT
                      : sd.mipmap_filter == SG_FILTER_LINEAR
-                         ? sampling::kFilterTrilinear
-                         : sampling::kFilterBilinear;
+                         ? sampling::FILTER_TRILINEAR
+                         : sampling::FILTER_BILINEAR;
   return {filter, sampling::clamp_anisotropy(
                       static_cast<int>(sd.max_anisotropy))};
 }

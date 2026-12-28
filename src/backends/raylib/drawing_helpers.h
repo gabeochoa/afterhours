@@ -913,7 +913,7 @@ known_texture_sampling() {
 inline sampling::State known_sampling(TextureType tex) {
   const auto &m = known_texture_sampling();
   const auto it = m.find(tex.id);
-  return it == m.end() ? sampling::State{sampling::kFilterPoint, 1}
+  return it == m.end() ? sampling::State{sampling::FILTER_POINT, 1}
                        : it->second;
 }
 
@@ -923,10 +923,10 @@ namespace detail_sampling {
 inline sampling::State apply(TextureType &tex, sampling::State wanted) {
   if (tex.id == 0)
     return wanted;
-  if (wanted.filter == sampling::kFilterTrilinear && tex.mipmaps <= 1)
+  if (wanted.filter == sampling::FILTER_TRILINEAR && tex.mipmaps <= 1)
     raylib::GenTextureMipmaps(&tex);
-  if (wanted.filter == sampling::kFilterTrilinear && tex.mipmaps <= 1) {
-    wanted = {sampling::kFilterBilinear, 1}; // incomplete mips sample black
+  if (wanted.filter == sampling::FILTER_TRILINEAR && tex.mipmaps <= 1) {
+    wanted = {sampling::FILTER_BILINEAR, 1}; // incomplete mips sample black
   }
   raylib::SetTextureFilter(tex, wanted.filter);
   if (wanted.anisotropy > 1)
