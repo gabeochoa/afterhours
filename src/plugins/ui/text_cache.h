@@ -40,7 +40,12 @@ private:
   ByteCache<uint64_t, Vector2Type> cache{
       DEFAULT_MAX_ENTRIES * ENTRY_COST,
       [](const Vector2Type &) { return ENTRY_COST; }};
-  std::unordered_map<uint64_t, uint32_t> last_used_generation;
+  // Key is a bare hash (#292 adds typed keys), so keep the name beside it.
+  struct EntryMeta {
+    uint32_t last_used = 0;
+    std::string font_name;
+  };
+  std::unordered_map<uint64_t, EntryMeta> meta_;
 
   uint32_t current_generation_ = 0;
   uint32_t prune_interval_ = DEFAULT_PRUNE_INTERVAL;
@@ -66,13 +71,7 @@ public:
   void set_max_entries(size_t count) {
     max_entries_ = count;
     cache.set_budget((count == 0 ? 1 : count) * ENTRY_COST);
-    if (last_used_generation.size() > cache.size()) {
-      std::unordered_map<uint64_t, uint32_t> kept;
-      for (const auto &[key, gen] : last_used_generation)
-        if (cache.contains(key))
-          kept.emplace(key, gen);
-      last_used_generation = std::move(kept);
-    }
+    drop_evicted_meta();
   }
 
   [[nodiscard]] Vector2Type measure(std::string_view text,
@@ -84,15 +83,24 @@ public:
 
     uint64_t key = compute_hash(text, font_name, font_size, spacing);
     if (const Vector2Type *cached = cache.get(key)) {
-      last_used_generation[key] = current_generation_;
-      cache_hits_++;
-      return *cached;
+      auto meta = meta_.find(key);
+      if (meta == meta_.end() || meta->second.font_name == font_name) {
+        meta_[key] = {current_generation_, std::string(font_name)};
+        cache_hits_++;
+        return *cached;
+      }
+      cache.erase(key);
+      meta_.erase(key);
     }
 
     cache_misses_++;
     Vector2Type size = measure_fn_(text, font_name, font_size, spacing);
-    if (cache.put(key, size))
-      last_used_generation[key] = current_generation_;
+    if (cache.put(key, size)) {
+      meta_[key] = {current_generation_, std::string(font_name)};
+      // ByteCache evicts silently; sweep stale metadata in batches.
+      if (meta_.size() > cache.size() + 64)
+        drop_evicted_meta();
+    }
     return size;
   }
 
@@ -117,9 +125,21 @@ public:
 
   void prune() { prune_stale_entries(); }
 
+  // Counts live entries only; stats survive.
+  size_t invalidate_font(std::string_view font_name) {
+    size_t dropped = 0;
+    std::erase_if(meta_, [&](const auto &entry) {
+      if (entry.second.font_name != font_name)
+        return false;
+      dropped += cache.erase(entry.first) ? 1 : 0;
+      return true;
+    });
+    return dropped;
+  }
+
   void clear() {
     cache.clear();
-    last_used_generation.clear();
+    meta_.clear();
     cache_hits_ = 0;
     cache_misses_ = 0;
   }
@@ -180,16 +200,20 @@ public:
   }
 
 private:
+  void drop_evicted_meta() {
+    std::erase_if(meta_,
+                  [&](const auto &entry) { return !cache.contains(entry.first); });
+  }
+
   void prune_stale_entries() {
     if (current_generation_ < max_age_)
       return;
 
     uint32_t threshold = current_generation_ - max_age_;
-    for (auto it = last_used_generation.begin();
-         it != last_used_generation.end();) {
-      if (it->second < threshold) {
+    for (auto it = meta_.begin(); it != meta_.end();) {
+      if (it->second.last_used < threshold) {
         cache.erase(it->first);
-        it = last_used_generation.erase(it);
+        it = meta_.erase(it);
       } else {
         ++it;
       }
