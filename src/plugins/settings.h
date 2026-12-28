@@ -118,6 +118,14 @@ struct settings : developer::Plugin {
     const fs::path cwd = fs::current_path(ec);
     return ec ? fs::path(".") : cwd;
   }
+  template <typename Fn>
+  static bool attempt_or_log(Fn &&fn, const char *failure) {
+    return call_catching_std_exception(std::forward<Fn>(fn),
+                                       [failure](const char *what) {
+                                         log_error("{}: {}", failure, what);
+                                         return false;
+                                       });
+  }
   template <typename SettingsData>
   static fs::path resolve_path(const ProvidesSettings<SettingsData> *provider) {
     return root_path() / fs::path(provider->settings_file);
@@ -159,10 +167,7 @@ struct settings : developer::Plugin {
                settings_path.string().c_str());
       return true;
     };
-    return call_catching_std_exception(attempt, [](const char *what) {
-      log_error("Failed to parse settings JSON: {}", what);
-      return false;
-    });
+    return attempt_or_log(attempt, "Failed to parse settings JSON");
   }
 #endif
 
@@ -186,10 +191,7 @@ struct settings : developer::Plugin {
                settings_path.string().c_str());
       return true;
     };
-    return call_catching_std_exception(attempt, [](const char *what) {
-      log_error("Failed to parse settings bitsery: {}", what);
-      return false;
-    });
+    return attempt_or_log(attempt, "Failed to parse settings bitsery");
   }
 #endif
 
@@ -212,10 +214,7 @@ struct settings : developer::Plugin {
                settings_path.string().c_str());
       return true;
     };
-    return call_catching_std_exception(attempt, [](const char *what) {
-      log_error("Failed to parse settings from raw string: {}", what);
-      return false;
-    });
+    return attempt_or_log(attempt, "Failed to parse settings from raw string");
   }
 
 #if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON) || \
@@ -250,10 +249,7 @@ struct settings : developer::Plugin {
                settings_path.string().c_str());
       return true;
     };
-    return call_catching_std_exception(attempt, [](const char *what) {
-      log_error("Failed to serialize settings to JSON: {}", what);
-      return false;
-    });
+    return attempt_or_log(attempt, "Failed to serialize settings to JSON");
   }
 #endif
 
@@ -269,10 +265,7 @@ struct settings : developer::Plugin {
                settings_path.string().c_str());
       return true;
     };
-    return call_catching_std_exception(attempt, [](const char *what) {
-      log_error("Failed to serialize settings with bitsery: {}", what);
-      return false;
-    });
+    return attempt_or_log(attempt, "Failed to serialize settings with bitsery");
   }
 #endif
 
@@ -287,10 +280,7 @@ struct settings : developer::Plugin {
                settings_path.string().c_str());
       return true;
     };
-    return call_catching_std_exception(attempt, [](const char *what) {
-      log_error("Failed to serialize settings to raw string: {}", what);
-      return false;
-    });
+    return attempt_or_log(attempt, "Failed to serialize settings to raw string");
   }
 
   // System to load settings on startup

@@ -223,7 +223,6 @@ template <typename T> struct CodecResult {
   std::string error;
 
   [[nodiscard]] bool ok() const { return codec.has_value(); }
-  explicit operator bool() const { return ok(); }
 };
 
 inline Codec<std::string> make_string_codec(

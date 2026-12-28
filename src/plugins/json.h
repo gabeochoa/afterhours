@@ -870,7 +870,6 @@ struct JsonParseResult {
   std::size_t position = 0;
 
   [[nodiscard]] bool ok() const { return error.empty(); }
-  explicit operator bool() const { return ok(); }
 };
 
 inline JsonParseResult Json::parse_result(std::string_view text,

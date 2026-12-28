@@ -157,7 +157,6 @@ struct CanonicalResult {
   std::string error;
 
   [[nodiscard]] bool ok() const { return value.has_value(); }
-  explicit operator bool() const { return ok(); }
 };
 
 template <typename IdentityFn>
