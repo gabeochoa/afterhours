@@ -96,6 +96,62 @@ TEST(image_tint_merges_and_visual_overlays_preserve_it) {
   CHECK(!item.ent().has<HasImageTint>());
 }
 
+static void check_inner_alignment(bool batched) {
+  auto bitmap = raylib::GenImageColor(20, 20, Color{220, 40, 40, 255});
+  const auto texture = raylib::LoadTextureFromImage(bitmap);
+  raylib::UnloadImage(bitmap);
+  using Align = texture_manager::HasTexture::Alignment;
+  const Align aligns[3] = {Align::InnerLeft, Align::Center, Align::InnerRight};
+  ui_test::ImmTestHarness h;
+  FontManager fonts;
+  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
+  h.begin_frame();
+  for (int i = 0; i < 3; ++i)
+    image(h.context(), mk(h.root(), i),
+          ComponentConfig{}
+              .with_size({pixels(120), pixels(24)})
+              .with_absolute_position(30.f, 4.f + static_cast<float>(i) * 32.f)
+              .with_transparent_bg()
+              .with_texture(texture, aligns[i]));
+  h.layout_only();
+  graphics::begin_frame();
+  graphics::clear_background(Color{0, 0, 0, 255});
+  if (batched)
+    RenderBatched<ui_test::TestInputAction>{}.for_each_with_derived(h.root(), h.context(), fonts, 0.f);
+  else
+    RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(h.root(), h.context(), fonts, 0.f);
+  graphics::end_frame();
+  const auto capture = capture_render_texture_rgba(graphics::get_render_texture());
+  CHECK(capture.has_value());
+  if (capture) {
+    auto red = [&](int x, int y) {
+      const size_t o = (static_cast<size_t>(y) * static_cast<size_t>(capture->width) +
+                        static_cast<size_t>(x)) * 4;
+      return capture->pixels[o] > 150 && capture->pixels[o + 1] < 100;
+    };
+    CHECK(red(36, 16));
+    CHECK(!red(24, 16));
+    CHECK(!red(90, 16));
+    CHECK(red(90, 48));
+    CHECK(!red(36, 48));
+    CHECK(red(144, 80));
+    CHECK(!red(156, 80));
+    CHECK(!red(90, 80));
+  }
+  const RectangleType box{30, 10, 120, 24};
+  const Vector2Type size{24, 24};
+  CHECK_APPROX(position_texture(texture, size, box, Align::InnerLeft).x, 54.f);
+  CHECK_APPROX(position_texture(texture, size, box, Align::InnerRight).x, 150.f);
+  CHECK_APPROX(position_texture(texture, size, box, Align::Left).x, 30.f);
+  CHECK_APPROX(position_texture(texture, size, box, Align::Right).x, 174.f);
+  CHECK_APPROX(position_texture(texture, size, box, Align::InnerLeft, {6, 2}).x, 60.f);
+  CHECK_APPROX(position_texture(texture, size, box, Align::InnerRight, {6, 2}).x, 144.f);
+  raylib::UnloadTexture(texture);
+}
+TEST(inner_texture_alignment_pixels) { check_inner_alignment(false); }
+TEST(inner_texture_alignment_pixels_batched) { check_inner_alignment(true); }
+
 int main() {
   graphics::Config config;
   config.display = graphics::DisplayMode::Headless;
