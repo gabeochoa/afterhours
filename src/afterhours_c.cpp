@@ -2396,6 +2396,69 @@ ah_mesh *upload(CpuMesh cpu) {
   return mesh.release();
 }
 
+template <typename F> ah_result draw_3d_op(bool valid, const char *what, F &&fn) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_3d(); r != AH_OK)
+      return r;
+    if (!valid)
+      return invalid(what);
+    fn();
+    return AH_OK;
+  });
+}
+
+template <typename F>
+ah_result batch_op(bool valid, const char *what, F &&fn) {
+  return guarded([&]() -> ah_result {
+    if (!gfx.batch)
+      return bad_state("vertex state needs an immediate batch");
+    if (!valid)
+      return invalid(what);
+    fn();
+    return AH_OK;
+  });
+}
+
+template <typename F>
+ah_result state_op(F &&fn) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_graphics(); r != AH_OK)
+      return r;
+    fn();
+    return AH_OK;
+  });
+}
+
+ah_font *font_out(Font loaded, const char *failure) {
+  if (!font_is_usable(loaded)) {
+    if (loaded.glyphs)
+      unload_font(loaded);
+    fail(AH_ERROR_BACKEND, failure);
+    return nullptr;
+  }
+  return new ah_font{loaded, graphics::context_epoch(), true};
+}
+
+ah_texture *texture_out(TextureType loaded, const char *failure) {
+  if (loaded.id == 0) {
+    fail(AH_ERROR_BACKEND, failure);
+    return nullptr;
+  }
+  return new ah_texture{loaded, graphics::context_epoch()};
+}
+
+template <typename F> ah_mesh *make_mesh(bool valid, const char *what, F &&build) {
+  return guarded_value<ah_mesh *>(nullptr, [&]() -> ah_mesh * {
+    if (need_graphics() != AH_OK)
+      return nullptr;
+    if (!valid) {
+      invalid(what);
+      return nullptr;
+    }
+    return upload(build());
+  });
+}
+
 }
 
 extern "C" {
@@ -2426,14 +2489,8 @@ ah_font *ah_font_load(const char *path, int32_t pixel_size) {
       not_found("that font file isn't there");
       return nullptr;
     }
-    Font loaded = load_font_from_file(path, pixel_size);
-    if (!font_is_usable(loaded)) {
-      if (loaded.glyphs)
-        unload_font(loaded);
-      fail(AH_ERROR_BACKEND, "the font loaded without a usable atlas");
-      return nullptr;
-    }
-    return new ah_font{loaded, graphics::context_epoch(), true};
+    return font_out(load_font_from_file(path, pixel_size),
+                    "the font loaded without a usable atlas");
   });
 }
 
@@ -2446,16 +2503,11 @@ ah_font *ah_font_load_memory(const void *bytes, size_t length,
       invalid("font bytes are required");
       return nullptr;
     }
-    Font loaded = load_font_from_memory(
-        static_cast<const unsigned char *>(bytes),
-        static_cast<int>(length), name ? name : "<memory font>", pixel_size);
-    if (!font_is_usable(loaded)) {
-      if (loaded.glyphs)
-        unload_font(loaded);
-      fail(AH_ERROR_BACKEND, "the font bytes didn't produce a usable atlas");
-      return nullptr;
-    }
-    return new ah_font{loaded, graphics::context_epoch(), true};
+    return font_out(
+        load_font_from_memory(static_cast<const unsigned char *>(bytes),
+                              static_cast<int>(length),
+                              name ? name : "<memory font>", pixel_size),
+        "the font bytes didn't produce a usable atlas");
   });
 }
 
@@ -2548,12 +2600,8 @@ ah_texture *ah_texture_load(const char *path) {
       not_found("that texture file isn't there");
       return nullptr;
     }
-    TextureType loaded = load_texture(path);
-    if (loaded.id == 0) {
-      fail(AH_ERROR_BACKEND, "the backend couldn't load that texture");
-      return nullptr;
-    }
-    return new ah_texture{loaded, graphics::context_epoch()};
+    return texture_out(load_texture(path),
+                       "the backend couldn't load that texture");
   });
 }
 
@@ -2567,12 +2615,8 @@ ah_texture *ah_texture_from_rgba(const unsigned char *pixels, size_t length,
       invalid("RGBA upload wants exactly width*height*4 bytes");
       return nullptr;
     }
-    TextureType loaded = load_texture_from_rgba(pixels, width, height);
-    if (loaded.id == 0) {
-      fail(AH_ERROR_BACKEND, "the backend couldn't upload that texture");
-      return nullptr;
-    }
-    return new ah_texture{loaded, graphics::context_epoch()};
+    return texture_out(load_texture_from_rgba(pixels, width, height),
+                       "the backend couldn't upload that texture");
   });
 }
 
@@ -2759,42 +2803,26 @@ ah_mesh *ah_mesh_create(const ah_mesh_desc *desc) {
 }
 
 ah_mesh *ah_mesh_cube(float width, float height, float length) {
-  return guarded_value<ah_mesh *>(nullptr, [&]() -> ah_mesh * {
-    if (need_graphics() != AH_OK)
-      return nullptr;
-    if (!finite_nonnegative(width) || !finite_nonnegative(height) ||
-        !finite_nonnegative(length) || !width || !height || !length) {
-      invalid("a cube wants positive sizes");
-      return nullptr;
-    }
-    return upload(mesh_cube(width, height, length));
-  });
+  return make_mesh(width > 0 && height > 0 && length > 0 &&
+                       finite_nonnegative(width) &&
+                       finite_nonnegative(height) &&
+                       finite_nonnegative(length),
+                   "a cube wants positive sizes",
+                   [&] { return mesh_cube(width, height, length); });
 }
 
 ah_mesh *ah_mesh_plane(float width, float length, int32_t res_x,
                        int32_t res_z) {
-  return guarded_value<ah_mesh *>(nullptr, [&]() -> ah_mesh * {
-    if (need_graphics() != AH_OK)
-      return nullptr;
-    if (!finite_nonnegative(width) || !finite_nonnegative(length) || !width ||
-        !length) {
-      invalid("a plane wants positive sizes");
-      return nullptr;
-    }
-    return upload(mesh_plane(width, length, res_x, res_z));
-  });
+  return make_mesh(width > 0 && length > 0 && finite_nonnegative(width) &&
+                       finite_nonnegative(length),
+                   "a plane wants positive sizes",
+                   [&] { return mesh_plane(width, length, res_x, res_z); });
 }
 
 ah_mesh *ah_mesh_sphere(float radius, int32_t rings, int32_t slices) {
-  return guarded_value<ah_mesh *>(nullptr, [&]() -> ah_mesh * {
-    if (need_graphics() != AH_OK)
-      return nullptr;
-    if (!finite_nonnegative(radius) || !radius) {
-      invalid("a sphere wants a positive radius");
-      return nullptr;
-    }
-    return upload(mesh_sphere(radius, rings, slices));
-  });
+  return make_mesh(radius > 0 && finite_nonnegative(radius),
+                   "a sphere wants a positive radius",
+                   [&] { return mesh_sphere(radius, rings, slices); });
 }
 
 void ah_mesh_destroy(ah_mesh *mesh) {
@@ -3023,99 +3051,58 @@ ah_result ah_draw_mesh_tinted(const ah_mesh *mesh, ah_mat4 transform,
 }
 
 ah_result ah_draw_cube(ah_vec3 position, ah_vec3 size, ah_color color) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_3d(); r != AH_OK)
-      return r;
-    if (!finite_vec3(position) || !finite_vec3(size))
-      return invalid("that cube isn't finite");
-    draw_cube_v(vec3_of(position), vec3_of(size), color_of(color));
-    return AH_OK;
-  });
+  return draw_3d_op(finite_vec3(position) && finite_vec3(size),
+                    "that cube isn't finite", [&] {
+                      draw_cube_v(vec3_of(position), vec3_of(size),
+                                  color_of(color));
+                    });
 }
 
 ah_result ah_draw_sphere(ah_vec3 position, float radius, ah_color color) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_3d(); r != AH_OK)
-      return r;
-    if (!finite_vec3(position) || !finite_nonnegative(radius))
-      return invalid("that sphere isn't finite");
-    draw_sphere(vec3_of(position), radius, color_of(color));
-    return AH_OK;
-  });
+  return draw_3d_op(finite_vec3(position) && finite_nonnegative(radius),
+                    "that sphere isn't finite", [&] {
+                      draw_sphere(vec3_of(position), radius, color_of(color));
+                    });
 }
 
 ah_result ah_draw_plane(ah_vec3 center, ah_vec2 size, ah_color color) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_3d(); r != AH_OK)
-      return r;
-    if (!finite_vec3(center) || !finite_vec(size))
-      return invalid("that plane isn't finite");
-    draw_plane(vec3_of(center), vec_of(size), color_of(color));
-    return AH_OK;
-  });
+  return draw_3d_op(finite_vec3(center) && finite_vec(size),
+                    "that plane isn't finite", [&] {
+                      draw_plane(vec3_of(center), vec_of(size), color_of(color));
+                    });
 }
 
 ah_result ah_draw_line_3d(ah_vec3 from, ah_vec3 to, ah_color color) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_3d(); r != AH_OK)
-      return r;
-    if (!finite_vec3(from) || !finite_vec3(to))
-      return invalid("that line isn't finite");
-    draw_line_3d(vec3_of(from), vec3_of(to), color_of(color));
-    return AH_OK;
-  });
+  return draw_3d_op(finite_vec3(from) && finite_vec3(to),
+                    "that line isn't finite", [&] {
+                      draw_line_3d(vec3_of(from), vec3_of(to), color_of(color));
+                    });
 }
 
 ah_result ah_draw_grid(int32_t slices, float spacing) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_3d(); r != AH_OK)
-      return r;
-    if (slices < 0 || !finite_nonnegative(spacing))
-      return invalid("that grid isn't finite");
-    draw_grid(slices, spacing);
-    return AH_OK;
-  });
+  return draw_3d_op(slices >= 0 && finite_nonnegative(spacing),
+                    "that grid isn't finite",
+                    [&] { draw_grid(slices, spacing); });
 }
 
 ah_result ah_draw_set_blend_mode(ah_blend_mode mode) {
+  static_assert(static_cast<int>(blend::Mode::CustomSeparate) ==
+                AH_BLEND_CUSTOM_SEPARATE);
   return guarded([&]() -> ah_result {
     if (const ah_result r = need_graphics(); r != AH_OK)
       return r;
-    switch (mode) {
-    case AH_BLEND_ALPHA:
-      set_blend_mode(blend::Mode::Alpha);
-      return AH_OK;
-    case AH_BLEND_ADDITIVE:
-      set_blend_mode(blend::Mode::Additive);
-      return AH_OK;
-    case AH_BLEND_MULTIPLIED:
-      set_blend_mode(blend::Mode::Multiplied);
-      return AH_OK;
-    case AH_BLEND_ALPHA_PREMULTIPLY:
-      set_blend_mode(blend::Mode::AlphaPremultiply);
-      return AH_OK;
-    case AH_BLEND_CUSTOM_SEPARATE:
+    if (mode == AH_BLEND_CUSTOM_SEPARATE)
       return fail(AH_ERROR_UNSUPPORTED,
                   "separate blend factors don't cross yet");
-    }
-    return invalid("unknown blend mode");
+    if (mode < AH_BLEND_ALPHA || mode > AH_BLEND_ALPHA_PREMULTIPLY)
+      return invalid("unknown blend mode");
+    set_blend_mode(static_cast<blend::Mode>(mode));
+    return AH_OK;
   });
 }
 
 ah_blend_mode ah_draw_blend_mode(void) {
-  switch (blend::current()) {
-  case blend::Mode::Alpha:
-    return AH_BLEND_ALPHA;
-  case blend::Mode::Additive:
-    return AH_BLEND_ADDITIVE;
-  case blend::Mode::Multiplied:
-    return AH_BLEND_MULTIPLIED;
-  case blend::Mode::AlphaPremultiply:
-    return AH_BLEND_ALPHA_PREMULTIPLY;
-  case blend::Mode::CustomSeparate:
-    return AH_BLEND_CUSTOM_SEPARATE;
-  }
-  return AH_BLEND_ALPHA;
+  return static_cast<ah_blend_mode>(blend::current());
 }
 
 ah_result ah_draw_begin_scissor(int32_t x, int32_t y, int32_t width,
@@ -3144,39 +3131,16 @@ ah_result ah_draw_end_scissor(void) {
 }
 
 ah_result ah_draw_set_depth_test(ah_bool enabled) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_graphics(); r != AH_OK)
-      return r;
-    if (enabled)
-      enable_depth_test();
-    else
-      disable_depth_test();
-    return AH_OK;
-  });
+  return state_op([&] { enabled ? enable_depth_test() : disable_depth_test(); });
 }
 
 ah_result ah_draw_set_depth_mask(ah_bool enabled) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_graphics(); r != AH_OK)
-      return r;
-    if (enabled)
-      enable_depth_mask();
-    else
-      disable_depth_mask();
-    return AH_OK;
-  });
+  return state_op([&] { enabled ? enable_depth_mask() : disable_depth_mask(); });
 }
 
 ah_result ah_draw_set_backface_culling(ah_bool enabled) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_graphics(); r != AH_OK)
-      return r;
-    if (enabled)
-      enable_backface_culling();
-    else
-      disable_backface_culling();
-    return AH_OK;
-  });
+  return state_op(
+      [&] { enabled ? enable_backface_culling() : disable_backface_culling(); });
 }
 
 ah_result ah_draw_set_clip_planes(float near_plane, float far_plane) {
@@ -3202,12 +3166,7 @@ ah_result ah_draw_clip_planes(float *out_near, float *out_far) {
 }
 
 ah_result ah_draw_flush(void) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = need_graphics(); r != AH_OK)
-      return r;
-    flush_draw_batch();
-    return AH_OK;
-  });
+  return state_op([] { flush_draw_batch(); });
 }
 
 ah_result ah_draw_begin(ah_draw_mode mode) {
@@ -3216,13 +3175,10 @@ ah_result ah_draw_begin(ah_draw_mode mode) {
       return r;
     if (gfx.batch)
       return bad_state("an immediate batch is already open");
-    static constexpr DrawMode values[] = {
-        DrawMode::Points, DrawMode::Lines, DrawMode::LineStrip,
-        DrawMode::Triangles, DrawMode::TriangleStrip, DrawMode::Quads};
-    if (mode < 0 || static_cast<size_t>(mode) >= std::size(values))
+    static_assert(static_cast<int>(DrawMode::Quads) == AH_DRAW_QUADS);
+    if (mode < AH_DRAW_POINTS || mode > AH_DRAW_QUADS)
       return invalid("unknown draw mode");
-    const DrawMode value = values[mode];
-    begin_draw(value);
+    begin_draw(static_cast<DrawMode>(mode));
     gfx.batch = true;
     return AH_OK;
   });
@@ -3239,44 +3195,23 @@ ah_result ah_draw_end(void) {
 }
 
 ah_result ah_draw_vertex(ah_vec3 position) {
-  return guarded([&]() -> ah_result {
-    if (!gfx.batch)
-      return bad_state("vertices need an immediate batch");
-    if (!finite_vec3(position))
-      return invalid("that vertex isn't finite");
+  return batch_op(finite_vec3(position), "that vertex isn't finite", [&] {
     vertex3f(position.x, position.y, position.z);
-    return AH_OK;
   });
 }
 
 ah_result ah_draw_vertex_color(ah_color color) {
-  return guarded([&]() -> ah_result {
-    if (!gfx.batch)
-      return bad_state("vertex state needs an immediate batch");
-    color4ub(color.r, color.g, color.b, color.a);
-    return AH_OK;
-  });
+  return batch_op(true, "", [&] { color4ub(color.r, color.g, color.b, color.a); });
 }
 
 ah_result ah_draw_vertex_texcoord(float u, float v) {
-  return guarded([&]() -> ah_result {
-    if (!gfx.batch)
-      return bad_state("vertex state needs an immediate batch");
-    if (!std::isfinite(u) || !std::isfinite(v))
-      return invalid("that texcoord isn't finite");
-    tex_coord2f(u, v);
-    return AH_OK;
-  });
+  return batch_op(std::isfinite(u) && std::isfinite(v),
+                  "that texcoord isn't finite", [&] { tex_coord2f(u, v); });
 }
 
 ah_result ah_draw_vertex_normal(ah_vec3 normal) {
-  return guarded([&]() -> ah_result {
-    if (!gfx.batch)
-      return bad_state("vertex state needs an immediate batch");
-    if (!finite_vec3(normal))
-      return invalid("that normal isn't finite");
+  return batch_op(finite_vec3(normal), "that normal isn't finite", [&] {
     normal3f(normal.x, normal.y, normal.z);
-    return AH_OK;
   });
 }
 
