@@ -1,5 +1,7 @@
 #include <cassert>
+#include <cmath>
 #include <iostream>
+#include <vector>
 
 #define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_SYSTEM
@@ -28,41 +30,35 @@ int main(int, char **) {
     std::cout << "Entity 2: 1.5s trigger" << std::endl;
     std::cout << std::endl;
 
-    float total_time = 0.0f;
-    const float dt = 0.1f;  // 100ms per frame
-    int trigger_fires = 0;
+    // Merge first, or one entity gets a frame's head start.
+    EntityHelper::merge_entity_arrays();
 
-    for (int frame = 0; frame < 50; ++frame) {
-        total_time += dt;
+    const float dt = 0.1f;
+    std::vector<float> timer_fires;
+    std::vector<float> trigger_fires;
 
-        // Check entity 1 timer
-        if (entity1.has<timer::HasTimer>()) {
-            auto &timer = entity1.get<timer::HasTimer>();
-            if (timer.is_ready()) {
-                std::cout << "Frame " << frame << " (" << total_time
-                          << "s): Entity 1 timer triggered!" << std::endl;
-            }
-        }
-
-        // Check entity 2 trigger
-        if (entity2.has<timer::TriggerOnDt>()) {
-            auto &trigger = entity2.get<timer::TriggerOnDt>();
-            if (trigger.test(dt)) {
-                ++trigger_fires;
-                std::cout << "Frame " << frame << " (" << total_time
-                          << "s): Entity 2 trigger fired!" << std::endl;
-            }
-        }
-
-        // Run systems
+    for (int frame = 1; frame <= 50; ++frame) {
         systems.run(dt);
+        const float total_time = static_cast<float>(frame) * dt;
+        if (entity1.get<timer::HasTimer>().consume_fires()) {
+            timer_fires.push_back(total_time);
+            std::cout << "Frame " << frame << " (" << total_time
+                      << "s): Entity 1 timer triggered!" << std::endl;
+        }
+        if (entity2.get<timer::TriggerOnDt>().consume_fires()) {
+            trigger_fires.push_back(total_time);
+            std::cout << "Frame " << frame << " (" << total_time
+                      << "s): Entity 2 trigger fired!" << std::endl;
+        }
     }
 
-    // The 1.5s trigger fires at 1.5s, 3.0s and 4.5s of simulated time.
-    assert(trigger_fires == 3);
-    // The auto-reset 2s timer cycles in [0, reset) and never stays ready.
+    auto near = [](float a, float b) { return std::fabs(a - b) < 1e-4f; };
+    assert(trigger_fires.size() == 3);
+    assert(near(trigger_fires[0], 1.5f) && near(trigger_fires[1], 3.0f) &&
+           near(trigger_fires[2], 4.5f));
+    assert(timer_fires.size() == 2);
+    assert(near(timer_fires[0], 2.0f) && near(timer_fires[1], 4.0f));
     const auto &timer = entity1.get<timer::HasTimer>();
-    assert(timer.reset_time == 2.0f);
     assert(timer.current_time >= 0.0f && timer.current_time < timer.reset_time);
 
     std::cout << "\nTimer plugin example completed successfully!" << std::endl;
