@@ -67,8 +67,7 @@ TEST(warning_names_calling_file_line_and_function) {
   const int line = __LINE__ + 2;
   (void)line;
   EntityQuery q(ec);
-  CHECK(miss_messages().empty());
-  (void)q.gen();
+  (void)q;
   const auto miss = miss_messages();
   CHECK(miss.size() == 1);
   if (!miss.empty()) {
@@ -95,8 +94,8 @@ TEST(each_call_site_reports_its_own_line) {
   EntityQuery a(ec);
   const int second_line = __LINE__ + 1;
   EntityQuery b(ec);
-  (void)a.gen();
-  (void)b.gen();
+  (void)a;
+  (void)b;
   (void)first_line; (void)second_line;
   CHECK(first_line != second_line);
   const auto miss = miss_messages();
@@ -121,7 +120,7 @@ TEST(default_collection_query_names_its_caller_too) {
   const int line = __LINE__ + 2;
   (void)line;
   EntityQuery q;
-  (void)q.gen();
+  (void)q;
   EntityHelper::set_default_collection(nullptr);
   const auto miss = miss_messages();
   CHECK(miss.size() == 1);
@@ -143,7 +142,7 @@ TEST(no_warning_once_temp_is_merged) {
   CHECK(ec.get_temp().empty());
   captured().clear();
   EntityQuery q(ec);
-  (void)q.gen();
+  (void)q;
   CHECK(miss_messages().empty());
 }
 
@@ -152,7 +151,7 @@ TEST(ignore_temp_warning_stays_quiet) {
   ec.createEntity();
   captured().clear();
   EntityQuery q(ec, {.ignore_temp_warning = true});
-  (void)q.gen();
+  (void)q;
   CHECK(miss_messages().empty());
 }
 
@@ -161,7 +160,7 @@ TEST(force_merge_stays_quiet_and_merges) {
   ec.createEntity();
   captured().clear();
   EntityQuery q(ec, {.force_merge = true});
-  (void)q.gen();
+  (void)q;
   CHECK(miss_messages().empty());
   CHECK(ec.get_temp().empty());
 }
