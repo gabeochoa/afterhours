@@ -49,6 +49,21 @@ Search matches command lines, labels and categories using case-insensitive ASCII
 
 `picker.query`, `set_entries()`, and `result` support app control. `Style` provides search, row, selected-row and detail overrides. For custom rendering, include only `picker.h` and use `refresh()`, `count()`, `entry()`, `select()` / `move()` and `activate(console)`. WM's `command_picker` screen demonstrates counter, color, grid and zoom commands.
 
+Apps without a console use `command_picker::Palette` and `palette_overlay(ctx, mk(parent), palette, open, config)` from the same header. Ranking still comes from `Picker` (id, label and category), so the overlay and the panel can't disagree about what matched. Call it every frame, open or not, and flip `open` from your own shortcut.
+
+```cpp
+command_picker::Palette palette{{
+    {.id = "save", .label = "Save", .category = "File", .shortcut = "Ctrl+S",
+     .description = "Write the document", .preview = "Writes it back to...",
+     .on_activate = [&] { save(); }},
+}};
+command_picker::palette_overlay(ctx, mk(root), palette, palette_open);
+```
+
+Matches gather under one header per category, placed where its best match ranked. Up and Down walk what's on screen, skipping headers and disabled rows and wrapping at both ends. Enter or a click closes and then runs the callback; Escape, an outside press and focus leaving close without running anything, and every close restores focus. Disabled commands stay visible but can't be selected, and an item with no callback counts as disabled.
+
+The preview pane shows `preview`, or the description when there's none; `PaletteConfig::render_preview` replaces it, `preview_fraction` sizes or hides it, and a narrow panel drops it. This isn't a modal, so pause the world yourself while `open` is true if that's what you want. Rebuild the table with `set_items()` before opening when state depends on live data.
+
 ## Timing charts
 
 Include `src/plugins/charts.h` for backend-independent point bounds and nearest-sample lookup. Include `src/plugins/ui/line_chart.h` for `ui::imm::line_chart`.
