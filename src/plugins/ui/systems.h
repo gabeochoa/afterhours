@@ -949,9 +949,7 @@ private:
   struct At {
     int layer = std::numeric_limits<int>::min();
     int order = -1;
-    bool operator>=(const At &o) const {
-      return layer != o.layer ? layer > o.layer : order >= o.order;
-    }
+    auto operator<=>(const At &) const = default;
   };
   struct Inspected {
     EntityID id;
