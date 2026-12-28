@@ -42,6 +42,7 @@
 #include <utility>
 #include <vector>
 
+#include "../exception_policy.h"
 #include "entity_helper.h"
 
 namespace afterhours {
@@ -279,6 +280,7 @@ private:
                  std::size_t &failures, const char *phase) {
     for (auto it = callbacks.rbegin(); it != callbacks.rend(); ++it) {
       ++attempted;
+#if AFTER_HOURS_EXCEPTIONS
       try {
         (*it)();
       } catch (const std::exception &error) {
@@ -289,6 +291,12 @@ private:
         ++failures;
         log_error("LevelScope '{}' {} callback threw", name_, phase);
       }
+#else
+      // Cleanup still in order.
+      (void)failures;
+      (void)phase;
+      (*it)();
+#endif
     }
   }
 

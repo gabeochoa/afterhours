@@ -511,7 +511,8 @@ inline void capture_every_n_frames(int n, const std::filesystem::path &dir) {
   state.interval = n;
   state.directory = dir;
   state.enabled = true;
-  std::filesystem::create_directories(dir);
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
 }
 
 inline void stop_auto_capture() {

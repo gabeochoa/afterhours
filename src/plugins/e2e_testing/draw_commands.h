@@ -30,12 +30,11 @@ inline bool parse_hex_color(const std::string &s, ColorType &out) {
     return false;
   unsigned v[4] = {0, 0, 0, 255};
   for (size_t i = 0; i + 1 < s.size(); i += 2) {
-    const std::string byte = s.substr(i + 1, 2);
-    try {
-      v[i / 2] = static_cast<unsigned>(std::stoul(byte, nullptr, 16));
-    } catch (...) {
+    const auto byte =
+        parse_number_prefix<unsigned long>(std::string_view(s).substr(i + 1, 2), 16);
+    if (!byte.ok())
       return false;
-    }
+    v[i / 2] = static_cast<unsigned>(*byte.value);
   }
   out = ColorType{static_cast<unsigned char>(v[0]),
                   static_cast<unsigned char>(v[1]),
@@ -310,7 +309,13 @@ struct HandleExpectDrawCallsBelowCommand : System<PendingE2ECommand> {
       cmd.fail("expect_draw_calls_below requires: <count>");
       return;
     }
-    const size_t limit = static_cast<size_t>(std::stoul(cmd.args[0]));
+    const auto parsed_limit = parse_number_prefix<unsigned long>(cmd.args[0]);
+    if (!parsed_limit.ok()) {
+      cmd.fail(std::format("expect_draw_calls_below: '{}' is not a count",
+                           cmd.args[0]));
+      return;
+    }
+    const size_t limit = static_cast<size_t>(*parsed_limit.value);
     const size_t count = capture::calls().size();
     if (count == 0) {
       cmd.retry();

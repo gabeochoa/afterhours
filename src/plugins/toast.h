@@ -10,6 +10,7 @@
 #include "../core/entity_query.h"
 #include "../core/system.h"
 #include "../developer.h"
+#include "../exception_policy.h"
 #include "../drawing_helpers.h"
 #include "animation/instant.h"
 #include "color.h"
@@ -170,9 +171,9 @@ struct toast : developer::Plugin {
                 return opt.asE();
             }
         }
-        throw std::runtime_error(
+        throw_or_fatal(std::runtime_error(
             "Toast root not initialized. Call "
-            "toast::add_singleton_components() first.");
+            "toast::add_singleton_components() first."));
     }
 
     // Create a toast as an independent entity (not part of IMM lifecycle)

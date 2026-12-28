@@ -75,19 +75,16 @@ inline std::string str(Vec3 v) {
 }
 inline bool parse_vec(PendingE2ECommand &cmd, size_t off, const char *what,
                       Vec3 &out) {
-  try {
-    size_t used = 0;
-    out.x = std::stof(cmd.args.at(off), &used);
-    if (used != cmd.args[off].size()) throw std::invalid_argument("x");
-    out.y = std::stof(cmd.args.at(off + 1), &used);
-    if (used != cmd.args[off + 1].size()) throw std::invalid_argument("y");
-    out.z = std::stof(cmd.args.at(off + 2), &used);
-    if (used != cmd.args[off + 2].size()) throw std::invalid_argument("z");
-    return true;
-  } catch (...) {
+  std::optional<float> parts[3];
+  for (size_t i = 0; i < 3; ++i)
+    if (off + i < cmd.args.size())
+      parts[i] = parse_number<float>(cmd.args[off + i]);
+  if (!parts[0] || !parts[1] || !parts[2]) {
     cmd.fail(std::format("{}: expected numeric x y z", what));
     return false;
   }
+  out = {*parts[0], *parts[1], *parts[2]};
+  return true;
 }
 
 struct HandleSetCameraCommand : System<PendingE2ECommand> {

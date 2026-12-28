@@ -103,29 +103,45 @@ inline std::vector<std::pair<size_t, size_t>> array_elems(const std::string &s, 
   return out;
 }
 
-inline Json parse_tolerant(const std::string &text) {
+inline JsonParseOptions tolerant_options() {
   JsonParseOptions options;
   options.allow_comments = true;
   options.allow_trailing_commas = true;
-  return Json::parse(text, options);
+  return options;
+}
+
+inline Json parse_tolerant(const std::string &text) {
+  return Json::parse(text, tolerant_options());
+}
+
+inline JsonParseResult parse_tolerant_result(const std::string &text) {
+  return Json::parse_result(text, tolerant_options());
 }
 
 struct Edit { size_t b, e; std::string text; };
 
-inline void collect(const std::string &s, const Json &oldj, const Json &newj,
+inline bool collect(const std::string &s, const Json &oldj, const Json &newj,
                     size_t vs, size_t ve, std::vector<Edit> &edits) {
-  if (oldj == newj) return;
+  if (oldj == newj) return true;
   if (oldj.is_object() && newj.is_object()) {
     ObjInfo o = parse_object(s, vs);
-    if (!o.ok) { edits.push_back({vs, ve, newj.dump(2)}); return; }
+    if (!o.ok) {
+      auto text = newj.try_dump(2);
+      if (!text) return false;
+      edits.push_back({vs, ve, *text});
+      return true;
+    }
     std::string inserts;
     for (auto &[key, value] : newj.items()) {
       auto it = std::find_if(o.members.begin(), o.members.end(),
                              [&](const Member &m) { return m.key == key; });
       if (it == o.members.end()) {
         if (!inserts.empty()) inserts += ", ";
-        inserts += Json(key).dump() + ": " + value.dump();
-      } else collect(s, oldj[key], value, it->vs, it->ve, edits);
+        auto key_text = Json(key).try_dump();
+        auto value_text = value.try_dump();
+        if (!key_text || !value_text) return false;
+        inserts += *key_text + ": " + *value_text;
+      } else if (!collect(s, oldj[key], value, it->vs, it->ve, edits)) return false;
     }
     for (auto &m : o.members) {
       if (newj.contains(m.key)) continue;
@@ -141,33 +157,40 @@ inline void collect(const std::string &s, const Json &oldj, const Json &newj,
       std::string ins = empty ? inserts : trailing ? " " + inserts : ", " + inserts;
       edits.push_back({o.close, o.close, ins});
     }
-    return;
+    return true;
   }
   if (oldj.is_array() && newj.is_array() && oldj.size() == newj.size()) {
     auto elems = array_elems(s, vs);
     if (elems.size() == oldj.size()) {
       for (size_t idx = 0; idx < elems.size(); ++idx)
-        collect(s, oldj[idx], newj[idx], elems[idx].first, elems[idx].second, edits);
-      return;
+        if (!collect(s, oldj[idx], newj[idx], elems[idx].first, elems[idx].second, edits))
+          return false;
+      return true;
     }
   }
-  edits.push_back({vs, ve, newj.dump()});
+  auto text = newj.try_dump();
+  if (!text) return false;
+  edits.push_back({vs, ve, *text});
+  return true;
 }
 
 // Returns spliced text, or empty on failure (caller falls back to dump).
 inline std::string splice(const std::string &original, const Json &newj) {
-  try {
-    Json oldj = parse_tolerant(original);
-    size_t vs = 0; skip_ws_comments(original, vs);
-    size_t ve = scan_value(original, vs);
-    std::vector<Edit> edits;
-    collect(original, oldj, newj, vs, ve, edits);
-    std::sort(edits.begin(), edits.end(),
-              [](const Edit &a, const Edit &b) { return a.b > b.b; });
-    std::string out = original;
-    for (auto &e : edits) out.replace(e.b, e.e - e.b, e.text);
-    if (parse_tolerant(out) != newj) return "";
-    return out;
-  } catch (...) { return ""; }
+  const JsonParseResult parsed = parse_tolerant_result(original);
+  if (!parsed.ok()) return "";
+  size_t vs = 0; skip_ws_comments(original, vs);
+  size_t ve = scan_value(original, vs);
+  std::vector<Edit> edits;
+  if (!collect(original, parsed.value, newj, vs, ve, edits)) return "";
+  std::sort(edits.begin(), edits.end(),
+            [](const Edit &a, const Edit &b) { return a.b > b.b; });
+  // Bound, not catch-all.
+  for (auto &e : edits)
+    if (e.b > e.e || e.e > original.size()) return "";
+  std::string out = original;
+  for (auto &e : edits) out.replace(e.b, e.e - e.b, e.text);
+  const JsonParseResult check = parse_tolerant_result(out);
+  if (!check.ok() || check.value != newj) return "";
+  return out;
 }
 }

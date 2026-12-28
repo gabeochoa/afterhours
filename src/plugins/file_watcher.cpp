@@ -95,7 +95,9 @@ struct Watcher::Impl {
     void scan_dir(const std::filesystem::path &dir, bool emit) {
         std::unordered_map<std::string, Signature> now;
         std::error_code ec;
-        for (const auto &entry : std::filesystem::directory_iterator(dir, ec)) {
+        for (std::filesystem::directory_iterator it(dir, ec), end;
+             !ec && it != end; it.increment(ec)) {
+            const auto &entry = *it;
             std::error_code sec;
             if (entry.is_directory(sec)) {
                 if (!is_watched(entry.path())) {

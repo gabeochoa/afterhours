@@ -17,6 +17,7 @@
 #include "../developer.h"
 #include "../ecs.h"
 #include "../library.h"
+#include "../number_parse.h"
 #include "../singleton.h"
 #include "audio_helpers.h"
 
@@ -1665,7 +1666,9 @@ struct sound_system : developer::Plugin {
                 if (rest.empty() ||
                     rest.find_first_not_of("0123456789") != std::string::npos)
                     continue;
-                aliases.emplace_back(std::stol(rest), kv.first);
+                // Too-large alias: skip sound.
+                if (const std::optional<long> n = parse_number<long>(rest))
+                    aliases.emplace_back(*n, kv.first);
             }
             std::sort(aliases.begin(), aliases.end());
             for (auto &alias : aliases) out.push_back(std::move(alias.second));

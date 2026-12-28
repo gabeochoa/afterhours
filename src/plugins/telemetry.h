@@ -21,6 +21,7 @@
 #include "../core/system.h"
 #include "../developer.h"
 #include "../logging.h"
+#include "../number_parse.h"
 
 namespace afterhours {
 
@@ -159,11 +160,10 @@ inline bool parse_http_endpoint(const std::string &endpoint, EndpointParts &out)
   const std::string port_text = std::string(host_port.substr(colon + 1));
   if (port_text.empty()) return false;
 
-  try {
-    out.port = std::stoi(port_text);
-  } catch (...) {
+  const ParsedNumber<int> port = parse_number_prefix<int>(port_text);
+  if (!port.ok())
     return false;
-  }
+  out.port = *port.value;
   return out.port > 0;
 }
 

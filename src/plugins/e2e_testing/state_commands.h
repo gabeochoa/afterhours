@@ -12,7 +12,7 @@ namespace state_commands {
 
 struct StateSource {
     std::function<std::string()> get;
-    std::function<void(const std::string &)> set;
+    std::function<std::string(const std::string &)> set;
 };
 
 inline std::map<std::string, StateSource> &states() {
@@ -24,7 +24,11 @@ inline void clear_states() { states().clear(); }
 
 inline void register_state(std::string name, std::function<std::string()> get,
                            std::function<void(const std::string &)> set) {
-    states()[std::move(name)] = StateSource{std::move(get), std::move(set)};
+    states()[std::move(name)] = StateSource{
+        std::move(get), [set = std::move(set)](const std::string &v) {
+            set(v);
+            return std::string{};
+        }};
 }
 
 inline void register_state(std::string name, std::function<std::string()> get) {
@@ -35,7 +39,12 @@ inline void register_state_int(std::string name, std::function<int()> get,
                                std::function<void(int)> set) {
     states()[std::move(name)] = StateSource{
         [get = std::move(get)] { return std::to_string(get()); },
-        [set = std::move(set)](const std::string &v) { set(std::stoi(v)); }};
+        [set = std::move(set)](const std::string &v) {
+            const auto parsed = parse_number_prefix<int>(v);
+            if (!parsed.ok()) return "'" + v + "' is not an integer";
+            set(*parsed.value);
+            return std::string{};
+        }};
 }
 
 inline std::string known_names() {
@@ -86,7 +95,11 @@ struct HandleSetStateCommand : System<PendingE2ECommand> {
             cmd.fail(std::format("set_state: state '{}' is read-only (no setter registered)", name));
             return;
         }
-        it->second.set(cmd.args[1]);
+        if (const std::string error = it->second.set(cmd.args[1]);
+            !error.empty()) {
+            cmd.fail(std::format("set_state: state '{}': {}", name, error));
+            return;
+        }
         cmd.consume();
     }
 };

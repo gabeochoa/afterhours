@@ -40,7 +40,7 @@ inline Result capture(const std::filesystem::path &dir,
                     .count());
 
   std::filesystem::path note_path = dir / std::format("{}.md", stem);
-  for (int n = 1; std::filesystem::exists(note_path); ++n)
+  for (int n = 1; std::filesystem::exists(note_path, ec); ++n)
     note_path = dir / std::format("{}-{}.md", stem, n);
 
   std::filesystem::path png_path = note_path;
