@@ -26,6 +26,7 @@
 // backend, and the stub below has to keep building on none.
 #ifdef AFTER_HOURS_USE_RAYLIB
 #include "../graphics.h"
+#include "../low_level_draw.h"
 #endif
 #include "../library.h"
 #include "../logging.h"
@@ -276,32 +277,29 @@ inline ShadowView shadow_view(Vector3Type centre, Vector3Type light_direction,
   return view;
 }
 
+inline void unload_shadow_map(ShadowMap &map);
+
 inline ShadowMap load_shadow_map(int size = 1024, float bias = 0.002f) {
   ShadowMap map;
   map.size = size > 0 ? size : 1024;
   map.bias = bias;
-  map.target.id = raylib::rlLoadFramebuffer();
+  map.target.id = load_framebuffer().id;
   map.target.texture.id = raylib::rlLoadTexture(
       nullptr, map.size, map.size, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
       1);
-  map.target.depth.id = raylib::rlLoadTextureDepth(map.size, map.size, false);
-  for (auto *texture : {&map.target.texture, &map.target.depth}) {
-    texture->width = texture->height = map.size;
-    texture->mipmaps = 1;
-    texture->format = raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
-  }
-  raylib::rlFramebufferAttach(map.target.id, map.target.texture.id,
-                              raylib::RL_ATTACHMENT_COLOR_CHANNEL0,
-                              raylib::RL_ATTACHMENT_TEXTURE2D, 0);
-  raylib::rlFramebufferAttach(map.target.id, map.target.depth.id,
-                              raylib::RL_ATTACHMENT_DEPTH,
-                              raylib::RL_ATTACHMENT_TEXTURE2D, 0);
-  if (!raylib::rlFramebufferComplete(map.target.id)) {
+  map.target.texture.width = map.target.texture.height = map.size;
+  map.target.texture.mipmaps = 1;
+  map.target.texture.format = raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+  map.target.depth = load_texture_depth(map.size, map.size);
+  map.target.depth.format = raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+  framebuffer_attach(Framebuffer{map.target.id}, map.target.texture,
+                     FramebufferAttach::Color);
+  framebuffer_attach(Framebuffer{map.target.id}, map.target.depth,
+                     FramebufferAttach::Depth);
+  if (!framebuffer_complete(Framebuffer{map.target.id})) {
     log_error("load_shadow_map: framebuffer incomplete at {}x{}", map.size,
               map.size);
-    raylib::rlUnloadFramebuffer(map.target.id);
-    raylib::rlUnloadTexture(map.target.texture.id);
-    raylib::rlUnloadTexture(map.target.depth.id);
+    unload_shadow_map(map);
     return {};
   }
   raylib::SetTextureFilter(map.target.depth, raylib::TEXTURE_FILTER_POINT);
@@ -310,7 +308,8 @@ inline ShadowMap load_shadow_map(int size = 1024, float bias = 0.002f) {
 }
 
 inline void unload_shadow_map(ShadowMap &map) {
-  raylib::rlUnloadFramebuffer(map.target.id);
+  Framebuffer fb{map.target.id};
+  unload_framebuffer(fb);
   raylib::rlUnloadTexture(map.target.texture.id);
   raylib::rlUnloadTexture(map.target.depth.id);
   map = {};
