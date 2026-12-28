@@ -11,9 +11,13 @@
 #error "web sim build must take the emscripten callstack path"
 #endif
 
-extern "C" char *emscripten_get_callstack(void) {
-  static char stack[] = "wasm callstack (simulated)";
-  return stack;
+static int callstack_flags = 0;
+static int callstack_maxbytes = 0;
+extern "C" int emscripten_get_callstack(int flags, char *out, int maxbytes) {
+  callstack_flags = flags;
+  callstack_maxbytes = maxbytes;
+  return std::snprintf(out, static_cast<std::size_t>(maxbytes),
+                        "wasm callstack (simulated)");
 }
 
 namespace {
@@ -49,6 +53,10 @@ int main() {
         "and names the system that was running");
   check(captured.find("wasm callstack (simulated)") != std::string::npos,
         "and reports the emscripten callstack");
+
+  check(callstack_flags == (EM_LOG_C_STACK | EM_LOG_JS_STACK),
+        "both stacks asked for, by the real flag values");
+  check(callstack_maxbytes >= 1024, "into a buffer worth having");
 
   std::printf("%d/%d checks passed\n", checks_run - checks_failed, checks_run);
   return checks_failed == 0 ? 0 : 1;
