@@ -7,6 +7,7 @@
 //   background = #0C1B33
 //   primary    = #47A8BD
 //   roundness  = 0.5
+//   corner_radius = none   (optionals say none; an absent line says nothing)
 //   click_activation_mode = Press
 //
 // Colors are driven off Theme::Usage rather than a hand-written list, so a
@@ -57,6 +58,24 @@ inline constexpr FloatField float_fields[] = {
     {"disabled_opacity", &Theme::disabled_opacity, 0.f, 1.f},
     {"ui_scale", &Theme::ui_scale, 0.5f, 3.f},
     {"text_scale", &Theme::text_scale, 0.5f, 3.f},
+};
+
+// The optional overrides: a colour the theme derives when nobody set one, and
+// the pixel corner radius. These are written even when unset, as `none`,
+// because absent and unset are different statements -- a partial file that
+// never mentions `border` leaves the base theme's border alone, while a saved
+// theme whose border is derived has to be able to say so over a base that set
+// one. corner_radius is where this bit: a fraction theme saved its roundness,
+// loaded onto a default base that still carried corner_radius = 8, and pixels
+// win, so the file quietly stopped meaning what it said.
+struct OptionalColorField {
+  std::string_view name;
+  std::optional<Color> Theme::*member;
+};
+inline constexpr OptionalColorField optional_color_fields[] = {
+    {"border", &Theme::border},
+    {"border_muted", &Theme::border_muted},
+    {"surface_raised", &Theme::surface_raised},
 };
 
 // ---------------------------------------------------------------------------
@@ -267,6 +286,40 @@ inline ApplyResult read_into(std::string_view text, Theme &theme) {
     if (matched)
       continue;
 
+    for (const auto &[name, member] : optional_color_fields) {
+      if (key_norm != normalize(name))
+        continue;
+      matched = true;
+      if (normalize(value) == "none") {
+        theme.*member = std::nullopt;
+        result.applied++;
+      } else if (auto color = parse_color(value)) {
+        theme.*member = *color;
+        result.applied++;
+      } else {
+        fail("bad color");
+      }
+      break;
+    }
+    if (matched)
+      continue;
+
+    if (key_norm == normalize("corner_radius")) {
+      // Faithful, not Builder policy: a theme may hold a fraction and a
+      // pixel radius at once (pixels win at draw), so neither line clears
+      // the other. Only `none` unsets.
+      if (normalize(value) == "none") {
+        theme.corner_radius = std::nullopt;
+        result.applied++;
+      } else if (auto number = parse_float(value)) {
+        theme.corner_radius = *number;
+        result.applied++;
+      } else {
+        fail("bad number");
+      }
+      continue;
+    }
+
     if (key_norm == normalize("click_activation_mode")) {
       if (auto mode = enum_from<ClickActivationMode>(value)) {
         theme.click_activation_mode = *mode;
@@ -314,6 +367,20 @@ inline std::string to_string(const Theme &theme) {
     (void)hi;
     out << name << " = " << (theme.*member) << "\n";
   }
+
+  out << "\n";
+  for (const auto &[name, member] : optional_color_fields) {
+    out << name << " = ";
+    if (theme.*member)
+      out << format_color(*(theme.*member)) << "\n";
+    else
+      out << "none\n";
+  }
+  out << "corner_radius = ";
+  if (theme.corner_radius)
+    out << *theme.corner_radius << "\n";
+  else
+    out << "none\n";
 
   out << "\nclick_activation_mode = "
       << magic_enum::enum_name(theme.click_activation_mode) << "\n";

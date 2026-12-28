@@ -171,8 +171,11 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
   const auto mode = cmp.resolved_scaling_mode;
   rows.scale = mode == ScalingMode::Adaptive ? ctx.theme.ui_scale : 1.f;
   const float screen_h = detail::measure_screen_dim(Axis::Y);
+  const float screen_w = detail::measure_screen_dim(Axis::X);
   rows.gap = config.flex_gap.value > 0.f
-      ? resolve_to_pixels(config.flex_gap, screen_h, mode, ctx.theme.ui_scale) : 0.f;
+      ? resolve_to_pixels(config.flex_gap, screen_h, mode, ctx.theme.ui_scale,
+                          screen_h, screen_w)
+      : 0.f;
   if (rows.index) {
     rows.index->last_scale = rows.scale;
     rows.index->last_gap = rows.gap;
@@ -194,14 +197,15 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
     parent_h = parent_cmp.computed[Axis::Y];
     parent_padding = parent_cmp.computed_padd[Axis::Y];
     const auto &desired = parent_cmp.desired[Axis::Y];
-    if (desired.dim == Dim::Pixels || desired.dim == Dim::ScreenPercent)
+    if (resolves_without_tree(desired.dim))
       parent_h = resolve_to_pixels(desired, screen_h, parent_cmp.resolved_scaling_mode,
-                                   ctx.theme.ui_scale);
+                                   ctx.theme.ui_scale, screen_h, screen_w);
   }
   const auto resolve_padding = [&](const Size &size) {
     if (size.dim == Dim::Percent) return size.value * parent_h;
-    if (size.dim == Dim::Pixels || size.dim == Dim::ScreenPercent)
-      return resolve_to_pixels(size, screen_h, mode, ctx.theme.ui_scale);
+    if (resolves_without_tree(size.dim))
+      return resolve_to_pixels(size, screen_h, mode, ctx.theme.ui_scale,
+                               screen_h, screen_w);
     return 0.f;
   };
   const float top_padding = resolve_padding(config.padding.top);
@@ -214,8 +218,9 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
   if (entity.template has<HasScrollView>()) {
     auto &sv = entity.template get<HasScrollView>();
     float view_h = 0.f;
-    if (config.size.y_axis.dim == Dim::Pixels) {
-      view_h = resolve_to_pixels(config.size.y_axis, screen_h, mode, ctx.theme.ui_scale);
+    if (is_exact_size(config.size.y_axis.dim)) {
+      view_h = resolve_to_pixels(config.size.y_axis, screen_h, mode,
+                                 ctx.theme.ui_scale, screen_h, screen_w);
     } else if (sv.viewport_size.has_value()) {
       view_h = sv.viewport_size->y;
     } else if (config.size.y_axis.dim == Dim::Percent && parent_h > 0.f) {

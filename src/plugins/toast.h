@@ -35,25 +35,46 @@ struct toast : developer::Plugin {
     // TODO: let apps configure MAX_VISIBLE like WIDTH/HEIGHT/position
     static inline int MAX_VISIBLE = 3;
 
-    // Helper to resolve a Size to actual pixels given screen dimensions
+    // Screen pixels: a toast writes its own computed rect, so nothing later
+    // in layout will scale it. That is why the mode has to come along --
+    // without it an Adaptive toast stayed at its logical size.
     static float resolve_size(const ui::Size &size, int screen_w,
-                              int screen_h) {
-        switch (size.dim) {
-            case ui::Dim::Pixels:
-                return size.value;
-            case ui::Dim::ScreenPercent:
-                // Use height for vertical scaling (h720 pattern)
-                return size.value * static_cast<float>(screen_h);
-            case ui::Dim::Percent:
-                return size.value * static_cast<float>(screen_w);
-            case ui::Dim::None:
-            case ui::Dim::Text:
-            case ui::Dim::Children:
-            case ui::Dim::Expand:
-            default:
-                return size.value;
-        }
+                              int screen_h,
+                              ui::ScalingMode mode =
+                                  ui::ScalingMode::Proportional,
+                              float ui_scale = 1.f) {
+        if (size.dim == ui::Dim::Percent)
+            return size.value * static_cast<float>(screen_w);
+        if (!ui::resolves_without_tree(size.dim))
+            return size.value;
+        // Height as the dimension keeps the h720() defaults meaning what they
+        // always did, on both axes.
+        return ui::resolve_to_pixels(size, static_cast<float>(screen_h), mode,
+                                     ui_scale, static_cast<float>(screen_h),
+                                     static_cast<float>(screen_w));
     }
+
+    // How one toast looks, decided when it is sent. Toasts are not rebuilt
+    // every frame, so before this a caller who wanted a wider toast, their
+    // own face, or no [!] prefix reached into the returned entity and edited
+    // components the layout system also writes -- and the next screen's
+    // defaults could still be the ones it measured with. Every field is
+    // optional: unset means the level, theme and defaults answer, exactly
+    // as they did.
+    struct ToastStyle {
+        std::optional<Color> background;
+        std::optional<Color> text;
+        std::optional<Color> border;
+        std::optional<std::string> font;
+        std::optional<ui::Size> font_size;
+        std::optional<ui::Size> width;
+        std::optional<float> corner_radius;
+        // The text prefix. Unset keeps the level's; an empty string is how
+        // a warning stops saying [!].
+        std::optional<std::string> icon;
+        std::optional<int> render_layer;
+        std::optional<std::string> debug_name;
+    };
 
     // Root container for all toasts - singleton
     struct ToastRoot : BaseComponent {
@@ -69,6 +90,7 @@ struct toast : developer::Plugin {
         float elapsed = 0.0f;
         bool dismissed = false;
         bool hovered = false;
+        int render_layer = 100;
 
         Toast() = default;
         Toast(Level lvl, float dur, Color color = {100, 100, 100, 255})
@@ -129,12 +151,48 @@ struct toast : developer::Plugin {
                             m.height + 2.f * inset_y + inset_x);
         }
 
+        static void apply_style(ui::imm::HasUIContext auto &ctx, Entity &entity,
+                                const ToastStyle &style) {
+            using namespace ui;
+            auto &cmp = entity.get<UIComponent>();
+            if (style.background) {
+                entity.get<HasColor>().fetch_fn = nullptr;
+                entity.get<HasColor>().set(*style.background);
+                entity.get<Toast>().custom_color = *style.background;
+                // Text was contrasted against the level colour; a new fill
+                // without a new ink gets contrasted again.
+                if (!style.text && entity.has<HasLabel>())
+                    entity.get<HasLabel>().explicit_text_color =
+                        colors::auto_text_color(*style.background, ctx.theme.font,
+                                                ctx.theme.darkfont);
+            }
+            if (style.text && entity.has<HasLabel>())
+                entity.get<HasLabel>().explicit_text_color = *style.text;
+            if (style.border) {
+                auto &border = entity.addComponentIfMissing<HasBorder>();
+                border.border = Border::all(*style.border, pixels(1.f));
+            }
+            if (style.font || style.font_size)
+                cmp.enable_font(style.font.value_or(cmp.font_name),
+                                style.font_size.value_or(cmp.font_size), true);
+            if (style.width)
+                cmp.set_desired_width(*style.width);
+            if (style.corner_radius && entity.has<HasRoundedCorners>())
+                entity.get<HasRoundedCorners>().set_radius_px(
+                    *style.corner_radius);
+            if (style.render_layer)
+                entity.get<Toast>().render_layer = *style.render_layer;
+            if (style.debug_name && entity.has<UIComponentDebug>())
+                entity.get<UIComponentDebug>().name_value = *style.debug_name;
+        }
+
         static ui::imm::ElementResult create_simple_toast(
             ui::imm::HasUIContext auto &ctx, const std::string &msg,
             Level level, float duration,
-            Color custom_color = {100, 100, 100, 255}) {
+            Color custom_color = {100, 100, 100, 255},
+            const ToastStyle &style = ToastStyle{}) {
             // Set the label with icon and message (no prefix for info/success).
-            std::string icon = icon_for_level(level);
+            std::string icon = style.icon.value_or(icon_for_level(level));
             const std::string label =
                 icon.empty() ? msg : icon + " " + msg;
 
@@ -149,12 +207,16 @@ struct toast : developer::Plugin {
                       existing.custom_color.b == custom_color.b && existing.custom_color.a == custom_color.a))) {
                     existing.elapsed = 0.f;
                     existing.duration = duration;
+                    // The same toast sent again in new clothes wears them:
+                    // dedupe is about not stacking duplicates, not about
+                    // ignoring the second call.
+                    apply_style(ctx, entity, style);
                     return {true, entity};
                 }
             }
 
             ui::imm::ElementResult result =
-                schedule(ctx, level, duration, custom_color);
+                schedule(ctx, level, duration, custom_color, style);
             result.ent().get<ui::HasLabel>().label = label;
             result.ent().get<Toast>().message = label;
             return result;
@@ -181,7 +243,8 @@ struct toast : developer::Plugin {
     // don't follow the IMM pattern of being recreated every frame.
     static ui::imm::ElementResult schedule(
         ui::imm::HasUIContext auto &ctx, Level level = Level::Info,
-        float duration = 3.0f, Color custom_color = {100, 100, 100, 255}) {
+        float duration = 3.0f, Color custom_color = {100, 100, 100, 255},
+        const ToastStyle &style = ToastStyle{}) {
         using namespace ui;
 
         {
@@ -242,8 +305,12 @@ struct toast : developer::Plugin {
         if (res) {
             int screen_w = res->current_resolution.width;
             int screen_h = res->current_resolution.height;
-            ui.computed[Axis::X] = resolve_size(WIDTH, screen_w, screen_h);
-            ui.computed[Axis::Y] = resolve_size(HEIGHT, screen_w, screen_h);
+            ui.computed[Axis::X] = resolve_size(WIDTH, screen_w, screen_h,
+                                                ui.resolved_scaling_mode,
+                                                ctx.theme.ui_scale);
+            ui.computed[Axis::Y] = resolve_size(HEIGHT, screen_w, screen_h,
+                                                ui.resolved_scaling_mode,
+                                                ctx.theme.ui_scale);
         }
 
         entity.addComponent<HasColor>(bg_color);
@@ -259,6 +326,7 @@ struct toast : developer::Plugin {
         label.explicit_text_color =
             colors::auto_text_color(bg_color, ctx.theme.font, ctx.theme.darkfont);
         entity.addComponent<ui::UIComponentDebug>("toast");
+        detail::apply_style(ctx, entity, style);
 
         // Note: Don't queue for render here - ToastLayoutSystem handles
         // rendering after positioning to avoid flash at (0,0)
@@ -272,34 +340,45 @@ struct toast : developer::Plugin {
 
     static ui::imm::ElementResult send_info(ui::imm::HasUIContext auto &ctx,
                                             const std::string &msg,
-                                            float duration = 3.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Info, duration);
+                                            float duration = 3.0f, const ToastStyle &style = ToastStyle{}) {
+        return detail::create_simple_toast(ctx, msg, Level::Info, duration, {100, 100, 100, 255}, style);
     }
 
     static ui::imm::ElementResult send_success(ui::imm::HasUIContext auto &ctx,
                                                const std::string &msg,
-                                               float duration = 3.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Success, duration);
+                                               float duration = 3.0f, const ToastStyle &style = ToastStyle{}) {
+        return detail::create_simple_toast(ctx, msg, Level::Success, duration, {100, 100, 100, 255}, style);
     }
 
     static ui::imm::ElementResult send_warning(ui::imm::HasUIContext auto &ctx,
                                                const std::string &msg,
-                                               float duration = 5.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Warning, duration);
+                                               float duration = 5.0f, const ToastStyle &style = ToastStyle{}) {
+        return detail::create_simple_toast(ctx, msg, Level::Warning, duration, {100, 100, 100, 255}, style);
     }
 
     static ui::imm::ElementResult send_error(ui::imm::HasUIContext auto &ctx,
                                              const std::string &msg,
-                                             float duration = 7.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Error, duration);
+                                             float duration = 7.0f, const ToastStyle &style = ToastStyle{}) {
+        return detail::create_simple_toast(ctx, msg, Level::Error, duration, {100, 100, 100, 255}, style);
     }
 
     static ui::imm::ElementResult send_custom(ui::imm::HasUIContext auto &ctx,
                                               const std::string &msg,
                                               Color color,
-                                              float duration = 3.0f) {
+                                              float duration = 3.0f,
+                                              const ToastStyle &style = ToastStyle{}) {
         return detail::create_simple_toast(ctx, msg, Level::Custom, duration,
-                                           color);
+                                           color, style);
+    }
+
+    static ui::imm::ElementResult send(ui::imm::HasUIContext auto &ctx,
+                                       const std::string &msg,
+                                       Level level = Level::Info,
+                                       float duration = 3.0f,
+                                       const ToastStyle &style = ToastStyle{}) {
+        return detail::create_simple_toast(
+            ctx, msg, level, duration,
+            style.background.value_or(Color{100, 100, 100, 255}), style);
     }
 
     struct ToastUpdateSystem : System<Toast> {
@@ -322,14 +401,21 @@ struct toast : developer::Plugin {
             int screen_w = res->current_resolution.width;
             int screen_h = res->current_resolution.height;
 
-            // Resolve sizes for current resolution
-            float width_px = resolve_size(WIDTH, screen_w, screen_h);
-            float height_px = resolve_size(HEIGHT, screen_w, screen_h);
-            float padding_px = resolve_size(PADDING, screen_w, screen_h);
-            float gap_px = resolve_size(TOAST_GAP, screen_w, screen_h);
-
             auto *ctx_ptr = EntityHelper::get_singleton_cmp<
                 ui::UIContext<InputAction>>();
+            const ui::ScalingMode scaling =
+                ctx_ptr ? ctx_ptr->scaling_mode.value_or(
+                              ui::imm::UIStylingDefaults::get().scaling_mode)
+                        : ui::imm::UIStylingDefaults::get().scaling_mode;
+            const float ui_scale =
+                ctx_ptr ? ctx_ptr->theme.ui_scale
+                        : ui::imm::ThemeDefaults::get().theme.ui_scale;
+
+            // Resolve sizes for current resolution
+            float width_px = resolve_size(WIDTH, screen_w, screen_h, scaling, ui_scale);
+            float height_px = resolve_size(HEIGHT, screen_w, screen_h, scaling, ui_scale);
+            float padding_px = resolve_size(PADDING, screen_w, screen_h, scaling, ui_scale);
+            float gap_px = resolve_size(TOAST_GAP, screen_w, screen_h, scaling, ui_scale);
             float y_offset = 0.f;
             int index = 0;
 
@@ -341,12 +427,12 @@ struct toast : developer::Plugin {
                 ui::UIComponent &ui = entity.get<ui::UIComponent>();
 
                 if (ui.desired[ui::Axis::X].dim != ui::Dim::None)
-                    ui.computed[ui::Axis::X] = resolve_size(ui.desired[ui::Axis::X], screen_w, screen_h);
+                    ui.computed[ui::Axis::X] = resolve_size(ui.desired[ui::Axis::X], screen_w, screen_h, ui.resolved_scaling_mode, ui_scale);
                 else if (ui.computed[ui::Axis::X] <= 0)
                     ui.computed[ui::Axis::X] = width_px;
                 float base_height = height_px;
                 if (ui.desired[ui::Axis::Y].dim != ui::Dim::None)
-                    base_height = resolve_size(ui.desired[ui::Axis::Y], screen_w, screen_h);
+                    base_height = resolve_size(ui.desired[ui::Axis::Y], screen_w, screen_h, ui.resolved_scaling_mode, ui_scale);
 
                 float toast_height = base_height;
                 if (entity.has<ui::HasLabel>()) {
@@ -356,7 +442,7 @@ struct toast : developer::Plugin {
                     toast_height = detail::wrapped_height(
                         label.label, ui.computed[ui::Axis::X], base_height,
                         ui.resolved_font_name(),
-                        resolve_size(ui.font_size, screen_w, screen_h),
+                        resolve_size(ui.font_size, screen_w, screen_h, ui.resolved_scaling_mode, ui_scale),
                         inset.x, inset.y);
                     toast_height = std::min(
                         toast_height,
@@ -398,7 +484,7 @@ struct toast : developer::Plugin {
 
                 if (!t.is_expired() && !entity.cleanup) {
                     if (ctx_ptr) {
-                        ctx_ptr->queue_render(ui::RenderInfo{entity.id, 100});
+                        ctx_ptr->queue_render(ui::RenderInfo{entity.id, t.render_layer});
                     }
                     index++;
                 }

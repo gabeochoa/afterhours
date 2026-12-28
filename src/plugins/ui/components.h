@@ -191,6 +191,16 @@ struct FocusProxy : BaseComponent {
   EntityID target = -1;
 };
 
+// A face a subtree was explicitly given, for descendants that name none.
+// Opt-in rather than "children take their parent's font": most parents
+// carry the app default only because defaults filled it in, and inheriting
+// that would make a default indistinguishable from a choice. A modal sets
+// this when its config names a font, so custom content built after the
+// modal call is in the same face as its chrome.
+struct HasInheritedFont : BaseComponent {
+  std::string font_name;
+};
+
 struct HasRatingState : BaseComponent {
   std::vector<EntityID> star_ids;
   int hover_value = -1; // value the pointer would choose, -1 when away
@@ -503,7 +513,12 @@ struct Border {
            colors_equal(bottom.color, left.color) &&
            top.thickness.value == right.thickness.value &&
            right.thickness.value == bottom.thickness.value &&
-           bottom.thickness.value == left.thickness.value;
+           bottom.thickness.value == left.thickness.value &&
+           // 2 design units and 2 screen pixels share a number and nothing
+           // else, so a border mixing them is not uniform.
+           top.thickness.dim == right.thickness.dim &&
+           right.thickness.dim == bottom.thickness.dim &&
+           bottom.thickness.dim == left.thickness.dim;
   }
 
   // Convenience accessors for uniform border (returns top side values)
@@ -844,9 +859,12 @@ struct ScrollbarMetrics {
 };
 inline ScrollbarMetrics scrollbar_metrics(const HasScrollView &scroll,
                                           ScalingMode mode, float screen_h,
-                                          float ui_scale = 1.f) {
-  return {resolve_to_pixels(scroll.scrollbar_thickness, screen_h, mode, ui_scale),
-          resolve_to_pixels(scroll.scrollbar_min_thumb, screen_h, mode, ui_scale)};
+                                          float ui_scale = 1.f,
+                                          float screen_w = -1.f) {
+  return {resolve_to_pixels(scroll.scrollbar_thickness, screen_h, mode,
+                            ui_scale, screen_h, screen_w),
+          resolve_to_pixels(scroll.scrollbar_min_thumb, screen_h, mode,
+                            ui_scale, screen_h, screen_w)};
 }
 
 /// `view` is the scroll view's on-screen rect, `vertical` picks the axis, and

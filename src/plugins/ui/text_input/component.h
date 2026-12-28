@@ -12,6 +12,7 @@
 #include "../entity_management.h"
 #include "../rendering.h"
 #include "../rounded_corners.h"
+#include "controller.h"
 #include "state.h"
 #include "utils.h"
 
@@ -94,6 +95,8 @@ inline size_t pixel_x_to_byte_offset(const std::string &text, float local_x,
 /// @param ep_pair Entity-parent pair for hierarchy
 /// @param text Reference to the string that will be edited
 /// @param config Component configuration
+/// @param controller Pending set/focus/select requests, if any. The
+///        TextInputController overload below is the spelling callers use.
 ///
 /// Features:
 /// - Click to focus, keyboard input when focused
@@ -113,10 +116,24 @@ inline size_t pixel_x_to_byte_offset(const std::string &text, float local_x,
 /// ```
 ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
                          std::string &text,
-                         ComponentConfig config = ComponentConfig()) {
+                         ComponentConfig config = ComponentConfig(),
+                         TextInputController *controller = nullptr) {
   auto [entity, parent] = deref(ep_pair);
   using InputAction =
       typename std::remove_reference_t<decltype(ctx)>::value_type;
+
+  // Consumed before anything reads the field, so a request made before the
+  // field existed lands in its first build rather than the one after. A
+  // pending replacement wins over the bound string and then goes through
+  // the same external-replacement sync a host write does: one path decides
+  // what happens to the caret, the selection and the undo history.
+  TextInputController::Pending pending =
+      controller ? controller->take_pending()
+                 : TextInputController::Pending{};
+  const bool replacement_changed =
+      pending.text.has_value() && *pending.text != text;
+  if (pending.text)
+    text = *pending.text;
 
   // Initialize state
   auto &state = init_state<HasTextInputState>(
@@ -139,6 +156,13 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   state.cut_disabled = config.text_cut_disabled;
   state.paste_disabled = config.text_paste_disabled;
   state.escape_blurs = config.text_escape_blurs;
+
+  if (replacement_changed)
+    state.scroll_offset_x = 0.f;
+  // Before the display text and caret are read below, so the selection
+  // that paints this frame is the one that was asked for.
+  if (pending.selection)
+    detail::apply_selection_request(state, *pending.selection);
 
   // Disabled: skip focus entirely, render with reduced opacity
   if (state.disabled) {
@@ -304,6 +328,14 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
+  // After the field and its FocusProxy exist -- focusing the wrapper
+  // before that would leave focus on an entity with no listener for Tab
+  // to ask -- and before focus is read, painted or fed this frame's keys.
+  if (pending.focus && !state.disabled) {
+    ctx.set_focus(entity.id);
+    reset_blink(state);
+  }
+
   // Update focus state - check if this field OR the parent container has focus
   if (!state.disabled) {
     field_entity.template addComponentIfMissing<InFocusCluster>();
@@ -316,7 +348,13 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   // Mouse clicks position the cursor via the click listener instead.
   if (state.is_focused && !state.was_focused) {
     bool mouse_caused_focus = ctx.focus_modality == FocusSource::Pointer;
-    if (!mouse_caused_focus && state.text_size() > 0) {
+    // A caller who asked for focus, a caret or a selection in this batch
+    // has already said where the caret goes; Tab's select-everything must
+    // not answer over them.
+    const bool caller_placed_caret =
+        pending.focus || pending.selection.has_value();
+    if (!mouse_caused_focus && !caller_placed_caret &&
+        state.text_size() > 0) {
       state.selection_anchor = 0;
       state.cursor_position = state.text_size();
       reset_blink(state);
@@ -341,9 +379,11 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
 
     float cursor_x = 0.f;
     float screen_height = 720.f;
+    float screen_width = 1280.f;
     if (auto *pcr = EntityHelper::get_singleton_cmp<
             window_manager::ProvidesCurrentResolution>()) {
       screen_height = static_cast<float>(pcr->current_resolution.height);
+      screen_width = static_cast<float>(pcr->current_resolution.width);
     }
 
     const auto &theme = imm::ThemeDefaults::get().theme;
@@ -351,7 +391,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
     // size carries the 20/720 fraction, so that resolved to 0.028px.
     float actual_font_size = resolve_font_size(
         field_cmp.font_size, screen_height, field_cmp.resolved_scaling_mode,
-        theme.ui_scale, theme.text_scale);
+        theme.ui_scale, theme.text_scale, screen_height, screen_width);
 
     float pad_left = field_cmp.computed_padd[Axis::left];
     float pad_top = field_cmp.computed_padd[Axis::top];
@@ -505,14 +545,18 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
         Font font = fm->get_font(fn);
 
         float screen_h = 720.f;
+        float screen_w = 1280.f;
         if (auto *pcr = EntityHelper::get_singleton_cmp<
-                window_manager::ProvidesCurrentResolution>())
+                window_manager::ProvidesCurrentResolution>()) {
           screen_h = static_cast<float>(pcr->current_resolution.height);
+          screen_w = static_cast<float>(pcr->current_resolution.width);
+        }
 
         const auto &theme = imm::ThemeDefaults::get().theme;
         float afs = resolve_font_size(cmp.font_size, screen_h,
                                       cmp.resolved_scaling_mode,
-                                      theme.ui_scale, theme.text_scale);
+                                      theme.ui_scale, theme.text_scale,
+                                      screen_h, screen_w);
 
         RectangleType fr = cmp.rect();
         float pad_left = cmp.computed_padd[Axis::left];
@@ -824,9 +868,32 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   }
 
   text = state.text();
+  // init_component saw a config whose label had already been taken out,
+  // so it stamped a text field with no name and no value. The value is
+  // what's on screen rather than what's in the field: a masked field
+  // says its bullets, and an empty one doesn't pass its placeholder off
+  // as text somebody typed.
+  std::string accessible_value = state.text();
+  if (config.mask_char)
+    accessible_value = std::string(
+        codepoint_index_for_byte_offset(accessible_value,
+                                        accessible_value.size()),
+        *config.mask_char);
+  imm::detail::apply_accessibility(entity, config,
+                                   AccessibleRole::TextInput, label,
+                                   accessible_value);
   entity.template addComponentIfMissing<FocusClusterRoot>();
   ElementResult result{state.changed_since, entity};
   return result;
+}
+
+/// The same field, with a caller-owned controller for set / focus / select
+/// requests. See TextInputController: requests may be made before the field
+/// first builds, and each one runs once.
+ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
+                         std::string &text, TextInputController &controller,
+                         ComponentConfig config = ComponentConfig()) {
+  return text_input(ctx, ep_pair, text, config, &controller);
 }
 
 } // namespace text_input
@@ -835,6 +902,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
 namespace ui {
 namespace imm {
 using afterhours::text_input::text_input;
+using afterhours::text_input::TextInputController;
 } // namespace imm
 } // namespace ui
 

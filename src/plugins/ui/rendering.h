@@ -50,6 +50,18 @@ static inline RectangleType snap_origin(RectangleType rect,
   return rect;
 }
 
+// One place builds what on_draw sees, so the immediate and batched
+// renderers cannot hand a painter different units for the same box.
+static inline RenderPrimitive::DrawContext
+draw_context(RectangleType rect, const UIComponent &cmp, float ui_scale,
+             float screen_width, float screen_height) {
+  return {rect,
+          cmp.resolved_scaling_mode == ScalingMode::Adaptive ? ui_scale
+                                                              : 1.f,
+          design_scale(cmp.resolved_scaling_mode, ui_scale, screen_width,
+                       screen_height)};
+}
+
 static inline RectangleType apply_text_offset(RectangleType rect,
                                               TextAlignment alignment,
                                               float dx, float dy) {
@@ -1074,13 +1086,14 @@ namespace detail {
 // The pinned row height in pixels, or 0. One copy, because the two
 // renderers and resolved_text_origin all have to agree about it.
 inline float resolved_line_height(const HasLabel &label, const UIComponent &cmp,
-                                  float screen_height) {
+                                  float screen_height,
+                                  float screen_width = -1.f) {
   if (!label.line_height.has_value())
     return 0.f;
   const auto &theme = imm::ThemeDefaults::get().theme;
   return resolve_font_size(*label.line_height, screen_height,
                            cmp.resolved_scaling_mode, theme.ui_scale,
-                           theme.text_scale);
+                           theme.text_scale, screen_height, screen_width);
 }
 
 inline TextEffects effects_with_opacity(const HasLabel &label, float opacity) {
@@ -1152,7 +1165,7 @@ struct ResolvedTextOrigin {
 static inline std::optional<ResolvedTextOrigin>
 resolved_text_origin(const Entity &entity,
                      const ui::FontManager &fm, const Theme &theme,
-                     float screen_height) {
+                     float screen_height, float screen_width = -1.f) {
   if (!entity.has<HasLabel>() || !entity.has<UIComponent>())
     return std::nullopt;
   const HasLabel &hasLabel = entity.get<HasLabel>();
@@ -1161,7 +1174,8 @@ resolved_text_origin(const Entity &entity,
   if (cmp.font_size_explicitly_set) {
     const float uis = imm::ThemeDefaults::get().theme.ui_scale;
     explicit_fs = resolve_to_pixels(cmp.font_size, screen_height,
-                                    cmp.resolved_scaling_mode, uis);
+                                    cmp.resolved_scaling_mode, uis,
+                                    screen_height, screen_width);
   }
   const Vector2Type inset = resolve_text_inset(theme, hasLabel.text_inset);
   RectangleType label_rect = detail::apply_text_offset(
@@ -1170,7 +1184,7 @@ resolved_text_origin(const Entity &entity,
   const TextPositionResult pos = position_text_ex(
       fm, hasLabel.label.c_str(), label_rect, hasLabel.alignment, inset,
       explicit_fs, hasLabel.letter_spacing, hasLabel.text_overflow, false,
-      detail::resolved_line_height(hasLabel, cmp, screen_height),
+      detail::resolved_line_height(hasLabel, cmp, screen_height, screen_width),
       hasLabel.effects());
   return ResolvedTextOrigin{
       .origin = Vector2Type{pos.rect.x, pos.rect.y},
@@ -1183,9 +1197,14 @@ resolved_text_origin(const Entity &entity,
 
 template <typename DrawLine>
 void render_checkbox_mark(RectangleType rect, const HasLabel &style,
-                          const Theme &theme, float opacity, DrawLine draw) {
+                          const HasCheckboxMark &mark, const Theme &theme,
+                          float opacity, DrawLine draw) {
   const auto inset = resolve_text_inset(theme, style.text_inset);
-  const float size = std::max(0.f, std::min({rect.width * .5f, rect.height * .5f,
+  // The inset still bounds the mark whatever fraction the caller asked for,
+  // so a heavy check can't run off the indicator it belongs to.
+  const float fraction = std::max(0.f, mark.size_fraction);
+  const float size = std::max(0.f, std::min({rect.width * fraction,
+                                          rect.height * fraction,
                                           rect.width - 2.f * inset.x,
                                           rect.height - 2.f * inset.y}));
   if (size <= 0.f) return;
@@ -1193,12 +1212,15 @@ void render_checkbox_mark(RectangleType rect, const HasLabel &style,
   if (style.alignment == TextAlignment::Left) x = rect.x + inset.x;
   if (style.alignment == TextAlignment::Right) x = rect.x + rect.width - inset.x - size;
   const float y = rect.y + (rect.height - size) * .5f;
-  const auto color = colors::opacity_pct(detail::resolve_label_color(style, theme), opacity);
+  const auto color = colors::opacity_pct(
+      mark.color.value_or(detail::resolve_label_color(style, theme)), opacity);
   const Vector2Type start{x + size * .20f, y + size * .50f};
   const Vector2Type joint{x + size * .43f, y + size * .73f};
   const Vector2Type end{x + size * .82f, y + size * .25f};
-  draw(start, joint, size / 11.f, color);
-  draw(joint, end, size / 11.f, color);
+  const float thickness = std::max(0.f, mark.thickness.value_or(size / 11.f));
+  if (thickness <= 0.f) return;
+  draw(start, joint, thickness, color);
+  draw(joint, end, thickness, color);
 }
 
 // For the free draw helpers, which are not handed a context. ThemeDefaults is
@@ -1662,7 +1684,8 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
     // Ride an outer view's scroll the same way the frame around us does.
     const RectangleType view = detail::apply_ancestor_transform(entity, cmp.rect());
     const auto metrics = scrollbar_metrics(
-        scroll, cmp.resolved_scaling_mode, context.screen_height);
+        scroll, cmp.resolved_scaling_mode, context.screen_height,
+        context.theme.ui_scale, context.screen_width);
     const auto [has_clip, clip] = detail::compute_intersected_clip_rect(entity);
     const float opacity = detail::compute_effective_opacity(entity);
     const auto draw_axis = [&](bool vertical) {
@@ -2160,11 +2183,9 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
     // Custom draw (behind): drawn before the widget's own fill.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().bg)
-      entity.get<HasOnDraw>().bg(RenderPrimitive::DrawContext{
-          draw_rect,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f});
+      entity.get<HasOnDraw>().bg(detail::draw_context(
+          draw_rect, cmp, context.theme.ui_scale, context.screen_width,
+          context.screen_height));
 
     if (const auto fill =
             detail::gradient_fill_for(context, entity, effective_opacity)) {
@@ -2223,7 +2244,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       Border border = entity.template get<HasBorder>().border;
       for (auto *side : {&border.top, &border.right, &border.bottom, &border.left}) {
         side->thickness = pixels(resolve_to_pixels(side->thickness, context.screen_height,
-            cmp.resolved_scaling_mode, context.theme.ui_scale));
+            cmp.resolved_scaling_mode, context.theme.ui_scale,
+            context.screen_height, context.screen_width));
       }
       if (border.has_border()) {
         // Draw a dashed run of small rects along a side rect. Orientation is
@@ -2278,7 +2300,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     }
 
     if (entity.has<HasCheckboxMark>()) {
-      render_checkbox_mark(draw_rect, entity.get<HasLabel>(), detail::theme_for(entity, context.theme),
+      render_checkbox_mark(draw_rect, entity.get<HasLabel>(), entity.get<HasCheckboxMark>(), detail::theme_for(entity, context.theme),
                            effective_opacity, draw_line_ex);
     } else if (entity.has<HasLabel>()) {
       const HasLabel &hasLabel = entity.get<HasLabel>();
@@ -2310,10 +2332,12 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         const auto &theme = imm::ThemeDefaults::get().theme;
         explicit_fs = resolve_font_size(cmp.font_size, context.screen_height,
                                         cmp.resolved_scaling_mode, theme.ui_scale,
-                                        theme.text_scale);
+                                        theme.text_scale,
+                                        context.screen_height,
+                                        context.screen_width);
       }
       const float label_line_h = detail::resolved_line_height(
-          hasLabel, cmp, context.screen_height);
+          hasLabel, cmp, context.screen_height, context.screen_width);
 
       const Vector2Type immediate_inset =
           resolve_text_inset(detail::theme_for(entity, context.theme), hasLabel.text_inset);
@@ -2431,11 +2455,9 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
     // Custom draw (on top): drawn after all of the widget's own primitives.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().fg)
-      entity.get<HasOnDraw>().fg(RenderPrimitive::DrawContext{
-          draw_rect,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f});
+      entity.get<HasOnDraw>().fg(detail::draw_context(
+          draw_rect, cmp, context.theme.ui_scale, context.screen_width,
+          context.screen_height));
 
     pop_rotation();
   }
@@ -2852,12 +2874,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // Custom draw (behind): enqueued before the fill so it renders under the
     // widget; the fn pointer is stable on the HasOnDraw component for the frame.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().bg) {
-      buffer.add_custom(
-          draw_rect, &entity.get<HasOnDraw>().bg.fn,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f,
-          layer, entity.id, rotation, world_center_x, world_center_y);
+      const auto draw = detail::draw_context(
+          draw_rect, cmp, context.theme.ui_scale, context.screen_width,
+          context.screen_height);
+      buffer.add_custom(draw_rect, &entity.get<HasOnDraw>().bg.fn,
+                        draw.scale, layer, entity.id, rotation,
+                        world_center_x, world_center_y, draw.design_scale);
     }
 
     if (const auto fill =
@@ -2924,7 +2946,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       Border border = entity.template get<HasBorder>().border;
       for (auto *side : {&border.top, &border.right, &border.bottom, &border.left}) {
         side->thickness = pixels(resolve_to_pixels(side->thickness, context.screen_height,
-            cmp.resolved_scaling_mode, context.theme.ui_scale));
+            cmp.resolved_scaling_mode, context.theme.ui_scale,
+            context.screen_height, context.screen_width));
       }
       if (border.has_border()) {
         // Add a dashed run of small rects along a side rect. Orientation is
@@ -2986,7 +3009,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     // Label/text
     if (entity.has<HasCheckboxMark>()) {
-      render_checkbox_mark(draw_rect, entity.get<HasLabel>(), detail::theme_for(entity, context.theme),
+      render_checkbox_mark(draw_rect, entity.get<HasLabel>(), entity.get<HasCheckboxMark>(), detail::theme_for(entity, context.theme),
                            effective_opacity,
                            [&](Vector2Type start, Vector2Type end, float thickness, Color color) {
         const Vector2Type pivot{world_center_x, world_center_y};
@@ -3025,10 +3048,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         const auto &theme = imm::ThemeDefaults::get().theme;
         explicit_fs = resolve_font_size(cmp.font_size, context.screen_height,
                                         cmp.resolved_scaling_mode, theme.ui_scale,
-                                        theme.text_scale);
+                                        theme.text_scale,
+                                        context.screen_height,
+                                        context.screen_width);
       }
       const float label_line_h = detail::resolved_line_height(
-          hasLabel, cmp, context.screen_height);
+          hasLabel, cmp, context.screen_height, context.screen_width);
 
       const Vector2Type label_inset =
           resolve_text_inset(detail::theme_for(entity, context.theme), hasLabel.text_inset);
@@ -3396,12 +3421,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     // Custom draw (on top): enqueued after all of the widget's own primitives.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().fg) {
-      buffer.add_custom(
-          draw_rect, &entity.get<HasOnDraw>().fg.fn,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f,
-          layer, entity.id, rotation, world_center_x, world_center_y);
+      const auto draw = detail::draw_context(
+          draw_rect, cmp, context.theme.ui_scale, context.screen_width,
+          context.screen_height);
+      buffer.add_custom(draw_rect, &entity.get<HasOnDraw>().fg.fn,
+                        draw.scale, layer, entity.id, rotation,
+                        world_center_x, world_center_y, draw.design_scale);
     }
   }
 

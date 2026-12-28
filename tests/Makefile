@@ -69,6 +69,7 @@ ALL_TESTS := \
 	flex_shrink_test \
 	reorder_drag_test \
 	draw_context_scale_test \
+	design_units_test \
 	focus_return_test \
 	border_width_test \
 	ui_glow_test \
@@ -204,6 +205,7 @@ ALL_TESTS := \
 	profiling_collapsed_test \
 	spike_capture_test \
 	render_counters_test \
+	draw_boundary_test \
 	render_counters_disabled_test \
 	perf_provider_warn_test \
 	blend_mode_test \
@@ -303,10 +305,12 @@ lighting_zones_test \
 	origin_rounding_test \
 	trailing_anchor_test \
 	dialog_test \
+	dialog_config_test \
 	escape_owner_test \
 	modal_centering_test \
 	dump_ui_test \
 	accessibility_test \
+	accessibility_bridge_test \
 	scroll_anchor_test \
 	scroll_absolute_content_test \
 	measure_config_test \
@@ -398,6 +402,7 @@ lighting_zones_test \
 	hover_focus_name_test \
 	inert_test \
 	menu_test \
+	named_parts_test \
 	color_swatch_test \
 	overlay_placement_test \
 	tooltip_test \
@@ -477,7 +482,10 @@ lighting_zones_test \
 	text_area_wrap_cache_test \
 	text_input_test \
 	text_input_on_submit_test \
+	text_input_controller_test \
+	find_bar_test \
 	toast_test \
+	toast_style_test \
 	text_wrap_test \
 	inline_objects_test \
 	label_word_wrap_test \
@@ -490,6 +498,7 @@ lighting_zones_test \
 	skeletal_test \
 	translation_test \
 	layout_inspector_test \
+	layout_qa_test \
 	letter_spacing_zero_test \
 	imm_instance_test \
 	padding_empty_test \
@@ -499,6 +508,7 @@ lighting_zones_test \
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += bundle_test
 ALL_TESTS += native_dialogs_macos_test
+ALL_TESTS += accessibility_bridge_macos_test
 ALL_TESTS += render_capture_metal_test
 ALL_TESTS += triangle_winding_metal_test
 ALL_TESTS += image_metal_test
@@ -561,10 +571,12 @@ RAYLIB_TESTS := \
 	load_font_size_test \
 	glyph_packing_test \
 	prompt_bar_test \
+	toast_style_test \
 	subtree_rotation_test \
 	font_unload_manager_test \
 	border_width_test \
 	ui_glow_test \
+	design_units_test \
 	border_only_test \
 	gradient_line_pixel_test \
 	text_visibility_test \
@@ -595,6 +607,7 @@ RAYLIB_TESTS := \
 	shader_fallback_test \
 	rounded_outline_mask_test \
 	clipboard_test \
+	accessibility_bridge_test \
 	mk_cost_test \
 	capture_perf_test \
 	headless_fallback_test \
@@ -608,6 +621,7 @@ RAYLIB_TESTS := \
 	instance_batcher_test \
 	instance_batcher_persist_test \
 	dialog_test \
+	dialog_config_test \
 	escape_owner_test \
 	modal_centering_test \
 	plugin_context_test \
@@ -634,6 +648,8 @@ RAYLIB_TESTS := \
 	text_area_test \
 	text_input_test \
 	text_input_on_submit_test \
+	text_input_controller_test \
+	find_bar_test \
 	focus_select_on_focus_test \
 	color_swatch_test \
 	editing_capability_test \
@@ -718,6 +734,8 @@ $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_ax
 $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test $(OUT)/input_overlay_test $(OUT)/mouse_press_edge_test: LDFLAGS_T = $(subst -lraylib,,$(subst $(RAYLIB_LIB)/libraylib.a,,$(LDFLAGS_RAYLIB)))
 
 $(OUT)/text_input_no_host_enum_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/text_input_controller_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/find_bar_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/middle_click_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/raw_text_edit_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
@@ -783,6 +801,11 @@ $(OUT)/native_dialogs_async_test: ../src/plugins/native_dialogs.cpp
 $(OUT)/native_dialogs_macos_test: native_dialogs_macos_test.mm ../src/plugins/native_dialogs_macos.mm
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) $(filter %.mm,$^) -framework Cocoa -o $@
 
+# Real AppKit objects, no window and no NSApplication: the adapter takes a
+# view exactly so a test can name one it made itself.
+$(OUT)/accessibility_bridge_macos_test: CXXFLAGS_T += -DAFTER_HOURS_ENABLE_MACOS_ACCESSIBILITY -x objective-c++
+$(OUT)/accessibility_bridge_macos_test: LDFLAGS_T += -framework AppKit
+
 ifeq ($(UNAME_S),Darwin)
 $(OUT)/reduced_motion_test: LDFLAGS_T += -framework AppKit
 $(OUT)/appearance_test: LDFLAGS_T += -framework AppKit
@@ -825,6 +848,7 @@ $(OUT)/sokol_text_effects_pixel_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x o
 $(OUT)/sokol_text_effects_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_text_effects_pixel_test: ../src/plugins/ui/text_effects.h ../src/plugins/ui/rendering.h text_effects_pixel_cases.h
 $(OUT)/text_effects_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/dialog_config_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_geometry_test: ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_raw_draw_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_raw_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"

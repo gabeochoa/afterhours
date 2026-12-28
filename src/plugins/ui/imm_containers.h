@@ -20,6 +20,7 @@
 #include "rendering.h"
 #include "rounded_corners.h"
 
+#include "../../polyline.h"
 #include "imm_primitives.h"
 #include "imm_layout.h"
 #include "imm_controls.h"
@@ -86,7 +87,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
     auto label = div(
         ctx, mk(entity),
-        ComponentConfig::inherit_from(config, "dropdown_label")
+        ComponentConfig::inherit_from(config, config.part_name("dropdown_label"))
             .with_size(config_size)
             .with_label(std::string(label_str))
             .with_color_usage(config.color_usage == Theme::Usage::Default
@@ -107,9 +108,11 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     EntityID id = entity.get<UIComponent>().children[trigger_child_index];
     Entity &trigger = UICollectionHolder::getEntityForIDEnforce(id);
     trigger.get<ui::HasLabel>().label =
-        fmt::format("{}{}", std::string(options[opt]),
-                    config.dropdown_closed_indicator.value_or(
-                        ComponentConfig::DEFAULT_DROPDOWN_CLOSED));
+        config.dropdown_chevron
+            ? std::string(options[opt])
+            : fmt::format("{}{}", std::string(options[opt]),
+                          config.dropdown_closed_indicator.value_or(
+                              ComponentConfig::DEFAULT_DROPDOWN_CLOSED));
     ctx.set_focus(trigger.id);
   };
 
@@ -119,7 +122,12 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   auto drop_open = config.dropdown_open_indicator.value_or(
       ComponentConfig::DEFAULT_DROPDOWN_OPEN);
   auto drop_arrow_icon = dropdownState.on ? drop_open : drop_closed;
-  auto main_button_label = fmt::format("{}{}", current_option, drop_arrow_icon);
+  // A drawn chevron is a child, not a suffix, so the label stops carrying
+  // punctuation that measurement and translation then have to guess at.
+  auto main_button_label =
+      config.dropdown_chevron
+          ? current_option
+          : fmt::format("{}{}", current_option, drop_arrow_icon);
   // TODO hot sibling summary: previously, when a label was present to the
   // left of the dropdown button, we passed that label entity id as a "hot
   // sibling" to the main button so hovering/focusing the button would
@@ -136,7 +144,9 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   //   and passed it via with_hot_siblings({label_id}) to the main button.
   // Re-adding this would require restoring: ComponentConfig hot_siblings api,
   // ui::BringsHotSiblings component, and the rendering propagation logic.
-  auto trigger_config = ComponentConfig::inherit_from(config, "option 1")
+  auto trigger_config = ComponentConfig::inherit_from(config, config.debug_name_prefix.empty()
+                                     ? "option 1"
+                                     : config.part_name("dropdown_trigger"))
       .with_size(config_size)
       .with_label(main_button_label)
       .with_rounded_corners(button_corners)
@@ -151,6 +161,36 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     dropdownState.on = !dropdownState.on;
   }
 
+  if (config.dropdown_chevron) {
+    const ChevronStyle chevron = *config.dropdown_chevron;
+    const bool open = dropdownState.on;
+    const Color color = chevron.color.value_or(
+        config.custom_text_color.value_or(ctx.theme.font));
+    const float size = std::max(0.f, chevron.size);
+    // Full trigger height and anchored to the trailing edge, so the
+    // chevron centres itself at draw time rather than the widget having to
+    // know a height layout hasn't resolved yet. Pointer-transparent: the
+    // trigger under it is the hit target.
+    div(ctx, mk(main_btn.ent(), 0),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(size), percent(1.f)})
+            .with_absolute_position(AbsoluteAnchor::TrailingTop,
+                                    pixels(std::max(0.f, chevron.inset)),
+                                    pixels(0))
+            .with_transparent_bg()
+            .with_ignore_pointer_events()
+            .with_skip_tabbing(true)
+            .with_debug_name(config.part_name("dropdown_chevron"))
+            .with_on_draw_fg([open, color, chevron, size](RectangleType r) {
+              const float h = std::min(size * 0.6f, r.height);
+              polyline::draw_chevron_in_rect(
+                  RectangleType{r.x, r.y + (r.height - h) / 2.f, r.width, h},
+                  open ? polyline::ChevronDirection::Up
+                       : polyline::ChevronDirection::Down,
+                  std::max(0.f, chevron.thickness), color);
+            }));
+  }
+
   // Mark the label + main dropdown button as a focus cluster, but do not
   // include dropdown items (they should be separately focusable when open).
   entity.template addComponentIfMissing<FocusClusterRoot>();
@@ -162,8 +202,15 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     // Flip above the trigger when the tray would run off the bottom. Options
     // are uniform, so the height is known before layout.
     const RectangleType anchor = entity.template get<UIComponent>().rect();
-    const float row_height = main_btn.cmp().height() > 0.f
-        ? main_btn.cmp().height() : config.size.y_axis.value;
+    const float row_height =
+        main_btn.cmp().height() > 0.f
+            ? main_btn.cmp().height()
+            : resolves_without_tree(config.size.y_axis.dim)
+                  ? resolve_to_pixels(
+                        config.size.y_axis, ctx.screen_height,
+                        main_btn.cmp().resolved_scaling_mode, ctx.theme.ui_scale,
+                        ctx.screen_height, ctx.screen_width)
+                  : default_component_size.y;
     const float available = std::max(anchor.y, ctx.screen_height - anchor.y - anchor.height);
     const float tray_h = std::min(static_cast<float>(options.size()) * row_height,
                                   std::max(1.f, available));
@@ -173,7 +220,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
     auto options_tray =
         tray(ctx, mk(entity),
-             ComponentConfig::inherit_from(config, "dropdown_options_tray")
+             ComponentConfig::inherit_from(config, config.part_name("dropdown_options_tray"))
                  .with_size(ComponentSize{percent(1.0f),
                                           pixels(tray_h)})
                  .with_overflow(Overflow::Scroll, Axis::Y)
@@ -196,7 +243,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
       if (button(
               ctx, mk(options_tray.ent(), i),
               ComponentConfig::inherit_from(config,
-                                            fmt::format("dropdown_opt_{}", i))
+                                            config.part_name(fmt::format("dropdown_opt_{}", i)))
                   .with_size(ComponentSize{percent(1.0f), pixels(row_height)})
                   .with_label(std::string(options[i])))) {
         on_option_click(entity, i);
@@ -522,12 +569,18 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
   config.with_color_usage(Theme::Usage::Secondary);
   const bool user_padding = config.padding_explicitly_set;
   constexpr float TRACK_PAD = 3.f;
+  // The track padding takes the height's unit, or a design-height control
+  // would keep a screen-pixel inset that grows as the stage shrinks.
+  const Size track_pad = is_exact_size(config.size.y_axis.dim)
+                             ? with_value(config.size.y_axis, TRACK_PAD)
+                             : pixels(TRACK_PAD);
   if (!user_padding)
-    config.with_padding(Padding::all(pixels(TRACK_PAD)));
+    config.with_padding(Padding::all(track_pad));
   Size segment_height = config.size.y_axis;
-  if (!user_padding && config.size.y_axis.dim == Dim::Pixels)
-    segment_height =
-        pixels(std::max(1.f, config.size.y_axis.value - TRACK_PAD * 2.f));
+  if (!user_padding && is_exact_size(config.size.y_axis.dim))
+    segment_height = with_value(
+        config.size.y_axis,
+        std::max(1.f, config.size.y_axis.value - TRACK_PAD * 2.f));
   init_component(ctx, ep_pair, config, ComponentType::SegmentedControl, false,
                  "segmented_control");
   HasTray &tray = detail::init_widget_tray(entity, config.disabled);
@@ -629,19 +682,18 @@ ElementResult decorative_frame(
     }
   }
 
-  // Resolve screen height for sizing
-  float screen_height = 720.f;
-  if (auto *pcr = EntityHelper::get_singleton_cmp<
-          window_manager::ProvidesCurrentResolution>()) {
-    screen_height = static_cast<float>(pcr->current_resolution.height);
-  }
+  const float screen_height = detail::measure_screen_dim(Axis::Y);
+  const float screen_width = detail::measure_screen_dim(Axis::X);
+  const ScalingMode scaling =
+      ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode);
 
   // Get frame thickness from border config or use responsive default
   Size frame_thickness_size = config.border_config.has_value()
                                   ? config.border_config->uniform_thickness()
                                   : h720(12.0f);
-  float frame_thickness =
-      resolve_to_pixels(frame_thickness_size, screen_height);
+  float frame_thickness = resolve_to_logical_pixels(
+      frame_thickness_size, screen_height, scaling, screen_height,
+      screen_width);
 
   // Determine colors
   // Frame color: from border config, or derive from theme
@@ -718,8 +770,8 @@ ElementResult decorative_frame(
       Size corner_size = h720(8.0f);
       // Sit the accents on the frame band, clear of the rounded corner arc.
       Size corner_offset = pixels(frame_thickness);
-      float corner_size_px = resolve_to_pixels(corner_size, screen_height);
-      float corner_offset_px = resolve_to_pixels(corner_offset, screen_height);
+      float corner_size_px = resolve_to_logical_pixels(corner_size, screen_height, scaling, screen_height, screen_width);
+      float corner_offset_px = resolve_to_logical_pixels(corner_offset, screen_height, scaling, screen_height, screen_width);
       Color corner_color = colors::darken(frame_color, 0.85f);
 
       // Top-left corner
@@ -796,7 +848,7 @@ ElementResult decorative_frame(
     // (uses fixed pixel sizes to ensure edges stay within bounds)
     if (has_computed_size) {
       Size edge = h720(3.0f);
-      float edge_px = resolve_to_pixels(edge, screen_height);
+      float edge_px = resolve_to_logical_pixels(edge, screen_height, scaling, screen_height, screen_width);
 
       // Shadow edge top (spans full width)
       div(ctx, mk(entity, 1),
