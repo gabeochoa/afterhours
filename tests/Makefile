@@ -161,6 +161,7 @@ ALL_TESTS := \
 	audio_stream_test \
 	music_stream_wrappers_test \
 	synth_beep_test \
+	owned_sound_test \
 	json_test \
 	mcp_server_test \
 	settings_save_test \
@@ -515,6 +516,7 @@ ALL_TESTS += sokol_texture_raii_test
 ALL_TESTS += sokol_cpu_image_test
 ALL_TESTS += sokol_mesh3d_test
 ALL_TESTS += sokol_audio_engine_test
+ALL_TESTS += sokol_owned_sound_test
 ALL_TESTS += sokol_graphics_window_test
 ALL_TESTS += sokol_files_misc_test
 ALL_TESTS += sokol_math3d_test
@@ -646,6 +648,7 @@ RAYLIB_TESTS := \
 	fixed_timestep_test \
 	time_scale_substeps_test \
 	audio_lifecycle_test \
+	owned_sound_test \
 	sound_playback_test \
 	card_and_type_scale_test \
 	mouse_axis_action_test \
@@ -854,6 +857,10 @@ $(OUT)/sokol_audio_engine_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_audio_engine_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_audio_engine_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_audio_engine_test: ../src/plugins/audio_helpers.h
+$(OUT)/sokol_owned_sound_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_owned_sound_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_owned_sound_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_owned_sound_test: ../src/plugins/audio_helpers.h ../src/plugins/sound_system.h
 $(OUT)/sokol_graphics_window_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_graphics_window_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_graphics_window_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)

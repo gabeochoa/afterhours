@@ -31,6 +31,8 @@ void SetSoundVolume(Sound s, float v) { sound_gains[s.frameCount] = v; }
 void SetSoundPan(Sound, float) {}
 void SetSoundPitch(Sound, float) {}
 void UnloadSound(Sound) {}
+bool IsAudioDeviceReady() { return true; }
+void UnloadSoundAlias(Sound) {}
 void PlaySound(Sound) {}
 bool IsSoundPlaying(Sound) { return false; }
 void StopSound(Sound) {}
