@@ -462,6 +462,8 @@ lighting_zones_test \
 	system_deactivate_hook_test \
 	library_duplicate_test \
 	library_intern_test \
+	library_expected_test \
+	library_no_exceptions_test \
 	incremental_loader_test \
 	shared_handlers_test \
 	default_font_test \
@@ -748,6 +750,7 @@ $(OUT)/touch_target_single_test: touch_target_single_test.cpp
 $(OUT)/entity_mapping_test: ../examples/entity_mapping_test_helper.cpp
 $(OUT)/entity_mapping_test: INCLUDES_T += -I../examples
 $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
+$(OUT)/library_no_exceptions_test: CXXFLAGS_T += -fno-exceptions
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
 $(OUT)/graphics_concepts_pedantic_test: CXXFLAGS_T += -Wpedantic -Werror
 $(OUT)/graphics_concepts_pedantic_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
