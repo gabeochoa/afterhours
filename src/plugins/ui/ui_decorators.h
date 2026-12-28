@@ -54,10 +54,10 @@ inline auto with_brackets(HasUIContext auto &ctx, Color color,
       return;
 
     // Account for padding so brackets sit at the visual outer edge
-    float pl = cmp.computed_padd[Axis::left];
-    float pr = cmp.computed_padd[Axis::right];
-    float pt = cmp.computed_padd[Axis::top];
-    float pb = cmp.computed_padd[Axis::bottom];
+    float pl = cmp.absolute_padding(Axis::left);
+    float pr = cmp.absolute_padding(Axis::right);
+    float pt = cmp.absolute_padding(Axis::top);
+    float pb = cmp.absolute_padding(Axis::bottom);
 
     // Account for border so brackets sit outside it
     float bw = 0.0f;
@@ -123,10 +123,10 @@ inline auto with_grid_bg(HasUIContext auto &ctx, float cell_size,
       return;
 
     // Account for padding so grid fills the full visual area
-    float pl = cmp.computed_padd[Axis::left];
-    float pr = cmp.computed_padd[Axis::right];
-    float pt = cmp.computed_padd[Axis::top];
-    float pb = cmp.computed_padd[Axis::bottom];
+    float pl = cmp.absolute_padding(Axis::left);
+    float pr = cmp.absolute_padding(Axis::right);
+    float pt = cmp.absolute_padding(Axis::top);
+    float pb = cmp.absolute_padding(Axis::bottom);
     float full_w = w + pl + pr;
     float full_h = h + pt + pb;
 
