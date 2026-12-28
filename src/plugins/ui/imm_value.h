@@ -512,15 +512,11 @@ struct HasValueMotionState : BaseComponent {
 };
 
 namespace detail {
-inline float widget_dt(float dt) {
-  return std::isfinite(dt) ? motion::scaled_dt(std::max(dt, 0.f)) : 0.f;
-}
-
 inline HasValueMotionState &advance_value_motion(Entity &entity,
                                                  const ValueMotion &m,
                                                  float goal, float dt) {
   auto &st = entity.template addComponentIfMissing<HasValueMotionState>();
-  const float step = widget_dt(dt);
+  const float step = motion::scaled_dt(dt);
   if (!st.primed) {
     st.primed = true;
     st.displayed.snap(goal);
