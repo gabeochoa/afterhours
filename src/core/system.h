@@ -884,12 +884,13 @@ struct SystemManager {
     // the count wouldn't fit an int. The cap drops ticks, not time.
     std::optional<int> consume_fixed_ticks(const float dt) {
         VALIDATE(fixed_tick_rate > 0.f, "fixed_tick_rate must be positive");
-        const double total = static_cast<double>(accumulator) + dt;
-        const double whole = std::floor(total / fixed_tick_rate);
-        if (whole > 2147483647.0) return std::nullopt;
+        // Float, as fixed_tick_all always counted: in double, 0.1s at
+        // 120Hz is 11.999... ticks and a frame quietly loses one.
+        const float total = accumulator + dt;
+        const float whole = std::floor(total / fixed_tick_rate);
+        if (whole > 2147483647.f) return std::nullopt;
         int num_ticks = static_cast<int>(whole);
-        accumulator = static_cast<float>(
-            total - static_cast<double>(num_ticks) * fixed_tick_rate);
+        accumulator = total - (float) num_ticks * fixed_tick_rate;
         if (max_fixed_ticks > 0) num_ticks = std::min(num_ticks, max_fixed_ticks);
         return num_ticks;
     }
