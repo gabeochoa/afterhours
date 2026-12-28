@@ -252,9 +252,6 @@ struct TextureAtlas {
   TextureType texture{};
   TextureAtlasManifest manifest;
 
-  [[nodiscard]] bool contains(const std::string &name) const {
-    return manifest.regions.contains(name);
-  }
   [[nodiscard]] int width() const { return manifest.width; }
   [[nodiscard]] int height() const { return manifest.height; }
 
@@ -319,8 +316,7 @@ struct TextureAtlas {
 // Texture resolves against the manifest's folder; stale size fails.
 // None backend makes no textures; parse directly there.
 inline std::optional<TextureAtlas>
-load_texture_atlas(const std::filesystem::path &manifest_path,
-                   const std::filesystem::path &texture_path = {}) {
+load_texture_atlas(const std::filesystem::path &manifest_path) {
   std::ifstream in(manifest_path);
   if (!in) {
     log_error("TextureAtlas: cannot open manifest '{}'",
@@ -334,12 +330,9 @@ load_texture_atlas(const std::filesystem::path &manifest_path,
     return std::nullopt;
 
   const std::filesystem::path sheet =
-      !texture_path.empty()
-          ? texture_path
-          : manifest_path.parent_path() / manifest->texture;
-  if (sheet.empty() || (texture_path.empty() && manifest->texture.empty())) {
-    log_error("TextureAtlas: manifest '{}' names no texture and no texture "
-              "path was given",
+      manifest_path.parent_path() / manifest->texture;
+  if (manifest->texture.empty()) {
+    log_error("TextureAtlas: manifest '{}' names no texture",
               manifest_path.string());
     return std::nullopt;
   }
@@ -379,11 +372,16 @@ struct TextureAtlasLibrary {
 
   // False (nothing stored) on failed load or taken name.
   bool load(const char *manifest_path, const char *name) {
-    return load_files(manifest_path, {}, name);
-  }
-  bool load(const char *manifest_path, const char *texture_path,
-            const char *name) {
-    return load_files(manifest_path, texture_path, name);
+    if (impl.contains(name)) {
+      log_warn("TextureAtlasLibrary: '{}' is already loaded, ignoring {}",
+               name, manifest_path);
+      return false;
+    }
+    auto atlas = load_texture_atlas(manifest_path);
+    if (!atlas)
+      return false;
+    (void)impl.add(name, *atlas);
+    return true;
   }
 
   [[nodiscard]] TextureAtlas &get(const std::string &name) {
@@ -412,21 +410,6 @@ struct TextureAtlasLibrary {
   }
 
 private:
-  bool load_files(const char *manifest_path,
-                  const std::filesystem::path &texture_path,
-                  const char *name) {
-    if (impl.contains(name)) {
-      log_warn("TextureAtlasLibrary: '{}' is already loaded, ignoring {}",
-               name, manifest_path);
-      return false;
-    }
-    auto atlas = load_texture_atlas(manifest_path, texture_path);
-    if (!atlas)
-      return false;
-    (void)impl.add(name, *atlas);
-    return true;
-  }
-
   struct TextureAtlasLibraryImpl : Library<TextureAtlas> {
     TextureAtlas convert_filename_to_object(const char *,
                                              const char *filename) override {
