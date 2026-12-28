@@ -138,11 +138,34 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                                         ctx.theme.text_scale)
                 : resolve_to_pixels(pixels(20.f), resolution_height,
                                     scaling_mode, ctx.theme.ui_scale);
-  // The field's own top+bottom padding (h720(4) each side, below), resolved
-  // the same way: auto-grow adds it back or the last line sits under the
-  // bottom edge, increasingly so above 720p.
-  const float vertical_padding = resolve_to_pixels(
-      h720(8.f), resolution_height, scaling_mode, ctx.theme.ui_scale);
+  // The caller's padding, honoured per side with the window-share values as
+  // the default they already were. It used to be overwritten after
+  // inheriting the config, so an explicit padding was discarded rather than
+  // honoured or refused, and a composer's text column moved as the window
+  // did. The outer row does not also take it.
+  const Padding requested_padding = config.padding;
+  const bool caller_set_padding =
+      requested_padding.top.dim != Dim::None ||
+      requested_padding.left.dim != Dim::None ||
+      requested_padding.bottom.dim != Dim::None ||
+      requested_padding.right.dim != Dim::None;
+  if (caller_set_padding)
+    config.padding = Padding{};
+  const auto side = [](Size asked, Size fallback) {
+    return asked.dim == Dim::None ? fallback : asked;
+  };
+  const Padding field_padding{
+      .top = side(requested_padding.top, h720(4)),
+      .left = side(requested_padding.left, w1280(6)),
+      .bottom = side(requested_padding.bottom, h720(4)),
+      .right = side(requested_padding.right, w1280(6))};
+  // Top+bottom as resolved, caller or default: auto-grow adds it back or
+  // the last line sits under the bottom edge.
+  const float vertical_padding =
+      resolve_to_pixels(field_padding.top, resolution_height, scaling_mode,
+                        ctx.theme.ui_scale) +
+      resolve_to_pixels(field_padding.bottom, resolution_height, scaling_mode,
+                        ctx.theme.ui_scale);
 
   // Initialize state
   auto &state = init_state<HasTextAreaState>(
@@ -229,10 +252,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
           .with_background(Theme::Usage::Secondary)
           .with_rounded_corners(base_corners)
           .with_alignment(TextAlignment::Left)
-          .with_padding(Padding{.top = h720(4),
-                                .bottom = h720(4),
-                                .left = w1280(6),
-                                .right = w1280(6)})
+          .with_padding(field_padding)
           // Lines past the bottom of a fixed-height field must not paint
           // over whatever sits below it.
           .with_overflow(Overflow::Hidden)
@@ -452,7 +472,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   if (state.is_focused && state.has_selection()) {
     // Distinct translucent tint rather than theme.accent, which can equal the
     // text colour and make the selected text unreadable.
-    const Color sel_color{70, 130, 220, 110};
+    const Color sel_color =
+        config.text_selection_color.value_or(ctx.theme.selection);
     int sel_key = 2000;
     for (const RectangleType &r : selection_rects(
              state.layout_cache, display_text, state.selection_start(),
@@ -506,7 +527,10 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                         ComponentConfig()
                             .with_scaling_mode(field_cmp.resolved_scaling_mode)
                             .with_custom_background(
-                                config.custom_text_color.value_or(ctx.theme.font))
+                                config.text_caret_color.value_or(
+                                    ctx.theme.caret.value_or(
+                                        config.custom_text_color.value_or(
+                                            ctx.theme.font))))
                             .with_corner_radius(0)
                             .with_absolute_position()
                             .with_opacity(show_cursor ? 1.0f : 0.0f)
@@ -515,7 +539,10 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                             .with_render_layer(config.render_layer + 10))
                         .ent();
       place_resolved(caret,
-                     RectangleType{cursor_x, cursor_y, 2.f * field_scale,
+                     RectangleType{cursor_x, cursor_y,
+                                   config.text_caret_width.value_or(
+                                       ctx.theme.caret_width) *
+                                       field_scale,
                                    cursor_height},
                      field_scale);
     }
@@ -819,6 +846,31 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
           state.layout_cache.line_at_offset(state.cursor_position),
           viewport_height, state.layout_cache.line_count());
     }
+  }
+
+  // Publish what was built (TextAreaGeometry). After the input block, so a
+  // keystroke's wrap is the one reported. Rows come from the state's own
+  // accessors and the origin from the inset the caret and bands above used,
+  // so the published geometry cannot disagree with either.
+  {
+    const size_t rows = state.rows();
+    const size_t capped = state.capped_rows();
+    state.built_geometry = TextAreaGeometry{
+        .glyph_origin_x = field_cmp.computed_padd[Axis::left] + text_inset.x,
+        .glyph_origin_y = field_cmp.computed_padd[Axis::top] -
+                          state.scroll_offset_y +
+                          (line_height - resolved_font_size) / 2.f,
+        .line_height = line_height,
+        .visual_rows = rows,
+        .capped_rows = capped,
+        .content_height = static_cast<float>(rows) * line_height,
+        .height = config.text_area_auto_grow
+                      ? static_cast<float>(capped) * line_height +
+                            vertical_padding
+                      : computed_height,
+        .viewport_width = viewport_width,
+        .laid_out = field_cmp.computed[Axis::X] > 0.f,
+    };
   }
 
   text = state.text();

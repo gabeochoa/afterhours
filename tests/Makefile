@@ -66,6 +66,7 @@ ALL_TESTS := \
 	window_events_test \
 	text_input_no_host_enum_test \
 	caret_glyph_origin_test \
+	text_area_geometry_test \
 	scroll_logical_anchor_test \
 	flex_shrink_test \
 	reorder_drag_test \
@@ -552,6 +553,7 @@ endif
 RAYLIB_TESTS := \
 	text_input_no_host_enum_test \
 	caret_glyph_origin_test \
+	text_area_geometry_test \
 	auto_text_color_test \
 	e2e_app_test \
 	skeletal_test \

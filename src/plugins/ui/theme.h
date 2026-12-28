@@ -482,6 +482,11 @@ struct Theme {
 
   float text_area_line_height_ratio = 0.f; // 0 = fixed 20px text-area row
                                            // height; >0 = ratio x font size
+  // The caret both text widgets draw. Unset ink is the field's text colour,
+  // which is what they always used; selection above is the band, and the
+  // widgets used to hard-code its value beside it.
+  std::optional<Color> caret;
+  float caret_width = 2.f;
 
   HighlightMode highlight_mode = HighlightMode::Split;
 

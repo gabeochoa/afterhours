@@ -23,6 +23,23 @@ struct TextAreaConfig {
   bool single_line = false; // Enter submits; pasted breaks become spaces
 };
 
+// What text_area last built, for whoever paints around it. Refreshed every
+// multiline build, in resolved pixels from the field's own rect. glyph_origin is
+// byte 0 as drawn this frame, scroll included; height is what the field
+// will take for the text it just wrapped, which leads an auto-growing
+// box by the frame auto-grow lags.
+struct TextAreaGeometry {
+  float glyph_origin_x = 0.f;
+  float glyph_origin_y = 0.f;
+  float line_height = 0.f;
+  size_t visual_rows = 1;
+  size_t capped_rows = 1;
+  float content_height = 0.f;
+  float height = 0.f;
+  float viewport_width = 0.f;
+  bool laid_out = false;
+};
+
 // The state of a text field, whichever widget is drawing it this frame --
 // templated on storage backend. Use HasTextInputState for default
 // std::string storage, HasTextInputStateT<YourStorage> for custom backends
@@ -98,6 +115,10 @@ struct HasTextInputStateT : BaseComponent {
   // The renderer's text inset for the line divs, refreshed with the font:
   // the caret, the bands and a click all need it and none can see the theme.
   float render_text_inset_x = 0.f;
+  TextAreaGeometry built_geometry;
+  [[nodiscard]] const TextAreaGeometry &geometry() const {
+    return built_geometry;
+  }
 
   // Undo/redo snapshot stack
   struct Snapshot {

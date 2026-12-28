@@ -418,7 +418,11 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       cursor_y =
           text_pos.rect.y - field_rect.y - field_cmp.computed_padd[Axis::top];
     }
-    const float caret_w = 2.f * field_scale;
+    // The caller's or theme's width, in resolved pixels: pixels() used to
+    // multiply it by the adaptive scale, and place_resolved must not lose
+    // that. The band keeps its own 2px floor below.
+    const float caret_w =
+        config.text_caret_width.value_or(ctx.theme.caret_width) * field_scale;
 
     if (state.has_selection() && font_manager) {
       size_t from = state.selection_start();
@@ -436,7 +440,9 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       auto &band = div(ctx, mk(field_entity, 1),
                        ComponentConfig()
                            .with_scaling_mode(field_cmp.resolved_scaling_mode)
-                           .with_custom_background(Color{70, 130, 220, 110})
+                           .with_custom_background(
+                               config.text_selection_color.value_or(
+                                   ctx.theme.selection))
                            .with_corner_radius(0)
                            .with_absolute_position()
                            .with_skip_tabbing(true)
@@ -445,7 +451,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
                            .with_render_layer(config.render_layer + 5))
                        .ent();
       place_resolved(band,
-                     RectangleType{x1, cursor_y, std::max(x2 - x1, caret_w),
+                     RectangleType{x1, cursor_y, std::max(x2 - x1, 2.f * field_scale),
                                    cursor_height},
                      field_scale);
     }
@@ -453,7 +459,11 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
     auto &caret = div(ctx, mk(field_entity, 0),
                       ComponentConfig()
                           .with_scaling_mode(field_cmp.resolved_scaling_mode)
-                          .with_custom_background(ctx.theme.font)
+                          .with_custom_background(
+                              config.text_caret_color.value_or(
+                                  ctx.theme.caret.value_or(
+                                      config.custom_text_color.value_or(
+                                          ctx.theme.font))))
                           .with_corner_radius(0)
                           .with_absolute_position()
                           .with_opacity(show_cursor ? 1.0f : 0.0f)
