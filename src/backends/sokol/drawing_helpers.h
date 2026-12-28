@@ -2345,11 +2345,11 @@ inline void draw_render_texture(const graphics::RenderTextureType &rt, float x,
 
 namespace metal_rounded_detail {
 inline bool fan(std::uint32_t view, std::uint32_t sampler, RectangleType dest,
-                float u0, float v0, float u1, float v1, float radius,
-                std::bitset<4> corners, Color tint, int segments) {
-  if (!view || !(dest.width > 0.f) || !(dest.height > 0.f))
+                float u0, float v0, float u1, float v1,
+                const std::vector<Vector2Type> &points, Color tint) {
+  if (!view || !(dest.width > 0.f) || !(dest.height > 0.f) ||
+      points.size() < 3)
     return false;
-  const auto points = rounded_rect::perimeter(dest, radius, corners, segments);
   const Vector2Type centre{dest.x + dest.width * 0.5f,
                            dest.y + dest.height * 0.5f};
   const auto vertex = [&](Vector2Type at) {
@@ -2370,6 +2370,15 @@ inline bool fan(std::uint32_t view, std::uint32_t sampler, RectangleType dest,
   sgl_end();
   sgl_disable_texture();
   return true;
+}
+} // namespace metal_rounded_detail
+
+namespace metal_rounded_detail {
+inline bool fan(std::uint32_t view, std::uint32_t sampler, RectangleType dest,
+                float u0, float v0, float u1, float v1, float radius,
+                std::bitset<4> corners, Color tint, int segments) {
+  return fan(view, sampler, dest, u0, v0, u1, v1,
+             rounded_rect::perimeter(dest, radius, corners, segments), tint);
 }
 } // namespace metal_rounded_detail
 
@@ -2399,6 +2408,31 @@ inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
       rt.tex_view_id, rt.sampler_id, dest, src.x / rt.width,
       src.y / rt.height, (src.x + src.width) / rt.width,
       (src.y + src.height) / rt.height, radius_px, corners, tint, segments);
+}
+
+inline bool draw_texture_rounded(TextureType tex, RectangleType src,
+                                 RectangleType dest, CornerShape shape,
+                                 Color tint, int segments = 12) {
+  if (!(tex.width > 0.f) || !(tex.height > 0.f))
+    return false;
+  return metal_rounded_detail::fan(
+      tex.view_id, tex.sampler_id, dest, src.x / tex.width,
+      src.y / tex.height, (src.x + src.width) / tex.width,
+      (src.y + src.height) / tex.height,
+      rounded_rect::perimeter(dest, shape, segments), tint);
+}
+
+inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
+                                        RectangleType src, RectangleType dest,
+                                        CornerShape shape, Color tint,
+                                        int segments = 12) {
+  if (rt.width <= 0 || rt.height <= 0)
+    return false;
+  return metal_rounded_detail::fan(
+      rt.tex_view_id, rt.sampler_id, dest, src.x / rt.width,
+      src.y / rt.height, (src.x + src.width) / rt.width,
+      (src.y + src.height) / rt.height,
+      rounded_rect::perimeter(dest, shape, segments), tint);
 }
 
 namespace metal_texture_detail {

@@ -381,6 +381,8 @@ struct RenderPrimitive {
       float radius;
       std::bitset<4> corners;
       int segments;
+      CornerShape corner_shape;
+      bool custom_corners;
     } rounded_clip;
 
     struct {
@@ -388,6 +390,8 @@ struct RenderPrimitive {
       float radius;
       std::bitset<4> corners;
       int segments;
+      CornerShape corner_shape;
+      bool custom_corners;
       ::afterhours::BackdropBlur material;
       float opacity;
     } backdrop_blur;
@@ -561,6 +565,9 @@ public:
     cmd.data.rounded_clip.radius = shape.radius;
     cmd.data.rounded_clip.corners = shape.corners;
     cmd.data.rounded_clip.segments = shape.segments;
+    cmd.data.rounded_clip.custom_corners = shape.corner_shape.has_value();
+    if (shape.corner_shape)
+      cmd.data.rounded_clip.corner_shape = *shape.corner_shape;
     return cmd;
   }
 
@@ -577,6 +584,9 @@ public:
     cmd.data.backdrop_blur.radius = shape.radius;
     cmd.data.backdrop_blur.corners = shape.corners;
     cmd.data.backdrop_blur.segments = shape.segments;
+    cmd.data.backdrop_blur.custom_corners = shape.corner_shape.has_value();
+    if (shape.corner_shape)
+      cmd.data.backdrop_blur.corner_shape = *shape.corner_shape;
     cmd.data.backdrop_blur.material = material;
     cmd.data.backdrop_blur.opacity = opacity;
     return cmd;
@@ -1544,7 +1554,10 @@ public:
         }
         const auto &clip = cmd.data.rounded_clip;
         auto scope = std::make_unique<RoundedClipScope>(RoundedClipShape{
-            clip.rect, clip.radius, clip.corners, clip.segments});
+            clip.rect, clip.radius, clip.corners, clip.segments,
+            clip.custom_corners
+                ? std::optional<CornerShape>(clip.corner_shape)
+                : std::nullopt});
         if (scope->active()) {
           clips.push_back(OpenClip{std::move(scope), nullptr, false, nullptr, false, false, false, active_clip});
           active_clip.reset();
@@ -1584,7 +1597,11 @@ public:
         // active_clip still describes the pass.
         if (draw_backdrop_blur(
                 RoundedClipShape{glass.rect, glass.radius, glass.corners,
-                                 glass.segments},
+                                 glass.segments,
+                                 glass.custom_corners
+                                     ? std::optional<CornerShape>(
+                                           glass.corner_shape)
+                                     : std::nullopt},
                 glass.material, glass.opacity))
           note_draw(true);
         active_blend = blend::current();

@@ -36,6 +36,9 @@ struct MaskSpec {
   float sigma = 0.f;
   float spread = 0.f; // per side, may be negative
   float scale = 0.f;  // texture px per logical px; 0 picks one
+  // Four radii and a curve, when the widget named them; the fields
+  // above stay the cache's legacy spelling.
+  std::optional<CornerShape> corner_shape;
 };
 
 struct Mask {
@@ -121,7 +124,20 @@ inline std::optional<Mask> rasterise_mask(const MaskSpec &spec) {
                             0.f, shorter * .5f)
                : 0.f;
   };
-  const float tl = radius(3), tr = radius(2), bl = radius(1), br = radius(0);
+  float tl = radius(3), tr = radius(2), bl = radius(1), br = radius(0);
+  std::vector<Vector2Type> outline;
+  if (spec.corner_shape) {
+    // Spread moves each named radius with its corner, and a sharp
+    // corner stays sharp, exactly as the single-radius mask does.
+    const CornerRadii radii = clamp_corner_radii(
+        RectangleType{0.f, 0.f, g->shape_w, g->shape_h},
+        spec.corner_shape->radii.offset(spec.spread));
+    tl = radii.tl; tr = radii.tr; bl = radii.bl; br = radii.br;
+    if (spec.corner_shape->curve == CornerCurve::Continuous)
+      outline = rounded_rect::perimeter(
+          RectangleType{0.f, 0.f, g->shape_w, g->shape_h},
+          CornerShape{radii, spec.corner_shape->curve}, 16);
+  }
   for (int y = 0; y < g->source_h; ++y) {
     for (int x = 0; x < g->source_w; ++x) {
       const float px = (x + .5f) / g->scale;
@@ -131,9 +147,33 @@ inline std::optional<Mask> rasterise_mask(const MaskSpec &spec) {
                           : (py > g->shape_h * .5f ? bl : tl);
       const float qx = std::abs(px - g->shape_w * .5f) - (g->shape_w * .5f - r);
       const float qy = std::abs(py - g->shape_h * .5f) - (g->shape_h * .5f - r);
-      const float distance =
+      float distance =
           std::hypot(std::max(qx, 0.f), std::max(qy, 0.f)) +
           std::min(std::max(qx, qy), 0.f) - r;
+      if (!outline.empty()) {
+        // Signed distance to the same outline the fill walked. Only a
+        // continuous corner needs it; circular radii keep the exact
+        // quadrant maths above, and the cache pays this once.
+        float nearest = 1e30f;
+        bool inside = false;
+        for (size_t i = 0, j = outline.size() - 1; i < outline.size();
+             j = i++) {
+          const Vector2Type a = outline[j], b = outline[i];
+          const float ex = b.x - a.x, ey = b.y - a.y;
+          const float len2 = ex * ex + ey * ey;
+          const float t =
+              len2 > 0.f
+                  ? std::clamp(((px - a.x) * ex + (py - a.y) * ey) / len2,
+                               0.f, 1.f)
+                  : 0.f;
+          const float dx = px - (a.x + ex * t), dy = py - (a.y + ey * t);
+          nearest = std::min(nearest, dx * dx + dy * dy);
+          if ((b.y > py) != (a.y > py) &&
+              px < (a.x - b.x) * (py - b.y) / (a.y - b.y) + b.x)
+            inside = !inside;
+        }
+        distance = (inside ? -1.f : 1.f) * std::sqrt(nearest);
+      }
       // One texel of coverage, which the blur makes irrelevant at any sigma
       // worth blurring and keeps a small one from aliasing.
       const float coverage =
@@ -169,6 +209,7 @@ namespace detail {
 struct Key {
   int width, height, radius, sigma, spread, scale;
   unsigned corners;
+  int tl, tr, br, bl, curve;
   bool operator==(const Key &) const = default;
 };
 struct Entry {
@@ -268,6 +309,11 @@ inline std::optional<Raster> raster_for(MaskSpec spec) {
   spec.width = snap(spec.width, .25f);
   spec.height = snap(spec.height, .25f);
   spec.corner_radius = snap(spec.corner_radius, 1.f / 16.f);
+  if (spec.corner_shape) {
+    auto &radii = spec.corner_shape->radii;
+    radii = {snap(radii.tl, 1.f / 16.f), snap(radii.tr, 1.f / 16.f),
+             snap(radii.br, 1.f / 16.f), snap(radii.bl, 1.f / 16.f)};
+  }
   spec.sigma = snap(spec.sigma, 1.f / 16.f);
   spec.spread = snap(spec.spread, 1.f / 16.f);
   const auto g = detail::geometry(spec);
@@ -282,7 +328,26 @@ inline std::optional<Raster> raster_for(MaskSpec spec) {
                         static_cast<int>(std::lround(spec.sigma * 16)),
                         static_cast<int>(std::lround(spec.spread * 16)),
                         static_cast<int>(std::lround(g->scale * 1000)),
-                        spec.corners};
+                        spec.corners,
+                        spec.corner_shape
+                            ? static_cast<int>(
+                                  std::lround(spec.corner_shape->radii.tl * 16))
+                            : -1,
+                        spec.corner_shape
+                            ? static_cast<int>(
+                                  std::lround(spec.corner_shape->radii.tr * 16))
+                            : -1,
+                        spec.corner_shape
+                            ? static_cast<int>(
+                                  std::lround(spec.corner_shape->radii.br * 16))
+                            : -1,
+                        spec.corner_shape
+                            ? static_cast<int>(
+                                  std::lround(spec.corner_shape->radii.bl * 16))
+                            : -1,
+                        spec.corner_shape
+                            ? static_cast<int>(spec.corner_shape->curve)
+                            : -1};
   auto &entries = detail::cache();
   for (size_t i = 0; i < entries.size(); ++i) {
     if (!(entries[i]->key == key))

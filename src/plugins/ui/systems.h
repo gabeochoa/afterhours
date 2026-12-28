@@ -128,11 +128,13 @@ rounded_clip_shape(const Entity &entity) {
   const HasRoundedCorners &corners = entity.get<HasRoundedCorners>();
   const float radius = rounded_rect::radius_for_roundness(
       rect, resolve_roundness(corners.radius_px, corners.roundness, rect));
-  if (radius <= 0.f || corners.rounded_corners.none() ||
+  const auto shaped = resolve_corner_shape(corners, rect);
+  if ((shaped ? !shaped->radii.any()
+              : radius <= 0.f || corners.rounded_corners.none()) ||
       !(rect.width > 0.f) || !(rect.height > 0.f))
     return std::nullopt;
   return RoundedClipShape{rect, radius, corners.rounded_corners,
-                          std::max(8, corners.segments)};
+                          std::max(8, corners.segments), shaped};
 }
 
 // Every rounded clip above an entity, for a hit test that has to agree
@@ -147,8 +149,12 @@ static inline bool point_in_rounded_clips(const Entity &entity, float x,
     if (!parent.valid() || !parent.asE().has<UIComponent>())
       break;
     if (const auto shape = rounded_clip_shape(parent.asE());
-        shape && !rounded_rect::contains(shape->rect, shape->radius,
-                                         shape->corners, x, y))
+        shape &&
+        !(shape->corner_shape
+              ? rounded_rect::contains(shape->rect, *shape->corner_shape, x,
+                                       y)
+              : rounded_rect::contains(shape->rect, shape->radius,
+                                       shape->corners, x, y)))
       return false;
     pid = parent.asE().get<UIComponent>().parent;
   }
@@ -194,6 +200,7 @@ static inline ClipChain clip_chain(const Entity &entity,
           resolve_roundness(corners.radius_px, corners.roundness, world.rect);
       shape.segments = corners.segments;
       shape.corners = corners.get();
+      shape.corner_shape = resolve_corner_shape(corners, world.rect);
     }
     chain.shapes.push_back(shape);
   });

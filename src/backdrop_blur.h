@@ -269,17 +269,27 @@ inline bool draw_backdrop_blur(RoundedClipShape shape, BackdropBlur material,
                             : blend::Factor::OneMinusSrcAlpha;
     composite.dst_alpha = composite.dst_rgb;
     blend_separate_scope writing(composite);
-    draw_render_texture_rounded(
-        blurred->final->rt, blurred->src, shape.rect, shape.radius,
-        shape.corners,
-        Color{255, 255, 255,
-              static_cast<unsigned char>(std::lround(opacity * 255.f))},
-        shape.segments);
+    const Color white{
+        255, 255, 255,
+        static_cast<unsigned char>(std::lround(opacity * 255.f))};
+    if (shape.corner_shape)
+      draw_render_texture_rounded(blurred->final->rt, blurred->src,
+                                  shape.rect, *shape.corner_shape, white,
+                                  shape.segments);
+    else
+      draw_render_texture_rounded(blurred->final->rt, blurred->src,
+                                  shape.rect, shape.radius, shape.corners,
+                                  white, shape.segments);
   }
   Color tint = material.tint;
   tint.a = static_cast<unsigned char>(std::lround(tint.a * opacity));
   if (tint.a > 0) {
     blend_scope alpha(blend::Mode::Alpha);
+    if (shape.corner_shape) {
+      draw_rectangle_corners(shape.rect, *shape.corner_shape,
+                             shape.segments, tint);
+      return true;
+    }
     const float shorter = std::min(shape.rect.width, shape.rect.height);
     draw_rectangle_rounded(
         shape.rect,

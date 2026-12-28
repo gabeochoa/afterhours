@@ -416,6 +416,18 @@ inline bool draw_render_texture_rounded(const graphics::RenderTextureType &,
   return false;
 }
 
+inline bool draw_texture_rounded(TextureType, RectangleType, RectangleType,
+                                 CornerShape, Color, int = 12) {
+  log_error("@notimplemented draw_texture_rounded");
+  return false;
+}
+inline bool draw_render_texture_rounded(const graphics::RenderTextureType &,
+                                        RectangleType, RectangleType,
+                                        CornerShape, Color, int = 12) {
+  log_error("@notimplemented draw_render_texture_rounded");
+  return false;
+}
+
 inline bool blur_render_texture_region(const graphics::RenderTextureType &,
                                        const graphics::RenderTextureType &,
                                        RectangleType, RectangleType,

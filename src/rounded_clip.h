@@ -43,6 +43,9 @@ struct RoundedClipShape {
   float radius = 0.f;
   std::bitset<4> corners = std::bitset<4>().set();
   int segments = 12;
+  // Four radii and a curve, when the widget named them. The single
+  // radius above stays what a legacy caller said, byte for byte.
+  std::optional<CornerShape> corner_shape;
 };
 
 namespace rounded_clip_detail {
@@ -113,7 +116,8 @@ inline void clear_rounded_clip_targets() {
 struct RoundedClipScope {
   explicit RoundedClipScope(RoundedClipShape shape) : shape_(shape) {
     if (!(shape.rect.width > 0.f) || !(shape.rect.height > 0.f) ||
-        shape.radius <= 0.f || shape.corners.none())
+        (shape.corner_shape ? !shape.corner_shape->radii.any()
+                            : shape.radius <= 0.f || shape.corners.none()))
       return;
     if (!offscreen_detour_available()) {
       // Straight into a swapchain. Ask for the library-owned frame and
@@ -167,14 +171,20 @@ struct RoundedClipScope {
     // compositing would square it and darken every translucent edge.
     {
       blend_scope premultiplied(blend::Mode::AlphaPremultiply);
-      draw_render_texture_rounded(
-          target_->layer.rt,
-          RectangleType{(shape_.rect.x - origin_.x) * scale_,
-                        (shape_.rect.y - origin_.y) * scale_,
-                        shape_.rect.width * scale_,
-                        shape_.rect.height * scale_},
-          shape_.rect, shape_.radius, shape_.corners,
-          Color{255, 255, 255, 255}, shape_.segments);
+      const RectangleType src{(shape_.rect.x - origin_.x) * scale_,
+                              (shape_.rect.y - origin_.y) * scale_,
+                              shape_.rect.width * scale_,
+                              shape_.rect.height * scale_};
+      if (shape_.corner_shape)
+        draw_render_texture_rounded(target_->layer.rt, src, shape_.rect,
+                                    *shape_.corner_shape,
+                                    Color{255, 255, 255, 255},
+                                    shape_.segments);
+      else
+        draw_render_texture_rounded(target_->layer.rt, src, shape_.rect,
+                                    shape_.radius, shape_.corners,
+                                    Color{255, 255, 255, 255},
+                                    shape_.segments);
     }
     target_->in_use = false;
     target_ = nullptr;

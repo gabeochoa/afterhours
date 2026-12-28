@@ -311,7 +311,8 @@ struct PreparedGaussian {
 static inline std::optional<PreparedGaussian>
 prepare_gaussian_shadow(const Shadow &shadow, RectangleType draw_rect,
                         std::bitset<4> corners, float roundness,
-                        float effective_opacity) {
+                        float effective_opacity,
+                        std::optional<CornerShape> shaped = std::nullopt) {
   Color color = shadow.color;
   if (effective_opacity < 1.0f)
     color.a = static_cast<unsigned char>(color.a * effective_opacity);
@@ -322,7 +323,7 @@ prepare_gaussian_shadow(const Shadow &shadow, RectangleType draw_rect,
       std::clamp(roundness, 0.f, 1.f) *
           std::min(draw_rect.width, draw_rect.height) * .5f,
       static_cast<unsigned>(corners.to_ulong()), shadow.sigma(),
-      shadow.spread_px(), 0.f});
+      shadow.spread_px(), 0.f, shaped});
   if (!raster)
     return std::nullopt;
   RectangleType dest = raster->relative_dest;
@@ -586,7 +587,8 @@ void for_each_line(const Entity &entity, const RectangleType &draw_rect,
 static inline std::optional<RoundedClipShape>
 backdrop_blur_shape(const Entity &entity, RectangleType fill,
                     std::bitset<4> corners, float roundness, int segments,
-                    float rotation) {
+                    float rotation,
+                    std::optional<CornerShape> shaped = std::nullopt) {
   if (!entity.has<HasBackdropBlur>() ||
       entity.get<HasBackdropBlur>().material.radius <= 0.f)
     return std::nullopt;
@@ -602,7 +604,7 @@ backdrop_blur_shape(const Entity &entity, RectangleType fill,
       fill,
       corners.any() ? rounded_rect::radius_for_roundness(fill, roundness)
                     : 0.f,
-      corners, std::max(8, segments)};
+      corners, std::max(8, segments), shaped};
 }
 
 // Every visible path on a widget, flattened into the widget's place on
@@ -2712,7 +2714,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     if (shadow.style == ShadowStyle::Gaussian) {
       if (const auto prepared = detail::prepare_gaussian_shadow(
               shadow, draw_rect, corner_settings, roundness,
-              effective_opacity)) {
+              effective_opacity, shape)) {
         shadow_raster::draw(prepared->raster, prepared->dest, prepared->color);
         return;
       }
@@ -2974,7 +2976,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     // instead of the material's.
     if (const auto glass = detail::backdrop_blur_shape(
             entity, fill_rect, corner_settings, fill_roundness, segments,
-            rotation))
+            rotation, fill_corner.shape))
       draw_backdrop_blur(*glass, entity.get<HasBackdropBlur>().material,
                          effective_opacity);
 
@@ -3699,7 +3701,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     if (shadow.style == ShadowStyle::Gaussian) {
       if (const auto prepared = detail::prepare_gaussian_shadow(
               shadow, draw_rect, corner_settings, roundness,
-              effective_opacity)) {
+              effective_opacity, shape)) {
         buffer.add_gaussian_shadow(prepared->raster, prepared->dest,
                                    prepared->color, layer, entity.id,
                                    rotation, rot_center.x, rot_center.y);
@@ -3978,7 +3980,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     if (const auto glass = detail::backdrop_blur_shape(
             entity, fill_rect, corner_settings, fill_roundness, segments,
-            rotation))
+            rotation, fill_corner.shape))
       buffer.add_backdrop_blur(*glass,
                                entity.get<HasBackdropBlur>().material,
                                effective_opacity, layer, entity.id);

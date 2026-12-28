@@ -1186,11 +1186,11 @@ inline void draw_texture_pro(TextureType tex, RectangleType src, RectangleType d
 
 namespace raylib_rounded_detail {
 inline bool fan(unsigned int texture_id, RectangleType dest, float u0,
-                float v0, float u1, float v1, float radius,
-                std::bitset<4> corners, Color tint, int segments) {
-  if (!texture_id || !(dest.width > 0.f) || !(dest.height > 0.f))
+                float v0, float u1, float v1,
+                const std::vector<Vector2Type> &points, Color tint) {
+  if (!texture_id || !(dest.width > 0.f) || !(dest.height > 0.f) ||
+      points.size() < 3)
     return false;
-  const auto points = rounded_rect::perimeter(dest, radius, corners, segments);
   const Vector2Type centre{dest.x + dest.width * 0.5f,
                            dest.y + dest.height * 0.5f};
   const auto vertex = [&](Vector2Type at) {
@@ -1217,6 +1217,15 @@ inline bool fan(unsigned int texture_id, RectangleType dest, float u0,
   raylib::rlDrawRenderBatchActive();
   raylib::rlSetTexture(0);
   return true;
+}
+} // namespace raylib_rounded_detail
+
+namespace raylib_rounded_detail {
+inline bool fan(unsigned int texture_id, RectangleType dest, float u0,
+                float v0, float u1, float v1, float radius,
+                std::bitset<4> corners, Color tint, int segments) {
+  return fan(texture_id, dest, u0, v0, u1, v1,
+             rounded_rect::perimeter(dest, radius, corners, segments), tint);
 }
 } // namespace raylib_rounded_detail
 
@@ -1247,6 +1256,31 @@ inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
       (src.x + src.width) / rt.texture.width,
       1.f - (src.y + src.height) / rt.texture.height, radius_px, corners,
       tint, segments);
+}
+
+inline bool draw_texture_rounded(TextureType tex, RectangleType src,
+                                 RectangleType dest, CornerShape shape,
+                                 Color tint, int segments = 12) {
+  if (tex.width <= 0 || tex.height <= 0)
+    return false;
+  return raylib_rounded_detail::fan(
+      tex.id, dest, src.x / tex.width, src.y / tex.height,
+      (src.x + src.width) / tex.width, (src.y + src.height) / tex.height,
+      rounded_rect::perimeter(dest, shape, segments), tint);
+}
+
+inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
+                                        RectangleType src, RectangleType dest,
+                                        CornerShape shape, Color tint,
+                                        int segments = 12) {
+  if (rt.texture.width <= 0 || rt.texture.height <= 0)
+    return false;
+  return raylib_rounded_detail::fan(
+      rt.texture.id, dest, src.x / rt.texture.width,
+      1.f - src.y / rt.texture.height,
+      (src.x + src.width) / rt.texture.width,
+      1.f - (src.y + src.height) / rt.texture.height,
+      rounded_rect::perimeter(dest, shape, segments), tint);
 }
 
 // One separable pass, or an exact copy when the direction is zero, from a

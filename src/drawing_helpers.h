@@ -262,6 +262,17 @@ inline GradientPolygon rounded_gradient_polygon(RectangleType rect,
   return polygon;
 }
 
+inline GradientPolygon rounded_gradient_polygon(RectangleType rect,
+                                                CornerShape shape,
+                                                int segments) {
+  const RoundedOutline outline = rounded_outline(rect, shape, segments);
+  GradientPolygon polygon;
+  for (size_t i = 0; i < outline.count; ++i)
+    polygon.push(outline.points[i]);
+  polygon.finish();
+  return polygon;
+}
+
 // Sutherland-Hodgman against one slab of the gradient axis. This is what
 // makes interior stops exact: colour is only linear between two stops, so
 // a triangle crossing a stop would smear the kink across itself and the
@@ -1256,12 +1267,18 @@ struct RotatedClipShape {
   float roundness = 0.f;
   int segments = 8;
   std::bitset<4> corners;
+  std::optional<CornerShape> corner_shape;
 
   bool operator==(const RotatedClipShape &o) const {
+    const auto same_shape =
+        corner_shape.has_value() == o.corner_shape.has_value() &&
+        (!corner_shape ||
+         (corner_shape->radii == o.corner_shape->radii &&
+          corner_shape->curve == o.corner_shape->curve));
     return rect.x == o.rect.x && rect.y == o.rect.y &&
            rect.width == o.rect.width && rect.height == o.rect.height &&
            rotation == o.rotation && roundness == o.roundness &&
-           segments == o.segments && corners == o.corners;
+           segments == o.segments && corners == o.corners && same_shape;
   }
 
   [[nodiscard]] Vector2Type centre() const {
@@ -1277,7 +1294,10 @@ struct RotatedClipShape {
     const Vector2Type local{c.x + dx * co - dy * si,
                             c.y + dx * si + dy * co};
     const auto polygon =
-        detail::rounded_gradient_polygon(rect, roundness, segments, corners);
+        corner_shape ? detail::rounded_gradient_polygon(rect, *corner_shape,
+                                                        segments)
+                     : detail::rounded_gradient_polygon(rect, roundness,
+                                                        segments, corners);
     bool inside = false;
     for (size_t i = 0, j = polygon.count - 1; i < polygon.count; j = i++) {
       const Vector2Type a = polygon.points[i], b = polygon.points[j];
@@ -1362,8 +1382,12 @@ inline ClipTargetPool &clip_target_pool() {
 
 inline void erase_clip_complement(const RotatedClipShape &shape,
                                   RectangleType bounds) {
-  const auto flat = rounded_gradient_polygon(shape.rect, shape.roundness,
-                                             shape.segments, shape.corners);
+  const auto flat =
+      shape.corner_shape
+          ? rounded_gradient_polygon(shape.rect, *shape.corner_shape,
+                                     shape.segments)
+          : rounded_gradient_polygon(shape.rect, shape.roundness,
+                                     shape.segments, shape.corners);
   if (flat.count < 3)
     return;
   const Vector2Type c = shape.centre();
