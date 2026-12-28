@@ -106,12 +106,10 @@ void test_seeded_is_reproducible() {
   CHECK(run(12345) != run(12346));
 
   uuid::init_seeded(555);
-  CHECK(uuid::deterministic());
   const std::string first = uuid::generate_v4().to_string();
   uuid::init_seeded(555);
   CHECK(uuid::generate_v4().to_string() == first);
   uuid::init();
-  CHECK(!uuid::deterministic());
   CHECK(uuid::generate_v4().to_string() != first);
 }
 

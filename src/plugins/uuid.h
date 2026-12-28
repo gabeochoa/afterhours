@@ -3,6 +3,7 @@
 // RFC 9562 UUIDs from std::random_device, never the gameplay RNG.
 // V7 is monotonic per generator; same-ms order across processes is random.
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <compare>
@@ -101,15 +102,11 @@ public:
         .count();
   }
 
-  Generator() : Generator(Clock{&system_now_ms}) {}
-  explicit Generator(Clock clock)
-      : clock_(clock ? std::move(clock) : Clock{&system_now_ms}) {}
-
+  Generator() = default;
   Generator(std::uint64_t seed, Clock clock)
       : clock_(clock ? std::move(clock) : Clock{&system_now_ms}) {
     init_seeded(seed);
   }
-  explicit Generator(std::uint64_t seed) : Generator(seed, Clock{}) {}
 
   Generator(const Generator &) = delete;
   Generator &operator=(const Generator &) = delete;
@@ -130,11 +127,6 @@ public:
     v7_counter_ = 0;
   }
 
-  [[nodiscard]] bool deterministic() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return seeded_.has_value();
-  }
-
   UUID generate_v4() {
     std::lock_guard<std::mutex> lock(mutex_);
     UUID u{};
@@ -147,12 +139,8 @@ public:
   UUID generate_v7() {
     std::lock_guard<std::mutex> lock(mutex_);
     // Clamp to 48 bits: a pre-epoch clock must not sign-extend.
-    constexpr std::int64_t kMaxMs = (std::int64_t{1} << 48) - 1;
-    std::int64_t ms = clock_();
-    if (ms < 0)
-      ms = 0;
-    if (ms > kMaxMs)
-      ms = kMaxMs;
+    constexpr std::int64_t MAX_MS = (std::int64_t{1} << 48) - 1;
+    std::int64_t ms = std::clamp<std::int64_t>(clock_(), 0, MAX_MS);
 
     if (ms > last_v7_ms_) {
       std::uint8_t two[2];
@@ -162,7 +150,7 @@ public:
     } else {
       ms = last_v7_ms_;
       if (++v7_counter_ > 0xFFF) {
-        if (ms < kMaxMs)
+        if (ms < MAX_MS)
           ms += 1;
         v7_counter_ = 0;
       }
@@ -185,11 +173,11 @@ private:
   void fill_random_locked(std::uint8_t *out, std::size_t count) {
     // random_device's width is not promised; take each draw's whole bytes.
     auto fill = [&](auto &engine) {
-      constexpr int kBytes = static_cast<int>(sizeof(decltype(engine()) ));
+      constexpr int BYTES = static_cast<int>(sizeof(decltype(engine()) ));
       for (std::size_t i = 0; i < count;) {
         const auto word = engine();
-        for (int b = 0; b < kBytes && i < count; b++, i++)
-          out[i] = static_cast<std::uint8_t>(word >> (8 * (kBytes - 1 - b)));
+        for (int b = 0; b < BYTES && i < count; b++, i++)
+          out[i] = static_cast<std::uint8_t>(word >> (8 * (BYTES - 1 - b)));
       }
     };
     if (seeded_)
@@ -201,7 +189,7 @@ private:
     }
   }
 
-  Clock clock_;
+  Clock clock_ = &system_now_ms;
   std::mutex mutex_;
   std::optional<std::mt19937_64> seeded_;
   std::optional<std::random_device> device_;
@@ -217,9 +205,6 @@ inline Generator &default_generator() {
 inline void init() { default_generator().init(); }
 inline void init_seeded(std::uint64_t seed) {
   default_generator().init_seeded(seed);
-}
-[[nodiscard]] inline bool deterministic() {
-  return default_generator().deterministic();
 }
 inline UUID generate_v4() { return default_generator().generate_v4(); }
 inline UUID generate_v7() { return default_generator().generate_v7(); }
