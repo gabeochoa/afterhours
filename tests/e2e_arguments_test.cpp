@@ -483,6 +483,89 @@ TEST(parse_hex_color_accepts_six_and_eight_digits) {
   CHECK(!ui_commands::parse_hex_color("0x1020", c));
 }
 
+TEST(assert_ui_span_properties) {
+  ui_test::ImmTestHarness h;
+  h.begin_frame();
+  auto box = [](const char *name) {
+    return ui::imm::ComponentConfig{}
+        .with_size({ui::pixels(300), ui::pixels(40)})
+        .with_debug_name(name);
+  };
+  Entity *code = &ui::imm::div(
+      h.context(), ui::imm::mk(h.root(), 0),
+      box("code_block_line").with_styled_label(
+          {ui::TextSpan{"int ", Color{0xc6, 0x95, 0xea, 255}, colors::FontWeight::Regular, std::nullopt},
+           ui::TextSpan{"x = ", Color{0xd4, 0xd4, 0xd4, 128}, colors::FontWeight::Regular, std::nullopt},
+           ui::TextSpan{"1", Color{0xb5, 0xce, 0xa8, 255}, colors::FontWeight::Regular, std::nullopt}})).ent();
+  auto parent = ui::imm::div(h.context(), ui::imm::mk(h.root(), 1),
+                             box("faded_parent").with_opacity(0.5f));
+  Entity *faded = &ui::imm::div(
+      h.context(), ui::imm::mk(parent.ent(), 0),
+      box("faded_code").with_styled_label(
+          {ui::TextSpan{"int", Color{0xc6, 0x95, 0xea, 255}, colors::FontWeight::Regular, std::nullopt}})).ent();
+  Entity *plain = &ui::imm::div(h.context(), ui::imm::mk(h.root(), 2),
+                                box("plain").with_label("plain line")).ent();
+  Entity *bare = &ui::imm::div(h.context(), ui::imm::mk(h.root(), 3),
+                               box("bare")).ent();
+  h.layout_only();
+  auto prop = [](Entity *e, const char *p, const char *v) {
+    return ui_commands::check_ui_property(*e, p, v);
+  };
+
+  CHECK(prop(code, "spans", "3").empty());
+  CHECK(prop(code, "span0_color", "#c695ea").empty());
+  CHECK(prop(code, "span0_color", "#c695eaff").empty());
+  CHECK(prop(code, "span1_color", "#d4d4d480").empty());
+  CHECK(prop(code, "span2_color", "#b5cea8").empty());
+  CHECK(prop(code, "span0_text", "int ").empty());
+  CHECK(prop(code, "span1_text", "x = ").empty());
+  CHECK(prop(faded, "span0_color", "#c695ea7f").empty());
+  CHECK(!prop(faded, "span0_color", "#c695ea").empty());
+  CHECK(prop(plain, "spans", "0").empty());
+  CHECK(prop(bare, "spans", "0").empty());
+
+  CHECK(prop(code, "spans", "2") == "spans=2 but got 3");
+  CHECK(prop(code, "span0_color", "#000000")
+            .find("but got #c695eaff") != std::string::npos);
+  CHECK(prop(code, "span1_text", "y")
+            .find("but got \"x = \"") != std::string::npos);
+  CHECK(prop(code, "span3_color", "#c695ea")
+            .find("out of range: element has 3 span(s) (indices 0..2)") !=
+        std::string::npos);
+  CHECK(prop(plain, "span0_color", "#c695ea")
+            .find("has no spans") != std::string::npos);
+  CHECK(prop(bare, "span0_text", "int").find("has no spans") !=
+        std::string::npos);
+  CHECK(prop(code, "span0_color", "keyword")
+            .find("not a #rrggbb[aa] colour") != std::string::npos);
+  CHECK(prop(code, "spans", "-1")
+            .find("not a non-negative whole number") != std::string::npos);
+  CHECK(prop(plain, "spans", "")
+            .find("not a non-negative whole number") != std::string::npos);
+  CHECK(prop(code, "spans", "99999999999999999999")
+            .find("not a non-negative whole number") != std::string::npos);
+  CHECK(prop(code, "spans", "3.0")
+            .find("not a non-negative whole number") != std::string::npos);
+  CHECK(prop(code, "span0_weight", "bold")
+            .find("unknown property 'span0_weight'") != std::string::npos);
+  CHECK(prop(code, "span_color", "#c695ea")
+            .find("unknown property 'span_color'") != std::string::npos);
+
+  ScriptFile file(
+      R"e2e(assert_ui code_block_line spans=3 span0_color=#c695ea span1_text="x = " text="int x = 1")e2e");
+  auto parsed = parse_script(file.path.string()).front();
+  PendingE2ECommand pending;
+  pending.name = parsed.name;
+  pending.args = parsed.args;
+  ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), pending, 0.f);
+  CHECK(pending.is_consumed() && pending.error_message.empty());
+  auto styled_by_text = pending_for(
+      "assert_ui_text", {"int x = 1", "spans=3", "span2_color=#b5cea8"});
+  ui_commands::HandleAssertUITextCommand{}.for_each_with(h.root(),
+                                                          styled_by_text, 0.f);
+  CHECK(styled_by_text.is_consumed() && styled_by_text.error_message.empty());
+}
+
 TEST(expect_input_text_reads_a_text_area) {
   ui_test::ImmTestHarness h;
   h.begin_frame();
