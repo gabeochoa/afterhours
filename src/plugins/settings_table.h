@@ -36,10 +36,6 @@ template <typename T> struct SettingField {
 };
 
 // magic_enum sees -128..128 by default; widen it before this header.
-template <typename E> std::string_view enum_name_or_empty(E value) {
-  static_assert(std::is_enum_v<E>);
-  return magic_enum::enum_name(value);
-}
 template <typename E>
 E enum_from_saved_name(std::string_view name, E fallback) {
   static_assert(std::is_enum_v<E>);
@@ -64,8 +60,6 @@ template <typename M> constexpr SettingKind setting_kind_for() {
     return SettingKind::Int;
   else if constexpr (std::is_floating_point_v<M>)
     return SettingKind::Float;
-  else if constexpr (std::is_enum_v<M>)
-    return SettingKind::Enum;
   else
     return SettingKind::String;
 }
@@ -109,12 +103,12 @@ SettingField<T> enum_setting_field(std::string_view name, M T::*member,
   field.name = std::string(name);
   field.kind = SettingKind::Enum;
   field.to_json = [member, fallback, name = field.name](const T &obj) {
-    std::string_view text = enum_name_or_empty(obj.*member);
+    std::string_view text = magic_enum::enum_name(obj.*member);
     if (text.empty()) {
       log_warn("setting '{}': value {} is not an enumerator, saving '{}'",
                name, static_cast<long long>(obj.*member),
-               enum_name_or_empty(fallback));
-      text = enum_name_or_empty(fallback);
+               magic_enum::enum_name(fallback));
+      text = magic_enum::enum_name(fallback);
     }
     return json(std::string(text));
   };
@@ -134,7 +128,7 @@ SettingField<T> enum_setting_field(std::string_view name, M T::*member,
         return;
       }
       log_warn("setting '{}': unknown name '{}', using '{}'", name, text,
-               enum_name_or_empty(fallback));
+               magic_enum::enum_name(fallback));
     } else {
       const auto number =
           static_cast<std::underlying_type_t<M>>(j.get<long long>());
@@ -143,7 +137,7 @@ SettingField<T> enum_setting_field(std::string_view name, M T::*member,
         return;
       }
       log_warn("setting '{}': legacy number {} names nothing, using '{}'",
-               name, j.get<long long>(), enum_name_or_empty(fallback));
+               name, j.get<long long>(), magic_enum::enum_name(fallback));
     }
     obj.*member = fallback;
   };
@@ -159,8 +153,8 @@ SettingField<T> enum_setting_field(std::string_view name, M T::*member,
     return true;
   };
   field.to_string = [member, fallback](const T &obj) {
-    const std::string_view text = enum_name_or_empty(obj.*member);
-    return std::string(text.empty() ? enum_name_or_empty(fallback) : text);
+    const std::string_view text = magic_enum::enum_name(obj.*member);
+    return std::string(text.empty() ? magic_enum::enum_name(fallback) : text);
   };
   return field;
 }

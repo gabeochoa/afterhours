@@ -75,7 +75,6 @@ TEST(invalid_in_memory_value_saves_the_fallback) {
   out.step = static_cast<Step>(99);
   CHECK(settings_to_json(out, kFields)["step"] == "Intro");
   CHECK(enum_from_saved_name<Step>("nope", Step::Rope) == Step::Rope);
-  CHECK(enum_name_or_empty(Step::Rope) == "Rope");
 }
 
 int main() { return ui_test::run_registered_tests("settings_enum_test"); }
