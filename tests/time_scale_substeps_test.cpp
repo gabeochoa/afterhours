@@ -1,8 +1,12 @@
 #include <afterhours/ah.h>
 
-#include <afterhours/src/plugins/e2e_testing/harness.h>
+#include <afterhours/src/plugins/e2e_testing/app.h>
 
+#include <cmath>
 #include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
 
 using namespace afterhours;
 using namespace afterhours::testing;
@@ -65,6 +69,107 @@ int main() {
     graphics::RunConfig cfg;
     CHECK(apply_time_scale(cfg, 4.f) == 1);
     CHECK(cfg.step_count() == 1);
+  }
+
+
+  {
+    struct Sim {
+      int step = 0, presses = 0, held_samples = 0, cleanups = 0;
+      float charge = 0.f, cooldown = 0.5f;
+      bool was_down = false;
+      std::vector<float> dts;
+      void update(float dt) {
+        dts.push_back(dt);
+        const bool down = step < 30;
+        if (down && !was_down) presses++;
+        if (down) {
+          held_samples++;
+          charge = std::min(1.f, charge + dt * 3.f);
+        }
+        was_down = down;
+        const float before = cooldown;
+        cooldown -= dt;
+        if (before > 0.f && cooldown <= 0.f) cleanups++;
+        step++;
+      }
+    };
+    auto run = [](float scale, int displayed_frames) {
+      SubstepDriver d;
+      d.fixed_dt = 1.f / 60.f;
+      d.time_scale = scale;
+      Sim sim;
+      int draws = 0;
+      for (int f = 0; f < displayed_frames; ++f) {
+        d.advance(1.f / 60.f, [&](float dt) { sim.update(dt); });
+        draws++;
+      }
+      return std::pair{sim, draws};
+    };
+    auto [one, draws1] = run(1.f, 60);
+    for (auto [scale, frames] : {std::pair{2.f, 30}, {4.f, 15}}) {
+      auto [fast, draws] = run(scale, frames);
+      CHECK(fast.step == 60 && fast.dts == one.dts);
+      CHECK(fast.presses == 1 && fast.held_samples == 30);
+      CHECK(fast.charge == one.charge && fast.cleanups == 1);
+      CHECK(draws == frames && draws < draws1);
+    }
+  }
+
+  {
+    SubstepDriver d;
+    d.fixed_dt = 1.f / 60.f;
+    d.time_scale = 2.5f;
+    std::string pattern;
+    for (int f = 0; f < 8; ++f)
+      pattern += std::to_string(d.advance(1.f / 60.f, [](float) {}));
+    CHECK(pattern == "23232323" || pattern == "32323232");
+    CHECK(d.total_steps() == 20);
+
+    SubstepDriver slow;
+    slow.fixed_dt = 1.f / 60.f;
+    slow.time_scale = 0.5f;
+    int steps = 0;
+    for (int f = 0; f < 60; ++f) steps += slow.advance(1.f / 60.f, [](float) {});
+    CHECK(steps == 30);
+  }
+
+  {
+    SubstepDriver d;
+    d.fixed_dt = 1.f / 60.f;
+    d.time_scale = 4.f;
+    d.max_steps = 16;
+    CHECK(d.advance(1.0f, [](float) {}) == 16);
+    CHECK(d.dropped_steps() == 240 - 16);
+    CHECK(d.advance(1.f / 60.f, [](float) {}) == 4);
+    d.reset();
+    CHECK(d.dropped_steps() == 0 && d.total_steps() == 0);
+    for (float junk : {0.f, -2.f, static_cast<float>(std::nan(""))}) {
+      d.time_scale = junk;
+      CHECK(d.scale() == 1.f);
+    }
+    CHECK(d.advance(-1.f, [](float) {}) == 0);
+  }
+
+  {
+    char a0[] = "game", a1[] = "--e2e-speed", a2[] = "4";
+    char *argv[] = {a0, a1, a2};
+    const E2EArgs args = parse_e2e_args(3, argv);
+    auto d = SubstepDriver::from_args(args, 1.f / 120.f);
+    CHECK(d.time_scale == 4.f && d.fixed_dt == 1.f / 120.f);
+    CHECK(d.advance(1.f / 60.f, [](float) {}) == 8);
+  }
+
+
+  {
+    E2EApp app;
+    app.driver.fixed_dt = 1.f / 60.f;
+    app.driver.time_scale = 4.f;
+    int host_steps = 0;
+    CHECK(app.tick_scaled(1.f / 60.f, [&](float dt) {
+            CHECK(dt == 1.f / 60.f);
+            host_steps++;
+          }) == 4);
+    CHECK(host_steps == 4);
   }
 
   printf("%d/%d checks passed\n", tests_passed, tests_run);
