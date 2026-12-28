@@ -99,19 +99,28 @@ UIStylingDefaults::merge_with_defaults(ComponentType component_type,
 namespace detail {
 
 // Borrowed; index walks begin().
-struct StringList {
+template <typename Return> struct BorrowedList {
   size_t count = 0;
   const void *data = nullptr;
-  std::string_view (*at_fn)(const void *, size_t) = nullptr;
+  Return (*at_fn)(const void *, size_t) = nullptr;
 
   [[nodiscard]] size_t size() const { return count; }
-
   [[nodiscard]] bool empty() const { return count == 0; }
-
-  [[nodiscard]] std::string_view operator[](size_t index) const {
+  [[nodiscard]] Return operator[](size_t index) const {
     return at_fn(data, index);
   }
+};
 
+template <typename Return, typename Container>
+BorrowedList<Return> borrowed_list(const Container &items) {
+  return {std::size(items), &items, [](const void *data, size_t index) -> Return {
+            const auto &container = *static_cast<const Container *>(data);
+            return Return(*std::next(std::begin(container),
+                                     static_cast<std::ptrdiff_t>(index)));
+          }};
+}
+
+struct StringList : BorrowedList<std::string_view> {
   // Only where state keeps a copy.
   [[nodiscard]] std::vector<std::string> to_strings() const {
     std::vector<std::string> out;
@@ -123,36 +132,14 @@ struct StringList {
 };
 
 template <typename Container> StringList string_list(const Container &items) {
-  return {std::size(items), &items, [](const void *data, size_t index) {
-            const auto &container = *static_cast<const Container *>(data);
-            return std::string_view(*std::next(
-                std::begin(container), static_cast<std::ptrdiff_t>(index)));
-          }};
+  return {borrowed_list<std::string_view>(items)};
 }
 
-template <typename Item> struct ItemList {
-  size_t count = 0;
-  const void *data = nullptr;
-  const Item &(*at_fn)(const void *, size_t) = nullptr;
-
-  [[nodiscard]] size_t size() const { return count; }
-
-  [[nodiscard]] bool empty() const { return count == 0; }
-
-  [[nodiscard]] const Item &operator[](size_t index) const {
-    return at_fn(data, index);
-  }
-};
+template <typename Item> using ItemList = BorrowedList<const Item &>;
 
 template <typename Item, typename Container>
 ItemList<Item> item_list(const Container &items) {
-  return ItemList<Item>{std::size(items), &items,
-                        [](const void *data, size_t index) -> const Item & {
-                          const auto &container =
-                              *static_cast<const Container *>(data);
-                          return *std::next(std::begin(container),
-                                            static_cast<std::ptrdiff_t>(index));
-                        }};
+  return borrowed_list<const Item &>(items);
 }
 
 // Function pointer, owns nothing.
