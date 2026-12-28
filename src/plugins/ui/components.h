@@ -3,6 +3,8 @@
 #include <cmath>
 
 #include "../animation/instant.h"
+#include "../animation/spring.h"
+#include "../math_helpers.h"
 #include "../texture_manager.h"
 #if __has_include(<magic_enum/magic_enum.hpp>)
 #include <magic_enum/magic_enum.hpp>
@@ -855,12 +857,13 @@ struct HasScrollView : BaseComponent {
     if (scroll_momentum || scroll_gliding || stretched) {
       if (dt <= 0.f)
         return;
-      const float w = scroll_rate();
-      const float d0 = offset - target;
-      const float c = velocity + w * d0;
-      const float decay = std::exp(-w * dt);
-      offset = target + decay * (d0 + c * dt);
-      velocity = decay * (velocity - w * c * dt);
+      // Critically damped, with the response chosen so spring_omega is the
+      // scroll rate: the closed form lives in animation/spring.h.
+      const motion::Spring spring{.response = 2.f * PI / scroll_rate()};
+      const motion::SpringSample sample = motion::spring_solve(
+          spring, {offset, velocity, target}, dt);
+      offset = sample.x;
+      velocity = sample.v;
       if (std::abs(offset - target) < 0.5f && std::abs(velocity) < 10.f) {
         offset = target;
         velocity = 0.f;
@@ -874,9 +877,10 @@ struct HasScrollView : BaseComponent {
       return;
     }
     const float before = offset;
-    const float alpha = 1.0f - std::exp(-scroll_rate() * dt);
     const float d = target - offset;
-    offset = d > -0.5f && d < 0.5f ? target : offset + d * alpha;
+    offset = d > -0.5f && d < 0.5f
+                 ? target
+                 : math::damp(offset, target, scroll_rate(), dt);
     velocity = dt > 0.f && offset != target ? (offset - before) / dt : 0.f;
   }
 
