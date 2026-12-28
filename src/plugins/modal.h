@@ -14,6 +14,7 @@
 #include "animation.h"
 #include "color.h"
 #include "ui/element_result.h"
+#include "ui/hit_geometry.h"
 #include "ui/imm_components.h"
 #include "ui/menu.h"
 #include "ui/rendering.h"
