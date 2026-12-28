@@ -7,6 +7,7 @@
 #include "ui/immediate.h"
 #include "ui/grid.h"
 #include "ui/menu.h"
+#include "ui/tab_strip.h"
 #include "ui/overlay.h"
 #include "ui/rendering.h"
 #include "ui/systems.h"

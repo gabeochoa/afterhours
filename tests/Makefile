@@ -62,6 +62,7 @@ $(shell mkdir -p $(OUT))
 
 ALL_TESTS := \
 	prompt_bar_test \
+	dock_panel_test \
 	subtree_rotation_test \
 	window_events_test \
 	text_input_no_host_enum_test \
@@ -485,6 +486,7 @@ lighting_zones_test \
 	edit_keys_test \
 	raw_text_edit_test \
 	tab_container_test \
+	tab_strip_test \
 	segmented_control_test \
 	tab_toggle_geometry_test \
 	small_components_test \
@@ -584,6 +586,7 @@ RAYLIB_TESTS := \
 	glyph_packing_test \
 	prompt_bar_test \
 	toast_style_test \
+	dock_panel_test \
 	subtree_rotation_test \
 	font_unload_manager_test \
 	border_width_test \
@@ -659,6 +662,7 @@ RAYLIB_TESTS := \
 	stepper_test \
 	styling_test \
 	tab_container_test \
+	tab_strip_test \
 	segmented_control_test \
 	small_components_test \
 	text_area_test \

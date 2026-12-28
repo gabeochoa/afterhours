@@ -27,3 +27,10 @@ matching `dock_expect_*` checks.
 
 `dock_workspace_test` drives the tree on its own and then real pointer
 sequences through `render()`.
+
+This is not `imm::dock_panel`, and the two don't compete. A dock panel is one
+resizable, collapsible panel on one edge of its container, with the caller
+keeping its size; nesting calls is how an editor gets an outline and a
+Problems strip. The workspace owns a whole layout tree that panels move
+around inside, plus floating windows and a camera. Use the panel when the
+layout is yours and the workspace when the layout is the user's.
