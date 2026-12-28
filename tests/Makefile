@@ -215,6 +215,7 @@ ALL_TESTS := \
 	low_level_draw_test \
 	vao_test \
 	drawing_helpers_3d_test \
+	ellipse_outline_3d_test \
 	rounded_corners_test \
 	rounded_outline_mask_test \
 	viewport_test \
@@ -547,6 +548,7 @@ RAYLIB_TESTS := \
 	skeletal_test \
 	math3d_test \
 	drawing_helpers_3d_test \
+	ellipse_outline_3d_test \
 	value_types_test \
 	wrappers_test \
 	window_focus_test \
