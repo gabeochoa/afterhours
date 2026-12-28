@@ -172,7 +172,7 @@ struct State {
   FrameReason pending = FrameReason::None;
   std::map<std::string, CadenceDemand> demands;
   // Unbuilt widget has nothing to withdraw.
-  std::map<std::string, CadenceDemand> frame_demands;
+  std::map<std::string, FrameReason> frame_continuous;
   std::map<std::string, std::pair<double, FrameReason>> deadlines;
   bool frame_in_progress = false;
   // Bumped on every request, demand change and mode change, so a host
@@ -207,11 +207,14 @@ inline void notify_wake() {
 inline AdmissionInput input_locked(const State &s) {
   AdmissionInput input;
   input.immediate_reasons = s.pending;
-  for (const auto *demands : {&s.demands, &s.frame_demands})
-    for (const auto &[key, demand] : *demands) {
-      (void)key;
-      input.add_demand(demand);
-    }
+  for (const auto &[key, demand] : s.demands) {
+    (void)key;
+    input.add_demand(demand);
+  }
+  for (const auto &[key, reason] : s.frame_continuous) {
+    (void)key;
+    input.add_continuous(reason);
+  }
   for (const auto &[key, deadline] : s.deadlines) {
     (void)key;
     input.add_deadline(deadline.first, deadline.second);
@@ -370,23 +373,6 @@ inline void declared() {
   if (!in_frame)
     notify_wake();
 }
-inline bool declare_frame_demand(std::string_view key, CadenceDemand demand) {
-  if (key.empty() || (demand.cadence == CadenceClass::Periodic &&
-                      !(demand.interval_seconds > 0.0)))
-    return false;
-  if (!any(demand.reason))
-    demand.reason = demand.cadence == CadenceClass::Periodic
-                        ? FrameReason::Timer
-                        : FrameReason::Animation;
-  auto &s = state();
-  {
-    std::lock_guard lock(s.mutex);
-    s.frame_demands[std::string(key)] = demand;
-    s.generation++;
-  }
-  declared();
-  return true;
-}
 }
 
 inline bool declare_next_frame_at(std::string_view key, double at_seconds,
@@ -413,14 +399,17 @@ inline bool declare_next_frame_in(std::string_view key, double delay_seconds,
 
 inline bool declare_continuous(
     std::string_view key, FrameReason reason = FrameReason::Animation) {
-  return detail::declare_frame_demand(
-      key, {CadenceClass::Continuous, 0.0, reason});
-}
-
-inline bool declare_periodic(std::string_view key, double interval_seconds,
-                             FrameReason reason = FrameReason::Timer) {
-  return detail::declare_frame_demand(
-      key, {CadenceClass::Periodic, interval_seconds, reason});
+  if (key.empty())
+    return false;
+  auto &s = detail::state();
+  {
+    std::lock_guard lock(s.mutex);
+    s.frame_continuous[std::string(key)] =
+        any(reason) ? reason : FrameReason::Animation;
+    s.generation++;
+  }
+  detail::declared();
+  return true;
 }
 
 inline std::map<std::string, std::pair<double, FrameReason>> frame_deadlines() {
@@ -432,14 +421,14 @@ inline std::map<std::string, std::pair<double, FrameReason>> frame_deadlines() {
 inline void clear_frame_declarations() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
-  s.frame_demands.clear();
+  s.frame_continuous.clear();
   s.deadlines.clear();
 }
 
 inline void begin_admitted_frame() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
-  s.frame_demands.clear();
+  s.frame_continuous.clear();
   s.deadlines.clear();
   s.frame_in_progress = true;
 }
