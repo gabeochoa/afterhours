@@ -104,11 +104,6 @@ struct Heightfield {
     float dz = (sample_height(x, z1) - sample_height(x, z0)) / (z1 - z0);
     return detail::normal_from_gradient(dx, dz);
   }
-
-  // Borrows this field: it must outlive the returned sampler.
-  [[nodiscard]] HeightSampler as_sampler() const {
-    return [this](float x, float z) { return sample_height(x, z); };
-  }
 };
 
 inline GroundHit sample_ground(const Heightfield &field, float x, float z,
