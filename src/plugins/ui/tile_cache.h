@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../../core/hash.h"
+#include "../../rect.h"
 #include "render_primitives.h"
 
 namespace afterhours {
@@ -44,7 +45,6 @@ struct TileCacheStats {
   size_t tiles_total = 0;
   size_t tiles_changed = 0;
   size_t primitives = 0;
-  size_t binned_primitives = 0;
   size_t repainted_primitives = 0;
   size_t uncacheable_frames = 0;
   TileCacheFallback fallback = TileCacheFallback::None;
@@ -100,17 +100,8 @@ struct Hasher {
     integer(t.height);
     integer(t.mipmaps);
     integer(t.format);
-#elif defined(AFTER_HOURS_SOKOL)
-    real(t.width);
-    real(t.height);
-    mix(t.img_id);
-    mix(t.view_id);
-    mix(t.sampler_id);
-#elif defined(AFTER_HOURS_USE_PSX)
-    real(t.width);
-    real(t.height);
-    mix(t.budget_id);
 #else
+    // Cache is raylib-only; other backends never hash.
     real(t.width);
     real(t.height);
 #endif
@@ -290,24 +281,6 @@ inline RectangleType normalized(RectangleType r) {
   return r;
 }
 
-inline RectangleType expanded(RectangleType r, float by) {
-  return {r.x - by, r.y - by, r.width + by * 2.f, r.height + by * 2.f};
-}
-
-inline RectangleType joined(RectangleType a, RectangleType b) {
-  const float x = std::min(a.x, b.x);
-  const float y = std::min(a.y, b.y);
-  return {x, y, std::max(a.x + a.width, b.x + b.width) - x,
-          std::max(a.y + a.height, b.y + b.height) - y};
-}
-
-inline RectangleType intersected(RectangleType a, RectangleType b) {
-  const float x = std::max(a.x, b.x);
-  const float y = std::max(a.y, b.y);
-  return {x, y, std::min(a.x + a.width, b.x + b.width) - x,
-          std::min(a.y + a.height, b.y + b.height) - y};
-}
-
 inline RectangleType rotated_bounds(RectangleType r, float rotation,
                                     Vector2Type center) {
   if (std::abs(rotation) < 0.001f) return r;
@@ -335,7 +308,12 @@ inline RectangleType rotated_bounds(RectangleType r, float rotation,
 
 inline Vector2Type center_or(float cx, float cy, RectangleType r) {
   if (cx != 0.f || cy != 0.f) return {cx, cy};
-  return {r.x + r.width * .5f, r.y + r.height * .5f};
+  return rect::center(r);
+}
+
+inline RectangleType clip_bounds(const std::array<int, 4> &c) {
+  return {static_cast<float>(c[0]), static_cast<float>(c[1]),
+          static_cast<float>(c[2]), static_cast<float>(c[3])};
 }
 
 // Ink plus bearings/italic/stroke/shadow; clipped text uses scissor.
@@ -345,9 +323,9 @@ inline RectangleType text_ink(Vector2Type position, Vector2Type size,
                               float shadow_x, float shadow_y) {
   RectangleType ink{position.x, position.y, size.x, size.y};
   if (has_shadow)
-    ink = joined(ink, {position.x + shadow_x, position.y + shadow_y, size.x,
-                       size.y});
-  return expanded(ink, 2.f + font_size * .5f +
+    ink = rect::bounding(
+        ink, {position.x + shadow_x, position.y + shadow_y, size.x, size.y});
+  return rect::expand(ink, 2.f + font_size * .5f +
                            (has_stroke ? std::abs(stroke_thickness) : 0.f));
 }
 
@@ -391,7 +369,7 @@ inline RectangleType unclipped_text_units_bounds(const RenderPrimitive &cmd,
             : Vector2Type{d.rot_center_x, d.rot_center_y};
     const RectangleType unit =
         rotated_bounds(ink, d.rotation + u.rotation, center);
-    bounds = bounds ? joined(*bounds, unit) : unit;
+    bounds = bounds ? rect::bounding(*bounds, unit) : unit;
   }
   return bounds.value_or(RectangleType{});
 }
@@ -406,59 +384,58 @@ inline RectangleType primitive_bounds(
     const auto &d = cmd.data.line;
     const float x = std::min(d.start.x, d.end.x);
     const float y = std::min(d.start.y, d.end.y);
-    return expanded(
+    return rect::expand(
         {x, y, std::abs(d.end.x - d.start.x), std::abs(d.end.y - d.start.y)},
         std::abs(d.thickness) * .5f + PAD);
   }
   case RenderPrimitiveType::Rectangle:
   case RenderPrimitiveType::RoundedRectangle: {
     const auto &d = cmd.data.rectangle;
-    return rotated_bounds(expanded(normalized(d.rect), PAD), d.rotation,
+    return rotated_bounds(rect::expand(normalized(d.rect), PAD), d.rotation,
                           center_or(d.rot_center_x, d.rot_center_y, d.rect));
   }
   case RenderPrimitiveType::Border:
     // draw_uniform_border paints inside the rect and ignores rotation.
-    return expanded(normalized(cmd.data.outline.rect), PAD);
+    return rect::expand(normalized(cmd.data.outline.rect), PAD);
   case RenderPrimitiveType::RectangleOutline:
   case RenderPrimitiveType::RoundedRectangleOutline: {
     const auto &d = cmd.data.outline;
     return rotated_bounds(
-        expanded(normalized(d.rect), std::abs(d.thickness) + PAD), d.rotation,
+        rect::expand(normalized(d.rect), std::abs(d.thickness) + PAD),
+        d.rotation,
         center_or(d.rot_center_x, d.rot_center_y, d.rect));
   }
   case RenderPrimitiveType::Text:
-    if (clip)
-      return {static_cast<float>((*clip)[0]), static_cast<float>((*clip)[1]),
-              static_cast<float>((*clip)[2]), static_cast<float>((*clip)[3])};
-    return unclipped_text_bounds(cmd, fonts);
   case RenderPrimitiveType::TextUnits:
-    if (clip)
-      return {static_cast<float>((*clip)[0]), static_cast<float>((*clip)[1]),
-              static_cast<float>((*clip)[2]), static_cast<float>((*clip)[3])};
-    return unclipped_text_units_bounds(cmd, fonts);
+    if (clip) return clip_bounds(*clip);
+    return cmd.type == RenderPrimitiveType::Text
+               ? unclipped_text_bounds(cmd, fonts)
+               : unclipped_text_units_bounds(cmd, fonts);
   case RenderPrimitiveType::Image: {
     const auto &d = cmd.data.image;
     // Texture origin shifts quad up-left; rotation defaults to dest centre.
     const RectangleType drawn{d.dest_rect.x - d.dest_rect.width,
                               d.dest_rect.y - d.dest_rect.height,
                               d.dest_rect.width, d.dest_rect.height};
-    return rotated_bounds(expanded(normalized(drawn), PAD), d.rotation,
+    return rotated_bounds(rect::expand(normalized(drawn), PAD), d.rotation,
                           center_or(d.rot_center_x, d.rot_center_y, d.dest_rect));
   }
   case RenderPrimitiveType::Ring: {
     const auto &d = cmd.data.ring;
     const float r =
         std::max(std::abs(d.inner_radius), std::abs(d.outer_radius));
-    return expanded({d.center_x - r, d.center_y - r, r * 2.f, r * 2.f}, PAD);
+    return rect::expand({d.center_x - r, d.center_y - r, r * 2.f, r * 2.f},
+                        PAD);
   }
   case RenderPrimitiveType::RingSegment: {
     const auto &d = cmd.data.ring_segment;
     const float r =
         std::max(std::abs(d.inner_radius), std::abs(d.outer_radius));
-    return expanded({d.center_x - r, d.center_y - r, r * 2.f, r * 2.f}, PAD);
+    return rect::expand({d.center_x - r, d.center_y - r, r * 2.f, r * 2.f},
+                        PAD);
   }
   case RenderPrimitiveType::NineSlice:
-    return expanded(normalized(cmd.data.nine_slice.rect), PAD);
+    return rect::expand(normalized(cmd.data.nine_slice.rect), PAD);
   default:
     return {};
   }
@@ -564,20 +541,15 @@ inline Flattened flatten(const RenderCommandBuffer &buffer, FontManager &fonts,
     }
     std::optional<std::array<int, 4>> entry_clip = clip;
     if (clip) {
-      const RectangleType clip_rect{static_cast<float>((*clip)[0]),
-                                    static_cast<float>((*clip)[1]),
-                                    static_cast<float>((*clip)[2]),
-                                    static_cast<float>((*clip)[3])};
+      const RectangleType clip_rect = clip_bounds(*clip);
       // Clipped text bounds prove nothing about glyph containment.
       if (cmd.type != RenderPrimitiveType::Text &&
           cmd.type != RenderPrimitiveType::TextUnits &&
-          bounds.x >= clip_rect.x && bounds.y >= clip_rect.y &&
-          bounds.x + bounds.width <= clip_rect.x + clip_rect.width &&
-          bounds.y + bounds.height <= clip_rect.y + clip_rect.height)
+          rect::contains(clip_rect, bounds))
         entry_clip.reset();
-      bounds = intersected(bounds, clip_rect);
+      bounds = rect::intersection(bounds, clip_rect);
     }
-    bounds = intersected(bounds, surface);
+    bounds = rect::intersection(bounds, surface);
     if (bounds.width <= 0.f || bounds.height <= 0.f) continue;
     entries.push_back(Entry{i, hash, bounds, entry_clip, blend_mode});
   }
@@ -606,8 +578,6 @@ public:
   void invalidate() { all_dirty = true; }
 
   [[nodiscard]] const TileCacheStats &stats() const { return statistics; }
-
-  [[nodiscard]] TileCacheConfig cache_config() const { return config; }
 
   TileCacheStats render(const RenderCommandBuffer &buffer, FontManager &fonts,
                         int logical_width, int logical_height,
@@ -643,7 +613,6 @@ public:
     statistics.primitives = flat.primitives;
     if (flat.fallback != TileCacheFallback::None)
       return fall_back(flat.fallback, buffer, fonts);
-    statistics.binned_primitives = entries.size();
 
     const int scale = std::max(1, graphics::render_scale());
     if (!ensure_target(logical_width, logical_height, scale))

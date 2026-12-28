@@ -1079,6 +1079,11 @@ private:
     return end;
   }
 
+  static Vector2Type rotation_center(float cx, float cy, RectangleType r) {
+    if (cx != 0.f || cy != 0.f) return {cx, cy};
+    return {r.x + r.width * .5f, r.y + r.height * .5f};
+  }
+
   void draw_rectangle_primitive(const RenderPrimitive &cmd, bool rounded) {
     capture::Scope attribute(cmd.entity_id, cmd.layer);
     const auto &rect = cmd.data.rectangle;
@@ -1108,14 +1113,11 @@ private:
     capture::Scope attribute(cmd.entity_id, cmd.layer);
     const auto &outline = cmd.data.outline;
     const bool rotated = outline.rotation != 0.f;
-    if (rotated)
-      push_rotation(outline.rot_center_x != 0.f || outline.rot_center_y != 0.f
-                        ? outline.rot_center_x
-                        : outline.rect.x + outline.rect.width * .5f,
-                    outline.rot_center_x != 0.f || outline.rot_center_y != 0.f
-                        ? outline.rot_center_y
-                        : outline.rect.y + outline.rect.height * .5f,
-                    outline.rotation);
+    if (rotated) {
+      const Vector2Type pivot = rotation_center(
+          outline.rot_center_x, outline.rot_center_y, outline.rect);
+      push_rotation(pivot.x, pivot.y, outline.rotation);
+    }
     if (outline.thickness > 1.0f) {
       for (float t = 0; t < outline.thickness; t += 1.0f) {
         RectangleType thickRect = {outline.rect.x - t, outline.rect.y - t,
@@ -1135,13 +1137,9 @@ private:
   void draw_rounded_outline_primitive(const RenderPrimitive &cmd) {
     capture::Scope attribute(cmd.entity_id, cmd.layer);
     const auto &outline = cmd.data.outline;
-    push_rotation(outline.rot_center_x != 0.f || outline.rot_center_y != 0.f
-                      ? outline.rot_center_x
-                      : outline.rect.x + outline.rect.width * .5f,
-                  outline.rot_center_x != 0.f || outline.rot_center_y != 0.f
-                      ? outline.rot_center_y
-                      : outline.rect.y + outline.rect.height * .5f,
-                  outline.rotation);
+    const Vector2Type pivot = rotation_center(
+        outline.rot_center_x, outline.rot_center_y, outline.rect);
+    push_rotation(pivot.x, pivot.y, outline.rotation);
     if (outline.thickness > 1.0f) {
       // Fractional roundness: radius must grow with outward offset.
       const float base =

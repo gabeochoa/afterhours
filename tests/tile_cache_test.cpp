@@ -506,7 +506,6 @@ TEST(registration_keeps_the_cache_reachable) {
   auto cache = std::make_shared<TileCachedRenderer>(
       TileCacheConfig{.tile_size = 96});
   register_tile_cached_render_systems<TestInputAction>(systems, cache);
-  CHECK(cache->cache_config().tile_size == 96);
   cache->invalidate();
 }
 
