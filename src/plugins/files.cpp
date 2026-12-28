@@ -92,6 +92,10 @@ std::filesystem::path resolve_resource_root(const std::string &root_folder) {
     if (fs::is_directory(exe / root_folder, ec)) // binary next to resources/
       return fs::weakly_canonical(exe / root_folder, ec);
 
+    if (exe.filename() == "output" &&
+        fs::is_directory(exe.parent_path() / root_folder, ec))
+      return fs::weakly_canonical(exe.parent_path() / root_folder, ec);
+
     // .app only, recognised by the Contents/MacOS layout rather than by the
     // mere existence of a sibling Resources dir -- otherwise an unrelated
     // Resources would be returned even when it lacks the requested root.
@@ -333,10 +337,15 @@ void files::chdir_to_resource_root(const std::string &root_folder) {
   const fs::path exe = executable_dir();
   if (exe.empty())
     return;
-  if (!fs::is_directory(exe / root_folder, ec))
-    return;
-  if (chdir(exe.string().c_str()) != 0)
-    log_warn("chdir_to_resource_root: chdir(%s) failed", exe.string().c_str());
+  fs::path target = exe;
+  if (!fs::is_directory(exe / root_folder, ec)) {
+    if (exe.filename() != "output" ||
+        !fs::is_directory(exe.parent_path() / root_folder, ec))
+      return;
+    target = exe.parent_path();
+  }
+  if (chdir(target.string().c_str()) != 0)
+    log_warn("chdir_to_resource_root: chdir(%s) failed", target.string().c_str());
 #endif
 }
 
