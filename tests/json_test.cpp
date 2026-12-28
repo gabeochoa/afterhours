@@ -4,6 +4,7 @@
 #include <map>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -118,6 +119,23 @@ int main() {
         "array erase");
   check(array_after != erasable_array.end() && array_after.value() == 30,
         "array erase returns following iterator");
+
+  check(erasable.erase(erasable.find("tail")) == erasable.end(),
+        "object erase last returns end");
+  check(erasable.erase(erasable.begin()) == erasable.end() &&
+            erasable.empty(),
+        "object erase first");
+  auto last_array = erasable_array.begin();
+  ++last_array;
+  check(erasable_array.erase(last_array) == erasable_array.end(),
+        "array erase last returns end");
+  bool cross_threw = false;
+  try {
+    (void)erasable_array.erase(parsed.begin());
+  } catch (const std::out_of_range &) {
+    cross_threw = true;
+  }
+  check(cross_threw, "cross-container erase throws");
 
   bool strict_threw = false;
   try {
