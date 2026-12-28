@@ -1202,10 +1202,7 @@ resolved_text_origin(const Entity &entity,
                   visual_scale;
   }
   const Vector2Type inset = resolve_text_inset(theme, hasLabel.text_inset);
-  RectangleType drawn = cmp.rect();
-  if (entity.has<HasUIModifiers>())
-    drawn = entity.get<HasUIModifiers>().apply_modifier(drawn);
-  drawn = detail::apply_ancestor_transform(entity, drawn);
+  const RectangleType drawn = detail::on_draw_rect(entity);
   RectangleType label_rect = detail::apply_text_offset(
       drawn, hasLabel.alignment, hasLabel.text_x_offset,
       hasLabel.text_y_offset);
