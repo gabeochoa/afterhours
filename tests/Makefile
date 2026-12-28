@@ -399,6 +399,7 @@ lighting_zones_test \
 	hover_focus_name_test \
 	inert_test \
 	menu_test \
+	named_parts_test \
 	color_swatch_test \
 	overlay_placement_test \
 	tooltip_test \
