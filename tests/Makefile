@@ -493,7 +493,8 @@ lighting_zones_test \
 	letter_spacing_zero_test \
 	imm_instance_test \
 	padding_empty_test \
-	mouse_pre_event_test
+	mouse_pre_event_test \
+	path_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
@@ -673,7 +674,8 @@ RAYLIB_TESTS := \
 	graphics_window_test \
 	files_misc_test \
 	low_level_draw_test \
-	vao_test
+	vao_test \
+	path_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
