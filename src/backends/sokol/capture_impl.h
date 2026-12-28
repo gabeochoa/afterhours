@@ -290,6 +290,8 @@ extern "C" int metal_capture_render_texture_png_to_memory(
   return 1;
 }
 
+#define AFTER_HOURS_AT_DEFAULT_WINDOW sapp_macos_get_window
+#include "../../plugins/ui/accessibility_bridge_macos.h"
 #include "window_macos.h"
 
 // Create the system default Metal device for headless (windowless) rendering,
