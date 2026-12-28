@@ -765,19 +765,6 @@ struct EntityCollection {
     }
   }
 
-  template <typename T>
-  static void swap_ownership_maps_if_present(T &a, T &b) {
-    if constexpr (requires { a.swap_ownership_maps(b); }) {
-      a.swap_ownership_maps(b);
-    } else if constexpr (requires {
-                           a.owned_by_owner_;
-                           a.owner_of_;
-                         }) {
-      a.owned_by_owner_.swap(b.owned_by_owner_);
-      a.owner_of_.swap(b.owner_of_);
-    }
-  }
-
   // Contents swap; registrations/pool config stay. No pre-swap handle survives.
   void swap_contents(EntityCollection &other) {
     using std::swap;
@@ -803,7 +790,6 @@ struct EntityCollection {
     swap(id_to_slot, other.id_to_slot);
     swap(entity_pool_, other.entity_pool_);
     swap(free_ids_, other.free_ids_);
-    swap_ownership_maps_if_present(*this, other);
 
     // Past both generations: +1 can resurrect outgoing handle.
     auto fresh_gen = [](EntityHandle::Slot a, EntityHandle::Slot b) {
