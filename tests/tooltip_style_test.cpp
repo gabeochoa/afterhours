@@ -29,8 +29,7 @@ constexpr Color INK{42, 54, 44, 255};
 constexpr Color RUST{178, 62, 48, 255};
 constexpr Color BACKDROP{52, 66, 58, 255};
 constexpr Color DARK_BACKDROP{12, 18, 28, 255};
-constexpr Color YELLOW{255, 255, 225, 255};
-constexpr Color BLACK{0, 0, 0, 255};
+constexpr Color PALE_YELLOW{255, 255, 225, 255};
 
 bool same(Color a, Color b) {
   return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
@@ -381,7 +380,7 @@ TEST(no_style_anywhere_paints_the_tooltip_it_always_did) {
 TEST(a_theme_background_alone_keeps_readable_text_and_the_old_corners) {
   ImmTestHarness h;
   ensure_state();
-  h.context().theme.tooltip_style.background = YELLOW;
+  h.context().theme.tooltip_style.background = PALE_YELLOW;
   h.begin_frame();
   auto w = anchor(h, 0, 100, 100, "Save the document");
   h.layout_only();
@@ -390,13 +389,13 @@ TEST(a_theme_background_alone_keeps_readable_text_and_the_old_corners) {
   CHECK(p.has_value());
   if (!p)
     return;
-  CHECK(same(p->background, YELLOW));
+  CHECK(same(p->background, PALE_YELLOW));
   // Nobody named a text colour, so it is judged against the yellow that got
   // picked rather than inheriting light text meant for a dark surface.
   CHECK(same(p->text, h.context().theme.darkfont));
   CHECK(same(p->border, h.context().theme.subtle_border()));
   CHECK(!corner_is_fill(*p));
-  CHECK(count_color(p->img, p->box, YELLOW) > 500);
+  CHECK(count_color(p->img, p->box, PALE_YELLOW) > 500);
   CHECK(count_color(p->img, p->box, p->text, 32) > 20);
 }
 
@@ -433,12 +432,12 @@ TEST(a_widget_overrides_the_theme_field_by_field) {
   // and an empty override leaves the style where it was.
   const auto base = ComponentConfig{}.with_tooltip("hint");
   const auto styled = base.apply_overrides(
-      ComponentConfig{}.with_tooltip_style(TooltipStyle{.background = YELLOW}));
+      ComponentConfig{}.with_tooltip_style(TooltipStyle{.background = PALE_YELLOW}));
   CHECK(styled.tooltip_style.has_value());
   CHECK(styled.tooltip_text == "hint");
   const auto kept = styled.apply_overrides(ComponentConfig{});
   CHECK(kept.tooltip_style.has_value() &&
-        same(*kept.tooltip_style->background, YELLOW));
+        same(*kept.tooltip_style->background, PALE_YELLOW));
 }
 
 TEST(an_explicit_radius_beats_a_theme_that_turned_corners_off) {
@@ -447,7 +446,7 @@ TEST(an_explicit_radius_beats_a_theme_that_turned_corners_off) {
   h.context().theme.rounded_corners.reset();
   h.begin_frame();
   auto w = anchor(h, 0, 100, 100, "Save the document",
-                  ComponentConfig{}.with_tooltip_style(TooltipStyle{.corner_radius = 18.f, .background = YELLOW}));
+                  ComponentConfig{}.with_tooltip_style(TooltipStyle{.corner_radius = 18.f, .background = PALE_YELLOW}));
   h.layout_only();
   show(h, w.ent().id);
   auto p = paint_tooltip(h);
@@ -455,7 +454,7 @@ TEST(an_explicit_radius_beats_a_theme_that_turned_corners_off) {
   if (!p)
     return;
   CHECK(!corner_is_fill(*p));
-  CHECK(count_color(p->img, p->box, YELLOW) > 500);
+  CHECK(count_color(p->img, p->box, PALE_YELLOW) > 500);
 }
 
 TEST(a_nonsense_radius_is_square_and_a_huge_one_stops_at_a_pill) {
@@ -467,7 +466,7 @@ TEST(a_nonsense_radius_is_square_and_a_huge_one_stops_at_a_pill) {
     auto w = anchor(h, 0, 100, 100, "Save the document",
                     ComponentConfig{}.with_tooltip_style(TooltipStyle{
                         .corner_radius = radius,
-                        .background = YELLOW,
+                        .background = PALE_YELLOW,
                         .border = BLACK}));
     h.layout_only();
     show(h, w.ent().id);
@@ -479,7 +478,7 @@ TEST(a_nonsense_radius_is_square_and_a_huge_one_stops_at_a_pill) {
       CHECK(!corner_is_fill(*p));
     else
       CHECK(corner_is_fill(*p));
-    CHECK(count_color(p->img, p->box, YELLOW) > 300);
+    CHECK(count_color(p->img, p->box, PALE_YELLOW) > 300);
   }
 }
 
@@ -489,12 +488,12 @@ TEST(dropping_the_style_on_a_rebuild_goes_back_to_the_theme) {
   h.begin_frame();
   auto first = anchor(h, 0, 100, 100, "Save the document",
                       ComponentConfig{}.with_tooltip_style(TooltipStyle{
-                          .corner_radius = 0.f, .background = YELLOW}));
+                          .corner_radius = 0.f, .background = PALE_YELLOW}));
   const EntityID id = first.ent().id;
   h.layout_only();
   show(h, id);
   auto styled = paint_tooltip(h);
-  CHECK(styled.has_value() && same(styled->background, YELLOW));
+  CHECK(styled.has_value() && same(styled->background, PALE_YELLOW));
 
   h.begin_frame();
   auto again = anchor(h, 0, 100, 100, "Save the document");
@@ -595,7 +594,7 @@ TEST(render_the_default_beside_a_square_yellow_tooltip) {
           .with_tooltip_font_size(pixels(23))
           .with_tooltip_padding(16.f)
           .with_tooltip_style(TooltipStyle{.corner_radius = 0.f,
-                                           .background = YELLOW,
+                                           .background = PALE_YELLOW,
                                            .text = BLACK,
                                            .border = BLACK}));
   h.layout_only();
@@ -620,7 +619,7 @@ TEST(render_the_default_beside_a_square_yellow_tooltip) {
   const auto img = capture_render_texture_rgba(graphics::get_render_texture());
   CHECK(img.has_value());
   if (img) {
-    CHECK(count_color(*img, {422, 300, 336, 242}, YELLOW) > 1000);
+    CHECK(count_color(*img, {422, 300, 336, 242}, PALE_YELLOW) > 1000);
     CHECK(count_color(*img, {42, 300, 336, 242},
                       h.context().theme.raised_surface()) > 1000);
   }

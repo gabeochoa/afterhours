@@ -997,9 +997,15 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
                       row_config);
     built_now.push_back({row.ent().id, visible.id});
     // Focus follows the cursor by node, so expanding a node above it can't
-    // leave the ring on whichever row inherited the entity.
-    if (refocus && visible.id == state.cursor_node_id)
-      ctx.set_focus(row.ent().id, *refocus);
+    // leave the ring on whichever row inherited the entity. That has to
+    // hold on builds with no input in them too: a caller applying a queued
+    // drop changes the outline between builds, and a focus left on the old
+    // index would name a different node by the next one.
+    if (visible.id == state.cursor_node_id &&
+        (refocus || (focused_id && ctx.focus_id != row.ent().id)))
+      // Grab when nothing happened: keeping focus on its node isn't an
+      // interaction, and it mustn't cancel a pending semantic request.
+      ctx.set_focus(row.ent().id, refocus.value_or(FocusSource::Grab));
 
     if (view_config.render_row) {
       view_config.render_row(

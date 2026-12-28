@@ -936,6 +936,28 @@ TEST(tree_drag_reorders_among_siblings) {
   CHECK(f.state().is_expanded("src"));
 }
 
+TEST(tree_focus_follows_the_dropped_node_not_its_old_entity) {
+  TreeFixture f = TreeFixture(false, true);
+  f.frame();
+  f.state().expanded_nodes = {"src"};
+  f.frame();
+  start_drag(f, "main.cpp");
+  drag_to_boundary(f, "README", 1);
+  release_drag(f);
+  CHECK(f.state().drop_events.size() == 1);
+  if (f.state().drop_events.empty())
+    return;
+  // The caller applies the queued drop after the build, the way the WM
+  // outline does. Rows are keyed by visible index, so the entity holding
+  // focus shows ui on the next build and main.cpp has moved down two rows.
+  CHECK(apply_drop(f.roots, f.state().take_drop_events().front()));
+  f.frame();
+  f.frame();
+  CHECK(f.state().cursor_node_id == "main.cpp");
+  Entity *dropped = f.row_entity("main.cpp");
+  CHECK(dropped && f.h.context().focus_id == dropped->id);
+}
+
 TEST(tree_drag_reparents_on_a_line_and_into_a_row) {
   TreeFixture f = TreeFixture(false, true);
   f.frame();
