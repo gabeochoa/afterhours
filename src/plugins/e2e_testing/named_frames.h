@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "../../render_capture.h"
+#include "../tunable.h"
 #include "screenshot_baseline.h"
 #include "visible_text.h"
 
@@ -140,14 +141,11 @@ inline std::optional<Image> image_from_capture(std::optional<RGBACapture> shot) 
 
 namespace named_frames_detail {
 inline std::optional<float> number(std::string_view text) {
-  try {
-    std::size_t used = 0;
-    const float value = std::stof(std::string(text), &used);
-    if (used != text.size() || !std::isfinite(value)) return std::nullopt;
-    return value;
-  } catch (...) {
+  float value = 0;
+  if (!developer::tunable_detail::parse_value(text, value) ||
+      !std::isfinite(value))
     return std::nullopt;
-  }
+  return value;
 }
 }
 
