@@ -23,10 +23,10 @@ namespace afterhours {
 enum class StatOperation { Add, Multiply, Divide };
 
 // The base fixes a key's type.
-template <typename Key, typename... Types>
-  requires(std::is_enum_v<Key> && (std::is_arithmetic_v<Types> && ...))
+template <typename Key>
+  requires std::is_enum_v<Key>
 class StatTable {
-  using Value = std::variant<Types...>;
+  using Value = std::variant<int, float>;
   struct Modifier {
     Key key;
     StatOperation operation;
@@ -57,8 +57,8 @@ class StatTable {
 
  public:
   template <typename T> bool set_base(Key key, T value) {
-    static_assert((std::is_same_v<T, Types> || ...),
-                  "stat type is not in this table");
+    static_assert(std::is_same_v<T, int> || std::is_same_v<T, float>,
+                  "stats are int or float");
     const auto i = index(key);
     if (!i) {
       log_error("StatTable set_base: key is not a {}",
@@ -78,12 +78,11 @@ class StatTable {
     const auto i = index(key);
     return i && bases[*i].has_value();
   }
-  size_t modifier_count() const { return modifiers.size(); }
 
   template <typename T>
   bool add_modifier(Key key, StatOperation operation, T value,
                     std::optional<double> expires_at = std::nullopt) {
-    static_assert((std::is_same_v<T, Types> || ...));
+    static_assert(std::is_same_v<T, int> || std::is_same_v<T, float>);
     if (!typed_index<T>(key, "add_modifier")) return false;
     if (expires_at && !std::isfinite(*expires_at)) {
       log_error("StatTable add_modifier: expiry for {} is not finite",
@@ -96,7 +95,7 @@ class StatTable {
 
   // A modifier is gone at its expiry time.
   template <typename T> std::optional<T> get(Key key, double now = 0.0) const {
-    static_assert((std::is_same_v<T, Types> || ...));
+    static_assert(std::is_same_v<T, int> || std::is_same_v<T, float>);
     const auto i = typed_index<T>(key, "get");
     if (!i) return std::nullopt;
     T result = std::get<T>(*bases[*i]);
@@ -138,6 +137,6 @@ class StatTable {
   }
 };
 
-template <typename Key> using MixedStatTable = StatTable<Key, int, float>;
+template <typename Key> using MixedStatTable = StatTable<Key>;
 
 }
