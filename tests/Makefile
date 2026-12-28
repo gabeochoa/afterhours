@@ -250,6 +250,7 @@ ALL_TESTS := \
 	popup_overlay_layer_test \
 	unhandled_command_test \
 	e2e_retry_test \
+	e2e_terminal_wait_test \
 	e2e_running_command_test \
 	e2e_resize_steps_test \
 	e2e_render_checkpoint_test \
