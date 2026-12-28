@@ -53,7 +53,6 @@ to_local_time(std::chrono::system_clock::time_point when) {
   return to_local_time(std::chrono::system_clock::now());
 }
 
-
 namespace local_time_detail {
 inline bool digits(std::string_view s, size_t at, size_t n, int &out) {
   if (at + n > s.size()) return false;
@@ -63,15 +62,6 @@ inline bool digits(std::string_view s, size_t at, size_t n, int &out) {
     out = out * 10 + (s[i] - '0');
   }
   return true;
-}
-inline std::int64_t days_from_civil(int y, int m, int d) {
-  y -= m <= 2;
-  const int era = (y >= 0 ? y : y - 399) / 400;
-  const int yoe = y - era * 400;
-  const int mp = (m + 9) % 12;
-  const int doy = (153 * mp + 2) / 5 + d - 1;
-  const int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-  return static_cast<std::int64_t>(era) * 146097 + doe - 719468;
 }
 }
 
@@ -85,10 +75,10 @@ parse_iso8601(std::string_view s) {
       !digits(s, 0, 4, y) || !digits(s, 5, 2, mo) || !digits(s, 8, 2, d) ||
       !digits(s, 11, 2, h) || !digits(s, 14, 2, mi) || !digits(s, 17, 2, sec))
     return std::nullopt;
-  const bool leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
-  static constexpr std::array<int, 12> days = {31,28,31,30,31,30,31,31,30,31,30,31};
-  if (mo < 1 || mo > 12 || d < 1 || d > days[mo - 1] + (mo == 2 && leap) ||
-      h > 23 || mi > 59 || sec > 60)
+  const std::chrono::year_month_day date{std::chrono::year{y},
+                                          std::chrono::month{static_cast<unsigned>(mo)},
+                                          std::chrono::day{static_cast<unsigned>(d)}};
+  if (!date.ok() || h > 23 || mi > 59 || sec > 60)
     return std::nullopt;
   if (sec == 60) sec = 59; // leap second clamps
   size_t at = 19;
@@ -120,10 +110,9 @@ parse_iso8601(std::string_view s) {
     offset = sign * (oh * 3600 + om * 60);
   }
   if (at != s.size()) return std::nullopt;
-  const std::int64_t epoch = days_from_civil(y, mo, d) * 86400 + h * 3600 +
-                             mi * 60 + sec - offset;
-  return std::chrono::system_clock::time_point(
-      std::chrono::seconds(epoch) + std::chrono::milliseconds(millis));
+  return std::chrono::sys_days(date) + std::chrono::hours(h) +
+         std::chrono::minutes(mi) + std::chrono::seconds(sec - offset) +
+         std::chrono::milliseconds(millis);
 }
 
 // The epoch and earlier give an empty string.
