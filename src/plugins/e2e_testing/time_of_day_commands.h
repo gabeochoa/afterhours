@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "../math3d.h"
+#include "../terminal/arguments.h"
 #include "../time_of_day.h"
 #include "pending_command.h"
 
@@ -14,26 +15,22 @@ namespace testing {
 namespace time_of_day_commands {
 
 inline bool parse_hour(std::string_view text, float &out) {
-  try {
-    const size_t colon = text.find(':');
-    if (colon == std::string_view::npos) {
-      size_t used = 0;
-      out = std::stof(std::string(text), &used);
-      return used == text.size();
-    }
-    size_t used_hour = 0, used_minute = 0;
-    const std::string hour_part(text.substr(0, colon));
-    const std::string minute_part(text.substr(colon + 1));
-    const int hour = std::stoi(hour_part, &used_hour);
-    const int minute = std::stoi(minute_part, &used_minute);
-    if (used_hour != hour_part.size() || used_minute != minute_part.size() ||
-        minute < 0 || minute >= 60)
-      return false;
-    out = static_cast<float>(hour) + static_cast<float>(minute) / 60.f;
+  const size_t colon = text.find(':');
+  if (colon == std::string_view::npos) {
+    const std::string word(text);
+    const auto value = terminal::Arguments(std::span(&word, 1)).get<float>(0);
+    if (!value) return false;
+    out = *value;
     return true;
-  } catch (...) {
-    return false;
   }
+  const std::string parts[] = {std::string(text.substr(0, colon)),
+                               std::string(text.substr(colon + 1))};
+  const terminal::Arguments args(parts);
+  const auto hour = args.get<int>(0);
+  const auto minute = args.get<int>(1);
+  if (!hour || !minute || *minute < 0 || *minute >= 60) return false;
+  out = static_cast<float>(*hour) + static_cast<float>(*minute) / 60.f;
+  return true;
 }
 
 struct HandleTimeOfDayCommands : System<PendingE2ECommand> {
