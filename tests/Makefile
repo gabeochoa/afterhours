@@ -679,6 +679,9 @@ ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
 endif
 
+ALL_TESTS += time_of_day_test
+RAYLIB_TESTS += time_of_day_test
+
 TEST_BINS := $(addprefix $(OUT)/,$(ALL_TESTS))
 
 # Declared after ALL_TESTS so the bare-name aliases are actually included.
