@@ -144,6 +144,7 @@ ALL_TESTS := \
 	particles_test \
 	prompt_icons_test \
 	trigger_volume_test \
+	trigger_dwell_test \
 	ui_modifiers_test \
 	rotation_hit_test \
 	ancestor_transform_test \
@@ -230,6 +231,7 @@ ALL_TESTS := \
 	resolution_state_test \
 	coord_conversion_test \
 	grid_test \
+	wfc_test \
 	pathfinding_provider_test \
 	bitset_test \
 	log_file_test \
@@ -298,6 +300,7 @@ model_library_test \
 lighting_zones_test \
 	app_states_test \
 	intro_sequence_test \
+	intro_scenes_test \
 	graphics_concepts_pedantic_test \
 	fixed_tick_rate_test \
 	sound_playback_test \
@@ -377,6 +380,7 @@ lighting_zones_test \
 	focus_cache_test \
 	cleanup_order_test \
 	attachment_test \
+	attachment_3d_test \
 	canonical_snapshot_test \
 	event_phases_test \
 	draw_only_test \
@@ -450,6 +454,7 @@ lighting_zones_test \
 	split_test \
 	downstream_gaps_test \
 	headless_fallback_test \
+	headless_default_font_test \
 	raylib_fallback_test \
 	models_test \
 	scene_lights_test \
@@ -466,6 +471,7 @@ lighting_zones_test \
 	blob_shadow_test \
 	juice_2d_test \
 	world_label_test \
+	world_label_bubbles_test \
 	impostor_atlas_test \
 	render_view_test \
 	image_test \
@@ -641,8 +647,14 @@ RAYLIB_TESTS := \
 	mk_cost_test \
 	capture_perf_test \
 	headless_fallback_test \
+	headless_default_font_test \
 	raylib_fallback_test \
 	models_test \
+	attachment_3d_test \
+	trigger_dwell_test \
+	world_label_bubbles_test \
+	wfc_test \
+	intro_scenes_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
