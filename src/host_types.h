@@ -1,9 +1,7 @@
 #pragma once
 
-
 #include "config.h"
 
-#include <cstdarg>
 #include <cstdint>
 
 // Define macros first to override; raylib first.
