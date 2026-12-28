@@ -343,6 +343,7 @@ lighting_zones_test \
 	texture_raii_test \
 	cpu_image_test \
 	mesh3d_test \
+	camera3d_test \
 	audio_engine_test \
 	graphics_window_test \
 	files_misc_test \
@@ -669,6 +670,7 @@ RAYLIB_TESTS := \
 	texture_raii_test \
 	cpu_image_test \
 	mesh3d_test \
+	camera3d_test \
 	audio_engine_test \
 	graphics_window_test \
 	files_misc_test \
@@ -951,6 +953,7 @@ $(OUT)/sokol_vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_low_level_draw_test: ../src/plugins/files.cpp
 $(OUT)/cpu_image_test: ../src/plugins/files.cpp
 $(OUT)/mesh3d_test: ../src/plugins/files.cpp
+$(OUT)/camera3d_test: ../src/plugins/files.cpp ../src/plugins/camera3d.h
 $(OUT)/audio_engine_test: ../src/plugins/files.cpp
 $(OUT)/graphics_window_test: ../src/plugins/files.cpp
 $(OUT)/files_misc_test: ../src/plugins/files.cpp
