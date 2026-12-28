@@ -146,9 +146,10 @@ inline void draw_rectangle_rounded(
     const RectangleType rect, const float roundness, const int segments,
     const Color color,
     const std::bitset<4> corners = std::bitset<4>().set(),
-    const std::bitset<4> chamfer = std::bitset<4>().reset()) {
+    const std::bitset<4> chamfer = std::bitset<4>().reset(),
+    const float chamfer_roundness = -1.f) {
   capture::record("rectangle_rounded", rect, color);
-  if ((corners | chamfer).none() || roundness <= 0.0f) {
+  if ((corners | chamfer).none() || std::max(roundness, chamfer_roundness) <= 0.0f) {
     draw_rectangle(rect, color);
     return;
   }
@@ -165,11 +166,14 @@ inline void draw_rectangle_rounded(
   const float PI_HALF = PI * 0.5f;
 
   // Bit layout: 3=TL, 2=TR, 1=BL, 0=BR
-  const std::bitset<4> styled = corners | chamfer;
-  float rTL = styled.test(3) ? r : 0.0f;
-  float rTR = styled.test(2) ? r : 0.0f;
-  float rBL = styled.test(1) ? r : 0.0f;
-  float rBR = styled.test(0) ? r : 0.0f;
+  const float cut_r =
+      std::min(shorter * 0.5f,
+               shorter * 0.5f *
+                   (chamfer_roundness < 0.f ? roundness : chamfer_roundness));
+  const auto radius = [&](int bit) {
+    return chamfer.test(bit) ? cut_r : corners.test(bit) ? r : 0.0f;
+  };
+  float rTL = radius(3), rTR = radius(2), rBL = radius(1), rBR = radius(0);
 
   // Center of the rectangle for triangle fan
   float cx = x + w * 0.5f;
@@ -253,7 +257,8 @@ draw_rectangle_rounded_rotated(const RectangleType rect, const float roundness,
                                const std::bitset<4> corners,
                                const float rotation,
                                const std::bitset<4> chamfer =
-                                   std::bitset<4>().reset()) {
+                                   std::bitset<4>().reset(),
+                               const float chamfer_roundness = -1.f) {
   if (std::abs(rotation) >= 0.001f) {
     const float centerX = rect.x + rect.width * 0.5f;
     const float centerY = rect.y + rect.height * 0.5f;
@@ -261,20 +266,23 @@ draw_rectangle_rounded_rotated(const RectangleType rect, const float roundness,
     sgl_translate(centerX, centerY, 0.0f);
     sgl_rotate(sgl_rad(rotation), 0.0f, 0.0f, 1.0f);
     sgl_translate(-centerX, -centerY, 0.0f);
-    draw_rectangle_rounded(rect, roundness, segments, color, corners, chamfer);
+    draw_rectangle_rounded(rect, roundness, segments, color, corners, chamfer,
+                           chamfer_roundness);
     sgl_pop_matrix();
     return;
   }
-  draw_rectangle_rounded(rect, roundness, segments, color, corners, chamfer);
+  draw_rectangle_rounded(rect, roundness, segments, color, corners, chamfer,
+                           chamfer_roundness);
 }
 
 inline void draw_rectangle_rounded_lines(
     const RectangleType rect, const float roundness, const int segments,
     const Color color,
     const std::bitset<4> corners = std::bitset<4>().set(),
-    const std::bitset<4> chamfer = std::bitset<4>().reset()) {
+    const std::bitset<4> chamfer = std::bitset<4>().reset(),
+    const float chamfer_roundness = -1.f) {
   capture::record("rectangle_rounded_lines", rect, color);
-  if ((corners | chamfer).none() || roundness <= 0.0f) {
+  if ((corners | chamfer).none() || std::max(roundness, chamfer_roundness) <= 0.0f) {
     draw_rectangle_outline(rect, color);
     return;
   }
@@ -290,11 +298,14 @@ inline void draw_rectangle_rounded_lines(
   const int segs = (segments > 0) ? segments : 8;
   const float PI_HALF = PI * 0.5f;
 
-  const std::bitset<4> styled = corners | chamfer;
-  float rTL = styled.test(3) ? r : 0.0f;
-  float rTR = styled.test(2) ? r : 0.0f;
-  float rBL = styled.test(1) ? r : 0.0f;
-  float rBR = styled.test(0) ? r : 0.0f;
+  const float cut_r =
+      std::min(shorter * 0.5f,
+               shorter * 0.5f *
+                   (chamfer_roundness < 0.f ? roundness : chamfer_roundness));
+  const auto radius = [&](int bit) {
+    return chamfer.test(bit) ? cut_r : corners.test(bit) ? r : 0.0f;
+  };
+  float rTL = radius(3), rTR = radius(2), rBL = radius(1), rBR = radius(0);
 
   sgl_begin_line_strip();
   metal_draw_detail::set_color(color);

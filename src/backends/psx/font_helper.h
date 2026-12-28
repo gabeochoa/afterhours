@@ -93,8 +93,5 @@ inline float text_ascent(const Font, const float size) {
 }
 inline std::vector<int> glyph_packing_failures(const Font &) { return {}; }
 inline bool font_has_glyph(const Font, int) { return false; }
-// Budget placeholders: same face, no packing failures.
-inline bool font_same_face(const Font, const Font) { return true; }
-inline std::vector<int> glyph_packing_failures(const Font &) { return {}; }
 
 } // namespace afterhours

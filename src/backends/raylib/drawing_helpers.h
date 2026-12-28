@@ -40,29 +40,11 @@ static Texture2D texShapes = {1, 1, 1, 1, 7};
 
 // AI
 inline int CalculateSegments(const float radius) {
+  if (radius <= 0.f)
+    return 1;
   const float th =
       acosf(2 * powf(1 - SMOOTH_CIRCLE_ERROR_RATE / radius, 2) - 1);
   return (int)(ceilf(2 * PI / th) / 4.0f);
-}
-
-inline void DrawCorner(const float x, const float y, const float radius,
-                       const int segments, const Color color, float angle,
-                       const bool chamfer = false) {
-  const int count = chamfer ? 1 : segments;
-  const float stepLength = 90.0f / (float)count;
-
-  rlBegin(RL_TRIANGLES);
-  rlColor4ub(color.r, color.g, color.b, color.a);
-
-  for (int i = 0; i < count; i++) {
-    rlVertex2f(x, y);
-    rlVertex2f(x + cosf(DEG2RAD * (angle + stepLength)) * radius,
-               y + sinf(DEG2RAD * (angle + stepLength)) * radius);
-    rlVertex2f(x + cosf(DEG2RAD * angle) * radius,
-               y + sinf(DEG2RAD * angle) * radius);
-    angle += stepLength;
-  }
-  rlEnd();
 }
 
 inline void DrawRectangleCustom(const Rectangle rec,
@@ -100,92 +82,43 @@ inline void DrawRectangleCustom(const Rectangle rec,
   const int segmentsTopLeft =
       (segments < 4) ? CalculateSegments(radiusTopLeft) : segments;
 
-  // Draw the main rectangle (excluding corner areas)
-  const float leftX = rec.x + radiusTopLeft;
-  const float rightX =
-      rec.x + rec.width -
-      (radiusTopRight > 0 ? radiusTopRight : radiusBottomRight);
-  const float topY = rec.y + radiusTopLeft;
-  const float bottomY = rec.y + rec.height - radiusBottomLeft;
-
-  // Center rectangle
-  if (leftX < rightX && topY < bottomY) {
-    DrawRectangleRec(Rectangle{leftX, topY, rightX - leftX, bottomY - topY},
-                     color);
-  }
-
-  // Top rectangle (between top corners)
-  if (radiusTopLeft > 0 || radiusTopRight > 0) {
-    const float topRectLeft = rec.x + radiusTopLeft;
-    const float topRectRight = rec.x + rec.width - radiusTopRight;
-    if (topRectLeft < topRectRight) {
-      DrawRectangleRec(Rectangle{topRectLeft, rec.y, topRectRight - topRectLeft,
-                                 radiusTopLeft},
-                       color);
+  struct Corner {
+    float radius;
+    int segments;
+    bool chamfer;
+    bool right;
+    bool bottom;
+    float start;
+  };
+  const Corner corners[] = {
+      {radiusTopRight, segmentsTopRight, chamferTopRight, true, false, -90.f},
+      {radiusBottomRight, segmentsBottomRight, chamferBottomRight, true, true, 0.f},
+      {radiusBottomLeft, segmentsBottomLeft, chamferBottomLeft, false, true, 90.f},
+      {radiusTopLeft, segmentsTopLeft, chamferTopLeft, false, false, 180.f}};
+  std::vector<Vector2> points;
+  for (const Corner &corner : corners) {
+    const float r = corner.radius;
+    const float cx = rec.x + (corner.right ? rec.width - r : r);
+    const float cy = rec.y + (corner.bottom ? rec.height - r : r);
+    const int count = r > 0.f ? (corner.chamfer ? 1 : corner.segments) : 1;
+    for (int i = 0; i <= count; ++i) {
+      const float angle =
+          DEG2RAD * (corner.start + 90.f * static_cast<float>(i) / count);
+      const Vector2 point{cx + r * cosf(angle), cy + r * sinf(angle)};
+      if (points.empty() || points.back().x != point.x ||
+          points.back().y != point.y)
+        points.push_back(point);
     }
   }
-
-  // Bottom rectangle (between bottom corners)
-  if (radiusBottomLeft > 0 || radiusBottomRight > 0) {
-    const float bottomRectLeft = rec.x + radiusBottomLeft;
-    const float bottomRectRight = rec.x + rec.width - radiusBottomRight;
-    if (bottomRectLeft < bottomRectRight) {
-      DrawRectangleRec(
-          Rectangle{bottomRectLeft, rec.y + rec.height - radiusBottomLeft,
-                    bottomRectRight - bottomRectLeft, radiusBottomLeft},
-          color);
-    }
+  rlBegin(RL_TRIANGLES);
+  rlColor4ub(color.r, color.g, color.b, color.a);
+  for (size_t i = 0; i < points.size(); ++i) {
+    const Vector2 next = points[(i + 1) % points.size()];
+    rlVertex2f(rec.x + rec.width * .5f, rec.y + rec.height * .5f);
+    rlVertex2f(next.x, next.y);
+    rlVertex2f(points[i].x, points[i].y);
   }
-
-  // Left rectangle (between left corners)
-  if (radiusTopLeft > 0 || radiusBottomLeft > 0) {
-    const float leftRectTop = rec.y + radiusTopLeft;
-    const float leftRectBottom = rec.y + rec.height - radiusBottomLeft;
-    if (leftRectTop < leftRectBottom) {
-      DrawRectangleRec(Rectangle{rec.x, leftRectTop, radiusTopLeft,
-                                 leftRectBottom - leftRectTop},
-                       color);
-    }
-  }
-
-  // Right rectangle (between right corners)
-  if (radiusBottomRight > 0) {
-    const float rightRectTop = rec.y + radiusTopRight;
-    const float rightRectBottom = rec.y + rec.height - radiusBottomRight;
-    DrawRectangleRec(Rectangle{rec.x + rec.width - radiusBottomRight,
-                               rightRectTop, radiusBottomRight,
-                               rightRectBottom - rightRectTop},
-                     color);
-  }
-
-  if (radiusTopRight > 0) {
-    const float rightRectTop = rec.y + radiusTopRight;
-    const float rightRectBottom = rec.y + rec.height - radiusBottomRight;
-    DrawRectangleRec(Rectangle{rec.x + rec.width - radiusTopRight, rightRectTop,
-                               radiusTopRight, rightRectBottom - rightRectTop},
-                     color);
-  }
-
-  // Draw each corner (only if radius > 0)
-  if (radiusBottomRight > 0) {
-    DrawCorner(rec.x + rec.width - radiusBottomRight,
-               rec.y + rec.height - radiusBottomRight, radiusBottomRight,
-               segmentsBottomRight, color, 0.0f, chamferBottomRight);
-  }
-  if (radiusBottomLeft > 0) {
-    DrawCorner(rec.x + radiusBottomLeft, rec.y + rec.height - radiusBottomLeft,
-               radiusBottomLeft, segmentsBottomLeft, color, 90.0f,
-               chamferBottomLeft);
-  }
-  if (radiusTopRight > 0) {
-    DrawCorner(rec.x + rec.width - radiusTopRight, rec.y + radiusTopRight,
-               radiusTopRight, segmentsTopRight, color, 270.0f,
-               chamferTopRight);
-  }
-  if (radiusTopLeft > 0) {
-    DrawCorner(rec.x + radiusTopLeft, rec.y + radiusTopLeft, radiusTopLeft,
-               segmentsTopLeft, color, 180.0f, chamferTopLeft);
-  }
+  rlEnd();
 }
 
 } // namespace raylib
@@ -266,7 +199,8 @@ inline void draw_rectangle_rounded(
     const RectangleType rect, const float roundness, const int segments,
     const Color color,
     const std::bitset<4> corners = std::bitset<4>().set(),
-    const std::bitset<4> chamfer = std::bitset<4>().reset()) {
+    const std::bitset<4> chamfer = std::bitset<4>().reset(),
+    const float chamfer_roundness = -1.f) {
   capture::record("rectangle_rounded", rect, color);
   if (corners.all() && chamfer.none()) {
     raylib::DrawRectangleRounded(rect, roundness, segments, color);
@@ -278,15 +212,13 @@ inline void draw_rectangle_rounded(
     return;
   }
 
-  const std::bitset<4> styled = corners | chamfer;
-  const float ROUND = roundness;
-  const float SHARP = 0.f;
+  const float cut = chamfer_roundness < 0.f ? roundness : chamfer_roundness;
+  const auto corner_roundness = [&](int bit) {
+    return chamfer.test(bit) ? cut : corners.test(bit) ? roundness : 0.f;
+  };
   // DrawRectangleCustom takes its roundness args bottom-right first.
-  raylib::DrawRectangleCustom(rect,
-                              styled.test(0) ? ROUND : SHARP,
-                              styled.test(1) ? ROUND : SHARP,
-                              styled.test(2) ? ROUND : SHARP,
-                              styled.test(3) ? ROUND : SHARP,
+  raylib::DrawRectangleCustom(rect, corner_roundness(0), corner_roundness(1),
+                              corner_roundness(2), corner_roundness(3),
                               segments, chamfer.test(0), chamfer.test(1),
                               chamfer.test(2), chamfer.test(3), color);
 }
@@ -295,7 +227,8 @@ inline void draw_rectangle_rounded_lines(
     const RectangleType rect, const float roundness, const int segments,
     const Color color,
     const std::bitset<4> corners = std::bitset<4>().set(),
-    const std::bitset<4> chamfer = std::bitset<4>().reset()) {
+    const std::bitset<4> chamfer = std::bitset<4>().reset(),
+    const float chamfer_roundness = -1.f) {
   capture::record("rectangle_rounded_lines", rect, color);
   if (corners.all() && chamfer.none()) {
     raylib::DrawRectangleRoundedLines(rect, roundness, segments, color);
@@ -310,11 +243,13 @@ inline void draw_rectangle_rounded_lines(
   // Stock lines round all corners; walk perimeter.
   const float x = rect.x, y = rect.y, w = rect.width, h = rect.height;
   const float r = (w < h ? w : h) * 0.5f * roundness;
-  const std::bitset<4> styled = corners | chamfer;
-  const float rTL = styled.test(3) ? r : 0.f;
-  const float rTR = styled.test(2) ? r : 0.f;
-  const float rBL = styled.test(1) ? r : 0.f;
-  const float rBR = styled.test(0) ? r : 0.f;
+  const float cut_r = (w < h ? w : h) * 0.5f *
+                      (chamfer_roundness < 0.f ? roundness : chamfer_roundness);
+  const auto radius = [&](int bit) {
+    return chamfer.test(bit) ? cut_r : corners.test(bit) ? r : 0.f;
+  };
+  const float rTL = radius(3), rTR = radius(2), rBL = radius(1),
+              rBR = radius(0);
   const int segs = segments > 0 ? segments : 8;
   const float PI_HALF = PI * 0.5f;
 
@@ -394,10 +329,12 @@ inline void draw_circle_gradient(int centerX, int centerY, float radius,
 inline void draw_rectangle_rounded_rotated(
     const RectangleType rect, const float roundness, const int segments,
     const Color color, const std::bitset<4> corners, const float rotation,
-    const std::bitset<4> chamfer = std::bitset<4>().reset()) {
+    const std::bitset<4> chamfer = std::bitset<4>().reset(),
+    const float chamfer_roundness = -1.f) {
   // Skip rotation if angle is effectively zero
   if (std::abs(rotation) < 0.001f) {
-    draw_rectangle_rounded(rect, roundness, segments, color, corners, chamfer);
+    draw_rectangle_rounded(rect, roundness, segments, color, corners, chamfer,
+                           chamfer_roundness);
     return;
   }
 
@@ -416,7 +353,7 @@ inline void draw_rectangle_rounded_rotated(
 
   // Draw the rectangle at origin (now rotated)
   draw_rectangle_rounded(centeredRect, roundness, segments, color, corners,
-                         chamfer);
+                         chamfer, chamfer_roundness);
 
   raylib::rlPopMatrix();
 }

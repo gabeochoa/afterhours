@@ -85,7 +85,7 @@ int main() {
                                  -1, 0.f, 0.f, 0.f, chamfer);
     buffer.add_border(RectangleType{1, 2, 30, 40}, Color{255, 0, 0, 255},
                       0.5f, 8, corners, 2.f, 0, -1,
-                      afterhours::ui::BorderEdge::All, chamfer);
+                      afterhours::ui::BorderEdge::All, 0.f, 0.f, 0.f, chamfer);
     buffer.add_rounded_rectangle_outline(RectangleType{1, 2, 30, 40},
                                          Color{255, 0, 0, 255}, 0.5f, 8,
                                          corners, 0, -1, 0.f, 0.f, 0.f, 0.f,

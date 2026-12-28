@@ -145,6 +145,9 @@ static void check_mixed_border(const std::vector<uint8_t> &px, int x, int y,
         where + ": BR extreme carries no border");
   check(!is_color(px, x + 60, y + 40, kRed),
         where + ": border interior stays empty");
+  // 6px sides need a 6px diagonal, not 6/sqrt(2).
+  check(is_color(px, x + 23, y + 23, kRed),
+        where + ": TL diagonal is as thick as the sides");
 }
 
 
@@ -421,9 +424,9 @@ static void check_ui_scenes() {
       auto rounded = render_element(batched, glow_cfg(false));
       const int x = static_cast<int>(chamfered.rect.x);
       const int y = static_cast<int>(chamfered.rect.y);
-      check(channel(rounded.px, x - 12, y - 12, 2) > 2,
+      check(channel(rounded.px, x - 8, y - 8, 2) > 2,
             path + " glow: rounded TL glow lights the arc probe");
-      check(channel(chamfered.px, x - 12, y - 12, 2) <= 2,
+      check(channel(chamfered.px, x - 8, y - 8, 2) <= 2,
             path + " glow: chamfered TL glow leaves the probe dark");
       check(channel(chamfered.px, x + 60, y - 6, 2) > 10,
             path + " glow: chamfered glow still paints above the element");
@@ -473,6 +476,7 @@ static void write_screenshot(const char *path) {
                        .with_skip_grid_snap(true)
                        .with_label("mixed corners")
                        .with_alignment(TextAlignment::Center)
+          .with_label_vertical(VerticalAlignment::Middle)
                        .with_custom_background(Color{38, 84, 124, 255})
                        .with_roundness(0.6f)
                        .with_segments(24)
@@ -488,6 +492,7 @@ static void write_screenshot(const char *path) {
           .with_skip_grid_snap(true)
           .with_label("all chamfer")
           .with_alignment(TextAlignment::Center)
+          .with_label_vertical(VerticalAlignment::Middle)
           .with_custom_background(Color{124, 62, 38, 255})
           .with_roundness(0.6f)
           .with_segments(24)
@@ -502,6 +507,7 @@ static void write_screenshot(const char *path) {
           .with_skip_grid_snap(true)
           .with_label("rounded only")
           .with_alignment(TextAlignment::Center)
+          .with_label_vertical(VerticalAlignment::Middle)
           .with_custom_background(Color{46, 110, 70, 255})
           .with_roundness(0.6f)
           .with_segments(24)
@@ -513,6 +519,7 @@ static void write_screenshot(const char *path) {
           .with_skip_grid_snap(true)
           .with_label("chamfer left")
           .with_alignment(TextAlignment::Center)
+          .with_label_vertical(VerticalAlignment::Middle)
           .with_custom_background(Color{86, 64, 128, 255})
           .with_roundness(0.6f)
           .with_segments(24)
@@ -603,8 +610,8 @@ int main() {
     buffer.add_rounded_rectangle(rect, kFg, 1.0f, 16, kMixedRounded, 0, -1,
                                  0.f, 0.f, 0.f, kMixedChamfer);
     buffer.add_border(RectangleType{200, 40, 120, 80}, kRed, 1.0f, 16,
-                      kMixedRounded, 6.f, 0, -1, BorderEdge::All,
-                      kMixedChamfer);
+                      kMixedRounded, 6.f, 0, -1, BorderEdge::All, 0.f, 0.f,
+                      0.f, kMixedChamfer);
     buffer.add_rounded_rectangle_outline(RectangleType{40, 160, 120, 80}, kFg,
                                          1.0f, 16, kMixedRounded, 0, -1, 0.f,
                                          0.f, 0.f, 0.f, kMixedChamfer);
@@ -622,6 +629,26 @@ int main() {
     check_mixed_fill(px, 40, 40, "batched fill");
     check_mixed_border(px, 200, 40, "batched border");
     check_mixed_outline(px, 40, 160, "batched outline");
+  }
+
+  {
+    const auto rn = offset_corner_roundness(
+        rect, 1.f, RectangleType{30, 30, 140, 100}, 10.f);
+    check(std::abs(rn.arc - 1.f) < .001f &&
+              std::abs(rn.chamfer - .9172f) < .001f,
+          "offset: arc grows by t, chamfer by (2-sqrt(2))t");
+    auto px = render([&] {
+      draw_rectangle_rounded_gradient(rect, 1.f, 16, kMixedRounded, kFg,
+                                      kFg, true, kMixedChamfer);
+    });
+    check_mixed_fill(px, 40, 40, "gradient fill");
+    px = render([&] {
+      afterhours::draw_rectangle_rounded(rect, 1.f, 16,
+                                         Color{255, 255, 255, 128},
+                                         kMixedRounded, kMixedChamfer);
+    });
+    check(std::abs(channel(px, 150, 80, 0) - 128) <= 2,
+          "translucent mixed fill paints its right strip once");
   }
 
   check_ui_scenes();
