@@ -362,7 +362,7 @@ void test_real_post_to_loopback() {
   CHECK(server.port > 0);
   auto provider = tt::make_http_json_provider(
       server.url(), {{"X-Test-Client", "telemetry-test"}});
-  CHECK(provider->transport->name() == "httplib");
+  CHECK(dynamic_cast<tt::HttpLibTransport *>(provider->transport.get()));
   std::int64_t now = 1733000000000;
   tt::Client client(tt::Config{.game_id = "testgame",
                                .game_version = "1.0",

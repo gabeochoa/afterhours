@@ -35,8 +35,7 @@ static void check(bool ok, const char *what) {
 int main() {
   auto provider = tt::make_http_json_provider(
       "https://example.invalid/c", {{"X-Test-Client", "telemetry \"quoted\" test"}});
-  check(provider->transport->name() == "fetch", "web uses the fetch transport");
-  check(provider->name() == "http-json", "behind the same JSON provider");
+  check(dynamic_cast<tt::FetchTransport *>(provider->transport.get()), "web uses the fetch transport");
 
   const tt::Request request{
       .url = "https://example.invalid/c",

@@ -6,7 +6,7 @@
 // enabled=false reads/mints no ids until set_enabled(true).
 
 #include <algorithm>
-#include <chrono>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -82,23 +82,15 @@ struct Request {
 struct Transport {
   virtual ~Transport() = default;
   virtual bool post(const Request &request) = 0;
-  [[nodiscard]] virtual std::string_view name() const { return "transport"; }
 };
 
 struct Provider {
   virtual ~Provider() = default;
   virtual bool send_batch(const Context &ctx,
                           const std::vector<Event> &events) = 0;
-  [[nodiscard]] virtual std::string_view name() const { return "provider"; }
 };
 
 namespace detail {
-
-inline std::int64_t system_now_ms() {
-  using namespace std::chrono;
-  return duration_cast<milliseconds>(system_clock::now().time_since_epoch())
-      .count();
-}
 
 inline std::string detect_platform() {
 #if defined(__EMSCRIPTEN__)
@@ -185,7 +177,6 @@ struct LogTransport : Transport {
                  request.body.c_str());
     return true;
   }
-  [[nodiscard]] std::string_view name() const override { return "log"; }
 };
 
 struct CaptureTransport : Transport {
@@ -195,7 +186,6 @@ struct CaptureTransport : Transport {
     requests.push_back(request);
     return result;
   }
-  [[nodiscard]] std::string_view name() const override { return "capture"; }
 };
 
 #ifdef __EMSCRIPTEN__
@@ -225,7 +215,6 @@ struct FetchTransport : Transport {
         request.url.c_str(), request.body.c_str(), headers.c_str());
     return true;
   }
-  [[nodiscard]] std::string_view name() const override { return "fetch"; }
 };
 #elif defined(AFTERHOURS_TELEMETRY_HAS_HTTPLIB)
 struct HttpLibTransport : Transport {
@@ -287,14 +276,10 @@ struct HttpLibTransport : Transport {
     if (port_text.empty())
       return true;
     int port = 0;
-    for (char c : port_text) {
-      if (c < '0' || c > '9')
-        return false;
-      port = port * 10 + (c - '0');
-      if (port > 65535)
-        return false;
-    }
-    if (port <= 0)
+    const auto [end, ec] = std::from_chars(
+        port_text.data(), port_text.data() + port_text.size(), port);
+    if (ec != std::errc{} || end != port_text.data() + port_text.size() ||
+        port <= 0 || port > 65535)
       return false;
     out.port = port;
     return true;
@@ -358,7 +343,6 @@ struct HttpLibTransport : Transport {
     httplib::Client cli(p.host, p.port);
     return send(cli);
   }
-  [[nodiscard]] std::string_view name() const override { return "httplib"; }
 };
 #endif
 struct HttpJsonProvider : Provider {
@@ -383,7 +367,6 @@ struct HttpJsonProvider : Provider {
         .headers = headers,
     });
   }
-  [[nodiscard]] std::string_view name() const override { return "http-json"; }
 };
 
 struct NullProvider : Provider {
@@ -394,7 +377,6 @@ struct NullProvider : Provider {
     events += evs.size();
     return true;
   }
-  [[nodiscard]] std::string_view name() const override { return "null"; }
 };
 
 inline std::unique_ptr<HttpJsonProvider> make_http_json_provider(
@@ -577,13 +559,13 @@ public:
   void track(std::string_view event_name, Props props = {}) {
     if (!enabled() || event_name.empty())
       return;
-    while (queue_.size() >= cfg_.max_queue && !queue_.empty()) {
-      queue_.pop_front();
-      dropped_++;
-    }
-    if (queue_.size() >= cfg_.max_queue) { // max_queue == 0
+    if (cfg_.max_queue == 0) {
       dropped_++;
       return;
+    }
+    while (queue_.size() >= cfg_.max_queue) {
+      queue_.pop_front();
+      dropped_++;
     }
     queue_.push_back(Queued{
         .event = Event{.name = std::string(event_name),
@@ -649,17 +631,12 @@ public:
         continue;
       }
 
-      for (std::size_t i = 0; i < n; i++)
-        queue_[i].attempts++;
       // Only exhausted events drop; later ones keep their attempts.
-      std::deque<Queued> kept;
-      for (std::size_t i = 0; i < queue_.size(); i++) {
-        if (i < n && queue_[i].attempts >= cfg_.max_send_attempts)
+      for (std::size_t i = n; i-- > 0;)
+        if (++queue_[i].attempts >= cfg_.max_send_attempts) {
+          queue_.erase(queue_.begin() + static_cast<long>(i));
           dropped_++;
-        else
-          kept.push_back(std::move(queue_[i]));
-      }
-      queue_ = std::move(kept);
+        }
       consecutive_failures_++;
       std::int64_t delay = cfg_.retry_base_ms;
       for (int i = 1; i < consecutive_failures_ && delay < cfg_.retry_max_ms;
@@ -697,7 +674,7 @@ private:
   };
 
   std::int64_t now() const {
-    return cfg_.now_ms ? cfg_.now_ms() : detail::system_now_ms();
+    return cfg_.now_ms ? cfg_.now_ms() : uuid::Generator::system_now_ms();
   }
 
   void mint_ids() {
