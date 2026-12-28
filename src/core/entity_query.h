@@ -479,8 +479,8 @@ struct EntityQuery {
         return ents;
     }
 
-    // Materializes into caller-owned scratch (not lazy).
-    RefEntities &gen_into(RefEntities &scratch) const {
+    template<typename Results>
+    Results &gen_into(Results &scratch) const {
         run_query_into({}, scratch);
         return scratch;
     }
@@ -819,8 +819,9 @@ struct EntityQuery {
         return out;
     }
 
+    template<typename Results>
     void run_query_into(const UnderlyingOptions options,
-                        RefEntities &out) const {
+                        Results &out) const {
         out.clear();
         // Fast path: if we only need to know whether *any* entity matches (or
         // to return the first match), we can short-circuit as long as we aren't

@@ -257,6 +257,29 @@ public:
 
   void clear() { size_ = 0; }
 
+  void reserve(size_t n) {
+    if (n <= capacity_)
+      return;
+    assert(arena_ && "ArenaVector requires a valid arena");
+    T *fresh = arena_->create_array_uninitialized<T>(n);
+    assert(fresh && "ArenaVector ran out of arena");
+    if (!fresh)
+      return;
+    for (size_t i = 0; i < size_; ++i)
+      new (&fresh[i]) T(std::move(data_[i]));
+    data_ = fresh;
+    capacity_ = n;
+  }
+  [[nodiscard]] size_t capacity() const { return capacity_; }
+
+  T *erase(T *first, T *last) {
+    if (first < begin() || last > end() || last < first)
+      return end();
+    T *at = std::move(last, end(), first);
+    size_ = static_cast<size_t>(at - data_);
+    return first;
+  }
+
 private:
   void grow() {
     assert(arena_ && "ArenaVector requires a valid arena");
