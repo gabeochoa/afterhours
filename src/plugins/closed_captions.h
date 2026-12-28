@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../drawing_helpers.h"
+#include "color.h"
 #include "math3d.h"
 #include "sound_system.h"
 
@@ -189,12 +190,6 @@ struct Style {
   Color accent{242, 206, 118, 255};
 };
 
-inline Color faded(Color color, float fade) {
-  color.a = static_cast<unsigned char>(static_cast<float>(color.a) *
-                                       std::clamp(fade, 0.f, 1.f));
-  return color;
-}
-
 inline void draw_chevron(Direction direction, float cx, float cy, float size,
                          Color color) {
   switch (direction) {
@@ -240,21 +235,21 @@ inline void draw(Queue &target, float screen_width, float screen_height,
     const float y = screen_height - style.bottom_margin - style.row_height -
                     static_cast<float>(i) * (style.row_height + style.row_gap);
     const RectangleType pill{x, y, width, style.row_height};
-    draw_rectangle_rounded(pill, 0.35f, 8, faded(style.background, fade),
+    draw_rectangle_rounded(pill, 0.35f, 8, colors::opacity_pct(style.background, fade),
                            std::bitset<4>().set());
     draw_rectangle_rounded_lines_ex(pill, 0.35f, 8, 1.f,
-                                    faded(style.border, fade));
+                                    colors::opacity_pct(style.border, fade));
     float text_x = x + 13.f;
     if (direction == Direction::Right) {
       draw_chevron(direction, x + width - 16.f, y + style.row_height / 2, 6.2f,
-                   faded(style.accent, fade));
+                   colors::opacity_pct(style.accent, fade));
     } else if (direction != Direction::None) {
       draw_chevron(direction, x + 16.f, y + style.row_height / 2, 6.2f,
-                   faded(style.accent, fade));
+                   colors::opacity_pct(style.accent, fade));
       text_x += chevron;
     }
     draw_text(text.c_str(), text_x, y + (style.row_height - style.font_size) / 2,
-              style.font_size, faded(style.text, fade));
+              style.font_size, colors::opacity_pct(style.text, fade));
   }
 }
 
