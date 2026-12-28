@@ -1042,17 +1042,13 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
                                      ctx.screen_height, ctx.screen_width);
   };
   const float gap = logical(config.flex_gap);
-  auto pad_px = [&](const Size &s, float, float) {
+  const auto pad_px = [&](const Size &s) {
     return resolves_without_tree(s.dim) ? logical(s) : 0.f;
   };
-  const float pad_x = pad_px(config.padding.left, ctx.screen_width,
-                             ctx.screen_height) +
-                      pad_px(config.padding.right, ctx.screen_width,
-                             ctx.screen_height);
-  const float pad_y = pad_px(config.padding.top, ctx.screen_width,
-                             ctx.screen_height) +
-                      pad_px(config.padding.bottom, ctx.screen_width,
-                             ctx.screen_height);
+  const float pad_x =
+      pad_px(config.padding.left) + pad_px(config.padding.right);
+  const float pad_y =
+      pad_px(config.padding.top) + pad_px(config.padding.bottom);
 
   float star = DEFAULT_STAR;
   if (!config.size.is_default && is_exact_size(config.size.y_axis.dim) &&

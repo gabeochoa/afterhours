@@ -41,37 +41,23 @@ enum struct Dim {
   NativePixels,
 };
 
-inline std::ostream &operator<<(std::ostream &os, const Dim &dim) {
+inline std::string_view dim_name(Dim dim) {
   switch (dim) {
-  case Dim::None:
-    os << "None";
-    break;
-  case Dim::Pixels:
-    os << "Pixels";
-    break;
-  case Dim::Text:
-    os << "Text";
-    break;
-  case Dim::Percent:
-    os << "Percent";
-    break;
-  case Dim::Children:
-    os << "Children";
-    break;
-  case Dim::ScreenPercent:
-    os << "ScreenPercent";
-    break;
-  case Dim::Expand:
-    os << "Expand";
-    break;
-  case Dim::Design:
-    os << "Design";
-    break;
-  case Dim::NativePixels:
-    os << "NativePixels";
-    break;
+  case Dim::None: return "None";
+  case Dim::Pixels: return "Pixels";
+  case Dim::Text: return "Text";
+  case Dim::Percent: return "Percent";
+  case Dim::Children: return "Children";
+  case Dim::ScreenPercent: return "ScreenPercent";
+  case Dim::Expand: return "Expand";
+  case Dim::Design: return "Design";
+  case Dim::NativePixels: return "NativePixels";
   }
-  return os;
+  return "Unknown";
+}
+
+inline std::ostream &operator<<(std::ostream &os, const Dim &dim) {
+  return os << dim_name(dim);
 }
 
 enum struct AbsoluteAnchor {
@@ -108,37 +94,7 @@ template <> struct formatter<afterhours::ui::Dim> {
   constexpr auto parse(std::format_parse_context &ctx) { return ctx.begin(); }
 
   auto format(afterhours::ui::Dim dim, std::format_context &ctx) const {
-    std::string_view name = "Unknown";
-    switch (dim) {
-    case afterhours::ui::Dim::None:
-      name = "None";
-      break;
-    case afterhours::ui::Dim::Pixels:
-      name = "Pixels";
-      break;
-    case afterhours::ui::Dim::Text:
-      name = "Text";
-      break;
-    case afterhours::ui::Dim::Percent:
-      name = "Percent";
-      break;
-    case afterhours::ui::Dim::Children:
-      name = "Children";
-      break;
-    case afterhours::ui::Dim::ScreenPercent:
-      name = "ScreenPercent";
-      break;
-    case afterhours::ui::Dim::Expand:
-      name = "Expand";
-      break;
-    case afterhours::ui::Dim::Design:
-      name = "Design";
-      break;
-    case afterhours::ui::Dim::NativePixels:
-      name = "NativePixels";
-      break;
-    }
-    return std::format_to(ctx.out(), "{}", name);
+    return std::format_to(ctx.out(), "{}", afterhours::ui::dim_name(dim));
   }
 };
 
