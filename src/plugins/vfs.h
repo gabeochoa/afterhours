@@ -8,7 +8,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <set>
 #include <string>
@@ -73,26 +72,17 @@ inline State &state() {
   return s;
 }
 
-inline fs::path canonicalish(const fs::path &path) {
-  std::error_code ec;
-  fs::path absolute = fs::absolute(path, ec);
-  if (ec)
-    return {};
-  fs::path out = fs::weakly_canonical(absolute, ec);
-  return ec ? fs::path{} : out;
-}
-
 inline std::optional<std::string> key_for(const fs::path &path,
                                           bool allow_root = false) {
   if (path.empty())
     return allow_root ? std::optional<std::string>{""} : std::nullopt;
   if (!path.is_absolute())
     return AssetPack::normalize_key(path.string(), allow_root);
-  const fs::path input = canonicalish(path);
+  const fs::path input = files::absolute_canonical(path);
   if (input.empty())
     return std::nullopt;
   for (const fs::path &root : state().loose_roots) {
-    const fs::path base = canonicalish(root);
+    const fs::path base = files::absolute_canonical(root);
     if (base.empty() || !files::path_within_root(base, input))
       continue;
     const fs::path relative = input.lexically_relative(base);
@@ -123,14 +113,9 @@ struct Read {
 };
 
 inline Read read_loose_file(const fs::path &path) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in)
-    return {Lookup::Broken, {}};
-  std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),
-                                  std::istreambuf_iterator<char>());
-  if (in.bad())
-    return {Lookup::Broken, {}};
-  return {Lookup::Hit, std::move(bytes)};
+  auto bytes = files::read_bytes_from_disk(path);
+  return bytes ? Read{Lookup::Hit, std::move(*bytes)}
+               : Read{Lookup::Broken, {}};
 }
 
 inline std::optional<fs::path> find_loose(const std::string &key) {
@@ -146,7 +131,7 @@ inline std::optional<fs::path> find_loose(const std::string &key) {
 inline std::optional<fs::path> resolved_dir(const fs::path &root,
                                             const std::string &key) {
   const auto resolved =
-      key.empty() ? std::optional<fs::path>{canonicalish(root)}
+      key.empty() ? std::optional<fs::path>{files::absolute_canonical(root)}
                   : files::resolve_confined(root, fs::path(key));
   std::error_code ec;
   if (resolved && !resolved->empty() && fs::is_directory(*resolved, ec))
