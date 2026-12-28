@@ -83,13 +83,6 @@ bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
   return true;
 }
 
-inline Vector2Type content_origin(const UIComponent &parent) {
-  return {parent.computed_rel[Axis::X] + parent.computed_margin[Axis::left] +
-              parent.computed_padd[Axis::left],
-          parent.computed_rel[Axis::Y] + parent.computed_margin[Axis::top] +
-              parent.computed_padd[Axis::top]};
-}
-
 // Focus anywhere in a subtree. A menu can use exact-id focus because focusing
 // an item means choosing it, but a popover holds arbitrary controls and must
 // survive focus landing on one of them.
@@ -471,8 +464,11 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   const auto placed = overlay::place(anchor, width, height, ctx.screen_width,
                                      ctx.screen_height, preferred);
 
-  const Vector2Type root_at =
-      detail::content_origin(parent.template get<UIComponent>());
+  // The offset compute_rect_bounds adds: last layout, first open too.
+  const auto &parent_cmp = parent.template get<UIComponent>();
+  const Vector2Type root_at{
+      parent_cmp.rect().x + parent_cmp.computed_padd[Axis::left],
+      parent_cmp.rect().y + parent_cmp.computed_padd[Axis::top]};
 
   auto panel =
       tray(ctx, mk(entity),
