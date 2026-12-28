@@ -8,6 +8,14 @@
 #include <cstdint>
 #include <utility>
 
+// Not via graphics.h arriving first.
+#ifdef AFTER_HOURS_USE_RAYLIB
+#include "../host_types.h"
+#elif defined(AFTER_HOURS_SOKOL)
+extern "C" void sapp_set_clipboard_string(const char *str);
+extern "C" const char *sapp_get_clipboard_string(void);
+#endif
+
 namespace afterhours {
 namespace clipboard {
 

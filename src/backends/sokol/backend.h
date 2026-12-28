@@ -12,6 +12,7 @@
 #ifdef AFTER_HOURS_SOKOL
 
 #include "../../blend.h"
+#include "../../clock.h"
 #include "../../file_drop.h"
 #include "../../graphics_common.h"
 #include "../../logging.h"
@@ -115,6 +116,13 @@ extern "C" bool vulkan_capture_render_texture(uint32_t color_img_id, int width,
 namespace afterhours::graphics {
 
 namespace metal_detail {
+
+// Headless time is simulated.
+inline double clock_now() {
+  if (g_headless)
+    return g_simulated_time;
+  return stm_sec(stm_since(g_start_time));
+}
 
 // ── Rendering pass action (local to metal_backend) ──
 inline sg_pass_action g_pass_action{};
@@ -985,11 +993,7 @@ struct MetalPlatformAPI {
     float dt = get_frame_time();
     return dt > 0.0f ? 1.0f / dt : 0.0f;
   }
-  static double get_time() {
-    if (metal_detail::g_headless)
-      return metal_detail::g_simulated_time;
-    return stm_sec(stm_since(metal_detail::g_start_time));
-  }
+  static double get_time() { return metal_detail::clock_now(); }
 
   // ── Text measurement ──
   static int measure_text(const char *text, int font_size) {
@@ -1601,6 +1605,7 @@ inline void ensure_registered() {
     iface.get_render_texture = metal_get_render_texture;
     iface.resize_render_target = metal_resize_render_target;
     register_backend(iface);
+    clock::set_source(metal_detail::clock_now);
     registered = true;
   }
 }

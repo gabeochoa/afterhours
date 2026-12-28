@@ -4,7 +4,7 @@
 #include "../component_init.h"
 #include "../element_result.h"
 #include "../entity_management.h"
-#include "../rendering.h"
+#include "../../../clock.h"
 #include "../rounded_corners.h"
 #include "../text_measure.h"
 #include "text_area_state.h"
@@ -505,7 +505,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                            input::is_key_down(keys::RIGHT_SHIFT);
 
         // Double click selects the word, triple selects the visual row.
-        const float now = static_cast<float>(graphics::get_time());
+        const float now = static_cast<float>(clock::now());
         const size_t moved = at > s.last_click_pos ? at - s.last_click_pos
                                                    : s.last_click_pos - at;
         if (s.last_click_time >= 0.f &&
