@@ -36,7 +36,6 @@ struct Line {
       if (members[i] == id) return static_cast<int>(i);
     return -1;
   }
-  [[nodiscard]] bool contains(EntityID id) const { return index_of(id) >= 0; }
   [[nodiscard]] std::optional<EntityID> at_front() const {
     return members.empty() ? std::nullopt
                            : std::optional<EntityID>(members.front());
@@ -96,11 +95,6 @@ struct Line {
       step.just_reached_front = true;
     }
     return step;
-  }
-
-  void clear() {
-    members.clear();
-    announced_ = -1;
   }
 
  private:
