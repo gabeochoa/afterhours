@@ -566,6 +566,11 @@ class E2ERunner {
     /// Call each frame with delta time (preferred)
     void tick(float dt) {
         if (finished_ || commands_.empty()) return;
+        // First: settle/timeout would dispatch or double-count.
+        if (budget_expired_pending()) {
+            skip_current_script();
+            return;
+        }
         resolve_fresh_screenshots();
 
         // Handle wait between commands - don't count explicit wait time
@@ -982,6 +987,14 @@ class E2ERunner {
                 pending_cmds_.end())
                 pending_cmds_.push_back(sp);
         }
+    }
+
+    // shared_ptrs outlive cleanup sweep.
+    bool budget_expired_pending() {
+        adopt_external_pending();
+        for (const auto &e : pending_cmds_)
+            if (e && e->get<PendingE2ECommand>().budget_expired) return true;
+        return false;
     }
 
     bool has_pending_commands() const {

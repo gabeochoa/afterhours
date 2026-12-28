@@ -74,6 +74,8 @@ struct PendingE2ECommand : BaseComponent {
   // until this many seconds run out. 0 = an ordinary command.
   float wait_until_seconds = 0.f;
   float retry_budget = 0.f;
+  // Budget out: runner ends script next tick.
+  bool budget_expired = false;
   std::optional<std::chrono::steady_clock::time_point> wall_deadline;
   // Some handler called retry() or retry_with(), so the command is known
   // here. A timeout without it means nothing on this SystemManager handled it.
