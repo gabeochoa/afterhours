@@ -12,7 +12,4 @@
 #define EM_ASM_PTR(...) 0
 #endif
 
-// Real Emscripten 7.0.3; a friendlier mock proves nothing.
-#define EM_LOG_C_STACK 8
-#define EM_LOG_JS_STACK 16
-extern "C" int emscripten_get_callstack(int flags, char *out, int maxbytes);
+extern "C" char *emscripten_get_callstack(void);
