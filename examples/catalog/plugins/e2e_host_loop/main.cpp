@@ -21,8 +21,8 @@ using namespace afterhours::ui::imm;
 
 namespace {
 
-constexpr int kWidth = 640;
-constexpr int kHeight = 400;
+constexpr int WINDOW_WIDTH = 640;
+constexpr int WINDOW_HEIGHT = 400;
 
 struct Counter : System<DefaultUIContext> {
   int frames = 0;
@@ -69,8 +69,8 @@ int main(int argc, char *argv[]) {
   SystemManager systems;
 
   graphics::RunConfig config;
-  config.width = kWidth;
-  config.height = kHeight;
+  config.width = WINDOW_WIDTH;
+  config.height = WINDOW_HEIGHT;
   config.title = "e2e host loop";
   config.init = [&] {
     set_default_font(load_font_from_file(AFTERHOURS_EXAMPLE_FONT));
@@ -79,7 +79,7 @@ int main(int argc, char *argv[]) {
     input::register_update_systems(systems);
     // Without real resolution, % falls back 1280x720.
     ui::setup_with_resolution<>(
-        systems, window_manager::Resolution{kWidth, kHeight},
+        systems, window_manager::Resolution{WINDOW_WIDTH, WINDOW_HEIGHT},
         std::make_unique<Counter>());
     ui::register_render_systems<DefaultAction>(systems);
   };
