@@ -21,6 +21,7 @@
 #include "../ui/ui_collection.h"
 #include "../ui/ui_core_components.h"
 #include "../window_manager.h"
+#include "live_resize.h"
 #include "pending_command.h"
 #include "test_input.h"
 #include "visible_text.h"
@@ -944,6 +945,7 @@ struct HandleResetTestStateCommand : System<PendingE2ECommand> {
         test_input::reset_all();
         key_release_detail::reset();
         resize_steps_detail::reset();
+        live_resize::reset();
         double_click_detail::reset();
         triple_click_detail::reset();
         shift_tab_detail::reset();
@@ -1082,6 +1084,117 @@ struct HandleWaitResizedCommand : System<PendingE2ECommand> {
                 "wait_resized: {}x{} reached but no frame presented at "
                 "that size yet",
                 w, h));
+            return;
+        }
+        cmd.consume();
+    }
+};
+
+// To DidEnd; fail if press never tracked.
+struct HandleLiveResizeDragCommand : System<PendingE2ECommand> {
+    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
+                               float) override {
+        if (cmd.is_consumed() || !cmd.is("live_resize_drag")) return;
+        if (!cmd.has_args(3)) {
+            cmd.fail("live_resize_drag requires dw dh steps arguments");
+            return;
+        }
+        const int dw = cmd.arg_as<int>(0);
+        const int dh = cmd.arg_as<int>(1);
+        const int steps = cmd.arg_as<int>(2);
+        const int interval_ms = cmd.has_args(4) ? cmd.arg_as<int>(3) : 12;
+        if (steps <= 0 || steps > 2000 || (dw == 0 && dh == 0) ||
+            interval_ms <= 0 || interval_ms > 1000) {
+            cmd.fail(std::format(
+                "live_resize_drag: invalid drag {}x{} in {} steps every "
+                "{}ms",
+                dw, dh, steps, interval_ms));
+            return;
+        }
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+        const bool headless = graphics::is_headless();
+#else
+        const bool headless = true;
+#endif
+        if (const std::string why = live_resize::unavailable_reason(headless);
+            !why.empty()) {
+            cmd.fail("live_resize_drag: " + why);
+            return;
+        }
+        if (cmd.start_running(2.f + steps * interval_ms / 500.f)) {
+            if (!live_resize::start(dw, dh, steps, interval_ms)) {
+                cmd.fail("live_resize_drag: no visible resizable window to "
+                         "drag, or a drag is already running");
+                return;
+            }
+        }
+        const bool ended = live_resize::poll();
+        const auto &r = live_resize::last();
+        if (!ended) {
+            if (!r.posting && !r.started) {
+                cmd.fail("live_resize_drag: the events are posted and "
+                         "AppKit never started a live resize, so the press "
+                         "didn't land in the theme frame's resize zone");
+                return;
+            }
+            cmd.report_progress(std::format(
+                "dragging: {} steps applied, started={} posting={}",
+                r.steps.size(), r.started, r.posting));
+            cmd.retry();
+            return;
+        }
+        if (r.steps.empty()) {
+            cmd.fail("live_resize_drag: AppKit tracked the drag and applied "
+                     "no new size");
+            return;
+        }
+        // AppKit chose size: refetch.
+        if (auto *pcr = EntityHelper::get_singleton_cmp<
+                window_manager::ProvidesCurrentResolution>()) {
+            pcr->current_resolution = {r.end_width, r.end_height};
+            pcr->should_refetch = true;
+        }
+        log_info("e2e: {}", r.summary());
+        cmd.consume();
+    }
+};
+
+struct HandleExpectLiveResizeCommand : System<PendingE2ECommand> {
+    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
+                               float) override {
+        if (cmd.is_consumed()) return;
+        const bool steps_cmd = cmd.is("expect_live_resize_steps");
+        if (!steps_cmd && !cmd.is("expect_sizes_skipped")) return;
+        // Steps comparative; skipped exact.
+        std::string op = steps_cmd ? ">=" : "==";
+        int want = 0;
+        if (steps_cmd && cmd.has_args(2)) {
+            op = cmd.arg(0);
+            want = cmd.arg_as<int>(1);
+        } else if (cmd.has_args(1)) {
+            want = cmd.arg_as<int>(0);
+        } else {
+            cmd.fail(cmd.name + " requires a count");
+            return;
+        }
+        if (want < 0 || (op != ">=" && op != "<=" && op != "==")) {
+            cmd.fail(std::format("{}: invalid check {} {}", cmd.name, op,
+                                 want));
+            return;
+        }
+        if (!live_resize::has_record()) {
+            cmd.fail(cmd.name + ": no live_resize_drag has run");
+            return;
+        }
+        const auto &r = live_resize::last();
+        const int got =
+            steps_cmd ? static_cast<int>(r.steps.size()) : r.sizes_skipped();
+        const bool ok = op == ">="   ? got >= want
+                        : op == "<=" ? got <= want
+                                     : got == want;
+        if (!ok) {
+            cmd.fail(std::format("{}: {} is not {} {} ({})", cmd.name, got,
+                                 op, want, r.summary()));
             return;
         }
         cmd.consume();

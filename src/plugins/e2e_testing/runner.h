@@ -229,6 +229,15 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             cmd.args.push_back(h_str);
             cmd.args.push_back(steps_str);
             cmd.wait_seconds = 2 * frame;
+        } else if (cmd.name == "live_resize_drag") {
+            while (cmd.args.size() < 4 && !args.empty())
+                cmd.args.push_back(args.next());
+            cmd.wait_seconds = 2 * frame;
+        } else if (cmd.name == "expect_live_resize_steps" ||
+                   cmd.name == "expect_sizes_skipped") {
+            while (cmd.args.size() < 2 && !args.empty())
+                cmd.args.push_back(args.next());
+            cmd.wait_seconds = 1 * frame;
         } else if (cmd.name == "wait_resized") {
             std::string w_str = args.next(), h_str = args.next();
             cmd.args.push_back(w_str);

@@ -8,7 +8,10 @@
 #import <objc/runtime.h>
 
 #include <algorithm>
+#include <mutex>
 #include <optional>
+#include <vector>
+#include <unistd.h>
 #include <utility>
 
 
@@ -165,6 +168,178 @@ extern "C" void metal_install_live_resize_draw(void) {
       method_getImplementation(resize));
   method_setImplementation(
       resize, reinterpret_cast<IMP>(window_did_resize_and_draw));
+}
+
+namespace afterhours::graphics::window_macos_detail {
+
+// Public AppKit only, no setFrame:.
+
+struct LiveDrag {
+  std::mutex mu;
+  bool running = false;
+  bool started = false;
+  bool ended = false;
+  bool posting = false;
+  int draws_at_start = 0;
+  int draws_at_end = 0;
+  int start_w = 0, start_h = 0, end_w = 0, end_h = 0;
+  struct Applied { int w, h, draws; };
+  std::vector<Applied> steps;
+  id observers[3] = {nil, nil, nil};
+};
+inline LiveDrag &live_drag() {
+  static LiveDrag d;
+  return d;
+}
+
+inline void live_drag_post(NSWindow *window, NSEventType type, NSPoint screen,
+                           int number) {
+  // Current frame moves under drag.
+  const NSRect frame = [window frame];
+  NSEvent *event = [NSEvent
+      mouseEventWithType:type
+                location:NSMakePoint(screen.x - frame.origin.x,
+                                     screen.y - frame.origin.y)
+           modifierFlags:0
+               timestamp:[[NSProcessInfo processInfo] systemUptime]
+            windowNumber:[window windowNumber]
+                 context:nil
+             eventNumber:number
+              clickCount:1
+                pressure:type == NSEventTypeLeftMouseUp ? 0.0f : 1.0f];
+  [NSApp postEvent:event atStart:NO];
+}
+
+}
+
+extern "C" int metal_live_resize_drag_start(int dw, int dh, int steps,
+                                            int interval_ms) {
+  using namespace afterhours::graphics::window_macos_detail;
+  if (![NSThread isMainThread] || steps < 1)
+    return 0;
+  NSWindow *window = (__bridge NSWindow *)sapp_macos_get_window();
+  if (!window || ![window isVisible])
+    return 0;
+  if (!([window styleMask] & NSWindowStyleMaskResizable))
+    return 0;
+  LiveDrag &d = live_drag();
+  {
+    std::lock_guard<std::mutex> g(d.mu);
+    if (d.running)
+      return 0;
+    for (id o : d.observers)
+      if (o)
+        [[NSNotificationCenter defaultCenter] removeObserver:o];
+    d.observers[0] = d.observers[1] = d.observers[2] = nil;
+    d.started = d.ended = false;
+    d.steps.clear();
+    d.running = true;
+    d.posting = true;
+    d.draws_at_start = d.draws_at_end = live_resize_draw_count();
+    const NSSize content = [[window contentView] frame].size;
+    d.start_w = d.end_w = static_cast<int>(content.width);
+    d.start_h = d.end_h = static_cast<int>(content.height);
+  }
+  NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+  d.observers[0] = [center
+      addObserverForName:NSWindowWillStartLiveResizeNotification
+                  object:window
+                   queue:nil
+              usingBlock:^(NSNotification *) {
+                LiveDrag &x = live_drag();
+                std::lock_guard<std::mutex> g(x.mu);
+                x.started = true;
+              }];
+  d.observers[1] = [center
+      addObserverForName:NSWindowDidResizeNotification
+                  object:window
+                   queue:nil
+              usingBlock:^(NSNotification *) {
+                LiveDrag &x = live_drag();
+                std::lock_guard<std::mutex> g(x.mu);
+                if (!x.started || x.ended)
+                  return;
+                const NSSize content = [[window contentView] frame].size;
+                const int w = static_cast<int>(content.width);
+                const int h = static_cast<int>(content.height);
+                if (!x.steps.empty() && x.steps.back().w == w &&
+                    x.steps.back().h == h)
+                  return;
+                x.steps.push_back({w, h, live_resize_draw_count()});
+                x.end_w = w;
+                x.end_h = h;
+              }];
+  d.observers[2] = [center
+      addObserverForName:NSWindowDidEndLiveResizeNotification
+                  object:window
+                   queue:nil
+              usingBlock:^(NSNotification *) {
+                LiveDrag &x = live_drag();
+                std::lock_guard<std::mutex> g(x.mu);
+                x.ended = true;
+                x.running = false;
+                x.draws_at_end = live_resize_draw_count();
+                const NSSize content = [[window contentView] frame].size;
+                x.end_w = static_cast<int>(content.width);
+                x.end_h = static_cast<int>(content.height);
+              }];
+
+  const NSRect frame = [window frame];
+  const NSPoint corner = NSMakePoint(NSMaxX(frame) - 3.0, NSMinY(frame) + 3.0);
+  const int interval = interval_ms > 0 ? interval_ms : 12;
+  // Main thread enters tracking; drags paced off-thread.
+  live_drag_post(window, NSEventTypeLeftMouseDown, corner, 5001);
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+    int number = 5001;
+    // Repeat final: mouse-up moves nothing.
+    for (int i = 1; i <= steps + 1; ++i) {
+      usleep(static_cast<useconds_t>(interval) * 1000);
+      const double f = static_cast<double>(std::min(i, steps)) / steps;
+      live_drag_post(window, NSEventTypeLeftMouseDragged,
+                     NSMakePoint(corner.x + dw * f, corner.y - dh * f),
+                     ++number);
+    }
+    usleep(static_cast<useconds_t>(interval) * 1000);
+    live_drag_post(window, NSEventTypeLeftMouseUp,
+                   NSMakePoint(corner.x + dw, corner.y - dh), ++number);
+    LiveDrag &x = live_drag();
+    std::lock_guard<std::mutex> g(x.mu);
+    x.posting = false;
+  });
+  return 1;
+}
+
+extern "C" int metal_live_resize_drag_poll(int *started, int *posting,
+                                           int *steps, int *draws_at_start,
+                                           int *draws_at_end, int *start_w,
+                                           int *start_h, int *end_w,
+                                           int *end_h) {
+  using namespace afterhours::graphics::window_macos_detail;
+  LiveDrag &d = live_drag();
+  std::lock_guard<std::mutex> g(d.mu);
+  *started = d.started ? 1 : 0;
+  *posting = d.posting ? 1 : 0;
+  *steps = static_cast<int>(d.steps.size());
+  *draws_at_start = d.draws_at_start;
+  *draws_at_end = d.ended ? d.draws_at_end : live_resize_draw_count();
+  *start_w = d.start_w;
+  *start_h = d.start_h;
+  *end_w = d.end_w;
+  *end_h = d.end_h;
+  return d.ended ? 1 : 0;
+}
+
+extern "C" int metal_live_resize_drag_step(int index, int *w, int *h,
+                                           int *draws) {
+  using namespace afterhours::graphics::window_macos_detail;
+  LiveDrag &d = live_drag();
+  std::lock_guard<std::mutex> g(d.mu);
+  if (index < 0 || index >= static_cast<int>(d.steps.size()))
+    return 0;
+  *w = d.steps[index].w;
+  *h = d.steps[index].h;
+  *draws = d.steps[index].draws;
+  return 1;
 }
 
 #endif

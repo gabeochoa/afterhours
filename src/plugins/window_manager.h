@@ -29,7 +29,7 @@ extern "C" int sapp_width(void);
 extern "C" int sapp_height(void);
 extern "C" float sapp_dpi_scale(void);
 #endif
-#ifdef AFTER_HOURS_USE_METAL
+#if defined(SOKOL_METAL) && defined(__APPLE__)
 extern "C" void metal_set_window_size(int width, int height);
 #endif
 
@@ -210,7 +210,7 @@ struct window_manager : developer::Plugin {
       graphics::set_window_size(width, height);
       return;
     }
-#ifdef AFTER_HOURS_USE_METAL
+#if defined(SOKOL_METAL) && defined(__APPLE__)
     ::metal_set_window_size(width, height);
 #else
     log_error("@notimplemented window_manager::set_window_size on this backend");
