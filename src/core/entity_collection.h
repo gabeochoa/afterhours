@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <set>
 #include <tuple>
@@ -85,6 +86,7 @@ struct EntityCollection {
     std::size_t bucket_resolves = 0; // handles turned back into entities
     std::size_t membership_rebuilds = 0;
     std::size_t membership_candidates = 0;
+    std::size_t unique_entity_scans = 0;
   };
   static Stats &stats() {
     static Stats s;
@@ -649,6 +651,51 @@ struct EntityCollection {
   template <typename... Components>
   std::tuple<Components *...> get_unique() const {
     return {get_singleton_cmp<Components>()...};
+  }
+
+  // Cleanup toggles bump no counter, so cached hits recheck and 'none' stands.
+  struct UniqueEntityEntry {
+    std::size_t version = static_cast<std::size_t>(-1);
+    std::vector<std::size_t> generations;
+    EntityHandle handle = EntityHandle::invalid();
+  };
+  mutable std::map<std::vector<ComponentID>, UniqueEntityEntry>
+      unique_entities_;
+
+  template <typename... Components> OptEntity get_unique_entity() const {
+    static_assert(sizeof...(Components) > 0,
+                  "get_unique_entity<> needs at least one component type");
+    std::vector<ComponentID> key{components::get_type_id<Components>()...};
+    std::sort(key.begin(), key.end());
+    key.erase(std::unique(key.begin(), key.end()), key.end());
+    UniqueEntityEntry &entry = unique_entities_[key];
+    std::vector<std::size_t> generations;
+    generations.reserve(key.size());
+    for (const ComponentID id : key)
+      generations.push_back(component_mutation_gen(id));
+    if (entry.version == version &&
+        entry.generations == generations) {
+      if (entry.handle.is_invalid())
+        return {};
+      if (const OptEntity cached = resolve(entry.handle);
+          cached && !cached.asE().cleanup)
+        return cached;
+    }
+    ++stats().unique_entity_scans;
+    entry = {version, generations, EntityHandle::invalid()};
+    std::size_t matches = 0;
+    for (const auto &sp : entities_DO_NOT_USE) {
+      if (!sp || sp->cleanup || !sp->has<Components...>())
+        continue;
+      ++matches;
+      if (matches == 1)
+        entry.handle = handle_for(*sp);
+    }
+    if (matches > 1)
+      log_warn("get_unique_entity: {} entities carry the named components, "
+               "returning the first in entity order",
+               matches);
+    return entry.handle.is_invalid() ? OptEntity{} : resolve(entry.handle);
   }
 
   template <typename Component> Component &get_singleton_cmp_enforce() const {
