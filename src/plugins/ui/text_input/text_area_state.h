@@ -120,4 +120,10 @@ struct HasTextAreaStateT : HasTextInputStateT<Storage> {
 using HasTextAreaState = HasTextAreaStateT<StringStorage>;
 
 } // namespace text_input
+
+template <text_input::TextStorage Storage>
+struct component_base<text_input::HasTextAreaStateT<Storage>> {
+  using type = text_input::HasTextInputStateT<Storage>;
+};
+
 } // namespace afterhours

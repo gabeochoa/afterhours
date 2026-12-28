@@ -2,7 +2,8 @@
 
 #include <string>
 
-template <typename T> [[nodiscard]] constexpr auto type_name() {
+// constexpr is function/type at -O0.
+template <typename T> [[nodiscard]] consteval auto type_name() {
   std::string_view name, prefix, suffix;
 #ifdef __clang__
   name = __PRETTY_FUNCTION__;

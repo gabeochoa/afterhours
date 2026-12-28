@@ -277,6 +277,17 @@ struct HasNavigationBarState : ui::HasDropdownState {
       : HasNavigationBarState(Options(opts.begin(), opts.end()), opt_changed) {}
 };
 
+}
+
+template <> struct component_base<ui::HasDropdownState> {
+  using type = ui::HasCheckboxState;
+};
+template <> struct component_base<ui::HasNavigationBarState> {
+  using type = ui::HasDropdownState;
+};
+
+namespace ui {
+
 struct HasRoundedCorners : BaseComponent {
   std::bitset<4> rounded_corners = std::bitset<4>().reset();
   float roundness = 0.5f; // 0.0 = sharp, 1.0 = fully rounded

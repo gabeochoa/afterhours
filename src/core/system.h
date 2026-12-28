@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <algorithm>
@@ -12,15 +11,8 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <typeinfo>
 #include <unordered_map>
 #include <vector>
-
-#include <cstdlib>
-#if __has_include(<cxxabi.h>)
-#include <cxxabi.h>
-#define AFTER_HOURS_HAS_CXXABI 1
-#endif
 
 #include "../logging.h"
 #include "base_component.h"
@@ -105,33 +97,20 @@ struct filter_components<T, Rest...> {
                                         !is_not_component<T>::value,
                                     typename list_prepend<prev, T>::type, prev>;
 };
-namespace detail {
-// typeid hands back a mangled name. Called once per system, off the frame path.
-inline std::string demangle_type(const char *mangled) {
-#ifdef AFTER_HOURS_HAS_CXXABI
-    int status = 0;
-    char *out = abi::__cxa_demangle(mangled, nullptr, nullptr, &status);
-    if (status == 0 && out) {
-        std::string result(out);
-        std::free(out);
-        return result;
-    }
-#endif
-    return std::string(mangled ? mangled : "?");
-}
-} // namespace detail
 
 class SystemBase {
    public:
     SystemBase() {}
     virtual ~SystemBase() {}
 
-    // What a profile calls this system. Defaults to the derived type so
-    // nothing has to be named by hand.
+    // Owned: crash handler needs terminator.
     virtual std::string_view name() const {
-        if (cached_name_.empty())
-            cached_name_ = detail::demangle_type(typeid(*this).name());
-        return cached_name_;
+        return captured_name_.empty() ? std::string_view("afterhours::SystemBase")
+                                      : std::string_view(captured_name_);
+    }
+
+    void set_captured_name(std::string_view name) {
+        captured_name_ = std::string(name);
     }
 
     // The manager calls the non-const overload. It forwards to the const one
@@ -190,12 +169,23 @@ class SystemBase {
     virtual void for_each_derived(const Entity &, const float) const = 0;
 
    private:
-    mutable std::string cached_name_;
+    std::string captured_name_;
     bool active = false;
 };
 
 template<typename S>
 concept IsSystem = std::is_base_of_v<SystemBase, S>;
+
+template<typename S>
+concept TypedSystem = IsSystem<S> && !std::is_same_v<S, SystemBase>;
+
+// Capture before erasure.
+template<typename S>
+std::unique_ptr<S> named_system(std::unique_ptr<S> system) {
+    static_assert(IsSystem<S>, "named_system needs a system");
+    if (system) system->set_captured_name(::type_name<S>());
+    return system;
+}
 
 template<typename List>
 struct SystemForEachBase;
@@ -223,6 +213,8 @@ struct System
       SystemForEachBase<typename filter_components<Components...>::type> {
     using ComponentsOnly = typename filter_components<Components...>::type;
     using ForEachBase = SystemForEachBase<ComponentsOnly>;
+
+    System() { set_captured_name(::type_name<System<Components...>>()); }
 
     template<typename>
     struct HasAllComponents;
@@ -808,6 +800,58 @@ struct SystemManager {
                 overlay_render_systems.emplace_back(std::move(system));
                 break;
         }
+    }
+
+    // Typed keeps derived name.
+    template<TypedSystem S>
+    void register_update_system(std::unique_ptr<S> system) {
+        register_update_system(
+            std::unique_ptr<SystemBase>(named_system(std::move(system))));
+    }
+
+    template<TypedSystem S>
+    void register_update_system(std::unique_ptr<S> system,
+                                std::string_view group) {
+        register_update_system(
+            std::unique_ptr<SystemBase>(named_system(std::move(system))),
+            group);
+    }
+
+    template<TypedSystem S>
+    void register_fixed_update_system(std::unique_ptr<S> system) {
+        register_fixed_update_system(
+            std::unique_ptr<SystemBase>(named_system(std::move(system))));
+    }
+
+    template<TypedSystem S>
+    void register_fixed_update_system(std::unique_ptr<S> system,
+                                      std::string_view group) {
+        register_fixed_update_system(
+            std::unique_ptr<SystemBase>(named_system(std::move(system))),
+            group);
+    }
+
+    template<TypedSystem S>
+    void register_render_system(std::unique_ptr<S> system) {
+        register_render_system(
+            std::unique_ptr<SystemBase>(named_system(std::move(system))));
+    }
+
+    template<TypedSystem S>
+    void register_render_system(std::unique_ptr<S> system,
+                                std::string_view group) {
+        register_render_system(
+            std::unique_ptr<SystemBase>(named_system(std::move(system))),
+            group);
+    }
+
+    template<TypedSystem S>
+    void register_system(Stage stage, std::unique_ptr<S> system,
+                         std::string_view group = {}) {
+        register_system(
+            stage,
+            std::unique_ptr<SystemBase>(named_system(std::move(system))),
+            group);
     }
 
     void register_system(Stage stage,

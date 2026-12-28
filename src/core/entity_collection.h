@@ -17,6 +17,7 @@
 #endif
 #include "../logging.h"
 #include "../type_name.h"
+#include "../type_token.h"
 #include "base_component.h"
 #include "entity.h"
 #include "entity_handle.h"
@@ -102,12 +103,18 @@ struct EntityCollection {
   // bucket would hand back something indistinguishable from a live entity. A
   // handle fails the generation check and resolves to nothing instead.
   struct IndexBase {
+    // Hand-stuffed index checked too.
+    TypeToken type = nullptr;
+
+    IndexBase() = default;
+    explicit IndexBase(TypeToken type_) : type(type_) {}
     virtual ~IndexBase() = default;
     virtual void clear() = 0;
     virtual void consider(const Entity &e, EntityHandle h) = 0;
   };
 
   template <typename C, typename Key> struct Index : IndexBase {
+    Index() : IndexBase(type_token<Index>()) {}
     std::function<Key(const C &)> key_of;
     std::unordered_map<Key, std::vector<EntityHandle>> buckets;
 
@@ -176,9 +183,8 @@ struct EntityCollection {
                 type_name<C>());
       return none;
     }
-    // dynamic_cast rather than static_cast: asking with a key type the index
-    // was not registered with is a silent wrong answer otherwise.
-    auto *idx = dynamic_cast<Index<C, Key> *>(it->second.get());
+    // Wrong key is silent wrong answer.
+    auto *idx = token_cast<Index<C, Key>>(it->second->type, it->second.get());
     if (!idx) {
       log_error("indexed<{}>: key type does not match the registered index",
                 type_name<C>());
@@ -196,7 +202,8 @@ struct EntityCollection {
     const auto it = indexes.find(components::get_type_id<C>());
     auto *idx = it == indexes.end()
                     ? nullptr
-                    : dynamic_cast<Index<C, Key> *>(it->second.get());
+                    : token_cast<Index<C, Key>>(it->second->type,
+                                                it->second.get());
     if (!idx) {
       log_error("index_predicate<{}>: no index registered for this key type",
                 type_name<C>());

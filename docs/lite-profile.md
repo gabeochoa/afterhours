@@ -1,12 +1,14 @@
 # The lite profile
 
-afterhours can be built with `-fno-exceptions` for core and UI work. The
-compiler flag is the switch. There is no afterhours define to keep in sync
-with it, and ordinary source calls stay where they were.
+afterhours can be built with `-fno-exceptions`, with `-fno-rtti`, or with
+both, for core and UI work. The compiler flags are the switches. There is
+no afterhours define to keep in sync with them, and ordinary source calls
+stay where they were, apart from the one declaration a derived component
+now owes.
 
 This is a tested profile, not a claim about every header in the tree. The
-ordinary test suite builds and runs two binaries with the flag, so CI needs
-no separate workflow:
+ordinary test suite builds and runs the flag binaries, so CI needs no
+separate workflow:
 
 - `no_exceptions_hello_test` is the catalog hello headless on raylib: a
   button, `ui::setup_with_resolution`, theme I/O in the include closure,
@@ -18,10 +20,20 @@ no separate workflow:
   script-header parsers, level scopes, native dialog queues, jobs, the file
   watcher, `files.cpp` with sago, and `settings.cpp`.
 
-Each source static-asserts that exceptions really are off. Losing the flag
-in `tests/Makefile` fails the build instead of passing quietly.
+- `no_rtti_hello_test` and `no_exceptions_no_rtti_hello_test` are that
+  hello with RTTI off and with both flags.
+- `no_rtti_profile_test` and `no_exceptions_no_rtti_profile_test` are one
+  source built both ways: index key validation, animation track keys,
+  system names through typed, group, stage, plugin, callback, lambda,
+  factory, and bridge registration, a custom three-deep derived chain, an
+  undeclared component, the in-tree dropdown and text-area chains,
+  derived systems, exact queries, vtables, and `ComponentConfig`
+  extensions through `std::any`.
 
-Do not mix exception settings across translation units that share inline or
+Each source static-asserts that its flags really are off. Losing one in
+`tests/Makefile` fails the build instead of passing quietly.
+
+Do not mix exception or RTTI settings across translation units that share inline or
 polymorphic types. That is an ODR and ABI hazard even when a linker accepts
 it, and binary compatibility across the flag is not promised.
 
@@ -100,6 +112,73 @@ error channel, so without exceptions it prints the upstream message and
 aborts rather than inventing a folder. A malformed Linux `user-dirs.dirs`
 line is skipped by bounds checks in both profiles.
 
+## Without RTTI
+
+The five direct RTTI expressions are gone in every profile, not
+conditionalized. One path means a missing declaration shows up in the build
+you develop in.
+
+A component that derives from another component declares it next to its
+definition, before anything adds or queries it:
+
+```cpp
+struct MyDropdown : ui::HasDropdownState { ... };
+template <> struct afterhours::component_base<MyDropdown> {
+  using type = ui::HasDropdownState;
+};
+```
+
+That is what `has_child_of`, `get_with_child`, and a system with
+`include_derived_children` walk. It is a trait rather than a nested alias
+because an alias is inherited, and an undeclared type deriving from
+`HasDropdownState` would quietly claim `HasCheckboxState` and be missed by
+half the queries. Without a declaration a component is found by its exact
+type and by nothing else. That is the interface change, and it is silent
+where `dynamic_cast` used to find it, so search a game for components
+deriving from components when bumping. In tree, `HasDropdownState`,
+`HasNavigationBarState`, and the templated text area declare theirs.
+Queries and singletons were exact before and stay exact. One chain only,
+because two component bases already mean two `BaseComponent` subobjects,
+and the declared type must really be a base.
+
+Ancestry is answerable from the component slot, which is the identity an
+erased `BaseComponent*` no longer carries. `child_of<Base>(ptr)` still
+answers when both types are known at the call and is a compile error
+through an erased pointer, rather than a quiet false.
+`components::component_is_a<T>(id)` is the slot question. Bases are type
+tokens rather than component ids, so declaring ancestry spends no ids on
+intermediate types and moves nobody else's id.
+
+System names are captured. `System<Components...>` names itself for its
+component pack at construction, and a typed registration overwrites that
+with the derived type before erasure, so
+`register_update_system(std::make_unique<MySystem>())`, the other phases,
+groups, stages, and `PluginContext::add_system` profile under the name
+they always did. An unregistered system has the weaker pack name, such as
+`afterhours::System<Health>`. One erased to `unique_ptr<SystemBase>`
+before registration keeps whatever it was captured with;
+`named_system(std::make_unique<MySystem>())` is for factories that erase on
+the way out, and the lambda, motion, and UI bridge factories use it. A
+`name()` override still wins. Names are the compiler's `type_name`
+spelling rather than a demangler's, so a profile consumer matching whole
+strings across compilers should match a substring.
+
+Index validation carries a token for the whole `Index<C, Key>`, captured
+before erasure, so a wrong key type and a hand-stuffed wrong index both
+come back empty with the old log line. Animation track keys salt with
+FNV-1a over the compile-time enum name. Those keys are internal map keys
+and are never written down, but two same-named enums in different anonymous
+namespaces share a name and would share tracks where `typeid` kept them
+apart.
+
+`-fno-rtti` does not remove vtables, virtual dispatch, or virtual
+destructors, and the profile test deletes a derived component through its
+base to say so. Apple libc++ gives `std::any` a fallback identity, which
+`ComponentConfig` extensions use; MSVC behavior is not claimed. Type
+tokens are inline variable addresses, on the same terms as static
+component ids: a hidden-visibility shared library can hold its own copy of
+both, so neither passes types across that boundary.
+
 ## What is not claimed
 
 - Translation. `fmt::vformat` takes translator strings, and a typo there
@@ -119,8 +198,8 @@ line is skipped by bounds checks in both profiles.
 - Sokol, PSX, Vulkan, web, and MSVC builds of the profile. The tested
   backends are raylib and none on macOS CI. In particular the Vulkan stub's
   return is not compiled by macOS CI, which refuses that backend, and MSVC
-  `/EHs-c-` standard library behavior needs its own run before anyone
-  claims it.
+  `/EHs-c-` and `/GR-` standard library behavior, `std::any` included,
+  needs its own run before anyone claims it.
 
 Own containers and a freestanding build are not this profile. `std::string`,
 `std::vector`, `std::function`, `std::optional`, `std::filesystem::path`,

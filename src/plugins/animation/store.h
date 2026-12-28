@@ -1,11 +1,13 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
-#include <typeindex>
-#include <typeinfo>
+#include <span>
 #include <unordered_map>
 
+#include "../../core/hash.h"
 #include "../../core/system.h"
+#include "../../type_name.h"
 #include "../profiling.h"
 #include "track.h"
 
@@ -75,8 +77,13 @@ inline Entity &root_entity() {
 }
 
 template <typename E> size_t track_key(E key) {
-  const size_t type_salt = std::hash<std::type_index>{}(std::type_index(typeid(E)));
-  return (type_salt * 1099511628211ull) ^ static_cast<size_t>(key);
+  // Same-named anon enums share tracks.
+  static const size_t type_salt = [] {
+    const std::string_view name = type_name<E>();
+    return static_cast<size_t>(core_hash(std::span<const std::uint8_t>(
+        reinterpret_cast<const std::uint8_t *>(name.data()), name.size())));
+  }();
+  return (type_salt * CORE_HASH_PRIME) ^ static_cast<size_t>(key);
 }
 
 template <typename T = float, typename E> Track<T> &anim(E key) {

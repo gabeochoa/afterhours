@@ -233,9 +233,8 @@ struct UIPluginPreUpdateBridge : System<> {
     UIPluginPreUpdateBridge() {
         for (const auto &factory : imm::ui_extension_system_factories())
             systems.push_back(factory());
-        systems.push_back(std::make_unique<ui::ClearUIComponentChildren>());
-        systems.push_back(
-            std::make_unique<ui::BeginUIContextManager<InputAction>>());
+        systems.push_back(named_system(std::make_unique<ui::ClearUIComponentChildren>()));
+        systems.push_back(named_system(std::make_unique<ui::BeginUIContextManager<InputAction>>()));
     }
 
     bool should_iterate() const override { return false; }
@@ -252,16 +251,13 @@ struct UIPluginPreUpdateBridge : System<> {
 template<typename InputAction>
 inline std::vector<std::unique_ptr<SystemBase>> make_layout_systems() {
     std::vector<std::unique_ptr<SystemBase>> systems;
-    systems.push_back(
-        std::make_unique<ui::UpdateDropdownOptions<InputAction>>());
-    systems.push_back(std::make_unique<ui::ClearVisibity>());
-    systems.push_back(
-        std::make_unique<ui::HandleDragGroupsPreLayout<InputAction>>());
-    systems.push_back(std::make_unique<ui::BuildUIEntityMapping>());
-    systems.push_back(
-        std::make_unique<ui::PublishContextTheme<InputAction>>());
-    systems.push_back(std::make_unique<ui::RunAutoLayout>());
-    systems.push_back(std::make_unique<ui::MeasureScrollViews>());
+    systems.push_back(named_system(std::make_unique<ui::UpdateDropdownOptions<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::ClearVisibity>()));
+    systems.push_back(named_system(std::make_unique<ui::HandleDragGroupsPreLayout<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::BuildUIEntityMapping>()));
+    systems.push_back(named_system(std::make_unique<ui::PublishContextTheme<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::RunAutoLayout>()));
+    systems.push_back(named_system(std::make_unique<ui::MeasureScrollViews>()));
     return systems;
 }
 
@@ -269,37 +265,25 @@ inline std::vector<std::unique_ptr<SystemBase>> make_layout_systems() {
 template<typename InputAction>
 inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
     std::vector<std::unique_ptr<SystemBase>> systems;
-    systems.push_back(std::make_unique<
-                  ui::TrackIfComponentWillBeRendered<InputAction>>());
-    systems.push_back(std::make_unique<ui::HandleTabbing<InputAction>>());
-    systems.push_back(
-        std::make_unique<ui::DispatchShortcuts<InputAction>>());
-    systems.push_back(
-        std::make_unique<ui::InputExclusivitySystem<InputAction>>());
-    systems.push_back(
-        std::make_unique<ui::ResolveHitTarget<InputAction>>());
-    systems.push_back(
-        std::make_unique<ui::HandleScrollbarDrag<InputAction>>());
-    systems.push_back(std::make_unique<ui::HandleClicks<InputAction>>());
-    systems.push_back(
-        std::make_unique<ui::HandleTrayNavigation<InputAction>>());
-    systems.push_back(
-        std::make_unique<ui::HandleScrollInput<InputAction>>());
-    systems.push_back(std::make_unique<ui::SyncScrollViews>());
-    systems.push_back(
-        std::make_unique<ui::CloseDropdownOnClickOutside<InputAction>>());
-    systems.push_back(std::make_unique<ui::HandleDrags<InputAction>>());
-    systems.push_back(
-        std::make_unique<ui::HandleDragGroupsPostLayout<InputAction>>());
-    systems.push_back(std::make_unique<ui::HandleLeftRight<InputAction>>());
-    systems.push_back(
-        std::make_unique<ui::HandleSelectOnFocus<InputAction>>());
-    systems.push_back(
-        std::make_unique<ui::ComputeVisualFocusId<InputAction>>());
-    systems.push_back(
-        std::make_unique<ui::RevealKeyboardFocus<InputAction>>());
-    systems.push_back(
-    std::make_unique<ui::EndUIContextManager<InputAction>>());
+    systems.push_back(named_system(std::make_unique<
+                  ui::TrackIfComponentWillBeRendered<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::HandleTabbing<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::DispatchShortcuts<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::InputExclusivitySystem<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::ResolveHitTarget<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::HandleScrollbarDrag<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::HandleClicks<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::HandleTrayNavigation<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::HandleScrollInput<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::SyncScrollViews>()));
+    systems.push_back(named_system(std::make_unique<ui::CloseDropdownOnClickOutside<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::HandleDrags<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::HandleDragGroupsPostLayout<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::HandleLeftRight<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::HandleSelectOnFocus<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::ComputeVisualFocusId<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::RevealKeyboardFocus<InputAction>>()));
+    systems.push_back(named_system(std::make_unique<ui::EndUIContextManager<InputAction>>()));
     return systems;
 }
 
@@ -352,14 +336,12 @@ struct UIPluginRenderBridge : System<> {
 
     UIPluginRenderBridge(InputAction toggle_debug, bool use_batched) {
         if (use_batched) {
-            systems.push_back(
-                std::make_unique<ui::RenderBatched<InputAction>>());
+            systems.push_back(named_system(std::make_unique<ui::RenderBatched<InputAction>>()));
         } else {
-            systems.push_back(std::make_unique<ui::RenderImm<InputAction>>());
+            systems.push_back(named_system(std::make_unique<ui::RenderImm<InputAction>>()));
         }
-        systems.push_back(
-            std::make_unique<ui::RenderDebugAutoLayoutRoots<InputAction>>(
-                toggle_debug));
+        systems.push_back(named_system(std::make_unique<ui::RenderDebugAutoLayoutRoots<InputAction>>(
+                toggle_debug)));
     }
 
     bool should_iterate() const override { return false; }

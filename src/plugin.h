@@ -95,6 +95,11 @@ struct PluginContext {
                   std::string_view group = {}) {
     systems.register_system(stage, std::move(sys), group);
   }
+  template <TypedSystem S>
+  void add_system(Stage stage, std::unique_ptr<S> sys,
+                  std::string_view group = {}) {
+    systems.register_system(stage, std::move(sys), group);
+  }
   void add_system(Stage stage, const std::function<void(float)> &cb,
                   std::string_view group = {}) {
     systems.register_system(stage, cb, group);

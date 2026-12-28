@@ -24,14 +24,14 @@ struct LambdaRenderSystem : System<> {
 
 template <typename Fn>
 inline std::unique_ptr<SystemBase> make_update_system(Fn&& fn) {
-    return std::make_unique<LambdaUpdateSystem<std::decay_t<Fn>>>(
-        std::forward<Fn>(fn));
+    return named_system(std::make_unique<LambdaUpdateSystem<std::decay_t<Fn>>>(
+        std::forward<Fn>(fn)));
 }
 
 template <typename Fn>
 inline std::unique_ptr<SystemBase> make_render_system(Fn&& fn) {
-    return std::make_unique<LambdaRenderSystem<std::decay_t<Fn>>>(
-        std::forward<Fn>(fn));
+    return named_system(std::make_unique<LambdaRenderSystem<std::decay_t<Fn>>>(
+        std::forward<Fn>(fn)));
 }
 
 }  // namespace afterhours

@@ -42,6 +42,7 @@
 //   AFTER_HOURS_DEBUG                debug tooling
 //   AFTER_HOURS_ENABLE_RANDOM        seedable RandomEngine (see below)
 //   -fno-exceptions                  no-exceptions profile (exception_policy.h)
+//   -fno-rtti                        no-RTTI profile (type_token.h)
 // ---------------------------------------------------------------------------
 
 // Derived: backend selection. Define your backend macro before including
