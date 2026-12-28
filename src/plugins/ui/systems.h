@@ -2602,8 +2602,7 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
       if (c.should_hide || child.has<ShouldHide>())
         continue;
       const RectangleType r = detail::apply_ancestor_transform(child, c.rect());
-      if (r.x < view.x + view.width && r.x + r.width > view.x &&
-          r.y < view.y + view.height && r.y + r.height > view.y)
+      if (rect::overlaps(r, view))
         visible.push_back(child_id);
     }
     for (EntityID id : visible)
