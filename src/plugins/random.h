@@ -82,34 +82,28 @@ namespace random {
 
 // Ineligible/zero-weight items don't shift the sequence.
 template <typename T, typename Weight, typename Eligible>
-[[nodiscard]] std::optional<std::size_t>
-weighted_index(RNGStream &rng, std::span<const T> items, Weight weight,
-               Eligible eligible) {
-  std::int64_t total = 0;
-  for (const auto &item : items)
-    if (eligible(item) && weight(item) > 0) total += weight(item);
-  if (total == 0) return std::nullopt;
-  if (total > std::numeric_limits<int>::max()) {
-    log_error("weighted_index: total weight {} is too large", total);
-    return std::nullopt;
-  }
-  int roll = rng.get_int(0, static_cast<int>(total) - 1);
-  for (std::size_t i = 0; i < items.size(); ++i) {
-    if (!eligible(items[i]) || weight(items[i]) <= 0) continue;
-    roll -= weight(items[i]);
-    if (roll < 0) return i;
-  }
-  return std::nullopt;
-}
-
-template <typename T, typename Weight, typename Eligible>
 [[nodiscard]] std::optional<T> weighted_pick(RNGStream &rng,
                                              std::span<const T> items,
                                              Weight weight,
                                              Eligible eligible) {
-  auto index = weighted_index(rng, items, weight, eligible);
-  if (!index) return std::nullopt;
-  return items[*index];
+  std::int64_t total = 0;
+  for (const auto &item : items) {
+    const auto w = eligible(item) ? weight(item) : 0;
+    if (w > 0) total += w;
+  }
+  if (total == 0) return std::nullopt;
+  if (total > std::numeric_limits<int>::max()) {
+    log_error("weighted_pick: total weight {} is too large", total);
+    return std::nullopt;
+  }
+  int roll = rng.get_int(0, static_cast<int>(total) - 1);
+  for (const auto &item : items) {
+    const auto w = eligible(item) ? weight(item) : 0;
+    if (w <= 0) continue;
+    roll -= w;
+    if (roll < 0) return item;
+  }
+  return std::nullopt;
 }
 
 template <typename T, typename Weight>
@@ -133,11 +127,6 @@ template <typename T> struct ShuffleBag {
   }
 
   [[nodiscard]] std::size_t remaining() const { return remaining_items.size(); }
-  [[nodiscard]] std::size_t size() const { return items.size(); }
-  void reset() {
-    remaining_items.clear();
-    last.reset();
-  }
 
 private:
   void refill(RNGStream &rng) {
