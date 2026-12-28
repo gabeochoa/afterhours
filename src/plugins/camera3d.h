@@ -9,6 +9,7 @@
 #include "../drawing_helpers_3d.h"
 #include "../ecs.h"
 #include "../plugin.h"
+#include "math_helpers.h"
 
 namespace afterhours {
 
@@ -120,11 +121,10 @@ struct Camera3DRig {
       if (rate_ <= 0.f) {
         rest_ = desired_;
       } else if (dt > 0.f) {
-        const float k = 1.f - std::exp(-rate_ * dt);
-        rest_.position = approach(rest_.position, desired_.position, k);
-        rest_.target = approach(rest_.target, desired_.target, k);
-        rest_.up = approach(rest_.up, desired_.up, k);
-        rest_.fovy += (desired_.fovy - rest_.fovy) * k;
+        rest_.position = approach(rest_.position, desired_.position, rate_, dt);
+        rest_.target = approach(rest_.target, desired_.target, rate_, dt);
+        rest_.up = approach(rest_.up, desired_.up, rate_, dt);
+        rest_.fovy = math::damp(rest_.fovy, desired_.fovy, rate_, dt);
       }
     }
     shake_time_ += dt;
@@ -154,12 +154,14 @@ private:
   static float envelope(float amplitude, float decay, float time) {
     if (amplitude <= 0.f)
       return 0.f;
-    const float amount = amplitude * std::exp(-decay * time);
+    const float amount = math::damp(amplitude, 0.f, decay, time);
     return amount < 1e-4f ? 0.f : amount;
   }
-  static Vector3Type approach(Vector3Type from, Vector3Type to, float k) {
-    return detail_3d::v3_add(
-        from, detail_3d::v3_scale(detail_3d::v3_sub(to, from), k));
+  static Vector3Type approach(Vector3Type from, Vector3Type to, float rate,
+                              float dt) {
+    return {math::damp(from.x, to.x, rate, dt),
+            math::damp(from.y, to.y, rate, dt),
+            math::damp(from.z, to.z, rate, dt)};
   }
   static Vector3Type rolled_up(const Camera3D &cam, float degrees) {
     if (degrees == 0.f || !std::isfinite(degrees))
