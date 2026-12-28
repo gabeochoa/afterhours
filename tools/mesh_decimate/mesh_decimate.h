@@ -155,14 +155,12 @@ inline raylib::Mesh decimate_mesh(const raylib::Mesh &src, float cell,
     for (int k = 0; k < 3; k++)
       out.vertices[i * 3 + static_cast<size_t>(k)] =
           clusters[i].pos[static_cast<size_t>(k)] / count;
-    float nx = clusters[i].normal[0], ny = clusters[i].normal[1], nz = clusters[i].normal[2];
-    float len = std::sqrt(nx * nx + ny * ny + nz * nz);
-    if (len < 1e-6f) {
-      nx = 0.f, ny = 1.f, nz = 0.f, len = 1.f;
-    }
-    out.normals[i * 3 + 0] = nx / len;
-    out.normals[i * 3 + 1] = ny / len;
-    out.normals[i * 3 + 2] = nz / len;
+    Vec3 n = vector3_normalize(
+        {clusters[i].normal[0], clusters[i].normal[1], clusters[i].normal[2]});
+    if (vector3_length_sqr(n) == 0.f) n = {0.f, 1.f, 0.f};
+    out.normals[i * 3 + 0] = n.x;
+    out.normals[i * 3 + 1] = n.y;
+    out.normals[i * 3 + 2] = n.z;
     out.texcoords[i * 2 + 0] = clusters[i].uv[0];
     out.texcoords[i * 2 + 1] = clusters[i].uv[1];
     if (has_colors)

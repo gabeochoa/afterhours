@@ -3,12 +3,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace raylib {
 #include <raylib.h>
 }
 
 #include <afterhours/ah.h>
+#include <afterhours/src/plugins/terminal/arguments.h>
 #include "mesh_decimate.h"
 
 using namespace afterhours;
@@ -20,11 +22,18 @@ int main(int argc, char **argv) {
                  "[--cell-fraction 0.12]\n");
     return 2;
   }
+  const std::vector<std::string> words(argv, argv + argc);
+  const terminal::Arguments args(words);
   float cell_fraction = 0.12f;
   for (int i = 3; i < argc; i++) {
-    if (!std::strcmp(argv[i], "--cell-fraction") && i + 1 < argc)
-      cell_fraction = static_cast<float>(std::atof(argv[++i]));
-    else {
+    if (words[static_cast<size_t>(i)] == "--cell-fraction" && i + 1 < argc) {
+      const auto parsed = args.get<float>(static_cast<size_t>(++i));
+      if (!parsed) {
+        std::fprintf(stderr, "decimate: --cell-fraction must be a number\n");
+        return 2;
+      }
+      cell_fraction = *parsed;
+    } else {
       std::fprintf(stderr, "decimate: unknown argument %s\n", argv[i]);
       return 2;
     }
