@@ -86,8 +86,9 @@ int main() {
   }
   {
     const auto h = parse_script_headers_text("# spawn: lonely\nwait 1\n");
-    check(h.errors.size() == 1 && h.spawns.empty(),
-          "a spawn with no command is an error");
+    check(h.errors.empty() && h.spawns.empty() &&
+              h.spawn_location == "lonely",
+          "one word after spawn is where the player starts");
   }
   {
     const auto h = parse_script_headers_text(
