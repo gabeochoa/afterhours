@@ -166,6 +166,7 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
     scroll.virtual_first = scroll.virtual_last = 0;
     scroll.virtual_visible_first = scroll.virtual_visible_last = 0;
     scroll.virtual_count = 0;
+    scroll.virtual_reveal_row.reset();
     return {true, entity};
   }
   const auto mode = cmp.resolved_scaling_mode;
@@ -234,6 +235,19 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
     const float max_offset = std::max(0.f, rows.total() + top_padding + bottom_padding - view_h);
     sv.scroll_offset.y = std::clamp(sv.scroll_offset.y, 0.f, max_offset);
     sv.scroll_target.y = std::clamp(sv.scroll_target.y, 0.f, max_offset);
+    if (sv.virtual_reveal_row && view_h > 0.f) {
+      const size_t row = std::min(*sv.virtual_reveal_row, count - 1);
+      const float top = top_padding + rows.offset_of(row);
+      float target = sv.scroll_offset.y;
+      if (top < target)
+        target = top;
+      else if (top + rows.height_of(row) > target + view_h)
+        target = top + rows.height_of(row) - view_h;
+      sv.scroll_offset.y = sv.scroll_target.y = sv.last_eased_offset.y =
+          std::clamp(target, 0.f, max_offset);
+      sv.anchor_child = -1;
+      sv.virtual_reveal_row.reset();
+    }
     lo = std::min(sv.scroll_offset.y, sv.scroll_target.y) - top_padding;
     hi = std::max(sv.scroll_offset.y, sv.scroll_target.y) + view_h - top_padding;
     // Bounded, because dragging the scroll bar throws the target the length of
@@ -533,6 +547,12 @@ struct VirtualListRange {
   return static_cast<float>(
       idx.prefix[count] * idx.last_scale +
       static_cast<double>(count ? count - 1 : 0) * idx.last_gap);
+}
+
+/// Queue the smallest scroll showing a row in full; works before first build.
+inline void reveal_virtual_row(Entity &list, size_t index) {
+  list.template addComponentIfMissing<HasScrollView>().virtual_reveal_row =
+      index;
 }
 
 inline void scroll_to_item(Entity &list, size_t index) {
