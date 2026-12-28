@@ -40,6 +40,8 @@ inline uint64_t splitmix64(uint64_t x) {
 
 }  // namespace detail
 
+using detail::splitmix64;
+
 inline void set_frozen(bool frozen) { detail::frozen_slot() = frozen; }
 inline bool is_frozen() { return detail::frozen_slot(); }
 
