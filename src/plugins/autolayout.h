@@ -366,9 +366,7 @@ struct AutoLayout {
                 "'{}' asks for TextOverflow::Wrap but has no explicit font "
                 "size, so it will not wrap. Add with_font_size(...) -- "
                 "wrapping needs a pinned size to measure against.",
-                ent.has<UIComponentDebug>()
-                    ? ent.get<UIComponentDebug>().name()
-                    : "entity_" + std::to_string(widget.id));
+                debug_name_or_id(ent, widget.id));
     }
     // Runs only when something in them isn't text. Plain and styled labels
     // keep the string path they've always measured through.
@@ -1626,8 +1624,7 @@ struct AutoLayout {
           continue;
         auto dbg = [this](EntityID id) -> std::string {
           Entity &e = this->to_ent(id);
-          return e.has<UIComponentDebug>() ? e.get<UIComponentDebug>().name()
-                                           : "entity_" + std::to_string(id);
+          return debug_name_or_id(e, id);
         };
         warn_once(child->id,
                   "Expand child '{}' collapsed to 0: parent '{}' is {}-sized "
@@ -1727,9 +1724,7 @@ struct AutoLayout {
                 "'{}' has {:.0f}px of padding on {} but is only {:.0f}px "
                 "there, so its content area is empty. A fixed-pixel size with "
                 "theme padding does this above 720p; scale the size too.",
-                pe.has<UIComponentDebug>()
-                    ? pe.get<UIComponentDebug>().name()
-                    : "entity_" + std::to_string(widget.id),
+                debug_name_or_id(pe, widget.id),
                 widget.computed_padd[ax], ax == Axis::X ? "x" : "y",
                 widget.computed[ax]);
     }
@@ -1906,22 +1901,11 @@ struct AutoLayout {
         continue;
       }
 
-      // Helper to get child debug name
-      auto get_child_debug_name = [this, child_id]() -> std::string {
-        Entity &ent = this->to_ent(child_id);
-        if (ent.has<UIComponentDebug>()) {
-          return ent.get<UIComponentDebug>().name();
-        }
-        return "entity_" + std::to_string(child_id);
+      auto get_child_debug_name = [this, child_id] {
+        return debug_name_or_id(this->to_ent(child_id), child_id);
       };
-
-      // Helper to get parent debug name
-      auto get_parent_debug_name = [this, &widget]() -> std::string {
-        Entity &ent = this->to_ent(widget.id);
-        if (ent.has<UIComponentDebug>()) {
-          return ent.get<UIComponentDebug>().name();
-        }
-        return "entity_" + std::to_string(widget.id);
+      auto get_parent_debug_name = [this, &widget] {
+        return debug_name_or_id(this->to_ent(widget.id), widget.id);
       };
 
       // Wrap detection: use one-grid-unit tolerance to prevent wrapping

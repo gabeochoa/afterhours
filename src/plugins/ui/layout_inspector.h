@@ -69,11 +69,7 @@ struct LayoutInspector : SystemWithUIContext<> {
     auto opt = UICollectionHolder::getEntityForID(id);
     if (!opt.has_value())
       return std::format("entity_{}", id);
-    Entity &ent = opt.asE();
-    if (ent.has<UIComponentDebug>()) {
-      return ent.get<UIComponentDebug>().name();
-    }
-    return std::format("entity_{}", id);
+    return debug_name_or_id(opt.asE(), id);
   }
 
   std::string flex_direction_str(FlexDirection fd) const {

@@ -84,6 +84,12 @@ struct UIComponentDebug : BaseComponent {
   }
 };
 
+inline std::string debug_name_or_id(const Entity &entity, EntityID id) {
+  return entity.has<UIComponentDebug>()
+             ? entity.get<UIComponentDebug>().name()
+             : "entity_" + std::to_string(id);
+}
+
 struct HasClickListener : BaseComponent {
   bool down = false;
   std::function<void(Entity &)> cb;
