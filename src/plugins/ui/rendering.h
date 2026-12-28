@@ -42,6 +42,139 @@ namespace afterhours {
 namespace ui {
 
 
+
+// One painted box of a compound widget. The name is the debug name the
+// child entity used to carry, so "where is the knob" stays askable after
+// the entity goes away -- tests and debug overlays were the main reason
+// those entities looked load-bearing.
+struct WidgetPart {
+  std::string_view name;
+  RectangleType rect{};
+  WidgetPartStyle style;
+};
+struct WidgetParts {
+  std::array<WidgetPart, 3> parts{};
+  std::size_t count = 0;
+  [[nodiscard]] const WidgetPart *begin() const { return parts.data(); }
+  [[nodiscard]] const WidgetPart *end() const { return parts.data() + count; }
+  [[nodiscard]] const WidgetPart *find(std::string_view name) const {
+    for (const WidgetPart &part : *this)
+      if (part.name == name)
+        return &part;
+    return nullptr;
+  }
+};
+
+// Geometry for HasWidgetParts, shared by both renderers so they cannot
+// drift. Every number here is the one layout used to produce from the
+// child configs in imm_value.h and imm_controls.h; the difference is that
+// it's computed from the owner's final rect instead of last frame's, which
+// is why a styled slider no longer spends its first frame with the knob in
+// the wrong place.
+inline WidgetParts widget_parts_for(const Entity &entity,
+                                    RectangleType owner, float screen_width,
+                                    float screen_height, ScalingMode mode,
+                                    float ui_scale) {
+  WidgetParts out;
+  if (!entity.has<HasWidgetParts>())
+    return out;
+  const HasWidgetParts &w = entity.get<HasWidgetParts>();
+  const auto add = [&](std::string_view name, RectangleType rect,
+                       const WidgetPartStyle &style) {
+    out.parts[out.count++] = WidgetPart{name, rect, style};
+  };
+  switch (w.kind) {
+  case HasWidgetParts::Kind::ProgressBar: {
+    add("progress_track", owner, w.track);
+    if (w.has_fill)
+      add("progress_fill",
+          {owner.x, owner.y, owner.width * w.value, owner.height}, w.fill);
+    break;
+  }
+  case HasWidgetParts::Kind::Slider: {
+    if (!w.styled) {
+      // The background entity is the track; the handle is a quarter of it
+      // and travels the other three quarters.
+      add("slider_handle",
+          {owner.x + owner.width * w.value * 0.75f, owner.y,
+           owner.width * 0.25f, owner.height},
+          w.handle);
+      break;
+    }
+    const float knob = w.knob_size.dim == Dim::Percent
+                           ? w.knob_size.value * owner.width
+                           : w.knob_size.dim == Dim::Pixels
+                                 ? w.knob_size.value
+                                 : resolve_to_pixels(w.knob_size, screen_width,
+                                                     screen_height);
+    const float thickness =
+        w.track_thickness.dim == Dim::Percent
+            ? w.track_thickness.value * owner.height
+            : resolve_to_pixels(w.track_thickness, screen_height, mode,
+                                ui_scale, screen_height);
+    const RectangleType track{owner.x,
+                              owner.y + (owner.height - thickness) * 0.5f,
+                              owner.width, thickness};
+    const float travel = std::max(0.f, owner.width - knob);
+    add("slider_track", track, w.track);
+    // The fill ends under the centre of the knob, not at its edge.
+    add("slider_fill",
+        {track.x, track.y, w.value * travel + knob * 0.5f, track.height},
+        w.fill);
+    add("slider_handle",
+        {owner.x + w.value * travel,
+         owner.y + (owner.height - knob) * 0.5f, knob, knob},
+        w.handle);
+    break;
+  }
+  case HasWidgetParts::Kind::ToggleKnob: {
+    // 52x28 track, 4px pad, 20px knob, 24px of travel: the constants
+    // toggle_switch() laid the child out with.
+    add("toggle_knob",
+        {owner.x + 4.f + 24.f * w.value, owner.y + 4.f, 20.f, 20.f},
+        w.handle);
+    break;
+  }
+  case HasWidgetParts::Kind::RadioMark: {
+    // After the row's 6px left padding, centred in whatever height the row
+    // got. The label entity carries the 34px the ring and its margin used
+    // to take, so nothing downstream moves.
+    const RectangleType ring{owner.x + 6.f,
+                             owner.y + (owner.height - 24.f) * 0.5f, 24.f,
+                             24.f};
+    add("radio_ring", ring, w.track);
+    if (w.selected)
+      add("radio_dot", {ring.x + 5.f, ring.y + 5.f, 14.f, 14.f}, w.fill);
+    else
+      add("radio_dash", {ring.x + 7.2f, ring.y + 11.f, 9.6f, 2.f}, w.fill);
+    break;
+  }
+  }
+  return out;
+}
+
+// The same geometry from the entity's laid-out rect, for a test or a debug
+// overlay that isn't inside a render pass. Nullopt when the widget doesn't
+// have that part this frame -- a full progress bar has no fill, the way it
+// had no fill entity.
+inline std::optional<RectangleType>
+widget_part_rect(const Entity &entity, std::string_view name) {
+  if (!entity.has<UIComponent>())
+    return std::nullopt;
+  const UIComponent &cmp = entity.get<UIComponent>();
+  float screen_width = 1280.f, screen_height = 720.f;
+  if (const auto *res = EntityHelper::get_singleton_cmp<
+          window_manager::ProvidesCurrentResolution>()) {
+    screen_width = static_cast<float>(res->current_resolution.width);
+    screen_height = static_cast<float>(res->current_resolution.height);
+  }
+  const WidgetParts parts = widget_parts_for(
+      entity, cmp.rect(), screen_width, screen_height,
+      cmp.resolved_scaling_mode, imm::ThemeDefaults::get().theme.ui_scale);
+  const WidgetPart *part = parts.find(name);
+  return part ? std::optional<RectangleType>(part->rect) : std::nullopt;
+}
+
 namespace detail {
 
 static inline RectangleType snap_origin(RectangleType rect,
@@ -283,6 +416,104 @@ static inline float roundness_for(const Entity &entity, RectangleType rect) {
                                  entity.get<HasRoundedCorners>().roundness,
                                  rect)
              : 0.5f;
+}
+
+// Paint HasWidgetParts through whatever the caller draws with. RenderImm
+// draws, RenderBatched enqueues; the boxes, the borders and the order are
+// decided once, here.
+//
+// Parts go after the owner's border and before its label. That order is
+// what the children had: a slider knob painted over its track's border,
+// and a progress label over its fill.
+template <typename InputAction, typename EmitBox, typename EmitStroke,
+          typename EmitRect>
+static inline void
+for_each_widget_part(const UIContext<InputAction> &context,
+                     const Entity &entity, RectangleType owner,
+                     float effective_opacity, EmitBox &&emit_box,
+                     EmitStroke &&emit_stroke, EmitRect &&emit_rect) {
+  if (!entity.has<HasWidgetParts>() || !entity.has<UIComponent>())
+    return;
+  const UIComponent &cmp = entity.get<UIComponent>();
+  for (WidgetPart part : widget_parts_for(
+           entity, owner, context.screen_width, context.screen_height,
+           cmp.resolved_scaling_mode, context.theme.ui_scale)) {
+    // Each child entity had its own origin snapped on the way to the
+    // renderer, so a knob at 283.7 painted at 284. Snapping only the owner
+    // would move every fractional part by up to a pixel.
+    part.rect = snap_origin(part.rect, cmp.resolved_scaling_mode,
+                            context.theme.ui_scale);
+    // No rounded corners reads the way a missing HasRoundedCorners did.
+    const bool rounded = part.style.corners.any();
+    const float roundness =
+        rounded ? resolve_roundness(part.style.radius_px,
+                                    part.style.roundness, part.rect)
+                : 0.5f;
+    const int segments = rounded ? part.style.segments : 8;
+    std::optional<CornerShape> shape;
+    if (rounded) {
+      HasRoundedCorners corners;
+      corners.rounded_corners = part.style.corners;
+      corners.roundness = part.style.roundness;
+      corners.radius_px = part.style.radius_px;
+      corners.corner_radii = part.style.corner_radii;
+      corners.corner_curve = part.style.corner_curve;
+      shape = resolve_corner_shape(corners, part.rect);
+    }
+    Color color = part.style.color;
+    if (effective_opacity < 1.0f)
+      color = colors::opacity_pct(color, effective_opacity);
+    if (color.a > 0)
+      emit_box(part.rect, color, roundness, segments, part.style.corners, shape);
+
+    if (!part.style.border)
+      continue;
+    Border border = *part.style.border;
+    for (auto *side :
+         {&border.top, &border.right, &border.bottom, &border.left})
+      side->thickness = pixels(resolve_to_pixels(
+          side->thickness, context.screen_height, cmp.resolved_scaling_mode,
+          context.theme.ui_scale));
+    if (!border.has_border())
+      continue;
+    if (auto stroke = border_stroke(border, roundness, part.style.corners, shape.has_value())) {
+      const auto &[edge, side] = *stroke;
+      emit_stroke(part.rect, roundness, segments, part.style.corners,
+                  side.thickness.value,
+                  colors::opacity_pct(side.color, effective_opacity), edge,
+                  shape);
+      continue;
+    }
+    const auto draw_side = [&](const BorderSide &side, float x, float y,
+                               float w, float h) {
+      if (!side.has_border())
+        return;
+      Color c = colors::opacity_pct(side.color, effective_opacity);
+      if (side.style != BorderStyle::Dotted) {
+        emit_rect(RectangleType{x, y, w, h}, c);
+        return;
+      }
+      const float dash = std::max(1.0f, side.thickness.value * 2.0f);
+      const bool horizontal = w >= h;
+      const float len = horizontal ? w : h;
+      for (float pos = 0.f; pos < len; pos += dash * 2.0f) {
+        const float seg = std::min(dash, len - pos);
+        emit_rect(horizontal ? RectangleType{x + pos, y, seg, h}
+                             : RectangleType{x, y + pos, w, seg},
+                  c);
+      }
+    };
+    const float x = part.rect.x, y = part.rect.y;
+    const float w = part.rect.width, h = part.rect.height;
+    const float tt = border.top.thickness.value;
+    const float bt = border.bottom.thickness.value;
+    const float lt = border.left.thickness.value;
+    const float rt = border.right.thickness.value;
+    draw_side(border.top, x, y, w, tt);
+    draw_side(border.bottom, x, y + h - bt, w, bt);
+    draw_side(border.left, x, y + tt, lt, h - tt - bt);
+    draw_side(border.right, x + w - rt, y + tt, rt, h - tt - bt);
+  }
 }
 
 // The gradient a widget paints this frame, hover and opacity already in it,
@@ -2109,42 +2340,42 @@ static inline bool draw_runs_in_rect(
   return truncated;
 }
 
+// The bottom-right corner of where the texture paints, not the top-left.
+// Both renderers pass the whole size as draw_texture_pro's origin, so the
+// destination rect's x/y are that corner and the painted top-left is
+// (x - size.x, y - size.y).
+//
+// Left and Right used to be written as if this returned the top-left,
+// which put a texture one full texture width outside its div on whichever
+// side it named. with_texture() defaults to Alignment::None and None is
+// Left, so a plain div.with_texture(tex) painted left of the box layout
+// had given it — the div centred fine in a Column, the picture didn't.
+// Left's y came from size.x besides, so a non-square texture sat low too.
+// Center was right all along, which is why image() and sprite() looked
+// fine: they pass Center explicitly.
 static inline Vector2Type
 position_texture(texture_manager::Texture, Vector2Type size,
                  RectangleType container,
                  texture_manager::HasTexture::Alignment alignment,
                  Vector2Type margin_px = {0.f, 0.f}) {
-  // Calculate the text position based on the alignment and margins
-  Vector2Type position;
-
   switch (alignment) {
-  case texture_manager::HasTexture::Alignment::Left:
-    position = Vector2Type{
-        .x = container.x + margin_px.x,
-        .y = container.y + margin_px.y + size.x,
-    };
-    break;
   case texture_manager::HasTexture::Alignment::Center:
-    position = Vector2Type{
+    return {
         .x = container.x + margin_px.x + (container.width / 2) + (size.x / 2),
         .y = container.y + margin_px.y + (container.height / 2) + (size.y / 2),
     };
-    break;
   case texture_manager::HasTexture::Alignment::Right:
-    position = Vector2Type{
-        .x = container.x + container.width - margin_px.x + size.x,
+    return {
+        .x = container.x + container.width - margin_px.x,
         .y = container.y + margin_px.y + size.y,
     };
-    break;
+  case texture_manager::HasTexture::Alignment::Left:
   default:
-    // Handle unknown alignment (shouldn't happen)
-    break;
+    return {
+        .x = container.x + margin_px.x + size.x,
+        .y = container.y + margin_px.y + size.y,
+    };
   }
-
-  return Vector2Type{
-      .x = position.x,
-      .y = position.y,
-  };
 }
 
 static inline void
@@ -2884,6 +3115,29 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       }
     }
 
+    // Compound widget sub-parts, over the owner's border and under its
+    // label. Rotation is already pushed.
+    detail::for_each_widget_part(
+        context, entity, draw_rect, effective_opacity,
+        [](RectangleType rect, Color color, float roundness, int segments,
+           std::bitset<4> corners, const std::optional<CornerShape> &shape) {
+          if (shape)
+            draw_rectangle_corners(rect, *shape, segments, color);
+          else
+            draw_rectangle_rounded(rect, roundness, segments, color, corners);
+        },
+        [](RectangleType rect, float roundness, int segments,
+           std::bitset<4> corners, float thickness, Color color,
+           BorderEdge edge, const std::optional<CornerShape> &shape) {
+          if (shape)
+            draw_uniform_border(rect, *shape, segments, thickness, color,
+                                edge);
+          else
+            draw_uniform_border(rect, roundness, segments, corners,
+                                thickness, color, edge);
+        },
+        [](RectangleType rect, Color color) { draw_rectangle(rect, color); });
+
     if (entity.has<HasCheckboxMark>()) {
       render_checkbox_mark(draw_rect, entity.get<HasLabel>(), detail::theme_for(entity, context.theme),
                            effective_opacity, draw_line_ex);
@@ -3118,7 +3372,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                        HasNineSliceBorder, HasBevelBorder, ui::HasImage,
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
                        HasCircularProgressState, HasScrollView,
-                       HasBackdropBlur>() ||
+                       HasBackdropBlur, HasWidgetParts>() ||
         context.visual_focus_id == entity.id) {
       const bool shaded = entity.has<HasShader>() && entity.get<HasShader>().shader &&
                           entity.get<HasShader>().shader->id != 0;
@@ -3876,6 +4130,31 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       }
     }
 
+    // Compound widget sub-parts, in the same place RenderImm puts them.
+    detail::for_each_widget_part(
+        context, entity, draw_rect, effective_opacity,
+        [&](RectangleType rect, Color color, float roundness, int segments,
+            std::bitset<4> corners,
+            const std::optional<CornerShape> &shape) {
+          buffer.add_rounded_rectangle(rect, color, roundness, segments,
+                                       corners, layer, entity.id, rotation,
+                                       world_center_x, world_center_y,
+                                       shape ? &*shape : nullptr);
+        },
+        [&](RectangleType rect, float roundness, int segments,
+            std::bitset<4> corners, float thickness, Color color,
+            BorderEdge edge, const std::optional<CornerShape> &shape) {
+          buffer.add_border(rect, color, roundness, segments, corners,
+                            thickness, layer, entity.id, edge, rotation,
+                            world_center_x, world_center_y,
+                            shape ? &*shape : nullptr);
+        },
+        [&](RectangleType rect, Color color) {
+          buffer.add_rounded_rectangle(rect, color, 0.f, 1, corner_settings,
+                                       layer, entity.id, rotation,
+                                       world_center_x, world_center_y);
+        });
+
     // Label/text
     if (entity.has<HasCheckboxMark>()) {
       render_checkbox_mark(draw_rect, entity.get<HasLabel>(), detail::theme_for(entity, context.theme),
@@ -4332,7 +4611,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                        HasNineSliceBorder, HasBevelBorder, ui::HasImage,
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
                        HasCircularProgressState, HasScrollView,
-                       HasBackdropBlur>() ||
+                       HasBackdropBlur, HasWidgetParts>() ||
         context.visual_focus_id == entity.id) {
       const bool shaded = entity.has<HasShader>() && entity.get<HasShader>().shader;
       if (shaded)

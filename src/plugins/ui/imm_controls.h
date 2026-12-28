@@ -383,7 +383,6 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
   // requirements
   constexpr float touch_target_sz = MIN_TOUCH_TARGET;
   constexpr float visual_circle_sz = 24.0f; // Visual size of the radio circle
-  constexpr float dot_sz = 14.0f;
   constexpr float border_w = 2.0f;
 
   for (size_t i = 0; i < N; ++i) {
@@ -411,54 +410,36 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
       changed = true;
     }
 
-    // Outer circle ring - visual element centered within touch target
+    // The ring and its dot or dash are painted by the row, which is the
+    // button and the touch target. Neither box was clickable.
     Color ring_color = is_selected ? ctx.theme.accent : ctx.theme.font_muted;
-    auto ring = div(ctx, mk(row.ent(), 0),
-                    ComponentConfig{}
-                        .with_size(ComponentSize{pixels(visual_circle_sz),
-                                                 pixels(visual_circle_sz)})
-                        .with_custom_background(ctx.theme.background)
-                        .with_border(ring_color, border_w)
-                        .with_rounded_corners(RoundedCorners().all_round())
-                        .with_roundness(1.0f)
-                        .with_margin(Margin{.right = pixels(10)})
-                        .with_skip_tabbing(true)
-                        .with_debug_name(fmt::format("radio_ring_{}", i)));
+    auto &parts = row.ent().template addComponentIfMissing<HasWidgetParts>();
+    parts.reset(HasWidgetParts::Kind::RadioMark);
+    parts.selected = is_selected;
+    parts.track = detail::widget_part_style(
+        ctx, ComponentConfig{}
+                 .with_custom_background(ctx.theme.background)
+                 .with_border(ring_color, border_w)
+                 .with_rounded_corners(RoundedCorners().all_round())
+                 .with_roundness(1.0f));
+    // A filled dot when selected, a subtle dash when not, so the state
+    // isn't carried by colour alone.
+    parts.fill = detail::widget_part_style(
+        ctx, is_selected ? ComponentConfig{}
+                               .with_custom_background(ctx.theme.accent)
+                               .with_rounded_corners(
+                                   RoundedCorners().all_round())
+                               .with_roundness(1.0f)
+                         : ComponentConfig{}.with_custom_background(
+                               ctx.theme.font_muted));
 
-    // Inner filled dot when selected
-    if (is_selected) {
-      float offset = (visual_circle_sz - dot_sz) / 2.0f;
-      div(ctx, mk(ring.ent(), 0),
-          ComponentConfig{}
-              .with_size(ComponentSize{pixels(dot_sz), pixels(dot_sz)})
-              .with_absolute_position()
-              .with_translate(offset, offset)
-              .with_custom_background(ctx.theme.accent)
-              .with_rounded_corners(RoundedCorners().all_round())
-              .with_roundness(1.0f)
-              .with_skip_tabbing(true)
-              .with_debug_name(fmt::format("radio_dot_{}", i)));
-    } else {
-      // Subtle dash for unselected state (non-color differentiation)
-      float dash_w = visual_circle_sz * 0.4f;
-      float dash_h = 2.0f;
-      float dash_x = (visual_circle_sz - dash_w) / 2.0f;
-      float dash_y = (visual_circle_sz - dash_h) / 2.0f;
-      div(ctx, mk(ring.ent(), 0),
-          ComponentConfig{}
-              .with_size(ComponentSize{pixels(dash_w), pixels(dash_h)})
-              .with_absolute_position()
-              .with_translate(dash_x, dash_y)
-              .with_custom_background(ctx.theme.font_muted)
-              .with_skip_tabbing(true)
-              .with_debug_name(fmt::format("radio_dash_{}", i)));
-    }
-
-    // Label - positioned after circle
+    // Label, after the circle. The margin is the ring and the gap it used
+    // to take in the row, so the text doesn't move.
     auto label_ent =
         div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(150), row_size.y_axis})
+                .with_margin(Margin{.left = pixels(visual_circle_sz + 10)})
                 .with_label(std::string(labels[i]))
                 .with_font(config.font_name, config.font_size)
                 .with_custom_text_color(ctx.theme.font)
@@ -600,9 +581,15 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_alignment(TextAlignment::Center)
             .with_skip_tabbing(true));
 
-  // Knob — white circle with subtle dark border for visibility
+  // Knob: a white circle with a subtle dark border, painted by the track.
+  //
+  // Indicators are the exception. They're text entities inside the track
+  // and the knob has to cover the one it sits on, but a painted part goes
+  // down with its owner and children paint after it. Keeping the knob an
+  // entity in that opt-in case is cheaper than teaching the renderers a
+  // second, after-children parts pass for one circle.
   float knob_x = pad + travel * state.animation_progress;
-  div(ctx, mk(track_btn.ent()),
+  const auto knob_config =
       ComponentConfig{}
           .with_debug_name("toggle_knob")
           .with_size(ComponentSize{pixels(knob_sz), pixels(knob_sz)})
@@ -612,7 +599,18 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
           .with_border(Color{0, 0, 0, 40}, 1.0f)
           .with_rounded_corners(RoundedCorners().all_round())
           .with_roundness(1.0f)
-          .with_skip_tabbing(true));
+          .with_skip_tabbing(true);
+  if (config.toggle_on_indicator.has_value() ||
+      config.toggle_off_indicator.has_value()) {
+    track_btn.ent().template removeComponentIfExists<HasWidgetParts>();
+    div(ctx, mk(track_btn.ent()), knob_config);
+  } else {
+    auto &parts =
+        track_btn.ent().template addComponentIfMissing<HasWidgetParts>();
+    parts.reset(HasWidgetParts::Kind::ToggleKnob);
+    parts.value = state.animation_progress;
+    parts.handle = detail::widget_part_style(ctx, knob_config);
+  }
 
   // toggle_button already flipped state.on if clicked
   if (clicked) {

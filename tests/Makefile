@@ -157,6 +157,7 @@ ALL_TESTS := \
 	text_fit_test \
 	none_measure_test \
 	triangle_winding_none_test \
+	textured_cube_quad_none_test \
 	text_unit_motion_test \
 	text_alignment_test \
 	text_origin_test \
@@ -217,11 +218,13 @@ ALL_TESTS := \
 	blur_shader_test \
 	accessibility_post_test \
 	accessibility_post_none_test \
+	shader_passes_test \
 	shader_fallback_test \
 	e2e_shader_commands_test \
 	rect_test \
 	math3d_test \
 	low_level_draw_test \
+	textured_cube_quad_test \
 	vao_test \
 	drawing_helpers_3d_test \
 	rounded_corners_test \
@@ -432,6 +435,7 @@ lighting_zones_test \
 	draw_sort_test \
 	gradient_line_test \
 	gradient_line_pixel_test \
+	compound_widget_entities_test \
 	config_size_test \
 	config_strings_test \
 	overdraw_audit_test \
@@ -492,6 +496,8 @@ lighting_zones_test \
 	text_input_test \
 	text_input_on_submit_test \
 	toast_test \
+	texture_div_center_test \
+	toast_multi_collection_test \
 	text_wrap_test \
 	inline_objects_test \
 	label_word_wrap_test \
@@ -542,6 +548,7 @@ ALL_TESTS += sokol_graphics_window_test
 ALL_TESTS += sokol_files_misc_test
 ALL_TESTS += sokol_math3d_test
 ALL_TESTS += sokol_low_level_draw_test
+ALL_TESTS += sokol_textured_cube_quad_test
 ALL_TESTS += sokol_vao_test
 ALL_TESTS += sokol_rounded_outline_mask_test
 ALL_TESTS += sokol_rounded_clip_test
@@ -595,8 +602,11 @@ RAYLIB_TESTS := \
 	ui_glow_test \
 	border_only_test \
 	gradient_line_pixel_test \
+	compound_widget_entities_test \
 	text_visibility_test \
 	image_tint_test \
+	texture_div_center_test \
+	toast_multi_collection_test \
 	scroll_input_gate_test \
 	middle_click_test \
 	wheel_input_test \
@@ -623,6 +633,7 @@ RAYLIB_TESTS := \
 	bug_note_test \
 	blur_shader_test \
 	accessibility_post_test \
+	shader_passes_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
 	offscreen_layer_test \
@@ -710,6 +721,7 @@ RAYLIB_TESTS := \
 	graphics_window_test \
 	files_misc_test \
 	low_level_draw_test \
+	textured_cube_quad_test \
 	vao_test \
 	corner_geometry_test \
 	path_test \
@@ -1017,6 +1029,7 @@ $(OUT)/blur_shader_test: ../src/plugins/files.cpp
 $(OUT)/accessibility_post_test: ../src/plugins/files.cpp ../src/plugins/accessibility_post.h ../src/plugins/effects.h
 $(OUT)/sokol_accessibility_post_test: ../src/plugins/files.cpp
 $(OUT)/accessibility_post_none_test: ../src/plugins/accessibility_post.h
+$(OUT)/shader_passes_test: ../src/plugins/files.cpp
 $(OUT)/effect_uniforms_test: ../src/plugins/files.cpp
 $(OUT)/shader_fallback_test: ../src/plugins/files.cpp
 $(OUT)/sokol_shader_fallback_test: ../src/plugins/files.cpp
@@ -1027,6 +1040,12 @@ $(OUT)/low_level_draw_test: ../src/plugins/files.cpp
 $(OUT)/vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_low_level_draw_test: ../src/plugins/files.cpp
+$(OUT)/textured_cube_quad_test: ../src/plugins/files.cpp
+$(OUT)/sokol_textured_cube_quad_test: ../src/plugins/files.cpp
+$(OUT)/sokol_textured_cube_quad_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_textured_cube_quad_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_textured_cube_quad_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_textured_cube_quad_test: ../src/low_level_draw.h ../src/backends/sokol/drawing_helpers.h
 $(OUT)/cpu_image_test: ../src/plugins/files.cpp
 $(OUT)/mesh3d_test: ../src/plugins/files.cpp
 $(OUT)/audio_engine_test: ../src/plugins/files.cpp
