@@ -1,10 +1,11 @@
 #pragma once
 
 #include <algorithm>
-#include <chrono>
 #include <functional>
 #include <unordered_map>
 #include <utility>
+
+#include "../local_time.h"
 
 namespace afterhours {
 
@@ -15,11 +16,7 @@ class SoundPlayheads {
   using Clock = std::function<double()>; // monotonic seconds
 
   explicit SoundPlayheads(Clock clock = nullptr)
-      : clock_(clock ? std::move(clock) : Clock{[] {
-          return std::chrono::duration<double>(
-                     std::chrono::steady_clock::now().time_since_epoch())
-              .count();
-        }}) {}
+      : clock_(clock ? std::move(clock) : Clock{monotonic_seconds}) {}
 
   void play(Key key, double length_seconds) {
     if (!key) return;

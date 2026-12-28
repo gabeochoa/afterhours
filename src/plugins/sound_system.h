@@ -17,6 +17,7 @@
 #include "../developer.h"
 #include "../ecs.h"
 #include "../library.h"
+#include "../local_time.h"
 #include "../singleton.h"
 #include "audio_helpers.h"
 
@@ -1264,7 +1265,7 @@ struct sound_system : developer::Plugin {
     }
     static void record_play(PlayRecord rec) {
         if (!recording_) return;
-        rec.time = play_clock_ ? play_clock_() : monotonic_seconds();
+        rec.time = play_clock_ ? play_clock_() : static_cast<float>(::afterhours::monotonic_seconds());
         play_log_.push_back(std::move(rec));
     }
     // Seconds, for play-record timestamps. Tests inject a fake clock,
@@ -1349,13 +1350,6 @@ struct sound_system : developer::Plugin {
         std::uint64_t generation = 0;
         std::optional<VoiceState> voice;
     };
-
-    static float monotonic_seconds() {
-        static const auto start = std::chrono::steady_clock::now();
-        return std::chrono::duration<float>(
-                   std::chrono::steady_clock::now() - start)
-            .count();
-    }
 
     static std::string instance_key(VoiceKind kind, const std::string &name) {
         return (kind == VoiceKind::Sound ? "sound:" : "music:") + name;
