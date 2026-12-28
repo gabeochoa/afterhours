@@ -359,6 +359,13 @@ fs::path files::get_save_path() {
   return provider->get_save_path();
 }
 
+std::optional<fs::path> files::get_save_path(const fs::path &relative) {
+  const fs::path root = get_save_path();
+  if (root.empty())
+    return std::nullopt;
+  return resolve_confined(root, relative);
+}
+
 fs::path files::get_config_path() {
   auto *provider = get_provider();
   if (!provider) {
@@ -392,6 +399,15 @@ fs::path files::get_documents_path() {
 #else
   // platform_folders.h has non-inline defs: include only here.
   return fs::path(sago::getDocumentsFolder());
+#endif
+}
+
+fs::path files::get_desktop_path() {
+#ifdef __EMSCRIPTEN__
+  log_error("@notimplemented files::get_desktop_path on Emscripten");
+  return {};
+#else
+  return fs::path(sago::getDesktopFolder());
 #endif
 }
 
