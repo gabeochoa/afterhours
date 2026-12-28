@@ -201,6 +201,7 @@ ALL_TESTS := \
 	system_groups_test \
 	plugin_context_test \
 	profiling_test \
+	debug_overlays_test \
 	profiling_disabled_test \
 	profiling_collapsed_test \
 	spike_capture_test \
@@ -289,7 +290,9 @@ ALL_TESTS := \
 model_library_test \
 lighting_zones_test \
 	app_states_test \
+	live_transition_test \
 	intro_sequence_test \
+	sequence_test \
 	graphics_concepts_pedantic_test \
 	fixed_tick_rate_test \
 	sound_playback_test \
@@ -348,6 +351,7 @@ lighting_zones_test \
 	cpu_image_test \
 	mesh3d_test \
 	audio_engine_test \
+	asset_pack_decode_test \
 	graphics_window_test \
 	files_misc_test \
 	screen_luma_test \
@@ -486,6 +490,7 @@ lighting_zones_test \
 	find_bar_test \
 	toast_test \
 	toast_style_test \
+	notification_queue_test \
 	text_wrap_test \
 	inline_objects_test \
 	label_word_wrap_test \
@@ -525,6 +530,7 @@ ALL_TESTS += sokol_texture_raii_test
 ALL_TESTS += sokol_cpu_image_test
 ALL_TESTS += sokol_mesh3d_test
 ALL_TESTS += sokol_audio_engine_test
+ALL_TESTS += sokol_asset_pack_decode_test
 ALL_TESTS += sokol_graphics_window_test
 ALL_TESTS += sokol_files_misc_test
 ALL_TESTS += sokol_math3d_test
@@ -603,7 +609,11 @@ RAYLIB_TESTS := \
 	resize_render_target_test \
 	triangle_winding_test \
 	bug_note_test \
+	sequence_test \
+	notification_queue_test \
+	live_transition_test \
 	blur_shader_test \
+	debug_overlays_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
 	clipboard_test \
@@ -686,6 +696,7 @@ RAYLIB_TESTS := \
 	cpu_image_test \
 	mesh3d_test \
 	audio_engine_test \
+	asset_pack_decode_test \
 	graphics_window_test \
 	files_misc_test \
 	low_level_draw_test \
@@ -878,6 +889,10 @@ $(OUT)/sokol_audio_engine_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_audio_engine_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_audio_engine_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_audio_engine_test: ../src/plugins/audio_helpers.h
+$(OUT)/sokol_asset_pack_decode_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_asset_pack_decode_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_asset_pack_decode_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_asset_pack_decode_test: ../src/plugins/asset_pack_decode.h ../src/plugins/audio_helpers.h
 $(OUT)/sokol_graphics_window_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_graphics_window_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_graphics_window_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -976,6 +991,8 @@ $(OUT)/sokol_low_level_draw_test: ../src/plugins/files.cpp
 $(OUT)/cpu_image_test: ../src/plugins/files.cpp
 $(OUT)/mesh3d_test: ../src/plugins/files.cpp
 $(OUT)/audio_engine_test: ../src/plugins/files.cpp
+$(OUT)/asset_pack_decode_test: ../src/plugins/files.cpp ../src/plugins/asset_pack_decode.h ../src/plugins/audio_helpers.h
+$(OUT)/sokol_asset_pack_decode_test: ../src/plugins/files.cpp
 $(OUT)/graphics_window_test: ../src/plugins/files.cpp
 $(OUT)/files_misc_test: ../src/plugins/files.cpp
 $(OUT)/sokol_files_misc_test: ../src/plugins/files.cpp
