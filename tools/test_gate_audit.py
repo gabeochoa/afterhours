@@ -47,7 +47,7 @@ else:
 
 GATES = """
 import sys
-BUILDS = {"app": [sys.executable, "build.py"], "none": None}
+BUILDS = {"app": [sys.executable, "build.py"]}
 GATES = {
     "soak-gate": {"command": [sys.executable, "gate.py", "soak"]},
     "scaling-gate": [sys.executable, "gate.py", "scaling"],

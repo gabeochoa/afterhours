@@ -33,9 +33,6 @@ class Gate:
     name: str
     command: list[str]
     env: dict[str, str] = field(default_factory=dict)
-    expect: str = ""
-    inconclusive_patterns: list[str] = field(default_factory=list)
-    inconclusive_rcs: list[int] = field(default_factory=lambda: [2])
     timeout: float = 1200
 
 
@@ -49,16 +46,12 @@ class Defect:
     expected_rc: int = 1
     expect: str = ""
     blind_spot: dict | None = None
-    timeout: float | None = None
-
-    def pattern(self, gate: Gate) -> str:
-        return self.expect or gate.expect
 
 
 @dataclass
 class Table:
     root: Path
-    builds: dict[str, list[str] | None]
+    builds: dict[str, list[str]]
     gates: dict[str, Gate]
     defects: dict[str, Defect]
     inconclusive_patterns: list[str]
@@ -120,12 +113,10 @@ def load_table(path: str | Path) -> Table:
 
     builds = {}
     for name, command in raw_builds.items():
-        if command is None:
-            builds[name] = None
-        elif _is_command(command):
+        if _is_command(command):
             builds[name] = list(command)
         else:
-            errors.append(f"build {name!r}: command must be a list of strings or None")
+            errors.append(f"build {name!r}: command must be a list of strings")
 
     patterns = getattr(module, "INCONCLUSIVE_PATTERNS",
                        DEFAULT_INCONCLUSIVE_PATTERNS)
@@ -146,15 +137,7 @@ def load_table(path: str | Path) -> Table:
             gate.env = dict(raw.get("env", {}))
         else:
             errors.append(f"gate {name!r}: env must map strings to strings")
-        gate.expect = raw.get("expect", "")
-        gate.inconclusive_patterns = list(raw.get("inconclusive_patterns", []))
-        gate.inconclusive_rcs = list(raw.get("inconclusive_rcs", [2]))
         gate.timeout = raw.get("timeout", 1200)
-        for pattern in [gate.expect, *gate.inconclusive_patterns]:
-            try:
-                re.compile(pattern)
-            except (re.error, TypeError) as error:
-                errors.append(f"gate {name!r}: bad regex {pattern!r}: {error}")
         if not isinstance(gate.timeout, (int, float)) or gate.timeout <= 0:
             errors.append(f"gate {name!r}: timeout must be positive")
         gates[name] = gate
@@ -171,8 +154,7 @@ def load_table(path: str | Path) -> Table:
         defect = Defect(name=name, gate=gate_name, build=raw.get("build"),
                         expected_rc=raw.get("expected_rc", 1),
                         expect=raw.get("expect", ""),
-                        blind_spot=raw.get("blind_spot"),
-                        timeout=raw.get("timeout"))
+                        blind_spot=raw.get("blind_spot"))
         if defect.build is not None and defect.build not in builds:
             errors.append(f"defect {name!r}: unknown build {defect.build!r}")
         if _is_env(raw.get("env", {})):
@@ -202,18 +184,15 @@ def load_table(path: str | Path) -> Table:
                 errors.append(
                     f"defect {name!r}: expected green needs blind_spot with "
                     "missed, rationale, and covered_by")
-        elif not defect.pattern(gates[gate_name]):
+        elif not defect.expect:
             errors.append(
                 f"defect {name!r}: needs expect, the regex for the gate row "
-                "that must go red (or an expect on its gate). A red exit code "
-                "alone does not say which row failed")
+                "that must go red. A red exit code alone does not say "
+                "which row failed")
         try:
             re.compile(defect.expect)
         except (re.error, TypeError) as error:
             errors.append(f"defect {name!r}: bad expect regex: {error}")
-        if defect.timeout is not None and (
-                not isinstance(defect.timeout, (int, float)) or defect.timeout <= 0):
-            errors.append(f"defect {name!r}: timeout must be positive")
         defects[name] = defect
 
     if errors:
@@ -228,13 +207,13 @@ def classify(table: Table, defect: Defect, rc: int | None, output: str,
     if timed_out:
         return ("inconclusive", "timeout",
                 "the gate timed out, so it never reached a verdict")
-    for pattern in [*table.inconclusive_patterns, *gate.inconclusive_patterns]:
+    for pattern in table.inconclusive_patterns:
         if re.search(pattern, output, re.IGNORECASE | re.MULTILINE):
             return ("inconclusive", "no-verdict",
                     f"the run matched {pattern!r}. A defect big enough to "
                     "stop the gate measuring proves nothing about the gate; "
                     "size the defect so the gate survives it")
-    if rc in gate.inconclusive_rcs:
+    if rc == 2:
         return ("inconclusive", "infrastructure",
                 f"the gate returned rc={rc}, its infrastructure code")
     if rc not in (0, 1):
@@ -246,7 +225,7 @@ def classify(table: Table, defect: Defect, rc: int | None, output: str,
                 f"{gate.name} stayed green with this defect planted. That "
                 "gate cannot catch it, so its passes are not evidence")
     if defect.expected_rc == 1:
-        pattern = defect.pattern(gate)
+        pattern = defect.expect
         if re.search(pattern, output, re.MULTILINE):
             return ("pass", "caught", f"the expected row went red ({pattern!r})")
         return ("fail", "wrong-row",
@@ -381,7 +360,7 @@ def run_audit(table: Table, names: list[str] | None = None,
                 rc, out, timed_out = _run(
                     gate.command, table.root,
                     env={**gate.env, **defect.env},
-                    timeout=defect.timeout or gate.timeout)
+                    timeout=gate.timeout)
                 status, kind, reason = classify(table, defect, rc, out, timed_out)
                 result = Result(name, gate.name, status, kind, reason, rc=rc,
                                 expected_rc=defect.expected_rc,
@@ -416,7 +395,7 @@ def _baseline(table: Table, defect: Defect, gate: Gate) -> Result | None:
                           "the clean tree did not build", rc=rc, output=out[-4000:])
     rc, out, timed_out = _run(gate.command, table.root, env=gate.env,
                               timeout=gate.timeout)
-    markers = [*table.inconclusive_patterns, *gate.inconclusive_patterns]
+    markers = table.inconclusive_patterns
     if rc == 0 and not timed_out and not any(
             re.search(p, out, re.IGNORECASE | re.MULTILINE) for p in markers):
         return None
@@ -437,7 +416,6 @@ def main(argv=None) -> int:
     parser.add_argument("table", help="the project gate audit table")
     parser.add_argument("defects", nargs="*", help="defects to run; default all")
     parser.add_argument("--list", action="store_true", help="list defects and exit")
-    parser.add_argument("--gate", help="run only defects aimed at this gate")
     parser.add_argument("--no-baseline", action="store_true",
                         help="skip the clean-tree run of each gate. A red gate "
                              "then proves less, since it may already have been red")
@@ -446,14 +424,6 @@ def main(argv=None) -> int:
     try:
         table = load_table(args.table)
         names = list(args.defects)
-        if args.gate:
-            if args.gate not in table.gates:
-                raise TableError(f"unknown gate {args.gate!r}")
-            names = [name for name, defect in table.defects.items()
-                     if defect.gate == args.gate
-                     and (not names or name in names)]
-            if not names:
-                raise TableError(f"no defects aim at {args.gate!r}")
         if args.list:
             for name in names or table.defects:
                 defect = table.defects[name]

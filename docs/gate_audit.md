@@ -5,7 +5,7 @@
 ```python
 # scripts/gate_table.py
 ROOT = ".."
-BUILDS = {"app": ["zig", "build"], "none": None}
+BUILDS = {"app": ["zig", "build"]}
 GATES = {
     "soak-gate": ["bash", "scripts/soak_gate.sh"],
     "scaling-gate": {"command": ["bash", "scripts/scaling_gate.sh"],
@@ -31,7 +31,7 @@ python3 ../afterhours/tools/gate_audit.py scripts/gate_table.py soak.bytes
 python3 ../afterhours/tools/gate_audit.py scripts/gate_table.py --out /tmp/audit
 ```
 
-Gate codes: 0 pass, 1 measured failure, 2 infrastructure. Wrap other conventions. Defects may be env-only, multi-patch, own timeout; gates may default `expect`, `env`, `inconclusive_patterns`.
+Gate codes: 0 pass, 1 measured failure, 2 infrastructure. Wrap other conventions. Defects may be env-only or multi-patch; gates may set `env` and `timeout`.
 
 ## Verdicts
 
