@@ -7,6 +7,7 @@
 #include "../rendering.h"
 #include "../rounded_corners.h"
 #include "../text_measure.h"
+#include "glyph_origin.h"
 #include "text_area_state.h"
 #include "utils.h"
 #include <algorithm>
@@ -43,7 +44,8 @@ inline Vector2Type field_local_point(const UIComponent &cmp,
                                      const HasTextAreaState &s,
                                      Vector2Type mouse) {
   const RectangleType fr = cmp.rect();
-  return Vector2Type{mouse.x - fr.x - cmp.computed_padd[Axis::left],
+  return Vector2Type{mouse.x - fr.x - cmp.computed_padd[Axis::left] -
+                         s.render_text_inset_x,
                      mouse.y - fr.y - cmp.computed_padd[Axis::top] +
                          s.scroll_offset_y};
 }
@@ -266,6 +268,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   // run. area_config.line_height is already refreshed in init_state above.
   state.render_font_name = font_name;
   state.render_font_size = resolved_font_size;
+  const Vector2Type text_inset = resolve_text_inset(ctx.theme, config.text_inset);
+  state.render_text_inset_x = text_inset.x;
 
   // Wrap through the same primitive both renderers use, so an edited line
   // breaks exactly where a drawn one does. Without a font manager (headless)
@@ -281,11 +285,11 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   const uint64_t measure_key = TextMeasureCache::compute_hash(
       std::format("{}", measure_memo::generation()), font_name,
       resolved_font_size, 1.f);
-  // The 6px horizontal padding each side is already out of viewport_width.
-  const float wrap_width = (config.text_area_word_wrap &&
-                            !config.text_area_single_line)
-                               ? viewport_width
-                               : 0.f;
+  // Viewport excludes padding, but not the inset inside each line div.
+  const float wrap_width =
+      (config.text_area_word_wrap && !config.text_area_single_line)
+          ? std::max(0.f, viewport_width - 2.f * text_inset.x)
+          : 0.f;
   state.layout_cache.rebuild(display_text, wrap_width, line_height,
                              line_width, measure_key);
   const auto &vlines = state.layout_cache.lines();
@@ -359,6 +363,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   const bool show_placeholder =
       display_text.empty() && !config.placeholder.empty();
 
+  const float field_scale = resolved_scale(field_cmp, ctx.theme);
   // Render each visible line as a separate div with fixed height
   // This prevents auto-scaling which would make text fill the entire container
   for (size_t i = first_visible_line;
@@ -370,16 +375,15 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         placeholder_row ? config.placeholder
                         : (row.empty() ? " " : row); // Space prevents zero-height
 
-    const float row_scale =
-        field_cmp.resolved_scaling_mode == ScalingMode::Adaptive
-            ? ctx.theme.ui_scale
-            : 1.f;
+    ComponentConfig line_config;
+    if (config.text_inset.has_value())
+      line_config.with_text_inset(config.text_inset->x, config.text_inset->y);
     div(ctx, mk(field_entity, static_cast<int>(line_idx)),
-        ComponentConfig{}
+        line_config
             .with_label(line_text)
             .with_scaling_mode(field_cmp.resolved_scaling_mode)
             .with_size(ComponentSize{percent(1.f),
-                                     pixels(line_height / row_scale)})
+                                     pixels(line_height / field_scale)})
             .with_font(config.font_name == UIComponent::UNSET_FONT
                            ? UIComponent::DEFAULT_FONT
                            : config.font_name,
@@ -390,19 +394,15 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                                         : config.custom_text_color.value_or(
                                               ctx.theme.font))
             .with_alignment(TextAlignment::Left)
-            .with_translate(0.f, -std::fmod(state.scroll_offset_y, line_height))
+            .with_translate(0.f, -std::fmod(state.scroll_offset_y, line_height) /
+                                     field_scale)
             .with_skip_tabbing(true)
             .with_render_layer(config.render_layer + 2)
             .with_debug_name(placeholder_row ? "text_area_placeholder"
                                              : "text_area_line"));
   }
 
-  // Selection highlight: one band per visual row the range touches, so a
-  // selection across a wrapped paragraph reads as a block rather than a
-  // single rect spanning rows it does not cover.
   if (state.is_focused && state.has_selection()) {
-    const float pad_l = field_cmp.computed_padd[Axis::left];
-    const float pad_t = field_cmp.computed_padd[Axis::top];
     // Distinct translucent tint rather than theme.accent, which can equal the
     // text colour and make the selected text unreadable.
     const Color sel_color{70, 130, 220, 110};
@@ -410,73 +410,64 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
     for (const RectangleType &r : selection_rects(
              state.layout_cache, display_text, state.selection_start(),
              state.selection_end(),
-             Vector2Type{pad_l, pad_t - state.scroll_offset_y}, line_height,
+             Vector2Type{text_inset.x, -state.scroll_offset_y}, line_height,
              line_width)) {
       // Rows scrolled out of the viewport are skipped rather than clamped, so
       // a partially-scrolled selection does not smear along the top edge.
-      if (r.y + r.height <= pad_t || r.y >= pad_t + viewport_height)
+      if (r.y + r.height <= 0.f || r.y >= viewport_height)
         continue;
-      div(ctx, mk(field_entity, sel_key++),
-          ComponentConfig()
-              .with_size(ComponentSize(pixels(std::max(r.width, 2.f)),
-                                       pixels(r.height)))
-              .with_custom_background(sel_color)
-              .with_corner_radius(0)
-              .with_absolute_position()
-              .with_translate(r.x, r.y)
-              .with_skip_tabbing(true)
-              .with_skip_grid_snap()
-              .with_debug_name("text_area_selection")
-              .with_render_layer(config.render_layer + 5));
+      auto &band = div(ctx, mk(field_entity, sel_key++),
+                       ComponentConfig()
+                           .with_scaling_mode(field_cmp.resolved_scaling_mode)
+                           .with_custom_background(sel_color)
+                           .with_corner_radius(0)
+                           .with_absolute_position()
+                           .with_skip_tabbing(true)
+                           .with_skip_grid_snap()
+                           .with_debug_name("text_area_selection")
+                           .with_render_layer(config.render_layer + 5))
+                       .ent();
+      place_resolved(band,
+                     RectangleType{r.x, r.y, std::max(r.width, 2.f * field_scale),
+                                   r.height},
+                     field_scale);
     }
   }
 
-  // Render cursor when focused
   if (state.is_focused) {
-    bool show_cursor = update_blink(state, ctx.dt > 0.f ? ctx.dt : (1.f / 60.f));
-
-    // Use computed padding for positioning
-    float pad_left = field_cmp.computed_padd[Axis::left];
-    float pad_top = field_cmp.computed_padd[Axis::top];
-
-    float cursor_x = pad_left;
-    float cursor_height = std::max(line_height * 0.8f, 12.f);
-
-    // Measured through the same line_width the wrap used, so the caret lands
-    // on the break the text actually took.
+    const bool show_cursor =
+        update_blink(state, ctx.dt > 0.f ? ctx.dt : (1.f / 60.f));
+    const float cursor_height =
+        std::max(line_height * 0.8f, 12.f * field_scale);
+    float cursor_x = text_inset.x;
+    // Same line_width as the wrap; no right-edge clamp, the field clips.
     if (cursor_row >= first_visible_line) {
       const std::string row_text =
           state.layout_cache.line_text(display_text, cursor_row);
       cursor_x += line_width(std::string_view(row_text).substr(
           0, std::min(cursor_col, row_text.size())));
     }
-
-    // Calculate cursor Y position based on row
-    float cursor_y =
-        pad_top +
-        static_cast<float>(cursor_row) * line_height - state.scroll_offset_y +
-        (line_height - cursor_height) / 2.f;
-
-    constexpr float CURSOR_WIDTH = 2.0f;
-    float field_width = field_cmp.computed[Axis::X];
-    float pad_right = field_cmp.computed_padd[Axis::right];
-    cursor_x = std::min(cursor_x, field_width - pad_right - CURSOR_WIDTH);
-
-    // Only render cursor if visible in viewport
+    const float cursor_y = static_cast<float>(cursor_row) * line_height -
+                           state.scroll_offset_y +
+                           (line_height - cursor_height) / 2.f;
     if (cursor_row >= first_visible_line &&
         cursor_row < first_visible_line + visible_line_count) {
-      div(ctx, mk(field_entity, 1000),
-          ComponentConfig()
-              .with_size(ComponentSize(pixels(CURSOR_WIDTH), pixels(cursor_height)))
-              .with_custom_background(
-                  config.custom_text_color.value_or(ctx.theme.font))
-              .with_corner_radius(0)
-              .with_absolute_position()
-              .with_translate(cursor_x, cursor_y)
-              .with_opacity(show_cursor ? 1.0f : 0.0f)
-              .with_skip_tabbing(true)
-              .with_debug_name("text_area_cursor")
-              .with_render_layer(config.render_layer + 10));
+      auto &caret = div(ctx, mk(field_entity, 1000),
+                        ComponentConfig()
+                            .with_scaling_mode(field_cmp.resolved_scaling_mode)
+                            .with_custom_background(
+                                config.custom_text_color.value_or(ctx.theme.font))
+                            .with_corner_radius(0)
+                            .with_absolute_position()
+                            .with_opacity(show_cursor ? 1.0f : 0.0f)
+                            .with_skip_tabbing(true)
+                            .with_debug_name("text_area_cursor")
+                            .with_render_layer(config.render_layer + 10))
+                        .ent();
+      place_resolved(caret,
+                     RectangleType{cursor_x, cursor_y, 2.f * field_scale,
+                                   cursor_height},
+                     field_scale);
     }
   }
 
