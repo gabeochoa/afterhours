@@ -4,13 +4,15 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <span>
 #include <vector>
+
+#include "../random_engine.h"
 
 namespace afterhours::synth {
 
 constexpr int SAMPLE_RATE = 44100;
-constexpr float PI_F = 3.14159265358979323846f;
 
 // C-major pentatonic, C5 up to C6.
 inline constexpr std::array<float, 6> PENTATONIC = {
@@ -33,7 +35,7 @@ inline std::vector<float> tone(float freq, float seconds, float decay = 25.f,
   std::vector<float> out(frames);
   for (size_t i = 0; i < frames; ++i) {
     const float t = static_cast<float>(i) / static_cast<float>(sample_rate);
-    out[i] = std::sin(2.f * PI_F * freq * t) * std::exp(-t * decay) * 0.4f;
+    out[i] = std::sin(2.f * std::numbers::pi_v<float> * freq * t) * std::exp(-t * decay) * 0.4f;
   }
   return out;
 }
@@ -49,8 +51,8 @@ inline std::vector<float> pluck(float freq, float seconds = 0.4f,
     const float env =
         std::exp(-t * 9.f) *
         std::min(1.f, static_cast<float>(i) / (sample_rate * 0.005f));
-    const float phase = 2.f * PI_F * freq * t;
-    const float triangle = 2.f / PI_F * std::asin(std::sin(phase));
+    const float phase = 2.f * std::numbers::pi_v<float> * freq * t;
+    const float triangle = 2.f / std::numbers::pi_v<float> * std::asin(std::sin(phase));
     out[i] = (std::sin(phase) * 0.7f + triangle * 0.3f) * env * 0.5f;
   }
   return out;
@@ -67,15 +69,13 @@ inline std::vector<float> noise_burst(float seconds = 0.09f,
   const float amount =
       std::isfinite(smoothing) ? std::clamp(smoothing, 0.f, 1.f) : 0.25f;
   std::vector<float> out(frames);
-  std::uint32_t state = seed ? seed : 22222u;
+  RNGStream rng(seed ? seed : 22222u);
   float low = 0.f;
   for (size_t i = 0; i < frames; ++i) {
-    state = state * 1664525u + 1013904223u;
-    const float noise =
-        static_cast<float>(state >> 9) / 4194304.f - 1.f;
+    const float noise = rng.get_float(-1.f, 1.f);
     low += amount * (noise - low);
     const float t = static_cast<float>(i) / static_cast<float>(frames);
-    out[i] = low * std::sin(t * PI_F) * 0.5f;
+    out[i] = low * std::sin(t * std::numbers::pi_v<float>) * 0.5f;
   }
   return out;
 }
@@ -102,7 +102,7 @@ inline std::vector<float> melody(std::span<const Note> notes, float seconds,
       const float t =
           static_cast<float>(i - start) / static_cast<float>(sample_rate);
       const float env = std::exp(-t * decay) * std::min(1.f, t / 0.01f);
-      out[i] += std::sin(2.f * PI_F * note.freq * t) * env * gain;
+      out[i] += std::sin(2.f * std::numbers::pi_v<float> * note.freq * t) * env * gain;
     }
   }
   if (!any)
