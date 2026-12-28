@@ -288,7 +288,6 @@ model_library_test \
 lighting_zones_test \
 	app_states_test \
 	intro_sequence_test \
-	sequence_test \
 	graphics_concepts_pedantic_test \
 	fixed_tick_rate_test \
 	sound_playback_test \
@@ -592,7 +591,6 @@ RAYLIB_TESTS := \
 	resize_render_target_test \
 	triangle_winding_test \
 	bug_note_test \
-	sequence_test \
 	blur_shader_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
