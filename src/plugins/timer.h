@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <utility>
 
 #include "../core/base_component.h"
 #include "../ecs.h"
@@ -11,6 +12,18 @@
 namespace afterhours {
 
 struct timer : developer::Plugin {
+private:
+  // Whole periods in `current`, recorded as pending; overshoot carries.
+  static int record_periodic_fires(float &current, float period, int &pending) {
+    if (current < period)
+      return 0;
+    const int fires = static_cast<int>(current / period);
+    current -= static_cast<float>(fires) * period;
+    pending += fires;
+    return fires;
+  }
+
+public:
   // Component for entities with timers/cooldowns
   struct HasTimer : BaseComponent {
     float reset_time = 0.0f;
@@ -50,11 +63,7 @@ struct timer : developer::Plugin {
 
     [[nodiscard]] int pending_fires() const { return pending; }
 
-    int consume_fires() {
-      const int fires = pending;
-      pending = 0;
-      return fires;
-    }
+    int consume_fires() { return std::exchange(pending, 0); }
 
     void add_time(float delta) {
       if (!paused) {
@@ -78,12 +87,7 @@ struct timer : developer::Plugin {
         pending += 1;
         return 1;
       }
-      if (current_time < reset_time)
-        return 0;
-      const int fires = static_cast<int>(current_time / reset_time);
-      current_time -= static_cast<float>(fires) * reset_time;
-      pending += fires;
-      return fires;
+      return record_periodic_fires(current_time, reset_time, pending);
     }
 
     // Manual: report this call's fire instead of leaving it pending.
@@ -107,11 +111,7 @@ struct timer : developer::Plugin {
 
     [[nodiscard]] int pending_fires() const { return pending; }
 
-    int consume_fires() {
-      const int fires = pending;
-      pending = 0;
-      return fires;
-    }
+    int consume_fires() { return std::exchange(pending, 0); }
 
     // Record every fire for consume_fires(), carrying overshoot.
     int advance(float dt) {
@@ -121,12 +121,7 @@ struct timer : developer::Plugin {
         pending += 1;
         return 1;
       }
-      if (current < reset)
-        return 0;
-      const int fires = static_cast<int>(current / reset);
-      current -= static_cast<float>(fires) * reset;
-      pending += fires;
-      return fires;
+      return record_periodic_fires(current, reset, pending);
     }
 
     // Manual only: also running the update system advances it twice a frame.
