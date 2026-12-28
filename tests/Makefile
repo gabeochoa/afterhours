@@ -320,6 +320,7 @@ lighting_zones_test \
 	c_api_graphics_test \
 	c_api_assets_test \
 	c_api_audio_test \
+	c_api_build_recipe_test \
 	files_atomic_write_test \
 	files_file_group_test \
 	files_confined_path_test \
@@ -652,6 +653,7 @@ RAYLIB_TESTS := \
 	c_api_graphics_test \
 	c_api_assets_test \
 	c_api_audio_test \
+	c_api_build_recipe_test \
 	time_scale_substeps_test \
 	audio_lifecycle_test \
 	sound_playback_test \
@@ -767,6 +769,16 @@ $(OUT)/c_api_audio_consumer.o: c_api_audio_consumer.c ../src/afterhours_c.h
 	$(CC) -std=c11 -Wall -Wextra -Wpedantic -Werror -g -c $< -o $@
 
 $(OUT)/c_api_audio_test: $(AH_C_OBJ) $(OUT)/c_api_audio_consumer.o
+
+AH_C_LIB := $(OUT)/libafterhours_c.a
+$(AH_C_LIB): $(AH_C_OBJ)
+	$(AR) rcs $@ $^
+
+$(OUT)/c_api_build_consumer.o: c_api_build_consumer.c ../src/afterhours_c.h
+	$(CC) -std=c11 -Wall -Wextra -Wpedantic -Werror -g -c $< -o $@
+
+$(OUT)/c_api_build_recipe_test: c_api_build_recipe_test.cpp $(AH_C_LIB) $(OUT)/c_api_build_consumer.o
+	$(CXX) $(CXXFLAGS_T) -DAH_C_ARCHIVE_PATH='"$(AH_C_LIB)"' $(DEPFLAGS) $(INCLUDES_T) c_api_build_recipe_test.cpp $(OUT)/c_api_build_consumer.o $(AH_C_LIB) $(LDFLAGS_T) -o $@
 
 YYJSON_OBJ := $(OUT)/yyjson.o
 $(YYJSON_OBJ): ../vendor/yyjson/yyjson.c ../vendor/yyjson/yyjson.h
