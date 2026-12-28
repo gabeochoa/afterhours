@@ -61,9 +61,9 @@ supply optional FPS, p99 and top entries through `set_provider(...)`; explicitly
 `dump_profile --json`, `reset_profile`, `expect_fps_above <fps>` and
 `expect_p99_below <ms>`. `--json` logs one single-line JSON object with the
 full builtin-collector snapshot (frames, fps, percentiles, per-system
-mean/average/recent/peak/last/calls, counters) for machine consumers; a
-snapshot-diff tool is deliberately deferred. `reset_profile` clears
-frames/systems/counters while recording continues, so the next dump covers
+mean/average/recent/peak/last/calls, counters) for machine consumers;
+`--json PATH` writes a file, and `tools/profile_diff.py` diffs two.
+`reset_profile` clears frames/systems/counters while recording continues, so the next dump covers
 only the window after it. Missing metrics must stay unavailable.
 `tools/sample_to_collapsed.py` converts macOS sample output.
 

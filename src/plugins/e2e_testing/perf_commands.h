@@ -4,6 +4,8 @@
 #include <utility>
 #include <map>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <format>
 #include <sstream>
 
@@ -148,11 +150,23 @@ struct HandleDumpProfileCommand : System<PendingE2ECommand> {
         if (cmd.is_consumed() || !cmd.is("dump_profile")) return;
 
         bool want_json = false;
+        std::string json_path;
         int count = 20;
         bool count_seen = false;
         for (std::size_t i = 0; i < cmd.args.size(); ++i) {
             const std::string &arg = cmd.args[i];
-            if (arg == "--json") { want_json = true; continue; }
+            if (arg == "--json") {
+                want_json = true;
+                if (i + 1 < cmd.args.size() &&
+                    !cmd.args[i + 1].starts_with("--"))
+                    json_path = cmd.args[++i];
+                continue;
+            }
+            if (arg.starts_with("--json=")) {
+                want_json = true;
+                json_path = arg.substr(7);
+                continue;
+            }
             if (arg.size() > 2 && arg[0] == '-' && arg[1] == '-') {
                 cmd.fail("dump_profile: unknown flag '" + arg + "'");
                 return;
@@ -175,7 +189,22 @@ struct HandleDumpProfileCommand : System<PendingE2ECommand> {
                          "(enable the builtin profile first)");
                 return;
             }
-            log_info("{}", snapshot_json(snapshot));
+            const std::string text = snapshot_json(snapshot);
+            if (json_path.empty()) {
+                log_info("{}", text);
+            } else {
+                const std::filesystem::path path(json_path);
+                std::error_code ec;
+                if (path.has_parent_path())
+                    std::filesystem::create_directories(path.parent_path(), ec);
+                std::ofstream out(path);
+                out << text << '\n';
+                if (!out) {
+                    cmd.fail("dump_profile --json: cannot write '" + json_path + "'");
+                    return;
+                }
+                log_info("dump_profile: wrote {}", json_path);
+            }
             cmd.consume();
             return;
         }
