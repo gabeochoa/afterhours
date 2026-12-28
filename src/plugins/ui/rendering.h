@@ -129,13 +129,13 @@ static inline RectangleType fill_rect_for(const Entity &entity,
     }
     return 0.f;
   };
-  const float left = side(inset->left, draw_rect.width, screen_width);
-  const float right = side(inset->right, draw_rect.width, screen_width);
-  const float top = side(inset->top, draw_rect.height, screen_height);
-  const float bottom = side(inset->bottom, draw_rect.height, screen_height);
-  return {draw_rect.x + left, draw_rect.y + top,
-          std::max(0.f, draw_rect.width - left - right),
-          std::max(0.f, draw_rect.height - top - bottom)};
+  return rect::pad(draw_rect,
+                   {.top = side(inset->top, draw_rect.height, screen_height),
+                    .left = side(inset->left, draw_rect.width, screen_width),
+                    .bottom =
+                        side(inset->bottom, draw_rect.height, screen_height),
+                    .right =
+                        side(inset->right, draw_rect.width, screen_width)});
 }
 
 static inline float roundness_for(const Entity &entity, RectangleType rect) {
