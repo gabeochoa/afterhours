@@ -585,11 +585,10 @@ struct RaylibPlatformAPI {
     return raylib::GetFrameTime();
   }
   static float get_fps() {
-    // GetFPS() only for windowed loops that never call end_frame().
-    if (const auto fps = measured_fps())
-      return *fps;
-    if (raylib_backend::raylib_is_headless())
-      return 0.f;
+    if (raylib_backend::raylib_is_headless()) {
+      const float dt = get_frame_time();
+      return dt > 0.f ? 1.f / dt : 0.f;
+    }
     return static_cast<float>(raylib::GetFPS());
   }
   static double get_time() {

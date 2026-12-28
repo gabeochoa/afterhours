@@ -2,14 +2,12 @@
 
 #include "config.h"
 #include "frame_loop.h"
-#include "frame_rate_stats.h"
 #include "mouse_edges.h"
 #include <cmath>
 #include <concepts>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <optional>
 #include <string>
 #include <utility>
 
@@ -433,11 +431,6 @@ inline int &frame_count() {
   return count;
 }
 
-inline FrameRateStats &frame_rate_stats() {
-  static FrameRateStats stats;
-  return stats;
-}
-
 inline RenderTextureType &dummy_texture() {
   static RenderTextureType tex{};
   return tex;
@@ -447,7 +440,6 @@ inline RenderTextureType &dummy_texture() {
 
 inline bool init(const Config &cfg) {
   detail::frame_count() = 0;
-  detail::frame_rate_stats().reset();
   auto &backend = get_backend();
   if (backend.init) {
     return backend.init(cfg);
@@ -497,9 +489,6 @@ inline void end_frame() {
   if (backend.end_frame) {
     backend.end_frame();
   }
-  // Reported dt, not wall clock: headless fps is frames per simulated second.
-  if (backend.get_delta_time)
-    detail::frame_rate_stats().add(backend.get_delta_time());
   detail::frame_count()++;
   auto &state = detail::auto_capture_state();
   if (state.enabled && state.interval > 0) {
@@ -549,18 +538,6 @@ inline bool is_headless() {
 }
 
 inline int get_frame_count() { return detail::frame_count(); }
-
-// Empty until a positive-dt frame ends, and for loops that never call end_frame().
-inline std::optional<float> measured_fps() {
-  const auto &stats = detail::frame_rate_stats();
-  if (!stats.has_frames())
-    return std::nullopt;
-  return stats.fps();
-}
-
-inline const FrameRateStats &frame_rate_stats() {
-  return detail::frame_rate_stats();
-}
 
 inline std::uint64_t &context_epoch() {
   static std::uint64_t epoch = 0;

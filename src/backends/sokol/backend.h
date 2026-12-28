@@ -1003,10 +1003,6 @@ struct MetalPlatformAPI {
     return static_cast<float>(metal_detail::g_frame_dt);
   }
   static float get_fps() {
-    if (const auto fps = measured_fps())
-      return *fps;
-    if (metal_detail::g_headless)
-      return 0.0f;
     float dt = get_frame_time();
     return dt > 0.0f ? 1.0f / dt : 0.0f;
   }

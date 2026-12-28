@@ -44,7 +44,8 @@ inline PerfProvider &provider() {
 // Headless this is the configured step, not host speed; p99 is wall clock.
 inline std::optional<float> current_fps() {
     if (provider().get_fps) return provider().get_fps();
-    return graphics::measured_fps();
+    const float dt = graphics::get_delta_time();
+    return dt > 0.f ? std::optional<float>(1.f / dt) : std::nullopt;
 }
 
 inline void set_provider(PerfProvider p) {
@@ -189,7 +190,7 @@ struct HandleDumpProfileCommand : System<PendingE2ECommand> {
         if (!p.top_entries) {
             const std::optional<float> fps = current_fps();
             if (!fps) {
-                cmd.fail("dump_profile unavailable: no frames recorded yet "
+                cmd.fail("dump_profile unavailable: no frame time yet "
                          "and no perf provider configured");
                 return;
             }
@@ -245,7 +246,7 @@ struct HandleExpectFpsAboveCommand : System<PendingE2ECommand> {
 
         std::optional<float> fps = current_fps();
         if (!fps) {
-            cmd.fail("expect_fps_above unavailable: no frames recorded yet");
+            cmd.fail("expect_fps_above unavailable: no frame time yet");
             return;
         }
 
