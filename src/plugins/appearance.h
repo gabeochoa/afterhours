@@ -80,17 +80,9 @@ inline bool publish_appearance_change(Appearance next) {
   return true;
 }
 
-inline bool handle_appearance_notification() {
-  return publish_appearance_change(appearance());
-}
-
 #if defined(__APPLE__)
-// Typo fails silently.
-inline constexpr const char *kAppearanceNotification =
-    "AppleInterfaceThemeChangedNotification";
-
 inline void appearance_notification_imp(id, SEL, id) {
-  handle_appearance_notification();
+  publish_appearance_change(appearance());
 }
 #endif
 
@@ -107,7 +99,8 @@ inline bool install_appearance_observer() {
 
   const Class ns_object = objc_getClass("NSObject");
   const id center_class = (id)objc_getClass("NSDistributedNotificationCenter");
-  const id name = detail::ns_string(detail::kAppearanceNotification);
+  const id name =
+      detail::ns_string("AppleInterfaceThemeChangedNotification");
   if (!ns_object || !center_class || !name) return false;
   const id center =
       ((IdSend)objc_msgSend)(center_class, sel_registerName("defaultCenter"));

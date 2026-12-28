@@ -90,7 +90,7 @@ int main() {
         "installing again leaves the one observer in place");
 
   // No distributed post: broadcasts to login session.
-  check(!os::detail::handle_appearance_notification() &&
+  check(!os::detail::publish_appearance_change(os::appearance()) &&
             events::take().empty(),
         "a notification with no flip behind it stays quiet, which is what an "
         "accent-colour change looks like");
@@ -119,7 +119,7 @@ int main() {
   check(!os::install_appearance_observer() && events::take().empty() &&
             !frame_loop::frame_requested(),
         "and installing there stays a quiet no-op");
-  check(!os::detail::handle_appearance_notification() &&
+  check(!os::detail::publish_appearance_change(os::appearance()) &&
             events::take().empty(),
         "the handler publishes nothing where the query is unknown");
 #endif
