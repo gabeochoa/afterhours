@@ -39,8 +39,6 @@ struct toast : developer::Plugin {
         float enter_seconds = 0.25f;
         float exit_seconds = 0.20f;
         float slide_px = 24.f;
-        float swipe_threshold = 0.35f; // fraction of width
-        float swipe_velocity_px_s = 600.f;
     };
     static inline std::optional<Motion> MOTION;
 
@@ -49,7 +47,6 @@ struct toast : developer::Plugin {
         bool pinned = false;
         bool swipe_dismiss = false; // implies Motion{}
         bool length_scaled_duration = false;
-        float seconds_per_word = 0.35f;
         std::optional<Motion> motion;
         Color custom_color = {100, 100, 100, 255};
     };
@@ -156,7 +153,6 @@ struct toast : developer::Plugin {
             dismissed = true;
             begin_exit();
         }
-        void pin(bool on = true) { pinned = on; }
 
         void advance(float dt) {
             if (phase == Phase::Finished) return;
@@ -230,8 +226,7 @@ struct toast : developer::Plugin {
                 if (!space && !in_word) words++;
                 in_word = !space;
             }
-            return std::max(floor, float(words) *
-                                       std::max(opts.seconds_per_word, 0.f));
+            return std::max(floor, float(words) * 0.35f);
         }
         static void apply_options(Toast &t, const Options &opts) {
             t.pinned = t.pinned || opts.pinned;
@@ -567,11 +562,10 @@ struct toast : developer::Plugin {
                         if (t.dragging && mouse.just_released) {
                             t.dragging = false;
                             const float off = t.swipe_track.value();
-                            const float line = std::max(
-                                t.motion_cfg->swipe_threshold, 0.f) * toast_width;
+                            const float line = 0.35f * toast_width;
                             const bool flicked =
                                 std::fabs(t.drag_velocity) >=
-                                    t.motion_cfg->swipe_velocity_px_s &&
+                                    600.f &&
                                 ((off > 0.f) == (t.drag_velocity > 0.f)) &&
                                 std::fabs(off) > 6.f;
                             if (std::fabs(off) >= line || flicked) {
