@@ -66,6 +66,7 @@ ALL_TESTS := \
 	offscreen_layer_test \
 	subtree_texture_test \
 	rounded_clip_test \
+	backdrop_blur_test \
 	window_events_test \
 	text_input_no_host_enum_test \
 	scroll_logical_anchor_test \
@@ -501,6 +502,7 @@ ALL_TESTS += sokol_low_level_draw_test
 ALL_TESTS += sokol_vao_test
 ALL_TESTS += sokol_rounded_outline_mask_test
 ALL_TESTS += sokol_rounded_clip_test
+ALL_TESTS += sokol_backdrop_blur_test
 # Own process: the Metal backend cannot be re-initialised, so this cannot be a
 # section of sokol_blend_test.
 ALL_TESTS += sokol_hidpi_test
@@ -571,6 +573,7 @@ RAYLIB_TESTS := \
 	offscreen_layer_test \
 	subtree_texture_test \
 	rounded_clip_test \
+	backdrop_blur_test \
 	clipboard_test \
 	mk_cost_test \
 	capture_perf_test \
@@ -846,6 +849,11 @@ $(OUT)/sokol_rounded_clip_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_rounded_clip_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_rounded_clip_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_rounded_clip_test: ../src/rounded_clip.h ../src/plugins/ui/rendering.h ../src/plugins/ui/render_primitives.h
+$(OUT)/backdrop_blur_test: ../src/plugins/files.cpp
+$(OUT)/sokol_backdrop_blur_test: ../examples/web/sokol_impl.cc ../src/plugins/files.cpp
+$(OUT)/sokol_backdrop_blur_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_backdrop_blur_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_backdrop_blur_test: ../src/backdrop_blur.h ../src/plugins/ui/rendering.h ../src/plugins/ui/render_primitives.h
 $(OUT)/sokol_hidpi_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_hidpi_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_hidpi_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
