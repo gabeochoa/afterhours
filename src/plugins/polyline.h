@@ -137,6 +137,13 @@ inline void draw_chevron_in_rect(RectangleType bounds,
   draw_chevron(chevron_points_in_rect(bounds, direction), thickness, color);
 }
 
+// Check mark inside a square at (x, y); tip is the joint.
+inline ChevronPoints check_mark_points(float x, float y, float size) {
+  return {{x + size * .20f, y + size * .50f},
+          {x + size * .43f, y + size * .73f},
+          {x + size * .82f, y + size * .25f}};
+}
+
 // Evenly spaced points along the curve. A bezier sampler walks uniformly in t,
 // which is not uniform in screen distance, so points bunch where the curve is
 // tight and anything spaced along the result inherits that: dashes, arrowheads,

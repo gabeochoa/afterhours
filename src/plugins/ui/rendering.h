@@ -25,6 +25,7 @@
 #endif
 #include "../../memory/arena.h"
 #include "../input_system.h"
+#include "../polyline.h"
 #include "../texture_manager.h"
 #include "components.h"
 #include "context.h"
@@ -1198,9 +1199,7 @@ void render_checkbox_mark(RectangleType rect, const HasLabel &style,
   const float y = rect.y + (rect.height - size) * .5f;
   const auto color = colors::opacity_pct(
       mark.color.value_or(detail::resolve_label_color(style, theme)), opacity);
-  const Vector2Type start{x + size * .20f, y + size * .50f};
-  const Vector2Type joint{x + size * .43f, y + size * .73f};
-  const Vector2Type end{x + size * .82f, y + size * .25f};
+  const auto [start, joint, end] = polyline::check_mark_points(x, y, size);
   const float thickness = std::max(0.f, mark.thickness.value_or(size / 11.f));
   if (thickness <= 0.f) return;
   draw(start, joint, thickness, color);

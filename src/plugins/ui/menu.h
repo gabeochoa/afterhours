@@ -349,12 +349,10 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                 const float x = r.x + (r.width - size) * 0.5f;
                 const float y = r.y + (r.height - size) * 0.5f;
                 if (mark == MenuMark::Check) {
-                  afterhours::draw_line_ex({x + size * 0.20f, y + size * 0.50f},
-                                             {x + size * 0.43f, y + size * 0.73f},
-                                             thickness, mark_color);
-                  afterhours::draw_line_ex({x + size * 0.43f, y + size * 0.73f},
-                                             {x + size * 0.82f, y + size * 0.25f},
-                                             thickness, mark_color);
+                  const auto [start, joint, end] =
+                      polyline::check_mark_points(x, y, size);
+                  afterhours::draw_line_ex(start, joint, thickness, mark_color);
+                  afterhours::draw_line_ex(joint, end, thickness, mark_color);
                 } else {
                   afterhours::draw_circle_v(
                       {r.x + r.width * 0.5f, r.y + r.height * 0.5f},
