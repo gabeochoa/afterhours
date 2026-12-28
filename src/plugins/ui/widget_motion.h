@@ -158,7 +158,7 @@ inline void ensure_widget_tracks_advance() {
   register_ui_extension_system(
       [] { return std::make_unique<motion::AdvanceTracks>(); });
 }
-inline const bool kWidgetTracksAutoRegistered = [] {
+inline const bool WIDGET_TRACKS_AUTO_REGISTERED = [] {
   ensure_widget_tracks_advance();
   return true;
 }();

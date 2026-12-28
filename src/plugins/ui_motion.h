@@ -909,7 +909,7 @@ struct HasLayoutMotion : BaseComponent {
 };
 
 // Reserved so a caller's own rect tracks can't land on it.
-inline constexpr size_t kLayoutTrack = 0x464c4950u; // "FLIP"
+inline constexpr size_t LAYOUT_TRACK = 0x464c4950u; // "FLIP"
 
 struct SharedElement {
   RectangleType rect{};
@@ -969,7 +969,7 @@ inline void apply_layout_animations() {
     if (layout.width <= 0.f || layout.height <= 0.f)
       continue;
     auto &track = entity->addComponentIfMissing<motion::HasTracks>()
-                      .track<RectangleType>(kLayoutTrack);
+                      .track<RectangleType>(LAYOUT_TRACK);
     motion::Mode mode = state.cfg.mode;
     if (auto *sp = std::get_if<motion::Spring>(&mode);
         sp && sp->rest_delta == 0.f)
@@ -1143,9 +1143,9 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
                                std::pair{&r.props.translate_y, sh}}) {
         if (prop->from_size)
           prop->from = ui::resolve_to_pixels(*prop->from_size, dim, scaling,
-                                              uis, sh);
+                                              uis, sh, sw);
         if (prop->to_size)
-          prop->to = ui::resolve_to_pixels(*prop->to_size, dim, scaling, uis, sh);
+          prop->to = ui::resolve_to_pixels(*prop->to_size, dim, scaling, uis, sh, sw);
       }
   }
   MotionRests rests;
@@ -1264,7 +1264,7 @@ inline void ensure_bridge() {
 // Including this header is the registration. Before, a consumer that used
 // on_hover without calling register_bridge<TheirContext>() got tracks that
 // never advanced and no word about why.
-inline const bool kMotionBridgeAutoRegistered = [] {
+inline const bool MOTION_BRIDGE_AUTO_REGISTERED = [] {
   ensure_bridge();
   return true;
 }();

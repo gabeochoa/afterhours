@@ -1051,6 +1051,8 @@ struct modal : developer::Plugin {
             if (config.font_name &&
                 panel_config.font_name == UIComponent::UNSET_FONT)
                 panel_config.font_name = *config.font_name;
+            if (m.exiting())
+                panel_config.with_inert(); // leaving, so not clickable or readable
             panel_config.with_render_layer(config.render_layer);
             panel_config.render_layer_offset = 0;
             init_component(ctx, EntityParent{entity, config.panel ? parent : overlay_root},

@@ -311,6 +311,8 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
           .with_render_layer(config.render_layer + overlay::OVERLAY_BASE);
   if (bounded)
     list_config.with_overflow(Overflow::Scroll, Axis::Y);
+  if (exiting_frame)
+    list_config.with_inert(); // fading out isn't a thing to click or read
   auto list = tray(ctx, mk(entity), list_config);
   if (list.ent().template has<HasColor>())
     list.ent().template get<HasColor>().skip_hover_override = true;
@@ -625,18 +627,19 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   // menu_list for why its parent is the wrong thing to subtract.
   const RectangleType root_rect = entity.template get<UIComponent>().rect();
 
-  auto panel =
-      tray(ctx, mk(entity),
-           ComponentConfig::inherit_from(
-               config, config.debug_name.empty() ? "popover_panel"
-                                                 : config.debug_name)
-               .with_background(Theme::Usage::Surface)
-               .with_size(ComponentSize{pixels(width), pixels(height)})
-               .with_flex_direction(FlexDirection::Column)
-               .with_absolute_position(placed.x - root_rect.x,
-                                       placed.y - root_rect.y)
-               .with_render_layer(config.render_layer +
-                                  overlay::OVERLAY_BASE));
+  auto panel_config =
+      ComponentConfig::inherit_from(
+          config, config.debug_name.empty() ? "popover_panel"
+                                            : config.debug_name)
+          .with_background(Theme::Usage::Surface)
+          .with_size(ComponentSize{pixels(width), pixels(height)})
+          .with_flex_direction(FlexDirection::Column)
+          .with_absolute_position(placed.x - root_rect.x,
+                                  placed.y - root_rect.y)
+          .with_render_layer(config.render_layer + overlay::OVERLAY_BASE);
+  if (state.exiting)
+    panel_config.with_inert();
+  auto panel = tray(ctx, mk(entity), panel_config);
   if (panel.ent().template has<HasColor>())
     panel.ent().template get<HasColor>().skip_hover_override = true;
   detail::apply_presence(panel.ent(), state, anchor, placed, width, height);

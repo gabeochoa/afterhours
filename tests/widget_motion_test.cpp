@@ -987,4 +987,109 @@ TEST(an_arrow_click_slides_the_stepper_exactly_once) {
   CHECK(opacity_of(*labels) == 1.f);
 }
 
+TEST(a_styled_animated_dropdown_has_one_chevron_that_turns) {
+  ImmTestHarness h;
+  std::vector<std::string> options{"Harbour", "Open sea"};
+  size_t selected = 0;
+  auto emit = [&] {
+    return dropdown(h.context(), mk(h.root(), 0), options, selected,
+                    ComponentConfig{}
+                        .with_size({pixels(280), pixels(54)})
+                        .with_debug_name_prefix("view")
+                        .with_widget_motion()
+                        .with_dropdown_chevron(ChevronStyle{
+                            .size = 18,
+                            .thickness = 3,
+                            .color = Color{216, 164, 65, 255},
+                            .inset = 16}));
+  };
+  h.begin_frame();
+  auto holder = emit();
+  h.layout_only();
+  int chevrons = 0;
+  for (const auto &e : h.coll.get_entities())
+    if (e && e->has<UIComponentDebug>() &&
+        e->get<UIComponentDebug>().name() == "view/dropdown_chevron")
+      chevrons++;
+  CHECK(chevrons == 1);
+  Entity *chevron = ent(h, "view/dropdown_chevron");
+  CHECK(chevron && ent(h, "view/dropdown_value"));
+  if (!chevron)
+    return;
+  CHECK_APPROX(chevron->get<UIComponent>().rect().width, 18.f);
+  holder.ent().get<HasDropdownState>().on = true;
+  h.begin_frame();
+  emit();
+  advance(h, 1.f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK_APPROX(rotation_of(*chevron), 180.f);
+}
+
+TEST(animated_named_parts_keep_their_style) {
+  ImmTestHarness h;
+  bool value = false;
+  auto emit_box = [&] {
+    return checkbox(h.context(), mk(h.root(), 0), value,
+                    ComponentConfig{}
+                        .with_size({pixels(48), pixels(48)})
+                        .with_widget_motion()
+                        .with_checkbox_mark_style(CheckboxMarkStyle{
+                            .size_fraction = 0.7f,
+                            .thickness = 4.f,
+                            .color = Color{9, 200, 90, 255}}));
+  };
+  h.begin_frame();
+  auto row = emit_box();
+  h.layout_only();
+  value = true;
+  h.begin_frame();
+  emit_box();
+  advance(h, 0.06f);
+  h.begin_frame();
+  emit_box();
+  h.layout_only();
+  Entity &box = checkbox_indicator(row.ent());
+  CHECK(box.has<HasCheckboxMark>());
+  if (box.has<HasCheckboxMark>()) {
+    const auto &mark = box.get<HasCheckboxMark>();
+    CHECK(mark.progress > 0.1f && mark.progress < 0.95f);
+    CHECK_APPROX(mark.size_fraction, 0.7f);
+    CHECK(mark.thickness && *mark.thickness == 4.f);
+    CHECK(mark.color && mark.color->g == 200);
+  }
+
+  size_t selected = 0;
+  radio_group(h.context(), mk(h.root(), 1),
+              std::array<std::string_view, 2>{"Day", "Week"}, selected,
+              ComponentConfig{}
+                  .with_size({pixels(240), pixels(44)})
+                  .with_debug_name_prefix("when")
+                  .with_widget_motion()
+                  .with_radio_style(RadioStyle{.show_dash = false,
+                                               .dot = Color{9, 200, 90, 255}}));
+  h.layout_only();
+  CHECK(ent(h, "when/radio_dot_1") != nullptr);
+  CHECK(ent(h, "when/radio_dash_1") == nullptr);
+}
+
+TEST(an_explicit_toggle_style_keeps_its_pixels_in_a_row_target) {
+  ImmTestHarness h;
+  bool value = false;
+  toggle_switch(h.context(), mk(h.root(), 0), value,
+                ComponentConfig{}
+                    .with_size({pixels(300), pixels(28)})
+                    .with_label("Bluetooth")
+                    .with_toggle_row_target()
+                    .with_toggle_style(ToggleStyle{.track_width = 76,
+                                                   .track_height = 38,
+                                                   .padding = 5}));
+  h.layout_only();
+  // The harness screen is 600px tall, so the default track would scale
+  // down; a style the caller wrote in pixels doesn't.
+  CHECK_APPROX(h.find("toggle_track")->rect().width, 76.f);
+  CHECK_APPROX(h.find("toggle_track")->rect().height, 38.f);
+}
+
 int main() { return ui_test::run_registered_tests("widget motion tests"); }

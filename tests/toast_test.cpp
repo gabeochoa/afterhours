@@ -494,4 +494,60 @@ TEST(without_the_opt_in_nothing_about_a_toast_changed) {
   CHECK(notice.ent().get<toast::Toast>().is_expired());
 }
 
+TEST(the_queue_owns_the_dwell_and_the_toast_owns_the_motion) {
+  ui_test::ImmTestHarness h;
+  notifications::Queue queue(4); // more than toast::MAX_VISIBLE
+  std::vector<notifications::Id> ids;
+  for (int i = 0; i < 4; i++)
+    ids.push_back(queue.post("LAB", "Item " + std::to_string(i), 2.f));
+  toast::QueueRenderer renderer;
+  renderer.style = toast::ToastStyle{.render_layer = 123, .icon = ">>"};
+  renderer.motion = toast::Motion{};
+  renderer.sync(h.context(), queue);
+  EntityHelper::merge_entity_arrays();
+  for (auto id : ids)
+    CHECK(renderer.entity_for(id).has_value());
+  auto &entity = EntityHelper::getEntityForIDEnforce(*renderer.entity_for(ids[0]));
+  CHECK(entity.get<toast::Toast>().render_layer == 123);
+  CHECK(entity.get<toast::Toast>().message.starts_with(">> LAB:"));
+  CHECK_APPROX(entity.get<toast::Toast>().presence(), 0.f);
+  // Presence runs here; the dwell doesn't move until the queue says so.
+  step_toast(entity, 0.4f);
+  CHECK_APPROX(entity.get<toast::Toast>().presence(), 1.f);
+  CHECK_APPROX(entity.get<toast::Toast>().elapsed, 0.f);
+
+  queue.update(3.f);
+  renderer.sync(h.context(), queue);
+  CHECK(queue.empty());
+  CHECK(renderer.entity_for(ids[0]).has_value()); // still leaving
+  CHECK(entity.get<toast::Toast>().is_exiting());
+  step_toast(entity, 0.4f);
+  CHECK(entity.cleanup);
+  renderer.sync(h.context(), queue);
+  CHECK(!renderer.entity_for(ids[0]).has_value());
+}
+
+TEST(the_direct_cap_takes_neither_pinned_nor_queue_toasts) {
+  ui_test::ImmTestHarness h;
+  auto pinned = toast::send(h.context(), toast::Level::Warning, "Disk full",
+                            {.pinned = true,
+                             .style = {.render_layer = 124}});
+  CHECK(pinned.ent().get<toast::Toast>().render_layer == 124);
+  notifications::Queue queue(1);
+  const auto id = queue.post("COMMS", "Signal weak", 30.f);
+  toast::QueueRenderer renderer;
+  renderer.sync(h.context(), queue);
+  EntityHelper::merge_entity_arrays();
+  auto &queued = EntityHelper::getEntityForIDEnforce(*renderer.entity_for(id));
+  for (int i = 0; i < toast::MAX_VISIBLE + 2; i++) {
+    toast::send_info(h.context(), "Filler " + std::to_string(i), 30.f);
+    EntityHelper::merge_entity_arrays();
+  }
+  CHECK(!pinned.ent().cleanup);
+  CHECK(!queued.cleanup);
+  // A direct send doesn't steal the queue's entity by matching its label.
+  auto direct = toast::send_info(h.context(), queued.get<toast::Toast>().message, 30.f);
+  CHECK(direct.ent().id != queued.id);
+}
+
 int main() { return ui_test::run_registered_tests("toast"); }

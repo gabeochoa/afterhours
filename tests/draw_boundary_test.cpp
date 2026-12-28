@@ -300,4 +300,33 @@ TEST(an_empty_render_has_no_boundaries) {
   CHECK(BatchedRenderer::last_draw_boundaries().empty());
 }
 
+TEST(a_matrix_and_its_clip_mask_are_boundaries) {
+  Arena arena(Arena::DEFAULT_CAPACITY);
+  RenderCommandBuffer buffer(arena);
+  BatchedRenderer renderer;
+  FontManager fonts = fonts_with_default();
+  const Color c{255, 255, 255, 255};
+  const RectangleType rect{0, 0, 10, 10};
+  buffer.add_rectangle(rect, c, 0, 1);
+  buffer.add_transform_start(Transform2D::scaling(2.f, 2.f), 0, 2);
+  buffer.add_rectangle(rect, c, 0, 2);
+  buffer.add_rectangle(rect, c, 0, 3);
+  buffer.add_transform_end(0, 2);
+  const ClipMask mask{{0, 0, 5, 10}, 2.f};
+  buffer.add_transform_start(Transform2D{}, 0, 4, std::span<const ClipMask>(&mask, 1));
+  buffer.add_rectangle(rect, c, 0, 4);
+  buffer.add_transform_end(0, 4);
+  buffer.add_rectangle(rect, c, 0, 5);
+  renderer.render(buffer, fonts);
+  const auto &records = renderer.draw_boundaries();
+  CHECK(records.size() == 5);
+  if (records.size() != 5)
+    return;
+  CHECK(records[1].reasons == DrawBoundaryReason::Transform);
+  CHECK(records[2].same_state());
+  CHECK(has_reason(records[3].reasons, DrawBoundaryReason::Transform));
+  CHECK(has_reason(records[3].reasons, DrawBoundaryReason::Scissor));
+  CHECK(records[4].reasons == DrawBoundaryReason::Scissor);
+}
+
 int main() { return ui_test::run_registered_tests("draw boundaries"); }

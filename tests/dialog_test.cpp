@@ -784,4 +784,33 @@ TEST(without_the_opt_in_a_modal_still_only_fades) {
   CHECK_APPROX(dims.front(), panel.ent().get<HasOpacity>().value);
 }
 
+TEST(a_preset_dialog_keeps_its_parts_and_gets_the_overlay_motion) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  modal::detail::get_modal_root().modal_stack.clear();
+  bool open = true;
+  const auto dialog = DialogConfig{}
+      .with_debug_name_prefix("apply")
+      .with_anchor(ModalAnchor::Right)
+      .with_motion(motion::ease(0.6f, motion::ease_drawer()),
+                   motion::ease(0.6f, motion::ease_drawer()))
+      .with_overlay_motion();
+  auto emit = [&] {
+    return modal::confirm(h.context(), mk(h.root(), 0), open,
+                          "Apply changes?", "The ledger moves.",
+                          "Apply", "Cancel", dialog);
+  };
+  auto panel = emit();
+  advance_modal_tracks(h, 0.15f);
+  h.begin_frame(); emit(); h.layout_only();
+  CHECK(h.find("apply/modal") != nullptr);
+  CHECK(h.find("apply/dialog_message") != nullptr);
+  CHECK(h.find("apply/modal_backdrop") != nullptr);
+  CHECK(panel.ent().get<HasUIModifiers>().translate_x > 20.f);
+  CHECK_APPROX(panel.ent().get<HasOpacity>().value, 1.f);
+  advance_modal_tracks(h, 0.6f);
+  h.begin_frame(); emit(); h.layout_only();
+  CHECK(std::fabs(panel.ent().get<HasUIModifiers>().translate_x) < 1.f);
+}
+
 int main() { return ui_test::run_registered_tests("dialog tests"); }

@@ -1587,7 +1587,7 @@ private:
     std::string texture;
     std::array<float, 3> transform{0.f, 0.f, 0.f};
     Transform2D matrix{};
-    std::vector<std::vector<ClipMask>> masks;
+    std::vector<ClipMask> masks;
     bool opaque = false;
     std::optional<std::array<int, 4>> clip;
     std::uint64_t shader = 0;
@@ -1723,7 +1723,8 @@ private:
     Submission submission = current_submission;
     submission.clip = active_clip_;
     submission.matrix = active_transform();
-    submission.masks = active_masks_;
+    for (const auto &level : active_masks_)
+      submission.masks.insert(submission.masks.end(), level.begin(), level.end());
     submission.shader = active_shader_
                             ? static_cast<std::uint64_t>(active_shader_->id)
                             : 0;
@@ -1754,17 +1755,12 @@ private:
         const auto &a = submission.masks;
         const auto &b = before.masks;
         if (a.size() != b.size()) return true;
-        for (size_t i = 0; i < a.size(); ++i) {
-          if (a[i].size() != b[i].size()) return true;
-          for (size_t j = 0; j < a[i].size(); ++j) {
-            const auto &x = a[i][j];
-            const auto &y = b[i][j];
-            if (x.feather != y.feather || x.rect.x != y.rect.x ||
-                x.rect.y != y.rect.y || x.rect.width != y.rect.width ||
-                x.rect.height != y.rect.height)
-              return true;
-          }
-        }
+        for (size_t i = 0; i < a.size(); ++i)
+          if (a[i].feather != b[i].feather || a[i].rect.x != b[i].rect.x ||
+              a[i].rect.y != b[i].rect.y ||
+              a[i].rect.width != b[i].rect.width ||
+              a[i].rect.height != b[i].rect.height)
+            return true;
         return false;
       };
       // A feathered clip mask is still a clip, even though a shader

@@ -272,7 +272,7 @@ inline float toolbar_x_ending_before(float desired_x, float reserve_left,
                     std::max(desired_x, 0.f));
 }
 // How many tab-strip pixels are usable before header controls (F/x) start.
-inline constexpr float kHeaderControlsReserve = 80.f;
+inline constexpr float HEADER_CONTROLS_RESERVE = 80.f;
 
 // Chrome the caller may name, and the colours derived from their theme when
 // they do not. A workspace that shipped its own palette looked right in
@@ -412,7 +412,7 @@ template <typename Ctx> struct Workspace {
   int drop_tab_index = -1;  // insertion index for edge 10/11
   bool suppress_tab_click = false;
 
-  static constexpr float kToolbarWidth = 452.f;  // 5 buttons * 84 + 4 * 8
+  static constexpr float TOOLBAR_WIDTH = 452.f;  // 5 buttons * 84 + 4 * 8
 
   // Full workspace reset: layout is the caller's job (each app rebuilds its
   // own tree); this clears everything the workspace itself remembers so a
@@ -484,7 +484,7 @@ template <typename Ctx> struct Workspace {
     if (host->kind == Node::Kind::Leaf) {
       hits.push_back({host->panel, 0,
                       {sr.x + 6.f, sr.y + 4.f,
-                       std::max(sr.width - kHeaderControlsReserve - 6.f, 0.f),
+                       std::max(sr.width - HEADER_CONTROLS_RESERVE - 6.f, 0.f),
                        header_h - 8.f}});
       return hits;
     }
@@ -497,7 +497,7 @@ template <typename Ctx> struct Workspace {
       float tw = 26.f + static_cast<float>(title.size()) * 7.5f *
                             std::min(k, 1.f) +
                  18.f;
-      const float avail = sr.x + sr.width - kHeaderControlsReserve - tx;
+      const float avail = sr.x + sr.width - HEADER_CONTROLS_RESERVE - tx;
       if (avail < 40.f) break;
       tw = std::min(tw, avail);
       hits.push_back({pid, i, {tx, sr.y + 4.f, tw, header_h - 8.f}});
@@ -995,7 +995,7 @@ template <typename Ctx> struct Workspace {
       RectangleType header{sr.x, sr.y, sr.width, header_h};
       if (!inside(mpos, header)) continue;
       // let header buttons (right side) have their clicks
-      if (mpos.x > sr.x + sr.width - kHeaderControlsReserve) continue;
+      if (mpos.x > sr.x + sr.width - HEADER_CONTROLS_RESERVE) continue;
 
       Node *host = hosts.count(id) ? hosts[id] : nullptr;
       if (host && host->kind == Node::Kind::Tabs) {
@@ -1097,7 +1097,7 @@ template <typename Ctx> struct Workspace {
         if (!host) continue;
         RectangleType sr = to_screen(area, wr);
         RectangleType strip{sr.x, sr.y,
-                            std::max(sr.width - kHeaderControlsReserve, 0.f),
+                            std::max(sr.width - HEADER_CONTROLS_RESERVE, 0.f),
                             header_h};
         if (!inside(mpos, strip)) continue;
         auto hits = tab_strip_hits(host, sr, k, header_h);
@@ -1300,7 +1300,7 @@ template <typename Ctx> struct Workspace {
     using namespace ui::imm;
     const Chrome chrome = chrome_for(ctx.theme, style);
     const float scale = std::max(ui_scale, 0.1f);
-    const float toolbar_w = kToolbarWidth * scale;
+    const float toolbar_w = TOOLBAR_WIDTH * scale;
     const float bx0 = toolbar_x_ending_before(x, reserve_left, toolbar_w);
     auto mkbtn = [&](int id, float bx, const char *label, const char *name) {
       return button(ctx, mk(parent, 8000 + id),

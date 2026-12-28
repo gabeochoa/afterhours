@@ -171,4 +171,33 @@ TEST(an_empty_audit_is_not_a_clean_screen) {
   CHECK(report.scanned == report.elements.size());
 }
 
+TEST(a_scaled_and_clipped_control_audits_where_it_paints) {
+  ImmTestHarness h;
+  h.begin_frame();
+  auto panel = div(h.context(), mk(h.root(), 0),
+                   at(100, 100, 100, 100, "panel").with_scale(2.f));
+  button(h.context(), mk(panel.ent(), 0),
+         at(0, 0, 50, 20, "scaled").with_label("Scaled"));
+  div(h.context(), mk(h.root(), 1),
+      at(400, 100, 100, 40, "revealing")
+          .with_custom_background(Color{20, 24, 34, 255})
+          .with_clip_inset(0, 60, 0, 0, 8));
+  h.layout_only();
+  const auto report = qa::audit({.viewport_width = 800, .viewport_height = 600});
+  const auto *scaled = report.bounds_of("scaled");
+  CHECK(scaled != nullptr);
+  if (scaled) {
+    // The panel scales about its centre, so its top-left child lands at
+    // 50,50 at twice its layout size.
+    CHECK_APPROX(scaled->screen.x, 50.f);
+    CHECK_APPROX(scaled->screen.y, 50.f);
+    CHECK_APPROX(scaled->screen.width, 100.f);
+    CHECK_APPROX(scaled->screen.height, 40.f);
+  }
+  const auto *revealing = report.bounds_of("revealing");
+  CHECK(revealing && revealing->visible);
+  if (revealing && revealing->visible)
+    CHECK_APPROX(revealing->visible->width, 40.f);
+}
+
 int main() { return ui_test::run_registered_tests("layout QA"); }

@@ -123,7 +123,7 @@ TEST(the_tree_splits_tabs_and_serializes) {
   CHECK(dock::Workspace<Dummy>::tab_insertion_index(hits, 10.f) == 0);
   CHECK(dock::Workspace<Dummy>::tab_insertion_index(hits, 60.f) == 1);
   CHECK(dock::Workspace<Dummy>::tab_insertion_index(hits, 260.f) == 3);
-  CHECK(dock::kHeaderControlsReserve == 80.f);
+  CHECK(dock::HEADER_CONTROLS_RESERVE == 80.f);
   CHECK(!dock::rects_intersect({0, 0, 10, 10}, {10, 0, 10, 10}));
 }
 
