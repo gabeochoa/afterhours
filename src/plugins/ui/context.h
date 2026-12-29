@@ -636,12 +636,12 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return true;
   }
 
-  [[nodiscard]] bool pressed_or_repeat(const InputAction &name) {
-    if (pressed(name)) return true;
+  bool pressed_or_repeat(const InputAction &name) {
+    const bool once = pressed(name);
     size_t idx = magic_enum::enum_index<InputAction>(name).value();
-    bool a = all_actions_repeat[idx];
-    if (a) all_actions_repeat[idx] = false;
-    return a;
+    const bool repeat = all_actions_repeat[idx];
+    all_actions_repeat[idx] = false;
+    return once || repeat;
   }
 
   [[nodiscard]] bool is_held_down(const InputAction &name) {
@@ -692,6 +692,24 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   }
 
 private:
+  template <typename T>
+  [[nodiscard]] EntityID nearest_ancestor_with(EntityID id,
+                                               bool include_self) const {
+    EntityID cur = id;
+    for (int depth = 0; depth < 64 + (include_self ? 0 : 1) && cur >= 0;
+         ++depth) {
+      OptEntity opt = UICollectionHolder::getEntityForID(cur);
+      if (!opt.valid())
+        return ROOT;
+      if ((include_self || depth > 0) && opt.asE().template has<T>())
+        return cur;
+      if (!opt.asE().template has<UIComponent>())
+        return ROOT;
+      cur = opt.asE().template get<UIComponent>().parent;
+    }
+    return ROOT;
+  }
+
   [[nodiscard]] EntityID tray_parent(EntityID id) const {
     OptEntity opt = UICollectionHolder::getEntityForID(id);
     if (!opt.valid() || opt.asE().template is_missing<UIComponent>())
@@ -859,16 +877,6 @@ private:
     return idx.has_value() && all_actions_repeat[idx.value()];
   }
 
-  bool consume_navigation_action(InputAction action) {
-    const bool once = pressed(action);
-    bool repeat = false;
-    if (const auto idx = magic_enum::enum_index<InputAction>(action);
-        idx.has_value()) {
-      repeat = all_actions_repeat[idx.value()];
-      all_actions_repeat.reset(idx.value());
-    }
-    return once || repeat;
-  }
 
   // False leaves the key untouched for a member that owns its arrows.
   bool process_focus_group_arrows() {
@@ -913,22 +921,22 @@ private:
     int dir = 0;
     if (horizontal) {
       if constexpr (magic_enum::enum_contains<InputAction>("WidgetLeft")) {
-        if (consume_navigation_action(InputAction::WidgetLeft))
+        if (pressed_or_repeat(InputAction::WidgetLeft))
           dir = -1;
       }
       if constexpr (magic_enum::enum_contains<InputAction>("WidgetRight")) {
-        if (dir == 0 && consume_navigation_action(InputAction::WidgetRight))
+        if (dir == 0 && pressed_or_repeat(InputAction::WidgetRight))
           dir = 1;
       }
       if (cmp.flex_row_reversed && tab_order_mode == TabOrderMode::Tree)
         dir = -dir;
     } else {
       if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp")) {
-        if (consume_navigation_action(InputAction::WidgetUp))
+        if (pressed_or_repeat(InputAction::WidgetUp))
           dir = -1;
       }
       if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown")) {
-        if (dir == 0 && consume_navigation_action(InputAction::WidgetDown))
+        if (dir == 0 && pressed_or_repeat(InputAction::WidgetDown))
           dir = 1;
       }
     }
@@ -977,21 +985,7 @@ public:
   }
 
   [[nodiscard]] EntityID nearest_focus_group(EntityID id) const {
-    EntityID cur = id;
-    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
-      OptEntity opt = UICollectionHolder::getEntityForID(cur);
-      if (!opt.valid() || !opt.asE().template has<UIComponent>())
-        return ROOT;
-      cur = opt.asE().get<UIComponent>().parent;
-      if (cur < 0)
-        return ROOT;
-      OptEntity parent = UICollectionHolder::getEntityForID(cur);
-      if (!parent.valid())
-        return ROOT;
-      if (parent.asE().template has<HasFocusGroup>())
-        return parent.asE().id;
-    }
-    return ROOT;
+    return nearest_ancestor_with<HasFocusGroup>(id, false);
   }
 
   [[nodiscard]] std::vector<EntityID>
@@ -1028,19 +1022,7 @@ public:
   }
 
   [[nodiscard]] EntityID nearest_focus_scope(EntityID id) const {
-    EntityID cur = id;
-    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
-      OptEntity opt = UICollectionHolder::getEntityForID(cur);
-      if (!opt.valid())
-        return ROOT;
-      Entity &e = opt.asE();
-      if (e.template has<FocusScope>())
-        return e.id;
-      if (!e.template has<UIComponent>())
-        return ROOT;
-      cur = e.get<UIComponent>().parent;
-    }
-    return ROOT;
+    return nearest_ancestor_with<FocusScope>(id, true);
   }
 
   [[nodiscard]] std::vector<EntityID>
