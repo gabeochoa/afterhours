@@ -162,10 +162,7 @@ inline bool draw(const Font font, const Camera3D &cam, const WorldLabel &label,
        label.edge == LabelEdge::Clamp ? label.cull_margin : 0.f});
   p.alpha = world_label_alpha(p.distance, label.fade_near, label.fade_far);
   if (!p.visible || p.alpha <= 0.f) return false;
-  auto faded = [&](Color c) {
-    c.a = static_cast<unsigned char>(c.a * p.alpha);
-    return c;
-  };
+  const auto faded = [&](Color c) { return colors::opacity_pct(c, p.alpha); };
   if (label.bubble) {
     draw_rectangle_rounded_px(p.rect, 10.f, faded(label.bubble_color));
     const float tail_x =
