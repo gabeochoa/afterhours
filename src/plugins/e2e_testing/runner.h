@@ -564,7 +564,11 @@ class E2ERunner {
     }
 
     /// Call each frame with delta time (preferred)
+    // Before a sweep: a pooled shell can come back as a game entity.
+    void forget_finished_commands() { prune_pending_cmds(); }
+
     void tick(float dt) {
+        prune_pending_cmds();
         if (finished_ || commands_.empty()) return;
         resolve_fresh_screenshots();
 
@@ -696,6 +700,7 @@ class E2ERunner {
     }
     bool has_timed_out() const { return timed_out_; }
     bool needs_render() const {
+        prune_pending_cmds();
         for (const auto &e : pending_cmds_) {
             if (!e) continue;
             const auto &cmd = e->get<PendingE2ECommand>();
@@ -715,12 +720,14 @@ class E2ERunner {
     }
     bool has_commands() const { return !commands_.empty(); }
     size_t pending_command_count() const {
+        prune_pending_cmds();
         size_t n = 0;
         for (const auto &e : pending_cmds_)
             if (e && !e->get<PendingE2ECommand>().is_consumed()) n++;
         return n;
     }
     std::optional<RunningCommandInfo> running_command() const {
+        prune_pending_cmds();
         for (const auto &e : pending_cmds_) {
             if (!e) continue;
             const auto &cmd = e->get<PendingE2ECommand>();
@@ -968,7 +975,10 @@ class E2ERunner {
         auto &list = pending_cmds_;
         list.erase(std::remove_if(list.begin(), list.end(),
                                  [](const EntityType &e) {
-                                     return !e || e->get<PendingE2ECommand>().is_consumed();
+                                     // A recycled shell is not the command.
+                                     return !e || e->cleanup ||
+                                            !e->has<PendingE2ECommand>() ||
+                                            e->get<PendingE2ECommand>().is_consumed();
                                  }),
                    list.end());
     }
