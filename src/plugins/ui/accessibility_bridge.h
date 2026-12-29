@@ -99,18 +99,11 @@ inline std::vector<std::pair<std::uint64_t, Action>> &queue() {
   return pending;
 }
 
-inline RectangleType screen_rect(const Entity &entity) {
-  RectangleType rect = entity.get<UIComponent>().rect();
-  if (entity.has<HasUIModifiers>())
-    rect = entity.get<HasUIModifiers>().apply_modifier(rect);
-  return ui::detail::apply_ancestor_transform(entity, rect);
-}
-
 inline bool empty(RectangleType r) { return r.width < 1.f || r.height < 1.f; }
 
 inline RectangleType visible_rect(const Entity &entity,
                                   RectangleType screen) {
-  RectangleType rect = screen_rect(entity);
+  RectangleType rect = ui::detail::on_draw_rect(entity);
   const auto [has_clip, clip] =
       ui::detail::compute_intersected_clip_rect(entity);
   if (has_clip)
@@ -402,14 +395,10 @@ template <typename InputAction> struct Builder {
     if (at < 0)
       return -1;
     if (const OptEntity focused = UICollectionHolder::getEntityForID(at);
-        focused.valid() && focused.asE().has<HasTray>()) {
-      const HasTray &tray = focused.asE().get<HasTray>();
-      if (!tray.navigable_children.empty()) {
-        const int index =
-            std::clamp(tray.selection_index, 0,
-                       static_cast<int>(tray.navigable_children.size()) - 1);
-        at = tray.navigable_children[static_cast<std::size_t>(index)];
-      }
+        focused.valid()) {
+      if (const EntityID selected = ui::detail::tray_selected_child(focused.asE());
+          selected >= 0)
+        at = selected;
     }
     for (int depth = 0; depth < 64 && at >= 0; depth++) {
       if (emitted.contains(at))
