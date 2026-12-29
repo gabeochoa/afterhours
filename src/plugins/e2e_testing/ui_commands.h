@@ -1962,12 +1962,9 @@ struct HandleCaretCommands : System<PendingE2ECommand> {
                : std::string();
   }
   static void collect(Entity &entity, std::vector<Entity *> &out) {
-    out.push_back(&entity);
-    if (!entity.has<ui::UIComponent>()) return;
-    for (const EntityID child : entity.get<ui::UIComponent>().children) {
-      auto opt = ui::UICollectionHolder::getEntityForID(child);
-      if (opt.valid()) collect(opt.asE(), out);
-    }
+    for (const EntityID id : ui::detail::descendant_ids(entity.id))
+      if (auto opt = ui::UICollectionHolder::getEntityForID(id); opt.valid())
+        out.push_back(&opt.asE());
   }
 
   static const capture::DrawnCall *drawn(const Entity &entity,

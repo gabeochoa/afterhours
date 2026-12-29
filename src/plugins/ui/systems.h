@@ -37,6 +37,21 @@ static inline RectangleType intersect_rects(const RectangleType &a,
   return rect::intersection(a, b);
 }
 
+// Root plus descendants; seen set also breaks cycles.
+static inline std::set<EntityID> descendant_ids(EntityID root) {
+  std::set<EntityID> seen{root};
+  std::vector<EntityID> pending{root};
+  while (!pending.empty()) {
+    const auto id = pending.back();
+    pending.pop_back();
+    auto child = UICollectionHolder::getEntityForID(id);
+    if (!child.valid() || !child->template has<UIComponent>()) continue;
+    for (auto next : child->template get<UIComponent>().children)
+      if (seen.insert(next).second) pending.push_back(next);
+  }
+  return seen;
+}
+
 // Walk the full ancestor chain and intersect ALL clip rects (HasScrollView and
 // HasClipChildren). This handles arbitrary nesting of clip containers. The one
 // source of truth used by both render (rendering.h scissor) and hit-testing
