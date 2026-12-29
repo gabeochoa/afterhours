@@ -155,6 +155,38 @@ int main() {
         EntityHelper::set_default_collection(nullptr);
     }
 
+    {
+        auto empty = run<audio::HandleExpectMixedCommand<true>>(
+            "expect_mixed_peak", {"0.0", "1.0"});
+        check(empty.is_retry(),
+              "an empty capture does not pass as silence");
+        check(empty.last_mismatch.find("no frames captured") !=
+                  std::string::npos,
+              "and says why");
+        check(!run<audio::HandleStartAudioCaptureCommand>(
+                   "start_audio_capture", {})
+                   .succeeded(),
+              "a backend with no mixer refuses to start a capture");
+
+        mixed_capture::recorder().start(1000, 44100, 2);
+        const float frames[] = {0.5f, -0.5f, 0.5f, -0.5f};
+        mixed_capture::recorder().write(frames, 2, 2);
+        check(run<audio::HandleExpectMixedCommand<true>>("expect_mixed_peak",
+                                                          {"0.4", "0.6"})
+                  .succeeded(),
+              "in-range mixed peak consumes");
+        check(run<audio::HandleExpectMixedCommand<false>>("expect_mixed_rms",
+                                                           {"0.4", "0.6"})
+                  .succeeded(),
+              "in-range mixed RMS consumes");
+        auto loud = run<audio::HandleExpectMixedCommand<true>>(
+            "expect_mixed_peak", {"0.0", "0.1"});
+        check(loud.is_retry() &&
+                  loud.last_mismatch.find("0.5000") != std::string::npos,
+              "out-of-range peak retries with the measured level");
+        mixed_capture::recorder().stop();
+    }
+
     sound_system::clear_play_log();
     sound_system::set_recording(false);
 
