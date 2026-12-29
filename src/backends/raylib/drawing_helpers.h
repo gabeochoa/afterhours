@@ -1165,10 +1165,7 @@ inline int texture_filter(const TextureType &texture) {
 inline void set_texture_wrap(TextureType &texture, int wrap) {
   if (texture.id != 0) {
     raylib::SetTextureWrap(texture, wrap);
-    const sampling::State state = known_sampling(texture);
-    if (state.anisotropy > 1)
-      raylib::rlTextureParameters(texture.id, RL_TEXTURE_FILTER_ANISOTROPIC,
-                                  state.anisotropy);
+    detail_sampling::apply(texture, known_sampling(texture));
   }
 }
 
