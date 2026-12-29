@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "../developer.h"
+#include "math3d.h"
 
 namespace afterhours::physics2d {
 
@@ -19,13 +20,7 @@ inline float approach(float current, float target, float max_delta) {
 
 inline Vector2Type approach_vec(Vector2Type cur, Vector2Type target,
                                 float max_delta) {
-  max_delta = std::max(0.f, max_delta);
-  float dx = target.x - cur.x;
-  float dy = target.y - cur.y;
-  float l = std::sqrt(dx * dx + dy * dy);
-  if (l == 0.f || l <= max_delta) return target;
-  float s = max_delta / l;
-  return {cur.x + dx * s, cur.y + dy * s};
+  return vector2_move_towards(cur, target, std::max(0.f, max_delta));
 }
 
 struct HorizontalParams {
@@ -75,11 +70,10 @@ inline std::optional<float> intercept_time(Vector2Type from,
                                            Vector2Type target_vel,
                                            float speed) {
   if (speed <= 0.f) return std::nullopt;
-  float dx = target_pos.x - from.x;
-  float dy = target_pos.y - from.y;
-  float tv2 = target_vel.x * target_vel.x + target_vel.y * target_vel.y;
+  float tv2 = vector2_length_sqr(target_vel);
   float a = tv2 - speed * speed;
-  float b = 2.f * (dx * target_vel.x + dy * target_vel.y);
+  float b = 2.f * vector2_dot_product(vector2_subtract(target_pos, from),
+                                      target_vel);
   float c = distance_sq(target_pos, from);
   if (c == 0.f) return 0.f;
   float a_scale = std::max(speed * speed, tv2);
@@ -105,21 +99,19 @@ inline std::optional<Vector2Type> intercept_point(Vector2Type from,
                                                   float speed) {
   auto t = intercept_time(from, target_pos, target_vel, speed);
   if (!t) return std::nullopt;
-  return Vector2Type{target_pos.x + target_vel.x * *t,
-                     target_pos.y + target_vel.y * *t};
+  return vector2_add(target_pos, vector2_scale(target_vel, *t));
 }
 
 inline Vector2Type arrive_desired_velocity(Vector2Type pos, Vector2Type target,
                                            float max_speed, float slow_radius,
                                            float stop_radius = 0.f) {
-  float dx = target.x - pos.x;
-  float dy = target.y - pos.y;
-  float dist = std::sqrt(dx * dx + dy * dy);
+  Vector2Type delta = vector2_subtract(target, pos);
+  float dist = vector2_length(delta);
   if (dist <= stop_radius || dist == 0.f) return {};
   float speed = max_speed;
   if (slow_radius > stop_radius && dist < slow_radius)
     speed = max_speed * (dist - stop_radius) / (slow_radius - stop_radius);
-  return {dx / dist * speed, dy / dist * speed};
+  return vector2_scale(delta, speed / dist);
 }
 
 inline Vector2Type arrive_velocity(Vector2Type pos, Vector2Type vel,
@@ -130,12 +122,10 @@ inline Vector2Type arrive_velocity(Vector2Type pos, Vector2Type vel,
       arrive_desired_velocity(pos, target, max_speed, slow_radius, stop_radius);
   Vector2Type next = approach_vec(vel, desired, max_accel * dt);
   if (dt > 0.f) {
-    float dx = target.x - pos.x;
-    float dy = target.y - pos.y;
-    float dist = std::sqrt(dx * dx + dy * dy);
-    float sp = std::sqrt(next.x * next.x + next.y * next.y);
+    float dist = vector2_distance(pos, target);
+    float sp = vector2_length(next);
     float cap = dist / dt;
-    if (dist > 0.f && sp > cap) next = {next.x / sp * cap, next.y / sp * cap};
+    if (dist > 0.f && sp > cap) next = vector2_scale(next, cap / sp);
   }
   return next;
 }
@@ -153,8 +143,8 @@ inline float ellipse_metric(Vector2Type delta, Vector2Type combined_radii) {
 
 // Combined radii: exact point-ellipse, approximate ellipse-ellipse.
 inline bool ellipses_overlap(Ellipse a, Ellipse b) {
-  Vector2Type delta{b.center.x - a.center.x, b.center.y - a.center.y};
-  Vector2Type radii{a.radii.x + b.radii.x, a.radii.y + b.radii.y};
+  Vector2Type delta = vector2_subtract(b.center, a.center);
+  Vector2Type radii = vector2_add(a.radii, b.radii);
   return ellipse_metric(delta, radii) <= 1.f;
 }
 
@@ -167,10 +157,8 @@ struct SweepHit {
 inline std::optional<SweepHit> swept_ellipse(Ellipse moving,
                                              Vector2Type displacement,
                                              Ellipse fixed) {
-  Vector2Type radii{moving.radii.x + fixed.radii.x,
-                    moving.radii.y + fixed.radii.y};
-  Vector2Type rel{moving.center.x - fixed.center.x,
-                  moving.center.y - fixed.center.y};
+  Vector2Type radii = vector2_add(moving.radii, fixed.radii);
+  Vector2Type rel = vector2_subtract(moving.center, fixed.center);
   if (radii.x <= 0.f || radii.y <= 0.f) {
     if (rel.x == 0.f && rel.y == 0.f)
       return SweepHit{0.f, {1.f, 0.f}, moving.center};
@@ -179,33 +167,32 @@ inline std::optional<SweepHit> swept_ellipse(Ellipse moving,
   auto normal = [&](Vector2Type delta) {
     Vector2Type n{delta.x / (radii.x * radii.x),
                    delta.y / (radii.y * radii.y)};
-    float l = std::sqrt(n.x * n.x + n.y * n.y);
-    return l > 0.f ? Vector2Type{n.x / l, n.y / l} : Vector2Type{1.f, 0.f};
+    return vector2_length(n) > 0.f ? vector2_normalize(n)
+                                    : Vector2Type{1.f, 0.f};
   };
   Vector2Type s0{rel.x / radii.x, rel.y / radii.y};
   Vector2Type sd{displacement.x / radii.x, displacement.y / radii.y};
-  float a = sd.x * sd.x + sd.y * sd.y;
-  float c = s0.x * s0.x + s0.y * s0.y - 1.f;
+  float a = vector2_length_sqr(sd);
+  float c = vector2_length_sqr(s0) - 1.f;
   if (c <= 0.f) return SweepHit{0.f, normal(rel), moving.center};
   if (a == 0.f) return std::nullopt;
-  float b = 2.f * (s0.x * sd.x + s0.y * sd.y);
+  float b = 2.f * vector2_dot_product(s0, sd);
   float disc = b * b - 4.f * a * c;
   if (disc < 0.f) return std::nullopt;
   float t = (-b - std::sqrt(disc)) / (2.f * a);
   if (t < 0.f || t > 1.f) return std::nullopt;
-  Vector2Type centre{moving.center.x + displacement.x * t,
-                     moving.center.y + displacement.y * t};
-  Vector2Type delta{centre.x - fixed.center.x, centre.y - fixed.center.y};
+  Vector2Type centre = vector2_add(moving.center, vector2_scale(displacement, t));
+  Vector2Type delta = vector2_subtract(centre, fixed.center);
   return SweepHit{t, normal(delta), centre};
 }
 
 inline Vector2Type ellipse_separation(Ellipse a, Ellipse b) {
   if (!ellipses_overlap(a, b)) return {};
-  Vector2Type radii{a.radii.x + b.radii.x, a.radii.y + b.radii.y};
-  Vector2Type delta{a.center.x - b.center.x, a.center.y - b.center.y};
-  if (delta.x * delta.x + delta.y * delta.y == 0.f) return {radii.x, 0.f};
+  Vector2Type radii = vector2_add(a.radii, b.radii);
+  Vector2Type delta = vector2_subtract(a.center, b.center);
+  if (vector2_length_sqr(delta) == 0.f) return {radii.x, 0.f};
   float m = std::sqrt(ellipse_metric(delta, radii));
-  return {delta.x / m - delta.x, delta.y / m - delta.y};
+  return vector2_subtract(vector2_scale(delta, 1.f / m), delta);
 }
 
 }
