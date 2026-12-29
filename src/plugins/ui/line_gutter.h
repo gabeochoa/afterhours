@@ -213,12 +213,6 @@ LineGutterResult line_gutter(HasUIContext auto &ctx, EntityParent ep_pair,
   const Color current_wash =
       colors::mix(ctx.theme.surface, ctx.theme.accent, 0.28f);
 
-  const auto clear_pointer = [&](EntityID id) {
-    if (ctx.is_active(id))
-      ctx.set_active(ctx.ROOT);
-    if (ctx.is_hot(id))
-      ctx.set_hot(ctx.ROOT);
-  };
   for (size_t line = result.first_line; line < result.last_line; line++) {
     bool now_a_different_line = false;
     const bool current = gutter_config.current_line == line;
@@ -241,7 +235,7 @@ LineGutterResult line_gutter(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_ignore_pointer_events()
             .with_debug_name(fmt::format("gutter_row_{}", line)));
     if (now_a_different_line)
-      clear_pointer(row.ent().id);
+      detail::clear_pointer(ctx, row.ent().id);
 
     for (size_t i = 0; i < columns.size(); i++) {
       const GutterColumn &column = columns[i];
@@ -278,7 +272,7 @@ LineGutterResult line_gutter(HasUIContext auto &ctx, EntityParent ep_pair,
                 [](Entity &) {});
         if (now_a_different_line) {
           listener.down = false;
-          clear_pointer(slot.ent().id);
+          detail::clear_pointer(ctx, slot.ent().id);
         } else if (listener.down && !result.click) {
           result.click = GutterClick{line, i, column.name};
         }
