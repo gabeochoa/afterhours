@@ -6,12 +6,20 @@
 #define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_SYSTEM
 #include <afterhours/ah.h>
+#include <afterhours/src/developer.h>
+template <> struct std::hash<Vector2Type> {
+  size_t operator()(const Vector2Type &v) const noexcept {
+    return std::hash<float>{}(v.x * 31.f + v.y);
+  }
+};
 #include <afterhours/src/plugins/pathfinding.h>
 
 #include <cmath>
 #include <cstdio>
 #include <deque>
 #include <functional>
+#include <string>
+#include <unordered_set>
 #include <vector>
 
 using namespace afterhours;
@@ -110,6 +118,96 @@ int main() {
                                              four_way, euclidean);
   CHECK(!bfs_path.empty());
   CHECK(euclidean(bfs_path.front(), end) < 4.0f);
+
+
+  {
+    const std::vector<std::string> map = {
+        "..........",
+        ".####.....",
+        ".#........",
+        ".#.######.",
+        ".#.#......",
+        "...#..##..",
+        "..........",
+    };
+    const float tile = 48.f;
+    auto walkable = [&](Vec2 centre) {
+      const int x = static_cast<int>(centre.x / tile);
+      const int y = static_cast<int>(centre.y / tile);
+      return y >= 0 && y < (int)map.size() && x >= 0 &&
+             x < (int)map[y].size() && map[y][x] == '.';
+    };
+    auto path = pathfinding::find_path_grid({10, 10}, {9 * tile + 5, 6 * tile + 40},
+                                            tile, walkable);
+    std::string route;
+    for (Vec2 v : path)
+      route += "(" + std::to_string((int)(v.x / tile)) + "," +
+               std::to_string((int)(v.y / tile)) + ")";
+    CHECK(!path.empty());
+    CHECK(path.back().x == 9.5f * tile && path.back().y == 6.5f * tile);
+    bool clean = true, centred = true, adjacent = true;
+    Vec2 prev = pathfinding::snap_to_grid({10, 10}, tile);
+    for (Vec2 v : path) {
+      clean &= walkable(v);
+      centred &= std::fmod(v.x, tile) == tile * 0.5f &&
+                 std::fmod(v.y, tile) == tile * 0.5f;
+      adjacent &= std::abs(v.x - prev.x) + std::abs(v.y - prev.y) == tile;
+      prev = v;
+    }
+    CHECK(clean);
+    CHECK(centred);
+    CHECK(adjacent);
+    CHECK(path.size() == 15);
+    CHECK(route == "(0,1)(0,2)(0,3)(0,4)(0,5)(1,5)(2,5)(2,6)(3,6)(4,6)"
+                   "(5,6)(6,6)(7,6)(8,6)(9,6)");
+    CHECK(pathfinding::find_path_grid({10, 10}, {1.5f * tile, 1.5f * tile},
+                                       tile, walkable)
+              .empty());
+    auto diag = pathfinding::find_path_grid({10, 6.5f * tile}, {9.5f * tile, 10},
+                                            tile, walkable, true);
+    bool diag_clean = !diag.empty();
+    for (Vec2 v : diag) diag_clean &= walkable(v);
+    CHECK(diag_clean);
+    CHECK(pathfinding::snap_to_grid({47.9f, 48.1f}, tile).x == 24.f);
+    CHECK(pathfinding::snap_to_grid({47.9f, 48.1f}, tile).y == 72.f);
+    CHECK(pathfinding::snap_to_grid({-5.f, -5.f}, tile).x == -24.f);
+
+    std::unordered_set<Vec2> host_set{{1, 2}, {1, 2}, {3, 4}};
+    CHECK(host_set.size() == 2);
+
+    pathfinding::CanPathfind mover;
+    mover.start = {24, 24};
+    mover.goal = {9.5f * tile, 6.5f * tile};
+    mover.update_path(path);
+    mover.path.pop_front();
+    mover.path.pop_front();
+    mover.has_active_request = true;
+    const auto snap = mover.snapshot();
+    const auto bytes = pathfinding::encode_path(snap);
+    const auto back = pathfinding::decode_path(bytes);
+    CHECK(back.has_value());
+    CHECK(back && back->path.size() == snap.path.size() &&
+          back->had_active_request && back->goal.x == snap.goal.x &&
+          back->max_path_length == snap.max_path_length);
+    bool identical = back.has_value();
+    for (size_t i = 0; identical && i < snap.path.size(); ++i)
+      identical = back->path[i].x == snap.path[i].x &&
+                  back->path[i].y == snap.path[i].y;
+    CHECK(identical);
+    pathfinding::CanPathfind restored;
+    restored.restore(*back);
+    CHECK(restored.path.size() == snap.path.size() &&
+          !restored.has_active_request && restored.goal.x == snap.goal.x);
+    CHECK(!pathfinding::decode_path(
+        std::vector<std::uint8_t>(bytes.begin(), bytes.end() - 3)));
+    CHECK(!pathfinding::decode_path({'n', 'o', 'p', 'e'}));
+    auto trailing = bytes;
+    trailing.push_back(0);
+    CHECK(!pathfinding::decode_path(trailing));
+    auto absurd = bytes;
+    absurd[20] = absurd[21] = absurd[22] = absurd[23] = 0xff;
+    CHECK(!pathfinding::decode_path(absurd));
+  }
 
   printf("\n%d/%d checks passed\n", tests_passed, tests_run);
   if (tests_passed != tests_run) {
