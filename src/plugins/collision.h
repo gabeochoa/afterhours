@@ -10,7 +10,7 @@
 #include "../ecs.h"
 #include "transform.h"
 
-using vec2 = afterhours::Vector2Type;
+using vec2 = ::Vector2Type; // global on every backend; afterhours:: only on raylib
 
 namespace afterhours {
 
