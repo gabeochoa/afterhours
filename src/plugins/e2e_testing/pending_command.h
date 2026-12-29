@@ -5,9 +5,9 @@
 #include "../key_codes.h"
 
 #include "../../ecs.h"
+#include "../../number_parse.h"
 
 #include <chrono>
-#include <cmath>
 #include <functional>
 #include <optional>
 #include <string>
@@ -37,21 +37,14 @@ template <typename T> T parse_string(const std::string &s) {
     static_assert(sizeof(T) == 0, "No built-in parser for T");
 }
 
-// Finite number or N% only: std::stof alone accepts "10abc", nan, and inf.
 inline std::optional<float> parse_coord(const std::string &text,
                                         float screen_dim) {
   const bool percent = !text.empty() && text.back() == '%';
-  const std::string number =
-      percent ? text.substr(0, text.size() - 1) : text;
-  try {
-    std::size_t used = 0;
-    const float value = std::stof(number, &used);
-    if (used != number.size() || !std::isfinite(value))
-      return std::nullopt;
-    return percent ? (value / 100.0f) * screen_dim : value;
-  } catch (...) {
+  const auto value = parse_float(
+      percent ? std::string_view(text).substr(0, text.size() - 1) : text);
+  if (!value)
     return std::nullopt;
-  }
+  return percent ? (*value / 100.0f) * screen_dim : *value;
 }
 
 inline std::chrono::steady_clock::time_point wall_deadline_after(float seconds) {
