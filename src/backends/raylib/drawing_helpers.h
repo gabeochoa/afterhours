@@ -656,10 +656,8 @@ inline void push_transform(const Transform2D &t) {
   detail_transform::push(t);
   raylib::rlPushMatrix();
   const MatrixType m = t.to_matrix();
-  const float matf[16] = {m.m0, m.m1, m.m2,  m.m3,  m.m4,  m.m5,
-                          m.m6, m.m7, m.m8,  m.m9,  m.m10, m.m11,
-                          m.m12, m.m13, m.m14, m.m15};
-  raylib::rlMultMatrixf(matf);
+  const auto matf = matrix_to_float_v(m);
+  raylib::rlMultMatrixf(matf.data());
 }
 inline void pop_transform() {
   detail_transform::pop();
@@ -1175,15 +1173,13 @@ inline void backend_push_matrix() { raylib::rlPushMatrix(); }
 inline void backend_pop_matrix() { raylib::rlPopMatrix(); }
 inline void backend_load_identity() { raylib::rlLoadIdentity(); }
 inline void backend_load_matrix(MatrixType m) {
-  const float matf[16] = {m.m0, m.m1, m.m2, m.m3, m.m4, m.m5, m.m6, m.m7,
-                          m.m8, m.m9, m.m10, m.m11, m.m12, m.m13, m.m14, m.m15};
+  const auto matf = matrix_to_float_v(m);
   raylib::rlLoadIdentity();
-  raylib::rlMultMatrixf(matf);
+  raylib::rlMultMatrixf(matf.data());
 }
 inline void backend_mult_matrix(MatrixType m) {
-  const float matf[16] = {m.m0, m.m1, m.m2, m.m3, m.m4, m.m5, m.m6, m.m7,
-                          m.m8, m.m9, m.m10, m.m11, m.m12, m.m13, m.m14, m.m15};
-  raylib::rlMultMatrixf(matf);
+  const auto matf = matrix_to_float_v(m);
+  raylib::rlMultMatrixf(matf.data());
 }
 inline MatrixType backend_get_matrix_modelview() {
   return raylib::rlGetMatrixModelview();
