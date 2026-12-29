@@ -12,10 +12,7 @@ namespace afterhours::input_binding_codec {
 namespace detail {
 // Persisted enums save by name so reordering values never breaks old saves.
 // Key codes stay numeric: they are external codes, not reordered enums.
-struct NamedCode {
-  int value;
-  std::string_view name;
-};
+using NamedCode = enum_table::Entry<int>;
 
 constexpr NamedCode GAMEPAD_BUTTONS[] = {
     {gamepad_buttons::LEFT_FACE_UP, "LeftFaceUp"},
@@ -61,17 +58,15 @@ inline std::optional<int> integer(std::string_view text) {
 // GamepadButton built from an arbitrary int).
 template <size_t N>
 inline std::string code_name(const NamedCode (&table)[N], int code) {
-    for (const auto &entry : table)
-        if (entry.value == code) return std::string(entry.name);
-    return std::to_string(code);
+    const std::string_view name = enum_table::name_of(table, code);
+    return name.empty() ? std::to_string(code) : std::string(name);
 }
 
 // Decode accepts the name (new saves) or the legacy int (old saves).
 template <size_t N>
 inline std::optional<int> code_value(const NamedCode (&table)[N],
                                      std::string_view text, int lo, int hi) {
-    for (const auto &entry : table)
-        if (entry.name == text) return entry.value;
+    if (const auto named = enum_table::from_name(table, text)) return named;
     const auto code = integer(text);
     if (!code || *code < lo || *code > hi) return std::nullopt;
     return code;

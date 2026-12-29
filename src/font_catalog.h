@@ -9,6 +9,7 @@
 
 #include "file_system.h"
 #include "font_coverage.h"
+#include "utf8.h"
 #include "warn_once.h"
 
 namespace afterhours::font_catalog {
@@ -42,21 +43,7 @@ inline std::string utf16be_to_utf8(const unsigned char *p, size_t bytes) {
         i += 2;
       }
     }
-    if (cp < 0x80) {
-      out += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-      out += static_cast<char>(0xC0 | (cp >> 6));
-      out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else if (cp < 0x10000) {
-      out += static_cast<char>(0xE0 | (cp >> 12));
-      out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-      out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else {
-      out += static_cast<char>(0xF0 | (cp >> 18));
-      out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-      out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-      out += static_cast<char>(0x80 | (cp & 0x3F));
-    }
+    utf8::append(out, cp);
   }
   return out;
 }

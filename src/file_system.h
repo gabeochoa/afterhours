@@ -24,6 +24,9 @@ namespace fs = std::filesystem;
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+
+#include "core/hash.h"
+#include "utf8.h"
 #include <utility>
 
 #ifdef _WIN32
@@ -66,60 +69,10 @@ namespace fs {
 
 namespace detail {
 
-// Bad units = U+FFFD.
-inline void append_utf8(std::string &out, std::uint32_t cp) {
-  if (cp < 0x80) {
-    out += static_cast<char>(cp);
-  } else if (cp < 0x800) {
-    out += static_cast<char>(0xC0 | (cp >> 6));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  } else if (cp < 0x10000) {
-    out += static_cast<char>(0xE0 | (cp >> 12));
-    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  } else {
-    out += static_cast<char>(0xF0 | (cp >> 18));
-    out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  }
-}
-
-inline std::uint32_t take_utf8(std::string_view text, std::size_t &at) {
-  const auto byte = [&](std::size_t i) {
-    return static_cast<unsigned char>(text[i]);
-  };
-  const unsigned char first = byte(at);
-  const std::size_t length = first < 0x80   ? 1
-                             : first < 0xC2 ? 0
-                             : first < 0xE0 ? 2
-                             : first < 0xF0 ? 3
-                             : first < 0xF5 ? 4
-                                            : 0;
-  if (!length || at + length > text.size()) {
-    at++;
-    return 0xFFFD;
-  }
-  std::uint32_t cp = first & (length == 1 ? 0x7F : 0x7F >> length);
-  for (std::size_t i = 1; i < length; i++) {
-    if ((byte(at + i) & 0xC0) != 0x80) {
-      at++;
-      return 0xFFFD;
-    }
-    cp = cp << 6 | (byte(at + i) & 0x3F);
-  }
-  const std::uint32_t least = length == 2 ? 0x80 : length == 3 ? 0x800 : 0x10000;
-  at += length;
-  if ((length > 1 && cp < least) || cp > 0x10FFFF ||
-      (cp >= 0xD800 && cp <= 0xDFFF))
-    return 0xFFFD;
-  return cp;
-}
-
 inline std::u16string utf8_to_utf16(std::string_view text) {
   std::u16string out;
   for (std::size_t at = 0; at < text.size();) {
-    const std::uint32_t cp = take_utf8(text, at);
+    const std::uint32_t cp = utf8::take(text, at);
     if (cp < 0x10000) {
       out += static_cast<char16_t>(cp);
     } else {
@@ -140,7 +93,7 @@ inline std::string utf16_to_utf8(std::u16string_view text) {
     } else if (cp >= 0xD800 && cp <= 0xDFFF) {
       cp = 0xFFFD;
     }
-    append_utf8(out, cp);
+    utf8::append(out, cp);
   }
   return out;
 }
@@ -1176,16 +1129,16 @@ namespace std {
 template <> struct hash<afterhours::fs::path> {
   std::size_t operator()(const afterhours::fs::path &p) const {
     // Hash parts: equality is parts.
-    std::size_t value = 14695981039346656037ull;
+    std::uint64_t value = afterhours::CORE_HASH_OFFSET_BASIS;
     for (const auto &part : p.parts()) {
       const std::string text = part.string();
-      for (const char c : text) {
-        value ^= static_cast<unsigned char>(c);
-        value *= 1099511628211ull;
-      }
+      value = afterhours::core_hash(
+          std::span<const std::uint8_t>(
+              reinterpret_cast<const std::uint8_t *>(text.data()), text.size()),
+          value);
       value ^= 0x9e3779b97f4a7c15ull;
     }
-    return value;
+    return static_cast<std::size_t>(value);
   }
 };
 }
