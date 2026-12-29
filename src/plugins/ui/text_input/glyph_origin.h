@@ -8,12 +8,6 @@
 namespace afterhours {
 namespace text_input {
 
-inline float resolved_scale(const ui::UIComponent &cmp, const ui::Theme &theme) {
-  return cmp.resolved_scaling_mode == ui::ScalingMode::Adaptive
-             ? theme.ui_scale
-             : 1.f;
-}
-
 // Size is divided by the scale adaptive layout will multiply it by.
 inline void place_resolved(Entity &entity, RectangleType box, float scale) {
   auto &cmp = entity.get<ui::UIComponent>();

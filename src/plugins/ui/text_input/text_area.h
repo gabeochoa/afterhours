@@ -363,7 +363,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   const bool show_placeholder =
       display_text.empty() && !config.placeholder.empty();
 
-  const float field_scale = resolved_scale(field_cmp, ctx.theme);
+  const float field_scale = ui::resolved_scale(
+      field_cmp.resolved_scaling_mode, ctx.theme.ui_scale);
   // Render each visible line as a separate div with fixed height
   // This prevents auto-scaling which would make text fill the entire container
   for (size_t i = first_visible_line;

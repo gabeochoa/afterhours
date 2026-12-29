@@ -29,6 +29,11 @@ enum class ScalingMode {
   Adaptive, // Web-like. ui_scale controls element sizes, resolution reflows.
 };
 
+// What resolved pixels were multiplied by; proportional is hardware pixels.
+inline float resolved_scale(ScalingMode mode, float ui_scale) {
+  return mode == ScalingMode::Adaptive ? ui_scale : 1.f;
+}
+
 enum struct Dim {
   None,
   Pixels,

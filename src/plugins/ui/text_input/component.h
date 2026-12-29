@@ -271,7 +271,8 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   // proportionally. Uses previous frame's computed height (converges in 1 frame).
   {
     auto &field_cmp = field_entity.template get<UIComponent>();
-    const float scale = resolved_scale(field_cmp, ctx.theme);
+    const float scale = ui::resolved_scale(field_cmp.resolved_scaling_mode,
+                                           ctx.theme.ui_scale);
     float field_h = field_cmp.computed[Axis::Y];
     if (field_h > 0.f) {
       std::string fn = config.font_name != UIComponent::UNSET_FONT
@@ -333,7 +334,8 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
 
   // Scroll is decided before the label offset below is final.
   auto &field_cmp = field_entity.template get<UIComponent>();
-  const float field_scale = resolved_scale(field_cmp, ctx.theme);
+  const float field_scale = ui::resolved_scale(
+      field_cmp.resolved_scaling_mode, ctx.theme.ui_scale);
   auto font_manager = EntityHelper::get_singleton_cmp<FontManager>();
   float screen_height = 720.f;
   if (auto *pcr = EntityHelper::get_singleton_cmp<
