@@ -126,9 +126,7 @@ void render_tree_node(HasUIContext auto &ctx, Entity &scroll_entity,
     cs.angle.set(chevron,
                  motion::ease(std::max(view_config.chevron_seconds, 0.f),
                               motion::ease_out_strong()));
-    cs.angle.advance(std::isfinite(ctx.dt)
-                         ? motion::scaled_dt(std::max(ctx.dt, 0.f))
-                         : 0.f);
+    cs.angle.advance(motion::scaled_dt(ctx.dt));
     chevron = cs.angle.value();
   }
 

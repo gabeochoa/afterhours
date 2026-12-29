@@ -37,6 +37,8 @@ inline float &max_dt_ref() {
 inline void set_max_dt(float seconds) { max_dt_ref() = std::max(seconds, 0.f); }
 inline float max_dt() { return max_dt_ref(); }
 inline float scaled_dt(float dt) {
+  if (!std::isfinite(dt) || dt < 0.f)
+    dt = 0.f;
   if (is_paused())
     return 0.f;
   dt *= time_scale();
