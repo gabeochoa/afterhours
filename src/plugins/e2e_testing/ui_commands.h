@@ -1432,6 +1432,8 @@ struct HandleExpectInputSelectionCommand : System<PendingE2ECommand> {
 // dump_ui command - XML tree dump of rendered UI hierarchy
 // ============================================================================
 
+using detail::xml_escape;
+
 inline std::string truncate_text(const std::string &s, size_t max_len = 80) {
   if (s.size() <= max_len) return s;
   return s.substr(0, max_len) + "...";
