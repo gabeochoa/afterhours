@@ -107,28 +107,16 @@ field_chunk_key_for(Vector3Type pos, float chunk_size) {
                                                    FieldChunkKey key,
                                                    float chunk_size) {
   chunk_size = detail_field::chunk_size_or_default(chunk_size);
-  float lo_x = key.x * chunk_size, hi_x = lo_x + chunk_size;
-  float lo_z = key.z * chunk_size, hi_z = lo_z + chunk_size;
-  float dx = camera.x < lo_x ? lo_x - camera.x
-             : camera.x > hi_x ? camera.x - hi_x
-                               : 0.f;
-  float dz = camera.z < lo_z ? lo_z - camera.z
-             : camera.z > hi_z ? camera.z - hi_z
-                               : 0.f;
-  return std::sqrt(dx * dx + dz * dz);
+  const float lo_x = key.x * chunk_size, lo_z = key.z * chunk_size;
+  return std::sqrt(distance_sq(
+      {camera.x, camera.z},
+      {std::clamp(camera.x, lo_x, lo_x + chunk_size),
+       std::clamp(camera.z, lo_z, lo_z + chunk_size)}));
 }
 
 namespace detail_field {
 [[nodiscard]] inline float keep_fraction(FieldChunkKey key, size_t index) {
-  uint64_t h = static_cast<uint64_t>(static_cast<uint32_t>(key.x)) *
-                   0x9e3779b97f4a7c15ull +
-               static_cast<uint64_t>(static_cast<uint32_t>(key.z)) *
-                   0xc2b2ae3d27d4eb4full +
-               static_cast<uint64_t>(index + 1) * 0x165667b19e3779f9ull;
-  h ^= h >> 33;
-  h *= 0xff51afd7ed558ccdull;
-  h ^= h >> 33;
-  return static_cast<float>(h >> 40) / 16777216.f;
+  return random::hash01(key.x, key.z, static_cast<std::uint32_t>(index + 1));
 }
 
 struct NormalizedBands {
