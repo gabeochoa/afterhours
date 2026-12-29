@@ -121,6 +121,7 @@ ALL_TESTS := \
 	sprite_animation_test \
 	reveal_test \
 	motion_config_test \
+	widget_motion_test \
 	reduced_motion_test \
 	gesture_availability_test \
 	appearance_test \
