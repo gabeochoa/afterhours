@@ -1347,6 +1347,13 @@ struct ComponentConfig {
     return padding.top.value > 0 || padding.left.value > 0 ||
            padding.bottom.value > 0 || padding.right.value > 0;
   }
+  // Unset, not zero: has_padding can't tell explicit Padding{} from silence.
+  bool padding_is_unset() const {
+    return !padding_explicitly_set && padding.top.dim == Dim::None &&
+           padding.left.dim == Dim::None &&
+           padding.bottom.dim == Dim::None &&
+           padding.right.dim == Dim::None;
+  }
   bool has_margin() const {
     return margin.top.value > 0 || margin.left.value > 0 ||
            margin.bottom.value > 0 || margin.right.value > 0;

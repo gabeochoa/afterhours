@@ -253,7 +253,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                    .without_border()
                    .with_label(item.label)
                    .with_disabled(item.disabled);
-    const bool caller_set_padding = !detail::padding_is_unset(config);
+    const bool caller_set_padding = !config.padding_is_unset();
     if (!config.padding_is_default && caller_set_padding)
       row.with_padding(config.padding);
     detail::pad_button_if_unset(row);
