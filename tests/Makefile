@@ -134,6 +134,7 @@ ALL_TESTS := \
 	color_value_test \
 	value_types_test \
 	value_types_none_test \
+	backend_selection_test \
 	color_palette_test \
 	color_palette_none_test \
 	wrappers_test \
@@ -807,6 +808,22 @@ $(OUT)/sokol_capture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_geometry_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_geometry_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_geometry_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/backend_selection_test: backend_selection_test.cpp $(wildcard backend_probes/*.cpp) ../src/config.h ../src/backend_required.h ../src/drawing_helpers.h ../src/font_helper.h ../src/drawing_helpers_3d.h ../src/graphics.h
+	@rm -f $(OUT)/backend_selection.audit
+	@for p in drawing_no_backend font_no_backend drawing3d_no_backend graphics_no_backend; do \
+		if $(CXX) $(CXXFLAGS) $(INCLUDES) -fsyntax-only backend_probes/$$p.cpp >$(OUT)/$$p.log 2>&1; then echo "$$p compiled with no backend"; exit 1; fi; \
+		grep -q AFTER_HOURS_USE_RAYLIB $(OUT)/$$p.log && grep -q AFTER_HOURS_LEGACY_RAYLIB_DEFAULT $(OUT)/$$p.log || { echo "$$p refused without naming the choices:"; cat $(OUT)/$$p.log; exit 1; }; \
+		echo "$$p: refused naming the choices" >> $(OUT)/backend_selection.audit; \
+	done
+	@for p in ui_none legacy_raylib explicit_raylib; do \
+		$(CXX) $(CXXFLAGS) $(INCLUDES) -fsyntax-only backend_probes/$$p.cpp || exit 1; \
+		echo "$$p: compiled" >> $(OUT)/backend_selection.audit; \
+	done
+	@if $(CXX) $(CXXFLAGS) $(INCLUDES) -fsyntax-only backend_probes/legacy_conflict.cpp >$(OUT)/legacy_conflict.log 2>&1; then echo "legacy flag beside a real backend compiled"; exit 1; fi; \
+		grep -q "drop the legacy flag" $(OUT)/legacy_conflict.log || { cat $(OUT)/legacy_conflict.log; exit 1; }; \
+		echo "legacy_conflict: refused naming the legacy flag" >> $(OUT)/backend_selection.audit
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -DBACKEND_AUDIT_PATH="\"$$(realpath $(OUT)/backend_selection.audit)\"" $(INCLUDES) $< -o $@
+
 $(OUT)/web_metal_symbols_test: web_metal_symbols_test.cpp web_sim/web_probe.cpp web_sim/emscripten.h
 	$(CXX) $(CXXFLAGS) -c -DAFTER_HOURS_USE_SOKOL -DSOKOL_GLES3=1 -D__EMSCRIPTEN__ -isystem $(CURDIR)/web_sim $(INCLUDES) web_sim/web_probe.cpp -o $(OUT)/web_probe_web.o
 	@if nm -u $(OUT)/web_probe_web.o | grep -E '_?(metal|vulkan)_'; then echo "web probe references Metal/Vulkan symbols (R-144 regression)"; exit 1; fi
