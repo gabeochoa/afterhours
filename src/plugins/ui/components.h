@@ -310,12 +310,8 @@ struct HasRoundedCorners : BaseComponent {
 /// side is already a pill.
 inline float resolve_roundness(const std::optional<float> &radius_px,
                                float roundness, const RectangleType &rect) {
-  if (!radius_px.has_value())
-    return roundness;
-  const float shorter = std::min(rect.width, rect.height);
-  if (shorter <= 0.f)
-    return 0.f;
-  return std::clamp(2.f * radius_px.value() / shorter, 0.f, 1.f);
+  return radius_px.has_value() ? roundness_for_px(rect, *radius_px)
+                               : roundness;
 }
 
 struct HasImage : BaseComponent {
