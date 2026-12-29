@@ -200,6 +200,7 @@ ALL_TESTS := \
 	chart_options_test \
 	system_profile_test \
 	ui_profile_scope_test \
+	retained_input_pass_test \
 	allocation_counters_test \
 	system_groups_test \
 	plugin_context_test \
@@ -631,6 +632,7 @@ RAYLIB_TESTS := \
 	render_order_test \
 	setup_test \
 	ui_profile_scope_test \
+	retained_input_pass_test \
 	size_constraints_test \
 	slider_test \
 	form_binding_test \
@@ -929,6 +931,7 @@ $(OUT)/sokol_pending_activity_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x obj
 $(OUT)/sokol_pending_activity_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_pending_activity_test: ../src/backends/sokol/backend.h
 $(OUT)/pending_input_activity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/retained_input_pass_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/sokol_window_lifecycle_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_window_lifecycle_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_window_lifecycle_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
