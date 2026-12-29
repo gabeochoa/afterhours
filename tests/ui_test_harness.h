@@ -306,6 +306,28 @@ struct ImmTestHarness {
   }
 #endif // AFTER_HOURS_BACKEND_NONE
 
+  std::optional<RectangleType> part_rect(const std::string &owner,
+                                         const std::string &name) {
+    UIComponent *cmp = find(owner);
+    if (!cmp)
+      return std::nullopt;
+    auto ent = UICollectionHolder::getEntityForID(cmp->id);
+    return ent.valid() ? widget_part_rect(ent.asE(), name) : std::nullopt;
+  }
+  std::optional<Color> part_color(const std::string &owner,
+                                  const std::string &name) {
+    UIComponent *cmp = find(owner);
+    if (!cmp)
+      return std::nullopt;
+    auto ent = UICollectionHolder::getEntityForID(cmp->id);
+    if (!ent.valid())
+      return std::nullopt;
+    const WidgetParts parts = widget_parts_for(
+        ent.asE(), cmp->rect(), 800.f, 600.f, cmp->resolved_scaling_mode, 1.f);
+    const WidgetPart *part = parts.find(name);
+    return part ? std::optional<Color>(part->style.color) : std::nullopt;
+  }
+
   // First UIComponent whose debug name == `name` (nullptr if none).
   UIComponent *find(const std::string &name) {
     for (const auto &e : coll.get_entities()) {

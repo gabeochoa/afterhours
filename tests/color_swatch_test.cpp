@@ -104,12 +104,12 @@ TEST(channel_slider_handle_is_sized_and_inside_the_track) {
   h.begin_frame(); emit(); h.layout_only();
 
   const UIComponent *track = h.find("slider_background");
-  const UIComponent *handle = h.find("slider_handle");
-  ui_test::check(track != nullptr && handle != nullptr,
+  const auto handle = h.part_rect("slider_background", "slider_handle");
+  ui_test::check(track != nullptr && handle.has_value(),
                  "channel slider track and handle exist", __FILE__, __LINE__);
   if (track && handle) {
     const RectangleType tr = track->rect();
-    const RectangleType hr = handle->rect();
+    const RectangleType hr = *handle;
     ui_test::check(hr.width > 4.f && hr.height > 4.f,
                    "the handle has a size", __FILE__, __LINE__);
     ui_test::check(hr.x >= tr.x - 1.f &&
