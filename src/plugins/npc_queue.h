@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <deque>
 #include <functional>
 #include <optional>
@@ -32,9 +33,8 @@ struct Line {
     return capacity > 0 && static_cast<int>(members.size()) >= capacity;
   }
   [[nodiscard]] int index_of(EntityID id) const {
-    for (size_t i = 0; i < members.size(); ++i)
-      if (members[i] == id) return static_cast<int>(i);
-    return -1;
+    const auto it = std::find(members.begin(), members.end(), id);
+    return it == members.end() ? -1 : static_cast<int>(it - members.begin());
   }
   [[nodiscard]] std::optional<EntityID> at_front() const {
     return members.empty() ? std::nullopt
@@ -57,17 +57,9 @@ struct Line {
   }
 
   int prune(const std::function<bool(EntityID)> &alive) {
-    int removed = 0;
-    for (auto it = members.begin(); it != members.end();) {
-      if (alive(*it)) {
-        ++it;
-        continue;
-      }
-      if (announced_ == *it) announced_ = -1;
-      it = members.erase(it);
-      removed++;
-    }
-    return removed;
+    if (announced_ >= 0 && !alive(announced_)) announced_ = -1;
+    return static_cast<int>(
+        std::erase_if(members, [&](EntityID id) { return !alive(id); }));
   }
 
   [[nodiscard]] Vec3 slot_position(int index) const {
