@@ -153,6 +153,10 @@ static Color lighten(const Color &color, const float amount = 0.2f) {
   return lighterColor;
 }
 
+static bool match(Color a, Color b) {
+  return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
 static Color lerp(const Color &a, const Color &b, float t) {
   return Color{
       static_cast<unsigned char>(a.r + static_cast<int>((b.r - a.r) * t)),
