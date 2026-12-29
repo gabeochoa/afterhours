@@ -183,7 +183,7 @@ struct TreeFixture {
   EntityID outside_id = -1;
   std::function<ElementResult()> custom_build;
 
-  explicit TreeFixture(bool multiple = false)
+  TreeFixture(bool multiple = false, bool drag = false)
       : roots{{"src",
                {{"main.cpp", {}, true},
                 {"ui", {{"tree.h", {}, true}, {"menu.h", {}, true}}, false},
@@ -199,6 +199,7 @@ struct TreeFixture {
     cfg.get_label = [](const std::string &s) { return s; };
     if (multiple)
       cfg.selection_mode = TreeSelectionMode::Multiple;
+    cfg.drag_and_drop = drag;
     box = ComponentConfig{}.with_size(
         ComponentSize{pixels(380.f), pixels(300.f)});
   }
@@ -656,8 +657,10 @@ TEST(tree_custom_row_gets_the_cursor) {
   }
 }
 
-TEST(tree_keyboard_walk_screenshot) {
-  TreeFixture f(true);
+namespace {
+
+template <typename Side>
+void outline_scene(TreeFixture &f, const char *footer, Side side_content) {
   f.roots = {{"Manuscript",
               {{"Chapter 1 - Arrival",
                 {{"Scene 1  The ferry", {}, true},
@@ -677,7 +680,7 @@ TEST(tree_keyboard_walk_screenshot) {
 
   const Color ink{232, 238, 248, 255};
   const Color muted{158, 172, 194, 255};
-  f.custom_build = [&] {
+  f.custom_build = [&f, footer, side_content, ink, muted] {
     auto &ctx = f.h.context();
     auto screen = div(ctx, mk(f.h.root(), 0),
                       ComponentConfig{}
@@ -720,7 +723,7 @@ TEST(tree_keyboard_walk_screenshot) {
                         .with_padding(Padding::all(pixels(6.f)))
                         .with_transparent_bg());
     const auto line = [&](int index, const std::string &text, Color color,
-                          float size = 17.f, float height = 24.f) {
+                          float size = 16.f, float height = 24.f) {
       div(ctx, mk(side.ent(), index),
           ComponentConfig{}
               .with_label(text)
@@ -730,27 +733,40 @@ TEST(tree_keyboard_walk_screenshot) {
               .with_font_size(size)
               .with_skip_tabbing(true));
     };
-    line(0, "Selected", ink, 20.f, 28.f);
-    int index = 1;
     auto &state = result.ent().get<HasTreeViewState>();
-    for (const auto &row : tree_visible_rows(f.roots, f.cfg, state))
-      if (state.is_selected(row.id))
-        line(index++, "-  " + row.id, Color{150, 194, 255, 255}, 16.f);
-    line(20, "", muted, 16.f, 14.f);
-    line(21, "How it got there", ink, 20.f, 28.f);
-    line(22, "Right, Right opens a chapter", muted, 16.f);
-    line(23, "Shift+Down x3 takes the range", muted, 16.f);
-    line(24, "Cmd/Ctrl+Down walks off it", muted, 16.f);
-    line(25, "Cmd/Ctrl+Space adds one more", muted, 16.f);
+    side_content(state, line, ink, muted);
     div(ctx, mk(screen.ent(), 92),
         ComponentConfig{}
-            .with_label("Arrows walk visible rows only. Left goes to the parent, Home and End take the ends.")
+            .with_label(footer)
             .with_size(ComponentSize{expand(), pixels(44.f)})
             .with_custom_text_color(muted)
             .with_font_size(16.f)
             .with_skip_tabbing(true));
     return result;
   };
+}
+
+}
+
+TEST(tree_keyboard_walk_screenshot) {
+  TreeFixture f(true);
+  outline_scene(
+      f,
+      "Arrows walk visible rows only. Left goes to the parent, Home and End "
+      "take the ends.",
+      [&](HasTreeViewState &state, const auto &line, Color ink, Color muted) {
+        line(0, "Selected", ink, 20.f, 28.f);
+        int index = 1;
+        for (const auto &row : tree_visible_rows(f.roots, f.cfg, state))
+          if (state.is_selected(row.id))
+            line(index++, "-  " + row.id, Color{150, 194, 255, 255}, 16.f);
+        line(20, "", muted, 16.f, 14.f);
+        line(21, "How it got there", ink, 20.f, 28.f);
+        line(22, "Right, Right opens a chapter", muted, 16.f);
+        line(23, "Shift+Down x3 takes the range", muted, 16.f);
+        line(24, "Cmd/Ctrl+Down walks off it", muted, 16.f);
+        line(25, "Cmd/Ctrl+Space adds one more", muted, 16.f);
+      });
 
   f.frame();
   f.state().expanded_nodes = {"Manuscript", "Chapter 2 - The map"};
@@ -788,6 +804,473 @@ TEST(tree_keyboard_walk_screenshot) {
              static_cast<std::streamsize>(png->bytes.size()));
   file.close();
   CHECK(std::filesystem::file_size(out) > 1000);
+}
+
+namespace {
+
+bool painted(TreeFixture &f, const char *name) {
+  UIComponent *cmp = f.h.find(name);
+  return cmp && cmp->was_rendered_to_screen;
+}
+
+RectangleType scroll_rect(TreeFixture &f) {
+  Entity &scroll =
+      UICollectionHolder::getEntityForID(f.h.find("tree_scroll")->id).asE();
+  return ui::detail::apply_ancestor_transform(scroll,
+                                              scroll.get<UIComponent>().rect());
+}
+
+void start_drag(TreeFixture &f, const std::string &id) {
+  const RectangleType rect = f.row_rect(id);
+  f.mouse_to(rect.x + rect.width / 2.f, rect.y + rect.height / 2.f);
+  f.mouse_down(true);
+  f.frame();
+}
+
+void drag_to(TreeFixture &f, float x, float y) {
+  f.mouse_to(x, y);
+  f.frame();
+}
+
+void drag_to_boundary(TreeFixture &f, const std::string &below, int depth) {
+  const RectangleType view = scroll_rect(f);
+  const RectangleType rect = f.row_rect(below);
+  drag_to(f, view.x + static_cast<float>(depth) * f.cfg.indent_width + 4.f,
+          rect.y + 2.f);
+}
+
+void drag_into(TreeFixture &f, const std::string &id) {
+  const RectangleType rect = f.row_rect(id);
+  drag_to(f, rect.x + rect.width / 2.f, rect.y + rect.height / 2.f);
+}
+
+void release_drag(TreeFixture &f) {
+  f.mouse_down(false);
+  f.frame();
+  f.frame(); // the release must not come back as a click
+  f.mouse_to(-50.f, -50.f);
+}
+
+// Obvious caller half, so a wrong index convention lands visibly short.
+bool apply_drop(std::vector<TreeNode<std::string>> &roots,
+                const TreeDropEvent &event) {
+  std::function<std::vector<TreeNode<std::string>> *(
+      std::vector<TreeNode<std::string>> &, const std::string &)>
+      children_of = [&](std::vector<TreeNode<std::string>> &nodes,
+                        const std::string &id)
+      -> std::vector<TreeNode<std::string>> * {
+    for (auto &node : nodes) {
+      if (node.data == id)
+        return &node.children;
+      if (auto *found = children_of(node.children, id))
+        return found;
+    }
+    return nullptr;
+  };
+  std::function<bool(std::vector<TreeNode<std::string>> &,
+                     TreeNode<std::string> &)>
+      take = [&](std::vector<TreeNode<std::string>> &nodes,
+                 TreeNode<std::string> &out) {
+        for (size_t i = 0; i < nodes.size(); i++) {
+          if (nodes[i].data == event.dragged_id) {
+            out = std::move(nodes[i]);
+            nodes.erase(nodes.begin() + static_cast<long>(i));
+            return true;
+          }
+          if (take(nodes[i].children, out))
+            return true;
+        }
+        return false;
+      };
+  TreeNode<std::string> moved;
+  if (!take(roots, moved))
+    return false;
+  auto *target =
+      event.target_parent_id ? children_of(roots, *event.target_parent_id)
+                             : &roots;
+  if (!target)
+    return false;
+  const int at =
+      std::clamp(event.target_index, 0, static_cast<int>(target->size()));
+  target->insert(target->begin() + at, std::move(moved));
+  return true;
+}
+
+}
+
+TEST(tree_drag_reorders_among_siblings) {
+  TreeFixture f = TreeFixture(false, true);
+  f.frame();
+  f.state().expanded_nodes = {"src"};
+  f.frame();
+
+  start_drag(f, "main.cpp");
+  drag_to_boundary(f, "README", 1);
+  CHECK(f.state().drag.has_value());
+  CHECK(painted(f, "tree_drop_line"));
+  CHECK(painted(f, "tree_drag_ghost"));
+  if (f.state().drag && f.state().drag->target) {
+    const auto &target = *f.state().drag->target;
+    CHECK(target.parent_id == "src");
+    CHECK(target.index == 2);
+    CHECK(target.kind == TreeDropKind::Reorder);
+    CHECK(!target.into_id);
+    UIComponent *line = f.h.find("tree_drop_line");
+    Entity &line_entity = UICollectionHolder::getEntityForID(line->id).asE();
+    const RectangleType drawn = ui::detail::apply_ancestor_transform(
+        line_entity, line->rect());
+    CHECK_APPROX(drawn.y + drawn.height / 2.f, f.row_rect("README").y);
+    CHECK_APPROX(drawn.x, scroll_rect(f).x + f.cfg.indent_width);
+  } else {
+    CHECK(false);
+  }
+
+  release_drag(f);
+  CHECK(!f.state().drag);
+  CHECK(f.state().drop_events.size() == 1);
+  if (f.state().drop_events.size() == 1) {
+    const auto event = f.state().take_drop_events().front();
+    CHECK(event.dragged_id == "main.cpp");
+    CHECK(event.source_parent_id == "src" && event.source_index == 0);
+    CHECK(event.target_parent_id == "src" && event.target_index == 2);
+    CHECK(apply_drop(f.roots, event));
+    f.frame();
+    CHECK(f.visible_ids() ==
+          std::vector<std::string>(
+              {"src", "ui", "util.h", "main.cpp", "README", "docs"}));
+  }
+  CHECK(f.state().selected_node_id == "main.cpp");
+  CHECK(f.state().is_expanded("src"));
+}
+
+TEST(tree_drag_reparents_on_a_line_and_into_a_row) {
+  TreeFixture f = TreeFixture(false, true);
+  f.frame();
+  f.state().expanded_nodes = {"src"};
+  f.frame();
+  start_drag(f, "util.h");
+  drag_to_boundary(f, "docs", 0);
+  CHECK(f.state().drag && f.state().drag->target);
+  if (f.state().drag && f.state().drag->target) {
+    CHECK(!f.state().drag->target->parent_id);
+    CHECK(f.state().drag->target->index == 2);
+    CHECK(f.state().drag->target->kind == TreeDropKind::Reparent);
+  }
+  release_drag(f);
+  CHECK(f.state().drop_events.size() == 1);
+  if (!f.state().drop_events.empty()) {
+    CHECK(apply_drop(f.roots, f.state().take_drop_events().front()));
+    f.frame();
+    CHECK(f.visible_ids() ==
+          std::vector<std::string>(
+              {"src", "main.cpp", "ui", "README", "util.h", "docs"}));
+  }
+
+  TreeFixture g = TreeFixture(false, true);
+  g.frame();
+  g.state().expanded_nodes = {"src"};
+  g.frame();
+  start_drag(g, "README");
+  drag_into(g, "docs");
+  CHECK(g.state().drag && g.state().drag->target);
+  if (g.state().drag && g.state().drag->target) {
+    CHECK(g.state().drag->target->into_id == "docs");
+    CHECK(g.state().drag->target->parent_id == "docs");
+    CHECK(g.state().drag->target->index == 1);
+    CHECK(g.state().drag->target->kind == TreeDropKind::Reparent);
+  }
+  CHECK(!painted(g, "tree_drop_line"));
+  CHECK(g.row_entity("docs")->has<HasBorder>());
+  release_drag(g);
+  CHECK(g.state().drop_events.size() == 1);
+  if (!g.state().drop_events.empty()) {
+    const auto event = g.state().take_drop_events().front();
+    CHECK(event.into_id == "docs");
+    CHECK(apply_drop(g.roots, event));
+    g.state().expanded_nodes.insert("docs");
+    g.frame();
+    CHECK(g.visible_ids().back() == "README");
+  }
+}
+
+TEST(tree_drag_indent_picks_the_depth_at_a_boundary) {
+  TreeFixture f = TreeFixture(false, true);
+  f.frame();
+  f.state().expanded_nodes = {"src"};
+  f.frame();
+  start_drag(f, "docs");
+
+  drag_to_boundary(f, "README", 0);
+  CHECK(f.state().drag && f.state().drag->target);
+  if (f.state().drag && f.state().drag->target) {
+    CHECK(!f.state().drag->target->parent_id);
+    CHECK(f.state().drag->target->depth == 0);
+  }
+  UIComponent *line = f.h.find("tree_drop_line");
+  const float shallow_x = line->rect().x;
+  drag_to_boundary(f, "README", 1);
+  CHECK(f.state().drag && f.state().drag->target);
+  if (f.state().drag && f.state().drag->target) {
+    CHECK(f.state().drag->target->parent_id == "src");
+    CHECK(f.state().drag->target->depth == 1);
+    CHECK(f.state().drag->target->index == 3);
+  }
+  CHECK(f.h.find("tree_drop_line")->rect().x > shallow_x);
+  release_drag(f);
+  CHECK(f.state().drop_events.size() == 1);
+}
+
+TEST(tree_drag_refuses_itself_and_its_own_descendants) {
+  TreeFixture f = TreeFixture(false, true);
+  f.frame();
+  f.state().expanded_nodes = {"src", "ui"};
+  f.frame();
+  start_drag(f, "src");
+
+  drag_into(f, "ui");
+  CHECK(f.state().drag && !f.state().drag->target);
+  CHECK(!painted(f, "tree_drop_line"));
+  CHECK(painted(f, "tree_drag_ghost"));
+  drag_to_boundary(f, "tree.h", 2);
+  CHECK(f.state().drag && !f.state().drag->target);
+  drag_into(f, "src");
+  CHECK(f.state().drag && !f.state().drag->target);
+
+  drag_to_boundary(f, "docs", 0);
+  CHECK(f.state().drag && f.state().drag->target);
+  drag_into(f, "ui");
+  release_drag(f);
+  CHECK(f.state().drop_events.empty());
+  CHECK(f.state().is_expanded("src"));
+}
+
+TEST(tree_drag_escape_cancels_and_holding_does_not_restart) {
+  TreeFixture f = TreeFixture(false, true);
+  f.frame();
+  f.state().expanded_nodes = {"src"};
+  f.frame();
+  start_drag(f, "main.cpp");
+  drag_to_boundary(f, "README", 1);
+  CHECK(f.state().drag.has_value());
+
+  f.press(keys::ESCAPE);
+  CHECK(!f.state().drag);
+  CHECK(!painted(f, "tree_drop_line"));
+  drag_to_boundary(f, "docs", 0);
+  CHECK(!f.state().drag);
+  release_drag(f);
+  CHECK(f.state().drop_events.empty());
+  CHECK(f.state().is_expanded("src"));
+
+  start_drag(f, "main.cpp");
+  drag_to_boundary(f, "README", 1);
+  CHECK(f.state().drag.has_value());
+  release_drag(f);
+  CHECK(f.state().drop_events.size() == 1);
+}
+
+TEST(tree_drag_leaves_clicks_and_the_default_alone) {
+  TreeFixture f = TreeFixture(false, true);
+  f.frame();
+  // Clicks fire on release now, so this lands a frame later.
+  f.click_row("src");
+  f.frame();
+  CHECK(f.state().is_expanded("src"));
+  CHECK(f.state().selected_node_id == "src");
+  CHECK(f.state().drop_events.empty());
+
+  start_drag(f, "src");
+  drag_to_boundary(f, "docs", 0);
+  drag_into(f, "src");
+  release_drag(f);
+  CHECK(f.state().drop_events.empty());
+  CHECK(f.state().is_expanded("src"));
+
+  TreeFixture g;
+  g.frame();
+  g.state().expanded_nodes = {"src"};
+  g.frame();
+  start_drag(g, "main.cpp");
+  drag_to_boundary(g, "README", 1);
+  CHECK(!g.state().drag);
+  CHECK(!painted(g, "tree_drag_ghost"));
+  release_drag(g);
+  CHECK(g.state().drop_events.empty());
+}
+
+TEST(tree_drag_refusals_no_ops_and_outside) {
+  TreeFixture f = TreeFixture(false, true);
+  f.cfg.can_drop = [](const std::string &,
+                      const std::optional<std::string> &parent) {
+    return parent.has_value();
+  };
+  f.frame();
+  f.state().expanded_nodes = {"src"};
+  f.frame();
+  start_drag(f, "util.h");
+  drag_to_boundary(f, "docs", 0);
+  CHECK(f.state().drag && !f.state().drag->target);
+  CHECK(!painted(f, "tree_drop_line"));
+
+  drag_to(f, scroll_rect(f).x + 20.f, scroll_rect(f).y - 30.f);
+  CHECK(f.state().drag && !f.state().drag->target);
+  drag_to_boundary(f, "util.h", 1);
+  CHECK(f.state().drag && !f.state().drag->target);
+  drag_to_boundary(f, "README", 1);
+  CHECK(f.state().drag && !f.state().drag->target);
+  release_drag(f);
+  CHECK(f.state().drop_events.empty());
+}
+
+TEST(tree_drag_edge_scrolls_and_keeps_the_selection_honest) {
+  TreeFixture f = TreeFixture(false, true);
+  f.roots.clear();
+  for (int i = 0; i < 30; i++)
+    f.roots.push_back({"row " + std::to_string(i), {}, true});
+  f.box = ComponentConfig{}.with_size(
+      ComponentSize{pixels(300.f), pixels(140.f)});
+  f.frame();
+  auto &scroll = UICollectionHolder::getEntityForID(f.h.find("tree_scroll")->id)
+                     .asE()
+                     .get<HasScrollView>();
+  start_drag(f, "row 0");
+  const RectangleType view = scroll_rect(f);
+  for (int i = 0; i < 12; i++)
+    drag_to(f, view.x + 30.f, view.y + view.height - 2.f);
+  CHECK(scroll.scroll_offset.y > 10.f);
+  CHECK(f.state().drag.has_value());
+  release_drag(f);
+
+  TreeFixture g = TreeFixture(true, true);
+  g.frame();
+  g.state().expanded_nodes = {"src"};
+  g.frame();
+  g.state().selected_node_ids = {"main.cpp", "util.h"};
+  g.state().selected_node_id = "util.h";
+  start_drag(g, "main.cpp");
+  drag_to_boundary(g, "README", 1);
+  CHECK(g.state().selected_node_ids.size() == 2);
+  g.press(keys::ESCAPE);
+  release_drag(g);
+  start_drag(g, "docs");
+  drag_to_boundary(g, "README", 0);
+  CHECK(selection_is(g.state(), {"docs"}));
+  release_drag(g);
+}
+
+TEST(tree_custom_row_knows_it_is_dragging) {
+  TreeFixture f = TreeFixture(false, true);
+  std::vector<std::pair<std::string, TreeRowInfo>> seen;
+  f.cfg.render_row = [&](Entity &row, const std::string &name,
+                         const TreeRowInfo &info) {
+    seen.emplace_back(name, info);
+    div(f.h.context(), mk(row, 0),
+        ComponentConfig{}
+            .with_size(ComponentSize{expand(), percent(1.f)})
+            .with_label(name)
+            .with_skip_tabbing(true));
+  };
+  f.frame();
+  start_drag(f, "README");
+  seen.clear();
+  drag_into(f, "docs");
+  for (const auto &[name, info] : seen) {
+    if (name == "README")
+      CHECK(info.dragging && !info.drop_target);
+    if (name == "docs")
+      CHECK(info.drop_target && !info.dragging);
+  }
+  release_drag(f);
+}
+
+TEST(tree_drag_mid_flight_screenshot) {
+  TreeFixture f = TreeFixture(true, true);
+  outline_scene(
+      f,
+      "Scene 3 is still sitting, dimmed, where it was. "
+      "Nothing moves until the app applies the drop.",
+      [&](HasTreeViewState &state, const auto &line, Color ink, Color muted) {
+        line(0, "Drop preview", ink, 20.f, 28.f);
+        if (state.drag && state.drag->target) {
+          const auto &target = *state.drag->target;
+          line(1, "Moving  " + state.drag->id, Color{150, 194, 255, 255});
+          line(2, std::string("Kind  ") +
+                      (target.kind == TreeDropKind::Reparent ? "reparent"
+                                                             : "reorder"),
+               muted);
+          line(3, "Into  " + target.parent_id.value_or("(roots)"), muted);
+          line(4, "At index  " + std::to_string(target.index), muted);
+        }
+        line(10, "", muted, 16.f, 14.f);
+        line(11, "The line is the promise", ink, 20.f, 28.f);
+        line(12, "Its indent says which parent,", muted);
+        line(13, "and the middle of a chapter", muted);
+        line(14, "highlights instead, because", muted);
+        line(15, "that drop goes inside it.", muted);
+        line(16, "", muted, 16.f, 10.f);
+        line(17, "A scene can't land in itself,", muted);
+        line(18, "Escape cancels, and the app", muted);
+        line(19, "gets one event to apply.", muted);
+      });
+
+  f.frame();
+  f.state().expanded_nodes = {"Manuscript", "Chapter 1 - Arrival",
+                             "Chapter 2 - The map"};
+  f.frame();
+  start_drag(f, "Scene 3  Breakfast");
+  drag_to_boundary(f, "Scene 5  What the tide took", 2);
+  CHECK(f.state().drag && f.state().drag->target);
+  if (f.state().drag && f.state().drag->target) {
+    CHECK(f.state().drag->target->parent_id == "Chapter 2 - The map");
+    CHECK(f.state().drag->target->index == 1);
+    CHECK(f.state().drag->target->kind == TreeDropKind::Reparent);
+  }
+  CHECK(painted(f, "tree_drop_line"));
+  CHECK(painted(f, "tree_drag_ghost"));
+
+  FontManager fonts;
+  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
+  for (bool batched : {true, false}) {
+    graphics::begin_frame();
+    graphics::clear_background(Color{10, 14, 22, 255});
+    if (batched)
+      RenderBatched<Action>{}.for_each_with_derived(f.h.root(), f.h.context(),
+                                                    fonts, 0.f);
+    else
+      RenderImm<Action>{}.for_each_with_derived(f.h.root(), f.h.context(),
+                                                fonts, 0.f);
+    graphics::end_frame();
+    auto capture = capture_render_texture_rgba(graphics::get_render_texture());
+    CHECK(capture.has_value());
+    if (capture) {
+      UIComponent *line_cmp = f.h.find("tree_drop_line");
+      Entity &line_entity =
+          UICollectionHolder::getEntityForID(line_cmp->id).asE();
+      const RectangleType drawn = ui::detail::apply_ancestor_transform(
+          line_entity, line_cmp->rect());
+      const int x = static_cast<int>(drawn.x + drawn.width - 6.f);
+      const int y = static_cast<int>(drawn.y + drawn.height / 2.f);
+      const size_t at =
+          (static_cast<size_t>(y) * capture->width + static_cast<size_t>(x)) *
+          4;
+      CHECK(capture->pixels[at + 2] > 180 && capture->pixels[at] > 80);
+    }
+    if (batched)
+      f.frame(); // a renderer consumes the frame's commands
+  }
+  auto png = capture_render_texture_png(graphics::get_render_texture());
+  CHECK(png.has_value());
+  if (png) {
+    const std::filesystem::path out = "/tmp/wordproc-wp-p04c-tree-drag.png";
+    std::ofstream file(out, std::ios::binary);
+    file.write(reinterpret_cast<const char *>(png->bytes.data()),
+               static_cast<std::streamsize>(png->bytes.size()));
+    file.close();
+    CHECK(std::filesystem::file_size(out) > 1000);
+  }
+  release_drag(f);
+  CHECK(f.state().drop_events.size() == 1);
 }
 
 int main() {
