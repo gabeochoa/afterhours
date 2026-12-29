@@ -929,19 +929,18 @@ struct HasDragGroup : BaseComponent {
   std::optional<std::vector<std::string>> accept_from;
 };
 
+inline std::string drag_group_id_of(const Entity &e) {
+  return e.has<HasDragGroup>() ? e.get<HasDragGroup>().id : "";
+}
 inline bool drag_group_accepts(const Entity &source, const Entity &target) {
   if (!target.has<HasDragGroup>())
     return true;
   const auto &accept = target.get<HasDragGroup>().accept_from;
   if (!accept)
     return true;
-  const std::string from =
-      source.has<HasDragGroup>() ? source.get<HasDragGroup>().id : "";
+  const std::string from = drag_group_id_of(source);
   return !from.empty() &&
          std::find(accept->begin(), accept->end(), from) != accept->end();
-}
-inline std::string drag_group_id_of(const Entity &e) {
-  return e.has<HasDragGroup>() ? e.get<HasDragGroup>().id : "";
 }
 
 // Singleton component tracking drag-and-drop state across drag_group instances.
