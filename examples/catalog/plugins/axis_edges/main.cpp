@@ -2,6 +2,7 @@
 
 #include "../../../example_helper.h"
 #include "../../../../src/plugins/input_system.h"
+#include "../../../../tests/input_raylib_unused_stubs.h"
 
 using namespace afterhours;
 using namespace afterhours::examples;
@@ -12,6 +13,13 @@ int frame = 0;
 }
 
 namespace raylib {
+Vector2 GetMouseDelta() { return {}; }
+bool IsKeyPressed(int) { return false; }
+bool IsKeyPressedRepeat(int) { return false; }
+bool IsKeyDown(int) { return false; }
+bool IsMouseButtonDown(int) { return false; }
+bool IsGamepadButtonPressed(int, int) { return false; }
+bool IsGamepadButtonDown(int, int) { return false; }
 bool IsGamepadAvailable(int pad) { return pad == 0; }
 float GetGamepadAxisMovement(int, int axis) {
   return axis == GAMEPAD_AXIS_RIGHT_TRIGGER ? trigger_pull[frame] : 0.f;
