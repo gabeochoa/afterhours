@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "../tunable.h"
 #include "pending_command.h"
 
 namespace afterhours {
@@ -35,18 +36,13 @@ inline void register_state(std::string name, std::function<std::string()> get) {
 }
 
 namespace detail {
-// Whole finite string only: 7abc is not 7.
+// Whole finite string only: 7abc is not 7, and nan/inf aren't numbers here.
 inline std::optional<double> parse_number(const std::string &v) {
-    if (v.empty()) return std::nullopt;
-    size_t used = 0;
     double out = 0;
-    try {
-        out = std::stod(v, &used);
-    } catch (...) {
-        return std::nullopt;
-    }
-    if (used != v.size() || !std::isfinite(out)) return std::nullopt;
-    return out;
+    return developer::tunable_detail::parse_value(v, out) &&
+                   std::isfinite(out)
+               ? std::optional(out)
+               : std::nullopt;
 }
 
 inline std::optional<std::string> numeric_operator(const std::string &raw) {
@@ -65,9 +61,8 @@ inline void register_state_int(std::string name, std::function<int()> get,
     states()[std::move(name)] = StateSource{
         [get = std::move(get)] { return std::to_string(get()); },
         [set = std::move(set)](const std::string &v) {
-            size_t used = 0;
-            const int out = std::stoi(v, &used);
-            if (used != v.size())
+            int out = 0;
+            if (!developer::tunable_detail::parse_value(v, out))
                 throw std::invalid_argument(v + " is not an integer");
             set(out);
         }};
