@@ -378,8 +378,7 @@ struct ClipInset {
   float left = 0.f;
   float feather = 0.f;
   [[nodiscard]] RectangleType apply(RectangleType r) const {
-    return {r.x + left, r.y + top, std::max(0.f, r.width - left - right),
-            std::max(0.f, r.height - top - bottom)};
+    return rect::pad(r, rect::Sides::css(top, right, bottom, left));
   }
 };
 

@@ -13,6 +13,7 @@
 #include "../../../vendor/magic_enum/magic_enum.hpp"
 #endif
 
+#include "../../rect.h"
 #include "../../transform2d.h"
 #include "../color.h"
 #include "../language.h" // only needs translation::Language, not translation.h's fmt-heavy machinery
@@ -197,17 +198,15 @@ struct TextEffects {
            has_gradient() || has_chromatic();
   }
   Transform2D skew_transform(RectangleType rect) const {
-    return Transform2D::about(
-        {rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f},
-        Transform2D::skew_deg(skew_x, 0.0f));
+    return Transform2D::about(::afterhours::rect::center(rect),
+                              Transform2D::skew_deg(skew_x, 0.0f));
   }
   RectangleType transformed_bounds(
       RectangleType rect,
       const std::optional<TextStroke> &stroke = std::nullopt) const {
     const TextPaintExtent e = paint_extent(stroke);
-    const RectangleType grown{rect.x - e.left, rect.y - e.top,
-                              rect.width + e.left + e.right,
-                              rect.height + e.top + e.bottom};
+    const RectangleType grown = ::afterhours::rect::expand(
+        rect, {.top = e.top, .left = e.left, .bottom = e.bottom, .right = e.right});
     return skew_x == 0.0f ? grown : skew_transform(rect).bounds(grown);
   }
   // A plain hard shadow needs no raster, so it keeps the direct text draw
