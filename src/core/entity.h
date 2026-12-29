@@ -79,16 +79,25 @@ inline void note_component_mutation() {
   COMPONENT_MUTATION_GEN.fetch_add(1, std::memory_order_relaxed);
 }
 
+template <std::size_t N>
+inline void note_mutation(std::array<std::atomic<std::size_t>, N> &gens,
+                          std::size_t id) {
+  if (id < N)
+    gens[id].fetch_add(1, std::memory_order_relaxed);
+}
+template <std::size_t N>
+inline std::size_t mutation_gen(
+    const std::array<std::atomic<std::size_t>, N> &gens, std::size_t id) {
+  return id < N ? gens[id].load(std::memory_order_relaxed) : 0;
+}
+
 inline std::array<std::atomic<std::size_t>, max_num_components>
     COMPONENT_MUTATION_GENS{};
 inline void note_component_mutation(ComponentID id) {
-  if (id < max_num_components)
-    COMPONENT_MUTATION_GENS[id].fetch_add(1, std::memory_order_relaxed);
+  note_mutation(COMPONENT_MUTATION_GENS, id);
 }
 inline std::size_t component_mutation_gen(ComponentID id) {
-  if (id >= max_num_components)
-    return 0;
-  return COMPONENT_MUTATION_GENS[id].load(std::memory_order_relaxed);
+  return mutation_gen(COMPONENT_MUTATION_GENS, id);
 }
 
 // Public per-type membership-generation spelling of component_mutation_gen.
@@ -104,14 +113,9 @@ template <typename T>
 // Only an actual tag change bumps this; UI init toggles tags every frame.
 inline std::array<std::atomic<std::size_t>, AFTER_HOURS_MAX_ENTITY_TAGS>
     TAG_MUTATION_GENS{};
-inline void note_tag_mutation(TagId id) {
-  if (id < AFTER_HOURS_MAX_ENTITY_TAGS)
-    TAG_MUTATION_GENS[id].fetch_add(1, std::memory_order_relaxed);
-}
+inline void note_tag_mutation(TagId id) { note_mutation(TAG_MUTATION_GENS, id); }
 inline std::size_t tag_mutation_gen(TagId id) {
-  if (id >= AFTER_HOURS_MAX_ENTITY_TAGS)
-    return 0;
-  return TAG_MUTATION_GENS[id].load(std::memory_order_relaxed);
+  return mutation_gen(TAG_MUTATION_GENS, id);
 }
 inline void note_tag_mutations(const TagBitset &tags) {
   for (TagId id = 0; id < AFTER_HOURS_MAX_ENTITY_TAGS; ++id)

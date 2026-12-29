@@ -229,27 +229,41 @@ struct EntityCollection {
            s.entity_size == entities_DO_NOT_USE.size();
   }
 
+  // The one membership cache, for components and tags alike. Cleanup-marked
+  // entities stay: conservative yes, never a wrong no.
+  template <typename Pred>
+  const Entities &cached_membership(std::vector<Entities> &lists,
+                                    std::vector<MembershipStamp> &stamps,
+                                    std::size_t count, std::size_t id,
+                                    std::size_t global_gen, std::size_t gen,
+                                    std::size_t &rebuilds, Pred pred) const {
+    if (lists.size() != count) {
+      lists.assign(count, Entities{});
+      stamps.assign(count, MembershipStamp{});
+    }
+    const MembershipStamp &s = stamps[id];
+    if (s.version == version && s.global_gen == global_gen &&
+        s.component_gen == gen &&
+        s.entity_size == entities_DO_NOT_USE.size())
+      return lists[id];
+    Entities &list = lists[id];
+    list.clear();
+    ++rebuilds;
+    for (const auto &sp : entities_DO_NOT_USE)
+      if (sp && pred(*sp))
+        list.push_back(sp);
+    stamps[id] = {version, global_gen, gen, entities_DO_NOT_USE.size()};
+    return list;
+  }
+
   void ensure_membership_fresh(ComponentID id) const {
     if (id >= max_num_components)
       return;
-    if (membership_lists_.size() != max_num_components) {
-      membership_lists_.assign(max_num_components, Entities{});
-      membership_stamps_.assign(max_num_components, MembershipStamp{});
-    }
-    if (membership_is_fresh(id))
-      return;
-    Entities &list = membership_lists_[id];
-    list.clear();
-    ++stats().membership_rebuilds;
-    for (const auto &sp : entities_DO_NOT_USE) {
-      if (sp && sp->componentSet.test(id))
-        list.push_back(sp);
-    }
-    membership_stamps_[id] = {version,
-                              COMPONENT_MUTATION_GEN.load(
-                                  std::memory_order_relaxed),
-                              component_mutation_gen(id),
-                              entities_DO_NOT_USE.size()};
+    (void)cached_membership(
+        membership_lists_, membership_stamps_, max_num_components, id,
+        COMPONENT_MUTATION_GEN.load(std::memory_order_relaxed),
+        component_mutation_gen(id), stats().membership_rebuilds,
+        [id](const Entity &e) { return e.componentSet.test(id); });
   }
 
   const Entities &membership_for(ComponentID id) const {
@@ -262,7 +276,6 @@ struct EntityCollection {
     return membership_lists_[id];
   }
 
-  // Cleanup-marked entities stay: conservative yes, never a wrong no.
   // Hand-assigned Entity::tags are invisible, as with componentSet.
   mutable std::vector<Entities> tag_lists_;
   mutable std::vector<MembershipStamp> tag_stamps_;
@@ -271,24 +284,10 @@ struct EntityCollection {
     static const Entities none;
     if (id >= AFTER_HOURS_MAX_ENTITY_TAGS)
       return none;
-    if (tag_lists_.size() != AFTER_HOURS_MAX_ENTITY_TAGS) {
-      tag_lists_.assign(AFTER_HOURS_MAX_ENTITY_TAGS, Entities{});
-      tag_stamps_.assign(AFTER_HOURS_MAX_ENTITY_TAGS, MembershipStamp{});
-    }
-    const MembershipStamp &s = tag_stamps_[id];
-    if (s.version == version &&
-        s.component_gen == tag_mutation_gen(id) &&
-        s.entity_size == entities_DO_NOT_USE.size())
-      return tag_lists_[id];
-    Entities &list = tag_lists_[id];
-    list.clear();
-    ++stats().tag_membership_rebuilds;
-    for (const auto &sp : entities_DO_NOT_USE)
-      if (sp && sp->tags.test(id))
-        list.push_back(sp);
-    tag_stamps_[id] = {version, 0, tag_mutation_gen(id),
-                       entities_DO_NOT_USE.size()};
-    return list;
+    return cached_membership(
+        tag_lists_, tag_stamps_, AFTER_HOURS_MAX_ENTITY_TAGS, id, 0,
+        tag_mutation_gen(id), stats().tag_membership_rebuilds,
+        [id](const Entity &e) { return e.tags.test(id); });
   }
 
   Entities membership_candidates(
