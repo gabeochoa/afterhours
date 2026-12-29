@@ -52,11 +52,8 @@ struct MenuItem {
   }
   // checked=true, or the mark gate won't draw it.
   static MenuItem mixed(std::string label, std::string shortcut = "") {
-    MenuItem m;
-    m.label = std::move(label);
-    m.shortcut = std::move(shortcut);
+    MenuItem m = check(std::move(label), true, std::move(shortcut));
     m.mark = MenuMark::Mixed;
-    m.checked = true;
     return m;
   }
 };
