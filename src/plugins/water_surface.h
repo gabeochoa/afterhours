@@ -1,12 +1,14 @@
 #pragma once
 
 
+#include <algorithm>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <span>
 
-#include "../developer.h"
+#include "math3d.h"
+#include "math_helpers.h"
 
 namespace afterhours {
 
@@ -33,19 +35,23 @@ struct WaterSurface {
     return true;
   }
 
+  static Vector2Type direction(const WaterWave &w) {
+    const Vector2Type d{w.dir_x, w.dir_z};
+    return vector2_length(d) < 1e-6f ? Vector2Type{0.f, 0.f}
+                                      : vector2_normalize(d);
+  }
+
   static float wave_phase(const WaterWave &w, float x, float z, float t) {
     if (w.wavelength <= 0.f) return w.phase + w.speed * t;
-    float len = std::sqrt(w.dir_x * w.dir_x + w.dir_z * w.dir_z);
-    if (len < 1e-6f) return w.phase + w.speed * t;
-    float k = 2.f * PI / w.wavelength;
-    return ((w.dir_x / len) * x + (w.dir_z / len) * z) * k + w.phase + w.speed * t;
+    const Vector2Type d = direction(w);
+    return vector2_dot_product(d, {x, z}) * (2.f * PI / w.wavelength) +
+           w.phase + w.speed * t;
   }
 
   [[nodiscard]] float sample_height(float x, float z, float t) const {
     float h = base_height;
-    int n = wave_count < 0 ? 0 : (wave_count > MAX_WAVES ? MAX_WAVES : wave_count);
-    for (int i = 0; i < n; i++) {
-      const WaterWave &w = waves[i];
+    for (const WaterWave &w :
+         std::span(waves).first(std::clamp(wave_count, 0, MAX_WAVES))) {
       if (w.wavelength <= 0.f || w.amplitude == 0.f) continue;
       h += w.amplitude * std::sin(wave_phase(w, x, z, t));
     }
@@ -54,33 +60,27 @@ struct WaterSurface {
 
   [[nodiscard]] Vector3Type sample_normal(float x, float z, float t) const {
     float gx = 0.f, gz = 0.f;
-    int n = wave_count < 0 ? 0 : (wave_count > MAX_WAVES ? MAX_WAVES : wave_count);
-    for (int i = 0; i < n; i++) {
-      const WaterWave &w = waves[i];
+    for (const WaterWave &w :
+         std::span(waves).first(std::clamp(wave_count, 0, MAX_WAVES))) {
       if (w.wavelength <= 0.f || w.amplitude == 0.f) continue;
-      float len = std::sqrt(w.dir_x * w.dir_x + w.dir_z * w.dir_z);
-      float dx = len < 1e-6f ? 0.f : w.dir_x / len;
-      float dz = len < 1e-6f ? 0.f : w.dir_z / len;
-      float k = 2.f * PI / w.wavelength;
-      float d = w.amplitude * k * std::cos(wave_phase(w, x, z, t));
-      gx += d * dx;
-      gz += d * dz;
+      const Vector2Type dir = direction(w);
+      float d = w.amplitude * (2.f * PI / w.wavelength) *
+                std::cos(wave_phase(w, x, z, t));
+      gx += d * dir.x;
+      gz += d * dir.y;
     }
-    float inv = 1.f / std::sqrt(gx * gx + 1.f + gz * gz);
-    return {-gx * inv, inv, -gz * inv};
+    return vector3_normalize({-gx, 1.f, -gz});
   }
 
   [[nodiscard]] Vector3Type sample_displaced(float x, float z, float t) const {
     float px = x, pz = z;
-    int n = wave_count < 0 ? 0 : (wave_count > MAX_WAVES ? MAX_WAVES : wave_count);
-    for (int i = 0; i < n; i++) {
-      const WaterWave &w = waves[i];
+    for (const WaterWave &w :
+         std::span(waves).first(std::clamp(wave_count, 0, MAX_WAVES))) {
       if (w.wavelength <= 0.f || w.amplitude == 0.f || w.steepness == 0.f) continue;
-      float len = std::sqrt(w.dir_x * w.dir_x + w.dir_z * w.dir_z);
-      if (len < 1e-6f) continue;
+      const Vector2Type dir = direction(w);
       float shift = w.steepness * w.amplitude * std::cos(wave_phase(w, x, z, t));
-      px += (w.dir_x / len) * shift;
-      pz += (w.dir_z / len) * shift;
+      px += dir.x * shift;
+      pz += dir.y * shift;
     }
     return {px, sample_height(x, z, t), pz};
   }
@@ -122,22 +122,13 @@ template <FloatingNormalSampler Surface>
                                       std::span<const Vector3Type> offsets) {
   if (offsets.empty()) return water.sample_normal(cx, cz, t);
   Vector3Type sum{0.f, 0.f, 0.f};
-  for (Vector3Type o : offsets) {
-    Vector3Type n = water.sample_normal(cx + o.x, cz + o.z, t);
-    sum.x += n.x;
-    sum.y += n.y;
-    sum.z += n.z;
-  }
-  float len_sq = sum.x * sum.x + sum.y * sum.y + sum.z * sum.z;
-  if (len_sq < 1e-12f) {
-    Vector3Type centre = water.sample_normal(cx, cz, t);
-    float cl = centre.x * centre.x + centre.y * centre.y + centre.z * centre.z;
-    if (cl < 1e-12f) return {0.f, 1.f, 0.f};
-    float ci = 1.f / std::sqrt(cl);
-    return {centre.x * ci, centre.y * ci, centre.z * ci};
-  }
-  float inv = 1.f / std::sqrt(len_sq);
-  return {sum.x * inv, sum.y * inv, sum.z * inv};
+  for (Vector3Type o : offsets)
+    sum = vector3_add(sum, water.sample_normal(cx + o.x, cz + o.z, t));
+  if (vector3_length_sqr(sum) >= 1e-12f)
+    return vector3_normalize(sum);
+  const Vector3Type centre = water.sample_normal(cx, cz, t);
+  return vector3_length_sqr(centre) < 1e-12f ? Vector3Type{0.f, 1.f, 0.f}
+                                              : vector3_normalize(centre);
 }
 
 // Independent pitch +X / roll +Z, no Euler composition; center.y ignored.
@@ -158,9 +149,7 @@ template <FloatingNormalSampler Surface>
 
 [[nodiscard]] inline float settle_to_surface(float y, float target, float dt,
                                              float rate) {
-  if (dt < 0.f) dt = 0.f;
-  if (rate < 0.f) rate = 0.f;
-  return target + (y - target) * std::exp(-rate * dt);
+  return math::damp(y, target, std::max(0.f, rate), std::max(0.f, dt));
 }
 
 }
