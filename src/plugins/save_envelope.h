@@ -199,19 +199,15 @@ class Envelope {
     const Preview head = preview_file(path);
     if (head.status == Status::Missing || head.status == Status::Corrupt)
       return {head.status, head.found_version, {}, head.message};
-    std::ifstream in(path, std::ios::binary);
-    if (!in)
+    const auto bytes = files::read_bytes(path);
+    if (!bytes)
       return {Status::Missing, 0, {}, "no save file"};
-    const Bytes bytes{std::istreambuf_iterator<char>(in),
-                      std::istreambuf_iterator<char>()};
-    return decode(bytes);
+    return decode(*bytes);
   }
 
   bool save_file(const std::filesystem::path &path, const Bytes &header,
                  const Bytes &payload) const {
-    const Bytes bytes = encode(header, payload);
-    return files::write_string_atomic(
-        path, std::string(bytes.begin(), bytes.end()));
+    return files::save_file_data(path, encode(header, payload));
   }
 
  private:
