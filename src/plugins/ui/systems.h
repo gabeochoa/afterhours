@@ -2058,7 +2058,7 @@ inline Vector2Type drag_pointer_velocity(const DragGroupState &state) {
     return {};
   Vector2Type v{(last.pos.x - first->pos.x) / span,
                 (last.pos.y - first->pos.y) / span};
-  const float speed = std::sqrt(v.x * v.x + v.y * v.y);
+  const float speed = std::hypot(v.x, v.y);
   if (speed > 2500.f) {
     v.x *= 2500.f / speed;
     v.y *= 2500.f / speed;
@@ -2333,8 +2333,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
                          motion::Spring::snappy(), dt);
         const float dx = state->settle_target.x - state->settle_pos.x;
         const float dy = state->settle_target.y - state->settle_pos.y;
-        const float speed = std::sqrt(state->settle_velocity.x * state->settle_velocity.x +
-                                      state->settle_velocity.y * state->settle_velocity.y);
+        const float speed = std::hypot(state->settle_velocity.x, state->settle_velocity.y);
         if (dx * dx + dy * dy < 0.25f && speed < 20.f)
           finish_settle(state);
       }
