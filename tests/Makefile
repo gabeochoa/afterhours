@@ -268,6 +268,7 @@ ALL_TESTS := \
 	e2e_right_hold_test \
 	e2e_script_info_test \
 	e2e_results_test \
+	e2e_fail_prefix_test \
 	e2e_script_headers_test \
 	point_in_element_test \
 	e2e_ui_gestures_test \
