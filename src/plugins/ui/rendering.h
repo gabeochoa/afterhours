@@ -13,6 +13,7 @@
 #include "../../ecs.h"
 #include "../../font_helper.h"
 #include "../../logging.h"
+#include "../../polyline.h"
 #include "inline_objects.h"
 #include "text_effects.h"
 #include "text_selection.h"
@@ -1187,21 +1188,15 @@ void draw_partial(std::span<const Vector2Type> path, float t, float thickness,
                   Color color, DrawLine draw) {
   if (path.size() < 2 || t <= 0.f)
     return;
-  float total = 0.f;
-  for (size_t i = 1; i < path.size(); ++i)
-    total += std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
-  float left = total * std::clamp(t, 0.f, 1.f);
+  float left = polyline::total_length(path) * std::clamp(t, 0.f, 1.f);
   for (size_t i = 1; i < path.size() && left > 0.f; ++i) {
-    const float length =
-        std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+    const float length = polyline::distance(path[i - 1], path[i]);
     if (length <= 0.f)
       continue;
     const float take = std::min(left, length);
     const float u = take / length;
-    draw(path[i - 1],
-         Vector2Type{path[i - 1].x + (path[i].x - path[i - 1].x) * u,
-                     path[i - 1].y + (path[i].y - path[i - 1].y) * u},
-         thickness, color);
+    draw(path[i - 1], polyline::lerp(path[i - 1], path[i], u), thickness,
+         color);
     left -= take;
   }
 }

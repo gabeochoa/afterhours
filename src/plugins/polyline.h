@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <numbers>
+#include <span>
 #include <vector>
 
 #include "../drawing_helpers.h"
@@ -27,7 +28,7 @@ inline Vector2Type lerp(const Vector2Type &a, const Vector2Type &b, float t) {
   return Vector2Type{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
 }
 
-inline float total_length(const std::vector<Vector2Type> &pts) {
+inline float total_length(std::span<const Vector2Type> pts) {
   float len = 0.f;
   for (size_t i = 0; i + 1 < pts.size(); i++)
     len += distance(pts[i], pts[i + 1]);
