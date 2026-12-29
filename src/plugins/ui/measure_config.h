@@ -10,6 +10,7 @@
 
 // context.h first: styling_defaults.h, pulled in below, names UIContext.
 #include "context.h"
+#include "../window_manager.h"
 
 #include "component_config.h"
 #include "layout_types.h"
