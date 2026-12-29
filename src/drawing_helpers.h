@@ -102,9 +102,7 @@ inline void draw_rectangle_rounded_lines_radius(
   const int layers = std::max(1, static_cast<int>(std::round(thickness)));
   for (int i = 0; i < layers; ++i) {
     const float inset = static_cast<float>(i);
-    const RectangleType r{rect.x + inset, rect.y + inset,
-                          rect.width - 2.f * inset,
-                          rect.height - 2.f * inset};
+    const RectangleType r = rect::inset(rect, inset);
     if (!(r.width > 0.f) || !(r.height > 0.f))
       break;
     draw_rectangle_rounded_lines(
