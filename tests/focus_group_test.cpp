@@ -1766,6 +1766,21 @@ TEST(disabled_focus_eviction_stays_with_its_group_tray_and_scope) {
   }
 }
 
+TEST(focus_forced_onto_a_disabled_control_blurs_instead_of_arming_the_front) {
+  ImmTestHarness h;
+  auto &ctx = h.context();
+  h.begin_frame();
+  auto first = button(ctx, mk(h.root(), 30), box());
+  auto disabled = button(ctx, mk(h.root(), 31), box().with_disabled(true));
+  h.layout_only();
+  ctx.prepare_focus_order();
+  ctx.set_focus(disabled.ent().id);
+  ctx.focus_order.clear();
+  ctx.prepare_focus_order();
+  CHECK(ctx.focus_id == ctx.FAKE);
+  CHECK(!ctx.has_focus(first.ent().id));
+}
+
 int main() {
   graphics::Config config;
   config.display = graphics::DisplayMode::Headless;

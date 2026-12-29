@@ -766,31 +766,13 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
     const Theme &theme = imm::ThemeDefaults::get().theme;
     float ui_scale = theme.ui_scale;
 
-    std::vector<UIComponent *> dirty;
-    const std::function<void(UIComponent &)> collect = [&](UIComponent &w) {
-      if (w.size_dirty)
-        dirty.push_back(&w);
-      for (EntityID child : w.children) {
-        auto opt = UICollectionHolder::getEntityForID(child);
-        if (opt.valid() && opt.asE().has<UIComponent>())
-          collect(opt.asE().get<UIComponent>());
-      }
-    };
-    collect(cmp);
-    bool scoped = cmp.laid_out && !dirty.empty();
-    for (UIComponent *w : dirty)
-      scoped = scoped && w->absolute;
-    if (scoped) {
-      for (UIComponent *w : dirty)
-        AutoLayout::autolayout_subtree(*w, resolution, cache->components, enable_grid,
-                                       ui_scale, theme.text_inset.x * ui_scale,
-                                       theme.text_scale);
-    } else {
-      AutoLayout::autolayout(cmp, resolution, cache->components, enable_grid,
-                             ui_scale, theme.text_inset.x * ui_scale,
-                             theme.text_scale);
-      cmp.laid_out = true;
-    }
+    // Desired-size dirtiness can't describe a resize, a move, or new
+    // text, and an unchanged frame already took the full pass. Don't give
+    // the changing frame less layout than the still one.
+    AutoLayout::autolayout(cmp, resolution, cache->components, enable_grid,
+                           ui_scale, theme.text_inset.x * ui_scale,
+                           theme.text_scale);
+    cmp.laid_out = true;
     const std::function<void(UIComponent &)> clear = [&](UIComponent &w) {
       w.size_dirty = false;
       for (EntityID child : w.children) {
@@ -1076,6 +1058,7 @@ template <typename InputAction>
 struct ResolveSemanticFocus : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &, UIContext<InputAction> &context,
                              float) override {
+    context.resolve_pending_focus_restore();
     context.resolve_semantic_focus();
   }
 };

@@ -340,4 +340,26 @@ TEST(nested_scoped_zones_record_parent_and_child_durations) {
     { AFTERHOURS_PROFILE_ZONE("unrecorded"); }
 }
 
+TEST(many_counters_wrap_inside_a_scrolling_view) {
+    ui_test::ImmTestHarness h;
+    profiling::Snapshot snapshot;
+    snapshot.frame_ms = {16};
+    for (int i = 0; i < 18; ++i)
+        snapshot.counters.push_back({fmt::format("render.boundary.counter_{}", i), "draws", double(i)});
+    ui::imm::ProfilerOptions options;
+    options.show_chart = false;
+    options.show_systems = false;
+    h.begin_frame();
+    ui::imm::profiler_view(h.context(), ui::imm::mk(h.root()), snapshot, options,
+                           ui::imm::ComponentConfig{}.with_size({ui::pixels(400), ui::pixels(100)}));
+    h.layout_only();
+    auto *counters = h.find("profiler_counters");
+    CHECK(counters != nullptr);
+    if (!counters) return;
+    CHECK(counters->rect().width <= 400.f);
+    CHECK(counters->rect().height > options.font_size + 8);
+    auto &view = ui::AutoLayout::to_ent_static(counters->parent);
+    CHECK(view.has<ui::HasScrollView>());
+}
+
 int main() { return ui_test::run_registered_tests("profiling collector"); }

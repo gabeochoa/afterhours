@@ -284,6 +284,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   // :focus-visible rules decide.
   bool show_initial_focus = false;
   std::optional<SemanticFocusRequest> pending_semantic_focus;
+  EntityHandle pending_focus_restore = EntityHandle::invalid();
   std::vector<FocusReturnPoint> focus_return_stack;
   const char *focus_set_file = nullptr;
   int focus_set_line = 0;
@@ -415,7 +416,9 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     // that finds focus outside itself closes on focus loss, which is how
     // one outside click used to take a picker, the menu under it, and
     // then the dialog.
-    if (gone && contains_in_subtree(gone->panel, focus_id) &&
+    if (gone && !pending_semantic_focus &&
+        pending_focus_restore.is_invalid() &&
+        contains_in_subtree(gone->panel, focus_id) &&
         !restore_focus(gone->restore.handle))
       restore_focus(gone->restore);
   }
@@ -604,8 +607,10 @@ template <typename InputAction> struct UIContext final : BaseComponent {
                  const std::source_location loc =
                      std::source_location::current()) {
     id = resolve_focus_target(id);
-    if (src != FocusSource::Grab)
+    if (src != FocusSource::Grab) {
       pending_semantic_focus.reset();
+      pending_focus_restore = EntityHandle::invalid();
+    }
     // Only a change is news. try_to_grab re-asserts focus every frame, so
     // recording every write would report the grab and bury whatever actually
     // moved focus, which is the question worth answering. A pointer or
@@ -645,6 +650,13 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     if (target.template is_missing<UIComponent>() ||
         target.template has_any<DoesNotTakeFocus, ShouldHide>())
       return false;
+    // A closing overlay often built its trigger disabled for that last
+    // frame. Keep the handle until the next build makes it reachable,
+    // rather than letting frame-end cleanup replace it with the front.
+    if (is_disabled(target) || !is_input_allowed(target.id)) {
+      pending_focus_restore = handle;
+      return true;
+    }
     set_focus(target.id, FocusSource::Restore);
     return true;
   }
@@ -746,6 +758,28 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     // Pointer form: an exact identity may name a tray stop. The input
     // gate is asked separately in resolve, so a gated control defers.
     return focusable_without_gates(entity, false);
+  }
+
+  bool resolve_pending_focus_restore() {
+    if (pending_focus_restore.is_invalid())
+      return false;
+    OptEntity e = UICollectionHolder::resolve(pending_focus_restore);
+    if (!e.has_value()) {
+      pending_focus_restore = EntityHandle::invalid();
+      return false;
+    }
+    Entity &target = e.asE();
+    if (target.template is_missing<UIComponent>() ||
+        target.template has_any<DoesNotTakeFocus, ShouldHide>()) {
+      pending_focus_restore = EntityHandle::invalid();
+      return false;
+    }
+    if (is_disabled(target) || !is_input_allowed(target.id))
+      return false;
+    pending_focus_restore = EntityHandle::invalid();
+    focused_ids.insert(target.id);
+    set_focus(target.id, FocusSource::Restore);
+    return true;
   }
 
   SemanticFocusResult resolve_semantic_focus() {
@@ -1248,6 +1282,7 @@ public:
     render_cmds.clear();
     input_gates.clear();
     pending_semantic_focus.reset();
+    pending_focus_restore = EntityHandle::invalid();
     focus_return_stack.clear();
     dismissal_layers.clear();
     dismissal_press_claimed = false;
@@ -1838,6 +1873,21 @@ private:
     const std::vector<EntityID> scoped = tab_order_for(focus_id, focus_order);
     const EntityID tray = tray_parent_of(focus_id);
     const EntityID anchor = tray == ROOT ? focus_id : tray;
+    const auto was_candidate = [&](EntityID id) {
+      return std::find(previous_focus_candidates.begin(),
+                       previous_focus_candidates.end(), id) !=
+                 previous_focus_candidates.end() ||
+             std::find(previous_focus_order.begin(),
+                       previous_focus_order.end(), id) !=
+                 previous_focus_order.end();
+    };
+    if (!was_candidate(focus_id) && !was_candidate(anchor)) {
+      // It never legitimately held focus, so there is no neighbour to
+      // hand it to. FAKE keeps the ordinary grab from arming the front
+      // control for the Enter that follows.
+      set_focus(FAKE, FocusSource::Explicit);
+      return;
+    }
     EntityID next = ROOT;
     if (tray != ROOT &&
         std::find(candidates.begin(), candidates.end(), tray) !=

@@ -362,4 +362,28 @@ TEST(reset_clears_semantic_focus_state) {
   CHECK(h.context().focus_return_depth() == 0);
 }
 
+TEST(restore_waits_for_a_trigger_disabled_on_the_closing_frame) {
+  ImmTestHarness h;
+  Entity &trigger = make_rendered(h);
+  Entity &panel = make_rendered(h, nullptr, false);
+  Entity &inside = make_rendered(h, &panel);
+  h.begin_frame();
+  h.context().set_focus(trigger.id);
+  const FocusReturnToken modal_token = h.context().capture_focus_return();
+  CHECK(!modal_token.identity);
+  h.context().push_dismissal_layer(panel.id, panel.id,
+                                   UIContext<ui_test::TestInputAction>::DismissalKind::Modal);
+  h.context().set_focus(inside.id);
+  trigger.addComponent<IsDisabled>();
+  CHECK(h.context().restore_focus(modal_token));
+  CHECK(h.context().focus_id == inside.id);
+  // The layer sees the modal's pending restore and doesn't restore again.
+  h.context().remove_dismissal_layer(panel.id);
+  CHECK(!h.context().pending_focus_restore.is_invalid());
+  CHECK(!h.context().resolve_pending_focus_restore());
+  trigger.removeComponentIfExists<IsDisabled>();
+  CHECK(h.context().resolve_pending_focus_restore());
+  CHECK(h.context().focus_id == trigger.id);
+}
+
 int main() { return ui_test::run_registered_tests("focus_return"); }

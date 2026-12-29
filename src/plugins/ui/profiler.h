@@ -37,7 +37,7 @@ inline void profiler_view(HasUIContext auto &ctx, EntityParent parent,
                           ProfilerOptions options = {}, ComponentConfig config = {},
                           ProfilerState *interaction = nullptr) {
     if (config.size.is_default) config.with_size({percent(1), pixels(520)});
-    auto root = vstack(ctx, parent, config.with_no_wrap().with_gap(pixels(6)));
+    auto root = vstack(ctx, parent, config.with_no_wrap().with_gap(pixels(6)).with_overflow(Overflow::Scroll, Axis::Y));
     const float row_height = options.font_size + 8;
     auto text = [&](int id, std::string value) {
         div(ctx, mk(root.ent(), id), ComponentConfig{}.with_label(value)
@@ -98,7 +98,13 @@ inline void profiler_view(HasUIContext auto &ctx, EntityParent parent,
         std::string values;
         for (const auto &counter : snapshot.counters)
             values += fmt::format("{}: {:.2f} {}   ", counter.name, counter.value, counter.unit);
-        if (!values.empty()) text(1000, values);
+        if (!values.empty())
+            div(ctx, mk(root.ent(), 1000), ComponentConfig{}.with_label(values)
+                .with_size({percent(1), Size{Dim::Text}})
+                .with_font_size(options.font_size)
+                .with_text_overflow(TextOverflow::Wrap)
+                .with_background(Theme::Usage::None)
+                .with_debug_name("profiler_counters"));
     }
     if (snapshot.dropped_system_samples)
         text(1001, fmt::format("System capacity reached: {} samples dropped", snapshot.dropped_system_samples));

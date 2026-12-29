@@ -61,6 +61,8 @@ static constexpr const char *REQUIRED_ACTIONS[] = {
 
 static EntityID g_button_id = -1;
 static EntityID g_panel_id = -1;
+static EntityID g_centred_id = -1;
+static EntityID g_percent_id = -1;
 static int g_build_calls = 0;
 
 struct BuildUI : System<DefaultUIContext> {
@@ -72,6 +74,17 @@ struct BuildUI : System<DefaultUIContext> {
     auto b = button(ctx, mk(left.ent(), 0), "Click Me");
     g_button_id = b.id();
     g_panel_id = right.id();
+    div(ctx, mk(entity, 10), ComponentConfig{}
+        .with_size({pixels(ctx.screen_width), pixels(10)})
+        .with_absolute_position(0, 0).with_skip_grid_snap(true));
+    auto centred = div(ctx, mk(entity, 11), ComponentConfig{}
+        .with_size({pixels(400), pixels(80)})
+        .with_absolute_position((ctx.screen_width - 400.f) / 2.f, 100)
+        .with_skip_grid_snap(true));
+    g_centred_id = centred.id();
+    g_percent_id = div(ctx, mk(entity, 12), ComponentConfig{}
+        .with_size({percent(0.5f), pixels(20)})
+        .with_absolute_position(0, 220).with_skip_grid_snap(true)).id();
   }
 };
 
@@ -149,6 +162,16 @@ int main() {
     CHECK_APPROX(panel.height, 600.f);
   }
 
+  auto *resolution = EntityHelper::get_singleton_cmp<
+      window_manager::ProvidesCurrentResolution>();
+  resolution->current_resolution = {1000, 600};
+  resolution->should_refetch = false;
+  systems.run(1.f);
+  CHECK_APPROX(rect_of(g_centred_id).x, 300.f);
+  CHECK_APPROX(rect_of(g_percent_id).width, 500.f);
+  resolution->current_resolution = {800, 600};
+  systems.run(1.f);
+  CHECK_APPROX(rect_of(g_centred_id).x, 200.f);
   CHECK(g_split_children_after_layout == 2);
   CHECK_APPROX(g_split_children_width, 800.f);
 
