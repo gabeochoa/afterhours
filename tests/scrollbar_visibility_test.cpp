@@ -177,7 +177,7 @@ TEST(always_and_never_ignore_the_clock) {
 TEST(the_bar_appears_holds_fades_and_leaves) {
   HasScrollView sv = view();
   CHECK(near(bar_alpha(sv), 0.f));
-  CHECK(!sv.activity.ever_active());
+  CHECK(sv.activity.seconds_since_activity >= ScrollActivity::kNever);
 
   sv.scroll_to({0.f, 200.f});
   advance(sv, 1.f / 60.f);
