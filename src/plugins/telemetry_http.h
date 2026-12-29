@@ -104,6 +104,9 @@ struct HttpGetTelemetryProvider : TelemetryProvider {
         parsed.path + "?" + telemetry_detail::build_query_string(query);
 
     httplib::Client client(parsed.host, parsed.port);
+    // The query is already encoded, and httplib would decode and
+    // re-encode it, turning %20 into + along the way.
+    client.set_path_encode(false);
     client.set_connection_timeout(1, 0);
     client.set_read_timeout(1, 0);
     client.set_write_timeout(1, 0);
