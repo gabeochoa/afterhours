@@ -489,6 +489,7 @@ lighting_zones_test \
 	text_input_test \
 	text_input_on_submit_test \
 	toast_test \
+	render_parity_test \
 	widget_debug_names_test \
 	text_wrap_test \
 	inline_objects_test \
@@ -582,6 +583,7 @@ RAYLIB_TESTS := \
 	gradient_line_pixel_test \
 	text_visibility_test \
 	image_tint_test \
+	render_parity_test \
 	widget_debug_names_test \
 	scroll_input_gate_test \
 	middle_click_test \
