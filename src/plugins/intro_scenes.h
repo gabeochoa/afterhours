@@ -28,11 +28,6 @@ struct Theme {
 };
 
 namespace detail {
-inline Color faded(Color c, float alpha) {
-  c.a = static_cast<unsigned char>(
-      c.a * std::clamp(alpha, 0.f, 1.f));
-  return c;
-}
 inline void backdrop(const Theme &theme) {
   const Vector2Type size = theme.size();
   draw_rectangle({0, 0, size.x, size.y}, theme.background);
@@ -41,7 +36,7 @@ inline void centred(const Theme &theme, const std::string &text, float y,
                     float font_size, Color color, float alpha) {
   if (!text.empty())
     draw_text_centered(theme.font, text.c_str(), theme.size().x * 0.5f, y,
-                       font_size, faded(color, alpha));
+                       font_size, colors::opacity_pct(color, alpha));
 }
 inline IntroSequence::Step step(const Theme &theme,
                                 std::function<void(float)> draw,
@@ -80,7 +75,7 @@ inline IntroSequence::Step texture_card(Theme theme, TextureType texture,
                                size.y * 0.22f, source.width * scale,
                                source.height * scale};
       draw_texture_pro(texture, source, dest, {0, 0}, 0.f,
-                       detail::faded(Color{255, 255, 255, 255}, alpha));
+                       colors::opacity_pct(Color{255, 255, 255, 255}, alpha));
     }
     detail::centred(theme, caption, size.y * 0.82f, 20.f, theme.muted, alpha);
   });
@@ -121,12 +116,12 @@ inline IntroSequence::Step loading_scene(Theme theme, Loading &loading,
         const float w = std::min(520.f, size.x * 0.7f);
         const RectangleType bar{(size.x - w) * 0.5f, size.y * 0.54f, w, 18.f};
         draw_rectangle_rounded_px(bar, 9.f,
-                                  detail::faded(Color{42, 50, 70, 255}, alpha));
+                                  colors::opacity_pct(Color{42, 50, 70, 255}, alpha));
         if (loading.progress > 0.f)
           draw_rectangle_rounded_px(
               {bar.x + 3.f, bar.y + 3.f, (bar.width - 6.f) * loading.progress,
                bar.height - 6.f},
-              6.f, detail::faded(theme.accent, alpha));
+              6.f, colors::opacity_pct(theme.accent, alpha));
         detail::centred(theme, loading.status, bar.y + 34.f, 19.f,
                         theme.muted, alpha);
         detail::centred(
