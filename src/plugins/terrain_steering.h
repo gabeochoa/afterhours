@@ -8,6 +8,7 @@
 #include <functional>
 
 #include "../developer.h"
+#include "math3d.h"
 
 namespace afterhours::terrain_steering {
 
@@ -18,9 +19,8 @@ inline constexpr float kDegenerateLen = 1e-5f;
 
 namespace detail {
 inline Vector3Type normalize_or_up(Vector3Type n) {
-  float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-  if (!(len >= kDegenerateLen)) return {0.f, 1.f, 0.f};
-  return {n.x / len, n.y / len, n.z / len};
+  if (!(vector3_length(n) >= kDegenerateLen)) return {0.f, 1.f, 0.f};
+  return vector3_normalize(n);
 }
 }
 
@@ -45,11 +45,10 @@ inline bool can_climb(Vector3Type n, float max_slope_deg) {
 }
 
 inline Vector3Type align_velocity(Vector3Type desired, Vector3Type n) {
-  float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-  if (!(len >= kDegenerateLen)) return desired;
-  float ux = n.x / len, uy = n.y / len, uz = n.z / len;
-  float d = desired.x * ux + desired.y * uy + desired.z * uz;
-  return {desired.x - ux * d, desired.y - uy * d, desired.z - uz * d};
+  if (!(vector3_length(n) >= kDegenerateLen)) return desired;
+  Vector3Type u = vector3_normalize(n);
+  return vector3_subtract(desired,
+                          vector3_scale(u, vector3_dot_product(desired, u)));
 }
 
 inline Vector3Type snap_to_ground(Vector3Type pos, const HeightSampler &s,
@@ -63,8 +62,7 @@ inline Vector3Type snap_to_ground(Vector3Type pos, const HeightSampler &s,
 inline Vector3Type move_and_snap(Vector3Type pos, Vector3Type velocity,
                                  float dt, const HeightSampler &s,
                                  float max_step) {
-  Vector3Type next{pos.x + velocity.x * dt, pos.y + velocity.y * dt,
-                   pos.z + velocity.z * dt};
+  Vector3Type next = vector3_add(pos, vector3_scale(velocity, dt));
   return snap_to_ground(next, s, max_step);
 }
 
