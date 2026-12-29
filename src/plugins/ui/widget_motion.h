@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "../animation.h"
+#include "../color.h"
 #include "extension.h"
 
 namespace afterhours {
@@ -74,16 +75,12 @@ inline float aim_widget_fade(motion::Track<float> &track, float goal,
   return std::clamp(track.value(), 0.f, 1.f);
 }
 
-inline bool widget_colours_match(ColorType a, ColorType b) {
-  return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
-}
-
 inline ColorType aim_widget_colour(motion::Track<ColorType> &track,
                                    ColorType goal, motion::Mode mode) {
   track.reduced_fade(true);
   if (!track.started() || motion::is_instant())
     track.from(goal);
-  else if (!widget_colours_match(track.target(), goal))
+  else if (!colors::match(track.target(), goal))
     track.to(goal, motion::is_reduced() ? widget_fade_mode() : std::move(mode));
   return track.value();
 }

@@ -427,10 +427,6 @@ struct MotionValues {
   std::optional<ColorType> border;
 };
 
-inline bool colors_match(ColorType a, ColorType b) {
-  return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
-}
-
 inline MotionValues apply_motion_inputs(MotionInputs in, Entity &entity,
                                         const std::vector<MotionRule> &rules,
                                         const MotionRests &rests = {}) {
@@ -473,14 +469,14 @@ inline MotionValues apply_motion_inputs(MotionInputs in, Entity &entity,
     else if (!tr.started())
       tr.from(colour_rests[ci]);
     if (t.pulse_rest.has_value() && t.set) {
-      if (!tr.active() || (!colors_match(tr.target(), goal) &&
-                           !colors_match(tr.target(), *t.pulse_rest))) {
+      if (!tr.active() || (!colors::match(tr.target(), goal) &&
+                           !colors::match(tr.target(), *t.pulse_rest))) {
         tr.to(goal, mode);
         tr.then(*t.pulse_rest, mode);
         if (t.delay > 0.f)
           tr.delay(t.delay);
       }
-    } else if (!colors_match(tr.target(), goal)) {
+    } else if (!colors::match(tr.target(), goal)) {
       tr.to(goal, mode);
       if (t.delay > 0.f)
         tr.delay(t.delay);
