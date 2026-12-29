@@ -220,6 +220,57 @@ static inline RectangleType fill_rect_for(const Entity &entity,
   return {draw_rect.x + inset->x, draw_rect.y + inset->y, w, h};
 }
 
+// One border walk for owners and painted parts; callers supply the sink.
+// Dotted ignores rounded corners: four straight dashed sides.
+template <typename Context, typename EmitStroke, typename EmitRect>
+static inline void emit_border(const Context &context, const UIComponent &cmp,
+                               Border border, RectangleType rect,
+                               float roundness, int segments,
+                               std::bitset<4> corners, float effective_opacity,
+                               EmitStroke &&emit_stroke, EmitRect &&emit_rect) {
+  for (auto *side :
+       {&border.top, &border.right, &border.bottom, &border.left})
+    side->thickness = pixels(resolve_to_pixels(
+        side->thickness, context.screen_height, cmp.resolved_scaling_mode,
+        context.theme.ui_scale));
+  if (!border.has_border())
+    return;
+  if (auto stroke = border_stroke(border, roundness, corners)) {
+    const auto &[edge, side] = *stroke;
+    emit_stroke(rect, roundness, segments, corners, side.thickness.value,
+                colors::opacity_pct(side.color, effective_opacity), edge);
+    return;
+  }
+  const auto draw_side = [&](const BorderSide &side, float x, float y,
+                             float w, float h) {
+    if (!side.has_border())
+      return;
+    Color c = colors::opacity_pct(side.color, effective_opacity);
+    if (side.style != BorderStyle::Dotted) {
+      emit_rect(RectangleType{x, y, w, h}, c);
+      return;
+    }
+    const float dash = std::max(1.0f, side.thickness.value * 2.0f);
+    const bool horizontal = w >= h;
+    const float len = horizontal ? w : h;
+    for (float pos = 0.f; pos < len; pos += dash * 2.0f) {
+      const float seg = std::min(dash, len - pos);
+      emit_rect(horizontal ? RectangleType{x + pos, y, seg, h}
+                           : RectangleType{x, y + pos, w, seg},
+                c);
+    }
+  };
+  const float x = rect.x, y = rect.y, w = rect.width, h = rect.height;
+  const float tt = border.top.thickness.value;
+  const float bt = border.bottom.thickness.value;
+  const float lt = border.left.thickness.value;
+  const float rt = border.right.thickness.value;
+  draw_side(border.top, x, y, w, tt);
+  draw_side(border.bottom, x, y + h - bt, w, bt);
+  draw_side(border.left, x, y + tt, lt, h - tt - bt);
+  draw_side(border.right, x + w - rt, y + tt, rt, h - tt - bt);
+}
+
 // Painted after the owner border, before the label.
 template <typename InputAction, typename EmitBox, typename EmitStroke,
           typename EmitRect>
@@ -248,53 +299,10 @@ for_each_widget_part(const UIContext<InputAction> &context,
       color = colors::opacity_pct(color, effective_opacity);
     if (color.a > 0)
       emit_box(part.rect, color, roundness, segments, part.style.corners);
-
-    if (!part.style.border)
-      continue;
-    Border border = *part.style.border;
-    for (auto *side :
-         {&border.top, &border.right, &border.bottom, &border.left})
-      side->thickness = pixels(resolve_to_pixels(
-          side->thickness, context.screen_height, cmp.resolved_scaling_mode,
-          context.theme.ui_scale));
-    if (!border.has_border())
-      continue;
-    if (auto stroke = border_stroke(border, roundness, part.style.corners)) {
-      const auto &[edge, side] = *stroke;
-      emit_stroke(part.rect, roundness, segments, part.style.corners,
-                  side.thickness.value,
-                  colors::opacity_pct(side.color, effective_opacity), edge);
-      continue;
-    }
-    const auto draw_side = [&](const BorderSide &side, float x, float y,
-                               float w, float h) {
-      if (!side.has_border())
-        return;
-      Color c = colors::opacity_pct(side.color, effective_opacity);
-      if (side.style != BorderStyle::Dotted) {
-        emit_rect(RectangleType{x, y, w, h}, c);
-        return;
-      }
-      const float dash = std::max(1.0f, side.thickness.value * 2.0f);
-      const bool horizontal = w >= h;
-      const float len = horizontal ? w : h;
-      for (float pos = 0.f; pos < len; pos += dash * 2.0f) {
-        const float seg = std::min(dash, len - pos);
-        emit_rect(horizontal ? RectangleType{x + pos, y, seg, h}
-                             : RectangleType{x, y + pos, w, seg},
-                  c);
-      }
-    };
-    const float x = part.rect.x, y = part.rect.y;
-    const float w = part.rect.width, h = part.rect.height;
-    const float tt = border.top.thickness.value;
-    const float bt = border.bottom.thickness.value;
-    const float lt = border.left.thickness.value;
-    const float rt = border.right.thickness.value;
-    draw_side(border.top, x, y, w, tt);
-    draw_side(border.bottom, x, y + h - bt, w, bt);
-    draw_side(border.left, x, y + tt, lt, h - tt - bt);
-    draw_side(border.right, x + w - rt, y + tt, rt, h - tt - bt);
+    if (part.style.border)
+      emit_border(context, cmp, *part.style.border, part.rect, roundness,
+                  segments, part.style.corners, effective_opacity,
+                  emit_stroke, emit_rect);
   }
 }
 
@@ -2408,63 +2416,15 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     // rectangles)
     render_circular_progress(entity, draw_rect, effective_opacity);
 
-    if (entity.has<HasBorder>()) {
-      Border border = entity.template get<HasBorder>().border;
-      for (auto *side : {&border.top, &border.right, &border.bottom, &border.left}) {
-        side->thickness = pixels(resolve_to_pixels(side->thickness, context.screen_height,
-            cmp.resolved_scaling_mode, context.theme.ui_scale));
-      }
-      if (border.has_border()) {
-        // Draw a dashed run of small rects along a side rect. Orientation is
-        // inferred from aspect: wider-than-tall = horizontal, else vertical.
-        // ponytail: dotted ignores rounded corners (four straight dashed
-        // sides).
-        auto draw_dashed = [&](float sx, float sy, float sw, float sh,
-                               float thickness, Color c) {
-          float dash = std::max(1.0f, thickness * 2.0f);
-          float gap_len = std::max(1.0f, thickness * 2.0f);
-          float step = dash + gap_len;
-          bool horizontal = sw >= sh;
-          float len = horizontal ? sw : sh;
-          for (float pos = 0.0f; pos < len; pos += step) {
-            float seg = std::min(dash, len - pos);
-            if (horizontal)
-              draw_rectangle(RectangleType{sx + pos, sy, seg, sh}, c);
-            else
-              draw_rectangle(RectangleType{sx, sy + pos, sw, seg}, c);
-          }
-        };
-        if (auto stroke = detail::border_stroke(border, roundness, corner_settings)) {
-          const auto &[edge, side] = *stroke;
-          draw_uniform_border(draw_rect, roundness, segments, corner_settings,
-                              side.thickness.value, colors::opacity_pct(side.color, effective_opacity), edge);
-        } else {
-          // Per-side (and uniform-dotted) border rendering
-          float x = draw_rect.x, y = draw_rect.y;
-          float w = draw_rect.width, h = draw_rect.height;
-          auto draw_side = [&](const BorderSide &side, float sx, float sy,
-                               float sw, float sh) {
-            if (!side.has_border())
-              return;
-            Color c = side.color;
-            if (effective_opacity < 1.0f)
-              c = colors::opacity_pct(c, effective_opacity);
-            if (side.style == BorderStyle::Dotted)
-              draw_dashed(sx, sy, sw, sh, side.thickness.value, c);
-            else
-              draw_rectangle(RectangleType{sx, sy, sw, sh}, c);
-          };
-          float tt = border.top.thickness.value;
-          float bt = border.bottom.thickness.value;
-          float lt = border.left.thickness.value;
-          float rt = border.right.thickness.value;
-          draw_side(border.top, x, y, w, tt);
-          draw_side(border.bottom, x, y + h - bt, w, bt);
-          draw_side(border.left, x, y + tt, lt, h - tt - bt);
-          draw_side(border.right, x + w - rt, y + tt, rt, h - tt - bt);
-        }
-      }
-    }
+    if (entity.has<HasBorder>())
+      detail::emit_border(
+          context, cmp, entity.template get<HasBorder>().border, draw_rect,
+          roundness, segments, corner_settings, effective_opacity,
+          [](RectangleType rect, float r, int seg, std::bitset<4> corners,
+             float thickness, Color color, BorderEdge edge) {
+            draw_uniform_border(rect, r, seg, corners, thickness, color, edge);
+          },
+          [](RectangleType rect, Color color) { draw_rectangle(rect, color); });
 
     detail::for_each_widget_part(
         context, entity, draw_rect, effective_opacity,
@@ -3122,70 +3082,21 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     collect_circular_progress(buffer, entity, draw_rect, effective_opacity,
                               layer, rotation);
 
-    // Border
-    if (entity.has<HasBorder>()) {
-      Border border = entity.template get<HasBorder>().border;
-      for (auto *side : {&border.top, &border.right, &border.bottom, &border.left}) {
-        side->thickness = pixels(resolve_to_pixels(side->thickness, context.screen_height,
-            cmp.resolved_scaling_mode, context.theme.ui_scale));
-      }
-      if (border.has_border()) {
-        // Add a dashed run of small rects along a side rect. Orientation is
-        // inferred from aspect: wider-than-tall = horizontal, else vertical.
-        // ponytail: dotted ignores rounded corners (four straight dashed
-        // sides).
-        auto add_dashed = [&](float sx, float sy, float sw, float sh,
-                              float thickness, Color c) {
-          float dash = std::max(1.0f, thickness * 2.0f);
-          float gap_len = std::max(1.0f, thickness * 2.0f);
-          float step = dash + gap_len;
-          bool horizontal = sw >= sh;
-          float len = horizontal ? sw : sh;
-          for (float pos = 0.0f; pos < len; pos += step) {
-            float seg = std::min(dash, len - pos);
-            RectangleType r = horizontal ? RectangleType{sx + pos, sy, seg, sh}
-                                         : RectangleType{sx, sy + pos, sw, seg};
-            buffer.add_rounded_rectangle(r, c, 0.f, 1, corner_settings, layer,
-                                         entity.id, rotation, world_center_x,
-                                         world_center_y);
-          }
-        };
-        if (auto stroke = detail::border_stroke(border, roundness, corner_settings)) {
-          const auto &[edge, side] = *stroke;
-          buffer.add_border(draw_rect, colors::opacity_pct(side.color, effective_opacity), roundness,
-                            segments, corner_settings, side.thickness.value, layer, entity.id, edge,
-                            rotation, world_center_x, world_center_y);
-        } else {
-          // Per-side (and uniform-dotted) border rendering (filled rectangles)
-          float x = draw_rect.x, y = draw_rect.y;
-          float w = draw_rect.width, h = draw_rect.height;
-          auto add_side = [&](const BorderSide &side, float sx, float sy,
-                              float sw, float sh) {
-            if (!side.has_border())
-              return;
-            Color c = side.color;
-            if (effective_opacity < 1.0f)
-              c = colors::opacity_pct(c, effective_opacity);
-            if (side.style == BorderStyle::Dotted) {
-              add_dashed(sx, sy, sw, sh, side.thickness.value, c);
-              return;
-            }
-            RectangleType side_rect{sx, sy, sw, sh};
-            buffer.add_rounded_rectangle(side_rect, c, 0.f, 1, corner_settings,
+    if (entity.has<HasBorder>())
+      detail::emit_border(
+          context, cmp, entity.template get<HasBorder>().border, draw_rect,
+          roundness, segments, corner_settings, effective_opacity,
+          [&](RectangleType rect, float r, int seg, std::bitset<4> corners,
+              float thickness, Color color, BorderEdge edge) {
+            buffer.add_border(rect, color, r, seg, corners, thickness, layer,
+                              entity.id, edge, rotation, world_center_x,
+                              world_center_y);
+          },
+          [&](RectangleType rect, Color color) {
+            buffer.add_rounded_rectangle(rect, color, 0.f, 1, corner_settings,
                                          layer, entity.id, rotation,
                                          world_center_x, world_center_y);
-          };
-          float tt = border.top.thickness.value;
-          float bt = border.bottom.thickness.value;
-          float lt = border.left.thickness.value;
-          float rt = border.right.thickness.value;
-          add_side(border.top, x, y, w, tt);
-          add_side(border.bottom, x, y + h - bt, w, bt);
-          add_side(border.left, x, y + tt, lt, h - tt - bt);
-          add_side(border.right, x + w - rt, y + tt, rt, h - tt - bt);
-        }
-      }
-    }
+          });
 
     detail::for_each_widget_part(
         context, entity, draw_rect, effective_opacity,
