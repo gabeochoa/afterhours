@@ -740,26 +740,8 @@ struct EntityCollection {
   }
 
   void markIDForCleanup(const int e_id) {
-    if (e_id < 0)
-      return;
-    // Fast path: use the id_to_slot mapping for O(1) lookup.
-    const auto idx = static_cast<std::size_t>(e_id);
-    if (idx < id_to_slot.size()) {
-      const auto slot = id_to_slot[idx];
-      if (slot != EntityHandle::INVALID_SLOT && slot < slots.size()) {
-        if (auto &sp = slots[slot].ent; sp && sp->id == e_id) {
-          sp->cleanup = true;
-          return;
-        }
-      }
-    }
-    // Fallback: linear scan (handles edge cases where id_to_slot is stale).
-    for (const auto &sp : get_entities()) {
-      if (sp && sp->id == e_id) {
-        sp->cleanup = true;
-        return;
-      }
-    }
+    if (Entity *entity = entity_ptr_for_id(e_id))
+      entity->cleanup = true;
   }
 
   void cleanup() {
