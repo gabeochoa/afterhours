@@ -165,6 +165,22 @@ int main() {
           "successful text copy still emits one intact command");
   }
 
+  {
+    Arena arena(4096, Arena::DEFAULT_ALIGNMENT, true);
+    RenderCommandBuffer buf(arena, 1);
+    for (int i = 0; i < 2000; ++i)
+      buf.add_text(r, "a real tree row", "font", 10.f, c,
+                   TextAlignment::Left, 0, i);
+    check(buf.commands().size() == 2000,
+          "a growable render arena keeps a frame that outgrew its guess");
+    const size_t capacity = arena.capacity();
+    arena.reset();
+    RenderCommandBuffer again(arena, 1);
+    again.add_text(r, "ok", "font", 10.f, c, TextAlignment::Left, 0, 1);
+    check(arena.capacity() == capacity && again.commands().size() == 1,
+          "reset reuses the blocks a large frame needed");
+  }
+
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) {
     printf("FAILURES: %d\n", checks_run - checks_passed);

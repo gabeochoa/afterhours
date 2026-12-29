@@ -2810,7 +2810,7 @@ private:
 // Global render arena for command buffering
 // Reset at frame start, after previous frame's render is complete
 inline Arena &get_render_arena() {
-  static Arena arena(2 * 1024 * 1024); // 2MB for render commands
+  static Arena arena(2 * 1024 * 1024, Arena::DEFAULT_ALIGNMENT, true);
   return arena;
 }
 

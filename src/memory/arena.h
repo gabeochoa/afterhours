@@ -8,6 +8,7 @@
 #include <new>
 #include <type_traits>
 #include <utility>
+#include <vector>
 #if defined(_WIN32)
 #include <malloc.h>
 #endif
@@ -58,6 +59,9 @@ private:
   size_t offset_ = 0;
   size_t alignment_ = DEFAULT_ALIGNMENT;
   bool owns_memory_ = false;
+  bool growable_ = false;
+  std::vector<std::pair<uint8_t *, size_t>> blocks_;
+  size_t block_ = 0;
 
   size_t peak_usage_ = 0;
   size_t allocation_count_ = 0;
@@ -65,8 +69,9 @@ private:
 public:
   Arena() = default;
 
-  explicit Arena(size_t capacity, size_t alignment = DEFAULT_ALIGNMENT)
-      : alignment_(alignment), owns_memory_(true) {
+  explicit Arena(size_t capacity, size_t alignment = DEFAULT_ALIGNMENT,
+                 bool growable = false)
+      : alignment_(alignment), owns_memory_(true), growable_(growable) {
     init_owned(capacity, alignment);
   }
 
@@ -74,11 +79,7 @@ public:
       : memory_(static_cast<uint8_t *>(memory)), capacity_(capacity),
         alignment_(alignment), owns_memory_(false) {}
 
-  ~Arena() {
-    if (owns_memory_ && memory_) {
-      detail::aligned_free_compat(memory_);
-    }
-  }
+  ~Arena() { free_owned(); }
 
   Arena(const Arena &) = delete;
   Arena &operator=(const Arena &) = delete;
@@ -86,10 +87,7 @@ public:
   Arena(Arena &&other) noexcept { swap(other); }
   Arena &operator=(Arena &&other) noexcept {
     if (this != &other) {
-      if (owns_memory_ && memory_) {
-        detail::aligned_free_compat(memory_);
-      }
-      memory_ = nullptr;
+      free_owned();
       swap(other);
     }
     return *this;
@@ -98,15 +96,15 @@ public:
   [[nodiscard]] void *allocate(size_t size) {
     size_t aligned_offset = detail::align_up_value(offset_, alignment_);
     if (aligned_offset + size > capacity_) {
-      return nullptr;
+      if (!growable_ || !advance_block(size))
+        return nullptr;
+      aligned_offset = 0;
     }
 
     void *ptr = memory_ + aligned_offset;
     offset_ = aligned_offset + size;
     allocation_count_++;
-    if (offset_ > peak_usage_) {
-      peak_usage_ = offset_;
-    }
+    peak_usage_ = std::max(peak_usage_, used());
     return ptr;
   }
 
@@ -143,6 +141,11 @@ public:
   void reset() {
     offset_ = 0;
     allocation_count_ = 0;
+    block_ = 0;
+    if (!blocks_.empty()) {
+      memory_ = blocks_[0].first;
+      capacity_ = blocks_[0].second;
+    }
   }
 
   void reset_stats() {
@@ -150,19 +153,31 @@ public:
     peak_usage_ = 0;
   }
 
-  [[nodiscard]] size_t used() const { return offset_; }
-  [[nodiscard]] size_t capacity() const { return capacity_; }
+  [[nodiscard]] size_t used() const {
+    size_t total = offset_;
+    for (size_t i = 0; i < block_ && i < blocks_.size(); ++i)
+      total += blocks_[i].second;
+    return total;
+  }
+  [[nodiscard]] size_t capacity() const {
+    if (blocks_.empty())
+      return capacity_;
+    size_t total = 0;
+    for (const auto &block : blocks_)
+      total += block.second;
+    return total;
+  }
   [[nodiscard]] size_t remaining() const { return capacity_ - offset_; }
   [[nodiscard]] size_t peak_usage() const { return peak_usage_; }
   [[nodiscard]] size_t allocation_count() const { return allocation_count_; }
 
   [[nodiscard]] float usage_percent() const {
-    return capacity_ > 0 ? static_cast<float>(offset_) / capacity_ * 100.0f
+    return capacity() > 0 ? static_cast<float>(used()) / capacity() * 100.0f
                          : 0.0f;
   }
 
   [[nodiscard]] float peak_usage_percent() const {
-    return capacity_ > 0 ? static_cast<float>(peak_usage_) / capacity_ * 100.0f
+    return capacity() > 0 ? static_cast<float>(peak_usage_) / capacity() * 100.0f
                          : 0.0f;
   }
 
@@ -178,6 +193,44 @@ private:
         detail::aligned_alloc_compat(alignment_, aligned_capacity));
     assert(memory_ && "Arena allocation failed");
     capacity_ = aligned_capacity;
+    blocks_.push_back({memory_, capacity_});
+  }
+
+  // A render frame shouldn't abort because a real tree outgrew the opening
+  // guess. Blocks keep earlier pointers stable, and reset reuses them.
+  bool advance_block(size_t size) {
+    while (block_ + 1 < blocks_.size()) {
+      ++block_;
+      memory_ = blocks_[block_].first;
+      capacity_ = blocks_[block_].second;
+      offset_ = 0;
+      if (size <= capacity_)
+        return true;
+    }
+    const size_t capacity = detail::align_up_value(
+        std::max(blocks_.empty() ? size : blocks_.back().second, size),
+        alignment_);
+    auto *memory = static_cast<uint8_t *>(
+        detail::aligned_alloc_compat(alignment_, capacity));
+    if (!memory)
+      return false;
+    blocks_.push_back({memory, capacity});
+    block_ = blocks_.size() - 1;
+    memory_ = memory;
+    capacity_ = capacity;
+    offset_ = 0;
+    return true;
+  }
+
+  void free_owned() {
+    if (!owns_memory_)
+      return;
+    if (blocks_.empty() && memory_)
+      detail::aligned_free_compat(memory_);
+    for (const auto &block : blocks_)
+      detail::aligned_free_compat(block.first);
+    blocks_.clear();
+    memory_ = nullptr;
   }
 
   void swap(Arena &other) noexcept {
@@ -186,6 +239,9 @@ private:
     std::swap(offset_, other.offset_);
     std::swap(alignment_, other.alignment_);
     std::swap(owns_memory_, other.owns_memory_);
+    std::swap(growable_, other.growable_);
+    std::swap(blocks_, other.blocks_);
+    std::swap(block_, other.block_);
     std::swap(peak_usage_, other.peak_usage_);
     std::swap(allocation_count_, other.allocation_count_);
   }
