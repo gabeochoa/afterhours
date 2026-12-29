@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cctype>
+
 #include "../fuzzy_match.h"
 #include "../terminal/console.h"
 
@@ -17,7 +19,7 @@ namespace detail {
 inline std::string without_whitespace(std::string_view query) {
   std::string out;
   for (char c : query)
-    if (std::string_view(" \t\n\r\f\v").find(c) == std::string_view::npos)
+    if (!std::isspace(static_cast<unsigned char>(c)))
       out += c;
   return out;
 }

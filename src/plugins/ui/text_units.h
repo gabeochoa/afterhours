@@ -51,6 +51,8 @@ inline bool is_space(uint32_t cp) {
   return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == 0x00A0;
 }
 
+} // namespace text_units_detail
+
 // Unit length at s[i]; sets valid (RFC 3629; invalid takes max subpart).
 inline size_t utf8_unit_length(std::string_view s, size_t i, bool &valid) {
   const unsigned char c = static_cast<unsigned char>(s[i]);
@@ -104,12 +106,10 @@ inline size_t utf8_unit_length(std::string_view s, size_t i, bool &valid) {
   return len;
 }
 
-} // namespace text_units_detail
-
 inline bool is_valid_utf8(std::string_view text) {
   for (size_t i = 0; i < text.size();) {
     bool valid = false;
-    i += text_units_detail::utf8_unit_length(text, i, valid);
+    i += utf8_unit_length(text, i, valid);
     if (!valid)
       return false;
   }
@@ -122,7 +122,7 @@ inline std::string sanitize_utf8(std::string_view text) {
   out.reserve(text.size());
   for (size_t i = 0; i < text.size();) {
     bool valid = false;
-    const size_t n = text_units_detail::utf8_unit_length(text, i, valid);
+    const size_t n = utf8_unit_length(text, i, valid);
     out += valid ? text.substr(i, n) : "\xEF\xBF\xBD";
     i += n;
   }

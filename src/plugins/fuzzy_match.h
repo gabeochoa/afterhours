@@ -6,6 +6,8 @@
 #include <string_view>
 #include <vector>
 
+#include "ui/text_units.h"
+
 namespace afterhours::fuzzy {
 
 // Byte offsets, [begin, end), on codepoint boundaries; runs merge.
@@ -25,10 +27,9 @@ namespace detail {
 inline std::vector<Range> codepoints(std::string_view text) {
   std::vector<Range> out;
   for (size_t at = 0; at < text.size();) {
-    size_t end = at + 1;
-    while (end < text.size() &&
-           (static_cast<unsigned char>(text[end]) & 0xc0) == 0x80)
-      ++end;
+    bool valid = false;
+    const size_t end =
+        at + ui::utf8_unit_length(text, at, valid);
     out.push_back({at, end});
     at = end;
   }
