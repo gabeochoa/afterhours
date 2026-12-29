@@ -29,11 +29,17 @@ inline bool &input_test_window_focused() {
   return focused;
 }
 
+// Doubles pretend a window is open; real no-window has its own test.
+inline bool &input_test_window_ready() {
+  static bool ready = true;
+  return ready;
+}
+
 namespace raylib {
 
 inline void InitWindow(int, int, const char *) {}
 inline void CloseWindow() {}
-inline bool IsWindowReady() { return false; }
+inline bool IsWindowReady() { return input_test_window_ready(); }
 inline bool IsWindowFocused() { return input_test_window_focused(); }
 inline bool IsWindowHidden() { return false; }
 inline bool IsWindowMinimized() { return false; }
