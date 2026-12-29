@@ -1412,9 +1412,7 @@ struct HandleStrips : SystemWithUIContext<ui::HasStrip> {
 
     const float extent =
         strip.axis == Axis::X ? world.rect.width : world.rect.height;
-    const bool inside = point.x >= world.rect.x && point.y >= world.rect.y &&
-                        point.x < world.rect.x + world.rect.width &&
-                        point.y < world.rect.y + world.rect.height;
+    const bool inside = check_collision_point_rec(point, world.rect);
     // Held scrubs clamp at the ends; the press proved it started here.
     strip.pointer_fraction =
         context->is_hot(entity.id) && (!clipped || strip.pointer_held) &&
