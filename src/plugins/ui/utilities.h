@@ -313,14 +313,19 @@ inline std::vector<std::unique_ptr<SystemBase>> make_layout_systems() {
 }
 
 // The input/finish half: everything after layout, ending the context.
+// pointer_only is the retained pass in the same order: no paint tracking,
+// shortcuts, drag groups or keyboard navigation, which owe a full frame.
 template<typename InputAction>
-inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
+inline std::vector<std::unique_ptr<SystemBase>>
+make_post_layout_systems(bool pointer_only = false) {
     std::vector<std::unique_ptr<SystemBase>> systems;
-    systems.push_back(std::make_unique<
-                  ui::TrackIfComponentWillBeRendered<InputAction>>());
+    if (!pointer_only)
+        systems.push_back(std::make_unique<
+                      ui::TrackIfComponentWillBeRendered<InputAction>>());
     systems.push_back(std::make_unique<ui::HandleTabbing<InputAction>>());
-    systems.push_back(
-        std::make_unique<ui::DispatchShortcuts<InputAction>>());
+    if (!pointer_only)
+        systems.push_back(
+            std::make_unique<ui::DispatchShortcuts<InputAction>>());
     systems.push_back(
         std::make_unique<ui::InputExclusivitySystem<InputAction>>());
     systems.push_back(
@@ -336,11 +341,13 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
     systems.push_back(
         std::make_unique<ui::CloseDropdownOnClickOutside<InputAction>>());
     systems.push_back(std::make_unique<ui::HandleDrags<InputAction>>());
-    systems.push_back(
-        std::make_unique<ui::HandleDragGroupsPostLayout<InputAction>>());
-    systems.push_back(std::make_unique<ui::HandleLeftRight<InputAction>>());
-    systems.push_back(
-        std::make_unique<ui::HandleSelectOnFocus<InputAction>>());
+    if (!pointer_only) {
+        systems.push_back(
+            std::make_unique<ui::HandleDragGroupsPostLayout<InputAction>>());
+        systems.push_back(std::make_unique<ui::HandleLeftRight<InputAction>>());
+        systems.push_back(
+            std::make_unique<ui::HandleSelectOnFocus<InputAction>>());
+    }
     systems.push_back(
         std::make_unique<ui::ComputeVisualFocusId<InputAction>>());
     systems.push_back(
@@ -441,26 +448,18 @@ struct RetainedInputPass {
     RevealKeyboardFocus<InputAction> *reveal = nullptr;
     float accumulated_dt = 0.f;
 
-    template<typename T> T *add() {
-        auto system = std::make_unique<T>();
-        T *raw = system.get();
-        systems.push_back(std::move(system));
-        return raw;
-    }
-    RetainedInputPass() {
-        add<HandleTabbing<InputAction>>();
-        add<InputExclusivitySystem<InputAction>>();
-        add<ResolveHitTarget<InputAction>>();
-        add<HandleScrollbarDrag<InputAction>>();
-        add<HandleClicks<InputAction>>();
-        add<HandleTrayNavigation<InputAction>>();
-        add<HandleScrollInput<InputAction>>();
-        add<SyncScrollViews>();
-        dropdown = add<CloseDropdownOnClickOutside<InputAction>>();
-        add<HandleDrags<InputAction>>();
-        add<ComputeVisualFocusId<InputAction>>();
-        reveal = add<RevealKeyboardFocus<InputAction>>();
-        add<EndUIContextManager<InputAction>>();
+    RetainedInputPass()
+        : systems(make_post_layout_systems<InputAction>(
+              /*pointer_only=*/true)) {
+        for (auto &system : systems) {
+            if (auto *d =
+                    dynamic_cast<CloseDropdownOnClickOutside<InputAction> *>(
+                        system.get()))
+                dropdown = d;
+            if (auto *r = dynamic_cast<RevealKeyboardFocus<InputAction> *>(
+                    system.get()))
+                reveal = r;
+        }
     }
 
     [[nodiscard]] bool available() const {
