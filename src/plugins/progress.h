@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "../drawing_helpers.h"
+#include "../rect.h"
 #include "world_label.h"
 
 namespace afterhours::progress {
@@ -25,9 +26,7 @@ inline void bar_2d(RectangleType rect, float pct,
     return;
   pct = std::clamp(pct, 0.f, 1.f);
   draw_rectangle_rounded_px(rect, config.radius, config.background);
-  const RectangleType inner{rect.x + config.inset, rect.y + config.inset,
-                            std::max(0.f, rect.width - config.inset * 2),
-                            std::max(0.f, rect.height - config.inset * 2)};
+  const RectangleType inner = rect::inset(rect, config.inset);
   if (config.segments > 1) {
     const float gap = 3.f;
     const float cell =
