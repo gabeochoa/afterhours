@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Discover tools/test_*.py; fail on nothing or a missing exclusion gate."""
 
+import argparse
 import sys
 import unittest
 from pathlib import Path
@@ -31,11 +32,10 @@ def collect(tools: Path) -> tuple[unittest.TestSuite, list[str], list[str]]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) > 2:
-        print("usage: run_python_tests.py [tools-directory]", file=sys.stderr)
-        return 2
-    tools = (Path(argv[1]).resolve() if len(argv) == 2
-             else Path(__file__).resolve().parent)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tools", nargs="?", type=Path,
+                        default=Path(__file__).resolve().parent)
+    tools = parser.parse_args(argv[1:]).tools.resolve()
     if not tools.is_dir():
         print(f"no tools directory at {tools}", file=sys.stderr)
         return 2
