@@ -47,12 +47,12 @@ inline std::string format_text(format_string<Args...> fmt, Args &&...args) {
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
+
+#include "exception_policy.h"
 
 namespace afterhours {
 
@@ -62,9 +62,7 @@ namespace format_detail {
 
 // Non-constexpr reach = compile error.
 [[noreturn]] inline void format_error(const char *why) {
-  std::fprintf(stderr, "afterhours: format error: %s\n", why);
-  std::fflush(stderr);
-  std::abort();
+  fatal_error(std::string("format error: ") + why);
 }
 
 struct Spec {
@@ -339,22 +337,22 @@ template <typename T> std::string integer_text(T value, const Spec &spec) {
   }
   const bool negative = std::is_signed_v<T> && value < 0;
   // Without negating most negative.
-  std::uint64_t magnitude =
+  const std::uint64_t magnitude =
       negative ? static_cast<std::uint64_t>(-(value + 1)) + 1
                : static_cast<std::uint64_t>(value);
   const unsigned base = one_of(spec.type, "bB")   ? 2
                         : spec.type == 'o'        ? 8
                         : one_of(spec.type, "xX") ? 16
                                                   : 10;
-  const char *alphabet = spec.type == 'X' ? "0123456789ABCDEF"
-                                          : "0123456789abcdef";
-  std::string digits;
-  do {
-    digits.push_back(alphabet[magnitude % base]);
-    magnitude /= base;
-  } while (magnitude);
-  for (std::size_t i = 0; i < digits.size() / 2; i++)
-    std::swap(digits[i], digits[digits.size() - 1 - i]);
+  char buffer[64];
+  const auto spelled =
+      std::to_chars(buffer, buffer + sizeof buffer, magnitude,
+                    static_cast<int>(base));
+  std::string digits(buffer, spelled.ptr);
+  if (spec.type == 'X')
+    for (char &c : digits)
+      if (c >= 'a' && c <= 'f')
+        c = static_cast<char>(c - 'a' + 'A');
   std::string prefix;
   if (spec.alternate && base == 16)
     prefix = spec.type == 'X' ? "0X" : "0x";

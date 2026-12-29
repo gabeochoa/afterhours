@@ -63,10 +63,9 @@ inline std::string accessible_role_name(AccessibleRole role) {
 
 inline bool accessible_role_from_name(std::string_view s,
                                       AccessibleRole &out) {
-  for (auto r : accessible_roles) {
-    if (s == accessible_role_name(r)) { out = r; return true; }
-  }
-  return false;
+  const auto role = enum_table::from_name(ACCESSIBLE_ROLE_NAMES, s);
+  if (role) out = *role;
+  return role.has_value();
 }
 
 inline bool accessible_is_blank(std::string_view s) {

@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include "../../utf8.h"
+
 namespace afterhours {
 namespace ui {
 
@@ -20,18 +22,8 @@ struct UnitSpan {
 
 namespace text_units_detail {
 
-inline uint32_t decode(std::string_view s, size_t &i) {
-  const unsigned char c = static_cast<unsigned char>(s[i]);
-  uint32_t cp = c;
-  size_t len = 1;
-  if (c >= 0xF0) { cp = c & 0x07; len = 4; }
-  else if (c >= 0xE0) { cp = c & 0x0F; len = 3; }
-  else if (c >= 0xC0) { cp = c & 0x1F; len = 2; }
-  for (size_t k = 1; k < len && i + k < s.size(); ++k)
-    cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
-  i = std::min(i + len, s.size()); // truncated tail must not overrun
-  return cp;
-}
+using utf8::decode;
+using utf8::utf8_unit_length;
 
 inline bool is_extend(uint32_t cp) {
   return (cp >= 0x0300 && cp <= 0x036F) || (cp >= 0x1AB0 && cp <= 0x1AFF) ||
@@ -51,58 +43,6 @@ inline bool is_space(uint32_t cp) {
   return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == 0x00A0;
 }
 
-// Unit length at s[i]; sets valid (RFC 3629; invalid takes max subpart).
-inline size_t utf8_unit_length(std::string_view s, size_t i, bool &valid) {
-  const unsigned char c = static_cast<unsigned char>(s[i]);
-  if (c < 0x80) {
-    valid = true;
-    return 1;
-  }
-  size_t len = 0;
-  unsigned char lo = 0x80, hi = 0xBF;
-  if (c >= 0xC2 && c <= 0xDF)
-    len = 2;
-  else if (c == 0xE0) {
-    len = 3;
-    lo = 0xA0;
-  } else if ((c >= 0xE1 && c <= 0xEC) || (c >= 0xEE && c <= 0xEF)) {
-    len = 3;
-  } else if (c == 0xED) {
-    len = 3;
-    hi = 0x9F;
-  } else if (c == 0xF0) {
-    len = 4;
-    lo = 0x90;
-  } else if (c >= 0xF1 && c <= 0xF3) {
-    len = 4;
-  } else if (c == 0xF4) {
-    len = 4;
-    hi = 0x8F;
-  } else {
-    valid = false;
-    return 1;
-  }
-  const size_t avail = std::min(len, s.size() - i);
-  if (avail >= 2) {
-    const unsigned char b = static_cast<unsigned char>(s[i + 1]);
-    if (b < lo || b > hi) {
-      valid = false;
-      return 1;
-    }
-  }
-  for (size_t k = 2; k < avail; ++k) {
-    if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80) {
-      valid = false;
-      return k;
-    }
-  }
-  if (avail < len) {
-    valid = false;
-    return avail;
-  }
-  valid = true;
-  return len;
-}
 
 } // namespace text_units_detail
 
