@@ -109,20 +109,14 @@ static Entity &init_ui_plugin() {
 
     // UIContext
     ui_root.addComponent<UIContext<InputAction>>();
-    ui_coll.registerSingleton<UIContext<InputAction>>(ui_root);
-#ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
-    EntityHelper::registerSingleton<UIContext<InputAction>>(ui_root);
-#endif
+    UICollectionHolder::register_singleton<UIContext<InputAction>>(ui_root);
 
     // FontManager
     ui_root.addComponent<ui::FontManager>()
         .load_font(UIComponent::DEFAULT_FONT, get_default_font())
         .load_font(UIComponent::SYMBOL_FONT, get_default_font())
         .load_font(UIComponent::UNSET_FONT, get_unset_font());
-    ui_coll.registerSingleton<ui::FontManager>(ui_root);
-#ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
-    EntityHelper::registerSingleton<ui::FontManager>(ui_root);
-#endif
+    UICollectionHolder::register_singleton<ui::FontManager>(ui_root);
 
     // TextMeasureCache
     auto &text_cache = ui_root.addComponent<ui::TextMeasureCache>();
@@ -138,24 +132,15 @@ static Entity &init_ui_plugin() {
         Font font = font_manager->get_font(font_name_str);
         return measure_text(font, text_str.c_str(), font_size, spacing);
     });
-    ui_coll.registerSingleton<ui::TextMeasureCache>(ui_root);
-#ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
-    EntityHelper::registerSingleton<ui::TextMeasureCache>(ui_root);
-#endif
+    UICollectionHolder::register_singleton<ui::TextMeasureCache>(ui_root);
 
     // UIEntityMappingCache
     ui_root.addComponent<ui::UIEntityMappingCache>();
-    ui_coll.registerSingleton<ui::UIEntityMappingCache>(ui_root);
-#ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
-    EntityHelper::registerSingleton<ui::UIEntityMappingCache>(ui_root);
-#endif
+    UICollectionHolder::register_singleton<ui::UIEntityMappingCache>(ui_root);
 
     // DragGroupState
     ui_root.addComponent<ui::DragGroupState>();
-    ui_coll.registerSingleton<ui::DragGroupState>(ui_root);
-#ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
-    EntityHelper::registerSingleton<ui::DragGroupState>(ui_root);
-#endif
+    UICollectionHolder::register_singleton<ui::DragGroupState>(ui_root);
 
     // Root UI component
     ui_root.addComponent<ui::AutoLayoutRoot>();

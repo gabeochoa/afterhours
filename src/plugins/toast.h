@@ -93,15 +93,6 @@ struct toast : developer::Plugin {
             return ui::UICollectionHolder::get().collection;
         }
 
-        // Context may be in either map, resolution only in default.
-        template<typename T> static T *singleton() {
-            if (collection().has_singleton<T>())
-                return collection().get_singleton_cmp<T>();
-            if (EntityHelper::has_singleton<T>())
-                return EntityHelper::get_singleton_cmp<T>();
-            return nullptr;
-        }
-
         // Always merge: a toast scheduled this frame is still in temp.
         static RefEntities live_and_dead_toasts() {
             return EntityQuery(collection(), {.force_merge = true})
@@ -135,15 +126,7 @@ struct toast : developer::Plugin {
 
             singleton.addComponent<ToastRoot>();
             singleton.get<ToastRoot>().entity_id = root_entity.id;
-            register_root_singleton(singleton);
-        }
-
-        // Both singleton maps, as init_ui_plugin registers its own.
-        static void register_root_singleton(Entity &singleton) {
-            if (!collection().has_singleton<ToastRoot>())
-                collection().registerSingleton<ToastRoot>(singleton);
-            if (!EntityHelper::has_singleton<ToastRoot>())
-                EntityHelper::registerSingleton<ToastRoot>(singleton);
+            ui::UICollectionHolder::register_singleton<ToastRoot>(singleton);
         }
 
         static float wrapped_height(const std::string &text, float width_px,
@@ -191,7 +174,7 @@ struct toast : developer::Plugin {
 
     // Get the toast root entity (for custom toast composition)
     static Entity &get_root() {
-        auto *root = detail::singleton<ToastRoot>();
+        auto *root = ui::UICollectionHolder::get_singleton_cmp<ToastRoot>();
         if (root && root->entity_id >= 0) {
             auto opt =
                 ui::UICollectionHolder::getEntityForID(root->entity_id);
@@ -263,7 +246,7 @@ struct toast : developer::Plugin {
         ui.resolved_scaling_mode = ctx.scaling_mode.value_or(defaults.scaling_mode);
 
         // Get screen resolution to resolve sizes
-        auto *res = detail::singleton<
+        auto *res = ui::UICollectionHolder::get_singleton_cmp<
             window_manager::ProvidesCurrentResolution>();
         if (res) {
             int screen_w = res->current_resolution.width;
@@ -348,7 +331,7 @@ struct toast : developer::Plugin {
     struct ToastLayoutSystem : System<> {
         bool should_iterate() const override { return false; }
         void once(float) override {
-            auto *res = detail::singleton<
+            auto *res = ui::UICollectionHolder::get_singleton_cmp<
                 window_manager::ProvidesCurrentResolution>();
             if (!res) return;
 
@@ -362,7 +345,7 @@ struct toast : developer::Plugin {
             float gap_px = resolve_size(TOAST_GAP, screen_w, screen_h);
 
             auto *ctx_ptr =
-                detail::singleton<ui::UIContext<InputAction>>();
+                ui::UICollectionHolder::get_singleton_cmp<ui::UIContext<InputAction>>();
             float y_offset = 0.f;
             int index = 0;
 
@@ -442,7 +425,7 @@ struct toast : developer::Plugin {
     }
 
     static void enforce_singletons(SystemManager &) {
-        if (detail::singleton<ToastRoot>()) return;
+        if (ui::UICollectionHolder::get_singleton_cmp<ToastRoot>()) return;
         Entity &singleton = detail::collection().createPermanentEntity();
         detail::init_singleton(singleton);
     }
@@ -464,7 +447,7 @@ template <typename InputAction> struct ToastPlugin {
     void install(PluginContext &ctx) const {
         auto &root = ctx.ensure_singleton<toast::ToastRoot>();
         // ctx.collection may be a game collection; root and singleton are UI-side.
-        toast::detail::register_root_singleton(
+        ui::UICollectionHolder::register_singleton<toast::ToastRoot>(
             ctx.collection.get_singleton<toast::ToastRoot>().get());
         if (root.entity_id < 0) {
             auto &ui_coll = toast::detail::collection();
