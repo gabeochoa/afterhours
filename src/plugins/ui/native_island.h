@@ -76,37 +76,13 @@ inline const Entity *lookup(EntityID id) {
   return found.valid() ? &found.asE() : nullptr;
 }
 
-inline bool hidden_chain(const Entity &entity) {
-  for (const Entity *at = &entity; at && at->has<UIComponent>();
-       at = lookup(at->get<UIComponent>().parent))
-    if (at->get<UIComponent>().should_hide || at->has<ShouldHide>())
-      return true;
-  return false;
-}
-
-inline bool is_ancestor(EntityID maybe, const Entity &of) {
-  if (!of.has<UIComponent>())
-    return false;
-  for (EntityID at = of.get<UIComponent>().parent; at >= 0;) {
-    if (at == maybe)
-      return true;
-    const Entity *parent = lookup(at);
-    if (!parent || !parent->has<UIComponent>())
-      return false;
-    at = parent->get<UIComponent>().parent;
-  }
-  return false;
-}
-
-inline bool empty(RectangleType r) { return r.width <= 0.f || r.height <= 0.f; }
-
 inline RectangleType on_screen(const Entity &entity, RectangleType window) {
   RectangleType r = entity.get<UIComponent>().rect();
   const auto [has_clip, clip] =
       ui::detail::compute_intersected_clip_rect(entity);
   if (has_clip)
     r = rect::intersection(r, clip);
-  return empty(window) ? r : rect::intersection(r, window);
+  return rect::is_empty(window) ? r : rect::intersection(r, window);
 }
 
 inline bool paints(const Entity &entity) {
@@ -159,7 +135,8 @@ inline const std::vector<Resolved> &publish(UIContext<InputAction> &ctx) {
     if (has_clip)
       r.clip = clip;
     r.visible_rect = detail::on_screen(entity, window);
-    r.visible = !detail::hidden_chain(entity) && !detail::empty(r.visible_rect);
+    r.visible = !ui::detail::is_hidden_for_render(entity) &&
+                !rect::is_empty(r.visible_rect);
 
     if (r.visible) {
       for (std::size_t j = i + 1; j < order.size(); j++) {
@@ -168,14 +145,15 @@ inline const std::vector<Resolved> &publish(UIContext<InputAction> &ctx) {
           continue;
         const Entity &candidate = *other;
         if (!candidate.has<UIComponent>() || candidate.id == entity.id ||
-            detail::hidden_chain(candidate) || !detail::paints(candidate))
+            ui::detail::is_hidden_for_render(candidate) ||
+            !detail::paints(candidate))
           continue;
-        if (detail::is_ancestor(candidate.id, entity) ||
-            detail::is_ancestor(entity.id, candidate))
+        if (ctx.contains_in_subtree(candidate.id, entity.id) ||
+            ctx.contains_in_subtree(entity.id, candidate.id))
           continue;
         const RectangleType over = rect::intersection(
             detail::on_screen(candidate, window), r.visible_rect);
-        if (!detail::empty(over))
+        if (!rect::is_empty(over))
           r.occluders.push_back(
               {over, detail::name_of(candidate), order[j].layer});
       }

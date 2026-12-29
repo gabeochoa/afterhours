@@ -37,6 +37,22 @@ static inline RectangleType intersect_rects(const RectangleType &a,
   return rect::intersection(a, b);
 }
 
+static inline bool is_hidden_for_render(const Entity &entity) {
+  const Entity *current = &entity;
+  for (int depth = 0; depth < 64; ++depth) {
+    if (current->has<ShouldHide>()) return true;
+    if (!current->has<UIComponent>()) return false;
+    const auto &cmp = current->get<UIComponent>();
+    if (cmp.should_hide) return true;
+    if (cmp.parent < 0 || cmp.parent == current->id) return false;
+    auto parent = UICollectionHolder::getEntityForID(cmp.parent);
+    if (!parent) return false;
+    current = &parent.asE();
+  }
+  return false;
+}
+
+
 // Walk the full ancestor chain and intersect ALL clip rects (HasScrollView and
 // HasClipChildren). This handles arbitrary nesting of clip containers. The one
 // source of truth used by both render (rendering.h scissor) and hit-testing

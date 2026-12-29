@@ -171,21 +171,6 @@ void for_each_line(const Entity &entity, const RectangleType &draw_rect,
   }
 }
 
-static inline bool is_hidden_for_render(const Entity &entity) {
-  const Entity *current = &entity;
-  for (int depth = 0; depth < 64; ++depth) {
-    if (current->has<ShouldHide>()) return true;
-    if (!current->has<UIComponent>()) return false;
-    const auto &cmp = current->get<UIComponent>();
-    if (cmp.should_hide) return true;
-    if (cmp.parent < 0 || cmp.parent == current->id) return false;
-    auto parent = UICollectionHolder::getEntityForID(cmp.parent);
-    if (!parent) return false;
-    current = &parent.asE();
-  }
-  return false;
-}
-
 template <typename Draw>
 void draw_drag_preview(Entity &overlay, Draw draw) {
   auto source = UICollectionHolder::getEntityForID(overlay.get<HasDragPreview>().source);
