@@ -42,7 +42,7 @@ namespace detail {
 
 static inline RectangleType snap_origin(RectangleType rect,
                                         ScalingMode mode, float ui_scale) {
-  const float scale = mode == ScalingMode::Adaptive ? ui_scale : 1.0f;
+  const float scale = resolved_scale(mode, ui_scale);
   if (scale <= 0.f)
     return rect;
   rect.x = std::round(rect.x * scale) / scale;
@@ -2162,9 +2162,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().bg)
       entity.get<HasOnDraw>().bg(RenderPrimitive::DrawContext{
           draw_rect,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f});
+          resolved_scale(cmp.resolved_scaling_mode, context.theme.ui_scale)});
 
     if (const auto fill =
             detail::gradient_fill_for(context, entity, effective_opacity)) {
@@ -2433,9 +2431,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().fg)
       entity.get<HasOnDraw>().fg(RenderPrimitive::DrawContext{
           draw_rect,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f});
+          resolved_scale(cmp.resolved_scaling_mode, context.theme.ui_scale)});
 
     pop_rotation();
   }
@@ -2854,9 +2850,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().bg) {
       buffer.add_custom(
           draw_rect, &entity.get<HasOnDraw>().bg.fn,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f,
+          resolved_scale(cmp.resolved_scaling_mode, context.theme.ui_scale),
           layer, entity.id, rotation, world_center_x, world_center_y);
     }
 
@@ -3398,9 +3392,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().fg) {
       buffer.add_custom(
           draw_rect, &entity.get<HasOnDraw>().fg.fn,
-          cmp.resolved_scaling_mode == ScalingMode::Adaptive
-              ? context.theme.ui_scale
-              : 1.f,
+          resolved_scale(cmp.resolved_scaling_mode, context.theme.ui_scale),
           layer, entity.id, rotation, world_center_x, world_center_y);
     }
   }
