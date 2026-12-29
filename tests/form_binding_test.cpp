@@ -138,7 +138,8 @@ TEST(form_rows_fit_a_narrow_short_row) {
   form::slider(h.context(), mk(h.root(), 0), "Level", level, row);
   form::integer(h.context(), mk(h.root(), 1), "Trim", trim, -12, 12, row);
   h.layout_only();
-  for (const char *name : {"setting_row", "setting_row_label",
+  for (const char *name : {"Level setting_row", "Trim setting_row",
+                           "setting_row_label",
                            "setting_row_slider", "slider_background",
                            "setting_row_stepper", "stepper_left",
                            "stepper_right"}) {
