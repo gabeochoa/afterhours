@@ -2,7 +2,7 @@
 
 // Desktop HTTPS: define AFTERHOURS_TELEMETRY_HTTPS, include before telemetry.h.
 // Link ssl/crypto (+CoreFoundation/Security on macOS).
-// Compile vendor/yyjson/yyjson.c.
+// Compile vendor/yyjson/yyjson.c and, off web, src/plugins/files.cpp.
 // enabled=false reads/mints no ids until set_enabled(true).
 
 #include <algorithm>
@@ -23,7 +23,7 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
 #else
-#include <filesystem>
+#include "files.h"
 #endif
 
 #include "../logging.h"
@@ -459,40 +459,20 @@ inline std::string load_or_create_install_id(const Config &cfg,
   return id;
 #else
   if (!cfg.install_id_path.empty()) {
-    if (std::FILE *f = std::fopen(cfg.install_id_path.c_str(), "r")) {
-      char buf[128] = {};
-      const bool ok = std::fgets(buf, sizeof(buf), f) != nullptr;
-      std::fclose(f);
-      std::string id(buf);
-      while (!id.empty() && (id.back() == '\n' || id.back() == '\r' ||
-                             id.back() == ' ' || id.back() == '\t'))
-        id.pop_back();
-      if (ok && usable(id))
-        return id;
+    if (auto id = files::read_string(cfg.install_id_path)) {
+      while (!id->empty() && std::string_view("\n\r \t").contains(id->back()))
+        id->pop_back();
+      if (usable(*id))
+        return *id;
     }
   }
   const std::string id = uuid::generate_v4().to_string();
   first_start = true;
-  if (cfg.install_id_path.empty())
-    return id;
-  std::error_code ec;
-  const std::filesystem::path parent =
-      std::filesystem::path(cfg.install_id_path).parent_path();
-  if (!parent.empty())
-    std::filesystem::create_directories(parent, ec);
-  // Rename over it: a crash leaves the old file, never half an id.
-  const std::string tmp = cfg.install_id_path + ".tmp";
-  if (std::FILE *f = std::fopen(tmp.c_str(), "w")) {
-    std::fprintf(f, "%s\n", id.c_str());
-    std::fclose(f);
-    std::filesystem::rename(tmp, cfg.install_id_path, ec);
-    if (ec)
-      std::filesystem::remove(tmp, ec);
-  } else {
+  if (!cfg.install_id_path.empty() &&
+      !files::write_string_atomic(cfg.install_id_path, id + "\n"))
     log_warn("telemetry: can't persist install id at {}; this launch will "
              "look like a new player next time too",
              cfg.install_id_path);
-  }
   return id;
 #endif
 }
