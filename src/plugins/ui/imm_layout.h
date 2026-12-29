@@ -315,9 +315,7 @@ split_pane_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
     pane_state->displayed.set(
         ratio, motion::ease(std::max(rm->seconds, 0.f),
                             motion::ease_in_out_strong()));
-    pane_state->displayed.advance(std::isfinite(ctx.dt)
-                                      ? motion::scaled_dt(std::max(ctx.dt, 0.f))
-                                      : 0.f);
+    pane_state->displayed.advance(motion::scaled_dt(ctx.dt));
     shown = std::clamp(pane_state->displayed.value(), min_ratio, max_ratio);
   }
 
