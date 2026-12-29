@@ -928,17 +928,13 @@ struct HasStrip : BaseComponent {
   // Last drawn wins an overlap; a gap or a point outside is nothing.
   [[nodiscard]] std::optional<size_t> item_at(RectangleType strip,
                                               Vector2Type point) const {
-    if (point.x < strip.x || point.y < strip.y ||
-        point.x >= strip.x + strip.width ||
-        point.y >= strip.y + strip.height)
+    if (!check_collision_point_rec(point, strip))
       return std::nullopt;
     std::optional<size_t> found;
     for (size_t i = 0; i < slots.size(); ++i) {
       if (!slot_drawable(i))
         continue;
-      const RectangleType r = item_rect(strip, i);
-      if (point.x >= r.x && point.y >= r.y && point.x < r.x + r.width &&
-          point.y < r.y + r.height)
+      if (check_collision_point_rec(point, item_rect(strip, i)))
         found = i;
     }
     return found;
