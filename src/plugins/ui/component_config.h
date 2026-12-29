@@ -15,6 +15,7 @@
 #include "../color.h"
 #include "../texture_manager.h"
 #include "accessibility.h"
+#include "access_key.h"
 #include "components.h"
 #include "extension.h"
 #include "inline_objects.h"
@@ -77,6 +78,9 @@ struct ComponentConfig {
   bool padding_explicitly_set = false;
   Margin margin;
   std::string label;
+  // Moves with label; -1/0 none.
+  int label_underline_index = -1;
+  int label_underline_length = 0;
   bool is_absolute = false;
   FlexDirection flex_direction = FlexDirection::Column;
   JustifyContent justify_content = JustifyContent::FlexStart;
@@ -127,6 +131,9 @@ struct ComponentConfig {
   // TODO should everything be inheritable?
   // inheritable options
   TextAlignment label_alignment = TextAlignment::None;
+  VerticalAlignment label_vertical = VerticalAlignment::Middle;
+  // Explicit Middle must beat flex.
+  bool label_vertical_explicit = false;
   TextOverflow text_overflow = TextOverflow::Clip;
   std::optional<float> letter_spacing;
   // Per-side space between this label and its own box, overriding
@@ -164,6 +171,10 @@ struct ComponentConfig {
   Size translate_y = pixels(0.0f);
   // Trailing: (x,y) insets from far edges; explicit size grows inward.
   AbsoluteAnchor absolute_anchor = AbsoluteAnchor::LeadingTop;
+  bool sticky_top = false, sticky_bottom = false, sticky_left = false,
+       sticky_right = false;
+  float sticky_top_offset = 0.f, sticky_bottom_offset = 0.f,
+        sticky_left_offset = 0.f, sticky_right_offset = 0.f;
 
   AccessibleConfig accessible;
 
@@ -308,6 +319,18 @@ struct ComponentConfig {
 
   ComponentConfig &with_label(const std::string &lbl) {
     label = lbl;
+    rich_label = false;
+    label_underline_index = -1;
+    label_underline_length = 0;
+    return *this;
+  }
+
+  // Menus activate; other widgets visual only. Literal &: R&&D.
+  ComponentConfig &with_access_label(const std::string &lbl) {
+    const auto parsed = parse_access_key(lbl);
+    label = parsed.display;
+    label_underline_index = parsed.underline_index;
+    label_underline_length = parsed.underline_length;
     rich_label = false;
     return *this;
   }
@@ -595,6 +618,11 @@ struct ComponentConfig {
   }
   ComponentConfig &with_alignment(TextAlignment align) {
     label_alignment = align;
+    return *this;
+  }
+  ComponentConfig &with_label_vertical(VerticalAlignment vertical) {
+    label_vertical = vertical;
+    label_vertical_explicit = true;
     return *this;
   }
   /// Hug the text, wrapping at max_w. Four settings that must agree: three of
@@ -901,6 +929,26 @@ struct ComponentConfig {
     translate_y = y;
     return *this;
   }
+  ComponentConfig &with_sticky_top(float offset = 0.f) {
+    sticky_top = true;
+    sticky_top_offset = offset;
+    return *this;
+  }
+  ComponentConfig &with_sticky_bottom(float offset = 0.f) {
+    sticky_bottom = true;
+    sticky_bottom_offset = offset;
+    return *this;
+  }
+  ComponentConfig &with_sticky_left(float offset = 0.f) {
+    sticky_left = true;
+    sticky_left_offset = offset;
+    return *this;
+  }
+  ComponentConfig &with_sticky_right(float offset = 0.f) {
+    sticky_right = true;
+    sticky_right_offset = offset;
+    return *this;
+  }
   ComponentConfig &with_opacity(float v) {
     opacity = v;
     return *this;
@@ -1064,6 +1112,8 @@ struct ComponentConfig {
   ComponentConfig &with_styled_label(std::vector<TextSpan> spans) {
     styled_label = std::move(spans);
     label.clear();
+    label_underline_index = -1;
+    label_underline_length = 0;
     for (const auto &s : styled_label)
       label += s.text;
     return *this;
@@ -1077,6 +1127,8 @@ struct ComponentConfig {
     label = text;
     rich_label = true;
     styled_label.clear();
+    label_underline_index = -1;
+    label_underline_length = 0;
     return *this;
   }
 
@@ -1355,7 +1407,11 @@ struct ComponentConfig {
   bool has_label_alignment_override() const {
     return label_alignment != TextAlignment::None;
   }
+  bool has_label_vertical_override() const { return label_vertical_explicit; }
   bool has_any_rounded_corners() const { return rounded_corners.has_value(); }
+  bool has_sticky() const {
+    return sticky_top || sticky_bottom || sticky_left || sticky_right;
+  }
   bool has_font_override() const {
     return font_name != UIComponent::UNSET_FONT;
   }
@@ -1439,9 +1495,17 @@ struct ComponentConfig {
 
     if (overrides.has_label_alignment_override())
       merged.label_alignment = overrides.label_alignment;
+    if (overrides.has_label_vertical_override()) {
+      merged.label_vertical = overrides.label_vertical;
+      merged.label_vertical_explicit = true;
+    }
 
-    if (!overrides.label.empty())
-      if (merged.label != overrides.label) merged.label = overrides.label;
+    // Pair merges with label; empty override unset.
+    if (!overrides.label.empty()) {
+      merged.label = overrides.label;
+      merged.label_underline_index = overrides.label_underline_index;
+      merged.label_underline_length = overrides.label_underline_length;
+    }
 
     if (overrides.has_any_rounded_corners())
       merged.rounded_corners = overrides.rounded_corners;
@@ -1550,6 +1614,16 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.translate_x = overrides.translate_x;
     if (overrides.translate_y.value != 0.0f)
       merged.translate_y = overrides.translate_y;
+    if (overrides.has_sticky()) {
+      merged.sticky_top = overrides.sticky_top;
+      merged.sticky_bottom = overrides.sticky_bottom;
+      merged.sticky_left = overrides.sticky_left;
+      merged.sticky_right = overrides.sticky_right;
+      merged.sticky_top_offset = overrides.sticky_top_offset;
+      merged.sticky_bottom_offset = overrides.sticky_bottom_offset;
+      merged.sticky_left_offset = overrides.sticky_left_offset;
+      merged.sticky_right_offset = overrides.sticky_right_offset;
+    }
     if (overrides.flex_gap.value != 0.0f)
       merged.flex_gap = overrides.flex_gap;
     if (overrides.border_config.has_value())
@@ -1751,6 +1825,10 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
   // Copies only inheritable fields from parent into this config
   ComponentConfig &apply_inheritable_from(const ComponentConfig &parent) {
     label_alignment = parent.label_alignment;
+    if (parent.has_label_vertical_override()) {
+      label_vertical = parent.label_vertical;
+      label_vertical_explicit = true;
+    }
     disabled = parent.disabled;
     hidden = parent.hidden;
     skip_when_tabbing = parent.skip_when_tabbing;
@@ -1862,6 +1940,14 @@ inline std::vector<const T *> extensions_all(const ComponentConfig &config) {
 }
 
 } // namespace imm
+
+// Widgets stay imm::; their config and options answer to ui:: too.
+using imm::ButtonVariant;
+using imm::ComponentConfig;
+using imm::ComponentConfigBuilder;
+using imm::IconPosition;
+using imm::SliderStyle;
+using imm::TextureConfig;
 
 } // namespace ui
 
