@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../rect.h"
 #include "../animation/instant.h"
 #include "../color.h"
 #include "../input_system.h"
@@ -606,10 +607,10 @@ template <typename Ctx> struct Workspace {
     const float blend = motion::is_reduced() || motion::is_instant()
                             ? 1.f
                             : 1.f - std::exp(-dt * 9.f);
-    view.x += (view_target.x - view.x) * blend;
-    view.y += (view_target.y - view.y) * blend;
-    view.width += (view_target.width - view.width) * blend;
-    view.height += (view_target.height - view.height) * blend;
+    view.x = std::lerp(view.x, view_target.x, blend);
+    view.y = std::lerp(view.y, view_target.y, blend);
+    view.width = std::lerp(view.width, view_target.width, blend);
+    view.height = std::lerp(view.height, view_target.height, blend);
     if (std::abs(view_target.x - view.x) < 0.5f &&
         std::abs(view_target.width - view.width) < 0.5f)
       view = view_target;
@@ -721,13 +722,8 @@ template <typename Ctx> struct Workspace {
                               : RectangleType{a.x + a.width, a.y,
                                               b.x - (a.x + a.width), a.height};
       RectangleType srect = to_screen(area, gap);
-      if (n->vertical) {
-        srect.y -= 7;
-        srect.height += 14;
-      } else {
-        srect.x -= 7;
-        srect.width += 14;
-      }
+      srect = rect::expand(srect, n->vertical ? rect::Sides::vertical(7.f)
+                                                : rect::Sides::horizontal(7.f));
       dividers.push_back({n, (int)i, srect, n->vertical});
     }
     for (auto &c : n->children) collect_dividers(c.get(), area);
@@ -739,22 +735,11 @@ template <typename Ctx> struct Workspace {
       auto it = rects.find(n->active_panel());
       return it != rects.end() ? it->second : RectangleType{0, 0, 0, 0};
     }
-    RectangleType u{1e9f, 1e9f, -1e9f, -1e9f};
-    for (auto &c : n->children) {
-      RectangleType b = subtree_bounds(c.get());
-      u.x = std::min(u.x, b.x);
-      u.y = std::min(u.y, b.y);
-      u.width = std::max(u.width, b.x + b.width);
-      u.height = std::max(u.height, b.y + b.height);
-    }
-    u.width -= u.x;
-    u.height -= u.y;
+    if (n->children.empty()) return {0, 0, 0, 0};
+    RectangleType u = subtree_bounds(n->children.front().get());
+    for (size_t i = 1; i < n->children.size(); ++i)
+      u = rect::bounding(u, subtree_bounds(n->children[i].get()));
     return u;
-  }
-
-  static bool inside(Vector2Type p, RectangleType r) {
-    return p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y &&
-           p.y <= r.y + r.height;
   }
 
   bool double_click(const std::string &id, RectangleType wr) {
@@ -862,7 +847,7 @@ template <typename Ctx> struct Workspace {
     if (!ctx.mouse.just_pressed) return;
 
     for (auto &d : dividers) {
-      if (inside(mpos, d.rect)) {
+      if (rect::contains(d.rect, mpos)) {
         drag_divider_split = d.split;
         drag_divider_index = d.index;
         return;
@@ -880,13 +865,13 @@ template <typename Ctx> struct Workspace {
       if (it == rects.end()) continue;
       RectangleType sr = to_screen(area, it->second);
       RectangleType header{sr.x, sr.y, sr.width, header_h};
-      if (!inside(mpos, header)) continue;
+      if (!rect::contains(header, mpos)) continue;
       if (mpos.x > sr.x + sr.width - kHeaderControlsReserve) continue;
 
       Node *host = hosts.count(id) ? hosts[id] : nullptr;
       if (host && host->kind == Node::Kind::Tabs) {
         for (const TabHit &hit : tab_strip_hits(host, sr, k, header_h)) {
-          if (!inside(mpos, hit.rect)) continue;
+          if (!rect::contains(hit.rect, mpos)) continue;
           focused = hit.panel;
           if (double_click(hit.panel, it->second)) return;
           start_drag(hit.panel, host, hit.rect.width,
@@ -935,7 +920,7 @@ template <typename Ctx> struct Workspace {
         RectangleType strip{sr.x, sr.y,
                             std::max(sr.width - kHeaderControlsReserve, 0.f),
                             header_h};
-        if (!inside(mpos, strip)) continue;
+        if (!rect::contains(strip, mpos)) continue;
         auto hits = tab_strip_hits(host, sr, k, header_h);
         if (hits.empty()) continue;
         const int insertion = tab_insertion_index(hits, mpos.x);
@@ -975,7 +960,7 @@ template <typename Ctx> struct Workspace {
               hosts[id] == drag_tab_host)
             continue;
           RectangleType sr = to_screen(area, wr);
-          if (!inside(mpos, sr)) continue;
+          if (!rect::contains(sr, mpos)) continue;
           const float fx = (mpos.x - sr.x) / std::max(sr.width, 1.f);
           const float fy = (mpos.y - sr.y) / std::max(sr.height, 1.f);
           const float dmin = std::min({fx, 1.f - fx, fy, 1.f - fy});
@@ -1010,10 +995,8 @@ template <typename Ctx> struct Workspace {
         (drop_edge != prev_edge || drop_target != prev_target ||
          drop_tab_host != prev_tab_host ||
          drop_tab_index != prev_tab_index)) {
-      const RectangleType inflated{prev_preview.x - 14.f, prev_preview.y - 14.f,
-                                   prev_preview.width + 28.f,
-                                   prev_preview.height + 28.f};
-      if (inside(mpos, inflated)) {
+      const RectangleType inflated = rect::expand(prev_preview, 14.f);
+      if (rect::contains(inflated, mpos)) {
         drop_edge = prev_edge;
         drop_target = prev_target;
         drop_preview = prev_preview;
