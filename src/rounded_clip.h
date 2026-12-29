@@ -47,51 +47,15 @@ struct RoundedClipShape {
 
 namespace rounded_clip_detail {
 
-struct Target {
-  OffscreenLayer layer;
-  int width = 0;
-  int height = 0;
-  bool in_use = false;
-};
+using Target = detail::PooledTarget;
 
-inline std::vector<std::unique_ptr<Target>> &pool() {
-  static std::vector<std::unique_ptr<Target>> targets;
-  static std::uint64_t epoch = graphics::context_epoch();
-  if (epoch != graphics::context_epoch()) {
-    // The context that owned these died at shutdown. Forget the handles
-    // rather than asking a new context to delete another one's textures.
-    for (auto &target : targets)
-      target->layer.loaded = false;
-    targets.clear();
-    epoch = graphics::context_epoch();
-  }
+inline detail::RenderTargetPool &pool() {
+  static detail::RenderTargetPool targets(24);
   return targets;
 }
 
 inline Target *acquire(int width, int height) {
-  for (auto &target : pool())
-    if (!target->in_use && target->width == width && target->height == height) {
-      target->in_use = true;
-      return target.get();
-    }
-  // A resize drag walks through sizes; keep the recent ones and let the
-  // rest go rather than holding every card the window has ever been.
-  while (pool().size() >= 24) {
-    const auto stale = std::find_if(pool().begin(), pool().end(),
-                                    [](const auto &t) { return !t->in_use; });
-    if (stale == pool().end())
-      break;
-    pool().erase(stale);
-  }
-  auto target = std::make_unique<Target>();
-  target->width = width;
-  target->height = height;
-  target->layer.resize(width, height);
-  if (!target->layer.loaded)
-    return nullptr;
-  target->in_use = true;
-  pool().push_back(std::move(target));
-  return pool().back().get();
+  return pool().acquire(width, height);
 }
 
 } // namespace rounded_clip_detail
@@ -102,12 +66,8 @@ inline size_t rounded_clip_target_count() {
   return rounded_clip_detail::pool().size();
 }
 
-// Drop the pooled targets now, while the context that owns them is still
-// up. Shutdown without this is safe, but the handles are then only
-// forgotten, which is a worse habit to teach an app that reinitialises.
 inline void clear_rounded_clip_targets() {
-  auto &targets = rounded_clip_detail::pool();
-  std::erase_if(targets, [](const auto &t) { return !t->in_use; });
+  rounded_clip_detail::pool().clear();
 }
 
 struct RoundedClipScope {

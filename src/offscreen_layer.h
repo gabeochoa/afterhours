@@ -19,7 +19,11 @@
 #include "graphics.h"
 #endif
 
+#include <algorithm>
+#include <cstdint>
+#include <memory>
 #include <optional>
+#include <vector>
 
 namespace afterhours {
 
@@ -199,5 +203,88 @@ private:
   bool active_ = false;
   std::optional<blend_separate_scope> layer_blend_;
 };
+
+namespace detail {
+
+// Render targets pooled by exact size. A resize drag walks through sizes, so
+// the pool keeps the recent ones and lets the rest go rather than holding
+// every size the window has ever been. Targets in use are never handed out
+// again, which is what lets a chain hold its whole set at once.
+struct PooledTarget {
+  OffscreenLayer layer;
+  int width = 0;
+  int height = 0;
+  bool in_use = false;
+};
+
+struct RenderTargetPool {
+  RenderTargetPool(std::size_t capacity_in, bool bilinear_in = false)
+      : capacity(capacity_in), bilinear(bilinear_in) {}
+
+  PooledTarget *acquire(int width, int height) {
+    refresh();
+    width = std::max(1, width);
+    height = std::max(1, height);
+    for (auto &target : targets)
+      if (!target->in_use && target->width == width &&
+          target->height == height) {
+        target->in_use = true;
+        return target.get();
+      }
+    while (targets.size() >= capacity) {
+      const auto stale = std::find_if(targets.begin(), targets.end(),
+                                      [](const auto &t) { return !t->in_use; });
+      if (stale == targets.end())
+        break;
+      targets.erase(stale);
+    }
+    auto target = std::make_unique<PooledTarget>();
+    target->width = width;
+    target->height = height;
+    target->layer.resize(width, height);
+    if (!target->layer.loaded)
+      return nullptr;
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+    if (bilinear)
+      graphics::set_render_texture_filter(target->layer.rt,
+                                          graphics::TEXTURE_FILTER_BILINEAR);
+#endif
+    target->in_use = true;
+    targets.push_back(std::move(target));
+    return targets.back().get();
+  }
+
+  std::size_t size() {
+    refresh();
+    return targets.size();
+  }
+
+  // Drop the pooled targets now, while the context that owns them is still
+  // up. Shutdown without this is safe, but the handles are then only
+  // forgotten, which is a worse habit to teach an app that reinitialises.
+  void clear() {
+    refresh();
+    std::erase_if(targets, [](const auto &t) { return !t->in_use; });
+  }
+
+private:
+  void refresh() {
+    if (epoch == graphics::context_epoch())
+      return;
+    // The context that owned these died at shutdown. Forget the handles
+    // rather than asking a new context to delete another one's textures.
+    for (auto &target : targets)
+      target->layer.loaded = false;
+    targets.clear();
+    epoch = graphics::context_epoch();
+  }
+
+  std::size_t capacity;
+  bool bilinear = false;
+  std::vector<std::unique_ptr<PooledTarget>> targets;
+  std::uint64_t epoch = graphics::context_epoch();
+};
+
+} // namespace detail
 
 } // namespace afterhours
