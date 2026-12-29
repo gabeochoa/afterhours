@@ -427,16 +427,7 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
   if (is_hidden_for_render(entity)) return {};
   auto ring = detail::focus_ring_for(context, entity, cmp);
   if (!ring) return {};
-  std::set<EntityID> descendants{entity.id};
-  std::vector<EntityID> pending{entity.id};
-  while (!pending.empty()) {
-    const auto id = pending.back();
-    pending.pop_back();
-    auto child = UICollectionHolder::getEntityForID(id);
-    if (!child.valid() || !child->template has<UIComponent>()) continue;
-    for (auto next : child->template get<UIComponent>().children)
-      if (descendants.insert(next).second) pending.push_back(next);
-  }
+  const auto descendants = detail::descendant_ids(entity.id);
   for (size_t i = context.render_cmds.size(); i > 0; --i) {
     const auto &cmd = context.render_cmds[i - 1];
     if (!descendants.contains(cmd.id)) continue;
@@ -538,16 +529,7 @@ inline std::vector<OverPaint> prepare_over_paints(
       continue;
     const Entity &entity = opt.asE();
     if (is_hidden_for_render(entity)) continue;
-    std::set<EntityID> descendants{entity.id};
-    std::vector<EntityID> pending{entity.id};
-    while (!pending.empty()) {
-      const auto id = pending.back();
-      pending.pop_back();
-      auto child = UICollectionHolder::getEntityForID(id);
-      if (!child.valid() || !child->template has<UIComponent>()) continue;
-      for (auto next : child->template get<UIComponent>().children)
-        if (descendants.insert(next).second) pending.push_back(next);
-    }
+    const auto descendants = detail::descendant_ids(entity.id);
     size_t after = i;
     for (size_t j = context.render_cmds.size(); j > 0; --j)
       if (descendants.contains(context.render_cmds[j - 1].id)) {
