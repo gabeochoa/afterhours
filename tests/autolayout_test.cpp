@@ -3714,10 +3714,7 @@ TEST(expand_in_row_under_percent_parent) {
   CHECK_APPROX(t.ui(label).computed[Axis::X], 358.f);
 }
 
-// Overflow warnings must stay actionable. A child that sticks out only by its
-// own margin is the content-box model working as documented, and a caller
-// cannot do anything about it; genuine overflow still has to be reported.
-TEST(overflow_warning_ignores_margin_but_catches_real_overflow) {
+TEST(overflow_warning_is_the_margin_box_and_catches_real_overflow) {
   {
     TestLayout t;
     auto &root = t.make_ui(pixels(300), pixels(300));
@@ -3736,8 +3733,43 @@ TEST(overflow_warning_ignores_margin_but_catches_real_overflow) {
     auto &child = t.make_ui(pixels(500), pixels(50));
     t.add_child(root, child);
     t.run(root);
-    EXPECT_WARN("extends outside parent");
+    EXPECT_WARN("margin box extends outside parent");
   }
+}
+
+TEST(negative_margin_that_fits_is_not_overflow) {
+  TestLayout t;
+  auto &root = t.make_ui(pixels(100), pixels(100));
+  TestLayout::ui(root).set_flex_direction(FlexDirection::Column);
+  auto &child = t.make_ui(pixels(105), pixels(20));
+  t.ui(child).set_desired_margin(Margin{.left = pixels(-7)});
+  t.add_child(root, child);
+  t.run(root);
+  CHECK_APPROX(t.ui(child).computed_rel[Axis::X] + t.ui(child).computed[Axis::X] +
+                   t.ui(child).computed_margin[Axis::X],
+               98.f);
+}
+
+TEST(overflow_smaller_than_the_margin_is_still_overflow) {
+  TestLayout t;
+  auto &root = t.make_ui(pixels(100), pixels(100));
+  TestLayout::ui(root).set_flex_direction(FlexDirection::Column);
+  auto &child = t.make_ui(pixels(98), pixels(20));
+  t.ui(child).set_desired_margin(Margin{.left = pixels(10)});
+  t.add_child(root, child);
+  t.run(root);
+  EXPECT_WARN("margin box extends outside parent");
+}
+
+TEST(negative_margin_still_warns_when_the_margin_box_overruns) {
+  TestLayout t;
+  auto &root = t.make_ui(pixels(100), pixels(100));
+  TestLayout::ui(root).set_flex_direction(FlexDirection::Column);
+  auto &child = t.make_ui(pixels(120), pixels(20));
+  t.ui(child).set_desired_margin(Margin{.left = pixels(-7)});
+  t.add_child(root, child);
+  t.run(root);
+  EXPECT_WARN("margin box extends outside parent");
 }
 
 // ---------------------------------------------------------------------------
