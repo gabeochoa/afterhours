@@ -373,8 +373,7 @@ struct ShaderClip {
     const float r = fractional ? right * rect.width : right;
     const float t = fractional ? top * rect.height : top;
     const float b = fractional ? bottom * rect.height : bottom;
-    return {rect.x + l, rect.y + t, std::max(0.f, rect.width - l - r),
-            std::max(0.f, rect.height - t - b)};
+    return ::afterhours::rect::pad(rect, {t, l, b, r});
   }
 };
 
