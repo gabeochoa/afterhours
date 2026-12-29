@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../core/hash.h"
 #include "../../ecs.h"
 #include "../../measure_memo.h"
 #include "ui_core_components.h"
@@ -121,10 +122,7 @@ inline std::uint64_t hash_wrap_question(float max_width, float font_size,
                                         const std::string &font_name,
                                         float horizontal_scale,
                                         std::uint64_t h) {
-  const auto mix = [&h](std::uint64_t v) {
-    h ^= v;
-    h *= 1099511628211ull;
-  };
+  const auto mix = [&h](std::uint64_t v) { core_hash_mix(h, v); };
   for (unsigned char c : font_name)
     mix(c);
   mix(static_cast<std::uint64_t>(max_width * 64.f));
@@ -137,10 +135,7 @@ inline std::uint64_t hash_wrap_question(float max_width, float font_size,
 inline std::uint64_t hash_wrap_run(std::string_view text, colors::FontWeight weight,
                                    Color color, const InlineObject *object,
                                    std::uint64_t h) {
-  const auto mix = [&h](std::uint64_t v) {
-    h ^= v;
-    h *= 1099511628211ull;
-  };
+  const auto mix = [&h](std::uint64_t v) { core_hash_mix(h, v); };
   for (unsigned char c : text)
     mix(c);
   mix(0xff); // run boundary, so ["ab"]["c"] and ["a"]["bc"] differ
@@ -157,7 +152,7 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
                              float max_width, float font_size, float spacing,
                              const std::string &font_name,
                              float horizontal_scale = 1.f) {
-  std::uint64_t h = 1469598103934665603ull;
+  std::uint64_t h = CORE_HASH_OFFSET_BASIS;
   for (const auto &r : runs)
     h = hash_wrap_run(r.text, r.weight, r.color,
                       r.object ? &*r.object : nullptr, h);
@@ -171,7 +166,7 @@ inline std::uint64_t key_for_text(std::string_view text, Color color,
                                   float horizontal_scale = 1.f) {
   const std::uint64_t h = hash_wrap_run(
       text, colors::FontWeight::Regular, color, nullptr,
-      1469598103934665603ull);
+      CORE_HASH_OFFSET_BASIS);
   return hash_wrap_question(max_width, font_size, spacing, font_name,
                             horizontal_scale, h);
 }
