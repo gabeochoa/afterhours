@@ -126,6 +126,13 @@ void refresh_virtual_index(HasVirtualListIndex &idx, size_t count,
   idx.dirty_to = 0;
   idx.prefix_from = count;
 }
+// A recycled slot must not keep the press or hover of what it showed before.
+inline void clear_pointer(auto &ctx, EntityID id) {
+  if (ctx.is_active(id))
+    ctx.set_active(ctx.ROOT);
+  if (ctx.is_hot(id))
+    ctx.set_hot(ctx.ROOT);
+}
 } // namespace detail
 
 
@@ -356,10 +363,7 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
       Entity &re = row.ent();
       if (re.template has<HasClickListener>())
         re.template get<HasClickListener>().down = false;
-      if (ctx.is_active(re.id))
-        ctx.set_active(ctx.ROOT);
-      if (ctx.is_hot(re.id))
-        ctx.set_hot(ctx.ROOT);
+      detail::clear_pointer(ctx, re.id);
     }
     render_row(i, row.ent());
   }
