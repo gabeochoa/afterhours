@@ -1,7 +1,6 @@
 #pragma once
 
 #include <filesystem>
-#include <fstream>
 #include <functional>
 #include <map>
 #include <string>
@@ -42,14 +41,13 @@ template <typename T> class Store {
   [[nodiscard]] const json &document() const { return document_; }
 
   Result load(const std::filesystem::path &path, T &data) {
-    std::ifstream in(path);
-    if (!in) {
+    auto loaded = files::read_string(path);
+    if (!loaded) {
       document_ = json::object();
       raw_.clear();
       return {Status::Missing, 0, "no settings file; defaults stand"};
     }
-    std::string raw((std::istreambuf_iterator<char>(in)),
-                    std::istreambuf_iterator<char>());
+    std::string raw = std::move(*loaded);
     json doc;
     try {
       doc = settings_preserve::parse_tolerant(raw);
