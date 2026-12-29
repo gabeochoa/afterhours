@@ -177,20 +177,20 @@ struct timer : developer::Plugin {
   [[nodiscard]] static inline std::optional<float> next_deadline(
       EntityCollection &ec) {
     std::optional<float> best;
-    EntityQuery(ec).whereHasComponent<HasTimer>().for_each([&](Entity &e) {
-      const auto &t = e.get<HasTimer>();
-      const float r = t.paused ? -1.f : t.get_remaining();
+    const auto consider = [&](float r) {
       if (r > 0.f && (!best || r < *best)) best = r;
-    });
-    EntityQuery(ec).whereHasComponent<HasCountdown>().for_each([&](Entity &e) {
-      const auto &c = e.get<HasCountdown>();
-      const float r = c.paused ? -1.f : c.get_remaining();
-      if (r > 0.f && (!best || r < *best)) best = r;
-    });
+    };
+    const auto timers = [&]<typename T>() {
+      EntityQuery(ec).whereHasComponent<T>().for_each([&](Entity &e) {
+        const auto &t = e.get<T>();
+        if (!t.paused) consider(t.get_remaining());
+      });
+    };
+    timers.template operator()<HasTimer>();
+    timers.template operator()<HasCountdown>();
     EntityQuery(ec).whereHasComponent<TriggerOnDt>().for_each([&](Entity &e) {
       const auto &t = e.get<TriggerOnDt>();
-      const float r = t.reset - t.current;
-      if (r > 0.f && (!best || r < *best)) best = r;
+      consider(t.reset - t.current);
     });
     return best;
   }
