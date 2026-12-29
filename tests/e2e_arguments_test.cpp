@@ -1001,4 +1001,102 @@ TEST(click_ui_clicks_the_visible_centre_of_a_clipped_element) {
   CHECK(!fully.has_value());
 }
 
+TEST(click_by_name_stays_on_screen_and_off_overlays) {
+  auto setup = [](ui_test::ImmTestHarness &h) {
+    reset_ui_context_singleton();
+    EntityHelper::registerSingleton<ui::UIContext<ui_test::TestInputAction>>(
+        h.context_entity());
+    h.begin_frame();
+  };
+  auto named = [](ui_test::ImmTestHarness &h, int id, float x, float y,
+                  float w, const char *name) {
+    auto e = ui::imm::div(h.context(), ui::imm::mk(h.root(), id),
+                          ui::imm::ComponentConfig{}
+                              .with_absolute_position(x, y)
+                              .with_size({ui::pixels(w), ui::pixels(40)})
+                              .with_label(name)
+                              .with_debug_name(name));
+    e.ent().addComponent<ui::HasClickListener>([](Entity &) {});
+    return e;
+  };
+  auto click = [](ui_test::ImmTestHarness &h, const char *name) {
+    auto cmd = pending_for("click_ui", {name});
+    ui_commands::HandleClickUICommand<ui_test::TestInputAction>{}.for_each_with(
+        h.root(), cmd, 0.f);
+    return cmd;
+  };
+
+  {
+    ui_test::ImmTestHarness h;
+    setup(h);
+    named(h, 0, 900, 100, 100, "off_screen");
+    named(h, 1, 760, 100, 100, "partly_off");
+    named(h, 2, 100, 100, 100, "plain");
+    h.layout_only();
+    CHECK(!ui_commands::find_component_center<ui_test::TestInputAction>(
+               "off_screen")
+               .has_value());
+    auto cmd = click(h, "off_screen");
+    CHECK(cmd.is_consumed() && cmd.error_message.find("off-screen") !=
+                                   std::string::npos);
+    auto partly = ui_commands::find_component_center<ui_test::TestInputAction>(
+        "partly_off");
+    CHECK(partly.has_value() && partly->x == 780.f && partly->y == 120.f);
+    auto plain = click(h, "plain");
+    CHECK(plain.is_consumed() && plain.error_message.empty());
+  }
+  {
+    ui_test::ImmTestHarness h;
+    setup(h);
+    named(h, 0, 100, 100, 100, "target");
+    named(h, 1, 100, 100, 100, "cover");
+    h.layout_only();
+    CHECK(!ui_commands::find_component_center<ui_test::TestInputAction>(
+               "target")
+               .has_value());
+    auto cmd = click(h, "target");
+    CHECK(cmd.is_consumed() &&
+          cmd.error_message.find("covered by 'cover'") != std::string::npos);
+  }
+  {
+    ui_test::ImmTestHarness h;
+    setup(h);
+    named(h, 0, 100, 100, 100, "target");
+    named(h, 1, 140, 100, 100, "cover");
+    h.layout_only();
+    auto point = ui_commands::find_component_center<ui_test::TestInputAction>(
+        "target");
+    CHECK(point.has_value() && point->x == 125.f);
+    auto cmd = click(h, "target");
+    CHECK(cmd.is_consumed() && cmd.error_message.empty());
+  }
+  {
+    ui_test::ImmTestHarness h;
+    setup(h);
+    auto target = named(h, 0, 100, 100, 100, "target");
+    h.layout_only();
+    const EntityID blocked = target.ent().id;
+    h.context().add_input_gate(
+        "modal", [blocked](EntityID id) { return id != blocked; });
+    auto cmd = click(h, "target");
+    CHECK(cmd.is_consumed() &&
+          cmd.error_message.find("input gate") != std::string::npos);
+  }
+  {
+    ui_test::ImmTestHarness h;
+    setup(h);
+    auto button = named(h, 0, 100, 100, 160, "button");
+    ui::imm::div(h.context(), ui::imm::mk(button.ent(), 0),
+                 ui::imm::ComponentConfig{}
+                     .with_absolute_position(10, 5)
+                     .with_size({ui::pixels(100), ui::pixels(30)})
+                     .with_label("Save")
+                     .with_debug_name("save_label"));
+    h.layout_only();
+    auto cmd = click(h, "save_label");
+    CHECK(cmd.is_consumed() && cmd.error_message.empty());
+  }
+  reset_ui_context_singleton();
+}
+
 int main() { return ui_test::run_registered_tests("E2E arguments"); }
