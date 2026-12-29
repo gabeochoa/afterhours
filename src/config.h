@@ -41,6 +41,7 @@
 //   AFTERHOURS_SINGLE_RENDER_PASS    one render pass
 //   AFTER_HOURS_DEBUG                debug tooling
 //   AFTER_HOURS_ENABLE_RANDOM        seedable RandomEngine (see below)
+//   AFTER_HOURS_ENABLE_REDUCED_MOTION  value toggle, defaults 1; =0 drops AppKit
 // ---------------------------------------------------------------------------
 
 // Derived: backend selection. Define your backend macro before including
