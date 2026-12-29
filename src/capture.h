@@ -125,16 +125,18 @@ inline void record_gradient(bool horizontal, const RectangleType &rect,
 }
 
 // Bounds stay behind the enabled check: shipping pays one branch, no trig.
-inline void record_bounds(const char *op, const Vector2Type (&p)[4],
-                          const ColorType &color) {
-  if (!enabled())
-    return;
+inline RectangleType bounds(const Vector2Type (&p)[4]) {
   const float min_x = std::min({p[0].x, p[1].x, p[2].x, p[3].x});
   const float max_x = std::max({p[0].x, p[1].x, p[2].x, p[3].x});
   const float min_y = std::min({p[0].y, p[1].y, p[2].y, p[3].y});
   const float max_y = std::max({p[0].y, p[1].y, p[2].y, p[3].y});
-  record(op, RectangleType{min_x, min_y, max_x - min_x, max_y - min_y},
-         color);
+  return {min_x, min_y, max_x - min_x, max_y - min_y};
+}
+
+inline void record_bounds(const char *op, const Vector2Type (&p)[4],
+                          const ColorType &color) {
+  if (enabled())
+    record(op, bounds(p), color);
 }
 
 // Covered bounds, not dest: origin offsets and rotation move the quad.
