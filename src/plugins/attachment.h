@@ -140,8 +140,7 @@ inline Pose3D compose(const Pose3D &parent, const Pose3D &local) {
   const Vec3 moved = vector3_rotate_by_quaternion(
       vector3_multiply(local.position, parent.scale), parent.rotation);
   return {vector3_add(parent.position, moved),
-          quaternion_normalize(
-              quaternion_multiply(parent.rotation, local.rotation)),
+          multiply(parent.rotation, local.rotation),
           vector3_multiply(parent.scale, local.scale)};
 }
 
@@ -157,10 +156,10 @@ inline bool attach_3d(EntityCollection &ec, Entity &child, Entity &parent,
 inline std::optional<EntityID> held_in_socket(const EntityCollection &ec,
                                               EntityID parent,
                                               const std::string &socket) {
-  for (auto &sp : ec.get_entities())
-    if (sp && is_attached(*sp) && sp->get<AttachedTo>().parent == parent &&
-        sp->get<AttachedTo>().socket == socket)
-      return sp->id;
+  for (EntityID child : children_of(ec, parent)) {
+    const OptEntity e = find(ec, child);
+    if (e && e->get<AttachedTo>().socket == socket) return child;
+  }
   return std::nullopt;
 }
 
