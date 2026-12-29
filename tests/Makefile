@@ -176,6 +176,8 @@ ALL_TESTS := \
 	native_dialogs_async_test \
 	input_binding_codec_test \
 	input_prompts_test \
+	prompt_atlas_test \
+	prompt_atlas_none_test \
 	input_device_activity_test \
 	input_activity_snapshot_test \
 	input_chord_specificity_test \
@@ -510,6 +512,7 @@ ALL_TESTS += sokol_text_effects_pixel_test
 ALL_TESTS += sokol_geometry_test
 ALL_TESTS += sokol_raw_draw_test
 ALL_TESTS += sokol_effect_uniforms_test
+ALL_TESTS += sokol_prompt_atlas_test
 ALL_TESTS += sokol_shader_fallback_test
 ALL_TESTS += sokol_texture_raii_test
 ALL_TESTS += sokol_cpu_image_test
@@ -561,6 +564,7 @@ RAYLIB_TESTS := \
 	load_font_size_test \
 	glyph_packing_test \
 	prompt_bar_test \
+	prompt_atlas_test \
 	subtree_rotation_test \
 	font_unload_manager_test \
 	border_width_test \
@@ -834,6 +838,12 @@ $(OUT)/sokol_effect_uniforms_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_effect_uniforms_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_effect_uniforms_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_effect_uniforms_test: ../src/plugins/effects.h ../src/backends/sokol/backend.h
+$(OUT)/sokol_prompt_atlas_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_prompt_atlas_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_prompt_atlas_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_prompt_atlas_test: ../src/plugins/prompt_atlas.h ../src/plugins/input_prompts.h
+$(OUT)/prompt_atlas_test: ../src/plugins/prompt_atlas.h ../src/plugins/input_prompts.h
+$(OUT)/prompt_atlas_none_test: ../src/plugins/prompt_atlas.h ../src/plugins/input_prompts.h
 $(OUT)/sokol_shader_fallback_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_shader_fallback_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_shader_fallback_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
