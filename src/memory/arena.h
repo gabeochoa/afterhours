@@ -8,6 +8,8 @@
 #include <new>
 #include <type_traits>
 #include <utility>
+
+#include "../core/alignment.h"
 #if defined(_WIN32)
 #include <malloc.h>
 #endif
@@ -15,14 +17,6 @@
 namespace afterhours {
 
 namespace detail {
-
-inline bool is_power_of_two(size_t value) {
-  return value != 0 && (value & (value - 1)) == 0;
-}
-
-inline size_t align_up_value(size_t value, size_t alignment) {
-  return (value + alignment - 1) & ~(alignment - 1);
-}
 
 inline void *aligned_alloc_compat(size_t alignment, size_t size) {
 #if defined(__APPLE__)
