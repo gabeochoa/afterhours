@@ -188,7 +188,7 @@ inline bool tab_clear_of_strip(const HasTabStripState &state, float distance) {
   const RectangleType &r = state.last_strip_rect;
   const float dx = std::max({r.x - p.x, 0.f, p.x - (r.x + r.width)});
   const float dy = std::max({r.y - p.y, 0.f, p.y - (r.y + r.height)});
-  return std::sqrt(dx * dx + dy * dy) >= std::max(distance, 0.f);
+  return std::hypot(dx, dy) >= std::max(distance, 0.f);
 }
 
 } // namespace detail
