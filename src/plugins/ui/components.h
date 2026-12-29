@@ -638,9 +638,6 @@ struct ScrollActivity {
   bool pointer_over = false;
 
   void note_activity() { seconds_since_activity = 0.f; }
-  [[nodiscard]] bool ever_active() const {
-    return seconds_since_activity < kNever;
-  }
 };
 
 // Scroll view state - enables scrolling content within a clipped viewport
