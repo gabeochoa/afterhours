@@ -355,6 +355,7 @@ lighting_zones_test \
 	draw_coalesce_test \
 	focus_origin_test \
 	tab_order_test \
+	focus_group_test \
 	reset_focus_test \
 	focus_select_on_focus_test \
 	focus_fallback_test \
@@ -566,6 +567,7 @@ RAYLIB_TESTS := \
 	border_width_test \
 	ui_glow_test \
 	border_only_test \
+	focus_group_test \
 	gradient_line_pixel_test \
 	text_visibility_test \
 	image_tint_test \
