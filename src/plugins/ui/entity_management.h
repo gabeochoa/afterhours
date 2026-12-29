@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <functional>
 #include <map>
 #include <source_location>
 #include <sstream>
@@ -48,6 +49,12 @@ inline std::optional<size_t> ui_element_key(EntityID id) {
   return it == ui_element_keys.end() ? std::nullopt
                                      : std::optional<size_t>(it->second);
 }
+
+struct HasExitPresence : BaseComponent {
+  bool active = false;
+  EntityID parent_id = -1;
+};
+inline std::function<bool(Entity &)> ui_exit_retention_hook;
 
 // Parent -> children, linked once when a child is created and unlinked when
 // the child is retired. This is the persistent counterpart to
@@ -318,11 +325,46 @@ inline void clear_existing_ui_elements() {
 // an orphan, not a survivor.
 inline void retire_unbuilt_ui_elements() {
   if (ui_retire_grace_frames > 0) {
+    std::unordered_set<EntityID> retained;
+    if (ui_exit_retention_hook) {
+      for (auto &[hash, record] : existing_ui_elements) {
+        (void)hash;
+        if (ui_build_frame - record.last_built_frame == 0)
+          continue;
+        EntityType entity = live_ui_entity(record.entity, record.id);
+        if (!entity || !ui_exit_retention_hook(*entity))
+          continue;
+        std::vector<std::pair<EntityType, EntityID>> stack{
+            {entity, record.parent_id}};
+        while (!stack.empty()) {
+          auto [current, parent_id] = stack.back();
+          stack.pop_back();
+          if (!retained.insert(current->id).second)
+            continue;
+          auto &xp = current->addComponentIfMissing<HasExitPresence>();
+          xp.active = true;
+          xp.parent_id = parent_id;
+          if (auto it = ui_element_children.find(current->id);
+              it != ui_element_children.end())
+            for (const UIChildLink &link : it->second)
+              if (EntityType kid = live_ui_entity(link.entity, link.id))
+                stack.push_back({kid, current->id});
+        }
+      }
+    }
     std::vector<EntityID> dying;
     for (auto it = existing_ui_elements.begin();
          it != existing_ui_elements.end();) {
-      if (ui_build_frame - it->second.last_built_frame <=
-          ui_retire_grace_frames) {
+      const bool was_exiting =
+          [&] {
+            EntityType o = live_ui_entity(it->second.entity, it->second.id);
+            return o && o->has<HasExitPresence>() &&
+                   !retained.contains(it->second.id);
+          }();
+      if (!was_exiting &&
+          (retained.contains(it->second.id) ||
+           ui_build_frame - it->second.last_built_frame <=
+               ui_retire_grace_frames)) {
         ++it;
         continue;
       }
