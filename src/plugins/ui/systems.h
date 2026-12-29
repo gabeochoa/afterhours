@@ -137,10 +137,15 @@ static inline bool in_inert_subtree(const Entity &entity) {
   return false;
 }
 
+// Pointer opt-outs only; callers add disabled, rendered and input gates.
+static inline bool pointer_eligible(const Entity &entity) {
+  return !entity.has<ShouldHide>() && !entity.has<IgnorePointerEvents>() &&
+         !entity.hasTag(UITag::DrawOnly) && !in_inert_subtree(entity);
+}
+
 static inline bool can_drag(const Entity &entity) {
   return entity.has<HasDragListener>() && !is_disabled(entity) &&
-         !entity.has<ShouldHide>() && !entity.has<IgnorePointerEvents>() &&
-         !entity.hasTag(UITag::DrawOnly) && !in_inert_subtree(entity);
+         pointer_eligible(entity);
 }
 
 static inline float drag_threshold_px(EntityID id) {
@@ -959,12 +964,11 @@ private:
                    Hoverable>())
       return false;
     // Opted out of hit-testing entirely: the element behind it wins instead.
-    if (e.has<IgnorePointerEvents>() || e.hasTag(UITag::DrawOnly) ||
-        detail::in_inert_subtree(e))
+    if (!detail::pointer_eligible(e))
       return false;
     if (!cmp.was_rendered_to_screen)
       return false;
-    if (cmp.should_hide || e.has<ShouldHide>())
+    if (cmp.should_hide)
       return false;
     return context->is_input_allowed(e.id);
   }
