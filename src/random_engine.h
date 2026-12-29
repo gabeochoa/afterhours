@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <optional>
 #include <random>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -77,6 +78,24 @@ struct RNGStream {
                                        static_cast<double>(a)));
   }
   [[nodiscard]] bool get_bool() { return get_int(0, 1) == 1; }
+
+  // Weighted index, or -1 when nothing has weight. One float draw, so a
+  // seeded stream stays reproducible whatever the weights are.
+  [[nodiscard]] int get_weighted_index(std::span<const double> weights) {
+    double total = 0.0;
+    for (double w : weights)
+      if (w > 0.0) total += w;
+    if (total <= 0.0) return -1;
+    double pick = get_float(0.f, 1.f) * total;
+    int chosen = -1;
+    for (size_t i = 0; i < weights.size(); ++i) {
+      if (weights[i] <= 0.0) continue;
+      chosen = static_cast<int>(i);
+      pick -= weights[i];
+      if (pick <= 0.0) break;
+    }
+    return chosen;
+  }
 
   // Random valid index into a sized container; -1 when empty.
   template <typename T> [[nodiscard]] int get_index(const T &container) {
