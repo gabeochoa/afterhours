@@ -1,4 +1,3 @@
-
 #define AFTER_HOURS_USE_PSX
 #define AFTERHOURS_STB_IMAGE_IMPLEMENTATION
 #include <afterhours/ah.h>
@@ -57,6 +56,20 @@ int main() {
                    Color{255, 255, 255, 255});
   check(recorded("texture") == 1, "sprite draw recorded");
 
+  clear_draw_calls();
+  draw_texture_pro(tex, RectangleType{0, 0, 256, 256},
+                   RectangleType{100, 100, 40, 10}, Vector2Type{20, 5}, 90.f,
+                   Color{255, 255, 255, 255});
+  check(recorded("texture") == 1 && draw_calls()[0].rect.x > 94.f &&
+            draw_calls()[0].rect.x < 96.f && draw_calls()[0].rect.height > 39.f,
+        "a rotated sprite records rotated bounds");
+  draw_texture_npatch(tex, RectangleType{0, 0, 80, 40}, 8, 8, 8, 8,
+                      Color{255, 255, 255, 255});
+  const Vector2Type quad[4] = {{0, 0}, {10, 0}, {10, 10}, {0, 10}};
+  draw_texture_quad(tex, quad, Color{255, 255, 255, 255});
+  check(recorded("texture_npatch") == 1, "npatch recorded");
+  check(recorded("texture_quad") == 1, "texture quad recorded");
+
   unload_texture(tex);
   check(tex.budget_id == 0 && tex.width == 0.f, "unload clears the handle");
   check(budget::report().vram_used_bytes == before,
@@ -65,6 +78,8 @@ int main() {
   graphics::RenderTextureType rt = load_render_texture(320, 240);
   check(rt.budget_id != 0, "render texture carries a budget allocation");
   check(budget::report().render_target_count == 1, "render target counted");
+  draw_render_texture(rt, 4, 6, Color{255, 255, 255, 255});
+  check(recorded("render_texture") == 1, "render texture recorded");
   unload_render_texture(rt);
   check(budget::report().render_target_count == 0,
         "render target freed on unload");
