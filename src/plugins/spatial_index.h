@@ -105,9 +105,8 @@ struct spatial_index : developer::Plugin {
 
     static void retain(std::vector<Entry> &dst, std::span<const Entry> entries) {
       dst.clear();
-      dst.reserve(entries.size());
-      for (const auto &e : entries)
-        if (finite_pos(e.pos)) dst.push_back(e);
+      std::ranges::copy_if(entries, std::back_inserter(dst),
+                           [](const Entry &e) { return finite_pos(e.pos); });
     }
 
     // Double clamp avoids NaN/huge float-to-int UB; exact filter follows.
@@ -116,9 +115,7 @@ struct spatial_index : developer::Plugin {
       if (std::isnan(q)) return 0;
       constexpr double hi = static_cast<double>(std::numeric_limits<std::int32_t>::max());
       constexpr double lo = static_cast<double>(std::numeric_limits<std::int32_t>::min());
-      if (q >= hi) return std::numeric_limits<std::int32_t>::max();
-      if (q <= lo) return std::numeric_limits<std::int32_t>::min();
-      return static_cast<std::int32_t>(q);
+      return static_cast<std::int32_t>(std::clamp(q, lo, hi));
     }
 
     static std::int64_t key(std::int32_t cx, std::int32_t cy) {
@@ -209,12 +206,9 @@ struct spatial_index : developer::Plugin {
 
     static bool same_entries(std::span<const Index<EntityID>::Entry> a,
                              std::span<const Index<EntityID>::Entry> b) {
-      if (a.size() != b.size()) return false;
-      for (std::size_t i = 0; i < a.size(); ++i)
-        if (a[i].id != b[i].id || a[i].pos.x != b[i].pos.x ||
-            a[i].pos.y != b[i].pos.y)
-          return false;
-      return true;
+      return std::ranges::equal(a, b, [](const auto &x, const auto &y) {
+        return x.id == y.id && x.pos.x == y.pos.x && x.pos.y == y.pos.y;
+      });
     }
   };
 
