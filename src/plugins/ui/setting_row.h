@@ -435,6 +435,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
               .with_size(ComponentSize{
                   pixels(row_config.slider_width, 0.5f),
                   row_px(std::min(row_config.slider_height, row_h))})
+              .with_font(config.font_name, config.font_size)
               .with_min_width(pixels(64.f))
               .with_debug_name("setting_row_slider");
 
@@ -493,6 +494,9 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
           ComponentConfig{}
               .with_size(ComponentSize{pixels(120.f, 0.5f),
                                    row_px(std::max(1.f, row_h - 4.f))})
+              // The row's face, as the stepper and display already take.
+              // Without it a scaled app default outgrew this fixed box.
+              .with_font(config.font_name, config.font_size)
               .with_min_width(pixels(72.f))
               .with_debug_name("setting_row_dropdown");
 

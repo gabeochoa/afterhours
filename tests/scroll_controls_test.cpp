@@ -222,6 +222,20 @@ TEST(a_throw_has_a_release_velocity_and_a_held_still_drag_does_not) {
   inj::detail::mouse.left_down = false;
   m.update(FRAME, -1);
   CHECK(std::abs(m.release_velocity.x) < 1.f);
+
+  // Four-times time scale makes one tick two thirds of the window. The
+  // release frame is stationary, but the throw before it still counts.
+  constexpr float COARSE = 4.f / 60.f;
+  inj::detail::mouse.left_down = true;
+  inj::set_mouse_position(0, 0);
+  m.update(COARSE, -1);
+  inj::set_mouse_position(0, 50);
+  m.update(COARSE, -1);
+  inj::set_mouse_position(0, 120);
+  m.update(COARSE, -1);
+  inj::detail::mouse.left_down = false;
+  m.update(COARSE, -1);
+  CHECK(m.release_velocity.y > 400.f);
   inj::reset_all();
   testing::test_input::detail::test_mode = false;
 }

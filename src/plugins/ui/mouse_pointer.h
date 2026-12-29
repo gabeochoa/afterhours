@@ -157,9 +157,10 @@ struct MousePointerState {
     }
     if (pos.x != -1.f || pos.y != -1.f)
       pointer_history.push_back({pos, clock_s});
-    while (!pointer_history.empty() &&
-           pointer_history.front().time_s <
-               clock_s - pointer_history_window_s)
+    // Keep one sample before the window. Coarse ticks otherwise leave
+    // only the stationary release frame and read a real throw as zero.
+    while (pointer_history.size() > 2 &&
+           pointer_history[1].time_s < clock_s - pointer_history_window_s)
       pointer_history.erase(pointer_history.begin());
     if (just_released) {
       release_velocity = {};

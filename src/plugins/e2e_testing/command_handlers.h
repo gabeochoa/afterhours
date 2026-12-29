@@ -1381,6 +1381,12 @@ struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
                         // WM's text effects lab caught this check calling
                         // SPECTRE at 0.55 a truncation.
                         text_sz.x *= label.effects().scale_x();
+                        // The renderer already measured the real layout,
+                        // weight, tracking, spans and wrapping included.
+                        // Remeasuring the base face called correctly
+                        // text-sized tiers truncated.
+                        if (label.measured_text_width > 0.f)
+                            text_sz.x = label.measured_text_width;
 
                         // Text wider than container = truncation
                         if (text_sz.x > rect.width + TEXT_TOLERANCE) {

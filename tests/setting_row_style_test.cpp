@@ -156,3 +156,25 @@ TEST(a_slot_control_margin_reaches_the_toggle) {
     CHECK(toggle->desired_margin[Axis::right].value == 17.f);
   }
 }
+
+TEST(the_row_font_reaches_the_dropdown_and_slider) {
+  ImmTestHarness h;
+  size_t language = 1;
+  float volume = 0.5f;
+  setting_row_dropdown(h.context(), mk(h.root(), 0), "Language", language,
+                       {"English", "Italiano"}, "",
+                       colors::soft_blue,
+                       ComponentConfig{}.with_font("probe-font", pixels(28.f)));
+  setting_row_slider(h.context(), mk(h.root(), 1), "Volume", volume, "",
+                     colors::soft_red,
+                     ComponentConfig{}.with_font("probe-font", pixels(28.f)));
+  h.layout_only();
+  for (const char *name : {"setting_row_dropdown", "setting_row_slider"}) {
+    UIComponent *control = h.find(name);
+    CHECK(control != nullptr);
+    if (control) {
+      CHECK(control->font_name == "probe-font");
+      CHECK(control->font_size.value == 28.f);
+    }
+  }
+}

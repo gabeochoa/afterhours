@@ -1,4 +1,5 @@
 #include "ui_test_harness.h"
+#include <afterhours/src/plugins/e2e_testing/command_handlers.h>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -87,4 +88,31 @@ TEST(fit_properties_name_a_missing_label) {
             .find("no label") != std::string::npos);
   CHECK(check_ui_property(plain.ent(), "text_width", "0")
             .find("no label") != std::string::npos);
+}
+
+
+TEST(containment_uses_the_renderers_measured_width) {
+  ImmTestHarness h;
+  if (!EntityHelper::has_singleton<FontManager>()) {
+    Entity &e = EntityHelper::createPermanentEntity();
+    auto &fm = e.addComponent<FontManager>();
+    fm.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+    fm.load_font(UIComponent::UNSET_FONT, get_default_font());
+    EntityHelper::registerSingleton<FontManager>(e);
+  }
+  auto made = div(h.context(), mk(h.root(), 0),
+                  ComponentConfig{}
+                      .with_size({pixels(200), pixels(30)})
+                      .with_absolute_position(10, 10)
+                      .with_label("a really quite long parent path")
+                      .with_font_size(pixels(20))
+                      .with_debug_name("tracked"));
+  h.render();
+  // The mock face can't show a narrower weighted face, so record what a
+  // real renderer would: the laid-out tier fits, the base face doesn't.
+  made.ent().get<HasLabel>().measured_text_width = 190.f;
+  testing::PendingE2ECommand cmd;
+  cmd.name = "assert_within_parents";
+  testing::HandleAssertNoOverflowCommand{}.for_each_with(h.root(), cmd, 0.f);
+  CHECK(cmd.is_consumed() && cmd.succeeded());
 }
