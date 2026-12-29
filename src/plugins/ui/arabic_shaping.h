@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "ui_core_components.h"
+#include "unicode_text.h"
 
 namespace afterhours {
 namespace ui {
@@ -25,16 +26,9 @@ namespace arabic_detail {
 inline std::vector<uint32_t> decode(std::string_view s) {
   std::vector<uint32_t> out;
   for (size_t i = 0; i < s.size();) {
-    const unsigned char c = static_cast<unsigned char>(s[i]);
-    uint32_t cp = c;
-    size_t len = 1;
-    if (c >= 0xF0) { cp = c & 7; len = 4; }
-    else if (c >= 0xE0) { cp = c & 15; len = 3; }
-    else if (c >= 0xC0) { cp = c & 31; len = 2; }
-    for (size_t k = 1; k < len && i + k < s.size(); ++k)
-      cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
-    out.push_back(cp);
-    i += len;
+    const unicode::Decoded d = unicode::decode(s, i);
+    out.push_back(d.cp);
+    i += d.length;
   }
   return out;
 }

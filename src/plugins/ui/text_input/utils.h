@@ -41,28 +41,10 @@ inline size_t utf8_prev_char_start(const std::string &str, size_t pos) {
 // Returns 0 on invalid/incomplete sequences.
 inline int utf8_to_codepoint(const std::string &str, size_t pos) {
   if (pos >= str.size()) return 0;
-  size_t len = utf8_char_length(str, pos);
+  const size_t len = utf8_char_length(str, pos);
   if (pos + len > str.size()) return 0;
-  auto b = [&](size_t i) -> unsigned char {
-    return static_cast<unsigned char>(str[pos + i]);
-  };
-  if (len == 1) return b(0);
-  if (len == 2) {
-    if ((b(1) & 0xC0) != 0x80) return 0;
-    return ((b(0) & 0x1F) << 6) | (b(1) & 0x3F);
-  }
-  if (len == 3) {
-    if ((b(1) & 0xC0) != 0x80 || (b(2) & 0xC0) != 0x80) return 0;
-    return ((b(0) & 0x0F) << 12) | ((b(1) & 0x3F) << 6) | (b(2) & 0x3F);
-  }
-  if (len == 4) {
-    if ((b(1) & 0xC0) != 0x80 || (b(2) & 0xC0) != 0x80 ||
-        (b(3) & 0xC0) != 0x80)
-      return 0;
-    return ((b(0) & 0x07) << 18) | ((b(1) & 0x3F) << 12) |
-           ((b(2) & 0x3F) << 6) | (b(3) & 0x3F);
-  }
-  return 0;
+  const ui::unicode::Decoded d = ui::unicode::decode(str, pos);
+  return d.length == len ? static_cast<int>(d.cp) : 0;
 }
 
 // Encode Unicode codepoint to UTF-8
