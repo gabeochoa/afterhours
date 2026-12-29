@@ -153,21 +153,11 @@ class SystemBase {
     bool is_active() const { return active; }
     bool advance_lifecycle(const float dt) {
         const bool running = should_run(dt);
-        if (running != active) {
-            active = running;
-            if (running)
-                on_activate(dt);
-            else
-                on_deactivate(dt);
-        }
+        set_active(running, dt);
         return running;
     }
     // Disabled group must tell systems.
-    void deactivate(const float dt) {
-        if (!active) return;
-        active = false;
-        on_deactivate(dt);
-    }
+    void deactivate(const float dt) { set_active(false, dt); }
     virtual void once(const float) {}
     virtual void once(const float) const {}
     virtual void on_iteration_begin(const float) {}
@@ -217,6 +207,14 @@ class SystemBase {
 
    private:
     mutable std::string cached_name_;
+    void set_active(const bool running, const float dt) {
+        if (running == active) return;
+        active = running;
+        if (running)
+            on_activate(dt);
+        else
+            on_deactivate(dt);
+    }
     bool active = false;
 };
 
