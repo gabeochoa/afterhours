@@ -196,3 +196,52 @@ template <typename T> struct Library {
     }
   }
 };
+
+// The accessors every named library shares. The concrete impl stays in the
+// derived struct because conversion and unloading differ per asset; this
+// base only holds a reference to it, so a derived constructor passes impl
+// before that member is constructed and must not touch the base first.
+template <typename T> struct NamedLibrary {
+  using Handle = typename Library<T>::Handle;
+  [[nodiscard]] T &get(const std::string &name) { return library.get(name); }
+  [[nodiscard]] const T &get(const std::string &name) const {
+    return library.get(name);
+  }
+  [[nodiscard]] Handle intern(const std::string &name) {
+    return library.intern(name);
+  }
+  [[nodiscard]] T &get(Handle handle) { return library.get(handle); }
+  [[nodiscard]] const T &get(Handle handle) const {
+    return library.get(handle);
+  }
+  [[nodiscard]] bool contains(Handle handle) const {
+    return library.contains(handle);
+  }
+  [[nodiscard]] bool contains(const std::string &name) const {
+    return library.contains(name);
+  }
+  [[nodiscard]] size_t size() const { return library.size(); }
+  // Library::unload_all frees the assets but keeps the entries; clearing
+  // them means a later get() fails loudly instead of handing back freed data.
+  void unload_all() {
+    library.unload_all();
+    library.storage.clear();
+    library.reset_handles();
+  }
+
+protected:
+  explicit NamedLibrary(Library<T> &impl) : library(impl) {}
+  bool claim(const char *what, const char *name) {
+    if (!library.contains(name))
+      return true;
+    log_warn("{}: '{}' is already loaded; use reload", what, name);
+    return false;
+  }
+  bool store(std::optional<T> value, const char *name) {
+    if (!value)
+      return false;
+    (void)library.add(name, *value);
+    return true;
+  }
+  Library<T> &library;
+};

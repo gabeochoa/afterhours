@@ -201,31 +201,10 @@ struct sound_system : developer::Plugin {
     struct FadeUpdateSystem;
 
     SINGLETON_CLASS_FWD(SoundLibrary)
-    struct SoundLibrary {
+    struct SoundLibrary : NamedLibrary<SoundType> {
         SINGLETON(SoundLibrary)
-
-        [[nodiscard]] SoundType &get(const std::string &name) {
-            return impl.get(name);
-        }
-        [[nodiscard]] const SoundType &get(const std::string &name) const {
-            return impl.get(name);
-        }
-        using Handle = Library<SoundType>::Handle;
-        [[nodiscard]] Handle intern(const std::string &name) {
-            return impl.intern(name);
-        }
-        [[nodiscard]] SoundType &get(Handle handle) {
-            return impl.get(handle);
-        }
-        [[nodiscard]] const SoundType &get(Handle handle) const {
-            return impl.get(handle);
-        }
-        [[nodiscard]] bool contains(Handle handle) const {
-            return impl.contains(handle);
-        }
-        [[nodiscard]] bool contains(const std::string &name) const {
-            return impl.contains(name);
-        }
+        SoundLibrary() : NamedLibrary(impl) {}
+        using NamedLibrary::get;
 
         [[nodiscard]] std::string bus_of(const std::string &name) const {
             auto it = bus_by_name.find(name);
@@ -637,31 +616,11 @@ struct sound_system : developer::Plugin {
     };
 
     SINGLETON_CLASS_FWD(MusicLibrary)
-    struct MusicLibrary {
+    struct MusicLibrary : NamedLibrary<MusicType> {
         SINGLETON(MusicLibrary)
+        MusicLibrary() : NamedLibrary(impl) {}
+        using NamedLibrary::get;
 
-        [[nodiscard]] MusicType &get(const std::string &name) {
-            return impl.get(name);
-        }
-        [[nodiscard]] const MusicType &get(const std::string &name) const {
-            return impl.get(name);
-        }
-        using Handle = Library<MusicType>::Handle;
-        [[nodiscard]] Handle intern(const std::string &name) {
-            return impl.intern(name);
-        }
-        [[nodiscard]] MusicType &get(Handle handle) {
-            return impl.get(handle);
-        }
-        [[nodiscard]] const MusicType &get(Handle handle) const {
-            return impl.get(handle);
-        }
-        [[nodiscard]] bool contains(Handle handle) const {
-            return impl.contains(handle);
-        }
-        [[nodiscard]] bool contains(const std::string &name) const {
-            return impl.contains(name);
-        }
         [[nodiscard]] std::string bus_of(const std::string &name) const {
             auto it = bus_by_name.find(name);
             return it == bus_by_name.end() ? std::string{"music"} : it->second;
