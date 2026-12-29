@@ -486,7 +486,10 @@ TEST(text_field_padding_does_not_hide_a_real_leaf_padding_warning) {
     warn_ignored_label_padding(*field, cmp);
     CHECK(warnings.find("text_input_field") == std::string::npos);
     CHECK_APPROX(cmp.computed_padd[Axis::left], 14.f);
-    CHECK_APPROX(field->get<HasLabel>().text_x_offset + kTextInset, 14.f);
+    CHECK_APPROX(field->get<HasLabel>().text_x_offset +
+                      resolve_text_inset(h.context().theme,
+                                         field->get<HasLabel>().text_inset)
+                          .x, 14.f);
   }
   auto label = div(h.context(), mk(h.root(), 1), ComponentConfig{}
       .with_label("Leaf").with_size({pixels(220), pixels(40)})
@@ -520,7 +523,10 @@ TEST(d29_custom_padding_honoured_at_two_heights) {
       auto &cmp = field->get<UIComponent>();
       CHECK_APPROX(cmp.computed_padd[Axis::left], 10.f);
       CHECK_APPROX(cmp.computed_padd[Axis::top], 4.f);
-      CHECK_APPROX(field->get<HasLabel>().text_x_offset + kTextInset, 10.f);
+      CHECK_APPROX(field->get<HasLabel>().text_x_offset +
+                      resolve_text_inset(h.context().theme,
+                                         field->get<HasLabel>().text_inset)
+                          .x, 10.f);
     }
   }
 }
