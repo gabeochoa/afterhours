@@ -308,15 +308,6 @@ inline RouteState &route_state() {
   return state;
 }
 
-inline std::string *&log_capture() {
-  static std::string *capture = nullptr;
-  return capture;
-}
-inline std::string &last_shader_error() {
-  static std::string error;
-  return error;
-}
-
 inline std::mutex &route_mutex() {
   static std::mutex mutex;
   return mutex;
@@ -363,11 +354,8 @@ inline void trace_log_callback(int raylib_level, const char *text,
                                va_list args) {
   char buffer[1024];
   std::vsnprintf(buffer, sizeof(buffer), text, args);
-  if (log_capture() && raylib_level >= raylib::LOG_WARNING) {
-    if (!log_capture()->empty())
-      *log_capture() += "\n";
-    *log_capture() += buffer;
-  }
+  if (raylib_level >= raylib::LOG_WARNING)
+    shader_source_detail::note_compiler_log(buffer);
   LogSeverity min_level = LogSeverity::LOG_INFO;
   std::function<bool(LogSeverity, std::string_view)> filter;
   {
@@ -659,21 +647,21 @@ struct RaylibPlatformAPI {
   }
   static ShaderType load_shader_source(const ShaderSourceDesc &desc) {
     const auto fail = [](std::string message) {
-      backend_log_detail::last_shader_error() = message;
+      shader_source_detail::last_error() = message;
       log_error("load_shader_source: {}", message);
       return ShaderType{};
     };
-    backend_log_detail::last_shader_error().clear();
+    shader_source_detail::last_error().clear();
     if (desc.dialect != ShaderDialect::Glsl)
       return fail("raylib compiles GLSL, not MSL; say ShaderDialect::Glsl "
                   "and hand it GLSL");
     if (!desc.fragment || !*desc.fragment)
       return fail("no fragment source");
     std::string compiler;
-    backend_log_detail::log_capture() = &compiler;
+    shader_source_detail::log_capture() = &compiler;
     ShaderType shader = raylib::LoadShaderFromMemory(
         desc.vertex && *desc.vertex ? desc.vertex : nullptr, desc.fragment);
-    backend_log_detail::log_capture() = nullptr;
+    shader_source_detail::log_capture() = nullptr;
     if (!is_shader_valid(shader)) {
       // Raylib returns its default program on link failure; never unload that.
       if (shader.id != 0 && shader.id != raylib::rlGetShaderIdDefault())
@@ -687,7 +675,7 @@ struct RaylibPlatformAPI {
     return shader;
   }
   static std::string last_shader_compile_error() {
-    return backend_log_detail::last_shader_error();
+    return shader_source_detail::last_error();
   }
   static int get_shader_location_attrib(ShaderType &shader,
                                         const char *attribName) {

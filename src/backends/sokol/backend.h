@@ -46,8 +46,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 #include <optional>
 #include <utility>
 #include <string>
@@ -138,18 +136,11 @@ struct ShaderRecord {
 inline std::unordered_map<uint32_t, ShaderRecord> g_shaders;
 inline uint32_t g_active_shader_id = 0;
 
-inline std::string g_last_shader_error;
-inline std::string *g_sokol_log_capture = nullptr;
-
 inline void sokol_logger(const char *tag, uint32_t log_level,
                          uint32_t log_item, const char *message,
                          uint32_t line_nr, const char *filename,
                          void *user_data) {
-  if (g_sokol_log_capture && message && *message) {
-    if (!g_sokol_log_capture->empty())
-      *g_sokol_log_capture += "\n";
-    *g_sokol_log_capture += message;
-  }
+  shader_source_detail::note_compiler_log(message);
   slog_func(tag, log_level, log_item, message, line_nr, filename, user_data);
 }
 
@@ -1196,10 +1187,9 @@ struct MetalPlatformAPI {
 
     const std::string file(fsFileName);
     if (file.ends_with(".metal") || file.ends_with(".msl")) {
-      std::ifstream in(file);
-      std::stringstream text;
-      text << in.rdbuf();
-      const std::string source = text.str();
+      std::vector<unsigned char> bytes;
+      font_coverage::read_file(file.c_str(), bytes);
+      const std::string source(bytes.begin(), bytes.end());
       ShaderSourceDesc desc;
       desc.fragment = source.c_str();
       desc.dialect = ShaderDialect::Metal;
@@ -1222,11 +1212,11 @@ struct MetalPlatformAPI {
   }
   static ShaderType load_shader_source(const ShaderSourceDesc &desc) {
     const auto fail = [](std::string message) {
-      metal_detail::g_last_shader_error = message;
+      shader_source_detail::last_error() = message;
       log_error("load_shader_source: {}", message);
       return ShaderType{};
     };
-    metal_detail::g_last_shader_error.clear();
+    shader_source_detail::last_error().clear();
     if (!metal_detail::g_initialized)
       return fail("the graphics backend is not initialised");
     if (desc.dialect != ShaderDialect::Metal)
@@ -1276,9 +1266,9 @@ struct MetalPlatformAPI {
     sd.label = label.c_str();
 
     std::string compiler;
-    metal_detail::g_sokol_log_capture = &compiler;
+    shader_source_detail::log_capture() = &compiler;
     const sg_shader compiled = sg_make_shader(&sd);
-    metal_detail::g_sokol_log_capture = nullptr;
+    shader_source_detail::log_capture() = nullptr;
     if (sg_query_shader_state(compiled) != SG_RESOURCESTATE_VALID) {
       // Not destroyed: sokol asserts on a failed shader.
       return fail(compiler.empty() ? "sokol refused a shader Metal had "
@@ -1295,7 +1285,7 @@ struct MetalPlatformAPI {
 #endif
   }
   static std::string last_shader_compile_error() {
-    return metal_detail::g_last_shader_error;
+    return shader_source_detail::last_error();
   }
   // Sokol has no fallback program, so a live shader is simply one the
   // backend still holds. The registry lookup also catches a stale copy of
