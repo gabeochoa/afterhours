@@ -86,30 +86,17 @@ measure_text_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
                           const std::string &font_name, float font_size,
                           float spacing = 1.f,
                           const TextEffects &effects = {}) {
-  const float measured_h =
-      measure_text_line("Ag", font_name, font_size, spacing, effects).y;
-  const float line_h = measured_h > 0.f ? measured_h : font_size;
   const auto ascent_at = [&](float size) {
     if (auto *fonts = EntityHelper::get_singleton_cmp<FontManager>())
       return text_ascent(fonts->get_font(font_name), size);
     return 0.8f * size;
   };
-  return detail::measure_wrapped_runs(
-      runs, max_width,
-      [&](const std::string &t, const TextSpan &run) {
-        return measure_text_line(t, font_name,
-                                 text_span_font_size(run, font_size), spacing,
-                                 effects)
-            .x;
+  return detail::measured_wrapped_runs(
+      runs, max_width, font_size,
+      [&](const std::string &t, float size) {
+        return measure_text_line(t, font_name, size, spacing, effects);
       },
-      font_size, line_h, [&](const TextSpan &run) {
-        const float run_size = text_span_font_size(run, font_size);
-        const float run_h =
-            measure_text_line("Ag", font_name, run_size, spacing, effects).y;
-        return detail::text_run_geometry(
-            run, font_size, line_h, line_h, ascent_at(font_size),
-            run_h > 0.f ? run_h : run_size, ascent_at(run_size));
-      });
+      ascent_at);
 }
 
 } // namespace ui

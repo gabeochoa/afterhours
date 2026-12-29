@@ -678,6 +678,29 @@ measure_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
   return m;
 }
 
+// Measured height and ascent come from the caller, because layout may have
+// external text functions installed that a renderer lookup shouldn't bypass.
+template <typename MeasureAtFn, typename AscentFn>
+static inline WrappedTextMetrics measured_wrapped_runs(
+    const std::vector<TextSpan> &runs, float max_width, float font_size,
+    MeasureAtFn &&measure_at, AscentFn &&ascent_at) {
+  const float measured_h = measure_at("Ag", font_size).y;
+  const float line_h = measured_h > 0.f ? measured_h : font_size;
+  return measure_wrapped_runs(
+      runs, max_width,
+      [&](const std::string &t, const TextSpan &run) {
+        return measure_at(t, text_span_font_size(run, font_size)).x;
+      },
+      font_size, line_h, [&](const TextSpan &run) {
+        const float run_size = text_span_font_size(run, font_size);
+        const float run_h = measure_at("Ag", run_size).y;
+        return text_run_geometry(run, font_size, line_h, line_h,
+                                 ascent_at(font_size),
+                                 run_h > 0.f ? run_h : run_size,
+                                 ascent_at(run_size));
+      });
+}
+
 } // namespace detail
 
 namespace text_selection {
