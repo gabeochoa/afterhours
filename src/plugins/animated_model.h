@@ -66,7 +66,7 @@ struct AnimatedModel {
     if (clip_fps <= 0.f)
       return false;
     fps = clip_fps;
-    model_value = load_model(path.c_str());
+    model_value = raylib::LoadModel(path.c_str());
     int count = 0;
     raylib::ModelAnimation *loaded =
         raylib::LoadModelAnimations(path.c_str(), &count);
@@ -91,7 +91,7 @@ struct AnimatedModel {
       raylib::UnloadModelAnimation(clip);
     clips.clear();
     if (model_value.meshCount > 0)
-      unload_model(model_value);
+      raylib::UnloadModel(model_value);
     model_value = {};
     current.reset();
     previous.reset();
@@ -232,7 +232,8 @@ private:
       return 0.f;
     if (!p.loop)
       return std::clamp(t, 0.f, duration);
-    return wrap(t, 0.f, duration);
+    t = std::fmod(t, duration);
+    return t < 0.f ? t + duration : t;
   }
 
   void advance(Playback &p, float dt) {
