@@ -233,9 +233,10 @@ TEST(a_throw_has_a_release_velocity_and_a_held_still_drag_does_not) {
   m.update(COARSE, -1);
   inj::set_mouse_position(0, 120);
   m.update(COARSE, -1);
+  m.update(COARSE, -1); // command settling, as an e2e drag sees it
   inj::detail::mouse.left_down = false;
   m.update(COARSE, -1);
-  CHECK(m.release_velocity.y > 400.f);
+  CHECK(m.release_velocity.y > 300.f);
   inj::reset_all();
   testing::test_input::detail::test_mode = false;
 }

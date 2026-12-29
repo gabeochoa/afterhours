@@ -248,7 +248,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
   // for a bigger face got 22px anyway -- and 22 is under some apps' own
   // accessibility floor.
   if (config.font_size_is_default) {
-    config.font_size = pixels(22.0f);
+    config.with_font_size(pixels(22.0f));
   }
 
   // Use row layout with SpaceBetween - label on left, control on right

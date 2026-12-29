@@ -157,9 +157,10 @@ struct MousePointerState {
     }
     if (pos.x != -1.f || pos.y != -1.f)
       pointer_history.push_back({pos, clock_s});
-    // Keep one sample before the window. Coarse ticks otherwise leave
-    // only the stationary release frame and read a real throw as zero.
-    while (pointer_history.size() > 2 &&
+    // Keep a few samples before the window. Coarse ticks and command
+    // settling otherwise leave only stationary frames and read a real
+    // throw as zero; a drag held still still has no movement to report.
+    while (pointer_history.size() > 4 &&
            pointer_history[1].time_s < clock_s - pointer_history_window_s)
       pointer_history.erase(pointer_history.begin());
     if (just_released) {
