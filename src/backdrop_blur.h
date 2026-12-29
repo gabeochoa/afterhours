@@ -15,55 +15,11 @@ namespace afterhours {
 
 namespace backdrop_blur_detail {
 
-struct Target {
-  graphics::RenderTextureType rt{};
-  int width = 0;
-  int height = 0;
-  bool in_use = false;
-  ~Target() { unload_render_texture(rt); }
-};
+using Target = detail::PooledTarget;
 
-inline std::vector<std::unique_ptr<Target>> &pool() {
-  static std::vector<std::unique_ptr<Target>> targets;
-  static std::uint64_t epoch = graphics::context_epoch();
-  if (epoch != graphics::context_epoch()) {
-    for (auto &target : targets)
-      target->rt = {};
-    targets.clear();
-    epoch = graphics::context_epoch();
-  }
+inline detail::RenderTargetPool &pool() {
+  static detail::RenderTargetPool targets(32, /*bilinear=*/true);
   return targets;
-}
-
-inline Target *acquire(int width, int height) {
-  width = std::max(1, width);
-  height = std::max(1, height);
-  for (auto &target : pool())
-    if (!target->in_use && target->width == width &&
-        target->height == height) {
-      target->in_use = true;
-      return target.get();
-    }
-  while (pool().size() >= 32) {
-    const auto stale = std::find_if(pool().begin(), pool().end(),
-                                    [](const auto &t) { return !t->in_use; });
-    if (stale == pool().end())
-      break;
-    pool().erase(stale);
-  }
-  auto target = std::make_unique<Target>();
-  target->width = width;
-  target->height = height;
-  target->rt = load_render_texture(width, height);
-  if (!detail::render_texture_valid(target->rt))
-    return nullptr;
-#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
-  graphics::set_render_texture_filter(target->rt,
-                                      graphics::TEXTURE_FILTER_BILINEAR);
-#endif
-  target->in_use = true;
-  pool().push_back(std::move(target));
-  return pool().back().get();
 }
 
 // Hold the chain: the pool would hand a freed target back as destination.
@@ -95,17 +51,15 @@ blur_region(graphics::RenderTextureType &source, RectangleType rect,
     return std::nullopt;
   radius = std::max(0.f, radius);
   const float pad = std::ceil(radius) + 2.f;
-  const float x0 = std::clamp(std::floor(rect.x - pad), 0.f,
-                              static_cast<float>(source_w));
-  const float y0 = std::clamp(std::floor(rect.y - pad), 0.f,
-                              static_cast<float>(source_h));
-  const float x1 = std::clamp(std::ceil(rect.x + rect.width + pad), 0.f,
-                              static_cast<float>(source_w));
-  const float y1 = std::clamp(std::ceil(rect.y + rect.height + pad), 0.f,
-                              static_cast<float>(source_h));
-  if (!(x1 > x0) || !(y1 > y0))
+  const float x0 = std::floor(rect.x - pad);
+  const float y0 = std::floor(rect.y - pad);
+  const RectangleType padded = rect::intersection(
+      RectangleType{x0, y0, std::ceil(rect.x + rect.width + pad) - x0,
+                    std::ceil(rect.y + rect.height + pad) - y0},
+      RectangleType{0, 0, static_cast<float>(source_w),
+                    static_cast<float>(source_h)});
+  if (rect::is_empty(padded))
     return std::nullopt;
-  const RectangleType padded{x0, y0, x1 - x0, y1 - y0};
 
   int factor = 1;
   while (radius / static_cast<float>(factor) > 4.f && factor < 32)
@@ -117,23 +71,24 @@ blur_region(graphics::RenderTextureType &source, RectangleType rect,
   Target *current_target = nullptr;
   const auto step = [&](int width, int height, Vector2Type direction,
                         float saturate) {
-    Target *next = acquire(width, height);
+    Target *next = pool().acquire(width, height);
     if (!next)
       return false;
     region.held.push_back(next);
-    if (!begin_texture_mode(next->rt))
+    TextureModeScope scope(next->layer.rt);
+    if (!scope.active())
       return false;
     // Clear depth too: a fresh raylib target's depth is driver garbage.
     detail::clear_layer_background(Color{0, 0, 0, 0});
     const bool ok = blur_render_texture_region(
-        *current, next->rt, current_rect,
+        *current, next->layer.rt, current_rect,
         RectangleType{0, 0, static_cast<float>(width),
                       static_cast<float>(height)},
         direction, saturate);
-    end_texture_mode();
+    scope.end();
     if (!ok)
       return false;
-    current = &next->rt;
+    current = &next->layer.rt;
     current_target = next;
     current_rect = {0, 0, static_cast<float>(width),
                     static_cast<float>(height)};
@@ -157,21 +112,22 @@ blur_region(graphics::RenderTextureType &source, RectangleType rect,
   const float scale_x = static_cast<float>(width) / padded.width;
   const float scale_y = static_cast<float>(height) / padded.height;
   // Kernel's furthest tap, so direction's support is the radius asked for.
-  constexpr float kFurthestTap = 3.2307692308f;
+  constexpr float FURTHEST_TAP = 3.2307692308f;
   Target *before = current_target;
   if (!step(width, height,
-            {radius * scale_x / kFurthestTap / static_cast<float>(width), 0},
+            {radius * scale_x / FURTHEST_TAP / static_cast<float>(width), 0},
             1.f))
     return std::nullopt;
-  if (!begin_texture_mode(before->rt))
+  TextureModeScope scope(before->layer.rt);
+  if (!scope.active())
     return std::nullopt;
   detail::clear_layer_background(Color{0, 0, 0, 0});
   const bool ok = blur_render_texture_region(
-      *current, before->rt, current_rect, current_rect,
-      Vector2Type{0, radius * scale_y / kFurthestTap /
+      *current, before->layer.rt, current_rect, current_rect,
+      Vector2Type{0, radius * scale_y / FURTHEST_TAP /
                          static_cast<float>(height)},
       saturation);
-  end_texture_mode();
+  scope.end();
   if (!ok)
     return std::nullopt;
 
@@ -188,8 +144,7 @@ inline size_t backdrop_blur_target_count() {
   return backdrop_blur_detail::pool().size();
 }
 inline void clear_backdrop_blur_targets() {
-  auto &targets = backdrop_blur_detail::pool();
-  std::erase_if(targets, [](const auto &t) { return !t->in_use; });
+  backdrop_blur_detail::pool().clear();
 }
 
 inline bool draw_backdrop_blur(RoundedClipShape shape, BackdropBlur material,
@@ -234,7 +189,7 @@ inline bool draw_backdrop_blur(RoundedClipShape shape, BackdropBlur material,
     composite.dst_alpha = composite.dst_rgb;
     blend_separate_scope writing(composite);
     draw_render_texture_rounded(
-        blurred->final->rt, blurred->src, shape.rect, shape.radius,
+        blurred->final->layer.rt, blurred->src, shape.rect, shape.radius,
         shape.corners,
         Color{255, 255, 255,
               static_cast<unsigned char>(std::lround(opacity * 255.f))},

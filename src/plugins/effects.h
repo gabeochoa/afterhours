@@ -421,7 +421,7 @@ struct BlurPass {
     if (scissor)
       begin_scissor_mode((*scissor)[0], (*scissor)[1], (*scissor)[2],
                          (*scissor)[3]);
-    blur_render_texture_region(blurred->final->rt, frame, blurred->src, rect,
+    blur_render_texture_region(blurred->final->layer.rt, frame, blurred->src, rect,
                                {0, 0});
   }
 
