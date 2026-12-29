@@ -38,9 +38,8 @@ template <typename Tile> struct Tileset {
     return *this;
   }
   [[nodiscard]] int index_of(Tile tile) const {
-    for (size_t i = 0; i < tiles.size(); ++i)
-      if (tiles[i] == tile) return static_cast<int>(i);
-    return -1;
+    const auto it = std::find(tiles.begin(), tiles.end(), tile);
+    return it == tiles.end() ? -1 : static_cast<int>(it - tiles.begin());
   }
   Tileset &allow_directed(Tile a, Dir d, Tile b) {
     const int ia = index_of(a), ib = index_of(b);
@@ -165,19 +164,10 @@ Result<Tile> solve(const Tileset<Tile> &set, int width, int height,
         break;
       const int cell =
           candidates[static_cast<size_t>(rng.get_index(candidates))];
-      double total = 0.0;
+      std::vector<double> weights(set.tiles.size(), 0.0);
       for (size_t tile = 0; tile < set.tiles.size(); ++tile)
-        if (possible[cell] & (1ull << tile)) total += set.weights[tile];
-      double pick = rng.get_float(0.f, 1.f) * total;
-      int chosen = -1;
-      for (size_t tile = 0; tile < set.tiles.size(); ++tile) {
-        if (!(possible[cell] & (1ull << tile)))
-          continue;
-        chosen = static_cast<int>(tile);
-        pick -= set.weights[tile];
-        if (pick <= 0.0)
-          break;
-      }
+        if (possible[cell] & (1ull << tile)) weights[tile] = set.weights[tile];
+      const int chosen = rng.get_weighted_index(weights);
       possible[cell] = 1ull << chosen;
       queue.push_back(cell);
       alive = detail::propagate(set, width, height, possible, queue);
