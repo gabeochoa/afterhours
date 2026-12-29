@@ -764,14 +764,10 @@ struct ComputeVisualFocusId : System<UIContext<InputAction>> {
       return;
     Entity &fe = focused.asE();
     // If focused entity has HasTray, show focus on the selected child
-    if (fe.has<ui::HasTray>()) {
-      const auto &tray = fe.get<ui::HasTray>();
-      if (!tray.navigable_children.empty()) {
-        int idx = std::clamp(tray.selection_index, 0,
-                             (int)tray.navigable_children.size() - 1);
-        ctx->visual_focus_id = tray.navigable_children[idx];
-        return;
-      }
+    if (const EntityID selected = detail::tray_selected_child(fe);
+        selected >= 0) {
+      ctx->visual_focus_id = selected;
+      return;
     }
     // climb to nearest FocusClusterRoot if member of a cluster
     Entity *current = &fe;
@@ -1163,6 +1159,21 @@ struct CloseDropdownOnClickOutside : System<HasDropdownState, UIComponent> {
 // HandleTabbing and the FollowsMostRecentInput hover arbitration so the two can
 // never drift. Focusable <=> has a click, drag or left/right listener, not SkipWhenTabbing,
 // not ShouldHide, was rendered this frame, and input is allowed.
+namespace detail {
+// The tray child its selection points at, or -1. Focus ring and
+// accessibility both ask, so they can't disagree about the clamp.
+static inline EntityID tray_selected_child(const Entity &entity) {
+  if (!entity.has<HasTray>())
+    return -1;
+  const auto &tray = entity.get<HasTray>();
+  if (tray.navigable_children.empty())
+    return -1;
+  const int idx = std::clamp(tray.selection_index, 0,
+                             static_cast<int>(tray.navigable_children.size()) - 1);
+  return tray.navigable_children[static_cast<std::size_t>(idx)];
+}
+} // namespace detail
+
 template <typename InputAction>
 bool can_be_focused(UIContext<InputAction> &ctx, const Entity &e) {
   return !e.hasTag(UITag::DrawOnly) && ctx.is_tab_focusable(e);
