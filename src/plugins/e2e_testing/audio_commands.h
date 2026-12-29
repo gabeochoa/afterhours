@@ -37,6 +37,34 @@ inline std::optional<float> last_played_pan(const std::string &name) {
     return std::nullopt;
 }
 
+// <min> [max] from args[first..], failing the command with its name.
+// Level, pan and mixed expectations all read ranges this way.
+inline std::optional<std::pair<float, float>>
+parse_range(PendingE2ECommand &cmd, const char *name, size_t first,
+            float default_max = std::numeric_limits<float>::infinity(),
+            float max_limit = std::numeric_limits<float>::infinity()) {
+    const auto lo = cmd.maybe_arg_as<float>(first);
+    if (!lo) {
+        cmd.fail(std::format("{}: cannot parse min '{}'", name, cmd.arg(first)));
+        return std::nullopt;
+    }
+    float hi = default_max;
+    if (cmd.args.size() > first + 1) {
+        const auto parsed = cmd.maybe_arg_as<float>(first + 1);
+        if (!parsed || !std::isfinite(*parsed)) {
+            cmd.fail(std::format("{}: cannot parse max '{}'", name,
+                                 cmd.arg(first + 1)));
+            return std::nullopt;
+        }
+        hi = *parsed;
+    }
+    if (!std::isfinite(*lo) || *lo < 0.f || *lo > hi || hi > max_limit) {
+        cmd.fail(std::format("{}: invalid range [{:.3f}, {:.3f}]", name, *lo, hi));
+        return std::nullopt;
+    }
+    return std::pair{*lo, hi};
+}
+
 struct HandleExpectSoundPlayedCommand : System<PendingE2ECommand> {
     void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
         if (cmd.is_consumed() || !cmd.is("expect_sound_played")) return;
@@ -178,27 +206,10 @@ struct HandleExpectSoundLevelCommand : System<PendingE2ECommand> {
             return;
         }
         const std::string name = cmd.arg(0);
-        const auto min_vol = cmd.maybe_arg_as<float>(1);
-        if (!min_vol) {
-            cmd.fail(std::format(
-                "expect_sound_level: cannot parse min '{}'", cmd.arg(1)));
-            return;
-        }
-        float max_vol = std::numeric_limits<float>::infinity();
-        if (cmd.args.size() == 3) {
-            const auto parsed = cmd.maybe_arg_as<float>(2);
-            if (!parsed || !std::isfinite(*parsed)) {
-                cmd.fail(std::format(
-                    "expect_sound_level: cannot parse max '{}'", cmd.arg(2)));
-                return;
-            }
-            max_vol = *parsed;
-        }
-        if (!std::isfinite(*min_vol) || *min_vol < 0.f || *min_vol > max_vol) {
-            cmd.fail(std::format("expect_sound_level: invalid range [{:.3f}, {:.3f}]",
-                                 *min_vol, max_vol));
-            return;
-        }
+        const auto range = parse_range(cmd, "expect_sound_level", 1);
+        if (!range) return;
+        const auto [min_v, max_vol] = *range;
+        const std::optional<float> min_vol = min_v;
         const auto got = last_played_volume(name);
         if (!got) {
             cmd.retry_with(std::format(
@@ -225,29 +236,10 @@ struct HandleExpectSoundPanCommand : System<PendingE2ECommand> {
             return;
         }
         const std::string name = cmd.arg(0);
-        const auto min_pan = cmd.maybe_arg_as<float>(1);
-        if (!min_pan) {
-            cmd.fail(std::format("expect_sound_pan: cannot parse min '{}'",
-                                 cmd.arg(1)));
-            return;
-        }
-        float max_pan = 1.f;
-        if (cmd.args.size() == 3) {
-            const auto parsed = cmd.maybe_arg_as<float>(2);
-            if (!parsed || !std::isfinite(*parsed)) {
-                cmd.fail(std::format("expect_sound_pan: cannot parse max '{}'",
-                                     cmd.arg(2)));
-                return;
-            }
-            max_pan = *parsed;
-        }
-        if (!std::isfinite(*min_pan) || *min_pan < 0.f ||
-            !std::isfinite(max_pan) || max_pan > 1.f || *min_pan > max_pan) {
-            cmd.fail(std::format("expect_sound_pan: invalid range [{:.3f}, {:.3f}] "
-                                 "(pan is 0..1)",
-                                 *min_pan, max_pan));
-            return;
-        }
+        const auto range = parse_range(cmd, "expect_sound_pan", 1, 1.f, 1.f);
+        if (!range) return;
+        const auto [min_p, max_pan] = *range;
+        const std::optional<float> min_pan = min_p;
         const auto got = last_played_pan(name);
         if (!got) {
             cmd.retry_with(
@@ -297,22 +289,10 @@ struct HandleExpectMixedCommand : System<PendingE2ECommand> {
             cmd.fail(std::format("{} requires: <min> [max]", name));
             return;
         }
-        const auto min_level = cmd.maybe_arg_as<float>(0);
-        float max_level = std::numeric_limits<float>::infinity();
-        if (cmd.args.size() == 2) {
-            const auto parsed = cmd.maybe_arg_as<float>(1);
-            if (!parsed || !std::isfinite(*parsed)) {
-                cmd.fail(std::format("{}: cannot parse max '{}'", name,
-                                     cmd.arg(1)));
-                return;
-            }
-            max_level = *parsed;
-        }
-        if (!min_level || !std::isfinite(*min_level) || *min_level < 0.f ||
-            *min_level > max_level) {
-            cmd.fail(std::format("{}: invalid range", name));
-            return;
-        }
+        const auto range = parse_range(cmd, name, 0);
+        if (!range) return;
+        const auto [min_l, max_level] = *range;
+        const std::optional<float> min_level = min_l;
         const auto stats = mixed_capture::recorder().stats();
         if (stats.frames == 0) {
             cmd.retry_with(std::format(
