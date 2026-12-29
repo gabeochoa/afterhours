@@ -337,6 +337,7 @@ inline void draw_rectangle_rounded_gradient(const RectangleType rect,
 }
 
 namespace detail {
+// to_string, not <format>: this header builds where <format> doesn't.
 inline std::string corner_detail(CornerShape shape, int segments) {
   return "radii=" + std::to_string(shape.radii.tl) + "," +
          std::to_string(shape.radii.tr) + "," + std::to_string(shape.radii.br) +
@@ -344,6 +345,23 @@ inline std::string corner_detail(CornerShape shape, int segments) {
          (shape.curve == CornerCurve::Continuous ? "continuous" : "circular") +
          ";segments=" + std::to_string(segments);
 }
+
+// Flat-coloured triangles, batched into one backend call.
+template <size_t Capacity> struct FlatTriangles {
+  Color color;
+  std::array<Vector2Type, Capacity> points{};
+  std::array<Color, Capacity> colors{};
+  size_t count = 0;
+  void operator()(Vector2Type a, Vector2Type b, Vector2Type c) {
+    for (Vector2Type p : {a, b, c}) {
+      points[count] = p;
+      colors[count++] = color;
+    }
+  }
+  void draw() const {
+    draw_vertex_colored_triangles(points.data(), colors.data(), count);
+  }
+};
 
 // A lone edge owns both arcs; `only_edge` is a BorderEdge or -1.
 template <typename Emit>
@@ -411,22 +429,15 @@ inline void draw_rectangle_corners(const RectangleType rect, CornerShape shape,
   if (!(rect.width > 0.f) || !(rect.height > 0.f) || color.a == 0)
     return;
   const RoundedOutline outline = rounded_outline(rect, shape, segments);
-  const Vector2Type centre{rect.x + rect.width * .5f,
-                           rect.y + rect.height * .5f};
-  std::array<Vector2Type, 3 * 260> points{};
-  std::array<Color, 3 * 260> colors{};
-  size_t count = 0;
+  const Vector2Type centre = afterhours::rect::center(rect);
+  detail::FlatTriangles<3 * 260> triangles{color};
   for (size_t i = 0; i < outline.count; ++i) {
     const Vector2Type a = outline.points[i];
     const Vector2Type b = outline.points[(i + 1) % outline.count];
-    if (a.x == b.x && a.y == b.y)
-      continue;
-    for (Vector2Type p : {centre, a, b}) {
-      points[count] = p;
-      colors[count++] = color;
-    }
+    if (a.x != b.x || a.y != b.y)
+      triangles(centre, a, b);
   }
-  detail::draw_vertex_colored_triangles(points.data(), colors.data(), count);
+  triangles.draw();
 }
 
 // A one-pixel ring inside the rect; a line strip isn't backend-stable.
@@ -440,19 +451,11 @@ inline void draw_rectangle_corners_lines(const RectangleType rect,
   }
   if (!(rect.width > 0.f) || !(rect.height > 0.f) || color.a == 0)
     return;
-  std::array<Vector2Type, 6 * 260> points{};
-  std::array<Color, 6 * 260> colors{};
-  size_t count = 0;
+  detail::FlatTriangles<6 * 260> triangles{color};
   detail::for_each_rounded_ring_triangle(
       rounded_outline(rect, shape, segments),
-      detail::inner_outline(rect, shape, segments, 1.f), -1,
-      [&](Vector2Type a, Vector2Type b, Vector2Type c) {
-        for (Vector2Type p : {a, b, c}) {
-          points[count] = p;
-          colors[count++] = color;
-        }
-      });
-  detail::draw_vertex_colored_triangles(points.data(), colors.data(), count);
+      detail::inner_outline(rect, shape, segments, 1.f), -1, triangles);
+  triangles.draw();
 }
 
 inline void draw_rectangle_corners_gradient(
