@@ -793,16 +793,10 @@ inline void pop_rotation() { sgl_pop_matrix(); }
 namespace detail {
 inline void push_world_transform(Vector2Type offset, Vector2Type target,
                                  float zoom) {
-  sgl_matrix_mode_modelview();
-  sgl_push_matrix();
-  sgl_translate(offset.x, offset.y, 0.f);
-  sgl_scale(zoom, zoom, 1.f);
-  sgl_translate(-target.x, -target.y, 0.f);
+  graphics::begin_mode_2d(
+      {{offset.x, offset.y}, {target.x, target.y}, 0.f, zoom});
 }
-inline void pop_world_transform() {
-  sgl_matrix_mode_modelview();
-  sgl_pop_matrix();
-}
+inline void pop_world_transform() { graphics::end_mode_2d(); }
 }
 
 inline void draw_line(int x1, int y1, int x2, int y2, Color color) {
