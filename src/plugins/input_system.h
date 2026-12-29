@@ -17,6 +17,7 @@
 #include "../developer.h"
 #include "../drawing_helpers.h"
 #include "../gestures_macos.h"
+#include "../small_vector.h"
 #include "window_manager.h"
 
 #ifdef AFTER_HOURS_SOKOL
@@ -1267,23 +1268,11 @@ struct input : developer::Plugin {
         ActionCheckResult result;
         uint8_t current_mods = modifiers_from(mod_check);
         // Keys bare, axes by direction. Stack first: this runs per action per pad.
-        std::array<AnyInput, 8> fired{};
-        std::size_t fired_count = 0;
-        std::vector<AnyInput> fired_overflow;
+        SmallVector<AnyInput, 8> fired;
         const auto note_fired = [&](const AnyInput &physical) {
-            const auto in_stack = std::find(
-                fired.begin(),
-                fired.begin() + static_cast<std::ptrdiff_t>(fired_count),
-                physical);
-            if (in_stack !=
-                    fired.begin() + static_cast<std::ptrdiff_t>(fired_count) ||
-                std::ranges::find(fired_overflow, physical) !=
-                    fired_overflow.end())
+            if (std::find(fired.begin(), fired.end(), physical) != fired.end())
                 return;
-            if (fired_count < fired.size())
-                fired[fired_count++] = physical;
-            else
-                fired_overflow.push_back(physical);
+            fired.push_back(physical);
             ++result.press_count;
         };
         for (const auto &inp : valid_inputs) {
