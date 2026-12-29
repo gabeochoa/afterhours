@@ -974,8 +974,10 @@ inline bool is_model_loaded(const ModelType &model) {
 }
 
 SINGLETON_FWD(ModelLibrary)
-struct ModelLibrary {
+struct ModelLibrary : NamedLibrary<ModelType> {
   SINGLETON(ModelLibrary)
+  ModelLibrary() : NamedLibrary(impl) {}
+  using NamedLibrary::get;
 
   // False, with nothing stored, when the file does not load or the name is
   // taken. Library::load would store the empty model and report success.
@@ -993,41 +995,6 @@ struct ModelLibrary {
     }
     (void)impl.add(name, model);
     return true;
-  }
-
-  [[nodiscard]] ModelType &get(const std::string &name) {
-    return impl.get(name);
-  }
-
-  [[nodiscard]] const ModelType &get(const std::string &name) const {
-    return impl.get(name);
-  }
-  using Handle = Library<ModelType>::Handle;
-  [[nodiscard]] Handle intern(const std::string &name) {
-    return impl.intern(name);
-  }
-
-  [[nodiscard]] ModelType &get(Handle handle) { return impl.get(handle); }
-  [[nodiscard]] const ModelType &get(Handle handle) const {
-    return impl.get(handle);
-  }
-
-  [[nodiscard]] bool contains(Handle handle) const {
-    return impl.contains(handle);
-  }
-
-  [[nodiscard]] bool contains(const std::string &name) const {
-    return impl.contains(name);
-  }
-
-  [[nodiscard]] size_t size() const { return impl.size(); }
-
-  // Library::unload_all frees the models but keeps the entries; clearing them
-  // means a later get() fails loudly instead of handing back freed GPU data.
-  void unload_all() {
-    impl.unload_all();
-    impl.storage.clear();
-    impl.reset_handles();
   }
 
 private:

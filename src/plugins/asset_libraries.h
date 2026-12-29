@@ -1,6 +1,5 @@
 #pragma once
 
-#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
@@ -18,14 +17,14 @@
 #include "../logging.h"
 #include "../shader_failures.h"
 #include "../singleton.h"
+#include "files.h"
 
 namespace afterhours {
 
 namespace asset_libraries_detail {
 
 inline bool readable(const char *path, const char *what) {
-  std::error_code error;
-  if (path && std::filesystem::is_regular_file(path, error))
+  if (path && files::file_exists(path))
     return true;
   log_error("{}: no file at '{}'", what, path ? path : "(null)");
   return false;
@@ -38,40 +37,10 @@ inline bool texture_loaded(TextureType texture) {
   return valid && texture.width > 0 && texture.height > 0;
 }
 
-// The accessors every named library shares; the concrete impl stays in the
-// derived struct because shader conversion needs its own load path.
-template <typename T> struct NamedLibrary {
-  using Handle = typename Library<T>::Handle;
-  [[nodiscard]] T &get(const std::string &name) { return library.get(name); }
-  [[nodiscard]] const T &get(const std::string &name) const {
-    return library.get(name);
-  }
-  [[nodiscard]] Handle intern(const std::string &name) {
-    return library.intern(name);
-  }
-  [[nodiscard]] T &get(Handle handle) { return library.get(handle); }
-  [[nodiscard]] bool contains(Handle handle) const {
-    return library.contains(handle);
-  }
-  [[nodiscard]] bool contains(const std::string &name) const {
-    return library.contains(name);
-  }
-  [[nodiscard]] size_t size() const { return library.size(); }
-  void unload_all() {
-    library.unload_all();
-    library.storage.clear();
-    library.reset_handles();
-  }
-
-protected:
-  explicit NamedLibrary(Library<T> &impl) : library(impl) {}
-  Library<T> &library;
-};
-
 }
 
 SINGLETON_FWD(TextureLibrary)
-struct TextureLibrary : asset_libraries_detail::NamedLibrary<TextureType> {
+struct TextureLibrary : NamedLibrary<TextureType> {
   SINGLETON(TextureLibrary)
   TextureLibrary() : NamedLibrary(impl) {}
   using NamedLibrary::get;
@@ -127,7 +96,7 @@ private:
 
 SINGLETON_FWD(ShaderLibrary)
 struct ShaderLibrary
-    : asset_libraries_detail::NamedLibrary<graphics::ShaderType> {
+    : NamedLibrary<graphics::ShaderType> {
   SINGLETON(ShaderLibrary)
   ShaderLibrary() : NamedLibrary(impl) {}
   using NamedLibrary::get;
@@ -137,14 +106,14 @@ struct ShaderLibrary
     return load(nullptr, fragment, name);
   }
   bool load(const char *vertex, const char *fragment, const char *name) {
-    if (!claim(name))
+    if (!claim("ShaderLibrary", name))
       return false;
     auto shader = load_files(vertex, fragment, name);
     return store(shader, name);
   }
   bool load_from_memory(const char *vertex_code, const char *fragment_code,
                         const char *name) {
-    if (!claim(name))
+    if (!claim("ShaderLibrary", name))
       return false;
     return store(load_memory(vertex_code, fragment_code, name), name);
   }
@@ -189,18 +158,6 @@ struct ShaderLibrary
 private:
   std::map<std::string, std::map<std::string, int>> locations;
 
-  bool claim(const char *name) {
-    if (!impl.contains(name))
-      return true;
-    log_warn("ShaderLibrary: '{}' is already loaded; use reload", name);
-    return false;
-  }
-  bool store(std::optional<ShaderType> shader, const char *name) {
-    if (!shader)
-      return false;
-    (void)impl.add(name, *shader);
-    return true;
-  }
   bool replace(std::optional<ShaderType> shader, const char *name) {
     if (!shader)
       return false;
@@ -284,20 +241,20 @@ private:
 };
 
 SINGLETON_FWD(FontLibrary)
-struct FontLibrary : asset_libraries_detail::NamedLibrary<Font> {
+struct FontLibrary : NamedLibrary<Font> {
   SINGLETON(FontLibrary)
   FontLibrary() : NamedLibrary(impl) {}
   using NamedLibrary::get;
 
   bool load(const char *filename, const char *name, int size = 0) {
-    if (!claim(name))
+    if (!claim("FontLibrary", name))
       return false;
     return store(load_file(filename, name, size), name);
   }
 
   bool load_with_codepoints(const char *filename, const char *name,
                             std::vector<int> codepoints, int size = 0) {
-    if (!claim(name))
+    if (!claim("FontLibrary", name))
       return false;
     if (codepoints.empty()) {
       log_error("FontLibrary: '{}' was given no codepoints", name);
@@ -341,18 +298,6 @@ struct FontLibrary : asset_libraries_detail::NamedLibrary<Font> {
   }
 
 private:
-  bool claim(const char *name) {
-    if (!impl.contains(name))
-      return true;
-    log_warn("FontLibrary: '{}' is already loaded; use reload", name);
-    return false;
-  }
-  bool store(std::optional<Font> font, const char *name) {
-    if (!font)
-      return false;
-    (void)impl.add(name, *font);
-    return true;
-  }
   static bool backend_has_faces(const char *name) {
 #ifdef AFTER_HOURS_USE_PSX
     log_error("@notimplemented FontLibrary::load('{}') on psx (budget "
