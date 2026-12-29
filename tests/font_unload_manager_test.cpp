@@ -50,6 +50,21 @@ int main() {
   check(fm.get_font("alias3").glyphCount > 0, "aliased face stays loaded");
   check(fm.unload_font("alias3"), "unload last alias frees the face");
 
+  ui::FontManager family;
+  family.load_font("sans", path.c_str());
+  family.load_font("sans@semibold", path.c_str());
+  family.load_font("sans@bold", path.c_str());
+  const auto *bold_glyphs = family.get_font("sans@bold").glyphs;
+  family.register_family_font("sans", 400, false, family.get_font("sans"));
+  family.register_family_font("sans", 600, false,
+                              family.get_font("sans@semibold"));
+  check(family.get_font("sans@bold").glyphs == bold_glyphs,
+        "incremental family registration keeps an explicit bold face");
+  family.register_family_font("sans", 700, false, family.get_font("sans@bold"));
+  check(family.get_font(family.resolved_face("sans", 700, false)->name).glyphs ==
+            bold_glyphs,
+        "the 700 face is the bold the caller loaded");
+
   printf("font_unload_manager_test: %d/%d checks passed\n", checks_passed,
          checks_run);
   graphics::shutdown();

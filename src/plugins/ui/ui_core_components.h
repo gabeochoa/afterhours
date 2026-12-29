@@ -439,6 +439,7 @@ struct FontManager final : BaseComponent {
 
   auto &load_font(const std::string &font_name, Font font) {
     invalidate_measurements_for(font_name);
+    generated_family_aliases.erase(font_name);
     fonts[font_name] = font;
     return *this;
   }
@@ -785,6 +786,7 @@ private:
     std::string name;
   };
   std::map<std::string, std::vector<FamilyFace>> families;
+  std::set<std::string> generated_family_aliases;
 
   // A family name, or a face or alias one of its faces is registered under.
   std::string family_of(const std::string &name) const {
@@ -818,8 +820,16 @@ private:
          {colors::FontWeight::Light, colors::FontWeight::Regular,
           colors::FontWeight::Medium, colors::FontWeight::SemiBold,
           colors::FontWeight::Bold})
-      if (const auto face = resolved_face(family, w, false))
-        fonts[family + weight_suffix(w)] = fonts.at(face->name);
+      if (const auto face = resolved_face(family, w, false)) {
+        const std::string alias = family + weight_suffix(w);
+        // Incremental registration must not replace an explicit face the
+        // caller hasn't read yet: registering 600 used to turn @bold into
+        // semibold, so the next lookup registered semibold as 700.
+        if (!fonts.contains(alias) || generated_family_aliases.contains(alias)) {
+          fonts[alias] = fonts.at(face->name);
+          generated_family_aliases.insert(alias);
+        }
+      }
     measure_memo::invalidate();
     if (auto *cache = EntityHelper::get_singleton_cmp<TextMeasureCache>())
       cache->clear();
