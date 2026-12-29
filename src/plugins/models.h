@@ -35,6 +35,7 @@
 #include "../warn_once.h"
 #include "../singleton.h"
 #include "color.h"
+#include "incremental_loader.h"
 #include "eye_position.h"
 #include "math3d.h"
 #include "model_library.h"
@@ -1052,17 +1053,13 @@ struct ModelLibrary {
 
   template <typename Clock>
   size_t pump_lazy(double budget_ms, Clock &&now_ms) {
-    if (queue.empty()) return 0;
-    double start = now_ms();
-    size_t attempted = 0;
-    do {
-      std::string name = queue.front();
-      queue.erase(queue.begin());
-      auto it = lazy.find(name);
-      if (it != lazy.end()) (void)finish_lazy(name, it->second.filename);
-      attempted++;
-    } while (!queue.empty() && now_ms() - start < budget_ms);
-    return attempted;
+    return pump_within_budget(
+        budget_ms, now_ms, [this] { return queue.empty(); }, [this] {
+          std::string name = queue.front();
+          queue.erase(queue.begin());
+          auto it = lazy.find(name);
+          if (it != lazy.end()) (void)finish_lazy(name, it->second.filename);
+        });
   }
 
   [[nodiscard]] const ModelType *try_get(const std::string &name) const {
