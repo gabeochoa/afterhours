@@ -734,15 +734,21 @@ struct SystemManager {
         session_seen = true;
     }
 
-    // Public stage vectors may be cleared or pushed to directly.
-    void reconcile_registration_order() {
-        std::vector<SystemBase *> live;
+    // Every live system, stage by stage. The stage vectors are public,
+    // so callers may have cleared or pushed to them directly.
+    std::vector<SystemBase *> stage_systems() const {
+        std::vector<SystemBase *> out;
         for (const auto *list : {&pre_update_systems, &update_systems_,
                                  &post_update_systems,
                                  &fixed_update_systems_, &pre_render_systems,
                                  &render_systems_, &overlay_render_systems})
             for (const auto &sys : *list)
-                if (sys) live.push_back(sys.get());
+                if (sys) out.push_back(sys.get());
+        return out;
+    }
+
+    void reconcile_registration_order() {
+        const std::vector<SystemBase *> live = stage_systems();
         const auto is_live = [&](SystemBase *sys) {
             return std::find(live.begin(), live.end(), sys) != live.end();
         };
@@ -929,20 +935,11 @@ struct SystemManager {
     std::vector<std::string_view> systems_in_group(
         std::string_view group) const {
         std::vector<std::string_view> out;
-        auto scan = [&](const auto &list) {
-            for (const auto &sys : list) {
-                const auto it = system_groups.find(sys.get());
-                if (it != system_groups.end() && it->second == group)
-                    out.push_back(sys->name());
-            }
-        };
-        scan(pre_update_systems);
-        scan(update_systems_);
-        scan(post_update_systems);
-        scan(fixed_update_systems_);
-        scan(pre_render_systems);
-        scan(render_systems_);
-        scan(overlay_render_systems);
+        for (SystemBase *sys : stage_systems()) {
+            const auto it = system_groups.find(sys);
+            if (it != system_groups.end() && it->second == group)
+                out.push_back(sys->name());
+        }
         return out;
     }
 
