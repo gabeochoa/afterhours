@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../developer.h"
+#include "math3d.h"
 
 namespace afterhours {
 
@@ -49,9 +50,9 @@ struct Heightfield {
     int c0 = int(gx), r0 = int(gz);
     int c1 = std::min(c0 + 1, cols - 1), r1 = std::min(r0 + 1, rows - 1);
     float fx = gx - float(c0), fz = gz - float(r0);
-    float top = height_at_grid(c0, r0) * (1.f - fx) + height_at_grid(c1, r0) * fx;
-    float bot = height_at_grid(c0, r1) * (1.f - fx) + height_at_grid(c1, r1) * fx;
-    return top * (1.f - fz) + bot * fz;
+    float top = std::lerp(height_at_grid(c0, r0), height_at_grid(c1, r0), fx);
+    float bot = std::lerp(height_at_grid(c0, r1), height_at_grid(c1, r1), fx);
+    return std::lerp(top, bot, fz);
   }
 
   [[nodiscard]] Vector3Type normal_at(float x, float z) const {
@@ -63,10 +64,7 @@ struct Heightfield {
     float z0 = std::max(cz - cell, min_z), z1 = std::min(cz + cell, max_z);
     float dx = (sample_height(x1, z) - sample_height(x0, z)) / (x1 - x0);
     float dz = (sample_height(x, z1) - sample_height(x, z0)) / (z1 - z0);
-    Vector3Type n{-dx, 1.f, -dz};
-    float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-    if (len > 0.f) { n.x /= len; n.y /= len; n.z /= len; }
-    return n;
+    return vector3_normalize({-dx, 1.f, -dz});
   }
 
   // Cell spans, vertices span+1; empty if nothing remains clamped.
