@@ -492,7 +492,9 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
       // Build dropdown with sensible defaults
       auto dropdown_cfg =
           ComponentConfig{}
-              .with_size(ComponentSize{pixels(120.f, 0.5f),
+              // 120 is a floor, not a cage: the drawn triangle reserves
+              // real space now, and Italiano shouldn't earn a red stripe.
+              .with_size(ComponentSize{children(120.f),
                                    row_px(std::max(1.f, row_h - 4.f))})
               // The row's face, as the stepper and display already take.
               // Without it a scaled app default outgrew this fixed box.

@@ -178,3 +178,18 @@ TEST(the_row_font_reaches_the_dropdown_and_slider) {
     }
   }
 }
+
+TEST(a_setting_dropdown_grows_past_its_floor_for_the_value) {
+  ImmTestHarness h;
+  size_t language = 1;
+  setting_row_dropdown(h.context(), mk(h.root(), 0), "Language", language,
+                       {"English", "Italiano"}, "", colors::soft_blue,
+                       ComponentConfig{}.with_font("probe-font", pixels(28.f)));
+  h.layout_only();
+  UIComponent *control = h.find("setting_row_dropdown");
+  CHECK(control != nullptr);
+  if (control) {
+    CHECK(control->computed[Axis::X] > 120.f);
+    CHECK(!control->layout_violation.any());
+  }
+}

@@ -206,4 +206,20 @@ TEST(circular_progress_finite_values_unchanged) {
   CHECK(result.ent().get<HasCircularProgressState>().value == 1.f);
 }
 
+TEST(custom_background_and_border_colour_the_painted_parts) {
+  ImmTestHarness h;
+  auto bar = progress_bar(
+      h.context(), mk(h.root(), 0), 0.5f,
+      ComponentConfig{}
+          .with_size(ComponentSize{pixels(300), pixels(28)})
+          .with_custom_background(Color{190, 65, 65, 255})
+          .with_border(Color{86, 103, 127, 255}, 1.f)
+          .with_debug_name("pb"),
+      ProgressBarLabelStyle::None);
+  const auto &parts = bar.ent().get<HasWidgetParts>();
+  CHECK(parts.fill.color.r == 190 && parts.fill.color.g == 65);
+  CHECK(parts.track.color.r == 86 && parts.track.color.g == 103);
+  CHECK(!parts.track.border.has_value());
+}
+
 int main() { return ui_test::run_registered_tests("progress_bar tests"); }

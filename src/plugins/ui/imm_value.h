@@ -692,11 +692,21 @@ ElementResult progress_bar(
   auto &parts = entity.template addComponentIfMissing<HasWidgetParts>();
   parts.reset(HasWidgetParts::Kind::ProgressBar);
 
-  parts.track = detail::widget_part_style(
-      ctx, ComponentConfig::inherit_from(config, "progress_track")
-               .with_color_usage(full ? Theme::Usage::Primary
-                                      : Theme::Usage::Secondary)
-               .with_rounded_corners(RoundedCorners(track_corners)));
+  auto track_config =
+      ComponentConfig::inherit_from(config, "progress_track")
+          .with_rounded_corners(RoundedCorners(track_corners));
+  // The spelling circular_progress already uses: custom background is
+  // the fill, border colour is the track. Without it, painted parts left
+  // callers no public way to colour a bar.
+  if (full && config.custom_color)
+    track_config.with_custom_background(*config.custom_color);
+  else if (!full && config.border_config && config.border_config->top.color.a)
+    track_config.with_custom_background(config.border_config->top.color);
+  else
+    track_config.with_color_usage(full ? Theme::Usage::Primary
+                                       : Theme::Usage::Secondary);
+  track_config.without_border();
+  parts.track = detail::widget_part_style(ctx, track_config);
   float fill_from = 0.f, fill_to = displayed;
   if (indeterminate) {
     constexpr float SEGMENT = 0.35f;
@@ -719,10 +729,12 @@ ElementResult progress_bar(
       fill_corners.sharp(TOP_RIGHT).sharp(BOTTOM_RIGHT);
     if (fill_from > 0.01f)
       fill_corners.sharp(TOP_LEFT).sharp(BOTTOM_LEFT);
-    parts.fill = detail::widget_part_style(
-        ctx, ComponentConfig::inherit_from(config, "progress_fill")
-                 .with_color_usage(Theme::Usage::Primary)
-                 .with_rounded_corners(fill_corners));
+    auto fill_config = ComponentConfig::inherit_from(config, "progress_fill")
+                           .with_rounded_corners(fill_corners);
+    fill_config.without_border();
+    if (!config.custom_color)
+      fill_config.with_color_usage(Theme::Usage::Primary);
+    parts.fill = detail::widget_part_style(ctx, fill_config);
   }
 
   // The label goes on the owner, which is the rect the label entity covered
