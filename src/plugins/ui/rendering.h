@@ -1652,6 +1652,18 @@ static inline bool id_in_world(EntityID id) {
   return opt.valid() && in_world_panel(opt.asE());
 }
 
+static inline void draw_scrollbar_immediate(const RenderInfo &cmd,
+                                            RectangleType rect, ColorType color,
+                                            bool has_clip, RectangleType clip) {
+  capture::Scope attribute(cmd.id, cmd.layer);
+  if (has_clip)
+    begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
+                       static_cast<int>(clip.width),
+                       static_cast<int>(clip.height));
+  draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
+  if (has_clip) end_scissor_mode();
+}
+
 template <typename InputAction, typename Draw>
 void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
                            size_t end, Draw draw, EntityID panel = -1) {
@@ -2554,15 +2566,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
-    const auto scrollbar = [](const RenderInfo &cmd, RectangleType rect,
-                              ColorType color, bool has_clip, RectangleType clip) {
-      capture::Scope attribute(cmd.id, cmd.layer);
-      if (has_clip)
-        begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
-                           static_cast<int>(clip.width), static_cast<int>(clip.height));
-      draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
-      if (has_clip) end_scissor_mode();
-    };
+    const auto scrollbar = detail::draw_scrollbar_immediate;
     size_t layer_begin = 0;
     int cursor_to_set = 0; // Default cursor
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
@@ -3673,18 +3677,7 @@ private:
     for (const auto &over : overs)
       if (ids.contains(over.entity_id))
         detail::draw_over_paint(over);
-    const auto scrollbar = [](const RenderInfo &cmd, RectangleType rect,
-                              ColorType color, bool has_clip,
-                              RectangleType clip) {
-      capture::Scope attribute(cmd.id, cmd.layer);
-      if (has_clip)
-        begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
-                           static_cast<int>(clip.width),
-                           static_cast<int>(clip.height));
-      draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
-      if (has_clip)
-        end_scissor_mode();
-    };
+    const auto scrollbar = detail::draw_scrollbar_immediate;
     detail::draw_layer_scrollbars(context, 0, context.render_cmds.size(),
                                   scrollbar, panel_id);
     if (focus && ids.contains(focus->entity_id))
