@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <charconv>
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
@@ -8,6 +9,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+
+#include "../core/string_helpers.h"
 
 namespace afterhours {
 namespace stream {
@@ -92,16 +95,12 @@ public:
 
 private:
   static std::optional<std::int64_t> digits(std::string_view value) {
-    if (value.empty())
-      return std::nullopt;
     std::int64_t out = 0;
-    for (char c : value) {
-      if (c < '0' || c > '9')
-        return std::nullopt;
-      out = out * 10 + (c - '0');
-      if (out > 24 * 60 * 60 * 1000)
-        return std::nullopt;
-    }
+    const auto parsed =
+        std::from_chars(value.data(), value.data() + value.size(), out);
+    if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() ||
+        out < 0 || out > 24 * 60 * 60 * 1000)
+      return std::nullopt;
     return out;
   }
 
@@ -200,39 +199,22 @@ public:
   }
 
 private:
-  static std::string lower(std::string_view value) {
-    std::string out(value);
-    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
-      return static_cast<char>(std::tolower(c));
-    });
-    return out;
-  }
   std::optional<std::size_t> parse_length(std::string_view value) {
-    while (!value.empty() && (value.front() == ' ' || value.front() == '\t'))
-      value.remove_prefix(1);
-    while (!value.empty() && (value.back() == ' ' || value.back() == '\t'))
-      value.remove_suffix(1);
-    if (value.empty()) {
+    value = trim(value);
+    std::size_t out = 0;
+    const auto parsed =
+        std::from_chars(value.data(), value.data() + value.size(), out);
+    if (parsed.ec == std::errc::result_out_of_range ||
+        (parsed.ec == std::errc{} && out > max_body_bytes)) {
+      error_text = "message too large";
+      return std::nullopt;
+    }
+    if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size()) {
       error_text = "bad Content-Length";
       return std::nullopt;
     }
-    std::size_t out = 0;
-    for (char c : value) {
-      if (c < '0' || c > '9') {
-        error_text = "bad Content-Length";
-        return std::nullopt;
-      }
-      // Refused before the multiply, so a huge length can't wrap small.
-      const std::size_t digit = static_cast<std::size_t>(c - '0');
-      if (digit > max_body_bytes || out > (max_body_bytes - digit) / 10) {
-        error_text = "message too large";
-        return std::nullopt;
-      }
-      out = out * 10 + digit;
-    }
     return out;
   }
-
   std::size_t max_body_bytes;
 };
 
