@@ -917,18 +917,12 @@ struct RotatedClipShape {
            segments == o.segments && corners == o.corners;
   }
 
-  [[nodiscard]] Vector2Type centre() const {
-    return {rect.x + rect.width * .5f, rect.y + rect.height * .5f};
-  }
+  [[nodiscard]] Vector2Type centre() const { return rect::center(rect); }
   [[nodiscard]] bool contains(Vector2Type point) const {
     if (!(rect.width > 0.f) || !(rect.height > 0.f))
       return false;
-    const Vector2Type c = centre();
-    const float rad = -rotation * PI / 180.f;
-    const float co = std::cos(rad), si = std::sin(rad);
-    const float dx = point.x - c.x, dy = point.y - c.y;
-    const Vector2Type local{c.x + dx * co - dy * si,
-                            c.y + dx * si + dy * co};
+    const Vector2Type local =
+        rect::rotate_point_around(point, centre(), -rotation);
     const auto polygon =
         detail::rounded_gradient_polygon(rect, roundness, segments, corners);
     bool inside = false;
@@ -942,7 +936,7 @@ struct RotatedClipShape {
   }
   [[nodiscard]] RectangleType bounds() const {
     const Vector2Type c = centre();
-    const float rad = rotation * PI / 180.f;
+    const float rad = rotation * DEG2RAD;
     const float co = std::abs(std::cos(rad)), si = std::abs(std::sin(rad));
     const float w = rect.width * co + rect.height * si;
     const float h = rect.width * si + rect.height * co;
@@ -996,14 +990,11 @@ inline void erase_clip_complement(const RotatedClipShape &shape,
                                              shape.segments, shape.corners);
   if (flat.count < 3)
     return;
-  const Vector2Type c = shape.centre();
-  const float rad = shape.rotation * PI / 180.f;
-  const float co = std::cos(rad), si = std::sin(rad);
   std::array<Vector2Type, 268> points{};
   float area = 0.f;
   for (size_t i = 0; i < flat.count; ++i) {
-    const float dx = flat.points[i].x - c.x, dy = flat.points[i].y - c.y;
-    points[i] = {c.x + dx * co - dy * si, c.y + dx * si + dy * co};
+    points[i] = rect::rotate_point_around(flat.points[i], shape.centre(),
+                                          shape.rotation);
   }
   for (size_t i = 0; i < flat.count; ++i) {
     const Vector2Type a = points[i], b = points[(i + 1) % flat.count];
