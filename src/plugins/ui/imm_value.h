@@ -266,7 +266,7 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
           return;
         // The track is drawn in world space, so bring the pointer back into
         // the track's unrotated frame before mapping it onto travel.
-        const Vector2Type mouse = ::afterhours::ui::rect::rotate_point_around(
+        const Vector2Type mouse = ::afterhours::rect::rotate_point_around(
             {ctx.mouse.pos.x, ctx.mouse.pos.y}, world.rot_center,
             -world.rotation);
         const float mouse_x = mouse.x;
