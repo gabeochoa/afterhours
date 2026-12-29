@@ -460,7 +460,7 @@ inline std::string load_or_create_install_id(const Config &cfg,
 #else
   if (!cfg.install_id_path.empty()) {
     if (auto id = files::read_string(cfg.install_id_path)) {
-      while (!id->empty() && std::string_view("\n\r \t").contains(id->back()))
+      while (!id->empty() && std::string_view("\n\r \t").find(id->back()) != std::string_view::npos)
         id->pop_back();
       if (usable(*id))
         return *id;
