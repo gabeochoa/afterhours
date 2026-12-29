@@ -3,8 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
-#include <chrono>
-#include <fstream>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -17,7 +15,6 @@
 #include "element_result.h"
 #include "measure_config.h"
 #include "entity_management.h"
-#include "fmt/format.h"
 #include "rendering.h"
 #include "rounded_corners.h"
 

@@ -43,6 +43,7 @@
 //   AFTER_HOURS_ENABLE_RANDOM        seedable RandomEngine (see below)
 //   -fno-exceptions                  no-exceptions profile (exception_policy.h)
 //   -fno-rtti                        no-RTTI profile (type_token.h)
+//   AFTER_HOURS_LITE_RUNTIME         whole target (docs/lite-profile.md)
 // ---------------------------------------------------------------------------
 
 // Derived: backend selection. Define your backend macro before including
@@ -51,6 +52,10 @@
 // is picked by platform (Metal on Apple, Vulkan on Windows, GLES3 on
 // Emscripten). AFTER_HOURS_USE_METAL is a legacy alias for USE_SOKOL;
 // AFTER_HOURS_USE_VULKAN forces the Vulkan API. AFTER_HOURS_USE_NONE
+#if defined(AFTER_HOURS_LITE_RUNTIME) &&                                       \
+    defined(AFTER_HOURS_ENABLE_E2E_TESTING)
+#error "e2e testing is not in the lite runtime profile: its commands are std::format and std::filesystem through and through. See docs/lite-profile.md"
+#endif
 #if defined(AFTER_HOURS_USE_D3D11)
 #error "AFTER_HOURS_USE_D3D11 is not implemented yet"
 #endif

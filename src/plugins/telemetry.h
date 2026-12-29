@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef AFTER_HOURS_LITE_RUNTIME
+#error "telemetry is not in the lite runtime profile: cpp-httplib, <chrono>, and <sstream> are the provider. Track events through your own sink, or keep telemetry in an ordinary unit. See docs/lite-profile.md"
+#endif
+
 #include <chrono>
 #include <cctype>
 #include <cstdint>

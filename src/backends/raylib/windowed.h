@@ -1,8 +1,9 @@
 #pragma once
 
+#include "../../file_system.h"
+
 #ifdef AFTER_HOURS_USE_RAYLIB
 
-#include <filesystem>
 #include <string>
 
 #include "../../graphics_common.h"
@@ -112,7 +113,7 @@ struct RaylibWindowed {
   /// Capture the current frame and export it to a PNG file.
   /// @param path The filesystem path to save the PNG to.
   /// @return true if the export succeeded, false otherwise.
-  bool capture_frame(const std::filesystem::path &path) {
+  bool capture_frame(const fs::path &path) {
     raylib::Image img = raylib::LoadImageFromTexture(render_texture.texture);
     if (img.data == nullptr) { // readback failed (invalid/unloaded texture)
       log_error("capture_frame: texture readback returned a null image "

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../../enum_reflection.h"
+
 #include <string>
 #include <string_view>
 
@@ -32,7 +34,7 @@ inline constexpr std::string_view optional_editing_actions[] = {
 
 template <typename InputAction>
 constexpr bool has_editing_action(std::string_view name) {
-  return magic_enum::enum_contains<InputAction>(name);
+  return enum_contains<InputAction>(name);
 }
 
 template <typename InputAction> inline void report_missing_editing_actions() {

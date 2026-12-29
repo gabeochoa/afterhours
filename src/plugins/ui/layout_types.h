@@ -1,14 +1,16 @@
 #pragma once
 
 #include <optional>
+#ifndef AFTER_HOURS_LITE_RUNTIME
 #include <ostream>
+#endif
+#include <string>
 #include <string_view>
 
+#include "../../format_text.h"
 #include "../../logging.h" // defines AFTER_HOURS_HAS_FORMAT
 
-// std::formatter specializations below need <format>; on toolchains without it
-// (gcc 11/12 etc.) logging is no-op anyway, so skip them. See logging.h.
-#if AFTER_HOURS_HAS_FORMAT
+#if AFTER_HOURS_HAS_FORMAT && !AFTER_HOURS_CHECKED_FORMAT
 #include <format>
 #endif
 
@@ -39,32 +41,31 @@ enum struct Dim {
   Expand, // Fill remaining space proportionally by weight (like CSS flex-grow)
 };
 
-inline std::ostream &operator<<(std::ostream &os, const Dim &dim) {
+inline constexpr std::string_view dim_name(Dim dim) {
   switch (dim) {
   case Dim::None:
-    os << "None";
-    break;
+    return "None";
   case Dim::Pixels:
-    os << "Pixels";
-    break;
+    return "Pixels";
   case Dim::Text:
-    os << "Text";
-    break;
+    return "Text";
   case Dim::Percent:
-    os << "Percent";
-    break;
+    return "Percent";
   case Dim::Children:
-    os << "Children";
-    break;
+    return "Children";
   case Dim::ScreenPercent:
-    os << "ScreenPercent";
-    break;
+    return "ScreenPercent";
   case Dim::Expand:
-    os << "Expand";
-    break;
+    return "Expand";
   }
-  return os;
+  return "Unknown";
 }
+
+#ifndef AFTER_HOURS_LITE_RUNTIME
+inline std::ostream &operator<<(std::ostream &os, const Dim &dim) {
+  return os << dim_name(dim);
+}
+#endif
 
 enum struct AbsoluteAnchor {
   LeadingTop,
@@ -83,48 +84,50 @@ struct Size {
   std::optional<float> adaptive_pixels;
 };
 
-inline std::ostream &operator<<(std::ostream &os, const Size &size) {
-  os << "Size(dim: " << size.dim << ", value: " << size.value
-     << ", strictness: " << size.strictness << ", screen_reference: "
-     << (size.screen_reference == ScreenReference::Height ? "Height" : "LayoutAxis") << ")";
-  return os;
+// {:g} stream; {} shortest.
+inline std::string to_string(const Size &size) {
+  return format_text(
+      "Size(dim: {}, value: {:g}, strictness: {:g}, screen_reference: {})",
+      dim_name(size.dim), size.value, size.strictness,
+      size.screen_reference == ScreenReference::Height ? "Height"
+                                                        : "LayoutAxis");
 }
+
+#ifndef AFTER_HOURS_LITE_RUNTIME
+inline std::ostream &operator<<(std::ostream &os, const Size &size) {
+  return os << to_string(size);
+}
+#endif
 
 } // namespace ui
 } // namespace afterhours
 
 // Define formatters for Dim and Size BEFORE they are used in log statements
-#if AFTER_HOURS_HAS_FORMAT
+#if AFTER_HOURS_CHECKED_FORMAT
+namespace afterhours {
+template <> struct lite_formatter<ui::Dim> {
+  static std::string format(const ui::Dim &dim) {
+    return std::string(ui::dim_name(dim));
+  }
+};
+
+template <> struct lite_formatter<ui::Size> {
+  static std::string format(const ui::Size &size) {
+    return format_text(
+        "Size(dim: {}, value: {}, strictness: {}, screen_reference: {})",
+        ui::dim_name(size.dim), size.value, size.strictness,
+        size.screen_reference == ui::ScreenReference::Height ? "Height"
+                                                              : "LayoutAxis");
+  }
+};
+}
+#elif AFTER_HOURS_HAS_FORMAT
 namespace std {
 template <> struct formatter<afterhours::ui::Dim> {
   constexpr auto parse(std::format_parse_context &ctx) { return ctx.begin(); }
 
   auto format(afterhours::ui::Dim dim, std::format_context &ctx) const {
-    std::string_view name = "Unknown";
-    switch (dim) {
-    case afterhours::ui::Dim::None:
-      name = "None";
-      break;
-    case afterhours::ui::Dim::Pixels:
-      name = "Pixels";
-      break;
-    case afterhours::ui::Dim::Text:
-      name = "Text";
-      break;
-    case afterhours::ui::Dim::Percent:
-      name = "Percent";
-      break;
-    case afterhours::ui::Dim::Children:
-      name = "Children";
-      break;
-    case afterhours::ui::Dim::ScreenPercent:
-      name = "ScreenPercent";
-      break;
-    case afterhours::ui::Dim::Expand:
-      name = "Expand";
-      break;
-    }
-    return std::format_to(ctx.out(), "{}", name);
+    return std::format_to(ctx.out(), "{}", afterhours::ui::dim_name(dim));
   }
 };
 
@@ -301,10 +304,16 @@ struct ComponentSize {
   }
 };
 
-inline std::ostream &operator<<(std::ostream &os, const ComponentSize &cs) {
-  os << "ComponentSize(x: " << cs.x_axis << ", y: " << cs.y_axis << ")";
-  return os;
+inline std::string to_string(const ComponentSize &cs) {
+  return "ComponentSize(x: " + to_string(cs.x_axis) +
+         ", y: " + to_string(cs.y_axis) + ")";
 }
+
+#ifndef AFTER_HOURS_LITE_RUNTIME
+inline std::ostream &operator<<(std::ostream &os, const ComponentSize &cs) {
+  return os << to_string(cs);
+}
+#endif
 
 inline ComponentSize pixels_xy(float width, float height) {
   return {pixels(width), pixels(height)};
@@ -394,29 +403,29 @@ enum struct Axis {
   bottom = 5,
 };
 
-inline std::ostream &operator<<(std::ostream &os, const Axis &axis) {
+inline constexpr std::string_view axis_name(Axis axis) {
   switch (axis) {
   case Axis::X:
-    os << "X-Axis";
-    break;
+    return "X-Axis";
   case Axis::Y:
-    os << "Y-Axis";
-    break;
+    return "Y-Axis";
   case Axis::left:
-    os << "left";
-    break;
+    return "left";
   case Axis::right:
-    os << "right";
-    break;
+    return "right";
   case Axis::top:
-    os << "top";
-    break;
+    return "top";
   case Axis::bottom:
-    os << "bottom";
-    break;
+    return "bottom";
   }
-  return os;
+  return "Unknown";
 }
+
+#ifndef AFTER_HOURS_LITE_RUNTIME
+inline std::ostream &operator<<(std::ostream &os, const Axis &axis) {
+  return os << axis_name(axis);
+}
+#endif
 
 // Side names are capitalized because a static `left()` would collide with the
 // `left` field. Prefer the designated form -- Padding{.left = pixels(10)} --
@@ -523,36 +532,22 @@ struct LayoutInfo {
 
 } // namespace afterhours
 
-// std::formatter specialization for Axis to support std::format/log_* macros
-#if AFTER_HOURS_HAS_FORMAT
+#if AFTER_HOURS_CHECKED_FORMAT
+namespace afterhours {
+template <> struct lite_formatter<ui::Axis> {
+  static std::string format(const ui::Axis &axis) {
+    return std::string(ui::axis_name(axis));
+  }
+};
+}
+#elif AFTER_HOURS_HAS_FORMAT
 namespace std {
 template <> struct formatter<afterhours::ui::Axis> {
   constexpr auto parse(std::format_parse_context &ctx) { return ctx.begin(); }
 
   auto format(afterhours::ui::Axis axis, std::format_context &ctx) const {
-    std::string_view name = "Unknown";
-    switch (axis) {
-    case afterhours::ui::Axis::X:
-      name = "X-Axis";
-      break;
-    case afterhours::ui::Axis::Y:
-      name = "Y-Axis";
-      break;
-    case afterhours::ui::Axis::left:
-      name = "left";
-      break;
-    case afterhours::ui::Axis::top:
-      name = "top";
-      break;
-    case afterhours::ui::Axis::right:
-      name = "right";
-      break;
-    case afterhours::ui::Axis::bottom:
-      name = "bottom";
-      break;
-    }
-    return std::format_to(ctx.out(), "{}", name);
+    return std::format_to(ctx.out(), "{}", afterhours::ui::axis_name(axis));
   }
 };
 } // namespace std
-#endif // AFTER_HOURS_HAS_FORMAT
+#endif

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../../enum_reflection.h"
+
 #include "../../animation/instant.h"
 #include "../../clipboard.h"
 #include "../../input_system.h"
@@ -15,6 +17,8 @@
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include "../../../utf8.h"
 
 namespace afterhours {
 namespace text_input {
@@ -41,50 +45,18 @@ inline size_t utf8_prev_char_start(const std::string &str, size_t pos) {
 // Returns 0 on invalid/incomplete sequences.
 inline int utf8_to_codepoint(const std::string &str, size_t pos) {
   if (pos >= str.size()) return 0;
-  size_t len = utf8_char_length(str, pos);
-  if (pos + len > str.size()) return 0;
-  auto b = [&](size_t i) -> unsigned char {
-    return static_cast<unsigned char>(str[pos + i]);
-  };
-  if (len == 1) return b(0);
-  if (len == 2) {
-    if ((b(1) & 0xC0) != 0x80) return 0;
-    return ((b(0) & 0x1F) << 6) | (b(1) & 0x3F);
-  }
-  if (len == 3) {
-    if ((b(1) & 0xC0) != 0x80 || (b(2) & 0xC0) != 0x80) return 0;
-    return ((b(0) & 0x0F) << 12) | ((b(1) & 0x3F) << 6) | (b(2) & 0x3F);
-  }
-  if (len == 4) {
-    if ((b(1) & 0xC0) != 0x80 || (b(2) & 0xC0) != 0x80 ||
-        (b(3) & 0xC0) != 0x80)
-      return 0;
-    return ((b(0) & 0x07) << 18) | ((b(1) & 0x3F) << 12) |
-           ((b(2) & 0x3F) << 6) | (b(3) & 0x3F);
-  }
-  return 0;
+  bool valid = false;
+  utf8::utf8_unit_length(str, pos, valid);
+  if (!valid) return 0;
+  size_t at = pos;
+  return static_cast<int>(utf8::decode(str, at));
 }
 
 // Encode Unicode codepoint to UTF-8
 inline std::string codepoint_to_utf8(int cp) {
   std::string r;
-  if (cp < 0)
-    return r;
-  if (cp < 0x80) {
-    r += static_cast<char>(cp);
-  } else if (cp < 0x800) {
-    r += static_cast<char>(0xC0 | ((cp >> 6) & 0x1F));
-    r += static_cast<char>(0x80 | (cp & 0x3F));
-  } else if (cp < 0x10000) {
-    r += static_cast<char>(0xE0 | ((cp >> 12) & 0x0F));
-    r += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    r += static_cast<char>(0x80 | (cp & 0x3F));
-  } else if (cp < 0x110000) {
-    r += static_cast<char>(0xF0 | ((cp >> 18) & 0x07));
-    r += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-    r += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    r += static_cast<char>(0x80 | (cp & 0x3F));
-  }
+  if (cp >= 0 && cp < 0x110000)
+    utf8::append(r, static_cast<std::uint32_t>(cp));
   return r;
 }
 
@@ -682,7 +654,7 @@ inline bool default_text_chord_pressed(std::string_view name, bool repeat) {
 template <typename InputAction>
 inline bool text_action_pressed(auto &ctx, std::string_view name,
                                 bool repeat = false) {
-  if (const auto value = magic_enum::enum_cast<InputAction>(name))
+  if (const auto value = enum_from_name<InputAction>(name))
     return repeat ? ctx.pressed_or_repeat(*value) : ctx.pressed(*value);
   return default_text_chord_pressed(name, repeat);
 }

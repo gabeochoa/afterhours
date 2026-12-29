@@ -11,7 +11,7 @@
 #include "ui/text_cache.h"
 #include "../developer.h"
 #include "../warn_once.h"
-#include "fmt/format.h"
+#include "../format_text.h"
 #include "window_manager.h"
 
 namespace afterhours {
@@ -367,7 +367,7 @@ struct AutoLayout {
                 "wrapping needs a pinned size to measure against.",
                 ent.has<UIComponentDebug>()
                     ? ent.get<UIComponentDebug>().name()
-                    : fmt::format("entity_{}", widget.id));
+                    : format_text("entity_{}", widget.id));
     }
     // Runs only when something in them isn't text. Plain and styled labels
     // keep the string path they've always measured through.
@@ -1626,7 +1626,7 @@ struct AutoLayout {
         auto dbg = [this](EntityID id) -> std::string {
           Entity &e = this->to_ent(id);
           return e.has<UIComponentDebug>() ? e.get<UIComponentDebug>().name()
-                                           : fmt::format("entity_{}", id);
+                                           : format_text("entity_{}", id);
         };
         warn_once(child->id,
                   "Expand child '{}' collapsed to 0: parent '{}' is {}-sized "
@@ -1728,7 +1728,7 @@ struct AutoLayout {
                 "theme padding does this above 720p; scale the size too.",
                 pe.has<UIComponentDebug>()
                     ? pe.get<UIComponentDebug>().name()
-                    : fmt::format("entity_{}", widget.id),
+                    : format_text("entity_{}", widget.id),
                 widget.computed_padd[ax], ax == Axis::X ? "x" : "y",
                 widget.computed[ax]);
     }
@@ -1911,7 +1911,7 @@ struct AutoLayout {
         if (ent.has<UIComponentDebug>()) {
           return ent.get<UIComponentDebug>().name();
         }
-        return fmt::format("entity_{}", child_id);
+        return format_text("entity_{}", child_id);
       };
 
       // Helper to get parent debug name
@@ -1920,7 +1920,7 @@ struct AutoLayout {
         if (ent.has<UIComponentDebug>()) {
           return ent.get<UIComponentDebug>().name();
         }
-        return fmt::format("entity_{}", widget.id);
+        return format_text("entity_{}", widget.id);
       };
 
       // Wrap detection: use one-grid-unit tolerance to prevent wrapping

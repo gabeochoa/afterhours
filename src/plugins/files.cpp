@@ -9,9 +9,9 @@
 #include "files.h"
 
 #include "../exception_policy.h"
+#include "../format_text.h"
 
 #include <cstdlib>
-#include <format>
 #include <random>
 #include <tuple>
 
@@ -48,6 +48,7 @@
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #elif defined(_WIN32)
+#include <direct.h>
 #include <windows.h>
 #endif
 #endif
@@ -57,7 +58,7 @@ namespace afterhours {
 #ifndef __EMSCRIPTEN__
 namespace {
 // Directory holding the running executable, or empty if it cannot be found.
-std::filesystem::path executable_dir() {
+fs::path executable_dir() {
   std::error_code ec;
 #if defined(__APPLE__)
   uint32_t size = 0;
@@ -65,15 +66,16 @@ std::filesystem::path executable_dir() {
   std::string buf(size, '\0');
   if (_NSGetExecutablePath(buf.data(), &size) != 0)
     return {};
-  auto exe = std::filesystem::canonical(buf.c_str(), ec);
+  auto exe = fs::canonical(buf.c_str(), ec);
 #elif defined(_WIN32)
-  char buf[MAX_PATH];
-  DWORD n = GetModuleFileNameA(nullptr, buf, MAX_PATH);
+  // Wide: ANSI-unspellable dirs work.
+  wchar_t buf[MAX_PATH];
+  DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
   if (n == 0 || n == MAX_PATH)
     return {};
-  auto exe = std::filesystem::canonical(std::string(buf, n), ec);
+  auto exe = fs::canonical(fs::path(std::wstring(buf, n)), ec);
 #else
-  auto exe = std::filesystem::canonical("/proc/self/exe", ec);
+  auto exe = fs::canonical("/proc/self/exe", ec);
 #endif
   if (ec)
     return {};
@@ -86,8 +88,7 @@ std::filesystem::path executable_dir() {
 // "/", so a bundled app could never find its own resources -- the API failed
 // in exactly the case it exists for. CWD stays as the last resort so running
 // from a build tree keeps working.
-std::filesystem::path resolve_resource_root(const std::string &root_folder) {
-  namespace fs = std::filesystem;
+fs::path resolve_resource_root(const std::string &root_folder) {
   std::error_code ec;
   const fs::path exe = executable_dir();
   if (!exe.empty()) {
@@ -114,14 +115,14 @@ std::filesystem::path resolve_resource_root(const std::string &root_folder) {
 #endif // !__EMSCRIPTEN__
 
 namespace {
-std::filesystem::path e2e_tmp_base() {
+fs::path e2e_tmp_base() {
   const char *env = std::getenv("E2E_TMPDIR");
-  return env && env[0] ? std::filesystem::path(env) : std::filesystem::path{};
+  return env && env[0] ? fs::path(env) : fs::path{};
 }
 }
 
 namespace {
-std::pair<std::filesystem::path, std::filesystem::path>
+std::pair<fs::path, fs::path>
 default_roots(const std::string &game_name) {
   if (files::active_test_roots)
     return {files::active_test_roots->save, files::active_test_roots->config};
@@ -297,7 +298,7 @@ files::TestRoots::TestRoots() {
   std::random_device rd;
   for (int attempt = 0; attempt < 100 && root.empty(); ++attempt) {
     fs::path candidate =
-        base / std::format("afterhours-test-{:08x}{:08x}", rd(), rd());
+        base / format_text("afterhours-test-{:08x}{:08x}", rd(), rd());
     if (fs::create_directory(candidate, ec))
       root = candidate;
   }
@@ -343,7 +344,6 @@ files::TestRoots::~TestRoots() {
 }
 
 void files::chdir_to_resource_root(const std::string &root_folder) {
-  namespace fs = std::filesystem;
   std::error_code ec;
   if (fs::is_directory(fs::current_path(ec) / root_folder, ec))
     return;
@@ -356,7 +356,11 @@ void files::chdir_to_resource_root(const std::string &root_folder) {
     return;
   if (!fs::is_directory(exe / root_folder, ec))
     return;
-  if (chdir(exe.string().c_str()) != 0)
+#if defined(_WIN32)
+  if (_wchdir(exe.c_str()) != 0)
+#else
+  if (chdir(exe.c_str()) != 0)
+#endif
     log_warn("chdir_to_resource_root: chdir(%s) failed", exe.string().c_str());
 #endif
 }
@@ -456,9 +460,17 @@ bool files::reveal(const fs::path &path) {
       cmdline += c == '"' ? std::string("\\\"") : std::string(1, c);
     cmdline += '"';
   }
-  STARTUPINFOA si{};
+  // CreateProcessA would lose path.
+  std::wstring wide(cmdline.size() + 1, L'\0');
+  const int wide_size = ::MultiByteToWideChar(
+      CP_UTF8, 0, cmdline.data(), static_cast<int>(cmdline.size()),
+      wide.data(), static_cast<int>(wide.size()));
+  if (wide_size <= 0)
+    return false;
+  wide.resize(static_cast<size_t>(wide_size));
+  STARTUPINFOW si{};
   PROCESS_INFORMATION pi{};
-  if (!::CreateProcessA(nullptr, cmdline.data(), nullptr, nullptr, FALSE, 0,
+  if (!::CreateProcessW(nullptr, wide.data(), nullptr, nullptr, FALSE, 0,
                         nullptr, nullptr, &si, &pi))
     return false;
   ::WaitForSingleObject(pi.hProcess, INFINITE);

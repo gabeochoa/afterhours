@@ -3,11 +3,12 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <fstream>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "file_system.h"
 
 namespace afterhours::font_coverage {
 
@@ -138,16 +139,11 @@ inline bool parse_cmap(const unsigned char *d, size_t n, Ranges &out) {
 inline bool read_file(const char *file, std::vector<unsigned char> &bytes) {
   if (!file)
     return false;
-  std::ifstream in(file, std::ios::binary | std::ios::ate);
-  if (!in)
+  const auto read = read_whole_file(fs::path(file));
+  if (!read || read->empty())
     return false;
-  const std::streamsize size = in.tellg();
-  if (size <= 0)
-    return false;
-  bytes.resize(static_cast<size_t>(size));
-  in.seekg(0);
-  return static_cast<bool>(
-      in.read(reinterpret_cast<char *>(bytes.data()), size));
+  bytes.assign(read->begin(), read->end());
+  return true;
 }
 
 inline bool parse_file(const char *file, Ranges &out) {

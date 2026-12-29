@@ -1,6 +1,5 @@
 #pragma once
 
-#include <iostream>
 #include <limits>
 #include <map>
 #include <set>
@@ -18,14 +17,10 @@
 #include "entity_management.h"
 #include "selectable_text.h"
 #include "text_measure.h"
-#include "fmt/format.h"
+#include "../../format_text.h"
 #include "theme.h"
 #include "ui_collection.h"
-#if __has_include(<magic_enum/magic_enum.hpp>)
-#include <magic_enum/magic_enum.hpp>
-#else
-#include "../../../vendor/magic_enum/magic_enum.hpp"
-#endif
+#include "../../enum_reflection.h"
 
 namespace afterhours {
 
@@ -257,14 +252,13 @@ template <typename InputAction>
 struct BeginUIContextManager : System<UIContext<InputAction>> {
   using InputBits = UIContext<InputAction>::InputBitset;
 
-  // TODO this should live inside input_system
-  // but then it would require magic_enum as a dependency
+  // TODO: live in input_system.
   InputBits inputs_as_bits(const std::vector<input::ActionDone> &inputs) const {
     InputBits output;
     for (auto &input : inputs) {
       if (input.amount_pressed <= 0.f)
         continue;
-      output[magic_enum::enum_index<InputAction>(
+      output[enum_index<InputAction>(
                  static_cast<InputAction>(input.action))
                  .value()] = true;
     }
@@ -351,51 +345,43 @@ static RectangleType get_final_rect(const Entity &entity,
 
 static void print_debug_autolayout_tree(Entity &entity, UIComponent &cmp,
                                         size_t tab = 0) {
-  for (size_t i = 0; i < tab; i++)
-    std::cout << "  ";
-
-  std::cout << "ID:" << cmp.id << " ";
-
+  // {:g} keeps tree spelling.
+  std::string out(tab * 2, ' ');
+  out += format_text("ID:{} ", cmp.id);
   if (entity.has<UIComponentDebug>())
-    std::cout << "[" << entity.get<UIComponentDebug>().name() << "] ";
-
-  std::cout << "Rect(" << cmp.rect().x << "," << cmp.rect().y << " "
-            << cmp.rect().width << "x" << cmp.rect().height << ") ";
+    out += "[" + entity.get<UIComponentDebug>().name() + "] ";
+  const RectangleType rect = cmp.rect();
+  out += format_text("Rect({:g},{:g} {:g}x{:g}) ", rect.x, rect.y, rect.width,
+                     rect.height);
 
   // Show translate offset and final position when modifiers are present
   if (entity.has<HasUIModifiers>()) {
     auto &mods = entity.get<HasUIModifiers>();
     if (mods.translate_x != 0.f || mods.translate_y != 0.f) {
-      auto final_r = get_final_rect(entity, cmp);
-      std::cout << "Translate(" << mods.translate_x << "," << mods.translate_y
-                << ") ";
-      std::cout << "FinalPos(" << final_r.x << "," << final_r.y << ") ";
+      const auto final_r = get_final_rect(entity, cmp);
+      out += format_text("Translate({:g},{:g}) FinalPos({:g},{:g}) ",
+                         mods.translate_x, mods.translate_y, final_r.x,
+                         final_r.y);
     }
   }
 
-  std::cout << "Computed(" << cmp.computed[Axis::X] << "x"
-            << cmp.computed[Axis::Y] << ") ";
-
-  std::cout << "RelPos(" << cmp.computed_rel[Axis::X] << ","
-            << cmp.computed_rel[Axis::Y] << ") ";
-
-  std::cout << "Padding(" << cmp.computed_padd[Axis::left] << ","
-            << cmp.computed_padd[Axis::top] << ","
-            << cmp.computed_padd[Axis::right] << ","
-            << cmp.computed_padd[Axis::bottom] << ") ";
-
-  std::cout << "Margin(" << cmp.computed_margin[Axis::left] << ","
-            << cmp.computed_margin[Axis::top] << ","
-            << cmp.computed_margin[Axis::right] << ","
-            << cmp.computed_margin[Axis::bottom] << ") ";
-
-  std::cout << "Desired(" << cmp.desired[Axis::X] << "," << cmp.desired[Axis::Y]
-            << ") ";
-
+  out += format_text("Computed({:g}x{:g}) RelPos({:g},{:g}) "
+                     "Padding({:g},{:g},{:g},{:g}) "
+                     "Margin({:g},{:g},{:g},{:g}) ",
+                     cmp.computed[Axis::X], cmp.computed[Axis::Y],
+                     cmp.computed_rel[Axis::X], cmp.computed_rel[Axis::Y],
+                     cmp.computed_padd[Axis::left], cmp.computed_padd[Axis::top],
+                     cmp.computed_padd[Axis::right],
+                     cmp.computed_padd[Axis::bottom],
+                     cmp.computed_margin[Axis::left],
+                     cmp.computed_margin[Axis::top],
+                     cmp.computed_margin[Axis::right],
+                     cmp.computed_margin[Axis::bottom]);
+  out += "Desired(" + to_string(cmp.desired[Axis::X]) + "," +
+         to_string(cmp.desired[Axis::Y]) + ") ";
   if (cmp.absolute)
-    std::cout << "[ABS] ";
-
-  std::cout << std::endl;
+    out += "[ABS] ";
+  std::fprintf(stdout, "%s\n", out.c_str());
 
   for (EntityID child_id : cmp.children) {
     print_debug_autolayout_tree(AutoLayout::to_ent_static(child_id),
@@ -1081,7 +1067,7 @@ struct InputExclusivitySystem
     if (!component.was_rendered_to_screen)
       return;
     EntityID eid = entity.id;
-    std::string gate_name = fmt::format("input_exclusivity_{}", eid);
+    std::string gate_name = format_text("input_exclusivity_{}", eid);
     context->add_input_gate(gate_name, [eid](EntityID id) {
       if (id == static_cast<EntityID>(-1))
         return true;
@@ -1370,7 +1356,7 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
         context->clear_text_selection();
     }
 
-    if constexpr (magic_enum::enum_contains<InputAction>("TextCopy")) {
+    if constexpr (requires { InputAction::TextCopy; }) {
       if (context->has_selection() && context->pressed(InputAction::TextCopy))
         clipboard::set_text(context->selected_text());
     }
@@ -2057,7 +2043,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
   virtual ~HandleDragGroupsPostLayout() {}
 
   bool cancel_requested(UIContext<InputAction> &ctx) {
-    if constexpr (magic_enum::enum_contains<InputAction>("MenuBack"))
+    if constexpr (requires { InputAction::MenuBack; })
       return ctx.pressed(InputAction::MenuBack);
     return false;
   }

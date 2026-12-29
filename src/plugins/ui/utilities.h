@@ -1,11 +1,7 @@
 #pragma once
 
 #include <string>
-#if __has_include(<magic_enum/magic_enum.hpp>)
-#include <magic_enum/magic_enum.hpp>
-#else
-#include "../../../vendor/magic_enum/magic_enum.hpp"
-#endif
+#include "../../enum_reflection.h"
 
 #include "text_cache.h"
 #include "../../developer.h"
@@ -79,7 +75,7 @@ constexpr static InputValidationMode validation_mode =
     do {                                                                    \
         if constexpr (validation_mode == InputValidationMode::None) {       \
             /* Validation disabled - skip */                                \
-        } else if constexpr (!magic_enum::enum_contains<enum_name>(name)) { \
+        } else if constexpr (!::afterhours::enum_contains<enum_name>(name)) { \
             if constexpr (validation_mode == InputValidationMode::Assert) { \
                 static_assert(false, "InputAction missing value '" name     \
                                      "'. Input used to " reason);           \
@@ -497,7 +493,7 @@ static input::ProvidesInputMapping::GameMapping default_keymap() {
     input::ProvidesInputMapping::GameMapping mapping;
 
     auto bind = [&mapping](std::string_view name, input::ValidInputs inputs) {
-        if (auto value = magic_enum::enum_cast<InputAction>(name))
+        if (auto value = enum_from_name<InputAction>(name))
             mapping[static_cast<int>(*value)] = std::move(inputs);
     };
 

@@ -9,8 +9,7 @@
 //   roundness  = 0.5
 //   click_activation_mode = Press
 //
-// Colors are driven off Theme::Usage rather than a hand-written list, so a
-// usage added to the enum is serialized without touching this file. The
+// Colors use Theme::USAGE_NAMES; the
 // scalars use member-pointer tables for the same reason: the field list is
 // written once and both save and load read it.
 //
@@ -21,16 +20,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <filesystem>
-#include <fstream>
 #include <limits>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "../../core/system.h"
+#include "../../format_text.h"
 #include "../../number_parse.h"
 #include "../files.h"
 #include "theme.h"
@@ -93,11 +90,13 @@ inline std::string to_snake(std::string_view camel) {
 }
 
 // Enum value whose name matches `text` ignoring case/underscores.
-template <typename E> std::optional<E> enum_from(std::string_view text) {
+template <typename E, size_t N>
+std::optional<E> enum_from(const enum_table::Entry<E> (&table)[N],
+                           std::string_view text) {
   const std::string want = normalize(text);
-  for (E value : magic_enum::enum_values<E>())
-    if (normalize(magic_enum::enum_name(value)) == want)
-      return value;
+  for (const auto &entry : table)
+    if (normalize(entry.name) == want)
+      return entry.value;
   return std::nullopt;
 }
 
@@ -231,7 +230,7 @@ inline ApplyResult read_into(std::string_view text, Theme &theme) {
     };
 
     // Colors, keyed by Theme::Usage name.
-    if (auto usage = enum_from<Theme::Usage>(key);
+    if (auto usage = enum_from(Theme::USAGE_NAMES, key);
         usage && Theme::is_valid(*usage)) {
       if (auto color = parse_color(value)) {
         theme.set_color(*usage, *color);
@@ -263,7 +262,7 @@ inline ApplyResult read_into(std::string_view text, Theme &theme) {
       continue;
 
     if (key_norm == normalize("click_activation_mode")) {
-      if (auto mode = enum_from<ClickActivationMode>(value)) {
+      if (auto mode = enum_from(CLICK_ACTIVATION_MODE_NAMES, value)) {
         theme.click_activation_mode = *mode;
         result.applied++;
       } else {
@@ -272,7 +271,7 @@ inline ApplyResult read_into(std::string_view text, Theme &theme) {
       continue;
     }
     if (key_norm == normalize("highlight_mode")) {
-      if (auto mode = enum_from<HighlightMode>(value)) {
+      if (auto mode = enum_from(HIGHLIGHT_MODE_NAMES, value)) {
         theme.highlight_mode = *mode;
         result.applied++;
       } else {
@@ -293,36 +292,36 @@ inline ApplyResult read_into(std::string_view text, Theme &theme) {
 // ---------------------------------------------------------------------------
 
 inline std::string to_string(const Theme &theme) {
-  std::ostringstream out;
-  out << "# afterhours theme\n\n";
+  std::string out = "# afterhours theme\n\n";
 
-  for (Theme::Usage usage : magic_enum::enum_values<Theme::Usage>()) {
-    if (!Theme::is_valid(usage))
+  for (const auto &entry : Theme::USAGE_NAMES) {
+    if (!Theme::is_valid(entry.value))
       continue; // Custom/Default/None are markers, not colors.
-    out << to_snake(magic_enum::enum_name(usage)) << " = "
-        << format_color(theme.color_ref(usage)) << "\n";
+    out += to_snake(entry.name) + " = " +
+           format_color(theme.color_ref(entry.value)) + "\n";
   }
 
-  out << "\n";
+  out += "\n";
   for (const auto &[name, member, lo, hi] : float_fields) {
     (void)lo;
     (void)hi;
-    out << name << " = " << (theme.*member) << "\n";
+    // {:g}: profiles read each other.
+    out += format_text("{} = {:g}\n", name, theme.*member);
   }
 
-  out << "\nclick_activation_mode = "
-      << magic_enum::enum_name(theme.click_activation_mode) << "\n";
-  out << "highlight_mode = " << magic_enum::enum_name(theme.highlight_mode)
-      << "\n";
-
-  return out.str();
+  out += "\nclick_activation_mode = ";
+  out += click_activation_mode_name(theme.click_activation_mode);
+  out += "\nhighlight_mode = ";
+  out += highlight_mode_name(theme.highlight_mode);
+  out += "\n";
+  return out;
 }
 
 // ---------------------------------------------------------------------------
 // Files
 // ---------------------------------------------------------------------------
 
-inline bool save(const Theme &theme, const std::filesystem::path &path) {
+inline bool save(const Theme &theme, const fs::path &path) {
   if (!files::write_string_atomic(path, to_string(theme))) {
     log_error("could not write theme file: {}", path.string());
     return false;
@@ -334,7 +333,7 @@ inline bool save(const Theme &theme, const std::filesystem::path &path) {
 /// `primary` changes only that. std::nullopt means the file could not be read;
 /// a file that parsed with errors still returns the theme it managed to build,
 /// since dropping every good line over one typo is worse than a warning.
-inline std::optional<Theme> load(const std::filesystem::path &path,
+inline std::optional<Theme> load(const fs::path &path,
                                  Theme base = Theme{}) {
   const auto text = files::read_string(path);
   if (!text) {
@@ -365,13 +364,13 @@ inline std::optional<Theme> load(const std::filesystem::path &path,
 /// leaving the last value stuck. The file this seeds is complete, so that only
 /// comes up if you delete lines yourself.
 struct HotReloadTheme : System<> {
-  std::filesystem::path path;
+  fs::path path;
   float poll_seconds;
   float elapsed;
-  std::filesystem::file_time_type stamp{};
+  fs::file_time_type stamp{};
   bool tried_seed = false;
 
-  explicit HotReloadTheme(std::filesystem::path file, float poll = 0.25f)
+  explicit HotReloadTheme(fs::path file, float poll = 0.25f)
       : path(std::move(file)), poll_seconds(poll),
         // Start due, so an existing file is picked up on the first frame.
         elapsed(poll) {}
@@ -385,7 +384,7 @@ struct HotReloadTheme : System<> {
     elapsed = 0.f;
 
     std::error_code ec;
-    const auto modified = std::filesystem::last_write_time(path, ec);
+    const auto modified = fs::last_write_time(path, ec);
     if (ec) {
       // No file yet: write the live theme out once so there is something to
       // edit, rather than making the user learn the format from the source.

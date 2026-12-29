@@ -1,6 +1,9 @@
 #pragma once
 
+#ifndef AFTER_HOURS_LITE_RUNTIME
 #include <chrono>
+#endif
+// CV declares duration.
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>

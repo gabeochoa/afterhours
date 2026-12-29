@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../format_text.h"
+
 // ============================================================
 // UI Validation Plugin
 // ============================================================
@@ -83,7 +85,7 @@ struct ValidateMinTouchTarget : System<> {
       if (rect.width >= config.min_touch_target_size &&
           rect.height >= config.min_touch_target_size)
         continue;
-      const auto message = fmt::format("Clickable area {}x{} is below {}x{}",
+      const auto message = format_text("Clickable area {}x{} is below {}x{}",
           rect.width, rect.height, config.min_touch_target_size,
           config.min_touch_target_size);
       report_violation(config, "MinTouchTarget", message, entity.id);
@@ -659,7 +661,7 @@ struct ValidateCornerRadiusScale : System<AutoLayoutRoot, UIComponent> {
     if (ent.has<UIComponentDebug>())
       name_hint = " [" + ent.get<UIComponentDebug>().name() + "]";
 
-    std::string msg = fmt::format(
+    std::string msg = format_text(
         "Corner radius resolved to {:.0f}px on a {:.0f}x{:.0f} "
         "element{}. roundness {:.2f} is a fraction of the short side, so "
         "it grows with the element. Say with_corner_radius(px), or "

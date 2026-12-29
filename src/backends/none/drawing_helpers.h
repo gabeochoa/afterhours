@@ -1,5 +1,7 @@
 
 #pragma once
+
+#include "../../file_system.h"
 #include "../../render_capture.h"
 
 #include "../../blend.h"
@@ -7,7 +9,6 @@
 #include <algorithm>
 #include <bitset>
 #include <cstdint>
-#include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
@@ -413,7 +414,7 @@ inline void draw_texture_pro(TextureType, RectangleType, RectangleType,
 }
 
 inline bool capture_render_texture(const graphics::RenderTextureType &,
-                                   const std::filesystem::path &) {
+                                   const fs::path &) {
   log_error("@notimplemented capture_render_texture");
   return false;
 }

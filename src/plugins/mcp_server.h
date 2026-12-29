@@ -1,5 +1,9 @@
 #pragma once
 
+#if defined(AFTER_HOURS_LITE_RUNTIME) && defined(AFTER_HOURS_ENABLE_MCP)
+#error "the MCP server is not in the lite runtime profile: it reads untrusted JSON into game handlers and owns sockets and threads. See docs/lite-profile.md"
+#endif
+
 #ifdef AFTER_HOURS_ENABLE_MCP
 
 #include <algorithm>

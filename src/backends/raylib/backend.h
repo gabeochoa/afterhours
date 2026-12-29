@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "../../file_system.h"
+
 #ifdef AFTER_HOURS_USE_RAYLIB
 
 #include "../../file_drop.h"
@@ -145,7 +147,7 @@ inline void raylib_end_frame() {
       storage());
 }
 
-inline bool raylib_capture_frame(const std::filesystem::path &path) {
+inline bool raylib_capture_frame(const fs::path &path) {
   return std::visit(
       [&path](auto &backend) -> bool {
         using T = std::decay_t<decltype(backend)>;
@@ -228,7 +230,7 @@ inline bool raylib_resize_render_target(int logical_w, int logical_h,
       storage());
 }
 
-inline bool raylib_capture_presented_frame(const std::filesystem::path &path,
+inline bool raylib_capture_presented_frame(const fs::path &path,
                                            int window_w, int window_h) {
   RenderTextureType &rt = raylib_get_render_texture();
   if (rt.id == 0 || window_w <= 0 || window_h <= 0)
@@ -787,7 +789,8 @@ struct RaylibPlatformAPI {
 inline void route_backend_logs(
     LogSeverity min_level = LogSeverity::LOG_INFO,
     std::function<bool(LogSeverity, std::string_view)> filter = {}) {
-#if defined(AFTER_HOURS_HAS_FORMAT) && AFTER_HOURS_HAS_FORMAT &&               \
+#if ((defined(AFTER_HOURS_HAS_FORMAT) && AFTER_HOURS_HAS_FORMAT) ||           \
+     defined(AFTER_HOURS_LITE_RUNTIME)) &&                                     \
     !defined(AFTER_HOURS_LEAN_LOGGING) && !defined(AFTER_HOURS_REPLACE_LOGGING)
   {
     std::lock_guard<std::mutex> lock(backend_log_detail::route_mutex());
@@ -804,7 +807,8 @@ inline void route_backend_logs(
 }
 
 inline void clear_backend_log_route() {
-#if defined(AFTER_HOURS_HAS_FORMAT) && AFTER_HOURS_HAS_FORMAT &&               \
+#if ((defined(AFTER_HOURS_HAS_FORMAT) && AFTER_HOURS_HAS_FORMAT) ||           \
+     defined(AFTER_HOURS_LITE_RUNTIME)) &&                                     \
     !defined(AFTER_HOURS_LEAN_LOGGING) && !defined(AFTER_HOURS_REPLACE_LOGGING)
   int restore_level = raylib::LOG_INFO;
   {

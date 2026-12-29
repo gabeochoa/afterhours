@@ -1,6 +1,6 @@
 #pragma once
 
-#include <format>
+#include "../../format_text.h"
 #include <source_location>
 
 // TODO: Consider using C++20 concepts for type constraints in this plugin.
@@ -15,11 +15,7 @@
 #include <bitset>
 #include <cmath>
 #include <functional>
-#if __has_include(<magic_enum/magic_enum.hpp>)
-#include <magic_enum/magic_enum.hpp>
-#else
-#include "../../../vendor/magic_enum/magic_enum.hpp"
-#endif
+#include "../../enum_reflection.h"
 #include <set>
 #include <string_view>
 #include <vector>
@@ -77,6 +73,44 @@ enum struct DefaultAction {
   TextWordLeft,
   TextWordRight,
 };
+
+}
+
+// Adding action means adding here.
+template <> struct enum_table_for<ui::DefaultAction> {
+  static constexpr enum_table::Entry<ui::DefaultAction> values[] = {
+      {ui::DefaultAction::None, "None"},
+      {ui::DefaultAction::WidgetMod, "WidgetMod"},
+      {ui::DefaultAction::WidgetNext, "WidgetNext"},
+      {ui::DefaultAction::WidgetBack, "WidgetBack"},
+      {ui::DefaultAction::WidgetPress, "WidgetPress"},
+      {ui::DefaultAction::WidgetLeft, "WidgetLeft"},
+      {ui::DefaultAction::WidgetRight, "WidgetRight"},
+      {ui::DefaultAction::WidgetUp, "WidgetUp"},
+      {ui::DefaultAction::WidgetDown, "WidgetDown"},
+      {ui::DefaultAction::MenuBack, "MenuBack"},
+      {ui::DefaultAction::TextBackspace, "TextBackspace"},
+      {ui::DefaultAction::TextCopy, "TextCopy"},
+      {ui::DefaultAction::TextCut, "TextCut"},
+      {ui::DefaultAction::TextDelete, "TextDelete"},
+      {ui::DefaultAction::TextDeleteWordBack, "TextDeleteWordBack"},
+      {ui::DefaultAction::TextDeleteWordForward, "TextDeleteWordForward"},
+      {ui::DefaultAction::TextDeleteLineBack, "TextDeleteLineBack"},
+      {ui::DefaultAction::TextDeleteLineForward, "TextDeleteLineForward"},
+      {ui::DefaultAction::TextEnd, "TextEnd"},
+      {ui::DefaultAction::TextHome, "TextHome"},
+      {ui::DefaultAction::TextPaste, "TextPaste"},
+      {ui::DefaultAction::TextRedo, "TextRedo"},
+      {ui::DefaultAction::TextSelectAll, "TextSelectAll"},
+      {ui::DefaultAction::TextSelectLeft, "TextSelectLeft"},
+      {ui::DefaultAction::TextSelectRight, "TextSelectRight"},
+      {ui::DefaultAction::TextUndo, "TextUndo"},
+      {ui::DefaultAction::TextWordLeft, "TextWordLeft"},
+      {ui::DefaultAction::TextWordRight, "TextWordRight"},
+  };
+};
+
+namespace ui {
 
 static inline bool is_mouse_inside(const input::MousePosition &mouse_pos,
                                    const RectangleType &rect) {
@@ -152,7 +186,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   using value_type = InputAction;
 
   // TODO move to input system
-  using InputBitset = std::bitset<magic_enum::enum_count<InputAction>()>;
+  using InputBitset = std::bitset<enum_count<InputAction>()>;
 
   EntityID ROOT = -1;
   EntityID FAKE = -2;
@@ -417,7 +451,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       return std::string(src) + " (never set)";
     const std::string path = focus_set_file;
     const size_t slash = path.find_last_of('/');
-    return std::format("{} at {}:{}", src,
+    return format_text("{} at {}:{}", src,
                        slash == std::string::npos ? path
                                                   : path.substr(slash + 1),
                        focus_set_line);
@@ -558,11 +592,11 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   }
 
   bool pressed_forward_navigation() {
-    if constexpr (magic_enum::enum_contains<InputAction>("WidgetNext")) {
+    if constexpr (requires { InputAction::WidgetNext; }) {
       if (pressed(InputAction::WidgetNext))
         return true;
     }
-    if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown")) {
+    if constexpr (requires { InputAction::WidgetDown; }) {
       if (theme.arrows_tab && pressed(InputAction::WidgetDown))
         return true;
     }
@@ -625,17 +659,17 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   [[nodiscard]] bool pressed_or_repeat(const InputAction &name) {
     if (pressed(name)) return true;
-    size_t idx = magic_enum::enum_index<InputAction>(name).value();
+    size_t idx = enum_index<InputAction>(name).value();
     bool a = all_actions_repeat[idx];
     if (a) all_actions_repeat[idx] = false;
     return a;
   }
 
   [[nodiscard]] bool is_held_down(const InputAction &name) {
-    bool a = all_actions[magic_enum::enum_index<InputAction>(name).value()];
+    bool a = all_actions[enum_index<InputAction>(name).value()];
     if (a) {
       // ui::sounds::select();
-      all_actions[magic_enum::enum_index<InputAction>(name).value()] = false;
+      all_actions[enum_index<InputAction>(name).value()] = false;
     }
     return a;
   }
@@ -654,7 +688,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
           e.template get<HasShortcuts>().dispatch(wanted, e)) {
         last_action = InputAction::None;
         last_action_modifiers = 0;
-        const auto idx = magic_enum::enum_index<InputAction>(action);
+        const auto idx = enum_index<InputAction>(action);
         if (idx.has_value()) {
           all_actions.reset(idx.value());
           all_actions_repeat.reset(idx.value());
@@ -784,23 +818,23 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       const bool arrows_navigate =
           theme.arrows_tab && !focused_consumes_directional_input();
       bool forward = false, backward = false;
-      if constexpr (magic_enum::enum_contains<InputAction>("WidgetNext")) {
+      if constexpr (requires { InputAction::WidgetNext; }) {
         forward = pressed(InputAction::WidgetNext);
-        if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown")) {
+        if constexpr (requires { InputAction::WidgetDown; }) {
           if (arrows_navigate && pressed(InputAction::WidgetDown))
             forward = true;
         }
       }
-      if constexpr (magic_enum::enum_contains<InputAction>("WidgetBack")) {
+      if constexpr (requires { InputAction::WidgetBack; }) {
         backward = pressed(InputAction::WidgetBack);
-        if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp")) {
+        if constexpr (requires { InputAction::WidgetUp; }) {
           if (arrows_navigate && pressed(InputAction::WidgetUp))
             backward = true;
         }
       }
       if (forward) {
         bool reverse = false;
-        if constexpr (magic_enum::enum_contains<InputAction>("WidgetMod")) {
+        if constexpr (requires { InputAction::WidgetMod; }) {
           reverse = is_held_down(InputAction::WidgetMod);
         }
         move_focus(reverse ? -1 : 1);

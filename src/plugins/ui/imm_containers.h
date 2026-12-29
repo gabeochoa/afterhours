@@ -3,8 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
-#include <chrono>
-#include <fstream>
 #include <string>
 #include <utility>
 
@@ -16,7 +14,7 @@
 #include "element_result.h"
 #include "measure_config.h"
 #include "entity_management.h"
-#include "fmt/format.h"
+#include "../../format_text.h"
 #include "rendering.h"
 #include "rounded_corners.h"
 
@@ -107,7 +105,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     EntityID id = entity.get<UIComponent>().children[trigger_child_index];
     Entity &trigger = UICollectionHolder::getEntityForIDEnforce(id);
     trigger.get<ui::HasLabel>().label =
-        fmt::format("{}{}", std::string(options[opt]),
+        format_text("{}{}", std::string(options[opt]),
                     config.dropdown_closed_indicator.value_or(
                         ComponentConfig::DEFAULT_DROPDOWN_CLOSED));
     ctx.set_focus(trigger.id);
@@ -119,7 +117,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   auto drop_open = config.dropdown_open_indicator.value_or(
       ComponentConfig::DEFAULT_DROPDOWN_OPEN);
   auto drop_arrow_icon = dropdownState.on ? drop_open : drop_closed;
-  auto main_button_label = fmt::format("{}{}", current_option, drop_arrow_icon);
+  auto main_button_label = format_text("{}{}", current_option, drop_arrow_icon);
   // TODO hot sibling summary: previously, when a label was present to the
   // left of the dropdown button, we passed that label entity id as a "hot
   // sibling" to the main button so hovering/focusing the button would
@@ -196,7 +194,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
       if (button(
               ctx, mk(options_tray.ent(), i),
               ComponentConfig::inherit_from(config,
-                                            fmt::format("dropdown_opt_{}", i))
+                                            format_text("dropdown_opt_{}", i))
                   .with_size(ComponentSize{percent(1.0f), pixels(row_height)})
                   .with_label(std::string(options[i])))) {
         on_option_click(entity, i);
@@ -432,7 +430,7 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
     // bar has room — short-label bars still look evenly split, long-label bars
     // grow tabs to fit instead of truncating.
     auto tab_config =
-        ComponentConfig::inherit_from(config, fmt::format("tab_{}", i))
+        ComponentConfig::inherit_from(config, format_text("tab_{}", i))
             .with_size(ComponentSize{expand(), config.size.y_axis})
             .with_label(std::string(label))
             .with_custom_background(tab_bg)
@@ -548,7 +546,7 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
     bool is_selected = (i == current);
     auto segment_config =
         ComponentConfig::inherit_from(
-            config, fmt::format("segmented_control_segment_{}", i))
+            config, format_text("segmented_control_segment_{}", i))
             .with_size(ComponentSize{expand(), segment_height})
             .with_label(std::string(labels[i]))
             .with_custom_background(is_selected ? ctx.theme.surface

@@ -1,4 +1,3 @@
-
 #pragma once
 #include <algorithm>
 #include <array>
@@ -8,7 +7,6 @@
 #include <algorithm>
 #include <map>
 #include <variant>
-#include "../../vendor/magic_enum/magic_enum.hpp"
 
 #include "../core/base_component.h"
 #include "../core/entity_query.h"
@@ -16,6 +14,7 @@
 #include "wheel_delta.h"
 #include "../core/system.h"
 #include "../developer.h"
+#include "../enum_table.h"
 #include "../drawing_helpers.h"
 #include "../gestures_macos.h"
 #include "window_manager.h"
@@ -342,6 +341,32 @@ struct input : developer::Plugin {
         log_info("Loaded gamepad mappings ({} entries)", result);
     }
 
+   private:
+    // New button answers empty.
+    static std::string gamepad_button_name(const GamepadButton input) {
+        static constexpr enum_table::Entry<GamepadButton> table[] = {
+            {raylib::GAMEPAD_BUTTON_UNKNOWN, "GAMEPAD_BUTTON_UNKNOWN"},
+            {raylib::GAMEPAD_BUTTON_LEFT_FACE_UP, "GAMEPAD_BUTTON_LEFT_FACE_UP"},
+            {raylib::GAMEPAD_BUTTON_LEFT_FACE_RIGHT, "GAMEPAD_BUTTON_LEFT_FACE_RIGHT"},
+            {raylib::GAMEPAD_BUTTON_LEFT_FACE_DOWN, "GAMEPAD_BUTTON_LEFT_FACE_DOWN"},
+            {raylib::GAMEPAD_BUTTON_LEFT_FACE_LEFT, "GAMEPAD_BUTTON_LEFT_FACE_LEFT"},
+            {raylib::GAMEPAD_BUTTON_RIGHT_FACE_UP, "GAMEPAD_BUTTON_RIGHT_FACE_UP"},
+            {raylib::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT, "GAMEPAD_BUTTON_RIGHT_FACE_RIGHT"},
+            {raylib::GAMEPAD_BUTTON_RIGHT_FACE_DOWN, "GAMEPAD_BUTTON_RIGHT_FACE_DOWN"},
+            {raylib::GAMEPAD_BUTTON_RIGHT_FACE_LEFT, "GAMEPAD_BUTTON_RIGHT_FACE_LEFT"},
+            {raylib::GAMEPAD_BUTTON_LEFT_TRIGGER_1, "GAMEPAD_BUTTON_LEFT_TRIGGER_1"},
+            {raylib::GAMEPAD_BUTTON_LEFT_TRIGGER_2, "GAMEPAD_BUTTON_LEFT_TRIGGER_2"},
+            {raylib::GAMEPAD_BUTTON_RIGHT_TRIGGER_1, "GAMEPAD_BUTTON_RIGHT_TRIGGER_1"},
+            {raylib::GAMEPAD_BUTTON_RIGHT_TRIGGER_2, "GAMEPAD_BUTTON_RIGHT_TRIGGER_2"},
+            {raylib::GAMEPAD_BUTTON_MIDDLE_LEFT, "GAMEPAD_BUTTON_MIDDLE_LEFT"},
+            {raylib::GAMEPAD_BUTTON_MIDDLE, "GAMEPAD_BUTTON_MIDDLE"},
+            {raylib::GAMEPAD_BUTTON_MIDDLE_RIGHT, "GAMEPAD_BUTTON_MIDDLE_RIGHT"},
+            {raylib::GAMEPAD_BUTTON_LEFT_THUMB, "GAMEPAD_BUTTON_LEFT_THUMB"},
+            {raylib::GAMEPAD_BUTTON_RIGHT_THUMB, "GAMEPAD_BUTTON_RIGHT_THUMB"}};
+        return std::string(enum_table::name_of(table, input));
+    }
+
+   public:
     static std::string name_for_button(const GamepadButton input) {
         switch (input) {
             case raylib::GAMEPAD_BUTTON_LEFT_FACE_UP:
@@ -367,7 +392,7 @@ struct input : developer::Plugin {
             case raylib::GAMEPAD_BUTTON_MIDDLE_RIGHT:
                 return "Start";
             default:
-                return std::string(magic_enum::enum_name(input));
+                return gamepad_button_name(input);
         }
     }
 
@@ -402,8 +427,8 @@ struct input : developer::Plugin {
                 return "xbox_button_menu";
             default:
                 log_warn("Missing icon for button {}",
-                         magic_enum::enum_name(input));
-                return std::string(magic_enum::enum_name(input));
+                         gamepad_button_name(input));
+                return gamepad_button_name(input);
         }
     }
 

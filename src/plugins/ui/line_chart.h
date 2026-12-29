@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../format_text.h"
+
 #include "../charts.h"
 #include "imm_components.h"
 
@@ -82,12 +84,12 @@ inline ElementResult line_chart(HasUIContext auto &ctx, EntityParent parent,
             draw_rectangle({std::min(a, b), plot.y, std::max(2.f, std::abs(b - a)), plot.height},
                            Color{90, 170, 240, 65});
         }
-        const auto high = fmt::format("{:.3g}", extent->max_y);
-        const auto low = fmt::format("{:.3g}", extent->min_y);
+        const auto high = format_text("{:.3g}", extent->max_y);
+        const auto low = format_text("{:.3g}", extent->min_y);
         draw_text(high.c_str(), rect.x + 4, plot.y, label_size, text_color);
         draw_text(low.c_str(), rect.x + 4, plot.y + plot.height - label_size, label_size, text_color);
-        const auto start = fmt::format("{:.3g}", extent->min_x);
-        const auto end = fmt::format("{:.3g}", extent->max_x);
+        const auto start = format_text("{:.3g}", extent->min_x);
+        const auto end = format_text("{:.3g}", extent->max_x);
         draw_text(start.c_str(), plot.x, plot.y + plot.height + 6, label_size, text_color);
         draw_text(end.c_str(), plot.x + plot.width - label_size * 3.5f, plot.y + plot.height + 6, label_size, text_color);
         float legend_x = plot.x;
@@ -114,7 +116,7 @@ inline ElementResult line_chart(HasUIContext auto &ctx, EntityParent parent,
             const auto point = line.points[*selected];
             const auto at = position(point);
             draw_circle(static_cast<int>(at.x), static_cast<int>(at.y), 4, line.color);
-            const auto label = fmt::format("{:.2f} {}", point.y, options.unit);
+            const auto label = format_text("{:.2f} {}", point.y, options.unit);
             draw_text(label.c_str(), std::clamp(at.x, plot.x, plot.x + std::max(0.f, plot.width - 100)),
                       std::max(plot.y, at.y - label_size - 6), label_size, text_color);
         }

@@ -5,10 +5,9 @@
 #include "../color.h"
 #include "../input_system.h"
 #include "components.h"
-#include "fmt/format.h"
+#include "../../format_text.h"
 #include "systems.h"
 #include "ui_core_components.h"
-#include <magic_enum/magic_enum.hpp>
 
 namespace afterhours {
 namespace ui {
@@ -68,12 +67,12 @@ struct LayoutInspector : SystemWithUIContext<> {
   std::string get_component_name(EntityID id) const {
     auto opt = UICollectionHolder::getEntityForID(id);
     if (!opt.has_value())
-      return fmt::format("entity_{}", id);
+      return format_text("entity_{}", id);
     Entity &ent = opt.asE();
     if (ent.has<UIComponentDebug>()) {
       return ent.get<UIComponentDebug>().name();
     }
-    return fmt::format("entity_{}", id);
+    return format_text("entity_{}", id);
   }
 
   std::string flex_direction_str(FlexDirection fd) const {
@@ -85,9 +84,65 @@ struct LayoutInspector : SystemWithUIContext<> {
     return "None";
   }
 
-  template <typename E> std::string enum_str(E value) const {
-    return std::string(magic_enum::enum_name(value));
+  // Switches: new enumerators warn.
+  std::string enum_str(JustifyContent value) const {
+    switch (value) {
+    case JustifyContent::FlexStart:
+      return "FlexStart";
+    case JustifyContent::FlexEnd:
+      return "FlexEnd";
+    case JustifyContent::Center:
+      return "Center";
+    case JustifyContent::SpaceBetween:
+      return "SpaceBetween";
+    case JustifyContent::SpaceAround:
+      return "SpaceAround";
+    }
+    return "";
   }
+
+  std::string enum_str(AlignItems value) const {
+    switch (value) {
+    case AlignItems::FlexStart:
+      return "FlexStart";
+    case AlignItems::FlexEnd:
+      return "FlexEnd";
+    case AlignItems::Center:
+      return "Center";
+    case AlignItems::Stretch:
+      return "Stretch";
+    case AlignItems::Baseline:
+      return "Baseline";
+    }
+    return "";
+  }
+
+  std::string enum_str(SelfAlign value) const {
+    switch (value) {
+    case SelfAlign::Auto:
+      return "Auto";
+    case SelfAlign::FlexStart:
+      return "FlexStart";
+    case SelfAlign::FlexEnd:
+      return "FlexEnd";
+    case SelfAlign::Center:
+      return "Center";
+    case SelfAlign::Baseline:
+      return "Baseline";
+    }
+    return "";
+  }
+
+  std::string enum_str(FlexWrap value) const {
+    switch (value) {
+    case FlexWrap::Wrap:
+      return "Wrap";
+    case FlexWrap::NoWrap:
+      return "NoWrap";
+    }
+    return "";
+  }
+
 
   void draw_panel_line(float &y, const std::string &label,
                        const std::string &value, Color value_color) const {
@@ -171,16 +226,16 @@ struct LayoutInspector : SystemWithUIContext<> {
 
     // Size
     draw_panel_header(y, "SIZE");
-    draw_panel_line(y, "Width:", fmt::format("{:.1f}px", cmp.width()),
+    draw_panel_line(y, "Width:", format_text("{:.1f}px", cmp.width()),
                     context->theme.font);
-    draw_panel_line(y, "Height:", fmt::format("{:.1f}px", cmp.height()),
+    draw_panel_line(y, "Height:", format_text("{:.1f}px", cmp.height()),
                     context->theme.font);
 
     // Position
     draw_panel_header(y, "POSITION");
-    draw_panel_line(y, "X:", fmt::format("{:.1f}", cmp.x()),
+    draw_panel_line(y, "X:", format_text("{:.1f}", cmp.x()),
                     context->theme.font);
-    draw_panel_line(y, "Y:", fmt::format("{:.1f}", cmp.y()),
+    draw_panel_line(y, "Y:", format_text("{:.1f}", cmp.y()),
                     context->theme.font);
 
     // Flex properties
@@ -202,14 +257,14 @@ struct LayoutInspector : SystemWithUIContext<> {
     // Spacing
     draw_panel_header(y, "SPACING");
     draw_panel_line(y, "Padding:",
-                    fmt::format("{:.0f} {:.0f} {:.0f} {:.0f}",
+                    format_text("{:.0f} {:.0f} {:.0f} {:.0f}",
                                 cmp.computed_padd[Axis::top],
                                 cmp.computed_padd[Axis::right],
                                 cmp.computed_padd[Axis::bottom],
                                 cmp.computed_padd[Axis::left]),
                     context->theme.font);
     draw_panel_line(y, "Margin:",
-                    fmt::format("{:.0f} {:.0f} {:.0f} {:.0f}",
+                    format_text("{:.0f} {:.0f} {:.0f} {:.0f}",
                                 cmp.computed_margin[Axis::top],
                                 cmp.computed_margin[Axis::right],
                                 cmp.computed_margin[Axis::bottom],

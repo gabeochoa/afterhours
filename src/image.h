@@ -5,14 +5,13 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <iterator>
 #include <optional>
 #include <span>
 #include <vector>
 
 #include "drawing_helpers.h"
+#include "file_system.h"
 #include "logging.h"
 
 #ifndef AFTER_HOURS_SOKOL
@@ -100,25 +99,27 @@ inline std::optional<Image> decode_image(std::span<const std::uint8_t> encoded,
   return image;
 }
 
-inline std::optional<ImageSize> image_size(const std::filesystem::path &path) {
+inline std::optional<ImageSize> image_size(const fs::path &path) {
+  std::FILE *file = open_binary_file(path);
   int w = 0, h = 0, comp = 0;
-  if (!stbi_info(path.string().c_str(), &w, &h, &comp)) {
+  const bool ok = file && stbi_info_from_file(file, &w, &h, &comp);
+  if (file)
+    std::fclose(file);
+  if (!ok) {
     log_warn("image_size: cannot read '{}'", path.string());
     return std::nullopt;
   }
   return ImageSize{w, h};
 }
 
-inline std::optional<Image> load_image(const std::filesystem::path &path,
+inline std::optional<Image> load_image(const fs::path &path,
                                        ImageLimits limits = {}) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
+  const auto bytes = read_whole_file(path);
+  if (!bytes) {
     log_warn("load_image: cannot open '{}'", path.string());
     return std::nullopt;
   }
-  const std::vector<std::uint8_t> bytes(std::istreambuf_iterator<char>(file),
-                                        {});
-  return decode_image(bytes, limits);
+  return decode_image(*bytes, limits);
 }
 
 inline std::optional<Image> make_image(int width, int height, Color color,
@@ -951,18 +952,15 @@ export_image_to_memory(const Image &image, const char *format) {
 }
 
 inline bool export_image(const Image &image,
-                         const std::filesystem::path &path) {
+                         const fs::path &path) {
   auto bytes = encode_image(image);
   if (!bytes)
     return false;
-  std::ofstream file(path, std::ios::binary);
-  if (!file) {
+  if (!write_whole_file(path, *bytes)) {
     log_warn("export_image: cannot open '{}'", path.string());
     return false;
   }
-  file.write(reinterpret_cast<const char *>(bytes->data()),
-             static_cast<std::streamsize>(bytes->size()));
-  return static_cast<bool>(file);
+  return true;
 }
 
 } // namespace afterhours

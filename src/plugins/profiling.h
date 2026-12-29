@@ -1,10 +1,10 @@
 #pragma once
 
 #include "../core/system.h"
+#include "../format_text.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <format>
 #include <map>
 #include <optional>
 #include <string>
@@ -112,7 +112,7 @@ inline std::string snapshot_to_collapsed(const Snapshot &snapshot) {
     std::string out;
     for (const auto &[stack, ms] : totals) {
         if (!std::isfinite(ms) || ms <= 0) continue;
-        out += std::format("{} {:.3f}\n", stack, ms);
+        out += format_text("{} {:.3f}\n", stack, ms);
     }
     return out;
 }
@@ -194,7 +194,7 @@ class Collector {
 #if AFTERHOURS_ENABLE_PROFILING
         if (!recording()) return;
         const auto now = detail::Clock::now();
-        end_frame(std::chrono::duration<double, std::milli>(now - frame_start_).count());
+        end_frame(detail::milliseconds_between(frame_start_, now));
         frame_start_ = now;
 #endif
     }
@@ -328,7 +328,7 @@ class Collector {
     void sample_process() {
         if (!options_.sample_process) return;
         const auto now = detail::Clock::now();
-        const double seconds = std::chrono::duration<double>(now - process_time_).count();
+        const double seconds = detail::seconds_between(process_time_, now);
         if (seconds < .5) return;
         const auto current = process_metrics();
         resident_mb_ = current.resident_mb;

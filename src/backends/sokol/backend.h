@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "../../file_system.h"
+
 #include "../../config.h"
 
 #ifdef AFTER_HOURS_SOKOL
@@ -44,7 +46,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <filesystem>
 #include <optional>
 #include <utility>
 #include <string>
@@ -1060,7 +1061,7 @@ struct MetalPlatformAPI {
       return shader;
     }
     std::error_code ec;
-    if (!std::filesystem::exists(fsFileName, ec)) {
+    if (!fs::exists(fsFileName, ec)) {
       log_error("load_shader: file not found '{}'", fsFileName);
       return shader;
     }
@@ -1561,7 +1562,7 @@ inline void metal_begin_frame() { MetalPlatformAPI::begin_drawing(); }
 
 inline void metal_end_frame() { MetalPlatformAPI::end_drawing(); }
 
-inline bool metal_capture_frame(const std::filesystem::path &path) {
+inline bool metal_capture_frame(const fs::path &path) {
   if (!metal_detail::g_headless)
     return false;
   auto &rt = metal_detail::g_headless_rt;
