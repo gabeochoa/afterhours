@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
+#include <sstream>
 #include <functional>
 #include <string>
 
@@ -120,6 +122,16 @@ struct settings : developer::Plugin {
     return root_path() / fs::path(provider->settings_file);
   }
 
+  // Through files::read_string, or a web loader misses the localStorage mirror.
+  static std::optional<std::string>
+  read_settings_file(const fs::path &settings_path) {
+    std::optional<std::string> content = files::read_string(settings_path);
+    if (!content)
+      log_warn("Failed to open settings file: {}",
+               settings_path.string().c_str());
+    return content;
+  }
+
   // Helper functions for loading/saving
 #if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON) || \
     (!defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY) && \
@@ -129,21 +141,14 @@ struct settings : developer::Plugin {
                              const fs::path &settings_path) {
     json j;
     try {
-      std::ifstream ifs(settings_path);
-      if (!ifs.is_open()) {
-        log_warn("Failed to open settings file: {}",
-                 settings_path.string().c_str());
+      const std::optional<std::string> raw = read_settings_file(settings_path);
+      if (!raw)
         return false;
-      }
 #ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON
-      std::string raw((std::istreambuf_iterator<char>(ifs)),
-                      std::istreambuf_iterator<char>());
-      ifs.close();
-      j = settings_preserve::parse_tolerant(raw);
-      provider->raw_settings_text = raw;
+      j = settings_preserve::parse_tolerant(*raw);
+      provider->raw_settings_text = *raw;
 #else
-      ifs >> j;
-      ifs.close();
+      std::istringstream(*raw) >> j;
 #endif
       provider->data = SettingsData::from_json(j);
       log_info("{} loaded from JSON: {}", type_name<SettingsData>(),
@@ -161,15 +166,11 @@ struct settings : developer::Plugin {
   static bool load_from_bitsery(ProvidesSettings<SettingsData> *provider,
                                 const fs::path &settings_path) {
     try {
-      std::ifstream ifs(settings_path);
-      if (!ifs.is_open()) {
-        log_warn("Failed to open settings file: {}",
-                 settings_path.string().c_str());
+      const std::optional<std::string> stored =
+          read_settings_file(settings_path);
+      if (!stored)
         return false;
-      }
-      std::string buf_str((std::istreambuf_iterator<char>(ifs)),
-                          std::istreambuf_iterator<char>());
-      ifs.close();
+      const std::string &buf_str = *stored;
       bitsery::quickDeserialization<BitsInputAdapter>(
           {buf_str.begin(), buf_str.size()}, provider->data);
       log_info("{} loaded from bitsery: {}", type_name<SettingsData>(),
@@ -187,16 +188,11 @@ struct settings : developer::Plugin {
   static bool load_from_raw_string(ProvidesSettings<SettingsData> *provider,
                                    const fs::path &settings_path) {
     try {
-      std::ifstream ifs(settings_path);
-      if (!ifs.is_open()) {
-        log_warn("Failed to open settings file: {}",
-                 settings_path.string().c_str());
+      const std::optional<std::string> content =
+          read_settings_file(settings_path);
+      if (!content)
         return false;
-      }
-      std::string content((std::istreambuf_iterator<char>(ifs)),
-                          std::istreambuf_iterator<char>());
-      ifs.close();
-      provider->data = SettingsData::from_string(content);
+      provider->data = SettingsData::from_string(*content);
       log_info("{} loaded from raw string: {}", type_name<SettingsData>(),
                settings_path.string().c_str());
       return true;
@@ -285,13 +281,7 @@ struct settings : developer::Plugin {
 
       const fs::path settings_path = resolve_path<SettingsData>(provider);
 
-      std::ifstream ifs(settings_path);
-      if (!ifs.is_open()) {
-        log_warn("Failed to find settings file: {}",
-                 settings_path.string().c_str());
-        return;
-      }
-
+      // No filesystem precheck: a web save may exist only in localStorage.
       log_trace("Reading settings file: {}", settings_path.string().c_str());
 
 #if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON)
@@ -429,13 +419,6 @@ struct settings : developer::Plugin {
     }
 
     const fs::path settings_path = resolve_path<SettingsData>(provider);
-
-    std::ifstream ifs(settings_path);
-    if (!ifs.is_open()) {
-      log_warn("Failed to find settings file: {}",
-               settings_path.string().c_str());
-      return false;
-    }
 
     log_trace("Reading settings file: {}", settings_path.string().c_str());
 
