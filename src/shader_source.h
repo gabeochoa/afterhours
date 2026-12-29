@@ -52,6 +52,8 @@
 #include <string>
 #include <vector>
 
+#include "core/alignment.h"
+
 namespace afterhours::graphics {
 
 enum class ShaderDialect { Glsl, Metal };
@@ -134,7 +136,7 @@ inline ResolvedUniforms resolve(const std::vector<ShaderUniformField> &in,
       continue;
     }
     const std::size_t align = alignment(field.kind);
-    at = (at + align - 1) / align * align;
+    at = ::afterhours::detail::align_up_value(at, align);
     field.offset = at;
     at += stride(field.kind) * static_cast<std::size_t>(field.count);
     out.fields.push_back(std::move(field));
@@ -145,7 +147,8 @@ inline ResolvedUniforms resolve(const std::vector<ShaderUniformField> &in,
                 " bytes the fields lay out to";
     return out;
   }
-  out.block_size = declared_block ? declared_block : (at + 15) / 16 * 16;
+  out.block_size = declared_block ? declared_block
+                   : ::afterhours::detail::align_up_value(at, 16);
   if (out.block_size > 65536) {
     out.error = "a uniform block of " + std::to_string(out.block_size) +
                 " bytes; a quad's uniforms are not a texture";

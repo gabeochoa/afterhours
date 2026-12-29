@@ -12,6 +12,7 @@
 #ifdef AFTER_HOURS_SOKOL
 
 #include "../../blend.h"
+#include "../../core/math3d.h"
 #include "../../file_drop.h"
 #include "../../graphics_common.h"
 #include "../../logging.h"
@@ -1532,11 +1533,9 @@ struct MetalPlatformAPI {
       return;
     }
     // MatrixType rows become Metal float4x4 columns: same order, read across.
-    const float columns[16] = {m.m0, m.m1, m.m2,  m.m3,  m.m4,  m.m5,
-                               m.m6, m.m7, m.m8,  m.m9,  m.m10, m.m11,
-                               m.m12, m.m13, m.m14, m.m15};
-    std::memcpy(it->second.uniform_bytes.data() + field->offset, columns,
-                sizeof(columns));
+    const auto columns = matrix_to_float_v(m);
+    std::memcpy(it->second.uniform_bytes.data() + field->offset,
+                columns.data(), sizeof(columns));
   }
   static void set_shader_value_texture(ShaderType &shader, int locIndex,
                                        TextureType texture) {
