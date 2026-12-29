@@ -70,7 +70,8 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   config.label = "";
   config.flex_direction = FlexDirection::Row;
 
-  init_component(ctx, ep_pair, config, ComponentType::Dropdown);
+  init_component(ctx, ep_pair, config, ComponentType::Dropdown, false,
+                 detail::labelled_debug_name(label_str, "dropdown"));
 
   auto button_corners =
       config.rounded_corners.value_or(ctx.theme.rounded_corners);
@@ -106,10 +107,10 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
     EntityID id = entity.get<UIComponent>().children[trigger_child_index];
     Entity &trigger = UICollectionHolder::getEntityForIDEnforce(id);
-    trigger.get<ui::HasLabel>().label =
+    trigger.get<ui::HasLabel>().set_label(
         fmt::format("{}{}", std::string(options[opt]),
                     config.dropdown_closed_indicator.value_or(
-                        ComponentConfig::DEFAULT_DROPDOWN_CLOSED));
+                        ComponentConfig::DEFAULT_DROPDOWN_CLOSED)));
     ctx.set_focus(trigger.id);
   };
 
@@ -529,7 +530,8 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
     segment_height =
         pixels(std::max(1.f, config.size.y_axis.value - TRACK_PAD * 2.f));
   init_component(ctx, ep_pair, config, ComponentType::SegmentedControl, false,
-                 "segmented_control");
+                 detail::labelled_debug_name(accessible_name,
+                                             "segmented_control"));
   HasTray &tray = detail::init_widget_tray(entity, config.disabled);
   bool changed = false;
   if (tray.navigation_delta != 0 && !config.disabled) {
