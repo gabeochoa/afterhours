@@ -17,6 +17,7 @@
 #include "../color.h"
 #include "layout_types.h"
 #include "theme.h"
+#include "unicode_text.h"
 
 namespace afterhours {
 
@@ -509,26 +510,9 @@ struct FontManager final : BaseComponent {
                      std::string_view text) const {
     std::vector<uint32_t> missing;
     for (size_t i = 0; i < text.size();) {
-      const auto lead = static_cast<unsigned char>(text[i]);
-      uint32_t cp = lead;
-      size_t len = 1;
-      if ((lead & 0xE0) == 0xC0) {
-        cp = lead & 0x1F;
-        len = 2;
-      } else if ((lead & 0xF0) == 0xE0) {
-        cp = lead & 0x0F;
-        len = 3;
-      } else if ((lead & 0xF8) == 0xF0) {
-        cp = lead & 0x07;
-        len = 4;
-      }
-      if (i + len > text.size())
-        len = 1;
-      else
-        for (size_t k = 1; k < len; k++)
-          cp = (cp << 6) |
-               (static_cast<unsigned char>(text[i + k]) & 0x3F);
-      i += len;
+      const unicode::Decoded d = unicode::decode(text, i);
+      const uint32_t cp = d.cp;
+      i += d.length;
       if (!has_glyph(font_name, cp) &&
           std::find(missing.begin(), missing.end(), cp) == missing.end())
         missing.push_back(cp);
