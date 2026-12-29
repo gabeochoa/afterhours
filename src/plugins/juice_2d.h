@@ -7,6 +7,7 @@
 
 #include "../drawing_helpers.h"
 #include "color.h"
+#include "math3d.h"
 
 namespace afterhours {
 
@@ -168,21 +169,17 @@ compute_offscreen_edge_marker(Vector2Type target, RectangleType viewport,
                  viewport.x + viewport.width - inset_x),
       std::clamp(target.y, viewport.y + inset_y,
                  viewport.y + viewport.height - inset_y)};
-  const Vector2Type delta{target.x - marker.position.x,
-                          target.y - marker.position.y};
-  marker.distance = std::sqrt(delta.x * delta.x + delta.y * delta.y);
+  const Vector2Type delta = vector2_subtract(target, marker.position);
+  marker.distance = vector2_length(delta);
   if (marker.distance <= 0.f)
     return std::nullopt;
-  marker.direction = {delta.x / marker.distance, delta.y / marker.distance};
+  marker.direction = vector2_normalize(delta);
 
   const float half = std::max(0.f, size) * 0.5f;
   const Vector2Type side{-marker.direction.y, marker.direction.x};
-  marker.tip = {marker.position.x + marker.direction.x * size,
-                marker.position.y + marker.direction.y * size};
-  marker.left = {marker.position.x + side.x * half,
-                 marker.position.y + side.y * half};
-  marker.right = {marker.position.x - side.x * half,
-                  marker.position.y - side.y * half};
+  marker.tip = vector2_add(marker.position, vector2_scale(marker.direction, size));
+  marker.left = vector2_add(marker.position, vector2_scale(side, half));
+  marker.right = vector2_subtract(marker.position, vector2_scale(side, half));
   return marker;
 }
 
