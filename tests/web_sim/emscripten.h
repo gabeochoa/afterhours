@@ -1,6 +1,6 @@
 #pragma once
 
-// EM_ASM mocks discard JS; Node probes run real bodies where it matters.
+// EM_ASM mocks discard JS; named sim bridges + Node probes test it.
 #ifndef AFTERHOURS_WEB_SIM
 #define AFTERHOURS_WEB_SIM 1
 #endif
