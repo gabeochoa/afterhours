@@ -53,25 +53,26 @@ inline RectangleType get_screen_rect(const Entity &entity) {
 }
 
 inline std::optional<RectangleType> visible_rect(const Entity &entity) {
-  auto rect = ui::detail::hit_rect(entity, entity.get<ui::UIComponent>());
+  auto box = ui::detail::hit_rect(entity, entity.get<ui::UIComponent>());
   const auto [screen_w, screen_h] = e2e_screen_size();
-  rect = ui::detail::intersect_rects(
-      rect, RectangleType{0.f, 0.f, screen_w, screen_h});
-  if (rect.width <= 0.f || rect.height <= 0.f) return std::nullopt;
-  return rect;
+  box = ui::detail::intersect_rects(
+      box, RectangleType{0.f, 0.f, screen_w, screen_h});
+  if (rect::is_empty(box)) return std::nullopt;
+  return box;
 }
 
 inline std::optional<Position> visible_center(const Entity &entity) {
-  const auto rect = visible_rect(entity);
-  if (!rect) return std::nullopt;
-  return Position{rect->x + rect->width / 2, rect->y + rect->height / 2};
+  const auto box = visible_rect(entity);
+  if (!box) return std::nullopt;
+  const auto centre = rect::center(*box);
+  return Position{centre.x, centre.y};
 }
 
 // Call only when visible_rect() is empty.
 inline std::string unreachable_reason(const Entity &entity) {
   const auto clipped =
       ui::detail::hit_rect(entity, entity.get<ui::UIComponent>());
-  return clipped.width <= 0.f || clipped.height <= 0.f
+  return rect::is_empty(clipped)
              ? "clipped out of view"
              : "off-screen";
 }
@@ -323,8 +324,8 @@ ElementPointResult click_point(Entity &target) {
     r.error = unreachable_reason(target);
     return r;
   }
-  const Position centre{rect->x + rect->width / 2,
-                        rect->y + rect->height / 2};
+  const auto mid = afterhours::rect::center(*rect);
+  const Position centre{mid.x, mid.y};
   auto *ctx = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
   if (!ctx) {
     r.point = centre;
