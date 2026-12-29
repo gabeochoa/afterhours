@@ -733,9 +733,7 @@ inline void draw_ellipse_lines(int centerX, int centerY, float radiusH,
 
 // Triangle drawing primitives
 inline void draw_quad(const Vector2Type (&p)[4], Color color) {
-  const float min_x = std::min({p[0].x, p[1].x, p[2].x, p[3].x}), max_x = std::max({p[0].x, p[1].x, p[2].x, p[3].x});
-  const float min_y = std::min({p[0].y, p[1].y, p[2].y, p[3].y}), max_y = std::max({p[0].y, p[1].y, p[2].y, p[3].y});
-  capture::record("quad", RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, color, "");
+  capture::record_bounds("quad", p, color);
   const raylib::Texture2D shapes = raylib::GetShapesTexture();
   const raylib::Rectangle shapes_rec = raylib::GetShapesTextureRectangle();
   const float u = (shapes_rec.x + shapes_rec.width * 0.5f) / shapes.width;

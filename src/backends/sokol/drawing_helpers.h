@@ -1081,21 +1081,17 @@ inline void draw_texture_pro_unrecorded(TextureType tex, RectangleType src,
                                         RectangleType dest, Vector2Type origin,
                                         float rotation, Color tint, int filter);
 inline void draw_quad(const Vector2Type (&p)[4], Color color) {
-  const float min_x = std::min({p[0].x, p[1].x, p[2].x, p[3].x}), max_x = std::max({p[0].x, p[1].x, p[2].x, p[3].x});
-  const float min_y = std::min({p[0].y, p[1].y, p[2].y, p[3].y}), max_y = std::max({p[0].y, p[1].y, p[2].y, p[3].y});
-  capture::record("quad", RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, color, "");
-  draw_rectangle(RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, color);
+  capture::record_bounds("quad", p, color);
+  draw_rectangle(capture::bounds(p), color);
 }
 
 inline void draw_texture_quad(TextureType tex, const Vector2Type (&p)[4], Color tint) {
   if (tex.view_id == 0 || tex.width <= 0.0f || tex.height <= 0.0f)
     return;
-  const float min_x = std::min({p[0].x, p[1].x, p[2].x, p[3].x}), max_x = std::max({p[0].x, p[1].x, p[2].x, p[3].x});
-  const float min_y = std::min({p[0].y, p[1].y, p[2].y, p[3].y}), max_y = std::max({p[0].y, p[1].y, p[2].y, p[3].y});
   capture::record_bounds("texture_quad", p, tint);
   // Public pro would record the same sprite twice.
   draw_texture_pro_unrecorded(tex, RectangleType{0.f, 0.f, float(tex.width), float(tex.height)},
-                   RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, Vector2Type{0.f, 0.f}, 0.f, tint, -1);
+                   capture::bounds(p), Vector2Type{0.f, 0.f}, 0.f, tint, -1);
 }
 
 inline void draw_triangle(Vector2Type v1, Vector2Type v2, Vector2Type v3,
