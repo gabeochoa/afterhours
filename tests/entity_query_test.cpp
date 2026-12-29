@@ -8,7 +8,6 @@
 // take(n) let through n+1 entities and first() returned 2. Fixed to `>=`.
 
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/ah.h>
 

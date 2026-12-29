@@ -6,7 +6,6 @@
 
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/src/plugins/ui/hit_geometry.h>
 #include <afterhours/src/plugins/ui/immediate.h>

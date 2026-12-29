@@ -14,7 +14,6 @@
 //   ./query_extreme_by_test
 
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/ah.h>
 

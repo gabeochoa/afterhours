@@ -5,7 +5,6 @@
 // wrong, where a millisecond says only that something is.
 
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/ah.h>
 #include <afterhours/src/plugins/autolayout.h>

@@ -1,5 +1,6 @@
 // rating_test.cpp
 #include "ui_test_harness.h"
+#include <format>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -147,7 +148,7 @@ TEST(rating_default_star_size_and_geometry) {
   auto root_rect = root.get<UIComponent>().rect();
   float first_width = 0.f;
   for (int i = 0; i < 5; ++i) {
-    UIComponent *star = h.find(fmt::format("rating_star_{}", i));
+    UIComponent *star = h.find(std::format("rating_star_{}", i));
     CHECK(star != nullptr);
     if (!star)
       continue;
@@ -191,7 +192,7 @@ TEST(rating_star_clamps_to_pixel_width) {
   h.layout_only();
   auto root_rect = b.root->get<UIComponent>().rect();
   for (int i = 0; i < 5; ++i) {
-    UIComponent *star = h.find(fmt::format("rating_star_{}", i));
+    UIComponent *star = h.find(std::format("rating_star_{}", i));
     CHECK(star != nullptr);
     if (!star)
       continue;
@@ -210,7 +211,7 @@ TEST(rating_star_clamps_on_narrow_root) {
   h.layout_only();
   auto root_rect = b.root->get<UIComponent>().rect();
   for (int i = 0; i < 5; ++i) {
-    UIComponent *star = h.find(fmt::format("rating_star_{}", i));
+    UIComponent *star = h.find(std::format("rating_star_{}", i));
     CHECK(star != nullptr);
     if (!star)
       continue;
@@ -275,7 +276,7 @@ TEST(rating_stars_join_tray_with_names) {
     if (star.has<HasAccessibility>()) {
       CHECK(star.get<HasAccessibility>().role == AccessibleRole::Button);
       CHECK(star.get<HasAccessibility>().name ==
-            fmt::format("Rate {} of 5", i + 1));
+            std::format("Rate {} of 5", i + 1));
     }
   }
 }
