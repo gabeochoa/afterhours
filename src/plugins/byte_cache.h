@@ -64,6 +64,12 @@ public:
     return &it->second->value;
   }
 
+  // No LRU move or stats, for a caller that must judge staleness first.
+  [[nodiscard]] const V *peek(const K &key) const {
+    auto it = index.find(key);
+    return it == index.end() ? nullptr : &it->second->value;
+  }
+
   [[nodiscard]] bool contains(const K &key) const {
     return index.find(key) != index.end();
   }
