@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <bitset>
+#include <cstdint>
 #include <cmath>
 #include <functional>
 #if __has_include(<magic_enum/magic_enum.hpp>)
@@ -199,6 +200,20 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   }
 
   MousePointerState mouse;
+
+  std::uint64_t tree_generation = 0;
+  bool retained_tree_valid = false; // never true while half rebuilt
+  bool retained_delivery_pending = false; // full frame must deliver first
+  bool retained_input_resolved = false; // backend still has press/wheel pending
+  struct RetainedMouseEdges {
+    bool just_pressed = false;
+    bool just_released = false;
+    bool right_just_pressed = false;
+    bool right_just_released = false;
+    bool middle_just_pressed = false;
+    bool middle_just_released = false;
+  };
+  RetainedMouseEdges retained_mouse_edges;
   InputAction last_action = InputAction::None;
   uint8_t last_action_modifiers = 0;
   InputBitset all_actions;

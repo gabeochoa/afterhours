@@ -288,6 +288,16 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
     context.theme = theme_defaults.get_theme();
 
     context.mouse.update(dt, context.hot_id);
+    {
+      auto &edges = context.retained_mouse_edges;
+      context.mouse.just_pressed |= edges.just_pressed;
+      context.mouse.just_released |= edges.just_released;
+      context.mouse.right_just_pressed |= edges.right_just_pressed;
+      context.mouse.right_just_released |= edges.right_just_released;
+      context.mouse.middle_just_pressed |= edges.middle_just_pressed;
+      context.mouse.middle_just_released |= edges.middle_just_released;
+      edges = {};
+    }
     // Nothing has claimed focus yet this frame.
     context.focus_source = FocusSource::Grab;
     // A click on the already-focused widget does not move focus, so
@@ -983,6 +993,8 @@ struct HandleClicks : SystemWithUIContext<ui::HasClickListener> {
   virtual void for_each_with(Entity &entity, UIComponent &component,
                              HasClickListener &hasClickListener, float) {
     hasClickListener.down = false;
+    if (context->retained_input_resolved)
+      return;
 
     if (!component.was_rendered_to_screen)
       return;
@@ -1341,6 +1353,8 @@ struct HandleDrags : SystemWithUIContext<ui::HasDragListener> {
     // next frame -- asks "is this being dragged". It was never written, so
     // anyone polling it got false forever.
     hasDragListener.down = false;
+    if (context->retained_input_resolved)
+      return;
 
     // No WidgetPress branch: drag callbacks read the mouse. Arrows own keys.
     if (context->is_active(entity.id)) {
@@ -2359,7 +2373,7 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
 
   virtual void for_each_with(Entity &entity, UIComponent &cmp,
                              HasScrollView &scroll, float) override {
-    if (!context)
+    if (!context || context->retained_input_resolved)
       return;
     if (!cmp.was_rendered_to_screen || cmp.should_hide ||
         entity.has<ShouldHide>() ||
@@ -2536,6 +2550,8 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
 
     // Update viewport size from computed layout
     scroll_state.viewport_size = {cmp.computed[Axis::X], cmp.computed[Axis::Y]};
+    if (context && context->retained_input_resolved)
+      return;
 
     // Ease the rendered offset toward the target EVERY frame (before any early
     // return), so an in-progress smooth-scroll glide keeps animating even when
