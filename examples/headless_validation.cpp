@@ -13,7 +13,6 @@
 //   ./headless_validation --output-dir=out       # custom output directory
 
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/ah.h>
 #include <afterhours/src/drawing_helpers.h>

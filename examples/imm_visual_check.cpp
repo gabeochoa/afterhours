@@ -10,7 +10,6 @@
 // Run:   ./imm_visual_check   (writes imm_visual_check.png, asserts hover_bg)
 
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <cassert>
 #include <cstdio>

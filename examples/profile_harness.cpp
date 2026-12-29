@@ -21,7 +21,6 @@
 //   wait
 
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/src/ecs.h>
 #include <afterhours/src/plugins/autolayout.h>

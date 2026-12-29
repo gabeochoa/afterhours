@@ -1,9 +1,8 @@
 // Optional perf-oriented E2E commands.
 // This module is intentionally opt-in: projects must explicitly register it.
 #pragma once
+#include <cstdint>
 #include <utility>
-#include <map>
-#include <chrono>
 #include <format>
 #include <sstream>
 

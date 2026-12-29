@@ -11,7 +11,6 @@
 #endif
 #include <algorithm>
 #include <functional>
-#include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <string>
 #include <unordered_map>
