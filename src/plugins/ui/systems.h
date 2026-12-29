@@ -159,10 +159,8 @@ static inline RectangleType hit_rect(const Entity &entity,
     rect = entity.get<HasUIModifiers>().apply_modifier(rect);
   if (entity.has<HasHitExpand>()) {
     const HasHitExpand &pad = entity.get<HasHitExpand>();
-    rect.x -= pad.pad_x;
-    rect.y -= pad.pad_y;
-    rect.width += pad.pad_x * 2.f;
-    rect.height += pad.pad_y * 2.f;
+    rect = rect::expand(rect, {.top = pad.pad_y, .left = pad.pad_x,
+                               .bottom = pad.pad_y, .right = pad.pad_x});
   }
   rect = apply_ancestor_transform(entity, rect);
   return clip_hit_rect(entity, rect);
@@ -177,17 +175,11 @@ static inline bool point_in_hit_rect(const Entity &entity,
     rect = entity.get<HasUIModifiers>().apply_modifier(rect);
   if (entity.has<HasHitExpand>()) {
     const HasHitExpand &pad = entity.get<HasHitExpand>();
-    rect.x -= pad.pad_x;
-    rect.y -= pad.pad_y;
-    rect.width += pad.pad_x * 2.f;
-    rect.height += pad.pad_y * 2.f;
+    rect = rect::expand(rect, {.top = pad.pad_y, .left = pad.pad_x,
+                               .bottom = pad.pad_y, .right = pad.pad_x});
   }
-  if (extra_pad > 0.f) {
-    rect.x -= extra_pad;
-    rect.y -= extra_pad;
-    rect.width += extra_pad * 2.f;
-    rect.height += extra_pad * 2.f;
-  }
+  if (extra_pad > 0.f)
+    rect = rect::expand(rect, extra_pad);
   const WorldTransform world = resolve_world_transform(entity, rect);
   rect = world.rect;
   auto [has_clip, clip] = compute_intersected_clip_rect(entity);
