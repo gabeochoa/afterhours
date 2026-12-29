@@ -2364,35 +2364,52 @@ inline void draw_render_texture(const graphics::RenderTextureType &rt, float x,
 namespace metal_rounded_detail {
 inline bool fan(std::uint32_t view, std::uint32_t sampler, RectangleType dest,
                 float u0, float v0, float u1, float v1,
-                const std::vector<Vector2Type> &points, Color tint) {
+                const std::vector<Vector2Type> &points, Color tint,
+                const std::vector<Vector2Type> &texture_points = {},
+                std::optional<Vector2Type> centre_texture = std::nullopt) {
   if (!view || !(dest.width > 0.f) || !(dest.height > 0.f) ||
       points.size() < 3)
     return false;
+  const bool mapped = texture_points.size() == points.size();
   Vector2Type centre{};
   float signed_area = 0.f;
+  RectangleType drawn{points[0].x, points[0].y, points[0].x, points[0].y};
   for (size_t i = 0; i < points.size(); ++i) {
     centre.x += points[i].x / static_cast<float>(points.size());
     centre.y += points[i].y / static_cast<float>(points.size());
-    const Vector2Type b = points[(i + 1) % points.size()];
-    signed_area += points[i].x * b.y - b.x * points[i].y;
+    drawn.x = std::min(drawn.x, points[i].x);
+    drawn.y = std::min(drawn.y, points[i].y);
+    drawn.width = std::max(drawn.width, points[i].x);
+    drawn.height = std::max(drawn.height, points[i].y);
+    const Vector2Type a = mapped ? texture_points[i] : points[i];
+    const Vector2Type b =
+        mapped ? texture_points[(i + 1) % points.size()]
+               : points[(i + 1) % points.size()];
+    signed_area += a.x * b.y - b.x * a.y;
   }
-  const auto ordered = [&](size_t i) {
-    return points[signed_area >= 0.f ? i : points.size() - 1 - i];
+  drawn.width -= drawn.x;
+  drawn.height -= drawn.y;
+  const auto ordered_index = [&](size_t i) {
+    return signed_area >= 0.f ? i : points.size() - 1 - i;
   };
-  const auto vertex = [&](Vector2Type at) {
+  const auto vertex = [&](Vector2Type at, Vector2Type texture_at) {
     sgl_v2f_t2f(at.x, at.y,
-                u0 + (at.x - dest.x) / dest.width * (u1 - u0),
-                v0 + (at.y - dest.y) / dest.height * (v1 - v0));
+                u0 + (texture_at.x - dest.x) / dest.width * (u1 - u0),
+                v0 + (texture_at.y - dest.y) / dest.height * (v1 - v0));
   };
-  capture::record("texture_rounded", dest, tint);
+  const auto point_vertex = [&](size_t i) {
+    const size_t at = ordered_index(i);
+    vertex(points[at], mapped ? texture_points[at] : points[at]);
+  };
+  capture::record("texture_rounded", drawn, tint);
   sgl_enable_texture();
   sgl_texture({view}, {sampler});
   sgl_begin_triangles();
   sgl_c4b(tint.r, tint.g, tint.b, tint.a);
   for (size_t i = 0; i < points.size(); ++i) {
-    vertex(centre);
-    vertex(ordered(i));
-    vertex(ordered((i + 1) % points.size()));
+    vertex(centre, centre_texture.value_or(centre));
+    point_vertex(i);
+    point_vertex((i + 1) % points.size());
   }
   sgl_end();
   sgl_disable_texture();
@@ -2471,6 +2488,20 @@ inline bool draw_render_texture_polygon(
       rt.tex_view_id, rt.sampler_id, bounds, src.x / rt.width,
       src.y / rt.height, (src.x + src.width) / rt.width,
       (src.y + src.height) / rt.height, points, tint);
+}
+
+inline bool draw_render_texture_polygon(
+    const graphics::RenderTextureType &rt, RectangleType src,
+    RectangleType bounds, const std::vector<Vector2Type> &points,
+    const std::vector<Vector2Type> &texture_points,
+    Vector2Type centre_texture, Color tint) {
+  if (rt.width <= 0 || rt.height <= 0)
+    return false;
+  return metal_rounded_detail::fan(
+      rt.tex_view_id, rt.sampler_id, bounds, src.x / rt.width,
+      src.y / rt.height, (src.x + src.width) / rt.width,
+      (src.y + src.height) / rt.height, points, tint, texture_points,
+      centre_texture);
 }
 
 namespace metal_texture_detail {

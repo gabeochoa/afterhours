@@ -285,43 +285,6 @@ static inline EntityID nearest_drag_ancestor(EntityID id) {
   return -1;
 }
 
-// The panel this entity belongs to, itself included. Ancestry rather than
-// a copied flag, so a reused imm entity cannot keep last frame's camera.
-struct WorldPlacement {
-  EntityID panel = -1;
-  WorldAnchor anchor;
-  [[nodiscard]] bool in_world() const { return panel >= 0; }
-};
-static inline WorldPlacement world_placement(const Entity &entity) {
-  const Entity *current = &entity;
-  for (int depth = 0; depth < 64; ++depth) {
-    if (current->has<HasWorldAnchor>())
-      return {current->id,
-              static_cast<const WorldAnchor &>(
-                  current->get<HasWorldAnchor>())};
-    if (!current->has<UIComponent>())
-      return {};
-    OptEntity parent = UICollectionHolder::getEntityForID(
-        current->get<UIComponent>().parent);
-    if (!parent.valid())
-      return {};
-    current = &parent.asE();
-  }
-  return {};
-}
-static inline bool in_world_panel(const Entity &entity) {
-  return world_placement(entity).in_world();
-}
-// A screen pointer in the coordinates this entity was laid out in. Draw and
-// hit testing have to share this one conversion or they drift apart at
-// every zoom but 1.
-static inline Vector2Type pointer_in_entity_space(const Entity &entity,
-                                                  Vector2Type screen) {
-  const WorldPlacement place = world_placement(entity);
-  return place.in_world() ? place.anchor.camera.screen_to_world(screen)
-                          : screen;
-}
-
 static inline RectangleType expanded_hit_rect(const Entity &entity,
                                               const UIComponent &component) {
   RectangleType rect = component.rect();

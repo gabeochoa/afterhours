@@ -116,7 +116,7 @@ struct UpdateTooltips : System<UIContext<InputAction>> {
               e.get<HasTooltip>().text == e.get<HasLabel>().label &&
               !e.get<HasLabel>().truncated)) {
           owner = id;
-          anchor = e.get<UIComponent>().rect();
+          anchor = detail::on_screen_bounds(e, e.get<UIComponent>().rect());
           text = e.get<HasTooltip>().text;
           delay = e.get<HasTooltip>().delay;
           placement = e.get<HasTooltip>().placement;

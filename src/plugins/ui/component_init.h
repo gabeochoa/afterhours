@@ -921,9 +921,8 @@ Entity &parent, const ComponentConfig &config,
     glass->material = *config.backdrop_blur;
   if (auto *hp =
           entity.toggleComponent<HasPerspective>(config.perspective_record.has_value())) {
-    hp->transform = *config.perspective_record;
-    hp->transform.origin_x = config.origin_x;
-    hp->transform.origin_y = config.origin_y;
+    hp->transform = {config.rotate_x, config.rotate_y, config.perspective,
+                     config.origin_x, config.origin_y};
   }
   if (auto *hc =
           entity.toggleComponent<HasClipPath>(config.clip_path.has_value()))

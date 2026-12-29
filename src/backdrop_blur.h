@@ -265,6 +265,13 @@ inline bool draw_backdrop_blur(RoundedClipShape shape, BackdropBlur material,
     return false;
 
   opacity = std::clamp(opacity, 0.f, 1.f);
+  const std::vector<Vector2Type> layout =
+      shape.mask_count > 0 ? shape.layout_perimeter()
+                           : std::vector<Vector2Type>{};
+  if (shape.mask_count > 0 && layout.size() < 3)
+    return true;
+  const std::span<const ClipMask> masks(
+      shape.masks.data(), static_cast<size_t>(std::max(0, shape.mask_count)));
   {
     // The scratch target carries premultiplied alpha, as the target it
     // was sampled from does. At full opacity the glass replaces the sharp
@@ -281,37 +288,59 @@ inline bool draw_backdrop_blur(RoundedClipShape shape, BackdropBlur material,
     const Color white{
         255, 255, 255,
         static_cast<unsigned char>(std::lround(opacity * 255.f))};
-    if (!shape.transform.is_identity())
+    if (shape.mask_count > 0) {
+      // Layout vertices let raylib's existing mask shader feather the
+      // blur; separate texture points keep the backdrop sample in the
+      // screen space it was captured in. Sokol gets the same fan with a
+      // hard perimeter, because it has no mask shader.
+      std::vector<Vector2Type> texture_points;
+      Vector2Type centre{};
+      for (const Vector2Type p : layout) {
+        texture_points.push_back(shape.transform.map(p));
+        centre.x += p.x / static_cast<float>(layout.size());
+        centre.y += p.y / static_cast<float>(layout.size());
+      }
+      push_transform(shape.transform, masks);
+      draw_render_texture_polygon(blurred->final->rt, blurred->src, bounds,
+                                  layout, texture_points,
+                                  shape.transform.map(centre), white);
+      pop_transform();
+    } else if (!shape.transform.is_identity()) {
       draw_render_texture_polygon(blurred->final->rt, blurred->src, bounds,
                                   shape.perimeter(), white);
-    else if (shape.corner_shape)
+    } else if (shape.corner_shape) {
       draw_render_texture_rounded(blurred->final->rt, blurred->src,
                                   shape.rect, *shape.corner_shape, white,
                                   shape.segments);
-    else
+    } else {
       draw_render_texture_rounded(blurred->final->rt, blurred->src,
                                   shape.rect, shape.radius, shape.corners,
                                   white, shape.segments);
+    }
   }
   Color tint = material.tint;
   tint.a = static_cast<unsigned char>(std::lround(tint.a * opacity));
   if (tint.a > 0) {
     blend_scope alpha(blend::Mode::Alpha);
+    if (shape.mask_count > 0) {
+      push_transform(shape.transform, masks);
+      draw_flat_path_filled(FlatPath{{FlatSubpath{layout, true}}}, tint);
+      pop_transform();
+      return true;
+    }
     if (!shape.transform.is_identity())
       push_transform(shape.transform);
     if (shape.corner_shape) {
       draw_rectangle_corners(shape.rect, *shape.corner_shape,
                              shape.segments, tint);
-      if (!shape.transform.is_identity())
-        pop_transform();
-      return true;
+    } else {
+      const float shorter = std::min(shape.rect.width, shape.rect.height);
+      draw_rectangle_rounded(
+          shape.rect,
+          shorter > 0.f ? std::clamp(shape.radius / (shorter * 0.5f), 0.f, 1.f)
+                        : 0.f,
+          shape.segments, tint, shape.corners);
     }
-    const float shorter = std::min(shape.rect.width, shape.rect.height);
-    draw_rectangle_rounded(
-        shape.rect,
-        shorter > 0.f ? std::clamp(shape.radius / (shorter * 0.5f), 0.f, 1.f)
-                      : 0.f,
-        shape.segments, tint, shape.corners);
     if (!shape.transform.is_identity())
       pop_transform();
   }

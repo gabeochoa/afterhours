@@ -1,13 +1,12 @@
 #pragma once
 
-// A subtree captured in place, then composited as something a scissor
-// cannot say: a polygon. Perspective lives in Transform2D, so tilted
-// content paints transformed into this target. One scope, on
-// the texture-mode and draw-transform stacks rounded and rotated clips
-// use, so captures nest inside any clip and restore scissor, transform
-// and blend the same way. Screen-sized and in place, so ancestor
-// scissors, scroll, 2D rotation and opacity land in the capture exactly
-// as the flat renderer would have painted them.
+// A subtree captured over its polygon's bounds, then composited as
+// something a scissor cannot say. Perspective lives in Transform2D, so
+// tilted content paints transformed into this target. One scope, on the
+// texture-mode and draw-transform stacks rounded and rotated clips use,
+// so captures nest inside any clip and restore scissor, transform and
+// blend the same way. Content keeps its painting coordinates, including
+// world units outside the logical screen.
 //
 // Raylib paints these. Other backends say @notimplemented once and the
 // scope stays inactive, so the subtree draws flat or unclipped instead
@@ -28,13 +27,8 @@
 namespace afterhours::ui::detail {
 
 struct CapturedSubtree {
-  enum class Kind { Perspective, ClipPath };
-  Kind kind = Kind::Perspective;
   EntityID root = -1;
   RenderTarget *target = nullptr; // owned by the component
-  RectangleType rect{};           // flat box, perspective only
-  PerspectiveTransform transform;
-  int width = 1, height = 1; // logical screen size
 };
 
 // Ear clipping, so concave shapes (an arrow, a chamfered tab with a notch)
@@ -92,12 +86,11 @@ triangulate_clip_path(const std::vector<Vector2Type> &p) {
 inline void draw_clipped_panel(TextureType texture,
                                const std::vector<Vector2Type> &points,
                                const std::vector<std::array<size_t, 3>> &tris,
-                               int width, int height) {
+                               RectangleType bounds) {
   const auto vertex = [&](Vector2Type p) {
-    // Render textures are stored bottom-up, and the capture was painted in
-    // place, so a point's texture coordinate is just where it sits.
-    tex_coord2f(p.x / static_cast<float>(width),
-                1.f - p.y / static_cast<float>(height));
+    // Render textures are stored bottom-up.
+    tex_coord2f((p.x - bounds.x) / bounds.width,
+                1.f - (p.y - bounds.y) / bounds.height);
     normal3f(0.f, 0.f, 1.f);
     color4ub(255, 255, 255, 255);
     vertex2f(p.x, p.y);
@@ -131,21 +124,23 @@ struct CapturedSubtreeScope {
                        std::span<const Vector2Type> points)
       : data(data), points(points.begin(), points.end()) {
 #ifdef AFTER_HOURS_USE_RAYLIB
-    if (data.kind == CapturedSubtree::Kind::ClipPath) {
-      tris = triangulate_clip_path(this->points);
-      if (tris.empty()) {
-        warn_once(static_cast<int>(data.root),
-                  "with_clip_path: not a simple polygon with area ({} "
-                  "points); the subtree isn't drawn",
-                  this->points.size());
-        empty_flag = true;
-        return;
-      }
+    tris = triangulate_clip_path(this->points);
+    if (tris.empty()) {
+      warn_once(static_cast<int>(data.root),
+                "with_clip_path: not a simple polygon with area ({} "
+                "points); the subtree isn't drawn",
+                this->points.size());
+      empty_flag = true;
+      return;
     }
+    bounds = FlatPath{{FlatSubpath{this->points, true}}}.bounds();
+    const float x0 = std::floor(bounds.x), y0 = std::floor(bounds.y);
+    bounds = {x0, y0, std::ceil(bounds.x + bounds.width) - x0,
+              std::ceil(bounds.y + bounds.height) - y0};
     const float scale = std::clamp(current_target_scale(), 1.f, 4.f);
     data.target->ensure(
-        std::max(1, static_cast<int>(std::ceil(data.width * scale))),
-        std::max(1, static_cast<int>(std::ceil(data.height * scale))));
+        std::max(1, static_cast<int>(std::ceil(bounds.width * scale))),
+        std::max(1, static_cast<int>(std::ceil(bounds.height * scale))));
     if (!data.target->valid()) {
       log_error("with_clip_path: couldn't create the offscreen target");
       empty_flag = true;
@@ -160,7 +155,7 @@ struct CapturedSubtreeScope {
       return;
     }
     active_flag = true;
-    push_draw_transform(scale, 0.f, 0.f);
+    push_draw_transform(scale, -bounds.x, -bounds.y);
     previous_blend = blend::current();
     previous_separate = blend::current_separate();
     graphics::clear_background(colors::transparent());
@@ -195,8 +190,7 @@ struct CapturedSubtreeScope {
     end_texture_mode();
     resume_draw_transform();
     restore_scissor();
-    draw_clipped_panel(data.target->texture(), points, tris, data.width,
-                       data.height);
+    draw_clipped_panel(data.target->texture(), points, tris, bounds);
 #endif
   }
 
@@ -209,6 +203,7 @@ private:
   CapturedSubtree data;
   std::vector<Vector2Type> points;
   std::vector<std::array<size_t, 3>> tris;
+  RectangleType bounds{};
   std::optional<std::array<int, 4>> scissor;
   blend::Mode previous_blend = blend::Mode::Alpha;
   blend::Separate previous_separate;

@@ -1151,10 +1151,48 @@ resolve_matrix_transform(const Entity &entity) {
   return total;
 }
 
-// Where an element's layout rect actually is, as the axis-aligned box
-// round it. Exact for scale and translation; for rotation it's the box
-// round the turned corners, which is what a scissor or an overlap audit
-// wants and what the old rect (unturned, centre moved) wasn't.
+// The panel this entity belongs to, itself included. Ancestry rather than
+// a copied flag, so a reused imm entity cannot keep last frame's camera.
+struct WorldPlacement {
+  EntityID panel = -1;
+  WorldAnchor anchor;
+  [[nodiscard]] bool in_world() const { return panel >= 0; }
+};
+static inline WorldPlacement world_placement(const Entity &entity) {
+  const Entity *current = &entity;
+  for (int depth = 0; depth < 64; ++depth) {
+    if (current->has<HasWorldAnchor>())
+      return {current->id,
+              static_cast<const WorldAnchor &>(
+                  current->get<HasWorldAnchor>())};
+    if (!current->has<UIComponent>())
+      return {};
+    OptEntity parent = UICollectionHolder::getEntityForID(
+        current->get<UIComponent>().parent);
+    if (!parent.valid())
+      return {};
+    current = &parent.asE();
+  }
+  return {};
+}
+static inline bool in_world_panel(const Entity &entity) {
+  return world_placement(entity).in_world();
+}
+// A screen pointer in the coordinates this entity was laid out in. Draw and
+// hit testing have to share this one conversion or they drift apart at
+// every zoom but 1.
+static inline Vector2Type pointer_in_entity_space(const Entity &entity,
+                                                  Vector2Type screen) {
+  const WorldPlacement place = world_placement(entity);
+  return place.in_world() ? place.anchor.camera.screen_to_world(screen)
+                          : screen;
+}
+
+// Where an element's layout rect actually is in its own painting space,
+// as the axis-aligned box round it. That space is the screen for ordinary
+// UI and world units inside a world panel; on_screen_bounds() below is
+// the camera-aware spelling for audits and overlays. Exact for scale and
+// translation; for rotation it's the box round the turned corners.
 static inline RectangleType screen_bounds(const Entity &entity,
                                           RectangleType rect) {
   if (const auto matrix = resolve_matrix_transform(entity))
@@ -1170,6 +1208,18 @@ static inline RectangleType screen_bounds(const Entity &entity,
       .bounds(world.rect);
 }
 
+static inline RectangleType entity_space_to_screen(const Entity &entity,
+                                                   RectangleType rect) {
+  const WorldPlacement place = world_placement(entity);
+  return place.in_world()
+             ? place.anchor.camera.transform().bounds(rect)
+             : rect;
+}
+static inline RectangleType on_screen_bounds(const Entity &entity,
+                                             RectangleType rect) {
+  return entity_space_to_screen(entity, screen_bounds(entity, rect));
+}
+
 } // namespace detail
 
 // The box an element occupies on screen, transforms and ancestors
@@ -1179,7 +1229,7 @@ static inline RectangleType screen_bounds(const Entity &entity,
 inline RectangleType transformed_bounds(const Entity &entity) {
   if (!entity.has<UIComponent>())
     return {};
-  return detail::screen_bounds(entity, entity.get<UIComponent>().rect());
+  return detail::on_screen_bounds(entity, entity.get<UIComponent>().rect());
 }
 
 } // namespace ui

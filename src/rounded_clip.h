@@ -54,53 +54,31 @@ struct RoundedClipShape {
   [[nodiscard]] RectangleType bounds() const {
     return transform.is_identity() ? rect : transform.bounds(rect);
   }
-  [[nodiscard]] std::vector<Vector2Type> perimeter() const {
+  [[nodiscard]] std::vector<Vector2Type> layout_perimeter() const {
+    const int steps = std::min(segments, 64);
     auto points = corner_shape
-                      ? rounded_rect::perimeter(rect, *corner_shape, segments)
-                      : rounded_rect::perimeter(rect, radius, corners,
-                                                segments);
-    // Clip insets are layout rectangles. Glass needs them applied to
-    // its fan; content clips already have masked pixels, so applying
-    // the same hard edge here changes nothing for them.
-    for (int m = 0; m < mask_count; ++m) {
+                      ? rounded_rect::perimeter(rect, *corner_shape, steps)
+                      : rounded_rect::perimeter(rect, radius, corners, steps);
+    if (mask_count == 0)
+      return points;
+    // Clip insets are layout rectangles. The gradient code already owns
+    // Sutherland-Hodgman for one slab, so ask it for both axes.
+    detail::GradientPolygon polygon;
+    for (const Vector2Type p : points)
+      polygon.push(p);
+    polygon.finish();
+    for (int m = 0; m < mask_count && polygon.count > 0; ++m) {
       const RectangleType box = masks[m].rect;
-      const auto clip_edge = [&](auto inside, auto crossing) {
-        std::vector<Vector2Type> next;
-        for (size_t i = 0; i < points.size(); ++i) {
-          const Vector2Type a = points[i];
-          const Vector2Type b = points[(i + 1) % points.size()];
-          if (inside(a))
-            next.push_back(a);
-          if (inside(a) != inside(b))
-            next.push_back(crossing(a, b));
-        }
-        points = std::move(next);
-      };
-      clip_edge([&](Vector2Type p) { return p.x >= box.x; },
-                [&](Vector2Type a, Vector2Type b) {
-                  const float s = (box.x - a.x) / (b.x - a.x);
-                  return Vector2Type{box.x, a.y + (b.y - a.y) * s};
-                });
-      clip_edge([&](Vector2Type p) { return p.x <= box.x + box.width; },
-                [&](Vector2Type a, Vector2Type b) {
-                  const float x = box.x + box.width;
-                  const float s = (x - a.x) / (b.x - a.x);
-                  return Vector2Type{x, a.y + (b.y - a.y) * s};
-                });
-      clip_edge([&](Vector2Type p) { return p.y >= box.y; },
-                [&](Vector2Type a, Vector2Type b) {
-                  const float s = (box.y - a.y) / (b.y - a.y);
-                  return Vector2Type{a.x + (b.x - a.x) * s, box.y};
-                });
-      clip_edge([&](Vector2Type p) { return p.y <= box.y + box.height; },
-                [&](Vector2Type a, Vector2Type b) {
-                  const float y = box.y + box.height;
-                  const float s = (y - a.y) / (b.y - a.y);
-                  return Vector2Type{a.x + (b.x - a.x) * s, y};
-                });
-      if (points.empty())
-        return points;
+      polygon = detail::clip_gradient_slab(polygon, true, box.x,
+                                           box.x + box.width);
+      polygon = detail::clip_gradient_slab(polygon, false, box.y,
+                                           box.y + box.height);
     }
+    return {polygon.points.begin(),
+            polygon.points.begin() + static_cast<long>(polygon.count)};
+  }
+  [[nodiscard]] std::vector<Vector2Type> perimeter() const {
+    auto points = layout_perimeter();
     if (!transform.is_identity())
       for (auto &p : points)
         p = transform.map(p);
@@ -118,8 +96,7 @@ struct RoundedClipShape {
     }
     for (int m = 0; m < mask_count; ++m) {
       const RectangleType box = masks[m].rect;
-      if (point.x < box.x || point.y < box.y ||
-          point.x > box.x + box.width || point.y > box.y + box.height)
+      if (!rect::contains(box, point))
         return false;
     }
     return corner_shape

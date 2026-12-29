@@ -442,6 +442,14 @@ inline bool draw_render_texture_polygon(const graphics::RenderTextureType &,
   log_error("@notimplemented draw_render_texture_polygon");
   return false;
 }
+inline bool draw_render_texture_polygon(const graphics::RenderTextureType &,
+                                        RectangleType, RectangleType,
+                                        const std::vector<Vector2Type> &,
+                                        const std::vector<Vector2Type> &,
+                                        Vector2Type, Color) {
+  log_error("@notimplemented draw_render_texture_polygon");
+  return false;
+}
 inline bool blur_render_texture_region(const graphics::RenderTextureType &,
                                        const graphics::RenderTextureType &,
                                        RectangleType, RectangleType,

@@ -45,18 +45,20 @@ inline EntityQuery<> ui_query() {
 inline RectangleType get_screen_rect(const Entity &entity) {
   const auto &cmp = entity.get<ui::UIComponent>();
   if (ui::detail::resolve_matrix_transform(entity))
-    return ui::detail::screen_bounds(entity, cmp.rect());
+    return ui::detail::on_screen_bounds(entity, cmp.rect());
   RectangleType rect = cmp.rect();
   if (entity.has<ui::HasUIModifiers>()) {
     rect = entity.get<ui::HasUIModifiers>().apply_modifier(rect);
   }
-  return ui::detail::apply_ancestor_transform(entity, rect);
+  return ui::detail::entity_space_to_screen(
+      entity, ui::detail::apply_ancestor_transform(entity, rect));
 }
 
 // Centre of an element's visible (clipped) rect; nullopt when fully
 // clipped, so clicks land on a point the user could actually hit.
 inline std::optional<Position> visible_center(const Entity &entity) {
-  auto rect = ui::detail::hit_rect(entity, entity.get<ui::UIComponent>());
+  auto rect = ui::detail::entity_space_to_screen(
+      entity, ui::detail::hit_rect(entity, entity.get<ui::UIComponent>()));
   if (rect.width <= 0.f || rect.height <= 0.f) return std::nullopt;
   return Position{rect.x + rect.width / 2, rect.y + rect.height / 2};
 }
@@ -1581,7 +1583,7 @@ inline bool is_within_scope(const Entity &entity, EntityID scope) {
 // as the visible-text registry.
 inline bool is_partially_visible(const Entity &entity) {
   if (!entity.has<ui::UIComponent>()) return false;
-  const RectangleType rect = entity.get<ui::UIComponent>().rect();
+  const RectangleType rect = get_screen_rect(entity);
   if (rect.width <= 0.f || rect.height <= 0.f) return false;
   auto *pcr = EntityHelper::get_singleton_cmp<window_manager::ProvidesCurrentResolution>();
   const float vw = pcr ? static_cast<float>(pcr->width()) : 1280.f;
@@ -1591,8 +1593,11 @@ inline bool is_partially_visible(const Entity &entity) {
   const float right = std::min(rect.x + rect.width, vw);
   const float bottom = std::min(rect.y + rect.height, vh);
   if (right - left < 1.f || bottom - top < 1.f) return false;
-  const auto [has_clip, clip] = ui::detail::compute_intersected_clip_rect(entity);
+  const auto [has_clip, entity_clip] =
+      ui::detail::compute_intersected_clip_rect(entity);
   if (!has_clip) return true;
+  const RectangleType clip =
+      ui::detail::entity_space_to_screen(entity, entity_clip);
   const float cleft = std::max(rect.x, clip.x);
   const float ctop = std::max(rect.y, clip.y);
   const float cright = std::min(rect.x + rect.width, clip.x + clip.width);
@@ -1630,35 +1635,44 @@ inline std::vector<PaintedPart> painted_parts(const std::string &name,
       continue;
     if (!e.get<ui::UIComponent>().was_rendered_to_screen)
       continue;
-    const auto &cmp = e.get<ui::UIComponent>();
-    float w = 1280.f, h = 720.f;
-    if (const auto *res = EntityHelper::get_singleton_cmp<
-            window_manager::ProvidesCurrentResolution>()) {
-      w = static_cast<float>(res->current_resolution.width);
-      h = static_cast<float>(res->current_resolution.height);
-    }
-    const ui::WidgetParts parts = ui::widget_parts_for(
-        e, cmp.rect(), w, h, cmp.resolved_scaling_mode,
-        ui::imm::ThemeDefaults::get().theme.ui_scale);
-    for (const ui::WidgetPart &part : parts) {
+    for (const ui::WidgetPart &part : ui::widget_parts(e)) {
       if (part.debug_name != name && part.name != name)
         continue;
-      RectangleType rect = part.rect;
-      if (const auto matrix = ui::detail::resolve_matrix_transform(e)) {
-        rect = matrix->bounds(rect);
-      } else {
-        const ui::detail::DrawSpace space = ui::detail::draw_space(e, cmp.rect());
-        rect.x += space.rect.x - cmp.rect().x;
-        rect.y += space.rect.y - cmp.rect().y;
-        if (space.rotation != 0.f)
-          rect = Transform2D::about(space.center,
-                                    Transform2D::rotation_deg(space.rotation))
-                     .bounds(rect);
-      }
-      out.push_back({&e, rect, part.style.color, part.style.opacity});
+      out.push_back({&e, ui::detail::on_screen_bounds(e, part.rect),
+                     part.style.color, part.style.opacity});
     }
   }
   return out;
+}
+
+inline std::string check_number_property(const std::string &prop,
+                                         const std::string &expected,
+                                         float actual) {
+  if (expected.find_first_of(".eE") != std::string::npos) {
+    if (std::fabs(actual - std::stof(expected)) > 0.01f)
+      return std::format("{}={} but got {}", prop, expected,
+                         format_dim(actual));
+    return "";
+  }
+  const long expected_int = std::stol(expected);
+  if (std::lroundf(actual) != expected_int)
+    return std::format("{}={} but got {}", prop, expected_int,
+                       std::lroundf(actual));
+  return "";
+}
+inline std::string check_color_property(const std::string &prop,
+                                        const std::string &expected,
+                                        Color actual, float opacity) {
+  Color want;
+  if (!parse_hex_color(expected, want))
+    return std::format("{}={} is not a #rrggbb[aa] colour", prop, expected);
+  if (opacity < 1.f)
+    actual = colors::opacity_pct(actual, opacity);
+  if (actual.r != want.r || actual.g != want.g || actual.b != want.b ||
+      actual.a != want.a)
+    return std::format("{}={} but got {}", prop, format_hex_color(want),
+                       format_hex_color(actual));
+  return "";
 }
 
 // Check a single property assertion against an entity.
@@ -1669,14 +1683,13 @@ inline std::string check_ui_property(const Entity &entity,
   const auto &cmp = entity.get<ui::UIComponent>();
   RectangleType rect = get_screen_rect(entity);
 
-  long actual_int = 0;
   float actual_float = 0.f;
   bool is_int_prop = true;
 
-  if (prop == "x") { actual_float = rect.x; actual_int = std::lroundf(rect.x); }
-  else if (prop == "y") { actual_float = rect.y; actual_int = std::lroundf(rect.y); }
-  else if (prop == "w") { actual_float = rect.width; actual_int = std::lroundf(rect.width); }
-  else if (prop == "h") { actual_float = rect.height; actual_int = std::lroundf(rect.height); }
+  if (prop == "x") { actual_float = rect.x; }
+  else if (prop == "y") { actual_float = rect.y; }
+  else if (prop == "w") { actual_float = rect.width; }
+  else if (prop == "h") { actual_float = rect.height; }
   else if (prop == "hidden") {
     std::string actual_str = cmp.should_hide ? "true" : "false";
     if (actual_str != expected)
@@ -1713,12 +1726,8 @@ inline std::string check_ui_property(const Entity &entity,
     actual_float = prop == "scroll_x"
                        ? entity.get<ui::HasScrollView>().scroll_offset.x
                        : entity.get<ui::HasScrollView>().scroll_offset.y;
-    actual_int = std::lroundf(actual_float);
   }
   else if (prop == "bg" || prop == "fg") {
-    Color want;
-    if (!parse_hex_color(expected, want))
-      return std::format("{}={} is not a #rrggbb[aa] colour", prop, expected);
     Color actual;
     if (prop == "bg") {
       if (!entity.has<HasColor>())
@@ -1734,30 +1743,16 @@ inline std::string check_ui_property(const Entity &entity,
     // and the fill / label paths scale alpha by the effective opacity (own
     // HasOpacity times ancestors'). Hover is not applied: it needs the live
     // pointer state and context theme, which this check cannot see.
-    const float opacity = ui::detail::compute_effective_opacity(entity);
-    if (opacity < 1.0f) actual = colors::opacity_pct(actual, opacity);
-    if (actual.r != want.r || actual.g != want.g || actual.b != want.b ||
-        actual.a != want.a)
-      return std::format("{}={} but got {}", prop, format_hex_color(want),
-                         format_hex_color(actual));
-    return "";
+    return check_color_property(
+        prop, expected, actual,
+        ui::detail::compute_effective_opacity(entity));
   }
   else {
     return std::format("unknown property '{}'", prop);
   }
 
-  if (is_int_prop) {
-    if (expected.find_first_of(".eE") != std::string::npos) {
-      const float expected_float = std::stof(expected);
-      if (std::fabs(actual_float - expected_float) > 0.01f)
-        return std::format("{}={} but got {}", prop, expected,
-                           format_dim(actual_float));
-      return "";
-    }
-    long expected_int = std::stol(expected);
-    if (actual_int != expected_int)
-      return std::format("{}={} but got {}", prop, expected_int, actual_int);
-  }
+  if (is_int_prop)
+    return check_number_property(prop, expected, actual_float);
   return "";
 }
 
@@ -1766,35 +1761,17 @@ inline std::string check_part_property(const PaintedPart &part,
                                        const std::string &expected) {
   if (prop == "hidden")
     return expected == "false" ? "" : "hidden=true but got false";
-  if (prop == "bg") {
-    Color want;
-    if (!parse_hex_color(expected, want))
-      return std::format("bg={} is not a #rrggbb[aa] colour", expected);
-    Color actual = part.color;
-    const float opacity =
-        ui::detail::compute_effective_opacity(*part.owner) * part.opacity;
-    if (opacity < 1.f)
-      actual = colors::opacity_pct(actual, opacity);
-    if (actual.r != want.r || actual.g != want.g || actual.b != want.b ||
-        actual.a != want.a)
-      return std::format("bg={} but got {}", format_hex_color(want),
-                         format_hex_color(actual));
-    return "";
-  }
+  if (prop == "bg")
+    return check_color_property(
+        prop, expected, part.color,
+        ui::detail::compute_effective_opacity(*part.owner) * part.opacity);
   float actual = 0.f;
   if (prop == "x") actual = part.rect.x;
   else if (prop == "y") actual = part.rect.y;
   else if (prop == "w") actual = part.rect.width;
   else if (prop == "h") actual = part.rect.height;
   else return std::format("unknown property '{}' for a painted part", prop);
-  if (expected.find_first_of(".eE") != std::string::npos) {
-    if (std::fabs(actual - std::stof(expected)) > 0.01f)
-      return std::format("{}={} but got {}", prop, expected, format_dim(actual));
-    return "";
-  }
-  if (std::lroundf(actual) != std::stol(expected))
-    return std::format("{}={} but got {}", prop, expected, std::lroundf(actual));
-  return "";
+  return check_number_property(prop, expected, actual);
 }
 
 struct HandleAssertUICommand : System<PendingE2ECommand> {

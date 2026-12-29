@@ -159,7 +159,7 @@ inline const Element *find_identity(const std::vector<Element> &elements,
 // accessibility frame is axis-aligned, so a turned or tilted widget
 // reports the box round it rather than a rect nobody painted.
 inline RectangleType screen_rect(const Entity &entity) {
-  return ui::detail::screen_bounds(entity, entity.get<UIComponent>().rect());
+  return ui::detail::on_screen_bounds(entity, entity.get<UIComponent>().rect());
 }
 
 inline bool empty(RectangleType r) { return r.width < 1.f || r.height < 1.f; }
@@ -170,9 +170,10 @@ inline RectangleType visible_rect(const Entity &entity,
   const auto [has_clip, clip] =
       ui::detail::compute_intersected_clip_rect(entity);
   if (has_clip)
-    rect = rect::intersection(rect, clip);
+    rect = rect::intersection(
+        rect, ui::detail::entity_space_to_screen(entity, clip));
   for (const ClipMask &mask : ui::detail::clip_masks(entity))
-    rect = rect::intersection(rect, ui::detail::screen_bounds(entity, mask.rect));
+    rect = rect::intersection(rect, ui::detail::on_screen_bounds(entity, mask.rect));
   return empty(screen) ? rect : rect::intersection(rect, screen);
 }
 

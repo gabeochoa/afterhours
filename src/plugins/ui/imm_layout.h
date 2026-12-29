@@ -267,13 +267,25 @@ ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
   // means grabbing the 12px hit band five pixels off the drawn line does not
   // jump the line under the cursor.
   auto &drag = entity.addComponentIfMissing<HasDividerDragState>();
+  const auto layout_pos = ui::detail::pointer_in_layout(
+      entity, {ctx.mouse.pos.x, ctx.mouse.pos.y});
+  const auto layout_press = ui::detail::pointer_in_layout(
+      entity, {ctx.mouse.press_pos.x, ctx.mouse.press_pos.y});
   RectangleType world = entity.get<UIComponent>().rect();
-  if (entity.has<HasUIModifiers>())
-    world = entity.get<HasUIModifiers>().apply_modifier(world);
-  world = ui::detail::apply_ancestor_transform(entity, world);
+  if (!layout_pos) {
+    if (entity.has<HasUIModifiers>())
+      world = entity.get<HasUIModifiers>().apply_modifier(world);
+    world = ui::detail::apply_ancestor_transform(entity, world);
+  }
+  const Vector2Type pointer = layout_pos.value_or(
+      ui::detail::pointer_in_entity_space(
+          entity, {ctx.mouse.pos.x, ctx.mouse.pos.y}));
+  const Vector2Type pressed = layout_press.value_or(
+      ui::detail::pointer_in_entity_space(
+          entity, {ctx.mouse.press_pos.x, ctx.mouse.press_pos.y}));
   const float origin = moves_in_x ? world.x : world.y;
-  const float pos = moves_in_x ? ctx.mouse.pos.x : ctx.mouse.pos.y;
-  const float press = moves_in_x ? ctx.mouse.press_pos.x : ctx.mouse.press_pos.y;
+  const float pos = moves_in_x ? pointer.x : pointer.y;
+  const float press = moves_in_x ? pressed.x : pressed.y;
   float moved = 0.f;
   if (entity.get<HasDragListener>().down) {
     if (!drag.dragging) {

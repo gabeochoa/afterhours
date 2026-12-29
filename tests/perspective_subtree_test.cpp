@@ -205,6 +205,11 @@ TEST(no_perspective_no_component_and_overrides_forward_it) {
   ComponentConfig merged = ComponentConfig{}.apply_overrides(over);
   CHECK(merged.perspective_record.has_value());
   CHECK_APPROX(merged.perspective_record->rotate_y_deg, -34.f);
+  const ComponentConfig turned = merged.apply_overrides(
+      ComponentConfig{}.with_rotate_y(12.f).with_origin(0.f, 1.f));
+  CHECK_APPROX(turned.perspective_record->rotate_y_deg, 12.f);
+  CHECK_APPROX(turned.perspective_record->origin_x, 0.f);
+  CHECK_APPROX(turned.perspective_record->origin_y, 1.f);
 }
 
 int main(int argc, char **argv) {

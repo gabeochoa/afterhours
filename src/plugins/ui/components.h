@@ -1220,9 +1220,14 @@ struct WorldCamera {
   Vector2Type target{0.f, 0.f};
   float zoom = 1.f;
 
+  [[nodiscard]] Transform2D transform() const {
+    const float z = zoom == 0.f ? 1.f : zoom;
+    return Transform2D::translation(offset.x, offset.y) *
+           Transform2D::scaling(z, z) *
+           Transform2D::translation(-target.x, -target.y);
+  }
   [[nodiscard]] Vector2Type world_to_screen(Vector2Type p) const {
-    return {offset.x + (p.x - target.x) * zoom,
-            offset.y + (p.y - target.y) * zoom};
+    return transform().map(p);
   }
   [[nodiscard]] Vector2Type screen_to_world(Vector2Type p) const {
     const float z = zoom == 0.f ? 1.f : zoom;

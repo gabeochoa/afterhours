@@ -174,13 +174,10 @@ inline WidgetParts widget_parts_for(const Entity &entity,
 }
 
 // The same geometry from the entity's laid-out rect, for a test or a debug
-// overlay that isn't inside a render pass. Nullopt when the widget doesn't
-// have that part this frame -- a full progress bar has no fill, the way it
-// had no fill entity.
-inline std::optional<RectangleType>
-widget_part_rect(const Entity &entity, std::string_view name) {
+// overlay that isn't inside a render pass.
+inline WidgetParts widget_parts(const Entity &entity) {
   if (!entity.has<UIComponent>())
-    return std::nullopt;
+    return {};
   const UIComponent &cmp = entity.get<UIComponent>();
   float screen_width = 1280.f, screen_height = 720.f;
   if (const auto *res = EntityHelper::get_singleton_cmp<
@@ -188,9 +185,15 @@ widget_part_rect(const Entity &entity, std::string_view name) {
     screen_width = static_cast<float>(res->current_resolution.width);
     screen_height = static_cast<float>(res->current_resolution.height);
   }
-  const WidgetParts parts = widget_parts_for(
-      entity, cmp.rect(), screen_width, screen_height,
-      cmp.resolved_scaling_mode, imm::ThemeDefaults::get().theme.ui_scale);
+  return widget_parts_for(entity, cmp.rect(), screen_width, screen_height,
+                          cmp.resolved_scaling_mode,
+                          imm::ThemeDefaults::get().theme.ui_scale);
+}
+// Nullopt when the widget doesn't have that part this frame -- a full
+// progress bar has no fill, the way it had no fill entity.
+inline std::optional<RectangleType>
+widget_part_rect(const Entity &entity, std::string_view name) {
+  const WidgetParts parts = widget_parts(entity);
   const WidgetPart *part = parts.find(name);
   return part ? std::optional<RectangleType>(part->rect) : std::nullopt;
 }
@@ -737,8 +740,7 @@ backdrop_blur_shape(const Entity &entity, RectangleType fill,
       corners, std::max(8, segments), shaped,
       matrix.value_or(Transform2D{})};
   shape.mask_count = static_cast<int>(std::min<size_t>(masks.size(), 4));
-  for (int i = 0; i < shape.mask_count; ++i)
-    shape.masks[i] = masks[i];
+  std::copy_n(masks.begin(), shape.mask_count, shape.masks.begin());
   return shape;
 }
 
@@ -883,6 +885,17 @@ static inline EntityClip entity_clip(const Entity &entity,
   // layer's does. The plan keeps the rectangle split the shadow needs
   // when no turned shape is involved.
   clip.chain = clip_chain(entity, false);
+  if (!clip_masks_supported())
+    if (const auto matrix = resolve_matrix_transform(entity))
+      for (const ClipMask &mask : clip_masks(entity)) {
+        // Sokol has no mask shader, but it has the same detour. A hard
+        // inset is exact there; only the feather is lost, and a skewed
+        // ancestor no longer makes the inset disappear beside it.
+        RotatedClipShape shape{mask.rect, 0.f, 0.f, 8, {}};
+        shape.transform = *matrix;
+        shape.exact = true;
+        clip.chain.shapes.push_back(shape);
+      }
   clip.plan = clip_plan(entity);
   if (!include_self)
     clip.plan.full = clip.plan.ancestor;
@@ -1236,6 +1249,7 @@ struct FocusPaint {
   float rotation;
   Vector2Type rotation_pivot{0.f, 0.f};
   std::optional<RectangleType> clip;
+  bool travelling = false;
 };
 
 template <typename InputAction>
@@ -1265,7 +1279,7 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
       return FocusPaint{*ring, entity.id, i - 1, cmd.layer, 0.f,
                         {ring->rect.x + ring->rect.width * .5f,
                          ring->rect.y + ring->rect.height * .5f},
-                        {}};
+                        {}, true};
     const auto [has_clip, clip] =
         compute_intersected_clip_rect(entity, /*include_self=*/false);
     RectangleType widget = cmp.rect();
@@ -1309,8 +1323,9 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
 inline void draw_focus_paint(const FocusPaint &paint) {
   const auto &ring = paint.ring;
   auto opt = UICollectionHolder::getEntityForID(paint.entity_id);
-  const EntityClip clip =
-      opt.valid() ? entity_clip(opt.asE(), false) : EntityClip{};
+  const EntityClip clip = opt.valid() && !paint.travelling
+                              ? entity_clip(opt.asE(), false)
+                              : EntityClip{};
   with_entity_clip(clip, [&] {
   capture::Scope attribute(paint.entity_id, paint.layer);
   if (ring.transform)
@@ -1333,9 +1348,20 @@ inline void draw_focus_paint(const FocusPaint &paint) {
       draw_rectangle_rounded(ring.lift_rect, ring.lift_roundness,
                              ring.segments, lift, ring.corners);
   }
-  for (float t = ring.thickness; t < ring.thickness + ring.halo_spread;
-       t += 1.f)
-    line(ring.expanded(t), t, ring.halo_color);
+  if (ring.transform && ring.halo_spread > 0.f) {
+    const float outer = ring.thickness + ring.halo_spread;
+    if (const auto shape = ring.shape_at(outer))
+      draw_uniform_border(ring.expanded(outer), *shape, ring.segments,
+                          ring.halo_spread, ring.halo_color);
+    else
+      draw_uniform_border(ring.expanded(outer), ring.roundness_at(outer),
+                          ring.segments, ring.corners, ring.halo_spread,
+                          ring.halo_color);
+  } else {
+    for (float t = ring.thickness; t < ring.thickness + ring.halo_spread;
+         t += 1.f)
+      line(ring.expanded(t), t, ring.halo_color);
+  }
   if (ring.contrast_edges)
     line(ring.outer_contrast(), ring.thickness, ring.contrast);
   if (ring.contrast_edges && ring.rect.width > 2.f && ring.rect.height > 2.f)
@@ -1360,8 +1386,9 @@ inline void draw_focus_paint(const FocusPaint &paint) {
 inline void collect_focus_paint(RenderCommandBuffer &buffer, const FocusPaint &paint) {
   const auto &ring = paint.ring;
   auto opt = UICollectionHolder::getEntityForID(paint.entity_id);
-  const EntityClip clip =
-      opt.valid() ? entity_clip(opt.asE(), false) : EntityClip{};
+  const EntityClip clip = opt.valid() && !paint.travelling
+                              ? entity_clip(opt.asE(), false)
+                              : EntityClip{};
   collect_clip_start(buffer, clip, paint.layer, paint.entity_id);
   if (ring.transform)
     buffer.add_transform_start(*ring.transform, paint.layer, paint.entity_id, ring.clips);
@@ -1380,9 +1407,18 @@ inline void collect_focus_paint(RenderCommandBuffer &buffer, const FocusPaint &p
         paint.entity_id, paint.rotation, paint.rotation_pivot.x,
         paint.rotation_pivot.y,
         ring.lift_shape ? &*ring.lift_shape : nullptr);
-  if (ring.halo_spread > 0.f)
+  if (ring.transform && ring.halo_spread > 0.f) {
+    const float outer = ring.thickness + ring.halo_spread;
+    const auto shape = ring.shape_at(outer);
+    buffer.add_border(ring.expanded(outer), ring.halo_color,
+                      ring.roundness_at(outer), ring.segments, ring.corners,
+                      ring.halo_spread, paint.layer, paint.entity_id,
+                      BorderEdge::All, 0.f, 0.f, 0.f,
+                      shape ? &*shape : nullptr);
+  } else if (ring.halo_spread > 0.f) {
     outline(ring.expanded(ring.thickness), ring.thickness, ring.halo_color,
             ring.halo_spread);
+  }
   if (ring.contrast_edges)
     outline(ring.outer_contrast(), ring.thickness, ring.contrast, 0.f);
   if (ring.contrast_edges && ring.rect.width > 2.f && ring.rect.height > 2.f)
@@ -1573,10 +1609,8 @@ captured_specs(const UIContext<InputAction> &context, Entity &entity) {
   auto &has = entity.get<HasClipPath>();
   if (!has.target)
     has.target = std::make_shared<RenderTarget>();
-  out.push_back({CapturedSubtree{CapturedSubtree::Kind::ClipPath, entity.id,
-                                 has.target.get(), {}, {},
-                                 std::max(1, static_cast<int>(context.screen_width)),
-                                 std::max(1, static_cast<int>(context.screen_height))},
+  (void)context;
+  out.push_back({CapturedSubtree{entity.id, has.target.get()},
                  clip_path_screen_points(entity)});
   return out;
 }
@@ -2676,7 +2710,7 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
     const auto metrics = scrollbar_metrics(
         scroll, cmp.resolved_scaling_mode, context.screen_height,
         context.theme.ui_scale, context.screen_width);
-    const auto [has_clip, clip] = detail::compute_intersected_clip_rect(entity);
+    const detail::EntityClip clip = detail::entity_clip(entity);
     const float opacity = detail::compute_effective_opacity(entity);
     const auto draw_axis = [&](bool vertical) {
       const auto geometry = scrollbar_geometry(
@@ -2688,8 +2722,8 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
       const auto thumb = colors::opacity_pct(scroll.scrollbar_thumb_color.value_or(
           theme.from_usage(scroll.scrollbar_thumb_usage)), opacity);
       // Fully rounded: at 6px wide that is a capsule, which reads as a bar.
-      draw(cmd, geometry.track, track, has_clip, clip, matrix, clips);
-      draw(cmd, geometry.thumb, thumb, has_clip, clip, matrix, clips);
+      draw(cmd, geometry.track, track, clip, matrix, clips);
+      draw(cmd, geometry.thumb, thumb, clip, matrix, clips);
     };
     if (scroll.vertical_enabled) draw_axis(true);
     if (scroll.horizontal_enabled) draw_axis(false);
@@ -3703,17 +3737,16 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     const auto clips =
         detail::prepare_rounded_clips(context, world_panel >= 0);
     const auto scrollbar = [](const RenderInfo &cmd, RectangleType rect,
-                              ColorType color, bool has_clip, RectangleType clip,
+                              ColorType color,
+                              const detail::EntityClip &clip,
                               const std::optional<Transform2D> &matrix,
                               const std::vector<ClipMask> &clips) {
       capture::Scope attribute(cmd.id, cmd.layer);
-      if (has_clip)
-        begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
-                           static_cast<int>(clip.width), static_cast<int>(clip.height));
-      if (matrix) push_transform(*matrix, clips);
-      draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
-      if (matrix) pop_transform();
-      if (has_clip) end_scissor_mode();
+      detail::with_entity_clip(clip, [&] {
+        if (matrix) push_transform(*matrix, clips);
+        draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
+        if (matrix) pop_transform();
+      });
     };
     int cursor_to_set = 0; // Default cursor
     // One command, its clipped content, then what paints over it. The
@@ -3777,7 +3810,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       } else {
         own_and_content(clip_session);
       }
-      const bool focus_here = focus_paint &&
+      const bool focus_here = focus_paint && !focus_paint->travelling &&
                               focus_paint->after_command == index &&
                               (world_panel >= 0 ||
                                !detail::id_in_world(focus_paint->entity_id));
@@ -3798,6 +3831,12 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     const auto in_clip = [&](size_t index) {
       return clips.claimed.contains(index) || clips.special(index);
     };
+    const auto travelling_focus = [&](int layer) {
+      if (focus_paint && focus_paint->travelling &&
+          focus_paint->layer == layer &&
+          (world_panel >= 0 || !detail::id_in_world(focus_paint->entity_id)))
+        detail::draw_focus_paint(*focus_paint);
+    };
     size_t layer_begin = 0;
     detail::ClipSession clip_session;
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
@@ -3806,6 +3845,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         clip_session.close();
         detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar,
                                       in_clip, world_panel);
+        travelling_focus(context.render_cmds[layer_begin].layer);
         layer_begin = index;
       }
       if (!clips.claimed.contains(index))
@@ -3813,6 +3853,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     }
     clip_session.close();
     detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar, in_clip, world_panel);
+    if (!context.render_cmds.empty())
+      travelling_focus(context.render_cmds[layer_begin].layer);
     if (world_panel < 0)
       set_mouse_cursor(cursor_to_set);
   }
@@ -4961,18 +5003,15 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // lift content out from between the clip's two commands.
     const auto scrollbar_at = [&](int layer) {
       return [&, layer](const RenderInfo &cmd, RectangleType rect,
-                        ColorType color, bool has_clip, RectangleType clip,
+                        ColorType color, const detail::EntityClip &clip,
                         const std::optional<Transform2D> &matrix,
                         const std::vector<ClipMask> &masks) {
-        if (has_clip)
-          buffer.add_scissor_start(static_cast<int>(clip.x), static_cast<int>(clip.y),
-                                   static_cast<int>(clip.width), static_cast<int>(clip.height),
-                                   layer, cmd.id);
+        detail::collect_clip_start(buffer, clip, layer, cmd.id);
         if (matrix) buffer.add_transform_start(*matrix, layer, cmd.id, masks);
         buffer.add_rounded_rectangle(rect, color, 1.f, 6, std::bitset<4>().set(),
                                      layer, cmd.id);
         if (matrix) buffer.add_transform_end(layer, cmd.id);
-        if (has_clip) buffer.add_scissor_end(layer, cmd.id);
+        detail::collect_clip_end(buffer, clip, layer, cmd.id);
       };
     };
     int cursor_to_set = 0;
@@ -5009,7 +5048,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       }
       for (size_t i = 0; i < specs.size(); ++i)
         buffer.add_captured_end(layer, cmd.id);
-      if (focus_paint && focus_paint->after_command == index &&
+      if (focus_paint && !focus_paint->travelling &&
+          focus_paint->after_command == index &&
           !detail::id_in_world(focus_paint->entity_id)) {
         auto paint = *focus_paint;
         paint.layer = layer;
@@ -5026,6 +5066,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     const auto in_clip = [&](size_t index) {
       return clips.claimed.contains(index) || clips.special(index);
     };
+    const auto travelling_focus = [&](int layer) {
+      if (focus_paint && focus_paint->travelling &&
+          focus_paint->layer == layer &&
+          !detail::id_in_world(focus_paint->entity_id))
+        detail::collect_focus_paint(buffer, *focus_paint);
+    };
     size_t layer_begin = 0;
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
       const auto &cmd = context.render_cmds[index];
@@ -5033,15 +5079,18 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         detail::draw_layer_scrollbars(
             context, layer_begin, index,
             scrollbar_at(context.render_cmds[layer_begin].layer), in_clip);
+        travelling_focus(context.render_cmds[layer_begin].layer);
         layer_begin = index;
       }
       if (!clips.claimed.contains(index))
         collect_at(index, cmd.layer);
     }
-    if (!context.render_cmds.empty())
+    if (!context.render_cmds.empty()) {
       detail::draw_layer_scrollbars(
           context, layer_begin, context.render_cmds.size(),
           scrollbar_at(context.render_cmds[layer_begin].layer), in_clip);
+      travelling_focus(context.render_cmds[layer_begin].layer);
+    }
     set_mouse_cursor(cursor_to_set);
     context.render_cmds.clear();
 
@@ -5066,11 +5115,13 @@ struct WorldCameraScope {
     const float zoom = camera.zoom == 0.f ? 1.f : camera.zoom;
     ::afterhours::detail::push_world_transform(camera.offset, camera.target,
                                                zoom);
+    detail_transform::push(camera.transform());
     graphics::detail::scissor_transform() = {
         zoom, camera.offset.x - camera.target.x * zoom,
         camera.offset.y - camera.target.y * zoom};
   }
   ~WorldCameraScope() {
+    detail_transform::pop();
     graphics::detail::scissor_transform() = previous;
     ::afterhours::detail::pop_world_transform();
   }

@@ -579,6 +579,7 @@ ALL_TESTS += sokol_textured_cube_quad_test
 ALL_TESTS += sokol_vao_test
 ALL_TESTS += sokol_rounded_outline_mask_test
 ALL_TESTS += sokol_rounded_clip_test
+ALL_TESTS += sokol_transform_clip_test
 ALL_TESTS += sokol_backdrop_blur_test
 # Own process: the Metal backend cannot be re-initialised, so this cannot be a
 # section of sokol_blend_test.
@@ -1021,6 +1022,10 @@ $(OUT)/sokol_rounded_clip_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_rounded_clip_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_rounded_clip_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_rounded_clip_test: ../src/rounded_clip.h ../src/plugins/ui/rendering.h ../src/plugins/ui/render_primitives.h
+$(OUT)/sokol_transform_clip_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_transform_clip_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_transform_clip_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_transform_clip_test: ../src/rounded_clip.h ../src/plugins/ui/rendering.h
 $(OUT)/backdrop_blur_test: ../src/plugins/files.cpp
 $(OUT)/sokol_backdrop_blur_test: ../examples/web/sokol_impl.cc ../src/plugins/files.cpp
 $(OUT)/sokol_backdrop_blur_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++

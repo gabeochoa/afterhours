@@ -1335,28 +1335,46 @@ inline void draw_texture_pro(TextureType tex, RectangleType src, RectangleType d
 namespace raylib_rounded_detail {
 inline bool fan(unsigned int texture_id, RectangleType dest, float u0,
                 float v0, float u1, float v1,
-                const std::vector<Vector2Type> &points, Color tint) {
+                const std::vector<Vector2Type> &points, Color tint,
+                const std::vector<Vector2Type> &texture_points = {},
+                std::optional<Vector2Type> centre_texture = std::nullopt) {
   if (!texture_id || !(dest.width > 0.f) || !(dest.height > 0.f) ||
       points.size() < 3)
     return false;
+  const bool mapped = texture_points.size() == points.size();
   Vector2Type centre{};
   float signed_area = 0.f;
+  RectangleType drawn{points[0].x, points[0].y, points[0].x, points[0].y};
   for (size_t i = 0; i < points.size(); ++i) {
     centre.x += points[i].x / static_cast<float>(points.size());
     centre.y += points[i].y / static_cast<float>(points.size());
-    const Vector2Type b = points[(i + 1) % points.size()];
-    signed_area += points[i].x * b.y - b.x * points[i].y;
+    drawn.x = std::min(drawn.x, points[i].x);
+    drawn.y = std::min(drawn.y, points[i].y);
+    drawn.width = std::max(drawn.width, points[i].x);
+    drawn.height = std::max(drawn.height, points[i].y);
+    const Vector2Type a = mapped ? texture_points[i] : points[i];
+    const Vector2Type b =
+        mapped ? texture_points[(i + 1) % points.size()]
+               : points[(i + 1) % points.size()];
+    signed_area += a.x * b.y - b.x * a.y;
   }
-  const auto ordered = [&](size_t i) {
-    return points[signed_area >= 0.f ? i : points.size() - 1 - i];
+  drawn.width -= drawn.x;
+  drawn.height -= drawn.y;
+  const auto ordered_index = [&](size_t i) {
+    return signed_area >= 0.f ? i : points.size() - 1 - i;
   };
-  const auto vertex = [&](Vector2Type at) {
-    raylib::rlTexCoord2f(u0 + (at.x - dest.x) / dest.width * (u1 - u0),
-                         v0 + (at.y - dest.y) / dest.height * (v1 - v0));
+  const auto vertex = [&](Vector2Type at, Vector2Type texture_at) {
+    raylib::rlTexCoord2f(
+        u0 + (texture_at.x - dest.x) / dest.width * (u1 - u0),
+        v0 + (texture_at.y - dest.y) / dest.height * (v1 - v0));
     raylib::rlColor4ub(tint.r, tint.g, tint.b, tint.a);
     raylib::rlVertex2f(at.x, at.y);
   };
-  capture::record("texture_rounded", dest, tint);
+  const auto point_vertex = [&](size_t i) {
+    const size_t at = ordered_index(i);
+    vertex(points[at], mapped ? texture_points[at] : points[at]);
+  };
+  capture::record("texture_rounded", drawn, tint);
   raylib::rlDrawRenderBatchActive();
   raylib::rlSetTexture(texture_id);
   // Quads, degenerate: raylib's batch does not carry a texture through
@@ -1365,10 +1383,10 @@ inline bool fan(unsigned int texture_id, RectangleType dest, float u0,
   raylib::rlColor4ub(tint.r, tint.g, tint.b, tint.a);
   for (size_t i = 0; i < points.size(); ++i) {
     // Raylib culls the screen-clockwise order the perimeter walks.
-    vertex(centre);
-    vertex(ordered((i + 1) % points.size()));
-    vertex(ordered(i));
-    vertex(ordered(i));
+    vertex(centre, centre_texture.value_or(centre));
+    point_vertex((i + 1) % points.size());
+    point_vertex(i);
+    point_vertex(i);
   }
   raylib::rlEnd();
   raylib::rlDrawRenderBatchActive();
@@ -1450,6 +1468,23 @@ inline bool draw_render_texture_polygon(
       1.f - src.y / rt.texture.height,
       (src.x + src.width) / rt.texture.width,
       1.f - (src.y + src.height) / rt.texture.height, points, tint);
+}
+
+// Layout points with separate texture points, for a fan drawn under a
+// matrix and its clip masks while sampling screen-space backdrop pixels.
+inline bool draw_render_texture_polygon(
+    const graphics::RenderTextureType &rt, RectangleType src,
+    RectangleType bounds, const std::vector<Vector2Type> &points,
+    const std::vector<Vector2Type> &texture_points,
+    Vector2Type centre_texture, Color tint) {
+  if (rt.texture.width <= 0 || rt.texture.height <= 0)
+    return false;
+  return raylib_rounded_detail::fan(
+      rt.texture.id, bounds, src.x / rt.texture.width,
+      1.f - src.y / rt.texture.height,
+      (src.x + src.width) / rt.texture.width,
+      1.f - (src.y + src.height) / rt.texture.height, points, tint,
+      texture_points, centre_texture);
 }
 
 // One separable pass, or an exact copy when the direction is zero, from a

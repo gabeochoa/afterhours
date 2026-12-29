@@ -325,4 +325,34 @@ TEST(assert_ui_finds_a_painted_part_by_its_debug_name) {
   ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), fill, 0.f);
   CHECK(fill.is_consumed() && fill.succeeded());
 }
+TEST(world_panel_commands_use_screen_coordinates) {
+  ImmTestHarness h;
+  h.begin_frame();
+  const ui::WorldCamera camera{{400.f, 300.f}, {1200.f, 900.f}, 1.5f};
+  auto panel = ui::imm::div(
+      h.context(), ui::imm::mk(h.root(), 0),
+      ui::imm::ComponentConfig{}
+          .with_size({ui::pixels(180), ui::pixels(130)})
+          .with_absolute_position(1120, 820)
+          .with_world_anchor(camera, 5.f)
+          .with_debug_name("world_panel"));
+  ui::imm::button(h.context(), ui::imm::mk(panel.ent(), 0),
+                  ui::imm::ComponentConfig{}
+                      .with_size({ui::pixels(100), ui::pixels(50)})
+                      .with_absolute_position(20, 20)
+                      .with_debug_name("world_button"));
+  h.layout_only();
+  auto a = pending_for("assert_ui", {"world_button", "x=310", "y=210",
+                                     "w=150", "h=75"});
+  ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), a, 0.f);
+  CHECK(a.is_consumed() && a.succeeded());
+  test_input::reset_all();
+  auto click = pending_for("click_ui", {"world_button"});
+  ui_commands::HandleClickUICommand<ui_test::TestInputAction>{}.for_each_with(
+      h.root(), click, 0.f);
+  CHECK(click.is_consumed() && click.succeeded());
+  CHECK_APPROX(inj::detail::mouse.pos.x, 385.f);
+  CHECK_APPROX(inj::detail::mouse.pos.y, 247.5f);
+  test_input::reset_all();
+}
 int main() { return ui_test::run_registered_tests("E2E name lookup"); }

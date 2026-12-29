@@ -1250,14 +1250,17 @@ struct ComponentConfig {
   /// orthographic tilt, which foreshortens and doesn't converge.
   ComponentConfig &with_rotate_x(float deg) {
     rotate_x = deg;
+    if (perspective_record) perspective_record->rotate_x_deg = deg;
     return *this;
   }
   ComponentConfig &with_rotate_y(float deg) {
     rotate_y = deg;
+    if (perspective_record) perspective_record->rotate_y_deg = deg;
     return *this;
   }
   ComponentConfig &with_perspective(float distance) {
     perspective = distance;
+    if (perspective_record) perspective_record->distance = distance;
     return *this;
   }
   /// Mask this element and its children to its own box, inset per side,
@@ -1284,8 +1287,8 @@ struct ComponentConfig {
     rotate_x = rotate_x_deg;
     rotate_y = rotate_y_deg;
     perspective = distance;
-    perspective_record =
-        PerspectiveTransform{rotate_x_deg, rotate_y_deg, distance};
+    perspective_record = PerspectiveTransform{
+        rotate_x_deg, rotate_y_deg, distance, origin_x, origin_y};
     return *this;
   }
   ComponentConfig &with_shader(graphics::ShaderType &s) {
@@ -1347,6 +1350,10 @@ struct ComponentConfig {
   ComponentConfig &with_origin(float x, float y) {
     origin_x = x;
     origin_y = y;
+    if (perspective_record) {
+      perspective_record->origin_x = x;
+      perspective_record->origin_y = y;
+    }
     return *this;
   }
   ValueMotion &value_motion() {
@@ -1965,8 +1972,10 @@ struct ComponentConfig {
     if (overrides.has_label_alignment_override())
       merged.label_alignment = overrides.label_alignment;
 
-    if (!overrides.label.empty())
+    if (!overrides.label.empty()) {
       if (merged.label != overrides.label) merged.label = overrides.label;
+      merged.rich_label = overrides.rich_label;
+    }
 
     if (overrides.has_any_rounded_corners())
       merged.rounded_corners = overrides.rounded_corners;
@@ -2323,6 +2332,16 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     if (overrides.origin_x != 0.5f || overrides.origin_y != 0.5f) {
       merged.origin_x = overrides.origin_x;
       merged.origin_y = overrides.origin_y;
+    }
+
+    if (merged.perspective_record) {
+      // The modifiers are authoritative; a later rotate or origin
+      // override must not leave the declared-tilt record behind.
+      merged.perspective_record->rotate_x_deg = merged.rotate_x;
+      merged.perspective_record->rotate_y_deg = merged.rotate_y;
+      merged.perspective_record->distance = merged.perspective;
+      merged.perspective_record->origin_x = merged.origin_x;
+      merged.perspective_record->origin_y = merged.origin_y;
     }
 
     // TODO: this list is hand-maintained, so a field added to ComponentConfig

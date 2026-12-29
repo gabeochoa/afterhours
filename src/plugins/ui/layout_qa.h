@@ -173,7 +173,7 @@ inline Report audit(Options options = {}) {
     RectangleType screen = cmp.rect();
     if (screen.width < 1.f || screen.height < 1.f)
       continue;
-    screen = detail::screen_bounds(entity, screen);
+    screen = detail::on_screen_bounds(entity, screen);
 
     ElementBounds b;
     b.id = entity.id;
@@ -213,11 +213,12 @@ inline Report audit(Options options = {}) {
     std::optional<RectangleType> visible = screen;
     if (auto [has_clip, clip] = detail::compute_intersected_clip_rect(entity);
         has_clip && visible)
-      visible = detail_qa::intersection(*visible, clip);
+      visible = detail_qa::intersection(
+          *visible, detail::entity_space_to_screen(entity, clip));
     for (const ClipMask &mask : detail::clip_masks(entity))
       if (visible)
         visible = detail_qa::intersection(
-            *visible, detail::screen_bounds(entity, mask.rect));
+            *visible, detail::on_screen_bounds(entity, mask.rect));
     if (visible)
       visible = detail_qa::intersection(*visible, viewport);
     b.visible = visible;
