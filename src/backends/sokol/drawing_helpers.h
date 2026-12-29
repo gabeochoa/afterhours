@@ -794,10 +794,8 @@ inline void push_transform(const Transform2D &t) {
   detail_transform::push(t);
   sgl_push_matrix();
   const MatrixType m = t.to_matrix();
-  const float matf[16] = {m.m0, m.m1, m.m2,  m.m3,  m.m4,  m.m5,
-                          m.m6, m.m7, m.m8,  m.m9,  m.m10, m.m11,
-                          m.m12, m.m13, m.m14, m.m15};
-  sgl_mult_matrix(matf);
+  const auto matf = matrix_to_float_v(m);
+  sgl_mult_matrix(matf.data());
 }
 inline void pop_transform() {
   detail_transform::pop();
@@ -2544,15 +2542,13 @@ inline void backend_load_identity() {
   graphics::metal_detail::ensure_sokol_gl_and_fonts(); sgl_load_identity(); }
 inline void backend_load_matrix(MatrixType m) {
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
-  const float matf[16] = {m.m0, m.m1, m.m2, m.m3, m.m4, m.m5, m.m6, m.m7,
-                          m.m8, m.m9, m.m10, m.m11, m.m12, m.m13, m.m14, m.m15};
-  sgl_load_matrix(matf);
+  const auto matf = matrix_to_float_v(m);
+  sgl_load_matrix(matf.data());
 }
 inline void backend_mult_matrix(MatrixType m) {
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
-  const float matf[16] = {m.m0, m.m1, m.m2, m.m3, m.m4, m.m5, m.m6, m.m7,
-                          m.m8, m.m9, m.m10, m.m11, m.m12, m.m13, m.m14, m.m15};
-  sgl_mult_matrix(matf);
+  const auto matf = matrix_to_float_v(m);
+  sgl_mult_matrix(matf.data());
 }
 inline MatrixType backend_get_matrix_modelview() {
   return state().modelview[state().mv_i];
