@@ -69,7 +69,7 @@ struct Fixture {
                           .with_font_size(15.f)
                           .with_custom_background(Color{35, 38, 48, 255})
                           .with_custom_text_color(Color{210, 215, 228, 255})
-                          .with_roundness(0.f)
+                          .with_corner_radius(0.f)
                           .with_debug_name(fmt::format("menu_{}", i)));
       if (b)
         menu_clicks++;
@@ -103,7 +103,7 @@ struct Fixture {
                  .with_custom_text_color(Color{185, 192, 208, 255})
                  .with_alignment(TextAlignment::Left)
                  .with_text_inset(16.f, 0.f)
-                 .with_roundness(0.f)
+                 .with_corner_radius(0.f)
                  .with_debug_name(fmt::format("file_{}", i)));
     auto d = divider(ctx, mk(sidebar.ent(), 1), Axis::Y,
                      ComponentConfig{}
@@ -134,7 +134,7 @@ struct Fixture {
                            .with_custom_text_color(Color{150, 158, 175, 255})
                            .with_alignment(TextAlignment::Left)
                            .with_text_inset(16.f, 0.f)
-                           .with_roundness(0.f)
+                           .with_corner_radius(0.f)
                            .with_debug_name("log_header"));
     if (head)
       log_clicks++;

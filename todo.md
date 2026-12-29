@@ -207,9 +207,6 @@ These came from the same review, but they aren't bug-sweep work:
 - D27: scroll anchoring/preserve-on-prepend and next-offset/velocity hints need review.
   Scrollbars, virtual rows and keyboard reveal already exist.
 - D28: retained-layout/dirty-skip needs a measured workload and complete invalidation.
-- D38: decide whether groups should use arrows internally and Tab between groups while
-  keeping children pointer-focusable. Tray structural skipping must not override public
-  skip-tabbing intent. Keyboard scroll-into-view was subsequently implemented.
 - D32: slider knob compression, crowded tab labels and hard breaks inside long words
   remain low-priority presentation/layout questions.
 - Split region `{size, config}` pairs remain deferred because `restyle` already covers
@@ -302,11 +299,6 @@ they are not a claim that every listed API is still missing.
 - Line 575: Configuration; Fallback Behavior; Questioning if fallback behavior should be a configurable setting
 - Line 716: Layout Logic; Flex Children; Unsure about applying sizing logic to non-1.0 flex children
 - Line 812: Layout Constraint; Cannot enforce size assertions when text wrapping is enabled
-
-### Modal (`src/plugins/modal.h`)
-
-- Line 47: Architecture; Config Integration; Should use `ComponentConfig` for modal configuration
-- Line 317: Feature; Configuration Support; Add support for modal configuration options
 
 ### Input System (`src/plugins/input_system.h`)
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <any>
 #include <cmath>
 
 #include "../animation/instant.h"
@@ -11,6 +12,9 @@
 #endif
 #include <algorithm>
 #include <bitset>
+#include <array>
+#include <initializer_list>
+#include <span>
 #include <functional>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
@@ -20,6 +24,7 @@
 
 #include "../../drawing_helpers.h"
 #include "../../ecs.h"
+#include "../../frame_loop.h"
 #include "../../logging.h"
 #include "layout_types.h"
 #include "theme.h"
@@ -136,8 +141,46 @@ struct DoesNotTakeFocus : BaseComponent {};
 
 struct Hoverable : BaseComponent {};
 
+// A div (or anything else) somebody asked ElementResult::clicked() /
+// pressed_inside() / pointer_inside_non_consuming() about. Asking is the
+// opt-in: the requests below are what ResolveHitTarget reads, and it clears
+// them once it has answered, so an element nobody asks about this frame is
+// not a hit candidate and cannot block a click meant for a button under it.
+// The answers stay put until the next resolution, which is the same timing
+// HasClickListener::down gives button() -- a screen reads last frame's
+// click while it rebuilds.
+struct HasPointerQuery : BaseComponent {
+  bool consuming_requested = false;
+  bool inspector_requested = false;
+  bool clicked = false;
+  bool pressed_inside = false;
+  bool pointer_inside_non_consuming = false;
+  // A release only clicks what the press landed on, even when the press
+  // began in empty space near enough that dragging in never tripped the
+  // press_moved threshold.
+  bool press_began_inside = false;
+};
+
 struct HasDragListener : BaseComponent {
+  // Held right now, as of the last HandleDrags pass: what an imm widget
+  // polls on the next build. The callback also gets the release frame, so
+  // a slider applies the final position, but down is already false there.
   bool down = false;
+  // This press has moved past threshold_px. Latched for the press, so
+  // sweeping back to the start does not turn a drag into a tap again.
+  // down is immediate on purpose -- a scrubber has no dead zone and a
+  // slider track click sets the value -- and the threshold is what
+  // arbitrates a press that started on a child, or answers "is this a
+  // drag yet" for a caller that wants the distinction.
+  bool dragging = false;
+  // Unset is MousePointerState::press_drag_threshold_px. A 583px rail
+  // standing for 12,000px of transcript wants a smaller one than a list
+  // row does (hanabi #287).
+  std::optional<float> threshold_px;
+  // Put here by ComponentConfig::with_draggable, so a config that stops
+  // asking takes it away again. A listener a widget or the app added by
+  // hand is not the config's to remove.
+  bool config_owned = false;
   std::function<void(Entity &)> cb;
   HasDragListener(const std::function<void(Entity &)> &callback)
       : cb(callback) {}
@@ -146,6 +189,14 @@ struct HasDragListener : BaseComponent {
 struct HasLeftRightListener : BaseComponent {
   std::function<void(Entity &, int)> cb;
   HasLeftRightListener(const std::function<void(Entity &, int)> &callback)
+      : cb(callback) {}
+};
+
+// Focused value adjustment through the host's optional ValueUp/ValueDown
+// actions. The callback takes +1 or -1.
+struct HasValueListener : BaseComponent {
+  std::function<void(Entity &, int)> cb;
+  HasValueListener(const std::function<void(Entity &, int)> &callback)
       : cb(callback) {}
 };
 
@@ -159,6 +210,7 @@ struct HasSliderState : BaseComponent {
   bool changed_since = false;
   float value;
   float grab_offset = 0.f; // px from handle left to grab point, set on press
+  bool full_keyboard = false; // Page/Home/End belong to this slider
   HasSliderState(float val)
       : value(std::isfinite(val) ? std::clamp(val, 0.f, 1.f) : 0.f) {}
 };
@@ -189,7 +241,17 @@ struct SelectOnFocus : BaseComponent {};
 struct FocusClusterRoot : BaseComponent {};
 struct InFocusCluster : BaseComponent {};
 
+// A subtree Tab is confined to (with_focus_scope), and a pane UIContext
+// remembers focus for: set_active_focus_scope() in context.h.
 struct FocusScope : BaseComponent {};
+
+// A roving focus group: Tab reaches one member, the group's arrows move the
+// real focus between members, and Tab leaves. The handle is identity, never
+// an index, so a reorder or a recycled slot cannot resurrect the wrong
+// control; an ineligible memory simply falls back to the first member.
+struct HasFocusGroup : BaseComponent {
+  EntityHandle remembered = EntityHandle::invalid();
+};
 
 struct FocusProxy : BaseComponent {
   EntityID target = -1;
@@ -206,6 +268,14 @@ struct HasTray : BaseComponent {
   // too, so a widget whose value follows arrows needs to tell them apart.
   int navigation_delta = 0;
   std::vector<EntityID> navigable_children; // rebuilt each frame
+  // Opt-in: collect clickable descendants in document order rather than
+  // direct children, for a widget whose stops sit inside lines. The
+  // dropdown's options and rating should not change because one widget
+  // needed this.
+  bool navigable_descendants = false;
+  // The axis arrows walk, when the layout direction is not it -- a wrapping
+  // segmented control is a column of lines that still reads left to right.
+  std::optional<FlexDirection> navigation_direction;
 
   // Key repeat timing
   float repeat_timer = 0.f;
@@ -471,13 +541,50 @@ struct HasGlow : BaseComponent {
 };
 
 // Border line style
-enum struct BorderStyle { Solid, Dotted };
+enum struct BorderStyle { Solid, Dotted, Dashed };
+
+// On, off, on, off... in logical pixels, for a border that states its own
+// pattern: [3,3] on a queued bubble, [6,4] and [1,3] on element cards,
+// [6,3,1,3] for dash-dot, none of which a thickness can be talked into.
+// A fixed array rather than a vector, because a Border is four of these and
+// a ComponentConfig carrying one is copied constantly; four pairs is more
+// than any of those need, and a longer list keeps its first four.
+struct BorderDashPattern {
+  static constexpr size_t MAX = 8;
+  std::array<float, MAX> lengths{};
+  unsigned char count = 0;
+
+  constexpr BorderDashPattern() = default;
+  constexpr BorderDashPattern(std::initializer_list<float> px) {
+    for (float v : px) {
+      if (count >= MAX)
+        break;
+      lengths[count++] = v;
+    }
+  }
+  std::span<const float> span() const { return {lengths.data(), count}; }
+  // Something on and something off, reading an odd count the way SVG does.
+  bool usable() const {
+    if (count == 0)
+      return false;
+    if (count % 2 == 1)
+      return std::any_of(lengths.begin(), lengths.begin() + count,
+                         [](float v) { return std::isfinite(v) && v > 0.f; });
+    float on = 0.f, off = 0.f;
+    for (size_t i = 0; i < count; ++i)
+      if (std::isfinite(lengths[i]) && lengths[i] > 0.f)
+        (i % 2 == 0 ? on : off) += lengths[i];
+    return on > 0.f && off > 0.f;
+  }
+  bool operator==(const BorderDashPattern &) const = default;
+};
 
 // Per-side border configuration
 struct BorderSide {
   Color color = Color{0, 0, 0, 0};
   Size thickness = pixels(0.0f);
   BorderStyle style = BorderStyle::Solid;
+  BorderDashPattern dash = {}; // Dashed only
   bool has_border() const { return thickness.value > 0.0f && color.a > 0; }
 };
 
@@ -490,6 +597,10 @@ struct Border {
   static Border all(Color color, Size thickness,
                     BorderStyle style = BorderStyle::Solid) {
     BorderSide s{color, thickness, style};
+    return {s, s, s, s};
+  }
+  static Border all(Color color, Size thickness, BorderDashPattern dash) {
+    BorderSide s{color, thickness, BorderStyle::Dashed, dash};
     return {s, s, s, s};
   }
 
@@ -507,7 +618,13 @@ struct Border {
            colors_equal(bottom.color, left.color) &&
            top.thickness.value == right.thickness.value &&
            right.thickness.value == bottom.thickness.value &&
-           bottom.thickness.value == left.thickness.value;
+           bottom.thickness.value == left.thickness.value &&
+           // Style and pattern too: a dotted top with three solid sides of
+           // the same weight read as uniform and took the solid ring path,
+           // so the dots the caller asked for never appeared.
+           top.style == right.style && right.style == bottom.style &&
+           bottom.style == left.style && top.dash == right.dash &&
+           right.dash == bottom.dash && bottom.dash == left.dash;
   }
 
   // Convenience accessors for uniform border (returns top side values)
@@ -517,6 +634,18 @@ struct Border {
   // Legacy accessors for code that assumes uniform borders
   Color color_compat() const { return top.color; }
   Size thickness_compat() const { return top.thickness; }
+};
+
+// The border a text field wears while it holds focus. Uniform on purpose:
+// a focus indicator that's a different weight on each side isn't one, and a
+// full optional<Border> measured 136 bytes in a config copied every frame.
+// Thickness 0 is off, which doesn't mean "no edge" -- the field keeps
+// whatever border or bevel it had at rest, and the caret says it has focus.
+struct TextFocusBorder {
+  Color color{};
+  Size thickness = pixels(2.0f);
+  BorderStyle style = BorderStyle::Solid;
+  bool enabled() const { return thickness.value > 0.f && color.a > 0; }
 };
 
 // Component for entities that have borders
@@ -662,6 +791,54 @@ struct HasCircularProgressState : BaseComponent {
 //             When content fits, behaves like Visible (no clipping, no scroll).
 enum class Overflow { Visible, Hidden, Scroll, Auto };
 
+// A decoration in a scrollbar's track: a search hit, an error, a bookmark.
+// Offset and extent are content pixels on `axis`, because the caller knows
+// where its lines are and shouldn't have to know how tall the track ended
+// up. Colour is the caller's, alpha included -- marks paint last, so a
+// translucent colour is how you keep the thumb readable under them.
+struct ScrollMark {
+  float offset = 0.f;
+  float extent = 0.f; // 0: the two-pixel floor
+  ColorType color{};
+  Axis axis = Axis::Y;
+};
+
+// When a scroll view's bar is on screen.
+//   Always      — whenever the content overflows. The long-standing
+//                 behaviour, and still the default.
+//   Never       — the view supplies its own, or one would be noise.
+//   WhileActive — macOS overlay scrollers. Nothing at rest, a bar while the
+//                 view is being scrolled or the pointer is over it, then gone
+//                 again after the theme's hold and fade.
+//
+// A bool couldn't say the third one, so apps drove the bool from their own
+// hover test every frame. That gets the resting state right and the activity
+// half wrong: a flick whose momentum carries on after the pointer leaves
+// scrolls a list with no bar on it, and a keyboard Page Down never shows one.
+enum class ScrollbarVisibility { Always, Never, WhileActive };
+
+// How long ago a view was last scrolled, and therefore whether its bar shows.
+//
+// `seconds_since_activity` counts up by the frame's dt rather than reading a
+// clock, for two reasons. A test can advance it exactly, which a wall clock
+// doesn't allow, and a paused or hitched app doesn't come back to find every
+// bar already gone. It starts past any hold a theme would ask for, so a view
+// nobody has touched is at rest rather than briefly active on its first
+// frame.
+struct ScrollActivity {
+  static constexpr float NEVER = 1.0e6f;
+  float seconds_since_activity = NEVER;
+  // The pointer is over the view this frame. Written by the scroll input
+  // system, which is the one place that already knows, and read by the
+  // renderer in the same frame.
+  bool pointer_over = false;
+
+  void note_activity() { seconds_since_activity = 0.f; }
+  [[nodiscard]] bool ever_active() const {
+    return seconds_since_activity < NEVER;
+  }
+};
+
 // Scroll view state - enables scrolling content within a clipped viewport
 struct HasScrollView : BaseComponent {
   Vector2Type scroll_offset = {0, 0}; // Current (rendered) scroll position
@@ -695,11 +872,63 @@ struct HasScrollView : BaseComponent {
   // apart from a view genuinely measured as empty, so a consumer windowing its
   // content read zero on frame one and quietly built everything.
   std::optional<Vector2Type> viewport_size;
-  float scroll_speed = 20.0f;         // Pixels per scroll wheel notch
-  float scroll_speed_precise = 20.0f;
+  // Per wheel notch, as a Size like the bar beside it: pixels(20) is what
+  // the float always meant, and h720(20) is now sayable. An Adaptive view
+  // resolves pixels at its ui_scale, which is the point of the type.
+  Size scroll_speed = pixels(20.0f);
+  Size scroll_speed_precise = pixels(20.0f);
   // Fraction of the remaining distance covered per 60fps frame. 1.0 (default)
   // snaps, matching the behaviour before smoothing existed; ~0.25 glides.
   float scroll_smoothing = 1.0f;
+  // The same glide stated as seconds instead of a per-frame fraction: after
+  // one time constant the view has covered 63% of the distance, at any
+  // refresh rate. Set, it wins over scroll_smoothing.
+  std::optional<float> scroll_time_constant_s;
+  // Opt-in physics. Momentum gives the offset a real velocity (px/s) and a
+  // critically damped spring toward the target, so a notch carries and then
+  // decays instead of merely lerping; rubber banding lets a wheel push past
+  // an end with resistance before that spring brings it back. Both off by
+  // default, and a view that sets neither moves exactly as it did.
+  bool scroll_momentum = false;
+  bool rubber_band = false;
+  Vector2Type scroll_velocity = {0, 0};
+  bool scroll_gliding = false; // a glide_to is in flight
+  // A trackpad delta is already smoothed by the OS, including its own
+  // momentum tail. Opt in and precise deltas land directly, while notched
+  // wheels keep the smoothing or momentum the view asked for.
+  bool trackpad_bypasses_smoothing = false;
+  // PageUp/PageDown/Home/End, when focus is in here or the pointer is over
+  // it. Opt-in, because those keys belong to whatever the app already
+  // bound them to until a view asks.
+  bool keyboard_scroll = false;
+  // A gradient into this colour at each edge that still hides content.
+  // Zero (the default) draws nothing; no colour means the theme background.
+  Size scroll_edge_fade = pixels(0.f);
+  std::optional<ColorType> scroll_edge_fade_color;
+  // The bar you grab need not be the bar you see, and by default it isn't:
+  // hit h720(16) against a drawn h720(6), growing inward from the edge.
+  // The bar you see may also widen on hover, which stays opt-in.
+  std::optional<Size> scrollbar_hit_thickness = h720(16.f);
+  std::optional<Size> scrollbar_hover_thickness;
+  bool scrollbar_hovered_vertical = false;
+  bool scrollbar_hovered_horizontal = false;
+  // Hooks, fired by the scroll system after the ease, never during layout.
+  // on_enter_viewport hears about direct children only: a grandchild
+  // entering is its own parent's business.
+  std::function<void(EntityID)> on_enter_viewport;
+  std::function<void(Vector2Type)> on_scroll_progress;
+  std::vector<EntityID> viewport_children;
+  Vector2Type last_scroll_progress = {-1.f, -1.f};
+
+  // 0 at the start, 1 at the end, 0 where nothing overflows. The offset,
+  // not the target: a progress bar should move with what is on screen.
+  [[nodiscard]] Vector2Type scroll_progress() const {
+    const auto axis = [](float offset, float limit) {
+      return limit > 0.f ? std::clamp(offset / limit, 0.f, 1.f) : 0.f;
+    };
+    return {axis(scroll_offset.x, viewport_size ? right_offset() : 0.f),
+            axis(scroll_offset.y, viewport_size ? bottom_offset() : 0.f)};
+  }
   // What ease_scroll last wrote, so a caller assigning scroll_offset directly
   // can be told apart from the easing's own output.
   Vector2Type last_eased_offset = {0, 0};
@@ -714,7 +943,7 @@ struct HasScrollView : BaseComponent {
   Vector2Type last_synced = {0, 0}; // what the sync last wrote
 
   HasScrollView() = default;
-  explicit HasScrollView(float speed) : scroll_speed(speed) {}
+  explicit HasScrollView(float speed) : scroll_speed(pixels(speed)) {}
   HasScrollView(bool vert, bool horiz)
       : vertical_enabled(vert), horizontal_enabled(horiz) {}
 
@@ -726,29 +955,66 @@ struct HasScrollView : BaseComponent {
 
   // Jump to an end in one call. Offset, target and last_eased move together:
   // writing only the offset reads as a caller edit the next ease undoes by
-  // gliding back toward the stale target (hanabi #476). One function per
-  // direction, so no axis is ever selected at run time.
-  void scroll_to_top() {
-    scroll_offset.y = scroll_target.y = last_eased_offset.y = 0.f;
-  }
+  // gliding back toward the stale target (hanabi #476).
+  //
+  // Each of these notes its own activity, and it has to: moving last_eased
+  // along is precisely what stops ease_scroll from noticing, so a jump that
+  // didn't say so would be the one kind of scrolling a WhileActive bar
+  // never reported. A jump to where the view already is says nothing, which
+  // keeps a screen that calls scroll_to_top on entry from flashing a bar.
+  // A jump on one axis leaves the other axis's velocity, glide and rubber
+  // stretch alone.
+  void scroll_to_top() { jump_to({scroll_offset.x, 0.f}, false, true); }
   void scroll_to_bottom() {
-    scroll_offset.y = scroll_target.y = last_eased_offset.y = bottom_offset();
+    jump_to({scroll_offset.x, bottom_offset()}, false, true);
   }
-  void scroll_to_left() {
-    scroll_offset.x = scroll_target.x = last_eased_offset.x = 0.f;
+  void scroll_to_left() { jump_to({0.f, scroll_offset.y}, true, false); }
+  void scroll_to_right() {
+    jump_to({right_offset(), scroll_offset.y}, true, false);
   }
 
   // Jump to a content offset in one call, on both axes at once. Clamped to
   // the measured extents; an unmeasured view takes the raw value and clamps
   // on its first measure (same sentinel rule as the ends).
-  void scroll_to(Vector2Type offset) {
-    scroll_offset = scroll_target = last_eased_offset = offset;
-    clamp_scroll();
-  }
-  void scroll_to_right() {
-    scroll_offset.x = scroll_target.x = last_eased_offset.x = right_offset();
+  void scroll_to(Vector2Type offset) { jump_to(offset); }
+
+  // One axis only, for a minimap scrub that must not kill the other axis's
+  // momentum or rubber stretch.
+  void scroll_to_axis(Axis axis, float offset) {
+    if (axis == Axis::X)
+      jump_to({offset, scroll_offset.y}, true, false);
+    else
+      jump_to({scroll_offset.x, offset}, false, true);
   }
 
+private:
+  void jump_to(Vector2Type offset, bool x = true, bool y = true) {
+    const Vector2Type before = scroll_offset;
+    if (x) {
+      scroll_offset.x = scroll_target.x = last_eased_offset.x = offset.x;
+      scroll_velocity.x = 0.f;
+    }
+    if (y) {
+      scroll_offset.y = scroll_target.y = last_eased_offset.y = offset.y;
+      scroll_velocity.y = 0.f;
+    }
+    clamp_scroll();
+    // The jumped axes mean the position they name, rubber or not.
+    if (viewport_size.has_value()) {
+      if (x)
+        scroll_offset.x = std::clamp(scroll_offset.x, 0.f, right_offset());
+      if (y)
+        scroll_offset.y = std::clamp(scroll_offset.y, 0.f, bottom_offset());
+      last_eased_offset = scroll_offset;
+    }
+    if (scroll_offset.x == scroll_target.x &&
+        scroll_offset.y == scroll_target.y)
+      scroll_gliding = false;
+    if (scroll_offset.x != before.x || scroll_offset.y != before.y)
+      note_scroll_activity();
+  }
+
+public:
   // Furthest valid offset per axis. Unmeasured: a sentinel the first clamp
   // brings to the real max.
   [[nodiscard]] float bottom_offset() const {
@@ -762,62 +1028,249 @@ struct HasScrollView : BaseComponent {
                : 1e9f;
   }
 
-  // Clamp scroll offset AND target to valid bounds (0 to max scrollable).
-  void clamp_scroll() {
-    // An unmeasured view has no bounds to clamp against; clamping to a zero
-    // viewport would pin the offset to the top before the first layout.
+  // Animate to a content offset. Unlike scroll_to this only moves the
+  // target, and unlike writing the target by hand it animates even on a
+  // view whose smoothing snaps. Velocity carries across a retarget, so
+  // changing your mind mid-glide bends the path instead of restarting it.
+  // Instant motion lands it on the next ease_scroll.
+  void glide_to(Vector2Type offset) {
+    scroll_target = offset;
+    if (viewport_size.has_value()) {
+      scroll_target.x = std::clamp(scroll_target.x, 0.f, right_offset());
+      scroll_target.y = std::clamp(scroll_target.y, 0.f, bottom_offset());
+    }
+    scroll_gliding = true;
+    // A keyboard page is scrolling on the frame it is asked for, not only
+    // once the next ease moves something.
+    if (scroll_offset.x != scroll_target.x ||
+        scroll_offset.y != scroll_target.y)
+      note_scroll_activity();
+    frame_loop::request_frame();
+  }
+
+  // Clamp the target to valid bounds, and the offset too unless this view
+  // rubber-bands. That exception is the whole feature: the content measure
+  // clamps every frame, so a rubber view whose offset got clamped here
+  // would never paint a single stretched frame. `force_offset` is for the
+  // jumps, which mean the position they name.
+  void clamp_scroll(bool force_offset = false) {
+    // Unmeasured has no bounds, and clamping to a zero viewport would pin
+    // the offset to the top before the first layout.
     if (!viewport_size.has_value())
       return;
-    float max_scroll_y = std::max(0.0f, content_size.y - viewport_size->y);
-    scroll_offset.y = std::clamp(scroll_offset.y, 0.0f, max_scroll_y);
-    scroll_target.y = std::clamp(scroll_target.y, 0.0f, max_scroll_y);
-    // Horizontal scrolling (not enabled in MVP but structure is here)
-    float max_scroll_x = std::max(0.0f, content_size.x - viewport_size->x);
-    scroll_offset.x = std::clamp(scroll_offset.x, 0.0f, max_scroll_x);
-    scroll_target.x = std::clamp(scroll_target.x, 0.0f, max_scroll_x);
+    const float max_y = bottom_offset(), max_x = right_offset();
+    scroll_target.y = std::clamp(scroll_target.y, 0.0f, max_y);
+    scroll_target.x = std::clamp(scroll_target.x, 0.0f, max_x);
+    if (force_offset || !rubber_band) {
+      scroll_offset.y = std::clamp(scroll_offset.y, 0.0f, max_y);
+      scroll_offset.x = std::clamp(scroll_offset.x, 0.0f, max_x);
+    }
     // Clamping is our own edit, not a caller's, so do not let the next ease
     // mistake it for one and drag the target back out of bounds.
     last_eased_offset = scroll_offset;
   }
 
+  // The spring/glide rate, in 1/s. A stated time constant wins; smoothing
+  // converts exactly (-60 ln(1-s) is the rate its per-frame fraction already
+  // described); a snapping view that asks for momentum or a glide gets the
+  // rate of the 0.25 the smoothing comment has always suggested.
+  [[nodiscard]] float scroll_rate() const {
+    if (scroll_time_constant_s && *scroll_time_constant_s > 0.f)
+      return 1.f / *scroll_time_constant_s;
+    const float s = scroll_smoothing > 0.f && scroll_smoothing < 1.f
+                        ? scroll_smoothing
+                        : 0.25f;
+    return -60.f * std::log(1.f - s);
+  }
+
+  // One wheel step on one axis, in pixels, returning what this view could
+  // not use. Routing owns the chaining; the view owns what taking a delta
+  // means, because momentum, rubber and the trackpad bypass all differ in
+  // exactly that and a second copy in the router would drift from this one.
+  float apply_scroll_delta(float &offset, float &target, float &velocity,
+                           float limit, float extent, float delta_px,
+                           bool precise) {
+    const float reached = std::clamp(target + delta_px, 0.f, limit);
+    const float used = reached - target;
+    float excess = delta_px - used;
+    target = reached;
+    if (precise && trackpad_bypasses_smoothing) {
+      // No second easing over the OS's own. Keep any stretch the view is
+      // already showing on this side; the excess below still applies.
+      if (excess == 0.f || (excess > 0.f) != (offset > reached))
+        offset = reached;
+      velocity = 0.f;
+    } else if (scroll_momentum) {
+      // Impulse, not assignment: notches in quick succession add up, and a
+      // notch against the motion brakes it. used*rate is the impulse whose
+      // critically damped spring arrives without overshoot from rest.
+      velocity += used * scroll_rate();
+    }
+    if (excess != 0.f && rubber_band && extent > 0.f) {
+      offset = rubber_push(offset, reached, excess, extent);
+      last_eased_offset = scroll_offset; // ours, not a caller edit
+      frame_loop::request_frame();
+      excess = 0.f; // a rubber view absorbs the edge instead of chaining
+    }
+    return excess;
+  }
+
+  // iOS's rubber-band curve, and its inverse so successive pushes
+  // accumulate on the unresisted distance: the second identical flick at
+  // an edge stretches visibly less than the first.
+  static float rubber_displacement(float raw, float extent) {
+    return (1.f - 1.f / (raw * 0.55f / extent + 1.f)) * extent;
+  }
+  static float rubber_push(float offset, float bound, float excess,
+                           float extent) {
+    const float sign = excess > 0.f ? 1.f : -1.f;
+    float push = std::abs(excess);
+    // A view still easing toward the end spends the excess getting there
+    // first. Stretching from the bound regardless would teleport it.
+    const float gap = std::max(0.f, sign * (bound - offset));
+    const float to_bound = std::min(push, gap);
+    offset += sign * to_bound;
+    push -= to_bound;
+    if (push <= 0.f)
+      return offset;
+    const float shown = std::clamp(sign * (offset - bound), 0.f, extent * 0.95f);
+    const float raw = extent / 0.55f * shown / (extent - shown) + push;
+    return bound + sign * rubber_displacement(raw, extent);
+  }
+
   // Ease the rendered offset toward the target, once per frame.
+  //
+  // This is also where a view learns it was scrolled, because it's the one
+  // place every kind of scrolling passes through. The wheel writes the
+  // target, a thumb drag and scroll_to write both, and a caller that does
+  // `scroll_offset.y = top` -- which is how the command picker and the
+  // terminal still reveal a row -- writes neither of the fields a system
+  // owns. Noting activity at each of those sites would miss the last group
+  // entirely and need a new line every time someone adds another. Movement
+  // is the honest signal, and it covers all of them.
+  //
+  // Two things deliberately aren't activity. Clamping moves the offset when
+  // the content shrinks under a view nobody touched, and it resyncs
+  // last_eased_offset, so it doesn't read as a caller edit here. Anchoring
+  // does the same when rows arrive above the fold: the reader's place hasn't
+  // changed, so a bar appearing to announce it would be noise. And a wheel
+  // notch at the end of a list moves nothing, because the clamp ate it --
+  // the view really didn't scroll.
   void ease_scroll(float dt) {
+    activity.seconds_since_activity += std::max(dt, 0.f);
     // A caller that assigns scroll_offset directly (scroll-to-top, scrollbar
     // drag) is authoritative: bring the target along instead of reverting it.
     if (scroll_offset.x != last_eased_offset.x ||
-        scroll_offset.y != last_eased_offset.y)
+        scroll_offset.y != last_eased_offset.y) {
       scroll_target = scroll_offset;
-
-    if (motion::is_instant() || scroll_smoothing >= 1.0f ||
-        scroll_smoothing <= 0.0f) {
+      scroll_velocity = {0, 0};
+      scroll_gliding = false;
+      // A rubber view keeps the stretch and springs back to the bound.
+      if (rubber_band && viewport_size.has_value())
+        clamp_scroll();
+      activity.note_activity();
+    }
+    if (motion::is_instant()) {
+      if (rubber_band && viewport_size.has_value())
+        clamp_scroll();
+      if (scroll_offset.x != scroll_target.x ||
+          scroll_offset.y != scroll_target.y)
+        activity.note_activity();
       scroll_offset = scroll_target;
+      scroll_velocity = {0, 0};
+      scroll_gliding = false;
       last_eased_offset = scroll_offset;
       return;
     }
-
-    // Convert the per-60fps-frame fraction to elapsed time, so the glide takes
-    // the same wall-clock time on a 120Hz display as on a 60Hz one.
-    const float alpha =
-        1.0f - std::pow(1.0f - scroll_smoothing, std::max(dt, 0.0f) * 60.0f);
-    auto step = [alpha](float cur, float tgt) {
-      const float d = tgt - cur;
-      if (d > -0.5f && d < 0.5f)
-        return tgt; // settle exactly, no perpetual sub-pixel redraw
-      return cur + d * alpha;
-    };
-    scroll_offset.y = step(scroll_offset.y, scroll_target.y);
-    scroll_offset.x = step(scroll_offset.x, scroll_target.x);
+    dt = std::max(dt, 0.f);
+    const float limit_x = viewport_size ? right_offset() : 1e9f;
+    const float limit_y = viewport_size ? bottom_offset() : 1e9f;
+    const Vector2Type before = scroll_offset;
+    ease_axis(scroll_offset.x, scroll_target.x, scroll_velocity.x, limit_x, dt);
+    ease_axis(scroll_offset.y, scroll_target.y, scroll_velocity.y, limit_y, dt);
+    // Momentum, a glide and a rubber spring all count for as long as they
+    // move, or the bar would fade while the list was still travelling.
+    if (scroll_offset.x != before.x || scroll_offset.y != before.y)
+      activity.note_activity();
     last_eased_offset = scroll_offset;
-
+    if (scroll_offset.x == scroll_target.x &&
+        scroll_offset.y == scroll_target.y)
+      scroll_gliding = false;
+    else
+      frame_loop::request_frame(); // an on-demand loop must see it finish
   }
+
+  void ease_axis(float &offset, float target, float &velocity, float limit,
+                 float dt) const {
+    const bool stretched = rubber_band && (offset < 0.f || offset > limit);
+    if (scroll_momentum || scroll_gliding || stretched) {
+      // Critically damped, solved rather than stepped, so a long frame
+      // cannot make it unstable and 60/120Hz land together. Same closed
+      // form as motion::spring_solve at zeta 1, kept here because the UI
+      // leaf does not include the animation plugin.
+      if (dt <= 0.f)
+        return;
+      const float w = scroll_rate();
+      const float d0 = offset - target;
+      const float c = velocity + w * d0;
+      const float decay = std::exp(-w * dt);
+      offset = target + decay * (d0 + c * dt);
+      velocity = decay * (velocity - w * c * dt);
+      if (std::abs(offset - target) < 0.5f && std::abs(velocity) < 10.f) {
+        offset = target;
+        velocity = 0.f;
+      }
+      return;
+    }
+    if (!scroll_time_constant_s &&
+        (scroll_smoothing >= 1.0f || scroll_smoothing <= 0.0f)) {
+      offset = target;
+      velocity = 0.f;
+      return;
+    }
+    // Elapsed time, not frames: the glide takes the same wall-clock time on
+    // a 120Hz display as on a 60Hz one. Velocity is what actually happened,
+    // so a smoothed view can still answer how fast it is moving.
+    const float before = offset;
+    const float alpha = 1.0f - std::exp(-scroll_rate() * dt);
+    const float d = target - offset;
+    offset = d > -0.5f && d < 0.5f ? target : offset + d * alpha;
+    velocity = dt > 0.f && offset != target ? (offset - before) / dt : 0.f;
+  }
+
+  // Say the view was scrolled by something that didn't move it yet, or that
+  // this frame's ease won't see. The scroll systems use it for a held thumb
+  // and for a wheel notch, both of which should show the bar on the frame
+  // they happen rather than the one after; a caller with its own keyboard
+  // paging can use it too.
+  void note_scroll_activity() { activity.note_activity(); }
 
   // Check if content exceeds viewport (scrolling needed)
   bool needs_scroll_y() const { return content_size.y > viewport_or_zero().y; }
   bool needs_scroll_x() const { return content_size.x > viewport_or_zero().x; }
 
-  // Off for a view that supplies its own bar, or where one would be noise.
+  // Whether this view has a bar at all, and when it shows.
+  //
+  // `show_scrollbar` keeps its old meaning exactly, and it's checked first,
+  // so a view that switches the bar off doesn't need to know the enum exists
+  // and one that set the bool from a hover test keeps working. The enum only
+  // decides timing for a view whose bar is on. Read the answer through
+  // scrollbar_visibility() rather than either field, or the two spellings
+  // will eventually disagree somewhere.
   bool show_scrollbar = true;
+  ScrollbarVisibility scrollbar_timing = ScrollbarVisibility::Always;
+  ScrollActivity activity;
   bool scrollbar_gutter = false;
+
+  [[nodiscard]] ScrollbarVisibility scrollbar_visibility() const {
+    return show_scrollbar ? scrollbar_timing : ScrollbarVisibility::Never;
+  }
+  void set_scrollbar_visibility(ScrollbarVisibility visibility) {
+    show_scrollbar = visibility != ScrollbarVisibility::Never;
+    scrollbar_timing = visibility == ScrollbarVisibility::Never
+                           ? ScrollbarVisibility::Always
+                           : visibility;
+  }
   // Set while the thumb is held. The drag owns scroll_offset until released.
   bool dragging_scrollbar = false;
   bool drag_is_vertical = true;
@@ -831,6 +1284,139 @@ struct HasScrollView : BaseComponent {
   Theme::Usage scrollbar_thumb_usage = Theme::Usage::FontMuted;
   std::optional<ColorType> scrollbar_track_color;
   std::optional<ColorType> scrollbar_thumb_color;
+  // Where the track sits in the view, and how far the thumb stands inside
+  // the track. Axis-agnostic: begin/end run along the bar (past a header, or
+  // short of a footer), edge is in from the view's own edge, and the thumb
+  // inset is across the bar, which is what makes a wide slot with a narrow
+  // thumb in it.
+  Size scrollbar_track_inset_begin = pixels(0.f);
+  Size scrollbar_track_inset_end = pixels(0.f);
+  Size scrollbar_track_inset_edge = pixels(0.f);
+  Size scrollbar_thumb_inset = pixels(0.f);
+  // Classic chrome, opt-in field by field. The bevel dresses the parts you
+  // grab (thumb and arrow buttons); the track gets its own because a sunken
+  // slot under a raised thumb is the whole point, and one field could not
+  // say both. Unset keeps the flat capsule.
+  std::optional<BevelBorder> scrollbar_bevel;
+  std::optional<BevelBorder> scrollbar_track_bevel;
+  bool scrollbar_arrow_buttons = false;
+  // One arrow press in content pixels. Unset means scroll_speed, so an
+  // arrow and a wheel notch move the same distance unless told otherwise.
+  std::optional<Size> scrollbar_arrow_step;
+  std::optional<ColorType> scrollbar_arrow_color;
+  // Which button is held (-1 begin, +1 end, 0 neither), on which axis, and
+  // for how long. The render reads it to sink the button; the drag system
+  // owns it. Seconds accumulate from dt, never a clock, so a test can hold
+  // a button for exactly long enough.
+  int scrollbar_arrow_held = 0;
+  bool scrollbar_arrow_vertical = true;
+  float scrollbar_arrow_hold_seconds = 0.f;
+  float scrollbar_arrow_repeat_seconds = 0.f;
+  // Replaced wholesale when a config states marks; a rebuild with no
+  // opinion leaves them, like the scrollbar style.
+  std::vector<ScrollMark> scroll_marks;
+};
+
+// A scrollbar a preset can state, instead of a panel built first and poked
+// afterwards. Sizes rather than pixels, like the fields they land on, so a
+// bar authored at 720p keeps its weight on a 1440p window. Visibility timing
+// is not here: that is gap #94's ScrollbarVisibility, and two enums meaning
+// "show the bar" would be worse than the bool.
+struct ScrollbarStyle {
+  Size thickness = h720(6.f);
+  Size min_thumb = h720(24.f);
+  std::optional<ColorType> track_color;
+  std::optional<ColorType> thumb_color;
+  Size track_inset_begin = pixels(0.f);
+  Size track_inset_end = pixels(0.f);
+  Size track_inset_edge = pixels(0.f);
+  Size thumb_inset = pixels(0.f);
+  bool show = true;
+  std::optional<BevelBorder> bevel;
+  std::optional<BevelBorder> track_bevel;
+  bool arrow_buttons = false;
+  std::optional<Size> arrow_step;
+  std::optional<ColorType> arrow_color;
+
+  void apply_to(HasScrollView &scroll) const {
+    scroll.scrollbar_thickness = thickness;
+    scroll.scrollbar_min_thumb = min_thumb;
+    scroll.scrollbar_track_color = track_color;
+    scroll.scrollbar_thumb_color = thumb_color;
+    scroll.scrollbar_track_inset_begin = track_inset_begin;
+    scroll.scrollbar_track_inset_end = track_inset_end;
+    scroll.scrollbar_track_inset_edge = track_inset_edge;
+    scroll.scrollbar_thumb_inset = thumb_inset;
+    scroll.show_scrollbar = show;
+    scroll.scrollbar_bevel = bevel;
+    scroll.scrollbar_track_bevel = track_bevel;
+    scroll.scrollbar_arrow_buttons = arrow_buttons;
+    scroll.scrollbar_arrow_step = arrow_step;
+    scroll.scrollbar_arrow_color = arrow_color;
+  }
+};
+
+// What a config can say about a scroll view. Every field is optional
+// because immediate mode rebuilds the config each frame: a view that states
+// only its rubber band must not reset the smoothing the app set on the
+// entity, and a plain default could not be told from an opinion.
+struct ScrollOptions {
+  std::optional<float> smoothing;
+  std::optional<float> time_constant_s;
+  std::optional<bool> momentum;
+  std::optional<bool> rubber_band;
+  std::optional<bool> trackpad_bypasses_smoothing;
+  std::optional<bool> keyboard_scroll;
+  std::optional<bool> invert_scroll;
+  std::optional<size_t> sync_group;
+  std::optional<Size> speed;
+  std::optional<Size> speed_precise;
+  std::optional<Size> edge_fade;
+  std::optional<ColorType> edge_fade_color;
+  std::optional<Size> scrollbar_hit_thickness;
+  std::optional<Size> scrollbar_hover_thickness;
+  std::function<void(EntityID)> on_enter_viewport;
+  std::function<void(Vector2Type)> on_scroll_progress;
+
+  void apply_to(HasScrollView &sv) const {
+    if (smoothing) sv.scroll_smoothing = *smoothing;
+    if (time_constant_s) sv.scroll_time_constant_s = time_constant_s;
+    if (momentum) sv.scroll_momentum = *momentum;
+    if (rubber_band) sv.rubber_band = *rubber_band;
+    if (trackpad_bypasses_smoothing)
+      sv.trackpad_bypasses_smoothing = *trackpad_bypasses_smoothing;
+    if (keyboard_scroll) sv.keyboard_scroll = *keyboard_scroll;
+    if (invert_scroll) sv.invert_scroll = *invert_scroll;
+    if (sync_group) sv.sync_group = *sync_group;
+    if (speed) sv.scroll_speed = *speed;
+    if (speed_precise) sv.scroll_speed_precise = *speed_precise;
+    if (edge_fade) sv.scroll_edge_fade = *edge_fade;
+    if (edge_fade_color) sv.scroll_edge_fade_color = edge_fade_color;
+    if (scrollbar_hit_thickness) sv.scrollbar_hit_thickness = scrollbar_hit_thickness;
+    if (scrollbar_hover_thickness) sv.scrollbar_hover_thickness = scrollbar_hover_thickness;
+    if (on_enter_viewport) sv.on_enter_viewport = on_enter_viewport;
+    if (on_scroll_progress) sv.on_scroll_progress = on_scroll_progress;
+  }
+  // Stated fields win one by one, so an override that names one thing does
+  // not drop the rest of the base config's scroll opinions.
+  void merge_from(const ScrollOptions &o) {
+    if (o.smoothing) smoothing = o.smoothing;
+    if (o.time_constant_s) time_constant_s = o.time_constant_s;
+    if (o.momentum) momentum = o.momentum;
+    if (o.rubber_band) rubber_band = o.rubber_band;
+    if (o.trackpad_bypasses_smoothing) trackpad_bypasses_smoothing = o.trackpad_bypasses_smoothing;
+    if (o.keyboard_scroll) keyboard_scroll = o.keyboard_scroll;
+    if (o.invert_scroll) invert_scroll = o.invert_scroll;
+    if (o.sync_group) sync_group = o.sync_group;
+    if (o.speed) speed = o.speed;
+    if (o.speed_precise) speed_precise = o.speed_precise;
+    if (o.edge_fade) edge_fade = o.edge_fade;
+    if (o.edge_fade_color) edge_fade_color = o.edge_fade_color;
+    if (o.scrollbar_hit_thickness) scrollbar_hit_thickness = o.scrollbar_hit_thickness;
+    if (o.scrollbar_hover_thickness) scrollbar_hover_thickness = o.scrollbar_hover_thickness;
+    if (o.on_enter_viewport) on_enter_viewport = o.on_enter_viewport;
+    if (o.on_scroll_progress) on_scroll_progress = o.on_scroll_progress;
+  }
 };
 
 // Retained row geometry for a measured virtual_list (hanabi #420). The
@@ -905,6 +1491,48 @@ struct HasVirtualRowRegions : BaseComponent {
 struct HasVirtualRowRegionClip : BaseComponent {
   VirtualRowRegionGeometry geometry;
 };
+// How strongly a view's bar paints this frame, from 0 to 1. Pure, like the
+// geometry below, so both renderers read one answer and a test can walk the
+// whole timeline without a window.
+//
+// Appearing is immediate and leaving is gradual, which is the asymmetry that
+// makes overlay scrollers feel right: a bar that faded in would lag the
+// scroll it's reporting, and one that vanished the instant you stopped would
+// blink between wheel notches. Instant motion keeps the hold and drops the
+// fade. The hold isn't motion -- it's how long the indicator stays useful,
+// and someone who asked for less animation still needs time to read where
+// they landed -- while the fade is exactly the part they asked to be rid of.
+// That's the same reading Reveal and the toast use: snap to the final state,
+// don't skip the state.
+inline float scrollbar_alpha(const HasScrollView &scroll, const Theme &theme) {
+  switch (scroll.scrollbar_visibility()) {
+  case ScrollbarVisibility::Never:
+    return 0.f;
+  case ScrollbarVisibility::Always:
+    return 1.f;
+  case ScrollbarVisibility::WhileActive:
+    break;
+  }
+  // Held, or pointed at: full strength, and no clock to consult. Hover is
+  // part of the bargain rather than a bonus, because a bar you can't see
+  // until you've already scrolled can't be grabbed, and the reference
+  // behaviour shows it while the pointer is over the list.
+  if (scroll.dragging_scrollbar || scroll.scrollbar_arrow_held != 0 ||
+      scroll.activity.pointer_over)
+    return 1.f;
+  const float since = scroll.activity.seconds_since_activity;
+  const float hold = std::max(0.f, theme.scrollbar_hold_seconds);
+  if (!(since >= 0.f))
+    return 0.f; // NaN from a caller's dt shouldn't pin a bar on screen
+  if (since < hold)
+    return 1.f;
+  const float fade = motion::is_instant()
+                         ? 0.f
+                         : std::max(0.f, theme.scrollbar_fade_seconds);
+  if (fade <= 0.f)
+    return 0.f;
+  return std::clamp(1.f - (since - hold) / fade, 0.f, 1.f);
+}
 
 // Where a scroll view's bar goes; empty when it needs none. Pure, so it is
 // testable without a renderer and both render paths read the same answer.
@@ -912,59 +1540,283 @@ struct ScrollbarGeometry {
   bool visible = false;
   RectangleType track{};
   RectangleType thumb{};
+  // Square buttons at the ends of the full bar, empty when they were not
+  // asked for or the bar is too short to hold both and a track worth
+  // dragging. The track above is already shortened by them, so every
+  // consumer of the track -- drag, marks, paint -- agrees for free.
+  RectangleType begin_button{};
+  RectangleType end_button{};
+  [[nodiscard]] bool has_arrow_buttons() const {
+    return begin_button.width > 0.f && begin_button.height > 0.f;
+  }
+  // What the pointer gets, anchored on the same edge and growing inward.
+  RectangleType hit_track{};
+  RectangleType hit_begin_button{};
+  RectangleType hit_end_button{};
 };
 
-/// Thickness and minimum thumb, resolved to pixels. Both the draw and the drag
-/// need these, and a scrollbar you cannot grab where you can see it is exactly
-/// what two copies of this arithmetic would produce.
+/// A bar's sizes, resolved to pixels. Both the draw and the drag need these,
+/// and a scrollbar you cannot grab where you can see it is exactly what two
+/// copies of this arithmetic would produce.
 struct ScrollbarMetrics {
   float thickness = 0.f;
   float min_thumb = 0.f;
+  float track_inset_begin = 0.f;
+  float track_inset_end = 0.f;
+  float track_inset_edge = 0.f;
+  float thumb_inset = 0.f;
+  bool arrow_buttons = false;
+  float arrow_step = 0.f; // stated, else the resolved scroll_speed
+  // Button length along the bar. Base thickness, kept apart so hover
+  // widening the drawn bar doesn't move the track under a drag.
+  float arrow_length = 0.f;
+  float hit_thickness = 0.f;
+  float hover_thickness = 0.f;
 };
 inline ScrollbarMetrics scrollbar_metrics(const HasScrollView &scroll,
                                           ScalingMode mode, float screen_h,
                                           float ui_scale = 1.f) {
-  return {resolve_to_pixels(scroll.scrollbar_thickness, screen_h, mode, ui_scale),
-          resolve_to_pixels(scroll.scrollbar_min_thumb, screen_h, mode, ui_scale)};
+  const auto px = [&](const Size &size) {
+    return resolve_to_pixels(size, screen_h, mode, ui_scale);
+  };
+  const auto opt = [&](const std::optional<Size> &size, float fallback) {
+    return size ? px(*size) : fallback;
+  };
+  const float thickness = px(scroll.scrollbar_thickness);
+  ScrollbarMetrics m;
+  m.thickness = thickness;
+  m.min_thumb = px(scroll.scrollbar_min_thumb);
+  m.track_inset_begin = px(scroll.scrollbar_track_inset_begin);
+  m.track_inset_end = px(scroll.scrollbar_track_inset_end);
+  m.track_inset_edge = px(scroll.scrollbar_track_inset_edge);
+  m.thumb_inset = px(scroll.scrollbar_thumb_inset);
+  m.arrow_buttons = scroll.scrollbar_arrow_buttons;
+  m.arrow_step = opt(scroll.scrollbar_arrow_step, px(scroll.scroll_speed));
+  m.arrow_length = thickness;
+  m.hit_thickness =
+      std::max(thickness, opt(scroll.scrollbar_hit_thickness, thickness));
+  m.hover_thickness = opt(scroll.scrollbar_hover_thickness, thickness);
+  return m;
 }
 
 /// `view` is the scroll view's on-screen rect, `vertical` picks the axis, and
-/// the two sizes arrive already resolved to pixels -- the caller has the screen
+/// the sizes arrive already resolved to pixels -- the caller has the screen
 /// dimensions, and keeping them out of here keeps this a pure function.
 inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
                                             const RectangleType &view,
-                                            bool vertical, float thickness_px,
-                                            float min_thumb_px) {
+                                            bool vertical,
+                                            const ScrollbarMetrics &m) {
   ScrollbarGeometry g;
   const bool needed = vertical ? scroll.needs_scroll_y() : scroll.needs_scroll_x();
-  if (!scroll.show_scrollbar || !needed)
+  // Timing isn't geometry. A WhileActive bar at rest still has a track and a
+  // thumb, because the drag has to know where they'd be the moment the
+  // pointer arrives, and because the gutter reserved that space either way.
+  // scrollbar_alpha decides whether anyone paints it.
+  if (scroll.scrollbar_visibility() == ScrollbarVisibility::Never || !needed)
     return g;
 
-  const float thickness = std::max(1.f, thickness_px);
+  const float thickness = std::max(1.f, m.thickness);
   const float extent = vertical ? view.height : view.width;
   const float content = vertical ? scroll.content_size.y : scroll.content_size.x;
   const float offset = vertical ? scroll.scroll_offset.y : scroll.scroll_offset.x;
   if (extent <= 0.f || content <= 0.f)
     return g;
+  const float begin = std::max(0.f, m.track_inset_begin);
+  const float end = std::max(0.f, m.track_inset_end);
+  const float edge = std::max(0.f, m.track_inset_edge);
+  float track_len = extent - begin - end;
+  if (track_len <= 0.f)
+    return g; // insets that leave no track leave no bar
+  // Arrow buttons are square at the stated thickness. A bar too short for
+  // both buttons and a usable track drops the buttons rather than
+  // shrinking them into targets nobody can hit.
+  const float stated = m.arrow_length > 0.f ? m.arrow_length : thickness;
+  const float arrow_len =
+      m.arrow_buttons && track_len >= stated * 2.f + 8.f ? stated : 0.f;
+  track_len -= arrow_len * 2.f;
+  const float track_begin = begin + arrow_len;
 
-  // Floored to stay grabbable, which is why travel below is (extent - len) and
-  // not the plain ratio -- the ratio parks it short of the end on long content.
-  const float len =
-      std::min(extent, std::max(min_thumb_px, extent * (extent / content)));
+  // The thumb is the visible fraction OF THE TRACK, floored to stay
+  // grabbable, which is why travel below is (track_len - len) and not the
+  // plain ratio -- the ratio parks it short of the end on long content, and
+  // a shortened track would park it shorter still.
+  const float len = std::min(
+      track_len, std::max(m.min_thumb, track_len * (extent / content)));
   const float max_scroll = std::max(0.f, content - extent);
   const float progress = max_scroll > 0.f ? std::clamp(offset / max_scroll, 0.f, 1.f) : 0.f;
-  const float travel = std::max(0.f, extent - len);
+  const float travel = std::max(0.f, track_len - len);
+  const float thumb_inset =
+      std::clamp(m.thumb_inset, 0.f, std::max(0.f, thickness * 0.5f - 0.5f));
+  const float thumb_thickness = thickness - thumb_inset * 2.f;
 
+  const float hit = std::max(thickness, m.hit_thickness);
   g.visible = true;
   if (vertical) {
-    g.track = {view.x + view.width - thickness, view.y, thickness, view.height};
-    g.thumb = {g.track.x, view.y + progress * travel, thickness, len};
+    g.track = {view.x + view.width - edge - thickness, view.y + track_begin,
+               thickness, track_len};
+    g.thumb = {g.track.x + thumb_inset, g.track.y + progress * travel,
+               thumb_thickness, len};
+    // Anchored on the drawn track's outer edge, insets included, and
+    // growing inward. The track only: the buttons beside it carry their
+    // own widened hit rects below.
+    g.hit_track = {g.track.x + g.track.width - hit, g.track.y, hit,
+                   g.track.height};
   } else {
-    g.track = {view.x, view.y + view.height - thickness, view.width, thickness};
-    g.thumb = {view.x + progress * travel, g.track.y, len, thickness};
+    g.track = {view.x + track_begin, view.y + view.height - edge - thickness,
+               track_len, thickness};
+    g.thumb = {g.track.x + progress * travel, g.track.y + thumb_inset, len,
+               thumb_thickness};
+    g.hit_track = {g.track.x, g.track.y + g.track.height - hit, g.track.width,
+                   hit};
+  }
+  if (arrow_len > 0.f && vertical) {
+    g.begin_button = {g.track.x, view.y + begin, thickness, arrow_len};
+    g.end_button = {g.track.x, g.track.y + g.track.height, thickness,
+                    arrow_len};
+    g.hit_begin_button = {g.hit_track.x, g.begin_button.y, hit, arrow_len};
+    g.hit_end_button = {g.hit_track.x, g.end_button.y, hit, arrow_len};
+  } else if (arrow_len > 0.f) {
+    g.begin_button = {view.x + begin, g.track.y, arrow_len, thickness};
+    g.end_button = {g.track.x + g.track.width, g.track.y, arrow_len,
+                    thickness};
+    g.hit_begin_button = {g.begin_button.x, g.hit_track.y, arrow_len, hit};
+    g.hit_end_button = {g.end_button.x, g.hit_track.y, arrow_len, hit};
   }
   return g;
 }
+
+// Thickness and minimum thumb alone, for a caller that has only those two
+// resolved. The insets need a screen height to resolve, so they are zero
+// here rather than guessed; scrollbar_metrics is the door that carries them.
+inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
+                                            const RectangleType &view,
+                                            bool vertical, float thickness_px,
+                                            float min_thumb_px) {
+  return scrollbar_geometry(
+      scroll, view, vertical,
+      ScrollbarMetrics{.thickness = thickness_px, .min_thumb = min_thumb_px});
+}
+
+// Where one mark goes in a track, or nothing when it doesn't belong there.
+// Proportional to the content, not to thumb travel: the track is a map of
+// the document, and a minimum-size thumb must not bend that map. Pure for
+// the same reason scrollbar_geometry is.
+inline std::optional<RectangleType>
+scroll_mark_rect(const ScrollMark &mark, const HasScrollView &scroll,
+                 bool vertical, const ScrollbarGeometry &geometry) {
+  if (!geometry.visible || !std::isfinite(mark.offset) ||
+      !std::isfinite(mark.extent) ||
+      mark.axis != (vertical ? Axis::Y : Axis::X))
+    return std::nullopt;
+  const float content = vertical ? scroll.content_size.y : scroll.content_size.x;
+  const float track_len = vertical ? geometry.track.height : geometry.track.width;
+  if (content <= 0.f || track_len <= 0.f)
+    return std::nullopt;
+  const float extent = std::max(mark.extent, 0.f);
+  if (mark.offset + extent < 0.f || mark.offset > content)
+    return std::nullopt; // entirely past an end, not clamped into a lie
+  const float scale = track_len / content;
+  float len = std::clamp(extent * scale, 2.f, track_len);
+  float along = std::clamp(mark.offset * scale, 0.f, track_len - len);
+  if (vertical)
+    return RectangleType{geometry.track.x, geometry.track.y + along,
+                         geometry.track.width, len};
+  return RectangleType{geometry.track.x + along, geometry.track.y, len,
+                       geometry.track.height};
+}
+// One entity standing for a whole strip of marks (hanabi #327): the slots
+// the library hit-tests, the caller's items type-erased beside them, and
+// the interaction the last input pass resolved. imm::strip is the API;
+// this is here because HandleStrips and both renderers' custom-draw pass
+// have to agree on the geometry, and neither may include the imm headers.
+struct HasStrip : BaseComponent {
+  struct Slot {
+    float offset = 0.f;
+    float extent = 0.f;
+  };
+
+  Axis axis = Axis::Y;
+  // The caller's units for the whole strip, or 0 when offsets are already
+  // rect() pixels. A minimap's marks are in content pixels and the rail's
+  // height is not known until layout, so the scaling has to happen where
+  // the final rect is, not where the items were built.
+  float total = 0.f;
+  std::vector<Slot> slots;
+  // vector<imm::StripItem<Payload>>, retained so a strip rebuilt every
+  // frame keeps its capacity. Only imm::strip<Payload> reads it back.
+  std::any items;
+  std::function<void(RectangleType, float)> draw_items;
+
+  // Resolved by HandleStrips after layout, read by the draw callback in
+  // the same frame and by imm::strip on the next build. Indices into the
+  // items as they were when the pass ran.
+  std::optional<size_t> hovered;
+  std::optional<size_t> pressed; // the press edge, one pass only
+  std::optional<size_t> held;    // where the held press started
+  std::optional<size_t> clicked; // released on the item it started on
+  // The pointer itself, 0..1 along the axis and clamped to the strip, for
+  // a caller scrubbing continuously rather than item by item (a minimap).
+  // Present while the strip is hot, which includes a held press dragged
+  // off it -- hence the clamp, and hence held surviving a gap: the press
+  // belongs to the rect, not to whichever item happened to be under it.
+  std::optional<float> pointer_fraction;
+  bool pointer_pressed = false; // the press edge, one pass only
+  bool pointer_held = false;
+
+  [[nodiscard]] bool slot_drawable(size_t index) const {
+    if (index >= slots.size())
+      return false;
+    const Slot &slot = slots[index];
+    return std::isfinite(slot.offset) && std::isfinite(slot.extent) &&
+           slot.extent > 0.f;
+  }
+
+  // An item's rect: its slice of the strip along the axis, the whole strip
+  // across it. Insetting is the draw callback's, which is the only place
+  // that knows how thick a mark should look.
+  [[nodiscard]] RectangleType item_rect(RectangleType strip,
+                                        size_t index) const {
+    const Slot &slot = slots[index];
+    const float strip_extent = axis == Axis::X ? strip.width : strip.height;
+    const float scale =
+        total > 0.f && std::isfinite(total) ? strip_extent / total : 1.f;
+    if (axis == Axis::X)
+      return {strip.x + slot.offset * scale, strip.y, slot.extent * scale,
+              strip.height};
+    return {strip.x, strip.y + slot.offset * scale, strip.width,
+            slot.extent * scale};
+  }
+
+  // Which item a point in the strip's own (unrotated) frame is on. The
+  // last one drawn wins an overlap, a gap is nothing, and a point outside
+  // the strip is nothing however well it lines up along the axis. Linear,
+  // because items need not be sorted and the draw is linear anyway.
+  [[nodiscard]] std::optional<size_t> item_at(RectangleType strip,
+                                              Vector2Type point) const {
+    if (point.x < strip.x || point.y < strip.y ||
+        point.x >= strip.x + strip.width ||
+        point.y >= strip.y + strip.height)
+      return std::nullopt;
+    std::optional<size_t> found;
+    for (size_t i = 0; i < slots.size(); ++i) {
+      if (!slot_drawable(i))
+        continue;
+      const RectangleType r = item_rect(strip, i);
+      if (point.x >= r.x && point.y >= r.y && point.x < r.x + r.width &&
+          point.y < r.y + r.height)
+        found = i;
+    }
+    return found;
+  }
+};
+
+// A minimap's scrub, retained across builds: how far into the viewport
+// the press grabbed, in content pixels, so dragging the viewport rect
+// doesn't first jump it under the cursor.
+struct HasMinimap : BaseComponent {
+  float grab_offset = 0.f;
+  bool scrubbing = false;
+};
 
 // Marker component that enables scissor clipping for children
 // Unlike HasScrollView, this only clips without scroll functionality

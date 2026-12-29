@@ -1,6 +1,7 @@
 #pragma once
 
 #include <any>
+#include <cmath>
 #include <bitset>
 #include <functional>
 #include <initializer_list>
@@ -52,6 +53,17 @@ using afterhours::ui::GradientFill;
 using afterhours::ui::LineStroke;
 enum struct ButtonVariant { Filled, Outline, Ghost };
 
+// The full slider keyboard: Shift+arrow, Page Up/Down, Home and End.
+// Steps are fractions of the track, because that is what a slider here
+// holds -- there is no ranged slider in the library, and a caller mapping
+// 0..1 onto 20..80 gets 20 from Home and 80 from End. `step` is what a
+// plain arrow already did before any of this existed, Shift multiplies
+// it by ten, and a page is a tenth of the track however small the step is.
+struct SliderKeys {
+  float step = 0.01f;
+  float page = 0.10f;
+};
+
 struct SliderStyle {
   std::optional<Color> track;
   std::optional<Color> fill;
@@ -59,7 +71,80 @@ struct SliderStyle {
   Size handle_size = pixels(16.f);
   Size track_thickness = pixels(8.f);
 };
+// A toggle_switch's track and knob, in pixels. The knob, its travel and the
+// indicator boxes are derived, so the three numbers cannot disagree with the
+// size they came from. Unset colours keep the theme's.
+struct ToggleStyle {
+  float track_w = 52.f;
+  float track_h = 28.f;
+  float pad = 4.f; // track edge to knob, on every side
+  std::optional<Color> track_on;
+  std::optional<Color> track_off;
+  std::optional<Color> knob_on;
+  std::optional<Color> knob_off;
+  std::optional<Color> knob_border;
+};
+
+enum struct SegmentedSizing { Equal, Hug };
+
+// A segmented_control's track and segments. No disabled colours: a disabled
+// segment already dims through the theme, and a stated colour would be
+// dimmed a second time (gap #663 is where that gets settled).
+struct SegmentedStyle {
+  std::optional<Color> track;           // theme.secondary
+  std::optional<Color> selection;       // theme.surface
+  std::optional<Color> selected_text;   // theme.font
+  std::optional<Color> unselected_text; // theme.font_muted
+  SegmentedSizing sizing = SegmentedSizing::Equal;
+  // Space each side of a label, unscaled pixels. Unset keeps the theme text
+  // inset for Equal and means 10 for Hug, where it is the whole point.
+  std::optional<float> segment_padding;
+  // Pack lines that fit, with a track following each one. Wrapping needs a
+  // width: a pixels() or screen-percent size (or max width) packs on the
+  // first frame, percent()/expand() packs from the second, against the
+  // width layout resolved, and children() without a max width does not wrap
+  // at all. The size's height means one line's track.
+  bool wrap = false;
+  Size line_gap = pixels(4.f);
+  Size segment_gap = pixels(0.f);
+  std::vector<size_t> disabled_segments;
+};
 enum struct IconPosition { Left, Right, Center };
+
+// Where a text field puts its caret when the host replaces the bound string
+// between frames. The two hosts want opposite things and the field can't tell
+// them apart: per-frame normalization (uppercase, digits-only) rewrites the
+// text the user is in the middle of, so the caret must stay put; a host that
+// rebinds a whole draft -- a quote, a completion, a letter typed before the
+// field had focus -- expects typing to continue at its end. Keep is the
+// default because it's what normalization has always relied on.
+enum struct CaretOnReplace { Keep, End };
+// A drawn icon, told everything a texture icon would have been told by its
+// tint: where it landed, what colour the label beside it resolved to, and
+// what state the control is in. State is the control's, not the icon
+// child's -- an icon that could not see hover would be the one part of the
+// button that never reacts.
+struct IconDrawContext {
+  RectangleType rect;
+  Color color;
+  bool hovered = false;
+  bool pressed = false;
+  bool disabled = false;
+  bool focused = false;
+  float scale = 1.f;
+};
+using IconDrawFn = std::function<void(const IconDrawContext &)>;
+/// Trailing text for a labelled row or button: a count, a shortcut, a
+/// price, a best time. The label takes the space that is left and truncates
+/// first, so the meta keeps its full measured width and the two never
+/// overlap. Colour unset means the theme's muted font; the meta shares the
+/// label's face and size.
+struct LabelMeta {
+  std::string text;
+  float gap = 16.f;
+  std::optional<Color> color;
+  bool operator==(const LabelMeta &) const = default;
+};
 
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;
@@ -90,6 +175,11 @@ struct ComponentConfig {
   bool clip_children = false;   // Enable scissor clipping for children
   bool draggable_children =
       false; // Enable drag-and-drop reordering of children
+  // A press-drag-release on this element itself (HasDragListener), not
+  // reordering: see with_draggable().
+  bool drag_listener = false;
+  std::function<void(Entity &)> on_drag;
+  std::optional<float> drag_threshold_px;
 
   // Per-component scaling mode override.
   // If set, overrides the screen/app-level scaling mode for this component.
@@ -100,6 +190,13 @@ struct ComponentConfig {
   Overflow overflow_x = Overflow::Visible;
   Overflow overflow_y = Overflow::Visible;
   bool scrollbar_gutter = false;
+  std::optional<ScrollbarStyle> scrollbar_style;
+  std::optional<std::vector<ScrollMark>> scroll_marks;
+  // Unset means the config has no opinion, which matters more here than it
+  // usually does: an app that reaches into HasScrollView and sets the timing
+  // itself shouldn't have next frame's rebuild quietly put it back.
+  std::optional<ScrollbarVisibility> scrollbar_visibility;
+  ScrollOptions scroll_options;
 
   // Background color settings
   Theme::Usage color_usage = Theme::Usage::Default;
@@ -110,6 +207,8 @@ struct ComponentConfig {
   // Text color settings (explicit override)
   Theme::Usage text_color_usage = Theme::Usage::Default;
   std::optional<Color> custom_text_color;
+  std::optional<Color> disabled_background;
+  std::optional<Color> disabled_text_color;
 
   // When enabled, text color is automatically selected for best contrast
   // against the background color (uses auto_text_color).
@@ -131,6 +230,10 @@ struct ComponentConfig {
   TextAlignment label_alignment = TextAlignment::None;
   TextOverflow text_overflow = TextOverflow::Clip;
   std::optional<float> letter_spacing;
+  // Tracking in ems, and digits on a shared cell (text_advance.h).
+  // Optional so an override can say 0em, or turn tabular back off.
+  std::optional<float> letter_spacing_em;
+  std::optional<bool> tabular_numbers;
   // Per-side space between this label and its own box, overriding
   // Theme::text_inset. Unset means the theme's value.
   std::optional<Vector2Type> text_inset;
@@ -139,11 +242,18 @@ struct ComponentConfig {
   std::optional<CursorType> cursor_type; // Cursor to show on hover
   bool skip_when_tabbing = false;
   bool focus_scope = false;
+  bool focus_group = false;
   std::optional<float> focus_ring_offset;
   // Per-component ring thickness, overriding Theme::focus_ring_thickness.
   // Unset means the theme's value; 0 opts this component out of the ring.
   std::optional<float> focus_ring_thickness;
+  // Per-component dotted ring, overriding Theme::focus_ring_dotted.
+  std::optional<bool> focus_ring_dotted;
   bool ignore_pointer_events = false; // invisible to hit-testing
+  // Per-side padding on the hit box only, drawn size untouched. Unset is no
+  // expansion, which is not the same as an expansion of nothing a preset
+  // asked for and a caller then has to be able to override back.
+  std::optional<Vector2Type> hit_expand;
   bool inert = false;
   bool draw_only = false;
   bool takes_focus = true;
@@ -176,6 +286,7 @@ struct ComponentConfig {
   // Layers above the parent, resolved in apply_render_layer where the parent
   // is known. An absolute number cannot say "above whatever contains me".
   int render_layer_offset = 0;
+  int order = 0;
 
   // Custom-draw callbacks (see HasOnDraw): bg draws behind the widget's fill,
   // fg on top of all its primitives, both receiving the widget's final rect.
@@ -204,6 +315,7 @@ struct ComponentConfig {
   colors::FontWeight font_weight = colors::FontWeight::Regular;
   std::vector<TextSpan> styled_label; // multi-color runs (see with_styled_label)
   bool rich_label = false; // label carries [kind:name] tokens
+  std::optional<LabelMeta> label_meta;
   Size font_size = TypographyScale::base();
   // Auto-fit is opt-in via with_autofit(); the type scale is the default.
   bool font_size_explicitly_set = true;
@@ -240,8 +352,15 @@ struct ComponentConfig {
   // tell "not set" from "set to no effects".
   std::optional<TextEffects> text_effects_config;
 
-  // Text input: character to display instead of actual text (for passwords)
-  std::optional<char> mask_char;
+  // Text input: what to display instead of the real text (for passwords).
+  // One grapheme cluster of UTF-8, because the mask people actually want
+  // is a bullet and a char cannot hold one.
+  std::optional<std::string> mask_char;
+
+  // Text input/area: most codepoints the field will accept by typing or
+  // paste, 0 for unlimited. Unset keeps the widget's own default (256 for
+  // a field, unlimited for an area).
+  std::optional<size_t> max_length;
 
   // Text input: readonly mode (focusable, selectable, but not editable)
   bool text_readonly = false;
@@ -258,15 +377,28 @@ struct ComponentConfig {
   // its own overlay (slash menu, autocomplete) without losing the caret.
   bool text_escape_blurs = true;
 
+  // Text input: caret placement when the host replaces the bound string.
+  CaretOnReplace text_caret_on_replace = CaretOnReplace::Keep;
+
   // Text input: hint shown while the bound string is empty.
   std::string placeholder;
   // Hint ink override; unset keeps theme.font_muted on both text widgets.
   std::optional<Color> placeholder_color;
+  // Caret and selection ink for one field; unset keeps the theme's.
+  std::optional<Color> text_caret_color;
+  std::optional<float> text_caret_width;
+  std::optional<Color> text_selection_color;
+  // This field's focused border, over the theme's. Unset is the theme.
+  std::optional<TextFocusBorder> text_focus_border;
 
   std::optional<std::string> checkbox_checked_indicator;
   std::optional<std::string> checkbox_unchecked_indicator;
 
   std::optional<SliderStyle> slider_style;
+  std::optional<ToggleStyle> toggle_style;
+  std::optional<SegmentedStyle> segmented_style;
+  // Unset keeps the long-standing arrows-only behaviour.
+  std::optional<SliderKeys> slider_keys;
 
   // Glyphs on a toggle_switch track. Unset draws nothing.
   std::optional<std::string> toggle_on_indicator;
@@ -280,6 +412,10 @@ struct ComponentConfig {
   static constexpr const char *DEFAULT_DROPDOWN_OPEN = " ^";
   std::optional<std::string> dropdown_open_indicator;
   std::optional<std::string> dropdown_closed_indicator;
+  // Rows an open dropdown tray shows before it scrolls. 0 is uncapped,
+  // which is what every dropdown did before this existed: twenty options
+  // took twenty rows of screen if the screen had them.
+  size_t dropdown_max_visible_rows = 0;
 
   // Text area (multiline) configuration
   std::optional<Size> text_area_line_height; // Line height (default: 20px)
@@ -288,6 +424,7 @@ struct ComponentConfig {
   bool text_area_auto_grow = false;          // Height follows the content
   bool text_area_submit_on_enter = false;    // Enter submits, Shift+Enter breaks
   bool text_area_single_line = false;        // One row: Enter submits
+  bool text_multiline = false;               // text_field draws a text_area
   size_t virtual_list_overscan = VIRTUAL_LIST_OVERSCAN_DEFAULT;
 
   // Button variant configuration
@@ -298,6 +435,10 @@ struct ComponentConfig {
   std::optional<texture_manager::Rectangle> icon_source_rect;
   IconPosition icon_position = IconPosition::Left;
   std::optional<ComponentSize> icon_size;
+  // The vector spelling of with_icon: no atlas cell, no glyph the face may
+  // not have. Mutually exclusive in spirit with icon_texture; if both are
+  // set the drawn icon wins, since it is the one somebody wrote code for.
+  IconDrawFn icon_draw;
 
   // Nine-slice border configuration
   std::optional<NineSliceBorder> nine_slice_config;
@@ -391,6 +532,17 @@ struct ComponentConfig {
     border_config = Border::all(color, thickness, style);
     return *this;
   }
+  // A stated on/off pattern, drawn as one run around the rounded outline:
+  // with_border(c, pixels(1), BorderDashPattern{{3, 3}}).
+  ComponentConfig &with_border(Color color, Size thickness,
+                               BorderDashPattern dash) {
+    border_config = Border::all(color, thickness, dash);
+    return *this;
+  }
+  ComponentConfig &with_border(Color color, float thickness,
+                               BorderDashPattern dash) {
+    return with_border(color, pixels(thickness), dash);
+  }
   // Per-side border methods
   // For composites: the caller's edge belongs on the outer panel, not on
   // every child that inherits from the same config.
@@ -406,11 +558,25 @@ struct ComponentConfig {
     border_config->top = BorderSide{color, thickness, style};
     return *this;
   }
+  ComponentConfig &with_border_top(Color color, Size thickness,
+                                     BorderDashPattern dash) {
+    if (!border_config.has_value())
+      border_config = Border{};
+    border_config->top = BorderSide{color, thickness, BorderStyle::Dashed, dash};
+    return *this;
+  }
   ComponentConfig &with_border_right(Color color, Size thickness = pixels(1.0f),
                                      BorderStyle style = BorderStyle::Solid) {
     if (!border_config.has_value())
       border_config = Border{};
     border_config->right = BorderSide{color, thickness, style};
+    return *this;
+  }
+  ComponentConfig &with_border_right(Color color, Size thickness,
+                                     BorderDashPattern dash) {
+    if (!border_config.has_value())
+      border_config = Border{};
+    border_config->right = BorderSide{color, thickness, BorderStyle::Dashed, dash};
     return *this;
   }
   ComponentConfig &with_border_bottom(Color color,
@@ -421,11 +587,25 @@ struct ComponentConfig {
     border_config->bottom = BorderSide{color, thickness, style};
     return *this;
   }
+  ComponentConfig &with_border_bottom(Color color, Size thickness,
+                                     BorderDashPattern dash) {
+    if (!border_config.has_value())
+      border_config = Border{};
+    border_config->bottom = BorderSide{color, thickness, BorderStyle::Dashed, dash};
+    return *this;
+  }
   ComponentConfig &with_border_left(Color color, Size thickness = pixels(1.0f),
                                     BorderStyle style = BorderStyle::Solid) {
     if (!border_config.has_value())
       border_config = Border{};
     border_config->left = BorderSide{color, thickness, style};
+    return *this;
+  }
+  ComponentConfig &with_border_left(Color color, Size thickness,
+                                     BorderDashPattern dash) {
+    if (!border_config.has_value())
+      border_config = Border{};
+    border_config->left = BorderSide{color, thickness, BorderStyle::Dashed, dash};
     return *this;
   }
   ComponentConfig &with_bevel(const BevelBorder &bevel) {
@@ -510,6 +690,18 @@ struct ComponentConfig {
     icon_source_rect = source_rect;
     return *this;
   }
+  /// Draw the icon instead of blitting one. The callback receives the
+  /// icon's final rect, the resolved label colour and the control's state,
+  /// and draws with the raw draw_* primitives. An icon-only button says
+  /// nothing to a screen reader on its own, so name it here:
+  /// `.with_icon_draw(draw_arrow_up, "Send")`.
+  ComponentConfig &with_icon_draw(IconDrawFn fn,
+                                  std::string_view accessible_name = "") {
+    icon_draw = std::move(fn);
+    if (!accessible_name.empty() && accessible.name.empty())
+      accessible.name = std::string(accessible_name);
+    return *this;
+  }
   ComponentConfig &with_icon_position(IconPosition pos) {
     icon_position = pos;
     return *this;
@@ -566,12 +758,47 @@ struct ComponentConfig {
     return *this;
   }
 
+  // What disabled looks like, when the caller has tokens for it. Applied
+  // exactly as stated -- no variant, no darkening on top -- while
+  // with_disabled(true) keeps meaning no activation, no hover and the right
+  // accessibility state. Unset keeps the theme's disabled look.
+  ComponentConfig &with_disabled_background(Color color) {
+    disabled_background = color;
+    return *this;
+  }
+  ComponentConfig &with_disabled_text_color(Color color) {
+    disabled_text_color = color;
+    return *this;
+  }
+
   ComponentConfig &with_auto_text_color(bool enabled = true) {
     auto_text_color = enabled;
     return *this;
   }
+  // The original spelling, unchanged: with_mask_char('*').
   ComponentConfig &with_mask_char(char c) {
-    mask_char = c;
+    return c == '\0' ? with_mask_char(std::string_view{})
+                      : with_mask_char(std::string_view(&c, 1));
+  }
+  // A UTF-8 mask, so with_mask_char("\u2022") paints bullets. Only the
+  // first grapheme cluster is kept -- the field repeats it once per
+  // codepoint of the real text, and a two-character mask would make the
+  // caret maths lie about where characters are. Empty clears the mask,
+  // and invalid UTF-8 sanitizes the way pasted text does.
+  ComponentConfig &with_mask_char(std::string_view mask) {
+    const std::string clean = sanitize_utf8(mask);
+    if (clean.empty())
+      mask_char.reset();
+    else
+      mask_char = clean.substr(0, next_grapheme_end(clean, 0));
+    return *this;
+  }
+  // Codepoints, not bytes: a 10-character name field holds ten Japanese
+  // characters, where the old byte count stopped it at three and a bit.
+  // Host text longer than the limit isn't truncated -- the field just
+  // won't take more -- because silently eating a bound string is worse.
+  ComponentConfig &with_max_length(size_t codepoints) {
+    max_length = codepoints;
     return *this;
   }
   ComponentConfig &with_readonly(bool ro = true) {
@@ -598,11 +825,36 @@ struct ComponentConfig {
     slider_style = style;
     return *this;
   }
+  // Opt in to Shift+arrow (ten steps), Page Up/Down, Home and End.
+  // The default flip is a separate decision, so a slider nobody asked
+  // about keeps answering the arrows and nothing else.
+  ComponentConfig &with_slider_keys(SliderKeys keys = SliderKeys{}) {
+    slider_keys = keys;
+    return *this;
+  }
+
+  ComponentConfig &with_segmented_style(const SegmentedStyle &style) {
+    segmented_style = style;
+    return *this;
+  }
 
   ComponentConfig &with_escape_blurs(bool blur = true) {
     text_escape_blurs = blur;
     return *this;
   }
+  // CaretOnReplace::End for a field whose host rebinds whole drafts into it,
+  // so the next keystroke continues the draft instead of going in front of
+  // it. The default keeps the caret, which is what per-frame normalization
+  // needs.
+  ComponentConfig &with_caret_on_replace(CaretOnReplace placement) {
+    text_caret_on_replace = placement;
+    return *this;
+  }
+  ComponentConfig &with_toggle_style(const ToggleStyle &style) {
+    toggle_style = style;
+    return *this;
+  }
+
   ComponentConfig &with_toggle_indicators(const std::string &on,
                                           const std::string &off) {
     toggle_on_indicator = on;
@@ -623,6 +875,13 @@ struct ComponentConfig {
                                             const std::string &open) {
     dropdown_closed_indicator = closed;
     dropdown_open_indicator = open;
+    return *this;
+  }
+  // A ceiling, not a floor: a small window still wins, and a cap above
+  // the option count changes nothing. Every option stays reachable by
+  // scroll and by keyboard, because the tray already scrolls.
+  ComponentConfig &with_dropdown_max_visible_rows(size_t rows) {
+    dropdown_max_visible_rows = rows;
     return *this;
   }
 
@@ -659,8 +918,28 @@ struct ComponentConfig {
     return *this;
   }
   // One row: Enter submits, pasted breaks become spaces.
+  // A composer's own caret and band, rather than the same blue in every
+  // theme including the ones where it is not legible.
+  ComponentConfig &with_caret(Color color, float width = 2.f) {
+    text_caret_color = color;
+    text_caret_width = width;
+    return *this;
+  }
+  ComponentConfig &with_selection_color(Color color) {
+    text_selection_color = color;
+    return *this;
+  }
   ComponentConfig &with_single_line(bool enabled = true) {
     text_area_single_line = enabled;
+    return *this;
+  }
+  // Which shape text_field() draws. A composer that grows flips this on the
+  // config it already has, at the call site it already has -- which matters
+  // beyond tidiness, because an imm entity's identity is its call site, so
+  // a branch between text_input() and text_area() is two fields however
+  // unified the state is.
+  ComponentConfig &with_multiline(bool enabled = true) {
+    text_multiline = enabled;
     return *this;
   }
   ComponentConfig &with_virtual_list_overscan(size_t overscan) {
@@ -690,7 +969,28 @@ struct ComponentConfig {
   }
   ComponentConfig &with_letter_spacing(float spacing) {
     letter_spacing = spacing;
+    letter_spacing_em.reset(); // last spelling wins, never both
     return *this;
+  }
+  // Tracking as a fraction of the font size: 0.05 is the same visual
+  // tracking at every size, where a pixel amount is loose on small text
+  // and invisible on display text. Opt-in, and it drops the historical
+  // +1px constant for this label -- 0 means the face's own advances.
+  ComponentConfig &with_letter_spacing_em(float em) {
+    letter_spacing_em = em;
+    letter_spacing.reset();
+    return *this;
+  }
+  // Every ASCII digit takes the widest digit's advance, centred in it,
+  // so columns of numbers line up and a changing value stops shifting
+  // what follows it. Measurement and both renderers agree; the face
+  // doesn't need tabular figures of its own.
+  ComponentConfig &with_tabular_numbers(bool enabled = true) {
+    tabular_numbers = enabled;
+    return *this;
+  }
+  TextAdvance text_advance() const {
+    return TextAdvance{letter_spacing_em, tabular_numbers.value_or(false)};
   }
   ComponentConfig &with_text_inset(float x, float y) {
     text_inset = Vector2Type{x, y};
@@ -716,16 +1016,20 @@ struct ComponentConfig {
     rounded_corners = corners.get();
     return *this;
   }
-  /// Corner rounding as a fraction of the widget's SHORT SIDE, 0..1. The same
-  /// value is a few px on a row and a hundred on a panel -- use
-  /// with_corner_radius for a fixed size.
-  ComponentConfig &with_roundness(float r) {
+  /// Corner rounding as a fraction of the widget's SHORT SIDE, 0..1, where
+  /// 1 is a capsule and 0.5 is a corner a quarter of the short side -- not
+  /// "half way to round", which is how the old spelling was read in every
+  /// chip one consumer shipped. The same value is a few px on a row and a
+  /// hundred on a panel; with_corner_radius is the fixed size and with_pill
+  /// is the capsule, so reach for this only when scaling with the widget is
+  /// the point.
+  ComponentConfig &with_roundness_fraction(float r) {
     if (r > 1.f) {
       // Almost certainly pixels: both backends clamp the radius to half the
       // short side, so this silently draws a full pill rather than an r-px
       // corner. Warn once per value so immediate mode does not spam.
       warn_once(r,
-                "with_roundness({}) is out of range: roundness is a 0..1 "
+                "with_roundness_fraction({}) is out of range: it is a 0..1 "
                 "fraction of the short side and clamps to a full pill. Did "
                 "you mean with_corner_radius({}) for {}px corners?",
                 r, r, r);
@@ -733,6 +1037,20 @@ struct ComponentConfig {
     roundness = r;
     corner_radius.reset();
     return *this;
+  }
+  /// A capsule: corners at half the short side, whatever size the widget
+  /// lands at. Spelled as a word because the number for it is 1, and 0.5 --
+  /// the number people write believing it means stadium -- is half of that.
+  ComponentConfig &with_pill() {
+    if (!rounded_corners.has_value())
+      rounded_corners = std::bitset<4>(0b1111);
+    return with_roundness_fraction(1.f);
+  }
+  [[deprecated("0.5 is a quarter-round corner, not a pill: use "
+               "with_pill(), with_corner_radius(px), or "
+               "with_roundness_fraction(r) when scaling is the point")]]
+  ComponentConfig &with_roundness(float r) {
+    return with_roundness_fraction(r);
   }
   /// Corner rounding in pixels, the same on every widget it is applied to.
   ComponentConfig &with_corner_radius(float px) {
@@ -822,6 +1140,30 @@ struct ComponentConfig {
     render_layer = layer;
     return *this;
   }
+  /// Where this element sits among its siblings, whatever order the code
+  /// built them in. Lower first, negatives allowed, and siblings that tie
+  /// keep build order, so the default 0 everywhere changes nothing.
+  ///
+  /// This is the property `mk(parent, index)` looks like and isn't: that
+  /// index only feeds an identity hash, so moving a row above an input used
+  /// to mean moving its source past everything it was written after, hoisted
+  /// variables and all. Now the row says `with_order(-1)` and stays put in
+  /// the function.
+  ///
+  /// Autolayout sorts the child list itself, once, before measuring. That
+  /// choice is the whole design: layout, paint, hit-testing, the inspector
+  /// and tab order all walk that list, so they cannot come to different
+  /// conclusions about where an element is. Tab order following what's on
+  /// screen is a deliberate break from CSS, where `order` leaves navigation
+  /// in document order and focus jumps backwards across the screen; there's
+  /// no document here to stay faithful to, only a source file. An absolute
+  /// child keeps its position and only changes who paints and hits on top
+  /// when siblings overlap. Order is per parent, never inherited, and it
+  /// doesn't belong inside a drag-reorder group, where the drag owns order.
+  ComponentConfig &with_order(int sibling_order) {
+    order = sibling_order;
+    return *this;
+  }
   // bg: behind fill; fg: over own primitives; over: over whole subtree.
   ComponentConfig &with_on_draw_bg(RenderPrimitive::DrawCallback fn) {
     on_draw_bg = std::move(fn);
@@ -907,8 +1249,21 @@ struct ComponentConfig {
     skip_when_tabbing = skip;
     return *this;
   }
+  /// Tab stays in this subtree, and UIContext remembers which widget in it
+  /// had focus: ctx.set_active_focus_scope(pane.id()) gives a split view
+  /// each pane's caret back on a switch (hanabi #335).
   ComponentConfig &with_focus_scope(bool scope = true) {
     focus_scope = scope;
+    return *this;
+  }
+  /// One Tab stop for the focusable descendants: arrows along this
+  /// container's flex direction move real focus between them, Tab moves
+  /// between groups and ordinary controls, and clicking a member still
+  /// focuses that member. The group root itself is not a stop, in the same
+  /// way a toolbar is not a button. Unlike a tray, no child is stamped
+  /// SkipWhenTabbing; membership is worked out from the tree each frame.
+  ComponentConfig &with_focus_group(bool group = true) {
+    focus_group = group;
     return *this;
   }
   ComponentConfig &with_focus_ring_offset(float offset) {
@@ -917,6 +1272,18 @@ struct ComponentConfig {
   }
   ComponentConfig &with_focus_ring_thickness(float thickness) {
     focus_ring_thickness = thickness;
+    return *this;
+  }
+  ComponentConfig &with_focus_ring_dotted(bool dotted = true) {
+    focus_ring_dotted = dotted;
+    return *this;
+  }
+  /// Pad the hit box by this much on each side without drawing any bigger,
+  /// so a preset can give a 20pt button a 24pt target instead of leaving
+  /// every caller to add HasHitExpand by hand and remember to do it again at
+  /// the next call site. A later call replaces it, zero included.
+  ComponentConfig &with_hit_expand(float pad_x, float pad_y) {
+    hit_expand = Vector2Type{pad_x, pad_y};
     return *this;
   }
   /// While focused, WidgetUp/WidgetDown belong to this widget (a value to
@@ -1057,6 +1424,40 @@ struct ComponentConfig {
     placeholder_color = color;
     return *this;
   }
+  ComponentConfig &with_text_focus_border(
+      Color color, Size thickness,
+      BorderStyle style = BorderStyle::Solid) {
+    text_focus_border = TextFocusBorder{color, thickness, style};
+    return *this;
+  }
+  ComponentConfig &with_text_focus_border(
+      Color color, float thickness = 2.0f,
+      BorderStyle style = BorderStyle::Solid) {
+    return with_text_focus_border(color, pixels(thickness), style);
+  }
+  // Focus doesn't touch the edge. A sunken field stays sunken and the caret
+  // carries the state, which is how the chrome this exists for behaves.
+  ComponentConfig &without_text_focus_border() {
+    text_focus_border = TextFocusBorder{Color{}, pixels(0.f)};
+    return *this;
+  }
+  // The border to paint over a focused field, or nothing when focus leaves
+  // the resting edge alone. One answer for text_input and text_area, which
+  // each hard-coded their own copy of it.
+  std::optional<Border> resolved_text_focus_border(const Theme &theme) const {
+    if (text_focus_border) {
+      if (!text_focus_border->enabled())
+        return {};
+      return Border::all(text_focus_border->color,
+                         text_focus_border->thickness, text_focus_border->style);
+    }
+    if (theme.text_focus_border_thickness <= 0.f)
+      return {};
+    return Border::all(theme.text_focus_border_color.value_or(theme.accent),
+                       pixels(theme.text_focus_border_thickness),
+                       theme.text_focus_border_dotted ? BorderStyle::Dotted
+                                                      : BorderStyle::Solid);
+  }
   /// Flex wrap: lets CHILDREN flow onto a new row/column. NOT text wrapping --
   /// adding this to a label that overflows does nothing. Use
   /// with_text_overflow(TextOverflow::Wrap) for text.
@@ -1105,10 +1506,177 @@ struct ComponentConfig {
     return *this;
   }
 
+  // The bar this view draws: thickness, minimum thumb, both colours, where
+  // the track sits and how far the thumb stands inside it. Unset leaves the
+  // component alone, so a rebuild with no opinion does not reset a bar the
+  // app set on the entity itself.
+  ComponentConfig &with_scrollbar(const ScrollbarStyle &style) {
+    scrollbar_style = style;
+    return *this;
+  }
+
+  // Search hits, errors and bookmarks in the track, in content pixels.
+  // Stating marks replaces them, an empty vector clears them, and not
+  // stating them leaves whatever the app set on HasScrollView.
+  ComponentConfig &with_scroll_marks(std::vector<ScrollMark> marks) {
+    scroll_marks = std::move(marks);
+    return *this;
+  }
+
+  /// When this view's scrollbar shows. WhileActive is macOS overlay
+  /// scrollers: nothing at rest, a bar while the view is being scrolled or
+  /// pointed at, then gone again. Pair it with with_scrollbar_gutter() when
+  /// the bar shouldn't paint over chrome at the trailing edge; the gutter is
+  /// reserved either way, so the content doesn't move as the bar comes and
+  /// goes.
+  ComponentConfig &with_scrollbar_visibility(ScrollbarVisibility v) {
+    scrollbar_visibility = v;
+    return *this;
+  }
+
+  /// Scroll physics, all opt-in and all off by default. Smoothing takes a
+  /// per-60fps-frame fraction (~0.25 glides); the time constant states the
+  /// same glide in seconds and wins when both are set.
+  ComponentConfig &with_scroll_smoothing(float fraction) {
+    scroll_options.smoothing = fraction;
+    return *this;
+  }
+  ComponentConfig &with_scroll_time_constant(float seconds) {
+    scroll_options.time_constant_s = seconds;
+    return *this;
+  }
+  /// A notch gives the view a velocity that carries and decays, instead of
+  /// a target the offset merely lerps after.
+  ComponentConfig &with_scroll_momentum(bool enabled = true) {
+    scroll_options.momentum = enabled;
+    return *this;
+  }
+  /// A wheel at an end stretches past it with resistance and springs back.
+  /// The view absorbs that delta, so it no longer chains to its parent.
+  ComponentConfig &with_rubber_band(bool enabled = true) {
+    scroll_options.rubber_band = enabled;
+    return *this;
+  }
+  /// Precise trackpad deltas already arrive smoothed by the OS; land them
+  /// directly rather than easing them a second time.
+  ComponentConfig &with_trackpad_bypassing_smoothing(bool enabled = true) {
+    scroll_options.trackpad_bypasses_smoothing = enabled;
+    return *this;
+  }
+
+  /// PageUp/PageDown/Home/End scroll this view while focus is in it, or
+  /// while the pointer is over it. A focused field keeps its own keys.
+  ComponentConfig &with_keyboard_scroll(bool enabled = true) {
+    scroll_options.keyboard_scroll = enabled;
+    return *this;
+  }
+  /// Invert the wheel for this view. The field has existed for a while;
+  /// this is the config door it never got.
+  ComponentConfig &with_invert_scroll(bool enabled = true) {
+    scroll_options.invert_scroll = enabled;
+    return *this;
+  }
+  /// Views sharing a non-zero id scroll together, each still clamped to its
+  /// own content and written only on its enabled axes.
+  ComponentConfig &with_scroll_sync_group(size_t group) {
+    scroll_options.sync_group = group;
+    return *this;
+  }
+  /// Wheel speed as a Size, so h720(20) is the same notch on any window.
+  ComponentConfig &with_scroll_speed(Size speed) {
+    scroll_options.speed = speed;
+    return *this;
+  }
+  ComponentConfig &with_scroll_speed_precise(Size speed) {
+    scroll_options.speed_precise = speed;
+    return *this;
+  }
+  /// Fade into `color` (the theme background by default) at each edge that
+  /// still hides content. An edge you have reached does not fade.
+  ComponentConfig &with_scroll_edge_fade(Size extent) {
+    scroll_options.edge_fade = extent;
+    return *this;
+  }
+  ComponentConfig &with_scroll_edge_fade(Size extent, Color color) {
+    scroll_options.edge_fade = extent;
+    scroll_options.edge_fade_color = color;
+    return *this;
+  }
+  /// Grab more than you see: a hit thickness growing inward from the edge.
+  ComponentConfig &with_scrollbar_hit_thickness(Size thickness) {
+    scroll_options.scrollbar_hit_thickness = thickness;
+    return *this;
+  }
+  /// Draw the bar this thick while the pointer is on it or dragging it.
+  ComponentConfig &with_scrollbar_hover_thickness(Size thickness) {
+    scroll_options.scrollbar_hover_thickness = thickness;
+    return *this;
+  }
+  /// A direct child just became visible in the viewport.
+  ComponentConfig &with_on_enter_viewport(std::function<void(EntityID)> fn) {
+    scroll_options.on_enter_viewport = std::move(fn);
+    return *this;
+  }
+  /// scroll_progress() changed; {0,0} at the start, {1,1} at the end.
+  ComponentConfig &with_on_scroll_progress(
+      std::function<void(Vector2Type)> fn) {
+    scroll_options.on_scroll_progress = std::move(fn);
+    return *this;
+  }
+
   /// Enable drag-and-drop reordering of this container's children.
   /// Equivalent to what drag_group() used to do.
   ComponentConfig &with_draggable_children(bool enabled = true) {
     draggable_children = enabled;
+    return *this;
+  }
+
+  /// A press-drag-release on this element: the HasDragListener divider and
+  /// slider already used, reachable from a config at last (hanabi #287).
+  ///
+  /// The element becomes hit-testable, the press keeps belonging to it
+  /// once the cursor leaves, hot stays locked to it so with_cursor() holds
+  /// for the whole sweep, and ElementResult::drag_down() answers on the
+  /// next build pass -- immediately, with no dead zone, so a scrubber can
+  /// anchor on ctx.mouse.press_pos and read ctx.mouse.pos rather than
+  /// accumulating deltas that detach at a clamp. dragging() is the same
+  /// press past with_drag_threshold().
+  ///
+  /// A press that starts on a child belongs to the child until it crosses
+  /// this element's threshold, then this element claims it and the child
+  /// never clicks; released before that, it was a tap on the child. A drag
+  /// listener that can claim a press wins over with_draggable_children for
+  /// that press: one press gets one drag, so do not wrap a reorder group
+  /// in one and expect both.
+  ///
+  /// Like a divider this is a focus and Tab stop; with_takes_focus(false)
+  /// and with_skip_tabbing(true) are the opt-outs for a purely pointer
+  /// rail. On a button the click still activates as the theme says (press,
+  /// by default) -- a scrubber that must not click is a div. A widget that
+  /// owns its own drag (slider track, text area, colour editor) keeps its
+  /// callback; the threshold still applies to it.
+  ComponentConfig &with_draggable(bool enabled = true) {
+    drag_listener = enabled;
+    return *this;
+  }
+
+  /// with_draggable(), plus a callback for every frame the press is this
+  /// element's, the release frame included so the final position lands.
+  /// Most callers want the polled drag_down() instead, in normal control
+  /// flow on the next build.
+  ComponentConfig &
+  with_drag_listener(std::function<void(Entity &)> callback) {
+    drag_listener = true;
+    on_drag = std::move(callback);
+    return *this;
+  }
+
+  /// How far a press travels before it is a drag, in rect() pixels,
+  /// instead of the library-wide 6. Implies with_draggable(). 0 means any
+  /// movement at all.
+  ComponentConfig &with_drag_threshold(float px) {
+    drag_listener = true;
+    drag_threshold_px = std::isfinite(px) ? std::max(0.f, px) : 0.f;
     return *this;
   }
 
@@ -1167,6 +1735,24 @@ struct ComponentConfig {
     return *this;
   }
 
+  /// Put trailing meta on the far edge of a labelled widget:
+  /// `Save game .......... Ctrl+S`. The label expands into what the meta
+  /// leaves and truncates there (ask for TextOverflow::Ellipsis to see the
+  /// dots; Wrap becomes Ellipsis, since a slot is one line), while the meta
+  /// is sized to its text and never crushed. RTL mirroring flips the pair
+  /// with the rest of the row. A widget with no label ignores it, as does anything that is not a div or a button.
+  ComponentConfig &with_meta(LabelMeta meta) {
+    label_meta = std::move(meta);
+    return *this;
+  }
+  ComponentConfig &with_meta(std::string_view text, float gap = 16.f) {
+    return with_meta(LabelMeta{std::string(text), gap, std::nullopt});
+  }
+  ComponentConfig &with_meta(std::string_view text, Color color,
+                             float gap = 16.f) {
+    return with_meta(LabelMeta{std::string(text), gap, color});
+  }
+
   /// Set only the font size, leaving the font name to be resolved from
   /// the default font. Use this when you want a custom size but the
   /// theme/default font name.
@@ -1222,13 +1808,30 @@ struct ComponentConfig {
     return *this;
   }
 
-  /// Set the font size from a theme FontSizing tier (Small/Medium/Large/XL).
-  /// Resolves the pixel size from the theme's FontSizing at call time.
-  /// The font name is left to be resolved from the default font.
-  /// Example: .with_font_tier(FontSizing::Tier::Large)
-  [[deprecated("Use with_font_size(FontSize::Small) instead")]]
+  /// Take a whole tier of type: the theme's size for it plus its weight,
+  /// em tracking and leading, all from Theme::font_tiers. Resolved at
+  /// call time, the way with_font_size(FontSize) already resolves size,
+  /// so restyling the theme restyles configs built after it. A later
+  /// with_font_weight/with_letter_spacing/with_line_height still wins
+  /// for the one thing it names.
+  /// Example: .with_font_tier(FontSize::Large)
   ComponentConfig &with_font_tier(FontSizing::Tier tier) {
-    return with_font_size(tier);
+    with_font_size(tier);
+    const FontTier &style =
+        imm::ThemeDefaults::get().theme.font_tiers.get(tier);
+    font_weight = style.weight;
+    if (style.tracking_em.has_value())
+      with_letter_spacing_em(*style.tracking_em);
+    if (style.leading > 0.f && std::isfinite(style.leading)) {
+      // The line height is the font's own Size scaled, so it follows
+      // the same scaling mode and zoom the glyphs do.
+      Size line = font_size;
+      line.value *= style.leading;
+      if (line.adaptive_pixels.has_value())
+        *line.adaptive_pixels *= style.leading;
+      text_area_line_height = line;
+    }
+    return *this;
   }
 
   /// Absolute, and drawn above whatever contains it. The layer is relative
@@ -1455,7 +2058,8 @@ struct ComponentConfig {
 
   bool has_nine_slice() const { return nine_slice_config.has_value(); }
   bool has_icon() const {
-    return icon_texture.has_value() && icon_source_rect.has_value();
+    return static_cast<bool>(icon_draw) ||
+           (icon_texture.has_value() && icon_source_rect.has_value());
   }
   bool has_button_variant_override() const {
     return button_variant != ButtonVariant::Filled;
@@ -1494,6 +2098,7 @@ struct ComponentConfig {
   bool is_hidden() const { return hidden; }
   bool skips_when_tabbing() const { return skip_when_tabbing; }
   bool is_focus_scope() const { return focus_scope; }
+  bool is_focus_group() const { return focus_group; }
   bool selects_on_focus() const { return select_on_focus; }
   bool has_click_activation_override() const {
     return click_activation != ClickActivationMode::Default;
@@ -1502,6 +2107,8 @@ struct ComponentConfig {
   // Resolve the effective background color from color_usage / custom_color.
   // Falls back to Primary if no usage is set.
   Color resolve_background_color(const Theme &theme) const {
+    if (disabled && disabled_background.has_value())
+      return disabled_background.value();
     if (color_usage == Theme::Usage::Custom && custom_color.has_value()) {
       // Matches the live path in component_init.h; this one only feeds variants.
       return disabled ? theme.disabled_variant(custom_color.value())
@@ -1558,8 +2165,10 @@ struct ComponentConfig {
     if (overrides.has_label_alignment_override())
       merged.label_alignment = overrides.label_alignment;
 
-    if (!overrides.label.empty())
+    if (!overrides.label.empty()) {
       if (merged.label != overrides.label) merged.label = overrides.label;
+      merged.rich_label = overrides.rich_label;
+    }
 
     if (overrides.has_any_rounded_corners())
       merged.rounded_corners = overrides.rounded_corners;
@@ -1568,16 +2177,26 @@ struct ComponentConfig {
 
     if (overrides.is_disabled())
       merged.disabled = overrides.disabled;
+    if (overrides.disabled_background.has_value())
+      merged.disabled_background = overrides.disabled_background;
+    if (overrides.disabled_text_color.has_value())
+      merged.disabled_text_color = overrides.disabled_text_color;
     if (overrides.is_hidden())
       merged.hidden = overrides.hidden;
     if (overrides.skips_when_tabbing())
       merged.skip_when_tabbing = overrides.skip_when_tabbing;
     if (overrides.is_focus_scope())
       merged.focus_scope = true;
+    if (overrides.is_focus_group())
+      merged.focus_group = true;
     if (overrides.focus_ring_offset.has_value())
       merged.focus_ring_offset = overrides.focus_ring_offset;
     if (overrides.focus_ring_thickness.has_value())
       merged.focus_ring_thickness = overrides.focus_ring_thickness;
+    if (overrides.focus_ring_dotted.has_value())
+      merged.focus_ring_dotted = overrides.focus_ring_dotted;
+    if (overrides.hit_expand.has_value())
+      merged.hit_expand = overrides.hit_expand;
     // Only when asked for: an unconditional copy would clear a base config's
     // opt-out every time it is overridden.
     if (overrides.ignore_pointer_events)
@@ -1634,6 +2253,8 @@ struct ComponentConfig {
       merged.render_layer = overrides.render_layer;
     if (overrides.render_layer_offset != 0)
       merged.render_layer_offset = overrides.render_layer_offset;
+    if (overrides.order != 0)
+      merged.order = overrides.order;
     if (!overrides.tooltip_text.empty()) {
       if (merged.tooltip_text != overrides.tooltip_text) merged.tooltip_text = overrides.tooltip_text;
       merged.tooltip_delay = overrides.tooltip_delay;
@@ -1718,6 +2339,13 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.clip_children = true;
     if (overrides.draggable_children)
       merged.draggable_children = true;
+    if (overrides.drag_listener) {
+      merged.drag_listener = true;
+      if (overrides.on_drag)
+        merged.on_drag = overrides.on_drag;
+      if (overrides.drag_threshold_px.has_value())
+        merged.drag_threshold_px = overrides.drag_threshold_px;
+    }
     if (overrides.scaling_mode.has_value())
       merged.scaling_mode = overrides.scaling_mode;
     if (overrides.overflow_x != Overflow::Visible)
@@ -1726,6 +2354,13 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.overflow_y = overrides.overflow_y;
     if (overrides.scrollbar_gutter)
       merged.scrollbar_gutter = true;
+    if (overrides.scrollbar_style.has_value())
+      merged.scrollbar_style = overrides.scrollbar_style;
+    if (overrides.scroll_marks.has_value())
+      merged.scroll_marks = overrides.scroll_marks;
+    if (overrides.scrollbar_visibility.has_value())
+      merged.scrollbar_visibility = overrides.scrollbar_visibility;
+    merged.scroll_options.merge_from(overrides.scroll_options);
 
     // Colour and corner detail
     if (overrides.hover_color.has_value())
@@ -1759,8 +2394,16 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     // Text detail
     if (overrides.text_overflow != TextOverflow::Clip)
       merged.text_overflow = overrides.text_overflow;
-    if (overrides.letter_spacing.has_value())
+    if (overrides.letter_spacing.has_value()) {
       merged.letter_spacing = overrides.letter_spacing;
+      merged.letter_spacing_em.reset();
+    }
+    if (overrides.letter_spacing_em.has_value()) {
+      merged.letter_spacing_em = overrides.letter_spacing_em;
+      merged.letter_spacing.reset();
+    }
+    if (overrides.tabular_numbers.has_value())
+      merged.tabular_numbers = overrides.tabular_numbers;
     if (overrides.text_inset.has_value())
       merged.text_inset = overrides.text_inset;
     if (overrides.text_x_offset != 0.f || overrides.text_y_offset != 0.f) {
@@ -1771,6 +2414,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.text_stroke_config = overrides.text_stroke_config;
     if (!overrides.styled_label.empty())
       if (merged.styled_label != overrides.styled_label) merged.styled_label = overrides.styled_label;
+    if (overrides.label_meta.has_value())
+      merged.label_meta = overrides.label_meta;
 
     // Interaction
     if (overrides.cursor_type.has_value())
@@ -1785,6 +2430,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     // Text input and text area
     if (overrides.mask_char.has_value())
       merged.mask_char = overrides.mask_char;
+    if (overrides.max_length.has_value())
+      merged.max_length = overrides.max_length;
     if (overrides.text_readonly)
       merged.text_readonly = true;
     if (overrides.text_selectable)
@@ -1797,10 +2444,20 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.text_paste_disabled = true;
     if (!overrides.text_escape_blurs)
       merged.text_escape_blurs = false;
+    if (overrides.text_caret_on_replace != CaretOnReplace::Keep)
+      merged.text_caret_on_replace = overrides.text_caret_on_replace;
     if (!overrides.placeholder.empty())
       if (merged.placeholder != overrides.placeholder) merged.placeholder = overrides.placeholder;
     if (overrides.placeholder_color.has_value())
       merged.placeholder_color = overrides.placeholder_color;
+    if (overrides.text_caret_color.has_value())
+      merged.text_caret_color = overrides.text_caret_color;
+    if (overrides.text_caret_width.has_value())
+      merged.text_caret_width = overrides.text_caret_width;
+    if (overrides.text_selection_color.has_value())
+      merged.text_selection_color = overrides.text_selection_color;
+    if (overrides.text_focus_border.has_value())
+      merged.text_focus_border = overrides.text_focus_border;
     if (overrides.text_area_line_height.has_value())
       merged.text_area_line_height = overrides.text_area_line_height;
     // Defaults true; see auto_text_color.
@@ -1814,6 +2471,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.text_area_submit_on_enter = true;
     if (overrides.text_area_single_line)
       merged.text_area_single_line = true;
+    if (overrides.text_multiline)
+      merged.text_multiline = true;
     if (overrides.virtual_list_overscan != VIRTUAL_LIST_OVERSCAN_DEFAULT)
       merged.virtual_list_overscan = overrides.virtual_list_overscan;
 
@@ -1825,6 +2484,12 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
         merged.checkbox_unchecked_indicator = overrides.checkbox_unchecked_indicator;
     if (overrides.slider_style.has_value())
       merged.slider_style = overrides.slider_style;
+    if (overrides.toggle_style.has_value())
+      merged.toggle_style = overrides.toggle_style;
+    if (overrides.segmented_style.has_value())
+      merged.segmented_style = overrides.segmented_style;
+    if (overrides.slider_keys.has_value())
+      merged.slider_keys = overrides.slider_keys;
     if (overrides.toggle_on_indicator.has_value())
       if (merged.toggle_on_indicator != overrides.toggle_on_indicator) merged.toggle_on_indicator = overrides.toggle_on_indicator;
     if (overrides.toggle_off_indicator.has_value())
@@ -1833,6 +2498,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       if (merged.dropdown_open_indicator != overrides.dropdown_open_indicator) merged.dropdown_open_indicator = overrides.dropdown_open_indicator;
     if (overrides.dropdown_closed_indicator.has_value())
       if (merged.dropdown_closed_indicator != overrides.dropdown_closed_indicator) merged.dropdown_closed_indicator = overrides.dropdown_closed_indicator;
+    if (overrides.dropdown_max_visible_rows != 0)
+      merged.dropdown_max_visible_rows = overrides.dropdown_max_visible_rows;
 
     // Button and icon
     if (overrides.button_variant != ButtonVariant::Filled)
@@ -1845,6 +2512,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.icon_position = overrides.icon_position;
     if (overrides.icon_size.has_value())
       merged.icon_size = overrides.icon_size;
+    if (overrides.icon_draw)
+      merged.icon_draw = overrides.icon_draw;
 
     if (!overrides.extensions.empty())
       merged.extensions = overrides.extensions;
@@ -1897,6 +2566,11 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     font_size = parent.font_size;
     font_size_explicitly_set = parent.font_size_explicitly_set;
     font_size_is_default = parent.font_size_is_default;
+    letter_spacing = parent.letter_spacing;
+    letter_spacing_em = parent.letter_spacing_em;
+    tabular_numbers = parent.tabular_numbers;
+    if (parent.text_focus_border.has_value())
+      text_focus_border = parent.text_focus_border;
     is_internal = parent.is_internal;
     // Only when the caller actually set one, so untouched configs keep their
     // theme defaults; without this a custom colour on a composite was accepted
@@ -1912,6 +2586,16 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     }
     if (parent.placeholder_color.has_value())
       placeholder_color = parent.placeholder_color;
+    if (parent.text_caret_color.has_value())
+      text_caret_color = parent.text_caret_color;
+    if (parent.text_caret_width.has_value())
+      text_caret_width = parent.text_caret_width;
+    if (parent.text_selection_color.has_value())
+      text_selection_color = parent.text_selection_color;
+    // Text only: a composite's label should take the caller's disabled ink,
+    // while its children each have their own fill to answer for.
+    if (parent.disabled_text_color.has_value())
+      disabled_text_color = parent.disabled_text_color;
     // Same rule: a composite dropped the caller's edge and corner silently.
     if (parent.roundness.has_value())
       roundness = parent.roundness;
@@ -1919,6 +2603,10 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       corner_radius = parent.corner_radius;
     if (parent.border_config.has_value())
       border_config = parent.border_config;
+    // Same rule again: a composite built from a preset dropped the target
+    // the preset existed to give it.
+    if (parent.hit_expand.has_value())
+      hit_expand = parent.hit_expand;
     render_layer = std::max(render_layer, parent.render_layer);
     if (parent.image_tint.has_value()) image_tint = parent.image_tint;
     image_alignment = parent.image_alignment.value_or(

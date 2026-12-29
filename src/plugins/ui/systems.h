@@ -16,6 +16,7 @@
 #include "components.h"
 #include "context.h"
 #include "entity_management.h"
+#include "label_layout.h"
 #include "selectable_text.h"
 #include "text_measure.h"
 #include "fmt/format.h"
@@ -174,8 +175,36 @@ static inline bool in_inert_subtree(const Entity &entity) {
   return false;
 }
 
+// The explicit pointer opt-outs, in one place. ResolveHitTarget honoured
+// them from the start, but the systems that read the pointer directly didn't,
+// so a fading inert screen still scrolled and its scrollbar still dragged --
+// exactly the meaning of an opt-out changing under a caller who trusted it.
+static inline bool pointer_opted_out(const Entity &entity) {
+  return entity.has<IgnorePointerEvents>() ||
+         entity.hasTag(UITag::DrawOnly) || in_inert_subtree(entity);
+}
+
+// A drag listener that may take a press. Disabled, hidden, inert and
+// draw-only elements keep the component -- the config is rebuilt every
+// frame and may ask again -- but none of them is a gesture.
+static inline bool can_drag(const Entity &entity) {
+  return entity.has<HasDragListener>() && !is_disabled(entity) &&
+         !entity.has<ShouldHide>() && !entity.has<IgnorePointerEvents>() &&
+         !entity.hasTag(UITag::DrawOnly) && !in_inert_subtree(entity);
+}
+
+static inline float drag_threshold_px(EntityID id) {
+  OptEntity opt = UICollectionHolder::getEntityForID(id);
+  if (opt.valid() && opt.asE().has<HasDragListener>())
+    if (const auto px = opt.asE().get<HasDragListener>().threshold_px)
+      return *px;
+  return MousePointerState::press_drag_threshold_px;
+}
+
 // Nearest ancestor (not self) that can drag: it may claim a press that
-// started on a child once the pointer moves past the drag threshold.
+// started on a child once the pointer moves past ITS threshold, which is
+// the whole point of a per-widget one -- the library-wide press_moved
+// cannot answer for a rail that asked for 2px or a row that asked for 20.
 static inline EntityID nearest_drag_ancestor(EntityID id) {
   OptEntity cur = UICollectionHolder::getEntityForID(id);
   for (int depth = 0; cur.valid() && depth < 64; ++depth) {
@@ -183,12 +212,28 @@ static inline EntityID nearest_drag_ancestor(EntityID id) {
     OptEntity parent =
         UICollectionHolder::getEntityForID(cur.asE().get<UIComponent>().parent);
     if (!parent.valid()) return -1;
-    if (parent.asE().has<HasDragListener>()) return parent.asE().id;
+    if (can_drag(parent.asE())) return parent.asE().id;
     cur = parent;
   }
   return -1;
 }
 
+// Can a drag listener claim this press -- on the target or any ancestor?
+// Reorder precedence asks it: one press gets one drag, and an explicit
+// listener is a gesture somebody declared on an element, where a reorder
+// group is a container inferring one from a rect its children may not even
+// be hit-testable in.
+static inline bool press_has_drag_listener(EntityID id) {
+  EntityID cur = id;
+  for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
+    OptEntity opt = UICollectionHolder::getEntityForID(cur);
+    if (!opt.valid()) return false;
+    if (can_drag(opt.asE())) return true;
+    if (!opt.asE().has<UIComponent>()) return false;
+    cur = opt.asE().get<UIComponent>().parent;
+  }
+  return false;
+}
 static inline RectangleType hit_rect(const Entity &entity,
                                      const UIComponent &component) {
   RectangleType rect = component.rect();
@@ -325,6 +370,7 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
     context.theme = theme_defaults.get_theme();
 
     context.mouse.update(dt, context.hot_id);
+    context.begin_dismissal_frame();
     // Nothing has claimed focus yet this frame.
     context.focus_source = FocusSource::Grab;
     // A click on the already-focused widget does not move focus, so
@@ -333,6 +379,12 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
       context.has_interacted = true;
     }
 
+    if constexpr (magic_enum::enum_contains<InputAction>("ValueUp") ||
+                  magic_enum::enum_contains<InputAction>("ValueDown")) {
+      if (auto *mapping =
+              EntityHelper::get_singleton_cmp<input::ProvidesInputMapping>())
+        context.refresh_value_actions(mapping->mapping);
+    }
     {
       input::PossibleInputCollector inpc = input::get_input_collector();
       if (inpc.has_value()) {
@@ -730,9 +782,11 @@ template <typename InputAction>
 struct EndUIContextManager : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &, UIContext<InputAction> &context,
                              float) override {
-    if (context.focus_id == context.ROOT || context.focus_id == context.FAKE)
-      return;
-
+    // Not gated on focus: a hoverable that takes none -- a strip -- could
+    // be pressed, released, and stay active for the rest of the session,
+    // because the early return here was the only thing that ever cleared
+    // it and ResolveHitTarget only claims a press from ROOT. The frame's
+    // focused ids and text cache are the same kind of housekeeping.
     if (context.mouse.left_down) {
       if (context.is_active(context.ROOT)) {
         context.set_active(context.FAKE);
@@ -740,9 +794,18 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
     } else {
       context.set_active(context.ROOT);
     }
-    if (!context.focused_ids.contains(context.focus_id)) {
-      EntityID target = context.ROOT;
-      if (context.prev_focus_index >= 0 && !context.focus_order.empty()) {
+    if (context.focus_id != context.ROOT &&
+        context.focus_id != context.FAKE &&
+        !context.focused_ids.contains(context.focus_id)) {
+      // A group root can hold focus from a click without being a stop, and
+      // a tray stop can stop being eligible under the pointer. Land on the
+      // tray or the stop it belongs to, rather than on whatever held the
+      // slot last frame.
+      EntityID target = context.focus_owner(context.focus_id);
+      if (!context.focused_ids.contains(target))
+        target = context.tab_stop_for(context.focus_id, context.focus_order);
+      if (target == context.ROOT && context.prev_focus_index >= 0 &&
+          !context.focus_order.empty()) {
         const auto slot = std::min(
             static_cast<std::size_t>(context.prev_focus_index),
             context.focus_order.size() - 1);
@@ -750,12 +813,19 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
       }
       context.set_focus(target, FocusSource::Grab);
     }
+    // A clicked group member isn't the stop the order was built with, so
+    // the slot has to come from its group. Without that, removing the
+    // clicked control next frame dropped focus instead of landing beside
+    // where it had been.
+    const EntityID stop =
+        context.tab_stop_for(context.focus_id, context.focus_order);
     const auto it = std::find(context.focus_order.begin(),
-                              context.focus_order.end(), context.focus_id);
+                              context.focus_order.end(), stop);
     context.prev_focus_index =
         context.focus_id == context.ROOT || it == context.focus_order.end()
             ? -1
             : static_cast<int>(it - context.focus_order.begin());
+    context.remember_focus_scopes();
     context.focused_ids.clear();
 
     if (auto *text_cache =
@@ -789,10 +859,10 @@ struct ComputeVisualFocusId : System<UIContext<InputAction>> {
     if (ctx->theme.highlight_mode == HighlightMode::FollowsMostRecentInput &&
         ctx->focus_source != FocusSource::Explicit &&
         !ctx->has_pending_semantic_focus() &&
+        ctx->focus_source != FocusSource::Restore &&
         ctx->mouse.moved_this_frame && ctx->hot_id != ctx->ROOT) {
       const OptEntity hot = UICollectionHolder::getEntityForID(ctx->hot_id);
-      if (hot.has_value() && can_be_focused(*ctx, hot.asE()) &&
-          hot.asE().is_missing<DoesNotTakeFocus>())
+      if (hot.has_value() && can_be_pointer_focused(*ctx, hot.asE()))
         ctx->set_focus(ctx->hot_id, FocusSource::Pointer);
     }
     ctx->visual_focus_id = ctx->ROOT;
@@ -867,12 +937,24 @@ inline void scroll_to_entity(const Entity &entity) {
     if (entity.has<HasUIModifiers>())
       target = entity.get<HasUIModifiers>().apply_modifier(target);
     const auto viewport = detail::apply_ancestor_transform(parent.asE(), parent_cmp.rect());
+    const Vector2Type before = scroll.scroll_offset;
     if (scroll.horizontal_enabled)
       scroll.scroll_offset.x += focus_scroll_delta(target.x, target.width, viewport.x, viewport.width);
     if (scroll.vertical_enabled)
       scroll.scroll_offset.y += focus_scroll_delta(target.y, target.height, viewport.y, viewport.height);
     scroll.scroll_target = scroll.scroll_offset;
     scroll.clamp_scroll();
+    // Keyboard focus moving a list is scrolling, and it's the case a hover
+    // test can't see at all. Said here rather than left to the ease, because
+    // the clamp resyncs the fields the ease compares, so it would never
+    // notice. Only when something actually moved: revealing a row that's
+    // already in view shouldn't flash a bar.
+    if (scroll.scroll_offset.x != before.x ||
+        scroll.scroll_offset.y != before.y) {
+      scroll.scroll_velocity = {0, 0};
+      scroll.scroll_gliding = false;
+      scroll.note_scroll_activity();
+    }
   }
 }
 
@@ -905,6 +987,24 @@ template <typename InputAction> struct RevealKeyboardFocus : System<> {
 template <typename... Components>
 struct SystemWithUIContext : System<UIComponent, Components...> {};
 
+namespace detail {
+// Did the mouse just activate this element, under the same rule a button
+// fires by? mouse_activates honours the theme's (or the element's own)
+// press/release mode; the carve-out is a draggable ancestor, where a press
+// may still become the parent's drag, so only a release that stayed a tap
+// counts. One helper, because HandleClicks firing a listener and
+// ResolveHitTarget answering clicked() for a div must not drift apart.
+template <typename Ctx> bool mouse_click_fires(Ctx &ctx, const Entity &e) {
+  const EntityID drag_parent = nearest_drag_ancestor(e.id);
+  if (drag_parent == ctx.ROOT)
+    return ctx.mouse_activates(e.id);
+  // The ancestor's own threshold, the same number ResolveHitTarget claimed
+  // the press by: a rail that asked for 2px must not click its card at 5.
+  return ctx.mouse.just_released && ctx.is_active(e.id) && ctx.is_hot(e.id) &&
+         !ctx.mouse.moved_past_press(drag_threshold_px(drag_parent));
+}
+} // namespace detail
+
 // Decides which single element the mouse is over, before any widget acts on
 // it. Runs ahead of HandleClicks and HandleDrags, which used to resolve this
 // inline per entity in iteration order -- so whoever happened to be visited
@@ -925,19 +1025,24 @@ struct ResolveHitTarget : SystemWithUIContext<> {
 
   // Separate from once() so it can be driven with a context assigned directly,
   // without a registered singleton -- which is how the tests reach it.
-  void resolve() {
+  // `answer_pointer_queries` is false for a probe -- e2e's click_label moves
+  // the mouse to a target's centre and resolves there to see what covers it.
+  // That walk must see the same candidates (a queried card really can cover
+  // the label), but it must not overwrite the answers the real frame just
+  // published, or a click would vanish before the screen read it.
+  void resolve(bool answer_pointer_queries = true) {
     if (!context)
       return;
     if (context->pointer_is_owned_externally()) {
       context->set_hot(context->ROOT);
       context->set_active(context->ROOT);
+      if (answer_pointer_queries)
+        publish_pointer_queries(context->ROOT, {}, {});
       return;
     }
 
-    EntityID winner = context->ROOT;
-    int best_layer = std::numeric_limits<int>::min();
-    bool best_is_drag_band = false;
-
+    Walk walk;
+    walk.winner = context->ROOT;
     // Pre-order is paint order, so a later visit is drawn on top. Walked over
     // the tree rather than the entity array because array order is creation
     // order, which drifts from tree order as imm entities are reused.
@@ -946,21 +1051,26 @@ struct ResolveHitTarget : SystemWithUIContext<> {
         continue;
       if (e->get<UIComponent>().parent != -1)
         continue;
-      visit(*e, winner, best_layer, best_is_drag_band);
+      visit(*e, walk);
     }
+    const EntityID winner = walk.winner;
 
-    // Past the drag threshold, a draggable ancestor claims the press from
-    // its child, so the child keeps taps and the parent gets drags. A child
-    // that drags itself keeps the press: it is not a tap waiting to happen.
-    if (context->mouse.left_down && context->mouse.press_moved) {
-      const OptEntity held =
-          UICollectionHolder::getEntityForID(context->active_id);
-      if (!held.valid() || !held.asE().template has<HasDragListener>()) {
-        const EntityID drag_parent =
-            detail::nearest_drag_ancestor(context->active_id);
-        if (drag_parent != context->ROOT)
-          context->set_active(drag_parent);
-      }
+    // Past the ancestor's own drag threshold, it claims the press from
+    // its child, so the child keeps taps and the parent gets drags. The
+    // release frame counts too: a press that crosses the threshold and
+    // lets go between two frames is still the parent's drag, and calling
+    // it a tap on the child is how a fast flick used to click a mark.
+    const OptEntity held =
+        UICollectionHolder::getEntityForID(context->active_id);
+    if ((context->mouse.left_down || context->mouse.just_released) &&
+        !(held.valid() && held.asE().template has<HasDragListener>())) {
+      // A child that drags itself keeps the press above.
+      const EntityID drag_parent =
+          detail::nearest_drag_ancestor(context->active_id);
+      if (drag_parent != context->ROOT &&
+          context->mouse.moved_past_press(
+              detail::drag_threshold_px(drag_parent)))
+        context->set_active(drag_parent);
     }
 
     const EntityID locked_active = context->active_id;
@@ -978,6 +1088,8 @@ struct ResolveHitTarget : SystemWithUIContext<> {
     if (winner != context->ROOT && context->mouse.left_down &&
         context->is_active(context->ROOT))
       context->set_active(winner);
+    if (answer_pointer_queries)
+      publish_pointer_queries(winner, walk.winner_at, walk.inspected);
   }
 
   virtual void for_each_with(Entity &, UIComponent &, float) override {
@@ -985,15 +1097,35 @@ struct ResolveHitTarget : SystemWithUIContext<> {
   }
 
 private:
-  // Every guard HandleClicks applies before it would fire, so resolution and
-  // firing agree on who is eligible.
-  bool is_candidate(const Entity &e, const UIComponent &cmp) const {
-    if (!e.has_any<HasClickListener, HasDragListener, HasSelectableText,
-                   Hoverable>())
-      return false;
+  // Where an element sits in the walk's ordering. Layer first, then paint
+  // order, which is the >= rule the winner always used, written down so the
+  // inspector's answer can be compared against the winner after the walk.
+  struct At {
+    int layer = std::numeric_limits<int>::min();
+    int order = -1;
+    bool operator>=(const At &o) const {
+      return layer != o.layer ? layer > o.layer : order >= o.order;
+    }
+  };
+  struct Inspected {
+    EntityID id;
+    At at;
+  };
+  struct Walk {
+    EntityID winner = -1; // resolve() sets this to context->ROOT
+    At winner_at;
+    bool winner_is_drag_band = false;
+    int order = 0;
+    // Queried elements the pointer is inside, for the inspector answer.
+    // Only ever as long as the elements stacked at one point.
+    std::vector<Inspected> inspected;
+  };
+
+  // The guards every hit question shares: opted out of hit-testing, not
+  // rendered, hidden, or outside a modal's input gate.
+  bool hit_eligible(const Entity &e, const UIComponent &cmp) const {
     // Opted out of hit-testing entirely: the element behind it wins instead.
-    if (e.has<IgnorePointerEvents>() || e.hasTag(UITag::DrawOnly) ||
-        detail::in_inert_subtree(e))
+    if (detail::pointer_opted_out(e))
       return false;
     if (!cmp.was_rendered_to_screen)
       return false;
@@ -1002,31 +1134,98 @@ private:
     return context->is_input_allowed(e.id);
   }
 
-  void visit(Entity &entity, EntityID &winner, int &best_layer,
-             bool &best_is_drag_band) {
-    UIComponent &cmp = entity.get<UIComponent>();
+  // Every guard HandleClicks applies before it would fire, so resolution and
+  // firing agree on who is eligible. A div somebody asked clicked() about is
+  // a candidate for that frame; one nobody asked about is not, which is what
+  // keeps decorative containers from eating clicks.
+  bool is_candidate(const Entity &e, const UIComponent &cmp) const {
+    const bool queried = e.has<HasPointerQuery>() &&
+                         e.get<HasPointerQuery>().consuming_requested;
+    if (!queried && !e.has_any<HasClickListener, HasDragListener,
+                               HasSelectableText, Hoverable>())
+      return false;
+    return hit_eligible(e, cmp);
+  }
 
-    // An expanded drag band overlaps the panes on both sides, and the pane
-    // below is painted later. Within a layer the band wins, or half of a
-    // 1px divider's grip belongs to whatever button sits under it; a menu
-    // or modal above it still wins on layer alone.
-    const bool drag_band =
-        entity.has<HasHitExpand>() && entity.has<HasDragListener>();
-    if (is_candidate(entity, cmp) &&
-        detail::point_in_hit_rect(entity, cmp, context->mouse.pos) &&
-        (cmp.render_layer > best_layer ||
-         (cmp.render_layer == best_layer &&
-          (drag_band || !best_is_drag_band ||
-           context->contains_in_subtree(winner, entity.id))))) {
-      best_layer = cmp.render_layer;
-      best_is_drag_band = drag_band;
-      winner = entity.id;
+  void visit(Entity &entity, Walk &walk) {
+    UIComponent &cmp = entity.get<UIComponent>();
+    const At at{cmp.render_layer, walk.order++};
+    // Both questions share one clipped hit test, and only an element one of
+    // them is asked about pays for it -- the walk used to skip plain divs
+    // entirely and still does.
+    const bool candidate = is_candidate(entity, cmp);
+    const bool inspecting = entity.has<HasPointerQuery>() &&
+                            entity.get<HasPointerQuery>().inspector_requested &&
+                            hit_eligible(entity, cmp);
+    if ((candidate || inspecting) &&
+        detail::point_in_hit_rect(entity, cmp, context->mouse.pos)) {
+      // An expanded drag band overlaps the panes on both sides, and the
+      // pane below is painted later. Within a layer the band wins, or half
+      // of a 1px divider's grip belongs to whatever sits under it; a menu
+      // above it still wins on layer alone, and its own children still win.
+      const bool drag_band =
+          entity.has<HasHitExpand>() && entity.has<HasDragListener>();
+      if (candidate &&
+          (at.layer > walk.winner_at.layer ||
+           (at.layer == walk.winner_at.layer &&
+            (drag_band || !walk.winner_is_drag_band ||
+             context->contains_in_subtree(walk.winner, entity.id))))) {
+        walk.winner_at = at;
+        walk.winner = entity.id;
+        walk.winner_is_drag_band = drag_band;
+      }
+      if (inspecting)
+        walk.inspected.push_back({entity.id, at});
     }
 
     for (EntityID child_id : cmp.children) {
       OptEntity child = UICollectionHolder::getEntityForID(child_id);
       if (child.has_value() && child.asE().has<UIComponent>())
-        visit(child.asE(), winner, best_layer, best_is_drag_band);
+        visit(child.asE(), walk);
+    }
+  }
+
+  // Answer every pointer question this frame asked, then clear the requests.
+  // The walk already decided the one consuming winner and which inspected
+  // elements the pointer is inside, clipped rects included, so nothing here
+  // re-tests geometry except pressed_inside's still-inside check -- hot is
+  // locked to the pressed element while the button is held, so hot cannot
+  // say whether the pointer stayed in.
+  void publish_pointer_queries(EntityID winner, At winner_at,
+                               const std::vector<Inspected> &inspected) {
+    // The topmost inspected element, and whether anything consuming is
+    // painted above it. Equality means the same element is both.
+    const Inspected *top = nullptr;
+    for (const Inspected &i : inspected)
+      if (!top || i.at >= top->at)
+        top = &i;
+    const bool top_is_visible =
+        top && (winner == context->ROOT || top->at >= winner_at);
+
+    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
+      if (!e || !e->has<HasPointerQuery>())
+        continue;
+      HasPointerQuery &q = e->get<HasPointerQuery>();
+      q.clicked = q.pressed_inside = q.pointer_inside_non_consuming = false;
+      if (context->mouse.just_pressed)
+        q.press_began_inside = e->id == winner && q.consuming_requested;
+      if (q.consuming_requested && e->has<UIComponent>() &&
+          !is_disabled(*e)) {
+        // Press mode needs no press_began_inside check (the press is this
+        // frame), release mode does: see the field.
+        q.clicked = detail::mouse_click_fires(*context, *e) &&
+                    (!context->mouse.just_released || q.press_began_inside);
+        q.pressed_inside =
+            context->mouse.left_down && q.press_began_inside &&
+            context->is_active(e->id) &&
+            detail::point_in_hit_rect(*e, e->get<UIComponent>(),
+                                      context->mouse.pos);
+      }
+      q.pointer_inside_non_consuming =
+          top_is_visible && top->id == e->id;
+      if (!context->mouse.left_down)
+        q.press_began_inside = false;
+      q.consuming_requested = q.inspector_requested = false;
     }
   }
 };
@@ -1067,20 +1266,8 @@ struct HandleClicks : SystemWithUIContext<ui::HasClickListener> {
       hasClickListener.down = true;
     }
 
-    // Under a draggable ancestor a press is not yet a click: it may become
-    // the parent's drag, so fire only on a release that stayed a tap.
-    const bool under_drag_parent =
-        detail::nearest_drag_ancestor(entity.id) != context->ROOT;
-    if (!under_drag_parent && context->mouse_activates(entity.id)) {
-      if (entity.is_missing<DoesNotTakeFocus>())
-        context->set_focus(entity.id, FocusSource::Pointer);
-      hasClickListener.cb(entity);
-      hasClickListener.down = true;
-    }
-    if (under_drag_parent && context->mouse.just_released &&
-        context->is_active(entity.id) && context->is_hot(entity.id) &&
-        !context->mouse.press_moved) {
-      if (entity.is_missing<DoesNotTakeFocus>())
+    if (detail::mouse_click_fires(*context, entity)) {
+      if (can_be_pointer_focused(*context, entity))
         context->set_focus(entity.id, FocusSource::Pointer);
       hasClickListener.cb(entity);
       hasClickListener.down = true;
@@ -1222,13 +1409,17 @@ struct CloseDropdownOnClickOutside : System<HasDropdownState, UIComponent> {
   }
 };
 
-// Single source of truth for "can this widget take focus?" - shared by
-// HandleTabbing and the FollowsMostRecentInput hover arbitration so the two can
-// never drift. Focusable <=> has a click, drag or left/right listener, not SkipWhenTabbing,
-// not ShouldHide, was rendered this frame, and input is allowed.
+// One eligibility check in the context, asked two ways. The Tab form
+// refuses a tray's stops and a group root; disabled, with_skip_tabbing and
+// the manual SkipWhenTabbing refuse both.
 template <typename InputAction>
 bool can_be_focused(UIContext<InputAction> &ctx, const Entity &e) {
   return !e.hasTag(UITag::DrawOnly) && ctx.is_tab_focusable(e);
+}
+
+template <typename InputAction>
+bool can_be_pointer_focused(UIContext<InputAction> &ctx, const Entity &e) {
+  return !e.hasTag(UITag::DrawOnly) && ctx.is_pointer_focusable(e);
 }
 
 template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
@@ -1237,12 +1428,19 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
   virtual void once(float) override {
     this->context =
         EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+    begin_frame();
+  }
+
+  // Separate from once() so it can be driven with a context assigned
+  // directly, as ResolveHitTarget::resolve is.
+  void begin_frame() {
     if (!context)
       return;
-    context->focus_order = context->build_tab_order();
+    context->prepare_focus_order();
     for (EntityID id : context->focus_order)
       context->focused_ids.insert(id);
-    if (!context->focus_order.empty())
+    if (!context->apply_active_focus_scope() &&
+        !context->focus_order.empty())
       context->try_to_grab(context->focus_order.front());
   }
 
@@ -1250,10 +1448,21 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
 
   virtual void for_each_with(Entity &entity, UIComponent &,
                              float) override {
-    if (!can_be_focused(*context, entity))
+    if (!can_be_focused(*context, entity)) {
+      // A tray stop the pointer focused is live focus, so it stays in
+      // focused_ids for the frame end. Whoever holds focus still gets asked
+      // about Tab, tray stop or not: a control made skip-tabbing or gated
+      // behind a modal otherwise leaves nobody to move focus off it.
+      if (can_be_pointer_focused(*context, entity) &&
+          context->tray_parent_of(entity.id) != context->ROOT)
+        context->focused_ids.insert(entity.id);
+      if (context->has_focus(entity.id))
+        context->process_tabbing(entity.id);
       return;
+    }
 
-    // Valid things to tab to...
+    // Valid things to tab to, group members included, so focused_ids holds
+    // the clicked member and the frame end doesn't evict it.
     context->try_to_grab(entity.id);
     context->process_tabbing(entity.id);
   }
@@ -1281,22 +1490,30 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
     if (!component.was_rendered_to_screen)
       return;
 
-    // Rebuild navigable children list each frame
+    // Rebuild navigable children list each frame. A tray that asked for
+    // descendants walks depth-first in document order, stopping at a nested
+    // tray (its stops are its own) and at a clickable node itself.
     tray.navigable_children.clear();
-    for (auto child_id : component.children) {
-      auto child_opt = UICollectionHolder::getEntityForID(child_id);
-      if (!child_opt.has_value())
-        continue;
-      Entity &child = child_opt.asE();
-      // Mark all children as skip-tabbing
-      child.addComponentIfMissing<SkipWhenTabbing>();
-      // Only navigable if it has a click listener and is rendered
-      if (child.has<HasClickListener>() && child.has<UIComponent>() &&
-          child.get<UIComponent>().was_rendered_to_screen &&
-          !is_disabled(child)) {
-        tray.navigable_children.push_back(child_id);
-      }
-    }
+    const std::function<void(const UIComponent &, int)> collect =
+        [&](const UIComponent &parent, int depth) {
+          for (auto child_id : parent.children) {
+            auto child_opt = UICollectionHolder::getEntityForID(child_id);
+            if (!child_opt.has_value() || !child_opt.asE().has<UIComponent>())
+              continue;
+            Entity &child = child_opt.asE();
+            // Nothing is stamped: tray membership comes from the tree, so
+            // it cannot outlive the tray or override a caller's skip.
+            const bool clickable =
+                child.has<HasClickListener>() &&
+                child.get<UIComponent>().was_rendered_to_screen;
+            if (clickable && can_be_pointer_focused(*context, child))
+              tray.navigable_children.push_back(child_id);
+            if (tray.navigable_descendants && depth < 8 && !clickable &&
+                !child.has<HasTray>())
+              collect(child.get<UIComponent>(), depth + 1);
+          }
+        };
+    collect(component, 0);
 
     if (tray.navigable_children.empty())
       return;
@@ -1305,10 +1522,8 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
     int count = (int)tray.navigable_children.size();
     tray.selection_index = std::clamp(tray.selection_index, 0, count - 1);
 
-    // Follow the mouse. Tray children are SkipWhenTabbing, so the usual
-    // hover/click focus paths cannot reach them -- without this, clicking or
-    // hovering an item leaves selection_index on the previous one and the next
-    // arrow press jumps somewhere unrelated.
+    // Follow the mouse, so hovering or clicking an item moves selection
+    // with it and the next arrow press does not jump somewhere unrelated.
     for (int i = 0; i < count; i++) {
       const EntityID cid = tray.navigable_children[(size_t)i];
       if (cid != context->hot_id)
@@ -1322,11 +1537,16 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
       break;
     }
 
-    if (!context->has_focus(entity.id))
+    const bool child_focused =
+        std::find(tray.navigable_children.begin(),
+                  tray.navigable_children.end(),
+                  context->focus_id) != tray.navigable_children.end();
+    if (!context->has_focus(entity.id) && !child_focused)
       return;
 
     // Determine axis from flex direction
-    bool horizontal = (component.flex_direction == FlexDirection::Row);
+    bool horizontal = (tray.navigation_direction.value_or(
+                           component.flex_direction) == FlexDirection::Row);
 
     // Arrow key navigation with key repeat
     auto fwd = horizontal ? InputAction::WidgetRight : InputAction::WidgetDown;
@@ -1363,7 +1583,12 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
       tray.navigation_delta += dir;
       // Keyboard movement inside a tray is keyboard focus, ring included,
       // even when the tray only held focus because it was grabbed first.
-      context->set_focus(entity.id, FocusSource::Explicit);
+      context->set_focus(
+          child_focused
+              ? tray.navigable_children[static_cast<size_t>(
+                    tray.selection_index)]
+              : entity.id,
+          FocusSource::Explicit);
     }
 
     // WidgetPress activates selected child
@@ -1401,19 +1626,125 @@ struct HandleDrags : SystemWithUIContext<ui::HasDragListener> {
     // the handle, which is exactly what active persisting across frames buys.
 
     // `down` is how a caller outside the callback -- an imm widget rebuilding
-    // next frame -- asks "is this being dragged". It was never written, so
+    // next frame -- asks "is this being held". It was never written, so
     // anyone polling it got false forever.
     hasDragListener.down = false;
+    if (!detail::can_drag(entity)) {
+      hasDragListener.dragging = false;
+      return;
+    }
 
     // No WidgetPress branch: drag callbacks read the mouse. Arrows own keys.
     if (context->is_active(entity.id)) {
-      if (entity.is_missing<DoesNotTakeFocus>())
+      if (can_be_pointer_focused(*context, entity))
         context->set_focus(entity.id, FocusSource::Pointer);
-      // The callback still runs on release, so a slider gets the final
-      // position. `down` must not, or the next build reads a fresh mouse
-      // delta as a drag nobody is holding.
+      if (context->mouse.just_pressed)
+        hasDragListener.dragging = false;
+      hasDragListener.dragging =
+          hasDragListener.dragging ||
+          context->mouse.moved_past_press(
+              detail::drag_threshold_px(entity.id));
+      // down is held, not active: active persists through the release
+      // frame, and a divider polling it on the next build would move once
+      // more after the person let go. The callback still gets that frame,
+      // with dragging still latched, so the final position lands.
       hasDragListener.down = context->mouse.left_down;
-      hasDragListener.cb(entity);
+      if (hasDragListener.cb)
+        hasDragListener.cb(entity);
+      if (!context->mouse.left_down)
+        hasDragListener.dragging = false;
+    } else {
+      hasDragListener.dragging = false;
+    }
+  }
+};
+
+template <typename InputAction>
+struct HandleStrips : SystemWithUIContext<ui::HasStrip> {
+  UIContext<InputAction> *context = nullptr;
+
+  virtual void once(float) override {
+    context = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+  }
+
+  virtual void for_each_with(Entity &entity, UIComponent &component,
+                             HasStrip &strip, float) override {
+    // One-pass edges, whatever happens below: a press nobody built a strip
+    // for on the next frame must not still be waiting a second later.
+    strip.pressed.reset();
+    strip.clicked.reset();
+    strip.pointer_pressed = false;
+    if (!context || !component.was_rendered_to_screen ||
+        component.should_hide || entity.has<ShouldHide>() ||
+        is_disabled(entity) || entity.has<IgnorePointerEvents>() ||
+        entity.hasTag(UITag::DrawOnly) || detail::in_inert_subtree(entity) ||
+        !context->is_input_allowed(entity.id) ||
+        context->pointer_is_owned_externally()) {
+      strip.hovered.reset();
+      strip.held.reset();
+      strip.pointer_fraction.reset();
+      strip.pointer_held = false;
+      return;
+    }
+
+    // The rect the draw callback is about to be handed, and the pointer
+    // brought back into its unrotated frame, so the item under the cursor
+    // is the item drawn there -- inside a scroll view, under a scaled or
+    // rotated ancestor, wherever. Hand-rolling this against rect() is the
+    // coordinate trap hanabi #286 records.
+    RectangleType rect = component.rect();
+    if (entity.has<HasUIModifiers>())
+      rect = entity.get<HasUIModifiers>().apply_modifier(rect);
+    const auto world = detail::resolve_world_transform(entity, rect);
+    const Vector2Type point = detail::rotate_point_around(
+        {context->mouse.pos.x, context->mouse.pos.y}, world.rot_center,
+        -world.rotation);
+    const auto [has_clip, clip] =
+        detail::compute_intersected_clip_rect(entity);
+    const bool clipped = has_clip && !is_mouse_inside(context->mouse.pos, clip);
+
+    // Hot, not merely inside: an overlay painted over the strip took the
+    // pointer, and a strip that still reported a hover under it would be
+    // lying to its own draw callback. Hot is locked to the active element
+    // while held, so item_at's own bounds are what refuse a sweep off it.
+    strip.hovered = context->is_hot(entity.id) && !clipped
+                        ? strip.item_at(world.rect, point)
+                        : std::nullopt;
+
+    const float extent =
+        strip.axis == Axis::X ? world.rect.width : world.rect.height;
+    const bool inside = point.x >= world.rect.x && point.y >= world.rect.y &&
+                        point.x < world.rect.x + world.rect.width &&
+                        point.y < world.rect.y + world.rect.height;
+    // While held, hot is locked to this strip and the fraction clamps, so
+    // a scrub dragged past an end parks at that end instead of stopping.
+    // The clip check drops out for the same reason: the press already
+    // proved the pointer was on the strip when it started.
+    strip.pointer_fraction =
+        context->is_hot(entity.id) && (!clipped || strip.pointer_held) &&
+                extent > 0.f
+            ? std::optional<float>(std::clamp(
+                  ((strip.axis == Axis::X ? point.x - world.rect.x
+                                          : point.y - world.rect.y) /
+                   extent),
+                  0.f, 1.f))
+            : std::nullopt;
+
+    if (context->mouse.just_pressed) {
+      strip.held = context->is_active(entity.id) ? strip.hovered
+                                                  : std::nullopt;
+      strip.pressed = strip.held;
+      strip.pointer_held =
+          context->is_active(entity.id) && inside && !clipped;
+      strip.pointer_pressed = strip.pointer_held;
+    } else if (context->mouse.just_released) {
+      if (strip.held && strip.hovered == strip.held)
+        strip.clicked = strip.held;
+      strip.held.reset();
+      strip.pointer_held = false;
+    } else if (!context->mouse.left_down) {
+      strip.held.reset();
+      strip.pointer_held = false;
     }
   }
 };
@@ -1467,65 +1798,29 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
     if (label.label.empty())
       return;
 
-    RectangleType rect = component.rect();
-    if (entity.has<HasUIModifiers>())
-      rect = entity.get<HasUIModifiers>().apply_modifier(rect);
-    rect = detail::apply_ancestor_transform(entity, rect);
-    const Vector2Type inset =
-        resolve_text_inset(context->theme, label.text_inset);
-    const std::string font_name = component.resolved_font_name();
+    // The layout the renderers draw, not a plainer one kept here. This
+    // header couldn't see the renderer's arithmetic before, so a drag
+    // measured the label at its configured size in one face while the
+    // screen showed it auto-fitted, ellipsised or bold in places.
+    FontManager fallback;
+    FontManager *fonts = EntityHelper::get_singleton_cmp<FontManager>();
+    if (!fonts) {
+      fallback.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+      fallback.load_font(UIComponent::UNSET_FONT, get_default_font());
+      fonts = &fallback;
+    }
     const float screen_h =
         context->screen_height > 0.f ? context->screen_height : 720.f;
-    const float ui_scale = imm::ThemeDefaults::get().theme.ui_scale;
-    const float font_size =
-        resolve_to_pixels(component.font_size, screen_h,
-                          component.resolved_scaling_mode, ui_scale);
-    const float spacing = 1.f + label.letter_spacing;
-    auto measure = [&](const auto &s) {
-      return measure_text_line(std::string(s), font_name, font_size, spacing,
-                               label.effects())
-          .x;
-    };
-    float line_height =
-        label.line_height.has_value()
-            ? resolve_to_pixels(*label.line_height, screen_h,
-                                component.resolved_scaling_mode, ui_scale)
-            : measure_text_line("Ag", font_name, font_size, spacing).y;
-    if (line_height <= 0.f)
-      line_height = font_size;
-    if (line_height <= 0.f)
+    const detail::LabelScreenBox where =
+        detail::label_screen_box(entity, component, context->theme.ui_scale);
+    const detail::LabelLayout layout = detail::layout_entity_label(
+        entity, *fonts, context->theme, screen_h, where.draw_rect, Color{},
+        label.effects(), false);
+    if (layout.lines.empty())
       return;
-
-    // Mirrors detail::apply_text_offset in rendering.h, which this header
-    // cannot see: Right moves only the right edge, Center shifts the box.
-    RectangleType shifted = rect;
-    shifted.y += label.text_y_offset;
-    if (label.alignment == TextAlignment::Right)
-      shifted.width = std::max(0.f, shifted.width + label.text_x_offset);
-    else if (label.alignment == TextAlignment::Center)
-      shifted.x += label.text_x_offset;
-    else {
-      shifted.x += label.text_x_offset;
-      shifted.width = std::max(0.f, shifted.width - label.text_x_offset);
-    }
-    const float wrap_width = label.text_overflow == TextOverflow::Wrap
-                                 ? std::max(0.f, shifted.width - 2.f * inset.x)
-                                 : 1e9f;
-    selectable_text::refresh_layout(selectable, label.label, wrap_width,
-                                    font_size, line_height,
-                                    label.text_effects.scale_x(), measure);
-
-    const Vector2Type origin{
-        shifted.x + inset.x,
-        shifted.y +
-            std::max(0.f, (rect.height - selectable.layout.total_height()) *
-                              0.5f)};
-    const Vector2Type local{context->mouse.pos.x - origin.x,
-                            context->mouse.pos.y - origin.y};
-    const float avail = std::max(0.f, shifted.width - 2.f * inset.x);
-    const size_t pos = selectable_text::offset_at(
-        selectable.layout, label.label, local, line_height, label.alignment,
-        avail, measure);
+    const Vector2Type point = detail::rotate_point_around(
+        context->mouse.pos, where.rot_center, -where.rotation);
+    const size_t pos = layout.byte_offset_at(point);
 
     if (pressed_here) {
       const bool shift = input::is_key_down(keys::LEFT_SHIFT) ||
@@ -1620,6 +1915,31 @@ private:
 };
 
 template <typename InputAction>
+struct HandleValueInput : SystemWithUIContext<ui::HasValueListener> {
+  UIContext<InputAction> *context = nullptr;
+
+  bool should_iterate() const override {
+    return UIContext<InputAction>::has_value_action_pair();
+  }
+
+  virtual void once(float) override {
+    context = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+  }
+
+  virtual void for_each_with(Entity &entity, UIComponent &component,
+                             HasValueListener &listener, float) override {
+    if (!context || !component.was_rendered_to_screen ||
+        !context->has_focus(entity.id) || is_disabled(entity) ||
+        !context->is_input_allowed(entity.id))
+      return;
+    if (context->value_up_pressed())
+      listener.cb(entity, 1);
+    else if (context->value_down_pressed())
+      listener.cb(entity, -1);
+  }
+};
+
+template <typename InputAction>
 struct HandleSelectOnFocus
     : SystemWithUIContext<ui::SelectOnFocus, ui::HasClickListener> {
   UIContext<InputAction> *context;
@@ -1644,7 +1964,8 @@ struct HandleSelectOnFocus
     bool was_focused = last_focused_ids.contains(entity.id);
 
     if (currently_focused && !was_focused &&
-        context->focus_modality != FocusSource::Pointer) {
+        context->focus_modality != FocusSource::Pointer &&
+        context->focus_modality != FocusSource::Restore) {
       hasClickListener.cb(entity);
       hasClickListener.down = true;
     }
@@ -1690,7 +2011,8 @@ private:
       bool was_focused = last_focused_ids.contains(child.id);
 
       if (currently_focused && !was_focused &&
-          context->focus_modality != FocusSource::Pointer) {
+          context->focus_modality != FocusSource::Pointer &&
+        context->focus_modality != FocusSource::Restore) {
         child_hasClickListener.cb(child);
         child_hasClickListener.down = true;
       }
@@ -2183,6 +2505,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
               (1.f - std::max(0.f, near_edge + extent - pos) / margin);
     if (delta == 0.f)
       return;
+    const Vector2Type before = scroll.scroll_offset;
     if (horizontal) {
       scroll.scroll_offset.x += delta;
       scroll.scroll_target.x += delta;
@@ -2191,6 +2514,9 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
       scroll.scroll_target.y += delta;
     }
     scroll.clamp_scroll();
+    if (scroll.scroll_offset.x != before.x ||
+        scroll.scroll_offset.y != before.y)
+      scroll.note_scroll_activity();
   }
 
   /// Remove all drag tags and clean up ephemeral entities.
@@ -2276,10 +2602,17 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
               continue;
 
             Entity &child = child_opt.asE();
+            if (detail::pointer_opted_out(child))
+              continue;
             auto &child_cmp = child.get<UIComponent>();
             const RectangleType drawn =
                 detail::apply_ancestor_transform(child, child_cmp.rect());
 
+            // One press, one drag: a listener that can claim it already
+            // owns it, and arming here too reordered the row a slider
+            // inside it was being dragged in.
+            if (detail::press_has_drag_listener(ctx->active_id))
+              continue;
             if (detail::point_in_hit_rect(child, child_cmp, ctx->mouse.pos)) {
               state->armed = true;
               state->armed_item = child.id;
@@ -2424,14 +2757,18 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
   }
 
   virtual void for_each_with(Entity &entity, UIComponent &cmp,
-                             HasScrollView &scroll, float) override {
+                             HasScrollView &scroll, float dt) override {
     if (!context)
       return;
     if (!cmp.was_rendered_to_screen || cmp.should_hide ||
         entity.has<ShouldHide>() ||
         context->pointer_is_owned_externally() ||
-        !context->is_input_allowed(entity.id)) {
+        !context->is_input_allowed(entity.id) ||
+        detail::pointer_opted_out(entity)) {
       scroll.dragging_scrollbar = false;
+      scroll.scrollbar_arrow_held = 0;
+      scroll.scrollbar_hovered_vertical = false;
+      scroll.scrollbar_hovered_horizontal = false;
       return;
     }
 
@@ -2440,24 +2777,29 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
     const RectangleType view = detail::apply_ancestor_transform(entity, cmp.rect());
 
     const ScrollbarMetrics m = scrollbar_metrics(
-        scroll, cmp.resolved_scaling_mode, context->screen_height);
+        scroll, cmp.resolved_scaling_mode, context->screen_height,
+        context->theme.ui_scale);
     const float mx = context->mouse.pos.x, my = context->mouse.pos.y;
 
     // Turn a thumb position back into a scroll offset. The inverse of what
     // scrollbar_geometry does, so the thumb lands under the cursor.
     const auto apply = [&](bool vertical, float near_edge) {
       const ScrollbarGeometry g =
-          scrollbar_geometry(scroll, view, vertical, m.thickness, m.min_thumb);
+          scrollbar_geometry(scroll, view, vertical, m);
       if (!g.visible)
         return;
       const float extent = vertical ? view.height : view.width;
       const float len = vertical ? g.thumb.height : g.thumb.width;
-      const float travel = extent - len;
+      // The track's length and origin, not the view's: a track shortened
+      // past a header travels less than the view is tall, and inverting
+      // against the view would put the thumb somewhere the cursor is not,
+      // by exactly the inset.
+      const float travel = (vertical ? g.track.height : g.track.width) - len;
       const float content = vertical ? scroll.content_size.y : scroll.content_size.x;
       const float max_scroll = std::max(0.f, content - extent);
       if (travel <= 0.f || max_scroll <= 0.f)
         return;
-      const float origin = vertical ? view.y : view.x;
+      const float origin = vertical ? g.track.y : g.track.x;
       const float pos = std::clamp(near_edge - origin, 0.f, travel);
       const float value = (pos / travel) * max_scroll;
       // Both, explicitly. ease_scroll spots a direct write by comparing
@@ -2472,14 +2814,36 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
         scroll.scroll_offset.x = value;
         scroll.scroll_target.x = value;
       }
-      scroll.clamp_scroll();
+      scroll.scroll_velocity = {0, 0};
+      scroll.scroll_gliding = false;
+      scroll.clamp_scroll(true);
     };
+
+    // Hover is read off the hit track, which does not move when the drawn
+    // bar widens -- reading it off the drawn bar would make the edge flicker.
+    const auto hovered = [&](bool vertical) {
+      const auto g = scrollbar_geometry(scroll, view, vertical, m);
+      return g.visible && (inside(g.hit_track, mx, my) ||
+                           inside(g.hit_begin_button, mx, my) ||
+                           inside(g.hit_end_button, mx, my));
+    };
+    scroll.scrollbar_hovered_vertical =
+        scroll.vertical_enabled && hovered(true);
+    scroll.scrollbar_hovered_horizontal =
+        scroll.horizontal_enabled && hovered(false);
 
     if (scroll.dragging_scrollbar) {
       if (!context->mouse.left_down) {
         scroll.dragging_scrollbar = false;
+        // The hold starts at the release, not at the last pixel of movement,
+        // so holding a thumb still for a while doesn't make it vanish the
+        // instant you let go.
+        scroll.note_scroll_activity();
         return;
       }
+      scroll.note_scroll_activity();
+      (scroll.drag_is_vertical ? scroll.scrollbar_hovered_vertical
+                               : scroll.scrollbar_hovered_horizontal) = true;
       apply(scroll.drag_is_vertical,
             (scroll.drag_is_vertical ? my : mx) - scroll.drag_grab_offset);
       // Keep swallowing while held, or the release lands on the content.
@@ -2488,17 +2852,118 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
       return;
     }
 
+    // One arrow step, clamped, written to offset and target together for
+    // the reason apply() gives: a press is authoritative and the easing
+    // must not glide back to where it started.
+    const auto step_arrow = [&](bool vertical, int direction) {
+      const Vector2Type before = scroll.scroll_offset;
+      const float amount = m.arrow_step * static_cast<float>(direction);
+      if (vertical) {
+        scroll.scroll_offset.y = scroll.scroll_target.y =
+            scroll.scroll_offset.y + amount;
+        scroll.scroll_velocity.y = 0.f;
+      } else {
+        scroll.scroll_offset.x = scroll.scroll_target.x =
+            scroll.scroll_offset.x + amount;
+        scroll.scroll_velocity.x = 0.f;
+      }
+      scroll.scroll_gliding = false;
+      scroll.clamp_scroll(true);
+      // The clamp resyncs the ease, so an arrow step has to report itself
+      // or a WhileActive classic bar fades under the press that moved it.
+      if (scroll.scroll_offset.x != before.x ||
+          scroll.scroll_offset.y != before.y)
+        scroll.note_scroll_activity();
+    };
+
+    if (scroll.scrollbar_arrow_held != 0) {
+      if (!context->mouse.left_down) {
+        scroll.scrollbar_arrow_held = 0;
+        scroll.note_scroll_activity();
+        return;
+      }
+      scroll.note_scroll_activity();
+      const bool vertical = scroll.scrollbar_arrow_vertical;
+      const auto g = scrollbar_geometry(scroll, view, vertical, m);
+      const RectangleType button = scroll.scrollbar_arrow_held < 0
+                                       ? g.hit_begin_button
+                                       : g.hit_end_button;
+      // Dragging off pauses the repeat without surrendering the press;
+      // coming back resumes it, and the release never reaches the content.
+      if (g.has_arrow_buttons() && inside(button, mx, my)) {
+        const float before = scroll.scrollbar_arrow_hold_seconds;
+        scroll.scrollbar_arrow_hold_seconds += std::max(dt, 0.f);
+        if (scroll.scrollbar_arrow_hold_seconds >= 0.35f) {
+          // Only the time past the delay repeats, so one long frame does
+          // not spend the delay itself as steps.
+          scroll.scrollbar_arrow_repeat_seconds +=
+              scroll.scrollbar_arrow_hold_seconds - std::max(before, 0.35f);
+          while (scroll.scrollbar_arrow_repeat_seconds >= 0.05f) {
+            scroll.scrollbar_arrow_repeat_seconds -= 0.05f;
+            step_arrow(vertical, scroll.scrollbar_arrow_held);
+          }
+        }
+      } else {
+        scroll.scrollbar_arrow_repeat_seconds = 0.f;
+      }
+      context->set_hot(context->ROOT);
+      context->set_active(context->ROOT);
+      return;
+    }
+
     if (!context->mouse.just_pressed)
       return;
 
+    const auto try_arrow = [&](bool vertical) -> bool {
+      const auto g = scrollbar_geometry(scroll, view, vertical, m);
+      if (!g.has_arrow_buttons())
+        return false;
+      for (const int end : {-1, 1}) {
+        const RectangleType button =
+            end < 0 ? g.hit_begin_button : g.hit_end_button;
+        // Half-open: the button's far edge is the track's first pixel, and
+        // the inclusive test the track uses would let the arrow swallow it.
+        if (mx < button.x || mx >= button.x + button.width || my < button.y ||
+            my >= button.y + button.height)
+          continue;
+        scroll.scrollbar_arrow_held = end;
+        scroll.scrollbar_arrow_vertical = vertical;
+        scroll.scrollbar_arrow_hold_seconds = 0.f;
+        scroll.scrollbar_arrow_repeat_seconds = 0.f;
+        step_arrow(vertical, end);
+        context->set_hot(context->ROOT);
+        context->set_active(context->ROOT);
+        return true;
+      }
+      return false;
+    };
+    if ((scroll.vertical_enabled && try_arrow(true)) ||
+        (scroll.horizontal_enabled && try_arrow(false)))
+      return;
+
+    // A WhileActive bar's track grabs whether or not the bar happens to be
+    // painted this frame, and that's not a hole. Hover shows the bar, so by
+    // the time anyone can press near the edge they've had a frame of seeing
+    // it there; what the press can hit and what was on screen agree. The
+    // exceptions are a pointer that teleports -- a test injector, a warp, the
+    // first frame after a modal closes -- and taking the press is what native
+    // overlay scrollers do there too, because the alternative is a press that
+    // falls through to the row underneath and selects it. Never is different:
+    // scrollbar_geometry reports no track, so nothing grabs and the content
+    // gets the press, which is what a view that supplies its own bar needs.
     const auto try_grab = [&](bool vertical) -> bool {
       const ScrollbarGeometry g =
-          scrollbar_geometry(scroll, view, vertical, m.thickness, m.min_thumb);
-      if (!g.visible || !inside(g.track, mx, my))
+          scrollbar_geometry(scroll, view, vertical, m);
+      if (!g.visible || !inside(g.hit_track, mx, my))
         return false;
 
       const float len = vertical ? g.thumb.height : g.thumb.width;
-      if (inside(g.thumb, mx, my)) {
+      // Along the bar decides thumb-or-track. A press in the hit margin
+      // beside the thumb means the thumb; jumping would punish exactly the
+      // imprecise aim the margin exists for.
+      const float along = vertical ? my : mx;
+      const float thumb_begin = vertical ? g.thumb.y : g.thumb.x;
+      if (along >= thumb_begin && along <= thumb_begin + len) {
         // Grab where it was clicked, so the thumb does not jump under the
         // cursor on the first pixel of movement.
         scroll.drag_grab_offset =
@@ -2509,6 +2974,7 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
       }
       scroll.dragging_scrollbar = true;
       scroll.drag_is_vertical = vertical;
+      scroll.note_scroll_activity();
       apply(vertical, (vertical ? my : mx) - scroll.drag_grab_offset);
       context->set_hot(context->ROOT);
       context->set_active(context->ROOT);
@@ -2535,10 +3001,11 @@ struct SyncScrollViews : System<HasScrollView> {
   struct Position {
     Vector2Type target;
     Vector2Type offset;
+    Vector2Type velocity;
   };
 
   std::map<size_t, Position> drivers;
-  std::vector<std::reference_wrapper<HasScrollView>> members;
+  RefComponents<HasScrollView> members;
 
   virtual void once(float) override {
     drivers.clear();
@@ -2554,7 +3021,8 @@ struct SyncScrollViews : System<HasScrollView> {
     if (sv.scroll_target.x == sv.last_synced.x &&
         sv.scroll_target.y == sv.last_synced.y)
       return;
-    drivers[sv.sync_group] = Position{sv.scroll_target, sv.scroll_offset};
+    drivers[sv.sync_group] =
+        Position{sv.scroll_target, sv.scroll_offset, sv.scroll_velocity};
   }
 
   virtual void after(float) override {
@@ -2566,15 +3034,22 @@ struct SyncScrollViews : System<HasScrollView> {
       if (it == drivers.end())
         continue;
 
+      const Vector2Type before = sv.scroll_offset;
       if (sv.vertical_enabled) {
         sv.scroll_target.y = it->second.target.y;
         sv.scroll_offset.y = it->second.offset.y;
+        sv.scroll_velocity.y = it->second.velocity.y;
       }
       if (sv.horizontal_enabled) {
         sv.scroll_target.x = it->second.target.x;
         sv.scroll_offset.x = it->second.offset.x;
+        sv.scroll_velocity.x = it->second.velocity.x;
       }
       sv.clamp_scroll();
+      // A follower that moved was scrolled, whoever drove it. Without this a
+      // synced pane would travel with no bar on it.
+      if (sv.scroll_offset.x != before.x || sv.scroll_offset.y != before.y)
+        sv.note_scroll_activity();
       // Post-clamp, or a clamped view reads as a driver.
       sv.last_synced = sv.scroll_target;
     }
@@ -2583,12 +3058,164 @@ struct SyncScrollViews : System<HasScrollView> {
 
 template <typename InputAction>
 struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
-  UIContext<InputAction> *context;
+  UIContext<InputAction> *context = nullptr;
 
   virtual ~HandleScrollInput() {}
 
+  // The views under the pointer, gathered before any of them is offered
+  // the wheel. Routing cannot be done in visit order: whoever the entity
+  // list happened to hold first would take it, and the inner view is
+  // usually not first.
+  struct Candidate {
+    HasScrollView *scroll = nullptr;
+    EntityID id = -1;
+    ScalingMode scaling_mode = ScalingMode::Proportional;
+    int layer = 0;
+    int depth = 0;
+    float area = 0.f;
+    bool under_pointer = false;
+  };
+  std::vector<Candidate> candidates;
+  std::vector<Candidate> keyboard_candidates;
+  // Hooks wait until after(): a callback that rebuilds or scrolls something
+  // else shouldn't run in the middle of the entity walk.
+  std::vector<std::function<void()>> pending_hooks;
+
+  static void innermost_first(std::vector<Candidate> &views) {
+    std::stable_sort(views.begin(), views.end(),
+                     [](const Candidate &a, const Candidate &b) {
+                       if (a.layer != b.layer)
+                         return a.layer > b.layer;
+                       if (a.depth != b.depth)
+                         return a.depth > b.depth;
+                       return a.area < b.area;
+                     });
+  }
+
   virtual void once(float) override {
     this->context = EntityHelper::get_singleton_cmp<UIContext<InputAction>>();
+    candidates.clear();
+    keyboard_candidates.clear();
+    pending_hooks.clear();
+  }
+
+  // What changed about what is on screen. Direct children intersecting the
+  // viewport, compared with last frame's set, so a row that stays visible
+  // is announced once and a row scrolled past entirely is not announced at
+  // all -- it never was on a frame anyone saw.
+  void collect_hooks(Entity &entity, UIComponent &cmp, HasScrollView &sv) {
+    if (sv.on_scroll_progress) {
+      const Vector2Type progress = sv.scroll_progress();
+      if (progress.x != sv.last_scroll_progress.x ||
+          progress.y != sv.last_scroll_progress.y) {
+        sv.last_scroll_progress = progress;
+        auto fn = sv.on_scroll_progress;
+        pending_hooks.push_back([fn, progress] { fn(progress); });
+      }
+    }
+    if (!sv.on_enter_viewport)
+      return;
+    const RectangleType view = detail::apply_ancestor_transform(entity, cmp.rect());
+    std::vector<EntityID> visible;
+    for (EntityID child_id : cmp.children) {
+      OptEntity opt = UICollectionHolder::getEntityForID(child_id);
+      if (!opt.valid() || !opt.asE().has<UIComponent>())
+        continue;
+      Entity &child = opt.asE();
+      const UIComponent &c = child.get<UIComponent>();
+      if (c.should_hide || child.has<ShouldHide>())
+        continue;
+      const RectangleType r = detail::apply_ancestor_transform(child, c.rect());
+      if (r.x < view.x + view.width && r.x + r.width > view.x &&
+          r.y < view.y + view.height && r.y + r.height > view.y)
+        visible.push_back(child_id);
+    }
+    for (EntityID id : visible)
+      if (std::find(sv.viewport_children.begin(), sv.viewport_children.end(),
+                    id) == sv.viewport_children.end()) {
+        auto fn = sv.on_enter_viewport;
+        pending_hooks.push_back([fn, id] { fn(id); });
+      }
+    sv.viewport_children = std::move(visible);
+  }
+
+  // PageUp/PageDown/Home/End for one view: the nearest opted-in ancestor of
+  // the focus, else the innermost opted-in view under the pointer. A focused
+  // widget that consumes directional input -- a field, a slider, a tray --
+  // keeps the keys, because Home in a text field is not a scroll.
+  void handle_keyboard() {
+    if constexpr (magic_enum::enum_contains<InputAction>("ScrollPageDown") &&
+                  magic_enum::enum_contains<InputAction>("ScrollPageUp") &&
+                  magic_enum::enum_contains<InputAction>("ScrollHome") &&
+                  magic_enum::enum_contains<InputAction>("ScrollEnd")) {
+      if (!context || keyboard_candidates.empty() ||
+          context->focused_consumes_directional_input())
+        return;
+      // A slider that asked for the full keyboard owns Page and Home/End;
+      // the view around it must not also scroll on the same press.
+      if (auto focused = UICollectionHolder::getEntityForID(context->focus_id);
+          focused.valid() && focused.asE().template has<HasSliderState>() &&
+          focused.asE().template get<HasSliderState>().full_keyboard)
+        return;
+      const Candidate *chosen = nullptr;
+      for (EntityID cur = context->focus_id, guard = 0;
+           cur >= 0 && guard < 64 && !chosen; ++guard) {
+        for (const Candidate &c : keyboard_candidates)
+          if (c.id == cur)
+            chosen = &c;
+        OptEntity opt = UICollectionHolder::getEntityForID(cur);
+        if (!opt.valid() || !opt.asE().has<UIComponent>())
+          break;
+        cur = opt.asE().get<UIComponent>().parent;
+      }
+      if (!chosen) {
+        innermost_first(keyboard_candidates);
+        for (const Candidate &c : keyboard_candidates)
+          if (c.under_pointer && !chosen)
+            chosen = &c;
+      }
+      if (!chosen)
+        return; // nobody's keys: leave them for the app
+      HasScrollView &sv = *chosen->scroll;
+      const bool vertical = sv.vertical_enabled;
+      const Vector2Type viewport = sv.viewport_or_zero();
+      const float page = vertical ? viewport.y : viewport.x;
+      const float limit = vertical ? sv.bottom_offset() : sv.right_offset();
+      float &target = vertical ? sv.scroll_target.y : sv.scroll_target.x;
+      std::optional<float> wanted;
+      if (context->pressed_or_repeat(InputAction::ScrollPageDown))
+        wanted = target + page;
+      else if (context->pressed_or_repeat(InputAction::ScrollPageUp))
+        wanted = target - page;
+      else if (context->pressed_or_repeat(InputAction::ScrollHome) ||
+               (magic_enum::enum_contains<InputAction>("TextHome") &&
+                context->pressed_or_repeat(
+                    *magic_enum::enum_cast<InputAction>("TextHome"))))
+        wanted = 0.f;
+      else if (context->pressed_or_repeat(InputAction::ScrollEnd) ||
+               (magic_enum::enum_contains<InputAction>("TextEnd") &&
+                context->pressed_or_repeat(
+                    *magic_enum::enum_cast<InputAction>("TextEnd"))))
+        wanted = limit;
+      if (!wanted)
+        return;
+      Vector2Type to = sv.scroll_target;
+      (vertical ? to.y : to.x) = *wanted;
+      sv.glide_to(to); // clamps, animates, and instant motion lands it
+    }
+  }
+
+  static int depth_of(const Entity &entity) {
+    int depth = 0;
+    EntityID pid = entity.get<UIComponent>().parent;
+    while (pid >= 0 && depth < 64) {
+      OptEntity parent = UICollectionHolder::getEntityForID(pid);
+      if (!parent.valid() || !parent.asE().has<UIComponent>())
+        break;
+      ++depth;
+      pid = parent.asE().get<UIComponent>().parent;
+    }
+    return depth;
   }
 
   virtual void for_each_with(Entity &entity, UIComponent &cmp,
@@ -2606,7 +3233,15 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
     // Ease the rendered offset toward the target EVERY frame (before any early
     // return), so an in-progress smooth-scroll glide keeps animating even when
     // the cursor leaves the view. No-op (snaps) when scroll_smoothing >= 1.
+    // This is also the activity clock's tick, which is why it has to stay
+    // above the early returns: a bar fading out in a view the cursor has left
+    // is the ordinary case, not an exception.
     scroll_state.ease_scroll(dt);
+    // Cleared before the returns below, so a view that stops being pointed at
+    // -- or stops being allowed input because a modal opened over it -- lets
+    // its bar leave instead of holding it open forever.
+    scroll_state.activity.pointer_over = false;
+    collect_hooks(entity, cmp, scroll_state);
 
     // In auto mode, skip scroll input when content fits in viewport
     if (scroll_state.auto_overflow) {
@@ -2627,39 +3262,120 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
       return;
 
     if (!context || context->pointer_is_owned_externally() ||
-        !context->is_input_allowed(entity.id))
+        !context->is_input_allowed(entity.id) ||
+        detail::pointer_opted_out(entity))
       return;
 
-    if (!detail::point_in_hit_rect(entity, cmp, context->mouse.pos))
+    const bool under_pointer =
+        detail::point_in_hit_rect(entity, cmp, context->mouse.pos);
+    // The same hit test the wheel uses, clip and rotation included, so a
+    // WhileActive bar never appears for a view scrolled out of sight.
+    scroll_state.activity.pointer_over = under_pointer;
+    const Candidate candidate{&scroll_state, entity.id,
+                              cmp.resolved_scaling_mode, cmp.render_layer,
+                              depth_of(entity), rect.width * rect.height,
+                              under_pointer};
+    if (scroll_state.keyboard_scroll)
+      keyboard_candidates.push_back(candidate);
+    if (under_pointer)
+      candidates.push_back(candidate);
+  }
+
+  // The innermost scrollable under the pointer takes what it can use on
+  // each axis, and the remainder chains outward.
+  //
+  // Per axis, because a wide table inside a transcript wants the horizontal
+  // half of a trackpad flick and has no claim on the vertical half. What a
+  // view can use is read off its own limits rather than guessed: the target
+  // it would reach, clamped, less the target it has, converted back into
+  // wheel units at its own speed and direction. So a view two pixels from
+  // its end takes two pixels' worth and the rest of that notch moves the
+  // view behind it, instead of the whole notch being clamped away.
+  //
+  // Layer before depth: an overlay is shallow and on top, and the deep view
+  // underneath it is not what the person is pointing at. Area last, for two
+  // siblings at one layer and depth, where the smaller is the more specific
+  // thing under the hand.
+  virtual void after(float) override {
+    for (auto &hook : pending_hooks)
+      hook();
+    pending_hooks.clear();
+    handle_keyboard();
+    if (candidates.empty())
       return;
+    auto remaining = input::wheel_remaining();
+    if (remaining.x == 0.f && remaining.y == 0.f)
+      return;
+    // Shift turns a vertical wheel horizontal, once, for the whole route:
+    // per view it would let an inner vertical view and an outer horizontal
+    // one both believe the same delta was theirs.
+    const bool shifted =
+        remaining.x == 0.f &&
+        (input::get_current_modifiers() & input::KeyChord::MOD_SHIFT);
+    Vector2Type routed =
+        shifted ? Vector2Type{remaining.y, 0.f}
+                : Vector2Type{remaining.x, remaining.y};
+    const Vector2Type offered = routed;
 
-    Vector2Type wheel_v = input::get_mouse_wheel_move_v();
-    const float wheel_speed =
-        input::get_mouse_wheel_kind() == WheelDeltaKind::Precise
-            ? scroll_state.scroll_speed_precise
-            : scroll_state.scroll_speed;
-    if (wheel_v.x == 0.f &&
-        (input::get_current_modifiers() & input::KeyChord::MOD_SHIFT))
-      wheel_v = {wheel_v.y, 0.f};
+    innermost_first(candidates);
 
-    // TODO add support for customizing this for "natural" scroll
-    // Direction multiplier: natural scrolling (default) vs inverted
-    float direction = scroll_state.invert_scroll ? 1.0f : -1.0f;
-
-    // Wheel writes to scroll_target; scroll_offset eases toward it (above).
-    // Vertical scrolling
-    if (scroll_state.vertical_enabled && wheel_v.y != 0.0f) {
-      scroll_state.scroll_target.y +=
-          direction * wheel_v.y * wheel_speed;
+    for (const Candidate &candidate : candidates) {
+      if (routed.x == 0.f && routed.y == 0.f)
+        break;
+      HasScrollView &scroll = *candidate.scroll;
+      const Vector2Type before_target = scroll.scroll_target;
+      const Vector2Type before_offset = scroll.scroll_offset;
+      const bool precise_kind =
+          input::wheel_kind() == WheelDeltaKind::Precise;
+      const float speed = resolve_to_pixels(
+          precise_kind ? scroll.scroll_speed_precise : scroll.scroll_speed,
+          context->screen_height, candidate.scaling_mode,
+          context->theme.ui_scale);
+      if (speed == 0.f)
+        continue;
+      // Natural scrolling (default) vs inverted, per view: a view that
+      // inverts takes the same wheel and moves the other way, and what it
+      // could not use is still the same remainder.
+      const float direction = scroll.invert_scroll ? 1.0f : -1.0f;
+      const bool precise = input::wheel_kind() == WheelDeltaKind::Precise;
+      const auto take = [&](bool enabled, float &wheel, float &offset,
+                            float &target, float &velocity, float limit,
+                            float extent) {
+        if (!enabled || wheel == 0.f)
+          return;
+        // The view says what it could not use, in pixels; rubber banding
+        // absorbs an edge, everything else chains the remainder outward.
+        const float excess = scroll.apply_scroll_delta(
+            offset, target, velocity, limit, extent,
+            direction * wheel * speed, precise);
+        wheel = excess / (direction * speed);
+        if (std::abs(wheel) < 1e-6f)
+          wheel = 0.f;
+      };
+      const Vector2Type viewport = scroll.viewport_or_zero();
+      take(scroll.vertical_enabled, routed.y, scroll.scroll_offset.y,
+           scroll.scroll_target.y, scroll.scroll_velocity.y,
+           scroll.bottom_offset(), viewport.y);
+      take(scroll.horizontal_enabled, routed.x, scroll.scroll_offset.x,
+           scroll.scroll_target.x, scroll.scroll_velocity.x,
+           scroll.right_offset(), viewport.x);
+      scroll.clamp_scroll();
+      // This frame's ease already ran, so a view that took part of the
+      // wheel says so now or its bar arrives a frame late. A view the
+      // clamp left where it was took nothing and stays quiet.
+      // A rubber stretch moves only the offset, so both fields count.
+      if (scroll.scroll_target.x != before_target.x ||
+          scroll.scroll_target.y != before_target.y ||
+          scroll.scroll_offset.x != before_offset.x ||
+          scroll.scroll_offset.y != before_offset.y)
+        scroll.note_scroll_activity();
     }
 
-    // Horizontal scrolling
-    if (scroll_state.horizontal_enabled && wheel_v.x != 0.0f) {
-      scroll_state.scroll_target.x +=
-          direction * wheel_v.x * wheel_speed;
-    }
-
-    scroll_state.clamp_scroll();
+    // What the route used, claimed in the units it arrived in.
+    const Vector2Type used{offered.x - routed.x, offered.y - routed.y};
+    input::claim_wheel(shifted ? input::MousePosition{0.f, used.x}
+                               : input::MousePosition{used.x, used.y});
+    candidates.clear();
   }
 };
 

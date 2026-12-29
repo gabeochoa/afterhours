@@ -179,7 +179,7 @@ TEST(icon_rows_reach_the_frame) {
         .with_auto_text_color(false)
         .with_border(Color{190, 175, 140, 255}, pixels(1.f))
         .with_rounded_corners(RoundedCorners().all_round())
-        .with_roundness(0.18f);
+        .with_roundness_fraction(0.18f);
   };
   label(h.context(), mk(h.root(), 9), "with_icon on div, label, sprite, button",
         ComponentConfig{}

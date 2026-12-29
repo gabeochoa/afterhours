@@ -317,11 +317,19 @@ template <typename Ctx> TreeKey take_tree_key(Ctx &ctx) {
   if constexpr (magic_enum::enum_contains<Action>("TextSelectRight"))
     if (ctx.pressed(Action::TextSelectRight))
       return TreeKey::Right;
+  // HOME is double-bound and one press carries one action name, whichever
+  // the host enum put last. A focused tree owns the key either way.
   if constexpr (magic_enum::enum_contains<Action>("TextHome"))
     if (ctx.pressed(Action::TextHome))
       return TreeKey::Home;
+  if constexpr (magic_enum::enum_contains<Action>("ScrollHome"))
+    if (ctx.pressed(Action::ScrollHome))
+      return TreeKey::Home;
   if constexpr (magic_enum::enum_contains<Action>("TextEnd"))
     if (ctx.pressed(Action::TextEnd))
+      return TreeKey::End;
+  if constexpr (magic_enum::enum_contains<Action>("ScrollEnd"))
+    if (ctx.pressed(Action::ScrollEnd))
       return TreeKey::End;
   if constexpr (magic_enum::enum_contains<Action>("WidgetPress"))
     if (ctx.pressed(Action::WidgetPress))
@@ -806,9 +814,7 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
                                              ctx.mouse.pos.y) /
                                margin);
           if (delta != 0.f) {
-            scroll.scroll_offset.y += delta;
-            scroll.scroll_target.y += delta;
-            scroll.clamp_scroll();
+            scroll.scroll_to_axis(Axis::Y, scroll.scroll_offset.y + delta);
           }
         }
         retarget();
@@ -1071,7 +1077,7 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
               .with_size(ComponentSize{pixels(9.f), pixels(9.f)})
               .with_absolute_position(std::max(0.f, x - 1.f), y - 4.5f)
               .with_custom_background(ctx.theme.accent)
-              .with_roundness(1.f)
+              .with_pill()
               .with_ignore_pointer_events()
               .with_skip_tabbing(true)
               .with_render_layer(config.render_layer + 10));

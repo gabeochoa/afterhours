@@ -77,8 +77,11 @@ inline HasTray &init_widget_tray(Entity &entity, bool disabled) {
 // The one icon sizing and placement path, shared by button, div, label,
 // sprite and image so a tab does not have to be a button to carry an icon.
 inline Vector2Type icon_size_px(const ComponentConfig &config) {
-  float icon_w = config.icon_source_rect->width;
-  float icon_h = config.icon_source_rect->height;
+  // A drawn icon has no atlas cell, so it starts square at 16px and the
+  // fit below scales it like a texture's.
+  float icon_w = config.icon_source_rect ? config.icon_source_rect->width : 16.f;
+  float icon_h =
+      config.icon_source_rect ? config.icon_source_rect->height : 16.f;
   float screen_height = 720.f;
   if (auto *pcr = EntityHelper::get_singleton_cmp<
           window_manager::ProvidesCurrentResolution>()) {
@@ -103,25 +106,79 @@ inline void add_icon_child(HasUIContext auto &ctx, Entity &entity,
                            std::string_view debug_name = "icon") {
   if (!config.has_icon())
     return;
+  // A drawn icon alone is the control, so it centres. Texture icons keep
+  // the alignment existing callers compensated for, unless Center is asked.
+  const bool drawn_alone = static_cast<bool>(config.icon_draw) &&
+                           config.label.empty() && config.styled_label.empty();
   // The icon drives layout only when the caller did not pick a direction:
   // a vstack with an icon stays a column and the icon is its first child.
   if (!config.flex_direction_is_explicit) {
     entity.get<UIComponent>().flex_direction = FlexDirection::Row;
     entity.get<UIComponent>().justify_content =
-        config.icon_position == IconPosition::Right
-            ? JustifyContent::FlexEnd
-        : config.icon_position == IconPosition::Center
+        drawn_alone || config.icon_position == IconPosition::Center
             ? JustifyContent::Center
+        : config.icon_position == IconPosition::Right
+            ? JustifyContent::FlexEnd
             : JustifyContent::FlexStart;
+    if (drawn_alone)
+      entity.get<UIComponent>().align_items = AlignItems::Center;
   }
   const Vector2Type size = icon_size_px(config);
-  sprite(ctx, mk(entity, 0), config.icon_texture.value(),
-         config.icon_source_rect.value(),
-         ComponentConfig{}
-             .with_size(ComponentSize{pixels(size.x), pixels(size.y)})
-             .with_self_align(SelfAlign::Center)
-             .with_skip_tabbing(true)
-             .with_debug_name(debug_name));
+  ComponentConfig icon_config =
+      ComponentConfig{}
+          .with_size(ComponentSize{pixels(size.x), pixels(size.y)})
+          .with_self_align(SelfAlign::Center)
+          .with_skip_tabbing(true)
+          .with_ignore_pointer_events()
+          .with_debug_name(debug_name);
+  if (!config.icon_draw) {
+    sprite(ctx, mk(entity, 0), config.icon_texture.value(),
+           config.icon_source_rect.value(), icon_config);
+    return;
+  }
+  // The colour an icon-only control would have given its label, resolved
+  // now because a control with no label never grows a HasLabel to ask
+  // later. With a label, the draw reads the label's own answer instead.
+  Color build_color = ctx.theme.font;
+  if (config.text_color_usage == Theme::Usage::Custom &&
+      config.custom_text_color.has_value())
+    build_color = config.custom_text_color.value();
+  else if (Theme::is_valid(config.text_color_usage))
+    build_color = ctx.theme.from_usage(config.text_color_usage);
+  else if (config.auto_text_color)
+    build_color = colors::auto_text_color(
+        config.resolve_background_color(ctx.theme), ctx.theme.font,
+        ctx.theme.darkfont);
+  const EntityID control_id = entity.id;
+  const IconDrawFn draw = config.icon_draw;
+  icon_config.with_transparent_bg().with_on_draw_fg(
+      [&ctx, control_id, draw,
+       build_color](const RenderPrimitive::DrawContext &d) {
+        IconDrawContext icon;
+        icon.rect = d.rect;
+        icon.scale = d.scale;
+        icon.color = build_color;
+        icon.hovered = ctx.is_hot(control_id);
+        icon.pressed = ctx.is_active(control_id);
+        icon.focused = ctx.has_focus(control_id);
+        if (auto opt = UICollectionHolder::getEntityForID(control_id);
+            opt.valid()) {
+          Entity &control = opt.asE();
+          icon.disabled = control.has<IsDisabled>();
+          if (control.has<HasLabel>())
+            icon.color = ui::detail::resolve_label_color(
+                control.get<HasLabel>(), ctx.theme);
+          else if (icon.disabled)
+            icon.color = colors::darken(build_color, 0.5f);
+          // A click listener knows about keyboard activation too, which
+          // the pointer's active id does not.
+          if (control.has<HasClickListener>() &&
+              control.get<HasClickListener>().down)
+            icon.pressed = true;
+        }
+        draw(icon);
+      });
+  div(ctx, mk(entity, 0), icon_config);
 }
 
 // A div or label paints its text on itself, not as a child, so the text

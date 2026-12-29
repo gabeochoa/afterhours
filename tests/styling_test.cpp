@@ -169,7 +169,7 @@ TEST(rounded_corners_apply) {
   auto d = div(h.context(), mk(h.root(), 0),
                ComponentConfig{}
                    .with_rounded_corners(std::bitset<4>(0b1111))
-                   .with_roundness(0.25f));
+                   .with_roundness_fraction(0.25f));
   h.layout_only();
 
   CHECK(d.ent().has<HasRoundedCorners>());
@@ -219,7 +219,7 @@ TEST(caller_roundness_beats_theme_corner_radius) {
   auto d = div(h.context(), mk(h.root(), 0),
                ComponentConfig{}
                    .with_rounded_corners(std::bitset<4>(0b1111))
-                   .with_roundness(0.25f));
+                   .with_roundness_fraction(0.25f));
   h.layout_only();
 
   const auto &rc = d.ent().get<HasRoundedCorners>();
@@ -245,7 +245,7 @@ TEST(caller_corner_radius_beats_its_own_roundness) {
   auto d = div(h.context(), mk(h.root(), 0),
                ComponentConfig{}
                    .with_rounded_corners(std::bitset<4>(0b1111))
-                   .with_roundness(0.9f)
+                   .with_roundness_fraction(0.9f)
                    .with_corner_radius(3.f));
   h.layout_only();
 
@@ -259,11 +259,11 @@ TEST(caller_corner_radius_beats_its_own_roundness) {
 // The two theme-level spellings are mutually exclusive: setting one clears the
 // other, so a theme can never be ambiguous about which it meant.
 TEST(theme_roundness_and_corner_radius_are_exclusive) {
-  Theme a = Theme::Builder().with_corner_radius(6.f).with_roundness(0.4f).build();
+  Theme a = Theme::Builder().with_corner_radius(6.f).with_roundness_fraction(0.4f).build();
   CHECK(!a.corner_radius.has_value());
   CHECK_APPROX(a.roundness, 0.4f);
 
-  Theme b = Theme::Builder().with_roundness(0.4f).with_corner_radius(6.f).build();
+  Theme b = Theme::Builder().with_roundness_fraction(0.4f).with_corner_radius(6.f).build();
   CHECK(b.corner_radius.has_value());
   CHECK_APPROX(b.corner_radius.value(), 6.f);
 }

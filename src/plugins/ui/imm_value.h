@@ -389,12 +389,53 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
     handle_label.ent().template addComponentIfMissing<InFocusCluster>();
   }
 
-  // Add keyboard listener
+  // Keyboard. The arrows go through the listener, which the input system
+  // paces by time for a held key; Page, Home and End have no listener
+  // twin, so the slider reads them during the build while it holds focus,
+  // the way the colour editor's square reads up and down.
+  const auto sane = [](float v, float fallback) {
+    return std::isfinite(v) && v > 0.f ? std::min(v, 1.f) : fallback;
+  };
+  const SliderKeys keys_cfg = config.slider_keys.value_or(SliderKeys{});
+  const float key_step = sane(keys_cfg.step, 0.01f);
+  const float key_page = sane(keys_cfg.page, 0.10f);
+  const bool opted_in = config.slider_keys.has_value();
+  const bool full_keys = opted_in && !config.disabled;
+  // Reassigned every frame rather than installed once: a listener that
+  // captured the first frame's config would keep the old step after the
+  // caller changed it, and keep the full keyboard after they took it away.
+  const auto step_value =
+      [apply_slider_value, &sliderState, opted_in, full_keys, key_step,
+       disabled = config.disabled](Entity &ent, int dir) {
+    if (disabled && opted_in)
+      return;
+    const bool shift = full_keys && (input::is_key_down(keys::LEFT_SHIFT) ||
+                                     input::is_key_down(keys::RIGHT_SHIFT));
+    const float step = (full_keys ? key_step : 0.01f) * (shift ? 10.f : 1.f);
+    apply_slider_value(ent, sliderState.value + (dir < 0 ? -step : step));
+  };
   slider_bg.addComponentIfMissing<ui::HasLeftRightListener>(
-      [apply_slider_value, &sliderState](Entity &ent, int dir) {
-        const float step = 0.01f;
-        apply_slider_value(ent, sliderState.value + (dir < 0 ? -step : step));
-      });
+                [](Entity &, int) {})
+      .cb = step_value;
+  slider_bg.addComponentIfMissing<ui::HasValueListener>([](Entity &, int) {})
+      .cb = step_value;
+  sliderState.full_keyboard = full_keys;
+  if (full_keys && ctx.has_focus(slider_bg.id) &&
+      ctx.is_input_allowed(slider_bg.id)) {
+    const auto pressed = [](int key) {
+      return input::is_key_pressed(key) || input::is_key_pressed_repeat(key);
+    };
+    // Home and End are the ends of the track, which for a fraction slider
+    // are its minimum and maximum by construction.
+    if (pressed(keys::HOME))
+      apply_slider_value(slider_bg, 0.f);
+    else if (pressed(keys::END))
+      apply_slider_value(slider_bg, 1.f);
+    else if (pressed(keys::PAGE_UP))
+      apply_slider_value(slider_bg, sliderState.value + key_page);
+    else if (pressed(keys::PAGE_DOWN))
+      apply_slider_value(slider_bg, sliderState.value - key_page);
+  }
 
   owned_value = sliderState.value;
   detail::apply_accessibility(
@@ -816,6 +857,16 @@ delayed_busy(HasUIContext auto &ctx, EntityParent ep_pair,
 // arrow is disabled, the keyboard stops, and a neighbour slot past the end
 // is empty rather than showing the other end.
 enum class StepperEnds { Wrap, Clamp };
+// How a stepper draws the values beside the current one. Every field is
+// optional: leave the struct empty and neighbors keep the muted theme colour
+// at the stepper's own font size and opacity, exactly as before.
+struct StepperNeighborStyle {
+  std::optional<Color> text_color;
+  std::optional<Size> font_size;
+  // Clamped to 0..1 when applied, so a caller animating past the ends
+  // doesn't get a wrapped alpha.
+  std::optional<float> opacity;
+};
 
 namespace detail {
 // The index one step along, or where it already was. Callers compare, so a
@@ -838,7 +889,8 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
                             LabelFn &&label_for,
                             ComponentConfig config = ComponentConfig(),
                             size_t num_visible = 1,
-                            StepperEnds ends = StepperEnds::Wrap) {
+                            StepperEnds ends = StepperEnds::Wrap,
+                            StepperNeighborStyle neighbor_style = {}) {
   auto [entity, parent] = deref(ep_pair);
   const bool wraps = ends == StepperEnds::Wrap;
   // A stale index past a clamped range belongs at the end it fell off, not
@@ -878,18 +930,19 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
   stepperState.num_options = count;
   stepperState.wraps = wraps;
 
-  entity.addComponentIfMissing<ui::HasLeftRightListener>(
-      [](Entity &ent, int dir) {
-        auto &state = ent.get<HasStepperState>();
-        if (state.num_options == 0)
-          return;
-        const size_t stepped = detail::stepped_index(
-            state.index, state.num_options, dir, state.wraps);
-        if (stepped == state.index)
-          return;
-        state.index = stepped;
-        state.changed_since = true;
-      });
+  const auto step_value = [](Entity &ent, int dir) {
+    auto &state = ent.get<HasStepperState>();
+    if (state.num_options == 0)
+      return;
+    const size_t stepped =
+        detail::stepped_index(state.index, state.num_options, dir, state.wraps);
+    if (stepped == state.index)
+      return;
+    state.index = stepped;
+    state.changed_since = true;
+  };
+  entity.addComponentIfMissing<ui::HasLeftRightListener>(step_value);
+  entity.addComponentIfMissing<ui::HasValueListener>(step_value);
 
   // Shared arrow button config
   const float arrow_w = 24.0f;
@@ -945,8 +998,6 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
                  .with_skip_tabbing(true)
                  .with_debug_name("stepper_labels"));
 
-  // TODO: Make neighbor styling configurable (muted color, smaller font,
-  // opacity, etc.)
   for (size_t i = 0; i < num_visible; ++i) {
     // offset from center: -half .. 0 .. +half
     int offset = static_cast<int>(i) - static_cast<int>(half);
@@ -966,18 +1017,28 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
         !wraps && (static_cast<std::int64_t>(stepperState.index) + offset < 0 ||
                    static_cast<std::int64_t>(stepperState.index) + offset >=
                        static_cast<std::int64_t>(count));
-    div(ctx, mk(label_container.ent(), static_cast<int>(i)),
+    ComponentConfig label_cfg =
         ComponentConfig::inherit_from(config, "stepper_value")
             .without_border()
             .with_label(past_end ? std::string{}
                                  : label_for(display_idx % count))
             .with_size(ComponentSize{children(), percent(1.0f)})
             .with_background(Theme::Usage::None)
-            .with_custom_text_color(is_center ? ctx.theme.font
-                                              : ctx.theme.font_muted)
+            .with_custom_text_color(
+                is_center ? ctx.theme.font
+                          : neighbor_style.text_color.value_or(
+                                ctx.theme.font_muted))
             .with_alignment(TextAlignment::Center)
             .with_skip_tabbing(true)
-            .with_debug_name(is_center ? "stepper_value" : "stepper_neighbor"));
+            .with_debug_name(is_center ? "stepper_value" : "stepper_neighbor");
+    if (!is_center) {
+      if (neighbor_style.font_size)
+        label_cfg.with_font_size(*neighbor_style.font_size);
+      if (neighbor_style.opacity)
+        label_cfg.with_opacity(
+            std::clamp(*neighbor_style.opacity, 0.f, 1.f));
+    }
+    div(ctx, mk(label_container.ent(), static_cast<int>(i)), label_cfg);
   }
 
   // Asked here, not beside at_start: a left press this frame may have
@@ -1009,11 +1070,23 @@ ElementResult stepper(HasUIContext auto &ctx, EntityParent ep_pair,
                       const Container &options, size_t &option_index,
                       ComponentConfig config = ComponentConfig(),
                       size_t num_visible = 1,
-                      StepperEnds ends = StepperEnds::Wrap) {
+                      StepperEnds ends = StepperEnds::Wrap,
+                      StepperNeighborStyle neighbor_style = {}) {
   return detail::stepper_count(
       ctx, ep_pair, options.size(), option_index,
       [&](size_t i) { return std::string(options[i]); }, config, num_visible,
-      ends);
+      ends, neighbor_style);
+}
+
+// Neighbour styling without restating the ends. Both pins put their new
+// argument in this position, and both spellings are in use.
+template <typename Container>
+ElementResult stepper(HasUIContext auto &ctx, EntityParent ep_pair,
+                      const Container &options, size_t &option_index,
+                      ComponentConfig config, size_t num_visible,
+                      StepperNeighborStyle neighbor_style) {
+  return stepper(ctx, ep_pair, options, option_index, config, num_visible,
+                 StepperEnds::Wrap, neighbor_style);
 }
 
 // A stepper over a signed range. The count and index stay in 64-bit space,
@@ -1183,7 +1256,6 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
     if (options.read_only)
       star_btn.ent().template removeComponentIfExists<HasClickListener>();
     state.star_ids.push_back(star_btn.ent().id);
-    star_btn.ent().template addComponentIfMissing<SkipWhenTabbing>();
     star_btn.ent().template removeComponentIfExists<InFocusCluster>();
     if (!options.read_only && star_btn && !config.disabled) {
       int next = i + 1;

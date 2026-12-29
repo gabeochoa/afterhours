@@ -189,13 +189,21 @@ LineGutterResult line_gutter(HasUIContext auto &ctx, EntityParent ep_pair,
       (gutter_config.line_count ? gutter_config.line_count - 1 : 0);
   const size_t digits =
       std::max(gutter_config.min_digits, std::to_string(largest).size());
+  // The numbers inherit the caller's tracking, so the column is measured
+  // with the same advance the label layout draws them at.
+  const TextAdvance advance = config.text_advance();
+  const float spacing =
+      advance.spacing(font_px, config.letter_spacing.value_or(0.f));
   float numbers_width = 0.f;
   for (char digit = '0'; digit <= '9'; digit++)
     numbers_width = std::max(
         numbers_width,
-        ui::measure_text_line(std::string(digits, digit), config.font_name,
-                              font_px, 1.f + config.letter_spacing.value_or(0.f),
-                              config.text_effects())
+        ui::detail::measure_with_tabular(
+            std::string(digits, digit), advance.tabular_numbers,
+            [&](const std::string &one) {
+              return ui::measure_text_line(one, config.font_name, font_px,
+                                           spacing, config.text_effects());
+            })
             .x);
 
   std::vector<float> column_widths;

@@ -20,6 +20,7 @@
 #else
 #include "../../../vendor/magic_enum/magic_enum.hpp"
 #endif
+#include <map>
 #include <set>
 #include <string_view>
 #include <vector>
@@ -57,6 +58,12 @@ enum struct DefaultAction {
   WidgetUp,
   WidgetDown,
   MenuBack,
+  // Optional, like every name here is resolved: a host enum without them
+  // simply has no keyboard scrolling.
+  ScrollPageUp,
+  ScrollPageDown,
+  ScrollHome,
+  ScrollEnd,
   // Text editing — referenced by the text_input/text_area systems.
   TextBackspace,
   TextCopy,
@@ -93,11 +100,9 @@ struct RenderInfo {
 // arrows do whatever the widget means by them -- adjust a value (spinbox),
 // step a list (tray) -- instead of moving focus off it.
 //
-// NOTE: there is no ValueUp/ValueDown action pair. Navigation and value
-// adjustment are the SAME two keys, and this component is the only thing
-// telling them apart. If dedicated value actions are ever added, they collide
-// with this and the collision is silent, because process_tabbing resolves
-// actions with `if constexpr` on their names.
+// A host enum may also declare ValueUp and ValueDown. Those drive a
+// HasValueListener instead, so they never take these keys away from a tray,
+// a text field, or anything else that consumes directional input.
 struct ConsumesDirectionalInput : BaseComponent {};
 
 // Former name, from when a tray stepping its children had to pretend to be a
@@ -111,7 +116,11 @@ using AcceptsValueInput = ConsumesDirectionalInput;
 enum struct FocusSource {
   Grab,
   Pointer,
-  Explicit
+  Explicit,
+  // Given back where it was: a pane switch, a modal closing. Not a new
+  // arrival, so a text field keeps its caret instead of selecting all and
+  // a select-on-focus widget is not clicked by coming back.
+  Restore
 };
 
 struct SemanticFocusIdentity {
@@ -153,6 +162,7 @@ enum struct FocusReturnDismissal { Restore, OutsidePress };
 struct SemanticFocusRequest {
   SemanticFocusIdentity identity;
   std::function<bool()> still_valid;
+  FocusSource source = FocusSource::Explicit;
 };
 
 struct FocusReturnToken {
@@ -164,6 +174,19 @@ struct FocusReturnPoint {
   std::string overlay;
   std::optional<SemanticFocusRequest> request;
 };
+// Which order Tab (and a focus group's arrows) believe. Tree is the shipped
+// default and the right answer for structured screens, where the source
+// knows a sidebar is a column. Visual is for screens laid out by position
+// -- absolute panels, canvases, a row built right to left -- where reading
+// the tree would send the ring backwards across the screen.
+enum struct TabOrderMode { Tree, Visual };
+
+namespace detail {
+// Defined below UIContext, with the rest of the transform walk. Visual tab
+// order needs where an element is actually put, scroll and all.
+static inline RectangleType apply_ancestor_transform(const Entity &entity,
+                                                     RectangleType rect);
+} // namespace detail
 
 // The focusable ids for one frame, in a flat buffer that keeps its
 // capacity. This was a std::set cleared and refilled every frame, which
@@ -209,7 +232,15 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   EntityID FAKE = -2;
 
   FocusedIdSet focused_ids;
+  // Tab stops, not every focusable: a focus group contributes the one member
+  // Tab should land on, while focused_ids still holds every member.
   std::vector<EntityID> focus_order;
+  // Last frame's candidates and stops, kept on purpose. BeginUIContextManager
+  // clears focus_order every frame, so a control disabled under focus used
+  // to evict to the front of the screen instead of to whoever followed it.
+  std::vector<EntityID> previous_focus_candidates;
+  std::vector<EntityID> previous_focus_order;
+  TabOrderMode tab_order_mode = TabOrderMode::Tree;
 
   EntityID text_selection_entity = ROOT;
   text_selection::Selection label_text_selection;
@@ -262,6 +293,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   uint8_t last_action_modifiers = 0;
   InputBitset all_actions;
   InputBitset all_actions_repeat;
+  std::vector<std::string> value_problems;
 
   // Screen dimensions in pixels, set each frame by the layout system.
   // Used by rendering to resolve ScreenPercent font sizes.
@@ -308,6 +340,101 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   // Delta time for animation updates (set each frame)
   float dt = 0.0f;
+
+  enum struct DismissalKind { App, Menu, Popover, Modal };
+  struct DismissalLayer {
+    EntityID owner = -1;
+    EntityID panel = -1;
+    DismissalKind kind = DismissalKind::App;
+    // Where focus was when the layer first joined, when that was outside
+    // it. Menus capture their own before focusing the panel, so theirs
+    // stays invalid here; an app panel usually doesn't, and closing it
+    // used to strand focus on a panel nobody builds any more.
+    FocusReturnToken restore;
+  };
+  std::vector<DismissalLayer> dismissal_layers;
+  // One click dismisses one layer, so the claim lives for the whole
+  // gesture. Clearing it every frame let the backdrop release close the
+  // modal that the press had already spent itself above.
+  bool dismissal_press_claimed = false;
+
+  void begin_dismissal_frame() {
+    if (mouse.just_pressed)
+      dismissal_press_claimed = false;
+  }
+
+  void prune_dismissal_layers() {
+    std::erase_if(dismissal_layers, [](const DismissalLayer &layer) {
+      return !UICollectionHolder::getEntityForID(layer.owner).valid();
+    });
+  }
+
+  void push_dismissal_layer(EntityID owner, EntityID panel,
+                            DismissalKind kind = DismissalKind::App) {
+    if (owner < 0)
+      return;
+    prune_dismissal_layers();
+    for (auto &layer : dismissal_layers)
+      if (layer.owner == owner) {
+        layer.panel = panel;
+        layer.kind = kind;
+        return;
+      }
+    const bool focus_outside =
+        focus_id != ROOT && !contains_in_subtree(panel, focus_id) &&
+        !contains_in_subtree(owner, focus_id);
+    dismissal_layers.push_back({owner, panel, kind,
+                                focus_outside ? capture_focus_return()
+                                              : FocusReturnToken{}});
+  }
+
+  void remove_dismissal_layer(EntityID owner) {
+    std::optional<DismissalLayer> gone;
+    std::erase_if(dismissal_layers, [&](const DismissalLayer &layer) {
+      if (layer.owner != owner)
+        return false;
+      gone = layer;
+      return true;
+    });
+    // Give focus back before whatever is underneath asks about it. A menu
+    // that finds focus outside itself closes on focus loss, which is how
+    // one outside click used to take a picker, the menu under it, and
+    // then the dialog.
+    if (gone && contains_in_subtree(gone->panel, focus_id) &&
+        !restore_focus(gone->restore.handle))
+      restore_focus(gone->restore);
+  }
+
+  [[nodiscard]] std::optional<DismissalLayer> dismissal_top() {
+    prune_dismissal_layers();
+    if (dismissal_layers.empty())
+      return std::nullopt;
+    return dismissal_layers.back();
+  }
+
+  [[nodiscard]] bool is_dismissal_top(EntityID owner) {
+    const auto top = dismissal_top();
+    return !top || top->owner == owner;
+  }
+
+  bool dismissal_escape(EntityID owner) {
+    if (!is_dismissal_top(owner))
+      return false;
+    if constexpr (magic_enum::enum_contains<InputAction>("MenuBack")) {
+      return pressed(InputAction::MenuBack);
+    } else {
+      return false;
+    }
+  }
+
+  bool dismissal_outside_press(EntityID owner, bool press_inside) {
+    if (!mouse.just_pressed)
+      return false;
+    if (press_inside || dismissal_press_claimed || !is_dismissal_top(owner))
+      return false;
+    dismissal_press_claimed = true;
+    return true;
+  }
 
   // Input gates - systems can register functions that control whether
   // an entity should receive input. All gates must return true for input
@@ -427,6 +554,37 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return id;
   }
 
+  // The tray this control is a stop of, or ROOT. Direct children always;
+  // deeper stops only where the tray asked for descendants, and only
+  // through containers that are not themselves clickable -- the same walk
+  // HandleTrayNavigation collects with, so a wrapped segmented control's
+  // segments belong to it and a button inside a clickable row does not.
+  // Nothing is stamped on the child: a stamp landed a frame after Tab had
+  // already offered every child, and outlived the tray that put it there.
+  [[nodiscard]] EntityID tray_parent_of(EntityID id) const {
+    EntityID cur = id;
+    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
+      OptEntity opt = UICollectionHolder::getEntityForID(cur);
+      if (!opt.valid() || !opt.asE().template has<UIComponent>())
+        return ROOT;
+      const EntityID parent = opt.asE().template get<UIComponent>().parent;
+      if (parent < 0)
+        return ROOT;
+      OptEntity parent_opt = UICollectionHolder::getEntityForID(parent);
+      if (!parent_opt.valid())
+        return ROOT;
+      Entity &p = parent_opt.asE();
+      if (p.template has<HasTray>())
+        return depth == 0 || p.template get<HasTray>().navigable_descendants
+                   ? parent
+                   : ROOT;
+      if (p.template has<HasClickListener>())
+        return ROOT;
+      cur = parent;
+    }
+    return ROOT;
+  }
+
   void set_focus(EntityID id, FocusSource src = FocusSource::Explicit,
                  const std::source_location loc =
                      std::source_location::current()) {
@@ -448,6 +606,10 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       focus_set_line = static_cast<int>(loc.line());
     }
     focus_id = id;
+    // Every route in -- Tab, arrows, a click, hover-follow, an app restoring
+    // focus -- goes through here, so this is the
+    // one place a group's remembered member has to learn about it.
+    remember_focus_group_member(id);
   }
 
   [[nodiscard]] EntityHandle capture_focus() const {
@@ -468,7 +630,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     if (target.template is_missing<UIComponent>() ||
         target.template has_any<DoesNotTakeFocus, ShouldHide>())
       return false;
-    set_focus(target.id, FocusSource::Explicit);
+    set_focus(target.id, FocusSource::Restore);
     return true;
   }
 
@@ -566,7 +728,9 @@ template <typename InputAction> struct UIContext final : BaseComponent {
         break;
       cur = parent;
     }
-    return tab_focusable_without_gates(entity);
+    // Pointer form: an exact identity may name a tray stop. The input
+    // gate is asked separately in resolve, so a gated control defers.
+    return focusable_without_gates(entity, false);
   }
 
   SemanticFocusResult resolve_semantic_focus() {
@@ -618,9 +782,10 @@ template <typename InputAction> struct UIContext final : BaseComponent {
         const EntityID concrete = resolve_focus_target(id);
         if (!is_input_allowed(id) || !is_input_allowed(concrete))
           continue;
+        const FocusSource source = pending_semantic_focus->source;
         pending_semantic_focus.reset();
         focused_ids.insert(concrete);
-        set_focus(id, FocusSource::Explicit);
+        set_focus(id, source);
         return group == 2 ? SemanticFocusResult::RegionFallback
                           : SemanticFocusResult::Exact;
       }
@@ -636,6 +801,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
                      std::function<bool()> still_valid = {}) {
     if (token.identity) {
       request_semantic_focus(*token.identity, std::move(still_valid));
+      pending_semantic_focus->source = FocusSource::Restore;
       return true;
     }
     return restore_focus(token.handle);
@@ -654,7 +820,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       pending_semantic_focus.reset();
     } else if (auto identity = capture_semantic_focus()) {
       request = SemanticFocusRequest{std::move(*identity),
-                                     std::move(still_valid)};
+                                     std::move(still_valid),
+                                     FocusSource::Restore};
     }
     focus_return_stack.push_back(
         FocusReturnPoint{std::move(overlay), std::move(request)});
@@ -681,6 +848,240 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   [[nodiscard]] size_t focus_return_depth() const {
     return focus_return_stack.size();
   }
+  // --- Focus per scope (hanabi #335) ---------------------------------------
+  //
+  // with_focus_scope() already confines Tab (#336); this is the other half
+  // a split view needs and cannot build on top: which widget in each pane
+  // had the caret, and which pane the app says is active. Not plural
+  // singletons -- one collection, one pointer, one focus_id, as before --
+  // just a remembered handle per scope and a name for the active one.
+  //
+  // Handles, not ids, for scope and target alike: a pane closed and
+  // another opened in its slot must not inherit a caret. Memory is written
+  // at the end of a frame and on a switch, for every scope the focused
+  // widget sits in, and never while an input gate is up, so a modal or a
+  // dropdown inside a pane does not overwrite that pane's composer with
+  // its own button.
+
+  [[nodiscard]] EntityID active_focus_scope() const {
+    OptEntity opt = UICollectionHolder::resolve(active_scope_handle);
+    return opt.valid() && opt.asE().template has<FocusScope>() ? opt.asE().id
+                                                                : ROOT;
+  }
+
+  /// What this scope would be given back, or ROOT. For an app that wants to
+  /// draw the inactive pane's caret where it left it.
+  [[nodiscard]] EntityID remembered_focus(EntityID scope) const {
+    for (const auto &entry : focus_scope_memory) {
+      OptEntity owner = UICollectionHolder::resolve(entry.scope);
+      if (!owner.valid() || owner.asE().id != scope)
+        continue;
+      OptEntity target = UICollectionHolder::resolve(entry.focus);
+      return target.valid() ? target.asE().id : ROOT;
+    }
+    return ROOT;
+  }
+
+  /// Name the active scope: the pane the keyboard belongs to. Call it on a
+  /// switch, or every frame with the same id -- same scope is a no-op, so a
+  /// click in the pane is never undone by the app agreeing with it
+  /// afterwards. False when the id is not a live focus scope.
+  ///
+  /// The outgoing pane's focus is remembered and the incoming one's is
+  /// restored at once when it can be, so text built later in this same
+  /// pass already knows it has the caret. When it cannot -- the pane is
+  /// being built for the first time, or its widget was hidden last frame --
+  /// the restore is pending and HandleTabbing applies it after layout,
+  /// falling back to the scope's first tab stop. Focus outside every scope
+  /// (a modal, a menu) is left where it is and the switch lands when that
+  /// focus comes back. ROOT clears the active scope and moves nothing.
+  bool set_active_focus_scope(EntityID scope) {
+    if (scope == ROOT) {
+      remember_focus_scopes();
+      active_scope_handle = EntityHandle::invalid();
+      focus_scope_pending = false;
+      return true;
+    }
+    OptEntity opt = UICollectionHolder::getEntityForID(scope);
+    if (!opt.valid() || !opt.asE().template has<FocusScope>())
+      return false;
+    if (active_focus_scope() == scope)
+      return true;
+    remember_focus_scopes();
+    active_scope_handle = UICollectionHolder::handle_for(opt.asE());
+    focus_scope_pending = true;
+    if (contains_in_subtree(scope, focus_id)) {
+      // A click got here first. Keep what the person just pressed.
+      remember_focus_scopes();
+      focus_scope_pending = false;
+      return true;
+    }
+    if (restore_remembered_focus(scope)) {
+      focus_scope_pending = false;
+      return true;
+    }
+    if (focus_id == ROOT || focus_id == FAKE ||
+        nearest_focus_scope(focus_id) != ROOT) {
+      // Nobody, or the pane being left: clear it, so the old composer does
+      // not eat this frame's typing while the new pane is being built.
+      set_focus(ROOT, FocusSource::Grab);
+    }
+    return true;
+  }
+
+  /// Drop a scope's memory, and its claim to be active. Closing a pane
+  /// does this by itself when the entity goes; this is for a pane reused
+  /// for something else.
+  void forget_focus_scope(EntityID scope) {
+    std::erase_if(focus_scope_memory, [&](const FocusScopeMemory &entry) {
+      OptEntity owner = UICollectionHolder::resolve(entry.scope);
+      return !owner.valid() || owner.asE().id == scope;
+    });
+    if (active_focus_scope() == scope) {
+      active_scope_handle = EntityHandle::invalid();
+      focus_scope_pending = false;
+    }
+  }
+
+  // Write the current focus into every scope around it. EndUIContextManager
+  // calls it each frame; a switch calls it before it moves anything.
+  void remember_focus_scopes() {
+    if (focus_id < 0 || !input_gates.empty())
+      return;
+    OptEntity focused = UICollectionHolder::getEntityForID(focus_id);
+    if (!focused.valid())
+      return;
+    const EntityHandle focus = UICollectionHolder::handle_for(focused.asE());
+    EntityID cur = focus_id;
+    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
+      OptEntity opt = UICollectionHolder::getEntityForID(cur);
+      if (!opt.valid())
+        return;
+      Entity &e = opt.asE();
+      if (e.template has<FocusScope>()) {
+        const EntityHandle scope = UICollectionHolder::handle_for(e);
+        auto it = std::find_if(focus_scope_memory.begin(),
+                               focus_scope_memory.end(),
+                               [&](const FocusScopeMemory &entry) {
+                                 return entry.scope == scope;
+                               });
+        if (it == focus_scope_memory.end())
+          focus_scope_memory.push_back({scope, focus});
+        else
+          it->focus = focus;
+      }
+      if (!e.template has<UIComponent>())
+        return;
+      cur = e.template get<UIComponent>().parent;
+    }
+  }
+
+  // Scopes and targets that died, stopped being scopes, or were recycled.
+  void prune_focus_scopes() {
+    std::erase_if(focus_scope_memory, [](const FocusScopeMemory &entry) {
+      OptEntity scope = UICollectionHolder::resolve(entry.scope);
+      return !scope.valid() || !scope.asE().template has<FocusScope>() ||
+             !UICollectionHolder::resolve(entry.focus).valid();
+    });
+    if (active_focus_scope() == ROOT) {
+      active_scope_handle = EntityHandle::invalid();
+      focus_scope_pending = false;
+    }
+  }
+
+  // HandleTabbing, after the tab order is known. True when the active scope
+  // has answered the initial-focus question, including by answering that
+  // an empty pane gets nobody.
+  bool apply_active_focus_scope() {
+    prune_focus_scopes();
+    const EntityID scope = active_focus_scope();
+    if (scope == ROOT || !is_input_allowed(scope))
+      return false; // no scope, or a modal over it: ordinary rules
+    if (contains_in_subtree(scope, focus_id)) {
+      // Unless it stopped being somewhere a caret can be: a switch restores
+      // during the build, before the widget it restored is rebuilt hidden.
+      OptEntity focused = UICollectionHolder::getEntityForID(focus_id);
+      if (focused.valid() && focus_target_usable(focused.asE(), scope)) {
+        focus_scope_pending = false;
+        return true;
+      }
+      focus_scope_pending = true;
+      set_focus(ROOT, FocusSource::Grab);
+    }
+    if (!focus_scope_pending) {
+      if (focus_id != ROOT && focus_id != FAKE)
+        return true; // a click elsewhere is not this system's to undo
+      // Blurred. The ordinary grab, but in this pane and in tree order.
+      for (EntityID id : focus_order)
+        if (contains_in_subtree(scope, id)) {
+          try_to_grab(id);
+          break;
+        }
+      return true;
+    }
+    if (focus_id != ROOT && focus_id != FAKE &&
+        nearest_focus_scope(focus_id) == ROOT)
+      return true; // a modal or menu has it; the switch waits
+    if (restore_remembered_focus(scope)) {
+      focus_scope_pending = false;
+      return true;
+    }
+    for (EntityID id : focus_order) {
+      if (!contains_in_subtree(scope, id))
+        continue;
+      if (!grab_initial_focus && !pressed_forward_navigation())
+        return true; // still pending: Tab is what starts this pane
+      set_focus(id, grab_initial_focus ? FocusSource::Grab
+                                       : FocusSource::Explicit);
+      focus_scope_pending = false;
+      return true;
+    }
+    set_focus(ROOT, FocusSource::Grab);
+    return true; // empty this frame, and still pending for the frame it is not
+  }
+
+private:
+  struct FocusScopeMemory {
+    EntityHandle scope;
+    EntityHandle focus;
+  };
+  std::vector<FocusScopeMemory> focus_scope_memory;
+  EntityHandle active_scope_handle = EntityHandle::invalid();
+  bool focus_scope_pending = false;
+
+  [[nodiscard]] bool focus_target_usable(Entity &e, EntityID scope) const {
+    if (e.template is_missing<UIComponent>() ||
+        e.template has_any<DoesNotTakeFocus, ShouldHide>() ||
+        is_disabled(e) || !e.template get<UIComponent>().was_rendered_to_screen ||
+        e.template get<UIComponent>().should_hide ||
+        !contains_in_subtree(scope, e.id) || !is_input_allowed(e.id))
+      return false;
+    EntityID cur = e.id;
+    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
+      OptEntity opt = UICollectionHolder::getEntityForID(cur);
+      if (!opt.valid())
+        return false;
+      if (opt.asE().template has<Inert>())
+        return false;
+      if (!opt.asE().template has<UIComponent>())
+        break;
+      cur = opt.asE().template get<UIComponent>().parent;
+    }
+    return true;
+  }
+
+  bool restore_remembered_focus(EntityID scope) {
+    const EntityID target = remembered_focus(scope);
+    if (target == ROOT)
+      return false;
+    OptEntity opt = UICollectionHolder::getEntityForID(target);
+    if (!opt.valid() || !focus_target_usable(opt.asE(), scope))
+      return false;
+    set_focus(target, FocusSource::Restore);
+    return true;
+  }
+
+public:
 
   // :focus-visible: the ring exists for users who cannot see a pointer.
   [[nodiscard]] bool focus_visible() const {
@@ -691,6 +1092,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   [[nodiscard]] std::string focus_origin() const {
     const char *src = focus_source == FocusSource::Grab      ? "Grab"
                       : focus_source == FocusSource::Pointer ? "Pointer"
+                      : focus_source == FocusSource::Restore ? "Restore"
                                                              : "Explicit";
     if (!focus_set_file)
       return std::string(src) + " (never set)";
@@ -816,20 +1218,42 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     focus_modality = FocusSource::Grab;
     focused_ids.clear();
     focus_order.clear();
+    previous_focus_candidates.clear();
+    previous_focus_order.clear();
+    focus_scope_memory.clear();
+    active_scope_handle = EntityHandle::invalid();
+    focus_scope_pending = false;
     prev_focus_index = -1;
+    // Group memory is focus state, so pristine means it goes too. The mode
+    // stays: like grab_initial_focus and the theme, it is how the app asked
+    // this context to behave, not something a session accumulated.
+    for (const auto &e : UICollectionHolder::get().collection.get_entities())
+      if (e && e->template has<HasFocusGroup>())
+        e->template get<HasFocusGroup>().remembered = EntityHandle::invalid();
     render_cmds.clear();
     input_gates.clear();
     pending_semantic_focus.reset();
     focus_return_stack.clear();
+    dismissal_layers.clear();
+    dismissal_press_claimed = false;
     last_action = InputAction::None;
     last_action_modifiers = 0;
     all_actions.reset();
     all_actions_repeat.reset();
+    value_problems.clear();
   }
 
   void try_to_grab(EntityID id) {
     focused_ids.insert(id);
     if (!has_focus(ROOT))
+      return;
+    // An active scope is where initial focus goes. Without this the
+    // per-entity pass below would hand it to whichever pane the collection
+    // happened to visit first. A scope behind a modal gate does not count:
+    // the modal is what should be grabbed then.
+    if (const EntityID scope = active_focus_scope();
+        scope != ROOT && is_input_allowed(scope) &&
+        !contains_in_subtree(scope, id))
       return;
     if (grab_initial_focus) {
       // Grab, not Explicit: this runs every frame for whichever widget happens
@@ -953,21 +1377,504 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return false;
   }
 
+  [[nodiscard]] static constexpr bool has_value_action_pair() {
+    return magic_enum::enum_contains<InputAction>("ValueUp") &&
+           magic_enum::enum_contains<InputAction>("ValueDown");
+  }
+
+  [[nodiscard]] static bool
+  value_bindings_collide(const input::AnyInput &a, const input::AnyInput &b) {
+    if (a.index() != b.index())
+      return false;
+    if (const auto *chord = std::get_if<input::KeyChord>(&a)) {
+      const auto &other = std::get<input::KeyChord>(b);
+      // The same key with the same modifiers. A more specific chord is fine:
+      // input collection suppresses the less specific match when it fires.
+      return chord->key == other.key &&
+             chord->required_modifiers == other.required_modifiers;
+    }
+    return a == b;
+  }
+
+  // Why ValueUp/ValueDown cannot run under this mapping, if they cannot.
+  // Layered apps can ask this about a layer; the frame loop asks it about
+  // the plain mapping when one is registered.
+  [[nodiscard]] static std::vector<std::string> value_action_problems(
+      const input::ProvidesInputMapping::GameMapping &mapping) {
+    const bool up = magic_enum::enum_contains<InputAction>("ValueUp");
+    const bool down = magic_enum::enum_contains<InputAction>("ValueDown");
+    if (!up && !down)
+      return {};
+    if (!up || !down)
+      return {std::format(
+          "ValueUp and ValueDown come as a pair; the input enum declares "
+          "only {}, so neither will adjust a value",
+          up ? "ValueUp" : "ValueDown")};
+    const auto bindings = [&mapping](std::string_view name) {
+      const auto action = magic_enum::enum_cast<InputAction>(name);
+      if (!action)
+        return input::ValidInputs{};
+      const auto found = mapping.find(static_cast<int>(*action));
+      return found == mapping.end() ? input::ValidInputs{} : found->second;
+    };
+    std::vector<std::string> problems;
+    const std::pair<std::string_view, std::string_view> pairs[] = {
+        {"ValueUp", "WidgetUp"},     {"ValueUp", "WidgetDown"},
+        {"ValueDown", "WidgetUp"},   {"ValueDown", "WidgetDown"},
+        {"ValueUp", "ValueDown"},   {"ValueUp", "ScrollPageUp"},
+        {"ValueUp", "ScrollPageDown"}, {"ValueDown", "ScrollPageUp"},
+        {"ValueDown", "ScrollPageDown"},
+    };
+    for (const auto &[left, right] : pairs) {
+      bool collides = false;
+      for (const auto &a : bindings(left))
+        for (const auto &b : bindings(right))
+          collides = collides || value_bindings_collide(a, b);
+      if (collides)
+        problems.push_back(std::format(
+            "{} and {} share an input binding; a single-slot action cannot "
+            "mean both, so the value actions are refused "
+            "until the bindings differ",
+            left, right));
+    }
+    return problems;
+  }
+
+  void refresh_value_actions(
+      const input::ProvidesInputMapping::GameMapping &mapping) {
+    std::vector<std::string> problems = value_action_problems(mapping);
+    if (problems == value_problems)
+      return;
+    value_problems = std::move(problems);
+    for (const std::string &problem : value_problems)
+      log_error("{}", problem);
+  }
+
+  [[nodiscard]] bool value_up_pressed() {
+    return value_pressed("ValueUp");
+  }
+  [[nodiscard]] bool value_down_pressed() {
+    return value_pressed("ValueDown");
+  }
+
+  [[nodiscard]] bool value_pressed(std::string_view name) {
+    if (!has_value_action_pair() || !value_problems.empty())
+      return false;
+    const auto action = magic_enum::enum_cast<InputAction>(name);
+    return action && pressed_or_repeat(*action);
+  }
+
   // Does the focused element own WidgetUp/WidgetDown? When true they belong to
   // it and must not move focus.
   [[nodiscard]] bool focused_consumes_directional_input() const {
     if (focus_id == ROOT)
       return false;
+    if (tray_parent_of(focus_id) != ROOT)
+      return true;
     OptEntity opt = UICollectionHolder::getEntityForID(focus_id);
     return opt.valid() &&
            opt.asE().template has<ConsumesDirectionalInput>();
   }
 
-  [[nodiscard]] bool tab_focusable_without_gates(const Entity &e) const {
-    if (!e.template has_any<HasClickListener, HasDragListener,
-                            HasLeftRightListener>())
+private:
+  // The control the keyboard thinks this is. A clicked segment isn't a
+  // member of anything; the segmented control around it is, and that's what
+  // a group should remember and what Tab should move relative to.
+  [[nodiscard]] EntityID effective_focus(EntityID id) const {
+    const EntityID tray = tray_parent_of(id);
+    return tray == ROOT ? id : tray;
+  }
+
+  // Every control the keyboard may land on, before groups collapse to one
+  // stop each. Group members stay in here individually: they are clicked,
+  // hovered and arrowed to as real controls, and only the Tab list treats
+  // them as one stop.
+  [[nodiscard]] std::vector<EntityID> focus_candidates() const {
+    std::vector<EntityID> candidates;
+    std::set<EntityID> visited;
+    const auto take = [&](Entity &entity) {
+      if (!is_tab_focusable(entity))
+        return;
+      candidates.push_back(entity.id);
+    };
+    const auto visit = [&](auto &&self, Entity &entity) -> void {
+      if (!visited.insert(entity.id).second)
+        return;
+      take(entity);
+      if (!entity.template has<UIComponent>())
+        return;
+      for (EntityID child_id : entity.get<UIComponent>().children) {
+        OptEntity child = UICollectionHolder::getEntityForID(child_id);
+        if (child.has_value() && child.asE().template has<UIComponent>())
+          self(self, child.asE());
+      }
+    };
+    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
+      if (e && e->template has<UIComponent>() &&
+          e->get<UIComponent>().parent == -1)
+        visit(visit, *e);
+    }
+    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
+      if (e && !visited.contains(e->id))
+        take(*e);
+    }
+    return tab_order_mode == TabOrderMode::Visual
+               ? visual_focus_order(std::move(candidates))
+               : candidates;
+  }
+
+  // Reading rows: controls whose boxes overlap vertically by at least half
+  // the shorter box are one row and go left to right, and rows go top to
+  // bottom. A plain sort on the top edge is not enough, since a control four
+  // pixels lower than its neighbour would still belong after it, and the
+  // row's anchor shrinks to its shortest member so a tall card cannot
+  // bridge the rows beside it into one. This is left-to-right reading order
+  // and nothing cleverer; a screen whose columns matter wants the tree.
+  [[nodiscard]] std::vector<EntityID>
+  visual_focus_order(std::vector<EntityID> candidates) const {
+    struct Placed {
+      EntityID id;
+      RectangleType rect;
+    };
+    std::vector<Placed> placed;
+    placed.reserve(candidates.size());
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+      OptEntity opt = UICollectionHolder::getEntityForID(candidates[i]);
+      RectangleType rect{};
+      if (opt.valid() && opt.asE().template has<UIComponent>()) {
+        const Entity &e = opt.asE();
+        rect = e.template get<UIComponent>().rect();
+        if (e.template has<HasUIModifiers>())
+          rect = e.template get<HasUIModifiers>().apply_modifier(rect);
+        rect = detail::apply_ancestor_transform(e, rect);
+      }
+      // A rotated control keeps the box its centre moved to. Tab order is
+      // not worth an axis-aligned hull, and pretending otherwise would
+      // only make the answer harder to predict from the layout.
+      placed.push_back({candidates[i], rect});
+    }
+    std::stable_sort(placed.begin(), placed.end(),
+                     [](const Placed &a, const Placed &b) {
+                       if (a.rect.y != b.rect.y)
+                         return a.rect.y < b.rect.y;
+                       if (a.rect.height != b.rect.height)
+                         return a.rect.height < b.rect.height;
+                       return a.rect.x < b.rect.x;
+                     });
+
+    const auto same_row = [](const RectangleType &anchor,
+                             const RectangleType &rect) {
+      const float shorter = std::min(anchor.height, rect.height);
+      if (shorter <= 0.f) {
+        const float centre = rect.y + rect.height * 0.5f;
+        return centre >= anchor.y && centre <= anchor.y + anchor.height;
+      }
+      const float overlap =
+          std::min(anchor.y + anchor.height, rect.y + rect.height) -
+          std::max(anchor.y, rect.y);
+      return overlap >= shorter * 0.5f;
+    };
+
+    std::vector<std::vector<Placed>> rows;
+    RectangleType anchor{};
+    for (const Placed &item : placed) {
+      if (rows.empty() || !same_row(anchor, item.rect)) {
+        rows.push_back({item});
+        anchor = item.rect;
+        continue;
+      }
+      rows.back().push_back(item);
+      if (item.rect.height > 0.f && item.rect.height < anchor.height)
+        anchor = item.rect;
+    }
+
+    std::vector<EntityID> order;
+    order.reserve(candidates.size());
+    for (auto &row : rows) {
+      std::stable_sort(row.begin(), row.end(),
+                       [](const Placed &a, const Placed &b) {
+                         if (a.rect.x != b.rect.x)
+                           return a.rect.x < b.rect.x;
+                         return a.rect.y < b.rect.y;
+                       });
+      for (const Placed &item : row)
+        order.push_back(item.id);
+    }
+    return order;
+  }
+
+  // Which member Tab lands on. The focused one wins, so focus assigned
+  // directly cannot leave the stop naming somebody else; then the
+  // remembered handle, if it's still a member this frame; then the first.
+  [[nodiscard]] EntityID
+  focus_group_stop(EntityID group,
+                   const std::vector<EntityID> &members) const {
+    if (members.empty())
+      return ROOT;
+    if (std::find(members.begin(), members.end(), focus_id) != members.end())
+      return focus_id;
+    OptEntity owner = UICollectionHolder::getEntityForID(group);
+    if (owner.valid() && owner.asE().template has<HasFocusGroup>()) {
+      const EntityHandle remembered =
+          owner.asE().template get<HasFocusGroup>().remembered;
+      if (remembered.is_valid()) {
+        OptEntity member = UICollectionHolder::resolve(remembered);
+        if (member.valid() &&
+            std::find(members.begin(), members.end(), member.asE().id) !=
+                members.end())
+          return member.asE().id;
+      }
+    }
+    return members.front();
+  }
+
+  void remember_focus_group_member(EntityID id) {
+    id = effective_focus(id);
+    const EntityID group = nearest_focus_group(id);
+    if (group == ROOT)
+      return;
+    OptEntity owner = UICollectionHolder::getEntityForID(group);
+    OptEntity member = UICollectionHolder::getEntityForID(id);
+    if (owner.valid() && member.valid() &&
+        owner.asE().template has<HasFocusGroup>())
+      owner.asE().template get<HasFocusGroup>().remembered =
+          UICollectionHolder::handle_for(member.asE());
+  }
+
+  // The press and its repeat, both spent. pressed_or_repeat leaves the
+  // repeat bit up when the press answered first, and HandleTabbing goes on
+  // to visit the control focus just moved to, so a held arrow would step
+  // twice in one frame.
+  [[nodiscard]] bool navigation_action_pending(InputAction action) const {
+    if (last_action == action)
+      return true;
+    const auto idx = magic_enum::enum_index<InputAction>(action);
+    return idx.has_value() && all_actions_repeat[idx.value()];
+  }
+
+  bool consume_navigation_action(InputAction action) {
+    const bool once = pressed(action);
+    bool repeat = false;
+    if (const auto idx = magic_enum::enum_index<InputAction>(action);
+        idx.has_value()) {
+      repeat = all_actions_repeat[idx.value()];
+      all_actions_repeat.reset(idx.value());
+    }
+    return once || repeat;
+  }
+
+  // Arrows along the group's flex direction, wrapping the way a tray wraps.
+  // False when the group has no claim on the key, which is also when the key
+  // hasn't been touched: a member that owns its arrows -- a slider in a
+  // row, a text field, a segmented control -- still needs to find the
+  // action there when its own system runs.
+  bool process_focus_group_arrows() {
+    const EntityID group = nearest_focus_group(focus_id);
+    if (group == ROOT)
       return false;
-    if (e.template has_any<SkipWhenTabbing, DoesNotTakeFocus, ShouldHide>())
+    OptEntity owner = UICollectionHolder::getEntityForID(group);
+    OptEntity focused = UICollectionHolder::getEntityForID(focus_id);
+    if (!owner.valid() || !focused.valid() ||
+        owner.asE().template is_missing<UIComponent>())
+      return false;
+    if (focused.asE().template has<ConsumesDirectionalInput>() ||
+        tray_parent_of(focus_id) != ROOT)
+      return false; // a tray stop's arrows belong to the tray
+    const UIComponent &cmp = owner.asE().template get<UIComponent>();
+    const bool horizontal = cmp.flex_direction == FlexDirection::Row;
+    if (horizontal && focused.asE().template has<HasLeftRightListener>())
+      return false;
+    // This runs every frame focus sits in a group, and the candidate walk
+    // below is a whole tree. No arrow on this axis, no walk.
+    bool pending = false;
+    if (horizontal) {
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetLeft"))
+        pending = pending || navigation_action_pending(InputAction::WidgetLeft);
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetRight"))
+        pending = pending || navigation_action_pending(InputAction::WidgetRight);
+    } else {
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp"))
+        pending = pending || navigation_action_pending(InputAction::WidgetUp);
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown"))
+        pending = pending || navigation_action_pending(InputAction::WidgetDown);
+    }
+    if (!pending)
+      return false;
+
+    // One group can hold a scope, and arrows are not a way out of one.
+    // The sequence is the members who share the focused control's nearest
+    // scope, which is the same slice of the group Tab sees as one stop.
+    const EntityID scope = nearest_focus_scope(focus_id);
+    std::vector<EntityID> members;
+    for (EntityID id : focus_candidates())
+      if (nearest_focus_group(id) == group &&
+          nearest_focus_scope(id) == scope)
+        members.push_back(id);
+    if (members.empty())
+      return false;
+
+    int dir = 0;
+    if (horizontal) {
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetLeft")) {
+        if (consume_navigation_action(InputAction::WidgetLeft))
+          dir = -1;
+      }
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetRight")) {
+        if (dir == 0 && consume_navigation_action(InputAction::WidgetRight))
+          dir = 1;
+      }
+      // A mirrored row put its first child on the right, so Right in tree
+      // order is the previous member. Visual order already reads the
+      // screen left to right and needs no correction.
+      if (cmp.flex_row_reversed && tab_order_mode == TabOrderMode::Tree)
+        dir = -dir;
+    } else {
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp")) {
+        if (consume_navigation_action(InputAction::WidgetUp))
+          dir = -1;
+      }
+      if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown")) {
+        if (dir == 0 && consume_navigation_action(InputAction::WidgetDown))
+          dir = 1;
+      }
+    }
+    if (dir == 0)
+      return false;
+
+    const auto it = std::find(members.begin(), members.end(), focus_id);
+    if (it == members.end()) {
+      // Focus is parked on a member that stopped being one -- disabled or
+      // skip-tabbing since it was focused. Repair to the stop rather than
+      // step from a position the keyboard can no longer reach.
+      set_focus(focus_group_stop(group, members), FocusSource::Explicit);
+    } else {
+      const long n = static_cast<long>(members.size());
+      const long idx = (static_cast<long>(it - members.begin()) + dir) % n;
+      set_focus(members[static_cast<std::size_t>(idx < 0 ? idx + n : idx)],
+                FocusSource::Explicit);
+    }
+    // The stop just became somebody else, and the frame-end fallback reads
+    // the focused control's slot out of this list.
+    focus_order = build_tab_order();
+    return true;
+  }
+
+  [[nodiscard]] std::vector<EntityID>
+  build_tab_order_from(const std::vector<EntityID> &candidates) const {
+    // A group is one stop per scope it touches. Keying on the group alone
+    // would leave the members outside an inner scope unreachable whenever
+    // the remembered one happened to sit inside it.
+    using Slice = std::pair<EntityID, EntityID>;
+    std::map<Slice, std::vector<EntityID>> slices;
+    for (EntityID id : candidates)
+      if (const EntityID group = nearest_focus_group(id); group != ROOT)
+        slices[{group, nearest_focus_scope(id)}].push_back(id);
+
+    std::vector<EntityID> order;
+    std::set<Slice> placed;
+    for (EntityID id : candidates) {
+      const EntityID group = nearest_focus_group(id);
+      if (group == ROOT) {
+        order.push_back(id);
+        continue;
+      }
+      const Slice slice{group, nearest_focus_scope(id)};
+      if (!placed.insert(slice).second)
+        continue;
+      // The stop sits where the group's first member sits, not where the
+      // remembered one does. Otherwise leaving a toolbar from its last
+      // button would move the whole toolbar later in the order, and
+      // Shift+Tab back would land somewhere the user never left.
+      order.push_back(focus_group_stop(group, slices[slice]));
+    }
+    return order;
+  }
+
+  // Who followed the anchor last frame and can still take focus, wrapping.
+  [[nodiscard]] EntityID
+  next_after(const std::vector<EntityID> &previous, EntityID anchor,
+             const std::vector<EntityID> &want) const {
+    const auto was = std::find(previous.begin(), previous.end(), anchor);
+    if (was == previous.end())
+      return ROOT;
+    for (std::size_t step = 1; step <= previous.size(); ++step) {
+      const EntityID cand = previous[
+          (static_cast<std::size_t>(was - previous.begin()) + step) %
+          previous.size()];
+      if (std::find(want.begin(), want.end(), cand) != want.end())
+        return cand;
+    }
+    return ROOT;
+  }
+
+  // A control disabled while it held focus would keep it forever: nobody
+  // asks an ineligible control about Tab in the ordinary pass. Hand focus
+  // to whoever followed it. A tray stop goes to its tray, a group member
+  // stays in its group while anyone there can take it, and a scope never
+  // spills focus outside itself -- dropping it beats escaping a modal pane.
+  void evict_disabled_focus(const std::vector<EntityID> &candidates) {
+    OptEntity focused = UICollectionHolder::getEntityForID(focus_id);
+    if (!focused.valid() || !is_disabled(focused.asE()))
+      return;
+    const std::vector<EntityID> scoped = tab_order_for(focus_id, focus_order);
+    const EntityID tray = tray_parent_of(focus_id);
+    const EntityID anchor = tray == ROOT ? focus_id : tray;
+    EntityID next = ROOT;
+    if (tray != ROOT &&
+        std::find(candidates.begin(), candidates.end(), tray) !=
+            candidates.end())
+      next = tray;
+    if (next == ROOT) {
+      OptEntity a = UICollectionHolder::getEntityForID(anchor);
+      if (a.valid() && a.asE().template has<HasFocusGroup>())
+        next = tab_stop_for(anchor, scoped);
+    }
+    if (next == ROOT) {
+      const EntityID group = nearest_focus_group(anchor);
+      if (group != ROOT) {
+        const EntityID scope = nearest_focus_scope(anchor);
+        std::vector<EntityID> members;
+        for (EntityID id : candidates)
+          if (nearest_focus_group(id) == group &&
+              nearest_focus_scope(id) == scope)
+            members.push_back(id);
+        next = next_after(previous_focus_candidates, anchor, members);
+        if (next == ROOT && !members.empty())
+          next = members.front();
+      }
+    }
+    if (next == ROOT && !scoped.empty()) {
+      EntityID order_anchor = anchor;
+      if (std::find(previous_focus_order.begin(),
+                    previous_focus_order.end(), anchor) ==
+          previous_focus_order.end())
+        if (const EntityID stop = tab_stop_for(anchor, previous_focus_order);
+            stop != ROOT)
+          order_anchor = stop;
+      next = next_after(previous_focus_order, order_anchor, scoped);
+      if (next == ROOT)
+        next = scoped.front();
+    }
+    set_focus(next, FocusSource::Explicit);
+    if (next != ROOT)
+      focus_order = build_tab_order_from(candidates);
+  }
+
+public:
+  // One eligibility check, asked two ways. The Tab form refuses a tray's
+  // stops and a focus group's root; the pointer form reaches both, because
+  // hovering a tray item focuses that item and clicking a toolbar's frame
+  // lands on its stop at the frame end. Disabled, skip-tabbing and the
+  // manual SkipWhenTabbing refuse both: a locked row means unreachable.
+  [[nodiscard]] bool focusable_without_gates(const Entity &e, bool for_tab) const {
+    if (!e.template has_any<HasClickListener, HasDragListener,
+                            HasLeftRightListener, HasValueListener>())
+      return false;
+    if (e.template has_any<SkipWhenTabbing, DoesNotTakeFocus, ShouldHide>() ||
+        is_disabled(e))
+      return false;
+    if (for_tab && (e.template has<HasFocusGroup>() ||
+                    tray_parent_of(e.id) != ROOT))
       return false;
     EntityID cur_id = e.id;
     for (int depth = 0; depth < 64 && cur_id >= 0; ++depth) {
@@ -987,36 +1894,53 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return true;
   }
 
+  [[nodiscard]] bool is_focusable(const Entity &e, bool for_tab) const {
+    return focusable_without_gates(e, for_tab) && is_input_allowed(e.id);
+  }
+
   [[nodiscard]] bool is_tab_focusable(const Entity &e) const {
-    return tab_focusable_without_gates(e) && is_input_allowed(e.id);
+    return is_focusable(e, true);
+  }
+
+  [[nodiscard]] bool is_pointer_focusable(const Entity &e) const {
+    return is_focusable(e, false);
+  }
+
+  // The group this control belongs to, ROOT when it belongs to none.
+  // Ancestors only: a group isn't its own member, and a nested group's
+  // members belong to the nested group rather than the one around it.
+  [[nodiscard]] EntityID nearest_focus_group(EntityID id) const {
+    EntityID cur = id;
+    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
+      OptEntity opt = UICollectionHolder::getEntityForID(cur);
+      if (!opt.valid() || !opt.asE().template has<UIComponent>())
+        return ROOT;
+      cur = opt.asE().get<UIComponent>().parent;
+      if (cur < 0)
+        return ROOT;
+      OptEntity parent = UICollectionHolder::getEntityForID(cur);
+      if (!parent.valid())
+        return ROOT;
+      if (parent.asE().template has<HasFocusGroup>())
+        return parent.asE().id;
+    }
+    return ROOT;
+  }
+
+  // The members arrows can reach this frame, in the context's tab order.
+  // A group holding a focus scope contributes a stop to each scope, but
+  // this still names the group whole; the arrow walk narrows it.
+  [[nodiscard]] std::vector<EntityID>
+  focus_group_members(EntityID group) const {
+    std::vector<EntityID> members;
+    for (EntityID id : focus_candidates())
+      if (nearest_focus_group(id) == group)
+        members.push_back(id);
+    return members;
   }
 
   [[nodiscard]] std::vector<EntityID> build_tab_order() const {
-    std::vector<EntityID> order;
-    std::set<EntityID> visited;
-    const auto visit = [&](auto &&self, Entity &entity) -> void {
-      if (!visited.insert(entity.id).second)
-        return;
-      if (is_tab_focusable(entity))
-        order.push_back(entity.id);
-      if (!entity.template has<UIComponent>())
-        return;
-      for (EntityID child_id : entity.get<UIComponent>().children) {
-        OptEntity child = UICollectionHolder::getEntityForID(child_id);
-        if (child.has_value() && child.asE().template has<UIComponent>())
-          self(self, child.asE());
-      }
-    };
-    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
-      if (e && e->template has<UIComponent>() &&
-          e->get<UIComponent>().parent == -1)
-        visit(visit, *e);
-    }
-    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
-      if (e && !visited.contains(e->id) && is_tab_focusable(*e))
-        order.push_back(e->id);
-    }
-    return order;
+    return build_tab_order_from(focus_candidates());
   }
 
   [[nodiscard]] EntityID nearest_focus_scope(EntityID id) const {
@@ -1047,13 +1971,49 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return scoped;
   }
 
+  // The control the keyboard thinks this is: a tray's child answers with
+  // the tray, everything else with itself.
+  [[nodiscard]] EntityID focus_owner(EntityID id) const {
+    return effective_focus(id);
+  }
+
+  // The Tab stop a control belongs to: itself, or its group's stop in the
+  // same scope. Focus can sit on a member that isn't the stop -- it was
+  // clicked after the order was built, or it has since been disabled -- and
+  // Tab still has to move relative to the group rather than to the front of
+  // the screen.
+  [[nodiscard]] EntityID
+  tab_stop_for(EntityID id, const std::vector<EntityID> &order) const {
+    if (std::find(order.begin(), order.end(), id) != order.end())
+      return id;
+    id = effective_focus(id);
+    if (std::find(order.begin(), order.end(), id) != order.end())
+      return id;
+    // A clicked group root belongs to its own stop, even though it isn't a
+    // member of it.
+    OptEntity opt = UICollectionHolder::getEntityForID(id);
+    const EntityID group =
+        opt.valid() && opt.asE().template has<HasFocusGroup>()
+            ? id
+            : nearest_focus_group(id);
+    if (group == ROOT)
+      return ROOT;
+    const EntityID scope = nearest_focus_scope(id);
+    for (EntityID stop : order)
+      if (nearest_focus_group(stop) == group &&
+          nearest_focus_scope(stop) == scope)
+        return stop;
+    return ROOT;
+  }
+
   void move_focus(int dir) {
     const std::vector<EntityID> order = build_tab_order();
     focus_order = order;
     const std::vector<EntityID> scoped = tab_order_for(focus_id, order);
     if (scoped.empty())
       return;
-    const auto it = std::find(scoped.begin(), scoped.end(), focus_id);
+    const EntityID anchor = tab_stop_for(focus_id, scoped);
+    const auto it = std::find(scoped.begin(), scoped.end(), anchor);
     if (it == scoped.end()) {
       set_focus(dir < 0 ? scoped.back() : scoped.front(),
                 FocusSource::Explicit);
@@ -1061,30 +2021,50 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     }
     const long n = static_cast<long>(scoped.size());
     const long idx = (static_cast<long>(it - scoped.begin()) + dir) % n;
-    set_focus(scoped[static_cast<size_t>(idx < 0 ? idx + n : idx)],
+    set_focus(scoped[static_cast<std::size_t>(idx < 0 ? idx + n : idx)],
               FocusSource::Explicit);
+  }
+
+  // One frame's Tab list: build it, evict a disabled focus against last
+  // frame's lists, then keep this frame's for the next one.
+  void prepare_focus_order() {
+    std::vector<EntityID> candidates = focus_candidates();
+    focus_order = build_tab_order_from(candidates);
+    evict_disabled_focus(candidates);
+    previous_focus_candidates = std::move(candidates);
+    previous_focus_order = focus_order;
   }
 
   void process_tabbing(EntityID id) {
     if (has_focus(id)) {
-      // Arrow Up/Down move focus just like Tab / Shift+Tab, EXCEPT when the
-      // focused element owns them (a tray stepping its children, a spinbox
-      // adjusting a value) or the app has taken them over wholesale.
-      const bool arrows_navigate =
-          theme.arrows_tab && !focused_consumes_directional_input();
       bool forward = false, backward = false;
       if constexpr (magic_enum::enum_contains<InputAction>("WidgetNext")) {
         forward = pressed(InputAction::WidgetNext);
-        if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown")) {
-          if (arrows_navigate && pressed(InputAction::WidgetDown))
-            forward = true;
-        }
       }
       if constexpr (magic_enum::enum_contains<InputAction>("WidgetBack")) {
-        backward = pressed(InputAction::WidgetBack);
-        if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp")) {
-          if (arrows_navigate && pressed(InputAction::WidgetUp))
-            backward = true;
+        backward = !forward && pressed(InputAction::WidgetBack);
+      }
+      // A group's arrows come before arrows_tab, and they don't answer to
+      // it: asking for a focus group is asking for those arrows, the same
+      // bargain a tray already makes with an app that owns its own
+      // directional navigation. Arrows across the group's axis fall
+      // through, so Down still leaves a toolbar row.
+      const bool in_group =
+          !forward && !backward && process_focus_group_arrows();
+      if (!in_group && !forward && !backward) {
+        // Arrow Up/Down move focus just like Tab / Shift+Tab, EXCEPT when
+        // the focused element owns them (a tray stepping its children, a
+        // spinbox adjusting a value) or the app has taken them over
+        // wholesale.
+        const bool arrows_navigate =
+            theme.arrows_tab && !focused_consumes_directional_input();
+        if (arrows_navigate) {
+          if constexpr (magic_enum::enum_contains<InputAction>("WidgetDown")) {
+            forward = pressed(InputAction::WidgetDown);
+          }
+          if constexpr (magic_enum::enum_contains<InputAction>("WidgetUp")) {
+            backward = !forward && pressed(InputAction::WidgetUp);
+          }
         }
       }
       if (forward) {
@@ -1099,7 +2079,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     }
     last_processed = id;
   }
-
   std::vector<RenderInfo> render_cmds;
 
   void queue_render(RenderInfo &&info) { render_cmds.emplace_back(info); }
@@ -1283,6 +2262,35 @@ static inline void draw_layout_ghost(RectangleType rect, Color color) {
   edge(tr, br);
   edge(br, bl);
   edge(bl, tl);
+}
+
+// The visual scale the rect actually got: the entity's own modifier
+// times every ancestor's, the same chain apply_modifier and
+// apply_ancestor_steps put the box through. Pinned type has to follow
+// it, or scaling a card up grows the card and leaves its text behind.
+// A zero or broken scale reads as 1, because a label that vanishes
+// partway through an animation helps nobody debug the animation.
+static inline float modifier_scale(const Entity &entity) {
+  float out = 1.f;
+  const auto take = [&out](const Entity &e) {
+    if (e.has<HasUIModifiers>()) {
+      const float s = e.get<HasUIModifiers>().scale;
+      if (std::isfinite(s) && s > 0.f)
+        out *= s;
+    }
+  };
+  take(entity);
+  if (!entity.has<UIComponent>())
+    return out;
+  EntityID pid = entity.get<UIComponent>().parent;
+  for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
+    OptEntity opt = UICollectionHolder::getEntityForID(pid);
+    if (!opt.valid() || !opt.asE().has<UIComponent>())
+      break;
+    take(opt.asE());
+    pid = opt.asE().get<UIComponent>().parent;
+  }
+  return out;
 }
 
 } // namespace detail

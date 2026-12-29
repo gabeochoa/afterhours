@@ -15,12 +15,18 @@ namespace afterhours {
 namespace ui {
 
 struct HasSelectableText : BaseComponent {
+  // Kept for callers that read it, but neither selection painting nor a
+  // drag fills it any more: both ask label_layout.h for the lines the
+  // renderers drew, because this cache could only ever describe plain
+  // text at one size.
   text_input::TextLayoutCache layout;
   std::string cached_text;
   float cached_wrap_width = -1.f;
   float cached_font_size = -1.f;
   float cached_line_height = -1.f;
   float cached_horizontal_scale = 1.f;
+  float cached_spacing = 1.f;
+  bool cached_tabular = false;
   text_selection::ClickStreak clicks;
 };
 
@@ -44,11 +50,13 @@ template <typename MeasureFn>
 inline bool refresh_layout(HasSelectableText &sel, const std::string &text,
                            float wrap_width, float font_size,
                            float line_height, float horizontal_scale,
-                           MeasureFn &&measure) {
+                           MeasureFn &&measure, float spacing = 1.f,
+                           bool tabular_numbers = false) {
   if (sel.cached_text == text && sel.cached_wrap_width == wrap_width &&
       sel.cached_font_size == font_size &&
       sel.cached_line_height == line_height &&
-      sel.cached_horizontal_scale == horizontal_scale)
+      sel.cached_horizontal_scale == horizontal_scale &&
+      sel.cached_spacing == spacing && sel.cached_tabular == tabular_numbers)
     return false;
   sel.layout.rebuild(text, wrap_width, line_height,
                      std::forward<MeasureFn>(measure));
@@ -57,6 +65,8 @@ inline bool refresh_layout(HasSelectableText &sel, const std::string &text,
   sel.cached_font_size = font_size;
   sel.cached_line_height = line_height;
   sel.cached_horizontal_scale = horizontal_scale;
+  sel.cached_spacing = spacing;
+  sel.cached_tabular = tabular_numbers;
   return true;
 }
 

@@ -14,7 +14,6 @@ namespace afterhours::ui {
 struct HasColorSwatchState : BaseComponent {
   std::string hex_text;
   EntityID hex_id = -1;
-  bool press_began_while_open = false;
   // The preset under the pointer while a preset panel is built. The
   // anchor shows it instead of the saved value, and callers can read it
   // to preview elsewhere. Preview only: the caller's value changes when
@@ -59,7 +58,13 @@ inline float row_height(HasUIContext auto &ctx, const ComponentConfig &config) {
   return std::max(px, 28.f * static_cast<float>(px <= 0.f));
 }
 
-inline float button_pad(HasUIContext auto &ctx, Axis axis) {
+// What the button will actually be padded by, in the order init decides
+// it: this config, a registered Button default, then the Spacing::sm
+// pad_button_if_unset is about to give it. The caller's own padding used to
+// be missing from this list, so a swatch padded by hand put its chip in one
+// place and its hex in another.
+inline float button_pad(HasUIContext auto &ctx, const ComponentConfig &config,
+                        Axis axis) {
   Size pad = spacing_to_size(Spacing::sm);
   if (const auto *defaults = UIStylingDefaults::get().find_component_config(
           ComponentType::Button)) {
@@ -68,6 +73,11 @@ inline float button_pad(HasUIContext auto &ctx, Axis axis) {
     if (side.dim != Dim::None)
       pad = side;
   }
+  const Size own = axis == Axis::X ? config.padding.left : config.padding.top;
+  if (own.dim != Dim::None)
+    pad = own;
+  else if (config.padding_explicitly_set)
+    pad = pixels(0.f);
   return resolve_to_pixels(
       pad, ctx.screen_height,
       ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode),
@@ -161,25 +171,6 @@ bool hex_field(HasUIContext auto &ctx, EntityParent row_pair,
 
 inline bool same_color(Color a, Color b) {
   return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
-}
-
-// Whether this frame's anchor click should toggle a swatch popover.
-// The press half of a closing click is the popover's outside-press
-// dismissal. Without remembering which side of it we were on, the
-// release half lands as a fresh toggle and the anchor can never close
-// its own panel. Latch, never overwrite: a press edge can stay raised
-// into the frame after dismissal already set open false, and
-// re-recording then would clear the memory this guard exists to keep.
-inline bool popover_toggle(HasUIContext auto &ctx,
-                           HasColorSwatchState &state,
-                           const RectangleType &anchor, bool clicked,
-                           bool open, bool disabled) {
-  if (ctx.mouse.just_pressed && open && is_mouse_inside(ctx.mouse.pos, anchor))
-    state.press_began_while_open = true;
-  const bool toggle = clicked && !disabled && !state.press_began_while_open;
-  if (ctx.mouse.just_released)
-    state.press_began_while_open = false;
-  return toggle;
 }
 
 inline void draw_sv_square(RectangleType r, float hue) {
@@ -622,12 +613,17 @@ ElementResult color_swatch_button(HasUIContext auto &ctx, EntityParent ep_pair,
                                   ComponentConfig config = ComponentConfig()) {
   auto [entity, parent] = deref(ep_pair);
   const float item_h = color_swatch_detail::row_height(ctx, config);
-  const float pad_left = color_swatch_detail::button_pad(ctx, Axis::X);
+  const float pad_left = color_swatch_detail::button_pad(ctx, config, Axis::X);
   const float chip_w = item_h * 1.5f;
   const float chip_h = std::max(10.f, item_h - 12.f);
 
+  ComponentConfig btn_config(config);
+  // The chip is an absolute child placed from the button's box and the hex
+  // is inset past it, so the padding both were measured against has to be
+  // asked for now that a button does not carry it by default.
+  detail::pad_button_if_unset(btn_config);
   auto btn = button(ctx, ep_pair,
-                    ComponentConfig(config)
+                    btn_config
                         .with_label("#" + colors::to_hex_string(
                                               value, value.a < 255))
                         .with_alignment(TextAlignment::Left)
@@ -785,11 +781,8 @@ ElementResult color_swatch_presets(HasUIContext auto &ctx,
       ComponentSize{percent(1.f), pixels(item_h)});
   auto btn =
       color_swatch_button(ctx, mk(container.ent(), 0), shown, button_config);
-  const RectangleType anchor = btn.ent().template get<UIComponent>().rect();
-  if (color_swatch_detail::popover_toggle(ctx, state, anchor,
-                                          static_cast<bool>(btn), open,
-                                          config.disabled))
-    open = !open;
+  // popover's anchor spelling owns the toggle, including not reopening
+  // on the click whose press dismissed the panel.
 
   const auto layout =
       color_swatch_detail::preset_layout(item_h, presets.size());
@@ -803,7 +796,7 @@ ElementResult color_swatch_presets(HasUIContext auto &ctx,
           .with_render_layer(config.render_layer + 1);
 
   bool changed = false;
-  if (auto pop = popover(ctx, mk(container.ent(), 1), anchor, open,
+  if (auto pop = popover(ctx, mk(container.ent(), 1), btn, open,
                          overlay::Placement::Below, pop_config)) {
     bool picked = false;
     changed = color_swatch_detail::preset_panel(
@@ -845,11 +838,8 @@ ElementResult color_swatch_editor(HasUIContext auto &ctx,
       ComponentSize{percent(1.f), pixels(item_h)});
   auto btn =
       color_swatch_button(ctx, mk(container.ent(), 0), value, button_config);
-  const RectangleType anchor = btn.ent().template get<UIComponent>().rect();
-  if (color_swatch_detail::popover_toggle(ctx, state, anchor,
-                                          static_cast<bool>(btn), open,
-                                          config.disabled))
-    open = !open;
+  // popover's anchor spelling owns the toggle, including not reopening
+  // on the click whose press dismissed the panel.
 
   const auto layout = color_swatch_detail::editor_layout(item_h);
   auto pop_config =
@@ -862,7 +852,7 @@ ElementResult color_swatch_editor(HasUIContext auto &ctx,
           .with_render_layer(config.render_layer + 1);
 
   bool changed = false;
-  if (auto pop = popover(ctx, mk(container.ent(), 1), anchor, open,
+  if (auto pop = popover(ctx, mk(container.ent(), 1), btn, open,
                          overlay::Placement::Below, pop_config)) {
     changed = color_swatch_detail::editor_panel(
         ctx, mk(pop.ent(), 0), entity.id, state, value, layout, config,

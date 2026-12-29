@@ -249,8 +249,17 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
         target = top;
       else if (top + rows.height_of(row) > target + view_h)
         target = top + rows.height_of(row) - view_h;
+      const float before = sv.scroll_offset.y;
       sv.scroll_offset.y = sv.scroll_target.y = sv.last_eased_offset.y =
           std::clamp(target, 0.f, max_offset);
+      // A reveal is a jump, with a jump's rules. scroll_to_axis can't say
+      // it here because the measured content is still last frame's, while
+      // the row total above is this frame's.
+      sv.scroll_velocity.y = 0.f;
+      if (sv.scroll_offset.x == sv.scroll_target.x)
+        sv.scroll_gliding = false;
+      if (sv.scroll_offset.y != before)
+        sv.note_scroll_activity();
       sv.anchor_child = -1;
       sv.virtual_reveal_row.reset();
     }

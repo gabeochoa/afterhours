@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 // Re-export layout types and core components for backwards compatibility
 #include "ui/components.h"
 #include "ui/layout_types.h"
@@ -95,9 +97,30 @@ struct AutoLayout {
   void prune_stale_children(UIComponent &widget) {
     std::erase_if(widget.children,
                   [this](EntityID id) { return !has_cmp(id); });
+    sort_children_by_order(widget);
     for (EntityID child : widget.children) {
       prune_stale_children(cmp(child));
     }
+  }
+
+  // ComponentConfig::with_order(), applied to the child list itself rather
+  // than taught to every consumer. Layout is only the first reader: paint,
+  // hit resolution, tab order, the inspector and the semantics tree all walk
+  // children, and a layout-only sort would leave a button clickable where it
+  // used to be and tabbed to in source order. Stable, so ties and the
+  // all-default case keep build order exactly, and skipped entirely when the
+  // list is already in order -- which is nearly every container, every frame.
+  void sort_children_by_order(UIComponent &widget) {
+    const auto order_of = [this](EntityID id) { return cmp(id).order; };
+    if (std::is_sorted(widget.children.begin(), widget.children.end(),
+                       [&](EntityID a, EntityID b) {
+                         return order_of(a) < order_of(b);
+                       }))
+      return;
+    std::stable_sort(widget.children.begin(), widget.children.end(),
+                     [&](EntityID a, EntityID b) {
+                       return order_of(a) < order_of(b);
+                     });
   }
 
   float resolve_pixels(float value, const UIComponent &widget) const {
@@ -294,7 +317,8 @@ struct AutoLayout {
         child.resolved_scaling_mode, ui_scale, text_scale);
     if (font_size <= 0.f)
       return std::nullopt;
-    const float spacing = 1.f + label.letter_spacing;
+    const float spacing =
+        label.advance.spacing(font_size, label.letter_spacing);
     const std::string first_line =
         label.label.substr(0, label.label.find('\n'));
     Vector2Type measured;
@@ -374,25 +398,31 @@ struct AutoLayout {
     float font_size = resolve_font_size(widget.font_size, screen_height,
                                         widget.resolved_scaling_mode, ui_scale,
                                         text_scale);
-    float spacing = 1.f + label.letter_spacing;
-
-    const auto measure_one = [&](const std::string &s) -> Vector2Type {
-      Vector2Type measured;
-      if (external_measure_text)
-        measured = external_measure_text(font_name, s, font_size, spacing);
-      else if (auto *text_cache =
-                   EntityHelper::get_singleton_cmp<ui::TextMeasureCache>())
-        measured = text_cache->measure(s, font_name, font_size, spacing);
-      else {
+    const auto measure_at = [&](const std::string &s,
+                                float size) -> Vector2Type {
+      // Tracking follows the size being measured: a script's ems are its
+      // own, while a pixel amount stays pixels.
+      const float at_spacing = label.advance.spacing(size, label.letter_spacing);
+      const auto face = [&](const std::string &one) -> Vector2Type {
+        if (external_measure_text)
+          return external_measure_text(font_name, one, size, at_spacing);
+        if (auto *text_cache =
+                EntityHelper::get_singleton_cmp<ui::TextMeasureCache>())
+          return text_cache->measure(one, font_name, size, at_spacing);
         auto font_manager = EntityHelper::get_singleton_cmp<FontManager>();
         auto font = font_manager->get_font(font_name);
-        measured = measure_text(font, s.c_str(), font_size, spacing);
-      }
+        return measure_text(font, one.c_str(), size, at_spacing);
+      };
+      Vector2Type measured = ui::detail::measure_with_tabular(
+          s, label.advance.tabular_numbers, face);
       // The squeeze is measurement, applied here so wrapping, the box and
       // every constraint built on them see the same advance the renderer
       // draws. The cache underneath stays unsqueezed and shared.
       measured.x *= label.text_effects.scale_x();
       return measured;
+    };
+    const auto measure_one = [&](const std::string &s) {
+      return measure_at(s, font_size);
     };
 
     // A multi-line label is not the size of its joined string: it is as wide
@@ -418,20 +448,42 @@ struct AutoLayout {
                     ? ent.get<UIComponentDebug>().name()
                     : fmt::format("entity_{}", widget.id));
     }
-    // Runs only when something in them isn't text. Plain and styled labels
-    // keep the string path they've always measured through.
-    const bool has_objects =
-        std::any_of(label.spans.begin(), label.spans.end(),
-                    [](const TextSpan &s) { return s.object.has_value(); });
+    // Runs only when something in them isn't ordinary text at the label's
+    // size. Plain and styled labels keep the string path they've always
+    // measured through, which also means this still measures a bold span
+    // in the component's face; a script at least gets its own size, since
+    // a box sized for H2O at full size is visibly too wide, and a run bigger
+    // than the label gets a line tall enough to hold it.
+    const bool has_objects = std::any_of(
+        label.spans.begin(), label.spans.end(), [](const TextSpan &s) {
+          return s.object.has_value() || !text_span_sits_on_line(s);
+        });
     const auto measure_runs = [&](float max_w) {
       if (!has_objects)
         return ui::detail::measure_wrapped(content, max_w, measure_one);
+      const float measured_h = measure_one("Ag").y;
+      const float line_h = measured_h > 0.f ? measured_h : font_size;
+      // The same ascent baseline_offset asks for, so a box and a row of
+      // baseline-aligned children can't disagree about the face.
+      const auto ascent_at = [&](float size) {
+        if (external_baseline)
+          return external_baseline(font_name, size);
+        if (auto *fm = EntityHelper::get_singleton_cmp<FontManager>())
+          return text_ascent(fm->get_font(font_name), size);
+        return 0.8f * size;
+      };
       return ui::detail::measure_wrapped_runs(
           label.spans, max_w,
-          [&](const std::string &t, colors::FontWeight) {
-            return measure_one(t).x;
+          [&](const std::string &t, const TextSpan &run) {
+            return measure_at(t, text_span_font_size(run, font_size)).x;
           },
-          font_size, measure_one("Ag").y);
+          font_size, line_h, [&](const TextSpan &run) {
+            const float run_size = text_span_font_size(run, font_size);
+            const float run_h = measure_at("Ag", run_size).y;
+            return ui::detail::text_run_geometry(
+                run, font_size, line_h, line_h, ascent_at(font_size),
+                run_h > 0.f ? run_h : run_size, ascent_at(run_size));
+          });
     };
     Vector2Type result;
     int line_count = 1;
@@ -518,9 +570,15 @@ struct AutoLayout {
         ((axis == Axis::bottom || axis == Axis::Y) && sv.horizontal_enabled);
     if (!trailing)
       return 0.f;
+    // The edge inset is part of what the bar takes: reserving the thickness
+    // alone lets content under a bar that stands in from the edge.
     return resolve_to_pixels(sv.scrollbar_thickness,
                              fetch_screen_value_(Axis::Y),
-                             widget.resolved_scaling_mode, ui_scale);
+                             widget.resolved_scaling_mode, ui_scale) +
+           std::max(0.f, resolve_to_pixels(sv.scrollbar_track_inset_edge,
+                                           fetch_screen_value_(Axis::Y),
+                                           widget.resolved_scaling_mode,
+                                           ui_scale));
   }
   float compute_padding_for_standalone_expectation(UIComponent &widget,
                                                    Axis axis) {
@@ -2025,6 +2083,11 @@ struct AutoLayout {
         }
 
         if (should_warn) {
+          // Record before warn_once, and every pass. The memo is there to
+          // keep one mistake from printing thousands of lines; letting it
+          // gate the record too would paint the stripe for one frame and
+          // then hide a layout that is still wrong.
+          child.layout_violation.wrap = true;
           warn_once(get_child_debug_name() + " in " +
                         get_parent_debug_name() + ": " + warn_reason,
                     "Layout wrap: '{}' in parent '{}' - {} "
@@ -2149,6 +2212,17 @@ struct AutoLayout {
                                            accumulated_snap_tolerance_y +
                                            BASE_OVERFLOW_TOLERANCE;
       if ((overflows_x || overflows_y) && !is_scroll_view) {
+        // How far past the parent's content box the child actually runs,
+        // without the tolerance that decided whether to mention it. The
+        // tolerance is about not crying wolf over grid snapping; the stripe
+        // has to cover the pixels that are really outside, so it uses the
+        // plain geometry the warning prints. Recorded before warn_once for
+        // the same reason the wrap above is.
+        child.layout_violation.overflow = true;
+        if (overflows_x)
+          child.layout_violation.past_right = child_end_x - sx;
+        if (overflows_y)
+          child.layout_violation.past_bottom = child_end_y - sy;
         warn_once(get_child_debug_name() + " in " + get_parent_debug_name(),
                   "Layout overflow: '{}' extends outside parent '{}' bounds "
                   "(child_rel=[{:.1f},{:.1f}], child_size=[{:.1f},{:.1f}], "

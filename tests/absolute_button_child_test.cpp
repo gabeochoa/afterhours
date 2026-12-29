@@ -35,6 +35,9 @@ Scene build_back_button(ui_test::ImmTestHarness &h) {
                          .with_border(Color{110, 92, 64, 255}, 2.f)
                          .with_corner_radius(10.f)
                          .with_font_size(pixels(28))
+                         // Plain buttons carry no padding now, so the
+                         // case states the padding it is about.
+                         .with_padding(Spacing::sm)
                          .with_debug_name("back_button"));
   auto arrow = div(h.context(), mk(back.ent(), 0),
                    ComponentConfig{}
@@ -99,7 +102,7 @@ TEST(arrow_lands_at_declared_spot_in_labelled_button) {
   const Scene s = build_back_button(h);
   const RectangleType btn = rect_of(s.button_id);
   const RectangleType arrow = rect_of(s.arrow_id);
-  // The button really does carry default padding, or this proves nothing.
+  // The button really does carry padding, or this proves nothing.
   const auto &cmp =
       UICollectionHolder::getEntityForID(s.button_id).asE().get<UIComponent>();
   CHECK(cmp.computed_padd[Axis::left] > 8.f);

@@ -1,13 +1,17 @@
 #pragma once
 
+#include <filesystem>
+
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
+#include "text_advance.h"
 #include "text_cache.h"
 #include "../../ecs.h"
 #include "../../font_helper.h"
@@ -26,6 +30,35 @@ using vec2 = Vector2Type;
 namespace ui {
 
 struct AutoLayoutRoot : BaseComponent {};
+
+// A layout violation the most recent layout pass actually detected, kept on
+// the child it belongs to so the renderer doesn't need a second detector.
+//
+// These are the same two detections that produce the "Layout wrap" and
+// "Layout overflow" warnings, recorded at the place each warning is raised
+// and before warn_once decides whether anyone needs to hear about it again.
+// That ordering matters: the memo exists to stop the log flooding, and if the
+// stripe read it too, a violation would paint on its first frame and then
+// vanish while the layout was still wrong.
+//
+// The amounts say how far the child's margin box runs past the parent's
+// content box on each axis, in the parent's content space. Zero on an axis
+// means that axis fits. A clean pass clears the whole record, so fixing the
+// layout takes the stripe away on the next frame without anyone invalidating
+// anything.
+struct LayoutViolation {
+  // A NoWrap row or column ran out of room before this child, or the child
+  // asked for debug_wrap and would have wrapped. The child may still land
+  // inside the parent, because a wrap that was allowed to happen put it on
+  // the next line, so this can be set with both amounts at zero.
+  bool wrap = false;
+  // The child ended up outside the parent once it had been placed.
+  bool overflow = false;
+  float past_right = 0.f;
+  float past_bottom = 0.f;
+
+  [[nodiscard]] bool any() const { return wrap || overflow; }
+};
 
 struct UIComponent : BaseComponent {
   // Sentinel font names. Kept as `const char*` (not `constexpr std::string`,
@@ -91,6 +124,11 @@ struct UIComponent : BaseComponent {
   AxisArray<Size, 6> desired_margin;
 
   int render_layer = 0;
+  // Where this element sits among its siblings, from ComponentConfig's
+  // with_order(). Autolayout stable-sorts each child list by it before
+  // anything measures, so one number moves layout, paint, hit-testing and
+  // tab order together instead of letting them disagree.
+  int order = 0;
 
   FlexDirection flex_direction = FlexDirection::Column;
   // Row containers place flow children in reverse order (RTL mirroring).
@@ -104,6 +142,11 @@ struct UIComponent : BaseComponent {
       SelfAlign::Auto; // Override parent's align_items for this element
   FlexWrap flex_wrap = FlexWrap::NoWrap; // Controls wrapping behavior
   bool debug_wrap = false;             // Opt-in wrap debugging
+  // What the last layout pass found wrong with this component's place in its
+  // parent. Always recorded, because layout has already done the arithmetic
+  // by the time it gets here; Theme::show_layout_violations decides whether
+  // anyone paints it.
+  LayoutViolation layout_violation;
   float gap = 0.f;                // Spacing between children (resolved pixels)
   Size desired_gap = pixels(0.f); // Spacing between children (unresolved)
 
@@ -120,6 +163,7 @@ struct UIComponent : BaseComponent {
   bool skip_when_tabbing = false;
   std::optional<float> focus_ring_offset;
   std::optional<float> focus_ring_thickness;
+  std::optional<bool> focus_ring_dotted;
 
   // Absolute position in pixels, set from with_absolute_position(x, y)
   // during component init. Used by autolayout to set computed_rel for
@@ -368,6 +412,10 @@ struct UIComponent : BaseComponent {
 
     computed_rel[Axis::X] = 0.f;
     computed_rel[Axis::Y] = 0.f;
+    // A new pass starts from "nothing is wrong". Carrying last frame's
+    // record forward would leave a stripe on a layout the caller just fixed,
+    // and on a child that has moved to a different parent entirely.
+    layout_violation = {};
   }
 };
 
@@ -557,14 +605,165 @@ struct FontManager final : BaseComponent {
     }
   }
 
-  // Resolve a (base font name, weight) to a registered weight-variant font name
-  // (convention: "<base>@<weight>"), falling back to the base if no variant is
-  // loaded. Lets callers use with_font_weight() without every font having a
-  // variant registered.
+  // -- Families -----------------------------------------------------------
   //
-  // The fallback warns. Silent, it reads as "no font weight support".
+  // A family the manager knows about, rather than a naming convention the
+  // app has to plan, ladder and register itself (hanabi #659). Asking a
+  // mono face for semibold used to draw regular, because there was no
+  // semibold mono file and the fallback was the base rather than the bold
+  // that did exist; a quote that should lean needed the italics registered
+  // as a family of their own so bold inside it did not fall upright
+  // mid-sentence.
+  struct FontFace {
+    int weight = 400;
+    bool italic = false;
+    std::string path;
+  };
+  struct ResolvedFace {
+    std::string family;
+    std::string name; // registered font name to draw with
+    std::string path;
+    int requested_weight = 400;
+    int weight = 400;
+    bool requested_italic = false;
+    bool italic = false;
+    [[nodiscard]] bool exact() const {
+      return weight == requested_weight && italic == requested_italic;
+    }
+  };
+
+  // Load every face and alias the old spellings onto the nearest real one,
+  // so "<family>", "<family>@bold" and friends keep working for code that
+  // names them directly. False when no face loaded; a face whose file is
+  // missing is skipped and named in the log rather than registered as a
+  // hole a later lookup falls into.
+  bool register_family(const std::string &family,
+                       const std::vector<FontFace> &faces) {
+    bool any = false;
+    for (const FontFace &face : faces) {
+      if (face.path.empty())
+        continue;
+      // Existence, not is_font_loaded: the recording backends answer
+      // false for every face, and a family still has to resolve there.
+      if (!std::filesystem::exists(face.path)) {
+        log_warn("font family '{}': no face at '{}' ({} {}), skipping it",
+                 family, face.path, face.weight,
+                 face.italic ? "italic" : "upright");
+        continue;
+      }
+      add_family_face(family, face, load_font_from_file(face.path.c_str()));
+      any = true;
+    }
+    if (any)
+      alias_family(family);
+    return any;
+  }
+  // One face the caller already loaded: a bundled face, a system face, a
+  // test's. Same aliasing.
+  void register_family_font(const std::string &family, int weight,
+                            bool italic, Font font) {
+    add_family_face(family, FontFace{weight, italic, ""}, font);
+    alias_family(family);
+  }
+  [[nodiscard]] bool has_family(const std::string &family) const {
+    return families.contains(family);
+  }
+  [[nodiscard]] std::vector<FontFace> family_faces(const std::string &f) const {
+    std::vector<FontFace> out;
+    if (auto it = families.find(f); it != families.end())
+      for (const auto &face : it->second)
+        out.push_back(FontFace{face.weight, face.italic, face.path});
+    return out;
+  }
+
+  // Which face a request actually gets, so a settings screen can report a
+  // fallback instead of inferring one from a missing alias. Slant first:
+  // an italic request takes an italic face at the wrong weight before an
+  // upright one at the right weight, because leaning is the point. Weight
+  // then follows the CSS rule rather than plain distance -- above 500 the
+  // nearest heavier face wins (semibold mono gets the bold), below 400 the
+  // nearest lighter, and 400/500 look at each other first.
+  [[nodiscard]] std::optional<ResolvedFace>
+  resolved_face(const std::string &family, int weight, bool italic) const {
+    const std::string name = family_of(family);
+    const auto it = families.find(name);
+    if (it == families.end() || it->second.empty())
+      return std::nullopt;
+    const FamilyFace *best = nullptr;
+    for (bool slant : {italic, !italic}) {
+      std::vector<const FamilyFace *> faces;
+      for (const auto &face : it->second)
+        if (face.italic == slant)
+          faces.push_back(&face);
+      if (faces.empty())
+        continue;
+      std::sort(faces.begin(), faces.end(), [](const FamilyFace *a,
+                                                const FamilyFace *b) {
+        return a->weight < b->weight;
+      });
+      const auto at = [&](int w) -> const FamilyFace * {
+        for (const FamilyFace *f : faces)
+          if (f->weight == w)
+            return f;
+        return nullptr;
+      };
+      const auto heavier = [&](int w) -> const FamilyFace * {
+        for (const FamilyFace *f : faces)
+          if (f->weight > w)
+            return f;
+        return nullptr;
+      };
+      const auto lighter = [&](int w) -> const FamilyFace * {
+        const FamilyFace *out = nullptr;
+        for (const FamilyFace *f : faces)
+          if (f->weight < w)
+            out = f;
+        return out;
+      };
+      best = at(weight);
+      if (!best && weight == 400)
+        best = at(500);
+      if (!best && weight == 500)
+        best = at(400);
+      if (!best)
+        best = weight > 500 || weight == 500
+                   ? (heavier(weight) ? heavier(weight) : lighter(weight))
+                   : (lighter(weight) ? lighter(weight) : heavier(weight));
+      if (best)
+        break;
+    }
+    if (!best)
+      return std::nullopt;
+    return ResolvedFace{name,    best->name, best->path, weight,
+                        best->weight, italic, best->italic};
+  }
+  [[nodiscard]] std::optional<ResolvedFace>
+  resolved_face(const std::string &family, colors::FontWeight weight,
+                bool italic = false) const {
+    return resolved_face(family, static_cast<int>(weight), italic);
+  }
+  // The face behind a registered name, when a family owns it. This is how a
+  // renderer holding only the active font name knows what weight and slant
+  // the component asked for.
+  [[nodiscard]] std::optional<ResolvedFace>
+  face_named(const std::string &font_name) const {
+    for (const auto &[family, faces] : families)
+      for (const auto &face : faces)
+        if (face.name == font_name)
+          return ResolvedFace{family, face.name, face.path, face.weight,
+                              face.weight, face.italic, face.italic};
+    return std::nullopt;
+  }
+
+  // Resolve a (base, weight) to a font name. A registered family answers
+  // with its nearest real face; anything else keeps the old convention,
+  // "<base>@<weight>" falling back to the base with a warning, because an
+  // app that never registered a family should still hear about a bold it
+  // does not have.
   std::string resolve_weighted(const std::string &base,
                                colors::FontWeight w) const {
+    if (const auto face = resolved_face(base, w, false))
+      return face->name;
     if (w == colors::FontWeight::Regular)
       return base;
     std::string key = base + weight_suffix(w);
@@ -576,6 +775,56 @@ struct FontManager final : BaseComponent {
               key, base);
     return base;
   }
+
+private:
+  struct FamilyFace {
+    int weight = 400;
+    bool italic = false;
+    std::string path;
+    std::string name;
+  };
+  std::map<std::string, std::vector<FamilyFace>> families;
+
+  // A family name, or a face or alias one of its faces is registered under.
+  std::string family_of(const std::string &name) const {
+    if (families.contains(name))
+      return name;
+    for (const auto &[family, faces] : families) {
+      for (const auto &face : faces)
+        if (face.name == name)
+          return family;
+      for (colors::FontWeight w :
+           {colors::FontWeight::Light, colors::FontWeight::Medium,
+            colors::FontWeight::SemiBold, colors::FontWeight::Bold})
+        if (name == family + weight_suffix(w))
+          return family;
+    }
+    return name;
+  }
+  void add_family_face(const std::string &family, const FontFace &face,
+                       Font font) {
+    const std::string name = family + "@" + std::to_string(face.weight) +
+                             (face.italic ? "i" : "");
+    auto &faces = families[family];
+    std::erase_if(faces, [&](const FamilyFace &f) {
+      return f.weight == face.weight && f.italic == face.italic;
+    });
+    faces.push_back(FamilyFace{face.weight, face.italic, face.path, name});
+    load_font(name, font);
+  }
+  void alias_family(const std::string &family) {
+    for (colors::FontWeight w :
+         {colors::FontWeight::Light, colors::FontWeight::Regular,
+          colors::FontWeight::Medium, colors::FontWeight::SemiBold,
+          colors::FontWeight::Bold})
+      if (const auto face = resolved_face(family, w, false))
+        fonts[family + weight_suffix(w)] = fonts.at(face->name);
+    measure_memo::invalidate();
+    if (auto *cache = EntityHelper::get_singleton_cmp<TextMeasureCache>())
+      cache->clear();
+  }
+
+public:
 };
 
 enum struct TextAlignment {
@@ -614,18 +863,156 @@ struct InlineObject {
 // parallel index space.
 inline constexpr const char *kInlineObjectText = "\xEF\xBF\xBC";
 
+// Where a run sits against the line's baseline. A script run is real
+// smaller text, not a full-size glyph nudged up: measurement, wrapping and
+// ellipsis all ask for its width at the size it draws at, so H2O takes the
+// room H2O takes.
+enum struct TextBaseline {
+  Normal,
+  Superscript,
+  Subscript,
+};
+
+inline constexpr float TEXT_SCRIPT_SCALE = 0.7f;
+
 struct TextSpan {
   std::string text;
   Color color;
   colors::FontWeight weight = colors::FontWeight::Regular;
-  std::optional<InlineObject> object;
+  std::optional<InlineObject> object = std::nullopt;
+  // A family (or plain font) of its own, so inline code can take the mono
+  // face in the middle of a sentence, and a slant, so emphasis can lean.
+  // Empty face means the label's; italic resolves inside whichever family
+  // that is, so bold italic is a face rather than a second family.
+  std::string face = "";
+  bool italic = false;
+  // Painted rules, so a link doesn't need the caller to re-derive the
+  // rectangle the label already knew, and a struck price stays one span.
+  // Both may be set. The rule covers the run's advance on its laid-out
+  // line, spaces the caller put inside the run included; an inline object
+  // is a box rather than text, so it takes neither.
+  bool underline = false;
+  bool strikethrough = false;
+  // Unset means the run's own colour. A separate colour is what lets a
+  // link keep readable text over an accent rule.
+  std::optional<Color> decoration_color = std::nullopt;
+  // A highlight behind this run, and only this run. The band covers the
+  // run's laid-out advance the way a rule does -- spaces inside the run
+  // included, but not the plain text beside it -- and its measured text
+  // extent vertically, so a script's highlight follows the script.
+  // Wrapping gives each line its own band, and the dots of a cut run stay
+  // highlighted because they joined that run. An inline object takes none.
+  std::optional<Color> background_color = std::nullopt;
+  TextBaseline baseline = TextBaseline::Normal;
+  // Arbitrary size and shift, for the mixed line a fixed script can't
+  // express: a drop cap, a price whose cents sit small and high, a footnote
+  // marker at the size the design actually asked for.
+  //
+  // `size_scale` is a multiple of the label's resolved size rather than
+  // pixels, because the label's size already went through ui_scale, text
+  // scale and the screen, and a run pinned in pixels would stop following
+  // all three. It replaces the script scale instead of multiplying it, so
+  // a superscript at 0.5 is half the label and not half of 0.7.
+  // `baseline_shift_em` is in label ems, positive down the way y runs, so
+  // -0.3 raises a run by a little under a third of the label's size. Each
+  // overrides its half of the baseline default on its own: a big run with
+  // no shift sits on the line's baseline, and a shifted run with no scale
+  // keeps the size its baseline gave it.
+  //
+  // A scale that isn't a positive finite number, and a shift that isn't
+  // finite, count as unset. An inline object is a box, so it takes neither.
+  std::optional<float> size_scale = std::nullopt;
+  std::optional<float> baseline_shift_em = std::nullopt;
+
+  [[nodiscard]] bool decorated() const {
+    return underline || strikethrough;
+  }
 };
 
 inline bool operator==(const TextSpan &a, const TextSpan &b) {
-  return a.text == b.text && a.color.r == b.color.r &&
-         a.color.g == b.color.g && a.color.b == b.color.b &&
-         a.color.a == b.color.a && a.weight == b.weight &&
-         a.object == b.object;
+  const auto same_color = [](Color x, Color y) {
+    return x.r == y.r && x.g == y.g && x.b == y.b && x.a == y.a;
+  };
+  const auto same_optional_color = [&](const std::optional<Color> &x,
+                                       const std::optional<Color> &y) {
+    return x.has_value() == y.has_value() && (!x || same_color(*x, *y));
+  };
+  return a.text == b.text && same_color(a.color, b.color) &&
+         a.weight == b.weight && a.object == b.object &&
+         a.underline == b.underline && a.strikethrough == b.strikethrough &&
+         a.baseline == b.baseline &&
+         same_optional_color(a.decoration_color, b.decoration_color) &&
+         same_optional_color(a.background_color, b.background_color) &&
+         a.size_scale == b.size_scale &&
+         a.baseline_shift_em == b.baseline_shift_em &&
+         a.face == b.face && a.italic == b.italic;
+}
+
+// What a run actually draws at, once its own fields have had their say over
+// the script defaults. Everything that measures, wraps, cuts, sizes a box
+// or paints reads these two, so a run can't be one size to the layout and
+// another to the renderer.
+inline float text_span_size_scale(const TextSpan &span) {
+  if (span.object)
+    return 1.f;
+  if (span.size_scale && std::isfinite(*span.size_scale) &&
+      *span.size_scale > 0.f)
+    return *span.size_scale;
+  return span.baseline == TextBaseline::Normal ? 1.f : TEXT_SCRIPT_SCALE;
+}
+
+inline float text_span_baseline_shift_em(const TextSpan &span) {
+  if (span.object)
+    return 0.f;
+  if (span.baseline_shift_em && std::isfinite(*span.baseline_shift_em))
+    return *span.baseline_shift_em;
+  // The script shifts, which keep digits and capitals inside the
+  // nominal line. A caller who wants more says so.
+  switch (span.baseline) {
+  case TextBaseline::Superscript:
+    return -0.30f;
+  case TextBaseline::Subscript:
+    return 0.16f;
+  case TextBaseline::Normal:
+    break;
+  }
+  return 0.f;
+}
+
+inline float text_span_font_size(const TextSpan &span, float font_size) {
+  return font_size * text_span_size_scale(span);
+}
+
+// Ordinary text at the label's size, on the label's baseline. Such a run
+// keeps the call shapes it always had, in layout and in both renderers.
+inline bool text_span_sits_on_line(const TextSpan &span) {
+  return text_span_size_scale(span) == 1.f &&
+         text_span_baseline_shift_em(span) == 0.f;
+}
+
+// The font one run draws in. A run with no face, no weight and no slant is
+// the label's own, exactly as before spans could say more; a run that names
+// a family resolves inside it, and a slant resolves inside whichever family
+// it is in rather than falling upright at a weight boundary.
+inline std::string font_name_for_span(const FontManager &fm,
+                                      const std::string &base,
+                                      const TextSpan &span,
+                                      colors::FontWeight inherited_weight =
+                                          colors::FontWeight::Regular,
+                                      bool inherited_italic = false) {
+  if (span.face.empty() && span.weight == colors::FontWeight::Regular &&
+      !span.italic && inherited_weight == colors::FontWeight::Regular &&
+      !inherited_italic)
+    return base;
+  const std::string family = span.face.empty() ? base : span.face;
+  const colors::FontWeight weight =
+      span.face.empty() && span.weight == colors::FontWeight::Regular
+          ? inherited_weight
+          : span.weight;
+  const bool italic = span.italic || (span.face.empty() && inherited_italic);
+  if (const auto face = fm.resolved_face(family, weight, italic))
+    return face->name;
+  return fm.resolve_weighted(family, weight);
 }
 
 struct HasThemeSnapshot : BaseComponent {
@@ -642,6 +1029,9 @@ struct HasLabel : BaseComponent {
   float measured_font_size = 0.f;
   Vector2Type measured_text_inset{0.f, 0.f};
   float letter_spacing = 0.f; // Additional spacing between characters (pixels)
+  // Em tracking and tabular digits (text_advance.h). Unset/false keeps
+  // the historical advance exactly.
+  TextAdvance advance;
   // Per-side space between this label and its box; unset means Theme's value.
   std::optional<Vector2Type> text_inset;
   // Row height the lines stack at, from with_line_height. Unset means the
@@ -663,6 +1053,11 @@ struct HasLabel : BaseComponent {
   // Explicit text color override (set via with_text_color())
   // When set, this color is used instead of theme font color or auto-contrast.
   std::optional<Color> explicit_text_color;
+  // The colour this label takes when disabled, stated by the caller. The
+  // state and its paint are separate: a design system with filed disabled
+  // opacities has already applied them, and darkening again is what made
+  // apps stop telling the library the control was disabled at all.
+  std::optional<Color> disabled_text_color;
 
   // Text stroke/outline configuration
   // When set, renders text outline behind the main text for better visibility
@@ -703,6 +1098,11 @@ struct HasLabel : BaseComponent {
 
   auto &set_letter_spacing(float spacing) {
     letter_spacing = spacing;
+    return *this;
+  }
+
+  auto &set_advance(const TextAdvance &value) {
+    advance = value;
     return *this;
   }
 

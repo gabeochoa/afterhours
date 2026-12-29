@@ -702,7 +702,7 @@ struct HandleClickLabelCommand : System<PendingE2ECommand> {
     ctx->mouse.pos = centre;
     ui::ResolveHitTarget<InputAction> resolver;
     resolver.context = ctx;
-    resolver.resolve();
+    resolver.resolve(false); // a probe: don't overwrite pointer answers
     const EntityID winner = ctx->hot_id;
     ctx->mouse.pos = saved_pos;
     ctx->hot_id = saved_hot;
@@ -1158,8 +1158,7 @@ struct HandleExpectInputTextCommand : System<PendingE2ECommand> {
     auto res = resolve_ui_single(
         pos[0], scope, UIMatchKind::DebugName, UIVisibility::Any,
         [](Entity &e) {
-          return e.has<text_input::HasTextInputState>() ||
-                 e.has<text_input::HasTextAreaState>();
+          return e.has<text_input::HasTextInputState>();
         });
     if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
     if (!res.entity) {
@@ -1168,9 +1167,7 @@ struct HandleExpectInputTextCommand : System<PendingE2ECommand> {
     }
     Entity &entity = res.entity.asE();
     const std::string actual =
-        entity.has<text_input::HasTextInputState>()
-            ? entity.get<text_input::HasTextInputState>().text()
-            : entity.get<text_input::HasTextAreaState>().text();
+        entity.get<text_input::HasTextInputState>().text();
     if (actual == pos[1]) {
       cmd.consume();
     } else {
@@ -1202,8 +1199,7 @@ struct HandleExpectSelectedTextCommand : System<PendingE2ECommand> {
     auto res = resolve_ui_single(
         pos[0], scope, UIMatchKind::DebugName, UIVisibility::Any,
         [](Entity &e) {
-          return e.has<text_input::HasTextInputState>() ||
-                 e.has<text_input::HasTextAreaState>();
+          return e.has<text_input::HasTextInputState>();
         });
     if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
     if (!res.entity) {
@@ -1212,9 +1208,7 @@ struct HandleExpectSelectedTextCommand : System<PendingE2ECommand> {
     }
     Entity &entity = res.entity.asE();
     const std::string got =
-        entity.has<text_input::HasTextAreaState>()
-            ? entity.get<text_input::HasTextAreaState>().selected_text()
-            : entity.get<text_input::HasTextInputState>().selected_text();
+        entity.get<text_input::HasTextInputState>().selected_text();
     if (got == pos[1]) {
       cmd.consume();
     } else {
@@ -1251,20 +1245,13 @@ inline void reset_multi_click(const std::string &name) {
                    .whereHasComponent<ui::UIComponentDebug>()
                    .whereLambda([&](const Entity &e) {
                      return e.get<ui::UIComponentDebug>().name() == name &&
-                            (e.has<text_input::HasTextInputState>() ||
-                             e.has<text_input::HasTextAreaState>());
+                            e.has<text_input::HasTextInputState>();
                    })
                    .first();
   for (Entity &e : query.gen()) {
-    if (e.has<text_input::HasTextAreaState>()) {
-      auto &s = e.get<text_input::HasTextAreaState>();
-      s.click_count = 0;
-      s.last_click_time = -1.f;
-    } else {
-      auto &s = e.get<text_input::HasTextInputState>();
-      s.click_count = 0;
-      s.last_click_time = -1.f;
-    }
+    auto &s = e.get<text_input::HasTextInputState>();
+    s.click_count = 0;
+    s.last_click_time = -1.f;
   }
 }
 
@@ -1371,6 +1358,148 @@ struct HandlePointerUICommand : System<PendingE2ECommand> {
   }
 };
 
+
+// Scroll by geometry instead of by guessed wheel notches at guessed
+// coordinates (WM WMT:380). scroll_wheel_ui stays for testing the wheel
+// itself; these are for getting somewhere:
+//
+//   scroll_to <view> top|bottom|left|right
+//   scroll_to <view> <x> <y>          content offset, clamped
+//   scroll_to_row <list> <index>     a virtual_list row, built or not
+//   scroll_into_view <child>         smallest scroll that shows it
+//
+// All of them resolve the widget that is actually there, move offset, target
+// and last_eased together (HasScrollView's own doors, so no glide undoes the
+// command next frame), and fail by name: a script scrolling a thing that
+// does not scroll, a row that does not exist, or a child with no scrollable
+// ancestor is a script bug, and passing it would assert nothing.
+struct HandleScrollToCommand : System<PendingE2ECommand> {
+  virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
+    if (cmd.is_consumed() ||
+        (!cmd.is("scroll_to") && !cmd.is("scroll_to_row") &&
+         !cmd.is("scroll_into_view")))
+      return;
+    if (render_checkpoint_pending(cmd)) return;
+    std::string scope_name, scope_err;
+    auto pos = strip_trailing_scope(cmd, 0, 1, scope_name, scope_err);
+    if (!scope_err.empty()) { cmd.fail(scope_err); return; }
+    if (pos.empty()) {
+      cmd.fail(std::format("{} requires a component name", cmd.name));
+      return;
+    }
+    EntityID scope = -1;
+    if (!scope_or_done(cmd, cmd.name, scope_name, true, scope)) return;
+    auto res = resolve_ui_single(pos[0], scope, UIMatchKind::DebugName,
+                                 UIVisibility::Any);
+    if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
+    if (!res.entity) {
+      cmd.retry_with(std::format(
+          "{}: UI component not found: {}{}", cmd.name, pos[0],
+          cmd.is("scroll_into_view")
+              ? " (an unbuilt virtual row has no entity; use scroll_to_row)"
+              : ""));
+      return;
+    }
+    Entity &entity = res.entity.asE();
+
+    if (cmd.is("scroll_into_view")) {
+      bool scrollable_ancestor = false;
+      EntityID parent = entity.get<ui::UIComponent>().parent;
+      for (int depth = 0; depth < 64 && parent >= 0; ++depth) {
+        auto opt = ui::UICollectionHolder::getEntityForID(parent);
+        if (!opt.valid() || !opt.asE().has<ui::UIComponent>()) break;
+        if (opt.asE().has<ui::HasScrollView>()) scrollable_ancestor = true;
+        parent = opt.asE().get<ui::UIComponent>().parent;
+      }
+      if (!scrollable_ancestor) {
+        cmd.fail(std::format(
+            "scroll_into_view: '{}' has no scrollable ancestor", pos[0]));
+        return;
+      }
+      ui::scroll_to_entity(entity);
+      cmd.consume();
+      return;
+    }
+
+    if (!entity.has<ui::HasScrollView>()) {
+      cmd.fail(std::format("{}: '{}' is not a scroll view", cmd.name, pos[0]));
+      return;
+    }
+    auto &scroll = entity.get<ui::HasScrollView>();
+    if (!scroll.viewport_size.has_value()) {
+      // Geometry is the whole point of the command; guessing at an
+      // unmeasured view would clamp against a sentinel.
+      cmd.retry_with(
+          std::format("{}: '{}' has not been measured yet", cmd.name, pos[0]));
+      return;
+    }
+
+    if (cmd.is("scroll_to_row")) {
+      if (pos.size() < 2) {
+        cmd.fail("scroll_to_row requires a list name and a row index");
+        return;
+      }
+      if (!entity.has<ui::HasVirtualListIndex>()) {
+        cmd.fail(std::format("scroll_to_row: '{}' is not a virtual list",
+                             pos[0]));
+        return;
+      }
+      long long index = -1;
+      try {
+        size_t used = 0;
+        index = std::stoll(pos[1], &used);
+        if (used != pos[1].size()) index = -1;
+      } catch (...) {
+        index = -1;
+      }
+      const size_t count = entity.get<ui::HasVirtualListIndex>().row_count;
+      if (index < 0 || static_cast<size_t>(index) >= count) {
+        cmd.fail(std::format("scroll_to_row: '{}' has {} rows, no row {}",
+                             pos[0], count, pos[1]));
+        return;
+      }
+      ui::imm::scroll_to_item(entity, static_cast<size_t>(index));
+      cmd.consume();
+      return;
+    }
+
+    if (pos.size() == 2) {
+      if (pos[1] == "top") scroll.scroll_to_top();
+      else if (pos[1] == "bottom") scroll.scroll_to_bottom();
+      else if (pos[1] == "left") scroll.scroll_to_left();
+      else if (pos[1] == "right") scroll.scroll_to_right();
+      else {
+        cmd.fail(std::format(
+            "scroll_to: '{}' is not top, bottom, left, right, or an x y "
+            "offset",
+            pos[1]));
+        return;
+      }
+      cmd.consume();
+      return;
+    }
+    if (pos.size() == 3) {
+      float x = 0.f, y = 0.f;
+      try {
+        size_t used_x = 0, used_y = 0;
+        x = std::stof(pos[1], &used_x);
+        y = std::stof(pos[2], &used_y);
+        if (used_x != pos[1].size() || used_y != pos[2].size() ||
+            !std::isfinite(x) || !std::isfinite(y))
+          throw std::invalid_argument("offset");
+      } catch (...) {
+        cmd.fail(std::format("scroll_to: '{} {}' is not an x y offset",
+                             pos[1], pos[2]));
+        return;
+      }
+      scroll.scroll_to({x, y});
+      cmd.consume();
+      return;
+    }
+    cmd.fail("scroll_to requires a view and top|bottom|left|right or x y");
+  }
+};
+
 template <typename InputAction>
 struct HandleExpectInputSelectionCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
@@ -1398,8 +1527,7 @@ struct HandleExpectInputSelectionCommand : System<PendingE2ECommand> {
     auto res = resolve_ui_single(
         pos[0], scope, UIMatchKind::DebugName, UIVisibility::Any,
         [](Entity &e) {
-          return e.has<text_input::HasTextInputState>() ||
-                 e.has<text_input::HasTextAreaState>();
+          return e.has<text_input::HasTextInputState>();
         });
     if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
     if (!res.entity) {
@@ -1407,15 +1535,9 @@ struct HandleExpectInputSelectionCommand : System<PendingE2ECommand> {
       return;
     }
     Entity &entity = res.entity.asE();
-    const bool multiline = entity.has<text_input::HasTextAreaState>();
-    const auto sel_start =
-        multiline
-            ? entity.get<text_input::HasTextAreaState>().selection_start()
-            : entity.get<text_input::HasTextInputState>().selection_start();
-    const auto sel_end =
-        multiline
-            ? entity.get<text_input::HasTextAreaState>().selection_end()
-            : entity.get<text_input::HasTextInputState>().selection_end();
+    const auto &state = entity.get<text_input::HasTextInputState>();
+    const auto sel_start = state.selection_start();
+    const auto sel_end = state.selection_end();
     auto actual_start = static_cast<int>(sel_start);
     auto actual_end = static_cast<int>(sel_end);
     if (actual_start == expected_start && actual_end == expected_end) {
@@ -2105,6 +2227,7 @@ void register_ui_commands(SystemManager &sm,
   sm.register_update_system(
       std::make_unique<HandleMultiClickUICommand<InputAction, 3>>());
   sm.register_update_system(std::make_unique<HandlePointerUICommand>());
+  sm.register_update_system(std::make_unique<HandleScrollToCommand>());
 
   // UI property assertions
   sm.register_update_system(std::make_unique<HandleAssertUICommand>());

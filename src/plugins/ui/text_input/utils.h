@@ -4,6 +4,8 @@
 #include "../../clipboard.h"
 #include "../../input_system.h"
 #include "../../../core/key_codes.h"
+#include "../entity_management.h"
+#include "../../../mouse_edges.h"
 #include "../text_selection.h"
 #include "../text_units.h"
 #include "../ui_collection.h"
@@ -12,9 +14,11 @@
 #include "state.h"
 #include "text_area_state.h"
 #include <cctype>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace afterhours {
 namespace text_input {
@@ -26,10 +30,20 @@ using afterhours::ui::is_valid_utf8;
 using afterhours::ui::sanitize_utf8;
 using afterhours::ui::codepoint_to_utf8;
 
+namespace detail {
+// The inner field both widgets build, from one call site. mk() hashes where
+// it was called, so text_input's mk(entity, 0) and text_area's were two
+// entities: a field that grew lost its focus to a child nobody was drawing
+// any more, and kept the other widget's listeners on the one that was.
+inline ui::imm::EntityParent text_field_pair(Entity &entity) {
+  return ui::imm::mk(entity, 0);
+}
+} // namespace detail
+
 
 // Get number of bytes in a UTF-8 character starting at pos
 // Find start of previous UTF-8 character
-inline size_t utf8_prev_char_start(const std::string &str, size_t pos) {
+inline size_t utf8_prev_char_start(std::string_view str, size_t pos) {
   if (pos == 0 || str.empty())
     return 0;
   size_t p = pos - 1;
@@ -117,6 +131,16 @@ inline bool is_control_codepoint(int codepoint) {
          (codepoint >= 0x80 && codepoint <= 0x9F);
 }
 
+// Is the field full, in codepoints? Bytes answer it cheaply most of the
+// time -- a text with fewer bytes than the limit can't have more
+// codepoints -- so pasting into a large field doesn't recount it per
+// character until it's actually near the limit.
+inline bool at_max_length(AnyTextInputState auto &s) {
+  if (s.max_length == 0 || s.text_size() < s.max_length)
+    return false;
+  return ui::unicode::codepoint_count(s.flattened()) >= s.max_length;
+}
+
 // Insert codepoint at cursor, returns true if inserted
 inline bool insert_char(AnyTextInputState auto &s, int codepoint) {
   if (is_control_codepoint(codepoint))
@@ -124,7 +148,7 @@ inline bool insert_char(AnyTextInputState auto &s, int codepoint) {
   std::string utf8 = codepoint_to_utf8(codepoint);
   if (utf8.empty())
     return false;
-  if (s.max_length > 0 && s.text_size() + utf8.size() > s.max_length)
+  if (at_max_length(s))
     return false;
   // Clamp before inserting. The cursor can legitimately outlive the text it
   // indexed -- a host that shortens the bound string between frames, a click
@@ -137,33 +161,60 @@ inline bool insert_char(AnyTextInputState auto &s, int codepoint) {
   return true;
 }
 
+/// Where a host replacement leaves the caret. Mirrors the config's
+/// `imm::CaretOnReplace`; this header doesn't include ComponentConfig, and a
+/// hand-drawn field shouldn't have to either.
+enum class CaretPlacement { Keep, End };
+
 /// The host replaced the bound text between frames (per-frame normalization
 /// like uppercase/digits-only, or a different string bound to the same
-/// field). Keep the caret where it was (clamped, snapped off a codepoint
-/// middle) instead of yanking it to the end, and drop the selection and undo
-/// history: both index text that no longer exists, and undo would resurrect
-/// the pre-replacement text.
+/// field). By default the caret stays where it was (clamped, snapped off a
+/// codepoint middle) instead of being yanked to the end, because that's what
+/// normalization needs: the user is in the middle of that text.
+///
+/// `CaretPlacement::End` is for the other common host, the one that rebinds a
+/// whole draft the user didn't type here. Its field was often created empty,
+/// so a kept caret is 0 and the next keystrokes go in front of the draft
+/// rather than continuing it (#615 measured " againmine"). Either way the
+/// selection and undo history go: both index text that no longer exists, and
+/// undo would resurrect the pre-replacement text.
 template <typename State>
-inline void replace_text_externally(State &s, const std::string &text) {
+inline void replace_text_externally(State &s, const std::string &text,
+                                    CaretPlacement placement =
+                                        CaretPlacement::Keep) {
   s.storage.clear();
   s.storage.insert(0, sanitize_utf8(text));
-  s.cursor_position = std::min(s.cursor_position, s.text_size());
-  const std::string stored = s.text();
+  s.cursor_position = placement == CaretPlacement::End
+                          ? s.text_size()
+                          : std::min(s.cursor_position, s.text_size());
+  const std::string_view stored = s.flattened();
+  // Snapped to a grapheme, not just a codepoint: a host that shortens
+  // the text under a flag emoji shouldn't leave the caret inside it.
   if (s.cursor_position > 0 && s.cursor_position < stored.size() &&
-      (static_cast<unsigned char>(stored[s.cursor_position]) & 0xC0) == 0x80)
-    s.cursor_position = utf8_prev_char_start(stored, s.cursor_position);
+      ui::next_grapheme_end(stored, ui::prev_grapheme_start(
+                                        stored, s.cursor_position)) >
+          s.cursor_position)
+    s.cursor_position = ui::prev_grapheme_start(stored, s.cursor_position);
   s.clear_selection();
   s.undo_stack.clear();
   s.undo_index = 0;
-  if constexpr (AnyTextAreaState<State>)
+  if constexpr (AnyTextAreaState<State>) {
     s.rebuild_line_index();
+    // A host draft is usually longer than the field. The scroll offset still
+    // points at the old text, and the widget only re-derives it when the
+    // caret or the layout version moves -- both just did, but preferred_column
+    // still remembers a column from text that's gone, so the first Up or Down
+    // would jump sideways.
+    s.preferred_column = 0;
+    s.last_scroll_cursor_position.reset();
+  }
 }
 
 // Delete char before cursor (backspace)
 inline bool delete_before_cursor(AnyTextInputState auto &s) {
   if (s.cursor_position == 0 || s.text_size() == 0)
     return false;
-  std::string txt = s.text();
+  const std::string_view txt = s.flattened();
   size_t prev = ui::prev_grapheme_start(txt, s.cursor_position);
   s.storage.erase(prev, s.cursor_position - prev);
   s.cursor_position = prev;
@@ -175,7 +226,7 @@ inline bool delete_before_cursor(AnyTextInputState auto &s) {
 inline bool delete_at_cursor(AnyTextInputState auto &s) {
   if (s.cursor_position >= s.text_size())
     return false;
-  std::string txt = s.text();
+  const std::string_view txt = s.flattened();
   s.storage.erase(s.cursor_position,
                   ui::next_grapheme_end(txt, s.cursor_position) -
                       s.cursor_position);
@@ -186,13 +237,13 @@ inline bool delete_at_cursor(AnyTextInputState auto &s) {
 // Move cursor left by one UTF-8 char
 inline void move_cursor_left(AnyTextInputState auto &s) {
   if (s.cursor_position > 0)
-    s.cursor_position = ui::prev_grapheme_start(s.text(), s.cursor_position);
+    s.cursor_position = ui::prev_grapheme_start(s.flattened(), s.cursor_position);
 }
 
 // Move cursor right by one UTF-8 char
 inline void move_cursor_right(AnyTextInputState auto &s) {
   if (s.cursor_position < s.text_size())
-    s.cursor_position = ui::next_grapheme_end(s.text(), s.cursor_position);
+    s.cursor_position = ui::next_grapheme_end(s.flattened(), s.cursor_position);
 }
 
 // Update blink timer, returns true if cursor visible
@@ -209,23 +260,14 @@ inline void reset_blink(AnyTextInputState auto &s) {
   s.cursor_blink_timer = 0.0f;
 }
 
-// Enhanced CJK detection with more precise Unicode range checking
+// Does this text contain CJK? The old version said yes to any three-byte
+// UTF-8 sequence, which made most of the world's scripts CJK.
 inline bool contains_cjk(const std::string &text) {
-  if (text.empty()) {
-    return false;
-  }
-
-  // Check for UTF-8 multi-byte sequences that indicate CJK
-  for (size_t i = 0; i < text.length(); ++i) {
-    unsigned char byte = static_cast<unsigned char>(text[i]);
-
-    if (byte >= 0xE0) {
-      // This is a 3+ byte UTF-8 sequence, likely CJK
-      // For more accuracy, we could decode the full UTF-8 sequence
-      // and check specific Unicode ranges, but this is sufficient
-      // for our current needs and avoids complex UTF-8 decoding
+  for (size_t i = 0; i < text.size();) {
+    const auto d = ui::unicode::decode(text, i);
+    if (ui::unicode::is_cjk(d.cp))
       return true;
-    }
+    i += d.length;
   }
   return false;
 }
@@ -255,19 +297,19 @@ inline std::pair<size_t, size_t> select_word_at(
 
 // Move cursor left by one word
 inline void move_cursor_word_left(AnyTextInputState auto &s) {
-  s.cursor_position = find_word_start(s.text(), s.cursor_position);
+  s.cursor_position = find_word_start(s.flattened(), s.cursor_position);
 }
 
 // Move cursor right by one word
 inline void move_cursor_word_right(AnyTextInputState auto &s) {
-  s.cursor_position = find_word_end(s.text(), s.cursor_position);
+  s.cursor_position = find_word_end(s.flattened(), s.cursor_position);
 }
 
 // Delete word before cursor (Ctrl+Backspace / Alt+Backspace)
 inline bool delete_word_before_cursor(AnyTextInputState auto &s) {
   if (s.cursor_position == 0 || s.text_size() == 0)
     return false;
-  size_t ws = find_word_start(s.text(), s.cursor_position);
+  size_t ws = find_word_start(s.flattened(), s.cursor_position);
   s.storage.erase(ws, s.cursor_position - ws);
   s.cursor_position = ws;
   s.changed_since = true;
@@ -278,7 +320,7 @@ inline bool delete_word_before_cursor(AnyTextInputState auto &s) {
 inline bool delete_word_after_cursor(AnyTextInputState auto &s) {
   if (s.cursor_position >= s.text_size())
     return false;
-  size_t we = find_word_end(s.text(), s.cursor_position);
+  size_t we = find_word_end(s.flattened(), s.cursor_position);
   s.storage.erase(s.cursor_position, we - s.cursor_position);
   s.changed_since = true;
   return true;
@@ -306,7 +348,7 @@ inline size_t find_line_end(std::string_view text, size_t pos) {
 
 // Delete from cursor to the start of its line (macOS Cmd+Backspace).
 inline bool delete_to_line_start(AnyTextInputState auto &s) {
-  const size_t start = find_line_start(s.text(), s.cursor_position);
+  const size_t start = find_line_start(s.flattened(), s.cursor_position);
   if (start == s.cursor_position)
     return false;
   s.storage.erase(start, s.cursor_position - start);
@@ -318,7 +360,7 @@ inline bool delete_to_line_start(AnyTextInputState auto &s) {
 // Delete from cursor to the end of its line (macOS Ctrl+K). The newline
 // itself is not consumed, matching deleteToEndOfLine.
 inline bool delete_to_line_end(AnyTextInputState auto &s) {
-  const size_t end = find_line_end(s.text(), s.cursor_position);
+  const size_t end = find_line_end(s.flattened(), s.cursor_position);
   if (end == s.cursor_position)
     return false;
   s.storage.erase(s.cursor_position, end - s.cursor_position);
@@ -337,6 +379,9 @@ inline bool insert_newline(AnyTextAreaState auto &s) {
       s.line_count() >= s.area_config.max_lines) {
     return false;
   }
+  // A newline is a codepoint too. It used to walk straight past the limit.
+  if (at_max_length(s))
+    return false;
 
   // Insert newline character
   s.storage.insert(s.cursor_position, "\n");
@@ -411,7 +456,7 @@ inline void move_cursor_visual_row(AnyTextAreaState auto &s, int delta,
     return;
   const size_t target = static_cast<size_t>(static_cast<int>(row) + delta);
 
-  const std::string text = s.text();
+  const std::string_view text = s.flattened();
   const std::string cur = cache.line_text(text, row);
   const size_t col = std::min(cache.column_at_offset(s.cursor_position),
                               cur.size());
@@ -421,8 +466,9 @@ inline void move_cursor_visual_row(AnyTextAreaState auto &s, int delta,
   size_t best = 0;
   float best_dist = std::abs(want_x);
   for (size_t i = 0; i < dst.size();) {
-    const size_t len = utf8_char_length(dst, i);
-    const size_t next = i + (len > 0 ? len : 1);
+    // Graphemes, or Up can park the caret inside a conjunct the
+    // left/right arrows would never have stopped in.
+    const size_t next = ui::next_grapheme_end(dst, i);
     const float dist =
         std::abs(want_x - measure(std::string_view(dst).substr(0, next)));
     if (dist < best_dist) {
@@ -481,7 +527,7 @@ inline bool delete_before_cursor_multiline(AnyTextAreaState auto &s) {
   if (s.cursor_position == 0 || s.text_size() == 0)
     return false;
 
-  std::string txt = s.text();
+  const std::string_view txt = s.flattened();
   size_t prev = ui::prev_grapheme_start(txt, s.cursor_position);
 
   // Check if we're deleting a newline
@@ -506,7 +552,7 @@ inline bool delete_at_cursor_multiline(AnyTextAreaState auto &s) {
   if (s.cursor_position >= s.text_size())
     return false;
 
-  std::string txt = s.text();
+  const std::string_view txt = s.flattened();
 
   // Check if we're deleting a newline
   bool deleting_newline = (txt[s.cursor_position] == '\n');
@@ -546,8 +592,10 @@ template <typename StateT> inline StateT *state_for_field(Entity &field) {
 /// there is nowhere to put it, so it is dropped rather than inserted as a
 /// control byte.
 template <typename State> inline void insert_newline_if_multiline(State &s) {
-  if constexpr (AnyTextAreaState<State>)
-    insert_newline(s);
+  if constexpr (AnyTextAreaState<State>) {
+    if (s.multiline && !s.area_config.single_line)
+      insert_newline(s);
+  }
 }
 
 /// The one paste loop, shared by the widgets and EditCommand::Paste.
@@ -570,7 +618,10 @@ inline void insert_pasted_text(State &s, const std::string &clip) {
     }
     const bool is_break = cp == '\n' || cp == '\r';
     if constexpr (AnyTextAreaState<State>) {
-      if (s.area_config.single_line) {
+      // The type cannot answer this any more -- one state serves both widgets
+      // -- so the field does: a text_input that used to be a text_area maps
+      // breaks to spaces again, rather than pasting lines into one row.
+      if (!s.multiline || s.area_config.single_line) {
         if (is_break || cp == '\t')
           insert_char(s, ' ');
         else
@@ -660,8 +711,18 @@ inline bool default_text_chord_pressed(std::string_view name, bool repeat) {
 template <typename InputAction>
 inline bool text_action_pressed(auto &ctx, std::string_view name,
                                 bool repeat = false) {
-  if (const auto value = magic_enum::enum_cast<InputAction>(name))
-    return repeat ? ctx.pressed_or_repeat(*value) : ctx.pressed(*value);
+  if (const auto value = magic_enum::enum_cast<InputAction>(name)) {
+    if (repeat ? ctx.pressed_or_repeat(*value) : ctx.pressed(*value))
+      return true;
+    // HOME/END are double-bound with keyboard scrolling, and one press
+    // carries whichever name the host enum put last.
+    const std::string_view other = name == "TextHome"  ? "ScrollHome"
+                                   : name == "TextEnd" ? "ScrollEnd"
+                                                        : "";
+    if (const auto scroll = magic_enum::enum_cast<InputAction>(other))
+      return repeat ? ctx.pressed_or_repeat(*scroll) : ctx.pressed(*scroll);
+    return false;
+  }
   return default_text_chord_pressed(name, repeat);
 }
 
@@ -739,13 +800,22 @@ enum class EditCommand {
   Redo,
 };
 
-/// Run one EditCommand against a state. Deletions take the selection when
-/// there is one, like the keys do. Mutations are refused while readonly, and
-/// Copy, Cut, and Paste are refused when the field disables them. Copy and
-/// SelectAll are not mutations.
+/// Run one EditCommand against a state alone. Deletions take the selection
+/// when there is one, like the keys do. Mutations are refused while readonly,
+/// and Copy, Cut, and Paste are refused when the field disables them. Copy
+/// and SelectAll are not mutations.
 /// Returns true if the command did
 /// something (for Paste: the clipboard was non-empty; for Copy: there was
 /// a selection to copy).
+///
+/// This is the right call only for a field nobody binds a string to -- a
+/// hand-drawn one, or a state you own outright. `text_input` and `text_area`
+/// bind a `std::string`, and their init treats any state text that differs
+/// from it as a host replacement: it restores the bound string and clears the
+/// undo stack. A state-only edit on one of those therefore looks like it
+/// worked and is gone by the next frame. Use the bound-string overload below
+/// when the string is in scope, or `queue_edit_command` when it is not (a
+/// native Edit menu usually knows only which entity has focus).
 inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
   const bool mutation = cmd != EditCommand::Copy && cmd != EditCommand::SelectAll;
   if (mutation && s.readonly)
@@ -788,9 +858,14 @@ inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
     return true;
   }
   case EditCommand::Undo:
-    return s.undo();
-  case EditCommand::Redo:
-    return s.redo();
+  case EditCommand::Redo: {
+    // The keys reset the blink, so a menu undo must not park the caret in
+    // its invisible half-cycle either.
+    const bool did = cmd == EditCommand::Undo ? s.undo() : s.redo();
+    if (did)
+      reset_blink(s);
+    return did;
+  }
   case EditCommand::DeleteBack:
   case EditCommand::DeleteForward:
   case EditCommand::DeleteWordBack:
@@ -822,22 +897,180 @@ inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
   return false;
 }
 
-/// Dispatch a command onto whichever text state an entity carries -- the
-/// single-line field's or the text area's. A text area's line index is
-/// rebuilt after a mutation, as its widget does. False when the entity has
-/// no text state, or the command did nothing. An app with a focused entity
-/// (ctx.focus_id) sends menu/toolbar edits through here.
-inline bool apply_edit_command_to_entity(Entity &entity, EditCommand cmd) {
-  if (entity.has<HasTextAreaState>()) {
-    auto &s = entity.get<HasTextAreaState>();
-    const bool did = apply_edit_command(s, cmd);
+/// Run one EditCommand against a state AND the string its widget binds.
+///
+/// If the host rewrote `bound` since the last frame, that text wins first
+/// (selection and undo index text that no longer exists, so both go). A
+/// widget has already synced with its configured caret placement before
+/// draining its queue, so that path never re-replaces here; a direct caller
+/// gets the default, which keeps the caret. The command then runs on the
+/// synced state and `bound` takes the result, so the next widget call finds
+/// the two equal and keeps the caret, selection and undo stack. The line
+/// index rebuilds after a mutation, whichever shape drew the field last.
+template <typename State>
+  requires AnyTextInputState<State>
+inline bool apply_edit_command(State &s, std::string &bound,
+                               EditCommand cmd) {
+  if (s.text() != bound)
+    replace_text_externally(s, bound);
+  const bool did = apply_edit_command(s, cmd);
+  if constexpr (AnyTextAreaState<State>) {
     if (did)
       s.rebuild_line_index();
-    return did;
   }
+  bound = s.text();
+  return did;
+}
+
+/// Dispatch a command onto the one text state an entity carries, whichever
+/// widget drew it. False when the entity has no text state, or the command
+/// did nothing. State only: on an entity a widget binds a string to, the
+/// edit does not survive the next frame, so a sender without the string
+/// wants `queue_edit_command`, which the widget drains itself.
+inline bool apply_edit_command_to_entity(Entity &entity, EditCommand cmd) {
+  if (!entity.has<HasTextInputState>())
+    return false;
+  auto &s = entity.get<HasTextInputState>();
+  const bool did = apply_edit_command(s, cmd);
+  if (did)
+    s.rebuild_line_index();
+  return did;
+}
+
+/// The bound-string form of the dispatch above, for a caller that has both
+/// the entity and the string it passes the widget.
+inline bool apply_edit_command_to_entity(Entity &entity, std::string &bound,
+                                         EditCommand cmd) {
+  if (!entity.has<HasTextInputState>())
+    return false;
+  return apply_edit_command(entity.get<HasTextInputState>(), bound, cmd);
+}
+
+// ---------------------------------------------------------------------------
+// The queued sink: edits for a field whose bound string the sender can't see
+// ---------------------------------------------------------------------------
+//
+// A native Edit menu, a toolbar in another system, an accessibility action:
+// each of them knows which entity has focus, and none of them has the
+// `std::string` that field's call site binds. Hanabi closed that gap in the
+// app, with an ordered batch per entity that all four of its text call sites
+// had to remember to apply before the widget ran (#565). The library owns the
+// synchronization point, so the library should own the queue.
+//
+// The batch lives on the entity that carries the text state, not in a global
+// map keyed by id. Entity ids recycle, and a map would happily hand a paste
+// queued for a field that died to whatever field took its id next; components
+// are cleared on recycle, so a queued batch cannot outlive its field.
+
+/// EditCommands waiting for one field's next widget call, in the order they
+/// were queued. Widgets drain this; apps queue through `queue_edit_command`
+/// and should not need to touch it directly.
+struct HasPendingEditCommands : BaseComponent {
+  struct Queued {
+    EditCommand command;
+    std::uint64_t queued_frame;
+  };
+  std::vector<Queued> commands;
+};
+
+/// The entity that carries the text state for `entity`, which may be the
+/// inner field focus actually sits on rather than the outer widget entity.
+/// Nullptr when neither it nor its parent is a text field.
+inline Entity *text_state_owner(Entity &entity) {
   if (entity.has<HasTextInputState>())
-    return apply_edit_command(entity.get<HasTextInputState>(), cmd);
-  return false;
+    return &entity;
+  if (!entity.has<ui::UIComponent>())
+    return nullptr;
+  OptEntity parent = ui::UICollectionHolder::getEntityForID(
+      entity.get<ui::UIComponent>().parent);
+  if (parent.has_value() && parent.asE().has<HasTextInputState>())
+    return &parent.asE();
+  return nullptr;
+}
+
+/// Queue an edit for a text field, to run inside that field's next widget
+/// call with its bound string in scope.
+///
+/// `entity` may be the focused inner field or the outer widget entity; both
+/// resolve to the state owner. False when neither is a text field, so a menu
+/// item pointed at a button reports that it did nothing instead of queueing
+/// an edit nobody will ever read.
+///
+/// Commands run in queue order, and each one sees the text the previous one
+/// left, so SelectAll then Paste replaces the field rather than appending to
+/// it. They run after the widget has synced a host replacement and applied
+/// this frame's config (readonly, disabled, clipboard flags), and before it
+/// builds any text, so the edit is on screen the frame it lands and
+/// `changed_since` reports it. A field that is disabled that frame drops its
+/// batch: disabled means no interaction, and a menu paste is interaction.
+///
+/// A batch gets the frame it was queued in plus the one after it. The extra
+/// frame is not slack for its own sake -- a native menu pick is often
+/// delivered after the field already built, so the following frame is its
+/// first real chance. If the field does not build in either, the batch
+/// expires with one log line rather than landing in whatever screen happens
+/// to show that field again minutes later. Frames are the library's frame
+/// clock (`mouse_edges.h`): `graphics::end_frame()` or `end_drawing()` ends
+/// one, and an app that calls neither gets one frame per `SystemManager::run`.
+///
+/// Queue from the thread that builds the UI. The batch is an ordinary
+/// component, so this makes no more thread promises than the rest of the ECS.
+inline bool queue_edit_command(Entity &entity, EditCommand cmd) {
+  Entity *owner = text_state_owner(entity);
+  if (!owner)
+    return false;
+  owner->addComponentIfMissing<HasPendingEditCommands>().commands.push_back(
+      {cmd, mouse_edges::frame()});
+  return true;
+}
+
+/// Queue by id, for the common case where the sender has `ctx.focus_id` and
+/// nothing else. False when the id names no live entity, or no text field.
+inline bool queue_edit_command(EntityID id, EditCommand cmd) {
+  OptEntity entity = ui::UICollectionHolder::getEntityForID(id);
+  if (!entity.has_value())
+    return false;
+  return queue_edit_command(entity.asE(), cmd);
+}
+
+/// Drain `entity`'s queued edits into its state and bound string. Both
+/// widgets call this at their synchronization point; it is public because a
+/// hand-drawn field that binds a string needs the same seam. True when at
+/// least one command did something.
+template <typename State>
+  requires AnyTextInputState<State>
+inline bool consume_queued_edit_commands(Entity &entity, State &s,
+                                         std::string &bound) {
+  if (!entity.has<HasPendingEditCommands>())
+    return false;
+  auto &pending = entity.get<HasPendingEditCommands>();
+  if (pending.commands.empty())
+    return false;
+  // Take the batch before running any of it. Paste reads the clipboard and
+  // Copy writes it, and a provider that queued another edit on the way
+  // through would otherwise mutate the vector being walked.
+  std::vector<HasPendingEditCommands::Queued> batch;
+  batch.swap(pending.commands);
+
+  if (s.disabled)
+    return false;
+
+  const std::uint64_t now = mouse_edges::frame();
+  size_t expired = 0;
+  bool did_any = false;
+  for (const auto &queued : batch) {
+    if (now > queued.queued_frame + 1) {
+      ++expired;
+      continue;
+    }
+    did_any = apply_edit_command(s, bound, queued.command) || did_any;
+  }
+  if (expired > 0)
+    log_warn("text_input: dropped {} queued edit command(s) for entity {} -- "
+             "the field did not build in the frame they were queued in or "
+             "the one after it",
+             expired, entity.id);
+  return did_any;
 }
 
 

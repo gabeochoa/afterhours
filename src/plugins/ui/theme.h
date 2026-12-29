@@ -366,6 +366,45 @@ struct TooltipStyle {
   }
 };
 
+// What a tier of type looks like beyond its size. Size alone left every
+// app restating "headings are semibold, a little tight, and stack
+// closer" at each call site, and the copies drifted.
+//
+// tracking_em unset keeps the historical pixel spacing; 0 is a real
+// answer (the face's own advances, no constant). leading is a multiple
+// of the font size, 0 for the face's own line height.
+struct FontTier {
+  colors::FontWeight weight = colors::FontWeight::Regular;
+  std::optional<float> tracking_em;
+  float leading = 0.f;
+};
+
+// The four tiers, sized by FontSizing and styled here. The defaults are
+// ordinary interface type: small text opens up a touch and stacks
+// looser, display sizes carry weight and tighten. Nothing reads them
+// until a config asks for a tier with with_font_tier(), so an app that
+// only ever sized text sees no change.
+struct FontTiers {
+  FontTier small{colors::FontWeight::Regular, 0.01f, 1.4f};
+  FontTier medium{colors::FontWeight::Regular, 0.f, 1.35f};
+  FontTier large{colors::FontWeight::SemiBold, -0.01f, 1.2f};
+  FontTier xl{colors::FontWeight::SemiBold, -0.02f, 1.1f};
+
+  const FontTier &get(FontSizing::Tier tier) const {
+    switch (tier) {
+    case FontSizing::Tier::Small:
+      return small;
+    case FontSizing::Tier::Medium:
+      return medium;
+    case FontSizing::Tier::Large:
+      return large;
+    case FontSizing::Tier::XL:
+      return xl;
+    }
+    return medium;
+  }
+};
+
 struct Theme {
   enum struct Usage {
     Font,
@@ -507,6 +546,12 @@ struct Theme {
   float focus_ring_thickness =
       3.0f; // Thickness of focus ring outline (2-3px for visibility)
   bool focus_ring_contrast = true;
+  // The classic dotted focus rect, following rounded corners as one run.
+  // A bool rather than BorderStyle: theme.h can't see that enum, since
+  // components.h includes this file, and a dashed ring would also need a
+  // pattern nobody has asked for. Contrast edges take the same dots, or
+  // the hairlines would fence them in solid.
+  bool focus_ring_dotted = false;
   float focus_ring_offset =
       4.0f; // Distance from element edge to focus ring. Positive insets (ring
             // inside bounds); negative outsets, for a halo around small
@@ -514,8 +559,23 @@ struct Theme {
 
   ClickActivationMode click_activation_mode = ClickActivationMode::Press;
 
+  // The focused text field's border, for an app rather than a field. These
+  // were Border::all(accent, 2px) written into both text widgets, so a
+  // sunken square field grew a modern accent outline the moment you clicked
+  // it. Unset colour is the accent, 2px solid is what both widgets drew, and
+  // thickness 0 leaves the resting edge alone. A bool for the style because
+  // theme.h can't see BorderStyle; components.h includes this file.
+  std::optional<Color> text_focus_border_color;
+  float text_focus_border_thickness = 2.0f;
+  bool text_focus_border_dotted = false;
+
   float text_area_line_height_ratio = 0.f; // 0 = fixed 20px text-area row
                                            // height; >0 = ratio x font size
+  // The caret both text widgets draw. Unset ink is the field's text colour,
+  // which is what they always used; selection above is the band, and the
+  // widgets used to hard-code its value beside it.
+  std::optional<Color> caret;
+  float caret_width = 2.f;
 
   HighlightMode highlight_mode = HighlightMode::Split;
 
@@ -524,9 +584,16 @@ struct Theme {
   //  1. The background color is desaturated using disabled_opacity
   //  2. The color is shifted toward grayscale (50% desaturation)
   //  3. The element does NOT respond to hover or click
-  //  4. Focus can still move to disabled elements (for accessibility)
-  //     but they won't activate
+  //  4. Focus cannot move to it, by Tab or by pointer; disabling the
+  //     focused control hands focus to whoever followed it
   float disabled_opacity = 0.3f;
+  // How far disabled TEXT darkens. A second number on purpose, now that both
+  // are named: disabled_opacity mixes a fill toward the background and drops
+  // its alpha to a third, which on text is not a muted label but an
+  // unreadable one, and the 0.5 this replaces was a literal in the renderer
+  // that no theme could reach. A widget with filed tokens states its own
+  // colours instead (with_disabled_background / with_disabled_text_color).
+  float disabled_text_darken = 0.5f;
 
   // ===== UI Scale =====
   // Controls the size of pixel-based UI elements in Adaptive scaling mode.
@@ -555,11 +622,43 @@ struct Theme {
   // floor is separate and still clamps.
   float min_font_size_warn_720p = 0.f;
 
+  // Auto-fit's floor, at runtime. 0 keeps the compile-time
+  // AFTERHOURS_MIN_FONT_SIZE. With min_font_scales_with_ui_scale the
+  // floor follows ui_scale and text_scale, so a zoomed interface doesn't
+  // keep clamping auto-fit text to an unzoomed minimum -- the floor was
+  // a device-pixel constant in a layout where everything around it
+  // scaled. Off by default: turning it on moves auto-fit text that was
+  // sitting on the floor, and that's an app's call to make.
+  float min_font_size = 0.f;
+  bool min_font_scales_with_ui_scale = false;
+  // Paint the layout violations the log already warns about, as a red stripe
+  // over the part of a child that runs past its parent's content box.
+  //
+  // This lives on the theme rather than beside AFTERHOURS_DEBUG_TEXT_OVERFLOW
+  // because that one is a build flag: switching it on means recompiling the
+  // app, which is no help when a layout looks 12px off in a build someone
+  // else made. The solver's correction is plausible, so the only way anyone
+  // found these was reading thousands of warnings by accident. A field can
+  // ride a debug key, a theme scope, or a settings toggle. Off by default,
+  // and off it draws nothing at all. Text that doesn't fit its own box is
+  // still the compile-time flag's job; this is about a child and its parent.
+  bool show_layout_violations = false;
+  // ===== Overlay scrollbars =====
+  // How long a ScrollbarVisibility::WhileActive bar stays at full strength
+  // after the last scroll, and how long it then takes to leave. The hold is
+  // the one that matters: too short and the bar blinks between the notches of
+  // a slow wheel, which is worse than a bar that never leaves. A fade of zero
+  // makes it disappear the moment the hold ends, which is a legitimate thing
+  // to want and also what instant motion does on its own.
+  float scrollbar_hold_seconds = 0.8f;
+  float scrollbar_fade_seconds = 0.35f;
+
   // ===== Font configuration =====
   // Per-language font configuration
   std::map<translation::Language, FontConfig> language_fonts;
 
   FontSizing font_sizing;
+  FontTiers font_tiers;
 
   // Get font config for a language
   const FontConfig &get_font_config(translation::Language lang) const {
@@ -611,6 +710,10 @@ struct Theme {
     return muted;
   }
 
+  Color disabled_text_variant(Color color) const {
+    return colors::darken(color, std::clamp(disabled_text_darken, 0.0f, 1.0f));
+  }
+
   // Automatically pick the best font color for a given background usage
   // Uses the theme's font/darkfont and picks whichever has better contrast
   Color auto_font_for(Usage background_usage) const {
@@ -629,7 +732,7 @@ struct Theme {
 
   std::bitset<4> rounded_corners = std::bitset<4>().set();
   // A fraction of the short side, so it means a different number of pixels on
-  // every element it lands on. Opt in with with_roundness() when that is what
+  // every element it lands on. Opt in with with_pill() when that is what
   // you want -- a pill, a circle -- and leave the default alone otherwise.
   float roundness = 0.f;
   // Pixels. Wins over roundness everywhere it is set, so a theme can pick one
@@ -662,7 +765,7 @@ struct Theme {
 //     .with_palette({.background = {25, 45, 75}, .primary = {85, 145, 215}})
 //     .with_font("MyFont")
 //     .with_font_sizing({.small = 14, .large = 32})
-//     .with_roundness(0.08f);
+//     .with_corner_radius(8.f);
 class Theme::Builder {
   Theme theme_;
 
@@ -768,6 +871,19 @@ public:
     return *this;
   }
 
+  // Weight, tracking and leading per tier; see FontTiers.
+  Builder &with_font_tiers(FontTiers tiers) {
+    theme_.font_tiers = tiers;
+    return *this;
+  }
+
+  // Auto-fit's floor, optionally following the zoom. See Theme fields.
+  Builder &with_min_font_size(float px, bool scales_with_ui = false) {
+    theme_.min_font_size = std::max(0.f, px);
+    theme_.min_font_scales_with_ui_scale = scales_with_ui;
+    return *this;
+  }
+
   // Corner rounding, in pixels. Clears any fraction, since a theme setting
   // both would just be asking which one wins.
   Builder &with_corner_radius(float px) {
@@ -775,13 +891,15 @@ public:
     theme_.roundness = 0.f;
     return *this;
   }
-  // Corner rounding as a fraction of each widget's short side. Clears any
-  // pixel radius for the same reason.
-  Builder &with_roundness(float r) {
+  // Corner rounding as a fraction of each widget's short side, where 1 is
+  // a capsule. Clears any pixel radius for the same reason.
+  Builder &with_roundness_fraction(float r) {
     theme_.roundness = r;
     theme_.corner_radius.reset();
     return *this;
   }
+  [[deprecated("use with_corner_radius(px) or with_roundness_fraction(r)")]]
+  Builder &with_roundness(float r) { return with_roundness_fraction(r); }
 
   // Tooltip paint for the whole theme. Fields left unset keep resolving
   // the way they did before TooltipStyle existed.
@@ -805,6 +923,10 @@ public:
   // Set disabled element opacity (0.0 = invisible, 1.0 = fully opaque)
   Builder &with_disabled_opacity(float opacity) {
     theme_.disabled_opacity = std::clamp(opacity, 0.0f, 1.0f);
+    return *this;
+  }
+  Builder &with_disabled_text_darken(float factor) {
+    theme_.disabled_text_darken = std::clamp(factor, 0.0f, 1.0f);
     return *this;
   }
 

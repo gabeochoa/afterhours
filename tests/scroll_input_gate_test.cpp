@@ -29,20 +29,34 @@ TEST(input_gates_block_wheel_and_thumb_dragging) {
     return candidate == id;
   });
   HandleScrollInput<ui_test::TestInputAction> wheel;
-  wheel.context = &h.context();
   testing::test_input::detail::test_mode = true;
   testing::input_injector::reset_all();
-  testing::input_injector::set_mouse_wheel(-1, -2);
-  wheel.for_each_with(entity, cmp, scroll, 1.f / 60.f);
+  // Both views offered the same notch, as a frame offers them: the gated
+  // one is not a candidate, so the foreground takes the whole wheel.
+  const auto route = [&] {
+    wheel.once(0.f);
+    wheel.context = &h.context();
+    input::reset_wheel_routing();
+    testing::input_injector::set_mouse_wheel(-1, -2);
+    wheel.for_each_with(entity, cmp, scroll, 1.f / 60.f);
+    wheel.for_each_with(foreground.ent(), foreground.ent().get<UIComponent>(),
+                        front_scroll, 1.f / 60.f);
+    wheel.after(1.f / 60.f);
+  };
+  route();
   CHECK_APPROX(scroll.scroll_target.x, 0);
   CHECK_APPROX(scroll.scroll_target.y, 0);
-  wheel.for_each_with(foreground.ent(), foreground.ent().get<UIComponent>(),
-                      front_scroll, 1.f / 60.f);
   CHECK(front_scroll.scroll_target.x > 0);
   CHECK(front_scroll.scroll_target.y > 0);
   h.context().remove_input_gate("modal");
-  wheel.for_each_with(entity, cmp, scroll, 1.f / 60.f);
-  CHECK(scroll.scroll_target.y > 0);
+  // Ungated, the same notch is somebody's: these two are siblings at one
+  // layer and depth, so the route gives it to one of them and not both.
+  const float front_before = front_scroll.scroll_target.y;
+  route();
+  CHECK(scroll.scroll_target.y > 0 ||
+        front_scroll.scroll_target.y > front_before);
+  CHECK(!(scroll.scroll_target.y > 0 &&
+          front_scroll.scroll_target.y > front_before));
   testing::input_injector::reset_all();
   testing::test_input::detail::test_mode = false;
   scroll.scroll_offset = scroll.scroll_target = {0, 0};
@@ -69,6 +83,80 @@ TEST(input_gates_block_wheel_and_thumb_dragging) {
   drag.for_each_with(entity, cmp, scroll, 0);
   CHECK(!scroll.dragging_scrollbar);
   CHECK_APPROX(scroll.scroll_offset.y, 0);
+}
+
+TEST(an_inert_or_ignored_scroll_view_takes_no_wheel_or_thumb) {
+  // ResolveHitTarget honoured the opt-outs from the start. The wheel and
+  // the scrollbar read the pointer themselves and didn't, so a screen
+  // fading out under an inert panel still scrolled.
+  ui_test::ImmTestHarness h;
+  const auto build = [&](bool inert, bool ignore) {
+    h.begin_frame();
+    auto panel = div(h.context(), mk(h.root(), 0),
+                     ComponentConfig{}
+                         .with_size({pixels(300), pixels(140)})
+                         .with_absolute_position(0, 0)
+                         .with_inert(inert));
+    auto view = div(h.context(), mk(panel.ent(), 0),
+                    ComponentConfig{}
+                        .with_size({pixels(200), pixels(100)})
+                        .with_overflow(Overflow::Scroll, Axis::Y)
+                        .with_ignore_pointer_events(ignore));
+    h.layout_only();
+    auto &scroll = view.ent().get<HasScrollView>();
+    scroll.content_size = {200, 500};
+    scroll.viewport_size = {200, 100};
+    scroll.scroll_offset = scroll.scroll_target = {0, 0};
+    scroll.dragging_scrollbar = false;
+    const auto rect = view.ent().get<UIComponent>().rect();
+    h.context().mouse.pos = {rect.x + 50, rect.y + 50};
+    return view.ent().id;
+  };
+  const auto wheel = [&](EntityID id) {
+    Entity &e = UICollectionHolder::getEntityForIDEnforce(id);
+    HandleScrollInput<ui_test::TestInputAction> sys;
+    sys.once(0.f);
+    sys.context = &h.context();
+    testing::test_input::detail::test_mode = true;
+    testing::input_injector::reset_all();
+    input::reset_wheel_routing();
+    testing::input_injector::set_mouse_wheel(0, -2);
+    sys.for_each_with(e, e.get<UIComponent>(), e.get<HasScrollView>(),
+                      1.f / 60.f);
+    // The wheel is routed in after(), once every candidate is known.
+    sys.after(1.f / 60.f);
+    testing::input_injector::reset_all();
+    testing::test_input::detail::test_mode = false;
+    return e.get<HasScrollView>().scroll_target.y;
+  };
+  const auto grab_thumb = [&](EntityID id) {
+    Entity &e = UICollectionHolder::getEntityForIDEnforce(id);
+    auto &cmp = e.get<UIComponent>();
+    auto &scroll = e.get<HasScrollView>();
+    const auto metrics = scrollbar_metrics(scroll, cmp.resolved_scaling_mode,
+                                           h.context().screen_height);
+    const auto g = scrollbar_geometry(scroll, cmp.rect(), true,
+                                      metrics.thickness, metrics.min_thumb);
+    h.context().mouse.pos = {g.thumb.x + g.thumb.width / 2,
+                             g.thumb.y + g.thumb.height / 2};
+    h.context().mouse.just_pressed = true;
+    h.context().mouse.left_down = true;
+    HandleScrollbarDrag<ui_test::TestInputAction> drag;
+    drag.context = &h.context();
+    drag.for_each_with(e, cmp, scroll, 0.f);
+    h.context().mouse.just_pressed = false;
+    h.context().mouse.left_down = false;
+    return scroll.dragging_scrollbar;
+  };
+
+  CHECK_APPROX(wheel(build(true, false)), 0.f);
+  CHECK(!grab_thumb(build(true, false)));
+  CHECK_APPROX(wheel(build(false, true)), 0.f);
+  CHECK(!grab_thumb(build(false, true)));
+  // The same geometry without an opt-out scrolls and drags, so the checks
+  // above measure the flag and not the layout.
+  CHECK(wheel(build(false, false)) > 0.f);
+  CHECK(grab_thumb(build(false, false)));
 }
 
 int main() { return ui_test::run_registered_tests("scroll input gates"); }
