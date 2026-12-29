@@ -857,19 +857,7 @@ class E2ERunner {
 
         if (timed_out_)
             log_warn("[TIMEOUT] after {:.2f} seconds", elapsed_time_);
-        for (const auto &r : results()) {
-            if (r.passed && !r.expected_to_pass)
-                log_info("[PASS] {} (expected failure, {} error{})", r.name,
-                         r.error_count, r.error_count == 1 ? "" : "s");
-            else if (r.passed)
-                log_info("[PASS] {}", r.name);
-            else if (!load_failed_ && !r.expected_to_pass &&
-                     r.error_count == 0)
-                log_warn("[FAIL] {}: expected to fail, but it passed", r.name);
-            else
-                log_warn("[FAIL] {} ({} error{})", r.name, r.error_count,
-                         r.error_count == 1 ? "" : "s");
-        }
+        for (const auto &r : results()) log_verdict(r, load_failed_);
         log_info("E2E finished in {:.2f} seconds", elapsed_time_);
     }
 
@@ -891,6 +879,19 @@ class E2ERunner {
     void printResults() const { print_results(); }
 
    private:
+    static void log_verdict(const ScriptResult &r, bool load_failed = false) {
+        if (r.passed && !r.expected_to_pass)
+            log_info("[PASS] {} (expected failure, {} error{})", r.name,
+                     r.error_count, r.error_count == 1 ? "" : "s");
+        else if (r.passed)
+            log_info("[PASS] {}", r.name);
+        else if (!load_failed && !r.expected_to_pass && r.error_count == 0)
+            log_warn("[FAIL] {}: expected to fail, but it passed", r.name);
+        else
+            log_warn("[FAIL] {} ({} error{})", r.name, r.error_count,
+                     r.error_count == 1 ? "" : "s");
+    }
+
     void dispatch_command(const ParsedCommand &cmd) {
         last_dispatched_line = cmd.line_number;
         wall_deadline.reset();
@@ -1126,17 +1127,7 @@ class E2ERunner {
 
         result.passed = (result.expected_to_pass == actually_passed);
 
-        if (result.passed && !result.expected_to_pass) {
-            log_info("[PASS] {} (expected failure, {} error{})", result.name,
-                     result.error_count,
-                     result.error_count == 1 ? "" : "s");
-        } else if (result.passed) {
-            log_info("[PASS] {}", result.name);
-        } else if (!result.expected_to_pass && result.error_count == 0) {
-            log_warn("[FAIL] {}: expected to fail, but it passed", result.name);
-        } else {
-            log_warn("[FAIL] {}", result.name);
-        }
+        log_verdict(result);
     }
 
     std::vector<ParsedCommand> commands_;
