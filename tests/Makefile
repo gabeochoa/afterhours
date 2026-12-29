@@ -169,11 +169,13 @@ ALL_TESTS := \
 	settings_comment_test \
 	storage_codec_test \
 	settings_path_test \
+	files_web_storage_test \
 	settings_table_test \
 	files_test_roots_test \
 	files_e2e_temp_roots_test \
 	files_e2e_tmpdir_env_test \
 	clipboard_test \
+	clipboard_web_sim_test \
 	native_dialogs_test \
 	native_dialogs_async_test \
 	input_binding_codec_test \
@@ -189,6 +191,7 @@ ALL_TESTS := \
 	input_remap_test \
 	input_axis_edge_test \
 	input_overlay_test \
+	input_headless_guard_test \
 	file_watcher_test \
 	render_capture_test \
 	presented_frame_test \
@@ -486,6 +489,7 @@ lighting_zones_test \
 	text_input_test \
 	text_input_on_submit_test \
 	toast_test \
+	widget_debug_names_test \
 	text_wrap_test \
 	inline_objects_test \
 	label_word_wrap_test \
@@ -578,6 +582,7 @@ RAYLIB_TESTS := \
 	gradient_line_pixel_test \
 	text_visibility_test \
 	image_tint_test \
+	widget_debug_names_test \
 	scroll_input_gate_test \
 	middle_click_test \
 	wheel_input_test \
@@ -594,6 +599,7 @@ RAYLIB_TESTS := \
 	mouse_press_edge_test \
 	input_axis_edge_test \
 	input_overlay_test \
+	input_headless_guard_test \
 	render_capture_test \
 	texture_rgba_io_test \
 	presented_frame_test \
@@ -717,6 +723,12 @@ $(RAYLIB_BINS): LDFLAGS_T  = $(LDFLAGS_RAYLIB)
 
 $(OUT)/crash_handler_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__
 $(OUT)/crash_handler_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
+$(OUT)/clipboard_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__ -DAFTERHOURS_TEST_ROOT=\"$(AFTERHOURS_ROOT)\"
+$(OUT)/clipboard_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
+$(OUT)/clipboard_web_sim_test: web_sim/emscripten.h web_sim/clipboard_js_probe.mjs
+$(OUT)/files_web_storage_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__ -DAFTERHOURS_TEST_ROOT=\"$(AFTERHOURS_ROOT)\"
+$(OUT)/files_web_storage_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
+$(OUT)/files_web_storage_test: ../src/plugins/files.cpp ../src/plugins/settings.cpp $(OUT)/yyjson.o web_sim/emscripten.h web_sim/local_storage_js_probe.mjs
 
 # Shift+Enter is a raw is_key_down check, and the key injector is only wired in
 # behind this macro. Without it the backend is asked directly and answers false
@@ -739,6 +751,7 @@ $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/wheel_delta_kind_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test $(OUT)/input_activity_snapshot_test $(OUT)/e2e_gamepad_test $(OUT)/form_binding_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/input_headless_guard_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/e2e_right_hold_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/e2e_script_info_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
 
