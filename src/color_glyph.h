@@ -4,13 +4,13 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "byte_cache.h"
 #include "font_coverage.h"
 
 namespace afterhours::color_glyph {
@@ -243,7 +243,7 @@ namespace detail {
 struct State {
   Provider provider;
   std::vector<Page> pages;
-  std::map<std::string, std::optional<Glyph>> cache; // refusals too
+  ByteCache<std::string, std::optional<Glyph>> cache; // refusals too
   std::uint64_t generation = 0;
 };
 
@@ -315,9 +315,8 @@ inline const Glyph *glyph_for(std::string_view cluster, float em_px) {
   std::string key(cluster);
   key.push_back('\0');
   key.append(std::to_string(em));
-  const auto found = s.cache.find(key);
-  if (found != s.cache.end())
-    return found->second ? &*found->second : nullptr;
+  if (const std::optional<Glyph> *found = s.cache.get(key))
+    return *found ? &**found : nullptr;
 
   std::optional<Glyph> glyph;
   if (const std::optional<Raster> raster =
@@ -328,8 +327,9 @@ inline const Glyph *glyph_for(std::string_view cluster, float em_px) {
                       static_cast<float>(em)};
     }
   }
-  const auto it = s.cache.emplace(std::move(key), glyph).first;
-  return it->second ? &*it->second : nullptr;
+  s.cache.put(key, glyph);
+  const std::optional<Glyph> *kept = s.cache.get(key);
+  return kept && *kept ? &**kept : nullptr;
 }
 
 } // namespace afterhours::color_glyph
