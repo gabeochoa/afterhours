@@ -6,6 +6,22 @@
 
 namespace afterhours {
 
+// Always runs one step when there is one, even on a zero budget, then stops
+// once the budget is spent. The queue stays with the caller, because some
+// queues reorder or drop named work between pumps.
+template <typename Empty, typename RunOne, typename Clock>
+size_t pump_within_budget(double budget_ms, Clock &&now_ms, Empty &&empty,
+                          RunOne &&run_one) {
+  if (empty()) return 0;
+  const double start = now_ms();
+  size_t ran = 0;
+  do {
+    run_one();
+    ++ran;
+  } while (!empty() && now_ms() - start < budget_ms);
+  return ran;
+}
+
 struct IncrementalLoader {
   using Step = std::function<void()>;
   using ClockFn = std::function<double()>;
@@ -32,14 +48,10 @@ struct IncrementalLoader {
   }
 
   size_t pump_time(double budget_ms, const ClockFn &now_ms) {
-    if (steps.empty() || !now_ms) return 0;
-    const double start = now_ms();
-    size_t ran = 0;
-    do {
-      run_one();
-      ++ran;
-    } while (!steps.empty() && now_ms() - start < budget_ms);
-    return ran;
+    if (!now_ms) return 0;
+    return pump_within_budget(budget_ms, now_ms,
+                              [this] { return steps.empty(); },
+                              [this] { run_one(); });
   }
 
  private:
