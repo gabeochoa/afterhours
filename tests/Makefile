@@ -408,6 +408,8 @@ lighting_zones_test \
 	pagination_test \
 	random_engine_test \
 	uuid_test \
+	telemetry_transport_test \
+	telemetry_web_sim_test \
 	math_noise_helpers_test \
 	render_order_test \
 	draw_over_test \
@@ -704,6 +706,9 @@ $(RAYLIB_BINS): LDFLAGS_T  = $(LDFLAGS_RAYLIB)
 
 $(OUT)/crash_handler_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__
 $(OUT)/crash_handler_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
+# Absolute probe paths: the binary runs from wherever make was called.
+$(OUT)/telemetry_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__ -DAFTERHOURS_TELEMETRY_HEADER='"$(AFTERHOURS_ROOT)/src/plugins/telemetry_transport.h"' -DAFTERHOURS_TELEMETRY_PROBE='"$(CURDIR)/web_sim/telemetry_js_probe.mjs"'
+$(OUT)/telemetry_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
 
 # Shift+Enter is a raw is_key_down check, and the key injector is only wired in
 # behind this macro. Without it the backend is asked directly and answers false
@@ -763,6 +768,8 @@ $(OUT)/spatial_voice_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/audio_stream_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/audio_stream_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/json_test: $(YYJSON_OBJ)
+$(OUT)/telemetry_transport_test: $(YYJSON_OBJ)
+$(OUT)/telemetry_web_sim_test: $(YYJSON_OBJ) web_sim/telemetry_js_probe.mjs web_sim/emscripten/emscripten.h
 $(OUT)/mcp_server_test: $(YYJSON_OBJ)
 $(OUT)/settings_comment_test: $(YYJSON_OBJ)
 $(OUT)/settings_table_test: $(YYJSON_OBJ)
