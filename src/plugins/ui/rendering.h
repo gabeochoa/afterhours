@@ -2992,8 +2992,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         entity, draw_rect, effective_opacity,
         [&](Vector2Type from, Vector2Type to, float thickness, Color color) {
           const Vector2Type pivot{world_center_x, world_center_y};
-          buffer.add_line(detail::rotate_point_around(from, pivot, rotation),
-                          detail::rotate_point_around(to, pivot, rotation),
+          buffer.add_line(rect::rotate_point_around(from, pivot, rotation),
+                          rect::rotate_point_around(to, pivot, rotation),
                           thickness, color, layer, entity.id);
         });
 
@@ -3083,8 +3083,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                            effective_opacity,
                            [&](Vector2Type start, Vector2Type end, float thickness, Color color) {
         const Vector2Type pivot{world_center_x, world_center_y};
-        buffer.add_line(detail::rotate_point_around(start, pivot, rotation),
-                        detail::rotate_point_around(end, pivot, rotation),
+        buffer.add_line(rect::rotate_point_around(start, pivot, rotation),
+                        rect::rotate_point_around(end, pivot, rotation),
                         thickness, color, layer, entity.id);
       });
     } else if (entity.has<HasLabel>()) {

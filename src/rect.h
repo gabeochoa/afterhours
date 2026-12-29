@@ -23,6 +23,7 @@
 // bezel uses pad: it is inside the frame.
 
 #include <algorithm>
+#include <cmath>
 
 #include "developer.h"
 
@@ -193,6 +194,16 @@ inline RectangleType with_pos(RectangleType r, float x, float y) {
 }
 inline RectangleType offset(RectangleType r, float dx, float dy) {
   return RectangleType{r.x + dx, r.y + dy, r.width, r.height};
+}
+
+inline Vector2Type rotate_point_around(Vector2Type p, Vector2Type pivot,
+                                       float deg) {
+  if (deg == 0.f)
+    return p;
+  const float rad = deg * DEG2RAD;
+  const float c = std::cos(rad), s = std::sin(rad);
+  const float dx = p.x - pivot.x, dy = p.y - pivot.y;
+  return {pivot.x + dx * c - dy * s, pivot.y + dx * s + dy * c};
 }
 
 inline Vector2Type center(RectangleType r) {
