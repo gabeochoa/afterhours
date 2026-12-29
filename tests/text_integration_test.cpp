@@ -170,7 +170,7 @@ TEST(text_rects_follow_a_scaled_labels_type) {
   CHECK(rects.size() == 2);
   if (rects.size() != 2)
     return;
-  check_near(rects[0].width, 41.f, "scaled glyphs");
+  check_near(rects[0].width, 42.f, "scaled glyphs");
   check_near(rects[0].height, 50.f, "scaled row");
   check_near(rects[1].y - rects[0].y, 50.f, "rows stack at the scaled pin");
 }

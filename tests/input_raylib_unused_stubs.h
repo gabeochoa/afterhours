@@ -43,6 +43,8 @@ inline int GetScreenHeight() { return 0; }
 inline Vector2 GetWindowScaleDPI() { return {1.f, 1.f}; }
 inline void BeginTextureMode(RenderTexture2D) {}
 inline void EndTextureMode() {}
+inline void BeginMode2D(Camera2D) {}
+inline void EndMode2D() {}
 inline void SetTargetFPS(int) {}
 inline float GetFrameTime() { return 0.f; }
 inline void SetConfigFlags(unsigned int) {}
@@ -79,5 +81,24 @@ inline void rlglInit(int, int) {}
 inline void rlglClose() {}
 inline void rlLoadExtensions(void *) {}
 inline void rlDrawRenderBatchActive() {}
+inline bool IsWindowState(unsigned int) { return false; }
+inline void SetWindowSize(int, int) {}
+inline int GetRenderWidth() { return 800; }
+inline int GetRenderHeight() { return 600; }
+inline Texture2D LoadTextureFromImage(Image) { return {}; }
+inline void GenTextureMipmaps(Texture2D *) {}
+inline void SetTextureFilter(Texture2D, int) {}
+inline Font GetFontDefault() { return {}; }
+inline Font LoadFontFromMemory(const char *, const unsigned char *, int, int,
+                               int *, int) { return {}; }
+inline GlyphInfo *LoadFontData(const unsigned char *, int, int, int *, int,
+                               int) { return nullptr; }
+inline Image GenImageFontAtlas(const GlyphInfo *, Rectangle **, int, int,
+                               int, int) { return {}; }
+inline void rlPushMatrix() {}
+inline void rlPopMatrix() {}
+inline void rlMultMatrixf(const float *) {}
+inline Matrix rlGetMatrixModelview() { return {}; }
+inline Matrix rlGetMatrixTransform() { return {}; }
 
 } // namespace raylib

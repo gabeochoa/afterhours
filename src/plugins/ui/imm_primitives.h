@@ -76,25 +76,27 @@ inline HasTray &init_widget_tray(Entity &entity, bool disabled) {
 
 // The one icon sizing and placement path, shared by button, div, label,
 // sprite and image so a tab does not have to be a button to carry an icon.
-inline Vector2Type icon_size_px(const ComponentConfig &config) {
+inline Vector2Type icon_size_px(const ComponentConfig &config,
+                                std::optional<ScalingMode> mode = std::nullopt) {
   // A drawn icon has no atlas cell, so it starts square at 16px and the
   // fit below scales it like a texture's.
   float icon_w = config.icon_source_rect ? config.icon_source_rect->width : 16.f;
   float icon_h =
       config.icon_source_rect ? config.icon_source_rect->height : 16.f;
-  float screen_height = 720.f;
-  if (auto *pcr = EntityHelper::get_singleton_cmp<
-          window_manager::ProvidesCurrentResolution>()) {
-    screen_height = static_cast<float>(pcr->current_resolution.height);
-  }
+  // Logical, because the child below is handed pixels() and layout scales
+  // those itself. The mode still matters for design units.
+  const float screen_h = measure_screen_dim(Axis::Y);
+  const ScalingMode scaling = mode.value_or(
+      config.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode));
+  const auto icon_px = [&](const Size &size) {
+    return resolve_to_logical_pixels(size, screen_h, scaling, screen_h,
+                                     measure_screen_dim(Axis::X));
+  };
   if (config.icon_size.has_value()) {
-    icon_w = resolve_to_pixels(config.icon_size->x_axis, screen_height);
-    icon_h = resolve_to_pixels(config.icon_size->y_axis, screen_height);
-  } else if ((config.size.y_axis.dim == Dim::Pixels ||
-              config.size.y_axis.dim == Dim::ScreenPercent) &&
-             icon_h > 0.f) {
-    const float fit =
-        resolve_to_pixels(config.size.y_axis, screen_height) * 0.6f;
+    icon_w = icon_px(config.icon_size->x_axis);
+    icon_h = icon_px(config.icon_size->y_axis);
+  } else if (resolves_without_tree(config.size.y_axis.dim) && icon_h > 0.f) {
+    const float fit = icon_px(config.size.y_axis) * 0.6f;
     icon_w *= fit / icon_h;
     icon_h = fit;
   }
@@ -123,7 +125,7 @@ inline void add_icon_child(HasUIContext auto &ctx, Entity &entity,
     if (drawn_alone)
       entity.get<UIComponent>().align_items = AlignItems::Center;
   }
-  const Vector2Type size = icon_size_px(config);
+  const Vector2Type size = icon_size_px(config, entity.get<UIComponent>().resolved_scaling_mode);
   ComponentConfig icon_config =
       ComponentConfig{}
           .with_size(ComponentSize{pixels(size.x), pixels(size.y)})

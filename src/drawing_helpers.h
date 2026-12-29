@@ -5,6 +5,8 @@
 #include <array>
 #include <bitset>
 #include <cmath>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -13,7 +15,14 @@
 #include "config.h"
 
 // Rect geometry lives beside the draw calls that consume it.
+#include "corner_geometry.h"
+#include "path.h"
 #include "rect.h"
+
+// Chord counts for curves, shared by the backends and readable by callers
+// tessellating their own arcs. Included here as well as in the backend
+// headers so the none and PSX backends, which draw no curves, still expose it.
+#include "arc_segments.h"
 
 #ifdef AFTER_HOURS_USE_RAYLIB
 #include "backends/raylib/drawing_helpers.h"
@@ -31,6 +40,35 @@
 #endif
 
 namespace afterhours {
+
+// Upload a declared uniform block (shader_source.h) or one named float,
+// where the backend has shaders at all. The none and PSX backends have no
+// program to upload to, so these say false and do nothing -- a widget
+// carrying an element shader still draws its ordinary colours there,
+// rather than logging once per element per frame.
+inline bool apply_shader_uniforms(graphics::ShaderType &shader,
+                                  const void *data, std::size_t size) {
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  return data && size && graphics::set_shader_uniforms(shader, data, size);
+#else
+  (void)shader; (void)data; (void)size;
+  return false;
+#endif
+}
+inline bool set_shader_float(graphics::ShaderType &shader, const char *name,
+                             float value) {
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  if (!name || !*name) return false;
+  const int loc = graphics::get_shader_location(shader, name);
+  if (loc < 0) return false;
+  graphics::set_shader_value(shader, loc, &value,
+                             graphics::SHADER_UNIFORM_FLOAT);
+  return true;
+#else
+  (void)shader; (void)name; (void)value;
+  return false;
+#endif
+}
 
 // Text layout for raw (non-UI) drawing. Anchors: centered takes the text
 // centre, right-aligned takes the text's right edge, with_shadow takes the
@@ -73,21 +111,80 @@ inline void draw_text_with_shadow(const Font font, const char *text,
   draw_text_ex(font, text, Vector2Type{x, y}, size, spacing, color);
 }
 
-// Rounded rects sized in pixels, not in `with_roundness` fractions of the
-// short side: the same `px` radius on a row and on a panel. `roundness` in
-// the backend calls is a fraction of half the short side, and the default
-// corner mask is empty (a square fill that silently discards the radius),
-// so these convert and always pass the all-corners mask.
+// Rounded rects whose corner is a radius in pixels, not a fraction. The
+// backend `roundness` is a fraction of HALF the short side, so a capsule is
+// 1 rather than a half and a 6px corner on a 22px track is 12/22 --
+// arithmetic that is correct only while the track stays 22px, and wrong in a
+// way that still looks like a rounded rectangle. These take the radius the
+// token already states; the fraction spellings stay for callers who mean a
+// proportion.
+//
+// `roundness_for_px` capped its answer at 0.5 until now, which is a quarter
+// of the short side: the pixel helpers that existed could not draw a capsule
+// at all, and a 6px corner on a 22px track came out 5.5px. Anything drawn
+// through them at more than a quarter of its short side gets rounder here,
+// by the amount it was always asking for.
 inline float roundness_for_px(const RectangleType rect, const float px) {
   const float s = std::min(rect.width, rect.height);
-  return s <= 0.f ? 0.f : std::min(0.5f, px * 2.f / s);
+  if (!(s > 0.f) || !(px > 0.f))
+    return 0.f;
+  return std::min(1.f, px * 2.f / s);
 }
 
+inline void draw_rectangle_rounded_radius(
+    const RectangleType rect, const float radius_px, const Color color,
+    const int segments = 8,
+    const std::bitset<4> corners = std::bitset<4>().set()) {
+  draw_rectangle_rounded(rect, roundness_for_px(rect, radius_px), segments,
+                         color, corners);
+}
+
+// The outline of the same shape. A partial corner mask has no thick backend
+// call -- `draw_rectangle_rounded_lines_ex` rounds every corner -- so a thick
+// partial outline walks inward a pixel at a time, shrinking the radius with
+// the rect so the inner edge stays concentric. Thickness rounds to whole
+// pixels on that path, the way sokol's lines_ex already does.
+inline void draw_rectangle_rounded_lines_radius(
+    const RectangleType rect, const float radius_px, const float thickness,
+    const Color color, const int segments = 8,
+    const std::bitset<4> corners = std::bitset<4>().set()) {
+  if (!(thickness > 0.f))
+    return;
+  if (corners.all()) {
+    draw_rectangle_rounded_lines_ex(rect, roundness_for_px(rect, radius_px),
+                                    segments, thickness, color);
+    return;
+  }
+  const int layers = std::max(1, static_cast<int>(std::round(thickness)));
+  for (int i = 0; i < layers; ++i) {
+    const float inset = static_cast<float>(i);
+    const RectangleType r{rect.x + inset, rect.y + inset,
+                          rect.width - 2.f * inset,
+                          rect.height - 2.f * inset};
+    if (!(r.width > 0.f) || !(r.height > 0.f))
+      break;
+    draw_rectangle_rounded_lines(
+        r, roundness_for_px(r, std::max(0.f, radius_px - inset)), segments,
+        color, corners);
+  }
+}
+
+// Rotation in degrees, clockwise, about the rect's centre -- the rotated
+// backend call's own convention, with the radius resolved against the
+// unrotated rect, which is the shape being turned.
+inline void draw_rectangle_rounded_rotated_radius(
+    const RectangleType rect, const float radius_px, const Color color,
+    const float rotation, const int segments = 8,
+    const std::bitset<4> corners = std::bitset<4>().set()) {
+  draw_rectangle_rounded_rotated(rect, roundness_for_px(rect, radius_px),
+                                 segments, color, corners, rotation);
+}
+
+// The earlier pixel spellings, kept: they are the all-corners cases above.
 inline void draw_rectangle_rounded_px(const RectangleType rect,
                                         const float px, const Color color,
                                         const int segments = 8) {
-  draw_rectangle_rounded(rect, roundness_for_px(rect, px), segments, color,
-                         std::bitset<4>().set());
+  draw_rectangle_rounded_radius(rect, px, color, segments);
 }
 
 inline void draw_rectangle_rounded_lines_px(const RectangleType rect,
@@ -95,8 +192,7 @@ inline void draw_rectangle_rounded_lines_px(const RectangleType rect,
                                               const float thickness,
                                               const Color color,
                                               const int segments = 8) {
-  draw_rectangle_rounded_lines_ex(rect, roundness_for_px(rect, px), segments,
-                                  thickness, color);
+  draw_rectangle_rounded_lines_radius(rect, px, thickness, color, segments);
 }
 
 // One stop of a linear gradient. `position` runs 0..1 along the gradient
@@ -195,6 +291,17 @@ inline GradientPolygon rounded_gradient_polygon(RectangleType rect,
   return polygon;
 }
 
+inline GradientPolygon rounded_gradient_polygon(RectangleType rect,
+                                                CornerShape shape,
+                                                int segments) {
+  const RoundedOutline outline = rounded_outline(rect, shape, segments);
+  GradientPolygon polygon;
+  for (size_t i = 0; i < outline.count; ++i)
+    polygon.push(outline.points[i]);
+  polygon.finish();
+  return polygon;
+}
+
 // Sutherland-Hodgman against one slab of the gradient axis. This is what
 // makes interior stops exact: colour is only linear between two stops, so
 // a triangle crossing a stop would smear the kink across itself and the
@@ -229,6 +336,9 @@ inline GradientPolygon clip_gradient_slab(const GradientPolygon &polygon,
   return current;
 }
 
+inline void paint_gradient_polygon(RectangleType, const GradientPolygon &,
+                                   std::span<const GradientStop>, bool);
+
 // `stops` is normalized: at least two, in order, covering 0..1.
 inline void draw_rounded_gradient_stops(RectangleType rect, float roundness,
                                         int segments, std::bitset<4> corners,
@@ -254,8 +364,15 @@ inline void draw_rounded_gradient_stops(RectangleType rect, float roundness,
   }
   if (!(rect.width > 0.f) || !(rect.height > 0.f))
     return;
-  const GradientPolygon polygon =
-      rounded_gradient_polygon(rect, roundness, segments, corners);
+  paint_gradient_polygon(
+      rect, rounded_gradient_polygon(rect, roundness, segments, corners),
+      stops, horizontal);
+}
+
+inline void paint_gradient_polygon(RectangleType rect,
+                                   const GradientPolygon &polygon,
+                                   std::span<const GradientStop> stops,
+                                   bool horizontal) {
   if (polygon.count < 3)
     return;
   const float origin = horizontal ? rect.x : rect.y;
@@ -323,6 +440,219 @@ inline void draw_rectangle_rounded_gradient(const RectangleType rect,
                                           GradientStop{1.f, to}};
   detail::draw_rounded_gradient_stops(rect, roundness, segments, corners,
                                       stops, horizontal);
+}
+
+// A radial fill and the vignette built on it: one tessellated mesh with a
+// colour per vertex, not ten translucent ellipses banding over art.
+// `inner`/`outer` are elliptical radii as fractions of the half-size, so
+// inner 0.55 leaves the middle alone and the corners (1.41) take the full
+// colour. Smoothstepped between them.
+inline void draw_radial_fill(const RectangleType rect, const Color centre,
+                             const Color edge, const float inner = 0.f,
+                             const float outer = 1.f, const int cells = 24) {
+  if (!(rect.width > 0.f) || !(rect.height > 0.f) || cells < 1)
+    return;
+  const float cx = rect.x + rect.width / 2.f, cy = rect.y + rect.height / 2.f;
+  auto colour_at = [&](float x, float y) {
+    const float dx = (x - cx) / (rect.width / 2.f);
+    const float dy = (y - cy) / (rect.height / 2.f);
+    const float d = std::sqrt(dx * dx + dy * dy);
+    float t = outer > inner ? (d - inner) / (outer - inner) : 1.f;
+    t = std::clamp(t, 0.f, 1.f);
+    return gradient_lerp(centre, edge, t * t * (3.f - 2.f * t));
+  };
+  std::vector<Vector2Type> points;
+  std::vector<Color> colours;
+  points.reserve(size_t(cells) * cells * 6);
+  colours.reserve(size_t(cells) * cells * 6);
+  for (int j = 0; j < cells; ++j)
+    for (int i = 0; i < cells; ++i) {
+      const float x0 = rect.x + rect.width * i / cells;
+      const float x1 = rect.x + rect.width * (i + 1) / cells;
+      const float y0 = rect.y + rect.height * j / cells;
+      const float y1 = rect.y + rect.height * (j + 1) / cells;
+      for (Vector2Type p : {Vector2Type{x0, y0}, {x1, y0}, {x1, y1},
+                            {x0, y0}, {x1, y1}, {x0, y1}}) {
+        points.push_back(p);
+        colours.push_back(colour_at(p.x, p.y));
+      }
+    }
+  detail::draw_vertex_colored_triangles(points.data(), colours.data(), points.size());
+}
+
+inline void draw_vignette(const RectangleType rect,
+                          const Color color = Color{0, 0, 0, 180},
+                          const float inner = 0.55f,
+                          const float outer = 1.35f) {
+  Color clear = color;
+  clear.a = 0;
+  draw_radial_fill(rect, clear, color, inner, outer);
+}
+
+namespace detail {
+inline std::string corner_detail(CornerShape shape, int segments) {
+  return "radii=" + std::to_string(shape.radii.tl) + "," +
+         std::to_string(shape.radii.tr) + "," + std::to_string(shape.radii.br) +
+         "," + std::to_string(shape.radii.bl) + ";curve=" +
+         (shape.curve == CornerCurve::Continuous ? "continuous" : "circular") +
+         ";segments=" + std::to_string(segments);
+}
+
+// The triangles between two outlines, with the border ring's own ownership
+// rules: a lone edge owns the full arc at both of its ends. `only_edge` is a
+// BorderEdge value, or -1 for the whole ring.
+template <typename Emit>
+void for_each_rounded_ring_triangle(const RoundedOutline &outer,
+                                    const RoundedOutline &inner,
+                                    int only_edge, Emit &&emit) {
+  if (outer.count == 0 || outer.count != inner.count)
+    return;
+  const auto draws = [only_edge](int side) {
+    return only_edge < 0 || only_edge == 4 || only_edge == side;
+  };
+  const int per_corner = outer.steps + 1;
+  const auto join = [&](size_t a, size_t b) {
+    emit(outer.points[a], inner.points[a], outer.points[b]);
+    emit(outer.points[b], inner.points[a], inner.points[b]);
+  };
+  for (size_t i = 1; i < outer.count; ++i) {
+    const int corner = static_cast<int>(i) / per_corner;
+    const int step = static_cast<int>(i) % per_corner;
+    if (draws(corner) || (step > 0 && draws((corner + 1) % 4)))
+      join(i - 1, i);
+  }
+  if (draws(0))
+    join(outer.count - 1, 0);
+}
+
+inline RoundedOutline inner_outline(RectangleType rect, CornerShape shape,
+                                    int segments, float thickness,
+                                    int only_edge = -1) {
+  const float width =
+      std::min(thickness, std::min(rect.width, rect.height) * .5f);
+  RoundedOutline inner = rounded_outline(
+      {rect.x + width, rect.y + width, rect.width - width * 2.f,
+       rect.height - width * 2.f},
+      CornerShape{shape.radii.offset(-width), shape.curve}, segments);
+  // A lone stroke at a square end extends to the edge instead of leaving
+  // half of a miter unpainted, the fix the scalar border already carries.
+  if (only_edge >= 0 && only_edge < 4) {
+    const RoundedOutline outer = rounded_outline(rect, shape, segments);
+    const std::array<float, 4> radii{outer.radii.tr, outer.radii.br,
+                                     outer.radii.bl, outer.radii.tl};
+    const int per_corner = inner.steps + 1;
+    for (int corner = 0; corner < 4; ++corner) {
+      if (radii[corner] > 0.f)
+        continue;
+      for (int i = 0; i < per_corner; ++i) {
+        const size_t at = static_cast<size_t>(corner * per_corner + i);
+        if (only_edge == 0 || only_edge == 2)
+          inner.points[at].x = outer.points[at].x;
+        else
+          inner.points[at].y = outer.points[at].y;
+      }
+    }
+  }
+  return inner;
+}
+} // namespace detail
+
+// A rect whose corners are four radii and a curve (src/corner_geometry.h).
+// The fan is from the centre: the shape is convex and the centre is inside
+// it, so it tiles without overlap, which matters for a translucent shadow.
+// Raylib's DrawRectangleCustom is not an option here -- its filler strips
+// size themselves from one corner while assuming the neighbour matches, so
+// unequal radii leave holes, and its overlapping strips double-blend.
+inline void draw_rectangle_corners(const RectangleType rect, CornerShape shape,
+                                   const int segments, const Color color) {
+  if (capture::enabled()) {
+    const std::string text = detail::corner_detail(shape, segments);
+    capture::record("rectangle_rounded", rect, color, text.c_str());
+  } else {
+    capture::record("rectangle_rounded", rect, color);
+  }
+  if (!(rect.width > 0.f) || !(rect.height > 0.f) || color.a == 0)
+    return;
+  const RoundedOutline outline = rounded_outline(rect, shape, segments);
+  const Vector2Type centre{rect.x + rect.width * .5f,
+                           rect.y + rect.height * .5f};
+  std::array<Vector2Type, 3 * 260> points{};
+  std::array<Color, 3 * 260> colors{};
+  size_t count = 0;
+  for (size_t i = 0; i < outline.count; ++i) {
+    const Vector2Type a = outline.points[i];
+    const Vector2Type b = outline.points[(i + 1) % outline.count];
+    if (a.x == b.x && a.y == b.y)
+      continue;
+    for (Vector2Type p : {centre, a, b}) {
+      points[count] = p;
+      colors[count++] = color;
+    }
+  }
+  detail::draw_vertex_colored_triangles(points.data(), colors.data(), count);
+}
+
+// A one-pixel ring inside the rect, deterministic across backends where a
+// line strip is not.
+inline void draw_rectangle_corners_lines(const RectangleType rect,
+                                         CornerShape shape,
+                                         const int segments,
+                                         const Color color) {
+  if (capture::enabled()) {
+    const std::string text = detail::corner_detail(shape, segments);
+    capture::record("rectangle_rounded_lines", rect, color, text.c_str());
+  } else {
+    capture::record("rectangle_rounded_lines", rect, color);
+  }
+  if (!(rect.width > 0.f) || !(rect.height > 0.f) || color.a == 0)
+    return;
+  std::array<Vector2Type, 6 * 260> points{};
+  std::array<Color, 6 * 260> colors{};
+  size_t count = 0;
+  detail::for_each_rounded_ring_triangle(
+      rounded_outline(rect, shape, segments),
+      detail::inner_outline(rect, shape, segments, 1.f), -1,
+      [&](Vector2Type a, Vector2Type b, Vector2Type c) {
+        for (Vector2Type p : {a, b, c}) {
+          points[count] = p;
+          colors[count++] = color;
+        }
+      });
+  detail::draw_vertex_colored_triangles(points.data(), colors.data(), count);
+}
+
+inline void draw_rectangle_corners_gradient(
+    const RectangleType rect, CornerShape shape, const int segments,
+    std::span<const GradientStop> stops, const bool horizontal = true) {
+  const std::vector<GradientStop> normalized =
+      normalized_gradient_stops(stops);
+  if (normalized.size() < 2)
+    return;
+  if (capture::enabled()) {
+    const std::string text = ";" + detail::corner_detail(shape, segments);
+    capture::record_gradient(horizontal, rect, normalized.front().color,
+                             normalized.back().color, text.c_str());
+  }
+  if (!(rect.width > 0.f) || !(rect.height > 0.f))
+    return;
+  detail::GradientPolygon polygon;
+  const RoundedOutline outline = rounded_outline(rect, shape, segments);
+  for (size_t i = 0; i < outline.count; ++i)
+    polygon.push(outline.points[i]);
+  polygon.finish();
+  detail::paint_gradient_polygon(rect, polygon, normalized, horizontal);
+}
+
+inline void draw_rectangle_corners_gradient(const RectangleType rect,
+                                            CornerShape shape,
+                                            const int segments,
+                                            const Color from, const Color to,
+                                            const bool horizontal = true) {
+  const std::array<GradientStop, 2> stops{GradientStop{0.f, from},
+                                          GradientStop{1.f, to}};
+  draw_rectangle_corners_gradient(rect, shape, segments,
+                                  std::span<const GradientStop>(stops),
+                                  horizontal);
 }
 
 // ---------------------------------------------------------------------------
@@ -428,6 +758,54 @@ inline void draw_triangle_fan(const Vector2Type *points,
                   color, "");
   for (int i = 2; i < point_count; i++)
     draw_triangle(points[0], points[i - 1], points[i], color);
+}
+
+// A path, filled or stroked (src/path.h holds the geometry). The flat forms
+// are what the UI command buffer replays, since a command carries points it
+// already resolved against a widget rather than curves to re-flatten.
+inline void draw_flat_path_filled(const FlatPath &flat, const Color color) {
+  if (flat.empty() || color.a == 0)
+    return;
+  capture::record("path_filled", flat.bounds(), color, "");
+  for (const FlatSubpath &subpath : flat.subpaths)
+    for (const auto &t : triangulate_polygon(subpath.points))
+      draw_triangle(t[0], t[1], t[2], color);
+}
+
+inline void draw_flat_path_stroked(const FlatPath &flat, const float width,
+                                   const Color color,
+                                   const DashPattern &dash = {}) {
+  if (flat.empty() || color.a == 0 || !(width > 0.f))
+    return;
+  capture::record("path_stroked", flat.bounds(), color, "");
+  for (const FlatSubpath &subpath : flat.subpaths) {
+    for (const std::vector<Vector2Type> &run : path_stroke_runs(subpath, dash)) {
+      for (size_t i = 0; i + 1 < run.size(); ++i)
+        draw_line_ex(run[i], run[i + 1], width, color);
+      // A disc at each joint, the way the splines join: two thick segments
+      // at an angle leave a notch on the outside of the bend. Butt ends stay
+      // butt, so a dash measures what it says; a run that came back to its
+      // start is a join rather than an end and gets its disc too.
+      if (width > 1.f) {
+        for (size_t i = 1; i + 1 < run.size(); ++i)
+          draw_circle_v(run[i], width * 0.5f, color);
+        if (run.size() > 2 && run.front().x == run.back().x &&
+            run.front().y == run.back().y)
+          draw_circle_v(run.front(), width * 0.5f, color);
+      }
+    }
+  }
+}
+
+inline void draw_path_filled(const Path &path, const Color color,
+                             const float tolerance = 0.25f) {
+  draw_flat_path_filled(flatten_path(path, tolerance), color);
+}
+
+inline void draw_path_stroked(const Path &path, const float width,
+                              const Color color, const DashPattern &dash = {},
+                              const float tolerance = 0.25f) {
+  draw_flat_path_stroked(flatten_path(path, tolerance), width, color, dash);
 }
 
 namespace detail {
@@ -578,6 +956,45 @@ inline void draw_texture_ex(const TextureType tex,
                                  float(tex.width) * scale,
                                  float(tex.height) * scale},
                    Vector2Type{0.f, 0.f}, rotation, tint);
+}
+
+// One blit in a named blend mode, for the compositing loop that used to wrap
+// every textured draw in its own begin/end pair outside the library's sight.
+// The scope restores whatever was active, a mode already active costs no
+// state change (blend::transitions_this_frame proves it), and
+// Mode::CustomSeparate means the factors currently set -- pass a
+// blend::Separate to name them for this blit alone.
+inline void draw_texture_pro(const TextureType tex, const RectangleType src,
+                             const RectangleType dest,
+                             const Vector2Type origin, const float rotation,
+                             const Color tint, const int filter,
+                             const blend::Mode mode) {
+  const blend_scope scope(mode);
+#ifdef AFTER_HOURS_BACKEND_PSX
+  (void)filter;
+  draw_texture_pro(tex, src, dest, origin, rotation, tint);
+#else
+  draw_texture_pro(tex, src, dest, origin, rotation, tint, filter);
+#endif
+}
+
+inline void draw_texture_pro(const TextureType tex, const RectangleType src,
+                             const RectangleType dest,
+                             const Vector2Type origin, const float rotation,
+                             const Color tint, const blend::Mode mode) {
+  draw_texture_pro(tex, src, dest, origin, rotation, tint, -1, mode);
+}
+
+inline void draw_texture_pro(const TextureType tex, const RectangleType src,
+                             const RectangleType dest,
+                             const Vector2Type origin, const float rotation,
+                             const Color tint, const blend::Separate &separate) {
+  const blend_separate_scope scope(separate);
+#ifdef AFTER_HOURS_BACKEND_PSX
+  draw_texture_pro(tex, src, dest, origin, rotation, tint);
+#else
+  draw_texture_pro(tex, src, dest, origin, rotation, tint, -1);
+#endif
 }
 
 // Collision queries (pure math, one implementation for every backend).
@@ -751,8 +1168,15 @@ struct OwnedTexture {
   static OwnedTexture load(const char *path) {
     return OwnedTexture{load_texture(path)};
   }
+  static OwnedTexture load(const char *path, TextureOptions options) {
+    return OwnedTexture{load_texture(path, options)};
+  }
   static OwnedTexture from_rgba(std::span<const uint8_t> rgba, int w, int h,
-                                int filter = TEXTURE_FILTER_BILINEAR) {
+                                TextureOptions options) {
+    return OwnedTexture{load_texture_from_rgba(rgba.data(), w, h, options)};
+  }
+  static OwnedTexture from_rgba(std::span<const uint8_t> rgba, int w, int h,
+                                int filter = TEXTURE_FILTER_TRILINEAR) {
     return OwnedTexture{load_texture_from_rgba(rgba.data(), w, h, filter)};
   }
 
@@ -793,8 +1217,17 @@ struct OwnedTexture {
     return read_texture_rgba(handle, rect, flip);
   }
   void set_filter(int filter) { set_texture_filter(handle, filter); }
+  // 1 is off. Anything above that promotes the filter to trilinear, since
+  // anisotropy needs mip levels to sample between; see texture_sampling.h.
+  void set_anisotropy(int anisotropy) {
+    set_texture_anisotropy(handle, anisotropy);
+  }
+  [[nodiscard]] int anisotropy() const { return texture_anisotropy(handle); }
+  [[nodiscard]] int filter() const { return texture_filter(handle); }
   void set_wrap(int wrap) { set_texture_wrap(handle, wrap); }
   void gen_mipmaps() { gen_texture_mipmaps(handle); }
+  TextureOptions options() const { return texture_options(handle); }
+  int mip_levels() const { return texture_mip_levels(handle); }
 };
 
 // Move-only owning render target. ensure() (re)creates at a size;
@@ -900,8 +1333,364 @@ struct RenderTarget {
   };
 };
 
+// A clip region a scissor cannot say: a rectangle turned about its centre,
+// with the same rounded corners a fill gets. Coordinates are frame-logical,
+// because that is the space the offscreen target and the composite share.
+struct RotatedClipShape {
+  RectangleType rect{};
+  float rotation = 0.f;
+  float roundness = 0.f;
+  int segments = 8;
+  std::bitset<4> corners;
+  std::optional<CornerShape> corner_shape;
+  Transform2D transform;
+  bool exact = false;
+
+  bool operator==(const RotatedClipShape &o) const {
+    const auto same_shape =
+        corner_shape.has_value() == o.corner_shape.has_value() &&
+        (!corner_shape ||
+         (corner_shape->radii == o.corner_shape->radii &&
+          corner_shape->curve == o.corner_shape->curve));
+    return rect.x == o.rect.x && rect.y == o.rect.y &&
+           rect.width == o.rect.width && rect.height == o.rect.height &&
+           rotation == o.rotation && roundness == o.roundness &&
+           segments == o.segments && corners == o.corners && same_shape &&
+           transform.m == o.transform.m && exact == o.exact;
+  }
+
+  [[nodiscard]] Vector2Type centre() const {
+    return {rect.x + rect.width * .5f, rect.y + rect.height * .5f};
+  }
+  [[nodiscard]] bool contains(Vector2Type point) const {
+    if (!(rect.width > 0.f) || !(rect.height > 0.f))
+      return false;
+    const Vector2Type c = centre();
+    const float rad = -rotation * PI / 180.f;
+    const float co = std::cos(rad), si = std::sin(rad);
+    const float dx = point.x - c.x, dy = point.y - c.y;
+    Vector2Type local{c.x + dx * co - dy * si, c.y + dx * si + dy * co};
+    if (!transform.is_identity()) {
+      const auto inv = transform.inverse();
+      if (!inv)
+        return false;
+      const auto mapped = inv->try_map(point);
+      if (!mapped)
+        return false;
+      local = *mapped;
+    }
+    const auto polygon =
+        corner_shape ? detail::rounded_gradient_polygon(rect, *corner_shape,
+                                                        segments)
+                     : detail::rounded_gradient_polygon(rect, roundness,
+                                                        segments, corners);
+    bool inside = false;
+    for (size_t i = 0, j = polygon.count - 1; i < polygon.count; j = i++) {
+      const Vector2Type a = polygon.points[i], b = polygon.points[j];
+      if ((a.y > local.y) != (b.y > local.y) &&
+          local.x < (b.x - a.x) * (local.y - a.y) / (b.y - a.y) + a.x)
+        inside = !inside;
+    }
+    return inside;
+  }
+  [[nodiscard]] RectangleType bounds() const {
+    if (!transform.is_identity())
+      return transform.bounds(rect);
+    const Vector2Type c = centre();
+    const float rad = rotation * PI / 180.f;
+    const float co = std::abs(std::cos(rad)), si = std::abs(std::sin(rad));
+    const float w = rect.width * co + rect.height * si;
+    const float h = rect.width * si + rect.height * co;
+    return {c.x - w * .5f, c.y - h * .5f, w, h};
+  }
+};
+
+inline bool rotated_clip_supported() {
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  // The same question every clip asks: can a detour be taken from here?
+  // Sokol's readable frame answers yes in a window too, and a caller
+  // already in a target nests instead of being refused.
+  return offscreen_detour_available();
+#else
+  return false;
+#endif
+}
+
+namespace detail {
+// Targets keyed by physical size and capped: steady state creates none, and
+// a resize drag does not keep every size it passed through. The pool itself
+// is leaked on purpose, since a static destructor would run after the GPU
+// context it would try to free into.
+struct ClipTargetPool {
+  struct Entry {
+    std::unique_ptr<RenderTarget> target;
+    bool in_use = false;
+  };
+  std::uint64_t epoch = 0;
+  std::vector<Entry> targets;
+  RenderTarget *acquire(int w, int h) {
+    if (epoch != graphics::context_epoch()) {
+      epoch = graphics::context_epoch();
+      for (auto &e : targets)
+        e.target->owns = false;
+      targets.clear();
+    }
+    // In use matters now that clips nest: a rotated card inside a
+    // rotated card at the same size must not get the target its parent
+    // is still painting into.
+    for (auto &e : targets)
+      if (!e.in_use && e.target->width() == w && e.target->height() == h) {
+        e.in_use = true;
+        return e.target.get();
+      }
+    auto target = std::make_unique<RenderTarget>();
+    target->ensure(w, h);
+    if (!target->valid())
+      return nullptr;
+    while (targets.size() >= 8) {
+      const auto stale = std::find_if(targets.begin(), targets.end(),
+                                      [](const Entry &e) { return !e.in_use; });
+      if (stale == targets.end())
+        break;
+      targets.erase(stale);
+    }
+    targets.push_back(Entry{std::move(target), true});
+    return targets.back().target.get();
+  }
+  void release(RenderTarget *target) {
+    for (auto &e : targets)
+      if (e.target.get() == target)
+        e.in_use = false;
+  }
+};
+inline ClipTargetPool &clip_target_pool() {
+  static ClipTargetPool *pool = new ClipTargetPool();
+  return *pool;
+}
+
+inline void erase_clip_complement(const RotatedClipShape &shape,
+                                  RectangleType bounds) {
+  const auto flat =
+      shape.corner_shape
+          ? rounded_gradient_polygon(shape.rect, *shape.corner_shape,
+                                     shape.segments)
+          : rounded_gradient_polygon(shape.rect, shape.roundness,
+                                     shape.segments, shape.corners);
+  if (flat.count < 3)
+    return;
+  const Vector2Type c = shape.centre();
+  const float rad = shape.rotation * PI / 180.f;
+  const float co = std::cos(rad), si = std::sin(rad);
+  std::array<Vector2Type, 268> points{};
+  float area = 0.f;
+  for (size_t i = 0; i < flat.count; ++i) {
+    const float dx = flat.points[i].x - c.x, dy = flat.points[i].y - c.y;
+    points[i] = shape.transform.is_identity()
+                    ? Vector2Type{c.x + dx * co - dy * si,
+                                  c.y + dx * si + dy * co}
+                    : shape.transform.map(flat.points[i]);
+  }
+  for (size_t i = 0; i < flat.count; ++i) {
+    const Vector2Type a = points[i], b = points[(i + 1) % flat.count];
+    area += a.x * b.y - b.x * a.y;
+  }
+  // The union of the outward half-plane of every edge is exactly the
+  // complement of a convex shape, which a rounded rectangle always is.
+  const float reach = bounds.width + bounds.height + 8.f;
+  const float sign = area >= 0.f ? 1.f : -1.f;
+  for (size_t i = 0; i < flat.count; ++i) {
+    const Vector2Type a = points[i], b = points[(i + 1) % flat.count];
+    const float ex = b.x - a.x, ey = b.y - a.y;
+    const float len = std::sqrt(ex * ex + ey * ey);
+    if (len <= 0.f)
+      continue;
+    const Vector2Type dir{ex / len, ey / len};
+    const Vector2Type out{sign * dir.y, -sign * dir.x};
+    const Vector2Type p0{a.x - dir.x * reach, a.y - dir.y * reach};
+    const Vector2Type p1{b.x + dir.x * reach, b.y + dir.y * reach};
+    const Vector2Type p2{p1.x + out.x * reach, p1.y + out.y * reach};
+    const Vector2Type p3{p0.x + out.x * reach, p0.y + out.y * reach};
+    draw_triangle(p0, p1, p2, Color{255, 255, 255, 255});
+    draw_triangle(p0, p2, p3, Color{255, 255, 255, 255});
+  }
+}
+
+inline blend::Separate erase_blend() {
+  blend::Separate s;
+  s.src_rgb = blend::Factor::Zero;
+  s.dst_rgb = blend::Factor::Zero;
+  s.src_alpha = blend::Factor::Zero;
+  s.dst_alpha = blend::Factor::Zero;
+  return s;
+}
+
+// One offscreen pass over the shapes' intersected bounds. Content draws in
+// ordinary frame coordinates, then everything outside every shape is erased
+// and what is left composites back where it was painted, so paint order
+// against the rest of the frame does not move.
+struct RotatedClipDetour {
+  std::vector<RotatedClipShape> shapes;
+  RectangleType bounds{};
+  RenderTarget *target = nullptr;
+  bool active = false;
+  bool empty = false;
+  blend::Mode previous_blend = blend::Mode::Alpha;
+  blend::Separate previous_separate;
+  std::optional<std::array<int, 4>> scissor;
+  void restore_scissor() {
+    if (scissor)
+      begin_scissor_mode((*scissor)[0], (*scissor)[1], (*scissor)[2],
+                         (*scissor)[3]);
+  }
+
+  // Raylib's own alpha mode blends the alpha channel by src alpha too, so
+  // half-transparent content would record quarter alpha and composite
+  // wrong. Separate src-over is what sokol's pipeline already does.
+  void apply_content_blend() { set_blend_mode_separate(blend::Separate{}); }
+
+  bool begin(std::span<const RotatedClipShape> wanted) {
+    shapes.assign(wanted.begin(), wanted.end());
+    active = false;
+    empty = shapes.empty();
+    if (empty)
+      return true;
+    bounds = shapes.front().bounds();
+    for (size_t i = 1; i < shapes.size(); ++i) {
+      const RectangleType b = shapes[i].bounds();
+      const float x0 = std::max(bounds.x, b.x);
+      const float y0 = std::max(bounds.y, b.y);
+      const float x1 = std::min(bounds.x + bounds.width, b.x + b.width);
+      const float y1 = std::min(bounds.y + bounds.height, b.y + b.height);
+      bounds = {x0, y0, x1 - x0, y1 - y0};
+    }
+    if (!(bounds.width > 0.f) || !(bounds.height > 0.f)) {
+      empty = true;
+      return true;
+    }
+    const float x0 = std::floor(bounds.x), y0 = std::floor(bounds.y);
+    bounds = {x0, y0, std::ceil(bounds.x + bounds.width) - x0,
+              std::ceil(bounds.y + bounds.height) - y0};
+    if (!rotated_clip_supported())
+      return false;
+    // One clip story: this detour nests on the texture-mode and
+    // draw-transform stacks the rounded clip and glass use, so it
+    // composes inside either and restores scissor, transform and blend
+    // the same way they do. It used to end the frame, commit, and begin
+    // the frame again, which only worked while targets could not nest.
+    const float scale = std::clamp(current_target_scale(), 1.f, 4.f);
+    target = clip_target_pool().acquire(
+        std::max(1, static_cast<int>(std::ceil(bounds.width * scale))),
+        std::max(1, static_cast<int>(std::ceil(bounds.height * scale))));
+    if (!target)
+      return false;
+    scissor = draw_transform_detail::scissor();
+    if (scissor)
+      end_scissor_mode();
+    if (!begin_texture_mode(target->rt)) {
+      clip_target_pool().release(target);
+      target = nullptr;
+      restore_scissor();
+      return false;
+    }
+    active = true;
+#ifdef AFTER_HOURS_USE_RAYLIB
+    // The erase quad below clears colour only. A pooled target that held
+    // a model last frame would otherwise depth-test this frame's model
+    // against it; sokol clears depth when its pass begins.
+    detail_lowlevel::backend_clear_depth();
+#endif
+    push_draw_transform(scale, -bounds.x, -bounds.y);
+    previous_blend = blend::current();
+    previous_separate = blend::current_separate();
+    {
+      blend_separate_scope erase(erase_blend());
+      draw_rectangle(bounds, Color{255, 255, 255, 255});
+    }
+    apply_content_blend();
+    return true;
+  }
+
+  void end() {
+    if (!active)
+      return;
+    active = false;
+    {
+      blend_separate_scope erase(erase_blend());
+      for (const auto &shape : shapes)
+        erase_clip_complement(shape, bounds);
+    }
+    if (previous_blend == blend::Mode::CustomSeparate)
+      set_blend_mode_separate(previous_separate);
+    else
+      set_blend_mode(previous_blend);
+    if (draw_transform_detail::scissor())
+      end_scissor_mode();
+    pop_draw_transform();
+    end_texture_mode();
+    resume_draw_transform();
+    restore_scissor();
+    const float w = static_cast<float>(target->width());
+    const float h = static_cast<float>(target->height());
+    // The target holds premultiplied colour, having been drawn over
+    // transparency with ordinary alpha blending; src-over would darken
+    // every translucent pixel a second time.
+    blend_scope composite(blend::Mode::AlphaPremultiply);
+#ifdef AFTER_HOURS_USE_RAYLIB
+    const RectangleType src{0.f, 0.f, w, -h};
+#else
+    const RectangleType src{0.f, 0.f, w, h};
+#endif
+    draw_texture_pro(target->texture(), src, bounds, {0.f, 0.f}, 0.f,
+                     Color{255, 255, 255, 255});
+    clip_target_pool().release(target);
+    target = nullptr;
+  }
+};
+} // namespace detail
+
+// Draw `fn` clipped to every shape at once. This is an offscreen pass over
+// the shapes' bounds, not a state change, which is why it takes a callback
+// and why the UI only reaches for it when a container asks. Returns false
+// without drawing where no detour can be taken (a sokol swapchain pass
+// before the readable frame, none, PSX), so the caller decides what its
+// fallback is. Callers already in a target nest.
+template <typename Fn>
+inline bool with_rotated_clip(std::span<const RotatedClipShape> shapes,
+                              Fn &&fn) {
+  detail::RotatedClipDetour detour;
+  if (!detour.begin(shapes))
+    return false;
+  if (!detour.empty)
+    fn();
+  detour.end();
+  return true;
+}
+template <typename Fn>
+inline bool with_rotated_clip(const RotatedClipShape &shape, Fn &&fn) {
+  return with_rotated_clip(std::span<const RotatedClipShape>(&shape, 1),
+                           std::forward<Fn>(fn));
+}
+
 // RAII scissor: begins on construction, ends on destruction. Nesting
 // replaces rather than intersects, matching begin_scissor_mode.
+// A pass into another target can't inherit the caller's scissor: the
+// rectangle names pixels in the frame around it, not in a shadow map or
+// capture. Restores it in the coordinates it was asked for, so the
+// backend maps it through whatever camera or detour is up again.
+struct SuspendedScissor {
+  std::optional<std::array<int, 4>> saved = draw_transform_detail::scissor();
+  SuspendedScissor() {
+    if (saved)
+      end_scissor_mode();
+  }
+  ~SuspendedScissor() {
+    if (saved)
+      begin_scissor_mode((*saved)[0], (*saved)[1], (*saved)[2], (*saved)[3]);
+  }
+  SuspendedScissor(const SuspendedScissor &) = delete;
+  SuspendedScissor &operator=(const SuspendedScissor &) = delete;
+};
+
 struct ScopedScissor {
   ScopedScissor(const int x, const int y, const int width, const int height) {
     begin_scissor_mode(x, y, width, height);

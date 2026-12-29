@@ -20,6 +20,7 @@
 #include "../developer.h"
 #include "../drawing_helpers.h"
 #include "../gestures_macos.h"
+#include "prompt_icons.h"
 #include "window_manager.h"
 
 #ifdef AFTER_HOURS_SOKOL
@@ -368,11 +369,11 @@ struct input : developer::Plugin {
             case raylib::GAMEPAD_BUTTON_RIGHT_FACE_UP:
                 return "PS3: Triangle, Xbox: Y";
             case raylib::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT:
-                return "PS3: Square, Xbox: X";
+                return "PS3: Circle, Xbox: B";
             case raylib::GAMEPAD_BUTTON_RIGHT_FACE_DOWN:
                 return "PS3: Cross, Xbox: A";
             case raylib::GAMEPAD_BUTTON_RIGHT_FACE_LEFT:
-                return "PS3: Circle, Xbox: B";
+                return "PS3: Square, Xbox: X";
             case raylib::GAMEPAD_BUTTON_MIDDLE_LEFT:
                 return "Select";
             case raylib::GAMEPAD_BUTTON_MIDDLE:
@@ -420,6 +421,19 @@ struct input : developer::Plugin {
         }
     }
 
+    static prompt_icons::ControllerKind controller_kind(
+        const GamepadID gamepad_id = 0) {
+        return prompt_icons::kind_from_name(get_gamepad_name(gamepad_id));
+    }
+    static std::string name_for_button(const GamepadButton input,
+                                       prompt_icons::ControllerKind kind) {
+        return prompt_icons::name_for_button(static_cast<int>(input), kind);
+    }
+    static std::string icon_for_button(const GamepadButton input,
+                                       prompt_icons::ControllerKind kind) {
+        return prompt_icons::icon_for_button(static_cast<int>(input), kind);
+    }
+
     static std::string icon_for_key(const int keycode) {
         // Direct cast, NOT magic_enum::enum_cast: magic_enum only scans the
         // [-128, 127] value range by default, so every raylib key above it
@@ -436,8 +450,11 @@ struct input : developer::Plugin {
             case raylib::KEY_BACKSPACE:
                 return "keyboard_backspace";
             case raylib::KEY_LEFT_SUPER:
-                // TODO add icon for mac?
-                return "keyboard_win";
+#if defined(__APPLE__)
+                return prompt_icons::icon_for_super_key(true);
+#else
+                return prompt_icons::icon_for_super_key(false);
+#endif
             case raylib::KEY_V:
                 return "keyboard_v";
             case raylib::KEY_ENTER:
@@ -877,13 +894,20 @@ struct input : developer::Plugin {
     static void try_load_gamepad_mappings() {
         log_warn("try_load_gamepad_mappings: no backend configured");
     }
-    static std::string name_for_button(const GamepadButton) {
-        log_error("@notimplemented name_for_button");
-        return "unknown";
+    static std::string name_for_button(
+        const GamepadButton button,
+        prompt_icons::ControllerKind kind =
+            prompt_icons::ControllerKind::Xbox) {
+        return prompt_icons::name_for_button(button.value, kind);
     }
-    static std::string icon_for_button(const GamepadButton) {
-        log_error("@notimplemented icon_for_button");
-        return "unknown";
+    static std::string icon_for_button(
+        const GamepadButton button,
+        prompt_icons::ControllerKind kind =
+            prompt_icons::ControllerKind::Xbox) {
+        return prompt_icons::icon_for_button(button.value, kind);
+    }
+    static prompt_icons::ControllerKind controller_kind(const GamepadID = 0) {
+        return prompt_icons::ControllerKind::Generic;
     }
     static std::string icon_for_key(const int) {
         log_error("@notimplemented icon_for_key");
@@ -992,13 +1016,20 @@ struct input : developer::Plugin {
     static void try_load_gamepad_mappings() {
         log_warn("try_load_gamepad_mappings: gamepad mappings not supported on Metal backend");
     }
-    static std::string name_for_button(const GamepadButton) {
-        log_error("@notimplemented name_for_button");
-        return "unknown";
+    static std::string name_for_button(
+        const GamepadButton button,
+        prompt_icons::ControllerKind kind =
+            prompt_icons::ControllerKind::Xbox) {
+        return prompt_icons::name_for_button(button.value, kind);
     }
-    static std::string icon_for_button(const GamepadButton) {
-        log_error("@notimplemented icon_for_button");
-        return "unknown";
+    static std::string icon_for_button(
+        const GamepadButton button,
+        prompt_icons::ControllerKind kind =
+            prompt_icons::ControllerKind::Xbox) {
+        return prompt_icons::icon_for_button(button.value, kind);
+    }
+    static prompt_icons::ControllerKind controller_kind(const GamepadID = 0) {
+        return prompt_icons::ControllerKind::Generic;
     }
     static std::string icon_for_key(const int) {
         log_error("@notimplemented icon_for_key");
@@ -1084,36 +1115,93 @@ struct input : developer::Plugin {
     /// neither.
     static void reset_wheel_routing() { wheel::reset(); }
 
-    // ── Trackpad pinch ─────────────────────────────────────────────────────
+    // ── Trackpad gestures ─────────────────────────────────────────────────────
     // Outside the backend arms on purpose: the gesture is read from a local
-    // NSEvent monitor that is app-wide, so raylib and sokol/Metal both get it
-    // from the same place, and every other platform reads the zero that
-    // gestures:: already returns. No @notimplemented arm -- a machine with no
-    // trackpad is not an error, it just never pinches.
+    // NSEvent monitor that is app-wide, installed by whichever backend made
+    // the window, and every other platform reads the nothing gestures::
+    // already returns. No @notimplemented arm -- a machine with no trackpad
+    // is not an error, it just never pinches. Injected gestures write the
+    // same state, so test mode is not a second implementation to keep in
+    // step.
+
+    static MousePosition gesture_point_to_content(float x, float y,
+                                                  bool content_space) {
+        if (content_space)
+            return {x, y};
+#if defined(AFTER_HOURS_SOKOL)
+        const int w = graphics::MetalPlatformAPI::get_screen_width();
+        const int h = graphics::MetalPlatformAPI::get_screen_height();
+#elif defined(AFTER_HOURS_USE_RAYLIB)
+        const auto dpi = raylib::GetWindowScaleDPI();
+        const int w = static_cast<int>(static_cast<float>(raylib::GetRenderWidth()) /
+                                       std::max(1.0f, dpi.x));
+        const int h = static_cast<int>(static_cast<float>(raylib::GetRenderHeight()) /
+                                       std::max(1.0f, dpi.y));
+#else
+        const int w = 0, h = 0;
+#endif
+        if (w <= 0 || h <= 0)
+            return {x, y};
+        const Vector2Type mapped =
+            window_manager::window_to_content(Vector2Type{x, y}, w, h);
+        return {mapped.x, mapped.y};
+    }
+
+    /// The gesture rather than its residue: phase, the anchor it began at in
+    /// content space, cumulative magnification since it began, and this
+    /// frame's delta -- the same answer for every reader in the frame.
+    static gestures::Pinch pinch() {
+        auto g = gestures::pinch();
+        const auto anchor =
+            gesture_point_to_content(g.anchor_x, g.anchor_y, g.content_space);
+        const auto now = gesture_point_to_content(g.x, g.y, g.content_space);
+        g.anchor_x = anchor.x;
+        g.anchor_y = anchor.y;
+        g.x = now.x;
+        g.y = now.y;
+        g.content_space = true;
+        return g;
+    }
+    static gestures::Rotate rotate() {
+        auto g = gestures::rotate();
+        const auto anchor =
+            gesture_point_to_content(g.anchor_x, g.anchor_y, g.content_space);
+        const auto now = gesture_point_to_content(g.x, g.y, g.content_space);
+        g.anchor_x = anchor.x;
+        g.anchor_y = anchor.y;
+        g.x = now.x;
+        g.y = now.y;
+        g.content_space = true;
+        return g;
+    }
+    static std::optional<gestures::SmartMagnify> smart_magnify() {
+        auto g = gestures::smart_magnify();
+        if (g) {
+            const auto at = gesture_point_to_content(g->x, g->y, g->content_space);
+            g->x = at.x;
+            g->y = at.y;
+            g->content_space = true;
+        }
+        return g;
+    }
+    static std::optional<gestures::Swipe> swipe() {
+        auto g = gestures::swipe();
+        if (g) {
+            const auto at = gesture_point_to_content(g->x, g->y, g->content_space);
+            g->x = at.x;
+            g->y = at.y;
+            g->content_space = true;
+        }
+        return g;
+    }
 
     /// Magnification since the previous frame; 0 when no pinch is active.
-    /// +0.01 means "grow by 1%", matching NSEvent.magnification. A delta rather
-    /// than a cumulative scale so callers compose it (`zoom *= 1 + delta`)
-    /// without tracking gesture boundaries.
-    static float get_pinch_delta() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
-            return testing::input_injector::consume_pinch();
-        }
-#endif
-        return gestures::consume_pinch_delta();
-    }
+    /// +0.01 means "grow by 1%", matching NSEvent.magnification. The old
+    /// spelling, for callers composing `zoom *= 1 + delta`; pinch() above is
+    /// what a caller that needs to know where, or whether it ended, wants.
+    static float get_pinch_delta() { return gestures::consume_pinch_delta(); }
 
-    /// Whether a pinch is mid-gesture. Useful to anchor the zoom where the
-    /// gesture began, and to suppress momentum scroll while it is live.
-    static bool is_pinching() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
-            return testing::input_injector::is_pinching();
-        }
-#endif
-        return gestures::is_pinching();
-    }
+    static bool is_pinching() { return gestures::is_pinching(); }
 
     static gestures::Availability gesture_availability() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING

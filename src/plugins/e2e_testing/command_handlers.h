@@ -569,20 +569,79 @@ struct HandleAnimationModeCommand : System<PendingE2ECommand> {
     }
 };
 
-// Handle 'pinch <delta>' command - inject a trackpad magnification delta,
-// consumed by the next get_pinch_delta(). +0.01 = grow 1%, same units as
-// NSEvent.magnification. Without this a pinch could ship but never be
-// regression-tested, and a gesture nobody can test is one that silently breaks.
+// 'pinch <delta> [x y [began|changed|ended|cancelled]]', and the same
+// monitor's other verbs: 'rotate <degrees> [x y [phase]]',
+// 'smart_magnify x y', 'swipe <dx> <dy> x y'.
+//
+// A bare delta was all a script could say, so a gesture that anchors on a
+// pane, crosses a threshold and is cancelled could not be regression-tested
+// at all -- and cancellation is exactly where reconstructing one from a bool
+// goes wrong. +0.01 = grow 1%, NSEvent.magnification units.
 struct HandlePinchCommand : System<PendingE2ECommand> {
+    static std::optional<gestures::Phase> phase_named(const std::string &name) {
+        if (name == "began") return gestures::Phase::Began;
+        if (name == "changed") return gestures::Phase::Changed;
+        if (name == "ended") return gestures::Phase::Ended;
+        if (name == "cancelled") return gestures::Phase::Cancelled;
+        return std::nullopt;
+    }
+
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
-        if (cmd.is_consumed() || !cmd.is("pinch")) return;
-        if (!cmd.has_args(1)) {
-            cmd.fail("pinch requires a delta argument");
+        if (cmd.is_consumed())
             return;
+        auto [sw, sh] = e2e_screen_size();
+        if (cmd.is("pinch") || cmd.is("rotate")) {
+            if (!cmd.has_args(1)) {
+                cmd.fail(cmd.name + " requires a delta argument");
+                return;
+            }
+            const float delta = cmd.arg_as<float>(0);
+            if (!cmd.has_args(3)) {
+                if (cmd.is("pinch"))
+                    input_injector::set_pinch(delta);
+                else
+                    input_injector::set_rotate_gesture(
+                        delta, input_injector::detail::mouse.pos.x,
+                        input_injector::detail::mouse.pos.y,
+                        gestures::Phase::Changed);
+                cmd.consume();
+                return;
+            }
+            gestures::Phase phase = gestures::Phase::Changed;
+            if (cmd.has_args(4)) {
+                const auto named = phase_named(cmd.arg(3));
+                if (!named) {
+                    cmd.fail(cmd.name +
+                             " phase must be began, changed, ended or cancelled");
+                    return;
+                }
+                phase = *named;
+            }
+            const float x = cmd.coord_arg(1, sw), y = cmd.coord_arg(2, sh);
+            if (cmd.is("pinch"))
+                input_injector::set_pinch_gesture(delta, x, y, phase);
+            else
+                input_injector::set_rotate_gesture(delta, x, y, phase);
+            cmd.consume();
+        } else if (cmd.is("smart_magnify")) {
+            if (!cmd.has_args(2)) {
+                cmd.fail("smart_magnify requires x y");
+                return;
+            }
+            input_injector::set_smart_magnify(cmd.coord_arg(0, sw),
+                                              cmd.coord_arg(1, sh));
+            cmd.consume();
+        } else if (cmd.is("swipe")) {
+            if (!cmd.has_args(4)) {
+                cmd.fail("swipe requires dx dy x y");
+                return;
+            }
+            input_injector::set_swipe(cmd.arg_as<float>(0), cmd.arg_as<float>(1),
+                                      cmd.coord_arg(2, sw),
+                                      cmd.coord_arg(3, sh));
+            cmd.consume();
         }
-        input_injector::set_pinch(cmd.arg_as<float>(0));
-        cmd.consume();
     }
 };
 
@@ -691,6 +750,21 @@ struct HandleWaitWallCommand : System<PendingE2ECommand> {
             cmd.retry();
         else
             cmd.consume();
+    }
+};
+
+// 'wait_for_motion' - retry until AdvanceTracks last reported nothing
+// active, so a script screenshots the settled state without guessing a
+// wait. Not a wait command for timeout purposes: a looping track never
+// settles, and the script should fail saying so rather than hang.
+struct HandleWaitForMotionCommand : System<PendingE2ECommand> {
+    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
+                               float) override {
+        if (cmd.is_consumed() || !cmd.is("wait_for_motion")) return;
+        if (motion::active_track_count() == 0)
+            cmd.consume();
+        else
+            cmd.retry();
     }
 };
 
@@ -1271,7 +1345,17 @@ struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
                     }
                     if (font_mgr->fonts.contains(fname)) {
                         Font font = font_mgr->fonts.at(fname);
-                        float font_size = cmp.font_size.value;
+                        // Resolved, not the raw number: an h720 or design
+                        // font would otherwise be measured at a size it is
+                        // never drawn at, and this check would pass or fail
+                        // for the wrong reason.
+                        const auto [screen_w, screen_h] = e2e_screen_size();
+                        const auto &theme =
+                            ui::imm::ThemeDefaults::get().theme;
+                        float font_size = ui::resolve_font_size(
+                            cmp.font_size, screen_h, cmp.resolved_scaling_mode,
+                            theme.ui_scale, theme.text_scale, screen_h,
+                            screen_w);
                         if (font_size < 1.0f) font_size = 14.0f;
 
                         // Wrapped text is meant to be wider than the box on

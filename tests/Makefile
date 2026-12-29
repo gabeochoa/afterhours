@@ -70,7 +70,17 @@ ALL_TESTS := \
 	prompt_bar_test \
 	line_gutter_test \
 	badge_test \
+	dock_panel_test \
 	subtree_rotation_test \
+	offscreen_layer_test \
+	subtree_texture_test \
+	rounded_clip_test \
+	backdrop_blur_test \
+	rotated_clip_test \
+	imm_world_test \
+	subtree_scale_test \
+	transform_projection_test \
+	layout_animation_test \
 	window_events_test \
 	text_input_no_host_enum_test \
 	caret_glyph_origin_test \
@@ -81,6 +91,7 @@ ALL_TESTS := \
 	drag_listener_config_test \
 	draw_context_scale_test \
 	element_result_test \
+	design_units_test \
 	focus_return_test \
 	focus_scope_memory_test \
 	border_width_test \
@@ -134,6 +145,9 @@ ALL_TESTS := \
 	ui_update_lifecycle_test \
 	ui_update_lifecycle_single_test \
 	drag_preview_test \
+	dock_workspace_test \
+	drag_groups_test \
+	drag_motion_test \
 	drag_scroll_hit_test \
 	parent_gesture_test \
 	label_clip_test \
@@ -148,6 +162,7 @@ ALL_TESTS := \
 	sprite_animation_test \
 	reveal_test \
 	motion_config_test \
+	widget_motion_test \
 	reduced_motion_test \
 	gesture_availability_test \
 	appearance_test \
@@ -169,7 +184,9 @@ ALL_TESTS := \
 	animation_presets_test \
 	shimmer_test \
 	particles_test \
+	prompt_icons_test \
 	trigger_volume_test \
+	trigger_dwell_test \
 	ui_modifiers_test \
 	rotation_hit_test \
 	ancestor_transform_test \
@@ -178,6 +195,7 @@ ALL_TESTS := \
 	text_fit_test \
 	none_measure_test \
 	triangle_winding_none_test \
+	textured_cube_quad_none_test \
 	text_unit_motion_test \
 	text_unit_diff_test \
 	text_alignment_test \
@@ -227,6 +245,7 @@ ALL_TESTS := \
 	render_capture_test \
 	presented_frame_test \
 	resize_render_target_test \
+	window_resize_queue_test \
 	triangle_winding_test \
 	bug_note_test \
 	charts_test \
@@ -237,27 +256,45 @@ ALL_TESTS := \
 	system_groups_test \
 	plugin_context_test \
 	profiling_test \
+	debug_overlays_test \
 	profiling_disabled_test \
 	profiling_collapsed_test \
 	spike_capture_test \
 	render_counters_test \
+	draw_boundary_test \
 	render_counters_disabled_test \
 	perf_provider_warn_test \
 	blend_mode_test \
 	blur_shader_test \
+	user_shader_test \
+	shader_uniforms_test \
+	element_shader_test \
+	element_shader_none_test \
+	camera2d_test \
+	accessibility_post_test \
+	accessibility_post_none_test \
+	shader_passes_test \
 	shader_fallback_test \
+	shader_files_test \
 	e2e_shader_commands_test \
 	rect_test \
 	math3d_test \
 	low_level_draw_test \
+	textured_cube_quad_test \
 	vao_test \
 	drawing_helpers_3d_test \
+	ellipse_outline_3d_test \
+	view_model_depth_test \
 	rounded_corners_test \
 	rounded_outline_mask_test \
+	rounded_default_mask_test \
+	blend_texture_test \
 	viewport_test \
+	resolution_state_test \
 	coord_conversion_test \
 	grid_test \
 	grid_measure_test \
+	wfc_test \
 	pathfinding_provider_test \
 	bitset_test \
 	log_file_test \
@@ -329,7 +366,10 @@ ALL_TESTS := \
 model_library_test \
 lighting_zones_test \
 	app_states_test \
+	live_transition_test \
 	intro_sequence_test \
+	intro_scenes_test \
+	sequence_test \
 	graphics_concepts_pedantic_test \
 	fixed_tick_rate_test \
 	sound_playback_test \
@@ -352,9 +392,11 @@ lighting_zones_test \
 	dismissal_stack_pixel_test \
 	dismissal_stack_test \
 	modal_centering_test \
+	immediate_modal_test \
 	dump_ui_test \
 	label_fit_probe_test \
 	accessibility_test \
+	accessibility_bridge_test \
 	scroll_anchor_test \
 	scroll_absolute_content_test \
 	measure_config_test \
@@ -388,13 +430,18 @@ lighting_zones_test \
 	draw_commands_test \
 	raw_draw_test \
 	collision_queries_test \
+	collision_shapes_test \
 	effect_uniforms_test \
 	texture_raii_test \
 	cpu_image_test \
 	platform_image_pixel_test \
 	sprite_ink_test \
 	mesh3d_test \
+	cpu_mesh_colors_test \
+	textured_mesh_test \
+	camera3d_test \
 	audio_engine_test \
+	asset_pack_decode_test \
 	graphics_window_test \
 	files_misc_test \
 	screen_luma_test \
@@ -416,6 +463,7 @@ lighting_zones_test \
 	focus_cache_test \
 	cleanup_order_test \
 	attachment_test \
+	attachment_3d_test \
 	canonical_snapshot_test \
 	event_phases_test \
 	draw_only_test \
@@ -463,17 +511,21 @@ lighting_zones_test \
 	dropdown_empty_focus_test \
 	menu_items_pixel_test \
 	popover_anchor_test \
+	named_parts_test \
 	color_swatch_test \
 	overlay_placement_test \
 	utility_styled_submenu_test \
 	tooltip_test \
 	delayed_busy_test \
 	progress_bar_test \
+	progress_motion_test \
+	interaction_motion_test \
 	psx_budget_test \
 	psx_backend_test \
 	pagination_test \
 	random_engine_test \
 	math_noise_helpers_test \
+	noise_test \
 	render_order_test \
 	draw_over_test \
 	imm_draw_order_test \
@@ -487,6 +539,7 @@ lighting_zones_test \
 	draw_sort_test \
 	gradient_line_test \
 	gradient_line_pixel_test \
+	compound_widget_entities_test \
 	config_size_test \
 	config_strings_test \
 	overdraw_audit_test \
@@ -504,18 +557,24 @@ lighting_zones_test \
 	divider_drag_capture_test \
 	downstream_gaps_test \
 	headless_fallback_test \
+	headless_default_font_test \
 	raylib_fallback_test \
 	models_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
+	card_shadow_alpha_test \
 	frustum_test \
 	eye_position_test \
 	instance_batcher_test \
 	instance_batcher_persist_test \
 	lod_test \
+	mesh_decimate_test \
+	lod_chain_test \
 	blob_shadow_test \
+	juice_2d_test \
 	world_label_test \
+	world_label_bubbles_test \
 	impostor_atlas_test \
 	render_view_test \
 	image_test \
@@ -523,7 +582,10 @@ lighting_zones_test \
 	texture_usable_test \
 	texture_usable_raylib_test \
 	texture_rgba_io_test \
+	texture_options_test \
 	per_draw_filter_test \
+	circle_segments_raylib_test \
+	texture_sampling_test \
 	stepper_test \
 	bg_inset_test \
 	styling_test \
@@ -540,6 +602,7 @@ lighting_zones_test \
 	edit_keys_test \
 	raw_text_edit_test \
 	tab_container_test \
+	tab_strip_test \
 	segmented_control_test \
 	breadcrumbs_test \
 	tab_toggle_geometry_test \
@@ -554,7 +617,13 @@ lighting_zones_test \
 	text_state_switch_test \
 	caret_on_replace_test \
 	bound_edit_command_test \
+	text_input_controller_test \
+	find_bar_test \
 	toast_test \
+	texture_div_center_test \
+	toast_multi_collection_test \
+	toast_style_test \
+	notification_queue_test \
 	text_wrap_test \
 	inline_objects_test \
 	label_word_wrap_test \
@@ -571,6 +640,7 @@ lighting_zones_test \
 	layout_inspector_test \
 	final_rect_test \
 	inspector_test \
+	layout_qa_test \
 	letter_spacing_zero_test \
 	imm_instance_test \
 	padding_empty_test \
@@ -586,12 +656,22 @@ lighting_zones_test \
 	scrollbar_style_test \
 	scrollbar_chrome_test \
 	scroll_marks_test \
-	text_focus_border_test
+	text_focus_border_test \
+	corner_geometry_test \
+	path_test \
+	rounded_radius_test \
+	gaussian_shadow_test \
+	focus_ring_style_test
+
+ALL_TESTS += scene_lights_16_test
+ALL_TESTS += house_of_cards_atlas_test
+ALL_TESTS += house_of_cards_sway_shadow_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += bundle_test
 ALL_TESTS += native_dialogs_macos_test
+ALL_TESTS += accessibility_bridge_macos_test
 ALL_TESTS += render_capture_metal_test
 ALL_TESTS += triangle_winding_metal_test
 ALL_TESTS += image_metal_test
@@ -599,36 +679,55 @@ ALL_TESTS += texture_usable_metal_test
 # Sokol is Metal here, so macOS-only; renders headless, no window.
 ALL_TESTS += sokol_blend_test
 ALL_TESTS += sokol_capture_test
+ALL_TESTS += camera_plugin_pixel_test
 ALL_TESTS += sokol_text_effects_pixel_test
 ALL_TESTS += sokol_text_decoration_test
+ALL_TESTS += sokol_rotated_clip_test
+ALL_TESTS += sokol_imm_world_test
 ALL_TESTS += sokol_geometry_test
 ALL_TESTS += sokol_text_rects_test
 ALL_TESTS += sokol_prepared_text_test
+ALL_TESTS += sokol_camera2d_test
 ALL_TESTS += sokol_raw_draw_test
 ALL_TESTS += sokol_effect_uniforms_test
 ALL_TESTS += sokol_prompt_atlas_test
+ALL_TESTS += sokol_user_shader_test
+ALL_TESTS += sokol_shader_uniforms_test
+ALL_TESTS += sokol_element_shader_test
+ALL_TESTS += sokol_accessibility_post_test
 ALL_TESTS += sokol_shader_fallback_test
 ALL_TESTS += sokol_texture_raii_test
+ALL_TESTS += sokol_texture_options_test
 ALL_TESTS += sokol_cpu_image_test
 ALL_TESTS += sokol_mesh3d_test
+ALL_TESTS += sokol_textured_mesh_test
+ALL_TESTS += sokol_view_model_depth_test
 ALL_TESTS += sokol_audio_engine_test
+ALL_TESTS += sokol_asset_pack_decode_test
 ALL_TESTS += sokol_graphics_window_test
 ALL_TESTS += sokol_files_misc_test
 ALL_TESTS += sokol_math3d_test
 ALL_TESTS += sokol_low_level_draw_test
+ALL_TESTS += sokol_textured_cube_quad_test
 ALL_TESTS += sokol_vao_test
 ALL_TESTS += sokol_rounded_outline_mask_test
+ALL_TESTS += sokol_rounded_clip_test
+ALL_TESTS += sokol_transform_clip_test
+ALL_TESTS += sokol_render_seam_test
+ALL_TESTS += sokol_backdrop_blur_test
 # Own process: the Metal backend cannot be re-initialised, so this cannot be a
 # section of sokol_blend_test.
 ALL_TESTS += sokol_hidpi_test
 ALL_TESTS += capture_supersample_test
 ALL_TESTS += sokol_resize_test
+ALL_TESTS += sokol_pinch_gesture_test
 ALL_TESTS += sokol_multires_capture_test
 ALL_TESTS += sokol_headless_run_test
 ALL_TESTS += web_metal_symbols_test
 ALL_TESTS += sokol_lazy_gl_test
 ALL_TESTS += sokol_include_order_test
 ALL_TESTS += sokol_wrappers_test
+ALL_TESTS += texture_sampling_metal_test
 ALL_TESTS += sokol_frame_dt_test
 ALL_TESTS += sokol_msaa_test
 ALL_TESTS += sokol_cmd_chords_test
@@ -636,6 +735,10 @@ ALL_TESTS += sokol_mouse_pre_init_test
 ALL_TESTS += sokol_startup_order_test
 ALL_TESTS += staging_texture_leak_test
 endif
+
+ALL_TESTS += horizon_culler_test
+ALL_TESTS += view_capture_test
+ALL_TESTS += opaque_present_test
 
 RAYLIB_TESTS := \
 	virtual_tree_test \
@@ -664,6 +767,8 @@ RAYLIB_TESTS := \
 	skeletal_test \
 	math3d_test \
 	drawing_helpers_3d_test \
+	ellipse_outline_3d_test \
+	view_model_depth_test \
 	value_types_test \
 	wrappers_test \
 	window_focus_test \
@@ -685,19 +790,30 @@ RAYLIB_TESTS := \
 	roundness_spelling_test \
 	badge_test \
 	prompt_atlas_test \
+	toast_style_test \
+	dock_panel_test \
 	subtree_rotation_test \
+	rotated_clip_test \
+	imm_world_test \
+	subtree_scale_test \
+	transform_projection_test \
+	layout_animation_test \
 	font_unload_manager_test \
 	border_width_test \
 	hover_edge_test \
 	ui_glow_test \
 	element_result_test \
+	design_units_test \
 	border_only_test \
 	focus_group_test \
 	gradient_line_pixel_test \
 	child_order_test \
+	compound_widget_entities_test \
 	text_visibility_test \
 	image_tint_test \
 	dropdown_indicator_test \
+	texture_div_center_test \
+	toast_multi_collection_test \
 	scroll_input_gate_test \
 	middle_click_test \
 	wheel_input_test \
@@ -722,30 +838,59 @@ RAYLIB_TESTS := \
 	input_overlay_test \
 	render_capture_test \
 	texture_rgba_io_test \
+	texture_options_test \
 	presented_frame_test \
+	resolution_state_test \
 	resize_render_target_test \
+	window_resize_queue_test \
 	triangle_winding_test \
 	bug_note_test \
+	sequence_test \
+	notification_queue_test \
+	live_transition_test \
 	blur_shader_test \
+	user_shader_test \
+	shader_uniforms_test \
+	element_shader_test \
+	camera2d_test \
+	accessibility_post_test \
+	shader_passes_test \
+	debug_overlays_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
+	offscreen_layer_test \
+	subtree_texture_test \
+	rounded_clip_test \
+	backdrop_blur_test \
+	rounded_default_mask_test \
+	blend_texture_test \
 	clipboard_test \
+	accessibility_bridge_test \
 	mk_cost_test \
 	capture_perf_test \
 	headless_fallback_test \
+	headless_default_font_test \
 	raylib_fallback_test \
 	models_test \
 	inspector_test \
 	explicit_rect_controls_test \
 	dropdown_empty_focus_test \
 	div_left_alignment_test \
+	attachment_3d_test \
+	trigger_dwell_test \
+	world_label_bubbles_test \
+	wfc_test \
+	intro_scenes_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
+	card_shadow_alpha_test \
 	frustum_test \
 	eye_position_test \
 	instance_batcher_test \
 	instance_batcher_persist_test \
+	mesh_decimate_test \
+	lod_chain_test \
 	dialog_test \
 	dialog_config_test \
 	escape_owner_test \
@@ -754,6 +899,7 @@ RAYLIB_TESTS := \
 	modal_centering_test \
 	nested_shop_layout_test \
 	absolute_center_test \
+	immediate_modal_test \
 	plugin_context_test \
 	dump_ui_test \
 	scroll_anchor_test \
@@ -777,6 +923,7 @@ RAYLIB_TESTS := \
 	stepper_test \
 	styling_test \
 	tab_container_test \
+	tab_strip_test \
 	segmented_control_test \
 	breadcrumbs_test \
 	value_up_down_test \
@@ -790,6 +937,8 @@ RAYLIB_TESTS := \
 	text_state_switch_test \
 	caret_on_replace_test \
 	bound_edit_command_test \
+	text_input_controller_test \
+	find_bar_test \
 	focus_select_on_focus_test \
 	color_swatch_test \
 	popover_anchor_test \
@@ -823,11 +972,17 @@ RAYLIB_TESTS := \
 	final_rect_test \
 	raw_draw_test \
 	collision_queries_test \
+	collision_shapes_test \
 	effect_uniforms_test \
 	texture_raii_test \
 	cpu_image_test \
+	noise_test \
 	mesh3d_test \
+	cpu_mesh_colors_test \
+	textured_mesh_test \
+	camera3d_test \
 	audio_engine_test \
+	asset_pack_decode_test \
 	graphics_window_test \
 	files_misc_test \
 	low_level_draw_test \
@@ -838,7 +993,13 @@ RAYLIB_TESTS := \
 	dotted_focus_ring_test \
 	scrollbar_chrome_test \
 	scroll_marks_test \
-	minimap_test
+	minimap_test \
+	textured_cube_quad_test \
+	corner_geometry_test \
+	path_test \
+	rounded_radius_test \
+	gaussian_shadow_test \
+	focus_ring_style_test
 
 ALL_TESTS += icon_containers_test
 RAYLIB_TESTS += icon_containers_test
@@ -848,9 +1009,41 @@ RAYLIB_TESTS += closed_captions_test
 
 ALL_TESTS += ui_seam_test
 
+ALL_TESTS += perspective_subtree_test
+RAYLIB_TESTS += perspective_subtree_test
+
+ALL_TESTS += clip_path_test
+RAYLIB_TESTS += clip_path_test
+
+ALL_TESTS += paint_composition_test
+RAYLIB_TESTS += paint_composition_test
+
+ALL_TESTS += transform_clip_test
+RAYLIB_TESTS += transform_clip_test
+
+ALL_TESTS += render_seam_test
+RAYLIB_TESTS += render_seam_test
+
+ALL_TESTS += world_anchor_test
+RAYLIB_TESTS += world_anchor_test
+RAYLIB_TESTS += scene_lights_16_test
+RAYLIB_TESTS += house_of_cards_atlas_test
+ALL_TESTS += animated_model_test
+RAYLIB_TESTS += animated_model_test
+RAYLIB_TESTS += house_of_cards_sway_shadow_test
+
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
 endif
+
+ALL_TESTS += surface_material_test
+RAYLIB_TESTS += surface_material_test
+ALL_TESTS += shadow_map_test
+RAYLIB_TESTS += shadow_map_test
+ALL_TESTS += time_of_day_test
+RAYLIB_TESTS += time_of_day_test
+ALL_TESTS += model_streaming_test
+RAYLIB_TESTS += model_streaming_test
 
 TEST_BINS := $(addprefix $(OUT)/,$(ALL_TESTS))
 
@@ -893,6 +1086,8 @@ $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_ax
 $(OUT)/text_input_no_host_enum_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/virtual_tree_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_input_on_submit_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/text_input_controller_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/find_bar_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/middle_click_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/raw_text_edit_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_controls_seam_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
@@ -905,6 +1100,7 @@ $(OUT)/scroll_physics_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE
 $(OUT)/wheel_routing_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test $(OUT)/input_activity_snapshot_test $(OUT)/e2e_gamepad_test $(OUT)/form_binding_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/immediate_modal_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/e2e_right_hold_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/menu_submenu_injector_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/e2e_script_info_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
@@ -964,6 +1160,11 @@ $(OUT)/native_dialogs_async_test: ../src/plugins/native_dialogs.cpp
 $(OUT)/native_dialogs_macos_test: native_dialogs_macos_test.mm ../src/plugins/native_dialogs_macos.mm
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) $(filter %.mm,$^) -framework Cocoa -o $@
 
+# Real AppKit objects, no window and no NSApplication: the adapter takes a
+# view exactly so a test can name one it made itself.
+$(OUT)/accessibility_bridge_macos_test: CXXFLAGS_T += -DAFTER_HOURS_ENABLE_MACOS_ACCESSIBILITY -x objective-c++
+$(OUT)/accessibility_bridge_macos_test: LDFLAGS_T += -framework AppKit
+
 ifeq ($(UNAME_S),Darwin)
 $(OUT)/reduced_motion_test: LDFLAGS_T += -framework AppKit
 $(OUT)/appearance_test: LDFLAGS_T += -framework AppKit
@@ -985,6 +1186,10 @@ $(OUT)/sokol_capture_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_capture_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_capture_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_capture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/camera_plugin_pixel_test: ../examples/web/sokol_impl.cc
+$(OUT)/camera_plugin_pixel_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/camera_plugin_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/camera_plugin_pixel_test: ../src/plugins/camera.h ../src/plugins/collision.h
 $(OUT)/sokol_geometry_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_geometry_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_geometry_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -1012,6 +1217,17 @@ $(OUT)/sokol_text_decoration_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x obje
 $(OUT)/sokol_text_decoration_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_text_decoration_test: ../src/plugins/ui/rendering.h ../src/plugins/ui/text_selection.h text_decoration_cases.h
 $(OUT)/text_decoration_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_rotated_clip_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_rotated_clip_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_rotated_clip_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_rotated_clip_test: ../src/drawing_helpers.h ../src/plugins/ui/rendering.h rotated_clip_cases.h
+$(OUT)/rotated_clip_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_imm_world_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_imm_world_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_imm_world_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_imm_world_test: ../src/plugins/ui/rendering.h ../src/plugins/ui/systems.h imm_world_cases.h
+$(OUT)/imm_world_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/dialog_config_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_geometry_test: ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_text_rects_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_text_rects_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
@@ -1021,6 +1237,11 @@ $(OUT)/sokol_prepared_text_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_prepared_text_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_prepared_text_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_prepared_text_test: ../src/plugins/ui/label_layout.h ../src/plugins/ui/prepared_text.h ../src/plugins/ui/rendering.h
+$(OUT)/sokol_camera2d_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_camera2d_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_camera2d_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_camera2d_test: ../src/plugins/camera.h camera2d_cases.h
+$(OUT)/camera2d_test: ../src/plugins/camera.h camera2d_cases.h
 $(OUT)/sokol_raw_draw_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_raw_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_raw_draw_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -1035,6 +1256,22 @@ $(OUT)/sokol_prompt_atlas_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_prompt_atlas_test: ../src/plugins/prompt_atlas.h ../src/plugins/input_prompts.h
 $(OUT)/prompt_atlas_test: ../src/plugins/prompt_atlas.h ../src/plugins/input_prompts.h
 $(OUT)/prompt_atlas_none_test: ../src/plugins/prompt_atlas.h ../src/plugins/input_prompts.h
+$(OUT)/sokol_user_shader_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_user_shader_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_user_shader_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_user_shader_test: ../src/shader_source.h ../src/backends/sokol/backend.h ../src/backends/sokol/drawing_helpers.h
+$(OUT)/sokol_shader_uniforms_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_shader_uniforms_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_shader_uniforms_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_shader_uniforms_test: ../src/shader_source.h ../src/backends/sokol/backend.h ../src/backends/sokol/drawing_helpers.h
+$(OUT)/sokol_element_shader_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_element_shader_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_element_shader_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_element_shader_test: ../src/shader_source.h ../src/backends/sokol/backend.h ../src/plugins/ui/rendering.h
+$(OUT)/sokol_accessibility_post_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_accessibility_post_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_accessibility_post_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_accessibility_post_test: ../src/plugins/accessibility_post.h ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_shader_fallback_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_shader_fallback_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_shader_fallback_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -1043,6 +1280,10 @@ $(OUT)/sokol_texture_raii_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_texture_raii_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_texture_raii_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_texture_raii_test: ../src/backends/sokol/drawing_helpers.h ../src/drawing_helpers.h
+$(OUT)/sokol_texture_options_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_texture_options_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_texture_options_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_texture_options_test: ../src/texture_options.h ../src/backends/sokol/drawing_helpers.h ../src/drawing_helpers.h
 $(OUT)/sokol_cpu_image_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_cpu_image_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_cpu_image_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -1051,10 +1292,21 @@ $(OUT)/sokol_mesh3d_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_mesh3d_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_mesh3d_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mesh3d_test: ../src/drawing_helpers_3d.h ../src/backends/sokol/drawing_helpers_3d.h
+$(OUT)/sokol_textured_mesh_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_textured_mesh_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_textured_mesh_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_textured_mesh_test: ../src/drawing_helpers_3d.h ../src/backends/sokol/drawing_helpers_3d.h
+$(OUT)/sokol_view_model_depth_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_view_model_depth_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_view_model_depth_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_audio_engine_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_audio_engine_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_audio_engine_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_audio_engine_test: ../src/plugins/audio_helpers.h
+$(OUT)/sokol_asset_pack_decode_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_asset_pack_decode_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_asset_pack_decode_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_asset_pack_decode_test: ../src/plugins/asset_pack_decode.h ../src/plugins/audio_helpers.h
 $(OUT)/sokol_graphics_window_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_graphics_window_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_graphics_window_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -1079,6 +1331,25 @@ $(OUT)/sokol_rounded_outline_mask_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_rounded_outline_mask_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_rounded_outline_mask_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_rounded_outline_mask_test: ../src/backends/sokol/drawing_helpers.h ../src/plugins/ui/rounded_corners.h
+$(OUT)/sokol_rounded_clip_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_rounded_clip_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_rounded_clip_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_rounded_clip_test: ../src/rounded_clip.h ../src/plugins/ui/rendering.h ../src/plugins/ui/render_primitives.h
+$(OUT)/sokol_transform_clip_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_transform_clip_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_transform_clip_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_transform_clip_test: ../src/rounded_clip.h ../src/plugins/ui/rendering.h
+$(OUT)/sokol_render_seam_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_render_seam_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_render_seam_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_render_seam_test: ../src/rounded_clip.h ../src/plugins/ui/rendering.h ../src/drawing_helpers_3d.h
+$(OUT)/render_seam_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/render_seam_test: ../src/plugins/files.cpp
+$(OUT)/backdrop_blur_test: ../src/plugins/files.cpp
+$(OUT)/sokol_backdrop_blur_test: ../examples/web/sokol_impl.cc ../src/plugins/files.cpp
+$(OUT)/sokol_backdrop_blur_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_backdrop_blur_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_backdrop_blur_test: ../src/backdrop_blur.h ../src/plugins/ui/rendering.h ../src/plugins/ui/render_primitives.h
 $(OUT)/sokol_hidpi_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_hidpi_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_hidpi_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -1090,6 +1361,10 @@ $(OUT)/sokol_resize_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_resize_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_resize_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_resize_test: ../src/backends/sokol/backend.h ../src/backends/sokol/window_macos.h ../src/backends/sokol/capture_impl.h
+$(OUT)/sokol_pinch_gesture_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_pinch_gesture_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -DAFTER_HOURS_ENABLE_E2E_TESTING -x objective-c++
+$(OUT)/sokol_pinch_gesture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_pinch_gesture_test: ../src/gestures_macos.h ../src/backends/sokol/window_macos.h macos_windowed_drive.h
 $(OUT)/sokol_multires_capture_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_multires_capture_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_multires_capture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -1140,6 +1415,10 @@ $(OUT)/image_metal_test: image_test.cpp ../examples/web/sokol_impl.cc
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
 
 $(OUT)/blur_shader_test: ../src/plugins/files.cpp
+$(OUT)/accessibility_post_test: ../src/plugins/files.cpp ../src/plugins/accessibility_post.h ../src/plugins/effects.h
+$(OUT)/sokol_accessibility_post_test: ../src/plugins/files.cpp
+$(OUT)/accessibility_post_none_test: ../src/plugins/accessibility_post.h
+$(OUT)/shader_passes_test: ../src/plugins/files.cpp
 $(OUT)/effect_uniforms_test: ../src/plugins/files.cpp
 $(OUT)/shader_fallback_test: ../src/plugins/files.cpp
 $(OUT)/sokol_shader_fallback_test: ../src/plugins/files.cpp
@@ -1150,9 +1429,21 @@ $(OUT)/low_level_draw_test: ../src/plugins/files.cpp
 $(OUT)/vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_low_level_draw_test: ../src/plugins/files.cpp
+$(OUT)/textured_cube_quad_test: ../src/plugins/files.cpp
+$(OUT)/sokol_textured_cube_quad_test: ../src/plugins/files.cpp
+$(OUT)/sokol_textured_cube_quad_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_textured_cube_quad_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_textured_cube_quad_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_textured_cube_quad_test: ../src/low_level_draw.h ../src/backends/sokol/drawing_helpers.h
 $(OUT)/cpu_image_test: ../src/plugins/files.cpp
 $(OUT)/mesh3d_test: ../src/plugins/files.cpp
+$(OUT)/textured_mesh_test: ../src/plugins/files.cpp ../src/drawing_helpers_3d.h ../src/backends/raylib/drawing_helpers_3d.h
+$(OUT)/sokol_textured_mesh_test: ../src/plugins/files.cpp
+$(OUT)/camera3d_test: ../src/plugins/files.cpp ../src/plugins/camera3d.h
+$(OUT)/collision_shapes_test: ../src/plugins/files.cpp ../src/plugins/collision_shapes.h
 $(OUT)/audio_engine_test: ../src/plugins/files.cpp
+$(OUT)/asset_pack_decode_test: ../src/plugins/files.cpp ../src/plugins/asset_pack_decode.h ../src/plugins/audio_helpers.h
+$(OUT)/sokol_asset_pack_decode_test: ../src/plugins/files.cpp
 $(OUT)/graphics_window_test: ../src/plugins/files.cpp
 $(OUT)/files_misc_test: ../src/plugins/files.cpp
 $(OUT)/sokol_files_misc_test: ../src/plugins/files.cpp
@@ -1177,6 +1468,17 @@ $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+# Raylib pixels for the arc counts sokol_geometry_test covers on Metal.
+$(OUT)/circle_segments_raylib_test: circle_segments_raylib_test.cpp
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+# One suite, both GPU backends: the sampling failures differ per backend, and
+# parity is only worth claiming if the same pixels are measured the same way.
+$(OUT)/texture_sampling_test: texture_sampling_test.cpp
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/texture_sampling_metal_test: texture_sampling_test.cpp ../examples/web/sokol_impl.cc
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
 
 # Windows/Vulkan cross-build (from macOS, via zig). The .exes link on the Mac
 # and run on the Windows box. They render headless and read pixels back, so
@@ -1271,10 +1573,17 @@ $(OUT)/headless_fallback_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURD
 $(OUT)/capture_perf_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/raylib_fallback_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 # Shares the examples' Kenney tree rather than checking in a second copy.
-$(OUT)/models_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_FIXTURE=\"$(realpath ../examples/catalog/3d/tree-large.glb)\"
+$(OUT)/models_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_FIXTURE=\"$(realpath ../examples/catalog/3d/tree-large.glb)\" -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/shadow_map_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_FIXTURE=\"$(realpath ../examples/catalog/3d/tree-large.glb)\"
+$(OUT)/time_of_day_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_FIXTURE=\"$(realpath ../examples/catalog/3d/tree-large.glb)\"
 $(OUT)/house_of_cards_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/card_shadow_alpha_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/shader_files_test: CXXFLAGS_T += -DAFTERHOURS_SHADERS_DIR=\"$(realpath ../src/plugins/shaders)\"
+$(OUT)/model_streaming_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/instance_batcher_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/instance_batcher_persist_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/mesh_decimate_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/lod_chain_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 
 $(OUT)/sokol_mouse_pre_init_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_mouse_pre_init_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
@@ -1291,3 +1600,11 @@ $(OUT)/sokol_weighted_runs_pixel_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_weighted_runs_pixel_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_weighted_runs_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_weighted_runs_pixel_test: ../src/plugins/ui/rendering.h weighted_runs_pixel_cases.h
+$(OUT)/view_capture_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/view_capture_test: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/view_capture_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
+$(OUT)/opaque_present_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/opaque_present_test: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/opaque_present_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
+$(OUT)/house_of_cards_atlas_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/house_of_cards_sway_shadow_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"

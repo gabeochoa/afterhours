@@ -130,6 +130,31 @@ inline void pad_button_if_unset(ComponentConfig &config) {
   config.with_padding(Spacing::sm);
   config.padding_is_default = true;
 }
+// The nearest ancestor that was given a face for its subtree. Read before
+// defaults merge, while "the caller named no font" is still sayable --
+// afterwards the app default sits in the same field and an explicit default
+// would be overridden along with it.
+inline void apply_inherited_font(Entity &parent, ComponentConfig &config) {
+  if (config.font_name != UIComponent::UNSET_FONT)
+    return;
+  Entity *current = &parent;
+  for (int depth = 0; current && depth < 64; ++depth) {
+    if (current->has<HasInheritedFont>()) {
+      const std::string &name = current->get<HasInheritedFont>().font_name;
+      if (!name.empty() && name != UIComponent::UNSET_FONT) {
+        config.font_name = name;
+        return;
+      }
+    }
+    if (!current->has<UIComponent>())
+      return;
+    const EntityID parent_id = current->get<UIComponent>().parent;
+    if (parent_id < 0)
+      return;
+    auto next = UICollectionHolder::getEntityForID(parent_id);
+    current = next.has_value() ? &next.asE() : nullptr;
+  }
+}
 
 inline void overwrite_defaults(HasUIContext auto &ctx,
                                ComponentConfig &config,
@@ -193,7 +218,8 @@ inline void overwrite_defaults(HasUIContext auto &ctx,
   // The theme's pixel radius must not reach a caller who asked for a fraction,
   // because radius_px wins in resolve_roundness -- filling both in
   // unconditionally would let a theme default silently beat with_roundness().
-  const bool caller_chose_a_fraction = config.roundness.has_value();
+  const bool caller_chose_a_fraction =
+      config.roundness.has_value() || config.corner_radii.has_value();
   if (!config.roundness.has_value()) {
     config.roundness = ctx.theme.roundness;
   }
@@ -202,6 +228,9 @@ inline void overwrite_defaults(HasUIContext auto &ctx,
   }
   if (!config.segments.has_value()) {
     config.segments = ctx.theme.segments;
+  }
+  if (!config.corner_curve.has_value()) {
+    config.corner_curve = ctx.theme.corner_curve;
   }
 }
 
@@ -272,6 +301,7 @@ inline void apply_flags(Entity &entity, const ComponentConfig &config) {
   entity.get<UIComponent>().focus_ring_offset = config.focus_ring_offset;
   entity.get<UIComponent>().focus_ring_thickness = config.focus_ring_thickness;
   entity.get<UIComponent>().focus_ring_dotted = config.focus_ring_dotted;
+  entity.get<UIComponent>().focus_ring_style = config.focus_ring_style;
   if (config.consumes_directional_input)
     entity.addComponentIfMissing<ConsumesDirectionalInput>();
   entity.toggleComponent<FocusScope>(config.focus_scope);
@@ -578,6 +608,8 @@ inline void apply_gradient_line(Entity &entity, const ComponentConfig &config) {
     static_cast<GradientFill &>(*g) = *config.gradient;
   if (auto *l = entity.toggleComponent<HasLine>(!config.lines.empty()))
     l->lines = config.lines;
+  if (auto *p = entity.toggleComponent<HasPath>(!config.paths.empty()))
+    p->paths = config.paths;
 }
 
 inline void apply_on_draw(Entity &entity, const ComponentConfig &config) {
@@ -607,6 +639,55 @@ inline void apply_nine_slice(Entity &entity, const ComponentConfig &config) {
     hn->nine_slice = config.nine_slice_config.value();
 }
 
+// What apply_visuals would put in HasColor, without an entity to put it on.
+// Nullopt in overlay mode when the config names no colour at all.
+inline std::optional<Color>
+resolved_background_color(HasUIContext auto &ctx, const ComponentConfig &config,
+                          bool overlay = false) {
+  // Exactly as stated: the caller filed this opacity already.
+  if (config.disabled && config.disabled_background.has_value())
+    return config.disabled_background.value();
+  if (Theme::is_valid(config.color_usage))
+    return ctx.theme.from_usage(config.color_usage, config.disabled);
+  if (config.color_usage == Theme::Usage::Custom) {
+    if (!config.custom_color.has_value())
+      return colors::UI_PINK;
+    // Dim like the theme branch above; without it disabled looked enabled.
+    return config.disabled
+               ? ctx.theme.disabled_variant(config.custom_color.value())
+               : config.custom_color.value();
+  }
+  if (config.color_usage == Theme::Usage::None ||
+      (!overlay && config.color_usage == Theme::Usage::Default))
+    // Auto-add transparent background for elements that don't specify
+    // a color, so child divs don't retain stale backgrounds.
+    return colors::transparent();
+  return std::nullopt;
+}
+
+// A compound widget's painted box, styled from the config its child entity
+// used to be built with. Going through overwrite_defaults is the point:
+// the theme's corners, radius and segments land exactly where they landed
+// before, so nobody has to keep a second copy of those defaults in sync.
+inline WidgetPartStyle widget_part_style(HasUIContext auto &ctx,
+                                         ComponentConfig config) {
+  overwrite_defaults(ctx, config, ComponentType::Div, false);
+  WidgetPartStyle style;
+  style.color = resolved_background_color(ctx, config)
+                    .value_or(colors::transparent());
+  if (config.rounded_corners.has_value() && config.rounded_corners->any()) {
+    style.corners = config.rounded_corners.value();
+    style.roundness = config.roundness.value_or(0.5f);
+    style.radius_px = config.corner_radius;
+    style.corner_radii = config.corner_radii;
+    style.corner_curve = config.corner_curve.value_or(CornerCurve::Circular);
+    style.segments = config.segments.value_or(8);
+  }
+  if (config.has_border())
+    style.border = config.border_config.value();
+  return style;
+}
+
 // Most of this already behaves as an overlay: every field guards on has_value()
 // or a sentinel, so an unset one is skipped. A few branches instead force a
 // reset, which is what stops a reused entity keeping last frame's state. Pass
@@ -623,10 +704,21 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
           .set(config.rounded_corners.value())
           .set_roundness(config.roundness.value_or(0.5f))
           .set_radius_px(config.corner_radius)
+          .set_corner_radii(config.corner_radii)
+          .set_corner_curve(config.corner_curve.value_or(CornerCurve::Circular))
           .set_segments(config.segments.value_or(8));
     } else {
       entity.toggleComponent<HasRoundedCorners>(false);
     }
+  } else if (entity.has<HasRoundedCorners>() &&
+             (config.corner_radii.has_value() ||
+              config.corner_curve.has_value())) {
+    // A restyle naming only the shape.
+    auto &corners = entity.get<HasRoundedCorners>();
+    if (config.corner_radii.has_value())
+      corners.corner_radii = config.corner_radii;
+    if (config.corner_curve.has_value())
+      corners.corner_curve = config.corner_curve.value();
   }
 
   // Scroll implies clipping, so both Scroll and Hidden add HasClipChildren.
@@ -640,6 +732,7 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                       config.overflow_y == Overflow::Scroll;
     if (needs_clip) {
       entity.toggleComponent<HasClipChildren>(true);
+      entity.get<HasClipChildren>().rotated = config.rotated_clip;
     } else if (!overlay) {
       entity.toggleComponent<HasClipChildren>(false);
     }
@@ -675,6 +768,15 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
 
   if (config.draggable_children) {
     entity.enableTag(DragTag::Group);
+    auto &group = entity.addComponentIfMissing<HasDragGroup>();
+    group.id = config.drag_group_id;
+    group.accept_from = config.drag_accept_from;
+    group.motion = config.drag_motion;
+  } else if (!overlay) {
+    // A reused entity that stopped being a drag group used to keep the tag,
+    // so its children stayed draggable after the caller turned it off.
+    entity.disableTag(DragTag::Group);
+    entity.removeComponentIfExists<HasDragGroup>();
   }
 
   // An explicit size counts even with no font name: enable_font is the only
@@ -687,34 +789,9 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                                           config.font_weight);
   }
 
-  if (config.disabled && config.disabled_background.has_value()) {
-    // Exactly as stated, whatever the usage says: the caller filed this
-    // opacity already.
-    entity.addComponentIfMissing<HasColor>(config.disabled_background.value());
-    entity.get<HasColor>().set(config.disabled_background.value());
-  } else if (Theme::is_valid(config.color_usage)) {
-    entity.addComponentIfMissing<HasColor>(
-        ctx.theme.from_usage(config.color_usage, config.disabled));
-    entity.get<HasColor>().set(
-        ctx.theme.from_usage(config.color_usage, config.disabled));
-  } else if (config.color_usage == Theme::Usage::Custom) {
-    if (config.custom_color.has_value()) {
-      // Dim like the theme branch above; without it disabled looked enabled.
-      const Color custom =
-          config.disabled ? ctx.theme.disabled_variant(config.custom_color.value())
-                          : config.custom_color.value();
-      entity.addComponentIfMissing<HasColor>(custom);
-      entity.get<HasColor>().set(custom);
-    } else {
-      entity.addComponentIfMissing<HasColor>(colors::UI_PINK);
-      entity.get<HasColor>().set(colors::UI_PINK);
-    }
-  } else if (config.color_usage == Theme::Usage::None ||
-             (!overlay && config.color_usage == Theme::Usage::Default)) {
-    // Auto-add transparent background for elements that don't specify
-    // a color, so child divs don't retain stale backgrounds.
-    entity.addComponentIfMissing<HasColor>(colors::transparent());
-    entity.get<HasColor>().set(colors::transparent());
+  if (const auto background = resolved_background_color(ctx, config, overlay)) {
+    entity.addComponentIfMissing<HasColor>(*background);
+    entity.get<HasColor>().set(*background);
   }
   // Hover and the background inset, reset on a full apply for the same
   // reason the fill is: a config that stopped naming them has withdrawn
@@ -724,10 +801,18 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     auto &color = entity.get<HasColor>();
     if (config.hover_color.has_value() || !overlay)
       color.hover_color = config.hover_color;
+    if (config.pressed_color.has_value() || !overlay)
+      color.pressed_color = config.pressed_color;
     if (config.skip_hover_override.has_value() || !overlay)
       color.skip_hover_override = config.skip_hover_override.value_or(false);
-    if (config.bg_inset.has_value() || !overlay)
+    if (config.bg_inset.has_value() || !overlay) {
+      // Mirrored on a copy, like padding and margin: in the RTL
+      // pseudo-locale the roomy trailing edge is the left one, and the
+      // caller's config has to survive being reused next frame.
       color.bg_inset = config.bg_inset;
+      if (color.bg_inset && rtl_mirroring(config))
+        std::swap(color.bg_inset->left, color.bg_inset->right);
+    }
   }
   if (config.image_tint.has_value()) {
     entity.toggleComponent<HasImageTint>(true, *config.image_tint)->color =
@@ -751,6 +836,12 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
   if (entity.has<HasUIModifiers>()) {
     auto &prior = entity.get<HasUIModifiers>();
     prior.scale = 1.0f;
+    prior.scale_x = 1.0f;
+    prior.scale_y = 1.0f;
+    prior.skew_x = prior.skew_y = 0.f;
+    prior.rotate_x = prior.rotate_y = prior.perspective = 0.f;
+    prior.clip_inset.reset();
+    prior.layout_transform.reset();
     prior.translate_x = 0.f;
     prior.translate_y = 0.f;
     prior.rotation = 0.f;
@@ -758,13 +849,26 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     prior.origin_y = 0.5f;
   }
   // Apply UI modifiers (scale, translate) if any are non-default
-  bool needs_modifiers = config.scale != 1.0f || config.rotation != 0.0f ||
+  bool needs_modifiers = config.scale != 1.0f || config.scale_x != 1.0f ||
+                         config.scale_y != 1.0f || config.skew_x != 0.0f ||
+                         config.skew_y != 0.0f || config.rotate_x != 0.0f ||
+                         config.rotate_y != 0.0f ||
+                         config.clip_inset.has_value() ||
+                         config.rotation != 0.0f ||
                          config.translate_x.value != 0.0f ||
                          config.translate_y.value != 0.0f;
   if (needs_modifiers) {
     auto &mods = entity.addComponentIfMissing<HasUIModifiers>();
     // Apply scale (visual scaling after layout - smooth for animations)
     mods.scale = config.scale;
+    mods.scale_x = config.scale_x;
+    mods.scale_y = config.scale_y;
+    mods.skew_x = config.skew_x;
+    mods.skew_y = config.skew_y;
+    mods.rotate_x = config.rotate_x;
+    mods.rotate_y = config.rotate_y;
+    mods.perspective = config.perspective;
+    mods.clip_inset = config.clip_inset;
     mods.rotation = config.rotation;
     // Resolve each axis against its own screen dimension (720p
     // baseline without a resolution singleton). Both axes used the
@@ -791,7 +895,7 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
       return uic.absolute && size.dim == Dim::Percent
                  ? 0.f
                  : resolve_to_pixels(size, screen, scaling, uis,
-                                     screen_height);
+                                     screen_height, screen_width);
     };
     float resolved_tx = resolved(config.translate_x, screen_width);
     float resolved_ty = resolved(config.translate_y, screen_height);
@@ -818,6 +922,8 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     if (entity.has<HasUIModifiers>()) {
       auto &mods = entity.get<HasUIModifiers>();
       mods.scale = 1.0f;
+      mods.scale_x = 1.0f;
+      mods.scale_y = 1.0f;
       mods.translate_x = 0.0f;
       mods.translate_y = 0.0f;
     }
@@ -852,6 +958,8 @@ inline void apply_restyle(HasUIContext auto &ctx, Entity &entity,
         *config.gradient;
   if (!config.lines.empty())
     entity.addComponentIfMissing<HasLine>().lines = config.lines;
+  if (!config.paths.empty())
+    entity.addComponentIfMissing<HasPath>().paths = config.paths;
 
   // apply_label seeds HasLabel::background_hint from the config background and
   // auto-contrast text reads it. A live hint means auto-contrast is on, so a
@@ -898,6 +1006,10 @@ Entity &parent, const ComponentConfig &config,
                            : fmt::format("{} {}", config.label, debug_name));
   }
 
+  // The build is the tree. A reused entity kept the parent it was created
+  // under, so a card mk_item() moved to another list laid out there and then
+  // painted through the old list's transform, on top of whatever was below.
+  entity.get<UIComponent>().set_parent(parent.id);
   UIComponent &parent_cmp = parent.get<UIComponent>();
   parent_cmp.add_child(entity.id);
 
@@ -908,13 +1020,26 @@ Entity &parent, const ComponentConfig &config,
   resolve_scaling_mode(entity, ctx, config);
   apply_visuals(ctx, entity, config);
   run_init_hooks(ctx, entity, config);
-  if (auto *hs = entity.toggleComponent<HasShader>(config.shader != nullptr))
+  if (auto *hs = entity.toggleComponent<HasShader>(config.shader != nullptr)) {
     hs->shader = config.shader;
+    hs->effect = config.element_shader;
+  }
   if (auto *hb =
           entity.toggleComponent<HasBlend>(config.blend_mode.has_value()))
     hb->mode = *config.blend_mode;
   if (config.blur > 0.f)
     entity.addComponentIfMissing<HasBlur>().radius = config.blur;
+  if (auto *glass =
+          entity.toggleComponent<HasBackdropBlur>(config.backdrop_blur.has_value()))
+    glass->material = *config.backdrop_blur;
+  if (auto *hp =
+          entity.toggleComponent<HasPerspective>(config.perspective_record.has_value())) {
+    hp->transform = {config.rotate_x, config.rotate_y, config.perspective,
+                     config.origin_x, config.origin_y};
+  }
+  if (auto *hc =
+          entity.toggleComponent<HasClipPath>(config.clip_path.has_value()))
+    hc->path = *config.clip_path;
   if (config.origin_x != 0.5f || config.origin_y != 0.5f) {
     auto &mods = entity.addComponentIfMissing<HasUIModifiers>();
     mods.origin_x = config.origin_x;
@@ -933,7 +1058,11 @@ Entity &parent, const ComponentConfig &config,
   apply_nine_slice(entity, config);
   apply_on_draw(entity, config);
   apply_gradient_line(entity, config);
+  if (auto *anchor = entity.toggleComponent<HasWorldAnchor>(
+          config.world_anchor.has_value()))
+    static_cast<WorldAnchor &>(*anchor) = *config.world_anchor;
   apply_render_layer(ctx, entity, parent, config);
+  run_post_init_hooks(ctx, entity, config);
   return created;
 }
 
@@ -1033,6 +1162,7 @@ inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
                            bool enable_color = false,
                            const std::string &debug_name = "") {
   auto [entity, parent] = deref(ep_pair);
+  detail::apply_inherited_font(parent, config);
   detail::overwrite_defaults(ctx, config, component_type, enable_color);
   detail::validate_config(config, debug_name);
 

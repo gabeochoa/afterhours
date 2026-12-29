@@ -5,10 +5,12 @@
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "capture.h"
 #include "developer.h"
+#include "logging.h"
 // graphics.h only exists where a graphics API does (raylib/sokol): the none
 // and psx backends have no PlatformAPI. The window/input-driven helpers
 // below (screen-size ray, update_camera) are guarded to the same condition.
@@ -16,45 +18,44 @@
 #include "graphics.h"
 #endif
 #include "plugins/color.h"
+#include "low_level_draw.h"
 #include "low_level_state.h"
 #include "plugins/key_codes.h"
 #include "plugins/math3d.h"
+#include "plugins/camera.h" // camera::PERSPECTIVE etc.; one owner of the name
 
 namespace afterhours {
 
-namespace camera {
-constexpr int PERSPECTIVE = 0;
-constexpr int ORTHOGRAPHIC = 1;
-// update_camera modes (raylib CameraMode numbering).
-constexpr int CUSTOM = 0;
-constexpr int FREE = 1;
-constexpr int ORBITAL = 2;
-constexpr int FIRST_PERSON = 3;
-constexpr int THIRD_PERSON = 4;
-} // namespace camera
-
-struct RayType {
-  Vector3Type position;
-  Vector3Type direction;
-};
-
-struct RayCollisionType {
-  bool hit = false;
-  float distance = 0.f;
-  Vector3Type point{};
-  Vector3Type normal{};
-};
-
 // CPU mesh: the backend-free geometry builders produce. upload_mesh()
 // (per backend) turns one into a drawable MeshType.
+//
+// Two shapes are both first-class. Indexed, which is what the builders
+// make, shares vertices through indices. Non-indexed leaves indices empty
+// and stores three vertices per triangle, which is what a chunk of shaded
+// scenery or a pile of stones naturally is; draw_mesh_triangles can then
+// draw a shrinking prefix of it without re-uploading anything.
+//
+// colors is optional and empty by default. Filled, it holds one RGBA per
+// vertex and multiplies the draw's tint, so one mesh can carry a whole
+// quarry's tints in a single draw instead of a mesh per tint. Empty, the
+// upload doesn't create a colour stream at all, which is why an uncoloured
+// mesh still renders exactly as it did before this existed.
+//
+// Indices are 32-bit here, but raylib's Mesh stores them in 16 bits. That
+// backend refuses an index past 65535 with an error and an empty mesh
+// rather than narrowing it into a different vertex; a non-indexed mesh has
+// no such cap, and neither do the other backends, which keep the CpuMesh.
 struct CpuMesh {
   std::vector<Vector3Type> vertices;
   std::vector<Vector3Type> normals;
   std::vector<Vector2Type> texcoords;
+  std::vector<Color> colors;
   std::vector<std::uint32_t> indices;
 
+  bool indexed() const { return !indices.empty(); }
   int triangle_count() const {
-    return static_cast<int>(indices.size() / 3);
+    return static_cast<int>((indexed() ? indices.size() : vertices.size()) /
+                            3);
   }
 };
 
@@ -91,6 +92,50 @@ inline Vector3Type transform_direction(const MatrixType &m, Vector3Type d) {
   return v3_norm({m.m0 * d.x + m.m4 * d.y + m.m8 * d.z,
                   m.m1 * d.x + m.m5 * d.y + m.m9 * d.z,
                   m.m2 * d.x + m.m6 * d.y + m.m10 * d.z});
+}
+
+// Which vertex a triangle corner is, for either shape. Callers have
+// already validated the mesh, so this doesn't check again.
+inline std::size_t mesh_corner(const CpuMesh &mesh, std::size_t triangle,
+                               int corner) {
+  const std::size_t i = triangle * 3 + static_cast<std::size_t>(corner);
+  return mesh.indexed() ? mesh.indices[i] : i;
+}
+
+// Upload-time checks, shared so every backend refuses the same meshes.
+// u16_indices is raylib's limit, not the format's.
+inline bool mesh_uploadable(const CpuMesh &cpu, bool u16_indices) {
+  if (!cpu.colors.empty() && cpu.colors.size() != cpu.vertices.size()) {
+    log_error("upload_mesh: {} colours for {} vertices; colours are one per "
+              "vertex or none at all",
+              cpu.colors.size(), cpu.vertices.size());
+    return false;
+  }
+  for (const std::uint32_t index : cpu.indices) {
+    if (index >= cpu.vertices.size()) {
+      log_error("upload_mesh: index {} past {} vertices", index,
+                cpu.vertices.size());
+      return false;
+    }
+    if (u16_indices && index > 65535) {
+      log_error("upload_mesh: index {} doesn't fit raylib's 16-bit indices "
+                "(65536 vertices is the cap); split the mesh or upload it "
+                "non-indexed, which has no cap",
+                index);
+      return false;
+    }
+  }
+  return true;
+}
+
+// A vertex colour times the draw's tint, as raylib's default shader does
+// with colDiffuse.
+inline Color tinted(Color vertex, Color tint) {
+  const auto channel = [](unsigned char a, unsigned char b) {
+    return static_cast<unsigned char>(a * b / 255);
+  };
+  return {channel(vertex.r, tint.r), channel(vertex.g, tint.g),
+          channel(vertex.b, tint.b), channel(vertex.a, tint.a)};
 }
 
 inline void push_quad(CpuMesh &mesh, Vector3Type a, Vector3Type b,
@@ -280,6 +325,30 @@ inline BoundingBoxType mesh_bounds(const CpuMesh &mesh) {
   return box;
 }
 
+// Map a mesh's 0..1 texcoords into one rectangle of a texture, in place.
+// The rectangle is in texture pixels with y measured from the top, the
+// same convention as the 2D atlas and billboard source rectangles, so an
+// atlas region can go straight onto a cube. Existing coordinates are read
+// as region-local: call this once, before upload_mesh(), on geometry whose
+// UVs still span the texture (every builder above produces those). A
+// negative width or height flips that axis. Returns false and changes
+// nothing for a texture with no area, a zero-sized region, or a mesh with
+// no texcoords, because silently collapsing every UV onto one texel would
+// look like a shading bug rather than a bad rectangle.
+inline bool remap_texcoords(CpuMesh &mesh, RectangleType region,
+                            Vector2Type texture_size) {
+  if (mesh.texcoords.empty() || texture_size.x <= 0.f ||
+      texture_size.y <= 0.f || region.width == 0.f || region.height == 0.f ||
+      !std::isfinite(region.x) || !std::isfinite(region.y) ||
+      !std::isfinite(region.width) || !std::isfinite(region.height) ||
+      !std::isfinite(texture_size.x) || !std::isfinite(texture_size.y))
+    return false;
+  for (Vector2Type &uv : mesh.texcoords)
+    uv = {(region.x + uv.x * region.width) / texture_size.x,
+          (region.y + uv.y * region.height) / texture_size.y};
+  return true;
+}
+
 #ifdef AFTER_HOURS_USE_RAYLIB
 using Camera3D = raylib::Camera3D;
 #else
@@ -293,8 +362,16 @@ struct Camera3D {
 #endif
 
 namespace detail_lowlevel {
+// The shadow matrices a 3D scope replaced, so ending it hands the 2D
+// caller its own state back instead of a look-at matrix.
+inline std::vector<std::pair<MatrixType, MatrixType>> &saved_3d_matrices() {
+  static std::vector<std::pair<MatrixType, MatrixType>> saved;
+  return saved;
+}
 inline void sync_begin_3d(const Camera3D &cam, float aspect) {
   State &st = state();
+  saved_3d_matrices().push_back(
+      {st.projection[st.proj_i], st.modelview[st.mv_i]});
   st.projection[st.proj_i] =
       cam.projection == camera::PERSPECTIVE
           ? matrix_perspective(cam.fovy * DEG2RAD, aspect, st.clip_near,
@@ -303,6 +380,14 @@ inline void sync_begin_3d(const Camera3D &cam, float aspect) {
                          -cam.fovy / 2, cam.fovy / 2, st.clip_near,
                          st.clip_far);
   st.modelview[st.mv_i] = matrix_look_at(cam.position, cam.target, cam.up);
+}
+inline void sync_end_3d() {
+  if (saved_3d_matrices().empty())
+    return;
+  State &st = state();
+  st.projection[st.proj_i] = saved_3d_matrices().back().first;
+  st.modelview[st.mv_i] = saved_3d_matrices().back().second;
+  saved_3d_matrices().pop_back();
 }
 } // namespace detail_lowlevel
 
@@ -452,13 +537,13 @@ inline RayCollisionType get_ray_collision_quad(RayType ray, Vector3Type p1,
 inline RayCollisionType get_ray_collision_mesh(RayType ray, const CpuMesh &mesh,
                                                MatrixType transform) {
   RayCollisionType best;
-  for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+  for (int t = 0; t < mesh.triangle_count(); t++) {
     const Vector3Type a = detail_3d::transform_point(
-        transform, mesh.vertices[mesh.indices[i]]);
+        transform, mesh.vertices[detail_3d::mesh_corner(mesh, t, 0)]);
     const Vector3Type b = detail_3d::transform_point(
-        transform, mesh.vertices[mesh.indices[i + 1]]);
+        transform, mesh.vertices[detail_3d::mesh_corner(mesh, t, 1)]);
     const Vector3Type c = detail_3d::transform_point(
-        transform, mesh.vertices[mesh.indices[i + 2]]);
+        transform, mesh.vertices[detail_3d::mesh_corner(mesh, t, 2)]);
     RayCollisionType hit = get_ray_collision_triangle(ray, a, b, c);
     if (hit.hit && (!best.hit || hit.distance < best.distance))
       best = hit;
@@ -514,7 +599,7 @@ inline Vector2Type get_world_to_screen_ex(Vector3Type position, Camera3D camera,
 
 #if !defined(AFTER_HOURS_USE_NONE) && !defined(AFTER_HOURS_USE_PSX)
 inline void update_camera(Camera3D &cam, int mode) {
-  namespace cam_ns = camera;
+  using cam_ns = camera;
   if (mode == cam_ns::CUSTOM)
     return;
   // Mouse delta from successive positions (single active camera assumed,
@@ -680,11 +765,104 @@ inline void draw_circle_3d(Vector3Type center, float radius,
   }
 }
 
+namespace detail_3d {
+// One immediate textured draw of CPU geometry, supplied per backend: raylib
+// streams it through its render batch, sokol binds the texture view/sampler
+// to sokol-gl the way its billboard path already does, and none/PSX only
+// account for it. Keeping the cube and quad on this path means a per-frame
+// call uploads no mesh and owns nothing it could leak. False means the
+// texture or geometry was not drawable, so the caller records nothing.
+bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
+                            MatrixType transform, Color tint);
+
+inline bool repeats_usable(Vector2Type repeats) {
+  return repeats.x > 0.f && repeats.y > 0.f && std::isfinite(repeats.x) &&
+         std::isfinite(repeats.y);
+}
+inline void tile_texcoords(CpuMesh &mesh, Vector2Type repeats) {
+  for (Vector2Type &uv : mesh.texcoords)
+    uv = {uv.x * repeats.x, uv.y * repeats.y};
+}
+} // namespace detail_3d
+
+// Textured cube and quad, the mailboy half of this gap. UVs run past 1 when
+// repeats is above 1, so tiling also needs the caller to opt the texture
+// into wrapping with set_texture_wrap(texture, TEXTURE_WRAP_REPEAT): these
+// draws deliberately don't change texture state behind the caller's back,
+// since the same texture may be clamped everywhere else it's drawn.
+// Neither call takes ownership of the texture.
+inline void draw_textured_cube(TextureType texture, Vector3Type position,
+                               float width, float height, float length,
+                               Color tint,
+                               Vector2Type repeats = {1.f, 1.f}) {
+  if (!detail_3d::repeats_usable(repeats) || width == 0.f || height == 0.f ||
+      length == 0.f)
+    return;
+  CpuMesh cube = mesh_cube(width, height, length);
+  detail_3d::tile_texcoords(cube, repeats);
+  if (detail_3d::draw_textured_cpu_mesh(
+          cube, texture,
+          matrix_translate(position.x, position.y, position.z), tint))
+    capture::record("textured_cube",
+                    RectangleType{position.x - width / 2,
+                                  position.z - length / 2, width, length},
+                    tint, "");
+}
+
+// Corners in order around the quad, starting bottom-left as seen from the
+// side the texture should face. This is the mesh spelling of the low-level
+// quad, whose first corner is the image's top-left, so it delegates there
+// rather than emitting a second quad. Repeats have no default: without
+// them a call can't say which corner convention it meant, and the
+// low-level spelling owns that call.
+inline void draw_textured_quad_3d(TextureType texture, Vector3Type a,
+                                  Vector3Type b, Vector3Type c, Vector3Type d,
+                                  Color tint, Vector2Type repeats) {
+  if (!detail_3d::repeats_usable(repeats))
+    return;
+  draw_textured_quad_3d(texture, d, a, b, c, tint, repeats.x, repeats.y);
+}
 struct ScopedMode3D {
   explicit ScopedMode3D(Camera3D &cam) { begin_3d(cam); }
   ~ScopedMode3D() { end_3d(); }
   ScopedMode3D(const ScopedMode3D &) = delete;
   ScopedMode3D &operator=(const ScopedMode3D &) = delete;
+};
+
+// A first-person view model: the hand and the held stone drawn after the
+// world, with depth of their own.
+//
+// The order is the whole feature. Pending immediate vertices flush first,
+// then depth clears while the colour stays, then the view model's own
+// camera begins. Within the pass depth behaves normally, so fingers still
+// occlude the stone and leather drawn before cloth doesn't win by accident;
+// what the model can't do is lose to a wall, however close that wall is.
+// Draw material groups in any order you like inside, but a group that goes
+// through its own shader still needs its batch flushed before the next, the
+// same as anywhere else -- this pass flushes once, at the boundary.
+//
+// Returns false where the backend can't clear depth mid-pass, which today
+// is sokol. The camera still begins, so the call stays balanced and the
+// model draws, but it shares the world's depth and the caller gets to know
+// that rather than finding out from a screenshot. Clear depth yourself
+// with clear_depth() when you don't want a second camera.
+inline bool begin_view_model(Camera3D &cam) {
+  const bool independent = detail_lowlevel::backend_clear_depth();
+  begin_3d(cam);
+  capture::record("view_model", RectangleType{cam.position.x, cam.position.z, 0, 0},
+                  Color{255, 255, 255, 255}, independent ? "depth" : "shared");
+  return independent;
+}
+
+inline void end_view_model() { end_3d(); }
+
+struct ScopedViewModel {
+  bool independent_depth;
+  explicit ScopedViewModel(Camera3D &cam)
+      : independent_depth(begin_view_model(cam)) {}
+  ~ScopedViewModel() { end_view_model(); }
+  ScopedViewModel(const ScopedViewModel &) = delete;
+  ScopedViewModel &operator=(const ScopedViewModel &) = delete;
 };
 
 } // namespace afterhours

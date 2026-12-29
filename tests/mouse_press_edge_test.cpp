@@ -38,10 +38,6 @@ Vector2 GetMouseDelta() { return {}; }
 
 Vector2 GetMousePosition() { return {}; }
 
-int GetRenderWidth() { return 800; }
-
-int GetRenderHeight() { return 600; }
-
 bool IsGamepadAvailable(int) { return false; }
 
 void BeginDrawing() {}

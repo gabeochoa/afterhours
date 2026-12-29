@@ -10,9 +10,15 @@
 #ifdef AFTER_HOURS_USE_RAYLIB
 
 #include "../../file_drop.h"
+#include "../../gestures_macos.h"
 #include "../../graphics_common.h"
 #include "../../window_events.h"
 #include "font_helper.h"
+#include <cstdint>
+#include <vector>
+
+#include "texture_mode.h"
+
 #include "headless.h"
 #include "windowed.h"
 
@@ -20,7 +26,10 @@
 #include <cstdarg>
 #include <cstdio>
 #include <functional>
+#include <cstring>
 #include <mutex>
+#include <unordered_map>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -61,6 +70,11 @@ inline bool raylib_init(const Config &cfg) {
   if (cfg.display == DisplayMode::Headless) {
     storage() = RaylibHeadless{};
     ok = std::get<RaylibHeadless>(storage()).init(cfg);
+    // A window would have built raylib's default font; headless, load the
+    // bundled face now so the first loading screen has text and a missing
+    // bundle is one clear log line at startup, not blank screens later.
+    if (ok)
+      (void)ensure_default_font();
   } else {
     storage() = RaylibWindowed{};
     ok = std::get<RaylibWindowed>(storage()).init(cfg);
@@ -70,7 +84,12 @@ inline bool raylib_init(const Config &cfg) {
   return ok;
 }
 
+inline std::optional<std::pair<int, int>> &pending_window_size();
+inline bool &pass_active();
+
 inline void raylib_shutdown() {
+  pending_window_size().reset();
+  pass_active() = false;
   close_audio();
   std::visit(
       [](auto &backend) {
@@ -122,8 +141,68 @@ inline void poll_window_events() {
     last_dpi = scale;
 }
 
+// A resize asked for at any moment, applied between passes. SetWindowSize
+// inside the render-texture pass crashed a consumer's settings screen on
+// macOS, and the sokol backend already worked this way on both its paths --
+// headless requests wait for begin_drawing, Cocoa schedules its own apply --
+// so raylib was the one backend where the call site had to know. Sizes are
+// logical; the Windows DPI conversion window_manager used to own lives here,
+// where the window is.
+inline std::optional<std::pair<int, int>> &pending_window_size() {
+  static std::optional<std::pair<int, int>> pending;
+  return pending;
+}
+inline std::optional<std::pair<int, int>> &headless_min_size() {
+  static std::optional<std::pair<int, int>> minimum;
+  return minimum;
+}
+inline bool &pass_active() {
+  static bool active = false;
+  return active;
+}
+inline bool &window_size_applied() {
+  static bool applied = false;
+  return applied;
+}
+inline bool raylib_window_size_applied() { return window_size_applied(); }
+
+inline void raylib_request_window_size(int width, int height) {
+  constexpr int MAX_SIZE = 16384;
+  if (width <= 0 || height <= 0 || width > MAX_SIZE || height > MAX_SIZE)
+    return;
+  if (headless_min_size()) {
+    width = std::max(width, headless_min_size()->first);
+    height = std::max(height, headless_min_size()->second);
+  }
+  pending_window_size() = std::pair{width, height};
+}
+
+inline void raylib_apply_pending_window_size() {
+  if (!pending_window_size() || pass_active())
+    return;
+  const auto [width, height] = *pending_window_size();
+  pending_window_size().reset();
+  if (auto *headless = std::get_if<RaylibHeadless>(&storage())) {
+    headless->resize_render_target(width, height, 0);
+    return;
+  }
+  if (!raylib::IsWindowReady())
+    return;
+  window_size_applied() = true;
+#if defined(_WIN32)
+  const auto scale = raylib::GetWindowScaleDPI();
+  raylib::SetWindowSize(
+      static_cast<int>(std::round(width * std::max(1.0f, scale.x))),
+      static_cast<int>(std::round(height * std::max(1.0f, scale.y))));
+#else
+  raylib::SetWindowSize(width, height);
+#endif
+}
+
 inline void raylib_begin_frame() {
+  raylib_apply_pending_window_size();
   poll_window_events();
+  pass_active() = true;
   std::visit(
       [](auto &backend) {
         using T = std::decay_t<decltype(backend)>;
@@ -143,6 +222,7 @@ inline void raylib_end_frame() {
         }
       },
       storage());
+  pass_active() = false;
 }
 
 inline bool raylib_capture_frame(const std::filesystem::path &path) {
@@ -308,6 +388,28 @@ inline RouteState &route_state() {
   return state;
 }
 
+// While a shader load is listening, the compiler lines raylib traces. It
+// returns a fallback program and no message at all otherwise.
+inline std::string *&log_capture() {
+  static std::string *capture = nullptr;
+  return capture;
+}
+// Declared uniform layouts by program id, so a block of bytes can be
+// unpacked into the GLSL uniforms it names. Erased on unload: raylib
+// reuses program ids, and a stale layout would describe somebody else's
+// shader.
+inline std::unordered_map<unsigned int, shader_uniform_detail::ResolvedUniforms> &
+shader_layouts() {
+  static std::unordered_map<unsigned int,
+                            shader_uniform_detail::ResolvedUniforms>
+      layouts;
+  return layouts;
+}
+inline std::string &last_shader_error() {
+  static std::string error;
+  return error;
+}
+
 inline std::mutex &route_mutex() {
   static std::mutex mutex;
   return mutex;
@@ -354,6 +456,11 @@ inline void trace_log_callback(int raylib_level, const char *text,
                                va_list args) {
   char buffer[1024];
   std::vsnprintf(buffer, sizeof(buffer), text, args);
+  if (log_capture() && raylib_level >= raylib::LOG_WARNING) {
+    if (!log_capture()->empty())
+      *log_capture() += "\n";
+    *log_capture() += buffer;
+  }
   LogSeverity min_level = LogSeverity::LOG_INFO;
   std::function<bool(LogSeverity, std::string_view)> filter;
   {
@@ -408,6 +515,8 @@ struct RaylibPlatformAPI {
   static constexpr int TEXTURE_FILTER_BILINEAR =
       raylib::TEXTURE_FILTER_BILINEAR;
   static constexpr int TEXTURE_FILTER_POINT = raylib::TEXTURE_FILTER_POINT;
+  static constexpr int TEXTURE_FILTER_TRILINEAR =
+      raylib::TEXTURE_FILTER_TRILINEAR;
   static constexpr int SHADER_UNIFORM_VEC2 = raylib::SHADER_UNIFORM_VEC2;
   static constexpr int SHADER_UNIFORM_FLOAT = raylib::SHADER_UNIFORM_FLOAT;
   static constexpr int SHADER_UNIFORM_VEC4 = raylib::SHADER_UNIFORM_VEC4;
@@ -423,6 +532,9 @@ struct RaylibPlatformAPI {
   static void init_window(int w, int h, const char *title) {
     cursor_mode_state() = CursorMode::Free;
     raylib::InitWindow(w, h, title);
+    // A no-op without AFTER_HOURS_ENABLE_MACOS_GESTURES; with it, nobody
+    // has to remember the call.
+    gestures::install_pinch_monitor();
   }
 
   static void close_window() {
@@ -504,11 +616,20 @@ struct RaylibPlatformAPI {
   }
 
   static void minimize_window() { raylib::MinimizeWindow(); }
-  static void set_window_size(int w, int h) { raylib::SetWindowSize(w, h); }
+  static void set_window_size(int w, int h) {
+    raylib_backend::raylib_request_window_size(w, h);
+  }
   static void set_window_min_size(int w, int h) {
+    if (raylib_backend::raylib_is_headless()) {
+      if (w > 0 && h > 0)
+        raylib_backend::headless_min_size() = std::pair{w, h};
+      return;
+    }
     raylib::SetWindowMinSize(w, h);
   }
-  static bool window_resize_pending() { return false; }
+  static bool window_resize_pending() {
+    return raylib_backend::pending_window_size().has_value();
+  }
   static void set_window_state(unsigned int flags) {
     raylib::SetWindowState(flags);
     window_state_flags_ |= flags;
@@ -552,8 +673,15 @@ struct RaylibPlatformAPI {
   }
 
   // ── Frame ──
-  static void begin_drawing() { raylib::BeginDrawing(); }
-  static void end_drawing() { raylib::EndDrawing(); }
+  static void begin_drawing() {
+    raylib_backend::raylib_apply_pending_window_size();
+    raylib::BeginDrawing();
+    raylib_backend::pass_active() = true;
+  }
+  static void end_drawing() {
+    raylib::EndDrawing();
+    raylib_backend::pass_active() = false;
+  }
   static void clear_background(afterhours::ColorLike auto c) {
     raylib::ClearBackground(raylib::Color{c.r, c.g, c.b, c.a});
   }
@@ -626,6 +754,7 @@ struct RaylibPlatformAPI {
            shader.id != raylib::rlGetShaderIdDefault();
   }
   static void unload_shader(ShaderType &shader) {
+    backend_log_detail::shader_layouts().erase(shader.id);
     raylib::UnloadShader(shader);
     // UnloadShader takes the shader by value and frees its location table,
     // so the caller's copy would keep a live-looking id and a dangling
@@ -643,6 +772,45 @@ struct RaylibPlatformAPI {
                                             const char *fsCode) {
     return raylib::LoadShaderFromMemory(vsCode, fsCode);
   }
+  static ShaderType load_shader_source(const ShaderSourceDesc &desc) {
+    const auto fail = [](std::string message) {
+      backend_log_detail::last_shader_error() = message;
+      log_error("load_shader_source: {}", message);
+      return ShaderType{};
+    };
+    backend_log_detail::last_shader_error().clear();
+    if (desc.dialect != ShaderDialect::Glsl)
+      return fail("raylib compiles GLSL, not MSL; say ShaderDialect::Glsl "
+                  "and hand it GLSL");
+    if (!desc.fragment || !*desc.fragment)
+      return fail("no fragment source");
+    const auto uniforms = shader_uniform_detail::resolve(
+        desc.uniforms, desc.uniform_block_size, desc.sampled_texture);
+    if (!uniforms.error.empty())
+      return fail(uniforms.error);
+    std::string compiler;
+    backend_log_detail::log_capture() = &compiler;
+    ShaderType shader = raylib::LoadShaderFromMemory(
+        desc.vertex && *desc.vertex ? desc.vertex : nullptr, desc.fragment);
+    backend_log_detail::log_capture() = nullptr;
+    if (!is_shader_valid(shader)) {
+      // Raylib hands back its default program for a link failure. Unloading
+      // that would unload the default, so only a program of our own goes.
+      if (shader.id != 0 && shader.id != raylib::rlGetShaderIdDefault())
+        raylib::UnloadShader(shader);
+      return fail(compiler.empty()
+                      ? "GLSL compilation failed; raylib traced the "
+                        "compiler's message to its own log (route it with "
+                        "route_backend_logs() to read it here)"
+                      : compiler);
+    }
+    if (!uniforms.fields.empty() || uniforms.block_size)
+      backend_log_detail::shader_layouts()[shader.id] = uniforms;
+    return shader;
+  }
+  static std::string last_shader_compile_error() {
+    return backend_log_detail::last_shader_error();
+  }
   static int get_shader_location_attrib(ShaderType &shader,
                                         const char *attribName) {
     return raylib::GetShaderLocationAttrib(shader, attribName);
@@ -659,6 +827,72 @@ struct RaylibPlatformAPI {
   static void set_shader_value_texture(ShaderType &shader, int locIndex,
                                        TextureType texture) {
     raylib::SetShaderValueTexture(shader, locIndex, texture);
+  }
+  // The same block sokol binds, unpacked into named GLSL uniforms. A
+  // field the compiler optimised out has no location and is skipped, the
+  // way writing it by name would be.
+  static bool set_shader_uniforms(ShaderType &shader, const void *data,
+                                  std::size_t size) {
+    const auto it = backend_log_detail::shader_layouts().find(shader.id);
+    if (it == backend_log_detail::shader_layouts().end() || !data)
+      return false;
+    if (it->second.fields.empty()) {
+      log_error("set_shader_uniforms: a typeless block has no GLSL "
+                "uniforms to unpack into; declare the fields");
+      return false;
+    }
+    if (size > it->second.block_size) {
+      log_error("set_shader_uniforms: declared {} bytes, handed {}",
+                it->second.block_size, size);
+      return false;
+    }
+    std::vector<std::uint8_t> block(it->second.block_size, 0);
+    std::memcpy(block.data(), data, size);
+    for (const auto &field : it->second.fields) {
+      if (field.kind == ShaderUniformKind::Sampler2D)
+        continue;
+      const int location =
+          raylib::GetShaderLocation(shader, field.name.c_str());
+      if (location < 0)
+        continue;
+      const std::uint8_t *at = block.data() + field.offset;
+      if (field.kind == ShaderUniformKind::Mat4) {
+        // Columns in the block, rows in MatrixType.
+        float c[16];
+        std::memcpy(c, at, sizeof(c));
+        MatrixType m{};
+        m.m0 = c[0]; m.m1 = c[1]; m.m2 = c[2]; m.m3 = c[3];
+        m.m4 = c[4]; m.m5 = c[5]; m.m6 = c[6]; m.m7 = c[7];
+        m.m8 = c[8]; m.m9 = c[9]; m.m10 = c[10]; m.m11 = c[11];
+        m.m12 = c[12]; m.m13 = c[13]; m.m14 = c[14]; m.m15 = c[15];
+        raylib::SetShaderValueMatrix(shader, location, m);
+        continue;
+      }
+      const std::size_t packed =
+          shader_uniform_detail::packed_size(field.kind);
+      const std::size_t stride = shader_uniform_detail::stride(field.kind);
+      std::vector<std::uint8_t> values(packed * field.count);
+      for (int i = 0; i < field.count; ++i)
+        std::memcpy(values.data() + packed * i, at + stride * i, packed);
+      const int type = field.kind == ShaderUniformKind::Float ? SHADER_UNIFORM_FLOAT
+                       : field.kind == ShaderUniformKind::Vec2 ? SHADER_UNIFORM_VEC2
+                       : field.kind == ShaderUniformKind::Vec3 ? SHADER_UNIFORM_VEC3
+                       : field.kind == ShaderUniformKind::Vec4 ? SHADER_UNIFORM_VEC4
+                       : field.kind == ShaderUniformKind::Int ? SHADER_UNIFORM_INT
+                       : field.kind == ShaderUniformKind::IVec2 ? SHADER_UNIFORM_IVEC2
+                       : field.kind == ShaderUniformKind::IVec3 ? SHADER_UNIFORM_IVEC3
+                                                                : SHADER_UNIFORM_IVEC4;
+      raylib::SetShaderValueV(shader, location, values.data(), type,
+                              field.count);
+    }
+    return true;
+  }
+  static std::vector<ShaderUniformField>
+  shader_uniforms(const ShaderType &shader) {
+    const auto it = backend_log_detail::shader_layouts().find(shader.id);
+    return it == backend_log_detail::shader_layouts().end()
+               ? std::vector<ShaderUniformField>{}
+               : it->second.fields;
   }
   static void begin_shader_mode(ShaderType &shader) {
     raylib::BeginShaderMode(shader);
@@ -707,10 +941,31 @@ struct RaylibPlatformAPI {
         raylib::GetWorldToScreen2D({position.x, position.y}, camera);
     return {screen.x, screen.y};
   }
-  static void begin_mode_2d(const Camera2D &camera) {
-    raylib::BeginMode2D(camera);
+  // Sokol pushes and composes a camera; raylib loads identity outright.
+  // Save and compose here so a View2D inside a world panel, detour, or UI
+  // matrix means the same thing on both, and ending it restores the caller.
+  static std::vector<std::optional<MatrixType>> &camera_modelviews() {
+    static std::vector<std::optional<MatrixType>> saved;
+    return saved;
   }
-  static void end_mode_2d() { raylib::EndMode2D(); }
+  static void begin_mode_2d(const Camera2D &camera) {
+    std::optional<MatrixType> outer;
+    if (modelview_get_hook() && modelview_set_hook())
+      outer = modelview_get_hook()();
+    camera_modelviews().push_back(outer);
+    raylib::BeginMode2D(camera);
+    if (outer && modelview_compose_hook())
+      modelview_set_hook()(modelview_compose_hook()(
+          *outer, raylib::GetCameraMatrix2D(camera)));
+  }
+  static void end_mode_2d() {
+    raylib::EndMode2D();
+    if (camera_modelviews().empty())
+      return;
+    if (camera_modelviews().back() && modelview_set_hook())
+      modelview_set_hook()(*camera_modelviews().back());
+    camera_modelviews().pop_back();
+  }
 
   // ── Application control ──
   static bool &quit_flag() {

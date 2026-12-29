@@ -22,7 +22,13 @@ content size tracks the window's aspect; on sokol it is the logical
 window size; without a backend it is 1280x720.
 
 If you never register the singleton, the transform is identity: no
-letterbox, and nothing breaks.
+letterbox, and nothing breaks. An app with no system manager can own the
+same state itself instead: `window_manager::State view{{1280, 720}}`, then
+`view.set_window(w, h)` or `view.refresh_window()` when the window changes.
+`view.dest()`, `view.scale()` and `view.window_to_content(p)` run through
+the same arithmetic as the singleton path, because there's only one copy of
+it. `try_window_to_content` is the version that tells you the cursor is over
+a bar rather than handing the raw point back.
 
 ## Presenting your own render texture
 
@@ -76,3 +82,33 @@ rect comes out identical either way.
 Capturing the render texture (`capture_render_texture_png`) bypasses
 the present step, so screenshots are window-size independent and
 contain no bars. That is the point of rendering into a texture.
+
+## Designing the UI itself in 1280x720
+
+The transform above is for presenting content you already rendered. When the
+immediate-mode UI lays out at whatever size the window happens to be, write it
+in design units instead and let the library keep its shape:
+
+```cpp
+auto stage = imm::design_stage(ctx, mk(root));
+imm::button(ctx, mk(stage.ent(), 0),
+            ComponentConfig{}.with_design_size(850, 64)
+                .with_absolute_position(design_px(68), design_px(40))
+                .with_font_size(design_px(20)).with_label("Deploy"));
+```
+
+`design_px()` takes one uniform min-scale on both axes, so the bars are the
+only thing a resize changes. `w1280()`/`h720()` follow their own axis, which
+is what lets a box outgrow its parent at 4:3, and grid snapping rounds them —
+`w1280(850)` is 852 at 720p, while `design_px(850)` stays 850 because the
+author wrote a number. Computed rects are still screen pixels, so hit testing
+and `on_draw` don't need a conversion; `DrawContext::design_scale` is there
+for a painter's own insets.
+
+Screens that shouldn't letterbox pass `StageScaling::Adaptive` or
+`::NativePixels` to the same call. Adaptive fills the window in logical
+pixels and reflows — a design unit is a logical pixel there — and
+`native_px()` is screen pixels in every mode, which `pixels()` isn't once
+`ui_scale` enters into it. Shares of something still snap to the screen grid:
+a `percent()`, `expand()` or text-sized box inside a stage gets the same
+treatment it gets anywhere else.

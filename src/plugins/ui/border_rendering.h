@@ -78,6 +78,26 @@ inline void join(Vector2Type previous_outer, Vector2Type previous_inner,
 }
 } // namespace border_detail
 
+// The same ring for four radii and a curve: the shared outline, an inner one
+// a thickness in with concentric radii, and the ownership rules above. A
+// true offset of a cubic is not a cubic in this family, and chasing one buys
+// sub-pixel accuracy at real complexity cost.
+inline void draw_uniform_border(RectangleType rect, CornerShape shape,
+                                int segments, float thickness, Color color,
+                                BorderEdge edge = BorderEdge::All) {
+  if (std::min(rect.width, rect.height) <= 0.f || thickness <= 0.f ||
+      color.a == 0)
+    return;
+  ::afterhours::detail::for_each_rounded_ring_triangle(
+      rounded_outline(rect, shape, segments),
+      ::afterhours::detail::inner_outline(rect, shape, segments, thickness,
+                            static_cast<int>(edge)),
+      static_cast<int>(edge),
+      [&](Vector2Type a, Vector2Type b, Vector2Type c) {
+        draw_triangle(a, b, c, color);
+      });
+}
+
 inline void draw_uniform_border(RectangleType rect, float roundness, int segments,
                                 std::bitset<4> corners, float thickness, Color color,
                                 BorderEdge edge = BorderEdge::All) {
@@ -107,13 +127,10 @@ inline void draw_uniform_border(RectangleType rect, float roundness, int segment
 // and clockwise -- a [3,3] bubble is only reproducible if the origin is the
 // one a designer expects, and the station list starts at the top-right
 // because that is where the corner loop happens to begin.
+namespace border_detail {
 template <typename Fn>
-void for_each_dashed_border_quad(RectangleType rect, float roundness,
-                                 int segments, std::bitset<4> corners,
-                                 float thickness,
-                                 std::span<const float> pattern, Fn &&fn) {
-  std::vector<BorderStation> stations =
-      border_stations(rect, roundness, segments, corners, thickness);
+void for_each_dashed_quad(std::vector<BorderStation> stations,
+                          std::span<const float> pattern, Fn &&fn) {
   if (stations.size() < 2)
     return;
   // The last station is the top-left tangent, where the top edge begins.
@@ -156,6 +173,44 @@ void for_each_dashed_border_quad(RectangleType rect, float roundness,
       fn(std::array<Vector2Type, 4>{a.outer, a.inner, b.inner, b.outer});
     }
   });
+}
+} // namespace border_detail
+
+template <typename Fn>
+void for_each_dashed_border_quad(RectangleType rect, float roundness,
+                                 int segments, std::bitset<4> corners,
+                                 float thickness,
+                                 std::span<const float> pattern, Fn &&fn) {
+  border_detail::for_each_dashed_quad(
+      border_stations(rect, roundness, segments, corners, thickness),
+      pattern, std::forward<Fn>(fn));
+}
+
+template <typename Fn>
+void for_each_dashed_border_quad(RectangleType rect, CornerShape shape,
+                                 int segments, float thickness,
+                                 std::span<const float> pattern, Fn &&fn) {
+  const RoundedOutline outer = rounded_outline(rect, shape, segments);
+  const RoundedOutline inner =
+      ::afterhours::detail::inner_outline(rect, shape, segments, thickness);
+  std::vector<BorderStation> stations;
+  if (outer.count == inner.count)
+    for (size_t i = 0; i < outer.count; ++i)
+      stations.push_back({outer.points[i], inner.points[i]});
+  border_detail::for_each_dashed_quad(std::move(stations), pattern,
+                                      std::forward<Fn>(fn));
+}
+
+inline void draw_dashed_border(RectangleType rect, CornerShape shape,
+                               int segments, float thickness, Color color,
+                               std::span<const float> pattern) {
+  if (color.a == 0)
+    return;
+  for_each_dashed_border_quad(
+      rect, shape, segments, thickness, pattern,
+      [&](const std::array<Vector2Type, 4> &q) {
+        border_detail::join(q[0], q[1], q[3], q[2], color);
+      });
 }
 
 inline void draw_dashed_border(RectangleType rect, float roundness,

@@ -3,6 +3,7 @@
 #include "config.h"
 #include "frame_loop.h"
 #include "mouse_edges.h"
+#include "shader_source.h"
 #include <cmath>
 #include <concepts>
 #include <cstdint>
@@ -90,6 +91,10 @@ struct RenderTextureType {
   // rasterises into the denser texture. Uniform on both axes, matching
   // render_scale() and what the backends report for display DPI.
   int scale = 1;
+  // The logical size when the ratio is not an integer, as a window at a
+  // fractional DPI is. Zero means width / scale.
+  float logical_width = 0.f;
+  float logical_height = 0.f;
 };
 struct ShaderType {
   uint32_t id = 0;
@@ -127,6 +132,23 @@ inline int &render_scale() {
   static int s = 1;
   return s;
 }
+
+namespace detail {
+// Scissors are device rectangles, so they cannot ride a camera matrix.
+// Whoever pushes one records its axis-aligned part here (screen = logical *
+// scale + translate); begin_scissor_mode applies it only when no offscreen
+// detour is up, because a detour's draw_transform stack already says where
+// content lands in its target. Rotation is not representable.
+struct ScissorTransform {
+  float scale = 1.f;
+  float translate_x = 0.f;
+  float translate_y = 0.f;
+};
+inline ScissorTransform &scissor_transform() {
+  static ScissorTransform t;
+  return t;
+}
+} // namespace detail
 } // namespace afterhours::graphics
 
 namespace afterhours {
@@ -163,6 +185,13 @@ struct Config {
   // Supersample factor used when hidpi is set and there is no display to query
   // (headless capture). 2 matches a typical Retina window.
   int hidpi_scale = 2;
+  // Render a windowed frame into a library-owned target and present that,
+  // rather than drawing straight into the swapchain. Raylib always does;
+  // on sokol it is what lets a frame contain an offscreen detour at all,
+  // because ending a swapchain pass presents it. A rounded clip or a
+  // backdrop blur asks for it and gets it from the next frame, so this is
+  // for an app that would rather not spend that first frame square.
+  bool readable_frame = false;
 };
 
 template <typename T>
@@ -273,6 +302,10 @@ concept PlatformBackend = requires {
     T::set_shader_value_texture(std::declval<ShaderType &>(), int{},
                                 std::declval<TextureType>())
   } -> std::same_as<void>;
+  { T::load_shader_source(std::declval<const ShaderSourceDesc &>()) } -> std::same_as<ShaderType>;
+  { T::last_shader_compile_error() } -> std::same_as<std::string>;
+  { T::set_shader_uniforms(std::declval<ShaderType &>(), std::declval<const void *>(), std::size_t{}) } -> std::same_as<bool>;
+  { T::shader_uniforms(std::declval<const ShaderType &>()) } -> std::same_as<std::vector<ShaderUniformField>>;
   { T::begin_shader_mode(std::declval<ShaderType &>()) } -> std::same_as<void>;
   { T::end_shader_mode() } -> std::same_as<void>;
 
@@ -330,6 +363,9 @@ struct RunConfig {
   int sim_steps = 1;
 
   int capture_scale = 1;
+
+  // See Config::readable_frame.
+  bool readable_frame = false;
 
   float step_dt(float wall_dt, float time_scale = 1.f) const {
     return fixed_dt > 0.f ? fixed_dt : wall_dt * time_scale;
@@ -438,7 +474,40 @@ inline RenderTextureType &dummy_texture() {
 
 } // namespace detail
 
+namespace detail {
+struct ReadableFrameState {
+  bool requested = false;
+  bool opted_out = false;
+};
+inline ReadableFrameState &readable_frame_state() {
+  static ReadableFrameState state;
+  return state;
+}
+} // namespace detail
+
+// Ask for, or refuse, the library-owned window frame described on
+// Config::readable_frame. Takes effect at the next frame begin; refusing
+// is sticky, so a clip does not quietly turn it back on.
+inline void set_readable_frame(bool enabled) {
+  detail::readable_frame_state().requested = enabled;
+  detail::readable_frame_state().opted_out = !enabled;
+}
+inline bool readable_frame_requested() {
+  return detail::readable_frame_state().requested;
+}
+// A draw that cannot be done in a swapchain pass asking for the target it
+// needs, and for the frame that will show it properly.
+inline void require_readable_frame() {
+  auto &state = detail::readable_frame_state();
+  if (state.opted_out || state.requested)
+    return;
+  state.requested = true;
+  frame_loop::request_frame();
+}
+
 inline bool init(const Config &cfg) {
+  if (cfg.readable_frame)
+    set_readable_frame(true);
   detail::frame_count() = 0;
   auto &backend = get_backend();
   if (backend.init) {

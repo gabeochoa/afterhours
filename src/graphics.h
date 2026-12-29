@@ -39,6 +39,8 @@ inline constexpr int LOG_ERROR = PlatformAPI::LOG_ERROR;
 inline constexpr int TEXTURE_FILTER_BILINEAR =
     PlatformAPI::TEXTURE_FILTER_BILINEAR;
 inline constexpr int TEXTURE_FILTER_POINT = PlatformAPI::TEXTURE_FILTER_POINT;
+inline constexpr int TEXTURE_FILTER_TRILINEAR =
+    PlatformAPI::TEXTURE_FILTER_TRILINEAR;
 inline constexpr int SHADER_UNIFORM_VEC2 = PlatformAPI::SHADER_UNIFORM_VEC2;
 inline constexpr int SHADER_UNIFORM_FLOAT = PlatformAPI::SHADER_UNIFORM_FLOAT;
 inline constexpr int SHADER_UNIFORM_VEC4 = PlatformAPI::SHADER_UNIFORM_VEC4;
@@ -336,6 +338,39 @@ inline ShaderType load_shader_from_memory(const char *vsCode,
                                           const char *fsCode) {
   return load_shader_from_memory_named("", vsCode, fsCode);
 }
+// A shader the app wrote, as text, with the dialect said out loud
+// (shader_source.h). Returns {0} on a refusal or a failed compile, never a
+// fallback program wearing the requested shader's name, and
+// last_shader_compile_error() carries the compiler's own words where the
+// backend can reach them: Metal's always, raylib's when its log is routed
+// through route_backend_logs().
+inline ShaderType load_shader_source(const ShaderSourceDesc &desc) {
+  ShaderType shader = PlatformAPI::load_shader_source(desc);
+  shader_detail::note_load(desc.label ? desc.label : "<user shader>",
+                           desc.vertex ? "<memory>" : "",
+                           desc.fragment ? "<memory>" : "", true, shader, "");
+  return shader;
+}
+inline ShaderType load_shader_source(const char *vs_text, const char *fs_text,
+                                     ShaderDialect dialect) {
+  ShaderSourceDesc desc;
+  desc.vertex = vs_text;
+  desc.fragment = fs_text;
+  desc.dialect = dialect;
+  return load_shader_source(desc);
+}
+// The whole declared block as bytes (shader_source.h), and the layout it
+// was given, offsets included.
+inline bool set_shader_uniforms(ShaderType &shader, const void *data,
+                                std::size_t size) {
+  return PlatformAPI::set_shader_uniforms(shader, data, size);
+}
+inline std::vector<ShaderUniformField> shader_uniforms(const ShaderType &shader) {
+  return PlatformAPI::shader_uniforms(shader);
+}
+inline std::string last_shader_compile_error() {
+  return PlatformAPI::last_shader_compile_error();
+}
 inline int get_shader_location_attrib(ShaderType &shader,
                                       const char *attribName) {
   return PlatformAPI::get_shader_location_attrib(shader, attribName);
@@ -353,10 +388,28 @@ inline void set_shader_value_v(ShaderType &shader, int locIndex,
                                int count) {
   PlatformAPI::set_shader_value_v(shader, locIndex, value, uniformType, count);
 }
+// Shader mode is a stack. Glass runs a blur program in the middle of a
+// widget's own shader, and a custom draw can push a projective transform
+// under one; ending the inner program has to put the caller's back rather
+// than leaving the rest of the widget unshaded.
+inline std::vector<ShaderType> &shader_mode_stack() {
+  static std::vector<ShaderType> stack;
+  return stack;
+}
 inline void begin_shader_mode(ShaderType &shader) {
+  shader_mode_stack().push_back(shader);
   PlatformAPI::begin_shader_mode(shader);
 }
-inline void end_shader_mode() { PlatformAPI::end_shader_mode(); }
+inline void end_shader_mode() {
+  auto &stack = shader_mode_stack();
+  if (!stack.empty())
+    stack.pop_back();
+  if (stack.empty()) {
+    PlatformAPI::end_shader_mode();
+    return;
+  }
+  PlatformAPI::begin_shader_mode(stack.back());
+}
 
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 inline bool is_key_pressed(int key) {
@@ -471,14 +524,43 @@ inline auto get_world_to_screen_2d(const PlatformAPI::Vec2 &position,
                                    const PlatformAPI::Camera2D &camera) {
   return PlatformAPI::get_world_to_screen_2d(position, camera);
 }
+// A camera's axis-aligned part joins the scissor transform world panels
+// already use, composed with whatever camera surrounds it. Rotation has
+// no scissor spelling, so a turned camera leaves the transform alone
+// rather than clipping to a rectangle nobody asked for.
+inline std::vector<detail::ScissorTransform> &camera_scissor_stack() {
+  static std::vector<detail::ScissorTransform> stack;
+  return stack;
+}
 inline void begin_mode_2d(const PlatformAPI::Camera2D &camera) {
+  camera_scissor_stack().push_back(detail::scissor_transform());
+  if (camera.rotation == 0.f) {
+    const auto outer = detail::scissor_transform();
+    const float zoom = camera.zoom == 0.f ? 1.f : camera.zoom;
+    detail::scissor_transform() = {
+        outer.scale * zoom,
+        outer.scale * (camera.offset.x - camera.target.x * zoom) +
+            outer.translate_x,
+        outer.scale * (camera.offset.y - camera.target.y * zoom) +
+            outer.translate_y};
+  }
   PlatformAPI::begin_mode_2d(camera);
 }
-inline void end_mode_2d() { PlatformAPI::end_mode_2d(); }
+inline void end_mode_2d() {
+  PlatformAPI::end_mode_2d();
+  if (!camera_scissor_stack().empty()) {
+    detail::scissor_transform() = camera_scissor_stack().back();
+    camera_scissor_stack().pop_back();
+  }
+}
 
 inline void request_quit() { PlatformAPI::request_quit(); }
 
-inline void run(const RunConfig &cfg) { PlatformAPI::run(cfg); }
+inline void run(const RunConfig &cfg) {
+  if (cfg.readable_frame)
+    set_readable_frame(true);
+  PlatformAPI::run(cfg);
+}
 
 } // namespace afterhours::graphics
 

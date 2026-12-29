@@ -29,7 +29,7 @@ TEST(fast_op_builds_nothing) {
                    .with_size(ComponentSize{pixels(200), pixels(28)})
                    .with_debug_name("busy"));
   h.layout_only();
-  CHECK(h.find("progress_track") == nullptr);
+  CHECK(!h.part_rect("busy", "progress_track"));
 }
 
 TEST(slow_op_shows_after_delay_then_hides) {
@@ -47,7 +47,7 @@ TEST(slow_op_shows_after_delay_then_hides) {
           .with_size(ComponentSize{pixels(200), pixels(28)})
           .with_debug_name("busy"));
   h.layout_only();
-  CHECK(h.find("progress_track") != nullptr);
+  CHECK(h.part_rect("busy", "progress_track").has_value());
   CHECK_APPROX(result.as<float>(), 0.5f);
 
   busy.finish();

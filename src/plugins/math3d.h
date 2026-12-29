@@ -828,4 +828,18 @@ inline Mat4 to_mat4(const TRS &t) {
   return matrix_multiply(s, matrix_multiply(r, tr));
 }
 
+// A ray and what it met. Plain math, so they live here rather than in
+// drawing_helpers_3d.h, and that header still brings them in.
+struct RayType {
+  Vector3Type position;
+  Vector3Type direction;
+};
+
+struct RayCollisionType {
+  bool hit = false;
+  float distance = 0.f;
+  Vector3Type point{};
+  Vector3Type normal{};
+};
+
 } // namespace afterhours

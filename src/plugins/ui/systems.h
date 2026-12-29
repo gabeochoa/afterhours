@@ -9,6 +9,8 @@
 #include "../../ecs.h"
 #include "../../logging.h"
 #include "../../rect.h"
+#include "../../rounded_clip.h"
+#include "../animation/spring.h"
 #include "../autolayout.h"
 #include "../clipboard.h"
 #include "../input_system.h"
@@ -38,12 +40,6 @@ static inline RectangleType intersect_rects(const RectangleType &a,
   return rect::intersection(a, b);
 }
 
-// Walk the full ancestor chain and intersect ALL clip rects (HasScrollView and
-// HasClipChildren). This handles arbitrary nesting of clip containers. The one
-// source of truth used by both render (rendering.h scissor) and hit-testing
-// (HandleClicks below), so a row scissored out of a scroll viewport is also not
-// clickable. Auto-overflow scroll views that don't need scrolling are excluded.
-// Returns {true, rect} if any clip ancestor was found, {false, {}} otherwise.
 static inline std::optional<RectangleType>
 virtual_row_region_rect(const VirtualRowRegionGeometry &geometry) {
   const OptEntity anchor =
@@ -55,96 +51,231 @@ virtual_row_region_rect(const VirtualRowRegionGeometry &geometry) {
       row.x + geometry.left_inset, row.y + geometry.top,
       std::max(0.f, row.width - geometry.left_inset - geometry.right_inset),
       geometry.height};
-  return apply_ancestor_transform(anchor.asE(), rect);
+  return screen_bounds(anchor.asE(), rect);
 }
 
-static inline std::pair<bool, RectangleType>
-compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
+// The card a virtual row sits in, if any. It clips the row and everything
+// in it through the same helpers as a container, so paint, culling and hit
+// testing cannot disagree about where the card ends.
+static inline std::optional<RectangleType>
+virtual_row_clip(const Entity &entity) {
+  const Entity *current = &entity;
+  for (int depth = 0; current && depth < 64; depth++) {
+    if (current->has<HasVirtualRowRegionClip>())
+      return virtual_row_region_rect(
+          current->get<HasVirtualRowRegionClip>().geometry);
+    if (!current->has<UIComponent>())
+      break;
+    const OptEntity parent = UICollectionHolder::getEntityForID(
+        current->get<UIComponent>().parent);
+    current = parent.valid() ? &parent.asE() : nullptr;
+  }
+  return std::nullopt;
+}
+
+// Every container that clips this entity: itself when it declares hidden
+// overflow, then each scroll or clip ancestor, auto-overflow views that do
+// not need scrolling excluded. An element that declares Overflow::Hidden
+// clips its own drawing too, not just its children's, because its label is
+// drawn as part of the element; scroll views are excluded from that half
+// since their rect IS the viewport. include_self=false is for the focus
+// ring, which is painted around the element and must not be eaten by it.
+template <typename Fn>
+static inline void for_each_clip_container(const Entity &entity,
+                                           bool include_self, Fn &&fn) {
   if (!entity.has<UIComponent>())
-    return {false, {}};
-
-  EntityID pid = entity.get<UIComponent>().parent;
-  bool found = false;
-  RectangleType result = {};
-
-  // An element that declares Overflow::Hidden clips its own drawing too, not
-  // just its children's. Its label is drawn as part of the element rather than
-  // as a child, so without this a text_input's value paints straight out past
-  // the end of the field. Scroll views are excluded: their rect IS the
-  // viewport, and the renderer already treats them as defining their own.
-  // include_self=false is for the focus ring: it is painted around the
-  // element, outside its rect, so the element's own clip must not eat it
-  // (ancestor clips still apply).
+    return;
   if (include_self && entity.has<HasClipChildren>() &&
-      !entity.has<HasScrollView>()) {
-    result = entity.get<UIComponent>().rect();
-    if (entity.has<HasUIModifiers>())
-      result = entity.get<HasUIModifiers>().apply_modifier(result);
-    result = apply_ancestor_transform(entity, result);
-    found = true;
-  }
-
-  // A virtual row's card clips the row and everything in it, through this
-  // same helper, so paint, culling and hit testing cannot disagree about
-  // where the card ends. The clip is the card's interior rectangle; rounding
-  // it needs an offscreen pass this code deliberately does not invent.
-  {
-    const Entity *current = &entity;
-    for (int depth = 0; current && depth < 64; depth++) {
-      if (current->has<HasVirtualRowRegionClip>()) {
-        if (const auto region = virtual_row_region_rect(
-                current->get<HasVirtualRowRegionClip>().geometry)) {
-          result = found ? intersect_rects(result, *region) : *region;
-          found = true;
-        }
-        break;
-      }
-      if (!current->has<UIComponent>())
-        break;
-      const EntityID parent_id = current->get<UIComponent>().parent;
-      const OptEntity parent = UICollectionHolder::getEntityForID(parent_id);
-      current = parent.valid() ? &parent.asE() : nullptr;
-    }
-  }
-
+      !entity.has<HasScrollView>())
+    fn(entity);
+  EntityID pid = entity.get<UIComponent>().parent;
   int guard = 0;
   while (pid >= 0 && guard < 64) {
     OptEntity opt_parent = UICollectionHolder::getEntityForID(pid);
     if (!opt_parent.valid())
       break;
     Entity &parent = opt_parent.asE();
-
     if (parent.has_any<HasScrollView, HasClipChildren>()) {
-      if (parent.has<HasScrollView>()) {
-        const HasScrollView &sv = parent.get<HasScrollView>();
-        if (sv.auto_overflow && !sv.needs_scroll_y() &&
-            !sv.needs_scroll_x()) {
-          if (!parent.has<UIComponent>())
-            break;
-          pid = parent.get<UIComponent>().parent;
-          ++guard;
-          continue;
-        }
-      }
-
-      RectangleType ancestor_rect = parent.get<UIComponent>().rect();
-      if (parent.has<HasUIModifiers>())
-        ancestor_rect = parent.get<HasUIModifiers>().apply_modifier(ancestor_rect);
-      ancestor_rect = apply_ancestor_transform(parent, ancestor_rect);
-      if (!found) {
-        result = ancestor_rect;
-        found = true;
-      } else {
-        result = intersect_rects(result, ancestor_rect);
-      }
+      const bool idle_auto =
+          parent.has<HasScrollView>() &&
+          parent.get<HasScrollView>().auto_overflow &&
+          !parent.get<HasScrollView>().needs_scroll_y() &&
+          !parent.get<HasScrollView>().needs_scroll_x();
+      if (!idle_auto)
+        fn(parent);
     }
-
     if (!parent.has<UIComponent>())
       break;
     pid = parent.get<UIComponent>().parent;
     ++guard;
   }
+}
+
+static inline RectangleType clip_container_rect(const Entity &container) {
+  RectangleType rect = container.get<UIComponent>().rect();
+  if (container.has<HasUIModifiers>())
+    rect = container.get<HasUIModifiers>().apply_modifier(rect);
+  return rect;
+}
+
+// Intersect ALL clip rects, which handles arbitrary nesting. The one source
+// of truth used by both render (rendering.h scissor) and hit-testing below,
+// so a row scissored out of a scroll viewport is also not clickable. Returns
+// {true, rect} if any clip container was found, {false, {}} otherwise.
+static inline std::pair<bool, RectangleType>
+compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
+  bool found = false;
+  RectangleType result = {};
+  for_each_clip_container(entity, include_self, [&](const Entity &c) {
+    const RectangleType rect =
+        resolve_matrix_transform(c)
+            ? screen_bounds(c, c.get<UIComponent>().rect())
+            : apply_ancestor_transform(c, clip_container_rect(c));
+    result = found ? intersect_rects(result, rect) : rect;
+    found = true;
+  });
+  // A backend with no mask shader still has to clip something. The box
+  // round each inset is the honest version of that: hard-edged, and
+  // wider than the quad at the corners, but never the whole widget
+  // leaking through a reveal that was supposed to hide it.
+  if (const auto region = virtual_row_clip(entity)) {
+    result = found ? intersect_rects(result, *region) : *region;
+    found = true;
+  }
+  if (!clip_masks_supported())
+    for (const ClipMask &mask : clip_masks(entity)) {
+      const RectangleType box = screen_bounds(entity, mask.rect);
+      result = found ? intersect_rects(result, box) : box;
+      found = true;
+    }
   return {found, result};
+}
+
+// The rounded shape a widget clips its children to, if it declared one:
+// the same radius and corner bits as its fill. An auto-overflow scroll
+// view that does not need to scroll clips nothing, rectangle or otherwise.
+// A rotated subtree is not this clip's: with_rotated_clip() sends it
+// through the detour that can say turned corners, and without the opt-in
+// it keeps its rectangle.
+static inline std::optional<RoundedClipShape>
+rounded_clip_shape(const Entity &entity) {
+  // Auto overflow has no HasClipChildren -- whether it clips is dynamic
+  // -- so a scroll view counts on its own, as it does for the rectangle.
+  if (!entity.has<UIComponent>() ||
+      !entity.has_any<HasClipChildren, HasScrollView>() ||
+      !entity.has<HasRoundedCorners>())
+    return std::nullopt;
+  if (entity.has<HasScrollView>()) {
+    const HasScrollView &sv = entity.get<HasScrollView>();
+    if (sv.auto_overflow && !sv.needs_scroll_y() && !sv.needs_scroll_x())
+      return std::nullopt;
+  }
+  RectangleType rect = entity.get<UIComponent>().rect();
+  const auto matrix = resolve_matrix_transform(entity);
+  if (!matrix) {
+    if (entity.has<HasUIModifiers>())
+      rect = entity.get<HasUIModifiers>().apply_modifier(rect);
+    if (resolve_world_transform(entity, rect).rotation != 0.f)
+      return std::nullopt;
+    rect = apply_ancestor_transform(entity, rect);
+  }
+  const HasRoundedCorners &corners = entity.get<HasRoundedCorners>();
+  const float radius = rounded_rect::radius_for_roundness(
+      rect, resolve_roundness(corners.radius_px, corners.roundness, rect));
+  const auto shaped = resolve_corner_shape(corners, rect);
+  if ((shaped ? !shaped->radii.any()
+              : radius <= 0.f || corners.rounded_corners.none()) ||
+      !(rect.width > 0.f) || !(rect.height > 0.f))
+    return std::nullopt;
+  return RoundedClipShape{rect, radius, corners.rounded_corners,
+                          std::max(8, corners.segments), shaped,
+                          matrix.value_or(Transform2D{})};
+}
+
+// Every rounded clip above an entity, for a hit test that has to agree
+// with what was painted: a corner nobody can see is not clickable.
+static inline bool point_in_rounded_clips(const Entity &entity, float x,
+                                          float y) {
+  if (!entity.has<UIComponent>())
+    return true;
+  EntityID pid = entity.get<UIComponent>().parent;
+  for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
+    OptEntity parent = UICollectionHolder::getEntityForID(pid);
+    if (!parent.valid() || !parent.asE().has<UIComponent>())
+      break;
+    if (const auto shape = rounded_clip_shape(parent.asE());
+        shape && !shape->contains({x, y}))
+      return false;
+    pid = parent.asE().get<UIComponent>().parent;
+  }
+  return true;
+}
+
+// The same containers as shapes. A container that asked for a rotated clip
+// contributes the rectangle it actually paints, corners included; every
+// other one contributes the axis-aligned rect its scissor always used, so
+// opting one card in does not quietly change what its ancestors clip to.
+struct ClipChain {
+  std::vector<RotatedClipShape> shapes;
+  [[nodiscard]] bool exact() const {
+    for (const auto &shape : shapes)
+      if (shape.rotation != 0.f || shape.exact)
+        return true;
+    return false;
+  }
+  [[nodiscard]] bool contains(Vector2Type point) const {
+    for (const auto &shape : shapes)
+      if (!shape.contains(point))
+        return false;
+    return true;
+  }
+  bool operator==(const ClipChain &) const = default;
+};
+
+static inline ClipChain clip_chain(const Entity &entity,
+                                   bool include_self = true) {
+  ClipChain chain;
+  for_each_clip_container(entity, include_self, [&](const Entity &c) {
+    if (const auto matrix = resolve_matrix_transform(c)) {
+      // A scissor says scale and translation exactly. Skew, rotation in
+      // a matrix chain, and perspective need the detour, whether or not
+      // the caller also asked for a rotated clip.
+      const bool axis_aligned = matrix->is_axis_aligned();
+      RotatedClipShape shape{c.get<UIComponent>().rect(), 0.f, 0.f, 8, {}};
+      shape.transform = *matrix;
+      shape.exact = !axis_aligned;
+      if (c.has<HasClipChildren>() && c.get<HasClipChildren>().rotated &&
+          c.has<HasRoundedCorners>()) {
+        const auto &corners = c.get<HasRoundedCorners>();
+        shape.roundness =
+            resolve_roundness(corners.radius_px, corners.roundness, shape.rect);
+        shape.segments = corners.segments;
+        shape.corners = corners.get();
+        shape.corner_shape = resolve_corner_shape(corners, shape.rect);
+        shape.exact = true;
+      }
+      chain.shapes.push_back(shape);
+      return;
+    }
+    const RectangleType rect = clip_container_rect(c);
+    if (!c.has<HasClipChildren>() || !c.get<HasClipChildren>().rotated) {
+      chain.shapes.push_back(
+          RotatedClipShape{apply_ancestor_transform(c, rect), 0.f, 0.f, 8, {}});
+      return;
+    }
+    const WorldTransform world = resolve_world_transform(c, rect);
+    RotatedClipShape shape{world.rect, world.rotation, 0.f, 8, {}};
+    if (c.has<HasRoundedCorners>()) {
+      const auto &corners = c.get<HasRoundedCorners>();
+      shape.roundness =
+          resolve_roundness(corners.radius_px, corners.roundness, world.rect);
+      shape.segments = corners.segments;
+      shape.corners = corners.get();
+      shape.corner_shape = resolve_corner_shape(corners, world.rect);
+    }
+    chain.shapes.push_back(shape);
+  });
+  return chain;
 }
 
 // Clip a hit-test rect to the entity's effective clip viewport, so a widget
@@ -234,8 +365,24 @@ static inline bool press_has_drag_listener(EntityID id) {
   }
   return false;
 }
+static inline RectangleType expanded_hit_rect(const Entity &entity,
+                                              const UIComponent &component) {
+  RectangleType rect = component.rect();
+  if (entity.has<HasHitExpand>()) {
+    const HasHitExpand &pad = entity.get<HasHitExpand>();
+    rect.x -= pad.pad_x;
+    rect.y -= pad.pad_y;
+    rect.width += pad.pad_x * 2.f;
+    rect.height += pad.pad_y * 2.f;
+  }
+  return rect;
+}
+
 static inline RectangleType hit_rect(const Entity &entity,
                                      const UIComponent &component) {
+  if (resolve_matrix_transform(entity))
+    return clip_hit_rect(
+        entity, screen_bounds(entity, expanded_hit_rect(entity, component)));
   RectangleType rect = component.rect();
   if (entity.has<HasUIModifiers>())
     rect = entity.get<HasUIModifiers>().apply_modifier(rect);
@@ -252,7 +399,73 @@ static inline RectangleType hit_rect(const Entity &entity,
 
 static inline bool point_in_hit_rect(const Entity &entity,
                                      const UIComponent &component,
-                                     const input::MousePosition &pos) {
+                                     const input::MousePosition &screen_pos,
+                                     float extra_pad = 0.f) {
+  const Vector2Type mapped =
+      pointer_in_entity_space(entity, {screen_pos.x, screen_pos.y});
+  const input::MousePosition pos{mapped.x, mapped.y};
+  const auto in_clips = [&] {
+    const ClipChain chain = clip_chain(entity);
+    if (chain.exact() && rotated_clip_supported()) {
+      if (!chain.contains({pos.x, pos.y}))
+        return false;
+    } else {
+      auto [has_clip, clip] = compute_intersected_clip_rect(entity);
+      if (has_clip && !is_mouse_inside(pos, clip))
+        return false;
+    }
+    if (!point_in_rounded_clips(entity, pos.x, pos.y))
+      return false;
+    const Entity *current = &entity;
+    for (int depth = 0; depth < 64; ++depth) {
+      if (current->has<HasClipPath>()) {
+        Vector2Type point{pos.x, pos.y};
+        if (const auto matrix = resolve_matrix_transform(*current)) {
+          const auto inv = matrix->inverse();
+          if (!inv)
+            return false;
+          const auto local = inv->try_map(point);
+          if (!local)
+            return false;
+          point = *local;
+        }
+        if (!clip_path_contains(clip_path_layout_points(*current), point))
+          return false;
+      }
+      if (!current->has<UIComponent>())
+        break;
+      OptEntity parent = UICollectionHolder::getEntityForID(
+          current->get<UIComponent>().parent);
+      if (!parent.valid())
+        break;
+      current = &parent.asE();
+    }
+    return true;
+  };
+  if (!in_clips())
+    return false;
+  // A matrix chain answers by taking the pointer back into layout space,
+  // where the widget is still a rectangle. Click hysteresis grows that
+  // layout rect; the clips above don't grow, and still win.
+  if (const auto matrix = resolve_matrix_transform(entity)) {
+    const auto inv = matrix->inverse();
+    if (!inv)
+      return false;
+    const auto local = inv->try_map({pos.x, pos.y});
+    RectangleType rect = expanded_hit_rect(entity, component);
+    if (extra_pad > 0.f) {
+      rect.x -= extra_pad;
+      rect.y -= extra_pad;
+      rect.width += extra_pad * 2.f;
+      rect.height += extra_pad * 2.f;
+    }
+    if (!local || !is_mouse_inside({local->x, local->y}, rect))
+      return false;
+    for (const ClipMask &mask : clip_masks(entity))
+      if (!is_mouse_inside({local->x, local->y}, mask.rect))
+        return false;
+    return true;
+  }
   RectangleType rect = component.rect();
   if (entity.has<HasUIModifiers>())
     rect = entity.get<HasUIModifiers>().apply_modifier(rect);
@@ -263,18 +476,40 @@ static inline bool point_in_hit_rect(const Entity &entity,
     rect.width += pad.pad_x * 2.f;
     rect.height += pad.pad_y * 2.f;
   }
+  // Click hysteresis, expanded before the transform so a rotated widget
+  // grows along its own axes. The clip below still wins: a row scrolled out
+  // of its viewport does not get to keep a press.
+  if (extra_pad > 0.f) {
+    rect.x -= extra_pad;
+    rect.y -= extra_pad;
+    rect.width += extra_pad * 2.f;
+    rect.height += extra_pad * 2.f;
+  }
   const WorldTransform world = resolve_world_transform(entity, rect);
   rect = world.rect;
-  auto [has_clip, clip] = compute_intersected_clip_rect(entity);
-  if (has_clip && !is_mouse_inside(pos, clip))
-    return false;
+  input::MousePosition flat = pos;
   if (world.rotation == 0.f)
-    return is_mouse_inside(pos, rect);
+    return is_mouse_inside(flat, rect);
   HasUIModifiers rotated;
   rotated.rotation = world.rotation;
   rotated.origin_x = 0.5f;
   rotated.origin_y = 0.5f;
-  return rotated.contains_rotated(rect, pos.x, pos.y);
+  return rotated.contains_rotated(rect, flat.x, flat.y);
+}
+
+// The pointer in an entity's layout space, for anything that maps it onto
+// its own geometry (a slider track, a text selection). Unchanged when the
+// chain carries no matrix, because those callers already work in the
+// moved rect the legacy path hands them.
+static inline std::optional<Vector2Type>
+pointer_in_layout(const Entity &entity, Vector2Type screen) {
+  const auto matrix = resolve_matrix_transform(entity);
+  if (!matrix)
+    return std::nullopt;
+  const auto inv = matrix->inverse();
+  if (!inv)
+    return std::nullopt;
+  return inv->try_map(pointer_in_entity_space(entity, screen));
 }
 
 } // namespace detail
@@ -356,8 +591,10 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &entity, UIContext<InputAction> &context,
                              float dt) override {
     context.render_cmds.clear();
+    context.world_occluders.clear();
     context.focus_order.clear();
     context.dt = dt;
+    context.frame_index++;
     context.last_action = InputAction::None;
     context.last_action_modifiers = 0;
     // Before anything builds UI, so teardown cannot free what is iterating.
@@ -1041,8 +1278,30 @@ struct ResolveHitTarget : SystemWithUIContext<> {
       return;
     }
 
-    Walk walk;
-    walk.winner = context->ROOT;
+    Resolution resolution;
+    resolution.screen.winner = context->ROOT;
+    resolution.world.winner = context->ROOT;
+    occluders.clear();
+    for (const auto &o : context->world_occluders)
+      occluders.push_back({o.camera, o.z, o.rect, 0.f});
+    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
+      if (!e || !e->has<UIComponent>() || !e->has<HasWorldAnchor>())
+        continue;
+      RectangleType rect = e->get<UIComponent>().rect();
+      float rotation = 0.f;
+      const auto matrix = detail::resolve_matrix_transform(*e);
+      if (!matrix) {
+        if (e->has<HasUIModifiers>()) {
+          rect = e->get<HasUIModifiers>().apply_modifier(rect);
+          rotation = e->get<HasUIModifiers>().rotation;
+        }
+        rect = detail::apply_ancestor_transform(*e, rect);
+      }
+      const auto &anchor = e->get<HasWorldAnchor>();
+      occluders.push_back({anchor.camera, anchor.z, rect, rotation,
+                           matrix.value_or(Transform2D{})});
+    }
+
     // Pre-order is paint order, so a later visit is drawn on top. Walked over
     // the tree rather than the entity array because array order is creation
     // order, which drifts from tree order as imm entities are reused.
@@ -1051,9 +1310,13 @@ struct ResolveHitTarget : SystemWithUIContext<> {
         continue;
       if (e->get<UIComponent>().parent != -1)
         continue;
-      visit(*e, walk);
+      visit(*e, resolution);
     }
-    const EntityID winner = walk.winner;
+    // Screen UI is chrome over the canvas, so it takes the pointer first
+    // however the layers read. Within the world, z decides.
+    const bool screen_won = resolution.screen.winner != context->ROOT;
+    Walk &walk = screen_won ? resolution.screen : resolution.world;
+    EntityID winner = walk.winner;
 
     // Past the ancestor's own drag threshold, it claims the press from
     // its child, so the child keeps taps and the parent gets drags. The
@@ -1077,6 +1340,30 @@ struct ResolveHitTarget : SystemWithUIContext<> {
     const bool hot_locked = context->mouse.left_down &&
                             locked_active != context->ROOT &&
                             locked_active != context->FAKE;
+    // Opt-in hysteresis: a pressed widget stays hot a little past its edge,
+    // stops being hot once you have clearly dragged away, and takes the click
+    // back if you return. Without it the press stays hot however far you go,
+    // so a button you abandoned still looks pressed.
+    if (const auto pad = context->theme.click_hysteresis_px;
+        pad.has_value() && locked_active != context->ROOT &&
+        locked_active != context->FAKE) {
+      OptEntity active = UICollectionHolder::getEntityForID(locked_active);
+      const bool inside =
+          active.valid() && active.asE().has<UIComponent>() &&
+          is_candidate(active.asE(), active.asE().get<UIComponent>()) &&
+          detail::point_in_hit_rect(active.asE(),
+                                    active.asE().get<UIComponent>(),
+                                    context->mouse.pos, std::max(*pad, 0.f));
+      if (context->mouse.left_down) {
+        // Nothing else becomes hot mid-press either way.
+        context->set_hot(inside ? locked_active : context->ROOT);
+        if (answer_pointer_queries)
+          publish_pointer_queries(winner, walk.winner_at, walk.inspected);
+        return;
+      }
+      if (inside)
+        winner = locked_active; // released in the margin: still its click
+    }
     context->set_hot(hot_locked ? locked_active : winner);
     // The condition active_if_mouse_inside used: claim on press only, and
     // never steal from a press already in flight. active deliberately persists
@@ -1146,10 +1433,50 @@ private:
       return false;
     return hit_eligible(e, cmp);
   }
+  struct Occluder {
+    WorldCamera camera;
+    float z = 0.f;
+    RectangleType rect{};
+    float rotation = 0.f;
+    Transform2D transform;
+  };
+  std::vector<Occluder> occluders;
+  // One walk per space. Layers and drag bands only compare inside a
+  // space, because screen chrome always sits over the canvas.
+  struct Resolution {
+    Walk screen;
+    Walk world;
+    float world_z = -std::numeric_limits<float>::infinity();
+    int order = 0;
+  };
 
-  void visit(Entity &entity, Walk &walk) {
+  bool covered(float z) const {
+    for (const auto &o : occluders) {
+      if (o.z <= z)
+        continue;
+      const Vector2Type p = o.camera.screen_to_world(
+          {context->mouse.pos.x, context->mouse.pos.y});
+      if (!o.transform.is_identity()) {
+        const auto inv = o.transform.inverse();
+        const auto local = inv ? inv->try_map(p) : std::nullopt;
+        if (local && local->x >= o.rect.x && local->y >= o.rect.y &&
+            local->x <= o.rect.x + o.rect.width &&
+            local->y <= o.rect.y + o.rect.height)
+          return true;
+        continue;
+      }
+      HasUIModifiers mods;
+      mods.rotation = o.rotation;
+      if (mods.contains_rotated(o.rect, p.x, p.y))
+        return true;
+    }
+    return false;
+  }
+
+
+  void visit(Entity &entity, Resolution &resolution) {
     UIComponent &cmp = entity.get<UIComponent>();
-    const At at{cmp.render_layer, walk.order++};
+    const At at{cmp.render_layer, resolution.order++};
     // Both questions share one clipped hit test, and only an element one of
     // them is asked about pays for it -- the walk used to skip plain divs
     // entirely and still does.
@@ -1159,29 +1486,48 @@ private:
                             hit_eligible(entity, cmp);
     if ((candidate || inspecting) &&
         detail::point_in_hit_rect(entity, cmp, context->mouse.pos)) {
-      // An expanded drag band overlaps the panes on both sides, and the
-      // pane below is painted later. Within a layer the band wins, or half
-      // of a 1px divider's grip belongs to whatever sits under it; a menu
-      // above it still wins on layer alone, and its own children still win.
-      const bool drag_band =
-          entity.has<HasHitExpand>() && entity.has<HasDragListener>();
-      if (candidate &&
-          (at.layer > walk.winner_at.layer ||
-           (at.layer == walk.winner_at.layer &&
-            (drag_band || !walk.winner_is_drag_band ||
-             context->contains_in_subtree(walk.winner, entity.id))))) {
-        walk.winner_at = at;
-        walk.winner = entity.id;
-        walk.winner_is_drag_band = drag_band;
+      const detail::WorldPlacement place = detail::world_placement(entity);
+      Walk *walk = &resolution.screen;
+      bool eligible = true;
+      if (place.in_world()) {
+        walk = &resolution.world;
+        eligible = !covered(place.anchor.z) &&
+                   place.anchor.z >= resolution.world_z;
+        // A higher panel starts its own contest; layers from a lower one
+        // must not keep a widget nobody can see in front.
+        if (eligible && place.anchor.z > resolution.world_z) {
+          resolution.world_z = place.anchor.z;
+          walk->winner = context->ROOT;
+          walk->winner_at = {};
+          walk->winner_is_drag_band = false;
+          walk->inspected.clear();
+        }
       }
-      if (inspecting)
-        walk.inspected.push_back({entity.id, at});
+      if (eligible) {
+        // An expanded drag band overlaps the panes on both sides, and the
+        // pane below is painted later. Within a layer the band wins, or half
+        // of a 1px divider's grip belongs to whatever sits under it; a menu
+        // above it still wins on layer alone, and its own children still win.
+        const bool drag_band =
+            entity.has<HasHitExpand>() && entity.has<HasDragListener>();
+        if (candidate &&
+            (at.layer > walk->winner_at.layer ||
+             (at.layer == walk->winner_at.layer &&
+              (drag_band || !walk->winner_is_drag_band ||
+               context->contains_in_subtree(walk->winner, entity.id))))) {
+          walk->winner_at = at;
+          walk->winner = entity.id;
+          walk->winner_is_drag_band = drag_band;
+        }
+        if (inspecting)
+          walk->inspected.push_back({entity.id, at});
+      }
     }
 
     for (EntityID child_id : cmp.children) {
       OptEntity child = UICollectionHolder::getEntityForID(child_id);
       if (child.has_value() && child.asE().has<UIComponent>())
-        visit(child.asE(), walk);
+        visit(child.asE(), resolution);
     }
   }
 
@@ -1818,8 +2164,15 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
         label.effects(), false);
     if (layout.lines.empty())
       return;
-    const Vector2Type point = detail::rotate_point_around(
-        context->mouse.pos, where.rot_center, -where.rotation);
+    // A matrix lays glyphs out in layout space, so the pointer comes back
+    // to them; the rect path only has its rotation to undo.
+    const Vector2Type point =
+        detail::pointer_in_layout(
+            entity, {context->mouse.pos.x, context->mouse.pos.y})
+            .value_or(detail::rotate_point_around(
+                detail::pointer_in_entity_space(
+                    entity, {context->mouse.pos.x, context->mouse.pos.y}),
+                where.rot_center, -where.rotation));
     const size_t pos = layout.byte_offset_at(point);
 
     if (pressed_here) {
@@ -2113,10 +2466,8 @@ struct UpdateDropdownOptions
               .dim = ui::Dim::Percent,
               .value = 1.f,
           })
-          .set_desired_height(ui::Size{
-              .dim = ui::Dim::Pixels,
-              .value = component.desired[Axis::Y].value,
-          })
+          // The Size itself, not its number re-tagged as pixels.
+          .set_desired_height(component.desired[Axis::Y])
           .set_parent(entity.id);
       child.addComponent<ui::HasLabel>(options[i], false);
       child.addComponent<ui::HasClickListener>([i, &entity](Entity &) {
@@ -2239,10 +2590,7 @@ private
                 .dim = ui::Dim::Percent,
                 .value = 1.f,
             })
-            .set_desired_height(ui::Size{
-                .dim = ui::Dim::Pixels,
-                .value = child_component.desired[Axis::Y].value,
-            })
+            .set_desired_height(child_component.desired[Axis::Y])
             .set_parent(child.id);
         grandchild.addComponent<ui::HasLabel>(options[i], false);
         grandchild.addComponent<ui::HasClickListener>([i, &child](Entity &) {
@@ -2284,6 +2632,9 @@ inline OptEntity find_drag_tagged(DragTag tag) {
   auto &ui_coll = UICollectionHolder::get().collection;
   return EntityQuery(ui_coll, {.ignore_temp_warning = true})
       .whereHasTag(tag)
+      // A cleaned-up overlay stays in the collection until the next merge,
+      // and reusing it would put the new drag on an entity about to go.
+      .whereLambda([](const Entity &e) { return !e.cleanup; })
       .gen_first();
 }
 
@@ -2350,13 +2701,29 @@ inline void create_or_update_drag_overlay(DragGroupState &state, float mouse_x,
 /// always discoverable via getEntityForID.
 inline void create_or_update_drag_spacer(DragGroupState &state) {
   auto hover_opt = find_drag_tagged(DragTag::HoverGroup);
-  if (!hover_opt || !hover_opt.asE().has<UIComponent>())
+  if (!hover_opt || !hover_opt.asE().has<UIComponent>()) {
+    // No hover (a refused drop): no gap anywhere. The children lists were rebuilt
+    // this frame, so not inserting is enough, but hide the entity too so a
+    // stale rect is never read as a landing place.
+    if (auto stale = find_drag_tagged(DragTag::Spacer);
+        stale && stale.asE().has<UIComponent>())
+      stale.asE().get<UIComponent>().should_hide = true;
     return;
+  }
 
   auto dragged_opt = find_drag_tagged(DragTag::DraggedItem);
   EntityID dragged_id = dragged_opt ? dragged_opt.asE().id : (EntityID)-1;
 
   auto &group_cmp = hover_opt.asE().get<UIComponent>();
+
+  // The gap grows along the group's own axis when it opens in a group that
+  // did not have one. Moving inside a group keeps it full size on purpose:
+  // the siblings glide, which is the gap travelling, and a spacer that also
+  // shrank would drag the child midpoints the hover index is read from.
+  const bool row = group_cmp.flex_direction == FlexDirection::Row;
+  const float progress = std::clamp(state.spacer_progress, 0.f, 1.f);
+  const float spacer_w = state.dragged_width * (row ? progress : 1.f);
+  const float spacer_h = state.dragged_height * (row ? 1.f : progress);
 
   // --- Reuse existing spacer or create a new one ---
   auto existing = find_drag_tagged(DragTag::Spacer);
@@ -2364,9 +2731,10 @@ inline void create_or_update_drag_spacer(DragGroupState &state) {
   if (existing && existing.asE().has<UIComponent>()) {
     spacer_ptr = &existing.asE();
     auto &spacer_cmp = spacer_ptr->get<UIComponent>();
+    spacer_cmp.should_hide = false;
     spacer_cmp.set_parent(hover_opt.asE().id);
-    spacer_cmp.set_desired_width(pixels(state.dragged_width));
-    spacer_cmp.set_desired_height(pixels(state.dragged_height));
+    spacer_cmp.set_desired_width(pixels(spacer_w));
+    spacer_cmp.set_desired_height(pixels(spacer_h));
   } else {
     auto &ui_coll = UICollectionHolder::get().collection;
     Entity &spacer = ui_coll.createEntity();
@@ -2374,8 +2742,8 @@ inline void create_or_update_drag_spacer(DragGroupState &state) {
     spacer.addComponent<UIComponentDebug>("drag_spacer");
     auto &spacer_cmp = spacer.addComponent<UIComponent>(spacer.id);
     spacer_cmp.set_parent(hover_opt.asE().id);
-    spacer_cmp.set_desired_width(pixels(state.dragged_width));
-    spacer_cmp.set_desired_height(pixels(state.dragged_height));
+    spacer_cmp.set_desired_width(pixels(spacer_w));
+    spacer_cmp.set_desired_height(pixels(spacer_h));
     spacer_ptr = &spacer;
   }
 
@@ -2399,6 +2767,55 @@ inline void create_or_update_drag_spacer(DragGroupState &state) {
                             spacer_ptr->id);
 }
 
+// Reduced motion lands transforms, and a drag is all transform, so the
+// composite is skipped whole rather than shortened. The drag itself still
+// works: it is the old instant spacer and preview.
+inline bool drag_motion_on(const DragGroupState &state) {
+  return state.active_motion.has_value() && !motion::is_reduced() &&
+         !motion::is_instant();
+}
+
+// One frame of an analytic spring, re-aimed at whatever the target is now.
+// Carrying position and velocity across a re-aim is what keeps a sibling
+// from snapping when the gap moves again while it is still travelling.
+inline void drag_spring_step(float &x, float &v, float target,
+                             motion::Spring spring, float dt) {
+  if (dt <= 0.f)
+    return;
+  const auto out = motion::spring_solve(spring, {x, v, target}, dt);
+  x = out.x;
+  v = out.v;
+}
+inline float drag_motion_dt(float dt) {
+  // The ceiling motion tracks use, so a hitch does not teleport a drag.
+  return std::clamp(dt, 0.f, 0.1f);
+}
+
+// Pointer velocity over the last 100ms. One frame's delta is mostly polling
+// jitter, and anything older than that is a throw the hand already took back.
+inline Vector2Type drag_pointer_velocity(const DragGroupState &state) {
+  if (state.pointer_samples.size() < 2)
+    return {};
+  const auto &last = state.pointer_samples.back();
+  const DragGroupState::PointerSample *first = &state.pointer_samples.front();
+  for (const auto &s : state.pointer_samples)
+    if (last.t - s.t <= 0.1f) {
+      first = &s;
+      break;
+    }
+  const float span = last.t - first->t;
+  if (span <= 0.001f)
+    return {};
+  Vector2Type v{(last.pos.x - first->pos.x) / span,
+                (last.pos.y - first->pos.y) / span};
+  const float speed = std::sqrt(v.x * v.x + v.y * v.y);
+  if (speed > 2500.f) { // a flick across the screen is not a throw that far
+    v.x *= 2500.f / speed;
+    v.y *= 2500.f / speed;
+  }
+  return v;
+}
+
 template <typename InputAction> struct HandleDragGroupsPreLayout : System<> {
   bool should_iterate() const override { return false; }
 
@@ -2408,10 +2825,15 @@ template <typename InputAction> struct HandleDragGroupsPreLayout : System<> {
   ///   reserves a gap.
   virtual ~HandleDragGroupsPreLayout() {}
 
-  virtual void once(float) override {
+  virtual void once(float dt) override {
     auto *state = EntityHelper::get_singleton_cmp<DragGroupState>();
     if (!state || !state->dragging)
       return;
+    if (drag_motion_on(*state))
+      drag_spring_step(state->spacer_progress, state->spacer_velocity, 1.f,
+                       motion::Spring::smooth(), drag_motion_dt(dt));
+    else
+      state->spacer_progress = 1.f;
 
     // --- Hide the dragged entity ---
     auto dragged_opt = find_drag_tagged(DragTag::DraggedItem);
@@ -2450,10 +2872,18 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     return false;
   }
 
-  void cancel_drag(DragGroupState *state) {
+  void cancel_drag(DragGroupState *state, UIContext<InputAction> *ctx = nullptr) {
     auto dragged_opt = find_drag_tagged(DragTag::DraggedItem);
     if (dragged_opt && dragged_opt.asE().has<UIComponent>())
       dragged_opt.asE().get<UIComponent>().should_hide = false;
+    // Escape springs home like a refused drop, rather than vanishing.
+    if (ctx && drag_motion_on(*state) && find_drag_tagged(DragTag::Overlay)) {
+      begin_settle(state,
+                   {ctx->mouse.pos.x - state->grab_offset_x,
+                    ctx->mouse.pos.y - state->grab_offset_y},
+                   {state->drag_source_rect.x, state->drag_source_rect.y});
+      return;
+    }
     clear_all_drag_tags(state);
   }
 
@@ -2529,18 +2959,269 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     state->reset_drag();
   }
 
+  void finish_settle(DragGroupState *state) {
+    if (auto item = ui::UICollectionHolder::getEntityForID(state->settle_item);
+        item.has_value() && item.asE().has<HasOpacity>())
+      item.asE().get<HasOpacity>().value = state->settle_item_opacity;
+    cleanup_drag_tagged(DragTag::Overlay);
+    state->settling = false;
+    state->settle_fresh = false;
+    state->settle_item = -1;
+  }
+
+  // Release, refusal and Escape all end here: the item goes back into layout
+  // at once, so the list is honest, and the preview flies to wherever that
+  // turned out to be. The target is read again every frame, which is what
+  // lets the screen reorder, scroll or resize underneath the flight.
+  void begin_settle(DragGroupState *state, Vector2Type from,
+                    Vector2Type target) {
+    auto dragged = find_drag_tagged(DragTag::DraggedItem);
+    auto overlay = find_drag_tagged(DragTag::Overlay);
+    if (!dragged || !overlay) {
+      clear_all_drag_tags(state);
+      return;
+    }
+    EntityID item = dragged.asE().id;
+    float opacity = dragged.asE().has<HasOpacity>()
+                        ? dragged.asE().get<HasOpacity>().value
+                        : 1.f;
+    Vector2Type velocity = drag_pointer_velocity(*state);
+    if (dragged.asE().has<UIComponent>())
+      dragged.asE().get<UIComponent>().should_hide = false;
+    dragged.asE().addComponentIfMissing<HasOpacity>().value = 0.f;
+    state->glides.erase(item);
+    cleanup_drag_tagged(DragTag::Spacer);
+    untag_all(DragTag::DraggedItem);
+    untag_all(DragTag::SourceGroup);
+    untag_all(DragTag::HoverGroup);
+    state->reset_drag();
+    state->settling = true;
+    state->settle_fresh = true;
+    state->settle_item = item;
+    state->settle_pos = from;
+    state->settle_velocity = velocity;
+    state->settle_target = target;
+    state->settle_item_opacity = opacity;
+    if (overlay.asE().has<HasDragPreview>())
+      overlay.asE().get<HasDragPreview>().source_opacity = opacity;
+    if (overlay.asE().has<UIComponent>()) {
+      auto &cmp = overlay.asE().get<UIComponent>();
+      cmp.was_rendered_to_screen = true;
+      cmp.computed_rel[Axis::X] = from.x;
+      cmp.computed_rel[Axis::Y] = from.y;
+    }
+  }
+
+  // Init resets modifiers on a rebuilt frame. On a frame nobody rebuilt, our
+  // offset is still sitting there, so take exactly that back off.
+  void undo_glide_offsets(DragGroupState *state) {
+    for (auto &[id, glide] : state->glides) {
+      if (!glide.has_applied)
+        continue;
+      glide.has_applied = false;
+      auto opt = ui::UICollectionHolder::getEntityForID(id);
+      if (!opt.has_value() || !opt.asE().has<HasUIModifiers>())
+        continue;
+      auto &mods = opt.asE().get<HasUIModifiers>();
+      if (mods.translate_x == glide.expected.x &&
+          mods.translate_y == glide.expected.y) {
+        mods.translate_x -= glide.applied.x;
+        mods.translate_y -= glide.applied.y;
+      }
+    }
+  }
+
+  void update_drag_motion(DragGroupState *state, UIContext<InputAction> *ctx,
+                          float raw_dt) {
+    if (!drag_motion_on(*state)) {
+      if (state->settling)
+        finish_settle(state);
+      state->glides.clear();
+      return;
+    }
+    if (!state->dragging && !state->settling && state->glides.empty())
+      return;
+    const float dt = drag_motion_dt(raw_dt);
+    const DragMotion &motion = *state->active_motion;
+
+    if (state->dragging) {
+      auto hover = find_drag_tagged(DragTag::HoverGroup);
+      if (!hover)
+        state->spacer_group = -1;
+      else if (hover.asE().id != state->spacer_group) {
+        state->spacer_group = hover.asE().id;
+        state->spacer_progress = 0.f;
+        state->spacer_velocity = 0.f;
+      }
+      drag_spring_step(state->lift, state->lift_velocity, motion.lift_scale,
+                       motion::Spring::snappy(), dt);
+      // Lean into the movement, capped: a card thrown sideways tilts, one
+      // placed carefully stays square.
+      const float lean = std::clamp(drag_pointer_velocity(*state).x / 1200.f,
+                                    -1.f, 1.f) *
+                         motion.max_tilt_degrees;
+      drag_spring_step(state->tilt, state->tilt_velocity, lean,
+                       motion::Spring::snappy(), dt);
+      if (auto overlay = find_drag_tagged(DragTag::Overlay);
+          overlay && overlay.asE().has<HasDragPreview>()) {
+        auto &preview = overlay.asE().get<HasDragPreview>();
+        preview.scale = state->lift;
+        preview.rotation = state->tilt;
+        preview.shadow = motion.shadow;
+        preview.source_opacity = -1.f;
+      }
+    }
+
+    if (state->settling) {
+      if (state->settle_fresh) {
+        // Layout still has the item hidden this frame, so its rect means
+        // nothing yet. Show the preview where the pointer left it.
+        state->settle_fresh = false;
+      } else {
+        if (auto item = ui::UICollectionHolder::getEntityForID(state->settle_item);
+            item.has_value() && item.asE().has<UIComponent>() &&
+            !item.asE().get<UIComponent>().should_hide) {
+          const RectangleType drawn = detail::apply_ancestor_transform(
+              item.asE(), item.asE().get<UIComponent>().rect());
+          state->settle_target = {drawn.x, drawn.y};
+          if (item.asE().has<HasOpacity>() &&
+              item.asE().get<HasOpacity>().value > 0.f)
+            state->settle_item_opacity = item.asE().get<HasOpacity>().value;
+        }
+        drag_spring_step(state->settle_pos.x, state->settle_velocity.x,
+                         state->settle_target.x, motion::Spring::smooth(), dt);
+        drag_spring_step(state->settle_pos.y, state->settle_velocity.y,
+                         state->settle_target.y, motion::Spring::smooth(), dt);
+        drag_spring_step(state->lift, state->lift_velocity, 1.f,
+                         motion::Spring::snappy(), dt);
+        drag_spring_step(state->tilt, state->tilt_velocity, 0.f,
+                         motion::Spring::snappy(), dt);
+        const float dx = state->settle_target.x - state->settle_pos.x;
+        const float dy = state->settle_target.y - state->settle_pos.y;
+        const float speed = std::sqrt(state->settle_velocity.x * state->settle_velocity.x +
+                                      state->settle_velocity.y * state->settle_velocity.y);
+        if (dx * dx + dy * dy < 0.25f && speed < 20.f)
+          finish_settle(state);
+      }
+      if (state->settling) {
+        if (auto item = ui::UICollectionHolder::getEntityForID(state->settle_item);
+            item.has_value())
+          item.asE().addComponentIfMissing<HasOpacity>().value = 0.f;
+        if (auto overlay = find_drag_tagged(DragTag::Overlay)) {
+          if (overlay.asE().has<UIComponent>()) {
+            auto &cmp = overlay.asE().get<UIComponent>();
+            cmp.was_rendered_to_screen = true;
+            cmp.computed_rel[Axis::X] = state->settle_pos.x;
+            cmp.computed_rel[Axis::Y] = state->settle_pos.y;
+          }
+          if (overlay.asE().has<HasDragPreview>()) {
+            auto &preview = overlay.asE().get<HasDragPreview>();
+            preview.scale = state->lift;
+            preview.rotation = state->tilt;
+            preview.shadow = motion.shadow;
+            preview.source_opacity = state->settle_item_opacity;
+          }
+          ctx->queue_render(RenderInfo{overlay.asE().id, 1000});
+        } else {
+          finish_settle(state);
+        }
+      }
+    }
+
+    // Siblings. This is drag-local FLIP: layout is the target every frame
+    // and a modifier carries the difference, so children, clips and hit
+    // tests all follow the painted card.
+    EntityID excluded = state->settle_item;
+    if (auto dragged = find_drag_tagged(DragTag::DraggedItem))
+      excluded = dragged.asE().id;
+    if (state->dragging || state->settling) {
+      auto &ui_coll = UICollectionHolder::get().collection;
+      auto groups = EntityQuery(ui_coll, {.ignore_temp_warning = true})
+                        .whereHasTag(DragTag::Group)
+                        .whereHasComponent<UIComponent>()
+                        .gen();
+      for (Entity &group : groups)
+        for (EntityID id : group.get<UIComponent>().children) {
+          if (id == excluded || state->glides.contains(id))
+            continue;
+          auto opt = ui::UICollectionHolder::getEntityForID(id);
+          if (!opt.has_value() || !opt.asE().has<UIComponent>() ||
+              opt.asE().hasTag(DragTag::Spacer) ||
+              opt.asE().get<UIComponent>().should_hide)
+            continue;
+          const RectangleType r = opt.asE().get<UIComponent>().rect();
+          state->glides[id] = DragGroupState::Glide{{r.x, r.y}, {}, {}, {}, false};
+        }
+    }
+    bool all_home = true;
+    for (auto it = state->glides.begin(); it != state->glides.end();) {
+      auto opt = ui::UICollectionHolder::getEntityForID(it->first);
+      if (!opt.has_value() || !opt.asE().has<UIComponent>() ||
+          opt.asE().get<UIComponent>().should_hide || it->first == excluded) {
+        it = state->glides.erase(it);
+        continue;
+      }
+      const RectangleType r = opt.asE().get<UIComponent>().rect();
+      auto &glide = it->second;
+      drag_spring_step(glide.visual.x, glide.velocity.x, r.x,
+                       motion::Spring::smooth(), dt);
+      drag_spring_step(glide.visual.y, glide.velocity.y, r.y,
+                       motion::Spring::smooth(), dt);
+      Vector2Type offset{glide.visual.x - r.x, glide.visual.y - r.y};
+      if (std::abs(offset.x) < 0.5f && std::abs(offset.y) < 0.5f &&
+          std::abs(glide.velocity.x) < 10.f && std::abs(glide.velocity.y) < 10.f) {
+        glide.visual = {r.x, r.y};
+        glide.velocity = {};
+        offset = {};
+      } else {
+        all_home = false;
+      }
+      if (offset.x != 0.f || offset.y != 0.f) {
+        auto &mods = opt.asE().addComponentIfMissing<HasUIModifiers>();
+        mods.translate_x += offset.x;
+        mods.translate_y += offset.y;
+        glide.applied = offset;
+        glide.expected = {mods.translate_x, mods.translate_y};
+        glide.has_applied = true;
+      }
+      ++it;
+    }
+    if (!state->dragging && !state->settling && all_home)
+      state->glides.clear();
+  }
+
   virtual void once(float dt) override {
     auto *state = EntityHelper::get_singleton_cmp<DragGroupState>();
     if (!state)
       return;
-
     auto *ctx = EntityHelper::get_singleton_cmp<UIContext<InputAction>>();
     if (!ctx)
       return;
+    // The motion tail runs on every frame the pointer handler returns early
+    // from, which is most of a settle.
+    state->drag_clock += std::max(dt, 0.f);
+    undo_glide_offsets(state);
+    if (ctx->mouse.just_pressed) {
+      state->pointer_samples.clear();
+      if (state->settling)
+        finish_settle(state); // a new press owns the screen now
+    }
+    if (ctx->mouse.left_down || state->dragging) {
+      state->pointer_samples.push_back(
+          {{ctx->mouse.pos.x, ctx->mouse.pos.y}, state->drag_clock});
+      std::erase_if(state->pointer_samples, [&](const auto &s) {
+        return state->drag_clock - s.t > 0.25f;
+      });
+    }
+    handle_pointer(state, ctx, dt);
+    update_drag_motion(state, ctx, dt);
+  }
 
+  void handle_pointer(DragGroupState *state, UIContext<InputAction> *ctx,
+                      float dt) {
     if ((state->dragging || state->armed) && cancel_requested(*ctx)) {
       if (state->dragging)
-        cancel_drag(state);
+        cancel_drag(state, ctx);
       else
         state->reset_drag();
       return;
@@ -2583,6 +3264,14 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
         group_opt.asE().enableTag(DragTag::SourceGroup);
         group_opt.asE().enableTag(DragTag::HoverGroup);
         child_opt.asE().get<UIComponent>().should_hide = true;
+        state->lift = 1.f;
+        state->lift_velocity = 0.f;
+        state->tilt = 0.f;
+        state->tilt_velocity = 0.f;
+        state->spacer_progress = 1.f;
+        state->spacer_velocity = 0.f;
+        state->spacer_group = group_opt.asE().id;
+        state->glides.erase(child_opt.asE().id);
       } else {
         if (!ctx->mouse.just_pressed)
           return;
@@ -2623,6 +3312,10 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
               state->dragged_height = drawn.height;
               state->grab_offset_x = ctx->mouse.pos.x - drawn.x;
               state->grab_offset_y = ctx->mouse.pos.y - drawn.y;
+              state->drag_source_rect = drawn;
+              state->active_motion = group.has<HasDragGroup>()
+                                         ? group.get<HasDragGroup>().motion
+                                         : std::nullopt;
               break;
             }
           }
@@ -2637,8 +3330,32 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     if (!ctx->mouse.left_down) {
       auto source_opt = find_drag_tagged(DragTag::SourceGroup);
       auto hover_opt = find_drag_tagged(DragTag::HoverGroup);
+      const RectangleType release_rect{ctx->mouse.pos.x - state->grab_offset_x,
+                                       ctx->mouse.pos.y - state->grab_offset_y,
+                                       state->dragged_width,
+                                       state->dragged_height};
+      // The gap layout reserved this frame is the landing place. Without a
+      // spacer (released the frame the drag started) the item goes home.
+      RectangleType target_rect = state->drag_source_rect;
+      if (auto spacer = find_drag_tagged(DragTag::Spacer);
+          spacer && spacer.asE().has<UIComponent>() &&
+          !spacer.asE().get<UIComponent>().should_hide)
+        target_rect = detail::apply_ancestor_transform(
+            spacer.asE(), spacer.asE().get<UIComponent>().rect());
 
-      if (source_opt && hover_opt) {
+      if (source_opt && state->pointer_outside && !state->drop_blocked) {
+        state->drag_outs.push_back(DragGroupState::Event{
+            .source_group = source_opt.asE().id,
+            .source_index = state->drag_source_index,
+            .target_group = -1,
+            .target_index = -1,
+            .source_group_id = drag_group_id_of(source_opt.asE()),
+            .source_rect = state->drag_source_rect,
+            .release_rect = release_rect,
+            .target_rect = state->drag_source_rect,
+            .release_velocity = drag_pointer_velocity(*state),
+        });
+      } else if (source_opt && hover_opt && !state->drop_blocked) {
         EntityID source_id = source_opt.asE().id;
         EntityID hover_id = hover_opt.asE().id;
         if (hover_id != source_id ||
@@ -2648,6 +3365,12 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
               .source_index = state->drag_source_index,
               .target_group = hover_id,
               .target_index = state->hover_index,
+              .source_group_id = drag_group_id_of(source_opt.asE()),
+              .target_group_id = drag_group_id_of(hover_opt.asE()),
+              .source_rect = state->drag_source_rect,
+              .release_rect = release_rect,
+              .target_rect = target_rect,
+              .release_velocity = drag_pointer_velocity(*state),
           });
         }
       }
@@ -2658,6 +3381,17 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
         dragged_opt.asE().get<UIComponent>().should_hide = false;
       }
 
+      // The preview flies into the gap, or home when the drop was refused.
+      // A drag-out ends it here instead: what happens next is the screen's
+      // (a floating panel, usually), and flying home would contradict it.
+      if (drag_motion_on(*state) && !state->pointer_outside &&
+          find_drag_tagged(DragTag::Overlay)) {
+        const RectangleType landing =
+            state->drop_blocked ? state->drag_source_rect : target_rect;
+        begin_settle(state, {release_rect.x, release_rect.y},
+                     {landing.x, landing.y});
+        return;
+      }
       clear_all_drag_tags(state);
       return;
     }
@@ -2671,10 +3405,15 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
 
     EntityID dragged_id = dragged_opt.asE().id;
 
-    // Default hover back to source group
+    // Default hover back to source group, when the source takes its own
+    // item back. A pointer over a group that refuses it clears the hover
+    // instead: that is the difference between "nowhere in particular" and
+    // "not here", and only the first should keep a gap open at home.
     auto source_opt = find_drag_tagged(DragTag::SourceGroup);
     untag_all(DragTag::HoverGroup);
-    if (source_opt) {
+    state->drop_blocked = false;
+    state->pointer_outside = true;
+    if (source_opt && drag_group_accepts(source_opt.asE(), source_opt.asE())) {
       source_opt.asE().enableTag(DragTag::HoverGroup);
       state->hover_index = state->drag_source_index;
     }
@@ -2683,6 +3422,12 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
       auto &group_cmp = group.get<UIComponent>();
       if (!detail::point_in_hit_rect(group, group_cmp, ctx->mouse.pos))
         continue;
+      state->pointer_outside = false;
+      if (!source_opt || !drag_group_accepts(source_opt.asE(), group)) {
+        untag_all(DragTag::HoverGroup);
+        state->drop_blocked = true;
+        break;
+      }
 
       // Move hover tag to this group
       untag_all(DragTag::HoverGroup);
@@ -2778,8 +3523,10 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
 
     const ScrollbarMetrics m = scrollbar_metrics(
         scroll, cmp.resolved_scaling_mode, context->screen_height,
-        context->theme.ui_scale);
-    const float mx = context->mouse.pos.x, my = context->mouse.pos.y;
+        context->theme.ui_scale, context->screen_width);
+    const Vector2Type pointer = detail::pointer_in_entity_space(
+        entity, {context->mouse.pos.x, context->mouse.pos.y});
+    const float mx = pointer.x, my = pointer.y;
 
     // Turn a thumb position back into a scroll offset. The inverse of what
     // scrollbar_geometry does, so the thumb lands under the cursor.

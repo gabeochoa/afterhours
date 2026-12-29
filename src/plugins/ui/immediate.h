@@ -13,4 +13,5 @@
 #include "tree_view.h"
 #include "breadcrumbs.h"
 #include "line_gutter.h"
+#include "dock_panel.h"
 #include "ui_decorators.h"

@@ -215,6 +215,17 @@ struct FocusedIdSet {
   bool operator==(const FocusedIdSet &) const = default;
 };
 
+// Where the focus ring's transition has got to, for the one widget that has
+// it. Renderers resolve the ring through a const context, so this is mutable
+// there; last_frame keeps a second resolve in the same frame from advancing
+// the transition twice.
+struct FocusRingTransition {
+  EntityID entity = -1;
+  float appearance = 1.f;
+  float hover = 0.f;
+  long long last_frame = -1;
+};
+
 // Forward declaration - full type in styling_defaults.h
 namespace imm {
 struct UIStylingDefaults;
@@ -340,6 +351,10 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   // Delta time for animation updates (set each frame)
   float dt = 0.0f;
+  // Bumped by BeginUIContextManager. Animation state that a const render
+  // pass advances uses it to move once per frame, however often it is asked.
+  long long frame_index = 0;
+  mutable FocusRingTransition focus_ring_transition;
 
   enum struct DismissalKind { App, Menu, Popover, Modal };
   struct DismissalLayer {
@@ -1300,8 +1315,12 @@ public:
   }
 
   [[nodiscard]] bool is_mouse_click(EntityID id) const {
+    // With hysteresis on, leaving and coming back is the whole point, so a
+    // sticky press_moved cannot veto a release that resolution already
+    // judged inside. A draggable ancestor still claims real drags first.
     bool was_click = mouse.just_released && is_active(id) && is_hot(id) &&
-                     !mouse.press_moved;
+                     (!mouse.press_moved ||
+                      theme.click_hysteresis_px.has_value());
     // if(was_click){play_sound();}
     return was_click;
   }
@@ -2079,6 +2098,20 @@ public:
     }
     last_processed = id;
   }
+
+  // World rectangles the game drew itself, at the z it drew them. A panel
+  // tucked under one has to stop taking clicks there too, and only the
+  // game knows where its nodes are. Declared each frame, like the UI.
+  struct WorldOccluder {
+    WorldCamera camera;
+    float z = 0.f;
+    RectangleType rect{};
+  };
+  std::vector<WorldOccluder> world_occluders;
+  void add_world_occluder(WorldCamera camera, float z, RectangleType rect) {
+    world_occluders.push_back({camera, z, rect});
+  }
+
   std::vector<RenderInfo> render_cmds;
 
   void queue_render(RenderInfo &&info) { render_cmds.emplace_back(info); }
@@ -2155,14 +2188,14 @@ static inline void apply_ancestor_steps(const Entity &entity, RectangleType &rec
       break;
     if (parent.has<HasUIModifiers>()) {
       const HasUIModifiers &mods = parent.get<HasUIModifiers>();
-      if (mods.scale != 1.f) {
+      if (mods.has_scale()) {
         const RectangleType pr = parent.get<UIComponent>().rect();
         const float px = pr.x + pr.width * mods.origin_x;
         const float py = pr.y + pr.height * mods.origin_y;
-        rect.x = px + (rect.x - px) * mods.scale;
-        rect.y = py + (rect.y - py) * mods.scale;
-        rect.width *= mods.scale;
-        rect.height *= mods.scale;
+        rect.x = px + (rect.x - px) * mods.total_scale_x();
+        rect.y = py + (rect.y - py) * mods.total_scale_y();
+        rect.width *= mods.total_scale_x();
+        rect.height *= mods.total_scale_y();
       }
       rect.x += mods.translate_x;
       rect.y += mods.translate_y;
@@ -2293,6 +2326,248 @@ static inline float modifier_scale(const Entity &entity) {
   return out;
 }
 
+static inline std::optional<Transform2D> resolve_matrix_transform(const Entity &entity);
+
+// The outermost tilted ancestor, this entity included.
+static inline const Entity *perspective_root(const Entity &entity) {
+  const Entity *root = nullptr;
+  const Entity *current = &entity;
+  for (int depth = 0; depth < 64; ++depth) {
+    if (current->has<HasPerspective>())
+      root = current;
+    if (!current->has<UIComponent>())
+      break;
+    OptEntity parent =
+        UICollectionHolder::getEntityForID(current->get<UIComponent>().parent);
+    if (!parent.valid())
+      break;
+    current = &parent.asE();
+  }
+  return root;
+}
+
+// The layout box a tilt was declared on. The matrix chain carries it
+// from here; there is no capture box beside that chain.
+static inline RectangleType perspective_flat_rect(const Entity &root) {
+  return root.get<UIComponent>().rect();
+}
+
+// The outermost clip-path ancestor, this entity included.
+static inline const Entity *clip_path_root(const Entity &entity) {
+  const Entity *root = nullptr;
+  const Entity *current = &entity;
+  for (int depth = 0; depth < 64; ++depth) {
+    if (current->has<HasClipPath>())
+      root = current;
+    if (!current->has<UIComponent>())
+      break;
+    OptEntity parent =
+        UICollectionHolder::getEntityForID(current->get<UIComponent>().parent);
+    if (!parent.valid())
+      break;
+    current = &parent.asE();
+  }
+  return root;
+}
+
+static inline RectangleType clip_path_flat_rect(const Entity &root) {
+  if (resolve_matrix_transform(root))
+    return root.get<UIComponent>().rect();
+  RectangleType rect = root.get<UIComponent>().rect();
+  if (root.has<HasUIModifiers>())
+    rect = root.get<HasUIModifiers>().apply_modifier(rect);
+  return apply_ancestor_transform(root, rect);
+}
+
+static inline std::vector<Vector2Type>
+clip_path_layout_points(const Entity &root) {
+  const RectangleType rect = clip_path_flat_rect(root);
+  std::vector<Vector2Type> out;
+  for (const Vector2Type p : root.get<HasClipPath>().path.points)
+    out.push_back({rect.x + p.x * rect.width, rect.y + p.y * rect.height});
+  return out;
+}
+
+// Polygon points in the space content painted in: layout points through
+// the owner's one matrix, or the legacy screen points untouched.
+static inline std::vector<Vector2Type>
+clip_path_screen_points(const Entity &root) {
+  auto out = clip_path_layout_points(root);
+  if (const auto matrix = resolve_matrix_transform(root))
+    for (auto &p : out)
+      p = matrix->map(p);
+  return out;
+}
+
+// Does this element's chain need a matrix, rather than a moved rect?
+//
+// Translation, scroll and rotation already compose exactly into
+// (rect, rotation, pivot), and that path keeps every existing pixel: a
+// label still clips to its own box, origins still snap, and nothing pays
+// for a matrix. Scale is the one that never composed. The rect grew and
+// the glyphs, border thickness, shadows and custom draws inside it did
+// not, so a panel at 2x held 1x text in a 2x box.
+//
+// When a chain does scale, the element draws in layout coordinates under
+// this matrix instead. Layout space is shared by the whole tree, which is
+// what makes an ancestor's transform a plain composition rather than a
+// change of basis per level.
+inline bool modifiers_need_matrix(const HasUIModifiers &mods) {
+  return mods.has_scale() || mods.skew_x != 0.f || mods.skew_y != 0.f ||
+         mods.rotate_x != 0.f || mods.rotate_y != 0.f ||
+         mods.clip_inset.has_value() || mods.layout_transform.has_value();
+}
+
+// Every clip inset in the chain, nearest first, as rectangles in the
+// shared layout space. That's the payoff for keeping one space: an
+// ancestor's mask needs no change of basis to apply to a descendant,
+// even through a flip, because the fragment knows its layout position.
+//
+// Four is what the shader carries. A deeper stack keeps the nearest
+// four and says so, rather than quietly dropping the closest clip,
+// which is the one a reveal is usually animating.
+static inline std::vector<ClipMask> clip_masks(const Entity &entity) {
+  std::vector<ClipMask> out;
+  const Entity *current = &entity;
+  for (int guard = 0; current && guard < 64; ++guard) {
+    if (current->has<HasUIModifiers>() && current->has<UIComponent>())
+      if (const auto &inset = current->get<HasUIModifiers>().clip_inset)
+        out.push_back({inset->apply(current->get<UIComponent>().rect()),
+                       std::max(0.f, inset->feather)});
+    if (!current->has<UIComponent>())
+      break;
+    OptEntity parent =
+        UICollectionHolder::getEntityForID(current->get<UIComponent>().parent);
+    current = parent.valid() ? &parent.asE() : nullptr;
+  }
+  if (out.size() > 4) {
+    warn_once(1, "ui: {} clip insets in one chain, keeping the nearest 4",
+              out.size());
+    out.resize(4);
+  }
+  return out;
+}
+
+// Every ancestor step as one matrix, whether or not the chain needs the
+// matrix path. A detached drag preview needs the transform it is leaving,
+// including a plain rotation or scroll the rect path could have said.
+static inline Transform2D ancestor_matrix_transform(const Entity &entity,
+                                                    bool *needed = nullptr) {
+  Transform2D total;
+  if (!entity.has<UIComponent>())
+    return total;
+  EntityID pid = entity.get<UIComponent>().parent;
+  for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
+    OptEntity opt_parent = UICollectionHolder::getEntityForID(pid);
+    if (!opt_parent.valid() || !opt_parent.asE().has<UIComponent>())
+      break;
+    Entity &parent = opt_parent.asE();
+    // A scroll view shifts its children before its own transform applies,
+    // the order apply_ancestor_steps uses for rects.
+    Transform2D step;
+    if (parent.has<HasScrollView>()) {
+      const HasScrollView &sv = parent.get<HasScrollView>();
+      if (!(sv.auto_overflow && !sv.needs_scroll_y() && !sv.needs_scroll_x()))
+        step = Transform2D::translation(-sv.scroll_offset.x,
+                                        -sv.scroll_offset.y);
+    }
+    if (parent.has<HasUIModifiers>()) {
+      const auto &mods = parent.get<HasUIModifiers>();
+      if (needed)
+        *needed = *needed || modifiers_need_matrix(mods);
+      step = mods.local_transform(parent.get<UIComponent>().rect()) * step;
+    }
+    total = step * total;
+    pid = parent.get<UIComponent>().parent;
+  }
+  return total;
+}
+
+static inline std::optional<Transform2D>
+resolve_matrix_transform(const Entity &entity) {
+  if (!entity.has<UIComponent>())
+    return std::nullopt;
+  Transform2D total;
+  bool needed = false;
+  if (entity.has<HasUIModifiers>()) {
+    const auto &mods = entity.get<HasUIModifiers>();
+    needed = modifiers_need_matrix(mods);
+    total = mods.local_transform(entity.get<UIComponent>().rect());
+  }
+  total = ancestor_matrix_transform(entity, &needed) * total;
+  if (!needed)
+    return std::nullopt;
+  return total;
+}
+// The panel this entity belongs to, itself included. Ancestry rather than
+// a copied flag, so a reused imm entity cannot keep last frame's camera.
+struct WorldPlacement {
+  EntityID panel = -1;
+  WorldAnchor anchor;
+  [[nodiscard]] bool in_world() const { return panel >= 0; }
+};
+static inline WorldPlacement world_placement(const Entity &entity) {
+  const Entity *current = &entity;
+  for (int depth = 0; depth < 64; ++depth) {
+    if (current->has<HasWorldAnchor>())
+      return {current->id,
+              static_cast<const WorldAnchor &>(
+                  current->get<HasWorldAnchor>())};
+    if (!current->has<UIComponent>())
+      return {};
+    OptEntity parent = UICollectionHolder::getEntityForID(
+        current->get<UIComponent>().parent);
+    if (!parent.valid())
+      return {};
+    current = &parent.asE();
+  }
+  return {};
+}
+static inline bool in_world_panel(const Entity &entity) {
+  return world_placement(entity).in_world();
+}
+// A screen pointer in the coordinates this entity was laid out in. Draw and
+// hit testing have to share this one conversion or they drift apart at
+// every zoom but 1.
+static inline Vector2Type pointer_in_entity_space(const Entity &entity,
+                                                  Vector2Type screen) {
+  const WorldPlacement place = world_placement(entity);
+  return place.in_world() ? place.anchor.camera.screen_to_world(screen)
+                          : screen;
+}
+
+// Where an element's layout rect actually is in its own painting space,
+// as the axis-aligned box round it. That space is the screen for ordinary
+// UI and world units inside a world panel; on_screen_bounds() below is
+// the camera-aware spelling for audits and overlays. Exact for scale and
+// translation; for rotation it's the box round the turned corners.
+static inline RectangleType screen_bounds(const Entity &entity,
+                                          RectangleType rect) {
+  if (const auto matrix = resolve_matrix_transform(entity))
+    return matrix->bounds(rect);
+  RectangleType r = rect;
+  if (entity.has<HasUIModifiers>())
+    r = entity.get<HasUIModifiers>().apply_modifier(r);
+  const WorldTransform world = resolve_world_transform(entity, r);
+  if (world.rotation == 0.f)
+    return world.rect;
+  return Transform2D::about(world.rot_center,
+                            Transform2D::rotation_deg(world.rotation))
+      .bounds(world.rect);
+}
+
+static inline RectangleType entity_space_to_screen(const Entity &entity,
+                                                   RectangleType rect) {
+  const WorldPlacement place = world_placement(entity);
+  return place.in_world()
+             ? place.anchor.camera.transform().bounds(rect)
+             : rect;
+}
+static inline RectangleType on_screen_bounds(const Entity &entity,
+                                             RectangleType rect) {
+  return entity_space_to_screen(entity, screen_bounds(entity, rect));
+}
+
 } // namespace detail
 
 // Where an element's pixels actually are, as an axis-aligned box.
@@ -2302,7 +2577,7 @@ static inline float modifier_scale(const Entity &entity) {
 // rect, so a debug tool that prints cmp.rect() alone points at empty space
 // and leaves the reader to work out the difference. This applies the
 // element's own modifiers and then resolves the ancestor chain through
-// detail::resolve_world_transform, which is the same composition the
+// detail::on_screen_bounds, which is the same composition the
 // renderer and hit testing use. Recomputing it here would have been shorter
 // and would have drifted the first time scroll or rotation changed.
 //
@@ -2319,33 +2594,18 @@ static inline float modifier_scale(const Entity &entity) {
 inline RectangleType final_rect(const Entity &entity) {
   if (!entity.has<UIComponent>())
     return {};
-  RectangleType rect = entity.get<UIComponent>().rect();
-  if (entity.has<HasUIModifiers>())
-    rect = entity.get<HasUIModifiers>().apply_modifier(rect);
-  const detail::WorldTransform world =
-      detail::resolve_world_transform(entity, rect);
-  if (world.rotation == 0.f)
-    return world.rect;
-  const RectangleType r = world.rect;
-  float min_x = 0.f, min_y = 0.f, max_x = 0.f, max_y = 0.f;
-  const Vector2Type corners[] = {{r.x, r.y},
-                                 {r.x + r.width, r.y},
-                                 {r.x + r.width, r.y + r.height},
-                                 {r.x, r.y + r.height}};
-  for (int i = 0; i < 4; ++i) {
-    const Vector2Type c = detail::rotate_point_around(
-        corners[i], world.rot_center, world.rotation);
-    if (i == 0) {
-      min_x = max_x = c.x;
-      min_y = max_y = c.y;
-    } else {
-      min_x = std::min(min_x, c.x);
-      min_y = std::min(min_y, c.y);
-      max_x = std::max(max_x, c.x);
-      max_y = std::max(max_y, c.y);
-    }
-  }
-  return {min_x, min_y, max_x - min_x, max_y - min_y};
+  // One bounds path: the matrix when there is one, the rect chain when
+  // there isn't, and the world camera on top of either.
+  return detail::on_screen_bounds(entity, entity.get<UIComponent>().rect());
+}
+// The box an element occupies on screen, transforms and ancestors
+// included. Layout audits, overlap checks and anything placing something
+// beside a widget want this rather than cmp.rect(), which is where layout
+// put it before anyone scaled or turned its parent.
+inline RectangleType transformed_bounds(const Entity &entity) {
+  if (!entity.has<UIComponent>())
+    return {};
+  return detail::on_screen_bounds(entity, entity.get<UIComponent>().rect());
 }
 
 } // namespace ui

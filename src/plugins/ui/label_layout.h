@@ -1167,17 +1167,23 @@ struct LabelScreenBox {
   RectangleType draw_rect{};
   float rotation = 0.f;
   Vector2Type rot_center{};
+  // Set when draw_rect is layout space and this matrix carries it. The
+  // glyphs then stay unscaled in the layout, because the matrix already
+  // holds the scale; modifier_scale is the rect path's half of that rule.
+  std::optional<Transform2D> matrix;
 };
 
 static inline LabelScreenBox label_screen_box(const Entity &entity,
                                               const UIComponent &cmp,
                                               float ui_scale) {
+  if (const auto matrix = resolve_matrix_transform(entity))
+    return {cmp.rect(), 0.f, rect_center_of(cmp.rect()), matrix};
   RectangleType rect =
       snap_origin(cmp.rect(), cmp.resolved_scaling_mode, ui_scale);
   if (entity.has<HasUIModifiers>())
     rect = entity.get<HasUIModifiers>().apply_modifier(rect);
   const WorldTransform world = resolve_world_transform(entity, rect);
-  return {world.rect, world.rotation, world.rot_center};
+  return {world.rect, world.rotation, world.rot_center, std::nullopt};
 }
 
 // An entity's label, resolved the way the renderers resolve it: the
@@ -1198,13 +1204,19 @@ static inline LabelLayout layout_entity_label(const Entity &entity,
   // scaled card grows and leaves its text behind. This is the one place
   // that resolves an entity's type, so selection and text_rects agree
   // with the glyphs without either re-deriving it.
-  const float visual_scale = modifier_scale(entity);
+  const float visual_scale =
+      resolve_matrix_transform(entity) ? 1.f : modifier_scale(entity);
   float explicit_fs = 0.f;
   if (cmp.font_size_explicitly_set) {
     const auto &globals = imm::ThemeDefaults::get().theme;
+    float screen_width = -1.f;
+    if (auto *res = EntityHelper::get_singleton_cmp<
+            window_manager::ProvidesCurrentResolution>())
+      screen_width = static_cast<float>(res->current_resolution.width);
     explicit_fs = resolve_font_size(cmp.font_size, screen_height,
                                     cmp.resolved_scaling_mode, globals.ui_scale,
-                                    globals.text_scale) *
+                                    globals.text_scale, screen_height,
+                                    screen_width) *
                   visual_scale;
   }
   LabelLayoutRequest req;
@@ -1287,7 +1299,11 @@ text_rects(const Entity &entity, size_t begin, size_t end, FontManager &fonts,
   const detail::LabelLayout layout = detail::layout_entity_label(
       entity, fonts, theme, screen_height, where.draw_rect, Color{},
       entity.get<HasLabel>().effects(), false);
-  return layout.rects_for(begin, end);
+  auto rects = layout.rects_for(begin, end);
+  if (where.matrix)
+    for (auto &rect : rects)
+      rect = detail::entity_space_to_screen(entity, where.matrix->bounds(rect));
+  return rects;
 }
 
 /// text_rects() against the app's own FontManager, theme and resolution

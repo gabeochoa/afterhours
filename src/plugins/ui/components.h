@@ -2,6 +2,10 @@
 
 #include <any>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <span>
 
 #include "../animation/instant.h"
 #include "../texture_manager.h"
@@ -16,12 +20,14 @@
 #include <initializer_list>
 #include <span>
 #include <functional>
+#include <memory>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
+#include "../../backdrop_blur_types.h"
 #include "../../drawing_helpers.h"
 #include "../../ecs.h"
 #include "../../frame_loop.h"
@@ -234,6 +240,15 @@ struct HasToggleSwitchState : BaseComponent {
   HasToggleSwitchState(bool b) : on(b), animation_progress(b ? 1.0f : 0.0f) {}
 };
 
+// What tab_container saw last, so a caller can tell which way the selection
+// moved without keeping a shadow copy of its own index. `previous_index` is
+// empty until the selection first changes, by click or by the caller.
+struct HasTabState : BaseComponent {
+  size_t active_index = 0;
+  std::optional<size_t> previous_index;
+  bool primed = false;
+};
+
 struct ShouldHide : BaseComponent {};
 struct SkipWhenTabbing : BaseComponent {};
 struct SelectOnFocus : BaseComponent {};
@@ -255,6 +270,16 @@ struct HasFocusGroup : BaseComponent {
 
 struct FocusProxy : BaseComponent {
   EntityID target = -1;
+};
+
+// A face a subtree was explicitly given, for descendants that name none.
+// Opt-in rather than "children take their parent's font": most parents
+// carry the app default only because defaults filled it in, and inheriting
+// that would make a default indistinguishable from a choice. A modal sets
+// this when its config names a font, so custom content built after the
+// modal call is in the same face as its chrome.
+struct HasInheritedFont : BaseComponent {
+  std::string font_name;
 };
 
 struct HasRatingState : BaseComponent {
@@ -358,6 +383,10 @@ struct HasRoundedCorners : BaseComponent {
   // fraction of the widget's short side, so one theme value is 8px on a row
   // and 180px on a full-height panel; say px when you mean px.
   std::optional<float> radius_px;
+  // Four radii, when one number is not the shape. Wins over both spellings
+  // above; the mask still gates, and a zero radius is also sharp.
+  std::optional<CornerRadii> corner_radii;
+  CornerCurve corner_curve = CornerCurve::Circular;
   int segments = 8; // Number of segments per corner
 
   auto &set(std::bitset<4> input) {
@@ -370,6 +399,14 @@ struct HasRoundedCorners : BaseComponent {
   }
   auto &set_radius_px(std::optional<float> px) {
     radius_px = px;
+    return *this;
+  }
+  auto &set_corner_radii(std::optional<CornerRadii> radii) {
+    corner_radii = radii;
+    return *this;
+  }
+  auto &set_corner_curve(CornerCurve curve) {
+    corner_curve = curve;
     return *this;
   }
   auto &set_segments(int s) {
@@ -390,6 +427,26 @@ inline float resolve_roundness(const std::optional<float> &radius_px,
   if (shorter <= 0.f)
     return 0.f;
   return std::clamp(2.f * radius_px.value() / shorter, 0.f, 1.f);
+}
+
+// The shape a widget paints, or nothing when it named no radii and no curve.
+// That nullopt is the legacy invariant, kept in one place: every existing
+// widget keeps its exact backend calls, raylib's own rounded rectangle
+// included, and only a widget that asked for a shape takes the shared
+// outline. Resolved against the rect being painted, so a background inset
+// gets the same pixels rather than a rescaled fraction.
+inline std::optional<CornerShape>
+resolve_corner_shape(const HasRoundedCorners &corners,
+                     const RectangleType &rect) {
+  if (!corners.corner_radii.has_value() &&
+      corners.corner_curve == CornerCurve::Circular)
+    return std::nullopt;
+  const CornerRadii radii = corners.corner_radii.value_or(CornerRadii::all(
+      std::clamp(resolve_roundness(corners.radius_px, corners.roundness, rect),
+                 0.f, 1.f) *
+      std::min(rect.width, rect.height) * .5f));
+  return CornerShape{radii.masked(corners.rounded_corners),
+                     corners.corner_curve};
 }
 
 struct HasImage : BaseComponent {
@@ -428,8 +485,114 @@ struct HasBlur : BaseComponent {
   float radius = 0.f;
 };
 
+// A rectangular mask in the element's own frame, folded into the one
+// EntityClip the renderers already open for ancestors. Insets, because
+// "how much of each edge is gone" is what a wipe or a reveal is driving;
+// bounds() alone is worth asking for, since a shadow, glow or on_draw
+// would otherwise paint outside the element while the shader runs. A
+// matrix chain carries it as an exact detour shape; a plain rotation
+// without one still gets the mask of its unrotated painted rect, and
+// corners stay square either way.
+struct ShaderClip {
+  float left = 0.f, top = 0.f, right = 0.f, bottom = 0.f;
+  bool fractional = false; // insets are shares of width/height, not pixels
+
+  static ShaderClip bounds() { return {}; }
+  static ShaderClip inset_px(float l, float t, float r, float b) {
+    return {l, t, r, b, false};
+  }
+  static ShaderClip inset_fraction(float l, float t, float r, float b) {
+    return {l, t, r, b, true};
+  }
+  // The mask in the rect it was given. Insets that meet or cross give an
+  // empty rectangle, which draws nothing rather than wrapping round.
+  [[nodiscard]] RectangleType resolve(RectangleType rect) const {
+    const float l = fractional ? left * rect.width : left;
+    const float r = fractional ? right * rect.width : right;
+    const float t = fractional ? top * rect.height : top;
+    const float b = fractional ? bottom * rect.height : bottom;
+    return {rect.x + l, rect.y + t, std::max(0.f, rect.width - l - r),
+            std::max(0.f, rect.height - t - b)};
+  }
+};
+
+// One element's shader, with the values that make it that element's.
+//
+// with_shader() alone scopes a widget's own draws in a program whose
+// uniforms the app set once for the frame, so two widgets sharing a
+// program could not differ, and a transition running on one of them had
+// nowhere to put its progress. This carries the declared uniform block
+// (graphics::ShaderSourceDesc::uniforms, laid out as shader_source.h
+// says) and a progress float beside the program; the renderer uploads
+// both immediately before that element draws, in both renderers, so the
+// next element starting the same program gets its own.
+//
+// Progress is uploaded after the block, by name, so it wins over whatever
+// the block held for that field and the common case -- a static block and
+// one moving number -- does not rebuild bytes every frame. It is not
+// clamped: a spring overshoots on purpose. A name the program does not
+// declare uploads nothing.
+struct ElementShader {
+  graphics::ShaderType *shader = nullptr;
+  std::vector<std::uint8_t> uniforms;
+  std::optional<float> progress;
+  std::string progress_uniform = "u_progress";
+  std::optional<ShaderClip> clip;
+
+  ElementShader() = default;
+  explicit ElementShader(graphics::ShaderType &s) : shader(&s) {}
+
+  ElementShader &with_uniforms(std::span<const std::uint8_t> bytes) {
+    uniforms.assign(bytes.begin(), bytes.end());
+    return *this;
+  }
+  // The app's own struct, copied. It must match the declared layout,
+  // padding included; shader_uniforms() says where the fields landed.
+  template <typename T>
+    requires std::is_trivially_copyable_v<T>
+  ElementShader &with_uniform_block(const T &block) {
+    uniforms.resize(sizeof(T));
+    std::memcpy(uniforms.data(), &block, sizeof(T));
+    return *this;
+  }
+  ElementShader &with_progress(float value,
+                               std::string uniform = "u_progress") {
+    progress = value;
+    progress_uniform = std::move(uniform);
+    return *this;
+  }
+  ElementShader &with_clip(ShaderClip mask) {
+    clip = mask;
+    return *this;
+  }
+  [[nodiscard]] bool uploads_anything() const {
+    return !uniforms.empty() || progress.has_value();
+  }
+  // Block first, progress over it. False when there was nothing to upload
+  // or the backend has no shaders; the element still draws.
+  bool apply() const {
+    if (!shader || shader->id == 0) return false;
+    bool any = false;
+    if (!uniforms.empty())
+      any = apply_shader_uniforms(*shader, uniforms.data(), uniforms.size());
+    if (progress)
+      any = set_shader_float(*shader, progress_uniform.c_str(), *progress) || any;
+    return any;
+  }
+};
+
+// Glass: what is already behind the widget, blurred where the widget is.
+// Distinct from HasBlur above, which queues the widget's own rect for an
+// app post pass and is resolved by nobody in the renderer.
+struct HasBackdropBlur : BaseComponent {
+  BackdropBlur material;
+};
+
 struct HasShader : BaseComponent {
   graphics::ShaderType *shader = nullptr;
+  // Shared because ComponentConfig is copied freely and the uniform bytes
+  // should not be; the command buffer points at this for one frame.
+  std::shared_ptr<const ElementShader> effect;
 };
 
 struct HasBlend : BaseComponent {
@@ -445,11 +608,42 @@ inline std::vector<BlurRequest> &blur_requests() {
   return requests;
 }
 
+// Insets from an element's own box, CSS order, plus a soft edge measured
+// inward. A reveal grows the box back to zero insets; the feather is what
+// stops the edge reading as a hard wipe.
+struct ClipInset {
+  float top = 0.f;
+  float right = 0.f;
+  float bottom = 0.f;
+  float left = 0.f;
+  float feather = 0.f;
+  [[nodiscard]] RectangleType apply(RectangleType r) const {
+    return {r.x + left, r.y + top, std::max(0.f, r.width - left - right),
+            std::max(0.f, r.height - top - bottom)};
+  }
+};
+
 struct HasUIModifiers : BaseComponent {
   float scale = 1.0f;
+  // Per-axis scale, multiplied by `scale`. A card that squashes on press
+  // and a drawer that grows from one edge both need the axes apart.
+  float scale_x = 1.0f;
+  float scale_y = 1.0f;
   float translate_x = 0.f;
   float translate_y = 0.f;
   float rotation = 0.f; // Rotation in degrees
+  float skew_x = 0.f;   // Degrees, CSS skewX
+  float skew_y = 0.f;
+  float rotate_x = 0.f; // Degrees: positive sends the top away
+  float rotate_y = 0.f; // Degrees: positive sends the right edge away
+  // Eye distance in pixels for rotate_x/rotate_y. 0 is orthographic.
+  float perspective = 0.f;
+  std::optional<ClipInset> clip_inset;
+  // Applied outside everything above, in layout space. Layout animation
+  // owns this: a FLIP correction has to sit outside a widget's own
+  // rotation and tilt, and no combination of the fields above can say
+  // that once a rotation is involved.
+  std::optional<Transform2D> layout_transform;
   float origin_x = 0.5f;
   float origin_y = 0.5f;
 
@@ -470,14 +664,40 @@ struct HasUIModifiers : BaseComponent {
     return lx >= rect.x && lx <= rect.x + rect.width && ly >= rect.y &&
            ly <= rect.y + rect.height;
   }
+  [[nodiscard]] float total_scale_x() const { return scale * scale_x; }
+  [[nodiscard]] float total_scale_y() const { return scale * scale_y; }
+  [[nodiscard]] bool has_scale() const {
+    return total_scale_x() != 1.0f || total_scale_y() != 1.0f;
+  }
+
+  // This element's own transform of its layout space, in the order the
+  // rect path always used, with the new steps in the middle: scale, then
+  // skew, then the tilt, then rotation, all about the origin, then
+  // translation. Keeping the old order round them is what lets a
+  // scaled-and-rotated panel land where the old maths put its box while
+  // its contents finally follow.
+  [[nodiscard]] Transform2D local_transform(RectangleType rect) const {
+    const Vector2Type pivot{rect.x + rect.width * origin_x,
+                            rect.y + rect.height * origin_y};
+    Transform2D t = Transform2D::scaling(total_scale_x(), total_scale_y());
+    if (skew_x != 0.f || skew_y != 0.f)
+      t = Transform2D::skew_deg(skew_x, skew_y) * t;
+    if (rotate_x != 0.f || rotate_y != 0.f)
+      t = Transform2D::perspective_deg(rotate_x, rotate_y, perspective) * t;
+    if (rotation != 0.f)
+      t = Transform2D::rotation_deg(rotation) * t;
+    const Transform2D own = Transform2D::translation(translate_x, translate_y) *
+                            Transform2D::about(pivot, t);
+    return layout_transform ? *layout_transform * own : own;
+  }
+
   RectangleType apply_modifier(RectangleType rect) const {
     // Apply scale first
-    float s = scale;
-    if (s != 1.0f) {
+    if (has_scale()) {
       float px = rect.x + rect.width * origin_x;
       float py = rect.y + rect.height * origin_y;
-      float new_w = rect.width * s;
-      float new_h = rect.height * s;
+      float new_w = rect.width * total_scale_x();
+      float new_h = rect.height * total_scale_y();
       rect.x = px - new_w * origin_x;
       rect.y = py - new_h * origin_y;
       rect.width = new_w;
@@ -492,33 +712,158 @@ struct HasUIModifiers : BaseComponent {
   }
 };
 
+
+// The tilt #103 named as one call. It isn't a second transform system:
+// with_perspective(rx, ry, distance) writes these values into
+// HasUIModifiers, and the renderer paints the one Transform2D chain.
+// This record stays because callers and tests can ask what tilt they
+// declared, and these helpers delegate to that same homography.
+struct PerspectiveTransform {
+  float rotate_x_deg = 0.f;
+  float rotate_y_deg = 0.f;
+  float distance = 900.f;
+  float origin_x = 0.5f;
+  float origin_y = 0.5f;
+  bool operator==(const PerspectiveTransform &) const = default;
+  [[nodiscard]] Transform2D to_transform(RectangleType rect) const {
+    return Transform2D::about(
+        {rect.x + rect.width * origin_x, rect.y + rect.height * origin_y},
+        Transform2D::perspective_deg(rotate_x_deg, rotate_y_deg, distance));
+  }
+};
+
+inline std::optional<Vector2Type>
+perspective_project(RectangleType rect, const PerspectiveTransform &t,
+                    Vector2Type point) {
+  if (t.distance <= 0.f)
+    return std::nullopt;
+  const Transform2D m = t.to_transform(rect);
+  const float w = m.m[6] * point.x + m.m[7] * point.y + m.m[8];
+  if (!std::isfinite(w) || w <= 1.f / t.distance)
+    return std::nullopt;
+  return m.try_map(point);
+}
+
+inline std::optional<Vector2Type>
+perspective_unproject(RectangleType rect, const PerspectiveTransform &t,
+                      Vector2Type screen) {
+  if (t.distance <= 0.f)
+    return std::nullopt;
+  const Transform2D m = t.to_transform(rect);
+  const Transform2D tilt = Transform2D::perspective_deg(
+      t.rotate_x_deg, t.rotate_y_deg, t.distance);
+  if (std::abs(tilt.m[0] * tilt.m[4] - tilt.m[1] * tilt.m[3]) < 1e-6f)
+    return std::nullopt; // edge-on
+  const auto inv = m.inverse();
+  if (!inv)
+    return std::nullopt;
+  const auto point = inv->try_map(screen);
+  if (!point || !perspective_project(rect, t, *point))
+    return std::nullopt;
+  return point;
+}
+
+struct HasPerspective : BaseComponent {
+  PerspectiveTransform transform;
+};
+
+// A polygon clip for one subtree, points normalized to the box (0,0 is its
+// top-left, values outside 0..1 are fine, which is how a sweep front moves
+// past the edge). The renderer paints the subtree offscreen and composites
+// only the polygon; hit testing asks the same polygon, so clipped-away
+// corners don't take clicks.
+struct ClipPath {
+  std::vector<Vector2Type> points;
+};
+
+inline bool clip_path_contains(const std::vector<Vector2Type> &points,
+                               Vector2Type p) {
+  bool inside = false;
+  for (size_t i = 0, j = points.empty() ? 0 : points.size() - 1;
+       i < points.size(); j = i++) {
+    const Vector2Type a = points[i], b = points[j];
+    if ((a.y > p.y) != (b.y > p.y) &&
+        p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x)
+      inside = !inside;
+  }
+  return inside;
+}
+
+struct HasClipPath : BaseComponent {
+  ClipPath path;
+  // Screen-sized, cached on the entity so an animated sweep doesn't
+  // allocate a framebuffer per frame.
+  std::shared_ptr<RenderTarget> target;
+};
+
+// Where a travelling focus ring currently is, in world space. The ui_motion
+// bridge springs it and writes it here; the renderer stays animation-free and
+// simply believes it when it is present.
+struct HasTravelingFocusRing : BaseComponent {
+  RectangleType rect{};
+};
+
 struct HasHitExpand : BaseComponent {
   float pad_x = 0.f;
   float pad_y = 0.f;
 };
 
-// Shadow styles for UI elements
 enum struct ShadowStyle {
-  Hard, // Sharp offset shadow (retro/flat design)
-  Soft  // Blurred/layered shadow (modern/soft design)
+  Hard,     // Sharp offset shadow (retro/flat design)
+  Soft,     // Layered rectangles, sized by a total spread
+  Gaussian  // One blurred mask, sized the way a design token is
 };
 
 // Shadow configuration (plain struct like Margin/Padding)
+//
+// The two blurs are not spelled the same way, because they are not the same
+// number. `layered_spread` is what Soft always meant by blur_radius: the
+// total distance its rectangles grow, half of it a side. A Gaussian stores
+// sigma, and Shadow::gaussian takes a CSS box-shadow blur radius, which is
+// twice sigma -- the standardized case, and the number Figma exports. CSS
+// filter: blur() and SVG use sigma directly, and Apple specifies no relation
+// at all for CALayer's shadowRadius, so gaussian_sigma is there for a caller
+// whose token came from one of those. TextShadow::blur_radius is a sigma
+// despite its name; renaming that is a follow-up, not this change.
 struct Shadow {
   ShadowStyle style = ShadowStyle::Soft;
   float offset_x = 4.0f;
   float offset_y = 4.0f;
-  float blur_radius = 8.0f;
+  float layered_spread = 8.0f; // Soft only
   Color color = Color{0, 0, 0, 80};
+  float blur_sigma = 0.0f; // Gaussian only, logical pixels
+  float spread = 0.0f;     // Gaussian only, per side, may be negative
+
+  float sigma() const {
+    return std::isfinite(blur_sigma) ? std::clamp(blur_sigma, 0.0f, 128.0f)
+                                     : 0.0f;
+  }
+  float spread_px() const {
+    return std::isfinite(spread) ? std::clamp(spread, -512.0f, 512.0f) : 0.0f;
+  }
 
   static Shadow hard(float ox = 4.0f, float oy = 4.0f,
                      Color c = Color{0, 0, 0, 120}) {
     return Shadow{ShadowStyle::Hard, ox, oy, 0.0f, c};
   }
 
-  static Shadow soft(float ox = 4.0f, float oy = 6.0f, float blur = 12.0f,
+  static Shadow soft(float ox = 4.0f, float oy = 6.0f,
+                     float layered_spread = 12.0f,
                      Color c = Color{0, 0, 0, 60}) {
-    return Shadow{ShadowStyle::Soft, ox, oy, blur, c};
+    return Shadow{ShadowStyle::Soft, ox, oy, layered_spread, c};
+  }
+
+  static Shadow gaussian_sigma(float ox, float oy, float sigma, Color c,
+                               float spread = 0.0f) {
+    Shadow out{ShadowStyle::Gaussian, ox, oy, 0.0f, c};
+    out.blur_sigma = sigma;
+    out.spread = spread;
+    return out;
+  }
+  // A CSS/Figma blur radius: blur 11 is sigma 5.5, passed through as filed.
+  static Shadow gaussian(float ox, float oy, float blur_radius, Color c,
+                         float spread = 0.0f) {
+    return gaussian_sigma(ox, oy, blur_radius * 0.5f, c, spread);
   }
 };
 
@@ -624,7 +969,12 @@ struct Border {
            // so the dots the caller asked for never appeared.
            top.style == right.style && right.style == bottom.style &&
            bottom.style == left.style && top.dash == right.dash &&
-           right.dash == bottom.dash && bottom.dash == left.dash;
+           right.dash == bottom.dash && bottom.dash == left.dash &&
+           // 2 design units and 2 screen pixels share a number and nothing
+           // else, so a border mixing them is not uniform.
+           top.thickness.dim == right.thickness.dim &&
+           right.thickness.dim == bottom.thickness.dim &&
+           bottom.thickness.dim == left.thickness.dim;
   }
 
   // Convenience accessors for uniform border (returns top side values)
@@ -779,6 +1129,76 @@ struct HasCircularProgressState : BaseComponent {
   HasCircularProgressState &set_fill_color(Color c) {
     fill_color = c;
     return *this;
+  }
+};
+
+// The painted sub-parts of a compound widget: a progress fill, a slider
+// track and knob, a switch knob, a radio ring and dot.
+//
+// These used to be child entities, four to seven per widget, and every one
+// of them paid for the whole pipeline every frame -- build, children and
+// visibility clears, entity mapping, layout, tab order, hit resolution, a
+// render command -- to produce one rounded rectangle whose geometry is a
+// function of its owner's rect and a value the owner already holds. A
+// scrollbar and a checkbox mark never worked that way; now these don't
+// either. HasCircularProgressState above is the same idea for a ring.
+//
+// Only boxes live here. Text that needs measuring keeps an entity (a
+// slider's on-handle value), and so does anything a person can click,
+// focus or tab to. The value is the one the widget built with, not the
+// live one: layout has already run when a drag changes it, so the child
+// entities this replaces also moved on the next frame.
+struct WidgetPartStyle {
+  Color color{0, 0, 0, 0};
+  std::bitset<4> corners;
+  float roundness = 0.5f;
+  std::optional<float> radius_px;
+  std::optional<CornerRadii> corner_radii;
+  CornerCurve corner_curve = CornerCurve::Circular;
+  int segments = 8;
+  // inherit_from() copies a caller's border onto every part, so a bordered
+  // slider really did draw a border around its knob. Keeping it here is
+  // what makes the pixels match rather than merely look tidier.
+  std::optional<Border> border;
+  float opacity = 1.f;
+};
+
+struct HasWidgetParts : BaseComponent {
+  enum class Kind { ProgressBar, Slider, ToggleKnob, RadioMark };
+  Kind kind = Kind::ProgressBar;
+  float value = 0.f; // fraction, slider value, or switch animation
+  bool styled = false;
+  bool selected = false;
+  bool has_fill = false;
+  Size knob_size = pixels(16.f);
+  Size track_thickness = pixels(8.f);
+  WidgetPartStyle track;
+  WidgetPartStyle fill;
+  WidgetPartStyle handle;
+  WidgetPartStyle dash;
+  float fill_from = 0.f;
+  std::optional<RectangleType> handle_rect; // relative to owner
+  float ring_size = 24.f, dot_size = 14.f;
+  float dot_scale = 1.f, dash_scale = 1.f;
+  bool show_dash = true, animated_marks = false;
+  std::string track_name, fill_name, handle_name, dash_name;
+
+  // A widget can change kind or style between frames, and stale parts from
+  // the last one must not survive it.
+  void reset(Kind k) {
+    kind = k;
+    value = 0.f;
+    styled = selected = has_fill = false;
+    knob_size = pixels(16.f);
+    track_thickness = pixels(8.f);
+    track = fill = handle = dash = WidgetPartStyle{};
+    fill_from = 0.f;
+    handle_rect.reset();
+    ring_size = 24.f; dot_size = 14.f;
+    dot_scale = dash_scale = 1.f;
+    show_dash = true; animated_marks = false;
+    track_name.clear(); fill_name.clear();
+    handle_name.clear(); dash_name.clear();
   }
 };
 
@@ -1575,9 +1995,11 @@ struct ScrollbarMetrics {
 };
 inline ScrollbarMetrics scrollbar_metrics(const HasScrollView &scroll,
                                           ScalingMode mode, float screen_h,
-                                          float ui_scale = 1.f) {
+                                          float ui_scale = 1.f,
+                                           float screen_w = -1.f) {
   const auto px = [&](const Size &size) {
-    return resolve_to_pixels(size, screen_h, mode, ui_scale);
+    return resolve_to_pixels(size, screen_h, mode, ui_scale,
+                               screen_h, screen_w);
   };
   const auto opt = [&](const std::optional<Size> &size, float fallback) {
     return size ? px(*size) : fallback;
@@ -1820,7 +2242,45 @@ struct HasMinimap : BaseComponent {
 
 // Marker component that enables scissor clipping for children
 // Unlike HasScrollView, this only clips without scroll functionality
-struct HasClipChildren : BaseComponent {};
+struct HasClipChildren : BaseComponent { bool rotated = false; };
+
+// A pan-and-zoom camera in raylib's Camera2D terms, kept here as plain data
+// because the UI has to name one on backends that have no graphics API at
+// all. There is no rotation field: a scissor cannot follow a turned camera,
+// so this does not pretend to offer one.
+struct WorldCamera {
+  Vector2Type offset{0.f, 0.f};
+  Vector2Type target{0.f, 0.f};
+  float zoom = 1.f;
+
+  [[nodiscard]] Transform2D transform() const {
+    const float z = zoom == 0.f ? 1.f : zoom;
+    return Transform2D::translation(offset.x, offset.y) *
+           Transform2D::scaling(z, z) *
+           Transform2D::translation(-target.x, -target.y);
+  }
+  [[nodiscard]] Vector2Type world_to_screen(Vector2Type p) const {
+    return transform().map(p);
+  }
+  [[nodiscard]] Vector2Type screen_to_world(Vector2Type p) const {
+    const float z = zoom == 0.f ? 1.f : zoom;
+    return {target.x + (p.x - offset.x) / z,
+            target.y + (p.y - offset.y) / z};
+  }
+  bool operator==(const WorldCamera &o) const {
+    return offset.x == o.offset.x && offset.y == o.offset.y &&
+           target.x == o.target.x && target.y == o.target.y && zoom == o.zoom;
+  }
+};
+
+// The root of a panel that lives in the world pass rather than the screen
+// one. Its position and size are world units, and everything under it
+// inherits the camera and the z by ancestry.
+struct WorldAnchor {
+  WorldCamera camera;
+  float z = 0.f;
+};
+struct HasWorldAnchor : BaseComponent, WorldAnchor {};
 
 // Tag IDs for UI overlay input exclusivity.
 enum class UITag : TagId {
@@ -1837,7 +2297,27 @@ enum class UITag : TagId {
 // entities can be discovered via queries instead of storing EntityIDs.
 struct HasDragPreview : BaseComponent {
   EntityID source;
+  // Applied to the source subtree for the length of the draw and put back
+  // afterwards, so a lifted card tilts with its children and the card in
+  // the list never learns about it. source_opacity is what the item's own
+  // opacity was before a settling drop hid it; -1 leaves it alone.
+  float scale = 1.f;
+  float rotation = 0.f;
+  bool shadow = false;
+  float source_opacity = -1.f;
   explicit HasDragPreview(EntityID source_) : source(source_) {}
+};
+
+// The drag composite, opt-in per group with with_drag_motion(). The preview
+// lifts and leans into the throw, the gap grows when it opens in a new
+// group, siblings glide to their new places instead of jumping, and the
+// dropped item flies into the gap carrying the pointer's release velocity.
+// Timings are the library's own springs, so there is nothing to tune here
+// except how far the lift and the lean go.
+struct DragMotion {
+  float lift_scale = 1.05f; // what hover_lift already uses
+  float max_tilt_degrees = 4.f;
+  bool shadow = true;
 };
 
 enum class DragTag : TagId {
@@ -1854,21 +2334,56 @@ enum class DragTag : TagId {
   HoverGroup,  // The drag_group currently under the cursor
 };
 
+// A named drag group and who it takes drops from. No accept list means every
+// group, which is what an unnamed group always did; a list is exact, so a
+// group that should still reorder its own children names itself:
+// with_drag_group_id("shop") + with_drag_accept_from({"shop", "loot"}).
+// An empty list takes nothing, itself included.
+struct HasDragGroup : BaseComponent {
+  std::string id;
+  std::optional<std::vector<std::string>> accept_from;
+  std::optional<DragMotion> motion;
+};
+
+// Whether `target` will take an item picked up in `source`. Entities without
+// a HasDragGroup (a group tagged by hand) keep the old take-everything rule.
+inline bool drag_group_accepts(const Entity &source, const Entity &target) {
+  if (!target.has<HasDragGroup>())
+    return true;
+  const auto &accept = target.get<HasDragGroup>().accept_from;
+  if (!accept)
+    return true;
+  const std::string from =
+      source.has<HasDragGroup>() ? source.get<HasDragGroup>().id : "";
+  return !from.empty() &&
+         std::find(accept->begin(), accept->end(), from) != accept->end();
+}
+inline std::string drag_group_id_of(const Entity &e) {
+  return e.has<HasDragGroup>() ? e.get<HasDragGroup>().id : "";
+}
+
 // Singleton component tracking drag-and-drop state across drag_group instances.
-// TODO: Consider adding named drag groups and accept-list filtering so the
-// engine can prevent drops visually (no spacer in disallowed targets).
-// Options:
-//   - Event could carry a user-defined type/tag so screens can switch on it
-//     instead of comparing EntityIDs.
-//   - with_drag_group_id("shop") + with_drag_accept_from({"shop","loot"})
-//     would let the pre-layout system skip spacer insertion for disallowed
-//     targets, giving proper visual feedback without screen-side workarounds.
 struct DragGroupState : BaseComponent {
   struct Event {
     EntityID source_group;
     int source_index;
     EntityID target_group;
     int target_index;
+    // The names from with_drag_group_id, so a screen can switch on "shop"
+    // instead of holding entity ids across a rebuild. Empty when unnamed.
+    std::string source_group_id;
+    std::string target_group_id;
+    // Where the item sat when it was pressed, where the floating preview was
+    // when the pointer let go, and the gap it is landing in. Screen rects,
+    // scroll and ancestor transforms included: enough to fly the item home
+    // or into place without re-measuring a tree that has already moved.
+    RectangleType source_rect{};
+    RectangleType release_rect{};
+    RectangleType target_rect{};
+    // Pointer velocity at release, px/s, from the last 100ms of samples.
+    // The settle spring starts with it; a screen that floats or throws the
+    // item itself can do the same.
+    Vector2Type release_velocity{};
   };
 
   bool dragging = false;
@@ -1890,9 +2405,54 @@ struct DragGroupState : BaseComponent {
   // Press point relative to the item's top-left; overlay follows it.
   float grab_offset_x = 0;
   float grab_offset_y = 0;
+  RectangleType drag_source_rect{};
+
+  // The pointer is over a group that will not take this item, or over no
+  // group at all. Blocked shows no spacer and cancels on release; outside
+  // keeps the home gap open, as it always did, and releases as a drag-out.
+  bool drop_blocked = false;
+  bool pointer_outside = false;
 
   // Completed events for the screen to consume
   std::vector<Event> events;
+  // Releases outside every group, kept apart from events because existing
+  // consumers apply those as reorders. target_group is -1 and target_index
+  // -1; a tab strip floats the panel, a list usually just drops the item.
+  std::vector<Event> drag_outs;
+
+  // --- the composite, all of it empty unless the source group opted in ---
+  // Captured at press, so a group rebuilt without motion mid-drag cannot
+  // strand a preview that is already flying.
+  std::optional<DragMotion> active_motion;
+  float drag_clock = 0.f;
+  struct PointerSample { Vector2Type pos; float t; };
+  std::vector<PointerSample> pointer_samples;
+  float lift = 1.f, lift_velocity = 0.f;
+  float tilt = 0.f, tilt_velocity = 0.f;
+  float spacer_progress = 1.f, spacer_velocity = 0.f;
+  EntityID spacer_group = -1;
+
+  // One sibling on its way to where layout put it. Visual position and
+  // velocity are the state; the applied/expected pair lets the system take
+  // its own offset back off a frame that was not rebuilt, without touching
+  // a transform the caller wrote.
+  struct Glide {
+    Vector2Type visual{};
+    Vector2Type velocity{};
+    Vector2Type applied{};
+    Vector2Type expected{};
+    bool has_applied = false;
+  };
+  std::unordered_map<EntityID, Glide> glides;
+
+  // The preview is still up after release, flying to the item. The item
+  // itself is in layout (the gap is real) but painted at zero opacity
+  // until the preview arrives.
+  bool settling = false;
+  bool settle_fresh = false;
+  EntityID settle_item = -1;
+  Vector2Type settle_pos{}, settle_velocity{}, settle_target{};
+  float settle_item_opacity = 1.f;
 
   void reset_drag() {
     dragging = false;
@@ -1905,6 +2465,9 @@ struct DragGroupState : BaseComponent {
     dragged_height = 0;
     grab_offset_x = 0;
     grab_offset_y = 0;
+    drag_source_rect = {};
+    drop_blocked = false;
+    pointer_outside = false;
   }
 };
 

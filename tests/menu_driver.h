@@ -36,6 +36,7 @@ struct MenuDriver {
   MenuSelection chosen;
   int chosen_index = NO_MENU_SELECTION;
   float dt = 1.f / 60.f;
+  std::optional<MenuMotion> motion;
   ui_test::TestInputAction staged = ui_test::TestInputAction::None;
   std::function<void(ImmTestHarness &)> backdrop;
   // Set by the injector case to sample real injected input instead.
@@ -44,8 +45,10 @@ struct MenuDriver {
   explicit MenuDriver(
       std::vector<MenuItem> menu_items, Vector2Type where = {100.f, 80.f},
       ComponentConfig menu_config = ComponentConfig{}.with_size(
-          ComponentSize{pixels(220), pixels(30)}))
-      : items(std::move(menu_items)), at(where), config(menu_config) {
+          ComponentSize{pixels(220), pixels(30)}),
+      std::optional<MenuMotion> menu_motion = std::nullopt)
+      : items(std::move(menu_items)), at(where), config(menu_config),
+        motion(menu_motion) {
     EntityHelper::registerSingleton<UIContext<ui_test::TestInputAction>>(
         h.context_entity());
     frame(); // the trigger alone, so the menu has a focus to give back
@@ -84,7 +87,7 @@ struct MenuDriver {
       ComponentConfig placed = config;
       placed.with_absolute_position(at.x, at.y);
       chosen = dropdown_menu_selection(c, menu_ep, "File", items, open,
-                                       placed);
+                                       placed, motion);
     } else {
       if (trigger)
         button(c, mk(h.root(), 9),
@@ -95,11 +98,11 @@ struct MenuDriver {
                    .with_debug_name("menu_trigger"));
       if (plain) {
         chosen_index =
-            context_menu(c, menu_ep, items, at, open, config);
+            context_menu(c, menu_ep, items, at, open, config, motion);
         chosen = {};
       } else {
         chosen =
-            context_menu_selection(c, menu_ep, items, at, open, config);
+            context_menu_selection(c, menu_ep, items, at, open, config, motion);
       }
     }
     h.layout_only();

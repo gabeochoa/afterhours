@@ -66,7 +66,30 @@ enum struct RenderLayer : int {
 // spacing value, not a layer of its own.
 constexpr int MODAL_LAYER_STRIDE = 10;
 
-constexpr size_t kPresenceTrack = 900;
+constexpr size_t PRESENCE_TRACK = 900;
+constexpr size_t BACKDROP_TRACK = 901;
+constexpr size_t PUSH_BACK_TRACK = 902;
+constexpr size_t DRAG_TRACK = 903;
+
+// Opt-in overlay motion, on top of the presence track with_motion() already
+// had. Existing callers keep the plain fade, and each piece can be turned
+// off on its own because a drawer and a settings dialog don't want the same
+// set. The numbers a source stated are the defaults (.96 push-back); the
+// rest reuse durations already in the library or plain fields here, rather
+// than hiding in the implementation.
+struct ModalMotion {
+    bool transform = true;       // centre scales, edges slide from their edge
+    bool fast_backdrop_exit = true;
+    bool backdrop_handover = true; // one dim across stacked/swapped modals
+    bool push_back = true;         // covered modals recede
+    bool drag_to_close = false;    // a gesture shouldn't appear unasked
+    float center_from_scale = 0.96f;
+    float push_back_scale = 0.96f;
+    float push_back_opacity = 0.75f;
+    float backdrop_exit_seconds = 0.15f;
+    float drag_threshold = 0.35f;  // fraction of the panel's travel
+    float drag_velocity_px_s = 600.f;
+};
 
 // Modal configuration. `panel` replaces the panel outright (the caller then
 // owns its size and position); `panel_overrides`, `header_config` and
@@ -82,15 +105,26 @@ struct ModalConfig {
     std::optional<ui::imm::ComponentConfig> panel_overrides;
     std::optional<ui::imm::ComponentConfig> header_config;
     std::optional<ui::imm::ComponentConfig> title_config;
-    // Face for the title and close button. Sizes stay the chrome's, because a
-    // font name is not a request to resize the header.
+    // Face for the modal and everything built inside it that names none of
+    // its own. Sizes stay each widget's, because a font name is not a
+    // request to resize the header or flatten a type scale.
     std::optional<std::string> font_name;
+    // Two stacked modals otherwise both own "modal_title".
+    std::string debug_name_prefix;
     ClosedBy closed_by = ClosedBy::CloseRequest;
     bool show_close_button = true;
     Color backdrop_color = {0, 0, 0, 128};
     int render_layer = static_cast<int>(RenderLayer::Modal);
     std::optional<motion::Mode> enter_motion;
     std::optional<motion::Mode> exit_motion;
+    std::optional<ModalMotion> overlay_motion;
+
+    // Turns the lot on, supplying enter/exit modes by anchor if the caller
+    // hasn't: a drawer gets the drawer curve, a centred dialog doesn't.
+    ModalConfig &with_overlay_motion(ModalMotion value = ModalMotion{}) {
+        overlay_motion = value;
+        return *this;
+    }
 
     ModalConfig &with_motion(motion::Mode enter, motion::Mode exit) {
         enter_motion = std::move(enter);
@@ -127,6 +161,14 @@ struct ModalConfig {
     ModalConfig &with_font(const std::string &name) {
         font_name = name;
         return *this;
+    }
+
+    ModalConfig &with_debug_name_prefix(const std::string &prefix) {
+        debug_name_prefix = prefix;
+        return *this;
+    }
+    std::string part_name(std::string_view part) const {
+        return ui::imm::debug_part_name(debug_name_prefix, part);
     }
 
     ModalConfig &with_title(const std::string &t) {
@@ -208,6 +250,12 @@ struct DialogConfig {
     std::optional<bool> show_close_button;
     std::optional<Color> backdrop_color;
     std::optional<ModalAnchor> anchor;
+    std::string debug_name_prefix;
+    // The same presence the bare modal offers; a preset isn't a reason to
+    // lose the drawer slide or the backdrop handover.
+    std::optional<motion::Mode> enter_motion;
+    std::optional<motion::Mode> exit_motion;
+    std::optional<ModalMotion> overlay_motion;
 
     // Named parts. `action_config` covers every button; the per-emphasis
     // configs merge over it, so a screen can size all its actions once and
@@ -286,6 +334,22 @@ struct DialogConfig {
     DialogConfig &with_anchor(ModalAnchor value) {
         anchor = value;
         return *this;
+    }
+    DialogConfig &with_motion(motion::Mode enter, motion::Mode exit) {
+        enter_motion = std::move(enter);
+        exit_motion = std::move(exit);
+        return *this;
+    }
+    DialogConfig &with_overlay_motion(ModalMotion value = ModalMotion{}) {
+        overlay_motion = value;
+        return *this;
+    }
+    DialogConfig &with_debug_name_prefix(const std::string &prefix) {
+        debug_name_prefix = prefix;
+        return *this;
+    }
+    std::string part_name(std::string_view part) const {
+        return ui::imm::debug_part_name(debug_name_prefix, part);
     }
 
     DialogConfig &with_panel_config(ui::imm::ComponentConfig value) {
@@ -373,6 +437,14 @@ struct modal : developer::Plugin {
         // The modal_impl will check this and set open = false
         bool pending_close = false;
         DialogResult pending_close_result = DialogResult::Pending;
+        std::optional<ModalMotion> motion_cfg;
+        ModalAnchor anchor = ModalAnchor::Center;
+        bool dragging = false;
+        bool exit_from_drag = false;
+        float drag_start = 0.f; // pointer along the close axis, at the grab
+        float drag_last = 0.f;
+        float drag_velocity = 0.f;
+        EntityID backdrop_entity = -1;
 
         Modal() = default;
 
@@ -386,7 +458,16 @@ struct modal : developer::Plugin {
             render_layer = config.render_layer;
             title = config.title;
             previously_focused_element = std::move(focus_to_restore);
+            motion_cfg = config.overlay_motion;
+            anchor = config.anchor;
+            dragging = false;
+            exit_from_drag = false;
             exit_motion = config.exit_motion;
+            if (!exit_motion && motion_cfg)
+                exit_motion = motion::ease(
+                    0.20f, anchor == ModalAnchor::Center
+                               ? motion::ease_out_strong()
+                               : motion::ease_drawer());
             pending_close = false;
             pending_close_result = DialogResult::Pending;
         }
@@ -490,38 +571,86 @@ struct modal : developer::Plugin {
             return false;
         }
 
-        static void sync_input(ui::imm::HasUIContext auto &ctx) {
+        // The topmost modal that isn't leaving. An exiting modal used to
+        // hold the gate for its whole exit, blocking the UI underneath and
+        // itself at once; the user had already dismissed it, so clicks
+        // belong to whatever it revealed.
+        static EntityID effective_top() {
             const auto &stack = get_modal_root().modal_stack;
-            if (stack.empty()) { ctx.remove_input_gate("modal"); return; }
-            const auto top = stack.back();
-            bool exiting = false;
-            if (auto opt = ui::UICollectionHolder::getEntityForID(top);
-                opt.valid() && opt->template has<Modal>())
-                exiting = opt->template get<Modal>().exiting();
-            ctx.add_input_gate("modal", [top, exiting](EntityID id) {
-                return id == -1 || (!exiting && is_entity_in_tree(top, id));
+            for (auto it = stack.rbegin(); it != stack.rend(); ++it) {
+                auto opt = ui::UICollectionHolder::getEntityForID(*it);
+                if (!opt.valid() || !opt->template has<Modal>()) continue;
+                if (!opt->template get<Modal>().exiting()) return *it;
+            }
+            return -1;
+        }
+
+        static float track_value(Entity &e, size_t key, float fallback) {
+            if (!e.template has<motion::HasTracks>()) return fallback;
+            auto &t = e.template get<motion::HasTracks>()
+                          .template track<float>(key);
+            return t.started() ? t.value() : fallback;
+        }
+        // Handover group: modals that opted in share one dim. The alpha is
+        // the most present member's, which is what holds it steady while
+        // one leaves and the next arrives, and the topmost member draws it
+        // so it still sits above the panels it covers.
+        static float shared_backdrop() {
+            float alpha = 0.f;
+            for (EntityID id : get_modal_root().modal_stack) {
+                auto opt = ui::UICollectionHolder::getEntityForID(id);
+                if (!opt.valid() || !opt->template has<Modal>()) continue;
+                const auto &cfg = opt->template get<Modal>().motion_cfg;
+                if (cfg && cfg->backdrop_handover)
+                    alpha = std::max(alpha, track_value(opt.asE(),
+                                                        BACKDROP_TRACK, 0.f));
+            }
+            return std::clamp(alpha, 0.f, 1.f);
+        }
+        static EntityID backdrop_owner() {
+            EntityID owner = -1;
+            for (EntityID id : get_modal_root().modal_stack) {
+                auto opt = ui::UICollectionHolder::getEntityForID(id);
+                if (!opt.valid() || !opt->template has<Modal>()) continue;
+                const auto &cfg = opt->template get<Modal>().motion_cfg;
+                if (cfg && cfg->backdrop_handover) owner = id;
+            }
+            return owner;
+        }
+        // The standard rubber band: travel against the close direction
+        // compresses towards the panel's own extent instead of stopping
+        // dead or following the hand into the middle of the screen.
+        static float rubber_band(float distance, float extent) {
+            const float c = 0.55f;
+            distance = std::max(distance, 0.f);
+            extent = std::max(extent, 1.f);
+            return distance * extent * c / (extent + c * distance);
+        }
+
+        static void sync_input(ui::imm::HasUIContext auto &ctx) {
+            const auto top = effective_top();
+            if (top == -1) { ctx.remove_input_gate("modal"); return; }
+            ctx.add_input_gate("modal", [top](EntityID id) {
+                return id == -1 || is_entity_in_tree(top, id);
             });
             if (!is_entity_in_tree(top, ctx.focus_id)) ctx.focus_id = ctx.ROOT;
             if (!is_entity_in_tree(top, ctx.hot_id)) ctx.hot_id = ctx.ROOT;
             if (!is_entity_in_tree(top, ctx.active_id)) ctx.active_id = ctx.ROOT;
         }
 
+        // Logical pixels: centring below divides the screen by ui_scale and
+        // the panel is handed pixels(), so layout owns the zoom.
         static float resolve_size(const ui::Size &size, int screen_w,
-                                  int screen_h) {
-            switch (size.dim) {
-                case ui::Dim::Pixels:
-                    return size.value;
-                case ui::Dim::ScreenPercent:
-                    return size.value * static_cast<float>(screen_h);
-                case ui::Dim::Percent:
-                    return size.value * static_cast<float>(screen_w);
-                case ui::Dim::None:
-                case ui::Dim::Text:
-                case ui::Dim::Children:
-                case ui::Dim::Expand:
-                default:
-                    return size.value;
-            }
+                                  int screen_h, ui::ScalingMode mode) {
+            if (size.dim == ui::Dim::Percent)
+                return size.value * static_cast<float>(screen_w);
+            if (!ui::resolves_without_tree(size.dim))
+                return size.value;
+            // Height as the dimension keeps h720() meaning what it always did
+            // here, on both axes.
+            return ui::resolve_to_logical_pixels(
+                size, static_cast<float>(screen_h), mode,
+                static_cast<float>(screen_h), static_cast<float>(screen_w));
         }
 
         // Render layer for a modal at its current depth in the stack: deeper
@@ -557,7 +686,7 @@ struct modal : developer::Plugin {
         // already passed to the dialog, and two sources for it would only
         // disagree.
         static void pin_part(ui::imm::ComponentConfig &cfg,
-                             const std::string &label, const char *debug_name,
+                             const std::string &label, std::string_view debug_name,
                              int render_layer) {
             cfg.styled_label.clear();
             cfg.with_label(label)
@@ -578,6 +707,14 @@ struct modal : developer::Plugin {
             // Initialize Modal component if needed
             Modal &m = entity.template addComponentIfMissing<Modal>();
 
+            // Before any child builds, and withdrawn when the config stops
+            // naming a face: custom content is built after this call
+            // returns, so the font has to live on the modal rather than in
+            // a scope around a body function there isn't one of.
+            if (auto *inherited = entity.template toggleComponent<HasInheritedFont>(
+                    config.font_name.has_value()))
+                inherited->font_name = *config.font_name;
+
             // Check if a system requested this modal to close
             if (m.pending_close) {
                 if (!m.exiting()) m.result = m.pending_close_result;
@@ -590,8 +727,26 @@ struct modal : developer::Plugin {
             bool was_open = m.was_open_last_frame;
             bool is_open = open;
             const Modal::Phase phase_before = m.phase;
-            auto &presence = entity.template addComponentIfMissing<motion::HasTracks>()
-                                 .template track<float>(kPresenceTrack);
+            auto &tracks =
+                entity.template addComponentIfMissing<motion::HasTracks>();
+            auto &presence = tracks.template track<float>(PRESENCE_TRACK);
+            auto &backdrop_track = tracks.template track<float>(BACKDROP_TRACK);
+            auto &push_track = tracks.template track<float>(PUSH_BACK_TRACK);
+            auto &drag_track = tracks.template track<float>(DRAG_TRACK);
+            // Reduced motion keeps a 150ms fade whatever mode was asked
+            // for, and the transform below simply isn't applied.
+            const auto presence_mode = [](motion::Mode mode, bool overlay) {
+                if (overlay && motion::is_reduced())
+                    return motion::Mode{motion::ease(0.15f,
+                                                     motion::ease_out_strong())};
+                return mode;
+            };
+            std::optional<motion::Mode> enter_mode = config.enter_motion;
+            if (!enter_mode && config.overlay_motion)
+                enter_mode = motion::ease(
+                    0.25f, config.anchor == ModalAnchor::Center
+                               ? motion::ease_out_strong()
+                               : motion::ease_drawer());
 
             const auto finish_close = [&] {
                 auto &root = get_modal_root();
@@ -603,33 +758,80 @@ struct modal : developer::Plugin {
                 if (ctx.focus_id == ctx.ROOT || is_entity_in_tree(entity.id, ctx.focus_id))
                     ctx.restore_focus(m.previously_focused_element);
                 m.phase = Modal::Phase::Hidden;
+                presence.cancel();
+                backdrop_track.cancel();
+                push_track.cancel();
+                drag_track.cancel();
             };
 
             if (is_open && !was_open) {
                 if (m.exiting()) {
-                    presence.to(1.f, config.enter_motion.value_or(motion::Spring::smooth()));
+                    m.exit_from_drag = false;
+                    presence.to(1.f, presence_mode(
+                        enter_mode.value_or(motion::Spring::smooth()),
+                        m.motion_cfg.has_value()));
+                    if (m.motion_cfg)
+                        backdrop_track.to(1.f, presence_mode(
+                            motion::ease(0.20f, motion::ease_out_strong()), true));
+                    drag_track.to(0.f, motion::Spring::move());
                 } else {
+                    // Read the group's dim before joining it: a modal that
+                    // replaces another inherits the backdrop where it was
+                    // instead of flashing the screen bright and dimming it
+                    // again.
+                    const float inherited =
+                        config.overlay_motion &&
+                                config.overlay_motion->backdrop_handover
+                            ? shared_backdrop()
+                            : 0.f;
                     m.open_with(config, ctx.capture_focus_return());
                     auto &root = get_modal_root();
                     m.open_order = root.modal_sequence++;
                     root.modal_stack.push_back(entity.id);
-                    if (config.enter_motion.has_value() && !motion::is_instant())
-                        presence.from(0.f).to(1.f, *config.enter_motion);
-                    else
+                    push_track.from(0.f);
+                    drag_track.from(0.f);
+                    if (enter_mode.has_value() && !motion::is_instant()) {
+                        if (m.motion_cfg) presence.reduced_fade(true);
+                        presence.from(0.f).to(1.f, presence_mode(
+                            *enter_mode, m.motion_cfg.has_value()));
+                        backdrop_track.reduced_fade(true);
+                        backdrop_track.from(inherited).to(1.f, presence_mode(
+                            motion::ease(0.20f, motion::ease_out_strong()),
+                            m.motion_cfg.has_value()));
+                    } else {
                         presence.from(1.f);
+                        backdrop_track.from(1.f);
+                    }
                 }
                 m.phase = Modal::Phase::Entering;
             } else if (!is_open && was_open) {
                 if (m.exit_motion.has_value() && !motion::is_instant()) {
                     m.phase = Modal::Phase::Exiting;
-                    presence.to(0.f, *m.exit_motion);
+                    if (m.motion_cfg) presence.reduced_fade(true);
+                    presence.to(0.f, presence_mode(*m.exit_motion,
+                                                   m.motion_cfg.has_value()));
+                    // The dim doesn't need to outstay the panel it's for.
+                    if (m.motion_cfg && m.motion_cfg->fast_backdrop_exit) {
+                        backdrop_track.reduced_fade(true);
+                        backdrop_track.to(0.f, motion::ease(
+                            std::max(m.motion_cfg->backdrop_exit_seconds, 0.f),
+                            motion::ease_out_strong()));
+                    } else if (m.motion_cfg) {
+                        backdrop_track.reduced_fade(true);
+                        backdrop_track.to(0.f, presence_mode(*m.exit_motion, true));
+                    }
                 } else {
                     finish_close();
                 }
             }
             if (m.phase == Modal::Phase::Entering && !presence.active())
                 m.phase = Modal::Phase::Visible;
-            if (m.exiting() && !presence.active())
+            // Below 2% there's nothing to see, but the modal still held the
+            // stack, the focus restore and the backdrop while a spring
+            // waited out its invisible tail.
+            if (m.exiting() &&
+                (!presence.active() ||
+                 (presence.started() && presence.value() < 0.02f)))
                 finish_close();
 
             if (is_open) ctx.push_dismissal_layer(entity.id, entity.id,
@@ -676,8 +878,10 @@ struct modal : developer::Plugin {
                     ? 1.f : static_cast<float>(screen_h) / 720.f;
                 return pixels(value * scale);
             };
-            float width_px = resolve_size(config.width, screen_w, screen_h);
-            float height_px = resolve_size(config.height, screen_w, screen_h);
+            const ui::ScalingMode scaling =
+                ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode);
+            float width_px = resolve_size(config.width, screen_w, screen_h, scaling);
+            float height_px = resolve_size(config.height, screen_w, screen_h, scaling);
 
             // Anchor the modal: pin the main axis to the chosen edge, center
             // the cross axis. Sizing to the full cross axis yields drawers
@@ -700,6 +904,86 @@ struct modal : developer::Plugin {
             case ModalAnchor::Right: x_pos = sw / pos_scale - width_px; break;
             }
 
+            // Drag to close, along the edge the panel came from (down for a
+            // centred one). Only the effective top, only from the panel
+            // itself: a press that landed on a button or a field belongs to
+            // that control, which hot_id already knows.
+            const bool horizontal = config.anchor == ModalAnchor::Left ||
+                                    config.anchor == ModalAnchor::Right;
+            // A caller-owned panel travels its own size, not the size the
+            // default panel would have had. Tree-dependent sizes fall back
+            // to last frame's rect, then to the config.
+            float panel_w = width_px, panel_h = height_px;
+            if (config.panel) {
+                if (entity.template has<ui::UIComponent>() &&
+                    entity.template get<ui::UIComponent>().rect().width > 0.f) {
+                    panel_w = entity.template get<ui::UIComponent>().rect().width;
+                    panel_h = entity.template get<ui::UIComponent>().rect().height;
+                }
+                if (ui::resolves_without_tree(config.panel->size.x_axis.dim))
+                    panel_w = resolve_size(config.panel->size.x_axis, screen_w,
+                                           screen_h, scaling);
+                if (ui::resolves_without_tree(config.panel->size.y_axis.dim))
+                    panel_h = resolve_size(config.panel->size.y_axis, screen_w,
+                                           screen_h, scaling);
+            }
+            const float extent = horizontal ? panel_w : panel_h;
+            const float close_way =
+                (config.anchor == ModalAnchor::Left ||
+                 config.anchor == ModalAnchor::Top) ? -1.f : 1.f;
+            if (m.motion_cfg && m.motion_cfg->drag_to_close &&
+                !m.exiting() && effective_top() == entity.id) {
+                const auto &mouse = ctx.mouse;
+                const float axis = horizontal ? mouse.pos.x : mouse.pos.y;
+                RectangleType panel_rect{x_pos, y_pos, panel_w, panel_h};
+                if (entity.template has<ui::UIComponent>() &&
+                    entity.template get<ui::UIComponent>().rect().width > 0.f)
+                    panel_rect = entity.template get<ui::UIComponent>().rect();
+                const bool on_control =
+                    ctx.hot_id >= 0 && ctx.hot_id != entity.id &&
+                    ctx.hot_id != ctx.ROOT &&
+                    is_entity_in_tree(entity.id, ctx.hot_id);
+                if (!m.dragging && mouse.just_pressed && !on_control &&
+                    ui::is_mouse_inside(mouse.pos, panel_rect)) {
+                    m.dragging = true;
+                    m.drag_start = axis - close_way * drag_track.value_or(0.f);
+                    m.drag_last = axis;
+                    m.drag_velocity = 0.f;
+                } else if (m.dragging && mouse.left_down) {
+                    const float dt = ctx.dt > 0.f ? ctx.dt : 1.f / 60.f;
+                    m.drag_velocity = close_way * (axis - m.drag_last) / dt;
+                    m.drag_last = axis;
+                    drag_track.from(close_way * (axis - m.drag_start));
+                }
+                if (m.dragging && mouse.just_released) {
+                    m.dragging = false;
+                    const float off = drag_track.value_or(0.f);
+                    if (off >= m.motion_cfg->drag_threshold * extent ||
+                        (off > 6.f && m.drag_velocity >=
+                                           m.motion_cfg->drag_velocity_px_s)) {
+                        // Keep the hand's velocity: the panel leaves at the
+                        // speed it was thrown, not at a polite preset.
+                        m.exit_from_drag = true;
+                        drag_track.to(extent, motion::Spring::drawer(),
+                                      m.drag_velocity);
+                        m.result = DialogResult::Dismissed;
+                        open = false;
+                    } else {
+                        drag_track.to(0.f, motion::Spring::drawer(),
+                                      m.drag_velocity);
+                    }
+                }
+            }
+
+            // A covered modal recedes; the one you can use doesn't.
+            if (m.motion_cfg && m.motion_cfg->push_back) {
+                const float goal =
+                    (!m.exiting() && effective_top() != entity.id) ? 1.f : 0.f;
+                if (!push_track.started()) push_track.from(goal);
+                else if (std::fabs(push_track.target() - goal) > 0.01f)
+                    push_track.to(goal, motion::Spring::move());
+            }
+
             // Create the full-screen backdrop at the layout root. Its layer
             // ensures it renders before the modal and blocks input. We use a div (not button) to avoid hover state
             // color changes. Visual backdrop (div) - this provides the dimmed
@@ -714,10 +998,35 @@ struct modal : developer::Plugin {
                         .with_corner_radius(0.f)
                         .with_custom_background(config.backdrop_color)
                         .with_render_layer(config.render_layer - 1)
-                        .with_debug_name("modal_backdrop"));
+                        .with_debug_name(config.part_name("modal_backdrop")));
+            m.backdrop_entity = backdrop_entity.id;
             backdrop_visual.cmp().computed_rel[Axis::X] = 0;
             backdrop_visual.cmp().computed_rel[Axis::Y] = 0;
-            backdrop_entity.template addComponentIfMissing<HasOpacity>().value *= presence_value;
+            const float backdrop_alpha =
+                !m.motion_cfg ? presence_value
+                : m.motion_cfg->backdrop_handover
+                    ? (backdrop_owner() == entity.id ? shared_backdrop() : 0.f)
+                    : std::clamp(backdrop_track.value_or(presence_value), 0.f, 1.f);
+            backdrop_entity.template addComponentIfMissing<HasOpacity>().value *= backdrop_alpha;
+            // Call order shouldn't matter. A modal emitted before the one
+            // that covers it has already drawn its dim this frame, so the
+            // last handover member to run puts the whole group right.
+            if (m.motion_cfg && m.motion_cfg->backdrop_handover) {
+                const EntityID owner = backdrop_owner();
+                const float shared = shared_backdrop();
+                for (EntityID id : get_modal_root().modal_stack) {
+                    auto opt = ui::UICollectionHolder::getEntityForID(id);
+                    if (!opt.valid() || !opt->template has<Modal>()) continue;
+                    const auto &other = opt->template get<Modal>();
+                    if (!other.motion_cfg || !other.motion_cfg->backdrop_handover)
+                        continue;
+                    auto bd = ui::UICollectionHolder::getEntityForID(
+                        other.backdrop_entity);
+                    if (bd.valid())
+                        bd.asE().template addComponentIfMissing<HasOpacity>()
+                            .value = id == owner ? shared : 0.f;
+                }
+            }
 
             // Note: Backdrop clicks for light dismiss are handled by
             // ModalCloseWatcherSystem which checks if clicks are outside the
@@ -738,7 +1047,7 @@ struct modal : developer::Plugin {
                     .with_corner_radius(ctx.theme.panel_corner_radius)
                     .with_border(ctx.theme.subtle_border(), 1.f)
                     .with_padding(Padding::all(chrome_size(24)))
-                    .with_debug_name("modal"));
+                    .with_debug_name(config.part_name("modal")));
             if (config.panel_overrides) {
                 panel_config.apply_overrides_from(*config.panel_overrides);
                 // Overrides restyle the panel; they don't move it. A caller
@@ -754,14 +1063,61 @@ struct modal : developer::Plugin {
                         .with_absolute_position(x_pos, y_pos)
                         .with_flex_direction(FlexDirection::Column)
                         .with_no_wrap();
-                    pin_part(panel_config, "", "modal", config.render_layer);
+                    pin_part(panel_config, "", config.part_name("modal"), config.render_layer);
                 }
             }
+            if (config.font_name &&
+                panel_config.font_name == UIComponent::UNSET_FONT)
+                panel_config.font_name = *config.font_name;
+            if (m.exiting())
+                panel_config.with_inert(); // leaving, so not clickable or readable
             panel_config.with_render_layer(config.render_layer);
             panel_config.render_layer_offset = 0;
             init_component(ctx, EntityParent{entity, config.panel ? parent : overlay_root},
                            panel_config, ComponentType::Div);
-            entity.template addComponentIfMissing<HasOpacity>().value *= presence_value;
+            const float push = m.motion_cfg && m.motion_cfg->push_back
+                                   ? std::clamp(push_track.value_or(0.f), 0.f, 1.f)
+                                   : 0.f;
+            // An edge panel slides in opaque and lets the backdrop do the
+            // fading; fading the drawer too is what makes it look like a
+            // ghost of itself halfway in.
+            const bool sliding = m.motion_cfg && m.motion_cfg->transform &&
+                                 config.anchor != ModalAnchor::Center &&
+                                 !motion::is_reduced();
+            float panel_alpha = sliding ? 1.f : std::clamp(presence_value, 0.f, 1.f);
+            if (m.motion_cfg && motion::is_reduced())
+                panel_alpha = std::clamp(presence_value, 0.f, 1.f);
+            if (m.motion_cfg)
+                panel_alpha *= 1.f - push * (1.f - m.motion_cfg->push_back_opacity);
+            entity.template addComponentIfMissing<HasOpacity>().value *= panel_alpha;
+
+            if (m.motion_cfg &&
+                (m.motion_cfg->transform || m.motion_cfg->push_back ||
+                 m.motion_cfg->drag_to_close)) {
+                auto &mods = entity.template addComponentIfMissing<HasUIModifiers>();
+                const float travel =
+                    (m.motion_cfg->transform && !motion::is_reduced() &&
+                     !m.exit_from_drag)
+                        ? 1.f - std::clamp(presence_value, 0.f, 1.f)
+                        : 0.f;
+                if (config.anchor == ModalAnchor::Center) {
+                    mods.scale *= 1.f - travel *
+                        (1.f - m.motion_cfg->center_from_scale);
+                } else if (horizontal) {
+                    mods.translate_x += close_way * travel * extent;
+                } else {
+                    mods.translate_y += close_way * travel * extent;
+                }
+                mods.scale *= 1.f - (motion::is_reduced() ? 0.f : push) *
+                                        (1.f - m.motion_cfg->push_back_scale);
+                const float drag = drag_track.value_or(0.f);
+                const float shown =
+                    (motion::is_reduced() && !m.dragging)
+                        ? 0.f
+                        : drag < 0.f ? -rubber_band(-drag, extent) : drag;
+                if (horizontal) mods.translate_x += close_way * shown;
+                else mods.translate_y += close_way * shown;
+            }
 
             // Add title if specified
             if (!config.title.empty()) {
@@ -775,12 +1131,12 @@ struct modal : developer::Plugin {
                         // it and the panel edge.
                         .with_margin(Margin{.bottom = chrome_size(8)})
                         .with_render_layer(config.render_layer)
-                        .with_debug_name("modal_header"),
+                        .with_debug_name(config.part_name("modal_header")),
                     // The header holds no text of its own, so the dialog font
                     // belongs on the title and close button inside it.
                     std::nullopt, config.header_config);
                 header_cfg.with_flex_direction(FlexDirection::Row);
-                pin_part(header_cfg, "", "modal_header", config.render_layer);
+                pin_part(header_cfg, "", config.part_name("modal_header"), config.render_layer);
                 auto header = div(ctx, mk(entity, 0), header_cfg);
 
                 auto title_cfg = part_config(
@@ -793,9 +1149,9 @@ struct modal : developer::Plugin {
                         .with_font_weight(colors::FontWeight::Bold)
                         .with_auto_text_color(true)
                         .with_render_layer(config.render_layer)
-                        .with_debug_name("modal_title"),
+                        .with_debug_name(config.part_name("modal_title")),
                     config.font_name, config.title_config);
-                pin_part(title_cfg, config.title, "modal_title",
+                pin_part(title_cfg, config.title, config.part_name("modal_title"),
                          config.render_layer);
                 div(ctx, mk(header.ent(), 0), title_cfg);
 
@@ -810,7 +1166,7 @@ struct modal : developer::Plugin {
                                 ctx.theme.surface, ctx.theme.font, ctx.theme.darkfont))
                             .with_corner_radius(ctx.theme.corner_radius.value_or(8.f))
                             .with_render_layer(config.render_layer)
-                            .with_debug_name("modal_close"),
+                            .with_debug_name(config.part_name("modal_close")),
                         config.font_name, std::nullopt);
                     if (button(ctx, mk(header.ent(), 1), close_cfg)) {
                         m.result = DialogResult::Dismissed;
@@ -853,8 +1209,12 @@ struct modal : developer::Plugin {
                 config.with_backdrop_color(*dialog.backdrop_color);
             if (dialog.anchor) config.with_anchor(*dialog.anchor);
             config.font_name = dialog.font_name;
+            config.debug_name_prefix = dialog.debug_name_prefix;
             config.header_config = dialog.header_config;
             config.title_config = dialog.title_config;
+            config.enter_motion = dialog.enter_motion;
+            config.exit_motion = dialog.exit_motion;
+            config.overlay_motion = dialog.overlay_motion;
             if (dialog.panel_config || dialog.padding || dialog.border) {
                 auto panel = dialog.panel_config.value_or(
                     ui::imm::ComponentConfig{});
@@ -881,7 +1241,7 @@ struct modal : developer::Plugin {
                                    ui::imm::ComponentConfig base) {
             auto cfg = part_config(std::move(base), dialog.font_name,
                                    dialog.body_config);
-            pin_part(cfg, message, "dialog_message", content_layer);
+            pin_part(cfg, message, dialog.part_name("dialog_message"), content_layer);
             ui::imm::div(ctx, ep_pair, cfg);
         }
 
@@ -901,7 +1261,7 @@ struct modal : developer::Plugin {
                     .with_font_size(TypographyScale::base())
                     .with_text_overflow(TextOverflow::Wrap)
                     .with_render_layer(content_layer)
-                    .with_debug_name("dialog_message"));
+                    .with_debug_name(dialog.part_name("dialog_message")));
         }
 
         // Right-aligned action row (STYLE_GUIDE §3: actions trail, right-aligned).
@@ -919,14 +1279,14 @@ struct modal : developer::Plugin {
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_padding(Padding{.right = DefaultSpacing::medium()})
                     .with_render_layer(content_layer)
-                    .with_debug_name("dialog_buttons"),
+                    .with_debug_name(dialog.part_name("dialog_buttons")),
                 std::nullopt, dialog.actions_config);
             cfg.with_flex_direction(FlexDirection::Row);
             // After the part config, because FlexStart reads as unset there
             // and a left-aligned row has to be sayable somewhere.
             if (dialog.actions_justify)
                 cfg.with_justify_content(*dialog.actions_justify);
-            pin_part(cfg, "", "dialog_buttons", content_layer);
+            pin_part(cfg, "", dialog.part_name("dialog_buttons"), content_layer);
             return div(ctx, ep_pair, cfg);
         }
 
@@ -973,10 +1333,11 @@ struct modal : developer::Plugin {
             // the left side moves; a part config's other margins stand.
             if (dialog.action_gap) cfg.margin.left = *dialog.action_gap;
             pin_part(cfg, label,
-                     kind == DialogButton::Primary    ? "dialog_action_primary"
-                     : kind == DialogButton::Danger   ? "dialog_action_danger"
-                     : kind == DialogButton::Tertiary ? "dialog_action_tertiary"
-                                                      : "dialog_action_neutral",
+                     dialog.part_name(
+                         kind == DialogButton::Primary    ? "dialog_action_primary"
+                         : kind == DialogButton::Danger   ? "dialog_action_danger"
+                         : kind == DialogButton::Tertiary ? "dialog_action_tertiary"
+                                                          : "dialog_action_neutral"),
                      content_layer);
             return button(ctx, ep_pair, cfg);
         }
@@ -1181,7 +1542,7 @@ struct modal : developer::Plugin {
                 // area never blurs on Escape at all, so both fields leave
                 // the press where the close watcher can see it.
                 input_cfg.with_escape_blurs(false);
-                pin_part(input_cfg, "", "dialog_input", content_layer);
+                pin_part(input_cfg, "", dialog.part_name("dialog_input"), content_layer);
                 if (dialog.input_lines) {
                     // Multiline wins over a single_line in input_config, and
                     // the line height only fills an absence: a caller who
@@ -1240,10 +1601,8 @@ struct modal : developer::Plugin {
     // Check if an entity should receive input (is in topmost modal or no modal
     // active)
     static bool should_receive_input(EntityID entity_id) {
-        auto &root = detail::get_modal_root();
-        if (root.modal_stack.empty()) return true;
-
-        EntityID top = root.modal_stack.back();
+        const EntityID top = detail::effective_top();
+        if (top == -1) return true;
         return detail::is_entity_in_tree(top, entity_id);
     }
 
@@ -1279,7 +1638,8 @@ struct modal : developer::Plugin {
             if (!context) return;
 
             auto &root = detail::get_modal_root();
-            const EntityID top_id = root.modal_stack.empty() ? -1 : root.modal_stack.back();
+            (void)root;
+            const EntityID top_id = detail::effective_top();
 
             // Track mouse press state for backdrop click detection
             if (context->mouse.just_pressed) {
@@ -1382,10 +1742,8 @@ struct modal : developer::Plugin {
                 EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
             if (!context) return;
 
-            auto &root = detail::get_modal_root();
-            if (root.modal_stack.empty()) return;
-
-            EntityID top_id = root.modal_stack.back();
+            const EntityID top_id = detail::effective_top();
+            if (top_id == -1) return;
 
             // If focus is outside the modal, try to move it inside
             if (context->focus_id != context->ROOT &&

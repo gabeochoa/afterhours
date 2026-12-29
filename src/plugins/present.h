@@ -24,6 +24,24 @@ inline RectangleType letterbox_dest() {
       .dest;
 }
 
+// A finished frame is not a sprite. Blitting it with alpha blending
+// composites translucent UI a second time against whatever is underneath,
+// and on the web leaves destination alpha under 1 for the browser's
+// premultiplied compositor to darken again; a game measured panels up to
+// 57/255 dark against native. Opaque black under the dest first, so the
+// alpha the blit preserves is 1, then source RGB whole. That is
+// glDisable(GL_BLEND) plus an alpha mask, said in blend factors the batch
+// already orders correctly.
+inline void draw_texture_opaque(TextureType tex, RectangleType src,
+                                RectangleType dest,
+                                graphics::ShaderType *shader = nullptr) {
+  draw_rectangle(dest, colors::BLACK);
+  blend_separate_scope opaque(blend::Separate::opaque_preserving_alpha());
+  if (shader != nullptr) graphics::begin_shader_mode(*shader);
+  draw_texture_pro(tex, src, dest, Vector2Type{0.f, 0.f}, 0.f, colors::WHITE);
+  if (shader != nullptr) graphics::end_shader_mode();
+}
+
 // Blit the engine render texture into `dest`, optionally under `shader`.
 inline void present_render_texture(RectangleType dest,
                                    graphics::ShaderType *shader = nullptr) {
@@ -46,9 +64,13 @@ inline void present_render_texture(RectangleType dest,
 #endif
 
   const RectangleType src{0.f, 0.f, w, -h};
+#if defined(__EMSCRIPTEN__) && defined(AFTER_HOURS_USE_RAYLIB)
+  draw_texture_opaque(tex, src, dest, shader);
+#else
   if (shader != nullptr) graphics::begin_shader_mode(*shader);
   draw_texture_pro(tex, src, dest, Vector2Type{0.f, 0.f}, 0.f, colors::WHITE);
   if (shader != nullptr) graphics::end_shader_mode();
+#endif
 }
 
 // Blit into the letterboxed dest for the current window.

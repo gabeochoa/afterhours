@@ -214,7 +214,7 @@ struct Fixture {
 
 } // namespace
 
-TEST(one_pixel_divider_reverses_at_both_clamps) {
+TEST(one_pixel_divider_remembers_clamp_overshoot) {
   Fixture f;
   f.frame(340, false);
   f.frame(340.5f, true);
@@ -229,19 +229,19 @@ TEST(one_pixel_divider_reverses_at_both_clamps) {
   CHECK(f.pos == 500.f);
   f.frame(575, true);
   f.settle();
-  CHECK(f.pos == 480.f);
+  CHECK(f.pos == 500.f); // still past the clamp, so the bar stays
   f.frame(0, true);
   f.settle();
   CHECK(f.pos == 150.f);
   CHECK(f.menu_clicks == 0 && f.log_clicks == 0);
   f.frame(20, true);
   f.settle();
-  CHECK(f.pos == 170.f);
-  CHECK(f.bar->get<UIComponent>().rect().y == 170.f);
+  CHECK(f.pos == 150.f);
+  CHECK(f.bar->get<UIComponent>().rect().y == 150.f);
   f.frame(20, false);
   CHECK(!f.bar->get<HasDragListener>().down);
   f.frame(100, false);
-  CHECK(f.pos == 170.f);
+  CHECK(f.pos == 150.f);
 }
 
 TEST(expanded_band_wins_over_the_pane_below) {
@@ -308,12 +308,12 @@ TEST(showcase_png) {
   labelled_settle("2  held at the top clamp");
   CHECK(f.pos == 150.f);
   f.frame(20, true);
-  labelled_settle("3  back 20px, still held");
-  CHECK(f.pos == 170.f);
+  labelled_settle("3  back 20px, still clamped");
+  CHECK(f.pos == 150.f);
   f.frame(20, false);
   f.frame(120, false);
   labelled_settle("4  released, pointer moved");
-  CHECK(f.pos == 170.f);
+  CHECK(f.pos == 150.f);
   CHECK(panels.size() == 4);
   if (panels.size() != 4)
     return;

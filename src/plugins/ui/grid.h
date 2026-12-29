@@ -221,7 +221,8 @@ inline ElementResult grid_cell(HasUIContext auto &ctx, ElementResult grid_elem,
                             border_px(state.cell_border));
   // Square by default. Adjacent rounded cells read as a row of separate pills
   // rather than a table; a caller who wants rounded can still say so.
-  if (!cell.roundness.has_value() && !cell.corner_radius.has_value())
+  if (!cell.roundness.has_value() && !cell.corner_radius.has_value() &&
+      !cell.corner_radii.has_value())
     cell = cell.with_corner_radius(0.f);
   if (cell.debug_name.empty())
     cell = cell.with_debug_name("grid_cell");
@@ -291,8 +292,7 @@ inline float grid_measure_cell(const ComponentConfig &cell,
   // measure every column at 200 and call it content. A Div-wide default
   // config's size goes the same way, since the track replaces it either way.
   const bool declared = cell.has_size_override() &&
-                        (merged.size.x_axis.dim == Dim::Pixels ||
-                         merged.size.x_axis.dim == Dim::ScreenPercent);
+                        resolves_without_tree(merged.size.x_axis.dim);
   const bool no_opinion = cell.has_size_override() &&
                           (merged.size.x_axis.dim == Dim::Expand ||
                            merged.size.x_axis.dim == Dim::Percent);
@@ -310,9 +310,11 @@ inline float grid_measure_cell(const ComponentConfig &cell,
     const float screen_h = detail::measure_screen_dim(Axis::Y);
     for (const BorderSide &side :
          {merged.border_config->left, merged.border_config->right})
-      if (side.thickness.dim == Dim::Pixels ||
-          side.thickness.dim == Dim::ScreenPercent)
-        width += detail::measure_edge(side.thickness, 0.f, screen_h);
+      if (resolves_without_tree(side.thickness.dim))
+        width += detail::measure_edge(
+            side.thickness, 0.f, screen_h,
+            merged.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode),
+            ThemeDefaults::get().theme.ui_scale);
   }
   return width + std::max(0.f, options.extra_px);
 }

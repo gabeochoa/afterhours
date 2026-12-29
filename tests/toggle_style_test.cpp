@@ -35,12 +35,12 @@ TEST(the_library_switch_is_unchanged_but_for_its_pill) {
                     .with_label("Enable"));
   h.layout_only();
   UIComponent *track = h.find("toggle_track");
-  UIComponent *knob = h.find("toggle_knob");
+  auto knob = h.painted_part("toggle_knob");
   CHECK(track && knob);
   if (!track || !knob) return;
   CHECK_APPROX(track->rect().width, 52.f);
   CHECK_APPROX(track->rect().height, 28.f);
-  CHECK_APPROX(knob->rect().width, 20.f);
+  CHECK_APPROX(knob->rect.width, 20.f);
   // Half the track's height, not roundness 0.5, which was a quarter of it.
   Entity *t = entity_named(h, "toggle_track");
   CHECK(t && t->has<HasRoundedCorners>());
@@ -122,13 +122,13 @@ TEST(a_style_that_cannot_work_still_draws_a_switch) {
                     .track_w = 4, .track_h = 2, .pad = 40}));
   h.layout_only();
   UIComponent *track = h.find("toggle_track");
-  UIComponent *knob = h.find("toggle_knob");
+  auto knob = h.painted_part("toggle_knob");
   CHECK(track && knob);
   if (track && knob) {
     CHECK(track->rect().width >= track->rect().height);
-    CHECK(knob->rect().width > 0.f);
-    CHECK(knob->rect().x >= track->rect().x - 0.5f);
-    CHECK(knob->rect().x + knob->rect().width <=
+    CHECK(knob->rect.width > 0.f);
+    CHECK(knob->rect.x >= track->rect().x - 0.5f);
+    CHECK(knob->rect.x + knob->rect.width <=
           track->rect().x + track->rect().width + 0.5f);
   }
   // An override carries the style, which is how a slot config reaches it.
@@ -158,7 +158,7 @@ TEST(the_setting_rows_own_toggle_fields_are_read) {
                      ->get<HasColor>()
                      .color(),
                  Color{75, 195, 95, 255}));
-      CHECK_APPROX(h.find("setting_row_toggle_knob")->rect().width, 20.f);
+      CHECK_APPROX(h.painted_part("setting_row_toggle_knob")->rect.width, 20.f);
     }
   }
   {

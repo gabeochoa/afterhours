@@ -106,6 +106,9 @@ struct window_manager : developer::Plugin {
     // Raw client size in LOGICAL (setting) units -- unlike
     // fetch_current_resolution this is not fitted to 16:9, so edge drags to
     // odd sizes round-trip instead of snapping back.
+    window_size_requested =
+        window_size_requested ||
+        graphics::raylib_backend::raylib_window_size_applied();
     const int raw_w = raylib::GetScreenWidth();
     const int raw_h = raylib::GetScreenHeight();
     if (raw_w <= 0 || raw_h <= 0) return headless_resolution;
@@ -147,20 +150,10 @@ struct window_manager : developer::Plugin {
   }
 
   static void set_window_size(const int width, const int height) {
-    // Widths are LOGICAL (setting units). raylib takes physical pixels on a
-    // scaled Windows display, so scale up there (1:1 at 100%); without this
-    // the window lands at 1/scale size. Outside Windows raylib takes
-    // logical units itself (points on macOS) -- scaling there produced a
-    // window double the requested size on a Retina display.
-    window_size_requested = true;
-#if defined(_WIN32)
-    const auto scale = raylib::GetWindowScaleDPI();
-    raylib::SetWindowSize(
-        static_cast<int>(std::round(width * std::max(1.0f, scale.x))),
-        static_cast<int>(std::round(height * std::max(1.0f, scale.y))));
-#else
-    raylib::SetWindowSize(width, height);
-#endif
+    // Logical units, queued by the backend and applied between passes, with
+    // the Windows DPI conversion beside the window. One path: this used to
+    // be a second implementation that crashed a settings screen mid-render.
+    graphics::set_window_size(width, height);
   }
 #elif defined(AFTER_HOURS_SOKOL)
   // Sokol backend — uses sapp_width()/sapp_height() for current
@@ -209,15 +202,7 @@ struct window_manager : developer::Plugin {
   // Windowed resize is Cocoa-only (sokol_impl.mm) on Metal. Headless
   // resizes the offscreen render target (MetalPlatformAPI::set_window_size).
   static void set_window_size(const int width, const int height) {
-    if (graphics::is_headless()) {
-      graphics::set_window_size(width, height);
-      return;
-    }
-#ifdef AFTER_HOURS_USE_METAL
-    ::metal_set_window_size(width, height);
-#else
-    log_error("@notimplemented window_manager::set_window_size on this backend");
-#endif
+    graphics::set_window_size(width, height);
   }
 #else
   static Resolution fetch_maximum_resolution() {
@@ -275,47 +260,47 @@ struct window_manager : developer::Plugin {
     float scale = 1.f;    // content pixels per logical window pixel
   };
 
-  // Identity when there is no resolution to letterbox against, so a caller
-  // that does not use one is unaffected.
-  static Viewport content_viewport(int window_w, int window_h) {
+  // The maths itself, over values. The singleton-reading overload below is
+  // a caller of this and so is State, because a letterbox that the plugin
+  // and a callback app compute separately is a hit test waiting to drift
+  // away from the pixels.
+  static Viewport content_viewport(Resolution content, int window_w,
+                                   int window_h) {
     Viewport vp;
     vp.dest = RectangleType{0.f, 0.f, static_cast<float>(window_w),
                             static_cast<float>(window_h)};
-    const auto *pcr =
-        EntityHelper::get_singleton_cmp<ProvidesCurrentResolution>();
-    if (pcr == nullptr || window_w <= 0 || window_h <= 0)
+    if (window_w <= 0 || window_h <= 0 || content.width <= 0 ||
+        content.height <= 0)
       return vp;
-
-    const Resolution effective = pcr->should_refetch
-                                     ? fetch_current_resolution()
-                                     : pcr->current_resolution;
-    const float content_w = static_cast<float>(effective.width);
-    const float content_h = static_cast<float>(effective.height);
-    if (content_w <= 0.f || content_h <= 0.f)
-      return vp;
-
     const auto [dest_w, dest_h] = graphics::letterbox_content_size(
-        static_cast<int>(content_w), static_cast<int>(content_h), window_w,
-        window_h);
+        content.width, content.height, window_w, window_h);
     const auto [dest_x, dest_y] = graphics::window_centre_position(
         0, 0, window_w, window_h, dest_w, dest_h);
     vp.dest = RectangleType{static_cast<float>(dest_x),
                             static_cast<float>(dest_y),
                             static_cast<float>(dest_w),
                             static_cast<float>(dest_h)};
-    vp.scale = dest_w > 0 ? content_w / static_cast<float>(dest_w) : 1.f;
+    vp.scale = dest_w > 0 ? static_cast<float>(content.width) /
+                                static_cast<float>(dest_w)
+                          : 1.f;
     return vp;
   }
 
-  // Logical window pixels in, content pixels out. A point on a letterbox bar
-  // maps linearly too, so it lands outside the content rect where hit tests
-  // correctly miss it. This used to return the point unchanged, which handed
-  // callers window coordinates labelled as content: a cursor 10px into the
-  // left pillar of a 2000px window reported content x=10, well inside the
-  // first row of the UI.
-  static Vector2Type window_to_content(Vector2Type p, int window_w,
-                                       int window_h) {
-    const Viewport vp = content_viewport(window_w, window_h);
+  // Identity when there is no resolution to letterbox against, so a caller
+  // that does not use one is unaffected.
+  static Viewport content_viewport(int window_w, int window_h) {
+    const auto *pcr =
+        EntityHelper::get_singleton_cmp<ProvidesCurrentResolution>();
+    if (pcr == nullptr)
+      return content_viewport(Resolution{}, window_w, window_h);
+    return content_viewport(pcr->should_refetch ? fetch_current_resolution()
+                                                : pcr->current_resolution,
+                            window_w, window_h);
+  }
+
+  // A point on a letterbox bar maps linearly too, so it lands outside the
+  // content rect where hit tests correctly miss it.
+  static Vector2Type window_to_content(Vector2Type p, const Viewport &vp) {
     return Vector2Type{(p.x - vp.dest.x) * vp.scale,
                        (p.y - vp.dest.y) * vp.scale};
   }
@@ -337,14 +322,108 @@ struct window_manager : developer::Plugin {
     return Vector2Type{d.x / scale, d.y / scale};
   }
 
-  static Vector2Type content_to_window(Vector2Type p, int window_w,
-                                       int window_h) {
-    const Viewport vp = content_viewport(window_w, window_h);
+  static Vector2Type content_to_window(Vector2Type p, const Viewport &vp) {
     if (vp.scale <= 0.f)
       return p;
     return Vector2Type{vp.dest.x + p.x / vp.scale,
                        vp.dest.y + p.y / vp.scale};
   }
+
+  static Vector2Type window_to_content(Vector2Type p, int window_w,
+                                       int window_h) {
+    return window_to_content(p, content_viewport(window_w, window_h));
+  }
+
+  static Vector2Type content_to_window(Vector2Type p, int window_w,
+                                       int window_h) {
+    return content_to_window(p, content_viewport(window_w, window_h));
+  }
+
+  // Resolution state a callback app can own (plant G3). The plugin keeps
+  // this in ProvidesCurrentResolution and refetches it from a system, which
+  // is no use to an app with neither, so plant couldn't letterbox or map a
+  // mouse at all. Here the logical size is yours, you say how big the
+  // window got, and everything else is the same arithmetic the plugin and
+  // present.h already use:
+  //
+  //   window_manager::State view{{1280, 720}};
+  //   view.set_window(graphics::get_screen_width(), ...);
+  //   present_render_texture(view.dest());
+  //   auto mouse = view.window_to_content(raw_mouse);
+  //
+  // A logical size of 0 means "whatever the window is", which gives the
+  // identity mapping rather than a divide by zero.
+  struct State {
+    Resolution logical{};
+    int window_w = 0;
+    int window_h = 0;
+
+    State() = default;
+    explicit State(Resolution logical_size) : logical(logical_size) {}
+    State(Resolution logical_size, int w, int h)
+        : logical(logical_size), window_w(w), window_h(h) {}
+
+    void set_window(int w, int h) {
+      window_w = w;
+      window_h = h;
+    }
+    // Ask the backend, the way CollectCurrentResolution would have. The raw
+    // size, not the 16:9-fitted one: fitting is this struct's job, and
+    // fitting twice would lose the bars.
+    void refresh_window() {
+      const Resolution raw = fetch_raw_window_size();
+      set_window(raw.width, raw.height);
+    }
+    void set_logical(Resolution size) { logical = size; }
+
+    [[nodiscard]] Viewport viewport() const {
+      return content_viewport(logical, window_w, window_h);
+    }
+    [[nodiscard]] RectangleType dest() const { return viewport().dest; }
+    // Content pixels per window pixel, matching Viewport::scale. Above 1
+    // means the logical scene is being shrunk into a smaller window.
+    [[nodiscard]] float scale() const { return viewport().scale; }
+    [[nodiscard]] float window_scale() const {
+      const float s = scale();
+      return s > 0.f ? 1.f / s : 1.f;
+    }
+    [[nodiscard]] bool letterboxed() const {
+      const RectangleType d = dest();
+      return d.x > 0.f || d.y > 0.f || d.width < window_w ||
+             d.height < window_h;
+    }
+    [[nodiscard]] bool contains(Vector2Type window_point) const {
+      const RectangleType d = dest();
+      return window_point.x >= d.x && window_point.y >= d.y &&
+             window_point.x < d.x + d.width &&
+             window_point.y < d.y + d.height;
+    }
+
+    [[nodiscard]] Vector2Type window_to_content(Vector2Type p) const {
+      return window_manager::window_to_content(p, viewport());
+    }
+    // The same mapping for a caller that needs to know the cursor is over a
+    // bar, instead of being handed the raw point back and treating it as
+    // content. A click on a bar shouldn't land in the world.
+    [[nodiscard]] std::optional<Vector2Type>
+    try_window_to_content(Vector2Type p) const {
+      if (!contains(p)) return std::nullopt;
+      return window_to_content(p);
+    }
+    [[nodiscard]] Vector2Type content_to_window(Vector2Type p) const {
+      return window_manager::content_to_window(p, viewport());
+    }
+    [[nodiscard]] RectangleType content_rect_to_window(RectangleType r) const {
+      const Vector2Type o = content_to_window(Vector2Type{r.x, r.y});
+      const float s = window_scale();
+      return {o.x, o.y, r.width * s, r.height * s};
+    }
+    [[nodiscard]] RectangleType window_rect_to_content(RectangleType r) const {
+      const Viewport vp = viewport();
+      return {(r.x - vp.dest.x) * vp.scale, (r.y - vp.dest.y) * vp.scale,
+              r.width * vp.scale, r.height * vp.scale};
+    }
+  };
 
   struct PresentedFrame {
     int window_w = 0;

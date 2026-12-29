@@ -13,6 +13,7 @@
 #include "core/base_component.h"
 #include "core/entity_query.h"
 #include "core/system.h"
+#include "texture_options.h"
 #include "type_name.h"
 
 // When the raylib backend is selected, auto-set type macros to raylib types.
@@ -84,6 +85,8 @@ struct MyTexture {
   uint32_t img_id = 0;
   uint32_t view_id = 0;
   uint32_t sampler_id = 0;
+  // What it was created for (texture_options.h), so an update honours it.
+  afterhours::TextureOptions options{};
 };
 #elif defined(AFTER_HOURS_USE_PSX)
 struct MyTexture {
@@ -92,10 +95,14 @@ struct MyTexture {
   uint64_t budget_id = 0;
 };
 #else
-// Fallback / "none" backend: no GPU, so a texture is just its dimensions.
+// Fallback / "none" backend: no GPU, so a texture is its dimensions and an
+// identity. The identity is what lets a recorded frame say two images sampled
+// the same atlas, which dimensions can't; nothing here loads one, so a caller
+// building a scene for the recording backend sets it.
 struct MyTexture {
   float width = 0;
   float height = 0;
+  uint32_t id = 0;
 };
 #endif
 using TextureType = MyTexture;

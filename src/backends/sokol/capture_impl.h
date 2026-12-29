@@ -290,6 +290,10 @@ extern "C" int metal_capture_render_texture_png_to_memory(
   return 1;
 }
 
+// The accessibility adapter, with sokol's window as the one apply()
+// means when a caller doesn't name one.
+#define AFTER_HOURS_AT_DEFAULT_WINDOW sapp_macos_get_window
+#include "../../plugins/ui/accessibility_bridge_macos.h"
 #include "window_macos.h"
 
 // Create the system default Metal device for headless (windowless) rendering,
@@ -302,6 +306,40 @@ extern "C" const void *metal_create_system_device(void) {
   if (!dev)
     return nullptr;
   return (__bridge_retained const void *)dev;
+}
+
+// Compile MSL once before sokol sees it, and hand back Metal's own words.
+// Not belt and braces: a failed sg_make_shader cannot be destroyed -- sokol
+// discards the stage functions on the way to FAILED and again on destroy,
+// and its garbage collector asserts on the second release -- so a shader
+// editor checking text as somebody types would either crash or burn a
+// shader pool slot per typo. The good path pays a second compile of a
+// program loaded once. *error is malloc'd; the caller frees it.
+extern "C" bool metal_check_shader_source(const char *source, char **error) {
+  *error = nullptr;
+  id<MTLDevice> device = (__bridge id<MTLDevice>)sg_mtl_device();
+  if (!device || !source) {
+    *error = strdup("no Metal device");
+    return false;
+  }
+  NSError *err = nil;
+  id<MTLLibrary> library =
+      [device newLibraryWithSource:[NSString stringWithUTF8String:source]
+                           options:nil
+                             error:&err];
+  if (!library) {
+    const char *message =
+        err ? [[err localizedDescription] UTF8String] : nullptr;
+    *error = strdup(message ? message : "Metal refused the shader");
+    return false;
+  }
+  if (![library newFunctionWithName:@"_main"]) {
+    *error = strdup("no _main entry point; the fragment program is "
+                    "`fragment float4 _main(AfterhoursFragmentIn in "
+                    "[[stage_in]])`");
+    return false;
+  }
+  return true;
 }
 
 static bool g_first_frame_early_drawn = false;

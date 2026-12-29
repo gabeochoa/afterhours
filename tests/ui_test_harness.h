@@ -217,6 +217,7 @@ struct ImmTestHarness {
   void begin_frame() {
     // The harness runs no retire sweep to bump this, as a real app does.
     imm::ui_build_frame++;
+    ctx->render_cmds.clear();
     coll.merge_entity_arrays();
     for (const auto &e : coll.get_entities())
       if (e && e->has<UIComponent>())
@@ -311,6 +312,52 @@ struct ImmTestHarness {
     return out;
   }
 #endif // AFTER_HOURS_BACKEND_NONE
+
+  // A compound widget's painted box, by the debug name its child entity
+  // used to carry. The owner is found by debug name too.
+  std::optional<RectangleType> part_rect(const std::string &owner,
+                                         const std::string &name) {
+    UIComponent *cmp = find(owner);
+    if (!cmp)
+      return std::nullopt;
+    auto ent = UICollectionHolder::getEntityForID(cmp->id);
+    return ent.valid() ? widget_part_rect(ent.asE(), name) : std::nullopt;
+  }
+  std::optional<Color> part_color(const std::string &owner,
+                                  const std::string &name) {
+    UIComponent *cmp = find(owner);
+    if (!cmp)
+      return std::nullopt;
+    auto ent = UICollectionHolder::getEntityForID(cmp->id);
+    if (!ent.valid())
+      return std::nullopt;
+    const WidgetParts parts = widget_parts_for(
+        ent.asE(), cmp->rect(), 800.f, 600.f, cmp->resolved_scaling_mode, 1.f);
+    const WidgetPart *part = parts.find(name);
+    return part ? std::optional<Color>(part->style.color) : std::nullopt;
+  }
+
+  std::vector<WidgetPart> painted_parts(const std::string &name) {
+    std::vector<WidgetPart> out;
+    for (const auto &e : coll.get_entities()) {
+      if (!e || !e->has<HasWidgetParts>() || !e->has<UIComponent>())
+        continue;
+      const auto &cmp = e->get<UIComponent>();
+      const WidgetParts parts = widget_parts_for(
+          *e, cmp.rect(), 800.f, 600.f, cmp.resolved_scaling_mode,
+          ctx->theme.ui_scale);
+      if (const WidgetPart *part = parts.find(name))
+        out.push_back(*part);
+    }
+    return out;
+  }
+  std::optional<WidgetPart> painted_part(const std::string &name) {
+    const auto parts = painted_parts(name);
+    return parts.empty() ? std::nullopt : std::optional<WidgetPart>(parts[0]);
+  }
+  int count_painted(const std::string &name) {
+    return static_cast<int>(painted_parts(name).size());
+  }
 
   // First UIComponent whose debug name == `name` (nullptr if none).
   UIComponent *find(const std::string &name) {

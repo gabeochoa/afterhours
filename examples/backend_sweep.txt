@@ -1,0 +1,12 @@
+# Catalog examples proven to build and run on none, raylib and sokol.
+# backend_sweep.sh builds every line here three ways. Add a line only
+# after it passes all three; an example that needs a backend stays out
+# and the census in docs/backend-agnostic.md says why most still do.
+catalog/ui/alert
+catalog/ui/controlled_widgets
+catalog/ui/disclosure
+catalog/ui/grapheme_editing
+catalog/ui/menu_styling
+catalog/ui/pagination
+catalog/ui/rating
+catalog/ui/segmented_control

@@ -11,6 +11,8 @@
 #include <optional>
 #include <utility>
 
+#include "../../gestures_macos.h"
+
 
 namespace afterhours::graphics::window_macos_detail {
 
@@ -165,6 +167,77 @@ extern "C" void metal_install_live_resize_draw(void) {
       method_getImplementation(resize));
   method_setImplementation(
       resize, reinterpret_cast<IMP>(window_did_resize_and_draw));
+}
+
+// ── Trackpad gestures, installed by the backend ──
+//
+// Here rather than behind a macro because this translation unit is already
+// Objective-C++ and already linked against AppKit: a Metal app should not
+// have to discover an opt-in, add -fblocks, and call something at startup to
+// be told a person pinched. A local monitor, handing every event back, so
+// sokol's view and anything else in the responder chain still see them.
+//
+// The anchor is the event's own location converted into the content view's
+// top-left logical space -- not the pointer's position when a frame reads
+// it, which is the whole gap.
+extern "C" void metal_install_gesture_monitor(void) {
+  static id monitor = nil;
+  if (monitor)
+    return;
+  using namespace afterhours::gestures;
+  const NSEventMask mask = NSEventMaskMagnify | NSEventMaskRotate |
+                           NSEventMaskSmartMagnify | NSEventMaskSwipe;
+  monitor = [NSEvent
+      addLocalMonitorForEventsMatchingMask:mask
+                                   handler:^NSEvent *(NSEvent *event) {
+                                     if (event.phase & NSEventPhaseMayBegin)
+                                       return event;
+                                     const Phase phase =
+                                         (event.phase & NSEventPhaseCancelled)
+                                             ? Phase::Cancelled
+                                         : (event.phase & NSEventPhaseEnded)
+                                             ? Phase::Ended
+                                         : (event.phase & NSEventPhaseBegan)
+                                             ? Phase::Began
+                                             : Phase::Changed;
+                                     NSWindow *window = event.window;
+                                     const NSPoint at = event.locationInWindow;
+                                     float x = (float)at.x, y = (float)at.y;
+                                     long number = 0;
+                                     if (window) {
+                                       number = window.windowNumber;
+                                       const NSRect content =
+                                           window.contentView.frame;
+                                       x = (float)(at.x - content.origin.x);
+                                       y = (float)(content.size.height -
+                                                   (at.y - content.origin.y));
+                                     }
+                                     switch (event.type) {
+                                     case NSEventTypeMagnify:
+                                       detail::note_pinch(
+                                           phase, (float)event.magnification,
+                                           x, y, number);
+                                       break;
+                                     case NSEventTypeRotate:
+                                       detail::note_rotate(phase, event.rotation,
+                                                           x, y, number);
+                                       break;
+                                     case NSEventTypeSmartMagnify:
+                                       detail::note_smart_magnify(
+                                           {x, y, number, false});
+                                       break;
+                                     case NSEventTypeSwipe:
+                                       detail::note_swipe({(float)event.deltaX,
+                                                           (float)event.deltaY,
+                                                           x, y, number, false});
+                                       break;
+                                     default:
+                                       break;
+                                     }
+                                     return event;
+                                   }];
+  if (monitor)
+    afterhours::gestures::detail::mark_monitor_installed();
 }
 
 #endif

@@ -123,21 +123,26 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   // Resolve the line height the way fonts are resolved: reading the raw
   // .value of an h720()/percent Size under-measures at any other height.
   float resolution_height = 720.f;
+  float resolution_width = 1280.f;
   if (auto *pcr = EntityHelper::get_singleton_cmp<
-          window_manager::ProvidesCurrentResolution>())
+          window_manager::ProvidesCurrentResolution>()) {
     resolution_height = static_cast<float>(pcr->current_resolution.height);
+    resolution_width = static_cast<float>(pcr->current_resolution.width);
+  }
   const ScalingMode scaling_mode =
       ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode);
   const float line_height =
       config.text_area_line_height.has_value()
           ? resolve_to_pixels(*config.text_area_line_height,
                               resolution_height, scaling_mode,
-                              ctx.theme.ui_scale)
+                              ctx.theme.ui_scale, resolution_height,
+                              resolution_width)
           : ctx.theme.text_area_line_height_ratio > 0.f
                 ? ctx.theme.text_area_line_height_ratio *
                       resolve_font_size(config.font_size, resolution_height,
                                         scaling_mode, ctx.theme.ui_scale,
-                                        ctx.theme.text_scale)
+                                        ctx.theme.text_scale,
+                                        resolution_height, resolution_width)
                 : resolve_to_pixels(pixels(20.f), resolution_height,
                                     scaling_mode, ctx.theme.ui_scale);
   // The caller's padding, honoured per side with the window-share values as
@@ -165,9 +170,11 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   // the last line sits under the bottom edge.
   const float vertical_padding =
       resolve_to_pixels(field_padding.top, resolution_height, scaling_mode,
-                        ctx.theme.ui_scale) +
+                        ctx.theme.ui_scale, resolution_height,
+                        resolution_width) +
       resolve_to_pixels(field_padding.bottom, resolution_height, scaling_mode,
-                        ctx.theme.ui_scale);
+                        ctx.theme.ui_scale, resolution_height,
+                        resolution_width);
 
   // Initialize state
   auto &state = init_state<HasTextAreaState>(
@@ -225,7 +232,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   if (config.size.is_default) {
     config.size = config.text_area_single_line
                       ? ComponentSize(pixels(200),
-                                      pixels(line_height + vertical_padding))
+                                      native_px(line_height + vertical_padding))
                       : ComponentSize(pixels(200), pixels(100));
   }
 
@@ -235,7 +242,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   if (config.text_area_auto_grow) {
     // capped_rows(), not a local copy of it: the accessor callers size
     // their own chrome with has to be this arithmetic, cap included.
-    config.size.y_axis = pixels(static_cast<float>(state.capped_rows()) *
+    // Line height and padding are screen pixels already.
+    config.size.y_axis = native_px(static_cast<float>(state.capped_rows()) *
                                     line_height +
                                 vertical_padding);
   }
@@ -289,14 +297,26 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   // Auto-grow already fixed the height for THIS frame, so use it rather than
   // last frame's computed value: that one is a row behind, and a viewport a
   // row too short scrolls a field that fits its content perfectly.
+  // Screen pixels, like computed[]: the raw number is a fraction for h720
+  // and a full-size-stage number for design units.
+  const auto configured = [&](const Size &size, float dimension) {
+    return resolves_without_tree(size.dim)
+               ? resolve_to_pixels(size, dimension,
+                                   field_cmp.resolved_scaling_mode,
+                                   ctx.theme.ui_scale, resolution_height,
+                                   resolution_width)
+               : 0.f;
+  };
   float computed_height = config.text_area_auto_grow
-                              ? config.size.y_axis.value
+                              ? configured(config.size.y_axis,
+                                           resolution_height)
                           : field_cmp.computed[Axis::Y] > 0
                               ? field_cmp.computed[Axis::Y]
-                              : config.size.y_axis.value;
+                              : configured(config.size.y_axis,
+                                           resolution_height);
   float computed_width = field_cmp.computed[Axis::X] > 0
                              ? field_cmp.computed[Axis::X]
-                             : config.size.x_axis.value;
+                             : configured(config.size.x_axis, resolution_width);
   float pad_y = field_cmp.computed_padd[Axis::Y] > 0
                     ? field_cmp.computed_padd[Axis::Y]
                     : 8.f; // Fallback padding
@@ -315,13 +335,16 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                                     ? UIComponent::DEFAULT_FONT
                                     : config.font_name;
   float screen_height = 720.f;
+  float screen_width = 1280.f;
   if (auto *pcr = EntityHelper::get_singleton_cmp<
-          window_manager::ProvidesCurrentResolution>())
+          window_manager::ProvidesCurrentResolution>()) {
     screen_height = static_cast<float>(pcr->current_resolution.height);
+    screen_width = static_cast<float>(pcr->current_resolution.width);
+  }
   const float resolved_font_size =
       resolve_font_size(config.font_size, screen_height,
                         field_cmp.resolved_scaling_mode, ctx.theme.ui_scale,
-                        ctx.theme.text_scale);
+                        ctx.theme.text_scale, screen_height, screen_width);
   // Published for the listeners, which cannot see any of this by the time they
   // run. area_config.line_height is already refreshed in init_state above.
   state.render_font_name = font_name;
@@ -934,6 +957,9 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   }
 
   text = state.text();
+  imm::detail::apply_accessibility(entity, config,
+                                   AccessibleRole::TextInput, config.label,
+                                   state.text());
   entity.template addComponentIfMissing<FocusClusterRoot>();
   return ElementResult::for_text_field(entity, state.changed_since,
                                        submit_state.submitted);

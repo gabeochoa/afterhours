@@ -9,6 +9,7 @@
 
 #include <array>
 #include <string>
+#include <cmath>
 #include <vector>
 
 using namespace afterhours;
@@ -347,6 +348,156 @@ TEST(an_empty_dropdown_keeps_the_drawn_mark) {
   CHECK(empty_index == 0 && value && by_name(empty_h, "dropdown_indicator"));
   if (value)
     CHECK(value->get<HasLabel>().label == "No options");
+}
+
+TEST(shaped_tooltip_radii_win_and_the_mask_still_applies) {
+  Theme theme;
+  theme.corner_curve = CornerCurve::Continuous;
+  theme.tooltip_style = TooltipStyle{.corner_radius = 4.f,
+                                     .background = Color{20, 30, 40, 255}};
+  const auto paint = ui::detail::resolve_tooltip_style(
+      TooltipStyle{.corner_radius = 30.f,
+                   .rounded_corners = std::bitset<4>(0b1100),
+                   .corner_radii = CornerRadii{18.f, 6.f, 12.f, 9.f}},
+      theme, RectangleType{0, 0, 200, 60});
+  CHECK(paint.shape.has_value());
+  if (paint.shape) {
+    CHECK(paint.shape->radii.tl == 18.f && paint.shape->radii.tr == 6.f);
+    CHECK(paint.shape->radii.br == 0.f && paint.shape->radii.bl == 0.f);
+    CHECK(paint.shape->curve == CornerCurve::Continuous);
+  }
+  CHECK(same(paint.background, Color{20, 30, 40, 255}));
+  // An ordinary radius in a circular theme keeps the legacy call.
+  theme.corner_curve = CornerCurve::Circular;
+  CHECK(!ui::detail::resolve_tooltip_style(TooltipStyle{.corner_radius = 8.f},
+                                           theme, {0, 0, 200, 60}).shape);
+}
+
+TEST(a_dashed_border_follows_four_continuous_corners) {
+  const RectangleType rect{10, 10, 200, 120};
+  const CornerShape shape{CornerRadii{48, 8, 36, 0}, CornerCurve::Continuous};
+  std::vector<std::array<Vector2Type, 4>> quads;
+  const float pattern[] = {16, 10};
+  for_each_dashed_border_quad(rect, shape, 12, 4, pattern,
+                              [&](const auto &q) { quads.push_back(q); });
+  CHECK(!quads.empty());
+  bool top_left_curve = false, square_bottom_left = false;
+  for (const auto &q : quads)
+    for (Vector2Type p : q) {
+      CHECK(p.x >= 9.9f && p.x <= 210.1f && p.y >= 9.9f && p.y <= 130.1f);
+      CHECK(std::isfinite(p.x) && std::isfinite(p.y));
+      if (p.x > 12 && p.x < 55 && p.y > 12 && p.y < 55)
+        top_left_curve = true;
+      if (p.x < 11 && p.y > 129)
+        square_bottom_left = true;
+    }
+  CHECK(top_left_curve);
+  CHECK(square_bottom_left);
+  // A pattern that inks everything covers every non-empty shaped station.
+  std::vector<std::array<Vector2Type, 4>> solid;
+  const float all[] = {100000, 1};
+  for_each_dashed_border_quad(rect, shape, 12, 4, all,
+                              [&](const auto &q) { solid.push_back(q); });
+  CHECK(!solid.empty());
+  CHECK(solid.size() <= rounded_outline(rect, shape, 12).count);
+}
+
+TEST(both_toggle_vocabularies_answer_through_one_style) {
+  const ToggleStyle old{.track_w = 38, .track_h = 22, .pad = 2,
+                        .knob_on = Color{1, 2, 3, 255}};
+  const ToggleStyle named{.track_width = 76, .track_height = 36,
+                          .padding = 5, .knob = Color{4, 5, 6, 255}};
+  CHECK(old.width() == 38 && old.height() == 22 && old.inset() == 2);
+  CHECK(named.width() == 76 && named.height() == 36 && named.inset() == 5);
+  CHECK(same(*old.knob_color(true), Color{1, 2, 3, 255}));
+  CHECK(same(*named.knob_color(false), Color{4, 5, 6, 255}));
+  const auto merged = ComponentConfig{}.apply_overrides(
+      ComponentConfig{}.with_toggle_style(named));
+  CHECK(merged.toggle_style && merged.toggle_style->width() == 76);
+}
+
+TEST(an_animated_capped_dropdown_exits_inert_at_its_cap) {
+  ImmTestHarness h;
+  std::vector<std::string> options;
+  for (int i = 0; i < 20; i++)
+    options.push_back(fmt::format("Option {}", i));
+  size_t index = 0;
+  Entity *holder = nullptr;
+  const auto build = [&] {
+    h.begin_frame();
+    auto result = dropdown(
+        h.context(), mk(h.root(), 0), options, index,
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(220), pixels(30)})
+            .with_absolute_position(100, 80)
+            .with_dropdown_max_visible_rows(5)
+            .with_widget_motion()
+            .with_debug_name("seam_animated_dropdown"));
+    holder = &result.ent();
+    h.layout_only();
+  };
+  const auto advance = [&](float dt) {
+    for (const auto &e : h.coll.get_entities())
+      if (e && e->has<motion::HasTracks>())
+        e->get<motion::HasTracks>().advance(dt);
+  };
+  build();
+  holder->get<HasDropdownState>().on = true;
+  build();
+  advance(1.f);
+  build();
+  Entity *tray = by_name(h, "dropdown_options_tray");
+  CHECK(tray && by_name(h, "dropdown_chevron"));
+  if (!tray)
+    return;
+  CHECK_APPROX(tray->get<UIComponent>().rect().height, 150.f);
+  CHECK(h.context().focus_id == tray->id);
+  holder->get<HasDropdownState>().on = false;
+  build();
+  CHECK(tray->has<Inert>());
+  CHECK_APPROX(tray->get<UIComponent>().rect().height, 150.f);
+  advance(0.06f);
+  build();
+  CHECK(tray->get<HasOpacity>().value > 0.05f);
+  CHECK(tray->get<HasOpacity>().value < 0.95f);
+}
+
+TEST(a_submenu_chain_fades_together_and_takes_no_clicks) {
+  MenuItem danger = MenuItem::destructive_item("Discard", "Cmd+D");
+  danger.debug_name = "seam_exit_danger";
+  MenuItem parent = MenuItem::submenu("Document", {MenuItem::mixed("Partly"), danger});
+  parent.debug_name = "seam_exit_document";
+  MenuDriver d({MenuItem{.label = "Open"}, parent}, {100.f, 80.f},
+               ComponentConfig{}
+                   .with_size(ComponentSize{pixels(240), pixels(30)})
+                   .with_hard_shadow(6.f, 6.f),
+               MenuMotion{.enter_seconds = 0.6f, .exit_seconds = 0.45f,
+                          .from_scale = 0.8f});
+  const EntityID trigger = d.entity("menu_trigger")->id;
+  d.down();
+  d.right();
+  for (int i = 0; i < 45; i++)
+    d.frame();
+  CHECK(d.levels() == 2 && shadowed(d.h) == 2);
+  d.press_at(760.f, 560.f);
+  d.release();
+  Entity *root = d.entity("menu_list");
+  Entity *sub = d.entity("menu_submenu_1");
+  CHECK(!d.open);
+  CHECK(root && sub && d.entity("seam_exit_danger"));
+  if (!root || !sub)
+    return;
+  CHECK(root->has<Inert>() && sub->has<Inert>());
+  for (int i = 0; i < 8; i++)
+    d.frame();
+  CHECK(root->get<HasOpacity>().value > 0.f);
+  CHECK(root->get<HasOpacity>().value < 0.9f);
+  CHECK_APPROX(sub->get<HasOpacity>().value, root->get<HasOpacity>().value);
+  const RectangleType row = d.rect("seam_exit_danger");
+  d.press_at(row.x + row.width / 2, row.y + row.height / 2);
+  d.release();
+  CHECK(!d.chosen);
+  CHECK(d.ctx().focus_id == trigger);
 }
 
 int main() { return ui_test::run_registered_tests("ui seam"); }

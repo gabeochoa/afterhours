@@ -55,6 +55,10 @@ int main() {
     CHECK(merged.debug_name == base.debug_name);
     CHECK(merged.font_name == F);
     CHECK(merged.placeholder == base.placeholder);
+    ComponentConfig rich;
+    rich.with_rich_label("[icon:star] Saved");
+    CHECK(base.apply_overrides(rich).rich_label);
+    CHECK(!rich.apply_overrides(over).rich_label);
     const ComponentConfig inh = ComponentConfig::inherit_from(base, "row");
     CHECK(inh.font_name == F);
     CHECK(inh.debug_name == "row");

@@ -96,8 +96,8 @@ TEST(image_tint_merges_and_visual_overlays_preserve_it) {
   CHECK(!item.ent().has<HasImageTint>());
 }
 
-// InnerLeft/InnerRight pin a texture inside its box; the historical Left and
-// Right put it wholly beside the box, and that hasn't changed.
+// Left/Right and their Inner spellings all pin a texture inside its box.
+// Left used to draw beside it, which also broke the default texture div.
 static void check_inner_alignment(bool batched) {
   auto bitmap = raylib::GenImageColor(20, 20, Color{220, 40, 40, 255});
   const auto texture = raylib::LoadTextureFromImage(bitmap);
@@ -135,7 +135,7 @@ static void check_inner_alignment(bool batched) {
       return capture->pixels[o] > 150 && capture->pixels[o + 1] < 100;
     };
     CHECK(red(36, 16));   // inner left: inside the box, near x=30
-    CHECK(!red(24, 16));  // and not beside it, the way Left draws
+    CHECK(!red(24, 16));  // and not beside it
     CHECK(!red(90, 16));
     CHECK(red(90, 48));   // centre
     CHECK(!red(36, 48));
@@ -148,8 +148,8 @@ static void check_inner_alignment(bool batched) {
   const Vector2Type size{24, 24};
   CHECK_APPROX(position_texture(texture, size, box, Align::InnerLeft).x, 54.f);
   CHECK_APPROX(position_texture(texture, size, box, Align::InnerRight).x, 150.f);
-  CHECK_APPROX(position_texture(texture, size, box, Align::Left).x, 30.f);
-  CHECK_APPROX(position_texture(texture, size, box, Align::Right).x, 174.f);
+  CHECK_APPROX(position_texture(texture, size, box, Align::Left).x, 54.f);
+  CHECK_APPROX(position_texture(texture, size, box, Align::Right).x, 150.f);
   CHECK_APPROX(position_texture(texture, size, box, Align::InnerLeft, {6, 2}).x, 60.f);
   CHECK_APPROX(position_texture(texture, size, box, Align::InnerRight, {6, 2}).x, 144.f);
   raylib::UnloadTexture(texture);

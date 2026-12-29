@@ -23,6 +23,8 @@ extern "C" void glFinish(void);
 #include "../../graphics/platform/headless_gl.h"
 #include "../../graphics_common.h"
 #include "../../logging.h"
+#include "logical_projection.h"
+#include "texture_mode.h"
 
 namespace afterhours::graphics {
 
@@ -37,6 +39,10 @@ struct RaylibHeadless {
   int logical_h_ = 0;
   int render_scale_ = 1;
   double simulated_time = 0.0;
+  // Whether the dlsym probe found raylib's internal default font. False is
+  // the normal dynamic-link case, not a failure: the backend then installs
+  // the bundled face as the afterhours default (ensure_default_font).
+  bool raylib_default_font_loaded = false;
 
   /// Initialize the headless backend with the given configuration.
   /// Creates a headless GL context, initializes rlgl, and sets up a render
@@ -109,8 +115,10 @@ struct RaylibHeadless {
         reinterpret_cast<void (*)()>(dlsym(handle, "LoadFontDefault"));
     if (gpu_ready)
       *gpu_ready = true;
-    if (load_font)
+    if (load_font) {
       load_font();
+      raylib_default_font_loaded = true;
+    }
     dlclose(handle);
 #elif defined(__linux__)
     // Linux: use dlsym with RTLD_DEFAULT
@@ -120,8 +128,10 @@ struct RaylibHeadless {
         reinterpret_cast<void (*)()>(dlsym(RTLD_DEFAULT, "LoadFontDefault"));
     if (gpu_ready)
       *gpu_ready = true;
-    if (load_font)
+    if (load_font) {
       load_font();
+      raylib_default_font_loaded = true;
+    }
 #elif defined(_WIN32)
     // Windows: a statically linked PE exports nothing, so GetProcAddress
     // cannot find raylib's symbols the way dlsym does. Also this header
@@ -137,6 +147,7 @@ struct RaylibHeadless {
     // text measuring/drawing.
     alignas(64) unsigned char font_sret[64]{};
     LoadFontDefault(font_sret);
+    raylib_default_font_loaded = true;
 #endif
   }
 
@@ -152,20 +163,26 @@ struct RaylibHeadless {
 
   /// Begin rendering to the render texture.
   inline void begin_frame() {
-    raylib::BeginTextureMode(render_texture);
-    if (render_scale_ != 1) {
-      raylib::rlDrawRenderBatchActive();
-      raylib::rlMatrixMode(RL_PROJECTION);
-      raylib::rlLoadIdentity();
-      raylib::rlOrtho(0, logical_w_, logical_h_, 0, 0.0, 1.0);
-      raylib::rlMatrixMode(RL_MODELVIEW);
-      raylib::rlLoadIdentity();
-    }
+    // Through the texture-mode stack, so a texture mode nested inside the
+    // frame resumes this target on end instead of dropping to the screen.
+    // Frame begin is idempotent (paired begin_frame calls push once);
+    // texture begins nest and count.
+    if (detail_lowlevel::active_framebuffer_id() == render_texture.id &&
+        render_texture.id != 0)
+      return;
+    ::afterhours::begin_texture_mode(render_texture);
+    if (render_scale_ != 1)
+      ::afterhours::note_active_texture_logical_size(
+          logical_w_, logical_h_, apply_logical_projection);
   }
 
   /// End rendering to the render texture.
   inline void end_frame() {
-    raylib::EndTextureMode();
+    // Close every texture frame the frame opened, then the frame itself.
+    while (!::afterhours::texture_mode_stack().empty())
+      ::afterhours::end_texture_mode();
+    if (detail_lowlevel::active_framebuffer_id() != 0)
+      ::afterhours::end_texture_mode();
     simulated_time += static_cast<double>(get_delta_time());
   }
 

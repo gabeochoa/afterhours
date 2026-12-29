@@ -126,18 +126,29 @@ int main() {
       },
       "texture_manager::draw_texture_pro");
 
+  // The camera keeps real state on the none backend now; only bracketing a
+  // draw has nothing to do here.
+  {
+    afterhours::camera::HasCamera cam;
+    cam.set_position(1.f, 2.f);
+    cam.set_offset(3.f, 4.f);
+    cam.set_zoom(2.f);
+    cam.set_rotation(15.f);
+    check(cam.camera.target.x == 1.f && cam.camera.target.y == 2.f &&
+              cam.camera.offset.x == 3.f && cam.camera.zoom == 2.f &&
+              cam.camera.rotation == 15.f,
+          "camera state survives on the none backend");
+  }
   check_once(
       [] {
-        afterhours::camera::HasCamera cam;
-        cam.set_position(1.f, 2.f);
+        const afterhours::camera::BeginCameraMode begin;
+        begin.once(0.f);
       },
-      "camera::HasCamera::set_position");
-  check_once(
-      [] {
-        afterhours::camera::HasCamera cam;
-        cam.set_zoom(2.f);
-      },
-      "camera::HasCamera::set_zoom");
+      "camera::BeginCameraMode");
+  check(afterhours::camera::View2D{}.world_to_screen({0.f, 0.f}).x == 0.f,
+        "camera maths works with nothing to draw with");
+  check_once([] { afterhours::camera::begin(afterhours::camera::View2D{}); },
+             "camera::begin");
 
   check_once([] { afterhours::window_manager::set_window_size(800, 600); },
              "window_manager::set_window_size");
