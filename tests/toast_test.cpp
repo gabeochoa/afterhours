@@ -56,7 +56,7 @@ TEST(scheduled_toast_fades_over_its_lifetime) {
       h.context_entity());
   auto notice =
       toast::schedule(h.context(), toast::Level::Info, 2.0f);
-  EntityHelper::merge_entity_arrays();
+  h.coll.merge_entity_arrays();
   CHECK(notice.ent().has<HasOpacity>());
   if (notice.ent().has<HasOpacity>()) {
     CHECK(std::fabs(notice.ent().get<HasOpacity>().value - 1.0f) < 0.001f);
@@ -87,7 +87,7 @@ TEST(toast_snaps_under_instant_mode) {
   ui_test::ImmTestHarness h;
   EntityHelper::registerSingleton<UIContext<ui_test::TestInputAction>>(h.context_entity());
   auto notice = toast::schedule(h.context(), toast::Level::Info, 2.0f);
-  EntityHelper::merge_entity_arrays();
+  h.coll.merge_entity_arrays();
   toast::ToastUpdateSystem update;
   update.for_each_with(notice.ent(), notice.ent().get<toast::Toast>(), 1.0f);
   motion::set_instant(true);
@@ -104,7 +104,10 @@ TEST(toast_snaps_under_instant_mode) {
 namespace {
 int live_toast_count() {
   int n = 0;
-  for (Entity &e : EntityQuery().whereHasComponent<toast::Toast>().gen())
+  for (Entity &e : EntityQuery(UICollectionHolder::get().collection,
+                               {.force_merge = true})
+                       .whereHasComponent<toast::Toast>()
+                       .gen())
     if (!e.cleanup && !e.get<toast::Toast>().is_expired()) n++;
   return n;
 }
@@ -130,7 +133,7 @@ TEST(long_toast_wraps_within_width_and_grows_short_unchanged) {
       "matched to a room and need a person to review them today";
   auto notice = toast::send_info(h.context(), long_msg, 30.f);
   auto shorty = toast::send_info(h.context(), "Saved", 30.f);
-  EntityHelper::merge_entity_arrays();
+  h.coll.merge_entity_arrays();
   toast::ToastLayoutSystem<ui_test::TestInputAction> layout;
   layout.once(0.f);
   CHECK(notice.ent().get<HasLabel>().text_overflow == TextOverflow::Wrap);
@@ -155,11 +158,11 @@ TEST(long_toast_wraps_within_width_and_grows_short_unchanged) {
 TEST(duplicate_toast_merges_and_refreshes_instead_of_stacking) {
   ui_test::ImmTestHarness h;
   auto first = toast::send_info(h.context(), "Synced", 30.f);
-  EntityHelper::merge_entity_arrays();
+  h.coll.merge_entity_arrays();
   first.ent().get<toast::Toast>().elapsed = 2.f;
   const int before = live_toast_count();
   auto again = toast::send_info(h.context(), "Synced", 30.f);
-  EntityHelper::merge_entity_arrays();
+  h.coll.merge_entity_arrays();
   CHECK(again.ent().id == first.ent().id);
   CHECK(live_toast_count() == before);
   CHECK_APPROX(first.ent().get<toast::Toast>().elapsed, 0.f);
@@ -169,7 +172,7 @@ TEST(toast_stack_is_capped_at_max_visible) {
   ui_test::ImmTestHarness h;
   for (int i = 0; i < toast::MAX_VISIBLE + 2; i++) {
     toast::send_info(h.context(), "Notice " + std::to_string(i), 30.f);
-    EntityHelper::merge_entity_arrays();
+    h.coll.merge_entity_arrays();
   }
   CHECK(live_toast_count() == toast::MAX_VISIBLE);
 }
@@ -178,7 +181,7 @@ TEST(hover_pauses_expiry_and_click_dismisses) {
   ui_test::ImmTestHarness h;
   CtxSingleton guard(h);
   auto notice = toast::send_info(h.context(), "Hover me", 1.f);
-  EntityHelper::merge_entity_arrays();
+  h.coll.merge_entity_arrays();
   toast::ToastLayoutSystem<ui_test::TestInputAction> layout;
   layout.once(0.f);
   const auto rect = notice.cmp().rect();
