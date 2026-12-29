@@ -14,6 +14,8 @@
 /// - systems.h          - ECS systems for text editing (blink, line index,
 /// selection)
 /// - component.h        - The text_input() immediate-mode widget
+/// - controller.h       - TextInputController: set/focus/select requests
+///                        a caller can make before the field builds
 /// - raw_text_edit.h    - RawTextEdit + update_raw_text_edit: the same
 ///                        editing with no widget, for hand-drawn fields
 /// - text_area_state.h  - HasTextAreaState for multiline text editing
@@ -44,6 +46,7 @@
 /// Or use the backward-compatible ui::imm::text_input() / ui::imm::text_area().
 
 #include "component.h"
+#include "controller.h"
 #include "line_index.h"
 #include "raw_text_edit.h"
 #include "selection.h"

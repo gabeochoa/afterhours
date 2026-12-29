@@ -14,6 +14,11 @@
 #include "../../graphics_common.h"
 #include "../../window_events.h"
 #include "font_helper.h"
+#include <cstdint>
+#include <vector>
+
+#include "texture_mode.h"
+
 #include "headless.h"
 #include "windowed.h"
 
@@ -24,6 +29,7 @@
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -78,7 +84,12 @@ inline bool raylib_init(const Config &cfg) {
   return ok;
 }
 
+inline std::optional<std::pair<int, int>> &pending_window_size();
+inline bool &pass_active();
+
 inline void raylib_shutdown() {
+  pending_window_size().reset();
+  pass_active() = false;
   close_audio();
   std::visit(
       [](auto &backend) {
@@ -130,8 +141,68 @@ inline void poll_window_events() {
     last_dpi = scale;
 }
 
+// A resize asked for at any moment, applied between passes. SetWindowSize
+// inside the render-texture pass crashed a consumer's settings screen on
+// macOS, and the sokol backend already worked this way on both its paths --
+// headless requests wait for begin_drawing, Cocoa schedules its own apply --
+// so raylib was the one backend where the call site had to know. Sizes are
+// logical; the Windows DPI conversion window_manager used to own lives here,
+// where the window is.
+inline std::optional<std::pair<int, int>> &pending_window_size() {
+  static std::optional<std::pair<int, int>> pending;
+  return pending;
+}
+inline std::optional<std::pair<int, int>> &headless_min_size() {
+  static std::optional<std::pair<int, int>> minimum;
+  return minimum;
+}
+inline bool &pass_active() {
+  static bool active = false;
+  return active;
+}
+inline bool &window_size_applied() {
+  static bool applied = false;
+  return applied;
+}
+inline bool raylib_window_size_applied() { return window_size_applied(); }
+
+inline void raylib_request_window_size(int width, int height) {
+  constexpr int MAX_SIZE = 16384;
+  if (width <= 0 || height <= 0 || width > MAX_SIZE || height > MAX_SIZE)
+    return;
+  if (headless_min_size()) {
+    width = std::max(width, headless_min_size()->first);
+    height = std::max(height, headless_min_size()->second);
+  }
+  pending_window_size() = std::pair{width, height};
+}
+
+inline void raylib_apply_pending_window_size() {
+  if (!pending_window_size() || pass_active())
+    return;
+  const auto [width, height] = *pending_window_size();
+  pending_window_size().reset();
+  if (auto *headless = std::get_if<RaylibHeadless>(&storage())) {
+    headless->resize_render_target(width, height, 0);
+    return;
+  }
+  if (!raylib::IsWindowReady())
+    return;
+  window_size_applied() = true;
+#if defined(_WIN32)
+  const auto scale = raylib::GetWindowScaleDPI();
+  raylib::SetWindowSize(
+      static_cast<int>(std::round(width * std::max(1.0f, scale.x))),
+      static_cast<int>(std::round(height * std::max(1.0f, scale.y))));
+#else
+  raylib::SetWindowSize(width, height);
+#endif
+}
+
 inline void raylib_begin_frame() {
+  raylib_apply_pending_window_size();
   poll_window_events();
+  pass_active() = true;
   std::visit(
       [](auto &backend) {
         using T = std::decay_t<decltype(backend)>;
@@ -151,6 +222,7 @@ inline void raylib_end_frame() {
         }
       },
       storage());
+  pass_active() = false;
 }
 
 inline bool raylib_capture_frame(const std::filesystem::path &path) {
@@ -443,6 +515,8 @@ struct RaylibPlatformAPI {
   static constexpr int TEXTURE_FILTER_BILINEAR =
       raylib::TEXTURE_FILTER_BILINEAR;
   static constexpr int TEXTURE_FILTER_POINT = raylib::TEXTURE_FILTER_POINT;
+  static constexpr int TEXTURE_FILTER_TRILINEAR =
+      raylib::TEXTURE_FILTER_TRILINEAR;
   static constexpr int SHADER_UNIFORM_VEC2 = raylib::SHADER_UNIFORM_VEC2;
   static constexpr int SHADER_UNIFORM_FLOAT = raylib::SHADER_UNIFORM_FLOAT;
   static constexpr int SHADER_UNIFORM_VEC4 = raylib::SHADER_UNIFORM_VEC4;
@@ -542,11 +616,20 @@ struct RaylibPlatformAPI {
   }
 
   static void minimize_window() { raylib::MinimizeWindow(); }
-  static void set_window_size(int w, int h) { raylib::SetWindowSize(w, h); }
+  static void set_window_size(int w, int h) {
+    raylib_backend::raylib_request_window_size(w, h);
+  }
   static void set_window_min_size(int w, int h) {
+    if (raylib_backend::raylib_is_headless()) {
+      if (w > 0 && h > 0)
+        raylib_backend::headless_min_size() = std::pair{w, h};
+      return;
+    }
     raylib::SetWindowMinSize(w, h);
   }
-  static bool window_resize_pending() { return false; }
+  static bool window_resize_pending() {
+    return raylib_backend::pending_window_size().has_value();
+  }
   static void set_window_state(unsigned int flags) {
     raylib::SetWindowState(flags);
     window_state_flags_ |= flags;
@@ -590,8 +673,15 @@ struct RaylibPlatformAPI {
   }
 
   // ── Frame ──
-  static void begin_drawing() { raylib::BeginDrawing(); }
-  static void end_drawing() { raylib::EndDrawing(); }
+  static void begin_drawing() {
+    raylib_backend::raylib_apply_pending_window_size();
+    raylib::BeginDrawing();
+    raylib_backend::pass_active() = true;
+  }
+  static void end_drawing() {
+    raylib::EndDrawing();
+    raylib_backend::pass_active() = false;
+  }
   static void clear_background(afterhours::ColorLike auto c) {
     raylib::ClearBackground(raylib::Color{c.r, c.g, c.b, c.a});
   }
@@ -851,10 +941,31 @@ struct RaylibPlatformAPI {
         raylib::GetWorldToScreen2D({position.x, position.y}, camera);
     return {screen.x, screen.y};
   }
-  static void begin_mode_2d(const Camera2D &camera) {
-    raylib::BeginMode2D(camera);
+  // Sokol pushes and composes a camera; raylib loads identity outright.
+  // Save and compose here so a View2D inside a world panel, detour, or UI
+  // matrix means the same thing on both, and ending it restores the caller.
+  static std::vector<std::optional<MatrixType>> &camera_modelviews() {
+    static std::vector<std::optional<MatrixType>> saved;
+    return saved;
   }
-  static void end_mode_2d() { raylib::EndMode2D(); }
+  static void begin_mode_2d(const Camera2D &camera) {
+    std::optional<MatrixType> outer;
+    if (modelview_get_hook() && modelview_set_hook())
+      outer = modelview_get_hook()();
+    camera_modelviews().push_back(outer);
+    raylib::BeginMode2D(camera);
+    if (outer && modelview_compose_hook())
+      modelview_set_hook()(modelview_compose_hook()(
+          *outer, raylib::GetCameraMatrix2D(camera)));
+  }
+  static void end_mode_2d() {
+    raylib::EndMode2D();
+    if (camera_modelviews().empty())
+      return;
+    if (camera_modelviews().back() && modelview_set_hook())
+      modelview_set_hook()(*camera_modelviews().back());
+    camera_modelviews().pop_back();
+  }
 
   // ── Application control ──
   static bool &quit_flag() {

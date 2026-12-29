@@ -28,6 +28,73 @@ namespace ui {
 
 namespace imm {
 
+
+/// A stage and the geometry it was placed with.
+///
+/// `element` is the div to build into; `px()`/`size()` hand back the unit
+/// this stage's children should be written in, so a screen does not have to
+/// change its vocabulary when it stops letterboxing.
+struct DesignStage {
+  DesignStageGeometry geometry;
+  ElementResult element;
+
+  Entity &ent() const { return element.ent(); }
+  UIComponent &cmp() const { return element.cmp(); }
+  [[nodiscard]] Size px(float value) const { return geometry.px(value); }
+  [[nodiscard]] ComponentSize size(float w, float h) const {
+    return geometry.size(w, h);
+  }
+  // Screen pixels per stage unit, for the floats a Size cannot carry.
+  [[nodiscard]] float scale() const { return geometry.scale; }
+};
+
+/// Build the centred 1280x720 stage a letterboxed screen draws into.
+///
+/// Everything inside can be written in design_px() and will keep its shape at
+/// any aspect ratio, because the stage takes the bars and the units take one
+/// uniform scale. That is the whole preamble screens used to hand-write:
+///
+/// ```cpp
+/// auto stage = design_stage(ctx, mk(root));
+/// button(ctx, mk(stage.ent(), 0),
+///        ComponentConfig{}.with_design_size(850, 64)
+///            .with_absolute_position(design_px(68), design_px(40))
+///            .with_font_size(design_px(20)).with_label("Deploy"));
+/// ```
+///
+/// StageScaling::Adaptive and ::NativePixels are the opt-outs, and they are
+/// arguments here rather than a reason to leave the helper: an Adaptive
+/// screen gets the whole window in logical pixels and reflows, a native one
+/// gets screen pixels nothing scales. The call sets the context's scaling
+/// mode to match, since children read the context rather than inheriting a
+/// parent's mode, so build the stage before the screen that goes in it.
+///
+/// The config styles the stage div itself; its size and position are the
+/// stage's, whatever the config said about them.
+DesignStage design_stage(HasUIContext auto &ctx, EntityParent ep_pair,
+                         StageScaling scaling = StageScaling::Letterboxed,
+                         ComponentConfig config = ComponentConfig()) {
+  const float screen_w = ctx.screen_width > 0.f
+                             ? ctx.screen_width
+                             : detail::measure_screen_dim(Axis::X);
+  const float screen_h = ctx.screen_height > 0.f
+                             ? ctx.screen_height
+                             : detail::measure_screen_dim(Axis::Y);
+  const DesignStageGeometry geometry =
+      design_stage_geometry(screen_w, screen_h, scaling, ctx.theme.ui_scale);
+  ctx.scaling_mode = scaling == StageScaling::Adaptive
+                         ? ScalingMode::Adaptive
+                         : ScalingMode::Proportional;
+  config.with_size(scaling == StageScaling::Letterboxed
+                       ? design_xy(DESIGN_WIDTH, DESIGN_HEIGHT)
+                       : ComponentSize{percent(1.f), percent(1.f)})
+      // The bars are screen pixels, not design units: they are what is left
+      // over after the stage fits, so no stage unit can name them.
+      .with_absolute_position(native_px(geometry.x), native_px(geometry.y))
+      .with_scaling_mode(*ctx.scaling_mode);
+  return {geometry, div(ctx, ep_pair, config)};
+}
+
 /// Horizontal stack — a div with FlexDirection::Row preset.
 ///
 /// Default size: percent(1.0) x children() — fills parent width, shrinks
@@ -135,14 +202,21 @@ hsplit(HasUIContext auto &ctx, EntityParent ep_pair, const Size (&sizes)[N],
 }
 
 
+struct HasDividerDragState : BaseComponent {
+  bool dragging = false;
+  float grab_offset = 0.f; // cursor distance from the bar's near edge
+};
+
 /// A draggable separator bar. `axis` is the direction it MOVES in: Axis::X for
 /// a vertical bar between a left and right pane, Axis::Y for a horizontal one
 /// between a top and bottom. Sizes itself thin across that axis and full-length
 /// along the other, and sets the matching resize cursor.
 ///
-/// Truthy on the frames it moved; `.as<float>()` is that frame's movement in
-/// the same space as rect(). Delta, not position, so grabbing the bar off
-/// centre does not jump it.
+/// Truthy while it is away from where the cursor is holding it;
+/// `.as<float>()` is that distance in the same space as rect(). The press
+/// offset is remembered, so grabbing the bar off centre does not jump it and
+/// a caller who clamped the last frame gets asked again rather than losing
+/// the overshoot.
 ///
 /// ```cpp
 /// if (auto d = divider(ctx, mk(row.ent(), 1), Axis::X))
@@ -164,8 +238,18 @@ ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
   Entity &entity = elem.ent();
   const Size across = moves_in_x ? config.size.x_axis : config.size.y_axis;
   const float min_hit = ctx.theme.divider_min_hit_thickness;
-  if (across.dim == Dim::Pixels && across.value < min_hit) {
-    const float pad = (min_hit - across.value) / 2.f;
+  // The floor is screen pixels, so the thickness has to be too: a 4-unit
+  // design divider on a half-size stage is 2px on screen and needs more pad
+  // than its number suggests.
+  const float across_px =
+      resolves_without_tree(across.dim)
+          ? resolve_to_pixels(across, ctx.screen_width,
+                              entity.get<UIComponent>().resolved_scaling_mode,
+                              ctx.theme.ui_scale, ctx.screen_height,
+                              ctx.screen_width)
+          : min_hit;
+  if (across_px < min_hit) {
+    const float pad = (min_hit - across_px) / 2.f;
     HasHitExpand &expand = entity.addComponentIfMissing<HasHitExpand>();
     expand.pad_x = moves_in_x ? pad : 0.f;
     expand.pad_y = moves_in_x ? 0.f : pad;
@@ -175,9 +259,43 @@ ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
   // can act on it in normal control flow rather than inside a lambda.
   entity.addComponentIfMissing<HasDragListener>([](Entity &) {});
 
-  const float moved = entity.get<HasDragListener>().down
-                          ? (moves_in_x ? ctx.mouse.delta.x : ctx.mouse.delta.y)
-                          : 0.f;
+  // Where the press landed on the bar, remembered for the whole drag. The
+  // bar used to report raw mouse delta, which has no memory of a clamp:
+  // drag a pane past its limit and the first pixel back moved it again, even
+  // though the cursor was still well past the limit. Reporting how far the
+  // bar is from where the cursor is holding it does remember, and it also
+  // means grabbing the 12px hit band five pixels off the drawn line does not
+  // jump the line under the cursor.
+  auto &drag = entity.addComponentIfMissing<HasDividerDragState>();
+  const auto layout_pos = ui::detail::pointer_in_layout(
+      entity, {ctx.mouse.pos.x, ctx.mouse.pos.y});
+  const auto layout_press = ui::detail::pointer_in_layout(
+      entity, {ctx.mouse.press_pos.x, ctx.mouse.press_pos.y});
+  RectangleType world = entity.get<UIComponent>().rect();
+  if (!layout_pos) {
+    if (entity.has<HasUIModifiers>())
+      world = entity.get<HasUIModifiers>().apply_modifier(world);
+    world = ui::detail::apply_ancestor_transform(entity, world);
+  }
+  const Vector2Type pointer = layout_pos.value_or(
+      ui::detail::pointer_in_entity_space(
+          entity, {ctx.mouse.pos.x, ctx.mouse.pos.y}));
+  const Vector2Type pressed = layout_press.value_or(
+      ui::detail::pointer_in_entity_space(
+          entity, {ctx.mouse.press_pos.x, ctx.mouse.press_pos.y}));
+  const float origin = moves_in_x ? world.x : world.y;
+  const float pos = moves_in_x ? pointer.x : pointer.y;
+  const float press = moves_in_x ? pressed.x : pressed.y;
+  float moved = 0.f;
+  if (entity.get<HasDragListener>().down) {
+    if (!drag.dragging) {
+      drag.dragging = true;
+      drag.grab_offset = press - origin;
+    }
+    moved = (pos - drag.grab_offset) - origin;
+  } else {
+    drag.dragging = false;
+  }
   return ElementResult{moved != 0.f, entity, moved};
 }
 
@@ -214,7 +332,7 @@ ElementResult value_pill(HasUIContext auto &ctx, EntityParent ep_pair,
     config.with_size(ComponentSize{children(), pixels(28.f)});
   if (!config.has_padding() && !config.padding_explicitly_set)
     config.with_padding(Padding::horizontal(pixels(12.f)));
-  if (!config.corner_radius.has_value())
+  if (!config.corner_radius.has_value() && !config.corner_radii.has_value())
     config.with_roundness(1.f);
   if (config.color_usage == Theme::Usage::Default &&
       !config.custom_color.has_value())
@@ -267,6 +385,11 @@ ElementResult settings_row(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 
+struct HasSplitPaneState : BaseComponent {
+  motion::AnimatedValue<float> displayed;
+  bool primed = false;
+};
+
 namespace detail {
 /// Shared body for hsplit_pane/vsplit_pane.
 std::array<ElementResult, 3>
@@ -285,8 +408,29 @@ split_pane_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
                : ComponentSize{percent(1.f), along};
   };
 
+  // Opt-in: a ratio the code sets is a goal, not a jump. The track lives on
+  // the container rather than in HasTracks, or AdvanceTracks and the build
+  // pass would both advance it in an app that includes ui_motion.
+  float shown = ratio;
+  HasSplitPaneState *pane_state = nullptr;
+  if (const RatioMotion *rm = extensions_of<RatioMotion>(config)) {
+    pane_state =
+        &container.ent().template addComponentIfMissing<HasSplitPaneState>();
+    if (!pane_state->primed) {
+      pane_state->primed = true;
+      pane_state->displayed.snap(ratio);
+    }
+    pane_state->displayed.set(
+        ratio, motion::ease(std::max(rm->seconds, 0.f),
+                            motion::ease_in_out_strong()));
+    pane_state->displayed.advance(std::isfinite(ctx.dt)
+                                      ? motion::scaled_dt(std::max(ctx.dt, 0.f))
+                                      : 0.f);
+    shown = std::clamp(pane_state->displayed.value(), min_ratio, max_ratio);
+  }
+
   auto first = div(ctx, mk(container.ent(), 0),
-                   ComponentConfig{}.with_size(region_size(percent(ratio))));
+                   ComponentConfig{}.with_size(region_size(percent(shown))));
   auto bar = divider(ctx, mk(container.ent(), 1), row ? Axis::X : Axis::Y);
   auto second = div(ctx, mk(container.ent(), 2),
                     ComponentConfig{}.with_size(region_size(expand(1.f))));
@@ -296,13 +440,17 @@ split_pane_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
   // place rather than waiting for the next frame, so the bar tracks the cursor.
   const Rectangle box = container.cmp().rect();
   const float extent = row ? box.width : box.height;
-  if (bar && extent > 0.f) {
+  if (bar.ent().template get<HasDragListener>().down && extent > 0.f) {
+    // A drag is 1:1, and grabbing a pane mid-glide takes it over from where
+    // it visibly is rather than from the goal it had not reached.
     // Clamped here rather than by the caller after the fact: the in place
     // resize below uses this value, so a caller clamping afterwards left the
     // layout showing the overshoot and the bar bounced every frame of a drag
     // past its limit.
-    ratio = std::clamp(ratio + (bar.template as<float>() / extent), min_ratio,
+    ratio = std::clamp(shown + (bar.template as<float>() / extent), min_ratio,
                        max_ratio);
+    if (pane_state)
+      pane_state->displayed.snap(ratio);
     UIComponent &cmp = first.cmp();
     if (row)
       cmp.set_desired_width(percent(ratio));

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "capture.h"
@@ -17,6 +18,7 @@
 #include "graphics.h"
 #endif
 #include "plugins/color.h"
+#include "low_level_draw.h"
 #include "low_level_state.h"
 #include "plugins/key_codes.h"
 #include "plugins/math3d.h"
@@ -360,8 +362,16 @@ struct Camera3D {
 #endif
 
 namespace detail_lowlevel {
+// The shadow matrices a 3D scope replaced, so ending it hands the 2D
+// caller its own state back instead of a look-at matrix.
+inline std::vector<std::pair<MatrixType, MatrixType>> &saved_3d_matrices() {
+  static std::vector<std::pair<MatrixType, MatrixType>> saved;
+  return saved;
+}
 inline void sync_begin_3d(const Camera3D &cam, float aspect) {
   State &st = state();
+  saved_3d_matrices().push_back(
+      {st.projection[st.proj_i], st.modelview[st.mv_i]});
   st.projection[st.proj_i] =
       cam.projection == camera::PERSPECTIVE
           ? matrix_perspective(cam.fovy * DEG2RAD, aspect, st.clip_near,
@@ -370,6 +380,14 @@ inline void sync_begin_3d(const Camera3D &cam, float aspect) {
                          -cam.fovy / 2, cam.fovy / 2, st.clip_near,
                          st.clip_far);
   st.modelview[st.mv_i] = matrix_look_at(cam.position, cam.target, cam.up);
+}
+inline void sync_end_3d() {
+  if (saved_3d_matrices().empty())
+    return;
+  State &st = state();
+  st.projection[st.proj_i] = saved_3d_matrices().back().first;
+  st.modelview[st.mv_i] = saved_3d_matrices().back().second;
+  saved_3d_matrices().pop_back();
 }
 } // namespace detail_lowlevel
 
@@ -792,25 +810,18 @@ inline void draw_textured_cube(TextureType texture, Vector3Type position,
 }
 
 // Corners in order around the quad, starting bottom-left as seen from the
-// side the texture should face: a,b,c,d carries UVs (0,repeats.y),
-// (repeats.x,repeats.y), (repeats.x,0), (0,0), so the top of the texture
-// lands on the c-d edge. Winding decides the visible side, as it does for
-// draw_triangle_3d.
+// side the texture should face. This is the mesh spelling of the low-level
+// quad, whose first corner is the image's top-left, so it delegates there
+// rather than emitting a second quad. Repeats have no default: without
+// them a call can't say which corner convention it meant, and the
+// low-level spelling owns that call.
 inline void draw_textured_quad_3d(TextureType texture, Vector3Type a,
                                   Vector3Type b, Vector3Type c, Vector3Type d,
-                                  Color tint,
-                                  Vector2Type repeats = {1.f, 1.f}) {
+                                  Color tint, Vector2Type repeats) {
   if (!detail_3d::repeats_usable(repeats))
     return;
-  CpuMesh quad;
-  detail_3d::push_quad(quad, a, b, c, d);
-  detail_3d::tile_texcoords(quad, repeats);
-  if (detail_3d::draw_textured_cpu_mesh(quad, texture, matrix_identity(),
-                                        tint))
-    capture::record("textured_quad_3d",
-                    RectangleType{a.x, a.z, b.x - a.x, b.z - a.z}, tint, "");
+  draw_textured_quad_3d(texture, d, a, b, c, tint, repeats.x, repeats.y);
 }
-
 struct ScopedMode3D {
   explicit ScopedMode3D(Camera3D &cam) { begin_3d(cam); }
   ~ScopedMode3D() { end_3d(); }

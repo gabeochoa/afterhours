@@ -106,6 +106,9 @@ struct window_manager : developer::Plugin {
     // Raw client size in LOGICAL (setting) units -- unlike
     // fetch_current_resolution this is not fitted to 16:9, so edge drags to
     // odd sizes round-trip instead of snapping back.
+    window_size_requested =
+        window_size_requested ||
+        graphics::raylib_backend::raylib_window_size_applied();
     const int raw_w = raylib::GetScreenWidth();
     const int raw_h = raylib::GetScreenHeight();
     if (raw_w <= 0 || raw_h <= 0) return headless_resolution;
@@ -147,20 +150,10 @@ struct window_manager : developer::Plugin {
   }
 
   static void set_window_size(const int width, const int height) {
-    // Widths are LOGICAL (setting units). raylib takes physical pixels on a
-    // scaled Windows display, so scale up there (1:1 at 100%); without this
-    // the window lands at 1/scale size. Outside Windows raylib takes
-    // logical units itself (points on macOS) -- scaling there produced a
-    // window double the requested size on a Retina display.
-    window_size_requested = true;
-#if defined(_WIN32)
-    const auto scale = raylib::GetWindowScaleDPI();
-    raylib::SetWindowSize(
-        static_cast<int>(std::round(width * std::max(1.0f, scale.x))),
-        static_cast<int>(std::round(height * std::max(1.0f, scale.y))));
-#else
-    raylib::SetWindowSize(width, height);
-#endif
+    // Logical units, queued by the backend and applied between passes, with
+    // the Windows DPI conversion beside the window. One path: this used to
+    // be a second implementation that crashed a settings screen mid-render.
+    graphics::set_window_size(width, height);
   }
 #elif defined(AFTER_HOURS_SOKOL)
   // Sokol backend — uses sapp_width()/sapp_height() for current
@@ -206,15 +199,7 @@ struct window_manager : developer::Plugin {
   // Windowed resize is Cocoa-only (sokol_impl.mm) on Metal. Headless
   // resizes the offscreen render target (MetalPlatformAPI::set_window_size).
   static void set_window_size(const int width, const int height) {
-    if (graphics::is_headless()) {
-      graphics::set_window_size(width, height);
-      return;
-    }
-#ifdef AFTER_HOURS_USE_METAL
-    ::metal_set_window_size(width, height);
-#else
-    log_error("@notimplemented window_manager::set_window_size on this backend");
-#endif
+    graphics::set_window_size(width, height);
   }
 #else
   static Resolution fetch_maximum_resolution() {

@@ -251,6 +251,32 @@ Uniform UI borders draw inside the component bounds at their configured width, w
 
 `with_skip_tabbing(true)` excludes a control from keyboard traversal without changing pointer input. Passing false or omitting it on a later frame restores traversal. A manually added `SkipWhenTabbing` tag remains independent and must be removed by its owner. Config state is available as `UIComponent::skip_when_tabbing`.
 
+## Imm panels in the world pass
+
+A canvas that draws its nodes in z order can't use ordinary imm controls, because the screen pass runs after the whole world and every control floats on top. Anchor the panel instead, then queue it beside the game's own draws:
+
+```cpp
+ui::WorldCamera camera{{400, 300}, target, zoom};
+auto node = imm::div(ctx, mk(root, 0),
+    ComponentConfig{}
+        .with_size({pixels(300), pixels(200)})
+        .with_absolute_position(node.x, node.y)
+        .with_world_anchor(camera, node.z));
+imm::button(ctx, mk(node.ent(), 0), /* ordinary config, world units */);
+ctx.add_world_occluder(camera, front.z, front.rect);
+
+// In the world pass, before the screen renderer:
+ui::WorldQueue<Action> queue(camera);
+queue.draw(back.z, [&] { draw_node(back); });
+queue.panel(node.ent());
+queue.draw(front.z, [&] { draw_node(front); });
+queue.flush(ctx, fonts);
+```
+
+Position and size are world units. The screen renderers skip the subtree, the queue paints it at its z through the immediate renderer, and hit testing maps the pointer through the same camera, so buttons, slider drags, scrollbar drags, and selectable text stay under the cursor at any zoom. Screen chrome takes the pointer first. Declare an occluder for each node the game drew itself, or a covered control will still take clicks; panels cover lower panels on their own.
+
+The camera pans and zooms, and deliberately doesn't turn, since a scissor can't follow a turned camera. Text rides the zoom with no readable floor and no placeholder, which is the game's policy to make. Dropdowns, tooltips, menus, text inputs, and drag groups still read the screen pointer or open in screen space, so keep those out of world panels for now.
+
 ## Level scopes
 
 Include `src/core/level_scope.h` to switch levels inside one state. A `LevelScope` represents one load, owns its cleanup callbacks, and tracks every collection that holds the world. Entities those collections create while the scope is active belong to the load, including gameplay spawns, while permanent entities stay app-owned.
@@ -277,3 +303,28 @@ Options cover a turned footprint, `point_at` targeting (it turns the footprint t
 Include `src/plugins/animated_model.h` (raylib only). `AnimatedModel::load(path)` loads a skinned model and its clips together and fails when either is missing, so a static prop can't pose as a character. Play by name with `play("wave", {.loop = false, .crossfade = 0.25f})`, call `update(dt)`, and `draw(pos, yaw_deg, scale)` inside your own 3D pass. `HasAnimatedModel` plus `AnimatedModelUpdateSystem` keep the clocks moving for entities; drawing stays yours, because only the game knows when its 3D pass is open.
 
 Raylib takes an integer frame and drops clip timing on load, so the header blends the frames around the current time itself and takes an fps at load (60 by default, what raylib's glTF loader resamples to). A crossfade is the same blend one level up, and the old clip keeps playing while it fades out. Skinning is CPU work in raylib, so each `AnimatedModel` owns its model: characters out of step with each other are separate loads, and instanced crowds aren't here yet.
+## Colour-vision simulation and contrast
+
+Include `src/plugins/accessibility_post.h` and own an `accessibility::PostProcess`. Render the frame into a render texture as usual, call `apply(frame)` after `end_texture_mode()`, then present it. Typical vision at contrast 1 allocates nothing, so leaving the call in the frame loop costs nothing until a setting turns it on.
+
+```cpp
+accessibility::PostProcess post;
+post.settings = {accessibility::Vision::Deuteranopia, 1.f};
+// post.settings = accessibility::Settings::high_contrast();
+post.apply(graphics::get_render_texture());
+```
+
+The matrices are Machado, Oliveira and Fernandes (2009) at severity 1.0, applied in linear sRGB; contrast comes last, on encoded values, and clamps to 0..3. Simulation is for checking whether colour coding survives. It isn't a correction, and it doesn't move colours apart for a player who can't tell them apart. `accessibility::transform_color(color, settings)` runs the same maths on one colour, which suits a settings preview that shouldn't need a frame.
+
+Raylib loads the shipped `resources/shaders/accessibility.fs` through `effects::Effect`, so ship that file beside `blur.fs`. Sokol uses a Metal twin of the same shader and reads no file. The none, PSX, and Vulkan paths refuse with `@notimplemented` and leave the frame alone; `apply` returns false there, and also when a pass is still active on sokol.
+## Accessibility on macOS
+
+Include `src/plugins/ui/accessibility_bridge.h` and register `PublishAccessibilityBridge<InputAction>` as an update system after `ui::setup()` has registered its own. It publishes the semantics widgets already carry as a tree of elements, then puts that tree in front of AppKit as the accessibility children of the view the canvas is drawn in. A frame that's already yours can call `accessibility_bridge::publish(ctx)` and `apply()` instead, as long as it does so after the post-layout systems: layout, visibility, tab order and tray selection have to be final, and a press replayed before `HandleClicks` gets cleared by it.
+
+Sokol on Metal needs nothing else, because its implementation unit compiles the adapter and names its own window. Raylib has no implementation unit, so a raylib app defines `AFTER_HOURS_ENABLE_MACOS_ACCESSIBILITY`, adds one `.mm` that includes `accessibility_bridge_macos.h`, and passes `raylib::GetWindowHandle()` to `apply()`. Everywhere else `publish()` still works and `apply()` is false, which is how a test asserts what a screen reader would get without a window.
+
+A widget is one element however many entities it took. The bridge drops focus-cluster parts and the plain text inside a widget, keeps the real controls a widget contains (an open dropdown's options, an alert's dismiss button), and sends actions the other way, from the row that was pressed to the part that owns the click. Press, increment, decrement and focus queue and drain at the next publish, so they land on the build that reads them. Hidden and inert subtrees leave the tree, an input gate drops the page behind a modal without dropping the dialog, and a frame is the part of a widget that's actually on screen. An app that presents a fixed resolution into a differently shaped window passes a `FrameTransform` taken from `window_manager::content_viewport`.
+
+The AppKit objects survive a rebuild. Identity comes from the entity handle, a sync diffs against what it last said, and scrolling moves frames without notifying anybody, while structure, values and focus each get the notification that belongs to them. Native subviews keep their own accessibility children, after the canvas's.
+
+What isn't there yet: content scrolled out of a viewport isn't reachable until something scrolls it back, because there's no scroll area element or show action. Text fields report a name, a value and focus, not a caret, a selection or a range, and a text area reads as a text field. Segments and tabs don't say which one is selected beyond the group's value. One bridge serves one view.

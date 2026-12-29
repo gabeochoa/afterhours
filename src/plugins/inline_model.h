@@ -48,7 +48,7 @@ inline void render(Target &target, const ModelType &model,
   if (target.rt.id == 0) {
     // The texture carries the box's aspect exactly. A square target drawn
     // into a wider box is where the stretch came from.
-    target.rt = raylib::LoadRenderTexture(
+    target.rt = load_render_texture(
         static_cast<int>(std::lround(opts.tile * opts.width_em)), opts.tile);
     raylib::SetTextureFilter(target.rt.texture,
                              raylib::TEXTURE_FILTER_BILINEAR);
@@ -73,12 +73,14 @@ inline void render(Target &target, const ModelType &model,
               std::max(size.x, size.z) * std::sin(pitch)) *
              1.04f;
   cam.projection = raylib::CAMERA_ORTHOGRAPHIC;
-  raylib::BeginTextureMode(target.rt);
+  SuspendedScissor scissor;
+  if (!begin_texture_mode(target.rt))
+    return;
   raylib::ClearBackground({0, 0, 0, 0});
-  raylib::BeginMode3D(cam);
+  begin_3d(cam);
   raylib::DrawModel(model, {0, 0, 0}, 1.f, raylib::WHITE);
-  raylib::EndMode3D();
-  raylib::EndTextureMode();
+  end_3d();
+  end_texture_mode();
 }
 
 } // namespace inline_model_detail

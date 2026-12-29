@@ -1,8 +1,11 @@
 
 #pragma once
 #include "../../render_capture.h"
+#include "../../draw_transform.h"
+#include "../../rounded_rect.h"
 
 #include "../../blend.h"
+#include "../../texture_sampling.h"
 
 #include <algorithm>
 #include <bitset>
@@ -79,19 +82,20 @@ inline void draw_rectangle_outline(const RectangleType rect, const Color color,
 }
 inline void draw_rectangle_rounded(const RectangleType rect, const float,
                                    const int, const Color color,
-                                   const std::bitset<4>) {
+                                   const std::bitset<4> = std::bitset<4>().set()) {
   capture::record("rectangle_rounded", rect, color);
 }
 inline void draw_rectangle_rounded_rotated(const RectangleType rect, const float,
                                            const int, const Color color,
-                                           const std::bitset<4>, const float) {
+                                           const std::bitset<4> = std::bitset<4>().set(),
+                                           const float = 0.f) {
   capture::record("rectangle_rounded", rect, color);
 }
 // Every outline goes through here -- borders and the focus ring -- so it has
 // to record, not stub, or neither is observable in a test.
 inline void draw_rectangle_rounded_lines(const RectangleType rect, const float,
                                          const int, const Color color,
-                                         const std::bitset<4>) {
+                                         const std::bitset<4> = std::bitset<4>().set()) {
   capture::record("rectangle_rounded_lines", rect, color);
 }
 inline void draw_rectangle_rounded_lines_ex(const RectangleType rect,
@@ -228,16 +232,44 @@ inline void end_shader_mode() {
   warn_once(0, "@notimplemented end_shader_mode on the none backend");
 }
 
-inline void begin_scissor_mode(int, int, int, int) {
+inline void begin_scissor_mode(int x, int y, int w, int h) {
+  draw_transform_detail::scissor() = std::array<int, 4>{x, y, w, h};
   log_error("@notimplemented begin_scissor_mode");
 }
 inline void end_scissor_mode() {
+  draw_transform_detail::scissor().reset();
   log_error("@notimplemented end_scissor_mode");
 }
+inline void push_draw_transform(float scale, float x, float y) {
+  draw_transform_detail::stack().push_back({scale, x, y, true});
+}
+inline void pop_draw_transform() {
+  if (!draw_transform_detail::stack().empty())
+    draw_transform_detail::stack().pop_back();
+}
+// No matrix to put back.
+inline void resume_draw_transform() {}
+// A texture mode can be left and returned to from anywhere here.
+inline bool offscreen_detour_available() { return true; }
+inline float current_target_scale() { return 1.f; }
+
 inline void push_rotation(float, float, float) {
   log_error("@notimplemented push_rotation");
 }
 inline void pop_rotation() { log_error("@notimplemented pop_rotation"); }
+
+namespace detail {
+// No matrix to push: recorded draws keep their world coordinates.
+inline void push_world_transform(Vector2Type, Vector2Type, float) {}
+inline void pop_world_transform() {}
+} // namespace detail
+// No GPU to transform with, but capture still records where the draw
+// landed, so a test can assert on a scaled subtree's box.
+inline bool clip_masks_supported() { return false; }
+
+inline void push_transform(const Transform2D &t,
+                           std::span<const ClipMask> = {}) { detail_transform::push(t); }
+inline void pop_transform() { detail_transform::pop(); }
 inline void draw_line(int, int, int, int, Color) {
   log_error("@notimplemented draw_line");
 }
@@ -282,8 +314,13 @@ inline RectangleType get_collision_rec(RectangleType a, RectangleType b) {
 inline void draw_circle(int, int, float, Color) {
   log_error("@notimplemented draw_circle");
 }
-inline void draw_circle_v(Vector2Type, float, Color) {
-  log_error("@notimplemented draw_circle_v");
+inline void draw_circle_v(Vector2Type center, float radius, Color color) {
+  // Recorded, like circle_lines: a stroked path joins its segments with
+  // these, and an error per joint is not a backend answer.
+  capture::record("circle",
+                  RectangleType{center.x - radius, center.y - radius,
+                                2 * radius, 2 * radius},
+                  color, "");
 }
 inline void draw_circle_lines(int, int, float, Color) {
   log_error("@notimplemented draw_circle_lines");
@@ -379,8 +416,9 @@ inline void unload_render_texture(graphics::RenderTextureType &) {
   log_error("@notimplemented unload_render_texture");
 }
 
-inline void begin_texture_mode(graphics::RenderTextureType &) {
+inline bool begin_texture_mode(graphics::RenderTextureType &) {
   log_error("@notimplemented begin_texture_mode");
+  return false;
 }
 
 inline void end_texture_mode() {
@@ -394,6 +432,53 @@ inline void clear_background(Color c) {
   capture::record("clear", RectangleType{0, 0, 0, 0}, c, "");
 }
 } // namespace graphics
+inline bool draw_texture_rounded(TextureType, RectangleType, RectangleType,
+                                 float, std::bitset<4>, Color, int = 12) {
+  log_error("@notimplemented draw_texture_rounded");
+  return false;
+}
+inline bool draw_render_texture_rounded(const graphics::RenderTextureType &,
+                                        RectangleType, RectangleType, float,
+                                        std::bitset<4>, Color, int = 12) {
+  log_error("@notimplemented draw_render_texture_rounded");
+  return false;
+}
+
+inline bool draw_texture_rounded(TextureType, RectangleType, RectangleType,
+                                 CornerShape, Color, int = 12) {
+  log_error("@notimplemented draw_texture_rounded");
+  return false;
+}
+inline bool draw_render_texture_rounded(const graphics::RenderTextureType &,
+                                        RectangleType, RectangleType,
+                                        CornerShape, Color, int = 12) {
+  log_error("@notimplemented draw_render_texture_rounded");
+  return false;
+}
+
+inline bool draw_render_texture_polygon(const graphics::RenderTextureType &,
+                                        RectangleType, RectangleType,
+                                        const std::vector<Vector2Type> &,
+                                        Color) {
+  log_error("@notimplemented draw_render_texture_polygon");
+  return false;
+}
+inline bool draw_render_texture_polygon(const graphics::RenderTextureType &,
+                                        RectangleType, RectangleType,
+                                        const std::vector<Vector2Type> &,
+                                        const std::vector<Vector2Type> &,
+                                        Vector2Type, Color) {
+  log_error("@notimplemented draw_render_texture_polygon");
+  return false;
+}
+inline bool blur_render_texture_region(const graphics::RenderTextureType &,
+                                       const graphics::RenderTextureType &,
+                                       RectangleType, RectangleType,
+                                       Vector2Type, float = 1.f) {
+  log_error("@notimplemented blur_render_texture_region");
+  return false;
+}
+inline graphics::RenderTextureType *active_render_texture() { return nullptr; }
 
 // No GPU to compile a program for, so no quad either. Said out loud rather
 // than recorded as a draw that happened.
@@ -455,8 +540,9 @@ inline std::vector<uint8_t> capture_screen_to_memory() {
   return {};
 }
 
-inline constexpr int TEXTURE_FILTER_BILINEAR = 1;
-inline constexpr int TEXTURE_FILTER_TRILINEAR = 2;
+inline constexpr int TEXTURE_FILTER_POINT = sampling::FILTER_POINT;
+inline constexpr int TEXTURE_FILTER_BILINEAR = sampling::FILTER_BILINEAR;
+inline constexpr int TEXTURE_FILTER_TRILINEAR = sampling::FILTER_TRILINEAR;
 inline constexpr int TEXTURE_WRAP_REPEAT = 0;
 inline constexpr int TEXTURE_WRAP_CLAMP = 1;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT = 2;
@@ -470,7 +556,7 @@ inline TextureType load_texture(const char *) {
 inline bool texture_is_usable() { return false; }
 
 inline TextureType load_texture_from_rgba(const std::uint8_t *, int, int,
-                                          int = TEXTURE_FILTER_BILINEAR) {
+                                          int = TEXTURE_FILTER_TRILINEAR) {
   log_error("@notimplemented load_texture_from_rgba");
   return TextureType{};
 }
@@ -500,6 +586,14 @@ inline void set_texture_filter(TextureType &, int) {
   log_error("@notimplemented set_texture_filter");
 }
 
+// No GPU, so no sampler to put this on. It says so rather than accepting the
+// call, and the getters answer with what a texture here really carries.
+inline void set_texture_anisotropy(TextureType &, int) {
+  warn_once(0, "@notimplemented set_texture_anisotropy on the none backend");
+}
+inline int texture_anisotropy(const TextureType &) { return 1; }
+inline int texture_filter(const TextureType &) { return TEXTURE_FILTER_POINT; }
+
 inline void set_texture_wrap(TextureType &, int) {
   warn_once(0, "@notimplemented set_texture_wrap on the none backend");
 }
@@ -507,6 +601,19 @@ inline void set_texture_wrap(TextureType &, int) {
 inline void draw_fps(int, int) {
   warn_once(0, "@notimplemented draw_fps on the none backend");
 }
+
+inline TextureType load_texture(const char *path, TextureOptions) {
+  return load_texture(path);
+}
+inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
+                                          int h, TextureOptions options) {
+  return load_texture_from_rgba(rgba, w, h, static_cast<int>(options.filter));
+}
+inline TextureOptions texture_options(const TextureType &) {
+  return TextureOptions{false, TextureFilter::Bilinear, TextureWrap::Clamp};
+}
+inline int texture_mip_levels(const TextureType &) { return 1; }
+inline std::uint64_t texture_mip_texels_built() { return 0; }
 
 inline TextureType load_texture_with_color_key(const char *, const Color,
                                                const Color, int) {
@@ -562,7 +669,12 @@ inline void backend_vertex3f(float x, float y, float z) {
                   Color{255, 255, 255, 255}, "");
   (void)y;
 }
-inline void backend_tex_coord2f(float, float) {}
+inline void backend_tex_coord2f(float u, float v) {
+  // The UV is the part of a textured draw a record-only backend can
+  // still tell the truth about, tiling included.
+  capture::record("tex_coord", RectangleType{u, v, 0, 0},
+                  Color{255, 255, 255, 255}, "");
+}
 inline void backend_color4ub(std::uint8_t, std::uint8_t, std::uint8_t,
                              std::uint8_t) {}
 inline void backend_normal3f(float, float, float) {}

@@ -19,12 +19,21 @@ constexpr float PI = afterhours::PI;
 
 inline void set_color(const Color c) { sgl_c4b(c.r, c.g, c.b, c.a); }
 
+// The active pass when there is one. A model in a clip target or a
+// capture at another size takes that target's aspect, the way raylib's
+// BeginMode3D takes the bound framebuffer's.
 inline float screen_w() {
+  const auto &pass = graphics::metal_detail::g_active_pass;
+  if (pass.valid && pass.logical_w > 0.f)
+    return pass.logical_w;
   const float dpi = sapp_dpi_scale();
   const float w = static_cast<float>(sapp_width()) / (dpi > 0 ? dpi : 1.f);
   return w > 0 ? w : static_cast<float>(graphics::get_render_width());
 }
 inline float screen_h() {
+  const auto &pass = graphics::metal_detail::g_active_pass;
+  if (pass.valid && pass.logical_h > 0.f)
+    return pass.logical_h;
   const float dpi = sapp_dpi_scale();
   const float h = static_cast<float>(sapp_height()) / (dpi > 0 ? dpi : 1.f);
   return h > 0 ? h : static_cast<float>(graphics::get_render_height());
@@ -64,10 +73,12 @@ inline void begin_3d(Camera3D &cam) {
 }
 
 inline void end_3d() {
+  detail_lowlevel::sync_end_3d();
   sgl_matrix_mode_modelview();
   sgl_pop_matrix();
   sgl_matrix_mode_projection();
   sgl_pop_matrix();
+  sgl_matrix_mode_modelview();
 }
 
 inline void draw_cube(Vector3Type pos, float w, float h, float d, Color c) {

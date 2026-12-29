@@ -11,15 +11,52 @@
 
 namespace afterhours {
 
+namespace detail_3d {
+// BeginMode3D pushes the projection but loads the modelview outright, and
+// EndMode3D identities it. A model drawn from a custom draw would lose
+// the clip detour, world camera, or UI matrix for everything after it.
+struct Saved2D {
+  MatrixType modelview;
+  std::vector<MatrixType> transforms;
+  bool shader = false;
+};
+inline std::vector<Saved2D> &saved_modelviews() {
+  static std::vector<Saved2D> saved;
+  return saved;
+}
+} // namespace detail_3d
+
 inline void begin_3d(Camera3D &cam) {
-  const float aspect = raylib::GetScreenHeight() > 0
-                           ? static_cast<float>(raylib::GetScreenWidth()) /
-                                 static_cast<float>(raylib::GetScreenHeight())
+  // The bound target, not the screen: BeginMode3D takes its aspect from
+  // the framebuffer, and the shadow state has to agree with it.
+  const float aspect = raylib::GetRenderHeight() > 0
+                           ? static_cast<float>(raylib::GetRenderWidth()) /
+                                 static_cast<float>(raylib::GetRenderHeight())
                            : 1.f;
   detail_lowlevel::sync_begin_3d(cam, aspect);
+  // rlgl would apply a UI matrix to every immediate 3D vertex on the CPU,
+  // and a projective or element shader would shade the model as UI. The
+  // 3D camera owns this pass; the 2D state comes back at the end.
+  detail_3d::Saved2D saved{raylib::rlGetMatrixModelview(),
+                            raylib_transform_detail::suspend(),
+                            !graphics::shader_mode_stack().empty()};
+  if (saved.shader)
+    raylib::EndShaderMode();
+  detail_3d::saved_modelviews().push_back(std::move(saved));
   raylib::BeginMode3D(cam);
 }
-inline void end_3d() { raylib::EndMode3D(); }
+inline void end_3d() {
+  raylib::EndMode3D();
+  detail_lowlevel::sync_end_3d();
+  if (detail_3d::saved_modelviews().empty())
+    return;
+  auto saved = std::move(detail_3d::saved_modelviews().back());
+  detail_3d::saved_modelviews().pop_back();
+  raylib::rlSetMatrixModelview(saved.modelview);
+  raylib_transform_detail::restore(std::move(saved.transforms));
+  if (saved.shader && !graphics::shader_mode_stack().empty())
+    raylib::BeginShaderMode(graphics::shader_mode_stack().back());
+}
 
 inline void draw_cube(raylib::Vector3 pos, float w, float h, float d,
                       Color c) {

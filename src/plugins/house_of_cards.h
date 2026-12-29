@@ -246,7 +246,7 @@ inline Baked bake(const ModelType &model, int grid = 16, int tile = 64) {
   out.normal = raylib::GenImageColor(m.grid * tile, m.grid * tile,
                                      {128, 255, 128, 255});
 
-  raylib::RenderTexture2D rt = raylib::LoadRenderTexture(tile, tile);
+  raylib::RenderTexture2D rt = load_render_texture(tile, tile);
   raylib::Shader depth_shader = graphics::load_shader_from_memory_named(
       "afterhours.house_of_cards_depth", DEPTH_VS, DEPTH_FS);
   raylib::Shader normal_shader = graphics::load_shader_from_memory_named(
@@ -277,12 +277,14 @@ inline Baked bake(const ModelType &model, int grid = 16, int tile = 64) {
           saved[static_cast<size_t>(i)] = model.materials[i].shader;
           model.materials[i].shader = *shader;
         }
-      raylib::BeginTextureMode(rt);
-      raylib::ClearBackground({0, 0, 0, 0});
-      raylib::BeginMode3D(cam);
-      raylib::DrawModel(model, {0, 0, 0}, 1.f, raylib::WHITE);
-      raylib::EndMode3D();
-      raylib::EndTextureMode();
+      SuspendedScissor scissor;
+      if (begin_texture_mode(rt)) {
+        raylib::ClearBackground({0, 0, 0, 0});
+        begin_3d(cam);
+        raylib::DrawModel(model, {0, 0, 0}, 1.f, raylib::WHITE);
+        end_3d();
+        end_texture_mode();
+      }
       if (shader)
         for (int i = 0; i < model.materialCount; i++)
           model.materials[i].shader = saved[static_cast<size_t>(i)];

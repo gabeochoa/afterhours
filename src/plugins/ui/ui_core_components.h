@@ -114,6 +114,7 @@ struct UIComponent : BaseComponent {
   bool skip_when_tabbing = false;
   std::optional<float> focus_ring_offset;
   std::optional<float> focus_ring_thickness;
+  std::optional<FocusRingStyle> focus_ring_style;
 
   // Absolute position in pixels, set from with_absolute_position(x, y)
   // during component init. Used by autolayout to set computed_rel for
@@ -626,7 +627,16 @@ struct HasThemeSnapshot : BaseComponent {
   Theme theme;
 };
 
-struct HasCheckboxMark : BaseComponent {};
+// A drawn check: how heavy its strokes are, and how much of its path is
+// drawn by arc length. Progress is 1 unless a widget-motion track is
+// drawing the mark in or out, which keeps the renderer free of animation
+// types; the style defaults are the strokes both renderers always drew.
+struct HasCheckboxMark : BaseComponent {
+  float size_fraction = 0.5f;
+  std::optional<float> thickness;
+  std::optional<Color> color;
+  float progress = 1.f;
+};
 
 struct HasLabel : BaseComponent {
   TextAlignment alignment = TextAlignment::None;

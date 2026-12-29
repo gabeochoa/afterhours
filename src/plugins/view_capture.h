@@ -6,11 +6,8 @@
 // script wants one e2e view in a file. Screenshots only capture the window
 // at window size, which is none of those.
 //
-// Call between frames. Beginning a texture mode detaches whatever target
-// was bound and ending it does not put that target back, on raylib or in
-// this library, so a capture in the middle of a frame would lose the rest
-// of the frame. That is stated rather than papered over with a stack the
-// backends do not have.
+// It can run mid-frame: texture modes nest on both GPU backends, and the
+// capture suspends the caller's scissor while it draws into its own target.
 
 #include "../capture_async.h"
 #include "../image.h"
@@ -46,6 +43,7 @@ inline std::optional<Image> capture_view(int width, int height,
   target.ensure(width, height);
   if (!target.valid()) return std::nullopt;
   {
+    SuspendedScissor scissor;
     RenderTarget::Scope scope(target);
     graphics::clear_background(clear);
     draw();

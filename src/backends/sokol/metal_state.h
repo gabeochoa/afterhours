@@ -2,6 +2,7 @@
 
 #include "../../config.h"
 #include "../../frame_loop.h"
+#include "../../transform2d.h"
 
 #ifdef AFTER_HOURS_SOKOL
 
@@ -123,6 +124,27 @@ struct PendingDirectDraw {
 };
 inline std::vector<PendingDirectDraw> g_pending_direct_draws;
 
+// The 2D modelview sokol_gl is holding, as the one Transform2D. sokol_gl
+// won't say what matrix it has, and a direct shader quad has to land
+// where its neighbouring sokol_gl draws land -- under a camera, a UI
+// matrix, a rotation, or a detour's origin and scale. Every 2D push in
+// this backend records itself here; texture frames save and restore the
+// stack beside the modelview push they already make.
+inline std::vector<Transform2D> g_direct_transforms;
+inline void push_direct_transform(const Transform2D &t) {
+  g_direct_transforms.push_back(g_direct_transforms.empty()
+                                    ? t
+                                    : g_direct_transforms.back() * t);
+}
+inline void pop_direct_transform() {
+  if (!g_direct_transforms.empty())
+    g_direct_transforms.pop_back();
+}
+inline Transform2D direct_transform() {
+  return g_direct_transforms.empty() ? Transform2D{}
+                                     : g_direct_transforms.back();
+}
+
 struct BlurPipelineState {
   sg_pipeline pip{};
   sg_shader shader{};
@@ -130,6 +152,7 @@ struct BlurPipelineState {
   bool failed = false;
 };
 inline BlurPipelineState g_blur_pipeline;
+inline BlurPipelineState g_color_pipeline;
 
 } // namespace afterhours::graphics::metal_detail
 

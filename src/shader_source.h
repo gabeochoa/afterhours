@@ -62,10 +62,10 @@
 // so. One sampler field is the sampled texture, not bytes in the block.
 //
 // Drawing is draw_shader_rect() / draw_shader_texture() in
-// drawing_helpers.h, in pass coordinates: a camera or a push_rotation()
-// transform does not move a shader quad, because sokol_gl will not say what
-// matrix it is holding. begin_shader_mode() plus draw_rectangle() draws the
-// same quad, which is how the raylib spelling of this already read.
+// drawing_helpers.h. Sokol records its 2D modelview beside sokol_gl, so a
+// camera, UI matrix, rotation, or clip detour moves the quad the same way
+// it moves neighbouring draws. begin_shader_mode() plus draw_rectangle()
+// draws the same quad, which is how the raylib spelling already read.
 
 #include <cstddef>
 #include <cstdint>

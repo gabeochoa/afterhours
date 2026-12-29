@@ -5,6 +5,7 @@
 // widget used to invoke them unchecked, throwing std::bad_function_call
 // mid-frame. It must log an error once and render nothing instead.
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -134,4 +135,100 @@ TEST(tree_view_render_row_builds_each_visible_row) {
   }
 }
 
+
+// A row is the same entity wherever the tree puts it, and the chevron turns
+// instead of swapping glyphs.
+TEST(tree_rows_keep_identity_and_the_chevron_turns) {
+  ImmTestHarness h;
+  h.context().dt = 0.03f;
+  std::vector<TreeNode<std::string>> roots = {
+      {"src", {{"main.cpp", {}, true}, {"util.h", {}, true}}, false},
+      {"docs", {{"guide.md", {}, true}}, false},
+      {"README", {}, true}};
+  TreeViewConfig<std::string> cfg;
+  cfg.get_id = [](const std::string &s) { return s; };
+  cfg.get_label = [](const std::string &s) { return s; };
+  cfg.animate_chevron = true;
+  std::map<std::string, EntityID> row_for;
+  std::map<std::string, float> angle_for;
+  cfg.render_row = [&](Entity &row, const std::string &name,
+                       const TreeRowInfo &info) {
+    row_for[name] = row.id;
+    angle_for[name] = info.chevron_degrees;
+    div(h.context(), mk(row, 0),
+        ComponentConfig{}
+            .with_size(ComponentSize{expand(), percent(1.f)})
+            .with_label(name));
+  };
+  auto frame = [&] { return tree_view(h.context(), mk(h.root(), 0), roots, cfg); };
+  auto &state = frame().ent().get<HasTreeViewState>();
+  h.layout_only();
+  const EntityID docs = row_for["docs"], readme = row_for["README"];
+  CHECK_APPROX(angle_for["src"], 0.f);
+
+  state.expanded_nodes.insert("src");
+  h.begin_frame();
+  frame();
+  h.layout_only();
+  // Two rows appeared above them; they are still themselves.
+  CHECK(row_for["docs"] == docs);
+  CHECK(row_for["README"] == readme);
+  CHECK(row_for.count("main.cpp") && row_for["main.cpp"] != docs);
+  CHECK(angle_for["src"] > 5.f && angle_for["src"] < 85.f);
+  for (int i = 0; i < 10; i++) {
+    h.begin_frame();
+    frame();
+    h.layout_only();
+  }
+  CHECK_APPROX(angle_for["src"], 90.f);
+
+  // Inserting a root above everything does not renumber the tree either.
+  roots.insert(roots.begin(), {"assets", {}, true});
+  h.begin_frame();
+  frame();
+  h.layout_only();
+  CHECK(row_for["docs"] == docs && row_for["README"] == readme);
+}
+
+TEST(tree_chevron_is_a_glyph_until_asked_and_lands_when_reduced) {
+  ImmTestHarness h;
+  const std::vector<TreeNode<std::string>> roots = {
+      {"src", {{"main.cpp", {}, true}}, false}};
+  TreeViewConfig<std::string> cfg;
+  cfg.get_id = [](const std::string &s) { return s; };
+  cfg.get_label = [](const std::string &s) { return s; };
+  auto frame = [&] { return tree_view(h.context(), mk(h.root(), 0), roots, cfg); };
+  frame();
+  h.layout_only();
+  CHECK(h.find("tree_chevron") == nullptr);
+  auto *label = h.find("tree_row_label");
+  CHECK(label != nullptr);
+  if (label)
+    CHECK(UICollectionHolder::getEntityForID(label->id)
+              ->get<HasLabel>()
+              .label.rfind("> ", 0) == 0);
+
+  cfg.animate_chevron = true;
+  motion::set_reduced(true);
+  h.begin_frame();
+  auto &state = frame().ent().get<HasTreeViewState>();
+  h.layout_only();
+  state.expanded_nodes.insert("src");
+  h.context().dt = 0.016f;
+  h.begin_frame();
+  frame();
+  h.layout_only();
+  motion::set_reduced(false);
+  CHECK(h.find("tree_chevron") != nullptr);
+  auto *row = h.find("tree_row");
+  CHECK(row != nullptr);
+  if (row) {
+    auto ent = UICollectionHolder::getEntityForID(row->id);
+    CHECK(ent->has<HasTreeChevronState>());
+    if (ent->has<HasTreeChevronState>())
+      CHECK_APPROX(ent->get<HasTreeChevronState>().angle.value(), 90.f);
+  }
+}
+
 int main() { return ui_test::run_registered_tests("tree_view tests"); }
+

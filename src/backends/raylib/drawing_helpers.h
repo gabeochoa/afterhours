@@ -5,7 +5,11 @@
 // glFinish: the GL headers differ per platform, this signature doesn't.
 extern "C" void glClear(unsigned int mask);
 
+#include "../../arc_segments.h"
 #include "../../blend.h"
+#include "../../draw_transform.h"
+#include "../../rounded_rect.h"
+#include "../../texture_sampling.h"
 
 #include <bitset>
 #include <algorithm>
@@ -33,10 +37,67 @@ namespace raylib {
 #include "../../render_capture.h"
 #include "../../developer.h"
 #include "../../graphics.h"
+#include "texture_mode.h"
 #include "../../render_counters.h"
 #include "../../plugins/color.h"
 #include "../../plugins/texture_manager.h"
 #include "font_helper.h"
+
+namespace afterhours::raylib_transform_detail {
+// How many modelview pushes the library has up. rlgl won't say, and a 3D
+// pass or a new target has to suspend exactly those transforms and put
+// the stack back, not guess at one matrix.
+inline int &depth() {
+  static int value = 0;
+  return value;
+}
+inline void push() {
+  raylib::rlMatrixMode(RL_MODELVIEW);
+  raylib::rlPushMatrix();
+  ++depth();
+}
+inline void pop() {
+  // No matrix mode call: rlgl's current matrix is the transform while a
+  // push is up, and naming the modelview would pop the stack into that.
+  raylib::rlPopMatrix();
+  if (depth() > 0)
+    --depth();
+}
+inline std::vector<MatrixType> suspend() {
+  std::vector<MatrixType> saved;
+  while (depth() > 0) {
+    saved.push_back(raylib::rlGetMatrixTransform());
+    pop();
+  }
+  return saved;
+}
+inline void restore(std::vector<MatrixType> saved) {
+  for (auto it = saved.rbegin(); it != saved.rend(); ++it) {
+    push();
+    detail_lowlevel::backend_load_matrix(*it);
+  }
+}
+} // namespace afterhours::raylib_transform_detail
+
+namespace afterhours::raylib_batch_detail {
+inline bool install_flush() {
+  batch_flush_hook() = [] { raylib::rlDrawRenderBatchActive(); };
+  modelview_get_hook() = [] { return raylib::rlGetMatrixModelview(); };
+  modelview_set_hook() = [](MatrixType m) {
+    raylib::rlMatrixMode(RL_MODELVIEW);
+    detail_lowlevel::backend_load_matrix(m);
+  };
+  modelview_compose_hook() = [](MatrixType outer, MatrixType inner) {
+    return matrix_multiply(inner, outer);
+  };
+  transform_suspend_hook() = [] { return raylib_transform_detail::suspend(); };
+  transform_restore_hook() = [](std::vector<MatrixType> saved) {
+    raylib_transform_detail::restore(std::move(saved));
+  };
+  return true;
+}
+inline bool flush_installed = install_flush();
+} // namespace afterhours::raylib_batch_detail
 
 namespace raylib {
 #define SMOOTH_CIRCLE_ERROR_RATE 0.5f
@@ -373,6 +434,10 @@ inline void draw_rectangle_gradient_ex(const RectangleType rect, const Color tl,
   raylib::DrawRectangleGradientEx(rect, tl, bl, tr, br);
 }
 
+// Raylib takes no count here and its gradient fan is fixed, so a big gradient
+// disc keeps raylib's rim while the filled disc under it gets the shared one.
+// Sokol moves both together. Closing this means emitting the fan ourselves,
+// which is more than #78 asked for.
 inline void draw_circle_gradient(int centerX, int centerY, float radius,
                                  Color inner, Color outer) {
 #if RAYLIB_VERSION_MAJOR >= 6
@@ -389,7 +454,9 @@ inline void draw_circle_gradient(int centerX, int centerY, float radius,
 // The rectangle rotates around its center
 inline void draw_rectangle_rounded_rotated(
     const RectangleType rect, const float roundness, const int segments,
-    const Color color, const std::bitset<4> corners, const float rotation) {
+    const Color color,
+    const std::bitset<4> corners = std::bitset<4>().set(),
+    const float rotation = 0.f) {
   // Skip rotation if angle is effectively zero
   if (std::abs(rotation) < 0.001f) {
     draw_rectangle_rounded(rect, roundness, segments, color, corners);
@@ -405,14 +472,14 @@ inline void draw_rectangle_rounded_rotated(
                                 rect.width, rect.height};
 
   // Apply transformation: translate to center, rotate, then draw
-  raylib::rlPushMatrix();
+  raylib_transform_detail::push();
   raylib::rlTranslatef(centerX, centerY, 0.0f);
   raylib::rlRotatef(rotation, 0.0f, 0.0f, 1.0f);
 
   // Draw the rectangle at origin (now rotated)
   draw_rectangle_rounded(centeredRect, roundness, segments, color, corners);
 
-  raylib::rlPopMatrix();
+  raylib_transform_detail::pop();
 }
 
 // Draw a 9-slice (NPatch) texture stretched to fill a rectangle
@@ -433,9 +500,18 @@ inline void draw_texture_npatch(const raylib::Texture2D texture,
 }
 
 // Draw a ring segment (arc with thickness)
+//
+// Raylib reads segments < 4 as "you pick" and then picks badly: its heuristic
+// halves its own answer, landing on 15 chords for a full ring at r=100 and
+// 31 at r=400. Passing an explicit count is the way out, since raylib honours
+// one. Sokol shares arc::segments_for_sweep, so the two backends put the rim
+// in the same place. An explicit count still means exactly that count.
 inline void draw_ring_segment(float centerX, float centerY, float innerRadius,
                               float outerRadius, float startAngle,
                               float endAngle, int segments, Color color) {
+  if (segments < 4)
+    segments = arc::segments_for_sweep(std::max(innerRadius, outerRadius),
+                                       endAngle - startAngle);
   raylib::DrawRing(raylib::Vector2{centerX, centerY}, innerRadius, outerRadius,
                    startAngle, endAngle, segments, color);
 }
@@ -443,8 +519,8 @@ inline void draw_ring_segment(float centerX, float centerY, float innerRadius,
 // Draw a full ring (circle with hole)
 inline void draw_ring(float centerX, float centerY, float innerRadius,
                       float outerRadius, int segments, Color color) {
-  raylib::DrawRing(raylib::Vector2{centerX, centerY}, innerRadius, outerRadius,
-                   0.0f, 360.0f, segments, color);
+  draw_ring_segment(centerX, centerY, innerRadius, outerRadius, 0.0f, 360.0f,
+                    segments, color);
 }
 
 // Draw a ring outline (inner + outer arcs with end caps)
@@ -455,6 +531,9 @@ inline void draw_ring_lines(float centerX, float centerY, float innerRadius,
                   RectangleType{centerX - outerRadius, centerY - outerRadius,
                                 2 * outerRadius, 2 * outerRadius},
                   color, "");
+  if (segments < 4)
+    segments = arc::segments_for_sweep(std::max(innerRadius, outerRadius),
+                                       endAngle - startAngle);
   raylib::DrawRingLines(raylib::Vector2{centerX, centerY}, innerRadius,
                         outerRadius, startAngle, endAngle, segments, color);
 }
@@ -648,7 +727,7 @@ inline bool draw_quad(graphics::ShaderType &shader, RectangleType rect,
       !(rect.height > 0.f))
     return false;
   capture::record("shader_rect", rect, tint);
-  raylib::BeginShaderMode(shader);
+  graphics::begin_shader_mode(shader);
   // The shapes texture when nothing is sampled, as draw_quad does: bare
   // vertices sample whatever the last draw bound.
   raylib::rlSetTexture(texture_id ? texture_id
@@ -665,7 +744,7 @@ inline bool draw_quad(graphics::ShaderType &shader, RectangleType rect,
   }
   raylib::rlEnd();
   raylib::rlSetTexture(0);
-  raylib::EndShaderMode();
+  graphics::end_shader_mode();
   return true;
 }
 } // namespace raylib_shader_detail
@@ -688,18 +767,77 @@ inline bool draw_shader_texture(graphics::ShaderType &shader, TextureType tex,
       src.width / static_cast<float>(tex.width),
       src.height / static_cast<float>(tex.height), tint, tex.id);
 }
+// A texture mode can be left and returned to from anywhere here.
+inline bool offscreen_detour_available() { return true; }
+inline float current_target_scale();
 
 inline void begin_scissor_mode(int x, int y, int width, int height) {
-  const int s = graphics::render_scale();
-  raylib::BeginScissorMode(x * s, y * s, width * s, height * s);
+  draw_transform_detail::scissor() = std::array<int, 4>{x, y, width, height};
+  const auto transform = draw_transform_detail::current();
+  const float s = current_target_scale();
+  if (!transform.active) {
+    // A world camera, if one is up. Inside a detour the target's own
+    // transform is the whole story, so the camera must not also apply.
+    const auto t = graphics::detail::scissor_transform();
+    const float x0 = (x * t.scale + t.translate_x) * s;
+    const float y0 = (y * t.scale + t.translate_y) * s;
+    const float x1 = ((x + width) * t.scale + t.translate_x) * s;
+    const float y1 = ((y + height) * t.scale + t.translate_y) * s;
+    raylib::BeginScissorMode(static_cast<int>(std::floor(std::min(x0, x1))),
+                             static_cast<int>(std::floor(std::min(y0, y1))),
+                             static_cast<int>(std::ceil(std::abs(x1 - x0))),
+                             static_cast<int>(std::ceil(std::abs(y1 - y0))));
+    return;
+  }
+  raylib::BeginScissorMode(
+      static_cast<int>(std::floor((x + transform.x) * s)),
+      static_cast<int>(std::floor((y + transform.y) * s)),
+      static_cast<int>(std::ceil(width * s)),
+      static_cast<int>(std::ceil(height * s)));
+}
+
+inline void push_draw_transform(float scale, float x, float y) {
+  draw_transform_detail::stack().push_back({scale, x, y, true});
+  // A camera, which sets the modelview outright. The texture stack saved
+  // whatever surrounded this target and restores it on the way out.
+  raylib::BeginMode2D(raylib::Camera2D{
+      {x * scale, y * scale}, {0.f, 0.f}, 0.f, scale});
+}
+inline void pop_draw_transform() {
+  if (!draw_transform_detail::stack().empty())
+    draw_transform_detail::stack().pop_back();
+  raylib::EndMode2D();
+}
+// The texture-mode stack saves and restores the exact modelview, so a
+// detour doesn't have to reconstruct the camera or matrix around it.
+inline void resume_draw_transform() {}
+inline float current_target_scale() {
+  const auto transform = draw_transform_detail::current();
+  if (transform.active)
+    return transform.scale;
+  const auto &stack = texture_mode_stack();
+  if (!stack.empty() && stack.back().rt) {
+    const auto &frame = stack.back();
+    // An ordinary render texture is drawn in its own pixels even while
+    // the frame around it is supersampled; only a target that declared
+    // a logical size has a scale.
+    return frame.logical_width > 0
+               ? static_cast<float>(frame.rt->texture.width) /
+                     static_cast<float>(frame.logical_width)
+               : 1.f;
+  }
+  return static_cast<float>(graphics::render_scale());
 }
 
 // End scissor mode (stop clipping)
-inline void end_scissor_mode() { raylib::EndScissorMode(); }
+inline void end_scissor_mode() {
+  draw_transform_detail::scissor().reset();
+  raylib::EndScissorMode();
+}
 
 // Push rotation transform
 inline void push_rotation(float centerX, float centerY, float rotation) {
-  raylib::rlPushMatrix();
+  raylib_transform_detail::push();
   if (std::abs(rotation) >= 0.001f) {
     raylib::rlTranslatef(centerX, centerY, 0.0f);
     raylib::rlRotatef(rotation, 0.0f, 0.0f, 1.0f);
@@ -708,7 +846,172 @@ inline void push_rotation(float centerX, float centerY, float rotation) {
 }
 
 // Pop rotation transform
-inline void pop_rotation() { raylib::rlPopMatrix(); }
+inline void pop_rotation() { raylib_transform_detail::pop(); }
+
+namespace detail {
+inline void push_world_transform(Vector2Type offset, Vector2Type target,
+                                 float zoom) {
+  raylib_transform_detail::push();
+  raylib::rlTranslatef(offset.x, offset.y, 0.f);
+  raylib::rlScalef(zoom, zoom, 1.f);
+  raylib::rlTranslatef(-target.x, -target.y, 0.f);
+}
+inline void pop_world_transform() { raylib_transform_detail::pop(); }
+} // namespace detail
+// Push a whole 2D transform, with up to four clip masks in layout space.
+//
+// rlgl applies its matrix on the CPU while it batches. That's exact for
+// anything affine and keeps a caller's own shader working underneath, so
+// scale, rotation and skew go that way. It can't do perspective at all:
+// the CPU path drops w instead of dividing by it, which I measured
+// before writing this -- a card turned 60 degrees came out sheared at
+// full width rather than foreshortened. Projective work and clip masks
+// therefore run through a small shader, where the GPU divides and the
+// fragment stage can feather an edge the scissor never could.
+//
+// The cost is honest: that shader replaces a caller's own for as long as
+// it's up, and each push flushes the batch. Affine pushes inside it (a
+// skewed label in a flipped card) still go to the CPU matrix, which
+// composes correctly because the vertices are skewed before the shader
+// projects them.
+namespace detail_transform_shader {
+struct Level {
+  bool shader = false;
+  Transform2D transform;
+  std::vector<ClipMask> clips;
+};
+inline std::vector<Level> &levels() {
+  static std::vector<Level> v;
+  return v;
+}
+inline graphics::ShaderType *program() {
+  static graphics::ShaderType shader = [] {
+    const char *vs = R"(#version 330
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+in vec4 vertexColor;
+uniform mat4 mvp;
+uniform mat4 uiTransform;
+out vec2 fragTexCoord;
+out vec4 fragColor;
+out vec2 fragLocal;
+void main() {
+  fragTexCoord = vertexTexCoord;
+  fragColor = vertexColor;
+  // Interpolated with perspective correction, so this is the exact
+  // layout position of the fragment and not an approximation of it.
+  fragLocal = vertexPosition.xy;
+  vec4 p = uiTransform * vec4(vertexPosition, 1.0);
+  gl_Position = mvp * vec4(p.xy, 0.0, p.w);
+})";
+    const char *fs = R"(#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+in vec2 fragLocal;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+uniform int uiClipCount;
+uniform vec4 uiClip[4];
+uniform float uiFeather[4];
+out vec4 finalColor;
+void main() {
+  vec4 color = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
+  for (int i = 0; i < uiClipCount; i++) {
+    vec2 lo = uiClip[i].xy;
+    vec2 hi = lo + uiClip[i].zw;
+    vec2 d = min(fragLocal - lo, hi - fragLocal);
+    float inside = min(d.x, d.y);
+    float feather = uiFeather[i];
+    color.a *= feather > 0.0 ? clamp(inside / feather, 0.0, 1.0)
+                             : step(0.0, inside);
+  }
+  if (color.a <= 0.0) discard;
+  finalColor = color;
+})";
+    return graphics::load_shader_from_memory_named("afterhours.ui_transform",
+                                                   vs, fs);
+  }();
+  return graphics::is_shader_valid(shader) ? &shader : nullptr;
+}
+inline void apply(const Level &level, bool begin = true) {
+  graphics::ShaderType *shader = program();
+  if (!shader)
+    return;
+  if (begin)
+    graphics::begin_shader_mode(*shader);
+  graphics::set_shader_value_matrix(
+      *shader, graphics::get_shader_location(*shader, "uiTransform"),
+      level.transform.to_matrix());
+  const int count = static_cast<int>(std::min<size_t>(level.clips.size(), 4));
+  graphics::set_shader_value(*shader,
+                             graphics::get_shader_location(*shader, "uiClipCount"),
+                             &count, graphics::SHADER_UNIFORM_INT);
+  if (count > 0) {
+    float rects[16]{};
+    float feathers[4]{};
+    for (int i = 0; i < count; ++i) {
+      rects[i * 4] = level.clips[i].rect.x;
+      rects[i * 4 + 1] = level.clips[i].rect.y;
+      rects[i * 4 + 2] = level.clips[i].rect.width;
+      rects[i * 4 + 3] = level.clips[i].rect.height;
+      feathers[i] = level.clips[i].feather;
+    }
+    graphics::set_shader_value_v(
+        *shader, graphics::get_shader_location(*shader, "uiClip"), rects,
+        graphics::SHADER_UNIFORM_VEC4, count);
+    graphics::set_shader_value_v(
+        *shader, graphics::get_shader_location(*shader, "uiFeather"), feathers,
+        graphics::SHADER_UNIFORM_FLOAT, count);
+  }
+}
+} // namespace detail_transform_shader
+
+inline bool clip_masks_supported() { return true; }
+
+inline void push_transform(const Transform2D &t,
+                           std::span<const ClipMask> clips = {}) {
+  detail_transform::push(t);
+  auto &levels = detail_transform_shader::levels();
+  const bool shader =
+      (!t.is_affine() || !clips.empty()) &&
+      detail_transform_shader::program() != nullptr;
+  levels.push_back({shader, t, {clips.begin(), clips.end()}});
+  if (shader) {
+    detail_transform_shader::apply(levels.back());
+    return;
+  }
+  raylib_transform_detail::push();
+  const MatrixType m = t.to_matrix();
+  const float matf[16] = {m.m0, m.m1, m.m2,  m.m3,  m.m4,  m.m5,
+                          m.m6, m.m7, m.m8,  m.m9,  m.m10, m.m11,
+                          m.m12, m.m13, m.m14, m.m15};
+  raylib::rlMultMatrixf(matf);
+}
+inline void pop_transform() {
+  detail_transform::pop();
+  auto &levels = detail_transform_shader::levels();
+  if (levels.empty())
+    return;
+  const bool shader = levels.back().shader;
+  levels.pop_back();
+  if (!shader) {
+    raylib_transform_detail::pop();
+    return;
+  }
+  graphics::end_shader_mode();
+  // The shader stack put the outer program back. When that program is
+  // this transform shader, its uniforms still hold the inner level, so
+  // restore those without beginning it a second time. An affine level
+  // between shader levels doesn't change the program in force.
+  const auto &shaders = graphics::shader_mode_stack();
+  const auto *program = detail_transform_shader::program();
+  if (program && !shaders.empty() && shaders.back().id == program->id)
+    for (auto it = levels.rbegin(); it != levels.rend(); ++it)
+      if (it->shader) {
+        detail_transform_shader::apply(*it, false);
+        break;
+      }
+}
 
 // Line drawing primitives
 inline void draw_line(int x1, int y1, int x2, int y2, Color color) {
@@ -739,19 +1042,58 @@ inline RectangleType get_collision_rec(RectangleType a, RectangleType b) {
 }
 
 // Circle drawing primitives
-inline void draw_circle(int centerX, int centerY, float radius, Color color) {
-  raylib::DrawCircle(centerX, centerY, radius, color);
-}
-
+//
+// Raylib's own disc isn't radius-adaptive either, and it takes no count to
+// argue with: checked in 5.5, DrawCircle and DrawCircleV both call
+// DrawCircleSector(center, radius, 0, 360, 36, color), DrawCircleLinesV
+// steps 10 degrees at a time for the same 36, and DrawCircleGradient and
+// DrawEllipse are fixed too. So the filled disc goes through DrawCircleSector
+// directly, which is the call DrawCircleV was making anyway, with the shared
+// count in place of the 36. That drops small discs from 36 chords to sokol's
+// 32 -- a quarter of a pixel of sagitta doesn't arrive until r=52, so nothing
+// visible moves, and the backends finally agree. The outline has no such
+// escape: DrawCircleSectorLines draws the two radii unconditionally, so a
+// full turn through it would leave a line from the centre to the rim. Ours
+// emits the chords itself, as line pairs, since rlBegin has no strip.
 inline void draw_circle_v(Vector2Type center, float radius, Color color) {
   capture::record("circle", RectangleType{center.x - radius, center.y - radius, 2 * radius, 2 * radius}, color, "");
-  raylib::DrawCircleV(center, radius, color);
+  raylib::DrawCircleSector(center, radius, 0.0f, 360.0f,
+                           arc::segments_for_radius(radius), color);
 }
 
-inline void draw_circle_lines(int centerX, int centerY, float radius,
-                              Color color) {
-  raylib::DrawCircleLines(centerX, centerY, radius, color);
+inline void draw_circle(int centerX, int centerY, float radius, Color color) {
+  raylib::DrawCircleSector(
+      raylib::Vector2{static_cast<float>(centerX),
+                      static_cast<float>(centerY)},
+      radius, 0.0f, 360.0f, arc::segments_for_radius(radius), color);
 }
+
+namespace detail_arc {
+inline void circle_lines(Vector2Type center, float radius, Color color) {
+  const int segments = arc::segments_for_radius(radius);
+  // Shapes texture bound explicitly: bare rlBegin vertices otherwise sample
+  // whatever the last draw left bound.
+  const raylib::Texture2D shapes = raylib::GetShapesTexture();
+  const raylib::Rectangle rec = raylib::GetShapesTextureRectangle();
+  const float u = (rec.x + rec.width * 0.5f) / static_cast<float>(shapes.width);
+  const float v =
+      (rec.y + rec.height * 0.5f) / static_cast<float>(shapes.height);
+  raylib::rlSetTexture(shapes.id);
+  raylib::rlBegin(RL_LINES);
+  raylib::rlColor4ub(color.r, color.g, color.b, color.a);
+  for (int i = 0; i < segments; i++) {
+    for (const int j : {i, i + 1}) {
+      const float a =
+          static_cast<float>(j) * 2.0f * PI / static_cast<float>(segments);
+      raylib::rlTexCoord2f(u, v);
+      raylib::rlVertex2f(center.x + radius * std::cos(a),
+                         center.y + radius * std::sin(a));
+    }
+  }
+  raylib::rlEnd();
+  raylib::rlSetTexture(0);
+}
+} // namespace detail_arc
 
 inline void draw_circle_lines_v(Vector2Type center, float radius,
                                 Color color) {
@@ -759,24 +1101,50 @@ inline void draw_circle_lines_v(Vector2Type center, float radius,
                   RectangleType{center.x - radius, center.y - radius,
                                 2 * radius, 2 * radius},
                   color, "");
-  raylib::DrawCircleLinesV(center, radius, color);
+  detail_arc::circle_lines(center, radius, color);
 }
+
+inline void draw_circle_lines(int centerX, int centerY, float radius,
+                              Color color) {
+  detail_arc::circle_lines(
+      Vector2Type{static_cast<float>(centerX), static_cast<float>(centerY)},
+      radius, color);
+}
+
+// Below one chord per quadrant raylib picks for itself, with the same halved
+// heuristic as rings. Substituting ours first keeps a sector and a disc of
+// the same radius on one rim, and leaves an explicit count alone.
+namespace detail_arc {
+inline int sector_segments(float radius, float startAngle, float endAngle,
+                           int segments) {
+  const float sweep = std::abs(endAngle - startAngle);
+  const int min_segments = static_cast<int>(std::ceil(sweep / 90.0f));
+  if (segments >= min_segments)
+    return segments;
+  return std::max(min_segments, arc::segments_for_sweep(radius, sweep));
+}
+} // namespace detail_arc
 
 inline void draw_circle_sector(Vector2Type center, float radius,
                                float startAngle, float endAngle, int segments,
                                Color color) {
-  raylib::DrawCircleSector(center, radius, startAngle, endAngle, segments,
-                           color);
+  raylib::DrawCircleSector(
+      center, radius, startAngle, endAngle,
+      detail_arc::sector_segments(radius, startAngle, endAngle, segments),
+      color);
 }
 
 inline void draw_circle_sector_lines(Vector2Type center, float radius,
                                      float startAngle, float endAngle,
                                      int segments, Color color) {
-  raylib::DrawCircleSectorLines(center, radius, startAngle, endAngle, segments,
-                                color);
+  raylib::DrawCircleSectorLines(
+      center, radius, startAngle, endAngle,
+      detail_arc::sector_segments(radius, startAngle, endAngle, segments),
+      color);
 }
 
-// Ellipse drawing primitives
+// Ellipse drawing primitives. Fixed inside raylib, like the gradient above:
+// no count to pass, so only sokol's ellipses adapt.
 inline void draw_ellipse(int centerX, int centerY, float radiusH, float radiusV,
                          Color color) {
   raylib::DrawEllipse(centerX, centerY, radiusH, radiusV, color);
@@ -900,36 +1268,36 @@ inline void set_mouse_cursor(int cursor_id) {
 }
 
 inline graphics::RenderTextureType load_render_texture(int w, int h) {
+  // LoadRenderTexture binds the framebuffer it made and leaves the
+  // caller's unbound, so a target created in the middle of a frame -- a
+  // clip target, a blur scratch -- took the rest of the batch with it.
+  raylib::rlDrawRenderBatchActive();
   auto rt = raylib::LoadRenderTexture(w, h);
+  if (detail_lowlevel::active_framebuffer_id() != 0)
+    raylib::rlEnableFramebuffer(detail_lowlevel::active_framebuffer_id());
+  else
+    raylib::rlDisableFramebuffer();
   if (rt.id != 0) render_counters::note_create();
   return rt;
 }
 
 inline graphics::RenderTextureType load_render_texture_with_samples(int w, int h, int) {
-  return raylib::LoadRenderTexture(w, h);
+  return load_render_texture(w, h);
 }
 
 inline graphics::RenderTextureType load_msaa_render_texture(int w, int h, int) {
-  return raylib::LoadRenderTexture(w, h);
+  return load_render_texture(w, h);
 }
 
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
-  raylib::UnloadRenderTexture(rt);
+  // A pooled target can outlive shutdown in a static, when there is no GL
+  // context left to delete it from.
+  if (raylib::IsWindowReady() || graphics::is_headless())
+    raylib::UnloadRenderTexture(rt);
+  rt = {};
 }
 
-namespace detail_lowlevel {
-std::uint32_t &active_framebuffer_id();
-} // namespace detail_lowlevel
 
-inline void begin_texture_mode(graphics::RenderTextureType &rt) {
-  detail_lowlevel::active_framebuffer_id() = rt.id;
-  raylib::BeginTextureMode(rt);
-}
-
-inline void end_texture_mode() {
-  detail_lowlevel::active_framebuffer_id() = 0;
-  raylib::EndTextureMode();
-}
 
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &dst, RectangleType src) {
   raylib::rlDrawRenderBatchActive();
@@ -960,30 +1328,342 @@ inline void draw_texture_rec(TextureType tex, RectangleType src,
   raylib::DrawTextureRec(tex, src, pos, tint);
 }
 
-inline std::unordered_map<unsigned int, int> &known_texture_filters() {
-  static std::unordered_map<unsigned int, int> m;
+// Creation options and sampling by texture id: raylib's handle is its
+// own struct, and it won't say what sampling a texture carries either.
+// Erased on unload, since ids are reused. A texture we never set up is
+// point-sampled with one mip level, which is what rlLoadTexture leaves.
+inline std::unordered_map<unsigned int, TextureOptions> &
+known_texture_options() {
+  static std::unordered_map<unsigned int, TextureOptions> m;
+  return m;
+}
+inline std::unordered_map<unsigned int, sampling::State> &
+known_texture_sampling() {
+  static std::unordered_map<unsigned int, sampling::State> m;
   return m;
 }
 
-inline int known_texture_filter(TextureType tex) {
-  const auto &m = known_texture_filters();
+inline sampling::State known_sampling(TextureType tex) {
+  const auto &m = known_texture_sampling();
   const auto it = m.find(tex.id);
-  return it == m.end() ? raylib::TEXTURE_FILTER_POINT : it->second;
+  return it == m.end() ? sampling::State{sampling::FILTER_POINT, 1}
+                       : it->second;
 }
+
+inline int known_texture_filter(TextureType tex) {
+  return known_sampling(tex).filter;
+}
+
+namespace detail_sampling {
+// Put a whole sampling state on a texture, and say what actually landed.
+//
+// Order matters more than it looks. rlTextureParameters resets
+// GL_TEXTURE_MAX_ANISOTROPY to 1 at the top of every call, whatever parameter
+// you came to set, so anisotropy has to go last or the next wrap change takes
+// it away again. SetTextureFilter is no help either: its ANISOTROPIC_4X/8X/16X
+// cases set the anisotropy and leave the min and mag filters exactly as they
+// were, so a point-sampled texture stays point-sampled at 16x.
+//
+// We also can't hand raylib an arbitrary level through SetTextureFilter, since
+// its enum only names 4, 8 and 16. RL_TEXTURE_FILTER_ANISOTROPIC takes the
+// number directly, so that's the call, and rlgl clamps it to the device.
+//
+// A texture with one mip level can't blend between levels or sample a
+// stretched footprint. Generating the chain here is what makes trilinear and
+// anisotropy mean something on this backend, rather than a filter name the GL
+// driver quietly can't honour; sokol builds its chain at load.
+inline sampling::State apply(TextureType &tex, sampling::State wanted,
+                             bool generate_mips = true) {
+  if (tex.id == 0)
+    return wanted;
+  const auto known = known_texture_options().find(tex.id);
+  const bool said_no_mips =
+      known != known_texture_options().end() && !known->second.mipmaps;
+  if (generate_mips && !said_no_mips &&
+      wanted.filter == sampling::FILTER_TRILINEAR && tex.mipmaps <= 1)
+    raylib::GenTextureMipmaps(&tex);
+  if (wanted.filter == sampling::FILTER_TRILINEAR && tex.mipmaps <= 1) {
+    // Mipmaps didn't generate (a 1x1 texture has nowhere to go, and NPOT can
+    // refuse on old GL). Downgrade rather than leave GL_LINEAR_MIPMAP_LINEAR
+    // on an incomplete texture, which samples black.
+    wanted = {sampling::FILTER_BILINEAR, 1};
+  }
+  raylib::SetTextureFilter(tex, wanted.filter);
+  if (wanted.anisotropy > 1)
+    raylib::rlTextureParameters(tex.id, RL_TEXTURE_FILTER_ANISOTROPIC,
+                                wanted.anisotropy);
+  known_texture_sampling()[tex.id] = wanted;
+  if (auto it = known_texture_options().find(tex.id);
+      it != known_texture_options().end()) {
+    it->second.filter = static_cast<TextureFilter>(wanted.filter);
+    it->second.anisotropy = wanted.anisotropy;
+    it->second.mipmaps = tex.mipmaps > 1;
+  }
+  return wanted;
+}
+} // namespace detail_sampling
 
 inline void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
                              Vector2Type origin, float rotation, Color tint,
                              int filter) {
-  const int saved = known_texture_filter(tex);
-  if (filter >= 0 && filter != saved) {
-    raylib::rlDrawRenderBatchActive();
-    raylib::SetTextureFilter(tex, filter);
-    raylib::DrawTexturePro(tex, src, dest, origin, rotation, tint);
-    raylib::rlDrawRenderBatchActive();
-    raylib::SetTextureFilter(tex, saved);
-    return;
+  const sampling::State saved = known_sampling(tex);
+  if (filter >= 0) {
+    // The whole state, not the filter alone: a per-draw trilinear override
+    // shouldn't strip the anisotropy the texture was given, and restoring
+    // only the filter wouldn't put it back either.
+    const sampling::State wanted = sampling::with_filter(saved, filter);
+    if (!(wanted == saved)) {
+      raylib::rlDrawRenderBatchActive();
+      detail_sampling::apply(tex, wanted, /*generate_mips=*/false);
+      raylib::DrawTexturePro(tex, src, dest, origin, rotation, tint);
+      raylib::rlDrawRenderBatchActive();
+      detail_sampling::apply(tex, saved, /*generate_mips=*/false);
+      return;
+    }
   }
   raylib::DrawTexturePro(tex, src, dest, origin, rotation, tint);
+}
+
+namespace raylib_rounded_detail {
+inline bool fan(unsigned int texture_id, RectangleType dest, float u0,
+                float v0, float u1, float v1,
+                const std::vector<Vector2Type> &points, Color tint,
+                const std::vector<Vector2Type> &texture_points = {},
+                std::optional<Vector2Type> centre_texture = std::nullopt) {
+  if (!texture_id || !(dest.width > 0.f) || !(dest.height > 0.f) ||
+      points.size() < 3)
+    return false;
+  const bool mapped = texture_points.size() == points.size();
+  Vector2Type centre{};
+  float signed_area = 0.f;
+  RectangleType drawn{points[0].x, points[0].y, points[0].x, points[0].y};
+  for (size_t i = 0; i < points.size(); ++i) {
+    centre.x += points[i].x / static_cast<float>(points.size());
+    centre.y += points[i].y / static_cast<float>(points.size());
+    drawn.x = std::min(drawn.x, points[i].x);
+    drawn.y = std::min(drawn.y, points[i].y);
+    drawn.width = std::max(drawn.width, points[i].x);
+    drawn.height = std::max(drawn.height, points[i].y);
+    const Vector2Type a = mapped ? texture_points[i] : points[i];
+    const Vector2Type b =
+        mapped ? texture_points[(i + 1) % points.size()]
+               : points[(i + 1) % points.size()];
+    signed_area += a.x * b.y - b.x * a.y;
+  }
+  drawn.width -= drawn.x;
+  drawn.height -= drawn.y;
+  const auto ordered_index = [&](size_t i) {
+    return signed_area >= 0.f ? i : points.size() - 1 - i;
+  };
+  const auto vertex = [&](Vector2Type at, Vector2Type texture_at) {
+    raylib::rlTexCoord2f(
+        u0 + (texture_at.x - dest.x) / dest.width * (u1 - u0),
+        v0 + (texture_at.y - dest.y) / dest.height * (v1 - v0));
+    raylib::rlColor4ub(tint.r, tint.g, tint.b, tint.a);
+    raylib::rlVertex2f(at.x, at.y);
+  };
+  const auto point_vertex = [&](size_t i) {
+    const size_t at = ordered_index(i);
+    vertex(points[at], mapped ? texture_points[at] : points[at]);
+  };
+  capture::record("texture_rounded", drawn, tint);
+  raylib::rlDrawRenderBatchActive();
+  raylib::rlSetTexture(texture_id);
+  // Quads, degenerate: raylib's batch does not carry a texture through
+  // RL_TRIANGLES, and the fan comes out white.
+  raylib::rlBegin(RL_QUADS);
+  raylib::rlColor4ub(tint.r, tint.g, tint.b, tint.a);
+  for (size_t i = 0; i < points.size(); ++i) {
+    // Raylib culls the screen-clockwise order the perimeter walks.
+    vertex(centre, centre_texture.value_or(centre));
+    point_vertex((i + 1) % points.size());
+    point_vertex(i);
+    point_vertex(i);
+  }
+  raylib::rlEnd();
+  raylib::rlDrawRenderBatchActive();
+  raylib::rlSetTexture(0);
+  return true;
+}
+} // namespace raylib_rounded_detail
+
+namespace raylib_rounded_detail {
+inline bool fan(unsigned int texture_id, RectangleType dest, float u0,
+                float v0, float u1, float v1, float radius,
+                std::bitset<4> corners, Color tint, int segments) {
+  return fan(texture_id, dest, u0, v0, u1, v1,
+             rounded_rect::perimeter(dest, radius, corners, segments), tint);
+}
+} // namespace raylib_rounded_detail
+
+inline bool draw_texture_rounded(TextureType tex, RectangleType src,
+                                 RectangleType dest, float radius_px,
+                                 std::bitset<4> corners, Color tint,
+                                 int segments = 12) {
+  if (tex.width <= 0 || tex.height <= 0)
+    return false;
+  return raylib_rounded_detail::fan(
+      tex.id, dest, src.x / tex.width, src.y / tex.height,
+      (src.x + src.width) / tex.width, (src.y + src.height) / tex.height,
+      radius_px, corners, tint, segments);
+}
+
+inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
+                                        RectangleType src, RectangleType dest,
+                                        float radius_px,
+                                        std::bitset<4> corners, Color tint,
+                                        int segments = 12) {
+  if (rt.texture.width <= 0 || rt.texture.height <= 0)
+    return false;
+  // A raylib render texture is bottom-up; src is in the coordinates it was
+  // drawn in, so v runs the other way.
+  return raylib_rounded_detail::fan(
+      rt.texture.id, dest, src.x / rt.texture.width,
+      1.f - src.y / rt.texture.height,
+      (src.x + src.width) / rt.texture.width,
+      1.f - (src.y + src.height) / rt.texture.height, radius_px, corners,
+      tint, segments);
+}
+
+inline bool draw_texture_rounded(TextureType tex, RectangleType src,
+                                 RectangleType dest, CornerShape shape,
+                                 Color tint, int segments = 12) {
+  if (tex.width <= 0 || tex.height <= 0)
+    return false;
+  return raylib_rounded_detail::fan(
+      tex.id, dest, src.x / tex.width, src.y / tex.height,
+      (src.x + src.width) / tex.width, (src.y + src.height) / tex.height,
+      rounded_rect::perimeter(dest, shape, segments), tint);
+}
+
+inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
+                                        RectangleType src, RectangleType dest,
+                                        CornerShape shape, Color tint,
+                                        int segments = 12) {
+  if (rt.texture.width <= 0 || rt.texture.height <= 0)
+    return false;
+  return raylib_rounded_detail::fan(
+      rt.texture.id, dest, src.x / rt.texture.width,
+      1.f - src.y / rt.texture.height,
+      (src.x + src.width) / rt.texture.width,
+      1.f - (src.y + src.height) / rt.texture.height,
+      rounded_rect::perimeter(dest, shape, segments), tint);
+}
+
+inline bool draw_render_texture_polygon(
+    const graphics::RenderTextureType &rt, RectangleType src,
+    RectangleType bounds, const std::vector<Vector2Type> &points, Color tint) {
+  if (rt.texture.width <= 0 || rt.texture.height <= 0)
+    return false;
+  return raylib_rounded_detail::fan(
+      rt.texture.id, bounds, src.x / rt.texture.width,
+      1.f - src.y / rt.texture.height,
+      (src.x + src.width) / rt.texture.width,
+      1.f - (src.y + src.height) / rt.texture.height, points, tint);
+}
+
+// Layout points with separate texture points, for a fan drawn under a
+// matrix and its clip masks while sampling screen-space backdrop pixels.
+inline bool draw_render_texture_polygon(
+    const graphics::RenderTextureType &rt, RectangleType src,
+    RectangleType bounds, const std::vector<Vector2Type> &points,
+    const std::vector<Vector2Type> &texture_points,
+    Vector2Type centre_texture, Color tint) {
+  if (rt.texture.width <= 0 || rt.texture.height <= 0)
+    return false;
+  return raylib_rounded_detail::fan(
+      rt.texture.id, bounds, src.x / rt.texture.width,
+      1.f - src.y / rt.texture.height,
+      (src.x + src.width) / rt.texture.width,
+      1.f - (src.y + src.height) / rt.texture.height, points, tint,
+      texture_points, centre_texture);
+}
+
+// One separable pass, or an exact copy when the direction is zero, from a
+// physical top-left region of src into dst, which must be the active
+// target. The kernel is resources/shaders/blur.fs, carried here so glass
+// does not depend on an app having shipped the resources directory.
+inline bool blur_render_texture_region(const graphics::RenderTextureType &src,
+                                       const graphics::RenderTextureType &dst,
+                                       RectangleType src_rect,
+                                       RectangleType dest_rect,
+                                       Vector2Type direction,
+                                       float saturation = 1.f) {
+  if (src.texture.width <= 0 || src.texture.height <= 0 ||
+      dst.texture.width <= 0 || dst.texture.height <= 0)
+    return false;
+  struct BlurShader {
+    raylib::Shader shader{};
+    int direction = -1;
+    int saturation = -1;
+    std::uint64_t epoch = 0;
+    bool tried = false;
+  };
+  static BlurShader blur;
+  if (blur.epoch != graphics::context_epoch()) {
+    blur = {};
+    blur.epoch = graphics::context_epoch();
+  }
+  if (!blur.tried) {
+    blur.tried = true;
+    blur.shader = raylib::LoadShaderFromMemory(nullptr, R"GLSL(
+#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+uniform vec2 direction;
+uniform float saturation;
+out vec4 finalColor;
+vec4 tap(float offset) {
+    return texture(texture0, clamp(fragTexCoord + direction * offset, 0.0, 1.0));
+}
+void main() {
+    vec4 sum = tap(0.0) * 0.2270270270;
+    sum += tap(1.3846153846) * 0.3162162162;
+    sum += tap(-1.3846153846) * 0.3162162162;
+    sum += tap(3.2307692308) * 0.0702702703;
+    sum += tap(-3.2307692308) * 0.0702702703;
+    float grey = dot(sum.rgb, vec3(0.2126, 0.7152, 0.0722));
+    sum.rgb = grey + (sum.rgb - grey) * saturation;
+    finalColor = sum * colDiffuse * fragColor;
+}
+)GLSL");
+    if (blur.shader.id != 0) {
+      blur.direction = raylib::GetShaderLocation(blur.shader, "direction");
+      blur.saturation = raylib::GetShaderLocation(blur.shader, "saturation");
+    }
+  }
+  if (blur.shader.id == 0)
+    return false;
+  raylib::SetTextureFilter(src.texture, raylib::TEXTURE_FILTER_BILINEAR);
+  raylib::SetTextureWrap(src.texture, raylib::TEXTURE_WRAP_CLAMP);
+  const float dir[2] = {direction.x, direction.y};
+  raylib::SetShaderValue(blur.shader, blur.direction, dir,
+                         raylib::SHADER_UNIFORM_VEC2);
+  raylib::SetShaderValue(blur.shader, blur.saturation, &saturation,
+                         raylib::SHADER_UNIFORM_FLOAT);
+  blend::Separate replace;
+  replace.src_rgb = blend::Factor::One;
+  replace.dst_rgb = blend::Factor::Zero;
+  replace.src_alpha = blend::Factor::One;
+  replace.dst_alpha = blend::Factor::Zero;
+  blend_separate_scope writing(replace);
+  graphics::begin_shader_mode(blur.shader);
+  // Bottom-up, as every raylib render texture is.
+  raylib::DrawTexturePro(
+      src.texture,
+      RectangleType{src_rect.x,
+                    src.texture.height - src_rect.y - src_rect.height,
+                    src_rect.width, -src_rect.height},
+      dest_rect, Vector2Type{0, 0}, 0.f, Color{255, 255, 255, 255});
+  graphics::end_shader_mode();
+  return true;
+}
+
+inline graphics::RenderTextureType *active_render_texture() {
+  const auto &stack = texture_mode_stack();
+  return stack.empty() ? nullptr : stack.back().rt;
 }
 
 inline bool capture_render_texture(const graphics::RenderTextureType &rt,
@@ -1059,6 +1739,7 @@ inline std::vector<uint8_t> capture_screen_to_memory() {
   return result;
 }
 
+inline constexpr int TEXTURE_FILTER_POINT = raylib::TEXTURE_FILTER_POINT;
 inline constexpr int TEXTURE_FILTER_BILINEAR = raylib::TEXTURE_FILTER_BILINEAR;
 inline constexpr int TEXTURE_FILTER_TRILINEAR =
     raylib::TEXTURE_FILTER_TRILINEAR;
@@ -1067,11 +1748,68 @@ inline constexpr int TEXTURE_WRAP_CLAMP = raylib::TEXTURE_WRAP_CLAMP;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT =
     raylib::TEXTURE_WRAP_MIRROR_REPEAT;
 
-inline TextureType load_texture(const char *path) {
+namespace raylib_texture_detail {
+inline void apply_options(TextureType &texture, TextureOptions wanted) {
+  const TextureOptions options = texture_option_detail::resolved(wanted);
+  if (options.mipmaps && texture.mipmaps <= 1)
+    raylib::GenTextureMipmaps(&texture);
+  // Wrap before sampling: rlTextureParameters resets anisotropy to 1.
+  raylib::SetTextureWrap(texture, static_cast<int>(options.wrap));
+  known_texture_options()[texture.id] = options;
+  detail_sampling::apply(
+      texture, {static_cast<int>(options.filter), options.anisotropy},
+      /*generate_mips=*/false);
+}
+} // namespace raylib_texture_detail
+
+inline TextureType load_texture(const char *path, TextureOptions options) {
   auto texture = raylib::LoadTexture(path);
-  if (texture.id != 0) render_counters::note_create();
+  if (texture.id != 0) {
+    render_counters::note_create();
+    raylib_texture_detail::apply_options(texture, options);
+  }
   return texture;
 }
+
+// Trilinear by default, matching sokol, where the loaders below have always
+// taken a filter and this one hadn't. Raylib leaves a fresh texture
+// point-sampled with a single mip level, so an icon atlas loaded this way was
+// nearest-neighbour on raylib and bilinear-with-mips on sokol -- the two
+// backends didn't even agree about the default, let alone about quality.
+// Generating the chain costs a third more texture memory, which is the price
+// sokol already pays on every load. set_texture_filter(tex,
+// TEXTURE_FILTER_POINT) gets square texels back.
+inline TextureType load_texture(const char *path) {
+  auto texture = raylib::LoadTexture(path);
+  if (texture.id != 0) {
+    render_counters::note_create();
+    raylib_texture_detail::apply_options(
+        texture, TextureOptions{true, TextureFilter::Trilinear,
+                                TextureWrap::Repeat});
+  }
+  return texture;
+}
+
+inline TextureOptions texture_options(const TextureType &texture) {
+  const auto it = known_texture_options().find(texture.id);
+  TextureOptions options =
+      it == known_texture_options().end()
+          ? TextureOptions{false, TextureFilter::Point, TextureWrap::Repeat}
+          : it->second;
+  if (it == known_texture_options().end()) {
+    const sampling::State state = known_sampling(texture);
+    options.filter = static_cast<TextureFilter>(state.filter);
+    options.anisotropy = state.anisotropy;
+  }
+  options.mipmaps = texture.mipmaps > 1;
+  return options;
+}
+inline int texture_mip_levels(const TextureType &texture) {
+  return texture.mipmaps;
+}
+// Raylib generates the chain on the GPU, so the CPU builds none of it. The
+// cost this counts on sokol is real there and absent here.
+inline std::uint64_t texture_mip_texels_built() { return 0; }
 
 // Uploading needs a live GL context: a window, or the headless session.
 inline bool texture_is_usable() {
@@ -1079,8 +1817,7 @@ inline bool texture_is_usable() {
 }
 
 inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
-                                          int h,
-                                          int filter = TEXTURE_FILTER_BILINEAR) {
+                                          int h, TextureOptions options) {
   if (rgba == nullptr || w <= 0 || h <= 0) {
     log_error("load_texture_from_rgba: invalid pixel data ({}x{})", w, h);
     std::abort();
@@ -1093,9 +1830,22 @@ inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
     return texture;
   }
   render_counters::note_create();
-  raylib::SetTextureFilter(texture, filter);
-  known_texture_filters()[texture.id] = filter;
+  raylib_texture_detail::apply_options(texture, options);
   return texture;
+}
+
+inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
+                                          int h,
+                                          int filter = TEXTURE_FILTER_TRILINEAR) {
+  // Trilinear (or raylib's anisotropic names) gets the chain it needs;
+  // an explicit point or bilinear caller did not ask for one. Wrap keeps
+  // raylib's own repeat default.
+  const sampling::State state = sampling::from_filter(filter);
+  return load_texture_from_rgba(
+      rgba, w, h,
+      TextureOptions{state.filter == sampling::FILTER_TRILINEAR,
+                     static_cast<TextureFilter>(state.filter),
+                     TextureWrap::Repeat, state.anisotropy});
 }
 
 inline bool update_texture_rgba(TextureType texture,
@@ -1121,6 +1871,11 @@ inline bool update_texture_rgba(TextureType texture,
   } else {
     raylib::UpdateTexture(texture, rgba.data());
   }
+  // An update writes level zero only. A mipped texture left there samples
+  // last frame's chain whenever it minifies, which is worse than no mips;
+  // regeneration is the GPU's here, whole-chain even for a rect.
+  if (texture.mipmaps > 1)
+    raylib::GenTextureMipmaps(&texture);
   return true;
 }
 
@@ -1156,6 +1911,10 @@ read_texture_rgba(TextureType texture,
 
 inline void unload_texture(TextureType &texture) {
   if (texture.id != 0) {
+    known_texture_options().erase(texture.id);
+    // GL hands texture ids back, so a remembered state would otherwise
+    // describe whatever gets that id next.
+    known_texture_sampling().erase(texture.id);
     raylib::UnloadTexture(texture);
     texture = TextureType{};
   }
@@ -1164,19 +1923,53 @@ inline void unload_texture(TextureType &texture) {
 inline void gen_texture_mipmaps(TextureType &texture) {
   if (texture.id != 0) {
     raylib::GenTextureMipmaps(&texture);
+    if (auto it = known_texture_options().find(texture.id);
+        it != known_texture_options().end())
+      it->second.mipmaps = texture.mipmaps > 1;
+    // SetTextureFilter reads texture.mipmaps to decide whether bilinear means
+    // the closest level or the only one, so a chain arriving later has to be
+    // followed by re-applying the state.
+    detail_sampling::apply(texture, known_sampling(texture));
   }
 }
 
+// See the sokol header, or texture_sampling.h, for why these two can't be
+// independent. Raylib's own TEXTURE_FILTER_ANISOTROPIC_4X/8X/16X are accepted
+// here and mean trilinear at that level, which is more than SetTextureFilter
+// does with them on its own.
 inline void set_texture_filter(TextureType &texture, int filter) {
-  if (texture.id != 0) {
-    raylib::SetTextureFilter(texture, filter);
-    known_texture_filters()[texture.id] = filter;
-  }
+  if (texture.id != 0)
+    detail_sampling::apply(
+        texture, sampling::with_filter(known_sampling(texture), filter));
+}
+
+inline void set_texture_anisotropy(TextureType &texture, int anisotropy) {
+  if (texture.id != 0)
+    detail_sampling::apply(texture, sampling::with_anisotropy(
+                                        known_sampling(texture), anisotropy));
+}
+
+inline int texture_anisotropy(const TextureType &texture) {
+  return known_sampling(texture).anisotropy;
+}
+
+inline int texture_filter(const TextureType &texture) {
+  return known_sampling(texture).filter;
 }
 
 inline void set_texture_wrap(TextureType &texture, int wrap) {
   if (texture.id != 0) {
     raylib::SetTextureWrap(texture, wrap);
+    if (auto it = known_texture_options().find(texture.id);
+        it != known_texture_options().end())
+      it->second.wrap = static_cast<TextureWrap>(wrap);
+    // rlTextureParameters resets anisotropy to 1 before it sets anything, the
+    // wrap included. Without this, changing a floor texture to repeat would
+    // quietly take away the anisotropy it was repeating for.
+    const sampling::State state = known_sampling(texture);
+    if (state.anisotropy > 1)
+      raylib::rlTextureParameters(texture.id, RL_TEXTURE_FILTER_ANISOTROPIC,
+                                  state.anisotropy);
   }
 }
 
@@ -1185,7 +1978,7 @@ inline void draw_fps(int x, int y) { raylib::DrawFPS(x, y); }
 inline TextureType
 load_texture_with_color_key(const char *path, const Color key,
                             const Color replacement,
-                            int filter = TEXTURE_FILTER_BILINEAR) {
+                            int filter = TEXTURE_FILTER_TRILINEAR) {
   raylib::Image img = raylib::LoadImage(path);
   if (img.data == nullptr) {
     return TextureType{};
@@ -1195,8 +1988,7 @@ load_texture_with_color_key(const char *path, const Color key,
   raylib::UnloadImage(img);
   if (texture.id != 0) {
     render_counters::note_create();
-    raylib::SetTextureFilter(texture, filter);
-    known_texture_filters()[texture.id] = filter;
+    detail_sampling::apply(texture, sampling::from_filter(filter));
   }
   return texture;
 }
@@ -1204,10 +1996,6 @@ load_texture_with_color_key(const char *path, const Color key,
 
 namespace detail_lowlevel {
 
-inline std::uint32_t &active_framebuffer_id() {
-  static std::uint32_t id = 0;
-  return id;
-}
 inline void backend_matrix_mode(MatrixMode mode) {
   switch (mode) {
   case MatrixMode::Modelview: raylib::rlMatrixMode(RL_MODELVIEW); break;
@@ -1215,8 +2003,18 @@ inline void backend_matrix_mode(MatrixMode mode) {
   case MatrixMode::Texture: raylib::rlMatrixMode(RL_TEXTURE); break;
   }
 }
-inline void backend_push_matrix() { raylib::rlPushMatrix(); }
-inline void backend_pop_matrix() { raylib::rlPopMatrix(); }
+inline void backend_push_matrix() {
+  if (state().mode == MatrixMode::Modelview)
+    raylib_transform_detail::push();
+  else
+    raylib::rlPushMatrix();
+}
+inline void backend_pop_matrix() {
+  if (state().mode == MatrixMode::Modelview)
+    raylib_transform_detail::pop();
+  else
+    raylib::rlPopMatrix();
+}
 inline void backend_load_identity() { raylib::rlLoadIdentity(); }
 inline void backend_load_matrix(MatrixType m) {
   const float matf[16] = {m.m0, m.m1, m.m2, m.m3, m.m4, m.m5, m.m6, m.m7,

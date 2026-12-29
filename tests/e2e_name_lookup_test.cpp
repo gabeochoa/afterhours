@@ -298,4 +298,61 @@ TEST(single_match_unchanged_across_assertions) {
   ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), notfound, 0.f);
   CHECK(notfound.is_retry());
 }
+TEST(assert_ui_finds_a_painted_part_by_its_debug_name) {
+  ImmTestHarness h;
+  h.begin_frame();
+  size_t selected = 1;
+  ui::imm::radio_group(
+      h.context(), ui::imm::mk(h.root(), 0),
+      std::array<std::string_view, 2>{"A", "B"}, selected,
+      ui::imm::ComponentConfig{}.with_size({ui::pixels(300), ui::pixels(48)})
+          .with_debug_name_prefix("quality")
+          .with_radio_style(ui::imm::RadioStyle{.ring_size = 34, .dot_size = 16}));
+  float value = .5f;
+  auto bar = ui::imm::div(h.context(), ui::imm::mk(h.root(), 1),
+                          ui::imm::ComponentConfig{}
+                              .with_size({ui::pixels(300), ui::pixels(40)})
+                              .with_absolute_position(0, 140)
+                              .with_debug_name("ps_bar"));
+  ui::imm::progress_bar(h.context(), ui::imm::mk(bar.ent(), 0), value,
+                        ui::imm::ComponentConfig{}.with_size(
+                            {ui::pixels(210), ui::pixels(20)}));
+  h.layout_only();
+  auto ring = pending_for("assert_ui", {"quality/radio_ring_1", "w=34", "h=34"});
+  ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), ring, 0.f);
+  CHECK(ring.is_consumed() && ring.succeeded());
+  auto fill = pending_for("assert_ui", {"progress_fill", "w=105", "under=ps_bar"});
+  ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), fill, 0.f);
+  CHECK(fill.is_consumed() && fill.succeeded());
+}
+TEST(world_panel_commands_use_screen_coordinates) {
+  ImmTestHarness h;
+  h.begin_frame();
+  const ui::WorldCamera camera{{400.f, 300.f}, {1200.f, 900.f}, 1.5f};
+  auto panel = ui::imm::div(
+      h.context(), ui::imm::mk(h.root(), 0),
+      ui::imm::ComponentConfig{}
+          .with_size({ui::pixels(180), ui::pixels(130)})
+          .with_absolute_position(1120, 820)
+          .with_world_anchor(camera, 5.f)
+          .with_debug_name("world_panel"));
+  ui::imm::button(h.context(), ui::imm::mk(panel.ent(), 0),
+                  ui::imm::ComponentConfig{}
+                      .with_size({ui::pixels(100), ui::pixels(50)})
+                      .with_absolute_position(20, 20)
+                      .with_debug_name("world_button"));
+  h.layout_only();
+  auto a = pending_for("assert_ui", {"world_button", "x=310", "y=210",
+                                     "w=150", "h=75"});
+  ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), a, 0.f);
+  CHECK(a.is_consumed() && a.succeeded());
+  test_input::reset_all();
+  auto click = pending_for("click_ui", {"world_button"});
+  ui_commands::HandleClickUICommand<ui_test::TestInputAction>{}.for_each_with(
+      h.root(), click, 0.f);
+  CHECK(click.is_consumed() && click.succeeded());
+  CHECK_APPROX(inj::detail::mouse.pos.x, 385.f);
+  CHECK_APPROX(inj::detail::mouse.pos.y, 247.5f);
+  test_input::reset_all();
+}
 int main() { return ui_test::run_registered_tests("E2E name lookup"); }

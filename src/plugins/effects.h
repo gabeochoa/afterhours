@@ -6,10 +6,12 @@
 #include <span>
 #include <string_view>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
+#include "../backdrop_blur.h"
 #include "../config.h"
 #include "../drawing_helpers.h"
 #include "../graphics.h"
@@ -19,29 +21,12 @@
 namespace afterhours {
 namespace effects {
 
-inline TextureType texture_of(graphics::RenderTextureType &rt) {
-#ifdef AFTER_HOURS_SOKOL
-  return TextureType{static_cast<float>(rt.width), static_cast<float>(rt.height),
-                     rt.color_img_id, rt.tex_view_id, rt.sampler_id};
-#else
-  return rt.texture;
-#endif
-}
-
+using ::afterhours::texture_of;
 inline float texture_width(graphics::RenderTextureType &rt) {
-#ifdef AFTER_HOURS_SOKOL
-  return static_cast<float>(rt.width);
-#else
-  return static_cast<float>(rt.texture.width);
-#endif
+  return static_cast<float>(detail::render_texture_size(rt).first);
 }
-
 inline float texture_height(graphics::RenderTextureType &rt) {
-#ifdef AFTER_HOURS_SOKOL
-  return static_cast<float>(rt.height);
-#else
-  return static_cast<float>(rt.texture.height);
-#endif
+  return static_cast<float>(detail::render_texture_size(rt).second);
 }
 
 struct ShaderSources {
@@ -498,6 +483,18 @@ struct Effect {
   }
 };
 
+namespace detail {
+inline graphics::RenderTextureType make_target(int w, int h) {
+  auto rt = load_render_texture(w, h);
+  graphics::set_render_texture_filter(rt, graphics::TEXTURE_FILTER_BILINEAR);
+#ifndef AFTER_HOURS_SOKOL
+  auto t = texture_of(rt);
+  set_texture_wrap(t, TEXTURE_WRAP_CLAMP);
+#endif
+  return rt;
+}
+} // namespace detail
+
 struct BlurPass {
   Effect effect;
   graphics::RenderTextureType a{};
@@ -522,20 +519,16 @@ struct BlurPass {
     }
     w = std::max(1, width);
     h = std::max(1, height);
-    a = load_render_texture(w, h);
-    b = load_render_texture(w, h);
-    graphics::set_render_texture_filter(a, graphics::TEXTURE_FILTER_BILINEAR);
-    graphics::set_render_texture_filter(b, graphics::TEXTURE_FILTER_BILINEAR);
-#ifndef AFTER_HOURS_SOKOL
-    auto ta = texture_of(a), tb = texture_of(b);
-    set_texture_wrap(ta, TEXTURE_WRAP_CLAMP);
-    set_texture_wrap(tb, TEXTURE_WRAP_CLAMP);
-#endif
+    a = detail::make_target(w, h);
+    b = detail::make_target(w, h);
     ready = true;
   }
 
-  static bool usable(const Effect &effect, float radius, RectangleType rect) {
-    return effect.ok() && radius >= 0.25f && rect.width >= 2.f && rect.height >= 2.f;
+  static bool usable(const Effect &, float radius, RectangleType rect) {
+    // The kernel is carried by the backend now, so a missing resources
+    // directory no longer turns blur off. The Effect above stays for
+    // callers that reload or inspect the shipped shader.
+    return radius >= 0.25f && rect.width >= 2.f && rect.height >= 2.f;
   }
 
   static RectangleType clamp_to(RectangleType rect, float fw, float fh) {
@@ -547,93 +540,64 @@ struct BlurPass {
   }
 
   void blur_a(float radius) {
-    const RectangleType half{0.f, 0.f, static_cast<float>(w), static_cast<float>(h)};
-    const ColorType white{255, 255, 255, 255};
-#ifdef AFTER_HOURS_SOKOL
-    begin_texture_mode(b);
-    blur_render_texture(a, b, radius / 6.46f / static_cast<float>(w), 0.f);
-    end_texture_mode();
-    begin_texture_mode(a);
-    blur_render_texture(b, a, 0.f, radius / 6.46f / static_cast<float>(h));
-    end_texture_mode();
-    return;
-#endif
-    begin_texture_mode(b);
-    effect.set("direction", Vector2Type{radius / 6.46f / static_cast<float>(w), 0.f});
-    {
-      Effect::Scope scope(effect);
-      draw_texture_pro(texture_of(a), {0.f, 0.f, half.width, -half.height}, half, {0.f, 0.f}, 0.f, white);
-    }
-    end_texture_mode();
-
-    begin_texture_mode(a);
-    effect.set("direction", Vector2Type{0.f, radius / 6.46f / static_cast<float>(h)});
-    {
-      Effect::Scope scope(effect);
-      draw_texture_pro(texture_of(b), {0.f, 0.f, half.width, -half.height}, half, {0.f, 0.f}, 0.f, white);
-    }
+    const RectangleType full{0.f, 0.f, static_cast<float>(w),
+                             static_cast<float>(h)};
+    auto blurred = backdrop_blur_detail::blur_region(a, full, radius, 1.f);
+    if (!blurred || !begin_texture_mode(a))
+      return;
+    ::afterhours::detail::clear_layer_background(Color{0, 0, 0, 0});
+    blur_render_texture_region(blurred->final->rt, a, blurred->src, full,
+                               {0, 0});
     end_texture_mode();
   }
 
-  void apply(graphics::RenderTextureType &frame, RectangleType rect, float radius) {
-    radius = std::clamp(radius, 0.f, 8.f);
+  // Rect and radius are in the texture's own pixels, as they always were.
+  // The radius is no longer clamped to 8: the shared path halves the
+  // padded region until the kernel can cover it, so 40 is a blur rather
+  // than five taps twenty pixels apart. The frame is left active, which
+  // is also what this did before.
+  void apply(graphics::RenderTextureType &frame, RectangleType rect,
+             float radius) {
     if (!usable(effect, radius, rect))
       return;
-    const float fw = texture_width(frame);
-    const float fh = texture_height(frame);
-    rect = clamp_to(rect, fw, fh);
-    end_texture_mode();
-    ensure(static_cast<int>(rect.width / 2.f), static_cast<int>(rect.height / 2.f));
-    const RectangleType half{0.f, 0.f, static_cast<float>(w), static_cast<float>(h)};
-    const RectangleType src{rect.x, fh - rect.y - rect.height, rect.width, -rect.height};
-    const ColorType white{255, 255, 255, 255};
-
-    begin_texture_mode(a);
-#ifdef AFTER_HOURS_SOKOL
-    {
-      const TexturedQuadParams quad{{0.f, 0.f},
-                                    {0.f, 0.f},
-                                    {half.width, half.height},
-                                    {half.width, half.height},
-                                    {rect.x / fw, 1.f - (rect.y + rect.height) / fh},
-                                    {rect.width / fw, rect.height / fh}};
-      textured_quad_render_texture(frame, a, quad);
+    rect = clamp_to(rect, texture_width(frame), texture_height(frame));
+    if (active_render_texture() && active_render_texture() != &frame) {
+      log_error("BlurPass::apply: another target is active");
+      return;
     }
-#else
-    draw_texture_pro(texture_of(frame), src, half, {0.f, 0.f}, 0.f, white);
-#endif
-    end_texture_mode();
-
-    blur_a(radius);
-
-    begin_texture_mode(frame);
-#ifdef AFTER_HOURS_SOKOL
-    {
-      const TexturedQuadParams quad{{0.f, 0.f},
-                                    {rect.x, rect.y},
-                                    {rect.width, rect.height},
-                                    {fw, fh},
-                                    {0.f, 1.f},
-                                    {1.f, -1.f}};
-      textured_quad_render_texture(a, frame, quad);
+    const bool was_active = active_render_texture() == &frame;
+    const auto scissor = draw_transform_detail::scissor();
+    if (scissor)
+      end_scissor_mode();
+    auto blurred = backdrop_blur_detail::blur_region(frame, rect, radius, 1.f);
+    if (!blurred) {
+      if (scissor)
+        begin_scissor_mode((*scissor)[0], (*scissor)[1], (*scissor)[2],
+                           (*scissor)[3]);
+      return;
     }
-    return;
-#endif
-    draw_texture_pro(texture_of(a), {0.f, 0.f, half.width, -half.height}, rect, {0.f, 0.f}, 0.f, white);
+    if (!was_active && !begin_texture_mode(frame))
+      return;
+    if (scissor)
+      begin_scissor_mode((*scissor)[0], (*scissor)[1], (*scissor)[2],
+                         (*scissor)[3]);
+    blur_render_texture_region(blurred->final->rt, frame, blurred->src, rect,
+                               {0, 0});
   }
 
-  void apply_screen(RectangleType rect, float radius, float pixel_scale, Vector2Type screen_px) {
-    radius = std::clamp(radius, 0.f, 8.f);
+  // The frame being drawn, which on sokol means the readable one. Rect
+  // and radius are logical; pixel_scale and screen_px stay in the
+  // signature for the callers that already worked them out, and only the
+  // clamp still needs them.
+  void apply_screen(RectangleType rect, float radius, float pixel_scale,
+                    Vector2Type screen_px) {
     if (!usable(effect, radius, rect) || pixel_scale <= 0.f)
       return;
-    rect = clamp_to(rect, screen_px.x / pixel_scale, screen_px.y / pixel_scale);
-    const RectangleType src{rect.x * pixel_scale, screen_px.y - (rect.y + rect.height) * pixel_scale,
-                            rect.width * pixel_scale, rect.height * pixel_scale};
-    ensure(static_cast<int>(src.width / 2.f), static_cast<int>(src.height / 2.f));
-    copy_screen_to_render_texture(a, src);
-    blur_a(radius);
-    const RectangleType half{0.f, 0.f, static_cast<float>(w), static_cast<float>(h)};
-    draw_texture_pro(texture_of(a), {0.f, 0.f, half.width, -half.height}, rect, {0.f, 0.f}, 0.f, {255, 255, 255, 255});
+    rect = clamp_to(rect, screen_px.x / pixel_scale,
+                    screen_px.y / pixel_scale);
+    draw_backdrop_blur(
+        RoundedClipShape{rect, 0.f, std::bitset<4>().reset(), 8},
+        BackdropBlur{radius});
   }
 };
 
@@ -642,6 +606,168 @@ struct BlurPass {
 // helper didn't move: a shader still carrying a copied four-light chunk
 // reads the first four and ignores the rest, since GLSL drops uniforms a
 // program doesn't declare.
+#ifdef AFTER_HOURS_USE_RAYLIB
+// An ordered chain of full-screen shader passes, which is the shape
+// kart's shader_pass_registry / multipass_renderer kept rebuilding
+// around raw raylib calls. BlurPass above proved the ping-pong blit for
+// one hard-coded effect; this lets a game name its own passes, turn
+// them off, and get the result back without owning intermediate
+// targets. It isn't a render graph: one input, each enabled pass reads
+// what the pass before it wrote, one output, and that's the whole
+// model. A pass that needs a second input can bind it as a texture
+// uniform in its callback.
+//
+// Raylib only, because Effect is its GLSL loader. Sokol now compiles MSL
+// text through load_shader_source(), but this chain hasn't been taught
+// that contract. It scopes over render textures and Effect, and
+// its balanced texture modes nest, so a caller can apply a chain to
+// whatever target an offscreen layer hands it.
+struct ShaderPasses {
+  struct Pass {
+    std::string name;
+    Effect effect;
+    // Called with the target size right before the pass draws, so a
+    // blur can derive its texel step and a vignette its aspect.
+    std::function<void(Effect &, int, int)> set_uniforms;
+    bool enabled = true;
+  };
+
+  std::vector<Pass> passes;
+  // What the last apply() actually did, for debug overlays and tests
+  // that shouldn't have to infer it from pixels alone.
+  std::vector<std::string> last_order;
+  int last_skipped = 0;
+
+  ~ShaderPasses() { release_targets(); }
+  ShaderPasses() = default;
+  ShaderPasses(const ShaderPasses &) = delete;
+  ShaderPasses &operator=(const ShaderPasses &) = delete;
+
+  // Names are how passes get toggled, so a duplicate is refused rather
+  // than shadowing the pass that's already there.
+  bool add(std::string name, Effect effect,
+            std::function<void(Effect &, int, int)> set_uniforms = {}) {
+    if (find(name))
+      return false;
+    passes.push_back(Pass{std::move(name), std::move(effect),
+                          std::move(set_uniforms), true});
+    return true;
+  }
+
+  Pass *find(const std::string &name) {
+    for (auto &pass : passes)
+      if (pass.name == name)
+        return &pass;
+    return nullptr;
+  }
+  const Pass *find(const std::string &name) const {
+    for (const auto &pass : passes)
+      if (pass.name == name)
+        return &pass;
+    return nullptr;
+  }
+  bool set_enabled(const std::string &name, bool enabled) {
+    Pass *pass = find(name);
+    if (!pass)
+      return false;
+    pass->enabled = enabled;
+    return true;
+  }
+  bool is_enabled(const std::string &name) const {
+    const Pass *pass = find(name);
+    return pass && pass->enabled;
+  }
+  bool remove(const std::string &name) {
+    const auto before = passes.size();
+    std::erase_if(passes,
+                  [&](const Pass &p) { return p.name == name; });
+    return passes.size() != before;
+  }
+  std::string describe() const {
+    std::string out;
+    for (const auto &pass : passes)
+      out += pass.name + (pass.enabled ? " on" : " off") +
+             (pass.effect.ok() ? "" : " (shader failed)") + "\n";
+    return out;
+  }
+
+  void resize(int width, int height) {
+    width = std::max(1, width);
+    height = std::max(1, height);
+    if (ready && width == target_w && height == target_h)
+      return;
+    release_targets();
+    target_w = width;
+    target_h = height;
+    targets[0] = detail::make_target(target_w, target_h);
+    targets[1] = detail::make_target(target_w, target_h);
+    ready = true;
+  }
+  int width() const { return target_w; }
+  int height() const { return target_h; }
+
+  // Runs the enabled passes over input and returns the target holding
+  // the result. The intermediates follow the input's size, so a window
+  // resize needs no call here. When nothing runs -- every pass disabled
+  // or broken -- the input itself comes back, so compositing the return
+  // value is always safe. The result stays valid until the next apply()
+  // or resize(). A shader that failed to load is skipped, not drawn
+  // with raylib's fallback program.
+  graphics::RenderTextureType &apply(graphics::RenderTextureType &input) {
+    SuspendedScissor scissor;
+    last_order.clear();
+    last_skipped = 0;
+    const int w = static_cast<int>(texture_width(input));
+    const int h = static_cast<int>(texture_height(input));
+    if (w <= 0 || h <= 0)
+      return input;
+    graphics::RenderTextureType *current = &input;
+    int next = 0;
+    for (auto &pass : passes) {
+      if (!pass.enabled || !pass.effect.ok()) {
+        last_skipped++;
+        continue;
+      }
+      resize(w, h); // first pass that runs pays for the targets
+      graphics::RenderTextureType &out = targets[next];
+      if (pass.set_uniforms)
+        pass.set_uniforms(pass.effect, w, h);
+      begin_texture_mode(out);
+      {
+        Effect::Scope scope(pass.effect);
+        // Negative source height, as in BlurPass: render textures are
+        // stored bottom-up, and each pass has to land upright for the
+        // next one to read it upright.
+        draw_texture_pro(texture_of(*current),
+                         {0.f, 0.f, static_cast<float>(w),
+                          -static_cast<float>(h)},
+                         {0.f, 0.f, static_cast<float>(w),
+                          static_cast<float>(h)},
+                         {0.f, 0.f}, 0.f, ColorType{255, 255, 255, 255});
+      }
+      end_texture_mode();
+      current = &out;
+      next ^= 1;
+      last_order.push_back(pass.name);
+    }
+    return *current;
+  }
+
+private:
+  graphics::RenderTextureType targets[2]{};
+  int target_w = 0, target_h = 0;
+  bool ready = false;
+  void release_targets() {
+    if (!ready)
+      return;
+    unload_render_texture(targets[0]);
+    unload_render_texture(targets[1]);
+    targets[0] = targets[1] = {};
+    ready = false;
+  }
+};
+#endif // AFTER_HOURS_USE_RAYLIB
+
 inline constexpr const char *SCENE_LIGHTS_GLSL = R"(
 uniform vec3 ahSunDirection;
 uniform vec3 ahSunColor;

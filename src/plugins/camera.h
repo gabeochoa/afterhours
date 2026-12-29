@@ -32,6 +32,7 @@
 #include "../core/base_component.h"
 #include "../core/system.h"
 #include "../developer.h"
+#include "../transform2d.h"
 #include "../warn_once.h"
 
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
@@ -66,37 +67,30 @@ struct camera : developer::Plugin {
 
 #ifdef AFTER_HOURS_CAMERA_HAS_GRAPHICS
     [[nodiscard]] graphics::Camera2D backend() const {
-      return {{offset.x, offset.y}, {target.x, target.y}, rotation, zoom};
+      return {{offset.x, offset.y},
+              {target.x, target.y},
+              rotation,
+              zoom == 0.f ? 1.f : zoom};
     }
     [[nodiscard]] graphics::Camera2D to_graphics() const { return backend(); }
 #endif
 
-    // Through the backend when there is one, so this can't drift away from
-    // the transform that actually drew the frame. The fallback is sokol's
-    // own formula, for a build with nothing to draw with.
-    [[nodiscard]] Vector2Type screen_to_world(Vector2Type p) const {
-#ifdef AFTER_HOURS_CAMERA_HAS_GRAPHICS
-      const auto w = graphics::get_screen_to_world_2d({p.x, p.y}, backend());
-      return {w.x, w.y};
-#else
+    // The one matrix spelling, shared with WorldCamera::transform() and
+    // every UI transform. A world panel at rotation 0 is this same
+    // transform without the rotation a scissor couldn't follow.
+    [[nodiscard]] Transform2D transform() const {
       const float z = zoom == 0.f ? 1.f : zoom;
-      const float x = (p.x - offset.x) / z, y = (p.y - offset.y) / z;
-      const float r = -rotation * 3.14159265358979323846f / 180.f;
-      const float c = std::cos(r), s = std::sin(r);
-      return {x * c - y * s + target.x, x * s + y * c + target.y};
-#endif
+      return Transform2D::translation(offset.x, offset.y) *
+             Transform2D::rotation_deg(rotation) *
+             Transform2D::scaling(z, z) *
+             Transform2D::translation(-target.x, -target.y);
+    }
+    [[nodiscard]] Vector2Type screen_to_world(Vector2Type p) const {
+      const auto inv = transform().inverse();
+      return inv ? inv->map(p) : p;
     }
     [[nodiscard]] Vector2Type world_to_screen(Vector2Type p) const {
-#ifdef AFTER_HOURS_CAMERA_HAS_GRAPHICS
-      const auto w = graphics::get_world_to_screen_2d({p.x, p.y}, backend());
-      return {w.x, w.y};
-#else
-      const float z = zoom == 0.f ? 1.f : zoom;
-      const float x = p.x - target.x, y = p.y - target.y;
-      const float r = rotation * 3.14159265358979323846f / 180.f;
-      const float c = std::cos(r), s = std::sin(r);
-      return {offset.x + (x * c - y * s) * z, offset.y + (x * s + y * c) * z};
-#endif
+      return transform().map(p);
     }
 
     // What's on screen, in world units. Rotated, this is the bounding box of

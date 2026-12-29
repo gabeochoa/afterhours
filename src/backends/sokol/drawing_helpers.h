@@ -1,14 +1,21 @@
 
 #pragma once
 
+#include "../../arc_segments.h"
 #include "../../blend.h"
+#include "../../draw_transform.h"
+#include "../../rounded_rect.h"
+#include "../../texture_sampling.h"
 
+#include <array>
 #include <bitset>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
+#include <tuple>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -262,8 +269,8 @@ inline void draw_rectangle_rounded(
 inline void
 draw_rectangle_rounded_rotated(const RectangleType rect, const float roundness,
                                const int segments, const Color color,
-                               const std::bitset<4> corners,
-                               const float rotation) {
+                               const std::bitset<4> corners = std::bitset<4>().set(),
+                               const float rotation = 0.f) {
   if (std::abs(rotation) >= 0.001f) {
     const float centerX = rect.x + rect.width * 0.5f;
     const float centerY = rect.y + rect.height * 0.5f;
@@ -416,7 +423,9 @@ inline void draw_rectangle_gradient_ex(const RectangleType rect, const Color tl,
 
 inline void draw_circle_gradient(int centerX, int centerY, float radius,
                                  Color inner, Color outer) {
-  constexpr int SEGMENTS = 40;
+  // The rim moves with the disc's, so a gradient laid over a filled circle
+  // doesn't leave a crescent of the fill showing.
+  const int SEGMENTS = arc::segments_for_radius(radius);
   const float cx = static_cast<float>(centerX);
   const float cy = static_cast<float>(centerY);
   sgl_begin_triangles();
@@ -520,15 +529,13 @@ inline void draw_ring_segment(float centerX, float centerY, float innerRadius,
     endAngle = tmp;
   }
 
-  if (segments < 4) {
-    // Estimate segments from a smooth-error heuristic (matches raylib).
-    float th =
-        acosf(2.0f * powf(1.0f - 0.5f / outerRadius, 2.0f) - 1.0f);
-    segments =
-        static_cast<int>((endAngle - startAngle) / (th * RAD2DEG) / 2.0f);
-    if (segments <= 0)
-      segments = 4;
-  }
+  // "You pick" is segments < 4. The shared count replaces the raylib
+  // heuristic this used to copy, which divided its own answer by two and so
+  // gave a full ring 15 chords at r=100 and 31 at r=400 -- coarser than the
+  // 32 a filled circle got, so a disc and the ring around it disagreed about
+  // where the rim was. An explicit count still means exactly that count.
+  if (segments < 4)
+    segments = arc::segments_for_sweep(outerRadius, endAngle - startAngle);
 
   // Special case: a degenerate inner radius makes this a circle sector.
   const float stepLength =
@@ -592,14 +599,8 @@ inline void draw_ring_lines(float centerX, float centerY, float innerRadius,
     startAngle = endAngle;
     endAngle = tmp;
   }
-  if (segments < 4) {
-    float th =
-        acosf(2.0f * powf(1.0f - 0.5f / outerRadius, 2.0f) - 1.0f);
-    segments =
-        static_cast<int>((endAngle - startAngle) / (th * RAD2DEG) / 2.0f);
-    if (segments <= 0)
-      segments = 4;
-  }
+  if (segments < 4)
+    segments = arc::segments_for_sweep(outerRadius, endAngle - startAngle);
   const float step = (endAngle - startAngle) / static_cast<float>(segments);
   metal_draw_detail::set_color(color);
   for (int ring = 0; ring < 2; ring++) {
@@ -697,12 +698,14 @@ inline void draw_text_pro(const afterhours::Font font, const char *content,
 // sokol has no rlSetBlendMode, so each mode is its own pipeline. Skipped when
 namespace detail_lowlevel {
 void apply_state_pipeline();
+sgl_pipeline current_blend_pipeline();
 } // namespace detail_lowlevel
 
 // already active: a pipeline swap breaks the batch.
 inline void apply_blend_separate(const blend::Separate &separate) {
   (void)separate;
-  detail_lowlevel::apply_state_pipeline();
+  graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  sgl_load_pipeline(detail_lowlevel::current_blend_pipeline());
 }
 
 inline void set_blend_mode(blend::Mode mode) {
@@ -720,7 +723,7 @@ inline void set_blend_mode(blend::Mode mode) {
     return;
   blend::detail::current_mode() = mode;
   blend::detail::transition_count()++;
-  detail_lowlevel::apply_state_pipeline();
+  sgl_load_pipeline(detail_lowlevel::current_blend_pipeline());
 }
 
 inline void set_blend_mode_separate(const blend::Separate &separate) {
@@ -777,49 +780,187 @@ struct blend_separate_scope {
 inline void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_shader_mode(shader); }
 inline void end_shader_mode() { graphics::end_shader_mode(); }
 
+// Stack of active render targets so texture modes can nest: ending an inner
+// mode resumes the outer pass (LOAD preserves what it already drew). A frame
+// holds a pointer to the caller's render texture plus the color view that
+// was activated for it: a by-value copy taken before activation goes stale
+// (activation writes sgl_ctx_id back into the caller's rt, and a resize or
+// unload replaces its ids), so resume re-reads the rt and drops the frame if
+// its identity changed instead of binding destroyed views. `scissor` and
+// `camera_depth` snapshot the suspended frame's state; `push_ctx_id` records
+// which sgl context the modelview push at this frame's begin landed on, so
+// resume pops exactly the pushes that stack holds.
+struct TextureModeFrame {
+  graphics::RenderTextureType *rt;
+  std::uint32_t color_view_id;
+  std::uint32_t sgl_ctx_id = 0;
+  std::uint32_t push_ctx_id = 0;
+  std::optional<std::array<int, 4>> scissor;
+  int camera_depth = 0;
+  std::vector<Transform2D> direct_transforms;
+};
+
+inline std::vector<TextureModeFrame> &texture_mode_stack() {
+  static std::vector<TextureModeFrame> stack;
+  return stack;
+}
+
+// The scissor rect begin_scissor_mode last set, in logical coords; empty
+// means the full target. Tracked so a suspended texture frame can restore
+// its scissor on resume (a fresh pass starts with a full scissor).
+inline std::optional<std::array<int, 4>> &current_scissor() {
+  return draw_transform_detail::scissor();
+}
+
+inline float current_target_scale();
+
 inline void begin_scissor_mode(int x, int y, int w, int h) {
-  // Scissor operates in framebuffer pixels; scale logical coords by the
-  // active target's own ratio, which is the DPI in a window and the
-  // supersample factor in a render texture. The screen's DPI scaled a
-  // supersampled target's scissor by one and clipped the wrong quarter.
-  const auto &pass = graphics::metal_detail::g_active_pass;
-  const float sx = pass.valid && pass.logical_w > 0.f
-                       ? static_cast<float>(pass.physical_w) / pass.logical_w
-                       : graphics::metal_detail::dpi_scale();
-  const float sy = pass.valid && pass.logical_h > 0.f
-                       ? static_cast<float>(pass.physical_h) / pass.logical_h
-                       : graphics::metal_detail::dpi_scale();
-  const std::array<int, 4> rect{static_cast<int>(static_cast<float>(x) * sx),
-                                static_cast<int>(static_cast<float>(y) * sy),
-                                static_cast<int>(static_cast<float>(w) * sx),
-                                static_cast<int>(static_cast<float>(h) * sy)};
-  graphics::metal_detail::g_pass_scissor = rect;
+  current_scissor() = std::array<int, 4>{x, y, w, h};
+  // Framebuffer pixels: the DPI in a window, and the detour's own scale
+  // and origin inside one (draw_transform.h).
+  const auto transform = draw_transform_detail::current();
+  const float scale = current_target_scale();
+  if (!transform.active) {
+    const auto t = graphics::detail::scissor_transform();
+    const float x0 = (x * t.scale + t.translate_x) * scale;
+    const float y0 = (y * t.scale + t.translate_y) * scale;
+    const float x1 = ((x + w) * t.scale + t.translate_x) * scale;
+    const float y1 = ((y + h) * t.scale + t.translate_y) * scale;
+    // Direct draws beside sokol_gl's list need the same physical rect.
+    graphics::metal_detail::g_pass_scissor = std::array<int, 4>{
+        static_cast<int>(std::floor(std::min(x0, x1))),
+        static_cast<int>(std::floor(std::min(y0, y1))),
+        static_cast<int>(std::ceil(std::abs(x1 - x0))),
+        static_cast<int>(std::ceil(std::abs(y1 - y0)))};
+  } else {
+    graphics::metal_detail::g_pass_scissor = std::array<int, 4>{
+        static_cast<int>(std::floor((x + transform.x) * scale)),
+        static_cast<int>(std::floor((y + transform.y) * scale)),
+        static_cast<int>(std::ceil(static_cast<float>(w) * scale)),
+        static_cast<int>(std::ceil(static_cast<float>(h) * scale))};
+  }
+  const auto &rect = *graphics::metal_detail::g_pass_scissor;
   sgl_scissor_rect(rect[0], rect[1], rect[2], rect[3], true);
 }
 
+// Draw absolute content into an offscreen target at another origin and
+// scale, scissor included. The matrix does the geometry; the state above
+// does the scissor.
+inline void push_draw_transform(float scale, float x, float y) {
+  draw_transform_detail::stack().push_back({scale, x, y, true});
+  sgl_matrix_mode_modelview();
+  sgl_push_matrix();
+  sgl_scale(scale, scale, 1.f);
+  sgl_translate(x, y, 0.f);
+  graphics::metal_detail::push_direct_transform(
+      Transform2D::scaling(scale, scale) * Transform2D::translation(x, y));
+}
+inline void pop_draw_transform() {
+  if (!draw_transform_detail::stack().empty())
+    draw_transform_detail::stack().pop_back();
+  sgl_matrix_mode_modelview();
+  sgl_pop_matrix();
+  graphics::metal_detail::pop_direct_transform();
+}
+
+// The texture-mode stack pushes and pops the modelview, so a resumed
+// target still has its transform.
+inline void resume_draw_transform() {}
+
+// Device pixels per logical one where drawing is going right now, so an
+// offscreen detour can be made at the resolution it will be shown at.
+inline float current_target_scale() {
+  const auto transform = draw_transform_detail::current();
+  if (transform.active)
+    return transform.scale;
+  const auto &stack = texture_mode_stack();
+  if (!stack.empty() && stack.back().rt) {
+    const auto &rt = *stack.back().rt;
+    return rt.logical_width > 0.f
+               ? static_cast<float>(rt.width) / rt.logical_width
+               : static_cast<float>(std::max(1, rt.scale));
+  }
+  return graphics::metal_detail::dpi_scale();
+}
+
 inline void end_scissor_mode() {
-  // Reset scissor to the whole active target, which in texture mode may be
-  // larger than the screen.
+  current_scissor().reset();
   graphics::metal_detail::g_pass_scissor.reset();
-  const auto &pass = graphics::metal_detail::g_active_pass;
-  sgl_scissor_rect(0, 0,
-                   pass.valid ? pass.physical_w
-                              : graphics::metal_detail::screen_w(),
-                   pass.valid ? pass.physical_h
-                              : graphics::metal_detail::screen_h(),
-                   true);
+  // Reset scissor to the full target: the active render texture in texture
+  // mode (which may be larger than the screen), else the screen.
+  const auto &stack = texture_mode_stack();
+  if (graphics::metal_detail::g_in_texture_mode && !stack.empty() &&
+      stack.back().rt && stack.back().rt->color_view_id != 0) {
+    sgl_scissor_rect(0, 0, stack.back().rt->width, stack.back().rt->height,
+                     true);
+    return;
+  }
+  sgl_scissor_rect(0, 0, graphics::metal_detail::screen_w(),
+                   graphics::metal_detail::screen_h(), true);
 }
 
 inline void push_rotation(float centerX, float centerY, float rotation) {
+  sgl_matrix_mode_modelview();
   sgl_push_matrix();
   if (std::abs(rotation) >= 0.001f) {
     sgl_translate(centerX, centerY, 0.0f);
     sgl_rotate(sgl_rad(rotation), 0.0f, 0.0f, 1.0f);
     sgl_translate(-centerX, -centerY, 0.0f);
   }
+  graphics::metal_detail::push_direct_transform(
+      std::abs(rotation) >= 0.001f
+          ? Transform2D::about({centerX, centerY},
+                               Transform2D::rotation_deg(rotation))
+          : Transform2D{});
 }
 
-inline void pop_rotation() { sgl_pop_matrix(); }
+inline void pop_rotation() {
+  sgl_matrix_mode_modelview();
+  sgl_pop_matrix();
+  graphics::metal_detail::pop_direct_transform();
+}
+
+namespace detail {
+inline void push_world_transform(Vector2Type offset, Vector2Type target,
+                                 float zoom) {
+  sgl_matrix_mode_modelview();
+  sgl_push_matrix();
+  sgl_translate(offset.x, offset.y, 0.f);
+  sgl_scale(zoom, zoom, 1.f);
+  sgl_translate(-target.x, -target.y, 0.f);
+  graphics::metal_detail::push_direct_transform(
+      Transform2D::translation(offset.x, offset.y) *
+      Transform2D::scaling(zoom, zoom) *
+      Transform2D::translation(-target.x, -target.y));
+}
+inline void pop_world_transform() {
+  sgl_matrix_mode_modelview();
+  sgl_pop_matrix();
+  graphics::metal_detail::pop_direct_transform();
+}
+} // namespace detail
+// Push a whole 2D transform into sokol_gl's modelview, which the GPU
+// applies, so a projective matrix divides by w here as it should.
+inline bool clip_masks_supported() { return false; }
+
+inline void push_transform(const Transform2D &t,
+                           std::span<const ClipMask> = {}) {
+  detail_transform::push(t);
+  sgl_matrix_mode_modelview();
+  sgl_push_matrix();
+  const MatrixType m = t.to_matrix();
+  const float matf[16] = {m.m0, m.m1, m.m2,  m.m3,  m.m4,  m.m5,
+                          m.m6, m.m7, m.m8,  m.m9,  m.m10, m.m11,
+                          m.m12, m.m13, m.m14, m.m15};
+  sgl_mult_matrix(matf);
+  graphics::metal_detail::push_direct_transform(t);
+}
+inline void pop_transform() {
+  detail_transform::pop();
+  sgl_matrix_mode_modelview();
+  sgl_pop_matrix();
+  graphics::metal_detail::pop_direct_transform();
+}
 
 inline void draw_line(int x1, int y1, int x2, int y2, Color color) {
   sgl_begin_lines();
@@ -924,9 +1065,12 @@ inline RectangleType get_collision_rec(RectangleType a, RectangleType b) {
   return RectangleType{x1, y1, x2 - x1, y2 - y1};
 }
 
+// 32 chords up to about r=52, more past that: see arc_segments.h. A fixed 32
+// put the rim nearly a pixel inside the true circle at r=200 and two pixels
+// inside at r=400, which is a visible flat on any big disc.
 inline void draw_circle_filled(float cx, float cy, float radius,
                                Color color) {
-  constexpr int SEGMENTS = 32;
+  const int SEGMENTS = arc::segments_for_radius(radius);
   sgl_begin_triangle_strip();
   metal_draw_detail::set_color(color);
   for (int i = 0; i <= SEGMENTS; i++) {
@@ -950,7 +1094,7 @@ inline void draw_circle_v(Vector2Type center, float radius, Color color) {
 
 inline void draw_circle_lines(int centerX, int centerY, float radius,
                               Color color) {
-  constexpr int SEGMENTS = 32;
+  const int SEGMENTS = arc::segments_for_radius(radius);
   sgl_begin_line_strip();
   metal_draw_detail::set_color(color);
   float cx = static_cast<float>(centerX);
@@ -969,7 +1113,7 @@ inline void draw_circle_lines_v(Vector2Type center, float radius,
                   RectangleType{center.x - radius, center.y - radius,
                                 2 * radius, 2 * radius},
                   color, "");
-  constexpr int SEGMENTS = 32;
+  const int SEGMENTS = arc::segments_for_radius(radius);
   sgl_begin_line_strip();
   metal_draw_detail::set_color(color);
   for (int i = 0; i <= SEGMENTS; i++) {
@@ -998,15 +1142,15 @@ inline void draw_circle_sector(Vector2Type center, float radius,
     endAngle = tmp;
   }
 
+  // Below one chord per quadrant the caller isn't asking for a polygon, so
+  // pick for them at the shared density. Raylib keeps that threshold and
+  // then uses its own coarser heuristic; sharing ours is what keeps a sector
+  // and a disc of the same radius on the same rim.
   const int minSegments =
       static_cast<int>(ceilf((endAngle - startAngle) / 90.0f));
-  if (segments < minSegments) {
-    float th = acosf(2.0f * powf(1.0f - 0.5f / radius, 2.0f) - 1.0f);
-    segments =
-        static_cast<int>((endAngle - startAngle) / (th * RAD2DEG) / 2.0f);
-    if (segments <= 0)
-      segments = minSegments;
-  }
+  if (segments < minSegments)
+    segments = std::max(minSegments,
+                        arc::segments_for_sweep(radius, endAngle - startAngle));
 
   const float stepLength =
       (endAngle - startAngle) / static_cast<float>(segments);
@@ -1040,15 +1184,15 @@ inline void draw_circle_sector_lines(Vector2Type center, float radius,
     endAngle = tmp;
   }
 
+  // Below one chord per quadrant the caller isn't asking for a polygon, so
+  // pick for them at the shared density. Raylib keeps that threshold and
+  // then uses its own coarser heuristic; sharing ours is what keeps a sector
+  // and a disc of the same radius on the same rim.
   const int minSegments =
       static_cast<int>(ceilf((endAngle - startAngle) / 90.0f));
-  if (segments < minSegments) {
-    float th = acosf(2.0f * powf(1.0f - 0.5f / radius, 2.0f) - 1.0f);
-    segments =
-        static_cast<int>((endAngle - startAngle) / (th * RAD2DEG) / 2.0f);
-    if (segments <= 0)
-      segments = minSegments;
-  }
+  if (segments < minSegments)
+    segments = std::max(minSegments,
+                        arc::segments_for_sweep(radius, endAngle - startAngle));
 
   // Draw the cap lines to the center only when the sector is not a full
   // circle (matches raylib's showCapLines behaviour).
@@ -1073,7 +1217,8 @@ inline void draw_circle_sector_lines(Vector2Type center, float radius,
 // Draw a filled ellipse as a triangle fan (a circle scaled per-axis).
 inline void draw_ellipse(int centerX, int centerY, float radiusH,
                          float radiusV, Color color) {
-  constexpr int SEGMENTS = 36;
+  const int SEGMENTS =
+      arc::segments_for_radius(std::max(radiusH, radiusV));
   const float cx = static_cast<float>(centerX);
   const float cy = static_cast<float>(centerY);
   metal_draw_detail::set_color(color);
@@ -1092,7 +1237,8 @@ inline void draw_ellipse(int centerX, int centerY, float radiusH,
 // Draw the outline of an ellipse as a closed line loop.
 inline void draw_ellipse_lines(int centerX, int centerY, float radiusH,
                                float radiusV, Color color) {
-  constexpr int SEGMENTS = 36;
+  const int SEGMENTS =
+      arc::segments_for_radius(std::max(radiusH, radiusV));
   const float cx = static_cast<float>(centerX);
   const float cy = static_cast<float>(centerY);
   metal_draw_detail::set_color(color);
@@ -1478,8 +1624,7 @@ inline graphics::RenderTextureType load_msaa_render_texture(int w, int h,
 }
 
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
-  // Same post-shutdown case as unload_texture (a RenderTarget outliving
-  // graphics::shutdown): nothing left to release.
+  // Post-shutdown: a pooled target can outlive shutdown in a static.
   if (!sg_isvalid()) {
     rt = {};
     return;
@@ -1504,8 +1649,45 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
   rt = {};
 }
 
-inline void begin_texture_mode(graphics::RenderTextureType &rt) {
+// End the active pass, flushing fontstash and the sgl command list into
+// it. Ending an offscreen pass also commits: sokol_gl uploads its vertex
+// buffer once per sg_commit and rewinds its command list there, so without
+// a commit at an offscreen pass switch the next pass would redraw this
+// pass's commands and drop its own (their vertices were never uploaded).
+// That is what makes nested texture modes work at all on sokol. The commit
+// also submits any swapchain pass ended earlier in the frame; a texture
+// detour already ends that pass and the caller restarts it, so nothing
+// that would have survived is lost.
+inline void finish_active_pass() {
+  if (!graphics::metal_detail::g_pass_active)
+    return;
+  const bool offscreen =
+      graphics::metal_detail::g_active_rt_color_view_id != 0;
+  graphics::metal_detail::flush_pass_draws();
+  sg_end_pass();
+  graphics::metal_detail::g_pass_active = false;
+  graphics::metal_detail::g_active_rt_color_view_id = 0;
+  if (offscreen) {
+    graphics::metal_detail::commit_frame();
+    graphics::metal_detail::g_frame_dirty = false;
+  }
+}
+
+// Switch the active pass to rt. Returns false without touching the current
+// pass when rt is unloaded or its sgl context cannot be created, so the
+// caller can roll its stack push back. Reapplying blend here is the point:
+// sgl_defaults() loads sokol_gl's blend-off default pipeline and identities
+// the matrices, while blend::current() still names the tracked mode --
+// without the reapply, a resumed target draws with the wrong pipeline until
+// the next set_blend_mode call (which dedups against the tracked mode and
+// would not repair it).
+inline bool activate_texture_mode(graphics::RenderTextureType &rt,
+                                  bool clear_depth = true) {
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  if (rt.color_view_id == 0) {
+    log_error("begin_texture_mode: render texture is not loaded");
+    return false;
+  }
   if (rt.sgl_ctx_id == 0) {
     const auto cdesc = sg_query_image_desc({rt.color_img_id});
     const auto ddesc = sg_query_image_desc({rt.depth_img_id});
@@ -1513,42 +1695,35 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
         sgl_context_for(cdesc.pixel_format, ddesc.pixel_format, cdesc.sample_count);
     if (ctx.id == SG_INVALID_ID) {
       log_error("begin_texture_mode: sgl context creation failed");
-      return;
+      return false;
     }
     rt.sgl_ctx_id = ctx.id;
   }
-  auto unwind_camera_stack = []() {
-    if (graphics::metal_detail::g_camera_mode_depth <= 0)
-      return;
-    while (graphics::metal_detail::g_camera_mode_depth > 0) {
-      sgl_matrix_mode_modelview();
-      sgl_pop_matrix();
-      --graphics::metal_detail::g_camera_mode_depth;
-    }
-    log_warn("begin_texture_mode: cleared unbalanced begin_mode_2d stack");
-  };
 
   // If this render texture's pass is already active, continue drawing
   // into the existing pass (matches Raylib's begin_texture_mode behavior).
+  // The stack still counts the nested begin: the matching end pops one
+  // frame and resumes this same pass.
   if (graphics::metal_detail::g_pass_active &&
       graphics::metal_detail::g_active_rt_color_view_id == rt.color_view_id) {
-    return;
+    return true;
   }
 
-  // Flush and end the current pass (swapchain or another offscreen)
-  if (graphics::metal_detail::g_pass_active) {
-    unwind_camera_stack();
-    graphics::metal_detail::flush_pass_draws();
-    sg_end_pass();
-    graphics::metal_detail::g_pass_active = false;
-  }
+  // Flush and end the current pass (swapchain or another offscreen). The
+  // camera stack is not unwound here: begin_texture_mode pushed the
+  // modelview before suspending, and end_texture_mode pops it back.
+  finish_active_pass();
+  graphics::metal_detail::g_direct_transforms.clear();
 
   // Switch to the render texture's sgl context (matching pixel format)
   sgl_set_context({rt.sgl_ctx_id});
 
   sg_pass pass{};
   pass.action.colors[0].load_action = SG_LOADACTION_LOAD;
-  pass.action.depth.load_action = SG_LOADACTION_CLEAR;
+  // A resumed target keeps its depth: a detour in the middle of a 3D
+  // frame must not hand the rest of the frame an empty depth buffer.
+  pass.action.depth.load_action =
+      clear_depth ? SG_LOADACTION_CLEAR : SG_LOADACTION_LOAD;
   pass.action.depth.clear_value = 1.0f;
   pass.attachments.colors[0] = {rt.color_view_id};
   if (rt.resolve_view_id) {
@@ -1562,24 +1737,14 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   graphics::metal_detail::g_active_rt_color_view_id = rt.color_view_id;
 
   sgl_defaults();
-  if (rt.sample_count > 1) {
-    // sokol checks sample counts: blend here, not g_blend_pip.
-    static std::unordered_map<uint32_t, uint32_t> msaa_blend_pips;
-    auto it = msaa_blend_pips.find(rt.sgl_ctx_id);
-    if (it == msaa_blend_pips.end()) {
-      sg_pipeline_desc bd{};
-      bd.colors[0].blend.enabled = true;
-      bd.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
-      bd.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-      bd.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
-      bd.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-      const sgl_pipeline pip = sgl_make_pipeline(&bd);
-      it = msaa_blend_pips.emplace(rt.sgl_ctx_id, pip.id).first;
-    }
-    sgl_load_pipeline({it->second});
-  } else {
-    sgl_load_pipeline(graphics::metal_detail::g_blend_pip);
-  }
+  // Reapply the tracked blend (mode or separate factors) on this context:
+  // the pipeline cache is keyed by context, so MSAA targets get a pipeline
+  // with their sample count instead of the old fixed alpha pipeline.
+  sgl_load_pipeline(detail_lowlevel::current_blend_pipeline());
+  // A fresh pass starts with a full scissor; end_texture_mode restores a
+  // resumed frame's saved scissor after activation.
+  current_scissor().reset();
+  sgl_scissor_rect(0, 0, rt.width, rt.height, true);
   sgl_matrix_mode_projection();
   // Apply GL→Metal clip-space Z fixup before the ortho projection.
   // clang-format off
@@ -1591,51 +1756,320 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   // Logical, not physical: a supersampled target rasterises the same drawing
   // into more pixels rather than shrinking it into a corner.
   const int s = rt.scale > 0 ? rt.scale : 1;
-  sgl_ortho(0.0f, static_cast<float>(rt.width / s),
-            static_cast<float>(rt.height / s), 0.0f, -1.0f, 1.0f);
+  const float logical_w =
+      rt.logical_width > 0.f ? rt.logical_width
+                             : static_cast<float>(rt.width / s);
+  const float logical_h =
+      rt.logical_height > 0.f ? rt.logical_height
+                              : static_cast<float>(rt.height / s);
+  sgl_ortho(0.0f, logical_w, logical_h, 0.0f, -1.0f, 1.0f);
+  sgl_matrix_mode_modelview();
   {
     const auto cdesc = sg_query_image_desc({rt.color_img_id});
     const auto ddesc = sg_query_image_desc({rt.depth_img_id});
     graphics::metal_detail::g_active_pass = graphics::metal_detail::ActivePass{
-        static_cast<float>(rt.width / s), static_cast<float>(rt.height / s),
-        rt.width, rt.height, cdesc.pixel_format, ddesc.pixel_format,
-        cdesc.sample_count, rt.sgl_ctx_id, true};
+        logical_w, logical_h, rt.width, rt.height, cdesc.pixel_format,
+        ddesc.pixel_format, cdesc.sample_count, rt.sgl_ctx_id, true};
   }
   graphics::metal_detail::begin_pass_layers();
 
   graphics::metal_detail::g_in_texture_mode = true;
+  return true;
 }
 
-inline void copy_screen_to_render_texture(graphics::RenderTextureType &, RectangleType) {
-  log_error("@notimplemented copy_screen_to_render_texture");
+inline bool begin_texture_mode(graphics::RenderTextureType &rt) {
+  graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  if (rt.color_view_id == 0) {
+    log_error("begin_texture_mode: render texture is not loaded");
+    return false;
+  }
+  auto &stack = texture_mode_stack();
+  // Snapshot the suspended frame's scissor/camera so its resume restores
+  // them; the modelview push preserves its camera transform across
+  // sgl_defaults() (which identities the pushed copy, not the original).
+  if (!stack.empty()) {
+    stack.back().scissor = current_scissor();
+    stack.back().camera_depth = graphics::metal_detail::g_camera_mode_depth;
+  }
+  const std::uint32_t push_ctx_id = sgl_get_context().id;
+  sgl_matrix_mode_modelview();
+  sgl_push_matrix();
+  // Always push, even for the already-active target: begins and ends must
+  // balance, so a deduped begin would let one end pop the outer frame.
+  stack.push_back(TextureModeFrame{&rt, rt.color_view_id, 0, push_ctx_id,
+                                   std::nullopt,
+                                   graphics::metal_detail::g_camera_mode_depth,
+                                   graphics::metal_detail::g_direct_transforms});
+  if (!activate_texture_mode(rt)) {
+    // Activation failed before switching passes: roll the push back so the
+    // outer frame (and its pass) is exactly as it was.
+    stack.pop_back();
+    sgl_matrix_mode_modelview();
+    sgl_pop_matrix();
+    return false;
+  }
+  stack.back().sgl_ctx_id = rt.sgl_ctx_id;
+  return true;
+}
+
+bool blur_render_texture_region(const graphics::RenderTextureType &src,
+                                const graphics::RenderTextureType &dst,
+                                RectangleType src_rect, RectangleType dest_rect,
+                                Vector2Type direction, float saturation);
+graphics::RenderTextureType *active_render_texture();
+
+// The readable frame, copied. src keeps the convention the raylib blit
+// and BlurPass already used -- physical pixels, y from the bottom --
+// because changing it here would silently flip an existing caller. A
+// swapchain has nothing to copy from and says so.
+inline void copy_screen_to_render_texture(graphics::RenderTextureType &dst,
+                                          RectangleType src) {
+  graphics::RenderTextureType *source = active_render_texture();
+  if (!source || source->color_img_id == 0)
+    source = &graphics::metal_detail::g_window_rt;
+  if (source->color_img_id == 0 || dst.color_img_id == 0) {
+    graphics::require_readable_frame();
+    log_error("copy_screen_to_render_texture: no readable frame yet "
+              "(Config::readable_frame)");
+    return;
+  }
+  const RectangleType top{src.x, source->height - src.y - src.height,
+                          src.width, src.height};
+  if (!begin_texture_mode(dst))
+    return;
+  blur_render_texture_region(
+      *source, dst, top,
+      RectangleType{0, 0, static_cast<float>(dst.width),
+                    static_cast<float>(dst.height)},
+      Vector2Type{0, 0}, 1.f);
+  end_texture_mode();
 }
 
 inline void end_texture_mode() {
-  auto unwind_camera_stack = []() {
-    if (graphics::metal_detail::g_camera_mode_depth <= 0)
-      return;
+  auto &stack = texture_mode_stack();
+  if (stack.empty()) {
+    // No frame was begun through begin_texture_mode (or the stack was
+    // already drained): keep the legacy unwind so a stray end still closes
+    // the pass instead of leaving it dangling.
     while (graphics::metal_detail::g_camera_mode_depth > 0) {
       sgl_matrix_mode_modelview();
       sgl_pop_matrix();
       --graphics::metal_detail::g_camera_mode_depth;
     }
-    log_warn("end_texture_mode: cleared unbalanced begin_mode_2d stack");
-  };
-
-  if (graphics::metal_detail::g_pass_active) {
-    unwind_camera_stack();
-    graphics::metal_detail::flush_pass_draws();
-    sg_end_pass();
-    graphics::metal_detail::g_pass_active = false;
-    graphics::metal_detail::g_active_rt_color_view_id = 0;
+    finish_active_pass();
+    if (graphics::metal_detail::g_sgl_ready)
+      sgl_set_context(sgl_default_context());
+    graphics::metal_detail::g_in_texture_mode = false;
+    graphics::metal_detail::g_direct_transforms.clear();
+    current_scissor().reset();
+    return;
   }
 
-  // Restore the default sgl context (swapchain format).
-  // The caller is responsible for starting the next pass
-  // (via begin_drawing or another begin_texture_mode).
-  if (graphics::metal_detail::g_sgl_ready)
-    sgl_set_context(sgl_default_context());
-  graphics::metal_detail::g_in_texture_mode = false;
+  // Pop the finished frame, then any suspended frames whose target was
+  // resized or unloaded while suspended: resuming one would bind destroyed
+  // views. Their modelview pushes are counted for the restore below.
+  std::vector<std::uint32_t> ended_push_ctxs;
+  ended_push_ctxs.push_back(stack.back().push_ctx_id);
+  std::vector<Transform2D> direct_transforms = stack.back().direct_transforms;
+  stack.pop_back();
+  while (!stack.empty()) {
+    const TextureModeFrame &candidate = stack.back();
+    if (candidate.rt && candidate.rt->color_view_id != 0 &&
+        candidate.rt->color_view_id == candidate.color_view_id)
+      break;
+    log_error("end_texture_mode: resumed render texture was resized or "
+              "unloaded while suspended; dropping it");
+    ended_push_ctxs.push_back(candidate.push_ctx_id);
+    direct_transforms = candidate.direct_transforms;
+    stack.pop_back();
+  }
+
+  // Unwind cameras begun inside the ended frame on its context, down to
+  // the resumed frame's depth (0 when returning to the screen).
+  const int target_camera_depth =
+      stack.empty() ? 0 : stack.back().camera_depth;
+  bool unwound = false;
+  while (graphics::metal_detail::g_camera_mode_depth > target_camera_depth) {
+    sgl_matrix_mode_modelview();
+    sgl_pop_matrix();
+    --graphics::metal_detail::g_camera_mode_depth;
+    unwound = true;
+  }
+  if (unwound)
+    log_warn("end_texture_mode: cleared unbalanced begin_mode_2d stack");
+
+  if (stack.empty()) {
+    finish_active_pass();
+    // Restore the default sgl context (swapchain format). The caller is
+    // responsible for starting the next pass (via begin_drawing or another
+    // begin_texture_mode).
+    if (graphics::metal_detail::g_sgl_ready)
+      sgl_set_context(sgl_default_context());
+    graphics::metal_detail::g_in_texture_mode = false;
+    graphics::metal_detail::g_camera_mode_depth = 0;
+    // Restore the modelview pushes the ended frames made on the default
+    // context (a camera active on the screen survives a texture detour).
+    sgl_matrix_mode_modelview();
+    for (const std::uint32_t ctx_id : ended_push_ctxs)
+      if (ctx_id == sgl_default_context().id)
+        sgl_pop_matrix();
+    graphics::metal_detail::g_direct_transforms = direct_transforms;
+    current_scissor().reset();
+    return;
+  }
+
+  // The resumed frame's context existed when it was suspended, so
+  // activation failing here is unreachable in practice; drop and retry
+  // with the next frame rather than leaving a half-resumed stack.
+  while (!stack.empty() &&
+         !activate_texture_mode(*stack.back().rt, false)) {
+    log_error("end_texture_mode: could not reactivate resumed render "
+              "texture; dropping it");
+    ended_push_ctxs.push_back(stack.back().push_ctx_id);
+    direct_transforms = stack.back().direct_transforms;
+    stack.pop_back();
+  }
+  if (stack.empty()) {
+    // Every suspended frame failed to reactivate: close the ended pass
+    // and fall back to the screen state.
+    finish_active_pass();
+    if (graphics::metal_detail::g_sgl_ready)
+      sgl_set_context(sgl_default_context());
+    graphics::metal_detail::g_in_texture_mode = false;
+    graphics::metal_detail::g_camera_mode_depth = 0;
+    graphics::metal_detail::g_direct_transforms = direct_transforms;
+    current_scissor().reset();
+    return;
+  }
+  TextureModeFrame &frame = stack.back();
+  frame.sgl_ctx_id = frame.rt->sgl_ctx_id;
+  // Pop the modelview pushes the ended frames made on this context: the
+  // top one is the copy sgl_defaults() just identitied, so the resumed
+  // frame's camera transform is back on top.
+  sgl_matrix_mode_modelview();
+  for (const std::uint32_t ctx_id : ended_push_ctxs)
+    if (ctx_id == frame.sgl_ctx_id)
+      sgl_pop_matrix();
+  graphics::metal_detail::g_camera_mode_depth = frame.camera_depth;
+  graphics::metal_detail::g_direct_transforms = direct_transforms;
+  // Restore the suspended frame's scissor (a fresh pass starts full).
+  if (frame.scissor) {
+    const auto &s = *frame.scissor;
+    begin_scissor_mode(s[0], s[1], s[2], s[3]);
+  } else {
+    current_scissor().reset();
+    sgl_scissor_rect(0, 0, frame.rt->width, frame.rt->height, true);
+  }
+}
+
+// Whether an offscreen detour can be taken from here. A swapchain pass
+// cannot be left and returned to: ending it presents the drawable, and
+// committing the detour puts a partial frame on screen.
+inline bool offscreen_detour_available() {
+  return !graphics::metal_detail::g_pass_active ||
+         graphics::metal_detail::g_active_rt_color_view_id != 0;
+}
+
+// The readable window frame (Config::readable_frame). The target is the
+// drawable's own size, so a live resize reallocates it at the next frame
+// begin and nothing is ever stretched over a stale size; the window is
+// single-sampled here, so there is no resolve to arrange. Presenting is
+// one unblended quad in the swapchain pass the frame would otherwise have
+// been drawn in.
+inline bool begin_readable_window_frame() {
+  namespace md = graphics::metal_detail;
+  if (md::g_headless || !graphics::readable_frame_requested() ||
+      md::g_pass_active)
+    return false;
+  const int width = sapp_width();
+  const int height = sapp_height();
+  if (width <= 0 || height <= 0)
+    return false;
+  if (md::g_window_rt.color_img_id == 0 || md::g_window_rt.width != width ||
+      md::g_window_rt.height != height) {
+    auto replacement = load_render_texture_with_samples(width, height, 1);
+    if (replacement.color_img_id == 0)
+      return false;
+    unload_render_texture(md::g_window_rt);
+    md::g_window_rt = replacement;
+  }
+  const float dpi = sapp_dpi_scale() > 0.f ? sapp_dpi_scale() : 1.f;
+  md::g_window_rt.logical_width = static_cast<float>(width) / dpi;
+  md::g_window_rt.logical_height = static_cast<float>(height) / dpi;
+  md::g_window_rt.scale = std::max(1, static_cast<int>(std::lround(dpi)));
+  if (!begin_texture_mode(md::g_window_rt))
+    return false;
+  md::g_window_frame_active = true;
+  // What the swapchain pass action would have cleared to. The target is
+  // retained, so without this a frame that draws less than the last one
+  // presents the last one around the edges.
+  const auto clear = md::g_pass_action.colors[0].clear_value;
+  const auto byte = [](float v) {
+    return static_cast<unsigned char>(
+        std::lround(std::clamp(v, 0.f, 1.f) * 255.f));
+  };
+  blend::Separate replace;
+  replace.src_rgb = blend::Factor::One;
+  replace.dst_rgb = blend::Factor::Zero;
+  replace.src_alpha = blend::Factor::One;
+  replace.dst_alpha = blend::Factor::Zero;
+  blend_separate_scope writing(replace);
+  draw_rectangle(RectangleType{0, 0, md::g_window_rt.logical_width,
+                               md::g_window_rt.logical_height},
+                 Color{byte(clear.r), byte(clear.g), byte(clear.b),
+                       byte(clear.a)});
+  return true;
+}
+
+inline bool present_readable_window_frame() {
+  namespace md = graphics::metal_detail;
+  if (!md::g_window_frame_active)
+    return false;
+  md::g_window_frame_active = false;
+  while (!texture_mode_stack().empty())
+    end_texture_mode();
+  if (md::g_pass_active)
+    end_texture_mode();
+  const auto &rt = md::g_window_rt;
+  md::begin_swapchain_pass();
+  // Unblended, and the tracked blend is left alone: the next target to
+  // start reapplies it.
+  sgl_load_default_pipeline();
+  sgl_enable_texture();
+  sgl_texture({rt.tex_view_id}, {rt.sampler_id});
+  sgl_begin_quads();
+  sgl_c4b(255, 255, 255, 255);
+  sgl_v2f_t2f(0.f, 0.f, 0.f, 0.f);
+  sgl_v2f_t2f(rt.logical_width, 0.f, 1.f, 0.f);
+  sgl_v2f_t2f(rt.logical_width, rt.logical_height, 1.f, 1.f);
+  sgl_v2f_t2f(0.f, rt.logical_height, 0.f, 1.f);
+  sgl_end();
+  sgl_disable_texture();
+  graphics::metal_detail::flush_pass_draws();
+  sg_end_pass();
+  md::g_pass_active = false;
+  graphics::metal_detail::commit_frame();
+  md::g_frame_dirty = false;
+  return true;
+}
+
+inline void unload_readable_window_frame() {
+  graphics::metal_detail::g_window_frame_active = false;
+  unload_render_texture(graphics::metal_detail::g_window_rt);
+}
+
+// sokol_gl only rewinds its command queue at sg_commit, so a custom
+// pipeline pass after ordinary drawing would get that drawing replayed
+// over it at end_texture_mode. A readback blit also waits for the GPU,
+// and an uncommitted buffer ahead of it is a wait that never ends.
+inline bool commit_pending_gpu_work() {
+  if (graphics::metal_detail::g_pass_active)
+    return false;
+  if (graphics::metal_detail::g_frame_dirty) {
+    graphics::metal_detail::commit_frame();
+    graphics::metal_detail::g_frame_dirty = false;
+  }
+  return true;
 }
 
 // Textured quad with the blur.fs weights; direction (0,0) copies exactly.
@@ -1646,6 +2080,7 @@ struct TexturedQuadParams {
   float dst_extent[2];
   float src_pos[2];
   float src_size[2];
+  float extras[4] = {1.f, 0.f, 0.f, 0.f}; // saturation, then padding
 };
 
 inline bool textured_quad_render_texture(const graphics::RenderTextureType &src,
@@ -1665,7 +2100,7 @@ using namespace metal;
 struct VsOut { float4 pos [[position]]; float2 uv; };
 struct Params {
   float2 direction; float2 dst_pos; float2 dst_size; float2 dst_extent;
-  float2 src_pos; float2 src_size;
+  float2 src_pos; float2 src_size; float4 extras;
 };
 vertex VsOut _main(uint vid [[vertex_id]], constant Params &p [[buffer(0)]]) {
   float2 q = float2(float((vid << 1) & 2), float(vid & 2)) * 0.5f;
@@ -1683,7 +2118,7 @@ using namespace metal;
 struct FsIn { float4 pos [[position]]; float2 uv; };
 struct Params {
   float2 direction; float2 dst_pos; float2 dst_size; float2 dst_extent;
-  float2 src_pos; float2 src_size;
+  float2 src_pos; float2 src_size; float4 extras;
 };
 fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
                       sampler smp [[sampler(0)]], constant Params &p [[buffer(0)]]) {
@@ -1692,6 +2127,8 @@ fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
   sum += tex.sample(smp, in.uv - p.direction * 1.3846153846f) * 0.3162162162f;
   sum += tex.sample(smp, in.uv + p.direction * 3.2307692308f) * 0.0702702703f;
   sum += tex.sample(smp, in.uv - p.direction * 3.2307692308f) * 0.0702702703f;
+  float grey = dot(sum.rgb, float3(0.2126f, 0.7152f, 0.0722f));
+  sum.rgb = grey + (sum.rgb - grey) * p.extras.x;
   return sum;
 }
 )MSL";
@@ -1835,8 +2272,18 @@ inline bool draw_quad(graphics::ShaderType &shader, RectangleType rect,
   params.color[1] = tint.g / 255.f;
   params.color[2] = tint.b / 255.f;
   params.color[3] = tint.a / 255.f;
-  params.rect_pos[0] = rect.x;
-  params.rect_pos[1] = rect.y;
+  {
+    const Transform2D transform = graphics::metal_detail::direct_transform();
+    const Vector2Type corners[4] = {
+        transform.map({rect.x, rect.y}),
+        transform.map({rect.x + rect.width, rect.y}),
+        transform.map({rect.x, rect.y + rect.height}),
+        transform.map({rect.x + rect.width, rect.y + rect.height})};
+    for (int i = 0; i < 4; ++i) {
+      params.corners[i * 2] = corners[i].x;
+      params.corners[i * 2 + 1] = corners[i].y;
+    }
+  }
   params.rect_size[0] = rect.width;
   params.rect_size[1] = rect.height;
   params.target_size[0] = pass.logical_w;
@@ -1877,8 +2324,8 @@ inline bool draw_quad(graphics::ShaderType &shader, RectangleType rect,
 
 } // namespace metal_shader_detail
 
-// The quad a user fragment program runs on (shader_source.h), in pass
-// coordinates, under the scissor and blend mode in force, in paint order.
+// The quad a user fragment program runs on (shader_source.h), under the
+// 2D modelview, scissor and blend mode in force, in paint order.
 inline bool draw_shader_rect(graphics::ShaderType &shader, RectangleType rect,
                              Color tint) {
   return metal_shader_detail::draw_quad(shader, rect, 0.f, 0.f, 1.f, 1.f,
@@ -1902,6 +2349,181 @@ inline bool blur_render_texture(const graphics::RenderTextureType &src,
   const float w = static_cast<float>(dst.width), h = static_cast<float>(dst.height);
   const TexturedQuadParams params{{dir_x, dir_y}, {0.f, 0.f}, {w, h}, {w, h}, {0.f, 1.f}, {1.f, -1.f}};
   return textured_quad_render_texture(src, dst, params);
+}
+
+// One separable pass, or an exact copy when the direction is zero, from a
+// physical top-left region of src into dst, which must be the active
+// target. Unblended: the region replaces what was in the scratch target.
+inline bool blur_render_texture_region(const graphics::RenderTextureType &src,
+                                       const graphics::RenderTextureType &dst,
+                                       RectangleType src_rect,
+                                       RectangleType dest_rect,
+                                       Vector2Type direction,
+                                       float saturation = 1.f) {
+  if (src.width <= 0 || src.height <= 0 || dst.width <= 0 || dst.height <= 0)
+    return false;
+#ifdef AFTER_HOURS_USE_VULKAN
+  // The textured quad below throws on Vulkan; glass drawing sharp is a
+  // better answer than a card taking the app down.
+  log_error("@notimplemented blur_render_texture_region on the Vulkan backend");
+  return false;
+#endif
+  TexturedQuadParams params{
+      {direction.x, direction.y},
+      {dest_rect.x, dest_rect.y},
+      {dest_rect.width, dest_rect.height},
+      {static_cast<float>(dst.width), static_cast<float>(dst.height)},
+      {src_rect.x / src.width, src_rect.y / src.height},
+      {src_rect.width / src.width, src_rect.height / src.height}};
+  params.extras[0] = saturation;
+  return textured_quad_render_texture(src, dst, params);
+}
+
+inline graphics::RenderTextureType *active_render_texture() {
+  const auto &stack = texture_mode_stack();
+  return stack.empty() ? nullptr : stack.back().rt;
+}
+
+// Full-target colour matrix in linear sRGB, then contrast on the encoded
+// result; the Metal twin of resources/shaders/accessibility.fs.
+struct ColorQuadParams {
+  float dst_pos[2];
+  float dst_size[2];
+  float dst_extent[2];
+  float src_pos[2];
+  float src_size[2];
+  float pad[2];
+  float row0[4];
+  float row1[4];
+  float row2[4];
+  float extra[4];
+};
+
+inline bool color_matrix_render_texture(const graphics::RenderTextureType &src,
+                                        const graphics::RenderTextureType &dst,
+                                        const ColorQuadParams &params) {
+  auto &state = graphics::metal_detail::g_color_pipeline;
+  if (state.failed)
+    return false;
+#ifdef AFTER_HOURS_USE_VULKAN
+  (void)src; (void)dst; (void)params;
+  log_error("@notimplemented color_matrix_render_texture on the Vulkan backend");
+  return false;
+#else
+  if (!state.ready) {
+    static constexpr const char *VS_SOURCE = R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+struct VsOut { float4 pos [[position]]; float2 uv; };
+struct Params {
+  float2 dst_pos; float2 dst_size; float2 dst_extent; float2 src_pos;
+  float2 src_size; float2 pad; float4 row0; float4 row1; float4 row2;
+  float4 extra;
+};
+vertex VsOut _main(uint vid [[vertex_id]], constant Params &p [[buffer(0)]]) {
+  float2 q = float2(float((vid << 1) & 2), float(vid & 2)) * 0.5f;
+  float2 px = p.dst_pos + q * p.dst_size;
+  VsOut o;
+  o.uv = p.src_pos + q * p.src_size;
+  o.pos = float4(px.x / p.dst_extent.x * 2.0f - 1.0f,
+                 1.0f - px.y / p.dst_extent.y * 2.0f, 0.0f, 1.0f);
+  return o;
+}
+)MSL";
+    static constexpr const char *FS_SOURCE = R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+struct FsIn { float4 pos [[position]]; float2 uv; };
+struct Params {
+  float2 dst_pos; float2 dst_size; float2 dst_extent; float2 src_pos;
+  float2 src_size; float2 pad; float4 row0; float4 row1; float4 row2;
+  float4 extra;
+};
+float3 to_linear(float3 c) {
+  return mix(c / 12.92f, pow((c + 0.055f) / 1.055f, float3(2.4f)),
+             step(0.04045f, c));
+}
+float3 to_srgb(float3 c) {
+  c = clamp(c, 0.0f, 1.0f);
+  return mix(c * 12.92f, 1.055f * pow(c, float3(1.0f / 2.4f)) - 0.055f,
+             step(0.0031308f, c));
+}
+fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
+                      sampler smp [[sampler(0)]], constant Params &p [[buffer(0)]]) {
+  float4 source = tex.sample(smp, in.uv);
+  float3 linear = to_linear(source.rgb);
+  float3 mapped = float3(dot(p.row0.xyz, linear), dot(p.row1.xyz, linear),
+                         dot(p.row2.xyz, linear));
+  float3 encoded = to_srgb(mapped);
+  encoded = clamp((encoded - 0.5f) * p.extra.x + 0.5f, 0.0f, 1.0f);
+  return float4(encoded, source.a);
+}
+)MSL";
+    sg_shader_desc sd{};
+    sd.vertex_func.source = VS_SOURCE;
+    sd.fragment_func.source = FS_SOURCE;
+    sd.uniform_blocks[0].stage = SG_SHADERSTAGE_VERTEX;
+    sd.uniform_blocks[0].size = sizeof(ColorQuadParams);
+    sd.uniform_blocks[0].msl_buffer_n = 0;
+    sd.uniform_blocks[1].stage = SG_SHADERSTAGE_FRAGMENT;
+    sd.uniform_blocks[1].size = sizeof(ColorQuadParams);
+    sd.uniform_blocks[1].msl_buffer_n = 0;
+    sd.views[0].texture.stage = SG_SHADERSTAGE_FRAGMENT;
+    sd.views[0].texture.image_type = SG_IMAGETYPE_2D;
+    sd.views[0].texture.sample_type = SG_IMAGESAMPLETYPE_FLOAT;
+    sd.views[0].texture.msl_texture_n = 0;
+    sd.samplers[0].stage = SG_SHADERSTAGE_FRAGMENT;
+    sd.samplers[0].sampler_type = SG_SAMPLERTYPE_FILTERING;
+    sd.samplers[0].msl_sampler_n = 0;
+    sd.texture_sampler_pairs[0].stage = SG_SHADERSTAGE_FRAGMENT;
+    sd.texture_sampler_pairs[0].view_slot = 0;
+    sd.texture_sampler_pairs[0].sampler_slot = 0;
+    sd.label = "ah-color-quad-shader";
+    state.shader = sg_make_shader(&sd);
+    if (sg_query_shader_state(state.shader) != SG_RESOURCESTATE_VALID) {
+      state.failed = true;
+      log_error("color_matrix_render_texture: shader creation failed");
+      return false;
+    }
+    const auto dst_desc = sg_query_image_desc({dst.color_img_id});
+    sg_pipeline_desc pd{};
+    pd.shader = state.shader;
+    pd.primitive_type = SG_PRIMITIVETYPE_TRIANGLE_STRIP;
+    pd.colors[0].pixel_format = dst_desc.pixel_format;
+    pd.depth.pixel_format = SG_PIXELFORMAT_DEPTH_STENCIL;
+    pd.depth.write_enabled = false;
+    pd.depth.compare = SG_COMPAREFUNC_ALWAYS;
+    pd.sample_count = dst_desc.sample_count;
+    pd.label = "ah-color-quad-pipeline";
+    state.pip = sg_make_pipeline(&pd);
+    if (sg_query_pipeline_state(state.pip) != SG_RESOURCESTATE_VALID) {
+      state.failed = true;
+      log_error("color_matrix_render_texture: pipeline creation failed");
+      return false;
+    }
+    state.ready = true;
+  }
+  // The same direct-draw queue blur and user shaders use. Flushing
+  // sokol_gl here would repaint its list at pass end and lose the draws
+  // recorded after this quad.
+  const sg_pipeline pip = state.pip;
+  const auto pass = graphics::metal_detail::g_active_pass;
+  const auto scissor = graphics::metal_detail::g_pass_scissor;
+  const std::uint32_t view = src.tex_view_id, sampler = src.sampler_id;
+  graphics::metal_detail::queue_direct_draw(
+      [pip, pass, scissor, view, sampler, params] {
+        graphics::metal_detail::apply_pass_viewport(pass, scissor);
+        sg_apply_pipeline(pip);
+        sg_bindings bind{};
+        bind.views[0] = {view};
+        bind.samplers[0] = {sampler};
+        sg_apply_bindings(&bind);
+        sg_apply_uniforms(0, SG_RANGE(params));
+        sg_apply_uniforms(1, SG_RANGE(params));
+        sg_draw(0, 4, 1);
+      });
+  return true;
+#endif
 }
 
 inline void draw_render_texture(const graphics::RenderTextureType &rt, float x,
@@ -1964,8 +2586,154 @@ inline void draw_render_texture(const graphics::RenderTextureType &rt, float x,
   }
 }
 
+namespace metal_rounded_detail {
+inline bool fan(std::uint32_t view, std::uint32_t sampler, RectangleType dest,
+                float u0, float v0, float u1, float v1,
+                const std::vector<Vector2Type> &points, Color tint,
+                const std::vector<Vector2Type> &texture_points = {},
+                std::optional<Vector2Type> centre_texture = std::nullopt) {
+  if (!view || !(dest.width > 0.f) || !(dest.height > 0.f) ||
+      points.size() < 3)
+    return false;
+  const bool mapped = texture_points.size() == points.size();
+  Vector2Type centre{};
+  float signed_area = 0.f;
+  RectangleType drawn{points[0].x, points[0].y, points[0].x, points[0].y};
+  for (size_t i = 0; i < points.size(); ++i) {
+    centre.x += points[i].x / static_cast<float>(points.size());
+    centre.y += points[i].y / static_cast<float>(points.size());
+    drawn.x = std::min(drawn.x, points[i].x);
+    drawn.y = std::min(drawn.y, points[i].y);
+    drawn.width = std::max(drawn.width, points[i].x);
+    drawn.height = std::max(drawn.height, points[i].y);
+    const Vector2Type a = mapped ? texture_points[i] : points[i];
+    const Vector2Type b =
+        mapped ? texture_points[(i + 1) % points.size()]
+               : points[(i + 1) % points.size()];
+    signed_area += a.x * b.y - b.x * a.y;
+  }
+  drawn.width -= drawn.x;
+  drawn.height -= drawn.y;
+  const auto ordered_index = [&](size_t i) {
+    return signed_area >= 0.f ? i : points.size() - 1 - i;
+  };
+  const auto vertex = [&](Vector2Type at, Vector2Type texture_at) {
+    sgl_v2f_t2f(at.x, at.y,
+                u0 + (texture_at.x - dest.x) / dest.width * (u1 - u0),
+                v0 + (texture_at.y - dest.y) / dest.height * (v1 - v0));
+  };
+  const auto point_vertex = [&](size_t i) {
+    const size_t at = ordered_index(i);
+    vertex(points[at], mapped ? texture_points[at] : points[at]);
+  };
+  capture::record("texture_rounded", drawn, tint);
+  sgl_enable_texture();
+  sgl_texture({view}, {sampler});
+  sgl_begin_triangles();
+  sgl_c4b(tint.r, tint.g, tint.b, tint.a);
+  for (size_t i = 0; i < points.size(); ++i) {
+    vertex(centre, centre_texture.value_or(centre));
+    point_vertex(i);
+    point_vertex((i + 1) % points.size());
+  }
+  sgl_end();
+  sgl_disable_texture();
+  return true;
+}
+} // namespace metal_rounded_detail
+
+namespace metal_rounded_detail {
+inline bool fan(std::uint32_t view, std::uint32_t sampler, RectangleType dest,
+                float u0, float v0, float u1, float v1, float radius,
+                std::bitset<4> corners, Color tint, int segments) {
+  return fan(view, sampler, dest, u0, v0, u1, v1,
+             rounded_rect::perimeter(dest, radius, corners, segments), tint);
+}
+} // namespace metal_rounded_detail
+
+// A picture in a rounded box, in one fan. The app this replaces laid an
+// image down in horizontal slices and paid for the chords a point at a
+// time, visible at 2x to anybody who looked.
+inline bool draw_texture_rounded(TextureType tex, RectangleType src,
+                                 RectangleType dest, float radius_px,
+                                 std::bitset<4> corners, Color tint,
+                                 int segments = 12) {
+  if (!(tex.width > 0.f) || !(tex.height > 0.f))
+    return false;
+  return metal_rounded_detail::fan(
+      tex.view_id, tex.sampler_id, dest, src.x / tex.width,
+      src.y / tex.height, (src.x + src.width) / tex.width,
+      (src.y + src.height) / tex.height, radius_px, corners, tint, segments);
+}
+
+inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
+                                        RectangleType src, RectangleType dest,
+                                        float radius_px,
+                                        std::bitset<4> corners, Color tint,
+                                        int segments = 12) {
+  if (rt.width <= 0 || rt.height <= 0)
+    return false;
+  return metal_rounded_detail::fan(
+      rt.tex_view_id, rt.sampler_id, dest, src.x / rt.width,
+      src.y / rt.height, (src.x + src.width) / rt.width,
+      (src.y + src.height) / rt.height, radius_px, corners, tint, segments);
+}
+
+inline bool draw_texture_rounded(TextureType tex, RectangleType src,
+                                 RectangleType dest, CornerShape shape,
+                                 Color tint, int segments = 12) {
+  if (!(tex.width > 0.f) || !(tex.height > 0.f))
+    return false;
+  return metal_rounded_detail::fan(
+      tex.view_id, tex.sampler_id, dest, src.x / tex.width,
+      src.y / tex.height, (src.x + src.width) / tex.width,
+      (src.y + src.height) / tex.height,
+      rounded_rect::perimeter(dest, shape, segments), tint);
+}
+
+inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
+                                        RectangleType src, RectangleType dest,
+                                        CornerShape shape, Color tint,
+                                        int segments = 12) {
+  if (rt.width <= 0 || rt.height <= 0)
+    return false;
+  return metal_rounded_detail::fan(
+      rt.tex_view_id, rt.sampler_id, dest, src.x / rt.width,
+      src.y / rt.height, (src.x + src.width) / rt.width,
+      (src.y + src.height) / rt.height,
+      rounded_rect::perimeter(dest, shape, segments), tint);
+}
+
+inline bool draw_render_texture_polygon(
+    const graphics::RenderTextureType &rt, RectangleType src,
+    RectangleType bounds, const std::vector<Vector2Type> &points, Color tint) {
+  if (rt.width <= 0 || rt.height <= 0)
+    return false;
+  return metal_rounded_detail::fan(
+      rt.tex_view_id, rt.sampler_id, bounds, src.x / rt.width,
+      src.y / rt.height, (src.x + src.width) / rt.width,
+      (src.y + src.height) / rt.height, points, tint);
+}
+
+inline bool draw_render_texture_polygon(
+    const graphics::RenderTextureType &rt, RectangleType src,
+    RectangleType bounds, const std::vector<Vector2Type> &points,
+    const std::vector<Vector2Type> &texture_points,
+    Vector2Type centre_texture, Color tint) {
+  if (rt.width <= 0 || rt.height <= 0)
+    return false;
+  return metal_rounded_detail::fan(
+      rt.tex_view_id, rt.sampler_id, bounds, src.x / rt.width,
+      src.y / rt.height, (src.x + src.width) / rt.width,
+      (src.y + src.height) / rt.height, points, tint, texture_points,
+      centre_texture);
+}
+
 namespace metal_texture_detail {
-inline sg_sampler make_sampler_for_filter(int filter, sg_wrap wrap);
+inline sg_sampler sampler_for(sampling::State state, sg_wrap wrap);
+inline sampling::State state_of(sg_sampler smp);
+inline void flush_texture_update(std::uint32_t img_id, int w, int h);
+inline sg_wrap to_sg_wrap(TextureWrap wrap);
 } // namespace metal_texture_detail
 
 inline void draw_texture_pro(TextureType tex, RectangleType src,
@@ -1973,6 +2741,11 @@ inline void draw_texture_pro(TextureType tex, RectangleType src,
                              float rotation, Color tint, int filter) {
   if (tex.view_id == 0 || tex.width <= 0.0f || tex.height <= 0.0f)
     return;
+  // A second update in one frame queued; the next frame's first draw is
+  // where it reaches the GPU. Only a readback flushed it before, so a
+  // texture updated twice and then left alone stayed a frame stale forever.
+  metal_texture_detail::flush_texture_update(
+      tex.img_id, static_cast<int>(tex.width), static_cast<int>(tex.height));
 
   // Source rect -> UV coordinates. Negative src.width/height flip the sampled
   // region, matching raylib's DrawTexturePro.
@@ -1992,12 +2765,28 @@ inline void draw_texture_pro(TextureType tex, RectangleType src,
   sg_view tv = {tex.view_id};
   sg_sampler smp = {tex.sampler_id};
   if (filter >= 0) {
-    static sg_sampler cache[3] = {};
-    const int slot = filter > 2 ? 2 : filter;
-    if (cache[slot].id == 0)
-      cache[slot] = metal_texture_detail::make_sampler_for_filter(
-          filter, SG_WRAP_CLAMP_TO_EDGE);
-    smp = cache[slot];
+    // Keyed on the whole sampling state and the wrap, not the filter alone.
+    // A per-draw override used to hand back a clamped linear sampler whatever
+    // the texture carried, so it quietly dropped a repeat wrap and would
+    // have dropped anisotropy too. The cache is small by construction: three
+    // filters, the trilinear one carrying up to sixteen levels, three wraps.
+    static std::map<std::tuple<int, int, int>, sg_sampler> cache;
+    const sg_wrap wrap = tex.sampler_id
+                             ? sg_query_sampler_desc(smp).wrap_u
+                             : SG_WRAP_CLAMP_TO_EDGE;
+    sampling::State wanted = sampling::with_filter(
+        tex.sampler_id ? metal_texture_detail::state_of(smp)
+                       : sampling::State{},
+        filter);
+    if (wanted.filter == sampling::FILTER_TRILINEAR && tex.img_id &&
+        sg_query_image_desc({tex.img_id}).num_mipmaps <= 1)
+      wanted = {sampling::FILTER_BILINEAR, 1};
+    const auto key =
+        std::make_tuple(wanted.filter, wanted.anisotropy, static_cast<int>(wrap));
+    auto &slot = cache[key];
+    if (slot.id == 0)
+      slot = metal_texture_detail::sampler_for(wanted, wrap);
+    smp = slot;
   }
 
   push_rotation(dest.x, dest.y, rotation);
@@ -2047,24 +2836,11 @@ extern "C" int vulkan_capture_render_texture_png_to_memory(
     uint8_t **out_data, int *out_size);
 #endif
 
-// A readback blit waits for the GPU, and sokol enqueues its command buffer
-// at the first pass: an uncommitted buffer ahead of the blit on the same
-// queue is a wait that never ends, not a stale picture. Every capture
-// commits a finished pass first; the file spelling used not to, and hung
-// the first caller who captured a texture it had just drawn.
-inline void commit_before_readback() {
-  if (!graphics::metal_detail::g_pass_active &&
-      graphics::metal_detail::g_frame_dirty) {
-    graphics::metal_detail::commit_frame();
-    graphics::metal_detail::g_frame_dirty = false;
-  }
-}
-
 inline bool capture_render_texture(const graphics::RenderTextureType &rt,
                                    const std::filesystem::path &path) {
   if (rt.color_img_id == 0)
     return false;
-  commit_before_readback();
+  (void)commit_pending_gpu_work();
 #ifdef AFTER_HOURS_USE_VULKAN
   return vulkan_capture_render_texture(render_texture_capture_image_id(rt), rt.width, rt.height,
                                        path.string().c_str());
@@ -2080,7 +2856,7 @@ inline std::optional<RGBACapture>
 capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
   if (rt.color_img_id == 0)
     return {};
-  commit_before_readback();
+  (void)commit_pending_gpu_work();
 #ifdef AFTER_HOURS_USE_VULKAN
   uint8_t *data = nullptr;
   int size = 0;
@@ -2119,7 +2895,7 @@ capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
 inline std::optional<PNGCapture>
 capture_render_texture_png(const graphics::RenderTextureType &rt) {
   if (rt.color_img_id == 0) return std::nullopt;
-  commit_before_readback();
+  (void)commit_pending_gpu_work();
 #ifdef AFTER_HOURS_USE_VULKAN
   uint8_t *data = nullptr;
   int size = 0;
@@ -2164,30 +2940,79 @@ inline std::vector<uint8_t> capture_screen_to_memory() {
   return {};
 }
 
-inline constexpr int TEXTURE_FILTER_BILINEAR = 1;
-inline constexpr int TEXTURE_FILTER_TRILINEAR = 2;
+inline constexpr int TEXTURE_FILTER_POINT = sampling::FILTER_POINT;
+inline constexpr int TEXTURE_FILTER_BILINEAR = sampling::FILTER_BILINEAR;
+inline constexpr int TEXTURE_FILTER_TRILINEAR = sampling::FILTER_TRILINEAR;
 inline constexpr int TEXTURE_WRAP_REPEAT = 0;
 inline constexpr int TEXTURE_WRAP_CLAMP = 1;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT = 2;
 
 namespace metal_texture_detail {
 
-// Map the afterhours filter constant to a sokol sampler filter. Both BILINEAR
-// and TRILINEAR use linear min/mag; TRILINEAR additionally uses a linear mipmap
-// filter (only meaningful when the image has mip levels).
-inline sg_sampler make_sampler_for_filter(int filter,
-                                          sg_wrap wrap = SG_WRAP_CLAMP_TO_EDGE) {
+inline sg_wrap to_sg_wrap(TextureWrap wrap) {
+  return wrap == TextureWrap::Repeat         ? SG_WRAP_REPEAT
+         : wrap == TextureWrap::MirrorRepeat ? SG_WRAP_MIRRORED_REPEAT
+                                             : SG_WRAP_CLAMP_TO_EDGE;
+}
+
+// One place builds a texture sampler, from a state sampling:: has already
+// made legal. Point is nearest on every axis, which it was not: the old
+// mapping only looked at the mipmap filter, so pixel art got bilinear.
+inline sg_sampler sampler_for(sampling::State state, sg_wrap wrap) {
   sg_sampler_desc sd{};
-  sd.min_filter = SG_FILTER_LINEAR;
-  sd.mag_filter = SG_FILTER_LINEAR;
-  // Textures now ship a mip chain, so NEAREST picks the closest level and
-  // TRILINEAR blends between two.
-  sd.mipmap_filter =
-      (filter == TEXTURE_FILTER_TRILINEAR) ? SG_FILTER_LINEAR : SG_FILTER_NEAREST;
+  const bool point = state.filter == sampling::FILTER_POINT;
+  sd.min_filter = point ? SG_FILTER_NEAREST : SG_FILTER_LINEAR;
+  sd.mag_filter = point ? SG_FILTER_NEAREST : SG_FILTER_LINEAR;
+  sd.mipmap_filter = state.filter == sampling::FILTER_TRILINEAR
+                         ? SG_FILTER_LINEAR
+                         : SG_FILTER_NEAREST;
+  sd.max_anisotropy = static_cast<uint32_t>(state.anisotropy);
   sd.wrap_u = wrap;
   sd.wrap_v = wrap;
   sd.label = "tex-sampler";
   return sg_make_sampler(&sd);
+}
+
+// Mip texels this backend has computed on the CPU, ever. The number a
+// texture that never minifies should not move, and the one a rect update
+// should move by the rect rather than by the texture.
+inline std::uint64_t &mip_texels_built() {
+  static std::uint64_t texels = 0;
+  return texels;
+}
+
+inline void box_texel(const unsigned char *prev, int pw, int ph, int x, int y,
+                      unsigned char *out) {
+  const int x0 = std::min(x * 2, pw - 1), x1 = std::min(x * 2 + 1, pw - 1);
+  const int y0 = std::min(y * 2, ph - 1), y1 = std::min(y * 2 + 1, ph - 1);
+  for (int c = 0; c < 4; c++) {
+    const int sum = prev[(static_cast<size_t>(y0) * pw + x0) * 4 + c] +
+                    prev[(static_cast<size_t>(y0) * pw + x1) * 4 + c] +
+                    prev[(static_cast<size_t>(y1) * pw + x0) * 4 + c] +
+                    prev[(static_cast<size_t>(y1) * pw + x1) * 4 + c];
+    out[c] = static_cast<unsigned char>((sum + 2) / 4);
+  }
+}
+
+// The state a live sampler carries, read back off the GPU object rather than
+// remembered beside it. A side table would have to survive unload, a copied
+// handle and a texture someone else built; sokol already knows.
+inline sampling::State state_of(sg_sampler smp) {
+  if (smp.id == 0)
+    return {};
+  const sg_sampler_desc sd = sg_query_sampler_desc(smp);
+  const int filter = sd.mag_filter == SG_FILTER_NEAREST
+                         ? sampling::FILTER_POINT
+                     : sd.mipmap_filter == SG_FILTER_LINEAR
+                         ? sampling::FILTER_TRILINEAR
+                         : sampling::FILTER_BILINEAR;
+  return {filter, sampling::clamp_anisotropy(
+                      static_cast<int>(sd.max_anisotropy))};
+}
+
+inline sg_sampler make_sampler_for_filter(int filter,
+                                          sg_wrap wrap = SG_WRAP_CLAMP_TO_EDGE) {
+  return sampler_for(sampling::from_filter(filter), wrap);
 }
 
 // Box-filter mip chain for a tightly-packed RGBA8 buffer, smallest level last.
@@ -2199,36 +3024,52 @@ build_mip_chain(const unsigned char *rgba, int w, int h) {
   std::vector<std::vector<unsigned char>> levels;
   int pw = w, ph = h;
   const unsigned char *prev = rgba;
-  std::vector<unsigned char> prev_owned;
   while (pw > 1 || ph > 1) {
     const int nw = pw > 1 ? pw / 2 : 1;
     const int nh = ph > 1 ? ph / 2 : 1;
     std::vector<unsigned char> next(static_cast<size_t>(nw) * nh * 4);
-    for (int y = 0; y < nh; y++) {
-      for (int x = 0; x < nw; x++) {
-        // Source 2x2, clamped so odd dimensions reuse the last row/column.
-        const int x0 = std::min(x * 2, pw - 1);
-        const int x1 = std::min(x * 2 + 1, pw - 1);
-        const int y0 = std::min(y * 2, ph - 1);
-        const int y1 = std::min(y * 2 + 1, ph - 1);
-        for (int c = 0; c < 4; c++) {
-          const int sum =
-              prev[(static_cast<size_t>(y0) * pw + x0) * 4 + c] +
-              prev[(static_cast<size_t>(y0) * pw + x1) * 4 + c] +
-              prev[(static_cast<size_t>(y1) * pw + x0) * 4 + c] +
-              prev[(static_cast<size_t>(y1) * pw + x1) * 4 + c];
-          next[(static_cast<size_t>(y) * nw + x) * 4 + c] =
-              static_cast<unsigned char>((sum + 2) / 4);
-        }
-      }
-    }
-    prev_owned = std::move(next);
-    prev = prev_owned.data();
+    for (int y = 0; y < nh; y++)
+      for (int x = 0; x < nw; x++)
+        box_texel(prev, pw, ph, x, y,
+                  next.data() + (static_cast<size_t>(y) * nw + x) * 4);
+    mip_texels_built() += static_cast<std::uint64_t>(nw) * nh;
+    levels.push_back(std::move(next));
+    prev = levels.back().data();
     pw = nw;
     ph = nh;
-    levels.push_back(prev_owned);
   }
   return levels;
+}
+
+// Only the texels a changed rectangle can reach, level by level. Each
+// level's rectangle is the previous one's halved, so an 8x8 edit in a
+// 512 texture costs 16 + 4 + 1 + ... texels instead of a third of the
+// texture. The upload is still whole -- sg_update_image rewrites an image,
+// not a region -- but the CPU work the gap measured is the building.
+inline void rebuild_mips_region(
+    const std::vector<std::uint8_t> &pixels,
+    std::vector<std::vector<unsigned char>> &mips, int w, int h, int rx,
+    int ry, int rw, int rh) {
+  const unsigned char *prev = pixels.data();
+  int pw = w, ph = h;
+  int x0 = rx, y0 = ry, x1 = rx + rw - 1, y1 = ry + rh - 1;
+  for (auto &level : mips) {
+    const int nw = pw > 1 ? pw / 2 : 1;
+    const int nh = ph > 1 ? ph / 2 : 1;
+    x0 = std::clamp(x0 / 2, 0, nw - 1);
+    x1 = std::clamp(x1 / 2, 0, nw - 1);
+    y0 = std::clamp(y0 / 2, 0, nh - 1);
+    y1 = std::clamp(y1 / 2, 0, nh - 1);
+    for (int y = y0; y <= y1; ++y)
+      for (int x = x0; x <= x1; ++x)
+        box_texel(prev, pw, ph, x, y,
+                  level.data() + (static_cast<size_t>(y) * nw + x) * 4);
+    mip_texels_built() +=
+        static_cast<std::uint64_t>(x1 - x0 + 1) * (y1 - y0 + 1);
+    prev = level.data();
+    pw = nw;
+    ph = nh;
+  }
 }
 
 // sokol allows one sg_update_image per image per frame
@@ -2236,26 +3077,31 @@ build_mip_chain(const unsigned char *rgba, int w, int h) {
 // their full merged pixels here and flush on the next frame's draw or
 // readback; readbacks serve queued pixels directly so same-frame
 // update->readback still observes the new data.
+//
+// A mipped dynamic texture also keeps its pixels and chain here. That is
+// a third again of the texture in CPU memory, and it is what lets a rect
+// update rebuild the rect instead of reading the texture back off the GPU
+// and rebuilding everything. A texture with no mips keeps nothing.
 struct TextureUpdateState {
   std::uint32_t last_frame = ~0u;
   std::vector<std::uint8_t> pending;
   bool has_pending = false;
+  TextureOptions options{};
+  bool known = false;
+  std::vector<std::uint8_t> pixels;
+  std::vector<std::vector<unsigned char>> mips;
 };
 inline std::unordered_map<std::uint32_t, TextureUpdateState> &
 texture_update_state() {
   static std::unordered_map<std::uint32_t, TextureUpdateState> state;
   return state;
 }
-inline void flush_texture_update(std::uint32_t img_id, int w, int h) {
-  auto &state = texture_update_state();
-  auto it = state.find(img_id);
-  if (it == state.end() || !it->second.has_pending)
-    return;
-  if (it->second.last_frame == graphics::metal_detail::g_frame_index)
-    return;
-  const auto mips = build_mip_chain(it->second.pending.data(), w, h);
+
+inline void upload_image(std::uint32_t img_id, const std::uint8_t *pixels,
+                         const std::vector<std::vector<unsigned char>> &mips,
+                         int w, int h) {
   sg_image_data data{};
-  data.mip_levels[0].ptr = it->second.pending.data();
+  data.mip_levels[0].ptr = pixels;
   data.mip_levels[0].size =
       static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
   for (size_t i = 0; i < mips.size(); i++) {
@@ -2263,6 +3109,21 @@ inline void flush_texture_update(std::uint32_t img_id, int w, int h) {
     data.mip_levels[i + 1].size = mips[i].size();
   }
   sg_update_image(sg_image{img_id}, &data);
+}
+
+inline void flush_texture_update(std::uint32_t img_id, int w, int h) {
+  auto &state = texture_update_state();
+  auto it = state.find(img_id);
+  if (it == state.end() || !it->second.has_pending)
+    return;
+  if (it->second.last_frame == graphics::metal_detail::g_frame_index)
+    return;
+  // The chain was rebuilt when the update landed, rect and all; flushing
+  // used to build it again from the merged pixels.
+  if (!it->second.pixels.empty())
+    upload_image(img_id, it->second.pixels.data(), it->second.mips, w, h);
+  else
+    upload_image(img_id, it->second.pending.data(), {}, w, h);
   it->second.last_frame = graphics::metal_detail::g_frame_index;
   it->second.has_pending = false;
   it->second.pending.clear();
@@ -2272,9 +3133,9 @@ inline void flush_texture_update(std::uint32_t img_id, int w, int h) {
 // build the matching view + sampler. Shared by load_texture and
 // load_texture_with_color_key. Returns an empty TextureType on failure.
 inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
-                                            int h,
-                                            int filter = TEXTURE_FILTER_BILINEAR,
+                                            int h, TextureOptions wanted,
                                             bool dynamic = false) {
+  const TextureOptions options = texture_option_detail::resolved(wanted);
   if (rgba == nullptr || w <= 0 || h <= 0) {
     log_error("load_texture_from_pixels: invalid pixel data ({}x{})", w, h);
     return TextureType{};
@@ -2292,7 +3153,9 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
   id.data.mip_levels[0].ptr = rgba;
   id.data.mip_levels[0].size =
       static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
-  const auto mips = build_mip_chain(rgba, w, h);
+  const auto mips = options.mipmaps
+                        ? build_mip_chain(rgba, w, h)
+                        : std::vector<std::vector<unsigned char>>{};
   id.num_mipmaps = 1 + static_cast<int>(mips.size());
   // Dynamic images cannot be initialized with data
   // (VALIDATE_IMAGEDESC_DYNAMIC_NO_DATA): their pixels go up through
@@ -2318,7 +3181,14 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
       data.mip_levels[i + 1].size = mips[i].size();
     }
     sg_update_image(img, &data);
-    texture_update_state()[img.id].last_frame = graphics::metal_detail::g_frame_index;
+    auto &state = texture_update_state()[img.id];
+    state.last_frame = graphics::metal_detail::g_frame_index;
+    state.options = options;
+    state.known = true;
+    if (options.mipmaps) {
+      state.pixels.assign(rgba, rgba + static_cast<size_t>(w) * h * 4);
+      state.mips = mips;
+    }
   }
   if (sg_query_image_state(img) != SG_RESOURCESTATE_VALID) {
     // Image creation failed (e.g. GPU OOM or sokol image pool exhausted).
@@ -2340,7 +3210,9 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
     return TextureType{};
   }
 
-  sg_sampler smp = make_sampler_for_filter(filter);
+  sg_sampler smp =
+      sampler_for({static_cast<int>(options.filter), options.anisotropy},
+                  to_sg_wrap(options.wrap));
   // Checked like the image and the view. Without this a texture past the
   // sampler pool came back with a real width, real height, valid image and
   // view ids and sampler_id 0, which every "did it load?" a caller can write
@@ -2360,13 +3232,26 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
   tex.img_id = img.id;
   tex.view_id = view.id;
   tex.sampler_id = smp.id;
+  tex.options = options;
   render_counters::note_create();
   return tex;
 }
 
+inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
+                                            int h,
+                                            int filter = TEXTURE_FILTER_TRILINEAR,
+                                            bool dynamic = false) {
+  const sampling::State state = sampling::from_filter(filter);
+  return load_texture_from_pixels(
+      rgba, w, h,
+      TextureOptions{true, static_cast<TextureFilter>(state.filter),
+                     TextureWrap::Clamp, state.anisotropy},
+      dynamic);
+}
+
 } // namespace metal_texture_detail
 
-inline TextureType load_texture(const char *path) {
+inline TextureType load_texture(const char *path, TextureOptions options) {
   int w = 0, h = 0, comp = 0;
   // Force 4 channels (RGBA8) to match the fixed pixel format below.
   unsigned char *pixels = stbi_load(path, &w, &h, &comp, 4);
@@ -2375,9 +3260,18 @@ inline TextureType load_texture(const char *path) {
               stbi_failure_reason());
     return TextureType{};
   }
-  TextureType tex = metal_texture_detail::load_texture_from_pixels(pixels, w, h, TEXTURE_FILTER_BILINEAR, /*dynamic=*/true);
+  TextureType tex = metal_texture_detail::load_texture_from_pixels(
+      pixels, w, h, options, /*dynamic=*/true);
   stbi_image_free(pixels);
   return tex;
+}
+
+// Trilinear by default. The chain was always built here, so blending
+// between levels costs a little bandwidth and no memory, where the
+// nearest level flips sharpness wherever the chosen level changes.
+inline TextureType load_texture(const char *path) {
+  return load_texture(path, TextureOptions{true, TextureFilter::Trilinear,
+                                           TextureWrap::Clamp});
 }
 
 // sg_make_* is only valid once the backend is initialized.
@@ -2386,14 +3280,40 @@ inline bool texture_is_usable() {
 }
 
 inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
-                                          int h,
-                                          int filter = TEXTURE_FILTER_BILINEAR) {
+                                          int h, TextureOptions options) {
   if (rgba == nullptr || w <= 0 || h <= 0) {
     log_error("load_texture_from_rgba: invalid pixel data ({}x{})", w, h);
     std::abort();
   }
-  return metal_texture_detail::load_texture_from_pixels(rgba, w, h, filter,
+  return metal_texture_detail::load_texture_from_pixels(rgba, w, h, options,
                                                         /*dynamic=*/true);
+}
+
+inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
+                                          int h,
+                                          int filter = TEXTURE_FILTER_TRILINEAR) {
+  const sampling::State state = sampling::from_filter(filter);
+  return load_texture_from_rgba(
+      rgba, w, h,
+      TextureOptions{true, static_cast<TextureFilter>(state.filter),
+                     TextureWrap::Clamp, state.anisotropy});
+}
+
+// What the texture was created for, what the GPU holds, and how much mip
+// building this backend has done on the CPU.
+inline TextureOptions texture_options(const TextureType &texture) {
+  TextureOptions options = texture.options;
+  if (texture.img_id)
+    options.mipmaps =
+        sg_query_image_desc({texture.img_id}).num_mipmaps > 1;
+  return options;
+}
+inline int texture_mip_levels(const TextureType &texture) {
+  return texture.img_id ? sg_query_image_desc({texture.img_id}).num_mipmaps
+                        : 0;
+}
+inline std::uint64_t texture_mip_texels_built() {
+  return metal_texture_detail::mip_texels_built();
 }
 
 inline std::optional<RGBACapture>
@@ -2482,32 +3402,6 @@ inline bool update_texture_rgba(TextureType texture,
   if (rgba.size() < static_cast<size_t>(uw) * static_cast<size_t>(uh) * 4)
     return false;
 
-  // sg_update_image rewrites the whole image, so a rect update merges
-  // into a readback of the current pixels first.
-  std::vector<uint8_t> full;
-  const uint8_t *pixels = rgba.data();
-  if (rect) {
-    auto &state = metal_texture_detail::texture_update_state()[texture.img_id];
-    if (state.has_pending) {
-      full = state.pending;
-    } else {
-      auto current = read_texture_rgba(texture);
-      if (!current)
-        return false;
-      full = std::move(current->pixels);
-    }
-    for (int y = 0; y < uh; y++) {
-      const size_t dst =
-          (static_cast<size_t>(rect->y + y) * static_cast<size_t>(w) +
-           static_cast<size_t>(rect->x)) *
-          4;
-      std::copy(rgba.begin() + static_cast<size_t>(y) * uw * 4,
-                rgba.begin() + static_cast<size_t>(y + 1) * uw * 4,
-                full.begin() + dst);
-    }
-    pixels = full.data();
-  }
-
   sg_image img{texture.img_id};
   if (!sg_query_image_desc(img).usage.dynamic_update) {
     // Foreign immutable image (not created by our loaders, which are
@@ -2520,26 +3414,85 @@ inline bool update_texture_rgba(TextureType texture,
   }
 
   auto &state = metal_texture_detail::texture_update_state()[texture.img_id];
+  if (!state.known) {
+    // Somebody else's image: the GPU knows whether it has a chain, even
+    // if the handle was assembled by hand.
+    state.options = texture_options(texture);
+    state.known = true;
+  }
+  const auto merge = [&](std::vector<std::uint8_t> &full) {
+    for (int y = 0; y < uh; y++) {
+      const size_t dst =
+          (static_cast<size_t>(rect->y + y) * static_cast<size_t>(w) +
+           static_cast<size_t>(rect->x)) *
+          4;
+      std::copy(rgba.begin() + static_cast<size_t>(y) * uw * 4,
+                rgba.begin() + static_cast<size_t>(y + 1) * uw * 4,
+                full.begin() + dst);
+    }
+  };
+
+  std::vector<uint8_t> uncached;
+  const uint8_t *pixels = rgba.data();
+  if (state.options.mipmaps) {
+    if (state.pixels.empty()) {
+      // No chain kept -- a foreign image, or one whose first update this
+      // is. One readback and one whole build, then it is kept.
+      if (rect) {
+        if (state.has_pending) {
+          state.pixels = state.pending;
+        } else {
+          auto current = read_texture_rgba(texture);
+          if (!current)
+            return false;
+          state.pixels = std::move(current->pixels);
+        }
+        merge(state.pixels);
+      } else {
+        state.pixels.assign(rgba.begin(),
+                            rgba.begin() + static_cast<size_t>(w) * h * 4);
+      }
+      state.mips =
+          metal_texture_detail::build_mip_chain(state.pixels.data(), w, h);
+    } else if (rect) {
+      merge(state.pixels);
+      metal_texture_detail::rebuild_mips_region(
+          state.pixels, state.mips, w, h, static_cast<int>(rect->x),
+          static_cast<int>(rect->y), uw, uh);
+    } else {
+      state.pixels.assign(rgba.begin(),
+                          rgba.begin() + static_cast<size_t>(w) * h * 4);
+      state.mips =
+          metal_texture_detail::build_mip_chain(state.pixels.data(), w, h);
+    }
+    pixels = state.pixels.data();
+  } else if (rect) {
+    // sg_update_image rewrites the whole image, so a rect update merges
+    // into the current pixels first. No chain is kept for a texture with
+    // no mips, so this is the readback it always was.
+    if (state.has_pending) {
+      uncached = state.pending;
+    } else {
+      auto current = read_texture_rgba(texture);
+      if (!current)
+        return false;
+      uncached = std::move(current->pixels);
+    }
+    merge(uncached);
+    pixels = uncached.data();
+  }
+
   if (state.last_frame == graphics::metal_detail::g_frame_index) {
     state.pending.assign(pixels, pixels + static_cast<size_t>(w) * h * 4);
     state.has_pending = true;
     return true;
   }
-  const auto mips = metal_texture_detail::build_mip_chain(pixels, w, h);
-  sg_image_data data{};
-  data.mip_levels[0].ptr = pixels;
-  data.mip_levels[0].size = static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
-  for (size_t i = 0; i < mips.size(); i++) {
-    data.mip_levels[i + 1].ptr = mips[i].data();
-    data.mip_levels[i + 1].size = mips[i].size();
-  }
-  sg_update_image(img, &data);
+  metal_texture_detail::upload_image(texture.img_id, pixels, state.mips, w, h);
   state.last_frame = graphics::metal_detail::g_frame_index;
   state.has_pending = false;
   state.pending.clear();
   return true;
 }
-
 inline void unload_texture(TextureType &texture) {
   // Post-shutdown (an OwnedTexture outliving graphics::shutdown): the GPU is
   // gone, so there is nothing to release; clear the handle instead of
@@ -2552,28 +3505,86 @@ inline void unload_texture(TextureType &texture) {
     sg_destroy_view({texture.view_id});
   if (texture.sampler_id)
     sg_destroy_sampler({texture.sampler_id});
-  if (texture.img_id)
+  if (texture.img_id) {
+    // The kept chain goes with it, or a reused image id would inherit
+    // another texture's pixels.
+    metal_texture_detail::texture_update_state().erase(texture.img_id);
     sg_destroy_image({texture.img_id});
+  }
   texture = TextureType{};
 }
 
-inline void gen_texture_mipmaps(TextureType &) {
-  // No-op: load_texture already builds and uploads the full chain, and sokol
-  // images are immutable so there is nothing to regenerate.
+inline void gen_texture_mipmaps(TextureType &texture) {
+  if (!texture.img_id || texture_mip_levels(texture) > 1)
+    return;
+  // A sokol image's levels are fixed at creation, so this cannot be the
+  // no-op it was when every texture had a chain.
+  log_error("gen_texture_mipmaps: this texture was created without mips "
+            "and a sokol image cannot grow them; recreate it with "
+            "TextureOptions with mipmaps = true");
 }
 
-inline void set_texture_filter(TextureType &texture, int filter) {
-  if (texture.img_id == 0)
-    return;
-  // Recreate the sampler with the requested filter. The old sampler is
-  // destroyed to avoid leaking a GPU sampler object.
+namespace metal_texture_detail {
+// Recreate the sampler in a new state, keeping the wrap. The old sampler is
+// destroyed to avoid leaking a GPU sampler object.
+inline void resample(TextureType &texture, sampling::State wanted) {
+  // Levels are fixed at creation here, so a texture created without mips
+  // cannot grow trilinear or anisotropy later.
+  if (wanted.filter == sampling::FILTER_TRILINEAR && texture.img_id &&
+      sg_query_image_desc({texture.img_id}).num_mipmaps <= 1)
+    wanted = {sampling::FILTER_BILINEAR, 1};
   sg_wrap wrap = SG_WRAP_CLAMP_TO_EDGE;
   if (texture.sampler_id) {
     wrap = sg_query_sampler_desc({texture.sampler_id}).wrap_u;
+    if (state_of({texture.sampler_id}) == wanted)
+      return;
     sg_destroy_sampler({texture.sampler_id});
   }
-  sg_sampler smp = metal_texture_detail::make_sampler_for_filter(filter, wrap);
-  texture.sampler_id = smp.id;
+  texture.sampler_id = sampler_for(wanted, wrap).id;
+  texture.options.filter = static_cast<TextureFilter>(wanted.filter);
+  texture.options.anisotropy = wanted.anisotropy;
+  if (auto it = texture_update_state().find(texture.img_id);
+      it != texture_update_state().end()) {
+    it->second.options.filter = texture.options.filter;
+    it->second.options.anisotropy = wanted.anisotropy;
+  }
+}
+} // namespace metal_texture_detail
+
+// Filter and anisotropy can't be set independently, because sokol requires
+// linear min, mag and mipmap for any anisotropy above 1. So asking for
+// trilinear keeps the anisotropy you had, asking for point or bilinear turns
+// it off -- you just asked for the thing it can't coexist with -- and asking
+// for anisotropy promotes the filter to trilinear. texture_anisotropy() and
+// texture_filter() read the live sampler, so none of that is silent if you
+// want to check. texture_sampling.h has the policy on its own.
+inline void set_texture_filter(TextureType &texture, int filter) {
+  if (texture.img_id == 0)
+    return;
+  metal_texture_detail::resample(
+      texture, sampling::with_filter(
+                   metal_texture_detail::state_of({texture.sampler_id}),
+                   filter));
+}
+
+// 1 is off, 16 is the ceiling both backends can ask for. The hardware clamps
+// again underneath, since neither sokol nor raylib will tell us the device's
+// own limit.
+inline void set_texture_anisotropy(TextureType &texture, int anisotropy) {
+  if (texture.img_id == 0)
+    return;
+  metal_texture_detail::resample(
+      texture, sampling::with_anisotropy(
+                   metal_texture_detail::state_of({texture.sampler_id}),
+                   anisotropy));
+}
+
+inline int texture_anisotropy(const TextureType &texture) {
+  return metal_texture_detail::state_of({texture.sampler_id}).anisotropy;
+}
+
+inline int texture_filter(const TextureType &texture) {
+  return metal_texture_detail::state_of({texture.sampler_id}).filter;
 }
 
 inline void set_texture_wrap(TextureType &texture, int wrap) {
@@ -2586,6 +3597,10 @@ inline void set_texture_wrap(TextureType &texture, int wrap) {
                               : SG_WRAP_CLAMP_TO_EDGE;
   sg_destroy_sampler({texture.sampler_id});
   texture.sampler_id = sg_make_sampler(&sd).id;
+  texture.options.wrap = static_cast<TextureWrap>(wrap);
+  if (auto it = metal_texture_detail::texture_update_state().find(texture.img_id);
+      it != metal_texture_detail::texture_update_state().end())
+    it->second.options.wrap = texture.options.wrap;
 }
 
 inline void draw_fps(int x, int y) {
@@ -2601,7 +3616,7 @@ inline void draw_fps(int x, int y) {
 inline TextureType
 load_texture_with_color_key(const char *path, const Color key,
                            const Color replacement,
-                           int filter = TEXTURE_FILTER_BILINEAR) {
+                           int filter = TEXTURE_FILTER_TRILINEAR) {
   int w = 0, h = 0, comp = 0;
   unsigned char *pixels = stbi_load(path, &w, &h, &comp, 4);
   if (pixels == nullptr) {
@@ -2635,9 +3650,16 @@ void apply_state_pipeline();
 // Depth/cull state rides the blend pipeline cache: every combination of
 // (blend, depth test, depth write, culling) is its own sgl pipeline.
 struct GlState {
-  bool depth_test = true;
-  bool depth_write = true;
+  // Off until a low-level caller asks: an ordinary 2D blend change must
+  // not load a depth-testing pipeline whose first quad occludes the rest.
+  bool depth_test = false;
+  bool depth_write = false;
   bool culling = false;
+  // False until a low-level depth/cull call asks for this state. Ordinary
+  // 2D drawing must not inherit it merely because the blend changed: the
+  // depth test below is LESS with writes on, every 2D draw shares a z, and
+  // an offscreen layer's clear quad therefore occluded the whole layer.
+  bool engaged = false;
 };
 inline GlState &gl_state() {
   static GlState s;
@@ -2648,17 +3670,23 @@ inline sgl_pipeline state_pipeline() {
   const GlState &st = gl_state();
   const blend::Mode mode = blend::current();
   const blend::Separate sep = blend::current_separate();
+  // Keyed by sgl context too: sgl_make_pipeline fills the desc's formats
+  // and sample count from the current context, so a pipeline created for
+  // the swapchain context is invalid inside an MSAA render texture.
   const std::string key =
       graphics::metal_detail::separate_key(sep) + "|" +
       std::to_string(static_cast<int>(mode)) + "|" +
       (st.depth_test ? "1" : "0") + (st.depth_write ? "1" : "0") +
-      (st.culling ? "1" : "0");
+      (st.culling ? "1" : "0") + "|" +
+      std::to_string(sgl_get_context().id);
   auto &cache = graphics::metal_detail::separate_pipelines();
   const auto found = cache.find(key);
   if (found != cache.end())
     return found->second;
   sg_pipeline_desc d{};
+  d.colors[0].write_mask = SG_COLORMASK_RGBA;
   d.colors[0].blend.enabled = true;
+  d.colors[0].write_mask = SG_COLORMASK_RGBA;
   using graphics::metal_detail::to_sg_equation;
   using graphics::metal_detail::to_sg_factor;
   if (mode == blend::Mode::CustomSeparate) {
@@ -2691,15 +3719,25 @@ inline sgl_pipeline state_pipeline() {
   }
   d.depth.pixel_format = SG_PIXELFORMAT_DEPTH_STENCIL;
   d.depth.compare = st.depth_test ? SG_COMPAREFUNC_LESS : SG_COMPAREFUNC_ALWAYS;
-  d.depth.write_enabled = st.depth_write;
+  // GL doesn't update the depth buffer while the test is off, whatever
+  // the mask says. Without this a clear quad drawn after
+  // disable_depth_test() writes depth 0.5 across the target and the
+  // scene that re-enables the test fails against its own background.
+  d.depth.write_enabled = st.depth_test && st.depth_write;
   d.cull_mode = st.culling ? SG_CULLMODE_BACK : SG_CULLMODE_NONE;
   const sgl_pipeline pip = sgl_make_pipeline(&d);
   cache.emplace(key, pip);
   return pip;
 }
 
+inline sgl_pipeline current_blend_pipeline() {
+  return gl_state().engaged ? state_pipeline()
+                             : graphics::metal_detail::blend_pipeline_2d();
+}
+
 inline void apply_state_pipeline() {
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  gl_state().engaged = true;
   sgl_load_pipeline(state_pipeline());
 }
 
@@ -2791,6 +3829,14 @@ inline void backend_color4ub(std::uint8_t r, std::uint8_t g, std::uint8_t b,
 }
 inline void backend_normal3f(float, float, float) {}
 inline void backend_set_draw_texture(TextureType texture) {
+  // sgl_texture alone binds a view sokol_gl then ignores: texturing is a
+  // separate flag, off by default. rlSetTexture does both jobs on
+  // raylib, so this does too, and an empty texture turns it back off.
+  if (texture.view_id == 0) {
+    sgl_disable_texture();
+    return;
+  }
+  sgl_enable_texture();
   sgl_texture({texture.view_id}, {texture.sampler_id});
 }
 inline void backend_flush_draw_batch() {

@@ -393,6 +393,7 @@ struct ShadowMap {
     saved_near = other.saved_near;
     saved_far = other.saved_far;
     saved_culling = other.saved_culling;
+    saved_scissor = other.saved_scissor;
     other.target = {};
     other.depth_shader = {};
     other.open = other.has_rendered = false;
@@ -447,9 +448,19 @@ struct ShadowMap {
     saved_far = raylib::rlGetCullDistanceFar();
     saved_culling = glIsEnabled(0x0B44) != 0; // GL_CULL_FACE
     raylib::rlSetClipPlanes(view.near_plane, view.far_plane);
-    raylib::BeginTextureMode(target);
+    saved_scissor = draw_transform_detail::scissor();
+    if (saved_scissor)
+      end_scissor_mode();
+    if (!begin_texture_mode(target)) {
+      raylib::rlSetClipPlanes(saved_near, saved_far);
+      if (saved_scissor)
+        begin_scissor_mode((*saved_scissor)[0], (*saved_scissor)[1],
+                           (*saved_scissor)[2], (*saved_scissor)[3]);
+      return false;
+    }
     raylib::ClearBackground(Color{255, 255, 255, 255});
-    raylib::BeginMode3D(view.camera);
+    Camera3D light = view.camera;
+    begin_3d(light);
     light_vp = matrix_multiply(raylib::rlGetMatrixModelview(),
                                raylib::rlGetMatrixProjection());
     raylib::rlDisableBackfaceCulling();
@@ -461,9 +472,12 @@ struct ShadowMap {
     if (!open) return;
     raylib::rlDrawRenderBatchActive();
     if (saved_culling) raylib::rlEnableBackfaceCulling();
-    raylib::EndMode3D();
-    raylib::EndTextureMode();
+    end_3d();
+    end_texture_mode();
     raylib::rlSetClipPlanes(saved_near, saved_far);
+    if (saved_scissor)
+      begin_scissor_mode((*saved_scissor)[0], (*saved_scissor)[1],
+                         (*saved_scissor)[2], (*saved_scissor)[3]);
     open = false;
     has_rendered = true;
   }
@@ -556,6 +570,7 @@ struct ShadowMap {
   bool load_resources() {
     config.size = std::max(config.size, 16);
     const int size = config.size;
+    raylib::rlDrawRenderBatchActive();
     target.id = raylib::rlLoadFramebuffer();
     // The colour attachment goes unread. It stays because a depth-only
     // framebuffer needs raw GL calls to say so.
@@ -582,6 +597,13 @@ struct ShadowMap {
     // depth values first would average a roof with the sky behind it.
     raylib::SetTextureFilter(target.depth, raylib::TEXTURE_FILTER_POINT);
     raylib::SetTextureWrap(target.depth, raylib::TEXTURE_WRAP_CLAMP);
+    // Creating a framebuffer binds it. Put the caller's target back, the
+    // way load_render_texture does, or a map loaded mid-frame takes the
+    // rest of that frame with it.
+    if (detail_lowlevel::active_framebuffer_id() != 0)
+      raylib::rlEnableFramebuffer(detail_lowlevel::active_framebuffer_id());
+    else
+      raylib::rlDisableFramebuffer();
     return true;
   }
 
@@ -590,6 +612,7 @@ private:
   double saved_near = 0.01;
   double saved_far = 1000.0;
   bool saved_culling = true;
+  std::optional<std::array<int, 4>> saved_scissor;
   bool open = false;
   bool has_rendered = false;
 };
