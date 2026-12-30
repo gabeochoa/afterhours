@@ -129,8 +129,7 @@ using HasTextInputState = HasTextInputStateT<StringStorage>;
 // Submit state for text_input/text_area, on the field's root entity:
 // `submitted` is set on the frame Enter submits (the same frame on_submit
 // fires) and cleared at the start of that entity's next widget call, so a
-// caller or system can read it via the entity after the widget call instead
-// of it floating on the transient ElementResult.
+// system can read it; ElementResult copies flag.
 struct IsSubmittable : BaseComponent {
   bool submitted = false;
 };

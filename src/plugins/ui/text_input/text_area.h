@@ -91,13 +91,11 @@ inline Vector2Type field_local_point(const UIComponent &cmp,
 ///
 /// A chat composer that grows to five lines and sends on Enter:
 /// ```cpp
-/// text_area(ctx, mk(parent), draft,
-///           ComponentConfig{}
-///               .with_size(ComponentSize{percent(1.f), pixels(36)})
-///               .with_auto_grow()
-///               .with_max_lines(5)
-///               .with_submit_on_enter());
+/// auto res = text_area(ctx, mk(parent), draft, ComponentConfig{}
+///     .with_auto_grow().with_max_lines(5).with_submit_on_enter());
+/// if (res.submitted()) {} // send draft
 /// ```
+/// Mirrors on_submit rules (no Cmd/Ctrl+Enter).
 ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                         std::string &text,
                         ComponentConfig config = ComponentConfig()) {
@@ -778,8 +776,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
 
   text = state.text();
   entity.template addComponentIfMissing<FocusClusterRoot>();
-  ElementResult result{state.changed_since, entity};
-  return result;
+  return ElementResult::for_text_field(entity, state.changed_since,
+                                       submit_state.submitted);
 }
 
 } // namespace text_input
