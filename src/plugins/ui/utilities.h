@@ -105,6 +105,11 @@ static Entity &init_ui_plugin() {
 #ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
     // Grab the shared_ptr before anything else merges temp_entities
     auto root_shared = ui_coll.temp_entities.back();
+    // Alias it in default before registering singletons: registration merges
+    // both collections, so screen systems can find the root immediately.
+    auto &default_coll = EntityHelper::get_default_collection();
+    default_coll.temp_entities.push_back(root_shared);
+    default_coll.permanent_ids.insert(ui_root.id);
 #endif
 
     // UIContext
@@ -161,16 +166,6 @@ static Entity &init_ui_plugin() {
                             "'tab' back between ui elements");
     validate_enum_has_value(InputAction, "WidgetPress", "click on element");
     warn_missing_text_actions<InputAction>();
-
-    // In split-collection mode, also add root entity to default collection so
-    // that screen systems (which iterate default collection entities via
-    // for_each_with) can find it. In single-collection mode this is a no-op
-    // since ui_coll IS the default collection.
-#ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
-    auto &default_coll = EntityHelper::get_default_collection();
-    default_coll.temp_entities.push_back(root_shared);
-    default_coll.permanent_ids.insert(ui_root.id);
-#endif
 
     return ui_root;
 }
@@ -398,15 +393,18 @@ static void register_layout_systems(SystemManager &sm) {
         std::make_unique<ui::UIPluginLayoutBridge<InputAction>>());
 }
 
+static inline void ensure_tooltip_state() {
+    if (EntityHelper::has_singleton<ui::TooltipState>()) return;
+    Entity &e = EntityHelper::createPermanentEntity();
+    e.addComponent<ui::TooltipState>();
+    EntityHelper::registerSingleton<ui::TooltipState>(e);
+}
+
 template<typename InputAction>
 static void register_post_layout_systems(SystemManager &sm) {
     sm.register_update_system(
         std::make_unique<ui::UIPluginPostLayoutBridge<InputAction>>());
-    if (!EntityHelper::has_singleton<ui::TooltipState>()) {
-        Entity &e = EntityHelper::createPermanentEntity();
-        e.addComponent<ui::TooltipState>();
-        EntityHelper::registerSingleton<ui::TooltipState>(e);
-    }
+    ensure_tooltip_state();
     sm.register_update_system(
         std::make_unique<ui::UpdateTooltips<InputAction>>());
 }
@@ -415,11 +413,7 @@ template<typename InputAction>
 static void register_after_ui_updates(SystemManager &sm) {
     sm.register_update_system(
         std::make_unique<ui::UIPluginPostUpdateBridge<InputAction>>());
-    if (!EntityHelper::has_singleton<ui::TooltipState>()) {
-        Entity &e = EntityHelper::createPermanentEntity();
-        e.addComponent<ui::TooltipState>();
-        EntityHelper::registerSingleton<ui::TooltipState>(e);
-    }
+    ensure_tooltip_state();
     sm.register_update_system(
         std::make_unique<ui::UpdateTooltips<InputAction>>());
 }
