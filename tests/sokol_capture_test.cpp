@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <vector>
+#include <cmath>
 
 namespace g = afterhours::graphics;
 using afterhours::Color;
@@ -165,6 +167,41 @@ int main() {
     }
     check(saw_hello, "text records draw_text_ex content");
     check(saw_world, "text records draw_text content");
+  }
+
+  // File and memory PNGs carry the same straight alpha. The file path
+  // used to declare the pixels premultiplied, so ImageIO brightened
+  // translucent texels on the way out.
+  {
+    std::vector<unsigned char> rgba;
+    for (int i = 0; i < 16; i++) { rgba.insert(rgba.end(), {200, 100, 50, 128}); }
+    TextureType tex = afterhours::load_texture_from_rgba(rgba.data(), 4, 4);
+    g::RenderTextureType rt{};
+    rt.color_img_id = tex.img_id;
+    rt.width = 4;
+    rt.height = 4;
+    const auto path = std::filesystem::temp_directory_path() / "ah_sokol_capture_alpha.png";
+    check(afterhours::capture_render_texture(rt, path), "capture writes a PNG file");
+    int w = 0, h = 0, comp = 0;
+    unsigned char *from_file = stbi_load(path.c_str(), &w, &h, &comp, 4);
+    auto png = afterhours::capture_render_texture_png(rt);
+    int w2 = 0, h2 = 0, comp2 = 0;
+    unsigned char *from_memory = png ? stbi_load_from_memory(
+        png->bytes.data(), static_cast<int>(png->bytes.size()), &w2, &h2, &comp2, 4) : nullptr;
+    check(from_file && from_memory, "both PNGs decode");
+    if (from_file && from_memory) {
+      printf("  png file rgba(%d,%d,%d,%d) memory rgba(%d,%d,%d,%d)\n",
+             from_file[0], from_file[1], from_file[2], from_file[3],
+             from_memory[0], from_memory[1], from_memory[2], from_memory[3]);
+      check(std::abs(from_file[0] - 200) <= 2 && std::abs(from_file[3] - 128) <= 2,
+            "file PNG keeps straight alpha");
+      check(std::abs(from_file[0] - from_memory[0]) <= 2,
+            "file and memory PNGs agree");
+    }
+    stbi_image_free(from_file);
+    stbi_image_free(from_memory);
+    std::filesystem::remove(path);
+    afterhours::unload_texture(tex);
   }
 
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);

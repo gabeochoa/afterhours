@@ -2,6 +2,7 @@
 #include <afterhours/src/font_helper.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 using namespace afterhours;
@@ -34,6 +35,20 @@ int main() {
   check(measure_text(font, "hello", 20.f, 1.f).x == 7.f,
         "an installed measure fn still wins");
   set_measure_text_fn(nullptr);
+
+  // Deduplication is pure arithmetic, so the none backend can answer it
+  // for real instead of claiming every set is empty.
+  int cps[] = {65, 66, 65, 0x2192, 66, 67};
+  int count = -1;
+  int *unique = remove_duplicate_codepoints(cps, 6, &count);
+  check(unique && count == 4 && unique[0] == 65 && unique[1] == 66 &&
+            unique[2] == 0x2192 && unique[3] == 67,
+        "codepoints dedupe in first-seen order");
+  std::free(unique);
+  check(!remove_duplicate_codepoints(nullptr, 3, &count) && count == 0,
+        "null codepoints stay null with a zero count");
+  check(!remove_duplicate_codepoints(cps, 0, &count) && count == 0,
+        "empty codepoints stay null with a zero count");
 
   printf("%d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;

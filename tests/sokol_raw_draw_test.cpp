@@ -182,6 +182,44 @@ int main() {
     check(right == 0, "text_pro leaves the unrotated row dark");
   }
 
+  // A diamond is not its bounding box, textured or not (raylib emits
+  // the four given vertices).
+  {
+    const Vector2Type diamond[4] = {{100, 20}, {180, 100}, {100, 180}, {20, 100}};
+    auto px = render([&] { afterhours::draw_quad(diamond, WHITE); });
+    check(lit(px, 100, 100), "quad fills the diamond centre");
+    check(!lit(px, 25, 25), "quad leaves the bounding-box corner dark");
+    const unsigned char halves[8] = {255, 0, 0, 255, 0, 0, 255, 255};
+    TextureType tex = afterhours::load_texture_from_rgba(halves, 2, 1);
+    px = render([&] { afterhours::draw_texture_quad(tex, diamond, WHITE); });
+    check(lit(px, 100, 100) || px[(100 * W + 100) * 4 + 2] > 40,
+          "texture quad fills the diamond centre");
+    check(!lit(px, 25, 25), "texture quad leaves the bounding-box corner dark");
+    const size_t left = (100 * W + 35) * 4, right = (100 * W + 165) * 4;
+    check(px[left] > px[left + 2] + 80 && px[right + 2] > px[right] + 80,
+          "texture quad keeps the corner UVs the right way round");
+    afterhours::unload_texture(tex);
+  }
+
+  // 180 degrees is half a turn, not 180 radians: the run stays in a
+  // shallow row to the left of the anchor.
+  {
+    const auto path = std::filesystem::path(AFTERHOURS_TEST_FIXTURES) /
+                      "AtkinsonHyperlegible-Regular.ttf";
+    const afterhours::Font font = afterhours::load_font_from_file(path.c_str());
+    auto px = render([font] {
+      afterhours::draw_text_pro(font, "IIIIIIIIII", Vector2Type{170, 110},
+                                Vector2Type{0, 0}, 180.f, 20.f, 1.f, WHITE);
+    });
+    int total = 0, minx = W, maxx = -1, miny = H, maxy = -1;
+    for (int y = 0; y < H; y++)
+      for (int x = 0; x < W; x++)
+        if (lit(px, x, y)) { total++; minx = std::min(minx, x); maxx = std::max(maxx, x); miny = std::min(miny, y); maxy = std::max(maxy, y); }
+    printf("  text_pro 180 bbox x %d..%d y %d..%d\n", minx, maxx, miny, maxy);
+    check(total > 0 && maxy - miny <= 28, "text_pro 180 stays in one row");
+    check(maxx <= 172, "text_pro 180 runs left of the anchor");
+  }
+
   printf("%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed == checks_run)
     printf("All checks passed!\n");

@@ -3,6 +3,7 @@
 #define AFTERHOURS_STB_IMAGE_IMPLEMENTATION
 #include <afterhours/ah.h>
 #include <afterhours/src/drawing_helpers.h>
+#include <afterhours/src/drawing_helpers_3d.h>
 #include <afterhours/src/font_helper.h>
 #include <afterhours/src/plugins/ui/text_effects.h>
 
@@ -71,9 +72,20 @@ int main() {
 
   const std::size_t font_before = budget::report().texture_count;
   Font font = load_font_from_file("ui.ttf");
-  (void)font;
   check(budget::report().texture_count == font_before + 1,
         "loading a font charges one atlas");
+  Font second_font = load_font_from_file("ui2.ttf");
+  check(!font_same_face(font, second_font) && font_same_face(font, font),
+        "distinct font loads are distinct faces");
+  unload_font(font);
+  check(budget::report().texture_count == font_before + 1,
+        "unloading one font returns only its own atlas");
+  unload_font(second_font);
+  check(budget::report().texture_count == font_before,
+        "unloading the last font returns its atlas");
+  unload_font(second_font);
+  check(budget::report().texture_count == font_before,
+        "a second unload of the same font frees nothing");
 
   const Vector2Type m = measure_text(Font{}, "hello", 20.f, 1.f);
   check(m.x == 50.f && m.y == 20.f, "measure_text estimate matches none");
@@ -85,6 +97,16 @@ int main() {
   TextureType fits = load_texture_from_rgba(nullptr, 256, 128);
   check(fits.width == 256.f, "strict mode still loads legal textures");
   unload_texture(fits);
+  graphics::RenderTextureType huge_rt = load_render_texture(1024, 512);
+  check(huge_rt.width == 0 && huge_rt.height == 0 && huge_rt.budget_id == 0,
+        "strict mode returns an empty render texture that cannot fit");
+  graphics::RenderTextureType legal_rt = load_render_texture(320, 240);
+  check(legal_rt.width == 320 && legal_rt.budget_id != 0,
+        "strict mode still loads a render texture that fits");
+  unload_render_texture(legal_rt);
+  graphics::RenderTextureType bad_rt = load_render_texture(-4, 32);
+  check(bad_rt.width == 0 && bad_rt.height == 0 && bad_rt.budget_id == 0,
+        "a render texture with a negative size is empty");
 
   budget::configure({.console = psx::Console::PS2, .strict = true});
   TextureType ps2_tex = load_texture_from_rgba(nullptr, 1024, 128);
@@ -117,6 +139,26 @@ int main() {
   budget::end_frame();
   check(budget::report().primitives_last_frame >= 24,
         "effect layers charge the primitive budget");
+
+  // The budget knows a mesh's triangle count, so drawing one can't
+  // cost a single primitive the way a rectangle does.
+  budget::configure({.console = psx::Console::PS1});
+  MeshType cube = upload_mesh(mesh_cube(1.f, 1.f, 1.f));
+  budget::end_frame();
+  draw_mesh(cube, MatrixType{}, Color{255, 255, 255, 255});
+  budget::end_frame();
+  check(budget::report().primitives_last_frame == 12,
+        "a cube mesh charges its 12 triangles");
+  MeshType empty{};
+  draw_mesh(empty, MatrixType{}, Color{255, 255, 255, 255});
+  budget::end_frame();
+  check(budget::report().primitives_last_frame == 0,
+        "an unknown mesh charges no triangles");
+  unload_mesh(cube);
+  TextureType bad_tex = load_texture_from_rgba(nullptr, -4, 32);
+  check(bad_tex.width == 0.f && bad_tex.height == 0.f &&
+            bad_tex.budget_id == 0,
+        "a texture with a negative size is empty");
 
   std::printf("psx_backend_test: %d/%d checks passed\n", checks_passed,
               checks_run);
