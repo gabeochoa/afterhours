@@ -208,17 +208,15 @@ struct AnimationUpdateCurrentFrame : System<HasAnimation> {
     }
     hasAnimation.frame_time += hasAnimation.frame_dur();
 
-    if (hasAnimation.cur_frame() >= hasAnimation.total_frames()) {
+    if (hasAnimation.cur_frame() + 1 >= hasAnimation.total_frames()) {
       if (hasAnimation.once()) {
         entity.cleanup = true;
         return;
       }
       hasAnimation.params.cur_frame = 0;
-      // Also rewind the sprite-sheet position, not just the frame counter.
-      // Otherwise a looping animation keeps advancing cur_frame_position each
-      // loop (row j grows unbounded), so after the first loop it samples the
-      // wrong — eventually out-of-sheet — cells.
+      // Rewind the sheet position too, or each loop samples further cells.
       hasAnimation.cur_frame_position = hasAnimation.start_position();
+      return;
     }
 
     const auto [i, j] =
