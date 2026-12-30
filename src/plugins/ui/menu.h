@@ -229,8 +229,9 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
 
   // First enabled row wins.
   int chosen = kNoMenuSelection;
-  if (input::is_key_down(keys::LEFT_ALT) ||
-      input::is_key_down(keys::RIGHT_ALT)) {
+  if (!config.disabled &&
+      (input::is_key_down(keys::LEFT_ALT) ||
+       input::is_key_down(keys::RIGHT_ALT))) {
     int access_index = 0;
     for (const auto &item : items) {
       if (!item.separator && !item.disabled) {
@@ -270,7 +271,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                    .disable_rounded_corners()
                    .without_border()
                    .with_access_label(item.label)
-                   .with_disabled(item.disabled);
+                   .with_disabled(config.disabled || item.disabled);
     const bool caller_set_padding =
         config.padding_explicitly_set || config.padding.top.dim != Dim::None ||
         config.padding.left.dim != Dim::None ||
@@ -293,7 +294,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
       row.with_text_inset(mark_col, 0.f);
     else if (row.label_alignment == TextAlignment::Left)
       row.with_text_inset(row_pad / ctx.theme.ui_scale, 0.f);
-    if (item.disabled) {
+    if (config.disabled || item.disabled) {
       // The fill sits behind the label: a disabled row's own background is
       // muted to near-transparent and reads as a wide separator without it.
       const Color fill = colors::lighten(
@@ -305,7 +306,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
     }
 
     auto item_el = button(ctx, mk(list.ent(), index), row);
-    if (item_el && !item.disabled)
+    if (item_el && !config.disabled && !item.disabled)
       chosen = index;
 
     // Accessories are children of the row so they scroll with it. The scroll

@@ -192,9 +192,12 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   HasSliderState &sliderState = slider_bg.get<ui::HasSliderState>();
   if (!sliderState.changed_since)
     sliderState.value = detail::sanitize_fraction(owned_value);
+  if (!compact)
+    detail::update_main_label(entity, original_label, sliderState.value,
+                              handle_label_position);
 
   // Create value update function
-  auto apply_slider_value = [&sliderState, original_label, handle_label_position, styled, knob_size](
+  auto apply_slider_value = [&sliderState, original_label, handle_label_position, styled, knob_size, entity_id = entity.id](
                                 Entity &target, float new_value_pct) {
     if (!std::isfinite(new_value_pct))
       return; // degenerate maths (e.g. 0-width track) keeps the old value
@@ -242,8 +245,10 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
                      SliderHandleValueLabelPosition::WithLabel ||
                  handle_label_position ==
                      SliderHandleValueLabelPosition::WithLabelNewLine) {
-        detail::update_main_label(target, original_label, sliderState.value,
-                                  handle_label_position);
+        if (auto slider_entity = UICollectionHolder::getEntityForID(entity_id);
+            slider_entity.valid())
+          detail::update_main_label(slider_entity.asE(), original_label,
+                                    sliderState.value, handle_label_position);
       }
     }
   };
@@ -420,6 +425,7 @@ ElementResult pagination(HasUIContext auto &ctx, EntityParent ep_pair,
   if (options.empty())
     return {false, entity};
 
+  detail::clamp_selection_index(option_index, options.size(), "pagination");
   if (entity.is_missing<ui::HasDropdownState>())
     entity.addComponent<ui::HasDropdownState>(
         options, nullptr, [&](size_t opt) {
@@ -435,9 +441,9 @@ ElementResult pagination(HasUIContext auto &ctx, EntityParent ep_pair,
   const auto on_option_click = [options, &ctx](Entity &dd, size_t i) {
     size_t index = i % options.size();
     HasDropdownState &ds = dd.get<ui::HasDropdownState>();
+    ds.changed_since = ds.changed_since || index != ds.last_option_clicked;
     ds.last_option_clicked = index;
     ds.on = !ds.on;
-    ds.changed_since = true;
 
     EntityID id = dd.get<UIComponent>().children[index + 1];
     ctx.set_focus(id);

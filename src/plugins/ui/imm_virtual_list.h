@@ -472,9 +472,17 @@ ElementResult virtual_list_keyed(HasUIContext auto &ctx, EntityParent ep_pair,
                                  ComponentConfig config = ComponentConfig())
   requires std::invocable<KeyFn, size_t>
 {
+  auto [entity, parent] = deref(ep_pair);
+  (void)parent;
+  auto &index = entity.template addComponentIfMissing<HasVirtualListIndex>();
+  index.uniform_height = row_height > 0.f ? row_height : 1.f;
+  index.pending_prepend = 0;
+  index.row_count = count;
+  auto rows = detail::RowMetrics::uniform_rows(count, row_height);
+  rows.index = &index;
   std::vector<size_t> keys(count);
   for (size_t i = 0; i < count; i++) keys[i] = static_cast<size_t>(key_of(i));
-  return virtual_list_impl(ctx, ep_pair, detail::RowMetrics::uniform_rows(count, row_height),
+  return virtual_list_impl(ctx, ep_pair, rows,
                            std::forward<RenderRow>(render_row), config, &keys);
 }
 
@@ -488,6 +496,10 @@ ElementResult virtual_list_keyed(HasUIContext auto &ctx, EntityParent ep_pair,
   auto [entity, parent] = deref(ep_pair);
   (void)parent;
   auto &index = entity.template addComponentIfMissing<HasVirtualListIndex>();
+  if (index.uniform_height > 0.f)
+    index.invalidate(0, count);
+  index.uniform_height = 0.f;
+  index.row_count = count;
   detail::refresh_virtual_index(index, count, std::forward<HeightFn>(height_of));
   detail::RowMetrics rows;
   rows.count = count;

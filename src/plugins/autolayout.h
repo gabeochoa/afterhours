@@ -1031,8 +1031,9 @@ struct AutoLayout {
   }
 
   // Split `available` among Expand children honouring their min-size
-  // floors. Hard floors are paid first and always in full, even past the
-  // edge of the container (min beats expand). Soft floors freeze while
+  // floors. A hard floor is a minimum, not a size: it binds only when the
+  // share falls below it, and then in full, even past the edge of the
+  // container (min beats expand). Soft floors freeze while
   // they fit; when they cannot all fit they share what is left in
   // proportion to the floors they wanted, landing below them -- that is
   // where an ellipsizing label truncates instead of the row overflowing.
@@ -1056,50 +1057,78 @@ struct AutoLayout {
     SmallVector<char, 16> frozen;
     for (size_t i = 0; i < n; ++i)
       frozen.push_back(0);
-    float remaining = available;
-    for (size_t i = 0; i < n; ++i) {
-      if (floors[i] > 0.f && !soft_floor[i]) {
-        targets[i] = floors[i];
-        frozen[i] = 1;
-        remaining -= floors[i];
-      }
-    }
-    if (remaining <= 0.f)
-      return;
-
-    float soft_total = 0.f;
+    float hard_total = 0.f;
     for (size_t i = 0; i < n; ++i)
-      if (!frozen[i])
-        soft_total += floors[i];
-    if (soft_total > remaining) {
+      if (!soft_floor[i])
+        hard_total += floors[i];
+    // Hard floors always win, even past the edge; that leaves the rest 0.
+    if (hard_total >= available) {
       for (size_t i = 0; i < n; ++i)
-        if (!frozen[i])
-          targets[i] = remaining * (floors[i] / soft_total);
+        if (!soft_floor[i])
+          targets[i] = floors[i];
       return;
     }
-
+    // A floor only freezes its child when the weighted share falls below
+    // it. Paying every hard floor first froze a min_width(50) expander at
+    // 50 in a 400px row it should have split evenly.
+    float remaining = available;
     while (true) {
-      float active_weight = 0.f;
+      float active_weight = 0.f, active_floors = 0.f;
       size_t active_count = 0;
       for (size_t i = 0; i < n; ++i)
         if (!frozen[i]) {
           active_weight += weight(i);
+          active_floors += floors[i];
           ++active_count;
         }
       if (active_count == 0)
         return;
+      const auto violates = [&](size_t i) {
+        return !frozen[i] && floors[i] > 0.f &&
+               share_of(i, remaining, active_weight, active_count) <
+                   floors[i] - 0.01f;
+      };
       bool froze = false;
-      for (size_t i = 0; i < n; ++i) {
-        if (frozen[i] || floors[i] <= 0.f)
-          continue;
-        if (share_of(i, remaining, active_weight, active_count) <
-            floors[i] - 0.01f) {
+      for (size_t i = 0; i < n; ++i)
+        if (!soft_floor[i] && violates(i)) {
           targets[i] = floors[i];
           remaining -= floors[i];
           frozen[i] = 1;
           froze = true;
         }
+      if (froze)
+        continue;
+      bool soft_violates = false;
+      for (size_t i = 0; i < n; ++i)
+        soft_violates = soft_violates || (soft_floor[i] && violates(i));
+      if (soft_violates && active_floors > remaining + 0.01f) {
+        // The floors cannot all fit: hard ones keep theirs, soft ones
+        // share what is left in proportion to what they wanted.
+        float pool = remaining, soft_total = 0.f;
+        for (size_t i = 0; i < n; ++i) {
+          if (frozen[i])
+            continue;
+          if (soft_floor[i])
+            soft_total += floors[i];
+          else {
+            targets[i] = floors[i];
+            pool -= floors[i];
+          }
+        }
+        for (size_t i = 0; i < n; ++i)
+          if (!frozen[i] && soft_floor[i])
+            targets[i] = soft_total > 0.f
+                             ? fmaxf(0.f, pool) * (floors[i] / soft_total)
+                             : 0.f;
+        return;
       }
+      for (size_t i = 0; i < n; ++i)
+        if (soft_floor[i] && violates(i)) {
+          targets[i] = floors[i];
+          remaining -= floors[i];
+          frozen[i] = 1;
+          froze = true;
+        }
       if (froze)
         continue;
       for (size_t i = 0; i < n; ++i)

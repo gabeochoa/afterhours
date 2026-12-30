@@ -36,6 +36,9 @@ struct WorldLabelProjection {
 // (far <= near) is a step at near, so a typo hides far labels, never all.
 [[nodiscard]] inline float world_label_alpha(float distance, float fade_near,
                                              float fade_far) {
+  if (!std::isfinite(distance) || !std::isfinite(fade_near) ||
+      !std::isfinite(fade_far))
+    return 0.f;
   if (distance <= fade_near) return 1.f;
   if (fade_far <= fade_near || distance >= fade_far) return 0.f;
   return 1.f - (distance - fade_near) / (fade_far - fade_near);
@@ -88,6 +91,11 @@ struct WorldLabelProjection {
     ndc_x = x / (z * tv * aspect);
     ndc_y = y / (z * tv);
   }
+  // NaN comparisons are all false, so finiteness needs saying out loud.
+  if (!std::isfinite(out.distance) || !std::isfinite(ndc_x) ||
+      !std::isfinite(ndc_y) || !std::isfinite(label_size.x) ||
+      !std::isfinite(label_size.y))
+    return out;
   if (ndc_x < -1.f || ndc_x > 1.f || ndc_y < -1.f || ndc_y > 1.f) return out;
 
   out.screen = {(ndc_x * 0.5f + 0.5f) * viewport_w,

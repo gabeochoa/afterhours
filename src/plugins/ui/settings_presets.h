@@ -74,10 +74,15 @@ settings_preset_stepper(HasUIContext auto &ctx, EntityParent ep_pair,
                         Values &values,
                         const std::vector<SettingsPreset<Values>> &presets,
                         ComponentConfig config = ComponentConfig()) {
-  const auto options = preset_option_names(presets);
+  auto options = preset_option_names(presets);
   size_t index = active_preset_index(values, presets);
+  // Custom is a readout, not a stop: stepping into it applied nothing and
+  // snapped back, so the stepper could never wrap past either end.
+  if (index < presets.size())
+    options.pop_back();
+  const size_t before = index;
   auto result = stepper(ctx, ep_pair, options, index, config);
-  if (result && apply_preset(values, presets, index)) {
+  if (result && index != before && apply_preset(values, presets, index)) {
     return {true, result.ent()};
   }
   return {false, result.ent()};

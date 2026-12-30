@@ -92,8 +92,16 @@ inline ElementResult grid(HasUIContext auto &ctx, EntityParent ep_pair,
                           ComponentConfig config = ComponentConfig()) {
   auto [entity, parent] = deref(ep_pair);
 
-  if (grid_config.rows <= 0 || grid_config.cols <= 0)
+  if (grid_config.rows <= 0 || grid_config.cols <= 0) {
+    // A grid that shrank to nothing must not keep serving last frame's rows.
+    if (entity.template has<HasGridRows>()) {
+      auto &stale = entity.template get<HasGridRows>();
+      stale.rows.clear();
+      stale.col_widths.clear();
+      stale.cols = 0;
+    }
     return ElementResult{false, entity};
+  }
 
   auto container =
       vstack(ctx, ep_pair,
@@ -165,8 +173,11 @@ inline ComponentSize grid_track(ElementResult grid_elem, int col,
   float total = 0.f;
   for (int i = col; i < col + span; i++)
     total += state.col_widths[(size_t)i].value;
-  return ComponentSize{Size{state.col_widths[(size_t)col].dim, total, 1.f},
-                       percent(1.f)};
+  // A height-referenced track must not resolve against the width.
+  return ComponentSize{
+      Size{state.col_widths[(size_t)col].dim, total, 1.f,
+           state.col_widths[(size_t)col].screen_reference},
+      percent(1.f)};
 }
 
 // Placed by coordinate rather than by call order, so a caller can skip a cell

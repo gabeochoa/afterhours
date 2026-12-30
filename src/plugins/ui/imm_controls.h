@@ -342,7 +342,7 @@ checkbox_group(HasUIContext auto &ctx, EntityParent ep_pair,
                 .with_label(i < labels.size() ? std::string(labels[i]) : "")
                 .with_color_usage(Theme::Usage::None)
                 .with_flex_direction(FlexDirection::Row)
-                .with_disabled(should_disable(value))
+                .with_disabled(config.disabled || should_disable(value))
                 .with_render_layer(config.render_layer))) {
       changed = true;
       if (value)
@@ -375,6 +375,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                               ? ComponentSize{config.size.x_axis, children()}
                               : ComponentSize{percent(1.0f), children()})
                .with_flex_direction(FlexDirection::Column)
+               .with_disabled(config.disabled)
                .with_debug_name(
                    config.debug_name.empty()
                        ? detail::labelled_debug_name(config.label,
@@ -408,9 +409,10 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                           .with_flex_direction(FlexDirection::Row)
                           .with_align_items(AlignItems::Center)
                           .with_padding(Padding{.left = pixels(6)})
+                          .with_disabled(config.disabled)
                           .with_debug_name(fmt::format("radio_{}", i)));
 
-    if (row) {
+    if (row && selected_index != i) {
       selected_index = i;
       changed = true;
     }
