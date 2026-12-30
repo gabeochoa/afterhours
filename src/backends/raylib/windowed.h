@@ -97,15 +97,7 @@ struct RaylibWindowed {
     if (detail_lowlevel::active_framebuffer_id() == render_texture.id &&
         render_texture.id != 0)
       return;
-    ::afterhours::begin_texture_mode(render_texture);
-    if (render_scale_ != 1) {
-      raylib::rlDrawRenderBatchActive();
-      raylib::rlMatrixMode(RL_PROJECTION);
-      raylib::rlLoadIdentity();
-      raylib::rlOrtho(0, logical_w_, logical_h_, 0, 0.0, 1.0);
-      raylib::rlMatrixMode(RL_MODELVIEW);
-      raylib::rlLoadIdentity();
-    }
+    ::afterhours::begin_texture_mode(render_texture, logical_w_, logical_h_);
   }
 
   /// End rendering to the render texture.

@@ -30,6 +30,9 @@ namespace testing {
 
 // Fetch current screen dimensions for resolving %-based coordinates.
 inline std::pair<float, float> e2e_screen_size() {
+    if (const auto canvas = window_manager::presented_canvas())
+        return {static_cast<float>(canvas->width),
+                static_cast<float>(canvas->height)};
     auto *pcr = EntityHelper::get_singleton_cmp<
         window_manager::ProvidesCurrentResolution>();
     if (pcr)
@@ -959,10 +962,15 @@ inline void apply_e2e_resize(int w, int h) {
     auto *pcr = EntityHelper::get_singleton_cmp<
         window_manager::ProvidesCurrentResolution>();
     if (pcr) {
-        pcr->current_resolution.width = w;
-        pcr->current_resolution.height = h;
-        pcr->should_refetch =
-            false;
+        // Letterboxed, w/h is the window and layout still reads the canvas.
+        if (const auto canvas = window_manager::presented_canvas()) {
+            pcr->current_resolution = *canvas;
+            pcr->should_refetch = true;
+        } else {
+            pcr->current_resolution.width = w;
+            pcr->current_resolution.height = h;
+            pcr->should_refetch = false;
+        }
     }
     window_manager::set_window_size(w, h);
 }
@@ -1012,9 +1020,16 @@ struct HandleResizeStepsCommand : System<PendingE2ECommand> {
 
         using namespace resize_steps_detail;
         if (step == 0) {
-            auto [sw, sh] = e2e_screen_size();
-            start_w = static_cast<int>(sw);
-            start_h = static_cast<int>(sh);
+            // Steps walk the window; the canvas is not where they start.
+            if (window_manager::presented_canvas()) {
+                const auto raw = window_manager::fetch_raw_window_size();
+                start_w = raw.width;
+                start_h = raw.height;
+            } else {
+                auto [sw, sh] = e2e_screen_size();
+                start_w = static_cast<int>(sw);
+                start_h = static_cast<int>(sh);
+            }
         }
         step++;
         const auto at = [](int from, int to, int i, int n) {
@@ -1050,11 +1065,19 @@ struct HandleWaitResizedCommand : System<PendingE2ECommand> {
 
         auto *pcr = EntityHelper::get_singleton_cmp<
             window_manager::ProvidesCurrentResolution>();
-        if (!pcr || pcr->width() != w || pcr->height() != h) {
+        // Letterboxed the singleton is the canvas, so the window is the
+        // only thing a resize can have reached.
+        const bool letterboxed = window_manager::presented_canvas().has_value();
+        const auto named = letterboxed
+                               ? window_manager::fetch_raw_window_size()
+                               : (pcr ? pcr->current_resolution
+                                      : window_manager::Resolution{});
+        if ((!letterboxed && !pcr) || named.width != w || named.height != h) {
             cmd.seen_render = -1;
             cmd.retry_with(std::format(
                 "wait_resized: resolution is {}, expected {}x{}",
-                pcr ? std::format("{}x{}", pcr->width(), pcr->height())
+                (letterboxed || pcr)
+                    ? std::format("{}x{}", named.width, named.height)
                     : std::string("unset"),
                 w, h));
             return;
@@ -1105,13 +1128,16 @@ struct HandleExpectWindowSizeCommand : System<PendingE2ECommand> {
         }
         auto *pcr = EntityHelper::get_singleton_cmp<
             window_manager::ProvidesCurrentResolution>();
-        if (!pcr) {
+        const bool letterboxed = window_manager::presented_canvas().has_value();
+        if (!letterboxed && !pcr) {
             cmd.retry_with("expect_window_size: resolution singleton unset");
             return;
         }
-        cmd.expect(pcr->width() == w && pcr->height() == h,
+        const auto named = letterboxed ? window_manager::fetch_raw_window_size()
+                                       : pcr->current_resolution;
+        cmd.expect(named.width == w && named.height == h,
                    std::format("expect_window_size: is {}x{}, expected {}x{}",
-                               pcr->width(), pcr->height(), w, h));
+                               named.width, named.height, w, h));
     }
 };
 

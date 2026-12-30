@@ -209,8 +209,14 @@ inline void clear_background(::afterhours::ColorLike auto c) {
 
 inline int get_screen_width() { return PlatformAPI::get_screen_width(); }
 inline int get_screen_height() { return PlatformAPI::get_screen_height(); }
-inline float get_frame_time() { return PlatformAPI::get_frame_time(); }
-inline float get_fps() { return PlatformAPI::get_fps(); }
+inline float get_frame_time() {
+  const float dt = detail::run_frame_dt();
+  return dt > 0.f ? dt : PlatformAPI::get_frame_time();
+}
+inline float get_fps() {
+  const float dt = detail::run_frame_dt();
+  return dt > 0.f ? 1.f / dt : PlatformAPI::get_fps();
+}
 inline double get_time() { return PlatformAPI::get_time(); }
 
 inline int measure_text(const char *text, int fontSize) {

@@ -78,9 +78,18 @@ struct window_manager : developer::Plugin {
     return presented_canvas().has_value() &&
            graphics::request_run_resize(width, height);
   }
+  // The loop's window, for a headless run no OS window can be measured from.
+  static std::optional<Resolution> presented_window() {
+    const auto state = graphics::runner_state();
+    if (!state.active || !state.letterboxed() || state.window_width <= 0 ||
+        state.window_height <= 0)
+      return std::nullopt;
+    return Resolution{state.window_width, state.window_height};
+  }
 #else
   static std::optional<Resolution> presented_canvas() { return std::nullopt; }
   static bool queue_presented_resize(int, int) { return false; }
+  static std::optional<Resolution> presented_window() { return std::nullopt; }
 #endif
 
 #ifdef AFTER_HOURS_USE_RAYLIB
@@ -125,6 +134,10 @@ struct window_manager : developer::Plugin {
     // Raw client size in LOGICAL (setting) units -- unlike
     // fetch_current_resolution this is not fitted to 16:9, so edge drags to
     // odd sizes round-trip instead of snapping back.
+    if (graphics::is_headless()) {
+      if (const auto window = presented_window())
+        return *window;
+    }
     const int raw_w = raylib::GetScreenWidth();
     const int raw_h = raylib::GetScreenHeight();
     if (raw_w <= 0 || raw_h <= 0) return headless_resolution;
@@ -166,22 +179,25 @@ struct window_manager : developer::Plugin {
   }
 
   static void set_window_size(const int width, const int height) {
-    if (queue_presented_resize(width, height))
-      return;
     // Widths are LOGICAL (setting units). raylib takes physical pixels on a
     // scaled Windows display, so scale up there (1:1 at 100%); without this
     // the window lands at 1/scale size. Outside Windows raylib takes
     // logical units itself (points on macOS) -- scaling there produced a
-    // window double the requested size on a Retina display.
-    window_size_requested = true;
+    // window double the requested size on a Retina display. The loop hands
+    // what it is given straight to raylib, so convert before queueing too.
+    int w = width;
+    int h = height;
 #if defined(_WIN32)
-    const auto scale = raylib::GetWindowScaleDPI();
-    raylib::SetWindowSize(
-        static_cast<int>(std::round(width * std::max(1.0f, scale.x))),
-        static_cast<int>(std::round(height * std::max(1.0f, scale.y))));
-#else
-    raylib::SetWindowSize(width, height);
+    if (!graphics::is_headless()) {
+      const auto scale = raylib::GetWindowScaleDPI();
+      w = static_cast<int>(std::round(width * std::max(1.0f, scale.x)));
+      h = static_cast<int>(std::round(height * std::max(1.0f, scale.y)));
+    }
 #endif
+    window_size_requested = true;
+    if (queue_presented_resize(w, h))
+      return;
+    raylib::SetWindowSize(w, h);
   }
 #elif defined(AFTER_HOURS_SOKOL)
   // Sokol backend — uses sapp_width()/sapp_height() for current
@@ -210,6 +226,10 @@ struct window_manager : developer::Plugin {
 
   static Resolution fetch_raw_window_size() {
     // Raw window size in logical units (no 16:9 fit); see above.
+    if (graphics::is_headless()) {
+      if (const auto window = presented_window())
+        return *window;
+    }
     const float dpi = std::max(0.01f, graphics::metal_detail::dpi_scale());
     const int w = graphics::metal_detail::screen_w();
     const int h = graphics::metal_detail::screen_h();
@@ -423,9 +443,12 @@ struct window_manager : developer::Plugin {
   struct CollectCurrentResolution : System<ProvidesCurrentResolution> {
     virtual void for_each_with(Entity &, ProvidesCurrentResolution &pCR,
                                const float) override {
-      if (pCR.should_refetch) {
+      // Layout reads this singleton, so in a letterboxed run it is the
+      // canvas even when a resize or a settings pick named the window.
+      if (const auto canvas = presented_canvas())
+        pCR.current_resolution = *canvas;
+      else if (pCR.should_refetch)
         pCR.current_resolution = fetch_current_resolution();
-      }
     }
   };
 
@@ -455,9 +478,12 @@ struct window_manager : developer::Plugin {
                                .gen_first_enforce();
       const ProvidesCurrentResolution &pcr =
           entity.get<ProvidesCurrentResolution>();
+      // A settings list is window sizes; the singleton is the canvas.
+      const Resolution current =
+          presented_canvas() ? fetch_raw_window_size() : pcr.current_resolution;
 
       for (size_t i = 0; i < available_resolutions.size(); i++) {
-        if (pcr.current_resolution == available_resolutions[i]) {
+        if (current == available_resolutions[i]) {
           return i;
         }
       }
@@ -467,9 +493,9 @@ struct window_manager : developer::Plugin {
       int min_diff = std::numeric_limits<int>::max();
 
       for (size_t i = 0; i < available_resolutions.size(); i++) {
-        const int diff = std::abs(pcr.current_resolution.width -
+        const int diff = std::abs(current.width -
                                   available_resolutions[i].width) +
-                         std::abs(pcr.current_resolution.height -
+                         std::abs(current.height -
                                   available_resolutions[i].height);
         if (diff < min_diff) {
           min_diff = diff;
@@ -481,7 +507,7 @@ struct window_manager : developer::Plugin {
           std::chrono::minutes(1), VENDOR_LOG_WARN,
           "Could not find the current resolution {} as an available "
           "resolution, using closest match {}",
-          static_cast<std::string>(pcr.current_resolution).c_str(),
+          static_cast<std::string>(current).c_str(),
           static_cast<std::string>(available_resolutions[closest_index])
               .c_str());
 
@@ -503,10 +529,13 @@ struct window_manager : developer::Plugin {
                  index, available_resolutions.size());
         index = current_index();
       }
-      pcr.current_resolution = available_resolutions[index];
-      set_window_size(pcr.current_resolution.width,
-                      pcr.current_resolution.height);
-      return pcr.current_resolution;
+      const Resolution chosen = available_resolutions[index];
+      set_window_size(chosen.width, chosen.height);
+      if (const auto canvas = presented_canvas())
+        pcr.current_resolution = *canvas;
+      else
+        pcr.current_resolution = chosen;
+      return chosen;
     }
   };
 

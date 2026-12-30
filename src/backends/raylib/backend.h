@@ -755,7 +755,9 @@ struct RaylibPlatformAPI {
       detail::note_run_window_size(raylib::GetScreenWidth(),
                                    raylib::GetScreenHeight());
     }
-    detail::note_run_dt(headless ? get_delta_time() : raylib::GetFrameTime());
+    detail::begin_run_frame(
+        headless ? raylib_backend::raylib_get_delta_time() : 0.f,
+        headless ? -1.0 : raylib::GetTime());
 
     graphics::begin_frame();
     if (cfg.frame)
@@ -776,6 +778,8 @@ struct RaylibPlatformAPI {
       // EndDrawing would wait on vsync a hidden window never gets.
       raylib::PollInputEvents();
       state.skipped_swaps++;
+      if (raylib::IsWindowMinimized())
+        raylib::WaitTime(detail::run_frame_wait(cfg.target_fps, raylib::GetTime()));
     } else if (!headless) {
       raylib::BeginDrawing();
       raylib::ClearBackground(raylib::BLACK);

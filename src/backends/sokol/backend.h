@@ -568,6 +568,9 @@ inline void sokol_frame_cb() {
 inline void sokol_cleanup_cb() {
   if (g_cleanup_fn)
     g_cleanup_fn();
+  // Here, not after sapp_run: on Emscripten that returns at once.
+  detail::end_run();
+  file_drop::set_enabled(false);
   if (g_fons_ctx) {
     sfons_destroy(g_fons_ctx);
     g_fons_ctx = nullptr;
@@ -1432,7 +1435,7 @@ struct MetalPlatformAPI {
     } else if (!headless) {
       detail::note_run_window_size(get_screen_width(), get_screen_height());
     }
-    detail::note_run_dt(get_frame_time());
+    detail::begin_run_frame(get_frame_time());
 
     graphics::begin_frame();
     if (cfg.frame)
@@ -1512,7 +1515,7 @@ struct MetalPlatformAPI {
     metal_detail::g_cleanup_fn = cfg.cleanup;
     if (letterboxed && cfg.display != DisplayMode::Headless) {
       // sapp owns the device, so the texture appears in its init callback.
-      metal_detail::g_init_fn = [&cfg] {
+      metal_detail::g_init_fn = [cfg] {
         const Config gfx = cfg.graphics_config();
         const int scale =
             !gfx.hidpi ? 1
@@ -1532,18 +1535,18 @@ struct MetalPlatformAPI {
         if (cfg.init)
           cfg.init();
       };
-      metal_detail::g_frame_fn = [&cfg] {
+      metal_detail::g_frame_fn = [cfg] {
         run_letterboxed_frame(cfg, false);
         finish_run_frame();
       };
-      metal_detail::g_cleanup_fn = [&cfg] {
+      metal_detail::g_cleanup_fn = [cfg] {
         if (cfg.cleanup)
           cfg.cleanup();
         ::afterhours::unload_render_texture(metal_detail::g_headless_rt);
         metal_detail::g_headless_rt = RenderTextureType{};
       };
     } else if (cfg.display != DisplayMode::Headless) {
-      metal_detail::g_frame_fn = [&cfg] {
+      metal_detail::g_frame_fn = [cfg] {
         if (cfg.frame)
           cfg.frame();
         finish_run_frame();
@@ -1599,10 +1602,13 @@ struct MetalPlatformAPI {
 #ifdef SOKOL_METAL
     metal_install_first_frame_early_draw();
 #endif
-    // sapp_run blocks until the application quits
+    // By value above: sapp_run returns immediately on Emscripten while
+    // the callbacks live on, and a stack RunConfig would be gone.
     sapp_run(&desc);
+#ifndef __EMSCRIPTEN__
     detail::end_run();
     file_drop::set_enabled(false);
+#endif
   }
 
   static void run_headless(const RunConfig &cfg) {
@@ -1859,8 +1865,7 @@ inline RenderTextureType &metal_get_render_texture() {
 
 inline bool metal_resize_render_target(int logical_w, int logical_h,
                                        int scale) {
-  if (!metal_detail::g_initialized || metal_detail::g_pass_active ||
-      logical_w <= 0 || logical_h <= 0)
+  if (!metal_detail::g_initialized || logical_w <= 0 || logical_h <= 0)
     return false;
   const int new_scale =
       scale <= 0 ? std::max(1, metal_detail::g_headless_rt.scale) : scale;
@@ -1868,7 +1873,10 @@ inline bool metal_resize_render_target(int logical_w, int logical_h,
   if (logical_w > limit || logical_h > limit)
     return false;
   if (!metal_detail::g_headless) {
-    // Only a loop-made render texture exists windowed; no pass is open.
+    // Only a loop-made render texture exists windowed, and it cannot be
+    // unloaded under an open pass. Headless queues instead, below.
+    if (metal_detail::g_pass_active)
+      return false;
     auto &rt = metal_detail::g_headless_rt;
     if (rt.color_img_id == 0)
       return false;
