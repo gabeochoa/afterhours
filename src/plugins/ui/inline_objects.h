@@ -101,7 +101,7 @@ inline std::vector<std::string> inline_tokens(std::string_view text) {
       continue;
     }
     const std::string_view token = text.substr(i + 1, close - i - 1);
-    if (token.find_first_of(" \t\n") != std::string_view::npos) {
+    if (token.find_first_of(" \t\n[") != std::string_view::npos) {
       i++;
       continue;
     }

@@ -127,10 +127,12 @@ inline std::vector<uint32_t> shape_word(const std::vector<uint32_t> &in) {
     if (is_mark(cp) && !letters.empty()) letters.back().push_back(cp);
     else letters.push_back({cp});
   const auto joins_forward = [&](size_t i) { // to the next letter
-    return i < letters.size() && forms(letters[i][0]).ini != 0;
+    return i < letters.size() &&
+           (letters[i][0] == 0x0640 || forms(letters[i][0]).ini != 0);
   };
   const auto joins_back = [&](size_t i) {
-    return i < letters.size() && forms(letters[i][0]).fin != 0;
+    return i < letters.size() &&
+           (letters[i][0] == 0x0640 || forms(letters[i][0]).fin != 0);
   };
   std::vector<std::vector<uint32_t>> shaped;
   for (size_t i = 0; i < letters.size(); ++i) {
@@ -138,7 +140,8 @@ inline std::vector<uint32_t> shape_word(const std::vector<uint32_t> &in) {
     if (!f.iso) { shaped.push_back(letters[i]); continue; }
     // Lam-alef is mandatory, not a nicety: unligatured it reads as a typo.
     if (letters[i][0] == 0x0644 && i + 1 < letters.size() &&
-        (letters[i + 1][0] >= 0x0622 && letters[i + 1][0] <= 0x0627)) {
+        (letters[i + 1][0] == 0x0622 || letters[i + 1][0] == 0x0623 ||
+         letters[i + 1][0] == 0x0625 || letters[i + 1][0] == 0x0627)) {
       const bool back = i > 0 && joins_forward(i - 1);
       uint32_t lig = 0xFEFB;
       switch (letters[i + 1][0]) {

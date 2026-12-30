@@ -617,10 +617,10 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       {
         if (!state.paste_disabled &&
             text_action_pressed<InputAction>(ctx, "TextPaste")) {
-          state.push_undo_snapshot();
-          if (state.has_selection()) delete_selection(state);
           std::string clip = clipboard::get_text();
           if (!clip.empty()) {
+            state.push_undo_snapshot();
+            if (state.has_selection()) delete_selection(state);
             insert_pasted_text(state, clip);
             state.clear_selection();
             reset_blink(state);

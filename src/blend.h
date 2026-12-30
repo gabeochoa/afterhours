@@ -96,6 +96,9 @@ inline Mode mode_from_int(int mode) {
   switch (mode) {
   case 1: return Mode::Additive;
   case 2: return Mode::Multiplied;
+  case 3: // add colours: One/One, add (set_blend_mode(int) sets the factors)
+  case 4: // subtract colours: One/One, subtract
+    return Mode::CustomSeparate;
   case 5: return Mode::AlphaPremultiply;
   case 6:
   case 7: return Mode::CustomSeparate;
@@ -117,6 +120,22 @@ inline Factor factor_from_gl(int factor) {
   case 0x0307: return Factor::OneMinusDstColor;
   case 0x0308: return Factor::SrcAlphaSaturate;
   default: return Factor::One;
+  }
+}
+
+// OpenGL equation constants, as rlSetBlendFactors takes them. The small
+// integers stay accepted as Equation values for existing callers.
+inline Equation equation_from_gl(int equation) {
+  switch (equation) {
+  case 0x8006: return Equation::Add;
+  case 0x800A: return Equation::Subtract;
+  case 0x800B: return Equation::ReverseSubtract;
+  case 0x8007: return Equation::Min;
+  case 0x8008: return Equation::Max;
+  default:
+    return equation >= 0 && equation <= 4
+               ? static_cast<Equation>(equation)
+               : Equation::Add;
   }
 }
 
