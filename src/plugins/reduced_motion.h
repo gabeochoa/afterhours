@@ -6,13 +6,19 @@
 //
 // macOS reads NSWorkspace.accessibilityDisplayShouldReduceMotion through the
 // Objective-C runtime C API, following gestures_macos.h: afterhours is
-// header-only, so no .mm translation unit is forced on consumers. Linking
-// needs the Objective-C runtime, which macOS apps already pull in with
-// AppKit. Other platforms return false until their backend lands; callers
-// must only seed when the app has no stored value yet, so a false here never
-// overwrites a user choice.
+// header-only, so no .mm translation unit is forced on consumers.
+// Link -framework AppKit; -lobjc/Foundation leave NSWorkspace unloaded.
+// Other platforms return false; don't seed over a stored user choice.
+//
+// Optional: -DAFTER_HOURS_ENABLE_REDUCED_MOTION=0 drops the objc calls and
+// the AppKit link cost. It defaults to 1, so today's behaviour is unchanged;
+// reduced_motion_available() tells an opted-out build from a user who
+// simply has reduced motion off.
+#ifndef AFTER_HOURS_ENABLE_REDUCED_MOTION
+#define AFTER_HOURS_ENABLE_REDUCED_MOTION 1
+#endif
 
-#if defined(__APPLE__)
+#if defined(__APPLE__) && AFTER_HOURS_ENABLE_REDUCED_MOTION
 #include <objc/message.h>
 #include <objc/runtime.h>
 #endif
@@ -20,8 +26,16 @@
 namespace afterhours {
 namespace os {
 
+inline constexpr bool reduced_motion_available() {
+#if defined(__APPLE__) && AFTER_HOURS_ENABLE_REDUCED_MOTION
+  return true;
+#else
+  return false;
+#endif
+}
+
 inline bool reduced_motion_enabled() {
-#if defined(__APPLE__)
+#if defined(__APPLE__) && AFTER_HOURS_ENABLE_REDUCED_MOTION
   using IdSend = id (*)(id, SEL);
   using BoolSend = bool (*)(id, SEL);
   const id workspace_class = (id)objc_getClass("NSWorkspace");

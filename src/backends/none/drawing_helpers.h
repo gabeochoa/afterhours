@@ -1,4 +1,3 @@
-
 #pragma once
 #include "../../render_capture.h"
 
@@ -379,8 +378,9 @@ inline void unload_render_texture(graphics::RenderTextureType &) {
   log_error("@notimplemented unload_render_texture");
 }
 
-inline void begin_texture_mode(graphics::RenderTextureType &) {
+inline bool begin_texture_mode(graphics::RenderTextureType &) {
   log_error("@notimplemented begin_texture_mode");
+  return false;
 }
 
 inline void end_texture_mode() {
@@ -543,7 +543,10 @@ inline void backend_vertex3f(float x, float y, float z) {
                   Color{255, 255, 255, 255}, "");
   (void)y;
 }
-inline void backend_tex_coord2f(float, float) {}
+inline void backend_tex_coord2f(float u, float v) {
+  capture::record("tex_coord", RectangleType{u, v, 0, 0},
+                  Color{255, 255, 255, 255}, "");
+}
 inline void backend_color4ub(std::uint8_t, std::uint8_t, std::uint8_t,
                              std::uint8_t) {}
 inline void backend_normal3f(float, float, float) {}

@@ -50,6 +50,7 @@
 #include <utility>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #define AFTERHOURS_FONT_HELPER_HAS_ENSURE 1
 #include "font_helper.h"
@@ -66,8 +67,10 @@ graphics::RenderTextureType load_render_texture_with_samples(int w, int h,
                                                              int samples);
 graphics::RenderTextureType load_msaa_render_texture(int w, int h, int samples);
 void unload_render_texture(graphics::RenderTextureType &rt);
-void begin_texture_mode(graphics::RenderTextureType &rt);
+bool begin_texture_mode(graphics::RenderTextureType &rt);
 void end_texture_mode();
+struct TextureModeFrame;
+std::vector<TextureModeFrame> &texture_mode_stack();
 // For the letterboxed loop; color.h sits above this header.
 void draw_rectangle(RectangleType rect, ColorType color);
 void draw_text(const char *content, float x, float y, float font_size,
@@ -278,6 +281,44 @@ inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
   d.colors[0].blend.dst_factor_alpha = to_sg_factor(separate.dst_alpha);
   d.colors[0].blend.op_rgb = to_sg_equation(separate.rgb_eq);
   d.colors[0].blend.op_alpha = to_sg_equation(separate.alpha_eq);
+  const sgl_pipeline pip = sgl_make_pipeline(&d);
+  cache.emplace(key, pip);
+  return pip;
+}
+
+// Depth always/off: painter order. Context-keyed for MSAA formats/samples.
+// sgl_defaults loses tracked blend; deduped set_blend_mode won't repair it.
+inline sgl_pipeline blend_pipeline_2d() {
+  static std::unordered_map<std::string, sgl_pipeline> cache;
+  const blend::Mode mode = blend::current();
+  blend::Separate sep = mode == blend::Mode::CustomSeparate
+                            ? blend::current_separate()
+                            : blend::Separate{};
+  if (mode == blend::Mode::Additive) {
+    sep.dst_rgb = sep.dst_alpha = blend::Factor::One;
+  } else if (mode == blend::Mode::Multiplied) {
+    sep.src_rgb = blend::Factor::DstColor;
+    sep.src_alpha = blend::Factor::DstAlpha;
+  } else if (mode == blend::Mode::AlphaPremultiply) {
+    sep.src_rgb = blend::Factor::One;
+  }
+  const std::string key =
+      std::to_string(sgl_get_context().id) + "|" +
+      std::to_string(static_cast<int>(mode)) + "|" +
+      separate_key(sep);
+  const auto found = cache.find(key);
+  if (found != cache.end())
+    return found->second;
+  sg_pipeline_desc d{};
+  d.colors[0].blend.enabled = true;
+  d.colors[0].blend.src_factor_rgb = to_sg_factor(sep.src_rgb);
+  d.colors[0].blend.dst_factor_rgb = to_sg_factor(sep.dst_rgb);
+  d.colors[0].blend.src_factor_alpha = to_sg_factor(sep.src_alpha);
+  d.colors[0].blend.dst_factor_alpha = to_sg_factor(sep.dst_alpha);
+  d.colors[0].blend.op_rgb = to_sg_equation(sep.rgb_eq);
+  d.colors[0].blend.op_alpha = to_sg_equation(sep.alpha_eq);
+  d.depth.compare = SG_COMPAREFUNC_ALWAYS;
+  d.depth.write_enabled = false;
   const sgl_pipeline pip = sgl_make_pipeline(&d);
   cache.emplace(key, pip);
   return pip;
@@ -911,16 +952,25 @@ struct MetalPlatformAPI {
 
   // ── Frame ──
   static void begin_drawing() {
-    metal_detail::g_frame_index++;
     metal_detail::ensure_sokol_gl_and_fonts();
     // Headless: no swapchain — render into the offscreen texture instead. This
     // sets up the ortho projection + GL→Metal fixup internally, so we return.
     if (metal_detail::g_headless) {
       metal_detail::apply_headless_resize();
+      // Frame begin idempotent; texture begins nest/count.
+      if (metal_detail::g_pass_active &&
+          metal_detail::g_active_rt_color_view_id ==
+              metal_detail::g_headless_rt.color_view_id)
+        return;
+      metal_detail::g_frame_index++;
       ::afterhours::begin_texture_mode(metal_detail::g_headless_rt);
       return;
     }
 
+    if (metal_detail::g_pass_active &&
+        metal_detail::g_active_rt_color_view_id == 0)
+      return;
+    metal_detail::g_frame_index++;
     sg_pass pass{};
     pass.action = metal_detail::g_pass_action;
     pass.swapchain = sglue_swapchain();
@@ -936,7 +986,7 @@ struct MetalPlatformAPI {
     float w = static_cast<float>(sapp_width()) / dpi;
     float h = static_cast<float>(sapp_height()) / dpi;
     sgl_defaults();
-    sgl_load_pipeline(metal_detail::g_blend_pip);
+    sgl_load_pipeline(metal_detail::blend_pipeline_2d());
     sgl_matrix_mode_projection();
     // sokol_gl produces OpenGL clip-space Z [-1,+1]; Metal clips to [0,+1].
     // Pre-load a fixup so ortho output lands in Metal's depth range.
@@ -955,9 +1005,15 @@ struct MetalPlatformAPI {
     // Headless: close the offscreen pass (flushes fontstash + sokol_gl draws)
     // and submit the GPU work so the render texture is ready for readback.
     if (metal_detail::g_headless) {
-      ::afterhours::end_texture_mode();
-      sg_commit();
-    metal_detail::g_frame_dirty = false;
+      // Drain nested modes or commit lands inside resumed frame.
+      while (!::afterhours::texture_mode_stack().empty())
+        ::afterhours::end_texture_mode();
+      if (metal_detail::g_pass_active)
+        ::afterhours::end_texture_mode();
+      // Offscreen end committed; second commit trips Metal assert.
+      if (metal_detail::g_frame_dirty)
+        sg_commit();
+      metal_detail::g_frame_dirty = false;
       metal_detail::g_simulated_time +=
           static_cast<double>(get_frame_time());
       return;
@@ -1026,7 +1082,7 @@ struct MetalPlatformAPI {
     // No sokol_app in headless: sapp_frame_duration() is invalid. Advance the
     // sim at a fixed step so frame-driven logic still progresses.
     if (metal_detail::g_headless)
-      return 1.0f / 60.0f;
+      return metal_detail::g_headless_dt;
     return static_cast<float>(metal_detail::g_frame_dt);
   }
   static float get_fps() {
@@ -1558,6 +1614,8 @@ struct MetalPlatformAPI {
       log_error("sokol run: headless initialisation failed");
       return;
     }
+    if (cfg.fixed_dt > 0.f)
+      metal_detail::g_headless_dt = cfg.fixed_dt;
     metal_detail::g_headless_quit = false;
     if (cfg.init)
       cfg.init();
@@ -1608,6 +1666,10 @@ inline bool metal_init(const Config &cfg) {
     // The canvas: screen_w() feeds drawing in logical pixels.
     metal_detail::g_headless_w = cfg.canvas_width();
     metal_detail::g_headless_h = cfg.canvas_height();
+    metal_detail::g_headless_dt =
+        cfg.target_fps > 0
+            ? (1.0f / static_cast<float>(cfg.target_fps)) * cfg.time_scale
+            : 1.0f / 60.0f;
 
     sg_desc desc{};
 #ifdef AFTER_HOURS_USE_VULKAN
@@ -1785,7 +1847,7 @@ inline float metal_get_delta_time() {
   // No sokol_app in headless: sapp_frame_duration() is invalid, so advance the
   // sim at a fixed step.
   if (metal_detail::g_headless)
-    return 1.0f / 60.0f;
+    return metal_detail::g_headless_dt;
   return MetalPlatformAPI::get_frame_time();
 }
 

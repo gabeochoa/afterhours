@@ -153,7 +153,11 @@ struct RaylibHeadless {
 
   /// Begin rendering to the render texture.
   inline void begin_frame() {
-    raylib::BeginTextureMode(render_texture);
+    // Frame begin idempotent; texture begins nest/count.
+    if (detail_lowlevel::active_framebuffer_id() == render_texture.id &&
+        render_texture.id != 0)
+      return;
+    ::afterhours::begin_texture_mode(render_texture);
     if (render_scale_ != 1) {
       raylib::rlDrawRenderBatchActive();
       raylib::rlMatrixMode(RL_PROJECTION);
@@ -166,7 +170,10 @@ struct RaylibHeadless {
 
   /// End rendering to the render texture.
   inline void end_frame() {
-    raylib::EndTextureMode();
+    while (!::afterhours::texture_mode_stack().empty())
+      ::afterhours::end_texture_mode();
+    if (detail_lowlevel::active_framebuffer_id() != 0)
+      ::afterhours::end_texture_mode();
     simulated_time += static_cast<double>(get_delta_time());
   }
 

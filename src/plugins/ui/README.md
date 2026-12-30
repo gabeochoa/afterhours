@@ -35,6 +35,15 @@ already registered `ProvidesCurrentResolution`, setup defers to it.
 For finer control the pieces are still public. `init_ui_plugin()`,
 `register_before_ui_updates()`, `register_after_ui_updates()`.
 
+### Which renderer you get
+
+Unbatched (`RenderImm`) everywhere by default, including `ui::run()`. To opt
+into the batched command buffer, own your loop and call
+`ui::register_batched_render_systems<DefaultAction>(systems)` after
+`ui::setup<>()` instead of the default registration. Never register both:
+each drains `context.render_cmds`. `tests/render_parity_test.cpp` renders a
+settings screen byte-identically both ways (0 of 480,000 pixels differ).
+
 ### Input actions
 
 Every widget system is templated on an `InputAction` enum and looks its actions

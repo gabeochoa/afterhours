@@ -35,76 +35,39 @@ class MemoryProvider final : public Provider {
 namespace detail {
 inline thread_local Provider *provider = nullptr;
 
-#ifdef AFTER_HOURS_USE_RAYLIB
-
-// Set the system clipboard to the specified UTF-8 text
-inline void set_text(std::string_view text) {
-  // raylib's SetClipboardText expects a null-terminated C string
-  std::string str(text);
-  raylib::SetClipboardText(str.c_str());
+// Backend C clipboard APIs take and return null-terminated strings.
+template <typename Write>
+inline void set_c_text(Write write, std::string_view text) {
+  write(std::string(text).c_str());
 }
 
-// Get the current clipboard contents as a UTF-8 string
-// Returns empty string if clipboard is empty or doesn't contain text
-inline std::string get_text() {
-  const char *text = raylib::GetClipboardText();
-  if (text == nullptr) {
-    return "";
-  }
-  return std::string(text);
+template <typename Read> inline std::string get_c_text(Read read) {
+  const char *text = read();
+  return text ? text : "";
 }
 
-// Check if the clipboard contains text
-inline bool has_text() {
-  const char *text = raylib::GetClipboardText();
+template <typename Read> inline bool has_c_text(Read read) {
+  const char *text = read();
   return text != nullptr && text[0] != '\0';
 }
+} // namespace detail
+} // namespace clipboard
+} // namespace afterhours
 
+// One clipboard API -- detail::set_text / get_text / has_text -- so no caller
+// knows the platform or backend.
+#if defined(AFTER_HOURS_USE_RAYLIB) && defined(__EMSCRIPTEN__)
+#include "clipboard_emscripten.h"
+#elif defined(AFTER_HOURS_USE_RAYLIB)
+#include "clipboard_raylib.h"
 #elif defined(AFTER_HOURS_SOKOL)
-
-// Sokol backend — uses sapp clipboard functions.
-// Requires desc.enable_clipboard = true in sapp_desc setup.
-inline void set_text(std::string_view text) {
-  std::string str(text);
-  sapp_set_clipboard_string(str.c_str());
-}
-
-inline std::string get_text() {
-  const char *text = sapp_get_clipboard_string();
-  if (text == nullptr) {
-    return "";
-  }
-  return std::string(text);
-}
-
-inline bool has_text() {
-  const char *text = sapp_get_clipboard_string();
-  return text != nullptr && text[0] != '\0';
-}
-
+#include "clipboard_sokol.h"
 #else
-
-// Fallback implementations when no backend is available
-inline void set_text(std::string_view) {
-  warn_once(0, "@notimplemented clipboard::set_text on this backend "
-               "(no raylib/sokol); text is dropped");
-}
-
-inline std::string get_text() {
-  warn_once(0, "@notimplemented clipboard::get_text on this backend "
-               "(no raylib/sokol); returning empty");
-  return "";
-}
-
-inline bool has_text() {
-  warn_once(0, "@notimplemented clipboard::has_text on this backend "
-               "(no raylib/sokol); returning false");
-  return false;
-}
-
+#include "clipboard_none.h"
 #endif
 
-}
+namespace afterhours {
+namespace clipboard {
 
 class ScopedProvider {
  public:
@@ -131,7 +94,8 @@ inline std::string get_text() {
 }
 
 inline bool has_text() {
-  return detail::provider ? !detail::provider->get_text().empty() : detail::has_text();
+  return detail::provider ? !detail::provider->get_text().empty()
+                          : detail::has_text();
 }
 
 } // namespace clipboard

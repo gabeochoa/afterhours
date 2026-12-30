@@ -18,6 +18,7 @@
 #include "ui/rendering.h"
 #include "ui/text_measure.h"
 #include "ui/theme.h"
+#include "ui/ui_collection.h"
 #include "window_manager.h"
 
 namespace afterhours {
@@ -87,6 +88,18 @@ struct toast : developer::Plugin {
     };
 
     struct detail {
+        // UI entities, whatever collection is scoped default at the call site.
+        static EntityCollection &collection() {
+            return ui::UICollectionHolder::get().collection;
+        }
+
+        // Always merge: a toast scheduled this frame is still in temp.
+        static RefEntities live_and_dead_toasts() {
+            return EntityQuery(collection(), {.force_merge = true})
+                .whereHasComponent<Toast>()
+                .gen();
+        }
+
         [[nodiscard]] static float ease_out_expo(float t) {
             return t >= 1.0f ? 1.0f : 1.0f - std::pow(2.0f, -10.0f * t);
         }
@@ -107,13 +120,13 @@ struct toast : developer::Plugin {
         }
 
         static void init_singleton(Entity &singleton) {
-            Entity &root_entity = EntityHelper::createEntity();
+            Entity &root_entity = collection().createEntity();
             root_entity.addComponent<ui::UIComponent>(root_entity.id);
             root_entity.get<ui::UIComponent>().make_absolute();
 
             singleton.addComponent<ToastRoot>();
             singleton.get<ToastRoot>().entity_id = root_entity.id;
-            EntityHelper::registerSingleton<ToastRoot>(singleton);
+            ui::UICollectionHolder::register_singleton<ToastRoot>(singleton);
         }
 
         static float wrapped_height(const std::string &text, float width_px,
@@ -138,9 +151,7 @@ struct toast : developer::Plugin {
             const std::string label =
                 icon.empty() ? msg : icon + " " + msg;
 
-            for (Entity &entity : EntityQuery({.force_merge = true})
-                                      .whereHasComponent<Toast>()
-                                      .gen()) {
+            for (Entity &entity : live_and_dead_toasts()) {
                 Toast &existing = entity.get<Toast>();
                 if (!entity.cleanup && !existing.is_expired() &&
                     existing.level == level && existing.message == label &&
@@ -163,9 +174,10 @@ struct toast : developer::Plugin {
 
     // Get the toast root entity (for custom toast composition)
     static Entity &get_root() {
-        auto *root = EntityHelper::get_singleton_cmp<ToastRoot>();
+        auto *root = ui::UICollectionHolder::get_singleton_cmp<ToastRoot>();
         if (root && root->entity_id >= 0) {
-            auto opt = EntityHelper::getEntityForID(root->entity_id);
+            auto opt =
+                ui::UICollectionHolder::getEntityForID(root->entity_id);
             if (opt.has_value()) {
                 return opt.asE();
             }
@@ -185,13 +197,10 @@ struct toast : developer::Plugin {
         using namespace ui;
 
         {
-            RefEntities live = EntityQuery()
-                                   .whereHasComponent<Toast>()
-                                   .whereLambda([](const Entity &e) {
-                                       return !e.cleanup &&
-                                              !e.get<Toast>().is_expired();
-                                   })
-                                   .gen();
+            RefEntities live;
+            for (Entity &e : detail::live_and_dead_toasts())
+                if (!e.cleanup && !e.get<Toast>().is_expired())
+                    live.emplace_back(e);
             std::sort(live.begin(), live.end(),
                       [](Entity &a, Entity &b) {
                           return a.get<Toast>().elapsed >
@@ -203,8 +212,8 @@ struct toast : developer::Plugin {
             }
         }
 
-        // Create independent entity (not through IMM mk())
-        Entity &entity = EntityHelper::createEntity();
+        // No imm record, so toast update owns its lifetime.
+        Entity &entity = detail::collection().createEntity();
 
         // Determine background color
         Color bg_color = [&]() {
@@ -237,7 +246,7 @@ struct toast : developer::Plugin {
         ui.resolved_scaling_mode = ctx.scaling_mode.value_or(defaults.scaling_mode);
 
         // Get screen resolution to resolve sizes
-        auto *res = EntityHelper::get_singleton_cmp<
+        auto *res = ui::UICollectionHolder::get_singleton_cmp<
             window_manager::ProvidesCurrentResolution>();
         if (res) {
             int screen_w = res->current_resolution.width;
@@ -303,6 +312,13 @@ struct toast : developer::Plugin {
     }
 
     struct ToastUpdateSystem : System<Toast> {
+        // The manager iterates default, which holds no toasts; query UI here.
+        bool should_iterate() const override { return false; }
+        void once(float dt) override {
+            for (Entity &entity : detail::live_and_dead_toasts())
+                if (!entity.cleanup)
+                    for_each_with(entity, entity.get<Toast>(), dt);
+        }
         void for_each_with(Entity &entity, Toast &t, float dt) override {
             if (!t.hovered) t.elapsed += dt;
             if (t.is_expired()) {
@@ -315,7 +331,7 @@ struct toast : developer::Plugin {
     struct ToastLayoutSystem : System<> {
         bool should_iterate() const override { return false; }
         void once(float) override {
-            auto *res = EntityHelper::get_singleton_cmp<
+            auto *res = ui::UICollectionHolder::get_singleton_cmp<
                 window_manager::ProvidesCurrentResolution>();
             if (!res) return;
 
@@ -328,15 +344,13 @@ struct toast : developer::Plugin {
             float padding_px = resolve_size(PADDING, screen_w, screen_h);
             float gap_px = resolve_size(TOAST_GAP, screen_w, screen_h);
 
-            auto *ctx_ptr = EntityHelper::get_singleton_cmp<
-                ui::UIContext<InputAction>>();
+            auto *ctx_ptr =
+                ui::UICollectionHolder::get_singleton_cmp<ui::UIContext<InputAction>>();
             float y_offset = 0.f;
             int index = 0;
 
-            for (Entity &entity : EntityQuery()
-                                      .whereHasComponent<Toast>()
-                                      .whereHasComponent<ui::UIComponent>()
-                                      .gen()) {
+            for (Entity &entity : detail::live_and_dead_toasts()) {
+                if (!entity.has<ui::UIComponent>()) continue;
                 Toast &t = entity.get<Toast>();
                 ui::UIComponent &ui = entity.get<ui::UIComponent>();
 
@@ -411,9 +425,8 @@ struct toast : developer::Plugin {
     }
 
     static void enforce_singletons(SystemManager &) {
-        // Create singleton immediately if it doesn't exist
-        if (EntityHelper::has_singleton<ToastRoot>()) return;
-        Entity &singleton = EntityHelper::createEntity();
+        if (ui::UICollectionHolder::get_singleton_cmp<ToastRoot>()) return;
+        Entity &singleton = detail::collection().createPermanentEntity();
         detail::init_singleton(singleton);
     }
 
@@ -421,9 +434,11 @@ struct toast : developer::Plugin {
         sm.register_update_system(std::make_unique<ToastUpdateSystem>());
     }
 
+    // PreRender: layout queues before flush, any registration order.
     template<typename InputAction>
     static void register_layout_systems(SystemManager &sm) {
-        sm.register_render_system(
+        sm.register_system(
+            Stage::PreRender,
             std::make_unique<ToastLayoutSystem<InputAction>>());
     }
 };
@@ -431,12 +446,16 @@ struct toast : developer::Plugin {
 template <typename InputAction> struct ToastPlugin {
     void install(PluginContext &ctx) const {
         auto &root = ctx.ensure_singleton<toast::ToastRoot>();
+        // ctx.collection may be a game collection; root and singleton are UI-side.
+        ui::UICollectionHolder::register_singleton<toast::ToastRoot>(
+            ctx.collection.get_singleton<toast::ToastRoot>().get());
         if (root.entity_id < 0) {
-            Entity &root_entity = ctx.collection.createEntity();
+            auto &ui_coll = toast::detail::collection();
+            Entity &root_entity = ui_coll.createEntity();
             root_entity.addComponent<ui::UIComponent>(root_entity.id);
             root_entity.get<ui::UIComponent>().make_absolute();
             root.entity_id = root_entity.id;
-            ctx.collection.merge_entity_arrays();
+            ui_coll.merge_entity_arrays();
         }
         ctx.add_system(Stage::Update,
                        std::make_unique<toast::ToastUpdateSystem>());

@@ -187,7 +187,8 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
       .with_align_items(AlignItems::Center)
       .with_no_wrap();
   init_component(ctx, ep_pair, config, ComponentType::Div, false,
-                 "checkbox_row");
+                 detail::labelled_debug_name(label, "checkbox",
+                                             "checkbox_row"));
 
   entity.template addComponentIfMissing<FocusClusterRoot>();
 
@@ -374,9 +375,12 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                               ? ComponentSize{config.size.x_axis, children()}
                               : ComponentSize{percent(1.0f), children()})
                .with_flex_direction(FlexDirection::Column)
-               .with_debug_name(config.debug_name.empty()
-                                    ? "radio_tray"
-                                    : config.debug_name));
+               .with_debug_name(
+                   config.debug_name.empty()
+                       ? detail::labelled_debug_name(config.label,
+                                                     "radio_group",
+                                                     "radio_tray")
+                       : config.debug_name));
 
   // Circle dimensions - use MIN_TOUCH_TARGET for accessible touch area
   // The visual circle is smaller but the touch target meets accessibility
@@ -495,7 +499,8 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   config.with_align_items(AlignItems::Center);
   config.with_justify_content(JustifyContent::FlexStart);
   init_component(ctx, ep_pair, config, ComponentType::ToggleSwitch, false,
-                 "toggle_switch_row");
+                 detail::labelled_debug_name(label, "toggle_switch",
+                                             "toggle_switch_row"));
 
   // Add FocusClusterRoot to container for consistent focus ring on entire row
   entity.template addComponentIfMissing<FocusClusterRoot>();
