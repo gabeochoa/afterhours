@@ -176,6 +176,7 @@ ALL_TESTS := \
 	files_e2e_tmpdir_env_test \
 	clipboard_test \
 	clipboard_web_sim_test \
+	clipboard_sokol_test \
 	native_dialogs_test \
 	native_dialogs_async_test \
 	input_binding_codec_test \
