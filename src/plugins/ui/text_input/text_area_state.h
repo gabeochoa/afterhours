@@ -63,8 +63,17 @@ struct HasTextAreaStateT : HasTextInputStateT<Storage> {
     return line_index.offset_to_position(this->cursor_position);
   }
 
-  /// Get number of lines in the text
   size_t line_count() const { return line_index.line_count(); }
+
+  /// Visual rows; rebuilt in text_area(), leads auto-grow by one frame.
+  size_t rows() const {
+    return std::max<size_t>(1, layout_cache.line_count());
+  }
+
+  size_t capped_rows() const {
+    return area_config.max_lines > 0 ? std::min(rows(), area_config.max_lines)
+                                     : rows();
+  }
 
   /// Get visible line count (for viewport calculations)
   size_t visible_lines(float viewport_height) const {
