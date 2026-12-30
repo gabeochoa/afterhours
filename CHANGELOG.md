@@ -6,6 +6,8 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
+- **Compile one file.** `src/afterhours.mm` on a Mac, `src/afterhours.cpp` elsewhere, holds every plugin's compiled half, JSON and sokol, and links the Mac frameworks itself. Swap it for `files.cpp`, `settings.cpp`, `file_watcher.cpp`, `native_dialogs*`, `yyjson.c` and your sokol file. Nothing changes if you keep those.
+- **Plugins bring their own platform files.** `#include AH_PLATFORM_FILE(rumble)` from `src/platform.h` picks `rumble_macos.h`, `_windows.h`, `_linux.h` or `_emscripten.h`. See PLUGIN_API.md.
 - **Animated models with crossfades** (`src/plugins/animated_model.h`, raylib only): skinned model plus clips, play by name with speed/looping/crossfade, load fails without clips.
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

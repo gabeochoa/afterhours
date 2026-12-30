@@ -65,9 +65,27 @@ Install any of these the same way, e.g.
 `TelemetryPlugin`, `RandomPlugin`, `CollisionPlugin`
 
 Some are templated (`ToastPlugin<Action>`, `SettingsPlugin<Data>`,
-`CollisionPlugin<Transform>`); pass the type your game already uses. Compile
-the implementation files a plugin needs, such as `files.cpp` and the platform
-dialog/watcher files — headers alone do not provide those symbols.
+`CollisionPlugin<Transform>`); pass the type your game already uses.
+
+## Platform code
+
+Each platform gets its own file, and the plugin's header picks one:
+
+```cpp
+// plugins/rumble.h, the only file a game includes
+#include "../platform.h"
+#include AH_PLATFORM_FILE(rumble) // rumble_macos.h, _windows.h, _linux.h or _emscripten.h
+```
+
+All of them declare the same functions, so nothing above has an `#ifdef`, and a
+platform you haven't written yet is a compile error naming the missing file.
+
+When a platform needs a compiled file, such as Objective-C++, include it from
+`src/afterhours.cpp`. That's the one file a game compiles from this library:
+`afterhours.mm` on a Mac, where it also links the system frameworks, and
+`afterhours.cpp` everywhere else (Windows adds `-lole32`). Compile it instead of
+`files.cpp`, `file_watcher.cpp`, `native_dialogs*`, `yyjson.c` and your own sokol
+file, not beside them.
 
 ## Plugin or plain header?
 
@@ -78,7 +96,7 @@ Everything else is a plain header. Include it and call the functions:
 `color` (`colors::`), `byte_cache`, `charts`, rect/math helpers, and the other
 stateless utilities need no wrapper, no registration, and no singleton.
 
-On macOS `reduced_motion.h` needs `-framework AppKit`, `appearance.h` `-framework Foundation`. `-lobjc` alone links with both classes unloaded, silently answering false/`Unknown`. `-DAFTER_HOURS_ENABLE_REDUCED_MOTION=0` opts reduced motion out entirely — no AppKit, and `os::reduced_motion_available()` is false so the build doesn't look like a user with it off.
+On macOS `afterhours.mm` links what `reduced_motion.h` and `appearance.h` need. Without it, pass `-framework AppKit`: `-lobjc` alone links with both classes unloaded, silently answering false/`Unknown`. `-DAFTER_HOURS_ENABLE_REDUCED_MOTION=0` opts reduced motion out entirely — no AppKit, and `os::reduced_motion_available()` is false so the build doesn't look like a user with it off.
 
 ## EntityHelper operations
 

@@ -12,7 +12,7 @@
 // object keys; lookups and assignment use the first matching key, unlike
 // nlohmann's map-backed last-wins model. A moved-from Json becomes null.
 //
-// Targets that use this header must also compile vendor/yyjson/yyjson.c as C.
+// Needs src/afterhours.cpp in the build, or vendor/yyjson/yyjson.c as C.
 
 #include <cmath>
 #include <cstddef>

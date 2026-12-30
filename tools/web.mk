@@ -5,7 +5,7 @@
 #
 #   WEB_NAME := MyGame
 #   WEB_VERSION := 0.1.0
-#   WEB_SRCS := $(SRC_FILES) vendor/afterhours/src/plugins/files.cpp
+#   WEB_SRCS := $(SRC_FILES) vendor/afterhours/src/afterhours.cpp
 #   WEB_CXXFLAGS := -std=c++23 -O2 -DNDEBUG -DPLATFORM_WEB \
 #       -DAFTER_HOURS_USE_RAYLIB $(INCLUDES) ...
 #   OBJ_DIR := ./output

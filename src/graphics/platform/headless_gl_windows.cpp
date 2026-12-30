@@ -39,7 +39,7 @@ extern "C" bool isGpuReady;
 
 void mark_gpu_ready_windows() { isGpuReady = true; }
 
-bool HeadlessGLWindows::init(int width, int height) {
+bool HeadlessGL::init(int width, int height) {
   (void)width;
   (void)height; // Context is resolution-independent
 
@@ -143,16 +143,16 @@ bool HeadlessGLWindows::init(int width, int height) {
   return true;
 }
 
-void *HeadlessGLWindows::get_proc_address() {
+void *HeadlessGL::get_proc_address() {
   return (void *)detail::windows_gl_get_proc_address;
 }
 
-void HeadlessGLWindows::make_current() {
+void HeadlessGL::make_current() {
   if (dc_ && context_)
     wglMakeCurrent((HDC)dc_, (HGLRC)context_);
 }
 
-void HeadlessGLWindows::shutdown() {
+void HeadlessGL::shutdown() {
   if (context_) {
     wglMakeCurrent(nullptr, nullptr);
     wglDeleteContext((HGLRC)context_);
