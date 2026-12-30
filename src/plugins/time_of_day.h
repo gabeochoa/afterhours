@@ -13,6 +13,14 @@
 #if !defined(AFTER_HOURS_USE_NONE) && !defined(AFTER_HOURS_USE_PSX)
 #include "effects.h"
 #endif
+#if defined(AFTER_HOURS_ENABLE_E2E_TESTING)
+#include <format>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "terminal/arguments.h"
+#endif
 
 namespace afterhours {
 
@@ -139,6 +147,76 @@ struct TimeOfDay : BaseComponent {
 #endif
 };
 
+#if defined(AFTER_HOURS_ENABLE_E2E_TESTING)
+namespace time_of_day_e2e {
+
+inline bool parse_hour(std::string_view text, float &out) {
+  const size_t colon = text.find(':');
+  if (colon == std::string_view::npos) {
+    const std::string word(text);
+    const auto value = terminal::Arguments(std::span(&word, 1)).get<float>(0);
+    if (!value) return false;
+    out = *value;
+    return true;
+  }
+  const std::string parts[] = {std::string(text.substr(0, colon)),
+                               std::string(text.substr(colon + 1))};
+  const terminal::Arguments args(parts);
+  const auto hour = args.get<int>(0);
+  const auto minute = args.get<int>(1);
+  if (!hour || !minute || *minute < 0 || *minute >= 60) return false;
+  out = static_cast<float>(*hour) + static_cast<float>(*minute) / 60.f;
+  return true;
+}
+
+inline TimeOfDay *clock_or_fail(testing::PendingE2ECommand &cmd) {
+  TimeOfDay *clock = EntityHelper::has_singleton<TimeOfDay>()
+                         ? EntityHelper::get_singleton_cmp<TimeOfDay>()
+                         : nullptr;
+  if (!clock)
+    cmd.fail(std::format("{} needs the TimeOfDay plugin installed", cmd.name));
+  return clock;
+}
+
+inline void add_commands(PluginContext &ctx) {
+  ctx.add_e2e_command("set_time", [](testing::PendingE2ECommand &cmd) {
+    float hour = 0.f;
+    if (cmd.args.size() != 1 || !parse_hour(cmd.arg(0), hour)) {
+      cmd.fail("set_time requires: HH:MM or decimal hours (e.g. 14:30 or 14.5)");
+      return;
+    }
+    if (TimeOfDay *clock = clock_or_fail(cmd)) {
+      clock->set_hour(hour);
+      cmd.consume();
+    }
+  });
+  ctx.add_e2e_command("expect_time", [](testing::PendingE2ECommand &cmd) {
+    float hour = 0.f;
+    if (!cmd.has_args(1) || cmd.args.size() > 2 || !parse_hour(cmd.arg(0), hour)) {
+      cmd.fail("expect_time requires: HH:MM or decimal hours [tolerance]");
+      return;
+    }
+    TimeOfDay *clock = clock_or_fail(cmd);
+    if (!clock) return;
+    const float tolerance = cmd.arg_as<float>(1, 0.5f);
+    const float apart =
+        std::abs(wrap(clock->hour - hour + 12.f, 0.f, 24.f) - 12.f);
+    cmd.expect(apart <= tolerance,
+               std::format("time is {:.2f}, expected {:.2f} (tolerance {:.2f})",
+                           clock->hour, wrap(hour, 0.f, 24.f), tolerance));
+  });
+  ctx.add_e2e_command<float>(
+      "set_timescale", [](testing::PendingE2ECommand &cmd, float scale) {
+        if (TimeOfDay *clock = clock_or_fail(cmd)) {
+          clock->timescale = scale;
+          cmd.consume();
+        }
+      });
+}
+
+} // namespace time_of_day_e2e
+#endif
+
 struct TimeOfDayPlugin {
   float hour = 12.f;
   float day_length_seconds = 600.f;
@@ -161,6 +239,9 @@ struct TimeOfDayPlugin {
       if (TimeOfDay *c = EntityHelper::get_singleton_cmp<TimeOfDay>())
         c->advance(dt);
     });
+#if defined(AFTER_HOURS_ENABLE_E2E_TESTING)
+    time_of_day_e2e::add_commands(ctx);
+#endif
   }
 };
 static_assert(InstallablePlugin<TimeOfDayPlugin>);

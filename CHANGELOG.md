@@ -6,7 +6,9 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Time of day (`src/plugins/time_of_day.h`).** A clock with keyframed colours feeds `SceneLights`, with opt-in E2E time commands.
+- **Time of day (`src/plugins/time_of_day.h`).** A clock with keyframed colours feeds `SceneLights`. In an e2e build the plugin brings `set_time`, `expect_time`, and `set_timescale` with it, so a script can just ask.
+
+- **A plugin adds its own e2e commands (`src/plugin.h`, [PLUGIN_API.md](PLUGIN_API.md)).** `ctx.add_e2e_command(name, handler)` in `install`, typed arguments included, instead of a second header under `e2e_testing/` that every game has to remember to register. The commands sit in a table on the collection and `register_builtin_handlers` dispatches them, so they work when the handlers tick on another manager (`E2EApp`) and whichever order the plugin and the handlers were set up in. E2E builds only: `AFTER_HOURS_ENABLE_E2E_TESTING` for the whole build, and without it a plugin header carries none of it. `register_command` moved to the light `command_registry.h` with the same spelling, so `settings_table.h` no longer pulls the UI handlers in to register two commands, and `register_setting_commands` also takes the `PluginContext`.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

@@ -11,7 +11,7 @@
 #include "settings.h"
 
 #if defined(AFTER_HOURS_ENABLE_E2E_TESTING)
-#include "e2e_testing/command_handlers.h"
+#include "e2e_testing/command_registry.h"
 #endif
 
 namespace afterhours {
@@ -167,17 +167,17 @@ bool settings_from_json(T &obj, const std::vector<SettingField<T>> &fields,
 }
 
 #if defined(AFTER_HOURS_ENABLE_E2E_TESTING)
-template <typename T>
-void register_setting_commands(SystemManager &sm,
-                               const std::vector<SettingField<T>> &fields,
-                               T &obj) {
+namespace detail {
+
+template <typename T, typename Add>
+void add_setting_commands(Add add, const std::vector<SettingField<T>> &fields,
+                          T &obj) {
   auto join_value = [](const testing::PendingE2ECommand &cmd) {
     std::string value = cmd.arg(1);
     for (size_t i = 2; i < cmd.args.size(); ++i) value += " " + cmd.arg(i);
     return value;
   };
-  testing::register_command(
-      sm, "set_setting",
+  add("set_setting",
       [&fields, &obj, join_value](testing::PendingE2ECommand &cmd) {
         if (!cmd.has_args(2)) {
           cmd.fail("set_setting requires: <name> <value>");
@@ -196,8 +196,7 @@ void register_setting_commands(SystemManager &sm,
         }
         cmd.consume();
       });
-  testing::register_command(
-      sm, "expect_setting",
+  add("expect_setting",
       [&fields, &obj, join_value](testing::PendingE2ECommand &cmd) {
         if (!cmd.has_args(2)) {
           cmd.fail("expect_setting requires: <name> <value>");
@@ -220,6 +219,33 @@ void register_setting_commands(SystemManager &sm,
         cmd.expect(got == want, std::format("setting '{}' is {}, expected {}",
                                             field->name, got, want));
       });
+}
+
+} // namespace detail
+
+// On one manager, for a host that ticks its handlers itself.
+template <typename T>
+void register_setting_commands(SystemManager &sm,
+                               const std::vector<SettingField<T>> &fields,
+                               T &obj) {
+  detail::add_setting_commands(
+      [&sm](const char *name, testing::E2ECommandHandler fn) {
+        testing::register_command(sm, name, std::move(fn));
+      },
+      fields, obj);
+}
+
+// In the collection's command table, so E2EApp's own handler manager finds
+// them. fields and obj must outlive the collection.
+template <typename T>
+void register_setting_commands(PluginContext &ctx,
+                               const std::vector<SettingField<T>> &fields,
+                               T &obj) {
+  detail::add_setting_commands(
+      [&ctx](const char *name, testing::E2ECommandHandler fn) {
+        ctx.add_e2e_command(name, std::move(fn));
+      },
+      fields, obj);
 }
 #endif
 

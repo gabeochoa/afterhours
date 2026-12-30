@@ -22,7 +22,8 @@
 //   PendingE2ECommand   - ECS component for command dispatch
 //   E2ERunner           - Script DSL parser that creates command entities
 //
-// Custom commands: Create systems that handle PendingE2ECommand
+// Custom commands: register_command(sm, "name", handler), or
+// PluginContext::add_e2e_command in a plugin's install (see PLUGIN_API.md)
 // Semantic actions: Use 'action WidgetLeft' instead of 'key LEFT' (via
 // ui_commands.h)
 //
@@ -97,6 +98,11 @@ inline void register_builtin_handlers(SystemManager &sm) {
   // expect_no_shader_failures / clear_shader_failures. The collector needs
   // no backend, so this costs a game nothing and a script can just ask.
   shader_commands::register_shader_commands(sm);
+  // Whatever the installed plugins added, last: the builtins keep their
+  // names, and a game handler registered before the builtins can still take
+  // a plugin's. The table is read live, so a plugin installed after this
+  // call is in it too.
+  register_plugin_commands(sm);
   // Note: screenshot and reset_test_state need callbacks, registered separately
 }
 
@@ -147,7 +153,9 @@ inline void register_shared_handlers(SystemManager &sm, SystemManager &pack) {
 // REGISTRATION ORDER
 //=============================================================================
 //
-// 1. register_builtin_handlers(sm)     - Built-in: type, click, key, wait, etc.
+// 1. register_builtin_handlers(sm)     - Built-in: type, click, key, wait,
+//                                         etc., then the installed plugins'
+//                                         own commands
 // 2. [your custom command handlers]    - App-specific commands
 // 3. ui_commands::register_ui_commands<InputAction>(sm)  - If using UI plugin
 // 4. register_unknown_handler(sm)      - Warns about unhandled commands
