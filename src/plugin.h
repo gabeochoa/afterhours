@@ -5,12 +5,19 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 
 #include "core/entity_helper.h"
 #include "core/system.h"
 #include "type_name.h"
+#if defined(AFTER_HOURS_ENABLE_E2E_TESTING)
+// The light half of e2e: the pending command and the command table, with no
+// runner, input injection, or UI handlers behind it. Only an e2e build pays
+// for it, and a plugin header needs no e2e include of its own.
+#include "plugins/e2e_testing/command_registry.h"
+#endif
 
 namespace afterhours {
 namespace developer {
@@ -100,12 +107,39 @@ struct PluginContext {
     systems.register_system(stage, cb, group);
   }
 
+#if defined(AFTER_HOURS_ENABLE_E2E_TESTING)
+  // A plugin's own e2e command, added where it adds its systems. It lands in
+  // this collection's table and the dispatcher in register_builtin_handlers
+  // runs it, so no game wires it up and the handler manager need not be this
+  // one. Look state up when the command runs: the config struct install()
+  // was called on is usually a temporary. See PLUGIN_API.md.
+  void add_e2e_command(std::string name, testing::E2ECommandHandler fn) {
+    ensure_singleton<testing::PluginE2ECommands>().add(
+        std::move(name), installing_plugin, std::move(fn));
+  }
+
+  template <typename... Args, typename Fn>
+    requires(sizeof...(Args) > 0 &&
+             std::invocable<Fn &, testing::PendingE2ECommand &, Args...>)
+  void add_e2e_command(std::string name, Fn fn) {
+    add_e2e_command(
+        name, testing::detail::typed_e2e_command<Args...>(name, std::move(fn)));
+  }
+#endif
+
   template <typename P>
     requires requires(const P &p, PluginContext &ctx) { p.install(ctx); }
   PluginContext &use(const P &plugin) {
+    const std::string_view outer = installing_plugin;
+    installing_plugin = type_name<P>();
     plugin.install(*this);
+    installing_plugin = outer;
     return *this;
   }
+
+ private:
+  // Who is installing, so a command name two plugins both want can say so.
+  std::string_view installing_plugin;
 };
 
 template <typename P>

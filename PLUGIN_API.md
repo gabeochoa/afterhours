@@ -48,10 +48,83 @@ Systems run by stage, in registration order inside a stage.
 | `use(plugin)` | Calls `plugin.install(*this)`, returns `*this` so calls chain |
 | `ensure_singleton<T>(args...)` | Returns the existing singleton component, or creates it on a permanent entity, registers it, and adds an `EnforceSingleton<T>` check. First call wins |
 | `add_system(stage, system, group = {})` | Registers a `SystemBase` (or a `void(float)` callback) at a stage, optionally in a named group toggled with `SystemManager::set_group_enabled` |
+| `add_e2e_command(name, handler)` | E2E builds only. Adds one of the plugin's own script commands; `add_e2e_command<Args...>` parses typed arguments first |
 
 Construct it as `PluginContext(systems)`, `PluginContext(systems, collection)`,
 or `PluginContext(systems, host_entity)` when singletons should live on a
 specific entity.
+
+## E2E commands
+
+A plugin's script commands live in its own header, added in `install` beside
+its systems. No game registers them, and there is no second header under
+`e2e_testing/` to keep in step:
+
+```cpp
+void install(PluginContext &ctx) const {
+  ctx.ensure_singleton<WeatherState>(wind);
+#if defined(AFTER_HOURS_ENABLE_E2E_TESTING)
+  ctx.add_e2e_command<float>(
+      "set_wind", [](testing::PendingE2ECommand &cmd, float wind) {
+        WeatherState *state = EntityHelper::get_singleton_cmp<WeatherState>();
+        if (!state) {
+          cmd.fail("set_wind needs the weather plugin installed");
+          return;
+        }
+        state->wind = wind;
+        cmd.consume();
+      });
+#endif
+}
+```
+
+`AFTER_HOURS_ENABLE_E2E_TESTING` is the existing e2e build flag; define it for
+the whole build, before any afterhours header. Without it the command code,
+the pending-command type, and the table are not in the plugin header at all.
+With it, `plugin.h` brings in only the light command header — no runner, input
+injection, or UI handlers — so a plugin needs no e2e include of its own.
+
+The untyped handler is the same `void(PendingE2ECommand &)` a game passes to
+`testing::register_command`, and the typed form is the same argument parsing
+and the same errors as `register_command<Args...>`. Either way the handler
+owns the verdict: `consume()`, `fail()`, `expect()`/`retry_with()` for a check
+that may land a frame late, or `start_running()` for a command with side
+effects. Look state up when the command runs, as above. The config struct
+`install` was called on is usually a temporary, and a reference captured at
+install has to outlive the collection.
+
+Commands go in a table on the collection the plugin installed into, not on a
+`SystemManager`, and `register_builtin_handlers` registers the one dispatcher
+that reads it. That is the whole point: `E2EApp` ticks its own handler manager
+before the game frame, so a handler system in the game's manager would lose
+to its unknown-command check. A table read live works whichever manager the
+plugin installed into and whether it installed before or after the handlers
+were registered. A host that wires its own handlers calls
+`testing::register_plugin_commands(sm)` before the unknown handler and
+cleanup; a second call on one manager does nothing.
+
+Two limits follow from the runner, and both are worth knowing. Commands are
+created in the default collection, so a plugin that wants script commands
+installs into the default collection. And the dispatcher runs in the handler
+manager's `Update`, after the builtins, so a command says nothing about
+whether the plugin's own systems have run this frame — `set_time` before or
+after the clock's advance depends on how the host ticks its managers, which
+is why `expect_time` takes a tolerance.
+
+Names are one namespace per collection. The builtins keep theirs, because the
+dispatcher runs after them, and a game handler registered before
+`register_builtin_handlers` can still take a plugin's name; either way the
+dispatcher warns once that the plugin's command never ran. If two plugins
+want one name the first registration wins and the warning names both.
+Installing the same plugin again replaces its own handlers.
+
+Not every command pack belongs here. One with no plugin to install
+(`expect_no_shader_failures`), one that needs a provider or an object the game
+owns (terminal, 3D, screen luma), and one templated on the game's input
+action (UI) stay explicit `register_*` calls. `register_setting_commands` has
+both spellings, since the fields and the settings object are the game's:
+pass a `SystemManager` to put them on that manager, or the `PluginContext` to
+put them in the table `E2EApp` reads.
 
 ## Built-in plugins
 

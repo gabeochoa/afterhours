@@ -21,6 +21,7 @@
 #include "../ui/ui_collection.h"
 #include "../ui/ui_core_components.h"
 #include "../window_manager.h"
+#include "command_registry.h"
 #include "pending_command.h"
 #include "test_input.h"
 #include "visible_text.h"
@@ -792,64 +793,6 @@ struct HandleExpectNoTextCommand : System<PendingE2ECommand> {
     }
 };
 
-struct HandleNamedCommand : System<PendingE2ECommand> {
-    using Fn = std::function<void(PendingE2ECommand &)>;
-    std::string name;
-    Fn fn;
-    HandleNamedCommand(std::string n, Fn f)
-        : name(std::move(n)), fn(std::move(f)) {}
-    bool warned_shadowed = false;
-    void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
-        if (!cmd.is(name)) return;
-        if (!cmd.is_consumed()) {
-            fn(cmd);
-            return;
-        }
-        // The runner may have cancelled it this frame, after this handler
-        // ran it for a while. That isn't shadowing.
-        if (cmd.was_cancelled() || warned_shadowed) return;
-        warned_shadowed = true;
-        log_warn("[E2E] '{}' was consumed by a handler that runs before the "
-                 "register_command for it, so yours never ran. A built-in may "
-                 "now own this name; call register_command before "
-                 "register_builtin_handlers to keep it.",
-                 name);
-    }
-};
-
-inline void register_command(SystemManager &sm, std::string name,
-                             HandleNamedCommand::Fn fn) {
-    sm.register_update_system(
-        std::make_unique<HandleNamedCommand>(std::move(name), std::move(fn)));
-}
-
-template <typename... Args, typename Fn>
-    requires(sizeof...(Args) > 0 &&
-             std::invocable<Fn &, PendingE2ECommand &, Args...>)
-inline void register_command(SystemManager &sm, std::string name, Fn fn) {
-    register_command(sm, name, [name, fn = std::move(fn)](
-                                   PendingE2ECommand &cmd) mutable {
-        constexpr size_t arity = sizeof...(Args);
-        if (cmd.args.size() != arity) {
-            cmd.fail(std::format("{} takes {} argument{}, got {}", name, arity,
-                                 arity == 1 ? "" : "s", cmd.args.size()));
-            return;
-        }
-        [&]<size_t... I>(std::index_sequence<I...>) {
-            std::tuple<std::optional<Args>...> parsed{
-                cmd.template maybe_arg_as<Args>(I)...};
-            size_t bad = arity;
-            ((bad = (bad == arity && !std::get<I>(parsed)) ? I : bad), ...);
-            if (bad != arity) {
-                cmd.fail(std::format("{}: cannot parse argument {} '{}'", name,
-                                     bad + 1, cmd.arg(bad)));
-                return;
-            }
-            fn(cmd, std::move(*std::get<I>(parsed))...);
-        }(std::index_sequence_for<Args...>{});
-    });
-}
-
 // Handle 'screenshot name' command - takes screenshot
 using ScreenshotFn = std::function<bool(const std::string &)>;
 
@@ -1370,7 +1313,8 @@ struct HandleUnknownCommand : System<PendingE2ECommand> {
         cmd.fail(std::format(
             "No handler consumed '{}'. Either a typo, a handler registered "
             "after register_unknown_handler()/register_all_handlers() (custom "
-            "handlers must come before those), or a command the library "
+            "handlers must come before those), a plugin that owns it not "
+            "installed into the default collection, or a command the library "
             "defines but does not register.",
             cmd.name));
     }
