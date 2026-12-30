@@ -200,4 +200,25 @@ TEST(hover_pauses_expiry_and_click_dismisses) {
   h.context().mouse.just_pressed = false;
 }
 
+
+TEST(evicted_toast_leaves_no_hole_in_the_stack) {
+  ui_test::ImmTestHarness h;
+  CtxSingleton guard(h);
+  auto first = toast::send_info(h.context(), "First", 30.f);
+  h.coll.merge_entity_arrays();
+  auto second = toast::send_info(h.context(), "Second", 30.f);
+  h.coll.merge_entity_arrays();
+  toast::send_info(h.context(), "Third", 30.f);
+  h.coll.merge_entity_arrays();
+  first.ent().get<toast::Toast>().elapsed = 2.f;
+  toast::send_info(h.context(), "Fourth", 30.f);
+  h.coll.merge_entity_arrays();
+  CHECK(first.ent().cleanup);
+  toast::ToastLayoutSystem<ui_test::TestInputAction> layout;
+  layout.once(0.f);
+  const float expected = 600.f - toast::resolve_size(toast::PADDING, 800, 600) -
+                         toast::resolve_size(toast::HEIGHT, 800, 600);
+  CHECK_APPROX(second.cmp().rect().y, expected);
+}
+
 int main() { return ui_test::run_registered_tests("toast"); }

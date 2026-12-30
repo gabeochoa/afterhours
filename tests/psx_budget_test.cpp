@@ -172,6 +172,37 @@ int main() {
   budget::reset();
   check(budget::report().texture_count == 0, "reset frees every texture");
 
+  // A palette that does not fit fails the whole allocation: the image
+  // alone would fit this grid, but a paletted texture without its CLUT
+  // cannot draw, so ok=true would be a lie.
+  psx::ConsoleProfile small = psx::ps1_profile();
+  small.vram_width_px = 128;
+  small.vram_height_px = 64;
+  budget::configure({.profile_override = small,
+                     .reserve_framebuffers = false});
+  const auto no_clut = budget::alloc_texture(16, 4, "tiny.png", 8);
+  check(!no_clut.ok && no_clut.id == 0,
+        "texture whose CLUT does not fit fails");
+  check(budget::report().texture_count == 0 &&
+            budget::report().failed_alloc_count == 1,
+        "CLUT failure counts as a failed alloc");
+  check(budget::report().overspill_bytes == no_clut.bytes &&
+            no_clut.bytes == psx::texture_bytes(16, 4, 8) + 512,
+        "CLUT failure overspill includes the palette");
+  check(budget::report().vram_used_bytes == 0,
+        "CLUT failure leaves VRAM untouched");
+
+  // Ids stay unique across a reset, or a stale handle from before it
+  // could free whatever allocation reused its number afterwards.
+  budget::configure({.console = psx::Console::PS1});
+  const auto before_reset = budget::alloc_texture(64, 64, "old.png");
+  budget::reset();
+  const auto after_reset = budget::alloc_texture(64, 64, "new.png");
+  check(before_reset.id != after_reset.id, "reset does not reuse alloc ids");
+  budget::free_texture(before_reset.id);
+  check(budget::report().texture_count == 1,
+        "stale id cannot free a post-reset allocation");
+
   std::printf("psx_budget_test: %d/%d checks passed\n", checks_passed,
               checks_run);
   return checks_passed == checks_run ? 0 : 1;

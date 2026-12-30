@@ -474,5 +474,36 @@ TEST(slider_style_forwards_through_apply_overrides) {
   CHECK(!base.slider_style.has_value());
 }
 
+
+TEST(slider_percent_label_follows_a_keyboard_step) {
+  ImmTestHarness h;
+  float value = 0.5f;
+  const auto build = [&] {
+    h.begin_frame();
+    auto r = slider(h.context(), mk(h.root(), 0), value,
+        ComponentConfig{}.with_size(ComponentSize{pixels(400), pixels(36)})
+            .with_label("Vol").with_debug_name("sl"),
+        SliderHandleValueLabelPosition::WithLabel);
+    h.layout_only();
+    return r;
+  };
+  build();
+  auto *bg = h.find("slider_background");
+  CHECK(bg != nullptr);
+  if (!bg) return;
+  auto &bg_ent = AutoLayout::to_ent_static(bg->id);
+  bg_ent.get<HasLeftRightListener>().cb(bg_ent, 1);
+  auto *label = h.find("slider_text");
+  CHECK(label != nullptr);
+  if (label)
+    CHECK(UICollectionHolder::getEntityForID(label->id)->get<HasLabel>().label == "Vol: 51%");
+  CHECK(build());
+  CHECK_APPROX(value, 0.51f);
+  label = h.find("slider_text");
+  CHECK(label != nullptr);
+  if (label)
+    CHECK(UICollectionHolder::getEntityForID(label->id)->get<HasLabel>().label == "Vol: 51%");
+}
+
 int main() { return ui_test::run_registered_tests("slider tests"); }
 

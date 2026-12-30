@@ -386,6 +386,24 @@ TEST(id_reuse_bounded) {
   CHECK(ec.free_id_count() > 0);
 }
 
+
+TEST(delete_all_keeping_permanent_preserves_order) {
+  EntityCollection ec;
+  std::vector<EntityID> permanent;
+  permanent.push_back(ec.createPermanentEntity().id);
+  ec.createEntity();
+  permanent.push_back(ec.createPermanentEntity().id);
+  ec.createEntity();
+  permanent.push_back(ec.createPermanentEntity().id);
+  ec.merge_entity_arrays();
+
+  ec.delete_all_entities(false);
+  std::vector<EntityID> remaining;
+  for (const auto &e : ec.get_entities())
+    if (e) remaining.push_back(e->id);
+  CHECK(remaining == permanent);
+}
+
 // ============================================================================
 // Main
 // ============================================================================

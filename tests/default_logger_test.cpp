@@ -12,6 +12,7 @@
 #include <afterhours/ah.h>
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/logging.h>
+#include <afterhours/src/warn_once.h>
 
 using namespace afterhours;
 
@@ -58,6 +59,9 @@ static void log_gated_once() {
 }
 static void log_first_once() {
   log_once_per(std::chrono::milliseconds(50), VENDOR_LOG_WARN, "once per first");
+}
+static void warn_gated_once() {
+  warn_once(0, "warn once after the level drops");
 }
 static void log_second_warning() {
   log_once_per(std::chrono::milliseconds(10000), VENDOR_LOG_WARN,
@@ -120,6 +124,17 @@ int main() {
   log_first_once();
   check(captured_count("once per first") == 2,
         "log_once_per emits again after the interval elapses");
+
+  set_log_level(LogSeverity::LOG_ERROR);
+  captured.clear();
+  warn_gated_once();
+  check(!captured_contains("warn once after the level drops"),
+        "warn_once is suppressed above its level");
+  set_log_level(LogSeverity::LOG_TRACE);
+  warn_gated_once();
+  warn_gated_once();
+  check(captured_count("warn once after the level drops") == 1,
+        "a suppressed warn_once does not consume the one warning");
 
   graphics::set_trace_log_level(graphics::TraceLogLevel::Warning);
   captured.clear();

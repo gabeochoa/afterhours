@@ -8,6 +8,7 @@
 #include <afterhours/src/graphics.h>
 #endif
 #include <afterhours/src/image.h>
+#include <afterhours/src/plugins/font_atlas.h>
 
 #include <unistd.h>
 
@@ -134,6 +135,29 @@ static void check_cpu() {
   check(reloaded && made && reloaded->rgba == made->rgba,
         "export_image round-trips through load_image");
   std::filesystem::remove(export_path);
+
+  // x = 255.5 in lattice space reads the permutation entry after 255, which
+  // has to wrap to entry 0. Pin the whole column: only the wrapped entry
+  // produces these values, a byte read past the table does not.
+  auto perlin = gen_image_perlin_noise(16, 16, 511, 1, 1.f);
+  const int wrapped[] = {15, 95, 175, 191, 127, 95, 143, 159,
+                         191, 159, 127, 159, 143, 191, 175, 127};
+  bool perlin_ok = perlin.has_value();
+  for (int y = 0; perlin_ok && y < 16; y++)
+    perlin_ok = perlin->pixel(0, y).r == wrapped[y];
+  check(perlin_ok, "perlin noise wraps its permutation at 255");
+
+  int used = 0;
+  for (const char *bad : {"\xC0\x80", "\xE0\x80\x80", "\xED\xA0\x80",
+                          "\xF0\x80\x80\x80", "\xF4\x90\x80\x80",
+                          "\xF8\x88\x80\x80\x80"}) {
+    check(get_codepoint(bad, &used) == 0xFFFD && used == 1,
+          "get_codepoint rejects an invalid UTF-8 sequence");
+  }
+  check(get_codepoint("\xF4\x8F\xBF\xBF", &used) == 0x10FFFF && used == 4,
+        "get_codepoint keeps the largest valid codepoint");
+  check(get_codepoint("\xC2\x80", &used) == 0x80 && used == 2,
+        "get_codepoint keeps the smallest two-byte codepoint");
 }
 
 #ifndef AFTER_HOURS_USE_NONE

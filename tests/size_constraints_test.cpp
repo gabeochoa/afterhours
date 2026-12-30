@@ -170,4 +170,67 @@ TEST(widgets_accept_bare_string_config) {
     CHECK(d.ent().get<HasLabel>().label == "Hello");
 }
 
+
+TEST(measure_config_wraps_against_its_own_pinned_width) {
+  ImmTestHarness h;
+  const auto cfg =
+      ComponentConfig{}
+          .with_size(ComponentSize{pixels(100), Size{.dim = Dim::Text}})
+          .with_label("aaaa bbbb cccc dddd eeee ffff")
+          .with_text_overflow(TextOverflow::Wrap)
+          .with_font_size(pixels(20.f))
+          .with_line_height(pixels(20.f));
+  const float in_a_wide_parent = measure_config(cfg, 1000.f).size.y;
+  const float in_its_own_width = measure_config(cfg, 100.f).size.y;
+  CHECK(in_its_own_width > 20.f);
+  CHECK_APPROX(in_a_wide_parent, in_its_own_width);
+}
+
+TEST(measure_config_applies_min_and_max) {
+  ImmTestHarness h;
+  const auto capped = measure_config(
+      ComponentConfig{}
+          .with_size(ComponentSize{pixels(400), pixels(10)})
+          .with_max_width(pixels(150))
+          .with_min_height(pixels(40)),
+      1000.f, 1000.f);
+  CHECK_APPROX(capped.size.x, 150.f);
+  CHECK_APPROX(capped.size.y, 40.f);
+  const auto unpinned = measure_config(
+      ComponentConfig{}
+          .with_size(ComponentSize{children(), expand()})
+          .with_min_width(pixels(90)),
+      1000.f, 1000.f);
+  CHECK_APPROX(unpinned.size.x, 0.f);
+}
+
+TEST(measure_config_line_height_carries_text_scale) {
+  ImmTestHarness h;
+  const float old = ThemeDefaults::get().theme.text_scale;
+  ThemeDefaults::get().theme.text_scale = 1.5f;
+  const auto m = measure_config(
+      ComponentConfig{}
+          .with_size(ComponentSize{pixels(300), Size{.dim = Dim::Text}})
+          .with_label("aaa\nbbb")
+          .with_font_size(pixels(20.f))
+          .with_line_height(pixels(20.f)),
+      500.f);
+  ThemeDefaults::get().theme.text_scale = old;
+  CHECK_APPROX(m.size.y, 60.f);
+}
+
+TEST(a_divider_that_grew_drops_its_thin_grip) {
+  ImmTestHarness h;
+  const auto frame = [&](float thickness) {
+    h.begin_frame();
+    return divider(h.context(), mk(h.root(), 0), Axis::X,
+                   ComponentConfig{}.with_size(
+                       ComponentSize{pixels(thickness), percent(1.f)}));
+  };
+  auto bar = frame(4.f);
+  CHECK(bar.ent().has<HasHitExpand>());
+  auto thick = frame(16.f);
+  CHECK(!thick.ent().has<HasHitExpand>());
+}
+
 int main() { return ui_test::run_registered_tests("size constraints"); }

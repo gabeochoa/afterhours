@@ -205,4 +205,20 @@ TEST(group_reset_updates_marks_and_selection_limits) {
   }
 }
 
+
+TEST(disabled_checkbox_group_disables_every_row) {
+  ui_test::ImmTestHarness h;
+  std::bitset<3> values = 0b001;
+  auto result = checkbox_group(h.context(), mk(h.root(), 0), values,
+      std::array<std::string_view, 3>{"A", "B", "C"}, {-1, -1},
+      ComponentConfig{}.with_size({pixels(200), pixels(44)}).with_disabled(true));
+  h.layout_only();
+  for (size_t i = 0; i < result.cmp().children.size(); ++i) {
+    auto &row = UICollectionHolder::getEntityForID(result.cmp().children[i]).asE();
+    auto &indicator = UICollectionHolder::getEntityForID(row.get<UIComponent>().children.back()).asE();
+    CHECK(indicator.has<IsDisabled>());
+    CHECK(!indicator.has<HasClickListener>());
+  }
+}
+
 int main() { return ui_test::run_registered_tests("native checkbox marks"); }

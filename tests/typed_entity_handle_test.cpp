@@ -17,6 +17,7 @@
 #include <fmt/format.h>
 
 #include <afterhours/ah.h>
+#include <afterhours/src/core/opt_entity_handle.h>
 
 #include <cstdio>
 #include <vector>
@@ -180,6 +181,31 @@ TEST(stale_handle_does_not_alias_the_slots_next_occupant) {
   CHECK(!resolve(stale).has_value());
   CHECK(resolve(live).has_value());
 
+  EntityHelper::delete_all_entities_NO_REALLY_I_MEAN_ALL();
+}
+
+
+TEST(opt_handle_stale_after_id_and_slot_reuse) {
+  EntityHelper::delete_all_entities_NO_REALLY_I_MEAN_ALL();
+  Entity &first = EntityHelper::createEntity();
+  first.addComponent<Marker>();
+  EntityHelper::merge_entity_arrays();
+  const OptEntityHandle stale = OptEntityHandle::from_entity(first);
+  const EntityID reused_id = first.id;
+  CHECK(stale.resolve().valid());
+
+  first.cleanup = true;
+  EntityHelper::cleanup();
+  Entity &second = EntityHelper::createEntity();
+  EntityHelper::merge_entity_arrays();
+  // The setup only proves anything if cleanup really recycled the id: that
+  // is what made the ID fallback hand back this different entity.
+  CHECK(second.id == reused_id);
+  CHECK(!stale.resolve().valid());
+
+  OptEntityHandle id_only;
+  id_only.id = second.id;
+  CHECK(id_only.resolve().valid());
   EntityHelper::delete_all_entities_NO_REALLY_I_MEAN_ALL();
 }
 

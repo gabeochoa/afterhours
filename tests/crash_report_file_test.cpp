@@ -43,6 +43,8 @@ std::size_t occurrences(const std::string &haystack, const std::string &needle) 
 
 void aborting_sink(const char *, const char *) { std::abort(); }
 
+void host_fpe_handler(int) {}
+
 }
 
 int main() {
@@ -132,6 +134,28 @@ int main() {
     check(file.find("afterhours crash: SIGSEGV") != std::string::npos,
           "the report file was complete before the sink ever ran");
     std::filesystem::remove(sink_path);
+  }
+
+  {
+    // Uninstall gives the host its handlers back, the same way it already
+    // gives back the log sink and the terminate handler. Probing with
+    // signal() returns whatever was installed.
+    std::signal(SIGFPE, host_fpe_handler);
+    afterhours::crash::uninstall();
+    check(std::signal(SIGFPE, host_fpe_handler) == host_fpe_handler,
+          "uninstall before install does not touch the host's handlers");
+    afterhours::crash::install_handler();
+    check(std::signal(SIGFPE, afterhours::crash::detail::on_signal) ==
+              afterhours::crash::detail::on_signal,
+          "install replaces the host's handler");
+    afterhours::crash::uninstall();
+    check(std::signal(SIGFPE, SIG_DFL) == host_fpe_handler,
+          "uninstall restores the host's signal handler");
+    afterhours::crash::install_handler();
+    std::signal(SIGFPE, host_fpe_handler);
+    afterhours::crash::uninstall();
+    check(std::signal(SIGFPE, SIG_DFL) == host_fpe_handler,
+          "uninstall leaves a handler installed after it");
   }
 
   std::printf("\n%d/%d checks passed\n", checks_run - checks_failed, checks_run);

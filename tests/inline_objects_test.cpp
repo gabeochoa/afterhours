@@ -142,4 +142,29 @@ TEST(arabic_joins_and_reverses) {
   CHECK(spans.back().text != "انقر"); // shaped, not logical
 }
 
+TEST(tokens_see_the_token_inside_stray_brackets) {
+  register_watermelon();
+  // parse_inline_text finds the coin here; token validation has to agree,
+  // or a translation carrying stray brackets fails for a token it holds.
+  const auto tokens = inline_tokens("[x[icon:coin]]");
+  CHECK(tokens.size() == 1);
+  if (tokens.size() == 1) CHECK(tokens[0] == "icon:coin");
+  CHECK(inline_tokens("[[icon:coin]").empty());
+}
+
+TEST(arabic_lam_ligates_only_with_alef) {
+  // U+0624 and U+0626 sit between the alefs in the code chart but aren't
+  // alefs: they join normally instead of becoming lam-alef.
+  CHECK(shape_arabic("\xD9\x84\xD8\xA4") == "\xEF\xBA\x86\xEF\xBB\x9F");
+  CHECK(shape_arabic("\xD9\x84\xD8\xA6") == "\xEF\xBA\x8A\xEF\xBB\x9F");
+  CHECK(shape_arabic("\xD9\x84\xD8\xA7") == "\xEF\xBB\xBB");
+}
+
+TEST(arabic_tatweel_keeps_its_neighbours_joined) {
+  // Beh-tatweel-beh: the kashida stretches a join, so neither beh may
+  // fall back to its isolated form.
+  CHECK(shape_arabic("\xD8\xA8\xD9\x80\xD8\xA8") ==
+        "\xEF\xBA\x90\xD9\x80\xEF\xBA\x91");
+}
+
 int main() { return ui_test::run_registered_tests("inline objects"); }

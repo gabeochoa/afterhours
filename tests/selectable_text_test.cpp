@@ -187,4 +187,22 @@ TEST(selectable_label_selects_drags_copies_and_clears) {
   CHECK(ctx.selected_text() == "beta");
 }
 
+TEST(refresh_layout_remeasures_when_the_scale_changes) {
+  HasSelectableText sel;
+  const std::string text = "alpha beta gamma";
+  CHECK(st::refresh_layout(sel, text, 100.f, 20.f, LINE_H, 1.f,
+                           [](std::string_view s) { return measure(std::string(s)); }));
+  CHECK(sel.layout.line_count() == 2);
+  auto squeezed = [](std::string_view s) {
+    return static_cast<float>(s.size()) * 5.f;
+  };
+  CHECK(st::refresh_layout(sel, text, 100.f, 20.f, LINE_H, 0.5f, squeezed));
+  CHECK(sel.layout.line_count() == 1);
+  // Font size is the other input only this level tracks.
+  CHECK(st::refresh_layout(
+      sel, text, 100.f, 40.f, LINE_H, 0.5f,
+      [](std::string_view s) { return measure(std::string(s)); }));
+  CHECK(sel.layout.line_count() == 2);
+}
+
 int main() { return ui_test::run_registered_tests("selectable text"); }

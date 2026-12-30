@@ -7,6 +7,7 @@
 #include <cstdio>
 
 #include "../src/drawing_helpers.h"
+#include "../src/plugins/collision.h"
 
 using namespace afterhours;
 
@@ -19,6 +20,26 @@ static void check(bool cond, const char *what) {
     failures++;
     std::printf("  FAIL: %s\n", what);
   }
+}
+
+struct CollisionTestTransform : BaseComponent {
+  vec2 position{0.f, 0.f};
+  vec2 size{10.f, 10.f};
+  vec2 velocity{0.f, 0.f};
+  collision::CollisionConfig collision_config{};
+};
+
+static void configure_collision(
+    collision::UpdateCollidingEntities<CollisionTestTransform> &sys) {
+  sys.config.get_collision_scalar = [] { return 1.f; };
+  sys.config.get_max_speed = [] { return 1000.f; };
+  sys.callbacks.normalize_vec = vector2_normalize;
+  sys.callbacks.dot_product = vector2_dot_product;
+  sys.callbacks.vector_length = vector2_length;
+  sys.callbacks.check_overlap = [](const CollisionTestTransform &,
+                                   const CollisionTestTransform &) {
+    return true;
+  };
 }
 
 int main() {
@@ -104,6 +125,27 @@ int main() {
         "boxes agree with raylib");
   check(check_collision_box_sphere(a, {15, 5, 5}, 5), "sphere touches box");
   check(!check_collision_box_sphere(a, {16, 5, 5}, 5), "sphere misses box");
+
+  {
+    collision::UpdateCollidingEntities<CollisionTestTransform> sys;
+    configure_collision(sys);
+
+    EntityCollection ec;
+    Entity &first = ec.createEntity();
+    Entity &skipped = ec.createEntity();
+    auto &first_t = first.addComponent<CollisionTestTransform>();
+    auto &skipped_t = skipped.addComponent<CollisionTestTransform>();
+    first_t.velocity = {10.f, 0.f};
+    skipped_t.position = {8.f, 0.f};
+    const int skipped_id = skipped.id;
+    sys.callbacks.should_skip_entity =
+        [skipped_id](const Entity &e) { return e.id == skipped_id; };
+    sys.collidables = {first, skipped};
+    sys.for_each_with(first, first_t, 1.f);
+    check(first_t.position.x == 0.f && first_t.velocity.x == 10.f &&
+              skipped_t.position.x == 8.f,
+          "should_skip_entity also skips the other body");
+  }
 
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   if (failures == 0)

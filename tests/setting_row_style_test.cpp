@@ -156,3 +156,70 @@ TEST(a_slot_control_margin_reaches_the_toggle) {
     CHECK(toggle->desired_margin[Axis::right].value == 17.f);
   }
 }
+
+
+TEST(a_disabled_row_disables_its_control) {
+  {
+    ImmTestHarness h;
+    bool value = true;
+    setting_row_toggle(h.context(), mk(h.root(), 0), "Sound", value, "",
+                       colors::soft_green, ComponentConfig{}.with_disabled(true));
+    h.layout_only();
+    auto *track = h.find("toggle_track");
+    CHECK(track != nullptr);
+    if (track) {
+      auto &e = UICollectionHolder::getEntityForID(track->id).asE();
+      CHECK(e.has<IsDisabled>());
+      CHECK(!e.has<HasClickListener>());
+    }
+  }
+  {
+    ImmTestHarness h;
+    float value = 0.5f;
+    setting_row_slider(h.context(), mk(h.root(), 0), "Volume", value, "",
+                       colors::soft_red, ComponentConfig{}.with_disabled(true));
+    h.layout_only();
+    auto *bg = h.find("slider_background");
+    CHECK(bg != nullptr);
+    if (bg) CHECK(UICollectionHolder::getEntityForID(bg->id).asE().has<IsDisabled>());
+  }
+  {
+    ImmTestHarness h;
+    size_t index = 0;
+    const std::vector<std::string> options{"Low", "High"};
+    setting_row_stepper(h.context(), mk(h.root(), 0), "Quality", index, options,
+                        "", colors::soft_blue, ComponentConfig{}.with_disabled(true));
+    h.layout_only();
+    for (const char *name : {"stepper_left", "stepper_right"}) {
+      auto *r = h.find(name);
+      CHECK(r != nullptr);
+      if (r) CHECK(UICollectionHolder::getEntityForID(r->id).asE().has<IsDisabled>());
+    }
+  }
+  {
+    ImmTestHarness h;
+    int value = 2;
+    setting_row_integer(h.context(), mk(h.root(), 0), "Count", value, 0, 5, "",
+                        colors::soft_blue, ComponentConfig{}.with_disabled(true));
+    h.layout_only();
+    auto *r = h.find("stepper_right");
+    CHECK(r != nullptr);
+    if (r) CHECK(UICollectionHolder::getEntityForID(r->id).asE().has<IsDisabled>());
+  }
+  {
+    ImmTestHarness h;
+    size_t index = 0;
+    const std::vector<std::string> options{"Low", "High"};
+    setting_row_dropdown(h.context(), mk(h.root(), 0), "Quality", index,
+                         options, "", colors::soft_blue,
+                         ComponentConfig{}.with_disabled(true));
+    h.layout_only();
+    auto *r = h.find("setting_row_dropdown");
+    CHECK(r != nullptr);
+    if (r && !r->children.empty()) {
+      auto &trigger =
+          UICollectionHolder::getEntityForID(r->children[0]).asE();
+      CHECK(trigger.has<IsDisabled>());
+    }
+  }
+}

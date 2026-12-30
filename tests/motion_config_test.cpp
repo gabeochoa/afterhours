@@ -301,6 +301,88 @@ int main() {
     EntityHelper::cleanup();
   }
 
+
+  {
+    struct FakeCtx {
+      bool hot = true;
+      bool was_hot(afterhours::EntityID) { return hot; }
+      bool was_active(afterhours::EntityID) { return false; }
+      bool has_focus(afterhours::EntityID) { return false; }
+    } ctx;
+    Entity &e = EntityHelper::createEntity();
+    EntityHelper::merge_entity_arrays();
+    const motion::Timeline tenth{.keys = {{0.f, 0.f}, {0.1f, 1.f}}};
+    std::vector<MotionRule> rules{
+        {MotionTrigger::Hover, {.scale = 1.5f, .blur = 8.f}, tenth}};
+    apply_motion(ctx, e, rules);
+    e.get<motion::HasTracks>().advance(0.1f);
+    check(std::fabs(apply_motion(ctx, e, rules).scale - 1.5f) < 1e-4f,
+          "hover scale arrives before the rule is removed");
+    rules = {{MotionTrigger::Hover, {.opacity = 0.5f}, tenth}};
+    const MotionValues mv = apply_motion(ctx, e, rules);
+    check(mv.scale == 1.f && !mv.blur.has_value(),
+          "properties no rule mentions stop applying their stale tracks");
+    e.cleanup = true;
+    EntityHelper::cleanup();
+  }
+
+  {
+    struct FakeCtx {
+      bool was_hot(afterhours::EntityID) { return false; }
+      bool was_active(afterhours::EntityID) { return false; }
+      bool has_focus(afterhours::EntityID) { return false; }
+    } ctx;
+    Entity &e = EntityHelper::createEntity();
+    EntityHelper::merge_entity_arrays();
+    const motion::Timeline tenth{.keys = {{0.f, 0.f}, {0.1f, 1.f}}};
+    const MotionRests rests{.background = ColorType{255, 0, 0, 255}};
+    std::vector<MotionRule> rules;
+    rules.push_back(
+        on_change(1, {.background = ColorType{0, 0, 255, 255}}, tenth).rule);
+    apply_motion(ctx, e, rules, rests);
+    rules[0].stamp = 2;
+    apply_motion(ctx, e, rules, rests);
+    e.get<motion::HasTracks>().advance(0.05f);
+    apply_motion(ctx, e, rules, rests);
+    e.get<motion::HasTracks>().advance(0.05f);
+    const auto peak = apply_motion(ctx, e, rules, rests).background;
+    check(peak && peak->b > 250 && peak->r < 5,
+          "a background pulse reaches its colour without an appear rest");
+    e.get<motion::HasTracks>().advance(0.1f);
+    const auto back = apply_motion(ctx, e, rules, rests).background;
+    check(back && back->r > 250 && back->b < 5,
+          "the background pulse then returns to the configured colour");
+    e.cleanup = true;
+    EntityHelper::cleanup();
+  }
+
+  {
+    Entity &e = EntityHelper::createEntity();
+    EntityHelper::merge_entity_arrays();
+    e.addComponent<HasColor>(ColorType{255, 0, 0, 255});
+    e.addComponent<ui::HasBlur>().radius = 2.f;
+    auto &st = e.addComponentIfMissing<HasMotionState>();
+    st.has_exit = true;
+    st.exit_props = {.corner_radius = 20.f,
+                     .blur = 8.f,
+                     .background = ColorType{0, 0, 255, 255}};
+    st.exit_mode = motion::Timeline{.keys = {{0.f, 0.f}, {0.1f, 1.f}}};
+    check(exit_retention(e), "an exit with only blur, radius and colour is retained");
+    e.get<motion::HasTracks>().advance(0.05f);
+    apply_exit_frame(e);
+    check(e.has<ui::HasBlur>() && std::fabs(e.get<ui::HasBlur>().radius - 5.f) < 1e-4f,
+          "the exit frame applies the blur track from the configured radius");
+    check(e.has<ui::HasRoundedCorners>() &&
+              e.get<ui::HasRoundedCorners>().radius_px.has_value() &&
+              std::fabs(*e.get<ui::HasRoundedCorners>().radius_px - 10.f) < 1e-4f,
+          "the exit frame applies the corner-radius track");
+    const ColorType mid = e.get<HasColor>().color();
+    check(mid.a == 255 && mid.r > 40 && mid.b > 40,
+          "an exit background starts from the widget colour, not transparent black");
+    e.cleanup = true;
+    EntityHelper::cleanup();
+  }
+
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) {
     printf("FAILURES: %d\n", checks_run - checks_passed);

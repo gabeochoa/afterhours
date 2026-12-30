@@ -364,6 +364,23 @@ static void test_external_replace_keeps_caret_and_clears_history() {
   CHECK(a.line_count() == 3);
 }
 
+// A delete that does nothing still snapshots; undoing that lone snapshot
+// used to step past the start of the stack.
+static void test_undo_after_noop_delete() {
+  auto s = field("abc", 0);
+  CHECK(!apply_edit_command(s, EditCommand::DeleteBack));
+  CHECK(!apply_edit_command(s, EditCommand::Undo));
+  CHECK(s.text() == "abc");
+  CHECK(s.cursor_position == 0);
+
+  // A no-op after a real edit must not swallow that edit's undo.
+  s.cursor_position = 3;
+  CHECK(apply_edit_command(s, EditCommand::DeleteBack));
+  CHECK(!apply_edit_command(s, EditCommand::DeleteForward));
+  CHECK(apply_edit_command(s, EditCommand::Undo));
+  CHECK(s.text() == "abc");
+}
+
 int main() {
   printf("Running text line edit tests...\n\n");
   printf("  field_delete_to_line_start\n");
@@ -403,6 +420,8 @@ int main() {
   printf("  external_replace_keeps_caret_and_clears_history\n");
   test_external_replace_keeps_caret_and_clears_history();
 
+  printf("  undo_after_noop_delete\n");
+  test_undo_after_noop_delete();
   printf("\n%d/%d tests passed.\n", tests_passed, tests_run);
   if (tests_passed != tests_run) {
     printf("SOME TESTS FAILED!\n");

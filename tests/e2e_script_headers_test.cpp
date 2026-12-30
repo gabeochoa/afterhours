@@ -62,6 +62,13 @@ int main() {
           "a negative timeout is an error");
   }
 
+  for (const auto *text : {"# timeout: nan\nwait 1\n",
+                           "# timeout: inf\nwait 1\n"}) {
+    const auto h = parse_script_headers_text(text);
+    check(!h.timeout_seconds && h.errors.size() == 1,
+          "a non-finite timeout is an error, not no timeout at all");
+  }
+
   {
     const auto h = parse_script_headers_text(
         "wait_frames 1\n# timeout: 99\n");

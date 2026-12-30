@@ -102,4 +102,16 @@ TEST(set_setting_rejects_unknown_and_bad_values) {
   CHECK(few.error_message == "expect_setting requires: <name> <value>");
 }
 
+TEST(json_numbers_out_of_member_range_change_nothing) {
+  GameSettings out{false, 1280, 0.5f, "player"};
+  std::string err;
+  CHECK(!settings_from_json(
+      out, kFields,
+      json::parse(R"({"fullscreen": true, "width": 5000000000})"), &err));
+  CHECK(!out.fullscreen && out.width == 1280);
+  CHECK(!settings_from_json(out, kFields,
+                            json::parse(R"({"volume": 1e100})"), &err));
+  CHECK(out.volume == 0.5f);
+}
+
 int main() { return ui_test::run_registered_tests("settings_table_test"); }

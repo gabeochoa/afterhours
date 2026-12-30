@@ -4053,6 +4053,23 @@ TEST(baseline_in_column_falls_back_to_start) {
   CHECK_APPROX(t.ui(child).computed_rel[Axis::X], 0.f);
 }
 
+
+TEST(non_binding_min_does_not_freeze_an_expander) {
+  TestLayout t;
+  auto &root = t.make_ui(pixels(400), pixels(50));
+  t.ui(root).set_flex_direction(FlexDirection::Row);
+  t.ui(root).set_flex_wrap(FlexWrap::NoWrap);
+  auto &a = t.make_ui(expand(), pixels(50));
+  auto &b = t.make_ui(expand(), pixels(50));
+  t.ui(a).set_min_width(pixels(50));
+  t.add_child(root, a);
+  t.add_child(root, b);
+  t.run(root);
+  CHECK_APPROX(t.ui(a).computed[Axis::X], 200.f);
+  CHECK_APPROX(t.ui(b).computed[Axis::X], 200.f);
+}
+
+
 // ============================================================================
 // Main
 // ============================================================================

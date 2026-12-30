@@ -77,4 +77,42 @@ TEST(selector_flips_to_custom_and_back) {
   CHECK(stepper_shown(h) == "Low");
 }
 
+
+TEST(preset_stepper_wraps_past_custom) {
+  ImmTestHarness h;
+  Quality q{2, true, 90.f};
+  auto config = ComponentConfig{}
+                    .with_size(ComponentSize{pixels(300), pixels(48)})
+                    .with_debug_name("preset_stepper");
+  const auto build = [&] {
+    h.begin_frame();
+    auto r = settings_preset_stepper(h.context(), mk(h.root(), 0), q, PRESETS, config);
+    h.layout_only();
+    return r;
+  };
+  auto &entity = build().ent();
+  auto &listener = entity.get<HasLeftRightListener>();
+  listener.cb(entity, 1);
+  CHECK(build());
+  CHECK(q == (Quality{1, false, 70.f}));
+  listener.cb(entity, -1);
+  CHECK(build());
+  CHECK(q == (Quality{2, true, 90.f}));
+  q.fov = 80.f;
+  CHECK(!build());
+  CHECK(stepper_shown(h) == "Custom");
+  listener.cb(entity, 1);
+  CHECK(build());
+  CHECK(q == (Quality{1, false, 70.f}));
+  // One preset has nowhere to go, so a step reports no change.
+  const std::vector<SettingsPreset<Quality>> one{PRESETS[0]};
+  h.begin_frame();
+  auto solo = settings_preset_stepper(h.context(), mk(h.root(), 1), q, one, config);
+  h.layout_only();
+  solo.ent().get<HasLeftRightListener>().cb(solo.ent(), 1);
+  h.begin_frame();
+  CHECK(!settings_preset_stepper(h.context(), mk(h.root(), 1), q, one, config));
+  CHECK(q == (Quality{1, false, 70.f}));
+}
+
 int main() { return ui_test::run_registered_tests("settings presets"); }

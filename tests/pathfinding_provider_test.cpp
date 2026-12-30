@@ -8,10 +8,14 @@
 #include <afterhours/ah.h>
 #include <afterhours/src/plugins/pathfinding.h>
 
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <deque>
 #include <functional>
+#include <string>
+#include <thread>
 #include <vector>
 
 using namespace afterhours;
@@ -109,7 +113,46 @@ int main() {
   auto bfs_path = pathfinding::find_path_bfs(start, end, always_walkable,
                                              four_way, euclidean);
   CHECK(!bfs_path.empty());
-  CHECK(euclidean(bfs_path.front(), end) < 4.0f);
+  CHECK(bfs_path.front().x == start.x && bfs_path.front().y == start.y);
+  CHECK(euclidean(bfs_path.back(), end) < 4.0f);
+  for (size_t i = 1; i < bfs_path.size(); i++)
+    CHECK(euclidean(bfs_path[i - 1], bfs_path[i]) == 1.0f);
+
+  {
+    pathfinding::init();
+    pathfinding::register_walkability_checker(always_walkable);
+    pathfinding::set_algorithm(pathfinding::Algorithm::BFS);
+    Entity &actor = EntityHelper::createEntity();
+    actor.addComponent<pathfinding::CanPathfind>();
+    EntityHelper::merge_entity_arrays();
+    bool completed = false;
+    std::thread worker = pathfinding::start();
+    pathfinding::request_path(
+        actor.id, Vec2{0.f, 0.f}, Vec2{3.f, 3.f},
+        [&completed, pad = std::array<char, 256>{}](
+            const std::deque<Vec2> &) { completed = pad[0] == 0; });
+    auto *provider = pathfinding::get_provider();
+    for (int i = 0; i < 200 && provider->response_queue.empty(); i++)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    pathfinding::stop();
+    worker.join();
+    CHECK(!provider->response_queue.empty());
+    pathfinding::PathfindingResponseSystem responses;
+    responses.for_each_with(actor, *provider, 0.f);
+    CHECK(completed);
+    CHECK(actor.get<pathfinding::CanPathfind>().path_size > 0);
+
+    static std::string logged;
+    logged.clear();
+    const auto previous_sink = log_sink_fn;
+    log_sink_fn = [](const char *, const char *message) { logged += message; };
+    provider->response_queue.push_back(pathfinding::PathResponse{
+        .entity_id = 424242, .path = {}, .on_complete = {}});
+    responses.for_each_with(actor, *provider, 0.f);
+    log_sink_fn = previous_sink;
+    CHECK(logged.find("Path requester 424242 no longer exists") !=
+          std::string::npos);
+  }
 
   printf("\n%d/%d checks passed\n", tests_passed, tests_run);
   if (tests_passed != tests_run) {

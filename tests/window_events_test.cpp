@@ -48,6 +48,21 @@ int main() {
   check(!occluded(), "resume clears occlusion");
   check(take().size() == 2, "suspend/resume both queued in order");
 
+  // Occlusion and suspension are separate conditions: resuming while
+  // still iconified must not report the window as visible.
+  clear();
+  push({Type::Occluded, 800, 600, 2.f});
+  push({Type::Suspended, 0, 0, 0.f});
+  push({Type::Resumed, 0, 0, 0.f});
+  check(occluded(), "resume does not clear a standing occlusion");
+  push({Type::Revealed, 800, 600, 2.f});
+  check(!occluded(), "reveal after resume clears occlusion");
+  push({Type::Suspended, 0, 0, 0.f});
+  push({Type::Occluded, 800, 600, 2.f});
+  push({Type::Revealed, 800, 600, 2.f});
+  check(occluded(), "reveal does not clear a standing suspension");
+  take();
+
   clear();
   check(take().empty() && !occluded() && last_scale() == 0.f, "clear resets");
 

@@ -1736,4 +1736,57 @@ TEST(r037_line_rows_stay_inside_field_when_scrolled) {
   CHECK(rows > 0);
 }
 
+namespace {
+// Focus a text_area, set caret and optional selection, then fire each action
+// in its own frame.
+ti::HasTextAreaState *
+press_area_actions(ImmTestHarness &h, std::string &text, size_t cursor_at,
+                   std::optional<size_t> anchor,
+                   std::initializer_list<ui_test::TestInputAction> actions) {
+  Entity *area = nullptr;
+  auto emit = [&] {
+    area = &text_area(h.context(), mk(h.root(), 0), text,
+                      area_config(200.f, 200.f)).ent();
+  };
+  h.begin_frame(); emit(); h.layout_only();
+  if (UIComponent *f = h.find("text_area_field")) h.context().focus_id = f->id;
+  h.begin_frame(); emit(); h.layout_only();
+  if (area && area->has<ti::HasTextAreaState>()) {
+    auto &s = area->get<ti::HasTextAreaState>();
+    s.cursor_position = cursor_at;
+    s.selection_anchor = anchor;
+  }
+  for (auto action : actions) {
+    h.context().last_action = action;
+    h.begin_frame(); emit(); h.layout_only();
+    h.context().last_action = ui_test::TestInputAction::None;
+  }
+  return area && area->has<ti::HasTextAreaState>()
+             ? &area->get<ti::HasTextAreaState>() : nullptr;
+}
+} // namespace
+
+// Word deletes (and the line deletes sharing their path) run the same
+// contract as Backspace and the edit commands: the selection goes first,
+// and the edit can be undone.
+TEST(word_deletes_take_the_selection_and_undo) {
+  using Action = ui_test::TestInputAction;
+  for (Action action : {Action::TextDeleteWordBack,
+                        Action::TextDeleteWordForward}) {
+    {
+      ImmTestHarness h;
+      std::string text = "alpha beta gamma";
+      auto *s = press_area_actions(h, text, 10, 6, {action});
+      CHECK(text == "alpha  gamma");
+      CHECK(s != nullptr && !s->has_selection() && s->cursor_position == 6);
+    }
+    {
+      ImmTestHarness h;
+      std::string text = "alpha beta gamma";
+      press_area_actions(h, text, 10, std::nullopt, {action, Action::TextUndo});
+      CHECK(text == "alpha beta gamma");
+    }
+  }
+}
+
 int main() { return ui_test::run_registered_tests("text_area"); }

@@ -4,6 +4,7 @@
 // temp.
 
 #include <afterhours/src/plugins/files.h>
+#include <afterhours/src/plugins/asset_pack.h>
 
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -261,6 +262,35 @@ int main() {
     check(fs::exists(live, ec), "a live writer's temp is left alone");
     check(!fs::exists(dead, ec), "a dead writer's temp is swept");
     check(!fs::exists(legacy, ec), "the legacy fixed-name temp is swept");
+  }
+
+  {
+    check(!files::read_string(root).has_value(),
+          "reading a directory is nullopt, not an empty file");
+    files::ProvidesResourcePaths provider;
+    check(!provider.ensure_directory_exists(root / "settings.json"),
+          "an existing file does not satisfy ensure_directory_exists");
+    check(provider.ensure_directory_exists(root),
+          "an existing directory does");
+    check(provider.ensure_directory_exists(root / "made" / "deep") &&
+              fs::is_directory(root / "made" / "deep", ec),
+          "a missing directory is created");
+  }
+
+  {
+    const fs::path p = root / "small.apak";
+    rlimit old{};
+    getrlimit(RLIMIT_FSIZE, &old);
+    rlimit small = old;
+    small.rlim_cur = 16;
+    std::signal(SIGXFSZ, SIG_IGN);
+    setrlimit(RLIMIT_FSIZE, &small);
+    // Small enough to sit in the stream buffer until close.
+    const bool ok = afterhours::AssetPack::write(
+        p.string(), {{"a.txt", std::vector<std::uint8_t>(64, 'x')}});
+    setrlimit(RLIMIT_FSIZE, &old);
+    std::signal(SIGXFSZ, SIG_DFL);
+    check(!ok, "a pack the disk refuses at close reports failure");
   }
 
   fs::remove_all(root, ec);

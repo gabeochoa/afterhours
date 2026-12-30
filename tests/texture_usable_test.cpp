@@ -8,6 +8,9 @@
 #include <afterhours/src/graphics.h>
 #endif
 #include <afterhours/src/image.h>
+#ifdef AFTER_HOURS_USE_NONE
+#include <afterhours/src/low_level_draw.h>
+#endif
 
 #include <array>
 #include <cstdio>
@@ -69,6 +72,26 @@ static void check_live_backend() {
 int main() {
 #ifdef AFTER_HOURS_USE_NONE
   check(!texture_is_usable(), "none backend never creates textures");
+  // The none backend shadows GPU state, so its framebuffer answers have
+  // to come from what was attached rather than a standing yes.
+  Framebuffer fb = load_framebuffer();
+  check(!framebuffer_complete(fb),
+        "a framebuffer with no colour attachment is incomplete");
+  check(!framebuffer_complete(Framebuffer{9999}),
+        "an unknown framebuffer is incomplete");
+  framebuffer_attach(fb, TextureType{64.f, 32.f}, FramebufferAttach::Depth);
+  check(!framebuffer_complete(fb), "depth alone does not complete it");
+  enable_framebuffer(fb);
+  check(get_active_framebuffer() == 0, "an incomplete framebuffer does not activate");
+  framebuffer_attach(fb, TextureType{64.f, 32.f}, FramebufferAttach::Color);
+  check(framebuffer_complete(fb), "a colour attachment completes it");
+  enable_framebuffer(fb);
+  check(get_active_framebuffer() == fb.id && get_framebuffer_width() == 64 &&
+            get_framebuffer_height() == 32,
+        "the active framebuffer reports its attachment size");
+  unload_framebuffer(fb);
+  check(get_active_framebuffer() == 0 && get_framebuffer_width() == 0,
+        "unloading the active framebuffer detaches it");
 #endif
   check_size_query();
 #ifndef AFTER_HOURS_USE_NONE

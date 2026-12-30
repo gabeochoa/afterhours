@@ -5,6 +5,8 @@
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/backends/sokol/drawing_helpers.h>
 #include <afterhours/src/core/key_codes.h>
+#include <afterhours/src/drawing_helpers.h>
+#include <afterhours/src/low_level_draw.h>
 
 #include <cstdio>
 #include <string>
@@ -48,6 +50,18 @@ int main() {
   key_down(keys::C);
   g::metal_detail::input_begin_frame();
   check(g::get_key_pressed() == keys::NULL_KEY, "the queue is per frame");
+
+  {
+    int in[] = {65, 66, 65, 0x1F600, 66, 67};
+    int count = -1;
+    int *out = afterhours::remove_duplicate_codepoints(in, 6, &count);
+    check(out && count == 4 && out[0] == 65 && out[1] == 66 &&
+              out[2] == 0x1F600 && out[3] == 67,
+          "codepoints dedupe in first-seen order");
+    free(out);
+    check(afterhours::remove_duplicate_codepoints(nullptr, 3, &count) == nullptr && count == 0,
+          "no codepoints, no copy");
+  }
 
   g::Config cfg;
   cfg.display = g::DisplayMode::Headless;
@@ -95,6 +109,33 @@ int main() {
 
   afterhours::unload_font(font);
   check(font.id == FONS_INVALID, "unload_font clears the handle");
+
+  // Unloading a framebuffer releases its views, not the caller's
+  // attached textures.
+  {
+    auto color_rt = afterhours::load_render_texture(64, 64);
+    TextureType depth = afterhours::load_texture_depth(64, 64);
+    auto fb = afterhours::load_framebuffer();
+    afterhours::framebuffer_attach(fb, afterhours::texture_of(color_rt),
+                                   afterhours::FramebufferAttach::Color);
+    afterhours::framebuffer_attach(fb, depth, afterhours::FramebufferAttach::Depth);
+    afterhours::enable_framebuffer(fb);
+    afterhours::draw_rectangle(RectangleType{0, 0, 64, 64}, afterhours::Color{0, 0, 255, 255});
+    afterhours::disable_framebuffer();
+    afterhours::unload_framebuffer(fb);
+    check(sg_query_image_state({color_rt.color_img_id}) == SG_RESOURCESTATE_VALID,
+          "attached colour texture survives framebuffer unload");
+    check(sg_query_image_state({depth.img_id}) == SG_RESOURCESTATE_VALID,
+          "attached depth texture survives framebuffer unload");
+    check(sg_query_sampler_state({color_rt.sampler_id}) == SG_RESOURCESTATE_VALID,
+          "attached sampler survives framebuffer unload");
+    afterhours::unload_render_texture(color_rt);
+    afterhours::unload_texture(depth);
+  }
+
+  check(!g::window_should_close(), "no quit requested yet");
+  g::request_quit();
+  check(g::window_should_close(), "a requested quit reads as should-close");
 
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;

@@ -484,4 +484,37 @@ TEST(modal_gate_releases_when_closed_from_another_call_site) {
       components::get_type_id<UIContext<ui_test::TestInputAction>>());
 }
 
+
+TEST(reopening_mid_exit_starts_a_fresh_modal) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  auto &stack = modal::detail::get_modal_root().modal_stack;
+  stack.clear();
+  bool open = true;
+  ModalConfig config;
+  config.with_show_close_button(false).with_closed_by(ClosedBy::None);
+  config.exit_motion = motion::Timeline{.keys = {{0.f, 0.f}, {10.f, 1.f}}};
+  auto emit = [&] { return afterhours::modal(h.context(), mk(h.root(), 0), open, config); };
+  auto panel = emit();
+  h.layout_only();
+  modal::close(panel.ent().id, DialogResult::Confirmed);
+  h.begin_frame();
+  emit();
+  CHECK(panel.ent().get<modal::Modal>().exiting());
+  CHECK(panel.ent().get<modal::Modal>().result == DialogResult::Confirmed);
+  open = true;
+  config.with_closed_by(ClosedBy::Any);
+  h.begin_frame();
+  emit();
+  const auto &m = panel.ent().get<modal::Modal>();
+  CHECK(!m.exiting());
+  CHECK(m.result == DialogResult::Pending);
+  CHECK(m.closed_by == ClosedBy::Any);
+  CHECK(stack.size() == 1);
+  open = false;
+  config.exit_motion.reset();
+  h.begin_frame();
+  emit();
+}
+
 int main() { return ui_test::run_registered_tests("dialog tests"); }

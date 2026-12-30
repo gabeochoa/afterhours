@@ -67,6 +67,7 @@ TEST(frame_averages_include_idle_frames_and_expire_old_work) {
     CHECK(snapshot.systems[0].average_frame_ms == 7);
     CHECK(snapshot.systems[0].recent_average_frame_ms == 7);
     CHECK(snapshot.systems[0].last_frame_ms == 12);
+    CHECK(snapshot.systems[0].peak_frame_ms == 12);
     collector.end_frame(40);
     collector.end_frame(50);
     snapshot = collector.snapshot();
@@ -227,6 +228,10 @@ TEST(selected_frames_use_matching_system_history_after_ring_wrap) {
     CHECK(selected.systems[0].recent_average_frame_ms == 7);
     CHECK(selected.systems[0].last_frame_ms == 8);
     CHECK(selected.systems[0].peak_frame_ms == 8);
+    CHECK(selected.systems[0].frame_history == std::vector<double>({6, 8}));
+    const auto reselected = profiling::select_frames(selected, 1, 1);
+    CHECK(reselected.systems.size() == 1 &&
+          reselected.systems[0].recent_average_frame_ms == 8);
     CHECK(!selected.cpu_percent);
     CHECK(selected.counters.empty());
     CHECK(profiling::select_frames({}, 0, 100).frame_ms.empty());

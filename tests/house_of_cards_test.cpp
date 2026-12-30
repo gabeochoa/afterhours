@@ -163,6 +163,32 @@ int main() {
     raylib::UnloadModel(model);
   }
 
+  {
+    // A tiny model must survive the round trip: %f wrote a 4e-7 radius
+    // as 0.000000, and load then refused what save had just written.
+    hoc::Baked tiny;
+    tiny.meta.grid = 2;
+    tiny.meta.tile = 2;
+    tiny.meta.radius = 4e-7f;
+    tiny.meta.center = {1.25e-7f, -2.5e-7f, 3.f};
+    tiny.color = raylib::GenImageColor(4, 4, {10, 20, 30, 255});
+    tiny.depth = raylib::GenImageColor(4, 4, {128, 128, 128, 255});
+    tiny.normal = raylib::GenImageColor(4, 4, {128, 255, 128, 255});
+    std::string prefix =
+        (std::filesystem::temp_directory_path() / "hoc_tiny_test").string();
+    check(hoc::save(tiny, prefix), "tiny bake saves");
+    hoc::Cards loaded;
+    check(hoc::load(prefix, loaded), "tiny bake loads back");
+    if (loaded.color.id != 0) {
+      check(loaded.meta.radius == tiny.meta.radius &&
+                loaded.meta.center.x == tiny.meta.center.x &&
+                loaded.meta.center.y == tiny.meta.center.y,
+            "tiny bake keeps its radius and centre exactly");
+      hoc::unload(loaded);
+    }
+    hoc::unload(tiny);
+  }
+
   hoc::Cards missing;
   check(!hoc::load("does/not/exist", missing), "missing bake fails to load");
 

@@ -39,6 +39,26 @@ int main() {
     assert(calls == 1 && reentrant.take_result(first));
     reentrant.process_pending();
     assert(calls == 2 && reentrant.take_result(nested));
+    // Cancelling a request that is queued behind the dialog currently
+    // showing works: it was submitted and hasn't started, whatever batch
+    // process_pending is holding it in.
+    int shown = 0;
+    Queue *batch_queue = nullptr;
+    RequestId behind = 0;
+    bool cancel_ok = false;
+    Queue batch([&](const Request &) -> Result {
+        ++shown;
+        if (shown == 1) cancel_ok = batch_queue->cancel(behind);
+        return Selected{std::filesystem::path("/tmp/first.txt")};
+    });
+    batch_queue = &batch;
+    auto front = batch.submit({});
+    behind = batch.submit({});
+    batch.process_pending();
+    assert(cancel_ok);
+    assert(shown == 1);
+    assert(std::holds_alternative<Selected>(*batch.take_result(front)));
+    assert(std::holds_alternative<Cancelled>(*batch.take_result(behind)));
     Queue throws([](const Request &) -> Result { throw std::runtime_error("failure"); });
     auto failed = throws.submit({});
     throws.process_pending();

@@ -151,6 +151,16 @@ int main() {
     host.cleanup = false;
   }
 
+
+  // A caller-supplied subset is a scan, as the membership path already
+  // treats it. The singleton shortcut must not reach outside that subset.
+  {
+    Entities subset{coll.get_entities().back()};
+    Recorder<Lonely> sys;
+    run_system_over(sys, subset, 0.f, coll, false);
+    check(sys.seen.empty(), "singleton shortcut respects a supplied subset");
+  }
+
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) {
     printf("FAILURES: %d\n", checks_run - checks_passed);

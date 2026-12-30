@@ -111,6 +111,34 @@ int main() {
     CHECK(g_allocs == 0);
   }
 
+
+  {
+    // A label and the flags/runs that interpret it move together.
+    ComponentConfig rich;
+    rich.with_rich_label("[icon:coin] hi");
+    CHECK(ComponentConfig{}.apply_overrides(rich).rich_label);
+    ComponentConfig styled;
+    styled.with_styled_label({{.text="old", .color=Color{255, 0, 0, 255}}});
+    const ComponentConfig plain =
+        styled.apply_overrides(ComponentConfig{}.with_label("new"));
+    CHECK(plain.label == "new" && plain.styled_label.empty() && !plain.rich_label);
+    styled.with_label("direct");
+    CHECK(styled.styled_label.empty());
+    rich.with_styled_label({{.text="run", .color=Color{0, 255, 0, 255}}});
+    CHECK(!rich.rich_label);
+
+    // Radius and roundness are exclusive in the setters; a merge may not
+    // resurrect the loser. A translate is one pair, zero axis included.
+    ComponentConfig radius;
+    radius.with_corner_radius(8.f).with_translate(10.f, 10.f);
+    const ComponentConfig fraction =
+        radius.apply_overrides(ComponentConfig{}.with_roundness(0.5f));
+    CHECK(fraction.roundness == 0.5f && !fraction.corner_radius.has_value());
+    const ComponentConfig moved =
+        radius.apply_overrides(ComponentConfig{}.with_translate(0.f, 50.f));
+    CHECK(moved.translate_x.value == 0.f && moved.translate_y.value == 50.f);
+  }
+
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   if (failures == 0) std::printf("All checks passed!\n");
   return failures == 0 ? 0 : 1;

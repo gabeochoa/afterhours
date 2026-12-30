@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <string>
 
 using namespace afterhours;
@@ -76,6 +77,23 @@ int main() {
     label.anchor = {0, 0, 10};
     check(!draw_world_label(Font{}, cam(), label, 800, 600), "behind not drawn");
     check(capture::calls().empty(), "no call recorded behind camera");
+  }
+  {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    check(!project_world_label(cam(), {nan, 0, -10}, 800, 600).visible,
+          "NaN anchor culled");
+    check(!project_world_label(cam(), {0, 0, -inf}, 800, 600).visible,
+          "infinite anchor culled");
+    check(world_label_alpha(nan, 20, 60) == 0.f, "NaN distance is clear");
+    check(world_label_alpha(10, nan, 60) == 0.f, "NaN fade range is clear");
+    capture::clear();
+    WorldLabel label;
+    label.text = "Soup!";
+    label.anchor = {nan, 0, -10};
+    check(!draw_world_label(Font{}, cam(), label, 800, 600),
+          "NaN label not drawn");
+    check(capture::calls().empty(), "no call recorded for a NaN label");
   }
   std::printf("world_label: %d/%d checks passed\n", checks - failures, checks);
   return failures ? 1 : 0;

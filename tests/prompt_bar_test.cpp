@@ -298,6 +298,20 @@ TEST(render_three_styled_prompt_bars_to_png) {
   CHECK(std::filesystem::file_size(out) > 100);
 }
 
+
+TEST(disabled_prompt_bar_disables_its_items) {
+  ImmTestHarness h;
+  int presses = 0;
+  const std::vector<PromptItem> items{{"A", "Accept", [&] { presses++; }}};
+  prompt_bar(h.context(), mk(h.root(), 0), items,
+             ComponentConfig{}.with_disabled(true));
+  h.layout_only();
+  auto *item = h.find("prompt_item_0");
+  CHECK(item != nullptr);
+  if (item) CHECK(UICollectionHolder::getEntityForID(item->id).asE().has<IsDisabled>());
+  CHECK(presses == 0);
+}
+
 int main() {
   graphics::Config config;
   config.display = graphics::DisplayMode::Headless;

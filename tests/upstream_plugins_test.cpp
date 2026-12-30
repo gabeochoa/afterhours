@@ -1,6 +1,8 @@
 #include <cassert>
 #include <cstdio>
 #include <filesystem>
+#include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -151,6 +153,21 @@ int main() {
     assert(around && around->offset != 0.f);
     assert(!afterhours::steering::fan_step(
         0.f, 0.f, 1.f, 0.f, 1.f, [](float, float) { return false; }));
+
+    const uint64_t before_define = afterhours::look::generation();
+    assert(afterhours::look::define("fog", "Fog density", afterhours::look::B));
+    assert(afterhours::look::generation() > before_define);
+    assert(afterhours::look::undefine("fog"));
+
+    bool grid_overflow_rejected = false;
+    try {
+        afterhours::IndexedGrid<int> huge(
+            0.f, 0.f, 1.f, std::numeric_limits<int>::max(),
+            std::numeric_limits<int>::max());
+    } catch (const std::length_error&) {
+        grid_overflow_rejected = true;
+    }
+    assert(grid_overflow_rejected);
 
     std::printf("upstream_plugins_test PASS\n");
     return 0;

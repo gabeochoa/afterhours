@@ -109,6 +109,14 @@ TEST(expect_range_mismatch_and_malformed_args_fail) {
   auto short_expect = f.run("expect_volume", {"music"});
   CHECK(short_expect.is_consumed());
   CHECK(!short_expect.succeeded());
+  // NaN compares false both ways, so it used to satisfy any range.
+  auto nan_expect = f.run("expect_volume", {"music", "nan"});
+  CHECK(nan_expect.is_consumed() && !nan_expect.succeeded());
+  auto nan_max = f.run("expect_volume", {"music", "0", "inf"});
+  CHECK(nan_max.is_consumed() && !nan_max.succeeded());
+  auto nan_set = f.run("set_volume", {"music", "nan"});
+  CHECK(nan_set.is_consumed() && !nan_set.succeeded());
+  CHECK(sound_system::get_bus_volume("music") == 0.5f);
 }
 
 int main() { return ui_test::run_registered_tests("E2E audio volume"); }

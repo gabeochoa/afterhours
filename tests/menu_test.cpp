@@ -1211,4 +1211,46 @@ TEST(short_menu_needs_no_scroll_view) {
                  __LINE__);
 }
 
+
+TEST(radio_group_reclick_and_disabled_rows) {
+  ImmTestHarness h;
+  const std::array<std::string_view, 3> labels{"A", "B", "C"};
+  size_t selected = 1;
+  const auto build = [&](bool disabled) {
+    h.begin_frame();
+    auto r = radio_group(h.context(), mk(h.root(), 0), labels, selected,
+        ComponentConfig{}.with_size(ComponentSize{pixels(300), pixels(120)})
+            .with_disabled(disabled));
+    h.layout_only();
+    return r;
+  };
+  build(false);
+  auto *row = h.find("radio_1");
+  CHECK(row != nullptr);
+  if (!row) return;
+  UICollectionHolder::getEntityForID(row->id).asE().get<HasClickListener>().down = true;
+  CHECK(!build(false));
+  CHECK(selected == 1);
+  build(true);
+  for (const char *name : {"radio_0", "radio_1", "radio_2"}) {
+    auto *r = h.find(name);
+    CHECK(r != nullptr);
+    if (r) CHECK(UICollectionHolder::getEntityForID(r->id).asE().has<IsDisabled>());
+  }
+}
+
+TEST(disabled_menu_disables_its_rows) {
+  ImmTestHarness h;
+  bool open = true;
+  h.begin_frame();
+  context_menu(h.context(), mk(h.root(), 0), sample(), Vector2Type{100, 100}, open,
+      ComponentConfig{}.with_size(ComponentSize{pixels(180), pixels(28)}).with_disabled(true));
+  h.layout_only();
+  for (const char *name : {"menu_item_0", "menu_item_1", "menu_item_3"}) {
+    auto *r = h.find(name);
+    CHECK(r != nullptr);
+    if (r) CHECK(UICollectionHolder::getEntityForID(r->id).asE().has<IsDisabled>());
+  }
+}
+
 int main() { return ui_test::run_registered_tests("menu"); }

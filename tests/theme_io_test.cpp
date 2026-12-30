@@ -253,4 +253,46 @@ TEST(load_keeps_unclamped_field_ranges) {
   CHECK(theme.roundness == 0.5f);
 }
 
+
+TEST(float_round_trip_is_exact) {
+  Theme original;
+  original.roundness = 0.123456789f;
+  original.panel_corner_radius = 12.3456789f;
+  Theme restored;
+  CHECK(tio::read_into(tio::to_string(original), restored).errors == 0);
+  CHECK(restored.roundness == original.roundness);
+  CHECK(restored.panel_corner_radius == original.panel_corner_radius);
+}
+
+TEST(hot_reload_survives_the_next_frame_and_keeps_fonts) {
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / "afterhours_theme_hot_reload.theme";
+  Theme app;
+  app.language_fonts[translation::Language::English] = FontConfig("Body", 1.25f);
+  app.font_sizing.small = 11.f;
+  app.text_inset = {5.f, 0.f};
+  app.corner_radius = 3.f;
+  app.arrows_tab = false;
+  app.roundness = 0.9f;
+  imm::ThemeDefaults::get().set_theme(app);
+  // A partial file: roundness has a line it could have had, so it resets;
+  // the fields above have no line at all, so they stay the app's.
+  CHECK(files::write_string_atomic(path, "primary = #090807\n"));
+
+  tio::HotReloadTheme reload(path);
+  reload.once(0.f);
+  imm::ThemeDefaults::get().begin_frame();
+  const Theme &live = imm::ThemeDefaults::get().theme;
+  CHECK(same_color(live.primary, Color{9, 8, 7, 255}));
+  CHECK(live.language_fonts.contains(translation::Language::English));
+  if (live.language_fonts.contains(translation::Language::English))
+    CHECK(live.get_font_config(translation::Language::English).font_name == "Body");
+  CHECK(live.font_sizing.small == 11.f);
+  CHECK(live.text_inset.x == 5.f && live.corner_radius == 3.f && !live.arrows_tab);
+  CHECK(live.roundness == Theme{}.roundness);
+
+  imm::ThemeDefaults::get().set_theme(Theme{});
+  std::filesystem::remove(path);
+}
+
 int main() { return ui_test::run_registered_tests("theme_io tests"); }

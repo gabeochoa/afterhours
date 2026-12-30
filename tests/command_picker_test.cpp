@@ -1,3 +1,4 @@
+#include <afterhours/src/plugins/command_history.h>
 #include <afterhours/src/plugins/command_picker/picker.h>
 #include <cassert>
 
@@ -77,4 +78,42 @@ int main() {
   assert(picker.activate(commands));
   commands.drain();
   assert(args == std::vector<std::string>{"two words"});
+
+  // Replacing the entries can't leave indices into the old list behind,
+  // even before the next refresh.
+  picker.set_entries({{"one", "One", "", ""}, {"two", "Two", "", ""}});
+  picker.query.clear();
+  picker.refresh();
+  picker.select(1);
+  picker.result = {"stale", true};
+  picker.set_entries({{"only", "Only", "", ""}});
+  assert(picker.count() == 0 && picker.selected() == 0);
+  assert(picker.result.text.empty());
+  picker.move(true);
+  assert(picker.refresh() && picker.count() == 1 &&
+         picker.entry(0).command == "only");
+
+  // Command history has no test file of its own. Lowering max_depth
+  // is a bound, not a hint the next push only moves toward.
+  int value = 0;
+  CommandHistory<int> history;
+  auto add = [&](int amount) {
+    history.execute(make_command<int>(
+                        [amount](int &state) { state += amount; },
+                        [amount](int &state) { state -= amount; }, "add"),
+                    value);
+  };
+  for (int i = 0; i < 5; ++i) add(1);
+  history.max_depth = 2;
+  add(1);
+  assert(history.undo_count() == 2);
+  assert(history.undo(value) && history.undo(value) && !history.can_undo());
+  history.max_depth = 1;
+  assert(history.redo(value));
+  assert(history.redo(value));
+  assert(history.undo_count() == 1);
+  // A new action still truncates redo.
+  assert(history.undo(value) && history.can_redo());
+  add(10);
+  assert(!history.can_redo());
 }

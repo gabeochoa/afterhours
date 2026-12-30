@@ -82,6 +82,34 @@ int main() {
     check(e.upload_count == before + 1, "same value re-uploads after reload");
   }
 
+  {
+    // A blur rect half off the left edge keeps only its visible half.
+    RectangleType half = effects::BlurPass::clamp_to({-50.f, 0.f, 100.f, 40.f}, 100.f, 100.f);
+    check(half.x == 0.f && half.width == 50.f && half.height == 40.f,
+          "blur clamp shrinks a rect that hangs off the left");
+    RectangleType corner = effects::BlurPass::clamp_to({-10.f, -20.f, 30.f, 50.f}, 100.f, 100.f);
+    check(corner.x == 0.f && corner.y == 0.f && corner.width == 20.f &&
+              corner.height == 30.f,
+          "blur clamp shrinks both axes at a corner");
+    RectangleType gone = effects::BlurPass::clamp_to({-100.f, 0.f, 50.f, 50.f}, 100.f, 100.f);
+    check(gone.width == 0.f, "a rect entirely offscreen clamps to nothing");
+    RectangleType past = effects::BlurPass::clamp_to({80.f, 90.f, 50.f, 50.f}, 100.f, 100.f);
+    check(past.width == 20.f && past.height == 10.f,
+          "blur clamp still trims the far edges");
+  }
+  {
+    const size_t before = effects::Effect::registry().size();
+    effects::Effect unregistered;
+    effects::Effect moved = std::move(unregistered);
+    check(effects::Effect::registry().size() == before,
+          "moving a default Effect does not register it for reload");
+    effects::Effect loaded = effects::Effect::load_from_memory("move-test", {"", FS});
+    effects::Effect transferred = std::move(loaded);
+    check(effects::Effect::registry().size() == before + 1 &&
+              effects::Effect::registry().back() == &transferred,
+          "moving a loaded Effect transfers its one registry entry");
+  }
+
   afterhours::graphics::shutdown();
   printf("effects_uniform_cache_test: %d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;

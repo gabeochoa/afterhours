@@ -145,6 +145,12 @@ int main() {
         "corrupted stream rejected or differs");
   check(!decompress_data(std::span<const std::uint8_t>{}).has_value(),
         "empty stream rejected");
+  // Zlib: "invalid bit length repeat". Symbol 16 repeats six lengths
+  // when one slot remains; clamping it hid the corruption.
+  const std::uint8_t repeat_overrun[] = {0x05, 0xc0, 0x85, 0x00, 0x00, 0x00,
+                                         0x00, 0x00, 0xa0, 0xfc, 0xa9, 0xfb};
+  check(!decompress_data(repeat_overrun).has_value(),
+        "dynamic length repeat past the table rejected");
 
   // Gamepad queries answer without a pad attached.
   check(::afterhours::input::get_gamepad_axis_count(0) >= 0, "axis count answers");

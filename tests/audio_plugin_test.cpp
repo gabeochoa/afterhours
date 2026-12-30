@@ -343,6 +343,22 @@ int main() {
     check(!music.is_playing("amb_song"), "music stop_with_fade stops the stream");
     check_near(music.fade_level("amb_song"), 1.f, "music fade resets after stop");
 
+    // The mixer hears a clamped pan, so the record a headless test reads
+    // has to carry the same value rather than the caller's 2 or -1.
+    Audio::clear_play_log();
+    sounds.play_loaded("bird", 1.f, 2.f);
+    check(Audio::play_log().size() == 1, "hard-right play logged");
+    if (Audio::play_log().size() == 1)
+        check_near(Audio::play_log().front().pan, 1.f,
+                   "record pan clamps to hard right");
+    check_near(sound_pans.at(sounds.get("bird").frameCount), 0.f,
+               "backend heard hard right in its own convention");
+    Audio::clear_play_log();
+    sounds.play_loaded("bird", 1.f, -1.f);
+    if (Audio::play_log().size() == 1)
+        check_near(Audio::play_log().front().pan, 0.f,
+                   "record pan clamps to hard left");
+
     sounds.unload_all();
     music.unload_all();
     std::printf("%d/%d audio plugin checks passed\n", checks - failures, checks);

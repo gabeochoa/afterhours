@@ -14,7 +14,9 @@
 #include <chrono>
 #include <vector>
 
+#include <afterhours/src/bitwise.h>
 #include <afterhours/src/core/bitset.h>
+#include <cstdint>
 
 using namespace afterhours;
 
@@ -230,6 +232,37 @@ TEST(walking_set_bits_beats_asking_every_slot) {
   CHECK(hits_all == hits_set);
   printf("  every slot %.2fms, set bits only %.2fms, ratio %.2fx\n", t_all,
          t_set, t_set > 0.0 ? t_all / t_set : 0.0);
+}
+
+
+namespace {
+enum class WideFlags : std::uint64_t {
+  None = 0,
+  Low = 1,
+  High = 1ull << 40,
+};
+enum class UnsignedFlags : std::uint32_t {
+  None = 0,
+  Top = 1u << 31,
+};
+} // namespace
+
+TEST(enum_bitwise_operators_keep_the_underlying_type) {
+  const auto value = [](WideFlags f) {
+    return static_cast<std::uint64_t>(f);
+  };
+  CHECK(value(WideFlags::Low | WideFlags::High) == ((1ull << 40) | 1));
+  CHECK(value(WideFlags::High ^ WideFlags::Low) == ((1ull << 40) | 1));
+  CHECK(value(~WideFlags::None) == ~std::uint64_t{0});
+  WideFlags flags = WideFlags::Low;
+  flags |= WideFlags::High;
+  CHECK(value(flags) == ((1ull << 40) | 1));
+  flags &= WideFlags::High;
+  CHECK(value(flags) == (1ull << 40));
+  flags ^= WideFlags::High;
+  CHECK(value(flags) == 0);
+  CHECK(static_cast<std::uint32_t>(UnsignedFlags::None | UnsignedFlags::Top) ==
+        (1u << 31));
 }
 
 int main() { return ui_test::run_registered_tests("bitset"); }
