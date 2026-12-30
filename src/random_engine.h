@@ -71,10 +71,10 @@ struct RNGStream {
           b);
     const double unit =
         static_cast<double>(next_u32() >> 8) * (1.0 / 16777216.0);
-    return static_cast<float>(std::fma(unit,
-                                       static_cast<double>(b) -
-                                           static_cast<double>(a),
-                                       static_cast<double>(a)));
+    const float value = static_cast<float>(
+        std::fma(unit, static_cast<double>(b) - static_cast<double>(a),
+                 static_cast<double>(a)));
+    return a < b && value >= b ? std::nextafter(b, a) : value;
   }
   [[nodiscard]] bool get_bool() { return get_int(0, 1) == 1; }
 

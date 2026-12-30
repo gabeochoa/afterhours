@@ -73,7 +73,7 @@ struct trigger_volume : developer::Plugin {
 
       const float target = 1.f - static_cast<float>(entrants.empty());
       // Frame-rate independent; stays in [0,1].
-      const float k = dt <= 0.f ? 1.f : 1.f - std::exp(-presence_rate * dt);
+      const float k = dt <= 0.f ? 0.f : 1.f - std::exp(-presence_rate * dt);
       presence = std::clamp(presence + (target - presence) * k, 0.f, 1.f);
     }
 

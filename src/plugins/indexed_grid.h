@@ -23,7 +23,7 @@ class IndexedGrid {
           cell_size_(cell_size > 1e-6f ? cell_size : 1.f),
           width_(width > 0 ? width : 0),
           height_(height > 0 ? height : 0),
-          cells_(static_cast<size_t>(width_ * height_)) {}
+          cells_(static_cast<size_t>(width_) * static_cast<size_t>(height_)) {}
 
     int width() const { return width_; }
     int height() const { return height_; }
@@ -72,7 +72,8 @@ class IndexedGrid {
         return x >= 0 && z >= 0 && x < width_ && z < height_;
     }
     size_t index(int x, int z) const {
-        return static_cast<size_t>(z * width_ + x);
+        return static_cast<size_t>(z) * static_cast<size_t>(width_) +
+               static_cast<size_t>(x);
     }
 
     float origin_x_ = 0.f;

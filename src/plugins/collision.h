@@ -281,6 +281,10 @@ struct collision : developer::Plugin {
         if (other.id == entity.id) {
           continue;
         }
+        if (callbacks.should_skip_entity &&
+            callbacks.should_skip_entity(other)) {
+          continue;
+        }
         if (callbacks.is_floor_overlay && callbacks.is_floor_overlay(other)) {
           continue;
         }

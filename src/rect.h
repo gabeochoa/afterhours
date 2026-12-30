@@ -236,6 +236,7 @@ inline bool contains(RectangleType r, RectangleType inner) {
 // Touching edges do not overlap: two rects from the same cut share an edge and
 // are not on top of each other.
 inline bool overlaps(RectangleType a, RectangleType b) {
+  if (is_empty(a) || is_empty(b)) return false;
   return a.x < b.x + b.width && b.x < a.x + a.width &&
          a.y < b.y + b.height && b.y < a.y + a.height;
 }

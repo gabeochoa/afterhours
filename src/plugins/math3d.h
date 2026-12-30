@@ -674,18 +674,18 @@ inline Quat quaternion_from_euler(float pitch, float yaw, float roll) {
   return {x1 * y0 * z0 - x0 * y1 * z1, x0 * y1 * z0 + x1 * y0 * z1,
           x0 * y0 * z1 - x1 * y1 * z0, x0 * y0 * z0 + x1 * y1 * z1};
 }
-// Returns {roll, pitch, yaw} (raylib QuaternionToEuler order).
+// Returns {pitch, yaw, roll}, the order quaternion_from_euler takes.
 inline Vec3 quaternion_to_euler(Quat q) {
   const float x0 = 2.f * (q.w * q.x + q.y * q.z);
   const float x1 = 1.f - 2.f * (q.x * q.x + q.y * q.y);
-  const float roll = std::atan2(x0, x1);
+  const float pitch = std::atan2(x0, x1);
   float y0 = 2.f * (q.w * q.y - q.z * q.x);
   y0 = clamp(y0, -1.f, 1.f);
-  const float pitch = std::asin(y0);
+  const float yaw = std::asin(y0);
   const float z0 = 2.f * (q.w * q.z + q.x * q.y);
   const float z1 = 1.f - 2.f * (q.y * q.y + q.z * q.z);
-  const float yaw = std::atan2(z0, z1);
-  return {roll, pitch, yaw};
+  const float roll = std::atan2(z0, z1);
+  return {pitch, yaw, roll};
 }
 inline MatrixType quaternion_to_matrix(Quat q) {
   const Quat n = quaternion_normalize(q);
