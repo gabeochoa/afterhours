@@ -64,6 +64,15 @@ wrap_text_lines(const std::string &text, float max_width,
   });
 }
 
+inline std::size_t wrapped_line_count(const std::string &text, float max_width,
+                                      const std::string &font_name,
+                                      float font_size, float spacing = 1.f) {
+  return detail::wrapped_line_count(
+      text, max_width, [&](const std::string &s) {
+        return measure_text_line(s, font_name, font_size, spacing).x;
+      });
+}
+
 using WrapChunkState = detail::WrapChunkState;
 
 namespace detail {
