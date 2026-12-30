@@ -1,4 +1,4 @@
-#include "ui_test_harness.h"
+#include "ui_test_harness_e2e.h"
 #include <afterhours/src/plugins/e2e_testing/runner.h>
 #include <afterhours/src/plugins/ui/text_input/state.h>
 #include <afterhours/src/plugins/ui/text_input/text_area_state.h>
