@@ -94,6 +94,18 @@ Calls serialize within a process, but there's no cross-process lock, so one proc
 
 `files::write_string_atomic` mirrors into `localStorage` under the full path; `read_bytes`, `read_string`, and `file_exists` consult it first, so settings round-trip with no game JavaScript. Default roots carry the game name; a custom root owns its uniqueness. Invalid UTF-8 goes base64 under a versioned prefix. localStorage is synchronous and a few megabytes an origin: settings and small saves, not screenshots. A refused write returns false.
 
+## Held, pressed, and repeat
+
+`inputs()` is held, `inputs_pressed()` is the edge, and `inputs_pressed_repeat()` is OS key repeat (gamepads: press edge only). Raylib repeat excludes the first press, sokol includes it, so use `pressed_or_repeat` / `is_key_pressed || is_key_pressed_repeat` and never count both lists. UI spellings consume, so ask once per action per frame. All lists share modifier suppression; `inputs_cancelled()` is below.
+
+## Horizontal scrolling and pan
+
+`get_mouse_wheel_move_v()` returns `{x, y}` (sideways swipe/tilt on `x`); there is no pan event. Copy the UI's Shift+vertical fallback when `x` is zero. `get_mouse_wheel_kind()` distinguishes `Notched` from `Precise` (raylib: `Notched` outside E2E). In E2E both readers consume the injected delta, so pick one per frame. Pinch is `get_pinch_delta()`.
+
+## Colour helpers
+
+`afterhours::colors` (`src/plugins/color.h`): `darken(c, 0.8f)` multiplies RGB, `lighten(c, 0.2f)` moves that fraction to white; alpha is unchanged. If your project also has `::colors`, qualify or alias this one.
+
 ## Input binding persistence
 
 Include `src/plugins/input_binding_codec.h`. `encode` and `decode` handle one binding; `encode_bindings` and `decode_bindings` handle an ordered binding list. Decoding returns `std::nullopt` for malformed data, unsupported versions/tags, unknown key/button/axis codes, invalid modifiers or invalid directions.
