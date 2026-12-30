@@ -58,14 +58,7 @@ struct TypographyScale {
     return DefaultSpacing::is_adaptive() ? pixels(BASE_SIZE_720P)
                                          : h720(BASE_SIZE_720P);
   }
-  static Size min_accessible() {
-    return DefaultSpacing::is_adaptive() ? pixels(MIN_ACCESSIBLE_SIZE_720P)
-                                         : h720(MIN_ACCESSIBLE_SIZE_720P);
-  }
 
-  static float compute_line_height(float font_size_px_720p) {
-    return font_size_px_720p * 1.5f;
-  }
 };
 
 enum class SliderHandleValueLabelPosition {

@@ -52,8 +52,4 @@ template <typename... Ts> consteval void static_assert_pointer_free_types() {
                 "through EntityHelper at runtime.");
 }
 
-template <typename T> consteval void static_assert_pointer_free_type() {
-  static_assert_pointer_free_types<T>();
-}
-
 } // namespace afterhours
