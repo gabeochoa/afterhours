@@ -4,6 +4,12 @@
 #define AFTERHOURS_ENABLE_PROFILING 0
 #endif
 
+// Counter sites shouldn't parse the collector.
+#if !AFTERHOURS_ENABLE_PROFILING
+#define AFTERHOURS_PROFILE_COUNTER(collector, name, unit, value) do {} while (false)
+#define AFTERHOURS_PROFILE_ZONE(name) do {} while (false)
+#endif
+
 namespace afterhours {
 namespace crash {
 namespace detail {

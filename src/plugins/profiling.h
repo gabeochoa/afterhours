@@ -385,7 +385,4 @@ class ScopedZone {
     do { if ((collector).recording()) (collector).counter(name, unit, value); } while (false)
 #define AFTERHOURS_PROFILE_ZONE(name) \
     const auto afterhours_zone_##__LINE__ = ::afterhours::profiling::ScopedZone{name}
-#else
-#define AFTERHOURS_PROFILE_COUNTER(collector, name, unit, value) do {} while (false)
-#define AFTERHOURS_PROFILE_ZONE(name) do {} while (false)
 #endif

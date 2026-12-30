@@ -3,7 +3,7 @@
 #include "../config.h"
 #include "../developer.h"
 #include "../warn_once.h"
-#include "animation/store.h"
+#include "animation/clock.h"
 
 namespace afterhours {
 namespace texture_manager {

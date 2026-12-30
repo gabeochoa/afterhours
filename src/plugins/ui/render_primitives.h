@@ -16,11 +16,15 @@
 
 #include "../../memory/arena.h"
 #include "../../render_counters.h"
+#include "../../core/system_timing.h"
+#if AFTERHOURS_ENABLE_PROFILING
 #include "../profiling.h"
+#endif
 #include "components.h"
 #include "border_rendering.h"
 #include "text_effects.h"
 #include "text_stroke.h"
+#include "ui_core_components.h"
 
 namespace afterhours {
 namespace ui {
