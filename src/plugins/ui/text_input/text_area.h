@@ -740,9 +740,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         });
     }
 
-    // Left/Right. Unshifted with a selection, they collapse to its near edge
-    // rather than stepping one character from the caret.
-    if (ctx.pressed_or_repeat(InputAction::WidgetLeft))
+    if (text_arrow_pressed<InputAction>(ctx, InputAction::WidgetLeft,
+                                        "TextSelectLeft"))
       navigate([&] {
         if (!shift_held && state.has_selection())
           state.cursor_position = state.selection_start();
@@ -750,7 +749,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
           move_cursor_left(state);
         reset_preferred_column(state);
       });
-    if (ctx.pressed_or_repeat(InputAction::WidgetRight))
+    if (text_arrow_pressed<InputAction>(ctx, InputAction::WidgetRight,
+                                        "TextSelectRight"))
       navigate([&] {
         if (!shift_held && state.has_selection())
           state.cursor_position = state.selection_end();
