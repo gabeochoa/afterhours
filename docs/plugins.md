@@ -71,6 +71,10 @@ The macOS backend uses kqueue vnode events on a private thread (it used to use F
 
 Call start, stop and destruction from the owning app thread. `stop` waits for in-flight native callbacks and clears pending events; destruction calls stop. No callbacks can retain the watcher after stop. Filtering, debounce, Git state and refresh policy remain application-owned.
 
+## App names and save roots
+
+`files::init("My Game")` requires that name, and so does `FilesPlugin{.game_name = "My Game"}`. An empty or blank name aborts before creating anything, since it would put saves straight in the shared platform folder. The nameless legacy `add_singleton_components(entity)` exists only for the plugin concept, so it aborts too.
+
 ## Related save files
 
 `files::write_string_atomic` protects one file. When several files only make sense together, such as a submitted sheet and the progress file that counts it, `files::write_file_group` commits them as a unit and `files::recover_file_group` finishes a group that died partway. Prefer one blob when the files can honestly become one, since a single atomic write needs no journal at all.
