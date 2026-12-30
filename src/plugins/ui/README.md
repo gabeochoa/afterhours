@@ -54,8 +54,7 @@ own only when you want UI actions fused with your game bindings.
 ## Interaction lifecycle
 
 One handler type covers hover, focus, press, drag and click. Register global
-handlers once when the app wants every widget — menu sounds are a callback,
-not a UI/audio plugin:
+handlers once when the app wants every widget. Menu sounds are a callback:
 
 ```cpp
 ctx.add_lifecycle(
@@ -86,10 +85,10 @@ button(ctx, mk(row, 0),
 
 Handlers are `on_hover`, `on_unhover`, `on_focus`, `on_blur`, `on_press`,
 `on_release`, `on_drag_start`, `on_drag`, `on_drag_end` and `on_click`.
-Within a frame exits come before enters — unhover/hover, blur/focus,
+Within a frame exits come before enters: unhover/hover, blur/focus,
 release/press, drag-end/drag-start/drag, then click. They run after layout,
-hit resolution, clicks, drags and focus repair, from the settled state, so a handler
-never has to re-derive topmost hit, activation mode or drag arbitration.
+hit resolution, clicks, drags and focus repair, from the settled state.
+A handler never re-derives topmost hit, activation mode or drag arbitration.
 Changes a callback makes to hot or focus are seen next frame.
 
 - A global handler sees an event's target once. A widget handler also fires
