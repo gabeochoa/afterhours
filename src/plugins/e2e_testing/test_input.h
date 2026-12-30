@@ -22,6 +22,9 @@ namespace detail {
 inline bool e2e_running = false;
 inline std::queue<KeyPress> key_queue;
 inline bool test_mode = false;
+inline bool native_mode = false;
+// Render data checks harness_active; injected readers still check test_mode.
+inline bool harness_active() { return test_mode || native_mode; }
 inline bool key_consumed = false;
 inline bool char_consumed = false;
 } // namespace detail
