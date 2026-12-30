@@ -5,6 +5,7 @@
 #include "../key_codes.h"
 
 #include "../../ecs.h"
+#include "../../number_parse.h"
 
 #include <chrono>
 #include <functional>
@@ -34,6 +35,16 @@ template <typename T> T parse_string(const std::string &s) {
     return s == "true" || s == "1" || s == "yes" || s == "on";
   else
     static_assert(sizeof(T) == 0, "No built-in parser for T");
+}
+
+inline std::optional<float> parse_coord(const std::string &text,
+                                        float screen_dim) {
+  const bool percent = !text.empty() && text.back() == '%';
+  const auto value = parse_float(
+      percent ? std::string_view(text).substr(0, text.size() - 1) : text);
+  if (!value)
+    return std::nullopt;
+  return percent ? (*value / 100.0f) * screen_dim : *value;
 }
 
 inline std::chrono::steady_clock::time_point wall_deadline_after(float seconds) {
@@ -298,15 +309,11 @@ struct PendingE2ECommand : BaseComponent {
   // screen width or height depending on the axis).
   // Usage: cmd.coord_arg(0, screen_w)  // x-axis
   //        cmd.coord_arg(1, screen_h)  // y-axis
+  // Never throws; use detail::parse_coord to tell a bad value from zero.
   float coord_arg(size_t idx, float screen_dim) const {
     if (idx >= args.size())
       return 0.f;
-    const std::string &s = args[idx];
-    if (!s.empty() && s.back() == '%') {
-      float pct = std::stof(s.substr(0, s.size() - 1));
-      return (pct / 100.0f) * screen_dim;
-    }
-    return std::stof(s);
+    return detail::parse_coord(args[idx], screen_dim).value_or(0.f);
   }
 
 private:

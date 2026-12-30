@@ -138,6 +138,19 @@ constexpr std::array<std::string_view, 9> no_arg_commands = {
 };
 // clang-format on
 
+inline std::string coord_error(std::string_view name,
+                               const std::vector<std::string> &coords,
+                               std::string_view shape) {
+    for (const std::string &coord : coords) {
+        if (parse_coord(coord, 100.0f).has_value()) continue;
+        std::string error =
+            std::format("{} needs {} as numbers (or N%)", name, shape);
+        if (!coord.empty()) error += std::format(", got '{}'", coord);
+        return error;
+    }
+    return {};
+}
+
 }  // namespace detail
 
 inline std::vector<ParsedCommand> parse_script(const std::string &path) {
@@ -205,6 +218,8 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             std::string x_str = args.next(), y_str = args.next();
             cmd.args.push_back(x_str);
             cmd.args.push_back(y_str);
+            if (args.error.empty())
+                args.error = detail::coord_error(cmd.name, cmd.args, "x y");
             cmd.wait_seconds = (cmd.name == "double_click")   ? 6 * frame
                                : (cmd.name == "triple_click") ? 10 * frame
                                : (cmd.name == "mouse_move") ? 1 * frame
@@ -216,6 +231,9 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             cmd.args.push_back(y1);
             cmd.args.push_back(x2);
             cmd.args.push_back(y2);
+            if (args.error.empty())
+                args.error =
+                    detail::coord_error(cmd.name, cmd.args, "x1 y1 x2 y2");
             cmd.wait_seconds = (cmd.name == "drag_to") ? 10 * frame : 5 * frame;
         } else if (cmd.name == "resize") {
             std::string w_str = args.next(), h_str = args.next();

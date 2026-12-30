@@ -1757,17 +1757,16 @@ struct HandleExpectPointInCommand : System<PendingE2ECommand> {
       cmd.fail("expect_point_in requires: <name> <x> <y>");
       return;
     }
-    float x = 0.f;
-    float y = 0.f;
-    try {
-      auto [sw, sh] = e2e_screen_size();
-      x = cmd.coord_arg(1, sw);
-      y = cmd.coord_arg(2, sh);
-    } catch (...) {
+    auto [sw, sh] = e2e_screen_size();
+    const auto parsed_x = detail::parse_coord(pos[1], sw);
+    const auto parsed_y = detail::parse_coord(pos[2], sh);
+    if (!parsed_x || !parsed_y) {
       cmd.fail(std::format("expect_point_in: invalid coordinate '{}' '{}'",
                            pos[1], pos[2]));
       return;
     }
+    const float x = *parsed_x;
+    const float y = *parsed_y;
     if (render_checkpoint_pending(cmd)) return;
     EntityID scope = -1;
     if (!scope_or_done(cmd, "expect_point_in", scope_name, true, scope))
