@@ -56,10 +56,8 @@ template <typename State> struct CommandHistory {
       undo_stack.back()->merge_with(*cmd);
     } else {
       undo_stack.push_back(std::move(cmd));
-      if (undo_stack.size() > max_depth) {
-        undo_stack.erase(undo_stack.begin());
-      }
     }
+    trim_undo();
 
     // Clear redo stack on new action
     redo_stack.clear();
@@ -86,6 +84,7 @@ template <typename State> struct CommandHistory {
     redo_stack.pop_back();
     cmd->execute(state);
     undo_stack.push_back(std::move(cmd));
+    trim_undo();
     return true;
   }
 
@@ -108,6 +107,14 @@ template <typename State> struct CommandHistory {
     return redo_stack.back()->description();
   }
 
+private:
+  void trim_undo() {
+    if (undo_stack.size() > max_depth)
+      undo_stack.erase(undo_stack.begin(),
+                       undo_stack.begin() + (undo_stack.size() - max_depth));
+  }
+
+public:
   void clear() {
     undo_stack.clear();
     redo_stack.clear();

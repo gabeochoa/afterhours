@@ -45,6 +45,9 @@ class Picker {
     entries_ = std::move(entries);
     for (auto &entry : entries_)
       if (entry.label.empty()) entry.label = entry.command;
+    matches_.clear();
+    selected_ = 0;
+    result = {};
     dirty_ = true;
   }
 
