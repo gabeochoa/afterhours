@@ -690,6 +690,9 @@ inline void sokol_event_cb(const sapp_event *ev) {
   case SAPP_EVENTTYPE_SUSPENDED:
     g_window_hidden = true;
     break;
+  case SAPP_EVENTTYPE_QUIT_REQUESTED:
+    g_quit_requested = true;
+    break;
   case SAPP_EVENTTYPE_RESUMED:
     g_window_hidden = false;
     break;
@@ -758,9 +761,7 @@ struct MetalPlatformAPI {
     cursor_mode_state() = CursorMode::Free;
   }
   static bool window_should_close() {
-    // Sokol owns the event loop; this is only meaningful
-    // inside a frame callback. Always returns false.
-    return false;
+    return metal_detail::g_quit_requested || metal_detail::g_headless_quit;
   }
   static bool is_window_ready() { return metal_detail::g_initialized; }
   static bool is_window_fullscreen() { return sapp_is_fullscreen(); }
@@ -1382,6 +1383,7 @@ struct MetalPlatformAPI {
 
   // ── Application control ──
   static void request_quit() {
+    metal_detail::g_quit_requested = true;
     if (metal_detail::g_headless)
       metal_detail::g_headless_quit = true;
     else
@@ -1479,6 +1481,7 @@ struct MetalPlatformAPI {
     if (cfg.fixed_dt > 0.f)
       metal_detail::g_headless_dt = cfg.fixed_dt;
     metal_detail::g_headless_quit = false;
+    metal_detail::g_quit_requested = false;
     if (cfg.init)
       cfg.init();
     while (!metal_detail::g_headless_quit) {

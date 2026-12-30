@@ -666,7 +666,7 @@ inline void draw_text_pro(const afterhours::Font font, const char *content,
   sgl_translate(position.x, position.y, 0.0f);
   // Screen-space clockwise (raylib convention): in the y-down ortho a
   // positive z-rotation already turns +x toward +y, so no negation.
-  sgl_rotate(rotation, 0.0f, 0.0f, 1.0f);
+  sgl_rotate(sgl_rad(rotation), 0.0f, 0.0f, 1.0f);
   if (dpi > 1.01f) {
     float inv = 1.0f / dpi;
     fonsSetSize(ctx, font_size * dpi);
@@ -1112,15 +1112,28 @@ inline void draw_quad(const Vector2Type (&p)[4], Color color) {
   const float min_x = std::min({p[0].x, p[1].x, p[2].x, p[3].x}), max_x = std::max({p[0].x, p[1].x, p[2].x, p[3].x});
   const float min_y = std::min({p[0].y, p[1].y, p[2].y, p[3].y}), max_y = std::max({p[0].y, p[1].y, p[2].y, p[3].y});
   capture::record("quad", RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, color, "");
-  draw_rectangle(RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, color);
+  sgl_begin_quads();
+  metal_draw_detail::set_color(color);
+  for (const auto &v : p)
+    sgl_v2f(v.x, v.y);
+  sgl_end();
 }
 
 inline void draw_texture_quad(TextureType tex, const Vector2Type (&p)[4], Color tint) {
   const float min_x = std::min({p[0].x, p[1].x, p[2].x, p[3].x}), max_x = std::max({p[0].x, p[1].x, p[2].x, p[3].x});
   const float min_y = std::min({p[0].y, p[1].y, p[2].y, p[3].y}), max_y = std::max({p[0].y, p[1].y, p[2].y, p[3].y});
   capture::record("texture_quad", RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, tint, "");
-  draw_texture_pro(tex, RectangleType{0.f, 0.f, float(tex.width), float(tex.height)},
-                   RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, Vector2Type{0.f, 0.f}, 0.f, tint);
+  if (tex.view_id == 0 || tex.width <= 0.0f || tex.height <= 0.0f)
+    return;
+  static const float uv[4][2] = {{0.f, 0.f}, {1.f, 0.f}, {1.f, 1.f}, {0.f, 1.f}};
+  sgl_enable_texture();
+  sgl_texture({tex.view_id}, {tex.sampler_id});
+  sgl_begin_quads();
+  metal_draw_detail::set_color(tint);
+  for (int i = 0; i < 4; i++)
+    sgl_v2f_t2f(p[i].x, p[i].y, uv[i][0], uv[i][1]);
+  sgl_end();
+  sgl_disable_texture();
 }
 
 inline void draw_triangle(Vector2Type v1, Vector2Type v2, Vector2Type v3,
@@ -3047,12 +3060,20 @@ inline std::uint32_t backend_load_framebuffer() {
   fbs()[id] = FbState{};
   return id;
 }
+// Only the views belong to the framebuffer; the attachments stay the caller's.
+inline void destroy_framebuffer_views(FbState &st) {
+  if (st.rt_built && sg_isvalid()) {
+    if (st.rt.tex_view_id) sg_destroy_view({st.rt.tex_view_id});
+    if (st.rt.depth_view_id) sg_destroy_view({st.rt.depth_view_id});
+    if (st.rt.color_view_id) sg_destroy_view({st.rt.color_view_id});
+  }
+  st.rt = {};
+  st.rt_built = false;
+}
 inline void backend_unload_framebuffer(std::uint32_t id) {
   auto it = fbs().find(id);
-  if (it != fbs().end() && it->second.rt_built) {
-    graphics::RenderTextureType rt = it->second.rt;
-    unload_render_texture(rt);
-  }
+  if (it != fbs().end())
+    destroy_framebuffer_views(it->second);
   fbs().erase(id);
 }
 inline void backend_framebuffer_attach(std::uint32_t fb, TextureType texture,
@@ -3060,11 +3081,11 @@ inline void backend_framebuffer_attach(std::uint32_t fb, TextureType texture,
   auto it = fbs().find(fb);
   if (it == fbs().end())
     return;
+  destroy_framebuffer_views(it->second);
   if (attach_type == 0)
     it->second.color = texture;
   else
     it->second.depth = texture;
-  it->second.rt_built = false;
 }
 inline bool backend_framebuffer_complete(std::uint32_t fb) {
   auto it = fbs().find(fb);

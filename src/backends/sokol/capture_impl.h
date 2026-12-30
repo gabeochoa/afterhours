@@ -189,21 +189,16 @@ static uint8_t *metal_read_image_pixels(sg_image img_id, int width,
 // Write RGBA pixel data to a PNG file using CoreGraphics/ImageIO.
 static bool metal_write_png(const char *path, const uint8_t *rgba,
                             int width, int height) {
-  size_t bpp = 4;
-  size_t row_bytes = static_cast<size_t>(width) * bpp;
-
-  CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-  CGContextRef ctx = CGBitmapContextCreate(
-      const_cast<uint8_t *>(rgba),
-      static_cast<size_t>(width), static_cast<size_t>(height),
-      8, row_bytes, cs,
-      kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-  CGColorSpaceRelease(cs);
-  if (!ctx)
-    return false;
-
-  CGImageRef cg_img = CGBitmapContextCreateImage(ctx);
-  CGContextRelease(ctx);
+  // Contexts only accept premultiplied alpha; these pixels are straight.
+  auto provider = CGDataProviderCreateWithData(
+      nullptr, rgba, static_cast<size_t>(width) * height * 4, nullptr);
+  auto colors = CGColorSpaceCreateDeviceRGB();
+  auto cg_img = CGImageCreate(width, height, 8, 32,
+                              static_cast<size_t>(width) * 4, colors,
+                              kCGImageAlphaLast, provider, nullptr, false,
+                              kCGRenderingIntentDefault);
+  CGColorSpaceRelease(colors);
+  CGDataProviderRelease(provider);
   if (!cg_img)
     return false;
 

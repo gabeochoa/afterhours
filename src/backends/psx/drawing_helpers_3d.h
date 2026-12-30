@@ -117,10 +117,12 @@ inline MeshType upload_mesh(const CpuMesh &cpu) {
 }
 
 inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
-  (void)mesh;
-  detail_mesh::record_at("mesh",
-                         Vector3Type{transform.m12, transform.m13, transform.m14},
-                         tint);
+  capture::record("mesh", RectangleType{transform.m12, transform.m14, 0, 0},
+                  tint, "");
+  if (auto it = detail_mesh::registry().find(mesh.id);
+      it != detail_mesh::registry().end())
+    psx::budget::add_primitives(
+        static_cast<std::size_t>(it->second->triangle_count()));
 }
 
 inline BoundingBoxType get_mesh_bounding_box(MeshType &mesh) {

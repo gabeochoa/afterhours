@@ -72,6 +72,12 @@ inline bool raylib_init(const Config &cfg) {
 }
 
 inline void raylib_shutdown() {
+  // Drain an open frame while its render texture still exists.
+  if (std::holds_alternative<std::monostate>(storage()))
+    ::afterhours::texture_mode_stack().clear();
+  while (!::afterhours::texture_mode_stack().empty())
+    ::afterhours::end_texture_mode();
+  detail_lowlevel::active_framebuffer_id() = 0;
   close_audio();
   std::visit(
       [](auto &backend) {
