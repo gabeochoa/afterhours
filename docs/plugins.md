@@ -274,3 +274,18 @@ Cleanup merges pending entities, releases resources while the level still exists
 ## Animated models
 
 `src/plugins/animated_model.h` (raylib only): `AnimatedModel::load(path)` loads a skinned model with its clips and fails when either is missing. `play("wave", {.loop = false, .crossfade = 0.25f})`, `update(dt)`, then `draw(...)` inside your 3D pass; `HasAnimatedModel`/`AnimatedModelUpdateSystem` cover entities. Raylib drops clip timing, so load takes an fps (60 by default), and CPU skinning means each character owns its model copy.
+
+## Translation plurals and params
+
+A string is its `Other` form, so existing catalogs keep working and a locale only writes the categories its language has: English adds `One`, Arabic can add `Zero`, `One`, `Two`, `Few`, and `Many`, and Korean, Japanese, and Thai need nothing. A category nobody wrote falls back to `Other`.
+
+```cpp
+translations[Language::English][Key::Coins] =
+    TS("{count} coins", "Shop price")
+        .with_plural(PluralCategory::One, "{count} coin");
+std::string label = Plugin::get_plural_string(Key::Coins, Param::count, coins);
+```
+
+Selection follows the language that supplied the message, so an English fallback takes English rules under a Japanese viewer, and the count that selected the form is the count set as the param. Counts are integers; CLDR reads the absolute value, so -1 is `One`. `inline_token_problems` checks plural forms too, and the CJK font loader collects their glyphs.
+
+Params keep their type, so `{time:.1f}` and `{count:03}` reach fmt as numbers instead of failing on a pre-stringified arg. `set_param(Param::count, n)` needs no name map when the placeholder is the enum name; the map form still renames it. `format()` and conversion to `std::string` use the names stored when each param was set. A missing key warns once per language and key, not once per frame.
