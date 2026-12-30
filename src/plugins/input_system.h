@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <bit>
 
 #include <cmath>
 #include <cstdint>
@@ -901,7 +902,7 @@ struct input : developer::Plugin {
         log_error("@notimplemented set_gamepad_mappings");
     }
     static void try_load_gamepad_mappings() {
-        log_warn("try_load_gamepad_mappings: no backend configured");
+        log_warn("try_load_gamepad_mappings: gamepad mappings not supported on the sokol backend");
     }
     static std::string name_for_button(const GamepadButton) {
         log_error("@notimplemented name_for_button");
@@ -1031,7 +1032,7 @@ struct input : developer::Plugin {
         log_error("@notimplemented set_gamepad_mappings");
     }
     static void try_load_gamepad_mappings() {
-        log_warn("try_load_gamepad_mappings: gamepad mappings not supported on Metal backend");
+        log_warn("try_load_gamepad_mappings: no backend configured");
     }
     static std::string name_for_button(const GamepadButton) {
         log_error("@notimplemented name_for_button");
@@ -1293,7 +1294,8 @@ struct input : developer::Plugin {
         bool pressed(GamepadID id, GamepadAxisWithDir a) const {
             const int axis = static_cast<int>(a.axis);
             // TODO: compile-time id bound if GamepadID gains a range type.
-            if (id < 0 || id >= MAX_GAMEPAD_ID || axis < 0 || axis >= AXIS_COUNT) return false;
+            if (id < 0 || id >= MAX_GAMEPAD_ID || axis < 0 || axis >= AXIS_COUNT ||
+                (a.dir != -1 && a.dir != 1)) return false;
             const std::uint16_t b = bit(axis, a.dir);
             const auto i = static_cast<std::size_t>(id);
             return (held[i] & b) && !(previous[i] & b);
@@ -1361,7 +1363,15 @@ struct input : developer::Plugin {
                 if (axis >= 0 && axis < 6)
                     result.activity.gamepad_axes |= static_cast<std::uint8_t>(1u << axis);
             }
-            if (temp > result.value) {
+            // A tied explicit chord still has to claim its key.
+            const bool chord_wins_tie =
+                temp == result.value && temp_medium == DeviceMedium::Keyboard &&
+                explicit_mods &&
+                (result.medium != DeviceMedium::Keyboard ||
+                 !result.matched_explicit ||
+                 std::popcount(mods) >
+                     std::popcount(result.matched_modifiers));
+            if (temp > result.value || chord_wins_tie) {
                 result.value = temp;
                 result.medium = temp_medium;
                 result.matched_key = key;
@@ -1701,7 +1711,7 @@ struct input : developer::Plugin {
             suppress_permissive_duplicates(collector.inputs_pressed_repeat);
 
             collector.note_activity_frame();
-            if (collector.inputs.empty()) {
+            if (!collector.activity.any) {
                 collector.since_last_input += dt;
             } else {
                 collector.since_last_input = 0;
@@ -2323,7 +2333,7 @@ struct LayeredInputSystem
         mapper.collected_overlay_ = mapper.overlay_;
 
         collector.note_activity_frame();
-        if (collector.inputs.empty()) {
+        if (!collector.activity.any) {
             collector.since_last_input += dt;
         } else {
             collector.since_last_input = 0.f;
