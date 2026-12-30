@@ -51,6 +51,64 @@ up by name, so a custom enum must define all 26 values the plugin references
 before it will compile. `ui::DefaultAction` ships that vocabulary; supply your
 own only when you want UI actions fused with your game bindings.
 
+## Interaction lifecycle
+
+One handler type covers hover, focus, press, drag and click. Register global
+handlers once when the app wants every widget — menu sounds are a callback,
+not a UI/audio plugin:
+
+```cpp
+ctx.add_lifecycle(
+    on_hover([](Entity &e, const UIEvent &) {
+      if (e.has_any<HasClickListener, HasDragListener>())
+        play_ui_sound("ui_tick"); // the app's own sound call
+    }),
+    on_click([](Entity &, const UIEvent &) { play_ui_sound("ui_click"); }),
+    on_focus([](Entity &, const UIEvent &e) {
+      if (e.focus_source == FocusSource::Explicit)
+        play_ui_sound("ui_tick");
+    }));
+```
+
+The same handlers go on one widget through its config, and are replaced when
+the widget rebuilds:
+
+```cpp
+button(ctx, mk(row, 0),
+       ComponentConfig{}
+           .with_label("Delete")
+           .with(on_hover([](Entity &, const UIEvent &) { arm_delete(); }))
+           .with(on_release([](Entity &, const UIEvent &e) {
+             if (!e.inside)
+               disarm_delete();
+           })));
+```
+
+Handlers are `on_hover`, `on_unhover`, `on_focus`, `on_blur`, `on_press`,
+`on_release`, `on_drag_start`, `on_drag`, `on_drag_end` and `on_click`.
+Within a frame exits come before enters — unhover/hover, blur/focus,
+release/press, drag-end/drag-start/drag, then click. They run after layout,
+hit resolution, clicks, drags and focus repair, from the settled state, so a handler
+never has to re-derive topmost hit, activation mode or drag arbitration.
+Changes a callback makes to hot or focus are seen next frame.
+
+- A global handler sees an event's target once. A widget handler also fires
+  for descendants, with `event.target` naming the widget the systems picked,
+  so a slider's outer config hears its track drag. Moving between children
+  does not make their parent unhover and hover again.
+- Hover or press handlers make a plain `div` hit-testable. Click, drag and
+  focus still come from the widget's own listeners: click means a click
+  listener actually fired, keyboard and select-on-focus included, and a tray
+  reports its selected child rather than its scaffold. Press and release are
+  primary-pointer ownership, so a draggable parent claiming a press releases the
+  child with `event.cancelled`.
+- Drag covers drag listeners, draggable-children reorders and scrollbar
+  thumbs; `on_drag` fires every frame the drag is live. Focus is the actual
+  `focus_id`, so tray arrows moving selection inside one tab stop do not
+  refire it. Disabled widgets get no pointer events but can still take focus.
+- An entity destroyed before dispatch gets no callback. Appear and exit stay
+  with `ui_motion`; right, middle and multi-click stay `UIContext` queries.
+
 ## Widgets and configuration
 
 | Widget | Header | Description |

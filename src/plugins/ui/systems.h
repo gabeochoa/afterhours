@@ -926,6 +926,200 @@ template <typename InputAction> struct RevealKeyboardFocus : System<> {
   }
 };
 
+// Diffs the settled hot/focus/active/drag state after every input system,
+// rather than emitting from each one. Callbacks therefore see one edge per
+// frame, never run inside a widget iteration, and cannot disagree with hit
+// resolution, activation mode, focus repair or drag arbitration.
+template <typename InputAction> struct DispatchUILifecycle : System<> {
+  UIContext<InputAction> *context = nullptr;
+
+  bool should_iterate() const override { return false; }
+
+  void once(float) override {
+    if (auto *found =
+            EntityHelper::get_singleton_cmp<UIContext<InputAction>>())
+      context = found;
+    dispatch();
+  }
+
+  void dispatch() {
+    if (!context || !context->lifecycle_in_use)
+      return;
+    pending.clear();
+
+    std::vector<EntityID> clicks;
+    EntityID scrollbar = context->ROOT, group = context->ROOT;
+    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
+      if (!e || !e->has<UIComponent>())
+        continue;
+      if (e->has<HasScrollView>() &&
+          e->get<HasScrollView>().dragging_scrollbar)
+        scrollbar = e->id;
+      if (e->hasTag(DragTag::DraggedItem))
+        group = e->id;
+      if (e->has<HasClickListener>() && e->get<HasClickListener>().down)
+        clicks.push_back(e->id);
+    }
+    // A tray's empty listener only forwards keyboard activation to its child.
+    std::erase_if(clicks, [](EntityID id) {
+      OptEntity opt = UICollectionHolder::getEntityForID(id);
+      if (!opt.has_value() || !opt.asE().has<HasTray>())
+        return false;
+      const auto &children = opt.asE().get<HasTray>().navigable_children;
+      return std::any_of(children.begin(), children.end(), [](EntityID child) {
+        OptEntity c = UICollectionHolder::getEntityForID(child);
+        return c.has_value() && c.asE().has<HasClickListener>() &&
+               c.asE().get<HasClickListener>().down;
+      });
+    });
+
+    EntityID drag = context->ROOT;
+    if (context->mouse.left_down) {
+      // The scrollbar swallows the press, then a reorder, then a listener.
+      drag = scrollbar != context->ROOT ? scrollbar : group;
+      if (drag == context->ROOT) {
+        OptEntity active =
+            UICollectionHolder::getEntityForID(context->active_id);
+        if (active.has_value() && active.asE().has<HasDragListener>() &&
+            active.asE().get<HasDragListener>().down)
+          drag = context->active_id;
+      }
+    }
+
+    hover = chain(context->hot_id, true);
+    const LifecycleState now{
+        hover, chain(context->focus_id),
+        chain(context->mouse.left_down ? context->active_id : context->ROOT,
+              true),
+        chain(drag, true)};
+    const LifecycleState before = context->lifecycle_state;
+    context->lifecycle_state = now;
+
+    transition(before.hover, now.hover, UIEvent::Kind::Unhover,
+               UIEvent::Kind::Hover);
+    transition(before.focus, now.focus, UIEvent::Kind::Blur,
+               UIEvent::Kind::Focus);
+    transition(before.pressed, now.pressed, UIEvent::Kind::Release,
+               UIEvent::Kind::Press, context->mouse.left_down);
+    transition(before.drag, now.drag, UIEvent::Kind::DragEnd,
+               UIEvent::Kind::DragStart, context->mouse.left_down);
+    if (!now.drag.entities.empty()) {
+      for (EntityHandle e : now.drag.entities)
+        queue(e, UIEvent::Kind::Drag, now.drag.target, false);
+      queue(now.drag.entities.front(), UIEvent::Kind::Drag, now.drag.target,
+            true);
+    }
+    for (EntityID id : clicks) {
+      const LifecycleChain clicked = chain(id);
+      for (EntityHandle e : clicked.entities)
+        queue(e, UIEvent::Kind::Click, id, false);
+      if (!clicked.entities.empty())
+        queue(clicked.entities.front(), UIEvent::Kind::Click, id, true);
+    }
+    deliver();
+  }
+
+private:
+  struct Pending {
+    EntityHandle entity;
+    UIEvent event;
+    bool global;
+  };
+
+  std::vector<Pending> pending;
+  LifecycleChain hover;
+
+  LifecycleChain chain(EntityID id, bool pointer = false) const {
+    if (id == context->ROOT || id == context->FAKE)
+      return {};
+    OptEntity opt = UICollectionHolder::getEntityForID(id);
+    if (!opt.has_value() || (pointer && is_disabled(opt.asE())) ||
+        UICollectionHolder::handle_for(opt.asE()).is_invalid())
+      return {};
+    LifecycleChain out{id, {}};
+    for (int depth = 0; opt.has_value() && depth < 64; ++depth) {
+      Entity &e = opt.asE();
+      if (EntityHandle h = UICollectionHolder::handle_for(e); h.is_valid())
+        out.entities.push_back(h);
+      if (!e.has<UIComponent>())
+        break;
+      opt = UICollectionHolder::getEntityForID(e.get<UIComponent>().parent);
+    }
+    return out;
+  }
+
+  static bool contains(const std::vector<EntityHandle> &entities,
+                       EntityHandle entity) {
+    return std::find(entities.begin(), entities.end(), entity) !=
+           entities.end();
+  }
+
+  static bool wants(const std::vector<LifecycleHandler> &handlers,
+                    UIEvent::Kind kind) {
+    return std::any_of(handlers.begin(), handlers.end(),
+                       [&](const LifecycleHandler &h) {
+                         return h.kind == kind && h.cb;
+                       });
+  }
+
+  void queue(EntityHandle entity, UIEvent::Kind kind, EntityID target,
+             bool global, bool cancelled = false) {
+    if (global) {
+      if (!wants(context->lifecycle_handlers, kind))
+        return;
+    } else {
+      OptEntity opt = UICollectionHolder::resolve(entity);
+      if (!opt.has_value() || !opt.asE().has<HasLifecycle>() ||
+          !wants(opt.asE().get<HasLifecycle>().handlers, kind))
+        return;
+    }
+    pending.push_back(
+        {entity,
+         {kind, target, context->mouse.pos, context->last_focus_source,
+          contains(hover.entities, entity), cancelled},
+         global});
+  }
+
+  void transition(const LifecycleChain &before, const LifecycleChain &now,
+                  UIEvent::Kind exit, UIEvent::Kind enter,
+                  bool cancelled = false) {
+    for (EntityHandle e : before.entities)
+      if (!contains(now.entities, e))
+        queue(e, exit, before.target, false, cancelled);
+    const EntityHandle old_target = before.entities.empty()
+                                        ? EntityHandle::invalid()
+                                        : before.entities.front();
+    const EntityHandle new_target =
+        now.entities.empty() ? EntityHandle::invalid() : now.entities.front();
+    if (old_target != new_target && old_target.is_valid())
+      queue(old_target, exit, before.target, true, cancelled);
+    for (auto it = now.entities.rbegin(); it != now.entities.rend(); ++it)
+      if (!contains(before.entities, *it))
+        queue(*it, enter, now.target, false);
+    if (old_target != new_target && new_target.is_valid())
+      queue(new_target, enter, now.target, true);
+  }
+
+  void deliver() {
+    const std::vector<LifecycleHandler> globals = context->lifecycle_handlers;
+    const std::vector<Pending> events = std::move(pending);
+    pending.clear();
+    for (const Pending &p : events) {
+      OptEntity opt = UICollectionHolder::resolve(p.entity);
+      if (!opt.has_value())
+        continue;
+      Entity &e = opt.asE();
+      const std::vector<LifecycleHandler> handlers =
+          p.global ? globals
+                   : e.has<HasLifecycle>() ? e.get<HasLifecycle>().handlers
+                                           : std::vector<LifecycleHandler>{};
+      for (const LifecycleHandler &h : handlers)
+        if (h.kind == p.event.kind && h.cb)
+          h.cb(e, p.event);
+    }
+  }
+};
+
 // TODO i like this but for Tags, i wish
 // the user of this didnt have to add UIComponent to their for_each_with
 template <typename... Components>
