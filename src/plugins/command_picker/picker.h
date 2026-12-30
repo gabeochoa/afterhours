@@ -9,6 +9,9 @@ struct Entry {
   std::string label;
   std::string category;
   std::string shortcut;
+  std::string search_terms{};
+  std::string description{};
+  std::optional<int> id{};
 };
 
 namespace detail {
@@ -61,9 +64,10 @@ class Picker {
       const auto label = detail::match_score(entry.label, query);
       const auto command = detail::match_score(entry.command, query);
       const auto category = detail::match_score(entry.category, query);
-      if (!label && !command && !category) continue;
+      const auto terms = detail::match_score(entry.search_terms, query);
+      if (!label && !command && !category && !terms) continue;
       ranked.emplace_back(std::max({label.value_or(-100000), command.value_or(-100000),
-                                    category.value_or(-100000)}), i);
+                                    category.value_or(-100000), terms.value_or(-100000)}), i);
     }
     std::stable_sort(ranked.begin(), ranked.end(), [&](const auto &a, const auto &b) {
       if (a.first != b.first) return a.first > b.first;

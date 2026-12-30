@@ -89,7 +89,8 @@ inline bool panel(ui::imm::HasUIContext auto &ctx, ui::imm::EntityParent parent,
     const auto &entry = picker.entry(i);
     const auto parsed = terminal::detail::parse(entry.command);
     const std::string command_name = parsed.words.empty() ? std::string{} : parsed.words.front();
-    std::string description(console.command_help(command_name));
+    std::string description = entry.description.empty()
+        ? std::string(console.command_help(command_name)) : entry.description;
     if (const auto reason = console.command_unavailable_reason(command_name))
       description = "Unavailable: " + *reason;
     auto row_config = base;
