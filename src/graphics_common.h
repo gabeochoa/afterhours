@@ -7,7 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <version>
-#if defined(__cpp_lib_format) && !defined(AFTER_HOURS_LEAN_LOGGING)
+#if defined(__cpp_lib_format) && __has_include(<format>) && \
+    !defined(AFTER_HOURS_LEAN_LOGGING)
 #include <format>
 #endif
 #include <concepts>
@@ -459,7 +460,7 @@ struct RunState {
   int screenshots = 0;
   int screenshots_failed = 0;
   bool fps_overlay = false;
-  float frame_dt = 0.f; // what the callback is handed; 0 on the first frame
+  float frame_dt = 0.f; // what the callback is handed
   float fps = 0.f; // smoothed, 0 until the backend reports a frame time
   PresentedFrame presented{};
 
@@ -575,7 +576,8 @@ inline FPSPanel fps_panel() {
     panel.r = panel.g = panel.b = 200;
     return panel;
   }
-#if defined(__cpp_lib_format) && !defined(AFTER_HOURS_LEAN_LOGGING)
+#if defined(__cpp_lib_format) && __has_include(<format>) && \
+    !defined(AFTER_HOURS_LEAN_LOGGING)
   panel.text = std::format("{:2} FPS", std::lround(fps));
 #else
   const long rounded = std::lround(fps);
