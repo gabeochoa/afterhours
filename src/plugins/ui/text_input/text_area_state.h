@@ -49,7 +49,7 @@ struct HasTextAreaStateT : HasTextInputStateT<Storage> {
 
   /// Rebuild line index from current text
   void rebuild_line_index() {
-    line_index.rebuild(this->text());
+    line_index.rebuild(this->flattened());
     last_layout_version++;
   }
 

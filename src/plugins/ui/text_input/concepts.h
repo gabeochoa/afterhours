@@ -3,6 +3,7 @@
 #include "line_index.h"
 #include <concepts>
 #include <string>
+#include <string_view>
 
 namespace afterhours {
 namespace text_input {
@@ -18,6 +19,7 @@ concept AnyTextInputState = requires(T t, const T ct) {
   { t.cursor_blink_timer } -> std::convertible_to<float>;
   { t.cursor_blink_rate } -> std::convertible_to<float>;
   { ct.text() } -> std::convertible_to<std::string>;
+  { ct.flattened() } -> std::convertible_to<std::string_view>;
   { ct.text_size() } -> std::convertible_to<size_t>;
 };
 
