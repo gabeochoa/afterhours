@@ -201,10 +201,10 @@ static void test_linked_raw_child_follows_its_parent() {
 
   const EntityID dying_parent = build_child(root, 0);
   const EntityID live_parent = build_child(root, 1);
-  Entity &raw = UICollectionHolder::get().collection.createEntity();
+  const EntityID raw = UICollectionHolder::get().collection.createEntity().id;
   Entity &adopted = UICollectionHolder::get().collection.createEntity();
   UICollectionHolder::get().collection.merge_entity_arrays();
-  imm::link_ui_child(dying_parent, raw.id);
+  imm::link_ui_child(dying_parent, raw);
   imm::link_ui_child(dying_parent, adopted.id);
   imm::unlink_ui_child(dying_parent, adopted.id);
   imm::link_ui_child(live_parent, adopted.id);
@@ -215,7 +215,7 @@ static void test_linked_raw_child_follows_its_parent() {
   }
 
   CHECK(!alive(dying_parent));
-  CHECK(!alive(raw.id));
+  CHECK(!alive(raw));
   CHECK(alive(live_parent));
   CHECK(alive(adopted.id));
 }
@@ -229,15 +229,15 @@ static void test_clear_reaches_linked_raw_children() {
   UICollectionHolder::get().collection.merge_entity_arrays();
 
   const EntityID parent = build_child(root, 0);
-  Entity &raw = UICollectionHolder::get().collection.createEntity();
+  const EntityID raw = UICollectionHolder::get().collection.createEntity().id;
   UICollectionHolder::get().collection.merge_entity_arrays();
-  imm::link_ui_child(parent, raw.id);
+  imm::link_ui_child(parent, raw);
 
   imm::clear_existing_ui_elements();
   UICollectionHolder::get().collection.cleanup();
 
   CHECK(!alive(parent));
-  CHECK(!alive(raw.id));
+  CHECK(!alive(raw));
   CHECK(imm::ui_element_children.empty());
 }
 

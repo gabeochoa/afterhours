@@ -65,6 +65,25 @@ jobs:
             make -C examples all
           fi
 
+  # Mac runners run out, and their jobs get cancelled. Linux ones don't, so this
+  # answers in minutes, and it catches bugs a Mac hides.
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang libfmt-dev
+          mkdir -p /tmp/deps/include && cd /tmp/deps/include
+          ln -s /usr/include/fmt fmt
+          for header in raylib rlgl raymath; do
+            curl -fsSLO https://raw.githubusercontent.com/raysan5/raylib/5.5/src/$header.h
+          done
+
+      - name: Build and run the tests that need no window, GPU or Mac
+        run: make -C tests portable -j4 BREW_PREFIX=/tmp/deps
+
   windows-json:
     runs-on: windows-latest
     steps:

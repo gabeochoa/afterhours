@@ -47,8 +47,9 @@ static void test_cleanup_detaches() {
   auto &p2 = ec.createEntity(); ec.merge_entity_arrays();
   CHECK(attachment::attach(ec, c, p2)); c.cleanup = true;
   CHECK(attachment::prune(ec) == 1); CHECK(!attachment::is_attached(c));
+  const EntityID gone = p.id;
   ec.cleanup();
-  CHECK(!attachment::find(ec, p.id));
+  CHECK(!attachment::find(ec, gone));
 }
 static void test_filter_rejection() {
   EntityCollection ec; auto &p = ec.createEntity(); auto &c = ec.createEntity();
