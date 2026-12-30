@@ -37,6 +37,13 @@ int main() {
     q.update(.2f); check(q.index()==1, "progress step advances after hold");
   }
   { auto q = seq_of({}); int d=0; q.on_finished([&]{d++;}); q.update(.1f); check(q.finished()&&d==1, "empty sequence finishes once"); }
+  {
+    auto q = seq_of({S{.fade_in=0,.hold=1.f,.fade_out=0}, S{.fade_in=0,.hold=1.f,.fade_out=0}, S{.fade_in=0,.hold=1.f,.fade_out=0}});
+    q.update(2.5f); check(q.index()==2, "leftover time carries across steps");
+    q.update(.5f); check(q.finished(), "carried time finishes on schedule");
+    auto r = seq_of({S{.fade_in=0,.hold=1.f,.fade_out=0}, S{.fade_in=0,.hold=1.f,.fade_out=0}});
+    r.update(.9f); r.skip(); r.update(.5f); check(!r.finished(), "skip still discards the step's time");
+  }
   std::printf("intro_sequence_test: %d/%d checks passed\n", checks-failures, checks);
   return failures ? 1 : 0;
 }

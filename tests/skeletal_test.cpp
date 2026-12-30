@@ -70,6 +70,16 @@ int main() {
     Pose end = bind_pose(2); sample(clip, 5.f, end);
     check(near3(end.local[0].pos, {2, 0, 0}), "clip clamps past last key");
   }
+  {
+    // A track whose times outrun its values samples its last paired key
+    // instead of reading past the values.
+    Vec3Track mismatched{{0.f, 1.f, 2.f, 3.f}, {{0, 0, 0}, {10, 0, 0}}};
+    check(near3(sample(mismatched, 3.f, Vec3{99, 99, 99}), {10, 0, 0}),
+          "track with extra times clamps to its last paired key");
+    Vec3Track extra_values{{0.f, 1.f}, {{0, 0, 0}, {10, 0, 0}, {20, 0, 0}}};
+    check(near3(sample(extra_values, 1.f, Vec3{}), {10, 0, 0}),
+          "track with extra values stops at its last time");
+  }
   printf("%s: %d/%d checks passed\n", checks_passed == checks_run ? "PASS" : "FAIL",
          checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;

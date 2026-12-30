@@ -72,6 +72,33 @@ int main() {
   check(cyl.triangle_count() == 8 * 6, "cylinder side+caps triangles");
   CpuMesh cone = mesh_cone(2, 4, 8);
   check(cone.triangle_count() == 8 * 4, "cone has no top cap");
+  // Winding must face outward, or backface culling eats the mesh and
+  // flat normals point into the solid.
+  {
+    auto winding_outward = [](const CpuMesh &m, bool use_centroid) {
+      bool ok = true;
+      for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
+        Vector3Type a = m.vertices[m.indices[i]];
+        Vector3Type b = m.vertices[m.indices[i + 1]];
+        Vector3Type c = m.vertices[m.indices[i + 2]];
+        Vector3Type n = detail_3d::v3_cross(detail_3d::v3_sub(b, a),
+                                             detail_3d::v3_sub(c, a));
+        if (detail_3d::v3_len(n) < 1e-6f) continue; // cap fan filler
+        Vector3Type ref = use_centroid
+            ? Vector3Type{(a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3,
+                          (a.z + b.z + c.z) / 3}
+            : m.normals[m.indices[i]];
+        ok = ok && detail_3d::v3_dot(n, ref) > 0.f;
+      }
+      return ok;
+    };
+    check(winding_outward(mesh_cylinder(1, 1, 2, 8), true),
+          "cylinder triangles wind outward (sides and caps)");
+    check(winding_outward(mesh_cone(1, 2, 8), true),
+          "cone triangles wind outward");
+    check(winding_outward(mesh_torus(2, 0.5f, 8, 8), false),
+          "torus winding agrees with its outward normals");
+  }
   std::vector<std::uint8_t> gray(9, 128);
   gray[4] = 255;
   CpuMesh hm = mesh_heightmap(gray, 3, 3, Vector3Type{10, 5, 10});

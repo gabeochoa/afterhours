@@ -625,6 +625,45 @@ int main() {
           "spring value after 0.35s is independent of step rate");
   }
 
+  {
+    afterhours::animation::set_instant(true);
+    afterhours::motion::Track<float> tr;
+    tr.from(10.f).to(16.f, Timeline{.keys = {{0.f, 0.f}, {0.1f, 1.f}, {0.2f, 0.f}}});
+    check(near(tr.value(), 10.f),
+          "instant to() on a timeline that ends at 0 lands at the start, not the target");
+    afterhours::motion::Track<float> chain;
+    chain.from(0.f)
+        .to(6.f, Timeline{.keys = {{0.f, 0.f}, {0.1f, 1.f}, {0.2f, 0.f}}})
+        .then(50.f, Timeline{.keys = {{0.f, 0.f}, {1.f, 0.5f}}});
+    chain.advance(0.001f);
+    check(near(chain.value(), 25.f),
+          "instant chain starts each step where the previous step landed");
+    afterhours::animation::set_instant(false);
+  }
+
+  {
+    const SpringState st{.x0 = 0.f, .v0 = 0.f, .target = 100.f};
+    const float clamped = spring_settle_time(Spring{.response = 1e-4f}, st);
+    check(clamped > 0.f &&
+              spring_settle_time(Spring{.response = 0.f}, st) == clamped &&
+              spring_settle_time(Spring{.response = -0.3f}, st) == clamped,
+          "settle time clamps response the same way omega does");
+  }
+
+  {
+    afterhours::motion::Track<float> tr;
+    int fires = 0;
+    tr.from(0.f)
+        .to(10.f, Timeline{.keys = {{0.f, 0.f}, {1.f, 1.f}}})
+        .on_step(0.f, [&](int) { fires++; });
+    tr.advance(0.5f);
+    check(fires == 0 && near(tr.value(), 5.f),
+          "on_step with a zero step is rejected instead of dividing by it");
+    tr.on_step(-2.5f, [&](int) { fires++; });
+    tr.advance(0.25f);
+    check(fires == 1, "a negative on_step still quantises");
+  }
+
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) {
     printf("FAILURES: %d\n", checks_run - checks_passed);

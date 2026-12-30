@@ -91,6 +91,38 @@ int main() {
   check(from_file && near(from_file->max, 3, 4, 9), "glb bounds from file");
   std::error_code ec; std::filesystem::remove(path, ec);
 
+  {
+    auto bounds_of = [](const std::string &s) {
+      return gltf_bounds_from_bytes(
+          {reinterpret_cast<const std::uint8_t *>(s.data()), s.size()});
+    };
+    const std::string tail =
+        R"(}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]})";
+    check(!bounds_of(R"({"accessors":[{"min":["x",0,0],"max":[1,1,1])" + tail),
+          "string in accessor min is not read as zero");
+    check(!bounds_of(R"({"accessors":[{"min":[0,0,0],"max":[1,null,1])" + tail),
+          "null in accessor max is not read as zero");
+    check(!bounds_of(
+              R"({"accessors":[{"min":[0,0,0],"max":[1e999,1,1])" + tail),
+          "infinite accessor bound is rejected");
+    check(!bounds_of(
+              R"({"accessors":[{"min":[0,0,0],"max":[1e100,1,1])" + tail),
+          "bound past float range is rejected, not made infinite");
+    auto with_position = [&](const char *pos) {
+      return bounds_of(std::string(
+          R"({"accessors":[{"min":[0,0,0],"max":[1,1,1]}],"meshes":[{"primitives":[{"attributes":{"POSITION":)") +
+          pos + "}}]}]}");
+    };
+    check(with_position("0").has_value(), "POSITION 0 still parses");
+    check(!with_position("-1"), "negative POSITION is not accessor 0");
+    check(!with_position("0.5"), "fractional POSITION is not accessor 0");
+    check(bounds_of("\t\r\n" + std::string(GLTF)).has_value(),
+          "leading tab/CRLF is JSON whitespace, not bad magic");
+    std::vector<std::uint8_t> truncated{'{', ' '};
+    check(!gltf_bounds_from_bytes(truncated),
+          "object ending in whitespace fails cleanly");
+  }
+
   printf("model_library_test: %d/%d checks passed\n", passed, run);
   return passed == run ? 0 : 1;
 }
