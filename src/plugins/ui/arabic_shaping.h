@@ -15,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+#include "text_units.h"
 #include "ui_core_components.h"
 
 namespace afterhours {
@@ -24,18 +25,8 @@ namespace arabic_detail {
 
 inline std::vector<uint32_t> decode(std::string_view s) {
   std::vector<uint32_t> out;
-  for (size_t i = 0; i < s.size();) {
-    const unsigned char c = static_cast<unsigned char>(s[i]);
-    uint32_t cp = c;
-    size_t len = 1;
-    if (c >= 0xF0) { cp = c & 7; len = 4; }
-    else if (c >= 0xE0) { cp = c & 15; len = 3; }
-    else if (c >= 0xC0) { cp = c & 31; len = 2; }
-    for (size_t k = 1; k < len && i + k < s.size(); ++k)
-      cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
-    out.push_back(cp);
-    i += len;
-  }
+  for (size_t i = 0; i < s.size();)
+    out.push_back(text_units_detail::decode(s, i));
   return out;
 }
 
@@ -169,10 +160,16 @@ inline std::vector<uint32_t> shape_word(const std::vector<uint32_t> &in) {
 
 } // namespace arabic_detail
 
+// Same decoder; <0xC0 never Arabic.
 inline bool contains_arabic(std::string_view text) {
-  for (uint32_t cp : arabic_detail::decode(text))
-    if (arabic_detail::is_arabic(cp))
+  for (size_t i = 0; i < text.size();) {
+    if (static_cast<unsigned char>(text[i]) < 0xC0) {
+      i++;
+      continue;
+    }
+    if (arabic_detail::is_arabic(text_units_detail::decode(text, i)))
       return true;
+  }
   return false;
 }
 
