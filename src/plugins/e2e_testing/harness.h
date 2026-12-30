@@ -38,6 +38,7 @@ struct E2EArgs {
   int capture_interval = 0;
   std::string results_json;
   int capture_scale = 1;
+  bool screenshot_geometry = false;
 
   // For RunConfig::display, so a consumer need not map the bool themselves.
   graphics::DisplayMode display_mode() const {
@@ -115,6 +116,8 @@ inline E2EArgs parse_e2e_args(int argc, char *argv[]) {
       args.time_scale = std::stof(value());
     } else if (key == "--capture-interval") {
       args.capture_interval = std::stoi(value());
+    } else if (key == "--screenshot-geometry") {
+      args.screenshot_geometry = true;
     } else if (key == "--capture-scale") {
       const int scale = std::stoi(value());
       args.capture_scale = scale > 1 ? scale : 1;
@@ -132,6 +135,13 @@ inline std::string screenshot_path(const E2EArgs &args, const std::string &name,
   if (dir.empty())
     return name + ".png";
   return (std::filesystem::path(dir) / (name + ".png")).string();
+}
+
+inline std::string screenshot_geometry_path(const E2EArgs &args,
+                                            const std::string &name,
+                                            const std::string &fallback_dir) {
+  std::filesystem::path path = screenshot_path(args, name, fallback_dir);
+  return path.replace_extension(".json").string();
 }
 
 inline int count_e2e_scripts(const std::string &dir) {

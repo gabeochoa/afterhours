@@ -8,6 +8,7 @@
 #include "../key_codes.h"
 #include "command_handlers.h"
 #include "draw_commands.h"
+#include "json_string.h"
 #include "e2e_testing.h"
 #include "pending_command.h"
 #include "perf_commands.h"
@@ -1461,6 +1462,29 @@ inline std::string format_dim(float v) {
   return s;
 }
 
+// Only an explicit debug name counts; label-derived names are not addresses.
+struct UINodeGeometry {
+  std::optional<std::string> name;
+  RectangleType rect{};
+  bool hidden = false;
+  std::optional<Vector2Type> scroll;
+};
+
+inline UINodeGeometry ui_node_geometry(const Entity &entity) {
+  const auto &cmp = entity.get<ui::UIComponent>();
+  UINodeGeometry node;
+  if (entity.has<ui::UIComponentDebug>()) {
+    const auto &dbg = entity.get<ui::UIComponentDebug>();
+    if (dbg.type == ui::UIComponentDebug::Type::custom)
+      node.name = dbg.name_value;
+  }
+  node.rect = get_screen_rect(entity);
+  node.hidden = cmp.should_hide;
+  if (entity.has<ui::HasScrollView>())
+    node.scroll = entity.get<ui::HasScrollView>().scroll_offset;
+  return node;
+}
+
 inline void dump_ui_node(std::string &out, const Entity &entity, int depth) {
   if (depth > 64) return;
 
@@ -1468,15 +1492,13 @@ inline void dump_ui_node(std::string &out, const Entity &entity, int depth) {
   if (!cmp.was_rendered_to_screen) return;
 
   std::string indent(depth * 2, ' ');
-  RectangleType rect = get_screen_rect(entity);
+  const UINodeGeometry node = ui_node_geometry(entity);
+  const RectangleType rect = node.rect;
 
   out += indent + "<ui";
 
-  if (entity.has<ui::UIComponentDebug>()) {
-    const auto &dbg = entity.get<ui::UIComponentDebug>();
-    if (dbg.type == ui::UIComponentDebug::Type::custom)
-      out += " name=\"" + xml_escape(dbg.name_value) + "\"";
-  }
+  if (node.name)
+    out += " name=\"" + xml_escape(*node.name) + "\"";
 
   out += std::format(" x=\"{}\" y=\"{}\" w=\"{}\" h=\"{}\"",
                      format_dim(rect.x), format_dim(rect.y),
@@ -1508,14 +1530,12 @@ inline void dump_ui_node(std::string &out, const Entity &entity, int depth) {
   if (cmp.gap != 0.f)
     out += std::format(" gap=\"{}\"", cmp.gap);
 
-  if (entity.has<ui::HasScrollView>()) {
-    const auto &sv = entity.get<ui::HasScrollView>();
+  if (node.scroll) {
     out += std::format(" scroll_x=\"{}\" scroll_y=\"{}\"",
-                       format_dim(sv.scroll_offset.x),
-                       format_dim(sv.scroll_offset.y));
+                       format_dim(node.scroll->x), format_dim(node.scroll->y));
   }
 
-  if (cmp.should_hide)
+  if (node.hidden)
     out += " hidden=\"true\"";
 
   std::vector<const Entity *> valid_children;
@@ -1536,6 +1556,62 @@ inline void dump_ui_node(std::string &out, const Entity &entity, int depth) {
       dump_ui_node(out, *child, depth + 1);
     out += indent + "</ui>\n";
   }
+}
+
+inline std::vector<UINodeGeometry> collect_screenshot_geometry() {
+  std::vector<UINodeGeometry> nodes;
+  for (Entity &entity : ui_query()
+           .whereHasComponent<ui::UIComponent>()
+           .whereHasComponent<ui::UIComponentDebug>()
+           .whereLambda([](const Entity &e) {
+             return e.get<ui::UIComponent>().was_rendered_to_screen;
+           })
+           .gen()) {
+    UINodeGeometry node = ui_node_geometry(entity);
+    if (node.name && !node.name->empty())
+      nodes.push_back(std::move(node));
+  }
+  std::sort(nodes.begin(), nodes.end(),
+            [](const UINodeGeometry &a, const UINodeGeometry &b) {
+              if (*a.name != *b.name) return *a.name < *b.name;
+              if (a.rect.y != b.rect.y) return a.rect.y < b.rect.y;
+              return a.rect.x < b.rect.x;
+            });
+  return nodes;
+}
+
+inline std::string json_dim(float v) {
+  return std::isfinite(v) ? format_dim(v) : "null";
+}
+
+// Logical rects, not capture pixels; screen gives the basis.
+inline std::string screenshot_geometry_json() {
+  const auto nodes = collect_screenshot_geometry();
+  const auto *resolution = EntityHelper::get_singleton_cmp<
+      window_manager::ProvidesCurrentResolution>();
+  std::string out = "{\n  \"screen\": ";
+  out += resolution
+             ? std::format("{{\"width\": {}, \"height\": {}}}",
+                           resolution->width(), resolution->height())
+             : "null";
+  out += ",\n  \"elements\": [";
+  bool first = true;
+  for (const UINodeGeometry &node : nodes) {
+    out += first ? "\n" : ",\n";
+    first = false;
+    out += std::format(
+        "    {{\"name\": {}, \"x\": {}, \"y\": {}, \"w\": {}, \"h\": {}, "
+        "\"hidden\": {}",
+        json_quote(*node.name), json_dim(node.rect.x), json_dim(node.rect.y),
+        json_dim(node.rect.width), json_dim(node.rect.height),
+        node.hidden ? "true" : "false");
+    if (node.scroll)
+      out += std::format(", \"scroll_x\": {}, \"scroll_y\": {}",
+                         json_dim(node.scroll->x), json_dim(node.scroll->y));
+    out += "}";
+  }
+  out += first ? "]\n}\n" : "\n  ]\n}\n";
+  return out;
 }
 
 inline bool parse_hex_color(const std::string &s, Color &out) {
