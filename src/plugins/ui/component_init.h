@@ -20,6 +20,7 @@
 #include "selectable_text.h"
 #include "entity_management.h"
 #include "fmt/format.h"
+#include "text_unit_motion.h"
 
 namespace afterhours {
 

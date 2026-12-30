@@ -18,7 +18,7 @@
 #include "extension.h"
 #include "inline_objects.h"
 #include "overlay.h"
-#include "text_unit_motion.h"
+#include "text_unit_motion_types.h"
 #include "render_primitives.h"
 #include "rounded_corners.h"
 #include "layout_types.h"
