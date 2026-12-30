@@ -126,7 +126,48 @@ inline bool process_alive(long pid) {
   return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno != ESRCH;
 }
 #endif
+
+inline fs::path absolute_normal(const fs::path &path, std::error_code &ec) {
+  const fs::path absolute = fs::absolute(path, ec);
+  return ec ? path : absolute.lexically_normal();
 }
+
+inline std::optional<std::string> read_filesystem(const fs::path &path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in)
+    return std::nullopt;
+  std::string bytes((std::istreambuf_iterator<char>(in)),
+                    std::istreambuf_iterator<char>());
+  if (in.bad())
+    return std::nullopt;
+  return bytes;
+}
+
+inline bool filesystem_exists(const fs::path &path) {
+  std::error_code ec;
+  return fs::is_regular_file(path, ec);
+}
+
+// File groups suppress per-file persistence: the journal is the unit.
+inline thread_local int storage_suppressed = 0;
+struct StorageSuppression {
+  StorageSuppression() { ++storage_suppressed; }
+  ~StorageSuppression() { --storage_suppressed; }
+  StorageSuppression(const StorageSuppression &) = delete;
+  StorageSuppression &operator=(const StorageSuppression &) = delete;
+};
+} // namespace files_plugin_internal
+} // namespace afterhours
+
+// One storage API -- storage_commit / storage_read / storage_exists /
+// storage_sync_dir -- so no caller below knows the platform.
+#ifdef __EMSCRIPTEN__
+#include "files_emscripten.h"
+#else
+#include "files_native.h"
+#endif
+
+namespace afterhours {
 
 struct files : developer::Plugin {
   struct ProvidesResourcePaths : BaseComponent {
@@ -302,6 +343,7 @@ struct files : developer::Plugin {
     return cur;
   }
 
+  // On the web, success means localStorage kept it; file groups are the exception.
   static bool write_string_atomic(const fs::path &path,
                                   std::string_view content) {
     namespace sys = files_plugin_internal;
@@ -359,10 +401,11 @@ struct files : developer::Plugin {
 
     const fs::path dir =
         path.parent_path().empty() ? fs::path(".") : path.parent_path();
-    if (std::string why = sys::sync_dir(dir); !why.empty())
+    if (std::string why = sys::storage_sync_dir(dir); !why.empty())
       log_warn("write_string_atomic: wrote {} but fsync of {} failed: {}",
                path.string(), dir.string(), why);
-    return true;
+    // Last, so storage never holds what the filesystem refused.
+    return sys::storage_commit(path, content);
   }
 
   // Virtual-file seam: registered callbacks serve bytes/text for paths
@@ -392,8 +435,7 @@ struct files : developer::Plugin {
       return true;
     if (auto &cb = load_text_callback(); cb && cb(path))
       return true;
-    std::error_code ec;
-    return fs::is_regular_file(path, ec);
+    return files_plugin_internal::storage_exists(path);
   }
 
   static bool directory_exists(const fs::path &path) {
@@ -407,14 +449,9 @@ struct files : developer::Plugin {
       if (auto served = cb(path))
         return served;
     }
-    std::ifstream in(path, std::ios::binary);
-    if (!in)
-      return std::nullopt;
-    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),
-                                    std::istreambuf_iterator<char>());
-    if (in.bad())
-      return std::nullopt;
-    return bytes;
+    if (auto stored = files_plugin_internal::storage_read(path))
+      return std::vector<std::uint8_t>(stored->begin(), stored->end());
+    return std::nullopt;
   }
 
   // Whole file, or nullopt if missing/unreadable.
@@ -486,13 +523,7 @@ struct files : developer::Plugin {
   // a group isn't expressible. The journal holds a copy of every member in
   // memory and on disk until the group finishes.
   //
-  // The web gets the same protocol and a weaker promise. Nothing here
-  // mounts persistent storage, and the default save and config directories
-  // live in memory, so a reload loses journal and members alike rather than
-  // recovering either. A host that mounts its own persistent filesystem
-  // still owns when that filesystem syncs, which this code can't see or
-  // wait for. Within a session a failed group recovers as it does natively;
-  // across reloads there's no atomicity to claim.
+  // Web groups aren't mirrored: reload loses all, never half.
   struct FileGroupWrite {
     fs::path path;
     std::string content; // whole new contents, binary-safe
@@ -524,6 +555,7 @@ struct files : developer::Plugin {
   static bool write_file_group(const fs::path &journal_path,
                                const std::vector<FileGroupWrite> &writes) {
     std::lock_guard<std::mutex> lock(file_group_mutex());
+    const files_plugin_internal::StorageSuppression unpersisted;
     const auto journal = file_group_normalize(journal_path);
     if (!journal) {
       log_warn("write_file_group: {} is not a usable journal path",
@@ -584,7 +616,7 @@ struct files : developer::Plugin {
     // journal's rename is durable, or a power loss could keep the members
     // and lose the record that explains them.
     if (const std::string why =
-            file_group_sync_dir(file_group_parent(*journal));
+            files_plugin_internal::storage_sync_dir(file_group_parent(*journal));
         !why.empty()) {
       log_warn("write_file_group: journal at {} isn't durable ({}), so no "
                "member was touched",
@@ -597,6 +629,7 @@ struct files : developer::Plugin {
 
   static FileGroupRecovery recover_file_group(const fs::path &journal_path) {
     std::lock_guard<std::mutex> lock(file_group_mutex());
+    const files_plugin_internal::StorageSuppression unpersisted;
     const auto journal = file_group_normalize(journal_path);
     if (!journal) {
       log_warn("recover_file_group: {} is not a usable journal path",
@@ -633,7 +666,8 @@ private:
     if (path.empty())
       return std::nullopt;
     std::error_code ec;
-    const fs::path normal = fs::absolute(path, ec).lexically_normal();
+    const fs::path normal =
+        files_plugin_internal::absolute_normal(path, ec);
     if (ec || !normal.has_filename())
       return std::nullopt;
     return normal;
@@ -665,17 +699,6 @@ private:
     return parent.empty() ? fs::path(".") : parent;
   }
 
-  static std::string file_group_sync_dir(const fs::path &dir) {
-#ifdef __EMSCRIPTEN__
-    // The save directories live in memory and this code doesn't own any
-    // persistent mount's sync, so fsync here would prove nothing.
-    (void)dir;
-    return {};
-#else
-    return files_plugin_internal::sync_dir(dir);
-#endif
-  }
-
   // A directory created for a first save needs its own entry synced, not
   // just its contents. Otherwise a power loss can drop the whole directory
   // after the journal that explained it has already been retired.
@@ -702,7 +725,7 @@ private:
              (ec ? ": " + ec.message() : "");
     for (const auto &created : missing)
       if (const std::string why =
-              file_group_sync_dir(file_group_parent(created));
+              files_plugin_internal::storage_sync_dir(file_group_parent(created));
           !why.empty())
         return "cannot sync " + file_group_parent(created).string() + ": " +
                why;
@@ -880,7 +903,9 @@ private:
         dirs.push_back(dir);
     }
     for (const auto &dir : dirs) {
-      if (const std::string why = file_group_sync_dir(dir); !why.empty()) {
+      if (const std::string why =
+              files_plugin_internal::storage_sync_dir(dir);
+          !why.empty()) {
         log_warn("file group: {} isn't durable ({}), so the journal at {} "
                  "stays for recovery",
                  dir.string(), why, journal.string());
@@ -899,7 +924,8 @@ private:
     file_group_notify(FileGroupStage::JournalRemoved);
     // Not a failure: the members are durable, and a journal a power loss
     // brings back replays those same contents.
-    if (const std::string why = file_group_sync_dir(file_group_parent(journal));
+    if (const std::string why = files_plugin_internal::storage_sync_dir(
+            file_group_parent(journal));
         !why.empty())
       log_warn("file group: retired {} but couldn't sync its directory: {}",
                journal.string(), why);
@@ -953,7 +979,7 @@ private:
       return decoded.error;
     }
     if (const std::string why =
-            file_group_sync_dir(file_group_parent(journal));
+            files_plugin_internal::storage_sync_dir(file_group_parent(journal));
         !why.empty()) {
       log_warn("recover_file_group: {} isn't durable ({}), so no member was "
                "touched",

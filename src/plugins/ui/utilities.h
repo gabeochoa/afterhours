@@ -105,24 +105,23 @@ static Entity &init_ui_plugin() {
 #ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
     // Grab the shared_ptr before anything else merges temp_entities
     auto root_shared = ui_coll.temp_entities.back();
+    // Alias it in default before registering singletons: registration merges
+    // both collections, so screen systems can find the root immediately.
+    auto &default_coll = EntityHelper::get_default_collection();
+    default_coll.temp_entities.push_back(root_shared);
+    default_coll.permanent_ids.insert(ui_root.id);
 #endif
 
     // UIContext
     ui_root.addComponent<UIContext<InputAction>>();
-    ui_coll.registerSingleton<UIContext<InputAction>>(ui_root);
-#ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
-    EntityHelper::registerSingleton<UIContext<InputAction>>(ui_root);
-#endif
+    UICollectionHolder::register_singleton<UIContext<InputAction>>(ui_root);
 
     // FontManager
     ui_root.addComponent<ui::FontManager>()
         .load_font(UIComponent::DEFAULT_FONT, get_default_font())
         .load_font(UIComponent::SYMBOL_FONT, get_default_font())
         .load_font(UIComponent::UNSET_FONT, get_unset_font());
-    ui_coll.registerSingleton<ui::FontManager>(ui_root);
-#ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
-    EntityHelper::registerSingleton<ui::FontManager>(ui_root);
-#endif
+    UICollectionHolder::register_singleton<ui::FontManager>(ui_root);
 
     // TextMeasureCache
     auto &text_cache = ui_root.addComponent<ui::TextMeasureCache>();
@@ -138,24 +137,15 @@ static Entity &init_ui_plugin() {
         Font font = font_manager->get_font(font_name_str);
         return measure_text(font, text_str.c_str(), font_size, spacing);
     });
-    ui_coll.registerSingleton<ui::TextMeasureCache>(ui_root);
-#ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
-    EntityHelper::registerSingleton<ui::TextMeasureCache>(ui_root);
-#endif
+    UICollectionHolder::register_singleton<ui::TextMeasureCache>(ui_root);
 
     // UIEntityMappingCache
     ui_root.addComponent<ui::UIEntityMappingCache>();
-    ui_coll.registerSingleton<ui::UIEntityMappingCache>(ui_root);
-#ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
-    EntityHelper::registerSingleton<ui::UIEntityMappingCache>(ui_root);
-#endif
+    UICollectionHolder::register_singleton<ui::UIEntityMappingCache>(ui_root);
 
     // DragGroupState
     ui_root.addComponent<ui::DragGroupState>();
-    ui_coll.registerSingleton<ui::DragGroupState>(ui_root);
-#ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
-    EntityHelper::registerSingleton<ui::DragGroupState>(ui_root);
-#endif
+    UICollectionHolder::register_singleton<ui::DragGroupState>(ui_root);
 
     // Root UI component
     ui_root.addComponent<ui::AutoLayoutRoot>();
@@ -176,16 +166,6 @@ static Entity &init_ui_plugin() {
                             "'tab' back between ui elements");
     validate_enum_has_value(InputAction, "WidgetPress", "click on element");
     warn_missing_text_actions<InputAction>();
-
-    // In split-collection mode, also add root entity to default collection so
-    // that screen systems (which iterate default collection entities via
-    // for_each_with) can find it. In single-collection mode this is a no-op
-    // since ui_coll IS the default collection.
-#ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
-    auto &default_coll = EntityHelper::get_default_collection();
-    default_coll.temp_entities.push_back(root_shared);
-    default_coll.permanent_ids.insert(ui_root.id);
-#endif
 
     return ui_root;
 }
@@ -255,6 +235,8 @@ inline std::vector<std::unique_ptr<SystemBase>> make_layout_systems() {
     systems.push_back(
         std::make_unique<ui::UpdateDropdownOptions<InputAction>>());
     systems.push_back(std::make_unique<ui::ClearVisibity>());
+    for (const auto &factory : imm::ui_post_update_system_factories())
+        systems.push_back(factory());
     systems.push_back(
         std::make_unique<ui::HandleDragGroupsPreLayout<InputAction>>());
     systems.push_back(std::make_unique<ui::BuildUIEntityMapping>());
@@ -262,6 +244,7 @@ inline std::vector<std::unique_ptr<SystemBase>> make_layout_systems() {
         std::make_unique<ui::PublishContextTheme<InputAction>>());
     systems.push_back(std::make_unique<ui::RunAutoLayout>());
     systems.push_back(std::make_unique<ui::MeasureScrollViews>());
+    systems.push_back(std::make_unique<ui::ApplyStickyChildren>());
     return systems;
 }
 
@@ -269,6 +252,8 @@ inline std::vector<std::unique_ptr<SystemBase>> make_layout_systems() {
 template<typename InputAction>
 inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
     std::vector<std::unique_ptr<SystemBase>> systems;
+    systems.push_back(
+        std::make_unique<ui::RunPostBuildActions<InputAction>>());
     systems.push_back(std::make_unique<
                   ui::TrackIfComponentWillBeRendered<InputAction>>());
     systems.push_back(std::make_unique<ui::HandleTabbing<InputAction>>());
@@ -286,6 +271,7 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
     systems.push_back(
         std::make_unique<ui::HandleScrollInput<InputAction>>());
     systems.push_back(std::make_unique<ui::SyncScrollViews>());
+    systems.push_back(std::make_unique<ui::ApplyStickyChildren>());
     systems.push_back(
         std::make_unique<ui::CloseDropdownOnClickOutside<InputAction>>());
     systems.push_back(std::make_unique<ui::HandleDrags<InputAction>>());
@@ -298,8 +284,13 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
         std::make_unique<ui::ComputeVisualFocusId<InputAction>>());
     systems.push_back(
         std::make_unique<ui::RevealKeyboardFocus<InputAction>>());
+    systems.push_back(std::make_unique<ui::ApplyStickyChildren>());
     systems.push_back(
     std::make_unique<ui::EndUIContextManager<InputAction>>());
+    // Before the bridge retires unbuilt widgets, so a click that closes its
+    // own screen still reaches its handlers.
+    systems.push_back(
+        std::make_unique<ui::DispatchUILifecycle<InputAction>>());
     return systems;
 }
 
@@ -406,15 +397,18 @@ static void register_layout_systems(SystemManager &sm) {
         std::make_unique<ui::UIPluginLayoutBridge<InputAction>>());
 }
 
+static inline void ensure_tooltip_state() {
+    if (EntityHelper::has_singleton<ui::TooltipState>()) return;
+    Entity &e = EntityHelper::createPermanentEntity();
+    e.addComponent<ui::TooltipState>();
+    EntityHelper::registerSingleton<ui::TooltipState>(e);
+}
+
 template<typename InputAction>
 static void register_post_layout_systems(SystemManager &sm) {
     sm.register_update_system(
         std::make_unique<ui::UIPluginPostLayoutBridge<InputAction>>());
-    if (!EntityHelper::has_singleton<ui::TooltipState>()) {
-        Entity &e = EntityHelper::createPermanentEntity();
-        e.addComponent<ui::TooltipState>();
-        EntityHelper::registerSingleton<ui::TooltipState>(e);
-    }
+    ensure_tooltip_state();
     sm.register_update_system(
         std::make_unique<ui::UpdateTooltips<InputAction>>());
 }
@@ -423,11 +417,7 @@ template<typename InputAction>
 static void register_after_ui_updates(SystemManager &sm) {
     sm.register_update_system(
         std::make_unique<ui::UIPluginPostUpdateBridge<InputAction>>());
-    if (!EntityHelper::has_singleton<ui::TooltipState>()) {
-        Entity &e = EntityHelper::createPermanentEntity();
-        e.addComponent<ui::TooltipState>();
-        EntityHelper::registerSingleton<ui::TooltipState>(e);
-    }
+    ensure_tooltip_state();
     sm.register_update_system(
         std::make_unique<ui::UpdateTooltips<InputAction>>());
 }
@@ -461,6 +451,7 @@ static Entity &setup_with_resolution(SystemManager &sm,
 ///
 /// Defaults InputAction to DefaultAction. Returns the UI root. The pieces this
 /// composes stay public for custom ordering.
+/// setup() is update only; pair with one render registration below.
 template<typename InputAction = DefaultAction, typename... UserSystems>
 static Entity &setup(SystemManager &sm, UserSystems &&...user_systems) {
     return setup_with_resolution<InputAction>(
@@ -468,6 +459,7 @@ static Entity &setup(SystemManager &sm, UserSystems &&...user_systems) {
         std::forward<UserSystems>(user_systems)...);
 }
 
+/// Default renderer; never register both, each drains render_cmds.
 template<typename InputAction>
 static void register_render_systems(
     SystemManager &sm, InputAction toggle_debug = InputAction::None) {

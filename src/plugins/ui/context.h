@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <bitset>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #if __has_include(<magic_enum/magic_enum.hpp>)
 #include <magic_enum/magic_enum.hpp>
@@ -114,6 +115,84 @@ enum struct FocusSource {
   Explicit
 };
 
+// One settled interaction edge, delivered after the UI pass. `target` is the
+// widget the systems picked; a per-widget handler may be on an ancestor.
+// `inside` means the hit target is that widget or a descendant, and
+// `cancelled` means ownership ended while the button was still down.
+struct UIEvent {
+  enum struct Kind {
+    Hover,
+    Unhover,
+    Focus,
+    Blur,
+    Press,
+    Release,
+    DragStart,
+    Drag,
+    DragEnd,
+    Click
+  };
+
+  Kind kind;
+  EntityID target = -1;
+  input::MousePosition mouse{};
+  FocusSource focus_source = FocusSource::Grab;
+  bool inside = false;
+  bool cancelled = false;
+};
+
+using LifecycleCallback = std::function<void(Entity &, const UIEvent &)>;
+
+struct LifecycleHandler {
+  UIEvent::Kind kind;
+  LifecycleCallback cb;
+};
+
+inline LifecycleHandler on_hover(LifecycleCallback cb) {
+  return {UIEvent::Kind::Hover, std::move(cb)};
+}
+inline LifecycleHandler on_unhover(LifecycleCallback cb) {
+  return {UIEvent::Kind::Unhover, std::move(cb)};
+}
+inline LifecycleHandler on_focus(LifecycleCallback cb) {
+  return {UIEvent::Kind::Focus, std::move(cb)};
+}
+inline LifecycleHandler on_blur(LifecycleCallback cb) {
+  return {UIEvent::Kind::Blur, std::move(cb)};
+}
+inline LifecycleHandler on_press(LifecycleCallback cb) {
+  return {UIEvent::Kind::Press, std::move(cb)};
+}
+inline LifecycleHandler on_release(LifecycleCallback cb) {
+  return {UIEvent::Kind::Release, std::move(cb)};
+}
+inline LifecycleHandler on_drag_start(LifecycleCallback cb) {
+  return {UIEvent::Kind::DragStart, std::move(cb)};
+}
+inline LifecycleHandler on_drag(LifecycleCallback cb) {
+  return {UIEvent::Kind::Drag, std::move(cb)};
+}
+inline LifecycleHandler on_drag_end(LifecycleCallback cb) {
+  return {UIEvent::Kind::DragEnd, std::move(cb)};
+}
+inline LifecycleHandler on_click(LifecycleCallback cb) {
+  return {UIEvent::Kind::Click, std::move(cb)};
+}
+
+struct HasLifecycle : BaseComponent {
+  std::vector<LifecycleHandler> handlers;
+};
+
+// Target first, then ancestors. Handles, because ids are recycled.
+struct LifecycleChain {
+  EntityID target = -1;
+  std::vector<EntityHandle> entities;
+};
+
+struct LifecycleState {
+  LifecycleChain hover, focus, pressed, drag;
+};
+
 // The focusable ids for one frame, in a flat buffer that keeps its
 // capacity. This was a std::set cleared and refilled every frame, which
 // cost a tree-node allocation per focusable widget.
@@ -179,6 +258,9 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   // reset every frame, so it cannot answer for the current holder). Drives
   // :focus-visible: pointer-given focus draws no ring.
   FocusSource focus_modality = FocusSource::Grab;
+  // Including Grab, for lifecycle: a callback's focus move is seen next frame,
+  // after focus_source has been reset.
+  FocusSource last_focus_source = FocusSource::Grab;
   // The ring stays off until something is actually interacted with. try_to_grab
   // re-grabs focus every frame for whichever widget is first, so without this
   // an app opens with a ring around a row nobody touched.
@@ -225,6 +307,40 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     for (auto &fn : pending)
       if (fn)
         fn();
+  }
+
+  // Render flag lags a frame; discard hits queued chains only.
+  using PostBuildOwner = std::uint64_t;
+  static constexpr PostBuildOwner no_post_build_owner = 0;
+  struct PostBuildAction {
+    PostBuildOwner owner = no_post_build_owner;
+    std::function<void()> fn;
+  };
+  std::vector<PostBuildAction> post_build_actions;
+
+  void post_build(std::function<void()> fn) {
+    post_build(no_post_build_owner, std::move(fn));
+  }
+  void post_build(PostBuildOwner owner, std::function<void()> fn) {
+    post_build_actions.push_back({owner, std::move(fn)});
+  }
+  void discard_post_build(PostBuildOwner owner) {
+    if (owner == no_post_build_owner)
+      return;
+    std::erase_if(post_build_actions,
+                  [&](const PostBuildAction &a) { return a.owner == owner; });
+  }
+  std::size_t pending_post_build_count() const {
+    return post_build_actions.size();
+  }
+  void run_post_build() {
+    if (post_build_actions.empty())
+      return;
+    auto pending = std::move(post_build_actions);
+    post_build_actions.clear();
+    for (auto &a : pending)
+      if (a.fn)
+        a.fn();
   }
 
   // Prefer this over assigning `theme` directly. Colour resolution and layout
@@ -275,6 +391,17 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   [[nodiscard]] bool is_input_allowed(EntityID id) const {
     return std::all_of(input_gates.begin(), input_gates.end(),
                        [id](const auto &pair) { return pair.second(id); });
+  }
+
+  // Global lifecycle handlers see each event's target once. Register once,
+  // usually at startup; gate by app state inside the callback.
+  std::vector<LifecycleHandler> lifecycle_handlers;
+  LifecycleState lifecycle_state;
+  bool lifecycle_in_use = false;
+
+  template <typename... Handlers> void add_lifecycle(Handlers... handlers) {
+    lifecycle_in_use = true;
+    (lifecycle_handlers.push_back(std::move(handlers)), ...);
   }
 
   [[nodiscard]] bool has_selection() const {
@@ -378,6 +505,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       focus_set_file = loc.file_name();
       focus_set_line = static_cast<int>(loc.line());
     }
+    if (focus_id != id)
+      last_focus_source = src;
     focus_id = id;
   }
 
@@ -531,11 +660,15 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     // would draw (or suppress) a ring the fresh context would not.
     has_interacted = false;
     focus_modality = FocusSource::Grab;
+    last_focus_source = FocusSource::Grab;
     focused_ids.clear();
     focus_order.clear();
     prev_focus_index = -1;
     render_cmds.clear();
     input_gates.clear();
+    lifecycle_state = {};
+    deferred.clear();
+    post_build_actions.clear();
     last_action = InputAction::None;
     last_action_modifiers = 0;
     all_actions.reset();

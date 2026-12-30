@@ -9,9 +9,9 @@
 #   WEB_CXXFLAGS := -std=c++23 -O2 -DNDEBUG -DPLATFORM_WEB \
 #       -DAFTER_HOURS_USE_RAYLIB $(INCLUDES) ...
 #   OBJ_DIR := ./output
-#   RAYLIB_WEB_SRC := /path/to/raylib   # source tree with PLATFORM_WEB .a
 #   include vendor/afterhours/tools/web.mk
 #
+# Defaults: ~/emsdk (PATH em++ wins), raylib cloned into $(OBJ_DIR)/raylib-src.
 # Optional before include:
 #   define WEB_STAGE_TRIM
 #   	rm -rf $(1)/dev_only_assets
@@ -20,7 +20,6 @@
 # Known-good link flags (do not "improve" without re-testing audio):
 #   - no ALLOW_MEMORY_GROWTH (miniaudio ScriptProcessorNode + HEAPF32 views)
 #   - EXPORTED_RUNTIME_METHODS includes HEAPF32
-#   - ASYNCIFY for a blocking main loop
 #   - tools/web/shell.html (fullscreen gesture + full-bleed canvas)
 
 # Directory of this file (…/afterhours/tools/), even when included from a game.
@@ -36,7 +35,8 @@ WEB_RESOURCES_DIR ?= resources
 OBJ_DIR ?= ./output
 
 # ---- Emscripten toolchain ---------------------------------------------------
-EMSDK ?= F:/emsdk
+# emsdk_env exports EMSDK, and ?= leaves an activated toolchain alone.
+EMSDK ?= $(HOME)/emsdk
 EMSCRIPTEN ?= $(EMSDK)/upstream/emscripten
 EMSDK_NODE_DIR := $(lastword $(sort $(wildcard $(EMSDK)/node/*)))
 # MSYS make recipes use /bin/sh, which does NOT search F:/... on PATH — only
@@ -55,13 +55,34 @@ ifeq ($(shell command -v em++ >/dev/null 2>&1 && echo ok),)
   ifneq ($(wildcard $(EMSCRIPTEN)/em++)$(wildcard $(EMSCRIPTEN)/em++.bat),)
     export PATH := $(EMSCRIPTEN_PATH):$(EMSDK_PATH):$(EMSDK_NODE_PATH):$(PATH)
     export EMSDK
-    export EMSDK_NODE := $(EMSDK_NODE_DIR)/node.exe
+    ifneq ($(wildcard $(EMSDK_NODE_DIR)/node.exe),)
+      export EMSDK_NODE := $(EMSDK_NODE_DIR)/node.exe
+    else ifneq ($(wildcard $(EMSDK_NODE_DIR)/bin/node),)
+      export EMSDK_NODE := $(EMSDK_NODE_DIR)/bin/node
+    endif
   endif
 endif
 
-RAYLIB_WEB_SRC ?= F:/raylib-src
+RAYLIB_WEB_SRC ?= $(OBJ_DIR)/raylib-src
+RAYLIB_WEB_VERSION ?= 5.5
+WEB_AUTO_CLONE_RAYLIB ?= 1
 RAYLIB_WEB_A ?= $(RAYLIB_WEB_SRC)/src/libraylib.a
-WEB_INITIAL_MEMORY ?= 536870912
+
+# 128 MB: mobile Safari kills 512 MB; growth detaches miniaudio HEAPF32.
+WEB_INITIAL_MEMORY ?= 134217728
+
+# On by default: off under a blocking loop is a hung tab, not a smaller game.
+WEB_USE_ASYNCIFY ?= 1
+ifeq ($(WEB_USE_ASYNCIFY),1)
+WEB_ASYNCIFY_FLAGS := -sASYNCIFY -sASYNCIFY_STACK_SIZE=1048576
+else ifeq ($(WEB_USE_ASYNCIFY),0)
+WEB_ASYNCIFY_FLAGS :=
+else
+$(error WEB_USE_ASYNCIFY must be 0 or 1, not '$(WEB_USE_ASYNCIFY)')
+endif
+ifeq ($(filter 0 1,$(WEB_AUTO_CLONE_RAYLIB)),)
+$(error WEB_AUTO_CLONE_RAYLIB must be 0 or 1, not '$(WEB_AUTO_CLONE_RAYLIB)')
+endif
 
 WEB_OUT := $(OBJ_DIR)/web
 WEB_OBJ := $(WEB_OUT)/obj
@@ -84,7 +105,7 @@ WEB_CXXFLAGS ?= -std=c++23 -O2 -DNDEBUG -Wall -Wno-unused-command-line-argument 
 	$(WEB_DEFS) $(WEB_INCLUDES)
 
 WEB_LDFLAGS := $(RAYLIB_WEB_A) \
-	-sUSE_GLFW=3 -sASYNCIFY -sASYNCIFY_STACK_SIZE=1048576 \
+	-sUSE_GLFW=3 $(WEB_ASYNCIFY_FLAGS) \
 	-sFORCE_FILESYSTEM=1 \
 	-sINITIAL_MEMORY=$(WEB_INITIAL_MEMORY) \
 	-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,HEAPF32,HEAPU8 \
@@ -99,7 +120,7 @@ define WEB_CHECK_EMCC
 	  echo "  EMSDK=$(EMSDK)"; \
 	  echo "  PowerShell (note the leading dot):  . $(EMSDK)/emsdk_env.ps1"; \
 	  echo "  cmd.exe:   $(EMSDK)/emsdk_env.bat"; \
-	  echo "  Unix:      source \"\$$HOME/emsdk/emsdk_env.sh\""; \
+	  echo "  Unix:      source \"$(EMSDK)/emsdk_env.sh\""; \
 	  exit 1; \
 	}
 endef
@@ -113,13 +134,22 @@ endif
 $(RAYLIB_WEB_A):
 	@$(MAKE) web-raylib
 
-web-raylib:
+# A file target, so make -n shows the clone and a real checkout never fires it.
+ifeq ($(WEB_AUTO_CLONE_RAYLIB),1)
+$(RAYLIB_WEB_SRC)/src/Makefile:
+	@echo "Cloning raylib $(RAYLIB_WEB_VERSION) into $(RAYLIB_WEB_SRC) (WEB_AUTO_CLONE_RAYLIB := 0 to stop this)"
+	@mkdir -p $(dir $(RAYLIB_WEB_SRC))
+	git clone --depth 1 --branch $(RAYLIB_WEB_VERSION) https://github.com/raysan5/raylib.git $(RAYLIB_WEB_SRC)
+else
+$(RAYLIB_WEB_SRC)/src/Makefile:
+	@echo "raylib web sources not found at $(RAYLIB_WEB_SRC), and WEB_AUTO_CLONE_RAYLIB is 0"; \
+	 echo "Clone them yourself, or point RAYLIB_WEB_SRC at a checkout you have:"; \
+	 echo "  git clone --depth 1 --branch $(RAYLIB_WEB_VERSION) https://github.com/raysan5/raylib.git $(RAYLIB_WEB_SRC)"; \
+	 exit 1
+endif
+
+web-raylib: $(RAYLIB_WEB_SRC)/src/Makefile
 	$(WEB_CHECK_EMCC)
-	@test -f $(RAYLIB_WEB_SRC)/src/Makefile || { \
-	  echo "raylib web sources not found at $(RAYLIB_WEB_SRC)"; \
-	  echo "Clone them, e.g.: git clone --depth 1 --branch 5.5 https://github.com/raysan5/raylib.git $(RAYLIB_WEB_SRC)"; \
-	  exit 1; \
-	}
 	$(MAKE) -C $(RAYLIB_WEB_SRC)/src PLATFORM=PLATFORM_WEB RAYLIB_LIBTYPE=STATIC
 	@test -f $(RAYLIB_WEB_A) || { echo "expected $(RAYLIB_WEB_A)"; exit 1; }
 

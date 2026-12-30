@@ -84,7 +84,6 @@ struct PluginContext {
       singleton_host = &collection.createPermanentEntity();
     T &cmp = singleton_host->addComponent<T>(std::forward<Args>(args)...);
     collection.registerSingleton<T>(*singleton_host);
-    collection.merge_entity_arrays();
     systems.register_system(
         Stage::PreUpdate,
         std::make_unique<developer::EnforceSingleton<T>>());
