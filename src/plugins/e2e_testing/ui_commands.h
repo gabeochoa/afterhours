@@ -27,6 +27,7 @@
 #include <cstdlib>
 #include <format>
 #include <functional>
+#include <limits>
 #include <map>
 #include <string_view>
 #include <magic_enum/magic_enum.hpp>
@@ -1608,6 +1609,35 @@ inline bool parse_prop_assertion(const std::string &arg, std::string &prop,
   return true;
 }
 
+inline Color with_effective_opacity(const Entity &entity, Color color) {
+  const float opacity = ui::detail::compute_effective_opacity(entity);
+  return opacity < 1.0f ? colors::opacity_pct(color, opacity) : color;
+}
+inline std::string color_mismatch(const std::string &prop, Color want,
+                                  Color actual) {
+  return format_hex_color(want) == format_hex_color(actual)
+             ? ""
+             : std::format("{}={} but got {}", prop, format_hex_color(want),
+                           format_hex_color(actual));
+}
+
+inline bool parse_span_property(const std::string &prop, size_t &index,
+                                std::string_view &field) {
+  std::string_view rest = prop;
+  if (!rest.starts_with("span")) return false;
+  rest.remove_prefix(4);
+  const size_t digits = rest.find_first_not_of("0123456789");
+  if (digits == 0 || digits == std::string_view::npos ||
+      rest[digits] != '_')
+    return false;
+  const char *end = rest.data() + digits;
+  if (std::from_chars(rest.data(), end, index).ec ==
+      std::errc::result_out_of_range)
+    index = std::numeric_limits<size_t>::max();
+  field = rest.substr(digits + 1);
+  return field == "color" || field == "text";
+}
+
 // Check a single property assertion against an entity.
 // Returns empty string on match, error message on mismatch.
 inline std::string check_ui_property(const Entity &entity,
@@ -1678,16 +1708,50 @@ inline std::string check_ui_property(const Entity &entity,
           entity.get<ui::HasLabel>(), ui::imm::ThemeDefaults::get().get_theme());
     }
     // Match what rendering draws: the colour above is the pre-opacity value,
-    // and the fill / label paths scale alpha by the effective opacity (own
-    // HasOpacity times ancestors'). Hover is not applied: it needs the live
-    // pointer state and context theme, which this check cannot see.
-    const float opacity = ui::detail::compute_effective_opacity(entity);
-    if (opacity < 1.0f) actual = colors::opacity_pct(actual, opacity);
-    if (actual.r != want.r || actual.g != want.g || actual.b != want.b ||
-        actual.a != want.a)
-      return std::format("{}={} but got {}", prop, format_hex_color(want),
-                         format_hex_color(actual));
-    return "";
+    // scaled by effective opacity; hover not applied.
+    actual = with_effective_opacity(entity, actual);
+    return color_mismatch(prop, want, actual);
+  }
+  else if (prop == "spans" || prop.starts_with("span")) {
+    // Stored runs, before wrapping fragments.
+    static const std::vector<ui::TextSpan> no_spans;
+    const auto &spans =
+        entity.has<ui::HasLabel>() ? entity.get<ui::HasLabel>().spans : no_spans;
+    if (prop == "spans") {
+      long long want = 0;
+      const char *end = expected.data() + expected.size();
+      const auto parsed = std::from_chars(expected.data(), end, want);
+      // ec too: empty would pass as 0.
+      if (parsed.ec != std::errc() || parsed.ptr != end || want < 0)
+        return std::format("spans={} is not a non-negative whole number",
+                           expected);
+      if (want != static_cast<long long>(spans.size()))
+        return std::format("spans={} but got {}", want, spans.size());
+      return "";
+    }
+    size_t index = 0;
+    std::string_view field;
+    if (!parse_span_property(prop, index, field))
+      return std::format("unknown property '{}'", prop);
+    Color want;
+    if (field == "color" && !parse_hex_color(expected, want))
+      return std::format("{}={} is not a #rrggbb[aa] colour", prop, expected);
+    if (spans.empty())
+      return std::format("{}={} but element has no spans", prop, expected);
+    if (index >= spans.size())
+      return std::format(
+          "{}={} but span {} is out of range: element has {} span(s) "
+          "(indices 0..{})",
+          prop, expected, index, spans.size(), spans.size() - 1);
+    const ui::TextSpan &span = spans[index];
+    if (field == "text") {
+      if (span.text != expected)
+        return std::format("{}=\"{}\" but got \"{}\"", prop, expected,
+                           span.text);
+      return "";
+    }
+    const Color actual = with_effective_opacity(entity, span.color);
+    return color_mismatch(prop, want, actual);
   }
   else {
     return std::format("unknown property '{}'", prop);
