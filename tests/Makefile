@@ -259,6 +259,8 @@ ALL_TESTS := \
 	e2e_audio_volume_test \
 	e2e_audio_volume_disabled_test \
 	e2e_register_command_test \
+	plugin_e2e_commands_test \
+	plugin_e2e_commands_disabled_test \
 	e2e_screenshot_test \
 	e2e_expect_screenshot_test \
 	e2e_is_running_test \
@@ -544,6 +546,7 @@ RAYLIB_TESTS := \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
+	plugin_e2e_commands_test \
 	skeletal_test \
 	math3d_test \
 	drawing_helpers_3d_test \

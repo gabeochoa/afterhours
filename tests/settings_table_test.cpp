@@ -102,4 +102,36 @@ TEST(set_setting_rejects_unknown_and_bad_values) {
   CHECK(few.error_message == "expect_setting requires: <name> <value>");
 }
 
+// The PluginContext spelling: the fields and the object are the game's, but
+// the commands go in the collection's table, so a handler manager that is not
+// the game's -- E2EApp's -- finds them even when it was wired up first.
+TEST(setting_commands_through_the_plugin_table) {
+  EntityCollection collection;
+  EntityHelper::set_default_collection(&collection);
+  SystemManager game;
+  SystemManager handlers;
+  register_builtin_handlers(handlers);
+  register_unknown_handler(handlers);
+  register_cleanup(handlers);
+  GameSettings settings;
+  PluginContext ctx(game, collection);
+  register_setting_commands(ctx, kFields, settings);
+  const auto run = [&](std::string name, std::vector<std::string> args) {
+    collection.cleanup();
+    auto &cmd = collection.createEntity().addComponent<PendingE2ECommand>();
+    cmd.name = std::move(name);
+    cmd.args = std::move(args);
+    collection.merge_entity_arrays();
+    handlers.tick(EntityHelper::get_entities_for_mod(), 0.1f);
+    return &cmd;
+  };
+  CHECK(run("set_setting", {"volume", "0.25"})->succeeded());
+  CHECK(settings.volume == 0.25f);
+  CHECK(run("expect_setting", {"volume", "0.250"})->succeeded());
+  auto *unknown = run("set_setting", {"nope", "1"});
+  CHECK(!unknown->succeeded());
+  CHECK(unknown->error_message == "set_setting: unknown setting 'nope'");
+  EntityHelper::set_default_collection(nullptr);
+}
+
 int main() { return ui_test::run_registered_tests("settings_table_test"); }
