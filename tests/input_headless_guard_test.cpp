@@ -1,6 +1,8 @@
 // Real libraylib, no window; macOS survives most calls, focus doesn't.
 
 #define FMT_HEADER_ONLY
+#include "check.h"
+
 #include <afterhours/src/plugins/input_system.h>
 
 #include <cstdio>
@@ -8,16 +10,6 @@
 using namespace afterhours;
 namespace inj = afterhours::testing::input_injector;
 namespace test_input = afterhours::testing::test_input;
-
-static int checks_run = 0, checks_passed = 0;
-static void check(bool cond, const char *expr, int line) {
-  checks_run++;
-  if (cond)
-    checks_passed++;
-  else
-    fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-}
-#define CHECK(e) check((e), #e, __LINE__)
 
 enum Action { KeyAction = 1, PadButton = 2, PadAxis = 3, MouseMove = 4 };
 
@@ -125,11 +117,5 @@ int main() {
   test_input::detail::test_mode = false;
   test_input::reset_all();
 
-  printf("\n%d/%d checks passed\n", checks_passed, checks_run);
-  if (checks_passed != checks_run) {
-    printf("FAILURES: %d\n", checks_run - checks_passed);
-    return 1;
-  }
-  printf("All checks passed!\n");
-  return 0;
+  return report();
 }

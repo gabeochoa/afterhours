@@ -1,3 +1,5 @@
+#include "check.h"
+
 #include <afterhours/src/plugins/impostor_atlas.h>
 
 #include <cmath>
@@ -7,15 +9,6 @@
 
 using namespace afterhours::impostor_atlas;
 using afterhours::Vector3Type;
-
-static int checks = 0, failures = 0;
-static void check(bool cond, const std::string &what) {
-  ++checks;
-  if (!cond) {
-    ++failures;
-    std::printf("  FAIL: %s\n", what.c_str());
-  }
-}
 
 static float dot(Vector3Type a, Vector3Type b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 static float len(Vector3Type a) { return std::sqrt(dot(a, a)); }
@@ -116,7 +109,5 @@ int main() {
           "eye at centre stays finite");
   }
 
-  std::printf("impostor_atlas_test: %d/%d checks passed\n", checks - failures,
-              checks);
-  return failures == 0 ? 0 : 1;
+  return report();
 }

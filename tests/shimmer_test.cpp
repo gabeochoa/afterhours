@@ -1,5 +1,7 @@
 #define AFTER_HOURS_USE_NONE
 
+#include "check.h"
+
 #include <afterhours/src/plugins/ui/shimmer.h>
 
 #include <cmath>
@@ -7,18 +9,6 @@
 #include <string>
 
 using namespace afterhours;
-
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const std::string &what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    fprintf(stderr, "  FAIL: %s\n", what.c_str());
-  }
-}
 
 static float brightest_x(const presets::Shimmer &s, RectangleType r, float t) {
   int count = 0;
@@ -80,6 +70,5 @@ int main() {
   check(capture::calls().size() == 16, "draw_shimmer draws one rect per strip");
   capture::disable();
 
-  printf("%d/%d checks passed\n", checks_passed, checks_run);
-  return checks_passed == checks_run ? 0 : 1;
+  return report();
 }
