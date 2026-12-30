@@ -53,6 +53,22 @@ struct UICollectionHolder {
     return EntityHelper::resolve(handle);
   }
 
+  // Singletons may live in either map: context in UI, resolution in default.
+  template <typename T> static T *get_singleton_cmp() {
+    if (get().collection.has_singleton<T>())
+      return get().collection.get_singleton_cmp<T>();
+    return EntityHelper::has_singleton<T>()
+               ? EntityHelper::get_singleton_cmp<T>()
+               : nullptr;
+  }
+
+  template <typename T> static void register_singleton(Entity &entity) {
+    if (!get().collection.has_singleton<T>())
+      get().collection.registerSingleton<T>(entity);
+    if (!EntityHelper::has_singleton<T>())
+      EntityHelper::registerSingleton<T>(entity);
+  }
+
   UICollectionHolder(const UICollectionHolder &) = delete;
   UICollectionHolder &operator=(const UICollectionHolder &) = delete;
 
