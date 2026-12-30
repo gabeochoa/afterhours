@@ -20,6 +20,7 @@
 #include "../core/system_timing.h"
 #include "../logging.h"
 #include "../warn_once.h"
+#include "redaction.h"
 
 // execinfo.h/backtrace() only exist where the platform ships them. Web
 // (Emscripten) builds are clang and non-Windows, so they hit the old include
@@ -106,7 +107,9 @@ inline volatile std::sig_atomic_t &tail_written() {
   return count;
 }
 
-inline void tail_append(const char *level, const char *message) {
+inline void tail_append(const char *level, const char *raw_message) {
+  const std::string redacted = redaction::redact(raw_message);
+  const char *message = redacted.c_str();
   char *slot = tail_lines()[tail_written() % tail_line_count];
   std::size_t n = 0;
   for (const char *p = level; *p && n + 1 < tail_line_length; p++)

@@ -49,6 +49,16 @@ Search matches command lines, labels and categories using case-insensitive ASCII
 
 `picker.query`, `set_entries()`, and `result` support app control. `Style` provides search, row, selected-row and detail overrides. For custom rendering, include only `picker.h` and use `refresh()`, `count()`, `entry()`, `select()` / `move()` and `activate(console)`. WM's `command_picker` screen demonstrates counter, color, grid and zoom commands.
 
+## Secret redaction
+
+`redaction::redact` wholly masks URL userinfo, auth/cookie headers, quoted secret values, JWTs, and narrowed long tokens (paths, hashes, symbols survive). Log file, crash tail, and telemetry use it; console stays raw.
+
+```cpp
+auto safe = redaction::redact_command(args, out, err);
+```
+
+`redact_command` also treats a secret flag's next argument as secret and scrubs found secrets from output.
+
 ## Timing charts
 
 Include `src/plugins/charts.h` for backend-independent point bounds and nearest-sample lookup. Include `src/plugins/ui/line_chart.h` for `ui::imm::line_chart`.
