@@ -94,6 +94,12 @@ Calls serialize within a process, but there's no cross-process lock, so one proc
 
 `files::write_string_atomic` mirrors into `localStorage` under the full path; `read_bytes`, `read_string`, and `file_exists` consult it first, so settings round-trip with no game JavaScript. Default roots carry the game name; a custom root owns its uniqueness. Invalid UTF-8 goes base64 under a versioned prefix. localStorage is synchronous and a few megabytes an origin: settings and small saves, not screenshots. A refused write returns false.
 
+## Compression
+
+`compress_data(data)` / `decompress_data(data, max_output_bytes)` in `src/compression.h` write and read raw DEFLATE, the same bytes raylib's `CompressData` writes and reads, so either implementation can read the other's output. It doesn't link zlib or stb, which keeps the header usable on its own in every backend, including the Windows cross build where system zlib isn't there.
+
+Repetitive save data shrinks a lot, and data that won't compress falls back to stored blocks, so the output never grows past the input plus five bytes per 65535. The fixed Huffman tables give up some ratio against zlib at level 6, roughly a fifth on source text and much less on binary records that are mostly matches. Pass a real cap for anything a save file or a peer supplied, because the default only stops a decompression bomb from eating the machine. Old stored-block data still reads back, and so does zlib-wrapped input.
+
 ## Input binding persistence
 
 Include `src/plugins/input_binding_codec.h`. `encode` and `decode` handle one binding; `encode_bindings` and `decode_bindings` handle an ordered binding list. Decoding returns `std::nullopt` for malformed data, unsupported versions/tags, unknown key/button/axis codes, invalid modifiers or invalid directions.
