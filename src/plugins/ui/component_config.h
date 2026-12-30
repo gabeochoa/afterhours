@@ -1562,7 +1562,10 @@ struct ComponentConfig {
     if (overrides.font_weight != colors::FontWeight::Regular) {
       merged.font_weight = overrides.font_weight;
     }
-    if (overrides.has_font_override() || overrides.has_font_size_override()) {
+    // font_size_explicitly_set starts true, so it cannot say whether the
+    // caller chose a size; font_size_is_default can. A default override
+    // still wins over a default base (the global default may be in it).
+    if (!overrides.font_size_is_default || merged.font_size_is_default) {
       merged.font_size = overrides.font_size;
       merged.font_size_explicitly_set = overrides.font_size_explicitly_set;
       merged.font_size_is_default = overrides.font_size_is_default;
