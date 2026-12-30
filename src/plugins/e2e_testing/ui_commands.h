@@ -213,6 +213,10 @@ inline std::vector<std::string> strip_trailing_scope(
     const std::string &tok = cmd.args[end - 1];
     if (!tok.starts_with("under=") && !tok.starts_with("in=")) break;
     std::string value = tok.substr(tok.find('=') + 1);
+    if (value.empty()) {
+      error = "empty scope in '" + tok + "'; name one element of the subtree";
+      break;
+    }
     if (!scope_name.empty() && scope_name != value) {
       error = std::format(
           "duplicate scope '{}' and '{}'; name one element of the subtree",
@@ -234,6 +238,10 @@ inline std::vector<std::string> split_scope_props(
     const std::string &tok = cmd.args[i];
     if (tok.starts_with("under=") || tok.starts_with("in=")) {
       std::string value = tok.substr(tok.find('=') + 1);
+      if (value.empty()) {
+        error = "empty scope in '" + tok + "'; name one element of the subtree";
+        continue;
+      }
       if (!scope_name.empty() && scope_name != value) {
         error = std::format(
             "duplicate scope '{}' and '{}'; name one element of the subtree",
@@ -905,8 +913,15 @@ struct HandleExpectCheckboxCommand : System<PendingE2ECommand> {
     auto pos = strip_trailing_scope(cmd, 0, 2, scope_name, scope_err);
     if (!scope_err.empty()) { cmd.fail(scope_err); return; }
     if (pos.size() < 2) { cmd.fail("expect_checkbox requires name and state"); return; }
-    bool expected =
+    const bool expected =
         pos[1] == "true" || pos[1] == "checked" || pos[1] == "1";
+    if (!expected && pos[1] != "false" && pos[1] != "unchecked" &&
+        pos[1] != "0") {
+      cmd.fail(std::format("expect_checkbox: unknown state '{}', want "
+                           "checked/unchecked (true/false, 1/0)",
+                           pos[1]));
+      return;
+    }
     EntityID scope = -1;
     if (!scope_or_done(cmd, "expect_checkbox", scope_name, true, scope))
       return;

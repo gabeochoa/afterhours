@@ -701,7 +701,7 @@ struct HandleExpectTextCommand : System<PendingE2ECommand> {
                                float) override {
         if (cmd.is_consumed() ||
             (!cmd.is("expect_text") && !cmd.is("expect_text_fully_visible"))) return;
-        if (cmd.args.empty()) {
+        if (cmd.args.empty() || cmd.args[0].empty()) {
             cmd.fail(cmd.name + " requires argument");
             return;
         }
@@ -728,7 +728,7 @@ struct HandleExpectTextInsensitiveCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
         if (cmd.is_consumed() || !cmd.is("expect_text_i")) return;
-        if (cmd.args.empty()) {
+        if (cmd.args.empty() || cmd.args[0].empty()) {
             cmd.fail("expect_text_i requires argument");
             return;
         }
@@ -750,7 +750,7 @@ struct HandleExpectNoTextCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
         if (cmd.is_consumed() || !cmd.is("expect_no_text")) return;
-        if (cmd.args.empty()) {
+        if (cmd.args.empty() || cmd.args[0].empty()) {
             cmd.fail("expect_no_text requires argument");
             return;
         }

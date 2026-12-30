@@ -7,8 +7,10 @@
 #include "../../ecs.h"
 
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,10 +32,45 @@ template <typename T> T parse_string(const std::string &s) {
     return std::stof(s);
   else if constexpr (std::is_same_v<T, double>)
     return std::stod(s);
-  else if constexpr (std::is_same_v<T, bool>)
-    return s == "true" || s == "1" || s == "yes" || s == "on";
+  else if constexpr (std::is_same_v<T, bool>) {
+    if (s == "true" || s == "1" || s == "yes" || s == "on") return true;
+    if (s == "false" || s == "0" || s == "no" || s == "off") return false;
+    throw std::invalid_argument("not a bool: " + s);
+  }
   else
     static_assert(sizeof(T) == 0, "No built-in parser for T");
+}
+
+// Whole-token numbers for script assertions, where a prefix parse would
+// turn a typo into a plausible value. Non-finite floats don't count.
+inline std::optional<float> parse_strict_float(const std::string &text) {
+  try {
+    std::size_t used = 0;
+    const float value = std::stof(text, &used);
+    if (used != text.size() || !std::isfinite(value)) return std::nullopt;
+    return value;
+  } catch (...) {
+    return std::nullopt;
+  }
+}
+
+// Durations keep the trailing `s` the timeout header already accepts
+// (and the old prefix parses honoured), so `wait 2s` still means two.
+inline std::optional<float> parse_seconds(const std::string &text) {
+  if (!text.empty() && (text.back() == 's' || text.back() == 'S'))
+    return parse_strict_float(text.substr(0, text.size() - 1));
+  return parse_strict_float(text);
+}
+
+inline std::optional<int> parse_strict_int(const std::string &text) {
+  try {
+    std::size_t used = 0;
+    const int value = std::stoi(text, &used);
+    if (used != text.size()) return std::nullopt;
+    return value;
+  } catch (...) {
+    return std::nullopt;
+  }
 }
 
 inline std::chrono::steady_clock::time_point wall_deadline_after(float seconds) {

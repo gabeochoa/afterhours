@@ -5,6 +5,14 @@
 set -eu
 cd "$(dirname "$0")/.."
 core="src/plugins/ui/component_config.h src/plugins/ui/component_init.h src/plugins/ui/utilities.h src/plugins/ui/extension.h"
+# grep exits 2 on a missing file, which an if reads as "no match" -- a rename
+# would pass this check while scanning nothing.
+for f in $core src/plugins/ui/rendering.h; do
+  if [ ! -f "$f" ]; then
+    echo "ui boundary check cannot scan $f (missing); refusing a vacuous pass" >&2
+    exit 2
+  fi
+done
 if grep -n -E '#include.*(animation|ui_motion|motion_config)' $core; then
   echo "ui boundary violated: ui core includes animation" >&2
   exit 1
