@@ -98,7 +98,7 @@ struct HandleSetVolumeCommand : System<PendingE2ECommand> {
         }
         const std::string target = cmd.arg(0);
         const auto volume = cmd.maybe_arg_as<float>(1);
-        if (!volume) {
+        if (!volume || !std::isfinite(*volume)) {
             cmd.fail(std::format("set_volume: volume must be a number 0..1, "
                                  "got '{}'",
                                  cmd.arg(1)));
@@ -129,7 +129,7 @@ struct HandleExpectVolumeCommand : System<PendingE2ECommand> {
         }
         const std::string target = cmd.arg(0);
         const auto min_volume = cmd.maybe_arg_as<float>(1);
-        if (!min_volume) {
+        if (!min_volume || !std::isfinite(*min_volume)) {
             cmd.fail(std::format("expect_volume: min must be a number, got '{}'",
                                  cmd.arg(1)));
             return;
@@ -137,7 +137,7 @@ struct HandleExpectVolumeCommand : System<PendingE2ECommand> {
         float max_volume = *min_volume;
         if (cmd.args.size() >= 3) {
             const auto parsed = cmd.maybe_arg_as<float>(2);
-            if (!parsed) {
+            if (!parsed || !std::isfinite(*parsed)) {
                 cmd.fail(std::format(
                     "expect_volume: max must be a number, got '{}'", cmd.arg(2)));
                 return;
@@ -160,7 +160,7 @@ struct HandleExpectVolumeCommand : System<PendingE2ECommand> {
             }
             got = sound_system::get_bus_volume(target);
         }
-        if (got < *min_volume || got > max_volume) {
+        if (!(got >= *min_volume && got <= max_volume)) {
             cmd.fail(std::format("expect_volume: '{}' volume is {}, expected {}..{}",
                                  target, got, *min_volume, max_volume));
             return;

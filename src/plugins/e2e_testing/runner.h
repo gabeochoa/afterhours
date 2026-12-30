@@ -168,10 +168,8 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             const std::string outer = cmd.name;
             std::string seconds;
             iss >> seconds >> cmd.name;
-            try {
-                cmd.wait_until_seconds = std::stof(seconds);
-            } catch (...) {
-            }
+            if (const auto parsed = detail::parse_seconds(seconds))
+                cmd.wait_until_seconds = *parsed;
             if (outer == "wait_until_wall")
                 cmd.wall_seconds = cmd.wait_until_seconds;
             if (cmd.wait_until_seconds <= 0.f || cmd.name == "wait_until" ||
@@ -235,28 +233,37 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             cmd.args.push_back(h_str);
             cmd.wait_seconds = 1 * frame;
         } else if (cmd.name == "wait") {
-            float seconds = 1.0f;
-            std::istringstream(args.next()) >> seconds;
-            if (seconds <= 0) seconds = 1.0f;
-            cmd.args.push_back(std::to_string(seconds));
-            cmd.wait_seconds = seconds;
+            const std::string token = args.next();
+            const auto parsed = token.empty()
+                                    ? std::optional<float>(1.0f)
+                                    : detail::parse_seconds(token);
+            if (!parsed || *parsed < 0.f) {
+                args.error = "wait needs SECONDS >= 0";
+            } else {
+                cmd.args.push_back(std::to_string(*parsed));
+                cmd.wait_seconds = *parsed;
+            }
         } else if (cmd.name == "wait_wall") {
             const std::string seconds = args.next();
-            try {
-                cmd.wall_seconds = std::stof(seconds);
-            } catch (...) {
-            }
+            if (const auto parsed = detail::parse_seconds(seconds))
+                cmd.wall_seconds = *parsed;
             if (cmd.wall_seconds <= 0.f)
                 args.error = "wait_wall needs SECONDS > 0";
             cmd.args.push_back(seconds);
         } else if (cmd.name == "wait_frames") {
-            int frames = 1;
-            std::istringstream(args.next()) >> frames;
-            if (frames <= 0) frames = 1;
-            // Frames, not the seconds those frames would take at 60Hz. The
-            // host decides its own tick rate, and --time-scale changes dt, so
-            // a duration here made the count depend on both.
-            cmd.wait_ticks = frames;
+            const std::string token = args.next();
+            const auto parsed = token.empty()
+                                    ? std::optional<int>(1)
+                                    : detail::parse_strict_int(token);
+            if (!parsed || *parsed < 0) {
+                args.error = "wait_frames needs a frame count >= 0";
+            } else {
+                // Frames, not the seconds those frames would take at 60Hz.
+                // The host decides its own tick rate, and --time-scale
+                // changes dt, so a duration here made the count depend on
+                // both.
+                cmd.wait_ticks = *parsed;
+            }
         } else if (cmd.name == "validate") {
             const bool quoted = !args.empty() && iss.peek() == '"';
             const std::string rest = args.rest();
@@ -376,6 +383,10 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
         }
         cmd.parse_error =
             wait_until_error.empty() ? args.error : wait_until_error;
+        if (cmd.name == "__end_of_script" && cmd.parse_error.empty())
+            cmd.parse_error =
+                "'__end_of_script' is the runner's internal script separator "
+                "and cannot be used as a command";
         if (!cmd.parse_error.empty()) cmd.args.clear();
 
         cmds.push_back(cmd);
@@ -466,13 +477,13 @@ class E2ERunner {
             script_results_.push_back(result);
 
             auto script_cmds = parse_script(script_path);
-            for (auto &cmd : script_cmds) {
-                if (cmd.name == kScriptBoundary)
-                    log_error("{}:{}: '{}' is the runner's internal script "
-                              "separator and cannot be used as a command.",
-                              script_name, cmd.line_number, kScriptBoundary);
-                commands_.push_back(cmd);
+            if (script_cmds.empty()) {
+                ParsedCommand empty;
+                empty.name = script_name;
+                empty.parse_error = "has no commands or cannot be read";
+                script_cmds.push_back(empty);
             }
+            for (auto &cmd : script_cmds) commands_.push_back(cmd);
 
             // Close the script off. Scripts may also run `reset_test_state`
             // themselves; that resets input state without ending the script.
@@ -1076,7 +1087,8 @@ class E2ERunner {
         test_input::reset_all();
         key_release_detail::reset();
         while (index_ < commands_.size()) {
-            if (commands_[index_].name == kScriptBoundary) {
+            if (commands_[index_].name == kScriptBoundary &&
+                commands_[index_].parse_error.empty()) {
                 VisibleTextRegistry::instance().clear();
                 notify_reset_callbacks();
                 current_script_idx_++;

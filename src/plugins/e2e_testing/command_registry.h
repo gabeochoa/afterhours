@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -47,14 +48,15 @@ class CommandRegistry : public System<PendingE2ECommand> {
                       const std::string& label = "") {
         handlers_[name] = [name, g = std::move(getter), label](
                               PendingE2ECommand& cmd, float) {
-            if (!cmd.has_args(2)) {
+            const auto lo = cmd.maybe_arg_as<float>(0);
+            const auto hi = cmd.maybe_arg_as<float>(1);
+            if (!lo || !hi || !std::isfinite(*lo) || !std::isfinite(*hi) ||
+                *lo > *hi) {
                 cmd.fail("Usage: " + name + " MIN MAX");
                 return;
             }
-            float lo = cmd.arg_as<float>(0);
-            float hi = cmd.arg_as<float>(1);
             float v = g();
-            if (v < lo || v > hi) {
+            if (!(v >= *lo && v <= *hi)) {
                 std::string what = label.empty() ? name : label;
                 cmd.fail(what + " out of range");
                 return;
@@ -67,13 +69,15 @@ class CommandRegistry : public System<PendingE2ECommand> {
                      float default_tol = 0.05f) {
         handlers_[name] = [name, g = std::move(getter), default_tol](
                               PendingE2ECommand& cmd, float) {
-            if (!cmd.has_args(1)) {
+            const auto expected = cmd.maybe_arg_as<float>(0);
+            const auto tol = cmd.has_args(2) ? cmd.maybe_arg_as<float>(1)
+                                             : std::optional<float>(default_tol);
+            if (!expected || !tol || !std::isfinite(*expected) ||
+                !std::isfinite(*tol) || *tol < 0.f) {
                 cmd.fail("Usage: " + name + " EXPECTED [TOLERANCE]");
                 return;
             }
-            float expected = cmd.arg_as<float>(0);
-            float tol = cmd.has_args(2) ? cmd.arg_as<float>(1) : default_tol;
-            if (std::fabs(g() - expected) > tol) {
+            if (!(std::fabs(g() - *expected) <= *tol)) {
                 cmd.fail(name + " mismatch");
                 return;
             }

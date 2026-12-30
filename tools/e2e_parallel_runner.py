@@ -45,6 +45,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
+import math
 import os
 import re
 import shlex
@@ -91,7 +92,7 @@ def parse_headers(text: str) -> Headers:
             if key == "timeout":
                 seconds = value[:-1] if value.lower().endswith("s") else value
                 timeout = float(seconds)
-                if timeout <= 0:
+                if not math.isfinite(timeout) or timeout <= 0:
                     raise ValueError
                 headers.timeout = timeout
             elif key == "flags":
@@ -141,8 +142,12 @@ class Job:
         return self.script.stem
 
     @property
-    def batch(self) -> str:
-        return self.headers.batch or self.name
+    def batch(self) -> tuple[str, str]:
+        # No header means its own batch: keying that by script stem would
+        # serialize it with a same-named script or a `# batch: <stem>`.
+        if self.headers.batch:
+            return ("batch", self.headers.batch)
+        return ("job", str(self.index))
 
 
 @dataclass
@@ -355,7 +360,7 @@ class Runner:
         return result
 
     def run(self, jobs: list[Job]) -> list[Result]:
-        batches: dict[str, list[Job]] = {}
+        batches: dict[tuple[str, str], list[Job]] = {}
         for job in jobs:
             batches.setdefault(job.batch, []).append(job)
 

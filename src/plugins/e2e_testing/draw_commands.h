@@ -7,9 +7,11 @@
 // on any palette change, and silently measures the wrong element.
 #pragma once
 
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <format>
+#include <optional>
 #include <vector>
 #include <string>
 
@@ -31,11 +33,10 @@ inline bool parse_hex_color(const std::string &s, ColorType &out) {
   unsigned v[4] = {0, 0, 0, 255};
   for (size_t i = 0; i + 1 < s.size(); i += 2) {
     const std::string byte = s.substr(i + 1, 2);
-    try {
-      v[i / 2] = static_cast<unsigned>(std::stoul(byte, nullptr, 16));
-    } catch (...) {
+    if (!std::isxdigit(static_cast<unsigned char>(byte[0])) ||
+        !std::isxdigit(static_cast<unsigned char>(byte[1])))
       return false;
-    }
+    v[i / 2] = static_cast<unsigned>(std::stoul(byte, nullptr, 16));
   }
   out = ColorType{static_cast<unsigned char>(v[0]),
                   static_cast<unsigned char>(v[1]),
@@ -134,17 +135,24 @@ inline bool build_filter(PendingE2ECommand &cmd, Filter &f, Position &pos) {
       f.text = val;
       f.has_text = true;
     } else if (key == "min_count") {
-      pos.min_count = std::atoi(val.c_str());
-    } else if (key == "x") {
-      pos.has_x = true; pos.x = std::strtof(val.c_str(), nullptr);
-    } else if (key == "y") {
-      pos.has_y = true; pos.y = std::strtof(val.c_str(), nullptr);
-    } else if (key == "w") {
-      pos.has_w = true; pos.w = std::strtof(val.c_str(), nullptr);
-    } else if (key == "h") {
-      pos.has_h = true; pos.h = std::strtof(val.c_str(), nullptr);
-    } else if (key == "tol") {
-      pos.tol = std::strtof(val.c_str(), nullptr);
+      const auto count = detail::parse_strict_int(val);
+      if (!count || *count < 0) {
+        cmd.fail(std::format("bad min_count '{}', want a count >= 0", val));
+        return false;
+      }
+      pos.min_count = *count;
+    } else if (key == "x" || key == "y" || key == "w" || key == "h" ||
+               key == "tol") {
+      const auto value = detail::parse_strict_float(val);
+      if (!value || (key == "tol" && *value < 0.f)) {
+        cmd.fail(std::format("bad {} '{}', want a number", key, val));
+        return false;
+      }
+      if (key == "x") { pos.has_x = true; pos.x = *value; }
+      else if (key == "y") { pos.has_y = true; pos.y = *value; }
+      else if (key == "w") { pos.has_w = true; pos.w = *value; }
+      else if (key == "h") { pos.has_h = true; pos.h = *value; }
+      else pos.tol = *value;
     } else {
       cmd.fail(std::format(
           "unknown filter '{}', want color, text, min_count, x, y, w, h or tol",
@@ -193,7 +201,7 @@ struct HandleExpectDrawnCommand : System<PendingE2ECommand> {
     if (cmd.is_consumed() || !cmd.is("expect_drawn")) return;
     if (!cmd.has_args(1)) {
       cmd.fail("expect_drawn requires: <op> [color=#rrggbb] [text=..] "
-               "[min_count=N]");
+               "[min_count=N] [x=N y=N w=N h=N tol=N]");
       return;
     }
     Filter f;
@@ -203,7 +211,7 @@ struct HandleExpectDrawnCommand : System<PendingE2ECommand> {
 
     int found = 0;
     for (const auto &c : capture::calls())
-      if (f.matches(c))
+      if (f.matches(c) && (!pos.any() || pos.matches(c.rect)))
         found++;
 
     // Retry rather than fail: the frame carrying it may not have rendered yet.
@@ -219,7 +227,8 @@ struct HandleExpectNotDrawnCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("expect_not_drawn")) return;
     if (!cmd.has_args(1)) {
-      cmd.fail("expect_not_drawn requires: <op> [color=#rrggbb] [text=..]");
+      cmd.fail("expect_not_drawn requires: <op> [color=#rrggbb] [text=..] "
+               "[x=N y=N w=N h=N tol=N]");
       return;
     }
     Filter f;
@@ -235,7 +244,7 @@ struct HandleExpectNotDrawnCommand : System<PendingE2ECommand> {
     }
 
     for (const auto &c : capture::calls()) {
-      if (!f.matches(c)) continue;
+      if (!f.matches(c) || (pos.any() && !pos.matches(c.rect))) continue;
       cmd.fail(std::format("expected NOT drawn but found {}: {}", f.describe(),
                            summarize()));
       return;

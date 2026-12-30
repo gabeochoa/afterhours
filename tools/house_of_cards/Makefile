@@ -41,9 +41,12 @@ check: all
 	@mkdir -p $(CARDS)
 	@for m in $(MODELS); do \
 	  n=$$(basename $${m%.*}); \
-	  $(OUT)/hoc_bake $$m $(CARDS)/$$n >/dev/null && \
-	  $(OUT)/hoc_compare $$m $(CARDS)/$$n --strip $(CARDS)/$${n}_strip.png \
-	    --diff $(CARDS)/$${n}_diff.png | tail -n +2 || exit 1; \
+	  $(OUT)/hoc_bake $$m $(CARDS)/$$n >/dev/null || exit 1; \
+	  scores=$$($(OUT)/hoc_compare $$m $(CARDS)/$$n \
+	    --strip $(CARDS)/$${n}_strip.png \
+	    --diff $(CARDS)/$${n}_diff.png); compare_rc=$$?; \
+	  printf '%s\n' "$$scores" | tail -n +2; \
+	  [ $$compare_rc -eq 0 ] || exit 1; \
 	done
 
 clean:
