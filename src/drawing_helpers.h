@@ -167,22 +167,27 @@ struct GradientPolygon {
 // border around it agree about where the corner is. A sharp corner
 // contributes its one point and a rounded one its arc; the straight edges
 // are just the chords between consecutive corners.
-inline GradientPolygon rounded_gradient_polygon(RectangleType rect,
-                                                float roundness, int segments,
-                                                std::bitset<4> corners) {
+inline GradientPolygon rounded_gradient_polygon(
+    RectangleType rect, float roundness, int segments, std::bitset<4> corners,
+    std::bitset<4> chamfer = {}, float chamfer_roundness = -1.f) {
   const float shorter = std::min(rect.width, rect.height);
-  const float radius =
-      (roundness > 0.f ? std::min(roundness, 1.f) : 0.f) * shorter * 0.5f;
+  const auto radius_for = [&](float fraction) {
+    return (fraction > 0.f ? std::min(fraction, 1.f) : 0.f) * shorter * 0.5f;
+  };
+  const float radius = radius_for(roundness);
+  const float cut_radius =
+      radius_for(chamfer_roundness < 0.f ? roundness : chamfer_roundness);
   const int steps = std::clamp(segments <= 0 ? 8 : segments, 4, 64);
   const std::array<int, 4> bits{2, 0, 1, 3}; // TR, BR, BL, TL
   GradientPolygon polygon;
   for (int corner = 0; corner < 4; ++corner) {
-    const float r = corners.test(bits[corner]) ? radius : 0.f;
+    const bool cut = chamfer.test(bits[corner]);
+    const float r = cut ? cut_radius : corners.test(bits[corner]) ? radius : 0.f;
     const bool right = corner < 2;
     const bool bottom = corner == 1 || corner == 2;
     const Vector2Type center{rect.x + (right ? rect.width - r : r),
                              rect.y + (bottom ? rect.height - r : r)};
-    const int count = r > 0.f ? steps : 1;
+    const int count = r > 0.f && !cut ? steps : 1;
     for (int step = 0; step <= count; ++step) {
       const float angle = (static_cast<float>(corner - 1) +
                            static_cast<float>(step) / count) *
@@ -233,7 +238,9 @@ inline GradientPolygon clip_gradient_slab(const GradientPolygon &polygon,
 inline void draw_rounded_gradient_stops(RectangleType rect, float roundness,
                                         int segments, std::bitset<4> corners,
                                         std::span<const GradientStop> stops,
-                                        bool horizontal) {
+                                        bool horizontal,
+                                        std::bitset<4> chamfer = {},
+                                        float chamfer_roundness = -1.f) {
   if (stops.size() < 2)
     return;
   if (capture::enabled()) {
@@ -255,7 +262,8 @@ inline void draw_rounded_gradient_stops(RectangleType rect, float roundness,
   if (!(rect.width > 0.f) || !(rect.height > 0.f))
     return;
   const GradientPolygon polygon =
-      rounded_gradient_polygon(rect, roundness, segments, corners);
+      rounded_gradient_polygon(rect, roundness, segments, corners, chamfer,
+                               chamfer_roundness);
   if (polygon.count < 3)
     return;
   const float origin = horizontal ? rect.x : rect.y;
@@ -307,10 +315,13 @@ inline void draw_rectangle_rounded_gradient(const RectangleType rect,
                                             const int segments,
                                             const std::bitset<4> corners,
                                             std::span<const GradientStop> stops,
-                                            const bool horizontal = true) {
+                                            const bool horizontal = true,
+                                            const std::bitset<4> chamfer = {},
+                                            const float chamfer_roundness = -1.f) {
   const std::vector<GradientStop> normalized = normalized_gradient_stops(stops);
   detail::draw_rounded_gradient_stops(rect, roundness, segments, corners,
-                                      normalized, horizontal);
+                                      normalized, horizontal, chamfer,
+                                      chamfer_roundness);
 }
 
 inline void draw_rectangle_rounded_gradient(const RectangleType rect,
@@ -318,11 +329,14 @@ inline void draw_rectangle_rounded_gradient(const RectangleType rect,
                                             const int segments,
                                             const std::bitset<4> corners,
                                             const Color from, const Color to,
-                                            const bool horizontal = true) {
+                                            const bool horizontal = true,
+                                            const std::bitset<4> chamfer = {},
+                                            const float chamfer_roundness = -1.f) {
   const std::array<GradientStop, 2> stops{GradientStop{0.f, from},
                                           GradientStop{1.f, to}};
   detail::draw_rounded_gradient_stops(rect, roundness, segments, corners,
-                                      stops, horizontal);
+                                      stops, horizontal, chamfer,
+                                      chamfer_roundness);
 }
 
 // ---------------------------------------------------------------------------

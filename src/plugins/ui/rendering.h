@@ -317,8 +317,10 @@ struct FocusRing {
   Color contrast;          // hairline edge drawn just outside AND just inside
   float thickness = 0.f;
   float roundness = 0.f;
+  float chamfer_roundness = 0.f;
   int segments = 8;
   std::bitset<4> corners;
+  std::bitset<4> chamfer;
   bool contrast_edges = true;
 
   // Outward expansion `t` of the main ring.
@@ -342,13 +344,15 @@ struct FocusRing {
   // inner ones -- the bracket marks hanging off each corner. Offsetting a
   // rounded rect outward by t keeps concentric corners only if the radius grows
   // by exactly t, so convert back to the fraction that yields r0 + t here.
+  [[nodiscard]] CornerRoundness roundnesses_at(float t) const {
+    return offset_corner_roundness(rect, roundness, expanded(t), t,
+                                   chamfer_roundness);
+  }
   [[nodiscard]] float roundness_at(float t) const {
-    const RectangleType r = expanded(t);
-    const float shorter = std::min(r.width, r.height);
-    if (shorter <= 0.f)
-      return 0.f;
-    const float r0 = roundness * 0.5f * std::min(rect.width, rect.height);
-    return std::clamp(2.f * std::max(0.f, r0 + t) / shorter, 0.f, 1.f);
+    return roundnesses_at(t).arc;
+  }
+  [[nodiscard]] float chamfer_roundness_at(float t) const {
+    return roundnesses_at(t).chamfer;
   }
 };
 
@@ -383,6 +387,8 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
   const bool custom = entity.has<HasRoundedCorners>();
   ring.corners = custom ? entity.get<HasRoundedCorners>().rounded_corners
                         : std::bitset<4>().reset();
+  ring.chamfer = custom ? entity.get<HasRoundedCorners>().chamfer_corners
+                        : std::bitset<4>().reset();
   if (custom) {
     const auto &corners = entity.get<HasRoundedCorners>();
     const auto rect = cmp.rect();
@@ -392,7 +398,14 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
                                 std::max(0.f, (std::min(rect.width, rect.height) - 1.f) * .5f));
     const float scale = entity.has<HasUIModifiers>() ? entity.get<HasUIModifiers>().scale : 1.f;
     const float shorter = std::min(ring.rect.width, ring.rect.height);
-    ring.roundness = shorter > 0.f ? std::clamp(2.f * std::max(0.f, radius - inset) * scale / shorter, 0.f, 1.f) : 0.f;
+    const auto fraction = [&](float r) {
+      return shorter > 0.f
+                 ? std::clamp(2.f * std::max(0.f, r) * scale / shorter, 0.f, 1.f)
+                 : 0.f;
+    };
+    ring.roundness = fraction(radius - inset);
+    ring.chamfer_roundness =
+        fraction(radius - (2.f - std::sqrt(2.f)) * inset);
   }
   ring.segments =
       custom ? entity.get<HasRoundedCorners>().segments : context.theme.segments;
@@ -484,13 +497,16 @@ inline void draw_focus_paint(const FocusPaint &paint) {
   push_rotation(paint.rotation_pivot.x, paint.rotation_pivot.y, paint.rotation);
   if (ring.contrast_edges)
     draw_rectangle_rounded_lines(ring.outer_contrast(), ring.roundness_at(ring.thickness),
-                                 ring.segments, ring.contrast, ring.corners);
+                                 ring.segments, ring.contrast, ring.corners, ring.chamfer,
+                                 ring.chamfer_roundness_at(ring.thickness));
   if (ring.contrast_edges && ring.rect.width > 2.f && ring.rect.height > 2.f)
     draw_rectangle_rounded_lines(ring.inner_contrast(), ring.roundness_at(-1.f),
-                                 ring.segments, ring.contrast, ring.corners);
+                                 ring.segments, ring.contrast, ring.corners, ring.chamfer,
+                                 ring.chamfer_roundness_at(-1.f));
   for (float t = 0; t < ring.thickness; t += 1.f)
     draw_rectangle_rounded_lines(ring.expanded(t), ring.roundness_at(t),
-                                 ring.segments, ring.color, ring.corners);
+                                 ring.segments, ring.color, ring.corners, ring.chamfer,
+                                 ring.chamfer_roundness_at(t));
   pop_rotation();
   if (paint.clip) end_scissor_mode();
 }
@@ -507,15 +523,18 @@ inline void collect_focus_paint(RenderCommandBuffer &buffer, const FocusPaint &p
     buffer.add_rounded_rectangle_outline(ring.outer_contrast(), ring.contrast,
         ring.roundness_at(ring.thickness), ring.segments, ring.corners,
         paint.layer, paint.entity_id, 0.f, paint.rotation,
-        paint.rotation_pivot.x, paint.rotation_pivot.y);
+        paint.rotation_pivot.x, paint.rotation_pivot.y, ring.chamfer,
+        ring.chamfer_roundness_at(ring.thickness));
   if (ring.contrast_edges && ring.rect.width > 2.f && ring.rect.height > 2.f)
     buffer.add_rounded_rectangle_outline(ring.inner_contrast(), ring.contrast,
         ring.roundness_at(-1.f), ring.segments, ring.corners,
         paint.layer, paint.entity_id, 0.f, paint.rotation,
-        paint.rotation_pivot.x, paint.rotation_pivot.y);
+        paint.rotation_pivot.x, paint.rotation_pivot.y, ring.chamfer,
+        ring.chamfer_roundness_at(-1.f));
   buffer.add_rounded_rectangle_outline(ring.rect, ring.color, ring.roundness,
       ring.segments, ring.corners, paint.layer, paint.entity_id, ring.thickness, paint.rotation,
-      paint.rotation_pivot.x, paint.rotation_pivot.y);
+      paint.rotation_pivot.x, paint.rotation_pivot.y, ring.chamfer,
+      ring.chamfer_roundness);
   if (paint.clip) buffer.add_scissor_end(paint.layer, paint.entity_id);
 }
 
@@ -1929,7 +1948,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
   void render_shadow(const Entity &entity, RectangleType draw_rect,
                      const std::bitset<4> &corner_settings,
                      float effective_opacity, float roundness = 0.5f,
-                     int segments = 8) {
+                     int segments = 8,
+                     const std::bitset<4> &chamfer = std::bitset<4>().reset()) {
     if (!entity.has<HasShadow>())
       return;
 
@@ -1945,9 +1965,9 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       RectangleType shadow_rect = {draw_rect.x + shadow.offset_x,
                                    draw_rect.y + shadow.offset_y,
                                    draw_rect.width, draw_rect.height};
-      if (corner_settings.any()) {
+      if ((corner_settings | chamfer).any()) {
         draw_rectangle_rounded(shadow_rect, roundness, segments, shadow_color,
-                               corner_settings);
+                               corner_settings, chamfer);
       } else {
         draw_rectangle(shadow_rect, shadow_color);
       }
@@ -1972,9 +1992,11 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
             static_cast<float>(shadow_color.a) * alpha_factor *
             (1.0f / static_cast<float>(layers)));
 
-        if (corner_settings.any()) {
-          draw_rectangle_rounded(shadow_rect, roundness, segments, layer_color,
-                                 corner_settings);
+        if ((corner_settings | chamfer).any()) {
+          const auto rn = offset_corner_roundness(draw_rect, roundness,
+                                                  shadow_rect, spread * .5f);
+          draw_rectangle_rounded(shadow_rect, rn.arc, segments, layer_color,
+                                 corner_settings, chamfer, rn.chamfer);
         } else {
           draw_rectangle(shadow_rect, layer_color);
         }
@@ -1986,15 +2008,20 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
   void render_glow(const Entity &entity, RectangleType draw_rect,
                    const std::bitset<4> &corner_settings,
                    float effective_opacity, float roundness = 0.5f,
-                   int segments = 8) {
+                   int segments = 8,
+                   const std::bitset<4> &chamfer = std::bitset<4>().reset()) {
     if (!entity.has<HasGlow>())
       return;
     for_each_glow_layer(entity.get<HasGlow>().glow, draw_rect,
                         effective_opacity,
                         [&](RectangleType rect, Color layer) {
-                          if (corner_settings.any()) {
-                            draw_rectangle_rounded(rect, roundness, segments,
-                                                   layer, corner_settings);
+                          if ((corner_settings | chamfer).any()) {
+                            const auto rn = offset_corner_roundness(
+                                draw_rect, roundness, rect,
+                                (rect.width - draw_rect.width) * .5f);
+                            draw_rectangle_rounded(rect, rn.arc, segments,
+                                                   layer, corner_settings,
+                                                   chamfer, rn.chamfer);
                           } else {
                             draw_rectangle(rect, layer);
                           }
@@ -2140,6 +2167,9 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     auto corner_settings = entity.has<HasRoundedCorners>()
                                ? entity.get<HasRoundedCorners>().get()
                                : std::bitset<4>().reset();
+    auto chamfer_settings = entity.has<HasRoundedCorners>()
+                                ? entity.get<HasRoundedCorners>().chamfer_corners
+                                : std::bitset<4>().reset();
     float roundness =
         entity.has<HasRoundedCorners>()
             ? resolve_roundness(entity.get<HasRoundedCorners>().radius_px,
@@ -2156,9 +2186,9 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
     // Draw shadow first (behind the element)
     render_shadow(entity, draw_rect, corner_settings, effective_opacity,
-                  roundness, segments);
+                  roundness, segments, chamfer_settings);
     render_glow(entity, draw_rect, corner_settings, effective_opacity,
-                roundness, segments);
+                roundness, segments, chamfer_settings);
 
     // Custom draw (behind): drawn before the widget's own fill.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().bg)
@@ -2176,11 +2206,11 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       if (fill->inner_stops.empty())
         draw_rectangle_rounded_gradient(rect, roundness, segments,
                                         corner_settings, fill->from, fill->to,
-                                        fill->horizontal);
+                                        fill->horizontal, chamfer_settings);
       else
         draw_rectangle_rounded_gradient(rect, roundness, segments,
                                         corner_settings, fill->stops(),
-                                        fill->horizontal);
+                                        fill->horizontal, chamfer_settings);
     }
     if (entity.has<HasColor>() && !entity.has<HasGradient>()) {
       Color col = entity.template get<HasColor>().color();
@@ -2199,7 +2229,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
       if (col.a > 0) {
         draw_rectangle_rounded(detail::fill_rect_for(entity, draw_rect),
-                               roundness, segments, col, corner_settings);
+                               roundness, segments, col, corner_settings,
+                               chamfer_settings);
       }
     }
 
@@ -2247,10 +2278,10 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
               draw_rectangle(RectangleType{sx, sy + pos, sw, seg}, c);
           }
         };
-        if (auto stroke = detail::border_stroke(border, roundness, corner_settings)) {
+        if (auto stroke = detail::border_stroke(border, roundness, corner_settings | chamfer_settings)) {
           const auto &[edge, side] = *stroke;
           draw_uniform_border(draw_rect, roundness, segments, corner_settings,
-                              side.thickness.value, colors::opacity_pct(side.color, effective_opacity), edge);
+                              side.thickness.value, colors::opacity_pct(side.color, effective_opacity), edge, chamfer_settings);
         } else {
           // Per-side (and uniform-dotted) border rendering
           float x = draw_rect.x, y = draw_rect.y;
@@ -2707,7 +2738,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                       const std::bitset<4> &corner_settings,
                       float effective_opacity, int layer,
                       float roundness = 0.5f, int segments = 8,
-                      float rotation = 0.f, Vector2Type rot_center = {}) {
+                      float rotation = 0.f, Vector2Type rot_center = {},
+                      const std::bitset<4> &chamfer = std::bitset<4>().reset()) {
     if (!entity.has<HasShadow>())
       return;
 
@@ -2722,11 +2754,11 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       RectangleType shadow_rect = {draw_rect.x + shadow.offset_x,
                                    draw_rect.y + shadow.offset_y,
                                    draw_rect.width, draw_rect.height};
-      if (corner_settings.any()) {
+      if ((corner_settings | chamfer).any()) {
         buffer.add_rounded_rectangle(shadow_rect, shadow_color, roundness,
                                      segments, corner_settings, layer,
                                      entity.id, rotation, rot_center.x,
-                                     rot_center.y);
+                                     rot_center.y, chamfer);
       } else {
         buffer.add_rectangle(shadow_rect, shadow_color, layer, entity.id,
                              rotation, rot_center.x, rot_center.y);
@@ -2751,11 +2783,13 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             static_cast<float>(shadow_color.a) * alpha_factor *
             (1.0f / static_cast<float>(layers)));
 
-        if (corner_settings.any()) {
-          buffer.add_rounded_rectangle(shadow_rect, layer_color, roundness,
+        if ((corner_settings | chamfer).any()) {
+          const auto rn = offset_corner_roundness(draw_rect, roundness,
+                                                  shadow_rect, spread * .5f);
+          buffer.add_rounded_rectangle(shadow_rect, layer_color, rn.arc,
                                        segments, corner_settings, layer,
                                        entity.id, rotation, rot_center.x,
-                                       rot_center.y);
+                                       rot_center.y, chamfer, rn.chamfer);
         } else {
           buffer.add_rectangle(shadow_rect, layer_color, layer, entity.id,
                                rotation, rot_center.x, rot_center.y);
@@ -2769,17 +2803,21 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                     const std::bitset<4> &corner_settings,
                     float effective_opacity, int layer,
                     float roundness = 0.5f, int segments = 8,
-                    float rotation = 0.f, Vector2Type rot_center = {}) {
+                    float rotation = 0.f, Vector2Type rot_center = {},
+                    const std::bitset<4> &chamfer = std::bitset<4>().reset()) {
     if (!entity.has<HasGlow>())
       return;
     for_each_glow_layer(entity.get<HasGlow>().glow, draw_rect,
                         effective_opacity,
                         [&](RectangleType rect, Color lc) {
-                          if (corner_settings.any()) {
+                          if ((corner_settings | chamfer).any()) {
+                            const auto rn = offset_corner_roundness(
+                                draw_rect, roundness, rect,
+                                (rect.width - draw_rect.width) * .5f);
                             buffer.add_rounded_rectangle(
-                                rect, lc, roundness, segments, corner_settings,
+                                rect, lc, rn.arc, segments, corner_settings,
                                 layer, entity.id, rotation, rot_center.x,
-                                rot_center.y);
+                                rot_center.y, chamfer, rn.chamfer);
                           } else {
                             buffer.add_rectangle(rect, lc, layer, entity.id,
                                                  rotation, rot_center.x,
@@ -2941,6 +2979,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     auto corner_settings = entity.has<HasRoundedCorners>()
                                ? entity.get<HasRoundedCorners>().get()
                                : std::bitset<4>().reset();
+    auto chamfer_settings = entity.has<HasRoundedCorners>()
+                                ? entity.get<HasRoundedCorners>().chamfer_corners
+                                : std::bitset<4>().reset();
     float roundness =
         entity.has<HasRoundedCorners>()
             ? resolve_roundness(entity.get<HasRoundedCorners>().radius_px,
@@ -2953,10 +2994,10 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // Shadow first
     collect_shadow(buffer, entity, draw_rect, corner_settings,
                    effective_opacity, layer, roundness, segments, rotation,
-                   world.rot_center);
+                   world.rot_center, chamfer_settings);
     collect_glow(buffer, entity, draw_rect, corner_settings,
                  effective_opacity, layer, roundness, segments, rotation,
-                 world.rot_center);
+                 world.rot_center, chamfer_settings);
 
     // Custom draw (behind): enqueued before the fill so it renders under the
     // widget; the fn pointer is stable on the HasOnDraw component for the frame.
@@ -2975,7 +3016,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           detail::fill_rect_for(entity, draw_rect), fill->from, fill->to,
           fill->horizontal, layer, entity.id, rotation, world_center_x,
           world_center_y, roundness, segments, corner_settings,
-          fill->inner_stops);
+          fill->inner_stops, chamfer_settings);
 
     // Background color
     if (entity.has<HasColor>() && !entity.has<HasGradient>()) {
@@ -2997,7 +3038,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         buffer.add_rounded_rectangle(
             detail::fill_rect_for(entity, draw_rect), col, roundness, segments,
             corner_settings, layer, entity.id, rotation, world_center_x,
-            world_center_y);
+            world_center_y, chamfer_settings);
       }
     }
 
@@ -3056,11 +3097,11 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                          world_center_y);
           }
         };
-        if (auto stroke = detail::border_stroke(border, roundness, corner_settings)) {
+        if (auto stroke = detail::border_stroke(border, roundness, corner_settings | chamfer_settings)) {
           const auto &[edge, side] = *stroke;
           buffer.add_border(draw_rect, colors::opacity_pct(side.color, effective_opacity), roundness,
                             segments, corner_settings, side.thickness.value, layer, entity.id, edge,
-                            rotation, world_center_x, world_center_y);
+                            rotation, world_center_x, world_center_y, chamfer_settings);
         } else {
           // Per-side (and uniform-dotted) border rendering (filled rectangles)
           float x = draw_rect.x, y = draw_rect.y;

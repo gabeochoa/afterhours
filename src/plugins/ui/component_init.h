@@ -568,13 +568,22 @@ inline void apply_nine_slice(Entity &entity, const ComponentConfig &config) {
 // set — see apply_restyle().
 inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                           const ComponentConfig &config, bool overlay = false) {
-  if (config.rounded_corners.has_value()) {
+  if (config.rounded_corners.has_value() ||
+      config.chamfer_corners.has_value()) {
     // An empty mask is a setting, not an absence: disable_rounded_corners()
     // on a widget that was rounded last frame, or in a restyle, has to take
     // the corners away rather than leave the old component painting them.
-    if (config.rounded_corners.value().any()) {
+    const auto *old = entity.has<HasRoundedCorners>()
+                          ? &entity.get<HasRoundedCorners>()
+                          : nullptr;
+    const std::bitset<4> rounded = config.rounded_corners.value_or(
+        old ? old->rounded_corners : std::bitset<4>());
+    const std::bitset<4> chamfer = config.chamfer_corners.value_or(
+        old ? old->chamfer_corners : std::bitset<4>());
+    if (rounded.any() || chamfer.any()) {
       entity.addComponentIfMissing<HasRoundedCorners>()
-          .set(config.rounded_corners.value())
+          .set(rounded)
+          .set_chamfer(chamfer)
           .set_roundness(config.roundness.value_or(0.5f))
           .set_radius_px(config.corner_radius)
           .set_segments(config.segments.value_or(8));

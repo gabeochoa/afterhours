@@ -1,10 +1,10 @@
-
 #pragma once
 
 #include <cstdlib>
 #include <functional>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "../../developer.h"
 #include "../../warn_once.h"
