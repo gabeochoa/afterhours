@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -114,6 +115,30 @@ inline bool is_valid_utf8(std::string_view text) {
       return false;
   }
   return true;
+}
+
+// One codepoint at i; invalid or truncated input reads as U+FFFD.
+inline uint32_t decode_codepoint(std::string_view text, size_t i) {
+  if (i >= text.size())
+    return 0xFFFD;
+  bool valid = false;
+  text_units_detail::utf8_unit_length(text, i, valid);
+  return valid ? text_units_detail::decode(text, i) : 0xFFFD;
+}
+
+// Every codepoint, or nothing when any sequence is invalid.
+inline std::optional<std::vector<uint32_t>> decode_utf8(std::string_view text) {
+  std::vector<uint32_t> out;
+  for (size_t i = 0; i < text.size();) {
+    bool valid = false;
+    const size_t n = text_units_detail::utf8_unit_length(text, i, valid);
+    if (!valid)
+      return std::nullopt;
+    size_t at = i;
+    out.push_back(text_units_detail::decode(text, at));
+    i += n;
+  }
+  return out;
 }
 
 // Invalid sequences become U+FFFD (maximal subpart); valid passes through.
