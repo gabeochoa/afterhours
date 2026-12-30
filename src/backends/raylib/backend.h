@@ -13,6 +13,7 @@
 #include "../../graphics_common.h"
 #include "../../window_events.h"
 #include "font_helper.h"
+#include "texture_mode.h"
 #include "headless.h"
 #include "windowed.h"
 
@@ -586,8 +587,19 @@ struct RaylibPlatformAPI {
     }
     return raylib::GetScreenHeight();
   }
-  static float get_frame_time() { return raylib::GetFrameTime(); }
-  static float get_fps() { return static_cast<float>(raylib::GetFPS()); }
+  static float get_frame_time() {
+    // No window: raylib's frame timer never ticks headless.
+    if (raylib_backend::raylib_is_headless())
+      return raylib_backend::raylib_get_delta_time();
+    return raylib::GetFrameTime();
+  }
+  static float get_fps() {
+    if (raylib_backend::raylib_is_headless()) {
+      const float dt = get_frame_time();
+      return dt > 0.f ? 1.f / dt : 0.f;
+    }
+    return static_cast<float>(raylib::GetFPS());
+  }
   static double get_time() {
     if (raylib_backend::raylib_is_headless())
       return raylib_backend::raylib_simulated_time();
@@ -743,7 +755,9 @@ struct RaylibPlatformAPI {
       detail::note_run_window_size(raylib::GetScreenWidth(),
                                    raylib::GetScreenHeight());
     }
-    detail::note_run_dt(headless ? get_delta_time() : raylib::GetFrameTime());
+    detail::begin_run_frame(
+        headless ? raylib_backend::raylib_get_delta_time() : 0.f,
+        headless ? -1.0 : raylib::GetTime());
 
     graphics::begin_frame();
     if (cfg.frame)
@@ -764,6 +778,8 @@ struct RaylibPlatformAPI {
       // EndDrawing would wait on vsync a hidden window never gets.
       raylib::PollInputEvents();
       state.skipped_swaps++;
+      if (raylib::IsWindowMinimized())
+        raylib::WaitTime(detail::run_frame_wait(cfg.target_fps, raylib::GetTime()));
     } else if (!headless) {
       raylib::BeginDrawing();
       raylib::ClearBackground(raylib::BLACK);

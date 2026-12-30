@@ -3,9 +3,13 @@
 #include "config.h"
 #include "frame_loop.h"
 #include "mouse_edges.h"
+#include "window_helpers.h"
 #include <algorithm>
 #include <cmath>
+#include <version>
+#if defined(__cpp_lib_format) && !defined(AFTER_HOURS_LEAN_LOGGING)
 #include <format>
+#endif
 #include <concepts>
 #include <cstdint>
 #include <filesystem>
@@ -390,8 +394,8 @@ struct RunConfig {
     return cfg;
   }
 
-  float step_dt(float wall_dt, float time_scale = 1.f) const {
-    return fixed_dt > 0.f ? fixed_dt : wall_dt * time_scale;
+  float step_dt(float wall_dt, float scale = 1.f) const {
+    return fixed_dt > 0.f ? fixed_dt : wall_dt * scale;
   }
   int step_count() const {
     return fixed_dt > 0.f && sim_steps > 0 ? sim_steps : 1;
@@ -427,16 +431,13 @@ inline PresentedFrame presented_frame(int canvas_w, int canvas_h, int window_w,
   pf.dest_h = static_cast<float>(window_h);
   if (canvas_w <= 0 || canvas_h <= 0 || window_w <= 0 || window_h <= 0)
     return pf;
-  int dest_w = window_w;
-  int dest_h = static_cast<int>(
-      std::round(static_cast<double>(dest_w) * canvas_h / canvas_w));
-  if (dest_h > window_h) {
-    dest_h = window_h;
-    dest_w = static_cast<int>(
-        std::round(static_cast<double>(dest_h) * canvas_w / canvas_h));
-  }
-  pf.dest_x = static_cast<float>((window_w - dest_w) / 2);
-  pf.dest_y = static_cast<float>((window_h - dest_h) / 2);
+  // The same fit window_manager maps the mouse through.
+  const auto [dest_w, dest_h] =
+      letterbox_content_size(canvas_w, canvas_h, window_w, window_h);
+  const auto [dest_x, dest_y] = window_centre_position(
+      0, 0, window_w, window_h, dest_w, dest_h);
+  pf.dest_x = static_cast<float>(dest_x);
+  pf.dest_y = static_cast<float>(dest_y);
   pf.dest_w = static_cast<float>(dest_w);
   pf.dest_h = static_cast<float>(dest_h);
   pf.scale = dest_w > 0 ? static_cast<float>(canvas_w) / dest_w : 1.f;
@@ -458,6 +459,7 @@ struct RunState {
   int screenshots = 0;
   int screenshots_failed = 0;
   bool fps_overlay = false;
+  float frame_dt = 0.f; // what the callback is handed; 0 on the first frame
   float fps = 0.f; // smoothed, 0 until the backend reports a frame time
   PresentedFrame presented{};
 
@@ -476,6 +478,7 @@ struct RunBookkeeping {
     int logical_h = 0;
   };
   std::optional<Resize> pending_resize;
+  double frame_started = -1.0;
 };
 
 inline RunBookkeeping &run_bookkeeping() {
@@ -519,11 +522,40 @@ inline bool run_frame_budget_spent() {
 }
 
 inline void note_run_dt(float dt) {
+  auto &state = run_bookkeeping().state;
+  state.frame_dt = dt > 0.f ? dt : 0.f;
   if (!(dt > 0.f))
     return;
-  auto &state = run_bookkeeping().state;
   const float now = 1.f / dt;
   state.fps = state.fps > 0.f ? state.fps * 0.9f + now * 0.1f : now;
+}
+
+// raylib ticks its timer in EndDrawing, which a hidden window skips, so a
+// windowed loop measures the interval itself and the others keep the
+// backend's simulated or callback dt.
+inline void begin_run_frame(float backend_dt, double wall_now = -1.0) {
+  auto &book = run_bookkeeping();
+  const float dt = wall_now < 0.0    ? backend_dt
+                   : book.frame_started >= 0.0
+                       ? static_cast<float>(wall_now - book.frame_started)
+                       : 0.f;
+  if (wall_now >= 0.0)
+    book.frame_started = wall_now;
+  note_run_dt(dt);
+}
+
+// A minimised window gets no vsync either, but nobody is capturing it.
+inline double run_frame_wait(int target_fps, double wall_now) {
+  const auto &book = run_bookkeeping();
+  if (book.frame_started < 0.0)
+    return 0.0;
+  const double period = 1.0 / static_cast<double>(target_fps > 0 ? target_fps : 60);
+  return std::max(0.0, book.frame_started + period - wall_now);
+}
+
+inline float run_frame_dt() {
+  const auto &state = run_bookkeeping().state;
+  return state.active && state.letterboxed() ? state.frame_dt : 0.f;
 }
 
 struct FPSPanel {
@@ -543,7 +575,12 @@ inline FPSPanel fps_panel() {
     panel.r = panel.g = panel.b = 200;
     return panel;
   }
+#if defined(__cpp_lib_format) && !defined(AFTER_HOURS_LEAN_LOGGING)
   panel.text = std::format("{:2} FPS", std::lround(fps));
+#else
+  const long rounded = std::lround(fps);
+  panel.text = (rounded < 10 ? " " : "") + std::to_string(rounded) + " FPS";
+#endif
   if (fps >= 30.f) {
     panel.g = 158;
     panel.b = 47;
@@ -624,6 +661,7 @@ inline bool request_presented_screenshot(const std::filesystem::path &path) {
       !book.pending_screenshot.empty())
     return false;
   book.pending_screenshot = path;
+  frame_loop::request_frame();
   return true;
 }
 
@@ -637,6 +675,7 @@ inline bool request_run_resize(int window_width, int window_height,
     return false;
   book.pending_resize = detail::RunBookkeeping::Resize{
       window_width, window_height, logical_width, logical_height};
+  frame_loop::request_frame();
   return true;
 }
 
@@ -778,6 +817,8 @@ inline void stop_auto_capture() {
 }
 
 inline float get_delta_time() {
+  if (const float dt = detail::run_frame_dt(); dt > 0.f)
+    return dt;
   auto &backend = get_backend();
   if (backend.get_delta_time) {
     return backend.get_delta_time();

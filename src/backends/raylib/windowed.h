@@ -93,19 +93,20 @@ struct RaylibWindowed {
   // Supersample: keep draws in logical coords via a projection override (not the
   // modelview, so it survives BeginMode2D) rasterizing into the denser texture.
   void begin_frame() {
-    raylib::BeginTextureMode(render_texture);
-    if (render_scale_ != 1) {
-      raylib::rlDrawRenderBatchActive();
-      raylib::rlMatrixMode(RL_PROJECTION);
-      raylib::rlLoadIdentity();
-      raylib::rlOrtho(0, logical_w_, logical_h_, 0, 0.0, 1.0);
-      raylib::rlMatrixMode(RL_MODELVIEW);
-      raylib::rlLoadIdentity();
-    }
+    // Frame begin idempotent; texture begins nest/count.
+    if (detail_lowlevel::active_framebuffer_id() == render_texture.id &&
+        render_texture.id != 0)
+      return;
+    ::afterhours::begin_texture_mode(render_texture, logical_w_, logical_h_);
   }
 
   /// End rendering to the render texture.
-  void end_frame() { raylib::EndTextureMode(); }
+  void end_frame() {
+    while (!::afterhours::texture_mode_stack().empty())
+      ::afterhours::end_texture_mode();
+    if (detail_lowlevel::active_framebuffer_id() != 0)
+      ::afterhours::end_texture_mode();
+  }
 
   /// Clear the background with the specified color.
   void clear(raylib::Color color) { raylib::ClearBackground(color); }

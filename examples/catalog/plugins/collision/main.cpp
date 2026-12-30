@@ -9,34 +9,19 @@
 
 using namespace afterhours;
 
-// Custom Transform component with required fields for collision
-struct Transform : public BaseComponent {
+// Custom GameTransform component with required fields for collision
+struct GameTransform : public BaseComponent {
     vec2 position{0.f, 0.f};
     vec2 size{1.f, 1.f};
     vec2 velocity{0.f, 0.f};
     collision::CollisionConfig collision_config;
 };
 
-// Helper math functions
-float vector_length(const vec2& v) {
-    return std::sqrt(v.x * v.x + v.y * v.y);
+float get_speed(const GameTransform& t) {
+    return vector2_length(t.velocity);
 }
 
-vec2 normalize_vec(const vec2& v) {
-    float len = vector_length(v);
-    if (len < 0.0001f) return {0.f, 0.f};
-    return {v.x / len, v.y / len};
-}
-
-float dot_product(const vec2& a, const vec2& b) {
-    return a.x * b.x + a.y * b.y;
-}
-
-float get_speed(const Transform& t) {
-    return vector_length(t.velocity);
-}
-
-bool check_overlap(const Transform& a, const Transform& b) {
+bool check_overlap(const GameTransform& a, const GameTransform& b) {
     return a.position.x < b.position.x + b.size.x &&
            a.position.x + a.size.x > b.position.x &&
            a.position.y < b.position.y + b.size.y &&
@@ -60,7 +45,7 @@ int main() {
     std::cout << "\n2. Creating colliding entities:" << std::endl;
 
     Entity& entity1 = EntityHelper::createEntity();
-    Transform& t1 = entity1.addComponent<Transform>();
+    GameTransform& t1 = entity1.addComponent<GameTransform>();
     t1.position = {0.f, 0.f};
     t1.size = {10.f, 10.f};
     t1.velocity = {5.f, 0.f};  // Moving right
@@ -68,7 +53,7 @@ int main() {
     t1.collision_config.restitution = 0.8f;
 
     Entity& entity2 = EntityHelper::createEntity();
-    Transform& t2 = entity2.addComponent<Transform>();
+    GameTransform& t2 = entity2.addComponent<GameTransform>();
     t2.position = {8.f, 0.f};  // Overlapping with entity1
     t2.size = {10.f, 10.f};
     t2.velocity = {-3.f, 0.f};  // Moving left
@@ -88,7 +73,7 @@ int main() {
 
     // Create non-overlapping entity
     Entity& entity3 = EntityHelper::createEntity();
-    Transform& t3 = entity3.addComponent<Transform>();
+    GameTransform& t3 = entity3.addComponent<GameTransform>();
     t3.position = {100.f, 100.f};
     t3.size = {10.f, 10.f};
 
@@ -101,15 +86,15 @@ int main() {
 
     SystemManager systems;
 
-    auto collision_sys = std::make_unique<collision::UpdateCollidingEntities<Transform>>();
+    auto collision_sys = std::make_unique<collision::UpdateCollidingEntities<GameTransform>>();
 
     // Configure the system before registering
     collision_sys->config.get_collision_scalar = []() { return 100.f; };
     collision_sys->config.get_max_speed = []() { return 50.f; };
 
-    collision_sys->callbacks.normalize_vec = normalize_vec;
-    collision_sys->callbacks.dot_product = dot_product;
-    collision_sys->callbacks.vector_length = vector_length;
+    collision_sys->callbacks.normalize_vec = vector2_normalize;
+    collision_sys->callbacks.dot_product = vector2_dot_product;
+    collision_sys->callbacks.vector_length = vector2_length;
     collision_sys->callbacks.get_speed = get_speed;
     collision_sys->callbacks.check_overlap = check_overlap;
 
@@ -159,7 +144,7 @@ int main() {
     // Test 8: Max mass (immovable object)
     std::cout << "\n8. Immovable object (infinite mass):" << std::endl;
     Entity& wall = EntityHelper::createEntity();
-    Transform& wall_t = wall.addComponent<Transform>();
+    GameTransform& wall_t = wall.addComponent<GameTransform>();
     wall_t.position = {50.f, 0.f};
     wall_t.size = {5.f, 100.f};
     wall_t.velocity = {0.f, 0.f};

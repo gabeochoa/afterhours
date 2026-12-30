@@ -103,6 +103,39 @@ inline bool rtl_mirroring(const ComponentConfig &config) {
          UIStylingDefaults::get().pseudo_locale == PseudoLocale::RtlWords;
 }
 
+enum struct OwnLabelPlace { Start, Center, End };
+inline OwnLabelPlace justify_place(JustifyContent j) {
+  return j == JustifyContent::Center || j == JustifyContent::SpaceAround
+             ? OwnLabelPlace::Center
+         : j == JustifyContent::FlexEnd ? OwnLabelPlace::End
+                                         : OwnLabelPlace::Start;
+}
+inline OwnLabelPlace align_place(AlignItems a) {
+  return a == AlignItems::Center    ? OwnLabelPlace::Center
+         : a == AlignItems::FlexEnd ? OwnLabelPlace::End
+                                    : OwnLabelPlace::Start;
+}
+inline TextAlignment own_label_horizontal(const ComponentConfig &config) {
+  const auto p = config.flex_direction == FlexDirection::Row
+                     ? justify_place(config.justify_content)
+                     : align_place(config.align_items);
+  TextAlignment out = p == OwnLabelPlace::Center ? TextAlignment::Center
+                      : p == OwnLabelPlace::End  ? TextAlignment::Right
+                                                 : TextAlignment::Left;
+  if (rtl_mirroring(config) && out != TextAlignment::Center)
+    out = out == TextAlignment::Left ? TextAlignment::Right
+                                      : TextAlignment::Left;
+  return out;
+}
+inline VerticalAlignment own_label_vertical(const ComponentConfig &config) {
+  const auto p = config.flex_direction == FlexDirection::Row
+                     ? align_place(config.align_items)
+                     : justify_place(config.justify_content);
+  return p == OwnLabelPlace::Center ? VerticalAlignment::Middle
+         : p == OwnLabelPlace::End  ? VerticalAlignment::Bottom
+                                    : VerticalAlignment::Top;
+}
+
 inline void overwrite_defaults(HasUIContext auto &ctx,
                                ComponentConfig &config,
                                ComponentType component_type,
@@ -152,12 +185,13 @@ inline void overwrite_defaults(HasUIContext auto &ctx,
   // only the Div default flips, to the right where an RTL run starts: a
   // centred control label is centred in any direction, and flipping it
   // pushed it against the right edge until it clipped.
-  if (config.label_alignment == TextAlignment::None) {
-    if (component_type == ComponentType::Div)
-      config.with_alignment(rtl_mirroring(config) ? TextAlignment::Right
-                                                  : TextAlignment::Left);
-    else
-      config.with_alignment(TextAlignment::Center);
+  if (component_type == ComponentType::Div) {
+    if (config.label_alignment == TextAlignment::None)
+      config.with_alignment(own_label_horizontal(config));
+    if (!config.has_label_vertical_override())
+      config.label_vertical = own_label_vertical(config);
+  } else if (config.label_alignment == TextAlignment::None) {
+    config.with_alignment(TextAlignment::Center);
   }
 
   if (!config.rounded_corners.has_value()) {
@@ -348,15 +382,24 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
 
   if (config.label.empty() && !entity.has<ui::HasLabel>())
     return;
-  auto &lbl = entity.addComponentIfMissing<ui::HasLabel>(
-      pseudo_localize(config.label, pseudo), config.disabled);
-  lbl.set_label(pseudo_localize(config.label, pseudo))
+  const std::string localized_label = pseudo_localize(config.label, pseudo);
+  const int localized_underline = pseudo_localize_underline_index(
+      config.label, config.label_underline_index,
+      config.label_underline_length, pseudo);
+  auto &lbl = entity.addComponentIfMissing<ui::HasLabel>(localized_label,
+                                                         config.disabled);
+  lbl.set_label(localized_label)
       .set_disabled(config.disabled)
       .set_alignment(config.label_alignment)
+      .set_vertical(config.label_vertical)
       .set_text_overflow(config.text_overflow)
       .set_letter_spacing(config.letter_spacing.value_or(0.f))
       .set_text_inset(config.text_inset)
       .set_line_height(config.text_area_line_height)
+      .set_underline_index(localized_underline,
+                           localized_underline >= 0
+                               ? config.label_underline_length
+                               : 0)
       .set_spans(pseudo_localize_spans(config.styled_label, pseudo));
   lbl.text_x_offset = config.text_x_offset;
   lbl.text_y_offset = config.text_y_offset;
@@ -502,9 +545,12 @@ inline void apply_render_layer(HasUIContext auto &ctx, Entity &entity,
   const int parent_layer = parent.get<UIComponent>().render_layer;
   // An offset is relative to the parent; otherwise inherit, so a child is at
   // least on its parent's layer.
-  const int layer = config.render_layer_offset != 0
-                        ? parent_layer + config.render_layer_offset
-                        : std::max(config.render_layer, parent_layer);
+  int layer = config.render_layer_offset != 0
+                  ? parent_layer + config.render_layer_offset
+                  : std::max(config.render_layer, parent_layer);
+  // Above siblings for paint/hit; explicit higher wins.
+  if (config.has_sticky())
+    layer = std::max(layer, parent_layer + 1);
   entity.get<UIComponent>().render_layer = layer;
   ctx.queue_render(RenderInfo{entity.id, layer});
 }
@@ -570,6 +616,21 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                entity.get<HasScrollView>().config_owned) {
       entity.removeComponentIfExists<HasScrollView>();
     }
+  }
+
+  // Overlay with no edge leaves existing sticky.
+  if (config.has_sticky()) {
+    auto *st = entity.toggleComponent<HasSticky>(true);
+    st->top = config.sticky_top;
+    st->bottom = config.sticky_bottom;
+    st->left = config.sticky_left;
+    st->right = config.sticky_right;
+    st->top_offset = config.sticky_top_offset;
+    st->bottom_offset = config.sticky_bottom_offset;
+    st->left_offset = config.sticky_left_offset;
+    st->right_offset = config.sticky_right_offset;
+  } else if (!overlay) {
+    entity.toggleComponent<HasSticky>(false);
   }
 
   if (config.draggable_children) {
@@ -756,6 +817,14 @@ inline void apply_restyle(HasUIContext auto &ctx, Entity &entity,
   }
 }
 
+// Composites clear config.label before init.
+inline std::string labelled_debug_name(std::string_view label,
+                                       std::string_view kind,
+                                       std::string_view fallback = {}) {
+  if (label.empty())
+    return std::string(fallback.empty() ? kind : fallback);
+  return fmt::format("{} {}", label, kind);
+}
 inline bool add_missing_components(HasUIContext auto &ctx, Entity &entity,
 Entity &parent, const ComponentConfig &config,
                                    const std::string &debug_name = "",
@@ -782,6 +851,9 @@ Entity &parent, const ComponentConfig &config,
     entity.get<UIComponentDebug>().set_from_label(
         debug_name.empty() ? config.label
                            : fmt::format("{} {}", config.label, debug_name));
+  } else if (!debug_name.empty()) {
+    // Reused slots must follow relabels.
+    entity.get<UIComponentDebug>().set(debug_name);
   }
 
   UIComponent &parent_cmp = parent.get<UIComponent>();
