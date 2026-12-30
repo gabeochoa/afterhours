@@ -1,10 +1,12 @@
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
+#include <afterhours/src/plugins/e2e_testing/command_registry.h>
 #include <afterhours/src/plugins/e2e_testing/runner.h>
 
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 
 using namespace afterhours;
 using namespace afterhours::testing;
@@ -160,6 +162,66 @@ TEST(first_registered_handler_sees_a_command_on_its_dispatch_frame) {
   CHECK(ours_ran);
   CHECK(!animation::is_instant());
   std::filesystem::remove(path);
+}
+
+TEST(numeric_assertions_reject_garbage_and_nan) {
+  CommandFixture f;
+  float value = 0.f;
+  CommandRegistry registry;
+  registry.expect_range("expect_score_range", [&] { return value; });
+  registry.expect_near("expect_score_near", [&] { return value; });
+  Entity &holder = f.collection.createEntity();
+  const auto run = [&](const std::string &name, std::vector<std::string> args) {
+    PendingE2ECommand cmd;
+    cmd.name = name;
+    cmd.args = std::move(args);
+    registry.for_each_with(holder, cmd, 0.f);
+    return cmd;
+  };
+  // Garbage used to become 0, which the initial value satisfies exactly.
+  CHECK(!run("expect_score_range", {"low", "high"}).succeeded());
+  CHECK(!run("expect_score_near", {"soon"}).succeeded());
+  CHECK(!run("expect_score_near", {"0", "nan"}).succeeded());
+  value = std::numeric_limits<float>::quiet_NaN();
+  CHECK(!run("expect_score_range", {"-1", "1"}).succeeded());
+  CHECK(!run("expect_score_near", {"0"}).succeeded());
+  value = 0.5f;
+  CHECK(run("expect_score_range", {"0", "1"}).succeeded());
+  CHECK(run("expect_score_near", {"0.5"}).succeeded());
+
+  const auto previous = perf_commands::provider();
+  perf_commands::PerfProvider provider;
+  provider.get_fps = []() -> std::optional<float> { return 30.f; };
+  provider.get_p99_ms = []() -> std::optional<float> {
+    return std::numeric_limits<float>::quiet_NaN();
+  };
+  perf_commands::provider() = provider;
+  PendingE2ECommand fps;
+  fps.name = "expect_fps_above";
+  fps.args = {"fast"};
+  perf_commands::HandleExpectFpsAboveCommand{}.for_each_with(holder, fps, 0.f);
+  CHECK(fps.is_consumed() && !fps.succeeded());
+  PendingE2ECommand p99;
+  p99.name = "expect_p99_below";
+  p99.args = {"16"};
+  perf_commands::HandleExpectP99BelowCommand{}.for_each_with(holder, p99, 0.f);
+  CHECK(p99.is_consumed() && !p99.succeeded());
+  perf_commands::provider() = previous;
+}
+
+TEST(a_bool_argument_that_is_neither_fails) {
+  CommandFixture f;
+  bool called = false;
+  register_command<bool>(f.systems, "set_muted",
+                         [&](PendingE2ECommand &cmd, bool) {
+                           called = true;
+                           cmd.consume();
+                         });
+  auto &typo = f.run("set_muted", {"treu"});
+  CHECK(typo.is_consumed() && !typo.succeeded());
+  CHECK(!called);
+  CHECK(f.run("set_muted", {"off"}).succeeded());
+  CHECK(called);
 }
 
 int main() { return ui_test::run_registered_tests("E2E register_command"); }

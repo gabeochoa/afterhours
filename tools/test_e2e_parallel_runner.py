@@ -48,7 +48,7 @@ marker = os.environ.get("E2E_TEST_MARKER")
 def stamp(tag):
     if marker:
         with open(marker, "a") as f:
-            f.write(f"{tag} {time.time():.3f}\n")
+            f.write(f"{tag} {os.path.basename(script)} {time.time():.3f}\n")
 stamp("start")
 for line in text.splitlines():
     parts = line.split()
@@ -83,8 +83,10 @@ class HeaderTests(unittest.TestCase):
         self.assertEqual(h.errors, [])
 
     def test_bad_timeout_is_an_error(self) -> None:
-        h = runner_mod.parse_headers("# timeout: soon\ncmd\n")
-        self.assertTrue(h.errors)
+        for value in ("soon", "nan", "inf", "-3"):
+            h = runner_mod.parse_headers(f"# timeout: {value}\ncmd\n")
+            self.assertTrue(h.errors, value)
+            self.assertIsNone(h.timeout, value)
 
 
 class RunnerTests(unittest.TestCase):
@@ -161,6 +163,24 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout)
         # Same batch: the two 0.4s sleeps cannot overlap.
         self.assertGreaterEqual(elapsed, 0.75)
+
+    def test_unbatched_script_does_not_join_a_named_batch(self) -> None:
+        # "No header = its own batch": shared.e2e must not be serialized
+        # with a script whose batch happens to be called "shared".
+        marker = self.dir / "marks.txt"
+        loose = self.script("shared", "fixture_sleep 0.6\n")
+        batched = self.script("other", "# batch: shared\nfixture_sleep 0.6\n")
+        proc, _ = self.run_runner(
+            [loose, batched], env_extra={"E2E_TEST_MARKER": str(marker)})
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        stamps = {}
+        for line in marker.read_text(encoding="utf-8").splitlines():
+            tag, name, when = line.split()
+            stamps[(tag, name)] = float(when)
+        self.assertLess(stamps[("start", "shared.e2e")],
+                        stamps[("end", "other.e2e")])
+        self.assertLess(stamps[("start", "other.e2e")],
+                        stamps[("end", "shared.e2e")])
 
     def test_spawn_wait_for_log_and_free_port(self) -> None:
         client = self.script(

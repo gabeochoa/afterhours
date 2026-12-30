@@ -37,6 +37,9 @@ int main() {
   check(!parse_hex_color("#abc", c), "rejects a short colour");
   check(!parse_hex_color("", c), "rejects empty");
   check(!parse_hex_color("#gggggg", c), "rejects non-hex");
+  check(!parse_hex_color("#1g2030", c), "rejects a hex byte with a bad second digit");
+  check(!parse_hex_color("#-12030", c), "rejects a signed hex byte");
+  check(!parse_hex_color("#+f2030", c), "rejects a plus-signed hex byte");
 
   capture::DrawnCall call{"rectangle_outline",
                           RectangleType{1, 2, 3, 4},
@@ -81,6 +84,61 @@ int main() {
   check(by_text.matches(labelled), "matches on text");
   by_text.text = "Sav";
   check(!by_text.matches(labelled), "text is exact, not a prefix");
+
+  // The handlers themselves: position keys are part of the filter, and a
+  // malformed count cannot turn an empty frame into a pass.
+  {
+    using namespace afterhours::testing;
+    EntityCollection coll;
+    Entity &e = coll.createEntity();
+    capture::calls().clear();
+    const auto run = [&](auto handler, const char *name,
+                         std::vector<std::string> args) {
+      PendingE2ECommand cmd;
+      cmd.name = name;
+      cmd.args = std::move(args);
+      handler.for_each_with(e, cmd, 0.f);
+      return cmd;
+    };
+    auto bad_count = run(HandleExpectDrawnCommand{}, "expect_drawn",
+                         {"rectangle", "min_count=lots"});
+    check(bad_count.is_consumed() && !bad_count.succeeded(),
+          "min_count=lots fails on an empty frame");
+    auto zero_count = run(HandleExpectDrawnCommand{}, "expect_drawn",
+                          {"rectangle", "min_count=0"});
+    // Zero is a real count, unlike lots: >= 0 draws is what was asked for.
+    check(zero_count.is_consumed() && zero_count.succeeded(),
+          "min_count=0 still means at least none");
+    auto negative = run(HandleExpectDrawnCommand{}, "expect_drawn",
+                        {"rectangle", "min_count=-1"});
+    check(negative.is_consumed() && !negative.succeeded(),
+          "min_count=-1 fails");
+    auto bad_x = run(HandleExpectDrawnCommand{}, "expect_drawn",
+                     {"rectangle", "x=left"});
+    check(bad_x.is_consumed() && !bad_x.succeeded(), "x=left fails");
+    auto bad_tol = run(HandleExpectDrawnCommand{}, "expect_drawn",
+                       {"rectangle", "x=1", "tol=nan"});
+    check(bad_tol.is_consumed() && !bad_tol.succeeded(), "tol=nan fails");
+
+    capture::calls().push_back(call);  // rectangle_outline at (1,2) 3x4
+    auto wrong_place = run(HandleExpectDrawnCommand{}, "expect_drawn",
+                           {"rectangle_outline", "x=9999"});
+    check(wrong_place.is_retry(),
+          "expect_drawn x=9999 does not match a draw at x=1");
+    auto right_place = run(HandleExpectDrawnCommand{}, "expect_drawn",
+                           {"rectangle_outline", "x=1", "y=2"});
+    check(right_place.is_consumed() && right_place.succeeded(),
+          "expect_drawn matches the named position");
+    auto not_there = run(HandleExpectNotDrawnCommand{}, "expect_not_drawn",
+                         {"rectangle_outline", "x=9999"});
+    check(not_there.is_consumed() && not_there.succeeded(),
+          "expect_not_drawn x=9999 is not contradicted by a draw at x=1");
+    auto there = run(HandleExpectNotDrawnCommand{}, "expect_not_drawn",
+                     {"rectangle_outline", "x=1"});
+    check(there.is_consumed() && !there.succeeded(),
+          "expect_not_drawn still fails where the draw is");
+    capture::calls().clear();
+  }
 
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   if (failures == 0) std::printf("All checks passed!\n");

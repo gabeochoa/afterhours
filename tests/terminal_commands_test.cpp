@@ -101,6 +101,15 @@ int main() {
     check(cmd.is_consumed() && !cmd.succeeded(), "expect_terminal_input without text fails");
   }
   {
+    EntityCollection coll;
+    Entity &e = make_cmd(coll, "expect_terminal_output_contains", {""});
+    tc::HandleExpectTerminalOutputContainsCommand h(console);
+    auto &cmd = e.get<PendingE2ECommand>();
+    h.for_each_with(e, cmd, 0.f);
+    check(cmd.is_consumed() && !cmd.succeeded(),
+          "expect_terminal_output_contains with empty text fails");
+  }
+  {
     const char *path = "/tmp/afterhours_terminal_commands_test.e2e";
     FILE *f = fopen(path, "w");
     fputs("expect_terminal_open\n"

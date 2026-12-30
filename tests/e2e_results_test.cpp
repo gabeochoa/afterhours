@@ -124,4 +124,38 @@ TEST(results_json_flag_reaches_the_runner) {
   CHECK(parse_e2e_args(3, argv).results_json == "/tmp/r.json");
 }
 
+TEST(empty_script_in_a_batch_fails_without_failing_its_neighbours) {
+  ui_test::ImmTestHarness h;
+  ScriptDir dir;
+  dir.add("a_empty", "# only a comment\n\n");
+  dir.add("b_good", "ok\n");
+  E2ERunner runner;
+  runner.load_scripts_from_directory(dir.directory.string());
+  run(runner);
+  const auto results = runner.results();
+  CHECK(runner.is_finished());
+  CHECK(runner.has_failed());
+  CHECK(results.size() == 2);
+  CHECK(!results[0].passed && results[0].error_count == 1);
+  CHECK(results[1].passed && results[1].error_count == 0);
+}
+
+TEST(a_script_cannot_spell_the_internal_boundary) {
+  ui_test::ImmTestHarness h;
+  ScriptDir dir;
+  // The broken line after the boundary belongs to the first script. If the
+  // boundary were dispatched, the first script would close early and the
+  // second would inherit the first script's errors (and its name).
+  dir.add("a_first", "ok\n__end_of_script\nbroken\n");
+  dir.add("b_second", "ok\n");
+  E2ERunner runner;
+  runner.load_scripts_from_directory(dir.directory.string());
+  run(runner);
+  const auto results = runner.results();
+  CHECK(runner.is_finished());
+  CHECK(results.size() == 2);
+  CHECK(!results[0].passed && results[0].error_count == 2);
+  CHECK(results[1].passed && results[1].error_count == 0);
+}
+
 int main() { return ui_test::run_registered_tests("E2E results"); }

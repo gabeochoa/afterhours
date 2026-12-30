@@ -1001,4 +1001,73 @@ TEST(click_ui_clicks_the_visible_centre_of_a_clipped_element) {
   CHECK(!fully.has_value());
 }
 
+TEST(malformed_wait_durations_are_parse_errors) {
+  for (const auto line : {"wait soon\n", "wait -1\n", "wait nan\n",
+                          "wait inf\n", "wait 1x\n", "wait_frames soon\n",
+                          "wait_frames -2\n", "wait_frames 2.5\n",
+                          "wait_wall nan\n", "wait_until nan ok\n",
+                          "wait 500ms\n"}) {
+    ScriptFile file(line);
+    const auto commands = parse_script(file.path.string());
+    CHECK(commands.size() == 1);
+    if (commands.size() == 1) CHECK(!commands[0].parse_error.empty());
+  }
+  // The trailing s the timeout header accepts stays: it always honoured
+  // the number, so scripts in the wild may spell durations that way.
+  ScriptFile zero("wait 0\nwait_frames 0\nwait 2.5s\nwait_frames 3\n"
+                  "wait_until 2s ok\nwait_wall 0.5s\n");
+  const auto commands = parse_script(zero.path.string());
+  CHECK(commands.size() == 6);
+  CHECK(commands[0].parse_error.empty() && commands[0].wait_seconds == 0.f);
+  CHECK(commands[1].parse_error.empty() && commands[1].wait_ticks == 0);
+  CHECK(commands[2].wait_seconds == 2.5f);
+  CHECK(commands[3].wait_ticks == 3);
+  CHECK(commands[4].parse_error.empty() && commands[4].wait_until_seconds == 2.f);
+  CHECK(commands[5].parse_error.empty() && commands[5].wall_seconds == 0.5f);
+}
+
+TEST(empty_text_assertions_and_scopes_fail_instead_of_matching_everything) {
+  ui_test::ImmTestHarness h;
+  h.begin_frame();
+  auto box = ui::imm::div(h.context(), ui::imm::mk(h.root(), 0),
+                          ui::imm::ComponentConfig{}
+                              .with_size({ui::pixels(200), ui::pixels(40)})
+                              .with_label("hello")
+                              .with_debug_name("box"));
+  box.ent().addComponent<ui::HasCheckboxState>(false);
+  h.layout_only();
+  auto &registry = testing::VisibleTextRegistry::instance();
+  registry.clear();
+  registry.register_text("hello");
+
+  for (const auto name : {"expect_text", "expect_text_fully_visible"}) {
+    auto cmd = pending_for(name, {""});
+    HandleExpectTextCommand{}.for_each_with(h.root(), cmd, 0.f);
+    CHECK(cmd.is_consumed() && !cmd.succeeded());
+  }
+  auto insensitive = pending_for("expect_text_i", {""});
+  HandleExpectTextInsensitiveCommand{}.for_each_with(h.root(), insensitive, 0.f);
+  CHECK(insensitive.is_consumed() && !insensitive.succeeded());
+  auto absent = pending_for("expect_no_text", {""});
+  HandleExpectNoTextCommand{}.for_each_with(h.root(), absent, 0.f);
+  CHECK(absent.is_consumed() && !absent.succeeded());
+  registry.clear();
+
+  auto scoped = pending_for("assert_ui", {"box", "hidden=false", "under="});
+  ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), scoped, 0.f);
+  CHECK(scoped.is_consumed() && !scoped.succeeded());
+  CHECK(scoped.error_message.find("empty scope") != std::string::npos);
+  auto trailing = pending_for("click_ui", {"box", "in="});
+  ui_commands::HandleClickUICommand<ui_test::TestInputAction>{}.for_each_with(h.root(), trailing, 0.f);
+  CHECK(trailing.is_consumed() && !trailing.succeeded());
+
+  // A typo is not "unchecked" merely because it is not "checked".
+  auto typo = pending_for("expect_checkbox", {"box", "cheked"});
+  ui_commands::HandleExpectCheckboxCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), typo, 0.f);
+  CHECK(typo.is_consumed() && !typo.succeeded());
+  auto good = pending_for("expect_checkbox", {"box", "unchecked"});
+  ui_commands::HandleExpectCheckboxCommand<ui_test::TestInputAction>{}.for_each_with(h.root(), good, 0.f);
+  CHECK(good.is_consumed() && good.succeeded());
+}
+
 int main() { return ui_test::run_registered_tests("E2E arguments"); }

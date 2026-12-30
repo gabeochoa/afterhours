@@ -73,6 +73,9 @@ int main() {
   check(half_white && near(*half_white, 0.5f, 1e-3f),
         "half black / half white averages to 0.5");
   check(!mean_luma(Image{}), "empty image has no luma");
+  auto truncated = solid(4, 4, 255, 255, 255);
+  truncated.rgba.resize(4);
+  check(!mean_luma(truncated), "a truncated frame has no luma");
 
   auto ok = run({"0.0", "1.0"}, 0.5f);
   check(ok.is_consumed() && ok.succeeded(), "in-range luma consumes");
