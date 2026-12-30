@@ -394,7 +394,7 @@ inline Baked bake(const ModelType &model, int grid = 16, int tile = 64) {
   out.normal = raylib::GenImageColor(m.grid * tile, m.grid * tile,
                                      {128, 255, 128, 255});
 
-  raylib::RenderTexture2D rt = raylib::LoadRenderTexture(tile, tile);
+  raylib::RenderTexture2D rt = gpu_ledger::load_render_texture(tile, tile);
   raylib::Shader depth_shader = graphics::load_shader_from_memory_named(
       "afterhours.house_of_cards_depth", DEPTH_VS, DEPTH_FS);
   raylib::Shader normal_shader = graphics::load_shader_from_memory_named(
@@ -456,7 +456,7 @@ inline Baked bake(const ModelType &model, int grid = 16, int tile = 64) {
 
   raylib::UnloadShader(depth_shader);
   raylib::UnloadShader(normal_shader);
-  raylib::UnloadRenderTexture(rt);
+  gpu_ledger::unload_render_texture(rt);
   raylib::ImageFormat(&out.depth, raylib::PIXELFORMAT_UNCOMPRESSED_GRAYSCALE);
   raylib::ImageFormat(&out.normal, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8);
   return out;
@@ -491,6 +491,7 @@ inline bool save(const Baked &baked, const std::string &prefix) {
 namespace detail {
 inline void finish(Cards &cards) {
   for (raylib::Texture2D *t : {&cards.color, &cards.depth, &cards.normal}) {
+    gpu_ledger::record_raylib_texture(*t);
     raylib::SetTextureFilter(*t, raylib::TEXTURE_FILTER_BILINEAR);
     raylib::SetTextureWrap(*t, raylib::TEXTURE_WRAP_CLAMP);
   }
@@ -536,9 +537,10 @@ inline bool load(const std::string &prefix, Cards &out) {
   if (cards.color.id == 0 || cards.depth.id == 0 || cards.normal.id == 0) {
     log_error("house_of_cards: missing {}.png, _depth.png or _normal.png",
               prefix);
-    raylib::UnloadTexture(cards.color);
-    raylib::UnloadTexture(cards.depth);
-    raylib::UnloadTexture(cards.normal);
+    for (raylib::Texture2D *t : {&cards.color, &cards.depth, &cards.normal}) {
+      gpu_ledger::erase_raylib_texture(*t);
+      raylib::UnloadTexture(*t);
+    }
     return false;
   }
   detail::finish(cards);
@@ -547,9 +549,10 @@ inline bool load(const std::string &prefix, Cards &out) {
 }
 
 inline void unload(Cards &cards) {
-  raylib::UnloadTexture(cards.color);
-  raylib::UnloadTexture(cards.depth);
-  raylib::UnloadTexture(cards.normal);
+  for (raylib::Texture2D *t : {&cards.color, &cards.depth, &cards.normal}) {
+    gpu_ledger::erase_raylib_texture(*t);
+    raylib::UnloadTexture(*t);
+  }
   raylib::UnloadMesh(cards.quad);
   // UnloadMaterial would unload the atlas textures a second time.
   raylib::MemFree(cards.material.maps);
