@@ -5,7 +5,7 @@ if (!root) {
   console.error("usage: local_storage_js_probe.mjs <afterhours root>");
   process.exit(2);
 }
-const header = readFileSync(`${root}/src/plugins/files.h`, "utf8");
+const header = readFileSync(`${root}/src/plugins/files_emscripten.h`, "utf8");
 
 let checks = 0;
 let failures = 0;
@@ -20,7 +20,7 @@ function check(ok, what) {
 // Brace-matched, so reformatting cannot point this elsewhere.
 function jsBody(cppName) {
   const at = header.indexOf(`inline int ${cppName}(`);
-  if (at < 0) throw new Error(`files.h has no ${cppName}`);
+  if (at < 0) throw new Error(`files_emscripten.h has no ${cppName}`);
   const macro = header.indexOf("EM_ASM_INT(", at);
   if (macro < 0) throw new Error(`${cppName} doesn't call EM_ASM_INT`);
   const open = header.indexOf("{", macro);
