@@ -8,6 +8,7 @@
 #include <type_traits>
 #include <vector>
 #include "../logging.h"
+#include "string_helpers.h"
 namespace afterhours {
 namespace developer {
 struct tunable_reload_result {
@@ -16,16 +17,8 @@ struct tunable_reload_result {
   std::vector<std::string> errors;
 };
 namespace tunable_detail {
-inline std::string_view trim(std::string_view s) {
-  while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-  while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-  return s;
-}
-inline std::string lower(std::string_view s) {
-  std::string out;
-  for (char c : s) out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  return out;
-}
+using string_helpers::lower;
+using string_helpers::trim;
 template <typename T> bool parse_value(std::string_view text, T &out);
 template <> inline bool parse_value<bool>(std::string_view text, bool &out) {
   const std::string v = lower(trim(text));
