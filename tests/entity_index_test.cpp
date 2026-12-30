@@ -272,6 +272,35 @@ int main() {
     CHECK(EntityQuery(ec).whereIndexed<Child>(h).take(3).gen().size() == 3);
   }
 
+
+  // Component membership is visible to the ECS even though a field write is
+  // not. Adding or removing the indexed component on a merged entity must
+  // therefore rebuild, and a cleanup-marked entity a scan still returns
+  // must not disappear just because the index happened to rebuild after the
+  // mark.
+  {
+    EntityCollection ec;
+    Entity &p = ec.createEntity();
+    Entity &e = ec.createEntity();
+    ec.cleanup();
+    const EntityHandle h = ec.handle_for(p);
+    index_children(ec);
+    CHECK(ec.indexed<Child>(h).empty());
+
+    e.addComponent<Child>().parent = h;
+    CHECK(ec.indexed<Child>(h).size() == 1);
+    CHECK(EntityQuery(ec).whereIndexed<Child>(h).gen().size() == 1);
+
+    e.cleanup = true;
+    ec.invalidate_indexes();
+    CHECK(EntityQuery(ec).whereHasComponent<Child>().gen().size() == 1);
+    CHECK(EntityQuery(ec).whereIndexed<Child>(h).gen().size() == 1);
+    e.cleanup = false;
+
+    e.removeComponent<Child>();
+    CHECK(ec.indexed<Child>(h).empty());
+  }
+
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   if (failures == 0) std::printf("All checks passed!\n");
   return failures == 0 ? 0 : 1;

@@ -76,6 +76,28 @@ int main() {
     check(!has_singleton<Config>(), "free has_singleton false after cleanup");
   }
 
+
+  {
+    EntityCollection stale;
+    Entity &first = stale.createPermanentEntity();
+    first.addComponent<Config>(1);
+    stale.registerSingleton<Config>(first);
+    first.removeComponent<Config>();
+    check(!stale.has_singleton<Config>(),
+          "removing the component ends the singleton");
+    check(!stale.singleton_entity_if_registered(
+               components::get_type_id<Config>())
+               .valid(),
+          "iteration shortcut does not see a stale singleton");
+
+    Entity &second = stale.createPermanentEntity();
+    Config &replacement = second.addComponent<Config>(2);
+    stale.registerSingleton<Config>(second);
+    check(stale.has_singleton<Config>(), "a stale registration can be replaced");
+    check(stale.get_singleton_cmp<Config>() == &replacement,
+          "replacement singleton is the one returned");
+  }
+
   printf("%d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;
 }

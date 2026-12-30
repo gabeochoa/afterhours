@@ -194,6 +194,8 @@ TEST(intersection_bounding_contains_and_empty) {
   CHECK(!contains(a, RectangleType{90, 90, 50, 50}));
   CHECK(is_empty(RectangleType{0, 0, 0, 10}));
   CHECK(!is_empty(a));
+  CHECK(!overlaps(a, RectangleType{50, 50, 0, 0}));
+  CHECK(!overlaps(RectangleType{50, 50, 0, 10}, a));
 }
 
 int main() { return ui_test::run_registered_tests("rect"); }

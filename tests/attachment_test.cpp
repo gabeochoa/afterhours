@@ -60,8 +60,21 @@ static void test_filter_rejection() {
   p.addComponent<HasPose2D>(1.f, 2.f);
   CHECK(attachment::attach(ec, c, p, {}, "", only_pose_parents));
 }
+static void test_existing_cycle_is_refused() {
+  EntityCollection ec;
+  auto &a = ec.createEntity(); auto &b = ec.createEntity();
+  auto &c = ec.createEntity(); auto &d = ec.createEntity();
+  ec.merge_entity_arrays();
+  // The collection-free spelling can only see a direct reversal, so this
+  // three-entity cycle can already exist when the checked spelling runs.
+  CHECK(attachment::attach(a, b));
+  CHECK(attachment::attach(b, c));
+  CHECK(attachment::attach(c, a));
+  CHECK(!attachment::attach(ec, d, a));
+  CHECK(!attachment::is_attached(d));
+}
 int main() {
-  test_inherits_pose(); test_reparent_moves(); test_cleanup_detaches(); test_filter_rejection();
+  test_inherits_pose(); test_reparent_moves(); test_cleanup_detaches(); test_filter_rejection(); test_existing_cycle_is_refused();
   printf("%d/%d tests passed.\n", passed, run);
   return passed == run ? 0 : 1;
 }

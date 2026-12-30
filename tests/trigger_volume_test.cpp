@@ -90,6 +90,15 @@ int main() {
     check(vol.get<trigger_volume::HasTriggerVolume>().volume.count() == 1,
           "registered system counts entrant");
   }
+  {
+    auto v = box();
+    v.update({{1, 5, 5}}, 0.f);
+    check(v.count() == 1 && v.presence == 0.f,
+          "zero dt records entrants without advancing presence");
+    v.presence = 0.25f;
+    v.update({}, -1.f);
+    check(v.presence == 0.25f, "negative dt does not advance presence");
+  }
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;
 }

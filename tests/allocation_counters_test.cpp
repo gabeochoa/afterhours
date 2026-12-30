@@ -1,6 +1,8 @@
 #define AFTERHOURS_ENABLE_PROFILING 1
 #include "ui_test_harness.h"
 #include <afterhours/src/debug_allocator.h>
+#include <afterhours/src/memory/arena.h>
+#include <limits>
 #include <afterhours/src/plugins/profiling.h>
 
 using namespace afterhours;
@@ -61,6 +63,33 @@ TEST(feed_pushes_counters_into_profiler) {
     CHECK(developer::feed_alloc_counters(collector));
     CHECK(collector.snapshot().counters[1].value == 0);
     collector.stop();
+}
+
+
+TEST(arena_size_arithmetic_does_not_wrap) {
+    Arena arena(1024);
+    CHECK(arena.allocate(16) != nullptr);
+    CHECK(arena.allocate(std::numeric_limits<std::size_t>::max() - 8) == nullptr);
+    CHECK(arena.used() == 16);
+    CHECK(arena.create_array_uninitialized<double>(
+              std::numeric_limits<std::size_t>::max() / sizeof(double) + 1) ==
+          nullptr);
+    CHECK(arena.used() == 16);
+}
+
+TEST(arena_entity_map_survives_a_too_small_opening_arena) {
+    Arena arena(4096);
+    ArenaEntityMap<int> map(arena);
+    CHECK(map.get(0) == nullptr);
+    CHECK(!map.contains(0));
+    int &value = map.get_or_create(0);
+    value = 42;
+    CHECK(map.get(0) != nullptr && *map.get(0) == 42);
+
+    Arena tiny(256);
+    ArenaEntityMap<int> small(tiny);
+    small.get_or_create(0) = 7;
+    CHECK(small.get(0) != nullptr && *small.get(0) == 7);
 }
 
 int main() { return ui_test::run_registered_tests("allocation_counters_test"); }

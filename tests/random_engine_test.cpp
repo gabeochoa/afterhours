@@ -136,6 +136,15 @@ void test_float_range_bounds() {
     if (v < -1.0f || v > 1.0f) { in_range = false; break; }
   }
   CHECK(in_range);
+  // Adjacent floats this large are 2 apart, so rounding the exact draw to
+  // float must not promote it to the excluded upper bound.
+  bool upper_excluded = true;
+  for (int i = 0; i < 100; i++) {
+    const float v = r.get_float(16777216.f, 16777218.f);
+    upper_excluded =
+        upper_excluded && v >= 16777216.f && v < 16777218.f;
+  }
+  CHECK(upper_excluded);
 }
 
 // get_index: valid index for non-empty, -1 for empty.

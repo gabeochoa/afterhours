@@ -97,6 +97,20 @@ TEST(take_more_than_available) {
   CHECK(all.size() == 2);
 }
 
+TEST(gen_handles_use_the_queried_collection) {
+  EntityCollection ec = make_tagged(3);
+  const auto entities = ec.get_entities();
+  const auto handles = EntityQuery(ec).whereHasComponent<Tag>().gen_handles();
+  CHECK(handles.size() == entities.size());
+  for (std::size_t i = 0; i < handles.size(); ++i) {
+    CHECK(handles[i].is_valid());
+    OptEntity resolved = ec.resolve(handles[i]);
+    CHECK(resolved.valid() && resolved.asE().id == entities[i]->id);
+  }
+  const auto first = EntityQuery(ec).whereHasComponent<Tag>().gen_first_handle();
+  CHECK(first.has_value() && first->is_valid());
+}
+
 int main() {
   printf("=== entity query tests ===\n\n");
   for (auto &[name, fn] : test_registry()) {
