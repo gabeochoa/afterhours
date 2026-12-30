@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace afterhours {
@@ -171,5 +172,68 @@ make_command(std::function<void(State &)> do_fn,
   return std::make_unique<LambdaCommand<State>>(
       std::move(do_fn), std::move(undo_fn), std::move(desc));
 }
+
+/// A pause or a different target breaks coalescing.
+template <typename Snapshot, typename Equal = std::equal_to<Snapshot>>
+struct SnapshotHistory {
+  std::vector<Snapshot> undo_stack;
+  std::vector<Snapshot> redo_stack;
+  size_t max_depth = 100;
+  Equal equal{};
+
+  SnapshotHistory() = default;
+  explicit SnapshotHistory(size_t depth, Equal eq = {})
+      : max_depth(depth), equal(std::move(eq)) {}
+
+  [[nodiscard]] bool can_undo() const { return !undo_stack.empty(); }
+  [[nodiscard]] bool can_redo() const { return !redo_stack.empty(); }
+  [[nodiscard]] size_t undo_count() const { return undo_stack.size(); }
+  [[nodiscard]] size_t redo_count() const { return redo_stack.size(); }
+  [[nodiscard]] bool gesture_open() const { return open; }
+
+  /// `suppressed` leaves an open gesture open.
+  void record_edit(const Snapshot &frame_start, const Snapshot &frame_end,
+                   bool suppressed = false, std::string_view target = {}) {
+    if (suppressed)
+      return;
+    if (equal(frame_start, frame_end)) {
+      open = false;
+      return;
+    }
+    if (open && target == open_target)
+      return;
+    undo_stack.push_back(frame_start);
+    if (undo_stack.size() > max_depth)
+      undo_stack.erase(undo_stack.begin());
+    redo_stack.clear();
+    open = true;
+    open_target = target;
+  }
+
+  void close_gesture() { open = false; }
+
+  bool undo(Snapshot &current) { return apply(undo_stack, redo_stack, current); }
+  bool redo(Snapshot &current) { return apply(redo_stack, undo_stack, current); }
+
+  void clear() {
+    undo_stack.clear();
+    redo_stack.clear();
+    open = false;
+  }
+
+private:
+  bool apply(std::vector<Snapshot> &from, std::vector<Snapshot> &to,
+             Snapshot &current) {
+    if (from.empty())
+      return false;
+    to.push_back(current);
+    current = from.back();
+    from.pop_back();
+    open = false;
+    return true;
+  }
+  bool open = false;
+  std::string open_target;
+};
 
 } // namespace afterhours
