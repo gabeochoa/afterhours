@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -102,7 +103,8 @@ inline std::optional<float> parse_timeout_seconds(const std::string &text) {
     try {
         std::size_t used = 0;
         const float seconds = std::stof(value, &used);
-        if (used != value.size() || seconds <= 0.f) return std::nullopt;
+        if (used != value.size() || !std::isfinite(seconds) || seconds <= 0.f)
+            return std::nullopt;
         return seconds;
     } catch (...) {
         return std::nullopt;

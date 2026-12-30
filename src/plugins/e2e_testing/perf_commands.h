@@ -5,6 +5,7 @@
 #include <format>
 #include <sstream>
 
+#include <cmath>
 #include <functional>
 #include <optional>
 #include <string>
@@ -250,8 +251,13 @@ struct HandleExpectFpsAboveCommand : System<PendingE2ECommand> {
             return;
         }
 
-        float min_fps = cmd.arg_as<float>(0);
-        if (*fps < min_fps) {
+        const auto min_fps_arg = cmd.maybe_arg_as<float>(0);
+        if (!min_fps_arg || !std::isfinite(*min_fps_arg) || *min_fps_arg < 0.f) {
+            cmd.fail("expect_fps_above requires: min_fps");
+            return;
+        }
+        float min_fps = *min_fps_arg;
+        if (!(*fps >= min_fps)) {
             cmd.fail(std::format("FPS {:.1f} is below minimum {:.1f}", *fps,
                                  min_fps));
             return;
@@ -282,8 +288,13 @@ struct HandleExpectP99BelowCommand : System<PendingE2ECommand> {
             return;
         }
 
-        float max_ms = cmd.arg_as<float>(0);
-        if (*p99 > max_ms) {
+        const auto max_ms_arg = cmd.maybe_arg_as<float>(0);
+        if (!max_ms_arg || !std::isfinite(*max_ms_arg) || *max_ms_arg < 0.f) {
+            cmd.fail("expect_p99_below requires: max_ms");
+            return;
+        }
+        float max_ms = *max_ms_arg;
+        if (!(*p99 <= max_ms)) {
             cmd.fail(std::format("P99 {:.2f}ms is above maximum {:.2f}ms", *p99,
                                  max_ms));
             return;

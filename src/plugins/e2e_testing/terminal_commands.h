@@ -85,6 +85,10 @@ struct HandleExpectTerminalOutputContainsCommand : System<PendingE2ECommand> {
       return;
     }
     const std::string want = join_args(cmd);
+    if (want.empty()) {
+      cmd.fail("expect_terminal_output_contains requires: <text>");
+      return;
+    }
     std::string seen;
     for (const auto &line : console.output()) {
       if (line.text.find(want) != std::string::npos) {

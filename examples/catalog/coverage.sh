@@ -4,7 +4,7 @@
 # Analyzes which headers are exercised by examples
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SRC_DIR="$SCRIPT_DIR/../src"
+SRC_DIR="$SCRIPT_DIR/../../src"
 EXAMPLE_DIR="$SCRIPT_DIR"
 
 # Colors for output
@@ -12,6 +12,11 @@ RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
+
+if [ ! -d "$SRC_DIR" ]; then
+    echo "FAIL: $SRC_DIR missing; refusing a vacuous coverage report" >&2
+    exit 2
+fi
 
 echo "=== Afterhours Library Coverage Report ==="
 echo ""
@@ -107,6 +112,10 @@ else
     coverage_pct=0
 fi
 
+if [ "$total_headers" -eq 0 ]; then
+    echo "FAIL: scanned 0 headers under $SRC_DIR; refusing a vacuous coverage report" >&2
+    exit 2
+fi
 echo "Total headers scanned: $total_headers"
 printf "${GREEN}Covered:${NC}   $covered_headers\n"
 printf "${RED}Uncovered:${NC} $uncovered_headers\n"

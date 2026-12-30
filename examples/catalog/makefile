@@ -1,6 +1,4 @@
-
 all:
-	sh run.sh
-	$(MAKE) -C tag_filters
+	bash run.sh
 
 .PHONY: all

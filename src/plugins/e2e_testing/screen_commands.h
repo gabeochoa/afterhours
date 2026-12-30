@@ -25,7 +25,7 @@ namespace screen_commands {
 // Mean relative luminance (WCAG, 0..1) over every pixel. Empty image is
 // nullopt so a failed readback cannot look like a black screen.
 inline std::optional<float> mean_luma(const Image &image) {
-  if (image.width <= 0 || image.height <= 0 || image.rgba.empty())
+  if (!image_valid(image))
     return std::nullopt;
   double sum = 0.0;
   const std::size_t count =
