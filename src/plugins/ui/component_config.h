@@ -320,6 +320,7 @@ struct ComponentConfig {
   ComponentConfig &with_label(const std::string &lbl) {
     label = lbl;
     rich_label = false;
+    styled_label.clear();
     label_underline_index = -1;
     label_underline_length = 0;
     return *this;
@@ -332,6 +333,7 @@ struct ComponentConfig {
     label_underline_index = parsed.underline_index;
     label_underline_length = parsed.underline_length;
     rich_label = false;
+    styled_label.clear();
     return *this;
   }
   ComponentConfig &with_size(const ComponentSize &sz) {
@@ -1111,6 +1113,7 @@ struct ComponentConfig {
   // measurement, and overflow behave exactly like a normal label.
   ComponentConfig &with_styled_label(std::vector<TextSpan> spans) {
     styled_label = std::move(spans);
+    rich_label = false;
     label.clear();
     label_underline_index = -1;
     label_underline_length = 0;
@@ -1505,12 +1508,20 @@ struct ComponentConfig {
       merged.label = overrides.label;
       merged.label_underline_index = overrides.label_underline_index;
       merged.label_underline_length = overrides.label_underline_length;
+      merged.rich_label = overrides.rich_label;
+      if (merged.styled_label != overrides.styled_label)
+        merged.styled_label = overrides.styled_label;
     }
 
     if (overrides.has_any_rounded_corners())
       merged.rounded_corners = overrides.rounded_corners;
-    if (overrides.corner_radius.has_value())
+    if (overrides.corner_radius.has_value()) {
       merged.corner_radius = overrides.corner_radius;
+      merged.roundness.reset();
+    } else if (overrides.roundness.has_value()) {
+      merged.roundness = overrides.roundness;
+      merged.corner_radius.reset();
+    }
 
     if (overrides.is_disabled())
       merged.disabled = overrides.disabled;
@@ -1610,10 +1621,11 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.scale = overrides.scale;
     if (overrides.rotation != 0.0f)
       merged.rotation = overrides.rotation;
-    if (overrides.translate_x.value != 0.0f)
+    if (overrides.translate_x.value != 0.0f ||
+        overrides.translate_y.value != 0.0f) {
       merged.translate_x = overrides.translate_x;
-    if (overrides.translate_y.value != 0.0f)
       merged.translate_y = overrides.translate_y;
+    }
     if (overrides.has_sticky()) {
       merged.sticky_top = overrides.sticky_top;
       merged.sticky_bottom = overrides.sticky_bottom;
@@ -1685,8 +1697,6 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     // Defaults true, so only a caller turning it off can be detected.
     if (!overrides.auto_text_color)
       merged.auto_text_color = false;
-    if (overrides.roundness.has_value())
-      merged.roundness = overrides.roundness;
     if (overrides.segments.has_value())
       merged.segments = overrides.segments;
     if (overrides.bevel_config.has_value())
@@ -1707,9 +1717,6 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     }
     if (overrides.text_stroke_config.has_value())
       merged.text_stroke_config = overrides.text_stroke_config;
-    if (!overrides.styled_label.empty())
-      if (merged.styled_label != overrides.styled_label) merged.styled_label = overrides.styled_label;
-
     // Interaction
     if (overrides.cursor_type.has_value())
       merged.cursor_type = overrides.cursor_type;
