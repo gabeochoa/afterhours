@@ -509,11 +509,14 @@ lighting_zones_test \
 	letter_spacing_zero_test \
 	imm_instance_test \
 	padding_empty_test \
-	mouse_pre_event_test
+	mouse_pre_event_test \
+	platform_file_test \
+	platform_file_override_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += bundle_test
+ALL_TESTS += one_file_build_test one_file_build_raylib_test
 ALL_TESTS += native_dialogs_macos_test
 ALL_TESTS += render_capture_metal_test
 ALL_TESTS += triangle_winding_metal_test
@@ -822,10 +825,21 @@ $(OUT)/reduced_motion_test: LDFLAGS_T += -framework AppKit
 $(OUT)/appearance_test: LDFLAGS_T += -framework AppKit
 endif
 
+HOST_PLATFORM := $(if $(filter Darwin,$(UNAME_S)),macos,linux)
+$(OUT)/platform_file_test: CXXFLAGS_T += -DEXPECTED_PLATFORM=\"$(HOST_PLATFORM)\"
+$(OUT)/platform_file_override_test: platform_file_test.cpp
+	$(CXX) $(CXXFLAGS) -DAH_PLATFORM=_switch -DEXPECTED_PLATFORM=\"switch\" $(DEPFLAGS) $(INCLUDES) $< -o $@
+
 ifeq ($(UNAME_S),Darwin)
 $(OUT)/gesture_availability_macos_test: gesture_availability_test.cpp
 	$(CXX) $(CXXFLAGS) -DAFTER_HOURS_ENABLE_MACOS_GESTURES -fblocks $(DEPFLAGS) $(INCLUDES) $< -framework AppKit -o $@
 endif
+
+# One library file each, and no framework flags: afterhours.mm brings its own.
+$(OUT)/one_file_build_test: one_file_build_test.cpp ../src/afterhours.mm
+	$(CXX) $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL $(DEPFLAGS) $(INCLUDES) $^ -o $@
+$(OUT)/one_file_build_raylib_test: one_file_build_test.cpp ../src/afterhours.mm
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $^ $(RAYLIB_LIB)/libraylib.a -o $@
 
 # Sokol's implementation TU must be Objective-C++ for Metal; reuse the web
 # example's rather than keeping a second copy.
