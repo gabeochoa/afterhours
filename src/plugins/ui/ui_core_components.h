@@ -37,31 +37,12 @@ struct UIComponent : BaseComponent {
   static constexpr const char *DEFAULT_FONT = "__default";
   static constexpr const char *SYMBOL_FONT = "__symbol";
 
-  EntityID id;
-  UIComponent() { init_values(); }
-  explicit UIComponent(EntityID id_) : id(id_) { init_values(); }
-
-  void init_values() {
-    computed[Axis::X] = -1;
-    computed[Axis::Y] = -1;
-
-    computed_padd[Axis::X] = 0;
-    computed_padd[Axis::Y] = 0;
-    computed_padd[Axis::top] = 0;
-    computed_padd[Axis::left] = 0;
-    computed_padd[Axis::bottom] = 0;
-    computed_padd[Axis::right] = 0;
-
-    computed_margin[Axis::X] = 0;
-    computed_margin[Axis::Y] = 0;
-    computed_margin[Axis::top] = 0;
-    computed_margin[Axis::left] = 0;
-    computed_margin[Axis::bottom] = 0;
-    computed_margin[Axis::right] = 0;
-  }
+  EntityID id = -1;
+  UIComponent() = default;
+  explicit UIComponent(EntityID id_) : id(id_) {}
 
   template <typename T, size_t axes = 2> struct AxisArray {
-    std::array<T, axes> data;
+    std::array<T, axes> data{};
     T &operator[](Axis axis) { return data[static_cast<size_t>(axis)]; }
 
     const T &operator[](Axis axis) const {
@@ -128,7 +109,7 @@ struct UIComponent : BaseComponent {
   // Resolved scaling mode for this component (set during creation from the
   // cascade: component override > screen context > app default).
   ScalingMode resolved_scaling_mode = ScalingMode::Proportional;
-  AxisArray<float> computed;
+  AxisArray<float> computed{{-1.f, -1.f}}; // not laid out yet
   AxisArray<float, 6> computed_margin;
   AxisArray<float, 6> computed_padd;
   AxisArray<float> computed_rel;
@@ -358,10 +339,10 @@ struct UIComponent : BaseComponent {
   }
 
   void reset_computed_values() {
-    init_values();
-
-    computed_rel[Axis::X] = 0.f;
-    computed_rel[Axis::Y] = 0.f;
+    computed = {{-1.f, -1.f}};
+    computed_margin = {};
+    computed_padd = {};
+    computed_rel = {};
   }
 };
 
