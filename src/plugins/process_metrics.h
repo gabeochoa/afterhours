@@ -5,6 +5,9 @@
 #include <mach/mach.h>
 #include <sys/resource.h>
 #endif
+#if defined(__APPLE__) || defined(__linux__)
+#include <ctime>
+#endif
 
 namespace afterhours::profiling {
 struct ProcessMetrics {
@@ -26,5 +29,15 @@ inline ProcessMetrics process_metrics() {
         result.resident_mb = static_cast<double>(info.resident_size) / (1024. * 1024.);
 #endif
     return result;
+}
+
+inline std::optional<double> thread_cpu_seconds() {
+#if defined(__APPLE__) || defined(__linux__)
+    timespec ts{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return std::nullopt;
+    return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) / 1e9;
+#else
+    return std::nullopt;
+#endif
 }
 }
