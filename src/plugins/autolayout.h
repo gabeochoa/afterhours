@@ -1890,6 +1890,7 @@ struct AutoLayout {
     float offy = is_column ? start_offset : 0.f;
     float col_w = 0.f;
     float col_h = 0.f;
+    bool line_has_item = false;
 
     const auto update_max_size = [&](float cx, float cy) {
       col_w = fmax(cx, col_w);
@@ -1955,9 +1956,11 @@ struct AutoLayout {
       // Wrap detection: use one-grid-unit tolerance to prevent wrapping
       // caused by grid snapping rounding errors (e.g., 3 buttons that fit
       // mathematically but wrap due to accumulated position snapping)
-      bool will_wrap_column =
-          is_column && cy + offy > sy + grid_snap_tolerance_y;
-      bool will_wrap_row = is_row && cx + offx > sx + grid_snap_tolerance_x;
+      // The first item of a line cannot wrap off it, however big it is.
+      bool will_wrap_column = line_has_item && is_column &&
+                              cy + offy > sy + grid_snap_tolerance_y;
+      bool will_wrap_row =
+          line_has_item && is_row && cx + offx > sx + grid_snap_tolerance_x;
 
       // Warning checks use accumulated tolerance (scaled by child count
       // for children()-sized containers) to avoid false positives from
@@ -2006,15 +2009,18 @@ struct AutoLayout {
         // Don't wrap - items will overflow/clip
       } else {
         // Execute wrap logic
+        // CSS gap runs between lines too, not only between items on one.
+        // The explicit gap, not `gap`: that one also carries the
+        // justify-content distribution, which is a main-axis idea.
         if (will_wrap_column) {
           offy = 0;
-          offx += col_w;
+          offx += col_w + explicit_gap;
           col_w = cx;
         }
 
         if (will_wrap_row) {
           offx = 0;
-          offy += col_h;
+          offy += col_h + explicit_gap;
           col_h = cy;
         }
       }
@@ -2144,6 +2150,7 @@ struct AutoLayout {
       }
 
       update_max_size(cx, cy);
+      line_has_item = true;
       compute_relative_positions(child);
     }
 
