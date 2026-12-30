@@ -29,48 +29,13 @@
 #include <stb/stb_image.h>
 #include <stb/stb_image_write.h>
 
-// ── Impl-TU sentinel ─────────────────────────────────────────────────────────
-// The sokol/Metal backend requires exactly ONE Objective-C++ translation unit
-// that defines SOKOL_IMPL and includes this header (see backend.h). If a project
-// forgets that TU, the raw failure is a wall of cryptic "Undefined symbols:
-// _sg_setup, _stbi_load, _sfons_create ..." link errors.
-//
-// To make that failure self-explanatory, the impl TU DEFINES the sentinel below
-// (compiled only when SOKOL_IMPL is set), and graphics::run() REFERENCES it. If
-// the impl TU is missing, the linker fails on this one symbol whose name spells
-// out the fix, e.g.:
-//
-//   Undefined symbols for architecture arm64:
-//     "afterhours::graphics::
-//        AFTERHOURS_MISSING_sokol_impl_TU__add_one_objcpp_file_that_defines_SOKOL_IMPL_and_includes_afterhours_src_backends_sokol_image_decode_h()"
-//
-// See examples/web/sokol_impl.cc for the ~10-line file to add.
+// A game that never compiles sokol gets a wall of missing sg_, sfons_ and stbi_
+// names. graphics::run() calls this one too, so the linker also prints the fix.
 namespace afterhours::graphics {
 // clang-format off
-int AFTERHOURS_MISSING_sokol_impl_TU__add_one_objcpp_file_that_defines_SOKOL_IMPL_and_includes_afterhours_src_backends_sokol_image_decode_h();
-// clang-format on
-#if defined(SOKOL_IMPL) || defined(AFTERHOURS_SOKOL_IMPL_SENTINEL)
-// Real (non-inline) definition emitted ONLY by the impl TU, so exactly one
-// definition exists across the program. Referenced by graphics::run() below.
-int
-AFTERHOURS_MISSING_sokol_impl_TU__add_one_objcpp_file_that_defines_SOKOL_IMPL_and_includes_afterhours_src_backends_sokol_image_decode_h() {
-  return 0;
-}
+int AFTERHOURS_SOKOL_IS_MISSING_compile_afterhours_src_afterhours_cpp_or_afterhours_mm_on_a_mac();
+#ifdef SOKOL_IMPL
+int AFTERHOURS_SOKOL_IS_MISSING_compile_afterhours_src_afterhours_cpp_or_afterhours_mm_on_a_mac() { return 0; }
 #endif
-
-// Platform-neutral twin of the sentinel above. The "objcpp file" wording is
-// only literally correct on macOS/Metal (where the impl TU must be compiled as
-// Objective-C++); on Linux (SOKOL_GLCORE), Windows (SOKOL_D3D11), and web
-// (SOKOL_GLES3) the impl TU is a plain C++ translation unit. This twin uses
-// OS-agnostic wording so the link error reads correctly everywhere. Both are
-// referenced by graphics::run(); the impl TU defines both.
-// clang-format off
-int AFTERHOURS_MISSING_sokol_impl_TU__add_one_TU_that_defines_SOKOL_IMPL_and_includes_afterhours_src_backends_sokol_image_decode_h();
 // clang-format on
-#if defined(SOKOL_IMPL) || defined(AFTERHOURS_SOKOL_IMPL_SENTINEL)
-int
-AFTERHOURS_MISSING_sokol_impl_TU__add_one_TU_that_defines_SOKOL_IMPL_and_includes_afterhours_src_backends_sokol_image_decode_h() {
-  return 0;
-}
-#endif
 } // namespace afterhours::graphics

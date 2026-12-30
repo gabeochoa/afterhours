@@ -63,7 +63,7 @@ The plot shares axes across series, displays bounds and a legend, handles empty 
 
 ## File watching
 
-Include `src/plugins/file_watcher.h` and compile `file_watcher.cpp`. Other platforms expose the same API and return `Unsupported` from `start`.
+Include `src/plugins/file_watcher.h` and compile `src/afterhours.cpp`. Other platforms expose the same API and return `Unsupported` from `start`.
 
 Own a `Watcher`, call `start` with existing roots, and check the `Started`, `Unsupported` or `Error` result. Starting again stops the previous watch first. Use `drain` on the app thread to receive owned paths and rescan hints. Events are notifications to inspect current state, not a complete filesystem journal. Native coalescing can combine changes. Rename may report old and new paths.
 
@@ -126,7 +126,7 @@ English text is the default. `format_binding(binding, key_name)` accepts an app-
 
 ## Native dialogs
 
-Include `src/plugins/native_dialogs.h`. Compile `native_dialogs_macos.mm` and link Cocoa on macOS; compile `native_dialogs.cpp` elsewhere. The public types and calls are identical. Other platforms currently return `Unsupported`.
+Include `src/plugins/native_dialogs.h` and compile `src/afterhours.mm` on macOS, `src/afterhours.cpp` elsewhere. The public types and calls are identical. Other platforms currently return `Unsupported`.
 
 Own a `native_dialogs::Queue` on the main thread. Submit a `Request` with `Kind::OpenFile`, `Kind::SaveFile` or `Kind::Directory`. Requests own their title, initial directory, default filename and extension filters.
 

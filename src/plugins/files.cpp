@@ -1,5 +1,7 @@
-// No graphics needed in this TU; none backend keeps <raylib.h> out of this Windows TU.
-#if defined(_WIN32)
+#include "../config.h"
+
+// raylib.h and windows.h can't share a file, and nothing here draws.
+#if defined(_WIN32) && defined(AFTER_HOURS_USE_RAYLIB)
 #undef AFTER_HOURS_USE_RAYLIB
 #define AFTER_HOURS_USE_NONE
 #endif
@@ -20,7 +22,7 @@
 #pragma clang diagnostic ignored "-Weverything"
 #pragma clang diagnostic ignored "-Wdeprecated-volatile"
 #pragma clang diagnostic ignored "-Wmissing-field-initializers"
-#elif defined(WIN32)
+#elif defined(_WIN32)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-variable"
 #endif
@@ -29,7 +31,7 @@
 
 #ifdef __APPLE__
 #pragma clang diagnostic pop
-#elif defined(WIN32)
+#elif defined(_WIN32)
 #pragma GCC diagnostic pop
 #endif
 

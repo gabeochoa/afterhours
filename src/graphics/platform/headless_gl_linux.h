@@ -5,7 +5,7 @@
 
 namespace afterhours::graphics {
 
-struct HeadlessGLLinux {
+struct HeadlessGL {
   bool init(int width, int height) {
     (void)width;
     (void)height;

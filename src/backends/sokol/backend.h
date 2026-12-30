@@ -1392,15 +1392,8 @@ struct MetalPlatformAPI {
 
   // ── Unified run loop ──
   static void run(const RunConfig &cfg) {
-    // Force a link-time reference to the impl-TU sentinel. If the project
-    // forgot to add the one SOKOL_IMPL Objective-C++ TU, the linker fails here
-    // on a symbol whose name spells out the fix (see image_decode.h). Two twins
-    // are referenced: the macOS-worded one and a platform-neutral one, so the
-    // error reads correctly on Metal, GL (Linux), D3D11 (Windows), and web.
-    volatile int _ah_sokol_impl_present =
-        AFTERHOURS_MISSING_sokol_impl_TU__add_one_objcpp_file_that_defines_SOKOL_IMPL_and_includes_afterhours_src_backends_sokol_image_decode_h() +
-        AFTERHOURS_MISSING_sokol_impl_TU__add_one_TU_that_defines_SOKOL_IMPL_and_includes_afterhours_src_backends_sokol_image_decode_h();
-    (void)_ah_sokol_impl_present;
+    [[maybe_unused]] volatile int sokol_compiled =
+        AFTERHOURS_SOKOL_IS_MISSING_compile_afterhours_src_afterhours_cpp_or_afterhours_mm_on_a_mac();
 
     if (cfg.audio)
       log_warn("RunConfig::audio is ignored: the sokol backend has no audio "

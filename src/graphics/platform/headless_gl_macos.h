@@ -16,7 +16,7 @@ inline void *macos_gl_get_proc_address(const char *name) {
 }
 } // namespace detail
 
-struct HeadlessGLMacOS {
+struct HeadlessGL {
   CGLContextObj context = nullptr;
 
   inline bool init(int width, int height) {

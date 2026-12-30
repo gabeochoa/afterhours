@@ -29,6 +29,9 @@ int main() {
 }
 ```
 
+Compile it with `src/afterhours.mm` on a Mac, or `src/afterhours.cpp` anywhere
+else. That's the only file the library needs built.
+
 `ui::run()` owns window setup, the default keymap, system registration, the
 frame loop and teardown, with the unbatched renderer. Batched is opt-in and
 means owning your loop; see `src/plugins/ui/README.md`. Examples:
@@ -43,9 +46,9 @@ AFTER_HOURS_USE_RAYLIB
 - some of the plugins use raylib functions (like raylib::SetWindowSize or raylib::IsKeyPressed). Not used for main library 
 
 AFTER_HOURS_USE_METAL
-- selects the sokol/Metal backend instead of raylib. Needs one Objective-C++
-  translation unit defining SOKOL_IMPL plus capture_impl.h; see
-  examples/web/sokol_impl.cc for the canonical one. Supports windowed and
+- selects the sokol/Metal backend instead of raylib. Compile
+  `src/afterhours.mm` with your game, or include
+  `src/backends/sokol/impl.h` in your own Objective-C++ file. Supports windowed and
   headless (offscreen) rendering; headless honours Config.hidpi to supersample
   captures.
 
@@ -117,8 +120,7 @@ AFTER_HOURS_ENABLE_MCP
 - enables the MCP (Model Context Protocol) server for external tool integration
 - allows screenshot capture, input injection, UI tree inspection via JSON-RPC
 - useful for automated testing and AI-assisted development
-- compile `vendor/yyjson/yyjson.c` as C in the target (the JSON plugin is
-  `src/plugins/json.h`, backed by the vendored yyjson)
+- needs `src/afterhours.cpp`, which has the JSON the server speaks
 
 AFTERHOURS_ENFORCE_MIN_FONT_SIZE
 - enables minimum accessible font size enforcement in the UI plugin
@@ -183,7 +185,7 @@ want `make web`:
 WEB_NAME := MyGame
 WEB_VERSION := 0.1.0
 WEB_TITLE := My Game
-WEB_SRCS := $(SRC_FILES) vendor/afterhours/src/plugins/files.cpp
+WEB_SRCS := $(SRC_FILES) vendor/afterhours/src/afterhours.cpp
 WEB_CXXFLAGS := -std=c++23 -O2 -DNDEBUG -DPLATFORM_WEB \
     -DAFTER_HOURS_USE_RAYLIB $(INCLUDES) ...
 OBJ_DIR := ./output

@@ -20,7 +20,7 @@ void mark_gpu_ready_windows();
 // libraylib.a.
 extern "C" void LoadFontDefault(void *sret);
 
-struct HeadlessGLWindows {
+struct HeadlessGL {
   void *window_ = nullptr;
   void *dc_ = nullptr;
   void *context_ = nullptr;
