@@ -133,24 +133,19 @@ static const Color soft_orange = Color{235, 155, 65, 255};
 static const Color soft_yellow = Color{215, 155, 65, 255};
 
 static Color darken(const Color &color, const float factor = 0.8f) {
-  Color darkerColor;
-  darkerColor.r = static_cast<unsigned char>(color.r * factor);
-  darkerColor.g = static_cast<unsigned char>(color.g * factor);
-  darkerColor.b = static_cast<unsigned char>(color.b * factor);
-  darkerColor.a = color.a;
-  return darkerColor;
+  const auto channel = [factor](unsigned char c) {
+    return static_cast<unsigned char>(
+        std::clamp(c * factor, 0.f, 255.f));
+  };
+  return Color{channel(color.r), channel(color.g), channel(color.b), color.a};
 }
 
 static Color lighten(const Color &color, const float amount = 0.2f) {
-  Color lighterColor;
-  lighterColor.r = static_cast<unsigned char>(
-      std::min(255, static_cast<int>(color.r + (255 - color.r) * amount)));
-  lighterColor.g = static_cast<unsigned char>(
-      std::min(255, static_cast<int>(color.g + (255 - color.g) * amount)));
-  lighterColor.b = static_cast<unsigned char>(
-      std::min(255, static_cast<int>(color.b + (255 - color.b) * amount)));
-  lighterColor.a = color.a;
-  return lighterColor;
+  const auto channel = [amount](unsigned char c) {
+    return static_cast<unsigned char>(
+        std::clamp(c + (255 - c) * amount, 0.f, 255.f));
+  };
+  return Color{channel(color.r), channel(color.g), channel(color.b), color.a};
 }
 
 static Color lerp(const Color &a, const Color &b, float t) {
@@ -163,12 +158,11 @@ static Color lerp(const Color &a, const Color &b, float t) {
 }
 
 static Color increase(const Color &color, const int factor = 10) {
-  Color darkerColor;
-  darkerColor.r = static_cast<unsigned char>(color.r + factor);
-  darkerColor.g = static_cast<unsigned char>(color.g + factor);
-  darkerColor.b = static_cast<unsigned char>(color.b + factor);
-  darkerColor.a = color.a;
-  return darkerColor;
+  const auto channel = [factor](unsigned char c) {
+    return static_cast<unsigned char>(std::clamp(
+        static_cast<long long>(c) + factor, 0LL, 255LL));
+  };
+  return Color{channel(color.r), channel(color.g), channel(color.b), color.a};
 }
 
 static Color set_opacity(const Color &color, const unsigned char alpha) {
@@ -474,12 +468,22 @@ static Color ensure_contrast(const Color &color, const Color &background,
     return color; // Already meets requirement
   }
 
-  // Determine if we should lighten or darken the color
-  float bg_lum = luminance(background);
-  bool should_lighten = bg_lum < 0.5f;
+  // Keep the threshold's direction whenever it reaches the target, since
+  // callers tune colours around it. Mid-grey toward white cannot reach AA
+  // though, and black can, so switch when only the other end works.
+  const Color light_end = lighten(color, 1.0f);
+  const Color dark_end = darken(color, 0.0f);
+  bool should_lighten = luminance(background) < 0.5f;
+  if (contrast_ratio(should_lighten ? light_end : dark_end, background) <
+          min_contrast &&
+      contrast_ratio(should_lighten ? dark_end : light_end, background) >=
+          min_contrast)
+    should_lighten = !should_lighten;
 
   // Binary search for the right adjustment amount
-  Color result = color;
+  const Color endpoint = should_lighten ? light_end : dark_end;
+  Color result =
+      contrast_ratio(endpoint, background) >= min_contrast ? endpoint : color;
   float lo = 0.0f, hi = 1.0f;
   for (int i = 0; i < 16; ++i) { // 16 iterations for precision
     float mid = (lo + hi) / 2.0f;

@@ -2,6 +2,8 @@
 
 
 #include <algorithm>
+#include <bit>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -50,8 +52,13 @@ inline bool refresh_layout(HasSelectableText &sel, const std::string &text,
       sel.cached_line_height == line_height &&
       sel.cached_horizontal_scale == horizontal_scale)
     return false;
+  // The layout cache keys on text, width and line height alone, so the
+  // inputs only this level tracks have to reach it as the measure key.
+  const uint64_t measure_key =
+      (static_cast<uint64_t>(std::bit_cast<uint32_t>(font_size)) << 32) |
+      std::bit_cast<uint32_t>(horizontal_scale);
   sel.layout.rebuild(text, wrap_width, line_height,
-                     std::forward<MeasureFn>(measure));
+                     std::forward<MeasureFn>(measure), measure_key);
   sel.cached_text = text;
   sel.cached_wrap_width = wrap_width;
   sel.cached_font_size = font_size;

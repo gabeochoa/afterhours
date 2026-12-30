@@ -52,6 +52,13 @@ inline int get_codepoint(const char *text, int *bytes_processed) {
          ((p[2] & 0x3F) << 6) | (p[3] & 0x3F);
     len = 4;
   }
+  if (len > 1) {
+    const std::uint32_t minimum = len == 2 ? 0x80 : len == 3 ? 0x800 : 0x10000;
+    if (cp < minimum || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
+      cp = 0xFFFD;
+      len = 1;
+    }
+  }
   if (bytes_processed)
     *bytes_processed = len;
   return static_cast<int>(cp);

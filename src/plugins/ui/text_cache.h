@@ -59,6 +59,8 @@ public:
 
   template <TextMeasureFn F> void set_measure_function(F fn) {
     measure_fn_ = std::move(fn);
+    cache.clear();
+    last_used_generation.clear();
   }
 
   void set_prune_interval(uint32_t frames) { prune_interval_ = frames; }
