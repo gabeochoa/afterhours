@@ -118,9 +118,8 @@ struct collision : developer::Plugin {
       float correctionMagnitude =
           std::max(penetrationDepth, 0.0f) /
           (1.0f / a.collision_config.mass + 1.0f / b.collision_config.mass);
-      vec2 scaled = {collisionNormal.x * correctionMagnitude,
-                     collisionNormal.y * correctionMagnitude};
-      vec2 correction = callbacks.normalize_vec(scaled);
+      vec2 correction = {collisionNormal.x * correctionMagnitude,
+                         collisionNormal.y * correctionMagnitude};
 
       float inv_mass_a = 1.0f / a.collision_config.mass;
       float inv_mass_b = 1.0f / b.collision_config.mass;
@@ -163,7 +162,7 @@ struct collision : developer::Plugin {
       vec2 tangent = callbacks.normalize_vec(tangent_vec);
 
       float frictionImpulseMagnitude =
-          callbacks.dot_product(relativeVelocity, tangent) /
+          -callbacks.dot_product(relativeVelocity, tangent) /
           (1.0f / a.collision_config.mass + 1.0f / b.collision_config.mass);
       float frictionCoefficient =
           std::sqrt(a.collision_config.friction * b.collision_config.friction);
