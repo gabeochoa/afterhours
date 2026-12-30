@@ -1,24 +1,12 @@
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
+#include "check.h"
+
 #include <afterhours/src/plugins/input_system.h>
 
 #include <cstdio>
 
 using afterhours::input;
-
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const char *expr, int line) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    std::fprintf(stderr, "  FAIL: %s (line %d)\n", expr, line);
-  }
-}
-
-#define CHECK(expr) check((expr), #expr, __LINE__)
 
 int main() {
   std::printf("Running multi-click tests...\n\n");
@@ -64,11 +52,5 @@ int main() {
   CHECK(resettable.count() == 0);
   CHECK(resettable.update(true, Vector2Type{10.f, 10.f}, 1.2f) == 1);
 
-  std::printf("\n%d/%d checks passed.\n", checks_passed, checks_run);
-  if (checks_passed != checks_run) {
-    std::printf("SOME TESTS FAILED!\n");
-    return 1;
-  }
-  std::printf("ALL TESTS PASSED.\n");
-  return 0;
+  return report();
 }

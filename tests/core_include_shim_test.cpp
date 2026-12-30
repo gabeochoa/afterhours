@@ -12,6 +12,8 @@
 // through system.h) and the running_system the crash report reads are
 // the same slot.
 
+#include "check.h"
+
 #include <afterhours/ah.h>
 
 #include <afterhours/src/core/event_queue.h>
@@ -21,17 +23,6 @@
 #include <cstring>
 #include <string>
 #include <vector>
-
-static int checks_run = 0;
-static int checks_passed = 0;
-static void check(bool cond, const char *what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    std::fprintf(stderr, "  FAIL: %s\n", what);
-  }
-}
 
 int main() {
   std::printf("=== core include shims (old paths) ===\n\n");
@@ -65,11 +56,5 @@ int main() {
     afterhours::crash::uninstall();
   }
 
-  std::printf("%d/%d checks passed\n", checks_passed, checks_run);
-  if (checks_passed != checks_run) {
-    std::printf("FAILURES: %d\n", checks_run - checks_passed);
-    return 1;
-  }
-  std::printf("All checks passed!\n");
-  return 0;
+  return report();
 }

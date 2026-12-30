@@ -7,6 +7,8 @@
 //
 // raymath only: no window needed.
 
+#include "check.h"
+
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -25,18 +27,6 @@ namespace raylib {
 #include <afterhours/src/plugins/frustum.h>
 
 using namespace afterhours;
-
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const std::string &what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    fprintf(stderr, "  FAIL: %s\n", what.c_str());
-  }
-}
 
 static bool on_screen(const raylib::Matrix &vp, raylib::Vector3 p) {
   raylib::Vector4 c = raylib::QuaternionTransform({p.x, p.y, p.z, 1.f}, vp);
@@ -152,6 +142,5 @@ int main() {
   check(sphere_miss == 0, "no on-screen sphere reported hidden");
   check(box_miss == 0, "no on-screen box reported hidden");
 
-  printf("frustum_test: %d/%d checks passed\n", checks_passed, checks_run);
-  return checks_passed == checks_run ? 0 : 1;
+  return report();
 }

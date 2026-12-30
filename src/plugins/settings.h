@@ -16,19 +16,8 @@
 #include "../type_name.h"
 #include "files.h"
 
-// Compile-time check: ensure settings.cpp is compiled in your project
-// If you see a linker error, make sure to compile
-// vendor/afterhours/src/plugins/settings.cpp. The built-in JSON output also
-// requires vendor/afterhours/vendor/yyjson/yyjson.c (compile it as C).
-#ifndef AFTERHOURS_SETTINGS_CPP_COMPILED
-// This will cause a linker error if settings.cpp is not compiled
-// The error message will guide you to compile the .cpp file
-namespace afterhours {
-namespace settings_plugin_internal {
-void _require_settings_cpp_compiled();
-} // namespace settings_plugin_internal
-} // namespace afterhours
-#endif
+// The built-in JSON output needs vendor/afterhours/vendor/yyjson/yyjson.c,
+// compiled as C.
 
 // Settings serialization format selection
 // Define one of:
@@ -380,15 +369,7 @@ struct settings : developer::Plugin {
   }
 
   template <typename SettingsData> static const SettingsData &get_data_const() {
-    auto *provider = get_provider<SettingsData>();
-    if (!provider) {
-      log_error("Settings plugin not initialized. Call "
-                "settings::init<SettingsData>() "
-                "first.");
-      static SettingsData fallback;
-      return fallback;
-    }
-    return provider->data;
+    return get_data<SettingsData>();
   }
 
   template <typename SettingsData>
@@ -404,19 +385,26 @@ struct settings : developer::Plugin {
     provider->on_change_callbacks.push_back(callback);
   }
 
-  template <typename SettingsData> static bool load() {
+  template <typename SettingsData>
+  static ProvidesSettings<SettingsData> *provider_with_file() {
     auto *provider = get_provider<SettingsData>();
     if (!provider) {
       log_error("Settings plugin not initialized. Call "
                 "settings::init<SettingsData>() "
                 "first.");
-      return false;
+      return nullptr;
     }
-
     if (provider->settings_file.empty()) {
       log_warn("Settings file not specified");
-      return false;
+      return nullptr;
     }
+    return provider;
+  }
+
+  template <typename SettingsData> static bool load() {
+    auto *provider = provider_with_file<SettingsData>();
+    if (!provider)
+      return false;
 
     const fs::path settings_path = resolve_path<SettingsData>(provider);
 
@@ -433,18 +421,9 @@ struct settings : developer::Plugin {
   }
 
   template <typename SettingsData> static bool save() {
-    auto *provider = get_provider<SettingsData>();
-    if (!provider) {
-      log_error("Settings plugin not initialized. Call "
-                "settings::init<SettingsData>() "
-                "first.");
+    auto *provider = provider_with_file<SettingsData>();
+    if (!provider)
       return false;
-    }
-
-    if (provider->settings_file.empty()) {
-      log_warn("Settings file not specified");
-      return false;
-    }
 
     const fs::path settings_path = resolve_path<SettingsData>(provider);
     std::error_code ec;

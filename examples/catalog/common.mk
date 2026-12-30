@@ -7,8 +7,9 @@
 # Knobs a leaf can set before including:
 #   NAME        binary name, minus .exe   (default: the directory name)
 #   SRCS        sources                   (default: main.cpp)
-#   EXTRA_FLAGS appended to FLAGS         (e.g. -O3, -DAFTER_HOURS_USE_RAYLIB)
-#   LDFLAGS     link flags                (e.g. raylib)
+#   EXTRA_FLAGS appended to FLAGS         (e.g. -O3, -DAFTER_HOURS_USE_NONE)
+#   RAYLIB=1    build and link with raylib
+#   LDFLAGS     link flags
 #   CXX         compiler                  (default: clang++)
 #   TEST_TARGET target `test` runs        (default: run, or e2e when the leaf
 #                                        sets .DEFAULT_GOAL := e2e)
@@ -61,6 +62,13 @@ $(shell mkdir -p $(AFH_INCLUDE) && ln -sfn $(ROOT) $(AFH_INCLUDE)/afterhours)
 FLAGS = -std=c++23 -Wall -Wextra -Wpedantic -Wuninitialized -Wshadow \
         -Wconversion -g -isystem $(ROOT)/vendor -isystem $(BREW_PREFIX)/include \
         -isystem $(AFH_INCLUDE) -DFMT_HEADER_ONLY -MD -MP -MF $(EXE).d $(EXTRA_FLAGS)
+
+RAYLIB_FRAMEWORKS := $(addprefix -framework ,OpenGL CoreFoundation Cocoa IOKit \
+    CoreGraphics CoreVideo QuartzCore CoreAudio) -lobjc
+ifdef RAYLIB
+    EXTRA_FLAGS += -DAFTER_HOURS_USE_RAYLIB -isystem $(RAYLIB_PREFIX)/include
+    LDFLAGS += $(RAYLIB_PREFIX)/lib/libraylib.a $(RAYLIB_FRAMEWORKS)
+endif
 
 .PHONY: all build run clean test
 

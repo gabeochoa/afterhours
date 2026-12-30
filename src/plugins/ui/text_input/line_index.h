@@ -107,13 +107,5 @@ struct LineIndex {
   [[nodiscard]] size_t text_size() const { return text_size_; }
 };
 
-/// ECS component wrapper for LineIndex (pure data)
-struct HasLineIndex : BaseComponent {
-  LineIndex index;
-  size_t last_text_hash = 0;
-
-  HasLineIndex() = default;
-};
-
 } // namespace text_input
 } // namespace afterhours

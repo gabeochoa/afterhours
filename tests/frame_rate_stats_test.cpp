@@ -1,3 +1,5 @@
+#include "check.h"
+
 #include <afterhours/src/frame_rate_stats.h>
 
 #include <cmath>
@@ -5,16 +7,6 @@
 
 using afterhours::FrameRateStats;
 
-static int checks_run = 0;
-static int checks_passed = 0;
-static void check(bool cond, const char *expr, int line) {
-  checks_run++;
-  if (cond)
-    checks_passed++;
-  else
-    fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-}
-#define CHECK(expr) check((expr), #expr, __LINE__)
 #define NEAR(a, b) (std::fabs((a) - (b)) < 0.01f)
 
 int main() {
@@ -45,6 +37,5 @@ int main() {
     CHECK(NEAR(stats.max_frame_ms(), 600.f));
   }
 
-  printf("%d/%d checks passed\n", checks_passed, checks_run);
-  return checks_passed == checks_run ? 0 : 1;
+  return report();
 }

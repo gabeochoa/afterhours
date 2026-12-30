@@ -2,6 +2,8 @@
 
 #define AFTER_HOURS_USE_RAYLIB
 
+#include "check.h"
+
 #include <afterhours/src/graphics_common.h>
 #include <afterhours/src/window_helpers.h>
 
@@ -14,18 +16,6 @@ using afterhours::graphics::Config;
 using afterhours::graphics::fit_window_size;
 using afterhours::graphics::letterbox_content_size;
 using afterhours::graphics::window_centre_position;
-
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const std::string &what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    fprintf(stderr, "FAIL: %s\n", what.c_str());
-  }
-}
 
 int main() {
   check(fit_window_size(2000, 900, 1920, 1080) == std::pair{1920, 900},
@@ -88,6 +78,5 @@ int main() {
   check(window_centre_position(0, 0, 2000, 720, 405, 720) == std::pair{797, 0},
         "tall content in a wide window: pillarbox offset");
 
-  printf("%d/%d checks passed\n", checks_passed, checks_run);
-  return checks_passed == checks_run ? 0 : 1;
+  return report();
 }

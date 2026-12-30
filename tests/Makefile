@@ -327,6 +327,7 @@ lighting_zones_test \
 	entity_mapping_test \
 	collection_binding_test \
 	files_atomic_write_test \
+	files_log_test \
 	files_file_group_test \
 	files_confined_path_test \
 	files_resource_path_test \
@@ -423,6 +424,7 @@ lighting_zones_test \
 	render_order_test \
 	draw_over_test \
 	imm_draw_order_test \
+	paint_order_windows_test \
 	scroll_smoothing_test \
 	scrollbar_gutter_test \
 	setup_test \
@@ -804,6 +806,7 @@ $(OUT)/settings_comment_test: $(YYJSON_OBJ)
 $(OUT)/settings_table_test: $(YYJSON_OBJ)
 $(OUT)/plugin_context_test: ../src/plugins/files.cpp ../src/plugins/settings.cpp $(YYJSON_OBJ)
 $(OUT)/files_atomic_write_test: ../src/plugins/files.cpp
+$(OUT)/files_log_test: ../src/plugins/files.cpp
 $(OUT)/files_file_group_test: ../src/plugins/files.cpp
 $(OUT)/files_confined_path_test: ../src/plugins/files.cpp
 $(OUT)/files_resource_path_test: ../src/plugins/files.cpp

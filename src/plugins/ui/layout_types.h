@@ -193,29 +193,6 @@ inline Size flex_grow(const float weight = 1.f) { return expand(weight); }
 inline Size h720(const float px) { return screen_pct(px / 720.f); }
 inline Size w1280(const float px) { return screen_pct(px / 1280.f); }
 
-// Resolve a Size to pixels given a screen dimension (height for h720, width
-// for w1280). Does NOT apply ui_scale — use the overload with ScalingMode for
-// that.
-inline float resolve_to_pixels(const Size &size, float screen_dimension,
-                               float screen_height = -1.f) {
-  switch (size.dim) {
-  case Dim::Pixels:
-    return size.value;
-  case Dim::ScreenPercent:
-    return size.value * (size.screen_reference == ScreenReference::Height && screen_height >= 0.f
-                             ? screen_height : screen_dimension);
-  case Dim::Percent:
-  case Dim::Children:
-  case Dim::Text:
-  case Dim::None:
-  case Dim::Expand:
-    log_warn("Cannot resolve dim {} to pixels - using raw value",
-             static_cast<int>(size.dim));
-    return size.value;
-  }
-  return size.value;
-}
-
 // Resolve a Size to pixels, applying ui_scale in Adaptive mode.
 // Use this overload when resolving sizes that should respect the scaling mode
 // (e.g., translate/absolute position values, font sizes for rendering).
@@ -243,6 +220,15 @@ inline float resolve_to_pixels(const Size &size, float screen_dimension,
     return size.value;
   }
   return size.value;
+}
+
+// Resolve a Size to pixels given a screen dimension (height for h720, width
+// for w1280). Does NOT apply ui_scale — use the overload with ScalingMode for
+// that.
+inline float resolve_to_pixels(const Size &size, float screen_dimension,
+                               float screen_height = -1.f) {
+  return resolve_to_pixels(size, screen_dimension, ScalingMode::Proportional,
+                           1.f, screen_height);
 }
 
 // The one site every font-size resolution should go through.

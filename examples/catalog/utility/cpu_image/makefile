@@ -1,11 +1,4 @@
-RAYLIB_PREFIX := $(shell brew --prefix raylib 2>/dev/null)
-BREW_PREFIX   := $(shell brew --prefix 2>/dev/null)
-
-EXTRA_FLAGS = -DAFTER_HOURS_USE_RAYLIB -isystem $(BREW_PREFIX)/include \
-              -isystem $(RAYLIB_PREFIX)/include \
-              -DIMAGE_PATH='"$(abspath ../../3d/Textures/colormap.png)"'
-LDFLAGS     = $(RAYLIB_PREFIX)/lib/libraylib.a -framework OpenGL \
-              -framework CoreFoundation -framework Cocoa -framework IOKit \
-              -framework CoreGraphics -framework CoreVideo -framework QuartzCore -framework CoreAudio -lobjc
+EXTRA_FLAGS = -DIMAGE_PATH='"$(abspath ../../3d/Textures/colormap.png)"'
+RAYLIB = 1
 
 include ../../common.mk

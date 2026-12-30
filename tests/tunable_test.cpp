@@ -1,20 +1,11 @@
+#include "check.h"
+
 #include <afterhours/src/tunable.h>
 
 #include <cstdio>
 #include <string>
 
 using namespace afterhours::developer;
-
-static int checks_run = 0;
-static int checks_passed = 0;
-static void check(bool cond, const char *expr, int line) {
-  checks_run++;
-  if (cond)
-    checks_passed++;
-  else
-    fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-}
-#define CHECK(expr) check((expr), #expr, __LINE__)
 
 int main() {
   tunable<float> speed("speed", 1.5f);
@@ -55,6 +46,5 @@ int main() {
   CHECK(!tunable_registry_instance().contains("temp"));
   CHECK(tunable_registry_instance().size() == 4);
 
-  printf("%d/%d checks passed\n", checks_passed, checks_run);
-  return checks_passed == checks_run ? 0 : 1;
+  return report();
 }

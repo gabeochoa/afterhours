@@ -1,5 +1,3 @@
-#define AFTERHOURS_FILES_CPP_COMPILED
-
 // No graphics needed in this TU; none backend keeps <raylib.h> out of this Windows TU.
 #if defined(_WIN32)
 #undef AFTER_HOURS_USE_RAYLIB
@@ -161,7 +159,7 @@ files::ProvidesResourcePaths::ProvidesResourcePaths(
   if (!fs::exists(save_folder_path)) {
     bool was_created = fs::create_directories(save_folder_path);
     if (was_created) {
-      log_info("Created save folder: %s", save_folder_path.string().c_str());
+      log_info("Created save folder: {}", save_folder_path.string());
     }
   }
 #endif
@@ -180,8 +178,8 @@ void files::ProvidesResourcePaths::for_resources_in_group(
          dir_entry.path().extension().string());
     }
   } catch (const std::exception &e) {
-    log_warn("Exception while iterating over group resources %s: %s",
-             group.c_str(), e.what());
+    log_warn("Exception while iterating over group resources {}: {}", group,
+             e.what());
     return;
   }
 }
@@ -197,8 +195,8 @@ void files::ProvidesResourcePaths::for_resources_in_folder(
       cb(dir_entry.path().stem().string(), dir_entry.path().string());
     }
   } catch (const std::exception &e) {
-    log_warn("Exception while iterating over folder resources %s/%s: %s",
-             group.c_str(), folder.c_str(), e.what());
+    log_warn("Exception while iterating over folder resources {}/{}: {}", group,
+             folder, e.what());
     return;
   }
 }
@@ -210,7 +208,7 @@ bool files::ProvidesResourcePaths::ensure_directory_exists(
   }
   bool was_created = fs::create_directories(path);
   if (was_created) {
-    log_info("Created directory: %s", path.string().c_str());
+    log_info("Created directory: {}", path.string());
     return true;
   }
   return false;
@@ -336,7 +334,7 @@ void files::chdir_to_resource_root(const std::string &root_folder) {
   if (!fs::is_directory(exe / root_folder, ec))
     return;
   if (chdir(exe.string().c_str()) != 0)
-    log_warn("chdir_to_resource_root: chdir(%s) failed", exe.string().c_str());
+    log_warn("chdir_to_resource_root: chdir({}) failed", exe.string());
 #endif
 }
 
@@ -500,10 +498,5 @@ bool files::ensure_directory_exists(const fs::path &path) {
   }
   return provider->ensure_directory_exists(path);
 }
-
-// Provide the symbol that the header checks for
-namespace files_plugin_internal {
-void _require_files_cpp_compiled() {}
-} // namespace files_plugin_internal
 
 } // namespace afterhours

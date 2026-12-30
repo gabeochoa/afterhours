@@ -9,6 +9,8 @@
 // check, since a sink that only starts working after init drops exactly the
 // lines you need when the failure is at startup.
 
+#include "check.h"
+
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -20,17 +22,6 @@
 #include <afterhours/src/log_file.h>
 
 namespace {
-
-int checks_run = 0;
-int checks_failed = 0;
-
-void check(bool ok, const char *what) {
-  checks_run++;
-  if (!ok) {
-    checks_failed++;
-    std::fprintf(stderr, "  FAIL: %s\n", what);
-  }
-}
 
 std::string read_all(const std::filesystem::path &p) {
   std::ifstream in(p);
@@ -182,9 +173,5 @@ int main() {
 
   std::filesystem::remove(path);
 
-  std::printf("\n%d/%d checks passed\n", checks_run - checks_failed,
-              checks_run);
-  if (checks_failed == 0)
-    std::printf("All checks passed!\n");
-  return checks_failed == 0 ? 0 : 1;
+  return report();
 }

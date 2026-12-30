@@ -41,19 +41,6 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetLastError();
 #include <unistd.h>
 #endif
 
-// Compile-time check: ensure files.cpp is compiled in your project
-// If you see a linker error about ProvidesResourcePaths constructor,
-// make sure to compile vendor/afterhours/src/plugins/files.cpp
-#ifndef AFTERHOURS_FILES_CPP_COMPILED
-// This will cause a linker error if files.cpp is not compiled
-// The error message will guide you to compile the .cpp file
-namespace afterhours {
-namespace files_plugin_internal {
-void _require_files_cpp_compiled();
-} // namespace files_plugin_internal
-} // namespace afterhours
-#endif
-
 namespace afterhours {
 namespace fs = std::filesystem;
 

@@ -1,21 +1,11 @@
+#include "check.h"
+
 #include <afterhours/src/plugins/ui/text_units.h>
 
 #include <cstdio>
 #include <string>
 
 using namespace afterhours::ui;
-
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const std::string &what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    fprintf(stderr, "  FAIL: %s\n", what.c_str());
-  }
-}
 
 static float ten_per_byte(const std::string &s) {
   return 10.f * static_cast<float>(s.size());
@@ -49,6 +39,5 @@ int main() {
   check(fit_text_prefix("abc", 0.f, ten_per_byte) == 0,
         "zero width fits nothing");
 
-  printf("\n%d/%d checks passed\n", checks_passed, checks_run);
-  return checks_passed == checks_run ? 0 : 1;
+  return report();
 }

@@ -10,6 +10,8 @@
 // nothing, and MeasureTextEx returns {0,0} for the atlas-less default font, so
 // every text-sized widget does too. Both silently.
 
+#include "check.h"
+
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -19,19 +21,6 @@
 #include <afterhours/src/backends/raylib/font_helper.h>
 #include <afterhours/src/plugins/window_manager.h>
 #include <afterhours/src/shutdown.h>
-
-static int checks_run = 0;
-static int checks_passed = 0;
-
-static void check(bool cond, const std::string &what) {
-  checks_run++;
-  if (cond) {
-    checks_passed++;
-  } else {
-    fprintf(stderr, "  FAIL: %s\n", what.c_str());
-  }
-}
-
 
 int main() {
   // The packer is the part that fails quietly: raylib's row packer drops
@@ -210,11 +199,5 @@ int main() {
     check(true, "shutdown is idempotent and safe with no backend running");
   }
 
-  printf("\n%d/%d checks passed\n", checks_passed, checks_run);
-  if (checks_passed != checks_run) {
-    printf("FAILURES: %d\n", checks_run - checks_passed);
-    return 1;
-  }
-  printf("All checks passed!\n");
-  return 0;
+  return report();
 }
