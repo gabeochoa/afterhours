@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <memory>
 #include <mutex>
@@ -309,6 +310,9 @@ struct StreamState {
   float volume = 1.f;
   float pan = 0.5f;
   float pitch = 1.f;
+  // Callback frames and the fractional read position, carried across blocks.
+  std::vector<float> source;
+  double source_pos = 0;
 };
 
 struct Engine {
@@ -345,6 +349,7 @@ inline void mix_voice(Voice &v, float *out, int frames, int device_rate) {
       if (v.loop) {
         v.pos = std::fmod(v.pos, total);
       } else {
+        v.pos = total;
         v.playing = false;
         break;
       }
@@ -369,6 +374,8 @@ inline void mix_voice(Voice &v, float *out, int frames, int device_rate) {
 }
 
 inline void stream_cb(float *buffer, int num_frames, int num_channels) {
+  if (num_frames <= 0 || num_channels <= 0)
+    return;
   Engine &e = engine();
   std::fill(buffer, buffer + num_frames * num_channels, 0.f);
   std::lock_guard<std::mutex> lock(e.mutex);
@@ -380,21 +387,36 @@ inline void stream_cb(float *buffer, int num_frames, int num_channels) {
   for (auto &[id, st] : e.streams) {
     if (!st.playing || st.paused || !st.callback)
       continue;
-    // Invoke the fill callback in buffer_frames chunks, raylib-style,
-    // resampling nearest-neighbour when rates differ.
-    std::vector<float> tmp(static_cast<size_t>(num_frames) * st.channels);
-    st.callback(tmp.data(), static_cast<unsigned int>(num_frames));
+    const double step = static_cast<double>(st.sample_rate) / rate * st.pitch;
+    if (!std::isfinite(step) || step <= 0)
+      continue;
+    // Fill through the last frame read; the advance below carries the phase.
+    const auto channels = static_cast<size_t>(st.channels);
+    const auto needed = static_cast<size_t>(
+        std::floor(st.source_pos + (num_frames - 1) * step) + 1);
+    const size_t have = st.source.size() / channels;
+    if (have < needed) {
+      st.source.resize(needed * channels);
+      st.callback(st.source.data() + have * channels,
+                  static_cast<unsigned int>(needed - have));
+    }
     const float gl = std::cos(st.pan * PI * 0.5f) * st.volume;
     const float gr = std::sin(st.pan * PI * 0.5f) * st.volume;
-    const double step = static_cast<double>(st.sample_rate) / rate * st.pitch;
     for (int i = 0; i < num_frames; i++) {
-      const int src = std::min(num_frames - 1,
-                               static_cast<int>(i * step));
-      float l = tmp[src * st.channels];
-      float r = st.channels > 1 ? tmp[src * st.channels + 1] : l;
+      const auto src =
+          static_cast<size_t>(std::floor(st.source_pos + i * step));
+      float l = st.source[src * channels];
+      float r = st.channels > 1 ? st.source[src * channels + 1] : l;
       buffer[i * 2] += l * gl;
       buffer[i * 2 + 1] += r * gr;
     }
+    st.source_pos += num_frames * step;
+    const size_t consumed =
+        std::min(static_cast<size_t>(std::floor(st.source_pos)),
+                 st.source.size() / channels);
+    st.source.erase(st.source.begin(),
+                    st.source.begin() + consumed * channels);
+    st.source_pos -= static_cast<double>(consumed);
   }
   if (e.mixed_processor)
     e.mixed_processor(buffer, static_cast<unsigned int>(num_frames));
@@ -422,7 +444,8 @@ inline bool decode_wav(const std::vector<std::uint8_t> &bytes,
   size_t data_off = 0, data_size = 0;
   for (size_t off = 12; off + 8 <= bytes.size();) {
     const std::uint32_t chunk = u32(off + 4);
-    if (std::memcmp(bytes.data() + off, "fmt ", 4) == 0 && chunk >= 16) {
+    if (std::memcmp(bytes.data() + off, "fmt ", 4) == 0 && chunk >= 16 &&
+        chunk <= bytes.size() - off - 8) {
       format = u16(off + 8);
       channels = u16(off + 10);
       rate = static_cast<int>(u32(off + 12));
@@ -437,10 +460,14 @@ inline bool decode_wav(const std::vector<std::uint8_t> &bytes,
   }
   if (channels <= 0 || rate <= 0 || data_size == 0)
     return false;
-  const int bytes_per = bits / 8;
-  if (bytes_per <= 0)
+  const bool pcm =
+      format == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32);
+  if (!pcm && !(format == 3 && bits == 32))
     return false;
+  const int bytes_per = bits / 8;
   const size_t frames = data_size / (bytes_per * channels);
+  if (frames == 0)
+    return false;
   out.samples.resize(frames * channels);
   out.sample_rate = rate;
   out.channels = channels;
@@ -527,6 +554,9 @@ inline std::vector<std::uint8_t> read_file_bytes(const char *path) {
 }
 
 inline SoundType register_sound(std::shared_ptr<DecodedAudio> audio) {
+  if (!audio || audio->sample_rate <= 0 || audio->channels <= 0 ||
+      audio->samples.size() < static_cast<size_t>(audio->channels))
+    return SoundType{};
   Engine &e = engine();
   std::lock_guard<std::mutex> lock(e.mutex);
   const std::uint32_t id = e.next_id++;
@@ -583,9 +613,10 @@ inline void AttachAudioMixedProcessor(AudioProcessor processor) {
   std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
   audio_detail::engine().mixed_processor = processor;
 }
-inline void DetachAudioMixedProcessor(AudioProcessor) {
+inline void DetachAudioMixedProcessor(AudioProcessor processor) {
   std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
-  audio_detail::engine().mixed_processor = nullptr;
+  if (audio_detail::engine().mixed_processor == processor)
+    audio_detail::engine().mixed_processor = nullptr;
 }
 
 inline SoundType LoadSound(const char *filename) {
@@ -729,6 +760,10 @@ inline void PlayMusicStream(MusicType music) {
   std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
   if (auto *v = audio_detail::find_music(music.id)) {
     v->loop = music.looping;
+    if (v->audio && v->audio->channels > 0 &&
+        v->pos >= static_cast<double>(v->audio->samples.size() /
+                                      v->audio->channels))
+      v->pos = 0;
     v->playing = true;
     v->paused = false;
   }
@@ -755,7 +790,11 @@ inline bool IsMusicStreamPlaying(MusicType music) {
   auto *v = audio_detail::find_music(music.id);
   return v && v->playing && !v->paused;
 }
-inline void UpdateMusicStream(MusicType) {}
+inline void UpdateMusicStream(MusicType music) {
+  std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
+  if (auto *v = audio_detail::find_music(music.id))
+    v->loop = music.looping;
+}
 inline void SetMusicVolume(MusicType music, float volume) {
   std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
   if (auto *v = audio_detail::find_music(music.id))
@@ -796,6 +835,9 @@ inline AudioStreamType LoadAudioStream(unsigned int sample_rate,
                                        unsigned int sample_size,
                                        unsigned int channels) {
   (void)sample_size;
+  if (sample_rate == 0 || channels == 0 || sample_rate > 0x7fffffffu ||
+      channels > 0x7fffffffu)
+    return AudioStreamType{};
   std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
   const std::uint32_t id = audio_detail::engine().next_id++;
   audio_detail::StreamState st;
@@ -848,8 +890,11 @@ inline void SetAudioStreamCallback(AudioStreamType stream,
                                    StreamFillCallback callback) {
   std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
   auto it = audio_detail::engine().streams.find(stream.id);
-  if (it != audio_detail::engine().streams.end())
+  if (it != audio_detail::engine().streams.end()) {
     it->second.callback = callback;
+    it->second.source.clear();
+    it->second.source_pos = 0;
+  }
 }
 inline void SetAudioStreamVolume(AudioStreamType stream, float volume) {
   std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
@@ -880,14 +925,22 @@ class AudioStream {
   ~AudioStream() { close(); }
   AudioStream(const AudioStream &) = delete;
   AudioStream &operator=(const AudioStream &) = delete;
-  AudioStream(AudioStream &&other) noexcept : stream_(other.stream_) {
+  AudioStream(AudioStream &&other) noexcept
+      : stream_(other.stream_), rate_(other.rate_),
+        channels_(other.channels_) {
     other.stream_ = AudioStreamType{};
+    other.rate_ = 0;
+    other.channels_ = 0;
   }
   AudioStream &operator=(AudioStream &&other) noexcept {
     if (this != &other) {
       close();
       stream_ = other.stream_;
+      rate_ = other.rate_;
+      channels_ = other.channels_;
       other.stream_ = AudioStreamType{};
+      other.rate_ = 0;
+      other.channels_ = 0;
     }
     return *this;
   }
@@ -908,11 +961,13 @@ class AudioStream {
     return true;
   }
   void close() {
-    if (!valid())
-      return;
-    StopAudioStream(stream_);
-    UnloadAudioStream(stream_);
+    if (valid()) {
+      StopAudioStream(stream_);
+      UnloadAudioStream(stream_);
+    }
     stream_ = AudioStreamType{};
+    rate_ = 0;
+    channels_ = 0;
   }
   [[nodiscard]] bool valid() const { return IsAudioStreamValid(stream_); }
   void start() { PlayAudioStream(stream_); }
@@ -1110,10 +1165,14 @@ namespace synth {
 // Non-positive inputs return an empty sound without touching audio.
 inline SoundType beep(float freq, float seconds) {
 #ifdef AFTER_HOURS_USE_RAYLIB
-  if (!(freq > 0.f) || !(seconds > 0.f))
+  if (!(freq > 0.f) || !(seconds > 0.f) || !std::isfinite(freq) ||
+      !std::isfinite(seconds))
     return SoundType{};
   constexpr int sample_rate = 44100;
-  const int frames = static_cast<int>(sample_rate * seconds);
+  const double frame_count = static_cast<double>(sample_rate) * seconds;
+  if (frame_count < 1 || frame_count > (std::numeric_limits<int>::max)())
+    return SoundType{};
+  const int frames = static_cast<int>(frame_count);
   std::vector<short> samples(static_cast<size_t>(frames));
   const int attack = sample_rate / 200;
   const int release = sample_rate / 80;
@@ -1133,10 +1192,14 @@ inline SoundType beep(float freq, float seconds) {
                 .data = samples.data()};
   return ::afterhours::LoadSoundFromWave(wave);
 #elif defined(AFTER_HOURS_SOKOL)
-  if (!(freq > 0.f) || !(seconds > 0.f))
+  if (!(freq > 0.f) || !(seconds > 0.f) || !std::isfinite(freq) ||
+      !std::isfinite(seconds))
     return SoundType{};
   constexpr int sample_rate = 44100;
-  const int frames = static_cast<int>(sample_rate * seconds);
+  const double frame_count = static_cast<double>(sample_rate) * seconds;
+  if (frame_count < 1 || frame_count > (std::numeric_limits<int>::max)())
+    return SoundType{};
+  const int frames = static_cast<int>(frame_count);
   std::vector<float> samples(static_cast<size_t>(frames));
   const int attack = sample_rate / 200;
   const int release = sample_rate / 80;

@@ -183,7 +183,7 @@ inline std::string to_upper(const std::string &s) {
 namespace detail {
 
 // clang-format off
-inline constexpr std::array<std::pair<std::string_view, int>, 85> key_names{{
+inline constexpr std::array<std::pair<std::string_view, int>, 88> key_names{{
       {"F1", keys::F1}, {"F2", keys::F2}, {"F3", keys::F3}, {"F4", keys::F4},
       {"F5", keys::F5}, {"F6", keys::F6}, {"F7", keys::F7}, {"F8", keys::F8},
       {"F9", keys::F9}, {"F10", keys::F10}, {"F11", keys::F11}, {"F12", keys::F12},
@@ -208,6 +208,8 @@ inline constexpr std::array<std::pair<std::string_view, int>, 85> key_names{{
       {"ALT", keys::LEFT_ALT}, {"LALT", keys::LEFT_ALT}, {"LEFT_ALT", keys::LEFT_ALT},
       {"RALT", keys::RIGHT_ALT}, {"RIGHT_ALT", keys::RIGHT_ALT},
       {"SUPER", keys::LEFT_SUPER}, {"WIN", keys::LEFT_SUPER}, {"CMD", keys::LEFT_SUPER},
+      {"LEFT_SUPER", keys::LEFT_SUPER}, {"RIGHT_SUPER", keys::RIGHT_SUPER},
+      {"KB_MENU", keys::KB_MENU},
 
       {"APOSTROPHE", keys::APOSTROPHE}, {"COMMA", keys::COMMA},
       {"MINUS", keys::MINUS}, {"PERIOD", keys::PERIOD}, {"SLASH", keys::SLASH},

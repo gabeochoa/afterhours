@@ -389,20 +389,21 @@ struct sound_system : developer::Plugin {
             // Playing an instance directly reuses it, so any spatial
             // voice holding it ends and its handle goes stale.
             retire_voice_for(VoiceKind::Sound, name);
+            const float logical_pan = std::clamp(pan, 0.f, 1.f);
 #ifdef AFTER_HOURS_USE_RAYLIB
             auto &sound = get(name);
             // Always send volume, pan, and pitch. A plain play after a
             // positional one used to inherit the old distance and side.
             ::afterhours::SetSoundVolume(
                 sound, effective_volume(name) * volume_scale * fade_gain(name));
-            ::afterhours::SetSoundPan(sound, backend_pan(pan));
+            ::afterhours::SetSoundPan(sound, backend_pan(logical_pan));
             ::afterhours::SetSoundPitch(sound, pitch);
             if (audio_enabled_) ::afterhours::PlaySound(sound);
 #endif
             record_play(PlayRecord{name, bus_of(name),
                                    effective_volume(name) * volume_scale *
                                        fade_gain(name),
-                                   pan, pitch,
+                                   logical_pan, pitch,
                                    positional ? std::optional<Vector3Type>(position)
                                               : std::nullopt});
             note_played(name);
