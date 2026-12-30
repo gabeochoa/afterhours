@@ -4070,6 +4070,24 @@ TEST(non_binding_min_does_not_freeze_an_expander) {
 }
 
 
+TEST(wrapped_lines_keep_the_explicit_gap) {
+  TestLayout t;
+  auto &root = t.make_ui(pixels(200), children());
+  t.ui(root).set_flex_direction(FlexDirection::Row);
+  t.ui(root).set_flex_wrap(FlexWrap::Wrap);
+  t.ui(root).desired_gap = pixels(10.f);
+  auto &a = t.make_ui(pixels(90), pixels(50));
+  auto &b = t.make_ui(pixels(90), pixels(50));
+  auto &c = t.make_ui(pixels(90), pixels(50));
+  t.add_child(root, a);
+  t.add_child(root, b);
+  t.add_child(root, c);
+  t.run(root);
+  CHECK_APPROX(t.ui(b).computed_rel[Axis::X], 100.f);
+  CHECK_APPROX(t.ui(c).computed_rel[Axis::Y], 60.f);
+  CHECK_APPROX(t.ui(root).computed[Axis::Y], 110.f);
+}
+
 // ============================================================================
 // Main
 // ============================================================================
