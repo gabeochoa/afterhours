@@ -585,6 +585,11 @@ struct EntityCollection {
     singletonMap.emplace(id, &ent);
     log_info("Registered singleton {} for {} ({})", ent.id,
              type_name<Component>(), id);
+    // A registered singleton is queryable now, not after a caller's merge.
+    // Owner and this collection can differ when one aliases the other.
+    if (ent.ah_owner_collection && ent.ah_owner_collection != this)
+      ent.ah_owner_collection->merge_entity_arrays();
+    merge_entity_arrays();
   }
 
   template <typename Component, typename... Args>
@@ -592,7 +597,6 @@ struct EntityCollection {
     Entity &ent = createPermanentEntity();
     Component &cmp = ent.addComponent<Component>(std::forward<Args>(args)...);
     registerSingleton<Component>(ent);
-    merge_entity_arrays();
     return cmp;
   }
 
@@ -790,6 +794,11 @@ private:
 
 public:
   void cleanup() {
+    cleanup_if([](const Entity &) { return true; });
+  }
+
+  // Merge drops marked temp entities regardless of predicate.
+  template <typename Pred> void cleanup_if(Pred should_sweep) {
     merge_entity_arrays();
     Entities &entities = get_entities_for_mod();
     std::unordered_set<Entity *> singleton_entities = singleton_entity_set();
@@ -799,7 +808,7 @@ public:
     std::size_t write = 0;
     for (std::size_t read = 0; read < entities.size(); ++read) {
       const auto &sp = entities[read];
-      if (sp && !sp->cleanup) {
+      if (sp && !(sp->cleanup && should_sweep(*sp))) {
         if (write != read)
           entities[write] = std::move(entities[read]);
         ++write;
