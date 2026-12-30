@@ -502,6 +502,7 @@ lighting_zones_test \
 	alert_test \
 	skeletal_test \
 	translation_test \
+	translation_plural_test \
 	layout_inspector_test \
 	letter_spacing_zero_test \
 	imm_instance_test \
