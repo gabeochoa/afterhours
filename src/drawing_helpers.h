@@ -752,7 +752,7 @@ struct OwnedTexture {
     return OwnedTexture{load_texture(path)};
   }
   static OwnedTexture from_rgba(std::span<const uint8_t> rgba, int w, int h,
-                                int filter = TEXTURE_FILTER_BILINEAR) {
+                                int filter = TEXTURE_FILTER_TRILINEAR) {
     return OwnedTexture{load_texture_from_rgba(rgba.data(), w, h, filter)};
   }
 
@@ -793,6 +793,11 @@ struct OwnedTexture {
     return read_texture_rgba(handle, rect, flip);
   }
   void set_filter(int filter) { set_texture_filter(handle, filter); }
+  void set_anisotropy(int anisotropy) {
+    set_texture_anisotropy(handle, anisotropy);
+  }
+  [[nodiscard]] int anisotropy() const { return texture_anisotropy(handle); }
+  [[nodiscard]] int filter() const { return texture_filter(handle); }
   void set_wrap(int wrap) { set_texture_wrap(handle, wrap); }
   void gen_mipmaps() { gen_texture_mipmaps(handle); }
 };

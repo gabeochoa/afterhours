@@ -333,7 +333,8 @@ inline const OutlineText *outline_text(Font font, const std::string &text,
   std::vector<unsigned char> rgba(expanded.size() * 4, 255);
   for (size_t i = 0; i < expanded.size(); ++i) rgba[i * 4 + 3] = expanded[i];
   auto entry = std::make_unique<OutlineText>();
-  entry->texture = metal_texture_detail::load_texture_from_pixels(rgba.data(), width, height);
+  entry->texture = metal_texture_detail::load_texture_from_pixels(
+      rgba.data(), width, height, TEXTURE_FILTER_BILINEAR);
   if (!entry->texture.img_id) return nullptr;
   entry->context = context;
   entry->font = id;

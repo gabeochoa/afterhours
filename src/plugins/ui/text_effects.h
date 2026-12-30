@@ -493,7 +493,8 @@ inline std::optional<Layer> upload(const std::vector<unsigned char> &rgba,
     raylib::SetTextureFilter(out.texture, raylib::TEXTURE_FILTER_BILINEAR);
 #else
   out.texture =
-      metal_texture_detail::load_texture_from_pixels(rgba.data(), width, height);
+      metal_texture_detail::load_texture_from_pixels(rgba.data(), width, height,
+                                                     TEXTURE_FILTER_BILINEAR);
 #endif
   if (!out.valid())
     return std::nullopt;
