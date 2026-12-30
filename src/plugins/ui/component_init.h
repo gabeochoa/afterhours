@@ -297,6 +297,26 @@ inline void apply_flags(Entity &entity, const ComponentConfig &config) {
   entity.toggleComponent<ShouldHide>(config.hidden);
 }
 
+inline void apply_lifecycle(HasUIContext auto &ctx, Entity &entity,
+                            const ComponentConfig &config) {
+  const auto handlers = extensions_all<LifecycleHandler>(config);
+  auto *has = entity.toggleComponent<HasLifecycle>(!handlers.empty());
+  if (!has)
+    return;
+  ctx.lifecycle_in_use = true;
+  has->handlers.clear();
+  for (const LifecycleHandler *handler : handlers) {
+    has->handlers.push_back(*handler);
+    // Asking for hover or press is asking to be hit-tested. Click, drag and
+    // focus still come from the widget's own listeners.
+    if (handler->kind == UIEvent::Kind::Hover ||
+        handler->kind == UIEvent::Kind::Unhover ||
+        handler->kind == UIEvent::Kind::Press ||
+        handler->kind == UIEvent::Kind::Release)
+      entity.addComponentIfMissing<Hoverable>();
+  }
+}
+
 inline void apply_layout(Entity &entity, const ComponentConfig &config) {
   auto &cmp = entity.get<UIComponent>();
   if (cmp.desired[Axis::X].dim != config.size.x_axis.dim ||
@@ -860,6 +880,7 @@ Entity &parent, const ComponentConfig &config,
   parent_cmp.add_child(entity.id);
 
   apply_flags(entity, config);
+  apply_lifecycle(ctx, entity, config);
   apply_layout(entity, config);
   resolve_scaling_mode(entity, ctx, config);
   apply_visuals(ctx, entity, config);

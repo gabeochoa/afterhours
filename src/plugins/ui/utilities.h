@@ -255,6 +255,10 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
     systems.push_back(std::make_unique<ui::ApplyStickyChildren>());
     systems.push_back(
     std::make_unique<ui::EndUIContextManager<InputAction>>());
+    // Before the bridge retires unbuilt widgets, so a click that closes its
+    // own screen still reaches its handlers.
+    systems.push_back(
+        std::make_unique<ui::DispatchUILifecycle<InputAction>>());
     return systems;
 }
 
