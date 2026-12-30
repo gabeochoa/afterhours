@@ -90,6 +90,16 @@ struct RenderInfo {
   int layer = 0;
 };
 
+// By layer only, keeping the order commands were queued in: parent before
+// child is the right paint order within a layer. Entity ids can't break a tie,
+// because they're recycled and a parent would paint over its own child.
+inline void sort_by_layer(std::vector<RenderInfo> &commands) {
+  std::stable_sort(commands.begin(), commands.end(),
+                   [](const RenderInfo &a, const RenderInfo &b) {
+                     return a.layer < b.layer;
+                   });
+}
+
 // Mark an element as owning WidgetUp/WidgetDown while it is focused, so the
 // arrows do whatever the widget means by them -- adjust a value (spinbox),
 // step a list (tray) -- instead of moving focus off it.
