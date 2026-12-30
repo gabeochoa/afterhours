@@ -599,7 +599,9 @@ inline int run_system_over(Sys &system, Entities &entities, const float dt,
             system.for_each(entity, dt);
     };
 
-    if (OptEntity only = system.only_possible_match(coll);
+    if (OptEntity only = &entities == &coll.get_entities()
+                             ? system.only_possible_match(coll)
+                             : OptEntity{};
         only.has_value()) {
         Entity &ent = *only.value();
         if (!skip_cleanup || !ent.cleanup) visit(ent);

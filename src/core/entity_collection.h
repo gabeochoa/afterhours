@@ -124,6 +124,8 @@ struct EntityCollection {
   // refreshing one does not change the collection and a const query can do it.
   mutable std::unordered_map<ComponentID, std::unique_ptr<IndexBase>> indexes;
   mutable std::size_t indexed_version = static_cast<std::size_t>(-1);
+  mutable std::unordered_map<ComponentID, std::size_t>
+      indexed_component_gens;
 
   // Register once at startup. The key is whatever key_fn returns.
   template <typename C, typename KeyFn> void add_index(KeyFn key_fn) {
@@ -134,15 +136,26 @@ struct EntityCollection {
     invalidate_indexes();
   }
 
-  // Version gating sees entities appear and disappear. It cannot see a write
-  // to an indexed field, because nothing in the ECS can. Call this after
-  // assigning one.
+  // Version gating sees entities appear and disappear, and the per-component
+  // generations see the indexed component arrive or leave one. Neither can
+  // see a write to an indexed field, because nothing in the ECS can. Call
+  // this after assigning one.
   void invalidate_indexes() const {
     indexed_version = static_cast<std::size_t>(-1);
   }
 
   bool indexes_are_fresh() const {
-    return indexes.empty() || indexed_version == version;
+    if (indexes.empty())
+      return true;
+    if (indexed_version != version)
+      return false;
+    for (const auto &[id, _] : indexes) {
+      const auto gen = indexed_component_gens.find(id);
+      if (gen == indexed_component_gens.end() ||
+          gen->second != component_mutation_gen(id))
+        return false;
+    }
+    return true;
   }
 
   // One pass over the entities feeds every registered index. Doing it per
@@ -153,8 +166,10 @@ struct EntityCollection {
     for (auto &[_, idx] : indexes)
       idx->clear();
     ++stats().index_rebuilds;
+    // Cleanup-marked entities stay: a scan returns them until the sweep,
+    // and seeding must never change the scan's answer.
     for (const auto &sp : entities_DO_NOT_USE) {
-      if (!sp || sp->cleanup)
+      if (!sp)
         continue;
       const EntityHandle h = handle_for(*sp);
       if (h.is_invalid())
@@ -163,6 +178,9 @@ struct EntityCollection {
         idx->consider(*sp, h);
     }
     indexed_version = version;
+    indexed_component_gens.clear();
+    for (const auto &[id, _] : indexes)
+      indexed_component_gens[id] = component_mutation_gen(id);
   }
 
   template <typename C, typename Key>
@@ -578,11 +596,15 @@ struct EntityCollection {
   template <typename Component> void registerSingleton(Entity &ent) {
     const ComponentID id = components::get_type_id<Component>();
 
-    if (singletonMap.contains(id)) {
+    const auto existing = singletonMap.find(id);
+    if (existing != singletonMap.end() && existing->second &&
+        existing->second->has<Component>()) {
       log_error("Already had registered singleton {}", type_name<Component>());
+    } else {
+      // A registration whose component was removed is not a singleton
+      // anymore, so it must not block the replacement.
+      singletonMap[id] = &ent;
     }
-
-    singletonMap.emplace(id, &ent);
     log_info("Registered singleton {} for {} ({})", ent.id,
              type_name<Component>(), id);
     // A registered singleton is queryable now, not after a caller's merge.
@@ -658,13 +680,13 @@ struct EntityCollection {
   template <typename Component> Component &get_singleton_cmp_enforce() const {
     const ComponentID id = components::get_type_id<Component>();
     const auto it = singletonMap.find(id);
-    if (it == singletonMap.end()) {
+    if (it == singletonMap.end() || !it->second ||
+        !it->second->has<Component>()) {
       log_error("get_singleton_cmp_enforce: Missing required singleton {} ({})",
                 id, type_name<Component>());
       std::abort();
     }
-    Entity &ent = *it->second;
-    return ent.get<Component>();
+    return it->second->get<Component>();
   }
 
   // Empty when it is not registered, and quiet about it. get_singleton warns,
@@ -672,14 +694,17 @@ struct EntityCollection {
   // iteration shortcut asks about components that are usually not one.
   OptEntity singleton_entity_if_registered(ComponentID id) const {
     const auto it = singletonMap.find(id);
-    if (it == singletonMap.end() || !it->second)
+    if (it == singletonMap.end() || !it->second ||
+        !it->second->componentSet.test(id))
       return {};
     return *it->second;
   }
 
   template <typename Component> bool has_singleton() const {
     const ComponentID id = components::get_type_id<Component>();
-    return singletonMap.contains(id);
+    const auto it = singletonMap.find(id);
+    return it != singletonMap.end() && it->second &&
+           it->second->has<Component>();
   }
 
   void markIDForCleanup(const int e_id) {
@@ -892,12 +917,15 @@ public:
       singleton_entities.insert(ptr);
     }
 
-    std::size_t i = 0;
-    while (i < entities.size()) {
-      const auto &sp = entities[i];
-      const bool keep = sp && permanent_ids.contains(sp->id);
-      if (keep) {
-        ++i;
+    // Stable compaction, like cleanup(): survivors keep their relative
+    // order, which UI tab order depends on.
+    std::size_t write = 0;
+    for (std::size_t read = 0; read < entities.size(); ++read) {
+      const auto &sp = entities[read];
+      if (sp && permanent_ids.contains(sp->id)) {
+        if (write != read)
+          entities[write] = std::move(entities[read]);
+        ++write;
         continue;
       }
 
@@ -916,12 +944,10 @@ public:
 
       // Invalidate slot/id mapping so lookups and handles don't retain
       // references to removed entities.
-      invalidate_entity_slot_if_any(entities[i]);
-
-      if (i != entities.size() - 1)
-        std::swap(entities[i], entities.back());
-      entities.pop_back();
+      invalidate_entity_slot_if_any(entities[read]);
+      entities[read].reset();
     }
+    entities.resize(write);
   }
 
   // Rebuild the handle store (slots/free list/id mapping) from the current

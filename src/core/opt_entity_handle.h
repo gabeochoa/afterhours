@@ -28,14 +28,11 @@ struct OptEntityHandle {
   }
 
   [[nodiscard]] OptEntity resolve() const {
-    if (handle.valid()) {
-      if (auto e = EntityHelper::resolve(handle); e.valid()) {
-        return e;
-      }
-    }
-    // Fallback for cases where a handle wasn't available (e.g. temp
-    // pre-merge) or was invalidated; ID lookup is O(1) under the handle
-    // store.
+    if (handle.valid())
+      return EntityHelper::resolve(handle);
+    // Fallback only where a handle wasn't available (e.g. temp pre-merge).
+    // A stale handle has already answered: ids are recycled, so falling
+    // back to one would return whichever entity took the old one's place.
     if (id >= 0) {
       return EntityHelper::getEntityForID(id);
     }

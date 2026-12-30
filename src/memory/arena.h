@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <new>
 #include <type_traits>
 #include <utility>
@@ -96,7 +97,7 @@ public:
 
   [[nodiscard]] void *allocate(size_t size) {
     size_t aligned_offset = detail::align_up_value(offset_, alignment_);
-    if (aligned_offset + size > capacity_) {
+    if (aligned_offset > capacity_ || size > capacity_ - aligned_offset) {
       return nullptr;
     }
 
@@ -118,7 +119,7 @@ public:
     if (count == 0)
       return nullptr;
 
-    void *ptr = allocate(sizeof(T) * count);
+    void *ptr = allocate_array<T>(count);
     if (!ptr)
       return nullptr;
 
@@ -133,7 +134,7 @@ public:
   [[nodiscard]] T *create_array_uninitialized(size_t count) {
     if (count == 0)
       return nullptr;
-    return static_cast<T *>(allocate(sizeof(T) * count));
+    return static_cast<T *>(allocate_array<T>(count));
   }
 
   void reset() {
@@ -158,6 +159,12 @@ public:
   [[nodiscard]] bool is_valid() const { return memory_ != nullptr; }
 
 private:
+  template <typename T> void *allocate_array(size_t count) {
+    if (count > (std::numeric_limits<size_t>::max)() / sizeof(T))
+      return nullptr;
+    return allocate(sizeof(T) * count);
+  }
+
   void init_owned(size_t capacity, size_t alignment) {
     assert(detail::is_power_of_two(alignment) &&
            "Arena alignment must be a power of two");
@@ -282,12 +289,15 @@ public:
   explicit ArenaEntityMap(Arena &arena, size_t max_entities = 4096)
       : capacity_(max_entities), arena_(&arena) {
     slots_ = arena.create_array<T *>(max_entities);
+    if (!slots_)
+      capacity_ = 0;
   }
 
   T &get_or_create(size_t id) {
     ensure_capacity(id + 1);
     if (!slots_[id]) {
       slots_[id] = arena_->create<T>();
+      assert(slots_[id] && "ArenaEntityMap ran out of arena");
     }
     return *slots_[id];
   }
@@ -320,6 +330,11 @@ private:
     }
 
     T **new_slots = arena_->create_array<T *>(new_capacity);
+    if (!new_slots && new_capacity > needed) {
+      new_capacity = needed;
+      new_slots = arena_->create_array<T *>(new_capacity);
+    }
+    assert(new_slots && "ArenaEntityMap ran out of arena");
     if (slots_) {
       for (size_t i = 0; i < capacity_; ++i) {
         new_slots[i] = slots_[i];

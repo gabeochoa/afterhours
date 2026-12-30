@@ -1,6 +1,7 @@
 #pragma once
 
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <optional>
@@ -71,8 +72,11 @@ inline bool attach(EntityCollection &ec, Entity &child, Entity &parent,
                    const Filter &filter = nullptr) {
   if (child.id == parent.id) return false;
   if (filter && !filter(child, parent)) return false;
+  std::vector<EntityID> seen;
   for (EntityID cur = parent.id; cur >= 0;) {
     if (cur == child.id) return false;
+    if (std::find(seen.begin(), seen.end(), cur) != seen.end()) return false;
+    seen.push_back(cur);
     const OptEntity e = find(ec, cur);
     if (!e || !e->has<AttachedTo>() || !e->get<AttachedTo>().attached()) break;
     cur = e->get<AttachedTo>().parent;

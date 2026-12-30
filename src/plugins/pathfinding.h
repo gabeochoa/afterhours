@@ -6,6 +6,7 @@
 #include <functional>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <queue>
 #include <thread>
 #include <unordered_map>
@@ -61,6 +62,14 @@ struct pathfinding : developer::Plugin {
     void pop_front() {
       std::lock_guard<std::mutex> lock(m_mutex);
       q.pop_front();
+    }
+
+    [[nodiscard]] std::optional<T> try_pop_front() {
+      std::lock_guard<std::mutex> lock(m_mutex);
+      if (q.empty()) return std::nullopt;
+      T value = std::move(q.front());
+      q.pop_front();
+      return value;
     }
 
     [[nodiscard]] T &front() {
@@ -171,7 +180,7 @@ struct pathfinding : developer::Plugin {
       std::deque<Vec2> path;
       Node *cur = n;
       while (cur) {
-        path.push_back(cur->pos);
+        path.push_front(cur->pos);
         cur = cur->parent;
       }
       return path;
@@ -322,8 +331,8 @@ struct pathfinding : developer::Plugin {
   struct PathfindingResponseSystem : System<ProvidesPathfinding> {
     virtual void for_each_with(Entity &, ProvidesPathfinding &provider,
                                float) override {
-      while (!provider.response_queue.empty()) {
-        const auto &response = provider.response_queue.front();
+      while (auto taken = provider.response_queue.try_pop_front()) {
+        const auto &response = *taken;
 
         auto entity = EntityHelper::getEntityForID(response.entity_id);
         if (entity) {
@@ -334,9 +343,8 @@ struct pathfinding : developer::Plugin {
             }
           }
         } else {
-          log_warn("Path requester %d no longer exists", response.entity_id);
+          log_warn("Path requester {} no longer exists", response.entity_id);
         }
-        provider.response_queue.pop_front();
       }
     }
   };
@@ -414,8 +422,8 @@ struct pathfinding : developer::Plugin {
         }
         previous_time = current_time;
 
-        while (!provider->request_queue.empty()) {
-          const auto &request = provider->request_queue.front();
+        while (auto taken = provider->request_queue.try_pop_front()) {
+          const auto &request = *taken;
           std::deque<Vec2> path;
 
           std::function<bool(Vec2)> is_walkable = provider->walkability_checker;
@@ -441,7 +449,6 @@ struct pathfinding : developer::Plugin {
             }
           }
 
-          provider->request_queue.pop_front();
           provider->response_queue.push_back(
               PathResponse{.entity_id = request.entity_id,
                            .path = path,

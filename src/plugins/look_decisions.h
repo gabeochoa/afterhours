@@ -64,6 +64,7 @@ inline bool define(std::string_view name, std::string_view description,
     map[key] = detail::registry().size();
     detail::registry().push_back(
         Decision{key, std::string(description), clamped, clamped});
+    ++detail::generation_slot();
     return true;
 }
 

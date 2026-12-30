@@ -584,7 +584,8 @@ struct EntityQuery {
         std::vector<EntityHandle> handles;
         handles.reserve(results.size());
         for (Entity &ent : results) {
-            handles.push_back(EntityHelper::handle_for(ent));
+            handles.push_back(source ? source->handle_for(ent)
+                                     : EntityHelper::handle_for(ent));
         }
         return handles;
     }
@@ -595,7 +596,8 @@ struct EntityQuery {
     [[nodiscard]] std::optional<EntityHandle> gen_first_handle() const {
         auto opt = gen_first();
         if (!opt) return {};
-        EntityHandle h = EntityHelper::handle_for(opt.asE());
+        EntityHandle h = source ? source->handle_for(opt.asE())
+                                : EntityHelper::handle_for(opt.asE());
         if (h.is_invalid()) return {};
         return h;
     }
