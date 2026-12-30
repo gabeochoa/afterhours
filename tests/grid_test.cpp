@@ -262,4 +262,33 @@ TEST(grid_track_falls_back_to_expand_when_tracks_run_out) {
     CHECK(cell->rect().width > 0.f);
 }
 
+
+TEST(a_height_referenced_track_stays_height_referenced) {
+  ImmTestHarness h;
+  auto tbl = grid(h.context(), mk(h.root(), 0),
+                  GridConfig{}.with_rows(1).with_cols(1).with_col_widths(
+                      {screen_height_pct(0.25f)}),
+                  ComponentConfig{}.with_size(
+                      ComponentSize{pixels(300), pixels(32)}));
+  const auto track = grid_track(tbl, 0);
+  CHECK(track.x_axis.screen_reference == ScreenReference::Height);
+  CHECK_APPROX(resolve_to_pixels(track.x_axis, 800.f, 600.f), 150.f);
+}
+
+TEST(a_grid_that_shrank_to_nothing_serves_no_stale_rows) {
+  ImmTestHarness h;
+  const auto frame = [&](int rows) {
+    h.begin_frame();
+    return grid(h.context(), mk(h.root(), 0),
+                GridConfig{}.with_rows(rows).with_cols(2),
+                ComponentConfig{}.with_size(
+                    ComponentSize{pixels(300), pixels(64)}));
+  };
+  auto tbl = frame(2);
+  CHECK(grid_row(tbl, 1).valid());
+  auto shrunk = frame(0);
+  CHECK(!grid_row(shrunk, 0).valid());
+  CHECK(grid_track(shrunk, 0).x_axis.dim == Dim::Expand);
+}
+
 int main() { return ui_test::run_registered_tests("grid"); }

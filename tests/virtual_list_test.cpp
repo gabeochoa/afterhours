@@ -627,4 +627,26 @@ TEST(virtual_list_keyed_identity_survives_insert_and_remove_above) {
   CHECK(row_for[8] != before.at(11) && row_for[9] != before.at(11));
 }
 
+
+TEST(keyed_lists_publish_the_retained_index) {
+  ImmTestHarness h;
+  const auto render = [](size_t, Entity &) {};
+  auto uniform = virtual_list_keyed(
+      h.context(), mk(h.root(), 0), 10, 20.f, [](size_t i) { return i; },
+      render, ComponentConfig{}.with_size({pixels(300), pixels(200)}));
+  CHECK_APPROX(virtual_rows_total(uniform.ent()), 200.f);
+  CHECK_APPROX(virtual_row_offset(uniform.ent(), 3), 60.f);
+  scroll_to_item(uniform.ent(), 3);
+  CHECK_APPROX(uniform.ent().get<HasScrollView>().scroll_target.y, 60.f);
+
+  h.begin_frame();
+  auto measured = virtual_list_keyed(
+      h.context(), mk(h.root(), 1), 4, [](size_t i) { return i; },
+      [](size_t i) { return 10.f + static_cast<float>(i) * 10.f; }, render,
+      ComponentConfig{}.with_size({pixels(300), pixels(200)}));
+  CHECK_APPROX(virtual_rows_total(measured.ent()), 100.f);
+  scroll_to_item(measured.ent(), 3);
+  CHECK_APPROX(measured.ent().get<HasScrollView>().scroll_target.y, 60.f);
+}
+
 int main() { return ui_test::run_registered_tests("virtual_list"); }

@@ -94,4 +94,22 @@ TEST(pagination_page_buttons_select_their_own_page) {
   CHECK(p.index == 1);
 }
 
+
+TEST(pagination_clamps_a_stale_index) {
+  PaginationFixture p;
+  p.index = 99;
+  CHECK(!p.build());
+  CHECK(p.index == 4);
+  CHECK(p.h.context().has_focus(p.child_id(5)));
+}
+
+TEST(pagination_reclicking_the_current_page_changes_nothing) {
+  PaginationFixture p;
+  CHECK(!p.build());
+  CHECK(!p.click_child(3));
+  CHECK(p.index == 2);
+  CHECK(p.click_child(4));
+  CHECK(p.index == 3);
+}
+
 int main() { return ui_test::run_registered_tests("pagination tests"); }
