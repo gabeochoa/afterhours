@@ -3,6 +3,7 @@
 #pragma once
 
 #include "../key_codes.h"
+#include "../../gestures_macos.h"
 #include "../../logging.h"
 #include "../wheel_delta.h"
 #include "concepts.h"
@@ -90,14 +91,8 @@ inline bool wheel_fresh = false;
 // Same bargain as MouseState::press_read: survive until read, then stop.
 inline bool wheel_read = false;
 
-// Trackpad magnification, in NSEvent.magnification units (+0.01 = grow 1%).
-//
-// Same one-frame survival, but drained on read, because the hardware path
-// (gestures::consume_pinch_delta) drains too. Returning it twice made e2e pass
-// a wrong implementation and fail a right one.
-inline float pinch = 0.0f;
-inline bool pinching = false;
 inline bool pinch_fresh = false;
+inline bool pinch_auto_end = false; // bare pinch ends after a quiet frame
 
 struct PendingClick {
   bool pending = false;
@@ -445,21 +440,33 @@ inline Position consume_wheel() {
   return Position{detail::wheel.x, detail::wheel.y};
 }
 
-/// Set the pinch magnification delta for the current frame.
-inline void set_pinch(float delta) {
-  detail::pinch = delta;
-  detail::pinching = delta != 0.f;
+inline void set_pinch_gesture(float delta, float x, float y,
+                              gestures::Phase phase) {
+  detail::mouse.active = true;
   detail::pinch_fresh = true;
+  detail::pinch_auto_end = false;
+  gestures::detail::note_pinch(phase, delta, x, y, 0, true);
 }
 
-/// Read the synthetic pinch delta, then zero it. Delivered exactly once,
-/// whenever the consumer runs, matching the hardware accessor.
-inline float consume_pinch() {
-  const float v = detail::pinch;
-  detail::pinch = 0.f;
-  return v;
+inline void set_pinch(float delta) {
+  set_pinch_gesture(delta, detail::mouse.pos.x, detail::mouse.pos.y,
+                    gestures::Phase::Changed);
+  detail::pinch_auto_end = true;
 }
-inline bool is_pinching() { return detail::pinching; }
+
+inline void set_rotate_gesture(float degrees, float x, float y,
+                               gestures::Phase phase) {
+  gestures::detail::note_rotate(phase, degrees, x, y, 0, true);
+}
+inline void set_smart_magnify(float x, float y) {
+  gestures::detail::note_smart_magnify({x, y, 0, true});
+}
+inline void set_swipe(float dx, float dy, float x, float y) {
+  gestures::detail::note_swipe({dx, dy, x, y, 0, true});
+}
+
+inline float consume_pinch() { return gestures::consume_pinch_delta(); }
+inline bool is_pinching() { return gestures::is_pinching(); }
 
 /// Reset per-frame state (call at start of frame)
 inline void reset_frame() {
@@ -483,9 +490,11 @@ inline void reset_frame() {
   }
   if (detail::pinch_fresh) {
     detail::pinch_fresh = false; // survive this reset, clear on the next
-  } else {
-    detail::pinch = 0.0f;
-    detail::pinching = false;
+  } else if (detail::pinch_auto_end && gestures::pinch().active()) {
+    const auto live = gestures::pinch();
+    gestures::detail::note_pinch(gestures::Phase::Ended, 0.f, live.x, live.y,
+                                 0, true);
+    detail::pinch_auto_end = false;
   }
   // Tick key press delays and consume presses from the previous frame.
   // Delays are decremented here so that all callers within a single
@@ -550,9 +559,9 @@ inline void reset_all() {
   detail::wheel = {};
   detail::wheel_fresh = false;
   detail::wheel_read = false;
-  detail::pinch = 0.0f;
-  detail::pinching = false;
   detail::pinch_fresh = false;
+  detail::pinch_auto_end = false;
+  gestures::reset();
 }
 
 } // namespace input_injector
