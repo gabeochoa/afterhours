@@ -718,47 +718,6 @@ inline void set_blend_mode_separate(const blend::Separate &separate) {
   apply_blend_separate(separate);
 }
 
-struct blend_scope {
-  blend::Mode previous;
-  blend::Separate previous_separate;
-  explicit blend_scope(blend::Mode mode)
-      : previous(blend::current()),
-        previous_separate(blend::current_separate()) {
-    set_blend_mode(mode);
-  }
-  ~blend_scope() {
-    if (previous == blend::Mode::CustomSeparate)
-      set_blend_mode_separate(previous_separate);
-    else
-      set_blend_mode(previous);
-  }
-  blend_scope(const blend_scope &) = delete;
-  blend_scope &operator=(const blend_scope &) = delete;
-};
-
-// raylib-style begin/end pair over set_blend_mode (blend_scope is the
-// RAII form; prefer it). end restores Alpha.
-inline void begin_blend_mode(blend::Mode mode) { set_blend_mode(mode); }
-inline void end_blend_mode() { set_blend_mode(blend::Mode::Alpha); }
-
-struct blend_separate_scope {
-  blend::Mode previous;
-  blend::Separate previous_separate;
-  explicit blend_separate_scope(const blend::Separate &separate)
-      : previous(blend::current()),
-        previous_separate(blend::current_separate()) {
-    set_blend_mode_separate(separate);
-  }
-  ~blend_separate_scope() {
-    if (previous == blend::Mode::CustomSeparate)
-      set_blend_mode_separate(previous_separate);
-    else
-      set_blend_mode(previous);
-  }
-  blend_separate_scope(const blend_separate_scope &) = delete;
-  blend_separate_scope &operator=(const blend_separate_scope &) = delete;
-};
-
 inline void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_shader_mode(shader); }
 inline void end_shader_mode() { graphics::end_shader_mode(); }
 
@@ -2567,7 +2526,6 @@ load_texture_with_color_key(const char *path, const Color key,
   return tex;
 }
 
-
 namespace detail_lowlevel {
 void apply_state_pipeline();
 
@@ -2773,7 +2731,6 @@ inline void backend_enable_shader(graphics::ShaderType) {
             "(precompiled pipelines only)");
 }
 inline void backend_disable_shader() {}
-
 
 struct VaoAttrib {
   std::uint32_t buffer = 0;

@@ -32,6 +32,29 @@
 
 namespace afterhours {
 
+// Sets a blend mode, then puts back whatever was there.
+struct blend_scope {
+  blend::Mode previous = blend::current();
+  blend::Separate previous_separate = blend::current_separate();
+  explicit blend_scope(blend::Mode mode) { set_blend_mode(mode); }
+  explicit blend_scope(const blend::Separate &separate) {
+    set_blend_mode_separate(separate);
+  }
+  ~blend_scope() {
+    if (previous == blend::Mode::CustomSeparate)
+      set_blend_mode_separate(previous_separate);
+    else
+      set_blend_mode(previous);
+  }
+  blend_scope(const blend_scope &) = delete;
+  blend_scope &operator=(const blend_scope &) = delete;
+};
+using blend_separate_scope = blend_scope;
+
+// The same as raylib's pair, for ported code. blend_scope is safer.
+inline void begin_blend_mode(blend::Mode mode) { set_blend_mode(mode); }
+inline void end_blend_mode() { set_blend_mode(blend::Mode::Alpha); }
+
 // Text layout for raw (non-UI) drawing. Anchors: centered takes the text
 // centre, right-aligned takes the text's right edge, with_shadow takes the
 // text's top-left and draws the shadow first. For centred + shadow,
