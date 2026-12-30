@@ -1,13 +1,6 @@
-RAYLIB_PREFIX := $(shell brew --prefix raylib 2>/dev/null)
-BREW_PREFIX   := $(shell brew --prefix 2>/dev/null)
-
 # Absolute, so the binary finds the models whatever directory it runs from.
-EXTRA_FLAGS = -DAFTER_HOURS_USE_RAYLIB -isystem $(BREW_PREFIX)/include \
-              -isystem $(RAYLIB_PREFIX)/include \
-              -DMODELS_DIR='"$(abspath ..)"'
-LDFLAGS     = $(RAYLIB_PREFIX)/lib/libraylib.a -framework OpenGL \
-              -framework CoreFoundation -framework Cocoa -framework IOKit \
-              -framework CoreGraphics -framework CoreVideo -framework QuartzCore -framework CoreAudio -lobjc
+EXTRA_FLAGS = -DMODELS_DIR='"$(abspath ..)"'
+RAYLIB = 1
 
 NO_DEFAULT_TEST = 1
 
