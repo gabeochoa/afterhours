@@ -363,6 +363,9 @@ struct modal : developer::Plugin {
 
             if (is_open && !was_open) {
                 if (m.exiting()) {
+                    // Still in the stack, but a fresh modal: keep only where
+                    // focus returns to, not the last result or config.
+                    m.open_with(config, m.previously_focused_element);
                     presence.to(1.f, config.enter_motion.value_or(motion::Spring::smooth()));
                 } else {
                     m.open_with(config, ctx.capture_focus());

@@ -302,6 +302,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
       auto toggle_cfg = ComponentConfig{}
                             .with_size(ComponentSize{children(), children()})
                             .with_margin(Margin{.right = pixels(4)})
+                            .with_disabled(config.disabled)
                             .with_debug_name("setting_row_toggle");
 
       // Apply user override if provided
@@ -333,6 +334,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
                   pixels(std::max(1.f, row_h - 8.f))})
               .with_font(config.font_name, config.font_size)
               .with_min_width(pixels(72.f))
+              .with_disabled(config.disabled)
               .with_debug_name("setting_row_stepper");
 
       if (row_config.slot_control_config) {
@@ -357,6 +359,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
                   pixels(std::max(1.f, row_h - 8.f))})
               .with_font(config.font_name, config.font_size)
               .with_min_width(pixels(72.f))
+              .with_disabled(config.disabled)
               .with_debug_name("setting_row_stepper");
       if (row_config.slot_control_config)
         stepper_cfg =
@@ -380,6 +383,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
                   pixels(row_config.slider_width, 0.5f),
                   pixels(std::min(row_config.slider_height, row_h))})
               .with_min_width(pixels(64.f))
+              .with_disabled(config.disabled)
               .with_debug_name("setting_row_slider");
 
       // Apply user override if provided
@@ -438,6 +442,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
               .with_size(ComponentSize{pixels(120.f, 0.5f),
                                    pixels(std::max(1.f, row_h - 4.f))})
               .with_min_width(pixels(72.f))
+              .with_disabled(config.disabled)
               .with_debug_name("setting_row_dropdown");
 
       // Apply user override if provided

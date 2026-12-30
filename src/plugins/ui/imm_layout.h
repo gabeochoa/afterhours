@@ -169,6 +169,9 @@ ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
     HasHitExpand &expand = entity.addComponentIfMissing<HasHitExpand>();
     expand.pad_x = moves_in_x ? pad : 0.f;
     expand.pad_y = moves_in_x ? 0.f : pad;
+  } else {
+    // A bar that grew past the minimum keeps no grip from when it was thin.
+    entity.removeComponentIfExists<HasHitExpand>();
   }
   // The no-op callback is only there to make the element hit-testable; the
   // movement is read off `down` on the next build pass instead, so the caller
