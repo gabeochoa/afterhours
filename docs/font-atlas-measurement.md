@@ -47,3 +47,7 @@ implemented: the raylib backend, whose whole-string `DrawTextEx` path needs
 per-codepoint run splitting for fallback, and which has no dynamic atlas to
 recover. Direct Fontstash bounds/drawing APIs and the Sokol spacing argument
 retain their existing behavior.
+
+The legacy `graphics::measure_text(text, fontSize)` now uses the same advance
+and memo as the UI instead of `fonsTextBounds`, so it rasterises nothing and
+cannot drop a refused glyph. Covered by `sokol_legacy_measure_test`.
